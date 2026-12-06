@@ -267,7 +267,7 @@ pub fn role_name(r: shad::Role) -> &'static str {
     match r {
         shad::Role::Base => "base",
         shad::Role::Detail => "detail",
-        shad::Role::Secondary => "secondary detail",
+        shad::Role::OpaqueDetail => "detail where the base is opaque",
         shad::Role::Micro => "micro detail",
         shad::Role::Cube => "reflection cube",
         shad::Role::Bump => "bump",

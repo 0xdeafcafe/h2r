@@ -17,6 +17,7 @@
 //! | [`COLOUR_BINDING`] | `texture_2d<f32>`, the view's colour before the pass |
 //! | [`DEPTH_BINDING`] | `texture_depth_2d`, the view's depth before the pass (the W-buffer: a texel times [`View::depth_scale`] is the view-space depth) |
 //! | [`VIEW_BINDING`] | uniform, [`View`] |
+//! | [`LAKE_BINDINGS`] | two `texture_2d<f32>`, the view's lake mirrors, read only by a program with [`super::PixelOptions::ssr_mirror`] or [`super::PixelOptions::ssr_pool`] |
 //!
 //! `R` is the direction the cube is addressed with. [`View::basis`] takes
 //! it to the view's space (x right, y up, z forward); the host fills it
@@ -37,6 +38,34 @@ pub const COLOUR_BINDING: u32 = 0;
 pub const DEPTH_BINDING: u32 = 1;
 /// The [`View`] uniform's binding in [`GROUP`].
 pub const VIEW_BINDING: u32 = 2;
+/// The two lake mirrors' bindings in [`GROUP`] ([`Lakes`]): the view's
+/// planar reflections of the water planes it shows, each the size of the
+/// view's target, at the view's own pixels.
+pub const LAKE_BINDINGS: [u32; 2] = [3, 4];
+/// The most lake mirrors a view has ([`LAKE_BINDINGS`]).
+pub const LAKES: usize = 2;
+
+/// A view's lake mirrors (`PixelOptions::ssr_mirror`, [`WGSL_LAKE`]): the
+/// planar reflections of the water planes it shows, drawn this frame
+/// before its layer 8. Zero mirrors (the default) keeps the material's
+/// cube.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Lakes {
+    /// Each mirror's water height, world z; the first `count` are drawn.
+    pub heights: [f32; LAKES],
+    /// How many mirrors are drawn, 0 to [`LAKES`].
+    pub count: u32,
+    /// The camera's world height: a fragment's plane is the mirror whose
+    /// height is nearest its own (the camera's plus its view point's rise).
+    pub eye_z: f32,
+    /// How far the lookup moves per unit the surface's reflection vector
+    /// leans from the flat water's, in half viewports: the bump's
+    /// distortion.
+    pub distortion: f32,
+}
+
+/// The distortion a lake mirror's lookup takes ([`Lakes::distortion`]).
+pub const LAKE_DISTORTION: f32 = 0.25;
 
 /// The march's cost and tolerances, one value per view.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -92,10 +121,19 @@ pub struct View {
 }
 
 impl View {
-    /// [`VIEW_BINDING`]'s bytes ([`UNIFORM_SIZE`], std140).
+    /// [`VIEW_BINDING`]'s bytes ([`UNIFORM_SIZE`], std140), with no lake
+    /// mirrors ([`View::to_bytes_with`]).
     pub fn to_bytes(&self) -> [u8; UNIFORM_SIZE] {
+        self.to_bytes_with(&Lakes::default())
+    }
+
+    /// [`VIEW_BINDING`]'s bytes with the view's lake mirrors. The first
+    /// eight rows are [`WGSL`]'s `XpsSsr`; `centre.z` is the camera's
+    /// height and the ninth row the heights, the count and the
+    /// distortion, which only [`wgsl_lake`]'s struct declares.
+    pub fn to_bytes_with(&self, lakes: &Lakes) -> [u8; UNIFORM_SIZE] {
         let m = &self.march;
-        let rows: [[f32; 4]; 8] = [
+        let rows: [[f32; 4]; 9] = [
             [self.basis[0][0], self.basis[0][1], self.basis[0][2], 0.0],
             [self.basis[1][0], self.basis[1][1], self.basis[1][2], 0.0],
             [self.basis[2][0], self.basis[2][1], self.basis[2][2], 0.0],
@@ -103,7 +141,8 @@ impl View {
             self.rect,
             [m.steps as f32, m.refine as f32, m.stride.max(1.0), m.thickness],
             [m.distance, m.edge_fade, m.glass, if m.planar { 1.0 } else { 0.0 }],
-            [self.centre[0], self.centre[1], 0.0, 0.0],
+            [self.centre[0], self.centre[1], lakes.eye_z, 0.0],
+            [lakes.heights[0], lakes.heights[1], lakes.count.min(LAKES as u32) as f32, lakes.distortion],
         ];
         let mut out = [0u8; UNIFORM_SIZE];
         for (i, v) in rows.iter().flatten().enumerate() {
@@ -129,8 +168,25 @@ pub fn reflection_stages(def: &super::PixelShaderDef, dims: [Option<super::Textu
     (0..4).filter(|&i| is_reflection(c.texture_modes[i], dims[i])).fold(0, |mask, i| mask | 1 << i)
 }
 
-/// The size of [`VIEW_BINDING`]'s uniform, in bytes.
-pub const UNIFORM_SIZE: usize = 128;
+/// Of the stages in `candidates` (bit `i` for stage `i`), the first that
+/// reads its image through the bump (`BUMPENVMAP`, `BUMPENVMAP_LUM`, a 2D
+/// image or a cube bound, [`WGSL_POOL_CUBE`]), as the mask [`super::PixelOptions::ssr_pool`] takes; 0
+/// where none does.
+pub fn pool_stage(def: &super::PixelShaderDef, dims: [Option<super::TextureDim>; 4], candidates: u8) -> u8 {
+    use super::TexMode::{BumpEnvMap, BumpEnvMapLum};
+    let c = def.decode();
+    (0..4)
+        .find(|&i| {
+            candidates & (1 << i) != 0
+                && matches!(c.texture_modes[i], BumpEnvMap | BumpEnvMapLum)
+                && matches!(dims[i], Some(super::TextureDim::D2 | super::TextureDim::Cube))
+        })
+        .map_or(0, |i| 1 << i)
+}
+
+/// The size of [`VIEW_BINDING`]'s uniform, in bytes: nine rows. [`WGSL`]'s
+/// struct declares the first eight, [`wgsl_lake`]'s all nine.
+pub const UNIFORM_SIZE: usize = 144;
 
 /// The declarations and the march, once per module that has a marked cube
 /// stage. `xps_frag` is the fragment's `@builtin(position)`, which
@@ -281,5 +337,136 @@ fn xps_ssr_fetch_planar(cube: vec4f, planar: vec4f, r: vec3f) -> vec4f {
     var c = mix(select(cube.rgb, planar.rgb, xps_ssr.reach.w > 0.5), h.rgb, h.a);
     if (xps_ssr.reach.z > 0.0) { c = c * (1.0 + xps_ssr.reach.z * xps_ssr_fresnel(r)); }
     return vec4f(c, cube.a);
+}
+"#;
+
+/// [`WGSL`] for a program whose marked reflections fall back to the
+/// view's lake mirrors (`PixelOptions::ssr_mirror`): the struct with its
+/// lake row, the two mirrors' declarations, and [`WGSL_LAKE`]'s fetch.
+/// [`WGSL`] is left as it is, so a program without the bit is the text it
+/// always was.
+pub(crate) fn wgsl_lake() -> String {
+    let with_row = WGSL.replacen("    centre: vec4f,\n}", "    centre: vec4f,\n    lake: vec4f,\n}", 1);
+    let declared = with_row.replacen(
+        "@group(2) @binding(2) var<uniform> xps_ssr: XpsSsr;\n",
+        "@group(2) @binding(2) var<uniform> xps_ssr: XpsSsr;\n@group(2) @binding(3) var xps_ssr_lake0: texture_2d<f32>;\n@group(2) @binding(4) var xps_ssr_lake1: texture_2d<f32>;\n",
+        1,
+    );
+    debug_assert!(declared.contains("    lake: vec4f,") && declared.contains("xps_ssr_lake1"), "the lake row and mirrors are declared");
+    declared + WGSL_LAKE
+}
+
+/// The fetch of a water pass whose plane the frame graph mirrors
+/// (docs/rewrites/native-render/post/graphics-options.md, "Reflections",
+/// the lake mirrors): the march first; where it misses, the view's lake
+/// mirror at the fragment's own pixel moved by the bump's distortion;
+/// where the view has none (`lake.z` 0), the material's cube. The cube's
+/// alpha stays.
+///
+/// The mirror is drawn under the view's camera reflected about the
+/// plane, into a target of the view's size, so the water's reflection of
+/// what is above it is at the fragment's own pixel. The surface's
+/// reflection vector `r` leans from the flat water's (the view ray with
+/// its world z turned) as the bump map tilts the normal; that lean, in
+/// view space, times `lake.w` half viewports moves the lookup. The mirror
+/// is the one whose height is nearest the fragment's world z (the
+/// camera's, `centre.z`, plus the rise of its view-space point).
+pub(crate) const WGSL_LAKE: &str = r#"
+fn xps_ssr_fetch_lake(cube: vec4f, r: vec3f) -> vec4f {
+    let h = xps_ssr_trace(r);
+    let rect = xps_ssr.rect;
+    let lake = xps_ssr.lake;
+    let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
+    let k = ndc + xps_ssr.centre.xy;
+    let w0 = xps_ssr_frag_depth();
+    let p = vec3f(k.x * xps_ssr.proj.x * w0, k.y * xps_ssr.proj.y * w0, w0);
+    // World up in view space: the basis' third column.
+    let up = vec3f(xps_ssr.basis[0].z, xps_ssr.basis[1].z, xps_ssr.basis[2].z);
+    let z = xps_ssr.centre.z + dot(up, p);
+    let second = lake.z > 1.5 && abs(z - lake.y) < abs(z - lake.x);
+    let i = normalize(vec3f(k.x * xps_ssr.proj.x, k.y * xps_ssr.proj.y, 1.0));
+    let flat_r = i - 2.0 * dot(i, up) * up;
+    let d = vec3f(dot(xps_ssr.basis[0].xyz, r), dot(xps_ssr.basis[1].xyz, r), dot(xps_ssr.basis[2].xyz, r));
+    let lean = d / max(length(d), 1e-5) - flat_r;
+    let s = xps_frag.xy + vec2f(lean.x, -lean.y) * lake.w * rect.zw * 0.5;
+    let lo = vec2i(rect.xy);
+    let hi = max(lo, vec2i(rect.xy + rect.zw) - 1);
+    let at = clamp(vec2i(floor(s)), lo, hi);
+    let m0 = textureLoad(xps_ssr_lake0, clamp(at, vec2i(0), vec2i(textureDimensions(xps_ssr_lake0, 0)) - 1), 0);
+    let m1 = textureLoad(xps_ssr_lake1, clamp(at, vec2i(0), vec2i(textureDimensions(xps_ssr_lake1, 0)) - 1), 0);
+    let mirror = select(m0, m1, second);
+    var c = mix(select(cube.rgb, mirror.rgb, lake.z > 0.5), h.rgb, h.a);
+    if (xps_ssr.reach.z > 0.0) { c = c * (1.0 + xps_ssr.reach.z * xps_ssr_fresnel(r)); }
+    return vec4f(c, cube.a);
+}
+"#;
+
+/// The fetch of a water surface's reflection image read through the bump
+/// (`PixelOptions::ssr_pool`: a pool's `water_reflection` image, the sea's
+/// planar target), after [`wgsl_lake`]'s declarations: the march along the
+/// flat water's reflection of the view ray first; where it misses, the
+/// view's lake mirror at the fragment's pixel moved by the bump's offset
+/// (`bump`, in the image's coordinates, times `lake.w` viewports); where
+/// the view has no mirror (`lake.z` 0), the image itself, as retail reads
+/// it. The image's alpha stays.
+///
+/// The stage has no reflection vector of its own: the flat water's is the
+/// view ray with its world z turned, taken back to world space by the
+/// transposed basis (its rows are orthonormal). The mirror is the one
+/// whose height is nearest the fragment's world z, as
+/// [`WGSL_LAKE`]'s.
+pub(crate) const WGSL_POOL: &str = r#"
+fn xps_ssr_fetch_pool(image: vec4f, bump: vec2f) -> vec4f {
+    let rect = xps_ssr.rect;
+    let lake = xps_ssr.lake;
+    let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
+    let k = ndc + xps_ssr.centre.xy;
+    let w0 = xps_ssr_frag_depth();
+    let p = vec3f(k.x * xps_ssr.proj.x * w0, k.y * xps_ssr.proj.y * w0, w0);
+    let up = vec3f(xps_ssr.basis[0].z, xps_ssr.basis[1].z, xps_ssr.basis[2].z);
+    let z = xps_ssr.centre.z + dot(up, p);
+    let second = lake.z > 1.5 && abs(z - lake.y) < abs(z - lake.x);
+    let i = normalize(vec3f(k.x * xps_ssr.proj.x, k.y * xps_ssr.proj.y, 1.0));
+    let flat_v = i - 2.0 * dot(i, up) * up;
+    let r = flat_v.x * xps_ssr.basis[0].xyz + flat_v.y * xps_ssr.basis[1].xyz + flat_v.z * xps_ssr.basis[2].xyz;
+    let h = xps_ssr_trace(r);
+    let s = xps_frag.xy + bump * lake.w * rect.zw;
+    let lo = vec2i(rect.xy);
+    let hi = max(lo, vec2i(rect.xy + rect.zw) - 1);
+    let at = clamp(vec2i(floor(s)), lo, hi);
+    let m0 = textureLoad(xps_ssr_lake0, clamp(at, vec2i(0), vec2i(textureDimensions(xps_ssr_lake0, 0)) - 1), 0);
+    let m1 = textureLoad(xps_ssr_lake1, clamp(at, vec2i(0), vec2i(textureDimensions(xps_ssr_lake1, 0)) - 1), 0);
+    let mirror = select(m0, m1, second);
+    var c = mix(select(image.rgb, mirror.rgb, lake.z > 0.5), h.rgb, h.a);
+    if (xps_ssr.reach.z > 0.0) { c = c * (1.0 + xps_ssr.reach.z * xps_ssr_fresnel(r)); }
+    return vec4f(c, image.a);
+}
+"#;
+
+/// The direction a pool's cube on a bump stage is read at
+/// (`PixelOptions::ssr_pool` on a stage with a cube bound: Delta's
+/// `temple_pool_water` and `grotto_water`, `cubemap_temple` and
+/// `cubemap_grotto` on `water_pool`'s 2D bump stage), after
+/// [`WGSL_POOL`]: the flat water's reflection of the view ray in world
+/// space (as [`WGSL_POOL`] marches it), leaned by the bump's offset
+/// (`bump`, the stage's own du and dv, along world x and y). The cube is
+/// then the last fallback of `xps_ssr_fetch_pool`, after the march and
+/// the lake mirror.
+///
+/// With no view (the group of all zeros a frame without copies binds:
+/// Retail) the direction is the stage's coordinates `uv` (already moved by
+/// the bump) on the cube's +z face, centred: the 2D coordinates the pass
+/// addresses the stage with, taken onto one face.
+pub(crate) const WGSL_POOL_CUBE: &str = r#"
+fn xps_ssr_pool_r(uv: vec2f, bump: vec2f) -> vec3f {
+    let up = vec3f(xps_ssr.basis[0].z, xps_ssr.basis[1].z, xps_ssr.basis[2].z);
+    if (dot(up, up) < 0.25) { return vec3f(uv * 2.0 - 1.0, 1.0); }
+    let rect = xps_ssr.rect;
+    let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
+    let k = ndc + xps_ssr.centre.xy;
+    let i = normalize(vec3f(k.x * xps_ssr.proj.x, k.y * xps_ssr.proj.y, 1.0));
+    let flat_v = i - 2.0 * dot(i, up) * up;
+    let r = flat_v.x * xps_ssr.basis[0].xyz + flat_v.y * xps_ssr.basis[1].xyz + flat_v.z * xps_ssr.basis[2].xyz;
+    return normalize(r + vec3f(bump, 0.0));
 }
 "#;

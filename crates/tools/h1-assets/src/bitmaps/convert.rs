@@ -17,9 +17,9 @@
 //! `tags::rebuild::relocate_bitmap`, which expresses retail Halo 2 bitmaps
 //! the same way.
 
-use h1map::bitmap::{Bitmap, Image, PixelFormat};
+use h1map::bitmap::{Bitmap, FLAG_PALETTIZED, Image, PixelFormat};
 use h1map::bsp::StructureBsp;
-use h1map::{H1Map, Tag, TagRef};
+use h1map::{BumpPalette, H1Map, Tag, TagRef};
 use crate::models::{Converted, SELF_ID};
 use map::FourCC;
 use map::build::{Block, RawId, RawRef};
@@ -151,11 +151,91 @@ pub fn convert_with(
     ))
 }
 
-/// Converts the Halo 1 `bitm` tag `tag` of `map`.
+/// Converts the Halo 1 `bitm` tag `tag` of `map`. A P8 bump image becomes
+/// `A8R8G8B8` through the map's bump palette ([`expand_bump`]).
 pub fn convert_bitmap(map: &H1Map, tag: &Tag) -> Result<(Bitmap, Converted, Vec<ConvertedImage>)> {
-    let bm = Bitmap::read(map, tag)?;
-    let (out, report) = convert_with(&bm, |i| Ok(bm.pixels(map, i)?.to_vec()))?;
+    let (bm, src) = read_expanded(map, tag)?;
+    let (out, report) = convert_with(&bm, |i| src.pixels(map, i))?;
     Ok((bm, out, report))
+}
+
+/// The Halo 1 bitmap `tag` with its P8 bump images restated as
+/// [`expand_bump`] makes them, and where their pixels come from.
+fn read_expanded(map: &H1Map, tag: &Tag) -> Result<(Bitmap, Expanded)> {
+    let source = Bitmap::read(map, tag)?;
+    let mut bm = source.clone();
+    for img in &mut bm.images {
+        if img.format == PixelFormat::P8Bump {
+            *img = bump_image(img)?;
+        }
+    }
+    Ok((bm, Expanded { source }))
+}
+
+/// A bitmap's stored pixels, a P8 bump image's expanded.
+struct Expanded {
+    source: Bitmap,
+}
+
+impl Expanded {
+    fn pixels(&self, map: &H1Map, i: usize) -> Result<Vec<u8>> {
+        let img = &self.source.images[i];
+        let px = self.source.pixels(map, i)?;
+        if img.format != PixelFormat::P8Bump {
+            return Ok(px.to_vec());
+        }
+        Ok(expand_bump(img, px, map.bump_palette())?.1)
+    }
+}
+
+/// A P8 bump image's record as `A8R8G8B8`: the same size, mips and
+/// swizzle, no palette flag, its pixel size the new layout's.
+fn bump_image(img: &Image) -> Result<Image> {
+    let mut out = img.clone();
+    out.format = PixelFormat::A8R8G8B8;
+    out.flags &= !FLAG_PALETTIZED;
+    let need = layout_len(img)?;
+    let len = layout_len(&out)?;
+    if len != need * 4 {
+        return Err(Error::Invalid(format!(
+            "P8 bump layout {need} bytes, A8R8G8B8 {len}: not four bytes a texel"
+        )));
+    }
+    out.pixel_size = u32::try_from(len.next_multiple_of(LOD_ALIGN))
+        .map_err(|_| Error::Invalid("image over 4 GiB".into()))?;
+    Ok(out)
+}
+
+/// A P8 bump image (`img`, its stored `pixels`) as `A8R8G8B8`: each index
+/// through Halo 1's bump palette, the normal it stands for on the Xbox
+/// (`h1map::bump`). Halo 2 samples a P8 bump through its own palette,
+/// whose entries are other normals, so the index can't be kept. The chain
+/// keeps its shape: every level is four bytes a texel where it was one,
+/// and the swizzle is the same order of texels. Fails without the palette
+/// (a map opened without its disc) or for another format.
+pub fn expand_bump(
+    img: &Image,
+    pixels: &[u8],
+    palette: Option<&BumpPalette>,
+) -> Result<(Image, Vec<u8>)> {
+    if img.format != PixelFormat::P8Bump {
+        return Err(Error::Invalid(format!("{:?} is not P8 bump", img.format)));
+    }
+    let palette = palette.ok_or_else(|| {
+        Error::Invalid(
+            "a P8 bump image needs Halo 1's bump palette: open the map from its disc \
+             (h1map::disc::Disc::bump_palette)"
+                .into(),
+        )
+    })?;
+    let out = bump_image(img)?;
+    let need = layout_len(img)?;
+    let indices = pixels.get(..need).ok_or_else(|| {
+        Error::Invalid(format!("{} pixel bytes, the layout needs {need}", pixels.len()))
+    })?;
+    let mut px = palette.expand(indices);
+    px.resize(out.pixel_size as usize, 0);
+    Ok((out, px))
 }
 
 /// [`convert_bitmap`] with every image's alpha made opaque
@@ -165,9 +245,9 @@ pub fn convert_bitmap_opaque(
     map: &H1Map,
     tag: &Tag,
 ) -> Result<(Bitmap, Converted, Vec<ConvertedImage>)> {
-    let bm = Bitmap::read(map, tag)?;
+    let (bm, src) = read_expanded(map, tag)?;
     let (out, report) = convert_with(&bm, |i| {
-        let mut px = bm.pixels(map, i)?.to_vec();
+        let mut px = src.pixels(map, i)?;
         force_opaque(bm.images[i].format, &mut px);
         Ok(px)
     })?;

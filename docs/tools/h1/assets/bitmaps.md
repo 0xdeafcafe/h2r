@@ -113,8 +113,15 @@ or a DXT volume.
 476 images decode to one colour; the 264 of them with varying bytes are 4x4
 rasteriser defaults.
 
-**P8 bump** carries no palette: the Xbox engine binds its own. The decode shows
-the raw index as luminance, so the layout is verified and the colours are not.
+**P8 bump** carries no palette: the Xbox engine binds its own, 256
+`A8R8G8B8` normals in `default.xbe` at `0x233e80` (E `0x7fbc9`: `mov ecx,
+100h; mov esi, 233E80h; rep movsd` into the D3D palette, set on stages 0 to 3;
+the CPU texel fetch `0x124b08` reads the same table). It is a lattice of
+normals, unlike Halo 2's spiral at its XBE's `0x468848`, so an index means a
+different normal in each game. `h1map::bump::BumpPalette::read` takes it off
+the disc (`Disc::bump_palette`, after checking those instructions) and
+`H1Map::with_bump_palette` gives it to a map. With it, a decode shows the
+normals; without, the raw index as luminance.
 
 **Lightmaps** (`every_bsp_lightmap_page_resolves`): 82 structure BSPs, each with its
 own lightmap bitmap; 2,288 lightmaps, 89 with no page (`-1`). One BSP has two
@@ -157,12 +164,22 @@ at half, as Halo 2's lighting pass doubles that alpha),
 | LODs 1 and 2 | Absent |
 | Image `4c` runtime ID | The tag's own datum, as retail Halo 2 |
 | Image `09`, `16`, `17`, `18`, `60`..`6e` | 0 |
+| A P8 bump image | `A8R8G8B8`, same size, mips and swizzle, palette flag cleared: each index becomes its entry of Halo 1's bump palette (`convert::expand_bump`) |
 
-Nothing is re-encoded. **Proof** (`beavercreek_bitmaps_convert_and_decode_identically`,
+Nothing else is re-encoded. A P8 bump image can't keep its indices: Halo 2
+samples P8 bump through its own palette, whose entry for an index is another
+normal, so Blood Gulch's roofs and cliffs lit as grain. Each level of the
+chain is four bytes a texel where it was one, and the swizzle orders texels
+the same at any size, so the expansion is byte for byte through the chain. A
+map opened without its disc's palette refuses a P8 bump image by name.
+
+**Proof** (`beavercreek_bitmaps_convert_and_decode_identically`,
 `a30_lightmaps_convert_and_decode_identically` in `tests/bitmaps/real_disc.rs`): 357
 beavercreek tags (501 images) and a30's 59 lightmap pages, installed in one built
-map and read back through `tags::DecodedTag`, are byte-identical to the Halo 1 decode.
-`a_conversion_reads_back_through_halo_2s_decoders` does the same on invented data.
+map and read back through `tags::DecodedTag`, are byte-identical to the Halo 1 decode
+(a P8 bump image's through the palette).
+`a_conversion_reads_back_through_halo_2s_decoders` does the same on invented data,
+`a_p8_bump_image_becomes_its_normals_through_halo1s_palette` the expansion.
 
 ## Lightmaps for the structure writer
 
@@ -200,5 +217,6 @@ read-back through Halo 2's decoders.
 |---|---|---|
 | Header fields `00`..`50` and registration points | meaning S, copied unchanged | `h1map::bitmap` |
 | Flag `0x80` (set on lightmaps and others) | meaning unknown; Halo 2 ignores it, the conversion keeps it | `decode.rs` |
-| P8 bump colours | the Xbox engine's own palette is not read; luminance only | `decode.rs` |
+| P8 bump on a map without its disc | refused by name (a `.map` file opened alone has no palette); disc tests that open maps with `H1Map::from_reader` and convert bump maps need `Disc::read_map` | `convert.rs`, `h1map::bump` |
+| Another Xbox build's palette | refused when the load at `0x7fbc9` differs; not seen | `h1map::bump` |
 | Type 3 "white" bitmaps | never seen on the disc; untested | `h1map::bitmap` |

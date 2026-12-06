@@ -18,7 +18,7 @@ Weapon HUD conversion, split from [hud.md](hud.md), which holds the unit HUD, pl
 
 ## Weapon HUDs
 
-`h1hud::weapon_entries` reads a weapon's `wphi` and its children (the child first, as Halo 1 draws it: E `0x000dbded`; V: the assault rifle's `wphi` to `ui\hud\master rounds` to `ui\hud\master`). `Converter::weapon_hud` writes one `nhdt` per `wphi`, `<wphi name>_h1_weapon_hud`. The rebuilt weapon (`convert_arsenal`) names it at `weap +0x2b0`; the Halo 2 counterpart becomes the Halo 2 side of the weapon's HUD pair. A chain with no element (V: the multiplayer flamethrower) becomes an `nhdt` with no widget. A failed element stops conversion with the map and source interface in the error.
+`h1hud::weapon_entries` reads a weapon's `wphi` and its children (the child first, as Halo 1 draws it: E `0x000dbded`; V: the assault rifle's `wphi` to `ui\hud\master rounds` to `ui\hud\master`). `Converter::weapon_hud` writes one `nhdt` per `wphi`, `<wphi name>_h1_weapon_hud`; a vehicle weapon's is `<wphi name>_seat_h1_weapon_hud`, its widgets shown in Halo 2's vehicle pass too (`h1hud::seated_state`, [vehicle weapons](../../tools/h1/objects/objects-build-weapons.md#vehicle-weapons-built)). The rebuilt weapon (`convert_arsenal`) names it at `weap +0x2b0`; the Halo 2 counterpart becomes the Halo 2 side of the weapon's HUD pair. A chain with no element (V: the multiplayer flamethrower) becomes an `nhdt` with no widget. A failed element stops conversion with the map and source interface in the error.
 
 ### Held and stowed weapons
 

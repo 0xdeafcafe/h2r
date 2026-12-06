@@ -435,7 +435,13 @@ fn compile_with_sun(
     // A water pass that reads the planar mirror falls back to it where the
     // march misses ([`planar_scope`]).
     let _planar = planar_scope(planar_stages(&look.textures));
+    // A water pass's reflection image read through the bump may fall back
+    // to the view's lake mirror ([`lake_scope`], [`pool_stages`]).
+    let _pool = pool_scope(pool_stages(&look.textures));
     let t = translate_program(&parts, psh::translate, Unsupplied::UnusedDiffuse)?;
+    if let Some(found) = &t.arm_bump {
+        note_arm_bump(look, found);
+    }
     if sun_stage.is_some() && !t.wgsl.contains("xps_sun_lit(xps_frag") {
         return Err("the lightmap stage is not a plain projective fetch, which the live sun replaces".into());
     }
@@ -1209,6 +1215,72 @@ pub(crate) fn planar_stages(textures: &[Stage; 4]) -> u8 {
         .fold(0, |m, n| m | (1 << n))
 }
 
+thread_local! {
+    /// Whether the passes this thread now compiles are a water surface
+    /// the frame graph mirrors ([`lake_scope`]).
+    static LAKE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Holds [`lake_scope`]'s value until it is dropped.
+pub(crate) struct LakeScope(bool);
+
+impl Drop for LakeScope {
+    fn drop(&mut self) {
+        LAKE.set(self.0);
+    }
+}
+
+/// Until the result is dropped, the passes this thread compiles are a
+/// mirrored water surface's (any layer): in the marched layer
+/// ([`march_scope`]) a lake's
+/// (`shaders::psh::PixelOptions::ssr_mirror`, `crate::frame_graph::lake`):
+/// where the march misses, the view's lake mirror answers, and the cube
+/// where the view has none; in every layer its reflection image read
+/// through the bump does the same ([`pool_scope`]). Like the march's bit, it is made whatever the
+/// Reflections row is: with no mirror drawn the program is the cube's.
+pub(crate) fn lake_scope(water: bool) -> LakeScope {
+    LakeScope(LAKE.replace(water))
+}
+
+thread_local! {
+    /// The stages of the passes this thread now compiles that may be a
+    /// water surface's reflection image ([`pool_scope`]).
+    static POOL: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// Holds [`pool_scope`]'s value until it is dropped.
+pub(crate) struct PoolScope(u8);
+
+impl Drop for PoolScope {
+    fn drop(&mut self) {
+        POOL.set(self.0);
+    }
+}
+
+/// Until the result is dropped, the passes this thread compiles under
+/// [`lake_scope`] take the first stage in `mask` that reads its image
+/// through the bump as the water's reflection
+/// (`shaders::psh::PixelOptions::ssr_pool`): the march, then the view's
+/// lake mirror, then the image.
+pub(crate) fn pool_scope(mask: u8) -> PoolScope {
+    PoolScope(POOL.replace(mask))
+}
+
+/// The stages of `textures` that may hold a water surface's reflection:
+/// after the first (the bump map), an image of the tag's (a pool's
+/// `water_reflection`) or the planar target [`PLANAR_TARGET`] (the sea's,
+/// engine texture 19). The refraction (engine texture 20) is neither.
+pub(crate) fn pool_stages(textures: &[Stage; 4]) -> u8 {
+    use crate::screen_look::{Bound, EngineWords, bound};
+    (1..4)
+        .filter(|&n| match textures[n] {
+            Stage::Bitmap { .. } => true,
+            Stage::Engine(id) => bound(id, &EngineWords::LAYER) == Bound::Target(PLANAR_TARGET),
+            _ => false,
+        })
+        .fold(0, |m, n| m | (1 << n))
+}
+
 /// The game target the ocean's reflection is drawn into (`0x15`,
 /// `render_bridge::water_end::ocean::reflection::REFLECTION`).
 pub(crate) const PLANAR_TARGET: u32 = 0x15;
@@ -1336,6 +1408,9 @@ pub(crate) struct Translated {
     pub inputs: u16,
     pub def: PixelShaderDef,
     pub pixel_options: PixelOptions,
+    /// With the layer-3 arm: its bump stage, or why the pass lights the
+    /// flat normal ([`psh::bump_dot`]). `None` without the arm.
+    pub arm_bump: Option<Result<u8, String>>,
 }
 
 /// The vertex program and pixel shader through `shaders`, and the uniforms
@@ -1413,13 +1488,21 @@ fn translate_program(
         sharp_shadow: p.sharp_shadow,
         // Under [`bundle_scope`] the lit stage draws the bundle instead.
         sun_stage: if BUNDLE.get() { None } else { p.sun_stage },
-        lightmap_arm: if BUNDLE.get() { p.sun_stage.map(|stage| psh::LightmapArm { stage, bump: None }) } else { None },
+        // Its bump and dot are found below, once the stages' signs are known.
+        lightmap_arm: if BUNDLE.get() { p.sun_stage.map(|stage| psh::LightmapArm { stage, bump: None, dot: None }) } else { None },
         sun_receive: p.sun_receive,
         local_shadow: LOCAL.get(),
         // A pass compiled in a marching layer ([`march_scope`]) marches
         // the view's copies for its reflections.
         ssr: if MARCH.get() { psh::ssr::reflection_stages(&def, p.dims) } else { 0 },
         ssr_planar: if MARCH.get() { PLANAR.get() } else { 0 },
+        // A water pass the frame graph mirrors ([`lake_scope`]) falls back
+        // to the view's lake mirror.
+        ssr_mirror: MARCH.get() && LAKE.get(),
+        // A water pass the frame graph mirrors, in any layer: its
+        // reflection image read through the bump takes the march and the
+        // lake mirror first.
+        ssr_pool: if LAKE.get() { psh::ssr::pool_stage(&def, p.dims, POOL.get()) } else { 0 },
         layered: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LAYERED.get() & (1 << n))),
         bicubic: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LIGHTMAP.get() & (1 << n))),
         ..Default::default()
@@ -1446,6 +1529,18 @@ fn translate_program(
             options.border[n] = border_axes(s);
         }
     }
+    // The arm lights the bump normal where the pass's bump term is a
+    // replaceable dot with the lighting vector, else the flat normal.
+    let arm_bump = match options.lightmap_arm {
+        Some(arm) => {
+            let found = arm_bump_dot(&program, &def, p, &options, arm.stage);
+            if let Ok(f) = &found {
+                options.lightmap_arm = Some(psh::LightmapArm { bump: Some(f.bump), dot: Some(f.dot), ..arm });
+            }
+            Some(found.map(|f| f.bump))
+        }
+        None => None,
+    };
     let ps = translate_pixel(&def, &options);
     if !ps.warnings.is_empty() {
         return Err(format!("pixel shader: {}", ps.warnings.join("; ")));
@@ -1518,7 +1613,102 @@ fn translate_program(
         inputs,
         def,
         pixel_options: options,
+        arm_bump,
     })
+}
+
+/// Each pass family (`spas` tag and implementation) the layer-3 arm has
+/// compiled, and whether it lit the bump normal.
+static ARM_FAMILIES: std::sync::Mutex<std::collections::BTreeMap<(u32, usize), bool>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Logs once per pass family whether the arm lights its bump normal
+/// ([`Translated::arm_bump`]), with the running count.
+fn note_arm_bump(look: &PassLook, found: &Result<u8, String>) {
+    let (bumped, total) = {
+        let mut all = ARM_FAMILIES.lock().unwrap_or_else(|e| e.into_inner());
+        if all.insert((look.pass.0, look.implementation), found.is_ok()).is_some() {
+            return;
+        }
+        (all.values().filter(|b| **b).count(), all.len())
+    };
+    let family = format!("pass {:#010x} implementation {}", look.pass.0, look.implementation);
+    match found {
+        Ok(stage) => logging::info!(
+            target: "native_render",
+            "lightmap arm: {family}: the bump at stage {stage} is lit at its normal ({bumped} of {total} pass families)"
+        ),
+        Err(why) => logging::info!(
+            target: "native_render",
+            "lightmap arm: {family}: lit on the flat normal, {why} ({bumped} of {total} pass families take the bump)"
+        ),
+    }
+}
+
+/// How many pass families the layer-3 arm has compiled this run, and how
+/// many of them light the bump normal: `(bumped, total)`.
+pub fn arm_bump_families() -> (usize, usize) {
+    let all = ARM_FAMILIES.lock().unwrap_or_else(|e| e.into_inner());
+    (all.values().filter(|b| **b).count(), all.len())
+}
+
+/// The world vertex's lighting vector register ([`INPUTS`]: `v5`).
+pub const LIGHTING_VECTOR_INPUT: u8 = 5;
+
+/// The pixel registers a world program carries the lighting vector `v5` in
+/// (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "What layer 3
+/// draws"): the colours (`oD0`/`oB0` as `v0`, `oD1`/`oB1` as `v1`) and the
+/// pass-through coordinates (`oT<k>` of a `passthru` stage) its value
+/// reaches.
+pub(crate) fn lighting_vector_registers(
+    program: &vsh::Program,
+    provided_inputs: u16,
+    def: &PixelShaderDef,
+) -> Result<Vec<psh::Reg>, String> {
+    if provided_inputs != INPUT_MASK {
+        return Err("not a world vertex".into());
+    }
+    let from_vector = |r: vsh::SrcReg| matches!(r, vsh::SrcReg::Input(LIGHTING_VECTOR_INPUT)).then_some(LIGHTING_VECTOR_INPUT);
+    if live_source_read(program, from_vector, |_| true).is_some() {
+        return Err("the lighting vector reaches the position, an address or a constant".into());
+    }
+    let reaches = |out: &[vsh::OutReg]| live_source_read(program, from_vector, |o| !out.contains(&o)).is_some();
+    let modes = def.decode().texture_modes;
+    let mut regs = Vec::new();
+    if reaches(&[vsh::OutReg::D0, vsh::OutReg::B0]) {
+        regs.push(psh::Reg::V0);
+    }
+    if reaches(&[vsh::OutReg::D1, vsh::OutReg::B1]) {
+        regs.push(psh::Reg::V1);
+    }
+    for k in 0..4u8 {
+        if modes[usize::from(k)] == psh::TexMode::Passthru && reaches(&[vsh::OutReg::T(k)]) {
+            regs.push(psh::Reg::T(k));
+        }
+    }
+    if regs.is_empty() {
+        return Err("no interpolant carries the lighting vector".into());
+    }
+    Ok(regs)
+}
+
+/// [`psh::bump_dot`] for a pass compiled with the arm at `stage`: its
+/// bump stage must be bound as a 2D texture.
+fn arm_bump_dot(
+    program: &vsh::Program,
+    def: &PixelShaderDef,
+    p: &PassParts<'_>,
+    options: &PixelOptions,
+    stage: u8,
+) -> Result<psh::BumpDot, String> {
+    let vector = lighting_vector_registers(program, p.provided_inputs, def)?;
+    let rgb = psh::bits::SIGN_R | psh::bits::SIGN_G | psh::bits::SIGN_B;
+    let signed = (0..4).filter(|&n| options.color_sign[n] & rgb == rgb).fold(0u8, |m, n| m | (1 << n));
+    let found = psh::bump_dot(def, stage, &vector, signed)?;
+    if p.dims[usize::from(found.bump)] != Some(TextureDim::D2) {
+        return Err(format!("the bump stage {} is not bound as a 2D texture", found.bump));
+    }
+    Ok(found)
 }
 
 /// A linked stereo program's fragment as two entry points
@@ -4597,6 +4787,19 @@ mod tests {
         // Compiled outside the marched layer the bit is not carried.
         let _scope = planar_scope(0b1000);
         assert_eq!(PLANAR.get(), 0b1000);
+    }
+
+    /// A pool's pass (`water_pool`: the bump map, the reflection image,
+    /// the refraction, the Fresnel image) and the sea's (`water_static`:
+    /// the bump map, target `0x15`, the refraction): the stages after the
+    /// bump map that read an image or the planar target may be the
+    /// reflection; the refraction never is.
+    #[test]
+    fn a_waters_reflection_candidates_skip_the_bump_map_and_the_refraction() {
+        let image = Stage::Bitmap { bitmap: map::TagId(1), image: 0 };
+        assert_eq!(pool_stages(&[image, image, Stage::Engine(20), image]), 0b1010);
+        assert_eq!(pool_stages(&[image, Stage::Engine(19), Stage::Engine(20), image]), 0b1010);
+        assert_eq!(pool_stages(&[image, Stage::Engine(20), Stage::Empty, Stage::Empty]), 0);
     }
 
     #[test]

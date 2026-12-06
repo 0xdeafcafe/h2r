@@ -121,6 +121,50 @@ fn read_bundle(dir: &Path, map: &str, index: u16, checksum: u32, map_checksum: u
     Ok(Some(bundle))
 }
 
+/// The object lighting query's light from our bundle
+/// (docs/rewrites/native-render/objects/native-objects.md, "Object
+/// lighting"): where the frame's sample under an object reads a retail
+/// lightmap page, the bundle's texel at the same page and coordinates, on
+/// the flat normal: `ambient` plus the first sun's facing under its baked
+/// `V`, the inputs the layer-3 arm lights with. One sample under the
+/// object, as retail's; installed for the BSP while its bundle draws
+/// (`engine::sim_lightmap::bundle`), read only under the Lightmaps row's
+/// Rebaked.
+pub(crate) struct ObjectLight {
+    bundle: std::sync::Arc<Bundle>,
+    /// The first sun's `k`, as the arm's block carries it.
+    suns: Vec<[f32; 3]>,
+}
+
+impl ObjectLight {
+    pub(crate) fn new(bundle: std::sync::Arc<Bundle>) -> Self {
+        let suns = bundle.manifest.suns.first().map(|s| s.colour).into_iter().collect();
+        Self { bundle, suns }
+    }
+
+    /// The light at (`u`, `v`) of page `page`, point sampled at mip 0 with
+    /// the coordinates wrapped; `None` for a page the bundle lacks.
+    pub(crate) fn at(&self, page: i32, u: f32, v: f32) -> Option<[f32; 3]> {
+        let page = u32::try_from(page).ok()?;
+        let p = self.bundle.pages.iter().find(|p| p.index == page)?;
+        let texel = |t: f32, n: u32| -> Option<u32> {
+            let x = (t * n as f32).floor();
+            x.is_finite().then(|| (x as i64).rem_euclid(i64::from(n.max(1))) as u32)
+        };
+        let at = lightmap_bundle::Texel { page, mip: 0, x: texel(u, p.width)?, y: texel(v, p.height)? };
+        Some(self.bundle.sample(at)?.irradiance([0.0, 0.0, 1.0], &self.suns))
+    }
+}
+
+impl engine::sim_lightmap::bundle::PageLight for ObjectLight {
+    fn light(&self, page: i32, u: f32, v: f32) -> Option<[f32; 3]> {
+        if !native_render::options::lightmaps_rebaked() {
+            return None;
+        }
+        self.at(page, u, v)
+    }
+}
+
 fn read_sun(
     dir: &Path,
     map: &str,
@@ -360,6 +404,47 @@ mod tests {
         let path = dir.join(name);
         Bundle::halo2(manifest, vec![page]).write(&path).unwrap();
         path
+    }
+
+    /// The object query on an invented bundle: one sample under the object
+    /// is the texel's ambient plus the first sun's facing under its `V`,
+    /// on the flat normal; the coordinates wrap; a page the bundle lacks
+    /// is retail's.
+    #[test]
+    fn the_object_query_samples_the_bundles_ambient_and_sun() {
+        use lightmap_bundle::{Level, Manifest, Page, Sun, rgb9e5_pack, rgb9e5_unpack, snorm8_unpack};
+        let k = [0.5, 0.4, 0.3];
+        let suns = vec![
+            Sun { sky: 0, light: 0, direction: [0.0, 0.0, 1.0], colour: k },
+            // A second sun the arm does not draw: no term here either.
+            Sun { sky: 0, light: 1, direction: [0.0, 0.0, 1.0], colour: [9.0; 3] },
+        ];
+        let manifest = Manifest::new("invented", 71, 89, 1, Sha256::of(b"objects"), "draft", 1, suns);
+        let ambient = [[0.25, 0.125, 0.0625], [0.5, 0.25, 0.75]];
+        // Texel 0 open and tilted from the sun, texel 1 under an occluder.
+        let sun = [[40, 0, 100, 127], [0, 0, 127, 0]];
+        let level = Level {
+            ambient: ambient.iter().map(|a| rgb9e5_pack(*a)).collect(),
+            sh: [vec![[30, -20, 10, 0]; 2], vec![[0; 4]; 2], vec![[0; 4]; 2]],
+            suns: vec![sun.to_vec(), vec![[0, 0, 127, 127]; 2]],
+        };
+        let page = Page { index: 4, width: 2, height: 1, mips: vec![level] };
+        let light = ObjectLight::new(std::sync::Arc::new(Bundle::halo2(manifest, vec![page])));
+        let want = |x: usize| -> [f32; 3] {
+            let a = rgb9e5_unpack(rgb9e5_pack(ambient[x]));
+            let s = sun[x].map(snorm8_unpack);
+            std::array::from_fn(|c| a[c] + k[c] * s[2].max(0.0) * s[3])
+        };
+        let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6);
+        let open = light.at(4, 0.25, 0.5).unwrap();
+        assert!(close(open, want(0)), "{open:?} {:?}", want(0));
+        assert!(open[0] > rgb9e5_unpack(rgb9e5_pack(ambient[0]))[0], "the sun lights the open texel");
+        let shut = light.at(4, 0.75, 0.5).unwrap();
+        assert!(close(shut, rgb9e5_unpack(rgb9e5_pack(ambient[1]))), "under the occluder: the ambient alone");
+        assert!(close(light.at(4, 1.25, -0.5).unwrap(), want(0)), "the coordinates wrap");
+        assert_eq!(light.at(3, 0.25, 0.5), None);
+        assert_eq!(light.at(-1, 0.25, 0.5), None);
+        assert_eq!(light.at(4, f32::NAN, 0.5), None);
     }
 
     #[test]

@@ -366,8 +366,8 @@ fn disc_assets_convert_and_a_second_map_adds_only_new_keys() {
     let mut store = Store::open(dir.path()).unwrap();
     let mut seen: BTreeSet<TagKey> = BTreeSet::new();
     for (n, src) in sources.iter().enumerate() {
-        let e = d.map(&src.stem).expect("map on the disc").clone();
-        let map = H1Map::from_reader(std::io::Cursor::new(iso.read(&e).unwrap())).unwrap();
+        // With the disc's bump palette, as the import opens it.
+        let map = d.read_map(&mut iso, &src.stem).unwrap();
         let c = convert_map(&mut store, src, &map);
         report(&src.stem, &c);
         assert!(c.ok_groups.contains("bitm"), "bitmaps convert");

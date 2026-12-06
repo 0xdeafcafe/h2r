@@ -37,6 +37,11 @@ pub struct Disc {
     pub version: u32,
     /// Every `.map` file directly under [`MAPS_DIR`], sorted by name.
     pub maps: Vec<Entry>,
+    /// The P8 bump palette of its `default.xbe`
+    /// ([`crate::BumpPalette::read`]), or why it could not be read. A
+    /// map's bump maps convert only with it
+    /// ([`crate::H1Map::with_bump_palette`]).
+    pub bump_palette: std::result::Result<crate::BumpPalette, String>,
 }
 
 impl Disc {
@@ -60,7 +65,18 @@ impl Disc {
             title_name: cert.title_name,
             version: cert.version,
             maps: maps(&entries),
+            bump_palette: crate::BumpPalette::read(&xbe).map_err(|e| e.to_string()),
         })
+    }
+
+    /// The map named `name` read off the disc and inflated, with the
+    /// disc's bump palette when it read ([`crate::H1Map::with_bump_palette`]).
+    pub fn read_map<R: Read + Seek>(&self, iso: &mut Xiso<R>, name: &str) -> Result<crate::H1Map> {
+        let e = self
+            .map(name)
+            .ok_or_else(|| Error::Disc(format!("no map {name} on the disc")))?;
+        let bytes = iso.read(e).map_err(disc_err)?;
+        Ok(crate::H1Map::from_bytes(&bytes)?.with_bump_palette(self.bump_palette.clone().ok()))
     }
 
     /// The map named `name` (a stem such as `a30`, or a file name).
