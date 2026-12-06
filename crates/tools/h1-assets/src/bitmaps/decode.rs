@@ -226,8 +226,17 @@ impl BitmapExt for Bitmap {
         stack(&self.decode_levels(map, index)?, mip)
     }
 
+    /// A P8 bump image decodes through the map's bump palette when it has
+    /// one (the normals, as converted), else as its index.
     fn decode_levels(&self, map: &H1Map, index: usize) -> Result<Vec<Level>> {
         let pixels = self.pixels(map, index)?;
-        decode_image(&self.images[index], pixels)
+        let img = &self.images[index];
+        if img.format == PixelFormat::P8Bump
+            && let Some(p) = map.bump_palette()
+        {
+            let (img, px) = crate::bitmaps::convert::expand_bump(img, pixels, Some(p))?;
+            return decode_image(&img, &px);
+        }
+        decode_image(img, pixels)
     }
 }
