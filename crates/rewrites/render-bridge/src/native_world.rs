@@ -66,6 +66,21 @@ pub trait Host: Send + Sync {
         Err("this world host holds no resident world".into())
     }
 
+    /// The hits of the ray in the world's transparent parts and in the
+    /// opaque-list parts named by `extra` (`(owner, part)`: those another
+    /// layer of the frame draws), the nearest hit of each, nearest first
+    /// (`render.pick`'s `transparents`). `same_material` is left empty.
+    fn pick_parts(
+        &self,
+        _mem: &dyn GuestMemory,
+        _origin: [f32; 3],
+        _dir: [f32; 3],
+        _max: f32,
+        _extra: &[(Owner, u8)],
+    ) -> Result<Vec<StructureHit>, String> {
+        Err("this world host holds no resident world".into())
+    }
+
     /// Release the displaced BSP before any stage asks for new resources.
     fn retire_bsp(&self) {}
 
@@ -121,6 +136,20 @@ pub fn pick_structure(
     let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
     host.ok_or_else(|| "no native world host is installed (headless run: nothing is drawn)".to_owned())?
         .pick_structure(mem, origin, dir, max)
+}
+
+/// What the ray meets in the world's transparent parts and in `extra`
+/// (`render.pick` with `transparents`).
+pub fn pick_parts(
+    mem: &dyn GuestMemory,
+    origin: [f32; 3],
+    dir: [f32; 3],
+    max: f32,
+    extra: &[(Owner, u8)],
+) -> Result<Vec<StructureHit>, String> {
+    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    host.ok_or_else(|| "no native world host is installed (headless run: nothing is drawn)".to_owned())?
+        .pick_parts(mem, origin, dir, max, extra)
 }
 
 /// Detach the renderer.

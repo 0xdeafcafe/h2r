@@ -190,10 +190,17 @@ fn h2_beside_lab() -> std::io::Result<PathBuf> {
     let exe = std::env::current_exe()?;
     let name = format!("h2{}", std::env::consts::EXE_SUFFIX);
     let real = exe.canonicalize().ok();
-    for dir in [exe.parent(), real.as_deref().and_then(std::path::Path::parent)]
-        .into_iter()
-        .flatten()
-    {
+    // A test binary sits in `deps/`, beside the directory that holds `h2`.
+    let up = |p: &std::path::Path| {
+        let dir = p.parent()?;
+        (dir.file_name()? == "deps").then(|| dir.parent().map(std::path::Path::to_path_buf))?
+    };
+    let dirs = [
+        exe.parent().map(std::path::Path::to_path_buf),
+        real.as_deref().and_then(std::path::Path::parent).map(std::path::Path::to_path_buf),
+        up(&exe),
+    ];
+    for dir in dirs.into_iter().flatten() {
         let path = dir.join(&name);
         if path.is_file() {
             return Ok(path);
