@@ -78,6 +78,8 @@ fn object(handle: u32, centre: [f32; 3], radius: f32) -> Candidate {
             placement: -1,
             scene_lights: None,
             halo1_lighting: false,
+            structure_light: u16::MAX,
+            holds_sample: false,
         },
     }
 }
