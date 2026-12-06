@@ -81,9 +81,11 @@ pub fn info_args(id: &str) -> Vec<String> {
     ["session", "info", short_id(id).as_str(), "--json"].map(str::to_owned).into()
 }
 
-/// `rush open --hosted`: the real Rush view of the one session.
+/// `rush open --hosted --bare`: the real Rush view of the one session,
+/// with no Rush header: a one-line strip, the agents the session started,
+/// the conversation and its box (Rush v0.1.0-beta.41 and later).
 pub fn open_args(id: &str) -> Vec<String> {
-    ["open", short_id(id).as_str(), "--hosted"].map(str::to_owned).into()
+    ["open", short_id(id).as_str(), "--hosted", "--bare"].map(str::to_owned).into()
 }
 
 /// The id `rush open` and `rush session info` take: Rush names a session's
@@ -194,7 +196,7 @@ mod tests {
     #[test]
     fn rush_chat_open_and_info_take_the_short_id() {
         assert_eq!(short_id(ID), "0f1e2d3c");
-        assert_eq!(open_args(ID), ["open", "0f1e2d3c", "--hosted"]);
+        assert_eq!(open_args(ID), ["open", "0f1e2d3c", "--hosted", "--bare"]);
         assert_eq!(info_args(ID), ["session", "info", "0f1e2d3c", "--json"]);
     }
 

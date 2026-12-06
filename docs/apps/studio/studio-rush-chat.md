@@ -4,7 +4,7 @@ Status: Partly built. The chat is read-only by agreement: the session is told wh
 Code: `crates/apps/studio/src/ui/console/chat.rs` (`Chat`), `crates/apps/studio/src/app/rush_chat.rs` (command lines, binding, session id). Tests: the `rush_chat_` tests in both files.
 Switch: none. The environment Studio gives the session is under Interfaces; Studio reads none of it.
 
-The Rush chat shows the user's Rush session inside Studio as the real Rush view: `rush open <id> --hosted` runs in its own PTY with the Console's Decline backend and painting ([studio-console.md](studio-console.md)). Studio starts the session once, keeps its id in the workspace, and binds it to this window's agent socket. Closing the view ends the `rush open` child only; Studio never runs `rush session stop`.
+The Rush chat shows the user's Rush session inside Studio as the real Rush view, cut down: `rush open <id> --hosted --bare` runs in its own PTY with the Console's Decline backend and painting ([studio-console.md](studio-console.md)). The bare view (Rush v0.1.0-beta.41 and later) draws a one-line strip with the session's name and state, one row per agent the session started (`ctrl+6` shows them all, a click opens one to answer it), then the conversation and its box; none of Rush's header, tabs or other sessions. Studio starts the session once, keeps its id in the workspace, and binds it to this window's agent socket. Closing the view ends the `rush open` child only; Studio never runs `rush session stop`.
 
 | Where | Action |
 |---|---|
@@ -29,7 +29,7 @@ sequenceDiagram
         S->>R: rush session start --cwd <dir> --session-id <id> --name Studio --meta studio=chat --env ... --json
         R->>H: start the host (own process session)
     end
-    S->>R: PTY: rush open <short id> --hosted
+    S->>R: PTY: rush open <short id> --hosted --bare
     Note over S,R: Close chat drops the PTY: rush open gets SIGHUP; H keeps running
 ```
 
@@ -46,7 +46,7 @@ sequenceDiagram
 |---|---|
 | `rush session info <short id> --json` | `rush_chat::info_args` |
 | `rush session start --cwd <dir> --session-id <uuid> --name Studio --meta studio=chat --env K=V ... --json` | `rush_chat::start_args` |
-| `rush open <short id> --hosted` | `rush_chat::open_args` |
+| `rush open <short id> --hosted --bare` | `rush_chat::open_args` |
 
 | Session `--env` | Value |
 |---|---|

@@ -327,7 +327,7 @@ mod tests {
             plan(false).view(),
             Program::Command {
                 program: "/opt/homebrew/bin/rush".into(),
-                args: vec!["open".into(), "0f1e2d3c".into(), "--hosted".into()],
+                args: vec!["open".into(), "0f1e2d3c".into(), "--hosted".into(), "--bare".into()],
                 env: vec![("PATH".into(), "/opt/homebrew/bin".into())],
                 cwd: "/repo".into(),
             }
