@@ -88,6 +88,21 @@ impl H3Store {
         state
     }
 
+    /// The `biped_stun` task starts on `handle` (`0x82395740`,
+    /// [`crate::stun::start`]): its count is stored and the step damps the
+    /// ground change by it until it runs out. `physics_dead` is whether the
+    /// object's physics mode is the dead one (`+0x4c2 == 3`); `seed` is the
+    /// shared random stream's word. `None` when `handle` is not a Halo 3
+    /// biped. The result's `dead_physics` is the motor's switch to its dead
+    /// mode, which the host does not take yet (docs/rewrites/h3-bipeds.md,
+    /// "Stun, impulse and the lunge").
+    pub fn start_stun(&mut self, handle: u32, bipd: &Bipd, physics_dead: bool, seed: u32) -> Option<crate::stun::Start> {
+        let object = self.objects.get_mut(&handle)?;
+        let start = crate::stun::start(bipd.stun_duration, bipd.flags & crate::stun::DEAD_PHYSICS_WHEN_STUNNED != 0, physics_dead, seed);
+        object.stun_ticks = u16::from(start.ticks);
+        Some(start)
+    }
+
     /// One tick of `handle`'s step; `None` when `handle` is not a Halo 3
     /// biped.
     pub fn step(&mut self, handle: u32) -> Option<Step> {

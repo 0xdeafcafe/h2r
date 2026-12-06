@@ -104,6 +104,9 @@ pub struct H3Object {
     pub landing_ticks: u16,
     pub crouch_ticks: u16,
     pub lunge_ticks: u16,
+    /// The `biped_stun` task's count (`object +0x492`, a byte): set by
+    /// [`crate::stun::start`], down one a tick, and its share of the stun
+    /// duration damps the ground change ([`crate::stun::damping`]).
     pub stun_ticks: u16,
     pub recharge_ticks: u16,
     pub shields: Shields,
