@@ -157,3 +157,29 @@ fn the_new_map_short_form_takes_a_name_and_a_kind() {
     assert!(parse_call(&split("new-map").unwrap()).is_err());
     assert!(parse_call(&split("new-map a campaign extra").unwrap()).is_err());
 }
+
+/// With a grant and no agent socket named, both spellings stop before
+/// they connect: neither falls back to the ordinary socket in the cache
+/// directory, and the error does not carry the token.
+#[test]
+fn a_grant_without_an_agent_socket_never_tries_the_ordinary_socket() {
+    let env = crate::cli::Env {
+        socket: None,
+        grant: Some("h2sa.0000.secret-token".into()),
+    };
+    for prog in ["h2 studio", "h2-editor call"] {
+        let mut out = Vec::new();
+        let e = crate::cli::exec(
+            prog,
+            vec![m::METHODS.into()],
+            &env,
+            &mut out,
+            &mut std::io::empty(),
+        )
+        .unwrap_err();
+        let text = format!("{e:#}");
+        assert!(text.contains("H2_STUDIO must name the agent socket"), "{text}");
+        assert!(!text.contains("secret-token"), "{text}");
+        assert!(out.is_empty());
+    }
+}
