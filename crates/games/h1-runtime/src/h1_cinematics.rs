@@ -225,7 +225,7 @@ impl Frame {
             return None;
         }
         Some(cinematic_pass::Request {
-            params: native_render::cinematic_gpu::Params {
+            params: cinematic_pass::Params {
                 passes: self.passes,
                 kernel: self.kernel,
                 radius: self.radius,

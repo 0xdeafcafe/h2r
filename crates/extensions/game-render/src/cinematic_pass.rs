@@ -47,10 +47,14 @@ pub fn tint_model_reflection(sp: &mut tags::shader::ShaderPostprocess, tint: [f3
     REFLECTION.get().is_some_and(|r| r.tint_model_reflection(sp, tint))
 }
 
+/// The pass's parameters, for a game crate that builds a [`Request`].
+#[cfg(feature = "gpu")]
+pub use native_render::cinematic_gpu::Params;
+
 /// One frame's pass for the native post glue to draw.
 #[cfg(feature = "gpu")]
 pub struct Request {
-    pub params: native_render::cinematic_gpu::Params,
+    pub params: Params,
     /// The loaded map, for the video effect's bitmaps.
     pub map: Option<String>,
     /// The tag names of the video effect's mask and noise bitmaps in `map`.
