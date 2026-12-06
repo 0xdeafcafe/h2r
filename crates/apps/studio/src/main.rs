@@ -686,7 +686,8 @@ impl Win {
             &mut ctx,
         )
         .map_err(imgui_err)?;
-        renderer.set_gamma_mode(GammaMode::Auto);
+        // The exact sRGB curve on an sRGB target, as `theme::clear_colour` decodes.
+        renderer.set_gamma_mode(if format.is_srgb() { GammaMode::Srgb } else { GammaMode::Linear });
         Ok(Self {
             _census: census,
             window,
@@ -763,7 +764,10 @@ impl Win {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        load: wgpu::LoadOp::Clear({
+                            let [r, g, b, a] = studio::theme::clear_colour(self.config.format.is_srgb());
+                            wgpu::Color { r, g, b, a }
+                        }),
                         store: wgpu::StoreOp::Store,
                     },
                 })],

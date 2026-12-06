@@ -1490,14 +1490,16 @@ space, so the placement's X still takes them to the hand
 | Confidence | The least of: the stretch (fading from `fade_stretch_from` of the stretch range, 0 when clamped), the hand behind the shoulder's plane (0 at `fade_behind`), and the wanted pole's turn rate (from `fade_pole_from_dps` to `fade_pole_to_dps`); falling over `fade_out_s`, rising over `fade_in_s` (`arms::confidence`, `Torso::follow_confidence`). The upper arm is drawn shrunk toward the elbow by it and collapses onto the elbow below `collapse_below`; the forearm and hand always draw (`Posed::confidence`). |
 | Gun hand | The right hand, and a dual-wielded left hand, stay where the retail animation holds them on their gun, which the placement puts at the controller. Each arm follows its own gun. |
 | Off hand, two-handed | An authored support palm qualifies at any wrist span. The left wrist and fingers snap to their retail animated grip when support aim engages, when the wrist comes within `fore_grip_reach`, or when the free left hand is untracked. A rifle grip edit offsets the animated wrist. For a shoulder weapon the target is the authored contact minus the actual skeleton’s wrist-to-palm vector, measured from its left finger roots. This seats a hanging Elite hand on the same launcher contact as the Chief’s. The wrist follows its controller after release. Guns without a support palm keep the close-wrist presentation snap within `two_hand_span`. |
-| Off hand, free | At the left controller: the wrist `wrist_from_grip` from the grip, the retail hand's turn in the camera carried by the controller (`arms::free_hand`). An untracked off hand on a one-handed gun is not posed. |
+| Off hand, free | At the left controller: the wrist `wrist_from_grip` from the grip, the retail hand's turn in the camera carried by the controller and turned by `free_hand_turn_deg` (about the hand's forward, left and up; `arms::free_hand`). An untracked off hand on a one-handed gun is not posed. |
 | Arm override | A `Hide` arm (or `HideUntracked` with the left untracked) is not posed and stays collapsed. |
 
 The retail animation plays on top as layers (`arms::Layer`). Each is the
 retail frame in the retail camera's frame against its rest, a follower that
 settles over `layer_settle_s`: a quick motion (fire recoil, melee, grenade
 throw, weapon switch) shows; a held pose becomes the rest and fades out. The
-motion is weighted and capped at `layer_max` of travel.
+motion is weighted and capped at `layer_max` of travel; the gun's turn is also
+capped at `gun_layer_max_deg` (`arms::limit_turn`), so a recoil, melee or
+switch kicks the gun but its barrel stays within that of the aim ray.
 
 | Layer | Retail frame | Laid on | Weight |
 |---|---|---|---|

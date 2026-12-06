@@ -11,7 +11,7 @@
 //! which commands are on is [`form::buttons`].
 use std::sync::Arc;
 
-use dear_imgui_rs::{Condition, ListClipper, StyleColor, TreeNodeToken, Ui};
+use dear_imgui_rs::{ListClipper, StyleColor, TreeNodeToken, Ui};
 use tags::registry::Layout;
 
 use super::{Cx, DOT, Element, FILTER_AFTER, GAP, Row, command, form, row};
@@ -74,14 +74,12 @@ impl<'a> Cx<'a, '_> {
                 theme::FLAT_BUTTON
             },
         );
-        ui.tree_node_config(format!("blk{:x}", r.address))
-            .label(&r.label)
-            .opened(open, Condition::Always)
-            .framed(true)
-            .allow_item_overlap(true)
-            .span_avail_width(true)
-            .leaf(empty)
-            .push()
+        let mut flags = dear_imgui_rs::TreeNodeFlags::ALLOW_OVERLAP;
+        if empty {
+            flags |= dear_imgui_rs::TreeNodeFlags::LEAF;
+        }
+        ui.set_next_item_open(open);
+        crate::theme::tree_node(ui, &format!("blk{:x}", r.address), &r.label, flags)
     }
 }
 
@@ -158,15 +156,24 @@ impl Cx<'_, '_> {
             ui.align_text_to_frame_padding();
             ui.text_disabled(form::position(0, 0));
             let b = form::buttons(self.doc, tag, pair, child, 0, r.read_only);
-            ui.same_line();
+            // Add and Paste sit at the row's right, as ghost buttons.
             let add = format!("{} Add##add", icon::PLUS);
+            let paste = "Paste##paste-empty";
+            let (pad, gap) = (ui.clone_style().frame_padding()[0] * 2.0, ui.clone_style().item_spacing()[0]);
+            let total = ui.calc_text_size(&add)[0] + ui.calc_text_size("Paste")[0] + 2.0 * pad + gap;
+            let room = ui.content_region_avail()[0] - self.tail_width(r);
+            if room > total {
+                ui.same_line_with_pos(ui.cursor_pos()[0] + room - total);
+            } else {
+                ui.same_line();
+            }
             if command(ui, &add, b.add, "Add a blank element") {
                 self.bar_op(r, child, 0, 0, BlockOp::Add);
             }
             ui.same_line();
             if command(
                 ui,
-                "Paste##paste-empty",
+                paste,
                 b.add,
                 "Paste compatible elements into this list",
             ) {
@@ -176,18 +183,49 @@ impl Cx<'_, '_> {
                 });
             }
         } else {
-            if let Some(i) = self.element_picker(r, &list, child, shown) {
-                self.st.settings.form.set_element(tag, &r.path, i);
-                self.st.settings.form.set_open(tag, &r.path, true);
-                self.st.settings_changed = true;
-            }
-            ui.same_line();
+            // The count, FAINT; open with more than one element, a stepper at
+            // the row's right: `<  2 of 5  >`.
             ui.align_text_to_frame_padding();
-            ui.text_disabled(form::position(n, shown));
+            ui.text_disabled(if n == 1 { "1 item".to_owned() } else { format!("{n} items") });
             if ui.is_item_hovered()
                 && let Some(summary) = &r.summary
             {
                 ui.set_item_tooltip(summary);
+            }
+            if open && n > 1 {
+                let style = ui.clone_style();
+                let (pad, gap) = (style.frame_padding()[0] * 2.0, style.item_spacing()[0]);
+                let position = form::position(n, shown);
+                let total = 2.0 * (ui.calc_text_size("<")[0] + 16.0) + ui.calc_text_size(&position)[0] + pad + 2.0 * gap;
+                let room = ui.content_region_avail()[0] - self.tail_width(r);
+                if room > total {
+                    ui.same_line_with_pos(ui.cursor_pos()[0] + room - total);
+                } else {
+                    ui.same_line();
+                }
+                let mut to = None;
+                {
+                    let _off = ui.begin_disabled_with_cond(shown == 0);
+                    if crate::ui::controls::ghost(ui, "<", "element-prev") {
+                        to = Some(shown - 1);
+                    }
+                }
+                ui.same_line();
+                if let Some(i) = self.element_picker(r, &list, child, shown) {
+                    to = Some(i);
+                }
+                ui.same_line();
+                {
+                    let _off = ui.begin_disabled_with_cond(shown + 1 >= n);
+                    if crate::ui::controls::ghost(ui, ">", "element-next") {
+                        to = Some(shown + 1);
+                    }
+                }
+                if let Some(i) = to {
+                    self.st.settings.form.set_element(tag, &r.path, i);
+                    self.st.settings.form.set_open(tag, &r.path, true);
+                    self.st.settings_changed = true;
+                }
             }
         }
         self.scene_button(at, r, shown);
@@ -215,11 +253,12 @@ impl Cx<'_, '_> {
             let title = row::element_title(doc, tag, list.address + i * child.size, child);
             row::element_text(i, title.as_deref())
         };
-        if ui.button(format!("{}##element", text_of(shown))) {
+        // The button reads `2 of 5`; the element's own row text is its tooltip.
+        if ui.button(format!("{}##element", form::position(list.count, shown))) {
             ui.open_popup("##elements");
         }
         if ui.is_item_hovered() {
-            ui.set_item_tooltip("The element shown: click to pick another");
+            ui.set_item_tooltip(format!("{}: click to pick another", text_of(shown)));
         }
         let mut picked = None;
         // A row dragged onto another takes its place.

@@ -261,7 +261,7 @@ fn the_strip_and_the_chip_say_what_is_edited_and_where() {
         strip["text"]
             .as_str()
             .unwrap()
-            .starts_with("EDITED IN    package [br]  maps [multiplayer]  2 of 2"),
+            .starts_with("Edited in br \u{b7} multiplayer \u{b7} 2 of 2"),
         "{strip}"
     );
     assert_eq!((strip["live"].clone(), strip["reload"].clone()), (json!(1), json!(0)));

@@ -100,11 +100,7 @@ impl Browser {
                     ("Used by", &links.used_by, true),
                     ("Uses", &links.uses, false),
                 ] {
-                    if let Some(_section) = ui
-                        .tree_node_config(label)
-                        .label(format!("{label} ({})", refs.len()))
-                        .default_open(true)
-                        .push()
+                    if let Some(_section) = theme::tree_node(ui, label, &format!("{label} ({})", refs.len()), dear_imgui_rs::TreeNodeFlags::DEFAULT_OPEN)
                     {
                         clipped_rows(ui, refs.len(), |i| {
                             let link = &refs[i];

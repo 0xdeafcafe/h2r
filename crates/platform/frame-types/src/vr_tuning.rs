@@ -134,6 +134,7 @@ impl VrTuning {
             ("arm_ik.two_hand_span", self.arm_ik.two_hand_span),
             ("arm_ik.layer_settle_s", self.arm_ik.layer_settle_s),
             ("arm_ik.layer_max", self.arm_ik.layer_max),
+            ("arm_ik.gun_layer_max_deg", self.arm_ik.gun_layer_max_deg),
             ("cull.latency_ms", self.cull.latency_ms),
             ("cull.floor_deg", self.cull.floor_deg),
             ("cull.ceiling_deg", self.cull.ceiling_deg),
@@ -372,6 +373,9 @@ pub struct ArmIk {
     /// The wrist of a free (gunless) hand from the controller's grip, in the
     /// controller's frame.
     pub wrist_from_grip: [f32; 3],
+    /// A free hand's turn at its controller, degrees about the hand's
+    /// forward, left and up (the left hand's; the right mirrors it).
+    pub free_hand_turn_deg: [f32; 3],
     /// The share of the retail weapon's own motion (recoil, melee, switch) laid onto the tracked gun.
     pub gun_layer: f32,
     /// The share of the retail off hand's own motion (grenade throw, melee) laid onto a free hand.
@@ -381,6 +385,9 @@ pub struct ArmIk {
     pub layer_settle_s: f32,
     /// The farthest a layer moves the hand or gun from the tracked pose.
     pub layer_max: f32,
+    /// The most the gun's layer turns the gun off the tracked hand, degrees:
+    /// a recoil kicks it, but its barrel stays near the aim.
+    pub gun_layer_max_deg: f32,
     /// The body heading the shoulders and the elbow pole hang from: it
     /// stays while the head turns less than this either side of it.
     pub heading_dead_deg: f32,
@@ -445,10 +452,12 @@ impl Default for ArmIk {
             two_hand_span: 0.18,
             fore_grip_reach: 0.06,
             wrist_from_grip: [-0.025, 0.0, 0.0],
+            free_hand_turn_deg: [90.0, 40.0, 0.0],
             gun_layer: 0.6,
             hand_layer: 1.0,
             layer_settle_s: 0.6,
             layer_max: 0.08,
+            gun_layer_max_deg: 3.0,
             heading_dead_deg: 20.0,
             heading_rate_dps: 240.0,
             heading_max_lag_deg: 50.0,
@@ -1116,6 +1125,7 @@ mod tests {
         assert_eq!((k.pole_smooth_s, k.pole_max_dps, k.reach_shift_from, k.reach_forward, k.reach_raise), (0.06, 540.0, 0.85, 0.015, 0.008));
         assert_eq!((k.forearm_twist, k.fade_stretch_from, k.fade_behind, k.fade_pole_from_dps, k.fade_pole_to_dps), (0.5, 0.5, 0.03, 360.0, 900.0));
         assert_eq!((k.fade_in_s, k.fade_out_s, k.collapse_below), (0.25, 0.05, 0.1));
+        assert_eq!((k.free_hand_turn_deg, k.gun_layer_max_deg), ([90.0, 40.0, 0.0], 3.0));
         let b = t.own_body;
         assert!(!b.enabled);
         assert_eq!((b.neck_below_eye, b.neck_behind_eye, b.follow_height, b.near_eye, b.max_drop), (0.065, 0.03, 1.0, 0.066, 0.05));

@@ -28,6 +28,14 @@ pub fn off_chain(doc: Doc) -> bool {
     !matches!(doc, Doc::Map | Doc::Tag(_))
 }
 
+/// The tool document `doc` is the one the bench of `link` opened: the HUD
+/// tool's for a HUD (`nhdt`, `hudg`, `hud:`), UI Screens' for a screen
+/// (`wgit`, `screen:`, ...). It coming to the front keeps the chain.
+pub fn brought_by(link: &Link, doc: Doc) -> bool {
+    let t = super::NodeType::of(&link.address);
+    (doc == Doc::Hud && t == super::NodeType::HUD) || (doc == Doc::Ui && t == super::NodeType::SCREEN)
+}
+
 impl App {
     /// The open level's scenario tag.
     pub fn scenario_key(&mut self) -> Option<TagKey> {
@@ -91,11 +99,15 @@ impl App {
     /// Run once a frame before the frame draws.
     pub fn sync_bench(&mut self) {
         self.open_level();
-        // A document with no address came to the front: back to Here.
+        // A document with no address came to the front: back to Here,
+        // unless the bench in front opened it (a HUD's or a screen's tool).
         let front = self.front_doc();
         if front != self.frame.front_seen {
             self.frame.front_seen = front;
-            if front.is_some_and(off_chain) {
+            let brought = front
+                .zip(self.frame.chain.current())
+                .is_some_and(|(doc, link)| brought_by(link, doc));
+            if front.is_some_and(off_chain) && !brought {
                 self.frame.chain.restore(None);
             }
         }

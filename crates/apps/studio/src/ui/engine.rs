@@ -2,6 +2,7 @@
 //! paired game's render pass groups as boxes, and its frame timing as
 //! rows. Both are `app.pairing.engine`, read from the game by
 //! `play::engine` and shown by `bench.engine` as the same numbers.
+use crate::theme;
 use dear_imgui_rs::Ui;
 
 use crate::app::App;
@@ -20,7 +21,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
     let mut asks = Vec::new();
     for t in &toggles {
         let mut on = t.on;
-        if ui.checkbox(format!("{}##engine-{}", t.label, t.id), &mut on) {
+        if theme::checkbox(ui, &format!("{}##engine-{}", t.label, t.id), &mut on) {
             let mode = if on { "on" } else { "off" };
             asks.push(Ask::Set { id: t.id.clone(), mode: mode.to_owned() });
         }

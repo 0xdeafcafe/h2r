@@ -293,7 +293,7 @@ fn the_frame_screens_render_with_one_shape() {
 
     // Placing, Here at 75 %: a placement picked in Here is a hop from the
     // scenario.
-    app.frame.split = Split::Wide;
+    crate::app::bench_share::set_user(&mut app, Split::Wide);
     let first = {
         let s = app.session.scenario().expect("the map's scenario");
         crate::app::places::places("example", s).into_iter().next().expect("a placement")
@@ -318,19 +318,21 @@ fn the_frame_screens_render_with_one_shape() {
     let share = here_share(&h, "viewport", "bench-head");
     assert!(share > 0.6, "Here at 75 %: World is wide, {share}");
 
-    // Tag data, Here at 20 %: a hop from the placement to the weapon.
-    app.frame.split = Split::Narrow;
+    // Tag data is a Form: Here and the Bench share the window 50 / 50.
     hop(&mut app, tag(b"weap", "objects\\test\\blaster"), "primary", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "3-tag-data-here-20");
     assert_eq!(app.frame.chain.links.len(), 3);
     let share = here_share(&h, "viewport", "bench-head");
-    assert!(share < 0.3, "Here at 20 %: {share}");
+    assert!((0.4..0.6).contains(&share), "a Form is 50 / 50: {share}");
 
-    // Bitmap: a texture of the tree, reached from the weapon.
-    app.frame.split = Split::Half;
+    // Bitmap: an Editor, so the bench has the room: Here at 20 %, 288 pt
+    // of this 1440 pt window, over the 260 pt floor (`bench_share::widths`
+    // hides a narrower one).
     hop(&mut app, tag(b"bitm", "objects\\pixels"), "primary", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "4-bitmap");
     assert_eq!(app.frame.chain.links.len(), 4);
+    let share = here_share(&h, "viewport", "bench-head");
+    assert!(share < 0.3, "an Editor is 20 / 80: {share}");
 
     // Back along the chain: the weapon's bench again, nothing closed.
     app.frame.chain.back(None).unwrap();
@@ -591,8 +593,8 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     let head = rect(&h, "bench-head").expect("the form's header");
     assert!(tree[2] <= head[0] + 1.0, "the tree is left of the fields: {tree:?} {head:?}");
     assert!(rect(&h, "bench-links").is_none());
-    h.scene.find("###References").expect("the References fold is in the tag form");
-    h.scene.find("###Where used").expect("the Where used fold is in the tag form");
+    h.scene.find("###tag-links-References").expect("the References fold is in the tag form");
+    h.scene.find("###tag-links-Where used").expect("the Where used fold is in the tag form");
     drop(turn);
 }
 

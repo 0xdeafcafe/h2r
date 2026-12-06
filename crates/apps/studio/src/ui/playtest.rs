@@ -333,7 +333,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut PlaytestUi, actions: &mut Ve
             count_shown(layer, &app.playtest),
             id.id()
         );
-        if ui.checkbox(label, &mut on) {
+        if theme::checkbox(ui, &label, &mut on) {
             layers.set(id, on);
             changed = true;
         }

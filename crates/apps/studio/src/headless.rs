@@ -72,7 +72,7 @@ impl Headless {
             &mut ctx,
         )
         .map_err(|e| anyhow!("imgui renderer: {e}"))?;
-        renderer.set_gamma_mode(GammaMode::Auto);
+        renderer.set_gamma_mode(if FORMAT.is_srgb() { GammaMode::Srgb } else { GammaMode::Linear });
         let px = Self::pixels(size, scale);
         let target = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("studio screenshot"),
@@ -208,7 +208,10 @@ impl Headless {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        load: wgpu::LoadOp::Clear({
+                            let [r, g, b, a] = crate::theme::clear_colour(FORMAT.is_srgb());
+                            wgpu::Color { r, g, b, a }
+                        }),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -671,7 +674,9 @@ mod tests {
         assert_eq!(view.uploaded, Some((1, [4, 2])), "the frame reached the texture");
         assert!(view.line.contains("4x2") && view.line.contains("tick 5"), "{}", view.line);
 
-        // A ring that has published nothing for longer than the stall says so.
+        // A ring that has published nothing for longer than the stall says
+        // so; with no frame the canvas keeps the Draft (`show_engine_picture`),
+        // so the age is read through game.status.
         let old = Instant::now() - Duration::from_secs(6);
         let quiet = temp.0.join("quiet.ring");
         let _quiet_writer = Ring::create(&quiet, (8, 8)).unwrap();
@@ -679,11 +684,11 @@ mod tests {
         app.pairing.picture =
             Some(Picture::with_ring(Ring::open(&quiet).unwrap(), opened, old));
         h.frames(&mut app, 2).unwrap();
-        assert!(
-            h.studio.play.game_view.line.contains("no new frame for 6"),
-            "{}",
-            h.studio.play.game_view.line
-        );
+        let status = crate::api::Api::new()
+            .call(&mut app, studio_proto::method::GAME_STATUS, serde_json::json!({}))
+            .unwrap();
+        assert_eq!(status["picture"]["state"], "stalled", "{status}");
+        assert!(status["picture"]["age_ms"].as_u64().is_some_and(|ms| ms >= 6000), "{status}");
     }
 
     #[cfg(unix)]
@@ -739,19 +744,11 @@ mod tests {
                 .iter()
                 .any(|i| { i.window == "##studio-bar" && i.label.starts_with("Viewing") }),
         );
-        let edit = h
-            .scene
-            .items
-            .iter()
-            .find(|i| i.window == "##studio-bar" && i.label.starts_with("Edit"))
-            .unwrap()
-            .label
-            .clone();
-        h.step(
-            &mut app,
-            &Step::Click(format!("##studio-bar>{edit}"), Button::Left),
-        )
-        .unwrap();
+        // The edit switch is in the pill's menu.
+        h.step(&mut app, &Step::Click("##studio-bar>###link-pill".into(), Button::Left))
+            .unwrap();
+        h.step(&mut app, &Step::Click("Send edits to game###edit-switch".into(), Button::Left))
+            .unwrap();
         assert!(h.studio.play.play.live_edits);
     }
 
@@ -824,7 +821,7 @@ mod tests {
         app.set_data_root(source.0.join("data"));
         app.dispatch(Action::OpenSource(path));
         let steps = crate::script::parse(
-            "click ###Rotate; click ###toolbar-more; click ##Snap; click ##Grid step; click Combo>1; click ##Angle step; click Combo>45°",
+            "click ###toolbar-transform-1; click ###toolbar-more; click ##Snap; click ##Grid step; click Combo>1; click ##Angle step; click Combo>45°",
         )
         .unwrap();
         crate::probe::want(crate::script::labels(crate::script::targets(&steps)));
@@ -1265,9 +1262,9 @@ mod tests {
         // The script is a Bench document; at the default 75 % Here the
         // Bench is too narrow for its three columns, so the centre (the
         // text) has no width. Here at 20 % gives the Bench the window.
-        app.frame.split = crate::app::frame::Split::Narrow;
         app.dispatch(Action::SetTool(ToolKind::Variants));
         app.rules.open_starter("slayer").unwrap();
+        crate::app::bench_share::set_user(&mut app, crate::app::frame::Split::Narrow);
         let (rgba, [w, hgt]) = h.capture(&mut app, 6).unwrap();
         assert_eq!(app.rules.text, ::rules::builtin::SLAYER, "the buffer holds the script");
         let [x, y, rw, rh] = app.rules.drawn.expect("the text area was drawn");
@@ -1309,8 +1306,8 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(t.0.join("data"));
         tags::repo::TagRepo::create(app.tags_root()).unwrap();
-        app.frame.split = crate::app::frame::Split::Narrow;
         app.dispatch(Action::SetTool(ToolKind::UiScreens));
+        crate::app::bench_share::set_user(&mut app, crate::app::frame::Split::Narrow);
         h.frames(&mut app, 3).unwrap();
         let click = |t: &str| Step::Click(t.into(), Button::Left);
         // Filter first: unfiltered, the sign-in screen sits far enough down
@@ -1491,7 +1488,9 @@ mod tests {
         h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
         h.frames(&mut app, 2).unwrap();
         h.step(&mut app, &Step::Type(">shell.front".into())).unwrap();
-        h.step(&mut app, &Step::Key(Key::Tab, 1)).unwrap();
+        // Enter on a command with arguments opens their form (Tab moves
+        // between the sections).
+        h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
         h.step(&mut app, &Step::Type("home".into())).unwrap();
         h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
@@ -1663,7 +1662,7 @@ mod tests {
         h.step(&mut app, &click("Edit only example")).unwrap();
 
         // An enum: its named values, one picked.
-        h.step(&mut app, &click("Auto##choose")).unwrap();
+        h.step(&mut app, &click("Auto###choose")).unwrap();
         let mode = api
             .call(&mut app, m::TAG_CHOICES, serde_json::json!({"tag": id, "path": "mode"}))
             .unwrap();
@@ -1674,7 +1673,7 @@ mod tests {
         assert!(h.studio.tags.panel.listed.is_empty(), "the dialog closed");
 
         // A number no name has.
-        h.step(&mut app, &click("On##choose")).unwrap();
+        h.step(&mut app, &click("On###choose")).unwrap();
         h.step(&mut app, &click("Enter a number...##pick-number")).unwrap();
         h.step(&mut app, &Step::Type("9".into())).unwrap();
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
@@ -1688,7 +1687,7 @@ mod tests {
         // again.
         // The header's left end: the element's title shares its row.
         h.step(&mut app, &click("Parts@8,8")).unwrap();
-        h.step(&mut app, &click("Choose tag...##ref-pick")).unwrap();
+        h.step(&mut app, &click("###ref-pick")).unwrap();
         let item = api
             .call(&mut app, m::TAG_CHOICES, serde_json::json!({"tag": id, "path": "parts[0].item"}))
             .unwrap();
@@ -1698,7 +1697,7 @@ mod tests {
         let none = bytes_at(&app, tag_tests::PARTS, 8);
         assert_eq!(none[..4], map::FourCC(*b"itmc").as_u32().to_le_bytes(), "No tag keeps the kind");
         assert_eq!(none[4..], u32::MAX.to_le_bytes());
-        h.step(&mut app, &click("Choose tag...##ref-pick")).unwrap();
+        h.step(&mut app, &click("###ref-pick")).unwrap();
         h.step(&mut app, &click("objects\\test\\kit##pick-t0")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
 
@@ -1776,8 +1775,8 @@ mod tests {
         assert_eq!(speed["effect"]["id"], "not_known");
     }
 
-    /// A list is a bar that folds, showing the element its drop-down
-    /// names (`index  title`); Open
+    /// A list is a bar that folds, showing the element its stepper names
+    /// (`1 of 2`, the element's title its tooltip); Open
     /// alone shows an element as the whole panel under breadcrumbs, a
     /// crumb returns to the root, and Back restores the element. Skipped
     /// without a wgpu adapter.
@@ -1799,27 +1798,27 @@ mod tests {
             h.studio.tags.panel.drawn.iter().map(|d| d.path.clone()).collect()
         };
         h.step(&mut app, &click("Edit only example")).unwrap();
-        // The bar opens on the list's first element, named on the
-        // element drop-down.
+        // The bar opens on the list's first element, counted on the
+        // stepper's drop-down.
         assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")), "folded at first");
         // The header's left end: the element's title shares its row.
         h.step(&mut app, &click("Parts@8,8")).unwrap();
-        assert!(h.scene.items.iter().any(|i| i.label == "0  kit##element"), "titled by its item");
+        assert!(h.scene.items.iter().any(|i| i.label == "1 of 2##element"), "the stepper counts it");
         assert!(!h.scene.items.iter().any(|i| i.label.starts_with("element")), "no number box");
         let open = drawn(&h);
         assert!(open.contains(&"parts[0].item".to_owned()), "{open:?}");
 
         // The drop-down lists the elements; a pick shows that one instead.
-        h.step(&mut app, &click("0  kit##element")).unwrap();
+        h.step(&mut app, &click("1 of 2##element")).unwrap();
         h.step(&mut app, &click("1##el1")).unwrap();
         h.frames(&mut app, 2).unwrap();
         let open = drawn(&h);
         assert!(open.contains(&"parts[1].item".to_owned()), "{open:?}");
         assert!(!open.iter().any(|p| p.starts_with("parts[0]")), "one element shown");
-        h.step(&mut app, &click("Open alone##alone1")).unwrap();
+        h.step(&mut app, &click("Open alone###alone1")).unwrap();
         assert_eq!(app.nav_location().element.as_deref(), Some("parts[1]"));
         assert_eq!(drawn(&h), ["parts[1].item", "parts[1].value"]);
-        h.step(&mut app, &click("weap: objects\\test\\blaster##crumb0")).unwrap();
+        h.step(&mut app, &click("weap: objects\\test\\blaster###crumb0")).unwrap();
         assert_eq!(app.nav_location().element, None);
         assert!(drawn(&h).contains(&"parts".to_owned()), "back at the root");
 
@@ -1840,7 +1839,7 @@ mod tests {
         pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        for label in ["Edit only example", "Parts@8,8", "Copy / Paste##block-clipboard", "Copy block"] {
+        for label in ["Edit only example", "Parts@8,8", "Copy / Paste###block-clipboard", "Copy block"] {
             h.step(&mut app, &click(label)).unwrap();
         }
         let values = |app: &App| {
@@ -1856,9 +1855,9 @@ mod tests {
         app.dispatch(Action::Undo);
         h.frames(&mut app, 2).unwrap();
         assert_eq!(values(&app), original);
-        h.step(&mut app, &click("More##block-actions")).unwrap();
+        h.step(&mut app, &click("More###block-actions")).unwrap();
         h.step(&mut app, &click("Delete all##clear")).unwrap();
-        h.step(&mut app, &click("Paste##paste-empty")).unwrap();
+        h.step(&mut app, &click("Paste###paste-empty")).unwrap();
         assert_eq!(values(&app), original);
     }
 
@@ -1997,7 +1996,9 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         assert_eq!(drawn(&h), ["speed", "flags", "parts", "+0x6"], "open on focus");
 
-        h.step(&mut app, &click("Unnamed fields (1)")).unwrap();
+        // On its chevron: the fold's row spans the form, its summary in
+        // the middle.
+        h.step(&mut app, &click("Unnamed fields (1)@8,8")).unwrap();
         h.frames(&mut app, 2).unwrap();
         assert_eq!(drawn(&h), ["speed", "flags", "parts"], "folded by hand");
         let weap = format!("{:#010x}", tag_tests::weap_id().0);
@@ -2211,7 +2212,9 @@ mod tests {
         app.set_scope(Scope::Level);
         h.frames(&mut app, 4).unwrap();
         h.scene.find("win:here-library").unwrap();
-        h.scene.find("win:bench-head").unwrap();
+        // The empty Bench has no head row: its body is the whole pane.
+        h.scene.find("win:bench-empty").unwrap();
+        assert!(h.scene.find("win:bench-head").is_err(), "an empty Bench draws no head");
     }
 
     /// A command that stops the window (a source read from disk) is held

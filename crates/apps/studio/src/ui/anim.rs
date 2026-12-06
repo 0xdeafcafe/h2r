@@ -35,6 +35,8 @@ struct PictureKey {
     frame: u32,
     revision: u64,
     base: Option<(usize, Option<u64>)>,
+    /// The picture's pixel size: the room the view has.
+    size: [u32; 2],
 }
 
 /// A posed model drawn to a texture the window shows; the face preview
@@ -45,8 +47,8 @@ pub(crate) struct Preview {
 }
 
 impl Preview {
-    pub(crate) fn render(gpu: &mut Gpu<'_>, model: &PoseModel) -> Option<Self> {
-        let texture = crate::app::anim::texture(gpu.device, gpu.queue, model, PICTURE);
+    pub(crate) fn render(gpu: &mut Gpu<'_>, model: &PoseModel, size: [u32; 2]) -> Option<Self> {
+        let texture = crate::app::anim::texture(gpu.device, gpu.queue, model, size);
         let view = texture.create_view(&Default::default());
         let id = gpu.renderer.register_external_texture(&view).ok()?;
         Some(Self {
@@ -146,7 +148,7 @@ pub fn window(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi) {
             let entry = app.shown_tags().tag(id)?;
             (entry.group.0 == *b"jmad").then(|| (id, entry.name.clone()))
         });
-    let Some((id, name)) = graph else {
+    let Some((id, _name)) = graph else {
         st.clear_picture(gpu);
         st.gizmo = None;
         st.edit.end_pointer_edit();
@@ -154,7 +156,6 @@ pub fn window(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi) {
     };
     super::frame::pane(ui.window("Animation###animation"), dear_imgui_rs::WindowFlags::empty())
         .build(|| {
-            ui.text(format!("{} {name}", icon::RUN));
             body(ui, app, gpu, st, id);
         });
     if !ui.is_mouse_down(MouseButton::Left) {
@@ -274,7 +275,9 @@ fn picker(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) 
         Clip::Retail(index) => info.animations.get(index).map(|row| row.name.as_str()),
         Clip::Draft(id) => app.anim_doc(id).ok().map(AnimDoc::name),
     };
-    if let Some(_combo) = ui.begin_combo("Clip##anim-clip", title.unwrap_or("Choose a clip")) {
+    let combo_w = (ui.content_region_avail()[0] - LABEL_COL).max(80.0);
+    labelled(ui, "Clip");
+    if let Some(_combo) = crate::theme::combo(ui, "##anim-clip", title.unwrap_or("Choose a clip"), combo_w) {
         for row in &info.animations {
             let clip = Clip::Retail(row.index);
             let grid = if row.aim_grid { " · aim grid" } else { "" };
@@ -310,7 +313,8 @@ fn picker(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) 
     }
     if info.users.len() > 1 {
         let name = info.users.get(st.model).map_or("", |m| m.name.as_str());
-        if let Some(_combo) = ui.begin_combo("Model##anim-model", name) {
+        labelled(ui, "Model");
+        if let Some(_combo) = crate::theme::combo(ui, "##anim-model", name, combo_w) {
             for (index, model) in info.users.iter().enumerate() {
                 if ui
                     .selectable_config(format!("{}##model-{index}", model.name))
@@ -323,11 +327,14 @@ fn picker(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) 
             }
         }
     }
+    labelled(ui, "Name");
     ui.set_next_item_width(160.0);
-    ui.input_text("Name##anim-draft", &mut st.name).build();
-    ui.same_line();
-    ui.set_next_item_width(90.0);
-    ui.input_int("Frames##anim-new", &mut st.new_frames);
+    ui.input_text("##anim-draft", &mut st.name).build();
+    labelled(ui, "Frames");
+    let mut frames = i64::from(st.new_frames);
+    if theme::number_i64(ui, "##anim-new", &mut frames, 90.0, 1.0, 0, 100_000) {
+        st.new_frames = frames as i32;
+    }
 
     let mut made = None;
     if ui.button("New animation") {
@@ -437,7 +444,7 @@ fn overlay_picker(ui: &Ui, st: &mut AnimUi, info: &AnimInfo) {
         .base
         .and_then(|index| info.animations.get(index))
         .map_or("Rest pose", |row| row.name.as_str());
-    if let Some(_combo) = ui.begin_combo("Base##anim-overlay-base", label) {
+    if let Some(_combo) = crate::theme::combo(ui, "##anim-overlay-base", label, ui.content_region_avail()[0]) {
         if ui
             .selectable_config("Rest pose##overlay-rest")
             .selected(st.base.is_none())
@@ -460,30 +467,71 @@ fn overlay_picker(ui: &Ui, st: &mut AnimUi, info: &AnimInfo) {
     }
 }
 
+/// The label column of a `label  control` row.
+const LABEL_COL: f32 = 96.0;
+
+/// A row's label, the control after it on the same line at the column.
+fn labelled(ui: &Ui, label: &str) {
+    ui.align_text_to_frame_padding();
+    ui.text_disabled(label);
+    ui.same_line_with_pos(LABEL_COL);
+}
+
+/// A step button: a stroked chevron on a 24 pt hit square.
+fn step_button(ui: &Ui, id: &str, dir: theme::Chevron) -> bool {
+    let size = [theme::CONTROL_H, theme::CONTROL_H];
+    let clicked = ui.invisible_button(id, size);
+    let [x, y] = ui.item_rect_min();
+    let colour = if ui.is_item_hovered() { theme::TEXT } else { theme::DIM };
+    let dl = ui.get_window_draw_list();
+    theme::chevron(&dl, [x + size[0] * 0.5, y + size[1] * 0.5], dir, 6.0, colour);
+    clicked
+}
+
+/// The scrub bar: a 4 pt `INPUT` track, the played part `ACCENT`, a 10 pt
+/// round `TEXT` grab. Returns the frame dragged to.
+fn scrub_bar(ui: &Ui, id: &str, at: f32, last: f32, width: f32) -> Option<f32> {
+    let h = theme::CONTROL_H;
+    ui.invisible_button(id, [width.max(40.0), h]);
+    let [x, y] = ui.item_rect_min();
+    let w = ui.item_rect_size()[0];
+    let cy = y + h * 0.5;
+    let frac = if last > 0.0 { (at / last).clamp(0.0, 1.0) } else { 0.0 };
+    let dl = ui.get_window_draw_list();
+    dl.add_rect([x, cy - 2.0], [x + w, cy + 2.0], theme::INPUT).rounding(2.0).filled(true).build();
+    dl.add_rect([x, cy - 2.0], [x + w * frac, cy + 2.0], theme::ACCENT).rounding(2.0).filled(true).build();
+    dl.add_circle([x + w * frac, cy], 5.0, theme::TEXT).filled(true).build();
+    (ui.is_item_active() && last > 0.0).then(|| {
+        let f = ((ui.io().mouse_pos()[0] - x) / w.max(1.0)).clamp(0.0, 1.0);
+        (f * last).round()
+    })
+}
+
 fn transport(ui: &Ui, st: &mut AnimUi, frames: usize, aim_grid: bool) {
     if aim_grid {
         ui.text_disabled("Aim grid · scrub the cells");
     } else {
-        if ui.button(if st.transport.playing {
-            "Pause##anim-play"
+        // One strip: play, step back and on, Loop, speed.
+        let (glyph, tip) = if st.transport.playing {
+            (icon::STOP, "Stop")
         } else {
-            "Play##anim-play"
-        }) {
+            (icon::PLAY, "Play")
+        };
+        if theme::icon_button(ui, glyph, "anim-play", tip, st.transport.playing) {
             st.transport.toggle(frames);
         }
         ui.same_line();
-        if ui.button("<##anim-step-back") {
+        if step_button(ui, "##anim-step-back", theme::Chevron::Left) {
             st.transport.step(-1, frames);
         }
         ui.same_line();
-        if ui.button(">##anim-step-on") {
+        if step_button(ui, "##anim-step-on", theme::Chevron::Right) {
             st.transport.step(1, frames);
         }
         ui.same_line();
-        ui.checkbox("Loop##anim-loop", &mut st.transport.looping);
+        crate::theme::checkbox(ui, "Loop##anim-loop", &mut st.transport.looping);
         ui.same_line();
-        ui.set_next_item_width(70.0);
-        if let Some(_combo) = ui.begin_combo("##anim-speed", format!("{}x", st.transport.speed)) {
+        if let Some(_combo) = crate::theme::combo(ui, "##anim-speed", &format!("{}x", st.transport.speed), 96.0) {
             for speed in Transport::SPEEDS {
                 if ui
                     .selectable_config(format!("{speed}x##anim-speed-{speed}"))
@@ -495,23 +543,26 @@ fn transport(ui: &Ui, st: &mut AnimUi, frames: usize, aim_grid: bool) {
             }
         }
     }
-    let mut at = st.transport.frame;
-    ui.set_next_item_width(-90.0);
-    if ui.slider_f32(
-        "##anim-scrub",
-        &mut at,
-        0.0,
-        frames.saturating_sub(1) as f32,
-    ) {
-        st.transport.scrub(at.round(), frames);
-    }
-    ui.same_line();
-    ui.text_disabled(format!(
+    let caption = format!(
         "{} / {} · {:.2}s",
         st.transport.frame.round() as usize,
         frames.saturating_sub(1),
         st.transport.frame / HZ
-    ));
+    );
+    let caption_w = ui.calc_text_size(&caption)[0];
+    let spacing = ui.clone_style().item_spacing()[0];
+    if let Some(f) = scrub_bar(
+        ui,
+        "##anim-scrub",
+        st.transport.frame,
+        frames.saturating_sub(1) as f32,
+        ui.content_region_avail()[0] - caption_w - spacing,
+    ) {
+        st.transport.scrub(f, frames);
+    }
+    ui.same_line();
+    ui.align_text_to_frame_padding();
+    ui.text_disabled(caption);
     st.transport.advance(ui.io().delta_time(), frames);
 }
 
@@ -536,7 +587,20 @@ fn picture(
         (index, revision)
     });
     let at = st.transport.frame.round() as u32;
+    // The view takes the pane's width and the room left under the strip
+    // (at least 240 pt); two side by side share the width.
+    let scale = ui.io().display_framebuffer_scale();
+    let avail = ui.content_region_avail();
+    let mut view = [avail[0].max(64.0), avail[1].max(240.0)];
+    if st.base.is_some() {
+        view[0] = (view[0] - 12.0) * 0.5;
+    }
+    let size = [
+        (view[0] * scale[0]).round().max(1.0) as u32,
+        (view[1] * scale[1]).round().max(1.0) as u32,
+    ];
     let key = PictureKey {
+        size,
         clip: st.clip,
         model: st.model,
         frame: at,
@@ -558,7 +622,7 @@ fn picture(
             if let Some(drag) = &st.gizmo {
                 posed.camera = drag.camera;
             }
-            main = Preview::render(gpu, posed);
+            main = Preview::render(gpu, posed, size);
             if let Some(index) = st.base {
                 let comparison = match app.anim_opened(tag, index) {
                     Some(base) => app.anim_doc_pose(base, at as f32, None, model),
@@ -568,7 +632,7 @@ fn picture(
                     && let Some(mut reference) = answer.model
                 {
                     reference.camera = posed.camera;
-                    base = Preview::render(gpu, &reference);
+                    base = Preview::render(gpu, &reference, size);
                 }
             }
         }
@@ -591,11 +655,7 @@ fn picture(
         }
     };
     if let (Some(main), Some(model)) = (&picture.main, &answer.model) {
-        let mut width = ui.content_region_avail()[0].max(64.0);
-        if picture.base.is_some() {
-            width = (width - 12.0) * 0.5;
-        }
-        let size = [width, width * PICTURE[1] as f32 / PICTURE[0] as f32];
+        let size = view;
         let base_origin = ui.cursor_screen_pos();
         if let Some(base) = &picture.base {
             ui.image(base.id.texture_id(), size);

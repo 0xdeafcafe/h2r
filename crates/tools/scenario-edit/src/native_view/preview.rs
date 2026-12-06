@@ -377,6 +377,32 @@ pub fn framing(bounds: ([f32; 3], [f32; 3]), yaw: f32, pitch: f32) -> Camera {
     }
 }
 
+/// [`framing`], then drawn back or in until the bounds' corners reach
+/// `fill` (0..1) of the picture's half-width or half-height at `size`,
+/// whichever they reach first: a model fills 80 % of a wide well's height.
+pub fn framing_fill(bounds: ([f32; 3], [f32; 3]), yaw: f32, pitch: f32, size: [u32; 2], fill: f32) -> Camera {
+    let mut camera = framing(bounds, yaw, pitch);
+    let aspect = size[0].max(1) as f32 / size[1].max(1) as f32;
+    let (lo, hi) = bounds;
+    let corners: Vec<[f32; 3]> = (0..8)
+        .map(|k| std::array::from_fn(|a| if k >> a & 1 == 1 { hi[a] } else { lo[a] }))
+        .collect();
+    for _ in 0..8 {
+        let mut extent = 0.0f32;
+        for &p in &corners {
+            match camera.project(p, aspect) {
+                Some([u, v]) => extent = extent.max((2.0 * u - 1.0).abs()).max((2.0 * v - 1.0).abs()),
+                None => extent = extent.max(4.0),
+            }
+        }
+        if extent <= 1e-4 {
+            break;
+        }
+        camera.distance = (camera.distance * extent / fill).max(1e-3);
+    }
+    camera
+}
+
 /// The first-person camera: the eye at the first-person models' origin,
 /// looking along their +x with +z up, at the game's default horizontal
 /// field of view `fov_x` (radians) for a `size` picture.
@@ -398,6 +424,11 @@ pub fn first_person_camera(fov_x: f32, [width, height]: [u32; 2]) -> Camera {
         }),
     }
 }
+
+/// The clear of a preview shown in Studio's tag well, sRGB-encoded: the
+/// well's own colour (`theme::INPUT`, 21 22 25), so the picture has no
+/// band of another colour around it at any aspect.
+pub const WELL_BACKGROUND: [f64; 3] = [21.0 / 255.0, 22.0 / 255.0, 25.0 / 255.0];
 
 /// Draws `pieces`, each placed by its node matrix, seen by `camera`, over
 /// `background` (sRGB-encoded), into a new `size` texture in the format

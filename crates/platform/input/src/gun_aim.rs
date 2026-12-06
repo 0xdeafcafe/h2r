@@ -83,6 +83,17 @@ impl Gun {
         self.left_free && self.support.is_some()
     }
 
+    /// The direction in the controller's frame that the line between the
+    /// hands lays the gun along: from the trigger palm (or the stock, for a
+    /// shouldered gun) to the support palm. A launcher's support palm stands
+    /// off the bore, so laying the bore itself on that line would aim it
+    /// that far off where the hands point.
+    pub fn support_axis(&self) -> V {
+        self.support
+            .and_then(|s| norm(sub(s.palm, s.shoulder.unwrap_or([0.0; 3]))))
+            .unwrap_or([0.0, 0.0, -1.0])
+    }
+
     /// Shoulder in LOCAL metres and the model contact relative to the trigger palm.
     pub fn shoulder_anchor(&self, head: Option<([f32; 4], V)>) -> Option<(V, V)> {
         let stock = self.support.and_then(|s| s.shoulder).filter(|_| self.left_free)?;
@@ -134,8 +145,11 @@ impl HeldAim {
         let grip = gun.grip_position(head, right, at);
         let weight = fore_grip_weight(&gun, right, q, left)
             .max(fore_grip_weight(&gun, grip, at, left));
-        let Some(line) = norm(sub(left, right)).filter(|_| weight > 0.0) else { return q };
-        let target = along_line(q, line, weight);
+        // A shouldered gun pivots on the shoulder, so the left hand points it
+        // from there; a held one from the trigger hand.
+        let from = gun.shoulder_anchor(head).map_or(right, |(shoulder, _)| shoulder);
+        let Some(line) = norm(sub(left, from)).filter(|_| weight > 0.0) else { return q };
+        let target = along_line(q, gun.support_axis(), line, weight);
         let held = match previous {
             Some(prev) if support.settle_s > 0.0 => {
                 let alpha = -(-dt / support.settle_s).exp_m1();
@@ -185,11 +199,12 @@ pub fn aim_q(gun: Option<&Gun>, right: V, aim_q: [f32; 4], left: Option<V>) -> [
         return aim_q;
     }
     let Some(line) = norm(sub(left, right)) else { return aim_q };
-    along_line(aim_q, line, w)
+    along_line(aim_q, gun.support_axis(), line, w)
 }
 
-fn along_line(aim_q: [f32; 4], line: V, w: f32) -> [f32; 4] {
-    let f = rotate(aim_q, [0.0, 0.0, -1.0]);
+/// `aim_q` turned so its `axis` (controller frame) leans onto `line` by `w`.
+fn along_line(aim_q: [f32; 4], axis: V, line: V, w: f32) -> [f32; 4] {
+    let f = rotate(aim_q, axis);
     let Some(want) = norm([0, 1, 2].map(|i| f[i] * (1.0 - w) + line[i] * w)) else { return aim_q };
     qmul(arc(f, want), normalised(aim_q))
 }
@@ -387,6 +402,30 @@ mod tests {
             axis(q)
         };
         assert!(response(0.12) < response(0.045));
+    }
+
+    /// The rocket launcher's grip data: its support palm stands 14 degrees
+    /// left of and above the bore from the trigger palm.
+    fn launcher(shoulder: bool) -> Gun {
+        Gun::from_grip([0.105, -0.0164, -0.0295], Some([0.282, -0.0131, 0.0361]), [1.0, 0.0, 0.0], 0.0, 3.048, true,
+            Some(Support { palm: [0.25, 0.02, -0.018], shoulder: shoulder.then_some([0.0; 3]), settle_s: 0.0 }))
+            .unwrap()
+    }
+
+    #[test]
+    fn hands_on_a_launchers_contacts_aim_its_bore_where_they_point() {
+        for shouldered in [false, true] {
+            let gun = launcher(shouldered);
+            let mut held = HeldAim::default();
+            // The hands on the authored contacts with the gun held level:
+            // the bore stays level and straight ahead.
+            let head = Some((ID, [0.0, 0.0, 0.0]));
+            let grip = gun.grip_position(head, GRIP, ID);
+            let left = add(grip, gun.support.unwrap().palm);
+            let q = held.step(Some(gun), head, grip, ID, Some(left), 1.0 / 30.0);
+            let bore = rotate(q, [0.0, 0.0, -1.0]);
+            assert!(close(bore, [0.0, 0.0, -1.0], 1e-3), "shouldered {shouldered}: {bore:?}");
+        }
     }
 
     #[test]

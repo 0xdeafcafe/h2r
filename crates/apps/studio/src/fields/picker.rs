@@ -6,6 +6,7 @@
 //!
 //! The lists come from the functions here, which `tag.choices` returns
 //! too, so the agent API sees the dialog's list.
+use crate::ui::controls;
 use ::tags::registry::{Field, Kind};
 use dear_imgui_rs::{Key, ListClipper, Ui, WindowFlags};
 use map::{FourCC, TagId};
@@ -419,7 +420,7 @@ fn reference(
                 .map_or_else(|| "All kinds".to_owned(), |g| row::kind_words(doc, g)),
         );
         ui.same_line();
-        if ui.small_button("Change...##kind") {
+        if controls::ghost(ui, "Change...", "kind") {
             open.what = What::Kind;
         }
     }
