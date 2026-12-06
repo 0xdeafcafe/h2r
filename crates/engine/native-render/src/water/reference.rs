@@ -103,7 +103,7 @@ pub fn sunspot(alpha: f32, cut: f32, light: f32, mark: f32) -> f32 {
     alpha.min(cut) + (alpha - cut).clamp(0.0, 1.0) * (light - mark).clamp(0.0, 1.0).powi(2)
 }
 
-/// [`crate::h3::reference::to_screen`]'s inverse on 0..1: the exposed
+/// The game's screen tone curve (`h3_render::reference::to_screen`), inverted on 0..1: the exposed
 /// value a screen value `s` came from, the root of `x (1.5 - 0.5 x^2) =
 /// s^2` in 0..1, `2 cos(acos(-s^2) / 3 - 2 pi / 3)`.
 pub fn from_screen(s: f32) -> f32 {

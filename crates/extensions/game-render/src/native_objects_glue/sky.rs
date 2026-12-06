@@ -35,7 +35,7 @@ pub(super) struct Section {
     node_map: Vec<u8>,
     parts: Vec<(u8, u32, u8)>,
     /// The section's parts whose material is a stored Halo 3 shader: they
-    /// draw through the family's sky stage (`native_render::h3::objects::
+    /// draw through the family's sky stage (`h3_render::objects::
     /// SkyStage`; docs/games/h3/objects.md, "The sky"), not layer 15.
     h3: Vec<u8>,
 }
@@ -98,7 +98,7 @@ fn sky_part(p: &tags::geometry::Part) -> bool {
 }
 
 pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queue: &wgpu::Queue,
-    lit: &mut Option<LitObjects>, h3: &mut Option<native_render::h3::objects::H3Objects>) -> Result<Vec<Section>, String> {
+    lit: &mut Option<LitObjects>, h3: &mut Option<h3_render::objects::H3Objects>) -> Result<Vec<Section>, String> {
     let (mut cpu, _, geo) = load_model(opened, mode).map_err(|e| e.to_string())?;
     let mut sections = Vec::new();
     let mut drawn_h3 = HashSet::new();
@@ -322,7 +322,7 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
 }
 
 /// The sky's Halo 3 parts as the family's sky stage
-/// (`native_render::h3::objects::SkyStage`), in the view's late slot where
+/// (`h3_render::objects::SkyStage`), in the view's late slot where
 /// the layer-15 parts draw: each section's rows as its palette, and the
 /// probe at the sky's origin (its first node), which lights a part with no
 /// vertex colour.
@@ -341,14 +341,14 @@ fn draw_h3(models: &Models, mem: &dyn GuestMemory, mode: TagId, sections: &[Sect
             Some([a, b, c]) => [a[3], b[3], c[3]],
             _ => [0.0; 3],
         };
-        let probe = native_render::h3::objects::probe_at(origin);
+        let probe = h3_render::objects::probe_at(origin);
         for &part in &section.h3 {
             // The sky is no object: its change colours are white.
-            draws.push(native_render::h3::objects::Draw {
+            draws.push(h3_render::objects::Draw {
                 key: (mode.0, section.index, part),
                 palette: rows.clone(),
                 probe,
-                change_colours: native_render::h3::reference::WHITE_CHANGE_COLOURS,
+                change_colours: h3_render::reference::WHITE_CHANGE_COLOURS,
                 rounds: None,
             });
         }
@@ -360,7 +360,7 @@ fn draw_h3(models: &Models, mem: &dyn GuestMemory, mode: TagId, sections: &[Sect
     render_bridge::native_sky::step("h3_pushed");
     native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {
         slot: frame_types::SlotAt { slot: frame_types::Slot::AfterLights, view: view.key.view },
-        stage: Box::new(native_render::h3::objects::SkyStage { objects: models.h3.clone(), draws }),
+        stage: Box::new(h3_render::objects::SkyStage { objects: models.h3.clone(), draws }),
     });
 }
 

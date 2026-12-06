@@ -35,6 +35,11 @@ wgpu = { version = "30", optional = true }
 # New maps' list previews from mainmenu.map's level pictures (new_maps).
 assets = { path = "../../platform/assets" }
 native-render = { path = "../../engine/native-render", optional = true }
+# The game families' shader families and object passes the glue loads and
+# draws (native_*_glue); a known gap (docs/dev/multi-game.md): the glue reaches
+# them directly until it loads looks through an engine seam.
+h1-render = { path = "../../games/h1-render", optional = true }
+h3-render = { path = "../../games/h3-render", optional = true }
 # The starter materials' tag paths (content/blockout/materials.yaml), for the live instances' base maps (instance_draw.rs).
 blockout-build = { path = "../../tools/blockout-build" }
 # The frame step's scene (docs/engine/frame-scene/frame-scene.md); pure, no GPU.
@@ -86,7 +91,7 @@ logging.workspace = true
 # default-features = false and passes its own.
 default = ["gpu"]
 desktop-runtime = ["game-core/desktop-runtime", "render-bridge/native-render"]
-gpu = ["game-core/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "dep:shaders", "dep:hud-edit"]
+gpu = ["game-core/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "dep:h1-render", "dep:h3-render", "dep:shaders", "dep:hud-edit"]
 movie-player = ["game-core/movie-player", "bink-hle/playback"]
 rules = ["game-core/rules", "dep:rules"]
 

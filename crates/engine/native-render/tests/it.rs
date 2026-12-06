@@ -17,18 +17,6 @@ mod debug_mode_gpu;
 mod decals_gpu;
 #[path = "edits_gpu.rs"]
 mod edits_gpu;
-#[path = "h1_plasma.rs"]
-mod h1_plasma;
-#[path = "h1_foundation.rs"]
-mod h1_foundation;
-#[path = "h1_world.rs"]
-mod h1_world;
-#[path = "h1_objects.rs"]
-mod h1_objects;
-#[path = "h3_exposure.rs"]
-mod h3_exposure;
-#[path = "h3_world.rs"]
-mod h3_world;
 #[path = "gpu.rs"]
 mod gpu;
 #[path = "markers_gpu.rs"]

@@ -76,6 +76,7 @@ workspace_test(
         "//crates/games/h1-objects:h1-objects",
         "//crates/games/h1-store:h1-store",
         "//crates/games/h3-map:h3-map",
+        "//crates/games/h3-render:h3-render",
         "//crates/platform/frame-types:frame-types",
         "//crates/platform/gfx:gfx",
         "//third-party/rust:bytemuck",

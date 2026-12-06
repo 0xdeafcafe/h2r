@@ -5,11 +5,11 @@
 
 use h1_contract::shaders::plasma::{Noise, Params};
 use map::TagId;
-use native_render::h1::blend::Blend;
-use native_render::h1::look::{Family, Origin, Role, SortClass};
-use native_render::h1::object::{self, ObjectVertex, Part};
-use native_render::h1::plasma::{self, Inputs};
-use native_render::h1::reference::plasma as reference;
+use h1_render::blend::Blend;
+use h1_render::look::{Family, Origin, Role, SortClass};
+use h1_render::object::{self, ObjectVertex, Part};
+use h1_render::plasma::{self, Inputs};
+use h1_render::reference::plasma as reference;
 use native_render::object_streams::{Attribute, StreamData, StreamElement};
 
 /// An `spla` root whose two noise maps name bitmaps `ids`.
@@ -276,11 +276,11 @@ fn draw(params: &Params, object: Option<reference::Object>, time: f32, a: [[u8; 
     let (color_format, depth_format) = (wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Depth32Float);
     let frame_buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
-        size: (native_render::h1::world::FRAME_FLOATS * 4) as u64,
+        size: (native_render::family::FRAME_FLOATS * 4) as u64,
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    ctx.queue.write_buffer(&frame_buffer, 0, bytemuck::cast_slice(&native_render::h1::world::frame_bytes(&view())));
+    ctx.queue.write_buffer(&frame_buffer, 0, bytemuck::cast_slice(&native_render::family::frame_bytes(&view())));
     let frame = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &pipelines.layouts.frame,
@@ -451,7 +451,7 @@ fn h1_plasma_a_look_of_another_family_has_no_plasma_pipeline() {
         return;
     };
     let mut pipelines = plasma::Pipelines::new(&ctx.device);
-    let other = native_render::h1::look::look(tags::material::H1Group::Spla, TagId(1), Origin::Object, false);
+    let other = h1_render::look::look(tags::material::H1Group::Spla, TagId(1), Origin::Object, false);
     assert_eq!(other.family, Family::Placeholder);
     let (c, d) = (wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Depth32Float);
     assert!(pipelines.get(&ctx.device, &other, c, d).is_none());

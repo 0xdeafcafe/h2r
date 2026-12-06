@@ -5,7 +5,8 @@
 //! tags and texels only.
 
 use map::{FourCC, TagId};
-use native_render::h1::look::{self, Origin, SortClass};
+use h1_render::look::{self, Origin, SortClass};
+use native_render::family::ShaderFamily;
 use tags::material::{H1Group, ShaderLibrary};
 use tags::shader::Metadata;
 
@@ -39,7 +40,7 @@ fn h1_world_transparent_entries_follow_the_sort_table() {
 fn h1_world_an_object_material_names_its_look_by_group_alone() {
     let (lib, ids, shad, bitm) = map();
     for (&id, group) in ids.iter().zip(H1Group::ALL) {
-        let l = native_render::object_program::h1_look(&lib, id, false).expect("a Halo 1 group");
+        let l = h1_render::look::object_look(&lib, id, false).expect("a Halo 1 group");
         assert_eq!((l.group, l.tag), (group, id));
         assert_eq!(l.sort.is_some(), group.transparent());
         if let Some(e) = l.transparent_entry() {
@@ -47,8 +48,8 @@ fn h1_world_an_object_material_names_its_look_by_group_alone() {
         }
     }
     // A Halo 2 shader and a tag that is no shader are not Halo 1's.
-    assert!(native_render::object_program::h1_look(&lib, shad, false).is_none());
-    assert!(native_render::object_program::h1_look(&lib, bitm, false).is_none());
+    assert!(h1_render::look::object_look(&lib, shad, false).is_none());
+    assert!(h1_render::look::object_look(&lib, bitm, false).is_none());
 }
 
 /// A triangle covering the target, drawn by `group`'s look through the
@@ -69,7 +70,7 @@ fn draw(group: H1Group) -> [u8; 4] {
         ..Default::default()
     };
     let looks = [(3, look::look(group, TagId(1), Origin::World, false))].into();
-    let mut h1 = native_render::h1::world::H1World::new(
+    let mut h1 = h1_render::world::H1World::new(
         &ctx.device,
         &ctx.queue,
         &world,
@@ -97,7 +98,7 @@ fn draw(group: H1Group) -> [u8; 4] {
         z_scale: z,
         w_clip: Some(([0.0, z], false)),
     };
-    let (buffer, offset, bytes) = h1.frame_write(&view);
+    let (buffer, offset, bytes) = h1.frame_write(&view).remove(0);
     ctx.queue.write_buffer(&buffer, offset, &bytes);
     let vertices = [vertex(-1.0, -1.0), vertex(3.0, -1.0), vertex(-1.0, 3.0)];
     let vbuf = ctx.device.create_buffer(&wgpu::BufferDescriptor {
@@ -174,7 +175,7 @@ fn h1_world_the_view_block_is_the_translated_views_constants() {
     constants[12] = [9.0, 10.0, 11.0, 12.0];
     constants[16] = [13.0, 14.0, 15.0, 16.0];
     let view = ViewInputs { eye_view: false, constants, guest_size: (640, 480), size: (640, 480), z_scale: 100.0, w_clip: Some(([1.0, 99.0], true)) };
-    let f = native_render::h1::world::frame_bytes(&view);
+    let f = native_render::family::frame_bytes(&view);
     assert_eq!(&f[0..4], &[1.0, 2.0, 3.0, 4.0]);
     assert_eq!(&f[20..24], &[5.0, 6.0, 7.0, 8.0]);
     assert_eq!(&f[24..28], &[640.0, 480.0, 100.0, 0.0]);

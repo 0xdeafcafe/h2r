@@ -7,7 +7,7 @@
 //! carries no Halo 3 bitmap.
 //!
 //! `h3_convert::shader` writes it from a Halo 3 `rmsh`, `rmtr` or `rmhg` whose
-//! option set a native family covers; `native_render::h3` draws it. A
+//! option set a native family covers; `h3_render` draws it. A
 //! material key of this group is Halo 3's by its group alone
 //! ([`crate::material::Drawn::Halo3`]).
 //!

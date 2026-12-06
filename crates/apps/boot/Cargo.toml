@@ -10,8 +10,10 @@ game = { path = "../../extensions/game", default-features = false }
 # Build and load (docs/dev/crate-structure.md, S4).
 recomp = { path = "../../runtime/recomp" }
 h1-runtime = { path = "../../games/h1-runtime" }
-# Halo 1's side of the render seams (docs/dev/multi-game.md, "Seams").
-h1-render = { path = "../../games/h1-render" }
+# Halo 1's and Halo 3's sides of the render seams (docs/dev/multi-game.md,
+# "Seams"); they draw on the GPU, so `gpu` brings them.
+h1-render = { path = "../../games/h1-render", optional = true }
+h3-render = { path = "../../games/h3-render", optional = true }
 # The native renderer's and the native simulation's guest halves
 # (docs/dev/crate-structure.md, S3).
 render-bridge = { path = "../../engine/render-bridge", default-features = false }
@@ -117,7 +119,7 @@ forge-nav = { path = "../../tools/forge-nav", optional = true }
 [features]
 default = ["gpu", "movie-playback", "local-io", "test-maps", "rules"]
 desktop-runtime = ["render-bridge/native-render", "recomp/desktop-runtime", "game/desktop-runtime"]
-gpu = ["desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "dep:shaders", "dep:hot-render", "game/gpu"]
+gpu = ["desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "dep:h1-render", "dep:h3-render", "dep:shaders", "dep:hot-render", "game/gpu"]
 movie-playback = ["desktop-runtime", "bink-hle/transcode", "dep:movies", "game/movie-playback"]
 local-io = ["desktop-runtime", "dep:voice", "dsound/playback", "game/local-io"]
 perf = ["dep:perf", "game/perf"]

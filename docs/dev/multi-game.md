@@ -39,7 +39,7 @@ defines.
 
 Always `<game>-<role>`, hyphenated, game first. `h1` and `h3` are the
 game keys. The module inside is plain: `h1_render::world`, never
-`native_render::h1::world`.
+`h1_render::world`.
 
 | Role | Holds | Domain it stands in for |
 |---|---|---|
@@ -88,15 +88,17 @@ h1_render::register(&mut families);
 h3_render::register(&mut families);
 ```
 
+The sketch is the shape. As built, `h1_render::register()` and `h3_render::register()` (called from `boot` under its `gpu` feature) register the live-cube claim and the exposure `FrameStage`; each level's `ShaderFamily` is installed on the `ProgramSet` by the host (`h1_render::world::install`, `h3_render::world::install`).
+
 | Engine crate | Seam | Today's code that should sit behind it |
 |---|---|---|
-| `native-render` | `ShaderFamily`, `FrameStage` | `src/h1/`, `src/h3/`, `frame_graph/h3_exposure.rs` |
+| `native-render` | `family::ShaderFamily` (a game's material family: `has`, `batch`, `pipelines`, `described`, `frame_write`, `lights_write`; installed per level with `ProgramSet::install_family`, reached by its own crate through `GpuWorld::with_family::<T>`), the view block `family::VIEW` and `family::frame_bytes`, `ProgramSet::install_level_water`; `frame_graph::game_stages::FrameStage` (built: `h3-render` registers its exposure pass) | none |
 | `sim-objects` | `MovementStep` and `MovementSteps` (`src/steps.rs`, built: `h3-sim` registers its step, keyed by the sandbox `MovementModel` word and claiming a definition by its format; a step reaches the host's world store, the object's `Motion` and its definition through `step(kind, object, &mut dyn StepHost)`), `DamageStep` and `DamageSteps` (`src/damage_steps.rs`, built the same way for a biped's hits and recharge), `VehicleBehaviour` | `src/h1.rs` (Halo 1 route), `vehicle_physics/h3_extension.rs` |
 | `tags` | layouts owned by the game crate (`h1-tags`, `h3-tags`) | `h3_shader.rs`, `effects/h1_*.rs` |
 | `hs` | script slots and builtins | `h1_conversation.rs`, `h1_ai_slots/` |
 | `game-core` | settings rows | `h1_options.rs`, `h1_options_row.rs` |
-| `game-render` | cinematics and layer glue | `h1_cinematics/`, `native_layers_glue/h3.rs` |
-| `game-render` | `live_cubes::LiveCubeLevel`: which levels' objects read the live probe for their cubes (built; `h1-render` claims by the `ltmp` marker) | none |
+| `game-render` | cinematics and layer glue | `h1_cinematics/`, and the `native_*` glue that loads and draws Halo 1's and Halo 3's looks, probes, lights and parts through `h1_render` and `h3_render` types (including `native_layers_glue/h3.rs`) |
+| `engine` | `render::live_cubes::LiveCubeLevel`: which levels' objects read the live probe for their cubes (built; `h1-render` claims by the `ltmp` marker; it sits in `engine` because `native-render` is guest-free) | none |
 
 When a seam you need does not exist yet, add it to the engine crate in
 this shape, in the same branch as the first game code behind it, and add
@@ -114,11 +116,12 @@ where it is unless your change rewrites it anyway; the cleanup moves it.
 | `h1-contract/src/physics/h2_materials` | rule 4: the host's table inside a game crate |
 | `sim-objects/src/h1.rs` and the `Route::Halo1` arms (`movement.rs`, `biped/update.rs`, `vehicle.rs`), `sim-world` `kind::H1`, `MovementModel::Halo1` | rule 2: the Halo 1 route calls `h1-sim` directly, not through `MovementSteps`; the move is `h1-sim` registering a `MovementStep` |
 | `formats/font/src/h1_weapons` | rule 2 |
-| `scenario-edit/src/native_view/h1_look.rs`, `studio`, `editor-core`, `cmd-live` | rule 2 |
+| `scenario-edit/src/native_view/h1_look.rs` (reaches `h1-render`'s looks), `studio`, `editor-core`, `cmd-live` | rule 2 |
 | The modules in the seam table above | rule 2 |
-| `native-render/src/h3/{standard.wgsl, world.rs, reference.rs}`: the Halo 3 self-illumination (`plasma`, `3_channel_self_illum`, `multilayer_additive`) and `rmcs` multiply-map maths | rule 2: `crates/games/h3-render` does not exist, so they extend the Halo 3 family path in `native-render` |
+| `game-render` (`native_objects_glue`, `native_world_glue`, `first_person_*`, `lights_glue`, `native_layers_glue/h3.rs`): names `h1-render` and `h3-render` types, with `[[exception]]`s; the shape of a fix is a per-family object and layer seam, which moves the glue with it | rule 1 |
+| `native-render/src/family/view.wgsl`: keeps the `h1_position` and `h1_w_depth` identifiers the shared view block grew from; families that do not claim levels by tag content are installed by the host per level, with no claims registry | rule 2 |
 
 ## Not verified
 
-- The seam traits above are a shape, not code, except `game_render::live_cubes` and the `sim-objects` seams (`MovementStep`, `DamageStep`).
+- The seam traits above are a shape, not code, except `engine::render::live_cubes`, `native_render::family::ShaderFamily`, `frame_graph::game_stages::FrameStage` and the `sim-objects` seams (`MovementStep`, `DamageStep`).
 - Whether `games` crates need a guest-free tier like `engine` has.

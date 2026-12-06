@@ -11,14 +11,15 @@ use content::Sha256;
 use content::lightmap_bundle::{AltExposure, Basis, Bundle, Exposure, Feedback, Manifest, Sample, ShLevel, ShPage, f16_pack, f16_unpack};
 use content::texture_pack::Curve;
 use map::TagId;
+use native_render::family::ShaderFamily;
 use native_render::gpu::Image;
-use native_render::h3::reference::{self, Pixel, PixelAlbedo, PixelLayer, PixelSelfIllum};
-use native_render::h3::world::{Camera, H3Look, H3World, LevelFog, mean_texel};
+use h3_render::reference::{self, Pixel, PixelAlbedo, PixelLayer, PixelSelfIllum};
+use h3_render::world::{Camera, H3Look, H3World, LevelFog, mean_texel};
 use tags::h3_shader::{Albedo, Family, Halo3Shader, Layer, SelfIllum};
 
 #[test]
 fn h3_world_wgsl_validates() {
-    let source = native_render::h3::world::source(Family::Standard);
+    let source = h3_render::world::source(Family::Standard);
     let module = naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
         .validate(&module)
@@ -520,7 +521,7 @@ fn h3_world_an_alpha_tested_part_is_cut_where_the_map_is_clear() {
 
 #[test]
 fn h3_world_the_uniform_block_carries_the_material() {
-    use native_render::h3::world::batch_uniform;
+    use h3_render::world::batch_uniform;
     let s = Halo3Shader {
         albedo_color: [0.1, 0.2, 0.3, 0.4],
         layers: vec![Layer {
@@ -591,7 +592,7 @@ fn h3_world_the_uniform_block_carries_the_material() {
     let t = batch_uniform(&times, true, curves, [false; 4]);
     assert_eq!((t[70], t[71]), (2.0, 0.25));
     // The change colours: white, alpha 1, past the block's other fields.
-    use native_render::h3::world::{ATMOSPHERE, BATCH_FLOATS, CHANGE_COLOURS, DECAL, GLOW};
+    use h3_render::world::{ATMOSPHERE, BATCH_FLOATS, CHANGE_COLOURS, DECAL, GLOW};
     assert_eq!(BATCH_FLOATS, 176);
     assert_eq!((ATMOSPHERE + 28, GLOW), (160, 160), "the glow's vectors follow the atmosphere");
     assert_eq!(&u[GLOW..], &[0.0; 16][..], "no glow");
@@ -669,7 +670,7 @@ fn h3_world_a_part_lit_per_vertex_draws_its_vertex_sh() {
         Stream { index: 0, data: StreamData::Halo3(level(&[SH, SH, SH])) },
         Stream { index: 1, data: StreamData::Halo3(level(&[SH, texel])) },
     ];
-    let (w, h, atlas) = native_render::h3::world::atlas_texels(&b).expect("Halo 3 streams");
+    let (w, h, atlas) = h3_render::world::atlas_texels(&b).expect("Halo 3 streams");
     assert_eq!((w, h), (content::lightmap_bundle::STREAM_ATLAS_WIDTH, 1));
     assert_eq!(atlas.sh[0][4], texel[0].map(f16_pack), "stream 1 starts after stream 0's three vertices");
     let m = maps([Curve::Gamma2; 2]);
@@ -710,7 +711,7 @@ fn lit(texels: &[[[f32; 4]; 4]], exposure: Option<Exposure>) -> Bundle {
 /// moves it from there each frame (`h3_exposure.rs`).
 #[test]
 fn h3_world_the_level_exposure_starts_at_retails_clamped_stops() {
-    use native_render::h3::world::{EXPOSURE, EXPOSURE_SCALE, exposure};
+    use h3_render::world::{EXPOSURE, EXPOSURE_SCALE, exposure};
     // default.xex 0x82000c3c.
     assert!((EXPOSURE_SCALE - 0.669_43).abs() < 1e-5, "{EXPOSURE_SCALE}");
     // L00 alone at 1 / 0.886227: irradiance 1 on every normal.
@@ -738,7 +739,7 @@ fn h3_world_the_level_exposure_starts_at_retails_clamped_stops() {
 /// 1 with no camera exposure or no alt settings.
 #[test]
 fn h3_world_the_alt_exposure_follows_the_camera_settings() {
-    use native_render::h3::world::{alt_exposure, alt_exposure_of_stops};
+    use h3_render::world::{alt_exposure, alt_exposure_of_stops};
     let near = |got: f32, want: f32| assert!((got - want).abs() < 1e-5 * want, "{got} against {want}");
     // Guardian's (0 and 0.3) at its 2.5-stop maximum: 2^(0.75 - 2.5).
     let a = GUARDIAN.alt.unwrap();
@@ -785,7 +786,7 @@ fn h3_world_the_tone_curve_is_final_composites() {
 /// `sqrt(1.5 x - 0.5 x^3)`, here at the 2.5-stop maximum.
 #[test]
 fn h3_world_a_texel_at_guardians_exposure_is_retails() {
-    use native_render::h3::world::exposure_of_stops;
+    use h3_render::world::exposure_of_stops;
     let dim = SH.map(|v| v.map(|x| x * 0.5));
     let b = lit(&[dim], Some(GUARDIAN));
     let x = exposure_of_stops(GUARDIAN.maximum);
@@ -845,7 +846,7 @@ fn h3_world_a_culled_game_view_draws_the_halo3_batch() {
     let world = b.finish();
     let mut set = ProgramSet::new(&ctx.device, &ctx.queue, &world, HashMap::new(), &mut |_| None, &mut |_| None);
     let mut images = |key: u64| m.get(&key).map(|&(c, curve)| (Image::solid(c), curve));
-    set.install_h3(&ctx.device, &ctx.queue, &world, HashMap::from([(3, H3Look { tag: TagId(1), shader })]), &mut images, None, LevelFog::Halo2);
+    h3_render::world::install(&mut set, &ctx.device, &ctx.queue, &world, HashMap::from([(3, H3Look { tag: TagId(1), shader })]), &mut images, None, LevelFog::Halo2);
     let mut gpu = GpuWorld::with_programs(&ctx.device, &ctx.queue, world, set);
     let half = SIZE as f32 / 2.0;
     let mut constants = [[0.0; 4]; VIEW_CONSTANTS];
@@ -923,7 +924,7 @@ fn h3_world_a_culled_game_view_draws_the_halo3_batch() {
 /// so a map at a grazing angle keeps its detail.
 #[test]
 fn h3_world_the_maps_sampler_follows_the_texture_filtering_row() {
-    use native_render::h3::world::{WRAP_CLAMPS, wrap_index, wrap_sampler};
+    use h3_render::world::{WRAP_CLAMPS, wrap_index, wrap_sampler};
     use native_render::options::{RenderOptions, TextureFiltering as T, set_texture_filtering};
     for row in [T::Retail, T::X4, T::X8, T::X16] {
         let d = wrap_sampler(row.clamp());
@@ -944,7 +945,7 @@ fn h3_world_the_maps_sampler_follows_the_texture_filtering_row() {
 /// The halogram's source (the standard program with its arm) validates.
 #[test]
 fn h3_world_halogram_wgsl_validates() {
-    let source = native_render::h3::world::source(Family::Halogram);
+    let source = h3_render::world::source(Family::Halogram);
     let module = naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
         .validate(&module)
@@ -957,7 +958,7 @@ fn h3_world_halogram_wgsl_validates() {
 /// (docs/games/h3/materials.md, "Blend modes").
 #[test]
 fn h3_world_each_blend_mode_takes_retails_blend_state() {
-    use native_render::h3::world::blend_state;
+    use h3_render::world::blend_state;
     use tags::h3_shader::BlendMode;
     use wgpu::BlendFactor as F;
     use wgpu::BlendOperation as Op;
@@ -989,7 +990,7 @@ fn h3_world_each_blend_mode_takes_retails_blend_state() {
 /// Fresnel values and the edge fade where `standard.wgsl` reads them.
 #[test]
 fn h3_world_the_batch_block_carries_the_blend_values() {
-    use native_render::h3::world::batch_uniform;
+    use h3_render::world::batch_uniform;
     use tags::h3_shader::{BlendMode, EdgeFade};
     let curves = [[Curve::Linear; 2]; tags::h3_shader::LAYERS];
     let glass = Halo3Shader { blend_mode: BlendMode::PRE_MULTIPLIED_ALPHA, fresnel: Some([0.1, 5.0, 0.05]), layers: vec![standard(true, 1.0, [None; 3])], ..Default::default() };
@@ -1049,7 +1050,7 @@ fn h3_world_the_blended_pixel_follows_the_ucode() {
 /// structure's own (class 2, no radius), so the farther sorts first.
 #[test]
 fn h3_world_a_transparent_part_keys_by_its_centre() {
-    use native_render::h3::world::sort_key;
+    use h3_render::world::sort_key;
     use native_render::layer_sort::transparent_order;
     use native_render::world::Aabb;
     let near = sort_key(&Aabb { min: [4.0, -1.0, -1.0], max: [6.0, 1.0, 1.0] }, [0.0; 3], [1.0, 0.0, 0.0]);
@@ -1057,4 +1058,13 @@ fn h3_world_a_transparent_part_keys_by_its_centre() {
     assert_eq!((near.depth, far.depth, near.class), (-5.0, -20.0, 2));
     assert_eq!(near.position, [5.0, 0.0, 0.0]);
     assert_eq!(transparent_order(&[near, far], [0.0; 3]), [1, 0]);
+}
+
+/// The scenario's atmosphere block count (`native_render::load::scenario_atmospheres`)
+/// chooses the Halo 3 level's fog: one element is Halo 2's authored fog,
+/// none is Halo 3's own.
+#[test]
+fn h3_world_the_scenario_s_atmosphere_count_chooses_the_fog() {
+    assert_eq!(LevelFog::of_scenario(0), LevelFog::Halo3);
+    assert_eq!(LevelFog::of_scenario(1), LevelFog::Halo2);
 }

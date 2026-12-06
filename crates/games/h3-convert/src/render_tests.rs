@@ -1,7 +1,7 @@
 //! The disc tier's picture of Guardian through the native renderer's Halo
 //! 3 family (docs/games/h3/materials.md, "Evidence"): the converted
 //! structure, its stored materials, its texture pack and its lightmap
-//! bundle, drawn offline by `native_render::h3::world::H3World` with the
+//! bundle, drawn offline by `h3_render::world::H3World` with the
 //! game's view epilogue. Writes PNGs under `$H3_RENDER_OUT` (default
 //! `$TMPDIR/h3-guardian-render`), and prints what decides the level's
 //! brightness and the coverage by triangle area.
@@ -12,7 +12,8 @@ use std::io::BufReader;
 use content::texture_pack::{Curve, Pack};
 use map::TagId;
 use native_render::gpu::Image;
-use native_render::h3::world::{Camera, EXPOSURE, H3Look, H3World, mean_texel};
+use h3_render::world::{Camera, EXPOSURE, H3Look, H3World, mean_texel};
+use native_render::family::ShaderFamily;
 use native_render::world::{Batch, World, WorldVertex};
 use tags::h3_shader::Halo3Shader;
 
@@ -46,7 +47,7 @@ fn mean(pack: &Pack, key: u64) -> Option<([f32; 3], [f32; 3])> {
         for c in 0..3 {
             let v = f32::from(px[c]) / 255.0;
             stored[c] += f64::from(v);
-            linear[c] += f64::from(native_render::h3::reference::degamma([v; 3], t.curve)[0]);
+            linear[c] += f64::from(h3_render::reference::degamma([v; 3], t.curve)[0]);
         }
     }
     Some((stored.map(|v| (v / n) as f32), linear.map(|v| (v / n) as f32)))
@@ -200,7 +201,7 @@ fn disc_guardian_renders_through_the_standard_family() {
         dominant: [m[0][3], m[1][3], m[2][3]],
     }
     .irradiance([0.0, 0.0, 1.0], &[]));
-    let exposure_lit = native_render::h3::world::exposure(Some(&lighting.bundle));
+    let exposure_lit = h3_render::world::exposure(Some(&lighting.bundle));
     say!(
         "exposure (lit): {exposure_lit}, the camera's {:?} (h3::world::exposure, the luminance feedback's start)",
         lighting.bundle.manifest.exposure,
@@ -291,7 +292,7 @@ fn disc_guardian_renders_through_the_standard_family() {
             Look::Untextured => Camera::at(EXPOSURE),
             Look::Lit => Camera::of(bundle),
         };
-        let mut world_h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut maps, bundle, camera, native_render::h3::world::LevelFog::Halo2).unwrap();
+        let mut world_h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut maps, bundle, camera, h3_render::world::LevelFog::Halo2).unwrap();
         assert!(world_h3.pipelines(&ctx.device, color_format, depth_format, &wgpu::StencilState::default()));
         for (dir, forward) in [("x+", [1.0, 0.0, 0.0]), ("x-", [-1.0, 0.0, 0.0]), ("y+", [0.0, 1.0, 0.0]), ("y-", [0.0, -1.0, 0.0])] {
             let camera = frame_types::camera::RenderCamera {

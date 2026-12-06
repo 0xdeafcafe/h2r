@@ -337,21 +337,22 @@ impl WorldSelection {
         self.stipple.as_deref()
     }
 
-    /// `h1`: the draw is a Halo 1 look's, which keeps no program state to
-    /// write (its view block is written whole): only its span is kept.
-    fn push(&mut self, slot: usize, draw: &WorldDraw, h1: bool) {
-        self.push_in(slot, draw, draw.batch as usize, draw.material, h1);
+    /// `family`: the draw is a shader family's look, which keeps no program
+    /// state to write (its view block is written whole): only its span is
+    /// kept.
+    fn push(&mut self, slot: usize, draw: &WorldDraw, family: bool) {
+        self.push_in(slot, draw, draw.batch as usize, draw.material, family);
     }
 
     /// [`Self::push`] in batch `batch` with `material`'s program: a level
     /// batch's ([`crate::world::World::add_level_batches`]).
-    fn push_in(&mut self, slot: usize, draw: &WorldDraw, batch: usize, material: u16, h1: bool) {
+    fn push_in(&mut self, slot: usize, draw: &WorldDraw, batch: usize, material: u16, family: bool) {
         if let Some((last, _, end)) = self.spans.last_mut() && *last == batch && *end == slot {
             *end += 1;
         } else {
             self.spans.push((batch, slot, slot + 1));
         }
-        if h1 {
+        if family {
             return;
         }
         let instance = match draw.owner {
@@ -512,7 +513,7 @@ const SAMPLED_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_BINDING
     .union(wgpu::TextureUsages::COPY_DST)
     .union(wgpu::TextureUsages::COPY_SRC);
 
-pub(crate) fn texture(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image, label: &str) -> wgpu::TextureView {
+pub fn texture(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image, label: &str) -> wgpu::TextureView {
     if let Some(b) = &image.blocks
         && device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
     {
@@ -874,10 +875,12 @@ impl GpuWorld {
         // so planning it again would only make the buffers, and every
         // local receiver's texture group, a second time.
         let local = if cascades_drawn { None } else { self.local_frame(sun, camera, lights) };
-        // A Halo 3 level's surfaces read the view's cascades and local
-        // shadows through their light list (docs/games/h3/dynamic-lighting.md).
-        if let Some(h3) = self.programs.as_ref().and_then(ProgramSet::h3) {
-            writes.push(h3.lights_write(camera.position, crate::local_shadows::published(&sun.device).as_ref()));
+        // A family's surfaces that read the view's cascades and local
+        // shadows through a light list of their own (docs/games/h3/dynamic-lighting.md)
+        // get it written live.
+        if let Some(programs) = self.programs.as_ref().filter(|p| p.families().next().is_some()) {
+            let published = crate::local_shadows::published(&sun.device);
+            writes.extend(programs.families().filter_map(|f| f.lights_write(camera.position, published.as_ref())));
         }
         Some(SunFrame {
             writes,
@@ -1135,54 +1138,29 @@ impl GpuWorld {
         &self.world
     }
 
-    /// The Halo 3 transparent parts of `parts` (in the sorted list's
-    /// order) as draws with the buffers they read: what the sorted pass's
-    /// Halo 3 stage records (docs/games/h3/materials.md, "Blend modes").
-    /// `None` when the world has no Halo 3 looks or their pipelines cannot
-    /// be made (a multiview pass).
-    pub fn h3_transparents(
+    /// The installed family `T` with what it draws on: `f` gets the family,
+    /// the world and the world's program vertex and index buffers. `None`
+    /// when the world has no programs or no family of that type. A game
+    /// crate draws its sorted parts through this (docs/dev/multi-game.md,
+    /// "Seams").
+    pub fn with_family<T: crate::family::ShaderFamily, R>(
         &mut self,
-        device: &wgpu::Device,
-        color: wgpu::TextureFormat,
-        depth: wgpu::TextureFormat,
-        view: &ViewInputs,
-        parts: &[(Owner, u8)],
-    ) -> Option<crate::h3::world::Transparents> {
-        let h3 = self.programs.as_mut()?.h3_mut()?;
-        let draws = h3.transparent_draws(device, &self.world, color, depth, parts)?;
-        Some(crate::h3::world::Transparents {
-            frame: h3.view_write(view),
-            vertices: self.program_vertices.clone(),
-            indices: self.indices.clone(),
-            draws,
-        })
+        f: impl FnOnce(&mut T, &World, &wgpu::Buffer, &wgpu::Buffer) -> R,
+    ) -> Option<R> {
+        let family = self.programs.as_mut()?.family_mut::<T>()?;
+        Some(f(family, &self.world, &self.program_vertices, &self.indices))
     }
 
-    /// The commands that draw the level's Halo 3 water for `view` on
-    /// `t` (docs/engine/native-render/water.md, "Drawing"): its looks
-    /// at `time` seconds, under the Reflections row's `mode`, the surfaces
-    /// whose bounds `visible` passes. `None` when the level has no water
-    /// or the view sees none of it.
-    pub fn h3_water(
-        &self,
-        t: &gfx::external::ExternalAttachments,
-        view: &ViewInputs,
-        time: f32,
-        mode: crate::water::Mode,
-        visible: &dyn Fn(&crate::world::Aabb) -> bool,
-    ) -> Option<(usize, Box<dyn Fn(&mut wgpu::CommandEncoder) + Send>)> {
-        let water = self.programs.as_ref()?.h3_water()?;
-        let exposure = crate::h3::world::current_camera().map_or(crate::h3::world::EXPOSURE, |c| c.exposure);
-        let eye = crate::h3::world::eye_of(view);
-        let blocks = water.looks().map(|(l, curves)| crate::water::look_block(l, time, exposure, mode, [eye[0], eye[1], eye[2]], curves)).collect();
-        let frame = bytemuck::cast_slice(&crate::h1::world::frame_bytes(view)).to_vec();
-        water.encode(t, frame, blocks, visible)
+    /// The level's water, when its game bound any
+    /// ([`ProgramSet::install_level_water`]).
+    pub fn level_water(&self) -> Option<&crate::water::gpu::Water> {
+        self.programs.as_ref()?.level_water()
     }
 
-    /// The horizontal planes of the level's Halo 3 water, for the lake
-    /// mirrors (`crate::water::planes`); `None` when it has no water.
-    pub fn h3_water_planes(&self) -> Option<Vec<crate::world::WaterPlane>> {
-        self.programs.as_ref().and_then(|p| p.h3_water()).map(|w| w.planes().to_vec())
+    /// The horizontal planes of the level's water, for the lake mirrors
+    /// (`crate::water::planes`); `None` when it has no water.
+    pub fn level_water_planes(&self) -> Option<Vec<crate::world::WaterPlane>> {
+        self.level_water().map(|w| w.planes().to_vec())
     }
 
     /// Move `owner`'s section to `positions` (and `normals`), in its own
@@ -2001,12 +1979,12 @@ impl GpuWorld {
             if draw.index_count == 0 {
                 return None;
             }
-            let h1 = self.programs.as_ref().is_some_and(|p| p.has_family(draw.material));
+            let family = self.programs.as_ref().is_some_and(|p| p.has_family(draw.material));
             match levels.get(part).copied().unwrap_or(0) {
-                0 => selection.push(slot, draw, h1),
+                0 => selection.push(slot, draw, family),
                 level => {
                     let &batch = self.level_batches.get(&(draw.batch as usize, level))?;
-                    selection.push_in(slot, draw, batch, self.world.batches[batch].material, h1);
+                    selection.push_in(slot, draw, batch, self.world.batches[batch].material, family);
                 }
             }
         }

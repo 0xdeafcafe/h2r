@@ -19,7 +19,7 @@ use super::look::{Family, H1Look, Origin, Role, Uniforms};
 use super::object::{self, ObjectVertex, Part};
 use super::pipeline::{self, PipelineKey};
 use super::reference::plasma::{self as reference, Constants};
-use crate::pass_state::PassState;
+use native_render::pass_state::PassState;
 
 /// The program's WGSL, with the shared pieces ahead of it.
 pub fn source() -> String {

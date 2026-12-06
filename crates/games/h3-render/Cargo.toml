@@ -1,0 +1,36 @@
+[package]
+name = "h3-render"
+description = "Halo 3's side of the engine's render seams: its material families (world, objects, probes, lights, water) and its luminance-driven exposure as a frame stage (docs/games/h3/materials.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[package.metadata.h2]
+status = "in progress"
+doc = ["games/h3/materials.md"]
+
+[dependencies]
+# The seams this crate implements (`native_render::family::ShaderFamily`,
+# `frame_graph::game_stages::FrameStage`) and the engine items the
+# families draw with.
+native-render = { path = "../../engine/native-render" }
+# Halo 3's lightmap bundle, texture pack and water pack.
+content.workspace = true
+# The stored Halo 3 shader (`tags::h3_shader`) the looks are read from.
+tags.workspace = true
+map.workspace = true
+# The lightmap evaluator and the screen tone WGSL.
+shaders = { path = "../../formats/shaders" }
+frame-scene = { path = "../../engine/frame-scene" }
+frame-types = { path = "../../platform/frame-types" }
+gfx = { path = "../../platform/gfx" }
+logging.workspace = true
+bytemuck = { version = "1", features = ["derive"] }
+wgpu = "30"
+
+[dev-dependencies]
+# Validates the families' WGSL without a device (tests/h3_world.rs).
+naga = { version = "30", features = ["wgsl-in"] }
+
+[lints]
+workspace = true
