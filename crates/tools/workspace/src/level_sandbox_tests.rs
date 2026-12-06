@@ -897,3 +897,67 @@ fn level_sandbox_a_retail_level_in_its_own_game_is_not_built_by_the_vfs() {
     vfs::level_map::clear_pins();
     assert_eq!(levels.built_stem("tiny", NATIVE).unwrap(), None);
 }
+
+// ---- mixed sandboxes ----
+
+const MIXED: &str = "mix:hud=native,weapons=aa,vehicles=aa,bipeds=native";
+
+#[test]
+fn level_sandbox_mix_target_resolves_native_and_collapses_a_uniform_mix() {
+    let fx = fixture("mixid");
+    let l = level_ref(&fx.root, "a10").unwrap();
+    // a10 is a Halo 1 import: native is bb.
+    assert_eq!(
+        target_of(MIXED, &l, &fx.set).unwrap(),
+        "mix:hud=bb,weapons=aa,vehicles=aa,bipeds=bb"
+    );
+    assert_eq!(target_of("mix:hud=native,weapons=bb,vehicles=bb,bipeds=bb", &l, &fx.set).unwrap(), "bb");
+    assert_eq!(target_of("mix:hud=aa,weapons=aa,vehicles=aa,bipeds=aa", &l, &fx.set).unwrap(), "aa");
+    // A part the set does not offer names its axis.
+    let why = target_of("mix:hud=bb,weapons=bb,vehicles=cc,bipeds=bb", &l, &fx.set).unwrap_err();
+    assert!(why.contains("vehicles") && why.contains("cc"), "{why}");
+    assert!(target_of("mix:hud=bb", &l, &fx.set).is_err());
+}
+
+#[test]
+fn level_sandbox_mix_is_multiplayer_only() {
+    let fx = fixture("mixcamp");
+    let mut l = level_ref(&fx.root, "a10").unwrap();
+    l.cache_type = map::CacheType::Campaign;
+    let why = target_of(MIXED, &l, &fx.set).unwrap_err();
+    assert!(why.contains("mixed sandboxes are multiplayer only"), "{why}");
+    // A uniform mix is no mix.
+    assert_eq!(target_of("mix:hud=bb,weapons=bb,vehicles=bb,bipeds=bb", &l, &fx.set).unwrap(), "bb");
+    assert_eq!(target_of("bb", &l, &fx.set).unwrap(), "bb");
+}
+
+#[test]
+fn level_sandbox_mix_has_its_own_image_id_and_builds_each_axis_from_its_sandbox() {
+    let fx = fixture("mixbuild");
+    let id = |sandbox: &str| {
+        let l = level_ref(&fx.root, "a10").unwrap();
+        let target = target_of(sandbox, &l, &fx.set).unwrap();
+        let inputs = built_inputs(&fx.root, &fx.set, &l, &target).unwrap();
+        assert_eq!(inputs.sandbox, target);
+        built_id(&l, inputs, &[])
+    };
+    let (mixed, other) = (id(MIXED), id("mix:hud=native,weapons=aa,vehicles=native,bipeds=native"));
+    assert_ne!(mixed, other);
+    assert_ne!(mixed, id("bb"));
+    assert_ne!(mixed, id("aa"));
+    // The fixture's roles are unprefixed, so they are the bipeds' axis's
+    // (aa here): the level's Halo 1 weapons become aa's, the HUD stays bb's.
+    let a = fx.assemble("a10", "mix:hud=bb,weapons=bb,vehicles=bb,bipeds=aa").unwrap();
+    assert!(a.built);
+    assert_eq!(a.sandbox, "mix:hud=bb,weapons=bb,vehicles=bb,bipeds=aa");
+    let e = a.entry.clone().unwrap();
+    assert_eq!((e.health.as_str(), e.hud.as_str()), ("halo2", "halo1"));
+    let n = names(&fx.map(&a));
+    for want in ["a\\smg", "a\\car", "a\\elite"] {
+        assert!(n.contains(want), "{want} in {n:?}");
+    }
+    for gone in ["b\\hog", "b\\elite"] {
+        assert!(!n.contains(gone), "{gone} still in {n:?}");
+    }
+    assert!(!fx.assemble("a10", "mix:hud=bb,weapons=bb,vehicles=bb,bipeds=aa").unwrap().built);
+}

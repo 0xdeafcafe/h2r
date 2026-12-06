@@ -466,7 +466,7 @@ fn build_sandbox(
     out: &Path,
     force: bool,
 ) -> Result<()> {
-    use workspace::level_sandbox::{NATIVE, build_file, level_ref, level_ref_of, target_of};
+    use workspace::level_sandbox::{build_file, level_ref, level_ref_of, target_of};
     use workspace::sandbox::{checkout_dirs, read_dirs, resolve_in};
     let dirs: Vec<PathBuf> = match dir {
         Some(d) => vec![d.to_owned()],
@@ -481,11 +481,7 @@ fn build_sandbox(
     let level = level_ref_of(repo_dir, scenario)
         .or_else(|_| level_ref(repo_dir, scenario))
         .map_err(|e| anyhow::anyhow!("{e}"))?;
-    let target = if id == NATIVE {
-        target_of(id, &level, &set).map_err(|e| anyhow::anyhow!("{e}"))?
-    } else {
-        id.to_owned()
-    };
+    let target = target_of(id, &level, &set).map_err(|e| anyhow::anyhow!("{e}"))?;
     let started = std::time::Instant::now();
     let built = build_file(repo_dir, &set, &level, &target).map_err(|e| anyhow::anyhow!("{e}"))?;
     let name = out

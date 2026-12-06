@@ -60,6 +60,7 @@ use crate::builders::BUILDERS_VERSION;
 use crate::level::{Image, image_paths, open_image, put_raw, split, touch, write_image};
 use crate::sandbox::{Game, Resolved};
 use crate::sandbox_source::{Applied, SandboxSource};
+use vfs::level_map::Mix;
 
 pub use vfs::level_map::NATIVE;
 
@@ -281,9 +282,44 @@ pub struct Assembled {
     pub entry: Option<ImageEntry>,
 }
 
+/// The sandbox of `set` with no prefix: Halo 2's own.
+fn halo2_id(set: &Resolved) -> Option<String> {
+    set.sandboxes
+        .iter()
+        .find(|s| s.prefix.is_empty())
+        .map(|s| s.id.clone())
+}
+
 /// The sandbox id `sandbox` names for `level`: its own game's for
-/// [`NATIVE`].
+/// [`NATIVE`]. A mixed id (`vfs::level_map::Mix`) has each axis's [`NATIVE`]
+/// resolved the same way; the id returned is the mix's, or the one sandbox
+/// every axis names. A mix is multiplayer only.
 pub fn target_of(req_sandbox: &str, level: &LevelRef, set: &Resolved) -> Result<String, String> {
+    let native = || match &level.halo1 {
+        Some(id) => Ok(id.clone()),
+        None => halo2_id(set)
+            .ok_or_else(|| format!("level {}: no sandbox has no prefix (Halo 2's)", level.stem)),
+    };
+    if Mix::is_mix(req_sandbox) {
+        let mix = Mix::parse(req_sandbox).map_err(|e| format!("level {}: {e}", level.stem))?;
+        let part = |id: &str| if id == NATIVE { native() } else { Ok(id.to_owned()) };
+        let mix = Mix {
+            hud: part(&mix.hud)?,
+            weapons: part(&mix.weapons)?,
+            vehicles: part(&mix.vehicles)?,
+            bipeds: part(&mix.bipeds)?,
+        };
+        if mix.single().is_none() && level.cache_type == CacheType::Campaign {
+            return Err(format!(
+                "level {}: sandbox {req_sandbox:?}: mixed sandboxes are multiplayer only",
+                level.stem
+            ));
+        }
+        return set
+            .compose(&mix)
+            .map(|s| s.id)
+            .map_err(|e| format!("level {}: {e}", level.stem));
+    }
     if req_sandbox != NATIVE {
         return match set.get(req_sandbox) {
             Some(s) => Ok(s.id.clone()),
@@ -298,15 +334,19 @@ pub fn target_of(req_sandbox: &str, level: &LevelRef, set: &Resolved) -> Result<
             )),
         };
     }
-    match &level.halo1 {
-        Some(id) => Ok(id.clone()),
-        None => set
-            .sandboxes
-            .iter()
-            .find(|s| s.prefix.is_empty())
-            .map(|s| s.id.clone())
-            .ok_or_else(|| format!("level {}: no sandbox has no prefix (Halo 2's)", level.stem)),
+    native()
+}
+
+/// `set`, with the mix `target` names (when it names one) in it, for
+/// [`Resolved::get`].
+fn with_target<'a>(set: &'a Resolved, target: &str) -> Result<std::borrow::Cow<'a, Resolved>, String> {
+    if !Mix::is_mix(target) {
+        return Ok(std::borrow::Cow::Borrowed(set));
     }
+    let mix = Mix::parse(target)?;
+    let mut out = set.clone();
+    out.add_mix(&mix).map_err(|e| e.to_string())?;
+    Ok(std::borrow::Cow::Owned(out))
 }
 
 fn canon_hash(tag: &LooseTag) -> Sha256 {
@@ -347,10 +387,8 @@ pub fn built_inputs(
     target: &str,
 ) -> Result<BuiltInputs, String> {
     let mut repo = TagRepo::open(store).map_err(|e| format!("level {}: {e}", level.stem))?;
-    let prefixed = set
-        .get(target)
-        .is_some_and(|s| !s.prefix.is_empty());
-    let revision = revision_of(store, level, prefixed);
+    let mix = Mix::parse(target).map_err(|e| format!("level {}: {e}", level.stem))?;
+    let revision = revision_of(store, level, &set.games_of(&mix));
     Ok(BuiltInputs {
         scenario: format!("{}:{}", level.scenario.group, level.scenario.path),
         sandbox: target.to_owned(),
@@ -363,18 +401,19 @@ pub fn built_inputs(
     })
 }
 
-/// The store revisions a build of `level` reads (`prefixed`: under a
-/// sandbox whose tags have a prefix, Halo 1's): Halo 1's when the level is
-/// a Halo 1 import or the sandbox is prefixed, Halo 3's when the level is a
-/// Halo 3 import, joined by `+` in that order; empty for a retail level in
-/// Halo 2's own sandbox.
-pub fn revision_of(store: &Path, level: &LevelRef, prefixed: bool) -> String {
+/// The store revisions a build of `level` reads (`games`: the games whose
+/// tags the build's sandboxes have, [`Resolved::games_of`]): Halo 1's when
+/// the level is a Halo 1 import or `games` has Halo 1, Halo 3's when the
+/// level is a Halo 3 import or `games` has Halo 3, joined by `+` in that
+/// order; empty for a retail level in Halo 2's own sandbox.
+pub fn revision_of(store: &Path, level: &LevelRef, games: &[h1store::key::Game]) -> String {
     use h1store::key::Game as G;
+    let reads = |g: G| level.game == Some(g) || games.contains(&g);
     let mut parts = Vec::new();
-    if level.game == Some(G::Halo1) || prefixed {
+    if reads(G::Halo1) {
         parts.push(h1store::Store::read_revision(store).unwrap_or_default());
     }
-    if level.game == Some(G::Halo3) {
+    if reads(G::Halo3) {
         parts.push(h1store::Store::read_revision_of(G::Halo3, store).unwrap_or_default());
     }
     parts.join("+")
@@ -469,7 +508,7 @@ pub fn build_file(
     };
     let mut src = SandboxSource::new(
         Dyn(inner),
-        set.clone(),
+        with_target(set, target).map_err(|e| fail(&e))?.into_owned(),
         target,
         level.scenario.clone(),
         level.globals.clone(),
@@ -665,7 +704,25 @@ fn retail_native(store: &Path, set: &Resolved, level: &str, sandbox: &str) -> Re
     if crate::level::find_stem(store, &stem).is_none() {
         return Ok(false);
     }
-    Ok(sandbox == NATIVE || set.get(sandbox).is_some_and(|s| s.prefix.is_empty()))
+    // A mix is Halo 2's own only when every axis is.
+    let id = if Mix::is_mix(sandbox) {
+        let mix = Mix::parse(sandbox).map_err(|e| err(&stem, e))?;
+        let native = halo2_id(set).unwrap_or_default();
+        let one = |id: &str| if id == NATIVE { native.clone() } else { id.to_owned() };
+        let mix = Mix {
+            hud: one(&mix.hud),
+            weapons: one(&mix.weapons),
+            vehicles: one(&mix.vehicles),
+            bipeds: one(&mix.bipeds),
+        };
+        match mix.single() {
+            Some(id) => id.to_owned(),
+            None => return Ok(false),
+        }
+    } else {
+        sandbox.to_owned()
+    };
+    Ok(id == NATIVE || set.get(&id).is_some_and(|s| s.prefix.is_empty()))
 }
 
 fn err(level: &str, e: impl std::fmt::Display) -> String {
@@ -700,6 +757,7 @@ pub fn assemble_sandbox(req: &Request<'_>) -> Result<Assembled, String> {
     }
     let level = level_ref(req.store, req.level)?;
     let target = target_of(req.sandbox, &level, req.sandboxes)?;
+    let sandboxes = with_target(req.sandboxes, &target)?;
     let inputs = built_inputs(req.store, req.sandboxes, &level, &target)?;
     let revision = inputs.revision.clone();
     let id = built_id(&level, inputs, req.packages);
@@ -722,8 +780,7 @@ pub fn assemble_sandbox(req: &Request<'_>) -> Result<Assembled, String> {
             starting,
         })
     };
-    let sandbox = req
-        .sandboxes
+    let sandbox = sandboxes
         .get(&target)
         .ok_or_else(|| err(&level.stem, format!("sandbox {target} is not in the set")))?;
     if let (Some((image, _)), Some(entry)) = (
