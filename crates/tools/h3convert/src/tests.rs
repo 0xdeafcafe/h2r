@@ -1307,10 +1307,10 @@ fn disc_riverworld_s_bsp_0_converts_with_its_water_as_surfaces() {
         c.water.len(),
         c.left_out
     );
-    // The water parts leave the source count with the sections; decals
-    // draw as their own parts, outside both.
+    // The water parts leave the source count with the sections; the
+    // decals' triangles join the sections.
     assert_eq!(c.source.triangles + water, want, "source {} water {water}", c.source.triangles);
-    assert_eq!(c.triangles(), c.source.triangles, "drawn");
+    assert_eq!(c.triangles(), c.source.triangles + c.decals.triangles, "drawn: decals {}", c.decals.triangles);
     // Eleven cluster meshes carry the river, every vertex with its water
     // values; no water stream is a loss.
     let clusters: std::collections::BTreeSet<u32> = c.water.iter().map(|w| w.surface.cluster).collect();
@@ -1333,7 +1333,7 @@ fn disc_riverworld_s_bsp_0_converts_with_its_water_as_surfaces() {
     assert!(c.decals.listed > 200, "{:?}", c.decals);
     assert!(c.decals.placed * 4 >= c.decals.listed * 3, "{:?}", c.decals);
     assert!(c.decals.triangles >= c.decals.placed);
-    assert!(c.materials.iter().any(|m| m.path.ends_with("granite") && m.part_kind == h1convert::structure::PART_KIND_DECAL));
+    assert!(c.materials.iter().any(|m| m.path.ends_with("granite_decal") && m.part_kind == h1convert::structure::PART_KIND_DECAL));
     let [sbsp, ltmp] = c.to_store(&disc_halo2_globals()).unwrap();
     assert_eq!(sbsp.tag.key.path, "halo3\\levels\\multi\\riverworld\\riverworld");
     assert_eq!(ltmp.tag.key.path, sbsp.tag.key.path);
