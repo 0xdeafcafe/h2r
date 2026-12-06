@@ -6,6 +6,21 @@ use guest_layout::memory::GuestMemory;
 use scene_extract::lights::{candidates_with_weights, gather};
 use scene_extract::visibility::objects::Clip;
 
+/// The main view's visible lights, in the order retail's gather appends
+/// them to `[0x00547f98]` (`gather::main_view`): what the light pass ranks
+/// and what the late pass's light flares walk (`one_frame::lights`).
+pub(crate) fn visible_handles(mem: &dyn GuestMemory, start: u16, clusters: &[u16], clip: &Clip) -> Vec<u32> {
+    if start == u16::MAX && clusters.is_empty() {
+        return Vec::new();
+    }
+    gather::main_view_why(mem, 0, start, clusters, clip).unwrap_or_else(|why| {
+        // An unreadable light partition (capacity or world clusters) is a
+        // render gap: the view draws no lights, it doesn't stop the game.
+        crate::gap::once(format_args!("one_frame: light reference partition unreadable: {why}"));
+        Vec::new()
+    })
+}
+
 pub(crate) fn draw_view(
     mem: &mut dyn GuestMemory,
     start: u16,
@@ -14,16 +29,7 @@ pub(crate) fn draw_view(
     clip: &Clip,
     fpu: Fpu,
 ) {
-    let handles = if start == u16::MAX && clusters.is_empty() {
-        Vec::new()
-    } else {
-        gather::main_view_why(mem, 0, start, clusters, clip).unwrap_or_else(|why| {
-            // An unreadable light partition (capacity or world clusters) is a
-            // render gap: the view draws no lights, it doesn't stop the game.
-            crate::gap::once(format_args!("one_frame: light reference partition unreadable: {why}"));
-            Vec::new()
-        })
-    };
+    let handles = visible_handles(mem, start, clusters, clip);
     let list = match visible::from_handles(mem, &handles, fpu) {
         Ok(list) => list,
         Err(why) => {

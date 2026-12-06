@@ -269,6 +269,12 @@ vertical one). Rust builds the records and writes them once its byte arm is prov
   native views make the contrail walk `0x00042b20(-13)` and the
   transparents' effect rows in Rust (`one_frame::effects`,
   [native-particles.md](../native-render/objects/native-particles.md#contrails-light-volumes-and-lightning-in-the-native-views)).
+  `0x0002c340` (AL the scene passes' third argument) submits each
+  visible light's lens flare and light volume (`0x000c3340` per entry
+  of `[0x00547f98]`) and the sky's flares (`0x0003eec0`); the native
+  views make it in Rust before the flare query and the sorted draw
+  (`one_frame::lights`, over the Rust gather's visible lights;
+  [d3d-visibility.md](../../graphics/d3d-visibility.md#lens-flares)).
 - **After** (not kind 2): `0x00025dc0` again, and with the fog byte
   `0x00485a76` set around it, the player object chain (`0x004b9ed8`,
   `0x00155760`, `0x0014ddc0`, `0x0014de70`, `0x000cbd50`, the shader tag
