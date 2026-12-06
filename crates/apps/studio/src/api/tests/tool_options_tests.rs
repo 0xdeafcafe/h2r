@@ -278,7 +278,7 @@ fn the_readout_is_the_pointer_the_camera_and_the_speed() {
     app.tool_options.pointer = Some([1.0, 2.0, 3.0]);
     let r = call(&mut api, &mut app, m::TOOL_READOUT, Value::Null);
     assert_eq!(r["pointer"], json!([1.0, 2.0, 3.0]));
-    assert!(r["text"].as_str().unwrap().contains("pointer 1.00, 2.00, 3.00"), "{r}");
+    assert!(r["text"].as_str().unwrap().contains("pointer 1.0, 2.0, 3.0"), "{r}");
     call(&mut api, &mut app, m::TOOL_OPTIONS, json!({"readout": false}));
     let r = call(&mut api, &mut app, m::TOOL_READOUT, Value::Null);
     assert_eq!(r["pointer"], Value::Null);

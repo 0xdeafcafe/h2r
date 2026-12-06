@@ -33,8 +33,7 @@ pub(super) fn button(ui: &Ui, app: &mut App) -> bool {
 }
 
 fn step_combo(ui: &Ui, id: &str, suffix: &str, value: &mut f32, steps: &[f32]) {
-    ui.set_next_item_width(80.0);
-    if let Some(_combo) = ui.begin_combo(format!("##{id}"), format!("{value}{suffix}")) {
+    if let Some(_combo) = theme::combo(ui, &format!("##{id}"), &format!("{value}{suffix}"), 80.0) {
         for &s in steps {
             if ui.selectable_config(format!("{s}{suffix}")).selected(s == *value).build() {
                 *value = s;
@@ -54,7 +53,7 @@ fn controls(ui: &Ui, o: &mut ToolOptions) {
     ui.same_line();
     step_combo(ui, "angle-nudge", "°", &mut o.angle_nudge, &ANGLE_NUDGE_STEPS);
     ui.separator();
-    ui.checkbox("Gravity", &mut o.gravity);
+    theme::checkbox(ui, &"Gravity", &mut o.gravity);
     ui.set_item_tooltip("A new entry, and a nudged one, rests on the surface below it");
     ui.align_text_to_frame_padding();
     ui.text("Max nudge slope");
@@ -64,9 +63,9 @@ fn controls(ui: &Ui, o: &mut ToolOptions) {
         o.max_slope = if o.max_slope.is_finite() { o.max_slope.clamp(0.0, 90.0) } else { 45.0 };
     }
     ui.set_item_tooltip("With gravity, a nudge onto a surface steeper than this is refused");
-    ui.checkbox("Snap to markers", &mut o.snap_markers);
+    theme::checkbox(ui, &"Snap to markers", &mut o.snap_markers);
     ui.set_item_tooltip("A new entry near a placement's marker goes onto it");
-    ui.checkbox("Snap to normal", &mut o.snap_normal);
+    theme::checkbox(ui, &"Snap to normal", &mut o.snap_normal);
     ui.set_item_tooltip("A new entry tilts to the surface's normal");
     ui.separator();
     ui.text_disabled("Random on create");
@@ -74,10 +73,10 @@ fn controls(ui: &Ui, o: &mut ToolOptions) {
         if axis != 0 {
             ui.same_line();
         }
-        ui.checkbox(format!("{name}##random-{axis}"), &mut o.random[axis]);
+        theme::checkbox(ui, &format!("{name}##random-{axis}"), &mut o.random[axis]);
     }
     ui.separator();
-    ui.checkbox("Pointer, camera and speed readout", &mut o.readout);
+    theme::checkbox(ui, &"Pointer, camera and speed readout", &mut o.readout);
 }
 
 /// The nudge keys over the viewport: the arrows move the selection along
@@ -133,20 +132,22 @@ pub fn nudge_result(app: &App, key: Nudge, local: bool) -> Result<([f32; 3], [f3
     )
 }
 
-/// The readout's text: where the cursor meets the level, the camera and
-/// its fly speed.
+/// The readout's text: where the cursor meets the level (left out when it
+/// meets nothing), the camera and its fly speed, one decimal each,
+/// separated by ` · `.
 pub fn readout(app: &App) -> String {
-    let at = |p: [f32; 3]| format!("{:.2}, {:.2}, {:.2}", p[0], p[1], p[2]);
-    let pointer = app.tool_options.pointer.map_or("-".to_owned(), at);
-    format!(
-        "pointer {pointer}   camera {}   speed {:.1} u/s",
-        at(app.session.camera().eye()),
-        app.fly_speed()
-    )
+    let at = |p: [f32; 3]| format!("{:.1}, {:.1}, {:.1}", p[0], p[1], p[2]);
+    let mut parts = Vec::new();
+    if let Some(pointer) = app.tool_options.pointer {
+        parts.push(format!("pointer {}", at(pointer)));
+    }
+    parts.push(format!("camera {}", at(app.session.camera().eye())));
+    parts.push(format!("speed {:.1} u/s", app.fly_speed()));
+    parts.join(" \u{b7} ")
 }
 
 /// The footer over the bottom-left of the viewport's picture
-/// (`rect`: x, y, width, height).
+/// (`rect`: x, y, width, height): the readout as a plain dim line.
 pub(super) fn footer(ui: &Ui, app: &App, rect: Option<[f32; 4]>) {
     let Some([x, y, _, h]) = rect else { return };
     if !app.tool_options.readout {
@@ -154,4 +155,15 @@ pub(super) fn footer(ui: &Ui, app: &App, rect: Option<[f32; 4]>) {
     }
     ui.get_window_draw_list()
         .add_text([x + 8.0, y + h - 20.0], theme::DIM, readout(app));
+}
+
+/// [`footer`] as a plate (`theme::plate_text`) 8 pt in from the corner.
+#[allow(dead_code)]
+pub(super) fn footer_plate(ui: &Ui, app: &App, rect: Option<[f32; 4]>, fonts: &theme::Fonts) {
+    let Some([x, y, _, h]) = rect else { return };
+    if !app.tool_options.readout {
+        return;
+    }
+    let plate_h = theme::CAPTION_SIZE + 6.0;
+    theme::plate_text(&ui.get_window_draw_list(), fonts, [x + 8.0, y + h - 8.0 - plate_h], &readout(app));
 }

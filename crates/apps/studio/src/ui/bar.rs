@@ -15,6 +15,8 @@ use crate::update::Restart;
 
 /// The window's padding at its left and right edges.
 pub(super) const EDGE: f32 = 12.0;
+/// The game pill's height (`theme::pill_labelled`), centred in the row.
+const PILL_H: f32 = 22.0;
 /// The picker that opens the command bar (Cmd+K).
 const GO_TO: &str = "Go to";
 
@@ -157,8 +159,7 @@ pub(super) fn draw(
             let clicked = {
                 let _font = issue_label.as_ref().map(|_| ui.push_font(fonts.caption));
                 let label = issue_label.as_deref().unwrap_or(&view.text);
-                let height = ui.calc_text_size(label)[1] + 10.0;
-                ui.set_cursor_pos([link_start, (theme::BAR - height).max(0.0) * 0.5]);
+                ui.set_cursor_pos([link_start, ((theme::BAR - PILL_H) * 0.5).round()]);
                 controls::menu_pill(ui, theme::link_colour(view.tone), label, "link-pill")
             };
             // The one game: its pill is a menu (pair, the Engine bench, the

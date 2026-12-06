@@ -1,6 +1,7 @@
 //! View > Performance: the frame timing `studio.perf` reads, over the
 //! window (crate::perf, docs/apps/studio/agent-api/agent-api.md, "studio.perf").
 
+use crate::ui::controls;
 use dear_imgui_rs::{Condition, Ui, WindowFlags};
 
 use crate::perf;
@@ -72,7 +73,7 @@ impl PerfOverlay {
                         ui.text(format!("{:.3}", c.max_ms));
                     }
                 }
-                reset = ui.small_button("Reset##perf-reset");
+                reset = controls::ghost(ui, "Reset", "perf-reset");
             });
         if reset {
             perf::with(perf::Recorder::reset);
