@@ -73,7 +73,7 @@ result where the launch reads it, and the stamp `<data>/ark-stamp.toml`
 
 | Step | Stored result | Inputs hashed | Launch reads it in |
 |---|---|---|---|
-| store levels | `<data>/ark/store-keys.txt`, the tag store's key index (`boot::store_status::build_levels_index`) | the store's `extract.toml` | `store_status::level_serve` (no store scan) |
+| store levels | `<data>/ark/store-keys.txt`, the tag store's key index (`boot::store_status::build_levels_index`) | the store's `extract.toml` and its level manifests (`<store>/<game>/levels/*.toml`, `ark_stamp::level_manifests`) | `store_status::level_serve` (no store scan) |
 | bot nav meshes | `<data>/bots/<map>.<bsp>.bots` for the disc's multiplayer maps (`cmd_drive::bots_nav::build_all`) | the store's `extract.toml`, `bots::cache::GENERATOR` | the bots' map load; the in-game worker (`bots_nav_auto`) builds only a requested map whose file is missing or stale |
 | game variant port | the variant store's `ported/` (`game_variants::port::port_for_ark`) | the save files' names, sizes and times, `PORT_VERSION` | `game_variants::install` opens the store |
 
@@ -82,8 +82,12 @@ stamped when it succeeds; one that stops is a line and stays pending. At
 launch nothing is computed: with a matching stamp the stored results load; with
 a mismatch they load as they are and `ark_stamp::ark_pending(data)` names the
 pending steps for the pre-boot ark line (`package_prepare::before_boot`). A
-missing result means the feature runs with nothing: no store levels served,
-no saves ported (each said once, at debug). The nav worker is the exception:
+missing result means the feature runs with nothing: no store levels served
+(a warning names the missing index, since a requested store level then
+falls back to the main menu), no saves ported (said once, at debug).
+`h2 import halo1|halo3` runs the levels step itself when it finishes
+(`ark_stamp::refresh_levels`, called from the CLI), so an import is served
+at the next launch without `h2 ark`. The nav worker is the exception:
 it stays in the game for maps ark does not build (Studio package maps, mod
 maps, store levels, Map Pack maps; `H2_BOTS_NAV_AUTO=0` turns it off). The
 pre-boot `ark:` line (`package_prepare::ark_line`) names the pending steps.
