@@ -574,10 +574,12 @@ pub fn run(args: Vec<String>) -> Result<()> {
 static BAKE_DISC: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 /// One job of the game's lightmap bake queue, through `h2 lighting
-/// lightmaps`'s bake on the game's device, reading the game's own disc, or
-/// for a store level (a converted Halo 1 or Halo 3 level, which the disc
-/// has no file of) the image the game serves it from, written out whole
-/// for the bake and removed after it.
+/// lightmaps`'s bake on the game's device, reading the map as the game's
+/// native loaders read it (`game::native_map::write_served`: the disc's
+/// file, a store level's image, the package set's items laid over either),
+/// written out whole for the bake and removed after it, with the game's
+/// disc's shared maps for its resources. The bundle then records the
+/// loaded map's checksums and light state, which the loader matches.
 fn bake_lightmaps(
     job: &game::lightmap_queue::Job,
     device: &light_bake::wgpu::Device,
@@ -585,10 +587,10 @@ fn bake_lightmaps(
 ) -> std::result::Result<content::lightmap_recipe::BakeOutput, String> {
     let disc = BAKE_DISC.get().cloned();
     let checkout = game::native_map::checkout();
-    let level = served_level_file(&job.map, &job.root)?;
+    let level = served_map_file(&job.map, &job.root)?;
     cmd_live::lighting::bake_for_game(
         &job.map,
-        level.as_ref().map(|l| l.0.as_path()),
+        Some(level.0.as_path()),
         job.bsp,
         job.tier,
         &job.root,
@@ -600,8 +602,7 @@ fn bake_lightmaps(
     .map_err(|e| format!("{e:#}"))
 }
 
-/// A store level's map file written out for one bake; removed when
-/// dropped.
+/// A map file written out for one bake; removed when dropped.
 struct LevelFile(PathBuf);
 
 impl Drop for LevelFile {
@@ -610,15 +611,11 @@ impl Drop for LevelFile {
     }
 }
 
-/// The map `map` as the game serves it from a store level's image
-/// (`vfs::level_map::served_file`), written to
-/// `<root>/lightmaps/<map>.level.map`; `None` for a map the disc holds.
-fn served_level_file(map: &str, root: &std::path::Path) -> std::result::Result<Option<LevelFile>, String> {
+/// The map `map` as the game's native loaders read it
+/// (`game::native_map::write_served`), written to
+/// `<root>/lightmaps/<map>.level.map`.
+fn served_map_file(map: &str, root: &std::path::Path) -> std::result::Result<LevelFile, String> {
     use std::io::Write;
-    let Some(opened) = vfs::level_map::served_file(map) else {
-        return Ok(None);
-    };
-    let mut image = opened.map_err(|e| format!("{map}: its level image does not read: {e}"))?;
     let dir = root.join(content::lightmap_bundle::DIRECTORY);
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let name: String = map
@@ -626,24 +623,14 @@ fn served_level_file(map: &str, root: &std::path::Path) -> std::result::Result<O
         .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
         .collect();
     let file = LevelFile(dir.join(format!("{name}.level.map")));
-    let mut out = std::io::BufWriter::new(
+    let mut out = std::io::BufWriter::with_capacity(
+        1 << 20,
         std::fs::File::create(&file.0).map_err(|e| format!("{}: {e}", file.0.display()))?,
     );
-    let mut buf = vec![0u8; 1 << 20];
-    let mut at = 0u64;
-    while at < image.len() {
-        let want = (image.len() - at).min(buf.len() as u64) as usize;
-        let n = image
-            .read_at(at, &mut buf[..want])
-            .map_err(|e| format!("{map}: its level image at {at:#x}: {e}"))?;
-        if n == 0 {
-            return Err(format!("{map}: its level image ends at {at:#x} of {:#x}", image.len()));
-        }
-        out.write_all(&buf[..n]).map_err(|e| format!("{}: {e}", file.0.display()))?;
-        at += n as u64;
-    }
+    game::native_map::write_served(map, &mut out)
+        .map_err(|e| format!("{map}: the map the game serves does not read: {e}"))?;
     out.flush().map_err(|e| format!("{}: {e}", file.0.display()))?;
-    Ok(Some(file))
+    Ok(file)
 }
 
 pub(crate) fn run_with_theater(
