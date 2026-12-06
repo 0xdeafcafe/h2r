@@ -16,7 +16,9 @@
 //! `ugh!` gestalt to its permutations' bytes (`docs/tools/h3/sound.md`).
 //! [`biped`] reads the numbers Halo 3's biped step uses from a `bipd`, its
 //! `hlmt` damage information and the `matg` player blocks
-//! (`docs/rewrites/h3-bipeds.md`).
+//! (`docs/rewrites/h3-bipeds.md`). [`weapon`] reads the numbers Halo 3's weapon
+//! kinds use from a `weap`, a `proj` and the `matg` grenade slots
+//! (`docs/rewrites/h3-weapons.md`).
 //!
 //! No game data is in this crate or its tests: the tests build invented maps in
 //! memory, and the tests on the owner's disc skip without it. See
@@ -36,6 +38,7 @@ pub mod shader;
 pub mod sound;
 pub mod tag;
 mod texel;
+pub mod weapon;
 pub mod xenos;
 #[cfg(test)]
 mod biped_tests;
@@ -49,6 +52,8 @@ mod tag_tests;
 mod testing;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod weapon_tests;
 
 pub use header::{Header, MapType, NameTable, Section, SectionKind};
 pub use map::{FourCc, Group, H3Map, TagEntry, TagId, string_index};

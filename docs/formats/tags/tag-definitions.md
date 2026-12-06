@@ -202,9 +202,12 @@ The groups with an extension: `vehi` ([objects.md](objects.md),
 "Engine extension: vehi"), `mach` and `ctrl` ([objects.md](objects.md),
 "Engine extension: mach and ctrl"), and `bipd` (`0x314..0x360`), `hlmt`
 (`0xfc..0x104`), which carry the numbers Halo 3's biped step reads, and
-`matg` (`0x284..0x2f4`: the player information and falling damage effects,
-in the globals sheet)
-([h3-bipeds.md](../../rewrites/h3-bipeds.md), "The extension bytes"). `jpt!`
+`matg` (`0x284..0x2fc`: the player information, the falling damage effects
+and the four grenade slots, in the globals sheet)
+([h3-bipeds.md](../../rewrites/h3-bipeds.md), "The extension bytes"). `weap`
+(`0x31c..0x364`, with the `h3_triggers` and `h3_barrels` sidecar blocks), `proj`
+(`0x1a4..0x1ec`) and `matg`'s `h3_grenades` block carry Halo 3's weapon kinds
+([h3-weapons.md](../../rewrites/h3-weapons.md), "The extension bytes"). `jpt!`
 has both: Halo 3's (`0xc8..0xdc`, the same page) and Halo 1's
 (`0xdc..0xe8`: `h1_damage_category`, `h1_death_impulse`, written by
 `h1objects` for the dialogue, [source-formats.md](source-formats.md)).

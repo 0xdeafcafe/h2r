@@ -133,7 +133,7 @@ same flag. Halo 1's extension (`0xdc..0xe8`: `h1_damage_category`,
 reader never reads Halo 1's bytes
 ([source-formats.md](../formats/tags/source-formats.md)).
 
-The `matg` Halo 3 extension (`0x284..0x2f4`, `defs/matg.txt`) holds what
+The `matg` Halo 3 extension (`0x284..0x2fc`, `defs/matg.txt`; the `h3_grenades` block at `0x2f4` is [h3-weapons.md](h3-weapons.md)'s) holds what
 Halo 2's `matg` has no field for: Halo 3's `player_information` as fifteen
 floats (`h3_walking_speed` to `h3_maximum_stun_time`, `0x288..0x2c4`, beside
 `block_158`) and the six falling damage effects (`h3_falling_damage`,

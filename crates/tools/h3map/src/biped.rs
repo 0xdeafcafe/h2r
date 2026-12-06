@@ -15,46 +15,46 @@ use crate::{Error, FourCc, H3Map, Result, TagId};
 
 /// One struct's fields by name, with an error that names the struct and field
 /// when a definition lacks it or holds another type.
-struct Fields<'a> {
-    s: &'a Struct,
-    what: &'static str,
+pub(crate) struct Fields<'a> {
+    pub(crate) s: &'a Struct,
+    pub(crate) what: &'static str,
 }
 
 impl<'a> Fields<'a> {
-    fn missing(&self, name: &str) -> Error {
+    pub(crate) fn missing(&self, name: &str) -> Error {
         Error::Invalid(format!("{}: no field `{name}` of the expected type", self.what))
     }
 
-    fn f32(&self, name: &str) -> Result<f32> {
+    pub(crate) fn f32(&self, name: &str) -> Result<f32> {
         self.s.float(name).ok_or_else(|| self.missing(name))
     }
 
-    fn int(&self, name: &str) -> Result<i64> {
+    pub(crate) fn int(&self, name: &str) -> Result<i64> {
         self.s.int(name).ok_or_else(|| self.missing(name))
     }
 
-    fn u32(&self, name: &str) -> Result<u32> {
+    pub(crate) fn u32(&self, name: &str) -> Result<u32> {
         self.int(name).map(|v| v as u32)
     }
 
-    fn range(&self, name: &str) -> Result<(f32, f32)> {
+    pub(crate) fn range(&self, name: &str) -> Result<(f32, f32)> {
         match self.s.floats(name) {
             Some([a, b]) => Ok((*a, *b)),
             _ => Err(self.missing(name)),
         }
     }
 
-    fn datum(&self, name: &str) -> Result<TagId> {
+    pub(crate) fn datum(&self, name: &str) -> Result<TagId> {
         self.s.tag_ref(name).map(|r| r.datum).ok_or_else(|| self.missing(name))
     }
 
-    fn block(&self, name: &str) -> Result<&'a [Struct]> {
+    pub(crate) fn block(&self, name: &str) -> Result<&'a [Struct]> {
         let s: &'a Struct = self.s;
         s.block(name).ok_or_else(|| self.missing(name))
     }
 }
 
-fn check_group(tag: &Tag, code: &str, what: &str) -> Result<()> {
+pub(crate) fn check_group(tag: &Tag, code: &str, what: &str) -> Result<()> {
     let want = FourCc::new(code).expect("fourcc");
     if tag.def.code == want {
         Ok(())

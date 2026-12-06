@@ -61,6 +61,6 @@ fn the_extension_carries_the_rest_in_halo_3_s_format() {
     assert!(matches!(r.at("h3_jumping_damage"), Some(Val::Ref { .. })), "{:?}", r.at("h3_jumping_damage"));
     let d = matg();
     let root = defs::to_built_as(d, &r, TagFormat::Halo3, &mut |_| None).unwrap();
-    assert_eq!(root.bytes.len(), 0x2f4, "the whole root, extension included");
+    assert_eq!(root.bytes.len(), 0x2fc, "the whole root, extension included");
     assert_eq!(&root.bytes[0x284..0x288], &tags::defs::EXTENSION_SIGNATURE.to_le_bytes());
 }
