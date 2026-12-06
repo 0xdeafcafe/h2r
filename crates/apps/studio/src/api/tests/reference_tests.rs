@@ -142,6 +142,9 @@ fn ortho_snapshot_units_per_pixel_matches_a_floor_of_known_size() {
         Tri { p: [at(-5.0, -5.0), at(5.0, -5.0), at(5.0, 5.0)], n },
         Tri { p: [at(-5.0, -5.0), at(5.0, 5.0), at(-5.0, 5.0)], n },
     ]);
+    // The invented map has a textured scene, whose own world is drawn in
+    // place of the grey one: drop it so the floor above is what draws.
+    app.session.clear_scene_for_tests();
     // The art layers only: the invented map's markers and volumes are drawn
     // over the floor and are not what is measured.
     call(&mut api, &mut app, m::VIEW_LAYERS, json!({"preset": "art"}));
