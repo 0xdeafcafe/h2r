@@ -149,7 +149,7 @@ pub fn retail(device: &wgpu::Device, queue: &wgpu::Queue) -> BundleLayers {
         return l.clone();
     }
     let black = Level { ambient: vec![0], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };
-    let page = Page { index: 0, width: 1, height: 1, mips: vec![black] };
+    let page = Page { index: 0, width: 1, height: 1, mips: vec![black], shade: None };
     let made = BundleLayers { views: upload_page(device, queue, &page), block: block(device, LightmapArmBlock::retail()) };
     all.push((device.clone(), made.clone()));
     made

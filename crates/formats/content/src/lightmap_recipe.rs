@@ -27,7 +27,7 @@ use crate::{Hasher, Sha256};
 pub const FORMAT: u32 = 1;
 /// Bumped whenever the bake's output changes for the same inputs; part of
 /// the state hash (`light_bake::BAKE_VERSION` is this).
-pub const BAKE_VERSION: u32 = 5;
+pub const BAKE_VERSION: u32 = 6;
 /// The folder of the built-in package that holds the default recipe,
 /// under the checkout's top.
 pub const BUILT_IN: &str = "content/lighting";
@@ -106,6 +106,11 @@ impl Calibrate {
 pub struct Recipe {
     /// Final's texels per retail texel on each axis: 1, 2 or 4.
     pub density: u8,
+    /// The most shade texels a base texel the `shade` layer may take on
+    /// each axis: 1, 2, 4 or 8 (lighting-tiers.md, "Density per page").
+    /// Each page takes the least density that brings a shade texel under
+    /// 0.02 world units, up to this.
+    pub shade_density: u8,
     /// The sun disc's angular radius, in degrees.
     pub sun_radius_deg: f32,
     /// What the sky's fitted radiance is multiplied by.
@@ -124,6 +129,7 @@ impl Default for Recipe {
     fn default() -> Self {
         Self {
             density: 2,
+            shade_density: 4,
             sun_radius_deg: 0.27,
             sky_gain: 1.0,
             fill: 1.0,
@@ -141,6 +147,8 @@ pub struct RecipeDoc {
     pub format: Option<u32>,
     #[serde(default)]
     pub density: Option<u8>,
+    #[serde(default)]
+    pub shade_density: Option<u8>,
     #[serde(default)]
     pub sun_radius_deg: Option<f32>,
     #[serde(default)]
@@ -176,6 +184,11 @@ impl RecipeDoc {
         {
             return Err(format!("density must be 1, 2 or 4, not {d}"));
         }
+        if let Some(d) = self.shade_density
+            && !matches!(d, 1 | 2 | 4 | 8)
+        {
+            return Err(format!("shade_density must be 1, 2, 4 or 8, not {d}"));
+        }
         if let Some(r) = self.sun_radius_deg
             && !(r.is_finite() && r > 0.0 && r <= 10.0)
         {
@@ -195,6 +208,9 @@ impl RecipeDoc {
     pub fn over(&self, mut recipe: Recipe) -> Recipe {
         if let Some(v) = self.density {
             recipe.density = v;
+        }
+        if let Some(v) = self.shade_density {
+            recipe.shade_density = v;
         }
         if let Some(v) = self.sun_radius_deg {
             recipe.sun_radius_deg = v;
@@ -328,7 +344,7 @@ pub fn state_hash(s: &StateInputs) -> Sha256 {
         h.update(&v.to_le_bytes());
     }
     let r = s.recipe;
-    h.update(&[r.density]);
+    h.update(&[r.density, r.shade_density]);
     for v in [r.sun_radius_deg, r.sky_gain, r.fill] {
         h.update(&v.to_bits().to_le_bytes());
     }

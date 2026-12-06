@@ -81,6 +81,9 @@ fn a_recipe_knows_every_field_by_name() {
     assert!(RecipeDoc::parse("sky_gain: -1\n").unwrap_err().contains("sky_gain"));
     assert!(RecipeDoc::parse("sun_radius_deg: 0\n").unwrap_err().contains("sun_radius_deg"));
     assert!(RecipeDoc::parse("tier: best\n").is_err());
+    assert_eq!(Recipe::default().shade_density, 4);
+    assert_eq!(RecipeDoc::parse("shade_density: 8\n").unwrap().over(Recipe::default()).shade_density, 8);
+    assert!(RecipeDoc::parse("shade_density: 3\n").unwrap_err().contains("shade_density"));
 }
 
 #[test]
@@ -126,6 +129,7 @@ fn a_patched_sky_changes_the_hash_and_the_tier_does_not() {
     assert_ne!(base, hash(&r, &lights(0.5)[..1], 9), "a fixture removed");
     assert_ne!(base, hash(&r, &lights(0.5), 10), "another structure");
     assert_ne!(base, hash(&Recipe { density: 4, ..r }, &lights(0.5), 9));
+    assert_ne!(base, hash(&Recipe { shade_density: 2, ..r }, &lights(0.5), 9));
     assert_ne!(base, hash(&Recipe { sky_gain: 2.0, ..r }, &lights(0.5), 9));
     assert_ne!(base, hash(&Recipe { calibrate: Calibrate::None, ..r }, &lights(0.5), 9));
     assert_eq!(base, hash(&Recipe { tier: Tier::Standard, ..r }, &lights(0.5), 9), "a tier is not a state");

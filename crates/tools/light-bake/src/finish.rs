@@ -130,6 +130,8 @@ pub fn finish(
         width: page.size[0],
         height: page.size[1],
         mips,
+        // The bake adds the sun's shade layers (`shade::bake_page`).
+        shade: None,
     }
 }
 

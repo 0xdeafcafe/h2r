@@ -16,8 +16,16 @@
 //! | [`Basis::Halo2`] | `ambient` (`Rgb9e5Ufloat`), `red`, `green`, `blue` (`Rgba8Snorm`, a channel's linear SH over its ambient, tangent frame) and one `sun<n>` (`Rgba8Snorm`) for each sky light in the manifest: [`Level`] |
 //! | [`Basis::Halo3`] | `sh0` to `sh3` (`Rgba16Float`): `rgb` the world-space linear SH coefficient `k` of red, green and blue; `w` of `sh0`, `sh1`, `sh2` the dominant light's red, green, blue, of `sh3` zero: [`ShLevel`] |
 //!
+//! A [`Basis::Halo2`] page may carry a `shade<n>` layer (`Rg8Unorm`) a sun
+//! after its base mips, `p<page>.m<mip>.shade<n>` with mips of its own
+//! (docs/rewrites/native-render/lighting/lighting-tiers.md, "Retail: the
+//! shade layer"): the sun's edge as a signed distance and a penumbra
+//! width, over the page's crop at the page's shade density ([`Shade`],
+//! [`ShadeShape`]).
+//!
 //! Texels are row-major; mip `m` of a page is `max(1, size >> m)` on each
-//! side. [`irradiance`] evaluates a texel of either basis.
+//! side. [`irradiance`] evaluates a texel of either basis, and
+//! [`Bundle::drawn_shade`] rebuilds the shade the arm draws.
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -33,8 +41,20 @@ pub use irradiance::{Sample, Texel, irradiance};
 
 /// The first four bytes of a bundle.
 pub const MAGIC: [u8; 4] = *b"H2LM";
-/// The layout this code writes and reads.
-pub const VERSION: u32 = 2;
+/// The layout this code writes and reads. Version 3 added the `shade`
+/// layers; an older file is refused by name ([`BundleError::Outdated`]).
+pub const VERSION: u32 = 3;
+/// `SPREAD`: the shade texels on each side of a sun's edge the `shade`
+/// layer's distance spans. `d` is 0.5 on the edge and 0 and 1 this far
+/// from it, and `p`, the penumbra's half width, is stored over it.
+pub const SHADE_SPREAD: f32 = 4.0;
+/// The shade densities a page may take: shade texels a page texel on each
+/// axis.
+pub const SHADE_DENSITIES: [u32; 4] = [1, 2, 4, 8];
+/// The longest edge a layer may have.
+pub const MAX_EDGE: u32 = 4096;
+/// Bytes a `shade` texel holds (`Rg8Unorm`).
+pub const SHADE_TEXEL_BYTES: u64 = 2;
 /// The directory under the data root that holds the bundles.
 pub const DIRECTORY: &str = "lightmaps";
 /// A bundle's file extension.
@@ -137,7 +157,7 @@ pub struct Sun {
     pub colour: [f32; 3],
 }
 
-/// A page's size at mip 0 and its mip count.
+/// A page's size at mip 0 and its mip count, and its shade layers'.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PageShape {
@@ -145,6 +165,38 @@ pub struct PageShape {
     pub width: u32,
     pub height: u32,
     pub mips: u32,
+    /// The page's `shade` layers, one a manifest sun; `None` for a page
+    /// with none (a Halo 3 page, a page no sun reaches).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shade: Option<ShadeShape>,
+}
+
+/// Where a page's `shade` layers lie and their size.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShadeShape {
+    /// The page texels the layers cover, `[x, y, width, height]` at the
+    /// base layers' mip 0: the covered texels' bounding rectangle and the
+    /// gutter.
+    pub crop: [u32; 4],
+    /// Mip 0's size: the crop times the page's shade density (one of
+    /// [`SHADE_DENSITIES`]), or one texel for a page whose `V` is one value.
+    pub width: u32,
+    pub height: u32,
+    pub mips: u32,
+}
+
+impl ShadeShape {
+    /// Shade texels a page texel on each axis, 0 for a one-texel layer;
+    /// `None` for a size that is neither.
+    pub fn density(&self) -> Option<u32> {
+        let [_, _, w, h] = self.crop;
+        if (self.width, self.height) == (1, 1) && (w, h) != (1, 1) {
+            return Some(0);
+        }
+        let d = self.width / w.max(1);
+        (SHADE_DENSITIES.contains(&d) && self.width == w * d && self.height == h * d).then_some(d)
+    }
 }
 
 /// A per-vertex stream's index and vertex count.
@@ -430,6 +482,44 @@ pub struct Page {
     pub width: u32,
     pub height: u32,
     pub mips: Vec<Level>,
+    /// The page's `shade` layers; `None` for a page with none, which the
+    /// arm draws from `sun.w`.
+    pub shade: Option<Shade>,
+}
+
+/// A page's `shade` layers (lighting-tiers.md, "Retail: the shade layer"):
+/// per sun, `Rg8Unorm` texels of `[d, p]` over the crop. `d` is the signed
+/// distance to the sun's edge, lit side up: 0.5 on the edge, 0 and 1 at
+/// [`SHADE_SPREAD`] shade texels. `p` is the penumbra's half width over
+/// [`SHADE_SPREAD`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Shade {
+    pub crop: [u32; 4],
+    /// Mip 0's size.
+    pub width: u32,
+    pub height: u32,
+    /// Per mip, largest first; per sun, row-major texels.
+    pub mips: Vec<Vec<Vec<[u8; 2]>>>,
+}
+
+impl Shade {
+    pub fn shape(&self) -> ShadeShape {
+        ShadeShape {
+            crop: self.crop,
+            width: self.width,
+            height: self.height,
+            mips: self.mips.len() as u32,
+        }
+    }
+
+    /// The bytes its layers hold, every sun and mip.
+    pub fn bytes(&self) -> u64 {
+        self.mips
+            .iter()
+            .flatten()
+            .map(|l| l.len() as u64 * SHADE_TEXEL_BYTES)
+            .sum()
+    }
 }
 
 /// One [`Basis::Halo3`] lightmap page with its mips, largest first.
@@ -487,6 +577,10 @@ pub enum BundleError {
     BadMagic,
     #[error("lightmap bundle version {found}, this build reads {}", VERSION)]
     BadVersion { found: u32 },
+    /// A bundle of an older layout (version 2 has no `shade` layers): the
+    /// BSP draws retail until it is baked again.
+    #[error("lightmap bundle version {found} is an older layout than this build's {}: bake it again", VERSION)]
+    Outdated { found: u32 },
     #[error("lightmap bundle layer {layer} fails its digest")]
     BadDigest { layer: String },
     #[error("lightmap bundle size: {0}")]
@@ -504,23 +598,31 @@ fn texels(page: &PageShape, mip: usize) -> u64 {
 }
 
 /// The layers a manifest's pages, streams and suns imply: name and byte
-/// length, in file order.
+/// length, in file order. A page's `shade` layers follow its base mips.
 fn expected_layers(m: &Manifest) -> Vec<(String, u64)> {
     let names = m.basis.layer_names(m.suns.len());
     let per = m.basis.texel_bytes();
     let mut out = Vec::new();
-    let mut push = |base: String, n: u64| {
+    let push = |out: &mut Vec<(String, u64)>, base: String, n: u64| {
         for l in &names {
             out.push((format!("{base}.{l}"), n * per));
         }
     };
     for p in &m.pages {
         for mip in 0..p.mips as usize {
-            push(format!("p{}.m{mip}", p.index), texels(p, mip));
+            push(&mut out, format!("p{}.m{mip}", p.index), texels(p, mip));
+        }
+        if let Some(s) = &p.shade {
+            for mip in 0..s.mips as usize {
+                let n = u64::from(mip_dim(s.width, mip)) * u64::from(mip_dim(s.height, mip));
+                for sun in 0..m.suns.len() {
+                    out.push((format!("p{}.m{mip}.shade{sun}", p.index), n * SHADE_TEXEL_BYTES));
+                }
+            }
         }
     }
     for s in &m.streams {
-        push(format!("v{}", s.index), u64::from(s.vertices));
+        push(&mut out, format!("v{}", s.index), u64::from(s.vertices));
     }
     out
 }
@@ -544,6 +646,31 @@ fn check_shape(m: &Manifest) -> Result<(), BundleError> {
                 "page {} is {}x{} with {} mips",
                 p.index, p.width, p.height, p.mips
             )));
+        }
+        if let Some(s) = &p.shade {
+            if m.basis != Basis::Halo2 {
+                return Err(BundleError::BadManifest(format!(
+                    "page {} of a Halo 3 bundle has shade layers",
+                    p.index
+                )));
+            }
+            let [x, y, w, h] = s.crop;
+            let inside = w > 0
+                && h > 0
+                && u64::from(x) + u64::from(w) <= u64::from(p.width)
+                && u64::from(y) + u64::from(h) <= u64::from(p.height);
+            if !inside
+                || s.density().is_none()
+                || s.width > MAX_EDGE
+                || s.height > MAX_EDGE
+                || s.mips == 0
+                || s.mips as usize > MAX_MIPS
+            {
+                return Err(bad(format!(
+                    "page {} shade is {}x{} with {} mips over the crop {:?} of a {}x{} page",
+                    p.index, s.width, s.height, s.mips, s.crop, p.width, p.height
+                )));
+            }
         }
     }
     let unique = |v: Vec<u32>| {
@@ -598,6 +725,37 @@ fn unpack_halves(b: &[u8]) -> Vec<[u16; 4]> {
     b.chunks_exact(8)
         .map(|c| std::array::from_fn(|i| u16::from_le_bytes([c[2 * i], c[2 * i + 1]])))
         .collect()
+}
+
+fn shade_blobs(s: &Shade, suns: usize, index: u32) -> Result<Vec<Vec<u8>>, BundleError> {
+    let mut out = Vec::new();
+    for (mip, level) in s.mips.iter().enumerate() {
+        if level.len() != suns {
+            return Err(bad(format!(
+                "page {index} shade mip {mip} has {} sun layers, the manifest {suns} suns",
+                level.len()
+            )));
+        }
+        for layer in level {
+            out.push(layer.iter().flatten().copied().collect());
+        }
+    }
+    Ok(out)
+}
+
+fn read_shade<'a>(it: &mut impl Iterator<Item = &'a [u8]>, shape: &ShadeShape, suns: usize) -> Shade {
+    Shade {
+        crop: shape.crop,
+        width: shape.width,
+        height: shape.height,
+        mips: (0..shape.mips)
+            .map(|_| {
+                (0..suns)
+                    .map(|_| next_blob(it).chunks_exact(2).map(|c| [c[0], c[1]]).collect())
+                    .collect()
+            })
+            .collect(),
+    }
 }
 
 fn halo2_blobs(l: &Level, suns: usize, what: &str) -> Result<Vec<Vec<u8>>, BundleError> {
@@ -673,6 +831,7 @@ impl Bundle {
                     width: p.width,
                     height: p.height,
                     mips: p.mips.len() as u32,
+                    shade: p.shade.as_ref().map(Shade::shape),
                 })
                 .collect(),
             Basis::Halo3 => self
@@ -683,6 +842,7 @@ impl Bundle {
                     width: p.width,
                     height: p.height,
                     mips: p.mips.len() as u32,
+                    shade: None,
                 })
                 .collect(),
         }
@@ -719,6 +879,9 @@ impl Bundle {
         for p in &self.pages {
             for l in &p.mips {
                 blobs.extend(halo2_blobs(l, m.suns.len(), &format!("page {}", p.index))?);
+            }
+            if let Some(s) = &p.shade {
+                blobs.extend(shade_blobs(s, m.suns.len(), p.index)?);
             }
         }
         for p in &self.sh_pages {
@@ -782,9 +945,7 @@ impl Bundle {
             return Err(BundleError::BadMagic);
         }
         let version = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
-        if version != VERSION {
-            return Err(BundleError::BadVersion { found: version });
-        }
+        check_version(version)?;
         let mlen = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
         if mlen > MAX_MANIFEST || HEADER + mlen > bytes.len() {
             return Err(bad(format!("manifest of {mlen} bytes")));
@@ -841,6 +1002,7 @@ impl Bundle {
                     mips: (0..shape.mips)
                         .map(|_| read_halo2(&mut blobs, suns))
                         .collect(),
+                    shade: shape.shade.as_ref().map(|s| read_shade(&mut blobs, s, suns)),
                 }),
                 Basis::Halo3 => sh_pages.push(ShPage {
                     index: shape.index,
@@ -887,7 +1049,8 @@ impl Bundle {
     /// and structure checksum: the ones writing `kept` replaces. A writer
     /// removes them so no reader finds a stale one first (a bundle's name
     /// is its state hash, so a changed import is a new file beside the
-    /// old). A file whose manifest does not read is not named.
+    /// old). A file of an older layout ([`BundleError::Outdated`]) is named
+    /// too; another whose manifest does not read is not.
     pub fn superseded(kept: &Path) -> Result<Vec<PathBuf>, BundleError> {
         let mine = Self::read_manifest(kept)?;
         let Some(dir) = kept.parent() else { return Ok(Vec::new()) };
@@ -896,13 +1059,17 @@ impl Bundle {
             .flatten()
             .map(|e| e.path())
             .filter(|p| p != kept && p.extension().is_some_and(|e| e == EXTENSION))
-            .filter(|p| {
-                Self::read_manifest(p).is_ok_and(|m| {
+            .filter(|p| match Self::read_manifest(p) {
+                Ok(m) => {
                     m.basis == mine.basis
                         && m.bsp == mine.bsp
                         && m.map.eq_ignore_ascii_case(&mine.map)
                         && m.structure_checksum == mine.structure_checksum
-                })
+                }
+                // An older layout no build reads again; the directory is
+                // the map's and the BSP's.
+                Err(BundleError::Outdated { .. }) => true,
+                Err(_) => false,
             })
             .collect();
         stale.sort();
@@ -925,9 +1092,7 @@ impl Bundle {
             return Err(BundleError::BadMagic);
         }
         let version = u32::from_le_bytes(head[4..8].try_into().unwrap());
-        if version != VERSION {
-            return Err(BundleError::BadVersion { found: version });
-        }
+        check_version(version)?;
         let mlen = u32::from_le_bytes(head[8..12].try_into().unwrap()) as usize;
         if mlen > MAX_MANIFEST {
             return Err(bad(format!("manifest of {mlen} bytes")));
@@ -945,6 +1110,16 @@ impl Bundle {
             source,
         })?;
         Self::from_bytes(&bytes)
+    }
+}
+
+/// A file's version: [`VERSION`], else refused, by [`BundleError::Outdated`]
+/// for an older layout.
+fn check_version(found: u32) -> Result<(), BundleError> {
+    match found {
+        VERSION => Ok(()),
+        _ if found < VERSION => Err(BundleError::Outdated { found }),
+        _ => Err(BundleError::BadVersion { found }),
     }
 }
 

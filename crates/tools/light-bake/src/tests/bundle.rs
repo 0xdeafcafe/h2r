@@ -411,6 +411,12 @@ fn a_closed_box_bakes_a_bundle_on_the_gpu() {
     let want = std::f32::consts::PI * RHO * RHO * RADIANCE;
     let got = rgb9e5_unpack(page.mips[0].ambient[5])[0];
     assert!((got - want).abs() < 0.01 * want, "{got} against {want}");
+    // The sun is overhead and the ceiling faces down: `V` is 0 over the
+    // page, so its shade layer is one soft texel that draws 0.
+    let shade = page.shade.as_ref().expect("a shade layer for the sun");
+    assert_eq!((shade.width, shade.height, shade.mips.len()), (1, 1, 1));
+    assert_eq!(shade.mips[0], vec![vec![[0, 255]]]);
+    assert_eq!(baked.shade_bytes, 2);
     // The writer accepts these pages and suns.
     baked.bundle.to_bytes().unwrap();
 }
