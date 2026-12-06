@@ -78,12 +78,12 @@ pub fn start_args(id: &str, cwd: &Path, env: &[(String, String)]) -> Vec<String>
 
 /// `rush session info`: whether Rush knows the session (exit 0) or not.
 pub fn info_args(id: &str) -> Vec<String> {
-    ["session", "info", &short_id(id), "--json"].map(str::to_owned).into()
+    ["session", "info", short_id(id).as_str(), "--json"].map(str::to_owned).into()
 }
 
 /// `rush open --hosted`: the real Rush view of the one session.
 pub fn open_args(id: &str) -> Vec<String> {
-    ["open", &short_id(id), "--hosted"].map(str::to_owned).into()
+    ["open", short_id(id).as_str(), "--hosted"].map(str::to_owned).into()
 }
 
 /// The id `rush open` and `rush session info` take: Rush names a session's
