@@ -172,27 +172,6 @@ impl Stats {
     }
 }
 
-/// The game's lightmap bake (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
-/// "Install"): BSP `bsp` of the map `map` at `tier` on the game's
-/// device, written under the data root `root` as `h2 lighting lightmaps`
-/// writes it. The map is read from `file` when given (the map written out
-/// as the game's VFS serves it, its rewrites applied), else from the disc.
-/// `h2 play` hands it to the game's bake queue
-/// (`game::lightmap_queue::set_baker`).
-pub fn bake_for_game(
-    map: &str,
-    file: Option<&Path>,
-    bsp: u16,
-    tier: content::lightmap_recipe::Tier,
-    root: &Path,
-    checkout: &Path,
-    disc: Option<std::path::PathBuf>,
-    device: &light_bake::wgpu::Device,
-    queue: &light_bake::wgpu::Queue,
-) -> Result<content::lightmap_recipe::BakeOutput> {
-    gi::lightmaps::bake_for_game(map, file, bsp, tier, root, checkout, disc, device, queue)
-}
-
 pub use gi::lightmaps::{LightmapArgs, SUMMARY_HEADER, Serve, ServedMap};
 
 /// `h2 lighting lightmaps` (docs/rewrites/native-render/lighting/gpu-lightmaps.md,

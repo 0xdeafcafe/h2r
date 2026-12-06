@@ -191,12 +191,6 @@ pub(crate) fn upload_device() -> (wgpu::Device, wgpu::Queue) {
     RENDER_DEVICE.get().cloned().unwrap_or_else(|| unimplemented!("world: a load with no renderer installed"))
 }
 
-/// The renderer's device and queue, `None` before the renderer is
-/// installed: the lightmap bake queue runs on them (`lightmap_queue`).
-pub(crate) fn render_device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    RENDER_DEVICE.get().cloned()
-}
-
 /// The active BSP. The index and activation distinguish reused addresses
 /// within a map and a reload of the same map.
 #[derive(Clone, PartialEq, Eq)]
@@ -1662,15 +1656,15 @@ fn load_ready(
     // The loader takes the bundle of the BSP's state hash, else a stale one
     // of its structure, else retail's lightmaps ("Install"); the choice and
     // why are logged once and read by `lighting.state`, and a stale or
-    // missing bundle is queued for the game's own bake (`lightmap_queue`).
+    // missing bundle is logged with the command that bakes it, which the game never runs (`lightmap_state`).
     let bundle = {
         let (name, map_checksum) = {
             let header = map.header();
             (header.name.clone(), header.checksum)
         };
-        let (expected, recipe) = crate::lightmap_queue::expected_state(&mut map, &name, checksum, map_checksum);
+        let (expected, recipe) = crate::lightmap_state::expected_state(&mut map, &name, checksum, map_checksum);
         let chosen = crate::relight::load_bundle(&name, key.index, checksum, map_checksum, &expected);
-        crate::lightmap_queue::loaded(&name, key.index, &chosen, expected, recipe);
+        crate::lightmap_state::loaded(&name, key.index, &chosen, expected, recipe);
         chosen.bundle.map(Arc::new)
     };
     // The objects' lighting samples the last BSP's bundle no more; this
