@@ -902,7 +902,7 @@ stream it logs once a second, from the pose-received instant of each
 frame's pose:
 
 ```
-head eyes: latency, pose received to (ms, median/p95 over N frames): drawn A/B gpu_done A/B mapped A/B fed A/B encoded A/B sent A/B; frame F (pose P): d/g/m/f/e/s; encoder slot replaced R frames, ring skipped S units
+head eyes: latency, pose received to (ms, median/p95 over N frames): drawn A/B gpu_done A/B mapped A/B fed A/B encoded A/B sent A/B; frame F (pose P): d/g/m/f/e/s; encoder slot replaced R frames, ring skipped S units, eye frames skipped E
 ```
 
 `drawn` is the renderer's latch of the frame's pose (the pose is found
@@ -937,6 +937,24 @@ presentation ([Agent API](../agent/agent-api-input.md)).
 `stream.c` logs why each `/eyes` connection ended and how long it
 lived; the game logs `head pose: /eyes ended: <reason>`. A silent
 stream is waited out (up to 45 s, `SILENCE_MAX_MS`) rather than treated as closed.
+
+### Eye frames in flight
+
+The GPU holds at most two eye frames at once (`native_render::eye_flight::CAP`).
+The render thread records an eye frame much faster than a big stereo draw
+finishes, and each queued frame holds its upload arena and command buffers.
+
+| Step | Where |
+|---|---|
+| take a place before the eye walk | `Renderer::draw`, `InFlight::try_begin` |
+| give it back when the GPU finishes the walk | `Queue::on_submitted_work_done` drops the `Ticket` |
+| both places taken: skip the eye walk, present the last eyes again | `Renderer::draw`, `eye_flight::note_skipped` |
+| the skipped frame's eye read answers an error; the stream drops it | `FrameOwner::swap` |
+
+The render thread never waits on the GPU. `E` in the line above, and
+`eye_frames_skipped` in `vr.stream.status` timing and `vr.stream.metrics`,
+count the skipped draws in the window. A steady count means the GPU is
+behind the draw rate: lower VR Resolution.
 
 ## Immersive pose
 

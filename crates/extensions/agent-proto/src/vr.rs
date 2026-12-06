@@ -686,6 +686,9 @@ pub struct VrStreamTiming {
     /// skipped, in the window: the encoder or the socket falling behind.
     pub encoder_slot_replaced: u64,
     pub ring_skipped: u64,
+    /// Eye frames the renderer skipped in the window with its cap of eye
+    /// frames (2) still on the GPU: the GPU falling behind the draw.
+    pub eye_frames_skipped: u64,
     /// The headset's decode and display times for its newest
     /// acknowledged unit, when its app reports them; `None` otherwise.
     pub client_decode_ms: Option<f32>,
@@ -772,6 +775,9 @@ pub struct VrStreamMetricsWindow {
     pub encoder_slot_replaced: u64,
     /// Access units skipped in the bounded stream ring during this window.
     pub ring_skipped: u64,
+    /// Eye frames the renderer skipped during this window with its cap of
+    /// eye frames (2) still on the GPU.
+    pub eye_frames_skipped: u64,
 }
 
 /// `vr.stream.metrics` reply. An empty history means no completed timing
