@@ -11,7 +11,7 @@
 //! | the base map's copies of the shared Halo 2 tags | the base level's manifest ([`entry_variants`]) |
 //! | the structure BSPs and their material keys | the import's structure step |
 //! | the Halo 3 items to convert | the rows of `halo3.sandbox.yaml` the map holds ([`item_step`], docs/tools/h3/weapons.md, docs/tools/h3/vehicles.md) |
-| the Halo 2 vehicles a Halo 3 vehicle is written over | the store, `h2 tags extract` ([`h3convert::vehicles::VEHICLES`]) |
+//! | the Halo 2 vehicles a Halo 3 vehicle is written over | the store, `h2 tags extract` ([`h3convert::vehicles::VEHICLES`]) |
 //!
 //! It puts the material keys the structure BSPs name: a stored Halo 3
 //! shader under each `rmsh` key, the materials a native family draws

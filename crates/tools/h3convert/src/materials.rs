@@ -38,6 +38,9 @@ pub const TABLE: &[(&str, &str)] = &[
     // Valhalla's: glass's impacts and sounds; whether a surface breaks is
     // the BSP surface's own flag, not the material's.
     ("hard_terrain_glass_unbreakable", "brittle_glass"),
+    // The Mongoose's tires: the Warthog's tire rubber, the Halo 2 vehicle
+    // tire material.
+    ("tough_inorganic_rubber_hum_tire_mongoose", "tough_inorganic_rubber_hum_tire"),
 ];
 
 /// The Halo 2 global material name for a Halo 3 one: the table's, else
