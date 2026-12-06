@@ -182,6 +182,8 @@ thread_local! {
     /// The screen x the next [`tree_node`] labels are cut at
     /// ([`tree_label_clip`]).
     static TREE_CLIP: Cell<Option<f32>> = const { Cell::new(None) };
+    /// The ink of the next [`tree_node`] labels ([`tree_label_ink`]).
+    static TREE_INK: Cell<Option<[f32; 4]>> = const { Cell::new(None) };
 }
 
 /// The tint under the pointer on a [`fold`] (a fold has no fill at rest).
@@ -220,9 +222,9 @@ pub const RULE_STRONG: [f32; 4] = rgb(62, 63, 70);
 /// A checkbox's or a switch's border under the pointer.
 pub const BOX_HOVER: [f32; 4] = rgb(98, 98, 101);
 /// The 1 pt border of inputs and buttons.
-pub const CONTROL_BORDER: [f32; 4] = rgb(46, 47, 51);
+pub const CONTROL_BORDER: [f32; 4] = rgb(58, 59, 65);
 /// The 1 pt border of a control over [`INPUT`] or [`RAISED`].
-pub const CONTROL_BORDER_RAISED: [f32; 4] = rgb(52, 53, 59);
+pub const CONTROL_BORDER_RAISED: [f32; 4] = CONTROL_BORDER;
 pub const TEXT: [f32; 4] = rgb(236, 234, 229);
 /// Placeholders, disabled text, counts, type words, units.
 pub const FAINT: [f32; 4] = rgb(112, 113, 121);
@@ -717,7 +719,7 @@ fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
     use StyleColor as C;
     vec![
         (C::Text, TEXT),
-        (C::TextDisabled, DIM),
+        (C::TextDisabled, FAINT),
         (C::WindowBg, PANEL),
         (C::ChildBg, rgba(0, 0, 0, 0.0)),
         (C::PopupBg, POPUP),
@@ -773,6 +775,39 @@ fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
 pub fn faded(colour: [f32; 4], alpha: f32) -> [f32; 4] {
     let [r, g, b, a] = colour;
     [r, g, b, a * alpha.clamp(0.0, 1.0)]
+}
+
+/// A read-only scope: the widgets drawn while it lives take no input, and
+/// keep the input fill (a disabled block would fade it into the panel);
+/// the value text reads [`DIM`].
+pub struct ReadOnly<'ui> {
+    on: bool,
+    _off: Option<dear_imgui_rs::DisabledToken<'ui>>,
+}
+
+impl ReadOnly<'_> {
+    /// Leave the scope now.
+    pub fn end(self) {}
+}
+
+impl Drop for ReadOnly<'_> {
+    fn drop(&mut self) {
+        if self.on {
+            pop_colours(1);
+            pop_vars(1);
+        }
+    }
+}
+
+/// Open a [`ReadOnly`] scope when `on`.
+pub fn read_only(ui: &Ui, on: bool) -> ReadOnly<'_> {
+    if !on {
+        return ReadOnly { on, _off: None };
+    }
+    // SAFETY: pushed on the UI thread, popped by the guard in the same frame.
+    unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_DisabledAlpha as i32, 1.0) };
+    push_colour(StyleColor::Text, DIM);
+    ReadOnly { on, _off: Some(ui.begin_disabled_with_cond(true)) }
 }
 
 /// A compact heading shared by inspectors and library sections.
@@ -1241,6 +1276,27 @@ pub fn icon_button(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool) -> bool 
     clicked
 }
 
+/// An icon button, 24 by 24, whose glyph is two stacked chevrons (the
+/// Lucide subset has none): `expand` points them apart (open everything),
+/// else together (fold everything).
+pub fn chevrons_button(ui: &Ui, id: &str, tip: &str, expand: bool) -> bool {
+    let (clicked, hovered, held) = press_box(ui, &format!("##{id}"), [CONTROL_H, CONTROL_H]);
+    let fill = if held { PRESS } else if hovered { HOVER } else { rgba(0, 0, 0, 0.0) };
+    let colour = if hovered || held { TEXT } else { DIM };
+    let [x, y] = ui.item_rect_min();
+    let c = [x + CONTROL_H * 0.5, y + CONTROL_H * 0.5];
+    let dl = paint();
+    dl.add_rect([x, y], [x + CONTROL_H, y + CONTROL_H], ink(fill)).rounding(5.0).filled(true).build();
+    let (top, bottom) = if expand { (Chevron::Up, Chevron::Down) } else { (Chevron::Down, Chevron::Up) };
+    chevron_on(&dl, [c[0], c[1] - 3.5], top, 6.0, colour);
+    chevron_on(&dl, [c[0], c[1] + 3.5], bottom, 6.0, colour);
+    drop(dl);
+    if !tip.is_empty() {
+        ui.set_item_tooltip(tip);
+    }
+    clicked
+}
+
 /// A text button with no fill at rest (a named tool): the hover fill,
 /// and when `on` the soft accent fill with the text in the accent.
 pub(crate) fn tool_label(ui: &Ui, label: &str, on: bool) -> bool {
@@ -1419,7 +1475,7 @@ pub fn checkbox(ui: &Ui, label: &str, on: &mut bool) -> bool {
         let tick: Vec<[f32; 2]> = [(4.0, 8.5), (7.0, 11.5), (12.0, 5.0)].iter().map(|&(dx, dy)| [x + dx, top + dy]).collect();
         dl.add_polyline(tick, ink(PRIMARY_ACTION_TEXT)).thickness(1.75).build();
     } else {
-        let border = if hovered { BOX_HOVER } else { RULE_STRONG };
+        let border = if hovered { BOX_HOVER } else { CONTROL_BORDER };
         dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(INPUT)).rounding(4.0).filled(true).build();
         dl.add_rect([x + 0.5, top + 0.5], [x + 15.5, top + 15.5], ink(border)).rounding(4.0).build();
     }
@@ -1634,6 +1690,21 @@ pub fn tree_label_clip(ui: &Ui, right: f32) -> impl Drop {
     TreeClip(TREE_CLIP.with(|c| c.replace(Some(right))))
 }
 
+/// Restores the tree label ink on drop ([`tree_label_ink`]).
+struct TreeInk(Option<[f32; 4]>);
+
+impl Drop for TreeInk {
+    fn drop(&mut self) {
+        TREE_INK.with(|c| c.set(self.0));
+    }
+}
+
+/// Draw the [`tree_node`] labels drawn while the guard lives in `colour`
+/// (a form's list and fold labels read [`DIM`]).
+pub fn tree_label_ink(colour: [f32; 4]) -> impl Drop {
+    TreeInk(TREE_INK.with(|c| c.replace(Some(colour))))
+}
+
 /// `flags` on a tree node builder (the builder takes them one by one).
 fn with_tree_flags<'a, T: AsRef<str>, L: AsRef<str>>(
     node: dear_imgui_rs::TreeNode<'a, T, L>,
@@ -1700,7 +1771,7 @@ pub fn tree_node<'ui>(ui: &'ui Ui, id: &str, label: &str, flags: TreeNodeFlags) 
     }
     let right = TREE_CLIP.with(Cell::get).unwrap_or(right).min(right);
     let text = fit(ui, label, (right - x - 20.0 - 4.0).max(0.0));
-    dl.add_text([x + 20.0, text_top(ui, y0, y1 - y0)], ink(TEXT), text);
+    dl.add_text([x + 20.0, text_top(ui, y0, y1 - y0)], ink(TREE_INK.with(Cell::get).unwrap_or(TEXT)), text);
     drop(dl);
     node
 }
@@ -1779,6 +1850,16 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
         caption_text(ui, &dl, [left + lw + 6.0, y + (ROW_H - CAPTION_SIZE) * 0.5 + 1.0], ink(FAINT), note);
     }
     clicked
+}
+
+/// A list's heading inside a fold (`Bitmaps 6`): caption `DIM`, 20 high,
+/// at the x of the glyphs of the [`tree_row`]s under it.
+pub fn list_caption(ui: &Ui, text: &str) {
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0].max(1.0);
+    ui.dummy([w, 20.0]);
+    let dl = paint();
+    caption_text(ui, &dl, [x + 8.0, y + (20.0 - CAPTION_SIZE) * 0.5], ink(DIM), text);
 }
 
 /// A collapsible section: a stroked chevron in a 16 pt gutter and bold

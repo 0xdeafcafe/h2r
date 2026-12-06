@@ -508,6 +508,11 @@ fn edit_scope(
     ready
 }
 
+/// Whether a tag's leaf name is only its id (eight hex digits).
+fn is_tag_id(name: &str) -> bool {
+    name.len() == 8 && name.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 fn tag_links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, actions: &mut Vec<Action>) {
     if st.links.as_ref().is_none_or(|(at, column)| at != address || column.is_none()) {
         st.links = Some((address.clone(), crate::api::bench::links_up_to(app, address, 200)));
@@ -518,6 +523,7 @@ fn tag_links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, actions
         ui.text_disabled("References are available when the tag index is ready");
         return;
     };
+    let doc = app.shown_tags();
     let mut open = None;
     for (heading, edges) in [
         ("References", &["uses", "holds"][..]),
@@ -538,32 +544,57 @@ fn tag_links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, actions
                     "holds" => "Holds",
                     _ => "Held by",
                 };
-                ui.text_disabled(format!("{edge}  {}", group["count"]));
-                for item in group["items"].as_array().into_iter().flatten() {
-                    let Some(target) = item["address"].as_str().and_then(|s| Address::parse(s).ok()) else { continue };
-                    let name = crate::app::frame::short_name(&target);
-                    let row_id = format!("{edge}-{target}");
-                    let _id = ui.push_id(row_id.as_str());
-                    // The glyph, the name, then the group as a kind word: a
-                    // weapon's model, its collision and its physics often
-                    // share one name.
-                    let (glyph, word) = match &target {
-                        Address::Tag { key, .. } => (icon::for_group(key.group), Some(crate::app::tag_api::path_name("", key.group))),
-                        _ => (icon::FILE, None),
+                let items: Vec<Address> = group["items"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|item| item["address"].as_str().and_then(|s| Address::parse(s).ok()))
+                    .collect();
+                // One list per kind of tag, named by the kind and counted;
+                // what is not a tag is named by the edge.
+                let mut kinds: Vec<(Option<map::FourCC>, Vec<&Address>)> = Vec::new();
+                for item in &items {
+                    let kind = match item {
+                        Address::Tag { key, .. } => Some(key.group),
+                        _ => None,
                     };
-                    let row = theme::TreeRow {
-                        depth: 0,
-                        open: None,
-                        selected: false,
-                        icon: Some((glyph, theme::DIM)),
-                        label: &name,
-                        note: word.as_deref(),
-                        trailing: None,
-                    };
-                    if theme::tree_row(ui, &format!("##{row_id}"), row) {
-                        open = Some(target.clone());
+                    match kinds.iter_mut().find(|(k, _)| *k == kind) {
+                        Some((_, list)) => list.push(item),
+                        None => kinds.push((kind, vec![item])),
                     }
-                    ui.set_item_tooltip(target.to_string());
+                }
+                let whole = group["count"].as_u64().map(|n| n as usize);
+                let single = kinds.len() == 1;
+                for (kind, list) in kinds {
+                    let count = if single { whole.unwrap_or(list.len()) } else { list.len() };
+                    let heading = match kind {
+                        Some(group) => crate::app::kinds::plural_word(&fields::row::kind_name(doc, group)),
+                        None => edge.to_owned(),
+                    };
+                    theme::list_caption(ui, &format!("{heading} {count}"));
+                    for target in list {
+                        let name = crate::app::frame::short_name(target);
+                        let unnamed = matches!(target, Address::Tag { .. }) && is_tag_id(&name);
+                        let row_id = format!("{edge}-{target}");
+                        let _id = ui.push_id(row_id.as_str());
+                        let glyph = match target {
+                            Address::Tag { key, .. } => icon::for_group(key.group),
+                            _ => icon::FILE,
+                        };
+                        let row = theme::TreeRow {
+                            depth: 0,
+                            open: None,
+                            selected: false,
+                            icon: Some((glyph, theme::DIM)),
+                            label: if unnamed { "Unnamed" } else { &name },
+                            note: unnamed.then_some(name.as_str()),
+                            trailing: None,
+                        };
+                        if theme::tree_row(ui, &format!("##{row_id}"), row) {
+                            open = Some(target.clone());
+                        }
+                        ui.set_item_tooltip(target.to_string());
+                    }
                 }
             }
         }
@@ -691,31 +722,57 @@ fn tag_fields(
     // Show unnamed fields together.
     let mut settings = st.panel.settings.clone();
     // The search takes the row; the two filters follow it on the same row
-    // when they fit, else on the next.
+    // when they fit, else on the next. The expand and collapse buttons
+    // end the search row.
+    const TOGGLE_GAP: f32 = 16.0;
     let spacing = ui.clone_style().item_spacing()[0];
     let box_width = |label: &str| ui.calc_text_size(label)[0] + 24.0;
-    let filters = box_width("Changed only") + box_width("Show unnamed fields") + 2.0 * spacing;
+    let filters = box_width("Changed only") + box_width("Show unnamed fields") + 2.0 * TOGGLE_GAP;
     let avail = ui.content_region_avail()[0];
-    let beside = avail - filters >= 160.0;
+    let lists = st.panel.expandable(id);
+    let buttons = if lists { 2.0 * crate::theme::CONTROL_H + spacing } else { 0.0 };
+    let beside = avail - filters - buttons >= 160.0;
+    // The buttons first, at the right end of the row; the search then
+    // starts the row where it began.
+    let start = ui.cursor_screen_pos();
+    let mut expand = None;
+    if lists {
+        ui.set_cursor_screen_pos([start[0] + avail - buttons + spacing, start[1]]);
+        if crate::theme::chevrons_button(ui, "form-expand", "Open every list of this element", true) {
+            expand = Some(fields::form::Expand::All);
+        }
+        ui.same_line();
+        if crate::theme::chevrons_button(ui, "form-collapse", "Fold every list of this element, and the lists inside them", false) {
+            expand = Some(fields::form::Expand::None);
+        }
+        ui.set_cursor_screen_pos(start);
+    }
     super::interact::find_here(ui, super::interact::Panel::Fields);
     crate::theme::search(
         ui,
         "##field-search",
         "Search fields",
         &mut settings.search,
-        if beside { avail - filters } else { avail },
+        if beside { avail - filters - buttons } else { avail - buttons },
     );
     if beside {
-        ui.same_line();
+        ui.same_line_with_spacing(0.0, TOGGLE_GAP);
     }
     crate::theme::checkbox(ui, "Changed only", &mut settings.changed);
     if ui.is_item_hovered() {
         ui.set_item_tooltip("The fields that differ from the loaded file, lists included");
     }
-    super::controls::same_line_with_room(ui, box_width("Show unnamed fields"));
+    if ui.item_rect_max()[0] + TOGGLE_GAP + box_width("Show unnamed fields")
+        <= ui.cursor_screen_pos()[0] + ui.content_region_avail()[0]
+    {
+        ui.same_line_with_spacing(0.0, TOGGLE_GAP);
+    }
     crate::theme::checkbox(ui, "Show unnamed fields", &mut settings.unnamed);
     if ui.is_item_hovered() {
         ui.set_item_tooltip("Open every element's Unnamed fields group");
+    }
+    if let Some(what) = expand {
+        st.panel.apply_expand(id, &mut settings, what);
     }
     st.panel.set_settings(settings);
     if !st.panel.settings.search.is_empty() || st.panel.settings.changed {

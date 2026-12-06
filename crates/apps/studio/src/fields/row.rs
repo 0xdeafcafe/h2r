@@ -490,6 +490,15 @@ pub fn kind_words(doc: &TagDoc, group: map::FourCC) -> String {
     }
 }
 
+/// A tag kind for the eye: [`kind_words`], and where the group has no
+/// title the kinds table's word, never the raw code when one is known.
+pub fn kind_name(doc: &TagDoc, group: map::FourCC) -> String {
+    match doc.registry().group(group).and_then(|l| l.title.as_ref()) {
+        Some(tags::registry::Title::Text(t)) => t.clone(),
+        _ => crate::app::kinds::group_word(group).map_or_else(|| tags::defs::fourcc_text(group), str::to_owned),
+    }
+}
+
 /// What a tag reference row shows: the kind and the last segment of the
 /// tag's path (`Model  blaster`), `No tag`, or the datum of a tag the map
 /// lacks.
