@@ -150,7 +150,7 @@ fn destinations(
 
 fn destination(ui: &Ui, fonts: &Fonts, label: &str, description: &str) -> bool {
     let clicked = {
-        let _font = ui.push_font(fonts.bold);
+        let _font = ui.push_font(fonts.medium);
         let _align = ui.push_style_var(StyleVar::SelectableTextAlign([0.0, 0.5]));
         // A selectable reaches half the item spacing past each side of the
         // column; with none it spans the column and no more.

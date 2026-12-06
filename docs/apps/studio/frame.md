@@ -221,7 +221,8 @@ colour literals in `theme.rs`.
 
 | Size | Value |
 |---|---|
-| Type | Inter 13 body and SemiBold 13, captions 11, titles 16; JetBrains Mono 12 for code and the terminal |
+| Type | Inter: caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, title SemiBold 16, hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. Wrapped text goes through `theme::paragraph` at a pitch of 1.45 times its size (19 for 13 pt, 17 for 12 pt) |
+| Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts), 20 (Home's cards), 22 (an empty state's tile); one glyph per meaning in `theme::icon` |
 | Controls and rows | 28 high comfortable, 24 compact (`theme::control_h`, `theme::row_h`); form rows 36 or 28 apart; bar and chain row 40 (`BAR`), viewport strip and bench head rows 36 (`STRIP_H`), drawer row 36 (`DRAWER_ROW`), their ends padded 16 |
 | Radius | controls, tab hover and the segmented thumb 7, check box 5, child wells 8, segmented track 9, popup 10, menu rows 6, scrollbar 5, slider grab 6, pill half its height, panes 0 |
 | Spacing, comfortable | item [8, 6], inner [8, 6], window [16, 14], indent 18, section gap 20; button pad x 14 / 12 / 10 (primary, secondary, ghost) |

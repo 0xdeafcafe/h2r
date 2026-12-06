@@ -28,17 +28,32 @@ use crate::play::LinkTone;
 
 /// Text size in logical points. Dear ImGui 1.92 rasterises at the
 /// framebuffer scale, so this stays crisp on HiDPI displays.
-pub const CAPTION_SIZE: f32 = 11.0;
+/// docs/apps/studio/frame.md, "Surfaces and controls": caption, body (and
+/// body strong, Medium), title and hero.
+pub const CAPTION_SIZE: f32 = 12.0;
 pub const FONT_SIZE: f32 = 13.0;
 pub const TITLE_SIZE: f32 = 16.0;
-/// Code and the terminal (JetBrains Mono).
+/// Home's greeting and the Agent's setup only: one per screen.
+pub const HERO_SIZE: f32 = 22.0;
+/// Code (JetBrains Mono): hex, digests, paths in a well.
 pub const CODE_SIZE: f32 = 12.0;
+/// The terminal (JetBrains Mono with the symbol cut): the Console's shell
+/// and the Agent's conversation.
+pub const TERMINAL_SIZE: f32 = 13.0;
+/// Icon sizes other than 13 (in text), drawn in [`Fonts::icons`]: an icon
+/// button and a toast, Home's cards, an empty state's tile.
+pub const ICON_BUTTON_SIZE: f32 = 16.0;
+pub const ICON_CARD_SIZE: f32 = 20.0;
+pub const ICON_TILE_SIZE: f32 = 22.0;
 
 /// The command palette's preferred width and visible result rows.
 pub const PALETTE_WIDTH: f32 = 744.0;
 pub const PALETTE_ROWS: usize = 9;
 
+/// Inter 4.001, the Latin cut (SIL OFL 1.1, `assets/fonts/Inter-LICENSE.txt`;
+/// `assets/fonts/README-symbols.txt` has where each file comes from).
 pub(crate) static INTER_REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
+static INTER_MEDIUM: &[u8] = include_bytes!("../assets/fonts/Inter-Medium.ttf");
 static INTER_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold.ttf");
 static LUCIDE: &[u8] = include_bytes!("../assets/fonts/lucide-subset.ttf");
 /// JetBrains Mono Regular 2.304, unmodified (SIL OFL 1.1,
@@ -50,14 +65,23 @@ static MONO: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf")
 pub struct Fonts {
     /// Inter Regular with the icons merged in (the default font).
     pub regular: FontId,
+    /// Inter Medium with the icons, body strong: button labels, the
+    /// selected tab and row, form section labels, card titles.
+    pub medium: FontId,
     /// Inter SemiBold with the icons, for headings.
     pub bold: FontId,
     pub caption: FontId,
     pub title: FontId,
+    /// Inter SemiBold at [`HERO_SIZE`]: Home's greeting, the Agent's setup.
+    pub hero: FontId,
+    /// The Lucide icons on their own (Inter merged in after them), for
+    /// glyphs at sizes other than 13 through `push_font_with_size`; its
+    /// line is the glyph's em box, so a glyph centres in its row.
+    pub icons: FontId,
     /// JetBrains Mono at [`CODE_SIZE`], for code in the script editor and
     /// the log.
     pub code: FontId,
-    /// JetBrains Mono at [`CODE_SIZE`] (box drawing, blocks, arrows and
+    /// JetBrains Mono at [`TERMINAL_SIZE`] (box drawing, blocks, arrows and
     /// geometric shapes are its own) with the symbol font merged in for the
     /// private-use ranges (Powerline, Nerd Font icons); see
     /// [`TERMINAL_SYMBOLS`].
@@ -126,6 +150,12 @@ fn source(bytes: &[u8], size: f32) -> FontSource<'static> {
     FontSource::stb_truetype_with_size(data, size)
 }
 
+/// The icons as a font entry of their own, with Inter merged in after them.
+fn icon_font(size: f32) -> [FontSource<'static>; 2] {
+    let text = source(INTER_REGULAR, size).with_config(FontConfig::new().merge_mode(true));
+    [source(LUCIDE, size), text]
+}
+
 fn icons(size: f32) -> FontSource<'static> {
     // Icons sit a touch low against Inter's x-height; nudge them up and
     // give them a fixed advance so toolbars line up.
@@ -156,26 +186,39 @@ pub fn missing_glyphs(text: &str) -> Vec<char> {
 pub fn load_fonts(ctx: &mut Context) -> Fonts {
     let atlas = ctx.font_atlas();
     let regular = atlas.add_font(&[source(INTER_REGULAR, FONT_SIZE), icons(FONT_SIZE)]);
+    let medium = atlas.add_font(&[source(INTER_MEDIUM, FONT_SIZE), icons(FONT_SIZE)]);
     let bold = atlas.add_font(&[source(INTER_SEMIBOLD, FONT_SIZE), icons(FONT_SIZE)]);
     let caption = atlas.add_font(&[source(INTER_REGULAR, CAPTION_SIZE), icons(CAPTION_SIZE)]);
     let title = atlas.add_font(&[source(INTER_SEMIBOLD, TITLE_SIZE), icons(TITLE_SIZE)]);
+    let hero = atlas.add_font(&[source(INTER_SEMIBOLD, HERO_SIZE), icons(HERO_SIZE)]);
+    let icons = atlas.add_font(&icon_font(FONT_SIZE));
     let code = atlas.add_font(&[source(MONO, CODE_SIZE)]);
-    let mut terminal = vec![source(MONO, CODE_SIZE)];
-    terminal.extend(terminal_symbols(CODE_SIZE));
+    let mut terminal = vec![source(MONO, TERMINAL_SIZE)];
+    terminal.extend(terminal_symbols(TERMINAL_SIZE));
     let terminal = atlas.add_font(&terminal);
+    MEDIUM_FONT.with(|f| f.set(Some(medium)));
     BOLD_FONT.with(|f| f.set(Some(bold)));
     CAPTION_FONT.with(|f| f.set(Some(caption)));
+    ICON_FONT.with(|f| f.set(Some(icons)));
     Fonts {
         terminal,
         regular,
+        medium,
         bold,
         caption,
         title,
+        hero,
+        icons,
         code,
     }
 }
 
 thread_local! {
+    /// The Medium font button labels, the selected tab and row and form
+    /// section labels draw in, set by [`load_fonts`].
+    static MEDIUM_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
+    /// The icons-only font, for glyphs at other sizes ([`Fonts::icons`]).
+    static ICON_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
     /// The bold font [`fold`] and the headers push, set by [`load_fonts`].
     static BOLD_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
     /// The caption font the row notes and key caps draw in.
@@ -1459,8 +1502,10 @@ pub fn button_inked(ui: &Ui, label: &str, kind: ButtonKind, rest: Option<[f32; 4
         ButtonKind::Secondary => secondary,
         ButtonKind::Ghost | ButtonKind::Danger => ghost,
     };
-    let bold = (kind == ButtonKind::Primary).then(|| BOLD_FONT.with(Cell::get)).flatten();
-    let _font = bold.map(|f| ui.push_font(f));
+    // The primary label is Medium (body strong); the others keep the body
+    // face, so widths callers measure in it still hold.
+    let medium = (kind == ButtonKind::Primary).then(|| MEDIUM_FONT.with(Cell::get)).flatten();
+    let _font = medium.map(|f| ui.push_font(f));
     let width = ui.calc_text_size(text)[0] + 2.0 * pad;
     let h = control_h();
     let (clicked, hovered, held) = press_box(ui, label, [width, h]);
@@ -1506,10 +1551,15 @@ pub fn icon_button(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool) -> bool 
     };
     let colour = if on { ACCENT } else if hovered || held { TEXT } else { DIM };
     let [x, y] = ui.item_rect_min();
-    let w = ui.calc_text_size(glyph)[0];
+    let h = control_h();
     let dl = paint();
-    dl.add_rect([x, y], [x + control_h(), y + control_h()], ink(fill)).rounding(CONTROL_R).filled(true).build();
-    dl.add_text([x + ((control_h() - w) * 0.5).round(), text_top(ui, y, control_h())], ink(colour), glyph);
+    dl.add_rect([x, y], [x + h, y + h], ink(fill)).rounding(CONTROL_R).filled(true).build();
+    {
+        // The glyph at 16 in the icons font, centred in the square.
+        let _icon = icon_size(ui, ICON_BUTTON_SIZE);
+        let w = ui.calc_text_size(glyph)[0];
+        dl.add_text([x + ((h - w) * 0.5).round(), text_top(ui, y, h)], ink(colour), glyph);
+    }
     drop(dl);
     nav_ring(ui);
     if !tip.is_empty() {
@@ -1644,9 +1694,14 @@ pub(crate) fn nav_tab(ui: &Ui, label: &str, selected: bool) -> bool {
             .build();
     }
     let colour = if selected || hovered { TEXT } else { DIM };
-    dl.add_text([x + 8.0, text_top(ui, y, control_h())], ink(colour), text);
+    // The selected tab's text is Medium, centred in the width the body
+    // face measured, so a tab keeps its place when it is picked.
+    let _medium = selected.then(|| MEDIUM_FONT.with(Cell::get)).flatten().map(|f| ui.push_font(f));
+    let mw = ui.calc_text_size(text)[0];
+    let tx = x + ((width - mw) * 0.5).round();
+    dl.add_text([tx, text_top(ui, y, control_h())], ink(colour), text);
     if selected {
-        dl.add_rect([x + 8.0, y + control_h() - 2.0], [x + 8.0 + tw, y + control_h()], ink(ACCENT))
+        dl.add_rect([tx, y + control_h() - 2.0], [tx + mw, y + control_h()], ink(ACCENT))
             .rounding(1.0)
             .filled(true)
             .build();
@@ -2249,9 +2304,13 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
     let room = (right - left).max(0.0);
     let note_w = row.note.map_or(0.0, |n| caption_width(ui, n) + 6.0);
     let label_room = if note_w > 0.0 && room - note_w >= room * 0.6 { room - note_w } else { room };
-    let label = fit(ui, row.label, label_room);
-    let lw = ui.calc_text_size(&label)[0];
-    dl.add_text([left, ty], ink(TEXT), &label);
+    let lw = {
+        // A selected row's label is Medium.
+        let _medium = row.selected.then(|| MEDIUM_FONT.with(Cell::get)).flatten().map(|f| ui.push_font(f));
+        let label = fit(ui, row.label, label_room);
+        dl.add_text([left, ty], ink(TEXT), &label);
+        ui.calc_text_size(&label)[0]
+    };
     if let Some(note) = row.note
         && left + lw + note_w <= right
     {
@@ -2318,7 +2377,7 @@ fn fold_with(ui: &Ui, label: &str, count: Option<usize>, default_open: bool) -> 
     open
 }
 
-/// A form's section header: bold text with the section gap above it, then a 1 pt
+/// A form's section header: Medium text with the section gap above it, then a 1 pt
 /// rule from the text's end + 8 to the right edge.
 pub fn group_header(ui: &Ui, label: &str) {
     group_header_reserving(ui, label, 0.0);
@@ -2331,7 +2390,7 @@ pub fn group_header_reserving(ui: &Ui, label: &str, reserve: f32) {
     let [x, y] = ui.cursor_screen_pos();
     let right = x + ui.content_region_avail()[0] - reserve;
     {
-        let _bold = BOLD_FONT.with(Cell::get).map(|font| ui.push_font(font));
+        let _medium = MEDIUM_FONT.with(Cell::get).map(|font| ui.push_font(font));
         ui.text(label);
     }
     let end = ui.item_rect_max()[0] + 8.0;
@@ -2516,10 +2575,51 @@ pub fn title(ui: &Ui, fonts: &Fonts, text: &str) {
     ui.text(text);
 }
 
-/// A caption: 11 pt, dim unless `colour` is given.
+/// A caption: 12 pt, dim unless `colour` is given.
 pub fn caption(ui: &Ui, fonts: &Fonts, text: &str, colour: Option<[f32; 4]>) {
     let _font = ui.push_font(fonts.caption);
     ui.text_colored(colour.unwrap_or(DIM), text);
+}
+
+/// A hero line: SemiBold 22, Home's greeting and the Agent's setup only
+/// (one per screen).
+pub fn hero(ui: &Ui, fonts: &Fonts, text: &str) {
+    let _font = ui.push_font(fonts.hero);
+    ui.text(text);
+}
+
+/// Push the icons font ([`Fonts::icons`]) at `size` while the token
+/// lives: a glyph at 16 in an icon button or a toast, 20 on a card, 22 in
+/// a tile. Before [`load_fonts`] has run it scales the current font.
+pub fn icon_size(ui: &Ui, size: f32) -> dear_imgui_rs::FontStackToken<'_> {
+    ui.push_font_with_size(ICON_FONT.with(Cell::get), size)
+}
+
+/// The pitch of wrapped lines in a font of `size`: x 1.45, rounded (19 for
+/// 13 pt, 17 for 12 pt).
+pub fn line_pitch(size: f32) -> f32 {
+    (size * 1.45).round()
+}
+
+/// Wrapped text at a set line pitch (Dear ImGui has no line height): `text`
+/// broken at spaces into lines no wider than `width` in the current font,
+/// laid [`line_pitch`] apart in `colour`, from the cursor. It takes its
+/// room as one item. Space after a paragraph is the caller's (8).
+pub fn paragraph(ui: &Ui, text: &str, width: f32, colour: [f32; 4]) {
+    let [x, y] = ui.cursor_screen_pos();
+    let lines = wrap_lines(ui, text, width.max(1.0));
+    let line = ui.text_line_height();
+    // SAFETY: reads the current font size on the UI thread's context.
+    let pitch = line_pitch(unsafe { dear_imgui_rs::sys::igGetFontSize() });
+    let dl = paint();
+    for (i, l) in lines.iter().enumerate() {
+        // Each line centred in its pitch.
+        let top = y + i as f32 * pitch + ((pitch - line) * 0.5).round();
+        dl.add_text([x, top], ink(colour), l);
+    }
+    drop(dl);
+    let w = lines.iter().map(|l| ui.calc_text_size(l)[0]).fold(0.0, f32::max);
+    ui.dummy([w.min(width), lines.len().max(1) as f32 * pitch]);
 }
 
 /// A caption on the viewport: text on a scrim plate (r 4, padding 6 by 3)
@@ -2629,6 +2729,26 @@ pub mod icon {
     pub const STOP: &str = "\u{e167}";
     pub const SKIP_BACK: &str = "\u{e15f}";
     pub const SKIP_FORWARD: &str = "\u{e160}";
+    // One glyph per meaning (docs/apps/studio/frame.md, "Surfaces and
+    // controls"): the agent is sparkles everywhere, review is inbox.
+    pub const SPARKLES: &str = "\u{e412}";
+    pub const MAP_PLUS: &str = "\u{e63f}";
+    pub const INBOX: &str = "\u{e0f7}";
+    pub const PENCIL_RULER: &str = "\u{e4f1}";
+    pub const IMAGE: &str = "\u{e0f6}";
+    pub const PALETTE: &str = "\u{e1dd}";
+    pub const SHIELD_CHECK: &str = "\u{e1ff}";
+    /// Lucide's circle-check (check-circle).
+    pub const CHECK_CIRCLE: &str = CHECK;
+    /// Lucide's triangle-alert (alert-triangle).
+    pub const ALERT_TRIANGLE: &str = "\u{e193}";
+    pub const SEND: &str = "\u{e152}";
+    /// Lucide's mouse-pointer-2.
+    pub const POINTER: &str = "\u{e1c3}";
+    pub const BINARY: &str = "\u{e1f2}";
+    pub const DIFF: &str = "\u{e30c}";
+    pub const SCROLL: &str = "\u{e2ed}";
+    pub const TERMINAL: &str = "\u{e181}";
 
     /// The glyph of a tag group's family, for the Content tree and tab
     /// strips (docs/apps/studio/studio-redesign.md, "The browser"). Every glyph
@@ -2994,6 +3114,61 @@ mod icon_glyph_tests {
         }
         assert!(seen > 30, "only {seen} icon constants found");
         assert!(have.contains(&(icon::RUN.chars().next().unwrap() as u32)));
+    }
+
+    /// The glyphs the visual spec names (docs/apps/studio/frame.md,
+    /// "Surfaces and controls") are in the cut, under their Lucide names.
+    #[test]
+    fn the_named_glyphs_are_in_the_cut() {
+        let have = lucide_codepoints();
+        let named = [
+            ("sparkles", icon::SPARKLES), ("map", icon::MAP), ("map-plus", icon::MAP_PLUS),
+            ("package", icon::PACKAGE), ("inbox", icon::INBOX), ("pencil-ruler", icon::PENCIL_RULER),
+            ("image", icon::IMAGE), ("palette", icon::PALETTE), ("shield-check", icon::SHIELD_CHECK),
+            ("check-circle", icon::CHECK_CIRCLE), ("alert-triangle", icon::ALERT_TRIANGLE),
+            ("info", icon::INFO), ("x", icon::CLOSE), ("send", icon::SEND), ("square", icon::STOP),
+            ("undo-2", icon::UNDO), ("eye", icon::EYE), ("mouse-pointer-2", icon::POINTER),
+            ("binary", icon::BINARY), ("diff", icon::DIFF), ("scroll", icon::SCROLL),
+            ("terminal", icon::TERMINAL), ("play", icon::PLAY), ("file", icon::FILE),
+            ("search", icon::SEARCH), ("hard-drive", icon::DRIVE),
+        ];
+        for (name, glyph) in named {
+            let mut chars = glyph.chars();
+            let c = chars.next().expect("a glyph") as u32;
+            assert!(chars.next().is_none(), "{name}: one character");
+            assert!(have.contains(&c), "{name} (U+{c:04X}) is not in lucide-subset.ttf");
+        }
+    }
+
+    /// Medium and SemiBold are the same cut as Regular, so what
+    /// `missing_glyphs` finds in Regular holds for every Inter face.
+    #[cfg(feature = "native")]
+    #[test]
+    fn the_inter_faces_cover_the_same_characters() {
+        use ab_glyph::{Font, FontRef};
+        let regular = FontRef::try_from_slice(INTER_REGULAR).expect("bundled Inter Regular");
+        for (name, bytes) in [("Medium", INTER_MEDIUM), ("SemiBold", INTER_SEMIBOLD)] {
+            let face = FontRef::try_from_slice(bytes).expect("bundled Inter face");
+            for c in (0u32..=0xFFFF).filter_map(char::from_u32) {
+                assert_eq!(regular.glyph_id(c).0 != 0, face.glyph_id(c).0 != 0, "{name}: U+{:04X}", c as u32);
+            }
+        }
+    }
+
+    /// Every label the copy rules give reads in Inter and the icons: no
+    /// character falls back to Dear ImGui's "?".
+    #[cfg(feature = "native")]
+    #[test]
+    fn the_copy_labels_have_their_glyphs() {
+        for label in [
+            "UI screens", "New from this", "No map open", "Saving to scratch", "No game running",
+            "Reading the disc", "3 of 30 maps", "11 unnamed fields", "15,021 triangles",
+            "Check for problems", "Open a map\u{2026}", "This package\u{2019}s file is missing",
+            "Find it\u{2026}", "Welcome to Studio", "My maps \u{b7} block-out", "Dec 4",
+            "Try \u{201c}Block out a courtyard and play it\u{201d}.", "Building Courtyard 42%",
+        ] {
+            assert!(missing_glyphs(label).is_empty(), "{label}: {:?}", missing_glyphs(label));
+        }
     }
 }
 

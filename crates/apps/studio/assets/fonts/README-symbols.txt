@@ -14,8 +14,19 @@ the code and terminal fonts load first.
 Licences: SymbolsNerdFont-LICENSE.txt; JetBrainsMono-LICENSE.txt (SIL OFL 1.1).
 H2_TERMINAL_SYMBOLS_FONT=<path> loads another symbol file instead.
 
-lucide-subset.ttf is Lucide 1.88 (lucide-static, lucide.ttf, ISC), cut to the glyphs
-the icon module names, plus play, square, skip-back and skip-forward:
+lucide-subset.ttf is Lucide 1.88 (lucide-static 1.88.0, font/lucide.ttf, ISC,
+Lucide-LICENSE.txt), cut to the glyphs the icon module (theme::icon) names:
 
   pyftsubset lucide.ttf --unicodes=<icon codepoints> --no-hinting --layout-features="" \
     --output-file=lucide-subset.ttf
+
+The codepoints, from font/codepoints.json: E061 E077 E09E E0AC E0BA E0C0 E0D1
+E0D7 E0ED E0F6 E0F7 E0F9 E110 E112 E121 E129 E13C E13D E149 E14D E151 E152
+E158 E15F E160 E167 E181 E18E E193 E1A4 E1AB E1B2 E1B4 E1C3 E1D5 E1DD E1F2
+E1FF E226 E231 E247 E29A E29E E2A0 E2A1 E2B4 E2CC E2E5 E2EA E2ED E30B E30C
+E408 E412 E45F E494 E4A0 E4F1 E529 E536 E63F.
+
+Inter-Regular.ttf, Inter-Medium.ttf and Inter-SemiBold.ttf are Inter 4.001
+(git-66647c0bb, SIL OFL 1.1, Inter-LICENSE.txt), the static Latin cut Google
+Fonts serves (fonts.googleapis.com/css?family=Inter:400,500,600&subset=latin,
+the .ttf each face links): 230 codepoints, 518 glyphs, unmodified.
