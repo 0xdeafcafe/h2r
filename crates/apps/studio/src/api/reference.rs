@@ -7,6 +7,15 @@
 //!
 //! The disc digest is a fingerprint of the open source (`disc_digest`), so
 //! a card's measures and captures are those of the disc they were made on.
+//!
+//! Slice 3, measure: `reference.sample` (colour shares of a picture),
+//! `geometry.survey` (each material's surface area on the open map) and
+//! `reference.measure` (the one door into `measures.json`). Slice 5,
+//! briefs: `reference.brief` cuts one (`reference_kit::brief`) and keeps it
+//! under `<data>/reference/briefs/<sha256>.brief.json`; [`find_brief`] is
+//! how `image.generate` and `ai.generate` take one by its digest.
+//! `reference.sources` searches the citation catalogue,
+//! `content/reference/sources.md`.
 
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -25,7 +34,13 @@ use super::view::{self, Gpu, RENDERER};
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 
+mod briefs;
+mod measure;
 pub(crate) mod page;
+
+use briefs::{cut_brief, sources};
+pub(crate) use briefs::{find_brief, is_reference_data};
+use measure::{measure, sample, survey};
 
 const LIST: MethodDef = def(
     m::REFERENCE_LIST,
@@ -59,9 +74,56 @@ const CAPTURE: MethodDef = def(
     r#"{"id":"steel-gate","dir":"$OUT/cards"}"#,
 );
 
+const SAMPLE: MethodDef = def(
+    m::REFERENCE_SAMPLE,
+    "Colour shares of a picture (a capture, a swatch, any PNG), here, with no GPU and no outside service: a palette of `palette` colours (default 6, at most 16) with the share of the picture each covers, each region's mean and palette, and single pixels. Fully transparent pixels are left out of every share. A share sampled from an orthographic or neutral-rig capture may be written `measured` (reference.measure); from any other picture it is `estimated`",
+    r#"{"path":"string (a PNG)","regions?":"[{id, rect:[x,y,w,h]}]","palette?":"integer (1 to 16, default 6)","picks?":"[[x,y]]"}"#,
+    r#"{"width":"integer","height":"integer","palette":"[{srgb, share, pixels}]","regions":"[{id, rect, mean, palette}]","picks":"[{x, y, srgb, alpha}]"}"#,
+    r#"{"path":"$OUT/swatch.png","palette":2,"regions":[{"id":"top","rect":[0,0,8,4]}],"picks":[[0,0]]}"#,
+);
+
+const SURVEY: MethodDef = def(
+    m::GEOMETRY_SURVEY,
+    "Each material's surface area on the open map, the palette share no camera changes: every drawn part of the structure BSPs (clusters and placed instanced geometry, transparent parts too) summed by shader, largest first, with its share of the whole. `bsp` keeps one BSP (its index in the scenario); `box` keeps the triangles whose centroid lies in it. At most 256 materials are listed (`truncated`), each share still of the whole. `map` must name the open map (doc.open it first)",
+    r#"{"map?":"string (the open map's name)","bsp?":"integer","box?":{"min":"[x,y,z]","max":"[x,y,z]"}}"#,
+    r#"{"map":"string|null","bsp":"integer|null","bounds":"{min,max}|null","area":"number (square world units)","materials":"[{shader, area, share, triangles}]","truncated":"boolean","failed":"integer (sections that did not read)"}"#,
+    "{}",
+);
+
+const MEASURE: MethodDef = def(
+    m::REFERENCE_MEASURE,
+    "Write one row of a card's measures.json under <data>/reference/<disc digest>/<id>/, the only door into it: `key` must be the key of one of the card's measured or estimated values and `source` the one the card gives it; `unit` is wu, share, srgb, deg, count or texels_per_wu (the value's own when it names one); a `measured` pixel sample (reference.sample) must name an orthographic or neutral-rig capture of the card. A row of the same key is replaced. `source: authored` is INVALID_PARAMS: an authored value lives in the card. Nothing is written inside a Git checkout",
+    r#"{"id":"string","key":"string","value":"number|string (#rrggbb for srgb)","unit":"wu|share|srgb|deg|count|texels_per_wu","source":"measured|estimated","method":"string (the method the number came from)","capture?":"string","region?":"any","note?":"string","dir?":"string (the cards' directory, default the checkout's content/reference)"}"#,
+    r#"{"row":"object (as written)","rows":"integer","path":"string","disc":"string"}"#,
+    r#"{"id":"steel-gate","key":"elevation.opening_share","value":0.4,"unit":"share","source":"measured","method":"geometry.survey","dir":"$OUT/cards"}"#,
+);
+
+const BRIEF: MethodDef = def(
+    m::REFERENCE_BRIEF,
+    "Cut a brief: the words, numbers and material ids a generator receives, from at most 4 cards and 1,600 characters (each card's feels, rules with this machine's measures joined in, an estimate with `~`, and avoid). Approved cards only; `allow_proposed` takes proposed ones too, each marked so in the text. Ordered space, assembly, material, palette, the most `use` matches first. The cards are `cards`, else the plan's `references.cards`, else retrieved by the plan's tips and `faction`. A card left out is in `dropped` with why (state, not measured here, over 4 cards, over the budget, would carry a path or a picture). `index_revision` is pinned: REFUSED when `index` or the plan's `references.index` is not the cards' revision now. Never holds a retail picture, a path under <data>/reference or a tag's bytes. Kept as <data>/reference/briefs/<sha256>.brief.json, the digest image.generate and ai.generate take as `brief`; `freeze` also writes <dir>/briefs/<name>.brief.json to commit. The same cards and measures give the same bytes",
+    r#"{"for":"plan|image|material|model","cards?":"[string]","plan?":"any (a plan: an object, or its YAML text)","budget?":"integer (1 to 1600)","allow_proposed?":"boolean","faction?":"human|covenant|forerunner|shared","index?":"string (the index revision to pin)","freeze?":"string (a name for the committed copy)","dir?":"string (the cards' directory, default the checkout's content/reference)"}"#,
+    r#"{"for":"string","index_revision":"string","allow_proposed":"boolean","budget":"integer","cards":"[string]","proposed":"[string]","text":"string","bindings":"{card: {role: material id}}","params":"{card: {knob: value}}","dropped":"[{id, why}]","sha256":"string","path":"string","frozen":"string|null"}"#,
+    r#"{"for":"image","cards":["steel-gate"],"allow_proposed":true,"dir":"$OUT/cards"}"#,
+);
+
+const SOURCES: MethodDef = def(
+    m::REFERENCE_SOURCES,
+    "Search the citation catalogue, content/reference/sources.md: public Bungie-era material (talks, papers, interviews, Bungie.net features, art books, artists' own pages) a card's `published` evidence may cite, with each source's URL, status (opened, loads, blocked, dead) and what it gives. Every word of `query` must appear in the row (any case). Rows under the retro notes section are `retro`: recollections written after the Bungie era, a hint to check against the game, not evidence. No 343 Industries material and no leak-derived source is in it",
+    r#"{"query?":"string","file?":"string (default the checkout's content/reference/sources.md)"}"#,
+    r#"{"file":"string","sources":"[{id, section, retro, line, fields: {column: cell}}]","total":"integer"}"#,
+    r#"{"query":"halo 3 lighting"}"#,
+);
+
 /// The cards' directory in the checkout the binary was built from.
 fn default_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/reference")
+}
+
+/// The index revision of the checkout's cards now, which a plan's
+/// `references.index` is checked against (`plan.set`); `None` when the
+/// cards' directory does not read.
+pub(crate) fn index_revision() -> Option<String> {
+    load(&default_dir()).ok().map(|l| l.revision())
 }
 
 fn cards(p: &P) -> Result<(PathBuf, Loaded), RpcError> {
@@ -446,7 +508,7 @@ impl Reference {
 
 impl Provider for Reference {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![LIST, READ, CHECK, CAPTURE]
+        vec![LIST, READ, CHECK, CAPTURE, SAMPLE, SURVEY, MEASURE, BRIEF, SOURCES]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -456,6 +518,11 @@ impl Provider for Reference {
             m::REFERENCE_READ => read(app, &p),
             m::REFERENCE_CHECK => check(app, &p),
             m::REFERENCE_CAPTURE => self.capture(app, &p),
+            m::REFERENCE_SAMPLE => sample(&p),
+            m::GEOMETRY_SURVEY => survey(app, &p),
+            m::REFERENCE_MEASURE => measure(app, &p),
+            m::REFERENCE_BRIEF => cut_brief(app, &p),
+            m::REFERENCE_SOURCES => sources(&p),
             _ => return None,
         })
     }

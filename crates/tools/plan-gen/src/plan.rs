@@ -42,6 +42,23 @@ pub struct Plan {
     pub paths: Vec<Mark>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub points: Vec<Mark>,
+    /// The reference cards the plan was written from
+    /// (docs/apps/studio/visual-bible.md, "For the block-out generator").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub references: Option<References>,
+}
+
+/// A plan's `references` block: the index revision of the cards a brief
+/// was cut from, the cards, and which marks each steers.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct References {
+    /// The index revision the brief pinned.
+    pub index: String,
+    pub cards: Vec<String>,
+    /// Mark id to the cards (of `cards`) that steer it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub by_mark: BTreeMap<String, Vec<String>>,
 }
 
 /// One mark: a region's outline, a path's points or a point, with its tip.
@@ -181,6 +198,33 @@ impl Plan {
 
     pub fn mark(&self, id: &str) -> Option<(Section, &Mark)> {
         self.marks().find(|(_, m)| m.id == id)
+    }
+
+    /// The `references` block, checked: an index revision of 64 hex
+    /// digits, at least one card, none twice, and `by_mark` naming marks of
+    /// the plan and cards of `cards`.
+    pub fn check_references(&self) -> Result<()> {
+        let Some(r) = &self.references else { return Ok(()) };
+        if r.index.len() != 64 || !r.index.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(Refusal::new("references.index", "the index revision a brief pinned: 64 hex digits"));
+        }
+        if r.cards.is_empty() {
+            return Err(Refusal::new("references.cards", "name the cards the brief held"));
+        }
+        for (i, c) in r.cards.iter().enumerate() {
+            if r.cards[..i].contains(c) {
+                return Err(Refusal::new("references.cards", format!("{c} is listed twice")));
+            }
+        }
+        for (mark, cards) in &r.by_mark {
+            if self.mark(mark).is_none() {
+                return Err(Refusal::new(format!("references.by_mark.{mark}"), "no mark of the plan has this id"));
+            }
+            if let Some(c) = cards.iter().find(|c| !r.cards.contains(c)) {
+                return Err(Refusal::new(format!("references.by_mark.{mark}"), format!("{c} is not in references.cards")));
+            }
+        }
+        Ok(())
     }
 
     /// The frame in hundredths: `[min x, min y, max x, max y]`.

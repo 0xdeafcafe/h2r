@@ -213,6 +213,9 @@ pub struct Spec {
     pub out: Option<PathBuf>,
     /// The job this one regenerates or tweaks.
     pub from: Option<u64>,
+    /// The reference brief whose text opens `prompt`
+    /// (docs/apps/studio/visual-bible.md, "For AI asset tools").
+    pub brief: Option<reference_kit::brief::Stamp>,
 }
 
 impl Spec {
@@ -420,6 +423,7 @@ impl Job {
             "alpha": o.map(|o| o.alpha.name()),
             "edit": self.spec.edit.as_ref().map(|e| json!({"image": e.image, "mask": e.mask, "tile": self.spec.tile})),
             "from": self.spec.from,
+            "brief": self.spec.brief,
             "studio_job": self.id,
             "recorded_unix": created,
             "accepted": self.accepted.is_some(),

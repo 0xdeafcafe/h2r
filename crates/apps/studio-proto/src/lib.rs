@@ -621,6 +621,12 @@ pub mod method {
     pub const REFERENCE_READ: &str = "reference.read";
     pub const REFERENCE_CHECK: &str = "reference.check";
     pub const REFERENCE_CAPTURE: &str = "reference.capture";
+    pub const REFERENCE_SAMPLE: &str = "reference.sample";
+    pub const REFERENCE_MEASURE: &str = "reference.measure";
+    pub const REFERENCE_BRIEF: &str = "reference.brief";
+    pub const REFERENCE_SOURCES: &str = "reference.sources";
+    /// Each material's surface area, for the visual bible (api/reference.rs).
+    pub const GEOMETRY_SURVEY: &str = "geometry.survey";
 
     // The Scripts tool (docs/apps/studio/rich-editors.md, "Scripts").
     // The Recordings tool (docs/apps/studio/rich-editors.md, "Recordings").

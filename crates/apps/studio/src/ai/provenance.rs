@@ -36,6 +36,9 @@ pub struct Provenance {
     pub parent: Option<u64>,
     pub created: u64,
     pub cache_key: String,
+    /// The reference brief that steered the job: its digest and the index
+    /// revision of the cards it was cut from.
+    pub brief: Option<reference_kit::brief::Stamp>,
 }
 
 impl Provenance {
@@ -59,6 +62,7 @@ impl Provenance {
             "parent": self.parent,
             "created": self.created,
             "cache_key": self.cache_key,
+            "brief": self.brief,
         })
     }
 
@@ -97,6 +101,7 @@ impl Provenance {
             parent: v.get("parent").and_then(Value::as_u64),
             created: v.get("created").and_then(Value::as_u64).unwrap_or(0),
             cache_key: s("cache_key").unwrap_or_default(),
+            brief: v.get("brief").and_then(|b| serde_json::from_value(b.clone()).ok()),
         })
     }
 }

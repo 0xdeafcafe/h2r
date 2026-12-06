@@ -1,7 +1,7 @@
 # The visual bible: reference cards that steer original maps and assets
 
-Status: Slices 1, 2 and 4 built (the card, its checks, the index, `reference.list`, `.read`, `.check`, `.capture`, the orthographic `view.snapshot`, the neutral `shader.preview` rig; the Library's Art bible, the card page, the Style aside, the `reference` review kind); slices 3, 5 and 6 are design.
-Code: `crates/tools/reference-kit` (card, check, index, join; brief is slice 5), `crates/apps/studio/src/api/reference.rs`, planned `content/reference/`. Stands on `content/blockout/materials.yaml`, `crates/apps/studio/src/api/models.rs` (`model.render`), `crates/apps/studio/src/api/shell_capture.rs` (`shell.capture`), `crates/apps/studio/src/api/review.rs`. Tests: named per slice.
+Status: Slices 1 to 4 and 5 built (the card, its checks, the index, `reference.list`, `.read`, `.check`, `.capture`, the orthographic `view.snapshot`, the neutral `shader.preview` rig; `reference.sample`, `geometry.survey`, `reference.measure`; the Library's Art bible, the card page, the Style aside, the `reference` review kind; `reference.brief`, the plan's `references` block, the `brief` param of `image.generate` and `ai.generate`; `reference.sources`). Slice 5's generator half (`plan_gen` reading `params` and `bindings`) waits on [blockout.md](blockout.md#slices) slice 6; slice 6 is the first set of cards.
+Code: `crates/tools/reference-kit` (card, check, index, join, sample, survey, measure, brief, sources), `crates/apps/studio/src/api/reference.rs` and `reference/` (measure, briefs, page), `crates/apps/studio/src/app/reference.rs`, `crates/apps/studio/src/ui/reference.rs`, `crates/tools/plan-gen/src/plan.rs` (`References`), `content/reference/` (`sources.md`; the cards are slice 6). Agent workflow: [the art bible skill](../../../.claude/skills/h2-art-bible/SKILL.md). Stands on `content/blockout/materials.yaml`, `crates/apps/studio/src/api/models.rs` (`model.render`), `crates/apps/studio/src/api/shell_capture.rs` (`shell.capture`), `crates/apps/studio/src/api/review.rs`. Tests: named per slice.
 Switch: none.
 
 The visual bible is a catalogue of **reference cards**. A card takes one
@@ -80,7 +80,9 @@ and a value key says its role (`ground`, `accent`, `opening_width`).
 | Path | Holds | Committed |
 |---|---|---|
 | `content/reference/<faction>/<id>.card.json` | the card: citations, tag ids, capture recipes, rules, bindings, state | yes |
-| `content/reference/briefs/<name>.brief.json` | a frozen brief a dataset or test names | yes |
+| `content/reference/briefs/<name>.brief.json` | a frozen brief a dataset or test names (`reference.brief {freeze}`) | yes |
+| `content/reference/sources.md` | the citation catalogue: public Bungie-era sources, citations and summaries only (`reference.sources`) | yes |
+| `<data>/reference/briefs/<sha256>.brief.json` | every brief cut on this machine, the digest a generator's `brief` names | no |
 | `<data>/reference/<disc digest>/<id>/captures/*.png` | the retail pictures | no; refused inside a Git checkout |
 | `<data>/reference/<disc digest>/<id>/receipt.json` | each capture's method, params, camera, lighting, renderer revision, PNG digest | no |
 | `<data>/reference/<disc digest>/<id>/measures.json` | the measured and estimated values | no |
@@ -224,19 +226,22 @@ from `view.snapshot` with layers hidden (`view.layers`).
 |---|---|---|---|---|
 | `view.snapshot` (extended, built) | read | adds `projection: "ortho"`, `axis` (`+x`, `-x`, `+y`, `-y`, `top`), `span` (world units across), `clip?: {near, far}`, `scale_bar?` | adds `units_per_pixel`, `camera` (as resolved), `renderer` (revision), `sha256` | `view.camera` is perspective only; an elevation or overhead with a known scale is what makes a pixel sample `measured` |
 | `shader.preview` (extended, built) | read | adds `rig: "neutral"`, `tile?` (world units across the quad) | adds `rig` (the light and exposure used), `texels_per_wu`, `sha256` | a swatch is comparable between cards only on one named rig |
-| `geometry.survey` | read | `{map?, bsp?, box?}` | `{bounds, materials: [{shader, area, share}], truncated}` | `view.stats` lists materials; no method gives each one's surface area, the palette share that does not depend on a camera |
-| `reference.sample` | read | `{path, regions?: [{id, rect}], palette?: n, picks?: [[x, y]]}` | `{width, height, palette: [{srgb, share}], regions: [{id, mean, palette}], picks}` | colour shares of a capture, local, no GPU and no outside service |
+| `geometry.survey` (built) | read | `{map?, bsp?, box?}` | `{bounds, area, materials: [{shader, area, share, triangles}], truncated}` | `view.stats` lists materials; no method gives each one's surface area, the palette share that does not depend on a camera |
+| `reference.sample` (built) | read | `{path, regions?: [{id, rect}], palette?: n, picks?: [[x, y]]}` | `{width, height, palette: [{srgb, share}], regions: [{id, mean, palette}], picks}` | colour shares of a capture, local, no GPU and no outside service |
 | `reference.list` (built) | read | `{faction?, kind?, state?, use?}` | `{cards: [{id, kind, faction, state, stale, missing}], index_revision}` | the catalogue |
 | `reference.read` (built) | read | `{id}` | the card joined with this machine's measures; `missing` names absent keys and captures | one card, resolved |
 | `reference.capture` (built) | act | `{id, only?: [capture ids]}` | `{captures: [{id, png, sha256, refusal}], receipt}` | runs the card's recipes with pinned settings and writes the receipt |
-| `reference.measure` | act | `{id, key, value, unit, source, method, capture?, region?, note?}` | the row written | one audited door into `measures.json`; `source: "authored"` is `INVALID_PARAMS` |
+| `reference.measure` (built) | act | `{id, key, value, unit, source, method, capture?, region?, note?}` | the row written | one audited door into `measures.json`; `source: "authored"` is `INVALID_PARAMS` |
 | `reference.check` (built) | read | `{id?}` | `{ok, problems: [{card, check, text}]}` | the checks of "Rules and limits" |
-| `reference.brief` | read | `{for: "plan" \| "image" \| "material" \| "model", cards?: [ids], plan?, budget?}` | `{index_revision, cards, text, bindings, params, dropped: [{id, why}], sha256}` | cuts a brief |
+| `reference.brief` (built) | read | `{for: "plan" \| "image" \| "material" \| "model", cards?: [ids], plan?, budget?, allow_proposed?, faction?, index?, freeze?}` | `{index_revision, cards, proposed, text, bindings, params, dropped: [{id, why}], sha256, path, frozen}` | cuts a brief |
+| `reference.sources` (built) | read | `{query?, file?}` | `{sources: [{id, section, retro, line, fields}], total}` | finds a citation in `content/reference/sources.md` |
 | `review.add` (extended) | act | `kind: "reference"`, `target: {card}` | `{id, item}` | review kinds are `image`, `screen`, `tag`; opening this one shows the card in the Reference view |
-| `image.generate`, `ai.generate` (extended) | act | adds `brief: <sha256 of a reference.brief>` | provenance records the brief and its index revision | ties a generated asset to the cards that steered it |
+| `image.generate`, `ai.generate` (extended, built) | act | adds `brief: <sha256 of a reference.brief>` | provenance records the brief and its index revision | ties a generated asset to the cards that steered it |
 
 `plan.set` takes the `references` block of the next section as part of
-the plan; it needs no new method.
+the plan (`plan_gen::References`), refuses one that names a mark or card
+the plan does not have, and answers it with `current`: whether its index
+revision is the checkout's cards' now.
 
 ## Assembling a brief
 
@@ -253,9 +258,12 @@ flowchart LR
 | Cards a brief | at most 4 | **Design** |
 | Text budget | 1,600 characters: each card's `feels`, rules and `avoid` | **Design** |
 | States allowed | `approved`; `proposed` only with `allow_proposed`, and the brief says so | **Design** |
-| Order | `space`, `assembly`, `material`, `palette`; within a kind, most `use` matches first | **Design** |
-| Numbers | measured and estimated values are joined in; an estimate prints with `~` | **Design** |
-| Never in a brief | a retail picture, a path under `<data>/reference`, a tag's bytes | **Design** |
+| Order | `space`, `assembly`, `material`, `palette`; within a kind, most `use` matches first, then id | **Design** |
+| Kinds | `plan`: all four; `material`, `image`: `material`, `palette`; `model`: `assembly`, `material`, `palette`. Bindings for all but `image`; `params` for `plan` | **Design** |
+| Numbers | measured and estimated values are joined in; an estimate prints with `~`; a card with a key not measured here is dropped | **Code**: `reference_kit::brief::cut` |
+| Never in a brief | a retail picture, a path under `<data>/reference`, a tag's bytes; a card whose text names a picture file, a path or a 64-digit digest is dropped | **Code**: `brief::leak` |
+| Bytes | the same card files and measures cut the same bytes; `sha256` is over them with `sha256` empty | **Code**: `Brief::to_json`, `Brief::digest` |
+| Pinned | `index`, or the plan's `references.index`, other than the cards' revision now is `REFUSED` | **Code**: `api/reference/briefs.rs` |
 
 ### For the block-out generator
 
@@ -299,8 +307,11 @@ Materials and bitmaps come first, through `image.generate` and
 A prompt is the brief's `text` followed by the request, and nothing
 else from the card. `ai/policy.rs` allows disc pixels to reach a cloud
 provider; a job that names a `brief` is stricter and refuses any input
-whose `origin` is `disc`, with `ai.disc_upload`. The accepted asset's
-`.prov.json` holds the brief's digest and index revision.
+whose `origin` is `disc`, with `ai.disc_upload`, even on a local
+provider; a file under `<data>/reference` is refused whatever origin it
+is given, and so is an `image.generate` reference of the open map's
+bitmaps. The job's provenance (`provenance.json`, `<asset>.prov.json`)
+holds the brief's digest and index revision.
 
 ## Review and approval
 
@@ -415,13 +426,15 @@ strips at the entrance, with the ford and the high ramp left in place.
 |---|---|---|---|
 | 1 (built) | Card and check | the schema, `reference.list`, `.read`, `.check`, the index | invented cards: each check fails on its fixture; two index builds are equal (`reference-kit` `src/tests.rs`, `api/tests/reference_tests.rs`) |
 | 2 (built) | Capture | `view.snapshot` ortho, `shader.preview` rig, `reference.capture` | an invented map: an ortho frame's `units_per_pixel` against a floor of known size (`api/tests/reference_tests.rs`, skipped without a GPU adapter) |
-| 3 | Measure | `reference.sample`, `geometry.survey`, `reference.measure` | a synthetic PNG's shares; an invented structure's areas |
+| 3 (built) | Measure | `reference.sample`, `geometry.survey`, `reference.measure` | a synthetic PNG's shares; an invented structure's areas; the measure door's refusals (`reference-kit` `src/measure_tests.rs`, `api/tests/reference_tests.rs`) |
 | 4 (built) | Review | the Library's Art bible, the card page, the Style aside, `review.add` kind `reference`, the states | the verdict table, the Library's lines over invented cards (`app/reference.rs`, `ui/reference.rs`), a verdict over a card file and a `shell.capture` of the page with no findings (`api/tests/reference_bible_tests.rs`, capture skipped without a GPU adapter) |
-| 5 | Briefs | `reference.brief`, the plan's `references`, the `brief` param of `image.generate` | a frozen brief is byte-equal on a second cut; a disc input with a brief is `ai.disc_upload` |
+| 5 (built but the generator half) | Briefs | `reference.brief`, the plan's `references`, the `brief` param of `image.generate` and `ai.generate`, `reference.sources` | a frozen brief is byte-equal on a second cut; a disc input with a brief is `ai.disc_upload` (`reference-kit` `src/measure_tests.rs`, `plan-gen` `src/tests.rs`, `api/tests/reference_tests.rs`) |
 | 6 | The first set | the thirteen cards and the Spillway Application | each card `approved` by the owner; the report attaches the renders |
 
-Slices 1 to 4 need nothing unbuilt. Slice 5's generator half waits on
-[blockout.md](blockout.md#slices) slice 6.
+Slices 1 to 4 need nothing unbuilt. Slice 5's generator half
+(`plan_gen` setting knobs from `params` and materials from `bindings`,
+`plan.result` listing the cards) waits on [blockout.md](blockout.md#slices)
+slice 6.
 
 ## Evidence
 
@@ -433,6 +446,7 @@ Slices 1 to 4 need nothing unbuilt. Slice 5's generator half waits on
 | `view.camera` has no orthographic projection | **Code**: [agent-api-methods.md](agent-api/agent-api-methods.md), the `view` row |
 | Review kinds and verdicts | **Code**: [agent-api-media.md](agent-api/agent-api-media.md#reviews) |
 | The method: measure, values and rules, pieces, application, compare | [extract-taste](https://github.com/ibelick/skills/blob/main/skills/extract-taste/SKILL.md), adapted (**Design**) |
+| The citation catalogue: Bungie-era only, 343 excluded, retro notes marked | `content/reference/sources.md` |
 | Published sources | [An Affinity for Art](https://bnetarchive.haloman30.com/news/contentec98.html?cid=12358&type=topnews), [Halo 2 E3 art interview](https://bnetarchive.haloman30.com/News/content43cd.html?cid=80), [Carney on multiplayer map design](https://www.jmeiners.com/shamans/papers/art/bungie_map_design.pdf) |
 
 ## Not verified
@@ -441,8 +455,8 @@ Slices 1 to 4 need nothing unbuilt. Slice 5's generator half waits on
   pass confirms or picks another map).
 - What `shader.preview` lights a swatch with today, and so how far it is
   from a neutral rig.
-- That `view.stats` names every material of a level in a form
-  `geometry.survey` can share an id with.
+- That `geometry.survey`'s shader names (the shader tag's path) match
+  what `view.stats` lists, on a retail map.
 - That the 1,600 character budget holds four cards' rules; set from the
   first set.
 - Which prefab knobs `plan_gen` exposes; `params` follows slice 6 of the

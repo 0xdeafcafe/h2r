@@ -431,9 +431,16 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
         // The invented card the examples read, list, check and capture.
-        m::REFERENCE_LIST | m::REFERENCE_READ | m::REFERENCE_CHECK | m::REFERENCE_CAPTURE => {
+        m::REFERENCE_LIST
+        | m::REFERENCE_READ
+        | m::REFERENCE_CHECK
+        | m::REFERENCE_CAPTURE
+        | m::REFERENCE_MEASURE
+        | m::REFERENCE_BRIEF => {
             reference_tests::setup(t);
         }
+        // A synthetic swatch the sample example reads.
+        m::REFERENCE_SAMPLE => reference_tests::write_swatch(&t.path("out/swatch.png")),
         m::SHADER_READ
         | m::SHADER_SET
         | m::SHADER_PREVIEW

@@ -330,6 +330,9 @@ pub struct LitWorld {
     pub failed: usize,
     /// Each scenario BSP in order, with how it is lit.
     pub bsps: Vec<BspLit>,
+    /// Each BSP that read, in order, with the run of [`Self::parts`] it
+    /// drew (`geometry.survey` sums one BSP's surfaces).
+    pub bsp_parts: Vec<(TagId, std::ops::Range<usize>)>,
 }
 
 /// The lightmap group that lights a BSP whose checksum is `checksum`, as
@@ -407,7 +410,9 @@ pub fn world_parts_lit<R: Read + Seek>(
             group: group.as_ref(),
             buckets: &buckets,
         };
+        let first = out.parts.len();
         out.failed += bsp_parts(&bsp, &shaders, &lit, raw, &mut out.parts);
+        out.bsp_parts.push((id, first..out.parts.len()));
     }
     Ok(out)
 }
