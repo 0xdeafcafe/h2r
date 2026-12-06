@@ -82,7 +82,7 @@ fn a_full_limit_is_named_and_refuses_the_add() {
     let spawners = s.budget_for(BlockKind::NetgameEquipment).unwrap();
     assert_eq!(
         Budget { left: 0, ..spawners }.full(),
-        "Item spawners are full (100)."
+        "Item spawners are full (255)."
     );
 }
 
