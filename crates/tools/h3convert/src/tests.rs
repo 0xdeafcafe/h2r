@@ -760,7 +760,19 @@ pub(crate) fn invented(place: Placement) -> structure::Converted {
         acoustics: Default::default(),
         decals: Default::default(),
         water: Vec::new(),
+        fogged: true,
     }
+}
+
+/// A structure's clusters name the authored fog's element, or none on a
+/// level without one (docs/tools/h3/scenario.md, "Fog and the structure").
+#[test]
+fn the_clusters_name_the_authored_fog_or_none() {
+    let mut c = invented(above_origin());
+    assert_eq!(c.cluster_atmosphere(), structure::ATMOSPHERE_ELEMENT);
+    c.fogged = false;
+    assert_eq!(c.cluster_atmosphere(), 0xff);
+    assert!(c.to_store(&halo2_globals()).is_ok());
 }
 
 /// An invented structure goes to store tags: the tags name their

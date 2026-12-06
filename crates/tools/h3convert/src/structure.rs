@@ -348,6 +348,12 @@ pub struct Converted {
     /// The cluster meshes' water parts, out of the sections: the water
     /// pack's surfaces ([`crate::water::split`]).
     pub water: Vec<crate::water::WaterSurface>,
+    /// Whether the level's content authors Halo 2 fog: every cluster then
+    /// names atmosphere element [`ATMOSPHERE_ELEMENT`], else none (`0xff`)
+    /// and the level draws under Halo 3's own atmosphere
+    /// (docs/tools/h3/scenario.md, "Fog and the structure"). [`convert`]
+    /// sets it; the import clears it for a level without `[fog]`.
+    pub fogged: bool,
 }
 
 pub(crate) fn int(s: &Struct, name: &str) -> Result<i64> {
@@ -421,6 +427,11 @@ pub fn key(prefix: &str, group: FourCC, path: &str) -> TagKey {
 /// `+0x6f`): the level's authored fog, the one element
 /// [`crate::scenario::convert`] writes.
 pub const ATMOSPHERE_ELEMENT: u8 = 0;
+
+/// A cluster's `+0x6f` that names no atmosphere element: the cluster takes
+/// its sky's fog (`h1_assets::sky::atmosphere`), which a converted Halo 3
+/// sky has none of.
+pub const NO_ATMOSPHERE: u8 = 0xff;
 
 /// The names of the structure BSP tags of `set`'s scenario, in order: what
 /// [`convert`] names its tags after, `bsp` indexing this list.
@@ -971,6 +982,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         acoustics,
         decals,
         water,
+        fogged: true,
     })
 }
 
@@ -1083,6 +1095,12 @@ impl Converted {
         self.sections.iter().map(|s| s.indices.len() / 3).sum()
     }
 
+    /// The atmosphere element every cluster names (`+0x6f`): the authored
+    /// fog's, or none ([`Self::fogged`]).
+    pub fn cluster_atmosphere(&self) -> u8 {
+        if self.fogged { ATMOSPHERE_ELEMENT } else { NO_ATMOSPHERE }
+    }
+
     /// The `sbsp` and `ltmp` as store tags. Every material reference is a
     /// `Ref` to its placeholder key. `halo2_globals` are the names of Halo
     /// 2's global materials in order
@@ -1152,8 +1170,9 @@ impl Converted {
         };
         let visibility = self.visibility.clone();
         // Every cluster takes its fog from the scenario's atmosphere element
-        // 0, the level's authored fog (`crate::scenario`, cluster +0x6f).
-        let atmosphere = vec![ATMOSPHERE_ELEMENT; self.sections.len()];
+        // 0, the level's authored fog (`crate::scenario`, cluster +0x6f);
+        // with none authored, from no element (its sky's, which has none).
+        let atmosphere = vec![self.cluster_atmosphere(); self.sections.len()];
         let mopp = self.level_mopp()?;
         let s = Structure {
             collision: &self.collision,

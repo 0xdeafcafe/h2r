@@ -18,7 +18,8 @@ fn key(group: &[u8; 4], path: &str) -> TagKey {
 fn guardian_s_content_is_beavercreek_and_an_authored_fog() {
     let c = content_of(&content(), "guardian").unwrap();
     assert_eq!(c.base, "beavercreek");
-    assert!(c.fog.max_density > 0.0 && c.fog.start_distance < c.fog.opaque_distance);
+    let fog = c.fog.expect("Guardian authors its Halo 2 fog");
+    assert!(fog.max_density > 0.0 && fog.start_distance < fog.opaque_distance);
     assert!(c.sky_fallback.iter().all(|c| (0.0..=1.0).contains(c)) && c.sky_fallback != [0.0; 3]);
     let e = content_of(&content(), "nothere").unwrap_err();
     assert!(e.contains("nothere.toml"), "{e}");
@@ -31,11 +32,15 @@ fn level_content_reads_a_base_a_fog_and_a_sky_and_refuses_the_rest() {
     let c = parse_content(&good).unwrap();
     assert_eq!(c.base, "lockout");
     assert_eq!(c.sky_fallback, [0.25, 0.5, 1.0]);
-    assert_eq!(c.fog.color, [0.5, 0.5, 1.0]);
-    assert_eq!((c.fog.max_density, c.fog.start_distance, c.fog.opaque_distance), (0.4, 2.0, 50.0));
+    let fog = c.fog.unwrap();
+    assert_eq!(fog.color, [0.5, 0.5, 1.0]);
+    assert_eq!((fog.max_density, fog.start_distance, fog.opaque_distance), (0.4, 2.0, 50.0));
+    // No [fog]: Halo 3's own atmosphere (docs/tools/h3/scenario.md).
+    let bare = parse_content("base = 'x'\n[sky]\nfallback_color = [0.25, 0.5, 1]\n").unwrap();
+    assert_eq!(bare.fog, None);
     for (bad, says) in [
         ("[fog]\ncolor = [0,0,0]\ndensity = 0.4\nstart = 2\nopaque = 50\n", "no base"),
-        ("base = 'x'\n", "no [fog]"),
+        ("base = 'x'\nfog = 1\n[sky]\nfallback_color = [0, 0, 0]\n", "[fog] is a table"),
         ("base = 'x'\nfar = 1\n[fog]\n", "unknown key far"),
         ("base = 'x'\n[fog]\ncolor = [0,0]\ndensity = 0.4\nstart = 2\nopaque = 50\n", "three numbers"),
         ("base = 'x'\n[fog]\ncolor = [0,0,2]\ndensity = 0.4\nstart = 2\nopaque = 50\n", "channel"),

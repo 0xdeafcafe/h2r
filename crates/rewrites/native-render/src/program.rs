@@ -3780,8 +3780,9 @@ impl ProgramSet {
 
     /// Binds the level's stored Halo 3 shaders (`looks`, by material) to
     /// the world's batches, lit by the BSP's Halo 3 lightmap `bundle`
-    /// ([`crate::h3::world::H3World`]). Without a batch of theirs it holds
-    /// nothing.
+    /// ([`crate::h3::world::H3World`]), under the level's `fog`. Without a
+    /// batch of theirs it holds nothing.
+    #[allow(clippy::too_many_arguments)]
     pub fn install_h3(
         &mut self,
         device: &wgpu::Device,
@@ -3790,8 +3791,9 @@ impl ProgramSet {
         looks: HashMap<u16, crate::h3::world::H3Look>,
         map_image: &mut dyn FnMut(u64) -> Option<(Image, content::texture_pack::Curve)>,
         bundle: Option<&content::lightmap_bundle::Bundle>,
+        fog: crate::h3::world::LevelFog,
     ) {
-        self.h3 = crate::h3::world::H3World::new(device, queue, world, looks, map_image, bundle, crate::h3::world::Camera::of(bundle));
+        self.h3 = crate::h3::world::H3World::new(device, queue, world, looks, map_image, bundle, crate::h3::world::Camera::of(bundle), fog);
         if let Some(h) = &mut self.h3 {
             h.drive(bundle);
         }

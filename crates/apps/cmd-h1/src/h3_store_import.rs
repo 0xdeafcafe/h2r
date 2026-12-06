@@ -50,7 +50,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 54;
+pub const CONVERTER: u32 = 58;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
@@ -62,8 +62,9 @@ Imports a Halo 3 level into the tag store (<data>/tags) under halo3\\,
 converted to Halo 2 tags. Per map (default guardian; --map may be given more
 than once) it opens the map and the shared maps it reads, converts every
 bitmap and every structure BSP, then the scenario (its starts, netgame flags
-and items, with the level's authored fog from content/halo3/levels/<map>.toml
-and its items from the sandbox rows), and enters the level: the game lists
+and items, with the level's authored fog from content/halo3/levels/<map>.toml,
+Halo 3's own atmosphere where it authors none, and its items from the
+sandbox rows), and enters the level: the game lists
 it and builds it on load under the halo1 and halo2 sandboxes. It converts
 the Halo 3 weapons, equipment and vehicles the halo3 sandbox rows name
 (with their projectiles, damage, models and graphs) for a build under the
@@ -367,7 +368,11 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         let mut variants = BTreeMap::new();
         sounds(&mut store, &source, &mut set, &mut report);
         crate::h3_store_hud::hud(&mut store, &source, &mut set, &mut report);
-        let (bsps, materials) = structures(&mut store, &source, &mut set, &globals, &mut report, &mut variants, r.data);
+        // A level whose content authors no [fog] takes Halo 3's own
+        // atmosphere: its clusters name no Halo 2 fog. Content that does not
+        // read keeps the fog's element; the level step names the error.
+        let fogged = h3_store_level::content_of(r.content, &source.stem).map_or(true, |c| c.fog.is_some());
+        let (bsps, materials) = structures(&mut store, &source, &mut set, &globals, fogged, &mut report, &mut variants, r.data);
         let checksums = lightmaps(r.data, &source.stem, &mut set, bsps.len(), &mut report);
         for (key, why) in &report.errors {
             store.record_error(&source.stem, key, why).map_err(|e| anyhow!("{e}"))?;
@@ -610,14 +615,18 @@ fn halo2_globals(disc: &Path) -> Result<Vec<String>> {
     Ok(names)
 }
 
-/// Every structure BSP of the map: the `sbsp` and its `ltmp`. Returns each
-/// BSP as the scenario names it, in the scenario's order (`None` for one
-/// that did not convert or put), and the material keys they name.
+/// Every structure BSP of the map: the `sbsp` and its `ltmp`, its clusters
+/// naming the authored fog when `fogged` ([`structure::Converted::fogged`]).
+/// Returns each BSP as the scenario names it, in the scenario's order
+/// (`None` for one that did not convert or put), and the material keys
+/// they name.
+#[allow(clippy::too_many_arguments)]
 fn structures<R: std::io::Read + std::io::Seek>(
     store: &mut Store,
     source: &Source,
     set: &mut h3map::resource::MapSet<R>,
     globals: &[String],
+    fogged: bool,
     report: &mut MapReport,
     variants: &mut BTreeMap<TagKey, String>,
     data: &std::path::Path,
@@ -638,6 +647,7 @@ fn structures<R: std::io::Read + std::io::Seek>(
         let stored = &report.sounds.stored;
         let built = catch_unwind(AssertUnwindSafe(|| {
             let mut c = structure::convert(set, n, prefix)?;
+            c.fogged = fogged;
             // A palette element whose tag did not store is left out.
             c.acoustics = c.acoustics.keeping(|k| stored.contains(k));
             let pair = c.to_store(globals)?;

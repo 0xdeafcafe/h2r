@@ -36,7 +36,7 @@ flowchart LR
 | Materials | Hand-ported to Rust + WGSL, one family at a time, like Halo 1's nine families |
 | Material passes | Halo 3's albedo and lighting passes fused into one forward WGSL pass per material; same maths, Halo 2's frame ([materials.md](materials.md)) |
 | Static lighting | Halo 3's SH goes into Halo 2's lightmap bundle; one WGSL arm reads both Halo 2 and Halo 3 bakes ([lighting.md](lighting.md), [gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md)) |
-| Fog | Halo 2's, authored per level ([scenario.md](scenario.md)) |
+| Fog | Halo 2's where the level's content authors it, else Halo 3's own atmosphere per material ([scenario.md](scenario.md), [materials.md](materials.md) "The atmosphere") |
 | HDR | Halo 3 surfaces apply Halo 3's exposure and final_composite's tone curve, then write into Halo 2's LDR frame ([materials.md](materials.md) "To the screen"; no bloom). An HDR frame with tone mapping for Halo 2 maps is a later debug-menu row ([debug-menu.md](../../extensions/debug-menu/debug-menu.md)), off by default |
 | Sound | Our own XMA2 decoder in Rust, no external tool ([xma.md](../../formats/xma/xma.md)) |
 | Milestone 1 | Guardian playable under the Halo 1 and Halo 2 sandboxes, with its ambient sound |
@@ -70,10 +70,11 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Item | Slice | Owner page | Size | Blocker |
 |---|---|---|---|---|
 | Surfaces against a retail capture | 11 | [materials.md](materials.md) | M | A matched-exposure capture to compare |
-| `rmsh` specular (two-lobe Phong, masks), environment maps, simple lights' gel and specular, fog interpolators | 11 | [materials.md](materials.md), [dynamic-lighting.md](dynamic-lighting.md) | L | Standard family first matched to retail |
+| `rmsh` specular (two-lobe Phong, masks), environment maps, simple lights' gel and specular | 11 | [materials.md](materials.md), [dynamic-lighting.md](dynamic-lighting.md) | L | Standard family first matched to retail |
 | Parallax and `bump_mapping=detail`'s detail bump (drawn flat and with `bump_map` alone) | 11 | [materials.md](materials.md) | M | Same |
-| Glass and halogram against retail: glass's specular and cube map, the fog interpolators, `g_exposure.w`, Halo 3's own transparent sort, blended parts in a multiview pass | 11 | [materials.md](materials.md), "Blend modes" | M | A matched capture; the specular port (row above) |
+| Glass and halogram against retail: glass's specular and cube map, `g_exposure.w`, Halo 3's own transparent sort, blended parts in a multiview pass | 11 | [materials.md](materials.md), "Blend modes" | M | A matched capture; the specular port (row above) |
 | Decals: palettized, tinted and animated `rmd ` options, random rotation and mirror, collision-surface projection, a capture to compare | 8, 11 | [decals.md](decals.md) | M | A matched capture |
+| Halo 3's atmosphere on decals, water and Halo 2 objects of a level without `[fog]`; the camera cluster's setting on a map with an atmosphere palette | 8, 11 | [materials.md](materials.md), "The atmosphere" | S | A level drawn without `[fog]` against a capture |
 | Probe constants (`static_sh`) for objects | 5 | [materials.md](materials.md), "Object lighting" | M | Layout read; empty on Guardian, so objects take the lightmap under them (stand-in) |
 | Retail's other probe rays, object hits, temporal cache and floor; PRT ambient | 5 | [dynamic-lighting.md](dynamic-lighting.md), "Object probes" | M | PRT streams not carried |
 | Dynamic lights and the live sun on Halo 3 surfaces seen in game, both Lighting values | 11 | [dynamic-lighting.md](dynamic-lighting.md) | S | A game run |

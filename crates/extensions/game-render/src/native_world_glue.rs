@@ -1555,6 +1555,16 @@ fn load_ready(
     let retire = crate::native_map::retire_queue()?;
     let (mut map, files) = crate::native_map::open(&key.map)?;
     let bsps = load::scenario_bsps(&mut map)?;
+    // A Halo 3 level's fog: Halo 2's where its content authored one (the
+    // scenario's atmosphere block), else Halo 3's own (docs/tools/h3/scenario.md,
+    // "Fog and the structure").
+    let h3_fog = match load::scenario_atmospheres(&mut map) {
+        Ok(n) => native_render::h3::world::LevelFog::of_scenario(n),
+        Err(e) => {
+            logging::warn!(target: "native_world", "{}: the scenario's atmosphere block does not read ({e}): halo 3 materials take halo 2's fog", key.map);
+            native_render::h3::world::LevelFog::Halo2
+        }
+    };
     let addresses: Vec<Option<u32>> = bsps
         .iter()
         .map(|(id, _)| map.tag(*id).ok().and_then(|t| t.location).map(|l| l.address))
@@ -1778,10 +1788,14 @@ fn load_ready(
             } else {
                 let probes = native_render::h3::probe::Probes::new(&world, &h3_looks, h3_bundle.as_deref());
                 logging::info!(target: "native_world", "{} BSP {}: halo 3 object probes over {} triangles", key.map, key.index, probes.triangles());
-                native_render::h3::objects::install_level(h3_pack.clone(), h3_bundle.clone(), probes);
+                native_render::h3::objects::install_level(h3_pack.clone(), h3_bundle.clone(), probes, h3_fog);
+                logging::info!(target: "native_world", "{} BSP {}: halo 3 surfaces under {}", key.map, key.index, match h3_fog {
+                    native_render::h3::world::LevelFog::Halo2 => "halo 2's authored fog",
+                    native_render::h3::world::LevelFog::Halo3 => "their materials' halo 3 atmosphere",
+                });
             }
         }
-        set.install_h3(&device, &queue, &world, h3_looks, &mut |k| h3_pack.as_deref().and_then(|p| native_render::h3::world::pack_image(p, k)), h3_bundle.as_deref());
+        set.install_h3(&device, &queue, &world, h3_looks, &mut |k| h3_pack.as_deref().and_then(|p| native_render::h3::world::pack_image(p, k)), h3_bundle.as_deref(), h3_fog);
         if let Some(water) = halo3_water(key, checksum) {
             let maps = h3_pack.clone().or_else(|| halo3_textures(key, checksum).map(Arc::new));
             set.install_h3_water(&device, &queue, &water, maps.as_deref(), h3_bundle.as_deref());
