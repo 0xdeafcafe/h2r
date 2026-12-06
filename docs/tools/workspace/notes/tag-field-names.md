@@ -427,8 +427,9 @@ layout still rules.
 | `bipd` `+0x264` | `physics_flags` (7 bits) |
 | `unit` `+0x128` | `stun_motion_threshold` becomes `stunned_movement_threshold` |
 
-`jpt!` `+0x34` and `+0x38` are `stun` and `maximum_stun` in the plugin; the
-definition keeps `h1_damage_category` and `h1_death_impulse` there, which
-the Halo 1 converter writes. To check the layout on retail data:
+`jpt!` `+0x34` and `+0x38` are `stun` and `maximum_stun` in the plugin and in
+the definition, which holds only stun there; the Halo 1 converter's
+`h1_damage_category` and `h1_death_impulse` are in the `jpt!` Halo 1
+extension. To check the layout on retail data:
 `H2_DEFS_GROUPS=hlmt,jpt!,bipd cargo xtask test -p tags -- tag_defs:: --ignored`
 with `H2_DISC` set.

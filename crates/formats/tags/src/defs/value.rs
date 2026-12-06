@@ -4,7 +4,7 @@
 //! ([`diff`]).
 
 use crate::bytes::{put_u32, u32_at};
-use super::{Coverage, EXTENSION_FORMAT, EXTENSION_SIGNATURE, FieldDef, Kind, StructDef};
+use super::{Coverage, EXTENSION_FORMATS, EXTENSION_SIGNATURE, FieldDef, Kind, StructDef};
 use crate::repo::{Body, LooseTag, Node, RawRes, Region, TagFormat, TagKey, Tree, Value};
 use map::build::{Block, FixupKind, RawRef};
 use map::{FourCC, TagId};
@@ -432,9 +432,11 @@ pub fn decode(def: &StructDef, tag: &LooseTag) -> Result<Record, DefError> {
         path: String::new(),
         why: "no root".into(),
     })?;
-    // A retail root (no engine extension) is the definition's retail part.
-    let retail = def.retail.is_some_and(|r| root.size == r);
-    if root.count != 1 || (root.size != def.size && !retail) {
+    // A root without an engine extension is the definition's retail part,
+    // and one with only Halo 3's area (a group that also has Halo 1's) ends
+    // where that area does.
+    let whole = root.size == def.size;
+    if root.count != 1 || !(whole || root_sizes(def).contains(&root.size)) {
         return fail(
             "",
             format!(
@@ -451,12 +453,25 @@ pub fn decode(def: &StructDef, tag: &LooseTag) -> Result<Record, DefError> {
             .map(|n| n.fields.iter().map(|(o, v)| (*o, v)).collect())
             .collect(),
     };
-    if retail {
-        let part = def.retail_part();
+    if !whole {
+        let part = def.prefix(root.size);
         let rec = d.fields(&part, 0, 0, "")?;
         return Ok(with_extension_defaults(def, rec));
     }
     d.fields(def, 0, 0, "")
+}
+
+/// The root sizes a definition with an engine extension reads: the retail
+/// root, the end of Halo 3's area when Halo 1's follows it, and `size`.
+fn root_sizes(def: &StructDef) -> Vec<u32> {
+    let mut sizes = vec![def.size];
+    if let Some(r) = def.retail {
+        sizes.push(r);
+        if let Some(h) = def.h1.filter(|h| *h > r) {
+            sizes.push(h);
+        }
+    }
+    sizes
 }
 
 /// `rec` (a retail part's record) with the definition's extension fields at
@@ -492,14 +507,21 @@ fn retail_cut(def: &StructDef, rec: &Record) -> Result<Option<(StructDef, Record
 }
 
 fn retail_part_of(def: &StructDef, rec: &Record) -> (StructDef, Record) {
-    let part = def.retail_part();
+    part_of(def, rec, def.retail.unwrap_or(def.size))
+}
+
+/// The definition cut at `end` and the matching leading fields of `rec`.
+fn part_of(def: &StructDef, rec: &Record, end: u32) -> (StructDef, Record) {
+    let part = def.prefix(end);
     let short = Record::new(rec.fields[..part.fields.len()].to_vec());
     (part, short)
 }
 
-/// [`retail_cut`] for a tag in `format`: a tag in [`EXTENSION_FORMAT`]
-/// always writes the whole root; any other writes the retail part, and a
-/// record of one that uses the extension is an error naming the field.
+/// [`retail_cut`] for a tag in `format`: the root ends where the format's
+/// own engine extension area does (the retail root for a format with none),
+/// so a Halo 3 tag of a group with Halo 1's area too stops before it, and
+/// the area's fields are always written, signature included. A record that
+/// sets a field of another format's area is an error naming the field.
 fn format_cut(
     def: &StructDef,
     rec: &Record,
@@ -507,24 +529,23 @@ fn format_cut(
 ) -> Result<Option<(StructDef, Record)>, DefError> {
     let Some(r) = def.retail else { return Ok(None) };
     check_names(def, rec, "")?;
-    if format == EXTENSION_FORMAT {
-        return Ok(None);
-    }
-    if let Some((f, _)) = def
-        .fields
-        .iter()
-        .zip(&rec.fields)
-        .find(|(f, (_, v))| f.offset > r && *v != default_val(f))
-    {
+    if let Some((f, _)) = def.fields.iter().zip(&rec.fields).find(|(f, (_, v))| {
+        f.offset >= r && !def.in_extension(format, f.offset) && *v != default_val(f)
+    }) {
+        let owner = EXTENSION_FORMATS.iter().find(|x| def.in_extension(**x, f.offset));
         return fail(
             &f.name,
             format!(
-                "the engine extension is {}'s: a {format} tag has none",
-                EXTENSION_FORMAT
+                "the engine extension field is {}'s: a {format} tag has none of it",
+                owner.map_or_else(|| "no format".to_owned(), ToString::to_string)
             ),
         );
     }
-    Ok(Some(retail_part_of(def, rec)))
+    let end = def.root_len(format);
+    if end >= def.size {
+        return Ok(None);
+    }
+    Ok(Some(part_of(def, rec, end)))
 }
 
 struct Decoder<'t> {
@@ -782,9 +803,10 @@ pub fn encode(
 
 /// Writes a record as a loose tag in `format` (the tree's marker). Arrays
 /// with the same contents become one node, as the cache compiler shares
-/// them. A group with an engine extension writes the whole root for a tag
-/// in [`EXTENSION_FORMAT`] and the retail root for any other; a record of
-/// another format that sets an extension field is an error.
+/// them. A group with an engine extension writes, for a tag in a format
+/// that has an area ([`StructDef::extension_area`]), the root to the end of
+/// that area, and the retail root for any other; a record that sets a field
+/// of an area the format lacks is an error.
 pub fn encode_as(
     def: &StructDef,
     key: TagKey,
@@ -805,9 +827,7 @@ pub fn encode_as(
         share: None,
     };
     write_fields(def, rec, &mut root, 0, "")?;
-    if let Some(r) = def.retail {
-        put_u32(&mut root.bytes, r as usize, EXTENSION_SIGNATURE);
-    }
+    write_signatures(def, &mut root.bytes, Some(format));
     digest(&mut root);
     let mut tree = Tree {
         region,
@@ -1262,14 +1282,15 @@ pub fn to_built(
     if let Some((part, short)) = retail_cut(def, rec)? {
         return to_built(&part, &short, resolve);
     }
-    to_built_whole(def, rec, resolve)
+    to_built_whole(def, rec, resolve, None)
 }
 
 /// [`to_built`] for a tag in `format`, as [`encode_as`] writes a loose one:
-/// a group with an engine extension gets the whole root, signature
-/// included, for a tag in [`EXTENSION_FORMAT`] even when the record leaves
-/// the extension at its defaults, and the retail root for any other
-/// format (a record of one that sets an extension field is an error).
+/// a group with an engine extension gets the root to the end of the
+/// format's area, signature included, even when the record leaves the
+/// extension at its defaults, and the retail root for a format with no
+/// area (a record that sets a field of an area the format lacks is an
+/// error).
 pub fn to_built_as(
     def: &StructDef,
     rec: &Record,
@@ -1279,20 +1300,35 @@ pub fn to_built_as(
     if let Some((part, short)) = format_cut(def, rec, format)? {
         return to_built_as(&part, &short, format, resolve);
     }
-    to_built_whole(def, rec, resolve)
+    to_built_whole(def, rec, resolve, Some(format))
 }
 
 fn to_built_whole(
     def: &StructDef,
     rec: &Record,
     resolve: &mut dyn FnMut(&TagKey) -> Option<TagId>,
+    format: Option<TagFormat>,
 ) -> Result<Block, DefError> {
     let mut b = Block::zeroed(def.size as usize).aligned(def.align.max(1));
     built_fields(def, rec, &mut b, 0, "", resolve)?;
-    if let Some(r) = def.retail {
-        put_u32(&mut b.bytes, r as usize, EXTENSION_SIGNATURE);
-    }
+    write_signatures(def, &mut b.bytes, format);
     Ok(b)
+}
+
+/// The signature words of the extension areas a root in `format` has
+/// (`None`: every area the definition has, for a record written without a
+/// format that uses the extension). Halo 3's opens at `retail` and is
+/// there unless Halo 1's area starts at `retail`.
+fn write_signatures(def: &StructDef, bytes: &mut [u8], format: Option<TagFormat>) {
+    let Some(r) = def.retail else { return };
+    if def.h1.is_none_or(|h| h > r) && format.is_none_or(|f| f == TagFormat::Halo3) {
+        put_u32(bytes, r as usize, EXTENSION_SIGNATURE);
+    }
+    if let Some(h) = def.h1
+        && format.is_none_or(|f| f == TagFormat::Halo1)
+    {
+        put_u32(bytes, h as usize, EXTENSION_SIGNATURE);
+    }
 }
 
 fn built_fields(
@@ -1400,12 +1436,19 @@ fn built_fields(
 /// [`Val::Unresolved`], its datums [`Target::Id`] and its string IDs
 /// [`Str::Index`].
 pub fn from_built(def: &StructDef, b: &Block) -> Result<Record, DefError> {
-    // A retail root (no engine extension) reads as the retail part.
+    // A root that stops short of the definition (no engine extension, or
+    // only Halo 3's area of a group that has Halo 1's too) reads as the
+    // longest part of the definition it holds.
     if let Some(r) = def.retail
         && b.bytes.len() < def.size as usize
         && b.bytes.len() >= r as usize
     {
-        let rec = built_read(&def.retail_part(), b, 0, "")?;
+        let end = root_sizes(def)
+            .into_iter()
+            .filter(|e| *e as usize <= b.bytes.len())
+            .max()
+            .unwrap_or(r);
+        let rec = built_read(&def.prefix(end), b, 0, "")?;
         return Ok(with_extension_defaults(def, rec));
     }
     if b.bytes.len() < def.size as usize {

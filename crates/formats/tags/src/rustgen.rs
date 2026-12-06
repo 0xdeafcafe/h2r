@@ -73,7 +73,7 @@ pub fn generate(defs: &Defs, groups: &[&str], lazy: &[&str], layers: &[&str]) ->
          //! Do not edit: change the definitions and generate again\n\
          //! (docs/rewrites/sim-tags/tag-store.md).\n\n\
          #![allow(non_camel_case_types, unused_imports, clippy::all)]\n\n\
-         use crate::read::{block, bytes, extended, f32_at, i16_at, i32_at, i8_at, u16_at, u32_at, u8_at};\n\
+         use crate::read::{block, bytes, extended, extended_by, f32_at, i16_at, i32_at, i8_at, u16_at, u32_at, u8_at};\n\
          use crate::{AnyGroup, Decode, Fault, Group, Record, StringId, TagBytes, TagRef};\n\
          use std::any::{Any, TypeId};\n\
          use std::sync::Arc;\n\n",
@@ -193,7 +193,19 @@ impl Gen {
             // A group with an engine extension: the retail root, and the
             // area past it only when its signature word is there.
             (Root::Group(_), Some(retail)) => {
-                let _ = writeln!(t, "        let b = extended(r, at, {retail:#x}, Self::SIZE)?;");
+                use crate::repo::TagFormat;
+                if s.h1.is_none() {
+                    let _ = writeln!(t, "        let b = extended(r, at, {retail:#x}, Self::SIZE)?;");
+                } else {
+                    // A group with a Halo 1 area too: each format reads
+                    // the area of its own.
+                    let h3_end = s.extension_area(TagFormat::Halo3).map_or(retail, |a| a.1);
+                    let h1_from = s.extension_area(TagFormat::Halo1).map_or(s.size, |a| a.0);
+                    let _ = writeln!(
+                        t,
+                        "        let b = extended_by(r, at, {retail:#x}, {h3_end:#x}, {h1_from:#x}, Self::SIZE)?;"
+                    );
+                }
             }
             _ => {
                 let _ = writeln!(t, "        let b = bytes(r, at, Self::SIZE)?;");

@@ -157,7 +157,7 @@ impl Control {
 }
 
 fn is_h3(r: &dyn TagBytes, at: u32) -> bool {
-    r.format_at(at) == tags::defs::EXTENSION_FORMAT
+    r.format_at(at) == tags::repo::TagFormat::Halo3
 }
 
 #[cfg(test)]

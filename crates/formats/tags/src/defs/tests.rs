@@ -954,6 +954,10 @@ fn bad_extensions_and_display_groups_are_refused() {
     refuse("group extn 0x8 retail=0x2\n  0x0 f32 a\n  0x4 u32 extension_signature\n", "crosses");
     refuse("group extn 0x8 retail=0x8\n  0x0 f32 a\n  0x4 f32 b\n", "not below");
     refuse("struct inner 0x4 retail=0x0\n  0x0 f32 a\n", "for a group line");
+    refuse("struct inner 0x4 h1=0x0\n  0x0 f32 a\n", "for a group line");
+    refuse("group extn 0x10 h1=0x8\n  0x0 f32 a\n  0x4 f32 b\n  0x8 u32 h1_extension_signature\n  0xc f32 c\n", "needs retail");
+    refuse("group extn 0x10 retail=0x8 h1=0x4\n  0x0 f32 a\n  0x4 f32 b\n  0x8 u32 extension_signature\n  0xc f32 c\n", "not within");
+    refuse("group extn 0x10 retail=0x4 h1=0x8\n  0x0 f32 a\n  0x4 u32 extension_signature\n  0x8 f32 b\n  0xc f32 c\n", "opens with");
     refuse("group extn 0x8\n  0x0 f32 a beside=c\n  0x4 f32 b\n", "no field of that name");
     refuse("group extn 0x8\n  0x0 f32 a beside=a\n  0x4 f32 b\n", "beside itself");
     refuse("group extn 0xc\n  0x0 f32 a\n  0x4 f32 b beside=a\n  0x8 f32 c beside=b\n", "itself beside");
@@ -987,13 +991,15 @@ fn the_vehi_extension_is_past_every_retail_byte() {
 /// root and reads the extension back; any other format that sets an
 /// extension field is refused.
 fn check_h3_extension(code: &[u8; 4], retail: u32, size: u32, retail_field: (&str, Val), extension: (&str, Val)) {
+    // Halo 3's area ends where Halo 1's begins (`jpt!`), else at the size.
+    let h3_end = Defs::builtin().group(FourCC(*code)).unwrap().h1.unwrap_or(size);
     let (extension_field, extension_val) = extension;
     let fc = FourCC(*code);
     let def = Defs::builtin().group(fc).unwrap();
     assert_eq!((def.retail, def.size), (Some(retail), size), "{fc:?}");
     let sig = def.fields.iter().find(|f| f.name == EXTENSION_SIGNATURE_FIELD).unwrap();
     assert_eq!(sig.offset, retail, "{fc:?}: the signature opens the area");
-    for f in def.fields.iter().filter(|f| f.offset > retail) {
+    for f in def.fields.iter().filter(|f| f.offset > retail && f.offset < h3_end) {
         if f.name == EXTENSION_SIGNATURE_FIELD {
             continue;
         }
@@ -1015,7 +1021,7 @@ fn check_h3_extension(code: &[u8; 4], retail: u32, size: u32, retail_field: (&st
     r.set(extension_field, extension_val.clone()).unwrap();
     let t = encode_as(def, key.clone(), &r, Region::Metadata, TagFormat::Halo3).unwrap();
     let tree = t.tree().unwrap();
-    assert_eq!(tree.nodes[0].size, size, "{fc:?}: a Halo 3 tag has the whole root");
+    assert_eq!(tree.nodes[0].size, h3_end, "{fc:?}: a Halo 3 tag has the root to the end of its area");
     assert!(def.extension_present(TagFormat::Halo3, &tree.nodes[0].bytes));
     let back = decode(def, &t).unwrap();
     assert_eq!(back.at(extension_field), Some(&extension_val));
@@ -1080,10 +1086,92 @@ fn the_hlmt_extension_is_past_every_retail_byte() {
     check_h3_extension(b"hlmt", 0xfc, 0x104, ("animation_group", Val::Int(7)), ("h3_damage_flags", Val::Flags(0x5)));
 }
 
-/// `jpt!`'s extension, `0xc8..0xe4`.
+/// `jpt!`'s Halo 3 extension, `0xc8..0xdc` (Halo 1's follows it).
 #[test]
 fn the_jpt_extension_is_past_every_retail_byte() {
-    check_h3_extension(b"jpt!", 0xc8, 0xe4, ("cutoff_scale", Val::Float(0.75)), ("h3_stun", Val::Float(0.15)));
+    check_h3_extension(b"jpt!", 0xc8, 0xe8, ("cutoff_scale", Val::Float(0.75)), ("h3_area_of_effect_spike_radius", Val::Float(0.15)));
+}
+
+/// `jpt!` has Halo 1's and Halo 3's extensions side by side: a Halo 1 tag
+/// has the whole root and reads its own area (Halo 2's `stun` words stay
+/// stun's); a Halo 3 tag's root stops before Halo 1's; a Halo 2 tag has
+/// neither; a record that sets the other format's fields is refused; and
+/// each format reads only its own area back.
+#[test]
+fn jpt_extensions_are_per_format() {
+    let def = Defs::builtin().group(FourCC(*b"jpt!")).unwrap();
+    assert_eq!((def.retail, def.h1, def.size), (Some(0xc8), Some(0xdc), 0xe8));
+    assert_eq!(def.extension_area(TagFormat::Halo3), Some((0xc8, 0xdc)));
+    assert_eq!(def.extension_area(TagFormat::Halo1), Some((0xdc, 0xe8)));
+    assert_eq!(def.extension_area(TagFormat::Halo2), None);
+    assert_eq!(def.field("stun").unwrap().offset, 0x34);
+    assert_eq!(def.field("maximum_stun").unwrap().offset, 0x38);
+    assert_eq!(def.field("h1_damage_category").unwrap().offset, 0xe0);
+    assert_eq!(def.field("h1_death_impulse").unwrap().offset, 0xe4);
+    for f in def.fields.iter().filter(|f| f.offset >= 0xdc) {
+        if f.name == H1_EXTENSION_SIGNATURE_FIELD {
+            continue;
+        }
+        let b = f.beside.as_deref().unwrap_or_else(|| panic!("{} has no display group", f.name));
+        assert!(def.field(b).unwrap().offset < 0xc8, "{} beside {b}", f.name);
+    }
+    let key = TagKey::new(FourCC(*b"jpt!"), "t");
+    let mut r = default_record(def);
+    r.set("stun", Val::Float(0.25)).unwrap();
+    r.set("maximum_stun", Val::Float(0.75)).unwrap();
+    // A Halo 1 tag: the whole root, Halo 1's signature only.
+    let mut h1 = r.clone();
+    h1.set("h1_damage_category", Val::Int(0x4831_0005)).unwrap();
+    h1.set("h1_death_impulse", Val::Float(2.5)).unwrap();
+    let t = encode_as(def, key.clone(), &h1, Region::Metadata, TagFormat::Halo1).unwrap();
+    let tree = t.tree().unwrap();
+    assert_eq!(tree.format, TagFormat::Halo1);
+    assert_eq!(tree.nodes[0].size, 0xe8);
+    assert!(def.extension_present(TagFormat::Halo1, &tree.nodes[0].bytes));
+    assert_eq!(tree.nodes[0].bytes[0xc8..0xcc], [0; 4], "Halo 3's signature is not in a Halo 1 tag");
+    assert_eq!(tree.nodes[0].bytes[0xdc..0xe0], EXTENSION_SIGNATURE.to_le_bytes());
+    let back = decode(def, &t).unwrap();
+    assert_eq!(back.at("h1_damage_category"), Some(&Val::Int(0x4831_0005)));
+    assert_eq!(back.at("h1_death_impulse"), Some(&Val::Float(2.5)));
+    assert_eq!(back.at("stun"), Some(&Val::Float(0.25)));
+    assert_eq!(back.at("maximum_stun"), Some(&Val::Float(0.75)));
+    assert_eq!(back.at("h3_flags"), Some(&Val::Flags(0)));
+    let e = encode_as(def, key.clone(), &h1, Region::Metadata, TagFormat::Halo2).unwrap_err();
+    assert_eq!(e.path, "h1_damage_category", "{e}");
+    let e = encode_as(def, key.clone(), &h1, Region::Metadata, TagFormat::Halo3).unwrap_err();
+    assert_eq!(e.path, "h1_damage_category", "{e}");
+    // A Halo 3 tag: the root ends before Halo 1's area; Halo 2's own stun
+    // fields hold its stun.
+    let mut h3 = r.clone();
+    h3.set("h3_flags", Val::Flags(0x4)).unwrap();
+    let t = encode_as(def, key.clone(), &h3, Region::Metadata, TagFormat::Halo3).unwrap();
+    let tree = t.tree().unwrap();
+    assert_eq!(tree.nodes[0].size, 0xdc);
+    assert!(def.extension_present(TagFormat::Halo3, &tree.nodes[0].bytes));
+    assert!(!def.extension_present(TagFormat::Halo1, &tree.nodes[0].bytes));
+    assert_eq!(tree.nodes[0].bytes[0xc8..0xcc], EXTENSION_SIGNATURE.to_le_bytes());
+    let back = decode(def, &t).unwrap();
+    assert_eq!(back.at("h3_flags"), Some(&Val::Flags(0x4)));
+    assert_eq!(back.at("stun"), Some(&Val::Float(0.25)));
+    assert_eq!(back.at("h1_damage_category"), Some(&Val::Int(0)));
+    h3.set("h1_death_impulse", Val::Float(2.5)).unwrap();
+    let e = encode_as(def, key.clone(), &h3, Region::Metadata, TagFormat::Halo3).unwrap_err();
+    assert_eq!(e.path, "h1_death_impulse", "{e}");
+    // A Halo 2 tag: the retail root, and stun is stun.
+    let t = encode(def, key.clone(), &r, Region::Metadata).unwrap();
+    assert_eq!(t.tree().unwrap().nodes[0].size, 0xc8);
+    assert_eq!(decode(def, &t).unwrap(), r);
+    assert!(!def.extension_present(TagFormat::Halo2, &[0; 0xe8]));
+    // The built root of each format ends where its area does.
+    let none = &mut |_: &TagKey| None;
+    assert_eq!(to_built_as(def, &r, TagFormat::Halo1, none).unwrap().bytes.len(), 0xe8);
+    assert_eq!(to_built_as(def, &r, TagFormat::Halo3, none).unwrap().bytes.len(), 0xdc);
+    assert_eq!(to_built_as(def, &r, TagFormat::Halo2, none).unwrap().bytes.len(), 0xc8);
+    let built = to_built_as(def, &h1, TagFormat::Halo1, none).unwrap();
+    assert_eq!(from_built(def, &built).unwrap().at("h1_damage_category"), Some(&Val::Int(0x4831_0005)));
+    let mut short = built.clone();
+    short.bytes.truncate(0xdc);
+    assert_eq!(from_built(def, &short).unwrap().at("h1_damage_category"), Some(&Val::Int(0)));
 }
 
 /// `to_built_as` writes a Halo 3 tag's whole root with its signature, even

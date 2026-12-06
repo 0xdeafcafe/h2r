@@ -67,7 +67,7 @@ Halo 2 has no byte for goes to the `bipd` engine extension. Field by field:
 | `matg +0x104` `player_control` | the full-speed ramp (`seconds_to_start`, `seconds_to_full_speed`, `decay_rate`, `full_speed_multiplier`) | the globals sheet |
 | `matg +0x170` `falling_damage` | the jumping, soft and hard landing and distance damage references, distances and velocities | the globals sheet |
 | `matg +0xd4` `damage_table` | armour modifiers by damage group (two tables, the second for a game variant flag) | the globals sheet |
-| `jpt!` | the named `flags`, `stun`, `maximum_stun`, `custom_response_label`, spike radius and bump, forward and outward velocity | retail: `damage_flags` (the bits both games have), `forward_velocity` to `outward_exponent`; the `jpt!` extension for the rest (choice 3) |
+| `jpt!` | the named `flags`, `stun`, `maximum_stun`, `custom_response_label`, spike radius and bump, forward and outward velocity | retail: `damage_flags` (the bits both games have), `stun` and `maximum_stun` (`+0x34`, `+0x38`), `forward_velocity` to `outward_exponent`; the `jpt!` extension for the rest (choice 3) |
 | `weap +0x354..+0x35c` | melee magnetism angle, range, falloff | the converted `weap` (the weapons lane) |
 
 Not read: the leap block and the foot, root offset and pivot fields
@@ -118,19 +118,20 @@ and the block `damage_sections` (`name`, `flags`, `vitality_percentage`,
 `health_regrows_while_dead`, `shield_recharge_plays_only_when_empty`,
 `ignore_force_minimum_transfer`), kept from bit 0.
 
-The `jpt!` extension (`0xc8..0xe4`, `defs/jpt_.txt`): `h3_flags` (Halo 3's
-`jpt!` flag bits that Halo 2's `damage_flags` at `+0x14` lacks: bit 11,
-which Halo 2 keeps obsolete, and bits 16 to 22, kept from bit 0, beside
-`category`), `h3_stun`, `h3_maximum_stun` (beside `stun_time`),
-`h3_custom_response_label` (beside `specific_damage`), and
-`h3_area_of_effect_spike_radius` and `h3_area_of_effect_spike_damage_bump`
+The `jpt!` Halo 3 extension (`0xc8..0xdc`, `defs/jpt_.txt`): `h3_flags`
+(Halo 3's `jpt!` flag bits that Halo 2's `damage_flags` at `+0x14` lacks:
+bit 11, which Halo 2 keeps obsolete, and bits 16 to 22, kept from bit 0,
+beside `category`), `h3_custom_response_label` (beside `specific_damage`),
+and `h3_area_of_effect_spike_radius` and `h3_area_of_effect_spike_damage_bump`
 (beside `area_of_effect_core_radius`). Halo 3's forward and outward
-velocity, radius and exponent are Halo 2's own fields at `0xb0..0xc4`. Halo
-2's layout names the words at `+0x34` and `+0x38` `stun` and `maximum_stun`,
-the meaning of `h3_stun` and `h3_maximum_stun`, but the Halo 1 converter
-keeps its own numbers there (`h1_damage_category`, `h1_death_impulse`), so
-Halo 3's stay in the extension. `damage_flags` bit 14 (`forces_hard_ping`)
-takes Halo 3's `forces_hard_ping_if_body_damage` as the same flag.
+velocity, radius and exponent are Halo 2's own fields at `0xb0..0xc4`, and
+its `stun` and `maximum_stun` are Halo 2's own `stun` and `maximum_stun` at
+`+0x34` and `+0x38` (`h3convert` copies them there). `damage_flags` bit 14
+(`forces_hard_ping`) takes Halo 3's `forces_hard_ping_if_body_damage` as the
+same flag. Halo 1's extension (`0xdc..0xe8`: `h1_damage_category`,
+`h1_death_impulse`) follows it; a Halo 3 tag's root ends at `0xdc` and its
+reader never reads Halo 1's bytes
+([source-formats.md](../formats/tags/source-formats.md)).
 
 The readers are `sim_tags::generated::{Bipd, Hlmt, Jpt}`. `hlmt` and `jpt!`
 are in `tags::rustgen::LAZY_GROUPS`: a record on request, never decoded by

@@ -125,10 +125,20 @@ mod tests {
         bytes[0x1f4..0x1f8].copy_from_slice(&2.5f32.to_le_bytes());
         let root = crate::arsenal::damage(&bytes, None).unwrap();
         assert_eq!(&root.bytes[0x12..0x14], &2u16.to_le_bytes());
+        // Halo 1's extension (`h1=`), the root to its end; Halo 2's stun
+        // words stay stun's.
+        assert_eq!(root.bytes.len(), 0xe8);
+        assert_eq!(&root.bytes[0x34..0x3c], &[0; 8]);
+        assert_eq!(&root.bytes[0xc8..0xdc], &[0; 0x14], "Halo 3's area is empty");
+        assert_eq!(&root.bytes[0xdc..0xe0], &tags::defs::EXTENSION_SIGNATURE.to_le_bytes());
         assert_eq!(
-            &root.bytes[0x34..0x38],
+            &root.bytes[0xe0..0xe4],
             &(map::H1_DAMAGE_CATEGORY | 5).to_le_bytes(),
         );
-        assert_eq!(&root.bytes[0x38..0x3c], &2.5f32.to_le_bytes());
+        assert_eq!(&root.bytes[0xe4..0xe8], &2.5f32.to_le_bytes());
+        let r = tags::defs::from_built(tags::defs::Defs::builtin().group(map::FourCC(*b"jpt!")).unwrap(), &root).unwrap();
+        assert_eq!(r.at("h1_damage_category"), Some(&tags::defs::Val::Int(i64::from(map::H1_DAMAGE_CATEGORY | 5))));
+        assert_eq!(r.at("h1_death_impulse"), Some(&tags::defs::Val::Float(2.5)));
+        assert_eq!(r.at("stun"), Some(&tags::defs::Val::Float(0.0)));
     }
 }

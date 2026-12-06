@@ -333,7 +333,7 @@ fn retail_tags_read_no_extension_from_the_bytes_after_their_roots() {
     let j = store.get::<Jpt>(&ram, &epoch, jpt).unwrap().unwrap();
     assert_eq!(j.extension_signature, 0);
     assert_eq!(j.h3_flags, 0);
-    assert_eq!(j.h3_stun, 0.0);
+    assert_eq!(j.h3_custom_response_label, StringId(0));
 }
 
 /// A root that is the last bytes of the source decodes for each group:
@@ -393,12 +393,15 @@ fn halo3_tags_read_their_extensions_by_the_format_table() {
     ram.put_f32(BASE + 0x1200 + 0x8, 100.0);
     ram.put_f32(BASE + 0x1200 + 0x24, 1.5);
     ram.put_f32(BASE + 0x1200 + 0x28, 2.5);
-    // The jpt!.
+    // The jpt!: Halo 2's own stun words, Halo 3's area past 0xc8, and the
+    // bytes of Halo 1's area, which a Halo 3 tag never reads.
     ram.put32(BASE + 0xa00 + 0xcc, 0x4000);
-    ram.put_f32(BASE + 0xa00 + 0xd0, 0.25);
-    ram.put_f32(BASE + 0xa00 + 0xd4, 0.75);
-    ram.put32(BASE + 0xa00 + 0xd8, 0x5678);
-    ram.put_f32(BASE + 0xa00 + 0xe0, 3.0);
+    ram.put_f32(BASE + 0xa00 + 0x34, 0.25);
+    ram.put_f32(BASE + 0xa00 + 0x38, 0.75);
+    ram.put32(BASE + 0xa00 + 0xd0, 0x5678);
+    ram.put_f32(BASE + 0xa00 + 0xd8, 3.0);
+    ram.put32(BASE + 0xa00 + 0xe0, 0x4831_0005);
+    ram.put_f32(BASE + 0xa00 + 0xe4, 2.5);
     formats::install(
         [(bipd, TagFormat::Halo3), (hlmt, TagFormat::Halo3), (jpt, TagFormat::Halo3)]
             .into_iter()
@@ -436,10 +439,35 @@ fn halo3_tags_read_their_extensions_by_the_format_table() {
     assert_eq!(info.damage_sections[0].stun_time, 1.5);
     assert_eq!(info.damage_sections[0].recharge_time, 2.5);
     assert_eq!(j.h3_flags, 0x4000);
-    assert_eq!(j.h3_stun, 0.25);
-    assert_eq!(j.h3_maximum_stun, 0.75);
+    assert_eq!(j.stun, 0.25);
+    assert_eq!(j.maximum_stun, 0.75);
     assert_eq!(j.h3_custom_response_label, StringId(0x5678));
     assert_eq!(j.h3_area_of_effect_spike_damage_bump, 3.0);
+    assert_eq!((j.h1_damage_category, j.h1_death_impulse), (0, 0.0), "Halo 1's area is a Halo 1 tag's");
+}
+
+/// A `jpt!` the loaded map's format table marks as Halo 1's reads the
+/// whole root, Halo 1's area included, and never Halo 3's: the bytes there
+/// stay zeros for it. A Halo 3 tag never reads Halo 1's.
+#[test]
+fn halo1_tags_read_their_own_extension_and_not_halo3s() {
+    use crate::formats::{self, FormatTable, TagFormat};
+    let _turn = FORMATS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ram = Ram::new();
+    let epoch = Epoch::new();
+    let jpt = ram.tag(19, 0x3e13, JPT, BASE + 0xa00);
+    ram.put_f32(BASE + 0xa00 + 0x34, 0.25);
+    ram.put32(BASE + 0xa00 + 0xcc, 0x4000);
+    ram.put32(BASE + 0xa00 + 0xd0, 0x5678);
+    ram.put32(BASE + 0xa00 + 0xe0, 0x4831_0005);
+    ram.put_f32(BASE + 0xa00 + 0xe4, 2.5);
+    formats::install([(jpt, TagFormat::Halo1)].into_iter().collect::<FormatTable>());
+    let j = TagStore::new().get::<Jpt>(&ram, &epoch, jpt);
+    formats::install(FormatTable::new());
+    let j = j.unwrap().unwrap();
+    assert_eq!(j.stun, 0.25, "a retail field");
+    assert_eq!((j.h1_damage_category, j.h1_death_impulse), (0x4831_0005, 2.5));
+    assert_eq!((j.h3_flags, j.h3_custom_response_label), (0, StringId(0)), "Halo 3's area is not read");
 }
 
 #[test]

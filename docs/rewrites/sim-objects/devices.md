@@ -97,8 +97,11 @@ retail device round-trips byte for byte.
 | `mach` | `0x134` | `0x134..0x13c` | `extension_signature`, `h3_device_flags` (Halo 3's `+0xf8`, whole) | `machine_flags` |
 | `ctrl` | `0x140` | `0x140..0x148` | `extension_signature`, `h3_device_flags` | `control_trigger` |
 
-Halo 1's per-tick values (decision 6a, slice 8) need `defs::EXTENSION_FORMAT`
-to become a per-group set of formats; until then the area is Halo 3's.
+Halo 1's per-tick values (decision 6a, slice 8) go in a Halo 1 area on the
+group line (`h1=`), after Halo 3's: a group carries one extension per
+source format, and a tag reads only its own format's
+([tag-definitions.md](../../formats/tags/tag-definitions.md), "Engine
+extensions"; `jpt!` has both). Today the area is Halo 3's.
 
 ## How it works
 
@@ -142,7 +145,7 @@ two controls) and Zanzibar (three machines, one control).
 | Risk | Handling |
 |---|---|
 | A converted door now has its real type; Halo 2's machine update runs the door timer for it (it was a platform) | its placement has no power group, so it stays shut; play-check Isolation's `flood_door`, Deadlock's gate, Zanzibar's barricade and gate |
-| `defs::EXTENSION_FORMAT` is one format | slice 8 makes it a per-group set before `·h1` devices carry an extension |
+| `mach` and `ctrl` have no `h1=` area yet | slice 8 adds one (the scheme is per-format, as `jpt!`'s) before `·h1` devices carry an extension |
 | Halo 3's obstacle test is traced to `0x82197140` but its caller, the AI's pass, is only partly read | slice 6 starts with the trace; its accept is a formula test per branch |
 | Bit 2 of Halo 3's device flags and bits 3 and 5 of the machine flags have no traced reader | carried, not acted on, until a reader is found (**S**: a data breakpoint on a running Halo 3 door) |
 | Halo 2's flag bits 0 and 1 and the collision response have no runtime read found | the shared path ignores them, as Halo 2's update does |
