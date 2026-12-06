@@ -116,7 +116,7 @@ keep:
 | `characters` | role name to the cast's `biped` and, where the game has one, `char`. A game with no `char` leaves the level's own, so AI behaviour stays Halo 2's in every sandbox |
 | `none` | the role is known and has no item or cast here; its spawns are dropped |
 | `aliases` | a role this game has no row for, sent to one of its own rows |
-| `player`, `starting` | the globals' player units, their first-person `arms` (a `mode`; optional), their HUD `alarms` (a `hudg` sheet per mode; optional) and the multiplayer item list |
+| `player`, `starting` | the globals' player units, their first-person `arms` (a `mode`; optional), the multiplayer Elite `elite` (a `bipd`; optional: the globals' element 3, else the multiplayer unit) and its `elite_arms` (a `mode`; optional), their HUD `alarms` (a `hudg` sheet per mode; optional) and the multiplayer item list |
 | `globals` | optional: the `matg` sheet whose global sounds, grenade rows, falling damage and announcer lines a build takes ([global-sounds.md](../assets/global-sounds.md)) |
 | `health`, `hud` | the health model and HUD of a build for this sandbox; no player setting decides either |
 | `keep` | what the swap leaves alone: `scripted`, the objects a script names. Placed casts are not kept: `characters` swaps them |

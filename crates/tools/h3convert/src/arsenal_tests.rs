@@ -1,6 +1,7 @@
 //! Unit tests on invented Halo 3 tag memory, and disc tests (the disc tier)
-//! that convert Guardian's assault rifle, battle rifle, magnum and
-//! fragmentation grenade from `$H3_ISO`.
+//! that convert Guardian's rifles, magnum, fragmentation grenade, the
+//! assault rifle's firing effects and sounds, the beam rifle, fuel rod,
+//! sentinel beam and a vehicle's unit weapon from `$H3_ISO`.
 
 use std::collections::BTreeMap;
 
@@ -414,4 +415,70 @@ fn disc_guardian_s_frag_grenade_converts_as_a_halo_2_grenade() {
     assert_eq!(e.at("grenade_type"), Some(&Val::Int(0)));
     assert!(o.tags.iter().any(|t| t.key.group == FourCC(*b"mode")), "the world model is written");
     assert!(convert_item(&mut set, id, "halo3\\", &halo2, ItemKind::Weapon).is_err(), "an eqip is not a weapon");
+}
+
+/// With a sound store, Guardian's assault rifle fires Halo 3's effects:
+/// it names a written `effe`, each written effect plays at least one part,
+/// and every sound it names went through the store. Without one, the same
+/// weapon converts and names why its sounds are missing.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardian_s_assault_rifle_fires_halo_3_s_effects_and_sounds() {
+    let Some(mut set) = guardian_set() else { return };
+    let halo2 = crate::tests::disc_halo2_globals();
+    let id = find(&set, "weap", "assault_rifle");
+    let mut stored: Vec<TagKey> = Vec::new();
+    let mut store = |set: &mut MapSet<_>, sid: H3Id| -> std::result::Result<TagKey, String> {
+        let k = h3_key(&set.main, sid, "halo3\\").map_err(|e| e.to_string())?;
+        stored.push(k.clone());
+        Ok(k)
+    };
+    let o = convert_item_with(&mut set, id, "halo3\\", &halo2, ItemKind::Weapon, Some(&mut store)).unwrap();
+    assert!(!stored.is_empty(), "no sound reached the store");
+    assert!(stored.iter().all(|k| k.group == FourCC(*b"snd!")), "{stored:?}");
+    let effects: Vec<_> = o.tags.iter().filter(|t| t.key.group == FourCC(*b"effe")).collect();
+    assert!(!effects.is_empty(), "no effect written");
+    for t in &o.tags {
+        t.to_store().unwrap_or_else(|e| panic!("{} does not lay out: {e}", t.key));
+    }
+    for t in &effects {
+        let r = defs::from_built(h2(b"effe"), &t.root).unwrap();
+        let Some(Val::Block(events)) = r.at("events") else { panic!("{}: no events", t.key) };
+        let parts: usize = events
+            .iter()
+            .map(|e| match e.at("parts") {
+                Some(Val::Block(p)) => p.len(),
+                _ => 0,
+            })
+            .sum();
+        assert!(parts > 0, "{}: written with no part", t.key);
+    }
+    let named: Vec<TagKey> = (0xfc00_0000u32..).map_while(|i| o.tags[0].refs.key(TagId(i)).cloned()).collect();
+    assert!(named.iter().any(|k| k.group == FourCC(*b"effe")), "the rifle names no effect: {named:?}");
+    let o = convert_item(&mut set, id, "halo3\\", &halo2, ItemKind::Weapon).unwrap();
+    assert!(o.losses.iter().any(|(_, l)| l.contains("no sound store given")), "{:?}", o.losses);
+}
+
+/// The Halo 3 weapons the sandbox gains rows for (beam rifle, fuel rod,
+/// sentinel beam) convert on Guardian with their world models, and the
+/// Mongoose's horn converts as a unit weapon.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardian_s_new_rows_and_a_unit_weapon_convert() {
+    let Some(mut set) = guardian_set() else { return };
+    let halo2 = crate::tests::disc_halo2_globals();
+    for leaf in ["beam_rifle", "flak_cannon", "sentinel_gun"] {
+        let id = find(&set, "weap", leaf);
+        let o = convert_item(&mut set, id, "halo3\\", &halo2, ItemKind::Weapon).unwrap_or_else(|e| panic!("{leaf}: {e}"));
+        for t in &o.tags {
+            t.to_store().unwrap_or_else(|e| panic!("{leaf}: {} does not lay out: {e}", t.key));
+        }
+        assert!(o.tags.iter().any(|t| t.key.group == FourCC(*b"mode")), "{leaf}: no world model");
+    }
+    let horn = find(&set, "weap", "mongoose_horn");
+    let o = convert_item(&mut set, horn, "halo3\\", &halo2, ItemKind::UnitWeapon).unwrap();
+    assert_eq!(o.tags[0].key.group, FourCC(*b"weap"));
+    for t in &o.tags {
+        t.to_store().unwrap_or_else(|e| panic!("{} does not lay out: {e}", t.key));
+    }
 }

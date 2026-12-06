@@ -12,7 +12,7 @@
 //! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `variant`, `also`), or `none` |
 //! | `characters` | role name to a biped path and the matching `char` path, or `none` |
 //! | `aliases` | a role this game has no row for, sent to one of its own |
-//! | `player`, `starting`, `keep`, `health`, `hud` | the globals' player units and (optionally) their first-person arms and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model and HUD of a build for this sandbox |
+//! | `player`, `starting`, `keep`, `health`, `hud` | the globals' player units (optionally a multiplayer Elite of its own) and (optionally) their first-person arms and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model and HUD of a build for this sandbox |
 //! | `globals` | (optionally) the globals sheet whose sounds, grenades and falling damage a build copies over the level's globals ([`crate::sandbox_globals`]) |
 //!
 //! Rows are in file order. When two rows of one table name one tag, the
@@ -99,6 +99,10 @@ struct PlayerDoc {
     campaign: PickDoc,
     #[serde(default)]
     arms: Option<PickDoc>,
+    #[serde(default)]
+    elite: Option<PickDoc>,
+    #[serde(default)]
+    elite_arms: Option<PickDoc>,
     #[serde(default)]
     alarms: Option<AlarmsDoc>,
 }
@@ -196,6 +200,13 @@ pub struct Sandbox {
     /// `None` leaves the level's globals' own (Halo 2's arms, whose nodes
     /// Halo 2's first-person graphs bind by name).
     pub player_arms: Option<TagKey>,
+    /// The multiplayer Elite (`bipd`): the unit of the globals' second
+    /// multiplayer player representation, which a player who picks the
+    /// Elite spawns as. `None` spawns them as `player_multiplayer`.
+    pub player_elite: Option<TagKey>,
+    /// The Elite's first-person arms (`mode`), as `player_arms` is the
+    /// first unit's. `None` gives the Elite `player_arms`.
+    pub player_elite_arms: Option<TagKey>,
     /// The HUD alarms of the player units (shield and health warning
     /// sounds), multiplayer then campaign: unit HUD sheets (`hudg`,
     /// `h1objects::globals_sheet`) whose sound cues a build of that mode
@@ -289,6 +300,20 @@ impl Sandbox {
             Some(p) => Some(plain("player.arms", p)?.key),
             None => None,
         };
+        let player_elite = match &doc.player.elite {
+            Some(p) if p.group != "bipd" => {
+                return Err(row_err("player.elite", format!("group {:?}: the Elite is a biped, `bipd`", p.group)));
+            }
+            Some(p) => Some(plain("player.elite", p)?.key),
+            None => None,
+        };
+        let player_elite_arms = match &doc.player.elite_arms {
+            Some(p) if p.group != "mode" => {
+                return Err(row_err("player.elite_arms", format!("group {:?}: the arms are a render model, `mode`", p.group)));
+            }
+            Some(p) => Some(plain("player.elite_arms", p)?.key),
+            None => None,
+        };
         let sheet = |row: &str, p: &PickDoc, group: &str, what: &str| -> Result<TagKey, Error> {
             if p.group != group {
                 return Err(row_err(row, format!("group {:?}: {what}, `{group}`", p.group)));
@@ -371,6 +396,8 @@ impl Sandbox {
             player_multiplayer: player_mp.key,
             player_campaign: player_camp.key,
             player_arms,
+            player_elite,
+            player_elite_arms,
             player_alarms,
             globals,
             roles,
@@ -389,6 +416,12 @@ impl Sandbox {
         ];
         if let Some(k) = &self.player_arms {
             out.push(("player.arms".into(), k.clone()));
+        }
+        if let Some(k) = &self.player_elite {
+            out.push(("player.elite".into(), k.clone()));
+        }
+        if let Some(k) = &self.player_elite_arms {
+            out.push(("player.elite_arms".into(), k.clone()));
         }
         for (row, k) in self.sheets() {
             out.push((row.into(), k.clone()));
@@ -543,6 +576,8 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
             ("player.multiplayer", Some(&s.player_multiplayer)),
             ("player.campaign", Some(&s.player_campaign)),
             ("player.arms", s.player_arms.as_ref()),
+            ("player.elite", s.player_elite.as_ref()),
+            ("player.elite_arms", s.player_elite_arms.as_ref()),
         ]
         .into_iter()
         .filter_map(|(row, k)| Some((row, k?)))
