@@ -139,7 +139,7 @@ pages hold the checker between charts (`0xffe0` and `0xf800` in equal
 counts on every page, read from the disc); the converter copied chart
 rectangles with it, so converted pages carried `0x8400` and `0x8000` (pages
 2, 6, 13, 19, 22, 29 of the 30, read from the converted level's image,
-`LEVEL_CONVERTER` 13). From `LEVEL_CONVERTER` 14 the converter fills every
+`LEVEL_CONVERTER` 13). From `LEVEL_CONVERTER` 15 the converter fills every
 texel no lit triangle covers from its nearest covered texel
 (`h1_assets::bitmaps::atlas::fill_uncovered`): Blood Gulch's 9,909
 padding texels all lie outside the charts and none is left
