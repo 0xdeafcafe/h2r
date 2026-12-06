@@ -11,7 +11,10 @@
 //! `docs/games/h3/notes/2026-12-06-hornet-chopper-research.md`), as pure
 //! maths over plain values. [`step`] composes the ones the native update
 //! applies; the rest are ported for the kernels that will need them and
-//! tested on the tags' numbers.
+//! tested on the tags' numbers. [`crate::seam::Halo3Vehicle`] gives them to
+//! `sim-objects`'s `VehicleBehaviour` seam.
+
+pub use sim_objects::vehicle_behaviour::{Motion, Tick};
 
 /// Where the extension starts: the retail root's size.
 pub const RETAIL: u32 = 0x300;
@@ -189,29 +192,6 @@ pub fn gyroscopic_scale(engine: f32, maximum: f32, damping: f32, dt: f32) -> f32
     (1.0 - engine.abs() * (dt / maximum) * damping).clamp(0.0, 1.0)
 }
 
-/// The body's motion the behaviours read and change.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Motion {
-    /// World units a second.
-    pub linear: [f32; 3],
-    /// Radians a second, world axes.
-    pub angular: [f32; 3],
-    /// The body's unit forward and up.
-    pub forward: [f32; 3],
-    pub up: [f32; 3],
-}
-
-/// One tick's inputs.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Tick {
-    /// Seconds.
-    pub dt: f32,
-    /// The vehicle's power (Halo 3's `object +0x2ac`): 1 driven.
-    pub power: f32,
-    /// The boost's fraction while boosting, `None` otherwise.
-    pub boost: Option<f32>,
-}
-
 /// The behaviours the native update applies after the type physics:
 /// for a vtol the self-righting and the rotor damping, for a chopper the
 /// boost push and the gyroscope (the engine's speed taken from the
@@ -243,5 +223,5 @@ pub fn step(ext: &Extension, m: Motion, t: Tick) -> Motion {
 }
 
 #[cfg(test)]
-#[path = "h3_extension_tests.rs"]
+#[path = "vehicle_tests.rs"]
 mod tests;

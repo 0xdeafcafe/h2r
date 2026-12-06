@@ -1485,7 +1485,7 @@ fn scale_scissor(rect: [u32; 4], guest: (u32, u32), target: (u32, u32)) -> Optio
 
 /// A light pass's GPU work is still being made, not refused: a pipeline
 /// compiling or a texture group whose gel or bitmap has yet to upload
-/// (`LightSet::draws`, `light_tiles_gpu`: "incomplete GPU resources"), or
+/// (`LightSet::draws`: "incomplete GPU resources"), or
 /// a pass whose material its upload worker holds ("light pass busy").
 /// The light draws nothing this frame and draws once they are made.
 fn gpu_pending(why: &str) -> bool {

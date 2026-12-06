@@ -116,6 +116,8 @@ mod lightmap_bake;
 #[cfg(feature = "desktop")]
 mod play_cmd;
 #[cfg(feature = "desktop")]
+mod play_rebake;
+#[cfg(feature = "desktop")]
 mod vr_cmd;
 #[cfg(feature = "desktop")]
 use cmd::play_session;

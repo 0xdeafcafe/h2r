@@ -61,7 +61,7 @@ python3 scripts/crate-graph.py game-split --check
 ```
 
 `game-split` reads the top-level modules of every
-`crates/extensions/game*/src` and the `crate::` and `super::` references
+`crates/extensions/game*/src` and `crates/games/h1-runtime/src`, and the `crate::` and `super::` references
 between them. A table keyed by module name assigns each module to its
 target crate (core, render, vr, h1, rules, superbounce, forge, theater or
 top), so it gives the same answer before and after a module moves into a
@@ -75,8 +75,8 @@ private `use game_core::*;` at its root and a `pub use` in the `game` façade:
 | Crate | Holds |
 |---|---|
 | `game-vr` | the headset: head pose and eye stream, hand aim, grip and interact hooks, VR capture |
-| `game-render` | the render glue (`render_glue`, `scene_glue`, the `native_*` and `render_*` modules), HUD and overlay draws, the loading screen, relighting and the lightmap state record, the live instances' draws, the VR grip, VR tuning and sky clouds packages, the flare store, `h1_cinematics`, the debug views and the live-cube seam (`live_cubes`) |
-| `game-h1` | Halo 1: command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, HUD text and the script builtins, which call `h1_cinematics` through a second private glob over `game-render` |
+| `game-render` | the render glue (`render_glue`, `scene_glue`, the `native_*` and `render_*` modules), HUD and overlay draws, the loading screen, relighting and the lightmap state record, the live instances' draws, the VR grip, VR tuning and sky clouds packages, the flare store, the cinematic pass and reflection tint seam (`cinematic_pass`), the debug views and the live-cube seam (`live_cubes`) |
+| `h1-runtime` (in `crates/games`, listed in `SPLIT_HOMES`) | Halo 1: command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, HUD text, the script builtins, `h1_cinematics` (it fills `game-render`'s `cinematic_pass` seam), the projectile curves and the scope zoom; it reads `game-core` and `game-render` through private globs |
 | `game-superbounce` | the Superbounce mode, the Pogo Stick, the practice bot and teabag |
 | `game-rules` | the rules script runtime, the Firefight host, `actor_net` and `objective_hud`; `game` takes it behind its `rules` feature |
 | `game-forge` | the `forge_*` modules and `monitor_model`; it reads `game-rules` through a second private glob |

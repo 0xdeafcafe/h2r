@@ -94,6 +94,47 @@ pub struct SkyClouds {
     pub sky_depth: f32,
     /// The strength of the sun's shafts through the gaps, 0 (none) to 4.
     pub shafts: f32,
+    /// The edge erosion, 0 to 1: a finer octave of the detail eats a
+    /// cloud where it is thin, more at its base than its top, so rims and
+    /// bases fray into wisps and a core keeps its shape.
+    pub edge: f32,
+    /// The edge noise's tile over the detail's, 0.05 to 4 (smaller: finer
+    /// strands, seen up close).
+    pub edge_size: f32,
+    /// How many times longer the detail and the edge noise are drawn out
+    /// along the wind than across it, 1 to 16: torn strands streaming
+    /// downwind.
+    pub streak: f32,
+    /// How much thinner the cloud is where the weather's coverage is low
+    /// (a sheet's rim, a small cloud), 0 to 1: thin cloud is see-through
+    /// and only the fuller banks are solid.
+    pub thin: f32,
+    /// The powder term's darkening of the single scattering in the cracks
+    /// between billows, 0 to 1.
+    pub powder: f32,
+    /// Each multiple-scattering octave's light over the last's, 0 to 0.95:
+    /// higher lifts a thick cloud's shadowed body and lets a sunward edge
+    /// glow.
+    pub multi: f32,
+    /// The light bounced up from the ground and the lower sky at the
+    /// layer's base, over the sky cube's horizon ring, 0 to 2.
+    pub bounce: f32,
+    /// The forward lobe's weight in the phase (the silver lining round a
+    /// cloud in front of the sun), 0 to 1; the rest is the broad back lobe.
+    pub silver: f32,
+    /// The sky cube's light on the clouds, times, 0 to 8: a cloud lit by the
+    /// whole painted dome reads about as bright as the dome at 3.
+    pub sky_strength: f32,
+    /// The cirrus, a thin sheet of streaks above the layer: the share of the
+    /// sky it covers, 0 (none) to 1.
+    pub cirrus: f32,
+    /// The cirrus's world z.
+    pub cirrus_altitude: f32,
+    /// The world units one tile of the cirrus's streaks spans.
+    pub cirrus_size: f32,
+    /// How many times longer the cirrus's streaks are along the wind than
+    /// across it, 1 to 16.
+    pub cirrus_stretch: f32,
 }
 
 impl Default for SkyClouds {
@@ -125,6 +166,19 @@ impl Default for SkyClouds {
             horizon_fade_deg: 5.0,
             sky_depth: 0.999,
             shafts: 1.0,
+            edge: 0.5,
+            edge_size: 0.35,
+            streak: 1.0,
+            thin: 0.5,
+            powder: 0.3,
+            multi: 0.7,
+            bounce: 0.35,
+            silver: 0.5,
+            sky_strength: 3.0,
+            cirrus: 0.0,
+            cirrus_altitude: 4000.0,
+            cirrus_size: 12000.0,
+            cirrus_stretch: 6.0,
         }
     }
 }
@@ -151,6 +205,7 @@ impl SkyClouds {
             ("weather_size", self.weather_size),
             ("max_distance", self.max_distance),
             ("sky_depth", self.sky_depth),
+            ("cirrus_size", self.cirrus_size),
         ];
         for (name, v) in positive {
             if !(v.is_finite() && v > 0.0) {
@@ -165,15 +220,33 @@ impl SkyClouds {
             ("deck", self.deck),
             ("ambient_bottom", self.ambient_bottom),
             ("sky_depth", self.sky_depth),
+            ("edge", self.edge),
+            ("thin", self.thin),
+            ("powder", self.powder),
+            ("silver", self.silver),
+            ("cirrus", self.cirrus),
         ];
         for (name, v) in unit {
             if !(0.0..=1.0).contains(&v) {
                 return Err(format!("{name} must be in 0..=1, not {v}"));
             }
         }
-        let finite = [self.altitude, self.wind[0], self.wind[1], self.sun_azimuth_deg];
+        let finite = [self.altitude, self.wind[0], self.wind[1], self.sun_azimuth_deg, self.cirrus_altitude];
         if finite.iter().any(|v| !v.is_finite()) {
-            return Err("altitude, wind and sun_azimuth_deg must be finite".into());
+            return Err("altitude, wind, sun_azimuth_deg and cirrus_altitude must be finite".into());
+        }
+        let ranged = [
+            ("edge_size", self.edge_size, 0.05, 4.0),
+            ("streak", self.streak, 1.0, 16.0),
+            ("cirrus_stretch", self.cirrus_stretch, 1.0, 16.0),
+            ("multi", self.multi, 0.0, 0.95),
+            ("bounce", self.bounce, 0.0, 2.0),
+            ("sky_strength", self.sky_strength, 0.0, 8.0),
+        ];
+        for (name, v, lo, hi) in ranged {
+            if !(lo..=hi).contains(&v) {
+                return Err(format!("{name} must be in {lo}..={hi}, not {v}"));
+            }
         }
         if !(0.0..=2.0).contains(&self.curl) {
             return Err(format!("curl must be in 0..=2, not {}", self.curl));
@@ -255,6 +328,19 @@ impl SkyClouds {
             "horizon_fade_deg" => &mut self.horizon_fade_deg,
             "sky_depth" => &mut self.sky_depth,
             "shafts" => &mut self.shafts,
+            "edge" => &mut self.edge,
+            "edge_size" => &mut self.edge_size,
+            "streak" => &mut self.streak,
+            "thin" => &mut self.thin,
+            "powder" => &mut self.powder,
+            "multi" => &mut self.multi,
+            "bounce" => &mut self.bounce,
+            "silver" => &mut self.silver,
+            "sky_strength" => &mut self.sky_strength,
+            "cirrus" => &mut self.cirrus,
+            "cirrus_altitude" => &mut self.cirrus_altitude,
+            "cirrus_size" => &mut self.cirrus_size,
+            "cirrus_stretch" => &mut self.cirrus_stretch,
             _ => return None,
         })
     }
@@ -307,6 +393,19 @@ pub const FIELDS: &[(&str, &str)] = &[
     ("horizon_fade_deg", "the elevation below which the layer fades, degrees"),
     ("sky_depth", "the stored depth that counts as sky"),
     ("shafts", "the sun's shafts through the gaps, 0 to 4"),
+    ("edge", "the edge erosion fraying thin rims and bases, 0 to 1"),
+    ("edge_size", "the edge noise's tile over the detail's, 0.05 to 4"),
+    ("streak", "the detail drawn out along the wind, 1 to 16"),
+    ("thin", "how see-through thin cloud is, 0 to 1"),
+    ("powder", "the powder's darkening of the cracks, 0 to 1"),
+    ("multi", "each multiple-scattering octave over the last, 0 to 0.95"),
+    ("bounce", "the bounce at the layer's base over the horizon's light, 0 to 2"),
+    ("silver", "the forward lobe's weight, 0 to 1"),
+    ("sky_strength", "the sky cube's light on the clouds, times, 0 to 8"),
+    ("cirrus", "the cirrus's share of the sky, 0 to 1"),
+    ("cirrus_altitude", "the cirrus's world z"),
+    ("cirrus_size", "world units a tile of the cirrus's streaks"),
+    ("cirrus_stretch", "the cirrus drawn out along the wind, 1 to 16"),
 ];
 
 /// The layer of the map loaded now; `None`: the map has no clouds.

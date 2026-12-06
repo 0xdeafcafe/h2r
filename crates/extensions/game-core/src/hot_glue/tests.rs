@@ -271,3 +271,19 @@ fn light_layers_and_lights_are_render_toggles() {
     assert!(lights::light_drawn(n));
     assert!(hub.set_toggle("light.skipper", Some(false)).is_err());
 }
+
+/// `lightmap.scale` is a `render.param` that starts at 1 and writes the
+/// multiplier the frame blocks carry.
+#[cfg(feature = "gpu")]
+#[test]
+fn lightmap_scale_is_a_render_param_defaulting_to_one() {
+    let hub = hot_render::Hub::new();
+    declare_lightmap_params(&hub);
+    let info = hub.params().into_iter().find(|p| p.name == "lightmap.scale").expect("declared");
+    assert_eq!(info.default, 1.0);
+    assert_eq!(native_render::options::lightmap_scale(), 1.0);
+    hub.set_param("lightmap.scale", Some(0.5)).unwrap();
+    assert_eq!(native_render::options::lightmap_scale(), 0.5);
+    hub.set_param("lightmap.scale", None).unwrap();
+    assert_eq!(native_render::options::lightmap_scale(), 1.0, "reset gives retail's page back");
+}

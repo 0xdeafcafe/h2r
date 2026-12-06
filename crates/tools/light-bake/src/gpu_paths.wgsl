@@ -51,21 +51,18 @@ struct Hit {
     uv: vec2<f32>,
 }
 
-// A covered texel: its first footprint point and the steps to the next
-// along the page's x and y, its key and sky, and its tangent frame.
+// A covered texel: its triangle's own normal, its key and sky, and its
+// tangent frame about the smooth normal. Its 16 footprint points are in
+// `points`, 48 floats a texel.
 struct TexelIn {
-    corner: vec3<f32>,
+    flat: vec3<f32>,
     key: u32,
-    du: vec3<f32>,
-    sky: u32,
-    dv: vec3<f32>,
-    pad0: u32,
     t: vec3<f32>,
-    pad1: u32,
+    sky: u32,
     b: vec3<f32>,
-    pad2: u32,
+    pad0: u32,
     n: vec3<f32>,
-    pad3: u32,
+    pad1: u32,
 }
 
 struct Path {
@@ -102,6 +99,7 @@ struct Sample {
 @group(0) @binding(8) var<storage, read_write> pending: array<vec4<f32>>;
 @group(0) @binding(9) var<storage, read> shadow_hits: array<Hit>;
 @group(0) @binding(10) var<storage, read_write> samples: array<Sample>;
+@group(0) @binding(11) var<storage, read> points: array<f32>;
 
 const MISS: u32 = 0xffffffffu;
 const FRONT: u32 = 0x80000000u;
@@ -325,7 +323,8 @@ fn generate(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_inde
     if (i >= params.count) {
         return;
     }
-    let tx = texels[chosen[i]];
+    let c = chosen[i];
+    let tx = texels[c];
     let key = tx.key;
     var drawn = 0u;
     // paths::sample: the R2 sequence shifted by the texel.
@@ -334,9 +333,16 @@ fn generate(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_inde
     let v = fract(0.5 + pass_f * 0.5698403 + hash01(key ^ 0x7f4a7c15u));
     let k = u32(next(key, &drawn) * 16.0) % 16u;
     let dir = cosine(u, v);
-    let start = tx.corner + tx.du * f32(k % 4u) + tx.dv * f32(k / 4u);
-    let o = start + tx.n * LIFT;
-    let d = tx.t * dir.x + tx.b * dir.y + tx.n * dir.z;
+    let at = c * 48u + k * 3u;
+    let start = vec3<f32>(points[at], points[at + 1u], points[at + 2u]);
+    let o = start + tx.flat * LIFT;
+    // paths::above: a direction behind the triangle's own plane is
+    // mirrored in front of it.
+    var d = tx.t * dir.x + tx.b * dir.y + tx.n * dir.z;
+    let behind = dot(d, tx.flat);
+    if (behind < 0.0) {
+        d = d - tx.flat * (2.0 * behind);
+    }
     var p: Path;
     p.o = o;
     p.key = key;

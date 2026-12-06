@@ -13,6 +13,19 @@
 //! (`game.levels`) and queues the pick as the next game (`game.load`), a
 //! mission on Normal, a map as Slayer; it works from the main menu too.
 //!
+//! Load level's campaign missions start on Normal; Campaign on Easy,
+//! Heroic and Legendary are the same list on that difficulty
+//! (`game.load {scenario, difficulty}`). Skip cutscene skips the playing
+//! cutscene as the player's A does (`cinematic.skip`).
+//!
+//! Lightmaps (`lighting.state`) says where each loaded BSP's lightmaps
+//! come from (the bundle of its state, a stale bundle, or retail), and
+//! Rebake hands the bake to `h2 play` (`lighting.rebake`): the game
+//! closes, `h2 lighting lightmaps` runs on the terminal, and the game
+//! starts again on the map. The game never bakes itself
+//! (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "Rebake from the
+//! game").
+//!
 //! Game code (`game.code`) says which game code this start runs: clang's
 //! full-speed module, or the slower fast tier while clang builds the
 //! full-speed one in the background, how that build is going, and offers
@@ -21,8 +34,8 @@
 use serde_json::{Value, json};
 
 use super::method::{
-    GAME_CODE, GAME_CODE_RESTART, GAME_LEVELS, GAME_LOAD, GAME_MENU, MAP_RELOAD, MAPS_TEST_LIST, MAPS_TEST_LOAD, SIM_SESSION, STATE_LIST, STATE_LOAD,
-    STATE_SAVE, STATUS,
+    CINEMATIC_SKIP, GAME_CODE, GAME_CODE_RESTART, GAME_LEVELS, GAME_LOAD, GAME_MENU, LIGHTING_REBAKE, LIGHTING_STATE, MAP_RELOAD,
+    MAPS_TEST_LIST, MAPS_TEST_LOAD, SIM_SESSION, STATE_LIST, STATE_LOAD, STATE_SAVE, STATUS,
 };
 use super::{at_menu, get, list, nothing, problem, str_of, tag_label, writes_blocked};
 use crate::model::{Answer, Call, Row, Section, text};
@@ -34,7 +47,7 @@ pub fn section() -> Section {
     Section {
         id: "game".into(),
         title: "Game".into(),
-        about: "quick save and load, restart, maps, quit to the main menu".into(),
+        about: "checkpoints, restart, levels, cutscenes, lightmaps, quit".into(),
         calls: vec![
             Call::bare(STATE_LIST),
             Call::bare(SIM_SESSION),
@@ -59,6 +72,16 @@ pub fn pages() -> Vec<Section> {
             about: "the disc's campaign missions and multiplayer maps".into(),
             calls: vec![Call::bare(GAME_LEVELS), Call::bare(SIM_SESSION)],
             rows: level_rows,
+        },
+        difficulty_page("easy", "Campaign on Easy", campaign_rows::<0>),
+        difficulty_page("heroic", "Campaign on Heroic", campaign_rows::<1>),
+        difficulty_page("legendary", "Campaign on Legendary", campaign_rows::<2>),
+        Section {
+            id: "game/lightmaps".into(),
+            title: "Lightmaps".into(),
+            about: "each loaded BSP's lightmaps; rebake quits, bakes and comes back".into(),
+            calls: vec![Call::bare(LIGHTING_STATE)],
+            rows: lightmap_rows,
         },
         Section {
             id: "game/code".into(),
@@ -97,7 +120,7 @@ fn game_rows(a: &[Answer]) -> Vec<Row> {
         Call::new(STATE_SAVE, json!({"name": QUICK, "replace": true})),
     )
     .on_ok(|_| "saved quick snapshot".into())
-    .about("saves the whole machine as \"quick\"; if it can't, it says what is live");
+    .about("a checkpoint: saves the whole machine as \"quick\"; if it can't, it says what is live");
     save = match (&snaps, &no_game) {
         (Err(e), _) => save.disabled(e.clone()),
         (_, Some(w)) => save.disabled(w.clone()),
@@ -107,7 +130,7 @@ fn game_rows(a: &[Answer]) -> Vec<Row> {
     let mut load = Row::action("Quick load", Call::new(STATE_LOAD, json!({"name": QUICK})))
         .confirm()
         .on_ok(|_| "loaded quick snapshot".into())
-        .about("goes back to the quick save; press again to confirm");
+        .about("reverts to the quick save; press again to confirm");
     load = match (&have_quick, &off) {
         (Err(e), _) => load.disabled(String::clone(e)),
         (_, Some(w)) => load.disabled(w.clone()),
@@ -133,13 +156,23 @@ fn game_rows(a: &[Answer]) -> Vec<Row> {
         menu.as_ref(),
     );
 
+    let skip = grey(
+        Row::action("Skip cutscene", Call::bare(CINEMATIC_SKIP))
+            .on_ok(|_| "cutscene skipped".into())
+            .about("skips the playing cutscene as A does"),
+        off.as_ref().or(menu.as_ref()),
+    );
+
     vec![
         save,
         load,
         grey(Row::open("Snapshots", "game/snapshots"), snaps.as_ref().err()),
         restart,
+        skip,
         grey(Row::open("Load level", "game/levels"), off.as_ref()),
         Row::open("Test maps", "game/test-maps"),
+        grey(Row::open("Lightmaps", "game/lightmaps"), menu.as_ref())
+            .about("where each BSP's lightmaps come from; rebake closes the game and comes back"),
         quit,
         Row::open("Game code", "game/code")
             .about("full speed or the slower start; restart into full speed when it's built"),
@@ -231,6 +264,126 @@ fn level_rows(a: &[Answer]) -> Vec<Row> {
     }
     if out.is_empty() {
         return nothing("No levels", "game.levels listed nothing");
+    }
+    if !list(&v, "campaign").is_empty() {
+        let at = out.iter().position(|r| r.heading && r.label == "Multiplayer").unwrap_or(out.len());
+        let others = DIFFICULTIES.iter().map(|(id, title)| {
+            let row = Row::open(*title, &format!("game/levels/{id}"));
+            match &off {
+                Some(w) => row.disabled(w.clone()),
+                None => row,
+            }
+        });
+        out.splice(at..at, others);
+    }
+    out
+}
+
+/// The campaign difficulties with a page of their own (Normal is Load
+/// level's).
+const DIFFICULTIES: [(&str, &str); 3] =
+    [("easy", "Campaign on Easy"), ("heroic", "Campaign on Heroic"), ("legendary", "Campaign on Legendary")];
+
+fn difficulty_page(id: &str, title: &str, rows: fn(&[Answer]) -> Vec<Row>) -> Section {
+    Section {
+        id: format!("game/levels/{id}"),
+        title: title.into(),
+        about: format!("the campaign's missions on {id}"),
+        calls: vec![Call::bare(GAME_LEVELS), Call::bare(SIM_SESSION)],
+        rows,
+    }
+}
+
+/// The campaign missions on [`DIFFICULTIES`]`[D]`.
+fn campaign_rows<const D: usize>(a: &[Answer]) -> Vec<Row> {
+    let v = match get(a, 0) {
+        Ok(v) => v,
+        Err(e) => return vec![problem("Levels", e)],
+    };
+    let off = writes_blocked(a, 1);
+    let difficulty = DIFFICULTIES[D].0;
+    let levels = list(&v, "campaign");
+    if levels.is_empty() {
+        return nothing("No missions", "the disc lists no campaign");
+    }
+    levels
+        .iter()
+        .map(|l| {
+            let name = str_of(l, "name");
+            let row = Row::action(
+                tag_label(&name),
+                Call::new(GAME_LOAD, json!({"scenario": name, "difficulty": difficulty})),
+            )
+            .confirm()
+            .on_ok(level_toast)
+            .about(format!("starts the mission on {difficulty}; select twice to load"));
+            match &off {
+                Some(w) => row.disabled(w.clone()),
+                None => row,
+            }
+        })
+        .collect()
+}
+
+/// `lighting.state`'s `source` in words.
+fn lightmap_source(source: &str) -> &'static str {
+    match source {
+        "bundle" => "current",
+        "stale" => "stale",
+        "retail" => "retail (no bundle)",
+        _ => "unknown",
+    }
+}
+
+/// Each loaded BSP's lightmaps, then the rebakes and the command to run by
+/// hand.
+fn lightmap_rows(a: &[Answer]) -> Vec<Row> {
+    let v = match get(a, 0) {
+        Ok(v) => v,
+        Err(e) => return vec![problem("Lightmaps", e)],
+    };
+    let bsps = list(&v, "bsps");
+    if bsps.is_empty() {
+        return nothing("No BSP loaded", "start a level first");
+    }
+    let map = str_of(&bsps[0], "map");
+    let mut out = vec![Row::heading(tag_label(&map))];
+    let mut stale = 0;
+    for b in &bsps {
+        let source = str_of(b, "source");
+        if source != "bundle" {
+            stale += 1;
+        }
+        let tier = b["tier"].as_str().map(|t| format!(" ({t})")).unwrap_or_default();
+        let why = str_of(b, "why");
+        out.push(Row::info(format!("BSP {}", text(&b["bsp"])), format!("{}{tier}", lightmap_source(&source))).about(
+            if why.is_empty() { "drawn from the bundle baked for its state".to_owned() } else { why },
+        ));
+    }
+    let refused = match v["rebake"]["ok"].as_bool() {
+        Some(true) => None,
+        _ => Some(v["rebake"]["why"].as_str().unwrap_or("this game can't hand a rebake over").to_owned()),
+    };
+    let grey = |row: Row, why: Option<String>| match why {
+        Some(w) => row.disabled(w),
+        None => row,
+    };
+    out.push(grey(
+        Row::action("Rebake stale BSPs", Call::bare(LIGHTING_REBAKE))
+            .confirm()
+            .on_ok(|_| "closing to bake; the game comes back on this map".into())
+            .about("closes the game, bakes the stale and retail BSPs in the terminal, and starts this map again; press again to confirm"),
+        refused.clone().or_else(|| (stale == 0).then(|| "every loaded BSP is current".to_owned())),
+    ));
+    out.push(grey(
+        Row::action("Rebake every loaded BSP", Call::new(LIGHTING_REBAKE, json!({"all": true})))
+            .confirm()
+            .on_ok(|_| "closing to bake; the game comes back on this map".into())
+            .about("the same for every loaded BSP, current ones too; press again to confirm"),
+        refused,
+    ));
+    if let Some(cmd) = bsps.iter().find_map(|b| b["bake_command"].as_str()) {
+        out.push(Row::info("By hand", cmd.to_owned()).about("with the game closed, the command that bakes it"));
     }
     out
 }
@@ -360,12 +513,15 @@ mod tests {
                 "Quick load",
                 "Snapshots",
                 "Restart map",
+                "Skip cutscene",
                 "Load level",
                 "Test maps",
+                "Lightmaps",
                 "Quit to main menu",
                 "Game code"
             ]
         );
+        assert_eq!(call_of(&row(&rows, "Skip cutscene")), Call::bare("cinematic.skip"));
         assert_eq!(
             call_of(&row(&rows, "Quick save")),
             Call::new("state.save", json!({"name": "quick", "replace": true}))
@@ -451,7 +607,21 @@ mod tests {
         let labels: Vec<_> = rows.iter().map(|r| r.label.as_str()).collect();
         assert_eq!(
             labels,
-            ["Campaign", "03a Oldmombasa", "Multiplayer", "Coagulation", "Lockout"]
+            [
+                "Campaign",
+                "03a Oldmombasa",
+                "Campaign on Easy",
+                "Campaign on Heroic",
+                "Campaign on Legendary",
+                "Multiplayer",
+                "Coagulation",
+                "Lockout"
+            ]
+        );
+        let legendary = page(&mut g, "game/levels/legendary");
+        assert_eq!(
+            call_of(&row(&legendary, "03a Oldmombasa")),
+            Call::new("game.load", json!({"scenario": "03a_oldmombasa", "difficulty": "legendary"}))
         );
         let r = row(&rows, "Lockout");
         assert_eq!(
@@ -473,6 +643,31 @@ mod tests {
                 .all(|r| r.disabled.as_deref().is_some_and(|d| d.contains("co-op"))),
             "{rows:?}"
         );
+    }
+
+    #[test]
+    fn lightmaps_say_each_bsps_source_and_rebake_through_h2_play() {
+        let mut g = Game::default();
+        let rows = page(&mut g, "game/lightmaps");
+        let labels: Vec<_> = rows.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            ["Ascension", "BSP 0", "BSP 1", "Rebake stale BSPs", "Rebake every loaded BSP", "By hand"]
+        );
+        assert_eq!(row(&rows, "BSP 0").shown(), "current (final)");
+        assert_eq!(row(&rows, "BSP 1").shown(), "stale (standard)");
+        let r = row(&rows, "Rebake stale BSPs");
+        assert!(r.confirm && r.disabled.is_none());
+        assert_eq!(call_of(&r), Call::bare("lighting.rebake"));
+        assert_eq!(
+            call_of(&row(&rows, "Rebake every loaded BSP")),
+            Call::new("lighting.rebake", json!({"all": true}))
+        );
+        assert_eq!(row(&rows, "By hand").shown(), "h2 lighting lightmaps ascension --bsp 1");
+        // Not under h2 play: greyed with the method's reason.
+        g.rebake_offered = false;
+        let rows = page(&mut g, "game/lightmaps");
+        assert!(row(&rows, "Rebake stale BSPs").disabled.as_deref().unwrap().contains("h2 play"));
     }
 
     #[test]

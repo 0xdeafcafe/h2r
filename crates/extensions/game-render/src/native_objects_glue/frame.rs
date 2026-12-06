@@ -551,7 +551,7 @@ impl Glue {
             time: globals.time,
             // While the cinematic's reflection tint is set, a reflective
             // model draws from the variant built for it.
-            tint: crate::h1_cinematics::reflection_tint(mem),
+            tint: crate::cinematic_pass::reflection_tint(mem),
             // Hardware `c[20]` through the parts: the bank's register 2,
             // then what each drawn pass that declares it leaves.
             row20: layer_entry.c18.row20(),

@@ -3,6 +3,10 @@ format: 1
 # Final's texels per retail texel on each axis: 1, 2 or 4. Draft and
 # Standard bake at 1x.
 density: 2
+# The most shade texels a base texel the sun's shade layer takes on each
+# axis: 1, 2, 4 or 8. Each page takes the least that brings a shade texel
+# under 0.02 world units, up to this, within the BSP's byte limit.
+shade_density: 4
 # The sun disc's angular radius in degrees.
 sun_radius_deg: 0.27
 # What the sky's fitted radiance and the fill are multiplied by.

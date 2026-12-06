@@ -7,7 +7,7 @@ description = "The native simulation's World: salted slot pools, canonical save 
 
 [package.metadata.h2]
 status = "in progress"
-doc = ["rewrites/sim-world/sim-world.md", "rewrites/sim-rewrite.md"]
+doc = ["engine/sim-world/sim-world.md", "engine/sim-rewrite.md"]
 
 [dependencies]
 sim-core.workspace = true

@@ -1,7 +1,7 @@
 # Halo 1 unit, object and miscellaneous script builtins
 
 Status: **Built.**
-Code: `crates/games/h1-campaign/src/scripts/{unit_builtins,identified}.rs` (the converter), `crates/extensions/game-h1/src/h1_script_builtins.rs` (the runtime), `crates/games/h1-contract/src/unit_builtins.rs` (`RUNTIME_SLOTS`, shared by both).
+Code: `crates/games/h1-campaign/src/scripts/{unit_builtins,identified}.rs` (the converter), `crates/games/h1-runtime/src/h1_script_builtins.rs` (the runtime), `crates/games/h1-contract/src/unit_builtins.rs` (`RUNTIME_SLOTS`, shared by both).
 
 | Layer | Does |
 |---|---|
@@ -171,7 +171,7 @@ The ignored disc tests check descriptor signatures, campaign call sites, seat
 labels on rebuilt vehicles, profile indices and the a10 tutorial definitions
 (missing calls, globals, stubbed indexed arguments, interpreter dispatch and
 casts against the Halo 2 executable, the action wait, native dismount, and
-representative look, volume, shield and door opcodes). The `game-h1` tests use
+representative look, volume, shield and door opcodes). The `h1-runtime` tests use
 synthetic guest memory for the script ABI, game clock, input flags and tick
 dispatch.
 

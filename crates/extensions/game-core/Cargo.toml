@@ -46,9 +46,6 @@ hs.workspace = true
 sim-objects.workspace = true
 coop = { path = "../../live/coop" }
 map.workspace = true
-# What the Halo 1 converters write and the Halo 1 hooks read (h1_*.rs);
-# no converter crate.
-h1-contract.workspace = true
 # Our settings (setting_defs, the ui model).
 settings = { path = "../../formats/settings" }
 hooks = { path = "../../hooking/hooks", default-features = false }

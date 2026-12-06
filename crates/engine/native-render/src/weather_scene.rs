@@ -2,8 +2,10 @@
 //! corners, layers, tint and the state it draws with. A plate is a
 //! view-sized sheet, depth tested GREATER against the scene's depth
 //! (it draws only where the scene is further than the sheet's depth word,
-//! so it falls behind nearer geometry) and blended `ONE / INVSRCALPHA`
-//! over the scene colour, in slot 9 ([`WeatherPlate::SLOT`]).
+//! so it falls behind nearer geometry), faded in over the scene's depth
+//! from the sheet's near end ([`crate::weather_fade`]) and blended
+//! `ONE / INVSRCALPHA` over the scene colour, in slot 9
+//! ([`WeatherPlate::SLOT`]).
 //!
 //! The guest places a plate with the test `0x0003a5c0`; a refused plate is
 //! not drawn. The ribbon stage draws each placed plate ([`placed`],
@@ -11,6 +13,7 @@
 
 use frame_scene::effect::WeatherPlate;
 
+use crate::weather_fade::PlateCombiner;
 use crate::{weather_place, weather_quad};
 
 /// The depth comparison of a plate: `GREATER`, no depth write.
@@ -69,6 +72,10 @@ pub struct Placed {
     /// result, [`weather_quad::depth`]'s input): the plate covers what lies
     /// further than this.
     pub depth: f32,
+    /// The pixel combiner's values (`weather_place::kind3`'s definition):
+    /// the fade from the sheet's near end over the scene's depth, the
+    /// layers' tints and the plate's colour.
+    pub combiner: PlateCombiner,
     /// False when a layer's coordinates or scroll were not finite (that
     /// axis is drawn as 0).
     pub finite: bool,
@@ -136,7 +143,12 @@ pub fn placed(plate: &WeatherPlate, near: f32, far: f32) -> Option<Placed> {
         scale: plate.scale,
     })?;
     let globals = weather_place::Globals { scale: plate.scale, limit: plate.limit, target: TARGET };
-    let result = weather_place::kind3(&range, &weather_quad::colours(plate), false, true, globals).result?;
+    let state = weather_place::kind3(&range, &weather_quad::colours(plate), false, true, globals);
+    let result = state.result?;
+    let Some(combiner) = PlateCombiner::of(&state.define) else {
+        logging::error_once!(target: "native_render", "weather plate: the combiner definition is not kind3's shape; the plate draws nothing");
+        return None;
+    };
     let quad = weather_quad::quad(plate, result, near, far);
     let mut vertices = Vec::with_capacity(4 * STRIDE as usize);
     for v in &quad.vertices {
@@ -153,7 +165,7 @@ pub fn placed(plate: &WeatherPlate, near: f32, far: f32) -> Option<Placed> {
         finite &= f;
         l
     });
-    Some(Placed { vertices, window: [left, top, right, bottom], layers, tint: plate.tint, w: quad.w, depth: result, finite })
+    Some(Placed { vertices, window: [left, top, right, bottom], layers, tint: plate.tint, w: quad.w, depth: result, combiner, finite })
 }
 
 #[cfg(test)]

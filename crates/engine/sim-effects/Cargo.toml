@@ -7,7 +7,7 @@ description = "The effects phase of the native simulation: the effect walk, the 
 
 [package.metadata.h2]
 status = "in progress"
-doc = ["rewrites/sim-effects/effects-parts.md", "rewrites/sim-rewrite.md"]
+doc = ["engine/sim-effects/effects-parts.md", "engine/sim-rewrite.md"]
 
 [dependencies]
 # The effect record's layout, its `record!` and the `Mem` the pool is read through.
