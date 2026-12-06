@@ -64,6 +64,110 @@ impl ActiveSandbox {
     }
 }
 
+/// The prefix of a mixed sandbox's id.
+pub const MIX_PREFIX: &str = "mix:";
+
+/// A sandbox mixed by axis: each axis takes its rows from one sandbox id
+/// (`native` or a sandbox of the set) (docs/tools/h1/asset-store.md, "Mixed
+/// sandboxes"). Its id is `mix:hud=<id>,weapons=<id>,vehicles=<id>,bipeds=<id>`,
+/// in that order; a mix whose four axes are one id is that id, not a mix.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Mix {
+    /// HUD style, the player units' HUD alarms, the multiplayer announcer.
+    pub hud: String,
+    /// `weapon.*` and `equipment.*` roles, `starting`, the grenade rows,
+    /// the first-person arms.
+    pub weapons: String,
+    /// `vehicle.*` roles.
+    pub vehicles: String,
+    /// The player units, characters, the health model, falling damage and
+    /// the water sounds.
+    pub bipeds: String,
+}
+
+impl Mix {
+    /// The axes' names, in id order.
+    pub const AXES: [&'static str; 4] = ["hud", "weapons", "vehicles", "bipeds"];
+
+    /// Every axis from `id`.
+    pub fn uniform(id: &str) -> Self {
+        Self {
+            hud: id.to_owned(),
+            weapons: id.to_owned(),
+            vehicles: id.to_owned(),
+            bipeds: id.to_owned(),
+        }
+    }
+
+    /// The axes in id order, with their names.
+    pub fn axes(&self) -> [(&'static str, &str); 4] {
+        [
+            ("hud", &self.hud),
+            ("weapons", &self.weapons),
+            ("vehicles", &self.vehicles),
+            ("bipeds", &self.bipeds),
+        ]
+    }
+
+    /// The one id every axis takes, when they agree.
+    pub fn single(&self) -> Option<&str> {
+        let [(_, a), rest @ ..] = self.axes();
+        rest.iter().all(|(_, b)| *b == a).then_some(a)
+    }
+
+    /// The sandbox id this mix is in force as: the shared id when every axis
+    /// agrees, else `mix:hud=..,weapons=..,vehicles=..,bipeds=..`.
+    pub fn id(&self) -> String {
+        if let Some(one) = self.single() {
+            return one.to_owned();
+        }
+        let parts: Vec<String> = self.axes().iter().map(|(k, v)| format!("{k}={v}")).collect();
+        format!("{MIX_PREFIX}{}", parts.join(","))
+    }
+
+    /// Reads a sandbox id: a plain id is that id on every axis; a `mix:` id
+    /// must name all four axes once, in any order, each with a non-empty id.
+    pub fn parse(id: &str) -> std::result::Result<Self, String> {
+        let Some(body) = id.strip_prefix(MIX_PREFIX) else {
+            if id.is_empty() || id.contains([',', '=']) {
+                return Err(format!("sandbox id {id:?} is not an id"));
+            }
+            return Ok(Self::uniform(id));
+        };
+        let mut got: [Option<String>; 4] = Default::default();
+        for part in body.split(',') {
+            let (k, v) = part
+                .split_once('=')
+                .ok_or_else(|| format!("sandbox id {id:?}: {part:?} is not axis=id"))?;
+            let i = Self::AXES
+                .iter()
+                .position(|a| *a == k)
+                .ok_or_else(|| format!("sandbox id {id:?}: {k:?} is not one of {}", Self::AXES.join(", ")))?;
+            if v.is_empty() || v.contains(':') {
+                return Err(format!("sandbox id {id:?}: axis {k} names no sandbox"));
+            }
+            if got[i].replace(v.to_owned()).is_some() {
+                return Err(format!("sandbox id {id:?}: axis {k} is named twice"));
+            }
+        }
+        let [Some(hud), Some(weapons), Some(vehicles), Some(bipeds)] = got else {
+            let missing: Vec<&str> = Self::AXES
+                .iter()
+                .zip(&got)
+                .filter(|(_, g)| g.is_none())
+                .map(|(a, _)| *a)
+                .collect();
+            return Err(format!("sandbox id {id:?}: no {}", missing.join(", ")));
+        };
+        Ok(Self { hud, weapons, vehicles, bipeds })
+    }
+
+    /// Whether `id` names a mix of more than one sandbox.
+    pub fn is_mix(id: &str) -> bool {
+        id.starts_with(MIX_PREFIX)
+    }
+}
+
 /// Data-partition paths served as store levels: lower-case path to the
 /// level's stem. Cheap to clone; every clone is the same table, so the boot
 /// can fill it after the VFS is mounted.
@@ -583,5 +687,44 @@ impl<B: Backend> Backend for LevelMapBackend<B> {
             h.reported = Some(now);
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod mix_tests {
+    use super::*;
+
+    #[test]
+    fn a_mix_round_trips_and_a_uniform_one_is_its_id() {
+        let m = Mix {
+            hud: "halo1".into(),
+            weapons: "halo2".into(),
+            vehicles: "halo1".into(),
+            bipeds: NATIVE.into(),
+        };
+        let id = m.id();
+        assert_eq!(id, "mix:hud=halo1,weapons=halo2,vehicles=halo1,bipeds=native");
+        assert!(Mix::is_mix(&id));
+        assert_eq!(Mix::parse(&id).unwrap(), m);
+        assert_eq!(Mix::uniform("halo3").id(), "halo3");
+        assert_eq!(Mix::parse("halo3").unwrap(), Mix::uniform("halo3"));
+        assert_eq!(
+            Mix::parse("mix:bipeds=a,vehicles=b,weapons=c,hud=d").unwrap().id(),
+            "mix:hud=d,weapons=c,vehicles=b,bipeds=a"
+        );
+    }
+
+    #[test]
+    fn a_bad_mix_is_named() {
+        for bad in [
+            "",
+            "mix:hud=halo1",
+            "mix:hud=halo1,weapons=halo2,vehicles=halo1,bipeds=halo2,hud=halo3",
+            "mix:hud=halo1,weapons=,vehicles=halo1,bipeds=halo2",
+            "mix:hud=halo1,guns=halo2,vehicles=halo1,bipeds=halo2",
+            "a,b",
+        ] {
+            assert!(Mix::parse(bad).is_err(), "{bad:?}");
+        }
     }
 }

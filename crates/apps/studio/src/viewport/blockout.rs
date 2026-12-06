@@ -28,6 +28,8 @@ const CUT: [f32; 4] = [1.0, 0.45, 0.35, 0.95];
 const STAND: [f32; 4] = [0.55, 0.90, 0.60, 0.95];
 const VEHICLE: [f32; 4] = [1.0, 0.78, 0.30, 0.95];
 const RING: [f32; 4] = [0.55, 0.90, 0.60, 0.55];
+const PLAN: [f32; 4] = [0.45, 0.75, 1.0, 0.95];
+const PLAN_QUIET: [f32; 4] = [0.75, 0.75, 0.75, 0.8];
 const CHIP_TEXT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 const CHIP_FILL: [f32; 4] = [0.05, 0.06, 0.08, 0.82];
 /// Maximum density along either construction-plane axis.
@@ -441,6 +443,49 @@ fn paint_gauges(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, g: &blockout_bu
     }
 }
 
+/// The Plan layer (`app::blockout_plan`): each mark of the plan on the
+/// ground, labelled with its id and tip, and in place with why when the
+/// latest proposal makes nothing of it (unsupported, unread, a conflict);
+/// the brushes that proposal adds or changes as wire.
+fn paint_plan(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, app: &App) {
+    use crate::app::blockout_plan::drawn;
+    use plan_gen::Status;
+    let p = &app.plan;
+    let Some(plan) = p.plan.as_ref().filter(|_| p.show && p.map.as_deref() == app.blockout.map()) else {
+        return;
+    };
+    let ready = p.map.as_deref().and_then(|m| p.ready(m)).and_then(|g| g.outcome.as_ref().ok());
+    let ground = |q: [f32; 2]| [q[0], q[1], 0.02];
+    for m in drawn(plan, ready.map(|r| &r.receipt)) {
+        let colour = match m.status {
+            Some(Status::Unsupported | Status::Unread) => PLAN_QUIET,
+            Some(Status::Conflict) => CUT,
+            _ => PLAN,
+        };
+        for w in m.points.windows(2) {
+            line(list, s, ground(w[0]), ground(w[1]), colour, 2.0);
+        }
+        if let (true, Some(first), Some(last)) = (m.closed && m.points.len() > 2, m.points.first(), m.points.last()) {
+            line(list, s, ground(*last), ground(*first), colour, 2.0);
+        }
+        if let [at] = m.points.as_slice() {
+            for d in [[0.3, 0.0], [0.0, 0.3]] {
+                line(list, s, ground([at[0] - d[0], at[1] - d[1]]), ground([at[0] + d[0], at[1] + d[1]]), colour, 2.0);
+            }
+        }
+        if let Some(q) = m.points.first().and_then(|q| s.at(ground(*q))) {
+            let at = [q[0] + 4.0, q[1] - 16.0];
+            list.add_text(at, colour, &m.label);
+            controls::record_overlay(&m.label, at, ui.calc_text_size(&m.label));
+        }
+    }
+    if let Some(r) = ready {
+        for b in r.receipt.changed.iter().filter_map(|id| r.document.brush(id)) {
+            wire_box(list, s, brush_corners(b), PLAN, 1.5);
+        }
+    }
+}
+
 /// The gauges, the Draft preview and the picked brush over the
 /// picture `camera` drew, in block-out mode.
 pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], size: [f32; 2]) {
@@ -461,6 +506,7 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
         paint_gauges(ui, &list, &s, g, b.cursor.unwrap_or([0.0; 3]), &handles);
     }
 
+    paint_plan(ui, &list, &s, app);
     // Cuts are not in the built faces: shown as wire.
     for br in doc.of_form(blockout_build::Form::Cut) {
         wire_box(&list, &s, brush_corners(br), CUT, 1.0);

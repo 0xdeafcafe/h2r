@@ -421,6 +421,7 @@ pub fn framing(bounds: ([f32; 3], [f32; 3]), yaw: f32, pitch: f32) -> Camera {
         distance,
         fov_y,
         exact: None,
+        ortho: None,
     }
 }
 
@@ -469,6 +470,7 @@ pub fn first_person_camera(fov_x: f32, [width, height]: [u32; 2]) -> Camera {
             near: 0.01,
             far: 100.0,
         }),
+        ortho: None,
     }
 }
 
@@ -802,6 +804,29 @@ pub struct MaterialPreview {
     pub shape: Shape,
     pub load: NativeLoad,
     pub camera: Camera,
+    /// How the surface is lit: the viewport's Game mode, or the neutral
+    /// rig's Flat.
+    pub lighting: Lighting,
+    /// The base map's width and height in texels, when it decodes.
+    pub base_texels: Option<[u32; 2]>,
+}
+
+/// A named setup for a swatch that compares between cards
+/// (`shader.preview {rig: "neutral"}`): the square seen square-on by an
+/// orthographic camera filling the picture, lit by nothing (the base map at
+/// full brightness, [`Lighting::Flat`]), `tile` world units across.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Rig {
+    Neutral { tile: f32 },
+}
+
+impl Rig {
+    /// The id `shader.preview` takes.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Neutral { .. } => "neutral",
+        }
+    }
 }
 
 /// Why a material's base look does not draw: its shader names no base
@@ -836,9 +861,37 @@ pub fn material_at<R: Read + Seek>(
     shape: Shape,
     time: f64,
 ) -> Result<MaterialPreview, String> {
+    material_rigged(map, files, shader, shape, time, None)
+}
+
+/// [`material_at`] on a `rig`: with [`Rig::Neutral`] the shape is the
+/// square, `tile` world units across, seen square-on in an orthographic
+/// view that fills the picture, drawn Flat.
+pub fn material_rigged<R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    shader: TagId,
+    shape: Shape,
+    time: f64,
+    rig: Option<Rig>,
+) -> Result<MaterialPreview, String> {
+    if rig.is_some() && shape != Shape::Quad {
+        return Err("the neutral rig draws the quad: shape quad".into());
+    }
     let section = match shape {
         Shape::Sphere => sphere(),
-        Shape::Quad => quad(),
+        Shape::Quad => {
+            let mut q = quad();
+            if let Some(Rig::Neutral { tile }) = rig {
+                // The square is two units across and the base map is mapped
+                // once over it, so `tile` is that map's width in world units.
+                for p in &mut q.positions {
+                    p[0] *= tile * 0.5;
+                    p[1] *= tile * 0.5;
+                }
+            }
+            q
+        }
         Shape::Object(object) => object_section(map, files, object)?,
     };
     let mut b = WorldBuilder::new();
@@ -849,9 +902,11 @@ pub fn material_at<R: Read + Seek>(
         .map(|a| (a.min, a.max))
         .ok_or("the shape has no triangles")?;
     let mut base = HashMap::new();
+    let mut base_texels = None;
     if let Some(image) =
         load::base_map(map, shader).and_then(|bitmap| load::decode_first(map, files, bitmap))
     {
+        base_texels = Some([image.width, image.height]);
         base.insert(0u16, image);
     }
     let pages = HashMap::new();
@@ -859,11 +914,27 @@ pub fn material_at<R: Read + Seek>(
     let mut load = NativeLoad::new(shader, world, base, pages);
     load.layers = Some(Arc::new(layers));
     let (yaw, pitch) = shape.view();
+    let (camera, lighting) = match rig {
+        Some(Rig::Neutral { tile }) => {
+            // Square-on from above: image up is +y, right is +x.
+            let mut c = framing(bounds, -std::f32::consts::FRAC_PI_2, 1.57);
+            c.distance = tile.max(1e-3);
+            c.ortho = Some(crate::geometry::Ortho {
+                span: tile,
+                near: 0.01,
+                far: c.distance * 2.0,
+            });
+            (c, Lighting::Flat)
+        }
+        None => (framing(bounds, yaw, pitch), Lighting::Game),
+    };
     Ok(MaterialPreview {
         shader,
         shape,
         load,
-        camera: framing(bounds, yaw, pitch),
+        camera,
+        lighting,
+        base_texels,
     })
 }
 
@@ -976,7 +1047,7 @@ impl MaterialSurface {
             view_formats: &[],
         });
         Self {
-            world: NativeWorld::new(device, queue, &preview.load, Lighting::Game),
+            world: NativeWorld::new(device, queue, &preview.load, preview.lighting),
             color,
             depth,
         }

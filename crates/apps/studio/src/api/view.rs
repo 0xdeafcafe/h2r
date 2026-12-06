@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Result, anyhow};
-use scenario_edit::geometry::{BspLighting, Camera};
+use scenario_edit::geometry::{BspLighting, Camera, Ortho};
 use scenario_edit::layers::{LayerId, Preset};
 use scenario_edit::native_view::Lighting;
 use scenario_edit::render::Viewport;
@@ -43,12 +43,96 @@ impl Gpu {
 }
 
 fn camera_json(c: &Camera) -> Value {
-    json!({
+    let mut v = json!({
         "yaw": c.yaw.to_degrees(),
         "pitch": c.pitch.to_degrees(),
         "distance": c.distance,
         "target": c.target,
+    });
+    if let Some(o) = &c.ortho {
+        v["projection"] = json!("ortho");
+        v["ortho"] = json!({"span": o.span, "near": o.near, "far": o.far});
+    }
+    v
+}
+
+/// The revision of the picture the viewport draws, recorded in a capture's
+/// receipt: a card's captures are stale when it differs
+/// (docs/apps/studio/visual-bible.md, "Rules and limits"). Bump it with any
+/// change to what the viewport draws for a fixed camera.
+pub const RENDERER: &str = concat!("studio-viewport/", env!("CARGO_PKG_VERSION"), "+ortho1");
+
+/// `axis` of an orthographic snapshot as the camera's yaw and pitch
+/// (radians): the direction the camera looks along. `top` looks down with
+/// image up toward +y and right toward +x; the side axes keep +z up.
+fn axis_pose(axis: &str) -> Option<(f32, f32)> {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    Some(match axis {
+        "+x" => (PI, 0.0),
+        "-x" => (0.0, 0.0),
+        "+y" => (-FRAC_PI_2, 0.0),
+        "-y" => (FRAC_PI_2, 0.0),
+        // Not 90 degrees: the camera's right is from the world's up.
+        "top" => (-FRAC_PI_2, 1.57),
+        _ => return None,
     })
+}
+
+/// A scale bar's length in world units: `scale_bar` as a number, or for
+/// `true` the largest 1, 2 or 5 times a power of ten that is at most a
+/// quarter of `span`.
+fn bar_length(p: &P, span: f32) -> Result<Option<f32>, agent_proto::RpcError> {
+    let bad = || err(code::INVALID_PARAMS, "scale_bar: true, or a length in world units above 0 and under the span");
+    match p.get("scale_bar") {
+        None | Some(Value::Bool(false)) => Ok(None),
+        Some(Value::Bool(true)) => {
+            let cap = span / 4.0;
+            let decade = 10f32.powf(cap.log10().floor());
+            let len = [5.0, 2.0, 1.0]
+                .into_iter()
+                .map(|m| m * decade)
+                .find(|l| *l <= cap)
+                .unwrap_or(decade);
+            Ok(Some(len))
+        }
+        Some(v) => match v.as_f64() {
+            Some(l) if l > 0.0 && (l as f32) < span => Ok(Some(l as f32)),
+            _ => Err(bad()),
+        },
+    }
+}
+
+/// The ortho camera `view.snapshot` asks for: `cam` turned to `axis` with
+/// a `span` wide picture. `clip` is how far from the target plane the
+/// slab reaches: `near` toward the camera, `far` away (both default to the
+/// span).
+fn ortho_camera(cam: &mut Camera, p: &P) -> Result<Ortho, agent_proto::RpcError> {
+    let axis = p.opt_str("axis")?.unwrap_or("top");
+    let (yaw, pitch) = axis_pose(axis).ok_or_else(|| {
+        err(code::INVALID_PARAMS, format!("axis: +x, -x, +y, -y or top, not {axis:?}"))
+    })?;
+    let span = p
+        .opt_f32("span")?
+        .ok_or_else(|| err(code::INVALID_PARAMS, "span is required with projection ortho (world units across the picture)"))?;
+    if !(0.01..=100_000.0).contains(&span) {
+        return Err(err(code::INVALID_PARAMS, "span: 0.01 to 100000 world units"));
+    }
+    let (mut near, mut far) = (span, span);
+    if let Some(c) = p.get("clip") {
+        let c = P(c);
+        near = c.opt_f32("near")?.unwrap_or(near);
+        far = c.opt_f32("far")?.unwrap_or(far);
+        if near <= 0.0 || far <= 0.0 {
+            return Err(err(code::INVALID_PARAMS, "clip: near and far above 0"));
+        }
+    }
+    cam.yaw = yaw;
+    cam.pitch = pitch;
+    cam.exact = None;
+    cam.distance = near + 0.001;
+    let o = Ortho { span, near: 0.001, far: cam.distance + far };
+    cam.ortho = Some(o);
+    Ok(o)
 }
 
 /// Applies `yaw`, `pitch` (degrees), `distance` and `target` from `p`.
@@ -172,9 +256,40 @@ pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
     super::scenario::open(app)?;
     let size = size_param(p, [960, 540])?;
     let mut cam = *app.session.camera();
+    cam.ortho = None;
     if let Some(c) = p.get("camera") {
         apply_camera(&mut cam, &P(c))?;
     }
+    let projection = p.opt_str("projection")?.unwrap_or("perspective");
+    let ortho = match projection {
+        "perspective" => {
+            for k in ["axis", "span", "clip", "scale_bar"] {
+                if p.has(k) {
+                    return Err(err(code::INVALID_PARAMS, format!("{k}: only with projection ortho")));
+                }
+            }
+            None
+        }
+        "ortho" => Some(ortho_camera(&mut cam, p)?),
+        other => {
+            return Err(err(
+                code::INVALID_PARAMS,
+                format!("projection: perspective or ortho, not {other:?}"),
+            ));
+        }
+    };
+    // Pixels across the picture's width, and the bar drawn at that scale.
+    let bar = match ortho {
+        Some(o) => {
+            let len = bar_length(p, o.span)?;
+            let per_px = o.span / size[0] as f32;
+            if len.is_some_and(|l| l / per_px > size[0] as f32 - 32.0) {
+                return Err(err(code::INVALID_PARAMS, "scale_bar: the bar does not fit the picture"));
+            }
+            len.map(|l| (l, per_px))
+        }
+        None => None,
+    };
     let out = match p.opt_str("out")? {
         Some(o) => PathBuf::from(o),
         None => studio_proto::output_dir()
@@ -182,14 +297,26 @@ pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
             .join(format!("{}.png", app.loaded_map().unwrap_or("map"))),
     };
     super::docs::outside_git(&out)?;
-    let (width, height) = draw(gpu, app, &cam, size, &out, true)?;
+    // A measuring picture is the level alone: no labels, no players.
+    let (width, height) = draw_with(gpu, app, &cam, size, &out, ortho.is_none(), bar)?;
     let _ = m::VIEW_SNAPSHOT;
-    Ok(json!({
+    let bytes = std::fs::read(&out).map_err(|e| err(code::FAILED, format!("{}: {e}", out.display())))?;
+    let mut reply = json!({
         "path": out.display().to_string(),
         "width": width,
         "height": height,
         "camera": camera_json(&cam),
-    }))
+        "renderer": RENDERER,
+        "sha256": super::shader::sha256_hex(&bytes),
+    });
+    if let Some(o) = ortho {
+        reply["projection"] = json!("ortho");
+        reply["units_per_pixel"] = json!(o.span / width as f32);
+        if let Some((len, per_px)) = bar {
+            reply["scale_bar"] = json!({"length": len, "pixels": len / per_px});
+        }
+    }
+    Ok(reply)
 }
 
 /// `size` of `p` (`[w, h]` of 1..8192), else `default`.
@@ -222,6 +349,20 @@ pub(super) fn draw(
     size: [u32; 2],
     out: &std::path::Path,
     marks: bool,
+) -> Result<(u32, u32), agent_proto::RpcError> {
+    draw_with(gpu, app, cam, size, out, marks, None)
+}
+
+/// [`draw`] with a scale bar in the bottom left corner: its length in
+/// world units and the world units a pixel spans.
+pub(super) fn draw_with(
+    gpu: &Gpu,
+    app: &mut App,
+    cam: &Camera,
+    size: [u32; 2],
+    out: &std::path::Path,
+    marks: bool,
+    bar: Option<(f32, f32)>,
 ) -> Result<(u32, u32), agent_proto::RpcError> {
     let cam = *cam;
     if let Some(dir) = out.parent() {
@@ -256,9 +397,27 @@ pub(super) fn draw(
         crate::viewport::mirror::snapshot_labels(&mut rgba, size, &cam, &labels);
         live.snapshot(&mut rgba, size, &cam);
     }
+    if let Some((len, per_px)) = bar {
+        draw_bar(&mut rgba, texture.width(), texture.height(), (len / per_px).round() as u32);
+    }
     crate::headless::write_png(out, &rgba, texture.width(), texture.height())
         .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
     Ok((texture.width(), texture.height()))
+}
+
+/// A scale bar `length` pixels long, 6 high, white with a black edge, 16
+/// pixels in from the bottom left of a `width` by `height` RGBA picture.
+fn draw_bar(rgba: &mut [u8], width: u32, height: u32, length: u32) {
+    let (x0, y1) = (16u32, height.saturating_sub(16));
+    let y0 = y1.saturating_sub(6);
+    for y in y0.saturating_sub(1)..(y1 + 1).min(height) {
+        for x in x0.saturating_sub(1)..(x0 + length + 1).min(width) {
+            let inside = (y0..y1).contains(&y) && (x0..x0 + length).contains(&x);
+            let v = if inside { 255 } else { 0 };
+            let i = ((y * width + x) * 4) as usize;
+            rgba[i..i + 4].copy_from_slice(&[v, v, v, 255]);
+        }
+    }
 }
 
 /// `view.lighting`: the viewport's Lighting mode, set by `mode` (an id

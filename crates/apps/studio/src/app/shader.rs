@@ -564,6 +564,8 @@ pub struct Picture {
     pub width: u32,
     pub height: u32,
     pub passes: PreviewPasses,
+    /// The base map's size in texels, when it decodes.
+    pub base_texels: Option<[u32; 2]>,
 }
 
 impl App {
@@ -614,9 +616,20 @@ impl App {
         shape: Shape,
         time: f64,
     ) -> Result<MaterialPreview, String> {
+        self.shader_preview_rigged(shader, shape, time, None)
+    }
+
+    /// [`Self::shader_preview`] on a rig (`shader.preview {rig}`).
+    pub fn shader_preview_rigged(
+        &self,
+        shader: TagId,
+        shape: Shape,
+        time: f64,
+        rig: Option<preview::Rig>,
+    ) -> Result<MaterialPreview, String> {
         let mut map = self.open_shown_map_edited()?;
         let mut files = self.shown_raw_files()?;
-        preview::material_at(&mut map, &mut files, shader, shape, time)
+        preview::material_rigged(&mut map, &mut files, shader, shape, time, rig)
     }
 
     /// `shader` drawn on `shape` into a `size` picture on `device`: the
@@ -629,8 +642,9 @@ impl App {
         shape: Shape,
         size: [u32; 2],
         time: f64,
+        rig: Option<preview::Rig>,
     ) -> Result<Picture, String> {
-        let p = self.shader_preview(read.tag, shape, time)?;
+        let p = self.shader_preview_rigged(read.tag, shape, time, rig)?;
         let texture = preview::render_material(device, queue, &p, size, BACKGROUND);
         let rgba = crate::headless::read_texture(device, queue, &texture)
             .map_err(|e| format!("{e:#}"))?;
@@ -639,6 +653,7 @@ impl App {
             width: texture.width(),
             height: texture.height(),
             passes: PreviewPasses::of(read, &preview::material_draws(&p)),
+            base_texels: p.base_texels,
         })
     }
 }

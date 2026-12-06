@@ -139,6 +139,7 @@ impl Pose {
                 near: PICTURE_NEAR,
                 far: PICTURE_FAR,
             }),
+            ortho: None,
         }
     }
 }

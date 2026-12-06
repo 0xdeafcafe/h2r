@@ -334,9 +334,14 @@ pub struct ScriptReport {
     /// Distinct source sounds installed for the scripts.
     pub sounds: usize,
     pub missing_calls: usize,
+    /// Halo 2 builtin indices the compiled scripts call, with their call
+    /// counts: what the runtime must have a body for.
+    pub builtin_calls: std::collections::BTreeMap<u16, usize>,
     /// Missing builtin calls and external globals, with their authored definition.
     pub missing_builtins: Vec<crate::scripts::compile::Unresolved>,
     pub missing_globals: Vec<crate::scripts::compile::Unresolved>,
+    /// Stores into engine globals Halo 2 lacks, dropped.
+    pub dropped_stores: Vec<crate::scripts::compile::Unresolved>,
     /// Calls stubbed because a cutscene flag, camera point, title or device
     /// group they name does not resolve (`crate::scripts::compile::INDEXED`).
     pub unindexed: Vec<String>,
@@ -412,7 +417,11 @@ impl std::fmt::Display for ScenarioReport {
                 s.references
             )?;
             writeln!(f, "    unresolved samples: {:?}", s.samples)?;
-            for (label, uses) in [("builtin", &s.missing_builtins), ("global", &s.missing_globals)] {
+            for (label, uses) in [
+                ("builtin", &s.missing_builtins),
+                ("global", &s.missing_globals),
+                ("global store (dropped)", &s.dropped_stores),
+            ] {
                 let sites: std::collections::BTreeSet<_> = uses.iter()
                     .map(|u| (u.definition.as_str(), u.name.as_str()))
                     .collect();
@@ -2033,7 +2042,12 @@ fn install_scripts(
         )
         .into());
     }
+    let mut builtin_calls = std::collections::BTreeMap::new();
+    for n in c.nodes.iter().filter(|n| n.live() && !n.atom() && !n.script_call()) {
+        *builtin_calls.entry(n.opcode()).or_default() += 1;
+    }
     Ok(ScriptReport {
+        builtin_calls,
         scripts: c.scripts.len(),
         globals: c.globals.len(),
         nodes: c.nodes.len(),
@@ -2045,6 +2059,7 @@ fn install_scripts(
         missing_calls: c.missing.len(),
         missing_builtins: c.missing,
         missing_globals: c.missing_globals,
+        dropped_stores: c.dropped_stores,
         unindexed: c
             .unindexed
             .iter()

@@ -38,6 +38,9 @@
 mod ai;
 mod animation;
 mod builtins;
+/// Whether the guest evaluates a builtin's evaluator (hooked, or bound by a
+/// feature outside the retail range); a converted level's checks use it.
+pub use builtins::runs_in_guest;
 pub mod calls;
 mod delete;
 mod host;

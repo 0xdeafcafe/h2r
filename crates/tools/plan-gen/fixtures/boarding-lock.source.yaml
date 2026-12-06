@@ -1,0 +1,19 @@
+# Sketch: cargo lane with staggered cover, a low service way and an overlook.
+# Geometry study. Spawn placement, low-clearance validation and lighting are separate passes.
+map: boarding-lock
+base: coagulation
+grid: 16
+materials: {floor: starter/human_floor, wall: starter/human_wall, trim: starter/human_trim}
+brushes:
+  - {id: deck, shape: floor_plate, size: [2000, 1300, 50], at: [-10, -6.5, -0.5]}
+  - {id: north-bulkhead, shape: wall, size: [2000, 40, 260], at: [-10, 6.1, 0]}
+  - {id: south-bulkhead, shape: wall, size: [2000, 40, 260], at: [-10, -6.5, 0]}
+  - {id: cargo-cover-a, shape: block, size: [220, 100, 90], at: [-4.6, -1.6, 0], faces: {wall: starter/human_metal}}
+  - {id: cargo-cover-b, shape: block, size: [220, 100, 90], at: [2.4, 0.6, 0], faces: {wall: starter/covenant_metal}}
+  - {id: service-wall, shape: wall, size: [700, 40, 64], at: [-3.5, 3.8, 0], group: service-way}
+  - {id: service-roof, shape: floor_plate, size: [700, 230, 30], at: [-3.5, 3.8, 0.64], group: service-way, faces: {floor: starter/covenant_panel}}
+  - {id: overlook, shape: block, size: [500, 200, 125], at: [-2.5, -5.8, 0], group: overlook}
+  - {id: west-ramp, shape: ramp, size: [400, 200, 125], at: [-6.5, -5.8, 0], group: overlook}
+  - {id: east-ramp, shape: ramp, size: [400, 200, 125], at: [2.5, -5.8, 0], yaw: 180, group: overlook}
+  - {id: human-entrance, shape: wall, size: [45, 230, 205], at: [-8.2, -2.4, 0], faces: {wall: starter/human_metal}}
+  - {id: covenant-entrance, shape: wall, size: [45, 230, 205], at: [7.75, 0.1, 0], faces: {wall: starter/covenant_wall, trim: starter/covenant_trim}}

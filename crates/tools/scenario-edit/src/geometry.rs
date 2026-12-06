@@ -1002,6 +1002,20 @@ pub struct Camera {
     /// included; whoever sets it keeps the orbit fields near it, so
     /// clearing it does not jump.
     pub exact: Option<Exact>,
+    /// While set, the view is orthographic: `fov_y` and the distance no
+    /// longer scale the picture, `span` does.
+    pub ortho: Option<Ortho>,
+}
+
+/// An orthographic projection (`view.snapshot {projection: "ortho"}`): the
+/// picture is `span` world units across and a pixel is `span / width`
+/// units wide at every depth. `near` and `far` are the clip planes, in
+/// world units from the eye along the view.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ortho {
+    pub span: f32,
+    pub near: f32,
+    pub far: f32,
 }
 impl Default for Camera {
     fn default() -> Self {
@@ -1012,6 +1026,7 @@ impl Default for Camera {
             distance: 30.0,
             fov_y: 60f32.to_radians(),
             exact: None,
+            ortho: None,
         }
     }
 }
@@ -1113,6 +1128,9 @@ impl Camera {
         if let Some(exact) = &self.exact {
             return (exact.near, exact.far);
         }
+        if let Some(o) = &self.ortho {
+            return (o.near, o.far);
+        }
         (
             (self.distance * 0.01).max(0.05),
             self.distance * 4.0 + 2000.0,
@@ -1132,6 +1150,16 @@ impl Camera {
     /// Column-major perspective projection for wgpu clip space (depth 0..1).
     pub fn proj(&self, aspect: f32) -> Mat4 {
         let (n, fa) = self.near_far();
+        if let Some(o) = &self.ortho {
+            let w = o.span.max(1e-6);
+            let h = w / aspect.max(1e-3);
+            return [
+                [2.0 / w, 0.0, 0.0, 0.0],
+                [0.0, 2.0 / h, 0.0, 0.0],
+                [0.0, 0.0, 1.0 / (n - fa), 0.0],
+                [0.0, 0.0, n / (n - fa), 1.0],
+            ];
+        }
         let t = 1.0 / (self.fov_y * 0.5).tan();
         [
             [t / aspect.max(1e-3), 0.0, 0.0, 0.0],
@@ -1164,6 +1192,14 @@ impl Camera {
     /// The ray through a viewport point given in 0..1 (x right, y down).
     pub fn ray(&self, u: f32, v: f32, aspect: f32) -> Ray {
         let [f, r, up] = self.basis();
+        if let Some(o) = &self.ortho {
+            let x = (2.0 * u - 1.0) * o.span * 0.5;
+            let y = (1.0 - 2.0 * v) * o.span * 0.5 / aspect.max(1e-3);
+            return Ray {
+                origin: add(self.eye(), add(scale(r, x), scale(up, y))),
+                dir: f,
+            };
+        }
         let t = (self.fov_y * 0.5).tan();
         let x = (2.0 * u - 1.0) * t * aspect;
         let y = (1.0 - 2.0 * v) * t;

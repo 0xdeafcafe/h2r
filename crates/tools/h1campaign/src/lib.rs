@@ -203,6 +203,7 @@ impl std::fmt::Display for Report {
 struct Assembled {
     level: String,
     set: TagSet,
+    report: Report,
 }
 
 /// The level's tags in a set: every BSP, the objects, the AI and the
@@ -312,7 +313,7 @@ fn assemble<R: Read + Seek>(h1: &H1Map, base: &mut Map<R>, opts: &Options) -> Re
             .map_err(|e| invalid(format!("installing level text: {e}")))?;
     }
 
-    Ok(Assembled { level, set })
+    Ok(Assembled { level, set, report })
 }
 
 /// The level's own tags as a set for the tag store
@@ -323,6 +324,17 @@ pub fn convert_set<R: Read + Seek>(
     base: &mut Map<R>,
     opts: &Options,
 ) -> Result<h1convert::level::LevelSet> {
+    Ok(convert_set_reported(h1, base, opts)?.0)
+}
+
+/// [`convert_set`] with what the conversion wrote and left out, layer by
+/// layer: the scripts' missing builtins, globals and hooks left `none`,
+/// the AI's squads, zones and orders.
+pub fn convert_set_reported<R: Read + Seek>(
+    h1: &H1Map,
+    base: &mut Map<R>,
+    opts: &Options,
+) -> Result<(h1convert::level::LevelSet, Report)> {
     let a = assemble(h1, base, opts)?;
     let from_level = h1convert::scratch::changed(base, &a.set);
     let scenario = h1
@@ -331,11 +343,12 @@ pub fn convert_set<R: Read + Seek>(
         .find(|t| t.group == h1map::Group::new(b"scnr"))
         .map(|t| t.name.to_ascii_lowercase())
         .ok_or_else(|| invalid(format!("{}: the map holds no scenario", a.level)))?;
-    Ok(h1convert::level::LevelSet {
+    let set = h1convert::level::LevelSet {
         set: a.set,
         from_level,
         scenario,
-    })
+    };
+    Ok((set, a.report))
 }
 
 /// Whether `p` stands on one of `pf`'s sectors: inside a sector's outline
