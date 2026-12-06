@@ -373,6 +373,9 @@ pub struct ArmIk {
     /// The wrist of a free (gunless) hand from the controller's grip, in the
     /// controller's frame.
     pub wrist_from_grip: [f32; 3],
+    /// A free hand's turn at its controller, degrees about the hand's
+    /// forward, left and up (the left hand's; the right mirrors it).
+    pub free_hand_turn_deg: [f32; 3],
     /// The share of the retail weapon's own motion (recoil, melee, switch) laid onto the tracked gun.
     pub gun_layer: f32,
     /// The share of the retail off hand's own motion (grenade throw, melee) laid onto a free hand.
@@ -452,6 +455,7 @@ impl Default for ArmIk {
             two_hand_span: 0.18,
             fore_grip_reach: 0.06,
             wrist_from_grip: [-0.025, 0.0, 0.0],
+            free_hand_turn_deg: [0.0, 0.0, 0.0],
             gun_layer: 0.6,
             hand_layer: 1.0,
             layer_settle_s: 0.6,
