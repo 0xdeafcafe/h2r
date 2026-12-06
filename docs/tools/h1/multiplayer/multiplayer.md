@@ -45,7 +45,7 @@ geometry (lightmaps, materials, compressed vertices, triangles).
 
 ## Collision (**Built**)
 
-`h1convert::collision::convert` turns the Halo 1 structure collision BSP into Halo 2's (`tags::collision::Bsp`). Planes and vertices are copied bit for bit and every index re-encoded; an index that doesn't fit, a surface ring over 64 edges or a 3D tree deeper than 256 nodes is refused by name (`collision::check_bounds`). Each scenery placement there from the start whose object has a collision model is merged into the level's BSP (`h1convert::scenery_collision`), and the structure's MOPP is built over the result (`structure_mopp`).
+`h1convert::collision::convert` turns the Halo 1 structure collision BSP into Halo 2's (`tags::collision::Bsp`). Planes and vertices are copied bit for bit and every index re-encoded; an index that doesn't fit, a surface ring over 64 edges, a 3D tree deeper than 128 nodes or a 3D node with two parents is refused by name (`collision::check_bounds`). Each scenery placement there from the start whose object has a collision model is merged into the level's BSP (`h1convert::scenery_collision`): each level leaf the piece's solid reaches gets its own copy of the piece's tree cut to that leaf's cell, so the level stays a tree. The structure's MOPP is built over the result (`structure_mopp`).
 
 Halo 2's `sbsp+0x14` layout, the round-trip proof, the merge (moving a BSP, gate boxes, room, limits) and its tests: [reference](notes/2026-12-05-multiplayer-reference.md#collision-built).
 

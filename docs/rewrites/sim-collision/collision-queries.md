@@ -200,6 +200,14 @@ plane-tree walk `0x1de220` as a stand-in.
   eax = any of result +0, +0x404, +0x808 > 0
 ```
 
+The plane record (`+0x1c + 4 * count`) has no bound check, and the
+context is the `0x228` bytes of `0x1dde10`'s frame: entry 128 lands on
+`+0x21c` (axis, side, stop byte), entry 131 on `0x1dde10`'s return
+address. So a BSP must keep every path to 128 nodes or fewer. The walk
+also keeps no record of where it has been: a node with two parents is
+walked, with its leaves' references, once per path. Converted BSPs are
+held to both (`h1convert::collision::check_bounds`).
+
 The walk reads a leaf's first 2D reference with `bsp::Leaf::first()`:
 the `u16` at `+2` and bits 16 to 22 from the flags byte's bits 1 to 7
 ([collision.md](../../formats/tags/collision.md#bsp-element-0x44-bytes), "Wide leaves"). Retail
