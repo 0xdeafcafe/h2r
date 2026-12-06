@@ -11,7 +11,7 @@
 /extracted
 /out
 # Your own disc lives here; `h2` picks it up automatically.
-/disc/
+/disc
 /.tools/
 /.claude/worktrees/
 /web/node_modules

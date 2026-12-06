@@ -4,7 +4,7 @@
 //! `0x0016e1b0`, the triangle test `0x0011e800` and its axis pick
 //! `0x00120850`.
 use super::model_hit::model_hit;
-use super::{Collide, NONE, Run, push_args, ret};
+use super::{Collide, NONE, Run, push_args, ret, trace};
 use crate::sim_native::Memory;
 use runtime::GuestFault;
 use x87::abi::unary_op;
@@ -62,10 +62,13 @@ pub fn ray<M: Memory, J: Collide<M>>(
     let query = entry.wrapping_sub(0x8c);
     loop {
         push_args(r, query, ret::QUERY, &[flags, start, delta, object, NONE, record])?;
-        if !r.j.query(&mut *r.g, query)? {
+        let hit_any = r.j.query(&mut *r.g, query)?;
+        trace::ray(|t| t.queries.push(trace::Query { hit: hit_any, ..trace::Query::default() }));
+        if !hit_any {
             return Ok(false);
         }
         let other = r.u32(record.wrapping_add(0x40))?;
+        trace::query(|q| q.object = (other != NONE).then_some(other));
         let mut structure = other == NONE;
         if !structure {
             let body = r.body(other)?;
@@ -89,6 +92,7 @@ pub fn ray<M: Memory, J: Collide<M>>(
                     flags = FLAGS_STRUCTURE;
                     r.set_u32(flags_at, flags)?;
                     structure = r.j.query(&mut *r.g, query)?;
+                    trace::ray(|t| t.queries.push(trace::Query { hit: structure, ..trace::Query::default() }));
                 }
             }
         }
@@ -189,6 +193,22 @@ pub(super) fn structure_hit<M: Memory, J: Collide<M>>(
     let runs = r.u32(at(0x18))?;
     let section = r.u32(at(0x14))?;
     r.set_u32(hit.wrapping_add(0x18), 0)?;
+    let (cluster, count) = if runs == 0 {
+        (-1, 0)
+    } else {
+        (r.i16(runs).map_or(-1, |c| c as i32), r.i16(runs.wrapping_add(2)).map_or(0, |c| c as i32))
+    };
+    trace::query(|q| {
+        q.structure = Some(trace::StructureHit {
+            kind,
+            leaf: run,
+            plane: surface,
+            cluster,
+            count,
+            section: section != 0,
+            ..trace::StructureHit::default()
+        })
+    });
     if section == 0 {
         return Ok(false);
     }
@@ -213,7 +233,15 @@ pub(super) fn structure_hit<M: Memory, J: Collide<M>>(
                 r.u32(definition.wrapping_add(0x74))?
             };
             let first = u32::from(r.u16(entry8)?);
-            if r.i16(surfaces.wrapping_add(reference.wrapping_mul(8)))? == surface && corners(r, f, section, first)? {
+            let on_plane = r.i16(surfaces.wrapping_add(reference.wrapping_mul(8)))? == surface;
+            if on_plane {
+                trace::query(|q| {
+                    if let Some(s) = q.structure.as_mut() {
+                        s.plane_matches += 1;
+                    }
+                });
+            }
+            if on_plane && corners(r, f, section, first)? {
                 let q = r.vec3(at(0x38))?;
                 let v = [r.vec3(at(0x44))?, r.vec3(at(0x50))?, r.vec3(at(0x5c))?];
                 if let Some((towards_v1, towards_v2)) = inside(r, q, v)? {
@@ -223,6 +251,11 @@ pub(super) fn structure_hit<M: Memory, J: Collide<M>>(
                     r.set_u32(hit.wrapping_add(0x24), offset)?;
                     let word = u32::from(r.u16(entry8.wrapping_add(2))?);
                     r.set_u32(hit.wrapping_add(0x28), word)?;
+                    trace::query(|q| {
+                        if let Some(s) = q.structure.as_mut() {
+                            s.triangle = Some(word);
+                        }
+                    });
                     let part = r.u32(at(0x34))?;
                     r.set_u32(hit.wrapping_add(0x20), part)?;
                     let zero = r.u32(at(0x30))?;

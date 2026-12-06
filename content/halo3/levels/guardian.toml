@@ -8,8 +8,9 @@
 # does. It must be extracted into the store (`h2 tags extract`).
 base = "beavercreek"
 
-# Halo 2 fog, authored: Halo 3's atmosphere (`skya` levels\multi\guardian\sky\guardian,
-# its sky_atm_parameters) is not converted. The scenario's atmosphere element
+# Halo 2 fog, authored: Halo 3's atmosphere (`skya` levels\multi\guardian\sky\guardian)
+# reaches no surface of Guardian (its clusters and sky materials name none;
+# docs/tools/h3/objects.md, "The sky's atmosphere"). The scenario's atmosphere element
 # 0 holds it, and every cluster of the level names that element (cluster
 # +0x6f), so it is the fog of the whole level: a pale, cool haze over the
 # jungle that starts past the level's middle and closes off the far skyline.
