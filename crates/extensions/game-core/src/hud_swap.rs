@@ -166,10 +166,17 @@ pub fn apply(
 ) -> Result<usize, MemFault> {
     let mut changed = 0;
     for s in swaps {
-        let (from, to) = match style {
-            HudStyle::Halo1 => (s.halo2, s.halo1),
-            HudStyle::Halo2 => (s.halo1, s.halo2),
+        // The style's HUD, if the owner has one: a Halo 1 map has no Halo 3
+        // HUD, and a Halo 3 level no Halo 1 one.
+        let to = match style {
+            HudStyle::Halo1 => s.halo1,
+            HudStyle::Halo2 => s.halo2,
+            HudStyle::Halo3 => match s.halo3 {
+                Some(d) => d,
+                None => continue,
+            },
         };
+        let ours: Vec<u32> = [s.halo1, s.halo2].into_iter().chain(s.halo3).collect();
         if tag_get_checked(&*m, DatumHandle(to), GroupTag(NHDT))?.is_none() {
             continue;
         }
@@ -193,7 +200,8 @@ pub fn apply(
             _ => continue,
         };
         for at in datums {
-            if m.u32(at)? == from {
+            let now = m.u32(at)?;
+            if now != to && ours.contains(&now) {
                 m.set_u32(at, to)?;
                 changed += 1;
             }

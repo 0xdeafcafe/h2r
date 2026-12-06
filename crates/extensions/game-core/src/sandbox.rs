@@ -75,6 +75,8 @@ pub struct Built {
     pub halo1_health: bool,
     /// Its `hud` is Halo 1's.
     pub halo1_hud: bool,
+    /// Its `hud` is Halo 3's (docs/tools/h3/hud.md).
+    pub halo3_hud: bool,
 }
 
 /// Records that the level `name` (the map's name, any case) is served from
@@ -163,6 +165,7 @@ mod tests {
             sandbox: "halo1".into(),
             halo1_health: true,
             halo1_hud: true,
+            halo3_hud: false,
         };
         record("BloodGulch", Some(b.clone()));
         assert_eq!(loaded("bloodgulch"), Some(b));

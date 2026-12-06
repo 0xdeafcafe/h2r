@@ -10,9 +10,9 @@ fn fourcc(s: &str) -> FourCc {
 }
 
 /// The groups slices 2 and 9 define, and the camera's exposure.
-const GROUPS: [&str; 23] = [
+const GROUPS: [&str; 25] = [
     "bitm", "sbsp", "sLdT", "scnr", "mode", "rmsh", "rmtr", "rmd ", "rmhg", "rmt2", "rmdf", "rmop", "pixl", "vtsh", "skya",
-    "coll", "phmo", "scen", "lsnd", "snd!", "ugh!", "snde", "cfxs",
+    "coll", "phmo", "scen", "lsnd", "snd!", "ugh!", "snde", "cfxs", "chdt", "chgd",
 ];
 
 struct Mem {
@@ -297,4 +297,57 @@ fn disc_guardian_scenario_and_structure_say_what_a_multiplayer_map_has() {
     let sbsp = m.read_typed(m.singleton(fourcc("sbsp")).unwrap()).unwrap();
     assert!(!sbsp.root.block("clusters").unwrap().is_empty());
     assert!(!sbsp.root.block("render_geometry_meshes").unwrap().is_empty());
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardian_hud_tags_say_what_the_hud_is_made_of() {
+    let Some(img) = image() else { return };
+    let mut m = disc::open_map(img, "maps/guardian.map").unwrap();
+    // 53 chud definitions and the one globals tag.
+    let huds = m.tags_of_group(fourcc("chdt"));
+    assert_eq!(huds.len(), 53);
+    assert_eq!(m.tags_of_group(fourcc("chgd")).len(), 1);
+    let (mut collections, mut bitmaps, mut texts) = (0, 0, 0);
+    for id in huds {
+        let t = m.read_typed(id).unwrap();
+        for c in t.root.block("widget_collections").unwrap() {
+            collections += 1;
+            bitmaps += c.block("bitmap_widgets").unwrap().len();
+            texts += c.block("text_widgets").unwrap().len();
+        }
+    }
+    assert_eq!((collections, bitmaps, texts), (255, 658, 170));
+    // The player's: 22 collections, the shield meter second, its meter widget on the shield.
+    let spartan = m.find_tag("ui\\chud\\spartan", fourcc("chdt")).unwrap();
+    let t = m.read_typed(spartan).unwrap();
+    let cs = t.root.block("widget_collections").unwrap();
+    assert_eq!(cs.len(), 22);
+    assert_eq!(m.string_id(cs[1].int("artist_name").unwrap() as u32), Some("shield_meter"));
+    assert_eq!(cs[1].enum_name("scripting_class"), Some("shield"));
+    let meter = &cs[1].block("bitmap_widgets").unwrap()[2];
+    assert_eq!(m.string_id(meter.int("artist_name").unwrap() as u32), Some("meter"));
+    let render = &meter.block("render_data").unwrap()[0];
+    assert_eq!(render.enum_name("shader_type"), Some("meter_shield"));
+    assert_eq!(render.enum_name("external_input_a"), Some("shield_amount"));
+    let r = meter.tag_ref("bitmap").unwrap();
+    assert_eq!(m.tag_name(r.datum), Some("ui\\chud\\bitmaps\\shield_meter"));
+    assert_eq!(m.tag_group(r.datum).unwrap(), fourcc("bitm"));
+    // The assault rifle's ammo panel: a top-right collection with a meter, two sprites, two counts.
+    let ar = m.find_tag("ui\\chud\\assault_rifle", fourcc("chdt")).unwrap();
+    let t = m.read_typed(ar).unwrap();
+    assert_eq!(t.root.int("low_ammo_loaded_threshold"), Some(8));
+    let panel = &t.root.block("widget_collections").unwrap()[4];
+    assert_eq!(panel.block("bitmap_widgets").unwrap().len(), 3);
+    assert_eq!(panel.block("text_widgets").unwrap().len(), 2);
+    let place = &panel.block("placement_data").unwrap()[0];
+    assert_eq!(place.enum_name("anchor_type"), Some("top_right"));
+    assert_eq!(place.floats("origin_offset"), Some(&[12.0, -8.0][..]));
+    // The globals: three colour sets, 25 chud shaders, 35 training entries.
+    let g = m.read_typed(m.singleton(fourcc("chgd")).unwrap()).unwrap();
+    assert_eq!(g.root.block("hud_globals").unwrap().len(), 3);
+    assert_eq!(g.root.block("shaders").unwrap().len(), 25);
+    assert_eq!(g.root.block("player_training_data").unwrap().len(), 35);
+    let curve = &g.root.block("hud_globals").unwrap()[0].block("curvature_infos").unwrap()[0];
+    assert_eq!((curve.int("virtual_width"), curve.int("virtual_height")), (Some(1280), Some(720)));
 }
