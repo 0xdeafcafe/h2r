@@ -32,11 +32,13 @@ pub mod scenario;
 mod squad_roster;
 pub mod structure;
 
+use std::collections::HashMap;
 use std::io::{Read, Seek};
 
 use h1_map::H1Map;
 use h1_map::phase;
 use map::Map;
+use tags::repo::TagKey;
 
 use map::build::{TagPayload, TagSet};
 
@@ -204,6 +206,9 @@ struct Assembled {
     level: String,
     set: TagSet,
     report: Report,
+    /// The rows of each `unic` the level's text made, by its key in `set`:
+    /// its payload in the store ([`h1convert::level::LevelSet::payloads`]).
+    payloads: HashMap<TagKey, Vec<u8>>,
 }
 
 /// The level's tags in a set: every BSP, the objects, the AI and the
@@ -308,12 +313,21 @@ fn assemble<R: Read + Seek>(h1: &H1Map, base: &mut Map<R>, opts: &Options) -> Re
     })?;
 
     level_text.write_object_prompts(&mut set);
+    let payloads: HashMap<_, _> = level_text
+        .unic_payloads()
+        .map(|(path, rows)| (TagKey::new(map::FourCC(*b"unic"), path), rows))
+        .collect();
     if locales.len() != base_rows {
         locales.install_pinned(&mut set)
             .map_err(|e| invalid(format!("installing level text: {e}")))?;
     }
 
-    Ok(Assembled { level, set, report })
+    Ok(Assembled {
+        level,
+        set,
+        report,
+        payloads,
+    })
 }
 
 /// The level's own tags as a set for the tag store
@@ -347,6 +361,7 @@ pub fn convert_set_reported<R: Read + Seek>(
         set: a.set,
         from_level,
         scenario,
+        payloads: a.payloads,
     };
     Ok((set, a.report))
 }

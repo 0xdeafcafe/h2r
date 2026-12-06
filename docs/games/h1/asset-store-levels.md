@@ -52,7 +52,7 @@ on the scenario's key (`Store::record_error`, `Store::refuse_level`).
 | Case | Result |
 |---|---|
 | a tag whose key the disc holds, met in a CE map | not converted; the report counts it |
-| a `bitm` or `unic` no asset step gave (lightmap pages, the level's text) | put with the level (`level_made`) |
+| a `bitm` or `unic` no asset step gave (lightmap pages, the level's text) | put with the level (`level_made`); each `unic` of the level's text (`halo1\h1\<path>`) carries its rows as its payload (`LevelSet::payloads`), and a level `snd!`, `unic` or `sky ` without its payload is a named error at the import (`h1store::PAYLOAD_GROUPS`, `h1convert::level::to_loose`) |
 | such a tag this level's earlier import put (only this map's files under the key) | put again, so a converter change reaches it; one this source's asset or object step gave, or another map put, is that step's and stays (`level_held`) |
 | the `char` its actors become, and the `bipd` an actor variant with its own colours names (keyed by the `actv` path, `Converter::actor_biped`); an `effe` or `jpt!` only its scripts name | put with the level |
 | the `hmt ` pickup text, the `itmc` and `vehc` collections its spawns name (Halo 1 has no tag they convert from) | put with the level |
