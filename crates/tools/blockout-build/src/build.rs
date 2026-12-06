@@ -111,7 +111,9 @@ fn texture_coordinates(p: [f32; 3], n: [f32; 3]) -> [f32; 2] {
 
 /// The material of a face of brush `b` looking along `n`: the brush's own
 /// by role, else the level's, the ceiling then following the wall, else dev.
-fn material_name(doc: &Document, b: &Brush, role: &str) -> String {
+/// The look flow compares it before and after a patch
+/// (docs/apps/studio/concepts.md, "Flow 3").
+pub fn material_name(doc: &Document, b: &Brush, role: &str) -> String {
     let by = |m: &BTreeMap<String, String>, r: &str| m.get(r).cloned();
     by(&b.faces, role)
         .or_else(|| by(&doc.materials, role))

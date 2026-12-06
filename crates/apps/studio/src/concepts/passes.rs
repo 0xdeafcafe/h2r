@@ -161,6 +161,10 @@ pub struct Passes {
     pub clay: Vec<u8>,
     /// One ID a pixel, rows top first.
     pub ids: Vec<u32>,
+    /// The face drawn at each pixel: its index in the build's faces plus
+    /// one, `0` the background. The look flow's face ordinals
+    /// (docs/apps/studio/concepts.md, "Flow 3", "Scope a change").
+    pub faces: Vec<u32>,
     /// Each ID drawn, by ID.
     pub legend: Vec<Legend>,
 }
@@ -227,11 +231,12 @@ struct Target<'a> {
     far: f32,
     depth: &'a mut [f32],
     ids: &'a mut [u32],
+    faces: &'a mut [u32],
     clay: &'a mut [u8],
 }
 
 /// One screen triangle (x, y, 1/depth), its pixels' centres covered.
-fn triangle(t: &mut Target<'_>, v: [[f32; 3]; 3], id: u32, rgb: [u8; 3]) {
+fn triangle(t: &mut Target<'_>, v: [[f32; 3]; 3], id: u32, face: u32, rgb: [u8; 3]) {
     let area = edge(v[0], v[1], [v[2][0], v[2][1]]);
     if !area.is_finite() || area.abs() < 1e-9 {
         return;
@@ -262,6 +267,7 @@ fn triangle(t: &mut Target<'_>, v: [[f32; 3]; 3], id: u32, rgb: [u8; 3]) {
             }
             t.depth[i] = depth;
             t.ids[i] = id;
+            t.faces[i] = face;
             t.clay[i * 4..i * 4 + 3].copy_from_slice(&rgb);
         }
     }
@@ -275,21 +281,30 @@ fn clay_rgb(role: &str, normal: [f32; 3]) -> [u8; 3] {
     ROLE_RGB[r].map(|c| (c * shade).round().clamp(0.0, 255.0) as u8)
 }
 
-/// Draws both passes of `built` (the build of `doc`) from `eye`. Faces
-/// looking away from the eye are not drawn; the nearer face wins a pixel,
-/// the first drawn a tie.
-pub fn render(doc: &Document, built: &Built, eye: &Eye) -> Passes {
+/// What one raster of the faces came to.
+struct Drawn {
+    ids: Vec<u32>,
+    faces: Vec<u32>,
+    clay: Vec<u8>,
+}
+
+/// Rasterises the faces of `built` that `keep` picks (by index) from `eye`.
+fn draw(built: &Built, eye: &Eye, keep: &dyn Fn(usize) -> bool) -> Drawn {
     let (w, h) = (eye.width as usize, eye.height as usize);
     let mut depth = vec![f32::INFINITY; w * h];
     let mut ids = vec![BACKGROUND; w * h];
+    let mut faces = vec![0u32; w * h];
     let mut clay: Vec<u8> = (0..w * h)
         .flat_map(|_| [BACKGROUND_RGB[0], BACKGROUND_RGB[1], BACKGROUND_RGB[2], 255])
         .collect();
     let basis = eye.basis();
     let focal = eye.focal();
     let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
-    let mut target = Target { w, h, far: eye.far, depth: &mut depth, ids: &mut ids, clay: &mut clay };
-    for (face, owner) in built.brushed.mesh.faces.iter().zip(&built.owners) {
+    let mut target = Target { w, h, far: eye.far, depth: &mut depth, ids: &mut ids, faces: &mut faces, clay: &mut clay };
+    for (index, (face, owner)) in built.brushed.mesh.faces.iter().zip(&built.owners).enumerate() {
+        if !keep(index) {
+            continue;
+        }
         let Some(&first) = face.points.first() else { continue };
         if dot(face.normal, sub(eye.eye, first)) <= 0.0 {
             continue;
@@ -310,9 +325,17 @@ pub fn render(doc: &Document, built: &Built, eye: &Eye) -> Passes {
             // screen: order each triangle so its area is positive.
             let (a, b, c) = (screen[0], screen[i], screen[i + 1]);
             let tri = if edge(a, b, [c[0], c[1]]) >= 0.0 { [a, b, c] } else { [a, c, b] };
-            triangle(&mut target, tri, id, rgb);
+            triangle(&mut target, tri, id, index as u32 + 1, rgb);
         }
     }
+    Drawn { ids, faces, clay }
+}
+
+/// Draws both passes of `built` (the build of `doc`) from `eye`. Faces
+/// looking away from the eye are not drawn; the nearer face wins a pixel,
+/// the first drawn a tie.
+pub fn render(doc: &Document, built: &Built, eye: &Eye) -> Passes {
+    let Drawn { ids, faces, clay } = draw(built, eye, &|_| true);
     let mut counts: std::collections::BTreeMap<u32, u64> = std::collections::BTreeMap::new();
     for &id in &ids {
         if id != BACKGROUND {
@@ -331,7 +354,15 @@ pub fn render(doc: &Document, built: &Built, eye: &Eye) -> Passes {
             }
         })
         .collect();
-    Passes { width: eye.width, height: eye.height, clay, ids, legend }
+    Passes { width: eye.width, height: eye.height, clay, ids, faces, legend }
+}
+
+/// The pixels the faces `keep` picks would cover from `eye` with no other
+/// face drawn: what a region would show unoccluded (the look flow's
+/// occlusion check, docs/apps/studio/concepts.md, "Flow 3", "Qualify each
+/// region").
+pub fn unoccluded(built: &Built, eye: &Eye, keep: &dyn Fn(usize) -> bool) -> u64 {
+    draw(built, eye, keep).ids.iter().filter(|&&i| i != BACKGROUND).count() as u64
 }
 
 /// The edit mask sent with the clay pass: the whole picture editable
