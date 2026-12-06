@@ -73,7 +73,7 @@ fn compare(
     let (mut gc, mut gm) = (ir_cpu(c), m.clone());
     oracle.run(&mut gc, &mut gm, entry);
     let (got, nm) = run_port(oracle, c, m, case, entry, sites, body);
-    assert_eq!(got, gc, "{case}: CPU");
+    assert_eq!(unrecorded(got), unrecorded(gc), "{case}: CPU");
     for p in nm.touched(&gm, c.esp, (0, 0)) {
         assert_eq!(nm.get(p), gm.get(p), "{case}: byte at {p:#x}");
     }

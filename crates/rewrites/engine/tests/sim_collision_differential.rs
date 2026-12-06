@@ -262,6 +262,15 @@ fn ir_cpu(c: &CpuAbi) -> Cpu {
     }
 }
 
+/// `c` without the x87 last-instruction record (opcode, instruction and
+/// data pointers, selectors). Only fnstenv/fnsave read it, which no ported
+/// entry or its callers run, and a Rust body leaves it as it found it.
+fn unrecorded(mut c: Cpu) -> Cpu {
+    (c.x87.opcode, c.x87.instruction_pointer, c.x87.data_pointer) = (0, 0, 0);
+    (c.x87.instruction_selector, c.x87.data_selector) = (0, 0);
+    c
+}
+
 /// The x87 status bits outside the declared clobbers: the exception
 /// flags, ES and TOP (not C0..C3).
 const STATUS_KEPT: u32 = 0xb8ff;
@@ -503,7 +512,7 @@ fn check(
     };
     let compare = |label: &str, got: &Cpu, nm: &Ram<'_>, (gc, gm): &(Cpu, Ram<'_>)| {
         if e.dead == (0, 0) {
-            assert_eq!(got, gc, "{case} {label}: CPU");
+            assert_eq!(unrecorded(got.clone()), unrecorded(gc.clone()), "{case} {label}: CPU");
         } else {
             assert_eq!(visible(e, got), visible(e, gc), "{case} {label}: registers");
             assert_eq!(got.eflags, gc.eflags, "{case} {label}: EFLAGS");

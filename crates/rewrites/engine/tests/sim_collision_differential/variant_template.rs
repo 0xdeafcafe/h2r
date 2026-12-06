@@ -167,7 +167,7 @@ fn variant_template_matches_the_guest() {
                         &|abi, mem, pc| vt::run(abi, mem, pc),
                         &p_list,
                     );
-                    assert_eq!(got, gc, "{case}: CPU");
+                    assert_eq!(unrecorded(got), unrecorded(gc), "{case}: CPU");
                     for p in nm.touched(&gm, c.esp, ENTRY.dead) {
                         assert_eq!(nm.get(p), gm.get(p), "{case}: byte at {p:#x}");
                     }
