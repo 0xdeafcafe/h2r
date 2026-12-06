@@ -117,6 +117,44 @@ pub enum Ask {
     /// The World's Lighting menu or `world.lighting`: the choice, already
     /// held in [`Engine::lighting`]; [`Play::engine_pump`] applies it.
     Lighting(Lighting),
+    /// `clouds.set`: `render.param` on one of the game's `clouds.*`
+    /// parameters, `value` a number or null (the map's item's).
+    Clouds { name: String, value: Value },
+}
+
+/// The prefix of the game's cloud parameters in `render.param`
+/// (docs/rewrites/native-render/post/clouds.md, "Tuning live").
+pub const CLOUDS_PREFIX: &str = "clouds.";
+
+/// The game's cloud parameters of a `render.param` list answer (`params`),
+/// and no others.
+pub fn clouds_of(answer: &Value) -> Vec<Value> {
+    answer["params"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| p["name"].as_str().is_some_and(|n| n.starts_with(CLOUDS_PREFIX)))
+        .cloned()
+        .collect()
+}
+
+/// A cloud field's value in the layer in force (`render.clouds`'s
+/// `in_force`): `wind.x` is `wind[0]`, `sun_tint.g` is `sun_tint[1]`,
+/// `full_res` is 0 or 1.
+pub fn cloud_field(layer: &Value, field: &str) -> Option<f64> {
+    let v = match field.split_once('.') {
+        Some((key, part)) => {
+            let i = match part {
+                "x" | "r" => 0,
+                "y" | "g" => 1,
+                "b" => 2,
+                _ => return None,
+            };
+            &layer[key][i]
+        }
+        None => &layer[field],
+    };
+    v.as_f64().or_else(|| v.as_bool().map(|b| if b { 1.0 } else { 0.0 }))
 }
 
 /// The game's `settings.set`.
@@ -230,6 +268,16 @@ pub struct Engine {
     pub wanted: bool,
     last: Option<Instant>,
     in_flight: bool,
+    /// The game's `clouds.*` parameters as its last `render.param` list
+    /// answered them ([`clouds_of`]).
+    pub clouds: Option<Vec<Value>>,
+    /// The game's last `render.clouds` answer: the layer in force, its
+    /// overrides and its YAML.
+    pub cloud_layer: Option<Value>,
+    /// Set by `clouds.params` (and a `clouds.set`), taken by the next pump:
+    /// the game is asked again for its cloud parameters and layer.
+    pub clouds_wanted: bool,
+    clouds_last: Option<Instant>,
 }
 
 impl Engine {
@@ -277,6 +325,36 @@ impl Engine {
             "note": self.note,
         })
     }
+
+    /// The clouds panel as `clouds.params` answers it: the game's
+    /// `clouds.*` parameters and no others, each with its value in the
+    /// layer in force (the set one, or the map's item's), whether it is
+    /// set here, and what it does; the layer's source and its YAML.
+    pub fn clouds_json(&self, paired: bool, offered: bool) -> Value {
+        let layer = self.cloud_layer.as_ref();
+        let in_force = layer.map(|l| &l["in_force"]);
+        let params: Vec<Value> = self
+            .clouds
+            .iter()
+            .flatten()
+            .map(|p| {
+                let name = p["name"].as_str().unwrap_or_default();
+                let field = name.strip_prefix(CLOUDS_PREFIX).unwrap_or(name);
+                let set = p["set"].as_bool().unwrap_or(false);
+                let value = if set { p["value"].as_f64() } else { in_force.and_then(|l| cloud_field(l, field)) };
+                json!({"name": name, "field": field, "value": value, "set": set, "about": p["about"]})
+            })
+            .collect();
+        json!({
+            "paired": paired,
+            "offered": offered,
+            "params": params,
+            "map": layer.map(|l| l["map"].clone()),
+            "source": layer.map(|l| l["source"].clone()),
+            "yaml": layer.map(|l| l["yaml"].clone()),
+            "note": self.note,
+        })
+    }
 }
 
 impl Play {
@@ -301,8 +379,15 @@ impl Play {
                 Ask::Reset => self.render_pass_reset(),
                 Ask::Mode(name) => self.call(method::RENDER_MODE, json!({"name": name}), Purpose::Engine),
                 Ask::Lighting(choice) => self.send_lighting(app, choice),
+                Ask::Clouds { name, value } => {
+                    self.call(method::RENDER_PARAM, json!({"name": name, "value": value}), Purpose::Engine);
+                    // The layer in force changes with it: read it again.
+                    app.pairing.engine.clouds_last = None;
+                    app.pairing.engine.clouds_wanted = true;
+                }
             }
         }
+        self.clouds_pump(app, now);
         // Each game Studio starts takes the chosen live lighting once.
         if let Some(choice) = app.pairing.engine.lighting
             && self.child.is_some()
@@ -320,6 +405,18 @@ impl Play {
         e.in_flight = true;
         self.call(method::RENDER_PASSES, Value::Null, Purpose::Engine);
         self.call("profile.capture", json!({"ticks": WINDOW_TICKS}), Purpose::Engine);
+    }
+
+    /// The clouds panel's reads, when it was read (`clouds_wanted`) and the
+    /// last read is old: the game's parameters and its layer in force.
+    fn clouds_pump(&mut self, app: &mut App, now: Instant) {
+        let e = &mut app.pairing.engine;
+        if !std::mem::take(&mut e.clouds_wanted) || e.clouds_last.is_some_and(|t| now.duration_since(t) < EVERY) {
+            return;
+        }
+        e.clouds_last = Some(now);
+        self.call(method::RENDER_PARAM, Value::Null, Purpose::Engine);
+        self.call(agent_proto::method::RENDER_CLOUDS, Value::Null, Purpose::Engine);
     }
 
     /// Once a frame under Dynamic lighting: read the tag's sun from each
@@ -372,6 +469,17 @@ impl Play {
                 e.sun.answered(&v);
             }
             (method::RENDER_SUN, Err(why)) => e.note = Some(why.message),
+            (method::RENDER_PARAM, Ok(v)) if v["params"].is_array() => e.clouds = Some(clouds_of(&v)),
+            (method::RENDER_PARAM, Ok(v)) => {
+                // One parameter set: its new state over the list's.
+                if let Some(list) = e.clouds.as_mut()
+                    && let Some(p) = list.iter_mut().find(|p| p["name"] == v["name"])
+                {
+                    *p = v;
+                }
+            }
+            (agent_proto::method::RENDER_CLOUDS, Ok(v)) => e.cloud_layer = Some(v),
+            (method::RENDER_PARAM | agent_proto::method::RENDER_CLOUDS, Err(why)) => e.note = Some(why.message),
             (_, Err(why)) => {
                 e.in_flight = false;
                 e.note = Some(why.message);
@@ -396,6 +504,29 @@ pub mod tests_stub {
         })
     }
 
+    /// A game's `render.param` list: two of its own and three cloud
+    /// parameters, the coverage set.
+    pub fn params() -> Value {
+        json!({"params": [
+            {"name": "sun.yaw", "value": f64::NAN, "default": f64::NAN, "about": "the sun's yaw", "set": false},
+            {"name": "clouds.coverage", "value": 0.8, "default": null, "about": "the share of the sky that is cloud", "set": true},
+            {"name": "tint", "value": 0.5, "default": 0.5, "about": "an override's", "set": false},
+            {"name": "clouds.wind.x", "value": null, "default": null, "about": "the drift along x", "set": false},
+            {"name": "clouds.sun_tint.g", "value": null, "default": null, "about": "the sun's tint, green", "set": false},
+        ]})
+    }
+
+    /// A game's `render.clouds` answer on Delta Halo.
+    pub fn clouds() -> Value {
+        json!({
+            "map": "05a_deltaapproach",
+            "source": "package",
+            "in_force": {"coverage": 0.8, "wind": [4.0, -2.0], "sun_tint": [0.85, 0.75, 0.9], "full_res": false},
+            "overrides": {"coverage": 0.8},
+            "yaml": "coverage: 0.8\n",
+        })
+    }
+
     /// A game's `profile.capture` answer over 30 frames.
     pub fn capture() -> Value {
         let s = |m: f64| json!({"mean": m, "p50": m, "p95": m + 1.0, "p99": m + 2.0, "max": m + 3.0, "total": m * 30.0});
@@ -406,7 +537,7 @@ pub mod tests_stub {
 
 #[cfg(test)]
 mod tests {
-    use super::tests_stub::{capture, passes};
+    use super::tests_stub::{self, capture, passes};
     use super::*;
 
     #[test]
@@ -445,6 +576,32 @@ mod tests {
         );
         assert_eq!(sun_params(None, None, None, true), json!({"reset": true}));
         assert_eq!(sun_params(None, Some(-10.0), None, true), json!({"reset": true, "pitch": -10.0}));
+    }
+
+    /// The clouds panel lists the game's `clouds.*` parameters and no
+    /// others, each valued from the layer in force unless set here.
+    #[test]
+    fn the_clouds_panel_is_the_games_cloud_parameters_only() {
+        let list = tests_stub::params();
+        let clouds = clouds_of(&list);
+        let names: Vec<&str> = clouds.iter().map(|p| p["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["clouds.coverage", "clouds.wind.x", "clouds.sun_tint.g"]);
+        let layer = tests_stub::clouds();
+        assert_eq!(cloud_field(&layer["in_force"], "wind.x"), Some(4.0));
+        assert_eq!(cloud_field(&layer["in_force"], "wind.y"), Some(-2.0));
+        assert_eq!(cloud_field(&layer["in_force"], "sun_tint.g"), Some(0.75));
+        assert_eq!(cloud_field(&layer["in_force"], "full_res"), Some(0.0));
+        let e = Engine { clouds: Some(clouds), cloud_layer: Some(layer), ..Default::default() };
+        let v = e.clouds_json(true, true);
+        let rows: Vec<(&str, f64, bool)> = v["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| (p["field"].as_str().unwrap(), p["value"].as_f64().unwrap(), p["set"].as_bool().unwrap()))
+            .collect();
+        assert_eq!(rows, [("coverage", 0.8, true), ("wind.x", 4.0, false), ("sun_tint.g", 0.75, false)]);
+        assert_eq!(v["map"], "05a_deltaapproach");
+        assert!(v["yaml"].as_str().is_some_and(|y| y.contains("coverage")));
     }
 
     #[test]

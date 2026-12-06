@@ -1,28 +1,32 @@
 # Delta Halo (docs/rewrites/native-render/post/clouds.md, "Levels"): a
-# broken stratocumulus deck over the towers and cliffs, in the style of a
-# stormy late day: wide sheets with gaps, slate-dark underneath, sunlit
-# lumps and rims where the sun breaks through, frayed edges that dissolve,
-# and cumulus standing in the gaps. Its colour comes from the retail sky.
+# stormy late-day deck over the towers and cliffs, in the style of Red Dead
+# Redemption 2's and Flight Simulator's: deep stratocumulus sheets with
+# gaps, heaving up into towers in places, near-black underneath, lit lumps
+# and blinding rims where the sun breaks through, shafts through the gaps,
+# frayed edges that dissolve, and the far deck greying into the retail
+# sky's dusky indigo. Darker than the sky's painted cirrus, so the cirrus
+# reads as a higher layer through the gaps.
 format: 1
-coverage: 0.55
-deck: 0.7
-altitude: 280.0
-thickness: 300.0
-density: 0.18
-wind: [2.0, -1.2]
+coverage: 0.65
+deck: 0.5
+altitude: 500.0
+thickness: 1000.0
+density: 0.04
+wind: [4.0, -2.4]
 detail: 1.0
-cloud_type: 0.5
-style: 0.8
+cloud_type: 0.8
+style: 0.7
 stretch: 1.3
 curl: 1.0
-shape_size: 700.0
-detail_size: 100.0
-weather_size: 24000.0
-sun_tint: [1.0, 0.88, 0.84]
-sun_strength: 2.5
-ambient: [0.22, 0.22, 0.3]
-ambient_bottom: 0.35
+shape_size: 2000.0
+detail_size: 240.0
+weather_size: 32000.0
+sun_tint: [0.85, 0.78, 0.9]
+sun_strength: 1.1
+ambient: [0.1, 0.1, 0.16]
+ambient_bottom: 0.5
 sun_azimuth_deg: 120.0
 sun_elevation_deg: 25.0
-max_distance: 14000.0
-horizon_fade_deg: 3.0
+max_distance: 16000.0
+horizon_fade_deg: 1.0
+shafts: 1.0

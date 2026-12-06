@@ -75,6 +75,7 @@ fn install_overrides(agent: &agent::Agent, watch: bool) {
     declare_structure_toggles(hub);
     declare_light_toggles(hub);
     declare_sun_params(hub);
+    declare_cloud_params(hub);
     #[cfg(not(target_arch = "wasm32"))]
     {
         use native_render::contact_ao::{OVERRIDE_FILE, install_reload};
@@ -163,6 +164,25 @@ fn declare_sun_params(hub: &hot_render::Hub) {
         sun_live::set_pitch(v.is_finite().then(|| v.to_radians()));
     });
     hub.declare_param_with("sun.scale", 1.0, "the sun's strength multiplier (1: the tag's)", sun_live::set_scale);
+}
+
+/// The `clouds.*` params (docs/rewrites/native-render/post/clouds.md,
+/// "Tuning live"): one per field of the map's cloud layer
+/// (`frame_types::sky_clouds::FIELDS`), NaN (the default) for the loaded
+/// item's value. A set value goes over the loaded layer at the next frame
+/// and holds across map loads until reset; one the layer cannot run on is
+/// logged and left out (`render.clouds` lists the overrides in force).
+#[cfg(feature = "gpu")]
+fn declare_cloud_params(hub: &hot_render::Hub) {
+    use frame_types::sky_clouds;
+    for &(field, about) in sky_clouds::FIELDS {
+        let about = format!("{about} (NaN: the map's item)");
+        hub.declare_param_with(&format!("clouds.{field}"), f32::NAN, &about, move |v| {
+            if let Err(why) = sky_clouds::set_override(field, v.is_finite().then_some(v)) {
+                logging::warn!(target: "clouds", "clouds.{field} not set: {why}");
+            }
+        });
+    }
 }
 
 /// The layers whose structure parts the native stages draw, each a listed

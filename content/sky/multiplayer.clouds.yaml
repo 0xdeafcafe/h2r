@@ -1,44 +1,48 @@
 # A map's volumetric cloud layer (docs/rewrites/native-render/post/clouds.md,
 # "The content item"). Lengths are world units (z up, about 3 m each).
 # Leave a field out to keep its default; the renderer reads a change at the
-# next map load.
+# next map load, and `render.param` (`clouds.<field>`) sets one live.
 format: 1
 
 # How much of the sky is cloud (0 clear, 1 overcast), where the layer's base
 # is, how deep it is, and how thick a full cloud is per world unit. The base
-# sits well above the terrain so the clouds read as sky, not fog.
+# sits well above the terrain so the clouds read as sky, not fog; a deep
+# layer and a low density make clouds volumes with soft rims, not cards.
 coverage: 0.35
 altitude: 600.0
-thickness: 450.0
-density: 0.1
+thickness: 900.0
+density: 0.04
 
 # Drift across the weather map (world units a second, x and y), how much the
 # detail noise erodes the edges, the cloud type (0 stratus, 0.5 cumulus,
 # 1 cumulonimbus) and the style (0 cumulus billows, 1 wisps; a wispy map also
 # sets `stretch` along the wind and `curl`).
-wind: [2.5, 0.8]
-detail: 0.5
+wind: [3.5, 1.1]
+detail: 0.6
 cloud_type: 0.6
 style: 0.0
+curl: 0.4
 
 # The world units one tile of each noise spans: the shape sets a cloud's
-# billows, the weather map where the clouds are.
-shape_size: 700.0
-detail_size: 70.0
-weather_size: 12000.0
+# billows, the detail its torn rims, the weather map where the clouds are.
+shape_size: 1800.0
+detail_size: 220.0
+weather_size: 24000.0
 
 # The sun on the clouds and the sky's fill (and its share at a cloud's base).
 # The sun's direction is the Dynamic lighting's when it runs, else this
 # azimuth and elevation (degrees).
 sun_tint: [1.0, 0.95, 0.88]
-sun_strength: 2.0
-ambient: [0.52, 0.58, 0.68]
-ambient_bottom: 0.4
+sun_strength: 1.5
+ambient: [0.4, 0.45, 0.55]
+ambient_bottom: 0.5
 sun_azimuth_deg: 40.0
 sun_elevation_deg: 45.0
 
 # How far the march goes, the elevation below which the layer fades into the
-# sky at the horizon (degrees), and the stored depth that counts as sky.
-max_distance: 8000.0
-horizon_fade_deg: 5.0
+# sky at the horizon (degrees), the stored depth that counts as sky, and the
+# strength of the sun's shafts through the gaps.
+max_distance: 12000.0
+horizon_fade_deg: 1.0
 sky_depth: 0.999
+shafts: 1.0
