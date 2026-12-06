@@ -41,6 +41,7 @@ pub const PART_KIND_TRANSPARENT: u16 = 4;
 /// Vertex buffer types (docs/formats/map/map-format.md, "Vertex-buffer types").
 const VB_ONE_NODE: u8 = 0x04;
 const VB_TWO_NODES: u8 = 0x06;
+const VB_FOUR_NODES: u8 = 0x0a;
 const VB_TEXCOORD16: u8 = 0x19;
 const VB_TANGENT_FRAME: u8 = 0x1b;
 
@@ -170,13 +171,34 @@ fn texcoord(model: &Model, v: &Vertex) -> [f32; 2] {
     [v.texcoord[0] * s[0], v.texcoord[1] * s[1]]
 }
 
+/// A vertex's third and fourth node influences, past the two of
+/// [`h1::Vertex`]: `(node, weight)`, weight 0 for none. Halo 1 skins with
+/// two nodes; a Halo 3 skinned vertex has up to four (`h3convert::model`).
+pub type ExtraInfluences = [(i16, f32); 2];
+
 /// Converts a Halo 1 model. `name` becomes the model's string-ID name.
 pub fn convert_model(model: &Model, name: &str, opts: &ModelOptions) -> Result<Converted> {
+    convert_model_skinned(model, name, opts, &[])
+}
+
+/// [`convert_model`] with each vertex's third and fourth influences:
+/// `extra[geometry][part][vertex]`, an empty slice (or a geometry past its
+/// end) for none. A section any of whose vertices has a third or fourth
+/// influence is written with four nodes a vertex (vertex buffer type
+/// `0x0a`: s16 position ×3, two zero bytes, four `u8` nodes through the
+/// section's node map, four `u8` weights summing to 255;
+/// docs/formats/map/map-format-records.md, "Vertex-buffer types").
+pub fn convert_model_skinned(
+    model: &Model,
+    name: &str,
+    opts: &ModelOptions,
+    extra: &[Vec<Vec<ExtraInfluences>>],
+) -> Result<Converted> {
     let (pos, uv) = bounds(model);
     let mut raw = Vec::new();
     let mut sections = Vec::new();
     for (gi, g) in model.geometries.iter().enumerate() {
-        let (section, bytes) = build_section(model, gi, g, pos, uv, opts.strips)?;
+        let (section, bytes) = build_section(model, gi, g, pos, uv, opts.strips, extra.get(gi))?;
         raw.push((bytes, 0x10));
         sections.push(section(RawId(raw.len() - 1)));
     }
@@ -423,6 +445,46 @@ pub fn world_transforms(nodes: &[(i16, [f32; 4], [f32; 3])]) -> Vec<([[f32; 3]; 
 
 type SectionFn = Box<dyn FnOnce(RawId) -> Block>;
 
+/// A four-node vertex's node-map indices and `u8` weights: influences of
+/// one node merged, none (node -1 or weight 0) left as node 0 weight 0,
+/// the weights scaled to sum to exactly 255 (each rounded down, then the
+/// largest remainders take the rest).
+pub fn four_influences(influences: [(i16, f32); 4], local: impl Fn(i16) -> u8) -> ([u8; 4], [u8; 4]) {
+    let mut merged: Vec<(i16, f32)> = Vec::with_capacity(4);
+    for (n, w) in influences {
+        if n < 0 || w.is_nan() || w <= 0.0 {
+            continue;
+        }
+        match merged.iter_mut().find(|(m, _)| *m == n) {
+            Some((_, x)) => *x += w,
+            None => merged.push((n, w)),
+        }
+    }
+    if merged.is_empty() {
+        merged.push((influences[0].0.max(0), 1.0));
+    }
+    let sum: f32 = merged.iter().map(|(_, w)| w).sum();
+    let scaled: Vec<f32> = merged.iter().map(|(_, w)| w / sum * 255.0).collect();
+    let mut q: Vec<u8> = scaled.iter().map(|s| s.floor() as u8).collect();
+    let mut left = 255 - q.iter().map(|&x| u32::from(x)).sum::<u32>();
+    let mut order: Vec<usize> = (0..q.len()).collect();
+    order.sort_by(|&a, &b| (scaled[b] - scaled[b].floor()).total_cmp(&(scaled[a] - scaled[a].floor())));
+    for &i in order.iter().cycle() {
+        if left == 0 {
+            break;
+        }
+        q[i] += 1;
+        left -= 1;
+    }
+    let mut nodes = [0u8; 4];
+    let mut weights = [0u8; 4];
+    for (k, ((n, _), w)) in merged.iter().zip(q).enumerate() {
+        nodes[k] = local(*n);
+        weights[k] = w;
+    }
+    (nodes, weights)
+}
+
 /// Builds one section: returns its `ModeSection` record (given the raw
 /// resource it will point at) and the raw block bytes.
 fn build_section(
@@ -432,13 +494,39 @@ fn build_section(
     pos: [f32; 6],
     uv: [f32; 4],
     strips: bool,
+    extra: Option<&Vec<Vec<ExtraInfluences>>>,
 ) -> Result<(SectionFn, Vec<u8>)> {
+    // A vertex's third and fourth influences, (-1, 0) for none.
+    let extra_of = |pi: usize, vi: usize| -> ExtraInfluences {
+        extra
+            .and_then(|e| e.get(pi))
+            .and_then(|p| p.get(vi))
+            .copied()
+            .map(|x| x.map(|(n, w)| if n >= 0 && w > 0.0 { (n, w) } else { (-1, 0.0) }))
+            .unwrap_or([(-1, 0.0); 2])
+    };
+    if let Some(e) = extra {
+        for (pi, p) in g.parts.iter().enumerate() {
+            if e.get(pi).is_some_and(|x| !x.is_empty() && x.len() != p.vertices.len()) {
+                return Err(Error::Invalid(format!(
+                    "geometry {index} part {pi}: {} extra influences for {} vertices",
+                    e[pi].len(),
+                    p.vertices.len()
+                )));
+            }
+        }
+    }
     // Node map: the nodes this geometry's vertices use, ascending.
     let mut used: Vec<i16> = g
         .parts
         .iter()
-        .flat_map(|p| &p.vertices)
-        .flat_map(|v| v.nodes)
+        .enumerate()
+        .flat_map(|(pi, p)| {
+            p.vertices.iter().enumerate().flat_map(move |(vi, v)| {
+                let x = extra_of(pi, vi);
+                [v.nodes[0], v.nodes[1], x[0].0, x[1].0]
+            })
+        })
         .filter(|&n| n >= 0)
         .collect();
     used.sort_unstable();
@@ -454,6 +542,19 @@ fn build_section(
         .iter()
         .flat_map(|p| &p.vertices)
         .any(|v| v.nodes[1] >= 0 && v.weights[1] > 0.0 && v.nodes[1] != v.nodes[0]);
+    let four = g
+        .parts
+        .iter()
+        .enumerate()
+        .any(|(pi, p)| (0..p.vertices.len()).any(|vi| extra_of(pi, vi)[0].1 > 0.0));
+    let weighted = weighted || four;
+    let row = if four {
+        16
+    } else if weighted {
+        12
+    } else {
+        8
+    };
 
     let mut positions = Vec::new();
     let mut texcoords = Vec::new();
@@ -463,17 +564,24 @@ fn build_section(
     let mut subparts = Vec::new();
     let mut triangles = 0usize;
     for (pi, p) in g.parts.iter().enumerate() {
-        let first_vertex = positions.len() / if weighted { 12 } else { 8 };
+        let first_vertex = positions.len() / row;
         if first_vertex + p.vertices.len() > 0xffff {
             return Err(Error::Unsupported(format!(
                 "geometry {index} has more than 65535 vertices"
             )));
         }
-        for v in &p.vertices {
+        for (vi, v) in p.vertices.iter().enumerate() {
             for a in 0..3 {
                 positions.extend(quantize(v.position[a], pos[2 * a], pos[2 * a + 1]).to_le_bytes());
             }
-            if weighted {
+            if four {
+                let x = extra_of(pi, vi);
+                let influences = [(v.nodes[0], v.weights[0]), (v.nodes[1], v.weights[1]), x[0], x[1]];
+                let (nodes, weights) = four_influences(influences, &local);
+                positions.extend([0, 0]);
+                positions.extend(nodes);
+                positions.extend(weights);
+            } else if weighted {
                 let w0 = if v.nodes[1] >= 0 && v.nodes[1] != v.nodes[0] {
                     (v.weights[0].clamp(0.0, 1.0) * 255.0).round() as u8
                 } else {
@@ -544,7 +652,13 @@ fn build_section(
         put16(&mut part, 8, count as u16);
         put16(&mut part, 0xa, subparts.len() as u16 / SUBPART_LEN as u16);
         put16(&mut part, 0xc, 1);
-        part[0xe] = if weighted { 2 } else { 1 };
+        part[0xe] = if four {
+            4
+        } else if weighted {
+            2
+        } else {
+            1
+        };
         part[0xf] = 1;
         for (a, c) in p.centroid.iter().enumerate() {
             part[0x10 + 4 * a..0x14 + 4 * a].copy_from_slice(&c.to_le_bytes());
@@ -570,9 +684,15 @@ fn build_section(
         put16(&mut sub, 6, pi as u16);
         subparts.extend(sub);
     }
-    let vertex_count = positions.len() / if weighted { 12 } else { 8 };
-    let position_type = if weighted { VB_TWO_NODES } else { VB_ONE_NODE };
-    let position_stride = if weighted { 12 } else { 8 };
+    let vertex_count = positions.len() / row;
+    let position_type = if four {
+        VB_FOUR_NODES
+    } else if weighted {
+        VB_TWO_NODES
+    } else {
+        VB_ONE_NODE
+    };
+    let position_stride = row as u8;
     let mut descriptors = vec![0u8; 3 * DESCRIPTOR_LEN];
     for (i, (t, s)) in [
         (position_type, position_stride),
@@ -641,7 +761,13 @@ fn build_section(
     let part_count = g.parts.len() as u16;
     let resource_count = table.len() as u32;
     let table = array(table, 0x10);
-    let max_nodes = if weighted { 2 } else { 1 };
+    let max_nodes = if four {
+        4
+    } else if weighted {
+        2
+    } else {
+        1
+    };
     let node_count = node_map.len() as u8;
     let record = move |raw_id: RawId| {
         let mut s = Block::zeroed(SECTION_LEN);

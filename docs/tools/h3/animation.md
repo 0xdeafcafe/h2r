@@ -1,0 +1,121 @@
+# Halo 3 skinned models and animation graphs as Halo 2 tags
+
+Status: Partly built (slice 13 of [import.md](import.md)). Skinned render models and `jmad` graphs convert; the Spartan's third-person, first-person hands and body models, its graph and the 23 first-person weapon graphs are stored. The `bipd`, its `hlmt`, `coll` and `phmo` are not converted, so nothing plays them yet. Disc tier written, not yet run.
+Code: `crates/tools/h3convert/src/animation.rs` (`read`, `decode_member`, `decode_stream`, `encode`, `convert`), `h3convert/src/characters.rs` (`convert_spartan`, `first_person_hands`, `first_person_body`, `first_person_graph`), `h3convert/src/geometry.rs` (`DECL_SKINNED`, `Skin`), `h3convert/src/model.rs` (`to_halo1_skinned`), `crates/tools/h1-assets/src/models/mode.rs` (`convert_model_skinned`, `four_influences`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`character_step`). Tests: `h3convert/src/animation_tests.rs`, `h1-assets/src/models/skin_tests.rs` (`four_influences_sum_to_255`).
+Switch: none.
+
+A Halo 3 skinned vertex names up to four nodes; Halo 2 sections take four too, so the weights carry over. A Halo 3 animation keeps its data in a resource group member, in Halo 2's codecs but big-endian; each stream is decoded to values per frame and written again in Halo 2's layout with the same channels. The rule that must hold: a converted animation samples, through Halo 2's sampler (`tags::anim_sample`), to the values the Halo 3 member decodes to.
+
+## How it works
+
+```mermaid
+flowchart LR
+  mode[H3 mode: skinned meshes] --> read[model::read]
+  read --> h1[model::to_halo1_skinned]
+  h1 --> mout[mode_out: convert_model_skinned]
+  jmad[H3 jmad] --> aread[animation::read]
+  zone[zone resource groups] --> aread
+  aread --> graph[Graph: nodes, screens, records, clips, modes]
+  graph --> conv[animation::convert]
+  conv --> jout[H2 jmad + one raw resource]
+  mout --> store[character_step: store under halo3]
+  jout --> store
+```
+
+### Skinned vertices
+
+Declaration 3 (`geometry::DECL_SKINNED`), stride 32: bytes 0 to 23 are a rigid vertex's (position and uv over the compression bounds, three `DHEN3N`), 24 to 27 four `u8` node indices, 28 to 31 four `u8` weights, largest first. The node indices are the model's own nodes: no Guardian model has per-mesh node maps. Weights sum to 255 with rounding (254 to 257), so `Skin::from_bytes` divides by their sum, not by 255.
+
+| Model | Nodes | Skinned vertices | Influences |
+|---|---|---|---|
+| `mp_masterchief` | 51 | 17,857 | 1: 16,825, 2: 888, 3: 144 |
+| `mp_masterchief\fp\fp` | 37 | 2,961 | up to 4 |
+| `mp_masterchief\fp_body\fp_body` | 51 | 2,640 | up to 4 |
+
+`model::to_halo1_skinned` writes the first two influences into the Halo 1 vertex the shared writer takes, and the third and fourth beside it (`Extra`). `convert_model_skinned` writes a section whose vertices all have two or fewer influences as before, and one with a third as the four-node row: three `s16` positions, two zero bytes, four node bytes, four weight bytes (`four_influences`: a node named twice merges, the weights quantise to bytes summing to exactly 255 by largest remainder); its part and section maximum node count is 4.
+
+Node rotations use Halo 2's convention as they are: each model's stored inverse matrices equal the matrices its default rotations and translations build (largest error 0.0; the conjugates give 1.5).
+
+### The graph
+
+`animation::read` reads the typed `jmad` (`h3map/src/defs/jmad.txt`) and, one resource group at a time, every animation's member.
+
+| Member (`0x30`, big-endian) | Field |
+|---|---|
+| `+8` | frame count `i16` |
+| `+0xa` | node count `u8` |
+| `+0xc`, `+0xd` | static and animated flag set bytes |
+| `+0xe` | movement bytes `u16` |
+| `+0x10` | pill bytes (0 on retail; non-zero refused) |
+| `+0x12` | static stream bytes `u16` |
+| `+0x14` | uncompressed stream bytes (0 on retail; non-zero refused) |
+| `+0x18` | animated stream bytes |
+| `+0x1c` | data reference: size, address fixup at `+0x28` |
+
+The blob holds, in order: static stream, uncompressed stream, animated stream, static flag set, animated flag set, movement. The sizes add up on all 694 of the Spartan's animations. They are Halo 2's record fields `+0x3c` to `+0x4c` in another order.
+
+A stream is Halo 2's (`docs/formats/tags/animation.md`) in big-endian: codec byte and three channel counts, then header offsets. Flag sets are three arrays of big-endian words, node `n` at bit `n % 32` of word `n / 32` (Halo 2: bit `n % 8` of byte `n / 8`).
+
+| Codec | Read | Written as |
+|---|---|---|
+| 1 static | `i16` rotations, float translations and scales | 1 |
+| 3 | `i16` rotations a frame, stride `+0x14` | 3 |
+| 2, 8 | float rotations a frame | 8 with a blend screen, else 3 |
+| 4, 6 (byte times), 5, 7 (word times) | key words: rotations inline at `+0x30`, translations and scales at `[+0xc]`, `[+0x10]`; count `w & 0xfff`, first key `w >> 12`; times at `[+0x14]`, `[+0x18]`, `[+0x1c]`; values at `[+0x20]`, `[+0x24]`, `[+0x28]` | 3, one value a frame |
+
+Between keys a rotation is the raw quaternions weighted by distance and normalised, a translation or scale interpolated; before the first key the first holds, past the last the last (`tags::anim_sample`'s rule). An animation that names a blend screen is written with codec 8 and its static stream padded to 16 bytes. Movement is big-endian floats, swapped to little-endian.
+
+| Halo 3 | Halo 2 |
+|---|---|
+| skeleton node: name, sibling, child, parent, model flags (`+0xa` `u8`), joint flags (`+0xb`), base vector, range | node `0x20`: `+0xa` flags `u16`, `+0xc` joint flags, `+0x10` base vector, `+0x1c` range |
+| blend screen `0x1c` | blend screen `0x1c`, same fields little-endian |
+| animation `0x88`: name, weight, loop frame, playback flags, blend screen, node count, frames, type, frame info, node list checksum, parent and next animation, frame events | record `0x6c`: `+0` name, `+4` checksum, `+0x10` type, `+0x11` frame info, `+0x12` screen (`0xff` none), `+0x13` nodes, `+0x14` frames, `+0x16` `0x10` (in the resource), `+0x18` playback, `+0x1c` weight, `+0x28` offset, `+0x2e` loop frame, `+0x30` parent, `+0x32` next, `+0x3c` sizes, `+0x4c` frame events |
+| mode `0x28`: label, classes, mode IK | mode `0x14`: `+4` classes, `+0xc` IK |
+| class `0x1c`: label, types, weapon IK | class `0x14`: `+4` types, `+0xc` IK |
+| type `0x34`: actions, overlays, death and damage, transitions | type `0x34`: `+4` actions, `+0xc` overlays, `+0x14` damage (`0xc`), `+0x1c` transitions (`0x14`) |
+| weapon list `(name, class)` | `+0x54` pairs |
+| left and right arm node words | `+0x5c` left arm mask, `+0x7c` the rest |
+
+Each level of the mode tree is sorted by string ID, as Halo 2 searches it. Every animation's blob starts 16-aligned in one raw resource padded to `0x200`.
+
+### The Spartan
+
+`characters::convert_spartan` converts, under `halo3\`:
+
+| Halo 3 tag | Stored key |
+|---|---|
+| `objects\characters\masterchief\mp_masterchief\mp_masterchief.mode` | `halo3\objects\characters\masterchief\mp_masterchief\mp_masterchief.mode` |
+| `...\mp_masterchief\fp\fp.mode` (first-person hands) | `characters::first_person_hands` |
+| `...\mp_masterchief\fp_body\fp_body.mode` (first-person body) | `characters::first_person_body` |
+| `objects\characters\masterchief\masterchief.jmad` | `halo3\objects\characters\masterchief\masterchief.jmad` |
+| each `objects\characters\masterchief\fp\weapons\<kind>\fp_<weapon>\fp_<weapon>.jmad` | `characters::first_person_graph` |
+
+`h3_store_level::character_step` puts them with the level, after the placed objects; their material keys join the placeholder shaders and their losses go under the scenario's `objects` key. A first-person graph that does not convert is a loss under its key; the other tags failing fails the step, named.
+
+## Rules and limits
+
+Named losses (`Graph::losses`, counted): sound and effect references and events, dialogue events, object-space parent nodes, foot tracking, foot markers and mode foot defaults, Halo 3's frame event type 11 (`left_back_foot`), playback bit 7 (`force_weapon_ik_on`), node `z_position`, inherited graphs, vehicle suspension, object overlays, additional node data.
+
+Refused: a codec past 8, uncompressed or pill data, a member whose frame or node count differs from its record, a blob shorter than its sizes, a read past a stream, a rotation of length 0, a static stream of `0x8000` bytes or more.
+
+Not converted: the `bipd`, its `hlmt`, `coll` and `phmo`, so no Halo 3 biped plays; Halo 2's biped needs its collision spheres, physics pills and unit fields mapped first. The Elite (`objects\characters\elite`) goes through the same code once named.
+
+## Evidence
+
+| Fact | Source |
+|---|---|
+| `jmad` layout | The Assembly Halo 3 retail plugin, proven on all 86 of Guardian's graphs: 4,044 blocks, 14,362 string IDs, every reference in its group (`h3map/src/tag_tests.rs`) |
+| Member layout and blob order | Sizes add up on all 694 Spartan animations |
+| Keyframe layout | 688 of 688 channels ascending, first key at frame 0, last at the last frame |
+| Codecs on the Spartan | static 1 x343; animated 3 x570, 8 x85, 6 x21, 4 x18 |
+| Animation rotations need no conjugation | Unanimated finger tips' static rotations equal the model's defaults (dot 1.0000) |
+| Arm masks | The left words hold the left-arm member nodes (model flag bit 5), the right words every other node, on the Spartan and the Elite |
+| `combat:any:landing_dead`, pelvis, frame 0 | rotation (-0.610238, 0.703384, -0.361626, -0.045688), translation (-1.6e-05, 0.002734, 0.074228); decoded from the retail member apart from this code |
+
+## Not verified
+
+The Halo 2 graph has not been played: the mode tree's names, transitions and IK are carried as Halo 3 holds them, untested against Halo 2's player animation code. The four-node section row is not drawn in a game. The disc tests (`disc_spartan_landing_dead_matches_the_retail_decode`, `disc_spartan_model_skin_weights_sum_to_one`) are written, not yet run.
+
+## Related
+
+[objects.md](objects.md), [geometry.md](geometry.md), [tags.md](tags.md), [../h1/objects/models-animation.md](../h1/objects/models-animation.md), `docs/formats/tags/animation.md`.

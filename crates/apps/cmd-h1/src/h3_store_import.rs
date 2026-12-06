@@ -14,7 +14,7 @@
 //! | sounds | `h3_assets::sounds::looping_to_store` and `environment_to_store`, each background sound and sound environment the structure BSPs' acoustics palettes name | `halo3\<path>.lsnd`, the `.snd!` it names, `halo3\<path>.snde` |
 //! | structure | `h3convert::structure::convert` and `to_store`, each structure BSP | `halo3\<bsp path>.sbsp` and `.ltmp` |
 //! | lightmaps | [`lightmaps`]: each structure BSP's lighting through `h3convert::lighting::convert`, and its native materials' maps through `h3convert::textures::pack` | `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm`, `<data>/materials/<stem>-bsp<N>/textures.h2tp` |
-//! | level | [`crate::h3_store_level::level`]: the native Halo 3 shaders and the placeholder shaders, `h3convert::scenario::convert`, the entry | `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml` |
+//! | level | [`crate::h3_store_level::level`]: the placed objects, the Spartan's models and graphs (`h3convert::characters::convert_spartan`), the native Halo 3 shaders and the placeholder shaders, `h3convert::scenario::convert`, the entry | `halo3\<object path>.<group>`, `halo3\objects\characters\masterchief\...` `.mode` and `.jmad`, `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml` |
 //!
 //! A tag that does not convert (an interleaved bitmap, an image with no pixels
 //! in the file, a BSP the writer refuses) is a named error recorded under its
@@ -48,7 +48,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 17;
+pub const CONVERTER: u32 = 18;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];

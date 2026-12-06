@@ -23,7 +23,12 @@
 //!   render geometry checks.
 //! - [`visibility`]: the structure's portals as Halo 2's, with link
 //!   portals to the extra clusters a full cluster spills into.
-//! - [`model`]: a render model (`mode`) as a Halo 2 `mode`.
+//! - [`model`]: a render model (`mode`) as a Halo 2 `mode`, skinned
+//!   meshes included.
+//! - [`animation`]: an animation graph (`jmad`), every animation decoded,
+//!   as a Halo 2 `jmad` (docs/tools/h3/animation.md).
+//! - [`characters`]: the Spartan's models (third person, first-person hands
+//!   and body) and graphs (its own, the first-person weapons').
 //! - [`objects`]: placed scenery and devices, with their `hlmt`, `mode` and
 //!   `coll`, and the level's sky, as Halo 2 tags (docs/tools/h3/objects.md).
 //! - [`scenario`]: a multiplayer scenario's BSPs, starts, netgame flags and
@@ -34,6 +39,8 @@
 #![forbid(unsafe_code)]
 
 pub mod acoustics;
+pub mod animation;
+pub mod characters;
 pub mod collision;
 pub mod geometry;
 pub mod lighting;
@@ -47,6 +54,8 @@ pub mod structure;
 pub mod textures;
 pub mod visibility;
 
+#[cfg(test)]
+mod animation_tests;
 #[cfg(test)]
 mod render_geometry_tests;
 #[cfg(test)]

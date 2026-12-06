@@ -559,7 +559,8 @@ fn convert_and_enter<R: Read + Seek>(
 
     // The objects and skies, before the placeholders: their render models
     // name more material keys.
-    let objects = object_step(store, source, set, inputs, &src, content.sky_fallback, variants, step);
+    let mut objects = object_step(store, source, set, inputs, &src, content.sky_fallback, variants, step);
+    character_step(store, source, set, &mut objects, variants, step);
     let mut material_keys = inputs.materials.clone();
     material_keys.extend(objects.materials.iter().cloned());
 
@@ -794,6 +795,48 @@ fn object_step<R: Read + Seek>(
         }
     }
     out
+}
+
+/// The Spartan's models and graphs ([`h3convert::characters::convert_spartan`]:
+/// the third-person and first-person models, its graph and the first-person
+/// weapon graphs), put like an object's chain into `out`: their keys join
+/// [`Objects::written`], so their losses go under the scenario's `objects`
+/// key, and their material keys join the placeholders.
+fn character_step<R: Read + Seek>(
+    store: &mut Store,
+    source: &Source,
+    set: &mut MapSet<R>,
+    out: &mut Objects,
+    variants: &mut BTreeMap<TagKey, String>,
+    step: &mut LevelStep,
+) {
+    let prefix = Game::Halo3.prefix();
+    let graph = TagKey::new(FourCC(*b"jmad"), format!("{prefix}{}", h3convert::characters::SPARTAN_GRAPH));
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        h3convert::characters::convert_spartan(set, prefix)
+    }))
+    .unwrap_or_else(|_| Err(h3convert::Error::Invalid("the conversion panicked".into())))
+    .map_err(|e| e.to_string());
+    let result = done.and_then(|c| {
+        for t in &c.tags {
+            let built = t.to_store().map_err(|e| format!("{}: {e}", t.key))?;
+            let bytes = tags::repo::format::encode(&built.tag);
+            let put = store.put_built(source, CONVERTER, &built).map_err(|e| format!("{}: {e}", t.key))?;
+            step.objects.add(&put);
+            note_variant(variants, &t.key, &put);
+            out.written.insert(t.key.clone(), bytes);
+        }
+        out.materials.extend(c.materials.iter().cloned());
+        out.losses.extend(c.losses.iter().cloned());
+        Ok(())
+    });
+    match result {
+        Ok(()) => step.objects_converted += 1,
+        Err(why) => {
+            step.objects_failed += 1;
+            out.losses.push((graph, format!("the Spartan's models and graphs not converted: {why}")));
+        }
+    }
 }
 
 /// The scenario's view of a converted structure BSP: its keys, checksum,

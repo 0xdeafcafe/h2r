@@ -47,7 +47,7 @@ flowchart LR
 |---|---|---|---|---|
 | 0 | `default.xex` in Ghidra (XEXLoaderWV), functions exported | built | [ghidra.md](../../apps/cli/ghidra.md) | Function count; render entry points named |
 | 1 | `h3map`: partition, header, sections, tag index, names, zone/play pages, shared maps | built | [map-format.md](map-format.md) | Every Guardian page inflates to its recorded size |
-| 2 | Typed tag definitions (22 groups) | built | [tags.md](tags.md) | Byte-identical round trip per tag |
+| 2 | Typed tag definitions (24 groups) | built | [tags.md](tags.md) | Byte-identical round trip per tag |
 | 3 | Bitmaps: untile, convert to `bitm` | partial: interleaved, array, volume refused | [bitmaps.md](bitmaps.md) | Studio render of Guardian's bitmaps |
 | 4 | Geometry and collision into `sbsp`, MOPP regenerated | built | [geometry.md](geometry.md) | Walk the BSP headless |
 | 5 | SH into the lightmap bundle | partial: per-pixel built, per-vertex not decoded | [lighting.md](lighting.md) | Studio render against a Halo 3 capture |
@@ -58,7 +58,7 @@ flowchart LR
 | 10 | Correctness: bounded spans, interleaved bitmaps, mip tails, per-vertex SH, blended `rmsh` parts | partial: rigid vertices decode unsigned, spans bounded | [bitmaps.md](bitmaps.md), [lighting.md](lighting.md), [geometry.md](geometry.md) | Out-of-span reads fail; faces and mips match retail |
 | 11 | Material families: `shader`, `terrain`, `decal`, `halogram` | partial: `rmsh` standard and `rmtr` terrain drawn, textured and lit; rest placeholder | [materials.md](materials.md) | Matched-exposure renders against retail |
 | 12 | Performance baseline (laptop, `h2 lab`): triangles, draws, CPU and GPU time | not started | this page | Numbers in `notes/` |
-| 13 | Halo 3 sandbox: weapons, vehicles, bipeds, `jmad` | not started | this page | |
+| 13 | Halo 3 sandbox: weapons, vehicles, bipeds, `jmad` | partial: skinned models and `jmad` graphs convert; the Spartan's models, its graph and the first-person weapon graphs are stored; no `bipd` | [animation.md](animation.md) | A converted animation samples to the retail member's values (disc tier) |
 
 Slice 11 has the standard and terrain families drawing Guardian textured and lit by its SH lightmaps, the maps from the texture pack outside the map ([materials.md](materials.md), "The texture pack", "The terrain family").
 
@@ -84,8 +84,8 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Bitmap channel conventions: `abgrfp16` order, normal maps as A8R8G8B8, luminance as Y8 | 3 | [bitmaps.md](bitmaps.md) | S | Check against Halo 2 shaders |
 | 10 images with no pixels in the file | 3 | [bitmaps.md](bitmaps.md) | S | Engine built-in defaults likely the source |
 | Man cannons and lifts do not push (crate physics, phantoms) | 8 | [objects.md](objects.md) | M | Halo 3 `phmo` not read |
-| Device power and position groups, animation (`jmad`), control operation | 8, 13 | [objects.md](objects.md) | M | Devices are static |
-| Skinned meshes refused (a vine); instanced meshes, vertex colour and PRT streams not carried | 8, 10 | [objects.md](objects.md) | M | Skinning not converted |
+| Device power and position groups, a device's animation graph, control operation | 8, 13 | [objects.md](objects.md) | M | Devices are static; `jmad` converts ([animation.md](animation.md)) but no device names one |
+| Instanced meshes, vertex colour and PRT streams not carried | 8, 10 | [objects.md](objects.md) | M | None |
 | Sound scenery, giants and bipeds, effect scenery | 8, 9, 13 | [scenario.md](scenario.md) | M | Named losses |
 | Ambient sound heard in game: loop seam, indoor change | 9 | [sound.md](sound.md) | S | A listening run |
 | XMA start position, 5.1, other sample rates, shared and campaign sounds, quad mix-down | 9 | [xma.md](../../formats/xma/xma.md), [sound.md](sound.md) | M | Sounds and a game run to settle them |
@@ -98,7 +98,10 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Disc tier run as Rust tests (several pages ran it only as a script mirror) | 1 to 11 | each page | S | `cargo xtask test --disc` on the owner's disc |
 | Performance pass for Halo 3 polygon and object counts | 12 | this page | L | First drawable Guardian; measure on the laptop |
 | Halo 2 HDR frame with tone mapping, a debug-menu row | later | this page | M | Later; none named |
-| Halo 3 sandbox: weapons, vehicles, bipeds, `jmad` | 13 | this page | L | Later; none named |
+| The Spartan `bipd` with its `hlmt`, `coll` and `phmo`, playable as the `halo3` sandbox's player | 13 | [animation.md](animation.md) | L | Halo 2 biped fields, collision spheres and physics pills mapped from Halo 3's |
+| A converted graph played: mode tree names, transitions and IK against Halo 2's player animation code; the four-node skinned row drawn | 13 | [animation.md](animation.md) | M | The `bipd` |
+| Animation losses: sound and effect events, object-space parent nodes, foot tracking, inherited graphs | 13 | [animation.md](animation.md) | M | Halo 2 layouts for each checked on retail data |
+| Halo 3 sandbox: weapons, vehicles | 13 | this page | L | The weapons lane |
 | Xenos microcode gaps: multi-entry literal tables, vertex loop operands, opcodes not in Guardian | 11 | [xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md) | S | Only if a port needs them |
 
 ## The source data

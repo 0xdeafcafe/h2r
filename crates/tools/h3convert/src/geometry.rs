@@ -31,6 +31,12 @@ pub const DECL_WORLD: u16 = 1;
 /// expanded over the mesh's [`Compression`] bounds, then the three packed
 /// vectors; 24 bytes (docs/tools/h3/geometry.md, "Render geometry").
 pub const DECL_RIGID: u16 = 2;
+/// Declaration of a compressed skinned vertex: a rigid vertex's 24 bytes,
+/// then four `u8` node indices and four `u8` weights (unsigned normalised,
+/// largest first, summing to 255 give or take rounding); 32 bytes. A node
+/// index names the model's node: no Halo 3 model of Guardian has node maps
+/// (docs/tools/h3/animation.md, "Skinned vertices").
+pub const DECL_SKINNED: u16 = 3;
 /// Declaration of a lightmap texture coordinate stream: `u16` ×2,
 /// normalised to `[0, 1]`; 4 bytes.
 pub const DECL_LIGHTMAP: u16 = 4;
@@ -64,6 +70,7 @@ pub fn stride(declaration: u16) -> Option<u16> {
     match declaration {
         DECL_WORLD => Some(32),
         DECL_RIGID => Some(24),
+        DECL_SKINNED => Some(32),
         DECL_LIGHTMAP => Some(4),
         _ => None,
     }
@@ -262,10 +269,37 @@ pub struct Vertex {
     pub binormal: [f32; 3],
     /// Lightmap texture coordinate, when the mesh has one.
     pub lightmap: Option<[f32; 2]>,
+    /// A skinned vertex's nodes and weights.
+    pub skin: Option<Skin>,
 }
 
-/// Decodes a world or rigid vertex buffer. A rigid buffer needs the mesh's
-/// compression bounds; any other declaration is unsupported.
+/// The nodes a skinned vertex follows and how much: up to four, largest
+/// weight first; an unused slot has weight 0.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Skin {
+    /// Model node indices.
+    pub nodes: [u8; 4],
+    /// Weights in `[0, 1]`, summing to 1 ([`Skin::from_bytes`]).
+    pub weights: [f32; 4],
+}
+
+impl Skin {
+    /// The skin of a vertex's node and weight bytes. The weights are
+    /// normalised by their sum: retail sums are 255 with rounding to 254
+    /// to 257 (Guardian's masterchief: 290 of 17,857 vertices at 256), so
+    /// a fixed `/255` would leave them off 1. No weight is an error.
+    pub fn from_bytes(nodes: [u8; 4], weights: [u8; 4]) -> Result<Self> {
+        let sum: u32 = weights.iter().map(|&w| u32::from(w)).sum();
+        if sum == 0 {
+            return Err(invalid(format!("a skinned vertex with no weight (nodes {nodes:?})")));
+        }
+        Ok(Self { nodes, weights: weights.map(|w| f32::from(w) / sum as f32) })
+    }
+}
+
+/// Decodes a world, rigid or skinned vertex buffer. A rigid or skinned
+/// buffer needs the mesh's compression bounds; any other declaration is
+/// unsupported.
 pub fn decode_vertices(b: &VertexBuffer, compression: Option<&Compression>) -> Result<Vec<Vertex>> {
     let want = stride(b.declaration)
         .filter(|_| b.declaration != DECL_LIGHTMAP)
@@ -301,14 +335,20 @@ pub fn decode_vertices(b: &VertexBuffer, compression: Option<&Compression>) -> R
                     tangent,
                     binormal,
                     lightmap: None,
+                    skin: None,
                 })
             }
             _ => {
                 let k = compression.ok_or_else(|| {
-                    invalid("a compressed (rigid) vertex buffer with no compression bounds")
+                    invalid("a compressed (rigid or skinned) vertex buffer with no compression bounds")
                 })?;
                 let q = |at: usize| unorm16(be16(c, at));
                 let [normal, tangent, binormal] = frame(c, 12);
+                let skin = if b.declaration == DECL_SKINNED {
+                    Some(Skin::from_bytes([c[24], c[25], c[26], c[27]], [c[28], c[29], c[30], c[31]])?)
+                } else {
+                    None
+                };
                 Ok(Vertex {
                     position: std::array::from_fn(|a| expand(q(2 * a), k.position[a])),
                     texcoord: [expand(q(8), k.texcoord[0]), expand(q(10), k.texcoord[1])],
@@ -316,6 +356,7 @@ pub fn decode_vertices(b: &VertexBuffer, compression: Option<&Compression>) -> R
                     tangent,
                     binormal,
                     lightmap: None,
+                    skin,
                 })
             }
         })
@@ -500,7 +541,7 @@ pub fn decode_mesh(
     for &slot in mesh.vertex_buffers.iter().filter(|&&s| s >= 0) {
         let b = buffer(slot as usize)?;
         match b.declaration {
-            DECL_WORLD | DECL_RIGID if stream.is_none() => stream = Some(b),
+            DECL_WORLD | DECL_RIGID | DECL_SKINNED if stream.is_none() => stream = Some(b),
             DECL_LIGHTMAP if uv.is_none() => uv = Some(b),
             d if side_stream(d, 0).is_some() => side.push(b),
             d => {
