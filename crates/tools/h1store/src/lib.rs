@@ -28,4 +28,4 @@ pub use inputs::{Inputs, InputsHash};
 pub use memo::{Fingerprint, MemoOut};
 pub use level::{CLOUDS_FILE, LevelEntry, clouds_path, level_dir};
 pub use sources::{LevelKind, Plan, Skipped, Source, SourceKind};
-pub use store::{Action, IndexEntry, Outcome, SourceInfo, Store, View};
+pub use store::{Action, IndexEntry, LEVEL_OWN, Outcome, SourceInfo, Store, View, level_own};
