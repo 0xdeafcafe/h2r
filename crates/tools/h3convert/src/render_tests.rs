@@ -199,9 +199,8 @@ fn disc_guardian_renders_through_the_standard_family() {
     .irradiance([0.0, 0.0, 1.0], &[]));
     let exposure_lit = native_render::h3::world::exposure(Some(&lighting.bundle));
     say!(
-        "exposure (lit): {exposure_lit}, the camera's {:?}, the mean light's stops {} (h3::world::exposure)",
+        "exposure (lit): {exposure_lit}, the camera's {:?} (h3::world::exposure, the luminance feedback's start)",
         lighting.bundle.manifest.exposure,
-        native_render::h3::world::mean_light_stops(&lighting.bundle)
     );
     assert!(!native.is_empty(), "a level material the standard family draws");
 
@@ -303,8 +302,9 @@ fn disc_guardian_renders_through_the_standard_family() {
                 far: 300.0,
             };
             let view = native_render::program::ViewInputs::from_camera(&camera, (w, h));
-            let (fb, offset, bytes) = world_h3.frame_write(&view);
-            ctx.queue.write_buffer(&fb, offset, &bytes);
+            for (fb, offset, bytes) in world_h3.frame_write(&view) {
+                ctx.queue.write_buffer(&fb, offset, &bytes);
+            }
             let pixels = render(&ctx, &world_h3, &order, &vbuf, &ibufs, (w, h), color_format, depth_format);
             let lum: f64 = pixels.chunks_exact(4).map(|p| f64::from(p[0]) * 0.2126 + f64::from(p[1]) * 0.7152 + f64::from(p[2]) * 0.0722).sum::<f64>()
                 / f64::from(w * h);

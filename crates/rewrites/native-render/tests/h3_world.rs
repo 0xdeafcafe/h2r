@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use content::Sha256;
-use content::lightmap_bundle::{AltExposure, Basis, Bundle, Exposure, Manifest, Sample, ShLevel, ShPage, f16_pack, f16_unpack};
+use content::lightmap_bundle::{AltExposure, Basis, Bundle, Exposure, Feedback, Manifest, Sample, ShLevel, ShPage, f16_pack, f16_unpack};
 use content::texture_pack::Curve;
 use map::TagId;
 use native_render::gpu::Image;
@@ -116,8 +116,9 @@ fn draw_with(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure
     constants[11] = [half, half, 0.0, 0.0];
     let z = 16_777_215.0;
     let view = ViewInputs { eye_view: false, constants, guest_size: (SIZE, SIZE), size: (SIZE, SIZE), z_scale: z, w_clip: Some(([0.0, z], false)) };
-    let (buffer, offset, bytes) = h3.frame_write(&view);
-    ctx.queue.write_buffer(&buffer, offset, &bytes);
+    for (buffer, offset, bytes) in h3.frame_write(&view) {
+        ctx.queue.write_buffer(&buffer, offset, &bytes);
+    }
     let vertices = [vertex(-1.0, -1.0), vertex(3.0, -1.0), vertex(-1.0, 3.0)];
     let vbuf = ctx.device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
@@ -410,30 +411,29 @@ fn h3_world_the_uniform_block_carries_the_material() {
         ..Default::default()
     };
     let curves = [[Curve::Srgb, Curve::Linear], [Curve::Gamma2; 2], [Curve::Gamma2; 2]];
-    let u = batch_uniform(&s, true, Camera::at(2.0), curves, [true, false, false]);
+    let u = batch_uniform(&s, true, curves, [true, false, false]);
     assert_eq!(&u[0..4], &[0.1, 0.2, 0.3, 0.4]);
-    assert_eq!(&u[4..8], &[2.0, 1.0, 0.0, 1.0], "exposure, lit, standard, layer 0 drawn");
+    assert_eq!(&u[4..8], &[0.0, 1.0, 0.0, 1.0], "unused (the camera block's), lit, standard, layer 0 drawn");
     assert_eq!(&u[8..12], &[2.0, 2.0, 0.5, 0.5]);
     assert_eq!(&u[12..24], &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0]);
     assert_eq!(&u[48..52], &[0.5, 0.0, 0.0, 0.0], "diffuse; no layers 1 and 2");
     assert_eq!(&u[52..56], &[1.0, 0.0, 0.0, 0.0], "bump");
     assert_eq!((u[56], u[60]), (2.0, 0.0), "the curves");
     // A bump flag with no bump map bound draws flat; a terrain says so.
-    let flat = batch_uniform(&Halo3Shader { family: Family::Terrain, ..s.clone() }, false, Camera::at(1.0), curves, [false; 3]);
+    let flat = batch_uniform(&Halo3Shader { family: Family::Terrain, ..s.clone() }, false, curves, [false; 3]);
     assert_eq!((flat[5], flat[6], flat[52]), (0.0, 1.0, 0.0));
     let mut gap = Halo3Shader { family: Family::Terrain, layers: vec![Layer::default(); 3], ..Default::default() };
     gap.layers[1].drawn = false;
-    assert_eq!(batch_uniform(&gap, true, Camera::at(1.0), curves, [false; 3])[7], 5.0, "layers 0 and 2 drawn");
+    assert_eq!(batch_uniform(&gap, true, curves, [false; 3])[7], 5.0, "layers 0 and 2 drawn");
     // Self-illumination: its transforms in layer 1's base and detail slots.
     let glow = Halo3Shader {
         self_illum: Some(SelfIllum { detail: true, transforms: [[3.0; 4], [5.0; 4]], color: [0.5, 0.25, 0.125, 1.0], intensity: 2.0, ..Default::default() }),
         ..s.clone()
     };
-    let g = batch_uniform(&glow, true, Camera::at(1.0), curves, [false; 3]);
+    let g = batch_uniform(&glow, true, curves, [false; 3]);
     assert_eq!((&g[24..28], &g[28..32]), (&[3.0; 4][..], &[5.0; 4][..]));
-    assert_eq!(&g[64..72], &[0.5, 0.25, 0.125, 1.0, 2.0, 4.59479, 1.0, 1.0]);
-    let dimmed = batch_uniform(&glow, true, Camera { exposure: 3.0, alt_exposure: 0.25 }, curves, [false; 3]);
-    assert_eq!((dimmed[4], dimmed[71]), (3.0, 0.25), "g_exposure.x and g_alt_exposure.x");
+    assert_eq!(&g[64..72], &[0.5, 0.25, 0.125, 1.0, 2.0, 4.59479, 1.0, 0.0], "g_alt_exposure.x is the camera block's");
+    assert_eq!(Camera { exposure: 3.0, alt_exposure: 0.25 }.bytes(), [3.0, 0.25, 0.0, 0.0], "g_exposure.x and g_alt_exposure.x");
     assert_eq!(&u[64..72], &[0.0; 8], "no glow");
     // The albedo option: its colours, the option and the alpha test.
     let mask = Halo3Shader {
@@ -444,14 +444,14 @@ fn h3_world_the_uniform_block_carries_the_material() {
         mask_colors: [[0.1; 4], [0.2; 4], [0.5; 4]],
         ..s.clone()
     };
-    let c = batch_uniform(&mask, true, Camera::at(1.0), curves, [false; 3]);
+    let c = batch_uniform(&mask, true, curves, [false; 3]);
     assert_eq!((&c[36..40], &c[40..44]), (&[6.0; 4][..], &[7.0; 4][..]));
     assert_eq!((c[72], c[76], c[80], c[84], c[85]), (0.1, 0.2, 0.5, 3.0, 1.0));
     assert_eq!((u[84], u[85]), (0.0, 0.0));
     // Lit per vertex: params.y is 2 with the atlas bound, 0 without.
     let pv = Halo3Shader { per_vertex: true, ..s.clone() };
-    assert_eq!(batch_uniform(&pv, true, Camera::at(1.0), curves, [false; 3])[5], 2.0);
-    assert_eq!(batch_uniform(&pv, false, Camera::at(1.0), curves, [false; 3])[5], 0.0);
+    assert_eq!(batch_uniform(&pv, true, curves, [false; 3])[5], 2.0);
+    assert_eq!(batch_uniform(&pv, false, curves, [false; 3])[5], 0.0);
 }
 
 /// One retail-shaped vertex of a per-vertex SH stream: five big-endian
@@ -529,6 +529,7 @@ const GUARDIAN: Exposure = Exposure {
     maximum: 2.5,
     auto_target: -4.4739,
     alt: Some(AltExposure { stops: 0.0, blend: 0.3 }),
+    feedback: Some(Feedback { rate: 0.02, window: 1.0 / 30.0, blend: 0.2 }),
 };
 
 fn lit(texels: &[[[f32; 4]; 4]], exposure: Option<Exposure>) -> Bundle {
@@ -537,14 +538,17 @@ fn lit(texels: &[[[f32; 4]; 4]], exposure: Option<Exposure>) -> Bundle {
     b
 }
 
+/// The exposure a level starts at: the settings' `exposure` clamped to
+/// their bounds as 0x8216b4b8 clamps, feedback on or off; the feedback
+/// moves it from there each frame (`h3_exposure.rs`).
 #[test]
-fn h3_world_the_level_exposure_is_retails_clamped_stops() {
-    use native_render::h3::world::{EXPOSURE, EXPOSURE_SCALE, exposure, mean_light_stops};
+fn h3_world_the_level_exposure_starts_at_retails_clamped_stops() {
+    use native_render::h3::world::{EXPOSURE, EXPOSURE_SCALE, exposure};
     // default.xex 0x82000c3c.
     assert!((EXPOSURE_SCALE - 0.669_43).abs() < 1e-5, "{EXPOSURE_SCALE}");
     // L00 alone at 1 / 0.886227: irradiance 1 on every normal.
     let white = [[1.0 / 0.886_227, 1.0 / 0.886_227, 1.0 / 0.886_227, 0.0], [0.0; 4], [0.0; 4], [0.0; 4]];
-    let fixed = Exposure { auto: false, exposure: 2.0, minimum: 1.0, maximum: 3.0, auto_target: 0.0, alt: None };
+    let fixed = Exposure { auto: false, exposure: 2.0, minimum: 1.0, maximum: 3.0, auto_target: 0.0, alt: None, feedback: None };
     let near = |got: f32, want: f32| assert!((got - want).abs() < 1e-3 * want, "{got} against {want}");
     // The feedback off: the settings' exposure, clamped.
     near(exposure(Some(&lit(&[white], Some(fixed)))), 0.669_43 * 4.0);
@@ -552,16 +556,11 @@ fn h3_world_the_level_exposure_is_retails_clamped_stops() {
     near(exposure(Some(&lit(&[white], Some(Exposure { exposure: -1.0, ..fixed })))), 0.669_43 * 2.0);
     // A minimum past the maximum takes the maximum, as 0x8216b4b8 does.
     near(exposure(Some(&lit(&[white], Some(Exposure { minimum: 4.0, ..fixed })))), 0.669_43 * 8.0);
-    // The feedback on: the mean light's stops, log2(pi / 0.66943) in
-    // white light, inside Guardian's bounds; twice the light is a stop
-    // less, under its minimum.
-    let w = lit(&[white], Some(GUARDIAN));
-    near(mean_light_stops(&w), (std::f32::consts::PI / 0.669_43).log2());
-    near(exposure(Some(&w)), std::f32::consts::PI);
+    // The feedback on: the same start, whatever the light. Guardian's
+    // exposure 0 is under its 1.25 minimum.
+    near(exposure(Some(&lit(&[white], Some(GUARDIAN)))), 0.669_43 * 1.25f32.exp2());
     let twice = white.map(|v| v.map(|x| x * 2.0));
     near(exposure(Some(&lit(&[twice], Some(GUARDIAN)))), 0.669_43 * 1.25f32.exp2());
-    let dim = white.map(|v| v.map(|x| x * 0.25));
-    near(exposure(Some(&lit(&[dim], Some(GUARDIAN)))), 0.669_43 * 2.5f32.exp2());
     // No camera exposure, no bundle.
     assert_eq!(exposure(Some(&lit(&[white], None))), EXPOSURE);
     assert_eq!(exposure(None), EXPOSURE);
@@ -581,8 +580,9 @@ fn h3_world_the_alt_exposure_follows_the_camera_settings() {
     near(alt_exposure_of_stops(2.5, &AltExposure { stops: -3.0, blend: 1.0 }), 1.0);
     // A blend of 0 holds the alt stops.
     near(alt_exposure_of_stops(2.0, &AltExposure { stops: 1.0, blend: 0.0 }), 0.5);
+    // At Guardian's start, 1.25 stops: 2^(0.375 - 1.25).
     let dim = SH.map(|v| v.map(|x| x * 0.25));
-    near(alt_exposure(Some(&lit(&[dim], Some(GUARDIAN)))), (-1.75f32).exp2());
+    near(alt_exposure(Some(&lit(&[dim], Some(GUARDIAN)))), (-0.875f32).exp2());
     assert_eq!(alt_exposure(Some(&lit(&[dim], Some(Exposure { alt: None, ..GUARDIAN })))), reference::ALT_EXPOSURE);
     assert_eq!(alt_exposure(None), reference::ALT_EXPOSURE);
     assert_eq!(Camera::of(None), Camera::at(1.0));
@@ -618,10 +618,10 @@ fn h3_world_the_tone_curve_is_final_composites() {
 /// `sqrt(1.5 x - 0.5 x^3)`, here at the 2.5-stop maximum.
 #[test]
 fn h3_world_a_texel_at_guardians_exposure_is_retails() {
-    use native_render::h3::world::exposure;
+    use native_render::h3::world::exposure_of_stops;
     let dim = SH.map(|v| v.map(|x| x * 0.5));
     let b = lit(&[dim], Some(GUARDIAN));
-    let x = exposure(Some(&b));
+    let x = exposure_of_stops(GUARDIAN.maximum);
     assert!((x - 0.669_43 * 2.5f32.exp2()).abs() < 1e-4, "{x}");
     let m = maps([Curve::Gamma2; 2]);
     let shader = Halo3Shader {
