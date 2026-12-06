@@ -25,6 +25,8 @@ use super::view::{self, Gpu, RENDERER};
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 
+pub(crate) mod page;
+
 const LIST: MethodDef = def(
     m::REFERENCE_LIST,
     "The visual bible's reference cards (content/reference/<faction>/<id>.card.json), filtered, with this machine's view of each: `stale` (its captures were made on another disc or renderer, or its state says so) and `missing` (measured keys with no row, and captures with no picture, under <data>/reference/<disc digest>/<id>/). Rebuilds the index and writes it to <data>/reference/index.json; `index_revision` is SHA-256 over the card files in path order, which a brief pins. A file under the cards' directory that does not read as a card is listed under `unreadable`",

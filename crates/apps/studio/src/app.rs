@@ -80,6 +80,7 @@ pub mod bench_stage;
 pub mod grip_draft;
 pub mod preview_switch;
 pub mod problems;
+pub mod reference;
 pub mod review;
 pub mod rush_chat;
 pub mod jobs;
@@ -850,6 +851,8 @@ pub struct App {
     pub image_panel: image_gen::Panel,
     /// The work agents left for the owner's verdict (`app::review`).
     pub reviews: review::Reviews,
+    /// The art bible's cards and picks (`app::reference`).
+    pub reference: reference::Reference,
     /// The Chat panel's session: history, the turn running, the approval
     /// asked (`ai::session`, `api/chat.rs`).
     pub chat: crate::ai::session::ChatSession,
@@ -998,6 +1001,7 @@ impl App {
             ai: Default::default(),
             image_panel: Default::default(),
             reviews: Default::default(),
+            reference: Default::default(),
             chat: Default::default(),
             tag_fields: Default::default(),
             tag_homes: Default::default(),
