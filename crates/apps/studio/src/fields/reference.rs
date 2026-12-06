@@ -245,8 +245,11 @@ impl Cx<'_, '_> {
                 ui.set_item_tooltip(why);
             }
         }
-        // The next item starts under the field, as if it were the last.
-        ui.set_cursor_screen_pos([fx + field_w, fy]);
+        // The field is the row's last item: the cursor goes back over it and
+        // a dummy of its size ends the line, so the next row starts below it
+        // (a bare cursor set left the next row on this line, drawn over it).
+        ui.set_cursor_screen_pos([fx, fy]);
+        ui.dummy([field_w, theme::CONTROL_H]);
         let Some(_menu) = ui.begin_popup("ref-more-list") else {
             return;
         };
@@ -380,6 +383,31 @@ mod tests {
             kit.0.to_le_bytes()
         );
         assert!(app.tags.patches().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The id a reference row draws is the datum its bytes hold, the one
+    /// `tag.reference` answers with: a row with a target never draws as
+    /// `None` (the `Model` row of a weapon did, drawn over by the row
+    /// after it when a reference left the cursor on its own line).
+    #[test]
+    fn a_reference_rows_drawn_id_is_the_target_the_api_names() {
+        let dir = std::env::temp_dir().join(format!("h2-editor-reference-id-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (app, ..) = tag_tests::app(&dir);
+        let weap = tag_tests::weap_id();
+        let kit = scenario_edit::fixture::id(3);
+        for (path, want) in [("parts[0].item", kit.0), ("parts[1].item", u32::MAX)] {
+            let (at, _, f) = tag_api::resolve(&app.tags, weap, path).unwrap();
+            let bytes = app.tags.read(weap, at + f.offset, f.kind.width()).unwrap();
+            let id = datum(&f.kind, &bytes).unwrap_or(u32::MAX);
+            assert_eq!(id, want, "{path}");
+            let row = row_json(&app.tags, weap, path).unwrap();
+            match row["target"]["id"].as_str() {
+                Some(text) => assert_eq!(text, format!("{id:#010x}"), "{path}"),
+                None => assert_eq!(id, u32::MAX, "{path}"),
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
