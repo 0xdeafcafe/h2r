@@ -39,6 +39,7 @@ pub mod blockout_bench;
 pub mod blockout_live;
 pub mod blockout_plan;
 pub mod plan_draft;
+pub mod plan_marks;
 pub mod blockout_tools;
 pub mod bsp_areas;
 pub mod concepts;
@@ -1897,6 +1898,10 @@ impl App {
     }
 
     fn undo_redo(&mut self, tool: ToolKind, undo: bool) {
+        // The Plan tool's draft keeps its marks' steps (app/plan_marks.rs).
+        if tool == ToolKind::Scenario && self.plan_takes_undo() {
+            return self.plan_undo_redo(undo);
+        }
         // Block-out mode's document keeps its own steps (app/blockout.rs).
         if tool == ToolKind::Scenario && self.blockout.takes_undo() {
             return self.blockout_undo_redo(undo);

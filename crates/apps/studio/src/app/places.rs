@@ -203,6 +203,7 @@ pub fn exists(app: &mut App, a: &Address) -> Option<bool> {
                 _ => true,
             }),
             "brush" => Some(super::blockout_bench::parse(rest).is_some_and(|(m, id)| app.blockout.has(m, id))),
+            "plan" => Some(app.blockout.map() == Some(rest)),
             _ => None,
         },
         _ => None,

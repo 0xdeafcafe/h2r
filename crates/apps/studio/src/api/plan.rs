@@ -11,10 +11,14 @@
 //! package file. A draft staged here is an agent's read: `plan.generate
 //! {draft}` is refused until the owner approves it through a `plan_read`
 //! review in the window.
+//!
+//! `plan.place` adds, moves, retips or removes one mark of the draft: the
+//! operation (`app::plan_marks::Op`) a Plan tool gesture makes in the
+//! window, staged the way `plan.draft` stages a plan.
 
 use agent_proto::RpcError;
 use plan_gen::sketch::{Calibration, Scale};
-use plan_gen::{Options, Plan, Status};
+use plan_gen::{Options, Plan, Section, Status};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
@@ -22,6 +26,7 @@ use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::blockout_plan::result_json;
 use crate::app::plan_draft::Lineage;
+use crate::app::plan_marks::{self, Op};
 
 /// The plan methods.
 pub struct Plans;
@@ -99,6 +104,13 @@ impl Provider for Plans {
                 DRAFT_SHAPE,
                 "{}",
             ),
+            def(
+                m::PLAN_PLACE,
+                "One edit of the package's draft marks, the operation a Plan tool gesture in the window makes: `op` add (default) a `region` (`from` and `to`, the corners of a rectangle, or an `outline` of three or more points), a `path` (`points`, two or more) or a `point` (`at`) with `tip` and an optional `id` (default the tip and a number); move handle `handle` (a corner, a path's point, 0 for a point) of mark `id` `to` a place; set mark `id`'s `tip`; or remove mark `id`. A new cover, high-ground or footpath mark takes the sizes the generator needs and a drawing does not give (cover 0.9 high, high-ground 1.25, footpath 2 wide rising 1.25). Points land on hundredths of a world unit and the plan's frame grows to hold every mark; a draft with no marks yet starts a plan framed by its sketch. Answers the draft as plan.draft does, with `mark`, the mark edited. An edit over the socket makes the draft an agent's read and takes away any approval. INVALID_PARAMS for a missing or bad field, a mark that is not there, two points in one place or a region with no area; NO_DOCUMENT when the package has no block-out document",
+                r#"{"op?":"add|move|tip|remove","kind?":"region|path|point (add)","tip?":"string (add, tip)","from?":"[x,y]","to?":"[x,y]","outline?":"[[x,y]]","points?":"[[x,y]]","at?":"[x,y]","id?":"string","handle?":"integer (move)","draft?":"integer","map?":"string (a package; default the open one)"}"#,
+                PLACE_SHAPE,
+                r#"{"kind":"region","tip":"cover","from":[1,1],"to":[3,2]}"#,
+            ),
         ]
     }
 
@@ -115,12 +127,14 @@ impl Provider for Plans {
             m::PLAN_UNDERLAY => Some(underlay(app, &p)),
             m::PLAN_SKETCH => Some(sketch(app, &p)),
             m::PLAN_DRAFT => Some(draft(app, &p)),
+            m::PLAN_PLACE => Some(place(app, &p)),
             _ => None,
         }
     }
 }
 
-const DRAFT_SHAPE: &str = r#"{"draft":"integer","map":"string","digest":"string","lineage":"hand|agent","needs_approval":"boolean","approved":"boolean","review":"integer|null","underlay":"{staged,digest,size,units_per_pixel,origin,turn,corners}|null","sheet":"string|null","plan":"object|null","marks":"integer","makes":"[string]","unsupported":"[string]","unread":"[string]"}"#;
+const DRAFT_SHAPE: &str = r#"{"draft":"integer","map":"string","digest":"string","lineage":"hand|agent","needs_approval":"boolean","approved":"boolean","review":"integer|null","underlay":"{staged,digest,size,units_per_pixel,origin,turn,corners}|null","sheet":"string|null","plan":"object|null","marks":"integer","makes":"[string]","unsupported":"[string]","unread":"[string]","undo":"integer","redo":"integer"}"#;
+const PLACE_SHAPE: &str = r#"{"mark":"string","draft":"integer","map":"string","digest":"string","lineage":"hand|agent","approved":"boolean","plan":"object","marks":"integer","makes":"[string]","unsupported":"[string]","unread":"[string]","undo":"integer","redo":"integer"}"#;
 
 fn invalid(msg: impl Into<String>) -> RpcError {
     err(code::INVALID_PARAMS, msg)
@@ -326,4 +340,55 @@ fn draft_map(app: &App, p: &P, draft: Option<u64>) -> Result<Option<String>, Rpc
         (None, Some(d)) => Some(d.map.clone()),
         (None, None) => None,
     })
+}
+
+/// `plan.place`'s params as the mark operation they ask for.
+fn place_op(p: &P) -> Result<Op, RpcError> {
+    let need = |k: &str| p.get(k).ok_or_else(|| invalid(format!("{k} is required")));
+    let points = |k: &str| -> Result<Vec<[f64; 2]>, RpcError> {
+        let v = need(k)?;
+        v.as_array()
+            .ok_or_else(|| invalid(format!("{k}: a list of points [x, y] in world units, not {v}")))?
+            .iter()
+            .map(|q| point(q, k))
+            .collect()
+    };
+    let tip = || p.str("tip").map(str::to_owned);
+    Ok(match p.opt_str("op")?.unwrap_or("add") {
+        "add" => {
+            let kind = p.str("kind")?;
+            let section =
+                plan_marks::kind_of(kind).ok_or_else(|| invalid(format!("kind: region, path or point, not {kind:?}")))?;
+            let tip = tip()?;
+            let mut op = match section {
+                Section::Regions if p.get("outline").is_some() => Op::Add { section, tip, points: points("outline")?, id: None },
+                Section::Regions => Op::rect(&tip, point(need("from")?, "from")?, point(need("to")?, "to")?),
+                Section::Paths => Op::path(&tip, &points("points")?),
+                Section::Points => Op::point(&tip, point(need("at")?, "at")?),
+            };
+            if let Op::Add { id, .. } = &mut op {
+                *id = p.opt_str("id")?.map(str::to_owned);
+            }
+            op
+        }
+        "move" => Op::Move {
+            id: p.str("id")?.to_owned(),
+            handle: usize::try_from(p.u64("handle")?).map_err(|_| invalid("handle: too large"))?,
+            to: point(need("to")?, "to")?,
+        },
+        "tip" => Op::Tip { id: p.str("id")?.to_owned(), tip: tip()? },
+        "remove" => Op::Remove { id: p.str("id")?.to_owned() },
+        other => return Err(invalid(format!("op: add, move, tip or remove, not {other:?}"))),
+    })
+}
+
+fn place(app: &mut App, p: &P) -> Reply {
+    let op = place_op(p)?;
+    let draft = p.opt_u64("draft")?;
+    app.plan_follow(draft_map(app, p, draft)?.as_deref())?;
+    let i = app.plan_draft_index(draft)?;
+    let mark = app.plan_mark(i, &op, Lineage::Agent)?;
+    let mut out = app.plan.drafts[i].json();
+    out["mark"] = json!(mark);
+    Ok(out)
 }

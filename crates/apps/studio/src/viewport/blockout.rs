@@ -3,7 +3,9 @@
 //! vehicles, the jump's ring), the Draft preview of the document as it
 //! builds, the picked brush with its face handles, and the pointer's tools:
 //! drag on the grid to place a box, click a brush to pick it, drag a face
-//! handle to push or pull it. The state and the edits are
+//! handle to push or pull it. While the Plan tool is on, the pointer draws
+//! the draft's marks instead ([`plan_input`], `app::plan_marks`). The state
+//! and the edits are
 //! `app::blockout`; the placement picker and the brush's bench are
 //! `ui/blockout.rs` and `ui/frame/brush_lens.rs`.
 //!
@@ -72,6 +74,11 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
         None
     };
     app.blockout.cursor = if inside { ground } else { None };
+    // The Plan tool takes the pointer from the brush tools while it is on.
+    if app.plan.tool.active() {
+        plan_input(ui, app, pointer, press, inside, size);
+        return true;
+    }
     let down = ui.is_mouse_down(MouseButton::Left);
     let here = [pointer.uv[0] * size[0], pointer.uv[1] * size[1]];
     let mouse = ui.io().mouse_pos();
@@ -212,6 +219,127 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
         };
     }
     true
+}
+
+/// The Plan tool's pointer (`app::plan_marks`): a drag on the ground makes
+/// a region, clicks a path (a double-click or Enter ends it), a click a
+/// point; a press on a mark's handle carries it; Delete removes the picked
+/// mark; while the two-point scale is picked, clicks pick its points. Every
+/// edit is an `Op` staged the way `plan.place` stages it.
+fn plan_input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, inside: bool, size: [f32; 2]) {
+    use crate::app::plan_marks::{self as pm, DRAG_START, Drag as PlanDrag, snap2};
+    use plan_gen::Section;
+    let ground = if inside || app.plan.tool.drag.is_some() { bo::ground_hit(&pointer.ray, 0.0) } else { None };
+    let ground = ground.map(|g| [f64::from(g[0]), f64::from(g[1])]);
+    let here = [pointer.uv[0] * size[0], pointer.uv[1] * size[1]];
+    let mouse = ui.io().mouse_pos();
+    let down = ui.is_mouse_down(MouseButton::Left);
+    let t = &mut app.plan.tool;
+
+    if press.cancel {
+        if t.drag.take().is_none() && std::mem::take(&mut t.path).is_empty() && t.scale.take().is_none() {
+            t.picked = None;
+        }
+        return;
+    }
+    if t.kind == Some(Section::Paths)
+        && t.path.len() >= 2
+        && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter))
+    {
+        app.plan_end_path();
+        return;
+    }
+    if inside && t.drag.is_none() && (ui.is_key_pressed(Key::Delete) || ui.is_key_pressed(Key::Backspace)) {
+        if let Some(id) = t.picked.clone() {
+            app.plan_gesture_shown(&pm::Op::Remove { id });
+        }
+        return;
+    }
+
+    if press.pressed && inside && t.drag.is_none() && let Some(g) = ground {
+        // The two-point scale's clicks come first.
+        if let Some(s) = t.scale.as_mut().filter(|s| s.points.len() < 2) {
+            s.points.push(snap2(g));
+            return;
+        }
+        // A press on a handle of the draft's marks carries it.
+        let marks = app.blockout.map().and_then(|m| app.plan_draft_of(m)).and_then(|d| d.plan.as_ref());
+        let handle = marks.and_then(|p| {
+            pm::handles(p)
+                .into_iter()
+                .filter_map(|(id, i, at)| {
+                    let s = pointer.camera.project([at[0] as f32, at[1] as f32, 0.02], pointer.aspect)?;
+                    let d = dist([s[0] * size[0], s[1] * size[1]], here);
+                    (d <= HANDLE_REACH).then_some((d, id, i, at))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+        });
+        let t = &mut app.plan.tool;
+        if let Some((_, id, handle, at)) = handle {
+            t.picked = Some(id.clone());
+            t.drag = Some(PlanDrag::Handle { id, handle, from: at, to: at });
+            return;
+        }
+        match t.kind {
+            Some(Section::Regions) => t.drag = Some(PlanDrag::Pending { from: g, screen: mouse }),
+            Some(Section::Paths) => {
+                if ui.is_mouse_double_clicked(MouseButton::Left) {
+                    app.plan_end_path();
+                } else if t.path.last() != Some(&snap2(g)) {
+                    t.path.push(snap2(g));
+                }
+            }
+            Some(Section::Points) => {
+                if let Err(e) = app.plan_draw_point(g) {
+                    app.error(format!("plan: {e}"));
+                }
+            }
+            None => {}
+        }
+        return;
+    }
+
+    let ended = press.released || !down;
+    let Some(drag) = app.plan.tool.drag.take() else { return };
+    app.plan.tool.drag = match drag {
+        PlanDrag::Pending { from, screen } => {
+            if ended {
+                // A click on bare ground with the Region tool picks nothing.
+                app.plan.tool.picked = None;
+                None
+            } else if dist(mouse, screen) > DRAG_START {
+                Some(PlanDrag::Rect { from, to: ground.unwrap_or(from) })
+            } else {
+                Some(PlanDrag::Pending { from, screen })
+            }
+        }
+        PlanDrag::Rect { from, to } => {
+            let to = ground.unwrap_or(to);
+            if ended {
+                if snap2(from) != snap2(to)
+                    && let Err(e) = app.plan_draw_rect(from, to)
+                {
+                    app.error(format!("plan: {e}"));
+                }
+                None
+            } else {
+                Some(PlanDrag::Rect { from, to })
+            }
+        }
+        PlanDrag::Handle { id, handle, from, to } => {
+            let to = ground.map_or(to, snap2);
+            if ended {
+                if to != from
+                    && let Err(e) = app.plan_drop_handle(&id, handle, to)
+                {
+                    app.error(format!("plan: {e}"));
+                }
+                None
+            } else {
+                Some(PlanDrag::Handle { id, handle, from, to })
+            }
+        }
+    };
 }
 
 /// A world-space line, if both ends are in front of the camera.
@@ -557,6 +685,9 @@ fn paint_plan(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, app: &App, underl
         paint_underlay(ui, list, s, u, underlay);
     }
     let package = p.plan.as_ref().filter(|_| p.map.as_deref() == Some(map));
+    if p.tool.active() {
+        paint_plan_tool(list, s, &p.tool, draft.and_then(|d| d.plan.as_ref()));
+    }
     let Some(plan) = draft.and_then(|d| d.plan.as_ref()).or(package) else {
         return;
     };
@@ -588,6 +719,54 @@ fn paint_plan(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, app: &App, underl
     if let Some(r) = ready {
         for b in r.receipt.changed.iter().filter_map(|id| r.document.brush(id)) {
             wire_box(list, s, brush_corners(b), PLAN, 1.5);
+        }
+    }
+}
+
+/// The Plan tool's marks in hand (`app::plan_marks`): every handle of the
+/// draft's marks, the picked mark's in the accent, and the gesture under
+/// way: the rectangle, the path's points, the handle carried, the scale's
+/// two points.
+fn paint_plan_tool(list: &DrawListMut<'_>, s: &Screen<'_>, t: &crate::app::plan_marks::Tool, plan: Option<&plan_gen::Plan>) {
+    use crate::app::plan_marks::{Drag as PlanDrag, handles};
+    let ground = |q: [f64; 2]| [q[0] as f32, q[1] as f32, 0.02];
+    let square = |q: [f64; 2], colour: [f32; 4]| {
+        if let Some(p) = s.at(ground(q)) {
+            let r = handle_rect(p);
+            list.add_rect([r[0], r[1]], [r[2], r[3]], crate::theme::BG).filled(true).build();
+            list.add_rect([r[0] + 1.0, r[1] + 1.0], [r[2] - 1.0, r[3] - 1.0], colour).filled(true).build();
+        }
+    };
+    if let Some(plan) = plan {
+        for (id, _, at) in handles(plan) {
+            square(at, if t.picked.as_deref() == Some(id.as_str()) { ACCENT } else { PLAN });
+        }
+    }
+    match &t.drag {
+        Some(PlanDrag::Rect { from, to }) => {
+            let c = [[from[0], from[1]], [to[0], from[1]], [to[0], to[1]], [from[0], to[1]]];
+            for i in 0..4 {
+                line(list, s, ground(c[i]), ground(c[(i + 1) % 4]), GHOST, 2.0);
+            }
+        }
+        Some(PlanDrag::Handle { from, to, .. }) => {
+            line(list, s, ground(*from), ground(*to), GHOST, 1.0);
+            square(*to, GHOST);
+        }
+        _ => {}
+    }
+    for w in t.path.windows(2) {
+        line(list, s, ground(w[0]), ground(w[1]), GHOST, 2.0);
+    }
+    for q in &t.path {
+        square(*q, GHOST);
+    }
+    if let Some(pick) = &t.scale {
+        for w in pick.points.windows(2) {
+            line(list, s, ground(w[0]), ground(w[1]), CHIP_TEXT, 2.0);
+        }
+        for q in &pick.points {
+            square(*q, CHIP_TEXT);
         }
     }
 }

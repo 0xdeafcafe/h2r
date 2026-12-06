@@ -547,6 +547,7 @@ pub mod method {
     pub const PLAN_UNDERLAY: &str = "plan.underlay";
     pub const PLAN_SKETCH: &str = "plan.sketch";
     pub const PLAN_DRAFT: &str = "plan.draft";
+    pub const PLAN_PLACE: &str = "plan.place";
     // Block-out to concepts (docs/apps/studio/concepts.md, "Flow 2"; api/concepts.rs).
     pub const CONCEPT_ESTIMATE: &str = "concept.estimate";
     pub const CONCEPT_GENERATE: &str = "concept.generate";

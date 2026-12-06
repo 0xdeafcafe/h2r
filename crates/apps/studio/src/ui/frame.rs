@@ -39,6 +39,7 @@ pub(crate) const PANE: WindowFlags = WindowFlags::NO_TITLE_BAR
     .union(WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS);
 
 pub(crate) mod brush_lens;
+pub(crate) mod plan_lens;
 pub(crate) mod stage_lens;
 
 /// The gap between two parts: the hairline the frame's rule fill shows
@@ -566,6 +567,14 @@ impl Studio {
             && kind == "brush" && link.lens == "primary"
         {
             brush_lens::window(ui, app, r, rest, &self.fonts);
+            return;
+        }
+        if let Bench::Link(link) = &bench
+            && let Address::Other { kind, rest } = &link.address
+            && kind == crate::app::plan_marks::KIND
+            && link.lens == "primary"
+        {
+            plan_lens::window(ui, app, r, rest, &self.fonts, self.dialogs);
             return;
         }
         let head_lines = match &bench {
