@@ -1,7 +1,7 @@
 # Devices: one native system for Halo 1, 2 and 3
 
-Status: Design; slices 1 (the tag side) and 2 (the script leaves) are written and wait for their first compile and disc run. The device update, the machine update and the script leaves are native Rust over Halo 2's retail layout; the rest of the Halo 2 device code still runs as lifted guest code.
-Code: `crates/rewrites/sim-objects/src/device.rs` and `machine.rs` (the system; new files beside them for the rest), `crates/formats/tags/src/defs/devi.txt` (`mach`, `ctrl` and their extension), `crates/rewrites/sim-tags/src/device.rs` (the reader), `crates/tools/h3map/src/defs/mach.txt`, `ctrl.txt`, `crates/tools/h3convert/src/devices.rs` and `objects.rs` (the converter). Tests: `crates/rewrites/sim-tags/src/device_tests.rs`, `crates/tools/h3convert/src/devices_tests.rs`, `objects_tests.rs`, `crates/formats/tags/src/defs/tests.rs`. Slice 2: `crates/rewrites/engine/src/hs_runtime/host/leaves.rs` (the leaves), `hs_runtime/device_steps.rs` (the triggers' guest calls), tests `hs_runtime/host/leaves/device_leaf_tests.rs` and `crates/rewrites/sim-bridge/src/sim_native/hs_differential/builtins/device_cases.rs`.
+Status: Design; slices 1 (the tag side), 2 (the script leaves) and 3 (the type slots) are written and wait for their first compile and disc run. The device update, the machine update, the script leaves and the type slots (new, delete, placement, wake, sleep) are native Rust over Halo 2's retail layout; the rest of the Halo 2 device code still runs as lifted guest code.
+Code: `crates/rewrites/sim-objects/src/device.rs` and `machine.rs` (the system; new files beside them for the rest), `crates/formats/tags/src/defs/devi.txt` (`mach`, `ctrl` and their extension), `crates/rewrites/sim-tags/src/device.rs` (the reader), `crates/tools/h3map/src/defs/mach.txt`, `ctrl.txt`, `crates/tools/h3convert/src/devices.rs` and `objects.rs` (the converter). Tests: `crates/rewrites/sim-tags/src/device_tests.rs`, `crates/tools/h3convert/src/devices_tests.rs`, `objects_tests.rs`, `crates/formats/tags/src/defs/tests.rs`. Slice 2: `crates/rewrites/engine/src/hs_runtime/host/leaves.rs` (the leaves), `hs_runtime/device_steps.rs` (the triggers' guest calls), tests `hs_runtime/host/leaves/device_leaf_tests.rs` and `crates/rewrites/sim-bridge/src/sim_native/hs_differential/builtins/device_cases.rs`. Slice 3: `crates/rewrites/sim-objects/src/device_slots.rs` and `machine_slots.rs` (the kernels, with their `fake.rs` host and tests), `crates/rewrites/sim-bridge/src/sim_device_slots.rs` (the live host and the entries), the points `DEVICE_NEW` to `MACHINE_SLEEP` in `crates/hooking/guest-layout/src/points.rs`.
 Switch: none. The tag's format marker (`mach·h3`, `mach·h1`) picks the behaviour that differs.
 Research: [notes/2026-12-06-device-system-research.md](notes/2026-12-06-device-system-research.md).
 
@@ -110,7 +110,7 @@ extensions"; `jpt!` has both). Today the area is Halo 3's.
 | Convert | a Halo 3 `mach` is read through `h3map`'s typed layout and written as a Halo 2 `mach` in Halo 3's format; a `ctrl` is written as a `ctrl` beside an inert machine that stands in for it in the scenario | `h3convert::devices::read`, `apply`; `objects::device_root`, `convert_object` |
 | Store | `defs::to_built_as(.., Halo3)` writes the whole root and the signature; the store refuses a shorter one | `tags::defs`, `h1store::Store::marked` |
 | Load | the image's format table marks the tag; `sim_tags::device::Machine::read` and `Control::read` read the retail fields and, for a marked tag, the extension | `sim-tags/src/device.rs` |
-| Create | the device system reads the marker once and keeps what it needs in the body | slice 3 |
+| Create | `machine_new` reads the format of the machine's definition once and keeps its code in the machine word, bits 8 and 9 (0 for Halo 2's own tags); later rules read the code, not the tag | `sim_objects::machine_slots::machine_new`, [Slice 3](#slice-3-the-type-slots) |
 | Tick | the shared update (power, position, groups, door, gear, platform); `·h3` adds the door obstacle test and mobility class; `·h1` the per-tick values | `sim_objects::device`, `machine` |
 | Callers | scripts, AI, player use, HUD, network, damage call the device API | slices 2 to 7 |
 
@@ -137,6 +137,7 @@ the stand-in machine until slice 5 places the `ctrl`.
 | `h3convert/src/objects_tests.rs`: `disc_deadlock_and_zanzibar_devices_convert_to_halo_2_layout_with_the_extension` | conversion against the typed read, `to_store` | disc |
 | `engine` `hs_runtime/host/leaves/device_leaf_tests.rs` | slice 2: each script leaf on hand-worked values (notify walk, group clamps, immediate sets, the automatic bits, the move block `0x107ab0`), the walk's hand-off to the driver, the driver's effect and sound callouts | unit |
 | `sim-bridge` `hs_differential` builtins (`generated_cases.rs`, `device_cases.rs`) | slice 2: the eight builtins and `device_group_set`, `device_set_position` over a world with a machine and a control, against the lifted evaluators, value and world bytes | disc |
+| `sim-objects` `device_slots/tests.rs`, `machine_slots/tests.rs` | slice 3: every slot on hand-worked bytes through a recording host: the writes of new, which bytes it leaves alone, the groups delete frees, the lookup's range and salt, the placement's group values and flag bits, the policy switch and each early exit of the reference link, the format code in the word, the door range, wake and sleep's sequence of guest calls and returns | unit |
 | Slice tests (below) | each ported routine against its retail routine's behaviour | unit, run |
 
 Guardian holds no device tag, so the disc tests use Deadlock (two machines,
@@ -164,7 +165,7 @@ tests.
 |---|---|---|---|---|
 | 1 | Tag side | this page's code: definitions, reader, converter, tests, `CONVERTER` bump | - | ~700 |
 | 2 | Script leaves (**written**, untested: no compile, no disc run yet) | `0x107190`, `0x107370`, `0x107430`, `0x107590`, `0x1075e0`, `0x107630`, `0x108600`, `0x108670` and the trigger `0x107980` of the group walk; formula tests, a differential test each, a campaign script run (still to do) | - | ~500 |
-| 3 | Type slots | device new, delete, placement (`0x106510`, `0x106680`, `0x1076e0`, `0x1070d0`), machine placement and new (`0x115020`, `0x115190`, `0x115220`), wake and sleep (`0x115b10`, `0x115c70`); the marker read at creation | 1 | ~600 |
+| 3 | Type slots (**written**, untested: no compile, no disc run yet) | device new, delete, placement (`0x106510`, `0x106680`, `0x1076e0`, `0x1070d0`), machine placement, new and delete (`0x115020`, `0x115190`, `0x115220`), wake and sleep (`0x115b10`, `0x115c70`); the marker read at creation | 1 | ~600 |
 | 4 | Use | round reset (`0x1073c0`), control use (`0x107840`, `0x11b9d0`, `0x11ba50`), the interaction test (`0x1516c0`, `0x107870`, `0x1078f0`), notify (`0x107520`) | 3 | ~450 |
 | 5 | Placements and sounds | the Halo 3 scenario's device groups and control placements converted, `ctrl` placed, open to repowered and control sounds converted; Halo 2's control block layout checked | 1, 3 | ~600 |
 | 6 | `·h3` rules | the door obstacle test, the pathfinding-mobile class (bit 4), formula tests per branch | 3 | ~350 |
@@ -207,6 +208,56 @@ update's own) and `device_steps::trigger` (the script's). They make the same
 two calls with the same registers; `sim-bridge` depends on `engine`, so the
 update cannot call the script's, and moving both to one crate comes with
 slice 3.
+
+## Slice 3: the type slots
+
+Each slot is a typed kernel over a host trait (`device_slots::SlotHost`,
+`machine_slots::MachineSlotHost`); `sim_bridge::sim_device_slots` answers
+the trait from the guest and registers the eight entries
+(`replaces_guest`). The two updates still call `0x115b10` and `0x115c70` as
+guest calls, which now reach these entries. Every address is the Halo 2
+Xbox XBE, read with `h2 disasm`.
+
+| Slot | Reads | Writes |
+|---|---|---|
+| device new `0x106510` | the object's body | the device fields `+0x130..+0x1c8` to the empty state: groups none, no animation or overlay, the two rates' scales at 1.0; not the flag word, values or rates |
+| device delete `0x106680` | the two group datums | frees each group whose record has flag bit 2 (made by the placement); the datums none, the floats zero |
+| device placement `0x1076e0` | placement `+0x34` power group, `+0x36` position group, `+0x38` flags | each group looked up (`0x1070d0`) or, at index -1, made (`0x16b840`) with value 1.0 (power; 0.0 when "initially off", bit 1) or 0.0 (position; 1.0 when "initially open", bit 0) and a record flag word of 4 (private) plus, for the position group, 1 when "change only once" (bit 2) is set; the values copied to `+0x134`, `+0x140`; flag word bits 0 and 1 from bits 3 and 4; the two overlay selects (`0x1086e0`, `0x1087c0`); bit 7 |
+| group lookup `0x1070d0` | the scenario's group count (`[scnr+0xa0]`), the group array | the datum with the array's salt; -1 for an index outside the blocks or a group a device made |
+| machine placement `0x115020` | placement `+0x3c` flags, `+0x40` references block | the flags to the machine word `+0x1cc` (bits 0, 5, 1, 4, 2, 3 to 0, 1, 2, 3, 4, 5); the object flags' bits 22 and 23 cleared; with the definition's policy word `+0x130` equal to 1, the loaded structure BSP's reference becomes `+0x1d4` and, when the pathfinding data's record has bit 0, `0x2101d0` links it; policy 0 ends without setting bit 23; every other path sets it; then `0xb8b70` |
+| machine new `0x115190` | the definition's flags `+0x11e` bit 2 | object flags bit 11, and `0x1000`, `0x2000` by the elevator bit; the door range `+0x1da` -1, `+0x1dc` 0; the format code |
+| machine delete `0x115220` | the door range, the entry table | each entry's bit set in the bit set `[4f93a4]`, its word in `[4ed288]` zeroed |
+| machine wake `0x115b10` | `eax` object, the flag byte; the machine's physics component | the pose block (`0x20a9a0`), each rigid body of type 6 with nodes: with the flag, synced (`0x1d0dd0`, `0x1d0e50`) and placed (`0x1d0c20`); without, placed (`0x1d0ee0`); word bit `0x40` cleared (flag) or set |
+| machine sleep `0x115c70` | the word's bit `0x40` and the component | each rigid body of type 6 synced; bit `0x40` cleared |
+
+The `eax` each slot leaves is kept: retail's callers read it (the device
+update takes the wake's `eax` high bytes), so a kernel returns the value
+retail leaves, not just `al`.
+
+**The marker.** The machine word `+0x1cc` holds placement bits, and bit
+`0x40` (awake). Its bits 8 and 9 hold the format code
+(`machine_slots::FORMAT_SHIFT`, `FORMAT_MASK`), written at `machine_new`
+from `sim_tags::formats::of`: 0 Halo 2 (the word is retail's), 1 and 2 the
+other two formats (`tags::repo::TagFormat::code`). The guest tests none of
+the bits above bit 6. The shared path never reads the code; slice 6 (the
+door obstacle and the mobility class) and slice 8 read it, and tests
+`TagFormat::from_code`, so the engine code names no game.
+
+**Names.** The device kernels name the two groups by the placement: the
+first (`+0x130`, value `+0x134`) is the power group, the second (`+0x13c`,
+value `+0x140`). `device::DeviceBody` and `machine::MachinePower` call the
+same bytes the other way round; they are bytes in both, but a slice that
+reads the update's names against the leaves' (`0x107190` sets the power at
+`+0x134`) should settle which is right (the placement's flag semantics say
+`+0x130` is the power group).
+
+**Not in this slice.** The other slots of the two descriptors: the device
+slots `0x106460`, `0x106490`, `0x1064e0`, `0x106500` and the `0x106780`
+alias of delete (a jump to `0x106680`, kept by the guest), the machine slots
+`0x115a40` (slot `+48`) and `0x115d10..0x115d80`, and the control's own
+slots. Policy value 1 (not 2) links the pathfinding reference in retail; the
+research note's enumeration reads value 1 as "sectors" and value 2 as "cut
+out", which the code does not follow: the kernel follows the code.
 
 ## Related
 
