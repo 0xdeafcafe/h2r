@@ -95,7 +95,11 @@ fn sandbox_shipped_files_parse() {
     for s in &set {
         assert!(!s.roles.is_empty() && !s.characters.is_empty());
         for (row, key) in s.named() {
-            assert!(key.path.starts_with(&s.prefix), "{row}: {key}");
+            // Halo 1 has no player Elite: its sandbox plays Halo 2's own
+            // `elite_mp` (docs/tools/h1/multiplayer/multiplayer-sandbox.md,
+            // "The Elite"), the one row outside its prefix.
+            let base_elite = row == "player.elite.unit" && key.path.starts_with("objects\\");
+            assert!(key.path.starts_with(&s.prefix) || base_elite, "{row}: {key}");
             assert!(!key.path.contains('/') && !key.path.ends_with(&format!(".{}", key.group)), "{row}");
         }
     }
