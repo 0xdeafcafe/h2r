@@ -61,13 +61,13 @@ Halo 2 has no byte for goes to the `bipd` engine extension. Field by field:
 | `bipd +0x400..+0x40c` | `climb_inflection_angle`, `airborne_reaction_time_scale`, `ground_adhesion_velocity_scale`, `gravity_scale` | extension |
 | `bipd +0x410..+0x438` | bank, pitch ratio, maximum and sidestep velocity, acceleration, deceleration, angular velocity and acceleration, crouch velocity modifier | retail `+0x2cc..+0x2f4` |
 | `bipd +0x43c` | `flying_flags` | extension |
-| `unit` | stunned movement threshold, melee damage references (per hit, lunge, landing) | retail where Halo 2's `unit` has the field; extension otherwise |
-| `hlmt +0x88` `new_damage_info` | maximum body and shield vitality, minimum stun damage, stun and recharge times, recharge fraction, shield damaged threshold, damage sections, recharge velocities | the `hlmt` extension (choice 2) |
+| `unit` | stunned movement threshold, melee damage references (per hit, lunge, landing) | retail: Halo 2's `unit` has each (`stunned_movement_threshold` at `+0x128`) |
+| `hlmt +0x88` `new_damage_info` | maximum body and shield vitality, minimum stun damage, stun and recharge times, recharge fraction, shield damaged threshold, damage sections, recharge velocities | retail: Halo 2's `new_damage_info` (`hlmt +0x60`) has each under the same name; the flag bits Halo 2 lacks go to the `hlmt` extension (choice 2) |
 | `matg +0x158` `player_information` | stun movement penalty (`+0x34`), the jump's penalty (`+0x38`), stun time bounds; the walking, running and sneaking speeds are carried but not read on the player's path (root motion sets the speed) | the sandbox's globals sheet (choice 2) |
 | `matg +0x104` `player_control` | the full-speed ramp (`seconds_to_start`, `seconds_to_full_speed`, `decay_rate`, `full_speed_multiplier`) | the globals sheet |
 | `matg +0x170` `falling_damage` | the jumping, soft and hard landing and distance damage references, distances and velocities | the globals sheet |
 | `matg +0xd4` `damage_table` | armour modifiers by damage group (two tables, the second for a game variant flag) | the globals sheet |
-| `jpt!` | the named `flags`, `stun`, `maximum_stun`, `custom_response_label`, spike radius and bump, forward and outward velocity | the `jpt!` extension (choice 3) |
+| `jpt!` | the named `flags`, `stun`, `maximum_stun`, `custom_response_label`, spike radius and bump, forward and outward velocity | retail: `damage_flags` (the bits both games have), `forward_velocity` to `outward_exponent`; the `jpt!` extension for the rest (choice 3) |
 | `weap +0x354..+0x35c` | melee magnetism angle, range, falloff | the converted `weap` (the weapons lane) |
 
 Not read: the leap block and the foot, root offset and pivot fields
@@ -90,35 +90,47 @@ tag's bytes after its root are another block's and are never read.
 | Bytes | Field | Shown beside |
 |---|---|---|
 | `0x314` | `extension_signature` | (hidden) |
-| `0x318` | `h3_flags_2`: the `biped_flags_2` bits Halo 2's unnamed word at `+0x264` lacks | `height_standing` |
+| `0x318` | `h3_flags_2`: `suppress_ground_planes_on_bipeds`, the one `biped_flags_2` bit (bit 7) Halo 2's `physics_flags` at `+0x264` lacks, kept from bit 0 | `height_standing` |
 | `0x31c..0x328` | `climb_inflection_angle`, `airborne_reaction_time_scale`, `ground_adhesion_velocity_scale`, `gravity_scale` | `sine_uphill_cutoff_angle` (Halo 3's order) |
 | `0x32c` | `flying_flags` | `crouch_velocity_modifier` |
-| `0x330` | `stunned_movement_threshold` (Halo 3 `unit +0x194`) | `stun_duration` |
-| `0x334..0x360` | `ground_normal_dampening`, `root_offset_maximum_scale`, `root_offset_dampening`, `following_camera_scale`, `root_leaning_scale`, `foot_roll_maximum`, `foot_pitch_maximum`, `pivot_on_foot_scale`, `pivot_minimum_foot_delta`, `pivot_stride_length_scale`, `pivot_throttle_scale`, `pivot_offset_dampening` (`bipd +0x4b0..+0x4dc`, choice 9) | `crouch_velocity_modifier` |
+| `0x330..0x35c` | `ground_normal_dampening`, `root_offset_maximum_scale`, `root_offset_dampening`, `following_camera_scale`, `root_leaning_scale`, `foot_roll_maximum`, `foot_pitch_maximum`, `pivot_on_foot_scale`, `pivot_minimum_foot_delta`, `pivot_stride_length_scale`, `pivot_throttle_scale`, `pivot_offset_dampening` (`bipd +0x4b0..+0x4dc`, choice 9) | `crouch_velocity_modifier` |
 
-The root is `0x364` long. Angles are radians, shown as degrees. Halo 3's
+The root is `0x360` long. Angles are radians, shown as degrees. Halo 3's
 melee damage references have Halo 2 fields of the same names
 (`melee_damage`, `landing_melee_damage`, ...), so they take the retail
-bytes and the extension has none.
+bytes and the extension has none. The same holds for the stunned movement
+threshold (Halo 3 `unit +0x194`, Halo 2's `unit +0x128`) and for
+`biped_flags_2` bits 0 to 6 (Halo 2's `physics_flags`, `+0x264`).
 
-The `hlmt` extension (`0xfc..0x13c`, `defs/hlmt.txt`) holds the damage
-information whole, beside `physics_model`: `h3_damage_flags`, the body
-numbers (`h3_maximum_vitality`, `h3_minimum_stun_damage`, `h3_stun_time`,
-`h3_recharge_time`, `h3_recharge_fraction`), the shield numbers
-(`h3_maximum_shield_vitality`, `h3_shield_minimum_stun_damage`,
-`h3_shield_stun_time`, `h3_shield_recharge_time`,
-`h3_shield_damaged_threshold`), the two recharge velocities, and the block
-`h3_damage_sections` (`0x18` each: name, flags, vitality percentage, stun
-time, recharge time, recharge velocity). Halo 2's `hlmt +0x60` block is not
-written: all but one of its fields are unnamed, so none is known to mean the
-same.
+The `hlmt` damage information is Halo 2's own block, `new_damage_info`
+(`hlmt +0x60`, `0xf8` long, at most one element), and every Halo 3
+number the port reads is a field of it under the same name and unit:
+`maximum_vitality`, `minimum_stun_damage`, `stun_time`, `recharge_time`,
+`recharge_fraction`, `maximum_shield_vitality`, `shield_minimum_stun_damage`,
+`shield_stun_time`, `shield_recharge_time`, `shield_damaged_threshold`,
+`shield_recharge_velocity`, `health_recharge_velocity`, `flags` (bits 0 to 8)
+and the block `damage_sections` (`name`, `flags`, `vitality_percentage`,
+`stun_time`, `recharge_time`, `runtime_recharge_velocity`). The reader is
+`Hlmt::new_damage_info`. The `hlmt` extension (`0xfc..0x104`,
+`defs/hlmt.txt`) keeps only `h3_damage_flags`, beside `physics_model`: Halo 3's
+`new_damage_info` flag bits 9 to 14 (`shield_depletion_is_permanent`,
+`shield_depletion_force_hard_ping`, `ai_do_not_damage_without_player`,
+`health_regrows_while_dead`, `shield_recharge_plays_only_when_empty`,
+`ignore_force_minimum_transfer`), kept from bit 0.
 
-The `jpt!` extension (`0xc8..0xe4`, `defs/jpt_.txt`): `h3_flags` (the named
-word, beside `category`), `h3_stun`, `h3_maximum_stun` (beside `stun_time`),
+The `jpt!` extension (`0xc8..0xe4`, `defs/jpt_.txt`): `h3_flags` (Halo 3's
+`jpt!` flag bits that Halo 2's `damage_flags` at `+0x14` lacks: bit 11,
+which Halo 2 keeps obsolete, and bits 16 to 22, kept from bit 0, beside
+`category`), `h3_stun`, `h3_maximum_stun` (beside `stun_time`),
 `h3_custom_response_label` (beside `specific_damage`), and
 `h3_area_of_effect_spike_radius` and `h3_area_of_effect_spike_damage_bump`
 (beside `area_of_effect_core_radius`). Halo 3's forward and outward
-velocity, radius and exponent are Halo 2's own fields at `0xb0..0xc4`.
+velocity, radius and exponent are Halo 2's own fields at `0xb0..0xc4`. Halo
+2's layout names the words at `+0x34` and `+0x38` `stun` and `maximum_stun`,
+the meaning of `h3_stun` and `h3_maximum_stun`, but the Halo 1 converter
+keeps its own numbers there (`h1_damage_category`, `h1_death_impulse`), so
+Halo 3's stay in the extension. `damage_flags` bit 14 (`forces_hard_ping`)
+takes Halo 3's `forces_hard_ping_if_body_damage` as the same flag.
 
 The readers are `sim_tags::generated::{Bipd, Hlmt, Jpt}`. `hlmt` and `jpt!`
 are in `tags::rustgen::LAZY_GROUPS`: a record on request, never decoded by
@@ -214,7 +226,7 @@ HUD, the network codecs and the kill credit read them as for any biped.
 Halo 3's own state (stun timers, recharge phase) lives in the `H3` store.
 The damage information comes from the converted `hlmt`; today
 `h3convert::objects::hlmt_root_variants` writes none, so the converter
-slice writes Halo 3's numbers into the `hlmt` extension; the damage table
+slice writes Halo 3's numbers into `new_damage_info`; the damage table
 comes from the globals sheet (choice 2). Halo 3's maths calls the player
 traits at fixed points (damage resistance, shield recharge rate, shield
 vampirism, overshield, speed); the port reads the traits the rules
@@ -291,7 +303,7 @@ All decided by the owner (2026-12-06).
 |---|---|---|---|
 | - | Which step a biped runs | the definition alone; or the match's movement model | the sandbox's `movement` field ([Which objects](#which-objects)) |
 | 1 | Who moves and collides | A: Halo 3 maths into Halo 2's character physics. B: port Halo 3's over `sim-collision` | B, with the `movement` field choosing Halo 2's or Halo 3's feel |
-| 2 | Where Halo 3's global numbers live (`matg` player information, player control, falling damage, damage table; damage information Halo 2's `hlmt +0x60` lacks) | where Halo 3 keeps them: the sandbox's globals sheet and an `hlmt` extension; or the `bipd` extension (per biped) | a: the globals sheet and the `hlmt` extension |
+| 2 | Where Halo 3's global numbers live (`matg` player information, player control, falling damage, damage table; damage information goes in Halo 2's `hlmt +0x60`, which has it) | where Halo 3 keeps them: the sandbox's globals sheet and an `hlmt` extension for the flag bits Halo 2 lacks; or the `bipd` extension (per biped) | a: the globals sheet and the `hlmt` extension |
 | 3 | Damage maths for mixed fights | the victim's format alone; or the weapon's damage effect too, with a `jpt!` extension for Halo 3 fields | b: the weapon's `jpt!` counts, through the `jpt!` extension |
 | 4 | Fused multiply-adds | follow the XEX (`mul_add` where it fuses); or plain f32 ops | a: `mul_add` where Halo 3 fuses |
 | 5 | Modes in scope | ground, airborne, dead (the multiplayer bipeds); or also climbing, flying, perch and leap for later AI bipeds | a: ground, airborne, dead |

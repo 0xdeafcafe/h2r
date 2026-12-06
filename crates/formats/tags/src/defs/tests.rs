@@ -986,7 +986,8 @@ fn the_vehi_extension_is_past_every_retail_byte() {
 /// retail root and round-trips unchanged; a Halo 3 tag writes the whole
 /// root and reads the extension back; any other format that sets an
 /// extension field is refused.
-fn check_h3_extension(code: &[u8; 4], retail: u32, size: u32, retail_field: (&str, Val), extension_field: &str) {
+fn check_h3_extension(code: &[u8; 4], retail: u32, size: u32, retail_field: (&str, Val), extension: (&str, Val)) {
+    let (extension_field, extension_val) = extension;
     let fc = FourCC(*code);
     let def = Defs::builtin().group(fc).unwrap();
     assert_eq!((def.retail, def.size), (Some(retail), size), "{fc:?}");
@@ -1011,13 +1012,13 @@ fn check_h3_extension(code: &[u8; 4], retail: u32, size: u32, retail_field: (&st
     assert_eq!(back, r);
     assert_eq!(encode(def, key.clone(), &back, Region::Metadata).unwrap(), t);
     // An extended one reads its extension.
-    r.set(extension_field, Val::Float(0.15)).unwrap();
+    r.set(extension_field, extension_val.clone()).unwrap();
     let t = encode_as(def, key.clone(), &r, Region::Metadata, TagFormat::Halo3).unwrap();
     let tree = t.tree().unwrap();
     assert_eq!(tree.nodes[0].size, size, "{fc:?}: a Halo 3 tag has the whole root");
     assert!(def.extension_present(TagFormat::Halo3, &tree.nodes[0].bytes));
     let back = decode(def, &t).unwrap();
-    assert_eq!(back.at(extension_field), Some(&Val::Float(0.15)));
+    assert_eq!(back.at(extension_field), Some(&extension_val));
     assert_eq!(back.at(retail_name), Some(&retail_val));
     assert_eq!(back.at("extension_signature"), Some(&Val::Int(i64::from(EXTENSION_SIGNATURE))));
     // Another format never carries it.
@@ -1027,21 +1028,60 @@ fn check_h3_extension(code: &[u8; 4], retail: u32, size: u32, retail_field: (&st
     }
 }
 
-/// `bipd`'s extension, `0x314..0x364` (docs/rewrites/h3-bipeds.md, "The
+/// `bipd`'s extension, `0x314..0x360` (docs/rewrites/h3-bipeds.md, "The
 /// extension bytes").
 #[test]
 fn the_bipd_extension_is_past_every_retail_byte() {
-    check_h3_extension(b"bipd", 0x314, 0x364, ("jump_velocity", Val::Float(0.75)), "gravity_scale");
+    check_h3_extension(b"bipd", 0x314, 0x360, ("jump_velocity", Val::Float(0.75)), ("gravity_scale", Val::Float(0.15)));
 }
 
-/// `hlmt`'s damage extension, `0xfc..0x13c`.
+/// Halo 2's damage information block names every field it types, down to
+/// its sub-blocks: only untyped spans and padding keep a placeholder.
+#[test]
+fn hlmt_damage_information_is_named() {
+    fn walk(path: &str, def: &StructDef, bad: &mut Vec<String>, named: &mut u32) {
+        for f in &def.fields {
+            let here = format!("{path}.{}", f.name);
+            match &f.kind {
+                Kind::Unknown { .. } | Kind::Pad { .. } => continue,
+                Kind::Block(child) => walk(&here, child, bad, named),
+                _ => {}
+            }
+            if f.typed_only() {
+                bad.push(here);
+            } else {
+                *named += 1;
+            }
+        }
+    }
+    let def = Defs::builtin().group(FourCC(*b"hlmt")).unwrap();
+    let info = def.child("new_damage_info").expect("the damage information block");
+    let (mut bad, mut named) = (Vec::new(), 0);
+    walk("new_damage_info", info, &mut bad, &mut named);
+    assert!(bad.is_empty(), "typed but unnamed: {bad:?}");
+    assert!(named >= 70, "{named} named fields");
+    for (name, offset) in [
+        ("maximum_vitality", 0x28),
+        ("shield_damaged_first_person_shader", 0x7c),
+        ("maximum_shield_vitality", 0x8c),
+        ("damage_sections", 0xbc),
+        ("shield_global_material_index", 0xcc),
+        ("health_recharge_velocity", 0xd4),
+        ("damage_constraints", 0xe0),
+        ("overshield_shader", 0xf0),
+    ] {
+        assert_eq!(info.field(name).unwrap_or_else(|| panic!("{name}")).offset, offset, "{name}");
+    }
+}
+
+/// `hlmt`'s damage extension, `0xfc..0x104`.
 #[test]
 fn the_hlmt_extension_is_past_every_retail_byte() {
-    check_h3_extension(b"hlmt", 0xfc, 0x13c, ("animation_group", Val::Int(7)), "h3_maximum_vitality");
+    check_h3_extension(b"hlmt", 0xfc, 0x104, ("animation_group", Val::Int(7)), ("h3_damage_flags", Val::Flags(0x5)));
 }
 
 /// `jpt!`'s extension, `0xc8..0xe4`.
 #[test]
 fn the_jpt_extension_is_past_every_retail_byte() {
-    check_h3_extension(b"jpt!", 0xc8, 0xe4, ("cutoff_scale", Val::Float(0.75)), "h3_stun");
+    check_h3_extension(b"jpt!", 0xc8, 0xe4, ("cutoff_scale", Val::Float(0.75)), ("h3_stun", Val::Float(0.15)));
 }

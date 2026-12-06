@@ -329,7 +329,7 @@ fn retail_tags_read_no_extension_from_the_bytes_after_their_roots() {
     let h = store.get::<Hlmt>(&ram, &epoch, hlmt).unwrap().unwrap();
     assert_eq!(h.extension_signature, 0);
     assert_eq!(h.h3_damage_flags, 0);
-    assert!(h.h3_damage_sections.is_empty());
+    assert!(h.new_damage_info.is_empty(), "no block: its count word is zero");
     let j = store.get::<Jpt>(&ram, &epoch, jpt).unwrap().unwrap();
     assert_eq!(j.extension_signature, 0);
     assert_eq!(j.h3_flags, 0);
@@ -371,22 +371,28 @@ fn halo3_tags_read_their_extensions_by_the_format_table() {
     ram.put_f32(BASE + 0x400 + 0x324, 2.0);
     ram.put_f32(BASE + 0x400 + 0x328, 0.8);
     ram.put32(BASE + 0x400 + 0x32c, 3);
-    ram.put_f32(BASE + 0x400 + 0x330, 0.35);
-    ram.put_f32(BASE + 0x400 + 0x334, 6.0);
-    ram.put_f32(BASE + 0x400 + 0x348, 0.4);
-    ram.put_f32(BASE + 0x400 + 0x360, 9.0);
-    // The hlmt: scalars, and one damage section.
-    ram.put32(BASE + 0x800 + 0x100, 0x84);
-    ram.put_f32(BASE + 0x800 + 0x104, 45.0);
-    ram.put_f32(BASE + 0x800 + 0x118, 70.0);
-    ram.put_f32(BASE + 0x800 + 0x124, 5.0);
-    ram.put_f32(BASE + 0x800 + 0x12c, 14.0);
-    ram.put32(BASE + 0x800 + 0x134, 1);
-    ram.put32(BASE + 0x800 + 0x138, BASE + 0x1000);
-    ram.put32(BASE + 0x1000 + 0x4, 0x2);
-    ram.put_f32(BASE + 0x1000 + 0x8, 100.0);
-    ram.put_f32(BASE + 0x1000 + 0xc, 1.5);
-    ram.put_f32(BASE + 0x1000 + 0x10, 2.5);
+    // Halo 2's own word, `unit` +0x128: Halo 3's stunned movement threshold.
+    ram.put_f32(BASE + 0x400 + 0x128, 0.35);
+    ram.put_f32(BASE + 0x400 + 0x330, 6.0);
+    ram.put_f32(BASE + 0x400 + 0x344, 0.4);
+    ram.put_f32(BASE + 0x400 + 0x35c, 9.0);
+    // The hlmt: the Halo 3 damage flags past the root, and Halo 2's damage
+    // information block (+0x60) holding the numbers both games share: one
+    // element, with one damage section.
+    ram.put32(BASE + 0x800 + 0x100, 0x5);
+    ram.put32(BASE + 0x800 + 0x60, 1);
+    ram.put32(BASE + 0x800 + 0x64, BASE + 0x1000);
+    ram.put32(BASE + 0x1000, 0x84);
+    ram.put_f32(BASE + 0x1000 + 0x28, 45.0);
+    ram.put_f32(BASE + 0x1000 + 0x8c, 70.0);
+    ram.put_f32(BASE + 0x1000 + 0x9c, 5.0);
+    ram.put32(BASE + 0x1000 + 0xbc, 1);
+    ram.put32(BASE + 0x1000 + 0xc0, BASE + 0x1200);
+    ram.put_f32(BASE + 0x1000 + 0xd0, 14.0);
+    ram.put32(BASE + 0x1200 + 0x4, 0x2);
+    ram.put_f32(BASE + 0x1200 + 0x8, 100.0);
+    ram.put_f32(BASE + 0x1200 + 0x24, 1.5);
+    ram.put_f32(BASE + 0x1200 + 0x28, 2.5);
     // The jpt!.
     ram.put32(BASE + 0xa00 + 0xcc, 0x4000);
     ram.put_f32(BASE + 0xa00 + 0xd0, 0.25);
@@ -412,20 +418,23 @@ fn halo3_tags_read_their_extensions_by_the_format_table() {
     assert_eq!(b.ground_adhesion_velocity_scale, 2.0);
     assert_eq!(b.gravity_scale, 0.8);
     assert_eq!(b.flying_flags, 3);
-    assert_eq!(b.stunned_movement_threshold, 0.35);
+    assert_eq!(b.unit.stunned_movement_threshold, 0.35);
     assert_eq!(b.ground_normal_dampening, 6.0);
     assert_eq!(b.foot_roll_maximum, 0.4);
     assert_eq!(b.pivot_offset_dampening, 9.0);
-    assert_eq!(h.h3_damage_flags, 0x84);
-    assert_eq!(h.h3_maximum_vitality, 45.0);
-    assert_eq!(h.h3_maximum_shield_vitality, 70.0);
-    assert_eq!(h.h3_shield_recharge_time, 5.0);
-    assert_eq!(h.h3_shield_recharge_velocity, 14.0);
-    assert_eq!(h.h3_damage_sections.len(), 1);
-    assert_eq!(h.h3_damage_sections[0].flags, 2);
-    assert_eq!(h.h3_damage_sections[0].vitality_percentage, 100.0);
-    assert_eq!(h.h3_damage_sections[0].stun_time, 1.5);
-    assert_eq!(h.h3_damage_sections[0].recharge_time, 2.5);
+    assert_eq!(h.h3_damage_flags, 0x5);
+    assert_eq!(h.new_damage_info.len(), 1);
+    let info = &h.new_damage_info[0];
+    assert_eq!(info.flags, 0x84);
+    assert_eq!(info.maximum_vitality, 45.0);
+    assert_eq!(info.maximum_shield_vitality, 70.0);
+    assert_eq!(info.shield_recharge_time, 5.0);
+    assert_eq!(info.shield_recharge_velocity, 14.0);
+    assert_eq!(info.damage_sections.len(), 1);
+    assert_eq!(info.damage_sections[0].flags, 2);
+    assert_eq!(info.damage_sections[0].vitality_percentage, 100.0);
+    assert_eq!(info.damage_sections[0].stun_time, 1.5);
+    assert_eq!(info.damage_sections[0].recharge_time, 2.5);
     assert_eq!(j.h3_flags, 0x4000);
     assert_eq!(j.h3_stun, 0.25);
     assert_eq!(j.h3_maximum_stun, 0.75);

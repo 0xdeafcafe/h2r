@@ -26,7 +26,7 @@ struct unit 0x1c8
   0x11c f32 feign_death_time
   0x120 f32 distance_of_evade_animation
   0x124 f32 distance_of_dive_animation
-  0x128 f32 stun_motion_threshold doc="Sets the movement threshold for a stunned unit."
+  0x128 f32 stunned_movement_threshold doc="Sets the movement threshold for a stunned unit."
   0x12c f32 feign_probability doc="Sets the chance of the unit feigning death."
   0x130 f32 feign_repeat_probability doc="Sets the chance of feigning death again."
   0x134 tagref spawned_turret_character doc="Identifies the character to spawn for the turret."
@@ -66,11 +66,11 @@ struct unit 0x1c8
     0x4 f32 driver_power_fall_time doc="Sets how long driver power takes to fall."
   0x1c0 block weapons 0x8 align 4 doc="Lists the weapons carried as part of the unit." -- V the unit's weapons: every element of every vehicle on 05a_deltaapproach and coagulation that has one names a weap (the turrets' guns, the warthog's horn, the ghost's, banshee's and phantom's guns)
     0x0 tagref weapon groups=weap -- V
-# bipd 0x314..0x364 is an engine extension: the Halo 3 biped numbers Halo 2's
+# bipd 0x314..0x360 is an engine extension: the Halo 3 biped numbers Halo 2's
 # bipd has no byte for, written by h3convert and read by sim_h3 for a bipd
 # in Halo 3's format (docs/rewrites/h3-bipeds.md, "The extension bytes").
 # A Halo 2 bipd ends at 0x314.
-group bipd 0x364 retail=0x314
+group bipd 0x360 retail=0x314
   0x0 struct unit unit -- the unit layer
   0x1c8 block block_1c8 0xb4 align 4
     0x0 unknown 0x4
@@ -156,7 +156,7 @@ group bipd 0x364 retail=0x314
   0x256 i16 head_node_index
   0x258 f32 headshot_acceleration_scale
   0x25c tagref area_damage_effect
-  0x264 unknown 0x4
+  0x264 flags32 physics_flags bits=centered_at_origin|shape_spherical|use_player_physics|climb_any_surface|flying|not_physical|dead_character_collision_group
   0x268 f32 height_standing
   0x26c f32 height_crouching
   0x270 f32 radius
@@ -274,25 +274,24 @@ group bipd 0x364 retail=0x314
   0x310 i16 death_spawn_count
   0x312 unknown 0x2
   0x314 u32 extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the area below is present; a retail bipd ends at 0x314
-  0x318 flags32 h3_flags_2 bits=centered_at_origin|shape_spherical|use_player_physics|climb_any_surface|flying|not_physical|dead_character_collision_group|suppress_ground_planes_on_bipeds beside=height_standing -- D engine extension: Halo 3 bipd +0x38c (biped_flags_2), the bits Halo 2's unnamed physics flags word at 0x264 lacks (the bits' agreement is not verified)
+  0x318 flags32 h3_flags_2 bits=suppress_ground_planes_on_bipeds beside=height_standing -- D engine extension: Halo 3 bipd +0x38c (biped_flags_2) bit 7, kept from bit 0; bits 0..6 are physics_flags
   0x31c f32 climb_inflection_angle unit=degrees beside=sine_uphill_cutoff_angle -- D engine extension: Halo 3 bipd +0x400, radians
   0x320 f32 airborne_reaction_time_scale beside=sine_uphill_cutoff_angle -- D engine extension: Halo 3 bipd +0x404
   0x324 f32 ground_adhesion_velocity_scale beside=sine_uphill_cutoff_angle -- D engine extension: Halo 3 bipd +0x408
   0x328 f32 gravity_scale beside=sine_uphill_cutoff_angle -- D engine extension: Halo 3 bipd +0x40c
   0x32c flags32 flying_flags beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x43c
-  0x330 f32 stunned_movement_threshold beside=stun_duration -- D engine extension: Halo 3 unit +0x194
-  0x334 f32 ground_normal_dampening beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4b0
-  0x338 f32 root_offset_maximum_scale beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4b4
-  0x33c f32 root_offset_dampening beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4b8
-  0x340 f32 following_camera_scale beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4bc
-  0x344 f32 root_leaning_scale beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4c0
-  0x348 f32 foot_roll_maximum unit=degrees beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4c4, radians
-  0x34c f32 foot_pitch_maximum unit=degrees beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4c8, radians
-  0x350 f32 pivot_on_foot_scale beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4cc
-  0x354 f32 pivot_minimum_foot_delta beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4d0
-  0x358 f32 pivot_stride_length_scale beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4d4
-  0x35c f32 pivot_throttle_scale beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4d8
-  0x360 f32 pivot_offset_dampening beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4dc
+  0x330 f32 ground_normal_dampening beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4b0
+  0x334 f32 root_offset_maximum_scale beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4b4
+  0x338 f32 root_offset_dampening beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4b8
+  0x33c f32 following_camera_scale beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4bc
+  0x340 f32 root_leaning_scale beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4c0
+  0x344 f32 foot_roll_maximum unit=degrees beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4c4, radians
+  0x348 f32 foot_pitch_maximum unit=degrees beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4c8, radians
+  0x34c f32 pivot_on_foot_scale beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4cc
+  0x350 f32 pivot_minimum_foot_delta beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4d0
+  0x354 f32 pivot_stride_length_scale beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4d4
+  0x358 f32 pivot_throttle_scale beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4d8
+  0x35c f32 pivot_offset_dampening beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4dc
 # vehi 0x300..0x3a0 is an engine extension: Halo 3's Hornet and Chopper
 # behaviours that Halo 2's vehicle types have no field for, written by
 # h3convert and applied by the native vehicle update
