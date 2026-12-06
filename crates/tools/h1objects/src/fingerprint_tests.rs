@@ -75,6 +75,9 @@ fn make(m: &Make) -> H1Map {
     if m.pixels.is_some() {
         extra.push(spec(b"bitm", PICTURE, vec![0; BITM_LEN]));
     }
+    // A last tag runs to the end of the tag data; one after the fixture's
+    // keeps the shader's bytes its own.
+    extra.push(spec(b"scen", "scenery\\tail\\tail", vec![9; 0x30]));
     let built = build_with_extra_tags(&Opts::default(), extra);
     let mut file = built.file.clone();
     let first = H1Map::from_decompressed(file.clone()).unwrap();
@@ -264,3 +267,4 @@ fn the_closure_is_each_reached_tag_with_its_address_free_hash() {
         index.address_free(shader).unwrap()
     );
 }
+

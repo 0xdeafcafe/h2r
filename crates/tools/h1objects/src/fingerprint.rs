@@ -83,7 +83,10 @@ impl<'a> SourceIndex<'a> {
             return Ok(Vec::new());
         }
         if !self.scans.contains_key(&t.id.0) {
-            let data = self.h1.tag_data(t)?;
+            let data = self
+                .h1
+                .tag_data(t)
+                .map_err(|e| crate::Error::Invalid(format!("{} {}: {e}", t.group, t.name)))?;
             let ids = crate::refs::scan(self.h1, data)
                 .into_iter()
                 .filter_map(|f| f.tag)
