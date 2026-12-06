@@ -443,7 +443,7 @@ impl Headless {
 }
 
 /// The callouts' one colour (an orange the theme never uses).
-pub const CALLOUT: [f32; 4] = [1.0, 0.55, 0.12, 1.0];
+pub const CALLOUT: [f32; 4] = crate::theme::CALLOUT;
 
 /// A box round each target and a numbered badge on it, over everything.
 fn draw_callouts(ui: &dear_imgui_rs::Ui, scene: &Scene, callouts: &[(String, String)]) {
@@ -478,7 +478,7 @@ fn draw_callouts(ui: &dear_imgui_rs::Ui, scene: &Scene, callouts: &[(String, Str
         dl.add_circle(c, rad, CALLOUT).filled(true).build();
         dl.add_text(
             [c[0] - size[0] / 2.0, c[1] - size[1] / 2.0],
-            [0.08, 0.08, 0.1, 1.0],
+            crate::theme::CALLOUT_INK,
             badge,
         );
     }
@@ -952,44 +952,71 @@ mod tests {
         assert!(found.is_empty(), "characters neither Inter nor the icon font has:\n{}", found.join("\n"));
     }
 
+    /// No file under `src/` but `theme.rs` writes a colour literal (four
+    /// float numbers in brackets, or an `rgb(`/`rgba(` call) for UI
+    /// chrome, so a second theme stays possible: every colour is a
+    /// `theme::` token. Tests are left out, and the listed files, which
+    /// hold the viewport overlay's colours or four floats that are not a
+    /// colour.
     #[test]
     fn ui_colours_come_from_the_theme() {
-        fn check(file: &Path) {
+        const EXCEPTIONS: &[(&str, &str)] = &[
+            ("theme.rs", "the tokens"),
+            ("viewport.rs", "the viewport overlay"),
+            ("viewport/", "the viewport overlay"),
+            ("api/blockout.rs", "block-out material colours, content"),
+            ("api/ui_rules.rs", "`rgb(` in a message"),
+            ("api/models/first_person.rs", "a quaternion"),
+            ("play/vr.rs", "a quaternion"),
+            ("play/stage_act.rs", "time scales"),
+        ];
+        fn check(src: &Path, file: &Path, found: &mut Vec<String>) {
             if file.is_dir() {
                 for entry in file.read_dir().unwrap() {
-                    check(&entry.unwrap().path());
+                    check(src, &entry.unwrap().path(), found);
                 }
                 return;
             }
-            if file.extension().and_then(|e| e.to_str()) != Some("rs") {
+            let rel = file.strip_prefix(src).unwrap().to_string_lossy().replace('\\', "/");
+            if file.extension().and_then(|e| e.to_str()) != Some("rs")
+                || rel.ends_with("tests.rs")
+                || rel.contains("tests/")
+                || EXCEPTIONS.iter().any(|(path, _)| {
+                    if path.ends_with('/') { rel.starts_with(path) } else { rel == *path }
+                })
+            {
                 return;
             }
             let source = std::fs::read_to_string(file).unwrap();
-            let code = source.lines()
+            let source = source.split("#[cfg(test)]\nmod ").next().unwrap();
+            let code = source
+                .lines()
                 .map(|line| line.split_once("//").map_or(line, |(code, _)| code))
                 .collect::<Vec<_>>()
-                .join("
-");
+                .join("\n");
             for value in code.split('[').filter_map(|s| s.split_once(']').map(|(v, _)| v)) {
                 let numbers: Vec<_> = value.split(',').map(str::trim).filter(|v| !v.is_empty()).collect();
-                assert!(
-                    numbers.len() != 4 || !numbers.iter().all(|n| n.parse::<f32>().is_ok()),
-                    "{} has a colour literal [{value}]",
-                    file.display()
-                );
+                let float = |n: &&str| n.contains('.') && n.trim_end_matches("_f32").parse::<f32>().is_ok();
+                if numbers.len() == 4 && numbers.iter().all(float) {
+                    found.push(format!("{rel} has a colour literal [{value}]"));
+                }
             }
-            // A constructor called by name: `to_rgba(` is a pixel copy, not one.
+            // A constructor called by name: `to_rgba(`, `.rgba(` and
+            // `Canvas::from_rgba(` are pixel copies, not one.
             for constructor in ["rgb(", "rgba(", "from_rgb(", "from_rgba("] {
                 let called = code.match_indices(constructor).any(|(at, _)| {
-                    !code[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_')
+                    !code[..at].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | ':'))
                 });
-                assert!(!called, "{} calls {constructor}", file.display());
+                if called {
+                    found.push(format!("{rel} calls {constructor}"));
+                }
             }
         }
 
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        check(&src.join("ui.rs"));
-        check(&src.join("ui"));
+        let mut found = Vec::new();
+        check(&src, &src, &mut found);
+        assert!(found.is_empty(), "colours outside theme.rs:\n{}", found.join("\n"));
     }
 
     /// `theme::fold` is the only caller of `collapsing_header`.

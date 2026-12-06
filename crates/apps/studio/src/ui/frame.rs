@@ -46,7 +46,7 @@ pub(crate) mod stage_lens;
 /// between panes (docs/apps/studio/frame.md).
 const PANE_GAP: f32 = 1.0;
 /// The pitch of a head row, points.
-const HEAD_ROW: f32 = 32.0;
+const HEAD_ROW: f32 = theme::STRIP_H;
 /// The divider's hit width, centred on the gap.
 const DIVIDER_W: f32 = 7.0;
 
@@ -134,7 +134,7 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
     let vp = ui.main_viewport();
     let (pos, size) = (vp.work_pos(), vp.work_size());
     let all = Rect::new(pos[0], pos[1] + top, size[0], size[1] - top);
-    let row_h = theme::BAR;
+    let row_h = theme::DRAWER_ROW;
     let (above, drawer_row) = all.split_y(all.size[1] - row_h - PANE_GAP);
     let above = if app.frame.home { all } else { above };
     let (main, drawer) = match active_drawer(app) {
@@ -875,7 +875,7 @@ impl Studio {
         let on = lenses.iter().position(|(id, _)| l.lens == *id).unwrap_or(0);
         // The tabs are CONTROL_H tall, centred in row B: the text clears the
         // clip and the rule under the row.
-        let tab_top = ((HEAD_ROW - theme::CONTROL_H) * 0.5).round();
+        let tab_top = ((HEAD_ROW - theme::control_h()) * 0.5).round();
         ui.set_cursor_pos([x0, y0 + HEAD_ROW * if open { 2.0 } else { 1.0 } + tab_top]);
         if let Some(i) = inspector_views(ui, &labels, "lens", on)
             && let Some(c) = app.frame.chain.cursor
@@ -978,6 +978,8 @@ impl Studio {
         match (&l.address, lens) {
             (_, "live") => self.live_window(ui, app, &l.address, r),
             (Address::Tag { .. }, "patches") | (Address::Other { .. }, "patches") => {
+                // The field sheet's lenses are data: the compact density.
+                let _dense = theme::density(ui, theme::Density::Compact);
                 next(r);
                 self.play.patches_window(ui, app, &self.keys.panels(self.scope).patches.clone());
             }
@@ -989,6 +991,7 @@ impl Studio {
                 self.fields_window(ui, app, gpu, r, actions);
             }
             (Address::Tag { .. }, "bytes") => {
+                let _dense = theme::density(ui, theme::Density::Compact);
                 let window = pinned(ui.window(&self.keys.bytes), r, WindowFlags::empty());
                 window.build(|| {
                     super::tags::hex(ui, app, &self.tags, &self.fonts, gpu, &mut self.map_list, actions);
@@ -1210,6 +1213,8 @@ impl Studio {
     /// The Fields lens: the tag's every field, Today's field panel.
     fn fields_window(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
         let key = self.keys.panels(self.scope).inspector.clone();
+        // The field sheet is data: the compact density.
+        let _dense = theme::density(ui, theme::Density::Compact);
         let window = pinned(ui.window(&key), r, WindowFlags::empty());
         window.build(|| {
             super::interact::panel(ui, super::interact::Panel::Fields);
@@ -1222,6 +1227,7 @@ impl Studio {
     fn place_window(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
         let key = self.keys.panels(self.scope).inspector.clone();
         let mut state = std::mem::take(&mut self.inspector);
+        let _dense = theme::density(ui, theme::Density::Compact);
         let window = pinned(ui.window(&key), r, WindowFlags::empty());
         window.build(|| {
             super::interact::panel(ui, super::interact::Panel::Fields);
@@ -1241,6 +1247,7 @@ impl Studio {
     /// The Live lens: `bench.live`'s rows.
     fn live_window(&mut self, ui: &Ui, app: &mut App, a: &Address, r: Rect) {
         let live = crate::api::bench::live_json(app, a);
+        let _dense = theme::density(ui, theme::Density::Compact);
         let window = pinned(ui.window("Live###bench-live"), r, WindowFlags::empty());
         window.build(|| match live {
             Ok(v) if v["paired"] == false => {
@@ -1350,7 +1357,7 @@ impl Studio {
         body: Option<Rect>,
         actions: &mut Vec<Action>,
     ) {
-        let _pad = ui.push_style_var(StyleVar::WindowPadding([12.0, 0.0]));
+        let _pad = ui.push_style_var(StyleVar::WindowPadding([theme::BAR_PAD_X, 0.0]));
         let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
         let window = pinned(
             ui.window("##drawer-row"),
@@ -1358,8 +1365,8 @@ impl Studio {
             WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
         );
         window.build(|| {
-            let y = (theme::BAR - ui.frame_height()) * 0.5;
-            ui.set_cursor_pos([12.0, y]);
+            let y = (theme::DRAWER_ROW - ui.frame_height()) * 0.5;
+            ui.set_cursor_pos([theme::BAR_PAD_X, y]);
             let map_tags = !repository(app) && app.session.is_open();
             for (i, d) in Drawer::ALL.into_iter()
                 .filter(|&d| d != Drawer::MapTags || map_tags)
@@ -1386,12 +1393,12 @@ impl Studio {
             let _caption = ui.push_font(self.fonts.caption);
             let glyph = if alert { format!("{} ", theme::icon::ALERT) } else { String::new() };
             let left = ui.cursor_pos()[0] + 12.0;
-            let room = row.size[0] - 12.0 - left;
+            let room = row.size[0] - theme::BAR_PAD_X - left;
             let glyph_w = ui.calc_text_size(&glyph)[0];
             if room > glyph_w + 24.0 {
                 let text = controls::fit_text(ui, &note, room - glyph_w);
                 let w = ui.calc_text_size(&text)[0] + glyph_w;
-                ui.set_cursor_pos([row.size[0] - 12.0 - w, y + 3.0]);
+                ui.set_cursor_pos([row.size[0] - theme::BAR_PAD_X - w, ((theme::DRAWER_ROW - ui.text_line_height()) * 0.5).round()]);
                 if alert {
                     ui.text_colored(theme::ERROR, &glyph);
                     ui.same_line_with_spacing(0.0, 0.0);

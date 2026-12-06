@@ -177,7 +177,7 @@ impl TextUi {
             let last = ((self.page + 1) * PAGE).min(total);
             let position = format!("{}-{} of {}", super::library::grouped(first), super::library::grouped(last), super::library::grouped(total));
             let word = crate::theme::caption_width(ui, &position);
-            let width = word + 8.0 + 2.0 * crate::theme::CONTROL_H + spacing;
+            let width = word + 8.0 + 2.0 * crate::theme::control_h() + spacing;
             let right = ui.cursor_pos()[0] + ui.content_region_avail()[0];
             ui.same_line_with_pos((right - width).max(0.0));
             ui.align_text_to_frame_padding();

@@ -211,7 +211,7 @@ impl Cx<'_, '_> {
         if empty {
             return;
         }
-        let top = fy + (theme::CONTROL_H - ICON) * 0.5;
+        let top = fy + (theme::control_h() - ICON) * 0.5;
         let mut right = fx + field_w - 4.0;
         right -= ICON;
         ui.set_cursor_screen_pos([right, top]);
@@ -249,7 +249,7 @@ impl Cx<'_, '_> {
         // a dummy of its size ends the line, so the next row starts below it
         // (a bare cursor set left the next row on this line, drawn over it).
         ui.set_cursor_screen_pos([fx, fy]);
-        ui.dummy([field_w, theme::CONTROL_H]);
+        ui.dummy([field_w, theme::control_h()]);
         let Some(_menu) = ui.begin_popup("ref-more-list") else {
             return;
         };
