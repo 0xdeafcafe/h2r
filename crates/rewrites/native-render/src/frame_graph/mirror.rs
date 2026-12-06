@@ -206,6 +206,78 @@ pub fn flip_winding(winding: wgpu::FrontFace) -> wgpu::FrontFace {
     }
 }
 
+/// Which mirror a replay drew.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Ocean,
+    Lake,
+}
+
+/// What a mirror's replay of the world and objects drew: each stage's
+/// name and its draws.
+#[derive(Default)]
+struct Drew {
+    stages: Vec<(&'static str, u64)>,
+}
+
+/// Each mirror kind's last replay: 0 none yet, 1 it drew, 2 it drew
+/// nothing. A change is logged, so an empty mirror is never silent.
+static LAST: [std::sync::atomic::AtomicU8; 2] = [std::sync::atomic::AtomicU8::new(0), std::sync::atomic::AtomicU8::new(0)];
+
+impl Drew {
+    fn add(&mut self, stage: &'static str, draws: u64) {
+        self.stages.push((stage, draws));
+    }
+
+    fn total(&self) -> u64 {
+        self.stages.iter().map(|(_, n)| n).sum()
+    }
+
+    /// `name draws, ...`, or `no stage that mirrors`.
+    fn list(&self) -> String {
+        if self.stages.is_empty() {
+            return "no stage that mirrors".to_owned();
+        }
+        self.stages.iter().map(|(name, n)| format!("{name} {n}")).collect::<Vec<_>>().join(", ")
+    }
+
+    /// Counts the replay (`timeline::native::Mirror`) and logs when the
+    /// mirror goes from drawing to drawing nothing, or back: the stages'
+    /// draws, the water's height and the mirrored camera's position
+    /// (`c[7]` of `words`).
+    fn note(&self, kind: Kind, height: f32, words: &[u32; 48]) {
+        use timeline::native::Mirror;
+        let total = self.total();
+        let (replays, draws, empty, name) = match kind {
+            Kind::Ocean => (Mirror::OceanReplays, Mirror::OceanDraws, Mirror::OceanEmpty, "ocean"),
+            Kind::Lake => (Mirror::LakeReplays, Mirror::LakeDraws, Mirror::LakeEmpty, "lake"),
+        };
+        replays.count(1);
+        draws.count(total);
+        if total == 0 {
+            empty.count(1);
+        }
+        let state = if total == 0 { 2 } else { 1 };
+        if LAST[kind as usize].swap(state, std::sync::atomic::Ordering::Relaxed) == state {
+            return;
+        }
+        let eye: [f32; 3] = std::array::from_fn(|i| f32::from_bits(words[28 + i]));
+        if total == 0 {
+            logging::warn!(
+                target: "native_render",
+                "{name} mirror: the replay drew nothing ({}); water height {height}, mirrored eye {eye:?}",
+                self.list()
+            );
+        } else {
+            logging::info!(
+                target: "native_render",
+                "{name} mirror: the replay drew {total} ({}); water height {height}, mirrored eye {eye:?}",
+                self.list()
+            );
+        }
+    }
+}
+
 impl super::Walk<'_, '_> {
     /// Draws the stages of `ops` (the frame before the mirror) that
     /// [`Stage::mirrors`](crate::stage::Stage::mirrors) in game view
@@ -231,13 +303,17 @@ impl super::Walk<'_, '_> {
         };
         let d = self.targets.unbound_depth(self.gpu.device, c.size);
         self.clear_depth(&d);
+        let mut drew = Drew::default();
         for op in ops.iter_mut() {
             let crate::stage::FrameOp::Stage { slot, stage } = op else { continue };
             if slot.view != view || slot.slot != frame_types::Slot::Opaque || !stage.mirrors() {
                 continue;
             }
+            let before = self.report.draws;
             self.stage_with(*slot, &mut **stage, inputs, Some(Replay::Mirror { words, height, guest: Some(GUEST) }));
+            drew.add(stage.name(), self.report.draws - before);
         }
+        drew.note(Kind::Ocean, height, words);
         // `render.target` after the stage [`MIRROR_STAGE`]: the target with
         // the mirror's world and objects, before the sky draws over it.
         if crate::target_tap::waiting() {
@@ -263,6 +339,7 @@ impl super::Walk<'_, '_> {
         let request = inputs(frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: lake.view }, size);
         let words = reflected(&request.constants, lake.height);
         self.into_target = Some((colour, depth));
+        let mut drew = Drew::default();
         for sky in [false, true] {
             for op in ops.iter_mut() {
                 let crate::stage::FrameOp::Stage { slot, stage } = op else { continue };
@@ -272,11 +349,16 @@ impl super::Walk<'_, '_> {
                 let is_sky = stage.pass() == Some(crate::passes::Pass::Sky);
                 let take = if sky { is_sky } else { slot.slot == frame_types::Slot::Opaque && !is_sky };
                 if take {
+                    let before = self.report.draws;
                     self.stage_with(*slot, &mut **stage, inputs, Some(Replay::Mirror { words: &words, height: lake.height, guest: None }));
+                    if !sky {
+                        drew.add(stage.name(), self.report.draws - before);
+                    }
                 }
             }
         }
         self.into_target = None;
+        drew.note(Kind::Lake, lake.height, &words);
     }
 
     /// Clears a lake mirror's colour to `clear` and its depth to the far

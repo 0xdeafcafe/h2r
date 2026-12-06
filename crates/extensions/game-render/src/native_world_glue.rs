@@ -1271,6 +1271,15 @@ impl WorldPass {
         };
         configure_world(gpu, t.depth_format, turned, &self.stencil);
         let Some(selection) = self.mirror_selection(gpu, &parts) else {
+            if parts.is_empty() && native_render::frame_graph::mirror::turned(request) {
+                logging::warn_once!(
+                    target: "native_world",
+                    key: "mirror: no part",
+                    "world mirror: no resident part meets the mirror's volume ({} sections resident; clip row {:?}); the reflection has no world",
+                    self.ready.section_parts.len(),
+                    request.constants[2]
+                );
+            }
             configure_world(gpu, t.depth_format, self.cull, &self.stencil);
             return native_render::stage::StageWork::Draws(gfx::external::ExternalDraws {
                 ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new(),
