@@ -43,7 +43,7 @@ on the scenario's key (`Store::record_error`, `Store::refuse_level`).
 | a tag whose key the disc holds, met in a CE map | not converted; the report counts it |
 | a `bitm` or `unic` no asset step gave (lightmap pages, the level's text) | put with the level (`level_made`) |
 | such a tag this level's earlier import put (only this map's files under the key) | put again, so a converter change reaches it; one this source's asset or object step gave, or another map put, is that step's and stays (`level_held`) |
-| the `char` its actors become; an `effe` or `jpt!` only its scripts name | put with the level |
+| the `char` its actors become, and the `bipd` an actor variant with its own colours names (keyed by the `actv` path, `Converter::actor_biped`); an `effe` or `jpt!` only its scripts name | put with the level |
 | the `hmt ` pickup text, the `itmc` and `vehc` collections its spawns name (Halo 1 has no tag they convert from) | put with the level |
 | an error recorded for a `char`, `hmt `, `itmc` or `vehc` by any level | does not refuse a level before its conversion runs (`only_level_made`) |
 | any other key the level names that nothing put | a named error; `Store::add_level` refuses a closure naming a key the store lacks (a Halo 2 template when Halo 2 is not extracted) |

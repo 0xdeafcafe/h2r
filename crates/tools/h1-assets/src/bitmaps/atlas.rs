@@ -11,6 +11,16 @@
 //! coordinates moved to match ([`Piece::map`]). [`compose`] cuts and pastes
 //! the texels and makes the Halo 2 bitmap.
 //!
+//! A piece is a rectangle, so it also carries what lies between Halo 1's
+//! charts: Halo 1's padding (its pages hold `0xffe0` yellow and `0xf800`
+//! red there) and, between pieces, black. Bilinear filtering at a chart's
+//! edge and an object's light sample (a texel under it) read those. So
+//! once a page is built, every texel no lit triangle covers
+//! ([`covered`], rasterised from the triangles' coordinates, not told by
+//! colour: padding's colours can be real light) takes its nearest covered
+//! texel's bytes ([`fill_uncovered`]), on the linear texels before the page
+//! is swizzled. Covered texels keep their bytes.
+//!
 //! The pages hold half Halo 1's light ([`to_halo2_light`]). Halo 2's
 //! structure lighting passes draw albedo × page × 2 with a flat bump
 //! (`tex_bump`'s and `tex_bump_detail_blend_detail`'s, run on the CPU in
@@ -133,13 +143,141 @@ pub fn pack(sizes: &[[u32; 2]]) -> Option<([u32; 2], Vec<[u32; 2]>)> {
     best
 }
 
-/// One converted cluster's page: its size and pieces.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One converted cluster's page: its size, pieces and lit triangles.
+#[derive(Debug, Clone, PartialEq)]
 pub struct ClusterPage {
     /// Width and height, powers of two.
     pub size: [u32; 2],
     /// The pieces, placed.
     pub pieces: Vec<Piece>,
+    /// Every lit render triangle's lightmap coordinates on this page
+    /// (each in [0, 1]): the texels they cover are the page's light, the
+    /// rest is filled from them ([`covered`], [`fill_uncovered`]).
+    pub triangles: Vec<[[f32; 2]; 3]>,
+}
+
+/// How far, in texels, a triangle must reach into a texel to cover it: a
+/// triangle that only touches a texel's side (to float noise) leaves it.
+const COVER_SLACK: f32 = 1e-3;
+
+/// The texels of a `size` page that `triangles` (lightmap coordinates, each
+/// in [0, 1]) cover, row by row: a texel is covered when a triangle
+/// overlaps its square at all, so the texels along a chart's edge are
+/// covered (conservative rasterisation, by separating axes: the square's
+/// two and the triangle's three edge normals). Triangles of no area cover
+/// nothing. White pieces (`pieces` with no page) are covered whole: every
+/// coordinate of theirs sits at their middle.
+pub fn covered(size: [u32; 2], triangles: &[[[f32; 2]; 3]], pieces: &[Piece]) -> Vec<bool> {
+    let [w, h] = size;
+    let mut out = vec![false; w as usize * h as usize];
+    for piece in pieces.iter().filter(|p| p.page.is_none()) {
+        let [pw, ph] = piece.size();
+        for y in piece.at[1]..(piece.at[1] + ph).min(h) {
+            for x in piece.at[0]..(piece.at[0] + pw).min(w) {
+                out[y as usize * w as usize + x as usize] = true;
+            }
+        }
+    }
+    for tri in triangles {
+        let p = tri.map(|uv| [uv[0] * w as f32, uv[1] * h as f32]);
+        let cross =
+            (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]);
+        if !cross.is_finite() || cross.abs() < 1e-9 {
+            continue;
+        }
+        let lo = [0, 1].map(|k| p.iter().map(|v| v[k]).fold(f32::INFINITY, f32::min));
+        let hi = [0, 1].map(|k| p.iter().map(|v| v[k]).fold(f32::NEG_INFINITY, f32::max));
+        let first = |k: usize| (lo[k].floor().max(0.0) as u32).min(size[k]);
+        let end = |k: usize| (hi[k].ceil().max(0.0) as u32).min(size[k]);
+        // Each edge's unit normal and the triangle's extent along it.
+        let axes: Vec<([f32; 2], f32, f32)> = (0..3)
+            .filter_map(|i| {
+                let (a, b) = (p[i], p[(i + 1) % 3]);
+                let n = [a[1] - b[1], b[0] - a[0]];
+                let len = n[0].hypot(n[1]);
+                (len > 0.0).then(|| {
+                    let n = [n[0] / len, n[1] / len];
+                    let d = p.map(|v| v[0] * n[0] + v[1] * n[1]);
+                    (n, d[0].min(d[1]).min(d[2]), d[0].max(d[1]).max(d[2]))
+                })
+            })
+            .collect();
+        for y in first(1)..end(1) {
+            if !(lo[1] < y as f32 + 1.0 - COVER_SLACK && hi[1] > y as f32 + COVER_SLACK) {
+                continue;
+            }
+            for x in first(0)..end(0) {
+                if !(lo[0] < x as f32 + 1.0 - COVER_SLACK && hi[0] > x as f32 + COVER_SLACK) {
+                    continue;
+                }
+                let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+                let apart = axes.iter().any(|&(n, a, b)| {
+                    let c = cx * n[0] + cy * n[1];
+                    let r = 0.5 * (n[0].abs() + n[1].abs());
+                    a >= c + r - COVER_SLACK || b <= c - r + COVER_SLACK
+                });
+                if !apart {
+                    out[y as usize * w as usize + x as usize] = true;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Gives every texel of the row-major page `texels` (`size`, `bpt` bytes a
+/// texel) that `covered` leaves out the bytes of its nearest covered
+/// texel (by distance between texel centres, propagated to the eight
+/// neighbours until nothing gets nearer). Covered texels keep their bytes.
+/// Returns how many texels were filled; none when nothing is covered.
+pub fn fill_uncovered(texels: &mut [u8], size: [u32; 2], bpt: usize, covered: &[bool]) -> usize {
+    let (w, h) = (size[0] as i64, size[1] as i64);
+    let n = (w * h) as usize;
+    assert_eq!(covered.len(), n, "a coverage bit per texel");
+    assert_eq!(texels.len(), n * bpt, "bpt bytes per texel");
+    const NONE: u32 = u32::MAX;
+    const NEIGHBOURS: [(i64, i64); 8] =
+        [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)];
+    let mut nearest = vec![NONE; n];
+    let mut queue = std::collections::VecDeque::new();
+    for (i, &c) in covered.iter().enumerate() {
+        if c {
+            nearest[i] = i as u32;
+            queue.push_back(i as u32);
+        }
+    }
+    if queue.is_empty() {
+        return 0;
+    }
+    let dist = |a: i64, b: u32| {
+        let (ax, ay, bx, by) = (a % w, a / w, i64::from(b) % w, i64::from(b) / w);
+        (ax - bx).pow(2) + (ay - by).pow(2)
+    };
+    while let Some(i) = queue.pop_front() {
+        let from = nearest[i as usize];
+        let (x, y) = (i64::from(i) % w, i64::from(i) / w);
+        for (dx, dy) in NEIGHBOURS {
+            let (nx, ny) = (x + dx, y + dy);
+            if nx < 0 || ny < 0 || nx >= w || ny >= h {
+                continue;
+            }
+            let j = ny * w + nx;
+            let cur = nearest[j as usize];
+            if cur == NONE || (!covered[j as usize] && dist(j, from) < dist(j, cur)) {
+                nearest[j as usize] = from;
+                queue.push_back(j as u32);
+            }
+        }
+    }
+    let mut filled = 0;
+    for (i, &src) in nearest.iter().enumerate() {
+        if !covered[i] {
+            let (to, from) = (i * bpt, src as usize * bpt);
+            texels.copy_within(from..from + bpt, to);
+            filled += 1;
+        }
+    }
+    filled
 }
 
 /// Bytes per texel of an uncompressed, single-level 2D image; refuses
@@ -159,7 +297,8 @@ fn texel_bytes(img: &Image) -> Result<usize> {
 /// Builds the Halo 2 lightmap bitmap of `pages` (one image each, in order)
 /// from the Halo 1 lightmap bitmap `tag`: every piece's texels copied from
 /// its Halo 1 page, its border repeating its edge, white pieces all ones,
-/// the rest of the page black. Each image keeps the format and type of the
+/// then every texel no triangle covers given its nearest covered texel's
+/// light ([`covered`], [`fill_uncovered`]). Each image keeps the format and type of the
 /// Halo 1 pages, in a layout Halo 2's decoder takes: an Xbox page swizzled
 /// as it was, a Halo PC page's tight rows restated by `convert_with`
 /// ([`crate::bitmaps::convert::halo2_layout`]: swizzled, since a cluster
@@ -208,6 +347,12 @@ pub fn compose_with(
             paste(&mut out, w, bpt, piece, &linear, &source.images)?;
         }
         to_halo2_light(&mut out, first.format)?;
+        // What no chart covers (Halo 1's padding between charts, the
+        // pieces' borders, the black between pieces) takes its nearest
+        // chart texel, so filtering at a seam and a sample under an object
+        // read light, not padding.
+        let cover = covered(p.size, &p.triangles, &p.pieces);
+        fill_uncovered(&mut out, p.size, bpt, &cover);
         if first.swizzled() {
             out = gfx::swizzle::swizzle(&out, w, h, 1, bpt)
                 .map_err(|e| Error::Invalid(format!("cluster page: {e:?}")))?;

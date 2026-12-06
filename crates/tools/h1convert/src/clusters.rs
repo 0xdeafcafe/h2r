@@ -135,7 +135,8 @@ fn union_rect(a: [u32; 4], b: [u32; 4]) -> [u32; 4] {
 /// unlit meshes gets a white piece for them (Halo 1 lights those fully).
 /// Moves every mesh's lightmap coordinates onto its cluster's page and sets
 /// its `page` to that page's index; a cluster with nothing lit keeps
-/// `None`. `page_sizes` are the Halo 1 pages' sizes; a mesh naming a page
+/// `None`. Each page keeps its lit triangles' moved coordinates, the
+/// texels [`h1_assets::bitmaps::atlas::compose`] keeps (the rest it fills). `page_sizes` are the Halo 1 pages' sizes; a mesh naming a page
 /// past them is unlit.
 pub fn lightmap_pages(
     meshes: &mut [Mesh],
@@ -253,6 +254,7 @@ pub fn lightmap_pages(
             value: out.len() as u32,
             max: u16::MAX as u32,
         })?;
+        let mut triangles = Vec::new();
         for (k, &i) in mine.iter().enumerate() {
             let m = &mut meshes[i];
             let lit = lit_page(m).is_some();
@@ -270,9 +272,16 @@ pub fn lightmap_pages(
                 };
                 vertex.lightmap = pieces[piece].map(vertex.lightmap, size);
             }
+            if lit {
+                triangles.extend(
+                    m.triangles
+                        .iter()
+                        .map(|t| t.map(|v| m.vertices[v as usize].lightmap)),
+                );
+            }
             m.page = Some(image);
         }
-        out.push(ClusterPage { size, pieces });
+        out.push(ClusterPage { size, pieces, triangles });
     }
     Ok(out)
 }
