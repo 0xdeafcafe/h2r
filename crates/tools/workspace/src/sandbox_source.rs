@@ -8,7 +8,7 @@
 //! |---|---|
 //! | the scenario (`scnr`) | each placed object and each character palette entry swapped by role ([`Resolved::object`], [`Resolved::character`]); netgame item spawns the same |
 //! | an item or vehicle collection (`itmc`, `vehc`) | each entry's object swapped by role; an entry whose role is `none` is removed |
-//! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own, and their `first_person_hands` when the target names arms (`player.arms`); a mode with no unit is an error. With the target's `hud: halo1`, each `player_control` element's `crosshair_location` is (0, 0): Halo 1's crosshair sits at the view's centre ([`HALO1_CROSSHAIR`]) |
+//! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own, and their `first_person_hands` when the target names arms (`player.arms`); a mode with no unit is an error |
 //! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role |
 //!
 //! A swap that has a target tag points the palette entry (or a new one) at
@@ -26,19 +26,7 @@ use tags::defs::{Record, Str, Target, Val, decode, encode};
 use tags::repo::{Body, Error, LooseTag, RawRes, Result, TagKey, TagSource, Value};
 
 use crate::edit::def_of;
-use crate::sandbox::{CharSwap, Game, Resolved, Swap};
-
-/// Halo 1's crosshair location, in the terms of Halo 2's `player_control`
-/// `crosshair_location` (`matg +0xf0` element `+0x18`, two floats): none.
-/// Halo 2 reads the field once, in the first-person camera (E `0x0023c1d0`
-/// copies it to the camera's `+0x1c`, `+0x20`); the centre anchor puts the
-/// reticle where `forward - y * up` projects (E `0x00139814`..`0x001398bc`),
-/// 0.165 below on every retail map (V). Halo 1 draws its crosshairs at the
-/// window's centre (E `0x000e0873`: anchor 4 halves the window bounds) with
-/// offset (0, 0) for every aim crosshair (V, Blood Gulch), through a
-/// symmetric frustum (E `0x0005d2a6`: `0x0005c5e0` with no bounds takes
-/// -1..1). docs/extensions/h1-runtime/hud.md, "The crosshair's place".
-pub const HALO1_CROSSHAIR: [f32; 2] = [0.0, 0.0];
+use crate::sandbox::{CharSwap, Resolved, Swap};
 
 /// A scenario's placeable object kinds: the object type's index
 /// (`tags::object::OBJECT_TYPES`), the placement block and its palette.
@@ -75,9 +63,6 @@ pub struct Applied {
     /// Player units of the level's mode (globals), each the target's: set
     /// by the swap or already its own.
     pub players: usize,
-    /// `player_control` elements whose crosshair location the swap set to
-    /// Halo 1's ([`HALO1_CROSSHAIR`]).
-    pub crosshairs: usize,
     /// Weapon and vehicle list entries (multiplayer globals) swapped.
     pub list_entries: usize,
 }
@@ -542,34 +527,11 @@ impl<S: TagSource> SandboxSource<S> {
             ));
         }
         self.applied.players += units;
-        // A Halo 1 HUD's crosshair sits where Halo 1's does, and the aim
-        // with it: the camera field is the only reader.
-        let mut controls = match rec.get("player_control") {
-            Some(Val::Block(c)) => c.clone(),
-            _ => Vec::new(),
-        };
-        let mut centred = 0;
-        if target.hud == Game::Halo1 {
-            let want = Val::floats(&HALO1_CROSSHAIR);
-            for c in &mut controls {
-                if let Some(v) = c.get_mut("crosshair_location")
-                    && *v != want
-                {
-                    *v = want.clone();
-                    centred += 1;
-                }
-            }
-        }
-        self.applied.crosshairs += centred;
-        if set == 0 && centred == 0 {
+        if set == 0 {
             return Ok(tag);
         }
         rec.set("player_representations", Val::Block(reps))
             .map_err(|e| self.fail(&key, e))?;
-        if centred > 0 {
-            rec.set("player_control", Val::Block(controls))
-                .map_err(|e| self.fail(&key, e))?;
-        }
         self.tag_of(&key, &tag, &rec)
     }
 

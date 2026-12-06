@@ -1420,10 +1420,6 @@ fn place_objects(
     if let Some(p) = player.map(real) {
         h1convert::globals::set_player_unit(set, p, h1convert::globals::Players::Campaign)
             .map_err(|e| invalid(format!("player unit: {e}")))?;
-        // Halo 1's player draws Halo 1's HUD: its crosshair at the view's
-        // centre.
-        h1convert::globals::centre_crosshair(set)
-            .map_err(|e| invalid(format!("crosshair location: {e}")))?;
     }
     if let Some(h) = hands {
         h1convert::globals::set_player_hands(set, real(h), h1convert::globals::Players::Campaign)

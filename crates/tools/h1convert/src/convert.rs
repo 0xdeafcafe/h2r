@@ -566,9 +566,6 @@ impl Prepared {
         }
         if let Some(biped) = self.player_biped {
             crate::globals::set_player_unit(&mut set, biped, crate::globals::Players::Multiplayer)?;
-            // Halo 1's player draws Halo 1's HUD: its crosshair at the
-            // view's centre.
-            crate::globals::centre_crosshair(&mut set)?;
         }
         if let Some(hands) = self.player_hands {
             crate::globals::set_player_hands(&mut set, hands, crate::globals::Players::Multiplayer)?;
