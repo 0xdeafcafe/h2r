@@ -35,6 +35,7 @@ pub mod coll;
 pub mod functions;
 pub mod globals_sheet;
 pub mod convert;
+pub mod fingerprint;
 pub mod h1;
 pub mod h1hud;
 pub mod health_hud;

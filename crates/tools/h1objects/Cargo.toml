@@ -24,6 +24,8 @@ mopp = { path = "../../formats/mopp" }
 thiserror.workspace = true
 # Converted objects go into the Halo 1 tag store (docs/tools/h1/asset-store.md, slice 4).
 h1store = { path = "../h1store" }
+# Source fingerprints (src/fingerprint.rs).
+sha2.workspace = true
 
 [dev-dependencies]
 xiso.workspace = true
