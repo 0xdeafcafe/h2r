@@ -556,24 +556,38 @@ A bad document is `INVALID_PARAMS`, an unpicked `starter/<name>` material or no 
 
 ### Plan
 
-A block-out's plan, `sources/<map>/plan.yaml`, and the proposals the generator makes of it ([blockout.md](../blockout.md#the-first-cut)). Provider `api/plan.rs` (state `app/blockout_plan.rs`, generator `plan_gen`); tests `api/tests/plan_tests.rs`.
+A block-out's plan, `sources/<map>/plan.yaml`, the Plan bench's draft (a calibrated sketch and marks staged over it, [concepts.md](../concepts.md#flow-1-sketch-to-block-out)), and the proposals the generator makes of either ([blockout.md](../blockout.md#the-first-cut)). Provider `api/plan.rs` (state `app/blockout_plan.rs` and `app/plan_draft.rs`, generator and calibration `plan_gen`); tests `api/tests/plan_tests.rs` and `api/tests/plan_draft_tests.rs`.
 
 | Method | Answers |
 |---|---|
 | `plan.get {map?}` | the plan, or null, and its path |
 | `plan.set {plan, map?}` | writes the plan (an object or its YAML text); answers the marks it `makes`, `unsupported` and `unread` |
 | `plan.check {plan?, map?}` | `ok`, or `refused` naming the mark and field; the marks it would leave and the brushes it would change; keeps nothing |
-| `plan.generate {seed?, only?, map?}` | `{id, state}` at once; nothing is written |
-| `plan.result {id?}` | the proposal (default the latest): `state`, `counts`, `changed` and those `brushes`, `unsupported`, `unread`, `conflicts`, the `receipt`, `check` (the candidate's build), `will_write`; or `refused` |
-| `plan.accept {id}`, `plan.discard {id}` | writes the candidate to `blockout.yaml` as one undo step (answers `changed`, `preview`, `waits`), or drops it |
+| `plan.underlay {image?, scale, origin?, turn?, draft?, map?}` | sets the package's draft's sketch: a PNG or JPEG of at most 4096 pixels a side, staged as a PNG under `<data>/workspace/plan/<map>/`, and its calibration (below); answers the draft |
+| `plan.sketch {draft, grid?}` | the gridded sheet an agent reads: the sketch with a labelled line every `grid` world units (default 1); its path, `image_digest`, the `transform` and the sketch's world `corners` |
+| `plan.draft {draft?, plan?, map?}` | the package's draft, made when it has none; `plan` stages its marks. Answers `{draft, digest, lineage, approved, review, underlay, plan, makes, unsupported, unread}` |
+| `plan.generate {seed?, only?, draft?, map?}` | `{id, state}` at once, from the package's plan or the draft's marks; nothing is written |
+| `plan.result {id?}` | the proposal (default the latest): `state`, its `draft` and `draft_digest`, `counts`, `changed` and those `brushes`, `unsupported`, `unread`, `conflicts`, the `receipt`, `check` (the candidate's build), `will_write`; or `refused` |
+| `plan.accept {id}`, `plan.discard {id}` | writes the candidate to `blockout.yaml` with its receipt, `plan.receipt.json`, and for a draft's proposal its `plan.yaml` and, with a sketch, `sketch.png` and `sketch.yaml`, all as one undo step (answers `written`, `changed`, `preview`, `waits`), or drops it |
 
-Accept is `REFUSED` when the proposal was refused, is already accepted or discarded, or the block-out has changed since it was generated. A brush its mark made at the last Accept and a person has since changed or removed is never overwritten: the next proposal lists it in `conflicts`. An unknown proposal id is `INVALID_PARAMS`; no block-out document, plan or proposal is `NO_DOCUMENT`.
+**Calibration.** `scale` is `{from: [column, row], to: [column, row], is}`: two distinct pixel centres inside the picture, row 0 at the top, and the world units between them. The lower-left pixel's centre sits on `origin` (default `[0, 0]`), image Y runs north, then the picture turns `turn` quarter turns anticlockwise about `origin` (`plan_gen::sketch`). A picture that does not decode or is too large, a pixel outside it, one pixel twice, a length that is not positive or a turn past 3 is `INVALID_PARAMS`.
+
+**The read.** A draft the socket has touched is an agent's read (`lineage: agent`): `plan.generate {draft}` is `REFUSED` until the owner approves its digest (sketch, calibration and marks together) through `review.add {kind: "plan_read", target: {draft}}` and the Review panel. Any edit of the draft takes the approval away; `review.resolve` cannot give it. A draft drawn only in the window is hand-drawn and needs none. The draft, the sheet and the approval write no package file.
+
+Accept is `REFUSED` when the proposal was refused, is already accepted or discarded, the block-out has changed since it was generated, or its draft has changed or lost its approval. A write that fails puts every file back; Undo and Redo restore all of them, and a file changed outside Studio since stops the step. A brush its mark made at the last Accept and a person has since changed or removed is never overwritten: the next proposal lists it in `conflicts`. An unknown proposal id is `INVALID_PARAMS`; no block-out document, plan or proposal is `NO_DOCUMENT`.
 
 ```sh
 h2 studio plan.set '{"map":"boarding-lock","plan":"<plan.yaml text>"}'
 h2 studio plan.generate '{}'                   # {"id":1,"state":"ready"}
 h2 studio plan.result '{"id":1}'               # changed, unsupported, unread, check
 h2 studio plan.accept '{"id":1}'               # then blockout.build
+
+h2 studio plan.underlay '{"map":"boarding-lock","image":"/tmp/sheet.jpg","scale":{"from":[0,129],"to":[199,129],"is":19.9},"origin":[-10,-6.5]}'
+h2 studio plan.sketch '{"draft":1,"grid":1}'   # the sheet to read
+h2 studio plan.draft '{"draft":1,"plan":"<plan.yaml text>"}'
+h2 studio review.add '{"kind":"plan_read","title":"Sketch read","note":"7 marks","target":{"draft":1}}'
+h2 studio review.wait '{"id":1,"timeout_ms":600000}'
+h2 studio plan.generate '{"draft":1}'
 ```
 
 Tests: `starter-map/src/tests.rs` (the template, the coverage of every

@@ -241,6 +241,7 @@ candidate, prompt, created_unix, seq}`. `kind` and `target` go together:
 | `screen` | `{screen, state?}` (one of `ui.screens`' screens) or `{retail, sample?}` | the screen in the UI Screens tool, the picture `ui.render` writes |
 | `tag` | `{tag}`, `<group>:<path>` | the tag in its editor |
 | `reference` | `{card}`, a card id of the art bible; the card must be `proposed` | the card page (`reference:<id>`) in the frame: evidence, measured values, rules |
+| `plan_read` | `{draft, digest?}`: a `plan.draft` draft; Studio pins its `map` and `digest` now (a `digest` given must be that one) | block-out mode on the draft's package, with the sketch and the marks in the World's Plan layer |
 
 `image_job` (kind `image`) makes an `image.generate` job's picture the
 item's candidate. `target` may then be null: the job's slot is the
@@ -270,6 +271,14 @@ under `content/reference/` ([visual-bible.md](../visual-bible.md#review-and-appr
 
 An accepted or discarded item takes no other verdict (`REFUSED`). A
 candidate still being generated cannot be accepted (`REFUSED`).
+
+A `plan_read` item is the owner's alone: `review.resolve` refuses it
+(`REFUSED`), and only the panel's buttons give its verdict. Its Accept
+approves the draft's read at the pinned digest, so `plan.generate
+{draft}` may run; it is refused when the draft has changed since the
+item was added, and any later edit of the draft takes the approval away
+([concepts.md](../concepts.md#ownership-and-accept)). The agent reads the
+verdict with `review.wait`.
 
 `review.wait` answers when item `id` has a verdict, or with `any` when
 one is given after verdict number `after` (`seq` of an earlier answer;

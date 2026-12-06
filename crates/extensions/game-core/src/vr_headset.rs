@@ -364,11 +364,12 @@ impl Offer {
     }
 
     /// A headset ready on adb: the setting's action, taken.
+    #[cfg(test)]
     fn attach(self: &Arc<Self>, serial: &str) -> Action {
         self.attach_via(serial, true)
     }
 
-    /// [`Self::attach`] for a headset adb saw (`adb`) or only the USB
+    /// The setting's action for a headset adb saw (`adb`) or only the USB
     /// registry did.
     fn attach_via(self: &Arc<Self>, serial: &str, adb: bool) -> Action {
         let on = OnHeadset::of(&self.store);

@@ -324,7 +324,8 @@ fn graph_stages(
     options: &RenderOptions,
     contact_pipes: Option<&std::sync::Arc<crate::contact_ao::Pipes>>,
     lakes: &[lake::LakeMirror],
-    probe: Option<&probe::ProbePlan>,
+    probes: &[probe::ProbePlan],
+    early: Option<&wgpu::Buffer>,
 ) -> HashMap<usize, Vec<(SlotAt, Box<dyn Stage>)>> {
     let Frame { ops, scene, .. } = frame;
     let mut after: HashMap<usize, Vec<(SlotAt, Box<dyn Stage>)>> = HashMap::new();
@@ -339,7 +340,10 @@ fn graph_stages(
     if options.ambient_occlusion == AmbientOcclusion::Contact {
         add(contact::plan(ops, cameras, scene, contact_pipes, crate::glamour::contact_strength(glamour)));
     }
-    add(reflections::plan(ops, cameras, *options, reflections::march(), lakes, probe));
+    // A Halo 1 level's early rows go before each view's first stage; the
+    // late rows (`reflection_copy`) before its layer 8.
+    add(reflections::plan_early(ops, cameras, scene.halo1, reflections::march(), probes, early));
+    add(reflections::plan(ops, cameras, *options, reflections::march(), lakes, probes));
     add(shadows::plan(ops, cameras, scene, options.shadows, options.lighting, crate::sun_world::cascades_live(), glamour));
     add(particles::plan(frame, cameras));
     add(ribbons::plan(ops, cameras, scene));
@@ -393,6 +397,9 @@ struct Walk<'a, 'g> {
     /// The frame draws lake mirrors ([`lake`]): the scene's stages get the
     /// march's group (the view uniform and the mirrors) at any row.
     lakes: bool,
+    /// The frame plans probes ([`probe`]): likewise, so a Halo 1 level's
+    /// marked passes read their view's probe at Planar.
+    probes: bool,
 }
 
 /// The frame's observer and where it is in the frame's passes.
@@ -432,6 +439,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             stereo: None,
             into_target: None,
             lakes: false,
+            probes: false,
         }
     }
 
@@ -923,12 +931,12 @@ impl<'a, 'g> Walk<'a, 'g> {
         } else {
             // Glamour's glass boost and the lake mirrors read the view
             // uniform without copies.
-            (self.options.glamour == Glamour::On || self.lakes).then(|| self.targets.glass_view(self.gpu.device))
+            (self.options.glamour == Glamour::On || self.lakes || self.probes).then(|| self.targets.glass_view(self.gpu.device))
         };
-        // The live environment probe, which the objects' layer-8 passes
-        // read where their view's probe row says it is drawn.
+        // The view's live environment probe, which its marked passes read
+        // where its probe row says it is drawn.
         if let Some(copies) = reflections.as_mut()
-            && let Some(probe) = self.targets.probe_view()
+            && let Some(probe) = self.targets.probe_view(slot.view)
         {
             copies.probe = probe;
         }
@@ -1209,6 +1217,13 @@ pub(crate) fn walk_eyes(
         walk_with(gpu, left, frame, cameras, options, gfx::timing::Source::Private, contact_pipes, false);
         return walk_with(gpu, right, frame, cameras, options, source, contact_pipes, true);
     };
+    // On a Halo 1 level both eyes read one probe cube per view, which the
+    // first eye's walk draws (`probe::Schedules::plan`); a Halo 2 level's
+    // eyes keep a cube each.
+    {
+        let (first, second) = eyes.split_at_mut(1);
+        second[0].share_probes(&first[0], frame.scene.halo1);
+    }
     let mut report = None;
     let pair = match immersive {
         Some(pose) => crate::immersive::drawn_eyes(&crate::immersive::drawn_base_camera(&camera), pose),
@@ -1441,6 +1456,8 @@ fn draw_scope(
     let scale = eye.scale().scaled_by(ring.lens_scale);
     let scratch = gear.targets.get_or_insert_with(|| Targets::new(scale));
     scratch.set_scale(scale);
+    // The ring reads its eye's probes and draws none of their faces.
+    scratch.share_probes(eye, frame.scene.halo1);
     walk_with(gpu, scratch, frame, cameras, options, gfx::timing::Source::Private, contact_pipes, false);
     let (Some(src), Some(dst)) = (scratch.get(gpu.device, TargetRef::SceneColour), eye.get(gpu.device, TargetRef::SceneColour)) else {
         return;
@@ -1514,9 +1531,9 @@ struct Stepped<'a, 'g> {
     /// colour their targets are cleared to (the frame's opening clear's).
     lakes: Vec<lake::LakeMirror>,
     lake_clear: [f32; 4],
-    /// The live environment probe's faces this walk draws, after the op
+    /// The live environment probes' faces this walk draws, after the op
     /// they follow ([`probe::plan`]).
-    probe: Option<probe::ProbePlan>,
+    probes: Vec<probe::ProbePlan>,
 }
 
 impl<'a, 'g> Stepped<'a, 'g> {
@@ -1554,14 +1571,16 @@ impl<'a, 'g> Stepped<'a, 'g> {
         crate::sun_live::note_tick(frame.scene.id.tick);
         let observer = frame.observe.take().map(|make| make(frame.scene.id, options));
         let lakes = lake::plan(&frame.ops, cameras, options);
-        let probe = probe::plan(&frame.ops, cameras, options, &frame.scene, targets, gpu.device);
-        let extra = graph_stages(frame, cameras, &options, contact_pipes, &lakes, probe.as_ref());
+        let probes = probe::plan(&frame.ops, cameras, options, &frame.scene, targets);
+        let early = (frame.scene.halo1 && !probes.is_empty()).then(|| targets.early_view(gpu.device).view);
+        let extra = graph_stages(frame, cameras, &options, contact_pipes, &lakes, &probes, early.as_ref());
         let cut = frame.scene.cut.0 != 0;
         let Frame { scene, ops, .. } = frame;
         // A walk an observer watches keeps its counts whatever its report.
         let reported = reported || observer.is_some();
         let mut walk = Walk::new(gpu, targets, options, scene.id, observer, source);
         walk.lakes = !lakes.is_empty();
+        walk.probes = !probes.is_empty();
         // Vibey chooses its lights from every view's candidates, as the stages
         // beyond the guest's were chosen when the frame was built.
         walk.report.vibey = (reported && options.lighting == crate::lighting::Lighting::Vibey)
@@ -1592,7 +1611,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         let grade_after = (options.glamour == Glamour::On)
             .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
             .flatten();
-        Self { walk, extra, smooth_after, grade_after, clouds, cloud_views, cut, lakes, lake_clear, probe }
+        Self { walk, extra, smooth_after, grade_after, clouds, cloud_views, cut, lakes, lake_clear, probes }
     }
 
     /// Ops `range` of `frame` with `cameras`: each op, then what the graph
@@ -1639,8 +1658,9 @@ impl<'a, 'g> Stepped<'a, 'g> {
         for m in &lakes {
             self.walk.lake_mirror(ops, m, self.lake_clear, view);
         }
-        if let Some(p) = self.probe.as_ref().filter(|p| p.at == i).cloned() {
-            self.walk.probe(ops, &p, self.lake_clear, view);
+        let probes: Vec<probe::ProbePlan> = self.probes.iter().filter(|p| p.at == i).cloned().collect();
+        for p in &probes {
+            self.walk.probe(ops, p, self.lake_clear, view);
         }
         for (slot, mut stage) in self.extra.remove(&i).unwrap_or_default() {
             self.walk.stage(slot, &mut *stage, view);
@@ -1672,7 +1692,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
             || self.smooth_after == Some(i)
             || self.grade_after == Some(i)
             || self.lakes.iter().any(|m| m.at == i)
-            || self.probe.as_ref().is_some_and(|p| p.at == i)
+            || self.probes.iter().any(|p| p.at == i)
     }
 
     fn finish(self, frame: &Frame) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {

@@ -18,6 +18,7 @@ mod tool_options_tests;
 mod blockout_doc_tests;
 mod blockout_edit_tests;
 mod plan_tests;
+mod plan_draft_tests;
 mod blockout_tests;
 mod game_tests;
 mod live_start_tests;
@@ -1775,10 +1776,18 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e))
                 if matches!(
                     d.name,
-                    m::PLAN_GET | m::PLAN_SET | m::PLAN_CHECK | m::PLAN_GENERATE | m::PLAN_RESULT
+                    m::PLAN_GET
+                        | m::PLAN_SET
+                        | m::PLAN_CHECK
+                        | m::PLAN_GENERATE
+                        | m::PLAN_RESULT
+                        | m::PLAN_UNDERLAY
+                        | m::PLAN_DRAFT
                 ) && e.code == code::NO_DOCUMENT => {}
+            // A sheet needs a draft (`plan_draft_tests` makes one).
             (None, Err(e))
-                if matches!(d.name, m::PLAN_ACCEPT | m::PLAN_DISCARD) && e.code == code::INVALID_PARAMS => {}
+                if matches!(d.name, m::PLAN_ACCEPT | m::PLAN_DISCARD | m::PLAN_SKETCH)
+                    && e.code == code::INVALID_PARAMS => {}
             (None, Err(e)) => panic!("{} {params}: {e}", d.name),
             (None, Ok(v)) => {
                 assert!(
