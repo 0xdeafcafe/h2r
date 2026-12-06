@@ -375,7 +375,20 @@ fn disc_guardian_s_rifles_and_magnum_convert_with_halo_3_tuning() {
             let js = set.main.read_typed(j3).unwrap();
             assert_eq!(h2_float(&j, "damage_lower_bound"), float(&js.root, "damage_lower_bound").unwrap(), "{leaf}: damage");
         }
-        assert!(o.losses.iter().any(|(_, l)| l.contains("first-person")), "{leaf}: the first-person loss is named");
+        // The first-person view names the Spartan's graph at the key the
+        // biped step stores (its Halo 3 path), and the HUD the HUD step's.
+        let Some(Val::Block(fp)) = w.at("first_person") else { panic!("{leaf}: no first_person") };
+        assert!(!fp.is_empty(), "{leaf}: no Spartan first-person element");
+        let named: Vec<TagKey> = (0xfc00_0000u32..).map_while(|i| o.tags[0].refs.key(TagId(i)).cloned()).collect();
+        let graphs: Vec<&TagKey> = named.iter().filter(|k| k.group == FourCC(*b"jmad")).collect();
+        assert!(
+            graphs.iter().any(|k| k.path.starts_with(&format!("halo3\\{FIRST_PERSON_GRAPHS}"))),
+            "{leaf}: no Spartan graph named: {graphs:?}"
+        );
+        assert!(
+            named.iter().any(|k| k.group == FourCC(*b"nhdt") && k.path.ends_with(HUD_SUFFIX)),
+            "{leaf}: no HUD named"
+        );
         eprintln!("{leaf}: {} tags, {} losses", o.tags.len(), o.losses.len());
         for (k, l) in &o.losses {
             eprintln!("  {k}: {l}");

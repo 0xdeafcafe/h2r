@@ -99,7 +99,7 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Performance pass for Halo 3 polygon and object counts | 12 | this page | L | First drawable Guardian; measure on the laptop |
 | Halo 2 HDR frame with tone mapping, a debug-menu row | later | this page | M | Later; none named |
 | Halo 3 player biped (`mp_masterchief`), skinned models, `jmad`, first-person arms and views: the `halo3` sandbox is offered once its biped is in the store | 13 | [weapons.md](weapons.md) | L | The biped lane |
-| Halo 3 item effects and sounds (firing, detonation, impact, reload, pickup); the HUD of each weapon | 13 | [weapons.md](weapons.md) | M | `effe` and item `snd!` conversion; the HUD lane |
+| Halo 3 item effects and sounds (firing, detonation, impact, reload, pickup); skinned first-person weapon models | 13 | [weapons.md](weapons.md) | M | `effe` and item `snd!` conversion; skinned model conversion |
 | Halo 3's own grenades thrown, deployable equipment, spike and firebomb grenades, vehicles | 13 | [weapons.md](weapons.md) | L | Globals' grenades not swapped; no Halo 2 kind |
 | Guardian's mauler, spiker, gravity hammer and Spartan laser placed under `halo3` | 13 | [weapons.md](weapons.md), [scenario.md](scenario.md) | M | The level's native sandbox is `halo2`, which has no row for their roles |
 | Xenos microcode gaps: multi-entry literal tables, vertex loop operands, opcodes not in Guardian | 11 | [xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md) | S | Only if a port needs them |

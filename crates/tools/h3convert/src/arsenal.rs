@@ -17,9 +17,12 @@
 //!
 //! Nothing is dropped quietly: what a chain does not carry is in
 //! [`objects::Object::losses`] under the Halo 3 tag's key: effects and
-//! sounds (no Halo 3 `effe` or item sound is converted yet), the
-//! first-person model and animations, the HUD, flag bits and enum values
-//! Halo 2 has no counterpart for, and a field that is set but has no home.
+//! sounds (no Halo 3 `effe` or item sound is converted yet), a
+//! first-person weapon model that does not read as rigid, flag bits and
+//! enum values Halo 2 has no counterpart for, and a field that is set but
+//! has no home. The first-person graphs and the HUD are named by the keys
+//! the biped and HUD steps store them under ([`FIRST_PERSON_GRAPHS`],
+//! [`hud_key`]).
 
 use std::collections::BTreeSet;
 use std::io::{Read, Seek};
@@ -594,6 +597,20 @@ pub fn flag_losses(s: &Struct, name: &str, kept: u32) -> Result<Vec<String>> {
     Ok(out)
 }
 
+/// The folder of the Spartan's first-person weapon graphs, which the biped
+/// step stores under their Halo 3 paths (`characters::FIRST_PERSON_GRAPHS`).
+pub const FIRST_PERSON_GRAPHS: &str = "objects\\characters\\masterchief\\fp\\weapons\\";
+
+/// The suffix of the HUD step's `nhdt` for a Halo 3 `chdt`
+/// (`hud::NHDT_SUFFIX`): a weapon's HUD is `<chdt path>_h3_hud`.
+pub const HUD_SUFFIX: &str = "_h3_hud";
+
+/// The key of the Halo 2 HUD the HUD step stores for the `chdt` `id`.
+pub fn hud_key<R: Read + Seek>(m: &h3map::H3Map<R>, id: H3Id, prefix: &str) -> Result<TagKey> {
+    let path = m.tag_name(id).ok_or_else(|| invalid(format!("tag {id:?} has no name")))?;
+    Ok(crate::structure::key(prefix, FourCC(*b"nhdt"), &format!("{path}{HUD_SUFFIX}")))
+}
+
 // ---- the conversion -----------------------------------------------------------
 
 /// The losses of a chain, by key.
@@ -832,6 +849,59 @@ impl<R: Read + Seek> Cx<'_, R> {
         Ok(key)
     }
 
+    /// Halo 2's `first_person` elements from Halo 3's: each element whose
+    /// graph is the Spartan's ([`FIRST_PERSON_GRAPHS`]), in order, naming
+    /// the graph at the key the biped step stores it under (the Halo 3
+    /// path, `characters::first_person_graph`), and the first-person weapon
+    /// model converted here when it reads as a rigid model. An element of
+    /// another character (the Elite's), a graph outside the Spartan's
+    /// folder and a model that does not convert are named losses.
+    fn first_person(&mut self, refs: &mut Refs, key: &TagKey, s: &Struct) -> Result<Vec<Record>> {
+        let ed = child(def(b"weap"), "first_person");
+        let mut out = Vec::new();
+        for (i, e) in elements(s, "first_person")?.iter().enumerate() {
+            let Some(graph) = reference(e, "first_person_animations", "jmad")? else {
+                self.loss(key, format!("first person {i}: no graph, left out"));
+                continue;
+            };
+            let gkey = self.key(graph)?;
+            let spartan = self.set.main.tag_name(graph).is_some_and(|n| n.to_ascii_lowercase().starts_with(FIRST_PERSON_GRAPHS));
+            if !spartan {
+                self.loss(key, format!("first person {i}: {gkey} is not a Spartan graph the biped step stores; left out"));
+                continue;
+            }
+            let mut x = defs::default_record(ed);
+            set(&mut x, "animations", Val::tag(FourCC(*b"jmad"), refs.id(&gkey)))?;
+            if let Some(m) = reference(e, "first_person_model", "mode")? {
+                match self.render(m) {
+                    Ok(mk) => set(&mut x, "model", Val::tag(FourCC(*b"mode"), refs.id(&mk)))?,
+                    Err(err) => self.loss(
+                        key,
+                        format!("first person {i}: the first-person weapon model did not convert ({err}): the hands animate with no weapon drawn"),
+                    ),
+                }
+            }
+            out.push(x);
+        }
+        Ok(out)
+    }
+
+    /// The render model `id` alone as a Halo 2 `mode`, converted once.
+    fn render(&mut self, id: H3Id) -> Result<TagKey> {
+        let k = self.key(id)?;
+        if self.done.contains(&k) {
+            return Ok(k);
+        }
+        let mut losses = Vec::new();
+        let (mode_key, m) = objects::render_model(self.set, id, self.prefix, &mut losses)?;
+        let h1 = crate::model::to_halo1(&m, false)?;
+        let mode = objects::mode_out(&m, mode_key.clone(), &h1, false)?;
+        self.losses.extend(losses);
+        self.materials.extend(m.materials.iter().map(|x| x.key.clone()));
+        self.push(mode);
+        Ok(mode_key)
+    }
+
     /// The weapon `id`.
     fn weapon(&mut self, id: H3Id) -> Result<TagKey> {
         let key = self.key(id)?;
@@ -904,13 +974,20 @@ impl<R: Read + Seek> Cx<'_, R> {
             "damage effects with no converted owner effect",
         );
         self.left_out(&key, s, &["deployed_vehicle", "tossed_weapon", "aged_weapon", "aged_material_effects", "material_effects"], "not converted");
-        if !elements(s, "first_person")?.is_empty() {
-            self.loss(
-                &key,
-                "first-person model and animations not converted (the first-person lane): the weapon is held with no first-person view, as a Halo 2 weapon with none",
-            );
-        }
-        self.left_out(&key, s, &["hud_interface"], "HUD not converted (the HUD lane): weap +0x2b0 left null");
+        let fp = self.first_person(&mut refs, &key, s)?;
+        set(&mut r, "first_person", Val::Block(fp))?;
+        let hud = match reference(s, "hud_interface", "chdt") {
+            Ok(Some(chdt)) => {
+                let k = hud_key(&self.set.main, chdt, self.prefix)?;
+                Val::tag(FourCC(*b"nhdt"), refs.id(&k))
+            }
+            Ok(None) => Val::tag(FourCC(*b"nhdt"), TagId::NULL),
+            Err(e) => {
+                self.loss(&key, format!("hud_interface: left null: {e}"));
+                Val::tag(FourCC(*b"nhdt"), TagId::NULL)
+            }
+        };
+        set(&mut r, "hud", hud)?;
         // Magazines.
         let md = child(d, "magazines");
         let mut mags = Vec::new();
