@@ -386,9 +386,11 @@ fn xvs_fixup(p: vec4f) -> vec4f {
         // the program's z row is a clip-plane row (a distance scaled to
         // depth units, 0 on the plane, w at the far side), so z is its
         // own and the rasterizer's 0 <= z <= w clip keeps what lies on
-        // the plane's side. The ocean's mirror draws with it.
+        // the plane's side. The mirrors draw with it. The program's
+        // epilogue leaves that row as window z, `z c[10].z / w` (`c[10].z`
+        // the depth full scale, `c[11].z` 0), so the row is `zn w`.
         if (lo < 0.0 && xvs.clip.z == 1.0) {
-            return vec4f(n.xy * w, p.z, w);
+            return vec4f(n.xy * w, zn * w, w);
         }
         let z = select(hi / (hi - lo) * (w - lo), 0.5 * w, xvs.clip.z == 2.0);
         return vec4f(n.xy * w, z, w);
