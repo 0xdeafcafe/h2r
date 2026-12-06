@@ -20,7 +20,7 @@ const GROUPS: [&str; 36] = [
 ];
 
 /// Groups Guardian has no tag of.
-const NOT_ON_GUARDIAN: [&str; 1] = ["rmfl"];
+const NOT_ON_GUARDIAN: [&str; 2] = ["rmfl", "rmw "];
 
 struct Mem {
     base: u32,
@@ -319,7 +319,7 @@ fn disc_riverworld_foliage_reads_and_writes_back_to_its_bytes() {
     let mut m = disc::open_map(img, "maps/riverworld.map").unwrap();
     let ids = m.tags_of_group(fourcc("rmfl"));
     let names: Vec<String> = ids.iter().map(|id| m.tag_name(*id).unwrap_or("?").to_owned()).collect();
-    assert!(names.iter().any(|n| n.contains("plant_tree_pine")), "riverworld has no pine foliage: {names:?}");
+    assert!(names.iter().any(|n| n.contains("tree_leaf")), "riverworld has no tree foliage: {names:?}");
     for (id, name) in ids.into_iter().zip(&names) {
         let tag = m.read_typed(id).unwrap_or_else(|e| panic!("{name}: {e}"));
         let root_len = tag.def.root.size as usize;

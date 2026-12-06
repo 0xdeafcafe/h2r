@@ -169,6 +169,9 @@ fn disc_guardian_renders_through_the_standard_family() {
                 placeholder.push(format!("{}: {why}", m.path));
                 Halo3Shader { albedo_color: [1.0, 0.0, 1.0, 1.0], ..Default::default() }
             }
+            // A decal system's render method is inline in its `decs`
+            // (decals.rs): no tag of its own to read here.
+            (Ok(_), None) if m.group == h3map::FourCc::new("rmd ").unwrap() => Halo3Shader::default(),
             (Ok(_), None) => panic!("{}: a native material whose render method does not read", m.path),
         };
         looks.insert(i as u16, H3Look { tag: TagId(i as u32), shader });

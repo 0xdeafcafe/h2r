@@ -1296,7 +1296,8 @@ fn disc_riverworld_s_bsp_0_converts_with_its_water_as_surfaces() {
         c.left_out
     );
     assert_eq!(c.source.triangles, want);
-    assert_eq!(c.triangles() + water, c.source.triangles + c.decals.triangles);
+    // Decals draw as their own parts, outside the sections.
+    assert_eq!(c.triangles() + water, c.source.triangles);
     // Eleven cluster meshes carry the river, every vertex with its water
     // values; no water stream is a loss.
     let clusters: std::collections::BTreeSet<u32> = c.water.iter().map(|w| w.surface.cluster).collect();

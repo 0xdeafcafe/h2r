@@ -232,10 +232,10 @@ fn disc_riverworld_s_decal_systems_read() {
     for s in &systems {
         eprintln!("{} {:?} {:?} fade {:?} lost {:?}", s.path, s.family, s.shape, s.fade, s.lost);
     }
-    let granite = systems.iter().find(|s| s.path.ends_with("granite")).expect("granite");
+    let granite = systems.iter().find(|s| s.path.ends_with("granite_decal")).expect("granite");
     assert_eq!(granite.family, Ok(Family::Decal));
     assert!(close(granite.shape.aspect, 0.375) && close(granite.shape.clamp, 20.0) && close(granite.shape.cull, 90.0));
-    let grass = systems.iter().find(|s| s.path.ends_with("grass")).expect("grass");
+    let grass = systems.iter().find(|s| s.path.ends_with("grass_decal")).expect("grass");
     assert!(grass.shape.single_material);
     assert!(systems.iter().filter(|s| s.path.contains("datedecal")).all(|s| s.family.is_err()));
     let sbsp = m.read_typed(m.singleton(FourCc::new("sbsp").unwrap()).unwrap()).unwrap();
