@@ -140,18 +140,17 @@ pass sampled the lightmap: it samples the page's `ambient`, `red`,
 the lightmap stage's sampler and calls `xps_lightmap_irradiance`. The
 page's alpha stays the retail page's.
 
-A retail pass lights its bump as a factor on the lightmap colour: one combiner dots the bump texel with the tangent-space lighting vector (stream `30`, which the vertex program turns into the tangent frame and writes to an interpolant), and the product chain multiplies the lightmap by it. Where that dot is replaceable the arm takes the bump: `LightmapArm::bump` names the bump stage, whose texel is `n` in the tangent frame (the bundle's vectors' frame), and `LightmapArm::dot` the combiner output, which is 1 where the bundle draws and retail's dot where the page draws. So `page * dot(b, L)` becomes `light(n)`. Elsewhere the pass takes `light(z)`, which is what a retail lightmap colour is.
+A retail pass lights its bump from the tangent-space lighting vector `L` (stream `30`, which the vertex program turns into the tangent frame and writes to an interpolant, or to the coordinates of a stage that fetches the normalisation cube at it), in one of two forms. The factor: one combiner dots the bump texel with `L` and the product chain multiplies the lightmap by it, `page * dot(n, L)`. The offset (03a's `lightmap_tex_detail`, `lightmap_env` and `old_lightmap_tangentspace`, which `tex_bump`, `tex_bump_env_combined` and `tex_bump_detail_blend_detail` draw): `d = dot(n, L)`, `z.a = L.b` (the flat normal's dot), `x.a = k * d.b - k * z.a` with `k` an interpolant's alpha, then `t<lm> + t<lm> * x.a`, so `page * (1 + k (n.L - z.L))`.
 
-`program::lighting_vector_registers` finds the interpolants `v5` (the world vertex's lighting vector) reaches; `psh::bump_dot` then decides:
+Where either is replaceable the arm takes the bump: `LightmapArm::bump` names the bump stage, whose texel is `n` in the tangent frame (the bundle's vectors' frame), and `LightmapArm::dot` the combiner output it replaces where the bundle draws (retail's where the page draws): the factor's dot by 1, the offset's alpha sum `x.a` by 0 (`ArmDot::offset`), so both become `light(n)`, and the dot and `z` stay for their other reads (the specular). Elsewhere the pass takes `light(z)`, a retail lightmap colour; the sun split (`I + D * S` at the page, no bundle) keeps every combiner, so either form bumps the split's light as it bumps the page. `program::lighting_vector_registers` finds the registers `v5` (the world vertex's lighting vector) reaches: the colours, a pass-through stage's coordinates, a cube stage's coordinates. `psh::bump_dot` then decides, and where it refuses, `psh::bump_offset`:
 
 | The pass | Arm |
 |---|---|
 | One RGB dot of `t<b>` (a plain 2D fetch before the lightmap, bound 2D) with a lighting vector register, the bump read `expand_normal` (unsigned) or `signed_identity` (signed), the dot's register read only as an unmapped factor of products that meet the lightmap's before the colour | `light(n)`, the dot 1 |
-| No such dot, or two | `light(z)` |
-| The dot summed, muxed, biased, dotted again, copied to alpha, read as blue, read with an expand, the final combiner's blend or `D` | `light(z)` |
-| The dot's product never meets the lightmap, or meets it twice | `light(z)` |
+| That dot, neither summed nor copied to alpha, and one later alpha sum `k * d.b - k * z.a` (signed reads, one negated, no mux, scale or bias, `z.a` last written as `L`'s blue times 1, the dot unwritten between), then an RGB sum `t<lm> * 1 + t<lm> * x.a` (the page unwritten before it), `x.a` read nowhere else until it is written again | `light(n)`, the offset 0 |
+| No such dot, or two; or the dot summed, muxed, biased, dotted again, copied to alpha, read as blue, read with an expand, the final combiner's blend or `D`, or its product meeting the lightmap never or twice, and no offset of the form above | `light(z)` |
 
-The compile logs each pass family (`spas` tag and implementation) once: `lightmap arm: pass ... : the bump at stage b is lit at its normal` or `lit on the flat normal, <rule>`, with the running count of families that take the bump (`program::arm_bump_families`). With `shade = sun.w` Dynamic draws the Retail image exactly, so the closure rule of dynamic-lighting.md holds by construction and needs no fit.
+The compile logs each pass family (`spas` tag and implementation) once: `lightmap arm: pass ... : the bump at stage b is lit at its normal` or `lit on the flat normal, <factor rule>; as an offset, <offset rule>`, with the running count of families that take the bump (`program::arm_bump_families`). With `shade = sun.w` Dynamic draws the Retail image exactly, so the closure rule of dynamic-lighting.md holds by construction and needs no fit.
 
 The game's side:
 

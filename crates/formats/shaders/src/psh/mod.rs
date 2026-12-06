@@ -25,7 +25,7 @@ pub mod shadow;
 pub mod ssr;
 mod wgsl;
 
-pub use arm::{ArmDot, BumpDot, bump_dot};
+pub use arm::{ArmDot, BumpDot, bump_dot, bump_offset};
 pub use disasm::disassemble;
 pub use interp::Uniforms as PixelUniforms;
 pub use wgsl::{
