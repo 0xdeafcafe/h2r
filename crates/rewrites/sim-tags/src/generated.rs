@@ -51,6 +51,13 @@ impl Group for FootGroup {
     const FOURCC: [u8; 4] = [0x66, 0x6f, 0x6f, 0x74];
 }
 
+/// The `h1mv` group.
+#[derive(Clone, Copy, Debug)]
+pub struct H1mvGroup;
+impl Group for H1mvGroup {
+    const FOURCC: [u8; 4] = [0x68, 0x31, 0x6d, 0x76];
+}
+
 /// The `hlmt` group.
 #[derive(Clone, Copy, Debug)]
 pub struct HlmtGroup;
@@ -1708,6 +1715,10 @@ pub struct Obje {
     pub attachments: Vec<ObjeAttachments>,
     /// `+0x9c`: Lists the object's referenced widgets.
     pub widgets: Vec<ObjeWidgets>,
+    /// `+0xa4`
+    pub h1_movement_mark: u32,
+    /// `+0xa8`
+    pub h1_movement: TagRef<H1mvGroup>,
     /// `+0xac`: Holds the initial colours and the functions that modify them.
     pub change_colors: Vec<ObjeChangeColors>,
     /// `+0xb4`: Lists resources the engine can load with this object.
@@ -1747,6 +1758,8 @@ impl Decode for Obje {
             hud_message_index: i16_at(&b, 0x90),
             attachments: block::<ObjeAttachments>(r, &b, 0x94)?,
             widgets: block::<ObjeWidgets>(r, &b, 0x9c)?,
+            h1_movement_mark: u32_at(&b, 0xa4),
+            h1_movement: TagRef::new(u32_at(&b, 0xa8)),
             change_colors: block::<ObjeChangeColors>(r, &b, 0xac)?,
             predicted_resources: block::<ObjePredictedResources>(r, &b, 0xb4)?,
         })

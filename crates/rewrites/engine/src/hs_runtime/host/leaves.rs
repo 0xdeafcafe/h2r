@@ -1839,7 +1839,8 @@ pub mod object_leaves {
         let mut child = m.u32(body.wrapping_add(0x10))?;
         while child != u32::MAX {
             notify(m, child)?;
-            child = m.u32(object_body(m, child)?.wrapping_add(0xc))?;
+            let next = object_body(m, child)?.wrapping_add(0xc);
+            child = m.u32(next)?;
         }
         Ok(())
     }

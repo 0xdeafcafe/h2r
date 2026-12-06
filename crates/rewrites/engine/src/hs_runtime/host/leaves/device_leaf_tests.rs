@@ -256,7 +256,7 @@ fn the_automatic_flags_are_bits_0_and_1_of_the_machine_word_and_a_true_flag_clea
     assert_eq!(g.u32(body(0) + 0x1cc).unwrap(), 1, "false: bit 0 set");
     leaf_001075e0(&mut g, 0, MACHINE).unwrap();
     assert_eq!(g.u32(body(0) + 0x1cc).unwrap(), 3);
-    leaf_00107590(&mut g, 0x102 & 0xff, MACHINE).unwrap();
+    leaf_00107590(&mut g, 0x02, MACHINE).unwrap(); // the low byte of 0x102: a nonzero flag is true
     assert_eq!(g.u32(body(0) + 0x1cc).unwrap(), 2, "true: bit 0 cleared");
     leaf_001075e0(&mut g, 1, MACHINE).unwrap();
     assert_eq!(g.u32(body(0) + 0x1cc).unwrap(), 0);
