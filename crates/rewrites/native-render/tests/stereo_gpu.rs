@@ -631,6 +631,7 @@ fn lit_world(ctx: &gfx::GfxContext) -> native_render::sun_world::SunGeometry {
         vertices: buffer(bytemuck::cast_slice(&vertices), wgpu::BufferUsages::VERTEX),
         indices: buffer(bytemuck::cast_slice(&i), wgpu::BufferUsages::INDEX),
         ranges: std::sync::Arc::new(native_render::sun_world::coalesce([(0, i.len() as u32)])),
+        cutouts: Default::default(),
     }
 }
 

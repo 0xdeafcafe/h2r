@@ -38,6 +38,9 @@ pub mod light_gather;
 /// The object lighting cache's records (`0x0003dc90`, `0x0003ddd0`).
 pub mod object_lighting;
 
+/// An object's two LOD fades by camera distance (`0x0004baf0`).
+pub mod object_fade;
+
 /// The engine's dynamic lights.
 pub mod light {
     use super::*;

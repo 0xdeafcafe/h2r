@@ -1602,6 +1602,14 @@ fn load_ready(
         }
     };
     if !key.current() { return Ok(()); }
+    // The alpha tests the sun's cascades draw the structure's parts with
+    // (native-shadows.md, "Cutout casters"), read only when there is a
+    // sun bake for them to shadow.
+    let sun_cutouts = if sun_bake.is_some() {
+        sun_cutouts(&mut map, &mut files, &mut decoder, &layer3.shaders, &world)
+    } else {
+        HashMap::new()
+    };
     let native: HashSet<u16> = out.programs.keys().copied().collect();
     let absent_opaque = out.absent_opaque;
     // A material whose template has no layer-3 pass draws nothing there in
@@ -1741,7 +1749,7 @@ fn load_ready(
             }
         }
         let mut gpu = GpuWorld::with_programs(&device, &queue, world, set);
-        gpu.attach_sun(&device, &queue);
+        gpu.attach_sun(&device, &queue, &sun_cutouts);
         gpu
     };
     let send = |stage| {
@@ -1952,6 +1960,43 @@ fn log_coverage<R: std::io::Read + std::io::Seek>(
 /// indices stay valid for the other passes and for live shader edits. Only
 /// a material drawn with both lighting modes needs an extra program slot.
 #[derive(Default)]
+/// The alpha test of each drawn BSP material that has one
+/// (`native_objects_glue::pass_cutout`, the structure's implementation),
+/// by material. A material whose test cannot be read is reported once and
+/// casts solid.
+fn sun_cutouts<R: std::io::Read + std::io::Seek>(
+    map: &mut Map<R>,
+    files: &mut assets::ResourceFiles,
+    decoder: &mut StageDecoder,
+    shaders: &[TagId],
+    world: &World,
+) -> HashMap<u16, Arc<native_render::sun_casters::Cutout>> {
+    let mut out = HashMap::new();
+    let mut lib = match tags::material::ShaderLibrary::read(map) {
+        Ok(lib) => lib,
+        Err(e) => {
+            logging::gap!((), "sun cascades: the shader tags do not read ({e}); the structure casts solid");
+            return out;
+        }
+    };
+    let mut images = StageImages::new();
+    for m in world.materials() {
+        let Some(&shader) = shaders.get(usize::from(m)).filter(|_| m != u16::MAX) else { continue };
+        match crate::native_objects_glue::pass_cutout(map, files, &mut lib, decoder, &mut images, shader, false) {
+            Ok(Some(cutout)) => {
+                out.insert(m, Arc::new(cutout));
+            }
+            Ok(None) => {}
+            Err(why) => logging::gap!(
+                (),
+                "sun cascades: BSP material {m}'s alpha test ({:#010x}): {why}; it casts solid",
+                shader.0
+            ),
+        }
+    }
+    out
+}
+
 struct Layer3Materials {
     shaders: Vec<TagId>,
     implementations: Vec<usize>,

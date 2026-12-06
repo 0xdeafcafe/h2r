@@ -113,7 +113,7 @@ flowchart LR
 
 | Part | What it does | Code |
 |---|---|---|
-| Casters | At a game view's open, every eligible root (`GuestRead::with_sim_objects`) whose sphere meets the frustum, or lies outside it with a shadow that reaches it, creatures excluded; the 32 with the largest projected radius (retail's row priority), at the lighting sample's own strength. A display frame poses a caster that is an instance of its view with the instance's blended nodes (`frame_scene::Blended::apply`) | `scene_extract::layout::nearby_casters`, `render_bridge::scene_step::game_record` |
+| Casters | At a game view's open, the first 32 roots (`GuestRead::with_sim_objects`) that pass retail's eligibility (`0x0003d7f0`) and whose sphere meets the frustum, or lies outside it with a shadow that reaches it, creatures excluded; ranked by the view's history to four, at the lighting sample's strength times the eligibility fade and the history's fade (see "Caster eligibility and ranking"). A display frame poses a caster that is an instance of its view with the instance's blended nodes (`frame_scene::Blended::apply`) | `scene_extract::layout::nearby_casters`, `render_bridge::scene_step::game_record` |
 | Stage | One per game view with a caster above retail's draw threshold, after the view's last layer-3 to 5 stage and before its first of layer 7 or above, where retail draws its object shadows (`frame_graph::contact::anchors`; the view's last opaque stage when it has no base layer); none when the map's caster models or world receivers are not offered (`sun_casters::models_for`, `world_for`), under Shadows Off, and under the Dynamic lighting, whose cascades carry the casters (`sun_world::caster_meshes`; two shadows on one ground would double it) | `native_render::frame_graph::shadows` |
 | Tiles | Each caster skinned on the CPU and drawn into its tile of one depth atlas along its lighting sample's direction; the frame's first stage plans every view's tiles, then skins and uploads only the casters whose tiles it redraws | `sun_tiles`, `sun_tiles_gpu::SunShadows`, `frame_graph::shadows` |
 | Receivers | The structure parts of the view's clusters and of the placements its layer items name that the tile reaches, at the scene's W-buffer depth; no object receives, the caster included | `frame_graph::shadows::receiver_parts`, `sun_casters::WorldReceivers::shadow_parts`, `SunShadows::prepare_receivers` |
@@ -136,7 +136,56 @@ With `A` the sphere's radius, that is the tile's depth `z` (0 at the sphere's li
 
 The caster walk includes the local biped independently of its first-person colour draw. The sphere sweeps along the lighting sample’s forward vector. The tile and its receiver use the opposite direction, towards the light, as in retail’s `c[41]` at `0x00048f85`.
 
-The design of the tiles is [vibey-lighting-sun.md](vibey-lighting-sun.md). The mask chain above (layers 10 and 11 with the filter) is not drawn by the one frame. Limits: retail's fades are not applied (the eligibility fade of `0x0003d7f0`, the ranked history's fade and the dead biped's), so a caster draws at its lighting sample's strength; the history's four-caster target is not applied either, only the cap of 32 by projected radius; creatures' ground shadows are not drawn. Tests: `a_view_with_casters_gets_the_shadow_stage_after_its_last_opaque_stage` (`frame_graph/shadows.rs`), `the_largest_projected_casters_are_kept_not_the_first_in_the_pool` (`nearby_casters.rs`), `a_shadow_falls_on_the_views_placements_as_well_as_its_clusters` (`sun_casters.rs`), `the_shadow_stage_runs_for_a_view_with_casters` (`tests/world_layers_gpu/frame_graph.rs`).
+The design of the tiles is [vibey-lighting-sun.md](vibey-lighting-sun.md). The mask chain above (layers 10 and 11 with the filter) is not drawn by the one frame. Limits: creatures' ground shadows are not drawn. Tests: `a_view_with_casters_gets_the_shadow_stage_after_its_last_opaque_stage` (`frame_graph/shadows.rs`), `a_shadow_falls_on_the_views_placements_as_well_as_its_clusters` (`sun_casters.rs`), `the_shadow_stage_runs_for_a_view_with_casters` (`tests/world_layers_gpu/frame_graph.rs`).
+
+### Caster eligibility and ranking
+
+`nearby_casters::extract` runs retail's gather (`0x00033400`) on Rust data: eligibility, a row per object, the ranked history, then the draw's threshold.
+
+```mermaid
+flowchart LR
+  O["root in the view"] --> E["eligibility 0x0003d7f0: verdict, fade"]
+  E --> G["row: fade, priority (first 32)"]
+  G --> H["history 0x0004a7c0 / 0x0004ac30: four, step 0.005"]
+  H --> D["draw 0x00032350: sample x fade x weight > 0.09"]
+```
+
+| Step | Retail | Code |
+|---|---|---|
+| Hidden | body `+6` bit 0 set: not eligible | `nearby_casters::eligibility` |
+| Policy | definition word `+0x18`: 0 admits body kinds 0 and 1 (bipeds, vehicles), 2 admits any, others none | `eligibility` |
+| Distance fade | the detail byte of `0x0004baf0` over 255 (`0x0045dbb4`); a byte of 0 is not eligible. The camera distance (`0x004b9da0`, in doubles) is scaled by `0x004b9dcc`; the byte is 255 under the force-full-LOD byte `0x004ba019` or body `+4` bit 19, 0 with no model; past the last LOD distance it falls over seven radii (`0x0045dda8`) to its floor of 0.095 (`0x0045df60`) | `engine::render::object_fade::fades`, `fade_byte` |
+| Dead biped | body kind 0 with `+0x10a` bit 2: `t = (tick - body+0xbc) * seconds-per-tick - 2.0` (`0x00510c54` `+8`, `+4`; `0x0045dc0c`), fade `1 - t` clamped to 1, in place of the distance fade; 0 or less (or NaN) is not eligible. The shadow holds two seconds after death and fades over one | `eligibility` |
+| Camouflage | a biped's unit `+0x2b0`, when already in `[0, 1]`, scales the fade by `1 - v`; a biped or vehicle then scales it by `1 - clamp(v)` again; the result must stay above 0 | `eligibility` |
+| Creature | body byte `+0xaa` 12 marks a creature, which takes `0x00032ce0`'s path; not drawn here | `Verdict::creature` |
+| Row | `+0xc` the fade, `+0x10` the priority `2 r * pixel / max(|depth row . c|, 0.1)` (`0x004b9ed0`, the projection's depth row); byte 0 the local owner (`0x0003e9c0`: the local player's first-person camera, root kind 0, body `+0x13c` its identity) | `projected_size`, `extract` |
+| History | per view (`0x005246f8 + 0x484 * view`): rows merge by object (`0x0004a7c0`), the four of highest priority rise by 0.005 a frame, the rest fall by it, a rate keeping its momentum (`0x0004ac30`, limit 4, step `0x3ba3d70a`); the render override's frozen flag (`0x00510c50` `+5`) skips the ranking | `Ranking`, `history::rank_and_fade` |
+| Draw | sample `+0x1c` times (fade times weight) above 0.09 (`0x0045df88`) | `extract` |
+
+The view's object list holds roots only, so the eligibility's inheritance from a parent never applies to these candidates. Row byte 3 (`keep`) is a stack byte retail never writes there; it is 0 here. The camera distance is retail's camera global, also under VR. Tests (`nearby_casters.rs`): `eligibility_follows_the_definitions_policy_and_the_hidden_bit`, `a_dead_bipeds_shadow_holds_two_seconds_then_fades_over_one`, `camouflage_scales_a_units_fade`, `a_rows_priority_is_its_projected_size`, `the_four_largest_rows_keep_their_shadow_and_the_rest_fade_out`, `the_smallest_of_five_casters_fades_out`; `the_detail_fade_falls_over_seven_radii_past_the_last_lod_distance` (`object_fade.rs`).
+
+### Cutout casters
+
+A caster whose material alpha-tests (grates, leaves, fences) casts its holes, in the object shadows' tiles and in the Dynamic cascades alike. `game_render::native_objects_glue::pass_cutout` reads the test, as the Live solver's `scene::mask` does:
+
+| Caster | Pass read | Code |
+|---|---|---|
+| Object | layer 10 at its first LOD that has one, the model implementation (1), as retail's mask draw selects it; none: solid | `native_objects_glue::caster_cutout` |
+| Structure part (cascades only) | layer 10, the structure's implementation (2); without a layer 10, the layer-1 base-depth pass (implementation 0) | `native_world_glue::sun_cutouts`, `GpuWorld::attach_sun` |
+
+The pass's render states give the test (`ALPHATESTENABLE`, `ALPHAFUNC`, `ALPHAREF`) on the first stage that samples a bitmap. Without a render-state test, a stage with `ALPHAKILL` kills a texel whose alpha is 0 (`shaders::psh::interp`), which is the test `GREATER` than 0 on that stage. The stage gives the alpha, its transform `c[18 + stage]`, addressing and filter.
+
+A material with no test, or `ALWAYS`, casts solid; one whose test cannot be read is logged once as a gap and casts solid. A pass with both a render-state test and `ALPHAKILL` takes the render-state test alone.
+
+`sun_casters::skin_cut` puts an alpha-tested material's triangles after the solid ones, one `CutoutRange` per cutout, with each vertex's texture coordinate. `SunMesh::with_cutouts` uploads the coordinates and takes each cutout's group (`sun_tiles_gpu::cut_group`, one per cutout and device, shared by every mesh). Each pass draws the solid indices with its depth pipeline and each cutout run with a pipeline whose fragment stage is `CUT_FRAGMENT_WGSL`'s `fs_cut`: it samples the alpha from a storage buffer (nearest or bilinear, the stage's addressing) and discards a fragment that fails the test.
+
+| Pass | Vertex stage | Solid | Cutout runs |
+|---|---|---|---|
+| Object-shadow tiles | `CUT_TILE_WGSL` | `0..solid` | `SunShadows::cut_pipeline` |
+| Cascades and local shadow faces, objects | `sun_world::CUT_DEPTH_WGSL` | `0..solid` | `SunDepth::mesh_cut`, the coordinates as a second buffer (`sun_world::caster_meshes`) |
+| Cascades and local shadow faces, structure | `sun_world::CUT_DEPTH_WGSL` | `SunGeometry::ranges` | `SunDepth::world_cut` over `SunGeometry::cutouts`, the coordinate read from `WorldVertex::uv` |
+
+Tests: `an_alpha_tested_materials_triangles_run_after_the_solid_ones` (`sun_casters.rs`), `a_cutouts_block_and_texels_are_laid_out_for_the_program`, `the_sun_program_validates` (`sun_tiles_gpu.rs`), `the_cascade_cutout_program_validates` (`sun_world.rs`), `a_cutout_casters_hole_lets_the_light_through` (`tests/world_layers_gpu/sun_tiles.rs`), `a_cutout_casters_hole_lets_the_light_through_in_the_cascades` (`tests/world_layers_gpu/sun_world.rs`).
 
 ### Shadow entries
 

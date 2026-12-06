@@ -1929,6 +1929,10 @@ struct CasterSet {
     by_definition: HashMap<u32, Arc<native_render::model::Model>>,
     /// Per render model, each variant's regions seen and its model.
     built: HashMap<TagId, Vec<(Vec<tags::object::RegionChoice>, Option<Arc<native_render::model::Model>>)>>,
+    /// Per render model, its materials' alpha tests ([`caster_cutouts`]).
+    cutouts: HashMap<TagId, Arc<Vec<Option<Arc<Cutout>>>>>,
+    /// Each definition's model's alpha tests.
+    cutouts_by_definition: HashMap<u32, Arc<Vec<Option<Arc<Cutout>>>>>,
 }
 
 impl CasterSet {
@@ -1946,6 +1950,11 @@ impl CasterSet {
                     Some(g) => Ok(g),
                     None => RenderModelGeometry::read_in(&mut o.map, mode, &mut o.raw, Some(&o.ctx.meta)),
                 };
+                if let Ok(g) = &geo
+                    && !self.cutouts.contains_key(&mode)
+                {
+                    self.cutouts.insert(mode, Arc::new(caster_cutouts(o, g)));
+                }
                 let built = geo.ok().and_then(|g| native_render::model_load::default_model(&g, resolved).ok());
                 let shared = built.map(|d| Arc::new(d.model));
                 seen.push((resolved.regions.clone(), shared.clone()));
@@ -1954,14 +1963,155 @@ impl CasterSet {
         };
         if let Some(m) = shared {
             self.by_definition.insert(definition.0, m);
+            if let Some(cutouts) = self.cutouts.get(&mode) {
+                self.cutouts_by_definition.insert(definition.0, Arc::clone(cutouts));
+            }
         }
     }
 
     fn finish(self) -> SunModels {
         static CASTERS: mem_watch::Counter = mem_watch::Counter::new("native.sun_caster_model_bytes");
         let bytes = sun_model_bytes(self.by_definition.values());
-        SunModels(self.by_definition, CASTERS.track(bytes))
+        SunModels(self.by_definition, CASTERS.track(bytes), self.cutouts_by_definition)
     }
+}
+
+use native_render::sun_casters::{AlphaCompare, Cutout, CutoutAddress};
+
+/// Each model-local material's alpha test in the object shadows' caster
+/// pass (docs/rewrites/native-render/lighting/native-shadows.md, "Cutout
+/// casters"): `None` where the material casts solid. A material whose test
+/// cannot be read is reported once and casts solid.
+fn caster_cutouts(o: &mut Opened, geo: &RenderModelGeometry) -> Vec<Option<Arc<Cutout>>> {
+    geo.materials
+        .iter()
+        .map(|m| match caster_cutout(o, m.shader.id) {
+            Ok(cutout) => cutout.map(Arc::new),
+            Err(why) => {
+                logging::gap!(
+                    (),
+                    "object shadows: material {:#010x}'s caster alpha test: {why}; it casts a solid shadow",
+                    m.shader.id.0
+                );
+                None
+            }
+        })
+        .collect()
+}
+
+/// The alpha test of `shader`'s object caster pass
+/// ([`pass_cutout`] with the model implementation).
+fn caster_cutout(o: &mut Opened, shader: TagId) -> Result<Option<Cutout>, String> {
+    pass_cutout(&mut o.map, &mut o.raw.0, &mut o.lib, &mut o.decoder, &mut o.images, shader, true)
+}
+
+/// The alpha test of `shader`'s shadow pass, as the sun's casters draw it
+/// (docs/rewrites/native-render/lighting/native-shadows.md, "Cutout
+/// casters"): its layer-10 pass at the first LOD that has one, the model
+/// implementation (1) for an object (`object`), as retail's mask draw
+/// selects it, the structure's (2) otherwise; a structure material with
+/// no layer 10 takes its layer-1 base-depth pass (implementation 0), which
+/// carries its cutout, as the Live solver's `scene::mask` does. The pass's
+/// render states give the test (`D3DRS_ALPHATESTENABLE`, `ALPHAFUNC`,
+/// `ALPHAREF`) on the first stage that samples a bitmap; without one, a
+/// stage with `ALPHAKILL` kills a texel whose alpha is 0, which is the
+/// test `Greater` than 0 on that stage. The stage gives the alpha, its
+/// coordinate transform (`c[18 + stage]`), addressing and filter. `None`:
+/// the pass does not test, or the material has no such pass.
+pub(crate) fn pass_cutout<R: std::io::Read + std::io::Seek>(
+    map: &mut map::Map<R>,
+    files: &mut assets::ResourceFiles,
+    lib: &mut tags::material::ShaderLibrary,
+    decoder: &mut StageDecoder,
+    images: &mut StageImages,
+    shader: TagId,
+    object: bool,
+) -> Result<Option<Cutout>, String> {
+    use gfx::state::CompareFunc;
+    use tags::material::{PassSelection, TextureSource};
+    if shader == TagId::NULL {
+        return Ok(None);
+    }
+    let instance = lib.shader(shader).map_err(|e| e.to_string())?;
+    let (layer, lod, implementation) = {
+        let template = lib.template(instance.template.id).map_err(|e| e.to_string())?.compiled().map_err(|e| e.to_string())?;
+        let first_lod = |layer| {
+            (0..template.lods.len()).find(|&lod| template.layer_passes(lod, layer).is_some_and(|passes| !passes.is_empty()))
+        };
+        match (first_lod(10), object) {
+            (Some(lod), true) => (10, lod, 1),
+            (Some(lod), false) => (10, lod, 2),
+            (None, true) => return Ok(None),
+            (None, false) => match first_lod(1) {
+                Some(lod) => (1, lod, 0),
+                None => return Ok(None),
+            },
+        }
+    };
+    let selected = lib
+        .selected_implementation(shader, PassSelection { lod, layer, pass: 0, implementation }, None, None)
+        .map_err(|e| e.to_string())?;
+    let imp = &selected.implementation;
+    let mut state = gfx::state::RenderState::default();
+    let table = gfx::xdk::RenderStateTable::for_build(gfx::xdk::HALO2_BUILD);
+    for s in &imp.render_states {
+        state.set_guest(&table, u32::from(s.state), s.value).map_err(|e| format!("render state {e:?}"))?;
+    }
+    let bitmap_at = |i: usize| match imp.textures.get(i).copied().flatten().map(|t| t.source) {
+        Some(TextureSource::Bitmap { bitmap, image, .. }) => Some((i, bitmap, image)),
+        _ => None,
+    };
+    let (compare, reference, (stage, bitmap, image)) = if state.alpha_test_enable && state.alpha_func != CompareFunc::Always {
+        let compare = match state.alpha_func {
+            CompareFunc::Never => AlphaCompare::Never,
+            CompareFunc::Less => AlphaCompare::Less,
+            CompareFunc::Equal => AlphaCompare::Equal,
+            CompareFunc::LessEqual => AlphaCompare::LessEqual,
+            CompareFunc::Greater => AlphaCompare::Greater,
+            CompareFunc::NotEqual => AlphaCompare::NotEqual,
+            CompareFunc::GreaterEqual => AlphaCompare::GreaterEqual,
+            CompareFunc::Always => AlphaCompare::Always,
+        };
+        let at = (0..imp.textures.len()).find_map(bitmap_at).ok_or("no stage samples a bitmap")?;
+        (compare, state.alpha_ref, at)
+    } else if let Some(at) = (0..imp.textures.len())
+        .filter(|&i| imp.stage_states.get(i).is_some_and(|s| s.alpha_kill != 0))
+        .find_map(bitmap_at)
+    {
+        (AlphaCompare::Greater, 0, at)
+    } else {
+        return Ok(None);
+    };
+    decoder.decode(map, files, images, bitmap, image, stage, true)?;
+    let picture = images.get(&decoder.stage_key((bitmap, image), stage)).cloned().ok_or("its image does not decode")?;
+    let mut transform = [1.0, 1.0, 0.0, 0.0];
+    if let Some(r) = imp.vertex_constants.iter().find(|r| usize::from(r.index) == 18 + stage) {
+        for (k, x) in transform.iter_mut().enumerate() {
+            if r.written & (1 << k) != 0 {
+                *x = r.value[k];
+            }
+        }
+    }
+    let sampler = imp.stage_states.get(stage).ok_or("no sampler state at its stage")?;
+    let border = (sampler.border_color >> 24) as u8;
+    let address = |a: u8| match a {
+        1 => Ok(CutoutAddress::Repeat),
+        2 => Ok(CutoutAddress::Mirror),
+        3 => Ok(CutoutAddress::Clamp),
+        4 => Ok(CutoutAddress::Border(border)),
+        5 => Ok(CutoutAddress::MirrorOnce),
+        other => Err(format!("addressing {other}")),
+    };
+    Ok(Some(Cutout {
+        width: picture.width,
+        height: picture.height,
+        alpha: picture.rgba.chunks_exact(4).map(|t| t[3]).collect(),
+        transform,
+        address: [address(sampler.address_u)?, address(sampler.address_v)?],
+        linear: sampler.mag_filter != 1,
+        compare,
+        reference,
+    }))
 }
 
 /// The CPU bytes of the distinct models in `models` (definitions of one
@@ -1979,11 +2129,19 @@ fn sun_model_bytes<'a>(models: impl Iterator<Item = &'a Arc<native_render::model
 
 /// The models [`CasterSet`] built, by object definition datum, and their
 /// bytes on the `native.sun_caster_model_bytes` probe.
-struct SunModels(HashMap<u32, Arc<native_render::model::Model>>, #[allow(dead_code)] mem_watch::Gauge);
+struct SunModels(
+    HashMap<u32, Arc<native_render::model::Model>>,
+    #[allow(dead_code)] mem_watch::Gauge,
+    HashMap<u32, Arc<Vec<Option<Arc<Cutout>>>>>,
+);
 
 impl native_render::sun_casters::CasterModels for SunModels {
     fn model(&self, definition: u32) -> Option<&native_render::model::Model> {
         self.0.get(&definition).map(|m| &**m)
+    }
+
+    fn cutouts(&self, definition: u32) -> &[Option<Arc<Cutout>>] {
+        self.2.get(&definition).map_or(&[], |c| c.as_slice())
     }
 }
 

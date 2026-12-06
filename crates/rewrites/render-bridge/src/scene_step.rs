@@ -105,6 +105,9 @@ struct Step {
     /// The structure's portal graph for the Rust visibility, decoded once.
     visibility: scene_extract::visibility::GraphCache,
     visibility_lens: VisibilityLens,
+    /// Each game view's object-shadow history across frames: the casters'
+    /// ranking and fades (`scene_extract::layout::nearby_casters`).
+    caster_ranks: scene_extract::layout::nearby_casters::Ranking,
     /// The head-look offset the glue published; `None` draws the game's
     /// own cameras.
     head: Option<HeadLook>,
@@ -517,7 +520,12 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
             .expect("one_frame: game view fog");
         // The headset's casters are tested against the cover, which holds
         // both eyes' frusta; flat play keeps the retail camera's.
-        let casters = scene_extract::layout::nearby_casters::extract(&m, &caster_camera(cover, gather_camera, camera));
+        let casters = scene_extract::layout::nearby_casters::extract(
+            &m,
+            &caster_camera(cover, gather_camera, camera),
+            &mut step.caster_ranks,
+            usize::from(key.view),
+        );
         step.builder.add_nearby_casters(casters).expect("one_frame: nearby shadow casters");
         step.builder.set_clusters(visible.clusters.iter().copied()).expect("one_frame: game view clusters");
         step.builder.set_cluster_gather(frame_scene::scene::ClusterGather {

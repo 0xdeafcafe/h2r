@@ -396,6 +396,7 @@ mod object_shadows {
             positions: vec![[2.0, -2.0, -1.0], [6.0, -2.0, -1.0], [6.0, 2.0, -1.0], [2.0, 2.0, -1.0]],
             normals: vec![[0.0, 0.0, 1.0]; 4],
             indices: vec![0, 1, 2, 0, 2, 3],
+            ..Default::default()
         }
     }
 
