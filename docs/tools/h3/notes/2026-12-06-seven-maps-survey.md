@@ -7,6 +7,10 @@ Reproduce (both read `disc/halo3.iso`, no writes):
 - `python3 -I scripts/h3-sandbox-inventory.py disc/halo3.iso > inv.tsv` (weapons, equipment, vehicles, bipeds with placements).
 - `python3 -I scripts/h3-map-census.py disc/halo3.iso > census.json` (tag groups, scenario placement blocks and palettes, structure BSP block counts, every render method with its picks). Coverage is the picks checked against `h3convert::shader::{STANDARD, TERRAIN, HALOGRAM, FOLIAGE}`, `decals::DECAL` and `water::ACCEPTED` as of the base commit.
 
+## Status
+
+Items 1, 2, 4 and 5 below are fixed (`CONVERTER` 64): the seven level tomls and their `base`s, the water options (`bankalpha=paint`, `watercolor=pure`; [water evidence](2026-12-06-water-shader-evidence.md), "Options of the other maps"), the sandbox rows for `jammer_equipment`, `regenerator_equipment` and `cov_defender`, and teams 2 to 7 on spawns (`scenario::h2_team`). Item 3 (shaders) and 6 (lighting probes) remain. Nothing has been imported or run.
+
 ## Blocking, ranked
 
 | # | Item | Maps | Fix |
