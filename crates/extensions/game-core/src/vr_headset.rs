@@ -4,8 +4,10 @@
 //! `ANDROID_HOME` or Homebrew put it: [`adb_path`]); each headset that turns up in state `device` (plugged in, or
 //! there at boot) is an attach, and the `vr.on_headset` setting decides
 //! what it does ([`decide`]): Ask opens the "Switch to VR?" dialog, Always
-//! switches with no question, Never does nothing. With no `adb` found the
-//! thread logs where it looked, once, and ends.
+//! switches with no question, Never does nothing. With no `adb` found (asked
+//! each poll) a Mac looks for Meta headsets in the USB registry instead
+//! ([`parse_ioreg`]); elsewhere the thread logs where it looked, once, and
+//! ends.
 //!
 //! The dialog is the lab takeover's kind (`crate::lab_takeover`): a Large
 //! dialog of ours over whatever is open, menus or gameplay, holding the
@@ -59,6 +61,8 @@ const CLASS: &str = "vr-headset-dialog";
 const IDS: ui_kit::ids::Family = ui_kit::ids::family("vr headset");
 const TITLE: &str = "VR HEADSET";
 const BODY: &str = "Headset detected. Switch to VR?";
+/// The body when no adb is installed: the switch cannot start the Quest app.
+const BODY_NO_ADB: &str = "Headset detected. Switch to VR? Then open h2 in the headset.";
 const TITLE_ID: u32 = 0;
 const BODY_ID: u32 = 1;
 const FOOTER_ID: u32 = 2;
@@ -168,6 +172,7 @@ pub fn parse_devices(text: &str) -> Vec<Device> {
             Some(Device {
                 serial: serial.into(),
                 state: state.into(),
+                adb: true,
             })
         })
         .collect()
@@ -184,12 +189,92 @@ pub fn attaches(before: &[Device], now: &[Device]) -> Vec<String> {
         .collect()
 }
 
+/// Meta's (Oculus) USB vendor id, as `ioreg` prints it: 0x2833.
+const META_VENDOR: u64 = 10291;
+
+/// The Meta headsets of `ioreg -p IOUSB -l -w0`: each device block holds
+/// `"idVendor" = 10291`. Serial from `"USB Serial Number"`, else
+/// `"kUSBSerialNumberString"`, else `usb-<locationID>`. All in state
+/// `device`, with `adb` false.
+pub fn parse_ioreg(text: &str) -> Vec<Device> {
+    fn value<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+        // A property line hangs under the tree's `|` bars.
+        let line = line.trim_start_matches(|c: char| c == '|' || c.is_whitespace());
+        let rest = line.strip_prefix(key)?.trim_start().strip_prefix('=')?;
+        Some(rest.trim())
+    }
+    fn number(line: &str, key: &str) -> Option<u64> {
+        value(line, key)?.parse().ok()
+    }
+    fn string(line: &str, key: &str) -> Option<String> {
+        let s = value(line, key)?.strip_prefix('"')?.strip_suffix('"')?;
+        (!s.is_empty()).then(|| s.to_owned())
+    }
+    // One block per `+-o` line; its properties follow until the next.
+    let mut blocks: Vec<Vec<&str>> = Vec::new();
+    for line in text.lines() {
+        if line.contains("+-o ") {
+            blocks.push(Vec::new());
+        } else if let Some(b) = blocks.last_mut() {
+            b.push(line);
+        }
+    }
+    blocks
+        .iter()
+        .filter(|b| b.iter().any(|l| number(l, "\"idVendor\"") == Some(META_VENDOR)))
+        .map(|b| {
+            let find = |key: &str| b.iter().find_map(|l| string(l, key));
+            let serial = find("\"USB Serial Number\"")
+                .or_else(|| find("\"kUSBSerialNumberString\""))
+                .or_else(|| {
+                    b.iter()
+                        .find_map(|l| number(l, "\"locationID\""))
+                        .map(|id| format!("usb-{id}"))
+                })
+                .unwrap_or_else(|| "usb".into());
+            Device {
+                serial,
+                state: "device".into(),
+                adb: false,
+            }
+        })
+        .collect()
+}
+
+/// Meta headsets on USB through macOS's registry.
+#[cfg(target_os = "macos")]
+fn usb_headsets() -> Vec<Device> {
+    Command::new("/usr/sbin/ioreg")
+        .args(["-p", "IOUSB", "-l", "-w0"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| parse_ioreg(&String::from_utf8_lossy(&o.stdout)))
+        .unwrap_or_default()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn usb_headsets() -> Vec<Device> {
+    Vec::new()
+}
+
+/// Whether headsets are looked for without adb (the USB registry).
+const USB_FALLBACK: bool = cfg!(target_os = "macos");
+
+/// The dialog's body for a headset adb saw or not.
+pub fn body(adb: bool) -> &'static str {
+    if adb { BODY } else { BODY_NO_ADB }
+}
+
 /// The VR crate's side: whether the headset service is open, and the
-/// switch for a headset's serial (its outcome as one line, or why not).
+/// switch for a headset's serial (its outcome as one line, or why not);
+/// the flag is whether adb saw the headset.
 #[derive(Clone, Copy)]
 pub struct Vr {
     pub on: fn() -> bool,
-    pub switch: fn(&str) -> Result<String, String>,
+    pub switch: fn(&str, bool) -> Result<String, String>,
 }
 
 static VR: OnceLock<Vr> = OnceLock::new();
@@ -210,6 +295,7 @@ enum Screen {
 
 struct Question {
     serial: String,
+    adb: bool,
     screen: Screen,
     answered: bool,
     answer: Option<Choice>,
@@ -279,6 +365,12 @@ impl Offer {
 
     /// A headset ready on adb: the setting's action, taken.
     fn attach(self: &Arc<Self>, serial: &str) -> Action {
+        self.attach_via(serial, true)
+    }
+
+    /// [`Self::attach`] for a headset adb saw (`adb`) or only the USB
+    /// registry did.
+    fn attach_via(self: &Arc<Self>, serial: &str, adb: bool) -> Action {
         let on = OnHeadset::of(&self.store);
         let vr_on = VR.get().is_some_and(|vr| (vr.on)());
         let mut state = self.state();
@@ -291,8 +383,10 @@ impl Offer {
         match action {
             Action::Ask => {
                 logging::info!(target: "vr_headset", "headset {serial} attached: asking");
+                self.texts.set(BODY_ID, body(adb));
                 state.question = Some(Question {
                     serial: serial.into(),
+                    adb,
                     screen: Screen::Queued,
                     answered: false,
                     answer: None,
@@ -302,7 +396,7 @@ impl Offer {
             Action::Switch => {
                 drop(state);
                 logging::info!(target: "vr_headset", "headset {serial} attached: switching (vr.on_headset always)");
-                self.switch(serial.into());
+                self.switch(serial.into(), adb);
             }
             Action::Ignore => {}
         }
@@ -312,14 +406,14 @@ impl Offer {
     /// The pending question answered (a row's press, B, or the agent's
     /// `vr.headset.answer`). False when no question waits.
     fn answer(self: &Arc<Self>, choice: Option<Choice>) -> bool {
-        let serial = {
+        let (serial, adb) = {
             let mut state = self.state();
             let Some(q) = state.question.as_mut().filter(|q| !q.answered) else {
                 return false;
             };
             q.answered = true;
             q.answer = choice;
-            q.serial.clone()
+            (q.serial.clone(), q.adb)
         };
         let (set, switch) = answer_effect(choice);
         if let Some(on) = set
@@ -331,20 +425,20 @@ impl Offer {
         }
         logging::info!(target: "vr_headset", "headset {serial}: {choice:?}");
         if switch {
-            self.switch(serial);
+            self.switch(serial, adb);
         }
         true
     }
 
     /// Switches to VR for `serial` off the game's thread (adb takes its
     /// time), and records the outcome.
-    fn switch(self: &Arc<Self>, serial: String) {
+    fn switch(self: &Arc<Self>, serial: String, adb: bool) {
         let offer = Arc::clone(self);
         let spawned = std::thread::Builder::new()
             .name("vr-headset-switch".into())
             .spawn(move || {
                 let result = match VR.get() {
-                    Some(vr) => (vr.switch)(&serial),
+                    Some(vr) => (vr.switch)(&serial, adb),
                     None => Err("this game has no VR (head look is off)".into()),
                 };
                 let line = match &result {
@@ -573,32 +667,42 @@ fn watch(offer: Arc<Offer>) {
         .name("vr-headset-watch".into())
         .spawn(move || {
             let mut before = Vec::new();
+            let mut said = false;
             loop {
-                let out = adb_command()
-                    .arg("devices")
-                    .stdin(Stdio::null())
-                    .stderr(Stdio::null())
-                    .output();
-                let now = match out {
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                        logging::info!(target: "vr_headset", "no adb on the PATH, in ANDROID_HOME, ~/Library/Android/sdk/platform-tools, /opt/homebrew/bin or /usr/local/bin: a plugged-in headset is not noticed (brew install android-platform-tools)");
-                        watcher.state().watching = false;
-                        return;
+                // Checked each poll: installing adb mid-run switches over.
+                let now = if adb_path().is_some() {
+                    let out = adb_command()
+                        .arg("devices")
+                        .stdin(Stdio::null())
+                        .stderr(Stdio::null())
+                        .output();
+                    match out {
+                        Ok(out) if out.status.success() => {
+                            parse_devices(&String::from_utf8_lossy(&out.stdout))
+                        }
+                        // A stuck or restarting adb server: try again later.
+                        _ => {
+                            std::thread::sleep(POLL);
+                            continue;
+                        }
                     }
-                    Ok(out) if out.status.success() => {
-                        parse_devices(&String::from_utf8_lossy(&out.stdout))
+                } else if USB_FALLBACK {
+                    if !said {
+                        said = true;
+                        logging::info!(target: "vr_headset", "no adb found: watching the USB registry for a headset (the switch opens the service on the LAN)");
                     }
-                    // A stuck or restarting adb server: try again later.
-                    _ => {
-                        std::thread::sleep(POLL);
-                        continue;
-                    }
+                    usb_headsets()
+                } else {
+                    logging::info!(target: "vr_headset", "no adb on the PATH, in ANDROID_HOME, ~/Library/Android/sdk/platform-tools, /opt/homebrew/bin or /usr/local/bin: a plugged-in headset is not noticed (brew install android-platform-tools)");
+                    watcher.state().watching = false;
+                    return;
                 };
                 let new = attaches(&before, &now);
                 watcher.state().devices = now.clone();
-                before = now;
+                before = now.clone();
                 for serial in new {
-                    watcher.attach(&serial);
+                    let adb = now.iter().any(|d| d.serial == serial && d.adb);
+                    watcher.attach_via(&serial, adb);
                 }
                 std::thread::sleep(POLL);
             }
@@ -630,7 +734,7 @@ fn add_methods(agent: &agent::Agent, offer: &Arc<Offer>) {
         if serial.trim().is_empty() {
             return Err(RpcError::new(code::INVALID_PARAMS, "expected a serial"));
         }
-        Ok(json!(o.attach(serial.trim())))
+        Ok(json!(o.attach_via(serial.trim(), adb_path().is_some())))
     });
 }
 
