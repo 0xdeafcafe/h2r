@@ -12,7 +12,9 @@ use crate::theme::{self, Fonts};
 /// A log row's height, the time column's width and the glyph column's, points.
 const ROW: f32 = 22.0;
 const TIME: f32 = 44.0;
-const GLYPH: f32 = 16.0;
+/// The glyph column and the text column, from the row's left edge.
+const GLYPH_AT: f32 = 52.0;
+const TEXT_AT: f32 = 72.0;
 
 #[derive(Default)]
 pub(super) struct Stream {
@@ -165,8 +167,8 @@ impl Stream {
                     };
                     let colour = if lit { theme::ACCENT } else { tone };
                     // A row is 22 pt: the time since the job began (44 pt, right
-                    // aligned), a 16 pt glyph in the stream's tone, then the text,
-                    // fitted, whole on hover.
+                    // aligned), the glyph at 52, then the text at 72, fitted,
+                    // whole on hover.
                     let secs = line["at"].as_u64().unwrap_or(started).saturating_sub(started) / 1000;
                     let time = format!("{}:{:02}", secs / 60, secs % 60);
                     let text = line["text"].as_str().unwrap_or_default();
@@ -175,7 +177,7 @@ impl Stream {
                     ui.dummy([width, ROW]);
                     let hovered = ui.is_item_hovered();
                     let y = origin[1] + (ROW - ui.text_line_height()) * 0.5;
-                    let shown = crate::ui::controls::fit_text(ui, text, (width - TIME - GLYPH - 8.0).max(0.0));
+                    let shown = crate::ui::controls::fit_text(ui, text, (width - TEXT_AT).max(0.0));
                     let dl = ui.get_window_draw_list();
                     if lit {
                         dl.add_rect(origin, [origin[0] + width, origin[1] + ROW], [colour[0], colour[1], colour[2], 0.12])
@@ -183,8 +185,8 @@ impl Stream {
                             .build();
                     }
                     dl.add_text([origin[0] + TIME - ui.calc_text_size(&time)[0], y], theme::FAINT, &time);
-                    dl.add_text([origin[0] + TIME + 6.0, y], colour, glyph);
-                    dl.add_text([origin[0] + TIME + GLYPH + 8.0, y], colour, &shown);
+                    dl.add_text([origin[0] + GLYPH_AT, y], colour, glyph);
+                    dl.add_text([origin[0] + TEXT_AT, y], colour, &shown);
                     if hovered && shown != text {
                         ui.set_item_tooltip(text);
                     }
@@ -193,5 +195,64 @@ impl Stream {
                     }
                 }
             });
+    }
+}
+
+/// Replace each absolute path in `text` with its file name: the log reads
+/// `mappack.iso`, not the whole path; the tooltip keeps the whole.
+pub(crate) fn short_paths(text: &str) -> String {
+    text.split(' ')
+        .map(|word| {
+            let opens = ['(', '[', '"', '\''];
+            let ends = [')', ']', '"', '\'', ',', ';', '.'];
+            let body = word.trim_start_matches(opens);
+            let lead = &word[..word.len() - body.len()];
+            let core = body.trim_end_matches(ends);
+            let tail = &body[core.len()..];
+            if core.starts_with('/') && core.matches('/').count() >= 2 {
+                let name = core.rsplit('/').find(|p| !p.is_empty()).unwrap_or(core);
+                format!("{lead}{name}{tail}")
+            } else {
+                word.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// One row of the app log: the time right-aligned in 44 pt (code font,
+/// `FAINT`), the glyph at 52, the text at 72, paths as file names and the
+/// whole line as the tooltip when it was cut or shortened.
+pub(crate) fn app_row(ui: &Ui, fonts: &Fonts, at: f64, tone: [f32; 4], glyph: &str, text: &str) {
+    let width = ui.content_region_avail()[0].max(1.0);
+    let origin = ui.cursor_screen_pos();
+    ui.dummy([width, ROW]);
+    let hovered = ui.is_item_hovered();
+    let short = short_paths(text);
+    let shown = crate::ui::controls::fit_text(ui, &short, (width - TEXT_AT).max(0.0));
+    let time = format!("{at:.2}");
+    let dl = ui.get_window_draw_list();
+    let y = origin[1] + (ROW - ui.text_line_height()) * 0.5;
+    {
+        let _code = ui.push_font(fonts.code);
+        dl.add_text([origin[0] + TIME - ui.calc_text_size(&time)[0], y], theme::FAINT, &time);
+    }
+    dl.add_text([origin[0] + GLYPH_AT, y], tone, glyph);
+    let ink = if tone == theme::ERROR { theme::ERROR } else { theme::TEXT };
+    dl.add_text([origin[0] + TEXT_AT, y], ink, &shown);
+    if hovered && shown != text {
+        ui.set_item_tooltip(text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short_paths;
+
+    #[test]
+    fn paths_read_as_file_names() {
+        assert_eq!(short_paths("opened /a/b/mappack.iso (9 maps)"), "opened mappack.iso (9 maps)");
+        assert_eq!(short_paths("log: (/a/b/play.log)"), "log: (play.log)");
+        assert_eq!(short_paths("x/y stays, so does /z"), "x/y stays, so does /z");
     }
 }

@@ -632,7 +632,7 @@ impl App {
                 {
                     State::Ready
                 } else {
-                    State::empty("No patches yet. An edit made with a package chosen is written here.")
+                    State::empty("No patches yet. Edits you make in a package are listed here.")
                 }
             }
             P::Log => {
@@ -644,7 +644,7 @@ impl App {
             }
             P::Problems => {
                 if !self.problems.checked {
-                    State::empty_with("Not checked yet: Check reads every source", Fix::CheckProblems)
+                    State::empty_with("Not checked yet: Check every package and map for problems.", Fix::CheckProblems)
                 } else if self.problems.rows.is_empty() {
                     State::empty("No problems found")
                 } else {

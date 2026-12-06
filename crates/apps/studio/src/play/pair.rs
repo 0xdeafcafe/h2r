@@ -18,7 +18,7 @@ use agent_proto::Endpoint;
 use agent_proto::discover::{self, Found, MapMatch};
 use serde_json::Value;
 
-use super::{LinkState, LinkView, launch};
+use super::{LinkState, LinkTone, LinkView, launch};
 
 /// How often the finder looks again.
 pub const SCAN_EVERY: Duration = Duration::from_secs(1);
@@ -171,6 +171,9 @@ pub(crate) fn map_match(app: &crate::App, game: Option<&str>) -> MapMatch {
 pub struct Notice {
     /// For the game link pill.
     pub short: String,
+    /// The pill's tone: green for the open map's game, amber for another
+    /// map's, grey when the map is not known.
+    pub tone: LinkTone,
     /// The relationship between the game's map and the editor's.
     pub text: String,
     /// The one running game's socket; `None` with several games.
@@ -195,11 +198,14 @@ pub fn notice(games: &[&Found], app: &crate::App) -> Option<Notice> {
                 ),
                 MapMatch::Unknown => format!("Halo 2 is running ({shown})."),
             };
+            let (short, tone) = match (m, map) {
+                (MapMatch::Different, Some(map)) => (format!("Game on {map}"), LinkTone::Warn),
+                (MapMatch::Same, _) => ("Game running".to_owned(), LinkTone::Live),
+                _ => ("Game running".to_owned(), LinkTone::Idle),
+            };
             Some(Notice {
-                short: map.map_or_else(
-                    || "Halo 2 is running".into(),
-                    |map| format!("Halo 2 is running {map}"),
-                ),
+                short,
+                tone,
                 text,
                 socket: Some(g.path.clone()),
                 map: map.map(str::to_owned),
@@ -207,7 +213,8 @@ pub fn notice(games: &[&Found], app: &crate::App) -> Option<Notice> {
             })
         }
         many => Some(Notice {
-            short: format!("{} games are running", many.len()),
+            short: format!("{} games running", many.len()),
+            tone: LinkTone::Idle,
             text: format!("{} Halo 2 games are running.", many.len()),
             socket: None,
             map: None,

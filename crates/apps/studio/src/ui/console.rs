@@ -7,6 +7,7 @@ mod chat;
 mod completion;
 mod form;
 mod log;
+pub(super) use log::{app_row, short_paths};
 mod terminal;
 
 use std::sync::LazyLock;

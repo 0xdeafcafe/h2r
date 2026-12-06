@@ -18,7 +18,7 @@
 use std::cell::Cell;
 
 use dear_imgui_rs::{
-    Condition, Key, MouseButton, StyleColor, StyleVar, TableColumnFlags, TableColumnWidth, Ui, Window,
+    Condition, Key, MouseButton, StyleColor, StyleVar, TableColumnFlags, Ui, Window,
     WindowFlags,
 };
 
@@ -45,7 +45,7 @@ pub(crate) mod stage_lens;
 /// between panes (docs/apps/studio/frame.md).
 const PANE_GAP: f32 = 1.0;
 /// The pitch of a head row, points.
-const HEAD_ROW: f32 = 28.0;
+const HEAD_ROW: f32 = 32.0;
 /// The divider's hit width, centred on the gap.
 const DIVIDER_W: f32 = 7.0;
 
@@ -219,12 +219,15 @@ fn tag_form(link: &frame::Link) -> bool {
         && (link.lens == "fields" || (link.lens == "primary" && NodeType::of(&link.address) == NodeType::TAG))
 }
 
-/// A tag's sheet whose bring row is closed heads with one row: the lens
-/// tabs, with New from this and Bring into at their right.
-fn one_line_head(app: &App, link: &frame::Link) -> bool {
-    tag_form(link)
-        && !matches!(&link.address, Address::Tag { key, .. } if app.patch_state.bring.as_ref()
-            .is_some_and(|b| b.tag == ::workspace::edits::key_text(key)))
+/// A tag (not a level's scenario) heads with one head in every lens: the
+/// name and where it lives with the asks at the right, then the lens tabs.
+fn tag_head(link: &frame::Link) -> bool {
+    matches!(&link.address, Address::Tag { key, .. } if key.group.0 != *b"scnr")
+}
+
+/// A level's scenario heads with its name row alone.
+fn scenario_head(link: &frame::Link) -> bool {
+    matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"scnr")
 }
 
 /// The bring row of this link's tag is open.
@@ -567,11 +570,10 @@ impl Studio {
         }
         let head_lines = match &bench {
             Bench::Empty => 0.0,
-            Bench::Link(l) if one_line_head(app, l) => 1.0,
-            Bench::Link(l) if tag_form(l) => 2.0,
-            Bench::Link(l) if matches!(&l.address, Address::Tag { key, .. } if key.group.0 != *b"scnr") => {
-                if bring_open(app, l) { 4.0 } else { 2.0 }
-            }
+            Bench::Link(l) if tag_head(l) => if bring_open(app, l) { 3.0 } else { 2.0 },
+            // The level's name row carries its view picker at the right.
+            Bench::Level => 1.0,
+            Bench::Link(l) if scenario_head(l) => 1.0,
             // Wide enough, the view picker shares the name row (item 9).
             _ if r.size[0] > 640.0 => 2.0,
             _ => 3.0,
@@ -581,7 +583,13 @@ impl Studio {
             return;
         }
         let line = ui.frame_height_with_spacing().max(HEAD_ROW);
-        let head_h = head_lines * line + 8.0;
+        // A tag's head is its rows and the hairline; the others keep a margin.
+        let tight = match &bench {
+            Bench::Link(l) => tag_head(l) || scenario_head(l),
+            Bench::Level => true,
+            _ => false,
+        };
+        let head_h = head_lines * line + if tight { 0.0 } else { 8.0 };
         let (head, body) = r.cut_top(head_h);
         let window = pinned(ui.window("##bench-head"), head, WindowFlags::NO_SCROLLBAR);
         window.build(|| {
@@ -600,32 +608,41 @@ impl Studio {
             Bench::Empty => {}
             Bench::Level => {
                 let map = crate::app::places::here_map(app).unwrap_or_default();
-                {
-                    let _title = ui.push_font(self.fonts.bold);
-                    controls::readout(ui, &map, Some(theme::TEXT));
-                }
-                ui.same_line();
-                controls::readout(ui, "Level \u{b7} placements, cinematics, scripts", None);
-                // The view picker sits at the right of the name row (item 16).
-                let width = views_width(ui, &LEVEL_LENSES);
-                let at = ui.content_region_avail()[0] - width;
-                if at > 8.0 {
-                    ui.same_line_with_pos(ui.cursor_pos()[0] + at);
-                    if let Some(i) = inspector_views(ui, &LEVEL_LENSES, "level-lens", self.level_lens) {
-                        self.level_lens = i;
-                    }
-                    scope_readout(ui, &format!("Edits go to {} \u{b7} this level only", app.write_target_name()), false);
-                } else {
-                    scope_readout(ui, &format!("Edits go to {} \u{b7} this level only", app.write_target_name()), false);
-                    if let Some(i) = inspector_views(ui, &LEVEL_LENSES, "level-lens", self.level_lens) {
-                        self.level_lens = i;
-                    }
+                if let Some(i) = self.name_row(
+                    ui,
+                    &map,
+                    "Level \u{b7} placements, cinematics, scripts",
+                    &LEVEL_LENSES,
+                    "level-lens",
+                    self.level_lens,
+                ) {
+                    self.level_lens = i;
                 }
             }
             Bench::Link(l) => {
                 if matches!(&l.address, Address::Other { kind, .. } if kind == "text") {
                     let _title = ui.push_font(self.fonts.title);
                     ui.text("Text");
+                    return;
+                }
+                if let Address::Tag { key, .. } = &l.address
+                    && key.group.0 != *b"scnr"
+                {
+                    self.tag_head_rows(ui, app, l);
+                    return;
+                }
+                if scenario_head(l) {
+                    let here = app.loaded_map().map(str::to_owned);
+                    let name = frame::display_name(&l.address, here.as_deref());
+                    let lenses = lenses(&l.address);
+                    let labels: Vec<&str> = lenses.iter().map(|(_, label)| *label).collect();
+                    let on = lenses.iter().position(|(id, _)| l.lens == *id).unwrap_or(0);
+                    if let Some(i) = self.name_row(ui, &name, "Scenario", &labels, "lens", on)
+                        && let Some(c) = app.frame.chain.cursor
+                        && let Some(link) = app.frame.chain.links.get_mut(c)
+                    {
+                        link.lens = lenses[i].0.to_owned();
+                    }
                     return;
                 }
                 let index = app.index().ok();
@@ -747,6 +764,107 @@ impl Studio {
         }
     }
 
+    /// One head row: the name (semibold), a `FAINT` note, and the view
+    /// picker right-aligned on the same row (tabs when they fit, else a
+    /// menu named for the current view).
+    fn name_row(&self, ui: &Ui, name: &str, note: &str, labels: &[&str], id: &str, on: usize) -> Option<usize> {
+        let (x0, y0) = (ui.cursor_pos()[0], ui.cursor_pos()[1]);
+        let width = ui.content_region_avail()[0];
+        let gap = 12.0;
+        let centred = ((HEAD_ROW - ui.frame_height()) * 0.5).round();
+        let tabs = views_width(ui, labels);
+        let menu = controls::menu_width(ui, labels.get(on).copied().unwrap_or(""));
+        let name_w = {
+            let _title = ui.push_font(self.fonts.bold);
+            ui.calc_text_size(name)[0]
+        };
+        let fits = labels.len() < 2 || name_w + gap + tabs <= width;
+        let views = if labels.len() < 2 { 0.0 } else if fits { tabs } else { menu };
+        ui.set_cursor_pos([x0, y0 + centred]);
+        {
+            let _title = ui.push_font(self.fonts.bold);
+            let shown = controls::fit_text(ui, name, (width - views - gap).max(0.0));
+            controls::readout(ui, &shown, Some(theme::TEXT));
+            if shown != name {
+                ui.set_item_tooltip(name);
+            }
+        }
+        let used = ui.item_rect_size()[0];
+        let room = width - used - views - 2.0 * gap;
+        if room > 40.0 {
+            ui.same_line_with_spacing(0.0, gap);
+            let fitted = controls::fit_text(ui, note, room);
+            controls::readout(ui, &fitted, Some(theme::FAINT));
+        }
+        if labels.len() < 2 {
+            return None;
+        }
+        ui.set_cursor_pos([x0 + width - views, y0 + centred]);
+        inspector_views(ui, labels, id, on)
+    }
+
+    /// The tag head, the same in every lens: row A is the name (16 pt
+    /// semibold), `<Kind> · <path>` in `FAINT` and, at the right, New from
+    /// this and Bring into; row B is the lens tabs (the bring row, when
+    /// open, sits between). What edits do is the body's first row.
+    fn tag_head_rows(&mut self, ui: &Ui, app: &mut App, l: &frame::Link) {
+        let Address::Tag { key, .. } = &l.address else { return };
+        let here = app.loaded_map().map(str::to_owned);
+        let name = frame::display_name(&l.address, here.as_deref());
+        let tag = ::workspace::edits::key_text(key);
+        let open = bring_open(app, l);
+        let asks = if open { 0.0 } else { bring_width(ui) };
+        let width = ui.content_region_avail()[0];
+        let pad = 8.0;
+        // Row A.
+        let (x0, y0) = (ui.cursor_pos()[0], ui.cursor_pos()[1]);
+        let name_room = (width - asks - pad).max(0.0);
+        let shown = {
+            let _title = ui.push_font(self.fonts.title);
+            ui.set_cursor_pos([x0, y0 + ((HEAD_ROW - ui.text_line_height()) * 0.5).round()]);
+            let shown = controls::fit_text(ui, &name, name_room);
+            ui.text_colored(theme::TEXT, &shown);
+            shown
+        };
+        if shown != name {
+            ui.set_item_tooltip(&name);
+        }
+        let kind = NodeType::of(&l.address).name;
+        let path = key.path.replace('\\', "/");
+        let caption = format!("{kind} \u{b7} {path}");
+        let used = ui.item_rect_size()[0];
+        let room = width - used - asks - 2.0 * pad;
+        if room > 40.0 {
+            ui.same_line_with_spacing(0.0, pad);
+            let _caption = ui.push_font(self.fonts.caption);
+            let fitted = controls::fit_text(ui, &caption, room);
+            ui.align_text_to_frame_padding();
+            ui.text_colored(theme::FAINT, &fitted);
+            if fitted != caption {
+                ui.set_item_tooltip(&caption);
+            }
+        }
+        let centred = ((HEAD_ROW - ui.frame_height()) * 0.5).round();
+        if open {
+            ui.set_cursor_pos([x0, y0 + HEAD_ROW + centred]);
+            super::bring::strip(ui, app, &tag);
+        } else {
+            ui.set_cursor_pos([x0 + width - asks, y0 + centred]);
+            super::bring::strip(ui, app, &tag);
+        }
+        // Row B.
+        let lenses = lenses(&l.address);
+        let labels: Vec<&str> = lenses.iter().map(|(_, label)| *label).collect();
+        let on = lenses.iter().position(|(id, _)| l.lens == *id).unwrap_or(0);
+        ui.set_cursor_pos([x0, y0 + HEAD_ROW * if open { 2.0 } else { 1.0 } + centred]);
+        if let Some(i) = inspector_views(ui, &labels, "lens", on)
+            && let Some(c) = app.frame.chain.cursor
+            && let Some(link) = app.frame.chain.links.get_mut(c)
+        {
+            link.lens = lenses[i].0.to_owned();
+        }
+    }
+
     /// The bench's body for its link, in the window(s) of today's editor.
     fn bench_body(
         &mut self,
@@ -760,12 +878,32 @@ impl Studio {
         match bench {
             Bench::Empty => {
                 let window = pinned(ui.window("##bench-empty"), r, WindowFlags::empty());
-                window.build(|| {
-                    super::states::empty(
-                        ui,
-                        "No tag open. Pick a tag in the Tag Repository to see its preview and fields.",
-                    );
-                });
+                let no_map = app.loaded_map().is_none();
+                let open_one = window
+                    .build(|| {
+                        if no_map {
+                            theme::empty_state_action(
+                                ui,
+                                theme::icon::MAP,
+                                "No scenario open",
+                                "Open a scenario to see its level and tags.",
+                                "Open a scenario\u{2026}",
+                            )
+                        } else {
+                            theme::empty_state(
+                                ui,
+                                theme::icon::FILE,
+                                "No tag open",
+                                "Pick a tag in the Tag Repository to see its preview and fields.",
+                            );
+                            false
+                        }
+                    })
+                    .unwrap_or(false);
+                if open_one {
+                    use crate::app::commands::menu_bar::WindowItem;
+                    self.run_window_item(WindowItem::QuickOpen, app, actions);
+                }
             }
             // A volume, a surface or a nav pick has no chain link: the
             // level's inspector shows it in the Bench over the lenses.
@@ -817,9 +955,6 @@ impl Studio {
     ) {
         let t = NodeType::of(&l.address);
         let lens = l.lens.as_str();
-        // A sheet under a head that does not name it (the other lenses)
-        // names itself no more than the head did.
-        self.tags.head_shows_name = !tag_form(l);
         match (&l.address, lens) {
             (_, "live") => self.live_window(ui, app, &l.address, r),
             (Address::Tag { .. }, "patches") | (Address::Other { .. }, "patches") => {
@@ -999,22 +1134,13 @@ impl Studio {
             let size = (lo[0] <= hi[0]).then(|| [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]]);
 
             let mut open_lens = None;
+            // Facts are `theme::kv` rows: label `DIM`, value `TEXT` wrapped, the
+            // whole row hovering; no lines and no alternate fill.
             let row = |ui: &Ui, id: &str, label: &str, value: &str, enabled: bool| -> bool {
-                ui.table_next_row();
-                ui.table_next_column();
                 let _off = ui.begin_disabled_with_cond(!enabled);
-                let clicked = {
-                    let _label = ui.push_style_color(StyleColor::Text, theme::DIM);
-                    ui.selectable_config(format!("{label}###scn-{id}")).build()
-                };
-                ui.table_next_column();
-                ui.text_wrapped(value);
-                clicked && enabled
+                theme::kv_link(ui, &format!("scn-{id}"), label, value) && enabled
             };
-            if let Some(_t) = ui.begin_table_with_flags("##scenario-rows", 2, theme::table_flags()) {
-                let label_w = (ui.content_region_avail()[0] * 0.4).clamp(96.0, 160.0);
-                ui.table_setup_column("Row", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(label_w)));
-                ui.table_setup_column("Value", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
+            {
                 let none = "none placed";
                 if row(ui, "spawns", "Spawns and objectives", if spawns.is_empty() { none } else { &spawns }, first_spawn.is_some())
                     && let Some(kind) = first_spawn
@@ -1304,8 +1430,9 @@ impl Studio {
             return (false, format!("{line}  {:.0} %", frac * 100.0));
         }
         match app.status() {
-            Some(editor_core::Status::Error(m)) => (true, m.clone()),
-            Some(editor_core::Status::Info(m)) => (false, m.clone()),
+            // A path reads as its file name; the tooltip is the status itself.
+            Some(editor_core::Status::Error(m)) => (true, super::console::short_paths(m)),
+            Some(editor_core::Status::Info(m)) => (false, super::console::short_paths(m)),
             None => (false, self.hint.clone().unwrap_or_default()),
         }
     }

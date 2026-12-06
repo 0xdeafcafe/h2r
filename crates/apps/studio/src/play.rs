@@ -477,7 +477,7 @@ impl Play {
                         map: n.map,
                         matches: n.matches,
                     },
-                    Tone::Notice,
+                    n.tone,
                     n.short,
                     Some(n.text),
                 ),
@@ -485,14 +485,14 @@ impl Play {
             },
             Conn::Connecting => (
                 State::Connecting,
-                Tone::Notice,
-                "Connecting...".into(),
+                Tone::Idle,
+                "Connecting…".into(),
                 None,
             ),
             Conn::Reconnecting { backoff, why } => (
                 State::Reconnecting { since: backoff.since },
-                Tone::Notice,
-                "Reconnecting...".into(),
+                Tone::Idle,
+                "Reconnecting…".into(),
                 Some(why.clone()),
             ),
             Conn::Lost(why) => (
@@ -513,7 +513,7 @@ impl Play {
                             open: open.into(),
                         },
                         Tone::Warn,
-                        format!("Game runs {game}"),
+                        format!("Game on {game}"),
                         Some(format!("Edits stay here while the editor has {open} open.")),
                     )
                 } else if !self.live_edits && self.edit_refusal(app).is_none() {
@@ -950,8 +950,8 @@ impl Play {
                 self.pending_spawn = spawn;
                 self.waiting = Waiting::Launch;
                 // The command line goes to the Log alone; the status line says what started.
-                app.log_only(format!("Play: {line} (log: {})", log.display()));
-                app.info(format!("Game started \u{b7} {}", l.level));
+                app.log_only(format!("Debug: {line} (log: {})", log.display()));
+                app.info(format!("Started Halo 2 on {}", l.level));
                 Ok(())
             }
             Err(e) => Err(format!("starting {}: {e}", l.h2.display())),

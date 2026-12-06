@@ -334,6 +334,35 @@ pub fn frame_sphere(cam: &Camera, center: Vec3, radius: f32) -> Camera {
     }
 }
 
+/// A camera over `bounds`, from yaw 45 degrees and 35 degrees down, drawn
+/// back or in until the box's corners reach `fill` (0..1) of the picture's
+/// half-width or half-height at `aspect`, whichever comes first.
+pub fn fit_bounds(bounds: &scenario_edit::geometry::Bounds, aspect: f32, fill: f32) -> Camera {
+    let mut c = Camera::frame(bounds);
+    c.yaw = std::f32::consts::FRAC_PI_4;
+    c.pitch = 35f32.to_radians();
+    if bounds.is_empty() {
+        return c;
+    }
+    let corners: Vec<Vec3> = (0..8)
+        .map(|k| std::array::from_fn(|a| if k >> a & 1 == 1 { bounds.max[a] } else { bounds.min[a] }))
+        .collect();
+    for _ in 0..8 {
+        let mut extent = 0.0f32;
+        for &p in &corners {
+            match c.project(p, aspect) {
+                Some([u, v]) => extent = extent.max((2.0 * u - 1.0).abs()).max((2.0 * v - 1.0).abs()),
+                None => extent = extent.max(4.0),
+            }
+        }
+        if extent <= 1e-4 {
+            break;
+        }
+        c.distance = (c.distance * extent / fill).max(1.0);
+    }
+    c
+}
+
 /// A camera looking at `p` from where `cam` is, brought in to no further
 /// than `max_distance` (double-clicking a surface).
 pub fn focus_point(cam: &Camera, p: Vec3, max_distance: f32) -> Camera {
@@ -346,6 +375,23 @@ pub fn focus_point(cam: &Camera, p: Vec3, max_distance: f32) -> Camera {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fitting_bounds_fills_the_picture_at_the_set_angle() {
+        let mut b = scenario_edit::geometry::Bounds::EMPTY;
+        b.add([0.0, 0.0, 0.0]);
+        b.add([200.0, 100.0, 20.0]);
+        let c = fit_bounds(&b, 1.6, 0.8);
+        assert!((c.yaw - std::f32::consts::FRAC_PI_4).abs() < 1e-6);
+        let mut reach = 0.0f32;
+        for x in [0.0, 200.0] {
+            for y in [0.0, 100.0] {
+                let [u, _] = c.project([x, y, 0.0], 1.6).unwrap();
+                reach = reach.max((2.0 * u - 1.0).abs());
+            }
+        }
+        assert!(reach > 0.4 && reach <= 0.81, "{reach}");
+    }
 
     fn close(a: Vec3, b: Vec3, eps: f32) -> bool {
         (0..3).all(|k| (a[k] - b[k]).abs() <= eps)

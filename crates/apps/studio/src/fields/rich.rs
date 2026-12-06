@@ -150,8 +150,8 @@ pub fn tab_bar(ui: &Ui, group: FourCC, shown: &str) -> Option<&'static str> {
     };
     let labels: Vec<&str> = tabs.iter().map(shown_word).collect();
     let on = tabs.iter().position(|t| t.id == shown).unwrap_or(0);
-    let picked = crate::ui::controls::segmented(ui, &labels, "tag-view", on)?;
-    (picked != on).then_some(tabs[picked].id)
+    let mut picked = on;
+    crate::theme::segmented(ui, "tag-view", &labels, &mut picked).then(|| tabs[picked].id)
 }
 
 #[cfg(test)]
