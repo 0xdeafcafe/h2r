@@ -103,6 +103,7 @@ impl Prepared {
             set: p.fresh,
             from_level,
             scenario: scenario.to_owned(),
+            payloads: Default::default(),
         })
     }
 

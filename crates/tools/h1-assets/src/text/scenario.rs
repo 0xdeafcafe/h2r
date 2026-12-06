@@ -5,7 +5,7 @@ use map::build::{Block, TagPayload, TagSet};
 use map::{FourCC, TagId};
 
 use crate::text::Result;
-use crate::text::convert::Locales;
+use crate::text::convert::{Locales, mission_hmt_rows, ustr_rows};
 use crate::text::h1::{Hmt, Ustr, scenario_text};
 use crate::text::hud;
 
@@ -16,6 +16,11 @@ const CHAPTER_TITLES: u32 = 0x200;
 /// The converted data for a campaign scenario's text references and script
 /// message literals. The help list and HUD messages also have `unic` tags
 /// with English rows in their source order.
+///
+/// Each `unic` it installs keeps its rows ([`Self::unic_payloads`]): a
+/// level put in the tag store carries them as the tag's payload
+/// ([`crate::text::store::rows_payload`]), which a build from the store
+/// mints again in the same order (`workspace::level_sandbox::settle`).
 pub struct LevelText {
     object_names: Option<TagId>,
     hud_messages: Option<TagId>,
@@ -24,6 +29,8 @@ pub struct LevelText {
     subjects: Vec<crate::text::events::Subject>,
     control_phrases: Vec<Option<usize>>,
     chapters: Option<(TagId, Vec<u32>)>,
+    /// Each installed `unic`'s tag path and its `(name, text)` rows.
+    unics: Vec<(String, Vec<(String, String)>)>,
 }
 
 impl LevelText {
@@ -33,14 +40,18 @@ impl LevelText {
         let refs = scenario_text(map)?;
         let mut object_names = None;
         let mut chapters = None;
+        let mut unics = Vec::new();
         for tag in map
             .tags()
             .iter()
             .filter(|tag| tag.group == h1map::Group::new(b"ustr"))
         {
             let list = Ustr::read(map, tag)?;
-            let (converted, ids) = locales.add_ustr(set, &tag.name, &list)?;
-            let id = converted.install(set, &unicode_path(&tag.name))?;
+            let rows = ustr_rows(&tag.name, &list);
+            let (converted, ids) = locales.add_rows(set, &rows)?;
+            let unic = unicode_path(&tag.name);
+            let id = converted.install(set, &unic)?;
+            unics.push((unic, rows));
             if refs
                 .object_names
                 .is_some_and(|reference| reference.id == tag.id)
@@ -55,8 +66,11 @@ impl LevelText {
         let (path, messages) = if let Some(reference) = refs.hud_messages {
             let tag = map.tag(reference.id)?;
             let messages = Hmt::read(map, tag)?;
-            let (translated, _) = locales.add_mission_hmt(set, &tag.name, &messages)?;
-            translated.install(set, &unicode_path(&tag.name))?;
+            let rows = mission_hmt_rows(&tag.name, &messages)?;
+            let (translated, _) = locales.add_rows(set, &rows)?;
+            let unic = unicode_path(&tag.name);
+            translated.install(set, &unic)?;
+            unics.push((unic, rows));
             (tag.name.clone(), messages)
         } else {
             (
@@ -98,7 +112,17 @@ impl LevelText {
             subjects: events.subjects,
             control_phrases: events.control_phrases,
             chapters,
+            unics,
         })
+    }
+
+    /// Each `unic` [`Self::install`] made, by its tag path, with its rows as
+    /// the payload its stored tag carries
+    /// ([`crate::text::store::rows_payload`]), in source order.
+    pub fn unic_payloads(&self) -> impl Iterator<Item = (&str, Vec<u8>)> + '_ {
+        self.unics
+            .iter()
+            .map(|(path, rows)| (path.as_str(), crate::text::store::rows_payload(rows)))
     }
 
     /// Replaces the scenario references whose Halo 1 equivalents were

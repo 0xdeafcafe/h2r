@@ -597,6 +597,8 @@ struct Parts {
     locales: Option<(Locales, map::build::RawId, map::build::RawId)>,
 }
 
+// `h1store::PAYLOAD_GROUPS`: the level import refuses a level tag of one
+// without its payload.
 const SND: FourCC = FourCC(*b"snd!");
 const UNIC: FourCC = FourCC(*b"unic");
 const SKY: FourCC = FourCC(*b"sky ");

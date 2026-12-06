@@ -264,7 +264,7 @@ of these per asset:
 | Coupled to the map | In the store |
 |---|---|
 | a `snd!`'s indices into the map's `ugh!` gestalt | the header with no indices, and the sound as a raw resource no field names (`ConvertedSound::to_payload`); the build makes the gestalt from each reached sound |
-| a `unic`'s row range in the map's locale table | range `[0, n)` and its rows as such a resource (`text::store::rows_of`); the build mints string IDs and moves the range. A level's own `hmt ` messages convert with the scenario |
+| a `unic`'s row range in the map's locale table | range `[0, n)` and its rows as such a resource (`text::store::rows_of`); the build mints string IDs and moves the range. A level's own `ustr` and `hmt ` lists convert with the scenario as `halo1\h1\<path>` and carry the same rows payload (`LevelText::unic_payloads`): the HUD messages with their controller substitutions, in source order |
 | a sky's model scale from the level's size | scale 1 and the model's nearest surface as such a resource (`sky::store::nearest_of`); the build picks `sky::convert::model_scale` |
 | an atlas of the level's lightmap pages | not an asset: converted with the level |
 | a sky's model and shaders (strips, edge-on triangles, sky stems) | the model and shaders a sky names (`SkyUse`) take the sky route in every map |

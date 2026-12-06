@@ -16,11 +16,14 @@
 //! | any other tag (the retail base's) | its retail key, a Halo 2 template |
 //! | a datum field, or a word in the scenario that is a tag's datum | `Ref(key)` |
 //! | a local raw resource | the tag's raw resource |
+//! | the tag's entry in [`LevelSet::payloads`] (a level `unic`'s rows) | the payload, a raw resource no field names |
 //! | a BSP descriptor | `Value::Bsp` over its three words |
 //!
 //! The scenario's words are read untyped, as [`crate::scratch`] reads them:
 //! its script nodes hold datums in plain words. A datum the set does not hold
-//! is an error naming the tag and the field, never a null reference.
+//! is an error naming the tag and the field, never a null reference. A Halo 1
+//! tag of a group the build reads a payload from ([`h1store::PAYLOAD_GROUPS`])
+//! put without one is an error at the import, not at the build.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -42,6 +45,10 @@ pub struct LevelSet {
     pub from_level: HashSet<TagKey>,
     /// The Halo 1 scenario's path: the scenario's key in the store.
     pub scenario: String,
+    /// The payload of a tag of `set`, by its key in the set: the rows of
+    /// each `unic` the level's text made
+    /// (`h1_assets::text::scenario::LevelText::unic_payloads`).
+    pub payloads: HashMap<TagKey, Vec<u8>>,
 }
 
 /// A level's tags for the store.
@@ -142,7 +149,20 @@ pub fn to_loose(level: &LevelSet, extra: &dyn Fn(&TagKey) -> bool) -> Result<Lev
         if let Some(e) = cx.error {
             return Err(e);
         }
-        let mut built = Built::new(me.clone(), &b, &cx.raws, None, &cx.refs, None)
+        let payload = key_of(set, id)
+            .and_then(|k| level.payloads.get(&k))
+            .map(Vec::as_slice);
+        // A build reads this group's payload (`level_sandbox::settle`): one
+        // put without it would load nowhere.
+        if payload.is_none()
+            && key::is_halo1(&me)
+            && h1store::PAYLOAD_GROUPS.contains(&me.group)
+        {
+            return Err(invalid(format!(
+                "{me}: the level built it without the payload a build reads"
+            )));
+        }
+        let mut built = Built::new(me.clone(), &b, &cx.raws, None, &cx.refs, payload)
             .map_err(|e| invalid(format!("{me}: {e}")))?;
         if matches!(&entry.group.0, b"sbsp" | b"ltmp") {
             built = built.in_bsp_region();
