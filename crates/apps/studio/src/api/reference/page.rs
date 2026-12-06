@@ -41,7 +41,6 @@ pub(crate) struct Page {
     pub values: Vec<ValueRow>,
     pub captures: Vec<CaptureFile>,
     pub stale: bool,
-    pub disc: Option<String>,
 }
 
 /// The value rows of a resolved card: each row prints its number as a rule
@@ -82,7 +81,7 @@ pub(crate) fn page(app: &App, dir: &Path, id: &str) -> Result<Page, String> {
         })
         .collect();
     let stale = here.stale(&card, disc.as_deref());
-    Ok(Page { values: value_rows(&resolved), resolved, card, captures, stale, disc })
+    Ok(Page { values: value_rows(&resolved), resolved, card, captures, stale })
 }
 
 #[cfg(test)]

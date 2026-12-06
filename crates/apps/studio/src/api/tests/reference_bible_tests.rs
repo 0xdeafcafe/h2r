@@ -112,6 +112,9 @@ fn the_card_page_draws_with_no_findings() {
     let cards = t.path("cards");
     app.reference.dir = Some(cards.clone());
     write_card(&cards, "steel-gate", "proposed");
+    // The fixture's level opens first: its first frame starts the chain at
+    // the scenario, so the card opens after it, as a person's click does.
+    app.sync_bench();
     app.reference_open("steel-gate");
     let out = t.path("card.png");
     let params = json!({"size": [1440, 900], "out": out.display().to_string()});
