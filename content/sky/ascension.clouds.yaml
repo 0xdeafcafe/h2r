@@ -1,26 +1,27 @@
 # Ascension (docs/rewrites/native-render/post/clouds.md, "Levels"): the map
-# stands on a spire above the cloud sea: sunlit cumulus tops and broken
-# sheets below the play space, frayed at their edges, with dark gaps
-# between them, hazing out towards the horizon.
+# stands on a spire above the cloud sea: deep sunlit cumulus tops and
+# broken sheets below the play space (their tops at 40), frayed at their
+# edges, with dark gaps between them, hazing out towards the horizon.
 format: 1
 coverage: 0.5
 deck: 0.45
-altitude: -220.0
-thickness: 260.0
-density: 0.22
+altitude: -560.0
+thickness: 600.0
+density: 0.04
 wind: [3.0, 1.0]
 detail: 1.0
-cloud_type: 0.6
+cloud_type: 0.8
 style: 0.6
 curl: 1.0
-shape_size: 700.0
-detail_size: 60.0
-weather_size: 12000.0
+shape_size: 1800.0
+detail_size: 220.0
+weather_size: 24000.0
 sun_tint: [1.0, 0.92, 0.82]
-sun_strength: 2.8
+sun_strength: 1.6
 ambient: [0.26, 0.3, 0.4]
-ambient_bottom: 0.3
+ambient_bottom: 0.5
 sun_azimuth_deg: 210.0
 sun_elevation_deg: 30.0
-max_distance: 9000.0
-horizon_fade_deg: 2.0
+max_distance: 12000.0
+horizon_fade_deg: 1.0
+shafts: 1.0

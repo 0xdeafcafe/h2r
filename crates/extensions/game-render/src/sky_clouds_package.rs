@@ -258,13 +258,21 @@ pub fn state() -> Value {
     report(installed.as_ref(), sky_clouds::get())
 }
 
-/// [`state`]'s reply for `installed` with `in_force` the layer in force.
+/// [`state`]'s reply for `installed` with `in_force` the layer in force:
+/// also the session's `clouds.*` overrides over the loaded item
+/// (`sky_clouds::overrides`) and the layer in force as an item's YAML, to
+/// paste into the package once tuned.
 pub fn report(installed: Option<&Installed>, in_force: Option<SkyClouds>) -> Value {
     let layer = in_force.map(|c| serde_json::to_value(c).unwrap_or(Value::Null));
+    let yaml = in_force.map(|c| c.to_yaml());
+    let overrides: serde_json::Map<String, Value> =
+        sky_clouds::overrides().into_iter().map(|(name, v)| (name.to_owned(), json!(v))).collect();
     let Some(i) = installed else {
         return json!({
             "map": null,
             "in_force": layer,
+            "yaml": yaml,
+            "overrides": overrides,
             "source": "none",
             "path": null,
             "problems": [],
@@ -276,6 +284,8 @@ pub fn report(installed: Option<&Installed>, in_force: Option<SkyClouds>) -> Val
         "map": i.map,
         "generation": i.generation,
         "in_force": layer,
+        "yaml": yaml,
+        "overrides": overrides,
         "source": i.loaded.source.kind(),
         "path": i.loaded.source.path(),
         "problems": i.loaded.problems,
@@ -388,6 +398,9 @@ mod tests {
         assert_eq!(r["source"], "level");
         assert_eq!(r["path"], json!(file));
         assert_eq!(r["in_force"]["coverage"].as_f64().map(|c| c as f32), Some(0.05));
+        let yaml = r["yaml"].as_str().expect("the layer as YAML");
+        assert_eq!(SkyClouds::parse(yaml), Ok(layer), "{yaml}");
+        assert!(r["overrides"].is_object());
         assert_eq!(r["level"]["built_for"], "halo1");
         assert_eq!(r["level"]["missing"], Value::Null);
         assert_eq!(r["level"]["file_exists"], false);

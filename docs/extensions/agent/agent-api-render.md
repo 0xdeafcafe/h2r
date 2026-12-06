@@ -987,6 +987,8 @@ link to a converted level's own layer. It takes no params.
 ```json
 {"map": "bloodgulch", "generation": 4,
  "in_force": {"format": 1, "coverage": 0.05, "altitude": 276.2, "...": "..."},
+ "yaml": "format: 1\ncoverage: 0.05\n...",
+ "overrides": {"coverage": 0.3},
  "source": "level",
  "path": "/data/tags/halo1/levels/bloodgulch/clouds.yaml",
  "problems": [],
@@ -998,7 +1000,9 @@ link to a converted level's own layer. It takes no params.
 
 | Field | Is |
 |---|---|
-| `in_force` | `frame_types::sky_clouds::get`, what the frame graph draws when Graphics > Clouds is On; `null`: no clouds |
+| `in_force` | `frame_types::sky_clouds::get`, what the frame graph draws when Graphics > Clouds is On: the loaded layer with the session's overrides over it; `null`: no clouds |
+| `yaml` | `in_force` as an item's YAML document, to paste into the package once tuned |
+| `overrides` | the `clouds.*` fields `render.param` set over the loaded layer, by field name ([clouds.md](../../rewrites/native-render/post/clouds.md), "Tuning live") |
 | `source` | `package` (a `content/sky` item names the map), `level` (the store level's `clouds.yaml`) or `none` |
 | `path` | the file the layer was read from |
 | `problems` | what did not read: the package, an item, the level's file |
