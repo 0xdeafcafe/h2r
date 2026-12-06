@@ -36,8 +36,16 @@ fn a_map_s_category_is_where_the_game_loads_it_from() {
     assert_eq!(c(&new_map_path(0x2_0000, "coldsnap")), Category::Mods);
     // A store level's offer (`new_maps` registers its path): Halo 1.
     let offer = vfs::offer_id(crate::new_maps::HALO2_TITLE, content::map_list::offer_content(0x2_0009));
-    crate::sandbox::level_paths().register(&crate::new_maps::content_path(offer, "dangercanyon"), "dangercanyon");
-    assert_eq!(c(&new_map_path(0x2_0009, "dangercanyon")), Category::Halo1);
+    crate::sandbox::level_paths().register(&crate::new_maps::content_path(offer, "halo1_dangercanyon"), "halo1/dangercanyon");
+    assert_eq!(c(&new_map_path(0x2_0009, "halo1_dangercanyon")), Category::Halo1);
+    // The category is the game of the level's entry: a Halo 3 level is Halo 3's.
+    let h3 = vfs::offer_id(crate::new_maps::HALO2_TITLE, content::map_list::offer_content(0x2_0020));
+    crate::sandbox::level_paths().register(&crate::new_maps::content_path(h3, "halo3_zanzibar"), "halo3/zanzibar");
+    assert_eq!(c(&new_map_path(0x2_0020, "halo3_zanzibar")), Category::Halo3);
+    assert_eq!(Category::of_game(h1store::key::Game::Halo3).label(), "Halo 3");
+    assert_eq!(Category::of_game(h1store::key::Game::Halo1).label(), "Halo: CE");
+    // A path with no level behind it is a mod, whatever its name.
+    assert_eq!(c(&new_map_path(0x2_0021, "halo3_zanzibar")), Category::Mods);
     assert_eq!(c(&new_map_path(0x2_000a, "dangercanyon")), Category::Mods, "another offer");
     // h1_ outside a new map's offer: not one of ours, so a mod.
     assert_eq!(c("t:\\$C\\4D53006400000101\\h1_x"), Category::MapPack);

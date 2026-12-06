@@ -1,0 +1,6 @@
+team_play On script
+score_limit 15 script
+time_limit None script
+ctf_reset_time 30 seconds script
+ctf_touch_return Off script
+ctf_flag_at_home Off script

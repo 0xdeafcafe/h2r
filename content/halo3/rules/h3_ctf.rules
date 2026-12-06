@@ -1,0 +1,30 @@
+// Halo 3 Capture the Flag: the settings of Halo 3's own CTF record played on
+// Halo 2's Capture the Flag game (`uses ctf`).
+//
+// Source: the `sily` setting tags under multiplayer\game_variant_settings\ctf\
+// in mainmenu.map (scripts/h3-gametype-settings.py reads them;
+// docs/formats/rules/halo3-game-types.md has the table). Each line names the
+// setting and the value the tag marks as its default.
+//   ctf_score_to_win   default 15            (Halo 2's stock record: 3)
+//   round_time_limit   default no limit      (Halo 2's stock record: 8 minutes)
+//   ctf_one_flag       default multi flag    (same as Halo 2: ctf_flag_type 0)
+//   ctf_touch_return   default disabled      (same as Halo 2's Off)
+//   ctf_flag_at_home   default disabled      (same as Halo 2's Off)
+//   ctf_idle_return    default 30 seconds    (same as Halo 2's ctf_reset_time)
+// Gaps (the Halo 2 engine game has no read or action for them):
+//   ctf_sudden_death   an overtime (default no limit) is not applied
+//   ctf_touch_return   Halo 3's values are seconds (off, 0, 3 to 30); Halo 2's is on or off
+//   ctf_one_flag       the single-flag mode is Halo 2's `ctf_flag_type 1`; the mapping is by name, not traced
+rules "Halo 3 Capture the Flag" 1
+type ctf
+uses ctf
+about "Halo 3's Capture the Flag settings: fifteen captures, no time limit, flags returned by the timer."
+
+settings {
+    team_play = true
+    score_limit = 15
+    time_limit = 0s
+    ctf_touch_return = false
+    ctf_flag_at_home = false
+    ctf_reset_time = 30s
+}

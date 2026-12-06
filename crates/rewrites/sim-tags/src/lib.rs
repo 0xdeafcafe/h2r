@@ -10,8 +10,10 @@
 
 use std::marker::PhantomData;
 
+pub mod device;
 pub mod formats;
 pub mod generated;
+pub mod grenade;
 pub mod read;
 mod store;
 

@@ -14,6 +14,8 @@ This page is the hub: the pipeline, the slices and what is left. Each fact has o
 flowchart LR
   iso[halo3.iso] --> xdvdfs[XDVDFS at the XGD2 partition]
   xdvdfs --> map[guardian.map + shared.map + mainmenu.map]
+  xdvdfs --> menu[maps/info/*.mapinfo + maps/images/m_*.blf: name, description, picture]
+  menu --> level
   map --> h3map[h3map: header, sections, tag index, zone/play pages]
   h3map --> conv[h3convert: BSP, scenario, objects, lighting, materials]
   h3map --> assets[h3-assets: bitmaps, sounds]
@@ -152,7 +154,7 @@ h2 import halo3 [iso] [--map NAME]... [--data DIR] [--disc halo2.iso] [--force] 
 | `[iso]` | default `disc/halo3.iso` |
 | `--disc` | the Halo 2 disc, whose global materials the collision materials index: `$H2_DISC`, else `halo2.iso` beside the Halo 3 disc, else `disc/halo2.iso` |
 | `--map NAME` | a map of the disc, repeatable; default `guardian`. Opens it and the shared maps its `play` tag names (`h3map::disc::open_set`) |
-| needs | Halo 2 extracted into the store (`h2 tags extract`): the level is written over `beavercreek`'s elements, reads its copies of the shared Halo 2 tags and names Halo 2's multiplayer collections; without it the level is refused, named. The level's content (`content/halo3/levels/<map>.toml`) and the sandbox rows are read from the checkout |
+| needs | Halo 2 extracted into the store (`h2 tags extract`): the level is written over its content's `base` map's elements (`beavercreek`, `lockout`, `coagulation` or `zanzibar`), reads its copies of the shared Halo 2 tags and names Halo 2's multiplayer collections; without it the level is refused, named. The level's content (`content/halo3/levels/<map>.toml`) and the sandbox rows are read from the checkout |
 | errors | A tag that does not convert (a format with no Halo 2 form, a BSP the writer refuses) and each placement or field the scenario leaves out is a named error under its key and the map's stem in `<store>/halo3/errors.txt`; the import goes on. Exit is non-zero only when the disc or a map cannot be read |
 | left out | A bitmap that is no Halo 2 `bitm` by design is printed as `left out <key>: <why>`, not recorded: one with no pixels in the map ([bitmaps.md](bitmaps.md), "Empty resource rows") and an array, with what reads it (`h3convert::textures::array_readers`; bitmaps.md, "Arrays") |
 | rerun | A map whose SHA-256 is in `halo3/sources.txt` under the current converter (`halo3/converter`, `h3.<n>`) is skipped; `--force` converts again and every unchanged key is reused |

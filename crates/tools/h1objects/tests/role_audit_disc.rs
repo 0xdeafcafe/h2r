@@ -53,9 +53,9 @@ const ALLOWED: &[Rule] = &[
         "none-word",
         "(a) half of a reference the definition does not name, holding none (a group word or -1): no value to take from anywhere",
     ),
-    ("hlmt", "block_60[].block_bc*", "*", "(a) native damage section response table indexed by object_new"),
-    ("hlmt", "block_60[].tagref_e8", "shad", "(a) native first- or third-person shield shader"),
-    ("hlmt", "block_60[].tagref_f0", "shad", "(a) native first- or third-person shield shader"),
+    ("hlmt", "new_damage_info[].damage_sections*", "*", "(a) native damage section response table indexed by object_new"),
+    ("hlmt", "new_damage_info[].overshield_first_person_shader", "shad", "(a) native first- or third-person shield shader"),
+    ("hlmt", "new_damage_info[].overshield_shader", "shad", "(a) native first- or third-person shield shader"),
     (
         "hlmt",
         "shad_ref_94",

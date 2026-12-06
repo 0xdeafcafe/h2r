@@ -55,6 +55,7 @@ fn store_with_levels(dir: &Path) -> Store {
         sandbox: "halo1".into(),
         scenario: scnr,
         variants: BTreeMap::new(),
+        info: Default::default(),
     })
     .unwrap();
     let ce = source("timberland", SourceKind::CustomEdition);

@@ -369,7 +369,9 @@ fn glass_and_the_halogram_store_their_blend_mode_and_values() {
         assert_eq!(family(&picks(&[("blend_mode", o)])), Ok(Family::Standard), "{o}");
     }
     assert_eq!(family_for(RMHG, &halogram_picks(&[])), Ok(Family::Halogram));
-    assert_eq!(family_for(RMHG, &halogram_picks(&[("edge_fade", "none")])), Err("edge_fade=none".into()));
+    // edge_fade=none draws the glow whole, with no fade.
+    assert_eq!(family_for(RMHG, &halogram_picks(&[("edge_fade", "none")])), Ok(Family::Halogram));
+    assert_eq!(family_for(RMHG, &halogram_picks(&[("warp", "distort")])), Err("warp=distort".into()));
     assert_eq!(family_for(RMHG, &halogram_picks(&[("albedo", "detail")])), Err("albedo=detail".into()));
 
     let glass = Params {
@@ -455,4 +457,112 @@ fn foliage_draws_as_the_standard_family_alpha_tested_unbumped() {
     assert_eq!(sh.blend_mode, BlendMode::OPAQUE);
     assert!(sh.self_illum.is_none());
     assert!(s.bitmaps.iter().any(|b| b == "l\\leafa"));
+}
+
+/// plasma, 3_channel_self_illum, multilayer_additive and a custom shader's
+/// multiply_map (docs/tools/h3/materials.md, "Self-illumination options"):
+/// picks and values invented.
+#[test]
+fn the_self_illumination_options_and_the_custom_shader_store_their_values() {
+    use tags::h3_shader::{Glow, map_key};
+    let plasma_picks = picks(&[("albedo", "constant_color"), ("self_illumination", "plasma"), ("blend_mode", "additive")]);
+    assert_eq!(family_for(RMSH, &plasma_picks), Ok(Family::Standard));
+    assert_eq!(family_for(RMCS, &plasma_picks), Ok(Family::Standard));
+    // The alpha mask map takes the third albedo map's slot: the two do not
+    // draw together.
+    for o in ["two_detail_overlay", "three_detail_blend"] {
+        assert_eq!(family(&picks(&[("albedo", o), ("self_illumination", "plasma")])), Err(format!("self_illumination=plasma with albedo={o}")));
+    }
+    assert_eq!(family(&picks(&[("albedo", "two_detail_overlay"), ("self_illumination", "simple")])), Ok(Family::Standard));
+    assert_eq!(approximations(&plasma_picks).len(), 1);
+
+    let params = Params {
+        floats: vec![
+            ("noise_map_a".into(), [1.0, 2.0, 0.0, 0.0]),
+            ("noise_map_b".into(), [3.0, 3.0, 0.5, 0.0]),
+            ("alpha_mask_map".into(), [4.0, 4.0, 0.0, 0.25]),
+            ("color_medium".into(), [0.0, 0.5, 1.0, 1.0]),
+            ("color_wide".into(), [0.1, 0.2, 0.3, 0.4]),
+            ("color_sharp".into(), [1.0, 1.0, 1.0, 1.0]),
+            ("self_illum_intensity".into(), [4.0; 4]),
+            ("thinness_medium".into(), [16.0; 4]),
+            ("thinness_wide".into(), [4.0; 4]),
+            ("thinness_sharp".into(), [32.0; 4]),
+        ],
+        textures: vec![
+            ("noise_map_a".into(), Some("p\\noise_a".into()), None),
+            ("noise_map_b".into(), Some("p\\noise_b".into()), None),
+            ("alpha_mask_map".into(), Some("p\\mask".into()), None),
+        ],
+        ..Default::default()
+    };
+    let plasma = stored(Family::Standard, &plasma_picks, &params, Chart::None).shader;
+    let s = plasma.self_illum.clone().expect("self-illuminated");
+    assert_eq!(s.glow, Glow::Plasma);
+    assert_eq!(s.maps, [Some(map_key("p\\noise_a")), Some(map_key("p\\noise_b"))]);
+    assert_eq!(s.transforms, [[1.0, 2.0, 0.0, 0.0], [3.0, 3.0, 0.5, 0.0]]);
+    assert_eq!((s.color, s.colors), ([0.0, 0.5, 1.0, 1.0], [[0.1, 0.2, 0.3, 0.4], [1.0; 4]]));
+    assert_eq!((s.intensity, &s.scalars[0..3]), (4.0, &[16.0, 4.0, 32.0][..]));
+    assert_eq!((plasma.third, plasma.third_transform), (Some(map_key("p\\mask")), [4.0, 4.0, 0.0, 0.25]));
+    assert_eq!(tags::h3_shader::Halo3Shader::parse(&plasma.to_bytes()), Some(plasma));
+
+    let three = Params {
+        floats: vec![
+            ("channel_a".into(), [1.0, 0.0, 0.0, 0.5]),
+            ("channel_b".into(), [0.0, 1.0, 0.0, 0.25]),
+            ("channel_c".into(), [0.0, 0.0, 1.0, 1.0]),
+            ("self_illum_intensity".into(), [0.02; 4]),
+        ],
+        textures: vec![("self_illum_map".into(), Some("p\\circuits".into()), None)],
+        ..Default::default()
+    };
+    let channels = picks(&[("self_illumination", "3_channel_self_illum")]);
+    assert_eq!(family_for(RMSH, &channels), Ok(Family::Standard));
+    let s = stored(Family::Standard, &channels, &three, Chart::None).shader.self_illum.expect("self-illuminated");
+    assert_eq!((s.glow, s.color, s.colors, s.intensity), (Glow::ThreeChannel, [1.0, 0.0, 0.0, 0.5], [[0.0, 1.0, 0.0, 0.25], [0.0, 0.0, 1.0, 1.0]], 0.02));
+    assert_eq!(s.maps[0], Some(map_key("p\\circuits")));
+
+    let layers = Params {
+        floats: vec![
+            ("self_illum_color".into(), [0.4, 1.0, 0.9, 1.0]),
+            ("self_illum_intensity".into(), [3.0; 4]),
+            ("layer_depth".into(), [0.03; 4]),
+            ("layer_contrast".into(), [2.0; 4]),
+            ("layers_of_4".into(), [4.0; 4]),
+            ("texcoord_aspect_ratio".into(), [4.0; 4]),
+            ("depth_darken".into(), [1.0; 4]),
+        ],
+        textures: vec![("self_illum_map".into(), Some("p\\scroll".into()), None)],
+        ..Default::default()
+    };
+    let multilayer = halogram_picks(&[("self_illumination", "multilayer_additive"), ("edge_fade", "none")]);
+    assert_eq!(family_for(RMHG, &multilayer), Ok(Family::Halogram));
+    let h = stored(Family::Halogram, &multilayer, &layers, Chart::None).shader;
+    let s = h.self_illum.clone().expect("self-illuminated");
+    assert_eq!((s.glow, s.color, s.intensity), (Glow::Multilayer, [0.4, 1.0, 0.9, 1.0], 3.0));
+    assert_eq!(&s.scalars[0..5], &[0.03, 2.0, 4.0, 4.0, 1.0]);
+    assert_eq!(h.edge_fade, None, "edge_fade=none draws no fade");
+    // The standard (rmsh) family has no such option.
+    assert_eq!(family(&picks(&[("self_illumination", "multilayer_additive")])), Err("self_illumination=multilayer_additive".into()));
+
+    // alpha_test=multiply_map (a custom shader): the alpha test map and the
+    // multiply map, each with its transform.
+    let net = Params {
+        floats: vec![("alpha_test_map".into(), [128.0, 128.0, 0.0, 0.0]), ("multiply_map".into(), [2.0, 2.0, 0.5, 0.0])],
+        textures: vec![
+            ("alpha_test_map".into(), Some("d\\net".into()), None),
+            ("multiply_map".into(), Some("d\\canopy".into()), None),
+        ],
+        ..Default::default()
+    };
+    let cut = picks(&[("alpha_test", "multiply_map")]);
+    assert_eq!(family_for(RMCS, &cut), Ok(Family::Standard));
+    let c = stored(Family::Standard, &cut, &net, Chart::None);
+    assert_eq!(c.shader.alpha_test, Some(Some(map_key("d\\net"))));
+    assert_eq!((c.shader.alpha_multiply, c.shader.alpha_multiply_transform), (Some(map_key("d\\canopy")), [2.0, 2.0, 0.5, 0.0]));
+    assert_eq!(c.shader.alpha_test_transform, [128.0, 128.0, 0.0, 0.0]);
+    assert_eq!(c.bitmaps, ["d\\net", "d\\canopy"]);
+    assert_eq!(c.shader.map_keys().count(), 2);
+    // The simple test names no multiply map.
+    assert_eq!(stored(Family::Standard, &picks(&[("alpha_test", "simple")]), &net, Chart::None).shader.alpha_multiply, None);
 }

@@ -1095,6 +1095,7 @@ impl<'a> Cx<'a> {
             sandbox: NATIVE.into(),
             scenario: tags.scenario.clone(),
             variants: variants.clone(),
+            info: Default::default(),
         };
         match self.store.add_level(entry) {
             Ok(()) => {

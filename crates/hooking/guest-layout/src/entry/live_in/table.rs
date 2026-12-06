@@ -29,12 +29,14 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000204f0, EAX | ESI, EAX | ESI, EAX | ESI), // hs-runtime
     (0x00020720, EAX, EAX, EAX), // render-frame
     (0x00020e50, EAX, EAX, EAX), // rasterizer
+    (0x000226a0, 0, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI), // native-simulation-physics
     (0x00024590, EAX, EAX, EAX), // native-simulation-physics, sim-native
     (0x00025600, ESI, ESI, ESI), // hs-runtime
     (0x000259a0, ECX, ECX, ECX), // sim-native
     (0x000259d0, ECX, ECX, ECX), // native-simulation-physics, sim-native
     (0x00028980, ECX, ECX, ECX), // campaign-loading
     (0x0002b400, EAX, EAX, EAX), // sim-native
+    (0x0002b540, 0, EAX, EAX), // native-simulation-physics
     (0x0002e1e0, EAX, EAX, EAX), // sim-native
     (0x00030710, EAX | ECX | EDX | EDI, EAX | ECX | EDX | EDI, EAX | ECX | EDX | EDI), // render-frame
     (0x00030830, ECX | EDX | EBX | ESI, ECX | EDX | EBX | ESI, ECX | EDX | EBX | ESI), // native-particles
@@ -61,6 +63,8 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0005a220, ESI | EDI, ESI | EDI, ESI | EDI), // host-lobby
     (0x00062fe0, EAX | EDI, EAX | EDI, EAX | EDI), // coop-jip
     (0x00063fb0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // party-lobby
+    (0x00067ee0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x00067f60, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
     (0x0006ac30, EAX | EBX, EAX | EBX, EAX | ECX | EBX | ESI | EDI), // sim-tick
     (0x0006b380, ESI, ESI, ESI), // render-frame
     (0x0006c7e0, 0, ECX, ECX | EBX), // live-join-link
@@ -99,14 +103,11 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000b6760, EAX, EAX, EAX), // native-simulation-physics, sim-native
     (0x000b6780, EAX, EAX, EAX), // native-simulation-physics, sim-native
     (0x000b67a0, ECX, ECX, ECX), // sim-native
-    (0x000b6f10, 0, EBX, EBX), // sim-tick
-    (0x000b7060, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-tick
-    (0x000b7150, 0, EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-tick
     (0x000b7290, EDI, EBX | EDI, EBX | EDI), // hs-runtime
     (0x000b7300, EDX, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI), // sim-native
     (0x000b7360, EAX, EAX, EAX), // h1-ai-control, hs-runtime, sim-native, sim-tick, skulls-custom
     (0x000b7430, 0, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // firefight, h1-ai-control, rules, sim-native
-    (0x000b75a0, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // agent-calls, cheats, creature-probe, h1-command-atoms, hs-runtime, sim-native
+    (0x000b75a0, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // agent-calls, cheats, creature-probe, grunt-carry, h1-command-atoms, hs-runtime, sim-native
     (0x000b7740, EAX | ECX | EDI, EAX | ECX | EDI, EAX | ECX | EDI), // sim-native
     (0x000b77d0, EAX, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // hs-runtime, sim-native
     (0x000b7880, 0, 0, EBX | ESI | EDI), // sim-native
@@ -114,7 +115,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000b7b40, 0, EAX | ECX | EDX | ESI | EDI, EAX | ECX | EDX | ESI | EDI), // agent-calls, creature-probe, rules, sim-effects-parts, sim-native, sim-tick, skulls-custom
     (0x000b83b0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native, sim-tick
     (0x000b8460, 0, EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // sim-native, sim-tick
-    (0x000b8540, 0, EBX | ESI | EDI, EBX | ESI | EDI), // agent-calls, firefight, hs-runtime, rules, sim-native, sim-tick, skulls-custom
+    (0x000b8540, 0, EBX | ESI | EDI, EBX | ESI | EDI), // agent-calls, firefight, hs-runtime, netgame-equipment, rules, sim-native, sim-tick, skulls-custom
     (0x000b8600, EAX | EDI, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // hs-runtime, native-simulation-physics, sim-native
     (0x000b87b0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics, sim-native
     (0x000b8840, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // hs-runtime
@@ -160,12 +161,13 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000bb950, EAX, EAX, EAX), // hs-runtime, sim-effects-parts, sim-native
     (0x000bba20, EAX, EAX, EAX), // sim-native
     (0x000bba80, EAX, EAX, EAX), // sim-native, sim-tick
+    (0x000bc100, EAX, EAX, EAX), // hs-runtime
     (0x000bc190, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
     (0x000bc1d0, ECX | EBX | ESI | EDI, ECX | EBX | ESI | EDI, ECX | EBX | ESI | EDI), // sim-native
     (0x000bc380, EAX, EAX, EAX), // sim-native
-    (0x000bc470, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
+    (0x000bc470, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native, sim-tick
     (0x000bc5e0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
-    (0x000bc820, EBX | ESI | EDI, EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native
+    (0x000bc820, EBX | ESI | EDI, EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native, sim-tick
     (0x000bc970, EAX | ECX, EAX | ECX, EAX | ECX | EBX), // sim-native
     (0x000bcad0, 0, 0, EDI), // sim-native
     (0x000bcb10, 0, 0, EDI), // sim-native
@@ -184,7 +186,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000bef30, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // hs-runtime, sim-native
     (0x000bf090, EDI, EDI, EDI), // hs-runtime, sim-native
     (0x000bf1c0, EAX | ECX | ESI, EAX | ECX | ESI, EAX | ECX | ESI), // sim-native
-    (0x000bf380, EBX, ECX | EBX, ECX | EBX | ESI | EDI), // sim-native
+    (0x000bf380, EBX, ECX | EBX, ECX | EBX | ESI | EDI), // sim-native, sim-tick
     (0x000bf510, EDI, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics, sim-native
     (0x000bf5a0, EAX, EAX, EAX), // native-simulation-physics, sim-native
     (0x000bf5d0, EAX, EAX, EAX), // sim-native
@@ -252,6 +254,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000d1410, EAX, EAX | EBX, EAX | EBX), // sim-native
     (0x000d4900, 0, 0, EBX | ESI | EDI), // sim-native
     (0x000d4a60, EAX, EAX, EAX | EBX | ESI | EDI), // sim-native
+    (0x000d4e30, 0, EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // native-simulation-physics
     (0x000d5b60, ECX, ECX, ECX), // sim-native
     (0x000d5bc0, 0, 0, ECX | EDX | ESI | EDI), // sim-native
     (0x000d5c90, ECX | EBX | EDI, ECX | EBX | EDI, ECX | EBX | EDI), // hs-runtime, sim-native, sim-tick
@@ -314,7 +317,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000f06e0, 0, EDI, EDI), // sim-native
     (0x000f0760, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000f0f90, EAX, EAX, EAX), // sim-native, sim-tick
-    (0x000f0fd0, EAX | ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // firefight, rules, sim-tick
+    (0x000f0fd0, EAX | ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // firefight, hs-runtime, rules, sim-tick
     (0x000f1070, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native, sim-tick
     (0x000f1380, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // sim-native
     (0x000f1cd0, EBX, ECX | EDX | EBX, ECX | EDX | EBX), // sim-native
@@ -343,7 +346,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000fd560, EAX, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native
     (0x000fd740, ECX | EDX | ESI | EDI, ECX | EDX | ESI | EDI, ECX | EDX | ESI | EDI), // sim-native
     (0x000fd7d0, EAX | ECX | EDX | EDI, EAX | ECX | EDX | EDI, EAX | ECX | EDX | EDI), // sim-native
-    (0x000fd910, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
+    (0x000fd910, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native, sim-tick
     (0x000fd980, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x00100880, EAX | EBX, EAX | EBX, EAX | EBX), // sim-native
     (0x00100b40, EAX | EDX, EAX | EDX, EAX | EDX), // native-simulation-physics, sim-tick
@@ -364,15 +367,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00105fa0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x00106030, EAX, EAX, EAX | EBX), // sim-native
     (0x001060a0, EAX | ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-native
-    (0x00107190, ESI, EBX | ESI | EDI, EBX | ESI | EDI), // hs-runtime
     (0x001071e0, 0, EBX | EDI, EDX | EBX | EDI), // sim-native
-    (0x00107370, EDI, EDI, EDI), // hs-runtime
-    (0x00107430, 0, EDI, EDI), // hs-runtime
-    (0x00107590, ESI, ESI, ESI), // hs-runtime
-    (0x001075e0, ESI, ESI, ESI), // hs-runtime
-    (0x00107630, EDI, EDI, EDI), // hs-runtime
-    (0x00108600, ESI, ESI, ESI), // hs-runtime
-    (0x00108670, ESI, ESI, ESI), // hs-runtime
     (0x00108960, EBX, EBX, EBX | ESI | EDI), // native-simulation-physics
     (0x001089d0, EBX, EBX, EBX | ESI | EDI), // native-simulation-physics
     (0x00108a40, EBX, EBX, EBX | ESI | EDI), // sim-native
@@ -387,8 +382,8 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00109140, EBX, EBX, EBX | ESI | EDI), // sim-native
     (0x00109220, EBX, EBX, EBX | ESI | EDI), // actor-net, h1-conversations
     (0x00109390, EDX, EDX, EDX), // sim-native
-    (0x00109580, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
-    (0x00109660, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
+    (0x00109580, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native, sim-tick
+    (0x00109660, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native, sim-tick
     (0x00109a00, 0, ESI | EDI, ESI | EDI), // sim-native
     (0x0010a250, 0, EBX | ESI | EDI, EBX | ESI | EDI), // hs-runtime, sim-native
     (0x0010a660, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // hs-runtime
@@ -451,10 +446,12 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0011a570, ECX, ECX, ECX), // hs-runtime
     (0x0011a680, ECX, ECX, ECX), // hs-runtime
     (0x0011a830, EAX, EAX, EAX), // hs-runtime
-    (0x0011ade0, EBX, EBX, EBX), // firefight
+    (0x0011a910, 0, 0, ECX | EBX | ESI), // hs-runtime
+    (0x0011ade0, EBX, EBX, EBX), // firefight, hs-runtime
     (0x0011af90, EAX | EDX, EAX | EDX, EAX | EDX | EBX | ESI), // hs-runtime
-    (0x0011b0c0, EDX, EDX | EDI, EDX | EDI), // firefight
-    (0x0011b2b0, EDX, EDX | EDI, EDX | EDI), // firefight, rules
+    (0x0011b0c0, EDX, EDX | EDI, EDX | EDI), // firefight, hs-runtime
+    (0x0011b2b0, EDX, EDX | EDI, EDX | EDI), // firefight, hs-runtime, rules
+    (0x0011b4a0, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // hs-runtime
     (0x0011b6b0, EAX, EAX | EBX | ESI, EAX | EBX | ESI), // hs-runtime
     (0x0011b710, EAX | ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // hs-runtime, sim-native
     (0x0011bed0, ESI, EDX | ESI, EDX | ESI), // hs-runtime, sim-native, sim-sound-table, sim-tick
@@ -484,6 +481,8 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x001201a0, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
     (0x00120850, EAX, EAX, EAX), // sim-native
     (0x00120ce0, ESI, ESI, ECX | EDX | EBX | ESI), // sim-native
+    (0x00120df0, EAX, EAX, EAX), // level-boot
+    (0x00120e20, 0, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // level-boot
     (0x00121100, EAX, EAX, EAX), // party-lobby
     (0x00122af0, 0, EBX, ECX | EDX | EBX), // sim-native
     (0x00122b40, EAX | EBX, EAX | ECX | EBX, EAX | ECX | EBX), // sim-native
@@ -495,6 +494,9 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x001237a0, EDI, EDI, ECX | EDX | EBX | EDI), // sim-native
     (0x001237e0, EAX, EAX, EAX), // bots, sim-native
     (0x001238f0, 0, 0, EDX), // sim-native
+    (0x00123c20, EBX, EBX, ECX | EDX | EBX), // native-simulation-physics
+    (0x001257b0, 0, EBX | ESI | EDI, EDX | EBX | ESI | EDI), // native-simulation-physics
+    (0x00125f10, EDX, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI), // hs-runtime
     (0x00126360, EBX, EBX, EBX | ESI | EDI), // h1-conversations, sim-tick
     (0x0012b790, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-tick
     (0x0012b850, EAX, EAX, EAX), // sim-tick
@@ -519,7 +521,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00137da0, 0, 0, ECX | EDX | EBX | ESI | EDI), // agent-calls, sim-native
     (0x00137ed0, 0, EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // h1-script-builtins
     (0x00137f70, EAX | EBX, EAX | ECX | EDX | EBX, EAX | ECX | EDX | EBX), // h1-script-builtins
-    (0x00137fe0, 0, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // actor-net, agent-calls, cheats, coop-live, coop-screens, firefight, host-lobby, hud-kit, rules, skulls-custom
+    (0x00137fe0, 0, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // actor-net, agent-calls, cheats, coop-live, coop-screens, firefight, grunt-carry, host-lobby, hud-kit, rules, skulls-custom
     (0x00138110, ESI, ESI | EDI, ESI | EDI), // agent-calls, level-boot
     (0x00138640, ESI, EBX | ESI | EDI, EBX | ESI | EDI), // agent-calls, level-boot
     (0x001388e0, 0, EAX | EDX | EBX | ESI | EDI, EAX | EDX | EBX | ESI | EDI), // hs-runtime
@@ -533,6 +535,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0013aa27, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x0013ac42, EDX, EDX, EDX), // render-frame
     (0x0013bb90, EAX, EAX | EDX | EDI, EAX | EDX | EDI), // sim-native
+    (0x0013bfc0, ECX, ECX, ECX), // native-simulation-physics
     (0x0013c250, 0, EBX | ESI | EDI, EBX | ESI | EDI), // hs-runtime
     (0x0013c780, EAX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // render-frame
     (0x0013cb50, EAX, EAX, EAX | EDX), // hs-runtime
@@ -542,6 +545,8 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0013e270, EAX | EBX, EAX | EBX, EAX | EDX | EBX | ESI | EDI), // sim-native, sim-tick
     (0x0013e2d0, EAX | EDI, EAX | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native, sim-tick
     (0x0013e320, EDI, EDI, ECX | EDX | EBX | ESI | EDI), // sim-native, sim-tick
+    (0x0013e5d6, 0, 0, EBX), // native-simulation-physics
+    (0x0013e610, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
     (0x0013e615, ECX, ECX, ECX), // render-frame
     (0x0013e635, 0, EBX | EDI, EBX | EDI), // render-frame
     (0x00141590, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native, sim-tick
@@ -562,22 +567,25 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00146320, EAX | ECX | EDI, EAX | ECX | EDI, EAX | ECX | EDI), // sim-native
     (0x001469f0, 0, 0, ECX), // native-simulation-physics, sim-effects-parts, sim-native
     (0x00146bf0, EBX, EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // sim-native
-    (0x001479c3, EBX, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // forge-screens, lab-takeover, live-join-link, pause-change-map, theater-link, theater-pause-driver, variant-quick-row
+    (0x0014784e, 0, EBX | ESI | EDI, EDX | EBX | ESI | EDI), // native-simulation-physics
+    (0x00147920, 0, 0, EDX | EBX | ESI | EDI), // native-simulation-physics
+    (0x001479c3, EBX, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // forge-screens, lab-takeover, live-join-link, pause-change-map, theater-link, theater-pause-driver, variant-quick-row, vr-headset
     (0x00147af1, EAX, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // render-frame
-    (0x00147f6d, EBX | EDI, EBX | EDI, EAX | EDX | EBX | ESI | EDI), // browser-filters, campaign-loading, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, variant-more-options, variant-quick-screen
-    (0x0014800c, EAX | ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // browser-filter-texts, browser-filters, campaign-loading, clanker-card, clankers, coop-friends, coop-join, coop-screen, coop-screens, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-screens, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, live-join-link, pause-change-map, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, rules, signin-code, signin-strings, theater-film-detail, theater-films, theater-pause-driver, theater-pause-menu, variant-more-options, variant-quick-screen
+    (0x00147f6d, EBX | EDI, EBX | EDI, EAX | EDX | EBX | ESI | EDI), // browser-filters, campaign-loading, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, variant-more-options, variant-quick-screen, vr-headset-dialog
+    (0x0014800c, EAX | ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // browser-filter-texts, browser-filters, campaign-loading, clanker-card, clankers, coop-friends, coop-join, coop-screen, coop-screens, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-screens, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, live-join-link, pause-change-map, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, rules, signin-code, signin-strings, theater-film-detail, theater-films, theater-pause-driver, theater-pause-menu, variant-more-options, variant-quick-screen, vr-headset, vr-headset-dialog
     (0x00148044, EAX | ECX, EAX | ECX | ESI | EDI, EAX | ECX | EDX | ESI | EDI), // campaign-loading
     (0x001480ff, ESI, ESI, ESI), // campaign-loading
     (0x00148893, 0, EBX | ESI | EDI, EDX | EBX | ESI | EDI), // live-join-link
     (0x00148cfc, EAX, EAX, EAX), // party-lobby
     (0x00148d42, EAX, EAX, EAX), // party-lobby
     (0x00149296, 0, 0, EBX), // campaign-loading
-    (0x00149f1e, 0, EAX, EAX), // browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, coop-screens, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-screens, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, layout-guest-calls, live-join-dialog, pause-change-map, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, rules, signin-code, signin-strings, theater-film-detail, theater-films, theater-link, theater-pause-driver, theater-pause-menu, variant-more-options, variant-quick-screen
+    (0x00149f1e, 0, EAX, EAX), // agent-calls, browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, coop-screens, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-screens, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, layout-guest-calls, live-join-dialog, pause-change-map, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, rules, signin-code, signin-strings, theater-film-detail, theater-films, theater-link, theater-pause-driver, theater-pause-menu, variant-more-options, variant-quick-screen, vr-headset-dialog
     (0x00149f88, 0, 0, EDX), // community-variant-calls
     (0x0014a280, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // sim-native, sim-sound-table, sim-tick
     (0x0014a550, EBX | EDI, EBX | EDI, EBX | EDI), // sim-native
     (0x0014a5b0, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x0014b360, EAX | ECX | EDX | EBX | EDI, EAX | ECX | EDX | EBX | EDI, EAX | ECX | EDX | EBX | EDI), // render-frame
+    (0x0014b6a0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
     (0x0014cad0, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // agent-calls
     (0x0014d2a0, 0, 0, EBX | ESI | EDI), // sim-tick
     (0x0014d3a0, 0, EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // coop-players
@@ -606,6 +614,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00155d80, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
     (0x00156040, 0, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // render-frame
     (0x00156090, EBX | ESI | EDI, EBX | ESI | EDI, EDX | EBX | ESI | EDI), // hs-runtime
+    (0x001574c0, 0, 0, EBX | ESI | EDI), // native-simulation-physics
     (0x00157ae0, 0, EBX, EDX | EBX), // sim-tick
     (0x001588b0, ECX, ECX, ECX), // sim-native
     (0x00159170, ECX, ECX, ECX), // render-frame
@@ -633,7 +642,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00162d00, EAX, EAX, EAX), // sim-tick
     (0x00163b20, 0, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // campaign-loading
     (0x00163b60, 0, ECX | EDX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // sim-tick
-    (0x00163ba0, EAX | EDI, EAX | EDI, EAX | EDI), // rasterizer, render-front-end
+    (0x00163ba0, EAX | EDI, EAX | EDI, EAX | EDI), // netgame-equipment, rasterizer, render-front-end
     (0x0016640f, ECX, ECX, ECX | EBX), // hs-runtime
     (0x00166561, EAX, EAX, EAX), // native-simulation-physics, sim-native
     (0x001665c2, ECX, ECX, ECX), // sim-native
@@ -701,11 +710,13 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00174420, 0, 0, ESI | EDI), // native-first-person, render-frame
     (0x00175070, EBX | ESI, EBX | ESI, EBX | ESI), // sim-native
     (0x001751d0, ECX, ECX, ECX | ESI), // native-first-person, render-frame, sim-native
+    (0x00175c10, 0, EAX, EAX), // native-simulation-physics
+    (0x00175c70, EAX, EAX, EAX), // native-simulation-physics
     (0x00175fa0, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x001763a0, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // sim-native
     (0x001765e0, EBX | ESI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x001766b0, 0, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI), // sim-native
-    (0x00176780, EBX, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI), // sim-native, sim-tick
+    (0x00176780, EBX, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI), // hs-runtime, sim-native, sim-tick
     (0x00176970, EDX, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI), // sim-native
     (0x00176bb0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-first-person, render-frame
     (0x00176cb0, 0, ESI | EDI, ESI | EDI), // native-first-person, render-frame
@@ -724,6 +735,8 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0017afd0, EAX, EAX, EAX | EBX), // native-first-person, render-frame
     (0x0017b160, EDI, EDI, EBX | EDI), // sim-native
     (0x0017b1d0, EAX, EAX, EAX), // sim-native
+    (0x0017b870, 0, EAX, EAX), // native-simulation-physics
+    (0x0017b8a0, EAX, EAX, EAX), // native-simulation-physics
     (0x0017bbd0, ESI, ESI, ESI), // sim-native
     (0x0017bef0, EDX, EDX, EDX), // sim-native
     (0x0017c040, EAX, EAX, EAX), // sim-native
@@ -735,6 +748,8 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00182800, EAX | ESI, EAX | ECX | EDX | ESI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native
     (0x00183670, EAX | ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-native
     (0x00183c60, ECX, ECX, ECX), // sim-native
+    (0x00183ee0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x00183f00, 0, 0, EBX), // native-simulation-physics
     (0x00183fc0, EAX, EAX, EAX), // sim-native
     (0x00184000, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
     (0x00184060, EAX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-native
@@ -748,8 +763,10 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00187a40, ECX, ECX, ECX), // native-simulation-physics, sim-native
     (0x00187df0, 0, EBX | ESI | EDI, EAX | EBX | ESI | EDI), // hs-runtime
     (0x001883e0, EBX, EBX, EBX), // sim-native
+    (0x00188870, 0, EAX | EDX, EAX | EDX), // native-simulation-physics
+    (0x00188980, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI), // native-simulation-physics
     (0x00188dd0, EAX, EAX, EAX), // sim-native
-    (0x00189060, EAX | EBX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-effects-parts, sim-native, sim-tick
+    (0x00189060, EAX | EBX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // hs-runtime, sim-effects-parts, sim-native, sim-tick
     (0x001891d0, 0, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // actor-net, agent-calls, h1-conversations, rules, sim-native
     (0x00189210, EDI, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-native
     (0x00189400, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
@@ -793,6 +810,8 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0019a78e, EAX, EAX, EAX), // host-lobby, pause-change-map
     (0x0019a864, 0, EAX | ECX | EDX, EAX | ECX | EDX), // party-lobby
     (0x0019b527, 0, EAX | EBX, EAX | EBX), // campaign-loading, layout-guest-calls
+    (0x0019c190, 0, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // native-simulation-physics
+    (0x0019c1d0, EAX, EAX, EAX), // native-simulation-physics
     (0x0019cd10, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-tick
     (0x0019d650, EBX, EBX, EBX), // sim-native
     (0x0019de80, EAX | ESI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
@@ -805,9 +824,10 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0019ebb0, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // rules
     (0x0019f240, ESI, ESI, ESI), // sim-native
     (0x001a0180, EAX, EAX | ECX | EDI, EAX | ECX | EDX | EDI), // sim-native
+    (0x001a03a0, 0, EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // level-boot
     (0x001a22b4, 0, ECX | EDX | EBX | EDI, ECX | EDX | EBX | EDI), // sim-tick
     (0x001a2823, EAX, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // render-frame
-    (0x001a47fd, 0, 0, EBX | ESI), // browser-filters, campaign-loading, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, variant-more-options, variant-quick-screen
+    (0x001a47fd, 0, 0, EBX | ESI), // browser-filters, campaign-loading, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, variant-more-options, variant-quick-screen, vr-headset-dialog
     (0x001a4900, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x001a4c00, EAX | EBX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x001a50a0, ECX | ESI, ECX | ESI, ECX | ESI), // sim-native
@@ -884,6 +904,10 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x001c7380, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x001c73a0, EAX | ESI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x001c7450, EBX, EBX, EBX | ESI | EDI), // sim-native
+    (0x001c79e0, 0, 0, EBX), // native-simulation-physics
+    (0x001c7b20, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x001c7bb0, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x001c7f60, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
     (0x001c8440, ECX | EDX, ECX | EDX, ECX | EDX), // sim-native
     (0x001c84a0, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // hs-runtime
     (0x001c9830, 0, 0, EBX | ESI | EDI), // sim-tick
@@ -990,6 +1014,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x001dd9d0, EDX, EDX, EDX), // sim-native, sim-tick
     (0x001ddb40, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x001dde10, ESI, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native
+    (0x001ddea0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x001de220, EBX, EBX, EBX), // sim-native
     (0x001de2c0, EAX, EAX, EAX), // sim-native
     (0x001de630, EAX, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native
@@ -1032,6 +1057,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x001e67f0, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // sim-native
     (0x001e6850, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // sim-native
     (0x001e68a0, EAX | ECX | EBX, EAX | ECX | EBX, EAX | ECX | EBX), // sim-native
+    (0x001e6ae0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
     (0x001e6af0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-tick
     (0x001e6bd0, EAX, EAX, EAX), // sim-tick
     (0x001e6fe0, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // render-frame
@@ -1062,7 +1088,9 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x001fa3a0, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native, sim-tick
     (0x001fa6b0, ECX | EDX, ECX | EDX, ECX | EDX), // sim-native, sim-tick
     (0x001faf80, EAX | EBX, EAX | EBX, EAX | EBX), // sim-native
-    (0x001fb360, EAX | ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // agent-calls
+    (0x001fb330, 0, EAX, EAX), // native-simulation-physics
+    (0x001fb360, EAX | ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // agent-calls, hs-runtime
+    (0x001fb4c0, EAX, EAX, EAX), // hs-runtime
     (0x001fb7e0, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native, sim-tick
     (0x001fbac0, EAX | ECX | ESI, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-native, sim-tick
     (0x001fc210, 0, EAX, EAX), // sim-native, sim-tick
@@ -1118,6 +1146,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00210770, EAX | EBX | EDI, EAX | EBX | EDI, EAX | ECX | EBX | EDI), // sim-native, sim-tick
     (0x00210a30, EAX | EDI, EAX | EDX | EDI, EAX | EDX | EDI), // sim-native, sim-tick
     (0x00210be0, EAX | ECX | EBX, EAX | ECX | EDX | EBX, EAX | ECX | EDX | EBX), // sim-native, sim-tick
+    (0x00210e10, 0, EDI, EDI), // native-simulation-physics
     (0x00211640, EDX, EDX | EBX | EDI, EDX | EBX | EDI), // sim-native, sim-tick
     (0x00211830, ECX | EDX, ECX | EDX, ECX | EDX), // sim-native
     (0x00211b30, ECX, ECX | EDI, ECX | EDI), // sim-native
@@ -1133,7 +1162,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00213f10, 0, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // campaign-loading, render-frame
     (0x002141f0, 0, EDX | EBX, ECX | EDX | EBX), // map-copy
     (0x00214940, 0, ECX | EDX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // render-frame
-    (0x00215900, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native, tweakers
+    (0x00215900, 0, EBX | ESI | EDI, EBX | ESI | EDI), // level-boot, sim-native, tweakers
     (0x00215b50, EDX | ESI, EDX | ESI, EDX | ESI), // sim-native
     (0x00215c00, EBX | EDI, EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // sim-native
     (0x00215e60, 0, EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // sim-native
@@ -1159,6 +1188,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00224d30, ECX, ECX, ECX), // sim-native
     (0x00224d40, ECX, ECX, ECX), // sim-native
     (0x00225ef0, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // hs-runtime
+    (0x00225fe0, EBX, EBX | EDI, EBX | EDI), // hs-runtime
     (0x00226190, 0, EDI, EDI), // coop-players, hs-runtime
     (0x00226f80, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-tick
     (0x00228770, EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-tick
@@ -1167,27 +1197,28 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0022e335, ECX, ECX, ECX | EDX | ESI), // campaign-loading
     (0x0022e34b, ECX, ECX, ECX | EDX | ESI | EDI), // campaign-loading
     (0x0022e391, ECX, ECX | EBX, ECX | EDX | EBX | ESI | EDI), // campaign-loading
-    (0x0022e957, ECX, ECX, ECX | EBX | ESI | EDI), // browser-filter-texts, browser-filters, campaign-loading, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-screens, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, live-join-link, pause-change-map, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, rules, signin-code, theater-film-detail, theater-films, theater-pause-driver, theater-pause-menu, variant-more-options, variant-quick-screen
+    (0x0022e957, ECX, ECX, ECX | EBX | ESI | EDI), // browser-filter-texts, browser-filters, campaign-loading, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-screens, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, live-join-link, pause-change-map, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, rules, signin-code, theater-film-detail, theater-films, theater-pause-driver, theater-pause-menu, variant-more-options, variant-quick-screen, vr-headset, vr-headset-dialog
     (0x0022e9c6, EAX | ECX, EAX | ECX, EAX | ECX), // campaign-loading
     (0x0022eb18, EAX | ESI, EAX | ESI, EAX | ESI), // layout-guest-calls
-    (0x0022edb8, ECX, ECX, ECX), // browser-filters, campaign-loading, clanker-card, clankers, controls-text, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, game-setup-help, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, layout-guest-calls, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, tweakers, variant-more-options, variant-quick-screen
+    (0x0022edb8, ECX, ECX, ECX), // browser-filters, campaign-loading, clanker-card, clankers, controls-text, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, game-setup-help, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, layout-guest-calls, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, tweakers, variant-more-options, variant-quick-screen, vr-headset-dialog
     (0x0022ee92, ECX, ECX, ECX), // layout-guest-calls, live-menu-cursor
     (0x0022f5ca, EDI, EDI, EDI), // campaign-loading
     (0x0022f672, ECX, ECX, ECX), // layout-guest-calls, live-menu-cursor
-    (0x0022f871, EAX, EAX, EAX), // browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, layout-guest-calls, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, variant-more-options, variant-quick-screen
+    (0x0022f871, EAX, EAX, EAX), // browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, layout-guest-calls, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, variant-more-options, variant-quick-screen, vr-headset-dialog
     (0x0022f8df, 0, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // campaign-loading
-    (0x0022f9bf, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, variant-more-options, variant-quick-screen
-    (0x0022fa30, 0, ESI, EBX | ESI), // browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, variant-more-options, variant-quick-screen
-    (0x00230451, EAX, EAX, EAX), // browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, variant-more-options, variant-quick-screen
-    (0x0023047e, ECX, ECX, ECX), // browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, variant-more-options, variant-quick-screen
+    (0x0022f9bf, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, variant-more-options, variant-quick-screen, vr-headset-dialog
+    (0x0022fa30, 0, ESI, EBX | ESI), // browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, variant-more-options, variant-quick-screen, vr-headset-dialog
+    (0x00230451, EAX, EAX, EAX), // browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, variant-more-options, variant-quick-screen, vr-headset-dialog
+    (0x0023047e, ECX, ECX, ECX), // browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, variant-more-options, variant-quick-screen, vr-headset-dialog
     (0x002308e0, 0, ECX | EDX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // live-join-link
     (0x00236299, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // ui-back
     (0x0023643f, 0, 0, EDX), // campaign-loading
+    (0x0023654b, EDX, EDX, EDX), // level-boot
     (0x00237f2a, ECX | EBX, ECX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // keyboard-calls
     (0x002382d6, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // keyboard-calls
     (0x00238932, EAX, EAX | ESI | EDI, EAX | ESI | EDI), // keyboard-calls
     (0x00238a05, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // keyboard-calls
-    (0x00238c21, ECX, ECX | EBX, ECX | EBX), // browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-screens, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, signin-strings, theater-film-detail, theater-films, theater-pause-menu, ui-kit-texts.browser.filters, ui-kit-texts.clanker_player_options, ui-kit-texts.clankers, ui-kit-texts.firefight, ui-kit-texts.firefight.wavesets, ui-kit-texts.h1-options, ui-kit-texts.variant-quick, variant-more-options, variant-quick-screen
+    (0x00238c21, ECX, ECX | EBX, ECX | EBX), // browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-screens, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, signin-strings, theater-film-detail, theater-films, theater-pause-menu, ui-kit-texts.browser.filters, ui-kit-texts.clanker_player_options, ui-kit-texts.clankers, ui-kit-texts.firefight, ui-kit-texts.firefight.wavesets, ui-kit-texts.h1-options, ui-kit-texts.variant-quick, variant-more-options, variant-quick-screen, vr-headset-dialog
     (0x00238f3f, 0, ECX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // live-join-link
     (0x0023ac30, EAX | ECX | EDX | EDI, EAX | ECX | EDX | EDI, EAX | ECX | EDX | EDI), // sim-native
     (0x0023bb70, EAX | ECX, EAX | ECX | ESI, EAX | ECX | ESI | EDI), // coop-players
@@ -1206,8 +1237,11 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00249e20, ECX | EDI, ECX | EDI, ECX | EDI), // sim-sound-table
     (0x00249e60, ECX | EDX, ECX | EDX, ECX | EDX), // sim-sound-table
     (0x0024abae, ECX, ECX, ECX), // layout-guest-calls
-    (0x0024c447, EAX, EAX | EBX, EAX | EBX | EDI), // browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, variant-more-options, variant-quick-screen
-    (0x0024c591, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // browser-filter-texts, browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-screens, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, layout-guest-calls, live-join-dialog, live-menu-cursor, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-driver, theater-pause-menu, variant-more-options, variant-quick-screen
+    (0x0024b621, EAX | EDX, EAX | EDX, EAX | EDX), // level-boot
+    (0x0024b652, ESI | EDI, EBX | ESI | EDI, ECX | EBX | ESI | EDI), // level-boot
+    (0x0024b664, EBX | ESI, EBX | ESI | EDI, EAX | EDX | EBX | ESI | EDI), // level-boot
+    (0x0024c447, EAX, EAX | EBX, EAX | EBX | EDI), // browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, variant-more-options, variant-quick-screen, vr-headset-dialog
+    (0x0024c591, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // browser-filter-texts, browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-screens, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, layout-guest-calls, live-join-dialog, live-menu-cursor, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-driver, theater-pause-menu, variant-more-options, variant-quick-screen, vr-headset-dialog
     (0x0024caac, EAX, EAX, EAX), // sim-native
     (0x0024cbbf, 0, EDI, EDX | EDI), // skulls-custom
     (0x0024cbee, EAX, EAX, EAX), // hud-kit, sim-native
@@ -1217,7 +1251,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0024d8d3, EBX | ESI, EBX | ESI, EBX | ESI), // sim-tick
     (0x0024da7d, ECX, ECX | EBX | ESI | EDI, ECX | EBX | ESI | EDI), // render-frame
     (0x002501c0, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // lobby-options, party-lobby
-    (0x00253b1a, EDI, EDI, ESI | EDI), // browser-filter-texts, browser-filters, clanker-card, clankers, controls-text, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, game-setup-help, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, layout-guest-calls, live-join-dialog, lobby-options, party-lobby, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, tweakers, variant-more-options, variant-quick-screen
+    (0x00253b1a, EDI, EDI, ESI | EDI), // browser-filter-texts, browser-filters, clanker-card, clankers, controls-text, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, game-setup-help, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, layout-guest-calls, live-join-dialog, lobby-options, party-lobby, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, tweakers, variant-more-options, variant-quick-screen, vr-headset-dialog
     (0x00257d00, 0, EBX | ESI | EDI, EDX | EBX | ESI | EDI), // sim-native, sim-tick
     (0x00258540, ECX, ECX, ECX), // h1-conversations
     (0x00258600, EDI, EDI, EDI), // sim-native, sim-tick
@@ -1390,7 +1424,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x002a0840, 0, EBX | ESI | EDI, EBX | ESI | EDI), // hs-runtime
     (0x002b12ca, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // clanker-options-route
     (0x002b1b85, 0, EBX | EDI, EBX | ESI | EDI), // ui-back
-    (0x002b7752, EDI, EDI, EBX | EDI), // browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, variant-more-options, variant-quick-screen
+    (0x002b7752, EDI, EDI, EBX | EDI), // browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, variant-more-options, variant-quick-screen, vr-headset-dialog
     (0x002ba3a0, EDI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x002ba3e0, EAX | ECX | EBX | EDI, EAX | ECX | EBX | EDI, EAX | ECX | EBX | EDI), // sim-native
     (0x002baf38, 0, EBX | ESI, EBX | ESI), // clanker-options-route
@@ -1401,7 +1435,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x002c0d60, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-native, sim-tick
     (0x002c1fb0, ESI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native, sim-tick
     (0x002c5897, ECX, ECX | EDX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // tweakers
-    (0x002c84b8, ESI | EDI, ESI | EDI, EBX | ESI | EDI), // browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, variant-more-options, variant-quick-screen
+    (0x002c84b8, ESI | EDI, ESI | EDI, EBX | ESI | EDI), // browser-filters, clanker-card, clankers, coop-friends, coop-join, coop-screen, firefight-options, firefight-wavesets, forge-controls, forge-coordinates, forge-enemy-types, forge-games, forge-link, forge-map-limits, forge-menu, forge-object-actions, forge-objects, forge-properties, forge-question, forge-round, forge-rounds, forge-settings, forge-squad, forge-squads, forge-tools, forge-variant, forge-variants, forge-wave, forge-wave-problems, forge-waves, h1-options-screen, kit-picker, kit-picker-game, lab-running-dialog, lab-takeover-alongside-dialog, lab-takeover-dialog, live-join-dialog, pause-clanker-options, pause-game-rules, pause-game-setup, pause-game-types, pause-map-categories, pause-quick-options, signin-code, theater-film-detail, theater-films, theater-pause-menu, variant-more-options, variant-quick-screen, vr-headset-dialog
     (0x002ca4cd, 0, EBX | EDI, EBX | ESI | EDI), // tweakers
     (0x002ca525, 0, EBX | EDI, EBX | ESI | EDI), // tweakers
     (0x002ca580, 0, EBX | EDI, EBX | ESI | EDI), // tweakers

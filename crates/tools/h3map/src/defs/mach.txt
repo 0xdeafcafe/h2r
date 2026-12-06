@@ -1,0 +1,32 @@
+# machine: Halo 3 (Xbox 360) tag layout, big-endian. The object header (+0x00..+0xf7) is scen's, of which the first fields are named here; the device layer (+0xf8..+0x18f) is shared with ctrl (ctrl.txt).
+# Proven on deadlock.map and zanzibar.map (docs/rewrites/sim-objects/notes/2026-12-06-device-system-research.md): the six rates (900 in an acceleration slot), the references' 16-byte stride, delay_time 0.2 on deadlock_gate_v3. The root is 0x1a8 bytes (the last field ends there); the disc tier checks the typed read against the layout.
+group mach 0x1a8 machine
+  0x0 enum16 object_type 0=biped 1=vehicle 2=weapon 3=equipment 4=terminal 5=projectile 6=scenery 7=machine 8=control 9=sound_scenery 10=crate 11=creature 12=giant 13=effect_scenery
+  0x2 flags16 flags 0=does_not_cast_shadow 1=search_cardinal_direction_lightmaps_on_failure 2=preserves_initial_damage_owner 3=not_a_pathfinding_obstacle 4=extension_of_parent 5=does_not_cause_collision_damage 6=early_mover 7=early_mover_localized_physics 8=use_static_massive_lightmap_sample 9=object_scales_attachments 10=inherits_player_s_appearance 11=non_physical_in_map_editor 12=attach_to_clusters_by_dynamic_sphere 13=effects_created_by_this_object_do_not_spawn_objects_in_multiplayer 14=does_not_collide_with_camera 15=damage_not_blocked_by_obstructions
+  0x4 f32 bounding_radius
+  0x8 point3 bounding_offset
+  0x34 tagref model
+  0xf8 flags32 device_flags 0=position_loops 2=allow_interpolation
+  0xfc f32 power_rate
+  0x100 f32 power_acceleration_rate
+  0x104 f32 position_rate
+  0x108 f32 position_acceleration_rate
+  0x10c f32 depowered_position_rate
+  0x110 f32 depowered_position_acceleration_rate
+  0x114 flags16 lightmap_flags 0=don_t_use_in_lightmap 1=don_t_use_in_lightprobe
+  0x118 tagref open
+  0x128 tagref close
+  0x138 tagref opened
+  0x148 tagref closed
+  0x158 tagref depowered
+  0x168 tagref repowered
+  0x178 f32 delay_time
+  0x17c tagref delay_effect
+  0x18c f32 activation_radius
+  0x190 enum16 machine_type 0=door 1=platform 2=gear
+  0x192 flags16 machine_flags 0=pathfinding_obstacle 1=but_not_when_open 2=elevator 3=portal_blocker 4=not_pathfinding_mobile 5=default_occlusion_bounds
+  0x194 f32 door_open_time
+  0x198 rangef door_occlusion_bounds
+  0x1a0 enum16 collision_response 0=pause_until_crushed 1=reverse_directions
+  0x1a2 i16 elevator_node
+  0x1a4 enum16 pathfinding_policy 0=discs 1=sectors 2=cut_out 3=none

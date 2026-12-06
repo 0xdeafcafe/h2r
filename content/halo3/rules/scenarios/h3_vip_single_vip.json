@@ -1,0 +1,53 @@
+{
+ "teams": [
+  0,
+  1
+ ],
+ "players": [
+  {
+   "slot": 0,
+   "team": 0,
+   "unit": 100
+  },
+  {
+   "slot": 1,
+   "team": 0,
+   "unit": 101
+  },
+  {
+   "slot": 2,
+   "team": 1,
+   "unit": 102
+  },
+  {
+   "slot": 3,
+   "team": 1,
+   "unit": 103
+  }
+ ],
+ "variant": {
+  "team_play": 1,
+  "score_limit": 10
+ },
+ "options": 1086853128,
+ "ticks": [
+  {
+   "events": [
+    {
+     "spawn": 0
+    },
+    {
+     "spawn": 1
+    },
+    {
+     "spawn": 2
+    },
+    {
+     "spawn": 3
+    }
+   ]
+  },
+  {},
+  {}
+ ]
+}

@@ -1,0 +1,19 @@
+tick 0: 0 calls
+  on init: NoHandler
+  on round_start: NoHandler
+  on spawn: NoHandler
+  on spawn: NoHandler
+  on tick: NoHandler
+tick 1: 0 calls
+  on tick: NoHandler
+tick 2: 0 calls
+  on kill: NoHandler
+  on tick: NoHandler
+tick 3: 0 calls
+  on tick: NoHandler
+total: 0 calls over 4 ticks
+player 0: team 0, score 0, lives 0, alive
+player 1: team 1, score 0, lives 0, dead
+team 0: score 0
+team 1: score 0
+result: the round was still running

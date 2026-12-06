@@ -1,0 +1,28 @@
+tick 0: 0 calls
+  on init: NoHandler
+  on round_start: NoHandler
+  on spawn: NoHandler
+  on spawn: NoHandler
+  on spawn: NoHandler
+  on tick: NoHandler
+tick 1: 2 calls
+  on kill: Ran
+  on tick: NoHandler
+  score(Player(Some(0)), Int(1))
+  score(Player(Some(1)), Int(-1))
+tick 2: 3 calls
+  on kill: Ran
+  on tick: NoHandler
+  score(Player(Some(2)), Int(1))
+  score(Player(Some(2)), Int(2))
+  score(Player(Some(0)), Int(-1))
+tick 3: 0 calls
+  on tick: NoHandler
+total: 5 calls over 4 ticks
+player 0: team 0, score 0, lives 0, dead
+player 1: team 1, score -1, lives 0, dead
+player 2: team 2, score 3, lives 0, alive
+team 0: score 0
+team 1: score -1
+team 2: score 3
+result: the round was still running

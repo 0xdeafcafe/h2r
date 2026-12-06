@@ -1681,22 +1681,93 @@ pub mod object_leaves {
     /// The engine globals pointer (`[0x004cf77c]`).
     const EFFECT_GLOBALS: u32 = 0x004c_f77c;
 
-    /// `0x00107980(definition field, device)`, the callee `device_group_set`
-    /// makes per device: not ported.
-    fn device_callout(what: &str, device: u32, argument: u32) {
-        logging::gap!((), "device_group_set: {what} (device {device:#x}, argument {argument:#x}) is not ported: no lifted fallback; skipped")
+    /// One step of a device group walk, in retail's order ([`group_set_steps`]):
+    /// the group walks interleave guest calls (the triggers `0x00107980` start
+    /// an effect or a sound) with writes the next step reads, so a walk is a
+    /// list the leaf runs as far as it can and the driver
+    /// ([`super::super::super::device_steps`]) finishes.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DeviceStep {
+        /// `0x00107980(eax = field, edx = device)`: the effect or sound the
+        /// tag `field` names starts on the device; any other tag, or none,
+        /// does nothing.
+        Trigger { device: u32, field: u32 },
+        /// The device's attached effect (`+0xd4` of its object body), when it
+        /// has one, takes flag `0x800` (`0x000b58c0`, [`effect_flag`]).
+        EffectFlag { device: u32 },
+        /// `0x000b7360(device)`: the device and its parents are marked.
+        Mark(u32),
     }
 
-    /// `0x001071e0(group, value)` (`device_group_set`): move a device group to
-    /// `value` (clamped to 0..1, a NaN unchanged). A group already at the
-    /// value, or one flagged both 1 (animating) and 2 (set), answers 0; else
-    /// the group takes flag 2 and the value, each device (mask `0x380`) whose
-    /// body `+0x130` is the group plays its definition's increasing (`+0x108`,
-    /// value above 0) or decreasing (`+0x100`) animation (`0x00107980`, not
-    /// ported) and each whose `+0x13c` is the group attaches its effect
-    /// (`+0xd4`; `0x000b58c0`, [`effect_flag`]); both mark the device
-    /// (`0x000b7360`). Answers 1.
-    pub fn leaf_001071e0(m: &mut dyn GuestMemory, group: u32, value: u32) -> Result<u32, MemFault> {
+    /// The device group array's entry of `group` (`[0x004e0328]`'s data at
+    /// `+0x44`, 12 bytes a group).
+    fn group_entry(m: &mut dyn GuestMemory, group: u32) -> Result<u32, MemFault> {
+        Ok(m.u32(m.u32(GROUPS)?.wrapping_add(0x44))?.wrapping_add((group & 0xffff).wrapping_mul(12)))
+    }
+
+    /// What `0x00107980` does with the tag `field`: `None` for no tag, else
+    /// the group of the tag decides ([`sim_objects::device::trigger_kind`]).
+    pub fn device_trigger_kind(m: &dyn GuestMemory, field: u32) -> Result<Option<sim_objects::device::TriggerKind>, MemFault> {
+        if field == u32::MAX {
+            return Ok(None);
+        }
+        let entries = m.u32(TAG_INDEX)?;
+        let group = m.u32(entries.wrapping_add((i32::from(field as u16 as i16) << 4) as u32))?;
+        Ok(Some(sim_objects::device::trigger_kind(group)))
+    }
+
+    /// Whether the step starts an effect or a sound: guest calls, which the
+    /// driver makes between segments.
+    fn needs_guest(m: &mut dyn GuestMemory, step: DeviceStep) -> Result<bool, MemFault> {
+        let DeviceStep::Trigger { field, .. } = step else { return Ok(false) };
+        Ok(!matches!(device_trigger_kind(&*m, field)?, None | Some(sim_objects::device::TriggerKind::Nothing)))
+    }
+
+    /// A step that makes no guest call (a trigger of a tag that is neither an
+    /// effect nor a sound is one that does nothing).
+    pub fn apply_device_step(m: &mut dyn GuestMemory, step: DeviceStep) -> Result<(), MemFault> {
+        match step {
+            DeviceStep::Trigger { .. } => Ok(()),
+            DeviceStep::EffectFlag { device } => {
+                let object = object_body(m, device)?;
+                let effect = m.u32(object.wrapping_add(0xd4))?;
+                if effect != u32::MAX {
+                    effect_flag(m, effect, 0x800)?;
+                }
+                Ok(())
+            }
+            DeviceStep::Mark(device) => mark_chain(m, device),
+        }
+    }
+
+    /// Run `steps` up to the first that needs a guest call. When there is one,
+    /// the rest go to the driver with the builtin's `answer` and the body
+    /// stops (the memory fault the body answers is the stop, as the custom
+    /// animation's); else the answer is the leaf's.
+    fn run_device_steps(m: &mut dyn GuestMemory, steps: Vec<DeviceStep>, answer: u32) -> Result<u32, MemFault> {
+        for (i, step) in steps.iter().enumerate() {
+            if needs_guest(m, *step)? {
+                super::super::super::device_steps::request(super::super::super::device_steps::Pending {
+                    steps: steps[i..].to_vec(),
+                    answer,
+                });
+                return Err(MemFault { addr: 0, len: 1, write: false });
+            }
+            apply_device_step(m, *step)?;
+        }
+        Ok(answer)
+    }
+
+    /// `0x001071e0(group, value)` (`device_group_set`) up to its guest calls:
+    /// move a device group to `value` (clamped to 0..1, a NaN unchanged). A
+    /// group already at the value, or one flagged both 1 (animating) and 2
+    /// (set), answers 0 with no steps; else the group takes flag 2 and the
+    /// value, and each device (mask `0x380`) whose body `+0x130` is the group
+    /// triggers its definition's increasing (`+0x108`, value above 0) or
+    /// decreasing (`+0x100`) tag and is marked, and each whose `+0x13c` is the
+    /// group has its effect flagged (`+0xd4`) and is marked. Answers 1 and the
+    /// steps in retail's order.
+    fn group_set_steps(m: &mut dyn GuestMemory, group: u32, value: u32) -> Result<(u32, Vec<DeviceStep>), MemFault> {
         let mut value = f32::from_bits(value);
         if 0.0 > value {
             value = 0.0;
@@ -1704,37 +1775,41 @@ pub mod object_leaves {
             value = 1.0;
         }
         if group == u32::MAX {
-            return Ok(0);
+            return Ok((0, Vec::new()));
         }
-        let entry = m.u32(m.u32(GROUPS)?.wrapping_add(0x44))?.wrapping_add((group & 0xffff).wrapping_mul(12));
+        let entry = group_entry(m, group)?;
         if f32::from_bits(m.u32(entry.wrapping_add(4))?) == value {
-            return Ok(0);
+            return Ok((0, Vec::new()));
         }
         let flags = m.u16(entry.wrapping_add(2))?;
         if flags & 1 != 0 && flags & 2 != 0 {
-            return Ok(0);
+            return Ok((0, Vec::new()));
         }
         m.set_u16(entry.wrapping_add(2), flags | 2)?;
         m.set_u32(entry.wrapping_add(4), value.to_bits())?;
+        let mut steps = Vec::new();
         let mut cursor = 0u16;
         while let Some((device, body)) = next_object(m, DEVICES, 0, &mut cursor)? {
             let tag = m.u32(body)?;
             let definition = tag_data(m, tag)?;
             if m.u32(body.wrapping_add(0x130))? == group {
                 let field = m.u32(definition.wrapping_add(if value > 0.0 { 0x108 } else { 0x100 }))?;
-                device_callout("the definition animation 0x107980", device, field);
-                mark_chain(m, device)?;
+                steps.push(DeviceStep::Trigger { device, field });
+                steps.push(DeviceStep::Mark(device));
             }
             if m.u32(body.wrapping_add(0x13c))? == group {
-                let object = object_body(m, device)?;
-                let effect = m.u32(object.wrapping_add(0xd4))?;
-                if effect != u32::MAX {
-                    effect_flag(m, effect, 0x800)?;
-                }
-                mark_chain(m, device)?;
+                steps.push(DeviceStep::EffectFlag { device });
+                steps.push(DeviceStep::Mark(device));
             }
         }
-        Ok(1)
+        Ok((1, steps))
+    }
+
+    /// `0x001071e0(group, value)` (`device_group_set`): [`group_set_steps`]
+    /// and its steps. Answers its answer.
+    pub fn leaf_001071e0(m: &mut dyn GuestMemory, group: u32, value: u32) -> Result<u32, MemFault> {
+        let (answer, steps) = group_set_steps(m, group, value)?;
+        run_device_steps(m, steps, answer)
     }
 
     /// `0x00107140(value, device)` (`device_set_position`): `device_group_set`
@@ -1746,9 +1821,332 @@ pub mod object_leaves {
         }
         let body = object_body(m, device)?;
         let group = m.u32(body.wrapping_add(0x13c))?;
-        let answer = if group != u32::MAX { leaf_001071e0(m, group, value)? & 0xff } else { 0 };
+        let (answer, mut steps) = if group != u32::MAX { group_set_steps(m, group, value)? } else { (0, Vec::new()) };
+        steps.push(DeviceStep::Mark(device));
+        run_device_steps(m, steps, answer & 0xff)
+    }
+
+    /// `0x00107520(object)`: the device and every device among its children
+    /// are told their state changed. A device (mask `0x380`) takes flag 4
+    /// (`+0x12c`) and is marked; the walk follows the first child (`+0x10`)
+    /// and each next sibling (`+0xc`).
+    fn notify(m: &mut dyn GuestMemory, handle: u32) -> Result<(), MemFault> {
+        let body = object_body(m, handle)?;
+        if (1u32 << (m.u8(body.wrapping_add(0xaa))? & 31)) & DEVICES != 0 {
+            m.set_u32(body.wrapping_add(0x12c), m.u32(body.wrapping_add(0x12c))? | 4)?;
+            mark_chain(m, handle)?;
+        }
+        let mut child = m.u32(body.wrapping_add(0x10))?;
+        while child != u32::MAX {
+            notify(m, child)?;
+            let next = object_body(m, child)?.wrapping_add(0xc);
+            child = m.u32(next)?;
+        }
+        Ok(())
+    }
+
+    /// `0x00107190(value, device)` (`device_set_power`): the device is told
+    /// (`0x00107520`), takes `value` at `+0x134`, is marked, and its group
+    /// (`+0x130`) is set to `value` (`0x001071e0`, its answer unused). No
+    /// device does nothing.
+    pub fn leaf_00107190(m: &mut dyn GuestMemory, value: u32, device: u32) -> Result<(), MemFault> {
+        if device == u32::MAX {
+            return Ok(());
+        }
+        let body = object_body(m, device)?;
+        notify(m, device)?;
+        m.set_u32(body.wrapping_add(0x134), value)?;
         mark_chain(m, device)?;
-        Ok(answer)
+        let group = m.u32(body.wrapping_add(0x130))?;
+        let (answer, steps) = group_set_steps(m, group, value)?;
+        run_device_steps(m, steps, answer).map(|_| ())
+    }
+
+    /// `0x00107430(group, value)` (`device_group_set_immediate`): the group
+    /// takes `value` clamped to 0..1 (a NaN unchanged) at once, and each
+    /// device (mask `0x380`) of the group is told (`0x00107520`), takes the
+    /// value at once (`+0x134` for the group at `+0x130`, `+0x140` for the one
+    /// at `+0x13c`, the word after each zeroed: no rate) and is marked. No
+    /// group does nothing.
+    pub fn leaf_00107430(m: &mut dyn GuestMemory, group: u32, value: u32) -> Result<(), MemFault> {
+        if group == u32::MAX {
+            return Ok(());
+        }
+        let mut value = f32::from_bits(value);
+        if 0.0 > value {
+            value = 0.0;
+        } else if value > 1.0 {
+            value = 1.0;
+        }
+        let entry = group_entry(m, group)?;
+        m.set_u32(entry.wrapping_add(4), value.to_bits())?;
+        let mut cursor = 0u16;
+        while let Some((device, body)) = next_object(m, DEVICES, 0, &mut cursor)? {
+            for (group_at, value_at) in [(0x130u32, 0x134u32), (0x13c, 0x140)] {
+                if m.u32(body.wrapping_add(group_at))? == group {
+                    notify(m, device)?;
+                    m.set_u32(body.wrapping_add(value_at), value.to_bits())?;
+                    m.set_u32(body.wrapping_add(value_at + 4), 0)?;
+                    mark_chain(m, device)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `0x00107370(device, value)` (`device_set_position_immediate`): the
+    /// device's position group (`+0x13c`) takes `value` at once
+    /// ([`leaf_00107430`]; none does nothing), the device takes flag `0x80`
+    /// (`+0x12c`) and is marked. No device does nothing.
+    pub fn leaf_00107370(m: &mut dyn GuestMemory, device: u32, value: u32) -> Result<(), MemFault> {
+        if device == u32::MAX {
+            return Ok(());
+        }
+        let body = object_body(m, device)?;
+        let group = m.u32(body.wrapping_add(0x13c))?;
+        if group != u32::MAX {
+            leaf_00107430(m, group, value)?;
+        }
+        m.set_u32(body.wrapping_add(0x12c), m.u32(body.wrapping_add(0x12c))? | 0x80)?;
+        mark_chain(m, device)
+    }
+
+    /// A bit of a machine body's word `+0x1cc` set (`on`) or cleared, and the
+    /// machine marked: bit 0 set stops it operating by itself, bit 1 set stops
+    /// it closing by itself. Any other object, or none, does nothing.
+    fn machine_word_bit(m: &mut dyn GuestMemory, device: u32, bit: u32, on: bool) -> Result<(), MemFault> {
+        let body = typed_body(m, device, 0x80)?;
+        if body == 0 {
+            return Ok(());
+        }
+        let word = m.u32(body.wrapping_add(0x1cc))?;
+        m.set_u32(body.wrapping_add(0x1cc), if on { word | bit } else { word & !bit })?;
+        mark_chain(m, device)
+    }
+
+    /// `0x00107590(flag, device)` (`device_operates_automatically_set`): a
+    /// machine (mask `0x80`) has bit 0 of its word `+0x1cc` cleared for a true
+    /// flag and set for a false one, and is marked.
+    pub fn leaf_00107590(m: &mut dyn GuestMemory, flag: u8, device: u32) -> Result<(), MemFault> {
+        machine_word_bit(m, device, 1, flag == 0)
+    }
+
+    /// `0x001075e0(flag, device)` (`device_closes_automatically_set`): as
+    /// [`leaf_00107590`] over bit 1.
+    pub fn leaf_001075e0(m: &mut dyn GuestMemory, flag: u8, device: u32) -> Result<(), MemFault> {
+        machine_word_bit(m, device, 2, flag == 0)
+    }
+
+    /// `0x00107630(flag, group)` (`device_group_change_only_once_more_set`):
+    /// the group's flag byte (`+2`) takes bit 0 by `flag` and loses bit 1;
+    /// each device (mask `0x380`) of the group, by either of its group words,
+    /// is marked. No group does nothing.
+    pub fn leaf_00107630(m: &mut dyn GuestMemory, flag: u8, group: u32) -> Result<(), MemFault> {
+        if group == u32::MAX {
+            return Ok(());
+        }
+        let at = group_entry(m, group)?.wrapping_add(2);
+        let byte = m.u8(at)?;
+        m.set_u8(at, if flag != 0 { byte | 1 } else { byte & 0xfe })?;
+        m.set_u8(at, m.u8(at)? & 0xfd)?;
+        let mut cursor = 0u16;
+        while let Some((device, body)) = next_object(m, DEVICES, 0, &mut cursor)? {
+            if m.u32(body.wrapping_add(0x130))? == group {
+                mark_chain(m, device)?;
+            }
+            if m.u32(body.wrapping_add(0x13c))? == group {
+                mark_chain(m, device)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The reals `0x00107ab0` reads: one half, two, and the thresholds under
+    /// which the time and the distance count as none.
+    const HALF: f32 = 0.5;
+    const TWO: f32 = 2.0;
+    const NO_TIME: f32 = 9.999_999_747_378_752e-5;
+    const NO_DISTANCE: f32 = 9.999_999_974_752_427e-7;
+
+    /// `0x00107ab0(ecx = block; position, seconds, ease in, ease out, final
+    /// rate; xmm6 = rate now)`: set up the block of a device's position (or
+    /// overlay) move to `position` over `seconds`, easing in and out for the
+    /// given times (each cut to what fits). The block's words:
+    ///
+    /// | Word | Holds |
+    /// |---|---|
+    /// | `+0x00`, `+0x08` | the value now, clamped to 0..1 |
+    /// | `+0x04` | `rate_now` |
+    /// | `+0x0c` | the target position, clamped to 0..1 |
+    /// | `+0x10`, `+0x14` | the two derived words (the ease-in's and the ease-out's); 0 for no move |
+    /// | `+0x18` | the cruise rate |
+    /// | `+0x1c` | `seconds`, 0 or more |
+    ///
+    /// No move (`seconds` under [`NO_TIME`], or the distance under
+    /// [`NO_DISTANCE`]) leaves the zeros. Single-precision SSE in retail's
+    /// order, with the two threshold tests on the x87 (exact for singles).
+    fn animate_block(
+        m: &mut dyn GuestMemory,
+        block: u32,
+        position: f32,
+        seconds: f32,
+        ease_in: f32,
+        ease_out: f32,
+        final_rate: f32,
+        rate_now: f32,
+    ) -> Result<(), MemFault> {
+        let at = |i: u32| block.wrapping_add(i);
+        let seconds = if seconds > 0.0 { seconds } else { 0.0 };
+        let mut ease_in = if ease_in > 0.0 { ease_in } else { 0.0 };
+        let mut ease_out = if ease_out > 0.0 { ease_out } else { 0.0 };
+        // An ease-in longer than the move is cut to it, and the ease-out to
+        // what is left.
+        if ease_in > seconds {
+            ease_in = seconds;
+        }
+        let left = seconds - ease_in;
+        if !(left > ease_out) {
+            ease_out = left;
+        }
+        let now = f32::from_bits(m.u32(block)?);
+        let now = if 0.0 > now {
+            0.0
+        } else if now > 1.0 {
+            1.0
+        } else {
+            now
+        };
+        let target = if 0.0 > position {
+            0.0
+        } else if position > 1.0 {
+            1.0
+        } else {
+            position
+        };
+        let delta = target - now;
+        m.set_u32(block, target.to_bits())?;
+        m.set_u32(at(8), target.to_bits())?;
+        m.set_u32(at(0xc), target.to_bits())?;
+        m.set_u32(at(0x10), 0)?;
+        m.set_u32(at(0x14), 0)?;
+        m.set_u32(at(4), 0)?;
+        m.set_u32(at(0x18), 0)?;
+        m.set_u32(at(0x1c), seconds.to_bits())?;
+        if NO_TIME > seconds.abs() {
+            return Ok(());
+        }
+        let distance = delta.abs();
+        if NO_DISTANCE > distance {
+            return Ok(());
+        }
+        let mut sum = left - ease_out;
+        m.set_u32(block, now.to_bits())?;
+        m.set_u32(at(8), now.to_bits())?;
+        sum += ease_out * HALF;
+        sum += ease_in * HALF;
+        m.set_u32(at(0x10), 0)?;
+        m.set_u32(at(0x14), distance.to_bits())?;
+        m.set_u32(at(4), rate_now.to_bits())?;
+        m.set_u32(at(0x18), 0)?;
+        let rate = if sum == 0.0 {
+            delta / seconds
+        } else {
+            let mut rate = delta;
+            rate -= (ease_in * HALF) * rate_now;
+            rate -= (ease_out * HALF) * final_rate;
+            rate / sum
+        };
+        m.set_u32(at(0x18), rate.to_bits())?;
+        if ease_in > 0.0 {
+            let k = (rate - rate_now) / ease_in;
+            if k != 0.0 {
+                m.set_u32(at(0x10), (((rate * rate) - (rate_now * rate_now)) / (k * TWO)).to_bits())?;
+            }
+        }
+        if ease_out > 0.0 {
+            let k = (final_rate - rate) / ease_out;
+            if k != 0.0 {
+                m.set_u32(at(0x14), (distance - (((final_rate * final_rate) - (rate * rate)) / (k * TWO))).to_bits())?;
+            }
+        }
+        Ok(())
+    }
+
+    /// `0x00108600(position, seconds, ease in, ease out, from_rate, device)`
+    /// (`device_animate_position`): a device (mask `0x380`) whose flag bit 3
+    /// (`+0x12c`) is set has bit 5 cleared and its position block (`+0x14c`)
+    /// set up ([`animate_block`], final rate 0; the rate now is the block's
+    /// own `+0x150` when `from_rate`, else 0), and is marked. Any other
+    /// object, or none, does nothing.
+    pub fn leaf_00108600(
+        m: &mut dyn GuestMemory,
+        position: u32,
+        seconds: u32,
+        ease_in: u32,
+        ease_out: u32,
+        from_rate: u8,
+        device: u32,
+    ) -> Result<(), MemFault> {
+        if device == u32::MAX {
+            return Ok(());
+        }
+        let body = typed_body(m, device, DEVICES)?;
+        if body == 0 {
+            return Ok(());
+        }
+        let flags = m.u32(body.wrapping_add(0x12c))?;
+        if flags & 8 == 0 {
+            return Ok(());
+        }
+        m.set_u32(body.wrapping_add(0x12c), flags & !0x20)?;
+        let rate_now = if from_rate != 0 { f32::from_bits(m.u32(body.wrapping_add(0x150))?) } else { 0.0 };
+        animate_block(
+            m,
+            body.wrapping_add(0x14c),
+            f32::from_bits(position),
+            f32::from_bits(seconds),
+            f32::from_bits(ease_in),
+            f32::from_bits(ease_out),
+            0.0,
+            rate_now,
+        )?;
+        mark_chain(m, device)
+    }
+
+    /// `0x00108670(position, seconds, ease in, ease out, device)`
+    /// (`device_animate_overlay`): as [`leaf_00108600`] over flag bit 4,
+    /// clearing bit 6, the block at `+0x16c` and a rate now of 0.
+    pub fn leaf_00108670(
+        m: &mut dyn GuestMemory,
+        position: u32,
+        seconds: u32,
+        ease_in: u32,
+        ease_out: u32,
+        device: u32,
+    ) -> Result<(), MemFault> {
+        if device == u32::MAX {
+            return Ok(());
+        }
+        let body = typed_body(m, device, DEVICES)?;
+        if body == 0 {
+            return Ok(());
+        }
+        let flags = m.u32(body.wrapping_add(0x12c))?;
+        if flags & 0x10 == 0 {
+            return Ok(());
+        }
+        m.set_u32(body.wrapping_add(0x12c), flags & !0x40)?;
+        animate_block(
+            m,
+            body.wrapping_add(0x16c),
+            f32::from_bits(position),
+            f32::from_bits(seconds),
+            f32::from_bits(ease_in),
+            f32::from_bits(ease_out),
+            0.0,
+            0.0,
+        )?;
+        mark_chain(m, device)
     }
 
     /// `0x00107ed0(device, name, value)` (`device_set_position_track`): play
@@ -1916,3 +2314,6 @@ mod ai_ready_tests {
         assert!(actor_ready(&world(&[]), 0).unwrap());
     }
 }
+
+#[cfg(test)]
+mod device_leaf_tests;

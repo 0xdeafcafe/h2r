@@ -67,14 +67,51 @@ pub const RETAIL_CAMPAIGN: u32 = 1;
 /// Most elements a list we copy may have.
 const MAX_ELEMENTS: u32 = 256;
 
-/// The store's campaign levels, by the map name the game opens (the
-/// scenario's basename), with their scenario paths.
-fn store_campaign(data_root: &Path) -> BTreeMap<String, String> {
-    crate::sandbox::store_levels(data_root)
+/// A store campaign level's scenario paths: its own, and the one its start
+/// record holds (`crate::sandbox::StoreLevel::open_scenario`), whose
+/// basename is the file the game opens (`halo1_a30`).
+struct StoreScenario {
+    own: String,
+    open: String,
+}
+
+/// The Halo 1 store's campaign levels, by the basename of their own
+/// scenario (the name a manifest lists them by: `a30`).
+fn store_campaign(data_root: &Path) -> BTreeMap<String, StoreScenario> {
+    crate::sandbox::game_levels(data_root, h1store::key::Game::Halo1)
         .into_iter()
         .filter(|l| l.kind == crate::level_boot::Kind::Campaign)
-        .map(|l| (l.map().to_owned(), l.scenario.clone()))
+        .map(|l| {
+            let own = l.scenario.rsplit('\\').next().unwrap_or(&l.stem).to_owned();
+            (own, StoreScenario { open: l.open_scenario(), own: l.scenario })
+        })
         .collect()
+}
+
+/// [`cl::build`] over the manifests [`installed`] returns, with each Halo 1
+/// level's start record holding the scenario the game opens its map by
+/// (`levels\a30\halo1_a30`: a store level's map name has its game in it,
+/// `crate::sandbox::StoreLevel::map`). A manifest names a level by its
+/// scenario's basename and keeps the store's scenario path, so its cards,
+/// pictures and progress keep that name.
+pub fn build_installed(
+    data_root: &Path,
+    manifests: &[CampaignManifest],
+    retail_campaigns: &[u32],
+    retail_maps: &[u32],
+) -> Result<Vec<Built>, content::campaign_list::CampaignError> {
+    let mut built = cl::build(manifests, retail_campaigns, retail_maps)?;
+    let stored = store_campaign(data_root);
+    for l in built
+        .iter_mut()
+        .filter(|b| b.key == HALO1_KEY)
+        .flat_map(|b| b.levels.iter_mut())
+    {
+        if let Some(s) = stored.get(&l.map) {
+            l.scenario = s.open.clone();
+        }
+    }
+    Ok(built)
 }
 
 /// The campaigns installed under `<data>/campaigns`: every
@@ -132,7 +169,7 @@ pub fn installed(
             let Some(scenario) = halo1.get(&l.map) else {
                 return false;
             };
-            l.scenario = Some(scenario.clone());
+            l.scenario = Some(scenario.own.clone());
             true
         });
         if m.levels.len() < before {
@@ -923,7 +960,7 @@ pub fn boot_state(data_root: &Path, disc: &Path) -> Option<State> {
     if ms.is_empty() {
         return None;
     }
-    let built = match cl::build(&ms, &retail_campaigns, &retail_maps) {
+    let built = match build_installed(data_root, &ms, &retail_campaigns, &retail_maps) {
         Ok(b) => b,
         Err(e) => {
             logging::info!(target: "campaigns", "{e}; one campaign, as retail");

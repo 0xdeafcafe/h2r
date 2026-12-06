@@ -1,0 +1,164 @@
+// Halo 3 Juggernaut: one Juggernaut at a time, chosen and replaced by Halo 3's
+// rules, with its six scoring events and its destination zones.
+//
+// Source: the `sily` tags under multiplayer\game_variant_settings\juggernaut\
+// in mainmenu.map (scripts/h3-gametype-settings.py;
+// docs/formats/rules/halo3-game-types.md has the table). Differences from Halo 2's
+// Juggernaut (content/core/rules/juggernaut.rules):
+//   juggernaut_score_to_win         default 10, none allowed    (Halo 2: 15)
+//   juggernaut_scoring_jugg_kill    default 1: killing the Juggernaut
+//   juggernaut_scoring_kill_as_jugg default 1: a Juggernaut's kill
+//   juggernaut_scoring_kill         default 0: any other kill    (Halo 2: 0, takeover 0)
+//   juggernaut_scoring_arrival      default 0: the Juggernaut at a destination
+//   juggernaut_scoring_suicide      default -1, _betrayal default -1
+//   juggernaut_selection_initial    random | first kill | first death   (default random)
+//   juggernaut_selection_next       killer | killed by | unchanged | random (default killer)
+//   juggernaut_next_delay           default 3 seconds, 0 to 10
+//   juggernaut_zones_enabled        default off: here the zones are on when the map has them
+//   juggernaut_zones_movement       none, 10 s to 5 min, on arrival, on switch; _order random | sequence
+//                                   (a move time here is at most 30 s)
+// Gaps (named, not faked):
+//   juggernaut_selection_next `killed by`   the tag names the choice and nothing
+//                                   settles whose death it follows; it plays as `killer`
+//   juggernaut_allied_against       (default on) Juggernauts of one team fight the
+//                                   rest; `set_team` is untraced, so teams are kept
+//   juggernaut_respawn              (default on) no entry names a respawn rule for the role
+//   the Juggernaut's traits (speed, shields, damage, the aura mark)   `role_traits`
+//                                   is untraced and the values are in the XEX, not in a tag
+//   the zones' own movement `on switch`   no read says a switch happened
+// Entries a host cannot make yet (`verify::unhostable`): none; `h2 rules caps` lists
+// `role_traits` as untraced, so the role's traits are not known to apply.
+rules "Halo 3 Juggernaut" 1
+type juggernaut
+requires hud.message
+about "Halo 3's Juggernaut: the one who kills you takes over; score for killing the Juggernaut and for kills as one."
+quick score_limit, time_limit, kill_as_jugg_points
+
+settings {
+    score_limit = 10
+    time_limit = 0s
+}
+
+enum Initial { random, first_kill, first_death }
+enum Next { killer, killed_by, unchanged, random }
+
+option kill_points: int 0..7 = 0 "Kill points" "Points for a kill by a player who is not the Juggernaut"
+option jugg_kill_points: int 0..7 = 1 "Juggernaut kill points" "Points for killing the Juggernaut"
+option kill_as_jugg_points: int 0..7 = 1 "Kill as Juggernaut points" "Points for each kill the Juggernaut makes"
+option arrival_points: int 0..7 = 0 "Arrival points" "Points when the Juggernaut reaches the destination"
+option suicide_cost: int 0..3 = 1 "Suicide penalty" "Points a suicide costs"
+option betrayal_cost: int 0..3 = 1 "Betrayal penalty" "Points killing a teammate costs"
+option initial: Initial = Initial.random "First Juggernaut" "How the first Juggernaut is chosen"
+option next: Next = Next.killer "Next Juggernaut" "Who takes the role when the Juggernaut dies"
+option next_delay: time 0s..10s = 3s "Next delay" "Time between a Juggernaut's death and the next one"
+option zones_time: time 0s..30s = 0s "Destination moves" "Time a destination stays; 0 never moves it"
+option zones_random: bool = true "Random destinations" "The next destination is drawn, not the next in order"
+option move_on_arrival: bool = false "Move on arrival" "The destination moves when the Juggernaut arrives"
+
+// The map's destinations, numbered from 0 (a netgame flag each).
+label destination: zones numbered at most 8 = "juggernaut_destination"
+
+global var jugg: player? = none
+global var heir: player? = none
+global var wait: timer
+global var dest: int = -1
+global var moves: timer
+global var armed: bool = false
+
+// The role to `p`: the Juggernaut before gives it up.
+fn crown(p: player) {
+    if let j = jugg {
+        if j != p { role_traits(j, false) }
+    }
+    jugg = p
+    heir = none
+    role_traits(p, true)
+    message(all, "{p} is the Juggernaut")
+}
+
+fn draw() {
+    for each pick(players, 1) p { crown(p) }
+}
+
+// The destination in play: the next number, or one drawn.
+fn relocate() {
+    let n = count(destination)
+    if n > 0 {
+        if let old = destination[dest] { hide_area(old) }
+        if zones_random { dest = random(n) } else { dest = (dest + 1) % n }
+        if let zone = destination[dest] { show_area(zone, none) }
+        if zones_time > 0s { moves = zones_time }
+    }
+}
+
+on round_start {
+    jugg = none
+    heir = none
+    armed = initial != Initial.random
+    if initial == Initial.random { draw() }
+    dest = -1
+    relocate()
+}
+
+// A Juggernaut that dies leaves the role to its heir after the delay: the
+// killer, the player itself (`unchanged`), or a draw (a suicide or a
+// `random`).
+fn lose(victim: player, killer: player?) {
+    role_traits(victim, false)
+    jugg = none
+    heir = none
+    if next == Next.unchanged { heir = victim }
+    else if next == Next.killer or next == Next.killed_by { heir = killer }
+    wait = max(next_delay, 1t)
+}
+
+on kill(victim, killer) {
+    let fresh = armed and jugg == none
+    if fresh and initial == Initial.first_death {
+        // The first death names the first Juggernaut: the one who died.
+        armed = false
+        crown(victim)
+    } else if fresh and initial == Initial.first_kill and killer != none and killer != victim {
+        armed = false
+        crown(killer)
+    } else if killer == none or killer == victim {
+        if suicide_cost != 0 { score(victim, 0 - suicide_cost) }
+        if jugg == victim { lose(victim, none) }
+    } else if variant.team_play and killer.team == victim.team {
+        if betrayal_cost != 0 { score(killer, 0 - betrayal_cost) }
+    } else if victim == jugg {
+        if jugg_kill_points != 0 { score(killer, jugg_kill_points) }
+        lose(victim, killer)
+    } else if killer == jugg {
+        if kill_as_jugg_points != 0 { score(killer, kill_as_jugg_points) }
+    } else {
+        if kill_points != 0 { score(killer, kill_points) }
+    }
+}
+
+// The next Juggernaut takes the role when the delay ends; a role with no
+// heir (a draw, or a player who quit) is dealt to anyone.
+on timer(wait) {
+    if let h = heir { crown(h) } else { draw() }
+}
+
+on timer(moves) { relocate() }
+
+on enter(destination z, o) {
+    if label_number(z) == dest {
+        if let who = player_of(o) {
+            if jugg != none and who == jugg {
+                if arrival_points != 0 { score(who, arrival_points) }
+                if move_on_arrival { relocate() }
+            }
+        }
+    }
+}
+
+on quit(p) {
+    if heir != none and p == heir { heir = none }
+    if jugg != none and p == jugg {
+        jugg = none
+        wait = max(next_delay, 1t)
+    }
+}

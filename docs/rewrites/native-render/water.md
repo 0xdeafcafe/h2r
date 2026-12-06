@@ -35,7 +35,7 @@ A look's arrays and cube are pack textures with their square slices stacked down
 
 `h3convert::structure::convert` takes each cluster mesh's water parts out of the sections (`water::split`): each part's triangles over the vertices they name, each vertex with the nine floats of its water vertex (`geometry::Mesh::water`, from declaration 27 through declaration 26's corners). The import writes the pack (`cmd-h1::h3_store_import::water_pack`) with one look per `rmw ` method (`water::look`), and the texture pack gains the looks' maps (`textures::map_paths`, `water::texture`). An instance mesh's water stays in its section, untessellated, named as a loss.
 
-`water::ACCEPTED` lists the picks the decode covers; another refuses the look by name and its surfaces are left out, named.
+`water::ACCEPTED` lists the picks the decode covers; another refuses the look by name and its surfaces are left out, named. `watercolor` `pure` draws the flat `water_color_pure` in place of the colour map and `bankalpha` `paint` takes the bank from the colour map's alpha ([notes/2026-12-06-water-shader-evidence.md](../../tools/h3/notes/2026-12-06-water-shader-evidence.md), "Options of the other maps").
 
 ### Tessellation
 
@@ -59,7 +59,7 @@ Pixel:
 3. Refraction: the scene copy at the pixel moved by `refraction_texcoord_shift * slope * saturate(3 thickness) * saturate(2 / distance)`, back to the unmoved pixel where the moved one is in front of the water. `T = exp(-murkiness * lerp(ray, drop, refraction_depth_dominant_ratio)) * saturate(1 - distance / refraction_extinct_distance)`; the refraction is the colour map times `watercolor_coefficient` and the light, mixed to the scene by `T`.
 4. Reflection: the cube along `reflect(-V, N)` times `reflection_coefficient`, weighed by `min(a, sunspot_cut) + saturate(a - cut) * saturate(light - shadow_intensity_mark)^2`.
 5. Fresnel `F0 + (1 - F0)(1 - N.V)^2.5`, `F0` the look's `fresnel_coefficient`.
-6. Diffuse `saturate(N.z) * water_diffuse * light`; bank `saturate(depth / bankalpha_infuence_depth)`.
+6. Diffuse `saturate(N.z) * water_diffuse * light`; bank `saturate(depth / bankalpha_infuence_depth)`, or with painted bank alpha (option 2) the colour map's alpha at the colour uv.
 7. Foam: by height `saturate((rise - foam_height) / (top - foam_height))^foam_pow`, painted the shape map's blue, or the larger; times the foam maps' alphas.
 8. `colour = lerp(lerp(scene, lerp(refraction, reflection, F) + diffuse, bank), foam, foam amount)`, then to the screen as the level families take it (`h3_to_screen`).
 

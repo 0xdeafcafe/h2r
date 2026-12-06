@@ -41,8 +41,8 @@ its record's path.
 `h2 import halo1` and the automatic import put each level in the tag store
 ([campaign.md](../../tools/h1/campaign/campaign.md) §10). `vfs::LevelMapBackend`
 serves it as `maps\<name>.map`, using the disc's `mainmenu.map` metadata
-resized to the selected level's length. Records keep
-`scenarios\solo\<map>\<map>`; the game copies the map into a campaign cache slot.
+resized to the selected level's length. A Halo 1 level's record holds the store scenario's folders and the level's map name, `levels\a30\halo1_a30`
+(`campaigns::build_installed`), so the file is `maps\halo1_a30.map`; the game copies the map into a campaign cache slot.
 
 ## What we do
 
