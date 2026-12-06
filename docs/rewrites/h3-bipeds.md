@@ -1,7 +1,7 @@
 # Halo 3 bipeds
 
-Status: Design; slice 1 (the XEX map) is done. Nothing else is built: the Spartan and the Elite convert over Halo 2's player bipeds and run Halo 2's update with Halo 2's numbers ([animation.md](../tools/h3/animation.md), "The Spartan"). The slices at the end are the build order.
-Code: `crates/rewrites/sim-h3/` (new: the system), `crates/rewrites/sim-objects/src/biped/update.rs` and `src/damage/apply.rs`, `src/damage_update.rs` (the branches), `crates/formats/tags/src/defs/unit.txt` (the `bipd` extension), `crates/tools/h3map/src/defs/bipd.txt` (new: Halo 3's layout), `crates/tools/h3convert/src/characters.rs` (`spartan_biped`, the writer). Tests: `crates/rewrites/sim-h3/tests/`.
+Status: Design; slice 1 (the XEX map) and slice 2 (the Halo 3 layouts) are done. Nothing else is built: the Spartan and the Elite convert over Halo 2's player bipeds and run Halo 2's update with Halo 2's numbers ([animation.md](../tools/h3/animation.md), "The Spartan"). The slices at the end are the build order.
+Code: `crates/rewrites/sim-h3/` (new: the system), `crates/rewrites/sim-objects/src/biped/update.rs` and `src/damage/apply.rs`, `src/damage_update.rs` (the branches), `crates/formats/tags/src/defs/unit.txt` (the `bipd` extension), `crates/tools/h3map/src/defs/bipd.txt`, `hlmt.txt`, `matg.txt` and `src/biped.rs` (Halo 3's layouts and their readers), `crates/tools/h3convert/src/characters.rs` (`spartan_biped`, the writer). Tests: `crates/rewrites/sim-h3/tests/`.
 Switch: the sandbox field `movement` (`halo1`, `halo2`, `halo3`), read once at game start; see [Which objects](#which-objects).
 Research: [notes/2026-12-06-h3-bipeds-research.md](notes/2026-12-06-h3-bipeds-research.md).
 
@@ -308,7 +308,7 @@ Each slice is one lane. Accept is the test named, plus `cargo xtask test
 |---|---|---|---|---|
 | 0 | Format marker | the `bipd·h3` header marker (another lane) | - | - |
 | 1 | XEX map | done: [the research note](notes/2026-12-06-h3-bipeds-research.md#mode-updates) (mode updates, character physics, jump, landing, crouch, dash, damage, `jpt!` fields, fused operations, retail data) | - | research |
-| 2 | Halo 3 layouts | `h3map` `bipd.txt` from the retail plugin; `hlmt` damage information and `matg` player information read; disc round trip on every multiplayer map | - | ~300 |
+| 2 | Halo 3 layouts | done: `h3map` `bipd.txt`, `hlmt.txt` and the `matg` player blocks from the retail plugins; `h3map::biped` (`Biped`, `DamageInformation`, `Globals`); round trips on Guardian and the retail values read on every multiplayer map (`biped_tests`, disc tier) | - | ~300 |
 | 3 | `bipd` extension | `retail=0x314`, the extension fields with `beside=`, the `sim-tags` reader; a retail `bipd` round trips (needs the `vehi` extension scheme) | 2 | ~250 |
 | 4 | Converter | `spartan_biped` writes Halo 3's numbers to the retail fields and the extension, the `hlmt` damage information, the marker; `CONVERTER` bump; disc test on both bipeds | 0, 3 | ~450 |
 | 5 | System shell | `sim-h3` crate, the `MovementModel` at game start, marker lookup at creation, the gap log, the `H3` store, save and hash, the branch calling an empty step; unmarked bipeds byte-equal | 0 | ~350 |
