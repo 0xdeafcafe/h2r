@@ -418,6 +418,91 @@ fn a_conversion_reads_back_through_halo_2s_decoders() {
     }
 }
 
+/// Halo PC (Custom Edition) images, uncompressed and tight (neither
+/// swizzled nor linear), convert to the layout Halo 2's decoder takes:
+/// power-of-two ones swizzled, every level and cube face; other 2D ones
+/// linear at level 0; a DXT cube's blocks at Halo 2's face offsets. Each
+/// is read back through `assets::texture_desc`, which refused Gephyrophobia's
+/// lightmap pages ("uncompressed image is neither swizzled nor linear"),
+/// and matches the Halo PC image decoded.
+#[test]
+fn a_halo_pc_image_converts_to_a_layout_halo_2_decodes() {
+    const PACKED: u16 = 0x1; // power-of-two dimensions, nothing else
+    let cases = [
+        image(6, 0, [8, 4, 1], 3, PACKED),          // R5G6B5 lightmap page, mips
+        image(11, 2, [4, 4, 1], 2, PACKED),         // A8R8G8B8 cube
+        image(11, 0, [2, 2, 1], 1, PACKED | 0x100), // external, from bitmaps.map
+        image(8, 0, [6, 3, 1], 0, 0),               // A1R5G5B5, not a power of two
+        image(14, 2, [8, 8, 1], 3, DXT | 0x100),    // DXT1 cube, every level to 1x1
+    ];
+    for src in cases {
+        let len = layout_len(&src).unwrap();
+        let px: Vec<u8> = (0..len).map(|b| (b as u8).wrapping_mul(37).wrapping_add(5)).collect();
+        let want = decode_image(&src, &px).unwrap();
+        let bm = Bitmap {
+            kind: 0,
+            encoding: 0,
+            usage: 0,
+            flags: 0,
+            detail_fade: 0.0,
+            sharpen: 0.0,
+            bump_height: 0.0,
+            sprite_budget: [0; 2],
+            color_plate: [0; 2],
+            blur: 0.0,
+            alpha_bias: 0.0,
+            mipmap_count: 0,
+            sprite_usage: 0,
+            sprite_spacing: 0,
+            sequences: vec![],
+            images: vec![src.clone()],
+        };
+        let (out, _) = convert_with(&bm, |_| Ok(px.clone())).unwrap();
+        let mut set = TagSet::new(CacheType::Multiplayer, "h1bitmaps", "invented\\h1bitmaps");
+        let id = out.install(&mut set, "invented\\pc").unwrap();
+        let (bytes, _) = set.build().unwrap();
+        let mut m = Map::from_reader(Cursor::new(bytes.clone())).unwrap();
+        let tags::TagData::Bitmap(b) = tags::DecodedTag::read(&mut m, id).unwrap().data else {
+            panic!("not a bitmap")
+        };
+        let img = &b.images[0];
+        let flags = img.wire.flags.0;
+        assert_eq!(flags & 0x100, 0, "{src:?}: no external flag");
+        let pow2 = src.width.is_power_of_two() && src.height.is_power_of_two();
+        let want_flag = match (src.format.is_dxt(), pow2) {
+            (true, _) => 0x2,
+            (false, true) => 0x8,
+            (false, false) => 0x10,
+        };
+        assert_eq!(flags & 0x1a, want_flag, "{src:?}: flags {flags:#x}");
+        let desc = assets::texture_desc(img, 0).unwrap();
+        let n = desc.layout().unwrap().total_size;
+        let at = img.lods[0].unwrap().pointer.offset as usize;
+        let got = assets::bitmap::decode_bytes(&desc, &bytes[at..at + n]).unwrap();
+        // Halo 2 keeps fewer levels where its rules say so (a linear image
+        // has one; a DXT chain stops at its first one-block level).
+        for g in &got {
+            let w = want
+                .iter()
+                .find(|l| (l.face, l.level) == (g.face, g.level))
+                .unwrap();
+            assert_eq!(g.rgba, w.rgba, "{src:?}: face {} level {}", g.face, g.level);
+        }
+        let levels = if pow2 { 1 + u32::from(src.mip_count) } else { 1 };
+        let faces = if src.kind == ImageKind::Cube { 6 } else { 1 };
+        if !src.format.is_dxt() {
+            assert_eq!(got.len() as u32, levels * faces, "{src:?}");
+        } else {
+            assert_eq!(got.len(), 6 * 2, "8x8 DXT: 8x8 and 4x4 a face");
+        }
+    }
+    // A non-power-of-two cube has neither Halo 2 form: a named error.
+    let cube = image(11, 2, [3, 3, 1], 0, 0);
+    let px = vec![0u8; layout_len(&cube).unwrap()];
+    let err = crate::bitmaps::convert::halo2_layout(&cube, px).unwrap_err();
+    assert!(err.to_string().contains("not powers of two"), "{err}");
+}
+
 #[test]
 fn short_pixels_are_refused_and_long_ones_cut() {
     let img = image(11, 0, [4, 4, 1], 0, SWZ);
