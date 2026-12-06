@@ -1045,15 +1045,12 @@ fn run_configured(
         core.skulls_custom_on,
         core.health_on,
     );
-    // The bots' nav meshes, built in the background where missing or stale
-    // (docs/live/bots/bots.md §10 stage 2); H2_BOTS_NAV_AUTO=0 turns it off.
-    // Sim mode never builds them: a build on a thread is at the wall
-    // clock's mercy (docs/live/sim-bench/sim.md §8).
-    let _nav_worker = if let (true, Some(vfs), None) = (core.bots_on, k.vfs(), &sim_mode) {
-        bots_nav_auto::start(&opts.data_root, vfs, level_name.clone())
-    } else {
-        None
-    };
+    // The bots' nav meshes are read when a map loads and built by `h2 ark`
+    // (docs/apps/cli/ark.md, "Finishing"); the game builds none. A sim run
+    // keeps the same directory for its verified spots.
+    if core.bots_on {
+        bots_nav_auto::read_path(&opts.data_root);
+    }
     if let Some(s) = &sim_mode {
         if !core.bots_on {
             anyhow::bail!("sim: the bots are off (H2_FEATURES or no XAPI); a match needs them");

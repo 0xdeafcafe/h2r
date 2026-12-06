@@ -5,6 +5,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
+use boot::ark_stamp::{self, Inputs, Step};
 use cmd_ark::{Event, Install, Installer, Kind};
 
 use crate::package_prepare::{self, Opts};
@@ -135,8 +136,63 @@ impl Installer for Ark {
                 progress(Event::Done(k));
             }
         }
+        let (disc, data) = (self.disc.clone(), self.data.clone());
+        lines.extend(finish(&data, &mut |step, log| run_step(step, &disc, &data, log), progress));
         Ok(lines)
     }
+}
+
+/// One finishing step's work, over the data root: the line it reports, or
+/// why it stopped.
+fn run_step(step: Step, disc: &Path, data: &Path, log: &mut dyn FnMut(String)) -> Result<String, String> {
+    match step {
+        Step::Levels => {
+            boot::store_status::build_levels_index(data).map(|n| format!("store levels: {n} tags indexed"))
+        }
+        Step::Nav => {
+            let sum = crate::bots_nav::build_all(disc, data, |_| {}).map_err(|e| format!("{e:#}"))?;
+            if sum.failed.is_empty() {
+                Ok(format!("bot nav meshes: {} built, {} up to date", sum.built.len(), sum.fresh))
+            } else {
+                Err(format!("{} nav meshes failed ({})", sum.failed.len(), sum.failed.join(", ")))
+            }
+        }
+        Step::Variants => {
+            let r = boot::game_variants::port::port_for_ark(data);
+            log(r.line());
+            Ok(format!("variant port: {} ported, {} already ported", r.ported, r.skipped))
+        }
+    }
+}
+
+/// The "Finishing" step (docs/apps/cli/ark.md, "Finishing"): each step
+/// whose stamped inputs differ from the current ones runs, and its inputs
+/// are stamped when it succeeds. A step that stops is a line and stays
+/// pending; it never fails the install.
+fn finish(
+    data: &Path,
+    run: &mut dyn FnMut(Step, &mut dyn FnMut(String)) -> Result<String, String>,
+    progress: &mut dyn FnMut(Event),
+) -> Vec<String> {
+    let now = Inputs::current(data);
+    let mut stamp = ark_stamp::read(data);
+    let mut lines = Vec::new();
+    for step in ark_stamp::pending_steps(&stamp, &now) {
+        progress(Event::Log(format!("Finishing: {}", step.label())));
+        let r = catch_unwind(AssertUnwindSafe(|| run(step, &mut |l| progress(Event::Log(l)))));
+        match r {
+            Ok(Ok(line)) => {
+                stamp.set(step, now.get(step).to_owned());
+                lines.push(line);
+            }
+            Ok(Err(e)) => lines.push(format!("{}: {e}; left pending", step.label())),
+            Err(_) => lines.push(format!("{}: stopped; left pending", step.label())),
+        }
+    }
+    if let Err(e) = ark_stamp::write(data, &stamp) {
+        lines.push(format!("{}: {e}", ark_stamp::path(data).display()));
+    }
+    lines
 }
 
 /// `h2 ark ...` (the words after `ark`).
@@ -163,5 +219,31 @@ mod tests {
         assert!(!o.halo1 && !o.map_pack && o.halo3);
         assert!(converts(Kind::Halo1Pc) && converts(Kind::Halo3Xbox));
         assert!(extracts(Kind::Halo2XboxDlc) && !converts(Kind::Halo2XboxDlc));
+    }
+
+    #[test]
+    fn finishing_runs_each_step_once_and_stamps_it() {
+        let d = std::env::temp_dir().join(format!("ark-finish-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let mut ran = Vec::new();
+        let first = finish(
+            &d,
+            &mut |s, _| {
+                ran.push(s);
+                if s == Step::Nav { Err("no disc".into()) } else { Ok(s.label().into()) }
+            },
+            &mut |_| {},
+        );
+        assert_eq!(ran, Step::ALL.to_vec());
+        assert!(first.iter().any(|l| l.contains("bot nav meshes: no disc; left pending")));
+        // Again: only the step that stopped is still pending.
+        let mut ran = Vec::new();
+        finish(&d, &mut |s, _| { ran.push(s); Ok(String::new()) }, &mut |_| {});
+        assert_eq!(ran, vec![Step::Nav]);
+        // Now everything is current: nothing runs.
+        let mut ran = Vec::new();
+        finish(&d, &mut |s, _| { ran.push(s); Ok(String::new()) }, &mut |_| {});
+        assert!(ran.is_empty());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }

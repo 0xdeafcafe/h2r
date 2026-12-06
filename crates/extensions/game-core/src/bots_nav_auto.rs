@@ -1,130 +1,42 @@
-//! The bots' nav meshes, built while the game runs (docs/live/bots/bots.md §10,
-//! stage 2, "Built for you"): [`bots::autonav::Worker`] on a background
-//! thread of its own ([`background::spawn`]), with nav probes and
-//! visibility grid rows split across [`background::workers`] lowered
-//! threads, so the boot and a map
-//! load never wait for it, nor for the cores it uses.
+//! The bots' nav meshes at launch: read, never built. `h2 ark` builds them
+//! for the imported levels in its "Finishing" step ([`crate::ark_stamp`],
+//! docs/apps/cli/ark.md, "Finishing"; `h2 bots nav` builds one by hand) and
+//! the bots load `<data>/bots/<map>.<bsp>.bots` when a map does
+//! (docs/live/bots/bots.md §10, stage 2). No worker runs in the game: a map
+//! with no mesh (a mod's, a Studio map) has bots walking toward known goals.
 //!
-//! Work is requested when a map is booted, picked with Clankers on, or
-//! loaded. The worker sleeps between requests. It opens the named map as
-//! the VFS serves it, including Map Pack files and editor overrides.
-//! An unresolved package waits for the game's first open. Until a mesh
-//! arrives the bots walk toward known goals; the mesh is offered without
-//! reloading the map ([`bots::autonav::offer`]).
-//!
-//! `H2_BOTS_NAV_AUTO=0` turns it off; `h2 bots nav` still builds by hand.
+//! [`vfs_source`] and [`host_region`] open a map as the VFS serves it, for
+//! the tools that build meshes from a running game's mount.
 
 use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use bots::autonav::{self, Region, RunningWorker, Source, Worker};
+use bots::autonav::{Region, Source};
 
 type SharedVfs = Arc<Mutex<vfs::Vfs>>;
 
-/// Starts the worker unless [`autonav::ENV`] says off. `first`: the map
-/// the boot loads, if it knows.
-pub fn start(
-    data_root: &Path,
-    vfs: SharedVfs,
-    first: Option<String>,
-) -> Option<RunningWorker> {
-    let v = std::env::var(autonav::ENV).ok();
-    start_with(
-        autonav::enabled(v.as_deref()),
-        data_root,
-        vfs,
-        first,
-    )
-}
-
-/// [`start`] with the switch given.
-pub fn start_with(
-    on: bool,
-    data_root: &Path,
-    vfs: SharedVfs,
-    first: Option<String>,
-) -> Option<RunningWorker> {
-    // The maps' verified spot files (`superbounce.verify`) live with the
-    // nav caches, whether or not the worker runs.
-    bots::spots::set_verified_dir(bots::cache::dir(data_root));
-    if !on {
-        logging::info!(
-            target: "bots", "nav meshes are not built automatically ({}=0); `h2 bots nav all` builds them",
-            autonav::ENV
+/// The launch's whole nav step: points the verified-spot files at the
+/// nav cache and says once, at debug, when it holds no meshes. Builds
+/// nothing and starts no thread.
+pub fn read_path(data_root: &Path) {
+    let dir = bots::cache::dir(data_root);
+    bots::spots::set_verified_dir(dir.clone());
+    if !has_meshes(&dir) {
+        logging::debug!(
+            target: "bots", "no nav meshes in {}: bots use their fallback until `h2 ark` builds them",
+            dir.display()
         );
-        return None;
     }
-    let content = content_root(data_root);
-    let (worker, handle) = Worker::new(bots::cache::dir(data_root), Box::new(Vec::new));
-    // The parked worker can outlive this boot. Only active jobs borrow its mount.
-    let vfs = Arc::downgrade(&vfs);
-    let worker = worker
-        .shared_cache(autonav::shared_cache_dir())
-        .on_demand(move |name, source| lookup(&vfs.upgrade()?, &content, name, source))
-        .stay(true)
-        .background(true);
-    if let Some(first) = first {
-        handle.want(&first);
-    }
-    let spawned = background::spawn("bots-nav", move || {
-        worker.run();
-    });
-    if let Err(e) = spawned {
-        logging::info!(target: "bots", "nav meshes not built: {e}");
-        return None;
-    }
-    Some(autonav::set_handle(handle))
 }
 
-/// Whether any bot plays this map (excluding the menu and shared maps).
-fn played(name: &str) -> bool {
-    autonav::map_use(name, None) != autonav::MapUse::Never
-}
-
-/// Where content packages live on the host: `T:\$c`.
-fn content_root(data_root: &Path) -> PathBuf {
-    vfs::Config::new(data_root, crate::new_maps::HALO2_TITLE)
-        .title_data_dir()
-        .join(vfs::CONTENT_DIR)
-}
-
-/// Find the one requested map. Installed physical Map Pack offers need
-/// no generated package registration. Look for their filename outside
-/// the VFS lock when the disc has no such map.
-fn lookup(vfs: &SharedVfs, content: &Path, name: &str, source: Option<&str>) -> Option<Box<dyn Source>> {
-    let _stage = timeline::setup::Stage::Nav.worker();
-    if !played(name) || name.contains(['/', '\\']) {
-        return None;
-    }
-    if let Some(path) = source {
-        return vfs_source(vfs, name, path);
-    }
-    let package = vfs.lock().unwrap_or_else(|e| e.into_inner()).content_map_path(name);
-    if let Some(path) = package {
-        return vfs_source(vfs, name, &path);
-    }
-    let disc = format!("{}\\maps\\{name}.map", vfs::CDROM_DEVICE);
-    if let Some(source) = vfs_source(vfs, name, &disc) {
-        return Some(source);
-    }
-    let filename = format!("{name}.map");
-    let mut offers: Vec<_> = std::fs::read_dir(content).ok()?.flatten().collect();
-    offers.sort_by_key(|offer| offer.file_name());
-    for offer in offers {
-        let Some(file) = std::fs::read_dir(offer.path()).ok().and_then(|files| {
-            files.flatten().find(|entry| entry.file_name().to_string_lossy().eq_ignore_ascii_case(&filename))
-        }) else { continue };
-        let path = format!(
-            "{}\\TDATA\\{:08X}\\{}\\{}\\{}",
-            vfs::DATA_DEVICE, crate::new_maps::HALO2_TITLE, vfs::CONTENT_DIR,
-            offer.file_name().to_string_lossy(), file.file_name().to_string_lossy(),
-        );
-        if let Some(source) = vfs_source(vfs, name, &path) {
-            return Some(source);
-        }
-    }
-    None
+/// Whether `dir` holds any mesh file.
+fn has_meshes(dir: &Path) -> bool {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().ends_with(".bots"))
 }
 
 /// Pin the opened source, including an overlay and any alias in its
@@ -249,6 +161,8 @@ impl Drop for VfsFile {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     fn tmp(name: &str) -> PathBuf {
@@ -265,7 +179,7 @@ mod tests {
 
     /// A content package's map: a synthetic cache header and a tail.
     fn put_package_map(root: &Path, offer: &str, name: &str) -> Vec<u8> {
-        let dir = content_root(root).join(offer);
+        let dir = vfs::Config::new(root, crate::new_maps::HALO2_TITLE).title_data_dir().join(vfs::CONTENT_DIR).join(offer);
         std::fs::create_dir_all(&dir).unwrap();
         let mut b = vec![0u8; autonav::MAP_HEADER_LEN + 4096];
         b[..4].copy_from_slice(b"daeh");
@@ -280,35 +194,14 @@ mod tests {
     }
 
     #[test]
-    fn switched_off_nothing_starts() {
-        let root = tmp("off");
-        let h = start_with(
-            false,
-            &root,
-            storage(&root),
-            None,
-        );
-        assert!(h.is_none());
+    fn the_launch_reads_and_builds_nothing() {
+        let root = tmp("read-path");
+        read_path(&root);
         assert!(!root.join("bots").exists());
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn only_the_requested_content_map_is_opened() {
-        let root = tmp("lookup");
-        let vfs = storage(&root);
-        let content = content_root(&root);
-        let bytes = put_package_map(&root, "4d53006400000401", "new_map");
-        put_package_map(&root, "4d53006400000402", "other");
-        put_package_map(&root, "4d53006400000402", "mainmenu");
-        let mut src = lookup(&vfs, &content, "new_map", None).unwrap();
-        assert_eq!(src.header().unwrap(), bytes[..autonav::MAP_HEADER_LEN]);
-        let path = format!(r"{}\TDATA\{:08X}\$c\4d53006400000401\new_map.map",
-            vfs::DATA_DEVICE, crate::new_maps::HALO2_TITLE);
-        let mut alias = lookup(&vfs, &content, "different_stem", Some(&path)).unwrap();
-        assert_eq!(alias.header().unwrap(), bytes[..autonav::MAP_HEADER_LEN]);
-        assert!(lookup(&vfs, &content, "mainmenu", None).is_none());
-        assert!(lookup(&vfs, &content, "missing", None).is_none());
+        std::fs::create_dir_all(root.join("bots")).unwrap();
+        assert!(!has_meshes(&root.join("bots")));
+        std::fs::write(root.join("bots").join("m.0.bots"), b"x").unwrap();
+        assert!(has_meshes(&root.join("bots")));
         std::fs::remove_dir_all(&root).unwrap();
     }
 

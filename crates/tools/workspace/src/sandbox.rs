@@ -1114,6 +1114,31 @@ pub fn resolve_in(set: Vec<Sandbox>, store: &std::path::Path) -> Result<Resolved
     resolve(set, &keys).map_err(|e| e.to_string())
 }
 
+/// The tag keys of the store at `store`, one `<group>\t<path>` line each:
+/// the index `h2 ark` writes (docs/apps/cli/ark.md, "Finishing") so the
+/// game's launch does not scan the store.
+pub fn key_lines(store: &std::path::Path) -> Result<Vec<String>, String> {
+    let keys = tags::repo::TagRepo::open(store)
+        .and_then(|r| r.scan())
+        .map_err(|e| format!("{}: {e}", store.display()))?;
+    Ok(keys.into_iter().map(|k| format!("{}\t{}", k.group, k.path)).collect())
+}
+
+/// The keys [`key_lines`] wrote; a line that is not a key is dropped.
+pub fn keys_from_lines(text: &str) -> BTreeSet<TagKey> {
+    text.lines()
+        .filter_map(|l| {
+            let (group, path) = l.split_once('\t')?;
+            Some(TagKey::new(group.parse().ok()?, path))
+        })
+        .collect()
+}
+
+/// [`resolve_in`] over an index read instead of a scan.
+pub fn resolve_keys(set: Vec<Sandbox>, keys: &BTreeSet<TagKey>) -> Result<Resolved, String> {
+    resolve(set, keys).map_err(|e| e.to_string())
+}
+
 /// The sandboxes of the set `packages`: every `sandbox` item that reads, in
 /// package order, with a line for each that does not.
 pub fn of_set(packages: &[crate::Loaded]) -> (Vec<Sandbox>, Vec<String>) {

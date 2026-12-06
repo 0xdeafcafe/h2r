@@ -74,7 +74,7 @@ pub struct Boot {
     pub live: Option<Arc<live_hle::Hle>>,
 }
 
-/// Opens the store, ports the saved variants on a thread of its own, and
+/// Opens the store (the saved variants `h2 ark` ported are in it) and
 /// adds the start hook. Says why when the hook is left out.
 pub fn install(registry: &mut hooks::Registry, boot: Boot) -> anyhow::Result<bool> {
     if let Some(h) = &boot.live {
@@ -105,28 +105,9 @@ pub fn install(registry: &mut hooks::Registry, boot: Boot) -> anyhow::Result<boo
     if STORE.set(Arc::clone(&shared)).is_err() {
         crate::say_once("game variants: a store was already open; this one is not used".into());
     }
-    let saves = variants::save::SaveStore::new(
-        variants::save::SaveStore::root_under(&boot.data_root),
-        None,
-    );
-    // Preserve a save's named script, or attach the retail type's built-in.
-    let script = port::PortScript::Builtin;
-    let to = store();
-    let _ = std::thread::Builder::new()
-        .name("h2-game-variants-port".into())
-        .spawn(move || {
-            // Port into a store of our own, then add what it made: the
-            // shared store is never held over disk work.
-            let (mut scratch, _) = Store::open(&root);
-            let report = port::port_saves(&mut scratch, &saves, &script);
-            eprintln!("{}", report.line());
-            let mut s = to.lock().unwrap_or_else(|e| e.into_inner());
-            for e in scratch.entries() {
-                if e.origin == store::Origin::Ported {
-                    let _ = s.add(e.origin, e.bundle.clone());
-                }
-            }
-        });
+    // The saved variants are ported by `h2 ark` ([`port::port_for_ark`],
+    // docs/apps/cli/ark.md, "Finishing"); the store opened above holds what
+    // it ported. Nothing is ported at launch.
     registry
         .add(&StartHook)
         .map_err(|e| anyhow::anyhow!("{FEATURE}: {e}"))

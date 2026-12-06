@@ -940,6 +940,26 @@ impl SandboxLevels {
         Ok((Self::new(store, images, sandboxes, packages), lines))
     }
 
+    /// [`SandboxLevels::for_set`] over the store's tag keys as given (the
+    /// index `h2 ark` wrote), without scanning the store.
+    pub fn for_set_keys(
+        store: PathBuf,
+        images: PathBuf,
+        packages: impl Into<Arc<[Loaded]>>,
+        keys: &std::collections::BTreeSet<tags::repo::TagKey>,
+    ) -> Result<(Self, Vec<String>), String> {
+        let packages = packages.into();
+        let (set, mut lines) = crate::sandbox::of_set(&packages);
+        let sandboxes = crate::sandbox::resolve_keys(set, keys)?;
+        lines.extend(
+            sandboxes
+                .unavailable
+                .iter()
+                .map(|(file, row, key)| format!("{file}: {row}: {key} is not in the store; the row is dropped")),
+        );
+        Ok((Self::new(store, images, sandboxes, packages), lines))
+    }
+
     /// Tell `f` each level loaded and the entry of the image it is served
     /// from: what the game's health model and HUD follow.
     pub fn on_served(mut self, f: OnServed) -> Self {

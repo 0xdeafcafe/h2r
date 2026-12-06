@@ -89,7 +89,7 @@ starts lowers itself.
 
 | Thread | Code | Work |
 |---|---|---|
-| `bots-nav` and its build workers | `crates/extensions/game-core/src/bots_nav_auto.rs`, `bots::vis::Threads::background` | nav meshes and visibility grids requested for boot, lobby selection or play ([bots.md](../../live/bots/bots.md) section 10) |
+| `bots-nav` and its build workers | `bots::vis::Threads::background`, run by tools; the game starts none (`crates/extensions/game-core/src/bots_nav_auto.rs` reads only) | nav meshes and visibility grids, built by `h2 ark` ([ark.md](../../apps/cli/ark.md#finishing)) ([bots.md](../../live/bots/bots.md) section 10) |
 | `bots-map-data` | `crates/extensions/game-core/src/bot_glue.rs` (`load_map_data`) | a service that releases retired meshes and reads manually built or sim maps, the newest request of each batch |
 | `native-map retire` | `crates/extensions/game-core/src/native_map.rs` | a service releasing world and object resources, including first-person models, after their last queued pass finishes; a map load's fence (`begin_load`) waits on it with `background::recv` |
 | `native-world load` | `crates/extensions/game-render/src/native_world_glue.rs` | retiring BSP resources, reading and uploading world, lights, fog, water, scene layers and decorator looks; a failed load sends its reason down the stage channel, so the frame that finds no world stops with it ([web-runtime.md](../web-runtime/web-runtime.md)) |

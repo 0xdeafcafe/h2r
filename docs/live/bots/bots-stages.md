@@ -82,14 +82,14 @@ Sections 5 and 6 describe the join and action path.
   the activated play copy and leaves the on-disk meshes untouched.
   A bound campaign map or a play copy with automatic navigation off
   has no mesh.
-- **Built for you** (`bots::autonav`, `game::bots_nav_auto`). Each
-  boot owns its `bots-nav` worker and its mounted map sources. The
-  worker sleeps until a map selection with
-  Clankers on, or a map load requests a map. It looks up that map as
-  the VFS serves it, using the active cache slot's recorded path on
-  load. This includes disc overrides, installed Map Pack
-  files and generated content packages. It rebuilds stale multiplayer
-  meshes and grids and leaves other maps for their own requests.
+- **Built for you** (`bots::autonav`; `h2 ark`'s "Finishing" step,
+  [ark.md](../../apps/cli/ark.md#finishing)). `h2 ark` builds the stale
+  multiplayer meshes of the disc's maps into `<data>/bots`; the game builds
+  none (`game::bots_nav_auto::read_path` only points the spot files at that
+  folder). A map with no mesh, a mod's or a Studio map, has its bots use their
+  fallback until `h2 ark` runs again; the pre-boot ark line names the pending
+  step. The worker below is `bots::autonav::Worker`, which `h2 ark` and
+  `h2 bots nav` run in the foreground.
   - **Background work.** The worker runs on `background::spawn` and
     splits collision probes, tactical place scoring and grid rows
     across `background::workers` lowered threads
@@ -158,8 +158,8 @@ Sections 5 and 6 describe the join and action path.
     grid is (`bots: built the visibility grid for lockout ...`), and one summary
     after the pass with the count and elapsed time. Shared cache
     restores are identified in the per-map log.
-  - **Off**: `H2_BOTS_NAV_AUTO=0` (or `off`). The worker also stays
-    off when the bots feature is (`H2_FEATURES=-bots`).
+  - **Off**: the game has no worker, so `H2_BOTS_NAV_AUTO` changes
+    nothing in it.
 - **By hand**: `h2 bots nav <map|all> [--force] [--disc ISO] [--data DIR]`
   runs the same worker in the foreground over the disc. `all` builds
   the disc's stale multiplayer maps and uses the shared cache.
