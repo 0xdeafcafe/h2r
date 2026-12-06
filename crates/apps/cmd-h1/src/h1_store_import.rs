@@ -402,6 +402,9 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     let mut store = Store::open(&root).map_err(|e| anyhow!("{}: {e}", root.display()))?;
     let version = converter_version();
     let stale = store.converter().as_deref() != Some(version.as_str());
+    // Errors carry the converters' version; `--force` or a new version
+    // drops those of an older one, and what still fails is found again.
+    store.start_import(&version, r.force || stale);
     let mut bases = Bases {
         disc: r.h2_disc.to_owned(),
         files: HashMap::new(),
@@ -445,7 +448,11 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         }
         // Imported already or not, the map's weapons are drawn if the set lacks them.
         glyphs.draw(&opened.h1, &s.stem, say);
-        if !r.force && !stale && store.source_done(s.kind, &opened.sha, &version) {
+        if !r.force
+            && !stale
+            && store.source_done(s.kind, &opened.sha, &version)
+            && !store.retry_level(&s.stem)
+        {
             let line = SourceReport {
                 stem: s.stem.clone(),
                 kind: s.kind,
@@ -558,12 +565,17 @@ struct Cx<'a> {
     say: &'a mut dyn FnMut(String),
 }
 
-/// Whether the disc's main file holds `k`: a Custom Edition map takes it.
-fn disc_holds(store: &Store, k: &TagKey) -> bool {
-    store
+/// Whether the disc's main file holds `k`: a Custom Edition map takes it,
+/// and an error recorded for the key goes (`Store::clear_errors`).
+fn disc_holds(store: &mut Store, k: &TagKey) -> bool {
+    let held = store
         .entries(k)
         .iter()
-        .any(|e| e.source == SourceKind::Disc && e.variant.is_none())
+        .any(|e| e.source == SourceKind::Disc && e.variant.is_none());
+    if held {
+        store.clear_errors(k);
+    }
+    held
 }
 
 impl Cx<'_> {
@@ -627,7 +639,7 @@ impl Cx<'_> {
             };
             if self.source.kind.is_pc_file()
                 && let Ok(k) = key::key(FourCC(g), &tag.name.to_ascii_lowercase())
-                && disc_holds(ctx.store, &k)
+                && disc_holds(&mut *ctx.store, &k)
             {
                 counts.disc_wins += 1;
                 continue;
@@ -752,17 +764,19 @@ impl Cx<'_> {
             Ok(k) => k,
             Err(e) => return self.refuse(&stem, None, e.to_string()),
         };
-        // A closure that reaches a key that errored is not converted.
-        let blocked = errored_in_closure(h1, scnr, self.store);
+        // A closure that reaches a key this source failed to convert is
+        // not converted. Another level's error is no reason: the asset and
+        // object stages converted each such key again.
+        let blocked = errored_in_closure(h1, scnr, self.store, &stem);
         if !blocked.is_empty() {
             let named: Vec<String> = blocked
                 .iter()
                 .map(|(t, k)| {
                     let why = self
                         .store
-                        .error_lines()
+                        .errors_in(&stem)
                         .into_iter()
-                        .find_map(|(_, ek, why)| (ek == k).then_some(why).flatten())
+                        .find_map(|(ek, why)| (ek == k).then_some(why))
                         .unwrap_or("conversion error");
                     format!("{stem}: the closure reaches {} {} ({k}): {why}", t.group, t.name)
                 })
@@ -784,7 +798,7 @@ impl Cx<'_> {
             }
         };
         let store = &*self.store;
-        let held = |k: &TagKey| !store.entries(k).is_empty() || store.is_errored(k);
+        let held = |k: &TagKey| !store.entries(k).is_empty() || store.is_errored_in(&stem, k);
         let tags = match h1convert::level::to_loose(&set, &|k| level_made(k, held(k))) {
             Ok(t) => t,
             Err(e) => return self.refuse(&stem, Some(&scenario_key), e.to_string()),
@@ -805,7 +819,7 @@ impl Cx<'_> {
         // Every Halo 1 key the level names is in the store, or named.
         let mut missing = Vec::new();
         for k in &tags.reaches {
-            if !put.contains(k) && self.store.entries(k).is_empty() && !self.store.is_errored(k) {
+            if !put.contains(k) && self.store.entries(k).is_empty() && !self.store.is_errored_in(&stem, k) {
                 let why = "no conversion put this tag (the level names it, no Halo 1 tag gave it)";
                 let _ = self.store.record_error(&stem, k, why);
                 missing.push(format!("{stem}: {k}: {why}"));
@@ -932,10 +946,16 @@ fn note_variant(variants: &mut BTreeMap<TagKey, String>, k: &TagKey, out: &Outco
     }
 }
 
-/// The Halo 1 tags a scenario reaches whose store keys have a recorded
-/// error: `(tag, key)`. A tag in a Custom Edition resource map has no
-/// references to follow.
-fn errored_in_closure<'m>(h1: &'m H1Map, root: &'m Tag, store: &Store) -> Vec<(&'m Tag, TagKey)> {
+/// The Halo 1 tags a scenario reaches whose store keys have an error
+/// recorded by `level`: `(tag, key)`. Another level's error for a key is
+/// not counted: this level converted the key itself. A tag in a Custom
+/// Edition resource map has no references to follow.
+fn errored_in_closure<'m>(
+    h1: &'m H1Map,
+    root: &'m Tag,
+    store: &Store,
+    level: &str,
+) -> Vec<(&'m Tag, TagKey)> {
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
     let mut stack = vec![root];
@@ -946,7 +966,7 @@ fn errored_in_closure<'m>(h1: &'m H1Map, root: &'m Tag, store: &Store) -> Vec<(&
         let g = h2_group(t.group).unwrap_or(t.group.0.to_be_bytes());
         if let Ok(k) = key::key(FourCC(g), &t.name.to_ascii_lowercase())
             && !only_level_made(k.group)
-            && store.is_errored(&k)
+            && store.is_errored_in(level, &k)
         {
             out.push((t, k));
         }
