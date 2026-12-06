@@ -5,7 +5,8 @@
 //! physics model's, so a dead biped is unported. A ground biped whose host
 //! runs a move ([`step_contacts`]) takes its ground from the contacts
 //! ([`crate::contact`]) and runs the ground mode's transitions: the jump
-//! and the leaving of the ground.
+//! and the leaving of the ground. The `biped_stun` count runs down each
+//! tick and damps the ground change ([`crate::stun`]).
 
 use sim_objects::steps::{Contacts, Motion};
 use sim_tags::generated::Bipd;
@@ -14,6 +15,7 @@ use crate::air::{self, AirNumbers, JumpHook, JumpInput, JumpPenalty, LeaveGround
 use crate::contact;
 use crate::ground::{self, Numbers};
 use crate::state::{H3Object, LandingKind, Mode};
+use crate::stun;
 use crate::Step;
 
 /// What the step does not do yet, for the caller's gap.
@@ -135,6 +137,15 @@ fn ground_mode(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd, contacts
 
 fn step_mode(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd, contacts: Option<&Contacts>) -> Step {
     let n = Numbers::of(bipd);
+    // The `biped_stun` count runs down once a tick in the object update
+    // (`0x820e5950`), before the motor builds the movement input, which
+    // damps the ground change by the count's fraction of the stun
+    // duration (`0x8236df68`). The order against the motor update is
+    // **S**: the object update's body does not show the motor call.
+    object.stun_ticks = stun::count_down(object.stun_ticks);
+    if let Some(damping) = stun::damping(object.stun_ticks, bipd.stun_duration) {
+        motion.lateral_damping = Some(damping);
+    }
     match object.mode {
         Mode::Ground => ground_mode(object, motion, bipd, contacts),
         Mode::Airborne => {

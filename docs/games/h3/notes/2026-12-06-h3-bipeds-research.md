@@ -204,8 +204,9 @@ The biped's shape is the `bipd`'s `pill_shapes` (standing and crouching),
 | `+0x160` | ground acceleration | `4.8` (`0x82000a1c`) |
 | `+0x164` | air acceleration | 0 at the build; its later writer not traced |
 
-The stun term: `stun = dt × object +0x492 / bipd.stun_duration (+0x334)`
-feeds `object +0x390` (**E**).
+The stun term: `stun = dt × object +0x492 / bipd.stun_duration (+0x334)` is
+the input's lateral damping `+0x9c`, not `object +0x390`, which a player's
+hit stun sets (**E**, [slice 10 note](2026-12-06-h3-bipeds-stun-impulse-dash.md)).
 
 **Halo 3 bipeds move by their animations' root motion** (**E**).
 `0x820e1da0` sums the primary animation's movement and up to two blend
@@ -342,10 +343,13 @@ dash_start:
 
 Each tick, step 6 sets the grace counter to `ticks × 0.3` and runs
 `0x822f50e0` (29 fused): it tracks the target (`0x822f4d98`), budgets
-ticks (`0x822f4910`: `2`, or `6` when forced, plus distance over speed,
-at most `30`), steers the velocity at the target, and ends when the
-target is beyond `5`, on arrival, or after `budget + 6` ticks
-(`0x822f4ac8`). Its constants include `3.0`, `0.3333` and `18.85`.
+ticks (`2`, or `6` when forced, plus the tracker's travel, at most `30`;
+`0x822f4910` is the dash speed, a different routine), steers the velocity
+at the target, and ends when the target is beyond `5`, on arrival, or
+after `budget + 6` ticks (`0x822f4ac8` limits the velocity then). Its
+constants include `3.0`, `0.3333` and `18.85`. The
+[slice 10 note](2026-12-06-h3-bipeds-stun-impulse-dash.md) settles the start,
+the speed, the budget, the end test and the limit.
 
 ## Damage
 
