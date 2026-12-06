@@ -8,10 +8,10 @@ format: 1
 # is, how deep it is, and how thick a full cloud is per world unit. The base
 # sits well above the terrain so the clouds read as sky, not fog; a deep
 # layer and a low density make clouds volumes with soft rims, not cards.
-coverage: 0.35
+coverage: 0.3
 altitude: 600.0
 thickness: 1000.0
-density: 0.04
+density: 0.06
 
 # Drift across the weather map (world units a second, x and y), how much the
 # detail noise erodes the edges, the cloud type (0 stratus, 0.5 cumulus,
@@ -25,8 +25,8 @@ curl: 0.4
 
 # The world units one tile of each noise spans: the shape sets a cloud's
 # billows, the detail its torn rims, the weather map where the clouds are.
-shape_size: 1300.0
-detail_size: 220.0
+shape_size: 3500.0
+detail_size: 450.0
 weather_size: 24000.0
 
 # The sun on the clouds and the sky's fill (and its share at a cloud's base).
@@ -37,7 +37,7 @@ weather_size: 24000.0
 sun_tint: [1.0, 0.95, 0.88]
 sun_strength: 1.0
 ambient: [0.4, 0.45, 0.55]
-ambient_bottom: 0.5
+ambient_bottom: 0.7
 sun_azimuth_deg: 40.0
 sun_elevation_deg: 45.0
 
@@ -49,3 +49,28 @@ max_distance: 20000.0
 horizon_fade_deg: 8.0
 sky_depth: 0.999
 shafts: 1.0
+
+# The rims and bases: a finer octave of the detail frays thin cloud into
+# wisps (`edge`, at `edge_size` of the detail's tile) and the detail is
+# drawn out `streak` times along the wind; `thin` makes thin cloud
+# see-through so only the fuller clouds are solid.
+edge: 0.8
+edge_size: 0.35
+streak: 1.5
+thin: 0.5
+
+# The light: the powder's darkening of the cracks, each multiple-scattering
+# octave over the last (lifts the shadowed body), the bounce at the base,
+# the forward lobe's weight and the sky cube's light, times.
+powder: 0.3
+multi: 0.7
+bounce: 0.35
+silver: 0.5
+sky_strength: 3.0
+
+# A thin sheet of cirrus streaks high above the layer: its share of the
+# sky, world z, tile and stretch along the wind.
+cirrus: 0.3
+cirrus_altitude: 4000.0
+cirrus_size: 12000.0
+cirrus_stretch: 6.0
