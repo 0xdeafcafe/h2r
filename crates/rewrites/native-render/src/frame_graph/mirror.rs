@@ -702,10 +702,10 @@ mod tests {
     /// pixel the pool's fetch (`xps_ssr_fetch_pool`, at the fragment's
     /// pixel) reads. Up is down in the mirror: a pillar's top lands
     /// farther from the waterline than its foot, on the other side of it
-    /// from where the view draws them. And the ground's top face, turned
-    /// to the camera in the view, winds the other way in the mirror: the
-    /// mirror culls it with the winding turned (`flip_winding`,
-    /// `InheritedCull::turned`).
+    /// from where the view draws them. A wall facing the camera winds the
+    /// other way in the mirror, the ground's top face the same way, so the
+    /// mirror's turned cull (`flip_winding`, `InheritedCull::turned`)
+    /// keeps the wall and drops the ground seen from below.
     #[test]
     fn a_point_above_the_pool_lands_where_the_view_sees_its_reflection() {
         let h = 25.0;
@@ -729,14 +729,20 @@ mod tests {
         let up_in_view = window(&constants, foot)[1] - window(&constants, top)[1];
         let up_in_mirror = window(&mirror, foot)[1] - window(&mirror, top)[1];
         assert!(up_in_view.abs() > 1.0 && up_in_view.signum() == -up_in_mirror.signum(), "view {up_in_view}, mirror {up_in_mirror}");
-        // A ground triangle above the water facing up: its screen winding
-        // in the mirror is the view's turned.
-        let tri = [[-110.0, -322.0, h + 0.2], [-106.0, -322.0, h + 0.2], [-108.0, -318.0, h + 0.2]];
-        let area = |c: &[[f32; 4]]| {
+        // Screen windings: a wall facing the camera, which the mirror shows
+        // from the front too, winds the other way in the mirror (its image
+        // is upside down), so the mirror's cull takes the other winding as
+        // front. The ground's top face winds as in the view (a horizontal
+        // face keeps its x and y), so under the turned winding it is a back
+        // face and culled: the mirror shows no grass seen from below.
+        let area = |c: &[[f32; 4]], tri: [[f32; 3]; 3]| {
             let [a, b, d] = tri.map(|p| window(c, p));
             (b[0] - a[0]) * (d[1] - a[1]) - (d[0] - a[0]) * (b[1] - a[1])
         };
-        assert!(area(&constants) * area(&mirror) < 0.0, "the winding turns");
+        let wall = [[-108.0, -318.0, h + 1.0], [-105.6, -319.8, h + 1.0], [-108.0, -318.0, h + 4.0]];
+        assert!(area(&constants, wall) * area(&mirror, wall) < 0.0, "a wall's winding turns");
+        let ground = [[-110.0, -322.0, h + 0.2], [-106.0, -322.0, h + 0.2], [-108.0, -318.0, h + 0.2]];
+        assert!(area(&constants, ground) * area(&mirror, ground) > 0.0, "the ground's stays, and the turned cull drops it");
     }
 
     #[test]

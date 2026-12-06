@@ -103,7 +103,7 @@ pub use render::{
     RenderParticleSystem, RenderParticles, RenderParticlesParams, ParticleRange,
     RenderSunTile, RenderSunTiles, RenderSunTilesParams, SunTileMesh,
     RenderCensus, RenderCensusPage, RenderCensusParams, RenderCensusRow,
-    RenderObject, RenderObjectGpu, RenderObjectGpuDraw, RenderObjectParams, RenderObjectStage, PickHit, PickLight, PickPart, RenderLightsMaskParams, RenderLightsMaskReply, RenderPick, RenderPickParams, RenderTargetParams, RenderTargetReply, RenderReflectionProbeParams, RenderReflectionProbeReply, ReflectionStats, ReflectionProbeStats, MarkedDrawStats, pick_kind, SceneParams, object_stage, SceneAtmosphere, ScenePostFunction, ScenePostRecord, SceneReadUse, SceneReply, SceneSideTarget, SceneTargetUse,
+    RenderObject, RenderObjectGpu, RenderObjectGpuDraw, RenderObjectParams, RenderObjectStage, PickHit, PickLight, PickPart, PickTransparent, RenderLightsMaskParams, RenderLightsMaskReply, RenderPick, RenderPickParams, RenderTargetParams, RenderTargetReply, RenderReflectionProbeParams, RenderReflectionProbeReply, ReflectionStats, ReflectionProbeStats, MarkedDrawStats, pick_kind, SceneParams, object_stage, SceneAtmosphere, ScenePostFunction, ScenePostRecord, SceneReadUse, SceneReply, SceneSideTarget, SceneTargetUse,
     SceneUses, SceneViewRecord, SnapRecord, SpawnViewParams, TargetKindStats, UiStats, UploadStats, ViewParams, VrCullStats, ViewRequest, WaterStats,
     frame_stage_counter, stalled_stages,
 };
