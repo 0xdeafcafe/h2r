@@ -4,3 +4,4 @@ Every crate for one game other than Halo 2: Halo 1, Halo 3 and later. A crate he
 
 | Crate | What it is |
 |---|---|
+| `h1-render` | Halo 1's side of the render seams: the live-cube claim of a converted level ([h1-live-reflections.md](../../docs/rewrites/native-render/h1-live-reflections.md)) |

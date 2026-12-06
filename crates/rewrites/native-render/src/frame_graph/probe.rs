@@ -175,6 +175,35 @@ pub struct Schedules {
     /// The two-eye draw (`crate::immersive::WalkEyes::draw`) these plans
     /// were made in.
     drawn: Option<(u64, Vec<ProbePlan>)>,
+    /// The frames planned (a two-eye draw's later walks are not counted)
+    /// and each view's faces drawn ([`Tally`]): what [`Schedules::stats`]
+    /// reads.
+    frame: u64,
+    tallies: Vec<(u8, Tally)>,
+}
+
+/// One view's faces since its cube was made: how many were drawn, and the
+/// frame ([`Schedules`]' count) each face was last drawn in.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Tally {
+    faces_drawn: u64,
+    drawn_at: [Option<u64>; 6],
+}
+
+/// One game view's probe as `render.stats` reads it (`reflections.probes`,
+/// docs/extensions/agent/agent-api-render.md): the point it is drawn
+/// from, the faces drawn since its cube was made, whether every face has
+/// been drawn, how many frames old its oldest face is, and the objects its
+/// faces hold (none: objects join the faces at Full in a later slice of
+/// docs/rewrites/native-render/h1-live-reflections.md).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ProbeStats {
+    pub view: u8,
+    pub centre: [f32; 3],
+    pub faces_drawn: u64,
+    pub whole: bool,
+    pub age_frames: u64,
+    pub objects: u64,
 }
 
 impl Schedules {
@@ -234,8 +263,130 @@ impl Schedules {
                 .collect()
         };
         self.drawn = draw.filter(|_| halo1).map(|d| (d, plans.clone()));
+        self.frame += 1;
+        for p in &plans {
+            let frame = self.frame;
+            let tally = self.tally(p.view);
+            tally.faces_drawn += p.faces.len() as u64;
+            for &face in &p.faces {
+                tally.drawn_at[usize::from(face) % 6] = Some(frame);
+            }
+        }
         plans
     }
+
+    fn tally(&mut self, view: u8) -> &mut Tally {
+        let n = match self.tallies.iter().position(|(v, _)| *v == view) {
+            Some(n) => n,
+            None => {
+                self.tallies.push((view, Tally::default()));
+                self.tallies.len() - 1
+            }
+        };
+        &mut self.tallies[n].1
+    }
+
+    /// `plans`' probes as `render.stats` reads them ([`ProbeStats`]).
+    pub(crate) fn stats(&self, plans: &[ProbePlan]) -> Vec<ProbeStats> {
+        plans
+            .iter()
+            .map(|p| {
+                let tally = self.tallies.iter().find(|(v, _)| *v == p.view).map(|(_, t)| *t).unwrap_or_default();
+                let oldest = tally.drawn_at.iter().map(|f| f.unwrap_or(0)).min().unwrap_or(0);
+                ProbeStats {
+                    view: p.view,
+                    centre: p.centre,
+                    faces_drawn: tally.faces_drawn,
+                    whole: tally.drawn_at.iter().all(Option::is_some),
+                    age_frames: self.frame.saturating_sub(oldest),
+                    objects: 0,
+                }
+            })
+            .collect()
+    }
+
+    /// Game view `view`'s cube was dropped (`super::Targets::end_draw`):
+    /// its faces count from 0 again.
+    pub(crate) fn drop_view(&mut self, view: u8) {
+        self.tallies.retain(|(v, _)| *v != view);
+    }
+}
+
+/// The probes the last display walk planned ([`publish`]): `None` before
+/// any display walk.
+static LAST: std::sync::Mutex<Option<Vec<ProbeStats>>> = std::sync::Mutex::new(None);
+
+/// Notes the probes a display walk planned, for `render.stats`
+/// ([`stats`]); a walk that plans none notes an empty list.
+pub(crate) fn publish(probes: Vec<ProbeStats>) {
+    *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(probes);
+}
+
+/// The probes the last display walk planned: `render.stats`'
+/// `reflections.probes`. `None` before any display walk.
+pub fn stats() -> Option<Vec<ProbeStats>> {
+    LAST.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The six faces of a cube (`faces[n]` face `n`'s `size` by `size` RGBA8
+/// texels, the GPU's cube order: +x, -x, +y, -y, +z, -z) laid out as an
+/// upright cross in world terms: the middle row looks west, north, east
+/// and south (world -x, +y, +x, -y), with up (world +z) above north and
+/// down below it, world up at the top of each. Each pixel is the texel
+/// the GPU's cube addressing picks for its world direction with z turned
+/// ([`shaders::psh::ssr::probe_direction`]), as a reflection reads the
+/// probe; the six empty cells are clear. Returns the width, the height
+/// (`4 size` by `3 size`) and the RGBA8 rows.
+pub fn cross(faces: &[Vec<u8>; 6], size: u32) -> (u32, u32, Vec<u8>) {
+    // (column, row) of the cell, and its forward and up in world space.
+    const CELLS: [((u32, u32), [f32; 3], [f32; 3]); 6] = [
+        ((1, 0), [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]),
+        ((0, 1), [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+        ((1, 1), [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]),
+        ((2, 1), [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+        ((3, 1), [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]),
+        ((1, 2), [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]),
+    ];
+    let (width, height) = (4 * size, 3 * size);
+    let mut out = vec![0u8; (width * height * 4) as usize];
+    let cross3 = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    for ((col, row), forward, up) in CELLS {
+        let right = cross3(forward, up);
+        for y in 0..size {
+            let t = 1.0 - 2.0 * (y as f32 + 0.5) / size as f32;
+            for x in 0..size {
+                let s = 2.0 * (x as f32 + 0.5) / size as f32 - 1.0;
+                let world: [f32; 3] = std::array::from_fn(|k| forward[k] + s * right[k] + t * up[k]);
+                let (face, u, v) = cube_texel(shaders::psh::ssr::probe_direction(world));
+                let tx = ((u * size as f32) as u32).min(size - 1);
+                let ty = ((v * size as f32) as u32).min(size - 1);
+                let from = ((ty * size + tx) * 4) as usize;
+                let to = (((row * size + y) * width + col * size + x) * 4) as usize;
+                if let Some(texel) = faces[face].get(from..from + 4) {
+                    out[to..to + 4].copy_from_slice(texel);
+                }
+            }
+        }
+    }
+    (width, height, out)
+}
+
+/// The face and the face's `(u, v)` in 0..1 the GPU's cube addressing
+/// reads along `d` (the major axis picks the face; WebGPU's, D3D's and
+/// Vulkan's convention).
+fn cube_texel(d: [f32; 3]) -> (usize, f32, f32) {
+    let [x, y, z] = d;
+    let (ax, ay, az) = (x.abs(), y.abs(), z.abs());
+    let (face, sc, tc, ma) = if ax >= ay && ax >= az {
+        if x > 0.0 { (0, -z, -y, ax) } else { (1, z, -y, ax) }
+    } else if ay >= az {
+        if y > 0.0 { (2, x, z, ay) } else { (3, x, -z, ay) }
+    } else if z > 0.0 {
+        (4, x, -y, az)
+    } else {
+        (5, -x, -y, az)
+    };
+    (face, 0.5 * (sc / ma + 1.0), 0.5 * (tc / ma + 1.0))
 }
 
 /// Where a frame's probe is drawn, before its faces are chosen.
@@ -863,6 +1014,53 @@ mod tests {
         let mut h2 = Schedules::default();
         assert_eq!(h2.plan(&four[..1], false, false, None)[0].faces, [0, 1, 2, 3, 4, 5]);
         assert_eq!(h2.plan(&four[..1], false, false, None)[0].faces, [0, 1]);
+    }
+
+    /// `render.stats`' probe rows: the faces a view's cube drew, whole
+    /// once all six are, and the age of its oldest face in frames; the
+    /// second walk of a two-eye draw is not a frame of its own.
+    #[test]
+    fn the_stats_count_each_views_faces_and_their_age() {
+        let site = Site { at: 0, view: 0, centre: [1.0, 2.0, 3.0], camera: camera() };
+        let mut s = Schedules::default();
+        let p = s.plan(std::slice::from_ref(&site), true, false, None);
+        let st = &s.stats(&p)[0];
+        assert_eq!((st.view, st.centre, st.faces_drawn, st.whole, st.age_frames, st.objects), (0, [1.0, 2.0, 3.0], 6, true, 0, 0));
+        let ages: Vec<(u64, u64)> = (0..3)
+            .map(|_| {
+                let p = s.plan(std::slice::from_ref(&site), true, false, None);
+                let st = &s.stats(&p)[0];
+                (st.faces_drawn, st.age_frames)
+            })
+            .collect();
+        assert_eq!(ages, [(8, 1), (10, 2), (12, 2)], "two faces a frame; the oldest is at most three frames old");
+        let first = s.plan(std::slice::from_ref(&site), true, false, Some(7));
+        let second = s.plan(std::slice::from_ref(&site), true, false, Some(7));
+        assert!(second[0].faces.is_empty());
+        assert_eq!(s.stats(&second), s.stats(&first), "the second eye's walk draws nothing and is no frame");
+        s.drop_view(0);
+        assert_eq!((s.stats(&second)[0].faces_drawn, s.stats(&second)[0].whole), (0, false), "a dropped cube counts again");
+    }
+
+    /// The cross is upright in world terms: west, north, east and south
+    /// across the middle, up above north, down below it, each cell the face
+    /// the GPU reads along its directions (z turned), world up at the top.
+    #[test]
+    fn the_cross_lays_the_faces_out_upright() {
+        const N: u32 = 4;
+        // Face `f`'s texel at row `y`: red the face, green the row.
+        let faces: [Vec<u8>; 6] = std::array::from_fn(|f| (0..N * N).flat_map(|i| [f as u8 * 40, (i / N) as u8, 0, 255]).collect());
+        let (w, h, rgba) = cross(&faces, N);
+        assert_eq!((w, h, rgba.len()), (4 * N, 3 * N, (16 * N * N * 3) as usize));
+        let at = |x: u32, y: u32| -> [u8; 4] { rgba[((y * w + x) * 4) as usize..][..4].try_into().unwrap() };
+        let centre = |col: u32, row: u32| at(col * N + N / 2, row * N + N / 2)[0] / 40;
+        // World +z is cube -z (5), -z is +z (4); +x 0, -x 1, +y 2, -y 3.
+        assert_eq!([centre(1, 0), centre(0, 1), centre(1, 1), centre(2, 1), centre(3, 1), centre(1, 2)], [5, 1, 2, 0, 3, 4]);
+        // North's top row is its face's first (the face is drawn with
+        // world up at its top); down's bottom row, south, is its last.
+        assert_eq!(at(N + 1, N)[1], 0);
+        assert_eq!(at(N + 1, 3 * N - 1)[1] as u32, N - 1);
+        assert_eq!(at(0, 0), [0; 4], "the empty cells are clear");
     }
 
     /// The two eyes of one draw plan one cube on a Halo 1 level: the

@@ -2489,8 +2489,8 @@ fn a_wave_of_two_steps_is_a_square_wave_on_the_same_wave() {
 }
 
 /// Two steps are converted only as the retail function has them: other
-/// counts, a step scale, a scaled wave, other bounds and a non-wave stay
-/// named refusals.
+/// counts, a step scale, a scaled wave and other bounds stay named
+/// refusals; a non-wave nothing moves folds to its constant.
 #[test]
 fn other_steps_stay_named_refusals() {
     let inputs = crate::h1::FunctionInputs { unit: [1, 0, 0, 0], ..Default::default() };
@@ -2505,7 +2505,47 @@ fn other_steps_stay_named_refusals() {
     refuse(crate::h1::Function { step_scale: 0.5, ..base.clone() }, "step scale 0.5");
     refuse(crate::h1::Function { scale_function_by: 1, ..base.clone() }, "threshold moves");
     refuse(crate::h1::Function { bounds_mode: 1, ..base.clone() }, "only clip to 0 to 1");
-    refuse(crate::h1::Function { function: 0, ..base.clone() }, "only a wave's two steps");
+    // A non-wave whose inputs never move is no refusal: it holds one value
+    // every tick and converts as that constant (`functions::folded`).
+    let constant = crate::h1::Function { function: 0, ..base.clone() };
+    let got = crate::functions::convert(&[constant], &inputs, &mut Vec::new());
+    assert_eq!(got[0].as_ref().unwrap().import, "zero");
+}
+
+/// a50's mustering door has the small door's functions and no device inputs
+/// (every source 0, which reads 0). Its change colour 1 is output C, which
+/// adds output B (a sawtooth of input C, mapped by table 1) to input A and
+/// scales to fit 0.35 to 1; with both inputs 0, B is 0 (a wrap of 0, and a
+/// table maps 0 to 0) and C is 0.35 every tick (H1 `0x8bf29`, `0x8bfcc`).
+/// The same functions on the small door, whose input C is the delay, vary:
+/// they stay named refusals with the evaluator's address.
+#[test]
+fn a_function_nothing_moves_converts_as_its_constant() {
+    let wave = crate::h1::Function { period: 0.5, function: 2, ..h1_function(1, 0, [0.0, 1.0]) };
+    let flash = crate::h1::Function { map_to: 1, sawtooth_count: 4, ..h1_function(3, 0, [0.0, 1.0]) };
+    let tint = crate::h1::Function { add: 6, ..h1_function(1, 2, [0.35, 1.0]) };
+    let fs = [wave, flash, tint, h1_function(2, 0, [0.0, 1.0])];
+    let value = |spec: &crate::functions::FunctionSpec| {
+        let f = tags::effects::function::Function::parse(&spec.data).unwrap();
+        f.range[0] + (f.range[1] - f.range[0]) * f.evaluate(0.0, 0.0)
+    };
+
+    let got = crate::functions::convert(&fs, &crate::h1::FunctionInputs::default(), &mut Vec::new());
+    let b = got[1].as_ref().unwrap();
+    let c = got[2].as_ref().unwrap();
+    assert_eq!((b.import.as_str(), b.export.as_str(), value(b)), ("zero", "b_out", 0.0));
+    assert_eq!((c.import.as_str(), c.export.as_str(), value(c)), ("zero", "c_out", 0.35));
+    assert_eq!(crate::functions::primary_scale(3, &got).unwrap(), "c_out");
+
+    let inputs = crate::h1::FunctionInputs { device: [3, 5, 6, 0], ..Default::default() };
+    let got = crate::functions::convert(&fs, &inputs, &mut Vec::new());
+    let why = got[1].as_ref().unwrap_err();
+    assert!(why.contains("a sawtooth of 4 wraps the value by 1 / 3 (H1 0x8bf03"), "{why}");
+    assert!(got[2].as_ref().unwrap_err().contains("adds input or output 6 (H1 0x8bf29)"));
+    // The holo sphere's six steps and the command display's eleven.
+    let steps = crate::h1::Function { step_count: 6, step_scale: 0.2, ..h1_function(2, 0, [0.0, 1.0]) };
+    let got = crate::functions::convert(&[steps], &inputs, &mut Vec::new());
+    assert!(got[0].as_ref().unwrap_err().contains("6 steps floor the value to multiples of 0.2 (H1 0x8bed2)"));
 }
 
 /// Halo 1 never writes a source-0 input (`0x0008b680`) and an object's

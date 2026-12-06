@@ -120,7 +120,7 @@ impl Inputs {
     pub fn current(data: &Path) -> Inputs {
         let revision = store_revision(data);
         Inputs {
-            levels: levels_input(&revision),
+            levels: levels_input(&format!("{revision} levels {}", level_manifests(data))),
             nav: nav_input(&revision, bots::cache::GENERATOR),
             variants: variants_input(&save_listing(data)),
         }
@@ -160,6 +160,28 @@ pub fn store_revision(data: &Path) -> String {
         Ok(b) => Sha256::of(&b).to_string()[..16].to_owned(),
         Err(_) => "none".to_owned(),
     }
+}
+
+/// The store's level manifests (`<store>/<game>/levels/*.toml`, written
+/// by `h2 import halo1|halo3`): names, sizes and modified seconds as one
+/// hash, so an import that adds or rewrites a level makes the levels step
+/// pending even though the Halo 2 extraction (`extract.toml`) is unchanged.
+pub fn level_manifests(data: &Path) -> String {
+    let store = content::store::tags_root(data);
+    let mut rows = Vec::new();
+    for game in std::fs::read_dir(&store).into_iter().flatten().flatten() {
+        for e in std::fs::read_dir(game.path().join("levels")).into_iter().flatten().flatten() {
+            let Ok(m) = e.metadata() else { continue };
+            let secs = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_secs());
+            rows.push(format!("{} {} {secs}", e.path().strip_prefix(&store).unwrap_or(&e.path()).display(), m.len()));
+        }
+    }
+    rows.sort();
+    Sha256::of(rows.join("\n").as_bytes()).to_string()[..16].to_owned()
 }
 
 pub fn levels_input(revision: &str) -> String {
@@ -210,15 +232,33 @@ pub fn levels_index_path(data: &Path) -> PathBuf {
 }
 
 /// The launch's read path for the store levels: the index as stored, or
-/// `None` (once, at debug) when `h2 ark` has not written it. Never scans.
+/// `None` when `h2 ark` (or `h2 import`) has not written it. Never scans.
+/// A missing index with a store present is a warning: every store level
+/// then falls back to the main menu when requested.
 pub fn read_levels_index(data: &Path) -> Option<String> {
     match std::fs::read_to_string(levels_index_path(data)) {
         Ok(t) => Some(t),
         Err(_) => {
-            logging::debug!(target: "ark", "no store levels index: no store levels are served until `h2 ark` finishes");
+            logging::warn!(
+                target: "ark",
+                "no store levels index at {}: no store level is served; run `h2 ark` or `h2 import`",
+                levels_index_path(data).display()
+            );
             None
         }
     }
+}
+
+/// The levels step run outside `h2 ark` (by `h2 import` after it writes
+/// levels): stores the index `build` returns and stamps the step with the
+/// current inputs. `build` is `boot::store_status::build_levels_index`'s
+/// scan, passed in so this crate stays below `boot`.
+pub fn refresh_levels(data: &Path, build: impl FnOnce(&Path) -> Result<usize, String>) -> Result<usize, String> {
+    let n = build(data)?;
+    let mut stamp = read(data);
+    stamp.set(Step::Levels, Inputs::current(data).levels);
+    write(data, &stamp).map_err(|e| format!("{}: {e}", path(data).display()))?;
+    Ok(n)
 }
 
 /// Stores the levels step's index text.
@@ -299,6 +339,26 @@ mod tests {
         assert!(read_levels_index(&d).is_none());
         let _ = ark_pending(&d);
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn an_imported_level_makes_the_levels_step_pending_until_refreshed() {
+        let d = std::env::temp_dir().join(format!("ark-stamp-import-{}", std::process::id()));
+        let levels = content::store::tags_root(&d).join("halo1").join("levels");
+        std::fs::create_dir_all(&levels).unwrap();
+        let before = Inputs::current(&d).levels;
+        std::fs::write(levels.join("b30.toml"), "scenario = 'x'").unwrap();
+        assert_ne!(Inputs::current(&d).levels, before, "a new level manifest moves the levels input");
+        assert!(ark_pending(&d).contains(&Step::Levels.label()));
+        let n = refresh_levels(&d, |data| {
+            write_levels_index(data, "k").map_err(|e| e.to_string())?;
+            Ok(1)
+        })
+        .unwrap();
+        assert_eq!(n, 1);
+        assert_eq!(read_levels_index(&d).as_deref(), Some("k"));
+        assert!(!ark_pending(&d).contains(&Step::Levels.label()));
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

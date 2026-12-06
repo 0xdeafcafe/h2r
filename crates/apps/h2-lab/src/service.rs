@@ -17,7 +17,7 @@ use serde_json::json;
 use super::{DEFAULT_MAX_JOBS, host, host::HostConfig, host_config, install_config, lan};
 
 const LABEL: &str = "com.0xdeafcafe.h2recomp.lab";
-const SERVICE_ABI: &str = "h2 lab LaunchAgent 1";
+const SERVICE_ABI: &str = "h2-lab LaunchAgent 1";
 const SERVE_INSTALLED: &str = "serve-installed";
 const OUT_LOG: &str = "logs/host.stdout.log";
 const ERR_LOG: &str = "logs/host.stderr.log";
@@ -60,11 +60,21 @@ fn plist_path() -> Result<PathBuf> {
         .join(format!("{LABEL}.plist")))
 }
 
+/// The installed `h2-lab`: the program launchd runs.
 fn stable_binary(cfg: &HostConfig) -> PathBuf {
+    cfg.dir("bin").join("h2-lab")
+}
+
+/// The installed `h2` the host runs games with, unless `--h2` names one.
+pub(super) fn stable_h2(cfg: &HostConfig) -> PathBuf {
     cfg.dir("bin").join("h2")
 }
 
 fn built_binary(cfg: &HostConfig) -> PathBuf {
+    cfg.repo.join("target/release/h2-lab")
+}
+
+fn built_h2_binary(cfg: &HostConfig) -> PathBuf {
     cfg.repo.join("target/release/h2")
 }
 
@@ -313,7 +323,10 @@ fn install(job: &Job, ctl: &impl Launchctl, path: &Path, mut cfg: HostConfig) ->
         }
         fs::create_dir_all(cfg.dir("logs"))?;
         if !installed || !stable_binary(&cfg).is_file() {
-            install_binary(&std::env::current_exe()?, &cfg, None)?;
+            install_binary(&std::env::current_exe()?, &stable_binary(&cfg), &cfg, None, true)?;
+            if !cfg.explicit_h2 {
+                install_binary(&cfg.h2, &stable_h2(&cfg), &cfg, None, false)?;
+            }
         }
         let code = lan::new_pairing(&cfg.root)?;
         if !installed {
@@ -428,7 +441,7 @@ fn managed_config(args: &[String]) -> Result<HostConfig> {
     let mut cfg = host_config(args)?;
     cfg.managed = true;
     if !cfg.explicit_h2 {
-        cfg.h2 = stable_binary(&cfg);
+        cfg.h2 = stable_h2(&cfg);
     }
     Ok(cfg)
 }
@@ -450,14 +463,14 @@ fn installed_args(path: &Path) -> Result<Vec<String>> {
 
 fn installed_path(plist: &Path, flag: &str) -> Result<PathBuf> {
     let args = installed_args(plist)?;
-    let [_, lab, host, entry, rest @ ..] = &args[..] else {
+    let [_, host, entry, rest @ ..] = &args[..] else {
         bail!(
             "incomplete LaunchAgent program arguments in {}",
             plist.display()
         );
     };
     ensure!(
-        lab == "lab" && host == "host" && entry == SERVE_INSTALLED,
+        host == "host" && entry == SERVE_INSTALLED,
         "unexpected LaunchAgent program arguments in {}",
         plist.display()
     );
@@ -470,7 +483,6 @@ fn installed_path(plist: &Path, flag: &str) -> Result<PathBuf> {
 fn launch_args(cfg: &HostConfig) -> Result<Vec<String>> {
     let mut args = vec![
         path_str(&stable_binary(cfg))?.to_owned(),
-        "lab".into(),
         "host".into(),
         SERVE_INSTALLED.into(),
     ];
@@ -609,7 +621,10 @@ pub(super) fn stage_update(cfg: &HostConfig) -> Result<()> {
         }
         let cargo = super::build_cache::cargo_command(cfg, &src, &[]);
         run_update_step(cfg, cargo, &mut log, "cargo build")?;
-        install_binary(&super::build_cache::built_h2(cfg), cfg, None)
+        let lab = super::build_cache::lab_cargo_command(cfg, &src);
+        run_update_step(cfg, lab, &mut log, "cargo build of h2-lab")?;
+        install_binary(&super::build_cache::built_h2(cfg), &stable_h2(cfg), cfg, None, false)?;
+        install_binary(&super::build_cache::built_lab(cfg), &stable_binary(cfg), cfg, None, true)
     })();
     let _ = match &result {
         Ok(()) => writeln!(log, "lab host update: installed replacement"),
@@ -696,7 +711,12 @@ impl AutoUpdate {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
         }
-        install_binary(&source, cfg, Some(binary_identity(&src)))?;
+        install_binary(&source, &dest, cfg, Some(binary_identity(&src)), true)?;
+        // The game binary the host runs follows its own build, when there is one.
+        let h2 = built_h2_binary(cfg);
+        if h2.is_file() && !cfg.explicit_h2 {
+            install_binary(&h2, &stable_h2(cfg), cfg, None, false)?;
+        }
         // Write before the host exits so the line survives the restart.
         let _ = fs::create_dir_all(cfg.dir("logs")).and_then(|()| {
             writeln!(
@@ -739,7 +759,15 @@ fn same_bytes(
     Ok(true)
 }
 
-fn install_binary(source: &Path, cfg: &HostConfig, expected: Option<BinaryIdentity>) -> Result<()> {
+/// Installs `source` as `dest`. With `probe`, `source` is the lab host and must
+/// answer `host service-abi` before it replaces the program launchd needs.
+fn install_binary(
+    source: &Path,
+    dest: &Path,
+    cfg: &HostConfig,
+    expected: Option<BinaryIdentity>,
+    probe: bool,
+) -> Result<()> {
     let mut input = File::open(source).with_context(|| format!("opening {}", source.display()))?;
     let before = input.metadata()?;
     let source_id = binary_identity(&before);
@@ -754,7 +782,7 @@ fn install_binary(source: &Path, cfg: &HostConfig, expected: Option<BinaryIdenti
         source.display()
     );
     replace(
-        &stable_binary(cfg),
+        dest,
         0o700,
         |output| {
             io::copy(&mut input, output)?;
@@ -764,8 +792,11 @@ fn install_binary(source: &Path, cfg: &HostConfig, expected: Option<BinaryIdenti
         |temporary| {
             // Check the staged executable before replacing the program
             // launchd needs. An older branch may omit this entry point.
+            if !probe {
+                return check_binary_identity(source, source_id);
+            }
             let mut check = Command::new(temporary);
-            check.args(["lab", "host", "service-abi"]);
+            check.args(["host", "service-abi"]);
             if cfg.max_jobs != DEFAULT_MAX_JOBS {
                 // Older hosts reject this probe and cannot start with the cap.
                 check.arg("--max-jobs");
@@ -894,12 +925,12 @@ mod tests {
             out: Some("/game/out".into()),
             data: "/game/saves".into(),
             cargo: "/opt/tool chain/cargo".into(),
-            obj_cache_limit: super::super::build_cache::DEFAULT_OBJECT_LIMIT,
-            target_limit: super::super::build_cache::DEFAULT_TARGET_LIMIT,
-            disk_floor: super::super::build_cache::DEFAULT_DISK_FLOOR,
+            obj_cache_limit: crate::build_cache::DEFAULT_OBJECT_LIMIT,
+            target_limit: crate::build_cache::DEFAULT_TARGET_LIMIT,
+            disk_floor: crate::build_cache::DEFAULT_DISK_FLOOR,
             max_jobs: DEFAULT_MAX_JOBS,
             grace: Duration::from_secs(5),
-            takeover: super::super::takeover::Config::default(),
+            takeover: crate::takeover::Config::default(),
             agents: PathBuf::from("/nonexistent/agents"),
             lan: Some(lan::Listen {
                 addr: "0.0.0.0:29422".parse().unwrap(),
@@ -965,8 +996,7 @@ mod tests {
         assert_eq!(
             args,
             [
-                "/lab & jobs/bin/h2",
-                "lab",
+                "/lab & jobs/bin/h2-lab",
                 "host",
                 "serve-installed",
                 "--root",
@@ -997,7 +1027,7 @@ mod tests {
             "<key>RunAtLoad</key><true/>",
             "<key>KeepAlive</key><true/>",
             "<key>LimitLoadToSessionType</key><string>Aqua</string>",
-            "<string>/lab &amp; jobs/bin/h2</string>",
+            "<string>/lab &amp; jobs/bin/h2-lab</string>",
             "<string>/src/&lt;checkout&gt;</string>",
             "<string>A &amp; B</string>",
             "<key>StandardOutPath</key><string>/lab &amp; jobs/logs/host.stdout.log</string>",
@@ -1032,11 +1062,11 @@ mod tests {
         fs::write(&stable, b"installed host").unwrap();
         let old = scratch.0.join("old-h2");
         let script =
-            format!("#!/bin/sh\n[ \"$#\" -eq 3 ] || exit 1\nprintf '%s\\n' '{SERVICE_ABI}'\n");
+            format!("#!/bin/sh\n[ \"$#\" -eq 2 ] || exit 1\nprintf '%s\\n' '{SERVICE_ABI}'\n");
         fs::write(&old, script).unwrap();
         fs::set_permissions(&old, fs::Permissions::from_mode(0o700)).unwrap();
 
-        assert!(install_binary(&old, &cfg, None).is_err());
+        assert!(install_binary(&old, &stable, &cfg, None, true).is_err());
         assert_eq!(fs::read(stable).unwrap(), b"installed host");
     }
 

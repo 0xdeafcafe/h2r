@@ -526,6 +526,19 @@ impl H1Map {
         )))
     }
 
+    /// Why a text tag (`font`, `ustr`, `hmt `) a resource map holds has no
+    /// data in any source this map was given: `Some` for a tag whose
+    /// [`H1Map::resolve`] finds no `loc.map` entry and no donor copy (Halo
+    /// PC's `ui.map` lacks `slayer_edit\var_kill_penalty`, which only
+    /// `loc.map` holds), `None` for one that resolves, is not held by a
+    /// resource map, or is another group's.
+    pub fn missing_text(&self, tag: &Tag) -> Option<String> {
+        if tag.resource.is_none() || ResourceKind::of_group(tag.group) != Some(ResourceKind::Loc) {
+            return None;
+        }
+        self.resolve(tag).err().map(|e| e.to_string())
+    }
+
     /// Where each of this map's references into resource maps resolves
     /// ([`H1Map::resolve`] for the tags a resource map holds, `sounds.map`
     /// by path for an external `snd!`), counted by source, and those that

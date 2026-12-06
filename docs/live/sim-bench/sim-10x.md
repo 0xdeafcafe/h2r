@@ -222,7 +222,7 @@ hours without running anything. The coordinator checks, tests and measures.
 
 | Lane | Scope | Files | Switch | Proof | Expected ms |
 |---|---|---|---|---|---:|
-| **A0** lab sim job | `h2 lab sim`: the host runs `h2 sim run` on a match file sent with the request, headless, and returns the report, log and profile. An allow-list of variables: `H2_FEATURES`, `H2_FLAT_RAM`, `H2_BOTS_ALL_PHANTOM`, `H2_BOT_THREADS`, `H2_BOT_PIPELINE`, `H2_DISPATCH_STATS`, `H2_ENTRY_STATS`, `H2_PERF_FROM`, `H2_PROFILE_HZ`, `H2_PROFILE_CPU`. `--passes N` runs the arm N times and reports the median `wall.ms_per_tick` | `crates/apps/cmd-dev/src/lab/proto.rs`, `lab/host.rs`, `lab/client.rs`, [lab.md](../../apps/cli/lab.md) | none | proto tests: a variable off the list and a match file over 64 KiB are refused; the host's argv for a request (unit test) | 0; every measurement runs through it |
+| **A0** lab sim job | `h2 lab sim`: the host runs `h2 sim run` on a match file sent with the request, headless, and returns the report, log and profile. An allow-list of variables: `H2_FEATURES`, `H2_FLAT_RAM`, `H2_BOTS_ALL_PHANTOM`, `H2_BOT_THREADS`, `H2_BOT_PIPELINE`, `H2_DISPATCH_STATS`, `H2_ENTRY_STATS`, `H2_PERF_FROM`, `H2_PROFILE_HZ`, `H2_PROFILE_CPU`. `--passes N` runs the arm N times and reports the median `wall.ms_per_tick` | `crates/apps/h2-lab/src/proto.rs`, `lab/host.rs`, `lab/client.rs`, [lab.md](../../apps/cli/lab.md) | none | proto tests: a variable off the list and a match file over 64 KiB are refused; the host's argv for a request (unit test) | 0; every measurement runs through it |
 | **A1** timing report | Sim report gains `wall.bots_ms_per_tick` (game-thread time in observe, think and conclude), `dispatch_per_tick`, `flat.fixups_per_tick`; match key `components = false` leaves `state_components_v1` out for timing arms | `crates/live/sim-bench/src/metrics.rs`, `crates/extensions/game-core/src/sim_glue.rs`, `crates/apps/cli/src/sim_cmd.rs`, [sim.md](sim.md) | none | metrics unit tests on the JSON; `h2 sim diff` on a report without components says so | ≤ 0.05 |
 | **A2** profiler host category and `h2 profile attribute` | Slices 1 and 2 of [sim-attribution.md](sim-attribution.md#slices-a-lane-can-start) | `crates/tools/perf` | none | its symbolize tests; the tool reproduces the page's totals from the 2026-11-20 profile | 0; makes M1 one command |
 | **B1** brain threads (measured: batched is 9% slower, so the default is serial) | A single `h2 sim run` thinks serially unless the match or the environment says otherwise; match keys `bot_threads` and `bot_pipeline`; the environment variables win | `crates/live/bots/src/think.rs` (`Mode`), `crates/apps/cli/src/sim_cmd.rs`, `crates/live/sim-bench` match file, sim.md, switches.md | match key, default batched | unit test of the precedence; `h2 sim diff` serial against batched prints nothing (M3) | 0.2–0.3 |
@@ -247,7 +247,7 @@ once.
 ## Measurements
 
 All timing on the quiet laptop. `h2 lab` has no sim job
-(`crates/apps/cmd-dev/src/lab/proto.rs` builds `h2 play` jobs only); until
+(`crates/apps/h2-lab/src/proto.rs` builds `h2 play` jobs only); until
 lane A0 lands, the arms below run in a shell on the laptop against the
 image a lab build of the branch left there (`h2 lab build --branch <b>
 --build-env H2_OPT=2`, [lab.md](../../apps/cli/lab.md#builds-go-by-branch)).
@@ -454,7 +454,7 @@ against M0's `aa1`, then `timed`, on Lockout and Waterworks.
 | A thunk-run override continues inline only on a plain return | Code | `crates/runtime/runtime/src/direct.rs` module doc |
 | T1–T3, F3–F5 built and unmeasured | Code | [contract](../../runtime/contract-thin-transfers-flat-ram.md), first paragraph |
 | The sim tier compiles five roots in a test dylib and is not in the image | Code | `crates/recompiler/emit/src/sim.rs`, `crates/rewrites/engine/tests/sim_tier_differential.rs` |
-| `h2 lab` runs `h2 play` jobs only | Code | `crates/apps/cmd-dev/src/lab/proto.rs` (`RUN_ENV`, `check_play_args`) |
+| `h2 lab` runs `h2 play` jobs only | Code | `crates/apps/h2-lab/src/proto.rs` (`RUN_ENV`, `check_play_args`) |
 | A slice is 65,536 guest accesses | Code | `runtime::preempt::DEFAULT_SLICE` |
 | Every expected and ceiling figure | S | its measurement above |
 

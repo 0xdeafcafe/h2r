@@ -73,7 +73,7 @@ its close button does, then waits up to 60 seconds for the process to
 exit, and starts the job once it has. The game has no separate save step:
 a campaign keeps what its last checkpoint saved, as when the player
 closes the window themselves. Code: `close_allowed` in
-`crates/apps/cmd-dev/src/lab/takeover.rs`.
+`crates/apps/h2-lab/src/takeover.rs`.
 
 When the game doesn't close (its agent doesn't take `host.quit`, it
 refuses, or it is still open after the 60 seconds), the job isn't
@@ -108,8 +108,8 @@ durations on `h2 lab host` or `h2 lab host install` using the flags in
 The player comes first. While a job runs or builds an uncached image, the
 host looks for the player's games every 4 seconds, the same way the
 consent check finds them. A game it finds asks the player once what the
-job should do. Code: `crates/apps/cmd-dev/src/lab/host/player.rs` (the
-host's side) and `PlayerGames` in `crates/apps/cmd-dev/src/lab/takeover.rs`
+job should do. Code: `crates/apps/h2-lab/src/host/player.rs` (the
+host's side) and `PlayerGames` in `crates/apps/h2-lab/src/takeover.rs`
 (the decisions).
 
 The game shows a "Lab request" dialog over the current screen:
@@ -136,7 +136,7 @@ its `summary`, for example
 
 A job never takes the ports of the player's game. Every lab game binds
 XNet at base 3174: a windowed run gets `H2_XNET_ADDR=<LAN IPv4>:3174`
-(`lab_xnet_addr` in `crates/apps/cmd-dev/src/lab/host.rs`), and a [dedicated
+(`lab_xnet_addr` in `crates/apps/h2-lab/src/host.rs`), and a [dedicated
 host](lab-runs.md#dedicated-system-link-host) defaults to it. A game the player
 opens binds 3074 to 3080, so the two never collide.
 

@@ -195,6 +195,40 @@ pub fn sources() -> agent::render::RenderSources {
         targets: Box::new(targets),
         #[cfg(not(feature = "gpu"))]
         targets: Box::new(|| None),
+        #[cfg(feature = "gpu")]
+        reflections: Box::new(reflections),
+        #[cfg(not(feature = "gpu"))]
+        reflections: Box::new(|| None),
+    }
+}
+
+#[cfg(feature = "gpu")]
+/// The live reflections' probes and marked draws
+/// (`native_render::frame_graph::{probe, reflections}`): `render.stats`'
+/// `reflections`, absent before the first display frame.
+fn reflections() -> Option<agent_proto::ReflectionStats> {
+    use native_render::frame_graph::{probe, reflections};
+    probe::stats().map(|probes| reflections_of(probes, reflections::marked_draws()))
+}
+
+#[cfg(feature = "gpu")]
+fn reflections_of(
+    probes: Vec<native_render::frame_graph::probe::ProbeStats>,
+    marked: native_render::frame_graph::reflections::MarkedDraws,
+) -> agent_proto::ReflectionStats {
+    agent_proto::ReflectionStats {
+        probes: probes
+            .into_iter()
+            .map(|p| agent_proto::ReflectionProbeStats {
+                view: p.view,
+                centre: p.centre,
+                faces_drawn: p.faces_drawn,
+                whole: p.whole,
+                age_frames: p.age_frames,
+                objects: p.objects,
+            })
+            .collect(),
+        marked_draws: agent_proto::MarkedDrawStats { probe: marked.probe, mirror: marked.mirror, cube: marked.cube },
     }
 }
 
@@ -252,6 +286,25 @@ mod water_tests {
 #[cfg(all(test, feature = "gpu"))]
 mod tests {
     use super::*;
+
+    /// The probes and the marked draws reach the wire field for field.
+    #[test]
+    fn the_reflection_counters_reach_the_wire() {
+        let probe = native_render::frame_graph::probe::ProbeStats {
+            view: 1,
+            centre: [1.0, 2.0, 3.0],
+            faces_drawn: 10,
+            whole: true,
+            age_frames: 3,
+            objects: 0,
+        };
+        let marked = native_render::frame_graph::reflections::MarkedDraws { probe: 7, mirror: 2, cube: 5 };
+        let v = serde_json::to_value(reflections_of(vec![probe], marked)).unwrap();
+        assert_eq!(v["probes"][0]["view"], 1);
+        assert_eq!(v["probes"][0]["centre"], json!([1.0, 2.0, 3.0]));
+        assert_eq!((&v["probes"][0]["faces_drawn"], &v["probes"][0]["whole"], &v["probes"][0]["age_frames"]), (&json!(10), &json!(true), &json!(3)));
+        assert_eq!((&v["marked_draws"]["probe"], &v["marked_draws"]["mirror"], &v["marked_draws"]["cube"]), (&json!(7), &json!(2), &json!(5)));
+    }
 
     #[test]
     fn the_effects_report_is_the_wire_shape() {

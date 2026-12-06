@@ -393,7 +393,7 @@ mod tests {
 
     impl TestRoot {
         fn new() -> Self {
-            let id = crate::lab::proto::to_hex(&random::<16>().unwrap());
+            let id = crate::proto::to_hex(&random::<16>().unwrap());
             let path = std::env::temp_dir().join(format!("h2lab-auth-{id}"));
             fs::create_dir(&path).unwrap();
             Self(path)

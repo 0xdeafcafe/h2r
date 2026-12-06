@@ -1,6 +1,6 @@
 # cmd-dev
 
-The `h2` binary's the developer commands: the agent client, emit output, films, the lab, lockstep, memory, movies, parity and the store. A library of the bin (`crates/apps/cli`), which names each module it dispatches to with a `use` in `main.rs` (docs/dev/crate-structure.md).
+The `h2` binary's the developer commands: the agent client, emit output, films, lockstep, memory, movies, parity and the store. A library of the bin (`crates/apps/cli`), which names each module it dispatches to with a `use` in `main.rs` (docs/dev/crate-structure.md).
 
 ## Where it sits
 
@@ -9,7 +9,7 @@ The `h2` binary's the developer commands: the agent client, emit output, films, 
 ## Layout
 
 - `src/agent_*.rs`: `h2 agent` (built for the headless host too)
-- `src/emit_cache.rs`, `src/emit_output.rs`, `src/lab.rs`, `src/parity.rs`, `src/movies_cmd.rs`, `src/store_prepare.rs`: desktop only
+- `src/emit_cache.rs`, `src/emit_output.rs`, `src/parity.rs`, `src/movies_cmd.rs`, `src/store_prepare.rs`: desktop only
 - `src/film_cmd.rs`, `src/mem_cmd.rs`, `src/sim_store_cmd.rs`, `src/lockstep_cmd.rs`
 
 ## Features

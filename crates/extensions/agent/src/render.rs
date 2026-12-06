@@ -334,6 +334,7 @@ pub struct RenderSources {
     pub water: Box<dyn Fn() -> Option<agent_proto::WaterStats> + Send>,
     pub uploads: Box<dyn Fn() -> Option<agent_proto::UploadStats> + Send>,
     pub targets: Box<dyn Fn() -> Option<std::collections::BTreeMap<String, agent_proto::TargetKindStats>> + Send>,
+    pub reflections: Box<dyn Fn() -> Option<agent_proto::ReflectionStats> + Send>,
 }
 
 /// Adds the frame recorders (over `probe`) and `render.stats` (over `sources`).
@@ -388,6 +389,7 @@ pub fn add_methods(agent: &Agent, probe: &'static FrameProbe, sources: RenderSou
             water: (sources.water)(),
             uploads: (sources.uploads)(),
             targets: (sources.targets)(),
+            reflections: (sources.reflections)(),
         };
         serde_json::to_value(s).map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))
     });
@@ -495,6 +497,27 @@ pub struct TargetSource {
     pub take: fn(u64) -> Option<Result<TargetImage, String>>,
 }
 
+/// Fills `render.reflection_probe`: the renderer arms its next walking
+/// frame for the view's probe, answers the arming's number, and hands the
+/// cross over when that frame has walked (`None` until then).
+#[derive(Clone, Copy)]
+pub struct ReflectionProbeSource {
+    pub arm: fn(&agent_proto::RenderReflectionProbeParams) -> Result<u64, String>,
+    pub take: fn(u64) -> Option<Result<TargetImage, String>>,
+}
+
+/// Writes the probe's cross `image` to `path` and describes it: four
+/// faces across, three down, so a face is a third of its height.
+fn write_probe(path: &Path, image: TargetImage) -> Result<agent_proto::RenderReflectionProbeReply, RpcError> {
+    let (width, height) = image.size;
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| RpcError::new(code::UNAVAILABLE, format!("{}: {e}", dir.display())))?;
+    }
+    crate::compare::write_png(path, &crate::compare::Rgba { width, height, pixels: image.rgba })
+        .map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string()))?;
+    Ok(agent_proto::RenderReflectionProbeReply { path: path.display().to_string(), width, height, face: height / 3, format: image.format })
+}
+
 /// Writes `image` as `target-<seq>.png` under `dir` and describes it.
 fn write_target(dir: &Path, seq: u64, image: TargetImage) -> Result<agent_proto::RenderTargetReply, RpcError> {
     let path = dir.join(format!("target-{}-{seq}.png", std::process::id()));
@@ -597,6 +620,7 @@ pub struct Hosted {
     particles: Mutex<Option<ParticlesSource>>,
     sun_tiles: Mutex<Option<SunTilesSource>>,
     target: Mutex<Option<TargetSource>>,
+    reflection_probe: Mutex<Option<ReflectionProbeSource>>,
     parity: Mutex<Option<ParitySource>>,
     lights: Mutex<Option<LightsSource>>,
     /// The last tick that ended; `u64::MAX` before the first.
@@ -623,6 +647,7 @@ impl Hosted {
             particles: Mutex::new(None),
             sun_tiles: Mutex::new(None),
             target: Mutex::new(None),
+            reflection_probe: Mutex::new(None),
             parity: Mutex::new(None),
             lights: Mutex::new(None),
             last_tick: AtomicU64::new(u64::MAX),
@@ -675,6 +700,14 @@ impl Hosted {
 
     fn target_source(&self) -> Option<TargetSource> {
         *self.target.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn set_reflection_probe_source(&self, f: ReflectionProbeSource) {
+        *self.reflection_probe.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    fn reflection_probe_source(&self) -> Option<ReflectionProbeSource> {
+        *self.reflection_probe.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn pick_source(&self) -> Option<PickSource> {
@@ -748,6 +781,11 @@ pub fn set_object_source(f: ObjectSource) {
 /// Registers `render.particles`' source (the game's particle host).
 pub fn set_particles_source(f: ParticlesSource) {
     HOSTED.set_particles_source(f);
+}
+
+/// Registers `render.reflection_probe`'s source (the game's renderer glue).
+pub fn set_reflection_probe_source(f: ReflectionProbeSource) {
+    HOSTED.set_reflection_probe_source(f);
 }
 
 /// Registers `render.target`'s source (the game's renderer glue).
@@ -1428,6 +1466,35 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
                 taken
                     .map_err(|e| RpcError::new(code::UNAVAILABLE, e))
                     .and_then(|image| write_target(&dir, seq, image))
+                    .and_then(|r| serde_json::to_value(r).map_err(invalid)),
+            )
+        });
+        Ok(Value::Null)
+    });
+    agent.add_game_method(method::RENDER_REFLECTION_PROBE, Access::Read, move |v, ctx| {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let p: agent_proto::RenderReflectionProbeParams =
+            if v.is_null() { Default::default() } else { serde_json::from_value(v).map_err(invalid)? };
+        let source = hosted.reflection_probe_source().ok_or_else(|| {
+            RpcError::new(
+                code::UNAVAILABLE,
+                "render.reflection_probe reads the native renderer's probe, and nothing registered a source",
+            )
+        })?;
+        let seq = (source.arm)(&p).map_err(|e| RpcError::new(code::INVALID_PARAMS, e))?;
+        let path = match p.out {
+            Some(out) => std::path::PathBuf::from(out),
+            None => agent_proto::cache_dir()
+                .join("frames")
+                .join(format!("probe-{}-{}.png", std::process::id(), SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1)),
+        };
+        // Wall time, as render.target: the answer is the render thread's.
+        ctx.defer_host_wall(std::time::Duration::from_secs(30), move || {
+            let taken = (source.take)(seq)?;
+            Some(
+                taken
+                    .map_err(|e| RpcError::new(code::UNAVAILABLE, e))
+                    .and_then(|image| write_probe(&path, image))
                     .and_then(|r| serde_json::to_value(r).map_err(invalid)),
             )
         });
@@ -2327,6 +2394,47 @@ mod frame_scene_tests {
         TARGET_READY.store(true, Ordering::Relaxed);
         let e = r.tick(crate::exec::DEFER_TICKS_MAX + 102).expect("the frame walked");
         assert_eq!(e["error"]["code"], code::UNAVAILABLE, "{e}");
+    }
+
+    static PROBE_READY: AtomicBool = AtomicBool::new(false);
+
+    fn arm_probe(p: &agent_proto::RenderReflectionProbeParams) -> Result<u64, String> {
+        match p.view {
+            3 => Err("game view 3 has no reflection probe".into()),
+            _ => Ok(11),
+        }
+    }
+
+    fn take_probe(_: u64) -> Option<Result<TargetImage, String>> {
+        PROBE_READY.load(Ordering::Relaxed).then(|| {
+            // A 1-texel face: four across, three down.
+            Ok(TargetImage { size: (4, 3), format: "Rgba8Unorm".into(), rgba: vec![9; 4 * 4 * 3] })
+        })
+    }
+
+    #[test]
+    fn render_reflection_probe_is_listed_checks_its_params_and_writes_the_cross() {
+        let r = Rig::new();
+        let m = r.call(method::METHODS, Value::Null, 1);
+        assert!(m["result"].as_array().unwrap().contains(&json!(method::RENDER_REFLECTION_PROBE)), "{m}");
+        let e = r.call(method::RENDER_REFLECTION_PROBE, json!({}), 2);
+        assert_eq!(e["error"]["code"], code::UNAVAILABLE, "no source: {e}");
+        r.hosted.set_reflection_probe_source(ReflectionProbeSource { arm: arm_probe, take: take_probe });
+        let e = r.call(method::RENDER_REFLECTION_PROBE, json!({"face": 1}), 3);
+        assert_eq!(e["error"]["code"], code::INVALID_PARAMS, "{e}");
+        let e = r.call(method::RENDER_REFLECTION_PROBE, json!({"view": 3}), 4);
+        assert_eq!(e["error"]["message"], "game view 3 has no reflection probe", "{e}");
+        let dir = std::env::temp_dir().join(format!("h2-reflection-probe-{}", std::process::id()));
+        let out = dir.join("probe.png");
+        r.send(method::RENDER_REFLECTION_PROBE, json!({"view": 0, "out": out.display().to_string()}));
+        assert_eq!(r.tick(5), None, "waits for its frame");
+        PROBE_READY.store(true, Ordering::Relaxed);
+        let ok = r.tick(6).expect("the frame walked");
+        assert_eq!(ok["result"]["path"], out.display().to_string(), "{ok}");
+        assert_eq!((&ok["result"]["width"], &ok["result"]["height"], &ok["result"]["face"]), (&json!(4), &json!(3), &json!(1)));
+        let back = crate::compare::read_png(&out).unwrap();
+        assert_eq!((back.width, back.height), (4, 3));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     static LIGHTS_READY: AtomicBool = AtomicBool::new(false);

@@ -57,7 +57,7 @@ pub fn converter_version() -> String {
 }
 
 /// Raised when the level step's output changes for the same source.
-pub const LEVEL_CONVERTER: u32 = 18;
+pub const LEVEL_CONVERTER: u32 = 19;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";
@@ -841,6 +841,15 @@ impl<'a> Cx<'a> {
                 self.asset_keys.insert(k);
                 continue;
             }
+            // A text tag no source has the text of (retail Halo PC's `ui.map`
+            // lacks `slayer_edit\\var_kill_penalty`, which only its `loc.map`
+            // holds) is said once and not converted. It is no error of the
+            // map: no level names it, and one that did would be named for
+            // reaching a tag nothing put.
+            if let Some(why) = h1.missing_text(tag) {
+                (self.say)(format!("  {} {}: no text in any source, not converted: {why}", tag.group, tag.name));
+                continue;
+            }
             let fp = memo_route(tag, &env).map(|route| index.asset(tag, &route, &version));
             let (source, verify) = (self.source, self.verify_memo);
             let put = memoised(
@@ -1181,7 +1190,8 @@ impl<'a> Cx<'a> {
 /// included), the characters its actors become and the bipeds their
 /// actor variants' colours make (`h1objects::convert::Converter::
 /// actor_biped`, keyed by the `actv` path: no Halo 1 biped gives them),
-/// the effects and damage only its scripts name, the item and vehicle collections
+/// the effects and damage only its scripts name (with the particles,
+/// movements and contrails those effects are built with), the item and vehicle collections
 /// its netgame equipment and vehicle spawns name (no Halo 1 asset gives
 /// them), and the shaders the asset stage leaves to the structure they are
 /// drawn on (a layout whose stem the build generates: the glass's clear
@@ -1204,6 +1214,13 @@ fn level_made(k: &TagKey, held: bool) -> bool {
                 | b"bipd"
                 | b"effe"
                 | b"jpt!"
+                // What an effect only the level names is built with: its
+                // particles and their movement, contrails and point
+                // physics (`h1objects` builds them in the level's tree).
+                | b"prt3"
+                | b"pmov"
+                | b"cont"
+                | b"pphy"
         )
 }
 

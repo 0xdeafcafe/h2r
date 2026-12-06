@@ -948,6 +948,76 @@ fn an_objects_reflection_falls_back_to_the_probe() {
     assert_eq!(ssr::probe_direction([1.0, -2.0, 3.0]), [1.0, -2.0, -3.0]);
 }
 
+/// A live-cube level's layer-3 pass (`lightmap_env`'s shape: the
+/// base map at stage 0, the reflection cube at stage 1, the normalisation
+/// cube at stage 2): the native renderer marks stage 1 alone for the probe
+/// (`program::probe3_scope`), so stage 2's fetch is the text it was and
+/// the unmarked program is retail's.
+fn lightmap_env_def() -> PixelShaderDef {
+    PixelShaderDef {
+        texture_modes: texture_modes([TEX_PROJECT2D, TEX_CUBEMAP, TEX_CUBEMAP, TEX_NONE]),
+        final_inputs_abcd: inputs(REG_T1, REG_T0, 0, REG_T2),
+        final_inputs_efg: final_efg(0, 0, REG_T0 | CHAN_ALPHA, 0),
+        ..Default::default()
+    }
+}
+
+fn lightmap_env_options(ssr: u8, ssr_probe: bool) -> PixelOptions {
+    PixelOptions {
+        texture_dims: [Some(TextureDim::D2), Some(TextureDim::Cube), Some(TextureDim::Cube), None],
+        ssr,
+        ssr_probe,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_layer3_reflection_reads_the_probe_and_the_normalisation_cube_stays() {
+    let text = |ssr: u8, probe: bool| {
+        let ps = psh::translate(&lightmap_env_def(), &lightmap_env_options(ssr, probe));
+        assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
+        common::check(&ps.module());
+        ps.module()
+    };
+    let (retail, marked) = (text(0, false), text(0b0010, true));
+    golden("ssr_probe3.wgsl", &format!("// ---- lightmap_env, retail\n{retail}\n// ---- lightmap_env, stage 1 on the probe\n{marked}\n"));
+    assert!(!retail.contains("xps_ssr"), "{retail}");
+    assert!(marked.contains("t1 = xps_ssr_fetch_probe(textureSampleBias(xps_tex1, xps_samp1,"), "{marked}");
+    assert!(!marked.contains("t2 = xps_ssr_fetch"), "the normalisation cube is not a reflection: {marked}");
+    assert_eq!(marked.matches("xps_ssr_fetch_probe(").count(), 2, "one call, and its definition: {marked}");
+    // Both cubes are reflection stages by their modes; the mask is what
+    // leaves the engine's out.
+    assert_eq!(ssr::reflection_stages(&lightmap_env_def(), [Some(TextureDim::D2), Some(TextureDim::Cube), Some(TextureDim::Cube), None]), 0b0110);
+}
+
+/// The live path equals Retail where the live image equals the cube: under
+/// a level's early rows (no march steps, the probe drawn, radius 0)
+/// a probe holding the material's own cube (z turned: here a blue cube, so
+/// every face blue) reads what the cube does, whichever way the ray goes;
+/// straight at the box on screen too, since the early rows never march.
+#[test]
+fn under_the_early_rows_a_probe_holding_the_cube_draws_retails_pixels() {
+    let Some(gpu) = common::gpu() else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    let faces: Vec<[u8; 4]> = [BLUE; 6].iter().flat_map(|&c| [c; 256]).collect();
+    let probe = gpu.texture(wgpu::TextureViewDimension::Cube, [16, 16, 6], &faces);
+    let ps = psh::translate(&def(TEX_CUBEMAP), &probe_options(1, true));
+    let scene = draw_scene(&gpu, [0.1, 0.25, -0.2, 0.2]);
+    let early = View { march: March { steps: 0, ..March::default() }, ..flat_view_at(SCALE) }
+        .to_bytes_all(&ssr::Lakes::default(), &ssr::Probe { eye: [0.0; 3], drawn: true, centre: [0.0; 3], radius: 0.0 });
+    for ray in [[0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [-1.0, 0.0, 0.05], [0.3, 0.9, 0.2]] {
+        let live = draw_mirror_full(&gpu, &scene, &ps, ray, &early, None, None, Some(&probe), MIRROR_AT);
+        let retail = draw_mirror_full(&gpu, &scene, &ps, ray, &[0u8; ssr::UNIFORM_SIZE], None, None, Some(&probe), MIRROR_AT);
+        assert_eq!(retail, BLUE, "{ray:?}: Retail's empty group reads the cube");
+        for k in 0..4 {
+            assert!(live[k].abs_diff(retail[k]) <= 1, "{ray:?}: live {live:?} against Retail {retail:?}");
+        }
+    }
+}
+
 /// A mirror fragment whose ray the march cannot follow (back at the
 /// camera, or off the screen) reads the probe where the view has one
 /// drawn: the box behind the camera, which the probe's face holds; moved
