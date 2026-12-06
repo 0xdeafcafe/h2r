@@ -1,0 +1,138 @@
+// Halo 3 Infection: zombies on team 1, humans on team 0; a zombie's kill turns
+// the human, and the round ends when no human is left or the time runs out.
+//
+// Source: the `sily` tags under multiplayer\game_variant_settings\infection\
+// in mainmenu.map (scripts/h3-gametype-settings.py;
+// docs/formats/rules/halo3-game-types.md has the table):
+//   infection_inital_count      default 25% of the players; 50%; or 1 to 15 players
+//   infection_next_zombie       winner | chump | unchanged | random   (default winner)
+//   infection_scoring_kill      default 1  (a human's kill of a zombie)
+//   infection_scoring_infection default 1  (a zombie's infection of a human)
+//   infection_scoring_last_man  default 0
+//   infection_scoring_suicide   default -1, _betrayal default -1
+// Differences from this repo's Infection (content/modes/rules/infection.rules):
+// the scoring is Halo 3's, the first zombies are Halo 3's count and Halo 3's
+// choice, and a human's kill of a zombie scores.
+// Interpretations, not settled by the tags (their names only):
+//   `winner` is the player with the most points at the round's start, `chump`
+//   the fewest, `unchanged` the last round's first zombies, `random` a draw;
+//   `last_man` pays each human still alive when the time runs out.
+// Gaps (named, not faked):
+//   set_team      untraced (player `+0xc0`, no entry known); a host refuses the script
+//   role_traits   untraced; the zombie's speed, melee and shield traits are in the XEX,
+//                 not in a tag, so only the role mark is made
+//   a human who dies to the world (a fall, a vehicle) is not infected: `on kill`
+//                 carries a killer or none and no cause
+//   the haven (infection_haven_static, an object the humans hold in the last round's
+//                 third phase) has no read for a zone a team holds against a clock
+// Entries a host cannot make yet (`verify::unhostable`): `set_team`.
+rules "Halo 3 Infection" 1
+type slayer
+teams 2
+requires player.team, player.weapons
+about "Halo 3's Infection: the zombies infect the humans; a point for each kill and each infection."
+quick first_zombies, time_limit
+
+enum Next { winner, chump, unchanged, random }
+
+// The tag's own choices: 0 is 25%, 1 is 50%, 2 is one zombie, 3 two ... 16 fifteen.
+option first_zombies: int 0..16 = 0 "First zombies" "Players infected at the start of a round: 25%, 50% or 1 to 15"
+option next_zombie: Next = Next.winner "Next zombie" "Who is the first zombie of the next round"
+option kill_points: int 0..7 = 1 "Kill points" "Points for a human's kill of a zombie"
+option infection_points: int 0..7 = 1 "Infection points" "Points for infecting a human"
+option last_man_points: int 0..7 = 0 "Last man points" "Points for each human alive when the time runs out"
+option suicide_cost: int 0..3 = 1 "Suicide penalty" "Points a suicide costs"
+option betrayal_cost: int 0..3 = 1 "Betrayal penalty" "Points killing a teammate costs"
+
+player var infected: bool = false
+// The first zombies of the last round, for `unchanged`.
+player var alpha: bool = false
+global var rounds: int = 0
+
+fn infect(p: player) {
+    p.infected = true
+    set_team(p, team 1)
+    role_traits(p, true)
+    set_loadout(p, "objects/weapons/melee/energy_blade/energy_blade", none)
+}
+
+// The first zombies of a round: the count, then the choice. Round 0 and
+// `random` draw them all; `winner` and `chump` take one by points and draw the
+// rest; `unchanged` keeps the last round's.
+global var want: int = 0
+global var left: int = 0
+global var over: bool = false
+
+on round_start {
+    over = false
+    let n = count(players)
+    if first_zombies == 0 { want = max(1, n / 4) }
+    else if first_zombies == 1 { want = max(1, n / 2) }
+    else { want = first_zombies - 1 }
+    want = min(want, n)
+    for each players p {
+        p.infected = false
+        set_team(p, team 0)
+        role_traits(p, false)
+    }
+    if rounds > 0 {
+        if next_zombie == Next.winner {
+            if let w = first(players p where count(players q where q.score > p.score) == 0) {
+                infect(w)
+                want = want - 1
+            }
+        } else if next_zombie == Next.chump {
+            if let c = first(players p where count(players q where q.score < p.score) == 0) {
+                infect(c)
+                want = want - 1
+            }
+        } else if next_zombie == Next.unchanged {
+            for each players p where p.alpha and want > 0 {
+                infect(p)
+                want = want - 1
+            }
+        }
+    }
+    // Draw the rest from those left: a player is taken with the chance
+    // `want` in `left`, which leaves every set of that size as likely.
+    left = count(players where not infected)
+    for each players p where not p.infected {
+        if want > 0 and random(left) < want {
+            infect(p)
+            want = want - 1
+        }
+        left = left - 1
+    }
+    for each players p { p.alpha = p.infected }
+    rounds = rounds + 1
+}
+
+on kill(victim, killer) {
+    if killer == none or killer == victim {
+        if suicide_cost != 0 { score(victim, 0 - suicide_cost) }
+    } else if killer.infected and not victim.infected {
+        infect(victim)
+        if infection_points != 0 { score(killer, infection_points) }
+    } else if victim.infected and not killer.infected {
+        if kill_points != 0 { score(killer, kill_points) }
+    } else {
+        if betrayal_cost != 0 { score(killer, 0 - betrayal_cost) }
+    }
+}
+
+// Zombies win with no human left; the humans win when the time runs out,
+// and each human then alive scores `last_man_points`.
+on tick {
+    if not over {
+        if count(players where not infected) == 0 {
+            over = true
+            end_round(team 1)
+        } else if variant.time_limit > 0 and round_time_left() == 0t {
+            over = true
+            if last_man_points != 0 {
+                for each players p where not p.infected and p.alive { score(p, last_man_points) }
+            }
+            end_round(team 0)
+        }
+    }
+}
