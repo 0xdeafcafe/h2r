@@ -323,7 +323,7 @@ struct Opened {
 }
 
 /// The disc, opened once.
-struct DiscSource {
+pub(crate) struct DiscSource {
     path: PathBuf,
     iso: Xiso<BufReader<File>>,
     disc: Disc,
@@ -358,7 +358,11 @@ fn open_source(
         SourceKind::Pc | SourceKind::CustomEdition => {
             let file = s.file.as_ref().context("a Custom Edition map has a file")?;
             let bytes = std::fs::read(file).with_context(|| file.display().to_string())?;
-            let h1 = open_pc_file(file, &bytes, ce_dirs, donors)?;
+            let bump = match s.kind {
+                SourceKind::Pc => pc_bump_palette(disc.as_deref()),
+                _ => Err(NO_BUMP_PALETTE_CE.into()),
+            };
+            let h1 = open_pc_file(file, &bytes, ce_dirs, donors, bump)?;
             Ok(Opened {
                 sha: Sha256::digest(&bytes).into(),
                 name: format!("{}.map", s.stem),
@@ -376,11 +380,14 @@ fn open_source(
 /// (`h1store::sources::resource_dir`, `h1map::ResourceMaps::borrowed`).
 /// Its text tags come from the folder's `loc.map`, else from `donors`'
 /// inline copies by path. What resolves nowhere is a named error when read.
+/// Its P8 bump images expand through `bump`, or fail naming why there is
+/// none ([`pc_bump_palette`]).
 pub fn open_pc_file(
     file: &Path,
     bytes: &[u8],
     ce_dirs: &[PathBuf],
     donors: &Arc<Vec<TextDonor>>,
+    bump: std::result::Result<h1map::BumpPalette, String>,
 ) -> Result<H1Map> {
     let own = file.parent().unwrap_or(Path::new("."));
     let h1 = H1Map::from_bytes(bytes).with_context(|| file.display().to_string())?;
@@ -392,7 +399,34 @@ pub fn open_pc_file(
     } else {
         h1map::ResourceMaps::dir(&dir)
     };
+    let h1 = match bump {
+        Ok(p) => h1.with_bump_palette(Some(p)),
+        Err(why) => h1.without_bump_palette(why),
+    };
     Ok(h1.with_resources(res.with_text_donors(donors.clone())))
+}
+
+/// Why a community map has no bump palette: only Halo PC's own maps are
+/// shown to index the Xbox table.
+pub const NO_BUMP_PALETTE_CE: &str = "a community map is given no bump palette: only Halo PC's \
+     own maps are shown to index Halo 1's Xbox table (docs/tools/h1/assets/bitmaps.md, \"P8 bump on Halo PC\")";
+
+/// The bump palette Halo PC's maps index: Halo 1's, read from the Xbox
+/// disc's `default.xbe`. Halo PC's one P8 bump image
+/// (`levels\test\infinity\bitmaps\infinity_sign_bump`) was quantised
+/// against that table (docs/tools/h1/assets/bitmaps.md, "P8 bump on Halo PC"). No
+/// disc, or a palette that did not read, is the reason the image fails
+/// with.
+pub(crate) fn pc_bump_palette(disc: Option<&DiscSource>) -> std::result::Result<h1map::BumpPalette, String> {
+    let d = disc.ok_or_else(|| {
+        "Halo PC's P8 bump images index Halo 1's bump palette, which is read from the Halo 1 \
+         Xbox disc's default.xbe: give the disc (halo1.iso)"
+            .to_string()
+    })?;
+    d.disc
+        .bump_palette
+        .clone()
+        .map_err(|e| format!("the Halo 1 disc's bump palette did not read ({}): {e}", d.path.display()))
 }
 
 /// The maps whose inline text tags stand in for a missing `loc.map`, in

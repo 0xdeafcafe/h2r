@@ -285,6 +285,27 @@ impl fmt::Display for TagId {
     }
 }
 
+/// A tag name as stored, with each run of backslashes made one.
+///
+/// A name is the path of the tag file Halo's tools built the map from,
+/// relative to `tags\`. Windows takes a doubled separator in a file path
+/// as one, so `scenery\\tree\tree` and `scenery\tree\tree` name the same
+/// file; the engine itself looks a tag up by ID, never by name. Halo PC's
+/// `icefields` holds the only such names (its `mod2` and `coll`
+/// `levels\test\icefields\scenery\\mp_tree_pine_snow_tall\...`), and no
+/// map holds both spellings of one path
+/// (docs/tools/h1/assets/map-format.md, "Tag names").
+pub fn tag_path(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for c in raw.chars() {
+        if c == '\\' && out.ends_with('\\') {
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// One tag array entry, with its name resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tag {
@@ -298,7 +319,8 @@ pub struct Tag {
     pub id: TagId,
     /// Address of the name (`0x10`).
     pub name_address: u32,
-    /// Path, without extension, read from [`Tag::name_address`].
+    /// Path, without extension, read from [`Tag::name_address`] with each
+    /// run of backslashes made one ([`tag_path`]).
     pub name: String,
     /// Address of the tag's data (`0x14`); a resource index when
     /// [`Tag::resource`] is set.

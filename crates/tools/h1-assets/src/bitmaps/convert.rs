@@ -184,6 +184,11 @@ impl Expanded {
         if img.format != PixelFormat::P8Bump {
             return Ok(px.to_vec());
         }
+        if map.bump_palette().is_none()
+            && let Some(why) = map.no_bump_palette()
+        {
+            return Err(Error::Invalid(format!("a P8 bump image needs Halo 1's bump palette: {why}")));
+        }
         Ok(expand_bump(img, px, map.bump_palette())?.1)
     }
 }
@@ -224,7 +229,7 @@ pub fn expand_bump(
     let palette = palette.ok_or_else(|| {
         Error::Invalid(
             "a P8 bump image needs Halo 1's bump palette, which only the Xbox disc's \
-             default.xbe holds (h1map::disc::Disc::bump_palette); a PC map is given none"
+             default.xbe holds (h1map::disc::Disc::bump_palette); this map was opened without it"
                 .into(),
         )
     })?;

@@ -144,6 +144,25 @@ pub fn vehicle_import(source: u16) -> Option<&'static str> {
 /// (`+0x248`, stored from the game tick at `0x00103537`); Halo 2 then
 /// bounds the value to 0..1 (`0x000ffc16`). Source 9 (overheated) is
 /// not proven, so it stays unconverted.
+///
+/// Sources 17 and 18 ("primary firing on", "secondary firing on") are
+/// Halo PC's; the Xbox table ends at 16. Halo PC's `haloce.exe` (not at
+/// hand) answers the trigger's rate of fire while its magazine has rounds
+/// and the weapon is neither overheated nor reloading, else 0 (its export
+/// switch at `0x004c5577`, as a public Halo CE reimplementation describes
+/// it). Halo 2's handler has no name with that gate: its
+/// `primary_rate_of_fire` and `secondary_rate_of_fire` (the barrel value
+/// at `+0x1b4 + 0x34 * barrel`, `0x000ffafd`, `0x000ffb36`) are the
+/// ungated value, held while the trigger fires; `primary_firing` drops to
+/// 0 on every tick without a shot (the flamethrower fires 12 rounds a
+/// second, so one tick in five), which turns a looping sound off; and
+/// `primary_trigger_down` (body `+0x16e` bit 1, from the unit's controls
+/// at `0x00100472`) is the held button. Sources 17 and 18 import the rate
+/// of fire: the flamethrower's stream and `fire_ft` loop run while it
+/// fires and stop when it stops (its rate of fire has no acceleration or
+/// deceleration time). The out-of-rounds, overheat and reload gate is not
+/// carried (docs/tools/h1/objects/notes/2026-12-05-objects-build-reference.md,
+/// "Functions and what they scale").
 fn weapon_import(source: u16) -> Option<&'static str> {
     Some(match source {
         1 => "heat",
@@ -161,6 +180,8 @@ fn weapon_import(source: u16) -> Option<&'static str> {
         14 => "integrated_light_power",
         15 => "primary_firing",
         16 => "secondary_firing",
+        17 => "primary_rate_of_fire",
+        18 => "secondary_rate_of_fire",
         _ => return None,
     })
 }
