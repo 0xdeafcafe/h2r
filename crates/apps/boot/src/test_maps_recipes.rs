@@ -198,54 +198,6 @@ impl Recipes for ScenarioRecipes {
                     .map_err(|e| format!("{e:#}"))?;
                 Ok(Built {
                     map_id: saved.id.to_string(),
-                    report: serde_json::to_value(&built).map_err(|e| e.to_string())?,
-                })
-            }
-            Builder::FirefightProbe => {
-                let bytes = source.read_base().map_err(|e| e.to_string())?;
-                // The ground is a build step (docs/formats/rules/game-types-without-carriers.md,
-                // "Maps for scripted games"): the kit's own, no labels placed.
-                let ground_recipe = firefight_kit::ground::Recipe::new(firefight_kit::Mode::Probe);
-                // The Elites stand where the recipe says, measured from its
-                // anchor on the unedited base.
-                let mut labels = firefight_kit::ground::Labels::default();
-                if !r.stand.is_empty() {
-                    let (s, _) = open_bytes(&bytes, &r.base)?;
-                    labels.stands = recipe::stand_points(&s, &r)
-                        .map_err(|e| e.to_string())?
-                        .into_iter()
-                        .map(|p| firefight_kit::ground::Marker { position: p.pos, facing: p.yaw })
-                        .collect();
-                }
-                // The Elite's rows are the campaign Elite's tag in the tag
-                // tree; a tree without it refuses the build by name.
-                let elite = firefight_kit::EliteRows::from_tree(&crate::store_status::root(data_root))?;
-                let mut ground =
-                    firefight_kit::ground::build(&bytes, &r.base, &labels, &ground_recipe, &elite)
-                        .map_err(|e| format!("{e:#}"))?;
-                // The recipe's own placements go on the kit's output (the
-                // spawn, the weapons), the anchor read from the map as
-                // built: the kit moves no start, only its team.
-                let placed = if has_edits(&r) {
-                    let (mut s, source) = open_bytes(&ground.bytes, &r.base)?;
-                    let built = recipe::build(&mut s, &r).map_err(|e| e.to_string())?;
-                    ground.bytes = edited(&s, &source)?;
-                    Some(built)
-                } else {
-                    None
-                };
-                let saved = Ok(ground).and_then(|ground: firefight_kit::ground::Ground| {
-                    ground.install(
-                        &bytes,
-                        &r.base,
-                        &content::store::maps_dir(data_root),
-                        &r.package_dir(),
-                        replace,
-                    )
-                })
-                .map_err(|e| format!("{e:#}"))?;
-                Ok(Built {
-                    map_id: saved.id.to_string(),
                     report: serde_json::json!({
                         "recipe": r.name, "base": r.base, "fidelity": r.fidelity,
                         "counts": {"squads": saved.squads, "zones": saved.zones},
