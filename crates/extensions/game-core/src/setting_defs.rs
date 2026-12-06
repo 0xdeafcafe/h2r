@@ -1223,6 +1223,7 @@ mod tests {
                 ("H2_CLOUDS", "off"),
                 ("H2_SUN_GLARE", "off"),
                 ("H2_LIGHTMAP", "retail"),
+                ("H2_LIGHTMAPS", "retail"),
                 ("H2_SHARPEN", "off"),
                 ("H2_VR_RESOLUTION", "75"),
                 ("H2_PAD_SPEAKER", "0"),
