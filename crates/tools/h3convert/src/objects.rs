@@ -518,11 +518,29 @@ pub fn hlmt_root(
     coll: Option<(TagId, &Collision, &[(String, i16)])>,
     physics: Option<TagId>,
 ) -> Result<Block> {
+    hlmt_root_animated(h1, render, coll, physics, None)
+}
+
+/// [`hlmt_root`] naming the animation graph `animation` too (`hlmt +0x10`
+/// the group word, `+0x14` the datum, as `h1objects::rebuild` writes them).
+pub fn hlmt_root_animated(
+    h1: &h1_assets::models::h1::Model,
+    render: TagId,
+    coll: Option<(TagId, &Collision, &[(String, i16)])>,
+    physics: Option<TagId>,
+    animation: Option<TagId>,
+) -> Result<Block> {
     let d = def(b"hlmt");
     let mut r = defs::default_record(d);
     set(&mut r, "render_model", Val::tag(FourCC(*b"mode"), render))?;
     set(&mut r, "collision_model", Val::tag(FourCC(*b"coll"), coll.map_or(TagId::NULL, |c| c.0)))?;
-    set(&mut r, "animation_group", Val::Int(i64::from(u32::MAX)))?;
+    match animation {
+        Some(id) => {
+            set(&mut r, "animation_group", Val::Int(i64::from(FourCC(*b"jmad").as_u32())))?;
+            set(&mut r, "animation", Val::Datum(Target::Id(id)))?;
+        }
+        None => set(&mut r, "animation_group", Val::Int(i64::from(u32::MAX)))?,
+    }
     set(&mut r, "physics_model", Val::tag(FourCC(*b"phmo"), physics.unwrap_or(TagId::NULL)))?;
     let (count, nodes) = h1_assets::models::mode::hlmt_nodes(h1);
     let node_def = d.child("nodes").expect("hlmt nodes");
@@ -665,7 +683,7 @@ pub fn crate_physics(c: &Collision, h1: &h1_assets::models::h1::Model) -> Result
 }
 
 /// The render model of `id`, read and wound; its losses go to `losses`.
-fn render_model<R: Read + Seek>(
+pub fn render_model<R: Read + Seek>(
     set: &mut MapSet<R>,
     id: H3Id,
     prefix: &str,
@@ -680,12 +698,62 @@ fn render_model<R: Read + Seek>(
     Ok((k, m))
 }
 
-fn mode_out(m: &RenderModel, key: TagKey, h1: &h1_assets::models::h1::Model, strips: bool) -> Result<Out> {
+/// The Halo 2 `mode` of `m` at `key`, from its Halo 1 layout `h1` and the
+/// skinned vertices' third and fourth influences `extra`
+/// ([`model::to_halo1_skinned`]).
+pub fn mode_out(m: &RenderModel, key: TagKey, h1: &h1_assets::models::h1::Model, extra: &model::Extra, strips: bool) -> Result<Out> {
     let mut refs = Refs::new();
     let shaders: Vec<TagId> = m.materials.iter().map(|x| refs.id(&x.key)).collect();
     let name = key.path.rsplit('\\').next().unwrap_or(&key.path).to_owned();
-    let c = model::convert(h1, &name, &shaders, strips)?;
+    let c = model::convert(h1, extra, &name, &shaders, strips)?;
     Ok(Out { key, root: c.root, raw: c.raw, refs })
+}
+
+/// The collision model `id` of an object named `what`, read, with the Halo 2
+/// global material of each of its materials (`halo2`). One that does not
+/// read, or names a material Halo 2's globals lack, is left out, its loss
+/// named under its key in `losses`; `None` then, and for no model.
+pub(crate) fn collision_of<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    id: Option<H3Id>,
+    prefix: &str,
+    halo2: &[String],
+    what: &str,
+    losses: &mut Vec<(TagKey, String)>,
+) -> Result<Option<(TagKey, Collision, Vec<(String, i16)>)>> {
+    Ok(match id {
+        None => None,
+        Some(c) => {
+            let coll_key = h3_key(&set.main, c, prefix)?;
+            match read_collision(&mut set.main, c) {
+                Err(e) => {
+                    losses.push((coll_key, format!("{what}: collision left out: {e}")));
+                    None
+                }
+                Ok(col) => match global_materials(&col.materials, halo2) {
+                    Err(names) => {
+                        losses.push((
+                            coll_key,
+                            format!("{what}: collision left out: collision materials with no Halo 2 global material: {names}"),
+                        ));
+                        None
+                    }
+                    Ok(globals) => {
+                        if col.dropped.slip + col.dropped.plane_negated > 0 {
+                            losses.push((
+                                coll_key.clone(),
+                                format!(
+                                    "surface flags Halo 2 has no field for: slip on {}, plane negated on {}",
+                                    col.dropped.slip, col.dropped.plane_negated
+                                ),
+                            ));
+                        }
+                        Some((coll_key, col, globals))
+                    }
+                },
+            }
+        }
+    })
 }
 
 /// Converts the object `id` of `set` (a `scen`, `mach`, `ctrl` or `bloc`)
@@ -734,45 +802,13 @@ pub fn convert_object<R: Read + Seek>(
     }
     let render = refs3.render.ok_or_else(|| invalid(format!("{hlmt_key}: no render model")))?;
     let (mode_key, m) = render_model(set, render, prefix, &mut losses)?;
-    let h1 = model::to_halo1(&m, false)?;
-    let mode = mode_out(&m, mode_key.clone(), &h1, false)?;
+    let (h1, extra) = model::to_halo1_skinned(&m, false)?;
+    let mode = mode_out(&m, mode_key.clone(), &h1, &extra, false)?;
 
     let mut tags = Vec::new();
     let mut hlmt_refs = Refs::new();
     let mode_id = hlmt_refs.id(&mode_key);
-    let coll = match refs3.collision {
-        None => None,
-        Some(c) => {
-            let coll_key = h3_key(&set.main, c, prefix)?;
-            match read_collision(&mut set.main, c) {
-                Err(e) => {
-                    losses.push((coll_key, format!("{what}: collision left out: {e}")));
-                    None
-                }
-                Ok(col) => match global_materials(&col.materials, halo2) {
-                    Err(names) => {
-                        losses.push((
-                            coll_key,
-                            format!("{what}: collision left out: collision materials with no Halo 2 global material: {names}"),
-                        ));
-                        None
-                    }
-                    Ok(globals) => {
-                        if col.dropped.slip + col.dropped.plane_negated > 0 {
-                            losses.push((
-                                coll_key.clone(),
-                                format!(
-                                    "surface flags Halo 2 has no field for: slip on {}, plane negated on {}",
-                                    col.dropped.slip, col.dropped.plane_negated
-                                ),
-                            ));
-                        }
-                        Some((coll_key, col, globals))
-                    }
-                },
-            }
-        }
-    };
+    let coll = collision_of(set, refs3.collision, prefix, halo2, &what, &mut losses)?;
     // A crate whose collision model did not convert (its loss is named on
     // the collision's key) has nothing to stand on: it is placed as
     // scenery, seen but not touched.
@@ -859,8 +895,8 @@ pub fn convert_sky<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str, 
     let render = refs3.render.ok_or_else(|| invalid(format!("{hlmt_key}: no render model")))?;
     let (mode_key, m) = render_model(set, render, prefix, &mut losses)?;
     let strips_key = TagKey::new(FourCC(*b"mode"), format!("{}_strips", mode_key.path));
-    let h1 = model::to_halo1(&m, true)?;
-    let mode = mode_out(&m, strips_key.clone(), &h1, true)?;
+    let (h1, extra) = model::to_halo1_skinned(&m, true)?;
+    let mode = mode_out(&m, strips_key.clone(), &h1, &extra, true)?;
     let key = TagKey::new(FourCC(*b"sky "), source.path.clone());
     let mut refs = Refs::new();
     let model_id = refs.id(&strips_key);

@@ -1028,6 +1028,8 @@ pub struct Converter<'a> {
     /// Flat bump maps cut out by a base map's alpha
     /// ([`Self::cutout_bump`]), by base map tag.
     cutout_bumps: HashMap<u32, Option<TagId>>,
+    /// `senv` bases with half their own alpha, by Halo 1 bitmap.
+    half_alphas: HashMap<u32, Option<TagId>>,
     /// Change-colour maps ([`Self::change_colour_bitmap`]), by
     /// (multipurpose map, Halo 2 slot).
     change_colour_bitmaps: HashMap<(u32, usize), Option<TagId>>,
@@ -1089,6 +1091,7 @@ impl<'a> Converter<'a> {
             masked_bitmaps: HashMap::new(),
             brightest_bitmaps: HashMap::new(),
             cutout_bumps: HashMap::new(),
+            half_alphas: HashMap::new(),
             change_colour_bitmaps: HashMap::new(),
             counter_shaders: HashMap::new(),
             sound_index: HashMap::new(),
@@ -2163,6 +2166,7 @@ impl<'a> Converter<'a> {
                 Derive::Brightest(gain) => self.brightest_bitmap(m.bitmap, gain),
                 Derive::ChangeColour(slot) => self.change_colour_bitmap(m.bitmap, slot),
                 Derive::CutoutBump => self.cutout_bump(m.bitmap),
+                Derive::HalfAlpha => self.half_alpha(m.bitmap),
                 Derive::Plain => self.bitmap(m.bitmap),
             };
             let id = id.ok_or_else(|| {
@@ -2334,6 +2338,22 @@ impl<'a> Converter<'a> {
                 self.tree.push(&name, conv)
             });
         self.cutout_bumps.insert(base.0, out);
+        out
+    }
+
+    /// The Halo 1 `senv` base `base` with half its own alpha
+    /// (`h1_assets::bitmaps::mask::convert_half_alpha`), `<base
+    /// name>_reflection_half`, built once per base. `None` when the base
+    /// does not read or decode.
+    fn half_alpha(&mut self, base: h1map::TagId) -> Option<TagId> {
+        if let Some(t) = self.half_alphas.get(&base.0) {
+            return *t;
+        }
+        let tag = self.h1.tag(base).ok()?.clone();
+        let out = h1_assets::bitmaps::mask::convert_half_alpha(self.h1, &tag)
+            .ok()
+            .map(|conv| self.tree.push(&format!("{}_reflection_half", tag.name), conv));
+        self.half_alphas.insert(base.0, out);
         out
     }
 

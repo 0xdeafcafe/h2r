@@ -41,7 +41,7 @@ use crate::{Error, Result};
 
 /// The converter version, in every inputs hash. Raise it when a conversion
 /// changes what it writes.
-pub const CONVERTER: u32 = 12;
+pub const CONVERTER: u32 = 13;
 
 /// Groups of the tree whose tags are the asset converters' (slice 3): a
 /// stored tag names them by key and does not hold them.
@@ -171,11 +171,18 @@ pub fn to_store(
         asked.push((name.clone(), at));
     }
     let tree = std::mem::take(&mut conv.tree);
-    put_tree(h1, base, templates, store, source, objects, &asked, tree)
+    let root = asked
+        .first()
+        .and_then(|(_, at)| tree.tags.get(*at))
+        .map(|t| t.0.clone());
+    put_tree(h1, base, templates, store, source, objects, &asked, root.as_deref(), tree)
 }
 
+/// Puts every tag of `tree` (but the assets) into `store`. `root` is the
+/// Halo 1 tag whose inputs a product with no Halo 1 tag of its own name
+/// takes.
 #[allow(clippy::too_many_arguments)]
-fn put_tree(
+pub(crate) fn put_tree(
     h1: &H1Map,
     base: &Base,
     templates: &mut dyn Templates,
@@ -183,6 +190,7 @@ fn put_tree(
     source: &Source,
     objects: &[([u8; 4], String)],
     asked: &[(String, usize)],
+    root: Option<&str>,
     tree: Tree,
 ) -> Result<Report> {
     let stem = source.stem.as_str();
@@ -221,10 +229,6 @@ fn put_tree(
             Ok(t) => t,
             Err(e) => return Err(fail(store, e.to_string())),
         };
-        let root = asked
-            .first()
-            .and_then(|(_, at)| tree.tags.get(*at))
-            .map(|t| t.0.as_str());
         let inputs = match inputs_for(
             h1,
             &sources,
@@ -280,8 +284,76 @@ fn put_tree(
     Ok(report)
 }
 
+/// Puts `loose`, a tag built here with no converter tree behind it (a
+/// globals sheet, `crate::globals_sheet`), into `store`. Its inputs are the
+/// Halo 1 tags named `name` and everything they reference; it names no
+/// Halo 2 template. Adds the outcome to `report`.
+pub(crate) fn put_loose(
+    h1: &H1Map,
+    base: &Base,
+    templates: &mut dyn Templates,
+    store: &mut Store,
+    source: &Source,
+    name: &str,
+    loose: &LooseTag,
+    report: &mut Report,
+) -> Result<()> {
+    let stem = source.stem.as_str();
+    let me = &loose.key;
+    let sources = Sources::new(h1);
+    let mut cache = HashMap::new();
+    let inputs = inputs_for(
+        h1,
+        &sources,
+        &mut cache,
+        name,
+        None,
+        &BTreeSet::new(),
+        None,
+        me,
+        templates,
+        tables_hash(base),
+    )
+    .map_err(|e| {
+        let _ = store.record_error(stem, me, &e.to_string());
+        named(stem, me, e)
+    })?;
+    let outcome = match store.decide(me, source, inputs)? {
+        Action::Convert => store.put(source, CONVERTER, loose, inputs)?,
+        Action::Reuse { variant } => Outcome::Reused { variant },
+        Action::DiscWins => Outcome::DiscWins,
+    };
+    match &outcome {
+        Outcome::Reused { variant } => {
+            report.reused += 1;
+            if let Some(v) = variant {
+                report.variants.insert(me.clone(), v.clone());
+            }
+        }
+        Outcome::Variant(v) => {
+            report.variants.insert(me.clone(), v.clone());
+        }
+        Outcome::DiscWins => report.disc_wins += 1,
+        Outcome::New => {}
+    }
+    if let Body::Tree(t) = &loose.body {
+        for n in &t.nodes {
+            for (_, v) in &n.fields {
+                if let Value::Ref(k) = v
+                    && key::is_halo1(k)
+                    && is_asset_group(k.group)
+                {
+                    report.assets.insert(k.clone());
+                }
+            }
+        }
+    }
+    report.tags.push((me.clone(), outcome));
+    Ok(())
+}
+
 /// The `halo1\` key of each tree tag.
-fn tree_keys(tree: &Tree) -> Result<Vec<TagKey>> {
+pub(crate) fn tree_keys(tree: &Tree) -> Result<Vec<TagKey>> {
     tree.tags
         .iter()
         .map(|(name, t)| Ok(key::key(t.group, name)?))

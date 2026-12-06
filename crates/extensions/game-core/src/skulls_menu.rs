@@ -1457,7 +1457,7 @@ mod tests {
         assert_eq!(screen.press(1), Chosen::Open(picker::NAME));
         let pick = screen.pick(1).expect("the sandbox picker");
         assert_eq!(pick.title, "SANDBOX");
-        assert_eq!(pick.values, ["Native", "Halo 1", "Halo 2"]);
+        assert_eq!(pick.values, ["Native", "Halo 1", "Halo 2", "Halo 3"]);
         assert_eq!(pick.current, 0);
         (pick.set)(1);
         assert_eq!(h1_options::current(&store, &SANDBOX), 1);

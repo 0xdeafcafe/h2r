@@ -129,6 +129,57 @@ pub fn brightest_into_alpha(img: &Image, px: &[u8], gain: f32) -> Result<(Image,
     Ok((out_img, out))
 }
 
+/// The image `img` (its stored pixels `px`) as DXT5 whose alpha is its
+/// own alpha as [`halo2_reflection_mask`] halves it: an environment
+/// shader's (`senv`) base on `tex_bump_env`. Halo 1 adds an `senv`'s
+/// reflection weighted by the framebuffer alpha the diffuse pass wrote,
+/// the base's alpha times the details' (**E** `0x75c10`: blend
+/// `DST_ALPHA, ONE`, `0x75e4b`..`0x75ecf`; its combiners scale nothing),
+/// and Halo 2's lighting pass doubles the colour pass's alpha (the
+/// module's note). Every level of the chain is written; the colours are
+/// the image's (as [`red_into_alpha`] keeps them). 2D images only.
+/// Deterministic.
+pub fn half_alpha(img: &Image, px: &[u8]) -> Result<(Image, Vec<u8>)> {
+    if img.kind != ImageKind::D2 {
+        return Err(Error::Unsupported(format!(
+            "a halved reflection mask of type {:?}",
+            img.kind
+        )));
+    }
+    let colours = decode_image(img, px)?;
+    let mut out_img = img.clone();
+    out_img.format = PixelFormat::Dxt5;
+    out_img.flags =
+        (img.flags & !(FLAG_PALETTIZED | FLAG_SWIZZLED | FLAG_LINEAR | FLAG_EXTERNAL)) | FLAG_COMPRESSED;
+    out_img.depth = 1;
+    let layout = texture_desc(&out_img)?.layout()?;
+    let mut out = vec![0u8; layout.total_size];
+    for l in &layout.levels {
+        let src = colours
+            .iter()
+            .find(|v| v.face == 0 && v.level == l.level)
+            .ok_or_else(|| Error::Invalid(format!("the image has no level {}", l.level)))?;
+        let alpha: Vec<u8> = src
+            .rgba
+            .as_chunks::<4>().0.iter()
+            .map(|t| halo2_reflection_mask(t[3]))
+            .collect();
+        let blocks = encode_dxt5(src.width, src.height, &src.rgba, &alpha);
+        let n = blocks.len().min(l.size);
+        out[l.offset..l.offset + n].copy_from_slice(&blocks[..n]);
+    }
+    out_img.pixel_size = out.len() as u32;
+    Ok((out_img, out))
+}
+
+/// The Halo 1 bitmap `tag` with [`half_alpha`]'s alpha on every image,
+/// its sequences kept, converted (DXT5, format word
+/// [`INTERPOLATED_ALPHA`]).
+pub fn convert_half_alpha(map: &h1map::H1Map, tag: &h1map::Tag) -> Result<crate::models::Converted> {
+    let bm = h1map::bitmap::Bitmap::read(map, tag)?;
+    bake_each(map, bm, |i, img, px| half_alpha(img, px).map_err(|e| at_image(i, e)))
+}
+
 /// `gain × max(r, g, b)`, rounded, saturated at 255.
 pub fn brightest(r: u8, g: u8, b: u8, gain: f32) -> u8 {
     (f32::from(r.max(g).max(b)) * gain)

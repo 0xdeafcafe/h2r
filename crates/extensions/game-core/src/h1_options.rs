@@ -39,7 +39,7 @@ pub const PAGE_IDS: Family = ids::family("h1-options");
 /// Rows' strings start here, [`PER_ROW`] ids each.
 const ROW_IDS: u32 = 4;
 /// Most choices a row has.
-const MAX_CHOICES: u32 = 3;
+const MAX_CHOICES: u32 = 4;
 const PER_ROW: u32 = MAX_CHOICES + 1;
 
 /// One option: a setting of a few choices.
@@ -73,10 +73,10 @@ impl std::fmt::Debug for OptionRow {
 pub static SANDBOX: OptionRow = OptionRow {
     def: &GAME_SANDBOX,
     label: "Sandbox",
-    means: &["its own game's.", "Halo 1's.", "Halo 2's."],
+    means: &["its own game's.", "Halo 1's.", "Halo 2's.", "Halo 3's."],
     explain: "Which game's weapons, vehicles, characters and health this \
-              level plays with. Native keeps the level's own game's. Halo 1 \
-              or Halo 2 swaps in that game's. From the next load.",
+              level plays with. Native keeps the level's own game's. Halo 1, \
+              Halo 2 or Halo 3 swaps in that game's. From the next load.",
 };
 
 /// The campaign's options, above the skulls on the Skulls page.
@@ -263,7 +263,7 @@ mod tests {
         assert_eq!(label(&SANDBOX, 1), "Sandbox: Halo 1");
         assert_eq!(label(&SANDBOX, 2), "Sandbox: Halo 2");
         let names: Vec<&str> = choices(&SANDBOX).iter().map(|c| c.name).collect();
-        assert_eq!(names, ["native", "halo1", "halo2"], "the sandbox ids");
+        assert_eq!(names, ["native", "halo1", "halo2", "halo3"], "the sandbox ids");
     }
 
     #[test]
@@ -284,7 +284,7 @@ mod tests {
         }
         assert_eq!(
             description(&SANDBOX),
-            "Native: its own game's. Halo 1: Halo 1's. Halo 2: Halo 2's."
+            "Native: its own game's. Halo 1: Halo 1's. Halo 2: Halo 2's. Halo 3: Halo 3's."
         );
     }
 
@@ -371,7 +371,7 @@ mod tests {
         assert_eq!(p.press(0), Chosen::Open(crate::ui_kit::picker::NAME));
         let pick = crate::ui_kit::picker::current().expect("the picker's pick");
         assert_eq!(pick.title, "SANDBOX");
-        assert_eq!(pick.values, ["Native", "Halo 1", "Halo 2"]);
+        assert_eq!(pick.values, ["Native", "Halo 1", "Halo 2", "Halo 3"]);
         assert_eq!(pick.current, 1);
         assert_eq!(pick.description, SANDBOX.explain);
         assert!((pick.set)(2).contains("game.sandbox -> Halo 2"));
@@ -393,6 +393,8 @@ mod tests {
         assert_eq!(crate::sandbox::get(), "halo1");
         step(&s, &SANDBOX);
         assert_eq!(crate::sandbox::get(), "halo2");
+        step(&s, &SANDBOX);
+        assert_eq!(crate::sandbox::get(), "halo3");
         step(&s, &SANDBOX);
         assert_eq!(crate::sandbox::get(), "native", "wraps");
         let _ = std::fs::remove_dir_all(&dir);

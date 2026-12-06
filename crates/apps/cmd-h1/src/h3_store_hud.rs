@@ -96,8 +96,10 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                 }
                 let tag = set.main.read_typed(bitmap).map_err(|e| e.to_string())?;
                 let bm = h3map::bitmap::Bitmap::read(&tag).map_err(|e| e.to_string())?;
-                let (w, h) = hud::sprite_size(&bm, p.sequence)
-                    .ok_or_else(|| format!("{}: no sprite size in sequence {}", p.name, p.sequence))?;
+                // A meter whose sequence gives no sprite size gets no ramp:
+                // `hud::nhdt` leaves it out by name, and the rest of the HUD
+                // is written (a weapon names its HUD whatever its meters).
+                let Some((w, h)) = hud::sprite_size(&bm, p.sequence) else { continue };
                 let rkey = h3convert::structure::key(prefix, FourCC(*b"bitm"), &format!("ui\\chud\\ramps\\{w}x{h}"));
                 let c = h3_assets::ramp::meter_ramp(w, h).map_err(|e| e.to_string())?;
                 let b = Built::new_in(Game::Halo3, rkey.clone(), &c.root, &c.raw, Some(h3convert::objects::SELF_ID), &Refs::new(), None)

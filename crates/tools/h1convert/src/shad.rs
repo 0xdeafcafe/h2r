@@ -3201,7 +3201,9 @@ fn senv_blend(
 
 /// `senv` specular brightness (`+0x290`) and its colours facing the eye
 /// and at a grazing angle (`+0x2a8`, `+0x2b4`, RGB f32). V (395 `senv`):
-/// brightness 0.125 to 1, colours in 0..1.
+/// brightness 0.125 to 1, colours in 0..1. The colours tint the
+/// reflection too ([`senv_reflection`]); the brightness only the lightmap
+/// specular passes (**E** `0x76780`, `0x76d00`).
 pub const SENV_SPECULAR: usize = environment::SPECULAR;
 pub const SENV_PERPENDICULAR_COLOR: usize = environment::PERPENDICULAR_COLOR;
 pub const SENV_PARALLEL_COLOR: usize = environment::PARALLEL_COLOR;
@@ -3213,9 +3215,18 @@ pub const SENV_PARALLEL_BRIGHTNESS: usize = environment::PARALLEL_BRIGHTNESS;
 pub const SENV_CUBE: usize = environment::CUBE;
 
 /// An `senv`'s reflection for [`TEX_BUMP_ENV`]: its cube map and the
-/// colours 1 to 4 (the tint facing the eye and grazing, each Halo 1's
-/// colour times its specular brightness; the brightnesses as alphas).
-/// `None` without a cube map or with both brightnesses 0.
+/// colours 1 to 4 (the tint facing the eye and grazing, Halo 1's colours
+/// as they are; the brightnesses as alphas). `None` without a cube map or
+/// with both brightnesses 0.
+///
+/// The specular brightness ([`SENV_SPECULAR`]) does not scale the tint:
+/// Halo 1's reflection pass (**E** `0x75c10`) packs each colour with its
+/// reflection brightness as alpha (`0x11610`, `0x76133` and `0x7614b`,
+/// into its stage 3 constants) and never reads `+0x290`; only the
+/// lightmap specular passes `0x76780` and `0x76d00` do. Before converter
+/// version 9 of `h1_assets::store` the tints were scaled by it (Blood
+/// Gulch's `metal panels generic ext`, brightness 0.5, reflected at half
+/// Halo 1's strength).
 fn senv_reflection(h1: &h1map::H1Map, d: &[u8]) -> Option<(H1Bound, Extras)> {
     reflection(
         h1,
@@ -3226,7 +3237,6 @@ fn senv_reflection(h1: &h1map::H1Map, d: &[u8]) -> Option<(H1Bound, Extras)> {
             parallel_brightness: SENV_PARALLEL_BRIGHTNESS,
             perpendicular_color: SENV_PERPENDICULAR_COLOR,
             parallel_color: SENV_PARALLEL_COLOR,
-            tint_brightness: Some(SENV_SPECULAR),
         },
     )
 }
@@ -3346,6 +3356,10 @@ pub enum Derive {
     /// A flat bump cut out where the bitmap's alpha is under a half
     /// (`h1_assets::bitmaps::mask::convert_cutout_bump`).
     CutoutBump,
+    /// The bitmap with half its own alpha, an `senv` base's reflection
+    /// mask on [`TEX_BUMP_ENV`]
+    /// (`h1_assets::bitmaps::mask::convert_half_alpha`).
+    HalfAlpha,
 }
 
 /// One map a converted shader binds: its role, the Halo 1 bitmap and
@@ -3370,6 +3384,13 @@ pub struct Binding {
 ///
 /// - A `soso` on [`TEX_BUMP_ENV`] or [`TEX_BUMP_ENV_FOUR_CHANGE_COLOR`]
 ///   with a multipurpose map: the base takes [`Derive::ReflectionMask`].
+/// - An `senv` on [`TEX_BUMP_ENV`]: the base takes [`Derive::HalfAlpha`].
+///   Halo 1 weighs an `senv`'s reflection by the framebuffer alpha its
+///   diffuse pass wrote, the base's alpha times the details' (**E**
+///   `0x75c10`, blend `DST_ALPHA, ONE` at `0x75e4b`..`0x75ecf`); the
+///   stem doubles the colour pass's alpha. With the plain base (converter
+///   version 8 of `h1_assets::store`) Blood Gulch's roofs and walls
+///   reflected twice as strongly as Halo 1's.
 /// - The [`Role::Mask`] of a shader with [`Extras::brightest_mask`]:
 ///   [`Derive::Brightest`].
 /// - [`Role::ChangeColour`]: [`Derive::ChangeColour`] in the slot of the
@@ -3382,6 +3403,7 @@ pub struct Binding {
 ///   [`Extras::cinematic_reflection`].
 pub fn bindings(h1: &h1map::H1Map, tag: &h1map::Tag, s: &H1Shader) -> (Vec<Binding>, Extras) {
     let soso = tag.group == h1map::Group::new(b"soso");
+    let senv = tag.group == h1map::Group::new(b"senv");
     let env = [TEX_BUMP_ENV.stem, TEX_BUMP_ENV_FOUR_CHANGE_COLOR.stem].contains(&s.layout.stem);
     let mask = env.then(|| soso_multipurpose(h1, tag)).flatten();
     let change_colour = soso_change_colour(h1, tag);
@@ -3391,6 +3413,7 @@ pub fn bindings(h1: &h1map::H1Map, tag: &h1map::Tag, s: &H1Shader) -> (Vec<Bindi
         .map(|&(role, map)| {
             let derive = match (role, mask, s.extras.brightest_mask, change_colour) {
                 (Role::Base, Some(mask), _, _) => Derive::ReflectionMask(mask),
+                (Role::Base, None, _, _) if senv && env => Derive::HalfAlpha,
                 (Role::Mask, _, Some(gain), _) => Derive::Brightest(gain),
                 (Role::ChangeColour, _, _, Some((slot, _))) => Derive::ChangeColour(slot),
                 _ => Derive::Plain,
@@ -3415,8 +3438,7 @@ pub fn bindings(h1: &h1map::H1Map, tag: &h1map::Tag, s: &H1Shader) -> (Vec<Bindi
 }
 
 /// A `soso`'s reflection for [`TEX_BUMP_ENV`], as [`senv_reflection`]'s:
-/// the tints are Halo 1's colours as they are (a `soso` has no separate
-/// specular brightness).
+/// the tints are Halo 1's colours as they are.
 ///
 /// Without it a converted weapon drew its base map lit and nothing more:
 /// Halo 1's weapon base maps are dark (the sniper rifle's averages 35 of
@@ -3432,7 +3454,6 @@ fn soso_reflection(h1: &h1map::H1Map, d: &[u8]) -> Option<(H1Bound, Extras)> {
             parallel_brightness: SOSO_PARALLEL_BRIGHTNESS,
             perpendicular_color: SOSO_PERPENDICULAR_COLOR,
             parallel_color: SOSO_PARALLEL_COLOR,
-            tint_brightness: None,
         },
     )
 }
@@ -3444,8 +3465,6 @@ struct ReflectionAt {
     parallel_brightness: usize,
     perpendicular_color: usize,
     parallel_color: usize,
-    /// A brightness the tints are scaled by (`senv`'s specular), if any.
-    tint_brightness: Option<usize>,
 }
 
 /// The cube map at `at.cube` and colours 1 to 4 of [`TEX_BUMP_ENV`]: the
@@ -3483,9 +3502,8 @@ fn reflection_colors(d: &[u8], at: &ReflectionAt) -> Option<Vec<(usize, u32)>> {
     if perp == 0.0 && par == 0.0 {
         return None;
     }
-    let bright = at.tint_brightness.map_or(1.0, f);
     let byte = |v: f32| (v * 255.0).round() as u32;
-    let rgb = |o: usize| (0..3).fold(0u32, |c, i| (c << 8) | byte(f(o + 4 * i) * bright));
+    let rgb = |o: usize| (0..3).fold(0u32, |c, i| (c << 8) | byte(f(o + 4 * i)));
     Some(vec![
         (1, rgb(at.perpendicular_color)),
         (2, rgb(at.parallel_color)),
@@ -3791,7 +3809,6 @@ mod tests {
             parallel_brightness: SOSO_PARALLEL_BRIGHTNESS,
             perpendicular_color: SOSO_PERPENDICULAR_COLOR,
             parallel_color: SOSO_PARALLEL_COLOR,
-            tint_brightness: None,
         };
         assert_eq!(reflection_colors(&d, &at), None);
         put(&mut d, SOSO_PERPENDICULAR_BRIGHTNESS, 1.0);
@@ -4880,8 +4897,9 @@ mod tests {
         );
     }
 
-    /// An environment shader has no multipurpose map: on the reflection
-    /// stem its base stays as it is, and no cut-out bump is added to it.
+    /// An environment shader has no multipurpose map: no cut-out bump is
+    /// added to it, and its base is derived only on the reflection stem
+    /// (half its alpha, [`Derive::HalfAlpha`]).
     #[test]
     fn only_a_model_shader_takes_derived_maps() {
         let (map, base, _) = soso_map(0);
@@ -4893,7 +4911,8 @@ mod tests {
         for layout in [&TEX_BUMP_ENV, &TEX_BUMP_ALPHA_TEST] {
             let s = model_shader(layout, vec![(Role::Base, b(base))], Extras::default());
             let (got, extras) = bindings(&map, &tag, &s);
-            assert_eq!(derives(&got), vec![(Role::Base, base, Derive::Plain)], "{}", layout.stem);
+            let want = if layout.stem == TEX_BUMP_ENV.stem { Derive::HalfAlpha } else { Derive::Plain };
+            assert_eq!(derives(&got), vec![(Role::Base, base, want)], "{}", layout.stem);
             assert!(!extras.cinematic_reflection);
         }
     }
@@ -5105,5 +5124,60 @@ mod tests {
         assert_eq!(s.layout.stem, TEX_BUMP_ENV.stem);
         assert!(s.maps.contains(&(Role::Detail, bound(primary, 100.0))), "{:?}", s.maps);
         assert!(!s.maps.iter().any(|(_, b)| b.bitmap == micro), "{:?}", s.maps);
+    }
+
+    /// Blood Gulch's roof (`metal panels generic ext clean`): specular
+    /// brightness 1, tint facing the eye (0.843, 0.749, 0.541), grazing
+    /// (0.522, 0.361, 0.129), reflection brightness 0.2 and 0. Halo 1's
+    /// reflection pass packs each tint with its reflection brightness as
+    /// alpha and never reads the specular brightness (E `0x75c10`,
+    /// `0x11610` at `0x76133` and `0x7614b`), so a brightness of 0.5 (the
+    /// walls' `metal panels generic ext`) leaves the tints as they are.
+    #[test]
+    fn an_environments_reflection_tints_are_its_colours_whatever_its_specular_brightness() {
+        let put = |d: &mut [u8], at: usize, v: f32| d[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        let mut d = vec![0u8; environment::ROOT_LEN];
+        for (i, (p, g)) in [(0.843f32, 0.522f32), (0.749, 0.361), (0.541, 0.129)].into_iter().enumerate() {
+            put(&mut d, SENV_PERPENDICULAR_COLOR + 4 * i, p);
+            put(&mut d, SENV_PARALLEL_COLOR + 4 * i, g);
+        }
+        put(&mut d, SENV_PERPENDICULAR_BRIGHTNESS, 0.2);
+        let at = ReflectionAt {
+            cube: SENV_CUBE,
+            perpendicular_brightness: SENV_PERPENDICULAR_BRIGHTNESS,
+            parallel_brightness: SENV_PARALLEL_BRIGHTNESS,
+            perpendicular_color: SENV_PERPENDICULAR_COLOR,
+            parallel_color: SENV_PARALLEL_COLOR,
+        };
+        let want = Some(vec![(1, 0x00d7_bf8a), (2, 0x0085_5c21), (3, 0x3300_0000), (4, 0)]);
+        for specular in [1.0f32, 0.5, 0.125] {
+            put(&mut d, SENV_SPECULAR, specular);
+            assert_eq!(reflection_colors(&d, &at), want, "specular brightness {specular}");
+        }
+    }
+
+    /// An `senv` on the reflection stem binds its base with half its own
+    /// alpha ([`Derive::HalfAlpha`]): Halo 1 adds the reflection weighed
+    /// by the framebuffer alpha its diffuse pass wrote, base × details
+    /// (E `0x75c10`: blend `DST_ALPHA, ONE`), and the stem doubles the
+    /// colour pass's alpha. Every other map, and an `senv` without a
+    /// reflection, binds its bitmap as it is.
+    #[test]
+    fn an_environment_on_the_reflection_stem_halves_its_bases_alpha() {
+        let (map, tag, [base, ..]) = senv_map(0, [false, false, true], true);
+        let s = read_h1_maps(&map, &tag).unwrap();
+        assert_eq!(s.layout.stem, TEX_BUMP_ENV.stem);
+        let (b, _) = bindings(&map, &tag, &s);
+        for x in &b {
+            let want = if x.role == Role::Base { Derive::HalfAlpha } else { Derive::Plain };
+            assert_eq!(x.derive, want, "{:?}", x.role);
+        }
+        assert!(b.iter().any(|x| x.role == Role::Base && x.map.bitmap == base));
+
+        let (map, tag, _) = senv_map(0, [false, false, true], false);
+        let s = read_h1_maps(&map, &tag).unwrap();
+        assert_ne!(s.layout.stem, TEX_BUMP_ENV.stem);
+        let (b, _) = bindings(&map, &tag, &s);
+        assert!(b.iter().all(|x| x.derive == Derive::Plain), "{b:?}");
     }
 }

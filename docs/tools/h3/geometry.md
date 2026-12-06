@@ -39,6 +39,7 @@ The structure BSP's own render geometry slot is empty; the level draws the light
 |---|---|---|
 | 1 world (`DECL_WORLD`) | 32 | `f32` position x3, `f32` uv x2, normal, tangent, binormal as `DHEN3N` |
 | 2 rigid (`DECL_RIGID`) | 24 | `u16` position x4 and uv x2, unsigned normalised (0 the bound's minimum, `0xffff` its maximum, `geometry::unorm16`) over the mesh's `compression_info`, then three `DHEN3N` |
+| 3 skinned (`DECL_SKINNED`) | 32 | a rigid vertex's 24 bytes, then `u8` node x4 and `u8` weight x4 ([animation.md](animation.md), "Skinned vertices") |
 | 4 lightmap (`DECL_LIGHTMAP`) | 4 | `u16` x2 over `[0, 1]` |
 | 9 ambient PRT | 4 | one byte a vertex, four to an element (`ceil(n / 4)`); slot 3 |
 | 10 linear PRT | 4 | one element a vertex; slot 3 |

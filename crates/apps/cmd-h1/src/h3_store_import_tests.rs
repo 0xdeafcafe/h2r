@@ -134,7 +134,9 @@ fn disc_guardian_imports_into_a_temp_store() {
     for want in ["gaurdian\\gaurdian\\gaurdian", "gaurdian_half_inside\\gaurdian_half_inside", "jay_hallway"] {
         assert!(sounds.stored.iter().any(|k| k.path.ends_with(want)), "{want}");
     }
-    let puts = m.bitmaps.new + m.bsps.new + sounds.looping.new + sounds.sounds.new + sounds.environments.new;
+    // The HUD step stores its `nhdt` tags and meter ramps whether or not the
+    // level is entered.
+    let puts = m.bitmaps.new + m.bsps.new + sounds.looping.new + sounds.sounds.new + sounds.environments.new + m.hud.huds.new + m.hud.ramps.new;
     // No Halo 2 in the store: the level is refused under its scenario's key.
     assert!(!m.level.entered);
     assert!(m.level.refused.iter().any(|w| w.contains("beavercreek") && w.contains("h2 tags extract")), "{:?}", m.level.refused);
@@ -199,8 +201,9 @@ fn linked_store(from: &Path, to: &Path) {
 /// The disc tier with Halo 2: Guardian imported into a temporary store over
 /// an extracted one (`$H2_TAGS`, default `<data>/tags`, with Halo 1 imported
 /// for the halo1 sandbox) is entered with its starts, flags and items and
-/// its unmapped entries named, and builds on load under the halo2 and halo1
-/// sandboxes with each sandbox's items.
+/// its unmapped entries named, and builds on load under the halo2, halo1
+/// and halo3 sandboxes with each sandbox's items (halo1 and halo3 when the
+/// store offers them).
 #[test]
 #[cfg(unix)]
 #[ignore = "reads the Halo 3 and Halo 2 discs ($H3_ISO, $H2_DISC) and a store with Halo 2 extracted and Halo 1 imported ($H2_TAGS)"]
@@ -264,6 +267,13 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     );
     assert_eq!(r.skies, 1, "{:?}", l.unmapped);
     assert!(r.scenery > 0 && l.objects_converted > 0, "{:?}", l.unmapped);
+    // The Spartan's models and graphs (docs/tools/h3/animation.md, "The
+    // Spartan") are put with the level.
+    assert!(
+        !l.unmapped.iter().any(|(_, w)| w.contains("the Spartan's biped, models and graphs not converted")),
+        "{:?}",
+        l.unmapped
+    );
     // Guardian's crates: the battery and the power core have a collision
     // model and are placed as static crates on a physics model built from
     // it; the man cannons, the lift, the holy light and the holograms have
@@ -315,7 +325,10 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
             "{name} is stored as scenery"
         );
     }
-    assert!(group(b"phmo") >= 1 && group(b"phmo") <= group(b"bloc"), "a physics model per crate's collision");
+    // A physics model per crate's collision; the Spartan's ragdoll is the
+    // character step's, not a crate's.
+    let crate_phmo = store.keys().filter(|k| k.group == map::FourCC(*b"phmo") && !k.path.contains("\\characters\\")).count();
+    assert!(crate_phmo >= 1 && crate_phmo <= group(b"bloc"), "a physics model per crate's collision");
     // The native materials are stored, and their maps are in the BSP's
     // texture pack beside the map, which names them by key.
     assert!(group(b"rmsh") > 0, "native Halo 3 shaders are stored");
@@ -343,10 +356,11 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     for (sandbox, rifle) in [
         ("halo2", "objects\\weapons\\rifle\\smg\\smg"),
         ("halo1", "halo1\\weapons\\assault rifle\\assault rifle"),
+        ("halo3", "halo3\\objects\\weapons\\rifle\\assault_rifle\\assault_rifle"),
     ] {
         if set.get(sandbox).is_none() {
-            assert_eq!(sandbox, "halo1", "the store has no {sandbox} sandbox");
-            eprintln!("skipped halo1: the store has no Halo 1 imported (h2 import halo1)");
+            assert_ne!(sandbox, "halo2", "the store has no halo2 sandbox");
+            eprintln!("skipped {sandbox}: not offered (no Halo 1 imported, or no Halo 3 player biped): {:?}", set.unavailable);
             continue;
         }
         let built = build_file(&root, &set, &level, sandbox).unwrap_or_else(|e| panic!("{sandbox}: {e}"));

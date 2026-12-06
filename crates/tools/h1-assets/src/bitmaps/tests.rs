@@ -611,6 +611,44 @@ fn an_image_takes_its_brightest_channel_as_alpha() {
     }
 }
 
+/// An `senv` base (invented A8R8G8B8, alpha ramping along x as Blood
+/// Gulch's DXT3 roof base varies, 153 to 221) on `tex_bump_env`: DXT5 of
+/// the same size, its colours kept, its alpha half its own, rounded up,
+/// so the stem's doubled colour-pass alpha weighs the reflection as Halo
+/// 1's framebuffer alpha does. An opaque texel stays a full mask.
+#[test]
+fn an_environment_base_takes_half_its_own_alpha() {
+    use crate::bitmaps::decode::texture_desc;
+    use crate::bitmaps::mask::{halo2_reflection_mask, half_alpha};
+    let base = image(11, 0, [8, 8, 1], 0, LIN);
+    let pitch = texture_desc(&base).unwrap().pitch as usize;
+    let mut px = vec![0u8; base.pixel_size as usize];
+    for y in 0..8 {
+        for x in 0..8 {
+            // B, G, R, A: a uniform warm grey; the alpha is the same in a
+            // 4x4 block, 153 on the left blocks, 255 on the right.
+            let a = if x < 4 { 153 } else { 255 };
+            px[y * pitch + x * 4..][..4].copy_from_slice(&[108, 115, 119, a]);
+        }
+    }
+    let (img, out) = half_alpha(&base, &px).unwrap();
+    assert_eq!(img.format, h1map::bitmap::PixelFormat::Dxt5);
+    assert_eq!((img.width, img.height), (8, 8));
+    assert_eq!(img.pixel_size as usize, out.len());
+    let want = decode_image(&base, &px).unwrap();
+    let got = decode_image(&img, &out).unwrap();
+    for t in 0..64usize {
+        let (g, w) = (&got[0].rgba[t * 4..t * 4 + 4], &want[0].rgba[t * 4..t * 4 + 4]);
+        // DXT1-quality colour: within a 5-6-5 step.
+        for c in 0..3 {
+            assert!(g[c].abs_diff(w[c]) <= 8, "texel {t}: {g:?} vs {w:?}");
+        }
+        assert_eq!(g[3], halo2_reflection_mask(w[3]), "texel {t}");
+    }
+    assert_eq!((halo2_reflection_mask(153), halo2_reflection_mask(255)), (77, 128));
+    assert_eq!(half_alpha(&base, &px).unwrap().1, out);
+}
+
 /// A Halo 1 multipurpose map's blue (invented A8R8G8B8) as a Halo 2
 /// change-colour map: DXT5 of the same size, the blue in the channel asked
 /// for (red: change colour 0), every other channel, alpha included, 0 (a

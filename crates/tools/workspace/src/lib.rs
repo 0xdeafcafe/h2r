@@ -118,6 +118,7 @@ pub mod project;
 pub mod project_build;
 mod recipe;
 pub mod sandbox;
+pub mod sandbox_globals;
 pub mod sandbox_source;
 pub mod level_sandbox;
 mod rewrite;

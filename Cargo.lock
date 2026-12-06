@@ -11225,6 +11225,7 @@ dependencies = [
  "hud-kit-core",
  "indexmap",
  "live-proto",
+ "logging",
  "map",
  "png",
  "rules",

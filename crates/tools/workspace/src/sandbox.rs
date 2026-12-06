@@ -12,7 +12,8 @@
 //! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `variant`, `also`), or `none` |
 //! | `characters` | role name to a biped path and the matching `char` path, or `none` |
 //! | `aliases` | a role this game has no row for, sent to one of its own |
-//! | `player`, `starting`, `keep`, `health`, `hud` | the globals' player units and (optionally) their first-person arms, the multiplayer item list, what the swap leaves alone, and the health model and HUD of a build for this sandbox |
+//! | `player`, `starting`, `keep`, `health`, `hud` | the globals' player units and (optionally) their first-person arms and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model and HUD of a build for this sandbox |
+//! | `globals` | (optionally) the globals sheet whose sounds, grenades and falling damage a build copies over the level's globals ([`crate::sandbox_globals`]) |
 //!
 //! Rows are in file order. When two rows of one table name one tag, the
 //! first is that tag's role.
@@ -78,6 +79,8 @@ struct Doc {
     hud: Game,
     player: PlayerDoc,
     #[serde(default)]
+    globals: Option<PickDoc>,
+    #[serde(default)]
     roles: IndexMap<String, RowDoc>,
     #[serde(default)]
     characters: IndexMap<String, CharDoc>,
@@ -96,6 +99,15 @@ struct PlayerDoc {
     campaign: PickDoc,
     #[serde(default)]
     arms: Option<PickDoc>,
+    #[serde(default)]
+    alarms: Option<AlarmsDoc>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AlarmsDoc {
+    multiplayer: PickDoc,
+    campaign: PickDoc,
 }
 
 #[derive(Deserialize)]
@@ -184,6 +196,15 @@ pub struct Sandbox {
     /// `None` leaves the level's globals' own (Halo 2's arms, whose nodes
     /// Halo 2's first-person graphs bind by name).
     pub player_arms: Option<TagKey>,
+    /// The HUD alarms of the player units (shield and health warning
+    /// sounds), multiplayer then campaign: unit HUD sheets (`hudg`,
+    /// `h1objects::globals_sheet`) whose sound cues a build of that mode
+    /// puts in the level's HUD globals. `None` leaves the level's own.
+    pub player_alarms: [Option<TagKey>; 2],
+    /// The globals sheet (`matg`, `h1objects::globals_sheet`) whose global
+    /// sounds, grenades, multiplayer announcer and falling damage a build
+    /// copies over the level's globals. `None` leaves the level's own.
+    pub globals: Option<TagKey>,
     pub roles: IndexMap<String, Row>,
     pub characters: IndexMap<String, CharRow>,
     pub aliases: BTreeMap<String, String>,
@@ -268,6 +289,23 @@ impl Sandbox {
             Some(p) => Some(plain("player.arms", p)?.key),
             None => None,
         };
+        let sheet = |row: &str, p: &PickDoc, group: &str, what: &str| -> Result<TagKey, Error> {
+            if p.group != group {
+                return Err(row_err(row, format!("group {:?}: {what}, `{group}`", p.group)));
+            }
+            Ok(plain(row, p)?.key)
+        };
+        let player_alarms = match &doc.player.alarms {
+            Some(a) => [
+                Some(sheet("player.alarms.multiplayer", &a.multiplayer, "hudg", "the alarms are a unit HUD sheet")?),
+                Some(sheet("player.alarms.campaign", &a.campaign, "hudg", "the alarms are a unit HUD sheet")?),
+            ],
+            None => [None, None],
+        };
+        let globals = match &doc.globals {
+            Some(p) => Some(sheet("globals", p, "matg", "the globals sheet is a globals tag")?),
+            None => None,
+        };
         let mut roles = IndexMap::new();
         for (name, r) in &doc.roles {
             let row = format!("roles.{name}");
@@ -333,6 +371,8 @@ impl Sandbox {
             player_multiplayer: player_mp.key,
             player_campaign: player_camp.key,
             player_arms,
+            player_alarms,
+            globals,
             roles,
             characters,
             aliases: doc.aliases,
@@ -349,6 +389,9 @@ impl Sandbox {
         ];
         if let Some(k) = &self.player_arms {
             out.push(("player.arms".into(), k.clone()));
+        }
+        for (row, k) in self.sheets() {
+            out.push((row.into(), k.clone()));
         }
         for (name, row) in &self.roles {
             if let Row::Tag(p) = row {
@@ -367,6 +410,19 @@ impl Sandbox {
             }
         }
         out
+    }
+
+    /// The sheets the file names (the globals sheet and the player units'
+    /// alarms), with their rows.
+    pub fn sheets(&self) -> Vec<(&'static str, &TagKey)> {
+        [
+            ("globals", self.globals.as_ref()),
+            ("player.alarms.multiplayer", self.player_alarms[0].as_ref()),
+            ("player.alarms.campaign", self.player_alarms[1].as_ref()),
+        ]
+        .into_iter()
+        .filter_map(|(row, k)| Some((row, k?)))
+        .collect()
     }
 
     /// The row a role has here: its own, else its alias's; `None` when the
@@ -441,7 +497,8 @@ pub struct RoleOf<'a> {
 pub struct Resolved {
     /// Offered sandboxes, in the set's order.
     pub sandboxes: Vec<Sandbox>,
-    /// Ids of sandboxes the store has no tags for.
+    /// Ids of sandboxes the store has no tags for, or lacks a player unit
+    /// (or the arms) of.
     pub unoffered: Vec<String>,
     /// Rows dropped because the store lacks their tag (an item only some
     /// sources give, such as a Custom Edition map's): `(file, row, key)`.
@@ -456,8 +513,9 @@ pub struct Resolved {
 /// prefix has no tag in the store is not offered. A role or character row
 /// whose tag the store lacks is dropped and listed in
 /// [`Resolved::unavailable`] (a precision tag the store lacks drops only
-/// the precision); a player unit the store lacks refuses the whole call
-/// with the file and row.
+/// the precision). A sandbox whose player unit or arms the store lacks is
+/// not offered either: each such row is in [`Resolved::unavailable`], and
+/// the other sandboxes of the set resolve as before.
 pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> {
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
     for s in &set {
@@ -481,24 +539,44 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
             out.unoffered.push(s.id);
             continue;
         }
-        for (row, k) in [
+        let players: Vec<(&str, TagKey)> = [
             ("player.multiplayer", Some(&s.player_multiplayer)),
             ("player.campaign", Some(&s.player_campaign)),
             ("player.arms", s.player_arms.as_ref()),
         ]
         .into_iter()
         .filter_map(|(row, k)| Some((row, k?)))
-        {
-            if !store.has(k) {
-                return Err(Error::Missing {
-                    file: s.file.clone(),
-                    row: row.into(),
-                    key: k.clone(),
-                });
+        .filter(|(_, k)| !store.has(k))
+        .map(|(row, k)| (row, k.clone()))
+        .collect();
+        if !players.is_empty() {
+            // No build can swap the globals' player units to tags the store
+            // lacks: the sandbox is not offered, each missing unit named.
+            for (row, k) in players {
+                out.unavailable.push((s.file.clone(), row.into(), k));
             }
+            out.unoffered.push(s.id);
+            continue;
         }
         let file = s.file.clone();
         let mut gone = |row: String, k: &TagKey| out.unavailable.push((file.clone(), row, k.clone()));
+        // A sheet the store lacks (a store imported before the sheets
+        // were) leaves the level's own globals: dropped and named, and
+        // the build logs it once.
+        let missing: Vec<(String, TagKey)> = s
+            .sheets()
+            .into_iter()
+            .filter(|(_, k)| !store.has(k))
+            .map(|(row, k)| (row.to_owned(), k.clone()))
+            .collect();
+        for (row, k) in missing {
+            gone(row.clone(), &k);
+            match row.as_str() {
+                "globals" => s.globals = None,
+                "player.alarms.multiplayer" => s.player_alarms[0] = None,
+                _ => s.player_alarms[1] = None,
+            }
+        }
         let mut drop_roles = Vec::new();
         for (name, row) in s.roles.iter_mut() {
             let Row::Tag(p) = row else { continue };
@@ -700,8 +778,8 @@ fn read(job: &Job<'_>) -> Result<Sandbox, Failure> {
 }
 
 /// The checkout's sandbox folders (`content/core/sandboxes`, then
-/// `content/halo1/sandboxes`), from the first ancestor of `from` that has
-/// them.
+/// `content/halo1/sandboxes` and `content/halo3/sandboxes`), from the first
+/// ancestor of `from` that has them.
 pub fn checkout_dirs(from: &std::path::Path) -> Option<Vec<std::path::PathBuf>> {
     let root = from
         .ancestors()
@@ -709,6 +787,7 @@ pub fn checkout_dirs(from: &std::path::Path) -> Option<Vec<std::path::PathBuf>> 
     Some(vec![
         root.join("content/core/sandboxes"),
         root.join("content/halo1/sandboxes"),
+        root.join("content/halo3/sandboxes"),
     ])
 }
 

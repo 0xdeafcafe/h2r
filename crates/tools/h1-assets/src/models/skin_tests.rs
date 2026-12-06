@@ -863,3 +863,21 @@ fn retail_h2_bipeds_pose_sanely() {
     }
     assert!(checked > 0);
 }
+
+/// Four influences quantise to bytes summing to exactly 255, a node named
+/// twice merges into one weight, and an empty set falls back to its first
+/// node at full weight.
+#[test]
+fn four_influences_sum_to_255() {
+    use crate::models::mode::four_influences;
+    let local = |n: i16| n as u8 + 10;
+    let (nodes, weights) = four_influences([(3, 0.5), (7, 0.25), (9, 0.15), (2, 0.1)], local);
+    assert_eq!(nodes, [13, 17, 19, 12]);
+    assert_eq!(weights.iter().map(|&w| u32::from(w)).sum::<u32>(), 255);
+    assert_eq!(weights[0], 128);
+    let (nodes, weights) = four_influences([(1, 1.0 / 3.0), (2, 1.0 / 3.0), (1, 1.0 / 3.0), (-1, 0.0)], local);
+    assert_eq!(nodes, [11, 12, 0, 0]);
+    assert_eq!(weights, [170, 85, 0, 0]);
+    let (nodes, weights) = four_influences([(4, 0.0), (-1, 0.0), (-1, 0.0), (-1, 0.0)], local);
+    assert_eq!((nodes[0], weights[0]), (14, 255));
+}

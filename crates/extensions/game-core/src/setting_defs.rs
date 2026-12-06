@@ -694,16 +694,17 @@ pub static TOUCH_AUTO_FIRE: Def = Def {
 pub const SANDBOX_NATIVE: i64 = 0;
 pub const SANDBOX_HALO1: i64 = 1;
 pub const SANDBOX_HALO2: i64 = 2;
+pub const SANDBOX_HALO3: i64 = 3;
 
 /// The sandbox a level loads in: `native` (its own game's), or a sandbox
-/// id of the set (`halo1`, `halo2`). `crate::sandbox` puts it in force for
+/// id of the set (`halo1`, `halo2`, `halo3`). `crate::sandbox` puts it in force for
 /// the vfs level backend, which reads it at each open; the "Sandbox" row of
 /// the pregame screens (`crate::h1_options`) sets it.
 pub static GAME_SANDBOX: Def = Def {
     key: "game.sandbox",
     label: "Sandbox",
     help: "Which game's weapons, vehicles, characters and health a level plays \
-           with: its own game's (native), Halo 1's or Halo 2's. Chosen on the \
+           with: its own game's (native), Halo 1's, Halo 2's or Halo 3's. Chosen on the \
            pregame screens; applies at the level's next load \
            (docs/tools/h1/asset-store.md).",
     kind: Kind::Choice(&[
@@ -722,6 +723,11 @@ pub static GAME_SANDBOX: Def = Def {
             name: "halo2",
             label: "Halo 2",
         },
+        Choice {
+            value: SANDBOX_HALO3,
+            name: "halo3",
+            label: "Halo 3",
+        },
     ]),
     default: Value::Int(SANDBOX_NATIVE),
     env: None,
@@ -736,8 +742,8 @@ pub static GAME_SANDBOX: Def = Def {
     menu: None,
 };
 
-/// The sandbox id [`GAME_SANDBOX`] names in `store`: `native`, `halo1` or
-/// `halo2`.
+/// The sandbox id [`GAME_SANDBOX`] names in `store`: `native`, `halo1`,
+/// `halo2` or `halo3`.
 pub fn game_sandbox(store: &Store) -> &'static str {
     let Kind::Choice(choices) = GAME_SANDBOX.kind else {
         unreachable!("a choice")
@@ -1217,6 +1223,7 @@ mod tests {
                 ("H2_CLOUDS", "off"),
                 ("H2_SUN_GLARE", "off"),
                 ("H2_LIGHTMAP", "retail"),
+                ("H2_LIGHTMAPS", "retail"),
                 ("H2_SHARPEN", "off"),
                 ("H2_VR_RESOLUTION", "75"),
                 ("H2_PAD_SPEAKER", "0"),

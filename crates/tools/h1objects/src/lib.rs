@@ -33,6 +33,7 @@ pub mod base;
 mod biped_hits;
 pub mod coll;
 pub mod functions;
+pub mod globals_sheet;
 pub mod convert;
 pub mod h1;
 pub mod h1hud;
