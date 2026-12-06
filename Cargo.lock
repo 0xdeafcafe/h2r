@@ -3978,6 +3978,7 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "content",
+ "frame-types",
  "h1-assets",
  "h1-contract",
  "h1map",
@@ -3986,6 +3987,7 @@ dependencies = [
  "map",
  "mopp",
  "scenario-edit",
+ "serde_yaml_ng",
  "shaders",
  "tags",
  "tempfile",

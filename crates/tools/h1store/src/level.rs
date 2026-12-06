@@ -12,6 +12,34 @@ use crate::key::Game;
 use crate::sources::{LevelKind, SourceKind};
 use crate::{Error, Result};
 
+/// The file in a level's folder ([`level_dir`]) holding the volumetric
+/// cloud layer the import converted from the level's sky: a `sky-clouds`
+/// document (`frame_types::sky_clouds::SkyClouds`), absent when the sky has
+/// no cloud layer (docs/tools/h1/assets/sky.md, "Clouds").
+pub const CLOUDS_FILE: &str = "clouds.yaml";
+
+/// The folder of level `stem`'s own files (its card, its clouds) under a
+/// game's store folder (`<store>/halo1`).
+pub fn level_dir(game_dir: &std::path::Path, stem: &str) -> std::path::PathBuf {
+    game_dir.join("levels").join(stem)
+}
+
+/// The cloud layer file of level `stem` (a stem or a map name) in the store
+/// at `root`, in whichever game's folder holds its entry; `None` when the
+/// store has no such level. The file itself may be absent.
+pub fn clouds_path(root: &std::path::Path, stem: &str) -> Option<std::path::PathBuf> {
+    let (game, entry) = LevelEntry::find(root, stem).ok().flatten().or_else(|| {
+        // A map name that is the scenario's basename and not the stem.
+        Game::ALL.into_iter().find_map(|g| {
+            LevelEntry::list_in(g, root)
+                .into_iter()
+                .find(|e| e.scenario.path.rsplit('\\').next().is_some_and(|b| b.eq_ignore_ascii_case(stem)))
+                .map(|e| (g, e))
+        })
+    })?;
+    Some(level_dir(&root.join(game.dir()), &entry.stem).join(CLOUDS_FILE))
+}
+
 /// One level the store holds: what the build on load starts from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LevelEntry {

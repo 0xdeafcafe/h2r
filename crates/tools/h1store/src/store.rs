@@ -689,6 +689,20 @@ impl Store {
         self.levels.insert(stem, entry);
         self.commit()
     }
+
+    /// Writes the cloud layer the import converted from level `stem`'s sky
+    /// ([`crate::level::CLOUDS_FILE`] in the level's folder), or removes a
+    /// stale one when `yaml` is `None` (the sky has no cloud layer).
+    pub fn put_level_clouds(&self, stem: &str, yaml: Option<&str>) -> Result<()> {
+        let path = crate::level::level_dir(&self.dir(), stem).join(crate::level::CLOUDS_FILE);
+        match yaml {
+            Some(text) => write_atomic(&path, text.as_bytes()),
+            None => match std::fs::remove_file(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+                _ => Ok(()),
+            },
+        }
+    }
 }
 
 /// A level's view of the repository: its variants read in place of the main

@@ -1,7 +1,7 @@
 # Halo 1 skies and their conversion to Halo 2
 
-Status: Built. The converter, the decoders and the disc tests are in; a10's grey slab is open ("What's left").
-Code: `crates/tools/h1-assets/src/sky/` (`h1.rs`, `h2.rs`, `convert.rs`, `atmosphere.rs`, `store.rs`), `crates/tools/h1convert/src/{sky,sky_shaders}.rs`. Tests: `crates/tools/h1-assets/src/sky/{tests,disc_tests}.rs`, `crates/tools/h1convert/tests/{sky_pictures_disc,bloodgulch_ring}.rs`.
+Status: Built. The converter, the decoders and the disc tests are in; a10's grey slab is open ("What's left"). The cloud layer ("Clouds") is built with unit tests written and not yet run; it has not run on the disc or in a game.
+Code: `crates/tools/h1-assets/src/sky/` (`h1.rs`, `h2.rs`, `convert.rs`, `atmosphere.rs`, `store.rs`), `crates/tools/h1convert/src/{sky,sky_shaders,sky_clouds}.rs`, `crates/apps/cmd-h1/src/h1_store_import.rs` (the clouds' write), `crates/tools/h1store/src/level.rs` (`clouds_path`). Tests: `sky_clouds::tests`, `a_levels_clouds_are_kept_in_its_folder_and_found_by_its_map_name` (`crates/tools/h1store/tests/it.rs`), `crates/tools/h1-assets/src/sky/{tests,disc_tests}.rs`, `crates/tools/h1convert/tests/{sky_pictures_disc,bloodgulch_ring}.rs`.
 Switch: none.
 
 ```text
@@ -103,6 +103,51 @@ The sky's picture is the least tiled map. A dome picture whose alpha is not the 
 
 Not carried over: the masked star layers of the night and dusk domes, per-map colour functions and `schi` animation. Field offsets, the cloud program, alpha handling and UV vectors: [The model's shaders](notes/2026-12-05-sky-reference.md#the-models-shaders).
 
+## Clouds
+
+Halo 1 paints its clouds on the sky model: a `schi` of two maps, a cloud
+mask drawn once over the dome, then a cloud picture tiled over it
+(`Recipe::Clouds`), the tile scrolled by a slide. The import reads that
+shader on the level's first sky (the sky every converted cluster draws) and
+writes a `sky-clouds` document
+([clouds.md](../../../rewrites/native-render/post/clouds.md), "The content
+item") to `<data>/tags/halo1/levels/<stem>/clouds.yaml`
+(`h1convert::sky_clouds::document`, `h1store::Store::put_level_clouds`).
+A sky without such a shader gets no file, and the level draws no
+volumetric clouds. The game loads the file at the map's first frame when no
+`content/sky` item names the map (`game_core::sandbox::level_clouds`,
+`sky_clouds_package::load`).
+
+```text
+ sky 0 ─ model shaders ─ schi: mask (1x1, A8) + tile (NxN, slide) ─┐
+ sky 0 ─ light 0: yaw, pitch, colour ──────────────────────────────┤──▶ clouds.yaml
+ structure BSPs ─ world bounds ────────────────────────────────────┘
+```
+
+| Field | From | Rule (`h1convert::sky_clouds`) |
+|---|---|---|
+| `coverage` | the mask | mean alpha inside its inscribed circle: the mask is a top-down picture of the dome, the horizon at the circle (**V**, Blood Gulch's `cloud mask`: a ring of cloud around a clear zenith) |
+| `ambient` | the tile | its alpha-weighted mean colour times 0.75 (`AMBIENT_SHARE`, **Design**) |
+| `wind` | the tile's slide | the mask spans the dome horizon to horizon (half a turn) and the tile `1/scale` of it: the slide's arc a second at the base's height over the ground. Map u is world x, v world y; a rising offset moves the picture to minus u (**Design**: the model's axes are not traced) |
+| `stretch` | the tile's u and v scale | the larger over the smaller |
+| `sun_azimuth_deg`, `sun_elevation_deg`, `sun_tint` | the sky's first light | yaw and pitch in degrees; the colour over its largest channel |
+| `altitude`, `thickness` | every BSP's world bounds | the base `max(250, level reach)` over the level's top (`CLEARANCE`, **Design**), three quarters of that deep |
+| `shape_size`, `detail_size`, `weather_size`, `max_distance`, `density` | Halo 2's multiplayer item | scaled by `(altitude - ground) / 600` (density divided), so the layer looks as that item does from under it |
+
+Of several cloud shaders on one sky, the one covering most of the sky is
+drawn. Everything else keeps `SkyClouds::default`. The file's header names
+each layer's shader, mask, tile and coverage.
+
+Blood Gulch (**V**, the disc's `sky\clear afternoon\shaders\clouds puffy
+light`): mask `cloud mask` (A8, 256², mean alpha 0.209 over the square),
+tile `clouds puffy light` (DXT1, 256², mean colour 0.774, 0.791, 0.823) at
+6x6, u sliding one tile every 30 s; light 0 at yaw 10°, pitch 40°, colour
+0.906, 0.894, 0.796; BSP bounds x 5.9 to 131.9, y -190.2 to -45.1, z -0.35
+to 26.2. That gives coverage 0.266 (the mask's mean alpha inside its
+circle), a base at 276.2, 187.5 deep, wind about 4.8 units a second along
+minus x. Read with `h2 h1 bitmap` and the cache file's bytes; the
+converter's own output on the disc is not yet read back.
+
 ## Commands
 
 No CLI: the crate is a step of the campaign import
@@ -127,3 +172,6 @@ every field Halo 2 has comes back equal.
 | masked star layers of night and dusk domes, per-map colour functions, `schi` animation | not carried over | `h1convert::sky_shaders` |
 | Halo 1 sky light flags (1/3), the `0x006e7500` word | meaning unknown; flags written as 15 | `sky::convert` |
 | animation graph on the two `space_x10` skies | no Halo 2 slot; not written | `sky::convert` |
+| clouds on the other 23 maps: which skies have a two-map cloud `schi`, which paint clouds on a single-map shader (not detected), and each converted layer's look in a game | census and game run not done; Blood Gulch's inputs read off the disc | `h1convert::sky_clouds` |
+| the mask as the cloud layer's weather map (where the clouds are, not only how many) | not built: the layer's own noise places them | `sky_clouds`, `native_render::clouds` |
+| the sky model's u and v axes in the world (the wind's direction) | **Design**: u is x | `sky_clouds::wind` |
