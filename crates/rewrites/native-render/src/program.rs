@@ -4111,8 +4111,10 @@ impl ProgramSet {
     /// that samples the lightmap gets two groups, its retail page and the
     /// bundle page of the same number with the arm's block, the sun shaded
     /// by its baked `V` in one and by the cascades in the other. `k` is the
-    /// sun's colour times its power and `to_sun` its direction (`None`, and
-    /// `k` black, for a bundle with no sun). Published only when every
+    /// sun's colour times its power and `to_sun` the direction the sun layer
+    /// was baked with (`None`, and `k` black, for a bundle with no sun),
+    /// which the Dynamic block carries so the arm turns the live sun into
+    /// each texel's frame (`LightmapArmBlock::with_baked_sun`). Published only when every
     /// lightmap batch has both groups and every lightmap material's program
     /// is a bundle program ([`bundle_scope`]).
     pub fn install_bundle(
@@ -4129,7 +4131,7 @@ impl ProgramSet {
             None => return Err("the bundle names no transfer: it was baked before page units"),
         };
         let blocks = [false, true]
-            .map(|live| crate::bundle_world::block(device, LightmapArmBlock::bundle(k, HALO2_VECTOR_SCALE, live).with_gamma(gamma)));
+            .map(|live| crate::bundle_world::block(device, LightmapArmBlock::bundle(k, HALO2_VECTOR_SCALE, live).with_gamma(gamma).with_baked_sun(to_sun)));
         let mut out = BundleBatches { batches: [Vec::new(), Vec::new()], pages: HashMap::new(), blocks, to_sun };
         let mut groups: HashMap<(u16, LightmapKey), [BatchTextures; 2]> = HashMap::new();
         for batch in &world.batches {

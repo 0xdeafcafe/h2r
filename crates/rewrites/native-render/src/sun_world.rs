@@ -1034,6 +1034,54 @@ mod tests {
     }
 
     #[test]
+    fn the_programs_find_the_eye_at_clip_w_zero() {
+        // The lightmap arm's live facing takes the normal's side from
+        // `xps_sun_world(p, 0)`, the eye.
+        let cam = camera();
+        let view = ViewInputs::from_camera(&cam, (640, 480));
+        let block = SunBlock::new(&view, &cam, &fit(&cam, SUN, 300.0), SUN).unwrap();
+        for pixel in [[0.0, 0.0], [320.0, 240.0], [600.0, 17.0]] {
+            let eye = block.world(pixel, 0.0);
+            for i in 0..3 {
+                assert!((eye[i] - cam.position[i]).abs() < 1e-3, "{pixel:?}: {eye:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_live_sun_param_turns_the_cascades_and_the_block() {
+        // `render.sun` / `sun.yaw`, `sun.pitch` (sun_live) steer the
+        // direction `GpuWorld::sun_frame` fits the cascades to and writes
+        // into the block the lightmap arm lights with.
+        let cam = camera();
+        let view = ViewInputs::from_camera(&cam, (640, 480));
+        let drawn = |yaw: f32, pitch: f32| {
+            let mut live = crate::sun_live::Live::new();
+            live.set_yaw(Some(yaw.to_radians()));
+            live.set_pitch(Some(pitch.to_radians()));
+            let to_sun = live.direction_at(SUN, 0);
+            let cascades = fit(&cam, to_sun, 300.0);
+            (to_sun, cascades, SunBlock::new(&view, &cam, &cascades, to_sun).unwrap())
+        };
+        let (front, front_cascades, front_block) = drawn(-150.0, 30.0);
+        let (back, back_cascades, back_block) = drawn(30.0, 30.0);
+        assert!(front[0] * back[0] + front[1] * back[1] + front[2] * back[2] < 0.0, "{front:?} {back:?}");
+        for (to_sun, cascades, block) in [(front, front_cascades, front_block), (back, back_cascades, back_block)] {
+            assert_eq!(block.light[..3], to_sun[..], "the block lights with the live sun");
+            for c in &cascades {
+                // The depth row runs away from the sun.
+                let depth = unit([c.rows[2][0], c.rows[2][1], c.rows[2][2]]).unwrap();
+                for i in 0..3 {
+                    assert!((depth[i] + to_sun[i]).abs() < 1e-5, "{depth:?} against {to_sun:?}");
+                }
+            }
+        }
+        assert_ne!(front_cascades[0].rows, back_cascades[0].rows);
+        // No override: the tag's sun.
+        assert_eq!(crate::sun_live::Live::new().direction_at(SUN, 0), SUN);
+    }
+
+    #[test]
     fn a_singular_view_draws_no_sun() {
         let cam = camera();
         let mut view = ViewInputs::from_camera(&cam, (640, 480));
