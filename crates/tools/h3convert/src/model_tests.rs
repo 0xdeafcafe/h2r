@@ -23,7 +23,7 @@ fn mesh(n: usize, shared: bool) -> ModelMesh {
         vertices.extend([vertex([x, 0.0, 0.0]), vertex([x + 1.0, 0.0, 0.0]), vertex([x, 1.0, 0.0])]);
         triangles.push([at, at + 1, at + 2]);
     }
-    ModelMesh { mesh: Mesh { vertices, parts: vec![Part { material: 0, kind: 0, triangles }], left_out: Vec::new() }, node: 0 }
+    ModelMesh { mesh: Mesh { vertices, parts: vec![Part { material: 0, kind: 0, triangles }], left_out: Vec::new(), colours: Vec::new() }, node: 0 }
 }
 
 fn material(group: &str) -> Material {
@@ -138,7 +138,7 @@ fn the_materials_name_their_placeholder_shaders() {
     let h1 = to_halo1(&m, false).unwrap();
     let mut refs = h1store::Refs::new();
     let shader = refs.id(&m.materials[0].key);
-    let c = convert(&h1, &[], "test", &[shader], false).unwrap();
+    let c = convert(&h1, &Extra::default(), "test", &[shader], false).unwrap();
     let child = c
         .root
         .fixups
@@ -156,9 +156,10 @@ fn the_materials_name_their_placeholder_shaders() {
 // The owner's disc.
 
 /// Every render model of Guardian through [`read`]: the sky's vertex colour
-/// and the halogram's ambient PRT are read, checked against their vertex
-/// counts and named; a model that fails names a mesh kind this module does
-/// not read (skinned, decorator), never a side stream.
+/// is carried (no loss) and the halogram's ambient PRT is read, checked
+/// against its vertex count and named; a model that fails names a mesh
+/// kind this module does not read (skinned, decorator), never a side
+/// stream.
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_guardian_s_render_models_read_with_their_side_streams() {
@@ -179,7 +180,8 @@ fn disc_guardian_s_render_models_read_with_their_side_streams() {
                     eprintln!("{name}: {l}");
                 }
                 if name.ends_with("sky\\sky") {
-                    assert!(m.losses.iter().any(|l| l.contains("per-vertex colour")), "{:?}", m.losses);
+                    assert!(!m.losses.iter().any(|l| l.contains("per-vertex colour")), "{:?}", m.losses);
+                    assert!(m.meshes.iter().any(|mm| !mm.mesh.colours.is_empty()), "the sky's colour");
                 }
                 if name.ends_with("guardian_halogram") {
                     assert!(m.losses.iter().any(|l| l.contains("ambient PRT")), "{:?}", m.losses);
@@ -226,4 +228,58 @@ fn disc_the_assault_rifle_s_materials_are_its_stored_halo_3_shaders() {
         }
     }
     assert!(native > 0, "no assault rifle material is a stored halo 3 shader");
+}
+
+/// Guardian's and Valhalla's skies (docs/tools/h3/objects.md, "The sky"):
+/// every mesh with a colour stream carries one colour per vertex into the
+/// converted sections (stream type `0x2e`, alpha 255), every material is
+/// a stored Halo 3 shader, and only Valhalla's draw under an atmosphere:
+/// its skydome under setting 1 (`haze_skydome`), whose sun over the betas
+/// is about (1764, 1336, 1311); Guardian's materials pick none.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_skies_carry_their_vertex_colour_and_atmosphere() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    for map in ["guardian", "riverworld"] {
+        let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap();
+        let modes = set.main.tags_of_group(FourCc::new("mode").unwrap());
+        let sky = modes
+            .into_iter()
+            .find(|&id| set.main.tag_name(id).is_some_and(|n| n.ends_with("sky\\sky")))
+            .expect("the sky's render model");
+        let m = read(&mut set, sky, "halo3\\").unwrap();
+        let coloured: Vec<_> = m.meshes.iter().filter(|mm| !mm.mesh.colours.is_empty()).collect();
+        assert!(!coloured.is_empty(), "{map}: no mesh with colour");
+        for mm in &coloured {
+            assert_eq!(mm.mesh.colours.len(), mm.mesh.vertices.len(), "{map}");
+            assert!(mm.mesh.colours.iter().flatten().all(|c| (0.0..=1.0).contains(c)), "{map}");
+        }
+        let (h1, extra) = to_halo1_skinned(&m, true).unwrap();
+        let carried: usize = extra.colours.iter().flatten().flatten().filter(|c| c[3] == 255).count();
+        assert!(carried > 0, "{map}: no coloured vertex in the sections");
+        assert_eq!(extra.colours.len(), h1.geometries.len(), "{map}: one list per section");
+        let mut atmospheres = Vec::new();
+        for x in &m.materials {
+            assert_eq!(x.key.group, tags::h3_shader::GROUP, "{map}: {} is a placeholder", x.key);
+            let (base, _) = crate::shader::Chart::split(&x.key.path).unwrap();
+            let id = crate::shader::find(&set.main, base.strip_prefix("halo3\\").unwrap_or(base)).unwrap();
+            let (a, lost) = crate::atmosphere::of(&mut set.main, id).unwrap();
+            assert_eq!(lost, None, "{map}: {}", x.key);
+            eprintln!("{map}: {} atmosphere {a:?}", x.key);
+            atmospheres.push((x.key.path.clone(), a));
+        }
+        if map == "guardian" {
+            assert!(atmospheres.iter().all(|(_, a)| a.is_none()), "{atmospheres:?}");
+        } else {
+            let (_, dome) = atmospheres.iter().find(|(p, _)| p.contains("skydome")).expect("the skydome");
+            let dome = dome.expect("the skydome's atmosphere");
+            for (x, y) in dome[1].iter().zip([1764.0, 1336.0, 1311.0, 65536.0]) {
+                assert!((x - y).abs() < 0.01 * y, "{:?}", dome[1]);
+            }
+            assert!(atmospheres.iter().any(|(p, a)| p.contains("sun_ring") && a.is_none()), "sun_ring is not fogged");
+        }
+    }
 }

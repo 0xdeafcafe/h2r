@@ -96,18 +96,21 @@ impl Scene {
     }
 }
 
-// The object-light sky ray (docs/formats/tags/lighting.md, 0x000d1a30) uses
-// the signed spherical direction and a positive displacement. The sky
-// model's rotation belongs to the flare/display path.
-fn receiver_to_sky(yaw: f32, pitch: f32) -> Vec3 {
+/// The object-light sky ray (docs/formats/tags/lighting.md, 0x000d1a30):
+/// the signed spherical direction and a positive displacement. The sky
+/// model's rotation belongs to the flare/display path.
+pub(in crate::lighting) fn receiver_to_sky(yaw: f32, pitch: f32) -> Vec3 {
     let (sy, cy) = yaw.sin_cos();
     let (sp, cp) = pitch.sin_cos();
     [cp * cy, cp * sy, sp]
 }
 
-// Lighting selection (0x00130f60), including the BSP fallback permission.
-// The camera's draw-sky fallback at 0x0014b360 is a different selector.
-fn lighting_sky(
+/// A cluster's lighting sky (0x00130f60): its first sky field, else its
+/// drawn sky, else the BSP's, with the BSP fallback permission. The one
+/// selector for every lighting path: the receivers, the transport and the
+/// fit (`bsp_sky_lights`). The camera's draw-sky fallback at 0x0014b360 is
+/// a different selector.
+pub(in crate::lighting) fn lighting_sky(
     first: i8,
     drawn: i8,
     bsp: Option<usize>,

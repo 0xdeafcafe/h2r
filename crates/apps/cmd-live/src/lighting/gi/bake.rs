@@ -72,6 +72,7 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
         materials,
         geometry,
         sources,
+        sun_ids: _,
         receivers,
         targets,
         flagged,

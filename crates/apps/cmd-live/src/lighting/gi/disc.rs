@@ -4,7 +4,6 @@
 //! receivers with their retail values.
 use super::transport::{At, Receiver};
 use super::{Cutout, Material, PointLight, Sources, SunLight, Tri, V3, luminance, scale, unit};
-use crate::lighting::census::Skies;
 use crate::lighting::solver::{self, ClusterLookup, GiGeometry};
 use anyhow::{Context, Result};
 use assets::ResourceFiles;
@@ -97,6 +96,9 @@ pub(super) struct Level {
     pub materials: Vec<Material>,
     pub geometry: GiGeometry,
     pub sources: Sources,
+    /// Each of `sources.suns`' scenario sky index and index within that
+    /// sky: the receivers' suns are matched to the fit's by these.
+    pub sun_ids: Vec<(usize, usize)>,
     pub receivers: Vec<Receiver>,
     pub targets: Vec<Option<V3>>,
     /// Per receiver: its retail value is unreliable (`GiReceiver::noisy`);
@@ -209,27 +211,14 @@ pub(super) fn load(
     }
 
     // Sources: the clusters' skies, their lights, the baked spheres.
-    let skies = Skies::read(map)?;
-    let mut sky_index: BTreeMap<u32, u32> = BTreeMap::new();
-    let cluster_sky: Vec<Option<u32>> = bsp
-        .clusters
-        .iter()
-        .map(|c| {
-            skies.cluster(c.sky_index).map(|id| {
-                let next = sky_index.len() as u32;
-                *sky_index.entry(id.0).or_insert(next)
-            })
-        })
-        .collect();
-    let mut suns = Vec::new();
-    for (&id, &sky) in &sky_index {
-        for light in skies.by_id.get(&id).into_iter().flatten() {
-            suns.push(SunLight {
-                direction: light.direction,
-                sky,
-            });
-        }
-    }
+    let bsp_skies = solver::bsp_sky_lights(map, bsp, bsp_index)
+        .with_context(|| format!("BSP {bsp_index} sky lights"))?;
+    let SkySources {
+        suns,
+        sun_ids,
+        cluster_sky,
+        skies,
+    } = sky_sources(&bsp_skies, &mut warnings);
     let (_, lamps, refused, notes) = solver::lamp::baked(map, files, bsp_index)?;
     warnings.extend(notes.into_iter().map(|n| format!("gel: {n}")));
     warnings.extend(
@@ -258,7 +247,7 @@ pub(super) fn load(
     let sources = Sources {
         suns,
         cluster_sky,
-        skies: sky_index.len() as u32,
+        skies,
         lights,
         glows: glow_of.len() as u32,
         definitions: definition_of.len() as u32,
@@ -304,6 +293,7 @@ pub(super) fn load(
         materials,
         geometry,
         sources,
+        sun_ids,
         receivers,
         targets,
         flagged,
@@ -313,6 +303,50 @@ pub(super) fn load(
         light_names,
         pages: read.pages,
     })
+}
+
+/// The transport's skies and suns: the lighting selector's
+/// (`solver::bsp_sky_lights`, 0x00130f60), the one the receivers light
+/// by, so the fit has every sun a receiver can pick. A cluster's sky is
+/// numbered among the BSP's used skies in scenario order.
+pub(in crate::lighting) struct SkySources {
+    pub suns: Vec<SunLight>,
+    /// Each sun's scenario sky index and index within that sky.
+    pub sun_ids: Vec<(usize, usize)>,
+    pub cluster_sky: Vec<Option<u32>>,
+    pub skies: u32,
+}
+
+pub(in crate::lighting) fn sky_sources(b: &solver::BspSkies, warnings: &mut Vec<String>) -> SkySources {
+    let mut used: Vec<usize> = b.cluster_skies.iter().flatten().copied().collect();
+    used.sort_unstable();
+    used.dedup();
+    let number = |sky: usize| used.binary_search(&sky).ok().map(|i| i as u32);
+    let mut suns = Vec::new();
+    let mut sun_ids = Vec::new();
+    for light in &b.lights {
+        let Some(sky) = number(light.sky_index) else {
+            continue;
+        };
+        if !(light.yaw.is_finite() && light.pitch.is_finite()) {
+            warnings.push(format!(
+                "{} sky {} light {}: nonfinite angles; not a sun",
+                light.name, light.sky_index, light.within
+            ));
+            continue;
+        }
+        suns.push(SunLight {
+            direction: solver::receiver_to_sky(light.yaw, light.pitch),
+            sky,
+        });
+        sun_ids.push((light.sky_index, light.within));
+    }
+    SkySources {
+        suns,
+        sun_ids,
+        cluster_sky: b.cluster_skies.iter().map(|s| s.and_then(number)).collect(),
+        skies: used.len() as u32,
+    }
 }
 
 /// Scales a colour so its luminance is inside [`ALBEDO_LUMINANCE`].

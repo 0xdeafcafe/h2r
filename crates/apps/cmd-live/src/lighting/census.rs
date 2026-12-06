@@ -8,7 +8,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use tags::{
     DecodedTag, TagData,
     geometry::{RawSource, Section, unpack_normpacked3},
-    lighting::{Atmosphere, Sky},
     structure::{
         GeometryHeader, InstancedGeometryInstance, Lightmap, LightmapGroup, LightmapRenderInfo,
         StructureRender, load_bucket,
@@ -24,70 +23,16 @@ pub(super) struct Sun {
     flags: Option<u32>,
 }
 
-fn suns(sky: Sky) -> Vec<Sun> {
-    sky.lights
-        .into_iter()
-        .map(|light| {
-            // The object-lighting query at 0x000d1b1c forms this vector from
-            // the authored angles, independently of the sky model's rotation.
-            let [yaw, pitch] = light.yaw_pitch;
-            let (sy, cy) = yaw.sin_cos();
-            let (sp, cp) = pitch.sin_cos();
-            Sun {
-                direction: [cp * cy, cp * sy, sp],
-                flags: light.parameter_flags,
-            }
-        })
-        .collect()
-}
-
-pub(super) struct Skies {
-    palette: Vec<Option<TagId>>,
-    pub by_id: BTreeMap<u32, Vec<Sun>>,
-    default_first: bool,
-}
-
-impl Skies {
-    pub fn read(map: &mut Cache) -> Result<Self> {
-        let ids = crate::live_sky::scenario_skies(map)?;
-        let location = map
-            .scenario()
-            .and_then(|s| s.location)
-            .context("no scenario header")?;
-        ensure!(location.size >= 0x13, "short scenario header");
-        let flags = map.read_file_range(location.file_offset()? + 0x12, 1)?[0];
-        let palette: Vec<_> = ids
-            .into_iter()
-            .map(|id| (id != TagId::NULL).then_some(id))
-            .collect();
-        let mut by_id = BTreeMap::new();
-        for id in palette
-            .iter()
-            .flatten()
-            .map(|id| id.0)
-            .collect::<BTreeSet<_>>()
-        {
-            let Atmosphere::Sky(sky) = Atmosphere::read(map, TagId(id))? else {
-                anyhow::bail!("scenario sky {id} has wrong class");
-            };
-            by_id.insert(id, suns(sky));
+impl Sun {
+    /// A sky light the lighting selector picked (`solver::bsp_sky_lights`,
+    /// 0x00130f60). The object-lighting query at 0x000d1b1c forms its
+    /// vector from the authored angles, independently of the sky model's
+    /// rotation (`solver::receiver_to_sky`).
+    fn of(light: &super::solver::SkyRecord) -> Self {
+        Sun {
+            direction: super::solver::receiver_to_sky(light.yaw, light.pitch),
+            flags: light.params.as_ref().map(|p| p.flags),
         }
-        Ok(Self {
-            palette,
-            by_id,
-            default_first: flags & 2 != 0,
-        })
-    }
-
-    pub fn cluster(&self, index: i8) -> Option<TagId> {
-        // 0x0014b38d substitutes sky zero for -1 only with the scenario
-        // flag. Out-of-range indices and null palette entries select no sky.
-        let i = if index == -1 && self.default_first {
-            0
-        } else {
-            usize::try_from(index).ok()?
-        };
-        self.palette.get(i).copied().flatten()
     }
 }
 
@@ -402,33 +347,21 @@ pub(super) fn report(
     files: &mut ResourceFiles,
     pairs: &[(TagId, Option<TagId>)],
 ) -> Result<()> {
-    let skies = Skies::read(map)?;
     for (index, &(id, ltmp)) in pairs.iter().enumerate() {
         if map.tag(id)?.location.is_none() {
             println!("{name} BSP {index}: no local BSP payload");
             continue;
         }
         let bsp = StructureRender::read(map, id)?;
-        let mut active = BTreeSet::new();
-        let mut assigned = 0;
-        for c in &bsp.clusters {
-            if let Some(id) = skies.cluster(c.sky_index) {
-                active.insert(id.0);
-                assigned += 1;
-            }
-        }
-        let mut lights = Vec::new();
-        let mut flags = Vec::new();
-        for sky in active {
-            for light in &skies.by_id[&sky] {
-                lights.push(light);
-                flags.push(
-                    light
-                        .flags
-                        .map_or_else(|| "absent".into(), |f| format!("{f:#x}")),
-                );
-            }
-        }
+        // The clusters' lighting skies, as the receivers and the fit pick them.
+        let skies = super::solver::bsp_sky_lights(map, &bsp, index)?;
+        let assigned = skies.cluster_skies.iter().flatten().count();
+        let suns: Vec<Sun> = skies.lights.iter().map(Sun::of).collect();
+        let lights: Vec<&Sun> = suns.iter().collect();
+        let flags: Vec<String> = suns
+            .iter()
+            .map(|sun| sun.flags.map_or_else(|| "absent".into(), |f| format!("{f:#x}")))
+            .collect();
         let description = format!(
             "{name} BSP {index}: clusters_with_sky={assigned}/{} sky_lights={} flags=[{}]",
             bsp.clusters.len(),
@@ -582,49 +515,32 @@ mod tests {
 
     #[test]
     fn authored_sky_angles_select_a_light_without_hemisphere_folding() {
-        let mut bytes = vec![0; 0xac + 0x34 + 0x28];
-        let mut put = |at: usize, word: u32| bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
-        put(4, u32::MAX);
-        put(0x78, 1);
-        put(0x7c, 0xac);
-        put(0x80, 1.57f32.to_bits()); // sky model's rotation
-        put(0xac + 0xc, std::f32::consts::FRAC_PI_2.to_bits());
-        put(0xac + 0x10, (-std::f32::consts::FRAC_PI_4).to_bits());
-        put(0xac + 0x18, u32::MAX);
-        put(0xac + 0x2c, 1);
-        put(0xac + 0x30, 0xe0);
-        put(0xe0, 0x43);
-        let view = tags::geometry::TagView::new(&bytes, 0);
-        let Atmosphere::Sky(s) = Atmosphere::decode(map::FourCC(*b"sky "), &view).unwrap() else {
-            panic!()
+        let light = crate::lighting::solver::SkyRecord {
+            sky_index: 0,
+            within: 0,
+            name: "sky".into(),
+            yaw: std::f32::consts::FRAC_PI_2,
+            pitch: -std::f32::consts::FRAC_PI_4,
+            params: Some(h1_assets::sky::h2::LightParams {
+                flags: 0x43,
+                word_04: 0,
+                color: [1.0; 3],
+                power: 1.0,
+                falloff_distance: 0.0,
+                word_1c: 0.0,
+                word_20: 0.0,
+                cutoff_angle: 0.0,
+            }),
         };
-        let lights = suns(s);
-        assert_eq!(lights[0].flags, Some(0x43));
+        let sun = Sun::of(&light);
+        assert_eq!(sun.flags, Some(0x43));
         let other = Sun {
             direction: [-1., 0., 0.],
             flags: None,
         };
         let mut m = Measure::default();
-        m.vertex(Some([0., 0.5, -0.5]), &[&other, &lights[0]]);
+        m.vertex(Some([0., 0.5, -0.5]), &[&other, &sun]);
         assert_eq!(m.aligned, 1);
-    }
-
-    #[test]
-    fn sky_selection_preserves_empty_slots_and_applies_the_scenario_flag() {
-        let mut skies = Skies {
-            palette: vec![Some(TagId(16)), None, Some(TagId(42))],
-            by_id: BTreeMap::new(),
-            default_first: false,
-        };
-        assert_eq!(skies.cluster(-1), None);
-        assert_eq!(skies.cluster(1), None);
-        assert_eq!(skies.cluster(2), Some(TagId(42)));
-        skies.default_first = true;
-        assert_eq!(skies.cluster(-1), Some(TagId(16)));
-        assert_eq!(skies.cluster(3), None);
-        assert_eq!(skies.cluster(-2), None);
-        skies.palette.clear();
-        assert_eq!(skies.cluster(-1), None);
     }
 
     #[test]

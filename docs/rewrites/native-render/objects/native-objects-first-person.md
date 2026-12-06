@@ -30,7 +30,9 @@ checks the representation's body model against the unit's model node
 count and checksum and tests its camera pitch threshold. At
 `0x0016621f` it writes a row using the unit's world-space node matrices.
 The arm row at `0x001660d8` and the weapon rows at `0x0016617a`
-use camera-relative poses.
+use camera-relative poses. The VR own body writes the unit's own render
+model over that row, or after the rows
+([The own body](../../../extensions/game/vr-head-look.md#the-own-body)).
 
 ## The cut
 

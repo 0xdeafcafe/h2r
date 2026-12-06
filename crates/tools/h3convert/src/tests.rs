@@ -374,15 +374,16 @@ fn prt(declaration: u16, count: u32, stride: u16) -> VertexBuffer {
 }
 
 #[test]
-fn a_mesh_s_vertex_colour_and_prt_streams_are_checked_and_named() {
+fn a_mesh_s_vertex_colour_is_carried_and_its_prt_named() {
     // Before, a mesh naming declaration 14 or 9 was unsupported: Guardian's
     // sky and halogram were not placed.
     let (b, mesh) = side_streams(vec![colours(&[0.5; 15]), prt(DECL_PRT_AMBIENT, 2, 4)]);
     let m = decode_mesh(&b, &mesh, None, None).unwrap();
     assert_eq!((m.vertices.len(), m.triangle_count()), (5, 3), "the vertices and triangles as before");
-    assert_eq!(m.left_out.len(), 2);
-    assert!(m.left_out[0].contains("per-vertex colour (declaration 14)"), "{:?}", m.left_out);
-    assert!(m.left_out[1].contains("ambient PRT occlusion (declaration 9)"), "{:?}", m.left_out);
+    // The colour is carried (one per vertex); the PRT is named as left out.
+    assert_eq!(m.colours, vec![[0.5; 3]; 5]);
+    assert_eq!(m.left_out.len(), 1, "{:?}", m.left_out);
+    assert!(m.left_out[0].contains("ambient PRT occlusion (declaration 9)"), "{:?}", m.left_out);
     for (d, count, stride) in [(DECL_PRT_LINEAR, 5, 4), (DECL_PRT_QUADRATIC, 5, 12)] {
         let (b, mesh) = side_streams(vec![prt(d, count, stride)]);
         assert_eq!(decode_mesh(&b, &mesh, None, None).unwrap().left_out.len(), 1, "declaration {d}");
