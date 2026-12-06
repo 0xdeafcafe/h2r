@@ -137,6 +137,18 @@ fn source() -> Source {
     }
 }
 
+const CREEK: &str = "sound\\levels\\riverworld\\water_creek\\water_creek";
+
+/// The Halo 2 sound scenery a converted Halo 3 one is: the creek converts,
+/// with distance bounds 2 to 9 and a full cone; every other does not.
+fn sound_scenery(o: &Object) -> std::result::Result<(TagKey, [[f32; 2]; 2]), String> {
+    if o.path == CREEK {
+        Ok((o.key("halo3\\"), [[2.0, 9.0], [std::f32::consts::PI; 2]]))
+    } else {
+        Err(format!("{}: not converted in this test", o.name()))
+    }
+}
+
 fn fog() -> Fog {
     Fog {
         color: [0.5, 0.6, 0.7],
@@ -157,6 +169,7 @@ fn convert_test() -> Converted {
         items: &items,
         objects: &objects,
         skies: &skies,
+        sound_scenery: &sound_scenery,
     };
     convert(&source(), &level).unwrap()
 }
@@ -249,6 +262,7 @@ fn an_asymmetric_only_objective_is_left_out_and_named() {
         items: &items,
         objects: &objects,
         skies: &skies,
+        sound_scenery: &sound_scenery,
     };
     let c = convert(&src, &level).unwrap();
     assert_eq!(c.report.flags[&flag_type::TERRITORY], 3);
@@ -309,6 +323,7 @@ fn the_first_starting_profile_is_the_starting_equipment() {
         items: &items,
         objects: &objects,
         skies: &skies,
+        sound_scenery: &sound_scenery,
     };
     let c = convert(&src, &level).unwrap();
     assert_eq!(c.report.starting, 1);
@@ -431,6 +446,7 @@ fn a_short_base_element_is_refused() {
         items: &items,
         objects: &objects,
         skies: &skies,
+        sound_scenery: &sound_scenery,
     };
     let e = convert(&source(), &level).unwrap_err().to_string();
     assert!(e.contains("item"), "{e}");
@@ -484,6 +500,7 @@ fn convert_objects() -> Converted {
         items: &items,
         objects: &objects,
         skies: &skies,
+        sound_scenery: &sound_scenery,
     };
     convert(&object_source(), &level).unwrap()
 }
@@ -609,6 +626,7 @@ fn a_crate_converted_as_scenery_is_placed_in_the_scenery_block() {
         items: &items,
         objects: &as_scenery,
         skies: &skies,
+        sound_scenery: &sound_scenery,
     };
     let c = convert(&src, &level).unwrap();
     assert_eq!((c.report.scenery, c.report.scenery_palette), (1, 1));
@@ -642,14 +660,15 @@ fn what_does_not_become_an_object_is_named() {
     for want in [
         "rock.scen: not placed: rock: not converted in this test",
         "crate.bloc: not placed: crate: not converted in this test",
-        "wind.ssce: not placed: a sound scenery placement",
-        "scorch.decs (x2): not placed: a decal",
+        "wind.ssce: not placed: wind: not converted in this test",
     ] {
         assert!(lines.contains(want), "{want} in\n{lines}");
     }
-    assert!(!lines.contains("unused.decs"), "a palette entry with no decal placed is not a loss");
-    // The rock, the crate, the sound, two decals and the missing sky.
-    assert_eq!(c.report.dropped(), 6, "{lines}");
+    // The decals are the structure step's (`crate::decals`), not losses
+    // of the scenario.
+    assert!(!lines.contains(".decs"), "{lines}");
+    // The rock, the crate, the sound and the missing sky.
+    assert_eq!(c.report.dropped(), 4, "{lines}");
 }
 
 #[test]
@@ -754,6 +773,7 @@ fn disc_guardian_s_scenario_converts_with_its_starts_flags_and_items() {
         items: &table,
         objects: &objects,
         skies: &skies,
+        sound_scenery: &sound_scenery,
     };
     let c = convert(&src, &level).unwrap();
     for l in c.report.lines() {
@@ -804,6 +824,7 @@ fn the_scenario_holds_the_ambient_sound_palettes_and_each_cluster_s_entries() {
         items: &items,
         objects: &objects,
         skies: &skies,
+        sound_scenery: &sound_scenery,
     };
     let c = convert(&source(), &level).unwrap();
     let (n, bg) = child(&c.root, BACKGROUND_SOUNDS);
@@ -827,4 +848,60 @@ fn the_scenario_holds_the_ambient_sound_palettes_and_each_cluster_s_entries() {
     let level = Level { bsps: &bsps, ..level };
     let e = convert(&source(), &level).unwrap_err().to_string();
     assert!(e.contains("acoustics palette is not the first's"), "{e}");
+}
+
+fn sound(volume_type: u32, distance: [f32; 2], cone: [f32; 2], outer_gain: f32) -> Option<SoundFields> {
+    Some(SoundFields { volume_type, height: 3.0, distance, cone, outer_gain })
+}
+
+#[test]
+fn sound_scenery_is_placed_at_halo_3_s_distances() {
+    // Before, every sound scenery placement was left out: Valhalla's
+    // creeks, rapids and waterfalls were silent.
+    let mut a = place("sound_scenery", obj("ssce", CREEK), [1.0, 2.0, 3.0], None);
+    a.sound = sound(0, [6.0, 12.0], [0.0, 0.0], 0.0);
+    let mut b = place("sound_scenery", obj("ssce", CREEK), [4.0, 5.0, 6.0], None);
+    b.sound = sound(1, [0.0, 20.0], [0.5, 1.0], -6.0);
+    let mut c = place("sound_scenery", obj("ssce", CREEK), [0.0; 3], None);
+    c.sound = sound(2, [0.0, 0.0], [0.0, 0.0], 0.0);
+    let src = Source { path: "levels\\multi\\test\\test".into(), placements: vec![a, b, c], ..Source::default() };
+    let bases = bases();
+    let bsps = [bsp()];
+    let level = Level {
+        key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
+        bsps: &bsps,
+        fog: fog(),
+        bases: &bases,
+        items: &items,
+        objects: &objects,
+        skies: &skies,
+        sound_scenery: &sound_scenery,
+    };
+    let out = convert(&src, &level).unwrap();
+    assert_eq!((out.report.sound_scenery, out.report.sound_scenery_palette), (3, 1));
+    let l = layout_of(BlockKind::SoundScenery);
+    assert_eq!((l.offset, l.stride as usize), (0xd8, SOUND_PLACEMENT));
+    let pal = l.palette.as_ref().unwrap();
+    let (_, palette) = child(&out.root, pal.offset);
+    let creek = Object { group: "ssce".into(), path: CREEK.into() }.key("halo3\\");
+    assert_eq!(ref_at(&out, palette, 0, pal.stride as usize, 0), Some(creek));
+    let (n, placed) = child(&out.root, l.offset);
+    assert_eq!(n, 3);
+    let at = |k: usize, o: usize| f32::from_le_bytes(placed.bytes[k * SOUND_PLACEMENT + o..][..4].try_into().unwrap());
+    let word = |k: usize, o: usize| u16::from_le_bytes(placed.bytes[k * SOUND_PLACEMENT + o..][..2].try_into().unwrap());
+    let pi = std::f32::consts::PI;
+    // Each bound: the placement's override when above 0, else the ssce's.
+    assert_eq!([at(0, sound::DISTANCE), at(0, sound::DISTANCE + 4)], [6.0, 12.0]);
+    assert_eq!([at(1, sound::DISTANCE), at(1, sound::DISTANCE + 4)], [2.0, 20.0]);
+    assert_eq!([at(2, sound::DISTANCE), at(2, sound::DISTANCE + 4)], [2.0, 9.0]);
+    assert_eq!([at(0, sound::CONE), at(0, sound::CONE + 4)], [pi, pi]);
+    assert_eq!([at(1, sound::CONE), at(1, sound::CONE + 4)], [0.5, 1.0]);
+    assert_eq!((at(0, sound::OUTER_GAIN), at(1, sound::OUTER_GAIN)), (0.0, -6.0));
+    assert_eq!([word(0, sound::VOLUME_TYPE), word(1, sound::VOLUME_TYPE), word(2, sound::VOLUME_TYPE)], [0, 1, 0]);
+    assert_eq!(at(1, sound::HEIGHT), 3.0);
+    assert_eq!(placed.bytes[SOUND_PLACEMENT + placement::TYPE], object_type::SOUND_SCENERY);
+    assert_eq!(at(1, placement::POSITION), 4.0);
+    let lines = out.report.lines().join("\n");
+    assert!(lines.contains("placed without: volume type pill"), "{lines}");
+    assert_eq!(out.report.dropped(), 0, "{lines}");
 }

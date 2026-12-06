@@ -181,6 +181,7 @@ fn render_model() -> crate::model::RenderModel {
                 parts: vec![Part { material: 0, kind: 0, triangles: vec![[0, 1, 2]] }],
                 left_out: Vec::new(),
                 colours: Vec::new(),
+                water: Vec::new(),
             },
             node: 0,
         }],

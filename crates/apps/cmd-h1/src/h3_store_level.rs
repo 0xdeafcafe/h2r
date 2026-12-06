@@ -4,7 +4,7 @@
 //!
 //! | Input | From |
 //! |---|---|
-//! | the level's content: `base`, `[fog]` | `content/halo3/levels/<stem>.toml` ([`content_of`]) |
+//! | the level's content: `base`, `[fog]`, `[sky]`, `[clouds]` | `content/halo3/levels/<stem>.toml` ([`content_of`]) |
 //! | the item rows | `content/halo3/sandboxes/halo3.sandbox.yaml`, `content/core/sandboxes/halo2.sandbox.yaml`, `content/halo1/sandboxes/halo1.sandbox.yaml` ([`Rows`]) |
 //! | the base elements | the first start, netgame flag and netgame equipment entry of the base level's scenario in the store, `h2 tags extract` ([`read_bases`]) |
 //! | the collections each item names | the store's `itmc` and `vehc` under `multiplayer\` ([`Collections`]) |
@@ -60,6 +60,11 @@ pub struct LevelContent {
     /// The sky's fallback object-lighting colour (`sky +0x34`), `[sky]`
     /// `fallback_color`.
     pub sky_fallback: [f32; 3],
+    /// The level's volumetric cloud layer, `[clouds]`: a `sky-clouds`
+    /// document's fields (`frame_types::sky_clouds::SkyClouds`), a field
+    /// left out keeping its default; `None` without one (no clouds). Its
+    /// sun is the sky's ([`clouds_document`]).
+    pub clouds: Option<frame_types::sky_clouds::SkyClouds>,
 }
 
 /// The content of level `stem` from the checkout's `content` folder.
@@ -75,10 +80,11 @@ fn number(v: &toml::Value) -> Option<f32> {
 }
 
 /// Reads a level content file: `base`, `[fog]` (`color`, `density`,
-/// `start`, `opaque`) and `[sky]` (`fallback_color`), nothing else.
+/// `start`, `opaque`), `[sky]` (`fallback_color`) and an optional
+/// `[clouds]` (the fields of a `sky-clouds` document), nothing else.
 pub fn parse_content(text: &str) -> Result<LevelContent, String> {
     let t: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
-    if let Some(k) = t.keys().find(|k| !["base", "fog", "sky"].contains(&k.as_str())) {
+    if let Some(k) = t.keys().find(|k| !["base", "fog", "sky", "clouds"].contains(&k.as_str())) {
         return Err(format!("unknown key {k}"));
     }
     let base = t
@@ -145,7 +151,32 @@ pub fn parse_content(text: &str) -> Result<LevelContent, String> {
     if [r, g, b].iter().any(|c| !(0.0..=1.0).contains(c)) {
         return Err("[sky]: a fallback_color channel is not in [0, 1]".into());
     }
-    Ok(LevelContent { base, fog, sky_fallback: [r, g, b] })
+    let clouds = match t.get("clouds") {
+        None => None,
+        Some(v) => {
+            let c: frame_types::sky_clouds::SkyClouds = v.clone().try_into().map_err(|e: toml::de::Error| format!("[clouds]: {e}"))?;
+            c.check().map_err(|e| format!("[clouds]: {e}"))?;
+            Some(c)
+        }
+    };
+    Ok(LevelContent { base, fog, sky_fallback: [r, g, b], clouds })
+}
+
+/// The level's cloud layer as the store keeps it beside the entry
+/// (`h1store::CLOUDS_FILE`, docs/rewrites/native-render/post/clouds.md,
+/// "The content item"): `clouds` with its fallback sun (`sun_azimuth_deg`,
+/// `sun_elevation_deg`) set to `sky_sun`, the sun the level's sky names
+/// (docs/tools/h3/dynamic-lighting.md, "The sun"). The renderer lights the
+/// clouds by that sun itself whenever the level's bundle names it; the
+/// fallback holds the same direction for a game without one. `None` when
+/// the level has no `[clouds]`.
+pub fn clouds_document(clouds: Option<frame_types::sky_clouds::SkyClouds>, sky_sun: Option<[f32; 3]>) -> Option<String> {
+    let mut c = clouds?;
+    if let Some([x, y, z]) = sky_sun {
+        c.sun_azimuth_deg = y.atan2(x).to_degrees().rem_euclid(360.0);
+        c.sun_elevation_deg = z.clamp(-1.0, 1.0).asin().to_degrees();
+    }
+    Some(c.to_yaml())
 }
 
 /// The sandbox rows an import reads: Halo 3's (a Halo 3 tag's role), the
@@ -448,7 +479,7 @@ impl LevelStep {
         };
         let state = if self.entered { "entered" } else { "refused" };
         format!(
-            "level {state}: {} starts, {} netgame flags, {} items, {} starting equipment; {} scenery ({} objects), {} machines ({} objects), {} crates ({} objects), {} skies; {} objects or skies converted, {} not; {} object tags; {} Halo 3 items converted, {} not, {} not in the map; {} item tags; {} placements not placed, {} unmapped tag(s); {} placeholder shaders, {} native Halo 3 shaders",
+            "level {state}: {} starts, {} netgame flags, {} items, {} starting equipment; {} scenery ({} objects), {} machines ({} objects), {} crates ({} objects), {} sound scenery ({} ssce), {} skies; {} objects or skies converted, {} not; {} object tags; {} Halo 3 items converted, {} not, {} not in the map; {} item tags; {} placements not placed, {} unmapped tag(s); {} placeholder shaders, {} native Halo 3 shaders",
             r.starts,
             r.flag_count(),
             r.items,
@@ -459,6 +490,8 @@ impl LevelStep {
             r.machine_palette,
             r.crates,
             r.crate_palette,
+            r.sound_scenery,
+            r.sound_scenery_palette,
             r.skies,
             self.objects_converted,
             self.objects_failed,
@@ -489,6 +522,9 @@ pub struct LevelInputs<'a> {
     /// Halo 2's global material names, in order: what an object's
     /// collision materials map to.
     pub halo2_globals: &'a [String],
+    /// The sound keys the sounds step stored (`lsnd`, `snd!`, `snde`): a
+    /// sound scenery attaches only a looping sound it holds.
+    pub sounds: &'a BTreeSet<TagKey>,
 }
 
 fn note_variant(variants: &mut BTreeMap<TagKey, String>, k: &TagKey, out: &Outcome) {
@@ -580,6 +616,7 @@ fn convert_and_enter<R: Read + Seek>(
     // name more material keys.
     let mut objects = object_step(store, source, set, inputs, &src, content.sky_fallback, variants, step);
     character_step(store, source, set, inputs.halo2_globals, &mut objects, variants, step);
+    sound_scenery_step(store, source, set, inputs, &src, &mut objects, variants, step);
     // The Halo 3 items the halo3 sandbox swaps in, after the objects: they
     // share its written keys, and their render models name material keys.
     let item_losses = item_step(store, source, set, inputs, &rows, &mut objects, variants, step);
@@ -641,6 +678,9 @@ fn convert_and_enter<R: Read + Seek>(
     let skies = |o: &Object| {
         objects.skies.get(o).cloned().unwrap_or_else(|| Err("the object step did not reach it".into()))
     };
+    let sounds = |o: &Object| {
+        objects.sounds.get(o).cloned().unwrap_or_else(|| Err("the sound scenery step did not reach it".into()))
+    };
     let level = Level {
         key: key.clone(),
         bsps: &bsps,
@@ -649,6 +689,7 @@ fn convert_and_enter<R: Read + Seek>(
         items: &items,
         objects: &placed,
         skies: &skies,
+        sound_scenery: &sounds,
     };
     let c = scenario::convert(&src, &level).map_err(|e| e.to_string())?;
     let built = c.to_store().map_err(|e| e.to_string())?;
@@ -720,6 +761,19 @@ fn convert_and_enter<R: Read + Seek>(
     match store.add_level(entry) {
         Ok(()) => {
             step.entered = true;
+            // The level's cloud layer (`[clouds]`), lit by the sky's sun; a
+            // level with none removes a stale one. What does not read is
+            // named, as the Halo 1 import names its clouds; the level stands.
+            let sun = match content.clouds {
+                None => Ok(None),
+                Some(_) => h3convert::lighting::sky_sun(set, &scnr.root, 0).map_err(|e| e.to_string()).and_then(|s| s.map(|s| Some(s.direction))),
+            };
+            if let Err(why) = &sun {
+                eprintln!("{stem}: the clouds' sun: {why}; they keep the [clouds] azimuth and elevation");
+            }
+            if let Err(e) = store.put_level_clouds(&stem, clouds_document(content.clouds, sun.ok().flatten()).as_deref()) {
+                eprintln!("{stem}: the cloud layer not written: {e}");
+            }
             Ok(())
         }
         Err(StoreError::Errored { keys, .. }) => {
@@ -949,6 +1003,9 @@ pub struct Objects {
     pub placed: BTreeMap<Object, Result<TagKey, String>>,
     /// Per sky object: the Halo 2 `sky `, or why there is none.
     pub skies: BTreeMap<Object, Result<TagKey, String>>,
+    /// Per Halo 3 sound scenery placed: the Halo 2 `ssce` and the Halo 3
+    /// tag's distance and cone angle bounds, or why there is none.
+    pub sounds: BTreeMap<Object, Result<(TagKey, [[f32; 2]; 2]), String>>,
     /// The material keys the converted render models name.
     pub materials: BTreeSet<TagKey>,
     /// Every key put, with the bytes it was put as.
@@ -1026,6 +1083,53 @@ fn object_step<R: Read + Seek>(
         }
     }
     out
+}
+
+/// Converts every sound scenery a placement names
+/// ([`h3convert::sound_scenery`]): the Halo 2 `ssce` attaching the looping
+/// sound the sounds step stored, put like an object (its key joins
+/// [`Objects::written`], so its losses go under the scenario's `objects`
+/// key).
+#[allow(clippy::too_many_arguments)]
+fn sound_scenery_step<R: Read + Seek>(
+    store: &mut Store,
+    source: &Source,
+    set: &mut MapSet<R>,
+    inputs: &LevelInputs<'_>,
+    src: &scenario::Source,
+    out: &mut Objects,
+    variants: &mut BTreeMap<TagKey, String>,
+    step: &mut LevelStep,
+) {
+    let prefix = Game::Halo3.prefix();
+    let wanted: BTreeSet<Object> =
+        src.placements.iter().filter(|p| p.block == "sound_scenery").filter_map(|p| p.object.clone()).collect();
+    for o in wanted {
+        let result = h3map::FourCc::new(&o.group)
+            .and_then(|g| set.main.find_tag(&o.path, g))
+            .ok_or_else(|| format!("{}: not in the map", o.key(prefix)))
+            .and_then(|id| h3convert::sound_scenery::read(&mut set.main, id, prefix).map_err(|e| e.to_string()))
+            .and_then(|s| {
+                let c = h3convert::sound_scenery::convert(&s, prefix, &|k| inputs.sounds.contains(k))
+                    .map_err(|e| e.to_string())?;
+                let built = c.out.to_store().map_err(|e| format!("{}: {e}", c.out.key))?;
+                let bytes = tags::repo::format::encode(&built.tag);
+                if !out.written.contains_key(&c.out.key) {
+                    let put = store.put_built(source, CONVERTER, &built).map_err(|e| format!("{}: {e}", c.out.key))?;
+                    step.objects.add(&put);
+                    note_variant(variants, &c.out.key, &put);
+                    out.written.insert(c.out.key.clone(), bytes);
+                }
+                out.losses.extend(c.losses.into_iter().map(|why| (s.key.clone(), why)));
+                Ok((c.out.key, [s.distance, s.cone]))
+            });
+        if result.is_ok() {
+            step.objects_converted += 1;
+        } else {
+            step.objects_failed += 1;
+        }
+        out.sounds.insert(o, result);
+    }
 }
 
 /// The Spartan ([`h3convert::characters::convert_spartan`]: its `bipd`
@@ -1139,7 +1243,17 @@ pub fn halo3_shader<R: Read + Seek>(m: &mut h3map::H3Map<R>, k: &TagKey) -> Resu
     let prefix = Game::Halo3.prefix();
     let (base, chart) = Chart::split(&k.path).ok_or_else(|| format!("{k}: no chart in the key"))?;
     let path = base.strip_prefix(prefix).unwrap_or(base);
-    let id = sh::find(m, path).ok_or_else(|| format!("{k}: no rmsh, rmtr or rmhg {path} in the map"))?;
+    // A scenario decal's material: its decal system's render method
+    // (docs/tools/h3/decals.md).
+    if sh::find(m, path).is_none()
+        && let Some(id) = h3convert::decals::find(m, path)
+    {
+        let (stored, lost) = h3convert::decals::stored(m, id, chart).map_err(|why| format!("{k}: {why}"))?;
+        let root = Block::new(stored.shader.to_bytes());
+        let built = Built::new_in(Game::Halo3, k.clone(), &root, &[], None, &h1store::Refs::new(), None).map_err(|e| format!("{k}: {e}"))?;
+        return Ok((built, lost));
+    }
+    let id = sh::find(m, path).ok_or_else(|| format!("{k}: no rmsh, rmtr, rmhg or decs {path} in the map"))?;
     let family = sh::family_of(m, id).map_err(|why| format!("{k}: no native family ({why})"))?;
     let rm = sh::read(m, id).map_err(|e| format!("{k}: {e}"))?;
     let mut stored = sh::stored(family, &rm.picks, &rm.params, chart);

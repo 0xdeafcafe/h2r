@@ -313,26 +313,36 @@ fn boost_of(on: bool, gain: f32) -> f32 {
 /// The unit vector towards the sun of the world being drawn, noted by the
 /// sun's frame (`gpu::sun_frame`) and `None` for a world with no sun. The
 /// direction is the world's, not the eye's: each eye projects it.
-static SUN: std::sync::Mutex<Option<[f32; 3]>> = std::sync::Mutex::new(None);
+/// With it, whether the sun is one the level's sky names (a Halo 3
+/// level's, [`sky_sun`]).
+static SUN: std::sync::Mutex<Option<([f32; 3], bool)>> = std::sync::Mutex::new(None);
 
-/// Records the sun the frame drawing now has.
+/// Records the sun the frame drawing now has, not a sky's.
 pub fn note_sun(to_sun: Option<[f32; 3]>) {
-    *SUN.lock().unwrap_or_else(|e| e.into_inner()) = to_sun;
+    *SUN.lock().unwrap_or_else(|e| e.into_inner()) = to_sun.map(|d| (d, false));
 }
 
 /// Notes the sun of the world being drawn, whatever the Lighting row
 /// holds: the sky tag's direction `tag_to_sun` (`None` for a world with no
-/// sun bake) through the live override `live` (`sun_live::direction`).
-/// Returns what it noted.
-pub fn note_world_sun(tag_to_sun: Option<[f32; 3]>, live: impl FnOnce([f32; 3]) -> [f32; 3]) -> Option<[f32; 3]> {
+/// sun bake) through the live override `live` (`sun_live::direction`);
+/// `sky` when it is the sun the level's sky names (Halo 3's). Returns what
+/// it noted.
+pub fn note_world_sun(tag_to_sun: Option<[f32; 3]>, sky: bool, live: impl FnOnce([f32; 3]) -> [f32; 3]) -> Option<[f32; 3]> {
     let to_sun = tag_to_sun.map(live);
-    note_sun(to_sun);
+    *SUN.lock().unwrap_or_else(|e| e.into_inner()) = to_sun.map(|d| (d, sky));
     to_sun
 }
 
 /// The sun noted for the frame drawing now.
 pub fn sun() -> Option<[f32; 3]> {
-    *SUN.lock().unwrap_or_else(|e| e.into_inner())
+    SUN.lock().unwrap_or_else(|e| e.into_inner()).map(|(d, _)| d)
+}
+
+/// The sun noted for the frame drawing now when it is the one the level's
+/// sky names (a Halo 3 level's, docs/tools/h3/dynamic-lighting.md, "The
+/// sun"), which the clouds take under every Lighting value.
+pub fn sky_sun() -> Option<[f32; 3]> {
+    SUN.lock().unwrap_or_else(|e| e.into_inner()).and_then(|(d, sky)| sky.then_some(d))
 }
 
 /// Where the sun, a point at infinity towards `to_sun`, lies on a view whose
@@ -833,16 +843,22 @@ mod tests {
     #[test]
     fn a_worlds_sun_is_the_tags_through_the_live_override() {
         let tag = [1.0, 0.0, 0.0];
-        assert_eq!(note_world_sun(Some(tag), |t| t), Some(tag));
-        assert_eq!(note_world_sun(Some(tag), |_| [0.0, 0.0, 1.0]), Some([0.0, 0.0, 1.0]));
-        assert_eq!(note_world_sun(None, |_| unreachable!("no tag, no override")), None);
+        assert_eq!(note_world_sun(Some(tag), false, |t| t), Some(tag));
+        assert_eq!(note_world_sun(Some(tag), false, |_| [0.0, 0.0, 1.0]), Some([0.0, 0.0, 1.0]));
+        assert_eq!(note_world_sun(None, true, |_| unreachable!("no tag, no override")), None);
     }
 
+    /// One test, as the noted sun is the process's: the last noted wins, a
+    /// sky's sun reads as the sky's until a sun that is not one is noted.
     #[test]
     fn the_noted_sun_is_the_last_one_and_can_be_cleared() {
         note_sun(Some([0.0, 0.0, 1.0]));
         assert_eq!(sun(), Some([0.0, 0.0, 1.0]));
+        assert_eq!(sky_sun(), None, "a bake's sun is not the sky's");
+        let sky = [0.641, 0.299, 0.707];
+        note_world_sun(Some(sky), true, |t| t);
+        assert_eq!((sun(), sky_sun()), (Some(sky), Some(sky)));
         note_sun(None);
-        assert_eq!(sun(), None);
+        assert_eq!((sun(), sky_sun()), (None, None));
     }
 }

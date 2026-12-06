@@ -220,21 +220,30 @@ fn nearest_surfel(
 }
 
 /// What the bake needs to trace: the level, its sources and receivers,
-/// and where a point's cluster is (for probes; `None` takes every point).
+/// where a point's cluster is (for probes; `None` takes every point), and
+/// the device the rays are traced on (`None`: the CPU).
 pub struct Inputs<'a, 'w> {
     pub world: &'a World<'w>,
     pub sources: &'a Sources,
     pub receivers: Vec<Receiver>,
     pub cluster_of: Option<&'a (dyn Fn(V3) -> Option<u32> + Sync)>,
+    pub gpu: Option<(&'a wgpu::Device, &'a wgpu::Queue)>,
 }
 
+/// Traces the transport. On a device the rays go in batches through
+/// `gpu::Tracer`; a ray whose nearest hit is on a material whose cutout
+/// varies is traced again on the CPU, so both give the CPU's links but
+/// for a ray the device's float rounding parts at an edge.
 pub fn build(inputs: Inputs<'_, '_>) -> Result<Transport> {
     let Inputs {
         world,
         sources,
         receivers,
         cluster_of,
+        gpu,
     } = inputs;
+    let device = gpu.map(|(device, queue)| Device::new(world, device, queue));
+    let device = device.as_ref();
     ensure!(
         receivers.len() <= MAX_RECEIVERS,
         "{} receivers, over the cap of {MAX_RECEIVERS}",
@@ -255,27 +264,33 @@ pub fn build(inputs: Inputs<'_, '_>) -> Result<Transport> {
         cell,
         sky_dirs: &sky_dirs,
     };
-    let surfel_rows = par_map(surfels.len(), |i| {
-        let s = &surfels[i];
-        tracer.gather(
-            s.position,
-            Some(s.normal),
-            Some(s.normal),
-            s.cluster,
-            i as u32 ^ 0x5u32 << 28,
-        )
-    });
-    let receiver_rows = par_map(receivers.len(), |i| {
-        let r = &receivers[i];
-        tracer.gather(
-            r.position,
-            Some(r.normal),
-            Some(r.geometric),
-            r.cluster,
-            i as u32 ^ 0xau32 << 28,
-        )
-    });
-    let (probes, probe_rows) = probes(world, &tracer, cluster_of);
+    let surfel_points: Vec<Point> = surfels
+        .iter()
+        .enumerate()
+        .map(|(i, s)| Point {
+            p: s.position,
+            normal: Some(s.normal),
+            geometric: Some(s.normal),
+            cluster: s.cluster,
+            seed: i as u32 ^ 0x5u32 << 28,
+        })
+        .collect();
+    let surfel_rows = tracer.gather_all(&surfel_points, device);
+    drop(surfel_points);
+    let receiver_points: Vec<Point> = receivers
+        .iter()
+        .enumerate()
+        .map(|(i, r)| Point {
+            p: r.position,
+            normal: Some(r.normal),
+            geometric: Some(r.geometric),
+            cluster: r.cluster,
+            seed: i as u32 ^ 0xau32 << 28,
+        })
+        .collect();
+    let receiver_rows = tracer.gather_all(&receiver_points, device);
+    drop(receiver_points);
+    let (probes, probe_rows) = probes(world, &tracer, cluster_of, device);
     let mut back_by_origin = [0u64; 3];
     let mut lost_rays = 0;
     let mut origin = 0;
@@ -484,20 +499,76 @@ struct Tracer<'a, 'w> {
     sky_dirs: &'a [V3],
 }
 
+/// One point's rays, as [`Tracer::gather`] traces them: the lifted
+/// origin, the point's sky and the [`RAYS`] directions in order.
+struct Shot {
+    origin: V3,
+    sky: Option<u32>,
+    dirs: Vec<V3>,
+}
+
+/// A point the transport gathers at: its position, its shading and
+/// winding normals (none for a probe), its cluster and its ray seed.
+#[derive(Clone, Copy)]
+struct Point {
+    p: V3,
+    normal: Option<V3>,
+    geometric: Option<V3>,
+    cluster: u32,
+    seed: u32,
+}
+
+/// The transport's rays on the GPU (`gpu::Tracer`): every material whose
+/// cutout is the same everywhere is traced there, one that varies as solid,
+/// and a ray whose nearest hit is on such a material is traced again on
+/// the CPU with the cutout itself, so the answer is the CPU's.
+struct Device {
+    tracer: crate::gpu::Tracer,
+    /// Per material: its cutout depends on the point.
+    varies: Vec<bool>,
+}
+
+impl Device {
+    fn new(world: &World, device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        let materials = world
+            .tris
+            .iter()
+            .map(|t| t.material as usize + 1)
+            .max()
+            .unwrap_or(0)
+            .max(world.materials.len());
+        let kinds: Vec<Option<bool>> = (0..materials)
+            .map(|m| world.cutout.uniform(m as u32))
+            .collect();
+        let coverage: Vec<crate::mask::Coverage> = kinds
+            .iter()
+            .map(|k| match k {
+                Some(false) => crate::mask::Coverage::Empty,
+                Some(true) | None => crate::mask::Coverage::Solid,
+            })
+            .collect();
+        let masks = crate::mask::Masks::new(&coverage);
+        let scene = crate::flat::Scene::new(&world.tris, &world.bvh, &masks);
+        Self {
+            tracer: crate::gpu::Tracer::new(device, queue, &scene),
+            varies: kinds.iter().map(Option::is_none).collect(),
+        }
+    }
+}
+
 impl Tracer<'_, '_> {
     /// [`RAYS`] rays from `p`: cosine-weighted about `normal`, or uniform
     /// over the sphere with none (probes). `geometric` is the surface's
     /// winding normal: the origin lifts along it, and a ray that would go
     /// below its plane is mirrored above it.
-    fn gather(
-        &self,
-        p: V3,
-        normal: Option<V3>,
-        geometric: Option<V3>,
-        cluster: u32,
-        seed: u32,
-    ) -> Gathered {
-        let mut g = Gathered::default();
+    fn shoot(&self, at: &Point) -> Shot {
+        let Point {
+            p,
+            normal,
+            geometric,
+            cluster,
+            seed,
+        } = *at;
         let shift = [
             hash01(seed),
             hash01(seed.wrapping_mul(0x9e37_79b9) ^ 0x7f4a_7c15),
@@ -513,79 +584,140 @@ impl Tracer<'_, '_> {
             .get(cluster as usize)
             .copied()
             .flatten();
-        let first_sky = self.surfels.len() as u32;
-        for i in 0..RAYS {
-            let u = [
-                ((i as f32 + 0.5) / RAYS as f32 + shift[0]).fract(),
-                (radical(i) + shift[1]).fract(),
-            ];
-            let dir = match frame {
-                Some((t, b, n)) => {
-                    let r = u[0].sqrt();
-                    let (s, c) = (std::f32::consts::TAU * u[1]).sin_cos();
-                    let z = (1.0 - u[0]).max(0.0).sqrt();
-                    std::array::from_fn(|k| t[k] * r * c + b[k] * r * s + n[k] * z)
-                }
-                None => {
-                    let z = 1.0 - 2.0 * u[0];
-                    let r = (1.0 - z * z).max(0.0).sqrt();
-                    let (s, c) = (std::f32::consts::TAU * u[1]).sin_cos();
-                    [r * c, r * s, z]
-                }
-            };
-            let dir = match geometric {
-                Some(g) if dot(dir, g) < 0.0 => {
-                    let d = 2.0 * dot(dir, g);
-                    std::array::from_fn(|k| dir[k] - d * g[k])
-                }
-                _ => dir,
-            };
-            let bin = oct_bin(dir);
-            match self.world.closest(origin, dir, f32::INFINITY) {
-                None => {
-                    g.distance[bin].0 += SKY_DISTANCE;
-                    g.distance[bin].1 += 1;
-                    let Some(sky) = sky else {
-                        g.lost += 1;
-                        continue;
-                    };
-                    let b = (0..self.sky_dirs.len())
-                        .max_by(|&x, &y| {
-                            dot(dir, self.sky_dirs[x])
-                                .total_cmp(&dot(dir, self.sky_dirs[y]))
-                                .then(y.cmp(&x))
-                        })
-                        .unwrap();
-                    let e = g
-                        .senders
-                        .entry(first_sky + sky * SKY_BINS as u32 + b as u32)
-                        .or_insert((0, [0.; 3]));
-                    e.0 += 1;
-                    e.1 = add(e.1, dir);
-                }
-                Some(hit) => {
-                    g.distance[bin].0 += hit.t;
-                    g.distance[bin].1 += 1;
-                    if !hit.front {
-                        g.back += 1;
-                        continue;
+        let dirs = (0..RAYS)
+            .map(|i| {
+                let u = [
+                    ((i as f32 + 0.5) / RAYS as f32 + shift[0]).fract(),
+                    (radical(i) + shift[1]).fract(),
+                ];
+                let dir = match frame {
+                    Some((t, b, n)) => {
+                        let r = u[0].sqrt();
+                        let (s, c) = (std::f32::consts::TAU * u[1]).sin_cos();
+                        let z = (1.0 - u[0]).max(0.0).sqrt();
+                        std::array::from_fn(|k| t[k] * r * c + b[k] * r * s + n[k] * z)
                     }
-                    let tri = &self.world.tris[hit.tri as usize];
-                    let at = add(origin, scale(dir, hit.t));
-                    let n = tri.normal().unwrap_or([0., 0., 1.]);
-                    match nearest_surfel(self.surfels, self.index, Cell::of(tri.cluster, n, at, self.cell), at)
-                    {
-                        Some(s) => {
-                            let e = g.senders.entry(s).or_insert((0, [0.; 3]));
-                            e.0 += 1;
-                            e.1 = add(e.1, dir);
+                    None => {
+                        let z = 1.0 - 2.0 * u[0];
+                        let r = (1.0 - z * z).max(0.0).sqrt();
+                        let (s, c) = (std::f32::consts::TAU * u[1]).sin_cos();
+                        [r * c, r * s, z]
+                    }
+                };
+                match geometric {
+                    Some(g) if dot(dir, g) < 0.0 => {
+                        let d = 2.0 * dot(dir, g);
+                        std::array::from_fn(|k| dir[k] - d * g[k])
+                    }
+                    _ => dir,
+                }
+            })
+            .collect();
+        Shot { origin, sky, dirs }
+    }
+
+    /// The rays of `at` traced on the CPU, their hits merged by sender.
+    fn gather(&self, at: &Point) -> Gathered {
+        let shot = self.shoot(at);
+        let mut g = Gathered::default();
+        for &dir in &shot.dirs {
+            let hit = self.world.closest(shot.origin, dir, f32::INFINITY);
+            self.take(&mut g, &shot, dir, hit);
+        }
+        g
+    }
+
+    /// Every point's [`Gathered`], in order: on the CPU, or with `gpu` in
+    /// batches of [`crate::gpu::BATCH`] rays on the device.
+    fn gather_all(&self, points: &[Point], gpu: Option<&Device>) -> Vec<Gathered> {
+        let Some(gpu) = gpu else {
+            return par_map(points.len(), |i| self.gather(&points[i]));
+        };
+        let per_batch = (crate::gpu::BATCH / RAYS as usize).max(1);
+        let mut out = Vec::with_capacity(points.len());
+        for batch in points.chunks(per_batch) {
+            let shots = par_map(batch.len(), |i| self.shoot(&batch[i]));
+            let rays: Vec<crate::flat::Ray> = shots
+                .iter()
+                .flat_map(|s| {
+                    s.dirs
+                        .iter()
+                        .map(|&d| crate::flat::Ray::new(s.origin, d, f32::INFINITY))
+                })
+                .collect();
+            let records = gpu.tracer.trace(&rays);
+            out.extend(par_map(shots.len(), |i| {
+                let shot = &shots[i];
+                let records = &records[i * RAYS as usize..(i + 1) * RAYS as usize];
+                let mut g = Gathered::default();
+                for (&dir, rec) in shot.dirs.iter().zip(records) {
+                    let hit = match rec.hit() {
+                        Some(h)
+                            if gpu
+                                .varies
+                                .get(self.world.tris[h.tri as usize].material as usize)
+                                .copied()
+                                .unwrap_or(false) =>
+                        {
+                            self.world.closest(shot.origin, dir, f32::INFINITY)
                         }
-                        None => g.lost += 1,
+                        h => h,
+                    };
+                    self.take(&mut g, shot, dir, hit);
+                }
+                g
+            }));
+        }
+        out
+    }
+
+    /// One ray of `shot` along `dir` and its nearest hit, merged into `g`.
+    fn take(&self, g: &mut Gathered, shot: &Shot, dir: V3, hit: Option<crate::bvh::Hit>) {
+        let bin = oct_bin(dir);
+        match hit {
+            None => {
+                g.distance[bin].0 += SKY_DISTANCE;
+                g.distance[bin].1 += 1;
+                let Some(sky) = shot.sky else {
+                    g.lost += 1;
+                    return;
+                };
+                let b = (0..self.sky_dirs.len())
+                    .max_by(|&x, &y| {
+                        dot(dir, self.sky_dirs[x])
+                            .total_cmp(&dot(dir, self.sky_dirs[y]))
+                            .then(y.cmp(&x))
+                    })
+                    .unwrap();
+                let first_sky = self.surfels.len() as u32;
+                let e = g
+                    .senders
+                    .entry(first_sky + sky * SKY_BINS as u32 + b as u32)
+                    .or_insert((0, [0.; 3]));
+                e.0 += 1;
+                e.1 = add(e.1, dir);
+            }
+            Some(hit) => {
+                g.distance[bin].0 += hit.t;
+                g.distance[bin].1 += 1;
+                if !hit.front {
+                    g.back += 1;
+                    return;
+                }
+                let tri = &self.world.tris[hit.tri as usize];
+                let at = add(shot.origin, scale(dir, hit.t));
+                let n = tri.normal().unwrap_or([0., 0., 1.]);
+                match nearest_surfel(self.surfels, self.index, Cell::of(tri.cluster, n, at, self.cell), at)
+                {
+                    Some(s) => {
+                        let e = g.senders.entry(s).or_insert((0, [0.; 3]));
+                        e.0 += 1;
+                        e.1 = add(e.1, dir);
                     }
+                    None => g.lost += 1,
                 }
             }
         }
-        g
     }
 }
 
@@ -595,6 +727,7 @@ fn probes(
     world: &World,
     tracer: &Tracer,
     cluster_of: Option<&(dyn Fn(V3) -> Option<u32> + Sync)>,
+    device: Option<&Device>,
 ) -> (Vec<Probe>, Vec<Gathered>) {
     let clusters = world.tris.iter().map(|t| t.cluster + 1).max().unwrap_or(0) as usize;
     let mut bounds = vec![([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]); clusters];
@@ -638,9 +771,18 @@ fn probes(
         }
         spacing *= 1.26;
     };
-    let gathered = par_map(points.len(), |i| {
-        tracer.gather(points[i].0, None, None, points[i].1, i as u32 ^ 0xcu32 << 28)
-    });
+    let shots: Vec<Point> = points
+        .iter()
+        .enumerate()
+        .map(|(i, &(p, cluster))| Point {
+            p,
+            normal: None,
+            geometric: None,
+            cluster,
+            seed: i as u32 ^ 0xcu32 << 28,
+        })
+        .collect();
+    let gathered = tracer.gather_all(&shots, device);
     let mut probes = Vec::new();
     let mut rows = Vec::new();
     for ((p, cluster), g) in points.into_iter().zip(gathered) {
@@ -664,14 +806,13 @@ fn footprints(world: &World, sources: &Sources, surfels: &[Surfel]) -> Vec<Footp
         .enumerate()
         .map(|(l, light)| Footprint {
             light: l as u32,
-            entries: surfels
-                .iter()
-                .enumerate()
-                .filter_map(|(i, s)| {
-                    light_share(world, light, s.position, s.normal)
-                        .map(|v| (i as u32, v))
-                })
-                .collect(),
+            entries: par_map(surfels.len(), |i| {
+                let s = &surfels[i];
+                light_share(world, light, s.position, s.normal).map(|v| (i as u32, v))
+            })
+            .into_iter()
+            .flatten()
+            .collect(),
         })
         .collect()
 }
@@ -788,23 +929,48 @@ pub fn oct_decode(e: [i16; 2]) -> V3 {
     unit([x, y, z]).unwrap_or([0., 0., 1.])
 }
 
-/// `f(0..n)` over the machine's cores, in order.
+/// `f(0..n)` over the machine's cores, in order. The workers take small
+/// runs of indices from a shared counter, so a slow stretch (a dense part
+/// of the level) does not leave the other cores idle; each `f(i)` is the
+/// same call whichever worker makes it.
 pub fn par_map<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
-    let threads = std::thread::available_parallelism()
-        .map_or(1, |n| n.get())
-        .min(n.max(1));
-    if threads <= 1 || n < 64 {
+    if n < 64 {
         return (0..n).map(f).collect();
     }
-    let chunk = n.div_ceil(threads);
-    std::thread::scope(|s| {
-        let f = &f;
+    // About 16 runs a worker: small enough to balance, large enough that
+    // the counter is not contended.
+    let run = n.div_ceil(threads() * 16).max(1);
+    par_runs(n, run, f)
+}
+
+/// [`par_map`] for a few heavy calls: each index is a run of its own.
+pub fn par_each<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    par_runs(n, 1, f)
+}
+
+fn threads() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get())
+}
+
+fn par_runs<T: Send>(n: usize, run: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let threads = threads().min(n.div_ceil(run));
+    if threads <= 1 {
+        return (0..n).map(f).collect();
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut runs: Vec<(usize, Vec<T>)> = std::thread::scope(|s| {
+        let (f, next) = (&f, &next);
         let handles: Vec<_> = (0..threads)
-            .map(|t| {
+            .map(|_| {
                 s.spawn(move || {
-                    (t * chunk..((t + 1) * chunk).min(n))
-                        .map(f)
-                        .collect::<Vec<T>>()
+                    let mut mine = Vec::new();
+                    loop {
+                        let start = next.fetch_add(run, std::sync::atomic::Ordering::Relaxed);
+                        if start >= n {
+                            break mine;
+                        }
+                        mine.push((start, (start..(start + run).min(n)).map(f).collect::<Vec<T>>()));
+                    }
                 })
             })
             .collect();
@@ -812,7 +978,13 @@ pub fn par_map<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
             .into_iter()
             .flat_map(|h| h.join().expect("transport worker panicked"))
             .collect()
-    })
+    });
+    runs.sort_unstable_by_key(|r| r.0);
+    let mut out = Vec::with_capacity(n);
+    for (_, r) in runs {
+        out.extend(r);
+    }
+    out
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@
 //! | Retail (XEX) | Here |
 //! |---|---|
 //! | `0x82171968`: `shader_flags` bit 0 off, bit 1 the setting `custom_fog_setting_index` names, else the camera cluster's | [`selection`] |
+//! | `0x82165860`: the camera cluster's setting, the first when the cluster names -1 | [`camera_setting`] |
 //! | `0x8216c7d8`: the overridden sun's colour and direction | [`sun`] |
 //! | `0x8216ca48`: the constants | [`constants`] |
 
@@ -166,12 +167,42 @@ pub fn selection(shader_flags: i64, custom_index: i64) -> Selection {
     }
 }
 
+/// The setting a camera selection draws under (`0x82165860`): the camera's
+/// cluster's `atmosphere_index` into its BSP's `atmosphere_palette`, and a
+/// cluster at -1 takes the sky atmosphere's first setting. `palettes` is
+/// each structure BSP's palette length; with every one empty no cluster
+/// names an entry, so every view draws under setting 0 (Guardian's
+/// `forest_base`, Valhalla's `haze_level`). `Err` names why it varies.
+pub fn camera_setting(palettes: &[u32]) -> std::result::Result<i64, String> {
+    match palettes.iter().position(|&n| n > 0) {
+        None => Ok(0),
+        Some(b) => Err(format!(
+            "structure BSP {b} has an atmosphere palette of {}: the setting follows the camera's cluster, which a stored shader cannot",
+            palettes[b]
+        )),
+    }
+}
+
+/// `sbsp +0x84`: the `atmosphere_palette` block's count.
+const ATMOSPHERE_PALETTE: usize = 0x84;
+
+/// Each structure BSP's `atmosphere_palette` length.
+fn palettes<R: Read + Seek>(m: &mut H3Map<R>) -> Result<Vec<u32>> {
+    let sbsp = FourCc::new("sbsp").ok_or_else(|| invalid("fourcc"))?;
+    let mut out = Vec::new();
+    for id in m.tags_of_group(sbsp) {
+        let at = m.tag(id)?.vaddr;
+        let b = m.read_tag_addr(at, ATMOSPHERE_PALETTE + 4)?;
+        out.push(u32::from_be_bytes(b[ATMOSPHERE_PALETTE..ATMOSPHERE_PALETTE + 4].try_into().expect("four bytes")));
+    }
+    Ok(out)
+}
+
 /// The atmosphere render method `id` draws under, or `None` and why not
 /// (named when it is a loss rather than Halo 3's own "none"). A camera
-/// selection draws none: the camera's setting comes from its cluster's
-/// atmosphere palette entry, and the Halo 3 multiplayer maps converted
-/// leave every cluster's at -1 with an empty palette (Guardian, Valhalla),
-/// so Halo 3 draws none for them either.
+/// selection draws [`camera_setting`]'s: setting 0 on the Halo 3
+/// multiplayer maps converted, whose clusters all name -1 with empty
+/// palettes (Guardian's sky, `forest_base`).
 pub fn of<R: Read + Seek>(
     m: &mut H3Map<R>,
     id: TagId,
@@ -180,8 +211,12 @@ pub fn of<R: Read + Seek>(
     let flags = tag.root.int("shader_flags").unwrap_or(0);
     let index = tag.root.int("custom_fog_setting_index").unwrap_or(-1);
     let i = match selection(flags, index) {
-        Selection::Off | Selection::Camera => return Ok((None, None)),
+        Selection::Off => return Ok((None, None)),
         Selection::Custom(i) => i,
+        Selection::Camera => match camera_setting(&palettes(m)?) {
+            Ok(i) => i,
+            Err(why) => return Ok((None, Some(format!("its camera atmosphere: {why}")))),
+        },
     };
     let skya = FourCc::new("skya").ok_or_else(|| invalid("fourcc"))?;
     let all = m.tags_of_group(skya);
@@ -189,7 +224,7 @@ pub fn of<R: Read + Seek>(
         return Ok((
             None,
             Some(format!(
-                "its custom atmosphere setting {i}: the map has {} sky_atmosphere tags, not one",
+                "its atmosphere setting {i}: the map has {} sky_atmosphere tags, not one",
                 all.len()
             )),
         ));
@@ -310,5 +345,14 @@ mod tests {
         assert_eq!(selection(3, 1), Selection::Off);
         assert_eq!(selection(2, 1), Selection::Custom(1));
         assert_eq!(selection(0, 4), Selection::Camera);
+    }
+
+    /// A camera selection is setting 0 while no BSP has a palette entry (a
+    /// cluster at -1 takes the first setting); a palette makes it vary.
+    #[test]
+    fn the_camera_s_setting_is_the_first_while_no_cluster_names_one() {
+        assert_eq!(camera_setting(&[]), Ok(0));
+        assert_eq!(camera_setting(&[0, 0]), Ok(0));
+        assert!(camera_setting(&[0, 2]).unwrap_err().contains("BSP 1"));
     }
 }

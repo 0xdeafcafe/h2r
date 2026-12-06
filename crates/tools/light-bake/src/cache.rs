@@ -13,7 +13,7 @@ pub const MAGIC: &[u8; 4] = b"H2GI";
 pub const VERSION: u32 = 9;
 /// The oldest version whose trace this build reads. A version from here
 /// to [`VERSION`] whose fit alone differs keeps its transport and has its
-/// fit run again ([`read`] gives `None`), never the trace (minutes of CPU
+/// fit run again ([`read`] gives `None`), never the trace (the longest step
 /// and gigabytes of heap in the game's bake, `game::lightmap_queue`).
 /// Version 9 changed the trace: a cluster's sky, and so its sky senders
 /// and its rays' links, comes from the lighting selector (0x00130f60), as

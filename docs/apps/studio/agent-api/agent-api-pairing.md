@@ -503,7 +503,20 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   draws them.
 - **Renders.** `ui.render` draws on the CPU (no GPU needed); `view.snapshot`
   renders the open map offscreen through the viewport's own renderer
-  (wgpu, no window) and answers `NO_GPU` on a machine without an adapter.
+  (wgpu, no window) and answers `NO_GPU` on a machine without an adapter. It
+  answers `renderer` (the viewport's revision, `view::RENDERER`), `sha256` of
+  the PNG and the `camera` as resolved. `projection: "ortho"` draws a
+  measuring picture of the level alone (no labels or players):
+  `span` (required, world units across the width), `axis` (the direction
+  the camera looks along: `+x`, `-x`, `+y`, `-y`, or `top`, the default,
+  with image up toward +y), `clip {near, far}` (world units kept toward
+  and away from the plane through the camera target, each defaulting to
+  the span) and `scale_bar` (`true` for a round length under a quarter of
+  the span, or a length in world units: a white bar with a black edge, bottom
+  left). It adds `units_per_pixel` (span over width) and `scale_bar
+  {length, pixels}`. The camera target is the view's centre; the orbit's
+  yaw, pitch and distance are set by the axis. Ortho params with a
+  perspective projection are `INVALID_PARAMS`.
 - **Render stats.** `view.stats` (short form `render-stats`) says what the
   viewport draws for the open map, with no GPU: `lightmap_pages`, each
   BSP's `lighting` (`lightmapped`, `no lightmap`, `empty lightmap group`,

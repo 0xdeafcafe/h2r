@@ -1,12 +1,13 @@
 //! The light probe a Halo 3 object is lit by (docs/tools/h3/materials.md,
 //! "Object lighting"). Retail lights an object's parts with an SH probe of
 //! the object (`static_sh`, ten constants); the import does not carry
-//! retail's probe, so the stand-in is the level's SH lightmap where it lies
-//! under the object: a ray straight down (`-z`) from the probe's point
-//! onto the BSP's Halo 3 parts that have a chart (a bundle page, or the
-//! stream atlas of an instance lit per vertex), the bundle's texel there,
+//! retail's probe, so the probe is the level's SH lightmap where retail's
+//! first ray meets it ([`Probes::at_sphere`]): a segment straight down
+//! (`-z`) from the object's sphere, as `0x8215cee8` casts it, onto the
+//! BSP's Halo 3 parts that have a chart (a bundle page, or the stream
+//! atlas of an instance lit per vertex), the bundle's texel there,
 //! bilinear on a page and barycentric over a triangle's vertex texels.
-//! Where nothing lies under the point, the mean of the bundle's lit texels
+//! Where the segment meets nothing, the mean of the bundle's lit texels
 //! (`world::mean_texel`). With no bundle, white light from every side.
 //!
 //! A probe is the bundle texel's four layers as the family's evaluator
@@ -45,9 +46,15 @@ struct Tri {
 const GRID: usize = 256;
 /// The smallest cell, world units.
 const MIN_CELL: f32 = 0.5;
-/// How far above the probe's point a surface still counts as under it:
-/// the point sits on the floor it stands on.
+/// The least height over the sphere's centre retail's first ray starts at
+/// (`max(R, 0.05)`, the constant at default.xex 0x82022838): a point
+/// with no radius still reads the floor it stands on.
 const ABOVE: f32 = 0.05;
+/// The least radius the ray's length is made of (`max(R, 0.4)`, 0x82022db8).
+const REACH_RADIUS: f32 = 0.4;
+/// The ray's length over that radius (10.0, 0x82022850): the segment runs
+/// from `centre + max(R, 0.05) z` to `10 max(R, 0.4)` below that.
+const REACH: f32 = 10.0;
 /// The probes kept by point before the cache starts again.
 const CACHE: usize = 8192;
 /// The cache's grid: points this close share a probe.
@@ -67,7 +74,7 @@ pub struct Probes {
     /// The stream atlas: width, height, texels.
     atlas: Option<(u32, u32, ShLevel)>,
     mean: Probe,
-    cache: Mutex<HashMap<[i32; 3], Probe>>,
+    cache: Mutex<HashMap<[i32; 4], Probe>>,
 }
 
 /// White light from every side: `L00` alone (`world::mean_texel` with no
@@ -171,18 +178,35 @@ impl Probes {
         self.tris.len()
     }
 
-    /// The probe at `point`: the lighting of the highest surface under it
-    /// (at most [`ABOVE`] over it), else the bundle's mean.
+    /// The probe at `point`, an object with no radius ([`Probes::at_sphere`]).
     pub fn at(&self, point: [f32; 3]) -> Probe {
-        if !point.iter().all(|v| v.is_finite()) {
+        self.at_sphere(point, 0.0)
+    }
+
+    /// The probe of an object whose sphere is `centre`, `radius`: retail's
+    /// first ray (default.xex 0x8215cee8, every object type's): from
+    /// `max(R, 0.05)` over the centre ([`ABOVE`]) straight down
+    /// `10 max(R, 0.4)` ([`REACH`]), the lighting where it first meets a
+    /// chart, else the bundle's mean. Retail's further rays (along a
+    /// biped's or scenery's own down), its rays onto objects and its
+    /// blend over time are not taken
+    /// (docs/tools/h3/dynamic-lighting.md, "Object probes").
+    pub fn at_sphere(&self, centre: [f32; 3], radius: f32) -> Probe {
+        if !centre.iter().all(|v| v.is_finite()) {
             return self.mean;
         }
-        let key = point.map(|v| (v / QUANTUM).round() as i32);
+        let radius = if radius.is_finite() { radius.max(0.0) } else { 0.0 };
+        let mut key = [0; 4];
+        for (k, v) in key.iter_mut().zip(centre.iter().chain([&radius])) {
+            *k = (v / QUANTUM).round() as i32;
+        }
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(p) = cache.get(&key) {
             return *p;
         }
-        let probe = self.under(point).unwrap_or(self.mean);
+        let top = radius.max(ABOVE);
+        let length = REACH * radius.max(REACH_RADIUS);
+        let probe = self.under([centre[0], centre[1], centre[2] + top], length).unwrap_or(self.mean);
         if cache.len() >= CACHE {
             cache.clear();
         }
@@ -190,8 +214,9 @@ impl Probes {
         probe
     }
 
-    /// The lighting of the highest surface under `point`, `None` for none.
-    fn under(&self, point: [f32; 3]) -> Option<Probe> {
+    /// The lighting of the highest surface at most `length` under `point`,
+    /// `None` for none.
+    fn under(&self, point: [f32; 3], length: f32) -> Option<Probe> {
         if self.size[0] == 0 {
             return None;
         }
@@ -204,7 +229,7 @@ impl Probes {
         for &n in cell {
             let t = &self.tris[n as usize];
             let Some((z, w)) = drop_onto(t, point) else { continue };
-            if z > point[2] + ABOVE {
+            if z > point[2] || z < point[2] - length {
                 continue;
             }
             if best.is_none_or(|(bz, _, _)| z > bz) {
@@ -323,6 +348,22 @@ mod tests {
         near(2.5, 3.0);
         // Standing on the upper floor counts as over it.
         near(2.0 - ABOVE / 2.0, 3.0);
+    }
+
+    /// Retail's first ray (default.xex 0x8215cee8): from `max(R, 0.05)`
+    /// over the centre, `10 max(R, 0.4)` long.
+    #[test]
+    fn a_probe_reads_along_retails_segment() {
+        let p = two_floors();
+        let at = |z: f32, r: f32| p.at_sphere([0.2, 0.3, z], r)[0][0];
+        // No radius: 4 units long from 0.05 over the centre.
+        assert!((at(5.0, 0.0) - 3.0).abs() < 1e-5);
+        assert_eq!(at(7.0, 0.0), 0.5, "the upper floor is past the segment's end");
+        // A radius of 0.6 starts 0.6 up and reaches 6 down.
+        assert!((at(7.0, 0.6) - 3.0).abs() < 1e-5);
+        // A wide object's segment starts over the floor its centre is under.
+        assert!((at(1.5, 0.0) - 1.0).abs() < 1e-5);
+        assert!((at(1.5, 0.6) - 3.0).abs() < 1e-5);
     }
 
     #[test]

@@ -37,6 +37,8 @@
 //! - [`hud`]: a `chdt` HUD as Halo 2 `nhdt` widgets (docs/tools/h3/hud.md).
 //! - [`scenario`]: a multiplayer scenario's BSPs, starts, netgame flags and
 //!   items as a Halo 2 `scnr` (docs/tools/h3/scenario.md).
+//! - [`decals`]: the scenario's decals projected onto the structure's
+//!   triangles, drawn by the decal family (docs/tools/h3/decals.md).
 //!
 //! No game data is in this crate or its tests: the unit tests build invented
 //! buffers and BSPs, and the disc tests (the disc tier) read `$H3_ISO`.
@@ -48,6 +50,7 @@ pub mod characters;
 pub mod arsenal;
 pub mod atmosphere;
 pub mod collision;
+pub mod decals;
 pub mod geometry;
 pub mod hud;
 pub mod lighting;
@@ -57,10 +60,12 @@ pub mod objects;
 pub mod readback;
 pub mod scenario;
 pub mod shader;
+pub mod sound_scenery;
 pub mod structure;
 pub mod textures;
 pub mod vehicles;
 pub mod visibility;
+pub mod water;
 
 #[cfg(test)]
 mod animation_tests;

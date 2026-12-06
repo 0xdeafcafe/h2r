@@ -1,0 +1,19 @@
+# Cyberdyne's (The Pit's) level content for Halo 2's engine, read by
+# `h2 import halo3` (docs/tools/h3/scenario.md). Every value here is authored
+# for the level, not read from the Halo 3 map.
+
+# The retail Halo 2 multiplayer level whose first starting location, netgame
+# flag and netgame equipment entry each converted one is written on.
+base = "beavercreek"
+
+# Halo 2 fog, authored: a training facility under a clear sky, mostly
+# indoors and short sightlines; a faint haze that only shows far out.
+[fog]
+color = [0.70, 0.72, 0.74]
+density = 0.15
+start = 80.0
+opaque = 500.0
+
+# The sky's fallback colour (`sky +0x34`), authored: pale daylight.
+[sky]
+fallback_color = [0.66, 0.70, 0.74]

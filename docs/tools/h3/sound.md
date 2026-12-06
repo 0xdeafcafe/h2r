@@ -1,10 +1,10 @@
 # Halo 3 ambient sound in the Halo 2 engine
 
-Status: Partly built (slice 9 of [import.md](import.md)). Guardian's acoustics palette converts (two background loops, their sounds, two sound environments) and each cluster names its entry. Not yet heard in game.
-Code: `crates/tools/h3map/src/sound.rs` (`snd!` through `ugh!`), `crates/tools/h3-assets/src/sounds.rs` (decode, encode, store), `crates/tools/h3convert/src/acoustics.rs` (palettes, clusters), `sounds()` in `crates/apps/cmd-h1/src/h3_store_import.rs`. Tests: `h3map/src/sound_tests.rs`, `h3-assets/src/sounds_tests.rs`, `h3convert/src/{acoustics_tests,scenario_tests}.rs`.
-Switch: none. Evidence and Guardian's sound survey: [notes/2026-12-05-sound-evidence.md](notes/2026-12-05-sound-evidence.md).
+Status: Partly built (slice 9 of [import.md](import.md)). The acoustics palette (background loops, inside cluster loops, sound environments) and every sound scenery (Valhalla's 77) convert and are placed. Not yet heard in game.
+Code: `crates/tools/h3map/src/sound.rs` (`snd!` through `ugh!`), `crates/tools/h3-assets/src/sounds.rs` (decode, encode, store), `crates/tools/h3convert/src/acoustics.rs` (palettes, clusters), `crates/tools/h3convert/src/sound_scenery.rs` (`ssce`), `sound_placement` in `crates/tools/h3convert/src/scenario.rs`, `sounds()` in `crates/apps/cmd-h1/src/h3_store_import.rs`, `sound_scenery_step` in `crates/apps/cmd-h1/src/h3_store_level.rs`. Tests: `h3map/src/sound_tests.rs`, `h3-assets/src/sounds_tests.rs`, `h3convert/src/{acoustics_tests,sound_scenery_tests,scenario_tests}.rs`.
+Switch: none. Evidence: [notes/2026-12-05-sound-evidence.md](notes/2026-12-05-sound-evidence.md) (Guardian's sounds), [notes/2026-12-06-sound-scenery-evidence.md](notes/2026-12-06-sound-scenery-evidence.md) (sound scenery, Halo 2's cluster ambience).
 
-`h2 import halo3` converts the background sounds and environments a level's acoustics palette names, and every sound they name, into Halo 2 tags under `halo3\`. Each XMA2 is decoded by `xma::decode` ([xma.md](../../formats/xma/xma.md); the LGPL code stays in `crates/formats/xma`) and stored as Xbox ADPCM as the Halo 1 import stores sounds. Each cluster names the entry Halo 3 gives it, so the indoor and outdoor ambience changes where Halo 3's does.
+`h2 import halo3` converts the background and inside cluster sounds and environments a level's acoustics palette names, the looping sound each sound scenery attaches, and every sound they name, into Halo 2 tags under `halo3\`. The audio is Halo 3's: its samples, permutations, track gains and distances; Halo 2's system only decides when it plays. Each XMA2 is decoded by `xma::decode` ([xma.md](../../formats/xma/xma.md); the LGPL code stays in `crates/formats/xma`) and stored as Xbox ADPCM as the Halo 1 import stores sounds. Each cluster names the entry Halo 3 gives it, so the indoor and outdoor ambience changes where Halo 3's does.
 
 ```mermaid
 flowchart LR
@@ -54,25 +54,47 @@ A track sound that does not convert is left null; a detail whose sound does not 
 
 A loop sound is whole permutations with no loop points; which follows which is the engine's choice. Guardian's loops carry flag bit 0 and each permutation is a whole number of 64-frame blocks, so ADPCM takes no padding and the seam is the permutation's own end (the disc test checks none pads).
 
-## Clusters
+## Sound scenery
+
+A Halo 3 `ssce` (`0x108`: `scen`'s object header, then `distance_bounds` `+0xf8` and `cone_angle_bounds` `+0x100`) has no model and one attachment, the `lsnd` of its own path. It becomes a Halo 2 `ssce` that attaches the converted `lsnd`; each placement becomes a Halo 2 sound scenery placement (`scnr +0xd8`, `0x50`).
 
 | Halo 2 | From |
 |---|---|
-| background element (`0x64`): name, `lsnd` `+0x20`, cutoff `+0x44`, scale flags `+0x48`, interior, portal, exterior scale `+0x4c`..`+0x54`, interpolation speed `+0x58` | entry name, `background_sound`, `cutoff_distance_3c`, `scale_flags` bits 0-3, the scales, 1 / `interpolation_time` |
+| `ssce`: object type 10, bounding sphere, null model | the same |
+| `ssce +0x94` attachment: `lsnd`, marker, change colour -1, no scales | each `lsnd` attachment (a scale function is named: Halo 2's sound scenery has none, and a loop scaled by a missing function is off) |
+| `ssce +0xbc`, `+0xc4` distance and cone bounds | the same (Halo 2 reads neither at run time) |
+| placement `+0x00`..`+0x33` | the object head, as scenery's |
+| placement `+0x34` volume type, `+0x38` height | sphere and vertical cylinder the same; a pill as a sphere, named |
+| placement `+0x3c`, `+0x40` min, max distance | per bound, the placement's override when above 0, else the `ssce`'s |
+| placement `+0x44`, `+0x48` inner, outer cone angle | the same rule |
+| placement `+0x4c` outer cone gain (dB) | the override |
+
+Halo 3 takes each distance bound from the placement's override when above 0, else from the `ssce` (E `0x8231e8c0`). Halo 2 takes it from the placement when above 0, else from the looping sound and its sounds (E `0x0018cbc0`, `0x0021a250`, `0x00124fc0`). So the placement holds the bound Halo 3 plays at, whichever one Halo 3 took it from, and Halo 2 plays the loop at Halo 3's distances.
+
+A Halo 2 cylinder is silent below its base and above its top (E `0x00127e20`); a Halo 3 pill is placed as a sphere, which is never silent. A placement's scale stretches Halo 3's reach (radius = scale × max); Halo 2's does not, and a scale other than 1 is named.
+
+## Clusters
+
+Halo 2 plays the active structure's palettes and cluster indices (E `0x0018d730`, `0x0018dc90`); the scenario's copies mirror them as retail's do and are not read.
+
+| Halo 2 | From |
+|---|---|
+| background element (`0x64`): name, `lsnd` `+0x20`, inside cluster `lsnd` `+0x28`, cutoff `+0x44`, scale flags `+0x48`, interior, portal, exterior scale `+0x4c`..`+0x54`, fade time `+0x58` | entry name, `background_sound`, `inside_cluster_sound`, `cutoff_distance_3c`, `scale_flags` bits 0-3, the scales, `interpolation_time` (at least `1e-4`: Halo 2 takes less as 2 s) |
 | environment element (`0x48`): name, `snde` `+0x20`, cutoff `+0x28`, interpolation speed `+0x2c` | entry name, `sound_environment`, `cutoff_distance`, `interpolation_speed` |
 | `sbsp +0xd4`, `+0xdc` | the palettes (`acoustics::put_structure_palettes`) |
 | `scnr +0x250`, `+0x258` | the first BSP's palettes; a second BSP with another palette is an error (Halo 2 has one per scenario) |
 | cluster `+0x72`, `+0x74` | the entry's background and environment element (-1 none) |
 | scenario cluster data `+0x08`, `+0x10` | same, first `i16` of 4 bytes a cluster |
 
-The engine plays the listener's cluster's background sound and environment (`h1convert::structure::Sound`). Guardian has two entries over 26 clusters (outdoor 11, inside 15); the entries, their loops and Guardian's sounds are in the evidence note.
+The engine plays the listener's cluster's background sound and environment (`h1convert::structure::Sound`). A neighbouring cluster's background counts while the listener is within its cutoff of the portal, weighted `3t² − 2t³` (E `0x0018d730`). The inside cluster sound plays as a loop of its own, at 0 dB, while the listener stands in a cluster of the entry (E `0x0018ae80`); an entry with only an inside sound gets a background element with a null background, so it still plays. Guardian has two entries over 26 clusters (outdoor 11, inside 15); the entries, their loops and Guardian's sounds are in the evidence note.
 
 ## Rules and limits
 
 - More than 64 palette entries, a cluster naming a missing entry, a codec other than XMA2, 5.1 sound and an unknown class are named errors.
 - A background sound or environment that does not store is left out and its clusters name none, so the level still enters (`Acoustics::keeping`).
-- What a sound loses (mix-down, resample, detail flag bit 4, an inside cluster sound) is printed by the import, not recorded: an error would refuse the level.
-- Only sounds the acoustics palettes reach convert; the map's other 2,000-odd do not.
+- What a sound loses (mix-down, resample, detail flag bit 4) is printed by the import, not recorded: an error would refuse the level. What a sound scenery or its placement loses is recorded under the scenario's `objects` key.
+- A sound scenery whose looping sound did not store is not converted, and its placements are named, not placed.
+- Only sounds the acoustics palettes and the sound scenery reach convert; the map's other 2,000-odd do not.
 
 ## Evidence
 
@@ -82,9 +104,11 @@ The engine plays the listener's cluster's background sound and environment (`h1c
 
 Rolled up in [import.md](import.md), "What's left".
 
-- Heard in game: the loop seam and the indoor change.
+- Heard in game: the loop seam, the indoor change, the sound scenery.
+- How Halo 3 itself attenuates a sound scenery's loop between the bounds, and its cone (Halo 3's are π, π on Valhalla's tags): the bounds and the override rule are E, the curve is Halo 2's.
+- How Halo 3 plays its inside cluster sound (Halo 2: a flat 0 dB loop in the entry's clusters).
 - Where XMA playback starts ([xma.md](../../formats/xma/xma.md), "Not verified").
-- That Halo 2's background interpolation speed is the inverse of Halo 3's interpolation time.
+- That Halo 3's interpolation time fades as Halo 2's fade time does (both seconds).
 - The four-channel detail mix-down against Halo 3's quad playback.
 
 ## Related

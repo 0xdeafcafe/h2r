@@ -179,6 +179,11 @@ impl Blockout {
         self.open.as_ref().map(|o| o.map.as_str())
     }
 
+    /// The document's file, `sources/<map>/blockout.yaml`.
+    pub fn path(&self) -> Option<&std::path::Path> {
+        self.open.as_ref().map(|o| o.path.as_path())
+    }
+
     /// Whether Undo and Redo are this mode's.
     pub fn takes_undo(&self) -> bool {
         self.on && self.open.is_some()

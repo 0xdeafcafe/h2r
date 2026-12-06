@@ -1,0 +1,21 @@
+[package]
+name = "reference-kit"
+description = "The visual bible's reference cards: the card schema, its checks, the index revision, and a card joined with this machine's measures (docs/apps/studio/visual-bible.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/visual-bible.md"]
+status = "in progress"
+
+# No crate of the workspace: plain data. Resolving a tag or a material id
+# is the caller's (`check::Resolver`), so the kit runs with no disc.
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

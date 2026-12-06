@@ -12,6 +12,11 @@ pub(super) fn material_map(layer: u8) -> Vec<u8> {
     fixture::fixture_with_shader_colour(layer)
 }
 
+/// The invented material map open, as the swatch tests use it.
+pub(super) fn open_for(t: &Temp) -> (Api, App) {
+    open(t, fixture::LAYERED_LAYER)
+}
+
 fn open(t: &Temp, layer: u8) -> (Api, App) {
     let mut app = app(t);
     let mut api = Api::new();

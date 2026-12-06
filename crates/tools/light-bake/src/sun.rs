@@ -113,36 +113,47 @@ fn texel_rays(
 /// uncovered texel is 0. Panics if `params.direction` is zero or
 /// `params.rays` is 0.
 pub fn visibility(tracer: &Tracer, mesh: &Mesh, page: &Page, params: &SunParams) -> Vec<f32> {
+    visibility_pages(tracer, mesh, &[page], params)
+        .pop()
+        .expect("one page in, one out")
+}
+
+/// [`visibility`] of several pages, their rays traced together in batches
+/// of up to [`BATCH`]: each texel's rays and answer are the ones it has
+/// alone.
+pub fn visibility_pages(tracer: &Tracer, mesh: &Mesh, pages: &[&Page], params: &SunParams) -> Vec<Vec<f32>> {
     assert!(params.rays > 0, "a texel traces at least one ray");
     let d = unit(params.direction).expect("a sun direction");
     let basis = frame(d);
-    let mut open = vec![0u32; page.texels.len()];
+    let mut open: Vec<Vec<u32>> = pages.iter().map(|p| vec![0u32; p.texels.len()]).collect();
     let mut rays: Vec<Ray> = Vec::new();
-    let mut owner: Vec<u32> = Vec::new();
-    let flush = |rays: &mut Vec<Ray>, owner: &mut Vec<u32>, open: &mut [u32]| {
-        for (rec, &o) in tracer.trace(rays).iter().zip(owner.iter()) {
-            open[o as usize] += rec.hit().is_none() as u32;
+    let mut owner: Vec<(u32, u32)> = Vec::new();
+    let flush = |rays: &mut Vec<Ray>, owner: &mut Vec<(u32, u32)>, open: &mut [Vec<u32>]| {
+        for (rec, &(k, o)) in tracer.trace(rays).iter().zip(owner.iter()) {
+            open[k as usize][o as usize] += rec.hit().is_none() as u32;
         }
         rays.clear();
         owner.clear();
     };
-    for y in 0..page.size[1] {
-        for x in 0..page.size[0] {
-            let at = (y * page.size[0] + x) as usize;
-            if !page.texels[at].covered() {
-                continue;
+    for (k, page) in pages.iter().enumerate() {
+        for y in 0..page.size[1] {
+            for x in 0..page.size[0] {
+                let at = (y * page.size[0] + x) as usize;
+                if !page.texels[at].covered() {
+                    continue;
+                }
+                if rays.len() + params.rays as usize > BATCH {
+                    flush(&mut rays, &mut owner, &mut open);
+                }
+                let before = rays.len();
+                texel_rays(mesh, page, x, y, d, basis, params, &mut rays);
+                owner.resize(owner.len() + rays.len() - before, (k as u32, at as u32));
             }
-            if rays.len() + params.rays as usize > BATCH {
-                flush(&mut rays, &mut owner, &mut open);
-            }
-            let before = rays.len();
-            texel_rays(mesh, page, x, y, d, basis, params, &mut rays);
-            owner.resize(owner.len() + rays.len() - before, at as u32);
         }
     }
     flush(&mut rays, &mut owner, &mut open);
-    open.iter()
-        .map(|&o| o as f32 / params.rays as f32)
+    open.into_iter()
+        .map(|o| o.iter().map(|&o| o as f32 / params.rays as f32).collect())
         .collect()
 }
 
