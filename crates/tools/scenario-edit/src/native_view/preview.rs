@@ -161,7 +161,7 @@ pub fn object<R: Read + Seek>(
             })
         })
         .collect();
-    let built = model_load::variant_model(&geo, &variant).map_err(|e| e.to_string())?;
+    let built = model_load::variant_model_any(&geo, &variant).map_err(|e| e.to_string())?;
     let mut piece = finish(map, files, definition, mode, built.model, &geo)?;
     piece.picked = picked;
     Ok(piece)
@@ -175,7 +175,7 @@ pub fn render_model<R: Read + Seek>(
     mode: TagId,
 ) -> Result<Piece, String> {
     let geo = RenderModelGeometry::read(map, mode, &mut Files(files)).map_err(|e| e.to_string())?;
-    let built = model_load::variant_model(&geo, &[]).map_err(|e| e.to_string())?;
+    let built = model_load::variant_model_any(&geo, &[]).map_err(|e| e.to_string())?;
     finish(map, files, mode, mode, built.model, &geo)
 }
 

@@ -276,7 +276,7 @@ fn picker(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) 
         Clip::Retail(index) => info.animations.get(index).map(|row| row.name.as_str()),
         Clip::Draft(id) => app.anim_doc(id).ok().map(AnimDoc::name),
     };
-    let combo_w = (ui.content_region_avail()[0] - LABEL_COL).max(80.0);
+    let combo_w = (ui.content_region_avail()[0] - LABEL_COL).max(96.0);
     labelled(ui, "Clip");
     if let Some(_combo) = crate::theme::combo(ui, "##anim-clip", title.unwrap_or("Choose a clip"), combo_w) {
         for row in &info.animations {
@@ -329,7 +329,7 @@ fn picker(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) 
         }
     }
     labelled(ui, "Name");
-    ui.set_next_item_width(-1.0);
+    ui.set_next_item_width(combo_w);
     ui.input_text("##anim-draft", &mut st.name).build();
     labelled(ui, "Length");
     let mut frames = i64::from(st.new_frames);
