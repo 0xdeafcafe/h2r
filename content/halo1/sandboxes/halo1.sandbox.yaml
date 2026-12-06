@@ -71,6 +71,8 @@ roles:
   equipment.instant.cover:   none
   equipment.grav.lift:       none
   equipment.flare:           none
+  equipment.jammer:          none
+  equipment.regenerator:     none
   # Halo 3's Elephant, a mobile base: nothing like it here.
   vehicle.elephant:          none
 characters:
@@ -105,6 +107,7 @@ aliases:
   vehicle.warthog.troop:     vehicle.warthog
   vehicle.turret.machinegun: vehicle.turret.shade
   vehicle.turret.plasma:     vehicle.turret.shade
+  vehicle.turret.defender:   vehicle.turret.shade
   vehicle.prowler:           vehicle.ghost
   vehicle.chopper:           vehicle.ghost
   vehicle.hornet:            vehicle.banshee

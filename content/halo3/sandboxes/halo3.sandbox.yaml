@@ -90,6 +90,11 @@ roles:
   equipment.instant.cover:   { group: eqip, path: 'halo3\objects\equipment\instantcover_equipment\instantcover_equipment' }
   equipment.grav.lift:       { group: eqip, path: 'halo3\objects\equipment\gravlift_equipment\gravlift_equipment' }
   equipment.flare:           { group: eqip, path: 'halo3\objects\equipment\superflare_equipment\superflare_equipment' }
+  # The radar jammer (Narrows, Last Resort) and the regenerator (Cyberdyne,
+  # Sandtrap, Valhalla, Isolation): deployable equipment like the rest, no
+  # Halo 2 kind to convert over, so not converted and `none` under halo2 and halo1.
+  equipment.jammer:          { group: eqip, path: 'halo3\objects\equipment\jammer_equipment\jammer_equipment' }
+  equipment.regenerator:     { group: eqip, path: 'halo3\objects\equipment\regenerator_equipment\regenerator_equipment' }
   # Roles Halo 2 and Halo 1 have and Halo 3 has no item for: dropped.
   equipment.ammo.smg:        none
   equipment.health:          none
@@ -118,6 +123,11 @@ roles:
   vehicle.prowler:           { group: vehi, path: 'halo3\objects\vehicles\mauler\mauler' }
   vehicle.turret.plasma:     { group: vehi, path: 'halo3\objects\weapons\turret\plasma_cannon\plasma_cannon' }
   vehicle.elephant:          { group: vehi, path: 'halo3\objects\levels\multi\shrine\behemoth\behemoth' }
+  # Snowbound's Covenant defender turret (`cov_defender`, a turret type
+  # block) over Halo 2's Covenant turret, as the plasma cannon; its automated
+  # fire is the map's turret AI, which is not converted, so it is a manned
+  # turret. Halo 2 and Halo 1 send it to the Shade.
+  vehicle.turret.defender:   { group: vehi, path: 'halo3\objects\levels\multi\snowbound\cov_defender\cov_defender' }
   # The Chopper over the warthog (Halo 2's jeep) and the Hornet over the
   # Pelican (the dropship type), each with the vehi engine extension for
   # what Halo 2's type has no field for (docs/tools/h3/vehicles.md).
