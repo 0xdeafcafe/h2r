@@ -1079,10 +1079,10 @@ fn opening_bounds_trim_far_sky_geometry() {
     assert_eq!((all.min[0], all.max[2]), (-2000.0, 803.0), "Frame all keeps it");
 }
 
-/// The view a level opens on: low (30 degrees down) and three-quarter
+/// The view a level opens on: low (25 degrees down) and three-quarter
 /// (looking along the shorter side, turned 15 degrees), the longer side
-/// across the picture, filling it: the side corners reach 1.25 of the
-/// half-width or the height 0.95 of the half-height, and the camera stands
+/// across the picture, filling it: the side corners reach 1.5 of the
+/// half-width or the height the half-height, and the camera stands
 /// nearer than **Frame all**'s yaw 45, 35 degrees down at 0.92.
 #[test]
 fn the_opening_view_fills_the_picture_low_and_three_quarter() {
@@ -1093,7 +1093,7 @@ fn the_opening_view_fills_the_picture_low_and_three_quarter() {
     let c = Camera::frame_play(&b, aspect);
     let deg = |r: f32| r.to_degrees();
     assert!((deg(c.yaw) - 105.0).abs() < 1e-3, "x is longer: across the picture, {}", deg(c.yaw));
-    assert!((deg(c.pitch) - 30.0).abs() < 1e-3, "{}", deg(c.pitch));
+    assert!((deg(c.pitch) - 25.0).abs() < 1e-3, "{}", deg(c.pitch));
     assert_eq!(c.target, b.center());
     let (mut u_max, mut v_max) = (0.0f32, 0.0f32);
     for k in 0..8 {
@@ -1118,32 +1118,156 @@ fn the_opening_view_fills_the_picture_low_and_three_quarter() {
     assert!((deg(Camera::frame_play(&tall, aspect).yaw) - 15.0).abs() < 1e-3);
 }
 
-/// Lockout regression: a few of its placements sit far outside the level.
-/// Its structure is the level, so framing is the structure's bounds, not
-/// the placements' (outliers included or trimmed).
+/// Lockout and Ascension regressions: Lockout's camera opened under its
+/// cliff with a rock face over half the picture, and a few of its
+/// placements sit far outside the level; Ascension's rock pillars far
+/// round the tower shrank the level to the middle. The opening view frames
+/// the placements' trimmed box from open air, the placements in sight.
 #[test]
 #[ignore = "needs the owner's disc image"]
-fn disc_lockout_frames_its_level_not_its_outliers() {
+fn disc_levels_open_on_their_placements_from_open_air() {
     let maps = MapSource::disc_maps(&disc_iso()).unwrap();
-    let (_, source) = maps.iter().find(|(n, _)| n == "lockout").unwrap();
-    let mut s = crate::Session::new();
-    s.build_scenes = false;
-    s.open_named(source.clone(), "lockout").unwrap();
-    let mut all = geometry::Bounds::EMPTY;
-    s.markers().iter().for_each(|m| all.add(m.position));
-    let full = all.radius() * geometry::FRAME_DISTANCE;
-    let mut level = geometry::Bounds::EMPTY;
-    for t in s.world().0 {
-        t.p.iter().for_each(|&p| level.add(p));
+    for name in ["lockout", "ascension"] {
+        let (_, source) = maps.iter().find(|(n, _)| n == name).unwrap();
+        let mut s = crate::Session::new();
+        s.build_scenes = false;
+        s.open_named(source.clone(), name).unwrap();
+        assert!(!s.world().0.is_empty(), "{name} has structure");
+        let mut all = geometry::Bounds::EMPTY;
+        s.markers().iter().for_each(|m| all.add(m.position));
+        s.frame_play(16.0 / 9.0);
+        let cam = *s.camera();
+        let open = s.opening_bounds();
+        assert_eq!(cam.target, open.center(), "{name}: framed on the placements");
+        assert!(open.radius() < all.radius(), "{name}: the outliers are trimmed");
+        let occluders = geometry::Occluders::new(s.world().0);
+        assert!(cam.eye_clear(&occluders), "{name}: the eye is in open air: {cam:?}");
+        let looks = crate::session::opening_points(s.markers());
+        let seen = cam.sight(&occluders, &looks);
+        assert!(seen >= 0.5, "{name}: sees {seen} of its placements: {cam:?}");
+        assert!(cam.eye()[2] > open.min[2] + 1.0, "{name}: over head height");
     }
-    assert!(!level.is_empty(), "lockout has structure");
-    let cam = *s.camera();
-    assert_eq!(cam.target, level.center(), "framed on the structure");
-    assert!(
-        cam.distance < full * 0.75,
-        "framed from {} (all placements: {full})",
-        cam.distance
-    );
+}
+
+/// Two triangles: the square of side `2 * half` at `centre` facing `normal`
+/// (a unit vector), for a test's wall.
+fn square(centre: geometry::Vec3, normal: geometry::Vec3, half: f32) -> [geometry::Tri; 2] {
+    let side = if normal[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
+    let a = geometry::scale(geometry::normalize(geometry::cross(normal, side)), half);
+    let b = geometry::scale(geometry::normalize(geometry::cross(normal, a)), half);
+    let at = |s: f32, t: f32| geometry::add(centre, geometry::add(geometry::scale(a, s), geometry::scale(b, t)));
+    let (p, q, r, w) = (at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0));
+    [
+        geometry::Tri { p: [p, q, r], n: normal },
+        geometry::Tri { p: [p, r, w], n: normal },
+    ]
+}
+
+/// A flat level 40 units square with a spawn at each corner and the middle.
+fn open_level() -> (geometry::Bounds, Vec<geometry::Vec3>, Vec<geometry::Tri>) {
+    let looks = vec![
+        [-15.0, -15.0, 0.0],
+        [15.0, -15.0, 0.0],
+        [15.0, 15.0, 0.0],
+        [-15.0, 15.0, 0.0],
+        [0.0, 0.0, 0.0],
+    ];
+    let mut bounds = geometry::Bounds::EMPTY;
+    bounds.add([-20.0, -20.0, -1.0]);
+    bounds.add([20.0, 20.0, 1.0]);
+    let floor = square([0.0, 0.0, -0.01], [0.0, 0.0, 1.0], 20.0).to_vec();
+    (bounds, looks, floor)
+}
+
+/// With nothing in the way, the opening view is [`Camera::frame_play`]'s,
+/// and with no structure at all too.
+#[test]
+fn the_opening_view_keeps_the_low_view_when_nothing_blocks_it() {
+    let (bounds, looks, floor) = open_level();
+    let low = Camera::frame_play(&bounds, 16.0 / 9.0);
+    assert_eq!(Camera::frame_play_clear(&bounds, 16.0 / 9.0, &floor, &looks), low);
+    assert_eq!(Camera::frame_play_clear(&bounds, 16.0 / 9.0, &[], &looks), low);
+    let occluders = geometry::Occluders::new(&floor);
+    assert!(low.eye_clear(&occluders));
+    assert_eq!(low.sight(&occluders, &looks), 1.0);
+}
+
+/// A cliff between the low view's eye and the level (Lockout's rock face
+/// over the picture): the opening view turns or steps up until its eye is
+/// in open air and sees the placements.
+#[test]
+fn the_opening_view_steps_round_a_cliff_in_front_of_it() {
+    let (bounds, looks, mut world) = open_level();
+    let low = Camera::frame_play(&bounds, 16.0 / 9.0);
+    let eye = low.eye();
+    // A wall 60 units square a third of the way in, facing the eye.
+    let toward = geometry::normalize(geometry::sub(eye, low.target));
+    let at = geometry::add(eye, geometry::scale(toward, -low.distance / 3.0));
+    world.extend(square(at, toward, 30.0));
+    let occluders = geometry::Occluders::new(&world);
+    assert!(!low.eye_clear(&occluders), "the wall blocks the low view");
+    let c = Camera::frame_play_clear(&bounds, 16.0 / 9.0, &world, &looks);
+    assert_ne!(c, low);
+    assert!(c.eye_clear(&occluders), "{c:?}");
+    assert!(c.sight(&occluders, &looks) >= geometry::PLAY_SEEN, "{c:?}");
+    assert_eq!(c.target, bounds.center(), "still framed on the level");
+    assert!(c.pitch >= low.pitch, "never under the low view");
+}
+
+/// An eye inside a rock (a closed box round it) is not in open air; when
+/// no view clears, the eye is brought in past the rock's far face.
+#[test]
+fn an_eye_inside_a_rock_is_brought_out_in_front_of_it() {
+    let (bounds, _, mut world) = open_level();
+    let low = Camera::frame_play(&bounds, 16.0 / 9.0);
+    let eye = low.eye();
+    for (axis, sign) in [(0, 1.0), (0, -1.0), (1, 1.0), (1, -1.0), (2, 1.0), (2, -1.0)] {
+        let mut n = [0.0; 3];
+        n[axis] = sign;
+        world.extend(square(geometry::add(eye, geometry::scale(n, 3.0)), n, 3.0));
+    }
+    let occluders = geometry::Occluders::new(&world);
+    assert!(!low.eye_clear(&occluders), "inside the rock");
+    let out = low.clear_eye(&occluders);
+    assert!(out.eye_clear(&occluders), "{out:?}");
+    assert!(out.distance < low.distance - 3.0, "{} from {}", out.distance, low.distance);
+    assert!(out.distance > low.distance - 5.0, "just past the rock: {}", out.distance);
+}
+
+/// Opening a level frames the play space its spawns, flags and netgame
+/// equipment mark, not the structure round it, even when the structure
+/// is under twice as wide; with fewer than four such placements, every
+/// placement counts.
+#[test]
+fn opening_bounds_frame_the_play_placements() {
+    let tri = |x: f32, y: f32, z: f32| geometry::Tri {
+        p: [[x, y, z], [x + 5.0, y, z], [x, y + 5.0, z + 3.0]],
+        n: [0.0, 0.0, 1.0],
+    };
+    // Rock pillars round a 20-unit play space, 60 units out and 30 high.
+    let world: Vec<_> = (0..200)
+        .map(|i| tri((i % 20) as f32 * 6.0 - 60.0, (i / 20) as f32 * 12.0 - 60.0, (i % 11) as f32 * 3.0))
+        .collect();
+    let marker = |block, i: usize, position| geometry::Marker {
+        block,
+        index: i,
+        position,
+        axes: geometry::rotation([0.0; 3]),
+        scale: 1.0,
+        object: None,
+    };
+    let mut markers: Vec<_> = (0..6)
+        .map(|i| marker(BlockKind::StartingLocations, i, [(i % 3) as f32 * 10.0, (i / 3) as f32 * 20.0, 2.0]))
+        .collect();
+    // Scenery far out is no play space.
+    markers.push(marker(BlockKind::Scenery, 0, [-55.0, 55.0, 0.0]));
+    let open = crate::session::opening_bounds(&world, &markers);
+    assert_eq!(open.min, [-4.0, -4.0, 1.0]);
+    assert_eq!(open.max, [24.0, 24.0, 3.0]);
+    assert_eq!(crate::session::opening_points(&markers).len(), 6);
+    // Three spawns and two scenery: every placement.
+    let few: Vec<_> = markers[..3].iter().copied().chain([markers[6], markers[6]]).collect();
+    assert_eq!(crate::session::opening_points(&few).len(), 5);
 }
 
 /// The BSP is lit by its lightmap pages: most of Zanzibar's solid world
