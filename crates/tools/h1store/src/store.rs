@@ -688,25 +688,13 @@ impl Store {
         let main = entries.iter().find(|e| e.variant.is_none());
         if let Some(m) = main
             && !level_own(key)
+            && m.source == SourceKind::Disc
+            && source.kind.is_pc_file()
         {
-            match (m.source, source.kind) {
-                (SourceKind::Disc, k) if k.is_pc_file() => {
-                    return Ok(match self.disc_copy(key, source.level) {
-                        Some(v) => Action::Reuse { variant: Some(v) },
-                        None => Action::DiscWins,
-                    });
-                }
-                // A community map's main file gives way to the disc's
-                // ([`Store::put`]); Halo PC's before the disc's is out of
-                // order.
-                (SourceKind::Pc, SourceKind::Disc) => {
-                    return Err(Error::SourceOrder {
-                        key: key.clone(),
-                        map: source.stem.clone(),
-                    });
-                }
-                _ => {}
-            }
+            return Ok(match self.disc_copy(key, source.level) {
+                Some(v) => Action::Reuse { variant: Some(v) },
+                None => Action::DiscWins,
+            });
         }
         match entries.iter().find(|e| e.inputs == inputs) {
             Some(e) => Ok(Action::Reuse {
@@ -778,11 +766,15 @@ impl Store {
             Action::Reuse { variant } => return Ok(Outcome::Reused { variant }),
             Action::Convert => {}
         }
+        // An official source's tag takes the main file from a community
+        // map's, and the disc's from Halo PC's (the disc wins whatever the
+        // order the maps were imported in).
         let promote = source.kind.official()
-            && self
-                .entries(&tag.key)
-                .iter()
-                .any(|e| e.variant.is_none() && e.source == SourceKind::CustomEdition);
+            && self.entries(&tag.key).iter().any(|e| {
+                e.variant.is_none()
+                    && (e.source == SourceKind::CustomEdition
+                        || (e.source == SourceKind::Pc && source.kind == SourceKind::Disc))
+            });
         if promote {
             self.demote_main(&tag.key)?;
         }

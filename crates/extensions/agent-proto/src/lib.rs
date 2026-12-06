@@ -103,7 +103,7 @@ pub use render::{
     RenderParticleSystem, RenderParticles, RenderParticlesParams, ParticleRange,
     RenderSunTile, RenderSunTiles, RenderSunTilesParams, SunTileMesh,
     RenderCensus, RenderCensusPage, RenderCensusParams, RenderCensusRow,
-    RenderObject, RenderObjectGpu, RenderObjectGpuDraw, RenderObjectParams, RenderObjectStage, PickHit, PickLight, PickPart, RenderLightsMaskParams, RenderLightsMaskReply, RenderPick, RenderPickParams, RenderTargetParams, RenderTargetReply, pick_kind, SceneParams, object_stage, SceneAtmosphere, ScenePostFunction, ScenePostRecord, SceneReadUse, SceneReply, SceneSideTarget, SceneTargetUse,
+    RenderObject, RenderObjectGpu, RenderObjectGpuDraw, RenderObjectParams, RenderObjectStage, PickHit, PickLight, PickPart, RenderLightsMaskParams, RenderLightsMaskReply, RenderPick, RenderPickParams, RenderTargetParams, RenderTargetReply, RenderReflectionProbeParams, RenderReflectionProbeReply, ReflectionStats, ReflectionProbeStats, MarkedDrawStats, pick_kind, SceneParams, object_stage, SceneAtmosphere, ScenePostFunction, ScenePostRecord, SceneReadUse, SceneReply, SceneSideTarget, SceneTargetUse,
     SceneUses, SceneViewRecord, SnapRecord, SpawnViewParams, TargetKindStats, UiStats, UploadStats, ViewParams, VrCullStats, ViewRequest, WaterStats,
     frame_stage_counter, stalled_stages,
 };
@@ -511,9 +511,6 @@ pub mod method {
     /// own layer, and what did not read (docs/extensions/agent/agent-api-render.md,
     /// "render.clouds").
     pub const RENDER_CLOUDS: &str = "render.clouds";
-    /// Start the game's own bake of the loaded BSPs: `{tier?}` (`draft`,
-    /// `standard`, the default, or `final`).
-    pub const LIGHTING_BAKE: &str = "lighting.bake";
     /// What is under one point of the main view: structure and objects
     /// along the camera's ray, nearest first ([`crate::RenderPickParams`],
     /// [`crate::RenderPick`]).
@@ -534,6 +531,10 @@ pub mod method {
     /// walks, written to a PNG ([`crate::RenderTargetParams`],
     /// [`crate::RenderTargetReply`]).
     pub const RENDER_TARGET: &str = "render.target";
+    /// A game view's live environment probe of the next frame that walks,
+    /// its faces as a cross PNG ([`crate::RenderReflectionProbeParams`],
+    /// [`crate::RenderReflectionProbeReply`]).
+    pub const RENDER_REFLECTION_PROBE: &str = "render.reflection_probe";
     /// The native particle path's geometry refusals by named check, each
     /// with the first refused draw's shape (no params).
     pub const RENDER_PARTICLES_REFUSALS: &str = "render.particles.refusals";

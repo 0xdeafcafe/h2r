@@ -283,6 +283,10 @@ fn a_resource_map_missing_from_its_folder_is_named_with_what_it_holds() {
     let _ = std::fs::remove_dir_all(&d);
     assert!(bitmap.is_ok(), "{bitmap:?}");
     assert!(e.contains("loc.map is not there") && e.contains("no inline copy has it"), "{e}");
+    // The same tag is named as a text no source has; a bitmap is not text.
+    let missing = m.missing_text(text).expect("no source has the text");
+    assert!(missing.contains("no inline copy has it"), "{missing}");
+    assert_eq!(m.missing_text(m.find(BITM, BITMAP).unwrap()), None);
     assert!(direct.contains("no loc.map in "), "{direct}");
     assert!(direct.contains("text tags (font, ustr, hmt)"), "{direct}");
 }
@@ -347,6 +351,7 @@ fn a_text_tag_without_loc_map_comes_from_a_donors_inline_copy() {
         .with_resources(res.clone().with_text_donors(donors));
     let text = m.tags().iter().find(|t| t.name == TEXT).unwrap();
     assert!(m.tag_data(text).unwrap().starts_with(&[5u8; 0x10]));
+    assert_eq!(m.missing_text(text), None);
     let (space, at) = m.tag_view(text).unwrap();
     assert_eq!(space.at(at, 4).unwrap(), &[5u8; 4]);
     let r = m.resource_report();

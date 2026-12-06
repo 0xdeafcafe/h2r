@@ -1058,6 +1058,35 @@ pub(crate) fn probe_scope(object: bool) -> ProbeScope {
 }
 
 thread_local! {
+    /// The stages of a live-cube level's layer-3 object pass whose cube
+    /// reflections read the live probe ([`probe3_scope`]).
+    static PROBE3: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// Holds [`probe3_scope`]'s value until it is dropped.
+pub(crate) struct Probe3Scope(u8);
+
+impl Drop for Probe3Scope {
+    fn drop(&mut self) {
+        PROBE3.set(self.0);
+    }
+}
+
+/// Until the result is dropped, the passes this thread compiles outside
+/// the marched layer mark the cube reflections of the stages in `mask`
+/// (bit `n` stage `n`: the pass's own bitmaps,
+/// `object_program::probe3_stages`) to read the live environment probe
+/// (`shaders::psh::PixelOptions::ssr_probe`) with no march: a
+/// live-cube level's layer-3 object passes
+/// (docs/rewrites/native-render/h1-live-reflections.md, "Stems"). The
+/// marked program binds group 2; under the group of all zeros
+/// ([`crate::frame_graph::reflections::no_march`], Retail) it returns the
+/// cube's texel. 0 marks nothing: the program is the text it always was.
+pub(crate) fn probe3_scope(mask: u8) -> Probe3Scope {
+    Probe3Scope(PROBE3.replace(mask))
+}
+
+thread_local! {
     /// Whether the passes this thread now compiles are light receivers for
     /// Lighting Dynamic ([`local_shadow_scope`]).
     static LOCAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -1536,6 +1565,9 @@ fn translate_program(
     .map_err(|e| format!("vertex program: {e:?}"))?;
     let samplers: [Option<StageStates>; 4] =
         std::array::from_fn(|n| p.stage_states.get(n).copied());
+    // A live-cube level's layer-3 cube reflections ([`probe3_scope`]): the
+    // probe, no march (the early rows hold no steps).
+    let probe3 = if MARCH.get() { 0 } else { psh::ssr::reflection_stages(&def, p.dims) & PROBE3.get() };
     let mut options = PixelOptions {
         texture_dims: p.dims,
         // The game's world is W-buffered (docs/rewrites/native-render/native-renderer.md).
@@ -1551,7 +1583,7 @@ fn translate_program(
         local_shadow: LOCAL.get(),
         // A pass compiled in a marching layer ([`march_scope`]) marches
         // the view's copies for its reflections.
-        ssr: if MARCH.get() { psh::ssr::reflection_stages(&def, p.dims) } else { 0 },
+        ssr: if MARCH.get() { psh::ssr::reflection_stages(&def, p.dims) } else { probe3 },
         ssr_planar: if MARCH.get() { PLANAR.get() } else { 0 },
         // A water pass the frame graph mirrors ([`lake_scope`]) falls back
         // to the view's lake mirror.
@@ -1562,7 +1594,7 @@ fn translate_program(
         ssr_pool: if LAKE.get() { psh::ssr::pool_stage(&def, p.dims, POOL.get()) } else { 0 },
         // An object's pass in the marching layer ([`probe_scope`]) falls
         // back to the live environment probe.
-        ssr_probe: MARCH.get() && PROBE.get(),
+        ssr_probe: (MARCH.get() && PROBE.get()) || probe3 != 0,
         // The ocean's Reflections Full program ([`water_fresnel_scope`]).
         water_fresnel: (0..4).filter(|&n| p.dims[n].is_some()).fold(0, |m, n| m | (FRESNEL.get() & (1 << n))),
         layered: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LAYERED.get() & (1 << n))),
@@ -4111,8 +4143,10 @@ impl ProgramSet {
     /// that samples the lightmap gets two groups, its retail page and the
     /// bundle page of the same number with the arm's block, the sun shaded
     /// by its baked `V` in one and by the cascades in the other. `k` is the
-    /// sun's colour times its power and `to_sun` its direction (`None`, and
-    /// `k` black, for a bundle with no sun). Published only when every
+    /// sun's colour times its power and `to_sun` the direction the sun layer
+    /// was baked with (`None`, and `k` black, for a bundle with no sun),
+    /// which the Dynamic block carries so the arm turns the live sun into
+    /// each texel's frame (`LightmapArmBlock::with_baked_sun`). Published only when every
     /// lightmap batch has both groups and every lightmap material's program
     /// is a bundle program ([`bundle_scope`]).
     pub fn install_bundle(
@@ -4129,7 +4163,7 @@ impl ProgramSet {
             None => return Err("the bundle names no transfer: it was baked before page units"),
         };
         let blocks = [false, true]
-            .map(|live| crate::bundle_world::block(device, LightmapArmBlock::bundle(k, HALO2_VECTOR_SCALE, live).with_gamma(gamma)));
+            .map(|live| crate::bundle_world::block(device, LightmapArmBlock::bundle(k, HALO2_VECTOR_SCALE, live).with_gamma(gamma).with_baked_sun(to_sun)));
         let mut out = BundleBatches { batches: [Vec::new(), Vec::new()], pages: HashMap::new(), blocks, to_sun };
         let mut groups: HashMap<(u16, LightmapKey), [BatchTextures; 2]> = HashMap::new();
         for batch in &world.batches {

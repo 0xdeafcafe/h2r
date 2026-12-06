@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use agent_proto::takeover::Request as TakeoverRequest;
 
-use super::super::takeover::{self, Choice};
+use crate::takeover::{self, Choice};
 use super::Shared;
 
 /// How often a running job, or a held queue, looks for the player's games.

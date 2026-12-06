@@ -1,0 +1,54 @@
+[package]
+name = "h2-lab"
+description = "The lab: a remote job host and its client, over the LAN or a private socket (docs/apps/cli/lab.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "h2_lab"
+path = "src/lib.rs"
+
+[[bin]]
+name = "h2-lab"
+path = "src/main.rs"
+
+# The lab is its own binary so the `h2` a player installs holds no remote-access
+# listener, and no `h2` crate depends on this one (docs/apps/cli/lab.md).
+[dependencies]
+anyhow.workspace = true
+# The default disc and the checkout the binaries were built from.
+cli-common = { path = "../cli-common" }
+# The lower command crates: play sessions (`cmd::play_session`) and the nice'd cargo (`cmd_drive::follow`).
+cmd = { path = "../cmd", default-features = false }
+cmd-drive = { path = "../cmd-drive", default-features = false }
+# `h2 agent` over the lab: the client's calls and the flight checks.
+cmd-dev = { path = "../cmd-dev" }
+# The app data, cache and config directories.
+host-dirs.workspace = true
+mem-watch.workspace = true
+content.workspace = true
+agent-proto = { path = "../../extensions/agent-proto" }
+live-proto.workspace = true
+# Sim runs and their cache (`h2 lab simbench`).
+bots = { path = "../../live/bots" }
+sim-bench = { path = "../../live/sim-bench" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+toml.workspace = true
+# The object cache pruning and the build identity the host reports.
+emit.workspace = true
+app = { path = "../app" }
+film = { path = "../../live/film" }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+# Paired LAN lab connections (TLS 1.3 and HMAC).
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+subtle = "2"
+
+[lints]
+workspace = true

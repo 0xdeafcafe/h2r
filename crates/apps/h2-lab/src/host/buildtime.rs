@@ -15,9 +15,9 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail, ensure};
 
-use super::super::buildtime::{self as bt, TSV, TSV_HEADER};
-use super::super::proto::{BtArm, BtCase, BuildtimeReq};
-use super::super::{build_cache, transfer};
+use crate::buildtime::{self as bt, TSV, TSV_HEADER};
+use crate::proto::{BtArm, BtCase, BuildtimeReq};
+use crate::{build_cache, transfer};
 use super::{HostConfig, JobOutcome, Shared, status_for_outcome};
 
 pub(super) fn run(

@@ -1,7 +1,7 @@
 # Lighting tiers: what Retail, Vibey and Dynamic draw next
 
 Status: Design. Nothing on this page is built; it plans the next slices over the bake and the layer-3 arm that are.
-Code: `crates/tools/light-bake/src/` (`receivers.rs`, `sun.rs`, `finish.rs`, `bsp.rs`), `crates/formats/content/src/lightmap_bundle.rs`, `crates/formats/shaders/src/psh/wgsl.rs` (`lightmap_arm`, `xps_sun_lit`, `LightmapArmBlock`), `crates/rewrites/native-render/src/` (`bundle_world.rs`, `sun_world.rs`, `contact_ao.rs`), `crates/extensions/game-render/src/lightmap_queue.rs`.
+Code: `crates/tools/light-bake/src/` (`receivers.rs`, `sun.rs`, `finish.rs`, `bsp.rs`), `crates/formats/content/src/lightmap_bundle.rs`, `crates/formats/shaders/src/psh/wgsl.rs` (`lightmap_arm`, `xps_sun_lit`, `LightmapArmBlock`), `crates/rewrites/native-render/src/` (`bundle_world.rs`, `sun_world.rs`, `contact_ao.rs`), `crates/extensions/game-render/src/lightmap_state.rs`.
 Switch: none of its own. The Lighting and Lightmaps rows ([graphics-options.md](../post/graphics-options.md)), listed in [switches.md](../../../runtime/switches.md).
 
 | Tier | Rows | Must read as | Gets its difference from |
@@ -38,17 +38,18 @@ Each cause below is read from the code or the bake logs.
 ## Budget
 
 Scaling whole pages does not fit. The bundles the lab baked hold 111 to 313
-bytes a covered texel at 1x, since 76% to 92% of a page's texels are
-uncovered (**S**, from the file sizes;
-[note](../notes/2026-12-06-bundle-sizes.md)).
+bytes a covered texel at 1x, since 76% to 91% of a BSP's texels are
+under no triangle (**Run**: the census of 05a and 08a, [note](../notes/2026-12-06-lightmap-coverage.md);
+bytes: [note](../notes/2026-12-06-bundle-sizes.md)). No page of the four
+BSPs is over 51% covered.
 
 | 05a BSP 0 (149 pages, 1.06 M covered texels) | Bytes on disc and on the GPU |
 |---|---:|
 | Standard, 1x (**Run**) | 118 MB |
-| Every layer at 2x, the recipe's default for Final (**Estimate**: 4 times) | 472 MB |
+| Every layer at 2x, the recipe's default for Final (**Estimate**: 4 times the page texels, [note](../notes/2026-12-06-lightmap-coverage.md)) | 470 MB |
 | Every layer at 4x (**Estimate**: 16 times) | 1.9 GB |
-| Base layers at 1x, `shade` at 4x on every page, no crop (**Estimate**) | 307 MB |
-| Base cropped to twice the covered area, `shade` at 4x on half the pages (**S**) | about 100 MB |
+| Base layers at 1x, `shade` at 4x on every page, no crop (**Estimate**) | 305 MB |
+| Base cropped to twice the covered texels, `shade` at 4x on half the pages, cropped the same (**Estimate**, from the census's covered texels; the covered rectangles replace the 2x) | about 100 MB |
 
 | Limit | Value | Where it binds |
 |---|---|---|
@@ -142,8 +143,8 @@ default: see "Decisions").
 
 The manifest's one `scale` becomes a width and height a layer, beside the
 bytes and digest `LayerDigest` holds, and the bundle's version goes to 3. The loader refuses version 2
-by name, the BSP draws retail, and the queue re-bakes
-(`relight::load_bundle`, `BundleError`).
+by name, the BSP draws retail, and its log line names the command that
+re-bakes it (`relight::load_bundle`, `BundleError`).
 
 **Crop.** A page's layers cover the bounding rectangle of its covered
 texels plus the gutter; the manifest gives the rectangle, and the arm's
@@ -273,7 +274,7 @@ stopped at once.
 
 | | Slice | Lane | Changes | Test | Lab measure |
 |---:|---|---|---|---|---|
-| 0 | Measure | Sonnet | the census prints each page's covered rectangle, coverage and texel size in world units; a note with the tiers' costs | `receivers_mesh` census tests on invented pages | `profile.gpu` over Retail, Vibey and Dynamic, flat at 4K and in a two-eye draw; `host.memory`; the manifest's `k` against mean `ambient` on 05a |
+| 0 | Measure | Sonnet | the census prints each page's covered rectangle, coverage and texel size in world units, and `h2 lighting measure` the baked bundles' populated texels, rectangles and sun share; a note with the tiers' costs ([note](../notes/2026-12-06-lightmap-coverage.md) holds what has run) | `receivers_mesh` census tests on invented pages | `profile.gpu` over Retail, Vibey and Dynamic, flat at 4K and in a two-eye draw; `host.memory`; the manifest's `k` against mean `ambient` on 05a |
 | 1 | Leak-free receivers | Opus | the first three rows and the mip row of "No leaks, no seams" | the no-leak room; an edge texel is sampled, not filled; a ray that starts inside a solid is void | bake; `render.compare` against the old bundle at wall feet |
 | 2 | The shade layer, baked | Opus | hard rays, bisect, distance, penumbra, the picker, the crop, bundle version 3 | "Proofs" on the baked layers through `lightmap_bundle::irradiance`; the picker holds a byte limit | bake: seconds and bytes a BSP against the note |
 | 3 | The arm draws it | Sonnet | `bundle_world`'s sixth view, the crop in the block, the smoothstep | `shaders/tests/lightmap_arm.rs`: the draw equals the CPU reference; version 2 draws retail, named once | `render.capture` pairs Retail against Rebaked; `profile.gpu`; `sim.hashes` equal |
@@ -291,43 +292,24 @@ methods that exist: `profile.gpu`, `render.capture`, `render.compare`,
 `render.frame`, `render.sun`, `lighting.state`, `host.memory`,
 `sim.hashes` ([agent-api.md](../../../extensions/agent/agent-api.md)).
 
-## The bake inside a game: open
+## The bake runs with the game closed
 
-This section is a question for the owner, not a design. The bake as built
-breaks the rule that a running game never bakes at full cost: under the
-Rebaked row a BSP that loads retail or stale queues Standard, and
-`lightmap_queue::runnable` lets every tier but Final run inside a level.
-A first Standard bake traces the transport, which is minutes of the whole
-GPU and 6.8 GB on 05a.
+A running game never bakes, whatever the tier or the Lightmaps row: a first
+Standard bake traces the transport, which is minutes of the whole GPU and
+6.8 GB on 05a, and that took a game down. Baking is the CLI's
+(`h2 lighting lightmaps <map> --bsp N`, or `h2 lab bake` on the lab Mac),
+run with the game closed.
 
-| Option | A missing bake | Cost in a level | Cost to build |
-|---|---|---|---|
-| A. Never in a level | Retail until a menu, the CLI or `h2 lab bake` has baked it; the Graphics page shows "lighting: retail, bake pending" | none | one line in `runnable`, one status row |
-| B. A Lite bake in the background | Retail until it ends, then the Lite bundle; the full bake still waits for a menu | 1 ms of GPU a frame, under 1 GB (**Estimate**) | one Opus lane after slice 3 |
-| C. A helper process | as B, the bake in a child `h2 lighting lightmaps` under a memory limit | the same GPU, no shared heap | a lane, plus the process's plumbing |
+| A BSP that loads | The game draws | The game logs, once |
+|---|---|---|
+| with a bundle of its state | the bundle | the tier |
+| with a stale bundle | the stale bundle, named stale | the map, the BSP and the bake command |
+| with no bundle | Retail's lightmaps | the map, the BSP and the bake command |
 
-**What Lite would be.** It skips the transport and the fit, which hold the
-time and the memory. It keeps the retail page as the indirect light, takes
-the sun out with the sun split's fit (dynamic-lighting.md, "The split,
-offline"), and bakes only `V` and the `shade` layer: about 20 M rays on 05a
-BSP 0. At 1 ms a frame that is some 30,000 rays a frame, so a BSP ends in
-about 12 seconds of play (**Estimate**, from the measured ray rate).
-
-| Lite's limit | Value (**Design**, for the owner to move) |
-|---|---|
-| Heap | 1 GiB: page groups at 128 MiB, ray batches of 64 K, one page group at a time |
-| GPU a frame | 1 ms in a level, the whole device in a menu or a load; 0 in a two-eye draw |
-| Until it ends | Retail's page, with no stall and no partial page |
-| When it ends | the BSP's next load; or a one-second fade in place (the block's `k.w` as a blend) |
-| Tier order | Lite ranks under Draft, so it never replaces a full bake (`lightmap_recipe::Tier::rank`) |
-
-Questions the owner's answer settles:
-
-1. A, B or C. This page's lean is A at once, as a fix, and B after slice 3.
-2. Whether Lite's picture (retail's indirect light, our sun shadow) is a
-   tier the player may keep, since it is the closest to retail of all.
-3. Next load, or the fade in place.
-4. Whether a headset session may ever bake (lean: no).
+`lighting.state` carries the same command as `bake_command`
+(`game::lightmap_state`); the game has no bake queue and no `lighting.bake`.
+A bake that is cheap enough for a level (one that skips the transport and
+keeps Retail's page as the indirect light) is not built.
 
 ## Decisions
 
@@ -340,7 +322,6 @@ Questions the owner's answer settles:
 | Dynamic with the sun as baked | baked static shade with live casters; cascades for everything | baked static shade |
 | A sun that turns through a day | parked with live-gi.md's G2 to G5; scheduled | parked |
 | Sun shafts in VR | off until measured; on | off until measured |
-| The bake inside a game | "The bake inside a game: open" | A at once, B after slice 3 |
 
 ## Rules and limits
 
@@ -366,8 +347,6 @@ Questions the owner's answer settles:
 - Dynamic's frame cost in a two-eye draw.
 - That the render's refresh can cast a read-only ray into the collision
   BSP (row 6).
-- That the Lite bake's heap stays under 1 GiB with the game's own map
-  copy (`play_cmd::served_map_file`) on disc.
 
 ## Related
 

@@ -80,7 +80,20 @@ pub fn try_read_texture(
     bytes_per_pixel: u32,
     size: (u32, u32),
 ) -> Result<Vec<u8>, String> {
-    read_blocking(ctx, texture, aspect, bytes_per_pixel, size)
+    read_blocking(ctx, texture, aspect, bytes_per_pixel, size, 0)
+}
+
+/// [`try_read_texture`] of array layer `layer` of the base level (a cube's
+/// face, `0..6`).
+pub fn try_read_texture_layer(
+    ctx: &GfxContext,
+    texture: &wgpu::Texture,
+    aspect: wgpu::TextureAspect,
+    bytes_per_pixel: u32,
+    size: (u32, u32),
+    layer: u32,
+) -> Result<Vec<u8>, String> {
+    read_blocking(ctx, texture, aspect, bytes_per_pixel, size, layer)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -90,6 +103,7 @@ fn read_blocking(
     _: wgpu::TextureAspect,
     _: u32,
     _: (u32, u32),
+    _: u32,
 ) -> Result<Vec<u8>, String> {
     Err("a blocking texture readback is not available on wasm32".into())
 }
@@ -101,6 +115,7 @@ fn read_blocking(
     aspect: wgpu::TextureAspect,
     bytes_per_pixel: u32,
     size: (u32, u32),
+    layer: u32,
 ) -> Result<Vec<u8>, String> {
     let (w, h) = size;
     let unpadded = w * bytes_per_pixel;
@@ -113,7 +128,7 @@ fn read_blocking(
     });
     let mut enc = ctx.device.create_command_encoder(&Default::default());
     enc.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect },
+        wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: 0, z: layer }, aspect },
         wgpu::TexelCopyBufferInfo {
             buffer: &buffer,
             layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: Some(h) },

@@ -1,7 +1,10 @@
 //! `render.target`'s reader (docs/extensions/agent/agent-api-render-checks.md,
 //! "render.target"): one frame-graph target, or the scene snapshot the
 //! sorted handlers' layers sample as engine texture 17, read back from the
-//! next frame that walks. The agent arms a [`TapRequest`] ([`arm`]); the
+//! next frame that walks; and `render.reflection_probe`'s
+//! (docs/extensions/agent/agent-api-render.md, "render.reflection_probe"):
+//! a game view's live environment probe as a cross
+//! (`frame_graph::probe::cross`). The agent arms a [`TapRequest`] ([`arm`]); the
 //! walk answers it ([`pending`], [`answer`]) after the named stage or at the
 //! frame's end, and the agent polls ([`take`]).
 
@@ -18,6 +21,9 @@ pub enum TapSource {
     Target(TargetRef),
     /// The engine texture's target: only 17 (the scene snapshot) is kept.
     EngineTexture(u8),
+    /// Game view `n`'s live environment probe (`frame_graph::probe`), its
+    /// six faces at level 0 laid out as a cross, at the frame's end.
+    Probe(u8),
 }
 
 /// One request: the source, and for a [`TapSource::Target`] the stage
@@ -118,6 +124,8 @@ pub fn check(request: &TapRequest) -> Result<(), String> {
             Ok(())
         }
         TapSource::EngineTexture(n) => Err(format!("engine_texture {n} is not readable; only 17 (the scene snapshot) is")),
+        TapSource::Probe(_) if request.after_stage.is_some() => Err("a reflection probe is read at the frame's end".into()),
+        TapSource::Probe(_) => Ok(()),
         TapSource::Target(TargetRef::SceneDepth) => Err("the scene depth is not a colour target".into()),
         TapSource::Target(TargetRef::None | TargetRef::Aux(_)) => Err("that target has no surface in the frame graph".into()),
         TapSource::Target(_) => Ok(()),
@@ -157,7 +165,7 @@ fn take_at(seq: u64, now: Instant) -> Option<Result<TapImage, String>> {
         }
         return None;
     }
-    Some(Err("a later render.target replaced this one".into()))
+    Some(Err("a later render.target or render.reflection_probe replaced this one".into()))
 }
 
 /// Withdraws request `seq` (its caller gave up).
@@ -245,6 +253,8 @@ mod tests {
         assert!(check(&request(TapSource::EngineTexture(3), None)).unwrap_err().contains("only 17"));
         assert!(check(&request(TapSource::Target(TargetRef::SceneDepth), None)).is_err());
         assert!(check(&request(TapSource::Target(TargetRef::SceneColour), Some(("layers", 0)))).is_ok());
+        assert!(check(&request(TapSource::Probe(0), None)).is_ok());
+        assert!(check(&request(TapSource::Probe(0), Some(("layers", 0)))).is_err());
     }
 
     #[test]

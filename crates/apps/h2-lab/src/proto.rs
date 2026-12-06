@@ -779,7 +779,7 @@ pub fn check_agent_args(args: &[String]) -> Result<()> {
         && domain == "flight"
         && verb == "show"
     {
-        crate::agent_flight::check_remote_show_args(show_args)?;
+        cmd_dev::agent_flight::check_remote_show_args(show_args)?;
     }
     Ok(())
 }
@@ -826,7 +826,7 @@ pub fn player_refusal(args: &[String]) -> Option<String> {
     } else {
         // A form that makes no one call (`watch`, `picture`, `frame`,
         // `flight show`) only looks.
-        crate::agent_cmd::call_method(args)?
+        cmd_dev::agent_cmd::call_method(args)?
     };
     let acts = script
         || PLAYER_ACT_METHODS.contains(&method.as_str())
@@ -854,9 +854,7 @@ pub fn job_name(raw: &str) -> Result<&str> {
     Ok(name)
 }
 
-pub fn window_title(id: &str, name: &str, commit: &str) -> String {
-    format!("h2 · lab {id} · {name} · {commit:.7}")
-}
+pub use cli_common::window_title;
 
 pub fn validate_run(r: &RunReq) -> Result<()> {
     job_name(&r.name)?;

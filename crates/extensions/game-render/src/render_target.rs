@@ -1,14 +1,27 @@
 //! `render.target`'s source (docs/extensions/agent/agent-api-render-checks.md,
-//! "render.target"): the params become a `native_render::target_tap` request
-//! the next walking frame answers.
+//! "render.target") and `render.reflection_probe`'s
+//! (docs/extensions/agent/agent-api-render.md, "render.reflection_probe"):
+//! the params become a `native_render::target_tap` request the next
+//! walking frame answers.
 
-use agent::render::{TargetImage, TargetSource};
-use agent_proto::RenderTargetParams;
+use agent::render::{ReflectionProbeSource, TargetImage, TargetSource};
+use agent_proto::{RenderReflectionProbeParams, RenderTargetParams};
 use native_render::target_tap::{self, TapRequest, TapSource};
 
-/// Registers the source with the agent.
+/// Registers the sources with the agent.
 pub fn install() {
     agent::render::set_target_source(TargetSource { arm, take });
+    agent::render::set_reflection_probe_source(ReflectionProbeSource { arm: arm_probe, take });
+}
+
+/// The request `render.reflection_probe`'s `p` makes: the view's probe at
+/// the frame's end.
+fn probe_request(p: &RenderReflectionProbeParams) -> TapRequest {
+    TapRequest { source: TapSource::Probe(p.view), after_stage: None }
+}
+
+fn arm_probe(p: &RenderReflectionProbeParams) -> Result<u64, String> {
+    target_tap::arm(probe_request(p))
 }
 
 /// The request `p` makes; the error names what is wrong with it.
@@ -46,5 +59,11 @@ mod tests {
         assert_eq!(r.source, TapSource::Target(frame_types::TargetRef::Game(0x13)));
         assert_eq!(r.after_stage, Some(("layers".to_string(), 2)));
         assert!(request(&params(serde_json::json!({"target": "nope"}))).is_err());
+    }
+
+    #[test]
+    fn a_probe_ask_is_read_at_the_frames_end() {
+        let p = RenderReflectionProbeParams { view: 2, out: None };
+        assert_eq!(probe_request(&p), TapRequest { source: TapSource::Probe(2), after_stage: None });
     }
 }

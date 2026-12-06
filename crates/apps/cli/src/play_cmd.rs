@@ -572,40 +572,6 @@ pub fn run(args: Vec<String>) -> Result<()> {
     run_with_theater(args, Some(theater::open_library))
 }
 
-/// The disc the game was started with, for the bake queue's reads: the
-/// baker runs before `run_with_theater` has parsed it, so it is set once
-/// the disc is known.
-static BAKE_DISC: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-
-/// One job of the game's lightmap bake queue, through `h2 lighting
-/// lightmaps`'s bake on the game's device, reading the map as the game's
-/// native loaders read it (`game::native_map::write_served`: the disc's
-/// file, a store level's image, the package set's items laid over either),
-/// written out whole for the bake and removed after it, with the game's
-/// disc's shared maps for its resources. The bundle then records the
-/// loaded map's checksums and light state, which the loader matches.
-fn bake_lightmaps(
-    job: &game::lightmap_queue::Job,
-    device: &light_bake::wgpu::Device,
-    queue: &light_bake::wgpu::Queue,
-) -> std::result::Result<content::lightmap_recipe::BakeOutput, String> {
-    let disc = BAKE_DISC.get().cloned();
-    let checkout = game::native_map::checkout();
-    let level = served_map_file(&job.map, &job.root)?;
-    cmd_live::lighting::bake_for_game(
-        &job.map,
-        Some(level.path()),
-        job.bsp,
-        job.tier,
-        &job.root,
-        &checkout,
-        disc,
-        device,
-        queue,
-    )
-    .map_err(|e| format!("{e:#}"))
-}
-
 /// The map `map` as the game's native loaders read it
 /// (`game::native_map::write_served`), written to
 /// `<root>/lightmaps/<map>.level.map` and removed when the result drops.
@@ -651,9 +617,6 @@ pub(crate) fn run_with_theater(
     // rows and `--set voice.microphone=...`: listed once, before any
     // setting is read.
     boot::voice_settings::use_host_devices(&audio::voice::HostDevices);
-    // The game's lightmap bake queue bakes through the CLI's own bake
-    // (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "Install").
-    game::lightmap_queue::set_baker(std::sync::Arc::new(bake_lightmaps));
     let tmp = std::env::temp_dir();
     let mut out = std::env::var_os("H2_IMAGE")
         .filter(|value| !value.is_empty())
@@ -826,7 +789,7 @@ pub(crate) fn run_with_theater(
         std::env::var("H2_LAB_JOB_ID"),
         std::env::var("H2_LAB_JOB_NAME"),
     ) {
-        config.title = crate::lab::proto::window_title(&id, &name, app::BuildInfo::baked().sha);
+        config.title = cli_common::window_title(&id, &name, app::BuildInfo::baked().sha);
         config.status_in_title = false;
     }
     config.keep_open_on_guest_exit = !close_on_guest_exit(
@@ -912,7 +875,6 @@ pub(crate) fn run_with_theater(
     let disc = disc
         .or_else(|| std::env::var_os("H2_DISC").map(PathBuf::from))
         .context(USAGE)?;
-    let _ = BAKE_DISC.set(disc.clone());
     // The built-in content packages (clouds, VR grips, lighting recipes)
     // come from this binary's checkout, whatever the working directory.
     game::native_map::set_checkout(cli_common::repo_root());

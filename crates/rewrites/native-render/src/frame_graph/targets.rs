@@ -554,6 +554,12 @@ impl Targets {
         set.schedules.plan(sites, halo1, cut, draw)
     }
 
+    /// `plans`' probes as `render.stats` reads them
+    /// (`super::probe::Schedules::stats`).
+    pub(crate) fn probe_stats(&self, plans: &[super::probe::ProbePlan]) -> Vec<super::probe::ProbeStats> {
+        self.probes.lock().unwrap_or_else(|e| e.into_inner()).schedules.stats(plans)
+    }
+
     /// `f` of game view `view`'s probe (`super::probe`): its cube and the
     /// face's colour and depth, made at the first use (a new cube's first
     /// plan draws all its faces).
@@ -578,6 +584,13 @@ impl Targets {
     pub(crate) fn probe_view(&self, view: u8) -> Option<wgpu::TextureView> {
         let set = self.probes.lock().unwrap_or_else(|e| e.into_inner());
         set.cubes.iter().find(|(v, _, _)| *v == view).map(|(_, p, _)| p.view.clone())
+    }
+
+    /// Game view `view`'s probe cube texture, when it is made: what
+    /// `render.reflection_probe` reads back (`crate::target_tap`).
+    pub(crate) fn probe_texture(&self, view: u8) -> Option<wgpu::Texture> {
+        let set = self.probes.lock().unwrap_or_else(|e| e.into_inner());
+        set.cubes.iter().find(|(v, _, _)| *v == view).map(|(_, p, _)| p.cube.clone())
     }
 
     /// This set's probes become `from`'s (`shared`), or its own again: a
@@ -698,7 +711,18 @@ impl Targets {
         if !live(self.lake_used) {
             self.lake = None;
         }
-        self.probes.lock().unwrap_or_else(|e| e.into_inner()).cubes.retain(|(_, _, used)| now.saturating_sub(*used) <= IDLE_DRAWS);
+        {
+            let mut set = self.probes.lock().unwrap_or_else(|e| e.into_inner());
+            let set = &mut *set;
+            let schedules = &mut set.schedules;
+            set.cubes.retain(|(view, _, used)| {
+                let keep = now.saturating_sub(*used) <= IDLE_DRAWS;
+                if !keep {
+                    schedules.drop_view(*view);
+                }
+                keep
+            });
+        }
         if !live(self.stereo_used) {
             self.stereo = None;
             self.stereo_peeks.clear();
