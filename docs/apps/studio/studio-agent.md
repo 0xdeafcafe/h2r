@@ -1,7 +1,7 @@
 # Studio agent
 
-Status: Design. The Agent panel, session grants and command policies are proposed. Studio has the Rush chat, the separate Chat panel and a local CLI.
-Code: `crates/apps/studio/src/app/rush_chat.rs`, `ui/console/chat.rs`, `api/server.rs`, `api/mod.rs`, `api/seams.rs` and `crates/apps/studio-proto/src/cli.rs`. Proposed checks appear under [Slices and proofs](#slices-and-proofs).
+Status: Design, with the [scoped read](#the-scoped-read) built: grants, the agent listener, binding in the common CLI, a positive list of two admitted methods and the journal. Nothing opens the agent listener or issues a grant yet; that is the panel's slice. The Agent panel and command policies are proposed. Studio has the Rush chat, the separate Chat panel and a local CLI.
+Code: `crates/apps/studio/src/api/scope.rs`, `api/server.rs`, `api/mod.rs`, `crates/apps/studio-proto/src/cli.rs`, `crates/apps/studio/src/app/rush_chat.rs` and `ui/console/chat.rs`. Tests: `crates/apps/studio/src/api/tests/scope_tests.rs`, `studio-proto`'s `a_grant_without_an_agent_socket_never_tries_the_ordinary_socket`. Proposed checks appear under [Slices and proofs](#slices-and-proofs).
 Switch: none.
 
 ```text
@@ -135,6 +135,49 @@ agent CLI      ── agent socket ── bind ───► actor + project + mo
 | Paid generation with verified input and target | Refuse | Follow the provider's existing checks | Same |
 | Owner action, unclassified operation or arbitrary host command | Refuse | Refuse | Refuse |
 
+### The scoped read
+
+The first slice of fence 3, in `crates/apps/studio/src/api/scope.rs`.
+
+```text
+h2 studio / h2-editor call ─ H2_STUDIO_AGENT? ─ no ──► ordinary socket ──► Api::call (owner)
+                                   │ yes
+                                   ▼
+             agent socket ($H2_STUDIO only) ─► scope::gate (connection thread)
+                                   │   session.bind first, else refuse + close
+                                   ▼
+                       queue as Actor::Agent ─► Api::call_as (app thread)
+                                   │   grant live? on ADMITTED? target in project?
+                                   ▼
+                          journal row, then Api::call
+```
+
+| Part | Rule |
+|---|---|
+| Grant | `Grants::issue {session, project, mode, ttl}` returns `h2sa.<window>.<secret>` once (32 random bytes). Studio keeps its SHA-256, the session, project (package ids), mode, expiry and a revoked mark. `Grants::revoke` retires every grant of a session. |
+| Listener | `server::Listener::agent(path, grants)` beside the ordinary socket, mode 0600, one queue. Its connections never use the memory fast path. |
+| Bind | The first request must be `session.bind {token}`, with an id. A missing, unknown, other window's, expired or revoked token, a call or notification before the bind, and a second bind are refused and close the connection. The answer is `{session, mode, project, window}`. |
+| Every call | `gate` checks the grant again before queueing; `call_as` checks it again on the app thread, so a call queued before a revoke is refused. |
+| Admitted | `scope::ADMITTED`: `session.bind`, `session.methods` (this list's entries only) and `project.read`. `project.read` runs when its `project` (and `level`) resolves to a package of the grant's project. Every other method is refused in every mode. |
+| Ordinary socket | Unchanged for tokenless clients. `session.bind` there is `REFUSED`. |
+| Journal | One row per verdict, before the call runs: `{i, at_ms, session, conn, method, verdict, why?, target?}`. Rows stay in memory (`Grants::journal`, the last 1024) and go to `<dir>/<session>.jsonl` (`unbound.jsonl` before a bind) when `Grants::set_journal_dir` names a directory. No row carries the token or the params. |
+
+A refusal is `REFUSED` (11) with `data: {scope: "agent", why, method}`.
+
+| `why` | Text the agent reads | Connection |
+|---|---|---|
+| `unbound` | `the agent socket answers only after session.bind {token}` | closed |
+| `no_grant` | `session.bind needs the session's token ($H2_STUDIO_AGENT)` | closed |
+| `unknown_grant` | `this token is not a grant of this Studio` | closed |
+| `wrong_window` | `this token was granted by another Studio window` | closed |
+| `expired` | `this session's grant has expired. The owner can start the session again` | closed |
+| `revoked` | `this session's grant was revoked` | closed |
+| `rebind` | `this connection is already bound` | closed |
+| `notification` | none: a notification gets no answer | closed |
+| `not_admitted` | `<method> is not open to the agent session` | open |
+| `outside_project` | `project "<name>" is not in this session's project (<ids>). Ask the owner to add it`; a project that resolves nowhere reads the same | open |
+| `params` | the method's own `INVALID_PARAMS` | open |
+
 **Spend.** There is no agent session spend cap, cap override, spend ticket or claim about Rush inference costs. Keep each provider's existing accounting. Paid concepts reserve estimates per dispatch in `ai/budget.rs`; ordinary `image.generate` uses a different path. Display recorded charges or estimates with their source when available. Any existing provider confirmation stays with the owner. Never manufacture `confirm: true` or change the monthly cap on the agent's behalf.
 
 **Load.** Apply the proposed 120 calls per rolling minute per session across connections, including denied attempts. Return a retry delay and coalesce repeated refusals. Bound outstanding tickets, waits, output bytes and concurrent builds. Count actual game launches from every admitted route, at most three per verified turn. Reconnects do not refill these limits. Stop and Deny remain available during throttling.
@@ -200,7 +243,7 @@ Setup compares a manifest of paths and content digests and atomically refreshes 
 | Slice | Smallest useful result | Required proof |
 |---|---|---|
 | Shared skills | Author the three proposed skills, list all seven in repo `AGENTS.md`, ship/copy the indexed bundle. The outside workflow can run against the existing API. | Start from an original committed sketch and follow the skill in a repo session. The owner approves the read and accepts the generated proposal in the window. Attach the report with sketch revision, proposal/review IDs, verdict, receipt, renders, checks and build outcome. Repeat from the installed home and compare file digests, including references. A denied or pending review produces no acceptance claim. |
-| Scoped read | One agent listener, bind in the common CLI, one audited project read and discovery. Keep a positive list instead of classifying every method in Studio. | Cover both CLI spellings, tokenless ordinary clients, omitted/bad/wrong-window/expired grants, token reuse after revocation, pre-bind notifications, memory requests and late queued work. Verify other sessions' data and whole-window output stay private. |
+| Scoped read (built: [the scoped read](#the-scoped-read)) | One agent listener, bind in the common CLI, one audited project read and discovery. Keep a positive list instead of classifying every method in Studio. | `scope_tests`: `scope_both_cli_spellings_bind_on_the_agent_socket`, `scope_a_tokenless_client_keeps_the_ordinary_socket`, `scope_the_agent_socket_refuses_an_unbound_connection`, `scope_a_method_off_the_list_is_refused_with_the_pages_text`, `scope_a_project_read_outside_the_project_is_refused`, `scope_session_methods_lists_only_admitted_methods`, `scope_journal_rows_record_admitted_and_refused_calls`, `scope_late_queued_work_is_refused_after_revocation`. Open: closing idle bound connections and removing the listener when a grant retires, whole-window output (no capture is admitted yet). The full proof list: cover both CLI spellings, tokenless ordinary clients, omitted/bad/wrong-window/expired grants, token reuse after revocation, pre-bind notifications, memory requests and late queued work. Verify other sessions' data and whole-window output stay private. |
 | Panel and both harnesses | Hosted PTY, setup, shell warning, Stop and one exact command policy for Claude and Codex. Both kinds ship in the first usable panel. Remove the older chats with the panel. | In Rush, probe both adapters with both CLI spellings and a disallowed operation. Cover bypass/full-access defaults, stale or untrusted hooks, policy changes on resume, timeout, alternate tools, shell syntax and inherited environment. Check start failure, dead listener, second window, view close and stale-session restore. |
 | Make, edit, play | One create-only starter, one reversible brush edit, a render, a build and one held play on its own game. Use native owner actions and a session journal. Add methods only when their actual effects can be scoped. | Windowed run for each kind. Switch the edit target during a request, race a symlink change and a second create, inject a build failure, deny play, approve twice, interrupt and reconnect. Verify file contents, one effective launch, responsive UI, retry delay and redacted journal. |
 | History and more tools | Add group undo when each admitted edit supplies a stable inverse. Expand the table by owner task. Use provider accounting as supplied. | Two documents, two agents, intervening owner edit, external save, overlapping/late turns and partial publication. A conflict preserves every document. Test existing provider confirmation, duplicate paid dispatch and unknown outcome without rebilling. For each engine row, compare declared support with a project fixture and an observed result or explicit gap. |
@@ -223,7 +266,7 @@ Setup compares a manifest of paths and content digests and atomically refreshes 
 
 - **S** Both hosted harnesses can run the exact command policy, receive the binding environment at the pinned CLI, and exclude other execution paths. Prove under the supported versions, including an ordinary command that the sandbox permits, a missing hook, a Rush-injected tool and a resumed turn. A passing prefix-rule check alone proves only how argv matches.
 - **S** Studio can correlate every effect with a Rush turn across delayed jobs, rehost and interruption. Prove with interleaved owner and agent edits before enabling Undo turn.
-- The scoped CLI, installed skill copy, held-call UI and engine-specific gaps have no end-to-end implementation evidence. The sketch run and the two windowed harness runs above are acceptance criteria.
+- The scoped read is proven over real sockets in unit tests only; no Rush session has bound through it. The installed skill copy, held-call UI and engine-specific gaps have no end-to-end implementation evidence. The sketch run and the two windowed harness runs above are acceptance criteria.
 
 ## Related
 

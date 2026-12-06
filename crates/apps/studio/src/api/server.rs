@@ -4,6 +4,11 @@
 //! the [`App`](crate::App): whoever owns it answers the queue
 //! ([`super::Api::pump`]), so a window answers between frames and the
 //! user sees each edit as it lands.
+//!
+//! An agent listener ([`Listener::agent`]) shares the queue: its
+//! connections run every request through [`super::scope::gate`] first, so
+//! nothing is queued (or answered from memory) before the connection binds
+//! to a grant, and each queued request carries its [`Actor`].
 
 use std::io::{BufRead, BufReader, Read, Write};
 #[cfg(any(unix, windows))]
@@ -17,6 +22,9 @@ use std::thread;
 use agent_proto::{Request, Response, RpcError};
 use serde_json::Value;
 use studio_proto::code;
+
+pub use super::scope::Actor;
+use super::scope::{self, Grants};
 
 /// Longest request line accepted (16 MiB: a variant's text or a long
 /// script line); longer closes the connection.
@@ -51,6 +59,9 @@ fn wake() {
 pub struct Incoming {
     pub request: Request,
     reply: mpsc::Sender<Option<Response>>,
+    /// Who sent it: the owner (the ordinary socket) or a bound agent
+    /// session (the agent listener).
+    pub actor: Actor,
 }
 
 impl Incoming {
@@ -65,12 +76,42 @@ pub struct Listener {
     path: PathBuf,
     stop: Arc<AtomicBool>,
     acceptor: Option<thread::JoinHandle<()>>,
+    /// The queue its connections feed, which an agent listener beside it
+    /// joins.
+    queue: mpsc::Sender<Incoming>,
 }
 
 impl Listener {
     pub fn path(&self) -> &Path {
         &self.path
     }
+
+    /// The agent listener at `path` beside this one: its calls join this
+    /// listener's queue, and every connection must bind to one of
+    /// `grants` before anything it sends is queued
+    /// (docs/apps/studio/studio-agent.md, "Fence 3: the scope").
+    /// Dropping it stops accepting and removes the file.
+    #[cfg(any(unix, windows))]
+    pub fn agent(&self, path: &Path, grants: Arc<Grants>) -> std::io::Result<Listener> {
+        open(path, Door::Agent(grants), self.queue.clone())
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    pub fn agent(&self, path: &Path, _grants: Arc<Grants>) -> std::io::Result<Listener> {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            format!("{}: no Unix sockets here", path.display()),
+        ))
+    }
+}
+
+/// Which listener a connection came in on.
+#[derive(Clone)]
+enum Door {
+    /// The ordinary socket: the owner's clients, no binding.
+    Ordinary,
+    /// The agent listener: bind first, then the scope.
+    Agent(Arc<Grants>),
 }
 
 /// Listens at `path` and queues requests on the returned receiver. A
@@ -78,6 +119,12 @@ impl Listener {
 /// still answers on is an error, as is anything that isn't a socket.
 #[cfg(any(unix, windows))]
 pub fn listen(path: &Path) -> std::io::Result<(Listener, mpsc::Receiver<Incoming>)> {
+    let (tx, rx) = mpsc::channel();
+    Ok((open(path, Door::Ordinary, tx)?, rx))
+}
+
+#[cfg(any(unix, windows))]
+fn open(path: &Path, door: Door, tx: mpsc::Sender<Incoming>) -> std::io::Result<Listener> {
     let invalid = |m: String| std::io::Error::new(std::io::ErrorKind::InvalidInput, m);
     if path.to_str().is_some_and(|s| s.starts_with("tcp:")) {
         return Err(invalid(format!(
@@ -89,7 +136,7 @@ pub fn listen(path: &Path) -> std::io::Result<(Listener, mpsc::Receiver<Incoming
         std::fs::create_dir_all(dir)?;
     }
     let listener = agent_proto::local_socket::listen(path)?;
-    let (tx, rx) = mpsc::channel();
+    let queue = tx.clone();
     let stop = Arc::new(AtomicBool::new(false));
     let s = Arc::clone(&stop);
     let acceptor = thread::Builder::new()
@@ -101,19 +148,18 @@ pub fn listen(path: &Path) -> std::io::Result<(Listener, mpsc::Receiver<Incoming
                 }
                 let Ok(conn) = conn else { continue };
                 let tx = tx.clone();
+                let door = door.clone();
                 let _ = thread::Builder::new()
                     .name("studio-conn".into())
-                    .spawn(move || serve(conn, tx));
+                    .spawn(move || serve(conn, tx, door));
             }
         })?;
-    Ok((
-        Listener {
-            path: path.to_path_buf(),
-            stop,
-            acceptor: Some(acceptor),
-        },
-        rx,
-    ))
+    Ok(Listener {
+        path: path.to_path_buf(),
+        stop,
+        acceptor: Some(acceptor),
+        queue,
+    })
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -137,13 +183,17 @@ impl Drop for Listener {
 
 /// One connection: a line in, its answer out, in order.
 #[cfg(any(unix, windows))]
-fn serve(conn: UnixStream, tx: mpsc::Sender<Incoming>) {
+fn serve(conn: UnixStream, tx: mpsc::Sender<Incoming>, door: Door) {
     let _connection = mem_watch::agent_activity::connection();
     let _scope = mem_watch::scope("agent.socket");
     let Ok(mut out) = conn.try_clone() else {
         return;
     };
     let mut lines = BufReader::new(conn);
+    let mut agent = match &door {
+        Door::Ordinary => None,
+        Door::Agent(grants) => Some(scope::Conn::new(grants)),
+    };
     loop {
         let mut line = String::new();
         match (&mut lines).take(MAX_LINE).read_line(&mut line) {
@@ -154,14 +204,44 @@ fn serve(conn: UnixStream, tx: mpsc::Sender<Incoming>) {
         if line.trim().is_empty() {
             continue;
         }
-        let reply = match serde_json::from_str::<Request>(&line) {
+        let parsed = serde_json::from_str::<Request>(&line);
+        // The agent listener's gate: before the memory fast path and the
+        // queue. A request that closes the connection is answered first.
+        let (parsed, actor) = match (parsed, &door, agent.as_mut()) {
+            (Ok(request), Door::Agent(grants), Some(conn)) => match scope::gate(grants, conn, request) {
+                scope::Gate::Pass(request, actor) => (Ok(request), actor),
+                scope::Gate::Answer(r) => {
+                    if write(&mut out, &r).is_err() {
+                        return;
+                    }
+                    continue;
+                }
+                scope::Gate::Close(r) => {
+                    if let Some(r) = r {
+                        let _ = write(&mut out, &r);
+                    }
+                    return;
+                }
+            },
+            // Unparsed on the agent listener: the parse error, and an
+            // unbound connection closes.
+            (Err(e), Door::Agent(_), Some(conn)) => {
+                let r = Response::err(Value::Null, RpcError::new(code::PARSE, format!("not a request: {e}")));
+                if write(&mut out, &r).is_err() || conn.bound.is_none() {
+                    return;
+                }
+                continue;
+            }
+            (parsed, _, _) => (parsed, Actor::Owner),
+        };
+        let reply = match parsed {
             Err(e) => Some(Response::err(
                 Value::Null,
                 RpcError::new(code::PARSE, format!("not a request: {e}")),
             )),
             Ok(request) => {
                 mem_watch::agent_activity::served();
-                if agent_proto::memory_serve::supports(&request.method) {
+                if matches!(actor, Actor::Owner) && agent_proto::memory_serve::supports(&request.method) {
                     let result = agent_proto::memory_serve::call(&request.method, request.params);
                     request.id.map(|id| match result {
                         Ok(v) => Response::ok(id, v),
@@ -174,6 +254,7 @@ fn serve(conn: UnixStream, tx: mpsc::Sender<Incoming>) {
                         .send(Incoming {
                             request,
                             reply: rtx,
+                            actor,
                         })
                         .is_err()
                     {
@@ -187,16 +268,20 @@ fn serve(conn: UnixStream, tx: mpsc::Sender<Incoming>) {
                 }
             }
         };
-        if let Some(r) = reply {
-            let _scope = mem_watch::scope("agent.reply");
-            let Ok(mut text) = serde_json::to_string(&r) else {
-                return;
-            };
-            text.push('\n');
-            let _reply_buffer = REPLY_BYTES.track(text.capacity() as u64);
-            if out.write_all(text.as_bytes()).is_err() {
-                return;
-            }
+        if let Some(r) = reply
+            && write(&mut out, &r).is_err()
+        {
+            return;
         }
     }
+}
+
+/// Writes one answer line.
+#[cfg(any(unix, windows))]
+fn write(out: &mut UnixStream, r: &Response) -> std::io::Result<()> {
+    let _scope = mem_watch::scope("agent.reply");
+    let mut text = serde_json::to_string(r).map_err(std::io::Error::other)?;
+    text.push('\n');
+    let _reply_buffer = REPLY_BYTES.track(text.capacity() as u64);
+    out.write_all(text.as_bytes())
 }
