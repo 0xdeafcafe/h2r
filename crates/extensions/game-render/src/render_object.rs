@@ -235,6 +235,14 @@ fn ray_json(t: &engine::sim_lightmap::object::trace::Trace) -> serde_json::Value
     json!({"unlit": t.unlit, "rays": rays, "sky": t.sky, "sampled": t.sampled, "reason": t.reason()})
 }
 
+/// Which arm of the light build (`0x000d4080`, `light::build`) makes the
+/// sampled record: `"halo1"` on a converted Halo 1 level (Halo 1's
+/// `0x91660` at half range), `"default"` otherwise. A `gldf` entry, which
+/// no level names today, is not told apart from the default arm.
+fn lighting_arm(f: &ObjectFacts) -> &'static str {
+    if f.halo1_lighting { "halo1" } else { "default" }
+}
+
 fn lighting_stage(
     f: &ObjectFacts,
     lighting: Option<&frame_scene::Lighting>,
@@ -268,8 +276,9 @@ fn lighting_stage(
     let dark = |v: [f32; 3]| v.iter().all(|c| *c <= 0.0);
     let (ambient, primary, secondary) = (vec3(l, 0x10), vec3(l, 0x30), vec3(l, 0x48));
     let source = if cinematic { "the scene block (cinematic lighting)" } else { "the object's own sample (the lightmap at the bound centre)" };
+    let arm = lighting_arm(f);
     let mut detail = format!(
-        "lit from {source}: ambient {} primary {} secondary {}, {count} colour slot(s), implementation byte {:#04x}",
+        "lit from {source}: ambient {} primary {} secondary {}, {count} colour slot(s), implementation byte {:#04x}, {arm} arm",
         xyz(ambient), xyz(primary), xyz(secondary), l.implementation_byte(),
     );
     if cinematic && copied == Some(false) {
@@ -284,6 +293,7 @@ fn lighting_stage(
     let mut data = json!({
         "cinematic": cinematic,
         "source": if cinematic { "scene_block" } else { "sample" },
+        "arm": arm,
         "instance_view": from,
         "sample_point": f.bound_centre, "origin": f.position,
         "scene_block": scene_json, "scene_block_copied": copied,
@@ -755,6 +765,7 @@ mod tests {
             bound_radius: 0.8,
             placement: -1,
             scene_lights: None,
+            halo1_lighting: false,
         }
     }
 

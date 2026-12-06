@@ -263,3 +263,68 @@ fn build_takes_the_tag_entry_when_one_matches() {
     );
     assert_eq!(read3(&m, LIGHT + 0x38), [0; 3], "negatives clamped to 0");
 }
+
+/// Halo 1's record halved (`0x91660`) for Blood Gulch's Warthog as the
+/// live record's fit gives its sample: light `b = (0.57, 0.53, 0.46)`,
+/// ground `A = (0.6, 0.51, 0.46)`, the sun's incident direction (0.6, 0,
+/// 0.8) at Halo 1's accuracy 0.9
+/// (docs/rewrites/native-render/notes/2026-12-06-h1-object-lighting.md).
+#[test]
+fn halo1_builds_halo_1s_record_at_half_range() {
+    let b = [0.57, 0.53, 0.46];
+    let h = halo1([0.54, 0.0, 0.72], [0.6, 0.51, 0.46], b);
+    let near = |got: [f32; 3], want: [f32; 3]| got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-4);
+    assert!(near(h.ambient, [0.243, 0.227, 0.199]), "{:?}", h.ambient);
+    assert_eq!(h.primary, b);
+    assert!(near(h.primary_direction.unwrap(), [-0.6, 0.0, -0.8]));
+    // lum(b) = 0.53398.
+    assert!(near(h.secondary, [0.32039, 0.27233, 0.24563]), "{:?}", h.secondary);
+    assert_eq!(h.secondary_direction, [0.0, 0.0, 1.0]);
+    assert_eq!(halo1([0.0; 3], [0.0; 3], b).primary_direction, None);
+}
+
+const LTMP: u32 = 0xa000;
+
+fn mark_halo1(m: &mut FakeGuest, word: u32) {
+    m.put_u32(LIGHTMAP, LTMP).put_u32(LTMP + 0x38, word);
+}
+
+/// On a level whose lightmap root holds the marker the build writes
+/// Halo 1's colours and directions; the default arm's other fields stay.
+/// Any other word, or no lightmap, takes the default arm as before.
+#[test]
+fn build_takes_halo_1s_arm_on_a_marked_level() {
+    let sample = |m: &mut FakeGuest| {
+        put3(m, SAMPLE, [0.54, 0.0, 0.72]);
+        m.put_u32(SAMPLE + 0xc, 0x0099_8275).put_u32(SAMPLE + 0x10, 0x0091_8775);
+    };
+    let words = |m: &FakeGuest| -> Vec<u32> { (0..0x14).map(|i| m.u32(LIGHT + 4 * i).unwrap()).collect() };
+
+    let mut plain = world();
+    sample(&mut plain);
+    build(&mut plain, FPU, LIGHT, SAMPLE, 1, 0).unwrap();
+    assert!(!halo1_level(&plain), "no lightmap");
+    let mut other = world();
+    sample(&mut other);
+    mark_halo1(&mut other, 0);
+    assert!(!halo1_level(&other));
+    build(&mut other, FPU, LIGHT, SAMPLE, 1, 0).unwrap();
+    assert_eq!(words(&other), words(&plain), "an unmarked lightmap is the default arm");
+
+    let mut m = world();
+    sample(&mut m);
+    mark_halo1(&mut m, HALO1_MARKER);
+    assert!(halo1_level(&m));
+    build(&mut m, FPU, LIGHT, SAMPLE, 1, 0).unwrap();
+    let a = run(&mut world()).unpack(0x0099_8275).unwrap().map(f32::from_bits);
+    let b = run(&mut world()).unpack(0x0091_8775).unwrap().map(f32::from_bits);
+    let h = halo1([0.54, 0.0, 0.72], a, b);
+    let bits = |v: [f32; 3]| v.map(|c| c.clamp(0.0, 1.0).to_bits());
+    assert_eq!(read3(&m, LIGHT), bits(h.ambient));
+    assert_eq!(read3(&m, LIGHT + 0x20), bits(h.primary));
+    assert_eq!(read3(&m, LIGHT + 0x2c), h.primary_direction.unwrap().map(f32::to_bits));
+    assert_eq!(read3(&m, LIGHT + 0x38), bits(h.secondary));
+    assert_eq!(read3(&m, LIGHT + 0x44), [0, 0, f(1.0)]);
+    let (got, want) = (words(&m), words(&plain));
+    assert_eq!(got[3..8], want[3..8], "the default arm's +0xc..+0x1c stay");
+}

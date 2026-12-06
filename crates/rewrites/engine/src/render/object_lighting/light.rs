@@ -5,6 +5,7 @@
 //! | Guest | Here | Does |
 //! |---|---|---|
 //! | `0x000d4080` | [`build`] | the sample's direction and two colours into the light: the light tag's entry for the object's kind when one matches, else the default arm; every channel clamped to 0..1 |
+//! | Halo 1 `0x91660` | [`halo1`] | on a converted Halo 1 level ([`halo1_level`]: `h1lm` at the `ltmp`'s `+0x38`), the ambient, primary and secondary Halo 1 builds from the sample, at half range; replaces both arms above |
 //! | `0x000d37f0` | `Run::entry` | the light tag's last entry whose flags name the kind (or bit 0): clamped colours, a cone, the tag's four functions; AL false when none matches |
 //! | `0x00117c80` | `Run::cone` | a direction pulled inside a cone of the given angle, its planar part renormalised |
 //! | `0x00030bf0` | `Run::normalise` | a vector to unit length; one shorter than `[0x0045dbdc]` stays |
@@ -62,6 +63,56 @@ mod k {
     pub const SPREAD: u32 = 0x0045_dc1c;
     pub const KIND_BASE: u32 = 0x0045_dd1c;
     pub const BALANCE: u32 = 0x0045_dd30;
+}
+
+/// The active lightmap (`ltmp`), whose root `+0x38` holds [`HALO1_MARKER`]
+/// on a converted Halo 1 level.
+const LIGHTMAP: u32 = 0x004e_0344;
+/// What a converted Halo 1 level's `ltmp` root holds at `+0x38`
+/// (`h1convert::structure::LTMP_HALO1_MARKER`): its pages are Halo 1's
+/// light at half range. Halo 2 reads the root only at `+0x34`, `+0x80` and
+/// `+0x84` (E: every load through `[0x004e0344]`).
+pub const HALO1_MARKER: u32 = u32::from_le_bytes(*b"h1lm");
+
+/// Whether the loaded level is a Halo 1 conversion: its active lightmap's
+/// root holds [`HALO1_MARKER`]. False when no lightmap is loaded or the
+/// reads fail.
+pub fn halo1_level(m: &dyn GuestMemory) -> bool {
+    let Ok(ltmp) = m.u32(LIGHTMAP) else { return false };
+    ltmp != 0 && m.u32(ltmp.wrapping_add(0x38)).is_ok_and(|w| w == HALO1_MARKER)
+}
+
+/// Halo 1's object lighting (`0x91660`, docs/rewrites/native-render/notes/2026-12-06-h1-object-lighting.md)
+/// at half range, for Halo 2's `x2` object pass. Colours before the
+/// build's 0..1 clamp.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Halo1Light {
+    /// `0.4 b + 0.015`: Halo 1's `0.4 C + 0.03` with `C = 2 b`.
+    pub ambient: [f32; 3],
+    /// `b`, Halo 1's light 0 `C` halved.
+    pub primary: [f32; 3],
+    /// Away from the incident direction (`-I`); `None` when the sample's
+    /// vector has no length (the default arm's stays).
+    pub primary_direction: Option<[f32; 3]>,
+    /// `A × lum(b)`: Halo 1's bounce `A × lum(C)` halved.
+    pub secondary: [f32; 3],
+    /// Up, the ground's bounce. Halo 1 sends it along the surface normal
+    /// under the hit, which Halo 2's sample does not keep.
+    pub secondary_direction: [f32; 3],
+}
+
+/// [`Halo1Light`] from a sample: `v` its vector (on a converted level the
+/// incident direction, stream `0x30`), `a` its base colour, `b` its light.
+pub fn halo1(v: [f32; 3], a: [f32; 3], b: [f32; 3]) -> Halo1Light {
+    let lum = 0.299 * b[0] + 0.587 * b[1] + 0.114 * b[2];
+    let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    Halo1Light {
+        ambient: b.map(|c| 0.4 * c + 0.015),
+        primary: b,
+        primary_direction: (length > 1e-4).then(|| v.map(|c| -c / length)),
+        secondary: a.map(|c| c * lum),
+        secondary_direction: [0.0, 0.0, 1.0],
+    }
 }
 
 /// `0x000d4080(esi = light, eax = sample, ecx = kind, push flags)`, `ret 4`.
@@ -676,7 +727,19 @@ impl Run<'_> {
             datum = self.u32(self.u32(SCENARIO)?.wrapping_add(0x184))?;
         }
         let tag = self.u32(self.u32(TAGS)?.wrapping_add(((datum & 0xffff) << 4) + 8))?;
-        if tag == 0 || !self.entry(tag, kind, sample, light, a, b)? {
+        if halo1_level(&*self.m) {
+            // The default arm's other fields (`+0xc..+0x1c`), then Halo 1's
+            // colours and directions over it.
+            self.default_light(light, v, l, small, a, b, one, half)?;
+            let h = halo1(self.vec3(sample)?.map(f32::from_bits), a.map(f32::from_bits), b.map(f32::from_bits));
+            self.set3(light, h.ambient.map(f32::to_bits))?;
+            self.set3(light.wrapping_add(0x20), h.primary.map(f32::to_bits))?;
+            if let Some(d) = h.primary_direction {
+                self.set3(light.wrapping_add(0x2c), d.map(f32::to_bits))?;
+            }
+            self.set3(light.wrapping_add(0x38), h.secondary.map(f32::to_bits))?;
+            self.set3(light.wrapping_add(0x44), h.secondary_direction.map(f32::to_bits))?;
+        } else if tag == 0 || !self.entry(tag, kind, sample, light, a, b)? {
             self.default_light(light, v, l, small, a, b, one, half)?;
         }
         // 0x000d4691: every channel into 0..1.
