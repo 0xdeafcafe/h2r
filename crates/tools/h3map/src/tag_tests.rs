@@ -10,10 +10,12 @@ fn fourcc(s: &str) -> FourCc {
 }
 
 /// The groups slices 2 and 9 define, the camera's exposure, and slice 13's
-/// HUD, weapons, equipment, projectiles, damage effects and animation graphs.
-const GROUPS: [&str; 30] = [
+/// HUD, weapons, equipment, projectiles, damage effects, animation graphs
+/// and vehicles.
+const GROUPS: [&str; 31] = [
     "bitm", "sbsp", "sLdT", "scnr", "mode", "rmsh", "rmtr", "rmd ", "rmhg", "rmt2", "rmdf", "rmop", "pixl", "vtsh", "skya",
     "coll", "phmo", "scen", "lsnd", "snd!", "ugh!", "snde", "cfxs", "chdt", "chgd", "weap", "eqip", "proj", "jpt!", "jmad",
+    "vehi",
 ];
 
 struct Mem {
@@ -247,6 +249,30 @@ fn disc_every_typed_tag_of_guardian_reads_and_writes_back_to_its_bytes() {
     }
     eprintln!("{tags} tags, {structs} structs, {bytes} bytes written back");
     assert!(tags > 2000 && structs > tags);
+}
+
+/// Riverworld's vehicles (warthog and its turrets, mongoose, ghost,
+/// banshee, scorpion, wraith, the machine-gun turret) read through the
+/// `vehi` definition and write back to their bytes.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_riverworld_vehicles_read_and_write_back_to_their_bytes() {
+    let Some(img) = image() else { return };
+    let mut m = disc::open_map(img, "maps/riverworld.map").unwrap();
+    let ids = m.tags_of_group(fourcc("vehi"));
+    let names: Vec<String> = ids.iter().map(|id| m.tag_name(*id).unwrap_or("?").to_owned()).collect();
+    for want in ["warthog\\warthog", "mongoose\\mongoose", "ghost\\ghost", "banshee\\banshee", "scorpion\\scorpion"] {
+        assert!(names.iter().any(|n| n.ends_with(want)), "riverworld has no {want}: {names:?}");
+    }
+    for (id, name) in ids.into_iter().zip(&names) {
+        let tag = m.read_typed(id).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let root_len = tag.def.root.size as usize;
+        assert_eq!(tag.root_bytes().unwrap(), m.read_tag_addr(tag.addr, root_len).unwrap(), "{name}: root");
+        for seg in tag.segments().unwrap() {
+            let want = m.read_tag_addr(seg.addr, seg.bytes.len()).unwrap();
+            assert!(want == seg.bytes, "{name}: segment at {:#x}+{:#x}", seg.addr, seg.bytes.len());
+        }
+    }
 }
 
 #[test]

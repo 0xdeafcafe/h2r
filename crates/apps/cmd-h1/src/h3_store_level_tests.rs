@@ -99,6 +99,38 @@ fn the_rows_give_each_halo3_item_its_halo2_and_halo1_tags() {
     assert!(e.contains("halo3.sandbox.yaml"), "{e}");
 }
 
+/// Halo 3's vehicles have halo3 rows; a vehicle Halo 2 or Halo 1 has no
+/// counterpart for swaps to its nearest there (the Mongoose to the Ghost,
+/// the machine-gun turret to the Shade), never to none.
+#[test]
+fn the_rows_send_each_halo3_vehicle_to_a_vehicle_of_every_sandbox() {
+    let rows = Rows::read(&content()).unwrap();
+    let vehi = |path: &str| Object { group: "vehi".into(), path: path.into() };
+    let warthog = vehi("objects\\vehicles\\warthog\\warthog");
+    assert_eq!(rows.role(&warthog.key("halo3\\")), Some("vehicle.warthog"));
+    assert_eq!(rows.halo2(&warthog).unwrap(), key(b"vehi", "objects\\vehicles\\warthog\\warthog"));
+    assert_eq!(rows.halo1(&warthog).unwrap(), key(b"vehi", "halo1\\vehicles\\warthog\\warthog"));
+    let mongoose = vehi("objects\\vehicles\\mongoose\\mongoose");
+    assert_eq!(rows.role(&mongoose.key("halo3\\")), Some("vehicle.mongoose"));
+    assert_eq!(rows.halo2(&mongoose).unwrap(), key(b"vehi", "objects\\vehicles\\ghost\\ghost"));
+    assert_eq!(rows.halo1(&mongoose).unwrap(), key(b"vehi", "halo1\\vehicles\\ghost\\ghost"));
+    let turret = vehi("objects\\weapons\\turret\\machinegun_turret\\machinegun_turret");
+    assert_eq!(rows.halo2(&turret).unwrap(), key(b"vehi", "objects\\vehicles\\c_turret_ap\\c_turret_ap"));
+    assert!(rows.halo1(&turret).is_ok());
+    for (role, row) in &rows.halo3.roles {
+        if !role.starts_with("vehicle.") {
+            continue;
+        }
+        let Row::Tag(p) = row else { panic!("{role}: a Halo 3 vehicle role is none") };
+        assert_eq!(p.key.group, FourCC(*b"vehi"), "{role}");
+        let path = p.key.path.strip_prefix("halo3\\").unwrap();
+        assert!(h3convert::vehicles::template_of(path).is_some(), "{role}: {path} has no Halo 2 template");
+        for s in [&rows.halo2, &rows.halo1] {
+            assert!(matches!(s.role_row(role), Some(Row::Tag(_))), "{role}: {} has no vehicle for it", s.file);
+        }
+    }
+}
+
 #[test]
 fn item_rows_print_both_sandboxes_and_name_no_halo1_row() {
     let mut rows = Rows::read(&content()).unwrap();

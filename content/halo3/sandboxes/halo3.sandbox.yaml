@@ -8,9 +8,9 @@
 # (halo2.sandbox.yaml) gives the tag it places and the Halo 1 sandbox the
 # tag a halo1 build swaps in. A Halo 3 tag with no row here, or a role the
 # Halo 2 file has no row, alias or `none` for, is a named error of the
-# level's import. And to convert the items: each weapon and equipment
-# palette entry with a row here is converted into the store at its row's
-# path (docs/tools/h3/weapons.md).
+# level's import. And to convert the items: each weapon, equipment and
+# vehicle row whose tag the map holds is converted into the store at its
+# row's path (docs/tools/h3/weapons.md, docs/tools/h3/vehicles.md).
 #
 # The halo3 package offers this sandbox. A build for it swaps each placed
 # item by role to the tag here; the aliases and `none` rows below cover
@@ -73,15 +73,22 @@ roles:
   equipment.health:          none
   equipment.double.speed:    none
   equipment.vision:          none
-  # Halo 3's vehicles are not converted yet: a build for this sandbox drops
-  # every placed vehicle.
-  vehicle.warthog:           none
-  vehicle.warthog.rocket:    none
-  vehicle.ghost:             none
-  vehicle.scorpion:          none
-  vehicle.banshee:           none
-  vehicle.wraith:            none
-  vehicle.turret.shade:      none
+  # Vehicles, each converted over Halo 2's of its kind from the first
+  # imported map that holds it (Riverworld; the Shade from Guardian;
+  # `h3convert::vehicles`, docs/tools/h3/vehicles.md). A warthog's turret
+  # is its model variant: Halo 2's rocket warthog role takes the gauss.
+  # Halo 2 and Halo 1 send the Mongoose to the Ghost, the troop warthog to
+  # the warthog and the machine-gun turret to the Shade.
+  vehicle.warthog:           { group: vehi, path: 'halo3\objects\vehicles\warthog\warthog' }
+  vehicle.warthog.rocket:    { group: vehi, path: 'halo3\objects\vehicles\warthog\warthog', variant: gauss }
+  vehicle.warthog.troop:     { group: vehi, path: 'halo3\objects\vehicles\warthog\warthog', variant: troop }
+  vehicle.mongoose:          { group: vehi, path: 'halo3\objects\vehicles\mongoose\mongoose' }
+  vehicle.ghost:             { group: vehi, path: 'halo3\objects\vehicles\ghost\ghost' }
+  vehicle.scorpion:          { group: vehi, path: 'halo3\objects\vehicles\scorpion\scorpion' }
+  vehicle.banshee:           { group: vehi, path: 'halo3\objects\vehicles\banshee\banshee' }
+  vehicle.wraith:            { group: vehi, path: 'halo3\objects\vehicles\wraith\wraith' }
+  vehicle.turret.shade:      { group: vehi, path: 'halo3\objects\vehicles\shade\shade' }
+  vehicle.turret.machinegun: { group: vehi, path: 'halo3\objects\weapons\turret\machinegun_turret\machinegun_turret' }
 aliases:
   # Halo 2's and Halo 1's weapons Halo 3 has no multiplayer counterpart for.
   weapon.plasma.cannon:  weapon.rocket.launcher

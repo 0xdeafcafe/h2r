@@ -59,7 +59,7 @@ The tag placed is a collection (`itmc`; `vehc` for a vehicle): the netgame equip
 | `objects\powerups\over_shield\over_shield` | `multiplayer\powerups\powerup_super_shield` |
 | `objects\powerups\active_camouflage\active_camouflage` | `multiplayer\powerups\powerup_invisibility` |
 
-A tag no collection or several hold (the warthog: `single_vehicles\warthog`, `warthog_gauss`) is a named error and the item is not placed. A `halo1` build swaps each collection's entry by role (`workspace::sandbox_source`). The import prints a `row` per item tag: role, Halo 2 tag, Halo 1 tag (the flamethrower maps to the shotgun). The `halo3` package offers the Halo 3 file as a sandbox: the import converts its weapons and equipment, and a `halo3` build swaps each collection's entry to them by role ([weapons.md](weapons.md)).
+A tag no collection or several hold (the warthog: `single_vehicles\warthog`, `warthog_gauss`) is a named error and the item is not placed. A `halo1` build swaps each collection's entry by role (`workspace::sandbox_source`). The import prints a `row` per item tag: role, Halo 2 tag, Halo 1 tag (the flamethrower maps to the shotgun). The `halo3` package offers the Halo 3 file as a sandbox: the import converts its weapons, equipment and vehicles, and a `halo3` build swaps each collection's entry to them by role ([weapons.md](weapons.md), [vehicles.md](vehicles.md)).
 
 | Halo 3 role Halo 2 lacks | Halo 3 tag (named, not placed) |
 |---|---|

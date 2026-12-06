@@ -84,7 +84,7 @@ A Halo 3 `eqip` has no grenade field (Halo 3's globals list its grenades), so th
 - Thrown grenades stay Halo 2's: the globals' grenades are not swapped, so a converted frag grenade picks up as Halo 2's frag.
 - Weapon class and name are Halo 3's: a unit holds a weapon only when its graph has the pair, so Halo 2's bipeds hold them only once the biped slice gives a graph with Halo 3's classes.
 - Equipment with no Halo 2 kind is not converted, named: the spike and firebomb grenades, the custom powerup, and the deployable equipment (bubble shield, trip mine, power drain, instant cover, grav lift, flare).
-- Roles Halo 2 or Halo 1 have and Halo 3 lacks are aliases or `none` in `halo3.sandbox.yaml`: the fuel rod and plasma cannon are the rocket launcher, the beam rifle the sniper, the brute plasma rifle and sentinel beam the plasma rifle; ammunition, health, speed, vision and every vehicle are dropped. The file names no characters (the biped slice).
+- Roles Halo 2 or Halo 1 have and Halo 3 lacks are aliases or `none` in `halo3.sandbox.yaml`: the fuel rod and plasma cannon are the rocket launcher, the beam rifle the sniper, the brute plasma rifle and sentinel beam the plasma rifle; ammunition, health, speed and vision are dropped. Vehicles have rows of their own ([vehicles.md](vehicles.md)). The file names no characters (the biped slice).
 - Guardian places Halo 3's mauler, spiker, gravity hammer and Spartan laser only through a Halo 2 row for their role; with none they are not placed ([scenario.md](scenario.md)). They convert into the store all the same.
 
 ## Evidence

@@ -139,7 +139,7 @@ pub fn collision_globals(
 
 /// The Halo 3 `hlmt`'s material table: (collision material, global
 /// material) names.
-fn hlmt_materials<R: Read + Seek>(set: &mut MapSet<R>, hlmt: H3Id) -> Result<Vec<(String, String)>> {
+pub fn hlmt_materials<R: Read + Seek>(set: &mut MapSet<R>, hlmt: H3Id) -> Result<Vec<(String, String)>> {
     let bytes = set.main.read_tag(hlmt)?;
     if bytes.len() < H3_HLMT_MATERIALS + 8 {
         return Err(invalid("the hlmt ends before its materials"));
