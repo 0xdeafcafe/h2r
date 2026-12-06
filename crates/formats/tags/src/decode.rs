@@ -137,6 +137,86 @@ impl std::fmt::Debug for Image {
     }
 }
 impl Image {
+    /// One image without decoding unrelated sprite sequences. Map builders can
+    /// share image or sequence blocks between tags within the metadata region.
+    pub fn read<R: Read + Seek>(map: &mut Map<R>, id: TagId, index: usize) -> Result<Self> {
+        let tag = map.tag(id)?;
+        if tag.group != FourCC(*b"bitm") {
+            return Err(Error::UnsupportedGroup(tag.group));
+        }
+        let location = tag.location.ok_or(map::Error::NoTagData)?;
+        if location.size < BitmapHeader::SIZE as u32 {
+            return Err(Error::Invalid("short bitmap header"));
+        }
+        let offset = location
+            .space
+            .translate(location.address, BitmapHeader::SIZE as u32)?;
+        let header =
+            BitmapHeader::decode(&map.read_file_range(offset, BitmapHeader::SIZE as u64)?)?;
+        let index = u32::try_from(index).map_err(|_| Error::Invalid("bitmap image index"))?;
+        if index >= header.images.count || !header.images.address.is_multiple_of(4) {
+            return Err(Error::Invalid("bitmap image block or index"));
+        }
+        let bytes = header
+            .images
+            .count
+            .checked_mul(BitmapImage::SIZE as u32)
+            .ok_or(Error::Invalid("bitmap image block size"))?;
+        let block = location.space.translate(header.images.address, bytes)?;
+        let offset = block + u64::from(index) * BitmapImage::SIZE as u64;
+        let record = map.read_file_range(offset, BitmapImage::SIZE as u64)?;
+        Self::from_wire(BitmapImage::decode(&record)?, map.header())
+    }
+
+    fn from_wire(wire: BitmapImage, h: &map::Header) -> Result<Self> {
+        if wire.signature != FourCC(*b"bitm").as_u32() {
+            return Err(Error::Invalid("bitmap image signature"));
+        }
+        let mut lods = [None; 3];
+        for (i, lod) in lods.iter_mut().enumerate() {
+            if wire.lod_sizes[i] == 0 {
+                continue;
+            }
+            let pointer = RawPointer::decode(wire.lod_pointers[i])
+                .ok_or(Error::Invalid("nonempty bitmap LOD has null pointer"))?;
+            *lod = Some(ResourceRange {
+                pointer,
+                size: wire.lod_sizes[i],
+            });
+        }
+        let low_detail = if wire.low_detail_size == 0 {
+            None
+        } else {
+            if u64::from(wire.low_detail_offset) + u64::from(wire.low_detail_size)
+                > u64::from(h.low_detail_size)
+            {
+                return Err(Error::Invalid("low-detail bitmap range"));
+            }
+            let offset = h
+                .low_detail_offset
+                .checked_add(wire.low_detail_offset)
+                .ok_or(Error::Invalid("low-detail bitmap offset overflow"))?;
+            if u64::from(offset) + u64::from(wire.low_detail_size) > u64::from(h.file_size) {
+                return Err(Error::Invalid("low-detail data outside map"));
+            }
+            Some(ResourceRange {
+                pointer: RawPointer {
+                    file: ResourceFile::Local,
+                    offset,
+                },
+                size: wire.low_detail_size,
+            })
+        };
+        Ok(Self {
+            format: wire.format.0.into(),
+            kind: wire.kind.0.into(),
+            dimensions: [wire.width, wire.height, u16::from(wire.depth)],
+            mip_count: wire.mip_count,
+            lods,
+            low_detail,
+            wire,
+        })
+    }
     pub fn is_swizzled(&self) -> bool {
         self.wire.flags.0 & 8 != 0
     }
@@ -260,56 +340,7 @@ impl DecodedTag {
                 let mut images = Vec::new();
                 for b in image_bytes.as_chunks::<{ BitmapImage::SIZE }>().0 {
                     let wire: BitmapImage = payload.nested(b, &mut validation)?;
-                    if wire.signature != FourCC(*b"bitm").as_u32() {
-                        return Err(Error::Invalid("bitmap image signature"));
-                    }
-                    let mut lods = [None; 3];
-                    for (i, lod) in lods.iter_mut().enumerate() {
-                        if wire.lod_sizes[i] == 0 {
-                            continue;
-                        }
-                        let pointer = RawPointer::decode(wire.lod_pointers[i])
-                            .ok_or(Error::Invalid("nonempty bitmap LOD has null pointer"))?;
-                        *lod = Some(ResourceRange {
-                            pointer,
-                            size: wire.lod_sizes[i],
-                        });
-                    }
-                    let low_detail = if wire.low_detail_size == 0 {
-                        None
-                    } else {
-                        let h = map.header();
-                        if u64::from(wire.low_detail_offset) + u64::from(wire.low_detail_size)
-                            > u64::from(h.low_detail_size)
-                        {
-                            return Err(Error::Invalid("low-detail bitmap range"));
-                        }
-                        let offset = h
-                            .low_detail_offset
-                            .checked_add(wire.low_detail_offset)
-                            .ok_or(Error::Invalid("low-detail bitmap offset overflow"))?;
-                        if u64::from(offset) + u64::from(wire.low_detail_size)
-                            > u64::from(h.file_size)
-                        {
-                            return Err(Error::Invalid("low-detail data outside map"));
-                        }
-                        Some(ResourceRange {
-                            pointer: RawPointer {
-                                file: ResourceFile::Local,
-                                offset,
-                            },
-                            size: wire.low_detail_size,
-                        })
-                    };
-                    images.push(Image {
-                        format: wire.format.0.into(),
-                        kind: wire.kind.0.into(),
-                        dimensions: [wire.width, wire.height, u16::from(wire.depth)],
-                        mip_count: wire.mip_count,
-                        lods,
-                        low_detail,
-                        wire,
-                    });
+                    images.push(Image::from_wire(wire, map.header())?);
                 }
                 let mut sequences = Vec::new();
                 // Aliased sprite spans must not amplify allocation quadratically.

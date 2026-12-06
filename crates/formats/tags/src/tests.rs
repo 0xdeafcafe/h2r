@@ -258,6 +258,18 @@ pub(crate) fn bitmap_map() -> Vec<u8> {
     b
 }
 #[test]
+fn image_reader_follows_shared_metadata_and_checks_the_requested_index() {
+    let mut bytes = bitmap_map();
+    // Only the header belongs to the tag. The image block is elsewhere
+    // in the same map metadata region, as in assembled Halo 1 maps.
+    put(&mut bytes, 0x102c + 12, 0x4c);
+    let mut map = map::Map::from_reader(std::io::Cursor::new(bytes)).unwrap();
+    let id = TagId(0xa0000000);
+    assert_eq!(Image::read(&mut map, id, 1).unwrap().dimensions, [16, 8, 1]);
+    assert!(Image::read(&mut map, id, 2).is_err());
+}
+
+#[test]
 fn reads_a_bitmap_end_to_end_and_rejects_corrupt_nested_pointers() {
     use std::io::Cursor;
     let mut m = map::Map::from_reader(Cursor::new(bitmap_map())).unwrap();

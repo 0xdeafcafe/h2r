@@ -653,7 +653,7 @@ fn users_of(ctx: &Context, graph: TagId) -> Vec<ModelUser> {
 }
 
 /// The sphere covering `bounds`.
-fn sphere_of(bounds: Option<([f32; 3], [f32; 3])>) -> ([f32; 3], f32) {
+pub(crate) fn sphere_of(bounds: Option<([f32; 3], [f32; 3])>) -> ([f32; 3], f32) {
     bounds.map_or(([0.0; 3], 0.0), |(lo, hi)| {
         let c = std::array::from_fn(|k| (lo[k] + hi[k]) * 0.5);
         let r = (0..3).map(|k| (hi[k] - c[k]).powi(2)).sum::<f32>().sqrt();
