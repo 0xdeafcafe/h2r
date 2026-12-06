@@ -18,12 +18,13 @@ that is already running, inspect it through the agent API. See the
 ## Pair once
 
 Use an existing pairing when available. For a new host, install from
-Terminal on the playing Mac's logged-in desktop using its built `h2`.
+Terminal on the playing Mac's logged-in desktop using its built `h2-lab`
+(`cargo build --release -p h2-lab`; the lab is never part of the player's `h2`).
 Allow the macOS Firewall prompt if it appears and keep that Mac logged
 in and awake. Substitute a Bonjour name for the example `lab-mac`.
 
 ```sh
-h2 lab host install --name lab-mac
+h2 lab host install --name lab-mac   # or target/release/h2-lab host install ...
 ```
 
 On the driving Mac, use the single-use code printed by install. If it

@@ -71,7 +71,6 @@ use cmd_h1::h1_import;
 use cmd_h1::h3_store_import;
 use cmd_host::host_cmd;
 #[cfg(all(unix, feature = "desktop"))]
-use cmd_dev::lab;
 #[cfg(feature = "desktop")]
 use cmd_live::lighting;
 use cmd::live_accounts;
@@ -518,12 +517,6 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
     }
     if cmd == "coop-probe" {
         std::process::exit(coop_probe_cmd::run(args.collect())?);
-    }
-    if cmd == "lab" {
-        #[cfg(unix)]
-        return lab::run(args.collect());
-        #[cfg(not(unix))]
-        bail!("h2 lab needs Unix sockets");
     }
     if cmd == "studio" {
         return studio_proto::cli::run("h2 studio", args.collect());

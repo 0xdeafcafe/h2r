@@ -543,7 +543,7 @@ the run's map on the disc; a Map Pack map (a `t:\` path) has none.
   on without.
 - **Cleanup.** The batch removes `<out>/runs/<id>/data` after each run
   and `h2 lab` removes every `runs/*/data`
-  (`crates/apps/cmd-dev/src/lab/simbench.rs`, `remove_run_data`). The
+  (`crates/apps/h2-lab/src/simbench.rs`, `remove_run_data`). The
   template is under the image's `--out`, not the batch's, and the run's
   copies are clones, so neither touches it.
 - **The switch.** `H2_SIM_CACHE_TEMPLATE=0` (or `off`, `false`, `no`)

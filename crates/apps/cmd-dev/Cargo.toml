@@ -1,6 +1,6 @@
 [package]
 name = "cmd-dev"
-description = "H2's developer commands: the agent client, emit, films, the lab, lockstep, memory, movies, parity and the store (docs/dev/crate-structure.md)"
+description = "H2's developer commands: the agent client, emit, films, lockstep, memory, movies, parity and the store (docs/dev/crate-structure.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -21,7 +21,7 @@ mem-watch.workspace = true
 film = { path = "../../live/film" }
 # The default data root (`content::store::default_data_root`).
 content.workspace = true
-# The app data, cache and config directories (coop, Live, lab, follow).
+# The app data, cache and config directories (coop, Live, follow).
 host-dirs.workspace = true
 tags = { workspace = true, optional = true }
 map = { workspace = true, optional = true }
@@ -62,10 +62,6 @@ image = { version = "0.25", default-features = false, features = ["jpeg"], optio
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
-# Paired LAN lab connections (TLS 1.3 and HMAC).
-ring = { version = "0.17", optional = true }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"], optional = true }
-subtle = { version = "2", optional = true }
 # Enable runtime-detected ARM SHA instructions for full-image cache
 # validation. sha2-asm has no MSVC build; Windows uses the portable code.
 sha2 = { workspace = true, features = ["asm"], optional = true }
@@ -73,7 +69,7 @@ sha2 = { workspace = true, features = ["asm"], optional = true }
 [features]
 # The windowed client's commands, as the `h2` bin's `desktop` feature has them.
 default = ["desktop"]
-desktop = ["dep:tags", "dep:map", "dep:xiso", "dep:h1map", "dep:h1convert", "dep:h1-assets", "dep:h1objects", "dep:workspace", "dep:h1store", "dep:movies", "dep:emit", "dep:sha2", "dep:app", "dep:lockstep", "dep:live-hle", "dep:image", "dep:ring", "dep:rustls", "dep:subtle", "dep:sha2", "dep:cli-common", "cmd/desktop", "cmd-h1/desktop", "cmd-live/desktop", "cmd-drive/desktop"]
+desktop = ["dep:tags", "dep:map", "dep:xiso", "dep:h1map", "dep:h1convert", "dep:h1-assets", "dep:h1objects", "dep:workspace", "dep:h1store", "dep:movies", "dep:emit", "dep:sha2", "dep:app", "dep:lockstep", "dep:live-hle", "dep:image", "dep:sha2", "dep:cli-common", "cmd/desktop", "cmd-h1/desktop", "cmd-live/desktop", "cmd-drive/desktop"]
 
 [dev-dependencies]
 time = "0.3"

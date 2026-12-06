@@ -157,7 +157,7 @@ fn replace_fd(from: RawFd, to: RawFd) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lab::service::tests::Scratch;
+    use crate::service::tests::Scratch;
 
     #[test]
     fn rolling_log_caps_both_files_during_large_writes() {

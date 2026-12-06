@@ -1,9 +1,11 @@
-//! `h2 lab`: start levels on another Mac over the LAN, replay input recordings
+//! The `h2-lab` binary's code, run by `h2 lab ...`: start levels on another Mac over the LAN, replay input recordings
 //! and bring back frame stats, profiles and logs (docs/apps/cli/lab.md).
 //!
 //! `h2 lab host` runs on the machine that plays, in the user's GUI session,
 //! and owns a lab root. Clients speak [`proto`]'s JSON lines over paired TLS
 //! on the LAN or a private Unix socket on the host itself.
+
+#![cfg(unix)]
 
 mod bake;
 mod build_cache;
@@ -182,6 +184,27 @@ pub fn run(args: Vec<String>) -> Result<()> {
     }
 }
 
+/// The `h2` the host runs games with when `--h2` names none: the one beside
+/// this `h2-lab` (or beside the file it links to).
+fn h2_beside_lab() -> std::io::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    let name = format!("h2{}", std::env::consts::EXE_SUFFIX);
+    let real = exe.canonicalize().ok();
+    for dir in [exe.parent(), real.as_deref().and_then(std::path::Path::parent)]
+        .into_iter()
+        .flatten()
+    {
+        let path = dir.join(&name);
+        if path.is_file() {
+            return Ok(path);
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::NotFound,
+        format!("h2 not found next to {}; pass --h2 PATH", exe.display()),
+    ))
+}
+
 /// The cache directory the agent socket lives in too:
 /// [`agent_proto::cache_dir`].
 pub fn cache_dir() -> PathBuf {
@@ -316,14 +339,14 @@ fn parse_host_config(
         })
     };
     let root = abs(root.unwrap_or_else(|| cache_dir().join("lab")))?;
-    let repo = repo.unwrap_or_else(crate::repo_root);
+    let repo = repo.unwrap_or_else(cli_common::repo_root);
     let repo = repo
         .canonicalize()
         .with_context(|| format!("checkout {}", repo.display()))?;
     let disc = match disc.or_else(|| std::env::var_os("H2_DISC").map(PathBuf::from)) {
         Some(d) => d,
         None if repo.join("disc/halo2.iso").is_file() => repo.join("disc/halo2.iso"),
-        None => crate::default_disc()?,
+        None => cli_common::default_disc()?,
     };
     let explicit_h2 = h2.is_some();
     Ok(host::HostConfig {
@@ -332,7 +355,7 @@ fn parse_host_config(
         root,
         repo,
         disc: abs(disc)?,
-        h2: abs(h2.map_or_else(std::env::current_exe, Ok)?)?,
+        h2: abs(h2.map_or_else(h2_beside_lab, Ok)?)?,
         out: out.map(abs).transpose()?,
         cargo: cargo.unwrap_or_else(|| "cargo".into()),
         obj_cache_limit,

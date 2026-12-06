@@ -598,13 +598,13 @@ fn player_data(sh: &Shared, conn: &mut BufReader<impl Read + Write>, last: usize
 /// Copies the newest `last` sessions of `data` into `stage` (see
 /// [`player_data`]); errors when there are none.
 fn stage_player_data(data: &Path, stage: &Path, last: usize) -> Result<()> {
-    let play = crate::play_session::dir(data);
-    let sessions = crate::play_session::newest(&play, last);
+    let play = cmd::play_session::dir(data);
+    let sessions = cmd::play_session::newest(&play, last);
     ensure!(!sessions.is_empty(), "no h2 play session in {}", play.display());
     let mem = mem_watch::report_dir(data);
     fs::create_dir_all(stage)?;
     for (unix, pid) in sessions {
-        let stem = crate::play_session::stem(unix, pid);
+        let stem = cmd::play_session::stem(unix, pid);
         let to = stage.join(&stem);
         fs::create_dir(&to)?;
         for (from, name) in [(format!("{stem}.log"), "play.log"), (format!("{stem}.summary.json"), "summary.json")] {
@@ -1794,7 +1794,7 @@ fn run_bake(
 /// ([`proto::OWN_DATA_ENV`]: `H2_DATA` names the data root the player's
 /// game reads).
 fn bake_command(cfg: &HostConfig, id: &str, bake: &BakeReq, image: &Image, run_dir: &Path) -> Command {
-    let mut cmd = crate::follow::niced(&image.h2);
+    let mut cmd = cmd_drive::follow::niced(&image.h2);
     cmd.args(super::bake::verb_args(bake, &run_dir.join(super::bake::TSV)));
     cmd.arg("--disc").arg(&cfg.disc);
     if let Some(out) = &image.out {
@@ -2668,7 +2668,7 @@ fn ensure_image(
         fs::copy(build_cache::built_h2(cfg), dir.join("h2.tmp")).context("copying the built h2")?;
         fs::rename(dir.join("h2.tmp"), &image.h2)?;
         writeln!(w, "lab: h2 build into {}", dir.display())?;
-        let mut build = crate::follow::niced(&image.h2);
+        let mut build = cmd_drive::follow::niced(&image.h2);
         build.arg("build").arg(&cfg.disc).arg("--out").arg(&dir).arg("--jobs").arg(&jobs);
         for (k, _) in std::env::vars_os() {
             if k.to_str().is_some_and(|k| k.starts_with("H2_")) {

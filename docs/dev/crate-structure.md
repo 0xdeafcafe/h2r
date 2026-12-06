@@ -142,7 +142,7 @@ cli (bin: play, boot, sim, graph, completion, …) ──► boot ──► game
 | `cmd-host` | the dedicated-host supervisor and the server's map |
 | `cmd-live` | `h2 live`, the Map Pack, lighting and forge looks |
 | `cmd-drive` | the bots and co-op drives, tests and verdicts, `follow`, `watch` |
-| `cmd-dev` | `h2 agent`, emit output, films, the lab, lockstep, memory, movies, parity, the store |
+| `cmd-dev` | `h2 agent`, emit output, films, lockstep, memory, movies, parity, the store |
 
 The game reaches a command crate only through what the bin hands it: the
 Map Pack bases `live_mod_capture` installs over are `MAP_BASES`, filled in

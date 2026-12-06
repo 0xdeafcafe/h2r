@@ -1,4 +1,4 @@
-//! `h2 lab` end to end on this machine with a fake game: a host on a
+//! `h2 lab` (the `h2-lab` binary) end to end on this machine with a fake game: a host on a
 //! temporary socket, runs through `--host local` and paired TLS over loopback,
 //! builds of a bundled branch from a scratch git checkout with a fake cargo,
 //! and the image cache. Nothing here builds or runs the game.
@@ -18,6 +18,18 @@ use std::time::{Duration, Instant};
 use agent_proto::host_quit;
 use agent_proto::takeover::{self, Decision, Operation, Source};
 use serde_json::{Value, json};
+
+/// The lab binary, which every test drives with the words `h2 lab` forwards.
+const LAB: &str = env!("CARGO_BIN_EXE_h2-lab");
+
+/// The `h2` built beside `h2-lab` (`cargo build -p cli`): cargo gives a test
+/// only its own package's binaries. Only `h2 agent games` needs it, to name the
+/// host's agent directory the way a player's `h2` does.
+fn h2_beside_lab() -> PathBuf {
+    let h2 = Path::new(LAB).with_file_name("h2");
+    assert!(h2.is_file(), "build h2 first: cargo build -p cli ({} is missing)", h2.display());
+    h2
+}
 
 /// A fake `h2`: `build` makes an image directory; `play` logs its
 /// arguments and environment, writes frames to the CSV one per 50 ms until
@@ -249,8 +261,8 @@ cp '{}' "$CARGO_TARGET_DIR/release/h2"
         let host_home = host_home_of(&dir);
         let _ = fs::remove_dir_all(&host_home);
         fs::create_dir(&host_home).unwrap();
-        let child = Command::new(env!("CARGO_BIN_EXE_h2"))
-            .args(["lab", "host", "--listen", "127.0.0.1:0", "--root"])
+        let child = Command::new(LAB)
+            .args(["host", "--listen", "127.0.0.1:0", "--root"])
             .arg(&root)
             .arg("--socket")
             .arg(&socket)
@@ -323,10 +335,9 @@ cp '{}' "$CARGO_TARGET_DIR/release/h2"
     }
 
     fn h2(&self, args: &[&str], target: &[&str]) -> Output {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_h2"));
+        let mut c = Command::new(LAB);
         // The target before the command's own arguments, which may end in `-- play flags`.
-        c.arg("lab")
-            .arg(args[0])
+        c.arg(args[0])
             .args(target)
             .args(&args[1..])
             .current_dir(&self.dev);
@@ -1348,9 +1359,8 @@ fn record_without_a_host_runs_directly() {
     let disc = dir.join("halo2.iso");
     fs::write(&disc, b"x").unwrap();
     let root = dir.join("root");
-    let o = Command::new(env!("CARGO_BIN_EXE_h2"))
+    let o = Command::new(LAB)
         .args([
-            "lab",
             "record",
             "--level",
             "03a_oldmombasa",
@@ -1549,8 +1559,8 @@ fn lab_agent_forwards_calls_to_a_serve_runs_game_and_returns_exit_codes() {
     assert!(f.stdout.is_empty());
 
     // A script on stdin.
-    let mut c = Command::new(env!("CARGO_BIN_EXE_h2"));
-    c.args(["lab", "agent", "--host", "local", "--socket"])
+    let mut c = Command::new(LAB);
+    c.args(["agent", "--host", "local", "--socket"])
         .arg(&lab.socket)
         .args([id.as_str(), "-"])
         .stdin(Stdio::piped())
@@ -2130,7 +2140,7 @@ fn lab_player_data_brings_back_the_players_newest_sessions_without_consent() {
 
 fn host_agents_dir(lab: &Lab) -> PathBuf {
     let home = host_home_of(&lab.dir);
-    let o = Command::new(env!("CARGO_BIN_EXE_h2"))
+    let o = Command::new(h2_beside_lab())
         .args(["agent", "games"])
         .env("HOME", &home)
         .env("XDG_CACHE_HOME", &home)

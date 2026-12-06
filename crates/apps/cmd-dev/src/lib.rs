@@ -1,4 +1,4 @@
-//! H2's developer commands: the agent client, emit, films, the lab, lockstep, memory, movies, parity and the store. A library of the `h2` bin (`crates/apps/cli`),
+//! H2's developer commands: the agent client, emit, films, lockstep, memory, movies, parity and the store. A library of the `h2` bin (`crates/apps/cli`),
 //! which names each module with a `use` in `main.rs`; it does not depend on `boot` or `game`.
 //!
 //! The shared helpers (`cli-common`) and the lower command crates answer to `crate::x` here
@@ -31,8 +31,6 @@ pub mod emit_cache;
 #[cfg(feature = "desktop")]
 pub mod emit_output;
 pub mod film_cmd;
-#[cfg(all(unix, feature = "desktop"))]
-pub mod lab;
 #[cfg(feature = "desktop")]
 pub mod lockstep_cmd;
 pub mod mem_cmd;

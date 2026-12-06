@@ -1331,9 +1331,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "recomp",
- "ring",
  "rules",
- "rustls",
  "scenario-edit",
  "serde",
  "serde_json",
@@ -1343,7 +1341,6 @@ dependencies = [
  "sim-bench",
  "starter-map",
  "studio-proto",
- "subtle",
  "symbols",
  "syn 2.0.119",
  "tags",
@@ -1487,13 +1484,10 @@ dependencies = [
  "map",
  "mem-watch",
  "movies",
- "ring",
- "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "sim-bench",
- "subtle",
  "tags",
  "time",
  "toml 0.9.12+spec-1.1.0",
@@ -4308,6 +4302,35 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+]
+
+[[package]]
+name = "h2-lab"
+version = "0.1.0"
+dependencies = [
+ "agent-proto",
+ "anyhow",
+ "app",
+ "bots",
+ "cli-common",
+ "cmd",
+ "cmd-dev",
+ "cmd-drive",
+ "content",
+ "emit",
+ "film",
+ "host-dirs",
+ "libc",
+ "live-proto",
+ "mem-watch",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sim-bench",
+ "subtle",
+ "toml 0.9.12+spec-1.1.0",
 ]
 
 [[package]]

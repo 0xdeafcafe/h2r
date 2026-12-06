@@ -106,7 +106,7 @@ uses = ["formats", "recompiler", "runtime", "platform", "hooking", "rewrites", "
 crates = [
     "app", "app-icon", "boot", "cli", "cli-common", "cmd", "cmd-dev",
     "cmd-drive", "cmd-h1", "cmd-host", "cmd-live", "cmd-play", "cmd-recomp",
-    "cmd-tags", "h2-tools", "h2-web", "h2host", "lift-web", "live-mirror", "studio", "studio-proto", "studio-web", "uwp-host",
+    "cmd-tags", "h2-lab", "h2-tools", "h2-web", "h2host", "lift-web", "live-mirror", "studio", "studio-proto", "studio-web", "uwp-host",
 ]
 live_owned = ["cmd-drive", "cmd-live"]
 

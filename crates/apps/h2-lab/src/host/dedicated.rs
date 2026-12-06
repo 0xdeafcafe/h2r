@@ -18,7 +18,7 @@ use agent_proto::host_lobby::OpenParams;
 use anyhow::{Context, Result, ensure};
 use serde_json::json;
 
-use super::super::proto::{Dedicated, RunReq, XNET_PORTS, xnet_ports};
+use crate::proto::{Dedicated, RunReq, XNET_PORTS, xnet_ports};
 use super::{HostConfig, Image, JobOutcome, Shared, agent_socket_path};
 
 /// How long the host may take to open its agent socket and reach the main
@@ -269,7 +269,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::ffi::OsStr;
 
-    use super::super::super::proto::LAB_BASE_PORT;
+    use crate::proto::LAB_BASE_PORT;
     use super::*;
 
     fn cfg() -> HostConfig {
@@ -290,7 +290,7 @@ mod tests {
             managed: false,
             explicit_h2: false,
             grace: Duration::from_secs(5),
-            takeover: super::super::takeover::Config::default(),
+            takeover: crate::takeover::Config::default(),
             agents: std::path::PathBuf::from("/nonexistent/agents"),
         }
     }
