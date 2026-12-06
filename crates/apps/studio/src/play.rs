@@ -306,6 +306,8 @@ pub struct Play {
     launched_h2: Option<crate::update::Watch>,
     /// The launched game's level and whether it runs in editor mode.
     own_game: Option<(String, bool)>,
+    /// "Halo 2 running on {level}" has been printed for the launched game.
+    own_announced: bool,
     /// The launched game boots in Forge (`h2 play --forge`).
     own_forge: bool,
     /// Keeps the built package override available while its child runs.
@@ -392,6 +394,7 @@ impl Play {
             child_endpoint: None,
             launched_h2: None,
             own_game: None,
+            own_announced: false,
             own_forge: false,
             package_preview: None,
             script_preview: None,
@@ -472,7 +475,9 @@ impl Play {
         let paused = paired && self.paused;
         // The game this editor just started is on its way up: the pill says
         // so, in step with the status line, until the link is paired.
-        let starting = (self.waiting == Waiting::Launch)
+        // That is the child process and its level, whatever the load does to
+        // `waiting` (a world-rev bump while the level loads cancels a reload).
+        let starting = (self.child.is_some() && !paired && !self.own_announced)
             .then(|| self.own_game.as_ref().map(|(level, _)| format!("Starting {level}…")))
             .flatten();
         let (state, tone, text, why) = match &self.conn {
@@ -663,7 +668,14 @@ impl Play {
         if matches!(self.conn, Conn::Connected | Conn::Connecting | Conn::Reconnecting { .. }) {
             return None;
         }
-        pair::notice(&self.finder.running(), app)
+        let running = self.finder.running();
+        // The game Studio started is one game, however many sockets show it.
+        if let Some(own) = self.child_endpoint.as_ref()
+            && let Some(g) = running.iter().find(|g| &g.endpoint() == own)
+        {
+            return pair::notice(&[*g], app);
+        }
+        pair::notice(&running, app)
     }
 
     /// How the paired game's map compares with the one open here.
@@ -966,6 +978,7 @@ impl Play {
                 };
                 self.pending_spawn = spawn;
                 self.waiting = Waiting::Launch;
+                self.own_announced = false;
                 // The command line goes to the Log alone; the status line says what started.
                 app.log_debug(format!("{line} (log: {})", log.display()));
                 app.info(format!("Starting Halo 2 on {}…", l.level));
@@ -987,11 +1000,29 @@ impl Play {
         }
     }
 
+    /// Print "Halo 2 running on {level}" once, when the launched game is
+    /// first found by the finder or connected.
+    fn announce_own_game(&mut self, app: &mut App) {
+        if self.own_announced || self.child.is_none() {
+            return;
+        }
+        let Some((level, _)) = &self.own_game else { return };
+        let found = self.is_paired() && self.endpoint() == self.child_endpoint.as_ref()
+            || self.child_endpoint.as_ref().is_some_and(|ep| {
+                self.finder.running().iter().any(|g| &g.endpoint() == ep)
+            });
+        if found {
+            self.own_announced = true;
+            app.info(format!("Halo 2 running on {level}"));
+        }
+    }
+
     fn child_gone(&mut self, app: &mut App) {
         self.launched_h2 = None;
         app.pairing.walkthrough = false;
         app.update.set_game_stale(false);
         self.own_game = None;
+        self.own_announced = false;
         self.own_forge = false;
         self.package_preview = None;
         app.forge_variants.live = Default::default();
@@ -1027,7 +1058,12 @@ impl Play {
 
     fn update_at(&mut self, app: &mut App, now: Instant) {
         self.expire_reload(app, now);
-        if self.waiting != Waiting::Idle && self.play_world != app.session.world_rev() {
+        // The level loading bumps the world revision; that is not a reason to
+        // drop the launch (its pending spawn) the game is still coming up for.
+        if self.waiting != Waiting::Idle
+            && self.waiting != Waiting::Launch
+            && self.play_world != app.session.world_rev()
+        {
             self.cancel_reload();
         }
         let resolver = &app.pairing.resolver;
@@ -1062,6 +1098,7 @@ impl Play {
             self.child = None;
             self.child_gone(app);
         }
+        self.announce_own_game(app);
         self.reconnect(app, now);
         let events = self.link.as_ref().map(Link::drain).unwrap_or_default();
         for e in events {
@@ -1417,11 +1454,7 @@ impl Play {
             Event::Connected => {
                 if !reconnecting {
                     self.conn = Conn::Connected;
-                    if self.waiting == Waiting::Launch
-                        && let Some((level, _)) = &self.own_game
-                    {
-                        app.info(format!("Halo 2 running on {level}"));
-                    }
+                    self.announce_own_game(app);
                     app.info(format!(
                         "paired with the game at {}",
                         self.endpoint().map(ToString::to_string).unwrap_or_default()
