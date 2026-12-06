@@ -335,8 +335,7 @@ packages, or a converted Halo 1 map), then select the **Tags** tab beside **Scen
   explains the field: what it is, its unit, its value in the map file
   when you changed it, with **Reset to file value**, and when the game
   sees a change. **Developer details** inside it has the path for
-  scripts, the offset, the address and the bytes. **Bytes** (folded; **Show
-  bytes** on a list element opens it) shows the raw bytes of the field's
+  scripts, the offset, the address and the bytes. **Bytes** (open) shows the raw bytes of the field's
   part of the tag, the field lit in blue and bytes you changed in orange.
   **Data and resources** lists each block of raw data inside the tag
   with its size, and each resource (pixels, model geometry, sound) with

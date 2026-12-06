@@ -1063,8 +1063,11 @@ impl Cx<'_, '_> {
                 }
             }
             Kind::StringId => self.string_id(a, f, &b),
-            Kind::TagRef { groups } => self.reference(r, groups, le(&b, 4, 4) as u32),
-            Kind::Datum { groups } => self.reference(r, groups, le(&b, 0, 4) as u32),
+            // The id the row draws is the one `tag.reference` answers with.
+            Kind::TagRef { groups } | Kind::Datum { groups } => {
+                let id = reference::datum(&f.kind, &b).unwrap_or(u32::MAX);
+                self.reference(r, groups, id);
+            }
             Kind::Word => {
                 let mut v = le(&b, 0, 4);
                 if crate::theme::number_hex(ui, "##v", &mut v, value_width, 4) {
