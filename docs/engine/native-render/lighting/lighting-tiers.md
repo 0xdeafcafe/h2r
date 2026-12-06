@@ -110,7 +110,7 @@ them; Vibey and Dynamic do.
 | Distance | an exact distance transform on the CPU, seeded by the edge points, clamped at `SPREAD`, signed by the bit | none |
 | Penumbra | at the nearest edge point, `p = t * tan(radius) / max(dot(n, sun), 0.2)` in shade texels; `radius` is the recipe's `sun_radius_deg` | none |
 | Soft texels | where `p` passes `SPREAD` the edge is wider than the layer resolves: `p = SPREAD` and `d` is set so the arm's formula returns the 64-ray `V` | none |
-| Thin casters | a texel whose rebuilt shade, averaged over its 16 footprint points, parts from `V` by over 0.1 is treated as a soft texel | none |
+| Thin casters | a texel whose rebuilt shade, averaged over its 16 footprint points, parts from `V` by over 0.1, confirmed by a stratified trace, is treated as a soft texel | none |
 
 At 29.5 M rays a second ([gpu-ray-rate.md](../notes/gpu-ray-rate.md)) the
 step is under a second of tracing a BSP (**Estimate**). A caster thinner
@@ -128,6 +128,7 @@ Built in `shade::bake_page`, a page at a time, each sun alone:
 | A bisect ray that is void counts as blocked at contact | `shade::sun_layer` |
 | Distance and penumbra take the nearest edge point of the texel's own chart | `shade::Buckets` |
 | A soft texel past `SPREAD` takes `V` bilinear over its chart's page texels; a thin caster's soft texels take their page texel's own `V`, so the page texel's mean is kept | `shade::sun_layer`, `shade::v_at` |
+| A thin-caster candidate (its mean parts from `V` by over 0.1) stands only if a stratified trace agrees: 16 rays over the disc on a Fibonacci spiral from each of its 16 footprint points. `V`'s 64 rays give each footprint point four in one quarter of the disc, so at an edge the layer resolves `V` errs by up to 0.2, and taken alone it makes about one edge texel in eight soft and widens the drawn penumbra by a third | `shade::recheck` |
 | A soft texel stores `p` as 255 and no other does, so a halved layer knows its soft texels | `shade::halve` |
 | Uncovered texels of the crop take their neighbours' over the gutter (`finish::GUTTER` page texels) | `shade::fill_gutter` |
 | Mips are box means down to `finish::MIP_FLOOR`; a mip's distance stays in mip 0's shade texels | `shade::with_mips` |

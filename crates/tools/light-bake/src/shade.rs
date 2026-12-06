@@ -24,8 +24,9 @@
 //!    the one the arm turns into `V` (bilinear over the page's texels of
 //!    the chart).
 //! 6. **Thin casters**: a page texel whose rebuilt shade, averaged over its
-//!    16 footprint points, parts from its `V` by over [`THIN_BAR`] makes
-//!    each shade texel in it soft, at its `V`.
+//!    16 footprint points, parts from its `V` by over [`THIN_BAR`], and from
+//!    a stratified trace ([`recheck`]) too, makes each shade texel in it
+//!    soft, at its `V`.
 //!
 //! Uncovered texels of the crop take their neighbours' within the gutter.
 //! A soft texel stores `p` as 255 and no other does, so a layer the density
@@ -567,10 +568,20 @@ fn sun_layer(
                 }
             }
             if count > 0 && (sum / count as f32 - v[b]).abs() > THIN_BAR {
-                thin.push((b, v[b]));
+                thin.push((b, sum / count as f32));
             }
         }
     }
+    // `V`'s 64 rays put each footprint point's four in one quarter of the
+    // disc, so at an edge the layer resolves `V` errs by up to 0.2: a
+    // candidate stands only if a stratified trace agrees.
+    let checked = recheck(trace, mesh, page, &thin, d, sun);
+    let thin: Vec<(usize, f32)> = thin
+        .iter()
+        .zip(checked)
+        .filter(|&(&(_, mean), at)| at.is_some_and(|at| (mean - at).abs() > THIN_BAR))
+        .map(|(&(b, _), _)| (b, v[b]))
+        .collect();
     let dd = f.density as usize;
     for (b, vb) in thin {
         let (bx, by) = (b % px as usize - f.crop[0] as usize, b / px as usize - f.crop[1] as usize);
@@ -587,6 +598,78 @@ fn sun_layer(
     // The gutter, then the bytes.
     fill_gutter(&mut rg, have, [w, h], GUTTER * dd + 1);
     (rg.iter().map(|&x| unorm_pack(x)).collect(), edge_count)
+}
+
+/// Disc samples each footprint point traces in [`recheck`].
+pub const RECHECK_DISC: usize = 16;
+
+/// The visibility of each page texel of `candidates` (its index first) by
+/// a stratified trace: [`RECHECK_DISC`] rays over the disc from each of
+/// its 16 footprint points, on a Fibonacci spiral turned a sixteenth of a
+/// turn a point, lifted and answered as `sun::visibility` answers (below
+/// the smooth normal's plane blocked, below the triangle's void, a back
+/// face nearer than one texel void). `None` where every ray is void.
+fn recheck(
+    trace: Trace<'_>,
+    mesh: &Mesh,
+    page: &Page,
+    candidates: &[(usize, f32)],
+    d: V3,
+    sun: &SunParams,
+) -> Vec<Option<f32>> {
+    let (e1, e2) = crate::sun::frame(d);
+    let tan = sun.radius_degrees.to_radians().tan();
+    let golden = std::f32::consts::PI * (3.0 - 5f32.sqrt());
+    let per = receivers::FOOTPRINT * RECHECK_DISC;
+    // Per candidate: rays seen open and rays counted.
+    let mut counts = vec![(0u32, 0u32); candidates.len()];
+    let near: Vec<f32> = candidates
+        .iter()
+        .map(|&(b, _)| near_of(&mesh.tris[page.texels[b].tri as usize], page))
+        .collect();
+    let group = (BATCH / per).max(1);
+    for (g, block) in candidates.chunks(group).enumerate() {
+        let (mut rays, mut who) = (Vec::new(), Vec::new());
+        for (j, &(b, _)) in block.iter().enumerate() {
+            let c = g * group + j;
+            let texel = &page.texels[b];
+            let (x, y) = (b as u32 % page.size[0], b as u32 / page.size[0]);
+            for k in 0..receivers::FOOTPRINT {
+                let p = receivers::footprint_at(mesh, page, x, y, k);
+                let turn = std::f32::consts::TAU * k as f32 / receivers::FOOTPRINT as f32;
+                for s in 0..RECHECK_DISC {
+                    let r = tan * ((s as f32 + 0.5) / RECHECK_DISC as f32).sqrt();
+                    let a = turn + golden * s as f32;
+                    let Some(dir) = unit(add(d, add(scale(e1, r * a.cos()), scale(e2, r * a.sin())))) else {
+                        continue;
+                    };
+                    if dot(dir, texel.normal) <= 0.0 {
+                        counts[c].1 += 1;
+                        continue;
+                    }
+                    if dot(dir, texel.flat) <= 0.0 {
+                        continue;
+                    }
+                    rays.push(Ray::new(add(p, scale(texel.flat, sun.lift)), dir, flat::FAR));
+                    who.push(c);
+                }
+            }
+        }
+        if rays.is_empty() {
+            continue;
+        }
+        for (c, rec) in who.into_iter().zip(trace(&rays)) {
+            match rec.hit() {
+                None => counts[c] = (counts[c].0 + 1, counts[c].1 + 1),
+                Some(h) if !h.front && h.t < near[c] => {}
+                Some(_) => counts[c].1 += 1,
+            }
+        }
+    }
+    counts
+        .into_iter()
+        .map(|(open, all)| (all > 0).then(|| open as f32 / all as f32))
+        .collect()
 }
 
 /// Shade-space point `s`'s page texel coordinates (texel `k` spans

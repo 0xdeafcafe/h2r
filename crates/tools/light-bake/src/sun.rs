@@ -51,7 +51,7 @@ impl SunParams {
 }
 
 /// Two unit vectors that with `d` make a frame.
-fn frame(d: V3) -> (V3, V3) {
+pub(crate) fn frame(d: V3) -> (V3, V3) {
     let a = if d[0].abs() < 0.9 {
         [1.0, 0.0, 0.0]
     } else {
