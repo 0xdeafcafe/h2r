@@ -498,7 +498,8 @@ impl Prepared {
     /// base's BSP space: placed scenery merged into the level's collision
     /// ([`halo1::merge_scenery_collision`]) grows Boarding Action's region
     /// past Beaver Creek's, and the pinned metadata cannot move up to make
-    /// room (`map::build::TagSet::check_bsp_space`).
+    /// room (`map::build::TagSet::check_bsp_space`). Its file size is no
+    /// map's either ([`apply_intermediate_checks`]).
     pub(crate) fn assemble<R: Read + Seek>(
         &self,
         base: &mut Map<R>,
@@ -548,7 +549,7 @@ impl Prepared {
             patched = self.fixtures.patch_pinned(patched)?;
         }
         let mut set = TagSet::from_map(&mut patched)?;
-        set.check_bsp_space = !intermediate;
+        apply_intermediate_checks(&mut set, intermediate);
         set.name = map_name(&self.h1_name);
         set.scenario_path = scenario_path(&self.h1_name);
         let slot = (set.scenario.0 & 0xffff) as usize;
@@ -661,5 +662,33 @@ impl Prepared {
             &keep,
         );
         Ok((set, section, pruned))
+    }
+}
+
+/// The engine checks an `intermediate` pinned set skips. It is never played:
+/// [`Prepared::level_set`] takes its tags and lays every one out anew, and
+/// the map the game loads is built later from the store, which checks the tag
+/// memory and the cache type's file size (`map::writer::cache_size_limit`;
+/// the multiplayer slot's `0x5000000` is the XBE's slot table, docs/runtime/cache-slots.md)
+/// on that map. The pinned set keeps the base's whole file prefix (its raw data
+/// and BSP regions) under the conversion's own, so its size is the base's
+/// plus the level's, not the level's: Sidewinder's passes the limit.
+pub(crate) fn apply_intermediate_checks(set: &mut TagSet, intermediate: bool) {
+    set.check_bsp_space = !intermediate;
+    set.check_file_size = !intermediate;
+}
+
+#[cfg(test)]
+mod intermediate_checks_tests {
+    use super::*;
+    use map::CacheType;
+
+    #[test]
+    fn an_intermediate_set_skips_the_file_size_and_bsp_space_checks() {
+        let mut set = TagSet::new(CacheType::Multiplayer, "m", "s");
+        apply_intermediate_checks(&mut set, true);
+        assert!(!set.check_file_size && !set.check_bsp_space);
+        apply_intermediate_checks(&mut set, false);
+        assert!(set.check_file_size && set.check_bsp_space);
     }
 }
