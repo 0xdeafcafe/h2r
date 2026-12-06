@@ -43,6 +43,7 @@ struct Player {
 #[derive(Deserialize)]
 struct Elite {
     unit: Unit,
+    camera: Option<crate::camera::CameraHeights>,
     vitality: Option<Vitality>,
 }
 
@@ -59,18 +60,40 @@ pub(crate) fn apply_halo1_elite(set: &mut TagSet) -> Result<()> {
         "../../../../content/halo1/sandboxes/halo1.sandbox.yaml"
     ))
     .map_err(|e| Error::Objects(format!("halo1.sandbox.yaml: {e}")))?;
+    apply_elite(set, sandbox.player.elite)
+}
+
+fn apply_elite(set: &mut TagSet, elite: Option<Elite>) -> Result<()> {
+    if set.cache_type != map::CacheType::Multiplayer {
+        return Ok(());
+    }
     let Some(Elite {
         unit,
-        vitality: Some(vitality),
-    }) = sandbox.player.elite
+        vitality,
+        camera,
+    }) = elite
     else {
         return Ok(());
     };
+    if vitality.is_none() && camera.is_none() {
+        return Ok(());
+    }
     let biped = set
         .find(FourCC(*b"bipd"), &unit.path)
         .filter(|_| unit.group == "bipd")
         .ok_or_else(|| Error::Objects(format!("player.elite.unit: missing biped {}", unit.path)))?;
-    apply_to_biped(set, biped, vitality)?;
+    if let Some(vitality) = vitality {
+        apply_to_biped(set, biped, vitality)?;
+    }
+    if let Some(camera) = camera {
+        let Some(TagPayload::Pinned { bytes, .. }) = set.tag_mut(biped).map(|t| &mut t.payload)
+        else {
+            return Err(Error::Invalid(
+                "player.elite.camera: expected a pinned biped",
+            ));
+        };
+        camera.write(bytes)?;
+    }
     crate::globals::set_player_unit(set, biped, crate::globals::Players::MultiplayerElite)?;
     Ok(())
 }
@@ -116,6 +139,63 @@ fn apply_to_biped(set: &mut TagSet, biped: TagId, vitality: Vitality) -> Result<
 mod tests {
     use super::*;
     use map::CacheType;
+
+    #[test]
+    fn pinned_converter_applies_the_camera_only_to_a_configured_mp_elite() {
+        use crate::globals::{PLAYER_REPRESENTATION, PLAYER_REPRESENTATION_SIZE};
+        let row = "unit: {group: bipd, path: elite}\n";
+        for (cache, configured) in [
+            (CacheType::Campaign, true),
+            (CacheType::Multiplayer, false),
+            (CacheType::Multiplayer, true),
+        ] {
+            let mut set = TagSet::new(cache, "sample", "sample");
+            let mut globals = vec![0; 0x284 + 4 * PLAYER_REPRESENTATION_SIZE];
+            globals[PLAYER_REPRESENTATION..PLAYER_REPRESENTATION + 4]
+                .copy_from_slice(&4u32.to_le_bytes());
+            globals[PLAYER_REPRESENTATION + 4..PLAYER_REPRESENTATION + 8]
+                .copy_from_slice(&0x8284u32.to_le_bytes());
+            set.globals = set
+                .add_tag(
+                    FourCC(*b"matg"),
+                    "globals",
+                    TagPayload::Pinned {
+                        address: 0x8000,
+                        bytes: globals,
+                    },
+                )
+                .unwrap();
+            let original = vec![0x4a; 0x240];
+            let unit = set
+                .add_tag(
+                    FourCC(*b"bipd"),
+                    "elite",
+                    TagPayload::Pinned {
+                        address: 0xa000,
+                        bytes: original.clone(),
+                    },
+                )
+                .unwrap();
+            let yaml = if configured {
+                format!("{row}camera: {{standing: 0.86, crouching: 0.54}}")
+            } else {
+                row.into()
+            };
+            apply_elite(&mut set, Some(serde_yaml_ng::from_str(&yaml).unwrap())).unwrap();
+            let mut want = original;
+            if cache == CacheType::Multiplayer && configured {
+                want[0x218..0x21c].copy_from_slice(&0.86f32.to_le_bytes());
+                want[0x21c..0x220].copy_from_slice(&0.54f32.to_le_bytes());
+            }
+            assert_eq!(
+                set.tag(unit).unwrap().payload,
+                TagPayload::Pinned {
+                    address: 0xa000,
+                    bytes: want
+                }
+            );
+        }
+    }
 
     #[test]
     fn pinned_converter_follows_the_bipeds_model_reference() {

@@ -868,10 +868,17 @@ impl App {
             )));
         }
         let graph_name = entry.name.clone().unwrap_or_else(|| id_text(id));
+        let loc = entry
+            .location
+            .ok_or_else(|| AnimError::Failed(format!("{graph_name}: no graph metadata")))?;
+        if (loc.size as usize) < tags::anim::HEADER_SIZE {
+            return Err(AnimError::Failed(format!("{graph_name}: truncated graph header")));
+        }
         let ctx = Context::read(&mut map)
             .map_err(|e| AnimError::Failed(format!("the map's tags: {e}")))?;
-        let graph =
-            AnimationGraph::read(&mut map, id).map_err(|e| AnimError::Failed(e.to_string()))?;
+        // Repository-built maps can share graph blocks outside the tag's own range.
+        let graph = AnimationGraph::decode_in(&ctx.meta.bytes, ctx.meta.base, loc.address)
+            .map_err(|e| AnimError::Failed(format!("{graph_name}: {e}")))?;
         let node_names = graph
             .nodes
             .iter()

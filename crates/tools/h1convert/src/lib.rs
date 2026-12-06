@@ -25,6 +25,7 @@
 pub mod ambience;
 pub mod apply;
 pub mod bsp_physics;
+pub mod camera;
 pub mod clusters;
 pub mod collision;
 pub mod compact;

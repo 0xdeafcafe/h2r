@@ -436,12 +436,17 @@ fn a_halo1_build_reads_halo1s_announcer_and_its_units_alarms() {
 /// a caller reads the model before either the biped or globals. Only the MP
 /// build changes the two maxima in its private copy of that model.
 #[test]
-fn elite_vitality_follows_its_model_in_multiplayer_only() {
+fn multiplayer_elite_applies_camera_to_its_biped_and_vitality_to_its_model() {
     let elite = k(b"bipd", "elite");
     let model = k(b"hlmt", "armoured");
     let other = k(b"hlmt", "cyborg");
-    let mut biped = T::new(0x40);
+    let mut biped = T::new(0x22c);
+    biped.put(0, 0x218, &0.62f32.to_le_bytes());
+    biped.put(0, 0x21c, &0.45f32.to_le_bytes());
     biped.reference(0, 0x34, &model);
+    let mut raised = biped.0.clone();
+    raised.nodes[0].bytes[0x218..0x21c].copy_from_slice(&0.81f32.to_le_bytes());
+    raised.nodes[0].bytes[0x21c..0x220].copy_from_slice(&0.51f32.to_le_bytes());
     let mut retail = T::new(0xfc);
     let d = retail.block(0, 0x60, 1, 0xf8, 0xac);
     retail.put(d, 0x28, &45.0f32.to_le_bytes());
@@ -458,7 +463,12 @@ fn elite_vitality_follows_its_model_in_multiplayer_only() {
   alarms:"
     );
     let yaml = SANDBOX.replace("  alarms:", &row);
-    for mode in [0, 1] {
+    for (mode, camera) in [(0, true), (1, false), (1, true)] {
+        let yaml = if camera {
+            yaml.replace("    vitality:", "    camera: {standing: 0.81, crouching: 0.51}\n    vitality:")
+        } else {
+            yaml.clone()
+        };
         let (mut mem, _, scnr, matg) = level();
         let def = def_of(scnr.group).unwrap();
         let mut rec = default_record(def);
@@ -489,6 +499,9 @@ fn elite_vitality_follows_its_model_in_multiplayer_only() {
             src.read(&model).unwrap().unwrap().body,
             Body::Tree(expected.clone())
         );
+        let eye = if camera && mode == 1 { &raised } else { &biped.0 };
+        assert_eq!(src.read(&elite).unwrap().unwrap().body, Body::Tree(eye.clone()));
+        assert_eq!(src.inner_mut().read(&elite).unwrap().unwrap().body, Body::Tree(biped.0.clone()));
         assert_eq!(
             src.read(&other).unwrap().unwrap().body,
             Body::Tree(retail.0.clone())

@@ -163,6 +163,9 @@ in [studio-redesign.md](../studio-redesign.md) (AN1, AN3 and AN4). `tag` takes
 the same form as `sound.*`. Document IDs last for the Studio session,
 and edits live in memory.
 
+Graph blocks resolve across the map’s ordinary
+metadata, including blocks shared between tags in a store-built level.
+
 - `anim.list {tag}`: the graph's animations, each
   `{index, name, type (base|overlay|replacement|unknown), frames,
   codecs: [static, animated] (the engine's codec names, null where a
@@ -356,8 +359,9 @@ graph nothing uses (the channels answer with a note).
 `anim.read` runs on its own invented map (`api/anim/read_tests.rs`: the
 Pogo kit's map with a two-bone graph in it, built with the Halo 1
 converter's writers): a base clip of six frames whose arm turns 0, 45,
-90, 90, 45, 0 degrees while it slides, and an overlay. The slice's
-accepted test: the clip lists its channels (the body's three as one key
+90, 90, 45, 0 degrees while it slides, and an overlay.
+
+The slice's accepted test: the clip lists its channels (the body's three as one key
 each, the arm's turn as four keys at frames 0, 2, 3 and 5, its slide as
 two, its scale as one), and the keys played back by the stated rule sit
 within the tolerance of `anim.pose` at every frame, at the default and

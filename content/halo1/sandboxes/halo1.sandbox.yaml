@@ -22,6 +22,8 @@ player:
   # node names, so Halo 1's weapon graphs drive them. Without either tag in
   # the store the Elite is dropped by name and element 3 is the cyborg.
   elite:
+    # World units, using the cyborg’s eye-to-head offset for each stance.
+    camera:    { standing: 0.697611, crouching: 0.419055 }
     vitality:  { body: 90, shield: 60 }  # the cyborg's 150 total
     unit:      { group: bipd, path: 'objects\characters\elite\elite_mp' }
     arms:      { group: mode, path: 'halo1\characters\elite\fp\fp' }
