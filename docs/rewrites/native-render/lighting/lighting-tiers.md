@@ -1,6 +1,6 @@
 # Lighting tiers: what Retail, Vibey and Dynamic draw next
 
-Status: Design. Nothing on this page is built; it plans the next slices over the bake and the layer-3 arm that are.
+Status: Design. Slice 1, leak-free receivers, is built and has tests written but not yet run, nor a lab bake: the first three rows and the mip row of "No leaks, no seams", and the receivers' smooth normals ("Smooth normals"), in `receivers.rs`, `sun.rs`, `paths.rs`, `gpu_paths.rs` and `finish.rs`, with `BAKE_VERSION` 5. The other slices are not built.
 Code: `crates/tools/light-bake/src/` (`receivers.rs`, `sun.rs`, `finish.rs`, `bsp.rs`), `crates/formats/content/src/lightmap_bundle.rs`, `crates/formats/shaders/src/psh/wgsl.rs` (`lightmap_arm`, `xps_sun_lit`, `LightmapArmBlock`), `crates/rewrites/native-render/src/` (`bundle_world.rs`, `sun_world.rs`, `contact_ao.rs`), `crates/extensions/game-render/src/lightmap_state.rs`.
 Switch: none of its own. The Lighting and Lightmaps rows ([graphics-options.md](../post/graphics-options.md)), listed in [switches.md](../../../runtime/switches.md).
 
@@ -154,17 +154,34 @@ coordinates stay retail's.
 
 ### No leaks, no seams
 
-| Fault | Cause (**Code**) | Change |
-|---|---|---|
-| Light or shade crosses a wall at a chart's edge | `receivers.rs`: "A texel on a chart's edge extrapolates the plane past the triangle", so footprint points land behind the wall | a footprint point outside its triangle moves to the chart triangle that covers its UV, or to the nearest point of its own; a segment from the texel's centre to it that is blocked ends at the hit |
-| A shadow stops a texel short of a chart's edge | a texel is covered only when its centre is inside a triangle; an edge texel takes the gutter fill's average (`finish::fill`) | a CPU pass gives each uncovered texel that a triangle overlaps a receiver at the triangle's nearest point, so it is sampled, not filled |
-| A buried texel reads as shadow | only the paths count back faces (`finish::BURIED`); a sun ray that starts inside a solid is blocked | a sun or hard ray whose first hit is a back face nearer than one texel is void: left out of `V`, and the shade texel takes its chart neighbour's |
-| Two charts on one world edge differ | `finish.rs`: "Seams between charts are not stitched" | a stitch after the denoise: pairs of chart edges with the same end points, sampled along the edge, three relaxations that move both sides' edge texels to their mean, for every layer |
-| Charts bleed at a distance | the gutter is 4 texels at mip 0 (`finish::GUTTER`) and `halve` fills none | the fill runs on every mip, and the mip chain ends where a page's shorter edge is 8 texels |
-| Contact gap or acne | the sun's rays lift 2e-3 world units (`SunParams::lift`) | hard rays lift by the same; `p` falls to 0 at contact, so the drawn edge there is the pixel floor |
+| Fault | Cause | Change | Built |
+|---|---|---|---|
+| Light or shade crosses a wall at a chart's edge | a footprint that extrapolates its triangle's plane past the edge lands behind the wall or under it | a footprint point outside its triangle moves to the chart triangle that covers its UV, or to the nearest point of its own; a segment from the texel's centre to it that is blocked ends at the hit | yes: `receivers::resolve` |
+| A shadow stops a texel short of a chart's edge | a texel whose centre no triangle covers takes the gutter fill's average (`finish::fill`) | a CPU pass gives each uncovered texel that a triangle overlaps a receiver at the triangle's nearest point, so it is sampled, not filled | yes: `receivers::edge_receivers` |
+| A buried texel reads as shadow | a sun ray that starts inside a solid meets a back face and reads as blocked; only the paths count back faces (`finish::BURIED`) | a sun or hard ray whose first hit is a back face nearer than one texel is void: left out of `V`, and a texel all of whose rays are void (a shade texel, from slice 2) takes its chart neighbours' | sun rays: `sun::visibility_pages`, `sun::fill_void`; hard rays come with slice 2 |
+| Two charts on one world edge differ | `finish.rs`: "Seams between charts are not stitched" | a stitch after the denoise: pairs of chart edges with the same end points, sampled along the edge, three relaxations that move both sides' edge texels to their mean, for every layer | slice 4 |
+| Charts bleed at a distance | a gutter of 4 texels at mip 0 alone (`finish::GUTTER`) is under a texel a few mips down | the fill runs on every mip, and the mip chain ends where a page's shorter edge is 8 texels | yes: `finish::MIP_FLOOR` |
+| Contact gap or acne | the sun's rays lift 2e-3 world units (`SunParams::lift`) | hard rays lift by the same; `p` falls to 0 at contact, so the drawn edge there is the pixel floor | slice 2 |
 
 `BAKE_VERSION` rises with each row, so every state hash changes and every
 BSP re-bakes once.
+
+### Smooth normals
+
+A rock is flat triangles with shared vertex normals, which the game's
+bump passes interpolate. A texel's normal is those vertex normals
+interpolated at the texel (`receivers::smooth_normal`), so its tangent
+frame, `ambient`'s cosine and `sun.xyz` turn smoothly across a facet edge
+as the drawn surface does; Retail keeps H2's look, without the facets.
+
+| Ray | Leaves from | Rule |
+|---|---|---|
+| Sun | the footprint, lifted along the triangle's own normal (`Texel::flat`) | below the smooth normal's plane: blocked; between that plane and the triangle's: void |
+| First path segment | the same | cosine about the smooth normal; a direction behind the triangle's plane is mirrored in front of it (`paths::above`, and `generate` in `gpu_paths.wgsl`) |
+
+A vertex normal, or an interpolated one, that leans more than
+`receivers::SMOOTH_FLOOR` (cosine 0.1) off the triangle's side takes the
+flat normal.
 
 ### Proofs
 
@@ -275,7 +292,7 @@ stopped at once.
 | | Slice | Lane | Changes | Test | Lab measure |
 |---:|---|---|---|---|---|
 | 0 | Measure | Sonnet | the census prints each page's covered rectangle, coverage and texel size in world units, and `h2 lighting measure` the baked bundles' populated texels, rectangles and sun share; a note with the tiers' costs ([note](../notes/2026-12-06-lightmap-coverage.md) holds what has run) | `receivers_mesh` census tests on invented pages | `profile.gpu` over Retail, Vibey and Dynamic, flat at 4K and in a two-eye draw; `host.memory`; the manifest's `k` against mean `ambient` on 05a |
-| 1 | Leak-free receivers | Opus | the first three rows and the mip row of "No leaks, no seams" | the no-leak room; an edge texel is sampled, not filled; a ray that starts inside a solid is void | bake; `render.compare` against the old bundle at wall feet |
+| 1 | Leak-free receivers (built) | Opus | the first three rows and the mip row of "No leaks, no seams"; "Smooth normals" | the no-leak room; an edge texel is sampled, not filled; a ray that starts inside a solid is void; a texel normal is smooth across a facet edge | bake; `render.compare` against the old bundle at wall feet |
 | 2 | The shade layer, baked | Opus | hard rays, bisect, distance, penumbra, the picker, the crop, bundle version 3 | "Proofs" on the baked layers through `lightmap_bundle::irradiance`; the picker holds a byte limit | bake: seconds and bytes a BSP against the note |
 | 3 | The arm draws it | Sonnet | `bundle_world`'s sixth view, the crop in the block, the smoothstep | `shaders/tests/lightmap_arm.rs`: the draw equals the CPU reference; version 2 draws retail, named once | `render.capture` pairs Retail against Rebaked; `profile.gpu`; `sim.hashes` equal |
 | 4 | Stitch and channels | Sonnet | the seam stitch; `sky`, `contact`, `bounce` | the seam room; a sealed room's `sky` is 0, an open floor's 1; a red wall's floor has `bounce` above 0 | bake; each channel's mean a BSP in the bake's line of `run.log` |
