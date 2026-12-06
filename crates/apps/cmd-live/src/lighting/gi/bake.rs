@@ -312,7 +312,8 @@ pub(super) fn trace_and_fit(
 }
 
 /// The trace of an earlier run in `dir` (`--from`), refused unless it is
-/// this BSP's at this cache version with the same receivers.
+/// this BSP's, at a version whose trace this build reads
+/// (`cache::TRACE_SINCE`), with the same receivers.
 fn reuse(dir: &std::path::Path, key: &cache::Key, receivers: usize) -> Result<transport::Transport> {
     let path = dir.join(cache::FILE);
     let bytes = std::fs::read(&path).with_context(|| format!("--from: {}", path.display()))?;

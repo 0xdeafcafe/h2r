@@ -8,9 +8,15 @@ use anyhow::{Context, Result, bail, ensure};
 use content::lightmap_bundle::Transfer;
 
 pub const MAGIC: &[u8; 4] = b"H2GI";
-/// Bumped whenever the trace or the layout changes; a cache of another
-/// version is refused by name and baked again.
+/// Bumped whenever the trace or the layout changes; a cache older than
+/// [`TRACE_SINCE`] is refused by name and traced again.
 pub const VERSION: u32 = 8;
+/// The oldest version whose trace this build reads. Version 7 is 8's
+/// layout without the baseline's `suns` and `glows`: its transport is read
+/// and its baseline is not ([`read`] gives `None`), so only the fit runs
+/// again, never the trace (minutes of CPU and gigabytes of heap in the
+/// game's bake, `game::lightmap_queue`).
+pub const TRACE_SINCE: u32 = 7;
 pub const FILE: &str = "transport.h2gi";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -187,13 +193,16 @@ pub fn write(key: &Key, t: &Transport, b: &Baseline) -> Vec<u8> {
     w.0
 }
 
-pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Baseline)> {
+/// The cache's key, transport and fitted baseline; the baseline is `None`
+/// for a cache of an older layout whose trace still reads
+/// ([`TRACE_SINCE`]): the fit runs again on its transport.
+pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Option<Baseline>)> {
     let mut r = Reader { b: bytes, at: 0 };
     ensure!(r.take(4)? == MAGIC, "not a live GI transport cache");
     let version = r.u32()?;
     ensure!(
-        version == VERSION,
-        "transport cache version {version}, this build reads {VERSION}: bake it again"
+        (TRACE_SINCE..=VERSION).contains(&version),
+        "transport cache version {version}, this build reads {TRACE_SINCE} to {VERSION}: bake it again"
     );
     let key = Key {
         map: r.str()?,
@@ -302,8 +311,17 @@ pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Baseline)> {
             Ok(p)
         })?,
         sky: r.many(|r| r.v3())?,
-        suns: r.many(|r| r.v3())?,
-        glows: r.many(|r| r.v3())?,
+        ..Baseline::default()
+    };
+    // Version 7 ends here: its fit has no suns or glows.
+    let baseline = if version == VERSION {
+        Some(Baseline {
+            suns: r.many(|r| r.v3())?,
+            glows: r.many(|r| r.v3())?,
+            ..baseline
+        })
+    } else {
+        None
     };
     ensure!(
         r.at == bytes.len(),

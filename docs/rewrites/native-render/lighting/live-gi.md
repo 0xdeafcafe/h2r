@@ -117,8 +117,12 @@ with `fit.json` and `report.md`, to a directory outside Git; slice G3
 installs it into the cache directory.
 
 A change to the fit alone needs no trace: `--from DIR` reads an earlier
-run's `transport.h2gi` (refused when its key, version or receiver count
-differ) and runs the solve and fit, about a minute against four.
+run's `transport.h2gi` (refused when its key or receiver count differ, or
+its version is older than `cache::TRACE_SINCE`) and runs the solve and fit,
+about a minute against four. A cache version that changes the fit's
+layout and not the trace keeps the older trace readable: `cache::read`
+gives its transport and no baseline, and `h2 lighting lightmaps` and the
+game's bake fit it again rather than trace it.
 `--gains A,B,..` sets the fit's gain grid (`fit::Config::gains`).
 
 It traces with the CPU BVH of the level's render geometry (clusters and
