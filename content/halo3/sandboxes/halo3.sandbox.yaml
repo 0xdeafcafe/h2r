@@ -17,7 +17,7 @@
 # every role Halo 2 and Halo 1 have and Halo 3 does not. A row whose tag
 # the store lacks (an item that did not convert) is dropped and named, and
 # the sandbox is not offered while the store lacks the player biped
-# (`mp_masterchief`, the biped slice).
+# (`mp_masterchief`, the biped slice) or names an Elite row it lacks.
 sandbox: halo3
 name: Halo 3
 prefix: 'halo3\'
@@ -31,10 +31,21 @@ player:
   # Halo 3's first-person hands (`characters::first_person_hands`): Halo 3's
   # first-person weapon graphs bind its nodes by name.
   arms:        { group: mode, path: 'halo3\objects\characters\masterchief\mp_masterchief\fp\fp' }
+  # The multiplayer Elite (`characters::ELITE`): a build puts it in
+  # matg's Elite player slot (element 3) with its own first-person hands.
+  elite:
+    unit:      { group: bipd, path: 'halo3\objects\characters\elite\mp_elite\mp_elite' }
+    arms:      { group: mode, path: 'halo3\objects\characters\elite\mp_elite\fp\fp' }
+
 # Halo 3's scoreboard (`ui\chud\scoreboard`, the HUD step of `h2 import
 # halo3`; docs/tools/h3/hud.md "The scoreboard"): the multiplayer globals
 # name it in place of Halo 2's.
 scoreboard: { group: nhdt, path: 'halo3\ui\chud\scoreboard_h3_hud' }
+# Halo 3's global materials, ported (the level step of `h2 import halo3`;
+# docs/tools/h3/geometry.md "Global materials"): a build appends them to the
+# globals' materials with Halo 3's own friction, restitution, density and
+# sweeteners. Without it a build appends each one's Halo 2 alias.
+materials: { group: matg, path: 'halo3\globals\materials' }
 roles:
   # Roles Halo 1 and Halo 2 share.
   weapon.rifle.automatic:  { group: weap, path: 'halo3\objects\weapons\rifle\assault_rifle\assault_rifle', also: ['halo3\objects\weapons\rifle\smg\smg'] }
@@ -50,6 +61,11 @@ roles:
   weapon.flamethrower:     { group: weap, path: 'halo3\objects\weapons\turret\flamethrower\flamethrower' }
   weapon.energy.sword:     { group: weap, path: 'halo3\objects\weapons\melee\energy_blade\energy_blade' }
   weapon.brute.shot:       { group: weap, path: 'halo3\objects\weapons\support_low\brute_shot\brute_shot' }
+  # On every map's Forge palette (scripts/h3-sandbox-inventory.py; the
+  # fuel rod is Halo 3's `flak_cannon`, the sentinel beam its `sentinel_gun`).
+  weapon.beam.rifle:       { group: weap, path: 'halo3\objects\weapons\rifle\beam_rifle\beam_rifle' }
+  weapon.fuel.rod:         { group: weap, path: 'halo3\objects\weapons\support_high\flak_cannon\flak_cannon' }
+  weapon.sentinel.beam:    { group: weap, path: 'halo3\objects\weapons\support_low\sentinel_gun\sentinel_gun' }
   equipment.grenade.frag:    { group: eqip, path: 'halo3\objects\weapons\grenade\frag_grenade\frag_grenade' }
   equipment.grenade.plasma:  { group: eqip, path: 'halo3\objects\weapons\grenade\plasma_grenade\plasma_grenade' }
   # Halo 3's powerups by colour: red is the overshield, blue active
@@ -62,6 +78,8 @@ roles:
   weapon.spiker:             { group: weap, path: 'halo3\objects\weapons\rifle\spike_rifle\spike_rifle' }
   weapon.gravity.hammer:     { group: weap, path: 'halo3\objects\weapons\melee\gravity_hammer\gravity_hammer' }
   weapon.spartan.laser:      { group: weap, path: 'halo3\objects\weapons\support_high\spartan_laser\spartan_laser' }
+  # The missile pod, placed on its own (Riverworld, Sandtrap, The Construct).
+  weapon.missile.pod:        { group: weap, path: 'halo3\objects\weapons\turret\missile_pod\missile_pod' }
   equipment.grenade.spike:   { group: eqip, path: 'halo3\objects\weapons\grenade\claymore_grenade\claymore_grenade' }
   equipment.grenade.firebomb: { group: eqip, path: 'halo3\objects\weapons\grenade\firebomb_grenade\firebomb_grenade' }
   equipment.custom.powerup:  { group: eqip, path: 'halo3\objects\multi\powerups\powerup_yellow\powerup_yellow' }
@@ -83,7 +101,7 @@ roles:
   # Halo 2 and Halo 1 send the Mongoose to the Ghost, the troop warthog to
   # the warthog and the machine-gun turret to the Shade.
   vehicle.warthog:           { group: vehi, path: 'halo3\objects\vehicles\warthog\warthog' }
-  vehicle.warthog.rocket:    { group: vehi, path: 'halo3\objects\vehicles\warthog\warthog', variant: gauss }
+  vehicle.warthog.rocket:    { group: vehi, path: 'halo3\objects\vehicles\warthog\warthog', variant: gauss, also: ['halo3\objects\vehicles\warthog\warthog_gauss'] }
   vehicle.warthog.troop:     { group: vehi, path: 'halo3\objects\vehicles\warthog\warthog', variant: troop }
   vehicle.mongoose:          { group: vehi, path: 'halo3\objects\vehicles\mongoose\mongoose' }
   vehicle.ghost:             { group: vehi, path: 'halo3\objects\vehicles\ghost\ghost' }
@@ -92,6 +110,20 @@ roles:
   vehicle.wraith:            { group: vehi, path: 'halo3\objects\vehicles\wraith\wraith' }
   vehicle.turret.shade:      { group: vehi, path: 'halo3\objects\vehicles\shade\shade' }
   vehicle.turret.machinegun: { group: vehi, path: 'halo3\objects\weapons\turret\machinegun_turret\machinegun_turret' }
+  # The Prowler (`mauler`) over the Ghost, the plasma cannon turret over
+  # Halo 2's Covenant turret, Sandtrap's Elephant (`behemoth`) over the
+  # Scorpion. Halo 2 and Halo 1 send the Prowler to the Ghost and the
+  # plasma cannon to the Shade, and drop the Elephant.
+  vehicle.prowler:           { group: vehi, path: 'halo3\objects\vehicles\mauler\mauler' }
+  vehicle.turret.plasma:     { group: vehi, path: 'halo3\objects\weapons\turret\plasma_cannon\plasma_cannon' }
+  vehicle.elephant:          { group: vehi, path: 'halo3\objects\levels\multi\shrine\behemoth\behemoth' }
+  # The Chopper over the warthog (Halo 2's jeep) and the Hornet over the
+  # Pelican (the dropship type), each with the vehi engine extension for
+  # what Halo 2's type has no field for (docs/tools/h3/vehicles.md).
+  # Halo 2 and Halo 1 send the Chopper to the Ghost and the Hornet to the
+  # Banshee.
+  vehicle.chopper:           { group: vehi, path: 'halo3\objects\vehicles\brute_chopper\brute_chopper' }
+  vehicle.hornet:            { group: vehi, path: 'halo3\objects\vehicles\hornet\hornet' }
 characters:
   # Halo 3's characters are not converted: a level's AI spawns are dropped
   # under this sandbox (multiplayer levels have none).
@@ -111,8 +143,6 @@ characters:
   bugger:              none
 aliases:
   # Halo 2's and Halo 1's weapons Halo 3 has no multiplayer counterpart for.
-  weapon.plasma.cannon:  weapon.rocket.launcher
-  weapon.fuel.rod:       weapon.rocket.launcher
-  weapon.beam.rifle:     weapon.sniper
+  # Halo 1's fuel rod (its `plasma cannon` role) is Halo 3's fuel rod.
+  weapon.plasma.cannon:  weapon.fuel.rod
   weapon.brute.plasma:   weapon.plasma.rifle
-  weapon.sentinel.beam:  weapon.plasma.rifle

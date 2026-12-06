@@ -29,6 +29,9 @@ pub struct Contact {
     /// surface; positive when it overlaps.
     pub depth: f32,
     pub surface: Surface,
+    /// The feature's flag byte (`0x86720`'s answer `+0x28`); bit 3 makes
+    /// the surface count as an object's (`0x82380`).
+    pub flags: u8,
 }
 
 /// The structure, as the Halo 1 routines see it.
@@ -46,6 +49,10 @@ pub trait World {
     /// How far `point` is below the water plane of its cluster
     /// (`0x58020`), `None` where there is no water.
     fn water_depth(&self, point: [f32; 3]) -> Option<f32>;
+    /// The structure BSP leaf at `point` and its cluster (`0x17a8b0`, then
+    /// the leaf's cluster word), which `0x83970` records for each mass
+    /// point; `(u32::MAX, -1)` outside the structure.
+    fn location(&self, point: [f32; 3]) -> (u32, i16);
     /// The structure's world bounds (the flight ceiling), lower then upper
     /// corner.
     fn bounds(&self) -> ([f32; 3], [f32; 3]);
@@ -97,11 +104,16 @@ impl World for Plane {
     }
 
     fn test(&self, point: [f32; 3]) -> Option<Contact> {
-        Some(Contact { depth: self.radius - self.height(point), surface: self.surface() })
+        Some(Contact { depth: self.radius - self.height(point), surface: self.surface(), flags: 0 })
     }
 
     fn water_depth(&self, point: [f32; 3]) -> Option<f32> {
         self.water.map(|w| w - point[2])
+    }
+
+    fn location(&self, _point: [f32; 3]) -> (u32, i16) {
+        // No structure BSP: the oracle answers the leaf routine with -1.
+        (u32::MAX, -1)
     }
 
     fn bounds(&self) -> ([f32; 3], [f32; 3]) {

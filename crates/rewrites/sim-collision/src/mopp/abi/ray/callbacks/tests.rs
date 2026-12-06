@@ -134,7 +134,7 @@ fn a_level_surface_key_builds_its_polygon_and_a_broken_one_the_empty_shape() {
     // Breakable 3 of the structure (index -1): the word at bits + 1.
     g.set_u32(BREAKABLES + 1, 1 << 3).unwrap();
     assert!(level_key(&g, key).unwrap());
-    assert_eq!(level_child(&mut g, key, SHAPE, 0x1f80).unwrap(), SHAPE);
+    assert_eq!(level_child(&mut g, &mut Fp::guest(0x1f80), key, SHAPE).unwrap(), SHAPE);
     assert_eq!(g.u32(SHAPE).unwrap(), POLYGON_VTABLE);
     assert_eq!(g.u32(SHAPE + 0x14).unwrap(), 3);
     assert_eq!(g.u32(SHAPE + 0x08).unwrap(), key, "the tail is the key");
@@ -143,12 +143,12 @@ fn a_level_surface_key_builds_its_polygon_and_a_broken_one_the_empty_shape() {
 
     g.set_u32(BREAKABLES + 1, 0).unwrap();
     assert!(!level_key(&g, key).unwrap());
-    assert_eq!(level_child(&mut g, key, SHAPE, 0x1f80).unwrap(), SHAPE);
+    assert_eq!(level_child(&mut g, &mut Fp::guest(0x1f80), key, SHAPE).unwrap(), SHAPE);
     assert_eq!(g.u32(SHAPE).unwrap(), data::EMPTY_SHAPE);
     assert_eq!(g.u16(SHAPE + 6).unwrap(), 1);
     assert_eq!(g.u32(SHAPE + 8).unwrap(), 0);
     // A null buffer builds nothing.
-    assert_eq!(level_child(&mut g, key, 0, 0x1f80).unwrap(), 0);
+    assert_eq!(level_child(&mut g, &mut Fp::guest(0x1f80), key, 0).unwrap(), 0);
     // Types past retail's jump table are data it does not model.
     assert_eq!(level_key(&g, 0), Err(Bail::Data));
 }
@@ -179,13 +179,13 @@ fn an_instance_surface_key_builds_its_polygon_in_the_instances_space() {
     let mut g = guest();
     instance_scene(&mut g);
     assert!(level_key(&g, key).unwrap());
-    assert_eq!(level_child(&mut g, key, SHAPE, 0x1f80).unwrap(), SHAPE);
+    assert_eq!(level_child(&mut g, &mut Fp::guest(0x1f80), key, SHAPE).unwrap(), SHAPE);
     assert_eq!(g.u32(SHAPE).unwrap(), POLYGON_VTABLE);
     assert_eq!(g.u32(SHAPE + 0x08).unwrap(), key, "the tail is the key");
     assert_eq!(g.u32(SHAPE + 0x1c).unwrap(), 0x4321, "the collection's owner");
     assert_eq!(g.u32(SHAPE + 0x30).unwrap(), f(1.0), "vertex 1 x");
     assert_eq!(g.u32(SHAPE + 0x38).unwrap(), f(2.0), "vertex 1 z, placed");
-    assert_eq!(level_child(&mut g, key, 0, 0x1f80).unwrap(), 0);
+    assert_eq!(level_child(&mut g, &mut Fp::guest(0x1f80), key, 0).unwrap(), 0);
 }
 
 #[test]
@@ -195,7 +195,7 @@ fn an_instance_key_builds_a_transform_shape_over_the_definitions_tree() {
     let mut g = guest();
     instance_scene(&mut g);
     g.set_u16(tree + 6, 3).unwrap();
-    assert_eq!(level_child(&mut g, key, SHAPE, 0x1f80).unwrap(), SHAPE);
+    assert_eq!(level_child(&mut g, &mut Fp::guest(0x1f80), key, SHAPE).unwrap(), SHAPE);
     assert_eq!(g.u32(SHAPE).unwrap(), data::TRANSFORM_SHAPE);
     assert_eq!(g.u16(SHAPE + 6).unwrap(), 1);
     assert_eq!(g.u32(SHAPE + 0x0c).unwrap(), tree);
@@ -211,7 +211,192 @@ fn an_instance_tree_freed_outside_the_tags_is_named() {
     let mut g = guest();
     g.map(0x0054_7000, 0x1000, 0x13_0000, Permissions::RW).unwrap();
     instance_scene(&mut g);
-    let _ = level_child(&mut g, (2 << 29) | 1, SHAPE, 0x1f80);
+    let _ = level_child(&mut g, &mut Fp::guest(0x1f80), (2 << 29) | 1, SHAPE);
+}
+
+const OBJECT_TABLE: u32 = ARENA + 0x5000;
+const OBJECT_HEADER: u32 = ARENA + 0x5100;
+const OBJECT_ENTRIES: u32 = ARENA + 0x5200;
+const DATUM: u32 = ARENA + 0x5400;
+const PARENT: u32 = ARENA + 0x5800;
+const TAGS: u32 = ARENA + 0x6000;
+const OBJECT_DEF: u32 = ARENA + 0x6100;
+const MODEL: u32 = ARENA + 0x6200;
+const COLL: u32 = ARENA + 0x6300;
+const PHMO: u32 = ARENA + 0x6400;
+const MODEL_REGIONS: u32 = ARENA + 0x6500;
+const MODEL_PERMS: u32 = ARENA + 0x6600;
+const COLL_REGIONS: u32 = ARENA + 0x6700;
+const COLL_PERMS: u32 = ARENA + 0x6800;
+const OBJECT_COLLECTION: u32 = ARENA + 0x6900;
+const PHMO_REGIONS: u32 = ARENA + 0x6a00;
+const PHMO_PERMS: u32 = ARENA + 0x6b00;
+const BODY_REFS: u32 = ARENA + 0x6c00;
+const BODIES: u32 = ARENA + 0x6d00;
+const BODY_SHAPE: u32 = ARENA + 0x6e80;
+
+/// Key part: model region 2, permutation 1.
+const OBJECT_PART: u32 = 2 | (1 << 5);
+
+fn object_key(kind: u32) -> u32 {
+    (kind << 29) | (OBJECT_PART << 16) | 2
+}
+
+fn set_matrix(g: &mut Guest, at: u32, m: [f32; 13]) {
+    for (k, v) in m.into_iter().enumerate() {
+        g.set_u32(at + 4 * k as u32, f(v)).unwrap();
+    }
+}
+
+/// Key index 2 names object 1, whose definition's model has region 2,
+/// permutation 1: collision region 1 permutation 1 (a collection whose
+/// tree has 2 references), physics region 0 permutation 1 (rigid body 1,
+/// node 1, a shape with 2 references). The object sits at (5, 6, 7)
+/// facing +x, up +z; node 0's matrix moves by (1, 2, 3), node 1's by
+/// (4, 5, 6), both with scale 3.
+fn object_scene(g: &mut Guest) {
+    g.set_u32(data::KEY_OBJECTS, OBJECT_TABLE).unwrap();
+    g.set_u32(OBJECT_TABLE + 4 * 2, 0xabcd_0001).unwrap();
+    g.set_u32(data::OBJECT_ARRAY, OBJECT_HEADER).unwrap();
+    g.set_u32(OBJECT_HEADER + 0x44, OBJECT_ENTRIES).unwrap();
+    g.set_u32(OBJECT_ENTRIES + 12 + 8, DATUM).unwrap();
+    g.set_u32(OBJECT_ENTRIES + 12 * 5 + 8, PARENT).unwrap();
+    // The region's permutation byte, which `level_key` checks.
+    g.set_u16(DATUM + 0x11a, 0x200).unwrap();
+    g.set_u8(DATUM + 0x200 + 2, 1).unwrap();
+    g.set_u32(DATUM, 0x1111_0003).unwrap();
+    g.set_u32(DATUM + 0x14, u32::MAX).unwrap();
+    for (at, v) in [(0x64, [5.0, 6.0, 7.0]), (0x70, [1.0, 0.0, 0.0]), (0x7c, [0.0, 0.0, 1.0])] {
+        for (k, c) in v.into_iter().enumerate() {
+            g.set_u32(DATUM + at + 4 * k as u32, f(c)).unwrap();
+        }
+    }
+    // Node matrices past the header: `+0x116` and `+0x11a` are offsets in it.
+    g.set_u16(DATUM + 0x116, 0x300).unwrap();
+    let axes = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    let with = |p: [f32; 3]| -> [f32; 13] { std::array::from_fn(|k| if k == 0 { 3.0 } else if k < 10 { axes[k - 1] } else { p[k - 10] }) };
+    set_matrix(g, DATUM + 0x300, with([1.0, 2.0, 3.0]));
+    set_matrix(g, DATUM + 0x334, with([4.0, 5.0, 6.0]));
+
+    g.set_u32(data::TAG_INSTANCES, TAGS).unwrap();
+    for (index, at) in [(3, OBJECT_DEF), (4, MODEL), (5, COLL), (6, PHMO)] {
+        g.set_u32(TAGS + 16 * index + 8, at).unwrap();
+    }
+    g.set_u32(OBJECT_DEF + 0x38, 0x2222_0004).unwrap();
+    g.set_u32(MODEL + 0x0c, 0x3333_0005).unwrap();
+    g.set_u32(MODEL + 0x24, 0x4444_0006).unwrap();
+    g.set_u32(MODEL + 0x74, MODEL_REGIONS).unwrap();
+    let region = MODEL_REGIONS + 16 * 2;
+    g.set_u8(region + 4, 1).unwrap();
+    g.set_u8(region + 5, 0).unwrap();
+    g.set_u32(region + 0x0c, MODEL_PERMS).unwrap();
+    g.set_u8(MODEL_PERMS + 8 + 5, 1).unwrap();
+    g.set_u8(MODEL_PERMS + 8 + 6, 1).unwrap();
+
+    g.set_u32(COLL + 0x20, COLL_REGIONS).unwrap();
+    g.set_u32(COLL_REGIONS + 12 + 8, COLL_PERMS).unwrap();
+    g.set_u32(COLL_PERMS + 20 + 0x10, OBJECT_COLLECTION).unwrap();
+    g.set_u16(OBJECT_COLLECTION + data::COLLECTION_TREE + 6, 2).unwrap();
+
+    g.set_u32(PHMO + 0xc4, PHMO_REGIONS).unwrap();
+    g.set_u32(PHMO_REGIONS + 8, PHMO_PERMS).unwrap();
+    g.set_u32(PHMO_PERMS + 12 + 8, BODY_REFS).unwrap();
+    g.set_u16(BODY_REFS, 1).unwrap();
+    g.set_u32(PHMO + 0x3c, BODIES).unwrap();
+    g.set_u16(BODIES + 0x90, 1).unwrap();
+    g.set_u32(BODIES + 0x90 + 0x38, BODY_SHAPE).unwrap();
+    g.set_u16(BODY_SHAPE + 6, 2).unwrap();
+}
+
+/// The transform shape's four columns.
+fn columns(g: &Guest) -> Vec<u32> {
+    (0..16).map(|k| g.u32(SHAPE + 0x10 + 4 * k).unwrap()).collect()
+}
+
+fn placed(position: [f32; 3]) -> Vec<u32> {
+    let (one, [x, y, z]) = (f(1.0), position.map(f));
+    vec![one, 0, 0, 0, 0, one, 0, 0, 0, 0, one, 0, x, y, z, 0]
+}
+
+#[test]
+fn an_object_collision_key_builds_a_transform_shape_over_its_permutations_tree() {
+    let key = object_key(4);
+    let tree = OBJECT_COLLECTION + data::COLLECTION_TREE;
+    let mut g = guest();
+    object_scene(&mut g);
+    assert!(level_key(&g, key).unwrap());
+    assert_eq!(level_child(&mut g, &mut Fp::guest(0x1f80), key, SHAPE).unwrap(), SHAPE);
+    assert_eq!(g.u32(SHAPE).unwrap(), data::TRANSFORM_SHAPE);
+    assert_eq!(g.u16(SHAPE + 6).unwrap(), 1);
+    assert_eq!(g.u32(SHAPE + 8).unwrap(), key, "the key at +8");
+    assert_eq!(g.u32(SHAPE + 0x0c).unwrap(), tree);
+    assert_eq!(g.u16(tree + 6).unwrap(), 2, "the reference taken and dropped");
+    assert_eq!(columns(&g), placed([1.0, 2.0, 3.0]), "node 0's matrix without its scale");
+}
+
+#[test]
+fn an_object_physics_key_builds_a_transform_shape_over_its_rigid_bodys_shape() {
+    let key = object_key(3);
+    let mut g = guest();
+    object_scene(&mut g);
+    assert!(level_key(&g, key).unwrap());
+    assert_eq!(level_child(&mut g, &mut Fp::guest(0x1f80), key, SHAPE).unwrap(), SHAPE);
+    assert_eq!(g.u32(SHAPE).unwrap(), data::TRANSFORM_SHAPE);
+    assert_eq!(g.u32(SHAPE + 8).unwrap(), key, "the key at +8");
+    assert_eq!(g.u32(SHAPE + 0x0c).unwrap(), BODY_SHAPE);
+    assert_eq!(g.u16(BODY_SHAPE + 6).unwrap(), 2, "the reference taken and dropped");
+    assert_eq!(columns(&g), placed([4.0, 5.0, 6.0]), "the body's node 1");
+
+    // Node -1: the object's world matrix, left = up x forward.
+    g.set_u16(BODIES + 0x90, 0xffff).unwrap();
+    level_child(&mut g, &mut Fp::guest(0x1f80), key, SHAPE).unwrap();
+    assert_eq!(columns(&g), placed([5.0, 6.0, 7.0]), "the object's own frame");
+
+    // A parent's node 1 (scale 2, at (10, 0, 0)) composes over it.
+    g.set_u32(DATUM + 0x14, 0x0000_0005).unwrap();
+    g.set_u8(DATUM + 0x18, 1).unwrap();
+    g.set_u16(PARENT + 0x116, 0x40).unwrap();
+    let axes = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    let m: [f32; 13] = std::array::from_fn(|k| if k == 0 { 2.0 } else if k < 10 { axes[k - 1] } else { [10.0, 0.0, 0.0][k - 10] });
+    set_matrix(&mut g, PARENT + 0x40 + 0x34, m);
+    level_child(&mut g, &mut Fp::guest(0x1f80), key, SHAPE).unwrap();
+    assert_eq!(columns(&g), placed([20.0, 12.0, 14.0]), "scaled by 2, moved by (10, 0, 0)");
+}
+
+#[test]
+fn an_object_physics_key_raises_its_frames_flags_into_the_mxcsr() {
+    let key = object_key(3);
+    let mut g = guest();
+    object_scene(&mut g);
+    g.set_u16(BODIES + 0x90, 0xffff).unwrap();
+    // An up of (0.3, 0, 0.9) against forward (1, 0, 0): inexact products.
+    g.set_u32(DATUM + 0x7c, f(0.3)).unwrap();
+    g.set_u32(DATUM + 0x84, f(0.9)).unwrap();
+    let mut c = cpu(0x027f);
+    let call = GuestCall::new(target::LEVEL_CHILD).ecx(COLLECTION).args([key, SHAPE]);
+    assert_eq!(super::call(&mut g, world(), &mut c, &call).unwrap(), SHAPE);
+    let left = [g.u32(SHAPE + 0x20).unwrap(), g.u32(SHAPE + 0x24).unwrap(), g.u32(SHAPE + 0x28).unwrap()];
+    assert_eq!(left, [f(0.0), f(0.9), f(0.0)], "up x forward");
+    assert_eq!(c.mxcsr, 0x1f80, "products of 1 and 0 are exact");
+
+    g.set_u32(DATUM + 0x70, f(0.7)).unwrap();
+    let mut c = cpu(0x027f);
+    super::call(&mut g, world(), &mut c, &call).unwrap();
+    assert_eq!(g.u32(SHAPE + 0x24).unwrap(), f(0.9f32 * 0.7f32), "left y");
+    assert_eq!(c.mxcsr, 0x1fa0, "0.9 * 0.7 is inexact: PE");
+}
+
+#[test]
+fn an_object_physics_key_without_a_physics_model_is_named() {
+    let key = object_key(3);
+    let mut g = guest();
+    object_scene(&mut g);
+    g.set_u32(MODEL + 0x24, u32::MAX).unwrap();
+    assert_eq!(level_child(&mut g, &mut Fp::guest(0x1f80), key, SHAPE), Err(Bail::Data));
+    let cause = crate::take_data_cause().unwrap();
+    assert!(cause.contains("0x001ef070") && cause.contains("no physics model"), "{cause}");
+    // Type 4 does not need one.
+    assert_eq!(level_child(&mut g, &mut Fp::guest(0x1f80), object_key(4), SHAPE).unwrap(), SHAPE);
 }
 
 #[test]
@@ -535,11 +720,12 @@ fn the_twin_wrapper_takes_its_child_from_plus_0x10() {
 }
 
 #[test]
-#[should_panic(expected = "collision: mopp_ray: callback 0x0000dead")]
 fn an_unknown_callback_is_named_not_run_in_the_guest() {
     let mut g = guest();
     let call = GuestCall::new(0xdead).ecx(SHAPE);
-    let _ = super::call(&mut g, world(), &mut cpu(0x027f), &call);
+    assert_eq!(super::call(&mut g, world(), &mut cpu(0x027f), &call), Err(Bail::Data));
+    let cause = crate::take_data_cause().unwrap();
+    assert!(cause.contains("target 0x0000dead has no port"), "{cause}");
 }
 
 const VERTICES_VT: u32 = ARENA + 0x4200;
@@ -642,3 +828,180 @@ fn a_misaligned_plane_array_faults_as_movaps_would() {
 
 mod capsule;
 mod shapes;
+
+const LIST: u32 = ARENA + 0x7000;
+const LIST_VT: u32 = ARENA + 0x7100;
+const ELEMENTS: u32 = ARENA + 0x7200;
+const EMPTY: u32 = ARENA + 0x7300;
+const EMPTY_VT: u32 = ARENA + 0x7380;
+const FILTER_VT: u32 = ARENA + 0x900;
+
+/// `0x002fbe90`'s frame for a call from I's entry at [`STACK`]: the
+/// callee's ESP is below the three arguments and the return; `S` is 0x130
+/// below its aligned frame.
+fn collection_frame() -> u32 {
+    let esp = STACK - 0x10;
+    ((esp - 4) & !15) - 0x130
+}
+
+/// The ray scene with a list collection (`0x00455e00`'s slots) of two
+/// elements: an empty shape (info bit 17) and the triangle polygon `SHAPE`
+/// (info bit 5).
+fn collection_scene(from: [f32; 3], to: [f32; 3]) -> Guest {
+    let mut g = ray_scene(from, to);
+    g.set_u32(POLYGON_VTABLE + 0x24, target::CONVEX_RAY).unwrap();
+    g.set_u32(LIST, LIST_VT).unwrap();
+    for (slot, t) in [
+        (0x24, target::COLLECTION_RAY),
+        (0x28, target::LIST_COUNT),
+        (0x2c, target::FIRST_KEY_ZERO),
+        (0x30, target::LIST_NEXT_KEY),
+        (0x34, target::LIST_CHILD),
+        (0x38, target::LIST_INFO),
+    ] {
+        g.set_u32(LIST_VT + slot, t).unwrap();
+    }
+    g.set_u32(LIST + 0x0c, ELEMENTS).unwrap();
+    g.set_u32(LIST + 0x10, 2).unwrap();
+    for (k, (shape, info)) in [(EMPTY, 0x11), (SHAPE, 0x05)].into_iter().enumerate() {
+        g.set_u32(ELEMENTS + 8 * k as u32, shape).unwrap();
+        g.set_u32(ELEMENTS + 4 + 8 * k as u32, info).unwrap();
+    }
+    g.set_u32(EMPTY, EMPTY_VT).unwrap();
+    g.set_u32(EMPTY_VT + 0x24, target::EMPTY_RAY).unwrap();
+    g
+}
+
+fn collection_cast(g: &mut Guest, collection: u32) -> Result<u32, Bail> {
+    let mut c = cpu(0x027f);
+    c.esp = STACK;
+    let call = GuestCall::new(target::COLLECTION_RAY).ecx(collection).eax(collection).args([INPUT, BODY, COLLECTOR]);
+    super::call(g, world(), &mut c, &call)
+}
+
+#[test]
+fn a_list_collections_ray_casts_every_element_with_its_own_body() {
+    let mut g = collection_scene([0.25, 0.25, 1.0], [0.25, 0.25, -1.0]);
+    assert_eq!(collection_cast(&mut g, LIST).unwrap(), u32::MAX, "EAX is the last key, -1");
+    assert_eq!(g.u8(COLLECTOR + 0x10).unwrap(), 1, "the hit byte");
+    assert_eq!(g.u32(RESULT + 0x18).unwrap(), f(0.5));
+    let normal = [0x1c, 0x20, 0x24].map(|o| g.u32(RESULT + o).unwrap());
+    assert_eq!(normal, [0, 0, f(1.0)]);
+    let s = collection_frame();
+    let body: Vec<u32> = (0..4).map(|k| g.u32(s + 0x20 + 4 * k).unwrap()).collect();
+    assert_eq!(body, [SHAPE, 1, MOTION, BODY], "the child, its key, the motion, the parent");
+
+    // Past the polygon: no hit.
+    let mut g = collection_scene([2.0, 2.0, 1.0], [2.0, 2.0, -1.0]);
+    collection_cast(&mut g, LIST).unwrap();
+    assert_eq!(g.u8(COLLECTOR + 0x10).unwrap(), 0);
+    assert_eq!(g.u32(COLLECTOR + 4).unwrap(), f(1.0));
+}
+
+#[test]
+fn a_list_collections_ray_asks_the_inputs_filter_for_each_key() {
+    let mut g = collection_scene([0.25, 0.25, 1.0], [0.25, 0.25, -1.0]);
+    g.set_u32(INPUT + 0x24, FILTER).unwrap();
+    g.set_u32(FILTER, FILTER_VT).unwrap();
+    g.set_u32(FILTER_VT, target::GROUP_FILTER).unwrap();
+    // Ray row 5, group 4: the row passes bit 17 only, so the polygon
+    // (bit 5) is filtered out.
+    g.set_u32(INPUT + 0x20, 0x0004_0005).unwrap();
+    g.set_u32(FILTER + 0x0c + 4 * 5, 1 << 17).unwrap();
+    collection_cast(&mut g, LIST).unwrap();
+    assert_eq!(g.u8(COLLECTOR + 0x10).unwrap(), 0, "filtered out");
+    assert_eq!(g.u8(collection_frame() + 0x1f).unwrap(), 0, "the last verdict");
+
+    g.set_u32(FILTER + 0x0c + 4 * 5, (1 << 17) | (1 << 5)).unwrap();
+    collection_cast(&mut g, LIST).unwrap();
+    assert_eq!(g.u8(COLLECTOR + 0x10).unwrap(), 1, "passed");
+    assert_eq!(g.u8(collection_frame() + 0x1f).unwrap(), 1);
+}
+
+/// `COLLECTION` as an object BSP collection (`0x00456194`'s slots) over
+/// the triangle's BSP with `count` surfaces.
+fn bsp_collection(g: &mut Guest, count: u32) {
+    g.set_u32(COLLECTION, COLLECTION_VT).unwrap();
+    for (slot, t) in [
+        (0x24, target::COLLECTION_RAY),
+        (0x28, target::BSP_COUNT),
+        (0x2c, target::BSP_FIRST_KEY),
+        (0x30, target::BSP_NEXT_KEY),
+        (0x34, target::BSP_CHILD),
+    ] {
+        g.set_u32(COLLECTION_VT + slot, t).unwrap();
+    }
+    g.set_u32(BSP + 0x28, count).unwrap();
+}
+
+#[test]
+fn an_object_bsp_collections_ray_builds_each_surfaces_polygon_in_its_frame() {
+    let mut g = collection_scene([0.25, 0.25, 1.0], [0.25, 0.25, -1.0]);
+    bsp_collection(&mut g, 1);
+    collection_cast(&mut g, COLLECTION).unwrap();
+    let s = collection_frame();
+    assert_eq!(g.u32(s + 0x30).unwrap(), POLYGON_VTABLE, "the child built at S+0x30");
+    assert_eq!(g.u32(s + 0x20).unwrap(), s + 0x30);
+    assert_eq!(g.u8(COLLECTOR + 0x10).unwrap(), 1, "the hit byte");
+    assert_eq!(g.u32(RESULT + 0x18).unwrap(), f(0.5));
+
+    // A last surface with flag bit 4 is not a key: no surfaces, no hit.
+    let mut g = collection_scene([0.25, 0.25, 1.0], [0.25, 0.25, -1.0]);
+    bsp_collection(&mut g, 1);
+    g.set_u8(SURFACES + 4, 0x10).unwrap();
+    collection_cast(&mut g, COLLECTION).unwrap();
+    assert_eq!(g.u8(COLLECTOR + 0x10).unwrap(), 0);
+}
+
+#[test]
+fn collection_keys_follow_retails_first_and_next() {
+    let mut g = collection_scene([0.0; 3], [0.0; 3]);
+    assert_eq!(first_key(&g, LIST).unwrap(), 0);
+    assert_eq!([0, 1].map(|k| next_key(&g, LIST, k).unwrap()), [1, u32::MAX]);
+    // The list's first key is 0 even when it is empty.
+    g.set_u32(LIST + 0x10, 0).unwrap();
+    assert_eq!(first_key(&g, LIST).unwrap(), 0);
+    assert_eq!(next_key(&g, LIST, 0).unwrap(), u32::MAX);
+
+    bsp_collection(&mut g, 3);
+    assert_eq!(key_count(&g, COLLECTION).unwrap(), 3);
+    assert_eq!(first_key(&g, COLLECTION).unwrap(), 0);
+    assert_eq!([0, 1, 2, u32::MAX].map(|k| next_key(&g, COLLECTION, k).unwrap()), [1, 2, u32::MAX, u32::MAX]);
+    bsp_collection(&mut g, 0);
+    assert_eq!(first_key(&g, COLLECTION).unwrap(), u32::MAX);
+}
+
+#[test]
+fn a_level_collection_as_a_child_is_named_where_retail_traps() {
+    let mut g = collection_scene([0.25, 0.25, 1.0], [0.25, 0.25, -1.0]);
+    g.set_u32(COLLECTION, COLLECTION_VT).unwrap();
+    g.set_u32(COLLECTION_VT + 0x24, target::COLLECTION_RAY).unwrap();
+    // The level's `vt[+0x2c]` is `int3` padding at 0x001edf40.
+    g.set_u32(COLLECTION_VT + 0x2c, 0x001e_df40).unwrap();
+    assert_eq!(collection_cast(&mut g, COLLECTION), Err(Bail::Data));
+    let cause = crate::take_data_cause().unwrap();
+    assert!(cause.contains("vt[+0x2c] 0x001edf40"), "{cause}");
+}
+
+#[test]
+fn a_collection_ray_under_the_monitor_stream_is_named() {
+    let mut g = collection_scene([0.25, 0.25, 1.0], [0.25, 0.25, -1.0]);
+    g.set_u32(data::MONITOR_HEAD, 0x0050_0000).unwrap();
+    g.set_u32(data::MONITOR_END, 0x0050_1000).unwrap();
+    assert_eq!(collection_cast(&mut g, LIST), Err(Bail::Data));
+    assert!(crate::take_data_cause().unwrap().contains("monitor stream"));
+    assert_eq!(g.u8(COLLECTOR + 0x10).unwrap(), 0, "nothing cast");
+}
+
+/// Tests run under `H2_GAPS=panic` (xtask), where a gap panics with its
+/// message; in a game it logs once and the shape is a miss.
+#[test]
+#[should_panic(expected = "collision: mopp_ray: child ray 0x0000dead has no port")]
+fn an_unported_child_ray_is_a_named_gap() {
+    let mut g = guest();
+    let call = GuestCall::new(0xdead).ecx(SHAPE).eax(SHAPE).args([INPUT, BODY, COLLECTOR]);
+    let eax = super::call(&mut g, world(), &mut cpu(0x027f), &call).unwrap();
+    // Without `H2_GAPS=panic` the shape is skipped as the empty shape is.
+    assert_eq!(eax, SHAPE);
+    panic!("collision: mopp_ray: child ray 0x0000dead has no port (gaps do not panic here)");
+}

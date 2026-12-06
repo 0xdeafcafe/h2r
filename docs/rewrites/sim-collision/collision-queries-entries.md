@@ -186,17 +186,23 @@ its page with data the callbacks write on every ray, so a moved revision
 with the same bytes carries on (`Setup::check_code`). A callback that
 rewrites the code itself declines (`data`, "collector walk inputs").
 
-No callback runs in the guest. A slot that resolves anywhere else is
-`unimplemented!("collision: mopp_ray: <slot> <address>")`. The targets
+No callback runs in the guest. A slot that resolves anywhere else is a
+named gap (`logging::gap!`, [switches](../../runtime/switches.md)
+`H2_GAPS`): a child ray, convex cast or collector with no port is a miss
+for that shape, and the walk goes on; any other slot is a `data` bail,
+which I's hook logs as a gap and answers with no hit. The targets
 (**E**, `h2 disasm` and the XBE's vtables):
 
 | Slot | Address | Object | Port |
 |---|---|---|---|
 | filter `vt[0]` | `0x2df8f0` | the group filter's ray interface (filter `+0x10`, vtables `0x41258c`, `0x4555d8`) | bit `info & 31` of row `[ray input +0x20] & 31` at `+0x0c`; the info is the collection's `vt[+0x38]`, `0x11ca70`, always 0, or a list collection's (`0x2fc1e0`) `[[coll+0x0c] + key * 8 + 4]` |
-| collection `vt[+0x34]` | `0x1ef950` | the level (`0x4560f8`, tree `0x456160`) | key filter `0x1ef3e0` (types 1 to 5); a rejected key gets the empty shape `0x456134`; type 1 the surface polygon (`0x1edd00`, flag 1, owner -1, tail the key); type 2 the transform shape `0x4553f0` (`0x2de890`) over the instance definition's tree (collection `[def+0xb4]`, tree at `+0x40`) with the placement as its transform (`0x181f80`, no scale); type 5 (`0x1ee500`) the definition surface's polygon under the placement (flag 0, the collection's owner, tail the key) |
+| collection `vt[+0x34]` | `0x1ef950` | the level (`0x4560f8`, tree `0x456160`) | key filter `0x1ef3e0` (types 1 to 5); a rejected key gets the empty shape `0x456134`; type 1 the surface polygon (`0x1edd00`, flag 1, owner -1, tail the key); type 2 the transform shape `0x4553f0` (`0x2de890`) over the instance definition's tree (collection `[def+0xb4]`, tree at `+0x40`) with the placement as its transform (`0x181f80`, no scale); type 5 (`0x1ee500`) the definition surface's polygon under the placement (flag 0, the collection's owner, tail the key); types 3 and 4 `0x1ef070`, below (0, 6 and 7 index past `0x1ef3e0`'s jump table and refuse, `data`) |
 | | `0x2fc1d0` | a list collection (`0x455e00`, `0x455fc0`; an array of eight-byte elements at `+0x0c`) | returns `[[coll+0x0c] + key * 8]`, the element's shape; the buffer is untouched |
 | | `0x1ee4d0` | an object BSP (`0x456194`, tree `0x455f58`) | the surface polygon, owner `+0x30` |
 | | `0x244bb0` | instanced geometry (`0x459e0c`, entry E's tree) | the shape `0x459de4` naming `+0x0c` and the key |
+| child `vt[+0x24]` | `0x2fbe90` | a shape collection as a child (`hkShapeCollection`'s ray: the list `0x455e00`/`0x455fc0`, e.g. a `phmo` list body; the object BSP `0x456194`; the level `0x4560f8`) | every key from `vt[+0x2c]` by `vt[+0x30]` (below); with the input's filter `+0x24` set, its `vt[0]` verdict at `S+0x1f` gates the key; the child (`vt[+0x34]`) built at `S+0x30`; a body at `S+0x20` (child, key, `[body+8]`, body) carries the child's ray; `S` is ESP after the aligned 0x124 bytes and three registers; EAX -1. A live monitor stream (`[0x480154]` below `[0x480158]`, an `rdtsc` entry) refuses (`data`) |
+| collection keys | `0x2fc1a0`, `0x99810`, `0x2fc1b0` | the list's count (`+0x10`), first key (0, even when empty), next key (`key + 1` while below the count, signed) | as retail |
+| | `0x1ee470`, `0x1ee490`, `0x1ee4a0` | the object BSP's count (`[bsp+0x28]`, less one when the last surface's flags byte has bit 4), first key (0, or -1 for no surfaces), next key (`key + 1` while below count - 1, unsigned; -1 after -1) | as retail; the level's first key `0x1edf40` is `int3` padding, a `data` refusal |
 | child `vt[+0x24]` | `0x2df110` | a convex shape: the polygon `0x4560b8`, the convex vertices shape, the sphere, capsule, box and triangle, the sweep shape | its `vt[+0x20]` casts at the collector's fraction (rows below); a hit's normal is turned by `[body+8] + 0x20` |
 | | `0x2dae30` | the empty shape | returns |
 | | `0x244be0` | an instance key's shape | a hit at fraction one to the collector |
@@ -292,17 +298,30 @@ byte, the hit record, the MXCSR and the x87 flags.
 
 The nesting rays (`0x2deb20`, `0x2fc0a0`, `0x2fe1c0`, `0x2df720`) keep their locals
 at retail's stack addresses below the callee's ESP, because the nested
-walk reads its ray, body and motion from guest memory. A type-2 key whose
-tree's reference count drops to zero outside the tag cache (`0x279740`)
-would run the shape's destructor, which is not ported.
+walk reads its ray, body and motion from guest memory. A type-2, 3 or 4
+key whose child's reference count drops to zero outside the tag cache
+(`0x279740`) would run the shape's destructor, which is not ported.
 
-Not ported, each named when reached: the level's other key types
-(`0x1ef070`), the type-2 destructor, any other child ray (the shape vtables at `0x455e44` and `0x456088`
-hold `0x2fc980`, a shape whose ray goes through its own `vt[+0x20]` and a
-packed transform; the collections' own ray `0x2fbe90`, the large
-collection walk, is reached when a collection is itself a child), other
-convex cast (every `vt[+0x20]` the XBE's convex vtables hold is in the
-table) or collector.
+The level's object keys, types 3 and 4, go to `0x1ef070` (`object_child`).
+The key's low half indexes the object table `[0x51e9cc]`; its part (bits
+16 to 28) names the object's `hlmt` region `part & 31` and that region's
+permutation `(part >> 5) & 0xff`. Both build the transform shape
+`0x4553f0` (`0x2de890`) with the key at `+8`:
+
+| Type | Child | Its transform (no scale) |
+|---|---|---|
+| 4, collision | the `coll` (`hlmt+0x0c`) region the model region's byte `+4` names, its permutation the model permutation's byte `+5` names; the permutation's collection `+0x10`, tree at `+0x40` | the object's node 0 (`[obj+0x116]`) |
+| 3, physics | `0x20a9a0` resolves the `phmo` (`hlmt+0x24`); its region the model region's byte `+5` names, permutation byte `+6`, that permutation's first rigid-body index; the body's shape `+0x38` (bodies 0x90 bytes at `phmo+0x3c`) | the body's node, or for node -1 the object's world matrix `0xba160`: `0x1420f0` from position `+0x64`, forward `+0x70`, up `+0x7c`, composed (`0x142a60`, `sim_anim::skeleton::compose`) under the parent's node `+0x18` when `+0x14` names a parent. The SSE flags it raises reach the MXCSR |
+
+An object with no model or no `phmo` makes `0x20a9a0` fill nothing, and
+type 3 then reads its uninitialised frame: a `data` refusal.
+
+Not ported, each a named gap when reached: the reference-dropping
+destructor (the shape is kept), the child ray `0x2fc980` (vtables
+`0x455e44` and `0x456088`: the 0xb0-byte `phmo` shape, type 5, which no
+retail map holds; its ray casts through its own `vt[+0x20]` `0x2fc670`
+and turns the normal by the body's motion), any other convex cast (every
+`vt[+0x20]` the XBE's convex vtables hold is in the table) or collector.
 
 ### The float interpreter, standalone
 

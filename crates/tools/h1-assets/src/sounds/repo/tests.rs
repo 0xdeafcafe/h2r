@@ -29,6 +29,7 @@ fn a_gestalt_the_repository_holds_reads_with_handles() {
         key: TagKey::new(UGH, "invented\\gestalt"),
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![
                 Node {
                     bytes: header,

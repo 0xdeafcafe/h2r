@@ -940,10 +940,12 @@ pub enum Sun {
     Fallback([f32; 3]),
 }
 
-/// Where the clouds' sun came from, for `render.clouds`: the Dynamic
-/// lighting's, or the item's `sun_azimuth_deg` and `sun_elevation_deg`.
+/// Where the clouds' sun came from, for `render.clouds`: the one a Halo 3
+/// level's sky names (under every Lighting value), the Dynamic lighting's,
+/// or the item's `sun_azimuth_deg` and `sun_elevation_deg`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SunSource {
+    Sky,
     Dynamic,
     Item,
 }
@@ -951,6 +953,7 @@ pub enum SunSource {
 impl SunSource {
     pub fn name(self) -> &'static str {
         match self {
+            Self::Sky => "sky",
             Self::Dynamic => "dynamic",
             Self::Item => "item",
         }

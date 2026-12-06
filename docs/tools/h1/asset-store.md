@@ -24,6 +24,11 @@ those assets by key. The map the game opens is built on load for one
 any level of the store; no Halo 2 map is a base, so a build holds what its
 scenario and globals reach.
 
+A converted tag keeps its Halo 2 group and carries the Halo 1 format
+marker (listed as `bipd·h1`; [source-formats.md](../../formats/tags/source-formats.md)). `Store::put`
+sets its game's marker on every tag (Halo 3's store, `halo3\`, sets Halo
+3's) and refuses one marked as another game's.
+
 ## Tag paths
 
 | Halo 1 source | Key in the store |
@@ -146,11 +151,13 @@ tag path of the store (`crates/tools/workspace/src/sandbox.rs`).
 |---|---|
 | `content/core/sandboxes/halo2.sandbox.yaml` | Halo 2's |
 | `content/halo1/sandboxes/halo1.sandbox.yaml` | Halo 1's (offered when the store has `halo1\` tags) |
-| `content/halo3/sandboxes/halo3.sandbox.yaml` | Halo 3's (offered when the store has `halo3\` tags and its player biped; [weapons.md](../h3/weapons.md)) |
+| `content/halo3/sandboxes/halo3.sandbox.yaml` | Halo 3's (offered when the store has `halo3\` tags and its player bipeds, the Spartan and the Elite; [weapons.md](../h3/weapons.md)) |
 
 A sandbox row names a role (`weapon.rifle.automatic`, `vehicle.warthog`) and the tag that fills it; `characters`, `aliases`, `starting` and `keep` complete the table, and `workspace::sandbox::resolve` drops rows whose tag the store lacks. The `globals` and `player.alarms` rows name the sheets that give a build Halo 1's global sounds, grenade rows, falling damage, announcer and HUD alarms ([global-sounds.md](assets/global-sounds.md)). A placed object takes the target's row for its role, is dropped on `none`, and is a build error with no row, alias or `none`. File fields, the example YAML and the resolution rules: [reference](notes/2026-12-05-asset-store-reference.md#the-sandbox-table).
 
 The `scoreboard` row names the multiplayer scoreboard HUD a build puts in the multiplayer globals ([h3/hud.md](../h3/hud.md#the-scoreboard)).
+
+The `materials` row names the global materials sheet whose elements a build appends to the globals' materials with their own values; a Halo 3 level under a sandbox without one gets each element's Halo 2 alias ([h3/geometry.md](../h3/geometry.md#global-materials)).
 
 ## Mixed sandboxes
 
@@ -162,7 +169,7 @@ A level builds under a mixed sandbox when the sandbox id is `mix:hud=A,weapons=B
 | `weapons` | roles `weapon.*` and `equipment.*`, `starting`, `player.arms`, the grenade part of `globals` |
 | `vehicles` | roles `vehicle.*` |
 | `bipeds` | `player` units, `characters`, the falling-damage and water-sound parts of `globals` |
-| `gameplay` | `health`, the model of the player's health: Halo 1's, or shields with recharging health |
+| `gameplay` | `health`, the model of the player's health: Halo 1's, or shields with recharging health; `materials`, Halo 3's ported global materials |
 | `campaign` | for a campaign level, the one sandbox of the first four axes |
 
 `workspace::level_sandbox::target_of` resolves each `native`; `Resolved::compose` builds the sandbox from the parts. An alias comes from the sandbox of the role it names, and `keep` is the union. The composed sandbox's id is the mix id with `native` resolved, so each mix is its own image id. A mix whose axes name one sandbox is that sandbox.
@@ -189,7 +196,8 @@ level that has a skeleton and no Halo 1 entry, it delegates to
 `level::assemble` and the level is the disc's bytes with no image. Every
 other case is an image `<images>/<LevelId>.{img,extents}` with a
 `<LevelId>.entry` beside it (level, sandbox, `health`, `hud`, store
-revision, starting items); a hit needs both.
+revision, starting items, and `formats`: each tag in Halo 1's or Halo 3's
+format by datum); a hit needs both.
 
 The build reads the level through `h1store::View` (Halo 1) or `TagRepo::for_map` (Halo 2), wraps it in `SandboxSource`, and builds with `build::from_source`, which fails naming missing keys and who names them. Halo 2 tags a Halo 1 level reaches come from the `shared` map (multiplayer) or `single_player_shared` (campaign).
 
@@ -253,6 +261,7 @@ and the HUD read the loaded level's record:
 |---|---|---|
 | `health::model_for_map` (`model_of`) | the entry's `health` | Halo 2's |
 | `hud::style_for_map` (`style_of`) | the entry's `hud` | Halo 2's |
+| `loaded_map::republish` into `sim_tags::formats` | the entry's `formats` | every tag Halo 2's |
 
 `H2_HEALTH_MODEL` stays the debug override
 ([health.md](../../extensions/h1-runtime/health.md), "The switch"). The
@@ -307,9 +316,12 @@ boot goes on; the next prepare tries again. `--no-halo1` (`H2_HALO1=0`, in
 | the VFS | `LevelMapBackend` over the disc and the data partition | `boot::store_status::level_serve` (`cfg.levels`) |
 
 `level_serve` reads the sandboxes from the content set's `sandbox` items
-(`workspace::sandbox::of_set`) and resolves them against the store
-(`SandboxLevels::for_set`); a store that does not open leaves the levels
-unserved and logs why. The campaign cache slots take the native limit when
+(`workspace::sandbox::of_set`) and resolves them against the store's tag
+key index (`SandboxLevels::for_set_keys`). `h2 ark` writes that index
+(`<data>/ark/store-keys.txt`, "Finishing" in
+[ark.md](../../apps/cli/ark.md#finishing)); the launch never scans the store.
+With no index, or a store that does not open, the levels are unserved and it
+says why. The campaign cache slots take the native limit when
 the store has a Halo 1 campaign level (`campaign_cache::configure`), since
 an image's size is known only once built.
 

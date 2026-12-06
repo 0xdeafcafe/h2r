@@ -1,6 +1,6 @@
 # Halo 1 live reflections
 
-Status: Design. Nothing here is built; the mirrors, the march and the probe it reuses are built for Halo 2 ([graphics-options.md](post/graphics-options.md), "Reflections").
+Status: Slices 1 and 2 are built; slices 3 to 10 are design. The mirrors, the march and the probe it reuses are built for Halo 2 ([graphics-options.md](post/graphics-options.md), "Reflections").
 Code: `crates/rewrites/native-render/src/frame_graph/{probe,lake,mirror,reflections}.rs`, `crates/formats/shaders/src/psh/ssr.rs`, `crates/rewrites/native-render/src/h1/` (the family), `crates/tools/h1convert/src/shad.rs` (the stems). Tests: named per slice.
 Switch: none. The row is Settings > Video > Reflections (`graphics.reflections`).
 
@@ -22,7 +22,7 @@ On a Halo 1 level, Planar and Full replace the texel a reflection fetch reads an
 
 | # | Question | Picked | Why |
 |---:|---|---|---|
-| 1 | Water | the lake mirror (`frame_graph::lake`), unchanged | a flat `swat` converts to `water\water_pool`, which `world::is_water_template` already names; one technique for Halo 1 and Halo 2 water |
+| 1 | Water | the lake mirror (`frame_graph::lake`), unchanged | a flat `swat` converts to `water\water_pool`, which `world::is_water_template` names (`h1_contract::shader::is_water_template`, the converter's rule too); one technique for Halo 1 and Halo 2 water |
 | 2 | Objects | a live cube probe per player view, amortised at 2 faces a frame | a weapon or a visor reflects what is beside and behind the camera, which a screen march cannot find; one probe serves every object, where a cube per object costs a world replay each |
 | 3 | March (SSR) on objects | none where the cube is read before the copy (layer 3, the family's opaque pass); the march stays first in passes drawn after it (layer 8, glass) | `reflection_copy` is taken before layer 8; a layer-3 fragment has no colour to march |
 | 4 | Planar against Full | Planar: mirrors and the probe of the world and sky. Full: objects in the probe, and the march where a pass can take it | Planar is the cheap tier and already gives both owner asks; Full adds what costs more |
@@ -56,10 +56,10 @@ The stems' layers are read from retail shaders on those templates (**V** `h2 sha
 
 | Stage | Planned by | When | Does |
 |---|---|---|---|
-| `reflection_view` (new) | `frame_graph::reflections::plan` | a game view of a Halo 1 level at Planar or Full | writes the view's early rows before its first stage: lake rows none, probe rows of the cube as it stands, march steps 0 (`reflections::glass_march`); binds one-texel copies |
+| `reflection_view` | `frame_graph::reflections::plan_early` | a game view of a Halo 1 level at Planar or Full | writes the view's early rows (`Targets::early_view`) after the op before its first stage: lake rows none, probe rows of the cube where it was whole before the frame (`ProbePlan::ready`), else none, march steps 0 (`reflections::glass_march`); binds one-texel copies. A view whose first stage opens the frame has no op to follow: it is named once and gets none |
 | lake mirrors | `frame_graph::lake::plan` | Planar, Full; a view above a flat water plane | unchanged: the two largest planes, each a replay of the world, objects and sky |
-| probe faces | `frame_graph::probe::site`, `plan` | Planar, Full on a Halo 1 level; each game view | `FACES_PER_FRAME` faces across all views in turn; all six for a new cube, a cut or a jump past `probe::JUMP` |
-| `reflection_copy` | `reflections::plan` | as built | unchanged; its probe rows are the same cube's |
+| probe faces | `frame_graph::probe::sites`, `plan` | Planar, Full on a Halo 1 level; each game view | `FACES_PER_FRAME` faces across all views in turn (`probe::Rota`); all six for a new cube, a cut or a jump past `probe::JUMP` |
+| `reflection_copy` | `reflections::plan` | as built, and at Planar for a view with a probe (no copy, no march steps); a probed view with no layer 8 or water gets it at its probe's op | unchanged; its probe rows are the same cube's |
 
 A layer-3 pass and the family's opaque pass draw before the frame's faces, so they read the cube as the last frames left it. The cube is whole from its first frame (six faces at once) and at most three frames old after that, which is the probe's own latency under Halo 2. The early and late rows are two uniform buffers, so no stage reads rows another stage wrote later in the frame.
 
@@ -68,10 +68,10 @@ A layer-3 pass and the family's opaque pass draw before the frame's faces, so th
 | Fact | Halo 2 (built) | Halo 1 level |
 |---|---|---|
 | Gate | Full, `FrameScene::campaign` | Planar or Full, `FrameScene::halo1` (new), any mode |
-| Views | the first game view that draws layer 8 | every game view; VR's two eyes are one view's cube |
+| Views | the first game view that draws layer 8 | every game view, before its first stage of layer 8 or later or that draws water, else after its last opaque stage; VR's two eyes are one view's cube: the eyes' walks share one set (`Targets::share_probes`) and the second walk of a draw draws no faces (`probe::Schedules::plan`) |
 | Centre | `probe::subject`'s head, else the camera | the same; in VR the midpoint of the eyes |
 | Faces hold | opaque world and sky | Planar: the same. Full: also the view's objects (`ObjectsPass::mirrored_packets`) whose sphere does not hold the centre |
-| Budget | 2 faces a frame | 2 faces a frame over all views: 4 players, a whole cube every 12 frames |
+| Budget | 2 faces a frame | 2 faces a frame over all views (`probe::Rota`): 4 players, a whole cube every 12 frames |
 | Readers | objects' layer-8 passes | every marked fetch of the level: objects, first person, world, glass |
 
 `FrameScene::halo1` is set where `campaign` is (`render_bridge::scene_step`), from `engine::render::object_lighting::light::halo1_level`: the level's `ltmp` carries the converter's marker. The object rule at Full keeps a player's own body, and the vehicle the camera sits in, out of their own cube. Halo 1's families must draw in a probe face and a mirror (slice 8), or a level loses its surfaces from its reflections as each family lands.
@@ -176,8 +176,8 @@ One lane each, in order. A lane writes code and tests and attaches the checks; t
 
 | # | Slice | Needs | Files | Tests | Accept |
 |---:|---|---|---|---|---|
-| 1 | **Water on the stem.** Prove a converted flat `swat` is a lake: its stem is a water template, its part gives a `WaterPlane`, its pool stage takes `xps_ssr_fetch_pool`; fix what does not hold | none | `h1convert/src/shad.rs`, `native-render/src/layers_load.rs`, `world.rs` | `h1convert` `tests/shad_rebuild.rs`: a `swat` lands on a template `is_water_template` accepts; `layers_load` test: an invented flat `water_pool` part with a cube on stage 1 is planned a mirror at Planar and none at Retail | live, the second campaign level's shore: `native_mirror_lake_draws` above zero at Planar, zero at Retail; `render.compare` differs only in water pixels |
-| 2 | **The level flag and the probe's site.** `FrameScene::halo1`; `probe::site` per game view at Planar and Full; one cube per view; the shared face budget; VR's shared cube; `reflection_view` and the early rows | none | `frame-scene/src/scene.rs`, `render-bridge/src/scene_step.rs`, `native-render/src/frame_graph/{probe,reflections,targets}.rs`, `frame_graph.rs` | `probe::tests`: a Halo 1 scene plans a probe at Planar in a multiplayer game, a Halo 2 scene keeps its rule; four views share 2 faces a frame in turn; two eyes plan one cube; `reflections` tests: the early stage precedes the view's first stage and writes no march | `render.frame` on Blood Gulch lists the faces at Planar, none at Retail; a Halo 2 level's frame report is unchanged |
+| 1 | **Water on the stem.** Built. A converted `swat` with a ripple lands on `water\water_pool`, which `h1_contract::shader::is_water_template` (`world::is_water_template`) accepts; its flat part is a `WaterPlane` (`layers_load::water_planes`), its stage-1 cube a pool stage (`program::pool_stages`), and `lake::plan` mirrors it at Planar and Full, not at Retail. Nothing needed fixing; the water rule moved to `h1-contract` so the converter's test calls it | none | `h1-contract/src/shader.rs`, `h1convert/src/shad.rs`, `native-render/src/{world.rs,layers_load.rs}` | `shad::tests::only_the_water_pool_stem_is_a_water_template`; `shad_rebuild::every_halo1_shader_and_sky_shader_rebuilds` (discs): every `swat`, and nothing else, lands on a water template; `layers_load::tests::a_flat_water_pool_part_is_planned_a_mirror_at_planar_and_none_at_retail` | live, the second campaign level's shore: `native_mirror_lake_draws` above zero at Planar, zero at Retail; `render.compare` differs only in water pixels |
+| 2 | **The level flag and the probe's site.** Built. `FrameScene::halo1` (`render_bridge::scene_step`, from `halo1_level`); `probe::sites` per game view at Planar and Full; one cube per view (`Targets::with_probe`, `probe_view(view)`); the shared face budget (`probe::Rota`); VR's shared cube (`Targets::share_probes`, `probe::Schedules::plan`); `reflection_view` and the early rows (`reflections::plan_early`, `Targets::early_view`); the late rows at Planar for a probed view | none | `frame-scene/src/{scene.rs,builder.rs}`, `render-bridge/src/scene_step.rs`, `native-render/src/frame_graph/{probe,reflections,targets}.rs`, `frame_graph.rs` | `probe::tests`: `a_halo1_scene_plans_a_probe_per_view_at_planar_and_a_halo2_scene_keeps_its_rule`, `four_views_share_two_faces_a_frame_in_turn`, `two_eyes_plan_one_cube`; `reflections::tests`: `the_early_stage_precedes_the_views_first_stage_and_writes_no_march`, `probes_plan_the_late_rows_at_planar_and_retail_plans_none` | `render.frame` on Blood Gulch lists `reflection_view`, the faces and `probe mips` at Planar, none at Retail; a Halo 2 level's frame report is unchanged |
 | 3 | **The readouts.** `options.reflections.probe` in `render.stats`; `render.reflection_probe` | 2 | `agent-proto`, `agent`, `game-render/src/render_probe/`, `docs/extensions/agent/agent-api-render.md` | proto round trip; `render_probe` unit test of the counters; `session.methods` lists the method | the cross PNG of Blood Gulch shows the canyon and sky, upright |
 | 4 | **Objects on the stems.** `probe3_scope`; the layer-3 mask that leaves engine textures out; group 2 on the marked layer-3 object pipelines under the early rows | 2 | `shaders/src/psh/ssr.rs`, `native-render/src/program.rs`, `object_program.rs`, `object_program_gpu.rs` | golden WGSL of `lightmap_env`'s shape with and without the scope (`shaders/tests/ssr.rs`); the normalisation cube is never marked; GPU identity test; a Halo 2 level's object program text is unchanged | Blood Gulch at Planar: a held weapon in third person and the Warthog differ from Retail inside their masked pixels only; `marked_draws.probe` above zero; Retail compare clean |
 | 5 | **First person.** The first person's marked passes bind the early rows with radius 0; no march | 4 | `render-bridge/src/native_first_person.rs`, `game-render/src/native_first_person_glue.rs`, `object_program_gpu.rs` | `render-bridge` `tests/native_first_person.rs`: the first person's draws bind the probe group on a Halo 1 scene and the no-probe group at Retail | two Planar captures, facing the sky and facing a cliff: the weapon's masked pixels differ between them and equal each other at Retail |
@@ -192,9 +192,9 @@ One lane each, in order. A lane writes code and tests and attaches the checks; t
 | Fact | Label | Source |
 |---|---|---|
 | The lake mirror, the march, the probe and their fallback order | **Code** | `crates/rewrites/native-render/src/frame_graph/lake.rs`, `mirror.rs`, `reflections.rs`, `probe.rs`; `crates/formats/shaders/src/psh/ssr.rs` |
-| The probe is planned only at Full in a campaign, for one view, without objects | **Code** | `frame_graph::probe::site`, the module's header |
+| On a Halo 2 level the probe is planned only at Full in a campaign, for one view, without objects; on a Halo 1 level per game view at Planar and Full | **Code** | `frame_graph::probe::sites`, the module's header |
 | Only layer 8 is marked for the march; an object's probe bit follows it | **Code** | `program::march_scope`, `object_program::compile_object_pass`, `frame_graph::reflections::LAYER` |
-| A water template is a `water` folder in the template's path | **Code** | `crates/rewrites/native-render/src/world.rs` (`is_water_template`) |
+| A water template is a `water` folder in the template's path | **Code** | `crates/formats/h1-contract/src/shader.rs` (`is_water_template`, re-exported by `native-render/src/world.rs`) |
 | `swat` converts to `water\water_pool`; `soso` and `senv` with a cube to `tex_bump_env`; a change-colour `soso` to `tex_bump_env_four_change_color`; glass to `one_alpha_env` | **Code** | `crates/tools/h1convert/src/shad.rs` (`WATER_POOL`, `TEX_BUMP_ENV`, `TEX_BUMP_ENV_FOUR_CHANGE_COLOR`, `ONE_ALPHA_ENV`) |
 | `tex_bump_env` reads its cube in layer 3 (`lightmap_env`, stage 1) and has no layer 8; `tex_bump_env_four_change_color` reads it in layer 8 | **V** | `h2 shader coagulation.map <the Chief's visor and armour shaders> --disc <iso>` |
 | Halo 1's `soso` and `senv` reflection terms | **E** | `0x6f340`, `0x75c10` ([reference](notes/2026-12-05-h1-shaders-reference.md)) |
@@ -205,8 +205,8 @@ One lane each, in order. A lane writes code and tests and attaches the checks; t
 
 ## Not verified
 
-- That a converted level's water reaches `lake::plan` in a running game: its parts' layer, their flatness within `world::WATER_FLAT`, and the mirror's replay holding the level. Slice 1's live line shows it.
-- Which stage the first person's marked passes bind today, and whether the probe's site treats VR's eyes as one view or two. Slices 2 and 5 read the code and fix either.
+- That a converted level's water reaches `lake::plan` in a running game: its parts' flatness within `world::WATER_FLAT` on the disc's levels, and the mirror's replay holding the level. The unit tests hold the chain from the stem to the plan; slice 1's live line shows the rest.
+- Which stage the first person's marked passes bind today. Slice 5 reads the code and fixes it.
 - That Halo 1's vertex programs give the cube a world-space reflection vector (`soso` program `0x0a`, `senv`'s). Read with h1-shaders.md's slices 8 and 10; until then the stems' vectors are Halo 2's.
 - The look of a live image under Halo 1's terms: its cubes are painted bright, and `senv`'s `cube^8` highlight expects them, so a live image may read dimmer than Retail. No gain is designed; the owner judges captures from slices 4 and 6.
 - Every cost in "Cost".

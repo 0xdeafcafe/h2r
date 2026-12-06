@@ -29,6 +29,7 @@ fn tag(group: &[u8; 4], path: &str, byte: u8) -> LooseTag {
         key: TagKey::new(FourCC(*group), path),
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![Node {
                 bytes: vec![byte; 4],
                 count: 1,

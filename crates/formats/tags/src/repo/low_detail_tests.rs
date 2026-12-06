@@ -16,6 +16,7 @@ fn one_node(key: TagKey) -> LooseTag {
         key,
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![Node {
                 bytes: vec![0; 4],
                 count: 1,
@@ -44,6 +45,7 @@ fn bitmap(path: &str, pictures: &[(u32, u32)]) -> LooseTag {
         key: TagKey::new(g(b"bitm"), path),
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![
                 Node {
                     bytes: root,

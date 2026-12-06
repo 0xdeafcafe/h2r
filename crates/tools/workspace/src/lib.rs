@@ -119,6 +119,7 @@ pub mod project_build;
 mod recipe;
 pub mod sandbox;
 pub mod sandbox_globals;
+mod sandbox_health;
 pub mod sandbox_source;
 pub mod level_sandbox;
 mod rewrite;
@@ -165,6 +166,8 @@ mod history_tests;
 mod project_tests;
 #[cfg(test)]
 mod recipe_tests;
+#[cfg(test)]
+mod sandbox_health_tests;
 #[cfg(test)]
 mod sandbox_tests;
 #[cfg(test)]

@@ -446,7 +446,8 @@ fn run_configured(
     if opts.stopgaps {
         fallback::configure_analysis(&loaded.runtime, !host_light);
     }
-    eprintln!(
+    logging::debug!(
+        target: "boot",
         "registered {} entries, {} resumes in {:.1}s",
         module.entries,
         module.resumes,
@@ -1045,7 +1046,9 @@ fn run_configured(
         core.skulls_custom_on,
         core.health_on,
     );
-    // The bots' nav meshes, built in the background where missing or stale
+    // The disc's maps' nav meshes are built by `h2 ark` ("Finishing",
+    // docs/apps/cli/ark.md). This worker builds the others (Studio package
+    // maps, mod maps) in the background where missing or stale
     // (docs/live/bots/bots.md §10 stage 2); H2_BOTS_NAV_AUTO=0 turns it off.
     // Sim mode never builds them: a build on a thread is at the wall
     // clock's mercy (docs/live/sim-bench/sim.md §8).

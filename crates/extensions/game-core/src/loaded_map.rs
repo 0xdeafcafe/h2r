@@ -16,11 +16,23 @@ use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
 /// (`compile.rs`) and the pipeline cache").
 pub fn republish(m: &dyn GuestMemory) {
     if let Ok(name) = crate::health::loaded_map_name(m) {
+        install_formats(&name);
         kernel::level::publish(&name);
         #[cfg(feature = "gpu")]
         gfx::pipeline_store::set_map(&name);
     }
     publish_file(m);
+}
+
+/// Installs the loaded map's format table for the native simulation
+/// (`sim_tags::formats`): its image's, when it is served from a built image
+/// (`crate::sandbox::loaded`); else empty, every tag Halo 2's.
+fn install_formats(name: &str) {
+    let table = crate::sandbox::loaded(name).map(|b| b.formats).unwrap_or_default();
+    if !table.is_empty() {
+        logging::info!(target: "sandbox", "{name}: {} tag(s) in Halo 1's or Halo 3's format", table.len());
+    }
+    sim_bridge::tag_store::install_formats(table);
 }
 
 /// Publishes the file the loaded map's slot was copied from: every native
@@ -159,8 +171,39 @@ mod tests {
     use crate::health::CACHE_MAP_NAME;
     use guest_layout::testing::FakeGuest;
 
+    /// A start installs the loaded level's format table from what its
+    /// image was built for, and a map served from its own file clears it.
+    #[test]
+    fn a_start_installs_the_loaded_levels_format_table() {
+        use tags::repo::{FormatTable, TagFormat};
+        // Every start installs a table: the starts of this module take turns.
+        let _g = crate::sandbox::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let datum = 0xe7a3_0042;
+        let table: FormatTable = [(datum, TagFormat::Halo3)].into_iter().collect();
+        crate::sandbox::record(
+            "fmt_riverworld",
+            Some(crate::sandbox::Built {
+                sandbox: "halo3".into(),
+                halo1_health: false,
+                halo1_hud: false,
+                halo3_hud: true,
+                formats: table,
+            }),
+        );
+        let mut g = FakeGuest::new();
+        g.map(CACHE_MAP_NAME, 0x20);
+        g.put(CACHE_MAP_NAME, b"fmt_riverworld\0");
+        republish(&g);
+        assert_eq!(sim_bridge::tag_store::format_of(datum), TagFormat::Halo3);
+        assert_eq!(sim_bridge::tag_store::format_of(datum + 1), TagFormat::Halo2);
+        crate::sandbox::record("fmt_riverworld", None);
+        republish(&g);
+        assert_eq!(sim_bridge::tag_store::format_of(datum), TagFormat::Halo2, "its own file: no table");
+    }
+
     #[test]
     fn a_load_publishes_the_loaded_maps_name() {
+        let _g = crate::sandbox::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut g = FakeGuest::new();
         g.map(CACHE_MAP_NAME, 0x20);
         g.put(CACHE_MAP_NAME, b"03a_oldmombasa\0");

@@ -185,6 +185,13 @@ impl SceneBuilder {
         Ok(())
     }
 
+    /// Marks the scene being written a Halo 1 level's, or not:
+    /// [`FrameScene::halo1`].
+    pub fn set_halo1(&mut self, halo1: bool) -> Result<(), BuildError> {
+        self.scene_mut()?.halo1 = halo1;
+        Ok(())
+    }
+
     /// The open view.
     pub fn view(&self) -> Option<&View> {
         Some(&self.scene.as_ref()?.views[self.open?])

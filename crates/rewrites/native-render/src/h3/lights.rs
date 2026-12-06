@@ -17,8 +17,9 @@
 //! The sun: a Halo 3 lightmap texel folds its lights into SH and keeps its
 //! dominant light apart (`xps_lightmap_halo3`: a clamped cosine of the
 //! dominant direction times its intensity). Where that light points at the
-//! sun ([`fit_sun`]), it is the sun, and under Dynamic the cascades shade
-//! it ([`SUN_SHARE`]); with a lit fraction of 1 the texel is retail's.
+//! sun the level's sky names ([`sky_sun`]), it is the sun, and under
+//! Dynamic the cascades shade it ([`SUN_SHARE`]); with a lit fraction of 1
+//! the texel is retail's.
 //!
 //! The view group (`standard.wgsl`'s group 0) holds the resources at
 //! [`BINDINGS`]: the light list ([`H3_LIGHTS`]), the sun's block, cascades
@@ -296,10 +297,20 @@ pub fn current() -> Arc<Vec<Light>> {
     all.iter().find(|(v, _)| *v == view).map(|(_, l)| Arc::clone(l)).unwrap_or_default()
 }
 
-/// The unit vector towards the sun a Halo 3 bundle was baked with: the
-/// direction its brightest dominant lights share ([`fit_sun_texels`] of
-/// every lit texel of its pages' first mips). `None` when the bundle has
-/// no such sun.
+/// The unit vector towards a Halo 3 level's sun: the one its sky names,
+/// which the converter stores in the bundle (`Manifest::sky_sun`, the sky
+/// render model's last `sky_lights` element, default.xex's real sun).
+/// `None` when the bundle names no sky sun; the level then has no live sun.
+pub fn sky_sun(bundle: &Bundle) -> Option<[f32; 3]> {
+    let [x, y, z] = bundle.manifest.sky_sun?.direction;
+    let len = (x * x + y * y + z * z).sqrt();
+    (len.is_finite() && len > 1e-4).then(|| [x / len, y / len, z / len])
+}
+
+/// A check, never the renderer's sun: the direction a Halo 3 bundle's
+/// brightest dominant lights share ([`fit_sun_texels`] of every lit texel
+/// of its pages' first mips), which the disc tests hold against the sky's
+/// sun ([`sky_sun`]). `None` when the texels name no such sun.
 pub fn fit_sun(bundle: &Bundle) -> Option<[f32; 3]> {
     let texels = bundle.sh_pages.iter().filter_map(|p| p.mips.first()).flat_map(|l| {
         (0..l.sh[0].len()).map(move |i| std::array::from_fn::<[f32; 4], 4, _>(|k| l.sh[k][i].map(f16_unpack)))

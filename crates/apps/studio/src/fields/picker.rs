@@ -451,7 +451,11 @@ fn reference(
                 .iter()
             {
                 let t = list[i];
-                let label = format!("{}##pick-t{i}", t.name);
+                // A tag in another game's format says so (`·h1`, `·h3`).
+                let label = match t.format.suffix() {
+                    "" => format!("{}##pick-t{i}", t.name),
+                    sfx => format!("{}  \u{b7}{sfx}##pick-t{i}", t.name),
+                };
                 if ui
                     .selectable_config(label)
                     .selected(t.id.0 == current)

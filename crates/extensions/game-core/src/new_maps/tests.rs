@@ -240,7 +240,7 @@ fn installs_a_new_map_as_a_content_package() {
     let marker: Marker =
         toml::from_str(&std::fs::read_to_string(dir.join(MARKER)).unwrap()).unwrap();
     assert_eq!(marker.source, "coldsnap-1");
-    assert!(r.line().unwrap().contains("coldsnap"));
+    assert!(r.names().unwrap().contains("coldsnap"));
 }
 
 #[test]

@@ -467,6 +467,12 @@ pub struct FrameScene {
     /// campaign-only work keys on (the live environment probe,
     /// docs/rewrites/native-render/post/graphics-options.md, "The probe").
     pub campaign: bool,
+    /// The level is a Halo 1 conversion: its active lightmap's root holds
+    /// the converter's marker (`engine::render::object_lighting::light::halo1_level`).
+    /// What the renderer's Halo 1 reflections key on: a probe per game
+    /// view at Planar and Full in any mode
+    /// (docs/rewrites/native-render/h1-live-reflections.md).
+    pub halo1: bool,
     /// At most four game views plus the alternate view.
     pub views: Vec<View>,
     /// Visibility at the base layer, indexed by view ordinal. Kept outside
@@ -536,6 +542,7 @@ impl FrameScene {
         self.stamp = Stamp::default();
         self.cut = Cut::NONE;
         self.campaign = false;
+        self.halo1 = false;
         self.views.clear();
         self.cluster_gathers.clear();
         self.clusters.clear();

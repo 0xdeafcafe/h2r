@@ -95,9 +95,14 @@ crates = [
 ]
 live_owned = ["live-art"]
 
+[games]
+about = "Every crate for one game other than Halo 2 (Halo 1, Halo 3, later), named <game>-<role>, behind the engine's seams; no engine domain may use it (docs/dev/multi-game.md)"
+uses = ["formats", "recompiler", "runtime", "platform", "hooking", "rewrites", "live", "extensions", "tools"]
+crates = []
+
 [apps]
 about = "What links a binary: the composition root, the desktop shell, the command line and its command crates, the editor, the embedded hosts"
-uses = ["formats", "recompiler", "runtime", "platform", "hooking", "rewrites", "live", "extensions", "tools"]
+uses = ["formats", "recompiler", "runtime", "platform", "hooking", "rewrites", "live", "extensions", "tools", "games"]
 crates = [
     "app", "app-icon", "boot", "cli", "cli-common", "cmd", "cmd-dev",
     "cmd-drive", "cmd-h1", "cmd-host", "cmd-live", "cmd-play", "cmd-recomp",
@@ -113,6 +118,11 @@ live_owned = ["cmd-drive", "cmd-live"]
 from = "native-render"
 to = "scene-extract"
 until = "the guest readers native-render re-exports (src/camera.rs, the `layout` modules in src/lib.rs, decorators_load.rs, object_streams.rs) are reached from render-bridge or scene-extract instead (docs/rewrites/frame-scene/frame-scene.md, slices 3 to 6)"
+
+[[exception]]
+from = "sim-collision"
+to = "logging"
+until = "the ABI layer's named gaps (logging::gap!, mopp/abi/ray/callbacks.rs) move with it out of sim-collision; optional, behind `runtime-glue`"
 
 [[exception]]
 from = "sim-core"
