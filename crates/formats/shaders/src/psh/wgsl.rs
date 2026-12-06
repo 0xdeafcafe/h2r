@@ -193,6 +193,15 @@ pub struct PixelOptions {
     /// byte, and is left out of persisted keys.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ssr_probe: bool,
+    /// Stages (bit `i` for stage `i`) whose fetch is the water's planar
+    /// mirror, weighed over the pass's own colour by Schlick's Fresnel
+    /// term of the angle the fragment is seen at ([`super::water_fresnel`],
+    /// Reflections Full): the first marked stage with a texture. The
+    /// module then reads [`super::water_fresnel::BINDING`] in group 0.
+    /// Zero (the default) is the program without it, byte for byte, and
+    /// is left out of persisted keys.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub water_fresnel: u8,
     /// The stage that fetches the world's lightmap, when the pass draws
     /// the live sun (docs/rewrites/native-render/lighting/dynamic-lighting.md, "The frame"). Its
     /// plain 2D fetch is the indirect page `I`; the program also reads
@@ -1313,8 +1322,15 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             s.push_str(super::ssr::WGSL_POOL_CUBE);
         }
     }
-    // The fragment's position, which the sun lookup and the march both read.
-    if ssr_group || sun_frag {
+    // The water's mirror weighed by the angle it is seen at: the first
+    // marked stage with a texture.
+    let fresnel = (0..4).find(|&i| options.water_fresnel & (1 << i) != 0 && textures[i].is_some());
+    if fresnel.is_some() {
+        s.push_str(super::water_fresnel::WGSL);
+    }
+    // The fragment's position, which the sun lookup, the march and the
+    // water's Fresnel read.
+    if ssr_group || sun_frag || fresnel.is_some() {
         s.push_str("var<private> xps_frag: vec4f;\n");
     }
 
@@ -1712,6 +1728,12 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         if !line.is_empty() {
             let _ = writeln!(s, "    {line}");
         }
+        if fresnel == Some(i) {
+            let _ = writeln!(s, "    xps_mirror_refl = t{i};");
+            if matches!(mode, TexMode::BumpEnvMap | TexMode::BumpEnvMapLum) {
+                let _ = writeln!(s, "    xps_mirror_bump = {src}.rg;");
+            }
+        }
         if options.alpha_kill[i] && textures[i].is_some() {
             let _ = writeln!(s, "    kill = kill || (t{i}.a == 0.0);");
             kills = true;
@@ -1867,7 +1889,11 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         }
         None => {}
     }
-    s.push_str("    return XpsResult(color, kill);\n}\n");
+    if fresnel.is_some() {
+        s.push_str("    return XpsResult(xps_mirror_blend(color, xps_frag.xy), kill);\n}\n");
+    } else {
+        s.push_str("    return XpsResult(color, kill);\n}\n");
+    }
 
     if options.w_buffer {
         // position.w is 1/w interpolated linearly in screen space, so its
@@ -1958,7 +1984,7 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> @location(0) 
     // The fragment's position, for the sun lookup.
     let body = s.replace(
         "    SUN_FRAG\n",
-        if sun_frag && !ssr_group { "    xps_frag = v.position;\n" } else { "" },
+        if (sun_frag || fresnel.is_some()) && !ssr_group { "    xps_frag = v.position;\n" } else { "" },
     );
     PixelShader {
         body,

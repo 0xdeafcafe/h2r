@@ -106,6 +106,7 @@ tag ─► fingerprint ─► memo knows it, its keys held from those inputs? �
 |---|---|
 | the converters | `h2 import halo1`'s version (assets, objects, level) and the fingerprint scheme (`fingerprint::SCHEME`) |
 | the tag and its closure | every tag its references reach (`refs::scan`): group, path, bytes with addresses taken out (a reference by the target's path) |
+| a tag's own addresses | taken out: a word pointing at a 4-aligned place in its own data becomes its offset (an unaligned one is raw data and stays); a tag ID outside a reference field becomes the tag's path (not in an `antr`, whose raw data holds look-alikes); a Custom Edition `mod2` part's offsets into the map's model data are zeroed |
 | a `bitm` in the closure | the bytes of every image's pixels, in the map or `bitmaps.map` |
 | the map | cache version (Xbox or Custom Edition), the bump palette, the closure of the globals (`matg`: grenade HUDs, HUD digits, the rasterizer's default bitmap) |
 | a shader | its route: stored as it is (`h1_shaders::NATIVE_GROUPS`) or a sky's |

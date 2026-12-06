@@ -50,6 +50,7 @@
 //! collision with its per-leaf block and MOPP (docs/tools/mesh-edit/modeling.md,
 //! slice 11).
 
+pub mod cell;
 pub mod coll;
 mod edges;
 pub mod from_render;
@@ -176,6 +177,10 @@ pub struct Options {
     /// Vertices closer than this (world units) become one.
     pub weld: f32,
     pub limits: Limits,
+    /// A placed object's bounding centre in the level's space, for
+    /// `Level::add_solid`: the solid keeps a small cube there open
+    /// ([`merge::merge_pocket`]).
+    pub pocket: Option<[f32; 3]>,
 }
 
 /// Welds within a millimetre-scale distance: Halo 2's world unit is about
@@ -187,6 +192,7 @@ impl Default for Options {
         Self {
             weld: DEFAULT_WELD,
             limits: Limits::HALO2,
+            pocket: None,
         }
     }
 }

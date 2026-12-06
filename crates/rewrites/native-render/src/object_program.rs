@@ -384,7 +384,8 @@ fn object_pass_with(
     prt: bool,
     shape: &mut StageShape<'_>,
 ) -> Result<ObjectPass, String> {
-    let key = PassInputs { pass, imp, properties, microcode, provided, fetch, lightmap, blends, march, prt };
+    let fresnel = crate::program::water_fresnel_mask();
+    let key = PassInputs { pass, imp, properties, microcode, provided, fetch, lightmap, blends, march, prt, fresnel };
     PASS_MEMO.get_or_compile(&key, || {
         compile_object_pass(pass, imp, properties, microcode, provided, fetch, lightmap, blends, march, prt, shape)
     })
@@ -406,6 +407,9 @@ struct PassInputs<'a> {
     /// The pass is layer 5's variant over the PRT stream, whose constants
     /// the draw sets from `c[68]` ([`object_layer_pass_in`]).
     prt: bool,
+    /// The stages weighed as the water's mirror
+    /// ([`crate::program::water_fresnel_scope`]).
+    fresnel: u8,
 }
 
 impl PassInputs<'_> {
@@ -414,7 +418,7 @@ impl PassInputs<'_> {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         (self.pass, self.imp.index, self.imp.vertex_shader, self.properties.len()).hash(&mut h);
         self.imp.pixel_shader.hash(&mut h);
-        (self.microcode, self.provided, self.fetch, self.lightmap, self.blends, self.march, self.prt).hash(&mut h);
+        (self.microcode, self.provided, self.fetch, self.lightmap, self.blends, self.march, self.prt, self.fresnel).hash(&mut h);
         h.finish()
     }
 }
@@ -431,6 +435,7 @@ struct OwnedPassInputs {
     blends: bool,
     march: bool,
     prt: bool,
+    fresnel: u8,
 }
 
 impl OwnedPassInputs {
@@ -442,6 +447,7 @@ impl OwnedPassInputs {
             && self.blends == k.blends
             && self.march == k.march
             && self.prt == k.prt
+            && self.fresnel == k.fresnel
             && self.microcode == k.microcode
             && self.properties == k.properties
             && self.imp == *k.imp
@@ -509,6 +515,7 @@ impl PassMemo {
                 blends: key.blends,
                 march: key.march,
                 prt: key.prt,
+                fresnel: key.fresnel,
             };
             bucket.push((owned, result.clone()));
         }
@@ -2635,7 +2642,7 @@ pub(crate) mod tests {
         let made = std::cell::Cell::new(0);
         let compile = |provided: u16| {
             let key = PassInputs {
-                pass: tag, imp: &imp, properties: &[], microcode: &code, provided, fetch, lightmap: true, blends: false, march: false, prt: false,
+                pass: tag, imp: &imp, properties: &[], microcode: &code, provided, fetch, lightmap: true, blends: false, march: false, prt: false, fresnel: 0,
             };
             memo.get_or_compile(&key, || {
                 made.set(made.get() + 1);
@@ -2656,7 +2663,7 @@ pub(crate) mod tests {
             let mut bad = lit();
             bad.vertex_shader = None;
             let microcode = [0u8; 4];
-            let k = PassInputs { pass: tag, imp: &bad, properties: &[], microcode: &microcode, provided: 0, fetch, march: false, prt: false, lightmap: true, blends: false };
+            let k = PassInputs { pass: tag, imp: &bad, properties: &[], microcode: &microcode, provided: 0, fetch, march: false, prt: false, lightmap: true, blends: false, fresnel: 0 };
             memo.get_or_compile(&k, || { *made += 1; Err("refused".into()) })
         };
         let mut n = 0;

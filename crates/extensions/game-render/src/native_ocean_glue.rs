@@ -310,6 +310,8 @@ impl native_render::Stage for OceanPass {
         let (color, depth, formats) = (t.color.clone(), t.depth.clone(), (t.color_format, t.depth_format));
         let (guest_size, size, z_scale, constants) = (view.guest_size, view.size, view.z_scale, view.constants);
         let (sampled, target_sizes) = (t.sampled.clone(), self.target_sizes.clone());
+        // Reflections Full weighs the mirror by the angle it is seen at.
+        let fresnel = t.full_reflections;
         crate::native_targets_glue::encoded(move |encoder| {
             let mut gpu = GPU.lock().unwrap_or_else(|e| e.into_inner());
             if gpu.as_ref().is_none_or(|(d, set)| *d != device || !set.holds(&program)) {
@@ -334,6 +336,7 @@ impl native_render::Stage for OceanPass {
                 time,
                 grid: &grid,
                 target_sizes: &target_sizes,
+                fresnel,
             };
             let mut target = OceanTarget {
                 device: &device,

@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 use crate::Result;
 
 /// Raised when what a fingerprint covers changes.
-pub const SCHEME: u32 = 1;
+pub const SCHEME: u32 = 2;
 
 /// One map's tags, their references and hashes, each found once.
 pub struct SourceIndex<'a> {
@@ -311,19 +311,84 @@ fn address_free(h1: &H1Map, tag: &Tag) -> Result<[u8; 32]> {
             }
             names.push(0xff);
         }
+        // A tag ID outside a reference field (a predicted-resource row's)
+        // is read by the tag it names, as a reference is.
+        // An animation graph's raw data holds words that read as IDs in one
+        // map and not in another, so it is left alone.
+        let ids = if tag.group == Group::new(b"antr") {
+            0
+        } else {
+            bytes.len().saturating_sub(3)
+        };
+        for at in (0..ids).step_by(4) {
+            let w = u32::from_le_bytes(bytes[at..at + 4].try_into().expect("four bytes"));
+            if w != 0
+                && w != u32::MAX
+                && let Ok(t) = h1.tag(TagId(w))
+            {
+                bytes[at..at + 4].fill(0);
+                names.extend_from_slice(&(at as u32).to_le_bytes());
+                names.extend_from_slice(t.name.as_bytes());
+                names.push(0xfe);
+            }
+        }
+        if tag.group == Group::new(b"mod2") && h1.version() == Version::CustomEdition {
+            clear_model_region_fields(data, tag.data_address, &mut bytes);
+        }
         let (lo, hi) = (
             tag.data_address,
             tag.data_address.wrapping_add(data.len() as u32),
         );
         for w in bytes.chunks_exact_mut(4) {
             let v = u32::from_le_bytes(w.try_into().expect("four bytes"));
-            if v >= lo && v < hi {
+            // A block starts on a word; an unaligned word is raw data
+            // that happens to fall in this tag's range, and would hash
+            // differently in a map whose range it misses.
+            if v >= lo && v < hi && (v - lo) % 4 == 0 {
                 w.copy_from_slice(&(v - lo).to_le_bytes());
             }
         }
     }
     bytes.extend_from_slice(&names);
     Ok(tags::repo::sha256(&bytes))
+}
+
+/// Where a Custom Edition `mod2` keeps its geometry block, a geometry's
+/// part block, and in a part the offsets into the map's model region
+/// (`h1_assets::models::h1`: strip `+0x4c`, `+0x50`, vertices `+0x60`,
+/// `+0x64`). They are positions in one map's model data, so they differ
+/// between maps for the same model; the object stage reads a model's nodes
+/// and markers, not its vertices, so they are left out of the hash.
+const MODE_GEOMETRIES: usize = 0xd0;
+const GEOMETRY_LEN: usize = 0x30;
+const GEOMETRY_PARTS: usize = 0x24;
+const PART_REGION_FIELDS: [usize; 4] = [0x4c, 0x50, 0x60, 0x64];
+
+fn clear_model_region_fields(data: &[u8], base: u32, bytes: &mut [u8]) {
+    let word = |at: usize| -> Option<u32> {
+        data.get(at..at.checked_add(4)?)
+            .map(|w| u32::from_le_bytes(w.try_into().expect("four bytes")))
+    };
+    let block = |at: usize, stride: usize| -> Vec<usize> {
+        let (Some(n), Some(a)) = (word(at), word(at + 4)) else {
+            return Vec::new();
+        };
+        let Some(first) = a.checked_sub(base).map(|o| o as usize) else {
+            return Vec::new();
+        };
+        let n = (n as usize).min(0x10000);
+        (0..n)
+            .map(|i| first + i * stride)
+            .take_while(|&o| o + stride <= data.len())
+            .collect()
+    };
+    for g in block(MODE_GEOMETRIES, GEOMETRY_LEN) {
+        for p in block(g + GEOMETRY_PARTS, h1_assets::models::h1::PC_PART_LEN) {
+            for f in PART_REGION_FIELDS {
+                bytes[p + f..p + f + 4].fill(0);
+            }
+        }
+    }
 }
 
 #[cfg(test)]

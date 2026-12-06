@@ -23,6 +23,7 @@ pub mod fog;
 pub mod interp;
 pub mod shadow;
 pub mod ssr;
+pub mod water_fresnel;
 mod wgsl;
 
 pub use arm::{ArmDot, BumpDot, bump_dot, bump_offset};

@@ -190,6 +190,8 @@ fn body(request: &Request) -> String {
         (Operation::Run, true) => "build, then run",
         (Operation::Sim, false) => "run a sim",
         (Operation::Sim, true) => "build, then sim",
+        (Operation::Bake, false) => "bake lightmaps",
+        (Operation::Bake, true) => "build, bake",
     };
     let time: String = match request.estimate_seconds {
         0 => "time varies".into(),
