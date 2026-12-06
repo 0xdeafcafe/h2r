@@ -3368,6 +3368,8 @@ pub(crate) struct RigidStipple {
 /// The placements `material`'s draws in `world` name, ascending, each with
 /// its rows; `None` when one has none.
 pub fn rigid_slots(world: &World, material: u16) -> Option<Vec<(u32, ModelRows)>> {
+    // A level slot's placements are its base material's.
+    let material = crate::world::material_level(material).map_or(material, |(base, _)| base);
     let mut slots: Vec<(u32, ModelRows)> = Vec::new();
     for d in world.draws.iter().filter(|d| d.material == material) {
         let Owner::Instance(i) = d.owner else {
@@ -6243,6 +6245,108 @@ mod tests {
         assert!(page.is_some() && direct.is_some(), "the indirect and direct pages");
         let target = accumulation_target(&ctx.device);
         assert!(set.accumulation_group(&ctx.device, 0, page.as_ref(), direct.as_ref(), None, &target).is_some());
+    }
+
+    /// `lightmap_tex` in brief, the layer-3 pass of the later shader levels
+    /// of `opaque\tex_bump_three_detail_blend`: the lightmap at stage 0,
+    /// drawn as it is (no accumulation target), compiled with its lightmap
+    /// fetch replaced as a level-0 pass is (the bundle's arm under
+    /// [`bundle_scope`], else the sun split's `I + D * S`).
+    fn level_lit_program(bundle: bool) -> MaterialProgram {
+        use psh::bits::{REG_T0, TEX_PROJECT2D, inputs, texture_modes};
+        let shader = PixelShaderDef {
+            final_inputs_abcd: inputs(0, 0, 0, REG_T0),
+            texture_modes: texture_modes([TEX_PROJECT2D, 0, 0, 0]),
+            ..Default::default()
+        };
+        let look = PassLook {
+            textures: [Stage::Lightmap, Stage::Empty, Stage::Empty, Stage::Empty],
+            pixel_shader: shader.to_bytes(),
+            ..plain_look()
+        };
+        let _bundle = bundle.then(bundle_scope);
+        compile_with_sun(&look, &plain_program(), None, stage_dims(&look), Some(0)).expect("compiles")
+    }
+
+    /// The wall of [`one_lit_wall`] with a level-1 batch over its batch
+    /// (`World::add_level_batches`), and its level slot.
+    fn one_lit_wall_with_a_level() -> (World, LightmapKey, u16) {
+        let (mut world, key) = one_lit_wall();
+        world.add_level_batches(&[(0, vec![1])].into());
+        let slot = crate::world::level_material(0, 1).expect("a level slot");
+        assert_eq!(world.batches.len(), 2);
+        assert_eq!(world.batches[1].material, slot);
+        (world, key, slot)
+    }
+
+    /// A part the guest puts at level 1 draws `lightmap_tex`, which reads
+    /// no accumulation target: its batch's group is resident, while level
+    /// 0's, `old_lightmap_tangentspace` in brief, is made per draw with the
+    /// target the frame pins.
+    #[test]
+    fn a_level_one_part_samples_no_accumulation_target_and_level_zero_does() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            return;
+        };
+        let (world, _, slot) = one_lit_wall_with_a_level();
+        let (base, level) = (accumulating_lit_program(false), level_lit_program(false));
+        assert_eq!(base.texaccum_stages(), [true, false, false, false]);
+        assert_eq!(level.texaccum_stages(), [false; 4]);
+        let set = ProgramSet::new(
+            &ctx.device, &ctx.queue, &world, [(0, base), (slot, level)].into(),
+            &mut |_| None, &mut |_| Some(Image::solid([10, 50, 90, 255])),
+        );
+        assert!(set.program(0).is_some_and(|p| p.needs_texaccum()), "level 0 lights the layer-1 colour");
+        assert!(set.program(slot).is_some_and(|p| !p.needs_texaccum()), "level 1 does not read it");
+        assert!(matches!(set.batch_groups[0], Some(BatchTextures::Accumulation { .. })));
+        assert!(matches!(set.batch_groups[1], Some(BatchTextures::Resident(_))), "the level batch binds its page");
+    }
+
+    /// Every level's layer-3 program takes the lighting rows' arms as level
+    /// 0's does: the Dynamic row's sun split and the Rebaked row's bundle
+    /// bind the level batch too, so the rows switch on a part whatever
+    /// level the guest puts it at.
+    #[test]
+    fn a_level_one_part_takes_the_sun_split_and_the_bundle() {
+        use content::lightmap_bundle::{Bundle, Level, Manifest, Page, Transfer};
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            return;
+        };
+        let (world, key, slot) = one_lit_wall_with_a_level();
+        let sun = level_lit_program(false);
+        assert!(sun.pixel_options.sun_stage.is_some(), "the level's lightmap fetch takes the split");
+        let mut set = ProgramSet::new(
+            &ctx.device, &ctx.queue, &world, [(0, accumulating_lit_program(false)), (slot, sun)].into(),
+            &mut |_| None, &mut |_| Some(Image::solid([10, 50, 90, 255])),
+        );
+        let indirect = HashMap::from([(key, Image::solid([40, 40, 40, 255]))]);
+        let direct = HashMap::from([(key, Image::solid([200, 180, 160, 255]))]);
+        set.install_sun(&ctx.device, &ctx.queue, &world, &[indirect, direct], [0.0, 0.0, 1.0])
+            .expect("both levels take the split");
+        let batches = &set.sun.as_ref().expect("installed").batches;
+        assert!(matches!(batches[0], Some(BatchTextures::Accumulation { direct: Some(_), .. })));
+        assert!(matches!(batches[1], Some(BatchTextures::Resident(_))), "the level batch's split group");
+
+        let lit = level_lit_program(true);
+        assert!(lit.pixel_options.lightmap_arm.is_some(), "the level's lightmap fetch takes the bundle's arm");
+        let mut set = ProgramSet::new(
+            &ctx.device, &ctx.queue, &world, [(0, accumulating_lit_program(true)), (slot, lit)].into(),
+            &mut |_| None, &mut |_| Some(Image::solid([10, 50, 90, 255])),
+        );
+        let level = Level { ambient: vec![0], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };
+        let mut bundle = Bundle {
+            manifest: Manifest::new("test", 0, 0, 0, content::Sha256([0; 32]), "draft", 1, Vec::new()),
+            pages: vec![Page { index: 0, width: 1, height: 1, mips: vec![level] }],
+            sh_pages: Vec::new(),
+            streams: Vec::new(),
+        };
+        bundle.manifest.transfer = Some(Transfer::Linear);
+        set.install_bundle(&ctx.device, &ctx.queue, &world, &bundle, [0.0; 3], None)
+            .expect("both levels take the bundle");
+        for arm in &set.bundle.as_ref().expect("installed").batches {
+            assert!(matches!(arm[0], Some(BatchTextures::Accumulation { layers: Some(_), .. })));
+            assert!(matches!(arm[1], Some(BatchTextures::Resident(_))), "the level batch's bundle group");
+        }
     }
 
     /// `old_lightmap_tangentspace` (the lit pass of

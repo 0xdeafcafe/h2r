@@ -25,7 +25,7 @@ use crate::layer::{LayerItem, LayerPass};
 use crate::light::{Light, LightStep};
 use crate::light_group::{LightEntry, LightGroup, ObjectShadow};
 use crate::node::NodeMatrix;
-use crate::object::{Defaults, ItemKey, Lighting};
+use crate::object::{Defaults, ItemKey, Lighting, Owner};
 use crate::overlay::Overlay;
 
 /// One vertex constant register: a palette row is three of them, world
@@ -399,6 +399,16 @@ fn is_first_level(level: &u8) -> bool {
     *level == 0
 }
 
+/// A structure part the base layer draws at shader level `level` (not
+/// 0): the guest's layer-3 item for it names that level, and the level's
+/// layer-3 pass is what retail draws for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct StructureLevel {
+    pub owner: Owner,
+    pub part: u8,
+    pub level: u8,
+}
+
 /// The main visibility lists before layer masks and part selection. Cluster
 /// IDs have the BSP's numbering in both lists and in the layer-3 cluster list.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -478,6 +488,11 @@ pub struct FrameScene {
     /// Visibility at the base layer, indexed by view ordinal. Kept outside
     /// the View so the stage hooks can copy a View without copying its lists.
     pub cluster_gathers: Vec<Option<ClusterGather>>,
+    /// The structure parts the base layer (3) draws at a shader level
+    /// past the first, indexed by view ordinal: each part's level as the
+    /// guest's item holds it (`+0x15`, from `0x0001bf50`). A part not
+    /// listed draws at level 0.
+    pub structure_levels: Vec<Vec<StructureLevel>>,
     /// Visible cluster ids; views index ranges of it.
     pub clusters: Vec<u16>,
     pub instances: Vec<Instance>,
@@ -545,6 +560,7 @@ impl FrameScene {
         self.halo1 = false;
         self.views.clear();
         self.cluster_gathers.clear();
+        self.structure_levels.clear();
         self.clusters.clear();
         self.instances.clear();
         self.nearby_casters.clear();
@@ -580,6 +596,16 @@ impl FrameScene {
     /// classifies its carried draws against (`d3d::scene_sink::ReplayFrame::classify_cameras`).
     pub fn view_cameras(&self) -> impl Iterator<Item = (ViewKey, &Camera)> {
         self.views.iter().map(|v| (v.key, &v.camera))
+    }
+
+    /// The structure parts `view`'s base layer draws past the first
+    /// shader level ([`FrameScene::structure_levels`]).
+    pub fn structure_levels_of(&self, view: &View) -> &[StructureLevel] {
+        self.views
+            .iter()
+            .position(|v| v.key == view.key)
+            .and_then(|i| self.structure_levels.get(i))
+            .map_or(&[], Vec::as_slice)
     }
 
     pub fn clusters_of(&self, view: &View) -> &[u16] {

@@ -340,7 +340,12 @@ impl WorldSelection {
     /// `h1`: the draw is a Halo 1 look's, which keeps no program state to
     /// write (its view block is written whole): only its span is kept.
     fn push(&mut self, slot: usize, draw: &WorldDraw, h1: bool) {
-        let batch = draw.batch as usize;
+        self.push_in(slot, draw, draw.batch as usize, draw.material, h1);
+    }
+
+    /// [`Self::push`] in batch `batch` with `material`'s program: a level
+    /// batch's ([`crate::world::World::add_level_batches`]).
+    fn push_in(&mut self, slot: usize, draw: &WorldDraw, batch: usize, material: u16, h1: bool) {
         if let Some((last, _, end)) = self.spans.last_mut() && *last == batch && *end == slot {
             *end += 1;
         } else {
@@ -353,17 +358,20 @@ impl WorldSelection {
             Owner::Cluster(_) => None,
             Owner::Instance(n) => Some(n),
         };
-        let usage = self.materials.entry(draw.material).or_default();
+        let usage = self.materials.entry(material).or_default();
         match instance {
             Some(_) => usage.rigid = true,
             None => usage.cluster = true,
         }
-        self.vertices.insert((draw.material, instance));
+        self.vertices.insert((material, instance));
     }
 }
 
 pub struct GpuWorld {
     part_slots: std::collections::HashMap<(Owner, u8), usize>,
+    /// Each level batch by the batch it is over and its shader level
+    /// ([`World::level_batches`]).
+    level_batches: std::collections::HashMap<(usize, u8), usize>,
     world: World,
     _geometry_bytes: mem_watch::Gauge,
     /// The stencil the next pass draws with ([`GpuWorld::set_stencil`]).
@@ -1087,8 +1095,9 @@ impl GpuWorld {
         static GEOMETRY: mem_watch::Counter = mem_watch::Counter::new("native.world_cpu_geometry_bytes");
         let geometry_bytes = (world.vertices.capacity() + world.program_vertices.capacity()) * size_of::<WorldVertex>()
             + world.indices.capacity() * size_of::<u32>();
+        let level_batches = world.level_batches();
         Self {
-            part_slots, world,
+            part_slots, level_batches, world,
             _geometry_bytes: GEOMETRY.track(geometry_bytes as u64),
             stencil: PassStencil::default(),
             inherited_cull: crate::program::InheritedCull::default(),
@@ -1975,6 +1984,16 @@ impl GpuWorld {
     /// for a game view the GPU culls ([`GpuWorld::culled_selection_draws`]).
     /// `None` for a part the world does not hold or one with no triangles.
     pub fn select_unculled(&self, parts: &[(Owner, u8)]) -> Option<WorldSelection> {
+        self.select_unculled_at(parts, &HashMap::new())
+    }
+
+    /// [`Self::select_unculled`] with each part of `levels` drawn at its
+    /// shader level, through its batch's level batch: that level's layer-3
+    /// program, as the guest's item for it selects
+    /// (`frame_scene::FrameScene::structure_levels`). `None` too for a
+    /// part at a level its material has no level batch for
+    /// ([`Self::has_level`]).
+    pub fn select_unculled_at(&self, parts: &[(Owner, u8)], levels: &HashMap<(Owner, u8), u8>) -> Option<WorldSelection> {
         let mut selection = WorldSelection::default();
         for part in parts {
             let &slot = self.part_slots.get(part)?;
@@ -1983,9 +2002,29 @@ impl GpuWorld {
                 return None;
             }
             let h1 = self.programs.as_ref().is_some_and(|p| p.has_family(draw.material));
-            selection.push(slot, draw, h1);
+            match levels.get(part).copied().unwrap_or(0) {
+                0 => selection.push(slot, draw, h1),
+                level => {
+                    let &batch = self.level_batches.get(&(draw.batch as usize, level))?;
+                    selection.push_in(slot, draw, batch, self.world.batches[batch].material, h1);
+                }
+            }
         }
         Some(selection)
+    }
+
+    /// The material part `part` draws with at level 0; `None` for a part
+    /// the world does not hold.
+    pub fn part_material(&self, part: (Owner, u8)) -> Option<u16> {
+        self.part_slots.get(&part).map(|&slot| self.world.draws[slot].material)
+    }
+
+    /// Whether material `material`'s parts can draw at shader level
+    /// `level`: level 0, or a level batch of it was added
+    /// ([`World::add_level_batches`]).
+    pub fn has_level(&self, material: u16, level: u8) -> bool {
+        level == 0 || crate::world::level_material(material, level)
+            .is_some_and(|m| self.level_batches.values().any(|&b| self.world.batches[b].material == m))
     }
 
     /// Fades the selection's placements: `fades` maps a placement to the
@@ -2238,7 +2277,8 @@ impl GpuWorld {
         viewport: PassViewport,
         target_size: (u32, u32),
     ) {
-        let spans: Vec<_> = self.world.batches.iter().enumerate().map(|(i, b)| {
+        // A level batch draws only the parts a game view puts at its level.
+        let spans: Vec<_> = self.world.batches.iter().enumerate().filter(|&(i, _)| !self.world.is_level_batch(i)).map(|(i, b)| {
             let first = b.first_draw as usize;
             (i, first, first + b.draw_count as usize)
         }).collect();

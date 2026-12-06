@@ -249,6 +249,7 @@ impl SceneBuilder {
             post: None,
         });
         scene.cluster_gathers.push(None);
+        scene.structure_levels.push(Vec::new());
         self.open = Some(scene.views.len() - 1);
         Ok(scene.views.last().expect("just pushed"))
     }
@@ -303,6 +304,14 @@ impl SceneBuilder {
         scene.clusters.truncate(start as usize);
         scene.clusters.extend(clusters);
         scene.views[open].clusters = start..scene.clusters.len() as u32;
+        Ok(())
+    }
+
+    /// The open view's structure parts at a shader level past the first
+    /// ([`crate::scene::FrameScene::structure_levels`]).
+    pub fn set_structure_levels(&mut self, levels: Vec<crate::scene::StructureLevel>) -> Result<(), BuildError> {
+        let (scene, open) = self.open_mut()?;
+        scene.structure_levels[open] = levels;
         Ok(())
     }
 

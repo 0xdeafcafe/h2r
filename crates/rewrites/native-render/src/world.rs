@@ -769,11 +769,73 @@ fn rebuild_batches(draws: &mut [WorldDraw], batches: &mut Vec<Batch>) {
     }
 }
 
+/// The material slot a part of material `base` draws with at shader level
+/// `level` (1 to 7) in layer 3: a slot of its own, so the level's pass
+/// has its program and texture groups apart from level 0's
+/// ([`World::add_level_batches`]). `None` for level 0 (the material
+/// itself), a level past 7 or a base past `0x0fff`.
+pub const fn level_material(base: u16, level: u8) -> Option<u16> {
+    if level == 0 || level > 7 || base > 0x0fff {
+        return None;
+    }
+    let m = 0x8000 | (level as u16) << 12 | base;
+    if m == u16::MAX { None } else { Some(m) }
+}
+
+/// A level slot's base material and level ([`level_material`]); `None`
+/// for a material that is not one.
+pub const fn material_level(material: u16) -> Option<(u16, u8)> {
+    if material & 0x8000 == 0 || material == u16::MAX {
+        return None;
+    }
+    Some((material & 0x0fff, ((material >> 12) & 7) as u8))
+}
+
 impl World {
     /// Regroup the resident layer-3 draws after assigning a program slot
     /// to each (BSP material, lighting implementation) pair.
     pub fn regroup_draws(&mut self) {
         sort_and_batch(&mut self.draws, &mut self.batches);
+    }
+
+    /// Adds a batch for each level of `levels` (material to the shader
+    /// levels past the first its layer 3 has a program for) over each
+    /// batch of that material: the same draw slots, the level's material
+    /// slot ([`level_material`]). A draw keeps its level-0 batch; a game
+    /// view draws a part through its level's batch
+    /// ([`World::level_batch`]). Call once, after the draws are final.
+    pub fn add_level_batches(&mut self, levels: &std::collections::HashMap<u16, Vec<u8>>) {
+        let base = self.batches.len();
+        for i in 0..base {
+            let b = self.batches[i];
+            for &level in levels.get(&b.material).into_iter().flatten() {
+                let Some(material) = level_material(b.material, level) else { continue };
+                self.batches.push(Batch { material, ..b });
+            }
+        }
+    }
+
+    /// Each level batch ([`World::add_level_batches`]) by the batch it
+    /// is over and its level: where a part of that batch draws at that
+    /// level.
+    pub fn level_batches(&self) -> std::collections::HashMap<(usize, u8), usize> {
+        let mut out = std::collections::HashMap::new();
+        for (i, b) in self.batches.iter().enumerate() {
+            let Some((base, level)) = material_level(b.material) else { continue };
+            let over = self.batches.iter().position(|o| {
+                o.material == base && o.lightmap == b.lightmap && o.first_draw == b.first_draw
+            });
+            if let Some(over) = over {
+                out.insert((over, level), i);
+            }
+        }
+        out
+    }
+
+    /// Whether batch `i` is a level batch, drawn only for the parts a game
+    /// view puts at its level (never in a whole-world draw).
+    pub fn is_level_batch(&self, i: usize) -> bool {
+        self.batches.get(i).is_some_and(|b| material_level(b.material).is_some())
     }
 
     /// The lightmap pages the draws and the transparent parts use, in a
@@ -825,6 +887,52 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A material's level slot names the base and the level back, and
+    /// none collides with `u16::MAX` (no material).
+    #[test]
+    fn a_level_slot_names_its_material_and_level() {
+        assert_eq!(level_material(5, 0), None, "level 0 is the material itself");
+        let slot = level_material(5, 1).unwrap();
+        assert_eq!(material_level(slot), Some((5, 1)));
+        assert_eq!(material_level(5), None);
+        assert_eq!(material_level(u16::MAX), None);
+        assert_eq!(level_material(0x0fff, 7), None, "would be u16::MAX");
+        assert_eq!(level_material(0x1000, 1), None);
+    }
+
+    /// A level batch lies over its material's batch (same draws, same
+    /// page) with the level slot's material; the draws keep their level-0
+    /// batch, and the whole-world draw leaves it out.
+    #[test]
+    fn a_level_batch_lies_over_its_materials_batch() {
+        let section = |m: u16| SectionInput {
+            positions: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            uvs: vec![[0.0; 2]; 3],
+            normals: vec![[0.0, 0.0, 1.0]; 3],
+            parts: vec![PartInput { material: m, transparent: false, triangles: vec![[0, 1, 2]] }],
+            ..Default::default()
+        };
+        let mut b = WorldBuilder::new();
+        b.add_section(Owner::Cluster(0), &section(3), &Placement::IDENTITY, None);
+        b.add_section(Owner::Cluster(1), &section(4), &Placement::IDENTITY, None);
+        let mut w = b.finish();
+        let before = w.draws.clone();
+        w.add_level_batches(&[(3, vec![1, 2])].into());
+        assert_eq!(w.draws, before, "the draws keep their batches");
+        let three = w.batches.iter().position(|b| b.material == 3).unwrap();
+        let levels = w.level_batches();
+        assert_eq!(levels.len(), 2);
+        for level in [1, 2] {
+            let i = levels[&(three, level)];
+            assert_eq!(w.batches[i].material, level_material(3, level).unwrap());
+            assert_eq!((w.batches[i].first_draw, w.batches[i].draw_count), (w.batches[three].first_draw, w.batches[three].draw_count));
+            assert!(w.is_level_batch(i));
+        }
+        assert!(!w.is_level_batch(three));
+        let four = w.batches.iter().position(|b| b.material == 4).unwrap();
+        assert!(!levels.contains_key(&(four, 1)), "a material with no level program has no level batch");
+    }
 
     #[test]
     fn a_box_meets_a_sphere_that_reaches_it() {
