@@ -20,6 +20,22 @@ pub const PROBE_SPACING: f32 = 1.0;
 /// Ray origins leave the surface by this much (world units).
 const LIFT: f32 = 1e-3;
 const SENDER_BITS: u32 = 20;
+/// Points whose rays are traced and merged together: one GPU batch of
+/// rays. Their [`Gathered`] are folded into [`Links`] before the next run.
+const GATHER_RUN: usize = crate::gpu::BATCH / RAYS as usize;
+const _: () = assert!(GATHER_RUN >= 1);
+
+/// The most heap one run of [`Gathered`] can hold: every ray of every
+/// point a sender of its own, each map entry charged its share of a leaf
+/// at its emptiest (5 of 11 slots) and of the inner nodes above it.
+pub(crate) fn gathered_run_bytes() -> usize {
+    // A leaf of `BTreeMap<u32, (u32, V3)>`: parent, index and length,
+    // 11 keys and 11 values; an inner node adds 12 edges.
+    let leaf = 8 + 2 + 2 + 11 * 4 + 11 * std::mem::size_of::<(u32, V3)>();
+    let inner = leaf + 12 * 8;
+    let per_entry = (leaf + inner / 5).div_ceil(5);
+    GATHER_RUN * (std::mem::size_of::<Gathered>() + RAYS as usize * per_entry)
+}
 
 /// One link: a sender, a weight in 1/256 steps and a gate, in 32 bits.
 pub fn pack(sender: u32, units: u32, gate: u8) -> u32 {
@@ -119,16 +135,44 @@ impl Links {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
-    fn from_rows(rows: Vec<Vec<u32>>) -> Self {
-        let mut l = Links {
-            offsets: vec![0],
-            packed: Vec::new(),
-        };
-        for r in rows {
-            l.packed.extend(r);
-            l.offsets.push(l.packed.len() as u32);
+}
+
+/// Each point's links as the trace merges them ([`Tracer::gather_all`]
+/// hands a run's [`Gathered`] over at once and drops them): the rows, the
+/// link directions when kept (probes), and the rays that met a back face
+/// or found no sender.
+struct Rows {
+    links: Links,
+    dirs: Vec<[i16; 2]>,
+    back: u64,
+    lost: u64,
+}
+
+impl Rows {
+    fn new(points: usize) -> Self {
+        let mut offsets = Vec::with_capacity(points + 1);
+        offsets.push(0);
+        Self {
+            links: Links {
+                offsets,
+                packed: Vec::new(),
+            },
+            dirs: Vec::new(),
+            back: 0,
+            lost: 0,
         }
-        l
+    }
+
+    fn push(&mut self, g: &Gathered, keep_dirs: bool) {
+        self.back += u64::from(g.back);
+        self.lost += u64::from(g.lost);
+        let (links, dirs) = g.links();
+        self.links.packed.extend(links);
+        let end = u32::try_from(self.links.packed.len()).expect("under 4 G links");
+        self.links.offsets.push(end);
+        if keep_dirs {
+            self.dirs.extend(dirs);
+        }
     }
 }
 
@@ -275,7 +319,8 @@ pub fn build(inputs: Inputs<'_, '_>) -> Result<Transport> {
             seed: i as u32 ^ 0x5u32 << 28,
         })
         .collect();
-    let surfel_rows = tracer.gather_all(&surfel_points, device);
+    let mut surfel_rows = Rows::new(surfel_points.len());
+    tracer.gather_all(&surfel_points, device, |_, g| surfel_rows.push(&g, false));
     drop(surfel_points);
     let receiver_points: Vec<Point> = receivers
         .iter()
@@ -288,30 +333,14 @@ pub fn build(inputs: Inputs<'_, '_>) -> Result<Transport> {
             seed: i as u32 ^ 0xau32 << 28,
         })
         .collect();
-    let receiver_rows = tracer.gather_all(&receiver_points, device);
+    let mut receiver_rows = Rows::new(receiver_points.len());
+    tracer.gather_all(&receiver_points, device, |_, g| receiver_rows.push(&g, false));
     drop(receiver_points);
     let (probes, probe_rows) = probes(world, &tracer, cluster_of, device);
-    let mut back_by_origin = [0u64; 3];
-    let mut lost_rays = 0;
-    let mut origin = 0;
-    let mut rows = |gathered: Vec<Gathered>| -> (Links, Vec<[i16; 2]>) {
-        let mut dirs = Vec::new();
-        let rows = gathered
-            .into_iter()
-            .map(|g| {
-                back_by_origin[origin] += u64::from(g.back);
-                lost_rays += u64::from(g.lost);
-                let (links, d) = g.links();
-                dirs.extend(d);
-                links
-            })
-            .collect();
-        origin += 1;
-        (Links::from_rows(rows), dirs)
-    };
-    let (surfel_links, _) = rows(surfel_rows);
-    let (receiver_links, _) = rows(receiver_rows);
-    let (probe_links, probe_dirs) = rows(probe_rows);
+    let back_by_origin = [surfel_rows.back, receiver_rows.back, probe_rows.back];
+    let lost_rays = surfel_rows.lost + receiver_rows.lost + probe_rows.lost;
+    let (surfel_links, receiver_links) = (surfel_rows.links, receiver_rows.links);
+    let (probe_links, probe_dirs) = (probe_rows.links, probe_rows.dirs);
     let back_rays = back_by_origin.iter().sum();
     let footprints = footprints(world, sources, &surfels);
     Ok(Transport {
@@ -627,48 +656,59 @@ impl Tracer<'_, '_> {
         g
     }
 
-    /// Every point's [`Gathered`], in order: on the CPU, or with `gpu` in
-    /// batches of [`crate::gpu::BATCH`] rays on the device.
-    fn gather_all(&self, points: &[Point], gpu: Option<&Device>) -> Vec<Gathered> {
-        let Some(gpu) = gpu else {
-            return par_map(points.len(), |i| self.gather(&points[i]));
-        };
-        let per_batch = (crate::gpu::BATCH / RAYS as usize).max(1);
-        let mut out = Vec::with_capacity(points.len());
-        for batch in points.chunks(per_batch) {
-            let shots = par_map(batch.len(), |i| self.shoot(&batch[i]));
-            let rays: Vec<crate::flat::Ray> = shots
-                .iter()
-                .flat_map(|s| {
-                    s.dirs
-                        .iter()
-                        .map(|&d| crate::flat::Ray::new(s.origin, d, f32::INFINITY))
-                })
-                .collect();
-            let records = gpu.tracer.trace(&rays);
-            out.extend(par_map(shots.len(), |i| {
-                let shot = &shots[i];
-                let records = &records[i * RAYS as usize..(i + 1) * RAYS as usize];
-                let mut g = Gathered::default();
-                for (&dir, rec) in shot.dirs.iter().zip(records) {
-                    let hit = match rec.hit() {
-                        Some(h)
-                            if gpu
-                                .varies
-                                .get(self.world.tris[h.tri as usize].material as usize)
-                                .copied()
-                                .unwrap_or(false) =>
-                        {
-                            self.world.closest(shot.origin, dir, f32::INFINITY)
-                        }
-                        h => h,
-                    };
-                    self.take(&mut g, shot, dir, hit);
-                }
-                g
-            }));
+    /// Every point's [`Gathered`], in order, handed to `sink` with the
+    /// point's index: on the CPU, or with `gpu` in batches of
+    /// [`crate::gpu::BATCH`] rays on the device. The points go
+    /// [`GATHER_RUN`] at a time and a run's results are dropped once the
+    /// sink has them, so the trace holds one run's sender maps, not the
+    /// level's ([`gathered_run_bytes`]).
+    fn gather_all(&self, points: &[Point], gpu: Option<&Device>, mut sink: impl FnMut(usize, Gathered)) {
+        for (r, run) in points.chunks(GATHER_RUN).enumerate() {
+            let gathered = match gpu {
+                None => par_map(run.len(), |i| self.gather(&run[i])),
+                Some(gpu) => self.gather_gpu(run, gpu),
+            };
+            for (i, g) in gathered.into_iter().enumerate() {
+                sink(r * GATHER_RUN + i, g);
+            }
         }
-        out
+    }
+
+    /// One run's rays in one batch on the device; a hit on a material
+    /// whose cutout varies is traced again on the CPU.
+    fn gather_gpu(&self, run: &[Point], gpu: &Device) -> Vec<Gathered> {
+        let shots = par_map(run.len(), |i| self.shoot(&run[i]));
+        let rays: Vec<crate::flat::Ray> = shots
+            .iter()
+            .flat_map(|s| {
+                s.dirs
+                    .iter()
+                    .map(|&d| crate::flat::Ray::new(s.origin, d, f32::INFINITY))
+            })
+            .collect();
+        let records = gpu.tracer.trace(&rays);
+        drop(rays);
+        par_map(shots.len(), |i| {
+            let shot = &shots[i];
+            let records = &records[i * RAYS as usize..(i + 1) * RAYS as usize];
+            let mut g = Gathered::default();
+            for (&dir, rec) in shot.dirs.iter().zip(records) {
+                let hit = match rec.hit() {
+                    Some(h)
+                        if gpu
+                            .varies
+                            .get(self.world.tris[h.tri as usize].material as usize)
+                            .copied()
+                            .unwrap_or(false) =>
+                    {
+                        self.world.closest(shot.origin, dir, f32::INFINITY)
+                    }
+                    h => h,
+                };
+                self.take(&mut g, shot, dir, hit);
+            }
+            g
+        })
     }
 
     /// One ray of `shot` along `dir` and its nearest hit, merged into `g`.
@@ -728,7 +768,7 @@ fn probes(
     tracer: &Tracer,
     cluster_of: Option<&(dyn Fn(V3) -> Option<u32> + Sync)>,
     device: Option<&Device>,
-) -> (Vec<Probe>, Vec<Gathered>) {
+) -> (Vec<Probe>, Rows) {
     let clusters = world.tris.iter().map(|t| t.cluster + 1).max().unwrap_or(0) as usize;
     let mut bounds = vec![([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]); clusters];
     for t in &world.tris {
@@ -782,20 +822,20 @@ fn probes(
             seed: i as u32 ^ 0xcu32 << 28,
         })
         .collect();
-    let gathered = tracer.gather_all(&shots, device);
     let mut probes = Vec::new();
-    let mut rows = Vec::new();
-    for ((p, cluster), g) in points.into_iter().zip(gathered) {
+    let mut rows = Rows::new(points.len());
+    tracer.gather_all(&shots, device, |i, g| {
         if g.back * 2 > RAYS {
-            continue;
+            return;
         }
+        let (p, cluster) = points[i];
         probes.push(Probe {
             position: p,
             cluster,
             distance: g.distances(),
         });
-        rows.push(g);
-    }
+        rows.push(&g, true);
+    });
     (probes, rows)
 }
 
@@ -1011,6 +1051,38 @@ mod tests {
             .sum();
         assert_eq!(units, 190, "the dropped weight is shared, not lost");
         assert!(links[..10].iter().all(|&l| sender(l) < 10));
+    }
+
+    /// The trace folds each run of points into rows as it goes: the rows
+    /// are each point's links in order, and a run's maps stay under 64 MiB
+    /// (all of 05a's points held at once were gigabytes).
+    #[test]
+    fn rows_fold_each_point_and_a_run_is_bounded() {
+        let mut rows = Rows::new(3);
+        let mut want = Vec::new();
+        for p in 0..3u32 {
+            let mut g = Gathered {
+                back: p,
+                lost: 2 * p,
+                ..Gathered::default()
+            };
+            for s in 0..(p * 40) {
+                g.senders.insert(s * 7 + p, (1 + s % 3, [0., 0., 1.]));
+            }
+            want.push(g.links());
+            rows.push(&g, p == 1);
+        }
+        assert_eq!(rows.links.len(), 3);
+        for (i, (links, _)) in want.iter().enumerate() {
+            assert_eq!(rows.links.of(i), &links[..]);
+        }
+        assert_eq!(rows.dirs, want[1].1, "only the kept points' directions");
+        assert_eq!((rows.back, rows.lost), (3, 6));
+        assert!(
+            gathered_run_bytes() <= 64 << 20,
+            "a run of {GATHER_RUN} points may hold {} bytes",
+            gathered_run_bytes()
+        );
     }
 
     #[test]
