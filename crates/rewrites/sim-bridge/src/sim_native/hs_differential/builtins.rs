@@ -11,6 +11,7 @@
 //! ```sh
 //! H2_XBE=disc/default.xbe cargo xtask test -p sim-bridge --no-ledger -- hs_builtin
 //! ```
+mod device_cases;
 mod generated_cases;
 
 use super::*;
@@ -226,6 +227,9 @@ struct World {
     ai: [u32; 6],
     /// The three players' handles (the second has no profile).
     players: [u32; 3],
+    /// The three objects' slots in the object array (the header: the flags
+    /// byte `+2` and the type byte `+3`).
+    slots: [u32; 3],
 }
 
 /// A datum pool's next handle.
@@ -308,9 +312,11 @@ fn populate(o: &mut Oracle) -> World {
     let mut m = Shim::new(&mut o.ram);
     let objects = DatumArray::at(m.u32(OBJECT_ARRAY).unwrap());
     let mut handles = [0; 3];
+    let mut slots = [0; 3];
     for (i, slot) in handles.iter_mut().enumerate() {
         *slot = new_datum(&mut m, objects);
         let at = objects.element_addr(&m, (*slot & 0xffff) as i32).unwrap();
+        slots[i] = at;
         let body = BODIES + i as u32 * BODY_SIZE;
         m.set_u32(at + 8, body).unwrap();
         m.set_u32(body + 0xec, 0x3f00_0000 + (i as u32) * 0x10_0000).unwrap();
@@ -320,6 +326,10 @@ fn populate(o: &mut Oracle) -> World {
         m.set_u16(body + 0x1fc, if i == 2 { 3 } else { 0xffff }).unwrap();
         m.set_u8(body + 0xaa, if i == 2 { 1 } else { 0 }).unwrap();
         m.set_u32(body + 0x3a8, if i == 1 { 7 } else { 0 }).unwrap();
+        // No first child and no next sibling (`+0x10`, `+0xc`): the device
+        // notify (`0x107520`) walks them.
+        m.set_u32(body + 0x10, u32::MAX).unwrap();
+        m.set_u32(body + 0xc, u32::MAX).unwrap();
     }
     volumes(&mut m, handles);
     // The positions `objects_distance_to_object` reads: object 0 rides
@@ -384,7 +394,7 @@ fn populate(o: &mut Oracle) -> World {
     m.set_u8(at + 3, 5).unwrap();
     m.set_u32(at + 8, body).unwrap();
     m.set_u8(body + 0xaf, 0xff).unwrap();
-    World { objects: handles, lists, ai, players: player_handles }
+    World { objects: handles, lists, ai, players: player_handles, slots }
 }
 
 /// Three floats at `at`.
@@ -610,6 +620,7 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators(shard: usize) {
 
     ported_cases(&w, game, &mut cases);
     generated_cases::cases(&w, game, &mut cases);
+    device_cases::cases(&w, game, &mut cases);
 
     let mut ran = BTreeMap::<u32, u32>::new();
     for c in &cases {
@@ -690,7 +701,7 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators(shard: usize) {
                 // calls too: only the cases that make none are run here (the
                 // predict, the none-tag loops), the rest stay in
                 // `SOUND_CALLS`, whose entries the sound tests cover.
-                Outcome::Animate(_) | Outcome::Sound(_) => {
+                Outcome::Animate(_) | Outcome::Sound(_) | Outcome::Device(_) => {
                     let guest = {
                         let mut m = Shim::new(&mut rust.ram);
                         hs_guest::provision(&mut m, &pending, 0, 0, &[]).unwrap()

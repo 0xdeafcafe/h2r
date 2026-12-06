@@ -19,6 +19,8 @@ struct S {
     chain: u32,
     relation: f32,
     difficulty: f32,
+    /// What a registered step answers for the blend, if one does.
+    stepped: Option<f32>,
     calls: Vec<&'static str>,
 }
 
@@ -46,6 +48,12 @@ impl ScaleHost for S {
         self.calls.push("difficulty");
         self.difficulty
     }
+    async fn blend(&mut self, _record: u32, _block: u32, _victim: Datum) -> Option<f32> {
+        if self.stepped.is_some() {
+            self.calls.push("blend");
+        }
+        self.stepped
+    }
 }
 
 /// A record with no owner, a fixed block (`+10` equals `+14`: 2.0; `+0c`:
@@ -67,7 +75,7 @@ fn world() -> (S, Datum) {
     m.write_u32(WORLD, WORLD_AT);
     m.write_u32(DIFFICULTY_SET, SET - 0xc4);
     m.set_mode(0, 0);
-    (S { m, found: 0, modifier: 1.0, chain: 0, relation: 1.0, difficulty: 0.5, calls: vec![] }, victim)
+    (S { m, found: 0, modifier: 1.0, chain: 0, relation: 1.0, difficulty: 0.5, stepped: None, calls: vec![] }, victim)
 }
 
 fn run(s: &mut S, victim: Datum) -> Scale {
@@ -79,6 +87,21 @@ fn a_fixed_range_is_the_blend_of_the_share() {
     let (mut s, v) = world();
     assert_eq!(run(&mut s, v), Scale { value: 5.0, flag: false });
     assert!(s.calls.is_empty());
+}
+
+#[test]
+fn a_registered_steps_blend_replaces_the_range_and_leaves_the_stream_alone() {
+    let (mut s, v) = world();
+    s.m.put_f32(BLOCK + 0x14, 9.0);
+    s.stepped = Some(7.0);
+    assert_eq!(run(&mut s, v), Scale { value: 7.0, flag: false });
+    assert_eq!((s.calls.clone(), s.m.read_u32(SEED_AT)), (vec!["blend"], 1));
+    // `None` runs Halo 2's: the stream steps.
+    let (mut s, v) = world();
+    s.m.put_f32(BLOCK + 0x14, 9.0);
+    run(&mut s, v);
+    assert!(s.calls.is_empty());
+    assert_ne!(s.m.read_u32(SEED_AT), 1);
 }
 
 #[test]
@@ -156,4 +179,56 @@ fn the_difficulty_applies_for_a_record_word_unless_its_bit_is_set() {
     s.m.set_mode(0, 2);
     assert_eq!(run(&mut s, v), Scale { value: 5.0, flag: false });
     let _ = MODES;
+}
+
+/// A step that answers an amount of its own: the record's share times its
+/// multiplier, and the stream's next word.
+struct Amounting;
+
+impl crate::damage_steps::DamageStep for Amounting {
+    fn model(&self) -> MovementModel {
+        MovementModel::Halo3
+    }
+    fn serves(&self, kind: Kind) -> bool {
+        kind == Kind::Biped
+    }
+    fn claims(&self, format: TagFormat) -> bool {
+        format == TagFormat::Halo3
+    }
+    fn amount(&self, _: &dyn TagBytes, i: &AmountIn) -> Result<crate::damage_steps::AmountOut, crate::damage_steps::Unported> {
+        Ok(crate::damage_steps::AmountOut { amount: i.share * i.multiplier + if i.bump { 10.0 } else { 0.0 }, seed: i.seed + 1 })
+    }
+    fn apply(&self, _: &dyn TagBytes, _: &crate::damage_steps::Strike, _: crate::damage_steps::Vitals) -> Result<crate::damage_steps::Applied, crate::damage_steps::Unported> {
+        Err("not under test")
+    }
+    fn recharge(&self, _: &dyn TagBytes, _: &crate::damage_steps::Tick, _: crate::damage_steps::Vitals) -> Result<crate::damage_steps::Recharged, crate::damage_steps::Unported> {
+        Err("not under test")
+    }
+}
+
+#[test]
+fn a_registered_steps_amount_is_asked_only_for_a_claimed_biped_under_its_model_and_moves_the_stream() {
+    let tags = crate::damage_steps::fake::NoTags;
+    let mut steps = DamageSteps::default();
+    steps.register(std::sync::Arc::new(Amounting));
+    let format = |tag: u32| if tag == 5 { TagFormat::Halo3 } else { TagFormat::Halo2 };
+
+    let (mut s, victim) = world();
+    let got = amount_with(&mut s, &steps, MovementModel::Halo3, format, &tags, RECORD, BLOCK, victim);
+    assert_eq!(got, Some(1.0), "share 0.5 times multiplier 2");
+    assert_eq!(s.m.read_u32(SEED_AT), 2, "the stream's next word is written back");
+
+    // The spike byte reaches the step.
+    s.m.write_u8(RECORD + 0x68, 1);
+    assert_eq!(amount_with(&mut s, &steps, MovementModel::Halo3, format, &tags, RECORD, BLOCK, victim), Some(11.0));
+
+    // Halo 2's and Halo 1's matches run Halo 2's blend.
+    for model in [MovementModel::Halo2, MovementModel::Halo1] {
+        assert_eq!(amount_with(&mut s, &steps, model, format, &tags, RECORD, BLOCK, victim), None);
+    }
+    // A victim that is not a biped, and a biped of Halo 2's format, run Halo 2's too.
+    let vehicle = s.m.object(2, 1, 5);
+    assert_eq!(amount_with(&mut s, &steps, MovementModel::Halo3, format, &tags, RECORD, BLOCK, vehicle), None);
+    let other = s.m.object(3, 0, 6);
+    assert_eq!(amount_with(&mut s, &steps, MovementModel::Halo3, format, &tags, RECORD, BLOCK, other), None);
 }

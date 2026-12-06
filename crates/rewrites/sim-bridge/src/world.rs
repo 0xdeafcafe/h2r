@@ -268,6 +268,13 @@ pub fn with_all_stores(
     w.attach(Box::new(sim_players::screen::ScreenStore(Arc::clone(&sim_players::screen::SCREEN)))).expect("a world without one takes the screen store");
     w.attach(Box::new(sim_world::cache::CacheStore(Arc::clone(&sim_world::cache::CACHE)))).expect("a world without one takes the cache store");
     w.attach(Box::new(sim_world::net::NetStore(Arc::clone(&sim_world::net::NET)))).expect("a world without one takes the net store");
+    // The games' stores behind the engine's seams
+    // (`sim_objects::steps::register_store`): proxies of the stores the
+    // process holds for their steps, so the world saves, hashes and restores
+    // them in their kinds' places.
+    for store in sim_objects::steps::shared_stores() {
+        w.attach(store).expect("a world without one takes a game's store");
+    }
     w
 }
 

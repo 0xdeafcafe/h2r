@@ -55,6 +55,11 @@ pub enum Outcome {
     /// makes guest calls too ([`super::light_link`]): the driver links them,
     /// records the unit's prediction and resumes the pass.
     Relink(super::light_link::Relink),
+    /// The body's device group walk reached a trigger that starts an effect
+    /// or a sound, which makes guest calls too ([`super::device_steps`]): the
+    /// driver runs the rest of the walk and resumes the pass with the
+    /// builtin's answer.
+    Device(super::device_steps::Pending),
 }
 
 impl Outcome {
@@ -66,6 +71,7 @@ impl Outcome {
             Outcome::Animate(a) => panic!("hs builtin: the body asks for {a:?}; the driver runs it"),
             Outcome::Sound(c) => panic!("hs builtin: the body asks for {c:?}; the driver runs it"),
             Outcome::Relink(r) => panic!("hs builtin: the body asks for {r:?}; the driver runs it"),
+            Outcome::Device(d) => panic!("hs builtin: the body asks for {d:?}; the driver runs it"),
         }
     }
 }
@@ -106,6 +112,9 @@ pub fn run(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Option<Outcome> {
     }
     if let Some(relink) = super::light_link::take() {
         return Some(Outcome::Relink(relink));
+    }
+    if let Some(pending) = super::device_steps::take() {
+        return Some(Outcome::Device(pending));
     }
     Some(Outcome::Done(match (answer, host.fault.take()) {
         (_, Some(fault)) => Err(fault),

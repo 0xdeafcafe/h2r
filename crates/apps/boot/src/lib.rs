@@ -279,6 +279,8 @@ fn run_configured(
     sim: Option<(sim_glue::Sim, Option<telemetry::TelemetryConfig>)>,
     replay: Option<(theater::Replay, Instant)>,
 ) -> Result<RunReport> {
+    // The games behind the engine's seams (docs/dev/multi-game.md).
+    h3_sim::register();
     register_image_entries();
     let boot_started = Instant::now();
     let (replay, child_started) = match replay {

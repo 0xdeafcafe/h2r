@@ -18,6 +18,10 @@ struct Fake {
     can_fire: bool,
     test_ok: bool,
     test_word: u32,
+    steps: Option<std::sync::Arc<crate::weapon_steps::WeaponSteps>>,
+    model: crate::movement::MovementModel,
+    format: Option<sim_tags::formats::TagFormat>,
+    commands: Vec<crate::weapon_steps::Cmd>,
 }
 
 impl WeaponHost for Fake {
@@ -29,6 +33,18 @@ impl WeaponHost for Fake {
     }
     fn read16(&self, _: u32) -> u16 {
         0
+    }
+    fn weapon_steps(&self) -> std::sync::Arc<crate::weapon_steps::WeaponSteps> {
+        self.steps.clone().unwrap_or_default()
+    }
+    fn movement_model(&mut self) -> crate::movement::MovementModel {
+        self.model
+    }
+    fn format_of(&self, _: u32) -> sim_tags::formats::TagFormat {
+        self.format.unwrap_or(sim_tags::formats::TagFormat::Halo2)
+    }
+    async fn step_command(&mut self, _: &mut ObjectRecord, _: u32, command: crate::weapon_steps::Cmd) {
+        self.commands.push(command);
     }
     fn holder_of(&self, _: u32) -> u32 {
         self.holder
@@ -512,3 +528,5 @@ fn the_animation_call_names_the_block_inside_the_body() {
     run(&mut host, &mut body);
     assert!(host.calls.contains(&"animate 0x240".to_string()), "{:?}", host.calls);
 }
+
+mod registered;

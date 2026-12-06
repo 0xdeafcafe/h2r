@@ -892,6 +892,10 @@ pub struct Scene {
     pub composite_objects: std::collections::HashSet<TagId>,
     /// The level's sky, drawn behind everything at infinity.
     pub sky: Option<SceneSky>,
+    /// Why no sky is drawn, when none is: each of the scenario's skies
+    /// with the step it failed at ([`SceneBuilder::sky`]; `view.stats`
+    /// `sky_gap`).
+    pub sky_gap: Option<String>,
     /// Textures drawn clamped to their edges, not repeated
     /// ([`template_clamps`]).
     pub clamped: std::collections::HashSet<usize>,
@@ -1246,6 +1250,15 @@ impl Scene {
         let (page, uv) = self.floor.under(p)?;
         let image = self.textures.get(page)?;
         Some(lightmap_light(image.sample_linear(uv)))
+    }
+
+    /// For the status line (the Log's line for the open, once a map): why
+    /// no sky draws (`""` when one does), e.g. `, no sky (ascension: ...)`.
+    pub fn sky_note(&self) -> String {
+        self.sky_gap
+            .as_ref()
+            .filter(|_| self.sky.is_none())
+            .map_or_else(String::new, |gap| format!(", no sky ({gap})"))
     }
 
     /// For the status line: how the BSPs without a lightmap are lit
@@ -1646,24 +1659,17 @@ impl<'a, R: Read + Seek> SceneBuilder<'a, R> {
     /// `sky ` tag names a render model that builds, as [`Scene::sky`].
     /// The model is read like an object's ([`Self::objects`]): each
     /// region's first permutation at its best detail, textured by its
-    /// shaders' base maps.
+    /// shaders' base maps. The tag is read by the atmosphere reader
+    /// (`tags::lighting`, which also gives the clear colour), else by the
+    /// Halo 2 `sky ` reader [`Self::atmosphere`] uses, whose model draws
+    /// over black. With none, [`Scene::sky_gap`] names each sky and the
+    /// step it failed at.
     pub fn sky(&mut self) {
+        let mut gaps = Vec::new();
         for id in scenario_skies(self.map) {
             if id == TagId::NULL {
                 continue;
             }
-            let Ok(tags::lighting::Atmosphere::Sky(sky)) =
-                tags::lighting::Atmosphere::read(self.map, id)
-            else {
-                continue;
-            };
-            let mode = sky.model.id;
-            if mode == TagId::NULL || self.map.tag(mode).map(|t| t.group).ok() != Some(MODE) {
-                continue;
-            }
-            let Some(mesh) = self.model_mesh(mode) else {
-                continue;
-            };
             let name = self
                 .map
                 .tag(id)
@@ -1671,10 +1677,49 @@ impl<'a, R: Read + Seek> SceneBuilder<'a, R> {
                 .and_then(|t| t.name.clone())
                 .unwrap_or_default();
             let name = name.rsplit(['\\', '/']).next().unwrap_or(&name).to_owned();
-            let clear = sky_clear(&sky.opaque);
+            let (mode, clear) = match tags::lighting::Atmosphere::read(self.map, id) {
+                Ok(tags::lighting::Atmosphere::Sky(sky)) => (sky.model.id, sky_clear(&sky.opaque)),
+                other => {
+                    let first = match other {
+                        Ok(_) => "not a sky".to_owned(),
+                        Err(e) => e.to_string(),
+                    };
+                    match h1_assets::sky::h2::Sky::read_from_map(self.map, id) {
+                        Ok(sky) => (sky.model.id, [0.0; 3]),
+                        Err(e) => {
+                            gaps.push(format!("{name}: the sky tag does not read ({first}; {e})"));
+                            continue;
+                        }
+                    }
+                }
+            };
+            if mode == TagId::NULL {
+                gaps.push(format!("{name}: names no render model"));
+                continue;
+            }
+            if self.map.tag(mode).map(|t| t.group).ok() != Some(MODE) {
+                gaps.push(format!("{name}: its model {mode} is no render model"));
+                continue;
+            }
+            let Some(mesh) = self.model_mesh(mode) else {
+                let why = match RenderModelGeometry::read(self.map, mode, self.raw) {
+                    Err(e) => format!("does not read ({e})"),
+                    Ok(_) => format!(
+                        "builds no textured part, or over {MAX_MODEL_TRIANGLES} triangles"
+                    ),
+                };
+                gaps.push(format!("{name}: its model {mode} {why}"));
+                continue;
+            };
             self.scene.sky = Some(SceneSky { name, mesh, clear });
+            self.scene.sky_gap = None;
             return;
         }
+        self.scene.sky_gap = Some(if gaps.is_empty() {
+            "the scenario names no sky".to_owned()
+        } else {
+            gaps.join("; ")
+        });
     }
 
     fn model_mesh(&mut self, mode: TagId) -> Option<Mesh> {
@@ -2678,6 +2723,16 @@ mod tests {
     }
 
     /// No sky that decodes: the caller keeps the scene's atmosphere.
+    /// The open's status line names why no sky draws, once, and nothing
+    /// when one does.
+    #[test]
+    fn the_status_line_names_a_missing_sky() {
+        let mut scene = Scene::default();
+        assert_eq!(scene.sky_note(), "");
+        scene.sky_gap = Some("ascension: names no render model".into());
+        assert_eq!(scene.sky_note(), ", no sky (ascension: names no render model)");
+    }
+
     #[test]
     fn a_scenario_with_no_readable_sky_gives_no_atmosphere() {
         let scnr = vec![0u8; 0x18];

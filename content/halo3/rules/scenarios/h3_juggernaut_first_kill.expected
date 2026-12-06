@@ -1,0 +1,32 @@
+tick 0: 0 calls
+  on init: NoHandler
+  on round_start: Ran
+  on spawn: NoHandler
+  on spawn: NoHandler
+  on spawn: NoHandler
+  on tick: NoHandler
+tick 1: 0 calls
+  on tick: NoHandler
+tick 2: 2 calls
+  on kill: Ran
+  on tick: NoHandler
+  role_traits(Player(Some(2)), Bool(true))
+  message_all(Text("{player} is the Juggernaut"), Player(Some(2)))
+tick 3: 0 calls
+  on tick: NoHandler
+tick 4: 0 calls
+  on tick: NoHandler
+tick 5: 0 calls
+  on tick: NoHandler
+tick 6: 0 calls
+  on tick: NoHandler
+tick 7: 0 calls
+  on tick: NoHandler
+total: 2 calls over 8 ticks
+player 0: team 0, score 0, lives 0, alive
+player 1: team 1, score 0, lives 0, dead
+player 2: team 2, score 0, lives 0, alive
+team 0: score 0
+team 1: score 0
+team 2: score 0
+result: the round was still running

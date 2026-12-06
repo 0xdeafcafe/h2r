@@ -84,6 +84,7 @@ pub fn from_schema(name: &str, s: &Struct) -> StructDef {
         title: None,
         applies: None,
         retail: None,
+        h1: None,
     }
 }
 

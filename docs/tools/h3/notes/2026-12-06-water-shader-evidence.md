@@ -72,3 +72,20 @@ The `water_tessellation` entry is a memexport pass: per edge `min(15, 100 (half 
 | out | `k_s = (T fade (1 - F) bank + 1 - bank)(1 - foam)`; `col = lerp(lerp(scene, lerp(refr, refl, F) + diffuse, bank), foam lit, foam)`; `oC0 = k_s scene + exposure ((col - k_s scene) extinction + inscatter (1 - k_s))`; `oC1 = oC0 / c0.y` |
 
 Left out of the port: the dynamic lights' loop (`no_dynamic_lights` 0), the ripple (`k_is_water_interaction`), the underwater fog.
+
+## Options of the other maps
+
+Deadlock's `deadlock_water_awesome` and Zanzibar's `zanzibar_water_awesome` pick two options Valhalla's does not: `bankalpha` `paint` (both) and `watercolor` `pure` (Zanzibar). Source: the retail `halo3.iso`, `deadlock.map` and `zanzibar.map`, commit of this note; read off the render method definition `shaders\water` (`rmdf`) and each option's `rmop` (`shaders\water_options\*`, the parameters it declares), and the two methods' own `parameters`. Reproduce: `scripts/h3-map-census.py` for the picks; the `rmop` parameter lists with the same reader (`rmdf` +0x10 categories, option +0x4 tagref, `rmop` +0x0 parameters).
+
+| Category | Option | Parameters the option declares |
+|---|---|---|
+| watercolor | texture | `watercolor_texture`, `watercolor_coefficient` |
+| watercolor | pure | `water_color_pure` (a colour) |
+| bankalpha | depth | `bankalpha_infuence_depth` |
+| bankalpha | paint | `watercolor_texture` |
+| global_shape | depth | `globalshape_infuence_depth` |
+
+Both maps pick `waveshape` default, `reflection` static, `refraction` dynamic, `appearance` default, `global_shape` depth and `foam` both, all decoded already. Deadlock: `watercolor` texture with `deadlock_water_awesome_alpha_dif`; Zanzibar: `pure` with `zanzibar_water_awesome_alpha` also set as its `watercolor_texture`. So:
+
+- `pure` reads only `water_color_pure`: the flat colour replaces the colour map's rgb, and the option has no coefficient (the converter writes 1).
+- `paint` reads only the colour map, no influence depth: the bank alpha is the colour map's alpha, which is why Zanzibar keeps a colour map under a pure colour. **S**: the pixel microcode of `paint` and `pure` was not disassembled; "the bank is that alpha at the colour uv (water values 6 and 7)" follows from the parameter lists and the maps' names, not the code.

@@ -40,6 +40,7 @@ use crate::table::ObjectRecord;
 pub mod barrels;
 pub mod leaves;
 pub mod part;
+pub mod registered;
 pub mod state;
 pub mod triggers;
 pub mod writers;
@@ -325,6 +326,63 @@ pub trait WeaponHost {
     /// The x87 sequence `(weighted + scaled) × [45dc38]` truncated by
     /// `_ftol2` (`322b0c`): its low byte.
     fn heat_byte(&mut self, body: &mut ObjectRecord, weighted: f32, scaled: f32) -> impl Future<Output = u8> + Send;
+
+    /// The weapon steps games registered ([`crate::weapon_steps`]); the
+    /// process's registry unless a host holds its own.
+    fn weapon_steps(&self) -> std::sync::Arc<crate::weapon_steps::WeaponSteps> {
+        crate::weapon_steps::registered()
+    }
+
+    /// The match's movement model, which enables a registered step; the
+    /// first call of a match seals it against a rules override
+    /// ([`crate::movement`]).
+    fn movement_model(&mut self) -> crate::movement::MovementModel {
+        crate::movement::resolve()
+    }
+
+    /// The format of the definition `datum` (the loaded map's format table,
+    /// `sim_tags::formats`).
+    fn format_of(&self, datum: u32) -> sim_tags::formats::TagFormat {
+        sim_tags::formats::of(datum)
+    }
+
+    /// The game store of section `kind` in the host's world, for a
+    /// registered step ([`crate::weapon_steps::WeaponStepHost::store`]).
+    fn step_store(&mut self, kind: u16) -> Option<&mut dyn sim_world::Store> {
+        let _ = kind;
+        None
+    }
+
+    /// The `weap` record of `object`'s definition for a registered step.
+    fn step_weapon(&mut self, object: u32) -> Option<std::sync::Arc<sim_tags::generated::Weap>> {
+        let _ = object;
+        None
+    }
+
+    /// The game's ticks per second.
+    fn tick_rate(&self) -> i16 {
+        crate::weapon_steps::rate_of(self.constants().tick)
+    }
+
+    /// What the host knows of `object` that the body does not, for a
+    /// registered step's trigger loop.
+    fn step_facts(&mut self, object: u32) -> crate::weapon_steps::Facts {
+        let _ = object;
+        crate::weapon_steps::Facts::default()
+    }
+
+    /// A registered step's command the body does not carry out: an effect,
+    /// a unit event, the holder told. A host without it does nothing.
+    fn step_command(
+        &mut self,
+        body: &mut ObjectRecord,
+        object: u32,
+        command: crate::weapon_steps::Cmd,
+    ) -> impl Future<Output = ()> + Send {
+        async move {
+            let _ = (body, object, command);
+        }
+    }
 }
 
 /// `fdfb0 (object) -> al`, and the barrel loop's index above it: the

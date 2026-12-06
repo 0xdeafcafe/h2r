@@ -8,6 +8,7 @@ fn main() {
     let text = tags::rustgen::generate(
         tags::defs::Defs::builtin(),
         tags::rustgen::SIM_GROUPS,
+        tags::rustgen::LAZY_GROUPS,
         tags::rustgen::SIM_LAYERS,
     );
     let args: Vec<String> = std::env::args().skip(1).collect();

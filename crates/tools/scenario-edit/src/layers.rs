@@ -122,6 +122,15 @@ impl LayerId {
         Self::ObjectCollision,
     ];
 
+    /// The trigger volume layers, hidden until shown ([`Layers::default`]):
+    /// a map's kill and trigger boxes are often bigger than the level and
+    /// cover the picture it opens on.
+    pub const VOLUMES: [Self; 3] = [
+        Self::Volume(VolumeKind::Trigger),
+        Self::Volume(VolumeKind::Kill),
+        Self::Volume(VolumeKind::BspSwitch),
+    ];
+
     /// The navigation layers, hidden until shown ([`Layers::default`]).
     pub const NAVIGATION: [Self; 3] = [Self::Pathfinding, Self::BotNav, Self::BotSpots];
 
@@ -345,8 +354,8 @@ impl Preset {
 }
 
 /// The viewport's shown layers. Everything starts shown except the
-/// collision, navigation and playtest layers, which cover the picture: the
-/// Collision, Navigation, Playtest and Everything presets show them.
+/// collision, trigger volume, navigation and playtest layers, which cover
+/// the picture: the layer list and the presets that name them show them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layers {
     hidden: BTreeSet<LayerId>,
@@ -365,6 +374,7 @@ impl Default for Layers {
         Self {
             hidden: LayerId::COLLISION
                 .into_iter()
+                .chain(LayerId::VOLUMES)
                 .chain(LayerId::NAVIGATION)
                 .chain(LayerId::PLAYTEST)
                 .collect(),
@@ -433,11 +443,13 @@ mod tests {
         assert!(layers.visible(LayerId::CollisionOnly));
         assert!(!layers.visible(LayerId::LevelCollision));
         assert!(!layers.visible(LayerId::Objects));
-        // The default hides only the collision and navigation layers.
+        // The default hides only the collision, volume, navigation and
+        // playtest layers.
         let default = Layers::default();
-        let hidden: Vec<_> = LayerId::all().filter(|&id| !default.visible(id)).collect();
-        let want: Vec<_> = LayerId::COLLISION
+        let hidden: BTreeSet<_> = LayerId::all().filter(|&id| !default.visible(id)).collect();
+        let want: BTreeSet<_> = LayerId::COLLISION
             .into_iter()
+            .chain(LayerId::VOLUMES)
             .chain(LayerId::NAVIGATION)
             .chain(LayerId::PLAYTEST)
             .collect();
@@ -458,5 +470,10 @@ mod tests {
         for id in [LayerId::Sky, LayerId::Fog, LayerId::Structure, LayerId::Objects] {
             assert!(default.visible(id), "{id:?}");
         }
+        // The game type markers stay; the volume boxes wait to be shown.
+        for id in [LayerId::Markers, LayerId::SpawnPoints, LayerId::Flags, LayerId::NetgameItems] {
+            assert!(default.visible(id), "{id:?}");
+        }
+        assert!(LayerId::VOLUMES.iter().all(|&id| !default.visible(id)));
     }
 }

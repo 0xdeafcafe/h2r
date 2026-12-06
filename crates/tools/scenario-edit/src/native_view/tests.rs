@@ -920,8 +920,9 @@ fn the_opening_view_fills_the_picture_with_the_level() {
     let old = covered(&draw(&mut vp, &all));
     eprintln!("floor covers {:.0} % opening, {:.0} % framed all", new * 100.0, old * 100.0);
     assert!(1.0 - new < 0.65, "background {:.0} %", (1.0 - new) * 100.0);
-    // A flat floor at 30 degrees down is height-bound (measured 38 % vs
-    // 30 %); a level with height fills more.
+    // A flat floor at 25 degrees down is width-bound, its side corners
+    // past the edges (about 42 % vs 29 % by projecting the corners); a
+    // level with height fills more.
     assert!(new > old * 1.2, "opening {new}, Frame all {old}");
 }
 

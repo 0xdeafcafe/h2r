@@ -234,20 +234,22 @@ The tests below specify acceptance for each proposed slice. A missing capability
 | Imported source-only zones, soft-surface geometry and push volumes | Typed metadata from the matching conversion, a verified geometry join and valid placement transform. |
 | Cost and readability on a dense map | GO1 and GO11 timings plus a near/far, x-ray and Function capture at the working viewport size. |
 
-## Decisions for the owner
+## Decisions
 
-| # | Question | a | b | Pick and reason |
-|---|---|---|---|---|
-| 1 | Model bounds | Hover and selection, with All in the picker | Always draw them | **a** keeps the scene legible. |
-| 2 | Function control | Toggle over any preset | Separate preset | **a** preserves the working layer set. |
-| 3 | Initial game type | First relevant mode when no variant is open, fade other modes | All modes | **a** reduces clutter while shared and unknown starts stay visible. |
-| 4 | Family colours | Share the accessible palette across Forge and Studio | Studio only | **a** gives each kind one colour and shape vocabulary. |
-| 5 | H2 lift before force decoding | Dashed predicted route where a bot edge exists | Wait for decoded forces | **a** shows the likely exit. A bot edge supplies endpoints only. |
-| 6 | Spawn at rest | Facing triangle, figure on selection | Standing figure throughout | **a** makes facing visible at map scale. |
-| 7 | Player flight previews | Standing, running and running jump when inputs exist | Standing only | **a** exposes the effect of entry speed. Vehicle prediction stays off. |
-| 8 | Dropped H3 features | Retain typed source-only records alongside import diagnostics | Omit until simulated | **a** keeps original design intent visible. Typed metadata replaces the proposed loss-text reader because the log lacks transforms and dimensions. |
-| 9 | Script references | Direct, typed operands in GO6 | Defer to the script editor | **a** supplies useful links without inferring execution. |
-| 10 | Distant placements | Dots and counted clusters | Hide them | **a** keeps distant activity discoverable. |
+The owner's picks (2026-12-06):
+
+| # | Question | Pick |
+|---|---|---|
+| 1 | Model bounds | Always drawn, muted and small; on hover the box scales up and takes its family colour. |
+| 2 | Function control | A preset of its own, **Function**, beside Art, Gameplay and the rest. |
+| 3 | Initial game type | All modes shown; the owner narrows the filter. |
+| 4 | Family colours | One colour-blind-safe set shared by Forge and Studio, replacing today's colours in both. |
+| 5 | H2 lift before force decoding | Nothing drawn for H2 lifts until the phantom forces are decoded (GO8's evidence gate). |
+| 6 | Spawn and placement glyphs | Halo 3 Forge's 3D markers and gizmos are the model: copy their look. |
+| 7 | Player flight previews | Standing, running and running jump; vehicles off. |
+| 8 | Dropped H3 features | VIP and infection zones are script game types: their zones are string ids a `.rules` script names, drawn as generic labelled zones. Soft ceilings import as hard barriers for now. |
+| 9 | Script references | Direct, typed operands in GO6. |
+| 10 | Distant placements | Dots and counted clusters. |
 
 ## Related
 

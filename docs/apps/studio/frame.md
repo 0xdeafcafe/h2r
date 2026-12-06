@@ -154,18 +154,20 @@ Rotate, Add placement and Overlays sit in its toolbar. More opens secondary tool
 **Run mission** or **Start round** starts the test from the scenario. The session
 menu in the global bar carries pause, resume and stop controls across tabs.
 
-The camera opens on the level's play space, framed tight
-(`Session::opening_bounds`, `Camera::frame_play`):
+The camera opens on the level's play space, framed tight from open air,
+as Sapien's game window does (`Session::opening_bounds`,
+`Camera::frame_play_clear`):
 
 | | Opening a level | **Frame all**, **Frame map** (Home) |
 |---|---|---|
-| Bounds | the structure's vertices less the 1 % at each end of each axis (sky and far backdrop); the trimmed, padded placements' box (4 or more) when that is over 1.5 times narrower, with the structure's height inside it | `Session::play_bounds`: the whole structure; the placements' box when it is over 2 times narrower |
-| No structure | the placements' | the placements' |
-| Angle | 30 degrees down, looking along the shorter side turned 15 degrees: the longer side runs across the picture | yaw 45 degrees, 35 degrees down |
-| Fill | the box's side corners to 1.25 of the half-width (past the edges), its height to 0.95 of the half-height, whichever first | its corners to 0.92 of the picture |
+| Bounds | the box the starting locations, netgame flags and netgame equipment mark (every placement when there are under 4 of those), less the 4 % at each end of each axis, padded 4 units across and 1 up and down: the rock, sky and backdrop round a level do not widen it | `Session::play_bounds`: the whole structure; the placements' box when it is over 2 times narrower |
+| Fewer than 4 placements | the structure's vertices less the 1 % at each end of each axis | the placements' |
+| Angle | 25 degrees down (the top of the picture is 5 degrees above the horizon, so the sky shows), looking along the shorter side turned 15 degrees: the longer side runs across the picture | yaw 45 degrees, 35 degrees down |
+| Fill | the box's side corners to 1.5 of the half-width (past the edges), its height to the half-height, whichever first | its corners to 0.92 of the picture |
+| Open air | the first of 25, 37, 49 and 61 degrees down, each from the four sides (the opposite side first), whose eye has nothing across the first 60 % of its line to the target and sees 3 in 4 of the placements (up to 24, each looked at 0.4 units up); else the one that sees most, its eye brought in to 0.5 units in front of what blocks it (`Camera::sight`, `Camera::clear_eye`, against the structure's triangles) | none |
 | Code | `App::fit_level_camera` | `App::frame_level_camera`, `camera::fit_bounds` |
 
-Both are `Camera::fit_view`. The opening view fits again when the
+Both are `Camera::fit_view`, which bisects the distance. The opening view fits again when the
 structure arrives after the placements and when the picture changes
 shape, until the camera is moved. Around the level the backdrop is the
 map's fog colour when it has fog ([editor-scenario.md](editor-scenario.md),

@@ -1,0 +1,24 @@
+// Halo 3 Assault: the settings of Halo 3's own Assault record played on
+// Halo 2's Assault game (`uses assault`).
+//
+// Source: the `sily` tags under multiplayer\game_variant_settings\assault\ in
+// mainmenu.map (docs/formats/rules/halo3-game-types.md has the table).
+//   assault_score_to_win   default 15         (Halo 2's stock record: 3)
+//   assault_arming_time    default instant    (Halo 2's stock: 5 seconds)
+//   assault_mode           default multi bomb (options multi, single, neutral)
+//   round_time_limit       default no limit   (Halo 2's stock: 8 minutes)
+// Gaps (no Halo 2 setting carries them): the disarm time (5 s), the fuse time
+// (15 s), the bomb reset time (60 s), reset on disarm (enabled), the sudden
+// death time and the `single` and `neutral` bomb modes. The Halo 2 engine's
+// own times stand for those.
+rules "Halo 3 Assault" 1
+type assault
+uses assault
+about "Halo 3's Assault settings: an instant arm, fifteen points, no time limit."
+
+settings {
+    team_play = true
+    score_limit = 15
+    time_limit = 0s
+    assault_arm_time = 0s
+}

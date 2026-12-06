@@ -45,6 +45,7 @@ use crate::anim_channels::block;
 use crate::biped_leaves::{self, KIND_ADDRESSES, KindIds};
 use crate::kinds::biped::{LATCH, tail};
 use crate::{BipedPart, ObjectCore, UnitPart, unit_part};
+use crate::movement::{Data, Kind, Route, route};
 use guest_layout::points;
 
 /// `dd360`'s locals.
@@ -110,14 +111,30 @@ fn words(host: &impl BipedHost, from: u32) -> [u32; 3] {
 /// `dd360 (object: stack 0) -> al`; `ret 4`.
 pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
     let definition = host.tag_data(core(host, object, ObjectCore::DEFINITION).raw());
-    // A converted Halo 1 biped moves by Halo 1's step, which answers `true`
-    // for the update (**S**: what `0x4c980` returns is read by the slice
-    // that ports it).
+    // One dispatch by the match's movement model and the data the
+    // definition carries (docs/rewrites/h1-physics.md, "Which objects"). A
+    // step that runs answers `true` for the update (**S**: what `0x4c980`
+    // returns is read by the slice that ports it).
+    let datum = core(host, object, ObjectCore::DEFINITION).raw();
     let mark = [crate::h1::MARK_AT, crate::h1::ID_AT].map(|at| host.read32(definition.wrapping_add(at)));
-    if let Some(entry) = crate::h1::entry(mark[0], mark[1])
-        && crate::h1::ran(host.h1_step(object, entry), "biped", entry)
-    {
-        return true;
+    let h1 = crate::h1::entry(mark[0], mark[1]);
+    let model = host.movement_model();
+    let steps = host.movement_steps();
+    let data = Data { h1: h1.is_some(), claim: steps.claim(model, Kind::Biped, host.format_of(datum)) };
+    // A registered step moves the biped in place of Halo 2's movement input,
+    // movement step and mode moves (below); its facing, look, animation and
+    // post update stay Halo 2's (docs/rewrites/h3-bipeds.md, "How it works").
+    let mut registered = None;
+    match route(model, Kind::Biped, data) {
+        Route::Halo1 => {
+            let entry = h1.expect("the route has the mark");
+            if crate::h1::ran(host.h1_step(object, entry), "biped", entry) {
+                return true;
+            }
+        }
+        Route::Registered(model) => registered = Some(model),
+        Route::Gap(model) => crate::movement::note_gap(model, Kind::Biped, datum),
+        Route::Halo2 => {}
     }
     let parent = core(host, object, ObjectCore::PARENT).raw();
     let carrier = {
@@ -221,18 +238,27 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
         host.write16(local(0x7e), 0xffff);
         let did = host.facing_update(object, record).await;
         result |= did;
-        host.movement_input(object, out).await;
-        let body = host.body_addr(object);
-        host.move_vectors(
-            out,
-            at(body, ObjectCore::UP.offset),
-            at(body, ObjectCore::SIZE as u32 + BipedPart::STATE.offset),
-            at(body, ObjectCore::FORWARD.offset),
-        )
-        .await;
-        let did = host.movement_step(object, record, out).await;
-        result |= did;
-        match part(host, object, BipedPart::STATE) {
+        let stepped = match registered {
+            Some(model) => super::step_host::run(host, &steps, model, object, datum).await,
+            None => false,
+        };
+        if stepped {
+            result = true;
+        } else {
+            host.movement_input(object, out).await;
+            let body = host.body_addr(object);
+            host.move_vectors(
+                out,
+                at(body, ObjectCore::UP.offset),
+                at(body, ObjectCore::SIZE as u32 + BipedPart::STATE.offset),
+                at(body, ObjectCore::FORWARD.offset),
+            )
+            .await;
+            let did = host.movement_step(object, record, out).await;
+            result |= did;
+        }
+        // A biped the step moved takes none of Halo 2's mode moves.
+        match if stepped { 0 } else { part(host, object, BipedPart::STATE) } {
             1 => {
                 if post::landing_test(host, object) {
                     super::airborne::airborne_move(host, object, record).await;
@@ -285,6 +311,8 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
 mod tests {
     use super::super::fake::{Fake, block_on};
     use super::*;
+    use crate::movement::MovementModel;
+    use sim_tags::formats::TagFormat;
 
     fn biped() -> (Fake, u32) {
         let mut f = Fake::default();
@@ -342,9 +370,84 @@ mod tests {
         f.put(crate::h1::MARK_AT, u32::from_le_bytes(*b"H1MV"));
         f.put(crate::h1::ID_AT, 0xe001_0042);
         f.h1 = Some(crate::h1::Step::Ran);
+        f.model = MovementModel::Halo1;
         assert!(block_on(update(&mut f, o)));
         assert_eq!(f.log, [format!("h1_step({o:#x}, 0xe0010042)")]);
         assert_eq!(f.frames, 0, "no frame is taken");
+    }
+
+    #[test]
+    fn a_marked_biped_runs_halo_2s_update_unless_the_model_is_halo_1() {
+        for model in [MovementModel::Halo2, MovementModel::Halo3] {
+            let (mut f, o) = biped();
+            f.put(crate::h1::MARK_AT, u32::from_le_bytes(*b"H1MV"));
+            f.put(crate::h1::ID_AT, 0xe001_0042);
+            f.h1 = Some(crate::h1::Step::Ran);
+            f.model = model;
+            assert!(block_on(update(&mut f, o)));
+            assert!(f.log.iter().all(|l| !l.starts_with("h1_step")), "{model}");
+        }
+    }
+
+    /// The calls and the memory of one update of a Halo 2 biped.
+    fn run_unmarked(model: MovementModel, format: TagFormat) -> (Vec<String>, Vec<(u32, u8)>) {
+        let (mut f, o) = biped();
+        f.model = model;
+        f.format = format;
+        assert!(block_on(update(&mut f, o)));
+        let mut mem: Vec<(u32, u8)> = f.mem.iter().map(|(a, b)| (*a, *b)).collect();
+        mem.sort_unstable();
+        (f.log, mem)
+    }
+
+    #[test]
+    fn an_unmarked_biped_is_byte_equal_under_every_model() {
+        let base = run_unmarked(MovementModel::Halo2, TagFormat::Halo2);
+        for model in [MovementModel::Halo1, MovementModel::Halo3] {
+            assert_eq!(run_unmarked(model, TagFormat::Halo2), base, "{model}");
+        }
+    }
+
+    #[test]
+    fn a_halo_3_biped_runs_the_halo_3_step_only_under_halo_3() {
+        let (mut f, o) = biped();
+        f.model = MovementModel::Halo3;
+        f.format = TagFormat::Halo3;
+        f.registered = Some(crate::steps::Step::Ran);
+        assert!(block_on(update(&mut f, o)));
+        assert_eq!(*f.step_log.lock().unwrap(), [format!("step({o:#x})")]);
+        let calls: Vec<&str> = f.log.iter().map(|l| l.split('(').next().unwrap()).collect();
+        assert!(calls.contains(&"facing_update"), "Halo 2's facing still runs");
+        assert!(calls.contains(&"unit_animation"), "and its animation");
+        for moved in ["movement_input", "move_vectors", "movement_step"] {
+            assert!(!calls.contains(&moved), "Halo 2's {moved} does not run for a biped the step moves");
+        }
+        for model in [MovementModel::Halo1, MovementModel::Halo2] {
+            let (mut f, o) = biped();
+            f.model = model;
+            f.format = TagFormat::Halo3;
+            f.registered = Some(crate::steps::Step::Ran);
+            assert!(block_on(update(&mut f, o)));
+            assert!(f.step_log.lock().unwrap().is_empty(), "{model}");
+        }
+    }
+
+    #[test]
+    fn a_biped_lacking_the_models_data_is_a_gap_listed_once_and_runs_halo_2s_update() {
+        let base = run_unmarked(MovementModel::Halo2, TagFormat::Halo2);
+        let mut datum = 0;
+        for _ in 0..2 {
+            let (mut f, o) = biped();
+            f.model = MovementModel::Halo3;
+            assert!(block_on(update(&mut f, o)));
+            assert_eq!(f.log, base.0, "Halo 2's update ran");
+            datum = core(&f, o, ObjectCore::DEFINITION).raw();
+        }
+        let listed = crate::movement::gaps()
+            .into_iter()
+            .filter(|g| g.definition == datum && g.model == MovementModel::Halo3 && g.kind == Kind::Biped)
+            .count();
+        assert_eq!(listed, 1, "once per definition");
     }
 
     #[test]
