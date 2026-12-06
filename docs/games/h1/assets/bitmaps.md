@@ -230,7 +230,7 @@ map and read back through `tags::DecodedTag`, are byte-identical to the Halo 1 d
 `h1_assets::bitmaps::lightmap_pages(&map, &structure_bsp)` returns the `sbsp`'s
 lightmap bitmap (`sbsp+0x00`) and, per lightmap (the `sbsp+0x104` block), the page
 it samples, `None` for `-1`. The editor's Halo 1 view reads pages this way
-(`crates/tools/editor-core/src/halo1.rs`).
+(`crates/games/h1-view/src/view.rs`).
 
 The structure writer does not copy those pages. A Halo 2 cluster samples one page
 and a Halo 1 cluster's surfaces sample several, so `h1_convert::clusters` builds a

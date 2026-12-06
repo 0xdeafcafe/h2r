@@ -306,6 +306,7 @@ the workspace checks are in
 | `h1-sim` | games | Halo 1 vehicle and biped physics as a native sim system (docs/games/h1/physics.md) | [physics.md](games/h1/physics.md) | in progress |
 | `h1-store` | games | *(no description)* † |  |  |
 | `h1-tags` | games | Halo 1's tag layouts and script slots as the converter writes and the runtime reads them | [multi-game.md](dev/multi-game.md) | in progress |
+| `h1-view` | games | What Studio shows of a Halo 1 map, read-only: a disc image or a folder of Halo 1 maps as a source, a map's structure BSP triangles, multiplayer placements, base maps and lightmap pages | [editor.md](apps/studio/editor.md) | in progress |
 | `h3-assets` | games | Halo 3 assets as Halo 2 tags: bitmaps and sounds read from Xbox 360 cache files (docs/games/h3/bitmaps.md, docs/games/h3/sound.md) | [bitmaps.md](games/h3/bitmaps.md), [sound.md](games/h3/sound.md) |  |
 | `h3-convert` | games | Halo 3 (Xbox 360) tags converted to Halo 2 tags for the tag store: the structure BSP's render geometry and collision, its lighting as a lightmap bundle, and the multiplayer scenario |  |  |
 | `h3-map` | games | *(no description)* † |  |  |

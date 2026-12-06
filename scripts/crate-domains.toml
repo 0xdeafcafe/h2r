@@ -89,7 +89,7 @@ live_owned = ["live-art"]
 about = "Every crate for one game other than Halo 2 (Halo 1, Halo 3, later), named <game>-<role>, behind the engine's seams; no engine domain may use it (docs/dev/multi-game.md)"
 uses = ["formats", "recompiler", "runtime", "platform", "hooking", "engine", "live", "extensions", "tools"]
 crates = [
-    "h1-assets", "h1-campaign", "h1-contract", "h1-convert", "h1-map", "h1-objects", "h1-render", "h1-runtime", "h1-sim", "h1-store", "h1-tags", "h3-assets", "h3-convert", "h3-map", "h3-sim", "h3-tags",
+    "h1-assets", "h1-campaign", "h1-contract", "h1-convert", "h1-map", "h1-objects", "h1-render", "h1-runtime", "h1-sim", "h1-store", "h1-tags", "h1-view", "h3-assets", "h3-convert", "h3-map", "h3-sim", "h3-tags",
 ]
 
 [apps]
@@ -320,21 +320,6 @@ to = "h1-objects"
 until = "content-kit reaches h1-objects through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
 
 [[exception]]
-from = "editor-core"
-to = "h1-assets"
-until = "editor-core reaches h1-assets through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
-
-[[exception]]
-from = "editor-core"
-to = "h1-contract"
-until = "editor-core reaches h1-contract through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
-
-[[exception]]
-from = "editor-core"
-to = "h1-map"
-until = "editor-core reaches h1-map through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
-
-[[exception]]
 from = "firefight-kit"
 to = "h1-assets"
 until = "firefight-kit reaches h1-assets through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
@@ -355,34 +340,9 @@ to = "h1-runtime"
 until = "game reaches h1-runtime through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
 
 [[exception]]
-from = "hud-edit"
-to = "h1-assets"
-until = "hud-edit reaches h1-assets through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
-
-[[exception]]
-from = "hud-edit"
-to = "h1-map"
-until = "hud-edit reaches h1-map through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
-
-[[exception]]
-from = "hud-kit"
-to = "h1-assets"
-until = "hud-kit reaches h1-assets through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
-
-[[exception]]
-from = "hud-kit"
-to = "h1-map"
-until = "hud-kit reaches h1-map through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
-
-[[exception]]
 from = "native-render"
 to = "h1-contract"
 until = "native-render reaches h1-contract through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
-
-[[exception]]
-from = "scenario-edit"
-to = "h1-assets"
-until = "scenario-edit reaches h1-assets through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
 
 [[exception]]
 from = "workspace"

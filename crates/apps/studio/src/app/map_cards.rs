@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 
 use editor_core::MapSource;
-use editor_core::halo1::H1Source;
+use h1_view::view::H1Source;
 use editor_core::map_groups::MapGroup;
 use editor_core::packages::PackageEntry;
 use map::{Map, ResourceFile};
