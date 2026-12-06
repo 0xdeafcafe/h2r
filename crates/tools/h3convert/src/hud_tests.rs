@@ -23,6 +23,7 @@ fn widget(name: &str, shader: &str, input: &str, place: Option<Placement>, state
         animation: None,
         string: None,
         mirror: [false; 2],
+        render: Render::default(),
     }
 }
 
@@ -424,4 +425,194 @@ fn disc_the_shield_meters_ramp_takes_the_arts_shape() {
     assert_eq!((w, h), (311, 28));
     assert_eq!(texels.len(), 311 * 28 * 4);
     assert!(texels.chunks_exact(4).any(|p| p[3] > 0 || p[0] > 0), "the art shows somewhere");
+}
+
+#[test]
+fn the_scoreboards_rows_are_fed_as_halo_2s_and_stacked_at_the_bottom_right() {
+    let row = |name: &str, anchor: &str, widget_name: &str| {
+        let meter = widget(widget_name, "meter_single_color", "s_b_friendly_score", Some(place("parent", [1.0, 1.0], [0.0, 0.0], [1.0, 1.0])), &[]);
+        let mut score = meter.clone();
+        score.text = true;
+        score.bitmap = None;
+        score.string = Some("chud_out_b".into());
+        score.place = Some(place("parent", [1.0, 1.0], [-140.0, 4.0], [1.0, 1.0]));
+        collection(name, "undefined_use_parent", Some(place(anchor, [0.0; 2], [0.0; 2], [1.0; 2])), vec![meter, score])
+    };
+    let plan = plan_scoreboard(&Chud {
+        collections: vec![row("friendly_area", "s_b_friendly", "friendly_score"), row("enemy_area", "s_b_enemy", "enemy_score")],
+    });
+    assert!(plan.losses.is_empty(), "{:?}", plan.losses);
+    let got: Vec<_> = plan.pieces.iter().map(|p| (p.role, p.anchor, p.offset, p.state)).collect();
+    let up = -(SCOREBOARD_SPACING * SCALE).round() as i16;
+    let text = ((-140.0 * SCALE).round() as i16, (4.0 * SCALE).round() as i16);
+    let above = ((-140.0 * SCALE).round() as i16, ((4.0 - SCOREBOARD_SPACING) * SCALE).round() as i16);
+    assert_eq!(
+        got,
+        [
+            (Role::Retail(&retail::PLAYER_SCORE), Anchor::BottomRight, (0, 0), retail::PLAYER_SCORE.state),
+            (Role::Retail(&retail::PLAYER_SCORE_TEXT), Anchor::BottomRight, text, retail::PLAYER_SCORE_TEXT.state),
+            (Role::Retail(&retail::OTHER_PLAYER_SCORE), Anchor::BottomRight, (0, up), retail::OTHER_PLAYER_SCORE.state),
+            (Role::Retail(&retail::OTHER_PLAYER_SCORE_TEXT), Anchor::BottomRight, above, retail::OTHER_PLAYER_SCORE_TEXT.state),
+        ],
+        "the viewer's row at the corner, the other row {SCOREBOARD_SPACING} virtual pixels above"
+    );
+    assert!(plan.pieces[0].role.meter() && !plan.pieces[0].role.text());
+    assert!(plan.pieces[1].role.text() && plan.pieces[1].bitmap.is_none());
+    // Halo 2's retail words: the rows show in every multiplayer game (D
+    // 0x30), the other only with another row to show (D 0x100, hidden on
+    // D 0x200), each hidden on A 0x400.
+    assert_eq!(&retail::OTHER_PLAYER_SCORE.state[6..8], &0x130u16.to_le_bytes());
+    assert_eq!(&retail::OTHER_PLAYER_SCORE.state[14..16], &0x200u16.to_le_bytes());
+    assert_eq!(&retail::PLAYER_SCORE.state[8..10], &0x400u16.to_le_bytes());
+}
+
+#[test]
+fn scoreboard_widgets_halo_2_has_none_for_are_named_losses() {
+    let at = |anchor: &str| Some(place(anchor, [1.0, 1.0], [-159.0, 0.0], [1.0, 1.0]));
+    // The viewer's marker follows the drawn score's width.
+    let who = widget("who_am_i", "simple", "zero", at("s_b_friendly_score_offset"), &[]);
+    // A broadcast icon Halo 2's scoreboard has no widget for.
+    let radio = widget("broadcast", "simple", "zero", at("bottom_right"), &[]);
+    // A widget with no render data: Halo 3 draws nothing.
+    let speaker = widget("speaker", "", "zero", at("parent"), &[]);
+    let plan = plan_scoreboard(&Chud {
+        collections: vec![
+            collection("posession_markers", "undefined_use_parent", None, vec![who]),
+            collection("team_broadcast_indicator", "undefined_use_parent", at("bottom_right"), vec![radio]),
+            collection("speaker_name", "undefined_use_parent", at("bottom_right"), vec![speaker]),
+        ],
+    });
+    assert!(plan.pieces.is_empty(), "{:?}", plan.pieces);
+    assert_eq!(plan.losses.len(), 3, "{:?}", plan.losses);
+    assert!(plan.losses[0].contains("who_am_i") && plan.losses[0].contains("+0x1400"), "{}", plan.losses[0]);
+    assert!(plan.losses[1].contains("no Halo 2 scoreboard widget"), "{}", plan.losses[1]);
+    assert!(plan.losses[2].contains("no render data"), "{}", plan.losses[2]);
+}
+
+/// Guardian's scoreboard: both rows' meters and scores, the variant's
+/// name, the time left, the talking player's name and the first-person
+/// arming meter, each fed as Halo 2's, and an `nhdt` of them.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardians_scoreboard_plans_halo_2s_rows_in_halo_3s_art() {
+    let Some(mut m) = guardian() else { return };
+    let id = m.find_tag("ui\\chud\\scoreboard", h3map::FourCc::new("chdt").unwrap()).unwrap();
+    let plan = plan_scoreboard(&read(&mut m, id).unwrap());
+    let mut names: Vec<_> = plan
+        .pieces
+        .iter()
+        .map(|p| match p.role {
+            Role::Retail(r) => r.name,
+            r => panic!("{}: {r:?}", p.name),
+        })
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        ["bomb_defusal", "other_player_score", "other_player_score", "player_score", "player_score", "talking_player", "time_left", "variant_name"],
+        "losses:\n{}",
+        plan.losses.join("\n")
+    );
+    let meter = plan.pieces.iter().find(|p| p.name == "friendly_score" && p.role.meter()).unwrap();
+    assert_eq!((meter.anchor, meter.offset, meter.registration), (Anchor::BottomRight, (0, 0), [1.0, 1.0]));
+    assert!(plan.losses.iter().any(|l| l.contains("who_am_i")), "{:?}", plan.losses);
+    let (out, skipped) = nhdt(&m, &plan, "ui\\chud\\scoreboard", "halo3\\", &Shaders::default(), |_, k| Some(k.clone())).unwrap();
+    assert!(skipped.is_empty(), "{skipped:?}");
+    assert_eq!(out.key.path, "halo3\\ui\\chud\\scoreboard_h3_hud");
+    eprintln!("{} pieces; losses:\n{}", plan.pieces.len(), plan.losses.join("\n"));
+}
+
+fn render(colours: [&str; 4], scalar_a: &str) -> Render {
+    Render {
+        colours: [colours[0], colours[1], colours[2], colours[3], "custom_color_a", "custom_color_a"].map(String::from),
+        custom: [[0, 0, 0], [0x10, 0x20, 0x30], [0, 0, 0], [0, 0, 0]],
+        scalars: [scalar_a, "external_input_a", "external_input_a", "external_input_a", "external_input_a", "external_input_a"].map(String::from),
+        custom_scalars: [0.5, 0.0, 0.0, 0.0],
+        input_b: "zero".into(),
+    }
+}
+
+fn halo3_palette() -> Palette {
+    Palette(
+        [("primary_background", [0x03, 0x1c, 0x38]), ("secondary_background", [0x24, 0x8b, 0xff]), ("highlight", [0x5d, 0xa9, 0xff])]
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect(),
+    )
+}
+
+fn static_piece(shader: &str, input: &str, render: Render) -> Piece {
+    let mut w = widget("w", shader, input, Some(place("top_left", [0.0; 2], [0.0; 2], [1.0; 2])), &[]);
+    w.render = render;
+    let c = collection("c", "shield", None, vec![]);
+    piece(&c, &w, Role::Static, h1hud::STATE).unwrap()
+}
+
+/// A static widget at rest: its outputs read the palette and its custom
+/// colours, `sa` its input; the bake is `chud_simple`'s
+/// `(G cA + (1 - G) cB)(1 - sa) + B cC + sa cD`, the alpha the art's.
+#[test]
+fn a_static_sprite_is_baked_in_its_halo_3_colours() {
+    let p = static_piece("simple", "zero", render(["highlight", "custom_color_a", "custom_color_b", "flash"], "external_input_a"));
+    let t = tint(&p, &halo3_palette()).unwrap();
+    assert!(!t.crosshair);
+    assert_eq!(t.sa, 0.0);
+    assert_eq!(t.colours[0], [0x5d as f32 / 255.0, 0xa9 as f32 / 255.0, 1.0]);
+    assert_eq!(t.colours[2], [0x10 as f32 / 255.0, 0x20 as f32 / 255.0, 0x30 as f32 / 255.0]);
+    // `flash` (output d) is not read at sa 0, so the palette need not have it.
+    assert_eq!(t.colours[3], [0.0; 3]);
+    // G full: highlight; G none, B full: custom b; the alpha kept.
+    let out = tinted(&[0, 255, 0, 200, 0, 0, 255, 7, 0, 128, 0, 255], &t);
+    assert_eq!(&out[0..4], &[0x5d, 0xa9, 0xff, 200]);
+    assert_eq!(&out[4..8], &[0x10, 0x20, 0x30, 7]);
+    assert_eq!(&out[8..12], &[0x2f, 0x55, 0x80, 255], "half G: half the highlight over black");
+    // A custom scalar `sa` reads output d too, which must then be known.
+    let half = static_piece("simple", "zero", render(["highlight", "custom_color_a", "custom_color_a", "flash"], "custom_scalar_a"));
+    assert_eq!(tint(&half, &halo3_palette()).unwrap_err(), "colour flash");
+}
+
+/// The crosshair takes the colour `sa` picks: a at rest.
+#[test]
+fn a_crosshair_is_baked_in_the_colour_sa_picks() {
+    let p = static_piece("crosshair", "zero", render(["highlight", "primary_background", "secondary_background", "custom_color_a"], "external_input_a"));
+    let t = tint(&p, &halo3_palette()).unwrap();
+    assert!(t.crosshair);
+    assert_eq!(tinted(&[1, 2, 3, 99], &t), [0x5d, 0xa9, 0xff, 99]);
+    assert_ne!(tint_name(&t), tint_name(&tint(&static_piece("simple", "zero", p.render.clone()), &halo3_palette()).unwrap()));
+}
+
+/// Colours only known while playing, inputs other than zero and one, and
+/// other shaders are not baked: the sprite keeps Halo 2's colour, named.
+#[test]
+fn colours_known_only_in_play_are_not_baked() {
+    let pal = halo3_palette();
+    let animated = static_piece("simple", "zero", render(["color_animation_a", "custom_color_a", "custom_color_a", "custom_color_a"], "external_input_a"));
+    assert_eq!(tint(&animated, &pal).unwrap_err(), "colour color_animation_a");
+    let input = static_piece("simple", "shield_amount", render(["highlight", "custom_color_a", "custom_color_a", "custom_color_a"], "external_input_a"));
+    assert_eq!(tint(&input, &pal).unwrap_err(), "input shield_amount");
+    let meter = static_piece("meter", "zero", render(["highlight", "custom_color_a", "custom_color_a", "custom_color_a"], "external_input_a"));
+    assert_eq!(tint(&meter, &pal).unwrap_err(), "shader meter");
+}
+
+/// The default colour set of `ui\chud\globals`, and the Spartan's helmet
+/// frame and shield border in it.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardians_palette_and_the_helmet_frames_tint() {
+    let Some(mut m) = guardian() else { return };
+    let pal = palette(&mut m).unwrap();
+    assert_eq!(pal.0["primary_background"], [0x03, 0x1c, 0x38]);
+    assert_eq!(pal.0["secondary_background"], [0x24, 0x8b, 0xff]);
+    assert_eq!(pal.0["highlight"], [0x5d, 0xa9, 0xff]);
+    let id = m.find_tag("ui\\chud\\spartan", h3map::FourCc::new("chdt").unwrap()).unwrap();
+    let plan = plan_unit(&read(&mut m, id).unwrap());
+    let mut baked = 0;
+    for p in plan.pieces.iter().filter(|p| p.role == Role::Static) {
+        match tint(p, &pal) {
+            Ok(_) => baked += 1,
+            Err(why) => eprintln!("{}: {why}", p.name),
+        }
+    }
+    eprintln!("{baked} of the static pieces baked");
+    assert!(baked > 0);
 }

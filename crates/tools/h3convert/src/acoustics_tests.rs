@@ -46,17 +46,17 @@ fn each_cluster_names_its_entry_s_background_and_environment_and_a_spill_its_par
     assert!(a.lost.is_empty());
     assert_eq!(
         a.backgrounds[1].key,
-        TagKey::new(FourCC(*b"lsnd"), "halo3\\sound\\levels\\x\\inside")
+        Some(TagKey::new(FourCC(*b"lsnd"), "halo3\\sound\\levels\\x\\inside"))
     );
     assert_eq!(
         a.environments[0].key,
-        TagKey::new(FourCC(*b"snde"), "halo3\\sound\\reverbs\\jungle")
+        Some(TagKey::new(FourCC(*b"snde"), "halo3\\sound\\reverbs\\jungle"))
     );
     let b = &a.backgrounds[0].bytes;
     assert_eq!(b.len(), BACKGROUND_SOUND);
     assert!(b.starts_with(b"outside\0"));
     assert_eq!(f32_at(b, 0x44), 3.0, "cutoff");
-    assert_eq!(f32_at(b, 0x58), 2.0, "interpolation speed: 1 / 0.5 s");
+    assert_eq!(f32_at(b, 0x58), 0.5, "fade time: Halo 3's interpolation time, seconds");
     let e = &a.environments[1].bytes;
     assert_eq!(e.len(), SOUND_ENVIRONMENT);
     assert!(e.starts_with(b"inside\0"));
@@ -73,18 +73,40 @@ fn an_entry_without_a_background_names_only_its_environment() {
 }
 
 #[test]
-fn an_inside_sound_and_unknown_scale_flags_are_named() {
+fn an_inside_sound_is_the_background_s_second_reference() {
     let mut entries = outdoor_indoor();
     entries[1].inside = Some("sound\\levels\\x\\in".into());
+    entries[0].background = None;
+    entries[0].inside = Some("sound\\levels\\x\\birds".into());
+    entries[0].interpolation_time = 0.0;
+    let a = convert(&entries, &[0, 1], &[], "halo3\\").unwrap();
+    assert!(a.lost.is_empty(), "{:?}", a.lost);
+    let lsnd = |p: &str| Some(TagKey::new(FourCC(*b"lsnd"), format!("halo3\\sound\\levels\\x\\{p}")));
+    // An entry with only an inside sound still has a background element.
+    assert_eq!(a.clusters, [[0, 0], [1, 1]]);
+    assert_eq!((a.backgrounds[0].key.clone(), a.backgrounds[0].inside.clone()), (None, lsnd("birds")));
+    assert_eq!((a.backgrounds[1].key.clone(), a.backgrounds[1].inside.clone()), (lsnd("inside"), lsnd("in")));
+    assert_eq!(f32_at(&a.backgrounds[0].bytes, 0x58), MIN_FADE, "no fade: the least time, not Halo 2's 2 s");
+    let (n, block) = Acoustics::palette(&a.backgrounds, BACKGROUND_SOUND, |_| TagId(7)).unwrap();
+    assert_eq!(n, 2);
+    let refs: Vec<u32> = block
+        .fixups
+        .iter()
+        .filter(|f| matches!(f.kind, FixupKind::TagRef(_)))
+        .map(|f| f.offset)
+        .collect();
+    assert_eq!(refs, [0x28, 0x64 + 0x20, 0x64 + 0x28], "the first element's background stays null");
+    // Every environment is in the store; of the sounds, only these two.
+    let kept = a.keeping(|k| &k.group.0 == b"snde" || k.path.ends_with("in") || k.path.ends_with("inside"));
+    assert_eq!(kept.backgrounds.len(), 1, "an element with neither sound kept goes");
+    assert_eq!(kept.clusters, [[-1, 0], [0, 1]]);
+}
+
+#[test]
+fn unknown_scale_flags_are_named() {
+    let mut entries = outdoor_indoor();
     entries[1].scale_flags = 0x13;
     let a = convert(&entries, &[1], &[], "halo3\\").unwrap();
-    assert!(
-        a.lost
-            .iter()
-            .any(|w| w.contains("inside cluster sound sound\\levels\\x\\in")),
-        "{:?}",
-        a.lost
-    );
     assert!(
         a.lost.iter().any(|w| w.contains("scale flags 0x10")),
         "{:?}",
@@ -114,7 +136,7 @@ fn too_many_entries_or_an_index_past_the_palette_is_refused() {
 #[test]
 fn an_element_the_store_lacks_is_left_out_and_its_clusters_name_none() {
     let a = convert(&outdoor_indoor(), &[0, 1, 0], &[], "halo3\\").unwrap();
-    let k = a.backgrounds[0].key.clone();
+    let k = a.backgrounds[0].key.clone().unwrap();
     let kept = a.keeping(|key| *key != k);
     assert_eq!(kept.backgrounds.len(), 1);
     assert_eq!(kept.environments.len(), 2);
@@ -184,10 +206,12 @@ fn disc_guardian_s_clusters_are_outdoor_or_inside() {
     assert!(
         a.backgrounds[0]
             .key
+            .as_ref()
+            .unwrap()
             .path
             .ends_with("gaurdian\\gaurdian\\gaurdian")
     );
-    assert!(a.environments[1].key.path.ends_with("jay_hallway"));
+    assert!(a.environments[1].key.as_ref().unwrap().path.ends_with("jay_hallway"));
     assert_eq!(a.clusters.len(), c.sections.len());
     for (k, &p) in c.spill_parents.iter().enumerate() {
         assert_eq!(a.clusters[c.source_clusters + k], a.clusters[p as usize]);

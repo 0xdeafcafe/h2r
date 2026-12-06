@@ -9,7 +9,7 @@
 //! | the scenario (`scnr`) | each placed object and each character palette entry swapped by role ([`Resolved::object`], [`Resolved::character`]); netgame item spawns the same |
 //! | an item or vehicle collection (`itmc`, `vehc`) | each entry's object swapped by role; an entry whose role is `none` is removed |
 //! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own, and their `first_person_hands` when the target names arms (`player.arms`); a mode with no unit is an error |
-//! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role; with the target's globals sheet, each event response's sound Halo 1's line or none ([`crate::sandbox_globals`]) |
+//! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role; with the target's globals sheet, each event response's sound Halo 1's line or none ([`crate::sandbox_globals`]); with the target's `scoreboard`, the scoreboard HUD (universal `+0x540`) |
 //! | the HUD globals (`hudg`) the globals name | with the target's alarms for the level's mode, Halo 1's warning sounds in place of the sound cues |
 //!
 //! With the target's globals sheet (`globals`), the globals also take its
@@ -73,6 +73,8 @@ pub struct Applied {
     pub players: usize,
     /// Weapon and vehicle list entries (multiplayer globals) swapped.
     pub list_entries: usize,
+    /// Multiplayer globals given the target's scoreboard (`scoreboard`).
+    pub scoreboards: usize,
     /// Fields and event responses given the sheets' Halo 1 values
     /// (global sounds, grenade rows, falling damage, announcer lines,
     /// HUD alarms).
@@ -704,6 +706,22 @@ impl<S: TagSource> SandboxSource<S> {
         self.copy_into(tag, |t, has, out| sheets::copy_events(t, &lines, has, out))
     }
 
+    /// The multiplayer globals: the target's scoreboard
+    /// ([`sheets::set_scoreboard`]).
+    fn scoreboard(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
+        let Some(k) = self.resolved.get(&self.target).and_then(|s| s.scoreboard.clone()) else {
+            return Ok(tag);
+        };
+        let Body::Tree(tree) = &mut tag.body else {
+            return Ok(tag);
+        };
+        match sheets::set_scoreboard(tree, &k) {
+            Ok(set) => self.applied.scoreboards += usize::from(set),
+            Err(why) => return Err(self.fail(&tag.key, why)),
+        }
+        Ok(tag)
+    }
+
     /// The HUD globals: the alarms of the mode's player unit.
     fn alarms(&mut self, tag: LooseTag) -> Result<LooseTag> {
         let alarms = self
@@ -855,7 +873,8 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
             self.globals_sheet(tag)?
         } else if key.group == FourCC(*b"mulg") {
             let tag = self.swap_lists(tag)?;
-            self.announcer(tag)?
+            let tag = self.announcer(tag)?;
+            self.scoreboard(tag)?
         } else if key.group == FourCC(*b"hudg") && self.hud_globals()?.as_ref() == Some(key) {
             self.alarms(tag)?
         } else if key.group == FourCC(*b"itmc") || key.group == FourCC(*b"vehc") {

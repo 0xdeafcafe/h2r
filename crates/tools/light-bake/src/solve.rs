@@ -144,24 +144,20 @@ pub fn solve(
             [sky[i - surfel.len()]; 3]
         }
     };
-    let gathered = (0..t.receivers.len())
-        .map(|r| gather(t.receiver_links.of(r), &radiance))
-        .collect();
-    let probes = (0..t.probes.len())
-        .map(|p| {
-            let start = t.probe_links.offsets[p] as usize;
-            let mut sh = [[0.0f32; 3]; 9];
-            for (k, &l) in t.probe_links.of(p).iter().enumerate() {
-                let dir = oct_decode(t.probe_dirs[start + k]);
-                let y = sh9(dir);
-                let c = scale(radiance(sender(l)), weight(l) * 4.0 * std::f32::consts::PI);
-                for j in 0..9 {
-                    sh[j] = add(sh[j], scale(c, y[j]));
-                }
+    let gathered = par_map(t.receivers.len(), |r| gather(t.receiver_links.of(r), &radiance));
+    let probes = par_map(t.probes.len(), |p| {
+        let start = t.probe_links.offsets[p] as usize;
+        let mut sh = [[0.0f32; 3]; 9];
+        for (k, &l) in t.probe_links.of(p).iter().enumerate() {
+            let dir = oct_decode(t.probe_dirs[start + k]);
+            let y = sh9(dir);
+            let c = scale(radiance(sender(l)), weight(l) * 4.0 * std::f32::consts::PI);
+            for j in 0..9 {
+                sh[j] = add(sh[j], scale(c, y[j]));
             }
-            sh
-        })
-        .collect();
+        }
+        sh
+    });
     Solved {
         surfel,
         direct: receiver_direct.to_vec(),
@@ -206,17 +202,15 @@ fn converge(
         .collect();
     for pass in 1..=MAX_PASSES {
         let radiance = |i: usize| -> V3 { if i < n { r[i] } else { [sky[i - n]; 3] } };
-        let next: Vec<V3> = (0..n)
-            .map(|i| {
-                add(
-                    mul(
-                        rho[i],
-                        add(direct[i], gather(t.surfel_links.of(i), &radiance)),
-                    ),
-                    emission[i],
-                )
-            })
-            .collect();
+        let next: Vec<V3> = par_map(n, |i| {
+            add(
+                mul(
+                    rho[i],
+                    add(direct[i], gather(t.surfel_links.of(i), &radiance)),
+                ),
+                emission[i],
+            )
+        });
         let top = next.iter().flatten().fold(0.0f32, |m, &x| m.max(x));
         let change = next
             .iter()
