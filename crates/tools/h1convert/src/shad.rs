@@ -66,12 +66,13 @@ pub enum Role {
     /// The picture: a surface's base map, a transparent shader's or a sky
     /// layer's map.
     Base,
-    /// A surface's detail map; with [`Role::Secondary`], Halo 1's primary
-    /// detail, shown where the base map's alpha is 0.
+    /// A surface's detail map; with [`Role::OpaqueDetail`], the one shown
+    /// where the base map's alpha is 0 (a blended `senv`'s secondary
+    /// detail, [`senv_blend`]).
     Detail,
-    /// Halo 1's secondary detail map, shown where the base map's alpha is
-    /// 1 (`senv` type blended).
-    Secondary,
+    /// The detail map shown where the base map's alpha is 1: a blended
+    /// `senv`'s primary detail ([`senv_blend`]).
+    OpaqueDetail,
     /// Halo 1's micro detail map, multiplied over the blend.
     Micro,
     Bump,
@@ -504,9 +505,9 @@ pub const TEX_BUMP: Layout = Layout {
 
 /// Opaque bumped surfaces with Halo 1's detail blend: stage 0 the base
 /// (bitmap 1, `c[18]` vector 3), stage 1 the detail shown where the base
-/// alpha is 0 (bitmap 2, `c[19]` vector 0; Halo 1's primary), stage 2
-/// the one shown where it is 1 (bitmap 3, `c[20].xy` vector 1; the
-/// secondary), stage 3 a micro detail
+/// alpha is 0 (bitmap 2, `c[19]` vector 0; [`Role::Detail`]), stage 2
+/// the one shown where it is 1 (bitmap 3, `c[20].xy` vector 1;
+/// [`Role::OpaqueDetail`]), stage 3 a micro detail
 /// (bitmap 4, `c[20].zw` vector 2); layer 1 is `lerp(t1, t2, t0.a) ×
 /// t0 × 2 × t3 × 2`, Halo 1's `senv` blend with biased multiplies
 /// (`tests/shad_rebuild.rs`). The bump is bitmap 0 (`c[20]` vector 4 in
@@ -523,7 +524,7 @@ pub const TEX_BUMP_DETAIL_BLEND_DETAIL: Layout = Layout {
         Bm::Role(Role::Bump, Fixed::DefaultVector),
         Bm::Role(Role::Base, Fixed::ColorWhite),
         Bm::Role(Role::Detail, Fixed::DefaultDetail),
-        Bm::Role(Role::Secondary, Fixed::DefaultDetail),
+        Bm::Role(Role::OpaqueDetail, Fixed::DefaultDetail),
         Bm::Role(Role::Micro, Fixed::DefaultDetail),
         Bm::Fixed(Fixed::CornerFade),
         Bm::Fixed(Fixed::DefaultDetail),
@@ -531,7 +532,7 @@ pub const TEX_BUMP_DETAIL_BLEND_DETAIL: Layout = Layout {
     colors: &[WHITE, 0, 0, 0],
     vectors: &[
         Vector::Tile(Role::Detail),
-        Vector::Tile(Role::Secondary),
+        Vector::Tile(Role::OpaqueDetail),
         Vector::Zw(Role::Micro),
         Vector::Tile(Role::Base),
         Vector::Tile(Role::Bump),
@@ -1971,11 +1972,14 @@ pub fn h1_has_alpha(h1: &h1map::H1Map, id: h1map::TagId) -> bool {
 
 /// `senv` type (`+0x2a`): 0 normal, 1 blended (the base map's alpha
 /// blends the primary and secondary detail maps), 2 blended with the
-/// base specular. V (395 `senv` on the disc): 0 or 1. Blood Gulch's
-/// ground (primary sand, secondary grass) is 1: its base alpha is 1 on
-/// 80% of the texels, the grass, and 0 on 16%, the sand paths, so the
-/// secondary detail shows where the alpha is 1 (a real run with the
-/// primary there drew the canyon floor as sand).
+/// base specular. V (395 `senv` on the disc): 0 or 1. The diffuse pass
+/// (E `0x77480`) binds the base, primary, secondary and micro detail on
+/// stages 0 to 3 and, for a blended type, combines `(1 - t0.a) × t2 +
+/// t0.a × t1` (`0x77811`): the primary shows where the base alpha is 1,
+/// the secondary where it is 0. Blood Gulch's ground (primary sand,
+/// secondary grass): alpha 0 on the green canyon floor, 1 on the paths,
+/// the bases' clearings and the cliffs' foot, so grass on the grass and
+/// sand on the dirt.
 pub const SENV_TYPE: usize = environment::KIND;
 /// `senv` primary detail map (`+0xb8`, its scale the f32 before it).
 pub const SENV_PRIMARY: usize = environment::PRIMARY;
@@ -1991,6 +1995,9 @@ pub const SENV_MICRO: usize = environment::MICRO;
 /// - `senv` not alpha-tested, with a detail map:
 ///   [`TEX_BUMP_DETAIL_BLEND_DETAIL`] (`senv_blend`), falling back to the
 ///   single-detail [`TEX_BUMP`] on a base without its stem.
+/// - `senv` not blended with a reflection ([`senv_reflection`]):
+///   [`TEX_BUMP_ENV`], its detail the primary, or the micro detail when
+///   it has no primary and the default detail functions.
 /// - `senv`: [`TEX_BUMP`], or [`TEX_BUMP_ALPHA_TEST`] with flags bit 0;
 ///   base, detail and bump maps with their scales
 ///   ([`crate::textures::h1_maps_of`], [`crate::textures::h1_scales_of`]);
@@ -2261,6 +2268,18 @@ fn read_h1_maps(h1: &h1map::H1Map, tag: &h1map::Tag) -> Option<H1Shader> {
                     && let Some((cube, extras)) = senv_reflection(h1, d)
                 {
                     let mut env = maps.clone();
+                    // With no primary detail the diffuse pass multiplies
+                    // by the grey default (`2 × base × ½`, the base), then
+                    // by the micro detail (`2 × base × micro`): the stem's
+                    // detail multiply with the micro map in its place
+                    // (Blood Gulch's base roofs and walls, `metal panels
+                    // generic ext` and `clean`, scratches at 16).
+                    if detail_blend == [DetailBlend::default(); 2]
+                        && !env.iter().any(|(r, _)| *r == Role::Detail)
+                        && let Some(&(_, micro)) = out.maps.iter().find(|(r, _)| *r == Role::Micro)
+                    {
+                        env.push((Role::Detail, micro));
+                    }
                     env.push((Role::Cube, cube));
                     let mut e = mk(&TEX_BUMP_ENV, env, extras);
                     e.fallback = Some(Box::new(out));
@@ -3109,12 +3128,21 @@ pub(crate) fn uses_detail_program(layout: &Layout, extras: &Extras) -> bool {
 
 /// The maps of an `senv` (`d`, its data) for
 /// [`TEX_BUMP_DETAIL_BLEND_DETAIL`], from `single`, its maps for
-/// [`TEX_BUMP`] (base and bump): Halo 1's primary detail where the base
-/// alpha is 0 ([`Role::Detail`]) and, for a blended type, its secondary
-/// where it is 1 ([`Role::Secondary`]); a normal one (or one missing
-/// either) shows the one it has everywhere. The micro detail is
-/// [`Role::Micro`]. With the default modes and no detail map, the
-/// simpler opaque layout is enough.
+/// [`TEX_BUMP`] (base and bump), as the diffuse pass binds them (E
+/// `0x77480`; [`SENV_TYPE`]):
+///
+/// - blended: the secondary detail where the base alpha is 0
+///   ([`Role::Detail`]), the primary where it is 1
+///   ([`Role::OpaqueDetail`]). A missing one stays unbound: the layout's
+///   grey default detail stands where the Xbox binds `rasterizer\default
+///   2d`'s grey image (`0x80360`, image 2).
+/// - normal: the primary in both, as the Xbox draws it with no secondary
+///   (`mix(secondary, primary, secondary.a)` over the grey default, whose
+///   alpha is 1). The stem has no blend by the secondary's own alpha, so
+///   a normal shader's secondary is not drawn.
+///
+/// The micro detail is [`Role::Micro`]. With the default modes and no
+/// detail map, the simpler opaque layout is enough.
 fn senv_blend(
     h1: &h1map::H1Map,
     d: &[u8],
@@ -3154,11 +3182,16 @@ fn senv_blend(
         .filter(|(r, _)| matches!(r, Role::Base | Role::Bump))
         .copied()
         .collect();
-    if let Some(p) = primary.or(secondary) {
-        maps.push((Role::Detail, p));
+    let (clear, opaque) = if blended {
+        (secondary, primary)
+    } else {
+        (primary, primary)
+    };
+    if let Some(c) = clear {
+        maps.push((Role::Detail, c));
     }
-    if let Some(s) = secondary.or(primary) {
-        maps.push((Role::Secondary, s));
+    if let Some(o) = opaque {
+        maps.push((Role::OpaqueDetail, o));
     }
     if let Some(m) = micro {
         maps.push((Role::Micro, m));
@@ -4196,7 +4229,7 @@ mod tests {
         let maps: HashMap<Role, Bound> = [
             (Role::Base, b(0xe3000001, 1.0)),
             (Role::Detail, b(0xe3000002, 100.0)),
-            (Role::Secondary, b(0xe3000003, 60.0)),
+            (Role::OpaqueDetail, b(0xe3000003, 60.0)),
             (Role::Micro, b(0xe3000004, 12.0)),
         ]
         .into_iter()
@@ -4920,5 +4953,157 @@ mod tests {
                 (Role::Cube, H1Bound { bitmap: h1map::TagId(cube), scale: [1.0, 1.0] }),
             ]
         );
+    }
+
+    /// An invented map with one `senv` of type `kind` and five bitmaps:
+    /// base, primary (scale 100), secondary (60), micro (12) and a cube.
+    /// `set` says which of primary, secondary and micro it names; a cube
+    /// with brightness 1 when `cube`. The map, the shader's tag and the
+    /// bitmaps' IDs in that order.
+    fn senv_map(kind: u16, set: [bool; 3], cube: bool) -> (h1map::H1Map, h1map::Tag, [h1map::TagId; 5]) {
+        use h1map::testing::{SCNR_ID, Spec, build_with_extra_tags, group, put};
+        let bitm = |name| Spec {
+            group: b"bitm",
+            parent: None,
+            name,
+            data: Some(vec![0; 0x6c]),
+        };
+        let mut built = build_with_extra_tags(
+            &Default::default(),
+            vec![
+                Spec {
+                    group: b"senv",
+                    parent: Some(b"shdr"),
+                    name: "levels\\gulch\\shaders\\ground",
+                    data: Some(vec![0; environment::ROOT_LEN]),
+                },
+                bitm("levels\\gulch\\bitmaps\\ground"),
+                bitm("levels\\gulch\\bitmaps\\detail sand"),
+                bitm("levels\\gulch\\bitmaps\\detail grass"),
+                bitm("levels\\gulch\\bitmaps\\detail ground"),
+                bitm("levels\\gulch\\bitmaps\\cube"),
+            ],
+        );
+        let first = built.data_at.len() - 6;
+        let at = built.data_at[first].unwrap();
+        let ids: [h1map::TagId; 5] = std::array::from_fn(|k| h1map::TagId(SCNR_ID + (first + 1 + k) as u32));
+        let f = &mut built.file;
+        put(f, at + SENV_TYPE, u32::from(kind));
+        let mut refs = vec![(environment::BASE, ids[0], None)];
+        for (k, (slot, scale)) in [(SENV_PRIMARY, 100.0f32), (SENV_SECONDARY, 60.0), (SENV_MICRO, 12.0)]
+            .into_iter()
+            .enumerate()
+        {
+            if set[k] {
+                refs.push((slot, ids[k + 1], Some(scale)));
+            }
+        }
+        if cube {
+            refs.push((SENV_CUBE, ids[4], None));
+            put(f, at + SENV_PERPENDICULAR_BRIGHTNESS, 1f32.to_bits());
+        }
+        for slot in [environment::BASE, SENV_PRIMARY, SENV_SECONDARY, SENV_MICRO, environment::BUMP, SENV_CUBE] {
+            put(f, at + slot, group(b"bitm"));
+            put(f, at + slot + 12, u32::MAX);
+        }
+        for (slot, id, scale) in refs {
+            put(f, at + slot + 12, id.0);
+            if let Some(s) = scale {
+                put(f, at + slot - 4, s.to_bits());
+            }
+        }
+        let map = h1map::H1Map::from_decompressed(built.file).unwrap();
+        let tag = map
+            .find(h1map::Group::new(b"senv"), "levels\\gulch\\shaders\\ground")
+            .unwrap()
+            .clone();
+        (map, tag, ids)
+    }
+
+    fn bound(id: h1map::TagId, scale: f32) -> H1Bound {
+        H1Bound { bitmap: id, scale: [scale; 2] }
+    }
+
+    /// A blended `senv` shows its primary detail where the base alpha is
+    /// 1 and its secondary where it is 0, as the Xbox's diffuse pass
+    /// combines them (E `0x77811`: `(1 - t0.a) × t2 + t0.a × t1`, stage 1
+    /// the primary, 2 the secondary). Blood Gulch's ground has alpha 0 on
+    /// the grass and 1 on the paths and the bases' clearings; with the two
+    /// the other way round the grass detail drew on the dirt and the sand
+    /// on the grass, a smeared mix. A normal `senv` draws its primary
+    /// everywhere; a blended one missing a detail leaves its slot to the
+    /// grey default, as the Xbox binds `rasterizer\default 2d`'s grey.
+    #[test]
+    fn a_blended_environment_shows_its_primary_detail_where_the_base_is_opaque() {
+        let (map, tag, [base, primary, secondary, micro, _]) = senv_map(1, [true; 3], false);
+        let d = map.tag_data(&tag).unwrap();
+        let single = vec![(Role::Base, bound(base, 1.0))];
+        let got = senv_blend(&map, d, &single, [DetailBlend::default(); 2]).unwrap();
+        assert_eq!(
+            got,
+            vec![
+                (Role::Base, bound(base, 1.0)),
+                (Role::Detail, bound(secondary, 60.0)),
+                (Role::OpaqueDetail, bound(primary, 100.0)),
+                (Role::Micro, bound(micro, 12.0)),
+            ]
+        );
+
+        let (map, tag, [base, primary, ..]) = senv_map(0, [true, true, false], false);
+        let d = map.tag_data(&tag).unwrap();
+        let got = senv_blend(&map, d, &single_of(base), [DetailBlend::default(); 2]).unwrap();
+        assert_eq!(
+            got,
+            vec![
+                (Role::Base, bound(base, 1.0)),
+                (Role::Detail, bound(primary, 100.0)),
+                (Role::OpaqueDetail, bound(primary, 100.0)),
+            ],
+            "normal: the primary in both"
+        );
+
+        let (map, tag, [base, _, secondary, ..]) = senv_map(1, [false, true, false], false);
+        let d = map.tag_data(&tag).unwrap();
+        let got = senv_blend(&map, d, &single_of(base), [DetailBlend::default(); 2]).unwrap();
+        assert_eq!(
+            got,
+            vec![(Role::Base, bound(base, 1.0)), (Role::Detail, bound(secondary, 60.0))],
+            "blended without a primary: grey where the base is opaque"
+        );
+        let maps: HashMap<Role, Bound> =
+            got.iter().map(|(r, b)| (*r, Bound { id: TagId(b.bitmap.0), scale: b.scale, lod_offset: 0.0 })).collect();
+        assert_eq!(
+            detail::active([DetailBlend::Multiply, DetailBlend::Multiply], &maps),
+            [Some(DetailBlend::Multiply), None],
+            "the blend still runs with one detail"
+        );
+    }
+
+    fn single_of(base: h1map::TagId) -> Vec<(Role, H1Bound)> {
+        vec![(Role::Base, bound(base, 1.0))]
+    }
+
+    /// A normal `senv` with a reflection and a micro detail but no
+    /// primary (Blood Gulch's base roofs and walls, `metal panels generic
+    /// ext clean` and `ext`: scratches at 16 and the beach cube) draws on
+    /// the reflection stem with its micro detail in the detail slot: the
+    /// Xbox multiplies the base by the grey default (`2 × base × ½`) and
+    /// then by the micro detail (`2 × base × micro`), the stem's detail
+    /// multiply. Before, the roof drew without its scratches.
+    #[test]
+    fn a_reflective_environment_without_a_primary_detail_keeps_its_micro_detail() {
+        let (map, tag, [base, _, _, micro, cube]) = senv_map(0, [false, false, true], true);
+        let s = read_h1_maps(&map, &tag).unwrap();
+        assert_eq!(s.layout.stem, TEX_BUMP_ENV.stem);
+        assert!(s.maps.contains(&(Role::Base, bound(base, 1.0))), "{:?}", s.maps);
+        assert!(s.maps.contains(&(Role::Detail, bound(micro, 12.0))), "{:?}", s.maps);
+        assert!(s.maps.contains(&(Role::Cube, bound(cube, 1.0))), "{:?}", s.maps);
+
+        // With a primary, the primary is the detail.
+        let (map, tag, [_, primary, _, micro, _]) = senv_map(0, [true, false, true], true);
+        let s = read_h1_maps(&map, &tag).unwrap();
+        assert_eq!(s.layout.stem, TEX_BUMP_ENV.stem);
+        assert!(s.maps.contains(&(Role::Detail, bound(primary, 100.0))), "{:?}", s.maps);
+        assert!(!s.maps.iter().any(|(_, b)| b.bitmap == micro), "{:?}", s.maps);
     }
 }
