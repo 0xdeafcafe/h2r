@@ -1,12 +1,13 @@
 //! Which maps are imported and in what order ("Sources and dedup").
 //!
 //! Order: the Xbox disc's maps (campaign in level order, then multiplayer by
-//! name), then Custom Edition maps by name. A level on both is the disc's.
+//! name), then the Halo PC maps by name, then the community's Custom Edition
+//! maps by name. A level on both is the disc's.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use h1map::{CacheType, CE_VERSION, HEADER_LEN, disc, parse_header};
+use h1map::{CacheType, CE_VERSION, HEADER_LEN, ResourceKind, disc, parse_header};
 
 use crate::{Error, Result};
 
@@ -15,7 +16,10 @@ use crate::{Error, Result};
 pub enum SourceKind {
     /// The Xbox disc (cache version 5).
     Disc,
-    /// A Custom Edition map (`0x261`).
+    /// One of Halo PC's own multiplayer levels ([`PC_LEVELS`]), in Custom
+    /// Edition's format (`0x261`): official, like the disc's.
+    Pc,
+    /// A community Custom Edition map (`0x261`).
     CustomEdition,
 }
 
@@ -24,6 +28,7 @@ impl SourceKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Disc => "disc",
+            Self::Pc => "pc",
             Self::CustomEdition => "ce",
         }
     }
@@ -32,11 +37,37 @@ impl SourceKind {
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "disc" => Some(Self::Disc),
+            "pc" => Some(Self::Pc),
             "ce" => Some(Self::CustomEdition),
             _ => None,
         }
     }
+
+    /// A map file in Custom Edition's format (`0x261`): a Halo PC level or
+    /// a community map. The disc's keys win over its keys.
+    pub fn is_pc_file(self) -> bool {
+        matches!(self, Self::Pc | Self::CustomEdition)
+    }
+
+    /// An official level (the Xbox disc's or Halo PC's), not the
+    /// community's: the map select lists it under Halo: CE, a community
+    /// level under Custom Maps.
+    pub fn official(self) -> bool {
+        matches!(self, Self::Disc | Self::Pc)
+    }
 }
+
+/// Halo PC's own multiplayer levels, the six the Xbox disc has not. Their
+/// Custom Edition files are [`SourceKind::Pc`]; any other Custom Edition
+/// map is the community's.
+pub const PC_LEVELS: [&str; 6] = [
+    "dangercanyon",
+    "deathisland",
+    "gephyrophobia",
+    "icefields",
+    "infinity",
+    "timberland",
+];
 
 /// Campaign or multiplayer level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
@@ -51,7 +82,7 @@ pub enum LevelKind {
 /// One map to import.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
-    /// Disc or Custom Edition.
+    /// Disc, Halo PC or community Custom Edition.
     pub kind: SourceKind,
     /// The map's file stem, lower case: the level's name in the store.
     pub stem: String,
@@ -82,12 +113,13 @@ pub struct Plan {
 
 /// The order of `disc` then `ce`: a Custom Edition map whose stem the disc
 /// has is skipped and reported. Each list is put in its own order first
-/// (disc: campaign in level order, then multiplayer by name; CE: by name).
+/// (disc: campaign in level order, then multiplayer by name; Custom Edition
+/// files: the Halo PC levels by name, then the community's by name).
 pub fn plan(disc: Vec<Source>, ce: Vec<Source>) -> Plan {
     let mut sources = disc;
     sources.sort_by_key(order_key);
     let mut ce = ce;
-    ce.sort_by(|a, b| a.stem.cmp(&b.stem));
+    ce.sort_by_key(order_key);
     let mut skipped = Vec::new();
     for s in ce {
         if sources
@@ -111,7 +143,8 @@ fn order_key(s: &Source) -> (u8, usize, String) {
             Some(i) => (0, i, String::new()),
             None => (1, 0, s.stem.clone()),
         },
-        SourceKind::CustomEdition => (2, 0, s.stem.clone()),
+        SourceKind::Pc => (2, 0, s.stem.clone()),
+        SourceKind::CustomEdition => (3, 0, s.stem.clone()),
     }
 }
 
@@ -175,15 +208,48 @@ pub fn ce_stem(file_stem: &str) -> String {
         .collect()
 }
 
-/// The folder holding `bitmaps.map`, `sounds.map` and `loc.map` for a map in
-/// `own`: `own` when it has all three, else the first of `others` that has.
-/// `None` when no folder has them.
-pub fn resource_dir(own: &Path, others: &[PathBuf]) -> Option<PathBuf> {
-    let has = |d: &Path| CE_RESOURCE_MAPS.iter().all(|r| d.join(format!("{r}.map")).is_file());
-    std::iter::once(own)
-        .chain(others.iter().map(PathBuf::as_path))
-        .find(|d| has(d))
-        .map(Path::to_path_buf)
+/// The resource maps a map in Custom Edition's format needs in one folder
+/// before it is opened: `bitmaps.map` and `sounds.map`, those its tags use
+/// (`uses`, `h1map::H1Map::resource_tags`). Its text tags need no
+/// `loc.map` up front: without one they are found by path in the text
+/// donors (`h1map::TextDonor`), each one found nowhere a named error.
+pub fn needed_up_front(uses: &[(ResourceKind, usize)]) -> Vec<(ResourceKind, usize)> {
+    uses.iter().copied().filter(|&(k, _)| k != ResourceKind::Loc).collect()
+}
+
+/// Where a map in Custom Edition's format reads its resource maps, and
+/// whether they are borrowed (`h1map::ResourceMaps::borrowed`): its own
+/// folder `own` when it has every map [`needed_up_front`], else the first
+/// of `others` that has (Halo PC's, whose tags the map finds by path).
+/// None has them: [`Error::NoResourceMaps`], naming each file the map needs
+/// and the folders looked in.
+pub fn resource_dir(
+    file: &str,
+    own: &Path,
+    others: &[PathBuf],
+    uses: &[(ResourceKind, usize)],
+) -> Result<(PathBuf, bool)> {
+    let needs = needed_up_front(uses);
+    let has = |d: &Path| needs.iter().all(|(k, _)| d.join(k.file_name()).is_file());
+    if has(own) {
+        return Ok((own.to_owned(), false));
+    }
+    if let Some(d) = others.iter().find(|d| d.as_path() != own && has(d)) {
+        return Ok((d.clone(), true));
+    }
+    let named: Vec<String> = needs
+        .iter()
+        .map(|&(k, n)| format!("{} ({n} {})", k.file_name(), k.holds()))
+        .collect();
+    let looked: Vec<String> = std::iter::once(own)
+        .chain(others.iter().map(PathBuf::as_path).filter(|d| *d != own))
+        .map(|d| d.display().to_string())
+        .collect();
+    Err(Error::NoResourceMaps {
+        file: file.into(),
+        needs: named.join(" and "),
+        dirs: looked.join(", "),
+    })
 }
 
 /// The Custom Edition levels in `dir`: every `.map` that is not a resource
@@ -218,8 +284,13 @@ pub fn ce_sources(dir: &Path) -> Result<Vec<Source>> {
             CacheType::Multiplayer => LevelKind::Multiplayer,
             _ => continue,
         };
+        // A Halo PC level by its file and the name its header carries; any
+        // other map, a community one.
+        let pc = level == LevelKind::Multiplayer
+            && PC_LEVELS.contains(&stem.as_str())
+            && header.name.eq_ignore_ascii_case(&stem);
         out.push(Source {
-            kind: SourceKind::CustomEdition,
+            kind: if pc { SourceKind::Pc } else { SourceKind::CustomEdition },
             stem,
             level,
             file: Some(path),

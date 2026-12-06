@@ -180,6 +180,27 @@ pub fn mount(vfs: Arc<Mutex<Vfs>>, rebind: Option<vfs::MapRebind>, data_root: &s
     sources
 }
 
+static CHECKOUT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// Sets the checkout whose `content/` the game's built-in packages come
+/// from (`content/sky`, `content/vr`, `content/lighting`): `h2 play` gives
+/// the tree it was built from, so a game started from any directory (a lab
+/// run) finds them. The first call wins.
+pub fn set_checkout(root: std::path::PathBuf) {
+    let _ = CHECKOUT.set(root);
+}
+
+/// `rel` (a built-in package, `content/sky`) under the checkout
+/// [`set_checkout`] gave, else under the working directory.
+pub fn checkout_path(rel: &str) -> std::path::PathBuf {
+    CHECKOUT.get().map_or_else(|| std::path::PathBuf::from(rel), |root| root.join(rel))
+}
+
+/// The checkout [`set_checkout`] gave, else the working directory.
+pub fn checkout() -> std::path::PathBuf {
+    CHECKOUT.get().cloned().unwrap_or_else(|| std::path::PathBuf::from("."))
+}
+
 /// The active boot's data root, including a command-line override.
 pub fn data_root() -> Option<std::path::PathBuf> {
     let sources = SOURCES.lock().unwrap_or_else(|e| e.into_inner()).upgrade()?;

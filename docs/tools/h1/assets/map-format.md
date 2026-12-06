@@ -73,7 +73,23 @@ every level and adds `ui`, `bitmaps`, `sounds` when present.
 
 A tag array `18` is non-zero for indexed `bitm`, `snd!`, `font`, `ustr` and `hmt ` tags. Those tags are external: `bitm` reads from `bitmaps.map`, the rest from `loc.map` (`Tag::resource`, `H1Map::tag_view`); a `snd!` header stays in the tag data and its permutations come from `sounds.map` (`H1Map::sound_blocks`); a bitmap image with flag `0x100` has `+0x18` as an offset in `bitmaps.map` (`H1Map::image_pixels`). On `dangercanyon` and `timberland` every tag reads.
 
+A tag held by a resource map is found there by its path, never by the index the map stores (`H1Map::resolve`). A resource-held tag's pixels and samples are offsets into the same file its bytes came from, so another release's resource maps serve it too (`ResourceMaps::borrowed`). A local tag whose pixels or samples are an offset into its own release's resource map does not read from a borrowed one: named error. Without a `loc.map`, a text tag is the first `TextDonor`'s inline copy of the same group and path (Halo PC's `ui.map`, then the Xbox disc's); found nowhere, a named error. `H1Map::resource_report` counts where each reference resolves.
+
+An external `snd!`'s own header has the sample rate (`+0x06`), encoding (`+0x6c`) and compression (`+0x6e`) zeroed; the `0xa4`-byte copy that starts its `sounds.map` resource has them (`H1Map::sound_resource_header`, read by `Sound::read`). Its promotion reference and pitch range block address are stale in the copy; the map's are used. **CE-V** on all 340 `dangercanyon` sounds.
+
 Per-part layout, resource map format and counts: [reference](notes/2026-12-05-map-format-reference.md#custom-edition).
+
+### Halo PC maps
+
+The six Halo PC levels (`dangercanyon`, `deathisland`, `gephyrophobia`, `icefields`, `infinity`, `timberland`) read here are Custom Edition's `0x261` builds of them (build `01.00.00.0609`), like the owner's `disc/h1pc`. Their resource references are the Custom Edition ones above: 461 `bitm` (dangercanyon) in `bitmaps.map`, 340 `snd!` in `sounds.map`, 104 `font`/`ustr`/`hmt ` in `loc.map`. Their text is not inline; 101 of those 104 paths are inline in the same folder's `ui.map`, including `ui\hud\hud messages`, `hud_item_messages` and `hud_icon_messages`. A community map's indices fit this `bitmaps.map` too (all 434 of Yoyorast Island V2's).
+
+Retail Halo PC (2004) maps, cache version 7 (`PC_RETAIL_VERSION`), are refused by name: none is at hand to check a reader against.
+
+| Resource | In the PC folder | Notes |
+|---|---|---|
+| `bitmaps.map` | 1,706 resources | one `P8Bump` image (`levels\test\infinity\bitmaps\infinity_sign_bump`); a PC map has no bump palette |
+| `sounds.map` | 752 resources | 41 sounds Ogg Vorbis (compression 3): 38 announcer and Chief lines with Xbox disc twins, and `plasma_cannon_overheat` |
+| `loc.map` | absent | text from `ui.map` by path |
 
 ## Commands
 

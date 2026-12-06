@@ -578,7 +578,8 @@ fn bake_lightmaps(
     queue: &light_bake::wgpu::Queue,
 ) -> std::result::Result<content::lightmap_recipe::BakeOutput, String> {
     let disc = BAKE_DISC.get().cloned();
-    cmd_live::lighting::bake_for_game(&job.map, job.bsp, job.tier, &job.root, disc, device, queue)
+    let checkout = game::native_map::checkout();
+    cmd_live::lighting::bake_for_game(&job.map, job.bsp, job.tier, &job.root, &checkout, disc, device, queue)
         .map_err(|e| format!("{e:#}"))
 }
 
@@ -851,6 +852,9 @@ pub(crate) fn run_with_theater(
         .or_else(|| std::env::var_os("H2_DISC").map(PathBuf::from))
         .context(USAGE)?;
     let _ = BAKE_DISC.set(disc.clone());
+    // The built-in content packages (clouds, VR grips, lighting recipes)
+    // come from this binary's checkout, whatever the working directory.
+    game::native_map::set_checkout(cli_common::repo_root());
     // --icons, then H2_ICONS, then auto: follow the device in use
     // (docs/platform/input/button-icons.md).
     let icons = boot::icons::IconOptions {

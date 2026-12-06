@@ -252,6 +252,116 @@ fn a_map_without_its_resource_maps_says_which() {
 }
 
 #[test]
+fn a_map_counts_the_tags_each_resource_map_holds() {
+    let m = H1Map::from_bytes(&ce_map().file).unwrap();
+    assert_eq!(
+        m.resource_tags(),
+        [
+            (ResourceKind::Bitmaps, 1),
+            (ResourceKind::Sounds, 1),
+            (ResourceKind::Loc, 1)
+        ]
+    );
+    let x = build(&Opts::default());
+    let m = H1Map::from_decompressed(x.file).unwrap();
+    assert!(m.resource_tags().is_empty(), "an Xbox map uses none");
+}
+
+#[test]
+fn a_resource_map_missing_from_its_folder_is_named_with_what_it_holds() {
+    let d = std::env::temp_dir().join(format!("h1map-no-loc-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("bitmaps.map"), bitmaps_map().0).unwrap();
+    std::fs::write(d.join("sounds.map"), sounds_map().0).unwrap();
+    let m = H1Map::from_bytes(&ce_map().file)
+        .unwrap()
+        .with_resources(ResourceMaps::dir(&d));
+    let bitmap = Bitmap::read(&m, m.find(BITM, BITMAP).unwrap()).map(|_| ());
+    let text = m.tags().iter().find(|t| t.name == TEXT).unwrap();
+    let e = m.tag_data(text).map(|_| ()).unwrap_err().to_string();
+    let direct = ResourceMaps::dir(&d).get(ResourceKind::Loc).map(|_| ()).unwrap_err().to_string();
+    let _ = std::fs::remove_dir_all(&d);
+    assert!(bitmap.is_ok(), "{bitmap:?}");
+    assert!(e.contains("loc.map is not there") && e.contains("no inline copy has it"), "{e}");
+    assert!(direct.contains("no loc.map in "), "{direct}");
+    assert!(direct.contains("text tags (font, ustr, hmt)"), "{direct}");
+}
+
+/// The tag stores index 7 into loc.map; this loc.map holds the tag's path
+/// at index 2 and something else at 7: the path wins.
+#[test]
+fn a_resource_held_tag_is_found_by_its_path_not_its_index() {
+    let entries: Vec<(String, Vec<u8>)> = (0..8)
+        .map(|i| match i {
+            2 => (TEXT.to_string(), vec![2u8; 8]),
+            _ => (format!("other{i}"), vec![i as u8; 4]),
+        })
+        .collect();
+    let refs: Vec<(&str, Vec<u8>)> = entries.iter().map(|(n, b)| (n.as_str(), b.clone())).collect();
+    let loc = crate::testing::resource_map(ResourceKind::Loc, &refs).0;
+    let m = H1Map::from_bytes(&ce_map().file)
+        .unwrap()
+        .with_resources(ResourceMaps::from_bytes([(ResourceKind::Loc, loc)]));
+    let text = m.tags().iter().find(|t| t.name == TEXT).unwrap();
+    assert_eq!(text.resource, Some(7));
+    assert_eq!(m.tag_data(text).unwrap(), &[2u8; 8]);
+    // A bitmap whose path the bitmaps.map lacks is a named error, never
+    // the resource at its index.
+    let shifted = crate::testing::resource_map(
+        ResourceKind::Bitmaps,
+        &(0..6).map(|i| ("not it", vec![i as u8; 4])).collect::<Vec<_>>(),
+    )
+    .0;
+    let m = m.with_resources(ResourceMaps::from_bytes([(ResourceKind::Bitmaps, shifted)]));
+    let e = m.tag_data(m.find(BITM, BITMAP).unwrap()).unwrap_err().to_string();
+    assert!(e.contains(BITMAP) && e.contains("no resource by that path"), "{e}");
+}
+
+/// Without a loc.map, a text tag is the first donor's inline copy of the
+/// same group and path; with none holding it, a named error.
+#[test]
+fn a_text_tag_without_loc_map_comes_from_a_donors_inline_copy() {
+    let donor = build_with_extra_tags(
+        &Opts {
+            ce: true,
+            ..Default::default()
+        },
+        vec![Spec {
+            group: b"ustr",
+            parent: None,
+            name: TEXT,
+            data: Some(vec![5u8; 0x10]),
+        }],
+    );
+    let donor = H1Map::from_bytes(&donor.file).unwrap();
+    let donors = std::sync::Arc::new(vec![TextDonor {
+        label: "h1pc/ui.map".into(),
+        map: donor,
+    }]);
+    let res = ResourceMaps::from_bytes([
+        (ResourceKind::Bitmaps, bitmaps_map().0),
+        (ResourceKind::Sounds, sounds_map().0),
+    ]);
+    let m = H1Map::from_bytes(&ce_map().file)
+        .unwrap()
+        .with_resources(res.clone().with_text_donors(donors));
+    let text = m.tags().iter().find(|t| t.name == TEXT).unwrap();
+    assert!(m.tag_data(text).unwrap().starts_with(&[5u8; 0x10]));
+    let (space, at) = m.tag_view(text).unwrap();
+    assert_eq!(space.at(at, 4).unwrap(), &[5u8; 4]);
+    let r = m.resource_report();
+    assert!(r.unresolved.is_empty(), "{r:?}");
+    assert!(r.resolved.contains(&("h1pc/ui.map (inline)".to_string(), 1)), "{r:?}");
+    assert!(r.line().ends_with("0 unresolved"), "{}", r.line());
+
+    let alone = H1Map::from_bytes(&ce_map().file).unwrap().with_resources(res);
+    let e = alone.tag_data(text).unwrap_err().to_string();
+    assert!(e.contains(TEXT) && e.contains("no inline copy has it"), "{e}");
+    let r = alone.resource_report();
+    assert_eq!(r.unresolved.len(), 1, "{r:?}");
+}
+
+#[test]
 fn a_resource_map_is_checked() {
     let (good, _) = bitmaps_map();
     assert!(ResourceMap::parse(ResourceKind::Bitmaps, good.clone()).is_ok());
@@ -281,11 +391,9 @@ fn a_pixel_range_past_the_resource_map_is_refused() {
 #[test]
 fn pc_retail_and_short_maps_stay_refused() {
     let mut v = ce_map().file;
-    put(&mut v, 4, 7);
-    assert!(matches!(
-        H1Map::from_decompressed(v),
-        Err(Error::Unsupported(_))
-    ));
+    put(&mut v, 4, PC_RETAIL_VERSION);
+    let e = H1Map::from_decompressed(v).unwrap_err();
+    assert!(matches!(&e, Error::Unsupported(m) if m.contains("retail Halo PC")), "{e}");
     let mut v = ce_map().file;
     let n = v.len();
     v.truncate(n - 1);

@@ -154,7 +154,7 @@ impl Host for Glue {
             if !current(&state) {
                 // The map's cloud layer (docs/rewrites/native-render/post/clouds.md,
                 // "The content item"), put in force at the map's first frame.
-                crate::sky_clouds_package::install(std::path::Path::new(crate::sky_clouds_package::DIR), &name);
+                crate::sky_clouds_package::install(&game_core::native_map::checkout_path(crate::sky_clouds_package::DIR), &name);
                 let models = Arc::new(Models::default());
                 let set = Arc::new(NativeSet {
                     map: name.to_string(),
@@ -444,25 +444,30 @@ impl Host for Glue {
                 .chain(layered.iter().map(|(_, planned)| planned))
                 .flat_map(|set| lit.frame_pipeline_states(&gpu, colour, depth, set))
                 .collect();
-            let admit = self.warm.lock().unwrap_or_else(|e| e.into_inner()).admit(timeline::frames(), &states);
-            let keep = match admit {
-                // A variant still compiling: no part of the view draws
-                // this frame, so the frame is held, as the objects
-                // stage's is, rather than shown without the arms.
+            // Only layer 3 (the arms and weapon) and layer 1 (the depth
+            // and accumulation it draws over) hold the view; a later
+            // layer's item still compiling is left out until it is ready.
+            let holds: Vec<bool> = names.iter().map(|n| holds_view(n.layer)).collect();
+            let admit = self.warm.lock().unwrap_or_else(|e| e.into_inner()).admit(timeline::frames(), &states, &holds);
+            let (keep, overdue) = match admit {
+                // A layer 1 or 3 variant still compiling: no part of the
+                // view draws this frame, so the frame is held, as the
+                // objects stage's is, rather than shown without the arms.
                 Admit::Hold => {
                     skipped(Skipped::PipelinesWarming);
                     return;
                 }
-                Admit::Draw(keep) => keep,
+                Admit::Draw { keep, overdue } => (keep, overdue),
             };
             for (name, state) in names.iter().zip(&states) {
                 match state {
                     PipelineState::Ready => {}
-                    PipelineState::Warming => {
+                    PipelineState::Warming if overdue => {
                         render_bridge::gap::once(format_args!(
-                            "one_frame: first-person {name}: its pipeline is still compiling after {WARM_FRAMES} held frames, so the view draws without it until it is ready"
+                            "one_frame: first-person {name}: its pipeline is still compiling after {WARM_FRAMES} frames, so the view draws without it until it is ready"
                         ));
                     }
+                    PipelineState::Warming => {}
                     PipelineState::Failed(why) => {
                         render_bridge::gap::once(format_args!("one_frame: first-person {name}: {why}"));
                     }
@@ -557,13 +562,27 @@ impl std::fmt::Display for DrawName {
     }
 }
 
+/// Whether a draw on `layer` holds the view while its variant compiles:
+/// layer 3, the arms and weapon, and layer 1, which writes the depth and
+/// accumulation layer 3 draws over. A later layer's item (an
+/// illumination, a reflection, a Halo 1 weapon's counter digits on layer
+/// 7) is left out until it is ready, as the scene's objects leave theirs
+/// (`native_objects_glue::plan::admit`): a new variant of one must not
+/// hide the arms and weapon while the level's compiles queue ahead of it.
+fn holds_view(layer: u8) -> bool {
+    matches!(layer, 1 | 3)
+}
+
 /// What the view does with its draws' pipelines this frame ([`WarmGate::admit`]).
 #[derive(Debug, PartialEq, Eq)]
 enum Admit {
-    /// Hold the frame: a variant is still compiling.
+    /// Hold the frame: a variant of a draw that holds the view
+    /// ([`holds_view`]) is still compiling.
     Hold,
-    /// Draw the draws marked `true`, each one whose pipeline is ready.
-    Draw(Vec<bool>),
+    /// Draw the draws marked `true` in `keep`, each one whose pipeline is
+    /// ready. `overdue`: a variant has been compiling for [`WARM_FRAMES`]
+    /// frames or more.
+    Draw { keep: Vec<bool>, overdue: bool },
 }
 
 /// How long the view's draws have waited on a compiling variant.
@@ -574,21 +593,25 @@ struct WarmGate {
 }
 
 impl WarmGate {
-    /// The view's decision at `frame` over its draws' `states`: held while
-    /// a variant compiles, for at most [`WARM_FRAMES`] frames in a row;
-    /// past that, and always for a failed variant, the view draws the
-    /// ready draws without the rest.
-    fn admit(&mut self, frame: u64, states: &[PipelineState]) -> Admit {
-        let ready = || states.iter().map(|s| *s == PipelineState::Ready).collect();
+    /// The view's decision at `frame` over its draws' `states`, `holds`
+    /// saying draw by draw whether it holds the view ([`holds_view`]):
+    /// held while a holding draw's variant compiles, for at most
+    /// [`WARM_FRAMES`] frames in a row; past that, and always for a failed
+    /// variant or a compiling one of a draw that does not hold, the view
+    /// draws the ready draws without the rest.
+    fn admit(&mut self, frame: u64, states: &[PipelineState], holds: &[bool]) -> Admit {
+        let keep = states.iter().map(|s| *s == PipelineState::Ready).collect();
         if !states.contains(&PipelineState::Warming) {
             self.since = None;
-            return Admit::Draw(ready());
+            return Admit::Draw { keep, overdue: false };
         }
         let since = *self.since.get_or_insert(frame);
-        if frame.saturating_sub(since) < WARM_FRAMES {
+        let overdue = frame.saturating_sub(since) >= WARM_FRAMES;
+        let holding = states.iter().zip(holds).any(|(s, &h)| h && *s == PipelineState::Warming);
+        if holding && !overdue {
             return Admit::Hold;
         }
-        Admit::Draw(ready())
+        Admit::Draw { keep, overdue }
     }
 }
 
@@ -603,27 +626,55 @@ mod warm_tests {
     use super::*;
     use PipelineState::{Failed, Ready, Warming};
 
+    fn draw(keep: Vec<bool>, overdue: bool) -> Admit {
+        Admit::Draw { keep, overdue }
+    }
+
     #[test]
     fn a_compiling_variant_holds_the_view_until_the_budget_then_draws_without_it() {
         let mut gate = WarmGate::default();
         let states = [Ready, Warming, Ready];
+        let holds = [true; 3];
         // Held from the first frame a variant compiles, to the budget.
-        assert_eq!(gate.admit(100, &states), Admit::Hold);
-        assert_eq!(gate.admit(100 + WARM_FRAMES - 1, &states), Admit::Hold);
+        assert_eq!(gate.admit(100, &states, &holds), Admit::Hold);
+        assert_eq!(gate.admit(100 + WARM_FRAMES - 1, &states, &holds), Admit::Hold);
         // Past it the ready draws draw: the arms are not hidden for good.
-        assert_eq!(gate.admit(100 + WARM_FRAMES, &states), Admit::Draw(vec![true, false, true]));
+        assert_eq!(gate.admit(100 + WARM_FRAMES, &states, &holds), draw(vec![true, false, true], true));
         // Once it compiles the whole view draws, and a later wait starts
         // its own budget.
-        assert_eq!(gate.admit(100 + WARM_FRAMES + 1, &[Ready; 3]), Admit::Draw(vec![true; 3]));
-        assert_eq!(gate.admit(5000, &states), Admit::Hold);
+        assert_eq!(gate.admit(100 + WARM_FRAMES + 1, &[Ready; 3], &holds), draw(vec![true; 3], false));
+        assert_eq!(gate.admit(5000, &states, &holds), Admit::Hold);
     }
 
     #[test]
     fn a_failed_variant_never_holds_the_view() {
         let mut gate = WarmGate::default();
         let failed = Failed("shader variant compilation failed");
-        assert_eq!(gate.admit(7, &[failed, Ready]), Admit::Draw(vec![false, true]));
-        assert_eq!(gate.admit(7, &[]), Admit::Draw(Vec::new()));
+        assert_eq!(gate.admit(7, &[failed, Ready], &[true; 2]), draw(vec![false, true], false));
+        assert_eq!(gate.admit(7, &[], &[]), draw(Vec::new(), false));
+    }
+
+    /// A Halo 1 assault rifle's counter digits are layer-7 items
+    /// (`illum_detail`, `h1convert::shad::ILLUM_DETAIL`), a variant no
+    /// other draw of the level shares. On Rat Race it compiled behind the
+    /// level's queue for about 550 frames, and the view, held for it, drew
+    /// neither the arms nor the rifle. The arms and weapon (layer 3) and
+    /// layer 1 draw at once; the digits join when ready, and only a wait
+    /// past the budget is overdue (a gap).
+    #[test]
+    fn a_later_layers_compiling_item_never_hides_the_arms_and_weapon() {
+        let mut gate = WarmGate::default();
+        let layers = [1u8, 3, 3, 7, 7];
+        let holds: Vec<bool> = layers.iter().map(|&l| holds_view(l)).collect();
+        let states = [Ready, Ready, Ready, Warming, Warming];
+        let without_digits = vec![true, true, true, false, false];
+        assert_eq!(gate.admit(100, &states, &holds), draw(without_digits.clone(), false));
+        assert_eq!(gate.admit(100 + WARM_FRAMES, &states, &holds), draw(without_digits, true));
+        assert_eq!(gate.admit(100 + WARM_FRAMES + 1, &[Ready; 5], &holds), draw(vec![true; 5], false));
+        // A layer 1 or 3 variant compiling still holds the view.
+        assert_eq!(gate.admit(900, &[Ready, Warming, Ready, Warming, Ready], &holds), Admit::Hold);
+        assert_eq!(gate.admit(901, &[Warming, Ready, Ready, Ready, Ready], &holds), Admit::Hold);
+        assert!(!holds_view(7) && !holds_view(8) && !holds_view(20));
     }
 
     #[test]

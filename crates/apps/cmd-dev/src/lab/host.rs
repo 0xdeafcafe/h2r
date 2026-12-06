@@ -2244,16 +2244,18 @@ const RELAYED: [(&str, &str); 2] = [("path", "lab_path"), ("dump", "lab_dump")];
 
 /// When a relayed call's JSON result (or its `result`) names a `path` or a
 /// scene `dump` of a file or folder inside the lab's data root, the run's
-/// scratch directory, the run's own directory or the game's scene dump
-/// directory (`agent_proto::cache_dir()/scenes`), copies it into
+/// scratch directory, the run's own directory, the game's scene dump
+/// directory (`agent_proto::cache_dir()/scenes`) or its frames directory
+/// (`agent_proto::cache_dir()/frames`, where `render.capture` writes), copies it into
 /// `runs/<id>/shots/` under its own name and adds `"lab_path"` or
 /// `"lab_dump": "shots/<name>"` to the result in `stdout`, so `h2 lab
 /// fetch` brings it. Anything else is left as the game said it.
 fn relay_shots(cfg: &HostConfig, id: &str, out: &mut Value) {
-    relay_shots_in(cfg, id, out, &agent_proto::cache_dir().join("scenes"))
+    let cache = agent_proto::cache_dir();
+    relay_shots_in(cfg, id, out, &[cache.join("scenes"), cache.join("frames")])
 }
 
-fn relay_shots_in(cfg: &HostConfig, id: &str, out: &mut Value, scenes: &Path) {
+fn relay_shots_in(cfg: &HostConfig, id: &str, out: &mut Value, game_dirs: &[PathBuf]) {
     let Some(text) = out.get("stdout").and_then(Value::as_str) else {
         return;
     };
@@ -2269,7 +2271,8 @@ fn relay_shots_in(cfg: &HostConfig, id: &str, out: &mut Value, scenes: &Path) {
         return;
     };
     let run_dir = cfg.dir("runs").join(id);
-    let allowed = [cfg.data.clone(), cfg.dir("scratch").join(id), run_dir.clone(), scenes.to_owned()];
+    let mut allowed = vec![cfg.data.clone(), cfg.dir("scratch").join(id), run_dir.clone()];
+    allowed.extend(game_dirs.iter().cloned());
     let mut changed = false;
     for (key, lab_key) in RELAYED {
         let Some(path) = target.get(key).and_then(Value::as_str).map(PathBuf::from) else {
@@ -2923,10 +2926,19 @@ mod tests {
         let dump = scenes.join("scene-12-3.json");
         fs::write(&dump, b"{}").unwrap();
         let mut out = json!({"exit": 0, "stdout": json!({"tick": 3, "dump": dump}).to_string()});
-        relay_shots_in(&cfg, "0001", &mut out, &scenes);
+        let frames = root.join("cache/frames");
+        relay_shots_in(&cfg, "0001", &mut out, &[scenes.clone(), frames.clone()]);
         let got: Value = serde_json::from_str(out["stdout"].as_str().unwrap()).unwrap();
         assert_eq!(got["lab_dump"], "shots/scene-12-3.json");
         assert_eq!(fs::read(cfg.dir("runs").join("0001/shots/scene-12-3.json")).unwrap(), b"{}");
+        // render.capture's frame, in the game's frames directory.
+        fs::create_dir_all(&frames).unwrap();
+        let frame = frames.join("capture-7-2-tick-9.png");
+        fs::write(&frame, b"png").unwrap();
+        let mut out = json!({"exit": 0, "stdout": json!({"tick": 9, "path": frame}).to_string()});
+        relay_shots_in(&cfg, "0001", &mut out, &[scenes, frames]);
+        let got: Value = serde_json::from_str(out["stdout"].as_str().unwrap()).unwrap();
+        assert_eq!(got["lab_path"], "shots/capture-7-2-tick-9.png");
         let _ = fs::remove_dir_all(&root);
     }
 

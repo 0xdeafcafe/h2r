@@ -5,7 +5,8 @@
 //   fs_march      quarter of the pixels (half width, half height): each
 //                 texel marches the view ray through the layer's slab, to
 //                 the farthest surface of its 2x2 footprint, and writes
-//                 the light scattered towards the eye (rgb) with the
+//                 the cloud's colour (its light through the exposure,
+//                 hazed with distance) times its cover (rgb) with the
 //                 transmittance left (a), and the view depth of the cloud's
 //                 front (a second target).
 //   fs_resolve    the same size: the march blended with last frame's
@@ -58,10 +59,26 @@ const STEPS: i32 = 64;
 const COARSE: f32 = 3.0;
 const MAX_STEPS: i32 = 160;
 const EMPTY_RUN: i32 = 6;
-const LIGHT_STEPS: i32 = 5;
-// The share of the extinction the sun's light march counts: light scattered
-// forward inside a cloud keeps going, so a cloud's sunlit side stays bright.
-const LIGHT_DENSITY: f32 = 0.35;
+// Samples of the sun's light march, each longer than the last, reaching
+// LIGHT_REACH of the layer's thickness.
+const LIGHT_STEPS: i32 = 6;
+const LIGHT_REACH: f32 = 0.9;
+// Octaves of the multiple-scattering approximation (Wrenninge; Hillaire,
+// "Physically based sky, atmosphere and cloud rendering in Frostbite"):
+// each octave's extinction, contribution and phase eccentricity are the
+// last's times MS_ATTEN, MS_CONTRIB and MS_ECC.
+const MS_OCTAVES: i32 = 3;
+const MS_ATTEN: f32 = 0.5;
+const MS_CONTRIB: f32 = 0.5;
+const MS_ECC: f32 = 0.5;
+// The most the powder term takes off a thin edge seen away from the sun.
+const POWDER: f32 = 0.6;
+// The exposure of the cloud's light before it is stored: `1 - e^(-k x)`.
+const EXPOSURE: f32 = 1.3;
+// The most of a far cloud the haze takes, and the share of the march's
+// reach at which it has taken 63% of that.
+const HAZE: f32 = 0.7;
+const HAZE_REACH: f32 = 0.35;
 const PI: f32 = 3.14159265;
 const FAR: f32 = 1e30;
 
@@ -82,35 +99,65 @@ fn powder(d: f32) -> f32 {
     return 1.0 - exp(-2.0 * d);
 }
 
-// The sun's light reaching a point under optical depth `d`: Beer's law
-// with a floor for multiple scattering, times a light powder term, which
-// takes at most 35% off a thin edge and only with the sun behind the eye.
-fn beer_powder(d: f32, cos_sun: f32) -> f32 {
-    let scattered = max(beer(d), 0.7 * beer(0.25 * d));
-    return scattered * mix(1.0, powder(d), 0.35 * (0.5 - 0.5 * cos_sun));
-}
-
 fn henyey_greenstein(c: f32, g: f32) -> f32 {
     let g2 = g * g;
     return (1.0 - g2) / (4.0 * PI * pow(max(1.0 + g2 - 2.0 * g * c, 1e-6), 1.5));
 }
 
 // Two lobes over the isotropic phase (1 everywhere for isotropic
-// scattering): a narrow forward one, the silver lining round a cloud in
-// front of the sun, and a broad back one that lights the sunlit side.
-fn phase(c: f32) -> f32 {
-    return 4.0 * PI * mix(henyey_greenstein(c, 0.75), henyey_greenstein(c, -0.3), 0.6);
+// scattering), their eccentricity scaled by `k` (1 for single scattering):
+// a narrow forward one, the silver lining round a cloud in front of the
+// sun, and a broad back one that lights the sunlit side.
+fn phase_k(c: f32, k: f32) -> f32 {
+    return 4.0 * PI * mix(henyey_greenstein(c, 0.8 * k), henyey_greenstein(c, -0.3 * k), 0.6);
 }
 
-// How much of the sun's light reaching a point it scatters on to the eye,
-// 0 to 1: low in a cloud's thin outer parts and at its base, so a thick
-// cumulus has a dark, flat underside and bright rounded tops (Horizon Zero
-// Dawn's depth and height probabilities). `c` is the cloud, `hn` the
-// point's height in its own cloud (0 base, 1 top).
-fn in_scatter(c: f32, hn: f32) -> f32 {
-    let depth = 0.05 + pow(max(c, 1e-4), clamp(remap(hn, 0.3, 0.85, 0.5, 2.0), 0.5, 2.0));
-    let rise = pow(clamp(remap(hn, 0.07, 0.14, 0.1, 1.0), 0.1, 1.0), 0.8);
-    return clamp(depth * rise, 0.0, 1.0);
+// The sun's light a point scatters to the eye, over the sun's, under
+// optical depth `d` towards the sun, seen at cosine `cos_sun` to it: the
+// sum of MS_OCTAVES octaves of Beer's law and the phase, each octave's
+// light going further (less extinction), dimmer, and more evenly spread.
+// Deep in a cloud the later octaves are what is left: dark, never black.
+fn sun_scatter(d: f32, cos_sun: f32) -> f32 {
+    var sum = 0.0;
+    var a = 1.0;
+    var b = 1.0;
+    var k = 1.0;
+    for (var i = 0; i < MS_OCTAVES; i++) {
+        sum += b * beer(a * d) * phase_k(cos_sun, k);
+        a *= MS_ATTEN;
+        b *= MS_CONTRIB;
+        k *= MS_ECC;
+    }
+    return sum;
+}
+
+// The powder term (Schneider, Horizon Zero Dawn): a point with little cloud
+// round it (`c` here, `d` towards the sun) has had little light scattered
+// into it, so a cloud's thin edges and the cracks between its billows are
+// darker, by at most POWDER and only as the view turns from the sun.
+fn powder_dim(c: f32, d: f32, cos_sun: f32) -> f32 {
+    return mix(1.0, powder(3.0 * c + d), POWDER * (0.5 - 0.5 * cos_sun));
+}
+
+// The sky's light at a point, over the item's `ambient`: `bottom` of it at
+// the layer's base rising to all of it at the top (`hl`, the height in the
+// layer), and a cloud's own lower parts shaded by the cloud above them
+// (`hn`, the height in its own cloud).
+fn ambient_share(hl: f32, hn: f32, bottom: f32) -> f32 {
+    return mix(bottom, 1.0, clamp(hl, 0.0, 1.0)) * mix(0.55, 1.0, clamp(hn, 0.0, 1.0));
+}
+
+// Light to the stored colour (the scene's colours are display values): an
+// exposure curve, so a sunlit top is near white, a shadowed base a dark
+// grey, and the silver lining saturates rather than clips.
+fn tone(x: vec3f) -> vec3f {
+    return 1.0 - exp(-EXPOSURE * max(x, vec3f(0.0)));
+}
+
+// The haze's share of a cloud `dist` world units away, for a march
+// reaching `reach`: aerial perspective, a far cloud takes the sky's colour.
+fn haze(dist: f32, reach: f32) -> f32 {
+    return HAZE * (1.0 - exp(-dist / max(HAZE_REACH * reach, 1.0)));
 }
 
 // The top of a cloud as a share of the layer's thickness, from its type
@@ -146,21 +193,26 @@ fn base_shape(s: vec4f) -> f32 {
 
 // The cloud at a point from its shape texel: the coverage times the
 // profile is the share of the shape kept, so the cut rises towards the top
-// and only a cloud's cores reach it (rounded tops), and where the coverage
-// is 0 there is none.
+// and only a cloud's cores reach it (rounded tops). Inside the cut the
+// cloud runs up to 1 at its cores whatever the coverage, so a cloud is a
+// solid mass, not a faint copy; a little coverage only shrinks it, and
+// where the coverage is 0 there is none.
 fn shape_cloud(s: vec4f, cover: f32, top: f32, h: f32, style: f32) -> f32 {
     let kept = cover * height_gradient(h, top, style);
-    return clamp(remap(base_shape(s), 1.0 - kept, 1.0, 0.0, 1.0), 0.0, 1.0) * kept;
+    return clamp(remap(base_shape(s), 1.0 - kept, 1.0, 0.0, 1.0), 0.0, 1.0) * smoothstep(0.0, 0.3, kept);
 }
 
-// The detail noise eroding a cloud `c` by `strength`, by the item's
-// `style`: cumulus (0) loses `strength · (1 - c)`, its edges only, wispy at
-// the base and billowy above (`hn`, the height in its own cloud); wispy (1)
-// loses `strength` across all of it, frayed into strands, thin parts first.
+// The detail noise eroding a cloud `c` by `strength`, at its edges only
+// (a core of 1 keeps its shape), by the item's `style`: cumulus (0) by the
+// detail's billows, wispy at the base and billowy above (`hn`, the height in
+// its own cloud); wispy (1) by its fibres, reaching further in (`sqrt(1 -
+// c)` rather than `1 - c`), so a solid mass frays into strands at its rim.
 fn erode(c: f32, d: vec4f, hn: f32, strength: f32, style: f32) -> f32 {
-    let f = d.r * 0.5 + d.g * 0.25 + d.b * 0.15 + d.a * 0.1;
-    let m = mix(mix(f, 1.0 - f, clamp(hn * 4.0, 0.0, 1.0)), f, style);
-    return clamp(remap(c, m * strength * mix(1.0 - c, 1.0, style), 1.0, 0.0, 1.0), 0.0, 1.0);
+    let billow = d.r * 0.625 + d.g * 0.25 + d.b * 0.125;
+    let fibre = d.a * 0.5 + d.g * 0.3 + d.b * 0.2;
+    let m = mix(mix(billow, 1.0 - billow, clamp(hn * 4.0, 0.0, 1.0)), fibre, style);
+    let reach = mix(1.0 - c, sqrt(max(1.0 - c, 0.0)), style);
+    return clamp(remap(c, m * strength * reach, 1.0, 0.0, 1.0), 0.0, 1.0);
 }
 
 // A wisp's edge made crisp: the faintest parts of an eroded cloud (under
@@ -220,18 +272,22 @@ fn cloud_at(w: vec3f, fine: bool) -> vec2f {
     return vec2f(c, hn);
 }
 
-// The optical depth from `w` towards the sun: LIGHT_STEPS coarse samples,
-// each further than the last.
+// The optical depth from `w` towards the sun, at the full extinction (the
+// multiple-scattering octaves stand in for the light that gets through):
+// LIGHT_STEPS samples of the shape alone, each longer than the last, out
+// to LIGHT_REACH of the layer's thickness, so a cloud shades its own base
+// and the far side of its billows.
 fn light_depth(w: vec3f) -> f32 {
-    let stride = (cp.layer.y - cp.layer.x) * 0.06;
+    let n = f32(LIGHT_STEPS);
+    let stride = (cp.layer.y - cp.layer.x) * LIGHT_REACH / (n * (n + 3.0) * 0.25);
     var od = 0.0;
     var at = 0.0;
     for (var i = 0; i < LIGHT_STEPS; i++) {
         let len = stride * (1.0 + f32(i) * 0.5);
         at += len;
-        od += cloud_at(w + cp.sun.xyz * (at - 0.5 * len), false).x * cp.layer.w * LIGHT_DENSITY * len;
+        od += cloud_at(w + cp.sun.xyz * (at - 0.5 * len), false).x * len;
     }
-    return od;
+    return od * cp.layer.w;
 }
 
 // The ray (unit along forward) through scene texel position `px`.
@@ -295,7 +351,6 @@ fn march(px: vec2f, stored: f32) -> Marched {
     let big = dt * COARSE;
     let step_len = dt * len;
     let cos_sun = dot(dir, cp.sun.xyz);
-    let ph = phase(cos_sun);
     var t = r.x + big * dither(dir);
     var coarse = true;
     var empty = 0;
@@ -321,13 +376,11 @@ fn march(px: vec2f, stored: f32) -> Marched {
         if c.x > 0.0 {
             empty = 0;
             let sigma = c.x * cp.layer.w;
-            // The in-scatter darkening eases towards the sun, so a thin
-            // edge in front of it keeps its silver lining.
-            let dim = mix(mix(0.75, 1.0, in_scatter(c.x, c.y)), 1.0, max(cos_sun, 0.0));
-            let sun = beer_powder(light_depth(w), cos_sun) * dim;
-            // The sky's light, darker towards a cloud's base.
-            let ambient = cp.ambient.rgb * mix(cp.ambient.w, 1.0, c.y);
-            let s = cp.sun_light.rgb * (sun * ph) + ambient;
+            let od = light_depth(w);
+            let sun = sun_scatter(od, cos_sun) * powder_dim(c.x, od, cos_sun);
+            // The sky's light, darker low in the layer and in a cloud's base.
+            let ambient = cp.ambient.rgb * ambient_share(height_of(w.z), c.y, cp.ambient.w);
+            let s = cp.sun_light.rgb * sun + ambient;
             // Never below the floor: a wisp stays see-through.
             let tr = max(exp(-sigma * step_len), cp.march.y / trans);
             // Energy-conserving: what one step scatters, as the step's
@@ -346,16 +399,22 @@ fn march(px: vec2f, stored: f32) -> Marched {
     if trans >= 1.0 {
         return nothing();
     }
-    let front_t = front / max(1.0 - trans, 1e-4);
+    let cover = 1.0 - trans;
+    let front_t = front / max(cover, 1e-4);
+    let dist = front_t * len;
+    // The cloud's own colour (the light over its cover) through the
+    // exposure, then hazed towards the sky's colour with distance.
+    let sky = tone(cp.ambient.rgb * 1.5);
+    let colour = mix(tone(light / max(cover, 1e-4)), sky, haze(dist, cp.depth.z));
     // Into the sky behind: the cloud fades over the far half of the
     // march's reach, and near the horizon, below the fade's elevation.
-    let far = 1.0 - smoothstep(0.5 * cp.depth.z, cp.depth.z, front_t * len);
+    let far = 1.0 - smoothstep(0.5 * cp.depth.z, cp.depth.z, dist);
     let fade = far * smoothstep(0.0, max(cp.sun.w, 1e-3), abs(dir.z));
-    let alpha = (1.0 - trans) * fade;
+    let alpha = cover * fade;
     if alpha <= 1e-4 {
         return nothing();
     }
-    return Marched(vec4f(light * fade, 1.0 - alpha), front_t);
+    return Marched(vec4f(colour * alpha, 1.0 - alpha), front_t);
 }
 
 @fragment

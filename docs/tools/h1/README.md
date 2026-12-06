@@ -1,6 +1,7 @@
 # Halo 1
 
-Halo 1 (Halo: Combat Evolved, Xbox, plus six Custom Edition maps) runs in the
+Halo 1 (Halo: Combat Evolved, Xbox, plus Halo PC's six levels and community
+Custom Edition maps, all in Custom Edition's format) runs in the
 Halo 2 engine. No Halo 1 engine code is ported and the Halo 1 XBE is not
 recompiled: its data is read from your own disc image, converted once into the
 tag store, and each level is built for the chosen sandbox when it loads. Where
@@ -89,6 +90,11 @@ converts Halo 1 maps too ([editor-guide.md](../../apps/studio/guide/editor-guide
 | Area | Gap | State | Page |
 |---|---|---|---|
 | Import | Xbox disc import on real data | written, not run end to end; CE import is run | [asset-store.md](asset-store.md) |
+| Import, PC | Halo PC and Yoyorast Island V2 import on real data | written, not run end to end (`pc`, borrowed resource maps, text donors) | [asset-store.md](asset-store.md) |
+| Import, PC | Ogg Vorbis sounds (41 in Halo PC's `sounds.map`; `plasma_cannon_overheat` has no Xbox twin) | decoded and stored as Xbox ADPCM; the fuel rod gun's overheat not heard in a run | [sounds.md](assets/sounds.md) |
+| Import, PC | `infinity_sign_bump`, the one PC `P8Bump` image: a PC map has no bump palette | named error | [map-format.md](assets/map-format.md#halo-pc-maps) |
+| Import, PC | three text paths no `ui.map` holds (both `pause_game_options`, `var_kill_penalty`) | named error if read | [text.md](campaign/text.md) |
+| Import, PC | retail Halo PC (cache version 7) maps | refused by name; none at hand | [map-format.md](assets/map-format.md#halo-pc-maps) |
 | Import | build time on a miss, stored `snd!`/`unic`/`sky ` read-back, package set over a built level | unmeasured or not applied | [asset-store.md](asset-store.md) |
 | Cards | every level card rendered and reviewed | not rendered on the real store | [level-cards.md](level-cards.md) |
 | Assets | a10 grey slab (sky over walls when the cryo bay forces sky 0), masked star layers | open | [sky.md](assets/sky.md) |

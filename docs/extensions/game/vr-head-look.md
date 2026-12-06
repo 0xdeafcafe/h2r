@@ -205,8 +205,18 @@ A headset plugged in while `h2 play` runs offers VR with no restart
 `ANDROID_SDK_ROOT` or `~/Library/Android/sdk`, else `/opt/homebrew/bin` or
 `/usr/local/bin` (`vr_headset::adb_path`): a game started from Finder, the
 Dock or a LaunchAgent has no shell PATH. The `adb` calls of the head-pose
-routes (`game-vr` `head_pose_adb.rs`) use the same lookup. With none found
-the watcher logs where it looked, once, and ends. Each headset that
+routes (`game-vr` `head_pose_adb.rs`) use the same lookup. The lookup runs
+every poll, so installing adb mid-run switches the watcher over. With no
+adb on a Mac the watcher reads macOS's USB registry instead
+(`/usr/sbin/ioreg -p IOUSB -l -w0`, `vr_headset::parse_ioreg`): each
+device with `"idVendor" = 10291` (0x2833, Meta) is a headset in state
+`device`, its serial the `USB Serial Number` (else `kUSBSerialNumberString`,
+else `usb-<locationID>`). Such a headset is marked `adb: false` in
+`vr.headset`'s devices; its dialog body adds "Then open h2 in the
+headset.", and its switch opens the service on every interface (as
+`vr.stream.start {"lan":true}`) with no `adb reverse` and no app launch:
+the player opens the Quest app. Off a Mac, with none found the watcher logs
+where it looked, once, and ends. Each headset that
 turns up in state `device` is an attach: plugged in, there at the first
 poll, or allowed after `unauthorized`. The `vr.on_headset` setting decides
 what it does (`vr_headset::decide`):
@@ -1600,7 +1610,8 @@ item converts to `hand_pose::measured_grip` bit for bit
 `regenerate_the_measured_items --ignored` rewrites the files). The items change
 no map.
 
-The map loader reads `content/vr` from the working directory at each load
+The map loader reads `content/vr` from the checkout `h2 play` was built from
+(`native_map::checkout_path`, so a game started from any directory finds it) at each load
 (`vr_grip_package::install`) and makes each item the stock of its weapon
 (`hand_pose::set_packaged_grips`, `hand_pose::stock_grip`), so a Studio Save is
 the stock on the next load, with no rebuild: the watcher builds nothing for

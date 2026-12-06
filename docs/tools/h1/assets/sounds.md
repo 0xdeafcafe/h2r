@@ -29,6 +29,26 @@ share samples share the span. Xbox Halo 1 has no `sounds.map`.
 in `sounds.map`; its pitch ranges, permutations and mouth data are in that file too
 ([Custom Edition](map-format.md#custom-edition)). `Sound::read` and `samples` read
 both builds; `convert_sound` and the decoders take the `H1Map` as the sample source.
+An external sound's rate, encoding and compression come from its header's copy in
+`sounds.map`: the map's own header has them zeroed. A local sound whose samples are
+an offset into its own release's `sounds.map` is a named error on a borrowed one.
+
+**PC codecs.** Compression 1 (Xbox ADPCM) and 0 (PCM) convert as stored.
+Compression 3 (Ogg Vorbis) is decoded and stored as Xbox ADPCM, the codec of every
+other converted sound:
+
+| Step | Code |
+|---|---|
+| each permutation's samples are a whole Ogg stream of its own; decode it with `lewton` | `decode::decode_ogg` |
+| the stream's channels and rate must be the sound's; a mismatch is an error, never remixed or resampled | `decode::decode_ogg` |
+| a chain's PCM is its permutations' joined | `decode::chain_pcm` |
+| the PCM is encoded with the ADPCM encoder Studio imports with, padded to whole 64-frame blocks | `audio::adpcm::encode`, `convert::convert_sound` |
+
+Ogg is lossy, so the ADPCM holds the decoded PCM, not the PC's original samples.
+In Halo PC's `sounds.map` 41 sounds are Ogg; per PC level 39 are reached, 38 of
+them announcer and Chief lines whose Xbox disc keys win, and
+`sound\sfx\weapons\weapon_anims\plasma_cannon_overheat`. Compression 2 (IMA
+ADPCM) is not met and is a named error.
 
 The mouth data reference at permutation `+0x54` holds the byte count, and its
 virtual address at `+0x60` resolves in the Xbox tag data (the resource-file offset
@@ -160,3 +180,4 @@ Both games number classes in one list that Halo 2 extended, so most keep their n
 | Shell casings | their `foot` converts; the casing particles do not reach a store build, so nothing lands | `h1objects` particles |
 | Projectile responses of one Halo 2 material | Halo 1's "metal (hollow)" and "metal (thin)" both map to `hard_metal_thin`; the first's effects play for both | `arsenal::responses_from` |
 | A store-level sound census | done by hand for the census above; no command reports it | `h2 h1 store` |
+| Halo PC's Ogg sounds | decode and convert (`an_ogg_sound_converts_to_xbox_adpcm`, synthetic stream); `plasma_cannon_overheat` not heard in a run | `decode::decode_ogg` |

@@ -1,5 +1,6 @@
 //! Halo 1 samples to 16-bit PCM, with the audio crate's Xbox ADPCM decoder
-//! (the one Halo 2's mixer uses), and PCM to WAV.
+//! (the one Halo 2's mixer uses), Halo PC's Ogg Vorbis with `lewton`, and
+//! PCM to WAV.
 
 use crate::sounds::h1::{Compression, SampleSource, Sound, samples};
 use crate::sounds::{Error, Result};
@@ -66,8 +67,37 @@ pub fn decode_bytes(compression: Compression, channels: usize, data: &[u8]) -> R
                 .map(|c| i16::from_le_bytes([c[0], c[1]]))
                 .collect())
         }
+        Compression::Ogg => Err(Error::Unsupported(
+            "Ogg Vorbis decodes per permutation, with its rate (decode_ogg)".into(),
+        )),
         c => Err(Error::Unsupported(format!("compression {c:?}"))),
     }
+}
+
+/// Decodes one Ogg Vorbis stream to interleaved 16-bit PCM: a Halo PC
+/// permutation's samples, each a whole Ogg file of its own. The stream's
+/// channel count and rate must be the sound's; a mismatch is an error,
+/// never resampled or remixed.
+pub fn decode_ogg(data: &[u8], channels: usize, rate: u32) -> Result<Vec<i16>> {
+    let vorbis = |e: lewton::VorbisError| Error::Invalid(format!("ogg vorbis: {e}"));
+    let mut r =
+        lewton::inside_ogg::OggStreamReader::new(std::io::Cursor::new(data)).map_err(vorbis)?;
+    let (ch, hz) = (usize::from(r.ident_hdr.audio_channels), r.ident_hdr.audio_sample_rate);
+    if ch != channels || hz != rate {
+        return Err(Error::Invalid(format!(
+            "ogg vorbis stream of {ch} channels at {hz} Hz in a sound of {channels} at {rate} Hz"
+        )));
+    }
+    let mut out = Vec::new();
+    while let Some(packet) = r.read_dec_packet_itl().map_err(vorbis)? {
+        out.extend_from_slice(&packet);
+    }
+    // The last page's granule position is the stream's length in frames:
+    // the decoder's last block carries the encoder's padding past it.
+    if let Some(frames) = r.get_last_absgp() {
+        out.truncate(out.len().min(frames as usize * ch));
+    }
+    Ok(out)
 }
 
 /// The encoded bytes of one playable permutation: the samples of each
@@ -86,14 +116,16 @@ pub fn chain_bytes(
     Ok(out)
 }
 
-/// Decodes one playable permutation. Every permutation in the chain must
-/// use the sound's compression.
-pub fn decode_chain(
+/// The interleaved PCM of one playable permutation. Every permutation in
+/// the chain must use the sound's compression. Ogg Vorbis decodes one
+/// permutation at a time (each is a stream of its own, [`decode_ogg`]) and
+/// joins the PCM; the other codecs decode the joined bytes.
+pub fn chain_pcm(
     sound: &Sound,
     file: &(impl SampleSource + ?Sized),
     range: usize,
     chain: &[usize],
-) -> Result<Pcm> {
+) -> Result<Vec<i16>> {
     let channels = sound.channels()?;
     let perms = &sound.pitch_ranges[range].permutations;
     if let Some(&i) = chain
@@ -105,15 +137,32 @@ pub fn decode_chain(
             perms[i].compression, sound.compression
         )));
     }
-    let samples = decode_bytes(
+    if sound.compression == Compression::Ogg {
+        let rate = sound.hz()?;
+        let mut out = Vec::new();
+        for &i in chain {
+            out.extend(decode_ogg(samples(file, &perms[i])?, channels, rate)?);
+        }
+        return Ok(out);
+    }
+    decode_bytes(
         sound.compression,
         channels,
         &chain_bytes(sound, file, range, chain)?,
-    )?;
+    )
+}
+
+/// Decodes one playable permutation ([`chain_pcm`]).
+pub fn decode_chain(
+    sound: &Sound,
+    file: &(impl SampleSource + ?Sized),
+    range: usize,
+    chain: &[usize],
+) -> Result<Pcm> {
     Ok(Pcm {
         rate: sound.hz()?,
-        channels,
-        samples,
+        channels: sound.channels()?,
+        samples: chain_pcm(sound, file, range, chain)?,
     })
 }
 

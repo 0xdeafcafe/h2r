@@ -378,6 +378,7 @@ pub(in crate::lighting) fn bake_for_game(
     bsp: u16,
     tier: recipe::Tier,
     root: &Path,
+    checkout: &Path,
     disc: Option<PathBuf>,
     device: &light_bake::wgpu::Device,
     queue: &light_bake::wgpu::Queue,
@@ -396,7 +397,7 @@ pub(in crate::lighting) fn bake_for_game(
         ltmp,
         tier: Some(tier.into()),
         root,
-        checkout: Path::new("."),
+        checkout,
     };
     Ok(bake_one(&mut cache, &mut files, &bake, device, queue)?.output)
 }

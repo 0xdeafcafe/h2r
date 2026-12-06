@@ -538,6 +538,7 @@ mod tests {
             sort: 0,
             path: path.into(),
             custom: false,
+            community: false,
         }
     }
 

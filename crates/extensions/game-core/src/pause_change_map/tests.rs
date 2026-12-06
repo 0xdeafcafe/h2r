@@ -122,6 +122,7 @@ fn kit_map() -> Map {
         sort: 1000,
         path: r"t:\$C\4d53006400020010\lockout".into(),
         custom: false,
+        community: false,
     }
 }
 
