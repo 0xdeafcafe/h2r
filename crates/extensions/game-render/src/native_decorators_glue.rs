@@ -269,7 +269,7 @@ pub fn load<R: Read + Seek>(
         looks.len(),
     );
     if why.is_empty() {
-        logging::info!(target: "native_decorators", "{summary}");
+        logging::debug!(target: "native_decorators", "{summary}");
     } else {
         logging::warn!(target: "native_decorators", "{summary}");
     }

@@ -511,7 +511,7 @@ game keeps a store of them, `<data>/game-variants`
 | `*.h2variant` | bundles the player put there |
 | `live/<id>.h2variant` | the signed-in player's Live variants |
 | `live/<id>.pending.json` | a Live variant whose script's IR is not here yet: the server's variant record, with the script's full hash |
-| `ported/<key>.h2variant` | saved variants ported at boot |
+| `ported/<key>.h2variant` | saved variants ported by `h2 ark` |
 | `scripts/<hash>.ir` | rules blobs fetched from Live, by full hash |
 
 The store keeps one entry per bundle id (`Bundle::id`, the SHA-256 of
@@ -546,7 +546,8 @@ at the next open) it is written as its bundle and the pending file goes.
   ([web-runtime.md](../../runtime/web-runtime/web-runtime.md), "The
   network"); with no data root the store is in memory and nothing is
   ported.
-- **Porting.** At boot, on a thread of its own, every saved variant under
+- **Porting.** In `h2 ark`'s "Finishing" step (`port::port_for_ark`,
+  [ark.md](../../apps/cli/ark.md#finishing)), never at launch, every saved variant under
   `UDATA\4D530064` (`variants::save::SaveStore`) not yet ported becomes
   a bundle under `ported/` (`variants::portable::port`), keyed by the
   SHA-256 of its record and
@@ -555,9 +556,10 @@ at the next open) it is written as its bundle and the pending file goes.
   options. Porting resolves the IR from the compiled-in scripts or the
   local store and reports the save name if that lookup fails. Other saves
   take their retail engine's built-in script. One line per run gives the counts ported, skipped and
-  refused, with each refusal's name and reason. The retail built-ins and
+  refused, with each refusal's name and reason. The launch opens the store
+  and reads what was ported. The retail built-ins and
   the community variants are already in the list, so they are not ported
-  at boot; `port::port_builtins` ports them on request.
+  by ark; `port::port_builtins` ports them on request.
 - **Guests** never need the script: the host runs it. A guest with the
   bundle shows its name and description from the list like any other
   built-in.

@@ -179,6 +179,7 @@ pub mod bot_accuracy;
 pub mod bot_glue;
 pub mod mode_hooks;
 pub mod bot_mark;
+pub mod ark_stamp;
 pub mod bots_nav_auto;
 pub mod clanker_card;
 pub mod clankermatch;

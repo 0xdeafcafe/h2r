@@ -217,6 +217,7 @@ impl Sheet {
             key,
             body: Body::Tree(LooseTree {
                 region: Region::Metadata,
+                format: Default::default(),
                 nodes: self.nodes,
                 raws: Vec::new(),
                 losses: Vec::new(),

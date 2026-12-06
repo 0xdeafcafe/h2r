@@ -58,6 +58,22 @@ disc census of type word against vehicle confirms it).
 | 5 | flying (fighter) | `0x37f80`, with `0x37760` and `0x37ab0` | 12 |
 | 6 | turret | none: `0x84d40` with no powered points | 8 |
 
+Stage 3d, `0x81b90` (**E**; port `sim_h1::physics::integrate`):
+
+| Step | What | Routines, cells |
+|---|---|---|
+| Velocity | `v += force / mass`, each component stored | `phys +0x08`; `0x1f0a78` |
+| Angular velocity | `w += (R^T I^-1 R) torque`, `R` the rows forward, `up x forward`, up | `0xb64a0`, `0xb5780` twice, `0xb5aa0`, `0xb5710`; `I^-1` the second inertial matrix (`phys +0x60` block, `+0x24`) |
+| Turn | forward and up turned by `w` about its axis (`fsin`, `fcos` of its length), forward normalised, up made square to it | `0x81070`: `0x11120`, `0xb6090`, `0xb5e40` |
+| Write | velocity `+0x18`, angular velocity `+0x3c` | |
+| Sweep | up to four passes; each mass point's model position (`phys +0x78`, `+0x38`) through the moved frame, a ray (`0x1721b0`, flags `0xc0a1`, the object ignored) from where `0x83970` put it | the earliest `t` wins; the hit mask goes to `+0x478` |
+| Hit | `t' = max(t - 0.0078125 / abs(n . move), 0)` (0.03125 when `n . move` is 0); a velocity into the surface loses `(1 - t')` of its normal part and the target is re-aimed; `w *= t'`; turn again from the unmoved pose | `0x1f0ff0`, `0x1f0fb0` |
+| Place | no hit: position, forward, up (`0x8eb90`, then the cluster bookkeeping `0x8c9d0`, `0x8ddf0`, `0x8e970`); a fourth pass that hits leaves the pose | |
+| Flags | `+0x04` bit 5 at rest (every point slow, three or more on the ground, none foreign, the squared lengths of `v`, `w`, `dv`, `dw` at most `0x1f0c18`, `0x1f0fec`, `0x1f0fe8`, `0x1f0fe4`); bit 1 any ground; bits 2 and 3 any water; bit 4 all water | `0x821b6` to `0x82370` |
+
+A byte at `0x2e360c` (zeroed data; read only at `0x81d19`) skips the sweep
+and places the moved pose at once (**S**: a debug global).
+
 The physics entry branches on the sign of `phys +0x00` (**E**, `0x84d40`):
 positive runs one large routine (`0x824b0`), otherwise the staged path 3a to
 3e. The port covers the staged path; the converter refuses a positive-radius
@@ -131,7 +147,7 @@ per operation.
 | Level | Entry run on the interpreter | Checks |
 |---|---|---|
 | 1 | `0x83970`, `0x81b90`, `0x81160` | the mass point kernels, one call each |
-| 2 | `0x84d40` | a body falling, resting, floating |
+| 2 | `0x84d40` | a body falling, tumbling, resting, pushed (the queued cells and the entry's force and torque arguments), driven by scripted powered inputs (`tests/h1_oracle_entry.rs`); floating needs a water answer the rig does not give (the leaf routine answers -1) |
 | 3 | `0x39450` | a driven vehicle of each type, scripted control |
 | 4 | `0x48090`, `0x4b9d0`, `0x4b170` | a biped walking, jumping, falling |
 
@@ -184,4 +200,7 @@ All **E** are read with `h2 disasm` and `h2 graph` on Halo 1's `default.xbe`
 | Turret call: `0x84d40` takes `(handle, 0, mass point state array, 0, 0)`, each state `0x130` bytes, cleared by `0x83970` | `0x39b92` | **E** |
 | Physics frame: handle, `phys` pointer (`vehi +0x8c`), mass point count at `phys +0x74` | `0x81900`, `0x83970` | **E** |
 | Placement: `0x8eb90` writes the pose, then `0x8ddf0`, `0x8e970` list the object in clusters | `0x81b90` | **E** |
+| Integrate helpers: basis, 3x3 product, transpose, matrix times vector, axis-angle matrix, rotate, normalise, turn | `0xb64a0`, `0xb5780`, `0xb5aa0`, `0xb5710`, `0xb6090`, `0xb5e40`, `0x11120`, `0x81070` | **E** |
+| Entry arguments: handle, powered inputs, mass point records, a force and a torque to add (each may be 0); the queued cells added then cleared | `0x84d40` | **E** |
+| Object against object with no other object: `0x172de0`, `0x81900`, `0x8d320` answers none, nothing written | `0x84c00` | **E** |
 | Cells: object table, tag index, game globals, scenario | `0x2fc6ac`, `0x39ce24`, `0x39be4c`, `0x39be58` | **E** |

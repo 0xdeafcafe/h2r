@@ -89,7 +89,10 @@ warning: LOCALE_FIND (0x001a02d0) is hot: hooking it leaves the direct-call fast
     );
     let installed = hooks::Installed {
         placed: vec![*plan.chains.keys().next().unwrap(), plan.entries[0].addr],
-        notes: vec!["aim-assist: off: PLAYER_CONTROL_UPDATE has no generated original".into()],
+        notes: vec![
+            "aim-assist: off: PLAYER_CONTROL_UPDATE has no generated original".into(),
+            "x: entry y dropped: Z has no generated original".into(),
+        ],
         off: vec![(
             "aim-assist",
             "PLAYER_CONTROL_UPDATE has no generated original".into(),
@@ -98,11 +101,11 @@ warning: LOCALE_FIND (0x001a02d0) is hot: hooking it leaves the direct-call fast
     assert_eq!(
         plan.startup_text(&installed, false),
         "7 features on, 1 off (aim-assist), 1 hooked points, 1 entries; H2_FEATURE_PLAN=1 lists them\n\
-         aim-assist: off: PLAYER_CONTROL_UPDATE has no generated original\n"
+         1 hooks dropped (no generated original); H2_FEATURE_PLAN=1 lists them\n"
     );
     assert_eq!(
         plan.startup_text(&installed, true),
-        format!("{}{}\n", plan.text(), installed.notes[0])
+        format!("{}{}\n{}\n", plan.text(), installed.notes[0], installed.notes[1])
     );
     // After hooks on guest points need shadows. Tick-end rows run in the driver.
     let shadows: Vec<_> = plan

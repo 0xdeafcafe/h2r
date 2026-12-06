@@ -23,7 +23,7 @@ const USAGE: &str = "usage:
           [--aspect source|4:3|16:9] [--scaling fit|integer|stretch] [--nearest] [--fullscreen]
           [--title TEXT] [--tile I/N]
           [--no-audio] [--no-gamepads] [--no-vsync] [--unpaced | --speed X] [--bindings FILE] [--status]
-          [--fps 30|60|120|uncapped] [--input-timeline FILE] [--frame-stats] [--no-watermark] [--no-mappack] [--no-halo1] [--no-halo3]
+          [--fps 30|60|120|uncapped] [--input-timeline FILE] [--frame-stats] [--no-watermark] [--no-mappack] [--no-halo1] [--no-halo3] [--no-ark-prompt] [--ark]
           [--movies DIR | --no-movies] [--film FILE]
           [--live | --live-server URL | --live-local | --offline] [--gamertag NAME] [--invite CODE]
           [--join URL] [--signin-terminal]
@@ -61,7 +61,10 @@ it off; H2_WATERMARK=full adds the player, level, world and render picture. --in
 input crate timeline (docs/platform/input/input.md) on guest time instead of live input.
 A mappack.iso next to the disc (or another .iso there with the map pack's
 layout) is installed into --data on the way in, once: a warning never stops
-the game. --no-mappack or H2_MAPPACK=0 skips it (docs/formats/content/map-pack.md).
+the game. --no-mappack or H2_MAPPACK=0 skips it (docs/formats/content/map-pack.md). On a terminal, a new
+thing in the disc folder is asked about once (`h2 ark`); --no-ark-prompt or
+H2_ARK_PROMPT=0 skips the question; --ark
+installs what is new or changed first, as `h2 ark --yes` does, without asking.
 A halo1.iso next to the disc is imported into --data's tag store on the way
 in (`h2 import halo1`: its campaign under Campaign, its multiplayer maps in the
 map list), again only when the disc or the converter changed; a warning never
@@ -664,6 +667,8 @@ pub(crate) fn run_with_theater(
     let mut no_mappack = false;
     let mut no_halo1 = false;
     let mut no_halo3 = false;
+    let mut no_ark_prompt = false;
+    let mut ark = false;
     let mut follow_status = None;
     let mut icons: Option<font::icons::IconChoice> = None;
     let mut frame_stats = timeline::phase::Config::from_env();
@@ -742,6 +747,8 @@ pub(crate) fn run_with_theater(
             "--no-mappack" => no_mappack = true,
             "--no-halo1" => no_halo1 = true,
             "--no-halo3" => no_halo3 = true,
+            "--no-ark-prompt" => no_ark_prompt = true,
+            "--ark" => ark = true,
             "--no-gamepads" => config.gamepads = false,
             "--no-vsync" => config.vsync = false,
             "--fps" => {
@@ -921,7 +928,7 @@ pub(crate) fn run_with_theater(
     // The packages' convert items (the Map Pack and Halo 1 discs beside
     // the game disc), before the level is resolved so `--level a30` finds
     // a level this converts.
-    timeline::launch::timed("package prepare", || crate::package_prepare::before_boot(&disc, &data, no_halo1, no_halo3, no_mappack));
+    timeline::launch::timed("package prepare", || crate::package_prepare::before_boot(&disc, &data, no_halo1, no_halo3, no_mappack, no_ark_prompt, ark));
     // The built-in Firefight kits build on a worker while the game boots.
     crate::firefight_kits::start(&disc, &data);
     // Before the build and the window, so a bad name stops here with the
@@ -1234,7 +1241,7 @@ fn start_session(
                 "H2_LIVE_SERVER" => " (H2_LIVE_SERVER)",
                 _ => "",
             };
-            eprintln!("live: signing in to {url}{note}");
+            logging::debug!(target: "live", "signing in to {url}{note}");
             live.server = Some(url.clone());
             start_live(live, disc).map(Some).with_context(|| {
                 format!("signing in to {url}; without a Live flag h2 play plays offline")
@@ -1287,17 +1294,19 @@ fn start_live(
         .flatten();
     let site = live_server::http::Site { web, game_art };
     let session = crate::play_live::start(live, &db, &places, site, &crate::play_live::os_user())?;
+    // A waiting account is one line: who, where, and where the code is.
     let playing = match (&session.account, &session.waiting) {
-        (Some(a), _) => format!("playing as {} ({})", a.gamertag, a.xuid),
-        (None, Some(tag)) => format!(
-            "{tag} needs a code from Account on {}/dash; the game asks for it when you sign in to Xbox Live,",
-            session.server
-        ),
-        (None, None) => "no account yet,".to_string(),
+        (Some(a), _) => format!("playing as {} ({}) on {}", a.gamertag, a.xuid, session.server),
+        (None, Some(tag)) => {
+            format!(
+                "{tag} on {} needs a code from {}/dash (the game asks when you sign in)",
+                session.server_id, session.server
+            )
+        }
+        (None, None) => format!("no account yet, on {}", session.server),
     };
     eprintln!(
-        "live: {playing} on {}{}{}",
-        session.server,
+        "live: {playing}{}{}",
         session
             .store()
             .map_or(String::new(), |s| format!(" (embedded, {s} store)")),

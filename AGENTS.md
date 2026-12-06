@@ -41,6 +41,17 @@ In both cases, record the decision in your report or commit message.
 
 Use the agent API whenever it can do the job, before anything else.
 
+## Other games (Halo 1, Halo 3, later)
+
+Code for one game other than Halo 2 goes in a new crate at
+`crates/games/<game>-<role>` (`h1-render`, `h3-convert`), plugs into the
+engine through a seam (a trait and registry in the engine crate, called
+from the app), and is listed under `[games]` in
+`scripts/crate-domains.toml`. Engine crates never name a game: no
+`h1_`/`h3_` modules, no game crate dependency, no per-game tables. Don't
+add to the existing `h1*`/`h3*` code in engine crates; it moves later.
+See [docs/dev/multi-game.md](docs/dev/multi-game.md).
+
 ## Build fast
 
 - **Game image (`h2 build`):** set `H2_OBJ_CACHE=~/Library/Caches/h2recomp/obj`

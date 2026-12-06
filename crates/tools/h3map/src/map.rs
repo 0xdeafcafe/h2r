@@ -71,7 +71,7 @@ pub struct TagEntry {
 }
 
 /// A tag datum: the salt in the high half, the index in the low half.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TagId(pub u32);
 
 impl TagId {

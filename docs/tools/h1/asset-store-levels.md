@@ -30,10 +30,15 @@ The import runs three steps per source (the table in
 [asset-store.md](asset-store.md), "Import CLI"). The level step runs only
 when no tag its Halo 1 scenario reaches errored.
 
-For a multiplayer level, the import also builds the Elite first-person arms
-at `halo1\characters\elite\fp\fp.mode`. The inputs are the level's
-converted cyborg hands and the retail Elite mesh and materials from the
-Halo 2 disc. A failed fit refuses the level with its reason.
+For a multiplayer level, the import builds the Elite first-person arms at
+`halo1\characters\elite\fp\fp.mode`. The shoulder-cut mesh and its shader
+come from the Halo 1 disc's `a10` Elite. The level's converted cyborg hands
+supply the bind pose. The import selects the donor's converted shader
+and bitmaps even for a multiplayer-only import.
+
+A later PC-only import can reuse the stored arms if the converter version
+and cyborg bind pose match and all material dependencies are present.
+Otherwise it requires the Halo 1 disc. A failed fit refuses the level.
 [Node mapping and skin](objects/models.md#first-person-graphs).
 
 ## The closure test

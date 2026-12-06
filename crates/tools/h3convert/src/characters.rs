@@ -15,7 +15,7 @@ use h1_assets::models::h1 as h1m;
 use map::FourCC;
 use map::build::Block;
 use tags::defs::{self, Defs, Record, Target, Val};
-use tags::repo::{LooseTag, TagKey};
+use tags::repo::{LooseTag, TagFormat, TagKey};
 
 use crate::objects::{
     Collision, Header, ModelRefs, Object, Out, coll_root, h3_key, hlmt_root_animated, mode_out, read_collision,
@@ -113,6 +113,45 @@ pub struct BipedSource {
     pub hud: Option<TagKey>,
 }
 
+/// Where one Halo 3 multiplayer player character's tags are, and the Halo
+/// 2 player biped its `bipd` is written over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Player {
+    pub biped: &'static str,
+    pub fp_hands: &'static str,
+    pub fp_body: &'static str,
+    /// The folder of its first-person weapon graphs.
+    pub fp_graphs: &'static str,
+    pub hud: &'static str,
+    pub halo2_template: &'static str,
+}
+
+/// The Spartan.
+pub const SPARTAN: Player = Player {
+    biped: SPARTAN_BIPED,
+    fp_hands: SPARTAN_FP_HANDS,
+    fp_body: SPARTAN_FP_BODY,
+    fp_graphs: FIRST_PERSON_GRAPHS,
+    hud: SPARTAN_HUD,
+    halo2_template: HALO2_PLAYER,
+};
+
+/// The multiplayer Elite (V: every multiplayer map on the disc holds
+/// these, scripts/h3-sandbox-inventory.py): `mp_elite`, its hands and body
+/// models, the first-person graphs under the Arbiter's (`dervish`) folder,
+/// the `elite` HUD; written over Halo 2's `elite_mp`.
+pub const ELITE: Player = Player {
+    biped: "objects\\characters\\elite\\mp_elite\\mp_elite",
+    fp_hands: "objects\\characters\\elite\\mp_elite\\fp\\fp",
+    fp_body: "objects\\characters\\elite\\mp_elite\\fp_body\\fp_body",
+    fp_graphs: ELITE_FIRST_PERSON_GRAPHS,
+    hud: "ui\\chud\\elite",
+    halo2_template: "objects\\characters\\elite\\elite_mp",
+};
+
+/// Where the Elite's first-person weapon graphs are.
+pub const ELITE_FIRST_PERSON_GRAPHS: &str = "objects\\characters\\dervish\\fp\\weapons\\";
+
 /// The Spartan converted: its tags and what its `bipd` takes.
 #[derive(Debug, Clone)]
 pub struct Spartan {
@@ -124,9 +163,10 @@ fn be32(b: &[u8], o: usize) -> u32 {
     u32::from_be_bytes(b[o..o + 4].try_into().expect("4 bytes"))
 }
 
-/// Each collision material's Halo 2 global material and index, by the
-/// Halo 3 `hlmt`'s material table (`table`: collision material, global
-/// material), or the names that have none.
+/// Each collision material's global material and its element of `halo2`
+/// (the conversion's list, `crate::materials::index`: Halo 3's own, ported,
+/// else its Halo 2 alias), by the Halo 3 `hlmt`'s material table (`table`:
+/// collision material, global material), or the names that have none.
 pub fn collision_globals(
     names: &[String],
     table: &[(String, String)],
@@ -136,9 +176,8 @@ pub fn collision_globals(
     let mut missing = Vec::new();
     for n in names {
         let global = table.iter().find(|(m, _)| m == n).map_or(n.as_str(), |(_, g)| g.as_str());
-        let to = crate::materials::halo2_name(global, halo2);
-        match to.and_then(|to| halo2.iter().position(|g| g == to).map(|i| (to, i))) {
-            Some((to, i)) => out.push((to.to_owned(), i as i16)),
+        match crate::materials::index(global, halo2) {
+            Some(i) => out.push((halo2[i as usize].clone(), i)),
             None => missing.push(format!("{n:?} ({global:?})")),
         }
     }
@@ -231,11 +270,17 @@ pub fn biped_physics(c: &Collision, h1: &h1m::Model) -> Result<(Block, String)> 
 /// names. The object's key is the `bipd`'s. A first-person graph that does
 /// not convert is a loss under its key; the rest is an error.
 pub fn convert_spartan<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2: &[String]) -> Result<Spartan> {
+    convert_player(set, prefix, halo2, &SPARTAN)
+}
+
+/// [`convert_spartan`] for any multiplayer player character `p` (the
+/// Spartan, the Elite): the same chain from its own tags.
+pub fn convert_player<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2: &[String], p: &Player) -> Result<Spartan> {
     let mut losses = Vec::new();
     let mut materials = BTreeSet::new();
     let mut tags = Vec::new();
 
-    let bipd = find(set, "bipd", SPARTAN_BIPED)?;
+    let bipd = find(set, "bipd", p.biped)?;
     let bipd_key = h3_key(&set.main, bipd, prefix)?;
     let what = bipd_key.to_string();
     let h = Header::read(&set.main.read_tag(bipd)?, &what)?;
@@ -261,7 +306,7 @@ pub fn convert_spartan<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2:
         bounding_offset: h.bounding_offset,
         nodes: m.nodes.iter().map(|n| n.name.clone()).collect(),
         markers: m.markers.iter().map(|g| g.name.clone()).collect(),
-        hud: match find(set, "chdt", SPARTAN_HUD) {
+        hud: match find(set, "chdt", p.hud) {
             Ok(id) => Some(crate::arsenal::hud_key(&set.main, id, prefix)?),
             Err(e) => {
                 losses.push((bipd_key.clone(), format!("HUD: Halo 2's player's kept: {e}")));
@@ -275,7 +320,7 @@ pub fn convert_spartan<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2:
     let col = read_collision(&mut set.main, coll)?;
     let table = hlmt_materials(set, hlmt)?;
     let globals = collision_globals(&col.materials, &table, halo2)
-        .map_err(|names| invalid(format!("{coll_key}: collision materials with no Halo 2 global material: {names}")))?;
+        .map_err(|names| invalid(format!("{coll_key}: collision materials with no global material: {names}")))?;
     if col.dropped.slip + col.dropped.plane_negated > 0 {
         losses.push((
             coll_key.clone(),
@@ -305,7 +350,7 @@ pub fn convert_spartan<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2:
     tags.push(Out { key: phmo_key, root: phmo_root, raw: Vec::new(), refs: Refs::new() });
     tags.push(graph_tag);
 
-    for path in [SPARTAN_FP_HANDS, SPARTAN_FP_BODY] {
+    for path in [p.fp_hands, p.fp_body] {
         let id = find(set, "mode", path)?;
         tags.push(model_tag(set, id, prefix, &mut losses, &mut materials)?);
     }
@@ -314,7 +359,7 @@ pub fn convert_spartan<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2:
         .main
         .tags_of_group(jmad)
         .into_iter()
-        .filter(|&id| set.main.tag_name(id).is_some_and(|n| n.starts_with(FIRST_PERSON_GRAPHS)))
+        .filter(|&id| set.main.tag_name(id).is_some_and(|n| n.starts_with(p.fp_graphs)))
         .collect();
     for id in first_person {
         let k = h3_key(&set.main, id, prefix)?;
@@ -388,6 +433,6 @@ pub fn spartan_biped(template: &LooseTag, src: &BipedSource) -> Result<(LooseTag
         tags::repo::Body::Tree(t) => t.region,
         _ => return Err(invalid(format!("{}: an alias, not a tree", template.key))),
     };
-    let tag = defs::encode(d, src.key.clone(), &r, region).map_err(|e| invalid(format!("{}: {e}", src.key)))?;
+    let tag = defs::encode_as(d, src.key.clone(), &r, region, TagFormat::Halo3).map_err(|e| invalid(format!("{}: {e}", src.key)))?;
     Ok((tag, losses))
 }

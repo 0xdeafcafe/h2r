@@ -24,6 +24,11 @@ those assets by key. The map the game opens is built on load for one
 any level of the store; no Halo 2 map is a base, so a build holds what its
 scenario and globals reach.
 
+A converted tag keeps its Halo 2 group and carries the Halo 1 format
+marker (listed as `bipd·h1`; [source-formats.md](../../formats/tags/source-formats.md)). `Store::put`
+sets its game's marker on every tag (Halo 3's store, `halo3\`, sets Halo
+3's) and refuses one marked as another game's.
+
 ## Tag paths
 
 | Halo 1 source | Key in the store |
@@ -72,6 +77,12 @@ Sources, by kind (`h1store::SourceKind`), imported in this fixed order:
 | `CustomEdition` | `ce` | any other Custom Edition map: the community's | no |
 
 A tag is stored once under its inputs hash (SHA-256 of the converter version and the converted tag; for an object's keys, of the Halo 1 tags it reads); a shader or object another map of the run converted from the same sources is not converted again ("Conversion memo"), every other tag is converted in each map that holds it; the disc wins a key it shares with a PC or CE map (the copy a disc level of the same kind gave under the latest converter, `Store::disc_copy`: a Halo PC multiplayer level reads the multiplayer maps' variant, not the main file a campaign map gave), a PC-only key (the Banshee, the fuel rod, the new levels' scenery) is added, and a key with other inputs becomes a variant file read only by its level. A level's own scenario, BSPs and lightmaps (`h1store::LEVEL_OWN`) never give way to the disc's: a BSP's key is its base map's path, shared by every level on that base (Blood Gulch, Sidewinder and the Halo PC levels all build on coagulation), so each level's is its own variant whatever the sources' kinds and order (`Store::classify`). An official source's tag is a key's main file: a key a community map stored first, met in a disc or PC map with other inputs, takes the official tag as its main file, and the community copy becomes a variant its levels name (`Store::put`), since sandbox lookups read main files only. A level's entry records its kind (`source`); the map select lists a `ce` level under Custom Maps and the official ones under Halo: CE ([map-select.md](../../extensions/game/map-select.md), "Custom Maps").
+
+The Elite first-person arms use the cyborg rig of the level being imported.
+The first fit from a new level converter version becomes the main file. The
+store archives the old main by hash. A different fit from the same
+converter gets a variant, including fits from PC and CE levels
+(`h1store::Store::put_generated_built`).
 
 A PC or CE map reads `bitmaps.map` and `sounds.map` from its own folder when it has those its tags use, else from another `--ce` folder's (Halo PC's), borrowed, its tags found there by path ([map-format.md](assets/map-format.md#custom-edition)). Its text tags come from the folder's `loc.map`, else from the inline copies in each folder's `ui.map`, then the Xbox disc's `ui.map`, by path. Per map the import prints one line counting where its references resolved, and names each that resolved nowhere once; reading one is a named error.
 
@@ -146,11 +157,13 @@ tag path of the store (`crates/tools/workspace/src/sandbox.rs`).
 |---|---|
 | `content/core/sandboxes/halo2.sandbox.yaml` | Halo 2's |
 | `content/halo1/sandboxes/halo1.sandbox.yaml` | Halo 1's (offered when the store has `halo1\` tags) |
-| `content/halo3/sandboxes/halo3.sandbox.yaml` | Halo 3's (offered when the store has `halo3\` tags and its player biped; [weapons.md](../h3/weapons.md)) |
+| `content/halo3/sandboxes/halo3.sandbox.yaml` | Halo 3's (offered when the store has `halo3\` tags and its player bipeds, the Spartan and the Elite; [weapons.md](../h3/weapons.md)) |
 
 A sandbox row names a role (`weapon.rifle.automatic`, `vehicle.warthog`) and the tag that fills it; `characters`, `aliases`, `starting` and `keep` complete the table, and `workspace::sandbox::resolve` drops rows whose tag the store lacks. The `globals` and `player.alarms` rows name the sheets that give a build Halo 1's global sounds, grenade rows, falling damage, announcer and HUD alarms ([global-sounds.md](assets/global-sounds.md)). A placed object takes the target's row for its role, is dropped on `none`, and is a build error with no row, alias or `none`. File fields, the example YAML and the resolution rules: [reference](notes/2026-12-05-asset-store-reference.md#the-sandbox-table).
 
 The `scoreboard` row names the multiplayer scoreboard HUD a build puts in the multiplayer globals ([h3/hud.md](../h3/hud.md#the-scoreboard)).
+
+The `materials` row names the global materials sheet whose elements a build appends to the globals' materials with their own values; a Halo 3 level under a sandbox without one gets each element's Halo 2 alias ([h3/geometry.md](../h3/geometry.md#global-materials)).
 
 ## Mixed sandboxes
 
@@ -162,7 +175,7 @@ A level builds under a mixed sandbox when the sandbox id is `mix:hud=A,weapons=B
 | `weapons` | roles `weapon.*` and `equipment.*`, `starting`, `player.arms`, the grenade part of `globals` |
 | `vehicles` | roles `vehicle.*` |
 | `bipeds` | `player` units, `characters`, the falling-damage and water-sound parts of `globals` |
-| `gameplay` | `health`, the model of the player's health: Halo 1's, or shields with recharging health |
+| `gameplay` | `health`, the model of the player's health: Halo 1's, or shields with recharging health; `materials`, Halo 3's ported global materials |
 | `campaign` | for a campaign level, the one sandbox of the first four axes |
 
 `workspace::level_sandbox::target_of` resolves each `native`; `Resolved::compose` builds the sandbox from the parts. An alias comes from the sandbox of the role it names, and `keep` is the union. The composed sandbox's id is the mix id with `native` resolved, so each mix is its own image id. A mix whose axes name one sandbox is that sandbox.
@@ -189,7 +202,8 @@ level that has a skeleton and no Halo 1 entry, it delegates to
 `level::assemble` and the level is the disc's bytes with no image. Every
 other case is an image `<images>/<LevelId>.{img,extents}` with a
 `<LevelId>.entry` beside it (level, sandbox, `health`, `hud`, store
-revision, starting items); a hit needs both.
+revision, starting items, and `formats`: each tag in Halo 1's or Halo 3's
+format by datum); a hit needs both.
 
 The build reads the level through `h1store::View` (Halo 1) or `TagRepo::for_map` (Halo 2), wraps it in `SandboxSource`, and builds with `build::from_source`, which fails naming missing keys and who names them. Halo 2 tags a Halo 1 level reaches come from the `shared` map (multiplayer) or `single_player_shared` (campaign).
 
@@ -253,6 +267,7 @@ and the HUD read the loaded level's record:
 |---|---|---|
 | `health::model_for_map` (`model_of`) | the entry's `health` | Halo 2's |
 | `hud::style_for_map` (`style_of`) | the entry's `hud` | Halo 2's |
+| `loaded_map::republish` into `sim_tags::formats` | the entry's `formats` | every tag Halo 2's |
 
 `H2_HEALTH_MODEL` stays the debug override
 ([health.md](../../extensions/h1-runtime/health.md), "The switch"). The
@@ -307,9 +322,12 @@ boot goes on; the next prepare tries again. `--no-halo1` (`H2_HALO1=0`, in
 | the VFS | `LevelMapBackend` over the disc and the data partition | `boot::store_status::level_serve` (`cfg.levels`) |
 
 `level_serve` reads the sandboxes from the content set's `sandbox` items
-(`workspace::sandbox::of_set`) and resolves them against the store
-(`SandboxLevels::for_set`); a store that does not open leaves the levels
-unserved and logs why. The campaign cache slots take the native limit when
+(`workspace::sandbox::of_set`) and resolves them against the store's tag
+key index (`SandboxLevels::for_set_keys`). `h2 ark` writes that index
+(`<data>/ark/store-keys.txt`, "Finishing" in
+[ark.md](../../apps/cli/ark.md#finishing)); the launch never scans the store.
+With no index, or a store that does not open, the levels are unserved and it
+says why. The campaign cache slots take the native limit when
 the store has a Halo 1 campaign level (`campaign_cache::configure`), since
 an image's size is known only once built.
 

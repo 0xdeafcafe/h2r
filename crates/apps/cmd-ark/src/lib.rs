@@ -11,10 +11,11 @@ use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+pub mod prompt;
 pub mod run;
 pub mod ui;
 
-pub use run::{Args, Event, Install, Installer, parse_args, run};
+pub use run::{Args, Event, Install, Installer, parse_args, pick, run};
 
 use xiso::{Entry, Xiso};
 

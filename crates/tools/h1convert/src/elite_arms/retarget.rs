@@ -1,122 +1,40 @@
-//! Fit the two retail Elite sections to the cyborg's first-person bind pose.
-//! Both rigs point +X down each phalanx. Their artist-authored local Y/Z axes
-//! differ by up to a quarter turn, even on fingers pointing the same way.
-//! Align the bones by direction, preserving the roll of the visible claws.
+//! Skin the Elite biped's shoulder-cut arms to the cyborg first-person rig.
+//! The biped has a rigid wrist and four already-curled digits. Their welded
+//! mesh rings supply the joints that are absent from its node palette.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use h1_assets::models::{
-    h1::{Node, Vertex},
-    mode::{quat_matrix, world_transforms},
+    h1::{self, Model, Node, Part, Vertex},
+    mode::world_transforms,
 };
-use tags::model::{RenderModelGeometry, Section};
 
 type Vec3 = [f32; 3];
-type Rotation = [[f32; 3]; 3];
-type World = (Rotation, Vec3);
+type World = ([[f32; 3]; 3], Vec3);
+type Point = [i32; 3];
 
 fn sub(a: Vec3, b: Vec3) -> Vec3 {
     std::array::from_fn(|i| a[i] - b[i])
 }
+fn add(a: Vec3, b: Vec3) -> Vec3 {
+    std::array::from_fn(|i| a[i] + b[i])
+}
+fn mul(a: Vec3, s: f32) -> Vec3 {
+    a.map(|v| v * s)
+}
 fn dot(a: Vec3, b: Vec3) -> f32 {
-    (0..3).map(|i| a[i] * b[i]).sum()
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
-fn unit(a: Vec3) -> Result<Vec3, String> {
-    let len = dot(a, a).sqrt();
-    if !(len.is_finite() && len > 1e-8) {
-        return Err("non-finite or zero-length bind vector".into());
+fn length(v: Vec3) -> f32 {
+    dot(v, v).sqrt()
+}
+fn unit(v: Vec3) -> Result<Vec3, String> {
+    let len = length(v);
+    if !len.is_finite() || len < 1e-7 {
+        return Err("invalid Elite bind axis".into());
     }
-    Ok(a.map(|x| x / len))
+    Ok(mul(v, 1. / len))
 }
-
-/// The minimum rotation taking the measured source bone to its target axis.
-fn align(a: Vec3, b: Vec3) -> Result<Rotation, String> {
-    let (a, b) = (unit(a)?, unit(b)?);
-    let q = [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-        1.0 + dot(a, b),
-    ];
-    let norm = q.iter().map(|x| x * x).sum::<f32>().sqrt();
-    if norm < 1e-5 {
-        return Err("opposite bind axes have ambiguous roll".into());
-    }
-    Ok(quat_matrix(q.map(|x| x / norm)))
-}
-
-struct Joint {
-    from: Vec3,
-    to: Vec3,
-    rotation: Rotation,
-    scale: f32,
-}
-
-impl Joint {
-    fn vector(&self, v: Vec3) -> Vec3 {
-        self.rotation.map(|row| dot(row, v))
-    }
-    fn point(&self, v: Vec3) -> Vec3 {
-        let local = self.vector(sub(v, self.from));
-        std::array::from_fn(|i| self.to[i] + local[i] * self.scale)
-    }
-}
-
-// Source segments carry a continuously varying bind deformation. Retail skin
-// weights can jump from 100% index to 100% ring across the same webbing. They
-// control animation, but applying them directly to fit differently sized
-// knuckles pulls that short edge apart before animation even starts.
-struct Segment {
-    joint: Joint,
-    axis: Vec3,
-    length2: f32,
-}
-
-struct Hand {
-    segments: Vec<Segment>,
-    radius2: f32,
-}
-
-impl Hand {
-    fn point(&self, p: Vec3) -> Vec3 {
-        let mut sum = [0.; 3];
-        let mut total = 0.;
-        for seg in &self.segments {
-            let rel = sub(p, seg.joint.from);
-            let t = (dot(rel, seg.axis) / seg.length2).clamp(0., 1.);
-            let perpendicular = std::array::from_fn(|i| rel[i] - seg.axis[i] * t);
-            let d2 = dot(perpendicular, perpendicular) + self.radius2;
-            let w = 1. / (d2 * d2 * d2.sqrt());
-            let at = seg.joint.point(p);
-            for i in 0..3 {
-                sum[i] += w * at[i];
-            }
-            total += w;
-        }
-        sum.map(|x| x / total)
-    }
-
-    /// The local derivative of the bind deformation sends tangents along
-    /// the fitted surface. The normal comes from their cross product with
-    /// the source tangent frame's handedness (including mirrored islands).
-    fn basis(&self, p: Vec3, n: Vec3, b: Vec3, t: Vec3) -> Result<[Vec3; 3], String> {
-        let derivative = |v: Vec3| {
-            let step = self.radius2.sqrt() * 0.01;
-            let lo = self.point(std::array::from_fn(|i| p[i] - step * v[i]));
-            let hi = self.point(std::array::from_fn(|i| p[i] + step * v[i]));
-            unit(sub(hi, lo))
-        };
-        let tangent = derivative(t)?;
-        let binormal = derivative(b)?;
-        let determinant = dot(cross(t, b), n);
-        if !(determinant.is_finite() && determinant.abs() > 1e-5) {
-            return Err("invalid Elite tangent frame".into());
-        }
-        let handedness = determinant.signum();
-        let normal = unit(cross(tangent, binormal))?.map(|x| x * handedness);
-        let binormal = cross(normal, tangent).map(|x| x * handedness);
-        Ok([normal, binormal, tangent])
-    }
-}
-
 fn cross(a: Vec3, b: Vec3) -> Vec3 {
     [
         a[1] * b[2] - a[2] * b[1],
@@ -124,303 +42,450 @@ fn cross(a: Vec3, b: Vec3) -> Vec3 {
         a[0] * b[1] - a[1] * b[0],
     ]
 }
-
-pub(super) struct Rig {
-    // Source node index -> target index and the hand it can deform.
-    binding: Vec<(i16, Option<usize>)>,
-    hands: [Hand; 2],
+fn axes(forward: Vec3, across: Vec3) -> Result<[Vec3; 3], String> {
+    let x = unit(forward)?;
+    let y = unit(cross(across, x))?;
+    Ok([x, y, cross(x, y)])
+}
+fn key(p: Vec3) -> Point {
+    p.map(|x| (x * 1e6).round() as i32)
 }
 
-/// Retail spellings in the 37-node cyborg first-person model. `validate`
-/// checks the entire expected name set before looking up influences.
-fn target_name(name: &str) -> String {
-    match name {
-        "base" => "frame bone24".into(),
-        "l_hand" => "frame l wriste".into(),
-        "r_hand" => "frame r wriste".into(),
-        "l_middle_low" => "frame l middlelow".into(),
-        _ => format!("frame {}", name.replace('_', " ")),
+#[derive(Clone, Copy)]
+struct Fit {
+    source: Vec3,
+    target: Vec3,
+    source_axes: [Vec3; 3],
+    target_axes: [Vec3; 3],
+    scale: f32,
+}
+impl Fit {
+    fn vector(&self, v: Vec3) -> Vec3 {
+        let local = self.source_axes.map(|axis| dot(axis, v));
+        std::array::from_fn(|i| (0..3).map(|j| self.target_axes[j][i] * local[j]).sum())
+    }
+    fn point(&self, p: Vec3) -> Vec3 {
+        add(
+            self.target,
+            mul(self.vector(sub(p, self.source)), self.scale),
+        )
     }
 }
 
-fn forward(frame: World) -> Vec3 {
-    frame.0.map(|row| row[0])
+fn node(nodes: &[Node], name: &str) -> Result<usize, String> {
+    let mut found = nodes.iter().enumerate().filter(|(_, n)| n.name == name);
+    match (found.next(), found.next()) {
+        (Some((i, _)), None) => Ok(i),
+        _ => Err(format!("expected one rig node {name:?}")),
+    }
 }
-
-/// Check the exact parent of every joint, including the unweighted middle
-/// finger. This also excludes cycles and extra/missing nodes before composing
-/// world transforms, whose shared helper otherwise accepts broken parents.
-fn validate(nodes: &[Node], cyborg: bool) -> Result<(), String> {
-    let mut skeleton = vec![("base".to_owned(), None)];
-    for side in ["l", "r"] {
-        for (joint, parent) in [
-            ("upperarm", "base"),
-            ("forearm", "upperarm"),
-            ("hand", "forearm"),
-        ] {
-            let parent = if parent == "base" {
-                parent.to_owned()
-            } else {
-                format!("{side}_{parent}")
-            };
-            skeleton.push((format!("{side}_{joint}"), Some(parent)));
+fn checked_node(nodes: &[Node], name: &str, parent: i16) -> Result<usize, String> {
+    let i = node(nodes, name)?;
+    if nodes[i].parent != parent {
+        return Err(format!("unexpected parent of {name}"));
+    }
+    Ok(i)
+}
+fn frames(nodes: &[Node]) -> Result<Vec<World>, String> {
+    for node in nodes {
+        let q2 = node.rotation.iter().map(|q| q * q).sum::<f32>();
+        if !node.translation.iter().all(|v| v.is_finite()) || !(0.999..=1.001).contains(&q2) {
+            return Err(format!("invalid bind transform for {}", node.name));
         }
-        for finger in ["thumb", "index", "middle", "ring", "pinky"] {
-            if finger == "middle" && !cyborg {
-                continue;
-            }
-            let mut parent = format!("{side}_hand");
-            for link in ["low", "mid", "tip"] {
-                let name = format!("{side}_{finger}_{link}");
-                skeleton.push((name.clone(), Some(parent)));
-                parent = name;
-            }
-        }
-    }
-    if nodes.len() != skeleton.len() {
-        return Err(format!(
-            "expected {} first-person nodes, found {}",
-            skeleton.len(),
-            nodes.len()
-        ));
-    }
-    let native_name = |n: &str| if cyborg { target_name(n) } else { n.to_owned() };
-    for (name, parent) in skeleton {
-        let name = native_name(&name);
-        let matches: Vec<_> = nodes.iter().filter(|n| n.name == name).collect();
-        let [node] = matches.as_slice() else {
-            return Err(format!("expected exactly one first-person joint {name}"));
-        };
-        let expected = parent.as_deref().map(native_name);
-        let actual = if node.parent == -1 {
-            None
-        } else {
-            let p = usize::try_from(node.parent)
+        let mut parent = node.parent;
+        let mut depth = 0;
+        while parent != -1 {
+            let ancestor = usize::try_from(parent)
                 .ok()
                 .and_then(|i| nodes.get(i))
-                .ok_or_else(|| format!("invalid parent {} for {name}", node.parent))?;
-            Some(p.name.as_str())
-        };
-        if expected.as_deref() != actual {
-            return Err(format!(
-                "wrong parent of {name}: {actual:?}, expected {expected:?}"
-            ));
-        }
-        let norm: f32 = node.rotation.iter().map(|x| x * x).sum();
-        if !node.translation.iter().all(|x| x.is_finite()) || !(0.999..=1.001).contains(&norm) {
-            return Err(format!("invalid bind transform of {name}"));
+                .ok_or_else(|| format!("invalid bind parent of {}", node.name))?;
+            depth += 1;
+            if depth >= nodes.len() {
+                return Err(format!("cyclic bind pose at {}", node.name));
+            }
+            parent = ancestor.parent;
         }
     }
-    Ok(())
+    Ok(world_transforms(
+        &nodes
+            .iter()
+            .map(|n| (n.parent, n.rotation, n.translation))
+            .collect::<Vec<_>>(),
+    ))
 }
 
-impl Rig {
-    pub(super) fn new(elite: &RenderModelGeometry, target: &[Node]) -> Result<Self, String> {
-        let source = elite
-            .nodes
-            .iter()
-            .map(|n| {
-                if n.wire.unknown_028[0] != 1.0 {
-                    return Err(format!("non-unit Elite bind scale on {:?}", n.name));
-                }
-                Ok(Node {
-                    name: n
-                        .name
-                        .clone()
-                        .ok_or_else(|| "unnamed Elite node".to_owned())?,
-                    parent: n.wire.parent_index,
-                    first_child: n.wire.first_child_index,
-                    next_sibling: n.wire.next_sibling_index,
-                    translation: n.wire.translation,
-                    rotation: n.wire.orientation,
-                    distance_from_parent: 0.,
-                })
-            })
-            .collect::<Result<Vec<_>, String>>()?;
-        validate(&source, false)?;
-        validate(target, true)?;
-        let frames = |nodes: &[Node]| {
-            world_transforms(
-                &nodes
-                    .iter()
-                    .map(|n| (n.parent, n.rotation, n.translation))
-                    .collect::<Vec<_>>(),
-            )
-        };
-        let (from, to) = (frames(&source), frames(target));
-        let index = |name: &str| {
-            source
+const DIGITS: [&str; 4] = ["thumb", "index", "ring", "pinky"];
+// Artist landmarks on the end of each closed claw, in the left wrist frame,
+// thousandths of one world unit. The right hand mirrors wrist Z. The long
+// central digits terminate in an edge; the opposing short digits in a point.
+// Positions identify these six vertices. Each ring and its center come
+// from the selected retail section on that side.
+const CLAW_ENDS: [&[[i16; 3]]; 4] = [
+    &[[92, 31, -20]],
+    &[[75, 45, -5], [75, 43, -12]],
+    &[[75, 45, 7], [76, 44, 12]],
+    &[[88, 31, 24]],
+];
+
+struct Ring {
+    points: BTreeSet<Point>,
+    center: Vec3,
+}
+
+/// Walk inward from the nail. Weld positions across UV and normal seams.
+/// This separates the bent-back nail from the finger base even where the
+/// two are close in bind space.
+fn digit_rings(part: &Part, wrist: World, side: usize) -> Result<Vec<Vec<Ring>>, String> {
+    let mut pos = BTreeMap::new();
+    let mut adjacent = BTreeMap::<Point, BTreeSet<Point>>::new();
+    for tri in h1::strip_triangles(&part.strip) {
+        let mut points = [[0; 3]; 3];
+        for (i, j) in tri.into_iter().enumerate() {
+            let p = part
+                .vertices
+                .get(j as usize)
+                .ok_or("Elite arm index out of bounds")?
+                .position;
+            if p.iter().any(|v| !v.is_finite()) {
+                return Err("invalid Elite vertex".into());
+            }
+            points[i] = key(p);
+            pos.insert(points[i], p);
+        }
+        for p in points {
+            adjacent.entry(p).or_default().extend(points);
+        }
+    }
+
+    let mut digits = Vec::new();
+    for (finger, landmarks) in CLAW_ENDS.iter().enumerate() {
+        let mut front = BTreeSet::new();
+        for mark in *landmarks {
+            let local = mark.map(|v| f32::from(v) * 0.001);
+            let local = [
+                local[0],
+                local[1],
+                local[2] * if side == 0 { 1. } else { -1. },
+            ];
+            let world = add(wrist.1, wrist.0.map(|axis| dot(axis, local)));
+            let matches: Vec<_> = pos
                 .iter()
-                .position(|n| n.name == name)
-                .ok_or_else(|| format!("missing Elite joint {name}"))
-        };
-        let binding = source
-            .iter()
-            .map(|n| {
-                let wanted = target_name(&n.name);
-                target
-                    .iter()
-                    .position(|n| n.name == wanted)
-                    .map(|i| {
-                        (
-                            i as i16,
-                            match n.name.as_bytes()[0] {
-                                b'l' => Some(0),
-                                b'r' => Some(1),
-                                _ => None,
-                            },
-                        )
-                    })
-                    .ok_or_else(|| format!("missing cyborg joint {wanted}"))
-            })
-            .collect::<Result<Vec<_>, String>>()?;
-        let hand = |side: &str| -> Result<Hand, String> {
-            let mut segments = Vec::new();
-            let mut add = |name: &str, end: &str, tip: bool| -> Result<(), String> {
-                let i = index(&format!("{side}_{name}"))?;
-                let j = index(&format!("{side}_{end}"))?;
-                let target_i = binding[i].0 as usize;
-                let a = sub(from[j].1, from[i].1);
-                let b = sub(to[binding[j].0 as usize].1, to[target_i].1);
-                let (length2, target_len2) = (dot(a, a), dot(b, b));
-                let scale = (target_len2 / length2).sqrt();
-                if !(scale.is_finite() && scale > 0.) {
-                    return Err(format!("invalid bind length at {name}"));
-                }
-                // A terminal claw continues down its own +X. It takes its
-                // length ratio from the preceding (mid -> tip) phalanx.
-                let (axis, b) = if tip {
-                    (
-                        forward(from[i]).map(|x| x * length2.sqrt()),
-                        forward(to[target_i]),
-                    )
-                } else {
-                    (a, b)
-                };
-                let rotation = align(axis, b)?;
-                segments.push(Segment {
-                    joint: Joint {
-                        from: from[i].1,
-                        to: to[target_i].1,
-                        rotation,
-                        scale,
-                    },
-                    length2: dot(axis, axis),
-                    axis,
-                });
-                Ok(())
+                .filter(|(_, p)| length(sub(**p, world)) < 0.002)
+                .collect();
+            let [candidate] = matches.as_slice() else {
+                return Err(format!(
+                    "unresolved Elite {} claw landmark {mark:?} on side {side}",
+                    DIGITS[finger]
+                ));
             };
-            add("upperarm", "forearm", false)?;
-            add("forearm", "hand", false)?;
-            for finger in ["thumb", "index", "ring", "pinky"] {
-                let (low, mid, tip) = (
-                    format!("{finger}_low"),
-                    format!("{finger}_mid"),
-                    format!("{finger}_tip"),
-                );
-                add("hand", &low, false)?;
-                add(&low, &mid, false)?;
-                add(&mid, &tip, false)?;
-                add(&tip, &mid, true)?;
+            front.insert(*candidate.0);
+        }
+        let expected: &[usize] = if landmarks.len() == 1 {
+            &[1, 3, 4]
+        } else {
+            &[2, 4, 4, 4]
+        };
+        let mut rings = Vec::new();
+        let mut seen = front.clone();
+        for &count in expected {
+            if front.len() != count {
+                return Err(format!(
+                    "Elite {} claw ring has {} points, expected {count}",
+                    DIGITS[finger],
+                    front.len()
+                ));
             }
-            // Blend over the width between the two long knuckles. This keeps
-            // the webbing smooth while each distal segment follows its claw.
-            let width = sub(
-                from[index(&format!("{side}_index_low"))?].1,
-                from[index(&format!("{side}_ring_low"))?].1,
+            let center = mul(
+                front.iter().fold([0.; 3], |sum, p| add(sum, pos[p])),
+                1. / count as f32,
             );
-            let radius2 = dot(width, width);
-            if !(radius2.is_finite() && radius2 > 1e-8) {
-                return Err(format!("invalid {side} knuckle spacing"));
+            let next = front
+                .iter()
+                .flat_map(|p| &adjacent[p])
+                .filter(|p| !seen.contains(*p))
+                .copied()
+                .collect::<BTreeSet<_>>();
+            rings.push(Ring {
+                points: front,
+                center,
+            });
+            seen.extend(&next);
+            front = next;
+        }
+        rings.reverse();
+        digits.push(rings);
+    }
+    Ok(digits)
+}
+
+#[derive(Clone, Copy)]
+struct FingerBind {
+    fit: Fit,
+    nodes: [i16; 2],
+    weights: [f32; 2],
+}
+struct Hand {
+    // upper arm, forearm, wrist in both palettes
+    source: [usize; 3],
+    target: [usize; 3],
+    limb_fit: [Fit; 3],
+    fingers: BTreeMap<Point, Vec<FingerBind>>,
+}
+
+impl Hand {
+    fn new(
+        model: &Model,
+        target: &[Node],
+        src: &[World],
+        dst: &[World],
+        part: &Part,
+        side: usize,
+    ) -> Result<Self, String> {
+        let s = ["l", "r"][side];
+        let mut source = [0; 3];
+        let mut target_ids = [0; 3];
+        let mut parent = node(&model.nodes, &format!("bip01 {s} clavicle"))? as i16;
+        let mut parent_fp = checked_node(target, "frame bone24", -1)? as i16;
+        for (i, (a, b)) in [
+            ("upperarm", "upperarm"),
+            ("forearm", "forearm"),
+            ("hand", "wriste"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            source[i] = checked_node(&model.nodes, &format!("bip01 {s} {a}"), parent)?;
+            target_ids[i] = checked_node(target, &format!("frame {s} {b}"), parent_fp)?;
+            parent = source[i] as i16;
+            parent_fp = target_ids[i] as i16;
+        }
+
+        let mut chains = [[0; 3]; 4];
+        for name in ["thumb", "index", "middle", "ring", "pinky"] {
+            let mut ids = [0; 3];
+            let mut parent = target_ids[2] as i16;
+            for (j, link) in ["low", "mid", "tip"].into_iter().enumerate() {
+                let name = if (s, name, link) == ("l", "middle", "low") {
+                    "frame l middlelow".into()
+                } else {
+                    format!("frame {s} {name} {link}")
+                };
+                ids[j] = checked_node(target, &name, parent)?;
+                parent = ids[j] as i16;
             }
-            Ok(Hand { segments, radius2 })
+            if let Some(i) = DIGITS.iter().position(|&n| n == name) {
+                chains[i] = ids;
+            }
+        }
+
+        let rings = digit_rings(part, src[source[2]], side)?;
+        let across = sub(rings[2][0].center, rings[1][0].center);
+        let fp_across = sub(dst[chains[2][0]].1, dst[chains[1][0]].1);
+        let fit = |from: Vec3, to: Vec3, a: Vec3, b: Vec3, scale: f32| -> Result<Fit, String> {
+            Ok(Fit {
+                source: from,
+                target: to,
+                source_axes: axes(a, across)?,
+                target_axes: axes(b, fp_across)?,
+                scale,
+            })
         };
-        let hands = [hand("l")?, hand("r")?];
-        Ok(Self { binding, hands })
-    }
-
-    pub(super) fn model_node(&self, source: u8) -> Result<u8, String> {
-        self.binding
-            .get(usize::from(source))
-            .map(|&(target, _)| target as u8)
-            .ok_or_else(|| format!("invalid Elite model node {source}"))
-    }
-
-    pub(super) fn bind_point(&self, side: usize, pos: Vec3) -> Result<Vec3, String> {
-        let hand = self
-            .hands
-            .get(side)
-            .ok_or_else(|| format!("invalid Elite arm section {side}"))?;
-        if !pos.iter().all(|v| v.is_finite()) {
-            return Err("non-finite Elite part centroid".into());
+        let wrist = src[source[2]].1;
+        let fp_wrist = dst[target_ids[2]].1;
+        let palm = sub(mul(add(rings[1][0].center, rings[2][0].center), 0.5), wrist);
+        let fp_palm = sub(
+            mul(add(dst[chains[1][0]].1, dst[chains[2][0]].1), 0.5),
+            fp_wrist,
+        );
+        let palm_scale = length(fp_palm) / length(palm);
+        let mut limb_fit = [fit(wrist, fp_wrist, palm, fp_palm, palm_scale)?; 3];
+        for i in 0..2 {
+            let a = sub(src[source[i + 1]].1, src[source[i]].1);
+            let b = sub(dst[target_ids[i + 1]].1, dst[target_ids[i]].1);
+            limb_fit[i] = fit(
+                src[source[i]].1,
+                dst[target_ids[i]].1,
+                a,
+                b,
+                length(b) / length(a),
+            )?;
         }
-        Ok(hand.point(pos))
-    }
 
-    pub(super) fn vertex(&self, section: &Section, i: usize) -> Result<Vertex, String> {
-        let v = &section.vertices;
-        let missing = || format!("missing Elite vertex attributes at {i}");
-        let p = *v.positions.get(i).ok_or_else(missing)?;
-        let n = *v.normals.get(i).ok_or_else(missing)?;
-        let b = *v.binormals.get(i).ok_or_else(missing)?;
-        let t = *v.tangents.get(i).ok_or_else(missing)?;
-        let uv = *v.texcoords.get(i).ok_or_else(missing)?;
-        let nodes = v.node_indices.get(i).ok_or_else(missing)?;
-        let weights = normalized(*v.node_weights.get(i).ok_or_else(missing)?)?;
-        if weights[2..] != [0., 0.] {
-            return Err(format!("vertex {i}: expected retail two-node arms skin"));
-        }
-        let mut out_nodes = [-1; 2];
-        let mut side = None;
-        for k in 0..2 {
-            if weights[k] == 0. {
-                continue;
-            }
-            let local = nodes[k];
-            let source = if section.node_map.is_empty() {
-                local
+        let mut fingers = BTreeMap::<Point, Vec<FingerBind>>::new();
+        for (finger, rings) in rings.iter().enumerate() {
+            let chain = chains[finger];
+            let [low, mid, tip] = chain.map(|j| dst[j].1);
+            let direction = dst[chain[2]].0.map(|row| row[0]);
+            let source_points = rings.iter().map(|ring| ring.center).collect::<Vec<_>>();
+            // The low ring is part of the continuous palm. Its 50/50 wrist
+            // and finger weights also determine the center in the bind fit.
+            // Pulling this whole ring to the human knuckle folds the web.
+            let low_ring = mul(add(low, limb_fit[2].point(source_points[0])), 0.5);
+            let mut radial_scale = palm_scale;
+            let dst_points = if rings.len() == 3 {
+                // Short opposing claws have only a base, a nail-base ring
+                // and an apex. Fit the original cone's aspect ratio. The
+                // tip joint sits three quarters of the way along the cone,
+                // giving it a lever without adding a full extra phalanx.
+                let first = length(sub(source_points[1], source_points[0]));
+                let cone = length(sub(source_points[2], source_points[1]));
+                let proximal = length(sub(mid, low));
+                let distal = length(sub(tip, mid));
+                radial_scale = (proximal + distal) / (first + 0.75 * cone);
+                let along = first * radial_scale;
+                let nail_base = if along <= proximal {
+                    add(low, mul(unit(sub(mid, low))?, along))
+                } else {
+                    add(mid, mul(unit(sub(tip, mid))?, along - proximal))
+                };
+                let end = add(tip, mul(direction, 0.25 * cone * radial_scale));
+                vec![low_ring, nail_base, end]
             } else {
-                *section
-                    .node_map
-                    .get(usize::from(local))
-                    .ok_or_else(|| format!("vertex {i}: invalid Elite palette index {local}"))?
+                let nail = length(sub(source_points[3], source_points[2]));
+                vec![
+                    low_ring,
+                    mid,
+                    tip,
+                    add(tip, mul(direction, nail * palm_scale)),
+                ]
             };
-            let &(target, Some(hand)) = self.binding.get(usize::from(source)).ok_or_else(|| {
-                format!("vertex {i}: invalid Elite joint or unsupported blend row {source}")
-            })?
-            else {
-                return Err(format!("vertex {i}: weighted to Elite base"));
+            let tangent = |a: &[Vec3], i: usize| -> Result<Vec3, String> {
+                if i == 0 {
+                    unit(sub(a[1], a[0]))
+                } else if i + 1 == a.len() {
+                    unit(sub(a[i], a[i - 1]))
+                } else {
+                    unit(add(unit(sub(a[i], a[i - 1]))?, unit(sub(a[i + 1], a[i]))?))
+                }
             };
-            if side.replace(hand).is_some_and(|s| s != hand) {
-                return Err(format!("vertex {i}: mixed left and right hand influences"));
+            for (i, ring) in rings.iter().enumerate() {
+                let terminal = i + 1 == rings.len();
+                let (nodes, weights) = if terminal {
+                    ([chain[2] as i16, -1], [1., 0.])
+                } else {
+                    (
+                        [
+                            if i == 0 {
+                                target_ids[2] as i16
+                            } else {
+                                chain[i - 1] as i16
+                            },
+                            chain[i] as i16,
+                        ],
+                        [0.5, 0.5],
+                    )
+                };
+                let bind = FingerBind {
+                    fit: fit(
+                        ring.center,
+                        dst_points[i],
+                        tangent(&source_points, i)?,
+                        tangent(&dst_points, i)?,
+                        radial_scale,
+                    )?,
+                    nodes,
+                    weights,
+                };
+                for &p in &ring.points {
+                    fingers.entry(p).or_default().push(bind);
+                }
             }
-            out_nodes[k] = target;
         }
-        let hand =
-            &self.hands[side.ok_or_else(|| format!("vertex {i}: no Elite skin influence"))?];
-        let [normal, binormal, tangent] = hand
-            .basis(p, n, b, t)
-            .map_err(|e| format!("vertex {i}: {e}"))?;
-        Ok(Vertex {
-            position: hand.point(p),
-            normal,
-            binormal,
-            tangent,
-            texcoord: uv,
-            nodes: out_nodes,
-            weights: [weights[0], weights[1]],
+        Ok(Self {
+            source,
+            target: target_ids,
+            limb_fit,
+            fingers,
         })
     }
 }
 
-/// Retail quantizes weights independently. The 1,376 source vertices total
-/// 254, 255 or 256 byte units. Normalize before emitting the two-node skin stream.
-fn normalized(w: [f32; 4]) -> Result<[f32; 4], String> {
-    let sum = w.iter().sum::<f32>();
-    if w.iter().any(|v| !v.is_finite() || !(0.0..=1.0).contains(v)) || sum <= 0.0 {
-        return Err("invalid Elite skin weights".into());
+pub(super) struct Rig {
+    hands: [Hand; 2],
+}
+impl Rig {
+    pub(super) fn new(model: &Model, target: &[Node], parts: [&Part; 2]) -> Result<Self, String> {
+        if target.len() != 37 {
+            return Err(format!(
+                "expected 37 first-person joints, found {}",
+                target.len()
+            ));
+        }
+        let (src, dst) = (frames(&model.nodes)?, frames(target)?);
+        let hand = |side| Hand::new(model, target, &src, &dst, parts[side], side);
+        Ok(Self {
+            hands: [hand(0)?, hand(1)?],
+        })
     }
-    Ok(w.map(|x| x / sum))
+
+    pub(super) fn vertex(&self, side: usize, v: &Vertex) -> Result<Vertex, String> {
+        let hand = self.hands.get(side).ok_or("invalid arm side")?;
+        let mut out = *v;
+        let sum = v.weights[0] + v.weights[1];
+        if !sum.is_finite() || sum <= 0. || v.weights.iter().any(|&w| w < 0.) {
+            return Err("invalid Elite arm skin weights".into());
+        }
+        let fits = if let Some(binds) = hand.fingers.get(&key(v.position)) {
+            if v.nodes
+                .iter()
+                .zip(v.weights)
+                .any(|(&n, w)| w > 0. && n != hand.source[2] as i16)
+            {
+                return Err("Elite claw geometry is not bound to its wrist".into());
+            }
+            match binds.as_slice() {
+                [b] => {
+                    out.nodes = b.nodes;
+                    out.weights = b.weights;
+                    [(b.fit, 1.), (b.fit, 0.)]
+                }
+                [a, b] if a.nodes[0] == hand.target[2] as i16 && a.nodes[0] == b.nodes[0] => {
+                    // Shared webbing on the index/ring knuckle seam.
+                    out.nodes = [a.nodes[1], b.nodes[1]];
+                    out.weights = [0.5, 0.5];
+                    [(a.fit, 0.5), (b.fit, 0.5)]
+                }
+                _ => return Err("overlapping Elite finger joints".into()),
+            }
+        } else {
+            out.weights = v.weights.map(|w| w / sum);
+            let mut fits = [(hand.limb_fit[0], 0.); 2];
+            for i in 0..2 {
+                if out.weights[i] == 0. {
+                    out.nodes[i] = -1;
+                    continue;
+                }
+                let j = hand
+                    .source
+                    .iter()
+                    .position(|&s| s as i16 == v.nodes[i])
+                    .ok_or_else(|| {
+                        format!("unexpected arm skin node {} on side {side}", v.nodes[i])
+                    })?;
+                fits[i] = (hand.limb_fit[j], out.weights[i]);
+                out.nodes[i] = hand.target[j] as i16;
+            }
+            fits
+        };
+        out.position = fits.iter().fold([0.; 3], |sum, (f, w)| {
+            add(sum, mul(f.point(v.position), *w))
+        });
+        // A zero tangent/bitangent is present at some retail UV seams.
+        // Leave that channel zero, as the ordinary biped converter does.
+        let vector = |v: Vec3| -> Result<Vec3, String> {
+            if v == [0.; 3] {
+                return Ok(v);
+            }
+            unit(
+                fits.iter()
+                    .fold([0.; 3], |sum, (f, w)| add(sum, mul(f.vector(v), *w))),
+            )
+        };
+        out.normal = vector(v.normal)?;
+        out.tangent = vector(v.tangent)?;
+        out.binormal = vector(v.binormal)?;
+        Ok(out)
+    }
 }
 
 #[cfg(test)]
@@ -428,35 +493,72 @@ mod tests {
     use super::*;
 
     #[test]
-    fn phalanx_maps_both_joints_and_preserves_a_claws_roll() {
-        let joint = Joint {
-            from: [2., 3., 1.],
-            to: [-2., 1., 0.],
-            rotation: align([1., 0., 0.], [0., 1., 0.]).unwrap(),
+    fn phalanx_fit_preserves_the_roll_of_the_claw() {
+        let fit = Fit {
+            source: [1., 2., 3.],
+            target: [0., 4., 0.],
+            source_axes: axes([0., 0., -1.], [1., 0., 0.]).unwrap(),
+            target_axes: axes([1., 0., 0.], [0., 0., 1.]).unwrap(),
             scale: 0.5,
         };
-        for (p, want) in [
-            ([2., 3., 1.], [-2., 1., 0.]),
-            ([4., 3., 1.], [-2., 2., 0.]),
-            ([2., 3., 2.], [-2., 1., 0.5]),
-        ] {
-            assert!(
-                joint
-                    .point(p)
-                    .into_iter()
-                    .zip(want)
-                    .all(|(a, b)| (a - b).abs() < 1e-6)
-            );
-        }
+        assert_eq!(fit.point([1., 2., 3.]), [0., 4., 0.]);
+        assert_eq!(fit.point([1., 2., 1.]), [1., 4., 0.]);
+        assert_eq!(fit.point([3., 2., 3.]), [0., 4., 1.]);
     }
 
     #[test]
-    fn independently_quantized_retail_weights_sum_to_one() {
-        for pair in [[126, 128], [127, 128], [128, 128], [0, 255]] {
-            let w = normalized([pair[0] as f32 / 255., pair[1] as f32 / 255., 0., 0.]).unwrap();
-            assert!((w.iter().sum::<f32>() - 1.).abs() < 1e-6);
-            assert_eq!(w[2..], [0., 0.]);
-        }
-        assert!(normalized([0.; 4]).is_err());
+    fn preserves_normalized_retail_arm_blends_and_splits_the_knuckle_seam() {
+        let fit = Fit {
+            source: [0.; 3],
+            target: [0.; 3],
+            source_axes: axes([1., 0., 0.], [0., 0., 1.]).unwrap(),
+            target_axes: axes([1., 0., 0.], [0., 0., 1.]).unwrap(),
+            scale: 1.,
+        };
+        let knuckle = [1., 1., 1.];
+        let hand = || Hand {
+            source: [13, 18, 20],
+            target: [1, 3, 5],
+            limb_fit: [fit; 3],
+            fingers: BTreeMap::from([(
+                key(knuckle),
+                [7, 10]
+                    .map(|finger| FingerBind {
+                        fit,
+                        nodes: [5, finger],
+                        weights: [0.5, 0.5],
+                    })
+                    .to_vec(),
+            )]),
+        };
+        let rig = Rig {
+            hands: [hand(), hand()],
+        };
+        let vertex = Vertex {
+            position: [0.; 3],
+            normal: [0., 0., 1.],
+            tangent: [1., 0., 0.],
+            binormal: [0., 1., 0.],
+            texcoord: [0.25, 0.5],
+            nodes: [18, 20],
+            weights: [0.4, 0.6],
+        };
+        let wrist = rig.vertex(0, &vertex).unwrap();
+        assert_eq!(wrist.nodes, [3, 5]);
+        assert_eq!(wrist.weights, [0.4, 0.6]);
+        let web = rig
+            .vertex(
+                0,
+                &Vertex {
+                    position: knuckle,
+                    nodes: [20, -1],
+                    weights: [1., 0.],
+                    ..vertex
+                },
+            )
+            .unwrap();
+        assert_eq!(web.nodes, [7, 10]);
+        assert_eq!(web.weights, [0.5, 0.5]);
+        assert_eq!(web.texcoord, vertex.texcoord);
     }
 }

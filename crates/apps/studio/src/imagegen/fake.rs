@@ -4,7 +4,7 @@
 //! The picture is a disc on a transparent ground, its colour from a hash
 //! of the prompt, so the same prompt always makes the same picture. It
 //! records every request. [`FakeSource::failing`] answers with an error
-//! instead, and [`FakeSource::gated`] holds each generation until the test
+//! instead, [`FakeSource::failing_after`] after its first few pictures, and [`FakeSource::gated`] holds each generation until the test
 //! lets it go, so a test sees a job running.
 
 use std::sync::{Arc, Mutex, mpsc};
@@ -19,6 +19,8 @@ pub struct FakeSource {
     /// Every request, oldest first.
     pub requests: Arc<Mutex<Vec<GenRequest>>>,
     fail: Option<GenError>,
+    /// Makes this many pictures, then fails with the error.
+    fail_after: Option<(usize, GenError)>,
     gate: Option<Mutex<mpsc::Receiver<()>>>,
 }
 
@@ -31,6 +33,15 @@ impl FakeSource {
     pub fn failing(e: GenError) -> Self {
         FakeSource {
             fail: Some(e),
+            ..FakeSource::default()
+        }
+    }
+
+    /// A source that makes `ok` pictures, then fails every later
+    /// generation with `e` (a quota used up part way through a set).
+    pub fn failing_after(ok: usize, e: GenError) -> Self {
+        FakeSource {
+            fail_after: Some((ok, e)),
             ..FakeSource::default()
         }
     }
@@ -77,14 +88,20 @@ impl ImageSource for FakeSource {
     }
 
     fn generate(&self, req: &GenRequest) -> Result<Generated, GenError> {
-        self.requests
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(req.clone());
+        let made = {
+            let mut requests = self.requests.lock().unwrap_or_else(|e| e.into_inner());
+            requests.push(req.clone());
+            requests.len()
+        };
         if let Some(gate) = &self.gate {
             let _ = gate.lock().unwrap_or_else(|e| e.into_inner()).recv();
         }
         if let Some(e) = &self.fail {
+            return Err(e.clone());
+        }
+        if let Some((ok, e)) = &self.fail_after
+            && made > *ok
+        {
             return Err(e.clone());
         }
         for r in &req.references {

@@ -27,9 +27,10 @@
 //! ([`Bases`]) with the fields above written over it. Anything the
 //! conversion does not write is in [`Report::unmapped`], named with the
 //! Halo 3 tag it came from: a placement left out (a respawn zone, a
-//! Juggernaut or VIP goal, an object that did not convert, a
-//! decal ([`DECALS_LEFT_OUT`]), an item whose role Halo 2 lacks) and a
-//! field a written placement loses (a device's groups).
+//! Juggernaut or VIP goal, an object that did not convert, an item whose
+//! role Halo 2 lacks) and a field a written placement loses (a device's
+//! groups). The decals are not the scenario's to write: the structure
+//! step projects them into each BSP ([`crate::decals`]).
 
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
@@ -483,9 +484,6 @@ pub mod placement {
     pub const POSITION_GROUP: usize = 0x36;
 }
 
-/// Why a Halo 3 decal is not placed.
-pub const DECALS_LEFT_OUT: &str = "a decal (decs, drawn with an rmd material): Halo 2's scenario decals name a deca with its own bitmap and blend, and the rmd decal family is slice 11; not placed";
-
 /// One object block in the making: its palette (the converted objects'
 /// stand-in datums) and placements.
 #[derive(Default)]
@@ -661,9 +659,12 @@ pub struct Level<'a> {
     pub key: TagKey,
     /// The structure BSPs, in the scenario's order.
     pub bsps: &'a [BspRef],
-    /// The level's authored fog: atmosphere element 0, which every cluster
-    /// names.
-    pub fog: Fog,
+    /// The level's authored Halo 2 fog: atmosphere element 0, which every
+    /// cluster names ([`crate::structure::Converted::fogged`]); `None`
+    /// writes no atmosphere block, and the level's surfaces draw under
+    /// Halo 3's own atmosphere (docs/tools/h3/scenario.md, "Fog and the
+    /// structure").
+    pub fog: Option<Fog>,
     pub bases: &'a Bases,
     /// The Halo 2 collection of an item: the sandbox rows' Halo 2 tag, then
     /// the retail collection holding it alone.
@@ -1331,12 +1332,6 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
             Err(why) => misses.add(o.key(prefix), format!("the sky: {why}"), true),
         }
     }
-    for (decal, n) in &src.decals {
-        let key = decal.as_ref().map_or_else(|| none_key("decal_palette"), |o| o.key(prefix));
-        for _ in 0..*n {
-            misses.add(key.clone(), DECALS_LEFT_OUT, true);
-        }
-    }
 
     let mut root = fresh_root();
     root.put_u16(SCENARIO_TYPE, 1);
@@ -1426,9 +1421,12 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
     put_block(&mut root, BSP_POINTS, BSP_POINT, points);
 
     let stem = src.path.rsplit('\\').next().unwrap_or(&src.path).to_ascii_lowercase();
-    let mut fog = Block::new(h1_assets::sky::atmosphere::element(&level.fog));
-    fog.string_id(h1_assets::sky::atmosphere::layout::NAME as u32, &format!("{stem}_authored_fog"));
-    put_block(&mut root, ATMOSPHERE, h1_assets::sky::atmosphere::LEN, vec![fog]);
+    let fog = level.fog.as_ref().map(|f| {
+        let mut fog = Block::new(h1_assets::sky::atmosphere::element(f));
+        fog.string_id(h1_assets::sky::atmosphere::layout::NAME as u32, &format!("{stem}_authored_fog"));
+        fog
+    });
+    put_block(&mut root, ATMOSPHERE, h1_assets::sky::atmosphere::LEN, fog.into_iter().collect());
 
     report.unmapped = misses.into_vec();
     Ok(Converted {

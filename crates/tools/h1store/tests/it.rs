@@ -22,8 +22,23 @@ fn g(s: &[u8; 4]) -> FourCC {
     FourCC(*s)
 }
 
-/// A tag whose one element holds `marker` and names `refs`.
+/// A tag whose one element holds `marker` and names `refs`, marked with
+/// the format of the game whose prefix its key has (Halo 1's for any
+/// other), as the store keeps it.
 fn tag(k: &TagKey, marker: u8, refs: &[&TagKey]) -> LooseTag {
+    let mut t = unmarked(k, marker, refs);
+    if let Body::Tree(tree) = &mut t.body {
+        tree.format = if k.path.starts_with("halo3\\") {
+            tags::repo::TagFormat::Halo3
+        } else {
+            tags::repo::TagFormat::Halo1
+        };
+    }
+    t
+}
+
+/// [`tag`] as a converter that sets no marker leaves it: Halo 2's.
+fn unmarked(k: &TagKey, marker: u8, refs: &[&TagKey]) -> LooseTag {
     let mut bytes = vec![0u8; 4 * refs.len() + 4];
     let last = bytes.len() - 1;
     bytes[last] = marker;
@@ -900,6 +915,41 @@ fn a_halo3_store_is_apart_from_the_halo1_one_in_the_same_root() {
     assert!(d.path().join("halo1").join("index").is_file());
     assert!(d.path().join("halo3").join("index").is_file());
     assert!(LevelEntry::list_in(Game::Halo3, d.path()).is_empty());
+}
+
+/// Each game's store marks what it holds with the game's format: a tag a
+/// converter left as Halo 2's takes it at `put`, one marked as the game's
+/// is kept, and one marked as another game's is refused by name.
+#[test]
+fn a_stored_tag_carries_its_games_format_marker() {
+    use h1store::key::Game;
+    use tags::repo::{TagFormat, TagSource};
+    let d = tempfile::tempdir().unwrap();
+    assert_eq!((Game::Halo1.format(), Game::Halo3.format()), (TagFormat::Halo1, TagFormat::Halo3));
+    let a = TagKey::new(g(b"bipd"), "halo1\\a");
+    let b = TagKey::new(g(b"bipd"), "halo3\\b");
+    let mut s1 = Store::open(d.path()).unwrap();
+    assert_eq!(unmarked(&a, 1, &[]).format(), TagFormat::Halo2);
+    s1.put(&src(SourceKind::Disc, "a10"), 1, &unmarked(&a, 1, &[]), h(1)).unwrap();
+    assert_eq!(s1.repo().read(&a).unwrap(), Some(tag(&a, 1, &[])), "stamped Halo 1's");
+    assert_eq!(s1.repo().read(&a).unwrap().unwrap().format(), TagFormat::Halo1);
+    assert_eq!(s1.repo().format_of(&a).unwrap(), Some(TagFormat::Halo1));
+    assert_eq!(s1.repo().group_label(&a), "bipd\u{b7}h1");
+    s1.commit().unwrap();
+    let mut s3 = Store::open_game(Game::Halo3, d.path()).unwrap();
+    let marked = tag(&b, 1, &[]);
+    assert_eq!(marked.format(), TagFormat::Halo3);
+    s3.put(&src(SourceKind::Disc, "guardian"), 1, &marked, h(2)).unwrap();
+    assert_eq!(s3.repo().read(&b).unwrap(), Some(marked.clone()));
+    assert_eq!(s3.repo().group_label(&b), "bipd\u{b7}h3");
+    let c = TagKey::new(g(b"bipd"), "halo3\\c");
+    let mut wrong = unmarked(&c, 1, &[]);
+    if let Body::Tree(t) = &mut wrong.body {
+        t.format = TagFormat::Halo1;
+    }
+    let e = s3.put(&src(SourceKind::Disc, "guardian"), 1, &wrong, h(3)).unwrap_err();
+    assert!(matches!(e, Error::Format { format: TagFormat::Halo1, game: Game::Halo3, .. }), "{e}");
+    assert_eq!(s3.repo().format_of(&c).unwrap(), None, "nothing was written");
 }
 
 #[test]

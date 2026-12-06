@@ -380,8 +380,9 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
             .collect();
         data.water = water_planes(world, &data.part_set, &water);
         if !data.programs.is_empty() || !refused.is_empty() {
-            eprintln!(
-                "native-layers: layer {layer}: {} materials translate, {} parts native; on the D3D path: {refused:?}",
+            logging::debug!(
+                target: "native_layers",
+                "layer {layer}: {} materials translate, {} parts native; on the D3D path: {refused:?}",
                 data.programs.len(),
                 data.parts.len()
             );

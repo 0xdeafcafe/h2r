@@ -29,6 +29,8 @@ guest-layout = { path = "../../hooking/guest-layout", optional = true }
 # The node-matrix composition `0x142a60` (`sim_anim::skeleton::compose`),
 # which the level's object keys (`0x1ef070`) run through `0x0ba160`.
 sim-anim = { workspace = true, optional = true }
+# Named gaps (`logging::gap!`) for callbacks with no port.
+logging = { workspace = true, optional = true }
 
 [features]
 # `synth`: synthetic collision BSPs laid out in guest form and random MOPP
@@ -36,7 +38,7 @@ sim-anim = { workspace = true, optional = true }
 synth = []
 # `runtime-glue`: the ABI bodies the hooks install, over `runtime`'s guest
 # bus. The kernels build without it.
-runtime-glue = ["dep:runtime", "dep:sim-havok", "dep:simd", "dep:guest-layout", "dep:sim-anim", "guest-layout/runtime-glue"]
+runtime-glue = ["dep:runtime", "dep:sim-havok", "dep:simd", "dep:guest-layout", "dep:sim-anim", "dep:logging", "guest-layout/runtime-glue"]
 # `differential`: the exact-exit arms the engine differential tests drive.
 differential = ["runtime-glue"]
 

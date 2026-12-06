@@ -23,7 +23,11 @@ const FILES: &[(&str, &str)] = &[
     ("rmsh", include_str!("defs/rmsh.txt")),
     ("rmtr", include_str!("defs/rmtr.txt")),
     ("rmd_", include_str!("defs/rmd_.txt")),
+    ("decs", include_str!("defs/decs.txt")),
     ("rmhg", include_str!("defs/rmhg.txt")),
+    ("rmfl", include_str!("defs/rmfl.txt")),
+    ("rmcs", include_str!("defs/rmcs.txt")),
+    ("rmw_", include_str!("defs/rmw_.txt")),
     ("rmt2", include_str!("defs/rmt2.txt")),
     ("rmdf", include_str!("defs/rmdf.txt")),
     ("rmop", include_str!("defs/rmop.txt")),
@@ -47,6 +51,8 @@ const FILES: &[(&str, &str)] = &[
     ("proj", include_str!("defs/proj.txt")),
     ("jpt!", include_str!("defs/jpt!.txt")),
     ("vehi", include_str!("defs/vehi.txt")),
+    ("effe", include_str!("defs/effe.txt")),
+    ("matg", include_str!("defs/matg.txt")),
 ];
 
 /// Bytes of a block field in a struct: count, address, one more word.

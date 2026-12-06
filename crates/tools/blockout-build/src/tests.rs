@@ -294,6 +294,7 @@ impl TagSource for Fake {
             key: key.clone(),
             body: Body::Tree(Tree {
                 region: Region::Metadata,
+                format: Default::default(),
                 nodes: vec![Node {
                     bytes: bytes.clone(),
                     count: 1,
@@ -458,4 +459,19 @@ fn texture_coordinates_are_the_world_position_so_touching_brushes_have_no_seam()
     // z 1.28, the other at z 1.92): the same x and y read the same texel.
     assert!(on_the_join.len() >= 2, "a corner of each top on the join: {on_the_join:?}");
     assert!(on_the_join.windows(2).all(|w| w[0].1 == w[1].1), "{on_the_join:?}");
+}
+
+#[test]
+fn every_drawn_face_names_its_brush_and_role_and_a_cut_cap_is_the_cutters() {
+    let d = yard();
+    let built = build(&d, &Starter::builtin().unwrap()).expect("the yard builds");
+    assert_eq!(built.owners.len(), built.brushed.mesh.faces.len());
+    let hole = d.brushes.iter().position(|b| b.id == "hole").unwrap();
+    for (f, o) in built.brushed.mesh.faces.iter().zip(&built.owners) {
+        assert_eq!(o.role, crate::doc::role_name(f.normal), "{}", d.brushes[o.brush].id);
+        assert_ne!(d.brushes[o.brush].form, Form::Piece);
+    }
+    // The hole's sides inside the block are faces the cut made: the cutter's.
+    let caps = built.owners.iter().filter(|o| o.brush == hole).count();
+    assert!(caps >= 4, "a cut's caps take the cutter's brush: {caps}");
 }

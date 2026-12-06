@@ -88,6 +88,10 @@ pub struct Ready {
     /// list keys with the structure's (`native_layers_glue/frame.rs`;
     /// docs/tools/h3/materials.md, "Blend modes").
     pub(super) h3_transparents: Vec<(Owner, u8)>,
+    /// The BSP's Halo 3 water, when it has any: its mirror planes
+    /// (docs/rewrites/native-render/water.md, "Drawing"), drawn by
+    /// `native_layers_glue::h3::H3WaterStage`.
+    pub(super) h3_water: Option<Vec<native_render::world::WaterPlane>>,
     /// The structure BSP tag this world was loaded from: what a live
     /// edit's `Section` names.
     bsp_tag: Option<TagId>,
@@ -1551,6 +1555,16 @@ fn load_ready(
     let retire = crate::native_map::retire_queue()?;
     let (mut map, files) = crate::native_map::open(&key.map)?;
     let bsps = load::scenario_bsps(&mut map)?;
+    // A Halo 3 level's fog: Halo 2's where its content authored one (the
+    // scenario's atmosphere block), else Halo 3's own (docs/tools/h3/scenario.md,
+    // "Fog and the structure").
+    let h3_fog = match load::scenario_atmospheres(&mut map) {
+        Ok(n) => native_render::h3::world::LevelFog::of_scenario(n),
+        Err(e) => {
+            logging::warn!(target: "native_world", "{}: the scenario's atmosphere block does not read ({e}): halo 3 materials take halo 2's fog", key.map);
+            native_render::h3::world::LevelFog::Halo2
+        }
+    };
     let addresses: Vec<Option<u32>> = bsps
         .iter()
         .map(|(id, _)| map.tag(*id).ok().and_then(|t| t.location).map(|l| l.address))
@@ -1774,10 +1788,18 @@ fn load_ready(
             } else {
                 let probes = native_render::h3::probe::Probes::new(&world, &h3_looks, h3_bundle.as_deref());
                 logging::info!(target: "native_world", "{} BSP {}: halo 3 object probes over {} triangles", key.map, key.index, probes.triangles());
-                native_render::h3::objects::install_level(h3_pack.clone(), h3_bundle.clone(), probes);
+                native_render::h3::objects::install_level(h3_pack.clone(), h3_bundle.clone(), probes, h3_fog);
+                logging::info!(target: "native_world", "{} BSP {}: halo 3 surfaces under {}", key.map, key.index, match h3_fog {
+                    native_render::h3::world::LevelFog::Halo2 => "halo 2's authored fog",
+                    native_render::h3::world::LevelFog::Halo3 => "their materials' halo 3 atmosphere",
+                });
             }
         }
-        set.install_h3(&device, &queue, &world, h3_looks, &mut |k| h3_pack.as_deref().and_then(|p| native_render::h3::world::pack_image(p, k)), h3_bundle.as_deref());
+        set.install_h3(&device, &queue, &world, h3_looks, &mut |k| h3_pack.as_deref().and_then(|p| native_render::h3::world::pack_image(p, k)), h3_bundle.as_deref(), h3_fog);
+        if let Some(water) = halo3_water(key, checksum) {
+            let maps = h3_pack.clone().or_else(|| halo3_textures(key, checksum).map(Arc::new));
+            set.install_h3_water(&device, &queue, &water, maps.as_deref(), h3_bundle.as_deref());
+        }
         if relight_requested {
             let header = map.header();
             let loaded = crate::relight::load(&header.name, key.index, checksum, header.checksum, &lightmaps)
@@ -1842,13 +1864,14 @@ fn load_ready(
             if covered < declared || failed_sections != 0 || !rejections.is_empty() {
                 logging::warn!(target: "native_world", "{summary}");
             } else {
-                logging::info!(target: "native_world", "{summary}");
+                logging::debug!(target: "native_world", "{summary}");
             }
         }
         let mut gpu = GpuWorld::with_programs(&device, &queue, world, set);
         gpu.attach_sun(&device, &queue, &sun_cutouts);
         gpu
     };
+    let h3_water = gpu.h3_water_planes();
     let send = |stage| {
         if !key.current() { return false; }
         // Flush writes on the producing queue before the first admitted draw.
@@ -1864,6 +1887,7 @@ fn load_ready(
         retire: Some(retire),
         part_bounds,
         h3_transparents,
+        h3_water,
         bsp_tag: Some(bsp_tag),
         gpu: Mutex::new(Some(gpu)),
         section_parts,
@@ -2034,7 +2058,7 @@ fn log_coverage<R: std::io::Read + std::io::Seek>(
     }
     let count = |ms: &[u16]| ms.iter().map(|m| parts.get(m).copied().unwrap_or(0)).sum::<usize>();
     let materials = world.materials();
-    logging::info!(
+    logging::debug!(
         target: "native_world", "{} of {} materials draw natively with their own programs ({} of {} parts); {} stay on the guest for {} reasons",
         native.len(),
         materials.len(),
@@ -2051,7 +2075,7 @@ fn log_coverage<R: std::io::Read + std::io::Seek>(
             .and_then(|&m| shaders.get(usize::from(m)))
             .and_then(|&s| map.tag(s).ok().and_then(|t| t.name.clone()))
             .unwrap_or_default();
-        logging::info!(target: "native_world", "the guest keeps {} materials ({n} parts): {why}; e.g. {example}", ms.len());
+        logging::debug!(target: "native_world", "the guest keeps {} materials ({n} parts): {why}; e.g. {example}", ms.len());
     }
 }
 
@@ -2236,6 +2260,37 @@ fn halo3_textures(key: &BspKey, checksum: u32) -> Option<content::texture_pack::
         }
     }
     logging::info!(target: "native_world", "{} BSP {}: no halo 3 texture pack for structure {checksum:#010x} under {}; halo 3 materials draw their default maps", key.map, key.index, root.display());
+    None
+}
+
+/// The water pack of the BSP whose structure checksum is `checksum`: the
+/// first `<data>/materials/*-bsp<index>/water.h2wp` that names it, as the
+/// import writes them (docs/rewrites/native-render/water.md, "The water
+/// pack"). `None` when there is none (a BSP with no water); one that
+/// does not read is logged.
+fn halo3_water(key: &BspKey, checksum: u32) -> Option<content::water_pack::Pack> {
+    use content::water_pack::{FILE, Pack};
+    let root = crate::native_map::data_root()?.join(content::texture_pack::DIRECTORY);
+    let suffix = format!("-bsp{}", key.index);
+    let mut found: Vec<std::path::PathBuf> = std::fs::read_dir(&root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|d| d.file_name().to_string_lossy().ends_with(&suffix))
+        .map(|d| d.path().join(FILE))
+        .filter(|p| p.is_file())
+        .collect();
+    found.sort();
+    for path in found {
+        match Pack::read(&path) {
+            Ok(p) if p.structure_checksum == checksum => {
+                logging::info!(target: "native_world", "{} BSP {}: water from {} ({} looks, {} surfaces)", key.map, key.index, path.display(), p.looks.len(), p.surfaces.len());
+                return Some(p);
+            }
+            Ok(_) => {}
+            Err(e) => logging::info!(target: "native_world", "{}: {e}", path.display()),
+        }
+    }
     None
 }
 

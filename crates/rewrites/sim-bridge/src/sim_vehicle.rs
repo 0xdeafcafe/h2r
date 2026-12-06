@@ -34,6 +34,7 @@ use sim_objects::vehicle_effects;
 use sim_objects::vehicle_follow::{self, FollowHost};
 use sim_objects::vehicle_gather;
 use sim_objects::vehicle_physics;
+use sim_objects::vehicle_physics::h3_extension;
 use sim_objects::vehicle_steer;
 use sim_objects::x80::{f32_from_f80, f80_from_f64};
 use sim_objects::{ObjectCore, ObjectRecord, h1};
@@ -591,6 +592,40 @@ impl VehicleHost for VehicleCalls {
         let first = VecRef { addr: self.s(VECTOR), v: *vector };
         let threshold = self.f32_at(K_WAKE);
         vehicle_leaves::impulse(self, body, object, Some(first), None, threshold).await;
+    }
+
+    async fn h3_extension(&mut self, body: &mut ObjectRecord, object: u32, def: &Definition) {
+        // Only a Halo 3 definition (the loaded map's format table) has the
+        // extension; past a retail root lies whatever follows it.
+        let format = sim_tags::formats::of(body.field(ObjectCore::DEFINITION).raw());
+        let cx = &self.cx;
+        let word = |at: u32| cx.read(|m| m.u32(def.address.wrapping_add(at))).unwrap_or(0);
+        // A Halo 3 vehicle of neither behaviour (its extension at the
+        // defaults) has nothing to run.
+        let Some(ext) = h3_extension::Extension::read(format, word).filter(|e| e.behaviours != 0) else {
+            return;
+        };
+        // `ba1d0(object, &linear, &angular)`, then `b77d0` with both.
+        let (linear, angular) = (self.s(VECTOR), self.s(VECTOR + 0x18));
+        self.on(body, "root velocity ba1d0", GuestCall::new(ROOT_VELOCITY).eax(object).ecx(linear).args([angular]))
+            .await;
+        let before = h3_extension::Motion {
+            linear: self.vector_at(linear),
+            angular: self.vector_at(angular),
+            forward: body.field(ObjectCore::FORWARD),
+            up: body.field(ObjectCore::UP),
+        };
+        // Body `+348` bit 4: boosting (`f2360` scales its speeds by it).
+        let boosting = body.part_field(sim_objects::vehicle::VehiclePart::STATE) >> 4 & 1 != 0;
+        let tick = h3_extension::Tick { dt: self.clock().step, power: 1.0, boost: boosting.then_some(1.0) };
+        let after = h3_extension::step(&ext, before, tick);
+        if after == before {
+            return;
+        }
+        let threshold = self.f32_at(K_WAKE);
+        let first = VecRef { addr: linear, v: after.linear };
+        let second = VecRef { addr: angular, v: after.angular };
+        vehicle_leaves::impulse(self, body, object, Some(first), Some(second), threshold).await;
     }
 
     async fn child_record(&mut self, _body: &mut ObjectRecord, link: u32) {

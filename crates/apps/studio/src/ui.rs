@@ -53,6 +53,7 @@ pub mod bench;
 pub mod engine;
 pub mod problems;
 pub mod review;
+mod concepts;
 pub mod chat;
 mod preview_switch;
 mod sound;

@@ -58,6 +58,7 @@ fn plain(key: TagKey, refs: &[TagKey]) -> LooseTag {
         key,
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![Node {
                 bytes: vec![0; n as usize],
                 count: 1,

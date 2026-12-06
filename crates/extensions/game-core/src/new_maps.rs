@@ -46,6 +46,15 @@ pub struct Report {
 }
 
 impl Report {
+    /// The ids of the maps [`Self::line`] counts, or none when there are none.
+    pub fn names(&self) -> Option<String> {
+        if self.installed.is_empty() {
+            return None;
+        }
+        let names: Vec<&str> = self.installed.iter().map(|(n, ..)| n.as_str()).collect();
+        Some(format!("new maps: {}", names.join(", ")))
+    }
+
     /// One line for the console, or none when there was nothing to do.
     pub fn line(&self) -> Option<String> {
         if self.installed.is_empty()
@@ -55,11 +64,7 @@ impl Report {
         {
             return None;
         }
-        let names: Vec<&str> = self.installed.iter().map(|(n, ..)| n.as_str()).collect();
-        let mut s = format!("new maps: {} in the map list", names.len());
-        if !names.is_empty() {
-            s += &format!(" ({})", names.join(", "));
-        }
+        let mut s = format!("new maps: {} in the map list", self.installed.len());
         if self.overflow != 0 {
             s += &format!(", {} mods not shown, list full", self.overflow);
         }
@@ -106,6 +111,9 @@ pub fn install_at_boot(data_root: &Path, disc: &Path) -> usize {
             crate::sandbox::level_paths().replace(r.levels.iter().cloned());
             if let Some(l) = r.line() {
                 eprintln!("{l}");
+            }
+            if let Some(names) = r.names() {
+                logging::debug!(target: "new_maps", "{names}");
             }
             mounted_packages().replace(r.mounts);
             r.overflow

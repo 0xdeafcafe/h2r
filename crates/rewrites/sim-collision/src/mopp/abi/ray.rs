@@ -5,8 +5,8 @@
 //! (`sim_collision::mopp::ray`). Each terminal's callbacks (the optional
 //! filter, the collection's child method and the child shape's ray
 //! method) run in Rust between steps of the walk ([`callbacks`]), chosen
-//! by the address the vtable slot resolves to. A target with no port is
-//! `unimplemented!("collision: mopp_ray: ...")`; none runs in the guest.
+//! by the address the vtable slot resolves to. A target with no port is a
+//! named gap ([`callbacks`]); none runs in the guest.
 pub mod callbacks;
 mod collector;
 pub use collector::CollectorCast;

@@ -295,7 +295,8 @@ impl Built {
     }
 
     /// [`Built::new`] for a tag of `game`: the references under that game's
-    /// prefix are its own, every other one is a Halo 2 template.
+    /// prefix are its own, every other one is a Halo 2 template. The tag
+    /// carries the game's format marker ([`Game::format`]).
     pub fn new_in(
         game: Game,
         key: TagKey,
@@ -328,6 +329,7 @@ impl Built {
             nodes: std::mem::take(&mut lay.nodes),
             raws: std::mem::take(&mut lay.raws),
             losses,
+            format: game.format(),
             ..Tree::default()
         };
         let mut templates: Vec<TagKey> = Vec::new();
@@ -362,10 +364,7 @@ impl Store {
     /// that is stored.
     pub fn put_built(&mut self, source: &Source, converter: u32, built: &Built) -> Result<Outcome> {
         let bytes = tags::repo::format::encode(&built.tag);
-        let inputs = Inputs::new(converter).source(&bytes).finish();
-        if self.tracing() {
-            self.trace_built(&built.tag.key, inputs, sha256(&bytes));
-        }
+        let inputs = self.built_inputs(&built.tag.key, converter, &bytes);
         match self.decide(&built.tag.key, source, inputs)? {
             Action::DiscWins => return Ok(Outcome::DiscWins),
             Action::Reuse { variant } => return Ok(Outcome::Reused { variant }),
@@ -375,6 +374,14 @@ impl Store {
             self.repo().put_raw(r)?;
         }
         self.put(source, converter, &built.tag, inputs)
+    }
+
+    pub(crate) fn built_inputs(&mut self, key: &TagKey, converter: u32, bytes: &[u8]) -> crate::InputsHash {
+        let inputs = Inputs::new(converter).source(bytes).finish();
+        if self.tracing() {
+            self.trace_built(key, inputs, sha256(bytes));
+        }
+        inputs
     }
 }
 

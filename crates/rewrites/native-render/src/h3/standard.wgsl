@@ -65,6 +65,29 @@ struct Batch {
     // The object's change colours, primary to quaternary
     // (`h3::world::put_change_colours`; white for a structure part).
     change_colors: array<vec4<f32>, 4>,
+    // A scenario decal (`h3::world::batch_uniform`): x 1, y and z the
+    // `decs` fade range's start and end (docs/tools/h3/decals.md).
+    decal: vec4<f32>,
+    // The atmosphere the batch's surfaces draw under
+    // (`h3::world::surface_atmosphere`): the material's own on a level
+    // that takes Halo 3's, none (`c234.w` -1) on one that takes Halo 2's
+    // authored fog. The object stage reads its draw's instead
+    // (object.wgsl).
+    atmosphere: H3Atmosphere,
+};
+
+// Halo 3's atmosphere constants, as its vertex stage takes them
+// (`tags::h3_shader::Atmosphere`): v_atmosphere_constant_0..5
+// (c233..c238) and v_atmosphere_constant_extra (c15). `c234.w < 0` draws
+// none.
+struct H3Atmosphere {
+    c233: vec4<f32>,
+    c234: vec4<f32>,
+    c235: vec4<f32>,
+    c236: vec4<f32>,
+    c237: vec4<f32>,
+    c238: vec4<f32>,
+    c15: vec4<f32>,
 };
 
 // The eye's block after the view block (`h3::world::eye_of`): the camera
@@ -101,6 +124,12 @@ const H3_ALPHA_REFERENCE: f32 = 0.5;
 // feedback's (`h3::exposure`): x g_exposure.x, y g_alt_exposure.x.
 @group(0) @binding(2) var<uniform> h3_camera: vec4<f32>;
 @group(1) @binding(16) var clamped: sampler;
+
+// A decal's depth stands this many W-buffer units, plus this many times
+// the pixel's depth slope, in front of the surface it was projected onto,
+// as a polygon offset (docs/tools/h3/decals.md, "Drawing").
+const H3_DECAL_OFFSET: f32 = 16.0;
+const H3_DECAL_SLOPE: f32 = 2.0;
 
 // The albedo entry point's `c255.z`: the detail map's multiplier
 // (`h3::reference::DETAIL_MULTIPLIER`).
@@ -163,8 +192,12 @@ fn vs_main(
     out.sh2 = vec4<f32>(0.0);
     out.sh3 = vec4<f32>(0.0);
     out.colour = vec4<f32>(0.0);
-    out.extinction = vec3<f32>(1.0);
-    out.inscatter = vec3<f32>(0.0);
+    // The structure's atmosphere, from the world vertex type's
+    // static_per_pixel vertex shader (glvs compiled shader 1, slots 15 to
+    // 60; docs/tools/h3/materials.md, "The atmosphere").
+    let fog = h3_scatter(batch.atmosphere, position, h3_eye.eye.xyz);
+    out.extinction = fog.extinction;
+    out.inscatter = fog.inscatter;
     if (batch.params.y > 1.5) {
         let t = vec2<i32>(round(lightmap_uv * H3_ATLAS_UNIT));
         out.sh0 = textureLoad(sh, t, 0, 0);
@@ -173,6 +206,51 @@ fn vs_main(
         out.sh3 = textureLoad(sh, t, 3, 0);
     }
     return out;
+}
+
+struct H3Fog {
+    extinction: vec3<f32>,
+    inscatter: vec3<f32>,
+};
+
+const H3_LOG2_E: f32 = 1.442695;
+
+// Halo 3's atmosphere `a` at `world` seen from `eye`, the routine every
+// shared vertex shader runs (glvs world static_per_pixel slots 15 to 60,
+// rigid vertex_color_lighting slots 45 to 85; `h3::reference::atmosphere`):
+// the optical depth of two exponential layers along the path, scale
+// heights c237.w and c238.w above c236.w, over the distance biased by
+// c233.w and capped at c234.w; extinction exp2(-tau); inscatter the sun's
+// colour times two phase terms times (1 - extinction).
+fn h3_scatter(a: H3Atmosphere, world: vec3<f32>, eye: vec3<f32>) -> H3Fog {
+    var f: H3Fog;
+    f.extinction = vec3<f32>(1.0);
+    f.inscatter = vec3<f32>(0.0);
+    if (a.c234.w < 0.0) {
+        return f;
+    }
+    let to_eye = eye - world;
+    let dist = length(to_eye);
+    let dir = to_eye / max(dist, 1e-6);
+    let h_obj = max(world.z - a.c236.w, 0.0);
+    let h_cam = max(eye.z - a.c236.w, 0.0);
+    let d = min(max(a.c233.w + dist, 0.0), a.c234.w);
+    let cosv = dot(dir, a.c233.xyz);
+    // x: the c237.w layer (with c236.rgb), y: the c238.w layer (c235.rgb).
+    let scale = vec2<f32>(a.c237.w, a.c238.w);
+    let e_cam = exp2(-h_cam * H3_LOG2_E / scale);
+    let dh = h_cam - h_obj;
+    var depth = d * e_cam;
+    if (dh * dh > 0.001) {
+        let e_obj = exp2(-h_obj * H3_LOG2_E / scale);
+        depth = scale * (e_obj - e_cam) * d / dh;
+    }
+    let tau = depth.x * a.c236.rgb + depth.y * a.c235.rgb;
+    f.extinction = exp2(-tau);
+    let rayleigh = 1.0 + cosv * cosv;
+    let mie = exp2(-1.5 * log2(max(abs(cosv * a.c15.x + a.c235.w), 1e-30)));
+    f.inscatter = a.c234.rgb * (rayleigh * a.c237.rgb + mie * a.c238.rgb) * (vec3<f32>(1.0) - f.extinction);
+    return f;
 }
 
 // `x^y` as the microcode takes it, `exp(y * log|x|)`: 0 at `x = 0`.
@@ -299,6 +377,13 @@ fn h3_detail_albedo(option: f32, b: vec4<f32>, d1: vec4<f32>, d2: vec4<f32>, d3:
 @fragment
 fn fs_main(v: V) -> Out {
     let depth = h1_w_depth(v.position);
+    // A decal's offset depth (`h1_w_depth`, nearer by the polygon offset);
+    // the slope's derivatives taken in uniform control flow.
+    let zw = 1.0 / v.position.w;
+    let slope = max(abs(dpdx(zw)), abs(dpdy(zw)));
+    let decal_zw = floor(clamp(zw - H3_DECAL_OFFSET - H3_DECAL_SLOPE * slope, frame.depth.y, frame.depth.z));
+    let decal_depth = clamp(decal_zw / frame.depth.x, 0.0, 1.0);
+    let decal = batch.decal.x > 0.5;
     let uv = v.uv;
     let base0 = textureSample(base_0, wrap, h3_xform(uv, batch.xforms[0]));
     let detail0 = textureSample(detail_0, wrap, h3_xform(uv, batch.xforms[1]));
@@ -354,6 +439,11 @@ fn fs_main(v: V) -> Out {
         albedo = l0.albedo * second_linear * H3_DETAIL_MULTIPLIER * H3_DETAIL_MULTIPLIER;
     } else if (option > 0.5) {
         albedo = batch.albedo_color.rgb;
+    }
+    // A decal's `diffuse_only` albedo: the base map, linear, times the
+    // tint; no detail map.
+    if (decal) {
+        albedo = base_lin.rgb * batch.albedo_color.rgb;
     }
     let coefficient = dot(w, batch.diffuse);
     let mixed = l0.normal * w.x + l1.normal * w.y + l2.normal * w.z + l3.normal * w.w;
@@ -421,8 +511,9 @@ fn fs_main(v: V) -> Out {
         light_add = vec3<f32>(0.0);
     }
     // The atmosphere: `lit * extinction + inscatter`, before the exposure
-    // (`mad r0.xyz, r0, r6, r7`; `h3::reference::fogged`).
-    lit = lit * v.extinction + v.inscatter;
+    // (`mad r0.xyz, r0, r6, r7`; `h3::reference::fogged`); the halogram's
+    // static_per_pixel multiplies by the extinction alone (`r6`).
+    lit = lit * v.extinction + select(v.inscatter, vec3<f32>(0.0), batch.albedo_option.w > 0.5);
     // The lights after the atmosphere, as retail's dynamic_light pass adds
     // them; a Halo 2 light's colour is display-referred, so it is taken
     // over the exposure (docs/tools/h3/dynamic-lighting.md, "Units").
@@ -432,11 +523,27 @@ fn fs_main(v: V) -> Out {
     if (mode > 4.5 && mode < 5.5) {
         lit = lit * alpha;
     }
-    let colour = h3_to_screen(lit * h3_camera.x);
+    var colour = h3_to_screen(lit * h3_camera.x);
     // alpha_test=simple: the map's alpha against the state's reference,
     // after every sample (derivatives stay uniform).
     if (batch.albedo_option.y > 0.5 && alpha_test.a < H3_ALPHA_REFERENCE) {
         discard;
+    }
+    if (decal) {
+        // Faded out over the decs' distance range; multiply and
+        // double_multiply blend the frame by the albedo itself, taken to
+        // the frame's gamma 2 (docs/tools/h3/decals.md, "Drawing").
+        let fade = clamp((batch.decal.z - length(h3_eye.eye.xyz - v.world)) / max(batch.decal.z - batch.decal.y, 1e-4), 0.0, 1.0);
+        alpha = alpha * fade;
+        if (mode > 1.5 && mode < 2.5) {
+            colour = mix(vec3<f32>(1.0), sqrt(clamp(albedo, vec3<f32>(0.0), vec3<f32>(1.0))), fade);
+        } else if (mode > 3.5 && mode < 4.5) {
+            colour = 0.5 * mix(vec3<f32>(1.0), sqrt(clamp(2.0 * albedo, vec3<f32>(0.0), vec3<f32>(2.0))), fade);
+        } else if (mode < 2.5 || (mode > 4.5 && mode < 5.5)) {
+            // additive and pre_multiplied_alpha add the colour itself.
+            colour = colour * fade;
+        }
+        return Out(vec4<f32>(colour, alpha), decal_depth);
     }
     return Out(vec4<f32>(colour, alpha), depth);
 }

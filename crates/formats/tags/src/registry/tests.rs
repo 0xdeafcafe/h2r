@@ -27,7 +27,12 @@ fn check(path: &str, l: &Layout, s: Option<&schema::Struct>, bad: &mut Vec<Strin
         ));
     }
     let Some(s) = s else { return };
-    if s.size != l.size {
+    // A group root with an engine extension reaches past the schema's
+    // retail size.
+    let extended = defs::parse_fourcc(path)
+        .and_then(|g| Defs::builtin().group(g))
+        .is_some_and(|d| d.retail == Some(s.size) && d.size == l.size);
+    if s.size != l.size && !extended {
         bad.push(format!(
             "{path}: element {:#x}, schema {:#x}",
             l.size, s.size
@@ -485,4 +490,28 @@ fn a_shader_bitmap_slot_applies_on_the_next_frame() {
     }
     // The parameter block is never read by the draw path: no timing.
     assert_eq!(l.field_at(0xc).unwrap().applies, None);
+}
+
+/// `vehi`'s layout reaches past the retail `0x300` to its engine
+/// extension; the display order puts each extension field beside its
+/// retail field, and leaves the extension out of a tag without one.
+#[test]
+fn the_vehi_layout_shows_its_extension_beside_the_retail_fields() {
+    let r = Registry::builtin();
+    let l = r.group(FourCC(*b"vehi")).unwrap();
+    assert_eq!(l.size, 0x3a0);
+    assert!(r.conflicts.iter().all(|c| !c.starts_with("vehi")), "{:?}", r.conflicts);
+    let def = Defs::builtin().group(FourCC(*b"vehi")).unwrap();
+    let names = |order: Vec<usize>| order.into_iter().map(|i| l.fields[i].name.clone()).collect::<Vec<_>>();
+    let with = names(display_order(l, Some(def), true));
+    assert_eq!(with.len(), l.fields.len(), "every field once");
+    let at = |n: &str| with.iter().position(|x| x == n).unwrap_or_else(|| panic!("{n}"));
+    assert_eq!(at("vtol_drag_coefficient"), at("air_drag_deceleration") + 1);
+    assert_eq!(at("vtol_rise_target_lag"), at("maximum_forward_speed") + 1);
+    assert_eq!(at("chopper_bank_to_slide_ratio"), at("anti_gravity_points") + 1);
+    let without = names(display_order(l, Some(def), false));
+    assert!(without.iter().all(|n| !n.starts_with("vtol_") && !n.starts_with("chopper_")));
+    assert!(l.fields.iter().filter(|f| f.offset < 0x300).all(|f| without.contains(&f.name)));
+    // No definition: byte order.
+    assert_eq!(display_order(l, None, true), (0..l.fields.len()).collect::<Vec<_>>());
 }

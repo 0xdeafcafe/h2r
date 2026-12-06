@@ -1,6 +1,6 @@
 # Halo 3 skinned models and animation graphs as Halo 2 tags
 
-Status: Partly built (slice 13 of [import.md](import.md)). Skinned render models and `jmad` graphs convert. The Spartan is stored whole: its `bipd` (over Halo 2's player biped), `hlmt`, `coll`, a ragdoll `phmo`, its models, its graph and the 23 first-person weapon graphs; the `halo3` sandbox's player rows name it. Not yet played in a game; disc tier written, not yet run.
+Status: Partly built (slice 13 of [import.md](import.md)). Skinned render models and `jmad` graphs convert. The Spartan and the multiplayer Elite are stored whole: each one's `bipd` (over Halo 2's player biped of its kind), `hlmt`, `coll`, a ragdoll `phmo`, its models, its graph and its first-person weapon graphs; the `halo3` sandbox's player rows name both. Not yet played in a game; disc tier written, not yet run.
 Code: `crates/tools/h3convert/src/animation.rs` (`read`, `decode_member`, `decode_stream`, `encode`, `convert`), `h3convert/src/characters.rs` (`convert_spartan`, `spartan_biped`, `biped_physics`, `collision_globals`, `first_person_hands`, `first_person_body`, `first_person_graph`), `h3convert/src/geometry.rs` (`DECL_SKINNED`, `Skin`), `h3convert/src/model.rs` (`to_halo1_skinned`), `crates/tools/h1-assets/src/models/mode.rs` (`convert_model_skinned`, `four_influences`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`character_step`). Tests: `h3convert/src/animation_tests.rs`, `h3convert/src/characters_tests.rs`, `h1-assets/src/models/skin_tests.rs` (`four_influences_sum_to_255`).
 Switch: none.
 
@@ -108,7 +108,21 @@ The collision's materials (`head`, `body`) name no global material themselves: H
 
 The physics model is the Halo 1 import's biped recipe on the converted collision: one rigid body per model node whose first-permutation BSPs have solid cells (`h1objects::physics::solid_cells`), in that node's space, retail's biped body words (`h1objects::rebuild::BIPED_BODY`), joined as a ragdoll (`h1objects::convert::biped_ragdoll`: Halo 3's `l_thigh`, `l_calf` and so on match its joint names); over 64 pieces each body keeps one enclosing piece.
 
-`h3_store_level::character_step` reads the template, then puts the chain and the `bipd` with the level, after the placed objects; their material keys join the level's shaders (stored Halo 3 or placeholder, [materials.md](materials.md), "Object materials") and their losses go under the scenario's `objects` key. A first-person graph that does not convert is a loss under its key; the other tags failing fails the step, named.
+### The Elite
+
+`characters::convert_player(.., &ELITE)` runs the same chain for the multiplayer Elite (`characters::Player`: biped, hands, body, first-person graph folder, HUD, Halo 2 template):
+
+| | Spartan (`SPARTAN`) | Elite (`ELITE`) |
+|---|---|---|
+| biped | `...\mp_masterchief\mp_masterchief` | `objects\characters\elite\mp_elite\mp_elite` |
+| first-person hands, body | `...\mp_masterchief\fp\fp`, `...\fp_body\fp_body` | `...\mp_elite\fp\fp`, `...\mp_elite\fp_body\fp_body` |
+| first-person weapon graphs | `objects\characters\masterchief\fp\weapons\` | `objects\characters\dervish\fp\weapons\` (the Arbiter's) |
+| HUD | `ui\chud\spartan` | `ui\chud\elite` |
+| Halo 2 template | `masterchief_mp` | `objects\characters\elite\elite_mp` |
+
+V: every multiplayer map on the disc holds these tags (`scripts/h3-sandbox-inventory.py`, [sandbox-audit.md](sandbox-audit.md)). A build for the `halo3` sandbox puts the Elite in the globals' multiplayer Elite slot (`player_representations` element 3) with its hands (`player.elite.unit`, `player.elite.arms`; `workspace::sandbox_source`, `swap_globals`). Every armour permutation of both models is in the render model, but nothing picks one per player: the default variant draws (a named loss).
+
+`h3_store_level::character_step` converts the Spartan, then the Elite (`player_step`); each reads its template, then puts the chain and the `bipd` with the level, after the placed objects; their material keys join the level's shaders (stored Halo 3 or placeholder, [materials.md](materials.md), "Object materials") and their losses go under the scenario's `objects` key. A first-person graph that does not convert is a loss under its key; the other tags failing fails the step, named.
 
 ## Rules and limits
 
@@ -116,7 +130,7 @@ Named losses (`Graph::losses`, counted): sound and effect references and events,
 
 Refused: a codec past 8, uncompressed or pill data, an animation whose blob is over 3 MiB (the smallest animation cache), a member whose frame or node count differs from its record, a blob shorter than its sizes, a read past a stream, a rotation of length 0, a static stream of `0x8000` bytes or more.
 
-Not carried: Halo 3's `bipd` and `unit` fields (Halo 2's player's stand in), Halo 3's `phmo` (built from the collision instead). A store without Halo 2's `masterchief_mp` (no `h2 tags extract`) puts none of the chain, named. The Elite (`objects\characters\elite`) goes through the same code once named.
+Not carried: Halo 3's `bipd` and `unit` fields (Halo 2's player's stand in), Halo 3's `phmo` (built from the collision instead). A store without Halo 2's `masterchief_mp` (no `h2 tags extract`) puts none of the chain, named. A store without Halo 2's `elite_mp` puts none of the Elite's chain, named, and the `halo3` sandbox is not offered.
 
 ## Evidence
 
@@ -132,7 +146,7 @@ Not carried: Halo 3's `bipd` and `unit` fields (Halo 2's player's stand in), Hal
 
 ## Not verified
 
-The Halo 2 graph has not been played: the mode tree's names, transitions and IK are carried as Halo 3 holds them, untested against Halo 2's player animation code. The four-node section row is not drawn in a game. No game has spawned the Spartan: its camera, hands, held weapon and ragdoll are unseen. The disc tests (`disc_spartan_landing_dead_matches_the_retail_decode`, `disc_spartan_model_skin_weights_sum_to_one`, `disc_spartan_converts_with_its_collision_and_physics`) are written, not yet run.
+The Halo 2 graph has not been played: the mode tree's names, transitions and IK are carried as Halo 3 holds them, untested against Halo 2's player animation code. The four-node section row is not drawn in a game. No game has spawned the Spartan: its camera, hands, held weapon and ragdoll are unseen. The disc tests (`disc_spartan_landing_dead_matches_the_retail_decode`, `disc_spartan_model_skin_weights_sum_to_one`, `disc_spartan_converts_with_its_collision_and_physics`, `disc_elite_converts_from_its_own_tags`) are written, not yet run.
 
 ## Related
 

@@ -34,6 +34,8 @@ h1objects = { path = "../../tools/h1objects", optional = true }
 h3map = { path = "../../tools/h3map", optional = true }
 h3-assets = { path = "../../tools/h3-assets", optional = true }
 h3convert = { path = "../../tools/h3convert", optional = true }
+# A Halo 3 level's authored cloud layer (`[clouds]`, h3_store_level.rs).
+frame-types = { path = "../../platform/frame-types", optional = true }
 anyhow.workspace = true
 # `h2 h1 cards`: Studio's `card.render` over its socket (h1_cards.rs).
 studio-proto = { path = "../studio-proto", optional = true }
@@ -60,7 +62,7 @@ sha2 = { workspace = true, features = ["asm"], optional = true }
 [features]
 # The windowed client's commands, as the `h2` bin's `desktop` feature has them.
 default = ["desktop"]
-desktop = ["dep:studio-proto", "dep:agent-proto", "dep:serde_json", "dep:h1store", "dep:tags", "dep:hs", "dep:assets", "dep:map", "dep:xiso", "dep:h1map", "dep:h1convert", "dep:h1campaign", "dep:h1-assets", "dep:h1objects", "dep:h3map", "dep:h3-assets", "dep:h3convert", "dep:sha2", "dep:sha2", "dep:cli-common", "cmd/desktop"]
+desktop = ["dep:studio-proto", "dep:agent-proto", "dep:serde_json", "dep:h1store", "dep:tags", "dep:hs", "dep:assets", "dep:map", "dep:xiso", "dep:h1map", "dep:h1convert", "dep:h1campaign", "dep:h1-assets", "dep:h1objects", "dep:h3map", "dep:h3-assets", "dep:h3convert", "dep:frame-types", "dep:sha2", "dep:sha2", "dep:cli-common", "cmd/desktop"]
 
 [dev-dependencies]
 tempfile = "3"

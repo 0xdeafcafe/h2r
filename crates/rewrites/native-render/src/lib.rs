@@ -41,6 +41,9 @@ pub mod h1;
 /// Halo 3's material families (docs/tools/h3/materials.md).
 #[cfg(feature = "gpu")]
 pub mod h3;
+/// Water surfaces, tessellated and displaced (docs/rewrites/native-render/water.md).
+#[cfg(feature = "gpu")]
+pub mod water;
 pub mod camera;
 pub mod cone_shadows;
 pub mod contrail_material;

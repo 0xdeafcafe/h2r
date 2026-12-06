@@ -67,11 +67,23 @@ pub struct Report {
     pub problems: Vec<String>,
 }
 
+/// Who a drawn face belongs to: the index into `doc.brushes` of the brush
+/// that made it (a cut's cap is the cutter's) and the role its material is
+/// chosen by (`floor`, `wall`, `ceiling`, `trim`). The concept passes read
+/// it for their brush-ID buffer (docs/apps/studio/concepts.md, "Flow 2").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FaceOwner {
+    pub brush: usize,
+    pub role: &'static str,
+}
+
 /// What a document builds to.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Built {
     pub brushed: Brushed,
     pub report: Report,
+    /// One per face of `brushed.mesh.faces`, in the same order.
+    pub owners: Vec<FaceOwner>,
 }
 
 /// The brushes that are crates, as the starter map places them.
@@ -277,6 +289,7 @@ pub fn build(doc: &Document, starter: &Starter) -> Result<Built> {
 
     let mut faces: Vec<Face> = Vec::new();
     let mut material: Vec<u16> = Vec::new();
+    let mut owners: Vec<FaceOwner> = Vec::new();
     // Polygons per solid, in order, for the level.
     let mut per_solid: Vec<(usize, Vec<Polygon>)> = Vec::new();
     let (mut total, mut hidden) = (0usize, 0usize);
@@ -286,7 +299,8 @@ pub fn build(doc: &Document, starter: &Starter) -> Result<Built> {
             let Some(n) = f.normal() else { continue };
             let owner = &doc.brushes[f.owner];
             let nf = [n[0] as f32, n[1] as f32, n[2] as f32];
-            let m = palette.index(starter, &material_name(doc, owner, role_name(nf)))?;
+            let role = role_name(nf);
+            let m = palette.index(starter, &material_name(doc, owner, role))?;
             let ring: Vec<[f32; 3]> = f.ring.iter().map(|p| narrow(*p)).collect();
             polys.push(Polygon::new(ring.clone(), m));
             if s.form != Form::Structure {
@@ -311,6 +325,7 @@ pub fn build(doc: &Document, starter: &Starter) -> Result<Built> {
                 bay: 0,
             });
             material.push(m);
+            owners.push(FaceOwner { brush: f.owner, role });
         }
         per_solid.push((si, polys));
     }
@@ -367,7 +382,7 @@ pub fn build(doc: &Document, starter: &Starter) -> Result<Built> {
         materials: palette.materials,
         collision: level,
     };
-    Ok(Built { brushed, report })
+    Ok(Built { brushed, report, owners })
 }
 
 /// The id of the brush a solid's first face belongs to.

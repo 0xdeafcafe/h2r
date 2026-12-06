@@ -61,6 +61,29 @@ pub fn scenario_bsps<R: Read + Seek>(map: &mut Map<R>) -> Result<Vec<(TagId, Opt
         .collect())
 }
 
+/// The scenario's atmosphere block (`scnr +0x340`, `0xf4` bytes an
+/// element; `h1_assets::sky::atmosphere`): its element count, the clusters'
+/// per-cluster fog. A Halo 3 level's import writes one element when the
+/// level's content authors Halo 2 fog and none otherwise
+/// (`crate::h3::world::LevelFog::of_scenario`).
+pub fn scenario_atmospheres<R: Read + Seek>(map: &mut Map<R>) -> Result<u32, Error> {
+    let scenario = map.scenario().ok_or("no scenario")?.clone();
+    let location = scenario.location.ok_or("scenario has no payload")?;
+    let bytes = map.read_tag_bytes(scenario.id)?;
+    let view = TagView::new(&bytes, location.address);
+    let root = view.at(0, SCENARIO_ATMOSPHERE + 4)?;
+    Ok(atmosphere_count(root))
+}
+
+/// `scnr +0x340`: the atmosphere block's count.
+const SCENARIO_ATMOSPHERE: usize = 0x340;
+
+/// The atmosphere block's count in a scenario root's bytes.
+fn atmosphere_count(root: &[u8]) -> u32 {
+    let at = SCENARIO_ATMOSPHERE;
+    u32::from_le_bytes([root[at], root[at + 1], root[at + 2], root[at + 3]])
+}
+
 /// What a BSP's first water definition draws with (`+0x214` the count,
 /// `+0x218` the elements; the definition's `+4` the shader, as the water
 /// end `0x0003c3ff` reads it).
@@ -623,6 +646,19 @@ pub fn base_map<R: Read + Seek>(map: &mut Map<R>, shader: TagId) -> Option<TagId
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The atmosphere block's count is the scenario's `+0x340` word, and
+    /// chooses the Halo 3 level's fog.
+    #[test]
+    fn the_atmosphere_count_is_the_scenario_s_0x340_word() {
+        use crate::h3::world::LevelFog;
+        let mut root = vec![0u8; SCENARIO_ATMOSPHERE + 4];
+        assert_eq!(atmosphere_count(&root), 0);
+        assert_eq!(LevelFog::of_scenario(atmosphere_count(&root)), LevelFog::Halo3);
+        root[SCENARIO_ATMOSPHERE..].copy_from_slice(&1u32.to_le_bytes());
+        assert_eq!(atmosphere_count(&root), 1);
+        assert_eq!(LevelFog::of_scenario(atmosphere_count(&root)), LevelFog::Halo2);
+    }
 
     #[test]
     fn the_ocean_shader_is_the_first_water_definitions() {
