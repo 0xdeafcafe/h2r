@@ -6,7 +6,7 @@ use guest_layout::DatumHandle;
 use guest_layout::entry::{Cx, EntryError, GuestCall, Ret};
 use guest_layout::memory::{GuestMemory, MemFault};
 use hooks::{BuildError, Builder, Flow, Manifest, points};
-use hs::h1_ai_slots::{self, Operation};
+use h1_tags::ai_slots::{self, Operation};
 
 pub mod actors;
 pub mod auto_migration;
@@ -462,7 +462,7 @@ async fn dispatch(cx: Cx, op: Operation) -> Result<Ret, EntryError> {
                 vehicles::enter_if_unassigned(&cx, args[0], args[1], args[2]).await?;
             }
             Operation::VehicleCount => value = cx.read(|m| vehicles::count(m, args[0]))?,
-            operation if operation.registry() == Some(hs::h1_ai_slots::Registry::Vehicles) => {
+            operation if operation.registry() == Some(h1_tags::ai_slots::Registry::Vehicles) => {
                 vehicles::configure(&cx, operation, &args)?;
                 if operation == Operation::VehicleEncounter {
                     vehicles::assign(&cx, args[0], args[1]).await?;

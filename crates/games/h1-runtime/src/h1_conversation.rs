@@ -6,7 +6,7 @@ use guest_layout::handle::DatumHandle;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::tags::{self, GroupTag};
 use hooks::{BuildError, Builder, Flow, Manifest, points};
-use hs::h1_conversation::{AI, BUILTINS, LONG, NONE, OBJECT, Op, REAL, SHORT, SOUND};
+use h1_tags::conversation::{AI, BUILTINS, LONG, NONE, OBJECT, Op, REAL, SHORT, SOUND};
 use runtime::guest::Permissions;
 
 pub mod automatic;

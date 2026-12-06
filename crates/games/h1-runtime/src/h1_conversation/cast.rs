@@ -1,7 +1,7 @@
 use super::*;
 
 use crate::coop_players::layout::OBJECT_PARENT;
-use hs::h1_conversation::{ACTOR_CAPACITY, ROLE_STRIDE};
+use h1_tags::conversation::{ACTOR_CAPACITY, ROLE_STRIDE};
 
 pub const GUEST_CALLS: &[u32] = &[DELETE_COMMAND];
 

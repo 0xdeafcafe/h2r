@@ -7,7 +7,7 @@
 //! | Kit | Adds | Where |
 //! |---|---|---|
 //! | `campaign-cards` | our campaigns' level pictures, as new `bitm` tags in mainmenu's level select (`game::campaign_cards`) | the file `maps\mainmenu.map` |
-//! | `glyphs` | the bot mark's gear, the Mods list's marks, the HUD's arrows and rings and the superbounce medals in every font file (`game::bot_mark`), after the button icon sets when the boot has them, then the Halo 1 weapons' pickup glyphs when the import drew them (`font::h1_weapons`) | the files `maps\fonts\*` |
+//! | `glyphs` | the bot mark's gear, the Mods list's marks, the HUD's arrows and rings and the superbounce medals in every font file (`game::bot_mark`), after the button icon sets when the boot has them, then the Halo 1 weapons' pickup glyphs when the import drew them (`h1_tags::weapons`) | the files `maps\fonts\*` |
 //!
 //! Neither changes a map the way a tag item does: a kit's input is the
 //! user's own data (the cards found under the data root, the icon choice),
@@ -226,13 +226,13 @@ pub(crate) fn add_cards(mainmenu: &[u8], cards: &[Card]) -> Option<Added> {
 /// `glyphs` on the font file `path`: the button icon sets when the boot
 /// has them ([`Icons::patch_font`]), then the gear and the other marks
 /// ([`bot_mark::patch`]), then the Halo 1 weapons' pickup glyphs when
-/// `h2 import halo1` drew them ([`font::h1_weapons::Set::patch`]). `None`
+/// `h2 import halo1` drew them ([`font::patch::Patcher::patch`]). `None`
 /// when the font has them all already.
 pub(crate) fn glyphs(
     path: &str,
     original: &[u8],
     icons: Option<&Icons>,
-    weapons: Option<&font::h1_weapons::Set>,
+    weapons: Option<&dyn font::patch::Patcher>,
 ) -> Option<Vec<u8>> {
     let mut out = None;
     if let Some(icons) = icons {

@@ -58,9 +58,6 @@ pub mod anim_write;
 pub mod object;
 /// Materials resolved from `shad` tags into ordered, ready-to-draw passes.
 pub mod material;
-/// A Halo 3 material as the store holds it (group `rmsh`); see
-/// `docs/games/h3/materials.md`.
-pub mod h3_shader;
 /// Shader instances, templates and passes (`shad`, `stem`, `spas`); see
 /// `docs/formats/tags/shader-instances.md`.
 pub mod shader;

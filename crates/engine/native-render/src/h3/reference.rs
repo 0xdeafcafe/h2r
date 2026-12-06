@@ -155,8 +155,8 @@ pub fn albedo(option: &PixelAlbedo, base_detail: [f32; 3], albedo_color: [f32; 3
 ///   saturate(a - (1 + b.a) / 2)`;
 /// - three_detail_blend: `b * 4.59479 * lerp(lerp(d1, d2, saturate(2 b.a)),
 ///   d3, saturate(2 b.a - 1))`, alpha 1.
-pub fn detail_albedo(option: tags::h3_shader::Albedo, b: [f32; 4], d1: [f32; 4], d2: [f32; 4], d3: [f32; 4]) -> Option<([f32; 3], f32)> {
-    use tags::h3_shader::Albedo;
+pub fn detail_albedo(option: h3_tags::shader::Albedo, b: [f32; 4], d1: [f32; 4], d2: [f32; 4], d3: [f32; 4]) -> Option<([f32; 3], f32)> {
+    use h3_tags::shader::Albedo;
     let k = DETAIL_MULTIPLIER;
     let lerp = |x: f32, y: f32, t: f32| x + (y - x) * t;
     let sat = |x: f32| x.clamp(0.0, 1.0);
@@ -479,11 +479,11 @@ pub fn vertex_colour_lit(albedo: [f32; 3], colour: [f32; 3], emit: [f32; 3]) -> 
 }
 
 /// Halo 3's atmosphere at `world` seen from `eye` under the seven
-/// constants `a` (`c233`..`c238`, `c15`; [`tags::h3_shader::Atmosphere`]):
+/// constants `a` (`c233`..`c238`, `c15`; [`h3_tags::shader::Atmosphere`]):
 /// the extinction and the inscatter, the vertex shader's o6 and o7 (glvs
 /// rigid `vertex_color_lighting`, slots 45 to 85). `c234.w < 0` gives 1
 /// and 0.
-pub fn atmosphere(a: &tags::h3_shader::Atmosphere, world: [f32; 3], eye: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+pub fn atmosphere(a: &h3_tags::shader::Atmosphere, world: [f32; 3], eye: [f32; 3]) -> ([f32; 3], [f32; 3]) {
     let [c233, c234, c235, c236, c237, c238, c15] = *a;
     if c234[3] < 0.0 {
         return ([1.0; 3], [0.0; 3]);
@@ -576,7 +576,7 @@ mod atmosphere_tests {
     /// The detail-mixing options at hand-worked texels.
     #[test]
     fn the_detail_mixing_options_follow_their_albedo_entry_points() {
-        use tags::h3_shader::Albedo;
+        use h3_tags::shader::Albedo;
         let k = DETAIL_MULTIPLIER;
         let (b, d1, d2, d3) = ([0.5, 0.5, 0.5, 0.25], [0.2, 0.4, 0.6, 1.0], [0.6, 0.4, 0.2, 0.5], [1.0, 0.5, 0.25, 0.8]);
         let (c, a) = detail_albedo(Albedo::DetailBlend, b, d1, d2, d3).unwrap();
@@ -599,7 +599,7 @@ mod atmosphere_tests {
     #[test]
     fn no_atmosphere_leaves_the_colour() {
         let lit = [0.2, 0.4, 0.6];
-        let off = atmosphere(&tags::h3_shader::ATMOSPHERE_OFF, [0.0, 0.0, 10.0], [100.0, 0.0, 10.0]);
+        let off = atmosphere(&h3_tags::shader::ATMOSPHERE_OFF, [0.0, 0.0, 10.0], [100.0, 0.0, 10.0]);
         assert_eq!(off, ([1.0; 3], [0.0; 3]));
         assert_eq!(fogged(lit, off), lit);
     }
@@ -613,7 +613,7 @@ mod atmosphere_tests {
         let l2e = std::f32::consts::LOG2_E;
         let (bm, bp) = (0.002f32, 0.001f32);
         let (hm, hp) = (150.0f32, 5.0f32);
-        let a: tags::h3_shader::Atmosphere = [
+        let a: h3_tags::shader::Atmosphere = [
             [0.0, 0.0, 1.0, 0.0],
             [1.0 / (bm + bp), 2.0 / (bm + bp), 0.0, 65536.0],
             [bm * l2e, bm * l2e, bm * l2e, 1.1],
@@ -637,7 +637,7 @@ mod atmosphere_tests {
     #[test]
     fn a_rising_path_takes_the_mean_density() {
         let l2e = std::f32::consts::LOG2_E;
-        let mut a = tags::h3_shader::ATMOSPHERE_OFF;
+        let mut a = h3_tags::shader::ATMOSPHERE_OFF;
         a[1] = [0.0, 0.0, 0.0, 65536.0];
         a[2] = [0.0, 0.0, 0.0, 1.0];
         a[3] = [0.01 * l2e, 0.0, 0.0, 0.0];
@@ -660,7 +660,7 @@ mod atmosphere_tests {
     /// (3.334733e-4, 4.336488e-4, 6.244543e-4)), worked by hand: the sun
     /// colour scaled to luminance 4 over `beta_m + beta_p`, the betas
     /// times log2(e), `beta_p_theta_prefix` times `1 - g^2`.
-    fn haze_level() -> tags::h3_shader::Atmosphere {
+    fn haze_level() -> h3_tags::shader::Atmosphere {
         [
             [0.640_856_4, 0.298_836_2, 0.707_106_8, -15.0],
             [2077.686, 1649.147, 1737.063, 65536.0],

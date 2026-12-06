@@ -10,6 +10,7 @@ status = "in progress"
 doc = ["games/h1/README.md"]
 
 [dependencies]
+h1-tags.workspace = true
 # The core every module here reads (docs/dev/crate-structure.md); its modules answer to `crate::x` here through a private glob.
 # `rules`: every mode runs on the rules engine, and game-core does not
 # build without it, so `-p h1-runtime` alone asks for it too.

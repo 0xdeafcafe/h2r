@@ -1,6 +1,6 @@
 //! Bind native event slots to the Halo 1 message templates and their inputs.
 
-use font::h1_weapons;
+use h1_tags::weapons;
 use h1_map::{Group, H1Map, Tag, TagRef};
 use map::build::{FixupKind, TagPayload, TagSet};
 use map::{FourCC, TagId};
@@ -249,7 +249,7 @@ pub(crate) fn read(map: &H1Map, scope: Scope) -> Result<Events> {
                     // draws one (`crate::glyphs`, in every font through
                     // the `glyphs` kit); else its authored silhouette.
                     let sprite = match glyphs::drawable(map, b"weap", &tag.name) {
-                        Some(slot) => char::from_u32(u32::from(h1_weapons::unit(slot))),
+                        Some(slot) => char::from_u32(u32::from(weapons::unit(slot))),
                         None => match &mut atlas {
                             Some(atlas) => atlas.weapon(map, bytes, &mut silhouettes)?,
                             None => None,

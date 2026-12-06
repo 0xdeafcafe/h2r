@@ -8,7 +8,7 @@
 //! transparent parts draw in the sorted transparent pass
 //! ([`H3World::transparent_draws`]) by its blend mode ([`blend_state`]).
 //!
-//! A material names its chart ([`tags::h3_shader::Halo3Shader::page`]): a
+//! A material names its chart ([`h3_tags::shader::Halo3Shader::page`]): a
 //! page of the BSP's Halo 3 lightmap bundle, the bundle's stream atlas
 //! ([`Halo3Shader::per_vertex`]), or none. A part lit per vertex reads its
 //! vertices' texels of the atlas in the vertex stage and interpolates them,
@@ -26,7 +26,7 @@ use std::collections::HashMap;
 
 use content::lightmap_bundle::{AltExposure, Bundle, Exposure, ShLevel, StreamData, StreamShape, f16_pack, f16_unpack, stream_atlas};
 use content::texture_pack::Curve;
-use tags::h3_shader::{BlendMode, Family, Glow, Halo3Shader, LAYERS, Map};
+use h3_tags::shader::{BlendMode, Family, Glow, Halo3Shader, LAYERS, Map};
 
 use crate::gpu::{Image, texture};
 use crate::program::ViewInputs;
@@ -315,14 +315,14 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         let [start, end] = shader.fade.unwrap_or([f32::MAX, f32::MAX]);
         u[DECAL..DECAL + 4].copy_from_slice(&[1.0, start, end, 0.0]);
     }
-    put_atmosphere(&mut u, &tags::h3_shader::ATMOSPHERE_OFF);
+    put_atmosphere(&mut u, &h3_tags::shader::ATMOSPHERE_OFF);
     u
 }
 
 /// Puts the atmosphere the batch's surfaces draw under in the block's
 /// `atmosphere` (floats 132 to 159): `c233`..`c238` then `c15`
 /// (`standard.wgsl`'s `H3Atmosphere`).
-pub fn put_atmosphere(u: &mut [f32; BATCH_FLOATS], a: &tags::h3_shader::Atmosphere) {
+pub fn put_atmosphere(u: &mut [f32; BATCH_FLOATS], a: &h3_tags::shader::Atmosphere) {
     for (k, c) in a.iter().enumerate() {
         u[ATMOSPHERE + 4 * k..ATMOSPHERE + 4 * k + 4].copy_from_slice(c);
     }
@@ -357,10 +357,10 @@ impl LevelFog {
 /// whose fog is `fog`: its material's own under Halo 3's, none under
 /// Halo 2's authored fog or for a material that draws none
 /// (`don_t_fog_me`, a setting that is off).
-pub fn surface_atmosphere(shader: &Halo3Shader, fog: LevelFog) -> tags::h3_shader::Atmosphere {
+pub fn surface_atmosphere(shader: &Halo3Shader, fog: LevelFog) -> h3_tags::shader::Atmosphere {
     match (fog, shader.atmosphere) {
         (LevelFog::Halo3, Some(a)) => a,
-        _ => tags::h3_shader::ATMOSPHERE_OFF,
+        _ => h3_tags::shader::ATMOSPHERE_OFF,
     }
 }
 
@@ -378,7 +378,7 @@ pub fn put_change_colours(u: &mut [f32; BATCH_FLOATS], colours: &crate::h3::refe
 /// Whether `shader` reads its object's change colours: its albedo option
 /// tints by them or its self-illumination mixes toward the primary.
 pub fn reads_change_colours(shader: &Halo3Shader) -> bool {
-    use tags::h3_shader::Albedo;
+    use h3_tags::shader::Albedo;
     matches!(shader.albedo, Albedo::TwoChangeColor | Albedo::FourChangeColor)
         || shader.self_illum.as_ref().is_some_and(|s| s.times_diffuse.is_some())
 }

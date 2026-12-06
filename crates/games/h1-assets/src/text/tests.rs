@@ -1081,7 +1081,7 @@ fn weapon_model(at: u32) -> Vec<u8> {
 fn a_weapons_prompt_row_resolves_to_its_glyph() {
     use crate::glyphs::{self, Set};
     use crate::text::events::{self, Scope};
-    use font::h1_weapons;
+    use h1_tags::weapons;
 
     let map = synth_map(vec![
         tag(b"scnr", "fixture", |_| scenario()),
@@ -1124,12 +1124,12 @@ fn a_weapons_prompt_row_resolves_to_its_glyph() {
             bytes
         }),
     ]);
-    let rifle = h1_weapons::slot_of_tag(b"weap", "weapons\\assault rifle\\assault rifle").unwrap();
+    let rifle = weapons::slot_of_tag(b"weap", "weapons\\assault rifle\\assault rifle").unwrap();
     assert_eq!(glyphs::drawable(&map, b"weap", "weapons\\assault rifle\\assault rifle"), Some(rifle));
     assert_eq!(glyphs::drawable(&map, b"weap", "weapons\\pistol\\pistol"), None);
 
     let events = events::read(&map, Scope::Multiplayer { weapons: true }).unwrap();
-    let glyph = char::from_u32(u32::from(h1_weapons::unit(rifle))).unwrap();
+    let glyph = char::from_u32(u32::from(weapons::unit(rifle))).unwrap();
     let rows: Vec<String> = events.entries.iter().map(|m| m.plain_text()).collect();
     assert!(rows.contains(&format!("rifle {glyph}")), "{rows:?}");
     assert!(rows.contains(&"pistol".to_string()), "{rows:?}");
@@ -1156,6 +1156,6 @@ fn a_weapons_prompt_row_resolves_to_its_glyph() {
     let f = font::Font::parse(&patched).unwrap();
     let row: Vec<u16> = format!("rifle {glyph}").encode_utf16().collect();
     let last = *font::layout(&f, &row).unwrap().glyphs.last().unwrap();
-    assert_eq!(last.index, f.glyph_index(h1_weapons::unit(rifle)));
+    assert_eq!(last.index, f.glyph_index(weapons::unit(rifle)));
     assert_eq!((last.width, last.height), (g.width, g.height));
 }

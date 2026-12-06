@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use guest_layout::memory::{GuestMemory, MemFault};
-use hs::h1_ai_slots::{decode_words, migration as wire};
+use h1_tags::ai_slots::{decode_words, migration as wire};
 
 use super::{actors, auto_migration as migration, points, squad_control, state};
 

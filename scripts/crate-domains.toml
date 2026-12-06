@@ -89,7 +89,7 @@ live_owned = ["live-art"]
 about = "Every crate for one game other than Halo 2 (Halo 1, Halo 3, later), named <game>-<role>, behind the engine's seams; no engine domain may use it (docs/dev/multi-game.md)"
 uses = ["formats", "recompiler", "runtime", "platform", "hooking", "engine", "live", "extensions", "tools"]
 crates = [
-    "h1-assets", "h1-campaign", "h1-contract", "h1-convert", "h1-map", "h1-objects", "h1-render", "h1-runtime", "h1-sim", "h1-store", "h3-assets", "h3-convert", "h3-map", "h3-sim",
+    "h1-assets", "h1-campaign", "h1-contract", "h1-convert", "h1-map", "h1-objects", "h1-render", "h1-runtime", "h1-sim", "h1-store", "h1-tags", "h3-assets", "h3-convert", "h3-map", "h3-sim", "h3-tags",
 ]
 
 [apps]
@@ -399,3 +399,13 @@ from = "workspace"
 to = "h1-store"
 until = "workspace reaches h1-store through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
 
+
+[[exception]]
+from = "game-render"
+to = "h3-tags"
+until = "game-render reaches h3-tags (the stored Halo 3 shader root, native_objects_glue.rs, native_world_glue.rs) through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "native-render"
+to = "h3-tags"
+until = "native-render reaches h3-tags (the Halo 3 shader root its src/h3/ family draws from) through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"

@@ -19,7 +19,7 @@ use h3_map::FourCc;
 use h3_map::bitmap::{Bitmap, Format, Kind, Level, Pages, read_levels};
 use h3_map::resource::MapSet;
 use h3_map::{H3Map, TagId};
-use tags::h3_shader::map_key;
+use h3_tags::shader::map_key;
 
 use crate::geometry::{self, MeshDef};
 use crate::{Result, invalid};

@@ -876,6 +876,7 @@ dependencies = [
  "h1-render",
  "h1-runtime",
  "h1-sim",
+ "h1-tags",
  "h3-sim",
  "hooks",
  "hot-render",
@@ -1550,6 +1551,7 @@ dependencies = [
  "h3-assets",
  "h3-convert",
  "h3-map",
+ "h3-tags",
  "hs",
  "libc",
  "map",
@@ -3620,6 +3622,8 @@ dependencies = [
  "game-markers",
  "gfx",
  "guest-layout",
+ "h1-tags",
+ "h3-tags",
  "hooks",
  "hs",
  "hud-edit",
@@ -4118,6 +4122,7 @@ dependencies = [
  "h1-contract",
  "h1-map",
  "h1-store",
+ "h1-tags",
  "lewton",
  "map",
  "png",
@@ -4138,6 +4143,7 @@ dependencies = [
  "h1-convert",
  "h1-map",
  "h1-objects",
+ "h1-tags",
  "hs",
  "map",
  "mopp",
@@ -4210,6 +4216,7 @@ dependencies = [
  "h1-convert",
  "h1-map",
  "h1-store",
+ "h1-tags",
  "map",
  "mopp",
  "scenario-edit",
@@ -4242,6 +4249,7 @@ dependencies = [
  "game-render",
  "guest-layout",
  "h1-contract",
+ "h1-tags",
  "hooks",
  "hs",
  "hud-kit-core",
@@ -4289,6 +4297,14 @@ dependencies = [
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
  "xiso",
+]
+
+[[package]]
+name = "h1-tags"
+version = "0.1.0"
+dependencies = [
+ "font",
+ "hs",
 ]
 
 [[package]]
@@ -4443,6 +4459,7 @@ dependencies = [
  "h1-objects",
  "h1-store",
  "h3-map",
+ "h3-tags",
  "map",
  "mopp",
  "native-render",
@@ -4471,6 +4488,13 @@ dependencies = [
  "sim-objects",
  "sim-tags",
  "sim-world",
+]
+
+[[package]]
+name = "h3-tags"
+version = "0.1.0"
+dependencies = [
+ "map",
 ]
 
 [[package]]
@@ -6225,6 +6249,7 @@ dependencies = [
  "frame-types",
  "gfx",
  "h1-contract",
+ "h3-tags",
  "ir",
  "lift",
  "lifted",
@@ -12165,6 +12190,7 @@ dependencies = [
  "h1-assets",
  "h1-convert",
  "h1-store",
+ "h1-tags",
  "hud-kit-core",
  "indexmap",
  "live-proto",

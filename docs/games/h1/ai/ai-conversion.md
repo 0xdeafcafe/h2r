@@ -46,7 +46,7 @@ Halo 1 sounds with the other script sounds and resolves their datums.
 
 A participant, line and conversation take their offsets from the retail records, each checked against an XBE routine. Cast selection ranks living units by allegiance, shared vehicle, distance and view direction as Halo 1 does, using the BSP visibility rows copied into the v8 BSP at `+0x54/+0x58`.
 
-Generic voices and unique leaders follow the unit through migration. Cast movement, facing and sound run on Halo 2's native `cs_*` commands and sound instances. The hook claims **builtin slot 845** only (`hs::h1_conversation::BUILTINS`). Offsets, addresses and flag meanings: [reference](notes/2026-12-05-ai-conversion-reference.md#conversation-evidence).
+Generic voices and unique leaders follow the unit through migration. Cast movement, facing and sound run on Halo 2's native `cs_*` commands and sound instances. The hook claims **builtin slot 845** only (`h1_tags::conversation::BUILTINS`). Offsets, addresses and flag meanings: [reference](notes/2026-12-05-ai-conversion-reference.md#conversation-evidence).
 
 ### Command scripts
 

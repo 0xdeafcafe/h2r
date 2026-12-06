@@ -47,6 +47,7 @@ scene-extract = { path = "../../engine/scene-extract" }
 content = { workspace = true, optional = true }
 # `spla`'s numbers (h1/plasma.rs): the tag layouts the converter and the renderer share.
 h1-contract.workspace = true
+h3-tags.workspace = true
 
 [dev-dependencies]
 lifted = { path = "../../runtime/lifted" }

@@ -205,7 +205,7 @@ pub fn read<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str) -> Resu
         native.push(rm.datum);
     }
     // A material a native family draws names its stored Halo 3 shader
-    // (`tags::h3_shader`) at its chart-less key; an object's parts are lit
+    // (`h3_tags::shader`) at its chart-less key; an object's parts are lit
     // by the object's light probe, never a page (docs/games/h3/materials.md,
     // "Object materials").
     // Any other is the placeholder, named with the pick that refuses it.

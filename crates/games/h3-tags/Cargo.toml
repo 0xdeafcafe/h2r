@@ -1,0 +1,12 @@
+[package]
+name = "h3-tags"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "Halo 3's tag layouts as the store and a built map hold them"
+
+[dependencies]
+map.workspace = true
+
+[lints]
+workspace = true

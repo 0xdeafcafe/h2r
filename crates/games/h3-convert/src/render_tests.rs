@@ -14,7 +14,7 @@ use map::TagId;
 use native_render::gpu::Image;
 use native_render::h3::world::{Camera, EXPOSURE, H3Look, H3World, mean_texel};
 use native_render::world::{Batch, World, WorldVertex};
-use tags::h3_shader::Halo3Shader;
+use h3_tags::shader::Halo3Shader;
 
 use crate::shader::{self, Chart};
 use crate::structure;

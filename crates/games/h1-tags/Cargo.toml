@@ -1,0 +1,15 @@
+[package]
+name = "h1-tags"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "Halo 1's tag layouts and script slots as the converter writes and the runtime reads them"
+
+[dependencies]
+# The scripts' builtin and type tables the AI slots name (`ai_slots`).
+hs.workspace = true
+# The font a weapon glyph set patches (`weapons`).
+font = { path = "../../formats/font" }
+
+[lints]
+workspace = true

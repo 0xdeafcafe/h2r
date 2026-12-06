@@ -9,7 +9,7 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::tags::GroupTag;
 use guest_layout::view::{Tags, objects};
 use hooks::{BuildError, Builder, Feature, Flow, Manifest, points};
-use tags::effects::h1_attachment::PointPhysics;
+use h1_tags::attachment::PointPhysics;
 
 pub const GUEST_CALLS: &[u32] = &[0x0016_97c0];
 

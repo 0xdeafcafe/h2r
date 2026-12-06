@@ -1,7 +1,7 @@
 //! Halo 3's material families, drawn natively (docs/games/h3/materials.md).
 //!
 //! `tags::material::ShaderLibrary::drawn` names a stored Halo 3 shader
-//! (group `rmsh`, `tags::h3_shader`); [`world::H3World`] binds the level's
+//! (group `rmsh`, `h3_tags::shader`); [`world::H3World`] binds the level's
 //! to the world pass and draws each through its family's WGSL, lit by the
 //! BSP's Halo 3 lightmap bundle. [`objects::H3Objects`] draws an object
 //! model's parts through the same family, lit by the object's light probe

@@ -92,8 +92,9 @@ h3_render::register(&mut families);
 |---|---|---|
 | `native-render` | `ShaderFamily`, `FrameStage` | `src/h1/`, `src/h3/`, `frame_graph/h3_exposure.rs` |
 | `sim-objects` | `MovementStep` and `MovementSteps` (`src/steps.rs`, built: `h3-sim` registers its step, keyed by the sandbox `MovementModel` word and claiming a definition by its format; a step reaches the host's world store, the object's `Motion` and its definition through `step(kind, object, &mut dyn StepHost)`), `DamageStep` and `DamageSteps` (`src/damage_steps.rs`, built the same way for a biped's hits and recharge), `VehicleBehaviour` and `VehicleBehaviours` (`src/vehicle_behaviour.rs`, built: `h3-sim` registers its `vehi` extension behaviours, claimed by the definition's format), and `h1-sim` registers the Halo 1 `MovementStep` (`h1_sim::seam`) | none |
-| `tags` | layouts owned by the game crate (`h1-tags`, `h3-tags`) | `h3_shader.rs`, `effects/h1_*.rs` |
-| `hs` | script slots and builtins | `h1_conversation.rs`, `h1_ai_slots/` |
+| `tags` | layouts owned by the game crate (`h1-tags`: `attachment`, `glow`, `lightning`; `h3-tags`: `shader`); built: `ShaderLibrary::stored_bytes` hands a game's crate the root of a tag in its group, and `tags` names no game group for it | none |
+| `hs` | `marked::MarkedCalls` and `marked::register` (`crates/formats/hs/src/marked.rs`, built: `h1-tags` registers its AI control calls, which `Scenario::builtin_names` and `validate` consult; the composition root and the converter's entry points call `h1_tags::register()`) | none |
+| `font` | `patch::Patcher` (built: `h1-tags`' weapon glyph `Set` implements it and boot hands it to the `glyphs` kit) | none |
 | `game-core` | settings rows | `h1_options.rs`, `h1_options_row.rs` |
 | `game-render` | `cinematic_pass` (`ReflectionTint`, `Request`, `install_draw`: built, `h1-runtime`'s `h1_cinematics` registers the tint and pushes the pass), layer glue | `native_layers_glue/h3.rs` |
 | `game-render` | `live_cubes::LiveCubeLevel`: which levels' objects read the live probe for their cubes (built; `h1-render` claims by the `ltmp` marker) | none |
@@ -114,9 +115,9 @@ where it is unless your change rewrites it anyway; the cleanup moves it.
 | Every engine crate that depends on a `games` crate: one `[[exception]]` each in `scripts/crate-domains.toml`, whose `until` names this page | rule 1 |
 | `sim-objects` `MovementModel::{Halo1, Halo3}` (`src/movement.rs`) | rule 2: the sandbox's model words are an enum of two games; the move is a registered key (a string word the steps claim) |
 | `h1-sim` `Halo1Movement` | the step answers a named gap until a host holds the `H1` store and a `World` (slice 8); when it runs, the biped's registered route replaces only Halo 2's movement, where retail Halo 1's `0x4c980` replaced the whole update |
-| `formats/font/src/h1_weapons` | rule 2 |
 | `scenario-edit/src/native_view/h1_look.rs`, `studio`, `editor-core`, `cmd-live` | rule 2 |
 | The modules in the seam table above | rule 2 |
+| `native-render/src/h3/` (all of it), `game-render/src/native_{objects,world}_glue.rs`, `game-h1` | rule 1: read `h3_tags::shader::Halo3Shader`, `h1_tags::{ai_slots, attachment, conversation}` directly; one `[[exception]]` each until the Halo 3 family and the Halo 1 hooks sit behind seams |
 | `native-render/src/h3/{standard.wgsl, world.rs, reference.rs}`: the Halo 3 self-illumination (`plasma`, `3_channel_self_illum`, `multilayer_additive`) and `rmcs` multiply-map maths | rule 2: `crates/games/h3-render` does not exist, so they extend the Halo 3 family path in `native-render` |
 
 ## Not verified

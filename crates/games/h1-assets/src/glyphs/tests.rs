@@ -148,7 +148,7 @@ fn one_scale_holds_across_weapons_inside_retails_range() {
     // until retail's limits bite.
     let (pistol, rifle) = (scale(0.088, 0.091), scale(0.289, 0.107));
     assert_eq!(rifle.1, 22);
-    assert!(pistol.0 < rifle.0 / 2 && pistol.1 >= h1_weapons::MIN_HEIGHT);
+    assert!(pistol.0 < rifle.0 / 2 && pistol.1 >= weapons::MIN_HEIGHT);
     // Same ppu: the rifle's width is its length at 205 px a unit.
     assert_eq!(rifle.0, (0.289 * PX_PER_UNIT).round() as usize);
     // The sniper rifle is held to 100 wide, and no lower than 18 tall.
@@ -167,11 +167,11 @@ fn a_glyph_has_line_work_inside() {
     let (g, _) = glyph(&gun([1.0, 0.0, 0.0], 0.3, 0.1)).unwrap();
     let (w, h) = (usize::from(g.width), usize::from(g.height));
     let levels: std::collections::BTreeSet<_> = g.alpha.iter().copied().collect();
-    assert!(levels.contains(&h1_weapons::FILL) && levels.contains(&h1_weapons::LINE));
+    assert!(levels.contains(&weapons::FILL) && levels.contains(&weapons::LINE));
     // Lines that are not on the outline: bright pixels with ink all round.
     let inner = (1..h - 1)
         .flat_map(|y| (1..w - 1).map(move |x| (x, y)))
-        .filter(|&(x, y)| g.at(x, y) >= h1_weapons::LINE && g.at(x - 1, y) > 0 && g.at(x + 1, y) > 0 && g.at(x, y - 1) > 0 && g.at(x, y + 1) > 0)
+        .filter(|&(x, y)| g.at(x, y) >= weapons::LINE && g.at(x - 1, y) > 0 && g.at(x + 1, y) > 0 && g.at(x, y - 1) > 0 && g.at(x, y + 1) > 0)
         .count();
     assert!(inner >= 8, "{inner} interior line pixels");
 }

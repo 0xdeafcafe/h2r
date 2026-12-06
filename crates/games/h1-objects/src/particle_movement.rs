@@ -4,7 +4,7 @@ use h1_map::{H1Map, TagId as H1TagId};
 use map::{FourCC, build::Block};
 use tags::defs::{self, Defs, Record, Val};
 use tags::effects::function::{Function, FunctionType};
-use tags::effects::h1_attachment::PointPhysics;
+use h1_tags::attachment::PointPhysics;
 
 use crate::{Error, Result, h1};
 

@@ -104,8 +104,27 @@ fn fixture() -> (Scenario, Catalog) {
     (scenario, catalog)
 }
 #[test]
-fn marked_vehicle_count_keeps_the_retail_grenade_count_name() {
-    use crate::h1_ai_slots::{CONTROL_TOKEN, Operation, VEHICLE_COUNT};
+fn a_marked_call_keeps_the_retail_builtin_name() {
+    use crate::marked::{MarkedCalls, MarkedOperation};
+
+    const VEHICLE_COUNT: u16 = 241;
+    const CONTROL_TOKEN: &str = "test_marked_control";
+    const MARKER: u32 = 0x0000_0d00;
+
+    /// A game's marked calls, invented for the test: one operation on one slot.
+    struct Marked;
+    impl MarkedCalls for Marked {
+        fn token(&self) -> &'static str {
+            CONTROL_TOKEN
+        }
+        fn claims_slot(&self, slot: u16) -> bool {
+            slot == VEHICLE_COUNT
+        }
+        fn operation(&self, marker: u32) -> Option<MarkedOperation> {
+            (marker == MARKER).then_some(MarkedOperation { slot: VEHICLE_COUNT, parameters: &[] })
+        }
+    }
+    crate::marked::register(&Marked);
 
     let (mut scenario, _) = fixture();
     let name_offset = scenario.strings.len() as u32;
@@ -118,7 +137,7 @@ fn marked_vehicle_count_keeps_the_retail_grenade_count_name() {
         node.opcode = VEHICLE_COUNT;
     }
     scenario.nodes[1].string_offset = marker_offset;
-    scenario.nodes[1].data = Operation::VehicleCount.marker();
+    scenario.nodes[1].data = MARKER;
     scenario.nodes[3].string_offset = name_offset;
     assert_eq!(scenario.builtin_names().unwrap()[&VEHICLE_COUNT], "unit_get_total_grenade_count");
 

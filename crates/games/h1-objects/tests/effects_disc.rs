@@ -1207,7 +1207,7 @@ fn every_foot_converts() {
 fn entry_lifepod_burns_at_its_halo1_marker_and_rate() {
     use h1_objects::particles::{self, TICK};
     use tags::effects::function::Function;
-    use tags::effects::h1_attachment::{PointPhysics, population_word};
+    use h1_tags::attachment::{PointPhysics, population_word};
 
     let m = h1_level("a30").unwrap();
     let base = Base::read(&mut h2_map("05a_deltaapproach")).unwrap();

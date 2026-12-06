@@ -1,7 +1,7 @@
 //! Lower scripted platoon actions into the level's Halo 2 orders and squads.
 
 use crate::ai::control::{Action, Control, Platoon};
-use hs::h1_ai_slots::{
+use h1_tags::ai_slots::{
     CONTROL, CONTROL_TOKEN, ManeuverEdge, Operation as RuntimeOperation, PlatoonRule,
     PlatoonTrigger, Registry, encode_words,
 };
@@ -15,7 +15,7 @@ fn switch_name(platoon: Platoon) -> String {
 }
 
 fn encode_follow_geometry(control: &Control) -> Result<String> {
-    use hs::h1_ai_slots::migration as wire;
+    use h1_tags::ai_slots::migration as wire;
 
     let mut blocks = String::new();
     let mut directory = String::with_capacity(wire::DIRECTORY);
@@ -431,7 +431,7 @@ impl Compiler<'_> {
         let mut compiled = Vec::with_capacity(args.len());
         for (&arg, &ty) in args.iter().zip(parameters) {
             let node = *self.t.node(arg)?;
-            let literal = if ty == hs::h1_ai_slots::ACTOR_TYPE
+            let literal = if ty == h1_tags::ai_slots::ACTOR_TYPE
                 && node.atom()
                 && !node.global()
                 && self.h1.type_name(node.opcode())? == "actor_type"
@@ -519,9 +519,9 @@ impl Compiler<'_> {
         } else {
             for index in 0..registry.words() {
                 let initial =
-                    if registry == Registry::Follow && index >= hs::h1_ai_slots::FOLLOW_WORDS {
-                        let word = (index - hs::h1_ai_slots::FOLLOW_WORDS)
-                            % hs::h1_ai_slots::MIGRATION_WORDS;
+                    if registry == Registry::Follow && index >= h1_tags::ai_slots::FOLLOW_WORDS {
+                        let word = (index - h1_tags::ai_slots::FOLLOW_WORDS)
+                            % h1_tags::ai_slots::MIGRATION_WORDS;
                         self.ai_control.map_or(0, |control| {
                             control
                                 .automatic_migration
@@ -640,11 +640,11 @@ impl Compiler<'_> {
                 .push((h1_map::Group::new(b"char"), rule.character.clone()));
         }
         let offset = self.intern(data.as_bytes());
-        self.declare_state_word(hs::h1_ai_slots::PERCEPTION_STATE, offset)
+        self.declare_state_word(h1_tags::ai_slots::PERCEPTION_STATE, offset)
     }
 
     pub(super) fn install_combat_timers(&mut self) -> Result<Option<u32>> {
-        use hs::h1_ai_slots::timers;
+        use h1_tags::ai_slots::timers;
 
         let Some(control) = self.ai_control else {
             return Ok(None);
@@ -742,7 +742,7 @@ impl Compiler<'_> {
             }
             .append_to(&mut rules);
         }
-        if rules.len() > hs::h1_ai_slots::MAX_PLATOON_TEXT {
+        if rules.len() > h1_tags::ai_slots::MAX_PLATOON_TEXT {
             return Err(invalid(
                 "converted AI platoon table exceeds its argument size",
             ));

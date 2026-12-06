@@ -1,7 +1,7 @@
 # Button icons for the device in use
 
 Status: Built. Unit tested on synthetic fonts; the game's own text path is under "Not verified".
-Code: `crates/formats/font/src/h1_weapons/`, `crates/games/h1-assets/src/glyphs/`, `crates/extensions/game-core/src/icons.rs`, `crates/extensions/game-core/src/title_prompt.rs`, `crates/formats/font/src/icons/`, `crates/platform/input/src/active.rs`. Tests: listed under "Tests".
+Code: `crates/games/h1-tags/src/weapons/`, `crates/games/h1-assets/src/glyphs/`, `crates/extensions/game-core/src/icons.rs`, `crates/extensions/game-core/src/title_prompt.rs`, `crates/formats/font/src/icons/`, `crates/platform/input/src/active.rs`. Tests: listed under "Tests".
 Switch: `H2_ICONS` (`--icons`), see [switches.md](../../runtime/switches.md).
 
 Halo 2 draws button prompts ("Press X to pick up", the menu legends, the
@@ -318,9 +318,9 @@ the `glyphs` kit adds them to every font at code units of their own.
 
 | Piece | Where |
 |---|---|
-| Slots and code units | `font::h1_weapons`: U+E700 + slot, 14 slots (assault rifle, pistol, sniper rifle, shotgun, rocket launcher, plasma pistol, plasma rifle, needler, flamethrower, fuel rod gun, energy sword, frag grenade, plasma grenade, Custom Edition's plasma cannon) |
+| Slots and code units | `h1_tags::weapons`: U+E700 + slot, 14 slots (assault rifle, pistol, sniper rifle, shotgun, rocket launcher, plasma pistol, plasma rifle, needler, flamethrower, fuel rod gun, energy sword, frag grenade, plasma grenade, Custom Edition's plasma cannon) |
 | Drawing from a model | `h1_assets::glyphs` |
-| Grenades | `font::h1_weapons::grenade`, shapes drawn in code like the button icons; no retail pixel is copied |
+| Grenades | `h1_tags::weapons::grenade`, shapes drawn in code like the button icons; no retail pixel is copied |
 | The file | `<data>/h1/weapon-glyphs.h1wg` (`content::store::h1_weapon_glyphs`), written by the import, read at boot; no image is in the repository |
 | Into the fonts | `KitInputs::weapon_glyphs`, then `kits::glyphs` after the gear and the marks (`workspace::kits`) |
 | Into the rows | `h1_assets::text::events`: a weapon's pickup argument is its glyph's code unit when the weapon is drawable, else its authored silhouette |
@@ -357,7 +357,7 @@ not, that the set lacks. A weapon that cannot be drawn is named in the import's
 output: the Custom Edition plasma cannon is stored with vertex type 4, whose
 vertex entry is outside the tag memory the reader follows, so it reads as
 `unsupported: cache vertex type 4` ([models.md](../../games/h1/objects/models.md))
-and keeps its authored silhouette in the prompt. `h1_weapons::VERSION` is the
+and keeps its authored silhouette in the prompt. `h1_tags::weapons::VERSION` is the
 file's version: a file of another version is drawn again.
 
 The preview sheet (`cargo xtask test -p h1-assets --disc -E
@@ -427,7 +427,7 @@ All use synthetic fonts and in-memory files.
   Synthetic generated handlers verify both hook argument offsets, preserve
   the high word and neighbouring arguments, and execute the original handler.
 
-- `font::h1_weapons`: slots and code units, grenades in retail's metrics, a set
+- `h1_tags::weapons`: slots and code units, grenades in retail's metrics, a set
   surviving its file, glyphs going into a font and back out unchanged.
 - `h1_assets::glyphs`: the barrel to the right for models facing every way, a
   diagonal and a leaning standing barrel, markers over the longer side, one
