@@ -1,5 +1,5 @@
-//! Search the current scenario's localized text through the same query as
-//! `strings.list` (docs/apps/studio/frame.md, "Content").
+//! Map annotations and localized text, searched through `strings.list`
+//! (docs/apps/studio/frame.md, "Content").
 
 use dear_imgui_rs::{ListClipper, Ui};
 use serde_json::{Value, json};
@@ -12,6 +12,8 @@ const PAGE: usize = 200;
 
 #[derive(Default)]
 pub(super) struct TextUi {
+    annotations: bool,
+    annotation_filter: String,
     input: String,
     query: String,
     language: Option<Language>,
@@ -22,6 +24,87 @@ pub(super) struct TextUi {
 
 impl TextUi {
     pub(super) fn draw(&mut self, ui: &Ui, app: &mut App) {
+        app.sync_map_text();
+        let reveal = std::mem::take(&mut app.map_text.reveal);
+        if reveal {
+            self.annotations = true;
+        }
+        if let Some(view) = super::controls::segmented(
+            ui,
+            &["Localized strings", "Map annotations"],
+            "text-view",
+            usize::from(self.annotations),
+        ) {
+            self.annotations = view == 1;
+        }
+        if self.annotations {
+            self.draw_annotations(ui, app, reveal);
+        } else {
+            self.draw_strings(ui, app);
+        }
+    }
+
+    fn draw_annotations(&mut self, ui: &Ui, app: &mut App, reveal: bool) {
+        let Some(map) = app.session.map_name() else {
+            ui.text_wrapped("Open a map to see its annotations.");
+            return;
+        };
+        ui.text_disabled(format!("{map} · Editor annotations"));
+        if let Some(draft) = app.map_text.draft.as_mut() {
+            let [x, y, z] = draft.at;
+            ui.text_disabled(format!("Position {x:.2}, {y:.2}, {z:.2}"));
+            if reveal {
+                ui.set_keyboard_focus_here();
+            }
+            ui.input_text_multiline("##map-annotation-text", &mut draft.text, [-1.0, 90.0]).build();
+            let missing = draft.text.trim().is_empty().then_some("Enter annotation text");
+            if super::controls::action_off(ui, "Save text", "map-annotation-save", missing)
+                && let Err(why) = app.map_text.save()
+            {
+                app.map_text.error = Some(why);
+            }
+            ui.same_line();
+            if super::controls::action(ui, "Cancel", "map-annotation-cancel") {
+                app.map_text.draft = None;
+            }
+        }
+        if let Some(why) = app.map_text.error.as_deref() {
+            super::states::failed(ui, "Map text could not be read or saved", why);
+        }
+        if app.map_text.labels().is_empty() && app.map_text.draft.is_none() {
+            ui.text_wrapped("Choose Add map text in the viewport’s More menu and click the map.");
+        }
+        if app.map_text.labels().is_empty() {
+            return;
+        }
+        ui.set_next_item_width(-1.0);
+        ui.input_text("##map-annotation-filter", &mut self.annotation_filter)
+            .hint("Find map annotations")
+            .build();
+        let query = self.annotation_filter.trim().to_lowercase();
+        let rows = app.map_text.labels();
+        let selected = app.map_text.draft.as_ref().map(|label| label.id);
+        let mut pick = None;
+        for label in rows.iter().filter(|label| label.text.to_lowercase().contains(&query)) {
+            let first = label.text.lines().next().unwrap_or_default();
+            let name = super::controls::fit_text(ui, first, ui.content_region_avail()[0]);
+            let _disabled = ui.begin_disabled_with_cond(selected.is_some() && selected != Some(label.id));
+            if ui.selectable_config(format!("{name}###map-annotation-{}", label.id))
+                .selected(selected == Some(label.id))
+                .build()
+                && selected != Some(label.id)
+            {
+                pick = Some(label.clone());
+            }
+            ui.set_item_tooltip(&label.text);
+        }
+        if let Some(label) = pick {
+            app.map_text.draft = Some(label);
+            app.map_text.reveal = true;
+        }
+    }
+
+    fn draw_strings(&mut self, ui: &Ui, app: &mut App) {
         let map = app.shown_map_name().map(str::to_owned);
         if self.source != map {
             self.source = map;

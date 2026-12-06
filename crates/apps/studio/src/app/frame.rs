@@ -315,6 +315,10 @@ impl Chain {
 /// The frame's state in the App.
 #[derive(Default)]
 pub struct Frame {
+    /// The Home page is in front of the open documents.
+    pub home: bool,
+    /// The global tag browser can be in front while a map stays open.
+    pub repository: bool,
     pub chain: Chain,
     /// The node a click would open, shown as a card (Space on a chip);
     /// the chain does not move.
@@ -326,6 +330,8 @@ pub struct Frame {
     pub world: super::world::World,
     /// Here's share of the window against the Bench: the one divider.
     pub split: Split,
+    /// Map and repository panel positions and visibility.
+    pub panels: [PanelLayout; 2],
     /// The drawer's open tab; `None` shows only its tab row.
     pub drawer: Option<Drawer>,
     /// The link the app was last brought to (`App::sync_bench`): a tag
@@ -345,6 +351,35 @@ pub struct Frame {
     pub level_started: Option<String>,
     /// The picked block-out brush as `sync_bench` last saw it.
     pub blockout_seen: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PanelLayout {
+    pub browser_on_right: bool,
+    pub browser_hidden: bool,
+    pub editor_hidden: bool,
+    pub locked: bool,
+}
+
+impl PanelLayout {
+    pub fn snapshot(self) -> Value {
+        json!({
+            "browser_on_right": self.browser_on_right,
+            "browser_hidden": self.browser_hidden,
+            "editor_hidden": self.editor_hidden,
+            "locked": self.locked,
+        })
+    }
+
+    pub fn restore(value: &Value) -> Self {
+        let browser_hidden = value["browser_hidden"].as_bool().unwrap_or_default();
+        Self {
+            browser_on_right: value["browser_on_right"].as_bool().unwrap_or_default(),
+            browser_hidden,
+            editor_hidden: !browser_hidden && value["editor_hidden"].as_bool().unwrap_or_default(),
+            locked: value["locked"].as_bool().unwrap_or_default(),
+        }
+    }
 }
 
 /// Here's share of the window: the divider's three stops (` cycles them).
@@ -398,6 +433,7 @@ impl Split {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drawer {
     Library,
+    MapTags,
     Patches,
     Problems,
     Generate,
@@ -405,12 +441,13 @@ pub enum Drawer {
 }
 
 impl Drawer {
-    pub const ALL: [Drawer; 5] =
-        [Drawer::Library, Drawer::Patches, Drawer::Problems, Drawer::Generate, Drawer::Console];
+    pub const ALL: [Drawer; 6] =
+        [Drawer::Library, Drawer::MapTags, Drawer::Patches, Drawer::Problems, Drawer::Generate, Drawer::Console];
 
     pub fn id(self) -> &'static str {
         match self {
             Drawer::Library => "library",
+            Drawer::MapTags => "map-tags",
             Drawer::Patches => "patches",
             Drawer::Problems => "problems",
             Drawer::Generate => "generate",
@@ -421,6 +458,7 @@ impl Drawer {
     pub fn label(self) -> &'static str {
         match self {
             Drawer::Library => "Library",
+            Drawer::MapTags => "Map tags",
             Drawer::Patches => "Patches",
             Drawer::Problems => "Problems",
             Drawer::Generate => "Generate",

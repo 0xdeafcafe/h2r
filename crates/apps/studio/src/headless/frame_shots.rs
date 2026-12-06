@@ -64,9 +64,9 @@ fn tag(group: &[u8; 4], path: &str) -> Address {
 
 fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     h.screenshot(app, 6, &dir.join(format!("{name}.png"))).unwrap();
-    // Every screen has the two bar rows and the drawer's row.
-    for id in ["studio-bar", "studio-chain", "drawer-row"] {
-        assert!(rect(h, id).is_some(), "{name}: no {id}");
+    assert!(rect(h, "studio-bar").is_some(), "{name}: no global bar");
+    for id in ["studio-chain", "drawer-row"] {
+        assert_eq!(rect(h, id).is_some(), !app.frame.home, "{name}: {id}");
     }
     // Every control is one of the kinds and looks like it ("Controls").
     let mut found = crate::ui::controls::check(&h.scene.items, &h.controls);
@@ -92,6 +92,7 @@ fn the_frame_screens_render_with_one_shape() {
     // First start: no store, no source.
     let mut app = App::new();
     app.set_data_root(t.0.join("empty"));
+    app.load_session_snapshot();
     shot(&mut h, &mut app, &dir, "1-first-start");
     assert!(rect(&h, "first-start").is_some());
     assert!(rect(&h, "bench-head").is_none(), "the first start fills Here and the Bench");

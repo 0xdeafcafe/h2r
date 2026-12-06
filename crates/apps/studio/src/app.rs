@@ -32,6 +32,7 @@ mod library;
 mod navigation;
 pub mod map_cards;
 pub mod map_pack;
+pub mod map_text;
 pub mod blockout;
 pub mod blockout_bench;
 pub mod blockout_live;
@@ -385,6 +386,7 @@ pub enum Action {
     SetTool(ToolKind),
     OpenEngineVr,
     OpenText,
+    PlaceMapTextAt([f32; 3]),
     OpenCinematicDrafts { create: bool },
     /// Show an editor's surface: the View menu's editors and a document
     /// brought forward.
@@ -791,6 +793,7 @@ pub struct App {
     pub scripts: ScriptsTool,
     /// The Cinematics panel: the open map's cutscenes and camera points.
     pub cinematic_drafts: cinematic_drafts::Drafts,
+    pub map_text: map_text::MapText,
     pub cinematics: CinematicsTool,
     /// Pairing with a running game: what the agent API asks of it and what
     /// it publishes back (`crate::play::pair`).
@@ -961,6 +964,7 @@ impl App {
             hud: HudTool::default(),
             scripts: ScriptsTool::default(),
             cinematic_drafts: cinematic_drafts::Drafts::default(),
+            map_text: map_text::MapText::default(),
             cinematics: CinematicsTool::default(),
             pairing: Default::default(),
             tags: TagDoc::default(),
@@ -1010,6 +1014,7 @@ impl App {
     /// to and from the save storage under it.
     pub fn set_data_root(&mut self, root: PathBuf) {
         self.favourites = favourites::Favourites::at(root.clone());
+        self.map_text = map_text::MapText::default();
         self.session.set_data_root(root.clone());
         self.hoppers.set_data_root(root.clone());
         self.data_root = Some(root);
@@ -1372,6 +1377,18 @@ impl App {
     }
 
     fn run_action(&mut self, action: Action) {
+        if matches!(&action,
+            Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_)
+            | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
+            | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_) | Action::FocusDoc(_)
+            | Action::OpenText | Action::OpenEngineVr | Action::OpenCinematicDrafts { .. }
+        ) {
+            self.frame.home = false;
+            if self.frame.repository && matches!(&action, Action::SelectMap(_) | Action::FocusDoc(Doc::Map)) {
+                self.frame.chain.restore(self.scenario_link());
+            }
+            self.frame.repository = false;
+        }
         match action {
             Action::OpenSource(path) => self.open_source(&path),
             // Re-picking the open map keeps it (and its edits).
@@ -1457,7 +1474,10 @@ impl App {
             Action::PreviewInGame(doc) => self.preview_in_game(doc),
             Action::OpenDoc(doc) => self.open_doc(doc),
             Action::FocusDoc(doc) => self.focus_doc(doc),
-            Action::ShowHome => self.show_home(),
+            Action::ShowHome => {
+                self.frame.home = true;
+                self.show_home();
+            }
             Action::CloseDoc(doc) => self.close_doc(doc),
             Action::UndoDoc(doc) => self.undo_redo_doc(doc, true),
             Action::RedoDoc(doc) => self.undo_redo_doc(doc, false),
@@ -1653,6 +1673,7 @@ impl App {
                     scope: frame::Scope::Everywhere,
                 });
             }
+            Action::PlaceMapTextAt(at) => self.place_map_text(at),
             Action::OpenEngineVr => {
                 self.frame.peek = None;
                 self.frame.chain.hop(frame::Link {
@@ -2380,6 +2401,8 @@ impl App {
             .and_then(|s| self.session.open_named(s, name).map_err(|e| e.to_string()));
         match opened {
             Ok(()) => {
+                self.frame.home = false;
+                self.frame.repository = false;
                 self.forget_library_state();
                 self.loaded = Some(name.to_owned());
                 self.saved_path = None;

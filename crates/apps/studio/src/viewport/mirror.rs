@@ -483,7 +483,15 @@ pub(crate) fn gameplay_labels(app: &App, eye: Vec3) -> Vec<Label> {
                 }),
         );
     }
-    let mut labels = dedupe(drafts);
+    let [r, g, b, _] = theme::TEXT;
+    let colour = [r, g, b].map(|c| (c * 255.0).round() as u8);
+    let mut labels: Vec<_> = app.map_text.labels().iter().map(|note| {
+        let first = note.text.lines().next().unwrap_or_default();
+        let mut label = Label::new(note.at, first.to_owned(), colour);
+        label.detail = "Map annotation".into();
+        label
+    }).collect();
+    labels.extend(dedupe(drafts));
     mark_occluded(&mut labels, eye, app.session.world().0);
     labels
 }

@@ -194,6 +194,12 @@ pub(super) fn draw(
         ui.same_line();
     }
     if let Some(_popup) = super::controls::menu(ui, "More", "toolbar-more", "Additional viewport tools") {
+        if app.session.is_open()
+            && app.loaded_halo1().is_none()
+            && ui.menu_item("Add map text…###add-map-text")
+        {
+            viewport.arm_map_text(app);
+        }
         if app.loaded_halo1().is_none()
             && let Some(map) = crate::app::places::here_map(app)
             && ui.menu_item("New map tag…###new-map-tag")

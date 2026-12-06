@@ -13,8 +13,9 @@ use geometry_edit::areas::{AreaRow, faces_label};
 use crate::app::bsp_areas::AreaAction;
 use crate::app::{Action, App};
 use crate::theme;
+use crate::viewport::ViewportView;
 
-pub(super) fn bsp_picker(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+pub(super) fn bsp_picker(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>) {
     let groups = app.bsp_groups();
     if groups.is_empty() {
         return;
@@ -36,6 +37,13 @@ pub(super) fn bsp_picker(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
                     actions.push(Action::Area(AreaAction::Select(Some(row.target))));
                     ui.close_current_popup();
                 }
+            }
+            if app.loaded_halo1().is_none() {
+                if ui.menu_item("Draw BSP switch volume…") {
+                    viewport.arm_volume();
+                    ui.close_current_popup();
+                }
+                ui.set_item_tooltip("Draw the trigger volume, then choose Link BSPs in its Inspector.");
             }
             ui.separator();
         }

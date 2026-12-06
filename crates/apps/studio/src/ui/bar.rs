@@ -24,8 +24,8 @@ pub(super) enum Command {
 }
 
 /// One row for the global bar, one for the chain.
-pub(super) const fn height() -> f32 {
-    2.0 * theme::BAR
+pub(super) const fn height(home: bool) -> f32 {
+    if home { theme::BAR } else { 2.0 * theme::BAR }
 }
 
 /// The rows of the bar's own window: the global bar. The chain row under
@@ -83,7 +83,7 @@ pub(super) fn draw(
             let style = ui.clone_style();
             let spacing = style.item_spacing()[0];
             let pad = style.frame_padding()[0] * 2.0;
-            let nav_width: f32 = controls::menu_width(ui, "Engine") + controls::menu_width(ui, "Content") + ui.calc_text_size(format!("{GO_TO}{}", controls::ELLIPSIS))[0]
+            let nav_width: f32 = controls::menu_width(ui, "Workspace") + controls::menu_width(ui, "Engine") + controls::menu_width(ui, "Content") + ui.calc_text_size(format!("{GO_TO}{}", controls::ELLIPSIS))[0]
                 + pad
                 + spacing
                 + super::package_bar::width(ui, app);
@@ -102,9 +102,16 @@ pub(super) fn draw(
             }
             ui.set_item_tooltip("Go to anything: levels, tags, commands (Cmd+K)");
             ui.same_line();
+            workspace_menu(ui, app);
+            ui.same_line();
             if let Some(_menu) = controls::menu(ui, "Content", "bar-content", "Content workspaces") {
-                if ui.menu_item("Tags") {
-                    app.frame.drawer = Some(crate::app::frame::Drawer::Library);
+                if ui.menu_item("Tag Repository") {
+                    super::frame::show_repository(app);
+                }
+                if app.session.is_open() && ui.menu_item("Map tags") {
+                    app.frame.home = false;
+                    app.frame.repository = false;
+                    app.frame.drawer = Some(crate::app::frame::Drawer::MapTags);
                 }
                 if ui.menu_item("Text") {
                     actions.push(Action::OpenText);
@@ -162,6 +169,43 @@ pub(super) fn draw(
             play.bar_pill(ui, app, &view, clicked);
         });
     command
+}
+
+fn workspace_menu(ui: &Ui, app: &mut App) {
+    let Some(_menu) = controls::menu(ui, "Workspace", "bar-workspace", "Home and panel layout") else {
+        return;
+    };
+    if ui.menu_item_enabled_selected_no_shortcut("Home", app.frame.home, true) {
+        app.frame.home = !app.frame.home;
+    }
+    if app.frame.repository
+        && (crate::app::places::here_map(app).is_some() || app.loaded_halo1().is_some())
+        && ui.menu_item("Return to map")
+    {
+        app.frame.home = false;
+        app.frame.repository = false;
+        app.frame.chain.restore(app.scenario_link());
+    }
+    if app.frame.home || super::frame::full_width_editor(app) {
+        return;
+    }
+    let index = super::frame::panel_index(app);
+    let layout = &mut app.frame.panels[index];
+    let browser = if index == 0 { "Tag browser" } else { "Viewport" };
+    ui.separator();
+    if ui.menu_item_enabled_selected_no_shortcut("Lock layout", layout.locked, true) {
+        layout.locked = !layout.locked;
+    }
+    if ui.menu_item_enabled_selected_no_shortcut(browser, !layout.browser_hidden, !layout.locked && !layout.editor_hidden) {
+        layout.browser_hidden = !layout.browser_hidden;
+    }
+    if ui.menu_item_enabled_selected_no_shortcut("Inspector", !layout.editor_hidden, !layout.locked && !layout.browser_hidden) {
+        layout.editor_hidden = !layout.editor_hidden;
+    }
+    let placement = if layout.browser_on_right { "Dock on left" } else { "Dock on right" };
+    if ui.menu_item_enabled_selected_no_shortcut(format!("{placement} ({browser})"), false, !layout.locked) {
+        layout.browser_on_right = !layout.browser_on_right;
+    }
 }
 
 /// The chain row, under the bar's row (docs/apps/studio/frame.md).

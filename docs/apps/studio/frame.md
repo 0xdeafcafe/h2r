@@ -1,11 +1,10 @@
 # The frame: Content, Chain, Bench
 
-Status: built. The fixed frame holds global controls, the scenario viewport or Content browser, the active editor, and the Drawer. Commands and navigation share the same application state exposed by `chain.*`, `node.peek`, and `world.*`.
+Studio opens at Home on the first launch. Choose **Tag Repository**, **Content Packages**, or **Maps**. Maps opens a sourced map or starts a scenario from a template. **Workspace → Home** brings the page forward while the map and its edits remain open.
 
-One window shape for every asset: a global bar, **Here** (the level you
-stand in, or the Repository), the **Chain** of hops from Here outward, the
-**Bench** (the editor of the chain's last link) and the **Drawer**. A hop
-adds a link; nothing closes.
+An open workspace has a global bar, a viewport or tag browser, the **Chain**
+of links, the **Bench** for the selected item, and the **Drawer** for
+supporting tools. A hop adds a link without closing documents.
 
 The words, one each across the window and the guide:
 
@@ -19,11 +18,11 @@ The words, one each across the window and the guide:
 
 | Part | Scope | State |
 |---|---|---|
-| Global bar | global | **Go to…** (Cmd+K), **Content**, **Engine**, **Writes to**, reload status, and the game session. `chain.get` reports the write target, the waiting count and the game under `global`. |
+| Global bar | global | **Go to…** (Cmd+K), **Workspace**, **Content**, **Engine**, **Writes to**, reload status, and the game session. `chain.get` reports the write target, the waiting count and the game under `global`. |
 | Chain | your path | one chip, the open scenario's name (**Scenarios** when none is open) with ▾, which is the level picker; then the links opened after it (`ui/chain_row.rs`); navigation only |
 | Here | the level, or the Repository | the scenario viewport, or the Content tag tree |
 | Bench | one asset | the active editor. Tag forms include a preview, fields, References and Where used |
-| Drawer | global | Library, Patches, Problems, Generate, Console |
+| Drawer | global and open map | Library, Map tags, Patches, Problems, Generate, Console |
 
 ## The window
 
@@ -42,9 +41,15 @@ The words, one each across the window and the guide:
 +---------------------------------------------------------------+
 ```
 
-The rectangles come from `ui::frame::regions`. Drag the divider to set the
-viewport to 75, 50 or 20 percent of the editing width. The Drawer uses the
-space above its row when it is open.
+**Workspace** controls pane position and visibility. Dock the viewport or
+tag browser on either side, hide the viewport or Inspector to give the other
+pane the full width, and lock the layout to keep the current arrangement.
+The map and repository each remember their panel position, visibility, and
+lock. While the layout is editable, drag the map divider to set the viewport
+to 75, 50, or 20 percent.
+
+Global UI and HUD editors and the package stack use the full width
+of the work area. The Drawer uses the space above its row when it is open.
 
 
 | Bench shows | When |
@@ -55,15 +60,17 @@ space above its row when it is open.
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | how to fill it | nothing open |
 
-With no store, no source and no map, the first start (`workspace::first_start`)
-fills Here and the Bench until a tool or a link asks for the Bench.
+**Content → Map tags** opens the tags used by the current map. **Content →
+Tag Repository** opens the global browser while the map stays open. Use
+**Workspace → Return to map** to go back to the scenario. Cmd+L opens or
+closes the map tag list in the map workspace and the Library elsewhere.
 
 The chain and the app stay in step (`App::sync_bench`, once a frame): one
 placement picked in Here is a hop to `place:` from Here; clearing the pick
 takes a placement's bench back to Here; a tag link shows the open level's
 copy, else the first map in reach, read only.
 
-`chain.layout {here?: 75|50|20, drawer?: "library"|"patches"|"problems"|"generate"|"console"|""}`
+`chain.layout {here?: 75|50|20, drawer?: "library"|"map-tags"|"patches"|"problems"|"generate"|"console"|""}`
 sets the divider and the drawer; `chain.get` answers them as `layout`.
 
 ## Controls
@@ -130,7 +137,7 @@ menu in the global bar carries pause, resume and stop controls across tabs.
 volumes over the viewport. Use **Switch BSP** in the BSP menu to frame another
 BSP. Double-click a BSP row or a surface to enter geometry editing.
 
-**New repository tag…** in Content creates a tag source scoped to all maps.
+**New tag…** in the Tag Repository creates a tag source scoped to all maps.
 **New map tag…** in the viewport’s **More** menu scopes it to the open Halo 2
 map. **New screen tag…** in UI Screens offers screen groups for the main menu.
 **New HUD tag…** offers HUD groups for the map open in the HUD editor. All four
@@ -140,9 +147,11 @@ Choose a package when no edit target is set. Add any required references and
 assets in the package before building it into a map.
 
 The Inspector shows what is under selection. With the selection clear, the
-Scenario view shows level properties, counts, scripts and cinematics. A volume
-can link two BSPs through its **Link BSPs** menu. Choose a source and destination
-in scenario order.
+Scenario view shows level properties, counts, scripts and cinematics.
+
+Open **BSPs → Draw BSP switch volume…** and draw the trigger in the viewport.
+In the selected volume's Inspector, use **Link BSPs** to choose the source
+and destination in scenario order.
 
 Adding the link is one undo step. See
 [trigger volumes](editor-scenario.md) and
@@ -190,8 +199,17 @@ supported types. References and Where used expand inside the form. When a shared
 opened for editing, choose the scenario or all maps that use it before
 changing fields.
 
-**Content → Text** searches the localized strings of the open or browsed map
+**Content → Text** searches **Localized strings** in the open or browsed map
 using `strings.list`. Choose a language and click a result to copy its text.
+
+To place editor text, choose **More → Add map text…** in the map viewport
+and click a surface. Text opens **Map annotations** with that position. Save
+the label to show it in the editor viewport. Search the annotations and select
+one to edit it.
+
+Studio keeps annotations per source map or authored map package in its local
+data under `studio/map-text` (`app/map_text.rs`).
+
 **Engine** opens VR, UI screens and HUD tools. Go to includes those destinations,
 the Text workspace, and New scenario and New cinematic.
 

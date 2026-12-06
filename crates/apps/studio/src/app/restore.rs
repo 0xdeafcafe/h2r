@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use super::frame::{Chain, Drawer, Link, Scope, Split};
+use super::frame::{Chain, Drawer, Link, PanelLayout, Scope, Split};
 use super::graph::Address;
 use super::{Action, App, ToolKind};
 
@@ -34,6 +34,9 @@ impl App {
             "package": self.opened_package,
             "tool": self.tool.title(),
             "split": self.frame.split.percent(),
+            "panels": self.frame.panels.map(PanelLayout::snapshot),
+            "home": self.frame.home,
+            "repository": self.frame.repository,
             "drawer": self.frame.drawer.map(Drawer::id),
             "cinematic_draft": self.cinematic_drafts.active.as_ref().map(|draft| draft.id),
             "chain": {"cursor": self.frame.chain.cursor, "links": links},
@@ -47,7 +50,7 @@ impl App {
                 Ok(snapshot) => self.apply_restore(&snapshot),
                 Err(why) => self.error(format!("Studio session was not restored: {why}")),
             },
-            Err(why) if why.kind() == std::io::ErrorKind::NotFound => {}
+            Err(why) if why.kind() == std::io::ErrorKind::NotFound => self.frame.home = true,
             Err(why) => self.error(format!("Studio session was not read: {why}")),
         }
     }
@@ -79,6 +82,9 @@ impl App {
             self.frame.split = split;
         }
         self.frame.drawer = snap["drawer"].as_str().and_then(Drawer::parse);
+        self.frame.panels = std::array::from_fn(|i| PanelLayout::restore(&snap["panels"][i]));
+        self.frame.home = snap["home"].as_bool().unwrap_or_default();
+        self.frame.repository = snap["repository"].as_bool().unwrap_or_default();
         if let Some(id) = snap["cinematic_draft"].as_u64() {
             match super::cinematic_drafts::saved(&self.data_root()) {
                 Ok(drafts) => self.cinematic_drafts.active = drafts.into_iter().find(|draft| draft.id == id),
@@ -154,6 +160,9 @@ mod tests {
         app.dispatch(Action::SetTool(ToolKind::UiScreens));
         app.frame.split = Split::Narrow;
         app.frame.drawer = Some(Drawer::Problems);
+        app.frame.panels[1].browser_on_right = true;
+        app.frame.panels[1].locked = true;
+        app.frame.home = true;
         app.save_session_snapshot().unwrap();
 
         let mut next = App::new();
@@ -162,6 +171,8 @@ mod tests {
         assert_eq!(next.tool, ToolKind::UiScreens);
         assert_eq!(next.frame.split, Split::Narrow);
         assert_eq!(next.frame.drawer, Some(Drawer::Problems));
+        assert_eq!(next.frame.panels, app.frame.panels);
+        assert!(next.frame.home);
     }
 
     #[test]

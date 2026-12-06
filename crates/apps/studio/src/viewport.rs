@@ -277,9 +277,9 @@ pub struct ViewportView {
     playtest_rev: Option<(u64, bool)>,
     layers: Option<Layers>,
     labels: Vec<mirror::Label>,
-    /// What the captions were built for besides the markers: the selection
-    /// and the edited game type.
-    labels_for: Option<(Vec<(BlockKind, usize)>, Option<variants::GameType>)>,
+    /// What the captions were built for besides the markers: the selection,
+    /// the edited game type and the annotation revision.
+    labels_for: Option<(Vec<(BlockKind, usize)>, Option<variants::GameType>, u64)>,
     live_scene: mirror::SceneCache,
     pub op: GizmoOp,
     /// Gizmo axes follow the placement (local) or the world.
@@ -300,6 +300,8 @@ pub struct ViewportView {
     /// The next left click places this ground label there, facing the way
     /// the camera looks (the AI and objectives group).
     pub placing_label: Option<scenario_edit::LabelKind>,
+    /// The open world revision in which the next click places editor text.
+    placing_text: Option<u64>,
     /// The next left drag on the level draws a trigger volume
     /// ([`tools::drawn_volume`]).
     pub drawing_volume: bool,
@@ -356,6 +358,7 @@ impl ViewportView {
             panning: false,
             placing: None,
             placing_label: None,
+            placing_text: None,
             drawing_volume: false,
             volume_from: None,
             hovered: false,
@@ -491,7 +494,7 @@ impl ViewportView {
         // it has moved half a unit, not on every frame of a drag.
         let eye = camera.eye();
         let plate_eye = eye.map(|c| (c * 2.0).round() as i32);
-        let labels_for = (session.selection(), mirror::edited_game_type(app));
+        let labels_for = (session.selection(), mirror::edited_game_type(app), app.map_text.rev);
         let labels_changed = self.labels_for.as_ref() != Some(&labels_for);
         if world_changed || models_changed || layers_changed || labels_changed
             || self.playtest_rev != Some(playtest_rev)
@@ -573,6 +576,7 @@ impl ViewportView {
     /// Draw the viewport into the current window's remaining space and
     /// handle its input. Returns the actions it asks for.
     pub fn draw(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, cancel: bool, actions: &mut Vec<Action>) {
+        app.sync_map_text();
         let avail = ui.content_region_avail();
         let size = [avail[0].max(64.0), avail[1].max(64.0)];
         let scale = ui.io().display_framebuffer_scale();
@@ -751,7 +755,7 @@ impl ViewportView {
         };
         // Block-out mode takes the pointer: its tools place, pick and resize
         // brushes (viewport/blockout.rs).
-        if blockout::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
+        if self.placing_text.is_none() && blockout::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
             return;
         }
         let double =

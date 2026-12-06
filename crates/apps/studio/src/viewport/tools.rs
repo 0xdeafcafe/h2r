@@ -120,13 +120,14 @@ impl ViewportView {
     /// Whether a tool other than select is armed: the next press places
     /// or draws.
     pub fn tool_armed(&self) -> bool {
-        self.placing.is_some() || self.placing_label.is_some() || self.drawing_volume
+        self.placing.is_some() || self.placing_label.is_some() || self.placing_text.is_some() || self.drawing_volume
     }
 
     /// Back to select.
     pub fn disarm(&mut self) {
         self.placing = None;
         self.placing_label = None;
+        self.placing_text = None;
         self.drawing_volume = false;
         self.volume_from = None;
     }
@@ -143,8 +144,16 @@ impl ViewportView {
         self.placing = Some((kind, like));
     }
 
+    pub fn arm_map_text(&mut self, app: &App) {
+        self.disarm();
+        self.placing_text = Some(app.session.world_rev());
+    }
+
     /// The hint for the armed tool, or `None` for select.
     pub fn tool_hint(&self) -> Option<String> {
+        if self.placing_text.is_some() {
+            return Some("Click a surface to place map text · Esc cancels".into());
+        }
         if self.drawing_volume {
             return Some("Drag on the level to draw a trigger volume · Esc cancels".into());
         }
@@ -192,6 +201,19 @@ impl ViewportView {
         // The footer's readout: where the cursor meets the level.
         if surface == GizmoSurface::Viewport && app.tool_options.readout {
             app.tool_options.pointer = self.level_at(app, pointer);
+        }
+        if let Some(revision) = self.placing_text {
+            if revision != app.session.world_rev() {
+                self.disarm();
+            } else if press.pressed {
+                if let Some(at) = self.level_at(app, pointer) {
+                    actions.push(Action::PlaceMapTextAt(at));
+                    self.disarm();
+                } else {
+                    app.error("Click a visible surface to place map text");
+                }
+            }
+            return;
         }
         // An armed Forge palette item: it goes where the cursor meets the
         // level, as a placing tool, on either surface.

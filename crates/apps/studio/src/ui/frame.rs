@@ -1,8 +1,6 @@
 //! The one frame (docs/apps/studio/frame.md): the global bar and the chain
-//! row (`bar`), then **Here** and the **Bench** with one divider between
-//! them (75, 50 or 20 % to Here), then the **Drawer**. Nothing docks or
-//! moves: each part is a window pinned to its rectangle ([`pane`]), so the
-//! window keeps one shape whatever is open.
+//! row (`bar`), then the workspace and the Drawer. The viewport or tag
+//! browser and the editor can be docked on either side or hidden.
 //!
 //! ```text
 //! +----------------------------------------------------------+
@@ -105,9 +103,9 @@ pub(crate) fn pinned<'ui>(w: Window<'ui>, r: Rect, extra: WindowFlags) -> Window
 
 /// The parts' rectangles this frame.
 struct Regions {
-    here: Rect,
-    divider: Rect,
-    bench: Rect,
+    here: Option<Rect>,
+    divider: Option<Rect>,
+    bench: Option<Rect>,
     /// Here and the Bench together (the first start's page).
     main: Rect,
     drawer_row: Rect,
@@ -120,7 +118,8 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
     let all = Rect::new(pos[0], pos[1] + top, size[0], size[1] - top);
     let row_h = theme::BAR;
     let (above, drawer_row) = all.split_y(all.size[1] - row_h - GAP);
-    let (main, drawer) = match app.frame.drawer {
+    let above = if app.frame.home { all } else { above };
+    let (main, drawer) = match active_drawer(app) {
         Some(_) => {
             let (m, d) = above.split_y(above.size[1] * 0.64);
             (m, Some(d))
@@ -135,15 +134,51 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
     } else {
         ((main.size[0] - GAP) * share).round()
     };
-    let (here, rest) = main.split_x(here_w);
-    let divider = Rect::new(here.pos[0] + here.size[0], main.pos[1], GAP, main.size[1]);
-    Regions { here, divider, bench: rest, main, drawer_row, drawer }
+    let panels = app.frame.panels[panel_index(app)];
+    let (here, divider, bench) = match (panels.browser_hidden, panels.editor_hidden) {
+        (true, _) => (None, None, Some(main)),
+        (_, true) => (Some(main), None, None),
+        _ => {
+            let left_width = if panels.browser_on_right { main.size[0] - here_w - GAP } else { here_w };
+            let (left, right) = main.split_x(left_width);
+            let divider = Rect::new(left.pos[0] + left.size[0], main.pos[1], GAP, main.size[1]);
+            let (here, bench) = if panels.browser_on_right { (right, left) } else { (left, right) };
+            (Some(here), (!repository(app)).then_some(divider), Some(bench))
+        }
+    };
+    Regions { here, divider, bench, main, drawer_row, drawer }
 }
 
-/// Whether the frame is on the Repository: no level is open, so Here is the
-/// tag tree.
+pub(super) fn panel_index(app: &App) -> usize {
+    usize::from(!repository(app))
+}
+
+fn active_drawer(app: &App) -> Option<Drawer> {
+    if app.frame.home {
+        return None;
+    }
+    app.frame.drawer.filter(|drawer| {
+        *drawer != Drawer::MapTags || !repository(app) && app.session.is_open()
+    })
+}
+
+/// The workspace uses the repository layout when the global browser is
+/// active or there is no map canvas to show.
 fn repository(app: &App) -> bool {
-    !(map_is_visible(app) || app.loaded_halo1().is_some())
+    app.frame.repository || !(map_is_visible(app) || app.loaded_halo1().is_some())
+}
+
+pub(super) fn show_repository(app: &mut App) {
+    app.frame.home = false;
+    app.frame.repository = true;
+    if !app.frame.chain.current().is_some_and(|link| {
+        matches!(link.address, Address::Tag { .. }) && link.scope == frame::Scope::Everywhere
+    }) {
+        app.frame.chain.restore(None);
+    }
+    if matches!(app.frame.drawer, Some(Drawer::Library | Drawer::MapTags)) {
+        app.frame.drawer = None;
+    }
 }
 
 /// The type a bench shows, for its header and lenses.
@@ -186,10 +221,13 @@ fn bench_of(app: &App) -> Bench {
     if let Some(l) = app.frame.chain.current() {
         return Bench::Link(l.clone());
     }
+    if app.frame.repository {
+        return Bench::Empty;
+    }
     let tool = app.front_doc().is_some_and(frame::sync::off_chain)
         || matches!(
             app.surface(),
-            Surface::Textures | Surface::Variants | Surface::Playlists | Surface::UiScreens | Surface::Hud
+            Surface::Textures | Surface::Variants | Surface::Playlists | Surface::UiScreens | Surface::Hud | Surface::Package
         ) && app.front_doc() != Some(Doc::Map);
     if tool {
         Bench::Tool
@@ -290,7 +328,9 @@ pub(super) fn hop(app: &mut App, a: Address) {
 
 /// One hop along the chain, the bench open on `lens`.
 pub(super) fn hop_lens(app: &mut App, a: Address, lens: &str) {
-    let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), None);
+    app.frame.home = false;
+    let ask = app.frame.repository.then_some("repository");
+    let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), ask);
     app.frame.chain.hop(frame::Link { address: a, lens: lens.into(), selection: None, scope });
 }
 
@@ -310,34 +350,63 @@ impl Studio {
         self.frame_keys(ui, app);
         let r = regions(ui, app, top);
         let _rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
-        if self.first_start(app) {
+        if app.frame.home || self.first_start(app) {
             let _t = crate::perf::span("ui.first_start");
+            let can_resume = app.frame.repository || bench_of(app) != Bench::Empty || !app.home_front();
             let window = pinned(ui.window("##first-start"), r.main, WindowFlags::empty());
-            window.build(|| {
-                super::workspace::first_start(ui, app, &mut self.workspace, &self.fonts, self.dialogs, actions);
-            });
+            let exit = window.build(|| {
+                super::workspace::first_start(ui, app, &mut self.workspace, &self.fonts, self.dialogs, actions, can_resume)
+            }).flatten();
+            use super::workspace::HomeExit;
+            match exit {
+                Some(HomeExit::NewScenario) => {
+                    use crate::app::commands::menu_bar::WindowItem;
+                    self.run_window_item(WindowItem::NewMap, app, actions);
+                }
+                Some(HomeExit::Repository) => {
+                    self.workspace.home();
+                    show_repository(app);
+                }
+                Some(HomeExit::Packages) => {
+                    self.workspace.home();
+                    app.frame.repository = false;
+                    let name = app.write_target_name();
+                    app.frame.chain.restore(None);
+                    hop(app, Address::Other { kind: "pkg".into(), rest: name });
+                }
+                Some(HomeExit::Editor) => {
+                    app.frame.home = false;
+                    self.workspace.home();
+                }
+                None => {}
+            }
+        } else if full_width_editor(app) {
+            self.bench(ui, app, gpu, r.main, actions);
         } else {
-            {
+            if let Some(here) = r.here {
                 let _t = crate::perf::span("ui.here");
-                self.here(ui, app, gpu, r.here, actions);
+                self.here(ui, app, gpu, here, actions);
             }
-            if !repository(app) {
-                self.divider(ui, app, r.divider);
+            if let Some(divider) = r.divider {
+                self.divider(ui, app, divider);
             }
-            let _t = crate::perf::span("ui.bench");
-            self.bench(ui, app, gpu, r.bench, actions);
+            if let Some(bench) = r.bench {
+                let _t = crate::perf::span("ui.bench");
+                self.bench(ui, app, gpu, bench, actions);
+            }
         }
-        let _t = crate::perf::span("ui.drawer");
-        self.drawer(ui, app, gpu, r.drawer_row, r.drawer, actions);
+        if !app.frame.home {
+            let _t = crate::perf::span("ui.drawer");
+            self.drawer(ui, app, gpu, r.drawer_row, r.drawer, actions);
+        }
     }
 
-    /// The first start shows until the store is filled or a source opens.
-    /// The first start fills Here and the Bench until there is a store, a
-    /// source, or something asked for the Bench (a tool, a link).
+    /// An empty editor without a session also starts at Home.
     fn first_start(&self, app: &App) -> bool {
         bench_of(app) == Bench::Empty
             && app.workspace_start_page()
-            && !self.workspace.dismissed()
+            && app.home_front()
+            && !app.frame.repository
             && !app.session.is_open()
             && app.loaded_halo1().is_none()
             && app.halo2_map_entries().is_empty()
@@ -350,12 +419,14 @@ impl Studio {
             return;
         }
         let cmd = io.key_ctrl() || io.key_super();
-        if !cmd && ui.is_key_pressed(Key::GraveAccent) {
+        if !cmd && !app.frame.panels[panel_index(app)].locked && ui.is_key_pressed(Key::GraveAccent) {
             app.frame.split = app.frame.split.next();
         }
         if cmd && ui.is_key_pressed(Key::L) {
+            app.frame.home = false;
             app.frame.drawer = match app.frame.drawer {
-                Some(Drawer::Library) => None,
+                Some(Drawer::Library | Drawer::MapTags) => None,
+                _ if !repository(app) && app.session.is_open() => Some(Drawer::MapTags),
                 _ => Some(Drawer::Library),
             };
         }
@@ -375,6 +446,7 @@ impl Studio {
     /// The one divider: a click steps it, a drag stops at the nearest of
     /// 75, 50 and 20 %.
     fn divider(&mut self, ui: &Ui, app: &mut App, r: Rect) {
+        let panels = app.frame.panels[panel_index(app)];
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         // Narrower than Dear ImGui's smallest window, which would cover
         // the Bench's left edge.
@@ -386,19 +458,23 @@ impl Studio {
             WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
         );
         window.build(|| {
-            ui.invisible_button("##divider", r.size);
+            let _disabled = ui.begin_disabled_with_cond(panels.locked);
+            let clicked = ui.invisible_button("##divider", r.size);
             let hot = ui.is_item_hovered() || ui.is_item_active();
             if ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
                 let vp = ui.main_viewport();
                 let share = (ui.io().mouse_pos()[0] - vp.work_pos()[0]) / vp.work_size()[0].max(1.0);
-                app.frame.split = Split::nearest(share);
-            } else if ui.is_item_deactivated() && !ui.is_mouse_dragging(MouseButton::Left) {
+                let browser_share = if panels.browser_on_right { 1.0 - share } else { share };
+                app.frame.split = Split::nearest(browser_share);
+            } else if clicked && ui.mouse_drag_delta(MouseButton::Left) == [0.0, 0.0] {
                 app.frame.split = app.frame.split.next();
             }
-            ui.set_item_tooltip(format!(
-                "Here at {} %: click or ` for 75, 50, 20; drag to the nearest",
-                app.frame.split.percent()
-            ));
+            if !panels.locked {
+                ui.set_item_tooltip(format!(
+                    "Viewport at {}% · Click or drag to resize",
+                    app.frame.split.percent()
+                ));
+            }
             let x = r.pos[0] + r.size[0] * 0.5;
             ui.get_window_draw_list()
                 .add_line([x, r.pos[1]], [x, r.pos[1] + r.size[1]], if hot { theme::ACCENT } else { theme::RULE })
@@ -447,7 +523,7 @@ impl Studio {
                 controls::readout(ui, &format!("LEVEL  {map}"), Some(NodeType::LEVEL.colour()));
                 ui.same_line();
                 controls::readout(ui, "level-local: placements, cinematics, scripts", None);
-                controls::readout(ui, &format!("EDITS GO TO  {}", app.write_target_name()), None);
+                scope_readout(ui, &format!("EDITS GO TO  {}", app.write_target_name()), None);
                 if let Some(i) = inspector_views(ui, &LEVEL_LENSES, "level-lens", self.level_lens) {
                     self.level_lens = i;
                 }
@@ -487,15 +563,15 @@ impl Studio {
                         Some(strip) => {
                             let text = strip["text"].as_str().unwrap_or("").replace('\n', "  ");
                             let warn = (strip["level_scoped"] == true).then_some(theme::WARN);
-                            controls::readout(ui, &text, warn);
+                            scope_readout(ui, &text, warn);
                         }
                         None => match &l.scope {
-                            frame::Scope::Level(m) => controls::readout(
+                            frame::Scope::Level(m) => scope_readout(
                                 ui,
                                 &format!("level-local: {m} only   EDITS GO TO  {package}"),
                                 Some(theme::WARN),
                             ),
-                            frame::Scope::Everywhere => controls::readout(ui, &format!("EDITS GO TO  {package}"), None),
+                            frame::Scope::Everywhere => scope_readout(ui, &format!("EDITS GO TO  {package}"), None),
                         },
                     }
                 }
@@ -938,7 +1014,11 @@ impl Studio {
         window.build(|| {
             let y = (theme::BAR - ui.frame_height()) * 0.5;
             ui.set_cursor_pos([10.0, y]);
-            for (i, d) in Drawer::ALL.into_iter().enumerate() {
+            let map_tags = !repository(app) && app.session.is_open();
+            for (i, d) in Drawer::ALL.into_iter()
+                .filter(|&d| d != Drawer::MapTags || map_tags)
+                .enumerate()
+            {
                 if i > 0 {
                     ui.same_line_with_spacing(0.0, 2.0);
                 }
@@ -965,7 +1045,7 @@ impl Studio {
         });
         drop(_bg);
         drop(_pad);
-        let (Some(r), Some(d)) = (body, app.frame.drawer) else {
+        let (Some(r), Some(d)) = (body, active_drawer(app)) else {
             return;
         };
         match d {
@@ -974,6 +1054,12 @@ impl Studio {
                 window.build(|| {
                     let repo = repository(app);
                     super::library::draw(ui, app, &mut self.library, "drawer", repo, gpu, &mut self.map_list, actions)
+                });
+            }
+            Drawer::MapTags => {
+                let window = pinned(ui.window("Map tags###drawer-map-tags"), r, WindowFlags::empty());
+                window.build(|| {
+                    super::library::draw(ui, app, &mut self.map_tags, "map-tags", false, gpu, &mut self.map_list, actions)
                 });
             }
             Drawer::Patches => {
@@ -1010,6 +1096,22 @@ impl Studio {
             Some(editor_core::Status::Info(m)) => m.clone(),
             None => self.hint.clone().unwrap_or_default(),
         }
+    }
+}
+
+fn scope_readout(ui: &Ui, text: &str, colour: Option<[f32; 4]>) {
+    let fitted = controls::fit_text(ui, text, ui.content_region_avail()[0]);
+    controls::readout(ui, &fitted, colour);
+    if fitted != text {
+        ui.set_item_tooltip(text);
+    }
+}
+
+pub(super) fn full_width_editor(app: &App) -> bool {
+    match bench_of(app) {
+        Bench::Tool => repository(app) || matches!(app.surface(), Surface::Package | Surface::UiScreens | Surface::Hud | Surface::Variants | Surface::Playlists),
+        Bench::Link(link) => matches!(link.address, Address::Other { kind, rest } if kind == "pkg" || kind == "game" && rest == "vr"),
+        _ => false,
     }
 }
 

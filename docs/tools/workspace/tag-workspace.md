@@ -74,14 +74,16 @@ things": a better `sbsp` layout, a newly described block or a new
 raw-size pairing shows up as a moved layout hash and the tags that gain
 from it are taken again.
 
-**First start.** With no tree, Studio's start page is one step: choose
-the disc (an image or an extracted folder; `H2_DISC` and
-`disc/halo2.iso` are offered), see the size and time
-([tag-repo.md](../../formats/tags/tag-repo.md), "The whole disc"), and extract
-every map with a progress bar. On later starts Studio runs the plan and shows a bar in
-the status line while stale parts re-extract in the background; work
-continues on the tree as it is. Headless, `workspace.extract` does the
-same.
+**First start.** Choose **Tag Repository** on Studio Home. If a
+repository exists, Studio opens its browser. Otherwise choose a
+Halo 2 source and select **Extract every map**. The setup shows the
+input size and repository path, and the status line shows progress
+while you work. Studio offers the current source, `H2_DISC`, or
+`disc/halo2.iso` as a starting path.
+
+On later starts, Studio keeps the repository available while stale
+maps re-extract in the background. `workspace.extract` exposes the
+same extraction to headless clients.
 
 **The Map Pack.** Its maps go into the same tree after the disc's, each
 marked `mappack` in `extract.toml` ([tag-repo.md](../../formats/tags/tag-repo.md),

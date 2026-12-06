@@ -169,17 +169,42 @@ pub fn draw(
     _actions: &mut Vec<Action>,
 ) {
     st.follow(app);
-    let query = st.query();
+    let map = if id == "map-tags" {
+        let Some(map) = app.session.is_open().then(|| crate::app::places::here_map(app)).flatten() else {
+            ui.text_disabled("Open a map to browse its tags.");
+            return;
+        };
+        app.sync_tags();
+        Some(map)
+    } else {
+        None
+    };
+    let mut query = st.query();
+    query["map"] = json!(map);
+    if map.is_some() {
+        query["world"] = json!(app.session.world_rev());
+    }
     if st.read.as_ref().is_none_or(|(q, r)| *q != query || r.is_err()) {
-        let answer = crate::api::bench::library_tags(
-            app,
-            None,
-            query["type"].as_str(),
-            query["origin"].as_str(),
-        )
-        .map(|rows| {
-            let tags: Vec<Tag> =
-                rows.into_iter().map(|r| Tag { path: r.path, group: r.group, address: r.address }).collect();
+        let tag_type = query["type"].as_str();
+        let tags: Result<Vec<Tag>, String> = if map.is_some() {
+            if let Some(error) = &app.tags.error {
+                Err(error.clone())
+            } else {
+                Ok(app.tags.tags().iter().filter_map(|entry| {
+                    let group = tags::defs::fourcc_text(entry.group);
+                    let mark = NodeType::of_group(&group).mark;
+                    if tag_type.is_some_and(|ty| !ty.starts_with(mark)) {
+                        return None;
+                    }
+                    let key = tags::repo::TagKey::new(entry.group, &entry.name);
+                    Some(Tag { path: entry.name.clone(), group, address: Address::tag(&key).to_string() })
+                }).collect())
+            }
+        } else {
+            crate::api::bench::library_tags(app, None, tag_type, query["origin"].as_str())
+                .map(|rows| rows.into_iter().map(|r| Tag { path: r.path, group: r.group, address: r.address }).collect())
+        };
+        let answer = tags.map(|tags| {
             match query["text"].as_str() {
                 Some(text) => View::Search(ranked(tags, text)),
                 None => View::Tree(Tree::build(&tags)),
@@ -188,9 +213,16 @@ pub fn draw(
         st.read = Some((query, answer));
     }
 
-    theme::section(ui, "Content");
-    if (id == "here" || !repo) && super::controls::picker(ui, "New repository tag", "new-repository-tag") {
-        super::new_tag::open(app, crate::app::assets::NewTagScope::Repository);
+    if let Some(map) = &map {
+        theme::section(ui, &format!("Tags in {map}"));
+        if super::controls::picker(ui, "New tag", "new-map-tag") {
+            super::new_tag::open(app, crate::app::assets::NewTagScope::Map(map.clone()));
+        }
+    } else {
+        theme::section(ui, "Tag Repository");
+        if super::controls::picker(ui, "New tag", "new-repository-tag") {
+            super::new_tag::open(app, crate::app::assets::NewTagScope::Repository);
+        }
     }
     ui.set_next_item_width((ui.content_region_avail()[0] - 8.0).max(120.0));
     ui.input_text(format!("##library-text-{id}"), &mut st.text)
@@ -204,12 +236,14 @@ pub fn draw(
             }
         }
     }
-    ui.same_line();
-    ui.set_next_item_width(((ui.content_region_avail()[0] - 70.0).max(60.0)).min(110.0));
-    if let Some(_c) = ui.begin_combo(format!("Origin##library-origin-{id}"), ORIGINS[st.origin].1) {
-        for (i, (_, label)) in ORIGINS.iter().enumerate() {
-            if ui.selectable_config(*label).selected(st.origin == i).build() {
-                st.origin = i;
+    if map.is_none() {
+        ui.same_line();
+        ui.set_next_item_width(((ui.content_region_avail()[0] - 70.0).max(60.0)).min(110.0));
+        if let Some(_c) = ui.begin_combo(format!("Origin##library-origin-{id}"), ORIGINS[st.origin].1) {
+            for (i, (_, label)) in ORIGINS.iter().enumerate() {
+                if ui.selectable_config(*label).selected(st.origin == i).build() {
+                    st.origin = i;
+                }
             }
         }
     }
@@ -219,7 +253,7 @@ pub fn draw(
     let view = match answer {
         Ok(view) => view,
         Err(e) => {
-            ui.text_disabled(format!("The tree reads the Index: {e}"));
+            ui.text_disabled(format!("Tags are unavailable. {e}"));
             return;
         }
     };
@@ -259,11 +293,11 @@ pub fn draw(
         }
         if let Some(address) = open_tag {
             st.selected = Some(address.clone());
-            open_fields(app, &address, repo);
+            open_fields(app, &address, map.as_deref());
         } else if let Some(address) = picked {
             st.selected = Some(address.clone());
             if repo {
-                open_fields(app, &address, repo);
+                open_fields(app, &address, map.as_deref());
             }
         }
         return;
@@ -338,7 +372,7 @@ pub fn draw(
         st.selected = Some(address.clone());
         // On the Repository a click shows the tag in the columns at once.
         if repo && open_tag.is_none() {
-            open_fields(app, &address, repo);
+            open_fields(app, &address, map.as_deref());
         }
     }
     ui.text_disabled(if repo {
@@ -350,7 +384,7 @@ pub fn draw(
         open_tag = open_tag.or_else(|| st.selected.clone());
     }
     if let Some(address) = open_tag {
-        open_fields(app, &address, repo);
+        open_fields(app, &address, map.as_deref());
     }
 }
 
@@ -371,13 +405,10 @@ fn row_peek(ui: &Ui, app: &mut App, visual: &mut preview::Visual, raw: &str, gpu
     }
 }
 
-fn open_fields(app: &mut App, address: &str, repository: bool) {
+fn open_fields(app: &mut App, address: &str, map: Option<&str>) {
     let Ok(address) = Address::parse(address) else { return };
-    let scope = crate::app::frame::scope_for(
-        &crate::app::frame::Chain::default(),
-        app.loaded_map(),
-        repository.then_some("repository"),
-    );
+    use crate::app::frame::Scope;
+    let scope = map.map_or(Scope::Everywhere, |map| Scope::Level(map.to_owned()));
     app.frame.chain.restore(None);
     app.frame.chain.hop(crate::app::frame::Link {
         address,

@@ -1,7 +1,7 @@
 //! The Dear ImGui shell (docs/apps/studio/frame.md): the menus, then one
 //! fixed frame for every asset (`frame`): the global bar and the chain row
 //! (`bar`), Here and the Bench with one divider between them, and the
-//! Drawer; then the modals. Nothing docks and no layout changes with the
+//! Drawer; then the modals. The frame places the panes for the current
 //! kind of asset. Document edits go back to [`App`] as [`Action`]s.
 
 mod bar;
@@ -194,6 +194,7 @@ pub struct Studio {
     pub scripts: scripts::ScriptsUi,
     /// The Library's query and rows (the drawer's and the Repository's).
     pub library: library::LibraryUi,
+    pub(crate) map_tags: library::LibraryUi,
     /// The level's lens at Here (`frame::LEVEL_LENSES`).
     level_lens: usize,
     /// The Outline lists kinds with no placement too.
@@ -359,6 +360,7 @@ impl Studio {
             tags: tags::TagsUi::default(),
             scripts: scripts::ScriptsUi::default(),
             library: library::LibraryUi::default(),
+            map_tags: library::LibraryUi::default(),
             level_lens: 0,
             outline_empty: false,
             package: package::PackageUi::default(),
@@ -462,7 +464,9 @@ impl Studio {
         }
         let bar_span = span("ui.bar");
         let bar_command = bar::draw(ui, app, &mut self.play, &self.fonts, self.dialogs, &mut actions);
-        bar::chain(ui, app, &self.fonts);
+        if !app.frame.home {
+            bar::chain(ui, app, &self.fonts);
+        }
         drop(bar_span);
         self.hint = None;
         let link = self.play.play.displayed_link(app);
@@ -474,7 +478,7 @@ impl Studio {
             app.info(format!("{asset}: open it from the Library"));
         }
         self.command_panel(app);
-        self.frame_body(ui, app, gpu, bar::height(), &mut actions);
+        self.frame_body(ui, app, gpu, bar::height(app.frame.home), &mut actions);
         self.previous_scope = Some(scope);
         {
             let _t = span("ui.review");
@@ -1346,7 +1350,7 @@ impl Studio {
                             });
                         }
                     }
-                    areas::bsp_picker(ui, app, actions);
+                    areas::bsp_picker(ui, app, &mut self.viewport, actions);
                 }
                 let viewport = &mut self.viewport;
                 let play = &mut self.play;

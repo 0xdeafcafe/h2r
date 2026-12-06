@@ -755,10 +755,7 @@ mod tests {
         assert!(h.studio.play.play.live_edits);
     }
 
-    /// docs/apps/studio/frame.md: nothing docks. A tool with an editor of
-    /// its own (variants, playlists, screens, HUD, textures) draws its three
-    /// panels in the Bench, left to right, in the same three regions
-    /// whichever tool it is.
+    /// Dedicated editor workspaces use the same three regions.
     #[test]
     fn the_default_layout_places_every_window() {
         use crate::ToolKind;
@@ -787,6 +784,34 @@ mod tests {
             }
             regions = Some(actual);
         }
+    }
+
+    #[test]
+    fn map_panels_dock_on_either_side_and_the_repository_keeps_the_map() {
+        let Some((_turn, mut h)) = headless() else { return };
+        let source = crate::app::map_cards_tests::Temp::new("workspace-panels");
+        let path = source.0.join("invented.map");
+        std::fs::write(&path, fixture::fixture()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(source.0.join("data"));
+        app.dispatch(Action::OpenSource(path));
+        h.frames(&mut app, 4).unwrap();
+        let before = h.scene.find("win:viewport").unwrap().0;
+        app.frame.drawer = Some(crate::app::frame::Drawer::MapTags);
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.studio.map_tags.shown().iter().any(|tag| tag.starts_with("tag:scnr:")));
+        app.frame.drawer = None;
+        app.frame.panels[1].browser_on_right = true;
+        h.frames(&mut app, 2).unwrap();
+        let after = h.scene.find("win:viewport").unwrap().0;
+        assert!(after[0] > before[0]);
+        app.frame.panels[1].browser_hidden = true;
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.scene.find("win:viewport").is_err());
+        app.frame.repository = true;
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.scene.find("win:here-library").is_ok());
+        assert_eq!(app.loaded_map(), Some("invented"));
     }
 
     #[test]
@@ -2539,6 +2564,7 @@ mod tests {
         assert!(h.studio.library.is_open("objects") && h.studio.library.is_open("objects\\weapons"));
         assert!(h.scene.items.iter().any(|i| i.label.contains(row)), "the tree row is drawn");
         h.scene.find("win:bench-head").unwrap();
+
     }
 
     /// The Problems panel lists the rows it was given, and a double-click
