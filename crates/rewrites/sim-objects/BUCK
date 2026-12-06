@@ -43,6 +43,7 @@ workspace_library(
     deps = [
         "//crates/hooking/guest-layout:guest-layout",
         "//crates/recompiler/x87:x87",
+        "//crates/rewrites/sim-collision:sim-collision",
         "//crates/rewrites/sim-core:sim-core",
         "//crates/rewrites/sim-h1:sim-h1",
         "//crates/rewrites/sim-tags:sim-tags",
@@ -66,6 +67,7 @@ workspace_test(
     deps = [
         "//crates/hooking/guest-layout:guest-layout",
         "//crates/recompiler/x87:x87",
+        "//crates/rewrites/sim-collision:sim-collision",
         "//crates/rewrites/sim-core:sim-core",
         "//crates/rewrites/sim-h1:sim-h1",
         "//crates/rewrites/sim-tags:sim-tags",

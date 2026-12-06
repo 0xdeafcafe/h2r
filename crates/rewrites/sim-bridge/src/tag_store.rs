@@ -10,6 +10,7 @@
 use guest_layout::entry::Cx;
 use guest_layout::{Datum, GuestMemory};
 use sim_objects::defs::GuestTags;
+use sim_tags::TagBytes as _;
 use sim_tags::{Record, TagStore};
 use std::sync::Arc;
 #[cfg(not(test))]
@@ -58,6 +59,45 @@ pub fn record_in<T: Record>(m: &dyn GuestMemory, tag: Datum) -> Option<Arc<T>> {
     })
 }
 
+/// The loaded map's tag index as a [`sim_tags::TagBytes`] source over an
+/// entry's memory: what a registered step reads its numbers from (the
+/// damage seam's `strike_tags` and `recharge_tags`). Each read goes through
+/// the entry's [`Cx`], so it holds no borrow of the memory.
+pub struct CxTags(pub Cx);
+
+impl sim_tags::TagBytes for CxTags {
+    fn tag_count(&self) -> u32 {
+        self.0.read(|m| GuestTags(m).tag_count())
+    }
+
+    fn locate(&self, index: u16) -> Result<Option<sim_tags::TagLoc>, sim_tags::Fault> {
+        self.0.read(|m| GuestTags(m).locate(index))
+    }
+
+    fn read(&self, at: u32, buf: &mut [u8]) -> Result<(), sim_tags::Fault> {
+        self.0.read(|m| GuestTags(m).read(at, buf))
+    }
+}
+
+/// The `h3_damage_flags` of the model the biped definition `definition`
+/// names (the `hlmt` extension); 0 for a definition that is not a biped or
+/// has no model.
+pub fn h3_damage_flags(cx: &Cx, definition: u32) -> u32 {
+    let Some(bipd) = record::<sim_tags::generated::Bipd>(cx, Datum(definition)) else {
+        return 0;
+    };
+    record::<sim_tags::generated::Hlmt>(cx, Datum(bipd.unit.obje.model.datum)).map_or(0, |model| model.h3_damage_flags)
+}
+
+/// The numbers a registered damage step takes neutral where the host reads
+/// none, named once (docs/rewrites/h3-bipeds.md, "The engine host").
+pub fn damage_gap() {
+    logging::gap!(
+        (),
+        "a registered damage step runs on neutral numbers where the host reads none: the players' traits and the difficulty scales, the record's hit material and flags, the object's damage flags beyond Halo 2's, and the shield lock a depletion asks for (docs/rewrites/h3-bipeds.md, \"The engine host\")"
+    );
+}
+
 /// Decode the simulation's groups now, for the start of a map: what an
 /// eager load costs once instead of at the first tick that reads each.
 pub fn load_all(m: &dyn GuestMemory) -> usize {
@@ -88,6 +128,8 @@ pub fn start_movement(word: &str) {
         })
     };
     sim_objects::movement::start(model);
+    // A new map: the game stores a registered step holds start empty.
+    sim_objects::steps::reset_stores();
 }
 
 /// The loaded map's tag `datum`'s source format ([`install_formats`]).

@@ -30,8 +30,12 @@
 use std::future::Future;
 
 use guest_layout::Datum;
+use sim_tags::TagBytes;
+use sim_tags::formats::TagFormat;
 
 use super::guest::{GuestMem, MODE_RECORD, ONE, ZERO, unit_kind};
+use crate::damage_steps::{self, AmountIn, Branch, DamageSteps};
+use crate::movement::{Kind, MovementModel};
 
 /// The shared random stream's pointer.
 pub const RANDOM: u32 = 0x004e_7408;
@@ -63,6 +67,77 @@ pub trait ScaleHost: GuestMem {
     /// runs Halo 2's.
     fn blend(&mut self, _record: u32, _block: u32, _victim: Datum) -> impl Future<Output = Option<f32>> + Send {
         async { None }
+    }
+}
+
+/// The victim body's type byte; a biped's is 0.
+const KIND: u32 = 0xaa;
+/// The victim body's definition tag.
+const TAG: u32 = 0x00;
+/// The damage definition block's start in its record: the `jpt!` data
+/// begins this far before the block.
+const DAMAGE: u32 = 0x10;
+
+/// The amount a game's registered step answers for `record` against
+/// `victim` (steps 1 and 2 of [`scale`], docs/rewrites/h3-bipeds.md,
+/// "Shields and damage"), for a host's [`ScaleHost::blend`]: the match's
+/// model, the registry and the loaded map's format table are the process's.
+/// `None` runs Halo 2's: the model has no step for a biped victim, the
+/// victim is not a biped, or the step is a gap (logged).
+pub fn registered_amount<H: ScaleHost>(h: &mut H, tags: &dyn TagBytes, record: u32, block: u32, victim: Datum) -> Option<f32> {
+    amount_with(
+        h,
+        &crate::damage_steps::registered(),
+        crate::movement::resolve(),
+        sim_tags::formats::of,
+        tags,
+        record,
+        block,
+        victim,
+    )
+}
+
+/// [`registered_amount`] over a registry, a model and a format table the
+/// caller holds.
+#[allow(clippy::too_many_arguments)]
+pub fn amount_with<H: ScaleHost>(
+    h: &mut H,
+    steps: &DamageSteps,
+    model: MovementModel,
+    format_of: impl Fn(u32) -> TagFormat,
+    tags: &dyn TagBytes,
+    record: u32,
+    block: u32,
+    victim: Datum,
+) -> Option<f32> {
+    if matches!(model, MovementModel::Halo1 | MovementModel::Halo2) || victim.is_none() {
+        return None;
+    }
+    let body = h.body(victim);
+    if h.read_u8(body.wrapping_add(KIND)) != 0 {
+        return None;
+    }
+    let tag = h.read_u32(body.wrapping_add(TAG));
+    match damage_steps::branch(model, steps.claim(model, Kind::Biped, format_of(tag))) {
+        Branch::Step(model) => {
+            let step = steps.for_model(model)?;
+            let seed_at = h.read_u32(RANDOM);
+            let input = AmountIn {
+                damage: block.wrapping_sub(DAMAGE),
+                share: h.f32_at(record.wrapping_add(0x54)),
+                multiplier: h.f32_at(record.wrapping_add(0x5c)),
+                bump: h.read_u8(record.wrapping_add(0x68)) != 0,
+                seed: h.read_u32(seed_at),
+            };
+            let out = damage_steps::ran(step.amount(tags, &input), model, tag)?;
+            h.write_u32(seed_at, out.seed);
+            Some(out.amount)
+        }
+        Branch::Gap(model) => {
+            crate::movement::note_gap(model, Kind::Biped, tag);
+            None
+        }
+        Branch::Halo2 => None,
     }
 }
 

@@ -29,6 +29,7 @@ pub mod post;
 pub mod state;
 pub mod state3;
 pub mod state3_step;
+pub mod step_host;
 pub mod update;
 pub mod walk;
 
@@ -281,23 +282,11 @@ pub trait BipedHost {
         sim_tags::formats::of(datum)
     }
 
-    /// The game store of section `kind` in the host's world, for a
-    /// registered step ([`crate::steps::StepHost::store`]).
+    /// The game store of section `kind` the host holds for a registered
+    /// step ([`crate::steps::StepHost::store`]); none until the host holds one.
     fn step_store(&mut self, kind: u16) -> Option<&mut dyn sim_world::Store> {
         let _ = kind;
         None
-    }
-
-    /// `object`'s motion record for a registered step
-    /// ([`crate::steps::Motion`]); `None` until the host fills one.
-    fn step_motion(&mut self, object: u32) -> Option<crate::steps::Motion> {
-        let _ = object;
-        None
-    }
-
-    /// The motion a registered step left.
-    fn step_set_motion(&mut self, object: u32, motion: &crate::steps::Motion) {
-        let _ = (object, motion);
     }
 
     /// The `bipd` record of `object`'s definition.
@@ -306,32 +295,39 @@ pub trait BipedHost {
         None
     }
 
-    /// The contacts the move left on `object` for a registered step
-    /// ([`crate::steps::Contacts`]); `None` until the host runs a move.
-    fn step_contacts(&mut self, object: u32) -> Option<crate::steps::Contacts> {
+    /// Whether the host runs a move for a registered step: it has a
+    /// collision world to slide the biped's pill through
+    /// ([`Self::step_hulls`], [`Self::step_ray`]). A host without one gives
+    /// the step no motion, and the step is a named gap.
+    fn step_collides(&self) -> bool {
+        false
+    }
+
+    /// The convex hulls of the collision world, for the exact pill slide
+    /// ([`step_host`]).
+    fn step_hulls(&self) -> Option<std::sync::Arc<Vec<sim_collision::hulls::Hull>>> {
+        sim_collision::hulls::current()
+    }
+
+    /// The nearest surface of the level's structure and objects along the
+    /// ray from `start` by `delta` (world axes); `None` for a miss.
+    async fn step_ray(&mut self, start: [f32; 3], delta: [f32; 3]) -> Option<step_host::RayHit> {
+        let _ = (start, delta);
+        None
+    }
+
+    /// `object`'s root motion this frame for a registered step (forward,
+    /// left, up, per frame, in the object's frame; [`crate::steps::Motion`]);
+    /// `None` when the host cannot read the animation's.
+    async fn step_root_motion(&mut self, object: u32) -> Option<[f32; 3]> {
         let _ = object;
         None
     }
-}
 
-/// A biped host seen as the seam's [`crate::steps::StepHost`].
-pub(crate) struct StepView<'a, H: BipedHost>(pub(crate) &'a mut H);
-
-impl<H: BipedHost> crate::steps::StepHost for StepView<'_, H> {
-    fn store(&mut self, kind: u16) -> Option<&mut dyn sim_world::Store> {
-        self.0.step_store(kind)
-    }
-    fn motion(&mut self, object: u32) -> Option<crate::steps::Motion> {
-        self.0.step_motion(object)
-    }
-    fn set_motion(&mut self, object: u32, motion: &crate::steps::Motion) {
-        self.0.step_set_motion(object, motion);
-    }
-    fn biped(&mut self, object: u32) -> Option<std::sync::Arc<sim_tags::generated::Bipd>> {
-        self.0.step_biped(object)
-    }
-    fn contacts(&mut self, object: u32) -> Option<crate::steps::Contacts> {
-        self.0.step_contacts(object)
+    /// The world's gravity in world units a second squared; `None` when the
+    /// host does not know it.
+    fn step_gravity(&self) -> Option<f32> {
+        None
     }
 }
 
@@ -370,6 +366,20 @@ pub(crate) mod fake {
         pub(crate) model: crate::movement::MovementModel,
         /// The format `format_of` answers for every definition.
         pub(crate) format: sim_tags::formats::TagFormat,
+        /// Whether the fake runs a move (`step_collides`), with its floor: a
+        /// plane facing up at that height.
+        pub(crate) floor: Option<f32>,
+        /// The `bipd` the fake answers a step.
+        pub(crate) bipd: Option<std::sync::Arc<sim_tags::generated::Bipd>>,
+        /// The root motion and the gravity the fake answers a step.
+        pub(crate) root: Option<[f32; 3]>,
+        pub(crate) gravity: Option<f32>,
+        /// The stores the fake holds for a registered step.
+        pub(crate) stores: crate::steps::HeldStores,
+        /// The rays asked of `step_ray`.
+        pub(crate) rays: Vec<([f32; 3], [f32; 3])>,
+        /// The hulls the fake's collision world holds.
+        pub(crate) hulls: Option<std::sync::Arc<Vec<sim_collision::hulls::Hull>>>,
     }
 
     impl Fake {
@@ -620,6 +630,33 @@ pub(crate) mod fake {
         }
         fn format_of(&self, _: u32) -> sim_tags::formats::TagFormat {
             self.format
+        }
+        fn step_store(&mut self, kind: u16) -> Option<&mut dyn sim_world::Store> {
+            self.stores.get(kind)
+        }
+        fn step_biped(&mut self, _: u32) -> Option<std::sync::Arc<sim_tags::generated::Bipd>> {
+            self.bipd.clone()
+        }
+        fn step_collides(&self) -> bool {
+            self.floor.is_some()
+        }
+        fn step_hulls(&self) -> Option<std::sync::Arc<Vec<sim_collision::hulls::Hull>>> {
+            self.hulls.clone()
+        }
+        async fn step_ray(&mut self, start: [f32; 3], delta: [f32; 3]) -> Option<super::step_host::RayHit> {
+            self.rays.push((start, delta));
+            let floor = self.floor?;
+            if delta[2] >= 0.0 || start[2] < floor {
+                return None;
+            }
+            let t = (start[2] - floor) / -delta[2];
+            (t <= 1.0).then_some(super::step_host::RayHit { fraction: t, normal: [0.0, 0.0, 1.0] })
+        }
+        async fn step_root_motion(&mut self, _: u32) -> Option<[f32; 3]> {
+            self.root
+        }
+        fn step_gravity(&self) -> Option<f32> {
+            self.gravity
         }
     }
 

@@ -139,6 +139,17 @@ fn step_mode(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd, contacts: 
         Mode::Ground => ground_mode(object, motion, bipd, contacts),
         Mode::Airborne => {
             let mut next = *motion;
+            // The final gravity of the build (`0x8236e254`): the world's
+            // gravity from the host times the biped's scale. The object's
+            // own scale (`+0x6a8`) is not in the host's motion and a
+            // player's is its traits' (`0x820f0748`): neither is read, so
+            // both are the neutral 1 (docs/rewrites/h3-bipeds.md, "The
+            // engine host").
+            if next.gravity.is_none() {
+                if let Some(world) = next.world_gravity {
+                    next.gravity = Some(air::gravity(world, air::gravity_scale(AirNumbers::of(bipd).gravity_scale, 0.0)));
+                }
+            }
             if let Err(why) = air::tick(&n, &mut next) {
                 return Step::Unported(why);
             }
