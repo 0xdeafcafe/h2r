@@ -2053,14 +2053,52 @@ pub struct Proj {
     pub targeted_leading_fraction: f32,
     /// `+0x19c`
     pub material_responses: Vec<ProjMaterialResponses>,
+    /// `+0x1a4`
+    pub extension_signature: u32,
+    /// `+0x1a8`
+    pub h3_blocks: u32,
+    /// `+0x1ac`
+    pub brute_grenade_minimum_angular_velocity: f32,
+    /// `+0x1b0`
+    pub brute_grenade_maximum_angular_velocity: f32,
+    /// `+0x1b4`
+    pub brute_grenade_spin_angular_velocity: f32,
+    /// `+0x1b8`
+    pub brute_grenade_angular_damping: f32,
+    /// `+0x1bc`
+    pub brute_grenade_drag_angle_k: f32,
+    /// `+0x1c0`
+    pub brute_grenade_drag_speed_k: f32,
+    /// `+0x1c4`
+    pub brute_grenade_drag_exponent: f32,
+    /// `+0x1c8`
+    pub brute_grenade_attach_sample_radius: f32,
+    /// `+0x1cc`
+    pub brute_grenade_attach_acceleration_k: f32,
+    /// `+0x1d0`
+    pub brute_grenade_attach_acceleration_s: f32,
+    /// `+0x1d4`
+    pub brute_grenade_attach_acceleration_e: f32,
+    /// `+0x1d8`
+    pub brute_grenade_attach_acceleration_damping: f32,
+    /// `+0x1dc`
+    pub fire_bomb_projection_offset: f32,
+    /// `+0x1e0`
+    pub conical_spread_yaw_count: i16,
+    /// `+0x1e2`
+    pub conical_spread_pitch_count: i16,
+    /// `+0x1e4`
+    pub conical_spread_distribution_exponent: f32,
+    /// `+0x1e8`
+    pub conical_spread_angle: f32,
 }
 
 impl Decode for Proj {
-    const SIZE: u32 = 0x1a4;
+    const SIZE: u32 = 0x1ec;
 
     #[allow(unused_variables)]
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
-        let b = bytes(r, at, Self::SIZE)?;
+        let b = extended(r, at, 0x1a4, Self::SIZE)?;
         Ok(Self {
             object: Obje::decode(r, at + 0x0)?,
             flags: u32_at(&b, 0xbc),
@@ -2104,6 +2142,25 @@ impl Decode for Proj {
             inverse_velocity_change_distance: f32_at(&b, 0x194),
             targeted_leading_fraction: f32_at(&b, 0x198),
             material_responses: block::<ProjMaterialResponses>(r, &b, 0x19c)?,
+            extension_signature: u32_at(&b, 0x1a4),
+            h3_blocks: u32_at(&b, 0x1a8),
+            brute_grenade_minimum_angular_velocity: f32_at(&b, 0x1ac),
+            brute_grenade_maximum_angular_velocity: f32_at(&b, 0x1b0),
+            brute_grenade_spin_angular_velocity: f32_at(&b, 0x1b4),
+            brute_grenade_angular_damping: f32_at(&b, 0x1b8),
+            brute_grenade_drag_angle_k: f32_at(&b, 0x1bc),
+            brute_grenade_drag_speed_k: f32_at(&b, 0x1c0),
+            brute_grenade_drag_exponent: f32_at(&b, 0x1c4),
+            brute_grenade_attach_sample_radius: f32_at(&b, 0x1c8),
+            brute_grenade_attach_acceleration_k: f32_at(&b, 0x1cc),
+            brute_grenade_attach_acceleration_s: f32_at(&b, 0x1d0),
+            brute_grenade_attach_acceleration_e: f32_at(&b, 0x1d4),
+            brute_grenade_attach_acceleration_damping: f32_at(&b, 0x1d8),
+            fire_bomb_projection_offset: f32_at(&b, 0x1dc),
+            conical_spread_yaw_count: i16_at(&b, 0x1e0),
+            conical_spread_pitch_count: i16_at(&b, 0x1e2),
+            conical_spread_distribution_exponent: f32_at(&b, 0x1e4),
+            conical_spread_angle: f32_at(&b, 0x1e8),
         })
     }
 }
@@ -3436,14 +3493,38 @@ pub struct Weap {
     pub first_person_weapon_offset: [f32; 3],
     /// `+0x314`
     pub first_person_scope_size: [f32; 2],
+    /// `+0x31c`
+    pub extension_signature: u32,
+    /// `+0x320`
+    pub h3_weapon_flags: u32,
+    /// `+0x324`
+    pub h3_secondary_flags: u32,
+    /// `+0x328`
+    pub h3_weapon_type: u16,
+    /// `+0x32a`
+    pub h3_melee_damage_reporting_type: u8,
+    /// `+0x32c`
+    pub empty_melee_damage: TagRef<JptX21Group>,
+    /// `+0x334`
+    pub empty_melee_response: TagRef<JptX21Group>,
+    /// `+0x33c`
+    pub clang_melee_damage: TagRef<JptX21Group>,
+    /// `+0x344`
+    pub clang_melee_response: TagRef<JptX21Group>,
+    /// `+0x34c`
+    pub clang_effect: TagRef<EffeGroup>,
+    /// `+0x354`
+    pub h3_triggers: Vec<WeapH3Triggers>,
+    /// `+0x35c`
+    pub h3_barrels: Vec<WeapH3Barrels>,
 }
 
 impl Decode for Weap {
-    const SIZE: u32 = 0x31c;
+    const SIZE: u32 = 0x364;
 
     #[allow(unused_variables)]
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
-        let b = bytes(r, at, Self::SIZE)?;
+        let b = extended(r, at, 0x31c, Self::SIZE)?;
         Ok(Self {
             item: Item::decode(r, at + 0x0)?,
             weapon_flags: u32_at(&b, 0x12c),
@@ -3520,6 +3601,18 @@ impl Decode for Weap {
             aged_weapon: TagRef::new(u32_at(&b, 0x304)),
             first_person_weapon_offset: std::array::from_fn(|k| f32_at(&b, 0x308 + 4 * k)),
             first_person_scope_size: std::array::from_fn(|k| f32_at(&b, 0x314 + 4 * k)),
+            extension_signature: u32_at(&b, 0x31c),
+            h3_weapon_flags: u32_at(&b, 0x320),
+            h3_secondary_flags: u32_at(&b, 0x324),
+            h3_weapon_type: u16_at(&b, 0x328),
+            h3_melee_damage_reporting_type: u8_at(&b, 0x32a),
+            empty_melee_damage: TagRef::new(u32_at(&b, 0x330)),
+            empty_melee_response: TagRef::new(u32_at(&b, 0x338)),
+            clang_melee_damage: TagRef::new(u32_at(&b, 0x340)),
+            clang_melee_response: TagRef::new(u32_at(&b, 0x348)),
+            clang_effect: TagRef::new(u32_at(&b, 0x350)),
+            h3_triggers: block::<WeapH3Triggers>(r, &b, 0x354)?,
+            h3_barrels: block::<WeapH3Barrels>(r, &b, 0x35c)?,
         })
     }
 }
@@ -3734,6 +3827,75 @@ impl Decode for WeapFirstPerson {
         Ok(Self {
             model: TagRef::new(u32_at(&b, 0x4)),
             animations: TagRef::new(u32_at(&b, 0xc)),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WeapH3Barrels {
+    /// `+0x0`
+    pub h3_barrel_flags: u32,
+    /// `+0x4`
+    pub minimum_error_look_pitch_rate: f32,
+    /// `+0x8`
+    pub full_error_look_pitch_rate: f32,
+    /// `+0xc`
+    pub look_pitch_error_power: f32,
+    /// `+0x10`
+    pub h3_damage_effect_reporting_type: u8,
+}
+
+impl Decode for WeapH3Barrels {
+    const SIZE: u32 = 0x14;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            h3_barrel_flags: u32_at(&b, 0x0),
+            minimum_error_look_pitch_rate: f32_at(&b, 0x4),
+            full_error_look_pitch_rate: f32_at(&b, 0x8),
+            look_pitch_error_power: f32_at(&b, 0xc),
+            h3_damage_effect_reporting_type: u8_at(&b, 0x10),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WeapH3Triggers {
+    /// `+0x0`
+    pub behavior_h3: u16,
+    /// `+0x4`
+    pub charging_continuous_damage_response: TagRef<JptX21Group>,
+    /// `+0xc`
+    pub charged_drain_rate: f32,
+    /// `+0x10`
+    pub discharge_effect: TagRef<EffeGroup>,
+    /// `+0x18`
+    pub discharge_damage_effect: TagRef<JptX21Group>,
+    /// `+0x20`
+    pub lock_on_hold_time: f32,
+    /// `+0x24`
+    pub lock_on_acquire_time: f32,
+    /// `+0x28`
+    pub lock_on_grace_time: f32,
+}
+
+impl Decode for WeapH3Triggers {
+    const SIZE: u32 = 0x2c;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            behavior_h3: u16_at(&b, 0x0),
+            charging_continuous_damage_response: TagRef::new(u32_at(&b, 0x8)),
+            charged_drain_rate: f32_at(&b, 0xc),
+            discharge_effect: TagRef::new(u32_at(&b, 0x14)),
+            discharge_damage_effect: TagRef::new(u32_at(&b, 0x1c)),
+            lock_on_hold_time: f32_at(&b, 0x20),
+            lock_on_acquire_time: f32_at(&b, 0x24),
+            lock_on_grace_time: f32_at(&b, 0x28),
         })
     }
 }
