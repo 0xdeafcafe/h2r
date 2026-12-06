@@ -371,6 +371,7 @@ fn the_model_follows_the_sandbox_the_image_was_built_for() {
         halo1_health: health,
         halo1_hud: health,
         halo3_hud: false,
+        movement: String::new(),
         formats: Default::default(),
     };
     // Halo 1's level in its own sandbox, then in Halo 2's.
@@ -440,6 +441,7 @@ fn a_loaded_snapshot_picks_the_model_from_the_loaded_map() {
             halo1_health: true,
             halo1_hud: true,
             halo3_hud: false,
+            movement: String::new(),
             formats: Default::default(),
         }),
     );

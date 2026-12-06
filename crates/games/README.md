@@ -4,4 +4,8 @@ Every crate for one game other than Halo 2: Halo 1, Halo 3 and later. A crate he
 
 | Crate | What it is |
 |---|---|
+<<<<<<< HEAD
 | `h1-render` | Halo 1's side of the render seams: the live-cube claim of a converted level ([h1-live-reflections.md](../../docs/rewrites/native-render/h1-live-reflections.md)) |
+=======
+| `h3-sim` | Halo 3 biped movement, shields and damage behind `sim-objects`'s `MovementStep` seam ([h3-bipeds.md](../../docs/rewrites/h3-bipeds.md)) |
+>>>>>>> rush/cf441f71

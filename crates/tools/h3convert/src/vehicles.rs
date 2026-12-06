@@ -94,6 +94,12 @@ pub const VEHICLES: &[(&str, &str)] = &[
     ),
     // The plasma cannon turret on Halo 2's Covenant turret, as the Shade.
     ("objects\\weapons\\turret\\plasma_cannon\\plasma_cannon", "objects\\vehicles\\c_turret_ap\\c_turret_ap"),
+    // Snowbound's Covenant defender (`cov_defender`, a turret type block)
+    // on the same turret, manned: the automated fire is the map's turret AI.
+    (
+        "objects\\levels\\multi\\snowbound\\cov_defender\\cov_defender",
+        "objects\\vehicles\\c_turret_ap\\c_turret_ap",
+    ),
     // The Hornet on Halo 2's Pelican (type 3), the Chopper on the warthog
     // (type 1: Halo 2's jeep runs both its gears and anti-gravity points,
     // docs/tools/h3/notes/2026-12-06-hornet-chopper-research.md).
