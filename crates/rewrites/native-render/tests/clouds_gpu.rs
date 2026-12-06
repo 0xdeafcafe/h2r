@@ -87,8 +87,8 @@ fn nearest(bytes: &[u8], n: u32, p: &[f32]) -> [f32; 4] {
     std::array::from_fn(|k| f32::from(bytes[index * 4 + k]) / 255.0)
 }
 
-/// Both styles' items on the noise the GPU makes: Delta Halo's wispy layer
-/// and the multiplayer maps' cumulus. The coverage remap leaves clear sky
+/// Both kinds of item on the noise the GPU makes: Delta Halo's deck layer
+/// and the multiplayer maps' cumulus towers. The coverage remap leaves clear sky
 /// between the clouds (well over 30% of the columns over a weather tile
 /// have no cloud) and some cloud, and below the base and above the top
 /// there is none.
@@ -131,7 +131,7 @@ fn both_styles_leave_clear_sky_and_nothing_below_the_base() {
         assert!(cloud as f32 / all > 0.03, "{name}: cloud share {}", cloud as f32 / all);
         // Below the base (and above the top) the densest weather, shape and
         // detail make no cloud.
-        let layer = [look.coverage, look.cloud_type, look.detail, look.style];
+        let layer = light::layer_of(&look);
         let (w, s, d) = ([1.0, 1.0, 1.0, 1.0], [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]);
         assert!(light::cloud(w, s, Some(d), layer, 0.2).0 > 0.5, "{name}: inside the layer it is dense");
         for h in [-2.0, -0.01, 0.0, 1.0, 1.3] {
@@ -261,11 +261,12 @@ fn two_eyes_see_the_same_clouds() {
     assert!(apart < signal * 0.1, "the eyes differ by {apart} against a signal of {signal}");
 }
 
-/// A hazy late-day sky behind the preview, as display values: pale warm
-/// grey at the horizon to a muted blue overhead, a glow round the sun, a
-/// dim haze below the horizon; `w` by `h` RGBA8 texels seen by `camera`.
+/// Delta Halo's dusky sky behind the preview, as display values: a pale
+/// mauve at the horizon to a slate purple-blue overhead (sampled from the
+/// retail sky), a warm glow and a bright core round the sun, a dim haze
+/// below the horizon; `w` by `h` RGBA8 texels seen by `camera`.
 fn preview_sky(camera: &RenderCamera, w: u32, h: u32, sun: [f32; 3]) -> Vec<u8> {
-    let (horizon, zenith, ground) = ([0.80f32, 0.78, 0.74], [0.40f32, 0.50, 0.66], [0.46f32, 0.46, 0.44]);
+    let (horizon, zenith, ground) = ([0.50f32, 0.44, 0.52], [0.22f32, 0.23, 0.34], [0.24f32, 0.23, 0.29]);
     let mut out = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
         for x in 0..w {
@@ -274,14 +275,15 @@ fn preview_sky(camera: &RenderCamera, w: u32, h: u32, sun: [f32; 3]) -> Vec<u8> 
             let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
             let dir = d.map(|v| v / l);
             let up = dir[2];
-            let glow = (dir[0] * sun[0] + dir[1] * sun[1] + dir[2] * sun[2]).max(0.0).powi(6) * 0.35;
+            let toward = (dir[0] * sun[0] + dir[1] * sun[1] + dir[2] * sun[2]).max(0.0);
+            let glow = toward.powi(8) * 0.45 + toward.powi(64) * 0.5;
             let c: [f32; 3] = std::array::from_fn(|i| {
                 let sky = if up >= 0.0 {
                     horizon[i] + (zenith[i] - horizon[i]) * up.sqrt()
                 } else {
                     horizon[i] + (ground[i] - horizon[i]) * (-up * 8.0).min(1.0)
                 };
-                sky + glow * [1.0, 0.85, 0.6][i]
+                sky + glow * [1.0, 0.82, 0.62][i]
             });
             out.extend(c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8));
             out.push(255);
@@ -294,7 +296,7 @@ fn preview_sky(camera: &RenderCamera, w: u32, h: u32, sun: [f32; 3]) -> Vec<u8> 
 /// CLOUDS_PREVIEW_ITEM=content/sky/delta.clouds.yaml cargo xtask test -p
 /// native-render -E 'test(preview_frames)' --run-ignored only` writes
 /// `<view>.rgba` (1280x720, RGBA8, rows top-down) for four views from
-/// 20 units above the ground over a hazy late-day sky (`preview_sky`), and
+/// 20 units above the ground over Delta Halo's dusky sky (`preview_sky`), and
 /// `<view>-sky.rgba`, the sky alone, to judge the layer against.
 #[test]
 #[ignore]

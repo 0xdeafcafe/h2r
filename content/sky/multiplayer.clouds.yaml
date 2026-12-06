@@ -31,7 +31,7 @@ weather_size: 12000.0
 # The sun's direction is the Dynamic lighting's when it runs, else this
 # azimuth and elevation (degrees).
 sun_tint: [1.0, 0.95, 0.88]
-sun_strength: 1.0
+sun_strength: 2.0
 ambient: [0.52, 0.58, 0.68]
 ambient_bottom: 0.4
 sun_azimuth_deg: 40.0
