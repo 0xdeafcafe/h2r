@@ -133,6 +133,18 @@ pub fn ray_sphere(origin: [f32; 3], dir: [f32; 3], centre: [f32; 3], radius: f32
 /// The nearest hit in each part the ray meets within `max`, nearest first.
 /// `dir` is a unit vector.
 pub fn pick(world: &World, origin: [f32; 3], dir: [f32; 3], max: f32) -> Vec<WorldHit> {
+    pick_where(world, origin, dir, max, |_, _, _| true)
+}
+
+/// [`pick`] over the parts `keep(owner, part, transparent)` accepts, with
+/// the same triangle test (`render.pick`'s `transparents`).
+pub fn pick_where(
+    world: &World,
+    origin: [f32; 3],
+    dir: [f32; 3],
+    max: f32,
+    keep: impl Fn(Owner, u8, bool) -> bool,
+) -> Vec<WorldHit> {
     let mut hits = Vec::new();
     let parts = world
         .draws
@@ -160,7 +172,7 @@ pub fn pick(world: &World, origin: [f32; 3], dir: [f32; 3], max: f32) -> Vec<Wor
             )
         }));
     for (owner, part, material, transparent, first, count, bounds) in parts {
-        if !ray_box(origin, dir, bounds, max) {
+        if !keep(owner, part, transparent) || !ray_box(origin, dir, bounds, max) {
             continue;
         }
         let Some(indices) = world.indices.get(first as usize..(first + count) as usize) else {
