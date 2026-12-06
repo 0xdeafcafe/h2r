@@ -69,13 +69,22 @@ pub enum PixelAlbedo {
     /// `change_color_map`'s texel as stored, its curve, and the object's
     /// primary and secondary change colours.
     TwoChangeColor { mask: [f32; 3], curve: Curve, colors: [[f32; 3]; 2] },
+    /// `change_color_map`'s texel as stored (red, green, blue through its
+    /// curve, alpha linear), its curve, and the object's primary,
+    /// secondary, tertiary and quaternary change colours.
+    FourChangeColor { mask: [f32; 4], curve: Curve, colors: ChangeColours },
 }
 
-/// The change colours a [`PixelAlbedo::TwoChangeColor`] material draws
-/// with: the object's are not read yet, so white, which leaves base times
-/// detail untinted (docs/tools/h3/materials.md, "Albedo options and alpha
-/// test").
-pub const UNREAD_CHANGE_COLOURS: [[f32; 3]; 2] = [[1.0; 3]; 2];
+/// An object's four change colours (primary, secondary, tertiary,
+/// quaternary), linear, as Halo 2 gives its own objects' shaders: the
+/// object's render-state record's colour slots 0 to 3
+/// (`scene_extract::layout::object_lighting::change_colours`;
+/// docs/tools/h3/materials.md, "Change colours").
+pub type ChangeColours = [[f32; 3]; 4];
+
+/// The change colours of a part with no object (a structure part's):
+/// white, which leaves base times detail untinted.
+pub const WHITE_CHANGE_COLOURS: ChangeColours = [[1.0; 3]; 4];
 
 /// The alpha test's reference: an alpha test map texel below it is not
 /// drawn. Xenos tests in the render state, not the shader, and the state
@@ -94,7 +103,11 @@ pub const ALPHA_REFERENCE: f32 = 0.5;
 /// - two_change_color: `* 4.59479 * (cc.r * primary + 1 - cc.r) * (cc.g *
 ///   secondary + 1 - cc.g)`, `cc` the change colour map, no
 ///   `albedo_color` (`mad r6.xyz, r4.x, c235, 1 - r4.x`; `mul r4.yzw,
-///   r4.y, c100`, `add r4, 1 - r4.y, r4`).
+///   r4.y, c100`, `add r4, 1 - r4.y, r4`);
+/// - four_change_color: the same with all four, `cc.r` primary (`c235`),
+///   `cc.g` secondary (`c100`), `cc.b` tertiary (`c101`), `cc.a`
+///   quaternary (`c102`), the map's alpha linear (mp_cobra's albedo,
+///   slots 19 to 31).
 pub fn albedo(option: &PixelAlbedo, base_detail: [f32; 3], albedo_color: [f32; 3]) -> [f32; 3] {
     match option {
         PixelAlbedo::Default => std::array::from_fn(|c| base_detail[c] * DETAIL_MULTIPLIER * albedo_color[c]),
@@ -117,6 +130,11 @@ pub fn albedo(option: &PixelAlbedo, base_detail: [f32; 3], albedo_color: [f32; 3
             std::array::from_fn(|c| {
                 base_detail[c] * DETAIL_MULTIPLIER * (m[0] * primary[c] + 1.0 - m[0]) * (m[1] * secondary[c] + 1.0 - m[1])
             })
+        }
+        PixelAlbedo::FourChangeColor { mask, curve, colors } => {
+            let rgb = degamma([mask[0], mask[1], mask[2]], *curve);
+            let m = [rgb[0], rgb[1], rgb[2], mask[3]];
+            std::array::from_fn(|c| base_detail[c] * DETAIL_MULTIPLIER * (0..4).map(|k| m[k] * colors[k][c] + 1.0 - m[k]).product::<f32>())
         }
     }
 }
@@ -170,6 +188,9 @@ pub struct PixelSelfIllum {
     pub curves: [Curve; 2],
     pub color: [f32; 3],
     pub intensity: f32,
+    /// `self_illum_times_diffuse`: its `primary_change_color_blend` and
+    /// the object's primary change colour; `None` for the other options.
+    pub times_diffuse: Option<(f32, [f32; 3])>,
 }
 
 /// `g_alt_exposure.x`, the self-illumination's own exposure before
@@ -180,9 +201,21 @@ pub const ALT_EXPOSURE: f32 = 1.0;
 /// The self-illumination's colour, linear, before the exposure:
 /// static_per_pixel's `map * (detail * 4.59479) * self_illum_color *
 /// self_illum_intensity * g_alt_exposure.x` (`illum_detail`; `simple`
-/// has no detail).
-pub fn self_illumination(s: &PixelSelfIllum, alt_exposure: f32) -> [f32; 3] {
+/// has no detail). `self_illum_times_diffuse` (the Spartan's `lights`,
+/// static_sh slots 77 to 88) is
+/// `map * lerp(albedo, 1, t) * lerp(self_illum_color, primary, blend) *
+/// self_illum_intensity * g_alt_exposure.x`, `t = max(10 map.g - 9, 0)`
+/// (`mad r0.x, r1.y, c254.z, c253.x`, `max r1.w, r0.x, 0`), `albedo` the
+/// albedo entry point's.
+pub fn self_illumination(s: &PixelSelfIllum, albedo: [f32; 3], alt_exposure: f32) -> [f32; 3] {
     let map = degamma(s.map, s.curves[0]);
+    if let Some((blend, primary)) = s.times_diffuse {
+        let t = (10.0 * map[1] - 9.0).max(0.0);
+        return std::array::from_fn(|c| {
+            let tint = s.color[c] * (1.0 - blend) + primary[c] * blend;
+            map[c] * ((1.0 - t) * albedo[c] + t) * tint * s.intensity * alt_exposure
+        });
+    }
     let detail = s.detail.map_or([1.0; 3], |d| degamma(d, s.curves[1]).map(|x| x * DETAIL_MULTIPLIER));
     std::array::from_fn(|c| map[c] * detail[c] * s.color[c] * s.intensity * alt_exposure)
 }
@@ -281,8 +314,8 @@ pub fn shade(p: &Pixel) -> [f32; 3] {
     let n = normalize(n);
     let normal = normalize(std::array::from_fn(|k| t[0] * tg[k] + t[1] * b[k] + t[2] * n[k]));
     let e = p.light.irradiance(normal, &[]);
-    let emit = p.self_illum.as_ref().map_or([0.0; 3], |s| self_illumination(s, p.alt_exposure));
     let albedo = self::albedo(&p.albedo, albedo, p.albedo_color);
+    let emit = p.self_illum.as_ref().map_or([0.0; 3], |s| self_illumination(s, albedo, p.alt_exposure));
     std::array::from_fn(|c| {
         let diffuse = albedo[c] * e[c] / std::f32::consts::PI * coefficient;
         to_screen((diffuse + emit[c]) * p.exposure)
@@ -560,6 +593,46 @@ mod atmosphere_tests {
         let (ext, _) = atmosphere(&a, [0.0, 0.0, 100.0], [0.0, 0.0, 0.0]);
         let mean = 50.0 * (1.0 - (-2.0f32).exp()) / 100.0;
         assert!((ext[0] - (-0.01 * 100.0 * mean).exp()).abs() < 1e-5, "{ext:?}");
+    }
+
+    /// four_change_color: each channel of the map mixes its colour in,
+    /// alpha the quaternary's, the alpha read linear whatever the curve.
+    #[test]
+    fn four_change_color_tints_by_each_channel() {
+        let colors = [[0.5, 1.0, 1.0], [1.0, 0.5, 1.0], [1.0, 1.0, 0.5], [0.25, 0.25, 0.25]];
+        let bd = [0.2, 0.2, 0.2];
+        let of = |mask: [f32; 4], curve| albedo(&PixelAlbedo::FourChangeColor { mask, curve, colors }, bd, [0.0; 3]);
+        let k = 0.2 * DETAIL_MULTIPLIER;
+        let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6);
+        assert!(close(of([0.0; 4], Curve::Linear), [k; 3]), "no mask: untinted");
+        assert!(close(of([1.0, 0.0, 0.0, 0.0], Curve::Linear), [k * 0.5, k, k]), "red: the primary");
+        assert!(close(of([0.0, 0.0, 1.0, 0.0], Curve::Linear), [k, k, k * 0.5]), "blue: the tertiary");
+        assert!(close(of([0.0, 0.0, 0.0, 1.0], Curve::Linear), [k * 0.25; 3]), "alpha: the quaternary");
+        // Gamma 2 squares red, green and blue, never alpha.
+        assert!(close(of([0.5, 0.0, 0.0, 0.5], Curve::Gamma2), [k * (0.25 * 0.5 + 0.75) * 0.625, k * 0.625, k * 0.625]));
+    }
+
+    /// self_illum_times_diffuse: where the map's green is under 0.9 the
+    /// glow is the albedo's; at 1 it is the map's alone; the blend takes
+    /// the colour to the primary change colour.
+    #[test]
+    fn self_illumination_times_diffuse_follows_the_map_s_green() {
+        let s = |map: [f32; 3], blend: f32| PixelSelfIllum {
+            map,
+            detail: None,
+            curves: [Curve::Linear; 2],
+            color: [1.0, 1.0, 1.0],
+            intensity: 2.0,
+            times_diffuse: Some((blend, [0.0, 0.5, 1.0])),
+        };
+        let albedo = [0.25, 0.5, 0.75];
+        assert_eq!(self_illumination(&s([0.5, 0.5, 0.5], 0.0), albedo, 1.0), [0.25, 0.5, 0.75], "t 0: map * albedo * 2");
+        assert_eq!(self_illumination(&s([1.0, 1.0, 1.0], 0.0), albedo, 1.0), [2.0, 2.0, 2.0], "t 1: the map alone");
+        let half = self_illumination(&s([1.0, 0.95, 1.0], 0.0), albedo, 1.0);
+        assert!((half[0] - 2.0 * 0.625).abs() < 1e-5 && (half[2] - 2.0 * 0.875).abs() < 1e-5, "{half:?}");
+        assert_eq!(self_illumination(&s([1.0, 1.0, 1.0], 1.0), albedo, 0.5), [0.0, 0.5, 1.0], "blend 1: the primary, at the alt exposure");
+        let plain = PixelSelfIllum { times_diffuse: None, ..s([0.5, 0.5, 0.5], 0.0) };
+        assert_eq!(self_illumination(&plain, albedo, 1.0), [1.0, 1.0, 1.0], "simple ignores the albedo");
     }
 
     #[test]

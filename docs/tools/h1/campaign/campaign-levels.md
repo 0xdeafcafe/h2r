@@ -39,16 +39,15 @@ The retail engine caps squads (335) and groups (100) and indexes flags, camera p
 
 ### Proof
 
-The ignored disc tests in `crates/tools/h1campaign/tests/disc.rs` read both
-discs: set `H1_ISO=disc/halo1.iso` and `H2_DISC=disc/halo2.iso`, run them with
+The ignored disc tests in `crates/tools/h1campaign/tests/` read both discs:
+set `H1_ISO=disc/halo1.iso` and `H2_DISC=disc/halo2.iso`, run them with
 `--ignored --nocapture` (`H1_LEVELS=a30,b40` narrows).
 
 | Test | Checks |
 |---|---|
-| `every_campaign_level_converts` | all ten on their base: checksum, object sweep, every BSP (`check_bsps`: 69 BSPs, a10's 9, b40's 13) and BSP switch volumes (each on a converted volume between BSPs it has) |
-| `every_level_s_scripts_run_on_the_retail_interpreter` | no unrunnable cast or builtin; every `switch_bsp` names a BSP the scenario has |
-| `a30_converts_onto_its_base_and_reads_back` (`H1_LAYERS`) | reopens with `map::Map`: checksum, name, scenario path; every scenario tag reference names a tag of its group; one descriptor, cluster data and `+0x388` element per BSP; each BSP's regions don't overlap and its collision, audibility, sound clusters, pathfinding decode and validate; first start stands on a generated sector; sky is a `sky `; globals players 0 and 1 are the cyborg; every palette entry is a tag of its group; AI reads with `ScenarioAi::read`; startup `ai_place` calls take one argument; every sound resolves through the gestalt; `campaign.toml` lists a30 |
-| object sweep (also `object_sweep_is_clean_on_the_retail_base`) | palette entries and AI characters resolve with data; each `hlmt` covers its render and physics model nodes; no root block retail always fills is empty |
+| `level_report::campaign_level_scripts_and_ai_resolve` (default b30) | converts the level as the import does (`h1campaign::convert_set_reported`, scripts on) and prints its `Report`; no builtin or engine global compiled as missing, no call stubbed for unresolved level data, every script reference resolved, squads and zones written, and every Halo 2 builtin the compiled scripts call has a runtime body (a VM native, a Rust body in `sim_script::natives`, or a guest evaluator `engine::hs_runtime::runs_in_guest` allows), not a named gap |
+| `ai_disc::campaign_ai_converts_reads_back_and_sits_on_generated_pathfinding` (a30, a10, b30) | the AI plan builds and reads back; a zone and squad group per encounter; ground firing positions on generated sectors; at most a tenth of starting locations off them; prints squads that spawn with no initial order |
+| `object_sweep_is_clean_on_the_retail_base` (`tests/disc.rs`) | palette entries and AI characters resolve with data; each `hlmt` covers its render and physics model nodes; no root block retail always fills is empty |
 
 Surveys: `tests/survey.rs`. Per-level counts: [notes/campaign.md](../notes/campaign.md).
 The hunter is used on a50, b30, b40, c40, d20, d40; flood forms, carrier,

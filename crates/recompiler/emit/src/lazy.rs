@@ -18,12 +18,15 @@
 //! - the shared epilogue settles everything still pending, so every exit
 //!   (transfer, fault, stop, poll) spills exact flags and defined bits.
 //!
-//! Where the dataflow knows which formulas may be pending (a few, as where
-//! a loop's back edge meets the way in), settling computes the flags in
-//! place from the slots, in a `switch` on `lzk` when there is more than
-//! one, and clang keeps only what is needed; elsewhere (the epilogue, merges
-//! of many formulas) it calls the handler's `h2lz_<entry>`, a switch over
-//! all its formulas that returns the updated EFLAGS. The defined bits of settled flags are set (lazy flags are
+//! Each formula is a C function of its slots, `h2lzf_<hash>` (always
+//! inlined; named by a hash of its definition, so each file defines it
+//! once for all its handlers). Where the dataflow knows which formulas may
+//! be pending (a few, as where a loop's back edge meets the way in),
+//! settling calls the formula's function with the mask it settles, in a
+//! `switch` on `lzk` when there is more than one, and clang keeps only what
+//! is needed; elsewhere (the epilogue, merges of many formulas) it calls the
+//! handler's `h2lz_<entry>`, a switch over all its formulas that returns the
+//! updated EFLAGS. The defined bits of settled flags are set (lazy flags are
 //! always defined values). Handlers are
 //! entered with nothing pending (`lzm = 0`), so start selectors need
 //! nothing. Each settle and clear is only emitted where a forward dataflow

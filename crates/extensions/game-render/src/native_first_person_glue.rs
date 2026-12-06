@@ -1013,7 +1013,8 @@ fn count_refusal(why: &str) {
 
 /// The Halo 3 family's draws of the view's native parts (`natives`):
 /// each whose model has loaded and whose part is resident in the
-/// family's pass, lit by the probe at its owner's centre. A model not
+/// family's pass, lit by the probe at its owner's centre and tinted by its
+/// record owner's change colours. A model not
 /// loaded yet is asked for (it may have no other part, so no instance
 /// asks for it) and draws nothing this frame.
 fn h3_draws(
@@ -1045,7 +1046,7 @@ fn h3_draws(
                 p
             }
         };
-        out.push(native_render::h3::objects::Draw { key, palette: native.rows, probe: lit });
+        out.push(native_render::h3::objects::Draw { key, palette: native.rows, probe: lit, change_colours: native.change_colours });
     }
     out
 }

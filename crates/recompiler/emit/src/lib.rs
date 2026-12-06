@@ -460,7 +460,7 @@ fn write_selected(
     // core, then lay it out in owner order as before.
     let texts = par::map(&native, |o| {
         if strict_hot.is_some_and(|hot| !hot.contains(&o.func.entry)) {
-            return cold_owner(o.func.entry);
+            return c::Emitted { formulas: Vec::new(), text: cold_owner(o.func.entry) };
         }
         let shape = c::OwnerShape {
             selectors: &o.selectors,
@@ -469,10 +469,14 @@ fn write_selected(
             block_clock: codegen.block_clock,
             functions: Some(&functions),
         };
-        c::function_with(&o.func, &shape, split)
+        c::function_emitted(&o.func, &shape, split)
     });
-    for (o, text) in native.iter().zip(texts) {
-        let stem = if text.len() > OVERSIZED {
+    // The lazy-flag formula functions each file defines, by name.
+    let mut defined: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    for (o, emitted) in native.iter().zip(texts) {
+        let text = emitted.text;
+        let size = text.len() + emitted.formulas.iter().map(|(_, d)| d.len()).sum::<usize>();
+        let stem = if size > OVERSIZED {
             format!("fn_{:08x}", o.func.entry)
         } else {
             format!("shard_{:05x}", o.func.entry >> SHARD_SHIFT)
@@ -482,6 +486,16 @@ fn write_selected(
         let file = files.entry(format!("{stem}.c")).or_insert_with(|| {
             format!("{banner}#include \"h2gen.h\"\n\nH2_DEFINE_GENERATED_ABI_NAMED(h2gen_abi_version_{stem})\n\n")
         });
+        let have = defined.entry(stem.clone()).or_default();
+        for (name, def) in emitted.formulas {
+            match have.get(&name) {
+                Some(d) => assert_eq!(*d, def, "two lazy-flag formulas hash to {name}"),
+                None => {
+                    file.push_str(&def);
+                    have.insert(name, def);
+                }
+            }
+        }
         file.push_str(&text);
         file.push('\n');
         report.split += text.contains("H2_PART_LENT();") as usize;

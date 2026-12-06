@@ -164,7 +164,10 @@ fn portals_join_every_cluster_in_their_planes() {
 /// lit one on a page of its own, and every lit vertex sampling the same
 /// light there as on its Halo 1 page, halved onto Halo 2's scale
 /// (filtered bilinearly, clamped at the edge, from both bitmaps decoded;
-/// within half a 5-bit step and one step of 255). Prints each structure's page texels against Halo 1's.
+/// within half a 5-bit step and one step of 255), wherever the filter
+/// reads only texels the lit triangles cover: the rest are filled from
+/// the charts (`h1_assets::bitmaps::atlas::fill_uncovered`), where Halo 1
+/// read its padding. Prints each structure's page texels against Halo 1's.
 #[test]
 #[ignore = "reads the Halo 1 disc ($H1_ISO)"]
 fn every_cluster_samples_its_own_lightmap_page_as_halo1_did() {
@@ -224,7 +227,22 @@ fn every_cluster_samples_its_own_lightmap_page_as_halo1_did() {
                     top * (1.0 - fy) + bottom * fy
                 })
             };
-            let (mut samples, mut differ) = (0usize, 0usize);
+            let covers: Vec<Vec<bool>> = laid
+                .pages
+                .iter()
+                .map(|p| h1_assets::bitmaps::atlas::covered(p.size, &p.triangles, &p.pieces))
+                .collect();
+            // Whether the four texels bilinear filtering reads at `uv` on
+            // page `q` are all covered.
+            let all_covered = |q: usize, uv: [f32; 2]| {
+                let [w, h] = laid.pages[q].size.map(i64::from);
+                let (x, y) = ((uv[0] * w as f32 - 0.5).floor() as i64, (uv[1] * h as f32 - 0.5).floor() as i64);
+                [(0, 0), (1, 0), (0, 1), (1, 1)].iter().all(|(dx, dy)| {
+                    let (xi, yi) = ((x + dx).clamp(0, w - 1), (y + dy).clamp(0, h - 1));
+                    covers[q][(yi * w + xi) as usize]
+                })
+            };
+            let (mut samples, mut differ, mut seams) = (0usize, 0usize, 0usize);
             for (b, a) in before.iter().zip(&after) {
                 let (Some(p), Some(q)) = (b.page, a.page) else {
                     continue;
@@ -234,6 +252,10 @@ fn every_cluster_samples_its_own_lightmap_page_as_halo1_did() {
                 }
                 for &i in b.triangles.iter().flatten() {
                     let i = i as usize;
+                    if !all_covered(usize::from(q), a.vertices[i].lightmap) {
+                        seams += 1;
+                        continue;
+                    }
                     samples += 1;
                     let want = texel(&decode_source[usize::from(p)], b.vertices[i].lightmap);
                     let got = texel(&decode_atlas[usize::from(q)], a.vertices[i].lightmap);
@@ -255,12 +277,120 @@ fn every_cluster_samples_its_own_lightmap_page_as_halo1_did() {
                     .sum()
             };
             println!(
-                "{name} {}: {n} clusters, {} pages of {} texels from {} of {} ({differ} of {samples} samples differ)",
+                "{name} {}: {n} clusters, {} pages of {} texels from {} of {} ({differ} of {samples} samples differ, {seams} at a chart's edge)",
                 bsp.name,
                 atlas.images.len(),
                 texels(&atlas.images),
                 source.images.len(),
                 texels(&source.images),
+            );
+            bsps += 1;
+        }
+    }
+    assert!(bsps > 0);
+}
+
+/// Halo 1's padding (`0xffe0`, `0xf800`, halved to `0x8400`, `0x8000`)
+/// on every level's converted lightmap pages, outside the texels the lit
+/// triangles cover (`h1_assets::bitmaps::atlas::covered`): none once the
+/// pages are filled (`atlas::fill_uncovered`), but on a page whose charts
+/// hold that colour themselves (a10e's: 98 texels), which the fill copies
+/// to their neighbours. Prints, per structure, the
+/// padding texels the same pages hold built without the fill, inside and
+/// outside the charts, and what is left outside after it.
+#[test]
+#[ignore = "reads the Halo 1 disc ($H1_ISO)"]
+fn no_halo1_padding_is_left_outside_the_charts() {
+    use h1_assets::bitmaps::atlas::{ClusterPage, covered};
+    let mut bsps = 0;
+    for (name, h1) in levels() {
+        for bsp in h1.structure_bsps().unwrap() {
+            let s = h1.structure_bsp(&bsp).unwrap();
+            let col = &s.collision_bsps().unwrap()[0];
+            let mut meshes = h1convert::structure::meshes(&s, |_| Ok(String::new())).unwrap();
+            let material = vec![0u16; meshes.len()];
+            let laid =
+                h1convert::clusters::lay_out(&h1, &s, &mut meshes, &material, col.planes.len())
+                    .unwrap();
+            // The same pages with nothing covered: built, not filled.
+            let unfilled: Vec<ClusterPage> = laid
+                .pages
+                .iter()
+                .map(|p| {
+                    let mut p = p.clone();
+                    p.triangles.clear();
+                    p.pieces.retain(|q| q.page.is_some());
+                    p
+                })
+                .collect();
+            // Per page, whether each texel decodes to a halved padding colour.
+            let padding = |pages: &[ClusterPage]| -> Option<Vec<Vec<bool>>> {
+                let (_, atlas, converted) =
+                    h1convert::clusters::lightmap_bitmap(&h1, &s, pages).unwrap()?;
+                let decode = |img: &h1map::bitmap::Image, bytes: &[u8]| {
+                    h1_assets::bitmaps::decode::stack(
+                        &h1_assets::bitmaps::decode_image(img, bytes).unwrap(),
+                        0,
+                    )
+                    .unwrap()
+                    .rgba
+                };
+                Some(
+                    atlas
+                        .images
+                        .iter()
+                        .zip(&converted.raw)
+                        .map(|(img, (bytes, _))| {
+                            let n = usize::from(img.width) * usize::from(img.height);
+                            let rgb = |v: u16| {
+                                let flat: Vec<u8> = (0..n).flat_map(|_| v.to_le_bytes()).collect();
+                                let d = decode(img, &flat);
+                                [d[0], d[1], d[2]]
+                            };
+                            let pad = [rgb(0x8400), rgb(0x8000)];
+                            decode(img, bytes)
+                                .as_chunks::<4>()
+                                .0
+                                .iter()
+                                .map(|t| pad.contains(&[t[0], t[1], t[2]]))
+                                .collect()
+                        })
+                        .collect(),
+                )
+            };
+            let (Some(before), Some(after)) = (padding(&unfilled), padding(&laid.pages)) else {
+                continue;
+            };
+            let (mut inside, mut outside, mut left, mut texels, mut kept) = (0, 0, 0, 0, 0);
+            for (k, p) in laid.pages.iter().enumerate() {
+                let cover = covered(p.size, &p.triangles, &p.pieces);
+                let (mut page_inside, mut page_left) = (0usize, 0usize);
+                for (i, &c) in cover.iter().enumerate() {
+                    if before[k][i] {
+                        if c {
+                            page_inside += 1;
+                        } else {
+                            outside += 1;
+                        }
+                    }
+                    page_left += usize::from(!c && after[k][i]);
+                    kept += usize::from(c);
+                }
+                texels += cover.len();
+                // Left only where the page's own charts hold that colour
+                // (Halo 1 drew it as light there, and the fill copies it).
+                assert!(
+                    page_left == 0 || page_inside > 0,
+                    "{name} {} page {k}: {page_left} padding texels left outside the charts",
+                    bsp.name
+                );
+                inside += page_inside;
+                left += page_left;
+            }
+            println!(
+                "{name} {}: {kept} of {texels} texels covered; {} padding texels built unfilled ({inside} in charts, {outside} outside), {left} outside after the fill",
+                bsp.name,
+                inside + outside
             );
             bsps += 1;
         }

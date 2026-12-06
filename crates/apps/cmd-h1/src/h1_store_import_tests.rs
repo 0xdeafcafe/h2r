@@ -346,6 +346,18 @@ fn a_level_puts_the_collections_its_spawns_name() {
 }
 
 #[test]
+fn a_level_puts_the_bipeds_its_actor_variants_colour() {
+    // `Converter::actor_biped` keys a coloured variant's biped by its
+    // `actv` path (Silent Cartographer's elite commander with the sword):
+    // no Halo 1 biped converts to it, so the level puts it.
+    let variant = k(b"bipd", "h1\\characters\\elite\\elite commander\\elite commander energy sword");
+    assert!(level_made(&variant, false));
+    // A Halo 1 biped the object step gave, or another map put, stays its.
+    assert!(!level_made(&variant, true));
+    assert!(!only_level_made(FourCC(*b"bipd")));
+}
+
+#[test]
 fn a_ce_folder_may_hold_its_maps_in_a_maps_folder() {
     let d = tempfile::tempdir().unwrap();
     assert_eq!(ce_dir(d.path()), d.path());

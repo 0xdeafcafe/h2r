@@ -1,0 +1,66 @@
+# The XBE check in CI
+
+Status: Built. It skips until the repo has the R2 key secrets.
+Code: `.github/workflows/xbe.yml`, `scripts/ci/fetch-xbe.sh`, `scripts/ci/xbe-boot.sh`. Tests: the workflow is the test.
+Switch: none (`XBE_BOOT_PRESENTS`, the script's present limit, default 2000).
+
+The generated C is checked on every master push that touches `crates/`,
+from the retail `default.xbe` alone: no ISO, no maps, no fonts. The job
+emits the C, builds the clang module, runs emit's disc tests and boots
+the module with no DVD to a fixed present. The one rule: nothing derived
+from the XBE leaves the runner. No C, object, image or guest log goes into
+the Actions cache or an artifact, because the repo is public and a fork's
+pull request can read the default branch's caches.
+
+## How it works
+
+```mermaid
+flowchart LR
+    r2[(R2 h2-host-data<br/>ci/default.xbe)] -->|read-only key| fetch[fetch-xbe.sh<br/>SHA-256 pinned]
+    fetch --> disc[disc/default.xbe]
+    disc --> tests[cargo xtask test --disc -p emit]
+    disc --> boot[xbe-boot.sh<br/>h2 run, H2_OPT=0, no DVD]
+    boot --> ok{registered entries,<br/>no panic,<br/>stop: SliceLimit}
+```
+
+| Step | What it proves |
+|---|---|
+| `fetch-xbe.sh` | the file is the retail XBE (SHA-256 `03215919…935d`) |
+| `cargo build --profile play -p cli --bin h2` | the CLI builds; rust-cache keeps the Rust targets, never the image |
+| `cargo xtask test --disc -p emit --no-ledger` | emit's tests, then its ignored tier with `H2_XBE`: the lifted entry compiled and checked against the interpreter, the differentials |
+| `xbe-boot.sh` | the whole image's C compiles at `-O0`, links, registers every entry and runs guest code with no DVD until `H2_BOOT_STOP_AT_PRESENT` |
+
+`h2 run` accepts a raw XBE (`recomp::read_xbe`). With no XISO to mount it
+warns and runs with no DVD (`boot::run_hosted`, "running with no DVD"),
+so the guest comes up and presents with nothing loaded. The run builds
+its module at `H2_OPT=0`, about 730 CPU seconds of clang against 2860 at
+`-O1` ([2026-12-06-c-size.md](../recompiler/emit/notes/2026-12-06-c-size.md)),
+with the object cache under the runner's temp directory.
+
+## Rules and limits
+
+- Never on `pull_request`. A fork's run gets no secrets, and this job must
+  not run a fork's code with the XBE on disk.
+- `H2_OPT=0` checks that the C compiles and runs, not the `-O2` build
+  players run, and not frame rate. Emitter bugs show at any level.
+- No maps: the boot never reaches the main menu. A map-loading or render
+  regression is the lab's to find ([lab.md](../apps/cli/lab.md)).
+- The R2 key is read-only and scoped to the `h2-host-data` bucket:
+  secrets `H2_CI_R2_ACCESS_KEY_ID` and `H2_CI_R2_SECRET_ACCESS_KEY`, with
+  the existing `CLOUDFLARE_ACCOUNT_ID` for the endpoint. Without the key
+  the job prints a notice and passes.
+
+## Evidence
+
+- A local run of `xbe-boot.sh` on an M1 Max: 197 s to build at `H2_OPT=0`
+  (879 clang compiles, 734 s CPU), 15,481 entries registered, stop at
+  present 2000, exit 0. A cached rerun takes 5 s.
+
+## Not verified
+
+- Wall time on the 3-core `macos-latest` runner: about 4 to 5 minutes of
+  clang expected from the CPU seconds, not yet measured.
+
+## Related
+
+[build-speed.md](build-speed.md) ("CI"), [build-cache.md](../recompiler/emit/build-cache.md).

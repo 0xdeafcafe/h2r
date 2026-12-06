@@ -60,7 +60,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 
 use ir::{
-    Addr, Atomic, AtomicOp, BinOp, CallKind, CastOp, CmpOp, Control, Dest, Expr, Fault, Flag, FlagValue, Gpr, Intrinsic,
+    Addr, Atomic, AtomicOp, BinOp, CallKind, CastOp, CmpOp, Control, Dest, Expr, Fault, Flag, FlagFormula, FlagValue, Gpr, Intrinsic,
     IrFunction, IrInsn, RepKind, Segment, Slice, Stmt, StopReason, Target, Temp, UnOp, Value, Width,
 };
 
@@ -298,8 +298,35 @@ pub const PART_CUT: u32 = 0x8000_0000;
 
 /// [`function`] with an explicit [`Split`].
 pub fn function_with(f: &IrFunction, shape: &OwnerShape<'_>, split: Split) -> String {
+    function_emitted(f, shape, split).joined()
+}
+
+/// A handler's C, and the lazy-flag formula functions it calls
+/// ([`formula_fn`]), apart so a file holding many handlers defines each
+/// formula once.
+#[derive(Debug, Clone, Default)]
+pub struct Emitted {
+    /// `(name, definition)`, in the handler's formula order. A name is a
+    /// hash of its definition, so equal names are equal definitions.
+    pub formulas: Vec<(String, String)>,
+    /// The handler, after its formulas.
+    pub text: String,
+}
+
+impl Emitted {
+    /// Formulas, then the handler: one handler's C on its own.
+    pub fn joined(self) -> String {
+        let mut out: String = self.formulas.into_iter().map(|(_, d)| d).collect();
+        out.push_str(&self.text);
+        out
+    }
+}
+
+/// [`function_with`], with the formula functions apart.
+pub fn function_emitted(f: &IrFunction, shape: &OwnerShape<'_>, split: Split) -> Emitted {
     let mut e = Emitter::new(f, shape);
-    if e.lazy.is_some() {
+    if let Some(l) = &e.lazy {
+        e.formulas = l.formulas.iter().map(|fm| formula_fn(fm)).collect();
         e.settle_fn(f.entry);
     }
     let body = e.out.len();
@@ -308,7 +335,39 @@ pub fn function_with(f: &IrFunction, shape: &OwnerShape<'_>, split: Split) -> St
         e.out.truncate(body);
         e.split(f, &parts);
     }
-    e.finish()
+    let formulas = std::mem::take(&mut e.formulas);
+    Emitted { formulas, text: e.finish() }
+}
+
+/// A lazy formula as a C function of its slots: EFLAGS `fl` with the
+/// formula's flags that are in `m` replaced by their computed values.
+/// Always inlined, so clang sees each call with its constant mask (a
+/// single-flag read keeps only that flag's arithmetic). Named by a hash of
+/// the definition, so handlers in a file share one copy and a name never
+/// changes while the formula does not.
+fn formula_fn(fm: &FlagFormula) -> (String, String) {
+    let mut body = String::new();
+    for (i, w) in fm.params.iter().enumerate() {
+        body.push_str(&format!("{t} t{i} = ({t})a{i};\n", t = ty(*w)));
+    }
+    for (t, e) in &fm.body {
+        body.push_str(&format!("{} t{} = {};\n", ty(t.width), t.id, expr(*t, e)));
+    }
+    for (flag, v) in &fm.flags {
+        let b = flag.eflags_bit();
+        body.push_str(&format!("if (m & {:#x}u) fl = (fl & ~{:#x}u) | ((uint32_t)({} & 1u) << {b});\n", 1u32 << b, 1u32 << b, val(v)));
+    }
+    let params: String = (0..fm.params.len()).map(|i| format!("uint64_t a{i}, ")).collect();
+    let tail = format!("({params}uint32_t m, uint32_t fl) {{\n{body}return fl;\n}}\n");
+    let name = format!("h2lzf_{:016x}", crate::fnv64(tail.as_bytes()));
+    let def = format!("static inline __attribute__((always_inline)) uint32_t {name}{tail}");
+    (name, def)
+}
+
+/// A call of formula function `name` on the first `n` slots.
+fn formula_call(name: &str, n: usize, mask: &str, fl: &str) -> String {
+    let slots: String = (0..n).map(|i| format!("lz{i}, ")).collect();
+    format!("{name}({slots}{mask}, {fl})")
 }
 
 /// A handler's parts ([`Split`]).
@@ -420,6 +479,9 @@ struct Emitter<'a> {
     pend: Pend,
     /// `h2lz_` suffix: the handler's entry, as `%08x`.
     entry_of_settle: String,
+    /// Each lazy formula's shared function ([`formula_fn`]): its name, by
+    /// the handler's formula index, and its definition.
+    formulas: Vec<(String, String)>,
     /// Handlers invoked directly, which need prototypes.
     direct: BTreeSet<u32>,
     /// Each block start's part ([`Parts`]); empty for a whole handler.
@@ -453,6 +515,7 @@ impl<'a> Emitter<'a> {
             lazy: Lazy::of(f),
             pend: Pend::default(),
             entry_of_settle: format!("{:08x}", f.entry),
+            formulas: Vec::new(),
             direct: BTreeSet::new(),
             part_of: BTreeMap::new(),
             current: 0,
@@ -756,9 +819,9 @@ pub(crate) fn expr(dst: Temp, e: &Expr) -> String {
 
 impl Emitter<'_> {
     fn line(&mut self, depth: usize, s: impl AsRef<str>) {
-        for _ in 0..depth {
-            self.out.push_str("    ");
-        }
+        // No indentation: it was an eighth of the retail image's C
+        // (docs/recompiler/emit/notes/2026-12-06-c-size.md).
+        let _ = depth;
         self.out.push_str(s.as_ref());
         self.out.push('\n');
     }
@@ -878,20 +941,9 @@ impl Emitter<'_> {
         self.line(0, format!("static uint32_t h2lz_{entry:08x}(uint32_t k, uint32_t m, {}, uint32_t fl) {{", slots.join(", ")));
         self.line(1, "switch (k) {");
         for (k, fm) in formulas.iter().enumerate() {
-            self.line(1, format!("case {k}u: {{"));
-            for (i, w) in fm.params.iter().enumerate() {
-                self.line(2, format!("{t} t{i} = ({t})a{i};", t = ty(*w)));
-            }
-            for (t, e) in &fm.body {
-                let rhs = self.expr(*t, e);
-                self.line(2, format!("{} t{} = {rhs};", ty(t.width), t.id));
-            }
-            for (flag, v) in &fm.flags {
-                let b = flag.eflags_bit();
-                self.line(2, format!("if (m & {:#x}u) fl = (fl & ~{:#x}u) | ((uint32_t)({} & 1u) << {b});", 1u32 << b, 1u32 << b, val(v)));
-            }
-            self.line(2, "break;");
-            self.line(1, "}");
+            let args: String = (0..fm.params.len()).map(|i| format!("a{i}, ")).collect();
+            let name = self.formulas[k].0.clone();
+            self.line(1, format!("case {k}u: return {name}({args}m, fl);"));
         }
         self.line(1, "default: break;");
         self.line(1, "}");
@@ -917,18 +969,7 @@ impl Emitter<'_> {
             Some(kinds) => {
                 let arms: Vec<String> = kinds
                     .iter()
-                    .map(|&k| {
-                        let (mut body, values) = self.formula_inline(k);
-                        for (flag, v) in values.iter().filter(|(f, _)| m & (1 << f.eflags_bit()) != 0) {
-                            let b = flag.eflags_bit();
-                            body.push_str(&format!(
-                                "if (m_ & {:#x}u) fl = (fl & ~{:#x}u) | ((uint32_t)({v} & 1u) << {b}); ",
-                                1u32 << b,
-                                1u32 << b,
-                            ));
-                        }
-                        body
-                    })
+                    .map(|&k| format!("fl = {}; ", self.formula_call(k, "m_", "fl")))
                     .collect();
                 by_kind(&kinds, &arms)
             }
@@ -938,31 +979,10 @@ impl Emitter<'_> {
         self.pend = self.pend.without(m);
     }
 
-    /// Formula `k` computed from the slots, as declarations (temps renamed
-    /// clear of the instruction's own) and each flag's C value.
-    fn formula_inline(&self, k: u32) -> (String, Vec<(Flag, String)>) {
-        const BASE: u32 = 1 << 20;
-        let fm = &self.lazy.as_ref().unwrap().formulas[k as usize];
-        let rn = |v: &Value| match v {
-            Value::Temp(t) => Value::Temp(Temp { id: t.id + BASE, width: t.width }),
-            c => *c,
-        };
-        let mut body = String::new();
-        for (i, w) in fm.params.iter().enumerate() {
-            body.push_str(&format!("{t} t{} = ({t})lz{i}; ", i as u32 + BASE, t = ty(*w)));
-        }
-        for (t, e) in &fm.body {
-            let e = match *e {
-                Expr::Unary { op, a } => Expr::Unary { op, a: rn(&a) },
-                Expr::Binary { op, a, b } => Expr::Binary { op, a: rn(&a), b: rn(&b) },
-                Expr::Compare { op, a, b } => Expr::Compare { op, a: rn(&a), b: rn(&b) },
-                Expr::Cast { op, a } => Expr::Cast { op, a: rn(&a) },
-                Expr::Select { cond, a, b } => Expr::Select { cond: rn(&cond), a: rn(&a), b: rn(&b) },
-            };
-            let t = Temp { id: t.id + BASE, width: t.width };
-            body.push_str(&format!("{} t{} = {}; ", ty(t.width), t.id, self.expr(t, &e)));
-        }
-        (body, fm.flags.iter().map(|(f, v)| (*f, val(&rn(v)))).collect())
+    /// A call of formula `k`'s function on the slots.
+    fn formula_call(&self, k: u32, mask: &str, fl: &str) -> String {
+        let n = self.lazy.as_ref().unwrap().formulas[k as usize].params.len();
+        formula_call(&self.formulas[k as usize].0, n, mask, fl)
     }
 
     fn insn(&mut self, insn: &IrInsn, last: bool) {
@@ -1117,9 +1137,8 @@ impl Emitter<'_> {
                             let arms: Vec<String> = kinds
                                 .iter()
                                 .map(|&k| {
-                                    let (body, values) = self.formula_inline(k);
-                                    let v = &values.iter().find(|(f, _)| f == flag).unwrap().1;
-                                    format!("{body}t{id} = (uint8_t)({v} & 1u); ")
+                                    let call = self.formula_call(k, &format!("{:#x}u", 1u32 << b), "0u");
+                                    format!("t{id} = (uint8_t)(({call} >> {b}) & 1u); ")
                                 })
                                 .collect();
                             self.line(

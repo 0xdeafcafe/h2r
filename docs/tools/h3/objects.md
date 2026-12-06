@@ -61,7 +61,9 @@ A crate is placed static and solid. Its physics model is built from the converte
 | One rigid body (node -1), mass 1000 (`CRATE_MASS`), flags 0, motion 5 (Havok fixed), size class by bounding radius | `h1objects::rebuild::fixed_body`, `physics_model` |
 | The `phmo` goes at the `coll`'s path; the crate's `coll` has no BSP physics slots, as no retail tag with a `phmo` has | `objects::crate_physics` |
 
-A crate whose `hlmt` names no collision model has its shape only in its unread physics model: `objects::halo2_group` makes it a `scen` (seen, not touched). Guardian's man cannons, lift, holy light and holograms are these. A crate whose collision is left out or has no solid cell is not placed; its error says why. Retail layout checked by `disc_retail_crates_are_laid_out_as_the_conversion_writes_them`: placement type byte `+0x2e` is 11, palette names the `bloc` at `+0`, `bloc` type 11 with its `hlmt` at `+0x34`, physics at `hlmt +0x20`.
+A crate whose `hlmt` names no collision model has its shape only in its unread physics model: `objects::halo2_group` makes it a `scen` (seen, not touched). Guardian's man cannons, lift, holy light and holograms are these.
+
+A crate whose collision is left out is placed as scenery, seen and not touched (`objects::CRATE_COLLISION_LEFT_OUT`). A crate whose collision has no solid cell (Valhalla's pines: open trunk and branch surfaces) is placed as scenery that keeps its collision, touched but with no physics model (`objects::CRATE_NO_SOLID_CELL`; `disc_a_pine_with_no_solid_cell_is_scenery_with_its_collision`). Retail layout checked by `disc_retail_crates_are_laid_out_as_the_conversion_writes_them`: placement type byte `+0x2e` is 11, palette names the `bloc` at `+0`, `bloc` type 11 with its `hlmt` at `+0x34`, physics at `hlmt +0x20`.
 
 ### The sky
 
@@ -158,6 +160,7 @@ The authored `[fog]` is not seeded from `skya`: Halo 3 draws no atmosphere on th
 | Scenery or device physics model | `the object is static, and what its physics does (a lift's or man cannon's push) does not happen`, on the `phmo` |
 | Crate's Halo 3 physics | `static: its Halo 3 physics (phantoms/push) is not converted` (`objects::CRATE_STATIC`), on the `bloc` |
 | Crate with no collision model | `no collision: ...` (`objects::CRATE_NO_COLLISION`), on the `bloc`; placed as scenery |
+| Crate whose collision has no solid cell | `scenery: ...` (`objects::CRATE_NO_SOLID_CELL`), on the `bloc`; placed as scenery with its collision |
 | A control's use | `placed as a machine: ... it does not operate`, on the `ctrl` |
 | Collision that does not read, or whose materials Halo 2's globals lack | `collision left out: ...`, on the `coll`; placed without it |
 | Placement flags past bit 0, `game_engine_flags`, `symmetric_placement` | on the placement; placed in every game |

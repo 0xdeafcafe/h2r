@@ -92,6 +92,12 @@ pub const CRATE_STATIC: &str = "static: its Halo 3 physics (phantoms/push) is no
 pub const CRATE_COLLISION_LEFT_OUT: &str =
     "no collision: its collision model did not convert (named on the collision model), so it is placed as scenery";
 
+/// The loss of a crate whose collision has no solid cell (a tree's open
+/// trunk and branch surfaces), placed as scenery that keeps that collision:
+/// it is touched, but has no physics model to move.
+pub const CRATE_NO_SOLID_CELL: &str =
+    "scenery: its collision has no solid cell to build a crate's physics model from; placed as scenery with its collision";
+
 /// The loss of a crate with no collision model, placed as scenery that
 /// is seen and not touched ([`halo2_group`]).
 pub const CRATE_NO_COLLISION: &str =
@@ -921,18 +927,29 @@ pub fn convert_object<R: Read + Seek>(
         group
     };
     // A crate stands on a physics model built from its collision, at the
-    // collision's path.
-    let physics = if group == b"bloc" {
-        let (coll_key, col, _) =
-            coll.as_ref().ok_or_else(|| invalid(format!("{what}: a crate with no collision model: no physics model to stand on")))?;
-        let (root, note) = crate_physics(col, &h1).map_err(|e| invalid(format!("{what}: {e}")))?;
-        let key = TagKey::new(FourCC(*b"phmo"), coll_key.path.clone());
-        if let Some(note) = note {
-            losses.push((coll_key.clone(), format!("{what}: {note}")));
+    // collision's path. A collision with no solid cell (a tree) has none to
+    // build: the crate is placed as scenery that keeps its collision.
+    let physics = match (group == b"bloc", coll.as_ref()) {
+        (true, Some((coll_key, col, _))) => {
+            match crate_physics(col, &h1) {
+                Ok((root, note)) => {
+                    if let Some(note) = note {
+                        losses.push((coll_key.clone(), format!("{what}: {note}")));
+                    }
+                    Some((TagKey::new(FourCC(*b"phmo"), coll_key.path.clone()), root))
+                }
+                Err(e) if e.to_string().contains("no solid cell") => None,
+                Err(e) => return Err(invalid(format!("{what}: {e}"))),
+            }
         }
-        Some((key, root))
+        _ => None,
+    };
+    let group: &[u8; 4] = if group == b"bloc" && physics.is_none() {
+        losses.retain(|(k, why)| !(*k == source && why == CRATE_STATIC));
+        losses.push((source.clone(), CRATE_NO_SOLID_CELL.into()));
+        b"scen"
     } else {
-        None
+        group
     };
     let coll_id = coll.as_ref().map(|c| hlmt_refs.id(&c.0));
     let physics_id = physics.as_ref().map(|p| hlmt_refs.id(&p.0));

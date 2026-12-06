@@ -363,10 +363,16 @@ fn on_sector(pf: &tags::pathfinding::PathfindingData, p: [f32; 3], below: f32, a
     })
 }
 
+/// `$H1_LEVELS` (comma-separated) names the levels; a30, a10 and b30 by
+/// default. Every encounter gets a squad group and a zone, every squad a
+/// zone, every zone its firing positions.
 #[test]
 #[ignore = "reads the Halo 1 disc"]
-fn a30_and_a10_convert_read_back_and_sit_on_generated_pathfinding() {
-    for level in ["a30", "a10"] {
+fn campaign_ai_converts_reads_back_and_sits_on_generated_pathfinding() {
+    let levels: Vec<String> = std::env::var("H1_LEVELS")
+        .map(|s| s.split(',').map(String::from).collect())
+        .unwrap_or_else(|_| ["a30", "a10", "b30"].map(String::from).to_vec());
+    for level in levels.iter().map(String::as_str) {
         let m = h1_map(level);
         let src = H1Ai::read(&m).unwrap();
         // Pathfinding generated from each BSP's converted collision.
@@ -390,6 +396,8 @@ fn a30_and_a10_convert_read_back_and_sit_on_generated_pathfinding() {
                     .unwrap();
             }
         }
+        assert!(plan.ai.zones.len() >= src.encounters.len(), "{level}: a zone per encounter");
+        assert!(plan.ai.squad_groups.len() >= src.encounters.len(), "{level}: a group per encounter");
         let (back, palette) = build_and_read(&plan);
         let mut want = plan.ai.clone();
         want.character_palette = palette;
@@ -439,6 +447,13 @@ fn a30_and_a10_convert_read_back_and_sit_on_generated_pathfinding() {
         if level == "a30" {
             assert_eq!(air, 584);
         }
+        let unordered: Vec<&str> = back
+            .squads
+            .iter()
+            .filter(|s| !s.starting_locations.is_empty() && s.initial_order < 0)
+            .map(|s| s.name.as_str())
+            .collect();
+        println!("{level}: squads that spawn with no initial order: {unordered:?}");
         let (mut starts, mut starts_off) = (0, Vec::new());
         for s in &back.squads {
             for l in &s.starting_locations {

@@ -8,6 +8,8 @@ use h1campaign::scripts::compile::{Compiled, add_startup_squad, field};
 use map::build::Block;
 use map::{FourCC, Map, TagId, TagQuery};
 
+use crate::ground::Marker;
+
 pub(crate) mod character;
 #[cfg(test)]
 mod tests;
@@ -58,6 +60,7 @@ pub(crate) fn prepare<R: Read + Seek>(
     elite_rows: &character::EliteRows,
     classes: &[(&str, TagId, Faction)],
     probe: bool,
+    stands: &[Marker],
 ) -> Result<AiBlocks, String> {
     let location = map
         .scenario()
@@ -96,7 +99,7 @@ pub(crate) fn prepare<R: Read + Seek>(
         character::elite(unit, weapon, elite_rows).map_err(|e| format!("author Elite: {e}"))?;
     let mut fields = ScenarioBlocks { fields: Vec::new() };
     let weapon_index = weapon_slot(map, &root, weapon, &mut fields)?;
-    let mut squads = squads(&drops, weapon_index, probe)?;
+    let mut squads = squads(&drops, weapon_index, probe, stands)?;
     if !probe {
         let names: Vec<(&str, Faction)> = std::iter::once(("elite", Faction::Covenant))
             .chain(classes.iter().map(|(name, _, faction)| (*name, *faction)))
@@ -232,19 +235,57 @@ fn base_orders(
         .collect()
 }
 
-fn squads(zones: &[Zone], weapon: i16, probe: bool) -> Result<Vec<Squad>, String> {
+/// The probe squad's start points, one Elite each: the `ff_stand` labels
+/// when there are any, else the first two firing positions of drop zone 0.
+/// The squad's zone is the drop zone nearest the first stand; each stand
+/// takes that zone's reference frame.
+fn squads(zones: &[Zone], weapon: i16, probe: bool, stands: &[Marker]) -> Result<Vec<Squad>, String> {
     if zones.is_empty() {
         return Err("no drop zones for the Firefight squads".into());
     }
     let slots = if probe { 1 } else { SQUAD_SLOTS };
     let mut squads = Vec::with_capacity(slots);
+    let start = |position: [f32; 3], reference_frame: i16, yaw: f32| StartingLocation {
+        name: 0,
+        position,
+        reference_frame,
+        facing: [yaw, 0.0],
+        flags: 0,
+        character: -1,
+        initial_weapon: -1,
+        initial_secondary_weapon: -1,
+        vehicle: -1,
+        seat_type: 0,
+        grenade_type: 0,
+        swarm_count: 0,
+        emitter_vehicle: -1,
+        placement_script: String::new(),
+        placement_script_index: -1,
+    };
     for slot in 0..slots {
-        let zone = slot % zones.len();
-        let points = zones[zone]
-            .firing_positions
-            .get(..2)
-            .ok_or("a drop zone needs two starts")?;
-        let count = if probe { 2 } else { 0 };
+        let mut zone = slot % zones.len();
+        let starting_locations: Vec<StartingLocation> = match stands.first().filter(|_| probe) {
+            Some(first) => {
+                let near = |z: &Zone| {
+                    z.firing_positions.first().map_or(f32::MAX, |p| {
+                        (0..3).map(|i| (p.position[i] - first.position[i]).powi(2)).sum()
+                    })
+                };
+                zone = (0..zones.len())
+                    .min_by(|&a, &b| near(&zones[a]).total_cmp(&near(&zones[b])))
+                    .unwrap_or(0);
+                let frame = zones[zone].firing_positions.first().map_or(-1, |p| p.reference_frame);
+                stands.iter().map(|m| start(m.position, frame, m.facing)).collect()
+            }
+            None => zones[zone]
+                .firing_positions
+                .get(..2)
+                .ok_or("a drop zone needs two starts")?
+                .iter()
+                .map(|p| start(p.position, p.reference_frame, 0.0))
+                .collect(),
+        };
+        let count = if probe { starting_locations.len() as i16 } else { 0 };
         squads.push(Squad {
             name: if probe {
                 PROBE_SQUAD.into()
@@ -265,26 +306,7 @@ fn squads(zones: &[Zone], weapon: i16, probe: bool) -> Result<Vec<Squad>, String
             vehicle: -1,
             initial_order: -1,
             grenade_type: grenade::COVENANT,
-            starting_locations: points
-                .iter()
-                .map(|point| StartingLocation {
-                    name: 0,
-                    position: point.position,
-                    reference_frame: point.reference_frame,
-                    facing: [0.0; 2],
-                    flags: 0,
-                    character: -1,
-                    initial_weapon: -1,
-                    initial_secondary_weapon: -1,
-                    vehicle: -1,
-                    seat_type: 0,
-                    grenade_type: 0,
-                    swarm_count: 0,
-                    emitter_vehicle: -1,
-                    placement_script: String::new(),
-                    placement_script_index: -1,
-                })
-                .collect(),
+            starting_locations,
         });
     }
     Ok(squads)
@@ -317,7 +339,7 @@ fn class_squads(
         if !seen.insert(*name) {
             return Err(format!("class {name} is named twice"));
         }
-        let mut squad = squads(zones, weapon, false)?.swap_remove(0);
+        let mut squad = squads(zones, weapon, false, &[])?.swap_remove(0);
         squad.name = format!("{CLASS_PREFIX}{name}");
         squad.character = i16::try_from(row).map_err(|_| "class palette index overflow")?;
         squad.team = u16::from(faction.team());
