@@ -937,3 +937,68 @@ fn custom_edition_sounds_read_their_samples_from_sounds_map() {
         eprintln!("{name}: {sounds} sounds, {perms} permutations, {bytes} B");
     }
 }
+
+/// A synthetic Ogg Vorbis stream: 0.1 s of a 440 Hz sine, stereo, 22,050
+/// Hz (ffmpeg's `sine` source and native Vorbis encoder; no game data).
+const SINE_OGG: &[u8] = include_bytes!("testdata/sine_stereo_22050.ogg");
+
+#[test]
+fn an_ogg_vorbis_stream_decodes_at_the_sounds_rate_and_channels() {
+    use crate::sounds::decode::decode_ogg;
+    let pcm = decode_ogg(SINE_OGG, 2, 22050).unwrap();
+    // 2,205 frames, give or take the encoder's last block.
+    let frames = pcm.len() / 2;
+    assert!((2000..=2300).contains(&frames), "{frames} frames");
+    assert!(pcm.iter().any(|&s| s.unsigned_abs() > 1000), "a sine, not silence");
+    // Channels and rate are the sound's or an error: never remixed or
+    // resampled.
+    assert!(matches!(decode_ogg(SINE_OGG, 1, 22050), Err(Error::Invalid(_))));
+    assert!(matches!(decode_ogg(SINE_OGG, 2, 44100), Err(Error::Invalid(_))));
+    assert!(matches!(decode_ogg(&SINE_OGG[..40], 2, 22050), Err(Error::Invalid(_))));
+    assert!(matches!(decode_ogg(&adpcm(3, 2, 1), 2, 22050), Err(Error::Invalid(_))));
+}
+
+/// An Ogg sound (Halo PC's compression 3): each permutation is a stream
+/// of its own, a chain's PCM is the streams' joined, and the Halo 2 sound
+/// holds that PCM as Xbox ADPCM, the codec of every other converted sound.
+#[test]
+fn an_ogg_sound_converts_to_xbox_adpcm() {
+    use crate::sounds::convert::snd;
+    use crate::sounds::decode::decode_ogg;
+    let (mut s, _) = invented(2);
+    let mut file = vec![0u8; 0x40];
+    let at = file.len();
+    file.extend_from_slice(SINE_OGG);
+    s.sample_rate = 0;
+    s.compression = Compression::Ogg;
+    let ogg = |name: &str, next: u16| Permutation {
+        compression: Compression::Ogg,
+        ..perm(name, next, at, SINE_OGG)
+    };
+    s.pitch_ranges.truncate(1);
+    s.pitch_ranges[0].actual_permutation_count = 2;
+    s.pitch_ranges[0].permutations = vec![ogg("a", 2), ogg("b", NO_NEXT), ogg("a2", NO_NEXT)];
+
+    let one = decode_ogg(SINE_OGG, 2, 22050).unwrap();
+    let all = decode_all(&s, &file[..]).unwrap();
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[0].2.samples, [one.clone(), one.clone()].concat(), "a chain joins the streams' PCM");
+    assert_eq!(all[1].2.samples, one);
+    assert_eq!(all[1].2.rate, 22050);
+
+    let c = convert_sound(&s, &file[..]).unwrap();
+    assert_eq!(c.header[snd::COMPRESSION], 1, "stored as Xbox ADPCM");
+    let p = &c.ranges[0].permutations;
+    assert_eq!(p[0].chunks.concat(), audio::adpcm::encode(&all[0].2.samples, 2).unwrap());
+    assert_eq!(p[1].chunks.concat(), audio::adpcm::encode(&one, 2).unwrap());
+    // The ADPCM decodes back to the Ogg's length, padded to whole blocks.
+    let back = audio::adpcm::decode(&p[1].chunks.concat(), 2).unwrap();
+    assert_eq!(back.len() / 2, (one.len() / 2).div_ceil(64) * 64);
+    assert_eq!(p[1].time_ms as usize, back.len() / 2 * 1000 / 22050);
+    // Deterministic: the same input converts to the same bytes.
+    assert_eq!(convert_sound(&s, &file[..]).unwrap().ranges, c.ranges);
+
+    // A permutation of another codec in an Ogg sound is refused.
+    s.pitch_ranges[0].permutations[1].compression = Compression::XboxAdpcm;
+    assert!(matches!(convert_sound(&s, &file[..]), Err(Error::Invalid(_))));
+}

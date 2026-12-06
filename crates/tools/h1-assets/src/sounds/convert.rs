@@ -208,15 +208,15 @@ pub fn convert_sound(
     file: &(impl crate::sounds::h1::SampleSource + ?Sized),
 ) -> Result<ConvertedSound> {
     let channels = sound.channels()?;
+    // Halo PC's Ogg Vorbis is decoded and stored as Xbox ADPCM, the codec
+    // of every other converted sound (`audio::adpcm::encode`, the
+    // encoder Studio imports with); ADPCM and PCM are stored as they are.
     let compression = match sound.compression {
-        Compression::XboxAdpcm => 1u8,
+        Compression::XboxAdpcm | Compression::Ogg => 1u8,
         Compression::None => 3,
         c => return Err(Error::Unsupported(format!("compression {c:?}"))),
     };
-    let block = match sound.compression {
-        Compression::XboxAdpcm => 36 * channels,
-        _ => 2 * channels,
-    };
+    let block = if compression == 1 { 36 * channels } else { 2 * channels };
     let rate = sound.hz()?;
     if sound.pitch_ranges.len() > 255 {
         return Err(Error::Unsupported(format!(
@@ -317,7 +317,12 @@ pub fn convert_sound(
                     first.name
                 )));
             }
-            let bytes = crate::sounds::decode::chain_bytes(sound, file, r, &chain)?;
+            let bytes = if sound.compression == Compression::Ogg {
+                let pcm = crate::sounds::decode::chain_pcm(sound, file, r, &chain)?;
+                audio::adpcm::encode(&pcm, channels)?
+            } else {
+                crate::sounds::decode::chain_bytes(sound, file, r, &chain)?
+            };
             if bytes.len() % block != 0 {
                 return Err(Error::Invalid(format!(
                     "{}: {} bytes is not whole {block}-byte blocks",

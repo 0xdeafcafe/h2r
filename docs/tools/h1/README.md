@@ -91,7 +91,7 @@ converts Halo 1 maps too ([editor-guide.md](../../apps/studio/guide/editor-guide
 |---|---|---|---|
 | Import | Xbox disc import on real data | written, not run end to end; CE import is run | [asset-store.md](asset-store.md) |
 | Import, PC | Halo PC and Yoyorast Island V2 import on real data | written, not run end to end (`pc`, borrowed resource maps, text donors) | [asset-store.md](asset-store.md) |
-| Import, PC | Ogg Vorbis sounds (41 in Halo PC's `sounds.map`; `plasma_cannon_overheat` has no Xbox twin) | named error, no decoder | [sounds.md](assets/sounds.md) |
+| Import, PC | Ogg Vorbis sounds (41 in Halo PC's `sounds.map`; `plasma_cannon_overheat` has no Xbox twin) | decoded and stored as Xbox ADPCM; the fuel rod gun's overheat not heard in a run | [sounds.md](assets/sounds.md) |
 | Import, PC | `infinity_sign_bump`, the one PC `P8Bump` image: a PC map has no bump palette | named error | [map-format.md](assets/map-format.md#halo-pc-maps) |
 | Import, PC | three text paths no `ui.map` holds (both `pause_game_options`, `var_kill_penalty`) | named error if read | [text.md](campaign/text.md) |
 | Import, PC | retail Halo PC (cache version 7) maps | refused by name; none at hand | [map-format.md](assets/map-format.md#halo-pc-maps) |

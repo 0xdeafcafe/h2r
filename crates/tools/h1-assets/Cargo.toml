@@ -16,6 +16,7 @@ thiserror.workspace = true
 audio = { path = "../../platform/audio", default-features = false }
 h1-contract.workspace = true
 font = { path = "../../formats/font" }
+lewton.workspace = true
 
 [dev-dependencies]
 xiso.workspace = true

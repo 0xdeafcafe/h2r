@@ -58,6 +58,7 @@ image = { version = "=0.25.10", default-features = false, features = ["jpeg", "p
 indexmap = { version = "=2.14.2", default-features = false, features = ["default", "serde", "std"] }
 infinitier_bik_decoder = { version = "=0.1.0", default-features = false }
 jobserver = { version = "=0.1.35", default-features = false }
+lewton = { version = "=0.10.2", default-features = false, features = ["default", "ogg"] }
 libc = { version = "=0.2.191", default-features = false, features = ["default", "extra_traits", "std"] }
 libloading = { version = "=0.8.9", default-features = false }
 libm = { version = "=0.2.16", default-features = false, features = ["arch", "default"] }
