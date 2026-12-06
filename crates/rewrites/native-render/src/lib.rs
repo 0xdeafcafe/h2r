@@ -56,6 +56,7 @@ pub mod decal_material;
 pub mod decal_scene;
 pub mod part_scene;
 pub mod shader_cache;
+pub mod weather_fade;
 pub mod weather_place;
 pub mod weather_quad;
 #[cfg(feature = "gpu")]

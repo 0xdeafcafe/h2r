@@ -232,9 +232,33 @@ fn levels_bitmap(ctx: &gfx::GfxContext) -> wgpu::TextureView {
     t.create_view(&Default::default())
 }
 
+/// The scene's depth as target 3 over the plate's target: every pixel
+/// the far plane's word (depth 1.0: `a`, `r` and `g` all 255).
+fn far_words(ctx: &gfx::GfxContext) -> wgpu::TextureView {
+    let (w, h) = PLATE_SIZE;
+    let t = ctx.device.create_texture_with_data(
+        &ctx.queue,
+        &wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        },
+        wgpu::util::TextureDataOrder::LayerMajor,
+        &[255, 255, 0, 255].repeat((w * h) as usize),
+    );
+    t.create_view(&Default::default())
+}
+
 /// A plate whose layers span `-size` to `size` over the sheet (layer 0
 /// the levels bitmap, the others clear) drawn over grey on the whole
-/// target as the ribbon stage draws it: each pixel's red.
+/// target as the ribbon stage draws it: each pixel's red. The scene is at
+/// the far plane, past the plate's fade (near end 1 of 1024, full 8 units
+/// on), and its fill is black, so a pixel is the grey under its cover.
 fn plate_pixels(ctx: &gfx::GfxContext, size: f32, scroll: [f32; 2]) -> Vec<u8> {
     use native_render::ribbon_draw::{PLATE_BLEND, PLATE_STRIDE};
     let plate = frame_scene::effect::WeatherPlate {
@@ -248,7 +272,7 @@ fn plate_pixels(ctx: &gfx::GfxContext, size: f32, scroll: [f32; 2]) -> Vec<u8> {
         size: [size; 3],
         tint: [1.0; 3],
         fill: [0.0; 3],
-        scale: 1.0,
+        scale: 1024.0,
         limit: 0.0,
     };
     let placed = native_render::weather_scene::placed(&plate, 0.0625, 1024.0).expect("placed");
@@ -266,7 +290,8 @@ fn plate_pixels(ctx: &gfx::GfxContext, size: f32, scroll: [f32; 2]) -> Vec<u8> {
     let (levels, clear) = (levels_bitmap(ctx), bitmap(ctx, [0, 0, 0, 0]));
     let material = EffectMaterial { bitmap: 1, image: 0, blend: PLATE_BLEND, flags: 0, map_flags: 0 };
     let sampler = ribbon_draw::sampler(&ctx.device, &material);
-    let group = draw.bind_plate(&ctx.device, &view, uniform.as_entire_buffer_binding(), [&levels, &clear, &clear], &sampler);
+    let words = far_words(ctx);
+    let group = draw.bind_plate(&ctx.device, &view, uniform.as_entire_buffer_binding(), [&levels, &clear, &clear], &sampler, &words);
     let mut encoder = ctx.device.create_command_encoder(&Default::default());
     {
         let grey = f64::from(GREY) / 255.0;

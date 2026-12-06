@@ -632,8 +632,8 @@ h2 agent render.parity '{"arm": true}'
   `window`, the element's two depth words (`extent`) and the view depth
   in world units the sheet stands at (`depth`, from
   `native_render::weather_scene::placed`; absent when the placement
-  refuses the plate). The plate covers what lies further than `depth`,
-  so a brightness step across the frame at that view depth is the plate;
+  refuses the plate). The plate fades in over what lies further than
+  `depth`, full by `extent[1]` ([native-particles.md](../../rewrites/native-render/objects/native-particles.md#weather));
   `pass.weather` skips the plates alone ([agent-api-edit.md](agent-api-edit.md),
   "Pass toggles"). An item in the wrong view draws under
   that view's camera: a projectile's ribbon or glow belongs to the game
