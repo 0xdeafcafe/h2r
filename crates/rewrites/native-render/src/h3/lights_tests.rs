@@ -1,0 +1,263 @@
+//! The Halo 3 surfaces' lights and live sun: the falloff fit, the scene
+//! mapping, the list's bytes, the sun's fit and its closure, and the WGSL.
+
+use frame_scene::{LightCandidate, LightConstants, LightVariants, LightVolume};
+
+use super::*;
+
+fn close(a: f32, b: f32) -> bool {
+    (a - b).abs() < 1e-5
+}
+
+/// A sphere is 1 at its centre and 0 at its radius, `(R^2 - d^2) / (R^2 +
+/// d^2)` between, and nothing past it.
+#[test]
+fn a_sphere_falls_from_one_at_its_centre_to_none_at_its_radius() {
+    let f = Falloff::sphere(2.0);
+    assert!(close(f.attenuation(0.0, 0.3), 1.0));
+    assert!(close(f.attenuation(4.0, 0.3), 0.0));
+    assert!(close(f.attenuation(1.0, -1.0), 3.0 / 5.0));
+    assert_eq!(f.attenuation(9.0, 1.0), 0.0);
+}
+
+/// A cone is 1 along its axis, falls linearly in the cosine to 0 at its
+/// edge and stays 0 past it.
+#[test]
+fn a_cone_falls_to_none_at_its_edge() {
+    let f = Falloff::cone(10.0, 0.8);
+    assert!(close(f.attenuation(0.0, 1.0), 1.0));
+    assert!(close(f.attenuation(0.0, 0.9), 0.5));
+    assert!(close(f.attenuation(0.0, 0.8), 0.0));
+    assert_eq!(f.attenuation(0.0, 0.2), 0.0);
+}
+
+fn sphere_light(colour: [f32; 3]) -> Light {
+    Light { handle: 7, position: [0.0, 0.0, 1.0], forward: [0.0, 0.0, 1.0], colour, falloff: Falloff::sphere(2.0) }
+}
+
+/// The diffuse arm: colour times falloff times `n . l`, nothing on a face
+/// turned away.
+#[test]
+fn a_light_lights_by_its_cosine_and_not_from_behind() {
+    let l = sphere_light([1.0, 0.5, 0.25]);
+    let up = l.diffuse([0.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+    // d = 1, R = 2: (4 - 1) / (4 + 1).
+    assert!(close(up[0], 0.6) && close(up[1], 0.3) && close(up[2], 0.15), "{up:?}");
+    assert_eq!(l.diffuse([0.0, 0.0, 0.0], [0.0, 0.0, -1.0]), [0.0; 3]);
+    assert_eq!(l.diffuse([0.0, 0.0, 1.0], [0.0, 0.0, 1.0]), [0.0; 3], "at the light itself");
+}
+
+fn constants(colour: [f32; 3], mode: u32) -> LightConstants {
+    LightConstants {
+        frame: [0; 36],
+        flags: 0,
+        colour_a: colour.map(f32::to_bits),
+        colour_b: [0; 3],
+        mode,
+        definition_flags: 0,
+        definition_8a: 0,
+        definition_80: 0,
+        falloff_0: 0,
+        default_colour: [0; 3],
+        gel: None,
+        animated_gel: false,
+    }
+}
+
+fn scene(volume: LightVolume, colour: [f32; 3], mode: u32) -> frame_scene::Light {
+    let c = constants(colour, mode);
+    frame_scene::Light {
+        handle: 0x1234,
+        candidate: Some(LightCandidate {
+            position: [0.0, 0.0, 0.0],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            colour_a: [9.0; 3],
+            colour_b: [0.0; 3],
+            intensity: 1.0,
+            bounds: ([0.0; 3], 4.0),
+            owner: None,
+            definition_kind: 0,
+            volume: Some(volume),
+            view_eligible: Some(true),
+            priority: None,
+            weight: 1.0,
+            gel_bitmap: None,
+            gel_shader: None,
+            constants: Some(LightVariants { unshadowed: c, shadowed: c, projection: None }),
+        }),
+        ..Default::default()
+    }
+}
+
+/// A sphere keeps its centre and radius; the colour is colour A as the
+/// passes hold it, times 2 to its scale mode.
+#[test]
+fn a_sphere_light_takes_its_volume_and_its_passes_colour() {
+    let l = of_scene(&scene(LightVolume::Sphere { origin: [1.0, 2.0, 3.0], radius: 4.0 }, [0.5, 0.25, 1.0], 1)).unwrap();
+    assert_eq!(l.handle, 0x1234);
+    assert_eq!(l.position, [1.0, 2.0, 3.0]);
+    assert_eq!(l.colour, [1.0, 0.5, 2.0]);
+    assert_eq!(l.falloff, Falloff::sphere(4.0));
+    assert_eq!(l.forward, [1.0, 0.0, 0.0]);
+    let quartered = of_scene(&scene(LightVolume::Sphere { origin: [0.0; 3], radius: 4.0 }, [0.5, 0.25, 1.0], 2)).unwrap();
+    assert_eq!(quartered.colour, [2.0, 1.0, 4.0]);
+}
+
+/// A frustum lights from its apex along its axis, out to its far corner,
+/// inside the cone through its wider half extent.
+#[test]
+fn a_frustum_light_is_a_cone_from_its_apex() {
+    let v = LightVolume::Projected { kind: FRUSTUM, origin: [0.0; 3], axis: [1.0, 0.0, 0.0], near: 0.0, far: 4.0, far_extent: [3.0, 1.0] };
+    let l = of_scene(&scene(v, [1.0; 3], 0)).unwrap();
+    assert_eq!(l.position, [0.0; 3]);
+    assert!(close(l.forward[0], 1.0));
+    // Slopes 3/4 and 1/4: the edge's cosine is 4/5.
+    let edge = 0.8;
+    assert!(close(l.falloff.attenuation(0.0, edge), 0.0) && close(l.falloff.attenuation(0.0, 1.0), 1.0));
+    // Reach: the far corner, 4 * sqrt(1 + 9/16 + 1/16).
+    let reach = 4.0 * (1.0f32 + 0.5625 + 0.0625).sqrt();
+    assert!(close(l.falloff.attenuation(reach * reach, 1.0), 0.0));
+    assert!(l.falloff.attenuation(reach * reach * 0.81, 1.0) > 0.0);
+}
+
+/// A light that adds nothing, or reads no constants, or has no shape the
+/// surfaces take, is refused by name; a host light takes its own colour.
+#[test]
+fn lights_without_colour_constants_or_shape_are_refused() {
+    let sphere = LightVolume::Sphere { origin: [0.0; 3], radius: 1.0 };
+    assert_eq!(of_scene(&scene(sphere.clone(), [0.0; 3], 0)), Err(Refusal::Dark));
+    let mut none = scene(sphere.clone(), [1.0; 3], 0);
+    none.candidate.as_mut().unwrap().constants = None;
+    assert_eq!(of_scene(&none), Err(Refusal::NoConstants));
+    let other = LightVolume::Projected { kind: 3, origin: [0.0; 3], axis: [1.0, 0.0, 0.0], near: 0.0, far: 4.0, far_extent: [1.0, 1.0] };
+    assert_eq!(of_scene(&scene(other, [1.0; 3], 0)), Err(Refusal::Shape));
+    let host = frame_scene::Light::host_light(0, [1.0, 0.0, 0.0], [0.2, 0.4, 0.6], 3.0);
+    let l = of_scene(&host).unwrap();
+    assert_eq!(l.colour, [0.2, 0.4, 0.6]);
+    assert_eq!(l.falloff, Falloff::sphere(3.0));
+}
+
+fn head(b: &[u8]) -> [u32; 4] {
+    bytemuck::pod_read_unaligned(&b[..16])
+}
+
+fn record(b: &[u8], i: usize) -> GpuLight {
+    let at = 16 + i * std::mem::size_of::<GpuLight>();
+    bytemuck::pod_read_unaligned(&b[at..at + std::mem::size_of::<GpuLight>()])
+}
+
+/// The list puts the nearest lights first and holds at most
+/// [`MAX_LIGHTS`]; a light's shadow record is named only when live.
+#[test]
+fn the_list_is_nearest_first_and_names_shadows_only_when_live() {
+    let at = |handle: u32, x: f32| Light { handle, position: [x, 0.0, 0.0], ..sphere_light([1.0; 3]) };
+    let lights = vec![at(1, 5.0), at(2, 1.0), at(3, 3.0)];
+    let slots: HashMap<u32, u32> = [(3, 4)].into_iter().collect();
+    let off = bytes(&lights, [0.0; 3], Some(&slots), false);
+    assert_eq!(head(&off), [3, 0, 0, 0]);
+    assert_eq!(off.len(), 16 + 3 * std::mem::size_of::<GpuLight>());
+    assert_eq!([0, 1, 2].map(|i| record(&off, i).position[0]), [1.0, 3.0, 5.0]);
+    assert_eq!(record(&off, 1).shadow[0], 0.0);
+    let live = bytes(&lights, [0.0; 3], Some(&slots), true);
+    assert_eq!(head(&live), [3, 1, 0, 0]);
+    assert_eq!(record(&live, 1).shadow[0], 5.0, "record 4, plus one");
+    assert_eq!(record(&live, 0).shadow[0], 0.0, "light 2 has no record");
+    let many: Vec<Light> = (0..MAX_LIGHTS as u32 + 5).map(|i| at(i, i as f32)).collect();
+    let b = bytes(&many, [0.0; 3], None, false);
+    assert_eq!(head(&b)[0] as usize, MAX_LIGHTS);
+    assert!(b.len() as u64 <= H3_LIGHTS);
+    // The record carries the constants dynamic_light reads.
+    let r = record(&off, 0);
+    let f = Falloff::sphere(2.0);
+    assert_eq!(r.position[3], f.offset);
+    assert_eq!(r.falloff, [f.scale, f.cone_scale, f.bias, f.cone_bias]);
+    assert_eq!(r.colour[3], f.cone_exponent);
+    assert_eq!(r.forward[3], f.cone_add);
+}
+
+/// A texel with linear SH from a light of luminance-direction `d` and the
+/// dominant intensity `i` (grey).
+fn texel(d: [f32; 3], i: f32) -> [[f32; 4]; 4] {
+    // Halo 3's dominant direction is (-L11, -L1-1, L10) of the luminance.
+    [[0.5, 0.5, 0.5, i], [-d[1], -d[1], -d[1], i], [d[2], d[2], d[2], i], [-d[0], -d[0], -d[0], 0.0]]
+}
+
+fn unit(v: [f32; 3]) -> [f32; 3] {
+    let l = dot(v, v).sqrt();
+    v.map(|x| x / l)
+}
+
+/// The brightest dominant lights share the sun's direction: the fit finds
+/// it among dimmer lights pointing elsewhere.
+#[test]
+fn the_fit_finds_the_sun_the_bright_dominant_lights_share() {
+    let sun = unit([0.6, 0.3, 0.7]);
+    let mut texels = Vec::new();
+    for k in 0..200 {
+        // Sun-lit texels, their direction a little off the sun's.
+        let wobble = (k % 7) as f32 * 0.01 - 0.03;
+        texels.push(texel(unit([sun[0] + wobble, sun[1] - wobble, sun[2]]), 8.0 + (k % 5) as f32));
+    }
+    for k in 0..1800 {
+        // Shade: the sky and bounce, dim, every way.
+        let a = k as f32 * 0.37;
+        texels.push(texel(unit([a.cos(), a.sin(), 0.5]), 0.5));
+    }
+    texels.push([[0.0; 4]; 4]);
+    let fit = fit_sun_texels(texels).unwrap();
+    assert!(dot(fit, sun) > 0.999, "{fit:?}");
+}
+
+/// Bright lights that point many ways (lamps, no sun), or a direction below
+/// the horizon, fit no sun; nor does a bundle with no lit texel.
+#[test]
+fn scattered_or_low_lights_fit_no_sun() {
+    let lamps: Vec<_> = (0..400).map(|k| {
+        let a = k as f32 * 0.9;
+        texel(unit([a.cos(), a.sin(), 0.2]), 5.0)
+    }).collect();
+    assert_eq!(fit_sun_texels(lamps), None);
+    let below: Vec<_> = (0..100).map(|_| texel(unit([0.3, 0.1, -0.9]), 5.0)).collect();
+    assert_eq!(fit_sun_texels(below), None);
+    assert_eq!(fit_sun_texels(vec![[[0.0; 4]; 4]]), None);
+}
+
+/// The share is 0 below the low cosine, 1 above the high, and smooth
+/// between.
+#[test]
+fn the_sun_share_rises_over_its_cosines() {
+    let s = [0.0, 0.0, 1.0];
+    assert_eq!(sun_share(unit([1.0, 0.0, 1.0]), s), 0.0);
+    assert_eq!(sun_share(s, s), 1.0);
+    let mid = (SUN_SHARE[0] + SUN_SHARE[1]) / 2.0;
+    assert!(close(sun_share([(1.0 - mid * mid).sqrt(), 0.0, mid], s), 0.5));
+}
+
+/// Lit at a strength of 1 the texel is retail's; in shadow its sun's
+/// clamped cosine goes, and a dominant light that is not the sun keeps
+/// its baked shade.
+#[test]
+fn the_live_sun_closes_on_retail_and_removes_the_shadowed_sun() {
+    use content::lightmap_bundle::irradiance::HALO3_DOMINANT;
+    let sun = [0.0, 0.0, 1.0];
+    let t = texel(sun, 2.0);
+    let n = [0.0, 0.0, 1.0];
+    assert_eq!(sun_live(&t, n, sun, 1.0, 1.0), [0.0; 3]);
+    let shade = sun_live(&t, n, sun, 0.0, 1.0);
+    assert!(close(shade[0], -std::f32::consts::PI * HALO3_DOMINANT * 2.0), "{shade:?}");
+    let lamp = texel(unit([1.0, 0.0, 0.2]), 2.0);
+    assert_eq!(sun_live(&lamp, n, sun, 0.0, 1.0), [0.0; 3]);
+}
+
+/// The family's module with the lights in it parses and validates, the
+/// world's and the objects' (whose fragment stage is the world's).
+#[test]
+fn the_family_with_its_lights_is_valid_wgsl() {
+    for source in [crate::h3::world::source(tags::h3_shader::Family::Standard), crate::h3::objects::source()] {
+        let module = wgpu::naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+        wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+    }
+}
