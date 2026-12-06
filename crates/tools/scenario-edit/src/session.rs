@@ -621,6 +621,16 @@ impl Session {
         }
     }
 
+    /// Drop the open map's textured scene so the viewport draws its grey
+    /// world (what [`Self::set_world_for_tests`] sets): with a scene the
+    /// scene's own world is drawn and the grey one is not.
+    #[doc(hidden)]
+    pub fn clear_scene_for_tests(&mut self) {
+        if let Some(d) = self.doc.as_mut() {
+            d.scene = None;
+        }
+    }
+
     /// The structure BSP's triangles, and how many sections failed to load.
     pub fn world(&self) -> (&[Tri], usize) {
         match (&self.doc, &self.reference) {
