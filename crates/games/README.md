@@ -1,0 +1,6 @@
+# crates/games
+
+Every crate for one game other than Halo 2: Halo 1, Halo 3 and later. A crate here is named `<game>-<role>` (`h1-render`, `h3-convert`) and plugs into the engine through the seams the engine crates define. A games crate may use every domain but `apps`; only `apps` uses it, and no engine crate may. See [multi-game.md](../../docs/dev/multi-game.md); the layering is checked by `scripts/crate-graph.py layers --check`.
+
+| Crate | What it is |
+|---|---|
