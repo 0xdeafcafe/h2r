@@ -1,4 +1,4 @@
-//! The local passes of one pinned eye view (docs/apps/studio/concepts.md,
+//! The local passes of one pinned view (docs/apps/studio/concepts.md,
 //! "Flow 2"): the **clay** pass, the block-out's visible structure in
 //! neutral role colours on a plain background, and the **ID** pass, the
 //! `(brush, role)` of the frontmost face at each pixel with its legend.
@@ -16,6 +16,10 @@
 //!
 //! A face's ID is [`id_of`]: its brush's index in the document times four,
 //! plus its role's index, plus one. The legend names each ID drawn.
+//!
+//! A view is perspective (an eye: [`Eye::new`], [`Eye::overview`]) or
+//! orthographic (the top view fitted to the block-out's bounds:
+//! [`Eye::top`]). Both draw through the same rasteriser and depth test.
 
 use blockout_build::{Built, Document};
 use serde_json::{Value, json};
@@ -44,14 +48,19 @@ const ROLE_RGB: [[f32; 3]; 4] = [
 /// The clay pass's one light, from above and to one side.
 const LIGHT: [f32; 3] = [0.35, 0.25, 0.9];
 
-/// A pinned eye view: where the camera is, where it looks, its vertical
-/// field of view, clip planes and raster.
+/// A pinned view: where the camera is, where it looks, its vertical field
+/// of view (or, orthographic, the world units its height spans), clip
+/// planes and raster.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Eye {
     pub eye: [f32; 3],
     /// Unit length.
     pub forward: [f32; 3],
+    /// Perspective views; `0` for an orthographic one.
     pub fov_y_deg: f32,
+    /// Orthographic: the world units the raster's height spans. `None` is
+    /// a perspective view.
+    pub ortho: Option<f32>,
     pub near: f32,
     pub far: f32,
     pub width: u32,
@@ -93,15 +102,46 @@ impl Eye {
         if !(10.0..=120.0).contains(&fov_y_deg) {
             return Err(format!("view: fov is 10 to 120 degrees, not {fov_y_deg}"));
         }
-        for (k, v) in [("width", width), ("height", height)] {
-            if !(16..=2048).contains(&v) {
-                return Err(format!("view: {k} is 16 to 2048 pixels, not {v}"));
-            }
+        raster(width, height)?;
+        Ok(Eye { eye, forward, fov_y_deg, ortho: None, near: NEAR, far: FAR, width, height })
+    }
+
+    /// The top view: straight down, orthographic, centred on the bounds
+    /// `lo..hi`, spanning them with a tenth to spare, from above them.
+    pub fn top(lo: [f32; 3], hi: [f32; 3], width: u32, height: u32) -> Result<Eye, String> {
+        raster(width, height)?;
+        if !lo.iter().chain(&hi).all(|v| v.is_finite()) {
+            return Err("top view: the block-out's bounds are not finite".into());
         }
-        Ok(Eye { eye, forward, fov_y_deg, near: NEAR, far: FAR, width, height })
+        let (ex, ey) = (hi[0] - lo[0], hi[1] - lo[1]);
+        let span = (ey.max(ex * height as f32 / width as f32) * 1.1).max(0.01);
+        let eye = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, hi[2] + 1.0];
+        let far = (hi[2] - lo[2] + 2.0).max(FAR);
+        Ok(Eye { eye, forward: [0.0, 0.0, -1.0], fov_y_deg: 0.0, ortho: Some(span), near: NEAR, far, width, height })
+    }
+
+    /// A three-quarter view of the bounds `lo..hi`: from beyond their
+    /// south-east corner and above, looking at their centre, 60 degrees.
+    pub fn overview(lo: [f32; 3], hi: [f32; 3], width: u32, height: u32) -> Result<Eye, String> {
+        let c = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
+        let reach = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(hi[2] - lo[2]).max(0.01);
+        let eye = [c[0] + 0.6 * reach, c[1] - 0.6 * reach, hi[2] + 0.5 * reach];
+        Eye::new(eye, sub(c, eye), 60.0, width, height)
     }
 
     pub fn json(&self) -> Value {
+        if let Some(span) = self.ortho {
+            return json!({
+                "projection": "ortho",
+                "eye": self.eye,
+                "forward": self.forward,
+                "span": span,
+                "near": self.near,
+                "far": self.far,
+                "width": self.width,
+                "height": self.height,
+            });
+        }
         json!({
             "projection": "perspective",
             "eye": self.eye,
@@ -130,10 +170,54 @@ impl Eye {
         [dot(d, basis[1]), dot(d, basis[2]), dot(d, basis[0])]
     }
 
-    /// Pixels per unit of x/z at the image plane.
+    /// Pixels per unit of x/z at the image plane (perspective), or per
+    /// world unit (orthographic).
     fn focal(&self) -> f32 {
-        (self.height as f32 / 2.0) / (self.fov_y_deg.to_radians() / 2.0).tan()
+        match self.ortho {
+            Some(span) => self.height as f32 / span,
+            None => (self.height as f32 / 2.0) / (self.fov_y_deg.to_radians() / 2.0).tan(),
+        }
     }
+
+    /// Whether a face of `normal` through `point` faces the camera.
+    fn sees(&self, normal: [f32; 3], point: [f32; 3]) -> bool {
+        match self.ortho {
+            Some(_) => dot(normal, self.forward) < 0.0,
+            None => dot(normal, sub(self.eye, point)) > 0.0,
+        }
+    }
+
+    /// A camera-space point on the screen: x, y and the depth key the
+    /// rasteriser interpolates (1/depth for perspective, depth for ortho).
+    fn project(&self, v: [f32; 3], focal: f32, cx: f32, cy: f32) -> [f32; 3] {
+        match self.ortho {
+            Some(_) => [cx + v[0] * focal, cy - v[1] * focal, v[2]],
+            None => [cx + v[0] / v[2] * focal, cy - v[1] / v[2] * focal, 1.0 / v[2]],
+        }
+    }
+}
+
+/// A raster of 16 to 2048 pixels a side.
+fn raster(width: u32, height: u32) -> Result<(), String> {
+    for (k, v) in [("width", width), ("height", height)] {
+        if !(16..=2048).contains(&v) {
+            return Err(format!("view: {k} is 16 to 2048 pixels, not {v}"));
+        }
+    }
+    Ok(())
+}
+
+/// The bounds of every face the build made, `None` for none.
+pub fn bounds(built: &Built) -> Option<([f32; 3], [f32; 3])> {
+    let mut lo = [f32::INFINITY; 3];
+    let mut hi = [f32::NEG_INFINITY; 3];
+    for p in built.brushed.mesh.faces.iter().flat_map(|f| f.points.iter()) {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    lo.iter().chain(&hi).all(|v| v.is_finite()).then_some((lo, hi))
 }
 
 /// The ID of a face of brush `brush` (its index in the document) taking its
@@ -229,13 +313,15 @@ struct Target<'a> {
     w: usize,
     h: usize,
     far: f32,
+    /// The depth key is 1/depth (perspective) or the depth (ortho).
+    perspective: bool,
     depth: &'a mut [f32],
     ids: &'a mut [u32],
     faces: &'a mut [u32],
     clay: &'a mut [u8],
 }
 
-/// One screen triangle (x, y, 1/depth), its pixels' centres covered.
+/// One screen triangle (x, y, depth key), its pixels' centres covered.
 fn triangle(t: &mut Target<'_>, v: [[f32; 3]; 3], id: u32, face: u32, rgb: [u8; 3]) {
     let area = edge(v[0], v[1], [v[2][0], v[2][1]]);
     if !area.is_finite() || area.abs() < 1e-9 {
@@ -260,7 +346,7 @@ fn triangle(t: &mut Target<'_>, v: [[f32; 3]; 3], id: u32, face: u32, rgb: [u8; 
             if inv <= 0.0 {
                 continue;
             }
-            let depth = 1.0 / inv;
+            let depth = if t.perspective { 1.0 / inv } else { inv };
             let i = y * t.w + x;
             if depth > t.far || depth >= t.depth[i] {
                 continue;
@@ -300,13 +386,13 @@ fn draw(built: &Built, eye: &Eye, keep: &dyn Fn(usize) -> bool) -> Drawn {
     let basis = eye.basis();
     let focal = eye.focal();
     let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
-    let mut target = Target { w, h, far: eye.far, depth: &mut depth, ids: &mut ids, faces: &mut faces, clay: &mut clay };
+    let mut target = Target { w, h, far: eye.far, perspective: eye.ortho.is_none(), depth: &mut depth, ids: &mut ids, faces: &mut faces, clay: &mut clay };
     for (index, (face, owner)) in built.brushed.mesh.faces.iter().zip(&built.owners).enumerate() {
         if !keep(index) {
             continue;
         }
         let Some(&first) = face.points.first() else { continue };
-        if dot(face.normal, sub(eye.eye, first)) <= 0.0 {
+        if !eye.sees(face.normal, first) {
             continue;
         }
         let view: Vec<[f32; 3]> = face.points.iter().map(|p| eye.in_view(&basis, *p)).collect();
@@ -314,10 +400,7 @@ fn draw(built: &Built, eye: &Eye, keep: &dyn Fn(usize) -> bool) -> Drawn {
         if poly.len() < 3 {
             continue;
         }
-        let screen: Vec<[f32; 3]> = poly
-            .iter()
-            .map(|v| [cx + v[0] / v[2] * focal, cy - v[1] / v[2] * focal, 1.0 / v[2]])
-            .collect();
+        let screen: Vec<[f32; 3]> = poly.iter().map(|v| eye.project(*v, focal, cx, cy)).collect();
         let id = id_of(owner.brush, owner.role);
         let rgb = clay_rgb(owner.role, face.normal);
         for i in 1..screen.len() - 1 {

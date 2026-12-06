@@ -1,7 +1,12 @@
-//! A `concept_set` item in the Review panel (docs/apps/studio/concepts.md,
-//! "Flow 2"): the clay pass beside each painting, its adherence, and the
-//! owner's picks. **Key** makes a painting the key (and keeps it), **Keep**
-//! and **Drop** edit the selection; the panel's Accept publishes the kept
+//! A `concept_set` item in the Review panel: the board
+//! (docs/apps/studio/concepts.md, "Flow 2", "The board"). One row a view:
+//! its clay pass, then each candidate painting with its adherence and the
+//! owner's buttons. **Key** makes a painting the set's key (mood and
+//! default materials; one a set), **Pick** makes it its view's override (a
+//! view other than the key's, only once there is a key), **Keep** and
+//! **Drop** edit the selection. A paid cell whose billing is unknown, and
+//! any other hold nobody will settle, gets **Charged** and **Not billed**
+//! (`concept.settle`'s owner side). The panel's Accept publishes the kept
 //! paintings into the package (`App::concept_accept`). Every button is a
 //! [`ConceptAction`]: only the window gives these.
 
@@ -12,14 +17,15 @@ use dear_imgui_rs::Ui;
 
 use super::image_gen::picture;
 use super::map_list::MapListUi;
-use crate::app::concepts::{CellState, ConceptAction};
+use crate::ai::budget;
+use crate::app::concepts::{CellState, ConceptAction, Outcome};
 use crate::app::map_pack::Picture;
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
 use crate::viewport::Gpu;
 
-/// The tallest a clay or a painting is drawn.
-const HEIGHT: f32 = 160.0;
+/// The tallest a clay or a painting is drawn on the board.
+const HEIGHT: f32 = 112.0;
 
 /// The pictures on the GPU, by file.
 #[derive(Default)]
@@ -35,7 +41,7 @@ impl ConceptUi {
         }
         let p = picture(path);
         self.read.push((path.to_owned(), p.clone()));
-        if self.read.len() > 32 {
+        if self.read.len() > 64 {
             self.read.remove(0);
         }
         p
@@ -58,8 +64,8 @@ impl ConceptUi {
     }
 }
 
-/// The set's cells, clay beside each painting, with the owner's buttons.
-/// Whether Accept may run: a painting kept and none still being painted.
+/// The set's board, with the owner's buttons. Whether Accept may run: a
+/// painting kept and none still being painted.
 pub(super) fn draw(
     ui: &Ui,
     app: &mut App,
@@ -69,66 +75,159 @@ pub(super) fn draw(
     gpu: &mut Gpu<'_>,
 ) -> bool {
     app.concepts.poll();
+    let pending = budget::pending(&app.ai.root());
     let Some(set) = app.concepts.set(id) else {
         ui.text_disabled("This set is not in this session: an accepted set is read back with concept.result.");
         return false;
     };
     let e = &set.estimate;
     theme::section(ui, "Concepts");
-    ui.text_disabled(format!("{} · {} · {}", e.map, e.source, e.generator));
+    ui.text_disabled(format!(
+        "{} · {} · {} · {} views × {}",
+        e.map,
+        e.source,
+        e.generator,
+        e.views.len(),
+        e.candidates
+    ));
     if e.briefing.unbriefed() {
         ui.text_colored(theme::WARN, "Unbriefed: no approved reference card steered these paintings.");
     }
-    let clay = e.clay.path.clone();
-    for cell in &set.cells {
-        ui.separator();
-        let key = set.key.as_deref() == Some(cell.sample.as_str());
-        ui.text(format!(
-            "{}{} · {}",
-            cell.sample,
-            if key { " (key)" } else if cell.kept { " (kept)" } else { "" },
-            cell.state.name()
-        ));
-        if let Some(why) = &cell.reason {
-            ui.text_wrapped(why);
+    let key_view = set.key.as_deref().and_then(|k| k.split_once('/')).map(|(v, _)| v.to_owned());
+    let samples = e.samples();
+    let columns = samples.len() + 1;
+    let mut settled: Vec<String> = Vec::new();
+    if let Some(_t) = ui.begin_table(format!("##concept-board-{id}"), columns) {
+        ui.table_next_row();
+        ui.table_next_column();
+        ui.text_disabled("View · clay");
+        for s in &samples {
+            ui.table_next_column();
+            ui.text_disabled(s);
         }
-        let Some(made) = &cell.made else { continue };
-        st.show(ui, gpu, "concepts/clay", &clay);
-        ui.same_line();
-        st.show(ui, gpu, &format!("concepts/{id}/{}", cell.sample), &made.painting);
-        let a = &made.adherence;
-        let line = match a.score {
-            Some(s) => format!("Adherence {s:.2} (clay {:.2}, painting {:.2})", a.source_matched, a.painting_matched),
-            None => a.why.clone().unwrap_or_default(),
-        };
-        ui.text_disabled(line);
-        if cell.state != CellState::Ready {
-            continue;
-        }
-        let sample = cell.sample.clone();
-        if !key && ui.button(format!("{} Key##concept-key-{sample}", icon::CHECK)) {
-            actions.push(Action::Concept(ConceptAction::Choose { set: id.to_owned(), sample: Some(sample.clone()) }));
-        }
-        if key {
-            if ui.button(format!("Clear key##concept-clear-{sample}")) {
-                actions.push(Action::Concept(ConceptAction::Choose { set: id.to_owned(), sample: None }));
+        for v in &e.views {
+            ui.table_next_row();
+            ui.table_next_column();
+            let pick = set.picks.get(&v.name);
+            ui.text(match (key_view.as_deref() == Some(v.name.as_str()), pick) {
+                (true, _) => format!("{} (key)", v.name),
+                (false, Some(p)) => format!("{} (pick {})", v.name, p.split_once('/').map_or(p.as_str(), |(_, s)| s)),
+                (false, None) => v.name.clone(),
+            });
+            st.show(ui, gpu, &format!("concepts/{id}/{}/clay", v.name), &v.clay.path);
+            if pick.is_some() && ui.button(format!("Clear pick##concept-clear-pick-{}", v.name)) {
+                actions.push(Action::Concept(ConceptAction::Pick {
+                    set: id.to_owned(),
+                    view: v.name.clone(),
+                    cell: None,
+                }));
             }
-        } else {
+            for cell in set.cells.iter().filter(|c| c.view == v.name) {
+                ui.table_next_column();
+                let at = cell.address();
+                let is_key = set.key.as_deref() == Some(at.as_str());
+                let is_pick = pick == Some(&at);
+                ui.text(format!(
+                    "{}{}",
+                    cell.state.name(),
+                    if is_key {
+                        " · key"
+                    } else if is_pick {
+                        " · pick"
+                    } else if cell.kept {
+                        " · kept"
+                    } else {
+                        ""
+                    }
+                ));
+                if let Some(why) = &cell.reason {
+                    ui.text_wrapped(why);
+                }
+                if cell.billing == Some("unknown") {
+                    let dispatch = set.dispatch_id(&at);
+                    settled.push(dispatch.clone());
+                    ui.text_colored(theme::WARN, "Billing unknown: was this call billed?");
+                    if ui.button(format!("Charged##concept-charged-{at}")) {
+                        actions.push(Action::Concept(ConceptAction::Settle {
+                            dispatch: dispatch.clone(),
+                            outcome: Outcome::Charged,
+                        }));
+                    }
+                    ui.same_line();
+                    if ui.button(format!("Not billed##concept-released-{at}")) {
+                        actions.push(Action::Concept(ConceptAction::Settle { dispatch, outcome: Outcome::Released }));
+                    }
+                }
+                let Some(made) = &cell.made else { continue };
+                st.show(ui, gpu, &format!("concepts/{id}/{at}"), &made.painting);
+                let a = &made.adherence;
+                ui.text_disabled(match a.score {
+                    Some(s) => format!("Adherence {s:.2} ({:.2}/{:.2})", a.source_matched, a.painting_matched),
+                    None => a.why.clone().unwrap_or_default(),
+                });
+                if cell.state != CellState::Ready {
+                    continue;
+                }
+                if is_key {
+                    if ui.button(format!("Clear key##concept-clear-key-{at}")) {
+                        actions.push(Action::Concept(ConceptAction::Key { set: id.to_owned(), cell: None }));
+                    }
+                    continue;
+                }
+                if ui.button(format!("{} Key##concept-key-{at}", icon::CHECK)) {
+                    actions.push(Action::Concept(ConceptAction::Key { set: id.to_owned(), cell: Some(at.clone()) }));
+                }
+                // A pick overrides the key in another view, so it waits
+                // for a key.
+                if key_view.is_some() && key_view.as_deref() != Some(v.name.as_str()) && !is_pick {
+                    ui.same_line();
+                    if ui.button(format!("Pick##concept-pick-{at}")) {
+                        actions.push(Action::Concept(ConceptAction::Pick {
+                            set: id.to_owned(),
+                            view: v.name.clone(),
+                            cell: Some(at.clone()),
+                        }));
+                    }
+                }
+                if !is_pick {
+                    ui.same_line();
+                    let label = if cell.kept {
+                        format!("{} Drop##concept-keep-{at}", icon::CLOSE)
+                    } else {
+                        format!("Keep##concept-keep-{at}")
+                    };
+                    if ui.button(label) {
+                        actions.push(Action::Concept(ConceptAction::Keep {
+                            set: id.to_owned(),
+                            cell: at.clone(),
+                            keep: !cell.kept,
+                        }));
+                    }
+                }
+            }
+        }
+    }
+    // Holds nobody will settle that are not a cell above: another run's.
+    let others: Vec<_> = pending.iter().filter(|r| !settled.contains(&r.id)).collect();
+    if !others.is_empty() {
+        theme::section(ui, "Paid holds to settle");
+        for r in others {
+            ui.text(format!("{} · {} · ${:.3} held", r.id, r.provider, r.usd));
+            if ui.button(format!("Charged##concept-hold-charged-{}", r.id)) {
+                actions.push(Action::Concept(ConceptAction::Settle { dispatch: r.id.clone(), outcome: Outcome::Charged }));
+            }
             ui.same_line();
-            let label = if cell.kept {
-                format!("{} Drop##concept-keep-{sample}", icon::CLOSE)
-            } else {
-                format!("Keep##concept-keep-{sample}")
-            };
-            if ui.button(label) {
-                actions.push(Action::Concept(ConceptAction::Keep { set: id.to_owned(), sample, keep: !cell.kept }));
+            if ui.button(format!("Not billed##concept-hold-released-{}", r.id)) {
+                actions.push(Action::Concept(ConceptAction::Settle { dispatch: r.id.clone(), outcome: Outcome::Released }));
             }
         }
     }
     ui.separator();
     let kept = set.cells.iter().filter(|c| c.kept).count();
+    let picks: Vec<&str> = set.picks.values().map(String::as_str).collect();
     ui.text_disabled(match &set.key {
-        Some(k) => format!("Kept {kept} · Key: {k}. Accept writes them into the package."),
+        Some(k) if picks.is_empty() => format!("Kept {kept} · Key: {k}. Accept writes them into the package."),
+        Some(k) => format!("Kept {kept} · Key: {k} · Picks: {}. Accept writes them into the package.", picks.join(", ")),
         None => format!("Kept {kept} · no key. Accept saves the set without a key."),
     });
     kept > 0 && !set.running()
