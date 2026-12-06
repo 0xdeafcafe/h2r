@@ -1,8 +1,8 @@
 //! Builtins that write a block no store owns yet: the screen and player
 //! effects, the fade, the letterbox, the training text, the physics and
-//! lighting globals, the render flags, the kill-volume bit set (`0x2a0d70`,
-//! `0x2a2320`, `0x2a2b30`..`0x2a2be0`, `0x2a9690`, `0x2a97c0`,
-//! `0x2aa7f0`..`0x2aadb0`, `0x2ab1a0`, `0x2ab370`, `0x2ac270`, `0x2ac400`,
+//! lighting globals, the render flags, the kill-volume bit set, the HUD's
+//! shown and help bytes (`0x2a0d70`, `0x2a2320`, `0x2a2b30`..`0x2a2be0`,
+//! `0x2a9690`, `0x2a97c0`, `0x2aa5e0`, `0x2aa640`, `0x2aa7f0`..`0x2aadb0`, `0x2ab1a0`, `0x2ab370`, `0x2ac270`, `0x2ac400`,
 //! `0x2ac700`, `0x2ac750`, `0x2ac9d0`, `0x2aca10`, `0x2aca30`). Each body
 //! is checked against its evaluator's disassembly (`h2 disasm`); the
 //! single-precision products are `mulss`, and a tick count is `fistp`
@@ -36,6 +36,14 @@ pub trait WorldHost {
     fn start_fade_out(&mut self, colour: [u32; 3], ticks: u16, start: i32) -> HostResult<()>;
     /// The HUD's training text id (`[[0x0051e9c0] + 0x6c0]`).
     fn set_training_text(&mut self, id: u32) -> HostResult<()>;
+    /// The HUD's shown byte (`[[0x00510c4c] + 0x1d2]`).
+    fn set_hud_shown(&mut self, shown: u8) -> HostResult<()>;
+    /// The help text's shown byte (`[[0x00510c98] + 1]`), the flag the HUD
+    /// text draw reads before it draws the help message.
+    fn set_help_text_shown(&mut self, shown: u8) -> HostResult<()>;
+    /// The player effect's maximum translation (`[0x00510c5c]` `+8`,
+    /// `+0xc`, `+0x10`), bits.
+    fn set_player_effect_translation(&mut self, translation: [u32; 3]) -> HostResult<()>;
     /// The player effect's maximum rotation (`[0x00510c5c]` `+0x14`,
     /// `+0x18`, `+0x1c`), bits.
     fn set_player_effect_rotation(&mut self, rotation: [u32; 3]) -> HostResult<()>;
@@ -102,7 +110,10 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_2be0, "physics_disable_character_ground_adhesion_forces", disable_adhesion),
     Spec::new(0x002a_9690, "fade_out", fade_out),
     Spec::new(0x002a_97c0, "cinematic_show_letterbox", show_letterbox),
+    Spec::new(0x002a_a5e0, "show_hud", show_hud),
+    Spec::new(0x002a_a640, "show_hud_help_text", show_hud_help_text),
     Spec::new(0x002a_a7f0, "hud_set_training_text", set_training_text),
+    Spec::new(0x002a_ac10, "player_effect_set_max_translation", effect_translation),
     Spec::new(0x002a_ac70, "player_effect_set_max_rotation", effect_rotation),
     Spec::new(0x002a_ace0, "player_effect_set_max_rumble", effect_rumble),
     Spec::new(0x002a_ad30, "player_effect_start", effect_start),
@@ -175,6 +186,29 @@ fn show_letterbox(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
 /// `0x002aa7f0` (`hud_set_training_text`).
 fn set_training_text(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
     h.set_training_text(args[0].0)?;
+    Ok(VOID)
+}
+
+/// `0x002aa5e0` (`show_hud`): `mov al,[eax]` stored at `+0x1d2` of the
+/// block `[0x00510c4c]` names, and `al` answered over a zeroed slot.
+fn show_hud(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let shown = args[0].0 as u8;
+    h.set_hud_shown(shown)?;
+    Ok(Cell(u32::from(shown)))
+}
+
+/// `0x002aa640` (`show_hud_help_text`): `mov al,[eax]` stored at `+1` of the
+/// block `[0x00510c98]` names, and `al` answered over a zeroed slot.
+fn show_hud_help_text(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let shown = args[0].0 as u8;
+    h.set_help_text_shown(shown)?;
+    Ok(Cell(u32::from(shown)))
+}
+
+/// `0x002aac10` (`player_effect_set_max_translation`): the three reals as
+/// they are (`mov edx,[eax]`, `movss xmm1,[eax+4]`, `movss xmm0,[eax+8]`).
+fn effect_translation(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    h.set_player_effect_translation([args[0].0, args[1].0, args[2].0])?;
     Ok(VOID)
 }
 

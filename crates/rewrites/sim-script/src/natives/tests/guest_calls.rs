@@ -126,6 +126,54 @@ fn a_boolean_answer_is_the_leaf_al() {
     );
 }
 
+#[test]
+fn the_recordings_start_through_one_leaf_with_their_flag() {
+    // recording_play, _and_delete, _and_hover: `0x1fb360(flag; ecx word
+    // a1, eax a0)` with the flag 0, 8 and 0x10, answering `al`.
+    for (evaluate, flag) in [(0x002a_2ce0, 0), (0x002a_2d40, 8), (0x002a_2da0, 0x10)] {
+        let c = one(evaluate, &[0xe000_0001, 0x0003_8002]);
+        assert_eq!(
+            (c.entry, c.stack, c.eax, c.ecx, c.then),
+            (0x1fb360, vec![flag], 0xe000_0001, Some(0x8002), SoundThen::EaxMask { mask: 0xff })
+        );
+    }
+    // recording_time: `0x1fb4c0(; eax a0)`, answering `ax`.
+    let c = one(0x002a_2e50, &[0xe000_0001]);
+    assert_eq!((c.entry, c.eax, c.then), (0x1fb4c0, 0xe000_0001, SoundThen::EaxMask { mask: 0xffff }));
+}
+
+#[test]
+fn the_unit_and_vehicle_calls_load_their_registers() {
+    // unit_enter_vehicle: `0x11ade0(unit, seat; ebx vehicle)`.
+    let c = one(0x002a_3ad0, &[0xe000_0001, 0xe000_0002, 0x0400_0099]);
+    assert_eq!((c.entry, c.stack, c.ebx), (0x11ade0, vec![0xe000_0001, 0x0400_0099], 0xe000_0002));
+    // unit_close: `0x11a910(unit)`.
+    let c = one(0x002a_32e0, &[0xe000_0001]);
+    assert_eq!((c.entry, c.stack), (0x11a910, vec![0xe000_0001]));
+    // vehicle_hover: `0xf0fd0(; ecx byte a1, eax a0)`.
+    let c = one(0x002a_a480, &[0xe000_0002, 0x0101]);
+    assert_eq!((c.entry, c.eax, c.ecx), (0xf0fd0, 0xe000_0002, Some(1)));
+    // object_beautify: `0xbc100(byte a1; eax a0)`.
+    let c = one(0x002a_2190, &[0xe000_0003, 0x0100]);
+    assert_eq!((c.entry, c.stack, c.eax), (0xbc100, vec![0], 0xe000_0003));
+    // scenery_animation_start: `0x10a660(a0, a2, 0, -1, 1, 0; eax a1)`.
+    let c = one(0x002a_2fd0, &[0xe000_0004, 0x1234, 0x0400_0001]);
+    assert_eq!((c.entry, c.eax), (0x10a660, 0x1234));
+    assert_eq!(c.stack, [0xe000_0004, 0x0400_0001, 0, u32::MAX, 1, 0]);
+}
+
+#[test]
+fn the_hud_texts_and_the_quiet_test_call_their_leaves() {
+    // hud_set_help_text, hud_set_objective_text: the message index word.
+    let c = one(0x002a_ae40, &[0xffff_0003]);
+    assert_eq!((c.entry, c.stack), (0x24c831, vec![3]));
+    let c = one(0x002a_ae90, &[0xffff_0004]);
+    assert_eq!((c.entry, c.stack), (0x24c878, vec![4]));
+    // game_all_quiet: no cells; `al` over a zeroed slot.
+    let c = one(0x002a_9c10, &[]);
+    assert_eq!((c.entry, c.stack.len(), c.then), (0x225fe0, 0, SoundThen::EaxMask { mask: 0xff }));
+}
+
 // ------------------------------------------------------------- the table test
 
 /// A probe cell: the low byte and the low word have their sign bits set, so

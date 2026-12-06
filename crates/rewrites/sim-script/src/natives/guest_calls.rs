@@ -25,13 +25,21 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_1d30, "object_set_scale", object_set_scale as Body),
     Spec::new(0x002a_1d80, "object_set_velocity", object_set_velocity_2a1d80 as Body),
     Spec::new(0x002a_1dd0, "object_set_velocity", object_set_velocity_2a1dd0 as Body),
+    Spec::new(0x002a_2190, "object_beautify", object_beautify as Body),
     Spec::new(0x002a_2380, "objects_predict", objects_predict as Body),
     Spec::new(0x002a_24e0, "object_teleport", object_teleport as Body),
     Spec::new(0x002a_2710, "object_set_region_state", object_set_region_state as Body),
+    Spec::new(0x002a_2ce0, "recording_play", recording_play as Body),
+    Spec::new(0x002a_2d40, "recording_play_and_delete", recording_play_and_delete as Body),
+    Spec::new(0x002a_2da0, "recording_play_and_hover", recording_play_and_hover as Body),
+    Spec::new(0x002a_2e50, "recording_time", recording_time as Body),
     Spec::new(0x002a_2f00, "texture_camera_set_object_marker", texture_camera_set_object_marker as Body),
+    Spec::new(0x002a_2fd0, "scenery_animation_start", scenery_animation_start as Body),
     Spec::new(0x002a_3020, "scenery_animation_start_loop", scenery_animation_start_loop as Body),
     Spec::new(0x002a_3250, "unit_set_active_camo", unit_set_active_camo as Body),
+    Spec::new(0x002a_32e0, "unit_close", unit_close as Body),
     Spec::new(0x002a_34d0, "unit_stop_custom_animation", unit_stop_custom_animation as Body),
+    Spec::new(0x002a_3ad0, "unit_enter_vehicle", unit_enter_vehicle as Body),
     Spec::new(0x002a_3f10, "unit_exit_vehicle", unit_exit_vehicle as Body),
     Spec::new(0x002a_3ff0, "units_set_maximum_vitality", units_set_maximum_vitality as Body),
     Spec::new(0x002a_4040, "unit_set_current_vitality", unit_set_current_vitality as Body),
@@ -79,10 +87,14 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_7790, "cs_shoot_point", cs_shoot_point as Body),
     Spec::new(0x002a_7e40, "cs_movement_mode", cs_movement_mode as Body),
     Spec::new(0x002a_9bb0, "game_safe_to_save", game_safe_to_save as Body),
+    Spec::new(0x002a_9c10, "game_all_quiet", game_all_quiet as Body),
+    Spec::new(0x002a_a480, "vehicle_hover", vehicle_hover as Body),
     Spec::new(0x002a_a9f0, "activate_team_nav_point_flag", activate_team_nav_point_flag as Body),
     Spec::new(0x002a_aa50, "activate_team_nav_point_object", activate_team_nav_point_object as Body),
     Spec::new(0x002a_ab70, "deactivate_team_nav_point_flag", deactivate_team_nav_point_flag as Body),
     Spec::new(0x002a_abc0, "deactivate_team_nav_point_object", deactivate_team_nav_point_object as Body),
+    Spec::new(0x002a_ae40, "hud_set_help_text", hud_set_help_text as Body),
+    Spec::new(0x002a_ae90, "hud_set_objective_text", hud_set_objective_text as Body),
     Spec::new(0x002a_b700, "controller_set_look_invert", controller_set_look_invert as Body),
     Spec::new(0x002a_b7d0, "objectives_show_up_to", objectives_show_up_to as Body),
     Spec::new(0x002a_b9c0, "interpolator_start", interpolator_start as Body),
@@ -210,6 +222,13 @@ pub const EVALUATORS: &[Evaluator] = &[
         code: &[0x85, 0xc0, 0x74, 0x1f, 0x8b, 0x48, 0x0c, 0x8b, 0x50, 0x08, 0xf3, 0x0f, 0x10, 0x70, 0x04, 0x56, 0x8b, 0x30, 0x51, 0x52, 0xe8, 0x02, 0x92, 0xe6, 0xff],
     },
     Evaluator {
+        evaluate: 0x002a_2190,
+        params: &["object", "boolean"],
+        ret: "void",
+        start: 0x002a_21b5,
+        code: &[0x85, 0xc0, 0x74, 0x16, 0x33, 0xc9, 0x8a, 0x48, 0x04, 0x8b, 0x00, 0x51, 0xe8, 0x3a, 0x9f, 0xe1, 0xff],
+    },
+    Evaluator {
         evaluate: 0x002a_2380,
         params: &["object_list"],
         ret: "void",
@@ -231,11 +250,46 @@ pub const EVALUATORS: &[Evaluator] = &[
         code: &[0x85, 0xc0, 0x74, 0x1e, 0x33, 0xc9, 0x66, 0x8b, 0x48, 0x08, 0x56, 0x8b, 0x30, 0x57, 0x8b, 0x78, 0x04, 0x51, 0xe8, 0x34, 0xdc, 0xff, 0xff],
     },
     Evaluator {
+        evaluate: 0x002a_2ce0,
+        params: &["unit", "cutscene_recording"],
+        ret: "boolean",
+        start: 0x002a_2d0e,
+        code: &[0x85, 0xc0, 0x74, 0x1e, 0x33, 0xc9, 0x66, 0x8b, 0x48, 0x04, 0x8b, 0x00, 0x6a, 0x00, 0xe8, 0x3f, 0x86, 0xf5, 0xff],
+    },
+    Evaluator {
+        evaluate: 0x002a_2d40,
+        params: &["unit", "cutscene_recording"],
+        ret: "boolean",
+        start: 0x002a_2d6e,
+        code: &[0x85, 0xc0, 0x74, 0x1e, 0x33, 0xc9, 0x66, 0x8b, 0x48, 0x04, 0x8b, 0x00, 0x6a, 0x08, 0xe8, 0xdf, 0x85, 0xf5, 0xff],
+    },
+    Evaluator {
+        evaluate: 0x002a_2da0,
+        params: &["vehicle", "cutscene_recording"],
+        ret: "boolean",
+        start: 0x002a_2dce,
+        code: &[0x85, 0xc0, 0x74, 0x1e, 0x33, 0xc9, 0x66, 0x8b, 0x48, 0x04, 0x8b, 0x00, 0x6a, 0x10, 0xe8, 0x7f, 0x85, 0xf5, 0xff],
+    },
+    Evaluator {
+        evaluate: 0x002a_2e50,
+        params: &["unit"],
+        ret: "short",
+        start: 0x002a_2e7e,
+        code: &[0x85, 0xc0, 0x74, 0x17, 0x8b, 0x00, 0xe8, 0x37, 0x86, 0xf5, 0xff],
+    },
+    Evaluator {
         evaluate: 0x002a_2f00,
         params: &["object", "string_id", "real"],
         ret: "void",
         start: 0x002a_2f25,
         code: &[0x85, 0xc0, 0x74, 0x1a, 0x8b, 0x48, 0x08, 0x8b, 0x50, 0x04, 0x56, 0x8b, 0x30, 0x51, 0x52, 0xe8, 0xc7, 0x26, 0xd8, 0xff],
+    },
+    Evaluator {
+        evaluate: 0x002a_2fd0,
+        params: &["scenery", "animation_graph", "string_id"],
+        ret: "void",
+        start: 0x002a_2ff5,
+        code: &[0x85, 0xc0, 0x74, 0x20, 0x8b, 0x48, 0x08, 0x8b, 0x10, 0x8b, 0x40, 0x04, 0x6a, 0x00, 0x6a, 0x01, 0x6a, 0xff, 0x6a, 0x00, 0x51, 0x52, 0xe8, 0x50, 0x76, 0xe6, 0xff],
     },
     Evaluator {
         evaluate: 0x002a_3020,
@@ -252,11 +306,25 @@ pub const EVALUATORS: &[Evaluator] = &[
         code: &[0x85, 0xc0, 0x74, 0x1b, 0xf3, 0x0f, 0x10, 0x48, 0x08, 0x33, 0xc9, 0x8a, 0x48, 0x04, 0x8b, 0x00, 0x51, 0xe8, 0xa5, 0x75, 0xe7, 0xff],
     },
     Evaluator {
+        evaluate: 0x002a_32e0,
+        params: &["unit"],
+        ret: "void",
+        start: 0x002a_3305,
+        code: &[0x85, 0xc0, 0x74, 0x11, 0x8b, 0x08, 0x51, 0xe8, 0xff, 0x75, 0xe7, 0xff],
+    },
+    Evaluator {
         evaluate: 0x002a_34d0,
         params: &["unit"],
         ret: "void",
         start: 0x002a_34f5,
         code: &[0x85, 0xc0, 0x74, 0x15, 0x8b, 0x00, 0x68, 0x01, 0x01, 0x00, 0x07, 0xe8, 0x0b, 0x82, 0xe7, 0xff],
+    },
+    Evaluator {
+        evaluate: 0x002a_3ad0,
+        params: &["unit", "vehicle", "string_id"],
+        ret: "void",
+        start: 0x002a_3af5,
+        code: &[0x85, 0xc0, 0x74, 0x1a, 0x8b, 0x48, 0x08, 0x8b, 0x10, 0x53, 0x8b, 0x58, 0x04, 0x51, 0x52, 0xe8, 0xd7, 0x72, 0xe7, 0xff],
     },
     Evaluator {
         evaluate: 0x002a_3f10,
@@ -588,6 +656,20 @@ pub const EVALUATORS: &[Evaluator] = &[
         code: &[0x51, 0xc7, 0x04, 0x24, 0x00, 0x00, 0x00, 0x00, 0xe8, 0xd3, 0xc5, 0xf7, 0xff],
     },
     Evaluator {
+        evaluate: 0x002a_9c10,
+        params: &[],
+        ret: "boolean",
+        start: 0x002a_9c10,
+        code: &[0x51, 0xc7, 0x04, 0x24, 0x00, 0x00, 0x00, 0x00, 0xe8, 0xc3, 0xc3, 0xf7, 0xff],
+    },
+    Evaluator {
+        evaluate: 0x002a_a480,
+        params: &["vehicle", "boolean"],
+        ret: "void",
+        start: 0x002a_a4a5,
+        code: &[0x85, 0xc0, 0x74, 0x13, 0x8a, 0x48, 0x04, 0x8b, 0x00, 0xe8, 0x1d, 0x6b, 0xe4, 0xff],
+    },
+    Evaluator {
         evaluate: 0x002a_a9f0,
         params: &["navpoint", "team", "cutscene_flag", "real"],
         ret: "void",
@@ -614,6 +696,20 @@ pub const EVALUATORS: &[Evaluator] = &[
         ret: "void",
         start: 0x002a_abe5,
         code: &[0x85, 0xc0, 0x74, 0x1a, 0x8b, 0x48, 0x04, 0x33, 0xd2, 0x66, 0x8b, 0x10, 0x51, 0x6a, 0x01, 0x52, 0xe8, 0x7d, 0x2c, 0xfa, 0xff],
+    },
+    Evaluator {
+        evaluate: 0x002a_ae40,
+        params: &["hud_message"],
+        ret: "void",
+        start: 0x002a_ae65,
+        code: &[0x85, 0xc0, 0x74, 0x14, 0x33, 0xc9, 0x66, 0x8b, 0x08, 0x51, 0xe8, 0xbd, 0x19, 0xfa, 0xff],
+    },
+    Evaluator {
+        evaluate: 0x002a_ae90,
+        params: &["hud_message"],
+        ret: "void",
+        start: 0x002a_aeb5,
+        code: &[0x85, 0xc0, 0x74, 0x14, 0x33, 0xc9, 0x66, 0x8b, 0x08, 0x51, 0xe8, 0xb4, 0x19, 0xfa, 0xff],
     },
     Evaluator {
         evaluate: 0x002a_b700,
@@ -824,6 +920,15 @@ fn object_set_velocity_2a1dd0(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> 
     Ok(VOID)
 }
 
+/// `0x2a2190` `object_beautify`(object, boolean) -> void: `0xbc100(byte a1; eax long a0)`.
+fn object_beautify(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x000b_c100, SoundThen::Void);
+    c.stack = vec![byte(a[1])];
+    c.eax = long(a[0]);
+    h.sound_call(c)?;
+    Ok(VOID)
+}
+
 /// `0x2a2380` `objects_predict`(object_list) -> void: `0x2a03d0(0x0; ecx long a0)`.
 fn objects_predict(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     let mut c = SoundCall::new(0x002a_03d0, SoundThen::Void);
@@ -851,11 +956,58 @@ fn object_set_region_state(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     Ok(VOID)
 }
 
+/// `0x2a2ce0` `recording_play`(unit, cutscene_recording) -> boolean: `0x1fb360(0x0; ecx word a1, eax long a0)`.
+fn recording_play(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x001f_b360, SoundThen::EaxMask { mask: 0xff });
+    c.stack = vec![0x0];
+    c.ecx = Some(word(a[1]));
+    c.eax = long(a[0]);
+    h.sound_call(c)?;
+    Ok(VOID)
+}
+
+/// `0x2a2d40` `recording_play_and_delete`(unit, cutscene_recording) -> boolean: `0x1fb360(0x8; ecx word a1, eax long a0)`.
+fn recording_play_and_delete(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x001f_b360, SoundThen::EaxMask { mask: 0xff });
+    c.stack = vec![0x8];
+    c.ecx = Some(word(a[1]));
+    c.eax = long(a[0]);
+    h.sound_call(c)?;
+    Ok(VOID)
+}
+
+/// `0x2a2da0` `recording_play_and_hover`(vehicle, cutscene_recording) -> boolean: `0x1fb360(0x10; ecx word a1, eax long a0)`.
+fn recording_play_and_hover(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x001f_b360, SoundThen::EaxMask { mask: 0xff });
+    c.stack = vec![0x10];
+    c.ecx = Some(word(a[1]));
+    c.eax = long(a[0]);
+    h.sound_call(c)?;
+    Ok(VOID)
+}
+
+/// `0x2a2e50` `recording_time`(unit) -> short: `0x1fb4c0(; eax long a0)`.
+fn recording_time(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x001f_b4c0, SoundThen::EaxMask { mask: 0xffff });
+    c.eax = long(a[0]);
+    h.sound_call(c)?;
+    Ok(VOID)
+}
+
 /// `0x2a2f00` `texture_camera_set_object_marker`(object, string_id, real) -> void: `0x25600(long a1, long a2; esi long a0)`.
 fn texture_camera_set_object_marker(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     let mut c = SoundCall::new(0x0002_5600, SoundThen::Void);
     c.stack = vec![long(a[1]), long(a[2])];
     c.esi = long(a[0]);
+    h.sound_call(c)?;
+    Ok(VOID)
+}
+
+/// `0x2a2fd0` `scenery_animation_start`(scenery, animation_graph, string_id) -> void: `0x10a660(long a0, long a2, 0x0, 0xffffffff, 0x1, 0x0; eax long a1)`.
+fn scenery_animation_start(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x0010_a660, SoundThen::Void);
+    c.stack = vec![long(a[0]), long(a[2]), 0x0, 0xffffffff, 0x1, 0x0];
+    c.eax = long(a[1]);
     h.sound_call(c)?;
     Ok(VOID)
 }
@@ -879,11 +1031,28 @@ fn unit_set_active_camo(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     Ok(VOID)
 }
 
+/// `0x2a32e0` `unit_close`(unit) -> void: `0x11a910(long a0)`.
+fn unit_close(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x0011_a910, SoundThen::Void);
+    c.stack = vec![long(a[0])];
+    h.sound_call(c)?;
+    Ok(VOID)
+}
+
 /// `0x2a34d0` `unit_stop_custom_animation`(unit) -> void: `0x11b710(0x7000101; eax long a0)`.
 fn unit_stop_custom_animation(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     let mut c = SoundCall::new(0x0011_b710, SoundThen::Void);
     c.stack = vec![0x7000101];
     c.eax = long(a[0]);
+    h.sound_call(c)?;
+    Ok(VOID)
+}
+
+/// `0x2a3ad0` `unit_enter_vehicle`(unit, vehicle, string_id) -> void: `0x11ade0(long a0, long a2; ebx long a1)`.
+fn unit_enter_vehicle(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x0011_ade0, SoundThen::Void);
+    c.stack = vec![long(a[0]), long(a[2])];
+    c.ebx = long(a[1]);
     h.sound_call(c)?;
     Ok(VOID)
 }
@@ -1304,6 +1473,22 @@ fn game_safe_to_save(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
     Ok(VOID)
 }
 
+/// `0x2a9c10` `game_all_quiet`() -> boolean: `0x225fe0()`.
+fn game_all_quiet(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
+    let c = SoundCall::new(0x0022_5fe0, SoundThen::EaxMask { mask: 0xff });
+    h.sound_call(c)?;
+    Ok(VOID)
+}
+
+/// `0x2aa480` `vehicle_hover`(vehicle, boolean) -> void: `0xf0fd0(; ecx byte a1, eax long a0)`.
+fn vehicle_hover(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x000f_0fd0, SoundThen::Void);
+    c.ecx = Some(byte(a[1]));
+    c.eax = long(a[0]);
+    h.sound_call(c)?;
+    Ok(VOID)
+}
+
 /// `0x2aa9f0` `activate_team_nav_point_flag`(navpoint, team, cutscene_flag, real) -> void: `0x24d7ac(word a0, word a1, 0x0, sword a2, long a3)`.
 fn activate_team_nav_point_flag(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     let mut c = SoundCall::new(0x0024_d7ac, SoundThen::Void);
@@ -1332,6 +1517,22 @@ fn deactivate_team_nav_point_flag(h: &mut dyn Host, a: &[Cell]) -> HostResult<Ce
 fn deactivate_team_nav_point_object(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     let mut c = SoundCall::new(0x0024_d877, SoundThen::Void);
     c.stack = vec![word(a[0]), 0x1, long(a[1])];
+    h.sound_call(c)?;
+    Ok(VOID)
+}
+
+/// `0x2aae40` `hud_set_help_text`(hud_message) -> void: `0x24c831(word a0)`.
+fn hud_set_help_text(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x0024_c831, SoundThen::Void);
+    c.stack = vec![word(a[0])];
+    h.sound_call(c)?;
+    Ok(VOID)
+}
+
+/// `0x2aae90` `hud_set_objective_text`(hud_message) -> void: `0x24c878(word a0)`.
+fn hud_set_objective_text(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x0024_c878, SoundThen::Void);
+    c.stack = vec![word(a[0])];
     h.sound_call(c)?;
     Ok(VOID)
 }

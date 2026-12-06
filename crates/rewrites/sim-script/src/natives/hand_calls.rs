@@ -22,6 +22,7 @@
 //! | `0x2a2f80` | `render_lights_enable_cinematic_shadow` | `0x30e30(a3; bl a0, esi a1, edi a2)` |
 //! | `0x2a3320`, `0x2a3390` | `unit_kill`, `unit_kill_silent` | unless none: body byte `+0x10a` bit `0x20` (`0x40`), then `0xb7360(; eax a0)` |
 //! | `0x2a3450` | `unit_get_custom_animation_time` | `0x11b6b0(; eax a0)`, answers `max(fistp(xmm0 * [0x45dcfc]) - 2, 0)` as a short |
+//! | `0x2a3740` | `unit_custom_animation_at_frame` | `0x11b4a0(a1, a4 word; edx a0, ecx a2, eax a1 with a3's byte in al)`, answers `al` |
 //! | `0x2a3f60` | `unit_set_maximum_vitality` | unless none or the body byte `+0x10a` bit 2: `0xd5c90(; ecx a0, ebx &a2, edi &a1)` over two locals |
 //! | `0x2a5080` | `ai_place_in_vehicle` | `0x2735c0(; eax a1, ebx a0)` |
 //! | `0x2a54a0` | `ai_migrate` | unless `a1 & 0xc0000000`: `0x274140(a1 short; eax a0, ecx a1 short)` |
@@ -68,6 +69,7 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_3320, "unit_kill", unit_kill),
     Spec::new(0x002a_3390, "unit_kill_silent", unit_kill_silent),
     Spec::new(0x002a_3450, "unit_get_custom_animation_time", animation_time),
+    Spec::new(0x002a_3740, "unit_custom_animation_at_frame", animation_at_frame),
     Spec::new(0x002a_3f60, "unit_set_maximum_vitality", set_maximum_vitality),
     Spec::new(0x002a_5080, "ai_place_in_vehicle", place_in_vehicle),
     Spec::new(0x002a_54a0, "ai_migrate", ai_migrate),
@@ -162,6 +164,20 @@ fn unit_kill_silent(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
 fn animation_time(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     let mut c = SoundCall::new(0x0011_b6b0, SoundThen::AnimationFrames);
     c.eax = a[0].0;
+    run(h, c)
+}
+
+/// `0x2a3740`: `mov eax,[edx+4]; xor ecx,ecx; mov cx,[edx+0x10]; push ecx;
+/// mov ecx,[edx+8]; push eax; mov al,[edx+0xc]; mov edx,[edx]`. The graph is
+/// the first stack word and, with the boolean's byte over its `al`, `eax`;
+/// the frame word is the second. The leaf starts the animation (`0x11b520`)
+/// and on success sets its frame (`0x1c6560`); the evaluator stores its `al`
+/// over a zeroed slot.
+fn animation_at_frame(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x0011_b4a0, SoundThen::EaxMask { mask: 0xff });
+    c.eax = (a[1].0 & !0xff) | (a[3].0 & 0xff);
+    (c.ecx, c.edx) = (Some(a[2].0), a[0].0);
+    c.stack = vec![a[1].0, a[4].0 & 0xffff];
     run(h, c)
 }
 
@@ -324,6 +340,7 @@ fn sound_environment(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
 pub const GUEST_CALLS: &[u32] = &[
     0x0029_fc00,
     0x0011_b6b0,
+    0x0011_b4a0,
     0x0027_5d10,
     0x0027_6160,
     0x0027_61d0,

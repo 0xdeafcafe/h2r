@@ -80,6 +80,16 @@ fn the_custom_animation_time_answers_frames_from_the_leafs_seconds() {
 }
 
 #[test]
+fn the_animation_at_a_frame_puts_the_boolean_over_the_graphs_low_byte() {
+    // (unit, graph, name, boolean, frame)
+    let c = one(0x002a_3740, &[0xe000_0001, 0x1234_5678, 0x0400_0010, 0x0101, 0x7_0020]);
+    assert_eq!((c.entry, c.edx, c.ecx), (0x11b4a0, 0xe000_0001, Some(0x0400_0010)));
+    assert_eq!(c.eax, 0x1234_5601, "mov al over the graph in eax");
+    assert_eq!(c.stack, [0x1234_5678, 0x20], "the graph, then the frame word");
+    assert_eq!(c.then, SoundThen::EaxMask { mask: 0xff });
+}
+
+#[test]
 fn maximum_vitality_hands_the_leaf_two_locals_unless_the_unit_is_flagged() {
     let mut m = Mock::default();
     call(&mut m, 0x002a_3f60, &[NONE, 1, 2]);
