@@ -118,6 +118,9 @@ pub fn register(api: &mut Api) {
     // The Shader tab (rich editors S1): a shad's slots read and written
     // through tag.set, and the material drawn alone (app::shader).
     api.register(Box::new(super::shader::Shader::default()));
+    // The visual bible reference cards: list, read, check and capture
+    // (docs/apps/studio/visual-bible.md).
+    api.register(Box::new(super::reference::Reference::default()));
     api.register(Box::new(super::nav::Navigation));
     // The Navigation layers' data: the game's pathfinding, the bots' mesh
     // and spots, and a pick.

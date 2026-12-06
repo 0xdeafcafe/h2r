@@ -7312,6 +7312,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "reference-kit"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "regalloc2"
 version = "0.15.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9115,6 +9124,7 @@ dependencies = [
  "png",
  "pollster",
  "portable-pty",
+ "reference-kit",
  "rfd",
  "rules",
  "scenario-edit",

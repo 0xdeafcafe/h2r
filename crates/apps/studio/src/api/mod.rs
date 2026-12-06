@@ -37,6 +37,7 @@ mod blockout_doc;
 mod blockout_edit;
 pub(crate) mod checks;
 mod problems;
+mod reference;
 mod projects;
 mod review;
 mod chat;
@@ -1147,8 +1148,8 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::VIEW_SNAPSHOT,
         "Render the open map from a camera (default: the viewport's) offscreen to a PNG (default: the cache directory's studio/view/; never into a Git checkout)",
-        r#"{"out?":"string","size?":"[w,h] (default [960,540])","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]"}}"#,
-        r#"{"path":"string","width":"integer","height":"integer"}"#,
+        r#"{"out?":"string","size?":"[w,h] (default [960,540])","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]"},"projection?":"perspective|ortho (ortho: a measuring picture of the level alone, no labels or players)","axis?":"+x|-x|+y|-y|top (ortho: the direction the camera looks along, default top; top has image up toward +y)","span?":"number (ortho, required: world units across the picture's width)","clip?":{"near?":"number (ortho: world units kept in front of the target plane, default the span)","far?":"number (behind it, default the span)"},"scale_bar?":"boolean|number (ortho: draw a bar bottom left, true for a round length under a quarter of the span, or its length in world units)"}"#,
+        r#"{"path":"string","width":"integer","height":"integer","camera":"object (as resolved)","renderer":"string (the renderer revision)","sha256":"string (of the PNG)","projection?":"ortho","units_per_pixel?":"number (ortho: span over width)","scale_bar?":"{length, pixels}"}"#,
         r#"{"out":"$OUT/view.png","size":[64,48]}"#,
     ),
     def(

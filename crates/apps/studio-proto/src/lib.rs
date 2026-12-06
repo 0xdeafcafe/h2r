@@ -608,6 +608,12 @@ pub mod method {
     pub const REVIEW_RESOLVE: &str = "review.resolve";
     pub const REVIEW_WAIT: &str = "review.wait";
 
+    // The visual bible's reference cards (docs/apps/studio/visual-bible.md; api/reference.rs).
+    pub const REFERENCE_LIST: &str = "reference.list";
+    pub const REFERENCE_READ: &str = "reference.read";
+    pub const REFERENCE_CHECK: &str = "reference.check";
+    pub const REFERENCE_CAPTURE: &str = "reference.capture";
+
     // The Scripts tool (docs/apps/studio/rich-editors.md, "Scripts").
     // The Recordings tool (docs/apps/studio/rich-editors.md, "Recordings").
     pub const RECORDING_LIST: &str = "recording.list";
