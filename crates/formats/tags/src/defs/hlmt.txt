@@ -4,7 +4,12 @@
 # crates/tools/h1objects/src/convert.rs (`h2` consts) / docs/tools/h1/objects/objects.md.
 # No community tag definition was used.
 
-group hlmt 0xfc align 4
+# hlmt 0xfc..0x13c is an engine extension: the damage information of a model
+# converted from Halo 3 (new_damage_info, hlmt +0x88), written by h3convert
+# and read by sim_h3 for a hlmt in Halo 3's format. Halo 2's block_60 is
+# not written: its fields are unnamed, so none is known to mean the same.
+# A Halo 2 hlmt ends at 0xfc (docs/rewrites/h3-bipeds.md, "Shields and damage").
+group hlmt 0x13c align 4 retail=0xfc
   0x0 tagref render_model groups=mode -- V (layouts.rs:880; objects.md:157); the converter writes it (convert.rs:312,774)
   0x8 tagref collision_model groups=coll -- E 0x000b7b40: object_new sets an object flag when +0xc is not null (layouts.rs:882-888; objects.md:158)
   0x10 u32 animation_group -- D: group half of the animation reference; the converter writes a tag reference at +0x10 (convert.rs:314,776)
@@ -184,3 +189,24 @@ group hlmt 0xfc align 4
   0xe8 pad 0x8
   0xf0 tagref shad_ref_f0 groups=shad -- V: shad tags (layouts.rs:950)
   0xf8 string string_f8
+  0xfc u32 extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the area below is present; a retail hlmt ends at 0xfc
+  0x100 flags32 h3_damage_flags bits=takes_shield_damage_for_children|takes_body_damage_for_children|always_shields_friendly_damage|passes_area_damage_to_children|parent_never_takes_body_damage_for_us|only_damaged_by_explosives|parent_never_takes_shield_damage_for_us|cannot_die_from_damage|passes_attached_damage_to_riders|shield_depletion_is_permanent|shield_depletion_force_hard_ping|ai_do_not_damage_without_player|health_regrows_while_dead|shield_recharge_plays_only_when_empty|ignore_force_minimum_transfer beside=physics_model -- D engine extension: Halo 3 new_damage_info +0x0
+  0x104 f32 h3_maximum_vitality beside=physics_model -- D engine extension: Halo 3 new_damage_info +0x28
+  0x108 f32 h3_minimum_stun_damage beside=physics_model -- D engine extension: Halo 3 new_damage_info +0x2c
+  0x10c f32 h3_stun_time beside=physics_model -- D engine extension: Halo 3 new_damage_info +0x30
+  0x110 f32 h3_recharge_time beside=physics_model -- D engine extension: Halo 3 new_damage_info +0x34
+  0x114 f32 h3_recharge_fraction beside=physics_model -- D engine extension: Halo 3 new_damage_info +0x38
+  0x118 f32 h3_maximum_shield_vitality beside=physics_model -- D engine extension: Halo 3 new_damage_info +0x7c
+  0x11c f32 h3_shield_minimum_stun_damage beside=physics_model -- D engine extension: Halo 3 new_damage_info +0x84
+  0x120 f32 h3_shield_stun_time beside=physics_model -- D engine extension: Halo 3 new_damage_info +0x88
+  0x124 f32 h3_shield_recharge_time beside=physics_model -- D engine extension: Halo 3 new_damage_info +0x8c
+  0x128 f32 h3_shield_damaged_threshold beside=physics_model -- D engine extension: Halo 3 new_damage_info +0x90
+  0x12c f32 h3_shield_recharge_velocity beside=physics_model -- D engine extension: Halo 3 new_damage_info +0xe0 (runtime in the tag)
+  0x130 f32 h3_health_recharge_velocity beside=physics_model -- D engine extension: Halo 3 new_damage_info +0xe4 (runtime in the tag)
+  0x134 block h3_damage_sections 0x18 align 4 beside=physics_model -- D engine extension: Halo 3 new_damage_info damage_sections (+0xc4, 0x44 each), the fields the biped step reads
+    0x0 string name -- D Halo 3 damage_sections +0x0
+    0x4 flags32 flags -- D Halo 3 damage_sections +0x4
+    0x8 f32 vitality_percentage -- D Halo 3 damage_sections +0x8
+    0xc f32 stun_time -- D Halo 3 damage_sections stun_time
+    0x10 f32 recharge_time -- D Halo 3 damage_sections recharge_time
+    0x14 f32 runtime_recharge_velocity -- D Halo 3 damage_sections runtime_recharge_velocity
