@@ -48,7 +48,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 22;
+pub const CONVERTER: u32 = 23;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
@@ -130,6 +130,9 @@ pub struct MapReport {
     pub sounds: SoundStep,
     /// The structure BSP tags put (each BSP is an `sbsp` and an `ltmp`).
     pub bsps: Counts,
+    /// The streams each structure's render meshes name that the conversion
+    /// leaves out (`structure::Converted::left_out`): named losses.
+    pub structure_losses: Vec<String>,
     /// Each structure BSP's lightmap bundle and texture pack written
     /// (`lightmaps`).
     pub lightmaps: Vec<String>,
@@ -373,6 +376,9 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         say(format!("  {}", report.hud.line()));
         for l in &report.hud.losses {
             say(format!("  hud {l}"));
+        }
+        for line in &report.structure_losses {
+            say(format!("  {line}"));
         }
         for line in &report.lightmaps {
             say(format!("  {line}"));
@@ -627,6 +633,9 @@ fn structures<R: std::io::Read + std::io::Seek>(
         }
         for why in &c.acoustics.lost {
             report.sounds.notes.push(format!("{key}: {why}"));
+        }
+        for (why, pieces) in &c.left_out {
+            report.structure_losses.push(format!("{key}: {why} ({pieces} piece(s))"));
         }
         materials.extend(h3_store_level::material_keys(&c));
         refs.push(put.then(|| h3_store_level::bsp_ref(&c)));
