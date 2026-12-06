@@ -10,8 +10,8 @@ pub use game_core::*;
 pub use game_vr::*;
 // The Superbounce and Pogo Stick modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_superbounce::*`.
 pub use game_superbounce::*;
-// The Halo 1 modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_h1::*`.
-pub use game_h1::*;
+// The Halo 1 modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use h1_runtime::*`.
+pub use h1_runtime::*;
 // The rules runtime, the Firefight host and the actors' net modules answer to `game::x` too.
 #[cfg(feature = "rules")]
 pub use game_rules::*;

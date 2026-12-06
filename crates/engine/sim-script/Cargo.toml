@@ -7,7 +7,7 @@ description = "HaloScript threads and natives on the world's pools: the hs VM's 
 
 [package.metadata.h2]
 status = "in progress"
-doc = ["formats/hs/hs_vm.md", "rewrites/sim-world/sim-world.md", "rewrites/sim-rewrite.md"]
+doc = ["formats/hs/hs_vm.md", "engine/sim-world/sim-world.md", "engine/sim-rewrite.md"]
 
 [dependencies]
 # The VM, its engine trait and its state codec.

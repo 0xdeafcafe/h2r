@@ -13,7 +13,7 @@ Reads the call tree of one thread (default `guest`) and prints:
 - the guest memory lock's acquisitions (`Memory::lock`) by direct
   caller, split into those that found it held (`LockContention::contended`)
   and those that did not;
-- the samples under any Halo 1 hook (`game_h1`, `h1_runtime`).
+- the samples under any Halo 1 hook (`h1_runtime`).
 
 The note docs/hooking/hooks/notes/2026-12-05-hook-entry-cost.md reads its
 tables from this script.
@@ -30,9 +30,9 @@ BUCKETS = [
     ('hooks entry and chain', r'5hooks5entry|5hooks7install|RtMem|guest_layout5entry.*Cx3new|guest_layout5entry4poll|5hooks4tick|implement_tick|5hooks7arg_u32|arg_u32'),
     ('cold access from C', r'h2_access_cold|h2abi_v1|7runtime3ffi4read|7runtime3ffi5write'),
     ('write watch', r'5watch'),
-    ('Halo 1 hook body', r'game_h1|h1_runtime'),
+    ('Halo 1 hook body', r'h1_runtime'),
 ]
-H1 = re.compile(r'game_h1|h1_runtime')
+H1 = re.compile(r'h1_runtime')
 NODE = re.compile(r'^([\s+!:|]*?)(\d+) (.*?)  \(in ([^)]*)\)')
 
 

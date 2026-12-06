@@ -12,8 +12,6 @@ game-core = { path = "../game-core", default-features = false }
 game-vr = { path = "../game-vr", default-features = false }
 # The Superbounce and Pogo Stick modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_superbounce::*`.
 game-superbounce = { path = "../game-superbounce", default-features = false }
-# The Halo 1 modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_h1::*`.
-game-h1 = { path = "../game-h1", default-features = false }
 # The rules runtime, the Firefight host and the actors' net modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_rules::*`.
 game-rules = { path = "../game-rules", default-features = false, optional = true }
 # The Forge's modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_forge::*`.
@@ -40,7 +38,8 @@ guest-layout = { path = "../../hooking/guest-layout" }
 actor-net = { path = "../../live/actor-net" }
 # Build and load (docs/dev/crate-structure.md, S4).
 recomp = { path = "../../runtime/recomp" }
-h1-runtime = { path = "../../games/h1-runtime" }
+# The Halo 1 modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use h1_runtime::*`.
+h1-runtime = { path = "../../games/h1-runtime", default-features = false }
 # The native renderer's and the native simulation's guest halves
 # (docs/dev/crate-structure.md, S3).
 render-bridge = { path = "../../engine/render-bridge", default-features = false }
@@ -75,9 +74,6 @@ sim-objects.workspace = true
 theater-state.workspace = true
 coop = { path = "../../live/coop" }
 map.workspace = true
-# What the Halo 1 converters write and the Halo 1 hooks read (h1_*.rs);
-# no converter crate.
-h1-contract.workspace = true
 # Our settings (setting_defs, the ui model).
 settings = { path = "../../formats/settings" }
 hooks = { path = "../../hooking/hooks", default-features = false }
@@ -151,8 +147,8 @@ perf = { path = "../../tools/perf", optional = true }
 # Invented UI map templates for the package parity tests.
 ui-fixture = ["game-core/ui-fixture"]
 default = ["gpu", "movie-playback", "local-io", "test-maps", "rules"]
-desktop-runtime = ["game-core/desktop-runtime", "game-superbounce/desktop-runtime", "game-h1/desktop-runtime", "game-vr/desktop-runtime", "render-bridge/native-render", "recomp/desktop-runtime", "game-rules?/desktop-runtime", "game-forge/desktop-runtime", "game-theater/desktop-runtime", "game-render/desktop-runtime"]
-gpu = ["game-core/gpu", "game-superbounce/gpu", "game-h1/gpu", "game-vr/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:native-render", "dep:hot-render", "head-eyes", "game-rules?/gpu", "game-forge/gpu", "game-theater/gpu", "game-render/gpu"]
+desktop-runtime = ["game-core/desktop-runtime", "game-superbounce/desktop-runtime", "h1-runtime/desktop-runtime", "game-vr/desktop-runtime", "render-bridge/native-render", "recomp/desktop-runtime", "game-rules?/desktop-runtime", "game-forge/desktop-runtime", "game-theater/desktop-runtime", "game-render/desktop-runtime"]
+gpu = ["game-core/gpu", "game-superbounce/gpu", "h1-runtime/gpu", "game-vr/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:native-render", "dep:hot-render", "head-eyes", "game-rules?/gpu", "game-forge/gpu", "game-theater/gpu", "game-render/gpu"]
 # The disc's movies played (movies_glue.rs, docs/platform/bink-hle/bink-hle.md): the
 # Bink HLE's player and its .bik decoder, which build for wasm32 too. The
 # decoder is GPL-3.0-or-later (crates/platform/bink-hle/Cargo.toml).

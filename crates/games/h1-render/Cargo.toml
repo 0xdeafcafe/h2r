@@ -7,7 +7,7 @@ license.workspace = true
 
 [package.metadata.h2]
 status = "in progress"
-doc = ["rewrites/native-render/h1-live-reflections.md"]
+doc = ["engine/native-render/h1-live-reflections.md"]
 
 [dependencies]
 # The live-cube seam (game_render::live_cubes).

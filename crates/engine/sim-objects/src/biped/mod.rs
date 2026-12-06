@@ -256,14 +256,6 @@ pub trait BipedHost {
     /// (the update's three-word record); `al`.
     async fn unit_animation(&mut self, object: u32, request: u32) -> bool;
 
-    /// The Halo 1 biped step (`h1_sim::biped::step`, Halo 1's `0x4c980`)
-    /// for a biped whose definition names the `h1mv` entry `entry`. A host
-    /// with no `H1` store answers [`crate::h1::NO_STORE`].
-    fn h1_step(&mut self, object: u32, entry: u32) -> crate::h1::Step {
-        let _ = (object, entry);
-        crate::h1::Step::Unported(crate::h1::NO_STORE)
-    }
-
     /// The movement steps games registered ([`crate::steps`]); the
     /// process's registry unless a host holds its own.
     fn movement_steps(&self) -> std::sync::Arc<crate::steps::MovementSteps> {
@@ -356,8 +348,6 @@ pub(crate) mod fake {
         pub(crate) frames: u32,
         /// What `normalize` answers (a float's bits).
         pub(crate) length: u32,
-        /// What `h1_step` answers; `None` is the trait's default.
-        pub(crate) h1: Option<crate::h1::Step>,
         /// What the registered fake step answers; `None` registers no step.
         pub(crate) registered: Option<crate::steps::Step>,
         /// The fake step's calls, shared with the registry's copies.
@@ -613,10 +603,6 @@ pub(crate) mod fake {
         async fn unit_animation(&mut self, object: u32, _: u32) -> bool {
             self.log.push(format!("unit_animation({object:#x})"));
             false
-        }
-        fn h1_step(&mut self, object: u32, entry: u32) -> crate::h1::Step {
-            self.log.push(format!("h1_step({object:#x}, {entry:#x})"));
-            self.h1.unwrap_or(crate::h1::Step::Unported(crate::h1::NO_STORE))
         }
         fn movement_steps(&self) -> std::sync::Arc<crate::steps::MovementSteps> {
             let mut steps = crate::steps::MovementSteps::default();

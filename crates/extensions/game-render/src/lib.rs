@@ -1,7 +1,7 @@
 //! The render side of our additions to the game: the glue that hands the guest's frame to
 //! the native renderer, the HUD and overlay draws, the loading screen, relighting, the
 //! VR grip and tuning packages, the sky clouds package and the debug views. It sits above
-//! `game-core` and below `game`, which re-exports it, and below `game-h1`.
+//! `game-core` and below `game`, which re-exports it, and below `h1-runtime`.
 //!
 //! The core's modules answer to `crate::x` here through a private glob, so a render
 //! module names them as it did inside `game`.
@@ -18,7 +18,7 @@ pub mod debug_views;
 pub mod render_scratch;
 // The flare state held by the render between frames (docs/engine/sim-bridge/sim-render-split.md, slice 6).
 pub mod flare_store;
-pub mod h1_cinematics;
+pub mod cinematic_pass;
 #[cfg(feature = "gpu")]
 pub mod hud_native;
 #[cfg(feature = "gpu")]

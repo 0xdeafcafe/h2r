@@ -143,7 +143,7 @@ The script loads a squad, flies the path in a stated time, hears
 | Way | Why not first |
 |---|---|
 | An AI pilot | engine flight needs airborne firing positions and a pathing kit a multiplayer map lacks; the result differs per run of the AI |
-| A recorded path (`recording_play`) | the recording player (`0x1fb630`) applies unit control streams through `UNIT_APPLY_CONTROL` (`0xc6de0`, **Code**, `crates/extensions/game-h1/src/h1_recordings.rs`); the streams are scenario data a multiplayer map does not hold, and authoring one needs a recorder |
+| A recorded path (`recording_play`) | the recording player (`0x1fb630`) applies unit control streams through `UNIT_APPLY_CONTROL` (`0xc6de0`, **Code**, `crates/games/h1-runtime/src/h1_recordings.rs`); the streams are scenario data a multiplayer map does not hold, and authoring one needs a recorder |
 | A device machine with an animation | no tag of ours can be authored for it (no game data) |
 
 The Pelican and Phantom tags are not on a multiplayer map. They come

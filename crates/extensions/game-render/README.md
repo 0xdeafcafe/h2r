@@ -1,10 +1,10 @@
 # game-render
 
-The render side of our additions to the game: the glue that hands the guest's frame to the native renderer (`render_glue`, `scene_glue`, the `native_*_glue` modules), the HUD and overlay draws, the loading screen, relighting, the live instances' draws, the VR grip and tuning packages, the sky clouds package, the flare store, the Halo 1 cinematics and the debug views. It sits above `game-core` and below `game-h1` and the `game` façade, which re-exports it (docs/dev/crate-structure.md).
+The render side of our additions to the game: the glue that hands the guest's frame to the native renderer (`render_glue`, `scene_glue`, the `native_*_glue` modules), the HUD and overlay draws, the loading screen, relighting, the live instances' draws, the VR grip and tuning packages, the sky clouds package, the flare store, the cinematic screen pass and reflection tint seam (`cinematic_pass`) and the debug views. It sits above `game-core` and below `h1-runtime` and the `game` façade, which re-exports it (docs/dev/crate-structure.md).
 
 ## Where it sits
 
-`extensions`. Depends on `game-core` (every `crate::x` path of core's resolves through a private glob at the root) and on the platform and rewrite crates below it: `render-bridge`, `native-render`, `frame-scene`, `scene-extract`, `gfx`, `shaders`. It does not depend on `game` or another leaf. Used by `game-h1` (the script builtins call `h1_cinematics`) and `game`.
+`extensions`. Depends on `game-core` (every `crate::x` path of core's resolves through a private glob at the root) and on the platform and rewrite crates below it: `render-bridge`, `native-render`, `frame-scene`, `scene-extract`, `gfx`, `shaders`. It does not depend on `game` or another leaf. Used by `h1-runtime` (its cinematic effect fills `cinematic_pass`) and `game`.
 
 ## Layout
 

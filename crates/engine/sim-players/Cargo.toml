@@ -7,7 +7,7 @@ description = "The players pool, the players' globals and the first-person state
 
 [package.metadata.h2]
 status = "in progress"
-doc = ["rewrites/sim-world/sim-world.md", "retail/live-gamestate.md"]
+doc = ["engine/sim-world/sim-world.md", "retail/live-gamestate.md"]
 
 [dependencies]
 guest-layout = { path = "../../hooking/guest-layout" }

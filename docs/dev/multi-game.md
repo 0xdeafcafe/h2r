@@ -91,11 +91,11 @@ h3_render::register(&mut families);
 | Engine crate | Seam | Today's code that should sit behind it |
 |---|---|---|
 | `native-render` | `ShaderFamily`, `FrameStage` | `src/h1/`, `src/h3/`, `frame_graph/h3_exposure.rs` |
-| `sim-objects` | `MovementStep` and `MovementSteps` (`src/steps.rs`, built: `h3-sim` registers its step, keyed by the sandbox `MovementModel` word and claiming a definition by its format; a step reaches the host's world store, the object's `Motion` and its definition through `step(kind, object, &mut dyn StepHost)`), `DamageStep` and `DamageSteps` (`src/damage_steps.rs`, built the same way for a biped's hits and recharge), `VehicleBehaviour` | `src/h1.rs` (Halo 1 route), `vehicle_physics/h3_extension.rs` |
+| `sim-objects` | `MovementStep` and `MovementSteps` (`src/steps.rs`, built: `h3-sim` registers its step, keyed by the sandbox `MovementModel` word and claiming a definition by its format; a step reaches the host's world store, the object's `Motion` and its definition through `step(kind, object, &mut dyn StepHost)`), `DamageStep` and `DamageSteps` (`src/damage_steps.rs`, built the same way for a biped's hits and recharge), `VehicleBehaviour` and `VehicleBehaviours` (`src/vehicle_behaviour.rs`, built: `h3-sim` registers its `vehi` extension behaviours, claimed by the definition's format), and `h1-sim` registers the Halo 1 `MovementStep` (`h1_sim::seam`) | none |
 | `tags` | layouts owned by the game crate (`h1-tags`, `h3-tags`) | `h3_shader.rs`, `effects/h1_*.rs` |
 | `hs` | script slots and builtins | `h1_conversation.rs`, `h1_ai_slots/` |
 | `game-core` | settings rows | `h1_options.rs`, `h1_options_row.rs` |
-| `game-render` | cinematics and layer glue | `h1_cinematics/`, `native_layers_glue/h3.rs` |
+| `game-render` | `cinematic_pass` (`ReflectionTint`, `Request`, `install_draw`: built, `h1-runtime`'s `h1_cinematics` registers the tint and pushes the pass), layer glue | `native_layers_glue/h3.rs` |
 | `game-render` | `live_cubes::LiveCubeLevel`: which levels' objects read the live probe for their cubes (built; `h1-render` claims by the `ltmp` marker) | none |
 
 When a seam you need does not exist yet, add it to the engine crate in
@@ -109,10 +109,11 @@ where it is unless your change rewrites it anyway; the cleanup moves it.
 
 | Where | Breaks |
 |---|---|
-| `game-h1` in `extensions` (a leaf of the `game` split), `cmd-h1` in `apps` (uses `cli-common`) | rule 3 |
+| `cmd-h1` in `apps` (uses `cli-common`) | rule 3 |
+| `game-core/src/h1_options.rs` and `h1_options_row.rs`: the Sandbox rows and the Game Setup list primitives (`LOBBY_MAP`, `CHANGE_MAP`, `SetupRow`, `insert_row_ordered`) that the lobby, skulls and clankers modules and their tests share; a settings-row seam has to move the row statics, `page` and the Skulls page's `OptionRow` use together, and split the Halo 2 lobby list code out of `h1_options_row` first | rule 2 |
 | Every engine crate that depends on a `games` crate: one `[[exception]]` each in `scripts/crate-domains.toml`, whose `until` names this page | rule 1 |
-| `h1-contract/src/physics/h2_materials` | rule 4: the host's table inside a game crate |
-| `sim-objects/src/h1.rs` and the `Route::Halo1` arms (`movement.rs`, `biped/update.rs`, `vehicle.rs`), `sim-world` `kind::H1`, `MovementModel::Halo1` | rule 2: the Halo 1 route calls `h1-sim` directly, not through `MovementSteps`; the move is `h1-sim` registering a `MovementStep` |
+| `sim-objects` `MovementModel::{Halo1, Halo3}` (`src/movement.rs`) | rule 2: the sandbox's model words are an enum of two games; the move is a registered key (a string word the steps claim) |
+| `h1-sim` `Halo1Movement` | the step answers a named gap until a host holds the `H1` store and a `World` (slice 8); when it runs, the biped's registered route replaces only Halo 2's movement, where retail Halo 1's `0x4c980` replaced the whole update |
 | `formats/font/src/h1_weapons` | rule 2 |
 | `scenario-edit/src/native_view/h1_look.rs`, `studio`, `editor-core`, `cmd-live` | rule 2 |
 | The modules in the seam table above | rule 2 |
@@ -120,5 +121,5 @@ where it is unless your change rewrites it anyway; the cleanup moves it.
 
 ## Not verified
 
-- The seam traits above are a shape, not code, except `game_render::live_cubes` and the `sim-objects` seams (`MovementStep`, `DamageStep`).
+- The seam traits above are a shape, not code, except `game_render::live_cubes` and the `sim-objects` seams (`MovementStep`, `DamageStep`, `VehicleBehaviour`).
 - Whether `games` crates need a guest-free tier like `engine` has.

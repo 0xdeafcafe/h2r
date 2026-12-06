@@ -9,7 +9,7 @@ license.workspace = true
 workspace = true
 
 [package.metadata.h2]
-doc = ["rewrites/frame-scene/frame-scene.md"]
+doc = ["engine/frame-scene/frame-scene.md"]
 
 [dependencies]
 # The camera and the keys serialize into `render.scene` (camera.rs, keys.rs).

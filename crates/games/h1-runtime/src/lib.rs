@@ -1,7 +1,31 @@
-//! Hooks that only converted Halo 1 maps need (docs/games/h1/README.md):
-//! projectile velocity curves and the scope zoom. The rest of Halo 1 in
-//! the game (AI control, conversations, HUD text, script builtins,
-//! cinematics) is `game`'s `h1_*` modules.
+//! Halo 1 in the game, for converted Halo 1 maps (docs/games/h1/README.md):
+//! the command atoms, conversations, flags, glow, lightning, particle
+//! physics, recordings, squads, sound promotion, HUD text, the script
+//! builtins, the cinematic screen effect, projectile velocity curves and the
+//! scope zoom. It sits above `game-core` and `game-render` and below `game`,
+//! which registers it.
+//!
+//! The core's and the render crate's modules answer to `crate::x` here
+//! through private globs, so a Halo 1 module names them as it did inside
+//! `game`.
+#![recursion_limit = "256"]
+
+use game_core::*;
+use game_render::*;
 
 pub mod h1_projectiles;
 pub mod h1_scope_zoom;
+pub mod h1_recordings;
+pub mod h1_script_builtins;
+pub mod h1_conversation;
+pub mod h1_particle_physics;
+pub mod h1_flag;
+pub mod h1_glow;
+pub mod h1_lightning;
+pub mod h1_sound_promotion;
+pub mod h1_squad_storage;
+pub mod hs_runtime;
+pub mod h1_ai_control;
+pub mod h1_command_atoms;
+pub mod h1_hud_text;
+pub mod h1_cinematics;

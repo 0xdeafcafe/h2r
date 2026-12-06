@@ -154,7 +154,7 @@ struct ModelCoverage {
     all_parts: bool,
     ranges: HashMap<(u16, u8), PartRange>,
     /// Whether a material of the model is a Halo 1 model reflection
-    /// (`h1_cinematics::is_model_reflection`): the cinematic's tint
+    /// (`cinematic_pass::is_model_reflection`): the cinematic's tint
     /// draws it from a variant ([`Tinted`]).
     reflective: bool,
 }
@@ -493,7 +493,7 @@ impl Glue {
     /// authored.
     fn refresh_tint(&self, mem: &dyn GuestMemory, models: &Arc<Models>, generation: u64) {
         let mut tinted = models.tinted.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(tint) = crate::h1_cinematics::reflection_tint(mem) else {
+        let Some(tint) = crate::cinematic_pass::reflection_tint(mem) else {
             if tinted.built.take().is_some() {
                 let keys = std::mem::take(&mut tinted.keys);
                 drop(tinted);
@@ -1190,7 +1190,7 @@ fn plan_walk(
     let mut formats = None;
     let read_bytes = |at: u32, len: usize| mem.bytes(at, len).ok();
     let mut draws = Vec::with_capacity(run.len());
-    let tint = crate::h1_cinematics::reflection_tint(mem);
+    let tint = crate::cinematic_pass::reflection_tint(mem);
     // Hardware `c[20]` through the run: the bank's register 2, then
     // what each drawn pass that declares it leaves.
     let mut row20 = bank_row20(mem);
@@ -2539,7 +2539,7 @@ fn load_model(
 }
 
 /// [`load_model`] with the Halo 1 cinematic's model reflection tint
-/// (`h1_cinematics::reflection_tint`) put on the model's reflection
+/// (`cinematic_pass::reflection_tint`) put on the model's reflection
 /// shaders when `tint` is set: their materials resolve over the tinted
 /// colours and vectors (`ShaderLibrary::material_with`).
 fn load_model_tinted(
@@ -2559,7 +2559,7 @@ fn load_model_tinted(
     for (index, m) in geo.materials.iter().enumerate() {
         reflective |= o.lib.shader(m.shader.id).ok().is_some_and(|s| {
             s.compiled()
-                .is_ok_and(crate::h1_cinematics::is_model_reflection)
+                .is_ok_and(crate::cinematic_pass::is_model_reflection)
         });
         // A Halo 1 shader tag by its group alone: the family's look, drawn
         // by its object pass (`native_render::h1::objects`), never a
@@ -2584,7 +2584,7 @@ fn load_model_tinted(
             .lib
             .material_with(m.shader.id, None, |sp| {
                 if let Some(tint) = tint {
-                    crate::h1_cinematics::tint_model_reflection(sp, tint);
+                    crate::cinematic_pass::tint_model_reflection(sp, tint);
                 }
             })
             .map_err(|e| e.to_string())

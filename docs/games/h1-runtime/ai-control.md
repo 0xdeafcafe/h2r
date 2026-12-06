@@ -1,11 +1,11 @@
 # Halo 1 encounter script controls
 
 Status: Built. Static disc analysis and synthetic guest tests cover it; behaviour in a game run is not verified.
-Code: `crates/games/h1-campaign/src/scripts/aicontrol.rs` (bindings by opcode, signature and XBE address), `crates/games/h1-campaign/src/ai/control.rs` (orders and migration destinations), `crates/extensions/game-h1/src/h1_ai_control.rs` and `h1_ai_control/` (runtime), `crates/formats/hs/src/h1_ai_slots.rs` (slot claims). Tests: see "Tests".
+Code: `crates/games/h1-campaign/src/scripts/aicontrol.rs` (bindings by opcode, signature and XBE address), `crates/games/h1-campaign/src/ai/control.rs` (orders and migration destinations), `crates/games/h1-runtime/src/h1_ai_control.rs` and `h1_ai_control/` (runtime), `crates/formats/hs/src/h1_ai_slots.rs` (slot claims). Tests: see "Tests".
 Switch: none.
 
 ```text
- Halo 1 scenario + scripts              converter (h1-campaign)                   Halo 2 runtime (game-h1)
+ Halo 1 scenario + scripts              converter (h1-campaign)                   Halo 2 runtime (h1-runtime)
  ─────────────────────────              ──────────────────────                   ────────────────────────
  encounters, platoons, squads ───────►  ai::control: orders, destinations  ───►  squads, orders, seat map
  ai_* script calls ──────────────────►  scripts::aicontrol: opcode binds  ────►  Halo 2 interpreter evaluators
@@ -159,7 +159,7 @@ Conversations and command lists are in [ai.md](../h1/ai/ai.md).
 
 Run with `cargo xtask test -p <crate>`: `hs` (`h1_ai_slots`); `h1-campaign`
 (`tests/ai/convert.rs`, `actor_control`, `squad_roster`,
-`ai_control_characters`, the `scripts::aicontrol` tests); `game-h1`
+`ai_control_characters`, the `scripts::aicontrol` tests); `h1-runtime`
 (`h1_ai_control`, `h1_squad_storage`); `engine` (`campaign_squad_pool`,
 `points`).
 

@@ -312,14 +312,15 @@ result is overwritten before use) and is not run.
 A `vehi` in Halo 3's format, with the engine extension
 ([objects.md](../../formats/tags/objects.md), "Engine extension: vehi"),
 gets Halo 3 behaviours on top of its type's physics. `ground_path` calls
-`VehicleHost::h3_extension` after `f6bd0`. The default does nothing; the
+`VehicleHost::game_behaviour` after `f6bd0`. The default does nothing; the
 live host (`sim_bridge::sim_vehicle`) asks the definition's format of the
 loaded map's format table (`sim_tags::formats::of`, by the definition's
-datum), and only for a Halo 3 definition reads the extension
-(`h3_extension::Extension::read`). For one with a behaviour bit set it
-takes the root's linear and angular velocity (`ba1d0`), runs
-`sim_objects::vehicle_physics::h3_extension::step` and sets both through
-`b77d0`. A Halo 2 or Halo 1 vehicle, and a Halo 3 one with neither bit,
+datum) and the `VehicleBehaviour` registry (`sim_objects::vehicle_behaviour`)
+for a behaviour that claims it; `h3-sim` registers `Halo3Vehicle`, which
+claims a Halo 3 definition and reads the extension
+(`h3_sim::vehicle::Extension::read`). For one with a behaviour bit set the
+host takes the root's linear and angular velocity (`ba1d0`), runs
+`h3_sim::vehicle::step` and sets both through `b77d0`. A Halo 2 or Halo 1 vehicle, and a Halo 3 one with neither bit,
 has the retail update.
 
 | Bit | Type it runs on | Applied each tick | Ported and tested, not applied |

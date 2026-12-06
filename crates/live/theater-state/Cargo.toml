@@ -7,7 +7,7 @@ description = "Theater from recorded state: the state track's capture from sim-s
 
 [package.metadata.h2]
 status = "in progress"
-doc = ["live/theater-state/theater.md", "rewrites/frame-scene/frame-scene.md"]
+doc = ["live/theater-state/theater.md", "engine/frame-scene/frame-scene.md"]
 
 [dependencies]
 # The state track's frames and blocks, and the film file that holds them.

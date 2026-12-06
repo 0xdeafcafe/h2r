@@ -629,7 +629,7 @@ append the handle, stop when the output is full.
      The effect classifier at `0x00178d3b` uses the same record to
      distinguish air from liquid. A cluster with a valid material and
      high bit clear is wholly in that medium, so it has no boundary to
-     hit. [Particle medium classification](../../../crates/extensions/game-h1/src/h1_particle_physics.rs)
+     hit. [Particle medium classification](../../../crates/games/h1-runtime/src/h1_particle_physics.rs)
    - bit 2: entry E for the cluster;
    - bit 3: the object references of the cluster (`b8940`, `b89b0`): mark
      test and set in `[0x4de300]`, type mask, the reference flags against
