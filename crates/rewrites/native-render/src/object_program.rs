@@ -385,7 +385,8 @@ fn object_pass_with(
     shape: &mut StageShape<'_>,
 ) -> Result<ObjectPass, String> {
     let fresnel = crate::program::water_fresnel_mask();
-    let key = PassInputs { pass, imp, properties, microcode, provided, fetch, lightmap, blends, march, prt, fresnel };
+    let live_cubes = LIVE_CUBES.get();
+    let key = PassInputs { pass, imp, properties, microcode, provided, fetch, lightmap, blends, march, prt, fresnel, live_cubes };
     PASS_MEMO.get_or_compile(&key, || {
         compile_object_pass(pass, imp, properties, microcode, provided, fetch, lightmap, blends, march, prt, shape)
     })
@@ -410,6 +411,8 @@ struct PassInputs<'a> {
     /// The stages weighed as the water's mirror
     /// ([`crate::program::water_fresnel_scope`]).
     fresnel: u8,
+    /// A model whose cubes read the live probe ([`live_cubes_scope`]).
+    live_cubes: bool,
 }
 
 impl PassInputs<'_> {
@@ -418,7 +421,7 @@ impl PassInputs<'_> {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         (self.pass, self.imp.index, self.imp.vertex_shader, self.properties.len()).hash(&mut h);
         self.imp.pixel_shader.hash(&mut h);
-        (self.microcode, self.provided, self.fetch, self.lightmap, self.blends, self.march, self.prt, self.fresnel).hash(&mut h);
+        (self.microcode, self.provided, self.fetch, self.lightmap, self.blends, self.march, self.prt, self.fresnel, self.live_cubes).hash(&mut h);
         h.finish()
     }
 }
@@ -436,6 +439,7 @@ struct OwnedPassInputs {
     march: bool,
     prt: bool,
     fresnel: u8,
+    live_cubes: bool,
 }
 
 impl OwnedPassInputs {
@@ -448,6 +452,7 @@ impl OwnedPassInputs {
             && self.march == k.march
             && self.prt == k.prt
             && self.fresnel == k.fresnel
+            && self.live_cubes == k.live_cubes
             && self.microcode == k.microcode
             && self.properties == k.properties
             && self.imp == *k.imp
@@ -516,6 +521,7 @@ impl PassMemo {
                 march: key.march,
                 prt: key.prt,
                 fresnel: key.fresnel,
+                live_cubes: key.live_cubes,
             };
             bucket.push((owned, result.clone()));
         }
@@ -571,6 +577,41 @@ fn receives_sun(imp: &ResolvedImplementation, lightmap: bool, blends: bool) -> b
     vector || scalar
 }
 
+thread_local! {
+    /// The models this thread now compiles read the live probe for their
+    /// cubes ([`live_cubes_scope`]).
+    static LIVE_CUBES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Holds [`live_cubes_scope`]'s value until it is dropped.
+pub struct LiveCubesScope(bool);
+
+impl Drop for LiveCubesScope {
+    fn drop(&mut self) {
+        LIVE_CUBES.set(self.0);
+    }
+}
+
+/// Until the result is dropped, the object passes this thread compiles
+/// are a level's whose cubes read the live probe (`on`, the level a
+/// game claimed through `game_render::live_cubes`): a layer-3 pass's cube
+/// reflections on its own bitmaps read the view's live probe
+/// ([`crate::program::probe3_scope`], [`probe3_stages`];
+/// docs/rewrites/native-render/h1-live-reflections.md, "Stems").
+/// `object_program_gpu::lit_model` sets it from
+/// `EngineStages::live_cubes`.
+pub fn live_cubes_scope(on: bool) -> LiveCubesScope {
+    LiveCubesScope(LIVE_CUBES.replace(on))
+}
+
+/// The stages of a layer-3 pass's `look` whose cube fetch may read the
+/// live probe: those bound to a bitmap of the material's. An engine
+/// texture (the normalisation cube of a per-vertex implementation, the
+/// texture camera's picture) is never a reflection.
+pub fn probe3_stages(look: &crate::look::PassLook) -> u8 {
+    (0..4).filter(|&n| matches!(look.textures[n], crate::look::Stage::Bitmap { .. })).fold(0, |m, n| m | 1 << n)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn compile_object_pass(
     pass: map::TagId,
@@ -616,6 +657,11 @@ fn compile_object_pass(
         }
         return Err("a stage samples the lightmap, and the object's (the globals' default) is not uniform or does not load".into());
     }
+    // A live-cube model's layer-3 pass: its cube reflections on its own
+    // bitmaps read the view's live probe under the early rows
+    // (`frame_graph::reflections::plan_early`), else the cube.
+    let probe3 = if LIVE_CUBES.get() && !blends && !march { probe3_stages(&look) } else { 0 };
+    let _probe3 = crate::program::probe3_scope(probe3);
     let mut layered = [None; 4];
     for (n, (slot, stage)) in layered.iter_mut().zip(look.textures).enumerate() {
         if let crate::look::Stage::Bitmap { bitmap, image } = stage {
@@ -2634,6 +2680,50 @@ pub(crate) mod tests {
         assert_eq!(e, "stage 0: layered bitmap requires a stage palette");
     }
 
+    /// On a live-cube level (`live_cubes_scope`) a layer-3 pass's cube
+    /// reflection on its own bitmap reads the live probe with no march
+    /// (docs/rewrites/native-render/h1-live-reflections.md, slice 4); on
+    /// any other level the program is the text it always was, and the scope
+    /// leaves a layer pass alone (its rule is the marched layer's).
+    #[test]
+    fn a_live_cube_levels_layer3_cube_reads_the_probe_and_any_other_levels_is_unchanged() {
+        use shaders::psh::TextureDim;
+        let cube = map::TagId(0xe010_0010);
+        let (imp, code, tag) = (cube_reflection(cube), rigid_program(), map::TagId(0xe000_0001));
+        let fetch = [shaders::vsh::InputFetch::Float; 16];
+        let compile = |live: bool| {
+            let _scope = live_cubes_scope(live);
+            compile_object_pass(tag, &imp, &[], &code, WORLD, fetch, true, false, false, false, &mut |_, _| Ok::<_, String>(TextureDim::Cube)).unwrap()
+        };
+        let (other, live) = (compile(false), compile(true));
+        assert!(!other.program.wgsl.contains("xps_ssr"), "an unclaimed level's layer 3 is retail's");
+        assert_eq!((other.program.pixel_options.ssr, other.program.pixel_options.ssr_probe), (0, false));
+        assert_eq!((live.program.pixel_options.ssr, live.program.pixel_options.ssr_probe), (1, true));
+        assert!(live.program.wgsl.contains("t0 = xps_ssr_fetch_probe("), "{}", live.program.wgsl);
+        assert!(crate::frame_graph::reflections::marches(&live.program), "binds group 2");
+        assert!(!LIVE_CUBES.get(), "the scope ends");
+    }
+
+    /// Only a pass's own bitmaps may read the probe: an engine texture
+    /// (the normalisation cube a per-vertex implementation binds) is
+    /// never marked, nor an empty stage or the lightmap.
+    #[test]
+    fn the_normalisation_cube_is_never_marked() {
+        use crate::look::Stage;
+        let look = crate::look::PassLook {
+            pass: map::TagId(1),
+            implementation: 0,
+            vertex_shader: map::TagId(2),
+            textures: [Stage::Lightmap, Stage::Bitmap { bitmap: map::TagId(3), image: 0 }, Stage::Engine(1), Stage::Empty],
+            stage_states: Vec::new(),
+            pixel_shader: [0; tags::shader::PSDEF_SIZE],
+            vertex_constants: Vec::new(),
+            vertex_defaults: Vec::new(),
+            per_draw_inputs: false,
+        };
+        assert_eq!(probe3_stages(&look), 0b0010);
+    }
+
     #[test]
     fn equal_pass_inputs_compile_once_per_load() {
         let memo = PassMemo::new();
@@ -2642,7 +2732,7 @@ pub(crate) mod tests {
         let made = std::cell::Cell::new(0);
         let compile = |provided: u16| {
             let key = PassInputs {
-                pass: tag, imp: &imp, properties: &[], microcode: &code, provided, fetch, lightmap: true, blends: false, march: false, prt: false, fresnel: 0,
+                pass: tag, imp: &imp, properties: &[], microcode: &code, provided, fetch, lightmap: true, blends: false, march: false, prt: false, fresnel: 0, live_cubes: false,
             };
             memo.get_or_compile(&key, || {
                 made.set(made.get() + 1);
@@ -2663,7 +2753,7 @@ pub(crate) mod tests {
             let mut bad = lit();
             bad.vertex_shader = None;
             let microcode = [0u8; 4];
-            let k = PassInputs { pass: tag, imp: &bad, properties: &[], microcode: &microcode, provided: 0, fetch, march: false, prt: false, lightmap: true, blends: false, fresnel: 0 };
+            let k = PassInputs { pass: tag, imp: &bad, properties: &[], microcode: &microcode, provided: 0, fetch, march: false, prt: false, lightmap: true, blends: false, fresnel: 0, live_cubes: false };
             memo.get_or_compile(&k, || { *made += 1; Err("refused".into()) })
         };
         let mut n = 0;

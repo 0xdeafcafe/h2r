@@ -3430,6 +3430,15 @@ pub struct EngineStages {
     /// 18, target `0x12`, [`crate::object_program::CAMERA_TEXTURE`]) to layer
     /// 3's passes ([`LitObjects::draws_with_view`]).
     pub camera: bool,
+    /// The model is a world object of a level whose cubes read the live
+    /// probe (the app's game crates claim it, `game_render::live_cubes`): its layer-3
+    /// cube reflections on its own bitmaps read the view's live probe at
+    /// Reflections Planar and Full
+    /// ([`crate::object_program::live_cubes_scope`]). False for the first
+    /// person, which reads the probe by another rule
+    /// (docs/rewrites/native-render/h1-live-reflections.md, "First person
+    /// and the visor").
+    pub live_cubes: bool,
 }
 
 /// Sets the coordinate scale of the stages in `stages` (those sampling
@@ -3693,6 +3702,8 @@ pub fn lit_model(
     vertex: &mut VertexSource<'_>,
     image: &mut dyn StageSource,
 ) -> LitBuild {
+    // A Halo 1 level's models: layer 3's cube reflections read the probe.
+    let _live_cubes = crate::object_program::live_cubes_scope(engine.live_cubes);
     let mut out = LitBuild { implementations: u8::MAX, ..LitBuild::default() };
     // (section, declaration) -> buffer.
     let mut buffers: HashMap<(u16, Vec<Element>), usize> = HashMap::new();
@@ -4588,7 +4599,7 @@ mod tests {
         );
         assert!(without.taken.is_empty());
         assert!(without.refused[0].1.contains("samples the lightmap"), "{:?}", without.refused);
-        let engine = EngineStages { normalization: false, lightmap: Some(grey.clone()), texaccum: false, view: false, scene_copy: false, camera: false };
+        let engine = EngineStages { normalization: false, lightmap: Some(grey.clone()), texaccum: false, view: false, scene_copy: false, camera: false, live_cubes: false };
         let with = lit_model(&[section], &materials, &structure_formats(), &engine, &mut vertex, &mut image);
         assert_eq!(with.taken, vec![0], "{:?}", with.refused);
         let p = &with.input.parts[0];

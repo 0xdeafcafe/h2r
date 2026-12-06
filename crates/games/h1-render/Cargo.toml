@@ -1,0 +1,20 @@
+[package]
+name = "h1-render"
+description = "Halo 1's side of the engine's render seams: which converted levels' models read the live reflection probe (docs/rewrites/native-render/h1-live-reflections.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[package.metadata.h2]
+status = "in progress"
+doc = ["rewrites/native-render/h1-live-reflections.md"]
+
+[dependencies]
+# The live-cube seam (game_render::live_cubes).
+game-render = { path = "../../extensions/game-render", default-features = false }
+# The converter's lightmap marker (engine::render::object_lighting::light::halo1_level).
+engine = { path = "../../rewrites/engine" }
+guest-layout = { path = "../../hooking/guest-layout" }
+
+[lints]
+workspace = true

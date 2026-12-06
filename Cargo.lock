@@ -873,6 +873,7 @@ dependencies = [
  "gfx",
  "guest-layout",
  "h1-contract",
+ "h1-render",
  "h1-runtime",
  "hooks",
  "hot-render",
@@ -4166,6 +4167,15 @@ dependencies = [
  "h1map",
  "map",
  "xiso",
+]
+
+[[package]]
+name = "h1-render"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "game-render",
+ "guest-layout",
 ]
 
 [[package]]
