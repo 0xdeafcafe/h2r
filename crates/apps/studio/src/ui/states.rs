@@ -135,7 +135,7 @@ fn spinner(ui: &Ui) {
     let radius = size * 0.36;
     // Eight steps a second.
     let turn = (ui.time() * 8.0) as usize;
-    let draw = ui.get_window_draw_list();
+    let draw = theme::paint();
     for i in 0..SPOKES {
         let angle = i as f32 / SPOKES as f32 * std::f32::consts::TAU;
         let age = (turn + SPOKES - i) % SPOKES;
@@ -227,7 +227,7 @@ fn banner(
     });
     ui.unindent_by(BANNER_INDENT);
     let bottom = ui.item_rect_max()[1];
-    ui.get_window_draw_list()
+    theme::paint()
         .add_rect([x, y], [x + BANNER_RULE, bottom], colour)
         .rounding(1.0)
         .filled(true)

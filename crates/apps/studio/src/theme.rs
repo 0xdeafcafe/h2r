@@ -217,6 +217,8 @@ pub const POPUP: [f32; 4] = rgb(36, 38, 43);
 pub const RULE: [f32; 4] = rgb(44, 45, 51);
 /// A popup's border, a box's border, the scrollbar grab.
 pub const RULE_STRONG: [f32; 4] = rgb(62, 63, 70);
+/// A checkbox's or a switch's border under the pointer.
+pub const BOX_HOVER: [f32; 4] = rgba(255, 255, 255, 0.30);
 /// The 1 pt border of inputs and buttons.
 pub const CONTROL_BORDER: [f32; 4] = rgba(255, 255, 255, 0.07);
 pub const TEXT: [f32; 4] = rgb(236, 234, 229);
@@ -568,7 +570,7 @@ pub fn pill_labelled(ui: &Ui, colour: [f32; 4], label: &str) -> bool {
     let (clicked, hovered, held) = press_box(ui, label, [width, PILL_H]);
     let [x, y] = ui.item_rect_min();
     let tint = if held { 0.26 } else if hovered { 0.20 } else { 0.12 };
-    let dl = ui.get_window_draw_list();
+    let dl = paint();
     dl.add_rect([x, y], [x + width, y + PILL_H], ink(pill_fill(colour, tint)))
         .rounding(PILL_H * 0.5)
         .filled(true)
@@ -597,11 +599,9 @@ fn caption_width(ui: &Ui, text: &str) -> f32 {
 }
 
 /// Caption-font text on a draw list.
-fn caption_text(dl: &DrawListMut<'_>, at: [f32; 2], colour: [f32; 4], text: &str) {
-    match CAPTION_FONT.with(Cell::get) {
-        Some(font) => dl.add_text_with_font(font, CAPTION_SIZE, at, colour, text, 0.0, None),
-        None => dl.add_text(at, colour, text),
-    }
+fn caption_text(ui: &Ui, dl: &Paint, at: [f32; 2], colour: [f32; 4], text: &str) {
+    let _font = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
+    dl.add_text(at, colour, text);
 }
 
 /// A document's state chip: a rounded button with a coloured dot before
@@ -611,7 +611,7 @@ pub fn chip(ui: &Ui, colour: [f32; 4], text: &str, id: &str) -> bool {
     let (clicked, hovered, held) = press_box(ui, &format!("   {text}###{id}"), [width, BADGE_H]);
     let [x, y] = ui.item_rect_min();
     let tint = if held { 0.26 } else if hovered { 0.20 } else { 0.14 };
-    let dl = ui.get_window_draw_list();
+    let dl = paint();
     dl.add_rect([x, y], [x + width, y + BADGE_H], ink(pill_fill(colour, tint)))
         .rounding(BADGE_H * 0.5)
         .filled(true)
@@ -619,7 +619,7 @@ pub fn chip(ui: &Ui, colour: [f32; 4], text: &str, id: &str) -> bool {
     dl.add_circle([x + BADGE_PAD + 2.0, y + BADGE_H * 0.5], 2.5, ink(colour))
         .filled(true)
         .build();
-    caption_text(&dl, [x + BADGE_PAD + 10.0, y + (BADGE_H - CAPTION_SIZE) * 0.5], ink(colour), text);
+    caption_text(ui, &dl, [x + BADGE_PAD + 10.0, y + (BADGE_H - CAPTION_SIZE) * 0.5], ink(colour), text);
     clicked
 }
 
@@ -628,12 +628,12 @@ pub fn link_badge(ui: &Ui, tone: LinkTone, text: &str) {
     let colour = link_colour(tone);
     let [x, y] = ui.cursor_screen_pos();
     let size = [caption_width(ui, text) + 2.0 * BADGE_PAD, BADGE_H];
-    let dl = ui.get_window_draw_list();
+    let dl = paint();
     dl.add_rect([x, y], [x + size[0], y + size[1]], ink(pill_fill(colour, 0.14)))
         .rounding(BADGE_H * 0.5)
         .filled(true)
         .build();
-    caption_text(&dl, [x + BADGE_PAD, y + (BADGE_H - CAPTION_SIZE) * 0.5], ink(colour), text);
+    caption_text(ui, &dl, [x + BADGE_PAD, y + (BADGE_H - CAPTION_SIZE) * 0.5], ink(colour), text);
     drop(dl);
     ui.dummy(size);
 }
@@ -848,6 +848,147 @@ pub fn clipped_text(ui: &Ui, text: &str, color: [f32; 4], width: f32) {
     }
 }
 
+/// The current window's draw list, drawn on through raw calls. The
+/// primitives draw through this, never a second `DrawListMut`: a caller
+/// may hold the window's wrapper while it draws a control, and the crate
+/// panics on a second wrapper of one list.
+pub(crate) struct Paint(*mut dear_imgui_rs::sys::ImDrawList);
+
+/// The current window's [`Paint`]. Take it after any popup or child the
+/// helper begins, or before (a combo), so it is the window drawn in.
+pub(crate) fn paint() -> Paint {
+    // SAFETY: the current window's draw list on the UI thread's context,
+    // valid for the frame.
+    Paint(unsafe { dear_imgui_rs::sys::igGetWindowDrawList() })
+}
+
+fn v2(p: [f32; 2]) -> dear_imgui_rs::sys::ImVec2_c {
+    dear_imgui_rs::sys::ImVec2_c { x: p[0], y: p[1] }
+}
+
+fn u32_colour(c: [f32; 4]) -> u32 {
+    // SAFETY: a pure colour conversion.
+    unsafe { dear_imgui_rs::sys::igColorConvertFloat4ToU32(dear_imgui_rs::sys::ImVec4_c { x: c[0], y: c[1], z: c[2], w: c[3] }) }
+}
+
+/// A rectangle being built on a [`Paint`] (the shape of the crate's
+/// builder: `rounding`, `filled`, `build`).
+pub(crate) struct PaintRect<'a> {
+    on: &'a Paint,
+    a: [f32; 2],
+    b: [f32; 2],
+    colour: [f32; 4],
+    rounding: f32,
+    filled: bool,
+}
+
+impl PaintRect<'_> {
+    pub(crate) fn rounding(mut self, r: f32) -> Self {
+        self.rounding = r;
+        self
+    }
+    pub(crate) fn filled(mut self, f: bool) -> Self {
+        self.filled = f;
+        self
+    }
+    pub(crate) fn build(self) {
+        let col = u32_colour(self.colour);
+        // SAFETY: draws on the frame's live draw list.
+        unsafe {
+            if self.filled {
+                dear_imgui_rs::sys::ImDrawList_AddRectFilled(self.on.0, v2(self.a), v2(self.b), col, self.rounding, 0);
+            } else {
+                dear_imgui_rs::sys::ImDrawList_AddRect(self.on.0, v2(self.a), v2(self.b), col, self.rounding, 1.0, 0);
+            }
+        }
+    }
+}
+
+/// A line or polyline being built on a [`Paint`].
+pub(crate) struct PaintLine<'a> {
+    on: &'a Paint,
+    points: Vec<[f32; 2]>,
+    colour: [f32; 4],
+    thickness: f32,
+}
+
+impl PaintLine<'_> {
+    pub(crate) fn thickness(mut self, t: f32) -> Self {
+        self.thickness = t;
+        self
+    }
+    pub(crate) fn build(self) {
+        let pts: Vec<_> = self.points.iter().map(|&p| v2(p)).collect();
+        // SAFETY: draws on the frame's live draw list; `pts` outlives the call.
+        unsafe {
+            dear_imgui_rs::sys::ImDrawList_AddPolyline(self.on.0, pts.as_ptr(), pts.len() as i32, u32_colour(self.colour), self.thickness, 0);
+        }
+    }
+}
+
+/// A filled circle being built on a [`Paint`].
+pub(crate) struct PaintCircle<'a> {
+    on: &'a Paint,
+    centre: [f32; 2],
+    radius: f32,
+    colour: [f32; 4],
+}
+
+impl PaintCircle<'_> {
+    /// Always filled; the call keeps the crate builder's shape.
+    pub(crate) fn filled(self, _: bool) -> Self {
+        self
+    }
+    pub(crate) fn build(self) {
+        // SAFETY: draws on the frame's live draw list.
+        unsafe { dear_imgui_rs::sys::ImDrawList_AddCircleFilled(self.on.0, v2(self.centre), self.radius, u32_colour(self.colour), 0) };
+    }
+}
+
+impl Paint {
+    pub(crate) fn add_rect(&self, a: [f32; 2], b: [f32; 2], colour: [f32; 4]) -> PaintRect<'_> {
+        PaintRect { on: self, a, b, colour, rounding: 0.0, filled: false }
+    }
+    pub(crate) fn add_line(&self, a: [f32; 2], b: [f32; 2], colour: [f32; 4]) -> PaintLine<'_> {
+        PaintLine { on: self, points: vec![a, b], colour, thickness: 1.0 }
+    }
+    pub(crate) fn add_polyline(&self, points: Vec<[f32; 2]>, colour: [f32; 4]) -> PaintLine<'_> {
+        PaintLine { on: self, points, colour, thickness: 1.0 }
+    }
+    pub(crate) fn add_circle(&self, centre: [f32; 2], radius: f32, colour: [f32; 4]) -> PaintCircle<'_> {
+        PaintCircle { on: self, centre, radius, colour }
+    }
+    /// Text in the current font at its current size.
+    pub(crate) fn add_text(&self, at: [f32; 2], colour: [f32; 4], text: impl AsRef<str>) {
+        let text = text.as_ref();
+        let begin = text.as_ptr().cast::<std::os::raw::c_char>();
+        // SAFETY: draws on the frame's live draw list; the text is read
+        // between its begin and end pointers only, during the call.
+        unsafe {
+            dear_imgui_rs::sys::ImDrawList_AddText_Vec2(self.0, v2(at), u32_colour(colour), begin, begin.add(text.len()));
+        }
+    }
+}
+
+/// The points of a [`chevron`].
+fn chevron_points(centre: [f32; 2], dir: Chevron, size: f32) -> Vec<[f32; 2]> {
+    let (h, q) = (size * 0.5, size * 0.25);
+    let snap = |v: f32| (v * 2.0).round() * 0.5;
+    let c = [snap(centre[0]), snap(centre[1])];
+    let pts = match dir {
+        Chevron::Down => [(-h, -q), (0.0, q), (h, -q)],
+        Chevron::Up => [(-h, q), (0.0, -q), (h, q)],
+        Chevron::Right => [(-q, -h), (q, 0.0), (-q, h)],
+        Chevron::Left => [(q, -h), (-q, 0.0), (q, h)],
+    };
+    pts.iter().map(|&(dx, dy)| [c[0] + dx, c[1] + dy]).collect()
+}
+
+/// [`chevron`] on the window's [`Paint`].
+pub(crate) fn chevron_on(p: &Paint, centre: [f32; 2], dir: Chevron, size: f32, colour: [f32; 4]) {
+    p.add_polyline(chevron_points(centre, dir, size), ink(colour)).thickness(1.5).build();
+}
+
 // ---- Control primitives (docs/apps/studio/frame.md, "Surfaces and controls") ----
 //
 // The controls draw their own surfaces on the window's draw list over an
@@ -1010,7 +1151,7 @@ pub fn button(ui: &Ui, label: &str, kind: ButtonKind) -> bool {
         ButtonKind::Danger => (pick(clear, faded(ERROR, 0.14), faded(ERROR, 0.22)), None, ERROR),
     };
     let [x, y] = ui.item_rect_min();
-    let dl = ui.get_window_draw_list();
+    let dl = paint();
     dl.add_rect([x, y], [x + width, y + CONTROL_H], ink(fill)).rounding(5.0).filled(true).build();
     if let Some(border) = border {
         dl.add_rect([x + 0.5, y + 0.5], [x + width - 0.5, y + CONTROL_H - 0.5], ink(border))
@@ -1039,7 +1180,7 @@ pub fn icon_button(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool) -> bool 
     let colour = if on { ACCENT } else if hovered || held { TEXT } else { DIM };
     let [x, y] = ui.item_rect_min();
     let w = ui.calc_text_size(glyph)[0];
-    let dl = ui.get_window_draw_list();
+    let dl = paint();
     dl.add_rect([x, y], [x + CONTROL_H, y + CONTROL_H], ink(fill)).rounding(5.0).filled(true).build();
     dl.add_text([x + ((CONTROL_H - w) * 0.5).round(), text_top(ui, y, CONTROL_H)], ink(colour), glyph);
     drop(dl);
@@ -1066,7 +1207,7 @@ pub(crate) fn tool_label(ui: &Ui, label: &str, on: bool) -> bool {
     };
     let colour = if on { ACCENT } else if hovered || held { TEXT } else { DIM };
     let [x, y] = ui.item_rect_min();
-    let dl = ui.get_window_draw_list();
+    let dl = paint();
     dl.add_rect([x, y], [x + width, y + CONTROL_H], ink(fill)).rounding(5.0).filled(true).build();
     dl.add_text([x + 8.0, text_top(ui, y, CONTROL_H)], ink(colour), text);
     clicked
@@ -1081,7 +1222,7 @@ pub(crate) fn nav_tab(ui: &Ui, label: &str, selected: bool) -> bool {
     let width = tw + 16.0;
     let (clicked, hovered, held) = press_box(ui, label, [width, CONTROL_H]);
     let [x, y] = ui.item_rect_min();
-    let dl = ui.get_window_draw_list();
+    let dl = paint();
     if hovered || held {
         dl.add_rect([x, y], [x + width, y + CONTROL_H], ink(if held { PRESS } else { HOVER }))
             .rounding(4.0)
@@ -1110,12 +1251,12 @@ pub(crate) fn menu_button(ui: &Ui, label: &str, open: bool) -> bool {
     let width = if text.is_empty() { CONTROL_H } else { tw + 16.0 + MENU_MARK };
     let (clicked, hovered, held) = press_box(ui, label, [width, CONTROL_H]);
     let [x, y] = ui.item_rect_min();
-    let dl = ui.get_window_draw_list();
+    let dl = paint();
     let fill = if open || held { PRESS } else if hovered { HOVER } else { rgba(0, 0, 0, 0.0) };
     dl.add_rect([x, y], [x + width, y + CONTROL_H], ink(fill)).rounding(5.0).filled(true).build();
     dl.add_text([x + 8.0, text_top(ui, y, CONTROL_H)], ink(TEXT), text);
     let cx = if text.is_empty() { x + width * 0.5 } else { x + 8.0 + tw + 6.0 + 3.0 };
-    chevron(&dl, [cx, y + CONTROL_H * 0.5], Chevron::Down, 6.0, DIM);
+    chevron_on(&dl, [cx, y + CONTROL_H * 0.5], Chevron::Down, 6.0, DIM);
     clicked
 }
 
@@ -1132,17 +1273,7 @@ pub enum Chevron {
 /// across, centred on `centre` (snapped to half points). It is every
 /// mark of a menu, combo, tree node and breadcrumb; no filled triangle.
 pub fn chevron(dl: &DrawListMut<'_>, centre: [f32; 2], dir: Chevron, size: f32, colour: [f32; 4]) {
-    let (h, q) = (size * 0.5, size * 0.25);
-    let snap = |v: f32| (v * 2.0).round() * 0.5;
-    let c = [snap(centre[0]), snap(centre[1])];
-    let pts = match dir {
-        Chevron::Down => [(-h, -q), (0.0, q), (h, -q)],
-        Chevron::Up => [(-h, q), (0.0, -q), (h, q)],
-        Chevron::Right => [(-q, -h), (q, 0.0), (-q, h)],
-        Chevron::Left => [(q, -h), (-q, 0.0), (q, h)],
-    };
-    let points: Vec<[f32; 2]> = pts.iter().map(|&(dx, dy)| [c[0] + dx, c[1] + dy]).collect();
-    dl.add_polyline(points, ink(colour)).thickness(1.5).build();
+    dl.add_polyline(chevron_points(centre, dir, size), ink(colour)).thickness(1.5).build();
 }
 
 /// A combo: raised and bordered, the preview left at x 8, a stroked
@@ -1158,14 +1289,14 @@ pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<Co
     push_colour(StyleColor::FrameBg, RAISED);
     push_colour(StyleColor::FrameBgHovered, RAISED_HOVER);
     push_colour(StyleColor::FrameBgActive, RAISED_PRESS);
-    let dl = ui.get_window_draw_list();
+    let dl = paint();
     let options = ComboBoxOptions::new().preview_mode(ComboBoxPreviewMode::PreviewNoArrowButton);
     let token = ui.begin_combo_with_flags(hidden(id), preview, options);
     // Popped inside the list when it is open: Dear ImGui only refuses a
     // pop past the whole stack, and the list's rows take the plain style.
     pop_colours(3);
     let h = ui.frame_height();
-    chevron(&dl, [x + w - 12.0, y + h * 0.5], Chevron::Down, 6.0, DIM);
+    chevron_on(&dl, [x + w - 12.0, y + h * 0.5], Chevron::Down, 6.0, DIM);
     drop(dl);
     token
 }
@@ -1188,7 +1319,7 @@ pub fn field_button(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32) -> 
     let [x, y] = ui.item_rect_min();
     let room = if trail == Trail::None { 16.0 } else { 32.0 };
     let shown_text = fit(ui, text, w - room);
-    let dl = ui.get_window_draw_list();
+    let dl = paint();
     let fill = if held { RAISED_PRESS } else if hovered { RAISED_HOVER } else { RAISED };
     dl.add_rect([x, y], [x + w, y + CONTROL_H], ink(fill)).rounding(5.0).filled(true).build();
     dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + CONTROL_H - 0.5], ink(CONTROL_BORDER))
@@ -1198,7 +1329,7 @@ pub fn field_button(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32) -> 
     dl.add_text([x + 8.0, ty], ink(TEXT), &shown_text);
     match trail {
         Trail::None => {}
-        Trail::Chevron => chevron(&dl, [x + w - 12.0, y + CONTROL_H * 0.5], Chevron::Down, 6.0, DIM),
+        Trail::Chevron => chevron_on(&dl, [x + w - 12.0, y + CONTROL_H * 0.5], Chevron::Down, 6.0, DIM),
         Trail::Ellipsis => {
             let ew = ui.calc_text_size(ELLIPSIS)[0];
             dl.add_text([x + w - 8.0 - ew, ty], ink(DIM), ELLIPSIS);
@@ -1221,13 +1352,13 @@ pub fn checkbox(ui: &Ui, label: &str, on: &mut bool) -> bool {
     }
     let [x, y] = ui.item_rect_min();
     let top = y + (CONTROL_H - 16.0) * 0.5;
-    let dl = ui.get_window_draw_list();
+    let dl = paint();
     if *on {
         dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(ACCENT)).rounding(4.0).filled(true).build();
         let tick: Vec<[f32; 2]> = [(4.0, 8.5), (7.0, 11.5), (12.0, 5.0)].iter().map(|&(dx, dy)| [x + dx, top + dy]).collect();
         dl.add_polyline(tick, ink(PRIMARY_ACTION_TEXT)).thickness(1.75).build();
     } else {
-        let border = if hovered { rgba(255, 255, 255, 0.30) } else { RULE_STRONG };
+        let border = if hovered { BOX_HOVER } else { RULE_STRONG };
         dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(INPUT)).rounding(4.0).filled(true).build();
         dl.add_rect([x + 0.5, top + 0.5], [x + 15.5, top + 15.5], ink(border)).rounding(4.0).build();
     }
@@ -1241,7 +1372,7 @@ pub fn checkbox(ui: &Ui, label: &str, on: &mut bool) -> bool {
 fn focus_ring(ui: &Ui) {
     let [x0, y0] = ui.item_rect_min();
     let [x1, y1] = ui.item_rect_max();
-    ui.get_window_draw_list()
+    paint()
         .add_rect([x0 + 0.5, y0 + 0.5], [x1 - 0.5, y1 - 0.5], ink(ACCENT))
         .rounding(5.0)
         .build();
@@ -1280,7 +1411,7 @@ pub fn search(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32) -> b
     if active {
         focus_ring(ui);
     }
-    let dl = ui.get_window_draw_list();
+    let dl = paint();
     dl.add_text([x + 8.0, text_top(ui, y, CONTROL_H)], ink(FAINT), icon::SEARCH);
     if had_text && !cleared {
         let gw = ui.calc_text_size(icon::CLOSE)[0];
@@ -1320,7 +1451,7 @@ fn number_field(ui: &Ui, id: &str, width: f32, drag: impl FnOnce(&str) -> bool, 
         let [x0, y0] = ui.item_rect_min();
         let [x1, y1] = ui.item_rect_max();
         let text = fit(ui, &value(), (x1 - x0 - 16.0).max(0.0));
-        ui.get_window_draw_list().add_text([x0 + 8.0, text_top(ui, y0, y1 - y0)], ink(TEXT), text);
+        paint().add_text([x0 + 8.0, text_top(ui, y0, y1 - y0)], ink(TEXT), text);
         if ui.is_item_hovered() {
             ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
         }
@@ -1416,7 +1547,7 @@ pub fn number_row_f32(ui: &Ui, id: &str, v: &mut [f32], width: f32, speed: f32, 
         if axes {
             let [x0, y0] = ui.item_rect_min();
             let y1 = ui.item_rect_max()[1];
-            ui.get_window_draw_list()
+            paint()
                 .add_rect([x0 + 1.0, y0 + 4.0], [x0 + 3.0, y1 - 4.0], ink(AXES[i.min(3)]))
                 .rounding(1.0)
                 .filled(true)
@@ -1478,10 +1609,10 @@ pub fn tree_node<'ui>(ui: &'ui Ui, id: &str, label: &str, flags: TreeNodeFlags) 
     let [_, y0] = ui.item_rect_min();
     let y1 = ui.item_rect_max()[1];
     let cy = (y0 + y1) * 0.5;
-    let dl = ui.get_window_draw_list();
+    let dl = paint();
     if !flags.intersects(TreeNodeFlags::LEAF | TreeNodeFlags::BULLET) {
         let dir = if node.is_some() { Chevron::Down } else { Chevron::Right };
-        chevron(&dl, [x + 8.0, cy], dir, 6.0, DIM);
+        chevron_on(&dl, [x + 8.0, cy], dir, 6.0, DIM);
     }
     let right = TREE_CLIP.with(Cell::get).unwrap_or(right).min(right);
     let text = fit(ui, label, (right - x - 20.0 - 4.0).max(0.0));
@@ -1516,7 +1647,7 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0].max(1.0);
     let (clicked, hovered, held) = press_box(ui, &hidden(id), [w, ROW_H]);
-    let dl = ui.get_window_draw_list();
+    let dl = paint();
     let fill = if held {
         Some(PRESS)
     } else if row.selected {
@@ -1543,7 +1674,7 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
     match (row.open, row.icon) {
         (Some(open), _) => {
             let dir = if open { Chevron::Down } else { Chevron::Right };
-            chevron(&dl, [gutter + 8.0, y + ROW_H * 0.5], dir, 6.0, DIM);
+            chevron_on(&dl, [gutter + 8.0, y + ROW_H * 0.5], dir, 6.0, DIM);
         }
         (None, Some((glyph, colour))) => {
             let gw = ui.calc_text_size(glyph)[0];
@@ -1561,7 +1692,7 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
     if let Some(note) = row.note
         && left + lw + note_w <= right
     {
-        caption_text(&dl, [left + lw + 6.0, y + (ROW_H - CAPTION_SIZE) * 0.5 + 1.0], ink(FAINT), note);
+        caption_text(ui, &dl, [left + lw + 6.0, y + (ROW_H - CAPTION_SIZE) * 0.5 + 1.0], ink(FAINT), note);
     }
     clicked
 }
@@ -1596,13 +1727,13 @@ fn fold_with(ui: &Ui, label: &str, count: Option<usize>, default_open: bool) -> 
     let ty = text_top(ui, y0, y1 - y0);
     let tw = ui.calc_text_size(text)[0];
     {
-        let dl = ui.get_window_draw_list();
-        chevron(&dl, [x + 8.0, (y0 + y1) * 0.5], if open { Chevron::Down } else { Chevron::Right }, 6.0, DIM);
+        let dl = paint();
+        chevron_on(&dl, [x + 8.0, (y0 + y1) * 0.5], if open { Chevron::Down } else { Chevron::Right }, 6.0, DIM);
         dl.add_text([x + 20.0, ty], ink(TEXT), text);
     }
     drop(bold);
     if let Some(n) = count {
-        ui.get_window_draw_list().add_text([x + 20.0 + tw + 6.0, ty], ink(FAINT), thousands(n));
+        paint().add_text([x + 20.0 + tw + 6.0, ty], ink(FAINT), thousands(n));
     }
     open
 }
@@ -1620,7 +1751,7 @@ pub fn group_header(ui: &Ui, label: &str) {
     let end = ui.item_rect_max()[0] + 8.0;
     if end < right {
         let mid = (y + ui.text_line_height() * 0.5).round() + 0.5;
-        ui.get_window_draw_list().add_line([end, mid], [right, mid], ink(RULE)).build();
+        paint().add_line([end, mid], [right, mid], ink(RULE)).build();
     }
 }
 
@@ -1692,12 +1823,12 @@ fn empty_block(
     if !icon.is_empty() {
         let _big = ui.push_font_with_size(None, EMPTY_GLYPH);
         let gw = ui.calc_text_size(icon)[0];
-        ui.get_window_draw_list().add_text([(cx - gw * 0.5).round(), at], ink(FAINT), icon);
+        paint().add_text([(cx - gw * 0.5).round(), at], ink(FAINT), icon);
         at += glyph_h;
     }
     {
         let _bold = bold.map(|f| ui.push_font(f));
-        let dl = ui.get_window_draw_list();
+        let dl = paint();
         for l in &title_lines {
             let lw = ui.calc_text_size(l)[0];
             dl.add_text([(cx - lw * 0.5).round(), at], ink(TEXT), l);
@@ -1706,7 +1837,7 @@ fn empty_block(
     }
     if !hint_lines.is_empty() {
         at += 4.0;
-        let dl = ui.get_window_draw_list();
+        let dl = paint();
         for l in &hint_lines {
             let lw = ui.calc_text_size(l)[0];
             dl.add_text([(cx - lw * 0.5).round(), at], ink(DIM), l);
@@ -1760,7 +1891,7 @@ fn kv_row(ui: &Ui, id: Option<&str>, label: &str, value: &str) -> bool {
             (false, false)
         }
     };
-    let dl = ui.get_window_draw_list();
+    let dl = paint();
     if hovered {
         dl.add_rect([x - 4.0, y], [x + w, y + h], ink(HOVER)).rounding(4.0).filled(true).build();
     }
@@ -1784,12 +1915,12 @@ pub fn key_hint(ui: &Ui, key: &str, what: &str) {
     };
     ui.dummy([kw + 4.0 + ww, CONTROL_H]);
     let top = y + (CONTROL_H - BADGE_H) * 0.5;
-    let dl = ui.get_window_draw_list();
+    let dl = paint();
     dl.add_rect([x, top], [x + kw, top + BADGE_H], ink(RAISED)).rounding(4.0).filled(true).build();
     dl.add_rect([x + 0.5, top + 0.5], [x + kw - 0.5, top + BADGE_H - 0.5], ink(CONTROL_BORDER))
         .rounding(4.0)
         .build();
-    caption_text(&dl, [x + 5.0, top + (BADGE_H - CAPTION_SIZE) * 0.5], ink(TEXT), key);
+    caption_text(ui, &dl, [x + 5.0, top + (BADGE_H - CAPTION_SIZE) * 0.5], ink(TEXT), key);
     dl.add_text([x + kw + 4.0, text_top(ui, y, CONTROL_H)], ink(FAINT), what);
 }
 
@@ -1959,12 +2090,12 @@ pub fn badge_right(ui: &Ui, text: &str, colour: [f32; 4]) -> f32 {
     let size = [caption_width(ui, text) + 2.0 * BADGE_PAD, BADGE_H];
     let right = x1 - 6.0;
     let top = y0 + ((y1 - y0) - size[1]) * 0.5;
-    let dl = ui.get_window_draw_list();
+    let dl = paint();
     dl.add_rect([right - size[0], top], [right, top + size[1]], ink(pill_fill(colour, 0.14)))
         .rounding(BADGE_H * 0.5)
         .filled(true)
         .build();
-    caption_text(&dl, [right - size[0] + BADGE_PAD, top + (BADGE_H - CAPTION_SIZE) * 0.5], ink(colour), text);
+    caption_text(ui, &dl, [right - size[0] + BADGE_PAD, top + (BADGE_H - CAPTION_SIZE) * 0.5], ink(colour), text);
     size[0]
 }
 

@@ -2214,7 +2214,9 @@ mod tests {
         app.set_scope(Scope::Level);
         h.frames(&mut app, 4).unwrap();
         h.scene.find("win:here-library").unwrap();
-        h.scene.find("win:bench-head").unwrap();
+        // The empty Bench has no head row: its body is the whole pane.
+        h.scene.find("win:bench-empty").unwrap();
+        assert!(h.scene.find("win:bench-head").is_err(), "an empty Bench draws no head");
     }
 
     /// A command that stops the window (a source read from disk) is held

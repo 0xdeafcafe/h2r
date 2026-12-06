@@ -278,7 +278,7 @@ pub fn crumb_separator(ui: &Ui) {
     ui.same_line_with_spacing(0.0, 4.0);
     let [x, y] = ui.cursor_screen_pos();
     ui.dummy([5.0, theme::CONTROL_H]);
-    theme::chevron(&ui.get_window_draw_list(), [x + 2.5, y + theme::CONTROL_H * 0.5], theme::Chevron::Right, 5.0, theme::FAINT);
+    theme::chevron_on(&theme::paint(), [x + 2.5, y + theme::CONTROL_H * 0.5], theme::Chevron::Right, 5.0, theme::FAINT);
     ui.same_line_with_spacing(0.0, 4.0);
 }
 
@@ -291,7 +291,7 @@ pub fn strip_rule(ui: &Ui) {
     let h = ui.frame_height();
     ui.dummy([1.0, h]);
     let top = y + ((h - 16.0) * 0.5).round();
-    ui.get_window_draw_list()
+    theme::paint()
         .add_rect([x, top], [x + 1.0, top + 16.0], theme::RULE)
         .filled(true)
         .build();
@@ -483,7 +483,7 @@ pub fn menu_pill(ui: &Ui, colour: [f32; 4], text: &str, id: &str) -> bool {
     let clicked = theme::pill_labelled(ui, colour, &label);
     let [x1, y1] = ui.item_rect_max();
     let y0 = ui.item_rect_min()[1];
-    theme::chevron(&ui.get_window_draw_list(), [x1 - theme::PILL_PADDING[0] - 3.0, (y0 + y1) * 0.5], theme::Chevron::Down, 6.0, theme::DIM);
+    theme::chevron_on(&theme::paint(), [x1 - theme::PILL_PADDING[0] - 3.0, (y0 + y1) * 0.5], theme::Chevron::Down, 6.0, theme::DIM);
     record_shown(Kind::Menu, &label, &format!("{text} {CHEVRON}"));
     clicked
 }
@@ -541,12 +541,12 @@ pub fn switch(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
     let alpha = ui.clone_style().alpha();
     let ink = |c: [f32; 4]| theme::faded(c, alpha);
     let top = y0 + (h - SWITCH_H) * 0.5;
-    let dl = ui.get_window_draw_list();
+    let dl = theme::paint();
     let (min, max) = ([x, top], [x + SWITCH_W, top + SWITCH_H]);
     if on {
         dl.add_rect(min, max, ink(theme::faded(theme::ACCENT, 0.35))).rounding(8.0).filled(true).build();
     } else {
-        let border = if hovered { [1.0, 1.0, 1.0, 0.30] } else { theme::RULE_STRONG };
+        let border = if hovered { theme::BOX_HOVER } else { theme::RULE_STRONG };
         dl.add_rect(min, max, ink(theme::INPUT)).rounding(8.0).filled(true).build();
         dl.add_rect([x + 0.5, top + 0.5], [x + SWITCH_W - 0.5, top + SWITCH_H - 0.5], ink(border))
             .rounding(8.0)
@@ -568,7 +568,7 @@ pub fn tool(ui: &Ui, glyph: &str, id: &str, on: bool, opens: bool) -> bool {
     let clicked = theme::icon_button(ui, glyph, id, "", on);
     if opens {
         let [x1, y1] = ui.item_rect_max();
-        theme::chevron(&ui.get_window_draw_list(), [x1 - 5.0, y1 - 4.0], theme::Chevron::Down, 4.0, theme::DIM);
+        theme::chevron_on(&theme::paint(), [x1 - 5.0, y1 - 4.0], theme::Chevron::Down, 4.0, theme::DIM);
     }
     record(Kind::Tool, &label);
     clicked
