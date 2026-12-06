@@ -59,6 +59,7 @@ Placement (**Design**) is one rule for every piece, so a layout is checkable aga
 | Offset | collection offset plus widget offset, 1280 by 720 pixels, x right, y down | times `HALF` (0.5), the same directions |
 | Registration | widget origin, -1 to 1 | `(origin + 1) / 2`, the fraction of the sprite that sits on the anchor point |
 | Scale | collection scale times widget scale | times `HALF`, as an `nhdt` scale effect ([hud.md](../../extensions/h1-runtime/hud.md), "Placement") |
+| Mirror | a negative scale on an axis | widget flag bit 0 (across) or 1 (up and down), the scale's size kept (E `0x22b29c`); a zero scale is a loss |
 | State | | `h1hud::STATE` (a unit's) or `ACTIVE_WEAPON_STATE` (a weapon's): shown while the HUD is |
 
 The anchor and offset signs are **S**: every Guardian collection's offsets point from the safe frame towards the screen edge, which fits y down and the origin as the sprite's anchor point. A render of the unit HUD against a retail capture verifies it. The 0.5 for both axes is **Design**: 1280 to 640 across, and the frame's height difference (720 against 480) is not corrected.
