@@ -1,7 +1,7 @@
 # Native light gather and passes
 
 Status: Partly built. L1 to L7 implement the visible list and history, light volumes, frame and per-light passes, record and item walks, scene hand-off, first-person lights and the object-shadow list, rows and mask casters. L8 admits complete, same-target diffuse and specular passes for dynamic lights and the final first-person slot. Shadow targets, filters and shader gels use the existing layer bodies. L9 and the live parity and timing gates are open.
-Code: `crates/rewrites/engine/src/render/light_gather.rs`, `crates/extensions/game-render/src/native_lights_glue/`, and `crates/rewrites/native-render/src/{light_gpu,light_scene,shadow_scene}.rs`. Tests: [native-light-gather-checks.md](../../../graphics/native-light-gather-checks.md).
+Code: `crates/rewrites/engine/src/render/light_gather.rs`, `crates/extensions/game-render/src/native_lights_glue/`, and `crates/rewrites/native-render/src/{light_gpu,light_models,shadow_look}.rs`. Tests: [native-light-gather-checks.md](../../../graphics/native-light-gather-checks.md).
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md). No slice adds a switch.
 
 Slice R3 of [retire-d3d.md](../../../graphics/retire-d3d.md): the guest's light front-end is replaced by Rust bodies. Three guest entries draw lights, and each becomes a body that owns the decisions as typed data (a `LightFrame`), makes the guest's writes while a guest consumer is left, and puts the lights, their groups and their passes into the `FrameScene`. The one rule: a body that has made its first guest write finishes the frame; it never hands a half-run frame back to the guest function.

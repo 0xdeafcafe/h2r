@@ -700,10 +700,6 @@ h2 agent render.parity '{"arm": true}'
   `scene_decorator_items_skipped`, `scene_decorator_draws_unready`,
   `scene_decorator_draws_state` and `scene_decorator_views_declined`
   (native-decorators.md),
-  `scene_shadow_chains_private` (object masks
-  drawn into a private chain) and `scene_shadow_chains_spilled` (of
-  those, chains copied back to target 10 for the guest's filter)
-  ([native-shadow-layers.md](../../rewrites/native-render/lighting/native-shadow-layers.md)),
   `scene_fog_views`, `scene_fog_gate_held`, `scene_fog_drawn`,
   `scene_fog_parts` and the same four for `scene_water_` (late layers
   written, of those whose gate held, those the native stage took, and
