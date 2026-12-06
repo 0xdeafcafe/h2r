@@ -96,7 +96,8 @@ fn an_inside_sound_is_the_background_s_second_reference() {
         .map(|f| f.offset)
         .collect();
     assert_eq!(refs, [0x28, 0x64 + 0x20, 0x64 + 0x28], "the first element's background stays null");
-    let kept = a.keeping(|k| k.path.ends_with("in") || k.path.ends_with("inside"));
+    // Every environment is in the store; of the sounds, only these two.
+    let kept = a.keeping(|k| &k.group.0 == b"snde" || k.path.ends_with("in") || k.path.ends_with("inside"));
     assert_eq!(kept.backgrounds.len(), 1, "an element with neither sound kept goes");
     assert_eq!(kept.clusters, [[-1, 0], [0, 1]]);
 }
