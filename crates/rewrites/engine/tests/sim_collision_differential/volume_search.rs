@@ -127,7 +127,15 @@ fn run_port<'m>(
 fn compare(oracle: &mut Oracle<'_>, c: &CpuAbi, m: &Ram<'_>, case: &str, entry: u32, ported: &[u32], body: Body<'_>) {
     let (gc, gm) = run_guest(oracle, c, m, case, entry);
     let (got, nm) = run_port(oracle, c, m, case, entry, ported, body);
-    assert_eq!(got, gc, "{case}: CPU");
+    // The x87 last-instruction record (opcode, instruction and data
+    // pointers, selectors) is read only by fnstenv/fnsave, which neither
+    // function nor its callers run; a Rust body leaves it as it found it.
+    let unrecorded = |mut c: Cpu| {
+        (c.x87.opcode, c.x87.instruction_pointer, c.x87.data_pointer) = (0, 0, 0);
+        (c.x87.instruction_selector, c.x87.data_selector) = (0, 0);
+        c
+    };
+    assert_eq!(unrecorded(got), unrecorded(gc), "{case}: CPU");
     for p in nm.touched(&gm, c.esp, (0, 0)) {
         assert_eq!(nm.get(p), gm.get(p), "{case}: byte at {p:#x}");
     }
