@@ -10,6 +10,7 @@
 //! | a tree tag of an asset group (`bitm`, `mode`, `jmad`, `snd!`, `lsnd`, the shaders) | not stored here: the tags naming it hold its `halo1\` key and [`Report::assets`] lists it |
 //! | a reference to a tree tag | `Ref(halo1\<path>.<group>)` |
 //! | a reference to a Halo 2 tag of the base | `Ref(<retail path>.<group>)`, listed in [`Report::templates`] |
+//! | a `vehi` or `bipd`'s Halo 1 movement data | `halo1\<Halo 1 path>.h1mv`, named by the converted unit's mark (`h1_contract::physics::entry`); a unit the Halo 1 step cannot run has none, and its error is recorded against that key ([`Report::movement_errors`]) |
 //!
 //! A reference is never nulled or pointed at another tag to make a tag
 //! convert: an object group nothing handles, a converter failure, a path
@@ -42,7 +43,7 @@ use crate::{Error, Result};
 
 /// The converter version, in every inputs hash. Raise it when a conversion
 /// changes what it writes.
-pub const CONVERTER: u32 = 17;
+pub const CONVERTER: u32 = 18;
 
 /// Groups of the tree whose tags are the asset converters' (slice 3): a
 /// stored tag names them by key and does not hold them.
@@ -124,6 +125,9 @@ pub struct Report {
     /// Body and shield damage scales the damage effects name: the build
     /// adds the matching rows to the globals.
     pub player_damage_scales: Vec<[u32; 2]>,
+    /// `h1mv` keys a unit has no entry at, and why (a positive `phys`
+    /// radius, an unknown type word): each is in the store's errors too.
+    pub movement_errors: Vec<(TagKey, String)>,
 }
 
 fn named(map: &str, tag: impl std::fmt::Display, why: impl std::fmt::Display) -> Error {
@@ -314,6 +318,11 @@ fn put_tree_in(
             .push([one(s.owner)?, one(s.halo1)?, one(s.halo2)?]);
     }
     report.player_damage_scales = tree.player_damage_scales.iter().copied().collect();
+    for (name, why) in &tree.movement_errors {
+        let k = key::key(FourCC(h1_contract::physics::entry::GROUP), name)?;
+        store.record_error(stem, &k, why)?;
+        report.movement_errors.push((k, why.clone()));
+    }
     Ok(report)
 }
 

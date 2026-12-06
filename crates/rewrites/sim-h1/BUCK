@@ -65,9 +65,55 @@ workspace_test(
 )
 
 workspace_test(
+    name = "h1_census",
+    crate = "h1_census",
+    crate_root = "crates/rewrites/sim-h1/tests/h1_census.rs",
+    description = "Halo 1 vehicle and biped physics as a native sim system (docs/rewrites/h1-physics.md); today only the disc-only oracle rig",
+    dev_opt_level = 2,
+    features = [],
+    manifest = "crates/rewrites/sim-h1",
+    package = "sim-h1",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//crates/formats/xbe:xbe",
+        "//crates/formats/xiso:xiso",
+        "//crates/recompiler/analyze:analyze",
+        "//crates/recompiler/ir:ir",
+        "//crates/recompiler/lift:lift",
+        "//crates/runtime/lifted:lifted",
+        "//crates/tools/h1map:h1map",
+        ":sim-h1",
+    ],
+)
+
+workspace_test(
     name = "h1_oracle",
     crate = "h1_oracle",
     crate_root = "crates/rewrites/sim-h1/tests/h1_oracle.rs",
+    description = "Halo 1 vehicle and biped physics as a native sim system (docs/rewrites/h1-physics.md); today only the disc-only oracle rig",
+    dev_opt_level = 2,
+    features = [],
+    manifest = "crates/rewrites/sim-h1",
+    package = "sim-h1",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//crates/formats/xbe:xbe",
+        "//crates/formats/xiso:xiso",
+        "//crates/recompiler/analyze:analyze",
+        "//crates/recompiler/ir:ir",
+        "//crates/recompiler/lift:lift",
+        "//crates/runtime/lifted:lifted",
+        "//crates/tools/h1map:h1map",
+        ":sim-h1",
+    ],
+)
+
+workspace_test(
+    name = "h1_oracle_control",
+    crate = "h1_oracle_control",
+    crate_root = "crates/rewrites/sim-h1/tests/h1_oracle_control.rs",
     description = "Halo 1 vehicle and biped physics as a native sim system (docs/rewrites/h1-physics.md); today only the disc-only oracle rig",
     dev_opt_level = 2,
     features = [],

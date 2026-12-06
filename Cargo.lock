@@ -4019,6 +4019,7 @@ dependencies = [
  "content",
  "font",
  "h1-assets",
+ "h1-contract",
  "h1convert",
  "h1map",
  "h1store",
