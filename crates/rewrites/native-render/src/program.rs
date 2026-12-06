@@ -3713,7 +3713,7 @@ impl ProgramSet {
         map_image: &mut dyn FnMut(u64) -> Option<(Image, content::texture_pack::Curve)>,
         bundle: Option<&content::lightmap_bundle::Bundle>,
     ) {
-        self.h3 = crate::h3::world::H3World::new(device, queue, world, looks, map_image, bundle, crate::h3::world::exposure(bundle));
+        self.h3 = crate::h3::world::H3World::new(device, queue, world, looks, map_image, bundle, crate::h3::world::Camera::of(bundle));
     }
 
     /// Whether `material` draws as a family look (Halo 1's or Halo 3's),

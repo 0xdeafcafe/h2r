@@ -17,7 +17,7 @@
 
 use std::collections::HashMap;
 
-use content::lightmap_bundle::{Bundle, Exposure, ShLevel, StreamData, StreamShape, f16_pack, f16_unpack, stream_atlas};
+use content::lightmap_bundle::{AltExposure, Bundle, Exposure, ShLevel, StreamData, StreamShape, f16_pack, f16_unpack, stream_atlas};
 use content::texture_pack::Curve;
 use tags::h3_shader::{Family, Halo3Shader, LAYERS, Map};
 
@@ -32,6 +32,26 @@ pub const EXPOSURE: f32 = 1.0;
 /// The scale of retail's `g_exposure.x` over `2^stops`: the `f32` at
 /// default.xex 0x82000c3c (0x3f2b5ff5), applied by 0x8216bce0.
 pub const EXPOSURE_SCALE: f32 = f32::from_bits(0x3f2b_5ff5);
+
+/// The two exposures a batch draws with: `g_exposure.x` for the lit
+/// colour and `g_alt_exposure.x` for the self-illumination on top of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Camera {
+    pub exposure: f32,
+    pub alt_exposure: f32,
+}
+
+impl Camera {
+    /// The exposures a level is drawn with ([`exposure`], [`alt_exposure`]).
+    pub fn of(bundle: Option<&Bundle>) -> Self {
+        Self { exposure: exposure(bundle), alt_exposure: alt_exposure(bundle) }
+    }
+
+    /// `exposure`, with self-illumination at the same exposure.
+    pub const fn at(exposure: f32) -> Self {
+        Self { exposure, alt_exposure: crate::h3::reference::ALT_EXPOSURE }
+    }
+}
 
 /// `g_exposure.x` (pixel constant c0) for `stops`, as default.xex
 /// computes it (0x8216bce0 into 0x8216edb0): `0.66943 * 2^stops`, with
@@ -62,9 +82,35 @@ pub fn clamp_stops(target: f32, e: &Exposure) -> f32 {
 /// mean light at that albedo stand for it (**S**, [`mean_light_stops`]).
 /// [`EXPOSURE`] with no bundle or no camera exposure.
 pub fn exposure(bundle: Option<&Bundle>) -> f32 {
-    let Some((b, e)) = bundle.and_then(|b| Some((b, b.manifest.exposure?))) else { return EXPOSURE };
+    stops(bundle).map_or(EXPOSURE, |(s, _)| exposure_of_stops(s))
+}
+
+/// The stops a level is drawn at, and its camera exposure ([`exposure`]).
+fn stops(bundle: Option<&Bundle>) -> Option<(f32, Exposure)> {
+    let (b, e) = bundle.and_then(|b| Some((b, b.manifest.exposure?)))?;
     let target = if e.auto { mean_light_stops(b) } else { e.exposure };
-    exposure_of_stops(clamp_stops(target, &e))
+    Some((clamp_stops(target, &e), e))
+}
+
+/// `g_alt_exposure.x` for `stops` (pixel constant c12, the
+/// self-illumination's own factor before `g_exposure.x`): default.xex
+/// keeps `alt = a.stops + (stops - a.stops) * a.blend` (0x8216ae48,
+/// `state + 0x15c`) and sets `2^(alt - stops)` (0x8244ccb8). Guardian's
+/// (0 and 0.3) draws self-illumination at `2^(0.3 stops)` where the lit
+/// colour takes `2^stops`.
+pub fn alt_exposure_of_stops(stops: f32, a: &AltExposure) -> f32 {
+    let alt = a.stops + (stops - a.stops) * a.blend;
+    (alt - stops).exp2()
+}
+
+/// The `g_alt_exposure.x` a level is drawn with, at the stops of
+/// [`exposure`]; [`crate::h3::reference::ALT_EXPOSURE`] with no camera
+/// exposure or a bundle that does not carry the alt settings.
+pub fn alt_exposure(bundle: Option<&Bundle>) -> f32 {
+    match stops(bundle) {
+        Some((s, Exposure { alt: Some(a), .. })) => alt_exposure_of_stops(s, &a),
+        _ => crate::h3::reference::ALT_EXPOSURE,
+    }
 }
 
 /// The stops whose `g_exposure.x` draws an albedo under the bundle's
@@ -183,10 +229,10 @@ pub fn atlas_texels(bundle: &Bundle) -> Option<(u32, u32, ShLevel)> {
 /// `lit`: the batch's page, or for a material lit per vertex the stream
 /// atlas, is bound; `params.y` is then 1, or 2 per vertex, else 0 (the
 /// mean texel).
-pub fn batch_uniform(shader: &Halo3Shader, lit: bool, exposure: f32, curves: [[Curve; 2]; LAYERS], bumps: [bool; LAYERS]) -> [f32; BATCH_FLOATS] {
+pub fn batch_uniform(shader: &Halo3Shader, lit: bool, camera: Camera, curves: [[Curve; 2]; LAYERS], bumps: [bool; LAYERS]) -> [f32; BATCH_FLOATS] {
     let mut u = [0.0f32; BATCH_FLOATS];
     u[0..4].copy_from_slice(&shader.albedo_color);
-    u[4] = exposure;
+    u[4] = camera.exposure;
     u[5] = match (lit, shader.per_vertex) {
         (false, _) => 0.0,
         (true, false) => 1.0,
@@ -215,7 +261,7 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, exposure: f32, curves: [[C
         u[68] = s.intensity;
         u[69] = if s.detail { crate::h3::reference::DETAIL_MULTIPLIER } else { 1.0 };
         u[70] = 1.0;
-        u[71] = crate::h3::reference::ALT_EXPOSURE;
+        u[71] = camera.alt_exposure;
     }
     if shader.family == Family::Standard {
         u[36..40].copy_from_slice(&shader.second_transform);
@@ -428,7 +474,7 @@ impl H3World {
         looks: HashMap<u16, H3Look>,
         map_image: &mut dyn FnMut(u64) -> Option<(Image, Curve)>,
         bundle: Option<&Bundle>,
-        exposure: f32,
+        camera: Camera,
     ) -> Option<Self> {
         if !world.batches.iter().any(|b| looks.contains_key(&b.material)) {
             return None;
@@ -553,7 +599,7 @@ impl H3World {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            queue.write_buffer(&uniform, 0, bytemuck::cast_slice(&batch_uniform(s, lit, exposure, curves, bumps)));
+            queue.write_buffer(&uniform, 0, bytemuck::cast_slice(&batch_uniform(s, lit, camera, curves, bumps)));
             let tv = wgpu::BindingResource::TextureView;
             let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }];
             entries.extend(views.iter().chain(&page.layers).enumerate().map(|(i, v)| wgpu::BindGroupEntry { binding: 1 + i as u32, resource: tv(v) }));

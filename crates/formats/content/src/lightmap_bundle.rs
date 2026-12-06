@@ -252,6 +252,23 @@ pub struct Exposure {
     pub minimum: f32,
     pub maximum: f32,
     pub auto_target: f32,
+    /// The self-illumination's exposure settings; `None` in a bundle
+    /// written before they were carried (`g_alt_exposure.x` is then 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alt: Option<AltExposure>,
+}
+
+/// The `cfxs` fields `g_alt_exposure` follows (docs/tools/h3/materials.md,
+/// "Exposure"): default.xex keeps `alt = stops + (exposure stops -
+/// stops) * blend` and draws self-illumination at `2^(alt - exposure
+/// stops)` times `g_exposure.x`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AltExposure {
+    /// `cfxs + 0xc8`, in stops.
+    pub stops: f32,
+    /// `cfxs + 0xd8`: how far `alt` follows the exposure's stops.
+    pub blend: f32,
 }
 
 impl Manifest {

@@ -1,8 +1,8 @@
 # Halo 3 materials: Guardian's four families, and what a port needs
 
-Status: Partly built (slice 11 of [import.md](import.md)). Spec tooling is built: shader tags read, microcode disassembled ([xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md)), family census. One native family draws, `rmsh` standard (albedo and SH diffuse; no specular, environment maps or dynamic lights). Its surfaces render too dark against retail (open). Every other option set and family, and most materials, draw the placeholder.
+Status: Partly built (slice 11 of [import.md](import.md)). Spec tooling is built: shader tags read, microcode disassembled ([xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md)), family census. One native family draws, `rmsh` standard (albedo and SH diffuse; no specular, environment maps or dynamic lights). It writes the frame through final_composite's tone curve ("To the screen"); bloom is not drawn. Every other option set and family, and most materials, draw the placeholder.
 Code: `crates/tools/h3map/src/material.rs` (`census`), `h3map/src/shader.rs` (`H3Map::compiled_shaders`, `Compiled::text`), `h3map/src/defs/{pixl,vtsh}.txt`, `H3Map::string_id`; `crates/tools/h3convert/src/shader.rs` (`family`, `stored`, `Chart`), `crates/formats/tags/src/h3_shader.rs` (`Halo3Shader`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`halo3_shader`), `crates/rewrites/native-render/src/h3/` (`standard.wgsl`, `world.rs`, `reference.rs`), `crates/extensions/game-render/src/native_world_glue.rs` (`Drawn::Halo3`, `halo3_bundle`). Tests: `h3map/src/shader_tests.rs`, `h3convert/src/{shader_tests,render_tests}.rs`, `formats/tags/src/shader_tests.rs` (`h3_shader_group_switch`), `native-render/tests/h3_world.rs`; disc tier `cargo xtask test --disc -p h3map -p h3convert`.
-Switch: none. Census and the commonest shader's disassembly: [notes/2026-12-05-materials-evidence.md](notes/2026-12-05-materials-evidence.md).
+Switch: none. Census and the commonest shader's disassembly: [notes/2026-12-05-materials-evidence.md](notes/2026-12-05-materials-evidence.md); the composite: [notes/2026-12-06-composite-evidence.md](notes/2026-12-06-composite-evidence.md).
 
 A material (`rmsh`, `rmtr`, `rmd `, `rmhg`) picks one option per category of its `render_method_definition` and names the `render_method_template` compiled for that pick, which names a pixel and a vertex shader tag of Xenos microcode per entry point. The ports read that microcode as spec, family by family. The native `shader` family fuses the albedo and lighting arms into one forward pass per option set: the albedo arm's colour and normal feed the lighting arm, Halo 3's exposure applies, the result goes to Halo 2's LDR frame.
 
@@ -76,7 +76,8 @@ base, detail  = curve(texel(map, uv * scale + offset))   the map's curve: c * c,
 albedo        = base * detail * 4.59479 * albedo_color
 n             = bump ? T/B/N * (bump.xy * 2 - 1, z rebuilt) : interpolated normal
 E             = xps_lightmap_halo3(sh0..sh3 at the lightmap uv, n)     the bundle's evaluator
-out           = sqrt(max(albedo * E / pi * diffuse_coefficient * exposure, 0))   ldr_gamma2's sqrt
+x             = albedo * E / pi * diffuse_coefficient * exposure
+out           = sqrt(tone(clamp(x, 0, 1)))                              h3::reference::to_screen ("To the screen")
 exposure      = 0.66943 * 2^clamp(stops)                                h3::world::exposure ("Exposure")
 ```
 
@@ -113,10 +114,10 @@ static_per_pixel of the self-illuminated sets (`disc_the_level_rmsh_variants_and
 glow  = tfetch(self_illum_map, uv * self_illum_map_xform)                         tf0
         * tfetch(self_illum_detail_map, ...) * 4.59479                            illum_detail only (c254.y)
         * self_illum_color * self_illum_intensity.x * g_alt_exposure.x            c234, c98, c12
-out   = sqrt(max((diffuse + glow) * exposure, 0))
+out   = sqrt(tone(clamp((diffuse + glow) * exposure, 0, 1)))
 ```
 
-The standard family draws one layer, so the glow's two maps take layer 1's base and detail slots of the batch (`h3::world::batch_uniform`); CPU reference `h3::reference::self_illumination`. `g_alt_exposure` is the camera's and is not read: **S**, 1 (`ALT_EXPOSURE`).
+The standard family draws one layer, so the glow's two maps take layer 1's base and detail slots of the batch (`h3::world::batch_uniform`); CPU reference `h3::reference::self_illumination`. `g_alt_exposure.x` is the camera's ("Exposure"), in the batch at `illum.w`.
 
 ### Albedo options and alpha test
 
@@ -140,14 +141,43 @@ cfxs  = scnr.camera_effects (exposure_flags bit 0: pass on to the next tag, the 
 stops = auto_exposure ? the feedback's target : exposure                                   0x8216b4b8
 stops = clamp(stops, exposure_minimum, exposure_maximum)                                   0x8216b4b8
 g_exposure   = (0.66943 * 2^stops, 2^hdr, 1 / 2^mips, 1 / 2^mips)                           0x8216bce0, 0x8216edb0
-g_alt_exposure = (x, g_exposure.x * x, 0, 0), x = 2^(state.0x15c - stops)                   0x8244ccb8
+alt   = cfxs.alt_exposure + (stops - cfxs.alt_exposure) * cfxs.alt_exposure_blend          0x8216ae48 (state.0x15c)
+g_alt_exposure = (x, g_exposure.x * x, 0, 0), x = 2^(alt - stops)                         0x8244ccb8
 ```
 
-The import carries the scenario's exposure fields in the lightmap bundle's manifest (`content::lightmap_bundle::Exposure`, `h3convert::lighting::exposure`); `h3::world::exposure` draws with them. Guardian's: the feedback on, 1.25 to 2.5 stops, so `g_exposure.x` is 1.59 to 3.79.
+Each `cfxs` setting has its own flags: bit 0 passes it to the next tag of the chain, and the chain's last tag, the one the globals tag names (`matg + 0x4fc`), is taken whatever its flags. Guardian's alt exposure settings pass on to `globals\default`'s, 0 and 0.3, so self-illumination draws at `0.66943 * 2^(0.3 stops)`: 0.30 times the lit colour's exposure at 2.5 stops ([notes/2026-12-06-composite-evidence.md](notes/2026-12-06-composite-evidence.md), "g_alt_exposure").
+
+The import carries the scenario's exposure fields, and the alt exposure's from the scenario or the globals' `cfxs`, in the lightmap bundle's manifest (`content::lightmap_bundle::Exposure`, `AltExposure`; `h3convert::lighting::exposure`, `globals_camera`); `h3::world::Camera::of` draws with them. A bundle without the alt settings draws self-illumination at `g_alt_exposure.x = 1` (`ALT_EXPOSURE`). Guardian's: the feedback on, 1.25 to 2.5 stops, so `g_exposure.x` is 1.59 to 3.79.
 
 The feedback (**S**): retail measures the frame's luminance (the `aux_exposure` chain, read back as a half) and moves the stops toward `auto_exposure_target` plus last frame's stops minus that measure. The frame is not measured here: the stops that draw an albedo under the bundle's mean light at that albedo, `log2(pi / (Y * 0.66943))`, stand for the target (`h3::world::mean_light_stops`), then the retail clamp applies.
 
 On Guardian that target is about 4.2 stops, so it draws at the 2.5 maximum. With the feedback off the target is `exposure`. A bundle with no exposure draws at 1, logged (`halo3_bundle`).
+
+### To the screen
+
+Retail renders each material into two targets and composes the screen from them in a postprocess (default.xex 0x82184298; [notes/2026-12-06-composite-evidence.md](notes/2026-12-06-composite-evidence.md)):
+
+```mermaid
+flowchart LR
+  m[material] -- "oC0: x = colour * g_exposure.x, sqrt under ldr_gamma2" --> ldr[LDR target, surface 0xd]
+  m -- "oC1: x / g_exposure.y, sqrt under hdr_gamma2" --> hdr[HDR target, surface 0xe]
+  hdr -- "squared, * g_exposure.y, over the threshold" --> bloom[bloom chain]
+  ldr --> fc[final_composite]
+  bloom -- "rgb, alpha 1" --> fc
+  fc --> screen
+```
+
+```text
+c   = ldr * bloom.a + bloom.rgb                       the LDR target as fetched, linear
+c   = hue_saturation_matrix * (c, 1)                  c229..c231
+c   = c * luminance(c)^(contrast - 1)                 c232, luminance = dot(c, 0.333)
+x   = min(c, W)                                       tone_curve_constants (c3), W = 1
+out = x * (1.5 / W + x * (0 + x * -0.5 / W^3))        1.5 x - 0.5 x^3
+```
+
+The curve's 1.5 at black (`1.4938016 / W`, `1.4938016` being `1 / 0.66943`) gives back the scale `g_exposure.x` takes out: the LDR target holds the scene at 0.669 times `2^stops`, and the curve takes the darks back to `2^stops` while it bends the rest to reach white, flat, where the target saturates (`x = 1`). Everything past that is white either way.
+
+The native family has one target, Halo 2's frame, so it applies the per-pixel part in the material's pass: the lit, exposed colour clamped to 0..1 (the LDR target's range), the curve, then `sqrt` (the frame holds gamma 2, as the LDR target does under `ldr_gamma2`): `h3::reference::to_screen`, `h3_to_screen` in `standard.wgsl`. Left out, each with nothing drawn in its place: the bloom (the composite adds nothing and scales by 1), the hue and saturation matrix and the contrast (identity and 1 with no screen effect acting), and `gamma_correct` (`c^(1/1.95)`, 0x822a40a8, on a path not traced).
 
 ## The terrain family
 
@@ -213,5 +243,6 @@ Rolled up in [import.md](import.md), "What's left".
 - Exposure (**S**): the luminance feedback's target ("Exposure"); the clamp, the scale and the settings are retail's. No scripted exposure (the TLS block at `r13 + 0xe0`, zero on a multiplayer map as far as read). The output's `sqrt` follows `ldr_gamma2` into Halo 2's frame.
 - `disc_guardian_renders_through_the_standard_family` writes `diagnostics.txt` beside its pictures: each native material's family, `albedo_color`, blend map and layers (coefficient, bump, transforms), each map's curve and mean texel before and after it, the bundle's mean light, the exposure, the pack's size and the coverage by triangle area per option set.
 - Culling: Halo 3's cull mode per material is not read.
-- `g_alt_exposure` (**S**): the self-illumination's exposure, taken as 1; retail's is `2^(state.0x15c - stops)` (0x8244ccb8), whose `0x15c` is not traced.
+- `g_alt_exposure`: the settings and the formula are retail's; a Guardian imported before the alt settings were read draws self-illumination at 1 until it is imported again.
+- To the screen (**S**): the LDR target's format and whether the hardware ungammas the composite's fetch are not traced; the composite is taken to read it linear (the depth-of-field variant squares it under `ldr_gamma2`, the plain one does not). The frame takes the curve's output as `sqrt`, as the LDR target under `ldr_gamma2`; retail's front buffer format and `gamma_correct`'s path (`c^(1/1.95)`) are not traced. The hue and saturation matrix is taken as the identity with no screen effect (its TLS block at `r13 + 0x21c` is not read). No bloom.
 - The alpha test's reference (**S**): in the render state, not the ucode; taken as 0.5.
