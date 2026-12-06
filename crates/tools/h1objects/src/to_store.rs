@@ -42,7 +42,7 @@ use crate::{Error, Result};
 
 /// The converter version, in every inputs hash. Raise it when a conversion
 /// changes what it writes.
-pub const CONVERTER: u32 = 15;
+pub const CONVERTER: u32 = 16;
 
 /// Groups of the tree whose tags are the asset converters' (slice 3): a
 /// stored tag names them by key and does not hold them.

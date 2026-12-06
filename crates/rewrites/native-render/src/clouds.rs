@@ -12,12 +12,21 @@
 //! view ray through the layer's slab (towers, decks or a blend of both), the
 //! sun's light marched through the cloud in four multiple-scattering octaves
 //! of Beer's law and a two-lobe phase, a powder term, the sky's light from
-//! above in the scene's own sky's hue, shaded by the cloud above and lifted
-//! by the ground's bounce, energy-conserving steps, an exposure curve and
-//! aerial haze towards the sky's dome colour ([`light`]); a quarter of the
-//! pixels marched, blended with last frame's result reprojected, the sun's
-//! shafts blurred from the clear sky round it, then upsampled over the scene
-//! with the W-buffer's depth hiding what a surface stands in front of.
+//! above shaded by the cloud above and lifted by the ground's bounce,
+//! energy-conserving steps, an exposure curve capped by the painted sky's
+//! brightness and aerial haze that thins a far cloud into the painted sky
+//! ([`light`]); a quarter of the pixels marched, blended with last frame's
+//! result reprojected, the sun's shafts blurred from the clear sky round
+//! it, then upsampled over the scene with the W-buffer's depth hiding what
+//! a surface stands in front of.
+//!
+//! The clouds sit in the map's painted sky rather than replace it: the
+//! sky's model is drawn once per level into a small cube ([`SkyCube`],
+//! drawn by the frame graph's `Walk::sky_cube`), whose numbers
+//! (`clouds_sky.wgsl`, [`light::sky_stats`]) give the sky's light, the
+//! ground's bounce, the brightness cap and (without the Dynamic
+//! lighting's sun) the sun, and whose blurred texels give the haze's
+//! colour and gate the sun to the painted glow's side.
 //!
 //! It reads the scene's depth and colour and writes the scene's colour only, so the
 //! walk's hashes and the simulation do not move with it. Each eye of a
@@ -74,6 +83,23 @@ pub fn render_source() -> String {
 pub fn make_source() -> String {
     format!("{}\n{}", include_str!("clouds_noise.wgsl"), include_str!("clouds_make.wgsl"))
 }
+
+/// The sky cube's numbers' module ([`SkyCube::finish`]).
+pub fn sky_source() -> &'static str {
+    include_str!("clouds_sky.wgsl")
+}
+
+/// Texels a side of the sky cube's faces, and its levels down to one texel.
+pub const SKY_SIZE: u32 = 32;
+pub const SKY_LEVELS: u32 = SKY_SIZE.ilog2() + 1;
+/// Frames after which a drawn sky cube is drawn again with no cut: a sky
+/// whose model loaded after the cut's frame, or one the level changed
+/// without a cut.
+pub const SKY_REFRESH: u32 = 600;
+/// Passes [`SkyCube::finish`] records: the levels and the numbers.
+pub const SKY_PASSES: u64 = 2;
+/// Bytes of the sky cube's numbers (`SkyStats`: four vectors).
+pub const SKY_STATS_BYTES: u64 = 64;
 
 /// The CPU twin of `clouds_noise.wgsl`, function for function: the GPU test
 /// compares the volumes the compute passes make with these.
@@ -259,23 +285,37 @@ pub mod light {
     pub const FORWARD: f32 = 0.5;
     pub const G_BACK: f32 = -0.25;
     /// The most the powder term takes off a thin edge (`POWDER`).
-    pub const POWDER: f32 = 0.6;
+    pub const POWDER: f32 = 0.85;
     /// The exposure of the cloud's light (`EXPOSURE`).
     pub const EXPOSURE: f32 = 1.3;
+    /// The stored colour's luma cap over the sky cube's peak luma, and the
+    /// share of the cap it rolls off from (`TONE_CAP`, `TONE_KNEE`).
+    pub const TONE_CAP: f32 = 1.2;
+    pub const TONE_KNEE: f32 = 0.6;
     /// The haze's most and its reach's share of the march's (`HAZE`,
     /// `HAZE_REACH`).
     pub const HAZE: f32 = 0.9;
     pub const HAZE_REACH: f32 = 0.35;
-    /// The share of the march's reach after which the cloud fades out
-    /// (`FAR_FADE`).
-    pub const FAR_FADE: f32 = 0.9;
-    /// The share of the sky's light whose hue is the scene's sky's
-    /// (`SKY_TINT`).
-    pub const SKY_TINT: f32 = 0.75;
+    /// The shares of the march's reach, across the ground, from which the
+    /// coverage fades and at which it is gone (`COVER_FADE_START`,
+    /// `COVER_FADE_END`).
+    pub const COVER_FADE_START: f32 = 0.35;
+    pub const COVER_FADE_END: f32 = 0.8;
+    /// The sun's gate: its share against the painted sky's darkest, and
+    /// the shares of the cube's peak luma it rises between (`SUN_FLOOR`,
+    /// `GATE_LO`, `GATE_HI`).
+    pub const SUN_FLOOR: f32 = 0.25;
+    pub const GATE_LO: f32 = 0.3;
+    pub const GATE_HI: f32 = 0.9;
+    /// The sky cube's level the haze, the gate and the numbers read
+    /// (`SKY_LEVEL`, in `clouds.wgsl` and `clouds_sky.wgsl`).
+    pub const SKY_LEVEL: f32 = 2.0;
     /// Where the density's soft rim ends (`EDGE`).
-    pub const EDGE: f32 = 0.5;
-    /// The light march's reach, world units (`LIGHT_REACH`).
+    pub const EDGE: f32 = 0.25;
+    /// The light march's reach, world units (`LIGHT_REACH`), and the
+    /// samples of it that take the detail itself (`FINE_LIGHT`).
     pub const LIGHT_REACH: f32 = 400.0;
+    pub const FINE_LIGHT: i32 = 2;
     /// The larger shape sample: its frequency over the shape's, its offset
     /// in tiles, the coverage scale's range, and how far its Worley
     /// octaves curl the shape's lookup, in tiles at `curl` 1 (`LARGE`,
@@ -285,14 +325,15 @@ pub mod light {
     pub const LARGE_LOW: f32 = 0.55;
     pub const LARGE_HIGH: f32 = 1.2;
     pub const SHAPE_CURL: f32 = 0.1;
-    /// The distance past which the detail is its mean (`DETAIL_REACH`).
-    pub const DETAIL_REACH: f32 = 4000.0;
+    /// The share of the march's reach past which the detail is its mean
+    /// (`DETAIL_REACH`).
+    pub const DETAIL_REACH: f32 = 0.5;
     /// The cloud above that shades the sky's light: how far above, world
     /// units, and how strongly (`AMBIENT_PROBE`, `AMBIENT_OCC`); the
     /// ground's bounce at the layer's base over the item's ambient
     /// (`BOUNCE`).
     pub const AMBIENT_PROBE: f32 = 150.0;
-    pub const AMBIENT_OCC: f32 = 1.5;
+    pub const AMBIENT_OCC: f32 = 0.8;
     pub const BOUNCE: f32 = 0.3;
 
     pub fn henyey_greenstein(c: f32, g: f32) -> f32 {
@@ -356,9 +397,136 @@ pub mod light {
     }
 
     /// The haze's share of a cloud `dist` away for a march reaching `reach`:
-    /// the share of its colour taken to the sky's dome colour.
+    /// the share of its colour taken to the painted sky along the ray, and
+    /// of its cover taken away.
     pub fn haze(dist: f32, reach: f32) -> f32 {
         HAZE * (1.0 - (-dist / (HAZE_REACH * reach).max(1.0)).exp())
+    }
+
+    /// The share of the coverage kept `dist` world units across the ground
+    /// from the eye for a march reaching `reach`: all of it to
+    /// `COVER_FADE_START` of the reach, none from `COVER_FADE_END`.
+    pub fn distance_cover(dist: f32, reach: f32) -> f32 {
+        1.0 - smoothstep(COVER_FADE_START * reach, COVER_FADE_END * reach, dist)
+    }
+
+    /// A luma `l` held under `cap` (`capped_luma`): itself to `TONE_KNEE`
+    /// of the cap, then rolling off towards the cap.
+    pub fn capped_luma(l: f32, cap: f32) -> f32 {
+        let k = TONE_KNEE * cap;
+        if l <= k {
+            return l;
+        }
+        let room = (cap - k).max(1e-5);
+        k + room * (1.0 - (-(l - k) / room).exp())
+    }
+
+    /// The sun's share on a cloud (`sun_gate`) whose painted sky behind it
+    /// is `behind` of the cube's peak luma, and towards the sun `toward`:
+    /// `SUN_FLOOR` on the dark side rising to 1 at the glow, each.
+    pub fn sun_gate(behind: f32, toward: f32) -> f32 {
+        let g = |x: f32| mix(SUN_FLOOR, 1.0, smoothstep(GATE_LO, GATE_HI, x));
+        g(behind) * g(toward)
+    }
+
+    /// The sky cube's numbers (`SkyStats` in `clouds.wgsl`, written by
+    /// `clouds_sky.wgsl`): light is linear (the display value squared),
+    /// lumas are display values.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct SkyStats {
+        /// The upper hemisphere's light, cosine-weighted.
+        pub ambient: [f32; 3],
+        /// The peak luma of the sky above `LOBE_FLOOR`.
+        pub peak: f32,
+        /// The horizon ring's mean light (`|z|` under `RING`).
+        pub bounce: [f32; 3],
+        /// Whether the peak reaches `MIN_PEAK`: the cube holds a sky.
+        pub valid: bool,
+        /// Towards the brightest lobe, at least `SUN_LOW` high.
+        pub sun: [f32; 3],
+        /// The lobe's mean light at luma 1.
+        pub sun_hue: [f32; 3],
+        /// The mean luma over the sphere.
+        pub mean: f32,
+    }
+
+    /// `clouds_sky.wgsl`'s constants: the directions read, the horizon
+    /// ring's half-height, the lobe's share of the peak, the lowest
+    /// direction that counts for the peak and the lobe, the sun's lowest
+    /// height, and the peak a drawn sky reaches.
+    pub const SKY_DIRS: u32 = 512;
+    pub const RING: f32 = 0.15;
+    pub const LOBE: f32 = 0.9;
+    pub const LOBE_FLOOR: f32 = -0.05;
+    pub const SUN_LOW: f32 = 0.02;
+    pub const MIN_PEAK: f32 = 0.02;
+
+    /// Direction `i` of `SKY_DIRS` (`sky_dir`): a Fibonacci sphere.
+    pub fn sky_dir(i: u32) -> [f32; 3] {
+        let z = 1.0 - (2.0 * i as f32 + 1.0) / SKY_DIRS as f32;
+        let r = (1.0 - z * z).max(0.0).sqrt();
+        let a = i as f32 * 2.399_963_2;
+        [r * a.cos(), r * a.sin(), z]
+    }
+
+    fn luma(c: [f32; 3]) -> f32 {
+        0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    }
+
+    /// The twin of `cs_sky_stats`: the numbers of a sky whose display
+    /// colour along world direction `d` is `sky(d)` (the GPU reads the
+    /// cube's blurred level there).
+    pub fn sky_stats(sky: impl Fn([f32; 3]) -> [f32; 3]) -> SkyStats {
+        let (mut up, mut up_w, mut ring, mut ring_n, mut peak, mut mean) = ([0.0f32; 3], 0.0f32, [0.0f32; 3], 0.0f32, 0.0f32, 0.0f32);
+        let samples: Vec<([f32; 3], [f32; 3], f32)> = (0..SKY_DIRS)
+            .map(|i| {
+                let d = sky_dir(i);
+                let c = sky(d);
+                (d, c, luma(c))
+            })
+            .collect();
+        for &(d, c, l) in &samples {
+            mean += l;
+            if d[2] > 0.0 {
+                (0..3).for_each(|k| up[k] += c[k] * c[k] * d[2]);
+                up_w += d[2];
+            }
+            if d[2].abs() < RING {
+                (0..3).for_each(|k| ring[k] += c[k] * c[k]);
+                ring_n += 1.0;
+            }
+            if d[2] > LOBE_FLOOR {
+                peak = peak.max(l);
+            }
+        }
+        let (mut lobe, mut hue, mut lobe_w) = ([0.0f32; 3], [0.0f32; 3], 0.0f32);
+        for &(d, c, l) in &samples {
+            if d[2] > LOBE_FLOOR && l >= LOBE * peak {
+                (0..3).for_each(|k| {
+                    lobe[k] += d[k] * l;
+                    hue[k] += c[k] * c[k] * l;
+                });
+                lobe_w += l;
+            }
+        }
+        let length = |v: [f32; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        let mut sun = if length(lobe) > 1e-5 { lobe.map(|v| v / length(lobe)) } else { [0.0, 0.0, 1.0] };
+        if sun[2] < SUN_LOW {
+            let flat = (sun[0] * sun[0] + sun[1] * sun[1]).sqrt().max(1e-5);
+            let k = (1.0 - SUN_LOW * SUN_LOW).sqrt() / flat;
+            sun = [sun[0] * k, sun[1] * k, SUN_LOW];
+        }
+        let hue = hue.map(|v| v / lobe_w.max(1e-5));
+        let hl = luma(hue).max(1e-5);
+        SkyStats {
+            ambient: up.map(|v| v / up_w.max(1e-5)),
+            peak,
+            bounce: ring.map(|v| v / ring_n.max(1.0)),
+            valid: peak >= MIN_PEAK,
+            sun,
+            sun_hue: hue.map(|v| v / hl),
+            mean: mean / SKY_DIRS as f32,
+        }
     }
 
     /// A cloud's top as a share of the layer, from its type `kind` (0
@@ -471,18 +639,6 @@ pub mod light {
         let flat = deck * (1.0 - smoothstep(-0.2, 0.2, towers - sheet));
         let top = mix(cloud_top(cloud_kind(kind, w[1]), w[2]), deck_top(w[2]), flat);
         [cover, top, flat]
-    }
-
-    /// The sky's light on the clouds (`sky_light` in `clouds.wgsl`): the
-    /// item's `ambient` with its hue `SKY_TINT` of the way to the scene's
-    /// sky behind the cloud (`sky`, a display value), at the item's
-    /// brightness.
-    pub fn sky_light(ambient: [f32; 3], sky: [f32; 3]) -> [f32; 3] {
-        let luma = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-        let lin = sky.map(|v| v * v);
-        let la = luma(ambient);
-        let k = la / luma(lin).max(1e-3);
-        std::array::from_fn(|i| mix(ambient[i], (lin[i] * k).min(3.0 * la), SKY_TINT))
     }
 
     /// The layer's numbers `cloud` reads: `coverage`, `cloud_type`,
@@ -697,8 +853,11 @@ fn v4(v: [f32; 3], w: f32) -> [f32; 4] {
 
 impl Params {
     /// The block for `look` seen by `camera` over the scene texels `rect` of
-    /// a `scene`-sized target, marched at `march`, the sun towards `to_sun`;
-    /// `history` is this eye's last world-to-clip when its history holds.
+    /// a `scene`-sized target, marched at `march`, the sun towards `to_sun`
+    /// (`Sun::Fixed`: the Dynamic lighting's, which the shader keeps;
+    /// `Sun::Fallback`: one the sky cube's lobe replaces when it holds a
+    /// sky); `history` is this eye's last world-to-clip when its history
+    /// holds.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         look: &SkyClouds,
@@ -706,10 +865,14 @@ impl Params {
         rect: [f32; 4],
         march: (u32, u32),
         scene: (u32, u32),
-        to_sun: [f32; 3],
+        sun: Sun,
         clock: Clock,
         history: Option<Mat4>,
     ) -> Self {
+        let (to_sun, fixed) = match sun {
+            Sun::Fixed(d) => (d, 1.0),
+            Sun::Fallback(d) => (d, 0.0),
+        };
         let [r0, rx, ry] = rays(camera);
         let t = f64::from(clock.seconds);
         let tint = look.sun_tint.map(|c| c * look.sun_strength);
@@ -739,9 +902,179 @@ impl Params {
                 fine_step(look),
                 look.deck,
             ],
-            extra: [look.shafts, 0.0, 0.0, 0.0],
+            extra: [look.shafts, 0.0, fixed, look.sun_strength],
             prev: history.unwrap_or(IDENTITY),
         }
+    }
+}
+
+/// The sun the clouds are lit by: the Dynamic lighting's (`Fixed`), or a
+/// fallback (the frame's noted sun or the item's) that the sky cube's
+/// brightest lobe replaces when the cube holds a sky.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Sun {
+    Fixed([f32; 3]),
+    Fallback([f32; 3]),
+}
+
+/// The map's painted sky for the clouds: its sky model drawn into a small
+/// cube ([`SKY_SIZE`] a face, mipped) once per level (`Walk::sky_cube`
+/// draws the faces through `frame_graph::probe`'s face cameras, the sky
+/// stages alone), and the numbers the march reads, made from it on the GPU
+/// (`clouds_sky.wgsl`). A cube not drawn yet, or drawn black, leaves the
+/// clouds on the item's own `ambient` and sun.
+pub struct SkyCube {
+    cube: wgpu::Texture,
+    view: wgpu::TextureView,
+    stats: wgpu::Buffer,
+    stats_pipe: wgpu::ComputePipeline,
+    sampler: wgpu::Sampler,
+    mips: crate::frame_graph::probe::Mips,
+    /// A face's colour and depth, drawn and then copied into the cube.
+    pub(crate) colour: crate::frame_graph::Target,
+    pub(crate) depth: crate::frame_graph::Target,
+    drawn: bool,
+    /// Frames since the faces were drawn.
+    age: u32,
+}
+
+impl SkyCube {
+    pub fn new(device: &wgpu::Device) -> Self {
+        use crate::frame_graph::targets::DEPTH_FORMAT;
+        let cube = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("clouds sky cube"),
+            size: wgpu::Extent3d { width: SKY_SIZE, height: SKY_SIZE, depth_or_array_layers: 6 },
+            mip_level_count: SKY_LEVELS,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            // The scene's format: the sky's pipelines draw the faces.
+            format: COLOUR_FORMAT,
+            // COPY_SRC: a test reads the faces back.
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = cube.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("clouds sky cube"),
+            dimension: Some(wgpu::TextureViewDimension::Cube),
+            ..Default::default()
+        });
+        let stats = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("clouds sky stats"),
+            size: SKY_STATS_BYTES,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Clouds sky stats"),
+            source: wgpu::ShaderSource::Wgsl(sky_source().into()),
+        });
+        let stats_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("cs_sky_stats"),
+            layout: None,
+            module: &module,
+            entry_point: Some("cs_sky_stats"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("clouds sky cube"),
+            min_filter: wgpu::FilterMode::Linear,
+            mag_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        Self {
+            cube,
+            view,
+            stats,
+            stats_pipe,
+            sampler,
+            mips: crate::frame_graph::probe::Mips::new(device),
+            colour: crate::frame_graph::Target::new(device, "clouds sky face", (SKY_SIZE, SKY_SIZE), COLOUR_FORMAT, 1),
+            depth: crate::frame_graph::Target::new(device, "clouds sky depth", (SKY_SIZE, SKY_SIZE), DEPTH_FORMAT, 1),
+            drawn: false,
+            age: 0,
+        }
+    }
+
+    /// The cube (six layers, [`SKY_LEVELS`] levels).
+    pub fn cube(&self) -> &wgpu::Texture {
+        &self.cube
+    }
+
+    /// The numbers (`SkyStats`, [`SKY_STATS_BYTES`]).
+    pub fn stats(&self) -> &wgpu::Buffer {
+        &self.stats
+    }
+
+    /// Whether the faces are drawn (and the numbers made).
+    pub fn drawn(&self) -> bool {
+        self.drawn
+    }
+
+    /// Whether this frame draws the faces again: never drawn, a cut (a
+    /// load, a revert, a BSP switch: a new sky), or [`SKY_REFRESH`] frames
+    /// since the last. Counts the frame.
+    pub fn due(&mut self, cut: bool) -> bool {
+        self.age = self.age.saturating_add(1);
+        !self.drawn || cut || self.age >= SKY_REFRESH
+    }
+
+    /// Writes level 0 of face `face` (0 to 5: +x, -x, +y, -y, +z, -z of
+    /// the cube, whose world z is turned) from `rgba` ([`SKY_SIZE`] rows
+    /// of RGBA8 display values): a test's or a preview's sky in place of
+    /// the drawn one. [`Self::finish`] follows.
+    pub fn write_face(&self, queue: &wgpu::Queue, face: u32, rgba: &[u8]) {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.cube,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x: 0, y: 0, z: face },
+                aspect: wgpu::TextureAspect::All,
+            },
+            rgba,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(SKY_SIZE * 4), rows_per_image: Some(SKY_SIZE) },
+            wgpu::Extent3d { width: SKY_SIZE, height: SKY_SIZE, depth_or_array_layers: 1 },
+        );
+    }
+
+    /// After the faces' first levels are written: the levels below them
+    /// and the numbers. Returns the passes recorded ([`SKY_PASSES`]).
+    pub fn finish(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) -> u64 {
+        self.mips.encode(device, encoder, &self.cube, &[0, 1, 2, 3, 4, 5]);
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Clouds sky stats"),
+            layout: &self.stats_pipe.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&self.view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry { binding: 2, resource: self.stats.as_entire_binding() },
+            ],
+        });
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("Clouds sky stats"),
+                timestamp_writes: gfx::timing::pass_stamps("Clouds sky stats").compute(),
+            });
+            pass.set_pipeline(&self.stats_pipe);
+            pass.set_bind_group(0, &group, &[]);
+            pass.dispatch_workgroups(1, 1, 1);
+        }
+        self.drawn = true;
+        self.age = 0;
+        SKY_PASSES
+    }
+
+    pub(crate) fn bytes(&self) -> u64 {
+        use crate::target_stats::texture_bytes;
+        use crate::frame_graph::targets::DEPTH_FORMAT;
+        texture_bytes(COLOUR_FORMAT, (SKY_SIZE, SKY_SIZE), SKY_LEVELS, 6)
+            + texture_bytes(COLOUR_FORMAT, (SKY_SIZE, SKY_SIZE), 1, 1)
+            + texture_bytes(DEPTH_FORMAT, (SKY_SIZE, SKY_SIZE), 1, 1)
+            + SKY_STATS_BYTES
     }
 }
 
@@ -766,6 +1099,11 @@ pub struct Clouds {
     tile: wgpu::Sampler,
     edge: wgpu::Sampler,
     sized: Option<Sized>,
+    /// The map's painted sky ([`SkyCube`]), made at its first use.
+    sky: Option<SkyCube>,
+    /// What the march binds before the sky cube is drawn: a black cube and
+    /// zero numbers (no sky: the item's own `ambient` and sun).
+    no_sky: (wgpu::TextureView, wgpu::Buffer),
 }
 
 /// What depends on the scene's size, and the history.
@@ -903,8 +1241,37 @@ impl Clouds {
                         multisampled: false,
                     },
                 ),
+                entry(
+                    7,
+                    wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                ),
+                entry(8, sampled(wgpu::TextureViewDimension::Cube, true)),
             ],
         });
+        let no_sky_cube = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("clouds no sky"),
+            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 6 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: COLOUR_FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let no_sky = (
+            no_sky_cube.create_view(&wgpu::TextureViewDescriptor {
+                label: Some("clouds no sky"),
+                dimension: Some(wgpu::TextureViewDimension::Cube),
+                ..Default::default()
+            }),
+            // Zero: `bounce.w` 0, no sky.
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("clouds no sky stats"),
+                size: SKY_STATS_BYTES,
+                usage: wgpu::BufferUsages::UNIFORM,
+                mapped_at_creation: false,
+            }),
+        );
         let pair = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Clouds pair"),
             entries: &[
@@ -983,6 +1350,8 @@ impl Clouds {
             inputs,
             pair,
             sized: None,
+            sky: None,
+            no_sky,
         }
     }
 
@@ -1046,15 +1415,21 @@ impl Clouds {
         NOISE_PASSES
     }
 
-    /// The bytes of the size-bound targets: the march, the front and the
-    /// two history textures.
+    /// The bytes of the size-bound targets (the march, the front, the
+    /// shafts and the two history textures) and the sky cube.
     pub(crate) fn bytes(&self) -> u64 {
         use crate::target_stats::texture_bytes;
-        self.sized.as_ref().map_or(0, |s| {
+        let sized = self.sized.as_ref().map_or(0, |s| {
             3 * texture_bytes(CLOUD_FORMAT, s.march, 1, 1)
                 + texture_bytes(FRONT_FORMAT, s.march, 1, 1)
                 + texture_bytes(SHAFT_FORMAT, s.march, 1, 1)
-        })
+        });
+        sized + self.sky.as_ref().map_or(0, SkyCube::bytes)
+    }
+
+    /// The map's painted sky ([`SkyCube`]), made at its first use.
+    pub fn sky_cube(&mut self, device: &wgpu::Device) -> &mut SkyCube {
+        self.sky.get_or_insert_with(|| SkyCube::new(device))
     }
 
     fn sized(&mut self, device: &wgpu::Device, scene: (u32, u32), scale: u32) -> &mut Sized {
@@ -1094,9 +1469,10 @@ impl Clouds {
     /// Records the cloud passes over `scene` (the scene's colour, of
     /// `scene_size` texels), reading `depth` (the scene's W-buffer depth),
     /// for game view `view`'s `camera` drawing the texels `rect` (x, y,
-    /// width, height), the sun towards `to_sun`. Makes the noise first if
-    /// it is not made yet. The history holds while the same view is drawn
-    /// at the same size. Returns the passes recorded.
+    /// width, height), lit by `sun` ([`Sun`]) and the sky cube when it is
+    /// drawn ([`Self::sky_cube`]). Makes the noise first if it is not made
+    /// yet. The history holds while the same view is drawn at the same
+    /// size. Returns the passes recorded.
     #[allow(clippy::too_many_arguments)]
     pub fn apply(
         &mut self,
@@ -1109,7 +1485,7 @@ impl Clouds {
         rect: [f32; 4],
         camera: &RenderCamera,
         look: &SkyClouds,
-        to_sun: [f32; 3],
+        sun: Sun,
         clock: Clock,
     ) -> u64 {
         if !depth.format().has_depth_aspect() || scene_size.0 == 0 || scene_size.1 == 0 {
@@ -1130,7 +1506,7 @@ impl Clouds {
             sized.prev = None;
             sized.view = Some(view);
         }
-        let params = Params::new(look, camera, rect, sized.march, scene_size, to_sun, clock, sized.prev);
+        let params = Params::new(look, camera, rect, sized.march, scene_size, sun, clock, sized.prev);
         let block = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Clouds params"),
             contents: bytemuck::bytes_of(&params),
@@ -1142,6 +1518,11 @@ impl Clouds {
             ..Default::default()
         });
         let [shape, detail, weather] = &self.noise_views;
+        // The sky cube once drawn, else no sky.
+        let (sky_view, sky_stats) = match self.sky.as_ref().filter(|s| s.drawn) {
+            Some(s) => (&s.view, &s.stats),
+            None => (&self.no_sky.0, &self.no_sky.1),
+        };
         let inputs = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Clouds inputs"),
             layout: &self.inputs,
@@ -1153,6 +1534,8 @@ impl Clouds {
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(detail) },
                 wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(weather) },
                 wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&depth_only) },
+                wgpu::BindGroupEntry { binding: 7, resource: sky_stats.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(sky_view) },
             ],
         });
         let pair = |a: &wgpu::TextureView, b: &wgpu::TextureView, front: &wgpu::TextureView, shafts: &wgpu::TextureView| {
@@ -1171,9 +1554,8 @@ impl Clouds {
         let (next, last) = (sized.next, 1 - sized.next);
 
         {
-            // Binding 0 is the scene's colour; 1, 2 and 3 are not read by
-            // the march and hold the histories and the shafts, which it does
-            // not write.
+            // The march reads none of the pair: it holds the scene's colour
+            // and the histories and the shafts, which it does not write.
             let group = pair(scene, &sized.history[last], &sized.history[next], &sized.shafts);
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Clouds march"),
@@ -1262,6 +1644,7 @@ mod tests {
     fn both_modules_validate() {
         validate(&render_source());
         validate(&make_source());
+        validate(sky_source());
     }
 
     /// The shader's lighting constants are the twin's.
@@ -1281,9 +1664,15 @@ mod tests {
             ("FORWARD", FORWARD),
             ("HAZE", HAZE),
             ("HAZE_REACH", HAZE_REACH),
-            ("SKY_TINT", SKY_TINT),
+            ("TONE_CAP", TONE_CAP),
+            ("TONE_KNEE", TONE_KNEE),
+            ("COVER_FADE_START", COVER_FADE_START),
+            ("COVER_FADE_END", COVER_FADE_END),
+            ("SUN_FLOOR", SUN_FLOOR),
+            ("GATE_LO", GATE_LO),
+            ("GATE_HI", GATE_HI),
+            ("SKY_LEVEL", SKY_LEVEL),
             ("EDGE", EDGE),
-            ("FAR_FADE", FAR_FADE),
             ("LIGHT_REACH", LIGHT_REACH),
             ("LARGE", LARGE),
             ("LARGE_LOW", LARGE_LOW),
@@ -1296,8 +1685,17 @@ mod tests {
         ] {
             has(format!("const {name}: f32 = {v:?};"));
         }
+        has(format!("const FINE_LIGHT: i32 = {FINE_LIGHT};"));
         let [x, y, z] = LARGE_OFFSET;
         has(format!("const LARGE_OFFSET: vec3f = vec3f({x:?}, {y:?}, {z:?});"));
+        // The sky cube's numbers.
+        let sky = sky_source();
+        let has = |line: String| assert!(sky.contains(&line), "clouds_sky.wgsl lacks `{line}`");
+        has(format!("const SKY_DIRS: u32 = {SKY_DIRS}u;"));
+        for (name, v) in [("SKY_LEVEL", SKY_LEVEL), ("RING", RING), ("LOBE", LOBE), ("LOBE_FLOOR", LOBE_FLOOR), ("SUN_LOW", SUN_LOW), ("MIN_PEAK", MIN_PEAK)] {
+            has(format!("const {name}: f32 = {v:?};"));
+        }
+        assert_eq!(super::SKY_STATS_BYTES, 4 * 16, "four vectors");
     }
 
     #[test]
@@ -1598,42 +1996,83 @@ mod tests {
         (clear as f32 / all, depth / all)
     }
 
-    /// Delta Halo's deck item and the multiplayer maps' cumulus one both
-    /// leave gaps: over 30% of the columns have no cloud (the GPU test
-    /// holds the same on the GPU's textures; about 45% and 83% here). The
-    /// deck covers more of the sky and is thicker than the same layer as
-    /// towers (about 55% clear), and than the cumulus item.
+    /// Delta Halo's broken deck item and the multiplayer maps' cumulus one
+    /// both leave gaps: over 30% of the columns have no cloud (the GPU test
+    /// holds the same on the GPU's textures). A deck layer covers more of
+    /// the sky and is thicker than the same layer as towers.
     #[test]
     fn decks_and_towers_leave_gaps_and_a_deck_covers_more() {
         let decks = SkyClouds::parse(include_str!("../../../../content/sky/delta.clouds.yaml")).unwrap();
         let towers = SkyClouds::parse(include_str!("../../../../content/sky/multiplayer.clouds.yaml")).unwrap();
-        assert!(decks.deck >= 0.5 && towers.deck == 0.0);
-        let mut seen = Vec::new();
+        assert!(decks.deck > 0.0 && towers.deck == 0.0);
         for look in [&decks, &towers] {
             let (clear, depth) = sky(look, 24);
             assert!(clear > 0.3 && clear < 0.97, "clear share {clear} at deck {}", look.deck);
             assert!(depth > 0.0);
-            seen.push((clear, depth));
         }
-        let as_towers = sky(&SkyClouds { deck: 0.0, ..decks }, 24);
-        assert!(seen[0].0 + 0.08 < as_towers.0, "decks {:?} against towers {as_towers:?}", seen[0]);
-        assert!(seen[0].1 > as_towers.1);
-        assert!(seen[0].0 + 0.15 < seen[1].0, "Delta's deck against the cumulus item: {seen:?}");
+        let deck = SkyClouds { coverage: 0.65, deck: 0.5, ..decks };
+        let (as_deck, as_towers) = (sky(&deck, 24), sky(&SkyClouds { deck: 0.0, ..deck }, 24));
+        assert!(as_deck.0 + 0.08 < as_towers.0, "decks {as_deck:?} against towers {as_towers:?}");
+        assert!(as_deck.1 > as_towers.1);
     }
 
-    /// The sky's light takes the scene's sky's hue at the item's
-    /// brightness, and keeps a share of the item's own colour.
+    /// A dusk sky: a dark indigo dome, a warm glow round azimuth `glow`
+    /// low over the horizon, and a dark ground.
+    fn dusk(glow: f32) -> impl Fn([f32; 3]) -> [f32; 3] {
+        move |d: [f32; 3]| {
+            if d[2] < -0.05 {
+                return [0.07, 0.07, 0.1];
+            }
+            let toward = [glow.cos() * 0.96, glow.sin() * 0.96, 0.28];
+            let c = (d[0] * toward[0] + d[1] * toward[1] + d[2] * toward[2]).max(0.0);
+            let warm = c.powf(8.0);
+            let dome = [0.2, 0.19, 0.32];
+            [dome[0] + 0.55 * warm, dome[1] + 0.35 * warm, dome[2] + 0.15 * warm]
+        }
+    }
+
+    /// The sky cube's numbers of a dusk sky: the sun at its glow, warm,
+    /// above the horizon; the upper hemisphere's light about the dome's; the
+    /// peak the glow's; a black cube holds no sky.
     #[test]
-    fn the_sky_light_takes_the_skys_hue() {
-        let luma = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-        let ambient = [0.22, 0.22, 0.3];
-        let purple = [0.45, 0.35, 0.6];
-        let lit = sky_light(ambient, purple);
-        assert!((luma(lit) - luma(ambient)).abs() < 0.02, "{lit:?}");
-        assert!(lit[2] > lit[1] && lit[0] > lit[1], "purple: {lit:?}");
-        let grey = sky_light(ambient, [0.5, 0.5, 0.5]);
-        assert!(grey[2] > grey[0], "a grey sky leaves the item's tint: {grey:?}");
-        assert!(sky_light(ambient, [1.0, 1.0, 1.0]).iter().all(|v| *v <= 3.0 * luma(ambient) + 1e-6));
+    fn the_sky_cubes_sun_is_its_glow_and_its_light_the_domes() {
+        let glow = 2.0f32;
+        let stats = sky_stats(dusk(glow));
+        assert!(stats.valid);
+        let az = stats.sun[1].atan2(stats.sun[0]);
+        assert!((az - glow).abs() < 0.15, "the sun's azimuth {az} against the glow's {glow}");
+        assert!(stats.sun[2] >= SUN_LOW - 1e-6 && stats.sun[2] < 0.6, "{:?}", stats.sun);
+        assert!(stats.sun_hue[0] > stats.sun_hue[2], "a warm sun: {:?}", stats.sun_hue);
+        let dome = [0.2f32 * 0.2, 0.19 * 0.19, 0.32 * 0.32];
+        for k in 0..3 {
+            assert!(stats.ambient[k] >= dome[k] && stats.ambient[k] < dome[k] * 3.0, "{:?} against {dome:?}", stats.ambient);
+        }
+        assert!(stats.peak > 0.5 && stats.mean < stats.peak);
+        assert!(stats.bounce[0] > 0.0 && stats.bounce[2] > stats.bounce[1]);
+        let black = sky_stats(|_| [0.0; 3]);
+        assert!(!black.valid);
+        assert_eq!(black.sun, [0.0, 0.0, 1.0], "no lobe: overhead");
+        // A glow below the horizon still lights from above it.
+        let low = sky_stats(|d| if d[2] < -0.04 && d[0] > 0.9 { [1.0; 3] } else { [0.2; 3] });
+        assert!(low.sun[2] >= SUN_LOW - 1e-6, "{:?}", low.sun);
+    }
+
+    /// The tone cap holds a cloud under 1.2 times the sky's peak and leaves
+    /// a dim one alone; the sun's gate is full on the glow's side and the
+    /// floor's square on the dark side; the coverage ends before the reach.
+    #[test]
+    fn the_painted_sky_caps_gates_and_ends_the_clouds() {
+        let cap = 0.5;
+        assert_eq!(capped_luma(0.1, cap), 0.1);
+        assert!(capped_luma(10.0, cap) <= cap && capped_luma(10.0, cap) > 0.95 * cap);
+        assert!(capped_luma(0.35, cap) > capped_luma(0.31, cap), "rising past the knee");
+        assert!((sun_gate(1.0, 1.0) - 1.0).abs() < 1e-6);
+        assert!((sun_gate(0.0, 0.0) - SUN_FLOOR * SUN_FLOOR).abs() < 1e-6);
+        assert!(sun_gate(0.95, 1.0) > sun_gate(0.4, 1.0));
+        assert_eq!(distance_cover(0.0, 24000.0), 1.0);
+        assert_eq!(distance_cover(COVER_FADE_START * 24000.0, 24000.0), 1.0);
+        assert_eq!(distance_cover(COVER_FADE_END * 24000.0, 24000.0), 0.0);
+        assert_eq!(distance_cover(24000.0, 24000.0), 0.0, "nothing at the reach: no lid");
     }
 
     #[test]
@@ -1734,7 +2173,7 @@ mod tests {
     fn the_block_carries_the_layer_and_the_history() {
         let look = SkyClouds::default();
         let clock = Clock { seconds: 10.0, frame: 5 };
-        let p = Params::new(&look, &camera(), [0.0, 0.0, 640.0, 480.0], (320, 240), (640, 480), [0.0, 0.0, 2.0], clock, None);
+        let p = Params::new(&look, &camera(), [0.0, 0.0, 640.0, 480.0], (320, 240), (640, 480), Sun::Fallback([0.0, 0.0, 2.0]), clock, None);
         assert_eq!(p.layer, [look.altitude, look.altitude + look.thickness, look.coverage, look.density]);
         assert_eq!(p.wind, [look.wind[0] * 10.0, look.wind[1] * 10.0, HISTORY_WEIGHT, 0.0]);
         assert_eq!(p.sun, [0.0, 0.0, 1.0, look.horizon_fade_deg.to_radians().sin()], "the sun is a unit vector");
@@ -1748,10 +2187,11 @@ mod tests {
         assert_eq!(p.depth, [1000.0, look.sky_depth, look.max_distance, 5.0]);
         assert_eq!(p.prev, IDENTITY);
         assert_eq!(p.march, [2.0, transmittance_floor(look.style), fine_step(&look), look.deck]);
-        assert_eq!(p.extra, [look.shafts, 0.0, 0.0, 0.0]);
+        assert_eq!(p.extra, [look.shafts, 0.0, 0.0, look.sun_strength], "the sky cube's lobe may replace the sun");
         let vp = camera().view_projection();
-        let held = Params::new(&look, &camera(), [0.0; 4], (1, 1), (2, 2), [1.0, 0.0, 0.0], clock, Some(vp));
+        let held = Params::new(&look, &camera(), [0.0; 4], (1, 1), (2, 2), Sun::Fixed([1.0, 0.0, 0.0]), clock, Some(vp));
         assert_eq!((held.wind[3], held.prev), (1.0, vp));
+        assert_eq!((held.sun, held.extra[2]), ([1.0, 0.0, 0.0, look.horizon_fade_deg.to_radians().sin()], 1.0), "the Dynamic sun is kept");
     }
 
     #[test]

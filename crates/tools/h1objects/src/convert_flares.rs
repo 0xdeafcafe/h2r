@@ -247,4 +247,35 @@ mod tests {
             x => panic!("{x:?}"),
         }
     }
+
+    /// A fixture whose attachments hold no light (deathisland's
+    /// `light fixture wall2`) yields no light slots, so its authored
+    /// tuple leaves the machine as built; one with a light yields that
+    /// light's reference to repoint.
+    #[test]
+    fn a_fixture_without_a_light_has_no_light_slots() {
+        let d = def(b"mach").unwrap();
+        let attach = |group: [u8; 4], tag: TagId| AttachmentSpec {
+            group,
+            tag,
+            marker: "light".into(),
+            primary_scale: String::new(),
+            secondary_scale: String::new(),
+            change_colour: -1,
+        };
+        let record = |specs: &[AttachmentSpec]| {
+            let mut r = defs::default_record(d);
+            crate::rebuild::object_effects(b"mach", &mut r, "devi.obje", specs, None).unwrap();
+            r
+        };
+        let effect = TagId(0xe100_000b);
+        let mut dark = record(&[attach(*b"effe", effect)]);
+        assert!(super::super::fixture_light_slots(&mut dark, "wall2").unwrap().is_empty());
+
+        let light = TagId(0xe100_000c);
+        let mut lit = record(&[attach(*b"effe", effect), attach(*b"ligh", light)]);
+        let slots = super::super::fixture_light_slots(&mut lit, "wall").unwrap();
+        assert_eq!(slots.len(), 1);
+        assert_eq!(*slots[0], light);
+    }
 }

@@ -1540,10 +1540,15 @@ fn new_entries_and_add_limits() {
     }
     assert_eq!(s.block(BlockKind::NetgameEquipment).len(), 100);
     assert!(s.add_refusal(BlockKind::NetgameEquipment).is_some());
-    assert!(matches!(
-        s.add(BlockKind::NetgameEquipment, e),
-        Err(Error::Refused(_))
-    ));
+    // The refusal names the full block and its limit (icefields' item
+    // and vehicle spawns stopped here with neither).
+    match s.add(BlockKind::NetgameEquipment, e) {
+        Err(e @ Error::Declined(_)) => assert_eq!(
+            e.to_string(),
+            "refused: the Netgame equipment block is at the engine's entry limit (100 entries)"
+        ),
+        x => panic!("{x:?}"),
+    }
     // unadd only takes back the entry that is last.
     assert!(s.unadd(BlockKind::Weapons, &[0; 0x54]).is_err());
 }

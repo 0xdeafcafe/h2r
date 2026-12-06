@@ -645,14 +645,19 @@ impl<'a, 'g> Walk<'a, 'g> {
 
     /// Clouds ([`crate::clouds`]) over the scene's colour for game view
     /// `view`'s `camera`, the layer `look`; the sun is the Dynamic
-    /// lighting's when it noted one, else the layer's own.
+    /// lighting's when it runs and noted one, else the sky cube's brightest
+    /// lobe ([`crate::clouds::Sun`]), else the noted sun or the layer's own.
     fn clouds(&mut self, view: u8, camera: &RenderCamera, look: &frame_types::sky_clouds::SkyClouds) {
         let Some(rect) = guest_rect(camera) else { return };
         let (Some(scene), Some(depth)) = (self.target(TargetRef::SceneColour), self.target(TargetRef::SceneDepth)) else {
             return;
         };
         let rect = texel_viewport(rect, scene.size);
-        let to_sun = crate::glamour::sun().unwrap_or_else(|| look.fallback_sun());
+        let noted = crate::glamour::sun();
+        let to_sun = match noted {
+            Some(d) if self.options.lighting == crate::lighting::Lighting::Dynamic => crate::clouds::Sun::Fixed(d),
+            _ => crate::clouds::Sun::Fallback(noted.unwrap_or_else(|| look.fallback_sun())),
+        };
         let clock = crate::clouds::clock(crate::immersive::walk_eyes().map(|w| w.draw));
         let scope = self.open(gfx::timing::StageKey::frame("clouds"));
         let passes = self.targets.clouds(self.gpu.device).apply(
@@ -1494,6 +1499,9 @@ struct Stepped<'a, 'g> {
     /// The map's cloud layer, and the game views it draws over (by their last op).
     clouds: Option<frame_types::sky_clouds::SkyClouds>,
     cloud_views: Vec<(usize, u8)>,
+    /// The frame is a cut (a load, a revert, a BSP switch): the clouds'
+    /// sky cube is drawn again.
+    cut: bool,
     /// The lake mirrors, by the op they follow ([`lake::plan`]), and the
     /// colour their targets are cleared to (the frame's opening clear's).
     lakes: Vec<lake::LakeMirror>,
@@ -1539,6 +1547,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         let lakes = lake::plan(&frame.ops, cameras, options);
         let probe = probe::plan(&frame.ops, cameras, options, &frame.scene, targets, gpu.device);
         let extra = graph_stages(frame, cameras, &options, contact_pipes, &lakes, probe.as_ref());
+        let cut = frame.scene.cut.0 != 0;
         let Frame { scene, ops, .. } = frame;
         // A walk an observer watches keeps its counts whatever its report.
         let reported = reported || observer.is_some();
@@ -1574,7 +1583,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         let grade_after = (options.glamour == Glamour::On)
             .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
             .flatten();
-        Self { walk, extra, smooth_after, grade_after, clouds, cloud_views, lakes, lake_clear, probe }
+        Self { walk, extra, smooth_after, grade_after, clouds, cloud_views, cut, lakes, lake_clear, probe }
     }
 
     /// Ops `range` of `frame` with `cameras`: each op, then what the graph
@@ -1630,6 +1639,8 @@ impl<'a, 'g> Stepped<'a, 'g> {
         if let Some(look) = &self.clouds {
             for &(_, game_view) in self.cloud_views.iter().filter(|(at, _)| *at == i) {
                 if let Some(camera) = cameras.get(game_view) {
+                    // The map's painted sky, which the clouds sit in.
+                    self.walk.sky_cube(ops, game_view, &camera, self.lake_clear, self.cut, view);
                     self.walk.clouds(game_view, &camera, look);
                 }
             }

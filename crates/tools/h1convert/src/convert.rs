@@ -634,6 +634,7 @@ impl Prepared {
         // The scenario's own edits (none depends on the layout), before
         // the pruning below, so the base's sky, decorators and ambience
         // they replace are no longer named.
+        crate::sky::install_scenario(&mut set, &skies)?;
         {
             let scenario = set.scenario;
             let tag = set.tag_mut(scenario).ok_or(Error::Invalid("no scenario"))?;
@@ -641,7 +642,6 @@ impl Prepared {
                 return Err(Error::Invalid("the base scenario should be pinned"));
             };
             park_trigger_volumes(bytes, *address)?;
-            crate::sky::patch_scenario(bytes, *address, &skies)?;
             clear_base_blocks(bytes)?;
             crate::ambience::patch_scenario(bytes, *address, &ambience)?;
         }
