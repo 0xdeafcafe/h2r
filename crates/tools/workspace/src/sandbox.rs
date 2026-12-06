@@ -12,7 +12,7 @@
 //! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `variant`, `also`), or `none` |
 //! | `characters` | role name to a biped path and the matching `char` path, or `none` |
 //! | `aliases` | a role this game has no row for, sent to one of its own |
-//! | `player`, `starting`, `keep`, `health`, `hud` | the globals' player units and (optionally) their first-person arms and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model and HUD of a build for this sandbox |
+//! | `player`, `starting`, `keep`, `health`, `hud` | the globals' player units and (optionally) their first-person arms, the multiplayer Elite and its arms, and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model and HUD of a build for this sandbox |
 //! | `globals` | (optionally) the globals sheet whose sounds, grenades and falling damage a build copies over the level's globals ([`crate::sandbox_globals`]) |
 //! | `scoreboard` | (optionally) the scoreboard HUD (`nhdt`) a build names in the multiplayer globals ([`crate::sandbox_source`]) |
 //!
@@ -103,7 +103,16 @@ struct PlayerDoc {
     #[serde(default)]
     arms: Option<PickDoc>,
     #[serde(default)]
+    elite: Option<EliteDoc>,
+    #[serde(default)]
     alarms: Option<AlarmsDoc>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EliteDoc {
+    unit: PickDoc,
+    arms: PickDoc,
 }
 
 #[derive(Deserialize)]
@@ -181,6 +190,15 @@ pub enum CharRow {
     None,
 }
 
+/// The multiplayer Elite's unit (`bipd`) and first-person arms (`mode`).
+/// The unit may lie outside the sandbox's prefix: a game with no Elite
+/// player of its own (Halo 1) names Halo 2's `elite_mp`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Elite {
+    pub unit: TagKey,
+    pub arms: TagKey,
+}
+
 /// One sandbox file, parsed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sandbox {
@@ -199,6 +217,11 @@ pub struct Sandbox {
     /// `None` leaves the level's globals' own (Halo 2's arms, whose nodes
     /// Halo 2's first-person graphs bind by name).
     pub player_arms: Option<TagKey>,
+    /// The multiplayer player whose profile picks the Elite: the unit and
+    /// first-person arms of representation element 3 (the profile's
+    /// species byte 1). `None` gives element 3 the multiplayer unit and
+    /// arms, as element 2.
+    pub player_elite: Option<Elite>,
     /// The HUD alarms of the player units (shield and health warning
     /// sounds), multiplayer then campaign: unit HUD sheets (`hudg`,
     /// `h1objects::globals_sheet`) whose sound cues a build of that mode
@@ -297,6 +320,21 @@ impl Sandbox {
             Some(p) => Some(plain("player.arms", p)?.key),
             None => None,
         };
+        let player_elite = match &doc.player.elite {
+            Some(e) => {
+                if e.unit.group != "bipd" {
+                    return Err(row_err("player.elite.unit", format!("group {:?}: the unit is a biped, `bipd`", e.unit.group)));
+                }
+                if e.arms.group != "mode" {
+                    return Err(row_err("player.elite.arms", format!("group {:?}: the arms are a render model, `mode`", e.arms.group)));
+                }
+                Some(Elite {
+                    unit: key(file, "player.elite.unit", &e.unit.group, &e.unit.path)?,
+                    arms: plain("player.elite.arms", &e.arms)?.key,
+                })
+            }
+            None => None,
+        };
         let sheet = |row: &str, p: &PickDoc, group: &str, what: &str| -> Result<TagKey, Error> {
             if p.group != group {
                 return Err(row_err(row, format!("group {:?}: {what}, `{group}`", p.group)));
@@ -383,6 +421,7 @@ impl Sandbox {
             player_multiplayer: player_mp.key,
             player_campaign: player_camp.key,
             player_arms,
+            player_elite,
             player_alarms,
             globals,
             scoreboard,
@@ -402,6 +441,10 @@ impl Sandbox {
         ];
         if let Some(k) = &self.player_arms {
             out.push(("player.arms".into(), k.clone()));
+        }
+        if let Some(e) = &self.player_elite {
+            out.push(("player.elite.unit".into(), e.unit.clone()));
+            out.push(("player.elite.arms".into(), e.arms.clone()));
         }
         for (row, k) in self.sheets() {
             out.push((row.into(), k.clone()));
@@ -529,7 +572,10 @@ pub struct Resolved {
 /// [`Resolved::unavailable`] (a precision tag the store lacks drops only
 /// the precision). A sandbox whose player unit or arms the store lacks is
 /// not offered either: each such row is in [`Resolved::unavailable`], and
-/// the other sandboxes of the set resolve as before.
+/// the other sandboxes of the set resolve as before. An Elite (unit and
+/// arms, `player.elite`) the store lacks either half of is dropped whole,
+/// each missing row listed: element 3 then takes the multiplayer unit and
+/// arms, and the sandbox is still offered.
 pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> {
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
     for s in &set {
@@ -574,6 +620,23 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
         }
         let file = s.file.clone();
         let mut gone = |row: String, k: &TagKey| out.unavailable.push((file.clone(), row, k.clone()));
+        // The Elite is a pair: an Elite body drawn in first person with
+        // arms its weapons' graphs bind no node of is no Elite. The arms
+        // land in the store on their own, so a store without them keeps
+        // the sandbox, the Elite dropped and named.
+        if let Some(e) = &s.player_elite {
+            let missing: Vec<(&str, TagKey)> = [("player.elite.unit", &e.unit), ("player.elite.arms", &e.arms)]
+                .into_iter()
+                .filter(|(_, k)| !store.has(k))
+                .map(|(row, k)| (row, k.clone()))
+                .collect();
+            if !missing.is_empty() {
+                for (row, k) in missing {
+                    gone(row.into(), &k);
+                }
+                s.player_elite = None;
+            }
+        }
         // A sheet the store lacks (a store imported before the sheets
         // were) leaves the level's own globals: dropped and named, and
         // the build logs it once.

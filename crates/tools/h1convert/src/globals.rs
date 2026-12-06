@@ -16,7 +16,10 @@
 //! on `01a_tutorial`, element 0 is `masterchief` and the rest none.
 //!
 //! So a multiplayer map's player unit is elements 2 and 3 (one per
-//! representation the profile picks), a campaign's elements 0 and 1.
+//! representation the profile picks: 2 the Chief, 3 the Elite), a
+//! campaign's elements 0 and 1. The Halo 1 sandbox makes element 2 the
+//! cyborg and element 3 Halo 2's `elite_mp`
+//! (docs/tools/h1/multiplayer/multiplayer-sandbox.md, "The Elite").
 //!
 //! **The grenades**, `matg +0x100` (Halo 2) and `matg +0x128` (Halo 1),
 //! one element per grenade type in the order of the equipment's grenade
@@ -55,21 +58,34 @@ pub const REPRESENTATION_HANDS: usize = 0x0;
 /// `characters\cyborg\fp\fp`.
 pub const H1_FIRST_PERSON: usize = 0x17c;
 
-/// Which game's player representations a map spawns from.
+/// The multiplayer element a profile whose species byte (player `+0x88`)
+/// is 0 spawns from: the Chief (`masterchief_mp` on the disc).
+pub const MULTIPLAYER_CHIEF: usize = 2;
+/// The multiplayer element a profile whose species byte is 1 spawns from:
+/// the Elite (`elite_mp` on the disc).
+pub const MULTIPLAYER_ELITE: usize = 3;
+
+/// Which player representations a map spawns from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Players {
     /// Elements 0 and 1.
     Campaign,
     /// Elements 2 and 3: multiplayer maps the 0 and 1 a profile picks.
     Multiplayer,
+    /// Element 2 alone: a multiplayer profile that picks the Chief.
+    MultiplayerChief,
+    /// Element 3 alone: a multiplayer profile that picks the Elite.
+    MultiplayerElite,
 }
 
 impl Players {
-    /// The elements this game's players are made from.
-    pub fn elements(self) -> [usize; 2] {
+    /// The elements these players are made from.
+    pub fn elements(self) -> &'static [usize] {
         match self {
-            Players::Campaign => [0, 1],
-            Players::Multiplayer => [2, 3],
+            Players::Campaign => &[0, 1],
+            Players::Multiplayer => &[MULTIPLAYER_CHIEF, MULTIPLAYER_ELITE],
+            Players::MultiplayerChief => &[MULTIPLAYER_CHIEF],
+            Players::MultiplayerElite => &[MULTIPLAYER_ELITE],
         }
     }
 }
@@ -108,7 +124,7 @@ pub fn set_player_unit_in(
             "the player representations lie outside the globals",
         ))? as usize;
     let mut old = Vec::new();
-    for e in players.elements() {
+    for &e in players.elements() {
         if e >= count {
             return Err(Error::Invalid(
                 "the globals have too few player representations",
@@ -182,8 +198,8 @@ fn representation_fields(
         ))? as usize;
     players
         .elements()
-        .into_iter()
-        .map(|e| {
+        .iter()
+        .map(|&e| {
             if e >= count {
                 return Err(Error::Invalid(
                     "the globals have too few player representations",
@@ -666,6 +682,49 @@ mod tests {
         set_player_unit_in(&mut c, 0x8000_1000, TagId(0xe123_0042), Players::Campaign).unwrap();
         assert_eq!(unit(&c, 0), (bipd, 0xe123_0042, 0));
         assert_eq!(unit(&c, 2), (0, 0xe000_0012, 7));
+    }
+
+    /// The profile's species picks element 2 (the Chief) or 3 (the Elite):
+    /// each can be set alone, the other element kept, as the Halo 1
+    /// sandbox makes the Chief the cyborg and keeps Halo 2's Elite.
+    #[test]
+    fn the_chief_and_the_elite_are_set_one_element_each() {
+        assert_eq!(Players::Multiplayer.elements(), [MULTIPLAYER_CHIEF, MULTIPLAYER_ELITE]);
+        assert_eq!((MULTIPLAYER_CHIEF, MULTIPLAYER_ELITE), (2, 3));
+        let bipd = FourCC(*b"bipd").as_u32();
+        let mut b = globals(0x8000_1000);
+        let old =
+            set_player_unit_in(&mut b, 0x8000_1000, TagId(0xe123_0042), Players::MultiplayerChief).unwrap();
+        assert_eq!(old, [TagId(0xe000_0012)]);
+        assert_eq!(unit(&b, 2), (bipd, 0xe123_0042, 0));
+        assert_eq!(unit(&b, 3), (0, 0xe000_0013, 7), "the Elite stays the globals' own");
+        let old =
+            set_player_unit_in(&mut b, 0x8000_1000, TagId(0xe123_0043), Players::MultiplayerElite).unwrap();
+        assert_eq!(old, [TagId(0xe000_0013)]);
+        assert_eq!(unit(&b, 2), (bipd, 0xe123_0042, 0));
+        assert_eq!(unit(&b, 3), (bipd, 0xe123_0043, 0));
+        for e in [0, 1] {
+            assert_eq!(unit(&b, e), (0, 0xe000_0010 + e as u32, 7));
+        }
+        // The Elite's own first-person arms, the Chief's kept.
+        let mode = FourCC(*b"mode").as_u32();
+        let hands = |b: &[u8], e: usize| {
+            let at = 0x284 + e * PLAYER_REPRESENTATION_SIZE + REPRESENTATION_HANDS;
+            (
+                u32::from_le_bytes(b[at..at + 4].try_into().unwrap()),
+                u32::from_le_bytes(b[at + 4..at + 8].try_into().unwrap()),
+            )
+        };
+        set_player_hands_in(&mut b, 0x8000_1000, TagId(0xe123_0050), Players::Multiplayer).unwrap();
+        let old =
+            set_player_hands_in(&mut b, 0x8000_1000, TagId(0xe123_0051), Players::MultiplayerElite).unwrap();
+        assert_eq!(old, [TagId(0xe123_0050)]);
+        assert_eq!(hands(&b, 2), (mode, 0xe123_0050));
+        assert_eq!(hands(&b, 3), (mode, 0xe123_0051));
+        // Globals with too few elements for the Elite are refused.
+        b[PLAYER_REPRESENTATION..PLAYER_REPRESENTATION + 4].copy_from_slice(&3u32.to_le_bytes());
+        assert!(set_player_unit_in(&mut b, 0x8000_1000, TagId(1), Players::MultiplayerElite).is_err());
+        assert!(set_player_unit_in(&mut b, 0x8000_1000, TagId(1), Players::MultiplayerChief).is_ok());
     }
 
     #[test]

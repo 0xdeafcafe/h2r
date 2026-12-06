@@ -58,12 +58,18 @@ pub const MODES: &[(&str, &str)] = &[
     // retail covenant turret (its jmad is on every multiplayer map);
     // `guntower_d` appears on the 03a elite; the pelican's retail passenger
     // modes are numbered per side (01 = front row assumed); the scorpion's
-    // are `_p_lf`/`_p_lb`/`_p_rf`/`_p_rb`.
+    // are `_p_lf`/`_p_lb`/`_p_rf`/`_p_rb`, one per Halo 1 rider seat
+    // (`scorpionLF`, `RF`, `LB`, `RB`): with Halo 1's own words a seat
+    // named a mode no retail biped graph has, so Halo 2's Elite (and any
+    // retail graph) found no animation to sit in it.
     ("CT-driver", "c_turret_ap_d"),
     ("GT-gunner", "guntower_d"),
     ("P-riderLF", "pelican_p_l01"),
     ("P-riderRF", "pelican_p_r01"),
     ("scorpionLF", "scorpion_p_lf"),
+    ("scorpionRF", "scorpion_p_rf"),
+    ("scorpionLB", "scorpion_p_lb"),
+    ("scorpionRB", "scorpion_p_rb"),
 ];
 
 /// Halo 1's first-person label (`first-person fire-1`, the first word of
@@ -283,6 +289,9 @@ mod tests {
         ("biped", "banshee_d:any:any:enter"),
         ("biped", "scorpion_d:any:any:enter"),
         ("biped", "scorpion_p_lf:any:any:enter"),
+        ("biped", "scorpion_p_rf:any:any:enter"),
+        ("biped", "scorpion_p_lb:any:any:enter"),
+        ("biped", "scorpion_p_rb:any:any:enter"),
         ("biped", "pelican_p_l01:any:any:enter"),
         ("biped", "pelican_p_r01:any:any:enter"),
         ("biped", "c_turret_ap_d:any:any:enter"),
@@ -455,6 +464,14 @@ mod tests {
         assert_eq!(mode_name("w-gunner"), "warthog_g");
         assert_eq!(mode_name("P-riderLF"), "pelican_p_l01");
         assert_eq!(mode_name("p-riderlf"), "pelican_p_l01");
+        for (h1, h2) in [
+            ("scorpionLF", "scorpion_p_lf"),
+            ("scorpionRF", "scorpion_p_rf"),
+            ("scorpionlb", "scorpion_p_lb"),
+            ("scorpionRB", "scorpion_p_rb"),
+        ] {
+            assert_eq!(mode_name(h1), h2);
+        }
         // Not in the table: the label as seat_names writes it.
         assert_eq!(mode_name("cargo"), "cargo");
         assert_eq!(mode_name("cd-passengerl01"), "cd_passengerl01");
