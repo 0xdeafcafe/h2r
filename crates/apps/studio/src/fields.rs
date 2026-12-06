@@ -33,6 +33,7 @@ pub mod colour;
 pub mod curve;
 pub mod find;
 pub mod form;
+mod paste;
 pub mod picker;
 pub mod reference;
 pub mod rich;
@@ -255,6 +256,8 @@ pub struct PanelState {
     curve: Option<curve::Open>,
     /// The colour dialog, while open.
     colour: Option<colour::Open>,
+    /// The review of a paste of copied fields, while open.
+    review: Option<paste::Review>,
     /// The labels the pick dialog lists this frame (every one, clipped or
     /// not): what `tag.choices` returns.
     pub listed: Vec<String>,
@@ -471,6 +474,7 @@ pub(crate) fn panel_with_marks(
     picker::draw(ui, doc, st, actions);
     curve::draw(ui, doc, st, actions);
     colour::draw(ui, doc, st, actions);
+    paste::draw(ui, doc, tag, st, actions);
 }
 
 /// The `tag.set` path of the element at `path` with its trailing dot
@@ -745,6 +749,7 @@ impl Cx<'_, '_> {
             .build();
         drop(dim);
         self.hover(at, layout, r);
+        self.row_menu(r);
         ui.same_line_with_pos(label_col(ui));
         self.trailing = self.tail_width(r);
         ui.set_next_item_width(-self.trailing.max(1.0));
@@ -820,7 +825,82 @@ impl Cx<'_, '_> {
         }
         ui.set_item_tooltip(tip);
         if ui.is_item_clicked() {
+            self.click(at, layout, r);
+        }
+    }
+
+    /// A click on the row's label: Cmd/Ctrl adds or drops the row from
+    /// the rows picked for a group copy, Shift picks the rows from the
+    /// last one picked; a plain click picks the row alone.
+    fn click(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
+        use crate::ui::interact::{self as pick, Pick};
+        let io = self.ui.io();
+        let how = if io.key_shift() {
+            Some(Pick::Range)
+        } else if io.key_ctrl() || io.key_super() {
+            Some(Pick::Toggle)
+        } else {
+            None
+        };
+        let pickable = |f: &Field| !matches!(f.kind, Kind::Block(_));
+        match how {
+            Some(how) if pickable(r.field) => {
+                let order: Vec<String> = layout
+                    .fields
+                    .iter()
+                    .filter(|f| pickable(f))
+                    .map(|f| f.name.clone())
+                    .collect();
+                // The row last clicked alone is where a selection starts.
+                let seed = self
+                    .st
+                    .selected
+                    .as_ref()
+                    .filter(|s| s.tag == self.tag && s.at == at)
+                    .and_then(|s| layout.fields.iter().find(|f| at + f.offset == s.address))
+                    .filter(|f| pickable(f))
+                    .map(|f| f.name.clone());
+                pick::pick_row(self.tag, &self.prefix, &r.field.name, how, &order, seed.as_deref());
+            }
+            Some(_) => {}
+            None => pick::clear_rows(),
+        }
+        if how.is_none() {
             self.select(at, layout, r);
+        }
+    }
+
+    /// The row's menu (right-click on its label): copy the picked rows, or
+    /// this one, as a group; paste a group copied before.
+    fn row_menu(&mut self, r: &Row) {
+        use crate::app::interact::{ClipAction, Source};
+        use crate::ui::interact as pick;
+        if matches!(r.field.kind, Kind::Block(_)) {
+            return;
+        }
+        let ui = self.ui;
+        let Some(_menu) = ui.begin_popup_context_item() else {
+            return;
+        };
+        let element = self.prefix.trim_end_matches('.').to_owned();
+        let names = match pick::picked_rows() {
+            Some(p) if p.tag == Some(self.tag) && p.prefix == self.prefix && p.names.contains(&r.field.name) => p.names,
+            _ => vec![r.field.name.clone()],
+        };
+        let n = names.len();
+        if ui.menu_item(format!("Copy {n} field{}", if n == 1 { "" } else { "s" })) {
+            self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Fields {
+                tag: self.tag,
+                element: element.clone(),
+                names,
+            })));
+        }
+        if let Some(group) = pick::fields_clip() {
+            let k = group.fields.len();
+            let _off = ui.begin_disabled_with_cond(r.read_only.is_some());
+            if ui.menu_item(format!("Paste {k} field{}", if k == 1 { "" } else { "s" })) {
+                pick::ask_review(self.tag, element, group);
+            }
         }
     }
 
@@ -848,6 +928,7 @@ impl Cx<'_, '_> {
             .selected
             .as_ref()
             .is_some_and(|s| s.tag == self.tag && s.address == r.address)
+            || crate::ui::interact::row_picked(self.tag, &self.prefix, &r.field.name)
     }
 
     fn field(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {

@@ -1485,8 +1485,17 @@ One clipboard, `interact::Clip`:
 | Element | A list's shown element (Cmd+X, Cmd+D on a list field) | A list of the same layout: before an element, or at the end | the envelope |
 | Block | A list field (Cmd+C): every element | A list of the same layout | the envelope |
 | Field | A field's value, in `tag.set`'s form | A field | The value as text |
+| Fields | Rows picked in a field panel (Cmd+C, or the row menu's **Copy N fields**) | An element of any tag, after a review (below) | the envelope: each field's relative path, label, kind and value |
 | Tag path | The Browser's selected tag (Cmd+C) | A reference field (sets it); the level (places it) | `tag:<group>:<path>` |
 | Text | Another program | A field: a number, a list or a string as the field reads it | The text |
+
+A group of fields pastes by matching each copied field to a field of the
+element it lands on (`app/field_clip.rs`): the same name and kind first,
+else the same label and kind. A field is skipped, with its reason, when
+nothing matches, the kind differs, the field is read-only (padding,
+structure) or its value is refused; a tag that may not be written refuses
+the whole paste. The window shows the review (`fields/paste.rs`) first;
+**Paste** applies every change as one undo step through the tag edit path.
 
 Text another program copies becomes the clip at the next paste: an
 envelope as what it holds, a tag's asset id as that tag's path, anything

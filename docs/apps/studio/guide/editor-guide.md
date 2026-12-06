@@ -345,7 +345,7 @@ Keyboard shortcuts (Cmd on macOS, Ctrl elsewhere):
 | Cmd+P | Quick open in the command bar |
 | Cmd+Z | Undo in the front document: the tool's, or the tag's tab in front |
 | Cmd+Shift+Z or Cmd+Y | Redo |
-| Cmd+C, Cmd+X, Cmd+V | Copy, cut and paste: placements in a level (pasted at the cursor), a field or a list element in a field panel, the selected tag's path in the Browser |
+| Cmd+C, Cmd+X, Cmd+V | Copy, cut and paste: placements in a level (pasted at the cursor), a field or a list element in a field panel (Cmd-click and Shift-click rows to copy several fields, then a review before they paste), the selected tag's path in the Browser |
 | Cmd+F | Search the focused panel |
 | Cmd+/ | Show every shortcut |
 | Cmd+Q | Quit |

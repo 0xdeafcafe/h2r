@@ -594,7 +594,31 @@ impl Studio {
         let clip = |a: ClipAction| Some(Action::Clipboard(a));
         match context {
             Context::Fields => {
+                // Rows picked with Cmd/Ctrl-click or Shift-click copy as
+                // a group; a group on the clipboard pastes through its
+                // review (fields/paste.rs).
+                if command == C::Copy
+                    && let Some(rows) = interact::picked_rows().filter(|r| r.names.len() > 1)
+                    && let Some(tag) = rows.tag
+                {
+                    return clip(ClipAction::Copy(Source::Fields {
+                        tag,
+                        element: rows.element(),
+                        names: rows.names,
+                    }));
+                }
                 let f = interact::picked_field()?;
+                if command == C::Paste
+                    && let Some(crate::app::interact::Clip::Fields(group)) =
+                        app.clip_with(interact::system_text(ui).as_deref())
+                {
+                    let element = match interact::picked_rows() {
+                        Some(rows) if rows.tag == Some(f.tag) => rows.element(),
+                        _ => f.path.rsplit_once('.').map_or("", |(e, _)| e).to_owned(),
+                    };
+                    interact::ask_review(f.tag, element, group);
+                    return None;
+                }
                 let field = || Source::Field { tag: f.tag, path: f.path.clone() };
                 // A list's cut and duplicate are of the element its bar
                 // shows; a value's are refused with the reason.
@@ -650,6 +674,10 @@ impl Studio {
         }
         let context = self.key_context(app);
         interact::set_context(context);
+        interact::note_fields_clip(match app.clip() {
+            Some(crate::app::interact::Clip::Fields(group)) => Some(group),
+            _ => None,
+        });
         // Edit mode has Cmd+R (loop cut): the console's command form
         // stands down while a mesh is open.
         let console = if context == Context::MeshEdit {
@@ -775,6 +803,11 @@ impl Studio {
                     }
                     // A peek is the innermost thing: Esc closes it first.
                     if app.frame.peek.take().is_some() {
+                        continue;
+                    }
+                    // Rows picked for a group copy go first.
+                    if context == Context::Fields && interact::picked_rows().is_some() {
+                        interact::clear_rows();
                         continue;
                     }
                     if context == Context::Fields && app.surface() == Surface::Tags {
