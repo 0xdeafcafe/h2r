@@ -20,6 +20,7 @@ mod blockout_edit_tests;
 mod plan_tests;
 mod plan_draft_tests;
 mod concepts_tests;
+mod look_tests;
 mod blockout_tests;
 mod game_tests;
 mod live_start_tests;
@@ -1795,6 +1796,17 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e))
                 if matches!(d.name, m::CONCEPT_GENERATE | m::CONCEPT_RESULT | m::CONCEPT_CANCEL)
                     && e.code == code::INVALID_PARAMS => {}
+            // A look needs a package with an accepted key concept, then a
+            // draft and a proposal (`look_tests` runs them); Accept is the
+            // owner's and always REFUSED here.
+            (None, Err(e))
+                if matches!(d.name, m::LOOK_MEASURE | m::LOOK_SUGGEST | m::LOOK_DRAFT) && e.code == code::NO_DOCUMENT => {}
+            (None, Err(e))
+                if matches!(d.name, m::LOOK_GENERATE | m::LOOK_RESULT | m::LOOK_DISCARD)
+                    && e.code == code::INVALID_PARAMS => {}
+            (None, Err(e)) if d.name == m::LOOK_ACCEPT && e.code == code::REFUSED => {}
+            // Settling a paid hold is the owner's: the socket is refused.
+            (None, Err(e)) if d.name == m::CONCEPT_SETTLE && e.code == code::REFUSED => {}
             (None, Err(e)) => panic!("{} {params}: {e}", d.name),
             (None, Ok(v)) => {
                 assert!(

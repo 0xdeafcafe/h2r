@@ -439,7 +439,7 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
         }
         crate::movement::Route::Gap(model) => crate::movement::note_gap(model, crate::movement::Kind::Vehicle, datum),
         crate::movement::Route::Registered(model) => {
-            if crate::steps::ran(steps.step(model, crate::movement::Kind::Vehicle, object), model, "vehicle", datum) {
+            if crate::steps::ran(steps.step(model, crate::movement::Kind::Vehicle, object, &mut crate::steps::NoHost), model, "vehicle", datum) {
                 return 1;
             }
         }

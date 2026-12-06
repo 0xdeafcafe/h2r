@@ -644,9 +644,14 @@ pub(crate) fn open_kind(mem: &dyn GuestMemory, kind: ViewKind) -> Option<View> {
             // empty set in its place would leave the world undrawn.
             let clusters = extract::layer_clusters(&m, LIGHTMAP_LAYER)
                 .expect("one_frame: the base layer's cluster list did not read");
+            // The parts the guest draws past the first shader level: the
+            // world draws each with that level's layer-3 pass.
+            let levels = extract::layer_levels(&m, LIGHTMAP_LAYER)
+                .expect("one_frame: the base layer's levels did not read");
             let set = step
                 .builder
                 .set_clusters(clusters)
+                .and_then(|()| step.builder.set_structure_levels(levels))
                 .and_then(|()| step.builder.set_world(extract::world(&m)));
             if set.is_err() {
                 REFUSED.fetch_add(1, Ordering::Relaxed);

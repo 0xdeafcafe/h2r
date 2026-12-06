@@ -71,6 +71,11 @@ pub(super) fn built_h2(cfg: &HostConfig) -> PathBuf {
     target_dir(cfg).join("release/h2")
 }
 
+/// The `h2-lab` a lab cargo build produces.
+pub(super) fn built_lab(cfg: &HostConfig) -> PathBuf {
+    target_dir(cfg).join("release/h2-lab")
+}
+
 /// `cargo build --release -p cli --bin h2` of `src` into the lab's target,
 /// for jobs and host updates alike. The host's `H2_*` variables are
 /// dropped and a job's build variables are not passed: they pick the game
@@ -79,11 +84,19 @@ pub(super) fn built_h2(cfg: &HostConfig) -> PathBuf {
 /// Cargo's own configuration applies as in a Terminal, including a
 /// `build.rustc-wrapper` such as kache; the lab never sets one.
 pub(super) fn cargo_command(cfg: &HostConfig, src: &Path, features: &[String]) -> Command {
-    let mut cargo = crate::follow::niced(&cfg.cargo);
+    let mut cargo = cmd_drive::follow::niced(&cfg.cargo);
     cargo.args(["build", "--release", "-p", "cli", "--bin", "h2"]);
     if !features.is_empty() {
         cargo.arg("--features").arg(features.join(","));
     }
+    cargo_env(cfg, src, cargo)
+}
+
+/// `cargo build --release -p h2-lab --bin h2-lab` of `src`, for host updates:
+/// the host's own program, in the same target and environment as [`cargo_command`].
+pub(super) fn lab_cargo_command(cfg: &HostConfig, src: &Path) -> Command {
+    let mut cargo = cmd_drive::follow::niced(&cfg.cargo);
+    cargo.args(["build", "--release", "-p", "h2-lab", "--bin", "h2-lab"]);
     cargo_env(cfg, src, cargo)
 }
 
@@ -92,7 +105,7 @@ pub(super) fn cargo_command(cfg: &HostConfig, src: &Path, features: &[String]) -
 /// is incremental. Same target, workers and environment as
 /// [`cargo_command`], so a settled tree is what a job's builds start from.
 pub(super) fn timed_cargo_command(cfg: &HostConfig, src: &Path, profile: &str) -> Command {
-    let mut cargo = crate::follow::niced(&cfg.cargo);
+    let mut cargo = cmd_drive::follow::niced(&cfg.cargo);
     cargo.args(["build", "-p", "cli", "--bin", "h2", "--features", "perf"]);
     cargo.args(["--profile", profile, "--timings"]);
     cargo_env(cfg, src, cargo)
@@ -335,7 +348,7 @@ pub(super) fn checkout_command(cfg: &HostConfig, commit: &str) -> Result<Command
     ensure_dir(&parent)?;
     let checkout = parent.join("current");
     let exists =
-        crate::follow::owned_worktree(&cfg.repo, &parent, "current").map_err(anyhow::Error::msg)?;
+        cmd_drive::follow::owned_worktree(&cfg.repo, &parent, "current").map_err(anyhow::Error::msg)?;
     let mut cmd = transfer::git(if exists { &checkout } else { &cfg.repo });
     if exists {
         // Restore tracked files while checking out the commit. Build outputs
@@ -692,7 +705,7 @@ pub(super) fn ensure_free(
 mod tests {
     use std::time::Duration;
 
-    use super::super::host::image_key;
+    use crate::host::image_key;
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
@@ -844,6 +857,12 @@ mod tests {
             .collect();
         assert_eq!(set["CARGO_TARGET_DIR"].as_os_str(), Path::new("/lab/target").as_os_str());
         assert_eq!(built_h2(&cfg), Path::new("/lab/target/release/h2"));
+        assert_eq!(built_lab(&cfg), Path::new("/lab/target/release/h2-lab"));
+        let lab = lab_cargo_command(&cfg, Path::new("/lab/src/current"));
+        let args: Vec<String> =
+            lab.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        let want = ["build", "--release", "-p", "h2-lab", "--bin", "h2-lab"];
+        assert!(args.ends_with(&want.map(String::from)), "{args:?}");
         // Image builds share the Mac's object cache beside the lab root.
         let default = config(Path::new("/Users/me/Library/Caches/h2recomp/lab"));
         assert_eq!(obj_cache_dir(&default), Path::new("/Users/me/Library/Caches/h2recomp/obj"));

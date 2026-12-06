@@ -62,6 +62,8 @@ pub struct ReviewUi {
     screen: Option<((u64, u64), Arc<Picture>)>,
     /// A concept set's pictures (`ui::concepts`).
     concepts: super::concepts::ConceptUi,
+    /// A look proposal's previews and outlines (`ui::look`).
+    look: super::look::LookUi,
 }
 
 fn tone(s: State) -> ([f32; 4], &'static str) {
@@ -81,6 +83,7 @@ fn kind_label(k: Kind) -> &'static str {
         Kind::Reference => "Card",
         Kind::PlanRead => "Sketch read",
         Kind::ConceptSet => "Concepts",
+        Kind::LookProposal => "Look",
     }
 }
 
@@ -218,6 +221,9 @@ fn detail(
         }
         Some(Target::ConceptSet(set)) => {
             ready = super::concepts::draw(ui, app, &mut st.concepts, set, actions, gpu);
+        }
+        Some(Target::LookProposal(id)) => {
+            ready = super::look::draw(ui, app, &mut st.look, id, actions, gpu);
         }
         Some(Target::Card(_)) => {
             ui.text_disabled("Its card is open in the frame: the evidence, the numbers and the rules are there.");

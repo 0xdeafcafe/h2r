@@ -772,7 +772,7 @@ fn player_data_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
     for dir in &sessions {
         println!("{}", dir.display());
         match std::fs::read_to_string(dir.join("summary.json")) {
-            Ok(text) => match serde_json::from_str::<crate::play_session::Summary>(&text) {
+            Ok(text) => match serde_json::from_str::<cmd::play_session::Summary>(&text) {
                 Ok(s) => print!("{}", s.headline()),
                 Err(e) => println!("  summary.json unreadable: {e}"),
             },

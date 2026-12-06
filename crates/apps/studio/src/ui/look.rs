@@ -1,0 +1,144 @@
+//! A `look_proposal` item in the Review panel (docs/apps/studio/concepts.md,
+//! "Flow 3", "Review"): the key painting beside the before and after
+//! previews from the pinned camera, the exact patch, the conflicts kept out
+//! of it, the impacted faces and the skipped regions, and each measured
+//! region's outline overlay with the owner's **Confirm outline**. The
+//! panel's Accept writes the look (`App::look_accept`) once every outline is
+//! confirmed. Every button is a [`LookAction`]: only the window gives these.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use dear_imgui_rs::Ui;
+
+use super::image_gen::picture;
+use super::map_list::MapListUi;
+use crate::app::look::LookAction;
+use crate::app::map_pack::Picture;
+use crate::app::{Action, App};
+use crate::theme;
+use crate::viewport::Gpu;
+
+/// The tallest a preview is drawn.
+const HEIGHT: f32 = 140.0;
+
+/// The pictures on the GPU, by file.
+#[derive(Default)]
+pub struct LookUi {
+    pictures: MapListUi,
+    read: Vec<(PathBuf, Option<Arc<Picture>>)>,
+}
+
+impl LookUi {
+    fn get(&mut self, path: &Path) -> Option<Arc<Picture>> {
+        if let Some((_, p)) = self.read.iter().find(|(f, _)| f == path) {
+            return p.clone();
+        }
+        let p = picture(path);
+        self.read.push((path.to_owned(), p.clone()));
+        if self.read.len() > 32 {
+            self.read.remove(0);
+        }
+        p
+    }
+
+    fn show(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, key: &str, path: &Path, height: f32) {
+        let Some(pic) = self.get(path) else {
+            ui.text_colored(theme::ERROR, format!("{} does not read", path.display()));
+            return;
+        };
+        let size = [pic.width as f32 * height / pic.height.max(1) as f32, height];
+        match self.pictures.picture(gpu, key, &pic) {
+            Some(tex) => {
+                ui.image(tex, size);
+            }
+            None => {
+                ui.text_disabled("(no picture)");
+            }
+        }
+    }
+}
+
+/// The proposal and the owner's confirmations. Whether Accept may run:
+/// every outline confirmed and the proposal neither accepted nor dropped.
+pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &mut Vec<Action>, gpu: &mut Gpu<'_>) -> bool {
+    let Some(p) = app.look.proposal(id).cloned() else {
+        ui.text_disabled("This look is not in this session: generate it again (look.generate).");
+        return false;
+    };
+    let v = p.json();
+    theme::section(ui, "Look");
+    ui.text_disabled(format!("{} · set {} · {}", p.map, p.set, p.state()));
+    ui.text_disabled("Painting · before · after, from the key's pinned camera");
+    st.show(ui, gpu, &format!("look/{id}/painting"), &p.painting, HEIGHT);
+    ui.same_line();
+    st.show(ui, gpu, &format!("look/{id}/before"), &p.before, HEIGHT);
+    ui.same_line();
+    st.show(ui, gpu, &format!("look/{id}/after"), &p.after, HEIGHT);
+    theme::section(ui, "Patch");
+    let rows = v["patch"].as_array().cloned().unwrap_or_default();
+    if rows.is_empty() {
+        ui.text_disabled("No change: the look writes only its file and receipt.");
+    }
+    for c in &rows {
+        ui.text(format!(
+            "{}: {} to {}",
+            c["address"].as_str().unwrap_or_default(),
+            c["before"].as_str().unwrap_or("(none)"),
+            c["after"].as_str().unwrap_or_default()
+        ));
+    }
+    for c in v["conflicts"].as_array().into_iter().flatten() {
+        ui.text_colored(
+            theme::WARN,
+            format!("Kept {}: {}", c["address"].as_str().unwrap_or_default(), c["why"].as_str().unwrap_or_default()),
+        );
+    }
+    theme::section(ui, "Repaints");
+    for i in v["impacts"].as_array().into_iter().flatten() {
+        ui.text_disabled(format!(
+            "{} {}: {} to {} · {} face(s), {} hidden",
+            i["brush"].as_str().unwrap_or_default(),
+            i["role"].as_str().unwrap_or_default(),
+            i["before"].as_str().unwrap_or_default(),
+            i["after"].as_str().unwrap_or_default(),
+            i["faces"].as_array().map_or(0, Vec::len),
+            i["hidden"].as_u64().unwrap_or(0)
+        ));
+    }
+    let skipped = v["skipped"].as_array().cloned().unwrap_or_default();
+    if !skipped.is_empty() {
+        theme::section(ui, "Skipped regions");
+        for s in &skipped {
+            ui.text_wrapped(format!(
+                "{} {}: {}",
+                s["brush"].as_str().unwrap_or_default(),
+                s["role"].as_str().unwrap_or_default(),
+                s["why"].as_str().unwrap_or_default()
+            ));
+        }
+    }
+    theme::section(ui, "Outlines");
+    ui.text_wrapped("Green outline pixels match the painting, red do not. Confirm each outline sits on the surface it names.");
+    let open = p.receipt.is_none() && !p.discarded;
+    for slot in &p.confirm {
+        ui.separator();
+        ui.text(slot);
+        match p.outlines.get(slot) {
+            Some(path) => st.show(ui, gpu, &format!("look/{id}/outline/{slot}"), path, HEIGHT),
+            None => ui.text_disabled("A manual swatch: its polygon was drawn on the painting."),
+        }
+        let mut on = p.confirmed.contains(slot);
+        let d = ui.begin_disabled_with_cond(!open);
+        if theme::checkbox(ui, &format!("Confirm outline##look-confirm-{slot}"), &mut on) {
+            actions.push(Action::Look(LookAction::Confirm { proposal: id.to_owned(), slot: slot.clone(), on }));
+        }
+        d.end();
+    }
+    ui.separator();
+    let left = p.unconfirmed().len();
+    if left > 0 && open {
+        ui.text_colored(theme::WARN, format!("{left} outline(s) to confirm before Accept."));
+    }
+    open && left == 0
+}

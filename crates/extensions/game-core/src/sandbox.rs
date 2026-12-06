@@ -332,7 +332,7 @@ mod tests {
         assert_eq!(get(), "mix:hud=native,weapons=native,vehicles=halo2,bipeds=native,gameplay=native,campaign=native");
         // Choosing Custom keeps the axes.
         put(&s, &GAME_SANDBOX, SANDBOX_CUSTOM);
-        assert_eq!(get(), "mix:hud=native,weapons=native,vehicles=halo2,bipeds=native");
+        assert_eq!(get(), "mix:hud=native,weapons=native,vehicles=halo2,bipeds=native,gameplay=native,campaign=native");
         // The axes agreeing again is that preset, and the plain id.
         for d in SANDBOX_ALL {
             put(&s, d, SANDBOX_HALO3);

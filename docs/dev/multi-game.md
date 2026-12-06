@@ -91,11 +91,12 @@ h3_render::register(&mut families);
 | Engine crate | Seam | Today's code that should sit behind it |
 |---|---|---|
 | `native-render` | `ShaderFamily`, `FrameStage` | `src/h1/`, `src/h3/`, `frame_graph/h3_exposure.rs` |
-| `sim-objects` | `MovementStep` and `MovementSteps` (`src/steps.rs`, built: `h3-sim` registers its step, keyed by the sandbox `MovementModel` word and claiming a definition by its format), `VehicleBehaviour` | `src/h1.rs` (Halo 1 route), `vehicle_physics/h3_extension.rs` |
+| `sim-objects` | `MovementStep` and `MovementSteps` (`src/steps.rs`, built: `h3-sim` registers its step, keyed by the sandbox `MovementModel` word and claiming a definition by its format; a step reaches the host's world store, the object's `Motion` and its definition through `step(kind, object, &mut dyn StepHost)`), `VehicleBehaviour` | `src/h1.rs` (Halo 1 route), `vehicle_physics/h3_extension.rs` |
 | `tags` | layouts owned by the game crate | `h3_shader.rs`, `effects/h1_*.rs` |
 | `hs` | script slots and builtins | `h1_conversation.rs`, `h1_ai_slots/` |
 | `game-core` | settings rows | `h1_options.rs`, `h1_options_row.rs` |
 | `game-render` | cinematics and layer glue | `h1_cinematics/`, `native_layers_glue/h3.rs` |
+| `game-render` | `live_cubes::LiveCubeLevel`: which levels' objects read the live probe for their cubes (built; `h1-render` claims by the `ltmp` marker) | none |
 
 When a seam you need does not exist yet, add it to the engine crate in
 this shape, in the same branch as the first game code behind it, and add
@@ -119,5 +120,5 @@ where it is unless your change rewrites it anyway; the cleanup moves it.
 
 ## Not verified
 
-- Only the `sim-objects` seam (`MovementStep`) exists as code; the other traits above are a shape.
+- The seam traits above are a shape, not code, except `game_render::live_cubes` and `sim-objects`'s `MovementStep`.
 - Whether `games` crates need a guest-free tier like `rewrites` has.

@@ -552,6 +552,15 @@ pub mod method {
     pub const CONCEPT_GENERATE: &str = "concept.generate";
     pub const CONCEPT_RESULT: &str = "concept.result";
     pub const CONCEPT_CANCEL: &str = "concept.cancel";
+    // Chosen concept to look (docs/apps/studio/concepts.md, "Flow 3"; api/look.rs).
+    pub const LOOK_MEASURE: &str = "look.measure";
+    pub const LOOK_SUGGEST: &str = "look.suggest";
+    pub const LOOK_DRAFT: &str = "look.draft";
+    pub const LOOK_GENERATE: &str = "look.generate";
+    pub const LOOK_RESULT: &str = "look.result";
+    pub const LOOK_ACCEPT: &str = "look.accept";
+    pub const LOOK_DISCARD: &str = "look.discard";
+    pub const CONCEPT_SETTLE: &str = "concept.settle";
     // Picking a BSP area (docs/tools/mesh-edit/modeling.md, "Picking an area").
     pub const AREA_LIST: &str = "area.list";
     pub const AREA_SELECT: &str = "area.select";

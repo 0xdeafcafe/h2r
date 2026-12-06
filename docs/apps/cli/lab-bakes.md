@@ -1,7 +1,7 @@
 # The lab: lightmap bakes
 
 Status: Built. No test runs a real bake through the lab (see [Not verified](#not-verified)).
-Code: `crates/apps/cmd-dev/src/lab/bake.rs` (the client's flags, the verb's arguments, the summary), `run_bake` in `crates/apps/cmd-dev/src/lab/host.rs`, the request `proto::BakeReq`. Tests: `lab::bake::tests`, `lab::proto::tests` (`a_bake_request_*`), `lab::host::tests` (`a_bake_*`).
+Code: `crates/apps/h2-lab/src/bake.rs` (the client's flags, the verb's arguments, the summary), `run_bake` in `crates/apps/h2-lab/src/host.rs`, the request `proto::BakeReq`. Tests: `lab::bake::tests`, `lab::proto::tests` (`a_bake_request_*`), `lab::host::tests` (`a_bake_*`).
 Switch: none. Part of [The lab](lab.md).
 
 `h2 lab bake` bakes lightmap bundles on the lab host into the host Mac's

@@ -88,6 +88,23 @@ fn the_shipped_starter_set_has_three_sets_and_no_unpicked_name_resolves() {
 }
 
 #[test]
+fn every_role_has_fitting_picks_and_a_fit_outside_the_picks_is_refused() {
+    let s = Starter::builtin().unwrap();
+    for role in crate::doc::ROLES {
+        let fit = s.fitting(role);
+        assert!(!fit.is_empty(), "{role}");
+        for name in &fit {
+            assert!(s.resolve(name).is_ok(), "{role}: {name}");
+        }
+    }
+    assert!(!s.fitting("floor").iter().any(|n| n.contains("glass")));
+    let bad = crate::materials::SOURCE.to_owned() + "  roof: [human_floor]\n";
+    assert!(matches!(Starter::parse(&bad), Err(Error::Material(m)) if m.contains("roof")));
+    let bad = crate::materials::SOURCE.replace("trim: [human_trim,", "trim: [granite, human_trim,");
+    assert!(matches!(Starter::parse(&bad), Err(Error::Material(m)) if m.contains("granite")));
+}
+
+#[test]
 fn a_picked_name_resolves_to_its_shader_and_two_names_are_one_material() {
     let mut s = Starter::builtin().unwrap();
     s.picks.insert("human_metal".into(), Some("levels\\a\\metal".into()));

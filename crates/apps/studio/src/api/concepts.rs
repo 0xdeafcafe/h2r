@@ -1,11 +1,12 @@
-//! `concept.estimate`, `.generate`, `.result` and `.cancel`
-//! (docs/apps/studio/concepts.md, "Flow 2" and "Proposed API and review
-//! targets"; docs/apps/studio/agent-api/agent-api-media.md, "Concepts"):
-//! one pinned eye view of the block-out, its clay and ID passes, paintings
-//! of the clay, and their state. The socket starts and reads; it never
-//! chooses or accepts. Choose and Accept are the owner's, in the window
-//! (`app::concepts::ConceptAction`, the Review panel's Accept on a
-//! `concept_set` item).
+//! `concept.estimate`, `.generate`, `.result`, `.cancel` and `.settle`
+//! (docs/apps/studio/concepts.md, "Flow 2", "The board" and "Proposed API
+//! and review targets"; docs/apps/studio/agent-api/agent-api-media.md,
+//! "Concepts"): the board's pinned views of the block-out (a top view and
+//! eye views), their clay and ID passes, paintings of each clay, and their
+//! state. The socket starts and reads; it never chooses, accepts or settles
+//! money. Key, Pick, Keep, Accept and Settle are the owner's, in the window
+//! (`app::concepts::ConceptAction`, the Review panel's board on a
+//! `concept_set` item): `concept.settle` from the socket is refused.
 
 use agent_proto::RpcError;
 use serde_json::{Value, json};
@@ -13,22 +14,22 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::concepts::Ask;
+use crate::app::concepts::{Ask, Camera, Outcome, ViewAsk};
 use crate::concepts::passes::{self, Eye};
 use crate::concepts::{self as c, Briefing, Steering};
 
 /// The `concept.*` provider; the sets live on the app (`App::concepts`).
 pub struct ConceptApi;
 
-const RESULT_SHAPE: &str = r#"{"set":"string","map":"string","state":"running|ready|partial|failed|cancelled|accepted","from":"session|package","source":"codex|openai","generator":"string","accounting":"chatgpt_allowance|openai_api","usd_charged?":"number (openai: the ledger lines so far)","brief":"{sha256,index_revision,cards}|null","unbriefed":"boolean","view":"{name,camera,renderer}","key":"string|null","cells":"[{sample,state:queued|running|ready|failed|cancelled,reason?,error?,billing?:charged|released|unknown,usd?,hit,sent,kept,key,painting?,sha256?,size?,adherence?:{version,registered,why,score,source_matched,painting_matched}}]","receipt?":"object|null"}"#;
+const RESULT_SHAPE: &str = r#"{"set":"string","map":"string","state":"running|ready|partial|failed|cancelled|accepted","from":"session|package","source":"codex|openai","generator":"string","accounting":"chatgpt_allowance|openai_api","usd_charged?":"number (openai: the ledger lines so far)","brief":"{sha256,index_revision,cards}|null","unbriefed":"boolean","views":"[{name,camera,renderer,clay?,id?,legend?,passes?}]","candidates":"integer","key":"string|null (a cell, view/sample)","picks":"{view: cell}","chosen?":"boolean (package: chosen.yaml names this set)","cells":"[{view,sample,cell,state:queued|running|ready|failed|cancelled,reason?,error?,billing?:charged|released|unknown,usd?,dispatch?,hit,sent,kept,key,pick,painting?,sha256?,size?,adherence?:{version,registered,why,score,source_matched,painting_matched}}]","receipt?":"object|null"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
         m::CONCEPT_ESTIMATE,
-        "Freeze a concept request over the package's block-out: draws the clay pass (the visible structure in neutral role greys, plain background) and the ID pass (each pixel's brush and role, with a legend) of one pinned eye view (`view`, else the World's camera), stages them in the cache, and answers the estimate's digest with the images, cache hits and calls, the prompt, and the accounting (codex, the default: the ChatGPT allowance, no USD, no ledger). The clay pass is the only image a painting is sent. `brief` (a reference.brief sha256) must hold approved cards only and be cut from the cards' index as it is now; without a brief the request is refused unless `unbriefed` is true. More than 9 images needs `confirm` (REFUSED with error concept.confirm); at most 24. `source` openai is the paid run, only when asked for by name (nothing falls back to it from codex): it needs `quality` (low, medium, high), is REFUSED with error concept.unpriced for a model or quality the price table lacks, and quotes `usd` (an estimate: per-image price plus the clay input, for each call not already cached) with a `spend` block (prices' date, the month's cap, spent and held). A quote over the 2 USD set threshold or the monthly cap is REFUSED with error concept.spend_confirm and the limits it passes, unless `confirm`. Nothing is sent and nothing is written to the package",
-        r#"{"map?":"string (a package; default the open one)","view?":"{eye:[x,y,z], look:[x,y,z] | forward:[x,y,z], fov?, width?, height?}","candidates?":"integer (1 to 24, default 1)","source?":"codex|openai","brief?":"string (a reference.brief sha256)","unbriefed?":"boolean","steering?":"{biome?, mood?, time?}","quality?":"low|medium|high (required for openai, refused for codex)","confirm?":"boolean"}"#,
-        r#"{"estimate":"string","map":"string","revision":"string","view":"{name,camera,renderer}","passes":"{clay,id,legend,mask: {path,sha256}}","source":"codex|openai","generator":"string","accounting":"chatgpt_allowance|openai_api","usd":"null (codex) | number (openai quote)","spend?":"{estimate,model,quality,per_image_usd,input_usd_per_call,quote_usd,month:{cap_usd,spent_usd,held_usd},exceeded,confirmed,pending_reconciliation} (openai)","images":"integer","hits":"integer","calls":"integer","brief":"object|null","unbriefed":"boolean","steering":"object","prompt":"string","size":"[w,h]","samples":"[string]"}"#,
-        r#"{"view":{"eye":[0,-12,3],"look":[0,0,1]},"unbriefed":true,"steering":{"mood":"overcast dusk"}}"#,
+        "Freeze a concept board over the package's block-out: for each view, draws the clay pass (the visible structure in neutral role greys, plain background) and the ID pass (each pixel's brush and role, with a legend), stages them in the cache, and answers the estimate's digest with each view's passes, prompt and cells, the images (views x candidates), cache hits and calls, and the accounting (codex, the default: the ChatGPT allowance, no USD, no ledger). `views` names up to 6 views, each `{name, top: true}` (orthographic, straight down, fitted to the block-out's bounds), `{name, overview: true}` (a three-quarter eye view fitted to the bounds), `{name, world: true}` (the World's camera) or `{name, eye, look | forward, fov?}`, with `width?` and `height?`; `view` is one eye view named eye; with neither the board is top, overview and world. `candidates` is paintings per view (default 3). A view's clay pass is the only image its paintings are sent. `brief` (a reference.brief sha256) must hold approved cards only and be cut from the cards' index as it is now; without a brief the request is refused unless `unbriefed` is true. More than 9 images needs `confirm` (REFUSED with error concept.confirm); at most 24. `source` openai is the paid run, only when asked for by name (nothing falls back to it from codex): it needs `quality` (low, medium, high), is REFUSED with error concept.unpriced for a model or quality the price table lacks, and quotes `usd` (an estimate: per-image price plus the clay input, for each call not already cached) with a `spend` block (prices' date, the month's cap, spent and held). A quote over the 2 USD set threshold or the monthly cap is REFUSED with error concept.spend_confirm and the limits it passes, unless `confirm`. Nothing is sent and nothing is written to the package",
+        r#"{"map?":"string (a package; default the open one)","views?":"[{name, top:true | overview:true | world:true | eye:[x,y,z], look:[x,y,z] | forward:[x,y,z], fov?, width?, height?}] (1 to 6; default top, overview, world)","view?":"{eye, look | forward, fov?, width?, height?} (one eye view named eye; not with views)","candidates?":"integer (paintings per view, default 3; views x candidates 1 to 24)","source?":"codex|openai","brief?":"string (a reference.brief sha256)","unbriefed?":"boolean","steering?":"{biome?, mood?, time?}","quality?":"low|medium|high (required for openai, refused for codex)","confirm?":"boolean"}"#,
+        r#"{"estimate":"string","map":"string","revision":"string","views":"[{name,camera:{projection:perspective|ortho,...},renderer,passes:{clay,id,legend,mask: {path,sha256}},prompt,size:[w,h],cells:[view/sample]}]","source":"codex|openai","generator":"string","accounting":"chatgpt_allowance|openai_api","usd":"null (codex) | number (openai quote)","spend?":"{estimate,model,quality,per_image_usd,input_usd_per_call,quote_usd,month:{cap_usd,spent_usd,held_usd},exceeded,confirmed,pending_reconciliation} (openai)","images":"integer","candidates":"integer","hits":"integer","calls":"integer","brief":"object|null","unbriefed":"boolean","steering":"object","samples":"[string] (each view's)"}"#,
+        r#"{"views":[{"name":"top","top":true},{"name":"front","eye":[0,-12,3],"look":[0,0,1]}],"unbriefed":true,"steering":{"mood":"overcast dusk"}}"#,
     ),
     def(
         m::CONCEPT_GENERATE,
@@ -46,10 +47,17 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CONCEPT_CANCEL,
-        "Cancel a set's cells not yet sent. A cell already sent finishes and is kept (and, for openai, charged): `sent` lists them; the holds of the cancelled cells end at once",
+        "Cancel a set's cells not yet sent. A cell already sent finishes and is kept (and, for openai, charged): `sent` lists them (as view/sample); the holds of the cancelled cells end at once",
         r#"{"set":"string"}"#,
         r#"{"set":"string","cancelled":"[string]","sent":"[string]","state":"string"}"#,
         r#"{"set":"$SET"}"#,
+    ),
+    def(
+        m::CONCEPT_SETTLE,
+        "Settle a paid hold whose outcome nobody saw (a cell's `billing` unknown, or a hold another run left; `dispatch` is `<set>/<view>/<sample>`) as `charged` (one ledger line at its quote) or `released`. The owner's alone: from the socket it is always REFUSED with error concept.owner_only, after the params are checked. The owner settles on the set's board in the Review panel, which runs the same method",
+        r#"{"dispatch":"string","outcome":"charged|released"}"#,
+        r#"{"dispatch":"string","outcome":"charged|released","provider":"string","usd":"number|null"}"#,
+        r#"{"dispatch":"$SET/top/s1","outcome":"released"}"#,
     ),
 ];
 
@@ -71,6 +79,7 @@ impl Provider for ConceptApi {
                 .and_then(|s| Ok((s.to_owned(), p.opt_str("map")?.map(str::to_owned))))
                 .and_then(|(s, map)| app.concept_result(&s, map.as_deref())),
             m::CONCEPT_CANCEL => p.str("set").map(str::to_owned).and_then(|s| app.concept_cancel(&s)),
+            m::CONCEPT_SETTLE => settle(app, &p),
             _ => return None,
         })
     }
@@ -78,6 +87,51 @@ impl Provider for ConceptApi {
 
 fn bad(e: impl Into<String>) -> RpcError {
     err(code::INVALID_PARAMS, e)
+}
+
+/// `concept.settle`: the params checked, then the socket's call, which is
+/// an agent's and so refused.
+fn settle(app: &mut App, p: &P) -> Reply {
+    let dispatch = p.str("dispatch")?.to_owned();
+    let outcome = p.str("outcome")?;
+    let outcome = Outcome::parse(outcome).ok_or_else(|| bad(format!("outcome: charged or released, not {outcome:?}")))?;
+    app.concept_settle(&dispatch, outcome, false)
+}
+
+/// The raster of a view, `width?` and `height?`.
+fn raster(q: &P) -> Result<Option<(u32, u32)>, RpcError> {
+    let w = q.opt_u64("width")?;
+    let h = q.opt_u64("height")?;
+    if w.is_none() && h.is_none() {
+        return Ok(None);
+    }
+    let w = w.unwrap_or(u64::from(passes::WIDTH)).min(u64::from(u32::MAX)) as u32;
+    let h = h.unwrap_or(u64::from(passes::HEIGHT)).min(u64::from(u32::MAX)) as u32;
+    Ok(Some((w, h)))
+}
+
+/// One of `views`: a name and where its camera comes from.
+fn view_ask(v: &Value) -> Result<ViewAsk, RpcError> {
+    if !v.is_object() {
+        return Err(bad("views: each is an object with a name"));
+    }
+    let q = P(v);
+    let name = q.str("name")?.to_owned();
+    let kinds = [q.bool("top")?, q.bool("overview")?, q.bool("world")?, q.has("eye")];
+    if kinds.iter().filter(|k| **k).count() != 1 {
+        return Err(bad(format!("view {name}: give one of top: true, overview: true, world: true or eye")));
+    }
+    let size = raster(&q)?;
+    let camera = if kinds[0] {
+        Camera::Top
+    } else if kinds[1] {
+        Camera::Overview
+    } else if kinds[2] {
+        Camera::World
+    } else {
+        Camera::Pinned(view(v).map_err(|e| bad(format!("view {name}: {}", e.message)))?)
+    };
+    Ok(ViewAsk { name, camera, size })
 }
 
 /// `view`: an eye and where it looks (a point, or a direction).
@@ -126,10 +180,22 @@ fn estimate(app: &mut App, p: &P) -> Reply {
             return Err(e);
         }
     };
+    let views = match (p.get("views"), p.get("view")) {
+        (Some(_), Some(_)) => return Err(bad("give views or view, not both")),
+        (Some(vs), None) => {
+            let vs = vs.as_array().ok_or_else(|| bad("views is a list of views"))?;
+            if vs.is_empty() {
+                return Err(bad("views: name at least one, or leave it out for the default board"));
+            }
+            vs.iter().map(view_ask).collect::<Result<Vec<_>, _>>()?
+        }
+        (None, Some(v)) => vec![ViewAsk { name: c::VIEW.to_owned(), camera: Camera::Pinned(view(v)?), size: None }],
+        (None, None) => Vec::new(),
+    };
     let ask = Ask {
         map: p.opt_str("map")?.map(str::to_owned),
-        eye: p.get("view").map(view).transpose()?,
-        candidates: p.opt_usize("candidates")?.unwrap_or(1),
+        views,
+        candidates: p.opt_usize("candidates")?.unwrap_or(c::CANDIDATES),
         source: p.opt_str("source")?.unwrap_or("codex").to_owned(),
         briefing,
         steering: steering(p.get("steering"))?,

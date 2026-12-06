@@ -1,13 +1,19 @@
 # The lab: runs on another Mac over the LAN
 
 Status: Built. See [Not verified](#not-verified) for live Mac coverage.
-Code: `crates/apps/cmd-dev/src/lab/`. Tests: `crates/apps/cli/tests/lab.rs`.
+Code: `crates/apps/h2-lab/src/` (the `h2-lab` binary). Tests: `crates/apps/h2-lab/tests/lab.rs`.
 Switch: [Switches](../../runtime/switches.md#tools).
 
 `h2 lab` lets a driving Mac start levels on a second Mac, replay input
 recordings there, and collect frame stats, profiles and logs. The lab host
 runs in the playing Mac's graphical session so games can open a window
 and use Metal.
+
+The lab is its own binary, `h2-lab`. `h2 lab <command>` runs the `h2-lab`
+beside `h2` with the same words (`crates/apps/cli/src/tools.rs`); `h2` does
+not link it. It is separate so the `h2` a player installs holds no
+remote-access listener: no TLS or LAN listener, discovery, transfer or
+takeover client. Build it only on the Macs that host or drive lab jobs.
 
 ```text
 driving Mac                         playing Mac (logged-in desktop)
@@ -31,18 +37,19 @@ h2 lab agent <id> <call>        --TLS-->  h2 agent <call> --socket a/<id>.sock
 ## Setting up the laptop
 
 1. Clone the repository on the laptop, put your disc at
-   `disc/halo2.iso` in the checkout, and build `h2` once.
+   `disc/halo2.iso` in the checkout, and build `h2` and `h2-lab` once.
 
    ```sh
    cargo build --release -p cli --bin h2
+   cargo build --release -p h2-lab
    ```
 
 2. From a Terminal on the laptop's logged-in desktop, install the host.
-   When macOS Firewall first prompts for `h2`, allow incoming connections.
+   When macOS Firewall first prompts for `h2-lab`, allow incoming connections.
    Both Macs need to be able to reach each other on the LAN.
 
    ```sh
-   target/release/h2 lab host install --name laptop
+   target/release/h2-lab host install --name laptop
    ```
 
 3. On the driving Mac, pair using the code printed by install. Then check
@@ -84,7 +91,7 @@ command runs.
 
 While a game job runs, the host wakes the display and holds
 it awake (`caffeinate -d -i -w <game pid>`, `keep_display_awake` in
-`crates/apps/cmd-dev/src/lab/host.rs`): with the display asleep the window
+`crates/apps/h2-lab/src/host.rs`): with the display asleep the window
 gets no drawables, so every frame is dropped, `host.screenshot` repeats the
 last image and `render.capture` fails with "replaced by a newer one".
 
@@ -96,8 +103,10 @@ the private Unix socket. Add `--listen IP:PORT` to enable LAN access for
 a foreground host, and use `h2 lab host pair-code` to issue a code. Pass
 the foreground host's `--root` to `pair-code` when using a custom root.
 
-The LaunchAgent runs a stable copy at `<root>/bin/h2`. Every 15 seconds
-while idle, it checks `<repo>/target/release/h2` in the installed checkout.
+The LaunchAgent runs a stable copy of `h2-lab` at `<root>/bin/h2-lab`, with
+the `h2` it plays games with beside it at `<root>/bin/h2` (unless `--h2` names
+one). Every 15 seconds while idle, it checks `<repo>/target/release/h2-lab` in
+the installed checkout, and installs `<repo>/target/release/h2` with it.
 It validates and atomically adopts a newer compatible build when the
 executable's contents change, then exits so launchd starts the copy.
 `h2 lab host update` on the laptop and `h2 lab update --host laptop`
@@ -122,7 +131,7 @@ The host keeps its files under `--root`, by default
 
 | Path | What |
 |---|---|
-| `bin/h2` | stable LaunchAgent executable |
+| `bin/h2-lab`, `bin/h2` | stable LaunchAgent executable and the game binary it runs |
 | `logs/` | LaunchAgent stdout and stderr, host updates, and pairing offers, successful pairings and revocations. Each log has a current file and one rotated copy of up to 8 MiB each. |
 | `auth/` | TLS identity and pairing state |
 | `runs/<id>/` | one job: `meta.json`, `build.log`, `run.log`, `frames.csv`, `profile/`, `traces/`, `flights/`, `inputs/`, `mem/`; a sim job has `sim/` and `sim-summary.*` instead of the frame files |
@@ -167,8 +176,8 @@ and note. A job using the host's own image shows `commit=current`. Host events
 use the `[host]` prefix and include pairing offers, successful pairings,
 revocations and updates. On attachment the watcher starts with up to 16
 KiB per log, then prints new lines as the files grow. Prefix
-colour is enabled on a terminal. See `crates/apps/cmd-dev/src/lab/watch.rs`
-and `crates/apps/cmd-dev/src/lab/service.rs`.
+colour is enabled on a terminal. See `crates/apps/h2-lab/src/watch.rs`
+and `crates/apps/h2-lab/src/service.rs`.
 
 On the driving Mac, use the paired connection:
 
@@ -184,8 +193,8 @@ that job finishes, fails, is skipped or is cancelled. Omit `--follow`
 for a snapshot of the current feed or a named job. Run the command again
 to resume following after a host restart. The stream uses the existing lab
 connection and transfer framing, with at most 64 KiB of payload per
-frame. See `crates/apps/cmd-dev/src/lab/proto.rs`,
-`crates/apps/cmd-dev/src/lab/host.rs` and `crates/apps/cmd-dev/src/lab/transfer.rs`.
+frame. See `crates/apps/h2-lab/src/proto.rs`,
+`crates/apps/h2-lab/src/host.rs` and `crates/apps/h2-lab/src/transfer.rs`.
 
 ## The agent's side
 
@@ -220,8 +229,8 @@ run. It can import a branch while a game job runs.
 For a commit, the host switches its detached `src/current/` worktree to
 the requested revision. Cargo and the image compiler run at nice level
 +15 with a worker budget of the available CPU count minus two (minimum
-one). Code: `ensure_image` in `crates/apps/cmd-dev/src/lab/host.rs` and
-`crates/apps/cmd-dev/src/lab/build_cache.rs`.
+one). Code: `ensure_image` in `crates/apps/h2-lab/src/host.rs` and
+`crates/apps/h2-lab/src/build_cache.rs`.
 
 **Git LFS content.** The lab's git calls skip the LFS smudge filter (a
 branch import must not fetch), so a checkout holds pointer text for every
@@ -328,7 +337,7 @@ removes everything the floor's order can: runs past the newest 30, every
 image work directory but the one used last, the object cache down to half
 its budget and the Cargo target. `--all` empties them completely and also
 removes the source checkout; recordings, PGO profiles, the data root and
-the host's `bin/h2` stay. The reply lists the bytes freed per category
+the host's `bin/h2-lab` and `bin/h2` stay. The reply lists the bytes freed per category
 (`freed`, `freed_bytes`), `disk_before` and `disk_after`, and the log lines.
 While a job is active only finished runs are removed, and the reply's
 `skipped` says so: the active job's image, caches, checkout and run
@@ -398,7 +407,7 @@ the host watches the run log for the shell's `app: guest thread exited:`
 line. A game still running 60 s after that line gets the same SIGTERM and
 SIGKILL as `h2 lab stop`, and the job ends with the outcome the line gave: `done` for `Returned`, else `failed` with exit 1.
 A note in the job's metadata and log records the stop (`wait_game`,
-`crates/apps/cmd-dev/src/lab/host.rs`).
+`crates/apps/h2-lab/src/host.rs`).
 
 `h2 lab runs` lists jobs with their name, state, exit, duration, commit, level
 and the frame stats report from the log: the last `frame stats:` line,

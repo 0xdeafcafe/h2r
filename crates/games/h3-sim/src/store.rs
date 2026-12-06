@@ -6,7 +6,9 @@
 use std::any::Any;
 use std::collections::BTreeMap;
 
+use sim_objects::steps::Motion;
 use sim_tags::formats::TagFormat;
+use sim_tags::generated::Bipd;
 use sim_world::{Reader, RestoreError, Store, Writer};
 
 use crate::state::H3Object;
@@ -60,6 +62,12 @@ impl H3Store {
     /// biped.
     pub fn step(&mut self, handle: u32) -> Option<Step> {
         Some(biped::step(self.objects.get_mut(&handle)?))
+    }
+
+    /// One tick of `handle` with its motion and `bipd` (the ground mode);
+    /// `None` when `handle` is not a Halo 3 biped.
+    pub fn step_with(&mut self, handle: u32, motion: &mut Motion, bipd: &Bipd) -> Option<Step> {
+        Some(biped::step_with(self.objects.get_mut(&handle)?, motion, bipd))
     }
 }
 

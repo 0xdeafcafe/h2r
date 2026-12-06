@@ -342,6 +342,14 @@ fn a_level_puts_the_collections_its_spawns_name() {
     }
     assert!(!only_level_made(FourCC(*b"bitm")));
     // An effect only a script names is the level's while nothing holds it.
+    // The particles an effect only the level names is built with go with it
+    // (c20's `cyborg chip insertion`, dangercanyon's flame `pmov`s), unless
+    // another step holds them.
+    for g in [b"prt3", b"pmov", b"cont", b"pphy"] {
+        let key = k(g, "h1\\effects\\particles\\flash\\cyborg chip insertion");
+        assert!(level_made(&key, false), "{}", String::from_utf8_lossy(g));
+        assert!(!level_made(&key, true));
+    }
     assert!(level_made(&k(b"effe", "h1\\effects\\explosions\\large explosion no objects"), false));
     assert!(!only_level_made(FourCC(*b"effe")));
 }

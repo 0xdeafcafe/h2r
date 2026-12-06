@@ -103,5 +103,5 @@ fn the_registered_step_claims_halo_3_bipeds_only_and_is_unported() {
     assert_eq!(steps.claim(m, Kind::Biped, TagFormat::Halo3), Claim::Has);
     assert_eq!(steps.claim(m, Kind::Biped, TagFormat::Halo2), Claim::Lacks);
     assert_eq!(steps.claim(m, Kind::Vehicle, TagFormat::Halo3), Claim::NotServed);
-    assert!(matches!(steps.step(m, Kind::Biped, 1), Step::Unported(_)));
+    assert!(matches!(steps.step(m, Kind::Biped, 1, &mut sim_objects::steps::NoHost), Step::Unported(_)));
 }

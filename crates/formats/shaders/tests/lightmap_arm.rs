@@ -95,7 +95,26 @@ fn the_blocks_bytes_are_the_wgsl_layout() {
     assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, false).p[1], 0.0);
     assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, false).p[2], 0.0, "linear unless asked");
     assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, false).with_gamma(true).p[2], 1.0);
-    assert_eq!(LightmapArmBlock::retail().to_bytes(), vec![0; 32]);
+    assert_eq!(LightmapArmBlock::retail().to_bytes(), vec![0; LightmapArmBlock::SIZE]);
+    // The bake's sun, which Dynamic turns the live sun through.
+    let b = LightmapArmBlock::bundle([0.5; 3], 4.0, true).with_baked_sun(Some([0.0, 0.6, 0.8])).to_bytes();
+    let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
+    assert_eq!([f(8), f(9), f(10), f(11)], [0.0, 0.6, 0.8, 1.0]);
+    assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, true).with_baked_sun(None).d, [0.0; 4]);
+}
+
+#[test]
+fn dynamic_lights_the_live_sun_and_retail_the_layers() {
+    let ps = psh::translate(&def(), &options(Some(ARM)));
+    assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
+    assert!(ps.body.contains("fn xps_lm_live_sun("), "the arm carries the live facing");
+    assert!(
+        ps.body.contains(
+            "let lm_s = select(lm_baked, xps_lm_live_sun(lm_baked, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), live);"
+        ),
+        "Dynamic's sun is the live one, Retail's the layer's"
+    );
+    assert!(ps.body.contains("let lm_n = cross(dpdx(wpos), dpdy(wpos));"));
 }
 
 const HARNESS: &str = r#"

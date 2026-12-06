@@ -483,7 +483,9 @@ is [concepts.md](concepts.md#flow-1-sketch-to-block-out).
 The starter set is the disc's own shaders, in three sets of eight, picked
 by tag path in `content/blockout/materials.yaml`. No pixel of the disc is
 in the repository: the file holds the paths, a line for each material's
-role, and the map each set was picked from.
+role, the map each set was picked from, and under `fits` the picks the
+look flow may rank for each role (`Starter::fitting`; glass and plain
+lights fit no floor or wall; [concepts.md](concepts.md#material-look)).
 
 | Set | Picked from | Materials (`starter/<set>_<name>`) |
 |---|---|---|

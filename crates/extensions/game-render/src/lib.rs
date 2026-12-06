@@ -28,6 +28,8 @@ pub mod loading_host;
 #[cfg(feature = "gpu")]
 pub mod instance_draw;
 pub mod lights_agent;
+// Which levels' models read the live probe for their cubes, by the game crates' claims (docs/dev/multi-game.md, "Seams").
+pub mod live_cubes;
 #[cfg(all(feature = "gpu", feature = "movie-player"))]
 pub mod movie_display_glue;
 #[cfg(feature = "gpu")]
@@ -102,7 +104,7 @@ pub mod render_census;
 #[cfg(feature = "gpu")]
 pub(crate) mod relight;
 #[cfg(feature = "gpu")]
-pub mod lightmap_queue;
+pub mod lightmap_state;
 #[cfg(feature = "gpu")]
 pub mod native_world_layers_glue;
 #[cfg(feature = "gpu")]

@@ -16,7 +16,7 @@ film = { path = "../../live/film" }
 cli-common = { path = "../cli-common", optional = true }
 # The default data root (`content::store::default_data_root`).
 content.workspace = true
-# The app data, cache and config directories (coop, Live, lab, follow).
+# The app data, cache and config directories (coop, Live, follow).
 host-dirs.workspace = true
 hs = { workspace = true, optional = true }
 tags = { workspace = true, optional = true }
@@ -149,7 +149,7 @@ cmd-host = { path = "../cmd-host", default-features = false }
 cmd-live = { path = "../cmd-live", default-features = false }
 # h2's driven-game commands: the bots and co-op tests, their drives and verdicts, follow and watch (docs/dev/crate-structure.md).
 cmd-drive = { path = "../cmd-drive", default-features = false }
-# h2's developer commands: the agent client, emit, films, the lab, lockstep, memory, movies, parity and the store (docs/dev/crate-structure.md).
+# h2's developer commands: the agent client, emit, films, lockstep, memory, movies, parity and the store (docs/dev/crate-structure.md).
 cmd-dev = { path = "../cmd-dev", default-features = false }
 # `h2 ark`: the disc folder's scan and the full-screen installer; the installs run here (docs/apps/cli/ark.md).
 cmd-ark = { path = "../cmd-ark" }
@@ -169,10 +169,6 @@ windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
-# Paired LAN lab connections (TLS 1.3 and HMAC).
-ring = { version = "0.17", optional = true }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"], optional = true }
-subtle = { version = "2", optional = true }
 # Enable runtime-detected ARM SHA instructions for full-image cache
 # validation. sha2-asm has no MSVC build; Windows uses the portable code.
 sha2 = { workspace = true, features = ["asm"], optional = true }
@@ -254,9 +250,6 @@ desktop = [
     "dep:notify",
     "dep:live-hle",
     "dep:sha2",
-    "dep:ring",
-    "dep:rustls",
-    "dep:subtle",
 ]
 perf = ["desktop", "dep:perf-cli", "boot/perf"]
 
@@ -266,10 +259,6 @@ required-features = ["desktop"]
 
 [[test]]
 name = "guard"
-required-features = ["desktop"]
-
-[[test]]
-name = "lab"
 required-features = ["desktop"]
 
 [lints]

@@ -1017,6 +1017,8 @@ fn run_configured(
         film: film.as_ref().map(|f| plan_inputs::Film { player_features: f.player_features(), live_service: live.server_url.is_some() }),
         ..Default::default()
     };
+    // Each game's side of the engine's seams (docs/dev/multi-game.md, "Seams").
+    h1_render::register();
     let registering = timeline::launch::step("feature registration");
     let core = registration::register_core_film(
         &mut features,

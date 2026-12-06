@@ -400,6 +400,18 @@ struct Walk<'a, 'g> {
     /// The frame plans probes ([`probe`]): likewise, so a Halo 1 level's
     /// marked passes read their view's probe at Planar.
     probes: bool,
+    /// The frame draws early rows (`reflections::plan_early`): a view's
+    /// stages before its `reflection_copy` read them.
+    early_frame: bool,
+    /// What each view's early rows (`reflections::early_rows`) and late
+    /// rows (the copy stage's) hold, which the marked draws are counted by
+    /// (`reflections::marked_draws`).
+    early_rows: Vec<(u8, reflections::Rows)>,
+    late_rows: Vec<(u8, reflections::Rows)>,
+    /// The views whose early rows (`reflection_view`) and late rows
+    /// (`reflection_copy`) this walk has written so far.
+    early_written: Vec<u8>,
+    late_written: Vec<u8>,
 }
 
 /// The frame's observer and where it is in the frame's passes.
@@ -440,6 +452,11 @@ impl<'a, 'g> Walk<'a, 'g> {
             into_target: None,
             lakes: false,
             probes: false,
+            early_frame: false,
+            early_rows: Vec::new(),
+            late_rows: Vec::new(),
+            early_written: Vec::new(),
+            late_written: Vec::new(),
         }
     }
 
@@ -796,8 +813,29 @@ impl<'a, 'g> Walk<'a, 'g> {
                 Some(t) => read(&t.texture),
                 None => Err(format!("{r:?} has no surface in this frame")),
             },
+            crate::target_tap::TapSource::Probe(view) => self.read_probe(view),
         };
         crate::target_tap::answer(seq, result);
+    }
+
+    /// Game view `view`'s probe cube (`probe::ProbeTargets`) as a cross
+    /// ([`probe::cross`]), for `render.reflection_probe`. Everything is
+    /// submitted already ([`Self::tap`]).
+    fn read_probe(&self, view: u8) -> Result<crate::target_tap::TapImage, String> {
+        let cube = self.targets.probe_texture(view).ok_or_else(|| {
+            format!(
+                "game view {view} has no reflection probe this frame: no probe is planned for it at Reflections {:?} on this level (docs/rewrites/native-render/h1-live-reflections.md, \"The frame\")",
+                self.options.reflections
+            )
+        })?;
+        let size = probe::SIZE;
+        let mut faces: [Vec<u8>; 6] = Default::default();
+        for (layer, face) in faces.iter_mut().enumerate() {
+            let bytes = gfx::readback::try_read_texture_layer(self.gpu.ctx, &cube, wgpu::TextureAspect::All, 4, (size, size), layer as u32)?;
+            *face = crate::target_tap::rgba(cube.format(), bytes)?;
+        }
+        let (width, height, rgba) = probe::cross(&faces, size);
+        Ok(crate::target_tap::TapImage { size: (width, height), format: format!("{:?}", cube.format()), rgba })
     }
 
     /// Answers `render.sun_tiles` with `png` ([`crate::sun_tap`]): reads
@@ -924,8 +962,30 @@ impl<'a, 'g> Walk<'a, 'g> {
             && c.size == self.targets.size()
             && self.stereo.is_none()
             && self.into_target.is_none();
+        // On a frame with early rows, a view's stages before its late rows (its
+        // `reflection_copy`) read its early rows (`reflections::plan_early`):
+        // the layer-3 passes whose cube reads the probe
+        // (docs/rewrites/native-render/h1-live-reflections.md, "The frame").
+        // Before its early rows, or with none (Retail), they bind nothing,
+        // and a marked pass reads its cube.
+        match stage.name() {
+            reflections::EARLY_STAGE => self.early_written.push(slot.view),
+            reflections::COPY_STAGE => self.late_written.push(slot.view),
+            _ => {}
+        }
+        let early = self.early_frame && scene_view && slot.slot.in_game_view() && !self.late_written.contains(&slot.view);
+        let mut rows = reflections::Rows::default();
         let mut reflections = if !scene_view {
             None
+        } else if early {
+            let written = self.early_written.contains(&slot.view);
+            match self.early_rows.iter().find(|(v, _)| *v == slot.view && written) {
+                Some(&(_, r)) => {
+                    rows = r;
+                    Some(self.targets.early_view(self.gpu.device))
+                }
+                None => None,
+            }
         } else if self.options.reflections == Reflections::Full {
             Some(self.targets.reflection(self.gpu.device))
         } else {
@@ -942,11 +1002,16 @@ impl<'a, 'g> Walk<'a, 'g> {
         }
         // The lake mirrors the frame drew, which the water passes read.
         if self.lakes
+            && !early
             && let Some(copies) = reflections.as_mut()
             && let Some(mirrors) = self.targets.lake_views()
         {
             copies.mirrors = mirrors;
         }
+        if !early && reflections.is_some() {
+            rows = self.late_rows.iter().find(|(v, _)| *v == slot.view).map_or_else(Default::default, |&(_, r)| r);
+        }
+        let _rows = reflections::rows_scope(rows);
         let attachments = ExternalAttachments {
             uploads: self.arena.clone(),
             device: self.gpu.device.clone(),
@@ -1572,6 +1637,10 @@ impl<'a, 'g> Stepped<'a, 'g> {
         let observer = frame.observe.take().map(|make| make(frame.scene.id, options));
         let lakes = lake::plan(&frame.ops, cameras, options);
         let probes = probe::plan(&frame.ops, cameras, options, &frame.scene, targets);
+        // `render.stats` reads the display's probes, not a private capture's.
+        if source != gfx::timing::Source::Private {
+            probe::publish(targets.probe_stats(&probes));
+        }
         let early = (frame.scene.halo1 && !probes.is_empty()).then(|| targets.early_view(gpu.device).view);
         let extra = graph_stages(frame, cameras, &options, contact_pipes, &lakes, &probes, early.as_ref());
         let cut = frame.scene.cut.0 != 0;
@@ -1581,6 +1650,9 @@ impl<'a, 'g> Stepped<'a, 'g> {
         let mut walk = Walk::new(gpu, targets, options, scene.id, observer, source);
         walk.lakes = !lakes.is_empty();
         walk.probes = !probes.is_empty();
+        walk.early_frame = early.is_some();
+        walk.early_rows = probes.iter().map(|p| (p.view, reflections::Rows { probe: p.ready, mirror: false })).collect();
+        walk.late_rows = rows_of_views(ops, &lakes, &probes);
         // Vibey chooses its lights from every view's candidates, as the stages
         // beyond the guest's were chosen when the frame was built.
         walk.report.vibey = (reported && options.lighting == crate::lighting::Lighting::Vibey)
@@ -1698,6 +1770,22 @@ impl<'a, 'g> Stepped<'a, 'g> {
     fn finish(self, frame: &Frame) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
         self.walk.finish(&frame.scene)
     }
+}
+
+/// What each game view's late rows hold (the copy stage's,
+/// `reflections::plan`): its probe where one is planned for it, its lake
+/// mirrors where the frame draws any for it.
+fn rows_of_views(ops: &[FrameOp], lakes: &[lake::LakeMirror], probes: &[probe::ProbePlan]) -> Vec<(u8, reflections::Rows)> {
+    let mut out: Vec<(u8, reflections::Rows)> = Vec::new();
+    for op in ops {
+        let FrameOp::Stage { slot, .. } = op else { continue };
+        if !slot.slot.in_game_view() || out.iter().any(|(v, _)| *v == slot.view) {
+            continue;
+        }
+        let view = slot.view;
+        out.push((view, reflections::Rows { probe: probes.iter().any(|p| p.view == view), mirror: lakes.iter().any(|m| m.view == view) }));
+    }
+    out
 }
 
 /// `f` drawn on `r`'s display targets, each view's camera blended from

@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use sim_objects::movement::{Kind, MovementModel};
-use sim_objects::steps::{self, MovementStep, MovementSteps, Step};
+use sim_objects::steps::{self, MovementStep, MovementSteps, Step, StepHost};
 use sim_tags::formats::TagFormat;
 
 /// Halo 3's movement: bipeds only; Halo 3's vehicles run Halo 2's update
@@ -26,11 +26,24 @@ impl MovementStep for Halo3Movement {
         crate::lookup::has_data(format)
     }
 
-    fn step(&self, _: Kind, _: u32) -> Step {
-        // The per-biped state is the world's `H3` section, which this
-        // handle-only seam does not reach yet: slice 6 widens it with the
-        // first ported mode (docs/rewrites/h3-bipeds.md).
-        Step::Unported(crate::biped::UNPORTED)
+    fn step(&self, _: Kind, object: u32, host: &mut dyn StepHost) -> Step {
+        let Some(mut motion) = host.motion(object) else {
+            return Step::Unported(crate::biped::NO_MOTION);
+        };
+        let Some(bipd) = host.biped(object) else {
+            return Step::Unported(crate::biped::NO_MOTION);
+        };
+        let Some(store) = host.store(crate::store::KIND) else {
+            return Step::Unported(crate::biped::NO_MOTION);
+        };
+        let Some(h3) = store.as_any_mut().and_then(|a| a.downcast_mut::<crate::H3Store>()) else {
+            return Step::Unported(crate::biped::NO_MOTION);
+        };
+        let answer = h3.step_with(object, &mut motion, &bipd);
+        if answer == Some(Step::Ran) {
+            host.set_motion(object, &motion);
+        }
+        answer.unwrap_or(Step::Unported(crate::biped::NO_MOTION))
     }
 }
 

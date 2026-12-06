@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Sha256, relight::sun_directory};
 
 pub mod irradiance;
+pub mod measure;
 pub use irradiance::{Sample, Texel, irradiance};
 
 /// The first four bytes of a bundle.

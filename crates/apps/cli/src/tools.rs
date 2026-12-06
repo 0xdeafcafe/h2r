@@ -3,6 +3,10 @@
 //! runs it with the same words and exits with its status
 //! (docs/apps/h2-tools/cli-tools.md).
 //!
+//! `h2 lab ...` runs `h2-lab <rest>` the same way (crates/apps/h2-lab,
+//! docs/apps/cli/lab.md). The lab is a separate binary so the `h2` a player
+//! installs holds no remote-access listener; `h2` never links it.
+//!
 //! An installed or built `h2` runs the `h2-tools` beside its own executable.
 //! Under `cargo run` of this package (`cargo h2`), it runs
 //! `cargo run -p h2-tools` instead, so the tools are rebuilt when their
@@ -42,6 +46,13 @@ pub(crate) const TOOLS: &[&str] = &[
     "extract-shaders",
 ];
 
+/// The words that run in `h2-lab` rather than `h2-tools`.
+const LAB: &str = "lab";
+
+/// The error when `h2-lab` is not beside `h2`.
+const LAB_MISSING: &str = "the lab is a separate tool: build it with \
+     `cargo build --release -p h2-lab` (it is never part of the player's install)";
+
 /// How to install the tools beside `h2`, for the error when they are not.
 const INSTALL: &str = "install it with `cargo install --locked --path crates/apps/h2-tools` \
      (beside `cargo install --locked --path crates/apps/cli`), or build both with \
@@ -57,11 +68,12 @@ pub fn forwards(cmd: &str, rest: &[String]) -> bool {
         "maps" if first == Some("install") => false,
         "forge" if first == Some("looks") => false,
         "package" if first == Some("prepare") => false,
+        LAB => true,
         _ => TOOLS.contains(&cmd),
     }
 }
 
-/// Runs `h2-tools <cmd> <rest>`, replacing this process where the platform
+/// Runs `h2-tools <cmd> <rest>` (`h2-lab <rest>` for `lab`), replacing this process where the platform
 /// can, so its exit status, standard streams and signals are the tool's.
 pub fn run(cmd: String, rest: Vec<String>) -> Result<()> {
     let mut words = Vec::with_capacity(rest.len() + 1);
@@ -132,27 +144,32 @@ impl Launch {
     }
 }
 
-/// The process that runs `words` (the tool's name first) in `h2-tools`.
+/// The process that runs `words` (the tool's name first) in `h2-tools`, or
+/// `lab`'s rest in `h2-lab`.
 fn command(words: &[String], launch: &Launch) -> Result<Command> {
+    let (bin, words) = match words.split_first() {
+        Some((first, rest)) if first == LAB => ("h2-lab", rest),
+        _ => ("h2-tools", words),
+    };
     if let Some((cargo, manifest_dir)) = &launch.cargo {
         let mut c = Command::new(cargo);
         c.arg("run")
             .args(launch.profile.args())
             .arg("-q")
             .arg("--manifest-path")
-            .arg(manifest_dir.join("../h2-tools/Cargo.toml"))
-            .args(["--bin", "h2-tools", "--"])
+            .arg(manifest_dir.join(format!("../{bin}/Cargo.toml")))
+            .args(["--bin", bin, "--"])
             .args(words);
         return Ok(c);
     }
-    let mut c = Command::new(beside(&launch.exe)?);
+    let mut c = Command::new(beside(&launch.exe, bin)?);
     c.args(words);
     Ok(c)
 }
 
-/// `h2-tools` in the directory of `exe`, or of the file `exe` links to.
-fn beside(exe: &Path) -> Result<PathBuf> {
-    let name = format!("h2-tools{}", std::env::consts::EXE_SUFFIX);
+/// The binary `bin` in the directory of `exe`, or of the file `exe` links to.
+fn beside(exe: &Path, bin: &str) -> Result<PathBuf> {
+    let name = format!("{bin}{}", std::env::consts::EXE_SUFFIX);
     let real = exe.canonicalize().ok();
     for dir in [exe.parent(), real.as_deref().and_then(Path::parent)]
         .into_iter()
@@ -163,7 +180,10 @@ fn beside(exe: &Path) -> Result<PathBuf> {
             return Ok(path);
         }
     }
-    bail!("h2-tools not found next to {}; {INSTALL}", exe.display())
+    if bin == "h2-lab" {
+        bail!("h2-lab not found next to {}; {LAB_MISSING}", exe.display())
+    }
+    bail!("{bin} not found next to {}; {INSTALL}", exe.display())
 }
 
 #[cfg(unix)]
@@ -231,6 +251,7 @@ mod tests {
             ("tag", "ascension x"),
             ("shader", "--all m.map"),
             ("extract-shaders", "--out d"),
+            ("lab", "run --name x"),
         ] {
             assert!(forwards(cmd, &split(rest)), "{cmd} {rest}");
         }
@@ -287,6 +308,23 @@ mod tests {
             err.contains("cargo install --locked --path crates/apps/h2-tools"),
             "{err}"
         );
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn lab_words_run_in_h2_lab_without_the_word_lab() {
+        let d = scratch("lab");
+        let exe = d.join("h2");
+        let w = words(&["lab", "status", "--host", "local"]);
+        let err = command(&w, &installed(exe.clone())).unwrap_err().to_string();
+        assert!(err.starts_with(&format!("h2-lab not found next to {}", exe.display())), "{err}");
+        assert!(err.contains("the lab is a separate tool"), "{err}");
+        assert!(err.contains("cargo build --release -p h2-lab"), "{err}");
+        let lab = d.join(format!("h2-lab{}", std::env::consts::EXE_SUFFIX));
+        fs::write(&lab, b"").unwrap();
+        let c = command(&w, &installed(exe)).unwrap();
+        assert_eq!(Path::new(c.get_program()), lab);
+        assert_eq!(args(&c), words(&["status", "--host", "local"]));
         fs::remove_dir_all(d).unwrap();
     }
 

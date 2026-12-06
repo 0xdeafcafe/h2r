@@ -71,7 +71,6 @@ use cmd_h1::h1_import;
 use cmd_h1::h3_store_import;
 use cmd_host::host_cmd;
 #[cfg(all(unix, feature = "desktop"))]
-use cmd_dev::lab;
 #[cfg(feature = "desktop")]
 use cmd_live::lighting;
 use cmd::live_accounts;
@@ -227,6 +226,7 @@ const USAGE: &str = "usage: h2 <command> [disc]
   lighting <map>          lighting/atmosphere summary; --bsp N; --page N --out DIR
   lighting split <map>    compare retail and reconstructed lamp-on/off lightmap pages
   lighting rays           time the light bake's GPU tracer; writes a dated note entry
+  lighting measure [PATH] count baked bundles: populated texels, rectangles, sun share (read-only)
   lighting --all          validate disc lighting and print the per-BSP lighting census
                           (optional <map> for one map)
   sound <map> <tag>       export a snd! tag to WAV; --all <map> validates every sound
@@ -469,7 +469,10 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
         std::process::exit(movies_cmd::run(args.collect()));
     }
     if cmd == "import" {
-        return h1_cmd::run_import(args.collect());
+        let args: Vec<String> = args.collect();
+        let r = h1_cmd::run_import(args.clone());
+        refresh_store_levels(&args);
+        return r;
     }
     if cmd == "parity" {
         return parity::run(args.collect());
@@ -515,12 +518,6 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
     }
     if cmd == "coop-probe" {
         std::process::exit(coop_probe_cmd::run(args.collect())?);
-    }
-    if cmd == "lab" {
-        #[cfg(unix)]
-        return lab::run(args.collect());
-        #[cfg(not(unix))]
-        bail!("h2 lab needs Unix sockets");
     }
     if cmd == "studio" {
         return studio_proto::cli::run("h2 studio", args.collect());
@@ -1430,5 +1427,22 @@ mod tests {
         assert!(extract_to(&mut iso, &d.join("disc.xiso"), &out, false).is_err());
         extract_to(&mut iso, &d.join("disc.xiso"), &out, true).unwrap();
         fs::remove_dir_all(d).unwrap();
+    }
+}
+
+/// After `h2 import halo1|halo3` (which writes level manifests, refused
+/// levels or not): the levels step of `h2 ark`'s Finishing, so the next
+/// launch serves the imported levels (docs/apps/cli/ark.md, "Finishing").
+fn refresh_store_levels(args: &[String]) {
+    if !matches!(args.first().map(String::as_str), Some("halo1" | "halo3")) {
+        return;
+    }
+    let data = args
+        .windows(2)
+        .find(|w| w[0] == "--data")
+        .map_or_else(content::store::default_data_root, |w| std::path::PathBuf::from(&w[1]));
+    match boot::ark_stamp::refresh_levels(&data, boot::store_status::build_levels_index) {
+        Ok(n) => eprintln!("import: store levels index rebuilt ({n} tags)"),
+        Err(e) => eprintln!("import: store levels index not rebuilt: {e}; run `h2 ark`"),
     }
 }

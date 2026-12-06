@@ -98,7 +98,7 @@ live_owned = ["live-art"]
 [games]
 about = "Every crate for one game other than Halo 2 (Halo 1, Halo 3, later), named <game>-<role>, behind the engine's seams; no engine domain may use it (docs/dev/multi-game.md)"
 uses = ["formats", "recompiler", "runtime", "platform", "hooking", "rewrites", "live", "extensions", "tools"]
-crates = ["h3-sim"]
+crates = ["h1-render", "h3-sim"]
 
 [apps]
 about = "What links a binary: the composition root, the desktop shell, the command line and its command crates, the editor, the embedded hosts"
@@ -106,7 +106,7 @@ uses = ["formats", "recompiler", "runtime", "platform", "hooking", "rewrites", "
 crates = [
     "app", "app-icon", "boot", "cli", "cli-common", "cmd", "cmd-dev",
     "cmd-drive", "cmd-h1", "cmd-host", "cmd-live", "cmd-play", "cmd-recomp",
-    "cmd-tags", "h2-tools", "h2-web", "h2host", "lift-web", "live-mirror", "studio", "studio-proto", "studio-web", "uwp-host",
+    "cmd-tags", "h2-lab", "h2-tools", "h2-web", "h2host", "lift-web", "live-mirror", "studio", "studio-proto", "studio-web", "uwp-host",
 ]
 live_owned = ["cmd-drive", "cmd-live"]
 
