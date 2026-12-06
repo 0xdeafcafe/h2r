@@ -67,9 +67,9 @@ different units), **new** (behaviour Halo 2 does not have).
 | delay time, delay effect | `+0x10c`, `+0x110` | `+0x178`, `+0x17c` | delay on 9 machines; delay effect on none | **same**. **E** `0x820ec4a4`, `0x820ec590`: compared with zero, converted to ticks into the body's counter (`+0x17c`), as Halo 2's (`0x106d70` reads `+0x10c`) |
 | activation radius | `+0x118`, read by the machine update (`MachineDefinition::radius`) | `+0x18c` | set on 28 machines | **same**. Read beside door open time in `0x820ec9a0` (**S**: the machine update; it also reads `+0x190`) |
 | machine type | `mach +0x11c`: door, platform, gear (`0x001153ee`) | `+0x190` | door 41, platform 30, gear 17 | **same** |
-| machine flags bits 0..2: pathfinding obstacle, but not when open, elevator | `+0x11e`; bit 2 makes object flags `0x1000`, `0x2000` (`0x00115190`); no runtime read of bits 0, 1 found by a displacement scan of the XBE (**S**: compiled into the pathfinding data) | `+0x192` | bit 0 on 21, bit 1 on 10, bit 2 on 5 | bit 2 **same**: **E** `0x82348abc..0x82348b08` sets the same `0x1000`, `0x2000`. Bits 0, 1: **new** at run time. **E** `0x82197140` (in `0x82196b98`, **S**: the AI's obstacle pass): a door machine with bit 0 set and bit 1 clear is tested by its position (`+0x174`) and then through `0x82348ca0`; no such runtime read in Halo 2 was found |
+| machine flags bits 0..2: pathfinding obstacle, but not when open, elevator | `+0x11e`; bit 2 makes object flags `0x1000`, `0x2000` (`0x00115190`); no runtime read of bits 0, 1 found by a displacement scan of the XBE (**S**: compiled into the pathfinding data) | `+0x192` | bit 0 on 21, bit 1 on 10, bit 2 on 5 | bit 2 **same**: **E** `0x82348abc..0x82348b08` sets the same `0x1000`, `0x2000`. Bits 0, 1: **new** at run time. **E** `0x82197140` (in `0x82196b98`, **S**: the AI's obstacle pass): a machine with bit 0 clear is skipped; with bit 0 and bit 1 both set and type 0 (a door) it is tested by its position (`+0x174`: exactly 0.0 blocks) and then, with `+0x228` bit 0 clear, power (`+0x168`) above 0.0 and a mover near, through `0x82348ca0`; no such runtime read in Halo 2 was found. The 2026-12-07 trace of slice 6 corrected this row: bit 1 is set, not clear (`0x82197150..0x82197164`) |
 | machine flag bit 3, is portal blocker | none | `+0x192` bit 3 | 2 machines (types door and platform) | **new**. No direct read in the XEX's `.text` (6 `lhz 0x192` sites, none tests bit 3); **S**: consumed with the structure's portals at build or load |
-| machine flag bit 4, is not pathfinding mobile | none | `+0x192` bit 4 | 2 machines | **new**. **E** `0x8250c9fc..0x8250ca5c`: an object is pathfinding-mobile when it is a crate (10) or giant (12), or a machine that is not a door and lacks bit 4 |
+| machine flag bit 4, is not pathfinding mobile | none | `+0x192` bit 4 | 2 machines | **new**. **E** `0x8250c9fc..0x8250ca5c`: an object is pathfinding-mobile when it is a crate (10) or giant (12), or a machine that is not a door and lacks bit 4; a door without the bit answers not mobile, and a machine with the bit set answers nothing (the caller's value stands; the routine is a fragment with no traced caller) |
 | machine flag bit 5, uses default occlusion bounds | none | `+0x192` bit 5 | 7 machines | **new**. No direct read found (as bit 3) |
 | door open time | `+0x120` s (`0x0011596e`) | `+0x194` | 0 on 66; 0.5 to 20 s on doors | **same** |
 | door occlusion bounds | `+0x124` rangef | `+0x198` | (0, 0.6) on 70, (0, 1) on 16, (1, 0) on 2 | **same** layout; the Halo 2 read not traced here |
@@ -211,3 +211,15 @@ damage) go through its API, never the body bytes.
    one lower than Halo 2's and it has a terminal type 4. Map Halo 3 types
    at conversion (as today), or let the system accept either numbering by
    marker.
+
+## Slice 6 trace (2026-12-07)
+
+Reproduce: Ghidra project `h3` (a copy of `disc/ghidra/h3` in a dot-free
+path), `H3Probe` `dec` and `dis` at `0x82197140`, `0x8250c9fc`, `0x82348ca0`.
+The crossing question `0x82348ca0` (decompiled): returns 1 when any object
+of a list is let through or held by the door; its type gate `0x1003`, the
+vehicle bit `def+0x30c` bit 1, refusals `body+0x114` bit 2 and `def+0xf8`
+bit 14, the plane test and `+0x228` bits 0, 2, 3, 7 are ported in
+`h3_sim::machine::crossing`. Untraced: `r17`'s initial value, the callers of
+`0x8250c9fc`, the XEX's fusing of the plane dot, what `+0x228` bits 2, 3, 7
+mean as placement flags (devices.md, "Slice 6").
