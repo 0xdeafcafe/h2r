@@ -377,7 +377,7 @@ group scnr 0x3e0 align 4
     0x6 u16 flags -- hs/src/wire.rs
     0x8 u32 next_node -- hs/src/wire.rs
     0xc u32 string_offset -- hs/src/wire.rs
-    0x10 u32 data -- hs/src/wire.rs
+    0x10 nodedata data -- hs/src/wire.rs; E 0x00209a88 passes it to the cast 0x0020a290, which returns it unchanged for the same type (0x0020a293); object_type_predict 0x002a2400 indexes the tag entries [0x004e3b44] with its low word; V 01b/03a/05a: every tag-typed atom holds a salted tag datum, each in script_tag_references (formats/hs/haloscript.md)
   0x240 block block_240 0x7c align 4
     0x0 u8[32] name
     0x20 i16 style
