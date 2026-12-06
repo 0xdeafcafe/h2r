@@ -314,6 +314,7 @@ the workspace checks are in
 | `cli` (bin `h2`) | apps | `h2` binary: `build`, `run`, `play`, `info`, `ls`, `extract`, `analyze`, `symbols`, `lift`, `emit`, the tag decoders and more (`cargo h2` lists them) † |  | done |
 | `cli-common` | apps | What the h2 and h2-tools binaries share: the default disc, opening it and its maps, and no-clobber exporter output (docs/apps/h2-tools/cli-tools.md) | [cli-tools.md](apps/h2-tools/cli-tools.md) |  |
 | `cmd` | apps | The shared h2 command modules: bitmap export, play sessions, the tunnel, the web build and the Live account store (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |
+| `cmd-ark` | apps | H2's ark command: finds what the disc folder holds, to import it (docs/apps/cli/ark.md) | [ark.md](apps/cli/ark.md) |  |
 | `cmd-dev` | apps | H2's developer commands: the agent client, emit, films, the lab, lockstep, memory, movies, parity and the store (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |
 | `cmd-drive` | apps | H2's driven-game commands: the bots and co-op tests, their drives and verdicts, follow and watch (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |
 | `cmd-h1` | apps | H2's Halo 1 commands: h1 and the Halo 1 import and its package (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |
