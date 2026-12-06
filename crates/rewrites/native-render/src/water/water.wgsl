@@ -37,7 +37,7 @@ struct Look {
     foam_xform: vec4<f32>,
     foam_detail_xform: vec4<f32>,
     // foam_height, foam_pow; z the foam (0 none, 1 auto, 2 paint, 3
-    // both); w the bank alpha (0 none, 1 depth).
+    // both); w the bank alpha (0 none, 1 depth, 2 painted: the colour map's alpha).
     foam: vec4<f32>,
     // x the exposure; y the reflections (0 retail, 1 planar, 2 full);
     // z refraction on; w reflection on.
@@ -320,7 +320,9 @@ fn fs_main(v: V) -> Out {
     }
     let diffuse = clamp(n.z, 0.0, 1.0) * look.diffuse.rgb * light * exposure;
     var bank = 1.0;
-    if (look.foam.w > 0.5) {
+    if (look.foam.w > 1.5) {
+        bank = textureSample(watercolor_map, clamped_map, v.foam.xy).a;
+    } else if (look.foam.w > 0.5) {
         bank = clamp(v.shape.w / max(look.bank.x, 1e-6), 0.0, 1.0);
     }
 

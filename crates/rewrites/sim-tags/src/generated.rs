@@ -4,7 +4,7 @@
 
 #![allow(non_camel_case_types, unused_imports, clippy::all)]
 
-use crate::read::{block, bytes, extended, f32_at, i16_at, i32_at, i8_at, u16_at, u32_at, u8_at};
+use crate::read::{block, bytes, extended, extended_by, f32_at, i16_at, i32_at, i8_at, u16_at, u32_at, u8_at};
 use crate::{AnyGroup, Decode, Fault, Group, Record, StringId, TagBytes, TagRef};
 use std::any::{Any, TypeId};
 use std::sync::Arc;
@@ -21,6 +21,13 @@ impl Group for BipdGroup {
 pub struct BlocGroup;
 impl Group for BlocGroup {
     const FOURCC: [u8; 4] = [0x62, 0x6c, 0x6f, 0x63];
+}
+
+/// The `coll` group.
+#[derive(Clone, Copy, Debug)]
+pub struct CollGroup;
+impl Group for CollGroup {
+    const FOURCC: [u8; 4] = [0x63, 0x6f, 0x6c, 0x6c];
 }
 
 /// The `effe` group.
@@ -77,6 +84,13 @@ impl Group for ModeGroup {
 pub struct NhdtGroup;
 impl Group for NhdtGroup {
     const FOURCC: [u8; 4] = [0x6e, 0x68, 0x64, 0x74];
+}
+
+/// The `phmo` group.
+#[derive(Clone, Copy, Debug)]
+pub struct PhmoGroup;
+impl Group for PhmoGroup {
+    const FOURCC: [u8; 4] = [0x70, 0x68, 0x6d, 0x6f];
 }
 
 /// The `proj` group.
@@ -192,6 +206,8 @@ pub struct Bipd {
     pub headshot_acceleration_scale: f32,
     /// `+0x25c`
     pub area_damage_effect: TagRef<AnyGroup>,
+    /// `+0x264`
+    pub physics_flags: u32,
     /// `+0x268`
     pub height_standing: f32,
     /// `+0x26c`
@@ -268,14 +284,52 @@ pub struct Bipd {
     pub death_spawn_character: TagRef<AnyGroup>,
     /// `+0x310`
     pub death_spawn_count: i16,
+    /// `+0x314`
+    pub extension_signature: u32,
+    /// `+0x318`
+    pub h3_flags_2: u32,
+    /// `+0x31c`
+    pub climb_inflection_angle: f32,
+    /// `+0x320`
+    pub airborne_reaction_time_scale: f32,
+    /// `+0x324`
+    pub ground_adhesion_velocity_scale: f32,
+    /// `+0x328`
+    pub gravity_scale: f32,
+    /// `+0x32c`
+    pub flying_flags: u32,
+    /// `+0x330`
+    pub ground_normal_dampening: f32,
+    /// `+0x334`
+    pub root_offset_maximum_scale: f32,
+    /// `+0x338`
+    pub root_offset_dampening: f32,
+    /// `+0x33c`
+    pub following_camera_scale: f32,
+    /// `+0x340`
+    pub root_leaning_scale: f32,
+    /// `+0x344`
+    pub foot_roll_maximum: f32,
+    /// `+0x348`
+    pub foot_pitch_maximum: f32,
+    /// `+0x34c`
+    pub pivot_on_foot_scale: f32,
+    /// `+0x350`
+    pub pivot_minimum_foot_delta: f32,
+    /// `+0x354`
+    pub pivot_stride_length_scale: f32,
+    /// `+0x358`
+    pub pivot_throttle_scale: f32,
+    /// `+0x35c`
+    pub pivot_offset_dampening: f32,
 }
 
 impl Decode for Bipd {
-    const SIZE: u32 = 0x314;
+    const SIZE: u32 = 0x360;
 
     #[allow(unused_variables)]
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
-        let b = bytes(r, at, Self::SIZE)?;
+        let b = extended(r, at, 0x314, Self::SIZE)?;
         Ok(Self {
             unit: Unit::decode(r, at + 0x0)?,
             boost_peak_power: f32_at(&b, 0x1d0),
@@ -315,6 +369,7 @@ impl Decode for Bipd {
             head_node_index: i16_at(&b, 0x256),
             headshot_acceleration_scale: f32_at(&b, 0x258),
             area_damage_effect: TagRef::new(u32_at(&b, 0x260)),
+            physics_flags: u32_at(&b, 0x264),
             height_standing: f32_at(&b, 0x268),
             height_crouching: f32_at(&b, 0x26c),
             radius: f32_at(&b, 0x270),
@@ -353,6 +408,25 @@ impl Decode for Bipd {
             reanimation_character: TagRef::new(u32_at(&b, 0x304)),
             death_spawn_character: TagRef::new(u32_at(&b, 0x30c)),
             death_spawn_count: i16_at(&b, 0x310),
+            extension_signature: u32_at(&b, 0x314),
+            h3_flags_2: u32_at(&b, 0x318),
+            climb_inflection_angle: f32_at(&b, 0x31c),
+            airborne_reaction_time_scale: f32_at(&b, 0x320),
+            ground_adhesion_velocity_scale: f32_at(&b, 0x324),
+            gravity_scale: f32_at(&b, 0x328),
+            flying_flags: u32_at(&b, 0x32c),
+            ground_normal_dampening: f32_at(&b, 0x330),
+            root_offset_maximum_scale: f32_at(&b, 0x334),
+            root_offset_dampening: f32_at(&b, 0x338),
+            following_camera_scale: f32_at(&b, 0x33c),
+            root_leaning_scale: f32_at(&b, 0x340),
+            foot_roll_maximum: f32_at(&b, 0x344),
+            foot_pitch_maximum: f32_at(&b, 0x348),
+            pivot_on_foot_scale: f32_at(&b, 0x34c),
+            pivot_minimum_foot_delta: f32_at(&b, 0x350),
+            pivot_stride_length_scale: f32_at(&b, 0x354),
+            pivot_throttle_scale: f32_at(&b, 0x358),
+            pivot_offset_dampening: f32_at(&b, 0x35c),
         })
     }
 }
@@ -645,6 +719,619 @@ impl Record for Eqip {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct Hlmt {
+    /// `+0x0`
+    pub render_model: TagRef<ModeGroup>,
+    /// `+0x8`
+    pub collision_model: TagRef<CollGroup>,
+    /// `+0x10`
+    pub animation_group: u32,
+    /// `+0x14`
+    pub animation: TagRef<AnyGroup>,
+    /// `+0x20`
+    pub physics_model: TagRef<PhmoGroup>,
+    /// `+0x50`
+    pub variants: Vec<HlmtVariants>,
+    /// `+0x60`
+    pub new_damage_info: Vec<HlmtNewDamageInfo>,
+    /// `+0x68`
+    pub targets: Vec<HlmtTargets>,
+    /// `+0x70`
+    pub regions: Vec<HlmtRegions>,
+    /// `+0x78`
+    pub nodes: Vec<HlmtNodes>,
+    /// `+0x80`
+    pub h1_dialogue_flags: u32,
+    /// `+0x9c`
+    pub h1_dialogue_regions: Vec<HlmtH1DialogueRegions>,
+    /// `+0xfc`
+    pub extension_signature: u32,
+    /// `+0x100`
+    pub h3_damage_flags: u32,
+}
+
+impl Decode for Hlmt {
+    const SIZE: u32 = 0x104;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = extended(r, at, 0xfc, Self::SIZE)?;
+        Ok(Self {
+            render_model: TagRef::new(u32_at(&b, 0x4)),
+            collision_model: TagRef::new(u32_at(&b, 0xc)),
+            animation_group: u32_at(&b, 0x10),
+            animation: TagRef::new(u32_at(&b, 0x14)),
+            physics_model: TagRef::new(u32_at(&b, 0x24)),
+            variants: block::<HlmtVariants>(r, &b, 0x50)?,
+            new_damage_info: block::<HlmtNewDamageInfo>(r, &b, 0x60)?,
+            targets: block::<HlmtTargets>(r, &b, 0x68)?,
+            regions: block::<HlmtRegions>(r, &b, 0x70)?,
+            nodes: block::<HlmtNodes>(r, &b, 0x78)?,
+            h1_dialogue_flags: u32_at(&b, 0x80),
+            h1_dialogue_regions: block::<HlmtH1DialogueRegions>(r, &b, 0x9c)?,
+            extension_signature: u32_at(&b, 0xfc),
+            h3_damage_flags: u32_at(&b, 0x100),
+        })
+    }
+}
+
+impl Record for Hlmt {
+    type G = HlmtGroup;
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HlmtH1DialogueRegions {
+    /// `+0x0`
+    pub threshold: f32,
+    /// `+0x4`
+    pub flags: u32,
+}
+
+impl Decode for HlmtH1DialogueRegions {
+    const SIZE: u32 = 0x8;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            threshold: f32_at(&b, 0x0),
+            flags: u32_at(&b, 0x4),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HlmtNewDamageInfo {
+    /// `+0x0`
+    pub flags: u32,
+    /// `+0x4`
+    pub indirect_global_material_name: StringId,
+    /// `+0x8`
+    pub indirect_damage_section_index: i16,
+    /// `+0x10`
+    pub collision_damage_reporting_type: u8,
+    /// `+0x11`
+    pub response_damage_reporting_type: u8,
+    /// `+0x28`
+    pub maximum_vitality: f32,
+    /// `+0x2c`
+    pub minimum_stun_damage: f32,
+    /// `+0x30`
+    pub stun_time: f32,
+    /// `+0x34`
+    pub recharge_time: f32,
+    /// `+0x38`
+    pub recharge_fraction: f32,
+    /// `+0x7c`
+    pub shield_damaged_first_person_shader: TagRef<ShadGroup>,
+    /// `+0x84`
+    pub shield_damaged_shader: TagRef<ShadGroup>,
+    /// `+0x8c`
+    pub maximum_shield_vitality: f32,
+    /// `+0x90`
+    pub shield_global_material_name: StringId,
+    /// `+0x94`
+    pub shield_minimum_stun_damage: f32,
+    /// `+0x98`
+    pub shield_stun_time: f32,
+    /// `+0x9c`
+    pub shield_recharge_time: f32,
+    /// `+0xa0`
+    pub shield_damaged_threshold: f32,
+    /// `+0xa4`
+    pub shield_damaged_effect: TagRef<EffeGroup>,
+    /// `+0xac`
+    pub shield_depleted_effect: TagRef<EffeGroup>,
+    /// `+0xb4`
+    pub shield_recharging_effect: TagRef<EffeGroup>,
+    /// `+0xbc`
+    pub damage_sections: Vec<HlmtNewDamageInfoDamageSections>,
+    /// `+0xc4`
+    pub nodes: Vec<HlmtNewDamageInfoNodes>,
+    /// `+0xcc`
+    pub shield_global_material_index: i16,
+    /// `+0xce`
+    pub indirect_global_material_index: i16,
+    /// `+0xd0`
+    pub shield_recharge_velocity: f32,
+    /// `+0xd4`
+    pub health_recharge_velocity: f32,
+    /// `+0xd8`
+    pub damage_seats: Vec<HlmtNewDamageInfoDamageSeats>,
+    /// `+0xe0`
+    pub damage_constraints: Vec<HlmtNewDamageInfoDamageConstraints>,
+    /// `+0xe8`
+    pub overshield_first_person_shader: TagRef<ShadGroup>,
+    /// `+0xf0`
+    pub overshield_shader: TagRef<ShadGroup>,
+}
+
+impl Decode for HlmtNewDamageInfo {
+    const SIZE: u32 = 0xf8;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            flags: u32_at(&b, 0x0),
+            indirect_global_material_name: StringId(u32_at(&b, 0x4)),
+            indirect_damage_section_index: i16_at(&b, 0x8),
+            collision_damage_reporting_type: u8_at(&b, 0x10),
+            response_damage_reporting_type: u8_at(&b, 0x11),
+            maximum_vitality: f32_at(&b, 0x28),
+            minimum_stun_damage: f32_at(&b, 0x2c),
+            stun_time: f32_at(&b, 0x30),
+            recharge_time: f32_at(&b, 0x34),
+            recharge_fraction: f32_at(&b, 0x38),
+            shield_damaged_first_person_shader: TagRef::new(u32_at(&b, 0x80)),
+            shield_damaged_shader: TagRef::new(u32_at(&b, 0x88)),
+            maximum_shield_vitality: f32_at(&b, 0x8c),
+            shield_global_material_name: StringId(u32_at(&b, 0x90)),
+            shield_minimum_stun_damage: f32_at(&b, 0x94),
+            shield_stun_time: f32_at(&b, 0x98),
+            shield_recharge_time: f32_at(&b, 0x9c),
+            shield_damaged_threshold: f32_at(&b, 0xa0),
+            shield_damaged_effect: TagRef::new(u32_at(&b, 0xa8)),
+            shield_depleted_effect: TagRef::new(u32_at(&b, 0xb0)),
+            shield_recharging_effect: TagRef::new(u32_at(&b, 0xb8)),
+            damage_sections: block::<HlmtNewDamageInfoDamageSections>(r, &b, 0xbc)?,
+            nodes: block::<HlmtNewDamageInfoNodes>(r, &b, 0xc4)?,
+            shield_global_material_index: i16_at(&b, 0xcc),
+            indirect_global_material_index: i16_at(&b, 0xce),
+            shield_recharge_velocity: f32_at(&b, 0xd0),
+            health_recharge_velocity: f32_at(&b, 0xd4),
+            damage_seats: block::<HlmtNewDamageInfoDamageSeats>(r, &b, 0xd8)?,
+            damage_constraints: block::<HlmtNewDamageInfoDamageConstraints>(r, &b, 0xe0)?,
+            overshield_first_person_shader: TagRef::new(u32_at(&b, 0xec)),
+            overshield_shader: TagRef::new(u32_at(&b, 0xf4)),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HlmtNewDamageInfoDamageConstraints {
+    /// `+0x0`
+    pub physics_model_constraint_name: StringId,
+    /// `+0x4`
+    pub damage_constraint_name: StringId,
+    /// `+0x8`
+    pub damage_constraint_group_name: StringId,
+    /// `+0xc`
+    pub group_probability_scale: f32,
+    /// `+0x10`
+    pub constraint_type: u16,
+    /// `+0x12`
+    pub constraint_index: i16,
+}
+
+impl Decode for HlmtNewDamageInfoDamageConstraints {
+    const SIZE: u32 = 0x14;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            physics_model_constraint_name: StringId(u32_at(&b, 0x0)),
+            damage_constraint_name: StringId(u32_at(&b, 0x4)),
+            damage_constraint_group_name: StringId(u32_at(&b, 0x8)),
+            group_probability_scale: f32_at(&b, 0xc),
+            constraint_type: u16_at(&b, 0x10),
+            constraint_index: i16_at(&b, 0x12),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HlmtNewDamageInfoDamageSeats {
+    /// `+0x0`
+    pub seat_label: StringId,
+    /// `+0x4`
+    pub direct_damage_scale: f32,
+    /// `+0x8`
+    pub damage_transfer_fall_off_radius: f32,
+    /// `+0xc`
+    pub maximum_transfer_damage_scale: f32,
+    /// `+0x10`
+    pub minimum_transfer_damage_scale: f32,
+}
+
+impl Decode for HlmtNewDamageInfoDamageSeats {
+    const SIZE: u32 = 0x14;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            seat_label: StringId(u32_at(&b, 0x0)),
+            direct_damage_scale: f32_at(&b, 0x4),
+            damage_transfer_fall_off_radius: f32_at(&b, 0x8),
+            maximum_transfer_damage_scale: f32_at(&b, 0xc),
+            minimum_transfer_damage_scale: f32_at(&b, 0x10),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HlmtNewDamageInfoDamageSections {
+    /// `+0x0`
+    pub name: StringId,
+    /// `+0x4`
+    pub flags: u32,
+    /// `+0x8`
+    pub vitality_percentage: f32,
+    /// `+0xc`
+    pub instant_responses: Vec<HlmtNewDamageInfoDamageSectionsInstantResponses>,
+    /// `+0x24`
+    pub stun_time: f32,
+    /// `+0x28`
+    pub recharge_time: f32,
+    /// `+0x2c`
+    pub runtime_recharge_velocity: f32,
+    /// `+0x30`
+    pub resurrection_restored_region_name: StringId,
+    /// `+0x34`
+    pub resurrection_region_runtime_index: i16,
+}
+
+impl Decode for HlmtNewDamageInfoDamageSections {
+    const SIZE: u32 = 0x38;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            name: StringId(u32_at(&b, 0x0)),
+            flags: u32_at(&b, 0x4),
+            vitality_percentage: f32_at(&b, 0x8),
+            instant_responses: block::<HlmtNewDamageInfoDamageSectionsInstantResponses>(r, &b, 0xc)?,
+            stun_time: f32_at(&b, 0x24),
+            recharge_time: f32_at(&b, 0x28),
+            runtime_recharge_velocity: f32_at(&b, 0x2c),
+            resurrection_restored_region_name: StringId(u32_at(&b, 0x30)),
+            resurrection_region_runtime_index: i16_at(&b, 0x34),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HlmtNewDamageInfoDamageSectionsInstantResponses {
+    /// `+0x0`
+    pub response_type: u16,
+    /// `+0x2`
+    pub constraint_damage_type: u16,
+    /// `+0x4`
+    pub flags: u32,
+    /// `+0x8`
+    pub damage_threshold: f32,
+    /// `+0xc`
+    pub transition_effect: TagRef<AnyGroup>,
+    /// `+0x14`
+    pub transition_damage_effect: TagRef<AnyGroup>,
+    /// `+0x1c`
+    pub region: StringId,
+    /// `+0x20`
+    pub new_state: u16,
+    /// `+0x22`
+    pub runtime_region_index: i16,
+    /// `+0x24`
+    pub effect_marker_name: StringId,
+    /// `+0x28`
+    pub damage_effect_marker_name: StringId,
+    /// `+0x2c`
+    pub response_delay: f32,
+    /// `+0x30`
+    pub delay_effect: TagRef<AnyGroup>,
+    /// `+0x38`
+    pub delay_effect_marker_name: StringId,
+    /// `+0x3c`
+    pub constraint_group_name: StringId,
+    /// `+0x40`
+    pub ejecting_seat_label: StringId,
+    /// `+0x44`
+    pub skip_fraction: f32,
+    /// `+0x48`
+    pub destroyed_child_object_marker_name: StringId,
+    /// `+0x4c`
+    pub total_damage_threshold: f32,
+}
+
+impl Decode for HlmtNewDamageInfoDamageSectionsInstantResponses {
+    const SIZE: u32 = 0x50;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            response_type: u16_at(&b, 0x0),
+            constraint_damage_type: u16_at(&b, 0x2),
+            flags: u32_at(&b, 0x4),
+            damage_threshold: f32_at(&b, 0x8),
+            transition_effect: TagRef::new(u32_at(&b, 0x10)),
+            transition_damage_effect: TagRef::new(u32_at(&b, 0x18)),
+            region: StringId(u32_at(&b, 0x1c)),
+            new_state: u16_at(&b, 0x20),
+            runtime_region_index: i16_at(&b, 0x22),
+            effect_marker_name: StringId(u32_at(&b, 0x24)),
+            damage_effect_marker_name: StringId(u32_at(&b, 0x28)),
+            response_delay: f32_at(&b, 0x2c),
+            delay_effect: TagRef::new(u32_at(&b, 0x34)),
+            delay_effect_marker_name: StringId(u32_at(&b, 0x38)),
+            constraint_group_name: StringId(u32_at(&b, 0x3c)),
+            ejecting_seat_label: StringId(u32_at(&b, 0x40)),
+            skip_fraction: f32_at(&b, 0x44),
+            destroyed_child_object_marker_name: StringId(u32_at(&b, 0x48)),
+            total_damage_threshold: f32_at(&b, 0x4c),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HlmtNewDamageInfoNodes {
+    /// `+0x0`
+    pub runtime_damage_part: i16,
+}
+
+impl Decode for HlmtNewDamageInfoNodes {
+    const SIZE: u32 = 0x10;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            runtime_damage_part: i16_at(&b, 0x0),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HlmtNodes {
+    /// `+0x0`
+    pub name: StringId,
+    /// `+0x4`
+    pub parent_index: i16,
+    /// `+0x6`
+    pub first_child_index: i16,
+    /// `+0x8`
+    pub next_sibling_index: i16,
+    /// `+0xc`
+    pub translation: [f32; 3],
+    /// `+0x18`
+    pub orientation: [f32; 4],
+    /// `+0x28`
+    pub default_scale: f32,
+    /// `+0x2c`
+    pub inverse_forward: [f32; 3],
+    /// `+0x38`
+    pub inverse_left: [f32; 3],
+    /// `+0x44`
+    pub inverse_up: [f32; 3],
+    /// `+0x50`
+    pub inverse_position: [f32; 3],
+}
+
+impl Decode for HlmtNodes {
+    const SIZE: u32 = 0x5c;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            name: StringId(u32_at(&b, 0x0)),
+            parent_index: i16_at(&b, 0x4),
+            first_child_index: i16_at(&b, 0x6),
+            next_sibling_index: i16_at(&b, 0x8),
+            translation: std::array::from_fn(|k| f32_at(&b, 0xc + 4 * k)),
+            orientation: std::array::from_fn(|k| f32_at(&b, 0x18 + 4 * k)),
+            default_scale: f32_at(&b, 0x28),
+            inverse_forward: std::array::from_fn(|k| f32_at(&b, 0x2c + 4 * k)),
+            inverse_left: std::array::from_fn(|k| f32_at(&b, 0x38 + 4 * k)),
+            inverse_up: std::array::from_fn(|k| f32_at(&b, 0x44 + 4 * k)),
+            inverse_position: std::array::from_fn(|k| f32_at(&b, 0x50 + 4 * k)),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HlmtRegions {
+    /// `+0x0`
+    pub name: StringId,
+    /// `+0x4`
+    pub collision_region: i8,
+    /// `+0x5`
+    pub physics_region: i8,
+    /// `+0x8`
+    pub permutations: Vec<HlmtRegionsPermutations>,
+}
+
+impl Decode for HlmtRegions {
+    const SIZE: u32 = 0x10;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            name: StringId(u32_at(&b, 0x0)),
+            collision_region: i8_at(&b, 0x4),
+            physics_region: i8_at(&b, 0x5),
+            permutations: block::<HlmtRegionsPermutations>(r, &b, 0x8)?,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HlmtRegionsPermutations {
+    /// `+0x0`
+    pub name: StringId,
+    /// `+0x4`
+    pub flags: u8,
+    /// `+0x5`
+    pub collision_permutation: i8,
+    /// `+0x6`
+    pub physics_permutation: i8,
+}
+
+impl Decode for HlmtRegionsPermutations {
+    const SIZE: u32 = 0x8;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            name: StringId(u32_at(&b, 0x0)),
+            flags: u8_at(&b, 0x4),
+            collision_permutation: i8_at(&b, 0x5),
+            physics_permutation: i8_at(&b, 0x6),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HlmtTargets {
+    /// `+0x0`
+    pub marker: StringId,
+    /// `+0x4`
+    pub radius: f32,
+    /// `+0x8`
+    pub cone_angle: f32,
+    /// `+0x10`
+    pub weight: f32,
+    /// `+0x14`
+    pub flags: u32,
+    /// `+0x18`
+    pub lock_on_distance: f32,
+}
+
+impl Decode for HlmtTargets {
+    const SIZE: u32 = 0x1c;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            marker: StringId(u32_at(&b, 0x0)),
+            radius: f32_at(&b, 0x4),
+            cone_angle: f32_at(&b, 0x8),
+            weight: f32_at(&b, 0x10),
+            flags: u32_at(&b, 0x14),
+            lock_on_distance: f32_at(&b, 0x18),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HlmtVariants {
+    /// `+0x0`
+    pub name: StringId,
+    /// `+0x4`
+    pub region_map: [i8; 16],
+    /// `+0x14`
+    pub regions: Vec<HlmtVariantsRegions>,
+    /// `+0x1c`
+    pub objects: Vec<HlmtVariantsObjects>,
+    /// `+0x24`
+    pub h1_voice_selector: u32,
+}
+
+impl Decode for HlmtVariants {
+    const SIZE: u32 = 0x38;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            name: StringId(u32_at(&b, 0x0)),
+            region_map: std::array::from_fn(|k| i8_at(&b, 0x4 + 1 * k)),
+            regions: block::<HlmtVariantsRegions>(r, &b, 0x14)?,
+            objects: block::<HlmtVariantsObjects>(r, &b, 0x1c)?,
+            h1_voice_selector: u32_at(&b, 0x24),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HlmtVariantsObjects {
+    /// `+0x8`
+    pub object: TagRef<AnyGroup>,
+}
+
+impl Decode for HlmtVariantsObjects {
+    const SIZE: u32 = 0x10;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            object: TagRef::new(u32_at(&b, 0xc)),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HlmtVariantsRegions {
+    /// `+0x0`
+    pub region: StringId,
+    /// `+0x4`
+    pub model_region: u8,
+    /// `+0x8`
+    pub permutations: Vec<HlmtVariantsRegionsPermutations>,
+}
+
+impl Decode for HlmtVariantsRegions {
+    const SIZE: u32 = 0x14;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            region: StringId(u32_at(&b, 0x0)),
+            model_region: u8_at(&b, 0x4),
+            permutations: block::<HlmtVariantsRegionsPermutations>(r, &b, 0x8)?,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HlmtVariantsRegionsPermutations {
+    /// `+0x0`
+    pub permutation: StringId,
+    /// `+0x8`
+    pub probability: f32,
+}
+
+impl Decode for HlmtVariantsRegionsPermutations {
+    const SIZE: u32 = 0x20;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            permutation: StringId(u32_at(&b, 0x0)),
+            probability: f32_at(&b, 0x8),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Item {
     /// `+0x0`
     pub obje: Obje,
@@ -743,6 +1430,226 @@ impl Decode for ItemPredictedBitmaps {
         let b = bytes(r, at, Self::SIZE)?;
         Ok(Self {
             bitmap: TagRef::new(u32_at(&b, 0x4)),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Jpt {
+    /// `+0x0`
+    pub radius: [f32; 2],
+    /// `+0x8`
+    pub cutoff_scale: f32,
+    /// `+0xc`
+    pub flags: u32,
+    /// `+0x10`
+    pub side_effect: u16,
+    /// `+0x12`
+    pub category: u16,
+    /// `+0x14`
+    pub damage_flags: u32,
+    /// `+0x18`
+    pub area_of_effect_core_radius: f32,
+    /// `+0x1c`
+    pub damage_lower_bound: f32,
+    /// `+0x20`
+    pub damage_upper_bound: [f32; 2],
+    /// `+0x28`
+    pub damage_inner_cone_angle: f32,
+    /// `+0x2c`
+    pub damage_outer_cone_angle: f32,
+    /// `+0x30`
+    pub active_camouflage_damage: f32,
+    /// `+0x34`
+    pub stun: f32,
+    /// `+0x38`
+    pub maximum_stun: f32,
+    /// `+0x3c`
+    pub stun_time: f32,
+    /// `+0x40`
+    pub instantaneous_acceleration: f32,
+    /// `+0x44`
+    pub rider_direct_damage_scale: f32,
+    /// `+0x48`
+    pub rider_maximum_transfer_damage_scale: f32,
+    /// `+0x4c`
+    pub rider_minimum_transfer_damage_scale: f32,
+    /// `+0x50`
+    pub general_damage: StringId,
+    /// `+0x54`
+    pub specific_damage: StringId,
+    /// `+0x58`
+    pub ai_stun_radius: f32,
+    /// `+0x5c`
+    pub ai_stun_bounds: [f32; 2],
+    /// `+0x64`
+    pub shake_radius: f32,
+    /// `+0x68`
+    pub emp_radius: f32,
+    /// `+0x6c`
+    pub player_responses: Vec<JptPlayerResponses>,
+    /// `+0x74`
+    pub duration: f32,
+    /// `+0x78`
+    pub fade_function: u16,
+    /// `+0x7c`
+    pub rotation: f32,
+    /// `+0x80`
+    pub pushback: f32,
+    /// `+0x84`
+    pub jitter: [f32; 2],
+    /// `+0x8c`
+    pub shake_duration: f32,
+    /// `+0x90`
+    pub falloff_function: u16,
+    /// `+0x94`
+    pub random_translation: f32,
+    /// `+0x98`
+    pub random_rotation: f32,
+    /// `+0x9c`
+    pub wobble_function: u16,
+    /// `+0xa0`
+    pub wobble_function_period: f32,
+    /// `+0xa4`
+    pub wobble_weight: f32,
+    /// `+0xa8`
+    pub sound: TagRef<AnyGroup>,
+    /// `+0xb0`
+    pub forward_velocity: f32,
+    /// `+0xb4`
+    pub forward_radius: f32,
+    /// `+0xb8`
+    pub forward_exponent: f32,
+    /// `+0xbc`
+    pub outward_velocity: f32,
+    /// `+0xc0`
+    pub outward_radius: f32,
+    /// `+0xc4`
+    pub outward_exponent: f32,
+    /// `+0xc8`
+    pub extension_signature: u32,
+    /// `+0xcc`
+    pub h3_flags: u32,
+    /// `+0xd0`
+    pub h3_custom_response_label: StringId,
+    /// `+0xd4`
+    pub h3_area_of_effect_spike_radius: f32,
+    /// `+0xd8`
+    pub h3_area_of_effect_spike_damage_bump: f32,
+    /// `+0xdc`
+    pub h1_extension_signature: u32,
+    /// `+0xe0`
+    pub h1_damage_category: u32,
+    /// `+0xe4`
+    pub h1_death_impulse: f32,
+}
+
+impl Decode for Jpt {
+    const SIZE: u32 = 0xe8;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = extended_by(r, at, 0xc8, 0xdc, 0xdc, Self::SIZE)?;
+        Ok(Self {
+            radius: std::array::from_fn(|k| f32_at(&b, 0x0 + 4 * k)),
+            cutoff_scale: f32_at(&b, 0x8),
+            flags: u32_at(&b, 0xc),
+            side_effect: u16_at(&b, 0x10),
+            category: u16_at(&b, 0x12),
+            damage_flags: u32_at(&b, 0x14),
+            area_of_effect_core_radius: f32_at(&b, 0x18),
+            damage_lower_bound: f32_at(&b, 0x1c),
+            damage_upper_bound: std::array::from_fn(|k| f32_at(&b, 0x20 + 4 * k)),
+            damage_inner_cone_angle: f32_at(&b, 0x28),
+            damage_outer_cone_angle: f32_at(&b, 0x2c),
+            active_camouflage_damage: f32_at(&b, 0x30),
+            stun: f32_at(&b, 0x34),
+            maximum_stun: f32_at(&b, 0x38),
+            stun_time: f32_at(&b, 0x3c),
+            instantaneous_acceleration: f32_at(&b, 0x40),
+            rider_direct_damage_scale: f32_at(&b, 0x44),
+            rider_maximum_transfer_damage_scale: f32_at(&b, 0x48),
+            rider_minimum_transfer_damage_scale: f32_at(&b, 0x4c),
+            general_damage: StringId(u32_at(&b, 0x50)),
+            specific_damage: StringId(u32_at(&b, 0x54)),
+            ai_stun_radius: f32_at(&b, 0x58),
+            ai_stun_bounds: std::array::from_fn(|k| f32_at(&b, 0x5c + 4 * k)),
+            shake_radius: f32_at(&b, 0x64),
+            emp_radius: f32_at(&b, 0x68),
+            player_responses: block::<JptPlayerResponses>(r, &b, 0x6c)?,
+            duration: f32_at(&b, 0x74),
+            fade_function: u16_at(&b, 0x78),
+            rotation: f32_at(&b, 0x7c),
+            pushback: f32_at(&b, 0x80),
+            jitter: std::array::from_fn(|k| f32_at(&b, 0x84 + 4 * k)),
+            shake_duration: f32_at(&b, 0x8c),
+            falloff_function: u16_at(&b, 0x90),
+            random_translation: f32_at(&b, 0x94),
+            random_rotation: f32_at(&b, 0x98),
+            wobble_function: u16_at(&b, 0x9c),
+            wobble_function_period: f32_at(&b, 0xa0),
+            wobble_weight: f32_at(&b, 0xa4),
+            sound: TagRef::new(u32_at(&b, 0xac)),
+            forward_velocity: f32_at(&b, 0xb0),
+            forward_radius: f32_at(&b, 0xb4),
+            forward_exponent: f32_at(&b, 0xb8),
+            outward_velocity: f32_at(&b, 0xbc),
+            outward_radius: f32_at(&b, 0xc0),
+            outward_exponent: f32_at(&b, 0xc4),
+            extension_signature: u32_at(&b, 0xc8),
+            h3_flags: u32_at(&b, 0xcc),
+            h3_custom_response_label: StringId(u32_at(&b, 0xd0)),
+            h3_area_of_effect_spike_radius: f32_at(&b, 0xd4),
+            h3_area_of_effect_spike_damage_bump: f32_at(&b, 0xd8),
+            h1_extension_signature: u32_at(&b, 0xdc),
+            h1_damage_category: u32_at(&b, 0xe0),
+            h1_death_impulse: f32_at(&b, 0xe4),
+        })
+    }
+}
+
+impl Record for Jpt {
+    type G = JptX21Group;
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct JptPlayerResponses {
+    /// `+0x0`
+    pub response_type: u16,
+    /// `+0x4`
+    pub type_: u16,
+    /// `+0x6`
+    pub priority: u16,
+    /// `+0x8`
+    pub duration: f32,
+    /// `+0xc`
+    pub fade_function: u16,
+    /// `+0x10`
+    pub maximum_intensity: f32,
+    /// `+0x14`
+    pub color: [f32; 4],
+    /// `+0x24`
+    pub low_frequency_vibration_duration: f32,
+    /// `+0x30`
+    pub high_frequency_vibration_duration: f32,
+}
+
+impl Decode for JptPlayerResponses {
+    const SIZE: u32 = 0x4c;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            response_type: u16_at(&b, 0x0),
+            type_: u16_at(&b, 0x4),
+            priority: u16_at(&b, 0x6),
+            duration: f32_at(&b, 0x8),
+            fade_function: u16_at(&b, 0xc),
+            maximum_intensity: f32_at(&b, 0x10),
+            color: std::array::from_fn(|k| f32_at(&b, 0x14 + 4 * k)),
+            low_frequency_vibration_duration: f32_at(&b, 0x24),
+            high_frequency_vibration_duration: f32_at(&b, 0x30),
         })
     }
 }
@@ -1146,14 +2053,52 @@ pub struct Proj {
     pub targeted_leading_fraction: f32,
     /// `+0x19c`
     pub material_responses: Vec<ProjMaterialResponses>,
+    /// `+0x1a4`
+    pub extension_signature: u32,
+    /// `+0x1a8`
+    pub h3_blocks: u32,
+    /// `+0x1ac`
+    pub brute_grenade_minimum_angular_velocity: f32,
+    /// `+0x1b0`
+    pub brute_grenade_maximum_angular_velocity: f32,
+    /// `+0x1b4`
+    pub brute_grenade_spin_angular_velocity: f32,
+    /// `+0x1b8`
+    pub brute_grenade_angular_damping: f32,
+    /// `+0x1bc`
+    pub brute_grenade_drag_angle_k: f32,
+    /// `+0x1c0`
+    pub brute_grenade_drag_speed_k: f32,
+    /// `+0x1c4`
+    pub brute_grenade_drag_exponent: f32,
+    /// `+0x1c8`
+    pub brute_grenade_attach_sample_radius: f32,
+    /// `+0x1cc`
+    pub brute_grenade_attach_acceleration_k: f32,
+    /// `+0x1d0`
+    pub brute_grenade_attach_acceleration_s: f32,
+    /// `+0x1d4`
+    pub brute_grenade_attach_acceleration_e: f32,
+    /// `+0x1d8`
+    pub brute_grenade_attach_acceleration_damping: f32,
+    /// `+0x1dc`
+    pub fire_bomb_projection_offset: f32,
+    /// `+0x1e0`
+    pub conical_spread_yaw_count: i16,
+    /// `+0x1e2`
+    pub conical_spread_pitch_count: i16,
+    /// `+0x1e4`
+    pub conical_spread_distribution_exponent: f32,
+    /// `+0x1e8`
+    pub conical_spread_angle: f32,
 }
 
 impl Decode for Proj {
-    const SIZE: u32 = 0x1a4;
+    const SIZE: u32 = 0x1ec;
 
     #[allow(unused_variables)]
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
-        let b = bytes(r, at, Self::SIZE)?;
+        let b = extended(r, at, 0x1a4, Self::SIZE)?;
         Ok(Self {
             object: Obje::decode(r, at + 0x0)?,
             flags: u32_at(&b, 0xbc),
@@ -1197,6 +2142,25 @@ impl Decode for Proj {
             inverse_velocity_change_distance: f32_at(&b, 0x194),
             targeted_leading_fraction: f32_at(&b, 0x198),
             material_responses: block::<ProjMaterialResponses>(r, &b, 0x19c)?,
+            extension_signature: u32_at(&b, 0x1a4),
+            h3_blocks: u32_at(&b, 0x1a8),
+            brute_grenade_minimum_angular_velocity: f32_at(&b, 0x1ac),
+            brute_grenade_maximum_angular_velocity: f32_at(&b, 0x1b0),
+            brute_grenade_spin_angular_velocity: f32_at(&b, 0x1b4),
+            brute_grenade_angular_damping: f32_at(&b, 0x1b8),
+            brute_grenade_drag_angle_k: f32_at(&b, 0x1bc),
+            brute_grenade_drag_speed_k: f32_at(&b, 0x1c0),
+            brute_grenade_drag_exponent: f32_at(&b, 0x1c4),
+            brute_grenade_attach_sample_radius: f32_at(&b, 0x1c8),
+            brute_grenade_attach_acceleration_k: f32_at(&b, 0x1cc),
+            brute_grenade_attach_acceleration_s: f32_at(&b, 0x1d0),
+            brute_grenade_attach_acceleration_e: f32_at(&b, 0x1d4),
+            brute_grenade_attach_acceleration_damping: f32_at(&b, 0x1d8),
+            fire_bomb_projection_offset: f32_at(&b, 0x1dc),
+            conical_spread_yaw_count: i16_at(&b, 0x1e0),
+            conical_spread_pitch_count: i16_at(&b, 0x1e2),
+            conical_spread_distribution_exponent: f32_at(&b, 0x1e4),
+            conical_spread_angle: f32_at(&b, 0x1e8),
         })
     }
 }
@@ -1326,7 +2290,7 @@ pub struct Unit {
     /// `+0x124`
     pub distance_of_dive_animation: f32,
     /// `+0x128`: Sets the movement threshold for a stunned unit.
-    pub stun_motion_threshold: f32,
+    pub stunned_movement_threshold: f32,
     /// `+0x12c`: Sets the chance of the unit feigning death.
     pub feign_probability: f32,
     /// `+0x130`: Sets the chance of feigning death again.
@@ -1415,7 +2379,7 @@ impl Decode for Unit {
             feign_death_time: f32_at(&b, 0x11c),
             distance_of_evade_animation: f32_at(&b, 0x120),
             distance_of_dive_animation: f32_at(&b, 0x124),
-            stun_motion_threshold: f32_at(&b, 0x128),
+            stunned_movement_threshold: f32_at(&b, 0x128),
             feign_probability: f32_at(&b, 0x12c),
             feign_repeat_probability: f32_at(&b, 0x130),
             spawned_turret_character: TagRef::new(u32_at(&b, 0x138)),
@@ -2529,14 +3493,38 @@ pub struct Weap {
     pub first_person_weapon_offset: [f32; 3],
     /// `+0x314`
     pub first_person_scope_size: [f32; 2],
+    /// `+0x31c`
+    pub extension_signature: u32,
+    /// `+0x320`
+    pub h3_weapon_flags: u32,
+    /// `+0x324`
+    pub h3_secondary_flags: u32,
+    /// `+0x328`
+    pub h3_weapon_type: u16,
+    /// `+0x32a`
+    pub h3_melee_damage_reporting_type: u8,
+    /// `+0x32c`
+    pub empty_melee_damage: TagRef<JptX21Group>,
+    /// `+0x334`
+    pub empty_melee_response: TagRef<JptX21Group>,
+    /// `+0x33c`
+    pub clang_melee_damage: TagRef<JptX21Group>,
+    /// `+0x344`
+    pub clang_melee_response: TagRef<JptX21Group>,
+    /// `+0x34c`
+    pub clang_effect: TagRef<EffeGroup>,
+    /// `+0x354`
+    pub h3_triggers: Vec<WeapH3Triggers>,
+    /// `+0x35c`
+    pub h3_barrels: Vec<WeapH3Barrels>,
 }
 
 impl Decode for Weap {
-    const SIZE: u32 = 0x31c;
+    const SIZE: u32 = 0x364;
 
     #[allow(unused_variables)]
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
-        let b = bytes(r, at, Self::SIZE)?;
+        let b = extended(r, at, 0x31c, Self::SIZE)?;
         Ok(Self {
             item: Item::decode(r, at + 0x0)?,
             weapon_flags: u32_at(&b, 0x12c),
@@ -2613,6 +3601,18 @@ impl Decode for Weap {
             aged_weapon: TagRef::new(u32_at(&b, 0x304)),
             first_person_weapon_offset: std::array::from_fn(|k| f32_at(&b, 0x308 + 4 * k)),
             first_person_scope_size: std::array::from_fn(|k| f32_at(&b, 0x314 + 4 * k)),
+            extension_signature: u32_at(&b, 0x31c),
+            h3_weapon_flags: u32_at(&b, 0x320),
+            h3_secondary_flags: u32_at(&b, 0x324),
+            h3_weapon_type: u16_at(&b, 0x328),
+            h3_melee_damage_reporting_type: u8_at(&b, 0x32a),
+            empty_melee_damage: TagRef::new(u32_at(&b, 0x330)),
+            empty_melee_response: TagRef::new(u32_at(&b, 0x338)),
+            clang_melee_damage: TagRef::new(u32_at(&b, 0x340)),
+            clang_melee_response: TagRef::new(u32_at(&b, 0x348)),
+            clang_effect: TagRef::new(u32_at(&b, 0x350)),
+            h3_triggers: block::<WeapH3Triggers>(r, &b, 0x354)?,
+            h3_barrels: block::<WeapH3Barrels>(r, &b, 0x35c)?,
         })
     }
 }
@@ -2832,6 +3832,75 @@ impl Decode for WeapFirstPerson {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct WeapH3Barrels {
+    /// `+0x0`
+    pub h3_barrel_flags: u32,
+    /// `+0x4`
+    pub minimum_error_look_pitch_rate: f32,
+    /// `+0x8`
+    pub full_error_look_pitch_rate: f32,
+    /// `+0xc`
+    pub look_pitch_error_power: f32,
+    /// `+0x10`
+    pub h3_damage_effect_reporting_type: u8,
+}
+
+impl Decode for WeapH3Barrels {
+    const SIZE: u32 = 0x14;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            h3_barrel_flags: u32_at(&b, 0x0),
+            minimum_error_look_pitch_rate: f32_at(&b, 0x4),
+            full_error_look_pitch_rate: f32_at(&b, 0x8),
+            look_pitch_error_power: f32_at(&b, 0xc),
+            h3_damage_effect_reporting_type: u8_at(&b, 0x10),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WeapH3Triggers {
+    /// `+0x0`
+    pub behavior_h3: u16,
+    /// `+0x4`
+    pub charging_continuous_damage_response: TagRef<JptX21Group>,
+    /// `+0xc`
+    pub charged_drain_rate: f32,
+    /// `+0x10`
+    pub discharge_effect: TagRef<EffeGroup>,
+    /// `+0x18`
+    pub discharge_damage_effect: TagRef<JptX21Group>,
+    /// `+0x20`
+    pub lock_on_hold_time: f32,
+    /// `+0x24`
+    pub lock_on_acquire_time: f32,
+    /// `+0x28`
+    pub lock_on_grace_time: f32,
+}
+
+impl Decode for WeapH3Triggers {
+    const SIZE: u32 = 0x2c;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            behavior_h3: u16_at(&b, 0x0),
+            charging_continuous_damage_response: TagRef::new(u32_at(&b, 0x8)),
+            charged_drain_rate: f32_at(&b, 0xc),
+            discharge_effect: TagRef::new(u32_at(&b, 0x14)),
+            discharge_damage_effect: TagRef::new(u32_at(&b, 0x1c)),
+            lock_on_hold_time: f32_at(&b, 0x20),
+            lock_on_acquire_time: f32_at(&b, 0x24),
+            lock_on_grace_time: f32_at(&b, 0x28),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct WeapMagazines {
     /// `+0x0`
     pub flags: u32,
@@ -3022,6 +4091,12 @@ pub fn decode_any(
     }
     if group == <<Weap as Record>::G as Group>::FOURCC {
         return Some(Weap::decode(r, at).map(|x| (TypeId::of::<Weap>(), Arc::new(x) as Arc<dyn Any + Send + Sync>)));
+    }
+    if group == <<Hlmt as Record>::G as Group>::FOURCC {
+        return Some(Hlmt::decode(r, at).map(|x| (TypeId::of::<Hlmt>(), Arc::new(x) as Arc<dyn Any + Send + Sync>)));
+    }
+    if group == <<Jpt as Record>::G as Group>::FOURCC {
+        return Some(Jpt::decode(r, at).map(|x| (TypeId::of::<Jpt>(), Arc::new(x) as Arc<dyn Any + Send + Sync>)));
     }
     None
 }

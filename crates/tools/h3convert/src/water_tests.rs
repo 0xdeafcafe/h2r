@@ -195,3 +195,73 @@ fn a_water_part_leaves_its_mesh_as_a_surface() {
     bad.parts.push(Part { material: 1, kind: 0, triangles: vec![[2, 3, 4]] });
     assert!(split(&mut bad, &def, 7, None, &|_| String::new()).is_err());
 }
+
+/// `picks` with `category` set to `option`.
+fn with(picks: &[(String, String)], category: &str, option: &str) -> Vec<(String, String)> {
+    picks.iter().map(|(c, o)| if c == category { s(c, option) } else { (c.clone(), o.clone()) }).collect()
+}
+
+/// `watercolor=pure` reads `water_color_pure` and no coefficient;
+/// `bankalpha=paint` reads no influence depth but keeps the colour map,
+/// for its alpha (the `shaders\water` options' `rmop` parameters:
+/// Zanzibar's `zanzibar_water_awesome`).
+#[test]
+fn pure_water_colour_and_a_painted_bank_read_their_own_values() {
+    let (picks, mut floats, textures, animated) = riverworld();
+    // Zanzibar's: pure colour, painted bank, depth-shaped; its template
+    // gives no coefficient or influence depth.
+    let zan = with(&with(&with(&picks, "watercolor", "pure"), "bankalpha", "paint"), "global_shape", "depth");
+    floats.retain(|(n, _)| n != "watercolor_coefficient" && n != "bankalpha_infuence_depth");
+    floats.push(("water_color_pure".into(), [0.1, 0.4, 0.5, 1.0]));
+    floats.push(("globalshape_infuence_depth".into(), [2.0; 4]));
+    let (l, paths, _) = build("zanzibar_water_awesome", &zan, &floats, &textures, &animated).unwrap();
+    assert_eq!(l.options, Options { global_shape: 2, foam: 3, reflection: 1, refraction: 1, bank_alpha: 2, watercolor: 0 });
+    assert_eq!(l.params[param::WATER_COLOR_PURE..param::WATER_COLOR_PURE + 3], [0.1, 0.4, 0.5]);
+    assert_eq!(l.params[param::WATERCOLOR_COEFFICIENT], 1.0);
+    assert_eq!(l.params[param::BANKALPHA_INFLUENCE_DEPTH], 0.0);
+    // The colour map stays: it holds the painted bank.
+    assert_eq!(l.maps[map::WATERCOLOR].layout, Layout::Flat);
+    assert!(paths.iter().any(|(p, _)| p.ends_with("riverworld_water_diffuse")));
+    // Pure colour with a depth bank draws no colour map at all.
+    let flat = with(&zan, "bankalpha", "depth");
+    floats.push(("bankalpha_infuence_depth".into(), [0.3; 4]));
+    let (l, paths, _) = build("w", &flat, &floats, &textures, &animated).unwrap();
+    assert_eq!((l.options.watercolor, l.options.bank_alpha), (0, 1));
+    assert_eq!(l.maps[map::WATERCOLOR].layout, Layout::None);
+    assert_eq!(paths.len(), 5, "no colour map, no painted shape: the arrays, the cube and the two foam maps");
+    assert_eq!(l.params[param::BANKALPHA_INFLUENCE_DEPTH], 0.3);
+    // A pure colour the template does not give refuses the look.
+    floats.retain(|(n, _)| n != "water_color_pure");
+    assert!(build("w", &flat, &floats, &textures, &animated).unwrap_err().contains("water_color_pure"));
+}
+
+/// Deadlock's and Zanzibar's water read into looks: the painted bank on
+/// both, the pure colour on Zanzibar's.
+///
+/// ```sh
+/// H3_ISO=disc/halo3.iso cargo xtask test -p h3convert --disc
+/// ```
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_deadlock_s_and_zanzibar_s_water_convert() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    for (stem, pure) in [("deadlock", false), ("zanzibar", true)] {
+        let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), stem).unwrap();
+        let m = &mut set.main;
+        let id = m
+            .tags_of_group(FourCc::new(RMW).unwrap())
+            .into_iter()
+            .find(|&id| m.tag_name(id).is_some_and(|n| n.ends_with("_water_awesome")))
+            .unwrap_or_else(|| panic!("no water on {stem}"));
+        let (l, paths, losses) = look(m, id).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        eprintln!("{stem}: {:?} {} maps, {losses:?}", l.options, paths.len());
+        assert_eq!(l.options.bank_alpha, 2, "{stem}: the bank is painted");
+        assert_eq!(l.options.watercolor, if pure { 0 } else { 1 }, "{stem}: colour");
+        assert_ne!(l.maps[map::WATERCOLOR].layout, Layout::None, "{stem}: the colour map holds the bank");
+        let colour = &l.params[param::WATER_COLOR_PURE..param::WATER_COLOR_PURE + 3];
+        assert_eq!(colour.iter().any(|&v| v != 0.0), pure, "{stem}: pure colour");
+    }
+}

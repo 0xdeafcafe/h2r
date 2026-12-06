@@ -244,12 +244,16 @@ impl Coverage {
 /// The fields of `layout` (the element `def` defines) in display order:
 /// byte order, with each top-level field whose definition says
 /// `beside=<field>` moved right after that field ([`StructDef::display_order`]).
-/// With `extension` false, the fields of `def`'s engine extension area
-/// ([`StructDef::retail`]) are left out: the tag has none. Indices into
-/// `layout.fields`. Without a definition, every field in byte order.
-pub fn display_order(layout: &Layout, def: Option<&StructDef>, extension: bool) -> Vec<usize> {
-    let cut = def.and_then(|d| d.retail).filter(|_| !extension);
-    let shown = |f: &Field| cut.is_none_or(|r| f.offset < r);
+/// The fields of `def`'s engine extension areas ([`StructDef::retail`]) are
+/// left out unless `extension` names the format of a tag that has one, and
+/// then only that format's area is listed. Indices into `layout.fields`.
+/// Without a definition, every field in byte order.
+pub fn display_order(layout: &Layout, def: Option<&StructDef>, extension: Option<crate::repo::TagFormat>) -> Vec<usize> {
+    let cut = def.and_then(|d| d.retail);
+    let shown = |f: &Field| match (def, cut) {
+        (Some(d), Some(r)) if f.offset >= r => extension.is_some_and(|x| d.in_extension(x, f.offset)),
+        _ => true,
+    };
     let beside = |f: &Field| -> Option<&str> {
         if !f.section.is_empty() {
             return None;
