@@ -314,6 +314,7 @@ pub fn infer(maps: &mut [MapSample]) -> Schema {
     apply_engine_refs(&mut schema);
     pair_raw_sizes(&mut schema, maps);
     apply_engine_strides(&mut schema);
+    apply_engine_ai_blocks(&mut schema);
     apply_device_change_colors(&mut schema);
     apply_converter_groups(&mut schema);
     schema
@@ -533,6 +534,43 @@ pub fn apply_engine_strides(schema: &mut Schema) {
                 child.fields.insert(r, Field::TagRef);
             }
         }
+    }
+}
+
+/// Scenario AI blocks whose nested element sizes inference gets wrong:
+/// `scnr` root offsets whose whole layout comes from the scenario's
+/// definition (`defs/scnr.txt`). The smallest gap a block's instances
+/// allow is fooled by word pairs that pass for pointers: on 03a a pair at
+/// `scnr+0x7b374` (count `0x80004`, address `0x80501cdc`) ends a squad's
+/// two starting locations `0x44` bytes in, so starts came out `0x22`;
+/// firing positions came out `0xd` with three words and areas as a data
+/// reference.
+///
+/// - `+0x160` squads, starting locations at `+0x48`: `0x64` each (E
+///   `0x0020142b`, `0x002016d8`: bound by `+0x48`, scaled by `0x64` over
+///   `+0x4c`), string IDs at `+0`, `+0x30`, `+0x34`;
+/// - `+0x168` zones, firing positions at `+0x28`: `0x20` each (E
+///   `0x002048ac`, `0x00262b88`: `shl 5` over `+0x2c`); areas at `+0x30`:
+///   `0x88` each (E `0x00204647`, `0x0020520e`: scaled by `0x88` over
+///   `+0x34`), their cluster masks words, flight hints at `+0x80`.
+///
+/// The Halo 1 campaign converter writes these strides
+/// (`h1campaign::ai::h2::layout`); a definition that disagreed refused the
+/// converted scenario (docs/formats/tags/tag-schema.md, step 13).
+pub const ENGINE_AI_BLOCKS: &[u32] = &[0x160, 0x168];
+
+/// Applies [`ENGINE_AI_BLOCKS`] to a schema.
+pub(super) fn apply_engine_ai_blocks(schema: &mut Schema) {
+    let scnr = crate::defs::Defs::builtin()
+        .group(FourCC(*b"scnr"))
+        .expect("scnr has a definition")
+        .schema_fields()
+        .expect("scnr definition has a relocation layout");
+    let Some(root) = schema.groups.get_mut(&FourCC(*b"scnr")) else {
+        return;
+    };
+    for &offset in ENGINE_AI_BLOCKS {
+        root.fields.insert(offset, scnr.fields[&offset].clone());
     }
 }
 

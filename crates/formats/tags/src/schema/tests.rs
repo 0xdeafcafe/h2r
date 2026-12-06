@@ -944,3 +944,56 @@ fn converted_hud_messages_walk_with_colours_that_look_like_addresses() {
     let refused = walk(&root, address, &mem).unwrap_err();
     assert_eq!((refused.refusal, refused.offset, refused.value), (Refusal::UnknownPointer, 0x20, 0x8075_baff));
 }
+
+/// The scenario's squads and zones take their layout from the definition
+/// ([`super::infer::ENGINE_AI_BLOCKS`]): starting locations `0x64`,
+/// firing positions `0x20`, areas `0x88` with flight hints of 4, the
+/// strides the engine reads and the Halo 1 campaign converter writes.
+/// Inference gave `0x22`, `0xd` and a data reference, and a converted
+/// level's scenario was refused (`block_160[0].block_48: elements of
+/// 0x64, the definition 0x22`).
+#[test]
+fn scenario_ai_blocks_take_the_engine_strides() {
+    let schema = Schema::builtin();
+    let mut applied = schema.clone();
+    super::infer::apply_engine_ai_blocks(&mut applied);
+    assert_eq!(&applied, schema);
+    fn child(s: &Struct, at: u32) -> &Struct {
+        match s.fields.get(&at) {
+            Some(Field::Block(c)) => c,
+            f => panic!("+{at:#x}: {f:?}"),
+        }
+    }
+    let scnr = &schema.groups[&FourCC(*b"scnr")];
+    let squads = child(scnr, 0x160);
+    let starts = child(squads, 0x48);
+    assert_eq!((squads.size, starts.size), (0x74, 0x64));
+    assert!([0x0, 0x30, 0x34].iter().all(|o| starts.fields[o] == Field::StringId));
+    let zones = child(scnr, 0x168);
+    let areas = child(zones, 0x30);
+    let sizes = (zones.size, child(zones, 0x28).size, areas.size, child(areas, 0x80).size);
+    assert_eq!(sizes, (0x38, 0x20, 0x88, 4));
+
+    // A zone whose area's cluster mask holds an address in the tag (retail
+    // masks on 03a and 05b hold metadata addresses) walks: the mask is a
+    // word, not an undescribed pointer.
+    let address: u32 = 0x8050_0000;
+    let (fps, area) = (address + 0x38, address + 0x58);
+    let hint = area + 0x88;
+    let mut bytes = vec![0u8; (hint + 4 - address) as usize];
+    for (at, v) in [
+        (address + 0x28, 1),
+        (address + 0x2c, fps),
+        (address + 0x30, 1),
+        (address + 0x34, area),
+        (area + 0x3c, address + 0x10),
+        (area + 0x80, 1),
+        (area + 0x84, hint),
+    ] {
+        let at = (at - address) as usize;
+        bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    let mem = Memory::from_regions(vec![(address, bytes)], vec![]);
+    let walked = walk(zones, address, &mem).unwrap();
+    assert_eq!(walked.pointers, [(0x28, 1, fps), (0x30, 1, area), (0xd8, 1, hint)]);
+}
