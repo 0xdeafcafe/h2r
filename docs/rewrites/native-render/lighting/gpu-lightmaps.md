@@ -81,7 +81,7 @@ bundle keeps what makes a page findable and replaces what it stores:
 | `red`, `green`, `blue` | `Rgba8Snorm` x 3 | that channel's linear SH over its `ambient`, in the texel's tangent frame; `w` spare | 12 |
 | `sun n`, one per sky light that lights the BSP | `Rgba8Snorm` | `xyz` the direction to the sun in the tangent frame, `w` its baked visibility `V` | 4 |
 | vertex streams, `v<n>.<layer>` | the page layers' formats, one texel a vertex in the mesh's vertex order | the same layers for geometry lit per vertex; the loader turns them into what the pass reads | as the layers |
-| manifest | text | basis, map and structure checksums, BSP, state hash, tier, each sun's sky and light index, direction and `k` (its colour times power, `colour`), the pages, streams and charts, digests | |
+| manifest | text | basis, map and structure checksums, BSP, state hash, tier, the transfer ("Units"), each sun's sky and light index, direction and `k` (`colour`), the pages, streams and charts, digests | |
 
 A bundle is in one of two bases (`content::lightmap_bundle::Basis`); the
 table above is Halo 2's. A Halo 3 import ([lighting.md](../../../tools/h3/lighting.md))
@@ -95,16 +95,12 @@ keeps Halo 3's own:
 | Charts | the retail charts, by the cluster's lightmap page | `charts`: each cluster or instance names a page (its lightmap coordinates address the whole page) or a vertex stream |
 | Bytes a texel | 16 + 4 a sun | 32 |
 
-- **Tangent space.** A vector is stored in the frame the vertex program
-  already interpolates, so the pixel program needs no new varying and the
-  translated vertex programs do not change.
+- **Tangent space.** A vector is stored in the frame the vertex program already interpolates, so the pixel program needs no new varying and the translated vertex programs do not change.
 - **Why linear SH.** With the sun out, what is left is smooth, and four
   coefficients a channel carry it. Quadratic SH is 2.25 times the bytes
   for diffuse light alone. The bake accumulates SH in float, so the stored
   basis is a late choice ("Risks and decisions").
-- **Size.** 20 bytes a texel with one sun: 13 MB a BSP at the receiver cap
-  at 1x and 53 MB at 2x, mips included, against about 0.7 MB of P8. Only
-  the active BSP's bundle is resident.
+- **Size.** 20 bytes a texel with one sun: 13 MB a BSP at the receiver cap at 1x and 53 MB at 2x, mips included, against about 0.7 MB of P8. Only the active BSP's bundle is resident.
 - **File.** `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm`, beside the
   BSP's `transport.h2gi`. Both hold pixels derived from the owner's disc
   and stay out of Git and out of packages.
@@ -131,38 +127,40 @@ light_c(n) = ambient_c * (1 + s * dot(vec_c, n - z))
            + k_c * max(0, dot(sun.xyz, n)) * shade        c = r, g, b
 ```
 
-`n` is the pass's bump sample, `z` the flat normal, `k` the sun's colour
-times power and `s` the vectors' scale (`HALO2_VECTOR_SCALE`); both are in
-the arm's uniform block (`LightmapArmBlock`), `k` from the manifest's sun
-(`Sun::colour`, what the bake lit with). The arm puts `light(n)` where the
-pass sampled the lightmap: it samples the page's `ambient`, `red`,
-`green`, `blue` and first `sun` layers at the lightmap's coordinates with
-the lightmap stage's sampler and calls `xps_lightmap_irradiance`. The
-page's alpha stays the retail page's.
+`n` is the pass's bump sample, `z` the flat normal, `k` the sun's strength and `s` the vectors' scale (`HALO2_VECTOR_SCALE`); both are in the arm's uniform block (`LightmapArmBlock`), `k` from the manifest's sun (`Sun::colour`, the fit's scale the bake lit with, "Units"). The arm puts `light(n)`, encoded by the bundle's transfer, where the pass sampled the lightmap: it samples the page's `ambient`, `red`, `green`, `blue` and first `sun` layers at the lightmap's coordinates with the lightmap stage's sampler and calls `xps_lightmap_irradiance`, then `xps_lm_encode`. The page's alpha stays the retail page's.
 
-A retail pass lights its bump as a factor on the lightmap colour: one combiner dots the bump texel with the tangent-space lighting vector (stream `30`, which the vertex program turns into the tangent frame and writes to an interpolant), and the product chain multiplies the lightmap by it. Where that dot is replaceable the arm takes the bump: `LightmapArm::bump` names the bump stage, whose texel is `n` in the tangent frame (the bundle's vectors' frame), and `LightmapArm::dot` the combiner output, which is 1 where the bundle draws and retail's dot where the page draws. So `page * dot(b, L)` becomes `light(n)`. Elsewhere the pass takes `light(z)`, which is what a retail lightmap colour is.
+A retail pass lights its bump from the tangent-space lighting vector `L` (stream `30`, which the vertex program turns into the tangent frame and writes to an interpolant, or to the coordinates of a stage that fetches the normalisation cube at it), in one of two forms. The factor: one combiner dots the bump texel with `L` and the product chain multiplies the lightmap by it, `page * dot(n, L)`. The offset (03a's `lightmap_tex_detail`, `lightmap_env` and `old_lightmap_tangentspace`, which `tex_bump`, `tex_bump_env_combined` and `tex_bump_detail_blend_detail` draw): `d = dot(n, L)`, `z.a = L.b` (the flat normal's dot), `x.a = k * d.b - k * z.a` with `k` an interpolant's alpha, then `t<lm> + t<lm> * x.a`, so `page * (1 + k (n.L - z.L))`.
 
-`program::lighting_vector_registers` finds the interpolants `v5` (the world vertex's lighting vector) reaches; `psh::bump_dot` then decides:
+Where either is replaceable the arm takes the bump: `LightmapArm::bump` names the bump stage, whose texel is `n` in the tangent frame (the bundle's vectors' frame), and `LightmapArm::dot` the combiner output it replaces where the bundle draws (retail's where the page draws): the factor's dot by 1, the offset's alpha sum `x.a` by 0 (`ArmDot::offset`), so both become `light(n)`, and the dot and `z` stay for their other reads (the specular). Elsewhere the pass takes `light(z)`, a retail lightmap colour; the sun split (`I + D * S` at the page, no bundle) keeps every combiner, so either form bumps the split's light as it bumps the page. `program::lighting_vector_registers` finds the registers `v5` (the world vertex's lighting vector) reaches: the colours, a pass-through stage's coordinates, a cube stage's coordinates. `psh::bump_dot` then decides, and where it refuses, `psh::bump_offset`:
 
 | The pass | Arm |
 |---|---|
 | One RGB dot of `t<b>` (a plain 2D fetch before the lightmap, bound 2D) with a lighting vector register, the bump read `expand_normal` (unsigned) or `signed_identity` (signed), the dot's register read only as an unmapped factor of products that meet the lightmap's before the colour | `light(n)`, the dot 1 |
-| No such dot, or two | `light(z)` |
-| The dot summed, muxed, biased, dotted again, copied to alpha, read as blue, read with an expand, the final combiner's blend or `D` | `light(z)` |
-| The dot's product never meets the lightmap, or meets it twice | `light(z)` |
+| That dot, neither summed nor copied to alpha, and one later alpha sum `k * d.b - k * z.a` (signed reads, one negated, no mux, scale or bias, `z.a` last written as `L`'s blue times 1, the dot unwritten between), then an RGB sum `t<lm> * 1 + t<lm> * x.a` (the page unwritten before it), `x.a` read nowhere else until it is written again | `light(n)`, the offset 0 |
+| No such dot, or two; or the dot summed, muxed, biased, dotted again, copied to alpha, read as blue, read with an expand, the final combiner's blend or `D`, or its product meeting the lightmap never or twice, and no offset of the form above | `light(z)` |
 
-The compile logs each pass family (`spas` tag and implementation) once: `lightmap arm: pass ... : the bump at stage b is lit at its normal` or `lit on the flat normal, <rule>`, with the running count of families that take the bump (`program::arm_bump_families`). With `shade = sun.w` Dynamic draws the Retail image exactly, so the closure rule of dynamic-lighting.md holds by construction and needs no fit.
+The compile logs each pass family (`spas` tag and implementation) once: `lightmap arm: pass ... : the bump at stage b is lit at its normal` or `lit on the flat normal, <factor rule>; as an offset, <offset rule>`, with the running count of families that take the bump (`program::arm_bump_families`). With `shade = sun.w` Dynamic draws the Retail image exactly, so the closure rule of dynamic-lighting.md holds by construction and needs no fit.
 
 The game's side:
 
 | Step | Where | Does |
 |---|---|---|
-| Load | `game::relight::load_bundle`, at BSP load before the sun split | the newest `.h2lm` in `<data>/lightmaps/<map>-bsp<N>/` whose manifest is a Halo 2 bundle of the map and BSP with both checksums (the state hash is slice 4's), read whole by `Bundle::read`. None there: retail, nothing said. One refused (magic, version, size, digest, layer, another revision, a sun not a unit vector): retail, named once. A BSP with a bundle reads no split |
+| Load | `game::relight::load_bundle`, at BSP load before the sun split | the newest `.h2lm` in `<data>/lightmaps/<map>-bsp<N>/` whose manifest is a Halo 2 bundle of the map and BSP with both checksums (the state hash is slice 4's), read whole by `Bundle::read`. None there: retail, nothing said. One refused (magic, version, size, digest, layer, another revision, no transfer, a sun not a unit vector): retail, named once. A BSP with a bundle reads no split |
 | Compile | `native_render::program::bundle_scope` around the world's programs | a lit pass's lightmap stage takes the arm; a pass whose lightmap fetch is not a plain projective one is refused by name, as under the split |
 | Upload | `native_render::bundle_world`, `ProgramSet::install_bundle` | each bundle page the world's batches sample, by its retail page number: `ambient` `Rgb9e5Ufloat`, the vectors and the sun `Rgba8Snorm`, every mip. Two groups a batch: the sun shaded by `V` (Retail, Vibey) and by the cascades (Dynamic). A pass that also samples the texture accumulation target (a `_combined` template's lighting pass over its layer-1 colour, such as `opaque\tex_bump_detail_blend_detail`, which converted Halo 1 `senv` detail blends draw with) keeps its page and layers instead (`BatchTextures::Accumulation`), and its group is made per draw with the target the frame pins (`ProgramSet::accumulation_group`), as at Retail. Installed only when every lit part draws natively, as the split is |
 | Draw | `ProgramSet::lit_batch_binding` | Rebaked: the bundle's group for the Lighting value. Retail, and a BSP without a bundle: the retail group, whose black layers and block (`bundle_world::retail`, `w` 0) draw the page |
 
-Objects keep the game's lighting inputs ([native-objects.md](../objects/native-objects.md), "Object lighting"): the frame's one sample under an object (`0x0003dfe0`, as retail) reads, where the page's texel was, the bundle's `ambient` plus the first sun's `k * max(0, sun.z) * V` at the same page and coordinates, point sampled at mip 0 (`relight::ObjectLight`, `light(z)`). The sample's result, normal and base colour stay retail's. `engine::sim_lightmap::bundle` holds it while the BSP's bundle draws and answers only under Rebaked and only in the render's refresh, so the tick's samples, and `sim.hashes`, are the same under both values of the row.
+Objects keep the game's lighting inputs ([native-objects.md](../objects/native-objects.md), "Object lighting"): the frame's one sample under an object (`0x0003dfe0`, as retail) reads, where the page's texel was, the bundle's `ambient` plus the first sun's `k * max(0, sun.z) * V` at the same page and coordinates, point sampled at mip 0 (`relight::ObjectLight`, `light(z)` encoded by the transfer). The sample's result, normal and base colour stay retail's. `engine::sim_lightmap::bundle` holds it while the BSP's bundle draws and answers only under Rebaked and only in the render's refresh, so the tick's samples, and `sim.hashes`, are the same under both values of the row.
+
+### Units
+
+The arm draws a Halo 2 bundle's light where the page's sample, 0 to 1, was, so the light is in page units: a retail stored value of 255 is 1. The fit works in stored units, 0 to 255 a channel (live-gi.md, "Calibration and the fill"), and the bake divides by 255 once, on what it lights with (`cache::Baseline::page_light`):
+
+| Input | Page units |
+|---|---|
+| Sky, surfels (the paths' tail), glow | the fitted sky times `sky_gain`, the fitted surfel radiance, each glow group's fitted scale on its emission, over 255 |
+| A sun's `k` | the fit's scale for that sun over 255, the sun found by its direction (`gi::lightmaps::fitted_suns`). Not the sky's colour times power, whose scale is the source game's: 03a's is about 47, 35, 30 and a converted Halo 1 sky's about 1 |
+| Transfer | the fit's (`fit::Transfer`), in the manifest as `transfer` (`linear` or `gamma22`); the arm and `ObjectLight` draw `light` or `light^(1/2.2)` (`Transfer::encode`, `xps_lm_encode`). A Halo 2 bundle with none was baked in stored units, and the game refuses it |
 
 ### The evaluator
 

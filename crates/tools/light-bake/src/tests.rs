@@ -522,6 +522,8 @@ fn the_bake_is_deterministic_and_the_cache_round_trips() {
         receivers: vec![[2.0; 3]],
         probes: vec![[[3.0; 3]; 9]],
         sky: vec![[4.0; 3]; 3],
+        suns: vec![[5.0, 6.0, 7.0]],
+        glows: vec![[8.0; 3], [9.0; 3]],
     };
     let bytes = cache::write(&key, &a, &base);
     let (k, t, b2) = cache::read(&bytes).unwrap();
@@ -536,6 +538,56 @@ fn the_bake_is_deterministic_and_the_cache_round_trips() {
             .contains("bake it again")
     );
     assert!(cache::read(&bytes[..bytes.len() - 1]).is_err());
+}
+
+/// Retail's pages are fitted in stored units (0 to 255), and the arm draws
+/// the bundle's light where the page's 0 to 1 sample was: the bake lights
+/// with the fitted sun and sky over 255, or a level lights 255 times over.
+#[test]
+fn the_bake_lights_with_the_fitted_sources_in_page_units() {
+    let (world, sources, t) = courtyard();
+    let (sun, sky) = (
+        solved(&world, &t, &sources, Group::Sun(0), 1.0),
+        solved(&world, &t, &sources, Group::Sky(0), 1.0),
+    );
+    let (ks, kk) = ([120.0, 100.0, 80.0], [40.0, 50.0, 70.0]);
+    let targets: Vec<Option<V3>> = (0..t.receivers.len())
+        .map(|i| Some(add(mul(sun.receiver(i), ks), mul(sky.receiver(i), kk))))
+        .collect();
+    let config = Config {
+        gains: vec![1.0],
+        transfers: vec![Transfer::Linear],
+        ..Config::default()
+    };
+    let fitted = fit::fit(&world, &t, &sources, &targets, &config);
+    let (suns, glows) = cache::Baseline::group_scales(&fitted.report.scales, sources.suns.len(), sources.glows as usize);
+    let base = cache::Baseline {
+        transfer_gamma: false,
+        surfels: fitted.baseline_surfels.clone(),
+        sky: fitted.baseline_sky.clone(),
+        suns,
+        glows,
+        ..cache::Baseline::default()
+    };
+    let light = base.page_light(0.5);
+    let close = |a: V3, b: V3| (0..3).all(|c| (a[c] - b[c]).abs() <= 0.02 * b[c] + 0.5 / 255.0);
+    assert!(close(light.suns[0], ks.map(|c| c / 255.0)), "the sun's k in page units: {:?}", light.suns);
+    assert!(
+        light.sky.iter().all(|&s| close(s, kk.map(|c| c * 0.5 / 255.0))),
+        "the sky in page units, times the gain: {:?}",
+        &light.sky[..1]
+    );
+    for (p, s) in light.surfels.iter().zip(&base.surfels) {
+        assert!(close(*p, s.map(|c| c / 255.0)));
+    }
+    assert_eq!(light.transfer, content::lightmap_bundle::Transfer::Linear);
+    assert_eq!(
+        cache::Baseline { transfer_gamma: true, ..base }.page_light(1.0).transfer,
+        content::lightmap_bundle::Transfer::Gamma22
+    );
+    // A group the fit has none of is dark, and every other group is left out.
+    let (s, g) = cache::Baseline::group_scales(&[(Group::Glow(1), [3.0; 3]), (Group::Sky(0), [9.0; 3])], 1, 2);
+    assert_eq!((s, g), (vec![[0.0; 3]], vec![[0.0; 3], [3.0; 3]]));
 }
 
 #[test]
