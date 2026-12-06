@@ -55,6 +55,7 @@ pub mod sim_sound;
 pub mod sim_ext;
 pub mod tag_store;
 pub mod lifecycle;
+pub mod netgame_equipment;
 pub mod sim_physics;
 pub mod sim_seats;
 pub mod sim_lightmap;

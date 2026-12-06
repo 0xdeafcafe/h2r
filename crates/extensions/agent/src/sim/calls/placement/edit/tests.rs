@@ -552,10 +552,10 @@ fn the_wire_is_checked_against_the_blocks_shape() {
         let rejected = parsed.map_or(true, |p| Plan::new(p).is_err());
         assert!(rejected, "{case}");
     }
-    // The per-type limit: netgame equipment holds 100.
-    let e = plan_err(json!({"block": "netgame_equipment", "was_count": 100, "count": 101}));
+    // The per-type limit: netgame equipment holds 255 (`map::limits::Limits::ENGINE`).
+    let e = plan_err(json!({"block": "netgame_equipment", "was_count": 255, "count": 256}));
     assert_eq!(e.code, REFUSED);
-    assert_eq!(e.data.unwrap()["limit"], 100);
+    assert_eq!(e.data.unwrap()["limit"], 255);
 }
 
 #[test]

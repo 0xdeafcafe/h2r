@@ -496,7 +496,7 @@ mod objective_reads {
             .put_u16(time + 2, 20)
             .put_u32(SCN + 0x120, 4);
         for (i, n) in (0..4).zip([2, 1, 0, u16::MAX]) {
-            g.put_u16(ENGINE + 0x7e0 + 8 * i, n);
+            g.put_u16(ENGINE + engine::game_shared::netgame::STATE + 4 + 8 * i, n);
         }
         assert_eq!(
             intel::clocks(&g, 40).unwrap(),
@@ -514,7 +514,7 @@ mod objective_reads {
         assert_eq!(intel::clocks(&g, 39).unwrap()[0], Clock::Due(60));
         let observe = |g: &FakeGuest| perceive_for_brain(g, machine(1)).unwrap().0;
         let before = observe(&g);
-        g.put_u16(ENGINE + 0x7e0, 29);
+        g.put_u16(ENGINE + engine::game_shared::netgame::STATE + 4, 29);
         assert_ne!(intel::clocks(&g, 40).unwrap()[0], Clock::Due(80));
         crate::perceive::honesty::paired_worlds(
             Some(&crate::cache::MapData::default()), [(before, observe(&g))],
@@ -555,7 +555,7 @@ mod objective_reads {
             .put_u32(KOTH + 8, 113)
             .put_u32(SCN + 0x120, 2)
             .put_u32(SCN + 0x124, FLAGS)
-            .put_u32(ENGINE + 0x7dc + 8, object)
+            .put_u32(ENGINE + engine::game_shared::netgame::STATE + 8, object)
             .put_u8(body + 0xaf, 1)
             .put_u32(body + 0x14, u32::MAX)
             .put_u32(unit_body + 0x13c, 0xe0010001);
@@ -574,12 +574,12 @@ mod objective_reads {
             pickups::take(&g, object, unit, objects::WEAPON, None).unwrap(),
             Some(expected)
         );
-        g.put_u32(ENGINE + 0x7dc + 8, object ^ (1 << 16));
+        g.put_u32(ENGINE + engine::game_shared::netgame::STATE + 8, object ^ (1 << 16));
         assert_eq!(
             pickups::take(&g, object, unit, objects::WEAPON, None).unwrap(),
             None
         );
-        g.put_u32(ENGINE + 0x7dc + 8, object)
+        g.put_u32(ENGINE + engine::game_shared::netgame::STATE + 8, object)
             .put_u8(OBJECTS_DATA + 3 * 0xc + 3, intel::EQUIPMENT)
             .put_u32(body, 0xd0040004)
             .put_u32(STACK, 0x151fd2)

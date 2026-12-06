@@ -166,9 +166,11 @@ pub struct BlockDef {
     pub add_refusal: Option<&'static str>,
     /// The most entries the engine accepts. Object placements: the
     /// per-type maximums at `0x0044074c`, which `0x000d5640` sums into one
-    /// bitmask without checking the index (E). Netgame equipment: the
-    /// runtime array at `[0x4e9ae8]+0x7dc` is cleared for 100 entries
-    /// (`0x0015acf4`) and the index travels as an i8 (`0x0015ac15`) (E).
+    /// bitmask without checking the index (E). Netgame equipment: this
+    /// engine's [`crate::limits::Limits::ENGINE`], the count its state
+    /// array is allocated for; retail's array held 100 (`0x0015acf4`) and
+    /// the index travels as a byte (`0x0015ac15`) (E;
+    /// docs/rewrites/engine/netgame-equipment.md).
     pub max_count: Option<usize>,
     /// The object type (index into the type table `0x00468630`) of an
     /// object placement block: scenario object names name a placement by
@@ -498,7 +500,7 @@ pub static BLOCKS: &[BlockDef] = &[
         ],
         remove_refusal: None,
         add_refusal: None,
-        max_count: Some(100),
+        max_count: Some(crate::limits::Limits::ENGINE.netgame_equipment),
         object_type: None,
     },
     BlockDef {

@@ -35,7 +35,7 @@ fn a_block_with_no_session_budget_has_the_engines_count() {
     let mut w = Fake::default();
     assert_eq!(
         s.budget_for(BlockKind::NetgameEquipment),
-        budget(99, 100, Binds::Block(BlockKind::NetgameEquipment))
+        budget(254, 255, Binds::Block(BlockKind::NetgameEquipment))
     );
     // Removing an own entry gives its row back; a block with no limit has
     // no budget.
@@ -43,7 +43,7 @@ fn a_block_with_no_session_budget_has_the_engines_count() {
         .unwrap();
     assert_eq!(
         s.budget_for(BlockKind::NetgameEquipment),
-        budget(100, 100, Binds::Block(BlockKind::NetgameEquipment))
+        budget(255, 255, Binds::Block(BlockKind::NetgameEquipment))
     );
     assert_eq!(s.budget_for(BlockKind::StartingLocations), None);
 }

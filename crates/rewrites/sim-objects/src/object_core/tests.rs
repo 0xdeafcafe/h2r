@@ -31,7 +31,7 @@ fn the_core_reads_a_body_as_the_guest_view_does() {
     b.set(r, Object::DAMAGE_FLAGS, 0x14).unwrap();
     b.set(r, Object::NODES_OFFSET, 0x130).unwrap();
     b.set(r, Object::ANIMATION_MANAGER, -1).unwrap();
-    b.set(r, Object::NETGAME_EQUIPMENT, -1).unwrap();
+    b.set(r, Object::NETGAME_EQUIPMENT, 0xff).unwrap();
     let mut bytes = vec![0; Object::SIZE as usize];
     p.ram.read_bytes(b.addr, &mut bytes).unwrap();
     let rec = ObjectRecord { body: bytes, body_size: 0x12c, kind: ObjectType::Biped as u8, ..Default::default() };
@@ -45,7 +45,7 @@ fn the_core_reads_a_body_as_the_guest_view_does() {
     assert_eq!(core.damage_flags(), 0x14);
     assert_eq!(core.nodes_offset(), 0x130);
     assert_eq!(core.animation_manager(), -1);
-    assert_eq!(core.netgame_equipment(), -1);
+    assert_eq!(core.netgame_equipment(), 0xff);
     assert_eq!(core.scale(), 1.0);
     assert_eq!(rec.field(ObjectCore::POSITION), core.position());
 }

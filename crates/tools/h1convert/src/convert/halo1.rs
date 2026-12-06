@@ -551,9 +551,10 @@ fn collect_spawns(
 /// Refuses a level whose item and vehicle spawns don't fit Halo 2's
 /// netgame equipment block, before any object converts, naming the block,
 /// the counts and the limit. Each spawn takes one entry; the engine keeps
-/// a state slot per entry in a 100-entry array (E `0x15acf4`,
-/// `scenario_layout::BlockDef::max_count`). Icefields has 106 items and
-/// 24 vehicles.
+/// a state slot per entry, allocated for `map::limits::Limits::ENGINE`
+/// entries (`scenario_layout::BlockDef::max_count`;
+/// docs/rewrites/engine/netgame-equipment.md). Retail's array held 100 (E
+/// `0x15acf4`); Icefields needs 130 (106 items and 24 vehicles).
 fn spawn_room(level: &str, placed: &[Halo1Spawn], present: usize) -> Result<()> {
     let def = scenario_edit::layout::block(BlockKind::NetgameEquipment);
     let Some(max) = def.max_count else { return Ok(()) };
@@ -1503,9 +1504,9 @@ mod tests {
         assert_eq!(fields(first + 1), [flags, 30, t(0x10), t(0x12), 0]);
     }
 
-    /// Icefields' 106 items and 24 vehicles don't fit the 100 netgame
-    /// equipment entries: refused before any object converts, naming the
-    /// block, both counts and the limit. 100 fit.
+    /// Icefields' 106 items and 24 vehicles fit the engine's netgame
+    /// equipment entries; spawns past the limit are refused before any
+    /// object converts, naming the block, both counts and the limit.
     #[test]
     fn spawns_past_the_netgame_equipment_limit_name_the_block() {
         let spawn = |source| Halo1Spawn {
@@ -1520,16 +1521,19 @@ mod tests {
         };
         let item = spawn(SpawnSource::Equipment([h1map::scenario::GameType::ALL; 4], 0));
         let vehicle = spawn(SpawnSource::Vehicle(3));
-        let mut placed = vec![item; 106];
-        placed.extend(std::iter::repeat_n(vehicle, 24));
-        let message = spawn_room("icefields", &placed, 0).unwrap_err().to_string();
+        let mut placed = vec![item.clone(); 106];
+        placed.extend(std::iter::repeat_n(vehicle.clone(), 24));
+        assert!(spawn_room("icefields", &placed, 0).is_ok(), "Ice Fields' 130 fit");
+        let limit = map::limits::Limits::ENGINE.netgame_equipment;
+        let mut full = vec![item; limit - 24];
+        full.extend(std::iter::repeat_n(vehicle, 24));
+        assert!(spawn_room("big", &full, 0).is_ok());
+        let message = spawn_room("big", &full, 1).unwrap_err().to_string();
         assert_eq!(
             message,
-            "icefields: no rebuild for Halo 1 item and vehicle spawns: 106 item and 24 vehicle \
-             spawns need 130 Netgame equipment entries; the engine's entry limit is 100"
+            "big: no rebuild for Halo 1 item and vehicle spawns: 231 item and 24 vehicle \
+             spawns need 256 Netgame equipment entries; the engine's entry limit is 255"
         );
-        assert!(spawn_room("icefields", &placed[..100], 0).is_ok());
-        assert!(spawn_room("icefields", &placed[..100], 1).is_err());
     }
 
     #[test]

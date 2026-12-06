@@ -3,7 +3,8 @@
 //! the reading is docs/extensions/forge/notes/2026-11-27-forge-spawner-rows.md).
 //!
 //! The spawner keeps 8 bytes of state per netgame item entry at
-//! `[GAME_ENGINE]+0x7dc`, the object's handle first. A spawner with spare
+//! `[GAME_ENGINE]+0xc9c` (`engine::game_shared::netgame::STATE`; retail's
+//! was `+0x7dc`), the object's handle first. A spawner with spare
 //! clips gives each weapon it makes a reserve of `clips` clips: the first
 //! magazine's reserve (`Weapon::MAGAZINE_RESERVE`) becomes `clips` times the
 //! definition magazine's clip (`+0x0a`), capped at its most (`+0x0c`).
@@ -20,13 +21,13 @@ use std::sync::Mutex;
 use guest_layout::view::objects;
 use guest_layout::view::Tags;
 use guest_layout::{DatumHandle, GuestMemory, MemFault};
-use guest_layout::{Weapon, global};
+use guest_layout::Weapon;
 
 /// The spawner's state array, from the game engine globals.
-pub const STATE: u32 = 0x7dc;
+pub const STATE: u32 = engine::game_shared::netgame::STATE;
 /// Bytes of state per entry: the object (`+0`), the countdown (`+4`) and
 /// the abandon count (`+6`).
-pub const STATE_STRIDE: u32 = 8;
+pub const STATE_STRIDE: u32 = engine::game_shared::netgame::STRIDE;
 /// The weapon definition's magazines: count, then the elements.
 pub const MAGAZINES: u32 = 0x2c0;
 pub const MAGAZINE_LEN: u32 = 0x5c;
@@ -61,8 +62,7 @@ pub fn clear() {
 
 /// The spawner's state array, or none with no game engine.
 pub fn state(m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
-    let e = m.u32(global::GAME_ENGINE.base)?;
-    Ok((e != 0).then_some(e + STATE))
+    engine::game_shared::netgame::state_array(m)
 }
 
 /// The reserve `clips` clips make for the weapon definition at `def`: its
