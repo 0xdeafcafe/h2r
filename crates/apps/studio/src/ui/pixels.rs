@@ -34,7 +34,8 @@ pub fn draw(ui: &Ui, app: &mut App, tag: &str) {
             app.pixels.status = e;
         }
     }
-    theme::section(ui, format!("PIXELS  {want}   edits go to {}", app.write_target_name()));
+    // The head names the tag once; the lens names where edits go.
+    theme::section(ui, format!("PIXELS   edits go to {}", app.write_target_name()));
     if app.pixels.doc.is_none() {
         empty(ui, app, &want);
         return;

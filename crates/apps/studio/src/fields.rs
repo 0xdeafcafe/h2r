@@ -337,15 +337,16 @@ impl PanelState {
     }
 }
 
-/// Width of the label column, in points.
-pub(crate) const LABEL: f32 = 210.0;
-/// A short field has room for a value without stretching across the sheet.
-const SHORT_VALUE: f32 = 176.0;
+/// The widest the label column is, in points.
+pub(crate) const LABEL: f32 = 200.0;
+/// The narrowest the label column is, in points.
+const LABEL_MIN: f32 = 112.0;
 
-/// Where the value column starts: two fifths of the panel, from 90 points
-/// up to [`LABEL`], so a narrow panel keeps room for the value.
+/// Where the value column starts: two fifths of the panel, from
+/// [`LABEL_MIN`] up to [`LABEL`], so a narrow panel keeps room for the
+/// value. Every value runs from here to one right edge.
 pub(crate) fn label_col(ui: &Ui) -> f32 {
-    (ui.window_size()[0] * 0.4).clamp(90.0, LABEL)
+    (ui.window_size()[0] * 0.4).clamp(LABEL_MIN, LABEL)
 }
 /// Width of the edited dot's column, in points.
 const DOT: f32 = 12.0;
@@ -610,7 +611,13 @@ impl<'a> Cx<'a, '_> {
     ) -> Option<TreeNodeToken<'a>> {
         let ui = self.ui;
         self.dot(r);
-        let node = ui.tree_node_config(id).label(&r.label).push();
+        // The label stops at the value column, where the summary starts.
+        let room = (label_col(ui) - ui.cursor_pos()[0] - ui.frame_height() - GAP).max(1.0);
+        let label = crate::ui::controls::fit_text(ui, &r.label, room);
+        let node = ui.tree_node_config(id).label(&label).push();
+        if label != r.label {
+            ui.set_item_tooltip(&r.label);
+        }
         self.hover(at, layout, r);
         if let Some(summary) = &r.summary {
             ui.same_line_with_pos(label_col(ui));
@@ -649,7 +656,10 @@ impl Cx<'_, '_> {
             if r.field.section != section {
                 section = r.field.section.clone();
                 if !section.is_empty() {
+                    // From the labels' x, past the edited dot's column.
+                    ui.indent_by(DOT);
                     ui.separator_with_text(row::section_label(self.doc, layout, &section));
+                    ui.unindent_by(DOT);
                     if let Some(text) = form::note(layout, &section) {
                         form::note_box(ui, text);
                     }
@@ -702,10 +712,18 @@ impl Cx<'_, '_> {
         } else {
             self.st.auto_opened.remove(&key);
         }
-        let node = ui
-            .tree_node_config(format!("unnamed{at:x}"))
-            .label(row::group_label(group.len()))
-            .push();
+        // The label stops at the value column, where the summary starts.
+        // LANE-B2: `theme::tree_label_clip` replaces the fit.
+        let full = row::group_label(group.len());
+        let label = crate::ui::controls::fit_text(
+            ui,
+            &full,
+            (label_col(ui) - ui.cursor_pos()[0] - ui.frame_height() - GAP).max(1.0),
+        );
+        let node = ui.tree_node_config(format!("unnamed{at:x}")).label(&label).push();
+        if label != full {
+            ui.set_item_tooltip(&full);
+        }
         ui.same_line_with_pos(label_col(ui));
         ui.text_disabled(row::summary(group.iter().map(|r| r.field)));
         let Some(_node) = node else { return };
@@ -743,10 +761,16 @@ impl Cx<'_, '_> {
         let dim = (!r.field.named).then(|| {
             ui.push_style_color(StyleColor::Text, ui.style_color(StyleColor::TextDisabled))
         });
-        ui.selectable_config(format!("{}##label", r.label))
+        let shown = crate::ui::controls::fit_text(ui, &r.label, width);
+        // A cut label keeps the whole one as its id.
+        let id = if shown == r.label { format!("{shown}##label") } else { format!("{shown}###label-{}", r.label) };
+        ui.selectable_config(id)
             .selected(self.is_selected(r))
             .size([width, 0.0])
             .build();
+        if shown != r.label {
+            ui.set_item_tooltip(&r.label);
+        }
         drop(dim);
         self.hover(at, layout, r);
         self.row_menu(r);
@@ -948,7 +972,6 @@ impl Cx<'_, '_> {
         }
         self.label(at, layout, r);
         let value_width = (ui.content_region_avail()[0] - self.trailing).max(1.0);
-        let short_width = value_width.min(SHORT_VALUE);
         // A reference's Open works on a read-only tag; its Change says why
         // it does not.
         let is_ref = matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. });
@@ -976,9 +999,8 @@ impl Cx<'_, '_> {
                         if *signed { sign(u, n) } else { u as i64 }
                     })
                     .collect();
-                if *count == 1 {
-                    ui.set_next_item_width(short_width);
-                }
+                // One or many, equal fields over the value column.
+                ui.set_next_item_width(value_width);
                 if Drag::<i64, _>::new("##v")
                     .range(lo, hi)
                     .speed(0.2)
@@ -994,23 +1016,33 @@ impl Cx<'_, '_> {
             }
             Kind::Float { count, hint } => {
                 if *count == 1 {
-                    ui.set_next_item_width(short_width);
+                    ui.set_next_item_width(value_width);
                 }
                 self.float(a, f, &b, *count, *hint);
             }
             Kind::Enum { .. } => {
-                let shown = r.summary.as_deref().unwrap_or_default();
-                let needed = ui.calc_text_size(shown)[0] + 2.0 * ui.clone_style().frame_padding()[0];
-                let width = value_width.min(needed.max(SHORT_VALUE));
-                if ui.button_with_size(format!("{shown}##choose"), [width, 0.0]) {
+                let summary = r.summary.as_deref().unwrap_or_default();
+                // A value with no name is its number, then `unnamed`.
+                let unnamed = summary
+                    .strip_prefix("Value ")
+                    .and_then(|s| s.strip_suffix(" (not named)"));
+                let shown = unnamed.unwrap_or(summary);
+                let note = if unnamed.is_some() { ui.calc_text_size("unnamed")[0] + GAP } else { 0.0 };
+                let width = (value_width - note).max(1.0);
+                let text = crate::ui::controls::fit_text(ui, shown, width - 2.0 * ui.clone_style().frame_padding()[0]);
+                if ui.button_with_size(format!("{text}##choose"), [width, 0.0]) {
                     self.open_picker(r, picker::What::Choice);
+                }
+                if unnamed.is_some() {
+                    ui.same_line();
+                    ui.text_disabled("unnamed");
                 }
             }
             Kind::StringId => self.string_id(a, f, &b),
             Kind::TagRef { groups } => self.reference(r, groups, le(&b, 4, 4) as u32),
             Kind::Datum { groups } => self.reference(r, groups, le(&b, 0, 4) as u32),
             Kind::Word => {
-                ui.set_next_item_width(short_width);
+                ui.set_next_item_width(value_width);
                 let mut v = le(&b, 0, 4);
                 if Drag::<u64, _>::new("##v")
                     .range(0, 0xffff_ffff)

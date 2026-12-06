@@ -180,8 +180,9 @@ fn draw_waveform(ui: &Ui, origin: [f32; 2], width: f32, peaks: &[[i16; 2]]) {
     dl.add_rect(
         origin,
         [origin[0] + width, origin[1] + WAVE_HEIGHT],
-        theme::RAISED,
+        theme::BG,
     )
+    .rounding(6.0)
     .filled(true)
     .build();
     let mid = origin[1] + WAVE_HEIGHT * 0.5;
@@ -190,7 +191,7 @@ fn draw_waveform(ui: &Ui, origin: [f32; 2], width: f32, peaks: &[[i16; 2]]) {
         let x = origin[0] + i as f32 * column;
         let top = mid - f32::from(*high) / 32768.0 * WAVE_HEIGHT * 0.5;
         let bottom = mid - f32::from(*low) / 32768.0 * WAVE_HEIGHT * 0.5;
-        dl.add_rect([x, top], [x + column, bottom.max(top + 1.0)], theme::ACCENT)
+        dl.add_rect([x, top], [x + column, bottom.max(top + 1.0)], [theme::TEXT[0], theme::TEXT[1], theme::TEXT[2], 0.7])
             .filled(true)
             .build();
     }

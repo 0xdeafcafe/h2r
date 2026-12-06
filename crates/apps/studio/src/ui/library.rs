@@ -10,7 +10,7 @@
 //! in front is the one selected, its folders open.
 use std::collections::HashSet;
 
-use dear_imgui_rs::{Key, ListClipper, MouseButton, Ui};
+use dear_imgui_rs::{Key, ListClipper, MouseButton, StyleColor, Ui};
 use serde_json::{Value, json};
 
 use super::tag_tree::{self, Node, Tag, Tree};
@@ -213,15 +213,29 @@ pub fn draw(
         st.read = Some((query, answer));
     }
 
-    if let Some(map) = &map {
-        theme::section(ui, &format!("Tags in {map}"));
-        if super::controls::picker(ui, "New tag", "new-map-tag") {
-            super::new_tag::open(app, crate::app::assets::NewTagScope::Map(map.clone()));
+    // One row: the heading, the tag count, and New tag at the right.
+    let (title, new_id) = match &map {
+        Some(map) => (format!("Tags in {map}"), "new-map-tag"),
+        None => ("Tag Repository".to_owned(), "new-repository-tag"),
+    };
+    theme::section(ui, &title);
+    let right = ui.cursor_pos()[0] + ui.content_region_avail()[0];
+    let picker_w = ui.calc_text_size(format!("New tag{}", super::controls::ELLIPSIS))[0]
+        + 2.0 * ui.clone_style().frame_padding()[0];
+    if let Some((_, Ok(View::Tree(tree)))) = &st.read {
+        let count = format!("{} tags", grouped(tree.total));
+        let w = ui.calc_text_size(&count)[0];
+        let x = right - picker_w - ui.clone_style().item_spacing()[0] - w;
+        if x > ui.item_rect_max()[0] - ui.window_pos()[0] + 8.0 {
+            ui.same_line_with_pos(x);
+            ui.text_disabled(&count);
         }
-    } else {
-        theme::section(ui, "Tag Repository");
-        if super::controls::picker(ui, "New tag", "new-repository-tag") {
-            super::new_tag::open(app, crate::app::assets::NewTagScope::Repository);
+    }
+    ui.same_line_with_pos((right - picker_w).max(0.0));
+    if super::controls::picker(ui, "New tag", new_id) {
+        match &map {
+            Some(map) => super::new_tag::open(app, crate::app::assets::NewTagScope::Map(map.clone())),
+            None => super::new_tag::open(app, crate::app::assets::NewTagScope::Repository),
         }
     }
     ui.set_next_item_width((ui.content_region_avail()[0] - 8.0).max(120.0));
@@ -253,7 +267,18 @@ pub fn draw(
     let view = match answer {
         Ok(view) => view,
         Err(e) => {
-            ui.text_disabled(format!("Tags are unavailable. {e}"));
+            // An index that is still building says how far, wrapped to the pane.
+            let building = e.contains("is building");
+            let title = if building { "Building the tag index" } else { "Tags are unavailable" };
+            let hint = if building {
+                e.split_once(": ").map_or(e.as_str(), |(_, rest)| rest.split(" (").next().unwrap_or(rest))
+            } else {
+                e.as_str()
+            };
+            ui.spacing();
+            ui.text_wrapped(title);
+            let _dim = ui.push_style_color(StyleColor::Text, theme::DIM);
+            ui.text_wrapped(hint);
             return;
         }
     };
@@ -303,8 +328,6 @@ pub fn draw(
         return;
     }
     let View::Tree(tree) = view else { return };
-    ui.text_disabled(format!("{} tags", tree.total));
-
     let rows = tree.rows(&st.open);
     let footer = ui.frame_height_with_spacing();
     let mut open_tag = None;
@@ -335,8 +358,10 @@ pub fn draw(
                     let arrow = if open { "v" } else { ">" };
                     list.add_text([min[0] + x + 4.0, y], theme::DIM, arrow);
                     list.add_text([min[0] + x + INDENT + 4.0, y], theme::TEXT, name);
-                    let n = count.to_string();
-                    list.add_text([max[0] - ui.calc_text_size(&n)[0] - 6.0, y], theme::DIM, &n);
+                    // Clear of the scrollbar.
+                    let n = grouped(*count);
+                    let gutter = 8.0 + ui.clone_style().scrollbar_size();
+                    list.add_text([max[0] - ui.calc_text_size(&n)[0] - gutter, y], theme::DIM, &n);
                 }
                 Node::Tag { name, group, address } => {
                     let selected = st.selected.as_deref() == Some(address.as_str());
@@ -375,17 +400,31 @@ pub fn draw(
             open_fields(app, &address, map.as_deref());
         }
     }
-    ui.text_disabled(if repo {
-        "Click a tag to read it"
+    if repo {
+        ui.text_disabled("Click a tag to read it");
     } else {
-        "Enter opens   Space peeks   P place   B bring: P and B come with take"
-    });
+        ui.text_disabled("Enter open   Space peek   P place   B bring");
+        ui.set_item_tooltip("P and B come with take");
+    }
     if ui.is_window_focused() && !ui.io().want_text_input() && ui.is_key_pressed(Key::Enter) {
         open_tag = open_tag.or_else(|| st.selected.clone());
     }
     if let Some(address) = open_tag {
         open_fields(app, &address, map.as_deref());
     }
+}
+
+/// `n` with a comma between thousands (`25,009`).
+fn grouped(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
 }
 
 fn row_peek(ui: &Ui, app: &mut App, visual: &mut preview::Visual, raw: &str, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
@@ -409,8 +448,7 @@ fn open_fields(app: &mut App, address: &str, map: Option<&str>) {
     let Ok(address) = Address::parse(address) else { return };
     use crate::app::frame::Scope;
     let scope = map.map_or(Scope::Everywhere, |map| Scope::Level(map.to_owned()));
-    app.frame.chain.restore(None);
-    app.frame.chain.hop(crate::app::frame::Link {
+    app.frame.chain.open(crate::app::frame::Link {
         address,
         lens: "fields".into(),
         selection: None,
@@ -424,6 +462,11 @@ mod tests {
 
     fn bitmap(path: &str) -> Tag {
         Tag { path: path.into(), group: "bitm".into(), address: format!("tag:bitm:{path}") }
+    }
+
+    #[test]
+    fn counts_group_thousands() {
+        assert_eq!([grouped(7), grouped(999), grouped(1000), grouped(25009)], ["7", "999", "1,000", "25,009"]);
     }
 
     #[test]

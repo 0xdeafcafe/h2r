@@ -1,6 +1,7 @@
-//! A tag reference's row (docs/apps/studio/editor-tags.md, "The form"): the
-//! referenced tag's name and kind, followed by **Open tag** and
-//! **Choose tag...**. The pick dialog ([`super::picker`]) lists tags of
+//! A tag reference's row (docs/apps/studio/editor-tags.md, "The form"): one
+//! line, the referenced tag as a field button (its group glyph, name and
+//! kind; a click is **Choose tag…**), **Open** as an icon, and **More**.
+//! The pick dialog ([`super::picker`]) lists tags of
 //! the allowed kinds. **More** holds **Import...**, which replaces the
 //! referenced tag with a bundle's (the Tags tool only, where a file dialog
 //! can open); **Clear** sets the reference to no tag, keeping its kind.
@@ -12,14 +13,12 @@ use map::{FourCC, TagId};
 use serde_json::{Value, json};
 use tags::registry::Kind;
 
-use super::{Cx, Row, command, picker, reference_action, row};
+use super::{Cx, Row, picker, reference_action, row};
 use crate::app::tag_bundle::ImportOptions;
 use crate::app::{Action, TagAction, TagDoc, TagWrite, tag_api};
 use crate::theme;
 use crate::ui::controls::fit_text;
 
-const OPEN: &str = "Open tag";
-const CHOOSE: &str = "Choose tag...";
 const MORE: &str = "More";
 
 /// Why Open, Import and Clear are off on a reference to no tag.
@@ -169,36 +168,41 @@ impl Cx<'_, '_> {
         };
         let style = ui.clone_style();
         let gap = style.item_spacing()[0];
-        let buttons_w: f32 = [OPEN, CHOOSE, MORE]
-            .into_iter()
-            .map(|label| ui.calc_text_size(label)[0] + 2.0 * style.frame_padding()[0] + gap)
-            .sum();
-        let available = ui.content_region_avail()[0] - self.trailing;
-        let inline = available >= buttons_w + ui.calc_text_size("Missing tag")[0];
-        let name_width = if inline {
-            available - buttons_w
+        let empty = id == u32::MAX;
+        let mut b = buttons(doc, r.read_only, id);
+        if b.import.is_none() && !self.st.dialogs {
+            b.import = Some(NO_DIALOG);
+        }
+        // One row: the reference as a field button (a click chooses), then
+        // Open as an icon, then More. An empty reference has only the field.
+        let more_w = ui.calc_text_size(MORE)[0] + 2.0 * style.frame_padding()[0] + 4.0 + 18.0;
+        let open_w = ui.frame_height();
+        let tail = if empty { 0.0 } else { open_w + more_w + 2.0 * gap };
+        let field_w = (ui.content_region_avail()[0] - self.trailing - tail).max(60.0);
+        let glyph = target.map_or(theme::icon::FILE, |t| theme::icon::for_group(t.group));
+        let text = if empty {
+            format!("None {}", crate::ui::controls::ELLIPSIS)
         } else {
-            available
+            format!("{glyph} {name}")
         };
-        let x = ui.cursor_pos()[0];
-        let right = ui.cursor_screen_pos()[0] + available;
-        let next_control = |label: &str| {
-            let width = ui.calc_text_size(label)[0] + 2.0 * style.frame_padding()[0] + gap;
-            if ui.item_rect_max()[0] + width <= right {
-                ui.same_line();
-            } else {
-                ui.set_cursor_pos_x(x);
+        let text = fit_text(ui, &text, field_w - 2.0 * style.frame_padding()[0] - 16.0);
+        {
+            // LANE-B2: `theme::field_button(.., Trail::Ellipsis, ..)` replaces this button.
+            let _align = ui.push_style_var(dear_imgui_rs::StyleVar::ButtonTextAlign([0.0, 0.5]));
+            let _fill = ui.push_style_color(dear_imgui_rs::StyleColor::Button, theme::RAISED);
+            let _text = ui.push_style_color(dear_imgui_rs::StyleColor::Text, if empty { theme::DIM } else { colour });
+            let _off = ui.begin_disabled_with_cond(b.pick.is_some());
+            if ui.button_with_size(format!("{text}##ref-pick"), [field_w, ui.frame_height()]) {
+                self.open_picker(r, picker::What::Reference);
             }
-        };
-        ui.align_text_to_frame_padding();
-        ui.text_colored(colour, fit_text(ui, &name, name_width));
-        if ui.is_item_hovered() {
+        }
+        if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
             let mut tip = doc.tag_label(id);
             if !groups.is_empty() {
                 let kinds: Vec<String> = groups.iter().map(|g| row::kind_words(doc, *g)).collect();
                 tip.push_str(&format!("\nTakes: {}", kinds.join(", ")));
             }
-            ui.set_item_tooltip(tip);
+            ui.set_item_tooltip(b.pick.map_or(format!("{tip}\nClick to choose another"), |why| why.to_owned()));
         }
         // A tag dragged from the Browser sets the reference, when the
         // field takes its kind.
@@ -215,46 +219,34 @@ impl Cx<'_, '_> {
             },
             |p, t| crate::app::interact::doc_drop_check(doc, p, t),
         ));
-        if inline {
-            ui.same_line();
-        } else {
-            ui.set_cursor_pos_x(x);
+        if empty {
+            return;
         }
-        let mut b = buttons(doc, r.read_only, id);
-        if b.import.is_none() && !self.st.dialogs {
-            b.import = Some(NO_DIALOG);
-        }
-        if command(ui, "Open tag##open", b.open, "Open the referenced tag")
-            && let Some(target) = target.map(|t| t.id)
+        ui.same_line();
         {
-            self.actions.push(reference_action(
-                self.trail,
-                &self.prefix,
-                &r.field.name,
-                target,
-            ));
+            let _off = ui.begin_disabled_with_cond(b.open.is_some());
+            // LANE-B2: `theme::icon_button` (24 x 24, ghost) replaces `controls::tool`.
+            if crate::ui::controls::tool(ui, theme::icon::FOLDER_OPEN, "ref-open", false, false)
+                && let Some(target) = target.map(|t| t.id)
+            {
+                self.actions.push(reference_action(
+                    self.trail,
+                    &self.prefix,
+                    &r.field.name,
+                    target,
+                ));
+            }
         }
-        next_control(CHOOSE);
-        if command(
-            ui,
-            "Choose tag...##ref-pick",
-            b.pick,
-            "Search compatible tags",
-        ) {
-            self.open_picker(r, picker::What::Reference);
+        if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+            ui.set_item_tooltip(b.open.unwrap_or("Open the referenced tag"));
         }
-        next_control(MORE);
-        if ui.small_button("More##more") {
-            ui.open_popup("##ref-more");
-        }
-        if ui.is_item_hovered() {
-            ui.set_item_tooltip(if self.form {
-                "Import over the target or clear this reference"
-            } else {
-                "Clear this reference"
-            });
-        }
-        let Some(_menu) = ui.begin_popup("##ref-more") else {
+        ui.same_line();
+        let tip = if self.form {
+            "Import over the target or clear this reference"
+        } else {
+            "Clear this reference"
+        };
+        let Some(_menu) = crate::ui::controls::menu(ui, MORE, "ref-more", tip) else {
             return;
         };
         if self.form
