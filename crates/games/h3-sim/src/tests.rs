@@ -2,7 +2,7 @@
 
 use sim_tags::formats::TagFormat;
 
-use crate::state::{H3Object, Mode, Shields};
+use crate::state::{H3Object, LandingKind, Mode, Shields};
 use crate::{H3Store, Step};
 
 fn damaged(handle: u32) -> H3Object {
@@ -18,6 +18,7 @@ fn damaged(handle: u32) -> H3Object {
         stun_ticks: 12,
         recharge_ticks: 90,
         shields: Shields::Recharging,
+        landing_kind: LandingKind::Hard,
     }
 }
 

@@ -41,7 +41,9 @@ pub struct Motion {
     /// The velocity of the ground object under the feet, zero on static ground.
     pub ground_velocity: [f32; 3],
     /// The playing animations' root motion this frame in the object's
-    /// frame (forward, left, up), per frame as the animation holds it.
+    /// frame (forward, left, up), per frame as the animation holds it,
+    /// each animation weighted by its blend weight and its playback rate
+    /// (`0x822faf30` multiplies by `rate × 30`, so the step does the 30).
     pub root_motion: [f32; 3],
     /// The crouch fraction, 0 standing to 1 crouched (in and out), whether
     /// crouch is held, and whether the object is crouching (its flag).
@@ -68,6 +70,19 @@ pub struct Motion {
     /// The input's flag bit 4 and its gravity `+0x14c`: when the change is
     /// cut, the vertical change falls by `dt * gravity`.
     pub gravity: Option<f32>,
+    /// The air acceleration (the input's `+0x164`): the horizontal change
+    /// an airborne biped may make in a second. 0 leaves no air control.
+    pub air_acceleration: f32,
+    /// The unit's airborne state bit (the bit at bit 2 of the halfword the
+    /// biped part holds): the animation velocity is zero while it is set.
+    pub unit_airborne: bool,
+    /// The move found ground under an airborne biped, or a ground biped
+    /// that just landed, at this downward speed (the object's `+0x538`);
+    /// `None` when it did not.
+    pub landing_speed: Option<f32>,
+    /// The landing is forced hard (the object's flag halfword `+0x448`,
+    /// bit 1).
+    pub landing_forced: bool,
 }
 
 impl Default for Motion {
@@ -89,6 +104,10 @@ impl Default for Motion {
             brake: false,
             lateral_damping: None,
             gravity: None,
+            air_acceleration: 0.0,
+            unit_airborne: false,
+            landing_speed: None,
+            landing_forced: false,
         }
     }
 }

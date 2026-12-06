@@ -32,6 +32,35 @@ impl Mode {
     }
 }
 
+/// The class of the landing the biped is in (the motor's halfword `+0x20`:
+/// none is `0xffff`, soft 0, hard 1; `0x82385230`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LandingKind {
+    #[default]
+    None,
+    Soft,
+    Hard,
+}
+
+impl LandingKind {
+    fn byte(self) -> u8 {
+        match self {
+            LandingKind::None => 0,
+            LandingKind::Soft => 1,
+            LandingKind::Hard => 2,
+        }
+    }
+
+    fn from_byte(b: u8) -> Option<LandingKind> {
+        Some(match b {
+            0 => LandingKind::None,
+            1 => LandingKind::Soft,
+            2 => LandingKind::Hard,
+            _ => return None,
+        })
+    }
+}
+
 /// Where the shields are in their stun and recharge.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Shields {
@@ -78,6 +107,8 @@ pub struct H3Object {
     pub stun_ticks: u16,
     pub recharge_ticks: u16,
     pub shields: Shields,
+    /// The class of the landing in `landing_ticks`.
+    pub landing_kind: LandingKind,
 }
 
 impl H3Object {
@@ -102,6 +133,7 @@ impl H3Object {
         ] {
             w.u16(t);
         }
+        w.u8(self.landing_kind.byte());
     }
 
     pub(crate) fn read(r: &mut Reader<'_>) -> Result<Self, RestoreError> {
@@ -120,6 +152,7 @@ impl H3Object {
         for v in &mut t {
             *v = r.u16()?;
         }
+        let landing_kind = LandingKind::from_byte(r.u8()?).ok_or_else(|| corrupt("a landing kind of none"))?;
         Ok(H3Object {
             handle,
             mode,
@@ -132,6 +165,7 @@ impl H3Object {
             stun_ticks: t[4],
             recharge_ticks: t[5],
             shields,
+            landing_kind,
         })
     }
 }

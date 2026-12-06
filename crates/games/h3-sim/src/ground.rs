@@ -17,7 +17,9 @@ use sim_tags::generated::Bipd;
 
 /// One tick, seconds (the sim runs at 30 Hz).
 pub const DT: f32 = 1.0 / 30.0;
-/// Root motion per frame to per second (`0x8202af7c`).
+/// Root motion per frame to per second (`0x8202af7c`, read at `0x822faf30`
+/// with the animation's playback rate `+0x14`: `rate × 30`; the blend weight
+/// `w / 8192` is in `0x820e1da0`, `0x820e6368`, not here).
 pub const ROOT_MOTION_TO_SECOND: f32 = 30.0;
 /// The ground acceleration (`0x82000a1c`, the input's `+0x160`).
 pub const ACCELERATION: f32 = 4.8;

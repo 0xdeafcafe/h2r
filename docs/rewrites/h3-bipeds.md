@@ -1,6 +1,6 @@
 # Halo 3 bipeds
 
-Status: Design; slice 1 (the XEX map), slice 2 (the Halo 3 layouts), slice 3 (the `bipd`, `hlmt` and `jpt!` extensions and their `sim-tags` readers), slice 4 (the converter) and slice 5 (the system shell: `h3-sim`, the registered `MovementStep` and the engine's dispatch) and slice 6 (the ground mode) are built. A marked biped on the ground runs the ground mode once a host fills its motion and contacts (open); any other marked biped logs a named gap and runs Halo 2's update, and the Spartan and the Elite convert over Halo 2's player bipeds with Halo 3's numbers in their retail fields and extension, run Halo 2's update on them, and carry the `bipd·h3`, `hlmt·h3` and `jpt!·h3` markers ([animation.md](../tools/h3/animation.md), "The Spartan"). The slices at the end are the build order.
+Status: Design; slice 1 (the XEX map), slice 2 (the Halo 3 layouts), slice 3 (the `bipd`, `hlmt` and `jpt!` extensions and their `sim-tags` readers), slice 4 (the converter) and slice 5 (the system shell: `h3-sim`, the registered `MovementStep` and the engine's dispatch) slice 6 (the ground mode) and slice 7 (the airborne mode, the jump, the landing classes, the dead mode's counters) are built. A marked biped on the ground runs the ground mode once a host fills its motion and contacts (open); any other marked biped logs a named gap and runs Halo 2's update, and the Spartan and the Elite convert over Halo 2's player bipeds with Halo 3's numbers in their retail fields and extension, run Halo 2's update on them, and carry the `bipd·h3`, `hlmt·h3` and `jpt!·h3` markers ([animation.md](../tools/h3/animation.md), "The Spartan"). The slices at the end are the build order.
 Code: `crates/games/h3-sim/` (the system: `lookup.rs`, `state.rs`, `store.rs`, `seam.rs` with `register`, `biped.rs`, `ground.rs`), `crates/rewrites/sim-objects/src/{movement,steps}.rs` (the model, the dispatch and the `MovementStep` seam it asks, [multi-game.md](../dev/multi-game.md)), `crates/rewrites/sim-objects/src/biped/update.rs` and `src/damage/apply.rs`, `src/damage_update.rs` (the branches), `crates/formats/tags/src/defs/unit.txt`, `hlmt.txt` and `jpt_.txt` (the extensions), `crates/rewrites/sim-tags/src/generated.rs` (their readers), `crates/tools/h3map/src/defs/bipd.txt`, `hlmt.txt`, `matg.txt` and `src/biped.rs` (Halo 3's layouts and their readers), `crates/tools/h3convert/src/characters.rs` (`spartan_biped`, `biped_numbers`, `damage_information`, the writers), `src/player_globals.rs` (the `matg` sheet), `src/arsenal.rs` (`damage`, the `jpt!` writer), `crates/formats/tags/src/defs/matg.txt` (its extension). Tests: `crates/games/h3-sim/tests/`.
 Switch: the sandbox field `movement` (`halo1`, `halo2`, `halo3`), read once at game start; see [Which objects](#which-objects).
 Research: [notes/2026-12-06-h3-bipeds-research.md](notes/2026-12-06-h3-bipeds-research.md).
@@ -196,8 +196,8 @@ ported: Halo 2's animation code drives the converted graph.
 | Halo 3 mode | Update (**E**) | Ported in |
 |---|---|---|
 | ground | `0x82384920` | slice 6 (built: `h3_sim::ground`) |
-| airborne | `0x82385fa0` | slice 7 |
-| dead | `0x82388e48` | slice 7 (falling body until the ragdoll takes it) |
+| airborne | `0x82385fa0` | slice 7 (built: `h3_sim::air`, the airborne branch of the solve, [the note](notes/2026-12-06-h3-bipeds-air-and-dead.md)) |
+| dead | `0x82388e48` | slice 7: the counters and the falling test are built (`air::DeadTimers`); the velocity is the physics model's, `Unported` until slice 8 |
 | seated, vehicle | `0x8238a308`, `0x82390550` | not ported: seats are Halo 2's |
 | flying, perch, bunker, climbing, leap, posture, custom animation | see the note | not ported (AI and campaign bipeds) |
 
@@ -344,9 +344,14 @@ From [the research note](notes/2026-12-06-h3-bipeds-research.md#not-traced):
 - Death by landing speed and falling damage maths.
 - The slope scale's compare order, and the hard landing's `x = v`, against
   the disassembly.
-- Slice 6: the animation velocity's ×30 (`0x820e22a8`, read from the note's
-  trace, not the disassembly); the air solve, the steep case and the
-  moving-ground cap; the pivot and no-animation turn of `0x82383248`.
+- Slice 6: the steep case and the moving-ground cap; the pivot and
+  no-animation turn of `0x82383248`. The animation velocity's ×30 is
+  `0x822faf30` (`rate × 30`), read ([slice 7 note](notes/2026-12-06-h3-bipeds-air-and-dead.md#findings-that-change-earlier-pages)); the same note
+  finds the speed scale applied twice (open for `h3_sim::ground`).
+- Slice 7: the dead mode's velocity (the physics model's), the airborne
+  facing `0x823857a8` and the about-to-land ray `0x82386188`, the player
+  jump hook's inputs, the writer of `object +0x491`'s decrement, the
+  damage responses of jump and landing.
 - That `biped_flags_2` and Halo 2's `bipd +0x264` share bits.
 - That Halo 2's animation code plays the converted graph well from the
   step's outputs.
@@ -377,7 +382,7 @@ Each slice is one lane. Accept is the test named, plus `cargo xtask test
 | 4 | Converter | done: `spartan_biped` writes Halo 3's numbers to the retail fields and the extension (`biped_numbers`), the `hlmt` damage information (`damage_information`), the melee `jpt!` and body materials, in Halo 3's format; `jpt!` conversion carries stun, flags 11 and 16 to 22, custom response label and area spike; the `matg` sheet (`player_globals`) and its extension; `CONVERTER` 66; tests in `characters_tests`, `player_globals_tests`, `arsenal_tests`, `defs/tests.rs`, disc test `disc_both_bipeds_carry_the_retail_numbers` | 0, 3 | ~450 |
 | 5 | System shell | built: `h3-sim` crate, the `MovementModel` at game start (`sim_objects::movement`, the sandbox `movement` field), marker lookup at creation (`h3_sim::lookup`, which the registered step claims by), the gap log, the `H3` store (`h3_sim::store::KIND`, save and hash), the branch (`sim_objects::steps::MovementSteps`, filled by `h3_sim::register` at startup) calling an empty step that answers `Unported`; an unmarked biped is byte-equal under every model (`biped/update.rs` tests). Open: a live host holding the `H3` store (as the `H1` store, slice 8 of Halo 1), the rules capability that calls `movement::rules_override`, the gap list in `check.run` | 0 | ~350 |
 | 6 | Ground mode | built: `h3_sim::ground` (the ground solve `0x820e7a38` on the flat-ground path with the acceleration limit, the normaliser, the slope scale, the adhesion push, the speed scale and the crouch step, each fused operation placed by the disassembly, [the note](notes/2026-12-06-h3-bipeds-ground-solve.md)) and `h3_sim::biped::step_with`; the seam widened to `MovementStep::step(kind, object, &mut dyn StepHost)` with `sim_objects::steps::{Motion, StepHost}` (the host's world store, the object's motion record and `bipd`; `BipedHost::step_*` default to none); formula tests in `ground_tests`. Not ported, each a named `Unported`: the steep-ground case (normal's vertical part at or below `0.001`, with `climb_inflection_angle`), moving ground (`0x820e83c0`), a ground biped with no contact (slice 8). Turning stays Halo 2's facing: `0x82383248` picks pivot animations and turns a biped with `turns_without_animating`. Open: a live host filling `Motion` (the control record, root motion, contacts) and holding the `H3` store | 1, 5 | ~700 |
-| 7 | Airborne, jump, landing, dead | `0x82385fa0`, the jump task, landing classes, `gravity_scale`, `airborne_reaction_time_scale`; formula tests | 6 | ~600 |
+| 7 | Airborne, jump, landing, dead | built: `h3_sim::air` (the airborne branch of `0x820e7a38`, the jump gate `0x82385110` and launch `0x82384e48`, the landing classes `0x82385230`, leaving the ground `0x82385420` with `airborne_reaction_time_scale`, `gravity_scale` `0x823463c0`, the dead counters and falling test `0x82388e48`, `0x82389ea0`), `biped::{enter_ground, enter_airborne}` and the airborne and landing branches of `step_with`; the seam's `Motion` gains `air_acceleration`, `unit_airborne`, `landing_speed`, `landing_forced`; the state gains `landing_kind`; formula tests in `air_tests`, [the note](notes/2026-12-06-h3-bipeds-air-and-dead.md). Not ported, each a named `Unported` or a stated gap: the dead mode's velocity (`biped::DEAD_VELOCITY`), an airborne tick with no gravity from the host (`air::NO_GRAVITY`), the airborne facing, the about-to-land ray. Open: a host filling `air_acceleration`, `gravity` (world gravity times the scale, `air::gravity`) and the landing speed from the move, and calling the mode changes (the jump gate, the leave test) from the ground tick | 6 | ~600 |
 | 8 | Collision | Halo 3's ground rule over a `sim-collision` move of the pills (choice B) | 7 | ~1200 |
 | 9 | Shields and damage | `h3_sim::damage::{apply, update}` and the two branches; formula tests; `probe.hit` run | 1, 4, 5 | ~700 |
 | 10 | Stun, impulse, lunge | `biped_stun`, `biped_accelerate`, the dash; formula tests | 7 | ~450 |

@@ -244,6 +244,7 @@ struct Host {
     store: H3Store,
     motion: Option<Motion>,
     written: Option<Motion>,
+    bipd: Option<Arc<Bipd>>,
 }
 
 impl StepHost for Host {
@@ -257,14 +258,14 @@ impl StepHost for Host {
         self.written = Some(*motion);
     }
     fn biped(&mut self, _: u32) -> Option<Arc<Bipd>> {
-        Some(bipd())
+        Some(self.bipd.clone().unwrap_or_else(bipd))
     }
 }
 
 fn host(motion: Option<Motion>) -> Host {
     let mut store = H3Store::new();
     store.create(7, TagFormat::Halo3);
-    Host { store, motion, written: None }
+    Host { store, motion, written: None, bipd: None }
 }
 
 #[test]
@@ -278,17 +279,64 @@ fn the_registered_step_runs_the_ground_mode_and_writes_the_motion_back() {
 }
 
 #[test]
-fn the_registered_step_stays_unported_for_other_modes_no_contact_and_no_host() {
+fn the_registered_step_stays_unported_for_the_dead_mode_no_gravity_no_contact_and_no_host() {
     let ground = Motion { ground_normal: Some(UP), ..Motion::default() };
-    for mode in [Mode::Airborne, Mode::Dead] {
-        let mut h = host(Some(ground));
-        h.store.objects.get_mut(&7).unwrap().mode = mode;
-        assert_eq!(Halo3Movement.step(Kind::Biped, 7, &mut h), Step::Unported(biped::NOT_GROUND));
-        assert!(h.written.is_none());
-    }
+    let mut h = host(Some(ground));
+    h.store.objects.get_mut(&7).unwrap().mode = Mode::Dead;
+    assert_eq!(Halo3Movement.step(Kind::Biped, 7, &mut h), Step::Unported(biped::DEAD_VELOCITY));
+    assert!(h.written.is_none());
+    let mut h = host(Some(ground));
+    h.store.objects.get_mut(&7).unwrap().mode = Mode::Airborne;
+    assert_eq!(Halo3Movement.step(Kind::Biped, 7, &mut h), Step::Unported(crate::air::NO_GRAVITY));
+    assert!(h.written.is_none());
     let mut h = host(Some(Motion::default()));
     assert_eq!(Halo3Movement.step(Kind::Biped, 7, &mut h), Step::Unported(biped::NO_CONTACT));
     let mut h = host(None);
     assert_eq!(Halo3Movement.step(Kind::Biped, 7, &mut h), Step::Unported(biped::NO_MOTION));
     assert_eq!(Halo3Movement.step(Kind::Biped, 7, &mut NoHost), Step::Unported(biped::NO_MOTION));
+}
+
+#[test]
+fn the_registered_step_runs_the_airborne_mode_and_lands_on_the_ground() {
+    let air = Motion { velocity: [2.0, 0.0, 1.0], air_acceleration: 4.8, gravity: Some(3.2087), ..Motion::default() };
+    let mut h = host(Some(air));
+    h.store.objects.get_mut(&7).unwrap().mode = Mode::Airborne;
+    h.store.objects.get_mut(&7).unwrap().grounded = false;
+    assert_eq!(Halo3Movement.step(Kind::Biped, 7, &mut h), Step::Ran);
+    near3(h.written.unwrap().velocity, [1.84, 0.0, 1.0 - 3.2087 / 30.0], 1e-5);
+    let o = h.store.get(7).unwrap();
+    assert_eq!((o.mode, o.grounded, o.airborne_ticks), (Mode::Airborne, false, 1));
+
+    // The move finds ground: the mode is the ground's, the landing cleared.
+    let mut h = host(Some(Motion { landing_speed: Some(2.5), ..air }));
+    {
+        let o = h.store.objects.get_mut(&7).unwrap();
+        o.mode = Mode::Airborne;
+        o.grounded = false;
+        o.landing_ticks = 4;
+    }
+    assert_eq!(Halo3Movement.step(Kind::Biped, 7, &mut h), Step::Ran);
+    let o = h.store.get(7).unwrap();
+    assert_eq!((o.mode, o.grounded, o.landing_ticks), (Mode::Ground, true, 0));
+}
+
+#[test]
+fn a_ground_tick_that_lands_sets_the_landing_class_and_length() {
+    // Soft 0.5, hard 4.5 and top 8.5 a second, 0.6 and 0.1 s: a landing at
+    // 2.5 is soft, half the range, trunc(30 * 0.6 * 0.5 + 0.5) = 9 ticks.
+    let mut b = Bipd::decode(&Zeros, 0).expect("a bipd of zeros decodes");
+    b.crouch_transition_velocity = 5.0;
+    b.downhill_velocity_scale = 1.0;
+    b.uphill_velocity_scale = 1.0;
+    b.maximum_soft_landing_time = 0.6;
+    b.maximum_hard_landing_time = 0.1;
+    b.minimum_soft_landing_velocity = 0.5;
+    b.minimum_hard_landing_velocity = 4.5;
+    b.maximum_hard_landing_velocity = 8.5;
+    let ground = Motion { ground_normal: Some(UP), landing_speed: Some(2.5), ..Motion::default() };
+    let mut h = host(Some(ground));
+    h.bipd = Some(Arc::new(b));
+    assert_eq!(Halo3Movement.step(Kind::Biped, 7, &mut h), Step::Ran);
+    let o = h.store.get(7).unwrap();
+    assert_eq!((o.landing_kind, o.landing_ticks), (crate::state::LandingKind::Soft, 9));
 }

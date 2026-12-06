@@ -9,7 +9,7 @@ where it differs, this page is right. `in` is the input record (`r31`),
 | Item | Reading |
 |---|---|
 | Flags (`in +0xc`) | bit 0 ground physics, 2 airborne, 3 crouching, 4 gravity, 5 lateral damping, 6 other frame, 11 braking |
-| Speed scale (`0x8236e12c`) | `fnmsubs(stun, penalty, 1) × full_speed`, for a `use_player_physics` biped; it lands in `in +0x20` and is applied once, in the solve (`k = in.+0x20 × s`), not in the animation velocity |
+| Speed scale (`0x8236e12c`) | `fnmsubs(stun, penalty, 1) × full_speed`, for a `use_player_physics` biped; it lands in `in +0x20` and is applied in the solve (`k = in.+0x20 × s`); the animation velocity `in +0x154..` already carries it once (`0x820e1aa0..0x820e1ac8`), so a speed other than 1 applies twice ([slice 7 note](2026-12-06-h3-bipeds-air-and-dead.md#findings-that-change-earlier-pages)) |
 | Direction on flat ground (`0x820e7dd4`, normal `z > 0.001`) | `bx = fmsubs(fwd.x, a.x, fwd.y·a.y)`, `by = fmadds(a.y, fwd.x, fwd.y·a.x)`, `bz = a.z − fmadds(n.y, by, bx·n.x) / n.z`, then the normaliser; the animation's forward and left turned by the forward vector's xy, not a projection of a world velocity |
 | Steep (`n.z ≤ 0.001`) | a path through `climb_inflection_angle` (`def +0x74`), not ported |
 | `\|a\|` (`0x820e7c48`) | `a.y²`, `fmadds` x, `fmadds` z |

@@ -200,7 +200,7 @@ The biped's shape is the `bipd`'s `pill_shapes` (standing and crouching),
 | `+0xa0`, `+0x110` | forward, up | |
 | `+0xac` | adhesion scale | `bipd.ground_adhesion_velocity_scale` when above 0 |
 | `+0x14c` | gravity | the build's float argument (**S**: world gravity) |
-| `+0x154..+0x15c` | animation velocity | root motion of the playing animations (`0x820e1ce8` → `0x820e1da0`) × 30, × speed scale |
+| `+0x154..+0x15c` | animation velocity | root motion of the playing animations (`0x820e1ce8` → `0x822faf30` → `0x820e1da0`) × the animation's playback rate × 30, × speed scale (the ×30 is `0x822faf30`; [slice 7 note](2026-12-06-h3-bipeds-air-and-dead.md#findings-that-change-earlier-pages)) |
 | `+0x160` | ground acceleration | `4.8` (`0x82000a1c`) |
 | `+0x164` | air acceleration | 0 at the build; its later writer not traced |
 
@@ -466,7 +466,7 @@ order.
 |---|---|---|
 | `0x82022160` | `0.866` | ground contact: minimum `normal · up` |
 | `0x82000a1c` | `4.8` | ground acceleration |
-| `0x8202af7c` | `30` | root motion per frame to per second |
+| `0x8202af7c` | `30` | root motion per frame to per second (read at `0x822faf30`, times the playback rate `+0x14`) |
 | `0x82026484` | `1.5` | dash start speed cap |
 | `0x82024264` | `5` | dash end distance |
 | `0x82022518` | `0.3` | dash grace counter, seconds |
