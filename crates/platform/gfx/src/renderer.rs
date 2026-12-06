@@ -273,7 +273,7 @@ impl RecordedDraw {
     /// Draws `count` indexed indirect slots of `buffer` from `offset`
     /// (`multi_draw_indexed_indirect`) in place of the index range: a
     /// compute pass writes their instance counts (the native world's GPU
-    /// cull, docs/rewrites/native-render/world/native-world.md, "Cull"). The slots' first index
+    /// cull, docs/engine/native-render/world/native-world.md, "Cull"). The slots' first index
     /// is into the bound index range, so a caller binds the whole index
     /// buffer. Only for an indexed draw.
     pub fn with_indirect(mut self, buffer: wgpu::Buffer, offset: u64, count: u32) -> Self {

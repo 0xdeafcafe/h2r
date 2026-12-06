@@ -1,12 +1,12 @@
 //! A Halo 3 material as the store and a built map hold it: group `rmsh`,
 //! a fixed root of our own that names its maps by key
-//! (docs/tools/h3/materials.md, "The stored material").
+//! (docs/games/h3/materials.md, "The stored material").
 //!
 //! The maps are not tags of the map: the native family reads their pixels
 //! from the level's texture pack (`content::texture_pack`), so a built map
 //! carries no Halo 3 bitmap.
 //!
-//! `h3convert::shader` writes it from a Halo 3 `rmsh`, `rmtr` or `rmhg` whose
+//! `h3_convert::shader` writes it from a Halo 3 `rmsh`, `rmtr` or `rmhg` whose
 //! option set a native family covers; `native_render::h3` draws it. A
 //! material key of this group is Halo 3's by its group alone
 //! ([`crate::material::Drawn::Halo3`]).
@@ -80,7 +80,7 @@ const MULTIPLY: usize = 0x334;
 /// The atmosphere a material draws under, as Halo 3's vertex stage takes
 /// it: `v_atmosphere_constant_0..5` (`c233`..`c238`) then
 /// `v_atmosphere_constant_extra` (`c15`), each four `f32`
-/// (docs/tools/h3/objects.md, "The sky's atmosphere"). `c234.w < 0` draws
+/// (docs/games/h3/objects.md, "The sky's atmosphere"). `c234.w < 0` draws
 /// none ([`ATMOSPHERE_OFF`]).
 pub type Atmosphere = [[f32; 4]; 7];
 
@@ -116,7 +116,7 @@ pub fn frame_key(key: u64, frame: u32) -> u64 {
 
 /// The object value a map's frame follows: the input of a Halo 3
 /// `frame_index` overlay, as Halo 2's object function of the same name
-/// gives it (docs/tools/h3/materials.md, "Map frames").
+/// gives it (docs/games/h3/materials.md, "Map frames").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u16)]
 pub enum FrameInput {
@@ -233,7 +233,7 @@ impl Default for Layer {
 /// the detail multiplier), added to the lit colour.
 /// `self_illum_times_diffuse` also times the albedo where the map's green
 /// is low, and mixes the colour toward the object's primary change colour
-/// (docs/tools/h3/materials.md, "Self-illumination").
+/// (docs/games/h3/materials.md, "Self-illumination").
 #[derive(Clone, Debug, PartialEq)]
 pub struct SelfIllum {
     /// `self_illumination=illum_detail`: the detail map is read.
@@ -279,7 +279,7 @@ impl Default for SelfIllum {
     }
 }
 
-/// What a self-illumination draws (docs/tools/h3/materials.md,
+/// What a self-illumination draws (docs/games/h3/materials.md,
 /// "Self-illumination options").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Glow {
@@ -385,7 +385,7 @@ impl Default for EdgeFade {
 
 /// A render method's blend mode: the index `postprocess.blend_mode`
 /// holds and default.xex's blend setter 0x82196118 switches on
-/// (docs/tools/h3/materials.md, "Blend modes"). The names are the
+/// (docs/games/h3/materials.md, "Blend modes"). The names are the
 /// `blend_mode` category's options, in their order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BlendMode(pub u8);

@@ -1,5 +1,5 @@
 # Cyberdyne's (The Pit's) level content for Halo 2's engine, read by
-# `h2 import halo3` (docs/tools/h3/scenario.md). Every value here is authored
+# `h2 import halo3` (docs/games/h3/scenario.md). Every value here is authored
 # for the level, not read from the Halo 3 map.
 
 # The retail Halo 2 multiplayer level whose first starting location, netgame

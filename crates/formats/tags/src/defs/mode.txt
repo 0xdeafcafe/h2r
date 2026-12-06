@@ -2,7 +2,7 @@
 # V = disc checks (`viewer --all`, docs/formats/map/map-format.md). Names whose only
 # support was another project's naming are left typed-only (`_<offset>`).
 # "Render-model geometry"), docs/formats/tags/structure-bsp.md (geometry block info, E) and the
-# Halo 1 converter crates/tools/h1-assets/src/models/mode.rs (docs/tools/h1/objects/models.md "Halo 2 output", V2).
+# Halo 1 converter crates/games/h1-assets/src/models/mode.rs (docs/games/h1/objects/models.md "Halo 2 output", V2).
 # No community tag definition was used.
 
 # The shared 0x24-byte geometry block info (docs/formats/tags/structure-bsp.md "Geometry block info"),
@@ -86,11 +86,11 @@ group mode 0x84 align 4
     0xa i16 import_node_index
     0xc f32[3] translation -- V: default translation relative to the parent (schema.rs:450; h1models mode.rs:277)
     0x18 f32[4] orientation -- V: default rotation quaternion relative to the parent (schema.rs:451; mode.rs:278)
-    0x28 f32 default_scale default=1 -- V2: 1.0 on every lockout node (docs/tools/h1/objects/notes/2026-12-05-models-animation-reference.md, "`mode`", Nodes row; mode.rs:282)
-    0x2c f32[3] inverse_forward -- V2: with +0x38/+0x44/+0x50 inverts the model-space default pose from +0xc/+0x18 on every lockout node (docs/tools/h1/objects/notes/2026-12-05-models-animation-reference.md, "`mode`", Nodes row; mode.rs:279-286)
+    0x28 f32 default_scale default=1 -- V2: 1.0 on every lockout node (docs/games/h1/objects/notes/2026-12-05-models-animation-reference.md, "`mode`", Nodes row; mode.rs:282)
+    0x2c f32[3] inverse_forward -- V2: with +0x38/+0x44/+0x50 inverts the model-space default pose from +0xc/+0x18 on every lockout node (docs/games/h1/objects/notes/2026-12-05-models-animation-reference.md, "`mode`", Nodes row; mode.rs:279-286)
     0x38 f32[3] inverse_left -- V2: second inverse basis vector (halo1/models.md:315)
     0x44 f32[3] inverse_up -- V2: third inverse basis vector (halo1/models.md:315)
-    0x50 f32[3] inverse_position -- V2: -R^T p of the model-space default pose (docs/tools/h1/objects/notes/2026-12-05-models-animation-reference.md, "`mode`", Nodes row; mode.rs:280,286)
+    0x50 f32[3] inverse_position -- V2: -R^T p of the model-space default pose (docs/games/h1/objects/notes/2026-12-05-models-animation-reference.md, "`mode`", Nodes row; mode.rs:280,286)
     0x5c unknown 0x4 seen=many -- not the distance from the parent: 1,614 retail nodes disagree (map-format.md:576-578)
   0x50 pad 0x8
   0x58 block marker_groups 0xc align 4 -- V2: every lockout marker sits in a named group here (halo1/models.md:316; mode.rs:157-180)

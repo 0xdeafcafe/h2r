@@ -6,9 +6,9 @@
 //! - Parts keep their source order, kind, material and every byte the
 //!   writer does not set; a part left with no face is dropped. Each part is
 //!   a triangle list (flag `0x8`) with one subpart, as
-//!   `h1convert::structure::raw_block` and `h1_assets::models::mode` write
+//!   `h1_convert::structure::raw_block` and `h1_assets::models::mode` write
 //!   them. A strip part of a sky's model is refused: the sky draw draws
-//!   every part as a strip (docs/tools/h1/assets/sky.md, "Strips").
+//!   every part as a strip (docs/games/h1/assets/sky.md, "Strips").
 //! - A source vertex keeps its stream bytes but for the attributes an edit
 //!   made dirty; a new vertex starts from the bytes of a source vertex at
 //!   the same mesh vertex (so streams the writer does not interpret, the
@@ -79,7 +79,7 @@ impl Grown {
 
     /// The structure section info words a grown section rewrites (offset
     /// in the 0x28-byte info, value), filled as
-    /// `h1convert::structure::Structure::write` fills them: vertices,
+    /// `h1_convert::structure::Structure::write` fills them: vertices,
     /// triangles, parts, shadow-casting (opaque) triangles and parts,
     /// opaque vertices, opaque-and-decal parts, shadow-casting rigid
     /// triangles and subparts (one per part).

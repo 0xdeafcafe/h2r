@@ -1,5 +1,5 @@
 //! A view's slot-9 layer 15 (the sorted list), made into its stages where
-//! the render thread plans the frame (docs/rewrites/frame-scene/frame-scene.md,
+//! the render thread plans the frame (docs/engine/frame-scene/frame-scene.md,
 //! "6.1 Object planning on the render thread").
 //!
 //! The frame step keys the structure's transparent parts and the objects'
@@ -71,7 +71,7 @@ impl TransparentsPlan {
         let slot = SlotAt { slot: Slot::Transparents, view };
         let mut ops = Vec::new();
         // The BSP's Halo 3 water first: over the opaque world, under all
-        // the list sorts (docs/rewrites/native-render/water.md, "Drawing").
+        // the list sorts (docs/engine/native-render/water.md, "Drawing").
         if let Some(r) = objects.h3_ready.as_ref().filter(|r| r.h3_water.is_some()) {
             ops.push(FrameOp::Stage { slot, stage: Box::new(H3WaterStage { ready: Arc::clone(r) }) });
         }

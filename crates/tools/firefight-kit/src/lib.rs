@@ -9,7 +9,7 @@ use std::{fmt, io::Cursor, path::Path};
 
 use anyhow::{Context, Result, ensure};
 use content::{Manifest, MapId, Sha256, manifest::Layer};
-use h1campaign::ai::h2::layout;
+use h1_campaign::ai::h2::layout;
 use map::{
     CacheType, FourCC, Map, TagId,
     build::{Block, TagPayload, TagSet},
@@ -292,7 +292,7 @@ fn set_pair(set: &mut TagSet, map: &Map<Cursor<&[u8]>>, field: &Field, address: 
 /// tag's child blocks). False when they do not; the caller then writes the
 /// rows as a new block.
 fn starts_in_place(set: &mut TagSet, scenario: TagId, rows: &[Vec<u8>]) -> Result<bool> {
-    use h1campaign::scenario::{STARTING_LOCATION, STARTING_LOCATIONS};
+    use h1_campaign::scenario::{STARTING_LOCATION, STARTING_LOCATIONS};
     let TagPayload::Pinned { address, bytes } = &mut set
         .tag_mut(scenario)
         .context("missing pinned scenario")?
@@ -801,7 +801,7 @@ fn assemble(
     if starts_moved {
         add(
             scenario,
-            h1campaign::scenario::STARTING_LOCATIONS as usize,
+            h1_campaign::scenario::STARTING_LOCATIONS as usize,
             nav.starts.len() as u32,
             Block::new(nav.starts.concat()),
         )?;
@@ -830,7 +830,7 @@ fn assemble(
             if field.offset == layout::SQUADS.0 {
                 squads = field.count as usize;
             }
-        } else if field.offset == h1campaign::scenario::STARTING_LOCATIONS as usize {
+        } else if field.offset == h1_campaign::scenario::STARTING_LOCATIONS as usize {
             costs.starts += bytes;
         } else if [layout::CHARACTER_PALETTE.0, 0x98].contains(&field.offset) {
             costs.characters += bytes;

@@ -604,7 +604,7 @@ fn package_export_writes_only_the_manifest_lock_and_named_sources() {
 
 /// A `lightmap` item's recipe travels in a `.h2pkg`; a baked bundle or a
 /// transport cache in the folder refuses the export by name
-/// (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "Install").
+/// (docs/engine/native-render/lighting/gpu-lightmaps.md, "Install").
 #[test]
 fn an_archive_carries_the_lightmap_recipe_and_refuses_a_bundle() {
     let (t, mut a, mut api) = setup("pkg-h2pkg-lightmap");

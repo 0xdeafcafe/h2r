@@ -112,7 +112,7 @@ its tick `0x0015ae70`:
 **The matcher** `0x0015a090` takes the slots and the running engine's
 code, slot `+0x00` of the engine's vtable (King of the Hill 0, CTF 1,
 Slayer 2, Oddball 3, Juggernaut 7, Territories 8, Assault 9;
-[engine-vtables](../../rewrites/notes/2026-11-21-engine-vtables.md)), and
+[engine-vtables](../../engine/notes/2026-11-21-engine-vtables.md)), and
 returns the first slot that matches, or -1. A slot matches when it equals
 the code; when code and slot are each 1 or 9; when it is 12; or when it is
 13 or 14 and the code is neither 1 nor 9. With no engine object only a
@@ -154,12 +154,12 @@ palette fields above and the following labelled fields.
 |---|---|---|
 | `+0x8`, `+0x10` | Sky references and scenario type | `scenario_edit::scene::skies_in` and [UI formats](../../formats/tags/ui.md) |
 | `+0x48` | Object names, types and placement indices | `layout::OBJECT_NAMES` and §6 |
-| `+0xe8`, `+0xf0` | Light-fixture palette index, name index, position and light reference | `h1convert::convert::BASE_BLOCKS` |
+| `+0xe8`, `+0xf0` | Light-fixture palette index, name index, position and light reference | `h1_convert::convert::BASE_BLOCKS` |
 | `+0x108`, `+0x130`, `+0x230` | Trigger volume name, parent object, directions, origin and extents. BSP-switch trigger volume, source and destination. Kill trigger volume | below, "Trigger volumes, kill triggers and BSP switches" |
-| `+0x110` | Recording name, versions, ticks and stream | `h1campaign::cutscenes::recordings_block` |
+| `+0x110` | Recording name, versions, ticks and stream | `h1_campaign::cutscenes::recordings_block` |
 | `+0x1b0`–`+0x1c8`, `+0x238` | Script strings, definitions, globals, references and syntax nodes | [HaloScript layouts](../../formats/hs/haloscript.md) |
-| `+0x208`, `+0x210` | HUD message reference, BSP region descriptor and paired BSP and lightmap references | `h1campaign::scenario::FRESH_NULL_REFS` and [map formats](../../formats/map/map-format.md#bsp-and-lightmap-metadata) |
-| `+0x250`, `+0x258`, `+0x378` | Background sound and sound environment palettes, decorator references | `h1convert::ambience` and `h1convert::convert::BASE_BLOCKS` |
+| `+0x208`, `+0x210` | HUD message reference, BSP region descriptor and paired BSP and lightmap references | `h1_campaign::scenario::FRESH_NULL_REFS` and [map formats](../../formats/map/map-format.md#bsp-and-lightmap-metadata) |
+| `+0x250`, `+0x258`, `+0x378` | Background sound and sound environment palettes, decorator references | `h1_convert::ambience` and `h1_convert::convert::BASE_BLOCKS` |
 
 ### Trigger volumes, kill triggers and BSP switches
 
@@ -172,13 +172,13 @@ hold.
 
 | Block | Stride | Field | Meaning | Evidence |
 |---|---|---|---|---|
-| `+0x108` trigger volumes | `0x44` | `+0x0` | name, a string ID | S: `h1campaign::scenario` writes the names the converted scripts look up |
+| `+0x108` trigger volumes | `0x44` | `+0x0` | name, a string ID | S: `h1_campaign::scenario` writes the names the converted scripts look up |
 | | | `+0x4` | parent object name index, i16, -1 for none | S: the game-side volume view (`agent::debug_views::debug_static`) draws a volume as world space only with -1 here |
-| | | `+0xc`, `+0x18` | forward and up | S: `h1convert::convert` and `h1campaign::scenario` write Halo 1's frame there |
+| | | `+0xc`, `+0x18` | forward and up | S: `h1_convert::convert` and `h1_campaign::scenario` write Halo 1's frame there |
 | | | `+0x24` | origin, a corner of the box | S: as above; `debug_static::box_edges` |
 | | | `+0x30` | full lengths along forward, left (up × forward) and up | S: as above |
-| `+0x230` kill triggers | `0x2` | `+0x0` | trigger volume index, i16 | S: `h1campaign::scenario` (indices of the level's own volumes); `debug_static` |
-| `+0x130` BSP switches | `0xe` | `+0x0`, `+0x2`, `+0x4` | trigger volume, source BSP, destination BSP, i16 each | S: `cli::live_geometry::bsp_switches`, `h1campaign::scenario` |
+| `+0x230` kill triggers | `0x2` | `+0x0` | trigger volume index, i16 | S: `h1_campaign::scenario` (indices of the level's own volumes); `debug_static` |
+| `+0x130` BSP switches | `0xe` | `+0x0`, `+0x2`, `+0x4` | trigger volume, source BSP, destination BSP, i16 each | S: `cli::live_geometry::bsp_switches`, `h1_campaign::scenario` |
 
 The engine's own readers of these blocks have not been disassembled, so
 every row is S. A volume with a parent object keeps its frame relative to
@@ -500,7 +500,7 @@ one bitmask without checking the index, so more entries would spill into
 the next type's bits. Netgame equipment allows `map::limits::Limits::ENGINE`
 (255): retail's runtime array is cleared for 100 entries (`0x0015acf4`)
 and its loops do not check, and this engine sizes the array by the limit
-([netgame-equipment.md](../../rewrites/engine/netgame-equipment.md)). No
+([netgame-equipment.md](../../engine/engine/netgame-equipment.md)). No
 limit was found for starting locations, netgame flags or starting
 equipment.
 

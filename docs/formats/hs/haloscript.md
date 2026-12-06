@@ -305,7 +305,7 @@ Before decoding any record, the table reader checks every count and span:
 65,535 syntax slots, 32,767 scripts/globals each, and 65,536 references.
 Retail's node pool covers 36,864 slots (`hs::RETAIL_NODES`); the larger
 limit is what the runtime provides for converted Halo 1 scenarios
-(docs/tools/h1/campaign/scripts.md, Syntax storage). The reference/string/output
+(docs/games/h1/campaign/scripts.md, Syntax storage). The reference/string/output
 limits are host resource policies, not recovered engine capacities. Output appends check remaining capacity before writing,
 including escaped atoms, definition headers and delimiters. The maximum source
 size is 64 MiB; callers can request a smaller budget. Node expansion has a

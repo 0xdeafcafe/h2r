@@ -9,8 +9,8 @@ license.workspace = true
 timeline = { path = "../../runtime/timeline" }
 runtime.workspace = true
 hooks = { path = "../../hooking/hooks", default-features = false }
-engine = { path = "../../rewrites/engine" }
-sim-objects = { path = "../../rewrites/sim-objects" }
+engine = { path = "../../engine/engine" }
+sim-objects = { path = "../../engine/sim-objects" }
 sim-havok.workspace = true
 # Guest structure offsets and global addresses (src/layout.rs aliases them).
 guest-layout = { path = "../../hooking/guest-layout" }

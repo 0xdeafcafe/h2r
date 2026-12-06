@@ -5,7 +5,7 @@ Status: Built. Part of the [agent API](agent-api.md), which holds the wire, the 
 ## `anim`: the animation graph walk
 
 The animation graph's node walk `1dd1c0` is answered by the Rust body
-([skeleton-walk.md](../../rewrites/engine/skeleton-walk.md#the-graph-walk-1dd1c0)).
+([skeleton-walk.md](../../engine/engine/skeleton-walk.md#the-graph-walk-1dd1c0)).
 The game method reads process counters at a tick boundary. Code:
 `crates/extensions/agent/src/anim.rs`, wire types in
 `crates/extensions/agent-proto/src/anim.rs`.
@@ -31,7 +31,7 @@ answered without the guest. The first difference for each function is
 retained in `first`, with the starting selector (`pc`), differing field
 (`what`), and both values (`plan` and `guest`). An entry with `first` set
 to `null` has no recorded difference. Compare counts before and after
-the scenario to establish coverage. See [animation-manager.md](../../rewrites/sim-anim/animation-manager.md).
+the scenario to establish coverage. See [animation-manager.md](../../engine/sim-anim/animation-manager.md).
 
 ```sh
 h2 agent anim.manager
@@ -41,7 +41,7 @@ h2 agent anim.manager
 
 `sim.arms` reads every native-sim shadow and authority arm in one call:
 the instrument that decides whether a sim phase may be on by default
-([sim-rewrite.md](../../rewrites/sim-rewrite.md#3-determinism-and-exactness)).
+([sim-rewrite.md](../../engine/sim-rewrite.md#3-determinism-and-exactness)).
 It is a game method answered at a tick boundary from process counters, so
 it needs no guest memory. Code: `crates/extensions/agent/src/sim_arms.rs`,
 wire types in `crates/extensions/agent-proto/src/sim_arms.rs`.
@@ -86,7 +86,7 @@ with no switch (its `switch` is empty): its
 arms are `sim_effects_parts::status`'s part arms, and `effects.parts` counts
 the parts returned from Rust as `answered` and the parts the guest's arm
 ran unchecked as `declined`
-([effects-parts.md](../../rewrites/sim-effects/effects-parts.md)). A subsystem with its
+([effects-parts.md](../../engine/sim-effects/effects-parts.md)). A subsystem with its
 switch off reads zeros, so `clean` is false.
 
 ```sh
@@ -152,7 +152,7 @@ reads `+0xec` as the colour scale (`light_constants`, frame block
 (`light_gather::volume::pose`). The visible-light test `0x000c3140`
 needs `bounds_radius` and `visible_weight` above its epsilon. The
 two copies agree at a tick boundary; a light in one and not the other is
-a seam that lost a write ([object-update.md](../../rewrites/sim-objects/object-update.md),
+a seam that lost a write ([object-update.md](../../engine/sim-objects/object-update.md),
 "Slice 5 bodies").
 
 ```sh
@@ -165,7 +165,7 @@ The collision world counts native answers, declined queries and
 floating-point environments. No entry runs the lifted function, so
 nothing is compared at a return. The
 game exposes these counters at a tick boundary. See the
-[entry addresses and admission rules](../../rewrites/sim-collision/collision-queries.md).
+[entry addresses and admission rules](../../engine/sim-collision/collision-queries.md).
 
 | Method | Access | Params and result |
 |---|---|---|
@@ -214,7 +214,7 @@ first differing byte offset in the result record, with expected and guest values
 40-byte context, counting each outer walk once across its recursive calls.
 
 `vector` and `context` also carry the crossing-exit gate
-([collision-queries.md, "Crossing exits"](../../rewrites/sim-collision/collision-queries.md#crossing-exits)):
+([collision-queries.md, "Crossing exits"](../../engine/sim-collision/collision-queries.md#crossing-exits)):
 
 | Field | Meaning |
 |---|---|

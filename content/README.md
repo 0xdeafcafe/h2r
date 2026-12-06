@@ -25,7 +25,7 @@ weapon, the 20 of the measured table; docs/extensions/game/vr-head-look.md,
 `content/vr` at each map load, as the stock grips.
 
 `lighting` holds the lightmap recipe every map's BSPs bake by (a
-`lightmap` item for `all` maps; docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+`lightmap` item for `all` maps; docs/engine/native-render/lighting/gpu-lightmaps.md,
 "Install"). It changes no map: `h2 lighting lightmaps` and the game's
 loader read it loose from `content/lighting`, and the packages under the
 data root are laid over it. The bundles it bakes stay on the machine that baked them.

@@ -149,6 +149,6 @@ on it:
 - [superbounce.md](../../live/superbounce/superbounce.md): the touchdown and bounce rules, the scanner and the medals
 - [hud-kit.md](../../tools/hud-kit/hud-kit.md): the HUD model, the message and navpoint channels
 - [bots.md](../../live/bots/bots.md): phantoms, the planner and the route runner
-- [havok-runtime.md](../../rewrites/sim-havok/havok-runtime.md), [sim-rewrite-havok.md](../../rewrites/sim-havok/sim-rewrite-havok.md): what of Havok is readable and why it is not written
+- [havok-runtime.md](../../engine/sim-havok/havok-runtime.md), [sim-rewrite-havok.md](../../engine/sim-havok/sim-rewrite-havok.md): what of Havok is readable and why it is not written
 - [film-format.md](../../live/film/film-format.md), [theater.md](../../live/theater-state/theater.md): tagged records and what a film replays
 - [dedicated-host.md](../../live/live-server/dedicated-host/dedicated-host.md), [lab.md](../../apps/cli/lab.md): the host tunnel, and the bench the gates run on

@@ -300,7 +300,7 @@ impl ShipKind {
     }
 }
 
-/// The engine's own team numbers (docs/tools/h1/ai/ai.md, **S**).
+/// The engine's own team numbers (docs/games/h1/ai/ai.md, **S**).
 pub mod teams {
     /// Enemy humans (allied humans take the player team they serve).
     pub const HUMAN: u8 = 2;

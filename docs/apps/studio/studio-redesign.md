@@ -42,8 +42,8 @@ before its slice starts.
 | Animation graphs read and sampled, every retail codec, and a graph's clips posed on the model that uses it (M1) | built | `crates/formats/tags/src/anim.rs`, `anim_sample.rs` ([animation.md](../../formats/tags/animation.md)); the pose view `crates/apps/studio/src/{app,ui,api}/anim.rs` |
 | Animation key editing, curve handles, gizmo keying, and in-memory clip checks (AN3) | built | `crates/tools/anim-edit`, Studio `app/anim/document.rs`, `ui/anim.rs`, `ui/anim/edit.rs` and `api/anim/edit.rs` |
 | Animation package source and graph writeback (AN4) | built | `crates/tools/anim-edit/src/source.rs`, `crates/tools/workspace/src/animation.rs`, Studio `app/anim/save.rs` and `api/anim/save.rs` |
-| A `jmad` stream encoder (static stream and the 8-byte quantised codec), which the Halo 1 converter calls | built (AN2) | `crates/formats/tags/src/anim_write.rs`; the converter's graph assembly stays in `crates/tools/h1-assets/src/models/jmad.rs` |
-| An Xbox ADPCM encoder; a `snd!` writer with the gestalt merge | built, the second inside the converter | `crates/platform/audio/src/adpcm.rs` (`encode`), `crates/tools/h1-assets/src/sounds/merge.rs` |
+| A `jmad` stream encoder (static stream and the 8-byte quantised codec), which the Halo 1 converter calls | built (AN2) | `crates/formats/tags/src/anim_write.rs`; the converter's graph assembly stays in `crates/games/h1-assets/src/models/jmad.rs` |
+| An Xbox ADPCM encoder; a `snd!` writer with the gestalt merge | built, the second inside the converter | `crates/platform/audio/src/adpcm.rs` (`encode`), `crates/games/h1-assets/src/sounds/merge.rs` |
 | Packages: `content::package::{Manifest, Lock, PackageId, Set}`, validation, `requires`, `after`, `set.toml`, `core` and `ui` always on, the load order, the content set | built | `crates/formats/content/src/package/` |
 | The package build: the builder registry (`tag`, `edits`, `bitmap`, `bitmap-images`, `model`, `animation`, `sound`, `data`, `hud`, `screens`, `screen-edits`, `skin`, `rules`, `variant`, `playlist`, `map-variant`), `build` of ordered packages on a `TagSet`, `build_map` on a map file, conflicts, the cache key, `Layered`, `h2 package check\|build` | built (PK2) | `crates/tools/workspace`, `crates/apps/h2-tools/src/package_cmd.rs` |
 | Mod patches: a `set` line's `from`, `replaces`, the `tag-delta` item, the conflict table (`build_map_settled`), the asset hashes a `was` names (`workspace::assets`), a file that is the store's refused (`h2 package check --store`) | built ([asset-store.md](../../tools/workspace/asset-store.md), AS6); Studio's side (fork, revert, diff, **Changed by**, conflict rows in Problems) is AS7, built | `crates/tools/workspace/src/{assets,build,delta,edit,load,onto}.rs` |
@@ -59,7 +59,7 @@ the calls before it):
 | Halo 1 maps and campaign | the recipe, `content/halo1/convert/` (the bytes are the user's disc) | the `halo1` package's `convert` item, run before boot by `package_prepare::before_boot` (PK10, "Conversions"), writes converted levels to the tag store and campaign metadata to `<data>/campaigns/halo1/`; `game_core::campaigns::installed` and `game_core::new_maps` list them |
 | Pogo Stick | `content/pogo/` (the `pogo` package) | `workspace::PackageRewrite` (PK4; `content_kit::served` reads the weapons it left) |
 | Menu screens, retail screen edits | `content/ui/` (the `ui` package) | `workspace::PackageRewrite` (PK5) |
-| HUD kit HUDs | `hud` items (`content/{superbounce,forge,modes}/huds/`); their states in Rust (`crates/rewrites/hud-kit-core/src/views/`) | `hud_kit::install` in `game/src/registration.rs`, compiled against the loaded map |
+| HUD kit HUDs | `hud` items (`content/{superbounce,forge,modes}/huds/`); their states in Rust (`crates/engine/hud-kit-core/src/views/`) | `hud_kit::install` in `game/src/registration.rs`, compiled against the loaded map |
 | Firefight | the ground generator in Rust (`crates/tools/firefight-kit`); the wave sets are `rules` items of `modes` (`content/modes/firefight/*.firefight.json`, PK12) | `firefight_kit::ground::build` writes a map package per base map when asked (`h2 firefight kit`, `boot/src/test_maps_recipes.rs`, `crates/live/host-data/src/bundle/kits.rs`); the sets are read by `firefight::builtin` and `workspace::wave_sets` |
 | Forge | `.h2forge` documents | `forge_build::build` materialises a format 2 map package ([forge-design.md](../../extensions/forge/forge-design.md)) |
 | Map Pack maps and rotations | none (the user's disc) | `h2 import-mappack` and the automatic install ([map-pack.md](../../formats/content/map-pack.md)); rotations in `crates/live/live-proto/src/hopper/defaults.rs` |
@@ -624,10 +624,10 @@ maps = "multiplayer"
 | `skin` | a skin YAML (`name`, `from`, `arrows`; [adding-ui.md](../../extensions/game/adding-ui.md)) | a `skin` tag, listed in the `wigl`'s skins | client |
 | `settings` | one page file, `settings/<page>.yaml` | a `sily` per setting and a `goof` page ([adding-ui.md](../../extensions/game/adding-ui.md)) | client |
 | `hud` | HUD kit YAML (a `hud_kit_core::model::Hud` as data) | HUD kit records | client |
-| `primitives` | one UI primitive YAML ([ui-primitives.md](../../rewrites/ui-prim/ui-primitives.md)); no `tag` | no tag: the game draws the doc on the overlay (built: checked by YAML path, `workspace::primitives`) | client |
+| `primitives` | one UI primitive YAML ([ui-primitives.md](../../engine/ui-prim/ui-primitives.md)); no `tag` | no tag: the game draws the doc on the overlay (built: checked by YAML path, `workspace::primitives`) | client |
 | `vr-grip` | one weapon's VR pose YAML (`content/vr/grips/*.grip.yaml`), checked by `workspace::vr_grip` | opens in **VR poses** offline. The editor saves the trigger and support palms, shoulder contact, supported aim settling time, barrel and arm settings to a local package. **Preview contact in game** sends the right-hand contact to the equipped weapon in a paired Edit session. The game's stock grip loader reads the checkout's `content/vr` package ([vr-head-look.md](../../extensions/game/vr-head-look.md#editing-the-grip-live)) | client |
-| `sky-clouds` | one map's volumetric cloud layer YAML (`content/sky/*.clouds.yaml`, `frame_types::sky_clouds::SkyClouds`), checked by `workspace::sky_clouds`; `maps` names the levels it covers | no tag: the game puts the item of the map it loads in force ([clouds.md](../../rewrites/native-render/post/clouds.md), "The content item"); lists under **Sky** | client |
-| `lightmap` | one lightmap recipe YAML (`lightmaps/<name>.lightmap.yaml`, `content::lightmap_recipe::RecipeDoc`: density, shade density, sun radius, sky gain, fill, calibrate, tier), checked by `workspace::lightmap`; `maps` names the levels it covers, and every item that takes a map is laid over the defaults in load order ([gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md), "Install") | no tag: the bake and the game's loader read it; the bundles it bakes never travel; lists under **Lighting** | client |
+| `sky-clouds` | one map's volumetric cloud layer YAML (`content/sky/*.clouds.yaml`, `frame_types::sky_clouds::SkyClouds`), checked by `workspace::sky_clouds`; `maps` names the levels it covers | no tag: the game puts the item of the map it loads in force ([clouds.md](../../engine/native-render/post/clouds.md), "The content item"); lists under **Sky** | client |
+| `lightmap` | one lightmap recipe YAML (`lightmaps/<name>.lightmap.yaml`, `content::lightmap_recipe::RecipeDoc`: density, shade density, sun radius, sky gain, fill, calibrate, tier), checked by `workspace::lightmap`; `maps` names the levels it covers, and every item that takes a map is laid over the defaults in load order ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md), "Install") | no tag: the bake and the game's loader read it; the bundles it bakes never travel; lists under **Lighting** | client |
 | `sandbox` | one game's sandbox table YAML (`content/*/sandboxes/<id>.sandbox.yaml`, `workspace::sandbox`): roles to full tag paths, casts, aliases ([asset-store.md](../../tools/h1/asset-store.md), "The sandbox table") | no tag: the level build reads the set's tables | sim |
 | `strings` | YAML by name and language | `unic` rows | client |
 | `rules` | `.rules`; `inputs` are joined after the source (CTF and Assault are a header then the shared body) | a compiled script in the rules registry (built: checked at build, read by `workspace::script_registry`; a `rules` item of `core` is a retail type's game) | sim |
@@ -1033,7 +1033,7 @@ makes in Forge is shared as a Forge document, as today.
 A `convert` item holds the recipe only: the converter and its settings
 (`halo1` takes none: one unit, the store import). The Halo 1 or Map Pack bytes come from the user's disc at prepare
 time and the outputs stay under the data root. The converters stay Rust
-(`crates/tools/h1convert`, `crates/apps/cmd-h1/src/h1_import_package.rs`,
+(`crates/games/h1-convert`, `crates/apps/cmd-h1/src/h1_import_package.rs`,
 `mappack_cmd.rs`); the package is what names and orders them, and what
 other packages build on: an `edits` item whose `maps` names a converted
 map is the overlay [modeling.md](../../tools/mesh-edit/modeling.md), "Converted Halo 1 maps"
@@ -1197,8 +1197,8 @@ Animation window and the `anim.list`/`anim.pose`/`anim.read` API over it are
 `crates/apps/studio/src/{app,ui,api}/anim.rs`). The frame a decoded
 rotation is in relative to the render model's skeleton was an open item
 of [animation.md](../../formats/tags/animation.md); M1 settled it against the
-engine's composition rule ([anim-sampling.md](../../rewrites/sim-anim/anim-sampling.md)),
-which the Halo 1 converter already writes to ([models.md](../../tools/h1/objects/models.md)):
+engine's composition rule ([anim-sampling.md](../../engine/sim-anim/anim-sampling.md)),
+which the Halo 1 converter already writes to ([models.md](../../games/h1/objects/models.md)):
 the sampled channels merge with the render model node's defaults and
 compose up its tree (animation.md, "Composing a pose"), an overlay
 applying with the engine's scaled-add rule.
@@ -1421,7 +1421,7 @@ take a start, a loop and an end file. The codec stream form (WMA) is
 decoded for audition only; nothing encodes it. That every sound class,
 dialogue included, plays from ADPCM is **S**: the converted Halo 1
 campaign's dialogue is the evidence to check
-([sounds.md](../../tools/h1/assets/sounds.md)).
+([sounds.md](../../games/h1/assets/sounds.md)).
 
 **The announcer and cloned voices.** `voice.say` makes a line and
 `voice.commit` puts it in the edit target as a `sound` item, in place of
@@ -1694,8 +1694,8 @@ need only SH1 to open as documents.
 
 - Every "today" row is read from the file it names (**Code**).
 - The converter's `jmad` writer emits codecs 1 and 3 and the retail
-  decoder reads its output (**Test**, `crates/tools/h1-assets/src/models/tests.rs`;
-  [models.md](../../tools/h1/objects/models.md)).
+  decoder reads its output (**Test**, `crates/games/h1-assets/src/models/tests.rs`;
+  [models.md](../../games/h1/objects/models.md)).
 - Converted Halo 1 maps and Firefight's per-map builds are already map packages the
   game loads by id (**Code**, `crates/apps/cmd-h1/src/h1_store_import.rs`,
   `crates/tools/firefight-kit/src/lib.rs`).
@@ -1735,4 +1735,4 @@ need only SH1 to open as documents.
 - [editor.md](editor.md), [agent-api.md](agent-api/agent-api.md): the window and the API as built
 - [game-types-without-carriers.md](../../formats/rules/game-types-without-carriers.md): game types as scripts with a `type`, and their slices
 - [maps.md](../../formats/content/maps.md): map packages, `MapId`, Live's store and credit
-- [animation.md](../../formats/tags/animation.md), [sounds.md](../../tools/h1/assets/sounds.md): the formats the two new editors write
+- [animation.md](../../formats/tags/animation.md), [sounds.md](../../games/h1/assets/sounds.md): the formats the two new editors write

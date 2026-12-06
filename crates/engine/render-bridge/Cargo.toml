@@ -1,0 +1,55 @@
+[package]
+name = "render-bridge"
+description = "The guest side of the native renderer: the frame step, its stage hooks, the guest D3D entries and the frame wait (docs/engine/frame-scene/frame-scene.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[package.metadata.h2]
+status = "in progress"
+doc = ["rewrites/native-render/native-renderer.md", "rewrites/frame-scene/frame-scene.md"]
+
+[features]
+default = ["native-render"]
+native-render = ["dep:native-render", "dep:frame-scene", "dep:scene-extract", "dep:sim-bridge", "dep:ui-prim"]
+
+[dependencies]
+background = { path = "../../runtime/background" }
+hooks = { path = "../../hooking/hooks" }
+# The one widescreen rule (docs/engine/native-render/post/high-resolution.md).
+canvas-fit = { path = "../../platform/canvas-fit" }
+runtime.workspace = true
+tags.workspace = true
+engine = { path = "../../engine/engine", features = ["runtime-glue"] }
+guest-layout = { path = "../../hooking/guest-layout" }
+timeline = { path = "../../runtime/timeline" }
+# Structured logging (docs/runtime/logging/logging.md).
+logging.workspace = true
+# The world skip and camera read (pure: no GPU, no map reader).
+native-render = { path = "../../engine/native-render", default-features = false, optional = true }
+# The frame step's scene (docs/engine/frame-scene/frame-scene.md).
+frame-scene = { path = "../../engine/frame-scene", optional = true }
+scene-extract = { path = "../../engine/scene-extract", optional = true }
+# The UI primitives the package screens draw through (docs/engine/ui-prim/ui-primitives.md).
+ui-prim = { path = "../../engine/ui-prim", optional = true }
+# The targets' roles.
+frame-types = { path = "../../platform/frame-types" }
+# The sim's visual effect parts, put in each scene (docs/engine/sim-effects/effects-parts.md).
+sim-effects.workspace = true
+# The object and player tables scene extraction reads one way (docs/engine/sim-world/sim-world-design.md).
+sim-bridge = { path = "../../engine/sim-bridge", optional = true }
+sim-objects.workspace = true
+sim-players.workspace = true
+# The speaking-unit overlay samples with the animation kernel (setup/overlay.rs).
+sim-anim.workspace = true
+sim-core.workspace = true
+
+[dev-dependencies]
+ir.workspace = true
+lifted = { path = "../../runtime/lifted" }
+map.workspace = true
+xiso.workspace = true
+runtime-test-probe = { path = "../../runtime/runtime/test-probe" }
+
+[lints]
+workspace = true

@@ -33,7 +33,7 @@ pub const IN_PLACE: [&[u8; 4]; 1] = [b"phmo"];
 /// payload (all 806 of Zanzibar's, all 1,126 of Old Mombasa's). Shared by
 /// content, the equal sequence block of Halo 1's single-image bitmaps
 /// (one sequence over image 0) would sit in the first one's bytes and no
-/// other would decode (docs/tools/h1/asset-store.md, "Build on load").
+/// other would decode (docs/games/h1/asset-store.md, "Build on load").
 pub const OWN_BLOCKS: [&[u8; 4]; 1] = [b"bitm"];
 
 /// Alignment of a low-detail picture in a region, as in every retail

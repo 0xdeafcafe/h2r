@@ -1,4 +1,4 @@
-//! The layer-3 arm (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+//! The layer-3 arm (docs/engine/native-render/lighting/gpu-lightmaps.md,
 //! "What layer 3 draws"): `PixelOptions::lightmap_arm` puts the bundle's
 //! light where the lightmap stage's plain fetch was. On an invented wall
 //! with a bump map, half of it under an occluder: the draw is the layers'
@@ -8,12 +8,16 @@
 //! pass (the bump dotted with the lighting vector in `v1`, scaling the
 //! lightmap), `psh::bump_dot` finds the dot, the arm draws `light(n)` at
 //! the bump normal as `content::lightmap_bundle::irradiance` predicts, and
-//! the block at 0 draws retail's dot times the page.
+//! the block at 0 draws retail's dot times the page. With a `shade` layer
+//! (lighting-tiers.md, "The arm") the sun's shade is the smoothstep of the
+//! layer's distance and width over the page's crop, as
+//! `Bundle::drawn_shade` computes it; a page with none draws `sun.w`.
 
 mod common;
 
 use content::lightmap_bundle::{
-    HALO2_VECTOR_SCALE, Sample, rgb9e5_pack, rgb9e5_unpack, snorm8_pack, snorm8_unpack,
+    Bundle, HALO2_VECTOR_SCALE, Level, Manifest, Page, Sample, Shade, Sun, rgb9e5_pack, rgb9e5_unpack, snorm8_pack,
+    snorm8_unpack,
 };
 use shaders::psh::bits::*;
 use shaders::psh::{
@@ -96,6 +100,19 @@ fn the_blocks_bytes_are_the_wgsl_layout() {
     assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, false).p[2], 0.0, "linear unless asked");
     assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, false).with_gamma(true).p[2], 1.0);
     assert_eq!(LightmapArmBlock::retail().to_bytes(), vec![0; LightmapArmBlock::SIZE]);
+    // No shade layer: the arm draws sun.w (h.w 0), whole page, edge 1.
+    let none = LightmapArmBlock::bundle([0.5; 3], 4.0, false);
+    assert_eq!((none.c, none.h), ([1.0, 1.0, 0.0, 0.0], [1.0, 1.0, 1.0, 0.0]));
+    // A page of 8 by 4 texels whose layer covers the crop [2, 1, 4, 2] at
+    // density 2: scale and offset take page coordinates into the crop.
+    let shaded = none.with_shade([8, 4], [2, 1, 4, 2], [8, 4]).with_edge(0.5);
+    assert_eq!(shaded.c, [2.0, 2.0, -0.5, -0.5]);
+    assert_eq!(shaded.h, [8.0, 4.0, 0.5, 1.0]);
+    let b = shaded.to_bytes();
+    assert_eq!(b.len(), 80);
+    let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
+    assert_eq!([f(12), f(13), f(14), f(15), f(16), f(17), f(18), f(19)], [2.0, 2.0, -0.5, -0.5, 8.0, 4.0, 0.5, 1.0]);
+    assert_eq!(psh::SHADE_SPREAD, content::lightmap_bundle::SHADE_SPREAD);
     // The bake's sun, which Dynamic turns the live sun through.
     let b = LightmapArmBlock::bundle([0.5; 3], 4.0, true).with_baked_sun(Some([0.0, 0.6, 0.8])).to_bytes();
     let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
@@ -140,6 +157,10 @@ struct Wall {
     vectors: [Vec<[i8; 4]>; 3],
     sun: Vec<[i8; 4]>,
     k: [f32; 3],
+    /// The first sun's `shade` layer, `shade_size` texels in a row: one
+    /// black texel where the page has none.
+    shade: Vec<[u8; 2]>,
+    shade_size: [u32; 2],
 }
 
 const TEXELS: usize = 4;
@@ -158,6 +179,8 @@ fn wall() -> Wall {
         vectors: [Vec::new(), Vec::new(), Vec::new()],
         sun: Vec::new(),
         k: [0.35, 0.3, 0.25],
+        shade: vec![[0, 0]],
+        shade_size: [1, 1],
     };
     for x in 0..TEXELS {
         let n = [rng.f(-0.4, 0.4), rng.f(-0.4, 0.4), 1.0];
@@ -186,9 +209,15 @@ impl Wall {
     /// The layers' sum at texel `x`: the ambient with its vectors on the
     /// bump normal, plus the sun's facing under its baked `V`.
     fn sum(&self, x: usize) -> [f32; 3] {
+        self.sum_with(x, snorm8_unpack(self.sun[x][3]))
+    }
+
+    /// [`Self::sum`] with the sun's shade `shade` in place of the baked `V`.
+    fn sum_with(&self, x: usize, shade: f32) -> [f32; 3] {
         let n = self.normal(x);
         let a = rgb9e5_unpack(self.ambient[x]);
-        let sun = self.sun[x].map(snorm8_unpack);
+        let mut sun = self.sun[x].map(snorm8_unpack);
+        sun[3] = shade;
         let facing = (sun[0] * n[0] + sun[1] * n[1] + sun[2] * n[2]).max(0.0);
         let d = [n[0], n[1], n[2] - 1.0];
         let got = std::array::from_fn(|c| {
@@ -234,12 +263,17 @@ fn sun_block(live: bool) -> Vec<u8> {
 }
 
 fn texture(gpu: &common::Gpu, format: wgpu::TextureFormat, layers: u32, bytes: &[u8]) -> wgpu::TextureView {
+    texture_sized(gpu, format, TEXELS as u32, layers, bytes)
+}
+
+/// [`texture`] `width` texels wide.
+fn texture_sized(gpu: &common::Gpu, format: wgpu::TextureFormat, width: u32, layers: u32, bytes: &[u8]) -> wgpu::TextureView {
     use wgpu::util::DeviceExt;
     let t = gpu.device.create_texture_with_data(
         &gpu.queue,
         &wgpu::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d { width: TEXELS as u32, height: 1, depth_or_array_layers: layers },
+            size: wgpu::Extent3d { width, height: 1, depth_or_array_layers: layers },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -294,6 +328,7 @@ fn draw_pass(
     let green = texture(gpu, F::Rgba8Snorm, 1, &snorm(&w.vectors[1]));
     let blue = texture(gpu, F::Rgba8Snorm, 1, &snorm(&w.vectors[2]));
     let sun = texture(gpu, F::Rgba8Snorm, 1, &snorm(&w.sun));
+    let shade = texture_sized(gpu, F::Rg8Unorm, w.shade_size[0], 1, &w.shade.iter().flatten().copied().collect::<Vec<u8>>());
     // The cascades: the occluder over the last two texels (depth 0.25
     // against the wall's 0.5), open sky over the first two, in every layer.
     let depth: Vec<u8> = (0..3)
@@ -354,7 +389,7 @@ fn draw_pass(
         entries: &[buf(1, &pixel)],
     });
     let [_, block, map, cmp] = SUN_BINDINGS;
-    let [la, lr, lg, lb, ls, lblock] = LIGHTMAP_ARM_BINDINGS;
+    let [la, lr, lg, lb, ls, lshade, lblock] = LIGHTMAP_ARM_BINDINGS;
     let g1 = d.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(1),
@@ -371,6 +406,7 @@ fn draw_pass(
             view(lg, &green),
             view(lb, &blue),
             view(ls, &sun),
+            view(lshade, &shade),
             buf(lblock, &arm_buf),
             buf(30, &input),
             buf(31, &out),
@@ -443,6 +479,128 @@ fn gpu_the_draw_is_the_layers_sum_and_dynamic_with_s_equal_v_is_retail() {
             assert!(common::close(page[x][c], want, 1e-4), "texel {x} channel {c}: {} {want}", page[x][c]);
         }
     }
+}
+
+/// The wall's page as a bundle: its layers, and `shade` over `crop` when
+/// given, which is [`Wall::shade`] at [`Wall::shade_size`]. The CPU
+/// reference of the arm's shade ([`Bundle::drawn_shade`]).
+fn bundle_of(w: &Wall, crop: Option<[u32; 4]>) -> Bundle {
+    let sh = [0, 1, 2].map(|c| w.vectors[c].clone());
+    let level = Level { ambient: w.ambient.clone(), sh, suns: vec![w.sun.clone()] };
+    let sun = Sun { sky: 0, light: 0, direction: [0.0, 0.0, 1.0], colour: w.k };
+    let manifest = Manifest::new("invented", 0, 0, 0, content::Sha256([0; 32]), "draft", 1, vec![sun]);
+    let shade = crop.map(|crop| Shade {
+        crop,
+        width: w.shade_size[0],
+        height: w.shade_size[1],
+        mips: vec![vec![w.shade.clone()]],
+    });
+    let page = Page { index: 0, width: TEXELS as u32, height: 1, mips: vec![level], shade };
+    Bundle::halo2(manifest, vec![page])
+}
+
+/// The shade layer's texels: edge, penumbra, soft and hard ones.
+const SHADE: [[u8; 2]; 4] = [[200, 40], [128, 100], [90, 255], [30, 0]];
+
+/// The page texel `x`'s centre in page coordinates.
+fn centre(x: usize) -> [f32; 2] {
+    [(x as f32 + 0.5) / TEXELS as f32, 0.5]
+}
+
+#[test]
+fn gpu_a_page_with_a_shade_layer_draws_the_smoothstep_the_reference_gives() {
+    let Some(gpu) = common::gpu() else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    let mut w = wall();
+    let base = LightmapArmBlock::bundle(w.k, HALO2_VECTOR_SCALE, false);
+    // The layer over the whole page at density 1.
+    w.shade = SHADE.to_vec();
+    w.shade_size = [4, 1];
+    let bundle = bundle_of(&w, Some([0, 0, 4, 1]));
+    for edge in [1.0, 0.5] {
+        let got = draw(&gpu, &w, base.with_shade([4, 1], [0, 0, 4, 1], [4, 1]).with_edge(edge), false);
+        for x in 0..TEXELS {
+            let shade = bundle.drawn_shade(0, 0, centre(x), edge, 0.0).expect("a shade");
+            let want = w.sum_with(x, shade);
+            for c in 0..3 {
+                assert!(
+                    common::close(got[x][c], want[c], 1e-4),
+                    "edge {edge} texel {x} channel {c}: gpu {} cpu {}",
+                    got[x][c],
+                    want[c]
+                );
+            }
+        }
+    }
+    // The shade is not the baked V (1, 1, 0, 0): the layer shades.
+    let drawn = draw(&gpu, &w, base.with_shade([4, 1], [0, 0, 4, 1], [4, 1]), false);
+    let baked = draw(&gpu, &w, base, false);
+    assert!((0..TEXELS).any(|x| (drawn[x][0] - baked[x][0]).abs() > 1e-3), "the layer, not sun.w, shades");
+    // A crop: the layer covers texels 1 and 2 of the page (two shade
+    // texels at density 1); texels beyond it take the edge texels.
+    w.shade = vec![SHADE[1], SHADE[2]];
+    w.shade_size = [2, 1];
+    let bundle = bundle_of(&w, Some([1, 0, 2, 1]));
+    let got = draw(&gpu, &w, base.with_shade([4, 1], [1, 0, 2, 1], [2, 1]), false);
+    for x in 0..TEXELS {
+        let shade = bundle.drawn_shade(0, 0, centre(x), 1.0, 0.0).expect("a shade");
+        let want = w.sum_with(x, shade);
+        for c in 0..3 {
+            assert!(common::close(got[x][c], want[c], 1e-4), "crop: texel {x} channel {c}: gpu {} cpu {}", got[x][c], want[c]);
+        }
+    }
+    // A one-texel layer (a page whose V is one value) is that value.
+    let soft = content::lightmap_bundle::irradiance::soft_texel(0.3);
+    w.shade = vec![content::lightmap_bundle::irradiance::unorm_pack(soft)];
+    w.shade_size = [1, 1];
+    let bundle = bundle_of(&w, Some([0, 0, 4, 1]));
+    let got = draw(&gpu, &w, base.with_shade([4, 1], [0, 0, 4, 1], [1, 1]), false);
+    for x in 0..TEXELS {
+        let shade = bundle.drawn_shade(0, 0, centre(x), 1.0, 0.0).expect("a shade");
+        assert!((shade - 0.3).abs() < 0.02, "the soft texel returns its V: {shade}");
+        let want = w.sum_with(x, shade);
+        for c in 0..3 {
+            assert!(common::close(got[x][c], want[c], 1e-4), "one texel: texel {x} channel {c}: gpu {} cpu {}", got[x][c], want[c]);
+        }
+    }
+}
+
+#[test]
+fn gpu_a_page_without_a_shade_layer_draws_sun_w_whatever_the_bound_texel() {
+    let Some(gpu) = common::gpu() else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    // The one-texel fallback the bundle binds beside a block with no
+    // layer (h.w 0): its texel would read as no light, and sun.w is drawn.
+    let mut w = wall();
+    w.shade = vec![[0, 0]];
+    w.shade_size = [1, 1];
+    let bundle = bundle_of(&w, None);
+    let got = draw(&gpu, &w, LightmapArmBlock::bundle(w.k, HALO2_VECTOR_SCALE, false), false);
+    for x in 0..TEXELS {
+        let shade = bundle.drawn_shade(0, 0, centre(x), 1.0, 0.0).expect("sun.w");
+        assert!(common::close(shade, snorm8_unpack(w.sun[x][3]), 1e-6), "the reference reads sun.w of the page texel");
+        let want = w.sum_with(x, shade);
+        for c in 0..3 {
+            assert!(common::close(got[x][c], want[c], 1e-4), "texel {x} channel {c}: gpu {} cpu {}", got[x][c], want[c]);
+        }
+    }
+}
+
+#[test]
+fn the_arm_reads_the_shade_in_the_page_stage_and_floors_the_edge_by_the_pixel() {
+    let ps = psh::translate(&def(), &options(Some(ARM)));
+    assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
+    assert!(ps.body.contains("let cuv = suv * xps_lm.c.xy + xps_lm.c.zw;"));
+    assert!(ps.body.contains("let lm_fw = fwidth(cuv * xps_lm.h.xy);"), "the floor is the screen pixel's half footprint");
+    assert!(ps.body.contains("select(select(lm_baked.w, xps_lm_shade_of(lm_dp, lm_fl), xps_lm.h.w > 0.5), lit, live)"));
+    common::check(&ps.module());
+    let compute = psh::translate(&def(), &PixelOptions { explicit_lod: true, ..options(Some(ARM)) });
+    assert!(!compute.body.contains("fwidth"), "a compute entry has no derivatives");
+    assert!(compute.body.contains("let lm_fl = 0.0;"));
 }
 
 /// The fragments' `v1` in the harness: the lighting vector, stored

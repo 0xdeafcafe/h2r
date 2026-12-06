@@ -1,10 +1,10 @@
 //! Halo 1's health meter in the player units' HUD, added or removed by the
-//! build for the sandbox's `health` (docs/extensions/h1-runtime/health.md,
+//! build for the sandbox's `health` (docs/games/h1-runtime/health.md,
 //! "HUD"), on invented tags. No game data.
 
 use std::collections::BTreeSet;
 
-use h1convert::health_hud::{INPUT_BODY, SPECIAL_SHIELD_METER, STRIP_BITMAP, STRIP_SHADER};
+use h1_convert::health_hud::{INPUT_BODY, SPECIAL_SHIELD_METER, STRIP_BITMAP, STRIP_SHADER};
 use map::FourCC;
 use tags::defs::{Record, Target, Val, decode, default_record, encode};
 use tags::repo::{Body, LooseTag, RawRes, Region, TagKey, TagSource};

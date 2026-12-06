@@ -1,5 +1,5 @@
 //! GPU time per frame-graph stage and per pass (docs/extensions/agent/agent-api-render.md,
-//! "GPU time per stage"; docs/rewrites/native-render/post/graphics-options.md, "Slices" 2).
+//! "GPU time per stage"; docs/engine/native-render/post/graphics-options.md, "Slices" 2).
 //!
 //! Timing is armed ([`arm`], `profile.gpu`): while it is off a walk takes
 //! no query slot, opens no scope and every [`pass_stamps`] is one relaxed

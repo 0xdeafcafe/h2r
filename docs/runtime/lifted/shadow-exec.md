@@ -1,7 +1,7 @@
 # Differential tests for native ports
 
 Code: `crates/runtime/lifted/src/image.rs`, `code.rs` and `cpu.rs`.
-Tests: `crates/rewrites/engine/tests/` and `crates/rewrites/sim-bridge/src/lifted_diff.rs`.
+Tests: `crates/engine/engine/tests/` and `crates/engine/sim-bridge/src/lifted_diff.rs`.
 
 A differential test runs a Rust port and the original guest code from the
 same fixture. The original runs on the IR interpreter. Tests compare

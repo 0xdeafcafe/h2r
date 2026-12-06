@@ -3,7 +3,7 @@
 //! (docs/formats/tags/collision.md, "What the engine does with a BSP"). The
 //! compiler is accepted against these.
 //!
-//! The same model is `h1convert::surface_query`, which also reads Halo 1's
+//! The same model is `h1_convert::surface_query`, which also reads Halo 1's
 //! encoding; this one reads `tags::collision::Bsp` only.
 //!
 //! - Vector test `0x001de6d0`: recursive over the 3D tree, near side

@@ -24,7 +24,7 @@ A page that spans a group's crates sits at `docs/<group>/<topic>.md`.
 are the two family folders.
 
 - A crate with more than about 20 pages groups them in topic folders below
-  its folder (`docs/rewrites/native-render/lighting/`). Topic folders are free;
+  its folder (`docs/engine/native-render/lighting/`). Topic folders are free;
   `docs-check.py` checks only the `<group>/<crate>` level (the `tree` check).
 - Retail-binary maps with no single owner go in `docs/retail/`.
 - `docs/dev` holds build and repository guides, `docs/reviews` holds reviews
@@ -73,7 +73,7 @@ open: short, plain, direct.
 ## Paths and headings are an interface
 
 Code comments cite docs by path and often by section (`docs/formats/content/maps.md §2`,
-`docs/tools/h1/assets/sky.md, "Indoor fog"`): about 2,500 citations of 157 pages, 680
+`docs/games/h1/assets/sky.md, "Indoor fog"`): about 2,500 citations of 157 pages, 680
 naming a section.
 
 - A page moves only when its crate does, or when its topic changes crates.

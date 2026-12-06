@@ -521,7 +521,7 @@ pub mod method {
     pub const VIEW_LIGHTING: &str = "view.lighting";
     pub const VIEW_SNAPSHOT: &str = "view.snapshot";
     pub const VIEW_STATS: &str = "view.stats";
-    // Halo 1 levels' menu pictures (docs/tools/h1/level-cards.md).
+    // Halo 1 levels' menu pictures (docs/games/h1/level-cards.md).
     pub const CARD_LIST: &str = "card.list";
     pub const CARD_RENDER: &str = "card.render";
     // Game type markers (docs/formats/game-markers/gametype-markers.md, "Agent API").

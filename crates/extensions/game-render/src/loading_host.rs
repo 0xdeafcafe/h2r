@@ -1,5 +1,5 @@
 //! The loading screen drawn by the host while the guest thread is away
-//! (docs/rewrites/native-render/world/native-map-load.md, "Progress off
+//! (docs/engine/native-render/world/native-map-load.md, "Progress off
 //! the guest thread"). A map load runs inside one guest frame, so for
 //! seconds no guest frame seals. When none has for [`QUIET`] during a load,
 //! this loop plans the screen again from what the guest's last draw kept

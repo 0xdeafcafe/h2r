@@ -205,7 +205,7 @@ impl InstancedGeometryDefinition {
     /// The definition's collision BSP: the eight block fields of a
     /// structure collision BSP at `+0x70`, without a leading word (E: the
     /// instance trace tests the definition's BSP at `+0x70`,
-    /// docs/rewrites/sim-collision/collision-queries.md, entry E).
+    /// docs/engine/sim-collision/collision-queries.md, entry E).
     pub const COLLISION: usize = 0x70;
 
     /// The collision BSP of the definition `element`, a slice of `view`'s

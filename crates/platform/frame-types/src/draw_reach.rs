@@ -1,6 +1,6 @@
 //! How far the native renderer reaches before it stops drawing something:
 //! the distance limits LOD Distance (`graphics.lod_distance`) widens
-//! (docs/rewrites/engine/occlusion-culling.md, "Reach").
+//! (docs/engine/engine/occlusion-culling.md, "Reach").
 //!
 //! The setting's level is a number of half units, 0 for Retail up to
 //! [`HIGHEST_LEVEL`]. [`Reach::for_level`] turns it into one factor per

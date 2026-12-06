@@ -2,9 +2,9 @@
 use std::io::{Read, Seek};
 
 use firefight::Faction;
-use h1campaign::ai::convert::{ScenarioBlocks, grenade};
-use h1campaign::ai::h2::{AreaRef, Order, ScenarioAi, Squad, StartingLocation, Zone, layout};
-use h1campaign::scripts::compile::{Compiled, add_startup_squad, field};
+use h1_campaign::ai::convert::{ScenarioBlocks, grenade};
+use h1_campaign::ai::h2::{AreaRef, Order, ScenarioAi, Squad, StartingLocation, Zone, layout};
+use h1_campaign::scripts::compile::{Compiled, add_startup_squad, field};
 use map::build::Block;
 use map::{FourCC, Map, TagId, TagQuery};
 
@@ -151,7 +151,7 @@ fn weapon_slot<R: Read + Seek>(
     weapon: TagId,
     fields: &mut ScenarioBlocks,
 ) -> Result<i16, String> {
-    use h1campaign::scenario::PALETTE;
+    use h1_campaign::scenario::PALETTE;
     let (_, field, _) = tags::object::OBJECT_TYPES[2]
         .placement
         .expect("weapon palette");

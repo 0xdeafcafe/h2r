@@ -1,4 +1,4 @@
-//! The host of the one frame's BSP layers (docs/rewrites/frame-scene/frame-scene.md,
+//! The host of the one frame's BSP layers (docs/engine/frame-scene/frame-scene.md,
 //! slice 4): `one_frame` asks it for a layer's pass ([`Host::frame_layer`],
 //! `native_layers_glue/frame.rs`); the plan takes each visible cluster's and
 //! placement's parts from the layer sets the world's worker loaded
@@ -8,7 +8,7 @@
 //! and layer) and one stage records them ([`LayerViewPass`], pushed at the
 //! layer's slot). A scene view's structure runs are culled on the GPU
 //! instead (`LayerViewPass::encoded`, `GpuWorld::culled_layer_draws`;
-//! docs/rewrites/native-render/world/native-world.md, "Cull"): recorded as commands, the layer
+//! docs/engine/native-render/world/native-world.md, "Cull"): recorded as commands, the layer
 //! cull, then the passes of its segments ([`layer_segments`]).
 //!
 //! Each layer's outcomes are counted by layer and cause
@@ -99,14 +99,14 @@ pub(crate) struct ObjectTransparents {
     pub h1: Vec<SortedH1>,
     pub h1_objects: Option<native_render::h1::objects::Shared>,
     /// The structure's Halo 3 transparent parts of the view, keyed as the
-    /// structure's own (docs/tools/h3/materials.md, "Blend modes"), and
+    /// structure's own (docs/games/h3/materials.md, "Blend modes"), and
     /// the world they draw from.
     pub h3: Vec<SortedH3>,
     pub h3_ready: Option<Arc<Ready>>,
 }
 
 /// One Halo 1 object part's draw, with its entry's key in the sorted list
-/// (docs/rewrites/native-render/h1-shaders.md, "Objects in the frame").
+/// (docs/engine/native-render/h1-shaders.md, "Objects in the frame").
 pub(crate) struct SortedH1 {
     pub key: native_render::layer_sort::SortKey,
     pub draw: native_render::h1::objects::Draw,
@@ -455,7 +455,7 @@ impl Stage for LayerViewPass {
         layer_samples(&self.targets, self.texaccum.is_some(), self.accumulates())
     }
 
-    /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md)
+    /// Both eyes in one multiview pass (docs/engine/native-render/stereo-single-pass.md)
     /// when nothing the layer draws reads the eye's own but layered peeks:
     /// the structure's render targets and the objects' accumulation target
     /// (the frame graph copies both eyes' into two layers,

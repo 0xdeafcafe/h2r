@@ -1,5 +1,5 @@
 //! Each loaded BSP's lightmap source
-//! (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "Install";
+//! (docs/engine/native-render/lighting/gpu-lightmaps.md, "Install";
 //! docs/extensions/agent/agent-api.md, "lighting").
 //!
 //! At BSP load the native world takes the BSP's state hash
@@ -321,6 +321,22 @@ mod tests {
         // Another map's load drops the last map's BSPs.
         l.record(entry("other", 0, Source::Retail, None));
         assert_eq!(l.json()["bsps"].as_array().unwrap().len(), 1);
+    }
+
+    /// A BSP whose bundle is of an older layout draws retail and is named
+    /// once: the same refusal again is no change, so the log line (which
+    /// carries the bake command) is not repeated.
+    #[test]
+    fn an_outdated_bundle_is_named_once() {
+        let mut l = Ledger::default();
+        let mut e = entry("invented", 0, Source::Retail, None);
+        e.why = "v2.h2lm: lightmap bundle version 2 is an older layout than this build's 3: bake it again".into();
+        assert!(l.record(e.clone()), "the first load names it");
+        assert!(!l.record(e), "the same refusal on the next load is no change");
+        let v = l.json();
+        assert_eq!(v["bsps"][0]["source"], "retail");
+        assert_eq!(v["bsps"][0]["bake_command"], "h2 lighting lightmaps invented --bsp 0");
+        assert!(v["bsps"][0]["why"].as_str().unwrap().contains("bake it again"));
     }
 
     #[test]

@@ -67,7 +67,7 @@ services and collision.
 | `0x00108c60` / `0x00108cd0` `object_type_update` / `object_type_post_physics` | Confirmed | Walk the same descriptor ancestry, invoking `+0x40` / `+0x44`; reached through `0x000bc470` / `0x000bc820`. |
 | `0x000c4410` / `0x000c6b30` `unit_new` / `unit_update` | Confirmed callback roles | The `unit` descriptor at `0x004679b0` supplies these at `+0x2c` / `+0x40`; biped ancestry includes it. Full behaviours are not audited. |
 | `0x000dc540` / `0x000dd360` / `0x000dd990` `biped_new` / `biped_update` / `biped_post_physics` | Confirmed callback roles | The `bipd` descriptor at `0x00467a78` supplies `+0x2c` / `+0x40` / `+0x44`; biped_new calls `0x000de4c0`. |
-| `0x000efde0`, `0x000fdfb0`, `0x00104150`, `0x000f8de0` vehicle update, weapon update, weapon fire, projectile update | Likely | Named points ([lifted-to-rust-map.md](../../rewrites/sim-bridge/lifted-to-rust-map.md)). |
+| `0x000efde0`, `0x000fdfb0`, `0x00104150`, `0x000f8de0` vehicle update, weapon update, weapon fire, projectile update | Likely | Named points ([lifted-to-rust-map.md](../../engine/sim-bridge/lifted-to-rust-map.md)). |
 | `0x000d5de0` damage update, `0x000d7b80` damage instance | Likely | Damage window; slot 57. |
 
 Object headers and variable-size object bodies are separate (**Confirmed**):

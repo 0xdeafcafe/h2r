@@ -32,7 +32,7 @@ pub struct FrameGraphStats {
     pub present: u64,
     pub scene_hash: String,
     pub lighting: CaptureLighting,
-    /// The Graphics rows the frame was drawn with (docs/rewrites/native-render/post/graphics-options.md).
+    /// The Graphics rows the frame was drawn with (docs/engine/native-render/post/graphics-options.md).
     #[serde(default)]
     pub options: CaptureOptions,
     /// Work submitted by the four Vibey lighting stages on this graph draw.
@@ -60,7 +60,7 @@ pub struct DisplayStats {
     pub tick: u32,
     pub present: u64,
     pub lighting: CaptureLighting,
-    /// The Graphics rows the frame was drawn with (docs/rewrites/native-render/post/graphics-options.md).
+    /// The Graphics rows the frame was drawn with (docs/engine/native-render/post/graphics-options.md).
     #[serde(default)]
     pub options: CaptureOptions,
     /// Work submitted by the four Vibey lighting stages on this graph draw.

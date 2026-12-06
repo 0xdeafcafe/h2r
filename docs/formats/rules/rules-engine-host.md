@@ -399,7 +399,7 @@ the script where the replayed engine answers true.
 **State.** The `RULES` record (`sim_world::ext::RULES`) holds
 `RulesExt::encode`, set at the start, written after every run that
 changed it and removed after `GAME_END` and at the next start
-([sim-rewrite.md](../../rewrites/sim-rewrite.md#2-who-owns-state)), so
+([sim-rewrite.md](../../engine/sim-rewrite.md#2-who-owns-state)), so
 checkpoints, snapshots, film keyframes and the sim hash carry it. Before
 each run the record is compared with the bytes last written: a
 checkpoint revert or a snapshot load that changed it resumes the VM from

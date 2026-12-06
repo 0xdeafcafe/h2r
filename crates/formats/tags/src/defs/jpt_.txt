@@ -3,9 +3,9 @@
 # jpt! 0xc8..0xe8 holds two engine extensions, one per source format
 # (docs/formats/tags/tag-definitions.md, "Engine extensions"): 0xc8..0xdc is
 # the Halo 3 damage-effect fields Halo 2's jpt! has no byte for, read by
-# h3_sim for a jpt! in Halo 3's format (docs/rewrites/h3-bipeds.md, "The
+# h3_sim for a jpt! in Halo 3's format (docs/games/h3/bipeds.md, "The
 # extension bytes"); 0xdc..0xe8 is Halo 1's damage category and impulse,
-# written by h1objects and read for a jpt! in Halo 1's format only. Halo
+# written by h1-objects and read for a jpt! in Halo 1's format only. Halo
 # 3's forward and outward velocity, radius and exponent are Halo 2's own
 # fields at 0xb0..0xc4, and its stun and maximum stun are Halo 2's own
 # stun and maximum_stun. A Halo 2 jpt! ends at 0xc8, a Halo 3 one at 0xdc

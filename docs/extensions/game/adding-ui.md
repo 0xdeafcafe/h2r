@@ -1,6 +1,6 @@
 # Adding UI: screens, lists and setting rows as tag data
 
-Status: Design. The `ui` package, retail tag edits, injected `wgit` tags, the Studio and agent API methods named below, and the first screen on the UI primitives (the loading screen, `content/ui/primitives/loading.yaml`, [ui-primitives.md](../../rewrites/ui-prim/ui-primitives.md)) are built; screens that read their rows and values from retail data points, the `primitives` package item, and the migration in the second half, are not.
+Status: Design. The `ui` package, retail tag edits, injected `wgit` tags, the Studio and agent API methods named below, and the first screen on the UI primitives (the loading screen, `content/ui/primitives/loading.yaml`, [ui-primitives.md](../../engine/ui-prim/ui-primitives.md)) are built; screens that read their rows and values from retail data points, the `primitives` package item, and the migration in the second half, are not.
 Code: `content/ui/` (the package), `crates/formats/content/src/package/` (manifest, load order), `crates/apps/boot/src/packages.rs`, `crates/tools/workspace/src/screens.rs` and `skins.rs` (package build), `crates/extensions/game-core/src/ui_kit/inject/`, `ui_kit/retail_edits/` and `ui_kit/skin.rs` (tags), `crates/apps/studio/src/api/` (`ui_check.rs`, `ui_export.rs`, `preview/`). Tests: `workspace::screen_tests`, `workspace::skin_tests`, `ui_kit::inject::tests`, `ui_kit::retail_edits::tests`, `ui_kit::skin::tests`, `api::ui_check::tests`.
 Switch: none.
 
@@ -383,7 +383,7 @@ screen is ported.
 
 ### What gets deleted
 
-| Once | Game (`crates/extensions/game/src`) | render-bridge (`crates/rewrites/render-bridge/src`) |
+| Once | Game (`crates/extensions/game/src`) | render-bridge (`crates/engine/render-bridge/src`) |
 |---|---|---|
 | slice 5 | `skulls_model.rs`, `skulls_model/`; `native_hud_glue.rs` `ui_custom_widget`, `replace_widget` for skulls | `Host::ui_custom_widget`, `Gap::class("draw_custom")`, the custom check in `claim_list` and the refresh |
 | each port | the screen's `Rows` impl, its `ListClass::with_rows` call, its row hooks (`before`/`after` on retail row text and row chosen), its `Page` glue | nothing |
@@ -401,7 +401,7 @@ docs it names, prove with tests on invented tags.
 |---|---|---|---|
 | 1 (built) | Scroll arrows as skin data: `set_list_skin` op, a package `skin` item, `ui.set_skin`; the arrows hook, `ui_list_arrows` and `ListClass::scroll_arrows` are gone | - | `retail_edits::tests` set a skin; no `ListArrows` in render-bridge |
 | 2 | **Built.** The `settings` item kind: `content/ui/settings/<page>.yaml` to `sily` tags and `goof` pages in `inject::settings`; `ui.setting.add` | - | `inject::settings_tests` find our `sily` in an invented `goof` |
-| 3 | **Feed, hooks and list point built; ports not.** `content/ui/settings/graphics.yaml` is the Graphics page (built, [graphics-options.md](../../rewrites/native-render/post/graphics-options.md)); Video's Graphics row shows its rows on a screen of ours until the page screen draws a page's text. `setting_feed::Feed` (our setting numbers over `settings::Store`, the record and `variants::ext`), the setter and getter hooks (`setting_feed::guest`), the list data point (`lists:`, `setting_feed::lists`); `content/ui/settings/more-options.yaml` is More Options' rows. Left: the category row on screen 178, text for the page's named string ids, hiding a list's unused slots, the ports of More Options (27) and Quick Options (28), and deleting `variant_page.rs` and `variant_quick/page.rs` (Not verified) | 2 | the page's rows come from `goof`; `h2 settings` and the record agree in a test (`setting_feed::tests`) |
+| 3 | **Feed, hooks and list point built; ports not.** `content/ui/settings/graphics.yaml` is the Graphics page (built, [graphics-options.md](../../engine/native-render/post/graphics-options.md)); Video's Graphics row shows its rows on a screen of ours until the page screen draws a page's text. `setting_feed::Feed` (our setting numbers over `settings::Store`, the record and `variants::ext`), the setter and getter hooks (`setting_feed::guest`), the list data point (`lists:`, `setting_feed::lists`); `content/ui/settings/more-options.yaml` is More Options' rows. Left: the category row on screen 178, text for the page's named string ids, hiding a list's unused slots, the ports of More Options (27) and Quick Options (28), and deleting `variant_page.rs` and `variant_quick/page.rs` (Not verified) | 2 | the page's rows come from `goof`; `h2 settings` and the record agree in a test (`setting_feed::tests`) |
 | 4 | Port the settings pages: Firefight (29), Halo 1 options (30), Clankers (31), browser filters (32), mode picker (33), skulls (23, 24), co-op host settings | 3 | each screen's `ListClass` and row hooks are gone |
 | 5 | Skull pictures as bitmaps: generate the silver and gold bases, composite each skull's icon in the package build, set them on the skull screens; delete `skulls_model` and `ui_custom_widget` | 4 | no `draw_custom` gap in render-bridge |
 | 6 | Video, Voice, Controls rows, Player Settings (4 to 7) | 3, Q2 | `layout_glue.rs:640-670`, `pause_menu.rs` rows, `speaker_row.rs` rows are gone |

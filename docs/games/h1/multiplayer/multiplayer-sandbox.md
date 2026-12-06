@@ -1,0 +1,165 @@
+# Halo 1 multiplayer: sandbox and converted structure
+
+The Halo 1 sandbox of the multiplayer maps. Part of [multiplayer.md](multiplayer.md).
+
+## The converted structure BSP (**Built** as `h1_convert::structure`)
+
+Moved to [Halo 1 multiplayer: the converted structure BSP](multiplayer-structure.md#the-converted-structure-bsp-built-as-h1_convertstructure).
+
+## Halo 1 sandbox (**Built**: `convert::halo1`, `h1_objects::sandbox`)
+
+`h2 import halo1` converts the structure, spawns and flags, and places every Halo 1 item and vehicle spawn as
+the Halo 1 object itself: `h1-objects` converts each `weap`, `eqip` and
+`vehi` (and what they reference: `proj`, models, collision, animations)
+onto a Halo 2 template ([objects.md](../objects/objects.md)), and
+the conversion adds the tags to the pinned base after its own slots.
+Nothing is left out but race flags. Slot `n` of a set made from a map gets
+salt `0xe174 + n` (`TagSet::from_map`), so the spawns name each new tag's
+datum before it exists (`convert::halo1::added_datum`), and the build
+checks the datums came out so.
+**Each netgame equipment spawn names a collection built from Halo 1's.** The spawner (`0x0015aad0`) places only an `itmc` or `vehc`, so `convert::halo1` builds one `itmc` per Halo 1 item collection a spawn uses and one `vehc` per Halo 1 vehicle, added right after the objects so the spawns name their datums. Spawner reads, item types and the Blood Gulch disc check (68 tags added): [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#netgame-equipment-spawns-name-collections).
+
+**A fresh map rehomes the templates' blocks.** A converted object keeps its template's block addresses, which hold other bytes in a fresh map; `build_fresh` copies every block field that still holds a pinned metadata address (`Unpinner::rehome`). The fault it prevents and its disc check: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#a-fresh-map-rehomes-the-templates-blocks).
+
+**The Chief is the cyborg (Built, `h1_convert::globals`).** A profile's species byte picks multiplayer representation element 2 (the Chief) or 3 (the Elite) of `matg +0x138`. The sandbox's `player.multiplayer` row makes element 2 the converted cyborg (`globals::set_player_unit` with `Players::MultiplayerChief` in a converter build); `Players::Campaign` does elements 0 and 1. Engine read and disc survey: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#the-player-is-the-cyborg).
+
+**The Elite (Built: `workspace::sandbox`, the `player.elite` row).** A profile that picks the Elite spawns as Halo 2's own `elite_mp` (element 3) and draws Elite first-person arms skinned to Halo 1's node names. Halo 1 has no player Elite, and Halo 1's AI elite cannot carry the arsenal; Halo 2's can, because a unit holds a weapon only when its graph finds `idle` for the weapon's class and type, trying `any` for each name:
+
+| Graph | Halo 1 multiplayer weapons held (`combat`, `idle` and `throw_grenade`) | Halo 1 multiplayer seats with `enter`, `idle`, `exit` |
+|---|---|---|
+| Halo 2 `elite_mp` (`objects\characters\elite\elite`) | all: `rifle/ar`, `rifle/sg`, `rifle/sr`, `rifle/pr` by `combat:rifle:any`, `pistol/hp`, `pistol/pp`, `pistol/ne` by `combat:pistol:any`, `missile/rl` by `combat:missile:any`; flag and ball as rifle and pistol | all, with the scorpion's riders named Halo 2's way (below) |
+| Halo 1's AI elite (`halo1\characters\elite\elite`) | no `missile` class: no rocket launcher | no `warthog_p`, `scorpion_d`, scorpion riders or `c_turret_ap_d` |
+
+`elite_mp` also takes the profile's colours and emblem as in Halo 2, since its model and change colours are Halo 2's. Two converter rules make Halo 1's objects fit it:
+
+- **Grips.** The Elite's rifle classes pin the left hand to the weapon's `left_hand_elite` marker (crouching: `left_hand`). Halo 1 weapons have one grip, `left hand cyborg`, so each converted model carries it under both Halo 2 names too (`h1_assets::models::mode::GRIP_MARKERS`).
+- **Scorpion riders.** Halo 1's `scorpionLF`, `RF`, `LB`, `RB` seats become `scorpion_p_lf`, `_rf`, `_lb`, `_rb` (`h1_assets::models::names::MODES`), the modes of the retail biped graphs, on the cyborg's graph and the rebuilt scorpion alike.
+
+The arms row names `halo1\characters\elite\fp\fp`, built from the
+highest-detail arms of Halo 1's campaign Elite. See the [mesh and rig
+mapping](../objects/models.md#first-person-graphs). A store without the
+arms or the unit drops the Elite by name and element 3 is the cyborg
+([asset-store reference](../notes/2026-12-05-asset-store-reference.md#the-sandbox-table)).
+
+A standalone converter build (`convert::halo1`, no store) uses the cyborg in element 2 and the base map’s `elite_mp` in element 3. Both draw the cyborg’s arms because a Halo 1 map carries no Elite arms. Lookups and figures: [note](notes/2026-12-06-elite-player.md).
+
+The Halo 1 sandbox gives its multiplayer Elite **90 body and 60 shield** points in `player.elite.vitality`. This matches the cyborg’s 150 total points at 75/75. The map build follows the Elite biped’s model reference and writes the two maxima in its first damage-info record. Campaign reads the original model.
+
+In Halo 1 multiplayer, `player.elite.camera` sets the Elite’s standing eye to **0.697611** and its crouched eye to **0.419055** world units. The cyborg’s eyes sit at 0.62 and 0.35. Each Elite height preserves the cyborg’s vertical eye-to-head offset for that stance. Other sandboxes keep their biped data. [Pose measurements and camera routine](notes/2026-12-06-elite-player.md#first-person-eye-height).
+
+**First-person arms.** The Halo 1 sandbox and campaign put Halo 1's arms in the player representation (`globals::set_player_hands`); the Halo 2 sandbox keeps Halo 2's, since the engine binds the arms' nodes to the weapon graph by name. A store level takes them from the sandbox's `player.arms` row, and the Elite's from `player.elite.arms`. The first-person body stays Halo 2's. `every_halo1_first_person_graph_binds_on_the_elite_arms` (`crates/tools/workspace/tests/elite_arms_store.rs`, on the store) checks every node of every Halo 1 first-person weapon graph is a node of the weapon's model or of the arms, with the cyborg's arms as the control. Evidence: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#first-person-arms).
+
+**The player's camera and hands.** A rebuilt biped names its model's Halo 1 markers in the unit's marker fields (`h1_objects::rebuild::UNIT_MARKERS`): `head` for the camera, `right hand` and `left hand` for the weapons. Offsets and the disc check: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#the-players-camera-and-hands).
+
+**The health model per variant (Built, `boot::health`).** At each game
+start the model follows the entry of the image the loaded level was
+served from (`health::model_for_map`, `game_core::sandbox::loaded`): the
+sandbox's `health` field, Halo 1's in the Halo 1 sandbox and Halo 2's in
+the Halo 2 one; a level served from its own file keeps Halo 2's, except
+Halo 1's campaign level names (`a10` to `d40`). `H2_HEALTH_MODEL` overrides. The HUD meter is in the converted HUD
+([health.md](../../h1-runtime/health.md), "The health meter in the HUD").
+**Halo 1's scenery, in both sandboxes (Built: `convert::halo1::plan_scenery`, `fresh::put_scenery`).** The conversion empties the base's placements and places Halo 1's trees, rocks and shrubs instead, through `h1-objects`; the fresh build's scenario takes the palette and placements, the pinned build places none. Block layouts and the disc check: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#halo-1s-scenery-in-both-sandboxes).
+
+**Placed scenery is solid as structure (Built:
+`h1_convert::scenery_collision`, `convert::halo1::merge_scenery_collision`).**
+The engine gives scenery no Havok body, so a placed rock or tree drawn as
+scenery is walked through ([objects.md](../objects/objects.md), "Collision for
+Havok"). Retail Halo 2 builds its rocks into the structure, and so does the
+conversion: in both sandboxes, every scenery placement there from the
+start whose object has a collision model (decided by the `coll`, not the
+name: Blood Gulch's boulders and trees among them) has that collision
+merged into the level's collision BSP, and the object still draws as
+scenery. "Collision" (above) has how.
+
+**Object and scenery textures (Built, `textures::ModelTemplate`).** Each Halo 1 model shader gets a Halo 2 `shad` copy on `tex_bump` with Halo 1's base and detail maps. A `soso` with a reflection is rebuilt on `tex_bump_env` with half its multipurpose map's red as the reflection mask, since the stem's lighting pass doubles it (`h1bitmaps::mask::red_into_alpha`, `halo2_reflection_mask`); detail maps tile by the shader's own scale; a base with alpha is alpha-tested (`tex_bump_alpha_test_single_pass`) with a flat bump cut out where the base is, since the stem's depth and shadow passes kill by the bump's alpha. The object converter and the tag store bind these derived maps by one rule (`h1_convert::shad::bindings`), so a level built from the store draws them too. A glass (`sgla`) draws on `one_alpha_env` with its diffuse map (`+0x158`) as the picture and its reflection map (`+0xac`) as the cube. Map offsets, the mask evidence and the tests: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#object-and-scenery-textures).
+
+**Additive chicago chains and plasma `sotr`.** An additive `schi` or `scex` whose maps multiply is rebuilt on `two_add_clouds`, a plasma `sotr` (seven stages over four maps) on `plasma_alpha`, and every additive transparent shader fades as Halo 1's fade mode says (`shad::Tint`). Stage programs, the disc inventory, brightness maths and tests: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#additive-chicago-chains-the-view-angle-fade-and-plasma-sotr).
+
+A model material with a null base uses the matching H1 shader rebuild ([role-audit.md](../objects/role-audit.md)); an unsupported material fails conversion with the map and source shader name. A material never names no shader (NONE): the draw reads past the tag table. Evidence: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#materials-with-no-base-and-the-none-shader).
+
+### Starting weapons (**Built**)
+
+A game variant's starting weapons are bytes (primary `+0xd6`, secondary `+0xd7`) that `0x0019eda0` turns into an entry of the multiplayer globals' weapon list (`h1_convert::globals::STARTING_WEAPON_ENTRY`). The list is Halo 2's, and the Halo 1 cyborg's graph has no Halo 2 weapon type, so in the Halo 1 sandbox every entry naming a weapon names a Halo 1 one (`sandbox::HALO1_WEAPON_LIST`, `convert::halo1`), the first of its choices the map has. The byte table and the XBE jump table: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#starting-weapon-bytes).
+
+| Halo 2 weapon | Halo 1 weapon | Why |
+|---|---|---|
+| magnum | pistol | the sandbox table reversed |
+| SMG | assault rifle | reversed |
+| battle rifle | assault rifle | the precision row reversed |
+| shotgun, sniper rifle, rocket launcher, plasma pistol, plasma rifle, needler | the same | reversed |
+| carbine | pistol | **D**: Halo 1's mid-range precision weapon |
+| beam rifle | sniper rifle | **D**: long-range precision |
+| brute shot | rocket launcher | **D**: explosive launcher |
+| brute plasma rifle | plasma rifle | **D**: automatic Covenant plasma |
+| energy sword | plasma rifle | **D**: Halo 1 has no melee weapon; nearest close-range Covenant one |
+| sentinel beam | plasma rifle | **D**: continuous Covenant beam |
+
+**Byte 0, the map's default** takes the first scenario starting-equipment row whose game type matches (`0x0019ef40`); with no matching row the player spawns unarmed. Halo 1 arms a player the same way (the first matching `scnr +0x390` row replaces the biped's own weapons unless the variant's "generic" bit is set). The XBE chain, flag bits and the built-in variant table: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#byte-0-and-how-halo-1-arms-a-player).
+
+**The conversion.** Halo 2's "map default" is Halo 1's custom starting
+equipment: the Halo 1 sandbox copies each original row (`+0x390`) with
+its flags, four game-type selectors (both matchers read 12 as all
+games and 13 as all but CTF; Halo 2's also leaves Assault out of 13 and
+14), collection order and permutation weights.
+
+After them it adds one **generic row**: flags 0, game type 12 (all
+games), and the multiplayer biped's own weapons in order, each in a
+one-weapon collection
+`item collections\generic starting equipment\<weapon path>`
+(`convert::halo1::plan_generic_equipment`). Halo 2 stops at the first
+matching row, so the generic row arms the player only where Halo 1
+would keep the biped's weapons: a game type none of the map's rows names
+(Rat Race has no rows; Wizard's name no Juggernaut or Territories).
+
+Halo 2 variants have no generic option. A Halo 1 generic variant (Slayer
+Pro) is a Halo 2 variant whose starting weapons are the assault rifle
+and pistol bytes. The grenade counts are Halo 2's (2 frags), not Halo
+1's 4 in a game of fewer than 5 players.
+
+| Map | Rows (flags; game types; weapons) |
+|---|---|
+| Blood Gulch | 0; CTF; assault rifle, pistol · 1; all but CTF; plasma pistol |
+| Rat Race | none: generic row only |
+
+Proof (`convert::halo1` and `tests/sandbox_disc.rs`): [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#starting-weapons-proof).
+
+### Design notes
+
+The Halo 1 sandbox's `weap`, `proj`, `bipd`, `vehi`, `eqip` and their
+`mod2`/`coll`/`phys`, `antr` and effects are converted per
+[campaign.md](../campaign/campaign.md) §2, with Halo 2's physics. The health subsystem of campaign.md §6 is shared with
+the campaign: no body regeneration, health packs refill on pickup, a
+health meter under the shield meter, on for Halo 1 maps. Health packs
+are placed in both asset settings.
+
+Hooks (docs/games/h1-runtime/health.md): the game start sets the model from the map's
+name; the converted cyborg's HUD (`nhdt`) has a widget on the body
+(input 17), built by `h1_objects::health_hud`. A health pack
+is an `eqip` with `+0x12c` = 5 (i16) and `+0x130` > 0; retail Halo 2
+already handles that powerup type, so no hook is needed.
+
+### Pickup HUD text (**Built**)
+
+The Halo 1 sandbox's weapons show their source name and silhouette in
+the pickup and swap prompts. Halo 2 sandbox weapons use the retail
+HUD strings.
+
+In both sandboxes, automatic Halo 1 power-up pickups show
+their source pickup notification. The scenario's `hmt ` ties the
+rebuilt items to the existing HUD lookup. See [the disc and XBE
+evidence](text.md#multiplayer-pickup-text).
+
+## What's left
+
+| Item | State | Where |
+|---|---|---|
+| Detached weapons | Weapons lie in the world while their unit is seated | sim unit weapons |
+| Scorpion/Ghost draw | Partly view-angle dependent; fix in progress | native render |
+| Island solve | "LIFO block does not fit" | sim-havok |
+| First-person body | Stays Halo 2's; binds to no Halo 1 graph node | `globals::set_player_hands` |
+| Elite's HUD | `elite_mp` draws Halo 2's Elite HUD, which has no Halo 1 health meter widget (the cyborg's HUD has it) | `h1_objects::health_hud` |
+| Elite's third-person melee and stun | Halo 2's graph has a `melee` action and no `stunned_*` actions; the cyborg's weapon-specific melee overlays and stuns are not drawn on the Elite | the `objects\characters\elite\elite` graph |
+| Object reflection in shade | `tex_bump_env` weighs the reflection by the light (`r1.b`), so it fades in shadow where Halo 1's does not | converted `soso` on `tex_bump_env` |
+| Glass background tint and lit diffuse | `one_alpha_env` draws the diffuse map unlit over the cube; Halo 1's background tint (multiply) and `sat(2 × diffuse × detail) × light` pass are not drawn | `h1_convert::shad::read_h1` `sgla` |
+| Powerup plasma colour | the overshield's and active camouflage's `sotr` differ only in colour 0 of their first and last stages (the overshield's first runs blue from 0.35 to 1 by the A output); `plasma_alpha` takes its colour from the picture's hue and the last stage, so both draw alike | `h1_convert::shad::plasma_shader` |
+| Reflection tint and brightness | **S**: vertex program `0x0a` assumed to lerp the tints and brightnesses by the view angle, as `tex_bump_env` does; not read | `h1_convert::shad::soso_reflection` |

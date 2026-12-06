@@ -1,6 +1,6 @@
 //! `h2 render-census`: every content item of a map (or of every disc map)
 //! the native renderer would refuse, found offline with the game's own
-//! acceptance code (`game::render_census`, docs/rewrites/native-render/world/render-census.md).
+//! acceptance code (`game::render_census`, docs/engine/native-render/world/render-census.md).
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;

@@ -174,7 +174,7 @@ skippable movie, and the next tick runs the stop path.
 The intro (`intro_60`) starts from the boot intro `0x12bf90` (flags
 `0x1c6`) and the loading loop `0x163890` (`0x3c6`), so it plays over the
 loading frames while the copy goes on underneath; its picture is the native
-movie overlay's ([retire-d3d-display.md](../../rewrites/render-bridge/display.md#movies))
+movie overlay's ([retire-d3d-display.md](../../engine/render-bridge/display.md#movies))
 and its sound the Bink audio path's. Both starts are skippable by button
 (bit 1), and both carry bit 8, so the service `0x155f80` polls the buttons
 (`0x156ab0`) only while the input-skip byte `0x4e918b` is set. The game
@@ -275,7 +275,7 @@ above. The wrapper runs as compiled, except its decode and blit `0x1568d0` and
 its draw `0x156960`, which are replaced too: the picture goes to the
 overlay without touching the guest's texture, and the screen-quad batch
 the draw would begin never runs
-([retire-d3d-display.md](../../rewrites/render-bridge/display.md#movies)). `BinkOpen` asks the source for the
+([retire-d3d-display.md](../../engine/render-bridge/display.md#movies)). `BinkOpen` asks the source for the
 movie's stream and returns a fake HBINK; if it declines (movie not on the
 disc nor transcoded, unreadable, nonsense dimensions, no free handle)
 it returns 0, which the wrapper already handles as a failed open, so a

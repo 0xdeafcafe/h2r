@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Git merge driver for the seam ledgers (crates/rewrites/sim-bridge/*-ledger.toml).
+"""Git merge driver for the seam ledgers (crates/engine/sim-bridge/*-ledger.toml).
 
     git config merge.ledger-min.driver 'python3 scripts/ledger-merge.py %O %A %B'
 

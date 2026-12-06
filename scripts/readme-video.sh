@@ -8,7 +8,7 @@
 #       [--size WxH] [--scale 2-6]
 #
 # Clips are one frame per tick (30 fps): display frames between scenes
-# are not captured into clip slots (docs/rewrites/frame-scene/frame-scene.md, section 7).
+# are not captured into clip slots (docs/engine/frame-scene/frame-scene.md, section 7).
 # The image must be built with the same H2_OPT (default 2).
 # Requires h2 (or $H2), jq and a GPU. Pass --dest to keep the frame folders
 # somewhere else, then pass that directory to scripts/readme-art.sh --frames.

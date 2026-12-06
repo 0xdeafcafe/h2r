@@ -89,7 +89,7 @@ pub struct Config {
     /// Additional logical space per cache partition for native campaign slots.
     pub extra_cache_bytes: u32,
     /// The tag store's levels, served by (level, sandbox)
-    /// ([`level_map::LevelMapBackend`], docs/tools/h1/asset-store.md "Build
+    /// ([`level_map::LevelMapBackend`], docs/games/h1/asset-store.md "Build
     /// on load"): on the data partition at the paths its table names here;
     /// the boot lays the DVD's over the disc. `None` serves no store level.
     pub levels: Option<level_map::LevelServe>,

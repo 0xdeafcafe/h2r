@@ -1,5 +1,5 @@
 //! `sim.render_writes`: the render-writes census
-//! (docs/rewrites/sim-bridge/sim-render-split.md, slice 0). Process counters since the
+//! (docs/engine/sim-bridge/sim-render-split.md, slice 0). Process counters since the
 //! game started; diff two answers for a span.
 
 use serde::{Deserialize, Serialize};

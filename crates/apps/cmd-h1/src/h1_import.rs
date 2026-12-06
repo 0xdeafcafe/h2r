@@ -3,7 +3,7 @@
 //! the same as `h2 import halo1` with no arguments) before booting when a
 //! Halo 1 disc is next to the Halo 2 disc: the `halo1` package's `convert`
 //! item, through [`package::Halo1`] and `crate::package_prepare`
-//! (docs/tools/h1/asset-store.md, "Import CLI").
+//! (docs/games/h1/asset-store.md, "Import CLI").
 //!
 //! A source the store has recorded under the current converters is
 //! skipped, so a warm boot converts nothing. `--no-halo1` or `H2_HALO1=0`
@@ -15,7 +15,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow};
-use h1map::disc::Disc;
+use h1_map::disc::Disc;
 use xiso::Xiso;
 
 /// The Halo 1 disc's name beside the Halo 2 disc.
@@ -23,7 +23,7 @@ pub const AUTO_NAME: &str = "halo1.iso";
 
 /// `<data>/campaigns/halo1`.
 pub fn campaign_dir(data: &Path) -> PathBuf {
-    data.join("campaigns").join(h1campaign::manifest::KEY)
+    data.join("campaigns").join(h1_campaign::manifest::KEY)
 }
 
 /// A disc's size and modification time.

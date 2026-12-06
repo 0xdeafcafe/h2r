@@ -35,7 +35,7 @@ crate's tests check for overlaps and bounds.
 `layout!` is for runtime structures: objects, players, globals. A tag
 definition is not a view: the simulation reads tags through the typed
 store, whose structs are generated from the definition files
-([tag-store.md](../../rewrites/sim-tags/tag-store.md)).
+([tag-store.md](../../engine/sim-tags/tag-store.md)).
 
 - **Memory.** `Mem` and `MemMut` are two byte methods, implemented for
   `dyn GuestMemory`, `FakeGuest` and `FlatMemory`; `MemFault` is
@@ -58,7 +58,7 @@ store, whose structs are generated from the definition files
   lines. It generates getters and setters that read the same in both
   storages, `FIELDS`, `UNTYPED` and `sim_world::Record`, and implements
   `RecordImage` (`src/record.rs`). The declaring crate depends on
-  `sim-world`. See [sim-world.md](../../rewrites/sim-world/sim-world.md), "Typed records".
+  `sim-world`. See [sim-world.md](../../engine/sim-world/sim-world.md), "Typed records".
 - **Globals.** `global` is the one table of global addresses; `points`
   re-exports it unchanged. New globals go here.
 - **The guest boundary and the points.** `memory` (`GuestMemory`,
@@ -84,7 +84,7 @@ store, whose structs are generated from the definition files
 - **What sits on top.** `sim-objects` walks the objects pool over these
   views (live-slot scan, handles, child links, the definition table), and
   `sim-state` builds `ObjectView` and `UnitView` on it
-  ([sim-rewrite-objects.md](../../rewrites/sim-objects/sim-rewrite-objects.md) section 8); both add
+  ([sim-rewrite-objects.md](../../engine/sim-objects/sim-rewrite-objects.md) section 8); both add
   typed ids and kinds, not new offsets.
 - **Raw offsets.** `tests/raw_offsets.rs` counts `+ 0x..` and
   `wrapping_add(0x..)` in each reader crate's sources against a budget
@@ -148,7 +148,7 @@ At install (`hooks::verify`), each chain's point is checked against the
 loaded image. A point that is not what it says turns its features off
 with its name, address and the bytes found, as a missing original does.
 Runtimes with no XBE header at `0x10000` (synthetic tests) are not
-checked. `crates/rewrites/engine/tests/point_shapes.rs` checks the whole table
+checked. `crates/engine/engine/tests/point_shapes.rs` checks the whole table
 against the user's XBE:
 
 ```text

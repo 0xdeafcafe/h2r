@@ -1,5 +1,5 @@
 //! The `primitives` builder: a UI primitive as YAML
-//! (docs/rewrites/ui-prim/ui-primitives.md, "How to add a UI primitive").
+//! (docs/engine/ui-prim/ui-primitives.md, "How to add a UI primitive").
 //!
 //! A `primitives` item adds no tag. The game draws the doc on the native
 //! overlay, so the builder's work is the part that needs no map: the source

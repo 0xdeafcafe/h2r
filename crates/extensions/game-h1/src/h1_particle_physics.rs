@@ -1,6 +1,6 @@
 //! Halo 1 point physics and emitter clocks on native Halo 2 attachments.
 //!
-//! Only the marked tags built by h1objects take these paths. The guest owns
+//! Only the marked tags built by h1_objects take these paths. The guest owns
 //! the particle, emitter and effect records, including their lifetime and
 //! collision queries. No timing or particle state is kept on the host.
 
@@ -35,7 +35,7 @@ impl Feature for H1ParticlePhysics {
             "h1-particle-physics",
             "Halo 1 physics for attached particle systems",
         )
-        .doc("docs/tools/h1/objects/objects.md")
+        .doc("docs/games/h1/objects/objects.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

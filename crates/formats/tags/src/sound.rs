@@ -182,7 +182,7 @@ pub struct Chunk {
 
 /// `ugh!` extra info (block 10, element `0x2c`): the lip-sync resource one
 /// sound's `snd!` `+0xe` index names. Held as one `hklb` raw resource
-/// (docs/tools/h1/assets/sounds.md, "Dialogue mouth curves").
+/// (docs/games/h1/assets/sounds.md, "Dialogue mouth curves").
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExtraInfo {
     /// `+8`: the resource's raw pointer (file selector in the top two bits).
@@ -226,7 +226,7 @@ const EXTRA_INFO_LEN: usize = 0x2c;
 /// A locator element of an extra-info's `+0x18` child block.
 const LOCATOR_LEN: usize = 0x10;
 /// The mouth curve's rate: one aperture byte per tick at 30 Hz (E, the
-/// sampler at `0x218e50` scales it by 1/255; docs/tools/h1/assets/sounds.md,
+/// sampler at `0x218e50` scales it by 1/255; docs/games/h1/assets/sounds.md,
 /// "Dialogue mouth curves").
 pub const MOUTH_HZ: u32 = 30;
 /// The head of the locator that finds an extra-info's curve data buffer

@@ -1,13 +1,13 @@
 # hlmt: model (object model). Names from crates/formats/tags/src/object/layouts.rs (HLMT, VARIANT*,
 # REGION*, NODE; E/V evidence), docs/formats/tags/objects.md "hlmt object models",
 # docs/formats/tags/collision.md "hlmt region bytes" and the Halo 1 converter
-# crates/tools/h1objects/src/convert.rs (`h2` consts) / docs/tools/h1/objects/objects.md.
+# crates/games/h1-objects/src/convert.rs (`h2` consts) / docs/games/h1/objects/objects.md.
 # No community tag definition was used.
 
 # hlmt 0xfc..0x104 is an engine extension: the Halo 3 damage flags Halo 2's
-# new_damage_info has no bit for, written by h3convert and read by h3_sim for
+# new_damage_info has no bit for, written by h3-convert and read by h3_sim for
 # a hlmt in Halo 3's format. Every other Halo 3 damage number is a
-# new_damage_info field of the same name (docs/rewrites/h3-bipeds.md, "The
+# new_damage_info field of the same name (docs/games/h3/bipeds.md, "The
 # extension bytes"). A Halo 2 hlmt ends at 0xfc.
 group hlmt 0x104 align 4 retail=0xfc
   0x0 tagref render_model groups=mode -- V (layouts.rs:880; objects.md:157); the converter writes it (convert.rs:312,774)
@@ -50,7 +50,7 @@ group hlmt 0x104 align 4 retail=0xfc
       0x0 string string_0
       0x4 string string_4
       0x8 tagref object -- V: observed classes are object types (vehi, weap, scen, mach) (layouts.rs:792-798)
-    0x24 u32 h1_voice_selector -- H1 voice variant marker and authored selector (docs/tools/h1/ai/ai.md)
+    0x24 u32 h1_voice_selector -- H1 voice variant marker and authored selector (docs/games/h1/ai/ai.md)
     0x28 pad 0x4
     0x2c string string_2c
     0x30 tagref udlg_ref_30 groups=udlg -- V: udlg tags (layouts.rs:835)
@@ -174,7 +174,7 @@ group hlmt 0x104 align 4 retail=0xfc
     0x38 f32[3] inverse_left -- V: as mode node +0x38 (halo1/models.md:315)
     0x44 f32[3] inverse_up -- V: as mode node +0x44 (halo1/models.md:315)
     0x50 f32[3] inverse_position -- V: as mode node +0x50 (halo1/models.md:315; halo1/objects.md:217)
-  0x80 u32 h1_dialogue_flags -- converted biped dialogue rules (docs/tools/h1/ai/ai.md)
+  0x80 u32 h1_dialogue_flags -- converted biped dialogue rules (docs/games/h1/ai/ai.md)
   0x84 block block_84 0x14 align 4 -- V: at most one element (layouts.rs:941-947)
     0x0 unknown 0x4 seen=6
     0x4 unknown 0x4 seen=many

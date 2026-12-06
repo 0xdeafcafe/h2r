@@ -1,4 +1,4 @@
-//! `record!` in both storages (docs/rewrites/sim-world/sim-world-design.md, "`record!`").
+//! `record!` in both storages (docs/engine/sim-world/sim-world-design.md, "`record!`").
 
 use sim_world::{Reader, Record, Writer};
 

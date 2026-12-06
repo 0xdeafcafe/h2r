@@ -128,7 +128,7 @@ the renderer: `dev_texture::tile(family) -> Image` and
 writes each as a `bitm` (`content_kit::blockout::texture`: DXT5 with its mips
 and opaque alpha through `h1_assets::bitmaps::convert::convert_with`, as
 `pogo_kit::texture` writes its atlas) with a
-`shad` on a template the map has (`h1convert::shad::Library::build`
+`shad` on a template the map has (`h1_convert::shad::Library::build`
 over `shad::TEX_BUMP`, our bitmap as the base map). Four tiles (Floor,
 Wall, Ceiling, Trim) and the font are tags, at
 `forge\blockout\dev\<family>` and `forge\blockout\dev\font`. A tag is

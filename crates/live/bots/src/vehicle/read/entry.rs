@@ -8,7 +8,7 @@ use guest_layout::tags::GroupTag;
 use guest_layout::view::{Tags, objects};
 
 /// Entry marker (0xc6fb0) and admission limits (0xc9040). See
-/// h1objects/tests/vehicle_ground_disc.rs.
+/// h1_objects/tests/vehicle_ground_disc.rs.
 pub(super) fn read_into(
     m: &dyn GuestMemory,
     mode: Option<u32>,

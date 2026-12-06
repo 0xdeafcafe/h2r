@@ -1,7 +1,7 @@
 //! The ground rule (`0x820e7498`) and the ground mode's transitions over
 //! contacts, against hand-worked values and sweeps of a pill over a
 //! synthetic floor, slope and step in `sim-collision`
-//! (docs/rewrites/notes/2026-12-06-h3-bipeds-collision.md). No tag or map
+//! (docs/games/h3/notes/2026-12-06-h3-bipeds-collision.md). No tag or map
 //! is read.
 
 use std::sync::Arc;

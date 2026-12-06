@@ -25,5 +25,5 @@ Non-invasive guest-state telemetry for the retail game, and its live ingest. Gue
 ## Docs
 
 - [live-telemetry.md](../../../docs/live/live-telemetry/live-telemetry.md)
-- [havok-runtime.md](../../../docs/rewrites/sim-havok/havok-runtime.md)
+- [havok-runtime.md](../../../docs/engine/sim-havok/havok-runtime.md)
 - [agent-api.md](../../../docs/extensions/agent/agent-api.md)

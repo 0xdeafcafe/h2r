@@ -1,4 +1,4 @@
-//! One BSP's lightmap bundle (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+//! One BSP's lightmap bundle (docs/engine/native-render/lighting/gpu-lightmaps.md,
 //! "The bake", "Tiers and times" and "Install"): the receivers of every
 //! page, the sun's visibility per sky light, the paths up to the tier's
 //! bar or cap, the accumulate and the finish, as the `Bundle` the game

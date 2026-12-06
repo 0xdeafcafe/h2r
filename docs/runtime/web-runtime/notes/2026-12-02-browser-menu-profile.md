@@ -85,7 +85,7 @@ real time; a faster lifted module cannot.
 Hiding `navigator.gpu` from the page (so the worker gets no canvas and
 installs no presenter) does not give a game that runs undrawn, as the
 page's message says: step 2 traps on a panic in
-`crates/rewrites/render-bridge/src/guest_entries.rs:242`, the D3D entry
+`crates/engine/render-bridge/src/guest_entries.rs:242`, the D3D entry
 `D3D_MakeRequestedSpace` not implemented.
 
 ### Reproducing the browser side

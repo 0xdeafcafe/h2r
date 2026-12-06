@@ -1,7 +1,7 @@
 # Hot iteration: live tag edits and a hot host renderer
 
 Status: Partly built. The watched directory supports translated WGSL programs and Contact AO. The agent API also provides shader parameters, pass toggles, program dumps and journalled tag edits. See [What is left](#what-is-left).
-Code: `crates/extensions/agent/src/hot.rs`, `crates/extensions/agent-proto/src/hot.rs`, `crates/platform/hot-render/src/lib.rs`, `crates/rewrites/native-render/src/contact_ao.rs`. Tests: `crates/extensions/agent/src/hot/tests.rs`, `crates/platform/hot-render/src/tests.rs`, `contact_ao::tests`.
+Code: `crates/extensions/agent/src/hot.rs`, `crates/extensions/agent-proto/src/hot.rs`, `crates/platform/hot-render/src/lib.rs`, `crates/engine/native-render/src/contact_ao.rs`. Tests: `crates/extensions/agent/src/hot/tests.rs`, `crates/platform/hot-render/src/tests.rs`, `contact_ao::tests`.
 Switch: none.
 
 Nothing here was established by running the game.
@@ -40,7 +40,7 @@ reloading host render code as a dylib:
 ### Contact AO
 
 On a native host, enable Ambient Occlusion → Contact. Copy
-`crates/rewrites/native-render/src/contact_ao.wgsl` into the root of the
+`crates/engine/native-render/src/contact_ao.wgsl` into the root of the
 override directory with the same name. Saving it requests both Contact AO
 pipelines. The renderer validates them on a background worker for its game
 colour target and publishes the pair at a frame boundary.
@@ -157,7 +157,7 @@ Host methods (`agent_proto::hot::method`, `crates/extensions/agent/src/hot.rs`):
 | `render.reload` | act | `{dir?}` → `{loaded, changed, native_shaders?, problems, generation}` |
 | `render.programs` | read | `{vertex?, limit?}` → `{total, programs: [{program, shader, vertex, textures, discards, warnings, override}]}` |
 | `render.dump` | act | `{program?, to?}` → queued; written at the next frame |
-| `render.param` | act | `{}` list, `{name}` read, `{name, value}` set, `{name, value: null}` reset; the host's own too: `sun.*`, `clouds.<field>` ([clouds.md](../../rewrites/native-render/post/clouds.md), "Tuning live") |
+| `render.param` | act | `{}` list, `{name}` read, `{name, value}` set, `{name, value: null}` reset; the host's own too: `sun.*`, `clouds.<field>` ([clouds.md](../../engine/native-render/post/clouds.md), "Tuning live") |
 | `render.toggle` | act | `{}` list, `{name}` read, `{name, on}` set, `{name, on: null}` reset |
 
 Native shader status rows carry `file`, the `requested` and `active`

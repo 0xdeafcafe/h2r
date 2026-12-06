@@ -295,7 +295,7 @@ inputs = [
 
 # The campaign loading screen as primitive data: the game bakes the same file
 # (`loading::screen::SOURCE`) and the build checks it by YAML path
-# (docs/rewrites/ui-prim/ui-primitives.md, "The loading screen").
+# (docs/engine/ui-prim/ui-primitives.md, "The loading screen").
 [[item]]
 kind = "primitives"
 source = "primitives/loading.yaml"

@@ -1355,7 +1355,7 @@ fn framed_by(registry: hooks::Registry) -> Vec<&'static str> {
 /// A default play (autorecorded, signed in to Live, in a window) fits the
 /// guest camera to the window and renders on the private random stream:
 /// neither the film nor the Live HLE turns either off. Lockstep keeps the
-/// retail camera and takes the private stream (docs/rewrites/native-render/post/high-resolution.md,
+/// retail camera and takes the private stream (docs/engine/native-render/post/high-resolution.md,
 /// "Widescreen projection" and "Determinism").
 #[cfg(feature = "gpu")]
 #[test]
@@ -1374,7 +1374,7 @@ fn a_default_play_fits_the_guest_camera_and_renders_on_its_own_stream() {
     assert!(hooked_at(registry_for_profile(&lockstep, profile), "VIEW_PROJECTION_TERMS").is_empty());
     assert!(framed_by(registry_for_profile(&lockstep, profile)).contains(&crate::render_rng::ID));
     // The render's arena scratch is its own copy in every rendering
-    // session too (docs/rewrites/sim-bridge/sim-render-split.md, slice 8).
+    // session too (docs/engine/sim-bridge/sim-render-split.md, slice 8).
     for case in [&play, &lockstep] {
         assert!(framed_by(registry_for_profile(case, profile)).contains(&crate::render_scratch::ID));
     }
@@ -1386,7 +1386,7 @@ fn a_default_play_fits_the_guest_camera_and_renders_on_its_own_stream() {
 /// the frame step's alone, so its name is on the allow list. And the hooks
 /// that still keep `RENDER_FRAME`'s chain off it, each with why: a ratchet,
 /// the list only shrinks as each one leaves the chain
-/// (docs/rewrites/sim-bridge/sim-render-split.md, "The scene thread").
+/// (docs/engine/sim-bridge/sim-render-split.md, "The scene thread").
 #[cfg(feature = "desktop-runtime")]
 #[test]
 fn the_scene_thread_runs_the_views_and_render_frames_chain_holds_only_the_frame_step() {
@@ -1431,7 +1431,7 @@ fn the_scene_thread_runs_the_views_and_render_frames_chain_holds_only_the_frame_
 
 /// Every rendering session holds the flare state in the render's store,
 /// lockstep and replays included, so its bytes in the arena are the
-/// simulation's alone (docs/rewrites/sim-bridge/sim-render-split.md, slice 6).
+/// simulation's alone (docs/engine/sim-bridge/sim-render-split.md, slice 6).
 #[test]
 fn every_rendering_session_keeps_the_flare_state_out_of_the_arena() {
     let profile = super::compiled_render_hooks();

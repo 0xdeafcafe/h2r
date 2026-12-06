@@ -418,7 +418,7 @@ Capabilities `hud.message` (exists), `hud.widgets` ("draws on the HUD")
 and `hud.waypoints` ("marks places and things").
 
 A script declares its HUD once, as the HUD kit describes one
-([hud-kit.md](../../tools/hud-kit/hud-kit.md#the-model-cratesrewriteshud-kit-core)): a fixed
+([hud-kit.md](../../tools/hud-kit/hud-kit.md#the-model-cratesenginehud-kit-core)): a fixed
 list of widgets and waypoints, each a kind and a place. A state only
 shows, hides and words them.
 
@@ -500,7 +500,7 @@ its feed is slice GE5 of
 ### Physics
 
 Halo 2's physics is Havok at an exact 30 Hz tick
-([havok-runtime.md](../../rewrites/sim-havok/havok-runtime.md),
+([havok-runtime.md](../../engine/sim-havok/havok-runtime.md),
 [high-framerate.md](../../extensions/game/high-framerate.md)). Biped state reads on the host
 require `hud.superbounce`.
 Writes need `physics.push` ("pushes objects") or `player.push` ("pushes
@@ -568,7 +568,7 @@ tick like any impulse, and the velocity flag carries it. Writing
 positions of bodies in contact, the pair word, contact points, per-body
 gravity or collision filters is refused by having no entry: the Havok
 heap is outside the checkpoint arena
-([sim-rewrite-havok.md](../../rewrites/sim-havok/sim-rewrite-havok.md#31-the-havok-heap-is-not-in-the-checkpoint-arena)),
+([sim-rewrite-havok.md](../../engine/sim-havok/sim-rewrite-havok.md#31-the-havok-heap-is-not-in-the-checkpoint-arena)),
 a write there is not in a snapshot, and nothing replicates it. So the
 API is one way in each direction: physics to script as rounded reads and
 events, script to physics as a bounded velocity. A superbounce stays
@@ -585,7 +585,7 @@ Reads and one event, no capability. Slice W9.
 | `tag_int(t, "field")`, `tag_fixed(t, "field")` | `tag_int`, `tag_fixed`, reads | both arguments are constants written in the call (the verifier's `field_reads` holds each to the two `Const` ops before it). The field is a path of our own names (`vitals.maximum_shield`), resolved at load against the typed tag definitions (`tags::defs`) to an offset and a type by `world::data::DefsSchema`, and refused by name by `rules::fields::check` when they lack it. The game holds no tag paths, so `world::map_tags::activate` reads the loaded map's tag index through the VFS at `GAME_ACTIVATE` (**Code**, `crates/extensions/game-rules/src/rules/world/map_tags.rs`; with `map_areas::activate`, from `EditorSources::activated`): each tag's path, group and datum. `Runtime::start` calls `rules::fields::check` after the label check, with `DefsSchema` over that index, and blocks the game on each problem (a tag the map lacks, a group or field the definitions lack, a float read by `tag_int`; one problem when the index could not be read). `Runtime::swap` and a film follow the label check's rules. The VM's read (`map_tags::read`) finds the tag's entry by its datum (`engine::tags::tag_entry_checked`, group and salt must match), reads the field's bytes at its defs offset from the entry's data address, and answers 0 for a tag the guest has not loaded | built; the rules half is also tested on `FakeGame` |
 | `squad_alive(s)` | exists | `actor_net::squads::count_by_squad` | named |
 | `squad_fighting(s)`, `squad_strength(s)` (`fixed`, 0 to 1) | reads | actor state beyond what the agent API's `world.ai` snapshot reads (`crates/extensions/agent/src/ai.rs`); no engine field is traced | untraced: the fake answers, a host refuses a script that reads either |
-| `on actor_kill`, `on actor_assist`, `on squad_dead` | exist | `SimEvent::ActorKilled` (`crates/rewrites/sim-objects/src/events.rs`) | named |
+| `on actor_kill`, `on actor_assist`, `on squad_dead` | exist | `SimEvent::ActorKilled` (`crates/engine/sim-objects/src/events.rs`) | named |
 | `on damage(o, by, amount)` | an event | `SimEvent::Damage`, the same stream: `o` the object, `by` the player it is credited to (`none` for none), `amount` the body and shield damage together as a fraction of full vitality. `world::data::damage_inputs` maps a tick's events to `Input::Damage`, the first 16 in the order the game applied them. `Runtime::post_tick` takes the tick's sim events (`sim_state::events`, filled by the object update in Rust), fires the damage inputs before the roster's changes and `on tick`, and drains them only for a script with an `on damage` handler | built; a tick with no events fires none |
 | a map's own squads, by name: `label wardens: squad = "<squad name>"` | none | the scenario's squad block (`scnr+0x160`) is not read, and a kit squad slot is `squad(n)`; no research row settles the name lookup | not built; no label kind `squad` exists, so the declaration is a compile error |
 

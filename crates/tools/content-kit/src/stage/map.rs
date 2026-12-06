@@ -19,15 +19,15 @@
 //! 3. A layer over the base ([`StageSource`]) gives that scenario and two
 //!    placeholders for the `sbsp` and `ltmp`, and hides the base's
 //!    scenario and level. Closure from the globals, the scenario and the
-//!    base's kept groups and prefixes (`h1convert::fresh::KEEP_GROUPS`,
+//!    base's kept groups and prefixes (`h1_convert::fresh::KEEP_GROUPS`,
 //!    `KEEP_PREFIXES`), then `tags::repo::to_tag_set`. A missing tag, a
 //!    lossy tag or a dangling reference is an error naming it.
 //! 4. [`kit::install`] adds the stage's tags (the sky among them, named by
 //!    the scenario's skies block) and writes the structure into the
 //!    placeholders; the scenario's descriptor takes that BSP section.
 //! 5. The sound gestalt is cut to the sounds kept
-//!    (`h1convert::compact::gestalt`), the bitmaps' and gestalt's blocks
-//!    kept to their own tags (`h1convert::scratch::scope_shares`), the
+//!    (`h1_convert::compact::gestalt`), the bitmaps' and gestalt's blocks
+//!    kept to their own tags (`h1_convert::scratch::scope_shares`), the
 //!    scenario's blocks shared with no other tag, and the map built with
 //!    the builder's tag-memory check on.
 //!
@@ -68,8 +68,8 @@ const START_POSITION: usize = 0x00;
 const START_FACING: usize = 0x0c;
 
 /// The root blocks emptied: the base's placements
-/// (`h1convert::apply::BASE_OBJECTS`), its netgame flags and equipment,
-/// its light fixtures and decorators (`h1convert::convert::BASE_BLOCKS`),
+/// (`h1_convert::apply::BASE_OBJECTS`), its netgame flags and equipment,
+/// its light fixtures and decorators (`h1_convert::convert::BASE_BLOCKS`),
 /// all placed for its own level, its BSP switches, and its skies (the
 /// stage's own is named once the structure is written, [`kit::install`]).
 fn cleared() -> Vec<(u32, &'static str)> {
@@ -87,7 +87,7 @@ fn cleared() -> Vec<(u32, &'static str)> {
     .iter()
     .map(|&k| (scenario_layout::block(k).offset, k.name()))
     .collect();
-    for (at, what) in h1convert::convert::BASE_BLOCKS {
+    for (at, what) in h1_convert::convert::BASE_BLOCKS {
         out.push((at as u32, what));
     }
     out.push((BSP_SWITCHES, "bsp_switches"));
@@ -486,7 +486,7 @@ pub fn edit_scenario(
         let dropped = empty_block(tree, 0, *at);
         edit.cleared.push(((*what).to_owned(), dropped));
     }
-    for &(at, size) in &h1convert::fresh::BASE_PALETTES {
+    for &(at, size) in &h1_convert::fresh::BASE_PALETTES {
         let Some(c) = child(tree, 0, at) else {
             continue;
         };
@@ -502,11 +502,11 @@ pub fn edit_scenario(
             }
         }
     }
-    if let Some(c) = child(tree, 0, h1convert::convert::TRIGGER_VOLUMES as u32) {
+    if let Some(c) = child(tree, 0, h1_convert::convert::TRIGGER_VOLUMES as u32) {
         let n = &mut tree.nodes[c as usize];
-        let size = h1convert::convert::TRIGGER_VOLUME;
+        let size = h1_convert::convert::TRIGGER_VOLUME;
         for e in 0..n.count as usize {
-            for (k, v) in h1convert::convert::PARKED.iter().enumerate() {
+            for (k, v) in h1_convert::convert::PARKED.iter().enumerate() {
                 let at = e * size + 0x24 + 4 * k;
                 n.bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
             }
@@ -927,10 +927,10 @@ pub fn build_over(
         if built_here.contains(&k.group) {
             continue;
         }
-        let group = h1convert::fresh::KEEP_GROUPS
+        let group = h1_convert::fresh::KEEP_GROUPS
             .iter()
             .any(|g| k.group == FourCC(**g));
-        let prefix = h1convert::fresh::KEEP_PREFIXES
+        let prefix = h1_convert::fresh::KEEP_PREFIXES
             .iter()
             .any(|p| k.path.starts_with(p));
         if group || prefix {
@@ -1009,7 +1009,7 @@ pub fn build_over(
     if let Some(TagPayload::Built(root)) = set.tag_mut(scenario).map(|t| &mut t.payload) {
         unshare(root);
     }
-    let (gestalt, gestalt_whole) = match h1convert::compact::gestalt(&mut set) {
+    let (gestalt, gestalt_whole) = match h1_convert::compact::gestalt(&mut set) {
         Ok(c) => (
             Some(format!(
                 "{} sounds; {} to {} chunks; {} to {} bytes",
@@ -1019,7 +1019,7 @@ pub fn build_over(
         ),
         Err(e) => (None, Some(e.to_string())),
     };
-    h1convert::scratch::scope_shares(&mut set);
+    h1_convert::scratch::scope_shares(&mut set);
     set.scenario_path = project.scenario.clone();
 
     let (bytes, out) = set

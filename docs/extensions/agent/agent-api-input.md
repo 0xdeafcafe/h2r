@@ -42,7 +42,7 @@ voice has an empty list. Two streams for one `loop` with different
 restart that left the old sounds playing out. `pending_sounds` lists the
 table sounds whose ADPCM clip is still decoding (`plays: "waiting"`),
 which have no voice yet; the next frame after the decode starts them
-([sound-instances.md](../../rewrites/sim-sound/sound-instances.md#mixer-feed)).
+([sound-instances.md](../../engine/sim-sound/sound-instances.md#mixer-feed)).
 
 `starts` follows a sound from its request to the mixer, counted since the
 process started (`sim_bridge::sim_sound::entries::start_path`): `requested`
@@ -64,7 +64,7 @@ feed's `feed.*` counters without the prefix (`started`, `culled`,
 climbs with `admitted` is the end that empties the table. Retail drops a refused
 start with no trace; these are the `sound.start.*` and `sound.*` counters
 of `sim.ledger`
-([sound-instances.md](../../rewrites/sim-sound/sound-instances.md#counters)).
+([sound-instances.md](../../engine/sim-sound/sound-instances.md#counters)).
 A script's sound that `hs.calls` lists but no voice plays shows here as
 the step whose count climbs with it.
 
@@ -312,7 +312,7 @@ panel calls them ([cinematics.md](../../apps/studio/cinematics.md)).
   `cinematic_stop` and `camera_control` do not run; `note` says the camera
   and letterbox stay as it left them.
 - **Skip.** What a player's press of A does to a skippable cutscene
-  (`engine::cinematic_skip`, `crates/rewrites/engine/src/cinematic_skip.rs`).
+  (`engine::cinematic_skip`, `crates/engine/engine/src/cinematic_skip.rs`).
   Use it, or the `game.skip_cutscenes` setting below, to get past a
   level's intro before a gameplay check; `cinematic.stop` does not skip
   (the map's own scripts carry on). `skipped` true means the skip was
@@ -385,7 +385,7 @@ as `since` on the next poll. The VM reports each call to the engine
 arguments are in, and `wake` and `sleep_forever` with the script they
 name; the VM reports the value once the call returns
 (`Engine::traced_result`), and the ring sets it on the call's record. The running game keeps the last 4,096 in a ring
-(`crates/rewrites/engine/src/hs_runtime/calls.rs`) that a checkpoint
+(`crates/engine/engine/src/hs_runtime/calls.rs`) that a checkpoint
 revert leaves alone, so a cutscene's calls stay readable after the revert
 that ends it; a new map empties it.
 
@@ -1029,7 +1029,7 @@ numbers. A refused call changes nothing. The edit is presentation only: the
 shot's ray does not read it ([vr-head-look.md, "Editing the grip live"](../game/vr-head-look.md#editing-the-grip-live)).
 Types in `crates/extensions/agent-proto/src/vr_grip.rs`, the methods in
 `crates/extensions/game-vr/src/vr_grip.rs`, the table in
-`crates/rewrites/native-render/src/hand_pose/edit.rs`.
+`crates/engine/native-render/src/hand_pose/edit.rs`.
 
 ```sh
 h2 agent vr.grip

@@ -1,10 +1,10 @@
 # Light gather: counters, tests and live checks
 
 Status: Partly built. The checks of L1 to L8 exist; those of L9 and the live parity and timing gates are open.
-Code: `crates/rewrites/engine/tests/light_gather.rs`, `light_gather_differential.rs`, `crates/rewrites/render-bridge/tests/native_lights.rs`.
+Code: `crates/engine/engine/tests/light_gather.rs`, `light_gather_differential.rs`, `crates/engine/render-bridge/tests/native_lights.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
-This page is the check list for the slices of [native-light-gather.md](../rewrites/native-render/lighting/native-light-gather.md): the counters that report each body, and per slice the tests, the live check and the refusal. Every slice's gate starts with the hash gate: `sim.hashes` equal row by row on two launches, `impl.render.native=off` against the default (framescene.md 9.3). "Differential" means the lifted original on the IR interpreter from seeded states, compared as `crates/rewrites/engine/tests/sim_objects_differential.rs` compares: the callout transcript (target, return site, registers, all memory outside the dead stack) and the final state.
+This page is the check list for the slices of [native-light-gather.md](../engine/native-render/lighting/native-light-gather.md): the counters that report each body, and per slice the tests, the live check and the refusal. Every slice's gate starts with the hash gate: `sim.hashes` equal row by row on two launches, `impl.render.native=off` against the default (framescene.md 9.3). "Differential" means the lifted original on the IR interpreter from seeded states, compared as `crates/engine/engine/tests/sim_objects_differential.rs` compares: the callout transcript (target, return site, registers, all memory outside the dead stack) and the final state.
 
 | Slice | Differential | Unit tests in |
 |---|---|---|
@@ -96,4 +96,4 @@ L8 counts one `native_scene_lists_typed_light_passes_native` per committed dynam
 
 ## Related
 
-[native-light-gather.md](../rewrites/native-render/lighting/native-light-gather.md), [retire-d3d.md](retire-d3d.md), [native-lights.md](../rewrites/native-render/lighting/native-lights.md), [native-shadow-layers.md](../rewrites/native-render/lighting/native-shadow-layers.md).
+[native-light-gather.md](../engine/native-render/lighting/native-light-gather.md), [retire-d3d.md](retire-d3d.md), [native-lights.md](../engine/native-render/lighting/native-lights.md), [native-shadow-layers.md](../engine/native-render/lighting/native-shadow-layers.md).

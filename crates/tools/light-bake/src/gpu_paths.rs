@@ -1,4 +1,4 @@
-//! Step 5 of the bake on the GPU (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+//! Step 5 of the bake on the GPU (docs/engine/native-render/lighting/gpu-lightmaps.md,
 //! "The bake"): the paths of [`crate::paths`] as a wavefront around the
 //! compute tracer, `gpu_paths.wgsl`.
 //!

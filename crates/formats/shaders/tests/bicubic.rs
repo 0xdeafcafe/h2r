@@ -1,4 +1,4 @@
-//! The smooth lightmap fetch (docs/rewrites/native-render/post/graphics-options.md,
+//! The smooth lightmap fetch (docs/engine/native-render/post/graphics-options.md,
 //! "Lightmap Filtering"): `PixelOptions::bicubic` puts four bilinear taps
 //! where a lightmap stage's plain fetch was, branching on `xps.alpha_ref.y`,
 //! and leaves every other program as it was.

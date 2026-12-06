@@ -48,7 +48,7 @@ logging::warn_once!(target: "gap", "{name}; it draws as nothing");
 logging::warn_once!(target: "native_objects", key: handle, "object {handle:#x} not drawn: {why}");
 ```
 
-`warn_once!`, `error_once!` and `info_once!` log a key once a run. The key is the target plus the formatted text, or the target plus `key: <expr>` when the text holds something that changes. `render_bridge::gap::once` and `hit` use it for draw gaps ([native-menus-overlay.md](../../rewrites/native-render/ui/native-menus-overlay.md), "Gaps").
+`warn_once!`, `error_once!` and `info_once!` log a key once a run. The key is the target plus the formatted text, or the target plus `key: <expr>` when the text holds something that changes. `render_bridge::gap::once` and `hit` use it for draw gaps ([native-menus-overlay.md](../../engine/native-render/ui/native-menus-overlay.md), "Gaps").
 
 ## Reading the log
 

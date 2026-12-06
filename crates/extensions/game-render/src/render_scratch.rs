@@ -1,4 +1,4 @@
-//! The render's scratch off the arena (docs/rewrites/sim-bridge/sim-render-split.md,
+//! The render's scratch off the arena (docs/engine/sim-bridge/sim-render-split.md,
 //! "6. Render scratch and stamps", slice 8). The frame step writes three
 //! kinds of render-only bytes into the game-state arena: the
 //! render-state cache at `[0x00509434]` (the object setup's lighting
@@ -242,7 +242,7 @@ pub struct RenderScratch(Arc<Mutex<Store>>);
 impl Feature for RenderScratch {
     fn manifest(&self) -> Manifest {
         Manifest::new(ID, "The render's scratch in a store of its own, off the arena")
-            .doc("docs/rewrites/sim-bridge/sim-render-split.md")
+            .doc("docs/engine/sim-bridge/sim-render-split.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), hooks::BuildError> {

@@ -4,7 +4,7 @@ Status: Built.
 Code: `crates/platform/input/src/head_look.rs` (`set`, `current`), the
 glue in `crates/extensions/game-vr/src/head_look_glue.rs` (the `head-look`
 feature and the agent methods), the application in
-`crates/rewrites/render-bridge/src/scene_step.rs` (`game_record`,
+`crates/engine/render-bridge/src/scene_step.rs` (`game_record`,
 `head_turned`). Tests: `head_look.rs`, `head_look_glue.rs`,
 `head_look_turns_only_its_own_game_view` in `scene_step.rs`, the
 `turned` tests in `crates/platform/frame-types/src/camera.rs`.
@@ -379,7 +379,7 @@ sun's cascades and the local-light faces (both from the eyes' cover and
 the draw's one light offer, `local_shadows::take_offer`), the object
 shadows' sun tiles and the particle kernels. Drawing both eyes in one
 multiview pass is
-[stereo-single-pass.md](../../rewrites/native-render/stereo-single-pass.md):
+[stereo-single-pass.md](../../engine/native-render/stereo-single-pass.md):
 the device, the eye block and the two-layer target are built, and no
 stage draws through them yet.
 
@@ -541,7 +541,7 @@ misses the fired shot is a bug in `blend_toward`'s inputs, not a second aim.
 
 Code: `crates/extensions/game-vr/src/pickup_cue.rs` (the candidate, the
 occlusion cast), `strings::is_prompt` in
-`crates/rewrites/render-bridge/src/native_hud/strings.rs`,
+`crates/engine/render-bridge/src/native_hud/strings.rs`,
 `ui_fit::prompt_lift`, `immersive::place_pickup`,
 `game::hud_overlay::pickup_bracket`. Agent API: `pickup` in
 [`vr.rig`](../agent/agent-api-input.md).
@@ -669,7 +669,7 @@ canvas on both axes is a backdrop of the flat screen, not HUD art;
 Raise a scoped gun until its eyepiece is near an eye and lined up with it,
 and that eye sees the zoomed view down the barrel through a lens at the
 eyepiece. The other eye, and the rest of the eye's view, stay as they are.
-The lens is a [`Scope`](../../../crates/rewrites/native-render/src/immersive.rs)
+The lens is a [`Scope`](../../../crates/engine/native-render/src/immersive.rs)
 (`native_render::sight`), so it is drawn the zoom ring's way, not by a
 pipeline of its own.
 
@@ -1798,7 +1798,7 @@ packets were. A new size or bitrate makes a new session.
 The fallback is the sidecar below. When the session cannot be made, a
 property it needs is refused, or a frame fails (an earlier build saw every
 session in the game's process answer kVTVideoEncoderMalfunctionErr after its
-first frame, `docs/rewrites/native-render/notes/2026-12-01-vt-poisoned-in-game.md`),
+first frame, `docs/engine/native-render/notes/2026-12-01-vt-poisoned-in-game.md`),
 the encoder thread logs `head eyes: direct VideoToolbox unavailable (<why>);
 falling back to the ffmpeg sidecar` once and runs the sidecar for the rest of
 the process. The sidecar also stays the preview's encoder and the only one

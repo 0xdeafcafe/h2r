@@ -1,6 +1,6 @@
 //! Line geometry from the loaded scenario and active structure BSP.
 //! Field layouts are in tags' sbsp definition and the H2 scenario writer in
-//! h1campaign/src/scenario.rs (trigger_volumes and the kill-trigger list).
+//! h1_campaign/src/scenario.rs (trigger_volumes and the kill-trigger list).
 //! Starting locations and netgame flags are `map::scenario_layout`'s
 //! blocks; the nav lines are the BSP's pathfinding links
 //! (`tags::pathfinding`, docs/formats/tags/pathfinding.md).
@@ -32,7 +32,7 @@ const MAX_DECODE_BYTES: u64 = 128 << 20;
 // an output slot and would otherwise evade the line limit.
 const MAX_PLACED_LINES: usize = 4 * MAX_LINES;
 
-const INVISIBLE: u8 = 1 << 1; // docs/tools/h1/assets/map-format.md, collision surface flags
+const INVISIBLE: u8 = 1 << 1; // docs/games/h1/assets/map-format.md, collision surface flags
 
 /// Static debug edges for one map's active BSP.
 #[derive(Clone, Default)]
@@ -264,7 +264,7 @@ impl StaticViews {
             if self.collision.len() == MAX_LINES && self.barriers.len() == MAX_LINES {
                 break;
             }
-            // docs/rewrites/sim-collision/collision-queries.md, entry E: the per-definition
+            // docs/engine/sim-collision/collision-queries.md, entry E: the per-definition
             // collision test receives the eight-block descriptor at +0x70.
             let at = base + i * InstancedGeometryDefinition::SIZE + 0x70;
             let mesh = CollisionMesh::read(view, at, &mut bytes_left)?;

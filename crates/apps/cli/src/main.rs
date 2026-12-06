@@ -218,7 +218,7 @@ const USAGE: &str = "usage: h2 <command> [disc]
   bitmap <map> <tag>      decode a bitmap tag to PNG (--image N --out DIR --mips)
   bitmap --all <map>      bulk decode check of every bitmap in a map
   render-census <map|all> the content the native renderer refuses, per map and combined
-                          (docs/rewrites/native-render/world/render-census.md)
+                          (docs/engine/native-render/world/render-census.md)
   bots nav <map|all>      build the bots' nav mesh and walls into <data>/bots
                           (docs/live/bots/bots.md)
   bots test               Clankers in a Live custom game, unattended: a local
@@ -240,16 +240,16 @@ const USAGE: &str = "usage: h2 <command> [disc]
                           import the Halo 1 disc (default disc/halo1.iso) and Custom
                           Edition maps into the tag store: every asset once and each
                           level as a scenario; `h2 play` does it by itself when
-                          halo1.iso is next to the disc (docs/tools/h1/asset-store.md)
+                          halo1.iso is next to the disc (docs/games/h1/asset-store.md)
   import halo3 [iso] [--map NAME]... [--data DIR] [--force] [--dry-run]
                           import Halo 3's bitmaps and structure BSPs (default disc/halo3.iso,
-                          map guardian) into the tag store under halo3 (docs/tools/h3/import.md)
+                          map guardian) into the tag store under halo3 (docs/games/h3/import.md)
   parity <h1.iso> <data root> <case> <socket>   compare a running level with its Halo 1 source
   h1 info <iso|map> [map] Halo 1 map header, tag index and tag counts by group
   h1 tags <iso|map> [map] [--group G]
-                          Halo 1 map's tags (docs/tools/h1/assets/map-format.md)
+                          Halo 1 map's tags (docs/games/h1/assets/map-format.md)
   h1 bitmap <iso|map> [map] <tag> --out DIR [--mips]
-                          Halo 1 bitmap's images as PNGs (docs/tools/h1/assets/bitmaps.md)
+                          Halo 1 bitmap's images as PNGs (docs/games/h1/assets/bitmaps.md)
   import-mappack <iso> [--data DIR]
                           install the Multiplayer Map Pack disc's maps into the
                           emulated hard disk (docs/formats/content/map-pack.md)

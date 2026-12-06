@@ -95,7 +95,7 @@ pub mod method {
     /// End the running parity trace, keeping its ticks ([`super::parity`]).
     pub const PARITY_STOP: &str = "sim.parity.stop";
     /// The render-writes census ([`super::render_writes`],
-    /// docs/rewrites/sim-bridge/sim-render-split.md).
+    /// docs/engine/sim-bridge/sim-render-split.md).
     pub const RENDER_WRITES: &str = "sim.render_writes";
     /// Save a player's position and facing under a slot
     /// ([`super::MarkParams`], [`super::Mark`]).

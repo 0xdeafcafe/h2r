@@ -18,7 +18,7 @@ struct item 0x12c
   0xec string switch_to_message
   0xf0 string switch_to_from_ai_message
   0xf4 tagref ref_f4 groups=foot -- V: material effects in the item layer
-  0xfc tagref collision_sound -- V: snd! on retail items (docs/tools/h1/objects/objects.md, "Weapon effects and sounds")
+  0xfc tagref collision_sound -- V: snd! on retail items (docs/games/h1/objects/objects.md, "Weapon effects and sounds")
   0x104 block predicted_bitmaps 0x8 align 4
     0x0 tagref bitmap
   0x10c tagref detonation_damage_effect
@@ -33,7 +33,7 @@ group weap 0x364 retail=0x31c
   0x136 i16 maximum_alternate_shots_loaded
   0x138 f32 turn_on_time
   0x13c f32 ready_time
-  0x140 tagref ready_effect -- E/V: docs/tools/h1/objects/objects.md, "Weapon effects and sounds"
+  0x140 tagref ready_effect -- E/V: docs/games/h1/objects/objects.md, "Weapon effects and sounds"
   0x148 tagref ready_damage_effect groups=jpt! -- V (object/layouts.rs WEAP): jpt! where set; a definition default of zero words reads as a reference to tag 0
   0x150 f32 heat_recovery_threshold
   0x154 f32 overheated_threshold
@@ -42,9 +42,9 @@ group weap 0x364 retail=0x31c
   0x160 f32 heat_loss_per_second
   0x164 f32 heat_illumination
   0x168 f32 overheated_heat_loss_per_second
-  0x16c tagref overheated_effect -- E/V: docs/tools/h1/objects/objects.md, "Weapon effects and sounds"
+  0x16c tagref overheated_effect -- E/V: docs/games/h1/objects/objects.md, "Weapon effects and sounds"
   0x174 tagref overheated_damage_effect groups=jpt! -- V (object/layouts.rs WEAP): jpt! where set; a definition default of zero words reads as a reference to tag 0
-  0x17c tagref detonation_effect -- E/V: docs/tools/h1/objects/objects.md, "Weapon effects and sounds"
+  0x17c tagref detonation_effect -- E/V: docs/games/h1/objects/objects.md, "Weapon effects and sounds"
   0x184 tagref detonation_damage_effect groups=jpt! -- V (object/layouts.rs WEAP): jpt! where set; a definition default of zero words reads as a reference to tag 0
   0x18c tagref player_melee_damage groups=jpt! -- V (object/layouts.rs WEAP): jpt! where set; a definition default of zero words reads as a reference to tag 0
   0x194 tagref player_melee_response groups=jpt! -- V (object/layouts.rs WEAP): jpt! where set; a definition default of zero words reads as a reference to tag 0
@@ -89,9 +89,9 @@ group weap 0x364 retail=0x31c
   0x258 f32 age_rate_of_fire_penalty
   0x25c f32 age_misfire_start
   0x260 f32 age_misfire_chance
-  0x264 tagref pickup_sound -- E/V: docs/tools/h1/objects/objects.md, "Weapon effects and sounds"
-  0x26c tagref zoom_in_sound -- E/V: docs/tools/h1/objects/objects.md, "Weapon effects and sounds"
-  0x274 tagref zoom_out_sound -- E/V: docs/tools/h1/objects/objects.md, "Weapon effects and sounds"
+  0x264 tagref pickup_sound -- E/V: docs/games/h1/objects/objects.md, "Weapon effects and sounds"
+  0x26c tagref zoom_in_sound -- E/V: docs/games/h1/objects/objects.md, "Weapon effects and sounds"
+  0x274 tagref zoom_out_sound -- E/V: docs/games/h1/objects/objects.md, "Weapon effects and sounds"
   0x27c f32 active_camo_ding
   0x280 f32 active_camo_regrowth_rate
   0x284 unknown 0x4
@@ -113,7 +113,7 @@ group weap 0x364 retail=0x31c
     0x0 enum16 type
     0x2 i16 resource_index
     0x4 datum tag_index
-  0x2c0 block magazines 0x5c align 4 -- V2 (docs/tools/h1/objects/objects.md): magazine elements, stride 0x5c
+  0x2c0 block magazines 0x5c align 4 -- V2 (docs/games/h1/objects/objects.md): magazine elements, stride 0x5c
     0x0 flags32 flags
     0x4 i16 rounds_recharged
     0x6 i16 rounds_total_initial -- V: equals Halo 1's magazine +0x6 on the retail pairs (weapon_rebuild_disc)
@@ -238,7 +238,7 @@ group weap 0x364 retail=0x31c
   0x308 f32[3] first_person_weapon_offset
   0x314 f32[2] first_person_scope_size
   0x31c u32 extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the area below is present; a retail weap ends at 0x31c
-  0x320 flags32 h3_weapon_flags bits=vertical_heat_display|mutually_exclusive_triggers|attacks_automatically_on_bump|must_be_readied|doesn_t_count_toward_maximum|aim_assists_only_when_zoomed|prevents_grenade_throwing|must_be_picked_up|holds_triggers_when_dropped|prevents_melee_attack|detonates_when_dropped|cannot_fire_at_maximum_age|secondary_trigger_overrides_grenades|support_weapon|enables_integrated_night_vision|ais_use_weapon_melee_damage|forces_no_binoculars|loop_fp_firing_animation|prevents_crouching|cannot_fire_while_boosting|use_empty_melee_on_empty|uses_3rd_person_camera|can_be_dual_wielded|can_only_be_dual_wielded|melee_only|can_t_fire_if_parent_dead|weapon_ages_with_each_kill|weapon_uses_old_dual_fire_error_code|allows_unaimed_lunge|cannot_be_used_by_player|hold_fp_firing_animation|strict_deviation_angle beside=weapon_flags -- D engine extension: Halo 3 weap +0x1ac whole, kept from bit 0 (Halo 2's bits 18, 20, 21 and 28 mean other things there); docs/rewrites/h3-weapons.md
+  0x320 flags32 h3_weapon_flags bits=vertical_heat_display|mutually_exclusive_triggers|attacks_automatically_on_bump|must_be_readied|doesn_t_count_toward_maximum|aim_assists_only_when_zoomed|prevents_grenade_throwing|must_be_picked_up|holds_triggers_when_dropped|prevents_melee_attack|detonates_when_dropped|cannot_fire_at_maximum_age|secondary_trigger_overrides_grenades|support_weapon|enables_integrated_night_vision|ais_use_weapon_melee_damage|forces_no_binoculars|loop_fp_firing_animation|prevents_crouching|cannot_fire_while_boosting|use_empty_melee_on_empty|uses_3rd_person_camera|can_be_dual_wielded|can_only_be_dual_wielded|melee_only|can_t_fire_if_parent_dead|weapon_ages_with_each_kill|weapon_uses_old_dual_fire_error_code|allows_unaimed_lunge|cannot_be_used_by_player|hold_fp_firing_animation|strict_deviation_angle beside=weapon_flags -- D engine extension: Halo 3 weap +0x1ac whole, kept from bit 0 (Halo 2's bits 18, 20, 21 and 28 mean other things there); docs/games/h3/weapon-sim.md
   0x324 flags32 h3_secondary_flags bits=magnetizes_only_when_zoomed|force_enable_equipment_tossing|non_lunge_melee_dash_disabled beside=weapon_flags -- D engine extension: Halo 3 weap +0x1b0 weapon_secondary_flags
   0x328 enum16 h3_weapon_type values=undefined|shotgun|needler|plasma_pistol|plasma_rifle|rocket_launcher|energy_blade|splaser|shield|scarab_gun beside=weapon_type -- D engine extension: Halo 3 weap +0x406 (7 is the Spartan laser, which Halo 2's weapon_type 0 to 5 lacks)
   0x32a enum8 h3_melee_damage_reporting_type values=guardians|falling_damage|generic_collision_damage|generic_melee_damage|generic_explosion|magnum|plasma_pistol|needler|mauler|smg|plasma_rifle|battle_rifle|carbine|shotgun|sniper_rifle|beam_rifle|assault_rifle|spiker|fuel_rod_cannon|missile_pod|rocket_launcher|spartan_laser|brute_shot|flamethrower|sentinel_gun|energy_sword|gravity_hammer|frag_grenade|plasma_grenade|spike_grenade|firebomb_grenade|flag_melee_damage|bomb_melee_damage|bomb_explosion_damage|ball_melee_damage|machinegun_turret|plasma_cannon|plasma_mortar|plasma_turret|banshee|ghost|mongoose|scorpion|scorpion_gunner|spectre|spectre_gunner|warthog|warthog_gunner|warthog_gauss_turret|wraith|wraith_gunner|tank|chopper|hornet|mantis|prowler|sentinel_beam|sentinel_rpg|teleporter|tripmine|elephant_turret beside=melee_damage_reporting_type -- D engine extension: Halo 3 weap +0x33c, whose list runs past Halo 2's
@@ -248,7 +248,7 @@ group weap 0x364 retail=0x31c
   0x33c tagref clang_melee_damage groups=jpt! beside=lunge_melee_response -- D engine extension: Halo 3 weap +0x30c, the blow two meleeing weapons trade
   0x344 tagref clang_melee_response groups=jpt! beside=lunge_melee_response -- D engine extension: Halo 3 weap +0x31c
   0x34c tagref clang_effect groups=effe beside=lunge_melee_response -- D engine extension: Halo 3 weap +0x32c
-  0x354 block h3_triggers 0x2c align 4 beside=triggers -- D engine extension: the Halo 3 trigger fields Halo 2's 0x40-byte trigger lacks, one element per trigger (docs/rewrites/h3-weapons.md, choice 2)
+  0x354 block h3_triggers 0x2c align 4 beside=triggers -- D engine extension: the Halo 3 trigger fields Halo 2's 0x40-byte trigger lacks, one element per trigger (docs/games/h3/weapon-sim.md, choice 2)
     0x0 enum16 behavior_h3 values=spew|latch|latch_autofire|charge|latch_zoom|latch_rocketlauncher|spew_charge|sword_charge -- D Halo 3 new_triggers +0x6, 0 to 7; the retail behavior keeps the nearest Halo 2 value
     0x2 unknown 0x2
     0x4 tagref charging_continuous_damage_response groups=jpt! -- D Halo 3 new_triggers +0x50; retail names a damage response (drdf), which Halo 2 lacks: the converter leaves it null and names the loss
@@ -267,7 +267,7 @@ group weap 0x364 retail=0x31c
     0x11 unknown 0x3
 group eqip 0x13c
   0x0 struct item item -- the item layer
-  0x12c i16 powerup_type -- V: Halo 1's eqip +0x308 values on the retail pairs (over shield 2, active camouflage 3, grenades 6); health 5 (docs/extensions/h1-runtime/health.md)
+  0x12c i16 powerup_type -- V: Halo 1's eqip +0x308 values on the retail pairs (over shield 2, active camouflage 3, grenades 6); health 5 (docs/games/h1-runtime/health.md)
   0x12e i16 grenade_type -- V: Halo 1's eqip +0x30a (frag 0, plasma 1) on the grenade pairs
   0x130 f32 powerup_time -- V: seconds; Halo 1's eqip +0x30c on the powerup pairs (over shield 60, active camouflage 45)
   0x134 tagref pickup_sound -- V

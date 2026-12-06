@@ -1,4 +1,4 @@
-# The jackal_shield's grip, measured in the first-person rig (crates/rewrites/native-render/src/hand_pose/defaults.rs).
+# The jackal_shield's grip, measured in the first-person rig (crates/engine/native-render/src/hand_pose/defaults.rs).
 # Root-local, world units: the stock centimetres (-12, -4, -8) and no muzzle divided by 304.8.
 format: 1
 weapon: objects\weapons\melee\jackal_shield\jackal_shield

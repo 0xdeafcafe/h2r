@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Per-map census of the Halo 3 multiplayer maps (docs/tools/h3/notes/2026-12-06-seven-maps-survey.md).
+"""Per-map census of the Halo 3 multiplayer maps (docs/games/h3/notes/2026-12-06-seven-maps-survey.md).
 
     python3 -I scripts/h3-map-census.py disc/halo3.iso > census.json
 
@@ -18,7 +18,7 @@ lists each weap, eqip, vehi and bipd tag of the map's tag index with how
 many placements of the scenario's bipeds, vehicles, equipment and weapons
 blocks name it (scnr +0xd4/+0xec/+0x104/+0x11c through their palettes) and
 whether the map variant (Forge) palettes name it (+0x1e8, +0x1f4, +0x200).
-Layouts: crates/tools/h3map (header.rs, map.rs, defs/scnr.txt). Read only.
+Layouts: crates/games/h3-map (header.rs, map.rs, defs/scnr.txt). Read only.
 
 Columns: map, group, path, placed, forge, kind: a vehicle's filled type
 blocks (vehi +0x310..+0x37c, defs/vehi.txt).

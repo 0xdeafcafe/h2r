@@ -197,8 +197,8 @@ pub(crate) fn anim_map(link: bool) -> Vec<u8> {
         // An opaque part: the writer draws a `soso` part opaque. The null
         // shader leaves it untextured, drawn grey.
         shaders: vec![h1::ShaderRef {
-            group: h1map::Group::new(b"soso"),
-            tag: h1map::TagId(0),
+            group: h1_map::Group::new(b"soso"),
+            tag: h1_map::TagId(0),
             permutation: 0,
         }],
     };
@@ -262,19 +262,19 @@ pub(crate) fn anim_map(link: bool) -> Vec<u8> {
         .install(&mut set, r"invented\stickman")
         .unwrap();
 
-    let hlmt = h1objects::rebuild::model(&h1objects::rebuild::Model {
+    let hlmt = h1_objects::rebuild::model(&h1_objects::rebuild::Model {
         render,
         collision: None,
         animation: Some(graph),
         physics: None,
         nodes: mode::hlmt_nodes(&model),
-        regions: vec![h1objects::rebuild::Region {
+        regions: vec![h1_objects::rebuild::Region {
             name: "one".into(),
             collision: -1,
             physics: -1,
-            permutations: vec![h1objects::rebuild::Permutation { name: "base".into(), collision: -1, physics: -1, not_random: false }],
+            permutations: vec![h1_objects::rebuild::Permutation { name: "base".into(), collision: -1, physics: -1, not_random: false }],
         }],
-        materials: vec![h1objects::rebuild::ModelMaterial {
+        materials: vec![h1_objects::rebuild::ModelMaterial {
             name: "soft_organic_flesh".into(),
             global: "soft_organic_flesh".into(),
             global_index: 0,

@@ -1,5 +1,5 @@
 //! A map's volumetric cloud layer, as data a content package's `sky-clouds`
-//! item sets per map (docs/rewrites/native-render/post/clouds.md, "The
+//! item sets per map (docs/engine/native-render/post/clouds.md, "The
 //! content item").
 //!
 //! A map whose package names no item has no clouds: [`get`] is `None` and the

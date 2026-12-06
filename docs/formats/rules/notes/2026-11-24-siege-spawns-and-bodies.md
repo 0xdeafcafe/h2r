@@ -33,7 +33,7 @@ the weight routine reads, and a flag that skips the count below.
 | Address | What it does |
 |---|---|
 | `0x14ef0a`..`0x14ef68` | the player datum (`PLAYERS` `+0x44`, `0x21c` each) into EBX; a seed from the player index, the player's spawn count (`+0x218`) and two words of the game options (`[0x4e6948]+0x10`, `+0x14`); the best index -1 and the best weight from `[0x45df28]` |
-| `0x14ef6c` | `0x23bc40`: the weighing context, a `0x1000`-byte buffer on the stack; it ends in the engine's vtable slot `+0x80` ([engine-vtables](../../../rewrites/notes/2026-11-21-engine-vtables.md)) |
+| `0x14ef6c` | `0x23bc40`: the weighing context, a `0x1000`-byte buffer on the stack; it ends in the engine's vtable slot `+0x80` ([engine-vtables](../../../engine/notes/2026-11-21-engine-vtables.md)) |
 | `0x14ef90`..`0x14efb1` | each entry `i` of `scnr+0x100` (count `[scnr+0x100]`, base `[scnr+0x104]`, stride `0x34`): `0x23ba90` with EAX the entry, stack the player, the first argument and the context; the weight in XMM0 |
 | `0x14efb6`..`0x14efc1` | `comiss` against the best: not heavier skips the entry |
 | `0x14efc3`..`0x14efd5` | heavier: `0x23bb70` with ECX the entry and EAX the unit type; AL 0 skips the entry |

@@ -19,7 +19,7 @@ forge-doc.workspace = true
 forge-shapes = { path = "../../formats/forge-shapes" }
 game-markers = { path = "../../formats/game-markers" }
 guest-layout = { path = "../../hooking/guest-layout" }
-render-bridge = { path = "../../rewrites/render-bridge", default-features = false }
+render-bridge = { path = "../../engine/render-bridge", default-features = false }
 film = { path = "../../live/film" }
 runtime.workspace = true
 vfs.workspace = true
@@ -30,14 +30,14 @@ coop = { path = "../../live/coop" }
 map.workspace = true
 settings = { path = "../../formats/settings" }
 hooks = { path = "../../hooking/hooks", default-features = false }
-engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
+engine = { path = "../../engine/engine", features = ["runtime-glue"] }
 variants = { path = "../../formats/variants" }
 anyhow.workspace = true
 gfx = { path = "../../platform/gfx", default-features = false }
 frame-types = { path = "../../platform/frame-types" }
 wgpu = { version = "30", optional = true }
-native-render = { path = "../../rewrites/native-render", optional = true }
-frame-scene = { path = "../../rewrites/frame-scene" }
+native-render = { path = "../../engine/native-render", optional = true }
+frame-scene = { path = "../../engine/frame-scene" }
 live-hle = { path = "../../live/live-hle" }
 live-telemetry = { path = "../../live/live-telemetry" }
 hud-kit-core.workspace = true

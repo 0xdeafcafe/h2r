@@ -120,8 +120,8 @@ definition has fewer than `0x2000` surfaces, with type 5 keys
 placement, and `0x001ef950` otherwise gives it the definition's whole
 shape under the placement's transform. Havok finds instances only this
 way, so a level whose program lacks a placement's type 2 key has no
-contacts with it (`mopp::geom::instance_key`; `h3convert`'s
-`Converted::level_mopp`, docs/tools/h3/geometry.md). Retail type 2 keys
+contacts with it (`mopp::geom::instance_key`; `h3-convert`'s
+`Converted::level_mopp`, docs/games/h3/geometry.md). Retail type 2 keys
 also carry a 13-bit field at `key >> 16` that nothing on that path reads.
 
 Every structure surface is keyed exactly once on every retail BSP (V).
@@ -209,7 +209,7 @@ cut off from it, where the sphere VM keeps it.
    cell itself, and the box query dropped a surface once a body's box
    started in that cell. That is the suspect for converted Blood Gulch's
    blue ramp, where the live player's ground contact went at x 43.56 and
-   the player fell; `h1convert/tests/ramp_contacts.rs` runs the box query
+   the player fell; `h1-convert/tests/ramp_contacts.rs` runs the box query
    there.
 5. Invariant: every surface of a node lies in `0..=254` of the node's
    frame (a zoom stops where the union would pass 254), so every operand,
@@ -282,7 +282,7 @@ mopp::build_structure(bsp: &tags::collision::Bsp) -> Vec<u8>
 
 Keys every collision surface as structure key `0x20000000 | index`, so a
 BSP over 65,536 surfaces cannot be keyed (the engine masks 16 bits;
-`h1convert::structure_mopp` refuses one). Write
+`h1_convert::structure_mopp` refuses one). Write
 the bytes as the block's elements and the length as its count; nothing
 else in the `sbsp` refers to the program. `mopp::build` takes any keyed
 polygons, for callers that need more.

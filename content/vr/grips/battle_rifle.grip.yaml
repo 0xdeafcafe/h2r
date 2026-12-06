@@ -1,4 +1,4 @@
-# The battle_rifle's grip, measured in the first-person rig (crates/rewrites/native-render/src/hand_pose/defaults.rs).
+# The battle_rifle's grip, measured in the first-person rig (crates/engine/native-render/src/hand_pose/defaults.rs).
 # Root-local, world units: the stock centimetres (1, -4, 2) and muzzle (59, 0, 14) divided by 304.8.
 format: 1
 weapon: objects\weapons\rifle\battle_rifle\battle_rifle

@@ -1,8 +1,8 @@
-//! Halo 3's ground mode (docs/rewrites/h3-bipeds.md, "Modes"): the ground
+//! Halo 3's ground mode (docs/games/h3/bipeds.md, "Modes"): the ground
 //! solve `0x820e7a38` with its callees (the acceleration limit
 //! `0x822b19f8`, the normaliser `0x8209b308`), the speed scale in the
 //! input builder `0x8236df68` and the crouch step `0x8236e968`, read from
-//! the disassembly (docs/rewrites/notes/2026-12-06-h3-bipeds-research.md,
+//! the disassembly (docs/games/h3/notes/2026-12-06-h3-bipeds-research.md,
 //! "Ground step").
 //!
 //! Single precision, one rounding per operation as Xenon's FPU does it.
@@ -242,7 +242,7 @@ pub const MOVING_GROUND: &str = "the ground moves; the Halo 3 velocity cap on mo
 /// The motion has a ground contact with the unit `normal` (the caller
 /// checked). Turning is not here: Halo 3's turning (`0x82383248`) picks the
 /// pivot animations and turns a biped that turns without animating, and
-/// the facing is Halo 2's (docs/rewrites/h3-bipeds.md, "What stays Halo
+/// the facing is Halo 2's (docs/games/h3/bipeds.md, "What stays Halo
 /// 2's").
 pub fn tick(n: &Numbers, m: &mut Motion, normal: Vec3) -> Result<(), &'static str> {
     if m.ground_velocity != [0.0; 3] {

@@ -148,7 +148,7 @@ guests"):
   table at `0x470828` has 0x70 entries). They go on a kit page of ours,
   "More Options", opened from a row added to the variant editor's page list
   with the list hooks the pregame dialog's "Halo 1 Options" row uses
-  ([multiplayer.md](../../tools/h1/multiplayer/multiplayer.md) "Halo 1 options",
+  ([multiplayer.md](../../games/h1/multiplayer/multiplayer.md) "Halo 1 options",
   [ui-screens.md](ui-screens.md)). A opens the shared value picker for
   gravity, the team count, the damage, shield, health and speed scales and
   the two other-weapon rows (a picker of "Not Used" and the table's
@@ -364,7 +364,7 @@ and nothing to change.
 
 - **Damage through the engine's trait query** (`ENGINE_TRAIT_QUERY`
   `0x24dda0`, engine vtable slot `+0x8c`,
-  [notes](../../rewrites/notes/2026-11-21-engine-vtables.md)): its callers
+  [notes](../../engine/notes/2026-11-21-engine-vtables.md)): its callers
   through the slot (`0x15b28e`, `0x2404ad`, `0x2bc967`) ask trait 1, active
   camo; the reader of traits 2 and 3 is not found, so the scales hook the
   damage steps instead (`0xd9110`, `0xd8cb0`).

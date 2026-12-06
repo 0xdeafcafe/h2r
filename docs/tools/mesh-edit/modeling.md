@@ -86,12 +86,12 @@ evidence.
 | Piece | Where | State |
 |---|---|---|
 | Section decoder (parts, subparts, indices, vertex streams) for `sbsp`, `ltmp` and `mode` | `crates/formats/tags/src/geometry.rs` (`decode_section`, `Section::vertices`), [structure-bsp.md](../../formats/tags/structure-bsp.md) | read only (**Code**) |
-| Section writers | `h1convert::structure::raw_block` (structure, `0x44` struct), `crates/tools/h1-assets/src/models/mode.rs` (`build_section`, `0x70` struct) | each writes its own layout from Halo 1 data (**Code**) |
+| Section writers | `h1_convert::structure::raw_block` (structure, `0x44` struct), `crates/games/h1-assets/src/models/mode.rs` (`build_section`, `0x70` struct) | each writes its own layout from Halo 1 data (**Code**) |
 | Collision BSP codec and validator | `tags::collision::Bsp` (`decode_blocks`, `decode_structure`, `encode_blocks`, `validate`), [collision.md](../../formats/tags/collision.md) | reads and writes the eight blocks (**Code**) |
-| Collision BSP from polygons | `collision_build::build` (below, "The collision compiler") | compiles a tree from convex polygons; `h1convert` also re-encodes Halo 1's compiled tree and unites trees (`h1convert::scenery_collision::{transformed, merge}`) (**Code**) |
-| Engine's collision walks, modelled | `collision_build::query` (`vector`, `locate`, `surface_at`), and the same model over both games' encodings in `h1convert::surface_query` | the oracle a compiled tree is tested against (**Code**) |
+| Collision BSP from polygons | `collision_build::build` (below, "The collision compiler") | compiles a tree from convex polygons; `h1-convert` also re-encodes Halo 1's compiled tree and unites trees (`h1_convert::scenery_collision::{transformed, merge}`) (**Code**) |
+| Engine's collision walks, modelled | `collision_build::query` (`vector`, `locate`, `surface_at`), and the same model over both games' encodings in `h1_convert::surface_query` | the oracle a compiled tree is tested against (**Code**) |
 | Havok MOPP, pathfinding | `mopp::build_structure`, `mopp::build`, `pathfind::generate` | regenerate from a `Bsp` (**Code**) |
-| Clusters, portals, visibility MOPP per section | `h1convert::clusters`, `h1convert::structure::visibility_mopp`, `h1convert::flood` | written from Halo 1's data; the flood model checks portals (**Code**) |
+| Clusters, portals, visibility MOPP per section | `h1_convert::clusters`, `h1_convert::structure::visibility_mopp`, `h1_convert::flood` | written from Halo 1's data; the flood model checks portals (**Code**) |
 | In-place map patches, metadata growth, raw data | `map::MapEditor` (`patch_tag`, `patch_metadata`, `append_metadata`, `patch_raw`, `append_raw`), [map-format.md](../../formats/map/map-format.md) "Growing the metadata" and "Inserting raw data" | `append_raw` places new raw data where the tag index starts; the index and metadata follow (**Code**) |
 | Whole-map builder with pinned retail tags | `map::build::TagSet` ([map-builder.md](../../formats/map/map-builder.md)) | adds raw data and built tags; retail `sbsp` and `ltmp` do not relocate ([tag-repo.md](../../formats/tags/tag-repo.md)) (**Code**) |
 | Bitmap decode and encode | `assets::bitmap` (`texture_desc`, `decode_bytes`, `decode_image`), `assets::encode` (`encode_lod`, `encode_tiles`), `assets::write` (`plan_image`, `reshaped`), `gfx::swizzle` (both directions), [bitmaps.md](../../platform/assets/bitmaps.md) | the editor's encoder; `h1_assets::bitmaps::mask::encode_dxt5` and `tags::rgba_bitmap` (linear ARGB) are the converters' (**Code**) |
@@ -535,7 +535,7 @@ one BSP's eight blocks by name (`BLOCK_NAMES`, the fields of
 **Adding solids** (`merge.rs`, `level.rs`; slice 11).
 `merge::merge(level, piece)` appends a compiled solid to a level's BSP
 by modeling-targets.md's method ("Structure collision", step 2), the
-method of `h1convert::scenery_collision::merge` on this crate's types
+method of `h1_convert::scenery_collision::merge` on this crate's types
 and `Limits`, with the cells and cuts they share in `cell.rs`: the piece's
 planes, 2D nodes, surfaces, edges, vertices and references go after the
 level's, one copy of its 3D tree per open level leaf its solid reaches,
@@ -774,7 +774,7 @@ pages open read-only.
   record's width, height, format, flags and mip count are patched, with
   each LOD's pointer and size (a LOD the new size cannot hold gets no
   pointer, `0xffffffff`, and size 0; the cache handles stay
-  `0xffffffff`, [multiplayer.md](../h1/multiplayer/multiplayer.md) "Bitmap images
+  `0xffffffff`, [multiplayer.md](../../games/h1/multiplayer/multiplayer.md) "Bitmap images
   say not cached"). The mip count stays a full chain when the image had
   mips and is 0 otherwise; DXT needs power of two sides; a side that is
   not a power of two is linear with no mips; a cube stays square; DXT
@@ -1141,8 +1141,8 @@ page), and editing more than one map at once.
 
 ## Converted Halo 1 maps
 
-A converted map is built from scratch by `h1convert`
-(`Prepared::build_fresh`, [multiplayer.md](../h1/multiplayer/multiplayer.md)):
+A converted map is built from scratch by `h1-convert`
+(`Prepared::build_fresh`, [multiplayer.md](../../games/h1/multiplayer/multiplayer.md)):
 its `sbsp` is a built tree whose every field the converter writes, its
 BSP space is sized to its own regions, and a new conversion replaces it.
 So such a map takes edits at the source, not as patches (**Design**):
@@ -1151,7 +1151,7 @@ So such a map takes edits at the source, not as patches (**Design**):
   Halo 1 source mesh (a lightmap material's surfaces, a model's
   geometry, a collision BSP), the hash of the source's bytes and the op
   log made in the editor.
-- `h1convert` applies the overlay where it already has plain meshes:
+- `h1-convert` applies the overlay where it already has plain meshes:
   after `structure::meshes` and before `clusters::pack_clusters` for the
   level, in `h1_assets::models::mode::convert_model` for a model, and
   before `Bsp::encode_blocks` for collision (recompiled by
@@ -1165,7 +1165,7 @@ So such a map takes edits at the source, not as patches (**Design**):
   limit applies and the structure's collision can be rebuilt
   (modeling-targets.md, "Structure collision", step 3) with every dependent table regenerated.
 - Lightmaps follow the same three policies; a Halo 1 page is R5G6B5,
-  one per cluster (`h1convert::clusters::lightmap_pages`), so the
+  one per cluster (`h1_convert::clusters::lightmap_pages`), so the
   relighter's new charts go into the cluster's own page.
 - Texture edits are ordinary: the converted bitmap is local raw data and
   the edit is kept as a PNG in the overlay, applied after
@@ -1188,7 +1188,7 @@ more. Every acceptance test is on invented data; a disc test is
 | 7 | **Write, grown raw**: `MapEditor::append_raw`; topology changes for clusters and `mode` sections; section counts, visibility MOPP and table, frames; LOD repointing; behind Allow unverified geometry writes | L | 3 | the saved map validates and reads back to the exported mesh; `check_visibility` passes on every written cluster; the old block is unreferenced; a bucket-lit section and a sky strip are refused; the metadata still ends the file and a scenario block can still grow; package round trip (BPS) with a changed geometry hash |
 | 8 | **Collision compiler and `coll`**: `collision-build`; `coll` BSPs as meshes; BSP physics slots; **From render** | L | 1 | `Bsp::validate`; centroid and reference-side walks; random segments against brute force on a box, a concave room, a ramp and a two-sided sheet; limits refused; a saved `coll` reads back and its slot code emits each surface once; From render joins a synthetic floor into one quad, refuses an invalid material without editing, and survives undo, redo, op replay and save |
 | 9 | **`phmo` primitives** in place | S | 2 | Modeling’s **Physics shapes** and `model.physics.*` edit fixed-size fields through the tag document. Synthetic sphere, pill and box edits check the changed words. Hull edits refit the affected planes and bounds in inline and external storage. The editor refuses a vertex move that breaks convexity and a shape edit under a MOPP. |
-| 10 | **Converted maps**: the overlay, its application in `h1convert` and `h1-assets`, the editor's save through conversion | M | 2, 8 | an overlay with a stale hash is an error; a converted fixture with an extrude overlay has the extruded faces in its cluster and passes the converter's own checks (`check_visibility`, portal and cluster tests) |
+| 10 | **Converted maps**: the overlay, its application in `h1-convert` and `h1-assets`, the editor's save through conversion | M | 2, 8 | an overlay with a stale hash is an error; a converted fixture with an extrude overlay has the extruded faces in its cluster and passes the converter's own checks (`check_visibility`, portal and cluster tests) |
 | 11 | **Level collision, adding solids**: compile, `merge`, the leaf block, MOPP, checksum; grown blocks in ordinary metadata | L | 7, 8 | merged level validates; every old segment query gives its old answer away from the solid, and hits the solid inside it; added leaves have their stand-in's cluster; the MOPP returns every touching surface on sampled boxes |
 | 12 | **Lightmaps**: stale marks are in slice 3; here the `Relighter` trait, chart packing and the sun-plus-ambient implementation | M | 6, 7 | new charts do not overlap used texels (a coverage mask from the page's `1f` triangles); a lit quad facing the sun is brighter than one facing away; the page's other texels are unchanged |
 | 13 | **Level collision, rebuild**: a sculpted cluster's collision, per-leaf block, MOPP, portals and pathfinding rebuilt and saved with the stroke | L | 10, 11, 14 | in `geometry-edit/src/level_rebuild_tests.rs` on `fixture_with_textured_level`: a stroke on the cluster saved and read back with `verify::check`, solid under the bump and open over it, the portal on its kept plane with its ground edge on the new floor; undo drops the rebuild; a cut under the portal refused by name. For retail, the disc survey of index holders still comes before a wall moved or deleted |
@@ -1225,7 +1225,7 @@ Slices 4 and 5 need nothing from 2 and 3 and can run beside them.
   (E, [collision.md](../../formats/tags/collision.md), "What the engine does with
   a BSP") on invented shapes.
 - **S**: surface flag bit 0 is "two-sided". It is Halo 1's bit, which
-  `h1convert::collision` copies unchanged, and retail sets leaf flag bit
+  `h1_convert::collision` copies unchanged, and retail sets leaf flag bit
   0 exactly where a reference reaches a surface so flagged
   (collision.md); no engine read of the surface bit is cited.
 - The evidence for each target's layout and write is in
@@ -1264,9 +1264,9 @@ Slices 4 and 5 need nothing from 2 and 3 and can run beside them.
   [lighting.md](../../formats/tags/lighting.md),
   [bitmaps.md](../../platform/assets/bitmaps.md),
   [map-builder.md](../../formats/map/map-builder.md): the formats.
-- [multiplayer.md](../h1/multiplayer/multiplayer.md),
-  [models.md](../h1/objects/models.md), [bitmaps.md](../h1/assets/bitmaps.md):
+- [multiplayer.md](../../games/h1/multiplayer/multiplayer.md),
+  [models.md](../../games/h1/objects/models.md), [bitmaps.md](../../games/h1/assets/bitmaps.md):
   what the Halo 1 converter writes, field by field.
-- [dynamic-lighting.md](../../rewrites/native-render/lighting/dynamic-lighting.md),
-  [live-gi.md](../../rewrites/native-render/lighting/live-gi.md): the lighting work the rebake
+- [dynamic-lighting.md](../../engine/native-render/lighting/dynamic-lighting.md),
+  [live-gi.md](../../engine/native-render/lighting/live-gi.md): the lighting work the rebake
   hook meets.

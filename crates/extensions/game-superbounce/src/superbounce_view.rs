@@ -18,7 +18,7 @@
 //! **The button** is the game's flashlight *action*, the unit control
 //! flag Halo 2 tests at `0x000c5115` ([`UNIT_CONTROL_FLAGS`],
 //! [`CONTROL_FLASHLIGHT`]; the converted Halo 1 scope reads the same bit,
-//! `crates/extensions/h1-runtime/src/h1_scope_zoom.rs`), so a layout that
+//! `crates/games/h1-runtime/src/h1_scope_zoom.rs`), so a layout that
 //! moves the flashlight (Bumper Jumper, the keyboard) moves the view with
 //! it. The press is read, never taken away: on a converted Halo 1 map the
 //! light comes on with the view.

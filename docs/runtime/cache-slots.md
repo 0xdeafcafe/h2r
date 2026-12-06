@@ -1,7 +1,7 @@
 # Campaign cache integration gate
 
 Status: Built.
-Code: `crates/extensions/game-core/src/map_slots.rs`, `crates/extensions/game-core/src/map_copy.rs`, `crates/rewrites/engine/src/map_status.rs`, `crates/rewrites/sim-bridge/src/sim_status_poll.rs`, `crates/apps/cli/src/sim_cmd/cache_template.rs`, `crates/runtime/vfs/src/host.rs` (`seed`), `crates/platform/xapi/src/vfs_storage.rs` (`mount_cache`). Tests: `crates/runtime/kernel/tests/cache_slots.rs` (ignored; needs the disc), `crates/rewrites/engine/tests/map_status_differential.rs` (needs `H2_XBE`), `sim_cmd::cache_template::tests`, `map_copy::tests`, `crates/platform/xapi/tests/cache_seed.rs`.
+Code: `crates/extensions/game-core/src/map_slots.rs`, `crates/extensions/game-core/src/map_copy.rs`, `crates/engine/engine/src/map_status.rs`, `crates/engine/sim-bridge/src/sim_status_poll.rs`, `crates/apps/cli/src/sim_cmd/cache_template.rs`, `crates/runtime/vfs/src/host.rs` (`seed`), `crates/platform/xapi/src/vfs_storage.rs` (`mount_cache`). Tests: `crates/runtime/kernel/tests/cache_slots.rs` (ignored; needs the disc), `crates/engine/engine/tests/map_status_differential.rs` (needs `H2_XBE`), `sim_cmd::cache_template::tests`, `map_copy::tests`, `crates/platform/xapi/tests/cache_seed.rs`.
 Switches: `map-copy.lobby` ([Copy speed on the loading screen](#copy-speed-on-the-loading-screen), on for light hosts), `map-copy.menu` (the same section, on by default), `map-copy.direct` ([The payload, copied by the host](cache-slots-host-copy.md#the-payload-copied-by-the-host), on by default), `map-copy.keep` ([N: kept across launches](cache-slots-host-copy.md#n-kept-across-launches), on by default for a player's boot), `H2_SIM_CACHE_TEMPLATE` ([Sim batches: a warm Z:](#sim-batches-a-warm-z), on by default).
 
 `crates/runtime/kernel/tests/cache_slots.rs` is an opt-in retail integration test.
@@ -93,7 +93,7 @@ for Halo 1 campaign headers, bounded by its own 520 MiB check. The VFS
 adds two slots' worth of growth to each selectable utility partition and
 accounts for the extra space in the synthetic disk geometry. The size
 lookup, slot selection and source inventory are documented with the
-converter. [Campaign audio](../tools/h1/assets/sounds.md#campaign-loops-and-cache-slots-built).
+converter. [Campaign audio](../games/h1/assets/sounds.md#campaign-loops-and-cache-slots-built).
 
 ## Native multiplayer slot
 
@@ -368,8 +368,8 @@ chunks; a slow worker; a job that outlasts its yields; idle; the plan.
 ## The status poll
 
 A static read of the 1.0 XBE, and a memo of its answer, always on
-(`crates/rewrites/engine/src/map_status.rs`,
-the hooks in `crates/rewrites/sim-bridge/src/sim_status_poll.rs`, registered
+(`crates/engine/engine/src/map_status.rs`,
+the hooks in `crates/engine/sim-bridge/src/sim_status_poll.rs`, registered
 on light hosts).
 
 - **The poll.** `0x163680` (called by `0x163820`) picks the map to load

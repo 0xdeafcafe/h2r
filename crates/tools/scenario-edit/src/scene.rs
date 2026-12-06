@@ -401,7 +401,7 @@ pub fn is_coverage_mask(name: &str) -> bool {
 /// implementation that samples `base`, the first other stage whose
 /// bitmap `is_mask`, at that stage's scale. The cloud templates multiply
 /// it in, colour and alpha (`two_alpha_clouds`: mask in stage 1, tile in
-/// stage 2, `t1 * t2` in RGB and alpha; h1convert's
+/// stage 2, `t1 * t2` in RGB and alpha; h1_convert's
 /// `shad::program::clouds` rebuilds the same pass). A cloud tile with no
 /// alpha of its own (Coagulation's, `Y8`) drawn without it covers the
 /// whole sky. `None` when no such stage is sampled with `base`.
@@ -950,7 +950,7 @@ pub struct Sun {
 }
 
 /// The sky's fog (its `fog_a` block's first element, the one
-/// `0x00131030` blends into the view; docs/tools/h1/assets/sky.md, "Halo 2's sky
+/// `0x00131030` blends into the view; docs/games/h1/assets/sky.md, "Halo 2's sky
 /// fog").
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fog {

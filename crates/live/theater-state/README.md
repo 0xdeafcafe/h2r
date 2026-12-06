@@ -21,4 +21,4 @@ Theater from recorded state. A film plays from its state track (`film::state`, t
 ## Docs
 
 - [theater.md](../../../docs/live/theater-state/theater.md)
-- [framescene.md](../../../docs/rewrites/frame-scene/frame-scene.md)
+- [framescene.md](../../../docs/engine/frame-scene/frame-scene.md)

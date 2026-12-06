@@ -1,5 +1,5 @@
 //! The water pack (`.h2wp`): a BSP's water surfaces and the looks they
-//! draw with, outside the built map (docs/rewrites/native-render/water.md,
+//! draw with, outside the built map (docs/engine/native-render/water.md,
 //! "The water pack").
 //!
 //! A water surface is a triangle mesh whose vertices carry, beside a

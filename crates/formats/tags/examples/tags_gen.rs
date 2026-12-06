@@ -1,5 +1,5 @@
 //! `cargo xtask tags-gen` runs this: print `tags::rustgen::generate` for the
-//! simulation's groups (docs/rewrites/sim-tags/tag-store.md).
+//! simulation's groups (docs/engine/sim-tags/tag-store.md).
 //!
 //! `tags_gen <out>` writes the file; `tags_gen --check <file>` exits 1 when
 //! `file` differs from what would be written.

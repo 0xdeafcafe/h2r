@@ -26,8 +26,8 @@ use crate::registration::{
 
 /// Every world frame renders on its own random stream, with the render's
 /// own copy of its scratch in the arena and the flare state put back after
-/// every frame (docs/rewrites/native-render/post/high-resolution.md, "Determinism";
-/// docs/rewrites/sim-bridge/sim-render-split.md, "6. Render scratch and stamps" and
+/// every frame (docs/engine/native-render/post/high-resolution.md, "Determinism";
+/// docs/engine/sim-bridge/sim-render-split.md, "6. Render scratch and stamps" and
 /// "4. The flare visibility byte"). Boot adds them to a run that draws with
 /// the guest's D3D and is not the light host.
 pub fn register_render_stream(features: &mut hooks::Registry) -> anyhow::Result<()> {
@@ -40,8 +40,8 @@ pub fn register_render_stream(features: &mut hooks::Registry) -> anyhow::Result<
 }
 
 /// The Rust simulation every profile runs (the played game, `h2 sim`, the
-/// headless host; docs/rewrites/sim-rewrite.md), and the simulation's
-/// lightmap sample, the tick's effect tint (docs/rewrites/sim-bridge/sim-render-split.md,
+/// headless host; docs/engine/sim-rewrite.md), and the simulation's
+/// lightmap sample, the tick's effect tint (docs/engine/sim-bridge/sim-render-split.md,
 /// "6. Render scratch and stamps").
 pub fn register_sim(features: &mut hooks::Registry, rt: &Arc<Runtime>) -> anyhow::Result<()> {
     features
@@ -250,7 +250,7 @@ pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::
     register_sim(features, rt)?;
     register_viewer_skips(features, false)?;
     // The frame step: render_frame_and_present as Rust, with the native
-    // renderer on (docs/rewrites/render-bridge/display.md, "The frame step").
+    // renderer on (docs/engine/render-bridge/display.md, "The frame step").
     #[cfg(feature = "gpu")]
     if presents {
         features

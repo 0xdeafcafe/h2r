@@ -60,8 +60,8 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//crates/engine/render-bridge:render-bridge",
         "//crates/hooking/guest-layout:guest-layout",
-        "//crates/rewrites/render-bridge:render-bridge",
         "//crates/runtime/runtime/test-probe:runtime-test-probe",
         "//crates/runtime/runtime:runtime",
         "//crates/runtime/timeline:timeline",
@@ -81,8 +81,8 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//crates/engine/render-bridge:render-bridge",
         "//crates/hooking/guest-layout:guest-layout",
-        "//crates/rewrites/render-bridge:render-bridge",
         "//crates/runtime/runtime/test-probe:runtime-test-probe",
         "//crates/runtime/runtime:runtime",
         "//crates/runtime/timeline:timeline",
@@ -103,8 +103,8 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//crates/engine/render-bridge:render-bridge",
         "//crates/hooking/guest-layout:guest-layout",
-        "//crates/rewrites/render-bridge:render-bridge",
         "//crates/runtime/runtime/test-probe:runtime-test-probe",
         "//crates/runtime/runtime:runtime",
         "//crates/runtime/timeline:timeline",

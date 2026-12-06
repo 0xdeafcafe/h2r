@@ -48,7 +48,7 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `game` | `status`, `list`, `connect {socket?}`, `disconnect {leave?}`, `start {variant?, script?, mode?, forge?}`, `stop`, `play {confirm?, prompt?}`, `edit {enabled}`, `control {action, ticks?}`, `settings {spawn?, pause_while_editing?}`, `camera {mode, ...}`, `snapshot {out?}`, `preview {what, target?, ...}`, `audio {seconds?, every_ms?, call?}`, `result {id?}` ([The editor's agent API: the game session](agent-api-pairing.md)) |
 | `mirror` | `status`, `objects {kind?, near?, limit?, at_tick?}`, `pick {from? \| ray?}`, `aim_select {enabled?}`, `camera {mode?, target?}`, `player {to, facing?}`, `pending`, `apply {what, at?, peers?}` |
 | `view` | `camera {yaw, pitch, distance, target, focus, all, fly_speed}`, `snapshot {out, size, camera, projection?, axis?, span?, clip?, scale_bar?}`, `stats`, `layers {set?, preset?, xray?}` |
-| `card` | `list {store?}`, `render {level, camera?, out?, size?, store?, discard?}`: Halo 1 levels' menu pictures, built from the tag store and drawn from their card cameras at 880x828; `NO_GPU` with no renderer ([level-cards.md](../../../tools/h1/level-cards.md)) |
+| `card` | `list {store?}`, `render {level, camera?, out?, size?, store?, discard?}`: Halo 1 levels' menu pictures, built from the tag store and drawn from their card cameras at 880x828; `NO_GPU` with no renderer ([level-cards.md](../../../games/h1/level-cards.md)) |
 | `script` | `list {filter?}`, `source {name?}`, `follow {name?, link}`, `uses {kind, name}`, `builtins {filter?, unnamed?}`, `doc {path}` ([rich-editors.md](../rich-editors.md#scripts)) |
 | `recording` | `list`, `read {name, limit?, offset?}`: the open map's recorded animations and each stream, typed ([rich-editors.md](../rich-editors.md#recordings)) |
 | `strings` | `list {tag?, language?, query?, limit?, offset?}`: every `unic` string of the open map by name and language ([rich-editors.md](../rich-editors.md#strings)) |
@@ -307,7 +307,7 @@ Notes on some:
   its family's look in `h1` (`group`, `family`, `placeholder`, `slot`, `sort`,
   `blend`, `fade`, `depth_write`) and no picture (`png` null): the level draws it in the
   world pass, and a group still on the placeholder is one `refusals` row
-  ([h1-shaders.md](../../../rewrites/native-render/h1-shaders.md#checks)).
+  ([h1-shaders.md](../../../engine/native-render/h1-shaders.md#checks)).
   `shader.code {tag, pass?, implementation?}` reads one pass's programs
   as text (`native_view::code`, the Shader tab's Code section): `pass`
   counts the passes across the layers of the first level of detail in

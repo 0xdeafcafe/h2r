@@ -48,7 +48,7 @@ pointer, as already recorded in [engine-map.md](../../retail/engine-map/README.m
 | `sbsp+9c` block, stride `b0` | Clusters | E `0x0004109e` (`[bsp+0A0h]`), `0x000410ac` (`imul 0B0h`) |
 | `sbsp+a4` block | Materials; only the count is read | V: every part's material index is below it |
 | `sbsp+138` block, stride `c8` | Instanced geometry definitions | E `0x000410ca` (`[bsp+13Ch]`), `0x000410d0` (`imul 0C8h`) |
-| definition `+70` | The definition's collision BSP: the eight blocks of a structure collision BSP, without a leading word (`tags::structure::InstancedGeometryDefinition::collision`) | E: the instance trace tests the definition's BSP at `+0x70` ([collision-queries.md](../../rewrites/sim-collision/collision-queries.md), entry E) |
+| definition `+70` | The definition's collision BSP: the eight blocks of a structure collision BSP, without a leading word (`tags::structure::InstancedGeometryDefinition::collision`) | E: the instance trace tests the definition's BSP at `+0x70` ([collision-queries.md](../../engine/sim-collision/collision-queries.md), entry E) |
 | `sbsp+140` block, stride `58` | Instanced geometry placements | E `0x000410b4` (`[bsp+144h]`), `0x000410c2` (`imul 58h`) |
 
 Other BSP header fields remain as described (or left opaque) in map-format.md.
@@ -83,7 +83,7 @@ Cluster-only fields:
 | `6c` i8 | First sky index into `scnr+0x8`; -1 falls back to `6e` unless that sky's `+0x10` bit 4 is set, then to the scenario BSP entry's sky (`+0x40`) | E `0x00130f60` |
 | `6d`..`71` u8 | `0xff`, the sky index (E `0x0014b38d`), then `0xff` ×3 on retail multiplayer clusters (`6c` is `0xff` or 0) | V |
 | `6e` i8 | The sky drawn while the camera is in this cluster: `0x0002b865` passes the camera's cluster to `0x0014b360`, which reads `+0x6e` (-1 is sky 0 when the scenario's `+0x12` bit 1 is set, else no sky) and returns whether that sky has a model; the index reaches the sky draw `0x0003ede0` through `0x004b9eec`, the flag through `0x004b9ee9`. When the sky's `+0x10` has bit 5, its RGB at `+0xa0` replaces the view's clear colour | E |
-| `72`, `74` i16 | Background sound and sound environment: indices into the structure's own palettes `sbsp+0xd4` (`0x64` each) and `+0xdc` (`0x48` each), -1 none. The ambience pass reads the listener's cluster (its collision leaf's, `sbsp+0x2c` `i16` at `+0`) and keeps 64-entry arrays, so an index must be below 64 | E `0x0011bf46`, `0x0018d730`..`0x0018d8a5`, `0x0018ddf0`..`0x0018de0d`; V: all 4,191 retail clusters in range; on all 160 structures the two palettes name the scenario's (`scnr+0x250`, `+0x258`) entry for entry (`h1convert/tests/h2_sbsp.rs`) |
+| `72`, `74` i16 | Background sound and sound environment: indices into the structure's own palettes `sbsp+0xd4` (`0x64` each) and `+0xdc` (`0x48` each), -1 none. The ambience pass reads the listener's cluster (its collision leaf's, `sbsp+0x2c` `i16` at `+0`) and keeps 64-entry arrays, so an index must be below 64 | E `0x0011bf46`, `0x0018d730`..`0x0018d8a5`, `0x0018ddf0`..`0x0018de0d`; V: all 4,191 retail clusters in range; on all 160 structures the two palettes name the scenario's (`scnr+0x250`, `+0x258`) entry for entry (`h1-convert/tests/h2_sbsp.rs`) |
 | `78`, `7a` i16 | Ambience and reverb sound cluster (`sbsp+0x148`, `+0x150`) | E `0x0018d7b4`, `0x0018dd10` (unchecked) |
 | `84` block, 8 | Predicted resources (the cluster's; not the root's `sbsp+0x84`, the weather palette, E `0x00036cb8`, `0x000385a3`, which the converter leaves empty): u16 type, u16 index, tag datum. Type 0 is image *index* of a bitmap (E `0x0016e656`, unchecked against the image count), 3 cluster *index*'s geometry block (E `0x0016e68e`), 2 a render model, 4 and 6..8 instanced and lightmap geometry buckets (E `0x0016e770`..`0x0016e8f0`, which index the lightmap group's tables unchecked). The engine predicts the camera cluster's list and those of the clusters it sees (E `0x0003f495`, `0x0003f4da` → `0x0016e5e0`) | E; V: every retail multiplayer cluster has one, including its own type 3 and type 7 entries and its shaders' bitmaps |
 | `8c` block, u16 | Portals | V |
@@ -207,7 +207,7 @@ into the cluster's subpart mask (a bit per subpart, cluster `+0x24`):
 
 So `table[0..n]` is the keys in leaf order, each once, and `table[n + key]`
 the key's position: V on all 4095 retail sections with a code
-(`h1convert/tests/render_fields.rs`, `retail_visibility_layout`). Retail
+(`h1-convert/tests/render_fields.rs`, `retail_visibility_layout`). Retail
 tables run on past `2n`; a table longer than `2n` (with render entry flag
 `0x1000`) switches to a second code stored after the first, its start the
 first code's size rounded up to 16 (`0x00044f7a`..`0x00044fac`, then
@@ -341,15 +341,15 @@ bucket. Every cluster-reference offset lies inside its bucket.
 
 ## Writing
 
-`h1convert::structure` writes a structure BSP and lightmap in this layout
+`h1_convert::structure` writes a structure BSP and lightmap in this layout
 from a Halo 1 level, as built block trees for `map::build`
 ([map-builder.md](../map/map-builder.md)): what each field holds and which are
-left empty is in [multiplayer.md](../../tools/h1/multiplayer/multiplayer.md), "The
+left empty is in [multiplayer.md](../../games/h1/multiplayer/multiplayer.md), "The
 converted structure BSP". Its collision BSP comes from the Halo 1 source
 ([collision.md](collision.md), `Bsp::encode_blocks`), its Havok MOPP code
 from [mopp.md](../mopp/mopp.md), and AI pathfinding can be generated from the
 collision ([pathfinding.md](pathfinding.md)). The converted lightmap has one
-group and no bitmap yet ([bitmaps.md](../../tools/h1/assets/bitmaps.md)).
+group and no bitmap yet ([bitmaps.md](../../games/h1/assets/bitmaps.md)).
 
 ## Use
 

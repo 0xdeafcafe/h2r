@@ -1,4 +1,4 @@
-//! A particle system's tag-built parts (docs/rewrites/native-render/objects/native-particles.md,
+//! A particle system's tag-built parts (docs/engine/native-render/objects/native-particles.md,
 //! "The frame graph's particle stage"): its `Definition` and sprites from
 //! the `prt3` tag and its bitmap's sprite sequences in guest memory,
 //! once a map ([`Definitions`]). `native_particle_systems` builds each

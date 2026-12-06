@@ -1,0 +1,57 @@
+[package]
+name = "h1-campaign"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "Halo 1 campaign levels converted to Halo 2 v8 maps (docs/games/h1/campaign/campaign.md)"
+
+[dependencies]
+# The campaign manifest a converted level is listed in.
+content.workspace = true
+engine = { path = "../../engine/engine" }
+h1-map = { path = "../h1-map" }
+# Structure BSP, collision, lightmap and shader choice, shared with the
+# multiplayer converter.
+h1-convert = { path = "../h1-convert" }
+h1-assets = { path = "../h1-assets" }
+h1-objects = { path = "../h1-objects" }
+map.workspace = true
+tags.workspace = true
+# Generated AI pathfinding for each converted structure BSP.
+pathfind = { path = "../../formats/pathfind" }
+mopp = { path = "../../formats/mopp" }
+hs.workspace = true
+# Halo 1's and Halo 2's builtin tables, for the scripts layer.
+xbe.workspace = true
+# The base's shader templates, for the shader choice; without its egui panel.
+scenario-edit = { path = "../../tools/scenario-edit", default-features = false }
+thiserror.workspace = true
+h1-contract.workspace = true
+xiso.workspace = true
+
+[dev-dependencies]
+# The game's script runtime bodies, for the converted level's runtime check.
+sim-script.workspace = true
+
+[[test]]
+name = "ai_convert"
+path = "tests/ai/convert.rs"
+
+[[test]]
+name = "ai_disc"
+path = "tests/ai/disc.rs"
+
+[[test]]
+name = "scripts_conversations_disc"
+path = "tests/scripts/conversations_disc.rs"
+
+[[test]]
+name = "scripts_disc"
+path = "tests/scripts/disc.rs"
+
+[[test]]
+name = "scripts_survey"
+path = "tests/scripts/survey.rs"
+
+[lints]
+workspace = true

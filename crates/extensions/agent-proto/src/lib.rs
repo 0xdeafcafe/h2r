@@ -1118,7 +1118,7 @@ pub struct Object {
 }
 
 /// What decides whether a machine moves and draws moved
-/// (docs/rewrites/sim-objects/object-update-bodies-types.md, "Device 106790, machine
+/// (docs/engine/sim-objects/object-update-bodies-types.md, "Device 106790, machine
 /// 1152e0, 115a40").
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

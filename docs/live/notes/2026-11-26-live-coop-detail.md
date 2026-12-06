@@ -253,7 +253,7 @@ MiB, and a toy guest in `lockstep::synthetic`); four input ports
 What does not [local]: the two-run control on the retail game has not
 been reported ([high-framerate.md](../../extensions/game/high-framerate.md), "Next", item 1);
 split screen has not been run in this runtime
-([high-resolution.md](../../rewrites/native-render/post/high-resolution.md) lists it as "once it runs");
+([high-resolution.md](../../engine/native-render/post/high-resolution.md) lists it as "once it runs");
 only pad reads are taped.
 
 ### 2.2 Input exchange and latency: schedule, delay table, loss, rollback
@@ -351,11 +351,11 @@ exist in the guest during co-op.
 Both machines must do the same guest work, so both guests render both
 split-screen views. Only presentation differs, and it must be `Host`
 class: after the device, holding no guest handle, as the scaled view of
-[high-resolution.md](../../rewrites/native-render/post/high-resolution.md) is.
+[high-resolution.md](../../engine/native-render/post/high-resolution.md) is.
 
 - **Classify by viewport.** In split screen the game sets a smaller
   viewport per player (`0x00014bc0` calls `SetViewport`;
-  [high-resolution.md](../../rewrites/native-render/post/high-resolution.md), "The game's 640x480
+  [high-resolution.md](../../engine/native-render/post/high-resolution.md), "The game's 640x480
   assumptions"). The presenter tags each draw with the viewport it was
   made under: top view, bottom view, or full screen. Full-screen draws
   are the things both players share: the pause menu, cutscene frames,
@@ -453,8 +453,8 @@ two machines are different computers:
 
 | source | why it matters | what to do |
 |---|---|---|
-| **GPU readbacks** | render-to-texture write-backs and depth reads land in guest memory, and [high-resolution.md](../../rewrites/native-render/post/high-resolution.md) says outright that they are not identical across GPUs or drivers | measure which occur in campaign; exclude pixel memory the CPU never branches on from the hash; for anything the CPU does read, make one peer's answer authoritative and send it like an input |
-| **Pixel counts** | `GetVisibilityTestResult` feeds the lens-flare pass (`0x00020bb0`); the count can differ by GPU, and the poll answers "incomplete" depending on *wall time* ([render-thread.md](../../rewrites/render-bridge/render-thread.md)) | co-op forces a deterministic policy (wait, or a fixed frame delay) and takes the count from the host peer |
+| **GPU readbacks** | render-to-texture write-backs and depth reads land in guest memory, and [high-resolution.md](../../engine/native-render/post/high-resolution.md) says outright that they are not identical across GPUs or drivers | measure which occur in campaign; exclude pixel memory the CPU never branches on from the hash; for anything the CPU does read, make one peer's answer authoritative and send it like an input |
+| **Pixel counts** | `GetVisibilityTestResult` feeds the lens-flare pass (`0x00020bb0`); the count can differ by GPU, and the poll answers "incomplete" depending on *wall time* ([render-thread.md](../../engine/render-bridge/render-thread.md)) | co-op forces a deterministic policy (wait, or a fixed frame delay) and takes the count from the host peer |
 | **Frame overruns** | a frame that takes more than its logical 33.3 ms runs two ticks on the next one; identical only if charged work is identical | follows from the rows above; the whole-RAM hash and clock catch it |
 | **Storage timing and content** | write-behind and asynchronous completion ([storage.md](../../runtime/vfs/storage.md)) | completion must be on logical time; test it |
 | **Movies** | Bink playback length and skip timing; the optional MP4 conversion differs per machine | movie timing from the guest side only; check [bink-hle.md](../../platform/bink-hle/bink-hle.md) uses no wall clock in the guest-visible path |

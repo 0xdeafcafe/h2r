@@ -1,6 +1,6 @@
 //! Extension points in a native frame, after records are built, before
 //! each view is extracted, after the last view, and around the HUD that
-//! `one_frame` draws in Rust (docs/rewrites/native-render/ui/native-hud-overlay.md, "The
+//! `one_frame` draws in Rust (docs/engine/native-render/ui/native-hud-overlay.md, "The
 //! HUD draw in Rust").
 use std::sync::Arc;
 use runtime::Runtime;

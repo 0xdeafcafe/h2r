@@ -120,7 +120,7 @@ Why this and not the others (**Design**):
 
 - **The engine's checkpoint** does not cover Havok. The Havok heap is
   outside the checkpoint arena
-  ([sim-rewrite-havok.md, 3.1](../../../rewrites/sim-havok/sim-rewrite-havok.md#31-the-havok-heap-is-not-in-the-checkpoint-arena)),
+  ([sim-rewrite-havok.md, 3.1](../../../engine/sim-havok/sim-rewrite-havok.md#31-the-havok-heap-is-not-in-the-checkpoint-arena)),
   and the pair word and the contact caches a trial tests live there.
 - **Copy-on-write RAM alone** (the second executor's snapshot or its alias
   and journal, [second-executor.md](../../../runtime/second-executor.md)) rewinds memory
@@ -328,7 +328,7 @@ The results directory holds:
   tick phases bounce on the Ascension seam
   ([2026-11-22-seam-drop-depth.md](../../superbounce/notes/2026-11-22-seam-drop-depth.md)).
 - **Code**: the Havok heap is outside the engine's checkpoint
-  ([sim-rewrite-havok.md](../../../rewrites/sim-havok/sim-rewrite-havok.md)).
+  ([sim-rewrite-havok.md](../../../engine/sim-havok/sim-rewrite-havok.md)).
 - **Test**: the job over a made-up machine whose fork is a copy of its
   state: one capture a variant a batch, every trial from the fork, the
   anchor and replay checks, busy and absent forks by name

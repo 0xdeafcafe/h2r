@@ -17,7 +17,7 @@ map = { workspace = true, optional = true }
 # The built-in Firefight kits build themselves at start (firefight_kits.rs), the Elite from the tag tree.
 firefight-kit = { path = "../../tools/firefight-kit", optional = true }
 # Halo 1 campaign levels converted (`h2 import halo1`).
-h1campaign = { path = "../../tools/h1campaign", optional = true }
+h1-campaign = { path = "../../games/h1-campaign", optional = true }
 anyhow.workspace = true
 sha2 = { workspace = true, optional = true }
 # Build and load: the tiers, stamps and the module name the host supervisor reads (host_cmd).
@@ -47,7 +47,7 @@ sha2 = { workspace = true, features = ["asm"], optional = true }
 [features]
 # The windowed client's commands, as the `h2` bin's `desktop` feature has them.
 default = ["desktop"]
-desktop = ["dep:tags", "dep:map", "dep:firefight-kit", "dep:h1campaign", "dep:sha2", "dep:sha2", "host-data/firefight", "dep:cli-common", "cmd/desktop"]
+desktop = ["dep:tags", "dep:map", "dep:firefight-kit", "dep:h1-campaign", "dep:sha2", "dep:sha2", "host-data/firefight", "dep:cli-common", "cmd/desktop"]
 
 [dev-dependencies]
 # `strip_keeps_squads_and_sectors`: a kit map to strip.

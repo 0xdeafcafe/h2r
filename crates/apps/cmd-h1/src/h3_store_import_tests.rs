@@ -1,5 +1,5 @@
 use super::*;
-use h1store::{Error as StoreError, Refs};
+use h1_store::{Error as StoreError, Refs};
 use map::build::Block;
 
 fn s(v: &[&str]) -> Vec<String> {
@@ -267,7 +267,7 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     );
     assert_eq!(r.skies, 1, "{:?}", l.unmapped);
     assert!(r.scenery > 0 && l.objects_converted > 0, "{:?}", l.unmapped);
-    // The Spartan's models and graphs (docs/tools/h3/animation.md, "The
+    // The Spartan's models and graphs (docs/games/h3/animation.md, "The
     // Spartan", "The Elite") are put with the level.
     for who in ["the Spartan", "the Elite"] {
         assert!(
@@ -296,7 +296,7 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
         "jittery_holo_05",
     ] {
         let named = l.unmapped.iter().any(|(k, w)| {
-            [h3convert::objects::CRATE_NO_COLLISION, h3convert::objects::CRATE_COLLISION_LEFT_OUT].iter().any(|loss| {
+            [h3_convert::objects::CRATE_NO_COLLISION, h3_convert::objects::CRATE_COLLISION_LEFT_OUT].iter().any(|loss| {
                 (k.path.ends_with(name) && w.contains(loss)) || w.contains(&format!("{name}.bloc: {loss}"))
             })
         });
@@ -307,7 +307,7 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     let losses = h3_store_level::losses_key("levels\\multi\\guardian\\guardian");
     assert!(l.unmapped.iter().any(|(k, _)| *k == losses), "the objects' losses are named");
     assert!(
-        l.unmapped.iter().any(|(k, w)| *k == losses && w.contains(h3convert::objects::CRATE_STATIC)),
+        l.unmapped.iter().any(|(k, w)| *k == losses && w.contains(h3_convert::objects::CRATE_STATIC)),
         "each crate's static loss is named: {:?}",
         l.unmapped
     );
@@ -349,7 +349,7 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     drop(store);
 
     // Discovery: the level and its store folder.
-    let found = h1store::LevelEntry::find(&root, "guardian").unwrap().unwrap();
+    let found = h1_store::LevelEntry::find(&root, "guardian").unwrap().unwrap();
     assert_eq!(found.0, Game::Halo3);
     let dirs = checkout_dirs(&crate::repo_root()).unwrap();
     let set = resolve_in(read_dirs(&dirs).unwrap(), &root).unwrap();

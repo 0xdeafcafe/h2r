@@ -22,11 +22,11 @@ guest-layout = { path = "../../hooking/guest-layout" }
 recomp = { path = "../../runtime/recomp" }
 # The native renderer's and the native simulation's guest halves
 # (docs/dev/crate-structure.md, S3).
-render-bridge = { path = "../../rewrites/render-bridge", default-features = false }
-# The data-point registry and the UI primitives (docs/rewrites/ui-prim/ui-primitives.md).
-ui-prim = { path = "../../rewrites/ui-prim" }
+render-bridge = { path = "../../engine/render-bridge", default-features = false }
+# The data-point registry and the UI primitives (docs/engine/ui-prim/ui-primitives.md).
+ui-prim = { path = "../../engine/ui-prim" }
 canvas-fit = { path = "../../platform/canvas-fit" }
-sim-bridge = { path = "../../rewrites/sim-bridge" }
+sim-bridge = { path = "../../engine/sim-bridge" }
 # The loop pool `audio.loops` reads (audio_loops.rs).
 sim-sound.workspace = true
 film = { path = "../../live/film" }
@@ -39,8 +39,8 @@ vfs.workspace = true
 content.workspace = true
 # The controller-speaker sound index reads the player's map files (pad_speaker).
 tags.workspace = true
-# The tag store's Halo 1 level entries (docs/tools/h1/asset-store.md).
-h1store = { path = "../../tools/h1store" }
+# The tag store's Halo 1 level entries (docs/games/h1/asset-store.md).
+h1-store = { path = "../../games/h1-store" }
 hs.workspace = true
 # The Grunt carry's machine (grunt_carry_glue.rs, sim_objects::biped::carry).
 sim-objects.workspace = true
@@ -52,7 +52,7 @@ h1-contract.workspace = true
 # Our settings (setting_defs, the ui model).
 settings = { path = "../../formats/settings" }
 hooks = { path = "../../hooking/hooks", default-features = false }
-engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
+engine = { path = "../../engine/engine", features = ["runtime-glue"] }
 toml = { workspace = true }
 font = { path = "../../formats/font" }
 ui-raster = { path = "../../formats/ui-raster" }
@@ -67,11 +67,11 @@ png = { workspace = true }
 wgpu = { version = "30", optional = true }
 # New maps' list previews from mainmenu.map's level pictures (new_maps).
 assets = { path = "../../platform/assets" }
-native-render = { path = "../../rewrites/native-render", optional = true }
-# The frame step's scene (docs/rewrites/frame-scene/frame-scene.md); pure, no GPU.
-frame-scene = { path = "../../rewrites/frame-scene" }
+native-render = { path = "../../engine/native-render", optional = true }
+# The frame step's scene (docs/engine/frame-scene/frame-scene.md); pure, no GPU.
+frame-scene = { path = "../../engine/frame-scene" }
 # Widget rectangles as the UI draw reads them (the pointer's hit test, pointer_tap.rs).
-scene-extract = { path = "../../rewrites/scene-extract" }
+scene-extract = { path = "../../engine/scene-extract" }
 shaders = { path = "../../formats/shaders", optional = true }
 serde.workspace = true
 # Screens' presentation in YAML (ui_kit::data).

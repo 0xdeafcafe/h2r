@@ -68,8 +68,8 @@ group proj 0x1ec retail=0x1a4
     0x54 f32 perpendicular_friction -- V: the grenades' (0.7 to 0.9)
 # proj 0x1a4..0x1ec is an engine extension: Halo 3's spike grenade, firebomb and
 # conical spread blocks, which Halo 2's projectile has no field for, written by
-# h3convert and read for a proj in Halo 3's format
-# (docs/rewrites/h3-weapons.md, "The extension bytes"). A Halo 2 proj ends at 0x1a4.
+# h3-convert and read for a proj in Halo 3's format
+# (docs/games/h3/weapon-sim.md, "The extension bytes"). A Halo 2 proj ends at 0x1a4.
   0x1a4 u32 extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the area below is present; a retail proj ends at 0x1a4
   0x1a8 flags32 h3_blocks bits=brute_grenade|fire_bomb_grenade|conical_spread beside=flags -- D engine extension: which of Halo 3's one-element blocks the source projectile had (proj +0x27c, +0x288, +0x294); the fields below are zero for a block it lacked
   0x1ac f32 brute_grenade_minimum_angular_velocity unit=degrees_per_second beside=detonation_damage -- D engine extension: Halo 3 brute_grenade +0x0, radians a second

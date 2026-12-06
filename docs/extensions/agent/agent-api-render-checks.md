@@ -5,7 +5,7 @@ Status: Built. Part of the [agent API](agent-api.md); the other `render.*` metho
 ### FrameScene checks: compare, capture, scene, parity, hashes
 
 The checks the native renderer's slices gate on
-([framescene.md](../../rewrites/frame-scene/frame-scene.md), sections 9 and 12). Host
+([framescene.md](../../engine/frame-scene/frame-scene.md), sections 9 and 12). Host
 methods; types in `crates/extensions/agent-proto/src/render.rs` and
 `crates/extensions/agent-proto/src/sim/hashes.rs`, logic in
 `crates/extensions/agent/src/compare.rs`, `crates/extensions/agent/src/render.rs` and
@@ -223,7 +223,7 @@ h2 agent render.parity '{"arm": true}'
 - **`render.capture`.** With `lighting: "retail" | "vibey" | "relight-on" |
   "relight-off"` or `options: {lighting, shadows, reflections,
   anti_aliasing, texture_filtering, ambient_occlusion}` (each a row's value
-  name, [graphics-options.md](../../rewrites/native-render/post/graphics-options.md); a row left
+  name, [graphics-options.md](../../engine/native-render/post/graphics-options.md); a row left
   out is the setting's value, a bad name is `INVALID_PARAMS`, and `options`
   also excludes `pass` and `game_id`), the native
   renderer draws a sealed scene into a private target. The reply's
@@ -234,7 +234,7 @@ h2 agent render.parity '{"arm": true}'
   resolution shown for that particular present, including a frame the
   backend showed from its 1x reference, on the display's own grid when
   `RenderScale::replayable_display` accepts it (3440x1440 and 5120x1440
-  included; `docs/rewrites/native-render/post/high-resolution.md`). The answer includes the tick,
+  included; `docs/engine/native-render/post/high-resolution.md`). The answer includes the tick,
   present, summary hash, lighting and a fresh PNG path. The most recent
   successful private capture retains its scene for another request with
   the same tick. A failed original Swap gives `UNAVAILABLE` with
@@ -251,7 +251,7 @@ h2 agent render.parity '{"arm": true}'
   Zero such ranges across the whole frame gives `UNAVAILABLE` with
   `no native world range in this scene uses the installed lightmap`.
   `lighting` in a successful reply echoes the requested state.
-  See the [three-render comparison](../../rewrites/native-render/lighting/relighting-review.md).
+  See the [three-render comparison](../../engine/native-render/lighting/relighting-review.md).
   Tests: `private_captures_draw_the_same_pinned_scene_with_each_requested_mode`
   and `retained_stage_uses_the_current_private_attachments_on_every_draw`.
 
@@ -272,7 +272,7 @@ h2 agent render.parity '{"arm": true}'
   ramp. The sealed frame of that present carries a readback
   (`crates/extensions/game-vr/src/frame_writer.rs`); the frame owner reads
   the presenter back right after presenting it
-  (`crates/rewrites/native-render/src/frame_owner.rs`) and writes
+  (`crates/engine/native-render/src/frame_owner.rs`) and writes
   `frames/capture-<pid>-<seq>-tick-<tick>.png` under the cache directory.
 
   | Run | Whole-frame capture |
@@ -336,7 +336,7 @@ h2 agent render.parity '{"arm": true}'
   | `parts` | The instance's opaque (layer 3) parts in the scene; with none, the stage's cause, including each part the stage dropped and why. `data.list` has one row per part: `section`, `part`, `layer`, `shader` and `template` by tag name (`shader_datum` the datum), `implementation` (the index the record picked), `layer3_implementations` (how many the pass declares), the picked implementation's `vertex_shader`, its texture `stages` (`stage`, `source`: `bitmap`, `default`, `lightmap`, `engine:N`, `unset` or `none`; `bitmap` by tag name; `bound`) and the engine `inputs` it reads with where each lands. `every_stage_bound` is false when a stage has nothing to bind (an `unset` slot, or a bitmap the map does not hold); the stage then `fail`s and `parts_with_unbound_stage` counts those parts. The material is resolved from the loaded map's tags as the native load resolves it (`crates/extensions/game-render/src/render_object_shaders.rs`); the GPU's own bind is not read, and a map whose tags do not read gives `error` and a null `every_stage_bound` for the part. |
   | `lighting` | What the object is lit with (`info`; `unknown` when the instance carries no lighting): `sample_point` (body `+0x30`, the bounding sphere's centre, which `0x0003dfe0` samples; `origin` is body `+0x64`, which the sample never reads), `cinematic` (body `+4` bit 24, `object_uses_cinematic_lighting`) and `source` (`scene_block` or `sample`), `arm` (which arm of `0x000d4080` builds a sampled record: `halo1` on a level whose `ltmp` carries Halo 1's marker, `engine::render::object_lighting::light::halo1`, else `default`), the lights the instance draws with (`ambient`, `primary_colour`, `primary_direction`, `secondary_colour`, `secondary_direction`: the lighting's `+0x10`, `+0x30`, `+0x3c`, `+0x48`, `+0x54`), the lightmap sample (`+0x1c`), the colour slots (`colour_count`, `colour_slots`, `implementation_byte`), and the scene block's lights read now (`scene_block`: ambient, both lights, falloff). `sun_receive` (the Dynamic launch's live-sun term is compiled into lit passes) and `direct_share` (the share of the record that term scales by the shadow). `scene_block_copied` says whether the lighting's `+0x10..+0x64` equals the block's `+0x1c..+0x70`, which a cinematic-lit object must; the detail names a mismatch and an all-zero light (an object that draws black). `ray` is the last lighting sample of this handle (a root; `engine::sim_lightmap::object::trace`), null before one: `unlit` (why the structure counts as unlit), per direction `queries` (each collision query: `hit`, the `object` hit, and the `structure` walk of `0x0014ac60`: `kind`, `leaf`, `plane`, the run's `cluster` and `run_count`, `section_resident`, `plane_matches`, the `triangle` that holds the hit), `resolved`, `sampler` (`0x000d1e10`'s EAX: 0 or 3 a texel, 1 no lightmap page) with the sampled `light` and `albedo`, `sky`, `sampled`, and `reason`, where it stopped. A ray whose hit was lit by a lightmap page has `page`: the `page`, `palette` and lightmap `uv` it read, `0x000d2f90`'s `result`, the retail page's `page_light`, our bundle's `bundle_light` (null where the bundle did not answer) and `from` (`bundle` or `retail_page`); the detail names the page and which light stood. `light_source` says where the record's light comes from (`frame_scene::LightClass`): `sample` (its own), `root_sample` (an attachment, its root's), `structure_light` (body `+0xd0`, the active structure's light `structure_light`) or `scene_block`; `holds_sample` is body `+0xc1` bit 0 (a lit record is never sampled again); `bundle` has `installed` (a bundle light is installed for the BSP) and `answering` (it answers now: the Lightmaps row is Rebaked). An object with no instance in the view but one in its first-person view (the first-person owner) reads that instance's lighting, and `instance_view` names the view (`first_person:0:0`; null otherwise). `sample_point` (body `+0x30`, the bounding sphere's centre, which `0x0003dfe0` samples; `origin` is body `+0x64`, which the sample never reads), `cinematic` (body `+4` bit 24, `object_uses_cinematic_lighting`) and `source` (`scene_block` or `sample`), the lights the instance draws with (`ambient`, `primary_colour`, `primary_direction`, `secondary_colour`, `secondary_direction`: the lighting's `+0x10`, `+0x30`, `+0x3c`, `+0x48`, `+0x54`), the lightmap sample (`+0x1c`), the colour slots (`colour_count`, `colour_slots`, `implementation_byte`), and the scene block's lights read now (`scene_block`: ambient, both lights, falloff). `sun_receive` (the Dynamic launch's live-sun term is compiled into lit passes) and `direct_share` (the share of the record that term scales by the shadow). `scene_block_copied` says whether the lighting's `+0x10..+0x64` equals the block's `+0x1c..+0x70`, which a cinematic-lit object must; the detail names a mismatch and an all-zero light (an object that draws black). `ray` is the last lighting sample of this handle (a root; `engine::sim_lightmap::object::trace`), null before one: `unlit` (why the structure counts as unlit), per direction `queries` (each collision query: `hit`, the `object` hit, and the `structure` walk of `0x0014ac60`: `kind`, `leaf`, `plane`, the run's `cluster` and `run_count`, `section_resident`, `plane_matches`, the `triangle` that holds the hit), `resolved`, `sampler` (`0x000d1e10`'s EAX: 0 or 3 a texel, 1 no lightmap page) with the sampled `light` and `albedo`, `sky`, `sampled`, and `reason`, where it stopped. |
   | `first_person` | Present when the view's first-person view (`first_person:<player>:<view>`) holds instances keyed by the handle: the first-person owner's arms and VR own body, or a held weapon's first-person model (`info`). `data.instances` has one row per instance: `role` (`own_body` when its model is the one `vr.body` reports, else `first_person_model`), `model`, `definition`, `sphere_centre`, `sphere_radius`, `parts`, and `lighting` with the fields of the `lighting` stage's copy (`owner`, the record whose light it is; `ambient`, both lights and directions, `sample`, the colour slots, `direct_share`). Every instance is lit from its first-person row's lighting owner's record (`setup::viewmodels`), so a unit's arms and own body carry the same words: `same_lighting` (null with one lit instance) says whether they do, and the detail names a difference. Code: `first_person_stage` in `crates/extensions/game-render/src/render_object.rs`. |
-  | `gpu` | What the objects stage's encode did with the object's draws, from the tap in `crates/rewrites/native-render/src/object_tap.rs`. The ask arms the handle (`object_tap::arm`); nothing is recorded for any other object, and arming another handle drops the records. The first ask answers `unknown` (`data.was_armed` false); ask again after a frame has encoded the pass. Then `pass` when a draw made packets, `fail` when every draw was dropped (and, when no earlier stage failed, `stopped_at` is `gpu`). `data.draws` has one row per planned draw of the object in the view: `pass` (`objects:view0:opaque`, `:late`, `:mirror` in the ocean's mirror; `:plan` for a draw whose plan was refused, `:held` for a pass held for a pipeline not yet resident, and `:planned` for a part the scene holds that no encode made a packet for, all before the encode). The rows are one whole frame: every encode of every pass and view adds to the set, and the next scene frame replaces it, `outcome` (`encoded`, `dropped` or `planned`) and `reason`, `target` (texels), `part` (the index in the model's lit set; a `planned` row's, the index in its section), `section` and `section_part` (the part as the `parts` stage names it, `s<section>p<section_part>`: a `planned` row is met by the draw of the same section, part and implementation), `implementation`, `program`, `buffer`, `packets`, `ranges` (`[first_index, index_count]` per packet), `base_vertex` (0: indexed packets read from vertex 0), `part_indices`, `palette` (`[first, count]` rows in the scene's node palette), `cull`, `front_face`, `depth_write` and `depth_compare` (the pipeline's own, as the encode builds it on the pass's depth format; a draw held before any encode reports the plan's), `blend`, `alpha_test`, `color_writes`, `stencil` and `stipple`. Types: `RenderObjectGpu`, `RenderObjectGpuDraw`. Layer and sorted passes are not tapped. |
+  | `gpu` | What the objects stage's encode did with the object's draws, from the tap in `crates/engine/native-render/src/object_tap.rs`. The ask arms the handle (`object_tap::arm`); nothing is recorded for any other object, and arming another handle drops the records. The first ask answers `unknown` (`data.was_armed` false); ask again after a frame has encoded the pass. Then `pass` when a draw made packets, `fail` when every draw was dropped (and, when no earlier stage failed, `stopped_at` is `gpu`). `data.draws` has one row per planned draw of the object in the view: `pass` (`objects:view0:opaque`, `:late`, `:mirror` in the ocean's mirror; `:plan` for a draw whose plan was refused, `:held` for a pass held for a pipeline not yet resident, and `:planned` for a part the scene holds that no encode made a packet for, all before the encode). The rows are one whole frame: every encode of every pass and view adds to the set, and the next scene frame replaces it, `outcome` (`encoded`, `dropped` or `planned`) and `reason`, `target` (texels), `part` (the index in the model's lit set; a `planned` row's, the index in its section), `section` and `section_part` (the part as the `parts` stage names it, `s<section>p<section_part>`: a `planned` row is met by the draw of the same section, part and implementation), `implementation`, `program`, `buffer`, `packets`, `ranges` (`[first_index, index_count]` per packet), `base_vertex` (0: indexed packets read from vertex 0), `part_indices`, `palette` (`[first, count]` rows in the scene's node palette), `cull`, `front_face`, `depth_write` and `depth_compare` (the pipeline's own, as the encode builds it on the pass's depth format; a draw held before any encode reports the plan's), `blend`, `alpha_test`, `color_writes`, `stencil` and `stipple`. Types: `RenderObjectGpu`, `RenderObjectGpuDraw`. Layer and sorted passes are not tapped. |
 
   With `render.scene {"dump": true}` an instance with no parts has a
   `no_parts` string in the scene file's `instances` row, the same cause
@@ -346,7 +346,7 @@ h2 agent render.parity '{"arm": true}'
   RGBA8; `format` is the texture's own, `Rgba8Unorm` for every frame-graph
   colour target). Types in `crates/extensions/agent-proto/src/render.rs`
   (`RenderTargetParams`, `RenderTargetReply`); the reader is
-  `crates/rewrites/native-render/src/target_tap.rs`, answered by the frame
+  `crates/engine/native-render/src/target_tap.rs`, answered by the frame
   walk (`frame_graph.rs`, `Walk::tap`), and the source is
   `crates/extensions/game-render/src/render_target.rs`
   (`agent::render::set_target_source`). The call waits for that frame in
@@ -449,7 +449,7 @@ h2 agent render.parity '{"arm": true}'
   the region the address lies in. Types in
   `crates/extensions/agent-proto/src/render.rs` (`RenderCensusParams`,
   `RenderCensus`); the answer is `agent::render::census_reply`
-  ([sim-render-split.md](../../rewrites/sim-bridge/sim-render-split.md),
+  ([sim-render-split.md](../../engine/sim-bridge/sim-render-split.md),
   "The read census").
 
   | Field | Meaning |
@@ -633,7 +633,7 @@ h2 agent render.parity '{"arm": true}'
   in world units the sheet stands at (`depth`, from
   `native_render::weather_scene::placed`; absent when the placement
   refuses the plate). The plate fades in over what lies further than
-  `depth`, full by `extent[1]` ([native-particles.md](../../rewrites/native-render/objects/native-particles.md#weather));
+  `depth`, full by `extent[1]` ([native-particles.md](../../engine/native-render/objects/native-particles.md#weather));
   `pass.weather` skips the plates alone ([agent-api-edit.md](agent-api-edit.md),
   "Pass toggles"). An item in the wrong view draws under
   that view's camera: a projectile's ribbon or glow belongs to the game
@@ -691,7 +691,7 @@ h2 agent render.parity '{"arm": true}'
   `structure_clusters` the subsequent BSP structure list and
   `visibility_objects` the view's object list; `visibility_source` is
   `rust` for every game view
-  ([native-visibility.md](../../rewrites/native-render/world/native-visibility.md)). All four
+  ([native-visibility.md](../../engine/native-render/world/native-visibility.md)). All four
   are absent if extraction cannot read the main gather at layer 3.
   A zero is a successfully read empty list. With `{"dump":true}`, the scene
   file has the BSP cluster IDs in `cluster_gathers[i].visible`, the
@@ -737,14 +737,14 @@ h2 agent render.parity '{"arm": true}'
 
   A stage can show for its first frames after a load, until its resources
   publish; one that stays is stalled. The waits that bound a load are in
-  [native-renderer.md](../../rewrites/native-render/native-renderer.md#map-resource-lifetime).
+  [native-renderer.md](../../engine/native-render/native-renderer.md#map-resource-lifetime).
 
   The top-level `counters` include
   `scene_guest_lens_fit_applied`, `_networked`, `_other_caller`,
   `_unchanged` and `_last_caller` (the displayed camera hook's calls by
   outcome), `scene_guest_lens_ocean_widened` and `_retail`, and the byte
   arms' `scene_light_frusta_*` and `scene_visibility_setup_*`
-  ([native-visibility.md](../../rewrites/native-render/world/native-visibility.md#the-shadow-arms)). They also include
+  ([native-visibility.md](../../engine/native-render/world/native-visibility.md#the-shadow-arms)). They also include
 `override`). They also include
   (`scenes_sealed`, `scenes_unsealed`, `scene_views`, `scene_no_camera`,
   `scene_refused_writes`, `scene_layers`, `scene_layer_items`,
@@ -783,7 +783,7 @@ h2 agent render.parity '{"arm": true}'
   drawn, and scene list 0's particle items left undrawn; a running game with particles in view has the
   second above zero, and `layer_plan_15_particle_walk_taken` follows
   `scene_effect_sorted_draws`;
-  [native-particles.md](../../rewrites/native-render/objects/native-particles.md), "The per-view
+  [native-particles.md](../../engine/native-render/objects/native-particles.md), "The per-view
   update"), and from `d3d::scene_stage`
   `scene_stages_<stage>`, the scene stages queued to the render thread,
   and `scene_dropped_<stage>`, those it could not record after the guest
@@ -818,8 +818,8 @@ h2 agent render.parity '{"arm": true}'
   framescene.md, slice 4), and the cut world layers' items left to their guest draw,
   `scene_kept_<site><layer>_<kind>_<cause>` (site empty or `alt`, kind
   `world`, `object` or `unreadable`; layers 1, 2, 3, 5, 6, 7, 8, 16, 17 and 20; causes in
-  [native-world-walk.md](../../rewrites/native-render/world/native-world-walk.md)); a later slice adds
-  `scene_held_draws`). With the [scene sink](../../rewrites/frame-scene/frame-scene.md#slice-6-the-renderer-owns-game-view-frames)
+  [native-world-walk.md](../../engine/native-render/world/native-world-walk.md)); a later slice adds
+  `scene_held_draws`). With the [scene sink](../../engine/frame-scene/frame-scene.md#slice-6-the-renderer-owns-game-view-frames)
   enabled, the device files
   each guest D3D op by the frame's slot (`opaque`, `after_opaque`,
   `after_lights`, `transparents`, `after_post`, `overlay`, `outside`)
@@ -840,7 +840,7 @@ h2 agent render.parity '{"arm": true}'
   `publish_kept_untracked`, `publish_kept_border_<cause>`,
   `publish_kept_display`, `publish_kept_host` and `publish_failed`, and
   `publish_blit_native` for a published frame that drew the back buffer's blit
-  ([retire-d3d-display.md](../../rewrites/render-bridge/display.md#the-final-display));
+  ([retire-d3d-display.md](../../engine/render-bridge/display.md#the-final-display));
   each appears once it has counted. `carried_census` keeps transient uses across
   all recorded frames. `frames` counts sink presents from one and
   `game_frames` counts those with guest D3D ops in a game view.
@@ -926,7 +926,7 @@ h2 agent render.parity '{"arm": true}'
   scaled owner's refusals by their first reason: `grid` (an axis
   minifies or passes the scale limit), `two_copies`, `busy`, `sealed`,
   `history` (1x Vibey with older pixels), `targets`, `live_views`,
-  `samples` and `stages` ([framescene.md](../../rewrites/frame-scene/frame-scene.md),
+  `samples` and `stages` ([framescene.md](../../engine/frame-scene/frame-scene.md),
   slice 8, "Fractional grids").
   The private renderer reports its own publication queue in
   `scene_private_published`, `scene_private_taken`, `scene_private_replaced`

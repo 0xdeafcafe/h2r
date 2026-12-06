@@ -1,5 +1,5 @@
 //! `anim.*`: the native animation checks' counters (docs/extensions/agent/agent-api.md,
-//! "anim"; the graph walk is docs/rewrites/engine/skeleton-walk.md). Wire types only.
+//! "anim"; the graph walk is docs/engine/engine/skeleton-walk.md). Wire types only.
 
 use std::collections::BTreeMap;
 

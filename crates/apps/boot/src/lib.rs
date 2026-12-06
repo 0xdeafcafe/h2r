@@ -725,9 +725,9 @@ fn run_configured(
     // The sandbox levels load in starts as the settings say; the "Sandbox"
     // rows and `--set game.sandbox=` change it (`sandbox::install`, at
     // registration), and the VFS's level backend reads it at each open
-    // (docs/tools/h1/asset-store.md, "Settings").
+    // (docs/games/h1/asset-store.md, "Settings").
     sandbox::set(&setting_defs::sandbox_id(&setting_defs::load(&opts.data_root, &[]).0));
-    // A second campaign (docs/extensions/h1-runtime/campaign-picker.md): read before the
+    // A second campaign (docs/games/h1-runtime/campaign-picker.md): read before the
     // VFS mounts, which builds its levels from the store.
     let campaigns = timeline::launch::timed("campaigns", || campaigns::boot_state(&opts.data_root, &opts.disc));
     let store_campaign = campaigns
@@ -767,10 +767,10 @@ fn run_configured(
     let packages = map_override::packages_dir(&opts.data_root);
     // The store's levels: built on open for the sandbox in force, on the
     // disc's map paths and the data partition's level paths
-    // (docs/tools/h1/asset-store.md, "Build on load").
+    // (docs/games/h1/asset-store.md, "Build on load").
     cfg.levels = timeline::launch::timed("store levels", || store_status::level_serve(&opts.data_root, &content_set.loaded));
     // Our campaigns' level pictures, added to mainmenu as the VFS serves it
-    // (docs/extensions/h1-runtime/campaign-picker.md, "Pictures").
+    // (docs/games/h1-runtime/campaign-picker.md, "Pictures").
     let cards = campaigns.as_ref().and_then(|s| {
         let levels: Vec<(String, String)> = s
             .built
@@ -900,7 +900,7 @@ fn run_configured(
     }
     // The lightmap store reads the loaded map's geometry blocks and
     // lightmap pixels through the VFS, as the guest's caches would
-    // (docs/rewrites/sim-bridge/sim-render-split.md, "6. Render scratch and stamps").
+    // (docs/engine/sim-bridge/sim-render-split.md, "6. Render scratch and stamps").
     if let Some(vfs) = k.vfs() {
         hot_glue::install_lightmap_files(vfs);
     }
@@ -935,7 +935,7 @@ fn run_configured(
         }
         None => None,
     };
-    // More than one campaign (docs/extensions/h1-runtime/campaign-picker.md): campaigns
+    // More than one campaign (docs/games/h1-runtime/campaign-picker.md): campaigns
     // with a manifest and available levels get their level lists and the
     // picker ahead of Campaign Options. None installed: nothing is
     // hooked and the disc is not read for it.
@@ -1149,10 +1149,10 @@ fn run_configured(
         }));
     }
     // The frame rate for the frame owner's display frames between scenes
-    // (docs/rewrites/frame-scene/frame-scene.md, section 7).
+    // (docs/engine/frame-scene/frame-scene.md, section 7).
     #[cfg(feature = "gpu")]
     let fps = render_glue::frame_rate(host.settings.as_ref());
-    // The Graphics rows (docs/rewrites/native-render/post/graphics-options.md).
+    // The Graphics rows (docs/engine/native-render/post/graphics-options.md).
     #[cfg(feature = "gpu")]
     let render_options = render_glue::render_options(host.settings.as_ref());
     // No window: a headless run, which skips the movies by default.
@@ -1165,7 +1165,7 @@ fn run_configured(
     // A present-limited run consumes every sealed frame in order.
     let stop_at: Option<u64> = std::env::var("H2_BOOT_STOP_AT_PRESENT").ok().and_then(|v| v.parse().ok());
     // The guest's D3D entries and frame wait in every run; a renderer
-    // only with a window (docs/rewrites/native-render/native-renderer.md).
+    // only with a window (docs/engine/native-render/native-renderer.md).
     #[cfg(feature = "gpu")]
     let mut d3d_calls = match (opts.d3d, host.gfx.take(), host.presenter.take()) {
         (false, _, _) => None,
@@ -1207,12 +1207,12 @@ fn run_configured(
     // Every world frame renders on its own random stream, so what the view
     // draws (a wider guest camera, Theater's free camera) never chooses the
     // simulation's random numbers, in lockstep and input tapes too
-    // (docs/rewrites/native-render/post/high-resolution.md, "Determinism").
+    // (docs/engine/native-render/post/high-resolution.md, "Determinism").
     // Its scratch in the arena (the render-state cache, object `+0xcc`,
     // the light render fields) is the render's own copy while it draws
-    // (docs/rewrites/sim-bridge/sim-render-split.md, "6. Render scratch and stamps").
+    // (docs/engine/sim-bridge/sim-render-split.md, "6. Render scratch and stamps").
     // The flare state is the render's: the simulation's bytes are put back
-    // after every frame (docs/rewrites/sim-bridge/sim-render-split.md, "4. The flare
+    // after every frame (docs/engine/sim-bridge/sim-render-split.md, "4. The flare
     // visibility byte"). The browser's plan adds the same rows (game::plan).
     if opts.d3d && !host_light {
         game::plan::register_render_stream(&mut features)?;
@@ -1311,7 +1311,7 @@ fn run_configured(
         } else {
             game::plan::setup_audible_mixer(&mixer, features.switches());
             // The sound table's sounds play through this mixer
-            // (game/src/sound_feed.rs, docs/rewrites/sim-sound/sound-instances.md,
+            // (game/src/sound_feed.rs, docs/engine/sim-sound/sound-instances.md,
             // "Mixer feed").
             #[cfg(feature = "gpu")]
             game::sound_feed::connect(Arc::clone(&mixer), audio.wma.as_ref().map(|w| w.tables()));
@@ -1727,9 +1727,9 @@ fn run_configured(
         }
     }
     // Every profile runs the Rust simulation: the played game, `h2 sim`
-    // and the headless host (docs/rewrites/sim-rewrite.md), with the
+    // and the headless host (docs/engine/sim-rewrite.md), with the
     // simulation's lightmap sample, the tick's effect tint
-    // (docs/rewrites/sim-bridge/sim-render-split.md, "6. Render scratch and stamps").
+    // (docs/engine/sim-bridge/sim-render-split.md, "6. Render scratch and stamps").
     // The browser's plan adds the same rows (game::plan).
     game::plan::register_sim(&mut features, &loaded.runtime)?;
     registration::register_viewer_skips(&mut features, host_light)?;
@@ -1747,7 +1747,7 @@ fn run_configured(
             "light host requires sim-frame (H2_FEATURES)"
         );
     }
-    // The frame step (docs/rewrites/render-bridge/display.md, "The frame
+    // The frame step (docs/engine/render-bridge/display.md, "The frame
     // step"): render_frame_and_present as Rust, with the native renderer
     // on. A light host's sim-frame owns the point.
     #[cfg(feature = "gpu")]

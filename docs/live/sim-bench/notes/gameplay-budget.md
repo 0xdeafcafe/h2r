@@ -789,7 +789,7 @@ counters with `impl.render.native=off` against the default. The
 `native_scene_lists_object_setup_*` columns count whole setup calls,
 including their child traversal. Use the refusal columns to separate
 resource I/O, light-probe work and animated poses from the accepted
-calls in a capture. See [native-renderer.md](../../../rewrites/native-render/native-renderer.md#scene-list-builders).
+calls in a capture. See [native-renderer.md](../../../engine/native-render/native-renderer.md#scene-list-builders).
 
 **Overhead.** Twelve observer calls per frame plus two per view and per
 light, each a mutex and a clock read, a few microseconds a frame; plus
@@ -798,7 +798,7 @@ that precision; compare `fps` with the feature off to see the cost.
 
 Whether the front-end could run one frame behind the simulation on its
 own thread, and the `render-census` feature that measures which pages
-the two share, are in [pipelined-render.md](../../../rewrites/render-bridge/notes/pipelined-render.md).
+the two share, are in [pipelined-render.md](../../../engine/render-bridge/notes/pipelined-render.md).
 
 ### What scales with draws on the render thread (2026-11-17)
 

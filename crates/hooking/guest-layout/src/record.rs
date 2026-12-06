@@ -1,4 +1,4 @@
-//! Typed records over retail-layout bytes (docs/rewrites/sim-world/sim-world-design.md,
+//! Typed records over retail-layout bytes (docs/engine/sim-world/sim-world-design.md,
 //! "`record!`"): what the typed arms of [`record!`](crate::record!) share.
 //!
 //! A record is declared once with its size and a storage:

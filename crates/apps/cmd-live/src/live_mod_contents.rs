@@ -110,7 +110,7 @@ const fn stat(
 
 /// The stats reported. Evidence: `crates/formats/tags/src/defs/item.txt` (weapon
 /// magazines), `proj.txt`, `jpt_.txt`, and the Halo 1 converter's barrel
-/// and projectile rows (`h1objects::arsenal::BARREL_WORDS`,
+/// and projectile rows (`h1_objects::arsenal::BARREL_WORDS`,
 /// `PROJECTILE_WORDS`: rounds per second at barrel `+0x4`/`+0x8`,
 /// projectiles per shot at `+0x6a`, velocities at proj `+0x17c`/`+0x180`).
 pub const STATS: &[Stat] = &[

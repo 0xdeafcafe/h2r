@@ -1,6 +1,6 @@
 # Decorator passes the stage leaves on D3D
 
-Evidence for [native-decorators.md](../../rewrites/native-render/objects/native-decorators.md) ("Rules and limits": the lightmap and engine-driven states). Nothing here states what the code does today. Entries are newest first.
+Evidence for [native-decorators.md](../../engine/native-render/objects/native-decorators.md) ("Rules and limits": the lightmap and engine-driven states). Nothing here states what the code does today. Entries are newest first.
 
 ## 2026-11-22: where the engine-state slots come from, and how they convert
 
@@ -10,7 +10,7 @@ Commit: `d157afdad`. Method: `h2 disasm` of `0x0001ae70`, `0x00131ed0`, and of `
 - Both appliers convert alike. Kind 2: `fld; fistp`. Kind 1: the float's bits. Kind 0 from a scalar: `fld; fmul [0x0045dc38]; fistp; shl 24`, then `((held ^ v) & 0xffffff) ^ v`, the top byte over the held low 24 bits.
 - `0x00131ed0` multiplies the three channels by `[0x0045dc38]` (255), and stores the third at bit 0, the second at 8, the first at 16, each `and 0xff`: no clamp. The applier keeps the held top byte (`((held ^ c) & 0xffffff) ^ held`).
 
-`tags::material::EngineState::value` follows this under round-to-nearest-even. Not verified: the x87 control word in force at these draws (the engine port in `crates/rewrites/engine/src/render_loop/states.rs` reads it from the guest).
+`tags::material::EngineState::value` follows this under round-to-nearest-even. Not verified: the x87 control word in force at these draws (the engine port in `crates/engine/engine/src/render_loop/states.rs` reads it from the guest).
 
 ## 2026-11-22: the engine-state bindings' byte layout, read
 

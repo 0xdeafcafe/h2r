@@ -1,4 +1,4 @@
-//! The Graphics page's settings (docs/rewrites/native-render/post/graphics-options.md, "The
+//! The Graphics page's settings (docs/engine/native-render/post/graphics-options.md, "The
 //! rows" and "The preset"): the Defs of the rows, the preset kept
 //! equal to what the rows below it make, and the names the renderer's
 //! options are read from (`render_glue::render_options`).
@@ -148,7 +148,7 @@ pub static GLAMOUR: Def = Def {
     )
 };
 
-/// Clouds: the volumetric cloud layer (docs/rewrites/native-render/post/clouds.md)
+/// Clouds: the volumetric cloud layer (docs/engine/native-render/post/clouds.md)
 /// over the sky of a map whose content names one. An experiment: Off by
 /// default and in both presets.
 pub static CLOUDS: Def = row!(
@@ -192,7 +192,7 @@ pub static LIGHTMAP_FILTERING: Def = Def {
 };
 
 /// Lightmaps: Rebaked draws our own lightmap bundle where a BSP has one that
-/// matches it (docs/rewrites/native-render/lighting/gpu-lightmaps.md); a BSP
+/// matches it (docs/engine/native-render/lighting/gpu-lightmaps.md); a BSP
 /// without one draws the map's lightmap under both values. Rebaked by
 /// default; both sets are resident, so the change is live.
 pub static LIGHTMAPS: Def = Def {
@@ -251,7 +251,7 @@ pub static AMBIENT_OCCLUSION: Def = row!(
 );
 
 /// `H2_LIGHTING` also takes the relight review values
-/// (docs/rewrites/native-render/lighting/relighting-review.md): launch values with no row, read
+/// (docs/engine/native-render/lighting/relighting-review.md): launch values with no row, read
 /// by `native_render::lighting`; here they leave the row at Retail. `dynamic` is a row value.
 fn lighting_env(text: &str) -> Result<Value, String> {
     let t = text.trim();
@@ -300,7 +300,7 @@ pub static DEFS: [&Def; 14] = [
 
 /// The Graphics page's file, `settings/graphics.yaml` of the `ui` package:
 /// its rows in order, each with the values whose stage is built
-/// (docs/rewrites/native-render/post/graphics-options.md, "Menu, schema and
+/// (docs/engine/native-render/post/graphics-options.md, "Menu, schema and
 /// variables").
 fn page_file() -> &'static str {
     crate::ui_kit::data::docs::page("graphics")
@@ -431,7 +431,7 @@ pub fn choice_name(def: &Def, value: i64) -> Option<&'static str> {
 
 /// The name of `value`, or of the row's default when `value` is none of
 /// its values: a value the game does not know runs as the default
-/// (docs/rewrites/native-render/post/graphics-options.md, "Known values").
+/// (docs/engine/native-render/post/graphics-options.md, "Known values").
 pub fn name_or_default(def: &Def, value: i64) -> &'static str {
     choice_name(def, value)
         .or_else(|| def.default.as_int().and_then(|d| choice_name(def, d)))

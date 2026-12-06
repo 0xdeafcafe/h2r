@@ -1,16 +1,16 @@
 //! Halo 1's health meter in a player unit's HUD (`nhdt`), added or removed
 //! by the build for the sandbox's `health`
-//! (docs/extensions/h1-runtime/health.md, "HUD").
+//! (docs/games/h1-runtime/health.md, "HUD").
 //!
-//! The widget is the one `h1objects::health_hud::health_widget` writes into a
+//! The widget is the one `h1_objects::health_hud::health_widget` writes into a
 //! converted Halo 1 player's HUD, here as a record edit: a copy of the shield
 //! meter's widget (special type 5) on HUD input 17 (the body's vitality), no
 //! special type, no effects, sequence 0 of the energy sword's meter strip in
 //! every screen mode, registered at the top left and placed
-//! [`h1convert::health_hud::GAP`] pixels above the shield meter. The numbers
-//! are `h1convert::health_hud`'s.
+//! [`h1_convert::health_hud::GAP`] pixels above the shield meter. The numbers
+//! are `h1_convert::health_hud`'s.
 
-use h1convert::health_hud::{
+use h1_convert::health_hud::{
     INPUT_BODY, SPECIAL_SHIELD_METER, STRIP_BITMAP, STRIP_SHADER, offsets,
 };
 use map::FourCC;

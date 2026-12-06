@@ -55,7 +55,7 @@ engine contracts across several subsystems.
    With `impl.render.native` on by default, a shader colour edit, which
    hot-iteration.md lists as "next frame", does not show on any natively
    drawn world or object part. Instance constants are baked into uniform
-   buffers at build (`crates/rewrites/native-render/src/program.rs:1124-1131`);
+   buffers at build (`crates/engine/native-render/src/program.rs:1124-1131`);
    those buffers carry `COPY_DST`, so a rewrite is cheap once triggered.
 3. **The native refresh carries raw edits only.** `hot_tags::Refresh` has
    `Section`, `Model` and `Image` (`crates/extensions/hot-tags/src/raw.rs:59-67`);
@@ -81,16 +81,16 @@ engine contracts across several subsystems.
    layout change into a `reload` row (`tag_sync.rs:297-324`). The game's
    `moves` primitive is built (R4) and unused by the editor.
 7. **Host copies outside the renderer**, each read for staleness:
-   - `sim_anim::STORE` (`crates/rewrites/engine/src/sim_anim.rs:50`):
+   - `sim_anim::STORE` (`crates/engine/engine/src/sim_anim.rs:50`):
      decoded `jmad` clips keyed by the data-sizes address and checked by
-     shape (`crates/rewrites/sim-anim/src/store.rs:1-9`), dropped only on
+     shape (`crates/engine/sim-anim/src/store.rs:1-9`), dropped only on
      an epoch move. No hot edit moves the epoch (its only movers are
-     `crates/rewrites/sim-bridge/src/sim_native.rs:158-172,209-232`), so an
+     `crates/engine/sim-bridge/src/sim_native.rs:158-172,209-232`), so an
      edit of keyframe bytes at the same sizes is not heard.
    - `sim_collision`'s BSP world: write-watched, starts a new generation
-     on a write to its blocks (`crates/rewrites/engine/src/sim_collision/sources.rs`);
+     on a write to its blocks (`crates/engine/engine/src/sim_collision/sources.rs`);
      the one host cache that follows guest writes by itself.
-   - `sim_objects::DefTable` (`crates/rewrites/sim-objects/src/defs.rs:1-10`):
+   - `sim_objects::DefTable` (`crates/engine/sim-objects/src/defs.rs:1-10`):
      built from guest memory, epoch-scoped, no production reader yet.
    - The HUD kit copies each player `nhdt`'s widget blocks into kit memory
      at activation and repoints the root (`crates/extensions/game-core/src/hud_kit.rs:797`);
@@ -119,9 +119,9 @@ path; per-group glue is sized in the row.
 |---|---|---|---|---|
 | **F** | Field read in place by lifted code: per frame, per use, or at creation (hot-iteration.md, "What shows when") | `edit.batch` writes it; shows when the engine next reads it | nothing for the game; `applies=` evidence per field so Studio says when (finding 5) | built; data M per group family |
 | **D3D** | Device copies keyed on guest addresses: `CachedTexture`, `VertexCache`, NV2A programs keyed by content (`crates/platform/d3d/src/device.rs:649,5130`, `vertex_cache.rs`, `nv2a.rs:207`) | the write barrier re-reads dirty pages (`crates/extensions/game/src/d3d_glue.rs:2174`, `d3d/src/dirty.rs:111`); a new program compiles on first use | nothing | built |
-| **NP** | Native-from-packet stages: decals, particles and weather, transparents, HUD and UI, gels, residual sky (`crates/rewrites/render-bridge/src/native_decals.rs`, `native-render/src/particle_gpu.rs`, `native_hud_glue.rs`), rebuilt from the resolved D3D draw | see what the guest pushes next frame; caches keyed by content or dropped per map generation | nothing | built |
+| **NP** | Native-from-packet stages: decals, particles and weather, transparents, HUD and UI, gels, residual sky (`crates/engine/render-bridge/src/native_decals.rs`, `native-render/src/particle_gpu.rs`, `native_hud_glue.rs`), rebuilt from the resolved D3D draw | see what the guest pushes next frame; caches keyed by content or dropped per map generation | nothing | built |
 | **N-geo** | Native geometry: `GpuWorld`, `LitObjects` | raw edits refresh (R2); tag fields not | first person, light models and decorator geometry drain `native_edits` too; an `sbsp` field write (instance transforms, cluster records) queues `reload_bsp` | S per consumer, M together |
-| **N-img** | Native textures from `StageDecoder` | `Image` refresh rewrites world and object programs only (`crates/rewrites/native-render/src/gpu.rs:708-716`, `object_program_gpu.rs:852`) | the same rewrite for lightmap pages (`LightmapKey`), fog, water and layer `StageImages`, decorator looks, the lights' `TEXTURES` (`native_lights_glue.rs:729`), first person; `EffectsSlot` keyed by generation, not map name (`native_post_glue.rs:1171-1178`) | M |
+| **N-img** | Native textures from `StageDecoder` | `Image` refresh rewrites world and object programs only (`crates/engine/native-render/src/gpu.rs:708-716`, `object_program_gpu.rs:852`) | the same rewrite for lightmap pages (`LightmapKey`), fog, water and layer `StageImages`, decorator looks, the lights' `TEXTURES` (`native_lights_glue.rs:729`), first person; `EffectsSlot` keyed by generation, not map name (`native_post_glue.rs:1171-1178`) | M |
 | **N-mat** | Native materials: `ProgramSet`, `opaque_materials::Library`, fog, water and layer sets, light passes, decorator looks, `LitMaterial` (`shad +0x44/+0x48`, `native_objects_glue.rs:1177-1194`), first person, screen effects; all from the file | stale until a map or BSP reload | (a) the metadata overlay, so loaders read edited bytes (below); (b) a `Shader { tag }` refresh: a constants-only change rewrites the uniform buffers; a template, pass, bitmap-slot or vertex-shader change rebuilds that material's programs; fallback `reload_bsp` plus a model reload | L (M overlay + M refresh + S per consumer, 8 consumers) |
 | **MO** | Metadata overlay: every applied tag write is also put into `vfs::RawOverlay` at the metadata's file offset (ordinary metadata, or the BSP region's own translation, map-format.md "BSP and lightmap metadata"), and `native_map::open_resolved` reads the `Map` through it | absent | the overlay entry per write and revert in `hot_glue`; the `Map` reader overlaid in live opens; offsets from the cache header's magic per region | M |
 | **TW** | Tag-write notice: after a batch applies, `(group, tag, range)` to host subscribers | absent; raw only (`hot_glue.rs:90`) | one notice per changed tag; subscribers: `native_edits` (N-mat, N-geo), `sim_anim::STORE` flush, HUD kit (re-copy the widget blocks), aim assist (adopt the edited value as retail), bot data (mark stale) | S bus, S per subscriber |

@@ -321,7 +321,7 @@ No source derived from a leaked build is used.
 - [forge-design.md](../../extensions/forge/forge-design.md), [forge-features.md](../../extensions/forge/forge-features.md): `SimExt`, `ForgeExt`, the logic graph, edit classes and the edit log
 - [game-options.md](../../extensions/game/game-options.md): the variant record, the `hx` block and its Live transport
 - [community-gametypes.md](../variants/community-gametypes.md): the built-in and community variants
-- [sim-rewrite.md](../../rewrites/sim-rewrite.md): extension state, float and RNG rules, `SimRead`
+- [sim-rewrite.md](../../engine/sim-rewrite.md): extension state, float and RNG rules, `SimRead`
 - [film-format.md](../../live/film/film-format.md): what a film checks, objective events
 - [live-gamestate.md](../../retail/live-gamestate.md): engine globals, the variant, kill and score hooks
 - [bots.md](../../live/bots/bots.md): section 3.7, the per-engine objective state

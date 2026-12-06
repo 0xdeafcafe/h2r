@@ -1,10 +1,10 @@
 # Xenos shader microcode
 
-Status: Built. Decodes and prints every instruction kind; the literal-constant table is read only in its one-entry form. Open items are in [import.md](../../tools/h3/import.md), "What's left".
-Code: `crates/formats/xenos-ucode/src/lib.rs` (`Program::decode`, `Program`'s `Display`), `container.rs` (`Container`). Tests: `crates/formats/xenos-ucode/src/tests.rs`; disc tier in `crates/tools/h3map/src/shader_tests.rs`.
+Status: Built. Decodes and prints every instruction kind; the literal-constant table is read only in its one-entry form. Open items are in [import.md](../../games/h3/import.md), "What's left".
+Code: `crates/formats/xenos-ucode/src/lib.rs` (`Program::decode`, `Program`'s `Display`), `container.rs` (`Container`). Tests: `crates/formats/xenos-ucode/src/tests.rs`; disc tier in `crates/games/h3-map/src/shader_tests.rs`.
 Switch: none.
 
-`xenos-ucode` turns Xbox 360 GPU (Xenos) shader microcode into readable text. Halo 3's materials are ported by hand to WGSL ([materials.md](../../tools/h3/materials.md)); the compiled shaders are part of the spec, so they must read as code. The decoder never panics on data: an encoding it does not know comes back as an `Unknown`.
+`xenos-ucode` turns Xbox 360 GPU (Xenos) shader microcode into readable text. Halo 3's materials are ported by hand to WGSL ([materials.md](../../games/h3/materials.md)); the compiled shaders are part of the spec, so they must read as code. The decoder never panics on data: an encoding it does not know comes back as an `Unknown`.
 
 ```
 words (big-endian u32)

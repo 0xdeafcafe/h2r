@@ -4,7 +4,7 @@
 //! ABI. Halo 2 never evaluates that atom. Its data word selects the
 //! operation, which supplies the real argument types to the native
 //! fixed-signature evaluator. The retail descriptor still supplies the
-//! result type. See docs/extensions/h1-runtime/ai-control.md.
+//! result type. See docs/games/h1-runtime/ai-control.md.
 
 mod platoons;
 pub use platoons::{PlatoonRule, PlatoonTrigger, decode_words, encode_words};

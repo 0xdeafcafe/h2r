@@ -1,9 +1,9 @@
 //! Draws the HUD style [`crate::hud`] picks on converted Halo 1 maps
-//! (docs/extensions/h1-runtime/hud.md).
+//! (docs/games/h1-runtime/hud.md).
 //!
 //! A converted map carries both HUDs for its player biped: Halo 1's
-//! (`h1objects::h1hud`, which the biped names as built) and Halo 2's with
-//! the health strip (`h1objects::health_hud`). The converter records each
+//! (`h1_objects::h1hud`, which the biped names as built) and Halo 2's with
+//! the health strip (`h1_objects::health_hud`). The converter records each
 //! pair (owner, Halo 1's and Halo 2's `nhdt` datums): a multiplayer
 //! package's in its manifest (`[[variant]] hud`), a campaign level's beside
 //! it (`<data>/campaigns/<key>/<level>.hud.toml`, `content::LevelHud`). At each game activation this points every
@@ -66,8 +66,8 @@ pub const SENSOR_MODES: usize = 3;
 
 /// Where Halo 3's HUD centres the sensor, from the bottom-left corner of
 /// Halo 2's HUD frame: Halo 3's `sensor_origin` (55, 630) in its 920 by
-/// 690 4:3 view, scaled by 544 / 920 (`h3convert::hud::sensor_centre`,
-/// docs/tools/h3/hud.md, "The motion sensor"). One for every screen mode,
+/// 690 4:3 view, scaled by 544 / 920 (`h3_convert::hud::sensor_centre`,
+/// docs/games/h3/hud.md, "The motion sensor"). One for every screen mode,
 /// as the converted widgets use one offset for all.
 pub const HALO3_SENSOR: [i16; 2] = [33, -35];
 
@@ -295,7 +295,7 @@ fn locked(s: &std::sync::Mutex<Sensor>) -> std::sync::MutexGuard<'_, Sensor> {
 impl hooks::Feature for HudSwap {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "Halo 1's or Halo 2's HUD on converted Halo 1 maps")
-            .doc("docs/extensions/h1-runtime/hud.md")
+            .doc("docs/games/h1-runtime/hud.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         use hooks::Flow;

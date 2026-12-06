@@ -1,6 +1,6 @@
 //! Halo 3's airborne mode, jump, landing classes and dead mode
-//! (docs/rewrites/h3-bipeds.md, "Modes"), read from the disassembly
-//! (docs/rewrites/notes/2026-12-06-h3-bipeds-air-and-dead.md).
+//! (docs/games/h3/bipeds.md, "Modes"), read from the disassembly
+//! (docs/games/h3/notes/2026-12-06-h3-bipeds-air-and-dead.md).
 //!
 //! | Piece | Address |
 //! |---|---|
@@ -144,7 +144,7 @@ pub fn animation_velocity(m: &Motion) -> Vec3 {
 }
 
 /// Why an airborne tick is not ported.
-pub const NO_GRAVITY: &str = "the host gives the Halo 3 airborne step no gravity (docs/rewrites/h3-bipeds.md, slice 7)";
+pub const NO_GRAVITY: &str = "the host gives the Halo 3 airborne step no gravity (docs/games/h3/bipeds.md, slice 7)";
 
 /// One tick of the airborne mode on `m`: the solve, then the crouch step
 /// the move's evaluation `0x8210b210` takes (`0x8236e968`, the same one the

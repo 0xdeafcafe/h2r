@@ -57,7 +57,7 @@ kind = "hud"
 source = "huds/theater.hud.yaml"
 
 # The sandbox table: roles and the full tag paths that fill them, read by
-# the level build (docs/tools/h1/asset-store.md, "The sandbox table").
+# the level build (docs/games/h1/asset-store.md, "The sandbox table").
 
 [[item]]
 kind = "sandbox"

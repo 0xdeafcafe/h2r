@@ -1,5 +1,5 @@
 //! The sandbox a level is played in, as the "Sandbox" rows on the pregame
-//! screens (docs/tools/h1/asset-store.md, "Settings").
+//! screens (docs/games/h1/asset-store.md, "Settings").
 //!
 //! - **Campaign:** on the Skulls page between the difficulty and a Halo 1
 //!   level (`crate::skulls_screen`), under Start Level and above the

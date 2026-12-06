@@ -1,5 +1,5 @@
 //! The impulse against hand-worked values of the routine
-//! (docs/rewrites/notes/2026-12-06-h3-bipeds-stun-impulse-dash.md).
+//! (docs/games/h3/notes/2026-12-06-h3-bipeds-stun-impulse-dash.md).
 //! Synthetic numbers; no tag or map is read.
 
 use crate::impulse::*;

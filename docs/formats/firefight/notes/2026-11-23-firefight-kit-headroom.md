@@ -48,7 +48,7 @@ roughly 4 to 15 KB to spare, by this estimate. The coordinator's kit run
 on the disc gives the real figure.
 
 **The other large maps**, from the room in
-[docs/extensions/h1-runtime/notes/shared-map.md](../../../extensions/h1-runtime/notes/shared-map.md):
+[docs/games/h1-runtime/notes/shared-map.md](../../../games/h1-runtime/notes/shared-map.md):
 Waterworks is at the multiplayer bound and has no room at any size;
 Headlong has 340 KiB and Coagulation 876 KiB. Containment and Terminal
 (Map Pack) were not measured; a map whose `+0x1c` is above `0x62c000`

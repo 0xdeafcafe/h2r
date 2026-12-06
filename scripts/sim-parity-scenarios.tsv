@@ -1,4 +1,4 @@
-# The sim parity scenarios (docs/rewrites/sim-rewrite.md, "Verification ladder", rung 2b).
+# The sim parity scenarios (docs/engine/sim-rewrite.md, "Verification ladder", rung 2b).
 # One trace per row: set the moment up in the game, then capture it with
 #   scripts/sim-parity-capture.sh <scenario> [ticks]
 # and check every captured trace with scripts/sim-parity.sh.

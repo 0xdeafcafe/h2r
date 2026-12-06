@@ -17,7 +17,7 @@ const RENDER_CAMERA_BYTES: usize = 0x74;
 #[cfg(any(test, feature = "testing"))]
 pub const WORLD_VIEW_RETURN: u32 = 0x0022_3719;
 /// The game's view records, `VIEW_STRIDE` each, one per local screen
-/// (docs/rewrites/native-render/world/native-visibility.md, "The view records"): `+0` is
+/// (docs/engine/native-render/world/native-visibility.md, "The view records"): `+0` is
 /// nonzero for a cinematic view, `+8` the local player (`-1` for none), and
 /// `+0xc` the render camera.
 const VIEW_RECORDS: u32 = 0x0047_f210;

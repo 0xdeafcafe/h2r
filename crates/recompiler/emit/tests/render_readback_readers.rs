@@ -1,4 +1,4 @@
-//! Slice 2 of `docs/rewrites/sim-bridge/sim-render-split.md`: which code the game tick
+//! Slice 2 of `docs/engine/sim-bridge/sim-render-split.md`: which code the game tick
 //! reaches reads the flare visibility array (coupling 4) or what the
 //! push-buffer callback `0x00024970` stores (coupling 5). A static reader
 //! census over the tick's closure (`emit::sim::readers`). Needs the user's

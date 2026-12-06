@@ -108,7 +108,7 @@ fn voice_levels(
 /// `audio.voices`' `starts`: each step of the sound table's start path
 /// (`0x21d110` to the mixer) with what it refused, so a silent run names
 /// the step that dropped its sounds
-/// ([sound-instances.md](../../../docs/rewrites/sim-sound/sound-instances.md#counters)).
+/// ([sound-instances.md](../../../docs/engine/sim-sound/sound-instances.md#counters)).
 #[cfg(feature = "local-io")]
 fn starts_json(p: &sim_bridge::sim_sound::entries::StartPath) -> serde_json::Value {
     let c = &p.counters;

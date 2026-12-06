@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use std::io::Cursor;
 
 use anyhow::{Context, Result, ensure};
-use h1campaign::scenario::{STARTING_LOCATION, STARTING_LOCATIONS};
+use h1_campaign::scenario::{STARTING_LOCATION, STARTING_LOCATIONS};
 use map::Map;
 use pathfind::geom::V3;
 use scenario_edit::scene::metadata_block;

@@ -817,7 +817,7 @@ pub struct PhaseMs {
     pub ms_per_tick: f64,
 }
 
-/// The tick driver's time per phase over a match (docs/rewrites/sim-rewrite.md,
+/// The tick driver's time per phase over a match (docs/engine/sim-rewrite.md,
 /// "The tick driver"; `sim.ledger` reads the same totals live).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TickPhases {

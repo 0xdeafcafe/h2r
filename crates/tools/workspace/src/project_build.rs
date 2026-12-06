@@ -67,7 +67,7 @@ fn invalid(why: impl Into<String>) -> ProjectError {
 
 /// The tags a fresh closure keeps as roots besides the globals and the
 /// scenario: the ones the engine finds by name
-/// (`h1convert::fresh::{KEEP_GROUPS, KEEP_PREFIXES}`, which the caller
+/// (`h1_convert::fresh::{KEEP_GROUPS, KEEP_PREFIXES}`, which the caller
 /// passes: this crate is below the converter). A base tag of a kept group
 /// or under a kept prefix is a root; the base's own `scnr`, `sbsp` and
 /// `ltmp` never are.

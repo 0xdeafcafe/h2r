@@ -100,7 +100,7 @@ the animated offset, copied by `0x0022e9aa`), the deeper first; depths
 within 0.001 tie and sort by render depth bias, smaller first, then by
 widget type, larger first. Only widgets whose depth is inside the
 window from `0x0054d5ac` to `0x0054d5b4` (each less `0x0054d5b0`) are
-drawn ([native-post-hud.md](../../rewrites/native-render/post/native-post-hud.md#the-menus-on-the-overlay)).
+drawn ([native-post-hud.md](../../engine/native-render/post/native-post-hud.md#the-menus-on-the-overlay)).
 
 Under a screen whose lower window holds a screen (a dialog over its
 opener), the window stack's render (`0x0023029a`, the stacks' render

@@ -292,7 +292,7 @@ them; MK3, MK5 and MK7 follow their needs; MK8 and MK9 are last.
   `crates/formats/game-markers/src/tests.rs`. The skin on the headless
   target: `a_wall_changes_pixels_in_front_of_a_floor_and_none_behind_a_nearer_wall`
   and `a_line_behind_the_world_draws_at_a_third_of_its_alpha`
-  (`crates/rewrites/native-render/tests/markers_gpu.rs`); the switch:
+  (`crates/engine/native-render/tests/markers_gpu.rs`); the switch:
   `with_the_native_renderer_off_nothing_draws_here`.
 - **C** Halo 3's Forge shows spawn and goal objects as holograms in the
   team's colour under a chosen game type, and its hill in play is a

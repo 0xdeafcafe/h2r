@@ -1,4 +1,4 @@
-Evidence for [native-objects.md](../../rewrites/native-render/objects/native-objects.md) ("Shared program resources"). Nothing here states what the code does today.
+Evidence for [native-objects.md](../../engine/native-render/objects/native-objects.md) ("Shared program resources"). Nothing here states what the code does today.
 
 ## Shared program resources on a multiplayer map
 

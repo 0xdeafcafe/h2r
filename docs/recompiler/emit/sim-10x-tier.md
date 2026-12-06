@@ -1,7 +1,7 @@
 # The sim tier in the image
 
 Status: Design. The tier compiler exists and runs five roots in a test dylib; nothing here is built.
-Code: `crates/recompiler/emit/src/sim.rs` (`Closure`, `Tier`, `write`), `crates/recompiler/emit/c/h2tier.h`; this spec adds `crates/runtime/runtime/src/tier.rs` and a feature in `crates/rewrites/sim-bridge`. Tests: `crates/recompiler/emit/tests/sim_tier.rs`, `crates/rewrites/engine/tests/sim_tier_differential.rs`.
+Code: `crates/recompiler/emit/src/sim.rs` (`Closure`, `Tier`, `write`), `crates/recompiler/emit/c/h2tier.h`; this spec adds `crates/runtime/runtime/src/tier.rs` and a feature in `crates/engine/sim-bridge`. Tests: `crates/recompiler/emit/tests/sim_tier.rs`, `crates/engine/engine/tests/sim_tier_differential.rs`.
 Switch: `H2_SIM_TIER` at build and `impl.sim.tier` at run (both proposed, default off).
 
 The sim tier compiles the same lifted IR as the image under a looser
@@ -245,11 +245,11 @@ above and nothing else.
 | **T1** journal and clock | Tier stores test `seen` and call `h2t_touch`; the access and transfer counts; `H2TTx` in place of `rare_pc`; the MXCSR-reader refusal | `crates/recompiler/emit/src/sim.rs`, `emit/c/h2tier.h` | `emit/tests/sim_tier.rs`: after a forced rare event every byte equals the entry state; the tier's access count equals the interpreter's count of accesses on every fixture; a page-crossing store journals both pages |
 | **T2** call-outs | The may-call-out fixpoint; full spill and reload at call-out sites; `H2T_LEAVE` propagation; checkpoints; barriers through `h2tier_live` | the same two files | `sim_tier.rs` with a stub `h2t_call_out`: the state handed out equals the interpreter's at the call; a leave from depth three returns `H2T_LEAVE` with nothing after the checkpoint written; a rare event after a call-out restores the checkpoint |
 | **T3** runtime | `runtime::tier`: `enter`, segments, validation, commit to cards and clock, rollback, the fault region, `h2t_touch`, `h2t_call_out` over `call_inline`, `Stats`; registration of the module's table; `edit_dispatch` keeping barriers and disabling roots | new `crates/runtime/runtime/src/tier.rs`, `direct.rs`, `generated.rs`, `dispatch.rs` | runtime tests on a hand-written tier module: commit charges the count; a segment over the slice budget leaves and the reference yields at the same transfer as with the tier off; a fault in tier text leaves; an override inside a closure disables its roots |
-| **T4** switch and stats | `impl.sim.tier` feature: turns roots on by stage (`impl.sim.tier.stage1`...), `tier.stats`, the report block, switches.md and agent-api.md | `crates/rewrites/sim-bridge`, `crates/extensions/game`, `crates/live/sim-bench/src/metrics.rs` | feature-plan tests; the stats method's schema test |
+| **T4** switch and stats | `impl.sim.tier` feature: turns roots on by stage (`impl.sim.tier.stage1`...), `tier.stats`, the report block, switches.md and agent-api.md | `crates/engine/sim-bridge`, `crates/extensions/game`, `crates/live/sim-bench/src/metrics.rs` | feature-plan tests; the stats method's schema test |
 | **T5** build and manifest | `H2_SIM_TIER` in `h2 build`: shards, object cache keys, the export table and feature bit; `tier-roots.toml` with stage 1; `h2 analyze --tier-roots` | `crates/recompiler/emit/src/compile.rs`, `lib.rs`, `crates/apps/cli` emit and analyze | emit tests on a synthetic module: table rows match roots; a root with no accepted closure is a build error naming the refusal |
 | **T6** lowerings | The refusals M7 ranks first, one lowering each with its fixture | `emit/src/sim.rs`, `h2tier.h` | `sim_tier.rs` fixtures against the interpreter, 400 random states each |
-| **T7** stage 2 roots | Manifest rows and the differential cases for each new root | `tier-roots.toml`, `crates/rewrites/engine/tests/sim_tier_differential.rs` | below |
-| **T8** stage 3 roots | Phase roots under the tick driver | `tier-roots.toml`, `crates/rewrites/engine/src/sim_tick.rs` | below |
+| **T7** stage 2 roots | Manifest rows and the differential cases for each new root | `tier-roots.toml`, `crates/engine/engine/tests/sim_tier_differential.rs` | below |
+| **T8** stage 3 roots | Phase roots under the tick driver | `tier-roots.toml`, `crates/engine/engine/src/sim_tick.rs` | below |
 
 ### The ladder for every stage
 
@@ -280,7 +280,7 @@ above and nothing else.
 | A call outside the closure is `H2T_RARE_CALL` and nothing journals stores | Code | `emit/src/sim.rs` (`h2t_dispatch`), `h2tier.h` (`h2t_st*`) |
 | Regions with a callback that moves the saved PC exist for this use | Code | `crates/recompiler/hostfault/src/lib.rs` module doc |
 | `flat_base()` is fixed for the runtime's life | Code | `crates/runtime/runtime/src/services.rs` |
-| Return sites are resume selectors of their owner | Code | `Dispatch::register_resume`; `crates/rewrites/sim-bridge/src/sim_objects.rs` tests |
+| Return sites are resume selectors of their owner | Code | `Dispatch::register_resume`; `crates/engine/sim-bridge/src/sim_objects.rs` tests |
 | Boundary cost, root grain, stage shares | S | M6, M7 and `tier.stats` |
 
 ## Not verified

@@ -21,7 +21,7 @@ hashbrown = { version = "0.17", default-features = false, features = ["default-h
 serde = { version = "1", features = ["derive"] }
 pollster = { version = "1", optional = true }
 smallvec = "1"
-# The one widescreen rule (UiFit; docs/rewrites/native-render/post/high-resolution.md).
+# The one widescreen rule (UiFit; docs/engine/native-render/post/high-resolution.md).
 canvas-fit = { path = "../canvas-fit" }
 # Pixel combiner definitions and fog parameters (guest_program).
 shaders = { path = "../../formats/shaders" }

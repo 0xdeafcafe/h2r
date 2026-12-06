@@ -1,4 +1,4 @@
-//! Slice 6 of docs/tools/h1/asset-store.md, "Build on load": levels built
+//! Slice 6 of docs/games/h1/asset-store.md, "Build on load": levels built
 //! from the store for a sandbox, on an invented store. Two invented sandboxes
 //! (`aa`, Halo 2's shape; `bb`, Halo 1's) over invented tags; no game data.
 use std::collections::BTreeSet;
@@ -154,7 +154,7 @@ const A10: &str = "halo1\\levels\\a10\\a10";
 fn fixture(name: &str) -> Fx {
     let dir = temp(name);
     let root = dir.join("tags");
-    let mut store = h1store::Store::open(&root).unwrap();
+    let mut store = h1_store::Store::open(&root).unwrap();
     let repo = store.repo();
     for (g, p) in [
         ("weap", "a\\smg"),
@@ -234,7 +234,7 @@ fn fixture(name: &str) -> Fx {
         ),
     ];
     for (key, root_block, payload) in payloads {
-        let built = h1store::Built::new(key, &root_block, &[], None, &h1store::Refs::new(), Some(&payload))
+        let built = h1_store::Built::new(key, &root_block, &[], None, &h1_store::Refs::new(), Some(&payload))
             .unwrap();
         for r in &built.raws {
             repo.put_raw(r).unwrap();
@@ -440,10 +440,10 @@ fn fixture(name: &str) -> Fx {
         ("bad", "halo1\\levels\\bad\\bad"),
     ] {
         store
-            .add_level(h1store::LevelEntry {
+            .add_level(h1_store::LevelEntry {
                 stem: stem.into(),
-                kind: h1store::LevelKind::Multiplayer,
-                source: h1store::SourceKind::Disc,
+                kind: h1_store::LevelKind::Multiplayer,
+                source: h1_store::SourceKind::Disc,
                 sandbox: "bb".into(),
                 scenario: k("scnr", scenario),
                 variants: Default::default(),
@@ -532,7 +532,7 @@ fn level_sandbox_a_miss_builds_and_a_hit_is_the_same_image() {
     assert_eq!(first.applied.list_entries, 2);
     // The entry's format table names the converted Halo 1 tags by the
     // datum the image gave them (the sound and string list `b\ar` reaches,
-    // built through `h1store::Built`), and no Halo 2 tag.
+    // built through `h1_store::Built`), and no Halo 2 tag.
     let table = entry.format_table().unwrap();
     let datum = |group: &[u8; 4], name: &str| {
         m.tags()
@@ -613,9 +613,9 @@ fn level_sandbox_a_halo1_level_takes_the_shared_maps_globals() {
 }
 
 /// The names of each player representation's unit and first-person arms
-/// in a built map's globals (`h1convert::globals`).
+/// in a built map's globals (`h1_convert::globals`).
 fn representations(m: &mut Map<Cursor<Vec<u8>>>) -> Vec<(Option<String>, Option<String>)> {
-    use h1convert::globals::{
+    use h1_convert::globals::{
         PLAYER_REPRESENTATION, PLAYER_REPRESENTATION_SIZE, REPRESENTATION_HANDS, REPRESENTATION_UNIT,
     };
     let g = m.globals().unwrap().clone();
@@ -886,7 +886,7 @@ fn level_sandbox_sweep_drops_images_of_another_revision() {
     let h2 = fx.assemble("a10", "aa").unwrap();
     assert_eq!(a.entry.as_ref().unwrap().revision.len(), 64, "{:?}", a.entry);
     // The current revision keeps both.
-    let rev = h1store::Store::read_revision(&fx.root);
+    let rev = h1_store::Store::read_revision(&fx.root);
     assert!(sweep(&fx.images, rev.as_deref()).is_empty());
     // Another revision drops the images built from the old one.
     let gone = sweep(&fx.images, Some("not the revision"));
@@ -926,7 +926,7 @@ fn level_sandbox_the_vfs_builds_serve_store_levels_by_file_name() {
     // A level whose stem is not its scenario's basename (a Custom Edition
     // map's file name).
     {
-        let mut store = h1store::Store::open(&fx.root).unwrap();
+        let mut store = h1_store::Store::open(&fx.root).unwrap();
         let a10 = tags::repo::TagSource::read(store.repo(), &k("scnr", A10)).unwrap().unwrap();
         let key = k("scnr", "halo1\\levels\\ce\\island");
         store
@@ -934,10 +934,10 @@ fn level_sandbox_the_vfs_builds_serve_store_levels_by_file_name() {
             .put(&LooseTag { key: key.clone(), body: a10.body })
             .unwrap();
         store
-            .add_level(h1store::LevelEntry {
+            .add_level(h1_store::LevelEntry {
                 stem: "island_v2".into(),
-                kind: h1store::LevelKind::Multiplayer,
-                source: h1store::SourceKind::CustomEdition,
+                kind: h1_store::LevelKind::Multiplayer,
+                source: h1_store::SourceKind::CustomEdition,
                 sandbox: "bb".into(),
                 scenario: key,
                 variants: Default::default(),
@@ -1009,7 +1009,7 @@ fn level_sandbox_a_retail_level_in_its_own_game_is_not_built_by_the_vfs() {
         "stem = \"tiny\"\nkind = \"multiplayer\"\nsource = \"disc\"\nsandbox = \"own\"\nscenario = \"scnr:halo1\\\\tiny\"\n",
     )
     .unwrap();
-    assert!(h1store::LevelEntry::read(&s.tags, "tiny").unwrap().is_some());
+    assert!(h1_store::LevelEntry::read(&s.tags, "tiny").unwrap().is_some());
     assert_eq!(levels.built_stem("tiny", NATIVE).unwrap(), None);
     // Its map name has the game in it: that is the Halo 1 level, built
     // under its qualified stem, in any sandbox.

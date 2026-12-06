@@ -3,8 +3,8 @@ mod biped;
 mod weapon;
 use agent_proto::Client;
 use anyhow::{Context, Result, bail, ensure};
-use h1map::{H1Map, Tag};
-use h1objects::parity::Rules;
+use h1_map::{H1Map, Tag};
+use h1_objects::parity::Rules;
 use serde_json::{Value, json};
 use std::{
     fs::File,
@@ -130,7 +130,7 @@ impl Case {
             .h1
             .tags()
             .iter()
-            .filter(|t| t.group == h1map::Group::new(b"weap"))
+            .filter(|t| t.group == h1_map::Group::new(b"weap"))
             .cloned()
             .collect();
         ensure!(!guns.is_empty(), "no source weapons");
@@ -144,7 +144,7 @@ impl Case {
             .h1
             .tags()
             .iter()
-            .filter(|t| t.group == h1map::Group::new(b"bipd"))
+            .filter(|t| t.group == h1_map::Group::new(b"bipd"))
             .cloned()
             .collect();
         ensure!(!bipeds.is_empty(), "no source bipeds");
@@ -160,7 +160,7 @@ impl Case {
 
 /// The level a case compares and the sandbox it is built for: the store's
 /// stem (`<data>/tags/halo1/levels/<stem>.toml`) and the `game.sandbox`
-/// value the serve runs with (docs/tools/h1/asset-store.md, "Settings").
+/// value the serve runs with (docs/games/h1/asset-store.md, "Settings").
 fn level(case: &str) -> (&'static str, &'static str) {
     match case {
         "bloodgulch-h1" => ("bloodgulch", "native"),
@@ -177,7 +177,7 @@ fn open_level(data: &Path, stem: &str, sandbox: &str) -> Result<map::Map<Cursor<
     use workspace::sandbox::{checkout_dirs, read_dirs, resolve_in};
     let root = data.join("tags");
     ensure!(
-        h1store::LevelEntry::read(&root, stem)?.is_some(),
+        h1_store::LevelEntry::read(&root, stem)?.is_some(),
         "{stem}: not a level of the store at {}; run h2 import halo1",
         root.display()
     );
@@ -209,7 +209,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let (stem, sandbox) = level(case);
     let h2 = open_level(Path::new(data), stem, sandbox)?;
     let mut iso = xiso::Xiso::open(BufReader::new(File::open(iso_path)?))?;
-    let disc = h1map::disc::Disc::open(&mut iso)?;
+    let disc = h1_map::disc::Disc::open(&mut iso)?;
     let entry = iso.find("default.xbe")?;
     let rules = Rules::read(&iso.read(&entry)?)?;
     let h1 = H1Map::from_reader(Cursor::new(

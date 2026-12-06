@@ -5,7 +5,7 @@ Code: `crates/platform/gfx/src/`. Tests: `crates/platform/gfx/tests/`.
 Switch: none of its own; the variables it reads are in [switches.md](../../runtime/switches.md).
 
 `crates/platform/gfx` holds what the native renderer (`native-render`,
-[native-renderer.md](../../rewrites/native-render/native-renderer.md)) and the app shell share: the retail
+[native-renderer.md](../../engine/native-render/native-renderer.md)) and the app shell share: the retail
 texture and format tables, typed pass state and its translation to wgpu
 descriptors, the pipeline compiler and its persisted key list, translated
 Xbox shader programs, upload rings and the presenter. It has no Direct3D
@@ -190,7 +190,7 @@ behaviour:
 
 The built-in pre-transformed shader has a `discard` (alpha test) but samples
 no textures, so its draws stay merged. Cases found, costs and the loose
-rule's measurements: [merged-passes.md](../../rewrites/native-render/notes/merged-passes.md).
+rule's measurements: [merged-passes.md](../../engine/native-render/notes/merged-passes.md).
 
 ### Translation (`translate.rs`) and pipeline cache (`pipeline.rs`)
 
@@ -230,7 +230,7 @@ with `Arc<gfx::compile::PendingPipeline>`.
 | Copy destruction | `GfxBackend::destroy_released` | at the next present but one, 64 released copies at most |
 | Polling | `GfxBackend::poll` | every present, without waiting |
 | Persisted keys | `gfx::pipeline_store`, `H2_PIPELINE_CACHE` | JSON lines, versioned, compacted, scoped by map |
-| Native programs | `crates/rewrites/native-render/src/pipelines.rs` | own archive, `.native-v1` suffix |
+| Native programs | `crates/engine/native-render/src/pipelines.rs` | own archive, `.native-v1` suffix |
 
 A first-time pipeline is expensive, and about 97% of it is the Metal
 compiler (the cost table is in
@@ -336,7 +336,7 @@ wgpu. The mechanisms below hide the cost instead.
     recorded pipelines queued again, so a dropped prewarm is redone when its
     map comes back. An unbuilt pipeline still in the cache is reused: a draw
     that needs it queues it at draw priority. Why prewarming is bounded:
-    [pipeline-cache.md](../../rewrites/native-render/notes/pipeline-cache.md#2026-11-21-the-main-menu-after-a-level-at-5-to-12-fps).
+    [pipeline-cache.md](../../engine/native-render/notes/pipeline-cache.md#2026-11-21-the-main-menu-after-a-level-at-5-to-12-fps).
   - *Paced.* One thread translates the batch and makes each program's
     module, at most `PREWARM_BACKLOG` (16) ahead of registration. Each
     present (`ShaderProvider::maintain`) registers at most
@@ -352,10 +352,10 @@ wgpu. The mechanisms below hide the cost instead.
   `pipelines-v2.jsonl` in the cache directory
   ([storage.md](../../runtime/vfs/storage.md#host-directories)). It derives from
   the game's shaders, so it is never committed. `h2 play` and `h2 run`
-  (`H2_BOOT_GFX`) use it. Why it is bounded: [pipeline-cache.md](../../rewrites/native-render/notes/pipeline-cache.md).
+  (`H2_BOOT_GFX`) use it. Why it is bounded: [pipeline-cache.md](../../engine/native-render/notes/pipeline-cache.md).
 
 The native world, object, light, fog, water and decorator programs use
-`crates/rewrites/native-render/src/pipelines.rs`. Their utility workers
+`crates/engine/native-render/src/pipelines.rs`. Their utility workers
 compile observed target formats, vertex layouts and render states against
 the current map's shader modules. The archive appends `.native-v1` to the
 configured cache filename and stores shader fingerprints and descriptors. It

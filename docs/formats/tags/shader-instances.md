@@ -309,7 +309,7 @@ For a scalar, the curve's high flag nibble selects raw output when nonzero.
 Otherwise the writer clamps the raw value to [0, 1] and maps it to the
 header's float range. For RGB, the same nibble selects how the raw value
 indexes the header's packed colour stops. Vertex RGB is in units of
-1/255. See the [instruction trace and texture-transform mode table](../../rewrites/native-render/notes/2026-11-24-shader-constant-animation.md).
+1/255. See the [instruction trace and texture-transform mode table](../../engine/native-render/notes/2026-11-24-shader-constant-animation.md).
 
 The native renderer has one sampler for these writes
 (`native_render::layer_pass::sample_constants`, kept per compiled pass as
@@ -340,11 +340,11 @@ requiring an object callback leaves the affected draw with its refusal.
 On an object a property an object function drives, and a ranged curve
 (its range input), read the lighting record's callback: the object's
 function values, evaluated at setup
-([native-objects.md](../../rewrites/native-render/objects/native-objects.md#object-function-inputs)).
+([native-objects.md](../../engine/native-render/objects/native-objects.md#object-function-inputs)).
 A value the object does not give refuses the draw. An animated bitmap frame draws on objects and on the
 structure's world layers (below) and is refused on the other paths. The
 `native_shader_animation_*` counters
-([native-renderer.md](../../rewrites/native-render/native-renderer.md#frame-counters))
+([native-renderer.md](../../engine/native-render/native-renderer.md#frame-counters))
 count the passes each path samples and refuses.
 
 ### Animated bitmap frames and components
@@ -454,7 +454,7 @@ templates with no shader instance. Per map it counts model and BSP depth
 writers (layer 10), depth-map RGB receivers (layer 11) and pairs present
 at the same LOD. The last column requires both writers and the receiver
 at every LOD. The distinct-name summary counts a name if any copy meets
-that column's condition. [Shadow census](../../rewrites/native-render/notes/vibey-lighting.md).
+that column's condition. [Shadow census](../../engine/native-render/notes/vibey-lighting.md).
 
 ## Disc results
 

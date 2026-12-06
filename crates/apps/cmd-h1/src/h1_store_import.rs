@@ -1,15 +1,15 @@
 //! `h2 import halo1` into the tag store: Halo 1's assets once, its levels as
-//! scenarios and BSPs (docs/tools/h1/asset-store.md, "Import CLI",
+//! scenarios and BSPs (docs/games/h1/asset-store.md, "Import CLI",
 //! slice 5), and `h2 h1 store status|errors`.
 //!
-//! Per source, in [`h1store::sources::plan`] order (the disc's maps, then
+//! Per source, in [`h1_store::sources::plan`] order (the disc's maps, then
 //! Custom Edition maps by name), the import runs three steps:
 //!
 //! | Step | Entry | Puts |
 //! |---|---|---|
-//! | assets | `h1convert::store::to_store`, each tag of a handled group | bitmaps, sounds, models, graphs, skies, text, lens flares, shaders |
-//! | objects | `h1objects::to_store::to_store`, each object tag; then `h1objects::globals_sheet::to_store` | weapons, vehicles, bipeds, equipment, scenery, devices and what they reach; the globals sheet and one HUD alarms sheet per unit HUD (docs/tools/h1/assets/global-sounds.md) |
-//! | level | `h1convert::level::to_loose` over the level conversion's set | scenario, BSPs, lightmaps and the tags only the level has, then the level's entry |
+//! | assets | `h1_convert::store::to_store`, each tag of a handled group | bitmaps, sounds, models, graphs, skies, text, lens flares, shaders |
+//! | objects | `h1_objects::to_store::to_store`, each object tag; then `h1_objects::globals_sheet::to_store` | weapons, vehicles, bipeds, equipment, scenery, devices and what they reach; the globals sheet and one HUD alarms sheet per unit HUD (docs/games/h1/assets/global-sounds.md) |
+//! | level | `h1_convert::level::to_loose` over the level conversion's set | scenario, BSPs, lightmaps and the tags only the level has, then the level's entry |
 //!
 //! A level whose closure reaches a key that errored or is missing is not
 //! entered: the store lists it and the import names the error. The other
@@ -25,14 +25,14 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow, bail};
-use h1convert::convert::{known, structure_mopp};
-use h1convert::shad::StoreTemplates;
-use h1convert::store::{Env, h2_group};
-use h1map::disc::Disc;
-use h1map::{Group, H1Map, Tag, TextDonor};
-use h1objects::fingerprint::SourceIndex;
-use h1store::sources::{ce_sources, disc_sources, plan};
-use h1store::{
+use h1_convert::convert::{known, structure_mopp};
+use h1_convert::shad::StoreTemplates;
+use h1_convert::store::{Env, h2_group};
+use h1_map::disc::Disc;
+use h1_map::{Group, H1Map, Tag, TextDonor};
+use h1_objects::fingerprint::SourceIndex;
+use h1_store::sources::{ce_sources, disc_sources, plan};
+use h1_store::{
     Error as StoreError, Fingerprint, LevelEntry, LevelKind, MemoOut, Outcome, Source, SourceKind,
     Store, key,
 };
@@ -52,7 +52,7 @@ pub fn converter_version() -> String {
     format!(
         "{}.{}.{LEVEL_CONVERTER}",
         h1_assets::store::CONVERTER,
-        h1objects::to_store::CONVERTER
+        h1_objects::to_store::CONVERTER
     )
 }
 
@@ -235,9 +235,9 @@ impl Stage {
 /// A source's three steps.
 #[derive(Clone, Debug, Default)]
 pub struct Stages {
-    /// `h1convert::store::to_store` over the map's tags.
+    /// `h1_convert::store::to_store` over the map's tags.
     pub assets: Stage,
-    /// `h1objects::to_store` over its objects, and the globals sheets.
+    /// `h1_objects::to_store` over its objects, and the globals sheets.
     pub objects: Stage,
     /// The level's tags and entry.
     pub level: Stage,
@@ -249,7 +249,7 @@ pub struct Summary {
     /// Each source, in import order.
     pub sources: Vec<SourceReport>,
     /// Custom Edition maps skipped for the disc's level.
-    pub skipped: Vec<h1store::Skipped>,
+    pub skipped: Vec<h1_store::Skipped>,
     /// With `--verify-memo`, each memo hit whose conversion put other
     /// keys, inputs or bytes than the memo holds.
     pub memo_mismatches: Vec<String>,
@@ -379,7 +379,7 @@ fn open_source(
 /// resource maps: its own folder's `bitmaps.map` and `sounds.map` when it
 /// has those its tags use, else another of `ce_dirs`' (Halo PC's),
 /// borrowed: every tag is found in them by path
-/// (`h1store::sources::resource_dir`, `h1map::ResourceMaps::borrowed`).
+/// (`h1_store::sources::resource_dir`, `h1_map::ResourceMaps::borrowed`).
 /// Its text tags come from the folder's `loc.map`, else from `donors`'
 /// inline copies by path. What resolves nowhere is a named error when read.
 /// Its P8 bump images expand through `bump`, or fail naming why there is
@@ -389,17 +389,17 @@ pub fn open_pc_file(
     bytes: &[u8],
     ce_dirs: &[PathBuf],
     donors: &Arc<Vec<TextDonor>>,
-    bump: std::result::Result<h1map::BumpPalette, String>,
+    bump: std::result::Result<h1_map::BumpPalette, String>,
 ) -> Result<H1Map> {
     let own = file.parent().unwrap_or(Path::new("."));
     let h1 = H1Map::from_bytes(bytes).with_context(|| file.display().to_string())?;
     let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let (dir, borrowed) =
-        h1store::sources::resource_dir(&name, own, ce_dirs, &h1.resource_tags())?;
+        h1_store::sources::resource_dir(&name, own, ce_dirs, &h1.resource_tags())?;
     let res = if borrowed {
-        h1map::ResourceMaps::borrowed(&dir)
+        h1_map::ResourceMaps::borrowed(&dir)
     } else {
-        h1map::ResourceMaps::dir(&dir)
+        h1_map::ResourceMaps::dir(&dir)
     };
     let h1 = match bump {
         Ok(p) => h1.with_bump_palette(Some(p)),
@@ -411,15 +411,15 @@ pub fn open_pc_file(
 /// Why a community map has no bump palette: only Halo PC's own maps are
 /// shown to index the Xbox table.
 pub const NO_BUMP_PALETTE_CE: &str = "a community map is given no bump palette: only Halo PC's \
-     own maps are shown to index Halo 1's Xbox table (docs/tools/h1/assets/bitmaps.md, \"P8 bump on Halo PC\")";
+     own maps are shown to index Halo 1's Xbox table (docs/games/h1/assets/bitmaps.md, \"P8 bump on Halo PC\")";
 
 /// The bump palette Halo PC's maps index: Halo 1's, read from the Xbox
 /// disc's `default.xbe`. Halo PC's one P8 bump image
 /// (`levels\test\infinity\bitmaps\infinity_sign_bump`) was quantised
-/// against that table (docs/tools/h1/assets/bitmaps.md, "P8 bump on Halo PC"). No
+/// against that table (docs/games/h1/assets/bitmaps.md, "P8 bump on Halo PC"). No
 /// disc, or a palette that did not read, is the reason the image fails
 /// with.
-pub(crate) fn pc_bump_palette(disc: Option<&DiscSource>) -> std::result::Result<h1map::BumpPalette, String> {
+pub(crate) fn pc_bump_palette(disc: Option<&DiscSource>) -> std::result::Result<h1_map::BumpPalette, String> {
     let d = disc.ok_or_else(|| {
         "Halo PC's P8 bump images index Halo 1's bump palette, which is read from the Halo 1 \
          Xbox disc's default.xbe: give the disc (halo1.iso)"
@@ -566,7 +566,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         skipped: plan.skipped.clone(),
         ..Summary::default()
     };
-    let mut scripting: Option<Result<Option<h1campaign::Scripting>, String>> = None;
+    let mut scripting: Option<Result<Option<h1_campaign::Scripting>, String>> = None;
     let mut glyphs = WeaponGlyphs::start(r.data, r.force);
     let donors = if wanted.iter().any(|s| s.kind.is_pc_file()) {
         text_donors(&ce_dirs, disc.as_mut(), say)
@@ -725,7 +725,7 @@ struct Cx<'a> {
     disc: Option<&'a mut DiscSource>,
     elite_donor: &'a mut Option<elite_hands::Donor>,
     h2_disc: &'a Path,
-    scripting: &'a mut Option<Result<Option<h1campaign::Scripting>, String>>,
+    scripting: &'a mut Option<Result<Option<h1_campaign::Scripting>, String>>,
     say: &'a mut dyn FnMut(String),
     /// Convert memo hits anyway and compare ([`Request::verify_memo`]).
     verify_memo: bool,
@@ -786,7 +786,7 @@ impl<'a> Cx<'a> {
 
     /// Each tag of a group the asset converters handle. A shader goes
     /// through the memo ([`memoised`]); the other groups convert every time
-    /// (docs/tools/h1/asset-store.md, "Conversion memo").
+    /// (docs/games/h1/asset-store.md, "Conversion memo").
     fn assets(
         &mut self,
         index: &mut SourceIndex<'a>,
@@ -814,7 +814,7 @@ impl<'a> Cx<'a> {
         // A vehicle's model carries its powered mass points as markers, as
         // the object converter builds it: the stored `mode` is the one the
         // vehicle's `hlmt` names.
-        let (markers, marker_errors) = h1objects::convert::vehicle_model_markers(h1);
+        let (markers, marker_errors) = h1_objects::convert::vehicle_model_markers(h1);
         env.model_markers = markers;
         for e in marker_errors {
             errors += 1;
@@ -822,7 +822,7 @@ impl<'a> Cx<'a> {
         }
         // A weapon's models draw its rounds counter as the weapon's
         // digits, as the object converter builds them.
-        let (rounds, rounds_errors) = h1objects::convert::weapon_model_rounds(h1);
+        let (rounds, rounds_errors) = h1_objects::convert::weapon_model_rounds(h1);
         env.model_rounds = rounds;
         for e in rounds_errors {
             errors += 1;
@@ -862,7 +862,7 @@ impl<'a> Cx<'a> {
                 &format!("{} {}", tag.group, tag.name),
                 |store| {
                     let mut ctx = Ctx { store, source, map: h1 };
-                    h1convert::store::to_store(&mut ctx, tag, &env)
+                    h1_convert::store::to_store(&mut ctx, tag, &env)
                         .map(|v| v.into_iter().map(|s| (s.key, s.outcome)).collect())
                 },
             );
@@ -896,7 +896,7 @@ impl<'a> Cx<'a> {
             .tags()
             .iter()
             .filter(|t| {
-                h1objects::h1::OBJECT_TYPES
+                h1_objects::h1::OBJECT_TYPES
                     .iter()
                     .any(|g| t.group == Group::new(g))
             })
@@ -909,7 +909,7 @@ impl<'a> Cx<'a> {
         let base = match self
             .bases
             .map(&base_name)
-            .and_then(|mut m| h1objects::base::Base::read(&mut m).map_err(|e| anyhow!("{e}")))
+            .and_then(|mut m| h1_objects::base::Base::read(&mut m).map_err(|e| anyhow!("{e}")))
         {
             Ok(b) => b,
             Err(e) => {
@@ -919,7 +919,7 @@ impl<'a> Cx<'a> {
         };
         let base_id = self.bases.id(&base_name);
         let version = converter_version();
-        let mut templates = h1objects::to_store::BaseTemplates(&base);
+        let mut templates = h1_objects::to_store::BaseTemplates(&base);
         let mut errors = 0;
         for (tag, o) in &objects {
             if self.source.kind.is_pc_file()
@@ -941,7 +941,7 @@ impl<'a> Cx<'a> {
                 self.mismatches,
                 &format!("{} {}", tag.group, tag.name),
                 |store| {
-                    h1objects::to_store::to_store_in(
+                    h1_objects::to_store::to_store_in(
                         index,
                         &base,
                         &mut templates,
@@ -968,8 +968,8 @@ impl<'a> Cx<'a> {
         }
         // Halo 1's global sounds, grenades and falling damage, and each
         // unit HUD's warning sounds, as sheets a Halo 1 build copies over
-        // Halo 2's globals (docs/tools/h1/assets/global-sounds.md).
-        match h1objects::globals_sheet::to_store(h1, &base, &mut templates, self.store, self.source) {
+        // Halo 2's globals (docs/games/h1/assets/global-sounds.md).
+        match h1_objects::globals_sheet::to_store(h1, &base, &mut templates, self.store, self.source) {
             Ok(r) => {
                 for (k, out) in &r.tags {
                     stage.counts.add(out);
@@ -989,7 +989,7 @@ impl<'a> Cx<'a> {
     /// The Halo 2 map a level is built on.
     fn base_name(&self) -> String {
         match self.source.level {
-            LevelKind::Campaign => h1campaign::base_for(&self.source.stem).to_owned(),
+            LevelKind::Campaign => h1_campaign::base_for(&self.source.stem).to_owned(),
             LevelKind::Multiplayer => known(&self.source.stem)
                 .map_or("beavercreek", |k| k.1)
                 .to_owned(),
@@ -1050,7 +1050,7 @@ impl<'a> Cx<'a> {
         let held = |k: &TagKey| {
             store.is_errored_in(&stem, k) || level_held(store.entries(k), &stem, asset_keys.contains(k))
         };
-        let tags = match h1convert::level::to_loose(&set, &|k| level_made(k, held(k))) {
+        let tags = match h1_convert::level::to_loose(&set, &|k| level_made(k, held(k))) {
             Ok(t) => t,
             Err(e) => return self.refuse(&stem, Some(&scenario_key), e.to_string()),
         };
@@ -1100,9 +1100,9 @@ impl<'a> Cx<'a> {
         match self.store.add_level(entry) {
             Ok(()) => {
                 // The sky's cloud layer as the volumetric clouds'
-                // (docs/tools/h1/assets/sky.md, "Clouds"). One that does
+                // (docs/games/h1/assets/sky.md, "Clouds"). One that does
                 // not read is named; the level stands without it.
-                let clouds = h1convert::sky_clouds::document(h1, &stem).map_err(|e| e.to_string());
+                let clouds = h1_convert::sky_clouds::document(h1, &stem).map_err(|e| e.to_string());
                 let put = clouds
                     .and_then(|doc| self.store.put_level_clouds(&stem, doc.as_deref()).map_err(|e| e.to_string()));
                 if let Err(e) = put {
@@ -1141,7 +1141,7 @@ impl<'a> Cx<'a> {
     }
 
     /// The level's own tags as the conversion makes them.
-    fn level_set(&mut self, scenario: &str) -> Result<h1convert::level::LevelSet> {
+    fn level_set(&mut self, scenario: &str) -> Result<h1_convert::level::LevelSet> {
         let h1 = &self.opened.h1;
         let base_name = self.base_name();
         match self.source.level {
@@ -1169,7 +1169,7 @@ impl<'a> Cx<'a> {
                     .map_err(|e| anyhow!("the scripts' tables: {e}"))?;
                 let mut base = self.bases.map(&base_name)?;
                 let opts = h1_cmd::campaign_options(scripting.as_ref());
-                Ok(h1campaign::convert_set(h1, &mut base, &opts)?)
+                Ok(h1_campaign::convert_set(h1, &mut base, &opts)?)
             }
         }
     }
@@ -1189,7 +1189,7 @@ impl<'a> Cx<'a> {
 /// Whether a tag the level conversion built is put with the level: the
 /// bitmaps and text only this level has (its pickup text, `hmt `
 /// included), the characters its actors become and the bipeds their
-/// actor variants' colours make (`h1objects::convert::Converter::
+/// actor variants' colours make (`h1_objects::convert::Converter::
 /// actor_biped`, keyed by the `actv` path: no Halo 1 biped gives them),
 /// the effects and damage only its scripts name (with the particles,
 /// movements and contrails those effects are built with), the item and vehicle collections
@@ -1217,7 +1217,7 @@ fn level_made(k: &TagKey, held: bool) -> bool {
                 | b"jpt!"
                 // What an effect only the level names is built with: its
                 // particles and their movement, contrails and point
-                // physics (`h1objects` builds them in the level's tree).
+                // physics (`h1_objects` builds them in the level's tree).
                 | b"prt3"
                 | b"pmov"
                 | b"cont"
@@ -1233,7 +1233,7 @@ fn level_made(k: &TagKey, held: bool) -> bool {
 /// its pickup text) is the level's own: it is put again, so a converter
 /// change reaches it. Held by its first import alone, Gephyrophobia's
 /// lightmap kept the Halo PC page layout converter 14 restates.
-fn level_held(entries: &[h1store::IndexEntry], stem: &str, from_assets: bool) -> bool {
+fn level_held(entries: &[h1_store::IndexEntry], stem: &str, from_assets: bool) -> bool {
     from_assets || entries.iter().any(|e| e.map != stem)
 }
 
@@ -1249,15 +1249,15 @@ fn only_level_made(g: FourCC) -> bool {
 /// time ("Conversion memo": what they read outside their tags).
 fn memo_route(tag: &Tag, env: &Env) -> Option<[u8; 2]> {
     let group = tag.group.to_string();
-    if !h1convert::shad::H1_GROUPS.contains(&group.as_str()) {
+    if !h1_convert::shad::H1_GROUPS.contains(&group.as_str()) {
         return None;
     }
-    let native = h1convert::h1_shaders::is_native_in(&env.native, &tag.group.0.to_be_bytes());
+    let native = h1_convert::h1_shaders::is_native_in(&env.native, &tag.group.0.to_be_bytes());
     Some([u8::from(native), u8::from(env.sky.shaders.contains(&tag.id))])
 }
 
 /// Puts one source tag's conversion through the memo
-/// (docs/tools/h1/asset-store.md, "Conversion memo"):
+/// (docs/games/h1/asset-store.md, "Conversion memo"):
 ///
 /// | `fp` | Done |
 /// |---|---|
@@ -1366,7 +1366,7 @@ fn errored_in_closure<'m>(
         if t.resource.is_none()
             && let Ok(data) = h1.tag_data(t)
         {
-            for f in h1objects::refs::scan(h1, data) {
+            for f in h1_objects::refs::scan(h1, data) {
                 if let Some(id) = f.tag
                     && let Ok(r) = h1.tag(id)
                 {
@@ -1390,7 +1390,7 @@ status: the sources imported (file, SHA-256, levels), the levels the store
 lists, the keys per group and how many are variants, and the errors.
 errors: errors.txt by level: each conversion error with its key, and each
 level not listed with the keys its closure reaches. See
-docs/tools/h1/asset-store.md.";
+docs/games/h1/asset-store.md.";
 
 /// `h2 h1 store <sub>`.
 pub fn run_store(args: &[String]) -> Result<()> {
@@ -1456,7 +1456,7 @@ pub fn status_text(store: &Store) -> String {
     let mut variants = 0;
     let keys: Vec<&TagKey> = store.keys().collect();
     // Every key the store holds carries its game's format marker
-    // (`h1store::Store::put`): `bipd·h1`, `bipd·h3`.
+    // (`h1_store::Store::put`): `bipd·h1`, `bipd·h3`.
     let format = store.game().format();
     for k in &keys {
         *groups.entry(format.label(k.group)).or_default() += 1;

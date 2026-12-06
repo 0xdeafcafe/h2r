@@ -33,7 +33,7 @@
 //! description.ja = "..."     # likewise, from [package] description
 //! ```
 //!
-//! A map converted from Halo 1 (docs/tools/h1/multiplayer/multiplayer.md) is a derived
+//! A map converted from Halo 1 (docs/games/h1/multiplayer/multiplayer.md) is a derived
 //! package holding one whole map per sandbox instead of `[[patch]]`:
 //!
 //! ```toml
@@ -102,18 +102,18 @@ pub struct Variant {
     pub sha256: Sha256,
     pub origin: Origin,
     /// Item swaps a precision game variant makes in this map at game start
-    /// (`boot::precision`; docs/tools/h1/multiplayer/multiplayer.md, "Precision
+    /// (`boot::precision`; docs/games/h1/multiplayer/multiplayer.md, "Precision
     /// variants"). Not part of the `MapId`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub precision: Vec<Swap>,
     /// HUD references the HUD setting switches in this map at game start
-    /// (`boot::hud`; docs/extensions/h1-runtime/hud.md). Not part of the `MapId`.
+    /// (`boot::hud`; docs/games/h1-runtime/hud.md). Not part of the `MapId`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hud: Vec<HudSwap>,
     /// Where Halo 1's HUD centres the motion sensor's blips: an offset
     /// from the bottom-left corner, as Halo 2's own table at `0x47ff40`
     /// holds it (`boot::hud_swap` writes it there while Halo 1's HUD is
-    /// shown; docs/extensions/h1-runtime/hud.md). Not part of the `MapId`.
+    /// shown; docs/games/h1-runtime/hud.md). Not part of the `MapId`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hud_sensor: Option<[i16; 2]>,
 }
@@ -127,7 +127,7 @@ pub struct HudSwap {
     pub owner: u32,
     pub halo1: u32,
     pub halo2: u32,
-    /// Halo 3's HUD for this owner (docs/tools/h3/hud.md); none on a Halo 1
+    /// Halo 3's HUD for this owner (docs/games/h3/hud.md); none on a Halo 1
     /// map.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub halo3: Option<u32>,
@@ -143,7 +143,7 @@ pub struct Swap {
 }
 
 /// A converted campaign level's HUD pairs, written beside it as
-/// `<level>.hud.toml` (`boot::hud`; docs/extensions/h1-runtime/hud.md): a campaign
+/// `<level>.hud.toml` (`boot::hud`; docs/games/h1-runtime/hud.md): a campaign
 /// folder's `campaign.toml` is a level list others write too, so the pairs
 /// live in a file of their own.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -172,7 +172,7 @@ impl LevelHud {
 }
 
 /// A variant's `origin`: the source of a map converted from another game
-/// (docs/tools/h1/multiplayer/multiplayer.md, "Importing"). Not part of the `MapId`.
+/// (docs/games/h1/multiplayer/multiplayer.md, "Importing"). Not part of the `MapId`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Origin {
@@ -383,7 +383,7 @@ impl Manifest {
     /// The identity a package with variants keeps whichever variant is
     /// loaded: from its first variant's origin (game and map), so the map
     /// list gives a converted map one ID in both sandboxes
-    /// (docs/tools/h1/multiplayer/multiplayer.md). `None` without variants.
+    /// (docs/games/h1/multiplayer/multiplayer.md). `None` without variants.
     pub fn variants_key(&self) -> Option<MapId> {
         let o = &self.variants.first()?.origin;
         let key = format!("variants:{}:{}", o.game, o.map).to_ascii_lowercase();

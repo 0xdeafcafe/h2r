@@ -173,7 +173,7 @@ How the engine draws text, from the disassembly (**E**):
 So every glyph on screen is a 1x bitmap in one texture, and the D3D layer
 can recognise it: `d3d::glyph` checks the texture's shape and that its
 header is the one the bitmap at `0x4b62ac` names. The text filter rebuilds the
-edges from the alpha ([high-resolution.md](../../rewrites/native-render/post/high-resolution.md), "Text"). No glyph data is
+edges from the alpha ([high-resolution.md](../../engine/native-render/post/high-resolution.md), "Text"). No glyph data is
 stored or shipped; it is all the texture the game fills at run time.
 
 ## Engine addresses

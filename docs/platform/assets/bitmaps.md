@@ -37,4 +37,4 @@ For lightmap colours, `h2 lighting <map> --bsp N --page N --out DIR`
 resolves the `ltmp` palette instead of displaying index luminance. See
 [lighting.md](../../formats/tags/lighting.md) for palette selection and shading limits.
 
-Halo 1 bitmaps decode through the same code: [bitmaps.md](../../tools/h1/assets/bitmaps.md).
+Halo 1 bitmaps decode through the same code: [bitmaps.md](../../games/h1/assets/bitmaps.md).

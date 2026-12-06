@@ -96,7 +96,7 @@ starts lowers itself.
 | `native-objects load`, `native-first-person load`, `native-lights models` | `crates/extensions/game-render/src/native_objects_glue.rs`, `native_first_person_load.rs`, `native_lights_glue/models.rs` | model geometry and materials for object, arm and light draws |
 | `native light materials` | `crates/extensions/game-render/src/native_lights_glue/materials.rs` | translating runtime light shaders, uploading their images and evicting cached materials |
 | `native-decorators load` | `crates/extensions/game-render/src/native_decorators_glue.rs` | translating and uploading resident decorator materials |
-| `native pipeline N`, `native pipeline archive` | `crates/rewrites/native-render/src/pipelines.rs` | compile native shader variants and persist observed descriptors. The workers sleep on their queues between requests. The browser has neither: its pipelines build inline, and it keeps no archive |
+| `native pipeline N`, `native pipeline archive` | `crates/engine/native-render/src/pipelines.rs` | compile native shader variants and persist observed descriptors. The workers sleep on their queues between requests. The browser has neither: its pipelines build inline, and it keeps no archive |
 | `pad-speaker-index` | `crates/extensions/game-core/src/pad_speaker.rs` | the controller speaker's sound index |
 | `film-map-hash` | `crates/extensions/game-theater/src/theater/metadata.rs` | the film's map digest |
 | `film-upload` | `crates/extensions/game-theater/src/theater.rs` | a host film's upload |

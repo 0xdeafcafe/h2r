@@ -1,5 +1,5 @@
 //! Which HUD a game shows: the `hud` of the sandbox the loaded level's
-//! image was built for (docs/tools/h1/asset-store.md, "Settings"), Halo 2's
+//! image was built for (docs/games/h1/asset-store.md, "Settings"), Halo 2's
 //! for a level served from its own file. No setting of the player's
 //! decides it.
 //!
@@ -108,7 +108,7 @@ pub struct Hud;
 impl hooks::Feature for Hud {
     fn manifest(&self) -> Manifest {
         Manifest::new("hud", "Which HUD a game shows: Halo 1's or Halo 2's")
-            .doc("docs/tools/h1/multiplayer/multiplayer.md")
+            .doc("docs/games/h1/multiplayer/multiplayer.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         b.game().on_start(

@@ -55,7 +55,7 @@ helpers (294).
 | Transport `0x000b4d50`, `0x000b4fa0`, `0x000b5000`, `0x000b5060`, `0x000b5110` | Guess: create/read/write/read-from/write-to | SDK/XNet-linked neighbourhood; roles unverified, full socket ABI and error paths not audited. |
 | Network pumps `0x0008df50` / `0x0008dfc0` | Likely semantic phases | Link polling via `0x0008d7e0` reaches matched XNetGetEthernetLinkStatus `0x0036c47d`; state/session operations surround ticks. Do not remove local simulation merely because Xbox Live is offline. |
 | Simulation lifecycle `0x00067e30`, tick envelope `0x000683a0` / `0x000684e0` | Likely | Lifecycle slot plus calls enclosing game_tick. Multiplayer/session and local simulation boundaries still need a runtime trace. |
-| `0x0006ec80` `SESSION_GAME_START`, `0x000706f0` `MATCHMAKING_UPDATE`, `0x0008a460` entity creation request, `0x000a5a60` replicated object create | Likely | Named points ([lifted-to-rust-map.md](../../rewrites/sim-bridge/lifted-to-rust-map.md)). |
+| `0x0006ec80` `SESSION_GAME_START`, `0x000706f0` `MATCHMAKING_UPDATE`, `0x0008a460` entity creation request, `0x000a5a60` replicated object create | Likely | Named points ([lifted-to-rust-map.md](../../engine/sim-bridge/lifted-to-rust-map.md)). |
 | `0x0007cc50` / `0x0007d520` variant encode and decode | Likely | Named points. |
 
 The window `0xb5270` to `0xb6000` (owner map: render, L) holds network

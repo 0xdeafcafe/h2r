@@ -166,7 +166,7 @@ pub fn brief(m: &Model, s: &Scope, code: Option<CodeBytes<'_>>, max: usize) -> R
         text,
         "{} functions. Port each as structured Rust; calls across the cut stay as the rewrite tool writes them; \
          tick parity proves the cluster before its lifted code goes (docs/apps/cli/translated-tier.md). \
-         Write for headroom (docs/rewrites/sim-rewrite.md, section 1 \"Headroom\").\n",
+         Write for headroom (docs/engine/sim-rewrite.md, section 1 \"Headroom\").\n",
         inside.len()
     );
 

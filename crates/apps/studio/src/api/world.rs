@@ -76,7 +76,7 @@ const INSPECT_MODE: MethodDef = def(
 
 const CLOUDS_PARAMS: MethodDef = def(
     m::CLOUDS_PARAMS,
-    "The volumetric clouds panel (docs/apps/studio/benches.md, G5; docs/rewrites/native-render/post/clouds.md, \"Tuning live\"): the paired game's cloud parameters, the `clouds.*` its `render.param` lists and no others, each with its value in the layer in force (`set`: set this session, else the map's item's) and what it does; the map, the layer's source and the layer in force as an item's YAML (`render.clouds`), to paste into the package once tuned. Read about every two seconds while the panel is read; the first read after pairing is empty until the game answers. With no game paired the list is empty and `paired` is false",
+    "The volumetric clouds panel (docs/apps/studio/benches.md, G5; docs/engine/native-render/post/clouds.md, \"Tuning live\"): the paired game's cloud parameters, the `clouds.*` its `render.param` lists and no others, each with its value in the layer in force (`set`: set this session, else the map's item's) and what it does; the map, the layer's source and the layer in force as an item's YAML (`render.clouds`), to paste into the package once tuned. Read about every two seconds while the panel is read; the first read after pairing is empty until the game answers. With no game paired the list is empty and `paired` is false",
     "{}",
     r#"{"paired":"boolean","offered":"boolean","params":"[{name,field,value,set,about}]","map":"string|null","source":"package|level|none|null","yaml":"string|null","note":"string|null"}"#,
     "{}",

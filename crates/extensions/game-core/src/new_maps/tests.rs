@@ -568,7 +568,7 @@ fn real_disc_base_entry_and_record() {
     }
 }
 
-/// Writes the store's entry of level `stem` (docs/tools/h1/asset-store.md,
+/// Writes the store's entry of level `stem` (docs/games/h1/asset-store.md,
 /// "The level entry").
 pub fn store_level(data: &Path, stem: &str, kind: &str, scenario: &str) {
     store_level_from(data, stem, kind, "disc", scenario);

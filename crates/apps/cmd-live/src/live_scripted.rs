@@ -321,7 +321,7 @@ pub struct ObjectName {
 pub const OBJECT_NAMES: usize = 0x48;
 pub const OBJECT_NAME_STRIDE: usize = 0x24;
 /// Cutscene flags: `(count, address)` at `scnr+0x1e0`, stride `0x38`; name
-/// (32 bytes) at `+4`, position at `+0x24` (docs/tools/h1/campaign/scripts.md, "Level
+/// (32 bytes) at `+4`, position at `+0x24` (docs/games/h1/campaign/scripts.md, "Level
 /// data the scripts name").
 pub const CUTSCENE_FLAGS: usize = 0x1e0;
 pub const CUTSCENE_FLAG_STRIDE: usize = 0x38;

@@ -1,4 +1,4 @@
-//! The native world's host (docs/rewrites/native-render/world/native-world.md, stage 1):
+//! The native world's host (docs/engine/native-render/world/native-world.md, stage 1):
 //! loads the active BSP's world from the loaded map's file when the BSP
 //! changes, on a worker, and pushes each view's world pass as a frame
 //! stage at its layer 3 (`render_bridge::native_world`). Inert with
@@ -86,10 +86,10 @@ pub struct Ready {
     pub(super) part_bounds: RwLock<HashMap<(Owner, u8), native_render::world::Aabb>>,
     /// The cluster transparent parts a Halo 3 look draws, which the sorted
     /// list keys with the structure's (`native_layers_glue/frame.rs`;
-    /// docs/tools/h3/materials.md, "Blend modes").
+    /// docs/games/h3/materials.md, "Blend modes").
     pub(super) h3_transparents: Vec<(Owner, u8)>,
     /// The BSP's Halo 3 water, when it has any: its mirror planes
-    /// (docs/rewrites/native-render/water.md, "Drawing"), drawn by
+    /// (docs/engine/native-render/water.md, "Drawing"), drawn by
     /// `native_layers_glue::h3::H3WaterStage`.
     pub(super) h3_water: Option<Vec<native_render::world::WaterPlane>>,
     /// The structure BSP tag this world was loaded from: what a live
@@ -419,7 +419,7 @@ impl Host for Glue {
         if map.is_empty() {
             return false;
         }
-        // The map's cloud layer (docs/rewrites/native-render/post/clouds.md,
+        // The map's cloud layer (docs/engine/native-render/post/clouds.md,
         // "The content item"), once per map load, at its first BSP: a
         // converted level's own when no package item names the map.
         crate::sky_clouds_package::ensure(&map, generation);
@@ -1103,7 +1103,7 @@ pub fn inherited_cull((cull, front): (gfx::state::CullMode, gfx::state::FrontFac
 }
 
 /// The cull layer 3's passes that set no `CULLMODE` draw with. Layer 3 is a
-/// layer draw (`0x00044550`, mask `0x00bffdee`, docs/rewrites/engine/layer-draw.md),
+/// layer draw (`0x00044550`, mask `0x00bffdee`, docs/engine/engine/layer-draw.md),
 /// which sets `[0x004670bc]`, so the first shader draw after it (`0x0001bbf0`)
 /// runs the layer setup: `CULLMODE` and `FRONTFACE` clockwise
 /// ([`native_render::fog_gpu::layer_cull`]), a front-face cull. A one-sided
@@ -1259,7 +1259,7 @@ impl native_render::stage::Stage for WorldPass {
         }
     }
 
-    /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md)
+    /// Both eyes in one multiview pass (docs/engine/native-render/stereo-single-pass.md)
     /// unless the view reads the texture accumulation target (the eye's
     /// own). Dynamic lighting's sun block holds both eyes' rows
     /// ([`Self::sun_frame`]), so the stages after this one read it
@@ -1631,7 +1631,7 @@ fn load_ready(
     let (mut map, files) = crate::native_map::open(&key.map)?;
     let bsps = load::scenario_bsps(&mut map)?;
     // A Halo 3 level's fog: Halo 2's where its content authored one (the
-    // scenario's atmosphere block), else Halo 3's own (docs/tools/h3/scenario.md,
+    // scenario's atmosphere block), else Halo 3's own (docs/games/h3/scenario.md,
     // "Fog and the structure").
     let h3_fog = match load::scenario_atmospheres(&mut map) {
         Ok(n) => native_render::h3::world::LevelFog::of_scenario(n),
@@ -1716,15 +1716,15 @@ fn load_ready(
         ..Default::default()
     };
     // Every opaque part, before the layer-3 filter: Vibey's sun tiles draw
-    // object shadows on the structure (docs/rewrites/native-render/lighting/vibey-lighting.md, "Sun
+    // object shadows on the structure (docs/engine/native-render/lighting/vibey-lighting.md, "Sun
     // shadows from objects"). Retail never reads it.
     let sun_world = native_render::sun_casters::SunWorld::new(&world);
     let layer3 = Layer3Materials::group(&mut world, &shaders, lightmap_bitmap.is_some(), &per_vertex_placements);
     let declared = world.materials().len();
     // The sky light's split for the Lighting row's Dynamic value
-    // (docs/rewrites/native-render/lighting/dynamic-lighting.md): installed for this map and BSP
+    // (docs/engine/native-render/lighting/dynamic-lighting.md): installed for this map and BSP
     // or not. A bake that is installed and refused says why, once.
-    // Our own lightmap bundle (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+    // Our own lightmap bundle (docs/engine/native-render/lighting/gpu-lightmaps.md,
     // "What layer 3 draws") comes first: a BSP with one never reads a split.
     // The loader takes the bundle of the BSP's state hash, else a stale one
     // of its structure, else retail's lightmaps ("Install"); the choice and
@@ -1879,7 +1879,7 @@ fn load_ready(
             &mut |k| lightmaps.get(&k).cloned(), &layered_images);
         set.install_h1(&device, &queue, &world, h1_looks, &mut |s| stage_bitmap(&stage_images, s), &mut |k| lightmaps.get(&k).cloned());
         // The level the Halo 3 object parts draw in: the pack's maps and
-        // the probes under them (docs/tools/h3/materials.md, "Object
+        // the probes under them (docs/games/h3/materials.md, "Object
         // materials"); a BSP with no Halo 3 material removes it.
         if key.current() {
             if h3_looks.is_empty() {
@@ -2303,7 +2303,7 @@ struct Programs {
 /// `checksum`: the newest `.h2lm` (by modification time, as the Halo 2
 /// relight's `read_bundle`) of basis `halo3` under
 /// `<data>/lightmaps/*-bsp<index>/` whose manifest names it (the import
-/// writes it and removes the ones it supersedes, docs/tools/h3/lighting.md,
+/// writes it and removes the ones it supersedes, docs/games/h3/lighting.md,
 /// "The bundle"). `None`, logged, when there is none.
 fn halo3_bundle(key: &BspKey, checksum: u32) -> Option<content::lightmap_bundle::Bundle> {
     use content::lightmap_bundle::{self as lm, Basis};
@@ -2346,7 +2346,7 @@ fn halo3_bundle(key: &BspKey, checksum: u32) -> Option<content::lightmap_bundle:
 
 /// The texture pack of the BSP whose structure checksum is `checksum`:
 /// the first `<data>/materials/*-bsp<index>/textures.h2tp` that names it,
-/// as the import writes them (docs/tools/h3/materials.md, "The texture
+/// as the import writes them (docs/games/h3/materials.md, "The texture
 /// pack"). `None`, logged, when there is none: the materials draw their
 /// family's default maps.
 fn halo3_textures(key: &BspKey, checksum: u32) -> Option<content::texture_pack::Pack> {
@@ -2378,7 +2378,7 @@ fn halo3_textures(key: &BspKey, checksum: u32) -> Option<content::texture_pack::
 
 /// The water pack of the BSP whose structure checksum is `checksum`: the
 /// first `<data>/materials/*-bsp<index>/water.h2wp` that names it, as the
-/// import writes them (docs/rewrites/native-render/water.md, "The water
+/// import writes them (docs/engine/native-render/water.md, "The water
 /// pack"). `None` when there is none (a BSP with no water); one that
 /// does not read is logged.
 fn halo3_water(key: &BspKey, checksum: u32) -> Option<content::water_pack::Pack> {
@@ -2447,7 +2447,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         .collect();
     let mut materials = world.materials();
     // The materials only transparent parts draw: a Halo 3 look among them
-    // draws in the sorted pass (docs/tools/h3/materials.md, "Blend
+    // draws in the sorted pass (docs/games/h3/materials.md, "Blend
     // modes"); the rest are the layers' (`native_layers_glue`).
     let transparent_only: HashSet<u16> = world.transparent_materials().into_iter().filter(|m| !materials.contains(m)).collect();
     materials.extend(transparent_only.iter().copied());
@@ -2467,7 +2467,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
     // Each material at level 0, then at each later shader level whose
     // layer mask draws layer 3 (queued from level 0's template read): a
     // part draws the layer-3 pass of the level the guest puts it at
-    // (`0x0001bf50`, docs/rewrites/native-render/world/native-world-materials.md,
+    // (`0x0001bf50`, docs/engine/native-render/world/native-world-materials.md,
     // "Shader levels").
     let mut work: std::collections::VecDeque<(u16, u8)> = materials.into_iter().map(|m| (m, 0)).collect();
     while let Some((m, level)) = work.pop_front() {
@@ -2511,7 +2511,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
             }
             continue;
         }
-        // A stored Halo 3 shader by its group alone (docs/tools/h3/materials.md,
+        // A stored Halo 3 shader by its group alone (docs/games/h3/materials.md,
         // "In the world pass"): its family draws a cluster part with
         // positions and texture coordinates; its maps are the BSP's texture
         // pack's and its lighting the BSP's Halo 3 bundle, both beside the
@@ -2629,7 +2629,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                 // cannot be replaced keeps retail's program, and the bake is
                 // refused for the level by name ([`ProgramSet::install_sun`]).
                 // Layer 3's sections may draw both eyes in one multiview
-                // pass (docs/rewrites/native-render/stereo-single-pass.md).
+                // pass (docs/engine/native-render/stereo-single-pass.md).
                 let _stereo = program::stereo_scope();
                 let mut p = program::compile_section_lit(&pass, &code, dims, sun)
                     .or_else(|e| if sun { program::compile_section_lit(&pass, &code, dims, false) } else { Err(e) })?;

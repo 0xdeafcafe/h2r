@@ -1,5 +1,5 @@
 //! `h2 lighting rays`: the GPU tracer's rate (gpu-lightmaps.md, slice 1),
-//! written as a dated entry of `docs/rewrites/native-render/notes/gpu-ray-rate.md`.
+//! written as a dated entry of `docs/engine/native-render/notes/gpu-ray-rate.md`.
 use anyhow::{Context, Result, bail, ensure};
 use light_bake::bvh::{Bvh, Hit};
 use light_bake::flat::{Ray, Scene};
@@ -21,12 +21,12 @@ rooms (N by N, default 20; --tiles cuts each wall, default 8) or on a
 BSP's render triangles (its materials' coverage sampled at 32 by 32 a
 UV unit). Checks 100,000 of them against the CPU's Bvh::closest, times
 the CPU on the same, and adds a dated entry, newest first, to
-docs/rewrites/native-render/notes/gpu-ray-rate.md in this checkout.
+docs/engine/native-render/notes/gpu-ray-rate.md in this checkout.
 Rays default to 4 M, traced --repeats times (default 8) after a warm-up.";
 
 /// gpu-lightmaps.md, "Slices", 1: go at this rate or more.
 const GO: f64 = 50e6;
-const NOTE: &str = "docs/rewrites/native-render/notes/gpu-ray-rate.md";
+const NOTE: &str = "docs/engine/native-render/notes/gpu-ray-rate.md";
 const CHECKED: usize = 100_000;
 
 pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {

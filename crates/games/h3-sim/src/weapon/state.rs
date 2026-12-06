@@ -1,5 +1,5 @@
 //! The state a Halo 3 weapon carries from tick to tick
-//! (docs/rewrites/h3-weapons.md, "The trigger arms"), and its fixed
+//! (docs/games/h3/weapon-sim.md, "The trigger arms"), and its fixed
 //! little-endian layout in the world's `H3` section.
 //!
 //! Halo 3's trigger record is its own: a state byte at `+0`, a hold counter
@@ -9,7 +9,7 @@
 //! step's host holds ([`sim_objects::weapon_steps::Cmd`]). The weapon-wide
 //! bytes are the weapon body's `+0x178..+0x17c` and the charge amount at
 //! `+0x190`. All read from `0x820fe428` and its callees
-//! ([the note](../../../../docs/rewrites/notes/2026-12-06-h3-weapons-slice-4.md)).
+//! ([the note](../../../../docs/games/h3/notes/2026-12-06-h3-weapons-slice-4.md)).
 
 use sim_world::{Reader, RestoreError, Writer};
 

@@ -23,8 +23,8 @@ use std::io::{Read, Seek};
 
 use anyhow::{Context, Result, ensure};
 use bots::los::Walls;
-use h1campaign::ai::h2::{Point, PointSet, ScenarioAi, layout};
-use h1campaign::scenario::{OBJECT_NAME, OBJECT_NAMES, PALETTE, UNIQUE_ID_HIGH};
+use h1_campaign::ai::h2::{Point, PointSet, ScenarioAi, layout};
+use h1_campaign::scenario::{OBJECT_NAME, OBJECT_NAMES, PALETTE, UNIQUE_ID_HIGH};
 use map::{FourCC, Map, TagId, build::{Block, TagSet}};
 use pathfind::geom::V3;
 use scenario_edit::scene::metadata_block;

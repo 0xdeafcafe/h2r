@@ -1,4 +1,4 @@
-//! The render's install (docs/rewrites/native-render/native-renderer.md, "How a frame
+//! The render's install (docs/engine/native-render/native-renderer.md, "How a frame
 //! flows"). Every run overrides the guest's D3D entries
 //! (`render_bridge::guest_entries`) and its frame wait, with vblanks on the
 //! 60 Hz logical clock (`render_bridge::frame_wait`). With a window, a
@@ -167,7 +167,7 @@ pub fn capture(size: (u32, u32)) -> Option<native_render::gpu::Image> {
 }
 
 /// [`capture`] drawn with `options` in place of the live ones
-/// (`render.capture {options}`, docs/rewrites/native-render/post/graphics-options.md).
+/// (`render.capture {options}`, docs/engine/native-render/post/graphics-options.md).
 #[cfg(feature = "gpu")]
 pub fn capture_with(size: (u32, u32), options: native_render::RenderOptions) -> Option<native_render::gpu::Image> {
     let (reply, answer) = std::sync::mpsc::channel();
@@ -293,7 +293,7 @@ pub type FrameRate = Box<dyn Fn() -> frame_scene::pace::Rate + Send>;
 pub type LiveOptions = native_render::frame_owner::Options;
 
 #[cfg(feature = "gpu")]
-/// The Graphics rows (`crate::graphics_options`, docs/rewrites/native-render/post/graphics-options.md)
+/// The Graphics rows (`crate::graphics_options`, docs/engine/native-render/post/graphics-options.md)
 /// for the frame owner: with a store, the rows' live values, so a change
 /// lands between frames; without one, the variables read once. A value
 /// a row does not know is the row's default (a bad variable is logged once). The relight review
@@ -378,7 +378,7 @@ pub fn graphics_rows(
 
 #[cfg(feature = "gpu")]
 /// The Frame Rate row (`graphics.fps`, `H2_FPS`, `--fps`) for the frame
-/// owner's display-rate loop (docs/rewrites/frame-scene/frame-scene.md, section 7):
+/// owner's display-rate loop (docs/engine/frame-scene/frame-scene.md, section 7):
 /// above 30 the owner draws display frames between scenes; 30 draws each
 /// scene once. The setting is read live.
 pub fn frame_rate(settings: Option<&Arc<settings::Store>>) -> FrameRate {

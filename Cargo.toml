@@ -6,7 +6,7 @@ members = [
     "crates/runtime/*",
     "crates/platform/*",
     "crates/hooking/*",
-    "crates/rewrites/*",
+    "crates/engine/*",
     "crates/live/*",
     "crates/extensions/*",
     "crates/tools/*",
@@ -37,7 +37,7 @@ xma = { path = "crates/formats/xma" }
 xenos-ucode = { path = "crates/formats/xenos-ucode" }
 movies = { path = "crates/formats/movies" }
 xbe = { path = "crates/formats/xbe" }
-h1-contract = { path = "crates/formats/h1-contract" }
+h1-contract = { path = "crates/games/h1-contract" }
 host-log = { path = "crates/formats/host-log" }
 analyze = { path = "crates/recompiler/analyze" }
 symbols = { path = "crates/recompiler/symbols" }
@@ -51,23 +51,23 @@ clif = { path = "crates/recompiler/clif" }
 wasmgen-abi = { path = "crates/recompiler/wasmgen-abi" }
 lowering = { path = "crates/recompiler/lowering", default-features = false }
 simd = { path = "crates/recompiler/simd" }
-sim-core = { path = "crates/rewrites/sim-core" }
-sim-effects = { path = "crates/rewrites/sim-effects" }
-hud-kit-core = { path = "crates/rewrites/hud-kit-core" }
-sim-ai = { path = "crates/rewrites/sim-ai" }
-sim-anim = { path = "crates/rewrites/sim-anim" }
-sim-collision = { path = "crates/rewrites/sim-collision" }
-sim-havok = { path = "crates/rewrites/sim-havok" }
-sim-objects = { path = "crates/rewrites/sim-objects" }
-sim-script = { path = "crates/rewrites/sim-script" }
-sim-players = { path = "crates/rewrites/sim-players" }
-sim-game = { path = "crates/rewrites/sim-game" }
-sim-sound = { path = "crates/rewrites/sim-sound" }
-sim-state = { path = "crates/rewrites/sim-state" }
+sim-core = { path = "crates/engine/sim-core" }
+sim-effects = { path = "crates/engine/sim-effects" }
+hud-kit-core = { path = "crates/engine/hud-kit-core" }
+sim-ai = { path = "crates/engine/sim-ai" }
+sim-anim = { path = "crates/engine/sim-anim" }
+sim-collision = { path = "crates/engine/sim-collision" }
+sim-havok = { path = "crates/engine/sim-havok" }
+sim-objects = { path = "crates/engine/sim-objects" }
+sim-script = { path = "crates/engine/sim-script" }
+sim-players = { path = "crates/engine/sim-players" }
+sim-game = { path = "crates/engine/sim-game" }
+sim-sound = { path = "crates/engine/sim-sound" }
+sim-state = { path = "crates/engine/sim-state" }
 theater-state = { path = "crates/live/theater-state" }
-sim-tags = { path = "crates/rewrites/sim-tags" }
-sim-world = { path = "crates/rewrites/sim-world" }
-sim-net = { path = "crates/rewrites/sim-net" }
+sim-tags = { path = "crates/engine/sim-tags" }
+sim-world = { path = "crates/engine/sim-world" }
+sim-net = { path = "crates/engine/sim-net" }
 x87 = { path = "crates/recompiler/x87" }
 kernel = { path = "crates/runtime/kernel" }
 voice = { path = "crates/platform/voice" }
@@ -102,7 +102,7 @@ serde_json = "1"
 serde_yaml_ng = "0.10"
 indexmap = { version = "2", features = ["serde"] }
 png = "0.18"
-# Halo PC's Ogg Vorbis sounds (docs/tools/h1/assets/sounds.md, "PC codecs").
+# Halo PC's Ogg Vorbis sounds (docs/games/h1/assets/sounds.md, "PC codecs").
 lewton = "0.10"
 libc = "0.2"
 toml = "0.9"
@@ -178,8 +178,8 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.lifted]
 opt-level = 2
-# The oracle rig steps the interpreter over its own memory (sim-h1 tests).
-[profile.dev.package.sim-h1]
+# The oracle rig steps the interpreter over its own memory (h1-sim tests).
+[profile.dev.package.h1-sim]
 opt-level = 2
 
 # The UI preview's canvas and blur: the tests that render every screen state

@@ -1,9 +1,9 @@
 # Native fog
 
 Status: Built. The quad has not been seen in a run.
-Code: `crates/rewrites/render-bridge/src/native_fog_quad.rs` (`draw_view`), `crates/rewrites/engine/src/planar_fog.rs` (`setup`, `draws`, `fan_rect`, `quad_in`, `other_in`), `crates/rewrites/native-render/src/fog_quad.rs` (`FogQuadDraw`, `FogOtherDraw`, `FogQuadGpu`), `crates/extensions/game-render/src/native_fog_quad_glue.rs` (the host). Tests: in those files.
+Code: `crates/engine/render-bridge/src/native_fog_quad.rs` (`draw_view`), `crates/engine/engine/src/planar_fog.rs` (`setup`, `draws`, `fan_rect`, `quad_in`, `other_in`), `crates/engine/native-render/src/fog_quad.rs` (`FogQuadDraw`, `FogOtherDraw`, `FogQuadGpu`), `crates/extensions/game-render/src/native_fog_quad_glue.rs` (the host). Tests: in those files.
 
-`one_frame` draws the planar fog in two parts: the screen quad of `0x00025d50` and the layer-16 materials ([native-water-fog.md](../rewrites/native-render/world/native-water-fog.md)). The quad is the atmosphere's haze: the view's fog block colour (`[0x004857a8]`) at its density (`[0x004857b4]`) blended over the finished world, so far geometry fades into it. A view without the quad draws crisp, dark distance.
+`one_frame` draws the planar fog in two parts: the screen quad of `0x00025d50` and the layer-16 materials ([native-water-fog.md](../engine/native-render/world/native-water-fog.md)). The quad is the atmosphere's haze: the view's fog block colour (`[0x004857a8]`) at its density (`[0x004857b4]`) blended over the finished world, so far geometry fades into it. A view without the quad draws crisp, dark distance.
 
 `one_frame::late::draw` calls `native_fog_quad::draw_view` after the sky and before the layer-16 stage, as `render_scene_passes` calls `0x00025d50` (`0x0002c0d1`). A Halo 1 sky draws after it instead, unfogged ([retire-d3d-r5.md](retire-d3d-r5.md#the-sky-and-the-fog)). It follows the guest's branches (`engine::planar_fog::setup`):
 
@@ -20,4 +20,4 @@ The second fog (`0x00025dc0`, the scenario's patchy fog) is [retire-d3d-fog-fans
 
 ## Related
 
-[native-water-fog.md](../rewrites/native-render/world/native-water-fog.md) describes the native fog and water stages; [native-renderer.md](../rewrites/native-render/native-renderer.md) describes the frame path.
+[native-water-fog.md](../engine/native-render/world/native-water-fog.md) describes the native fog and water stages; [native-renderer.md](../engine/native-render/native-renderer.md) describes the frame path.

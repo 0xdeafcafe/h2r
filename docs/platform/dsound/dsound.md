@@ -465,7 +465,7 @@ Two feeders, read from the disassembly:
   feeds at once from the read path (`0x22077d`). The sound table's feed
   plays these sounds on host streams instead, fed from a thread of its own
   1 s ahead, so a slow frame starves none of them
-  ([sound-instances.md](../../rewrites/sim-sound/sound-instances.md#mixer-feed)).
+  ([sound-instances.md](../../engine/sim-sound/sound-instances.md#mixer-feed)).
 - **Voice streams** (`DirectSoundCreateStream` at `0x335ed3`, flags
   `0x40000000`) are 8 kHz mono PCM16, `dwMaxAttachedPackets = 2`, and are
   refilled only from their completion callback: `0x335d82` → `0x335d38`

@@ -1,6 +1,6 @@
 # High resolution: seam and text evidence
 
-Evidence for [high-resolution.md](../../rewrites/native-render/post/high-resolution.md) ("Subpixel snapping and cracks" and "Text"). Newest first. Both entries were carried over from the design page at f7f5604cd; rerun the named test to refresh them.
+Evidence for [high-resolution.md](../../engine/native-render/post/high-resolution.md) ("Subpixel snapping and cracks" and "Text"). Newest first. Both entries were carried over from the design page at f7f5604cd; rerun the named test to refresh them.
 
 ## 2026-11-27: glyph filter against bilinear and point
 

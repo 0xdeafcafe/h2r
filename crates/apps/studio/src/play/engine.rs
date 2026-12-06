@@ -123,7 +123,7 @@ pub enum Ask {
 }
 
 /// The prefix of the game's cloud parameters in `render.param`
-/// (docs/rewrites/native-render/post/clouds.md, "Tuning live").
+/// (docs/engine/native-render/post/clouds.md, "Tuning live").
 pub const CLOUDS_PREFIX: &str = "clouds.";
 
 /// The game's cloud parameters of a `render.param` list answer (`params`),
@@ -161,7 +161,7 @@ pub fn cloud_field(layer: &Value, field: &str) -> Option<f64> {
 const SETTINGS_SET: &str = "settings.set";
 
 /// The lighting the game runs under (`graphics.lighting`, `H2_LIGHTING`;
-/// docs/rewrites/native-render/post/graphics-options.md, row "Lighting").
+/// docs/engine/native-render/post/graphics-options.md, row "Lighting").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lighting {
     Retail,

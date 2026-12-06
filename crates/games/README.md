@@ -4,5 +4,17 @@ Every crate for one game other than Halo 2: Halo 1, Halo 3 and later. A crate he
 
 | Crate | What it is |
 |---|---|
-| `h1-render` | Halo 1's side of the render seams: the live-cube claim of a converted level ([h1-live-reflections.md](../../docs/rewrites/native-render/h1-live-reflections.md)) |
-| `h3-sim` | Halo 3 biped movement, shields and damage behind `sim-objects`'s `MovementStep` and `DamageStep` seams ([h3-bipeds.md](../../docs/rewrites/h3-bipeds.md)) |
+| [`h1-assets`](h1-assets/) | Halo 1 bitmaps, models, sounds, skies and text as Halo 2 tags. |
+| [`h1-campaign`](h1-campaign/) | Halo 1 campaign levels as Halo 2 v8 maps. |
+| [`h1-contract`](h1-contract/) | Names shared by the Halo 1 converters and the in-game Halo 1 hooks. |
+| [`h1-convert`](h1-convert/) | Halo 1 multiplayer maps converted to Halo 2 tags. |
+| [`h1-map`](h1-map/) | Halo 1 Xbox cache file reader. |
+| [`h1-objects`](h1-objects/) | Halo 1 sandbox objects as Halo 2 tags. |
+| [`h1-runtime`](h1-runtime/) | Hooks only converted Halo 1 maps need. |
+| [`h1-sim`](h1-sim/) | Halo 1 vehicle and biped physics as a native sim system (docs/games/h1/physics.md). |
+| [`h1-store`](h1-store/) | The installed Halo 1 content: converted tags by key, levels and their sources. |
+| [`h3-assets`](h3-assets/) | Halo 3 assets as Halo 2 tags: bitmaps and sounds read from Xbox 360 cache files (docs/games/h3/bitmaps.md, docs/games/h3/sound.md). |
+| [`h3-convert`](h3-convert/) | Halo 3 (Xbox 360) tags converted to Halo 2 tags for the tag store: the structure BSP's render geometry and collision, its lighting as a lightmap bundle, and the multiplayer scenario. |
+| [`h3-map`](h3-map/) | Halo 3 Xbox 360 cache file reader. |
+| [`h1-render`](h1-render/) | Halo 1's side of the render seams: the live-cube claim of a converted level ([h1-live-reflections.md](../../docs/engine/native-render/h1-live-reflections.md)) |
+| [`h3-sim`](h3-sim/) | Halo 3 biped movement, shields and damage behind `sim-objects`'s `MovementStep` and `DamageStep` seams ([h3-bipeds.md](../../docs/games/h3/bipeds.md)) |

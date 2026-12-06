@@ -92,7 +92,7 @@ pub fn with_endpoint<S: xapi::Storage>(
     }
     let agent = agent::Agent::new();
     add_host_methods(&agent);
-    // render.scene: the frame step's FrameScene (docs/rewrites/frame-scene/frame-scene.md),
+    // render.scene: the frame step's FrameScene (docs/engine/frame-scene/frame-scene.md),
     // and the live mirror's camera layer from the same sealed scene.
     #[cfg(feature = "gpu")]
     {

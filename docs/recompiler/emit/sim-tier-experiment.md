@@ -80,7 +80,7 @@ MXCSR. Nothing in the five roots reads them.
 
 ## Method
 
-`crates/rewrites/engine/tests/sim_tier_differential.rs` (feature `differential`)
+`crates/engine/engine/tests/sim_tier_differential.rs` (feature `differential`)
 needs the user's XBE. It compiles the closure of the five roots twice
 into one dylib, once by `emit::write_module_with` (the reference tier,
 registered with the production runtime's `Dispatch` and run by `Runner`)

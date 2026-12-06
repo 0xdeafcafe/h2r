@@ -1,0 +1,695 @@
+//! Halo 1 object functions as Halo 2 ones, so what Halo 1 scales by an
+//! object's A to D output (an engine's looping sound, a headlight) is
+//! scaled the same way in Halo 2.
+//!
+//! Halo 2 (E): an attachment's primary scale (`obje +0x94` element
+//! `+0x10`) is a name that `0x000bab40` evaluates on the object: an empty
+//! name is 1, `one` 1 and `zero` 0; then the object's type handlers
+//! (`0x00108d90`, through the type's chain at `0x00468630`, each handler
+//! at `+0x4c`: object `0x000bcc20`, unit `0x000c6b90`, vehicle
+//! `0x000f6d10`) evaluate their import names; then the object's
+//! functions (`obje +0x64`, `0x20` each) by their export name at `+8`.
+//! A name none of them knows gives 0, which the looping sound takes as
+//! off (`0x0018a826`). A function (`0x000ba8c0`) evaluates its import
+//! name (`+4`) through the same handlers, inverts it when flag bit 0 is
+//! set, and maps it through its data (`+0x14`, `0x0013bb90`: the
+//! function blob of `tags::effects::function`, its result mapped onto
+//! the header's range; empty data is 0).
+//!
+//! Halo 1: each function is "one" or a periodic wave, scaled by an input
+//! (A to D in, [`crate::h1::FunctionInputs`]), then bounded; the
+//! attachment's primary scale names its output by index
+//! ([`crate::h1::Attachment`]). Every Halo 1 vehicle's function is "one"
+//! of that shape (`tests/object_functions_disc.rs`); emitters, flares and
+//! ambient sounds use the waves ([`periodic`]).
+
+use tags::effects::function::{Function, FunctionType};
+
+use crate::h1;
+
+/// The export name a converted function's output takes, by Halo 1 output
+/// index (A to D). Not an import name of any object type, so the lookup
+/// reaches the functions block (the handlers come first).
+pub const OUTPUT_NAMES: [&str; 4] = ["a_out", "b_out", "c_out", "d_out"];
+
+/// Halo 2's import name for Halo 1's `obje` input source (`+0x108`), or
+/// `None` where Halo 2 has none. Halo 1's enum: 0 none, 1 body vitality,
+/// 2 shield vitality, 3 recent body damage, 4 recent shield damage, 5
+/// random constant, 6 to 9 the umbrella shield's, 10 to 17 region
+/// damage, 18 alive, 19 compass. The Halo 2 names are the object
+/// handler's (`0x000bcc20`; `tests/object_functions_disc.rs`).
+pub fn object_import(source: u16) -> Option<&'static str> {
+    Some(match source {
+        1 => "body_vitality",
+        2 => "shield_vitality",
+        3 => "current_body_damage",
+        4 => "current_shield_damage",
+        5 => "random_constant",
+        18 => "alive",
+        19 => "compass",
+        _ => return None,
+    })
+}
+
+/// Halo 2's import name for Halo 1's unit input source (`unit +0x198`):
+/// 1 driver seat power, 2 gunner seat power, 3 aiming change, 4 mouth
+/// aperture, 5 integrated light power, 6 can blink, 7 shield sapping.
+/// The Halo 2 names are the unit handler's (`0x000c6b90`), and
+/// `driver_seat_power`, which retail vehicles import (the warthog's
+/// headlights) though no handler compares it outright; `gunner_seat_power`
+/// is neither, so it isn't written.
+pub fn unit_import(source: u16) -> Option<&'static str> {
+    Some(match source {
+        1 => "driver_seat_power",
+        3 => "aiming_change",
+        4 => "mouth_aperture",
+        5 => "integrated_light_power",
+        6 => "can_blink",
+        _ => return None,
+    })
+}
+
+/// Halo 2's import name for Halo 1's vehicle input source (`vehi
+/// +0x31c`). Halo 1's enum, in order from 1: speed absolute, forward,
+/// backward; slide absolute, left, right; speed slide maximum; turn
+/// absolute, left, right; crouch, jump, walk; velocity air, water,
+/// ground, forward, left, up; left and right tread position and
+/// velocity; each tyre's (front left, front right, back left, back
+/// right) position and velocity; wingtip contrail, hover, thrust, engine
+/// hack, wingtip contrail new. V: Halo 2 keeps these names (`jump`,
+/// `hover`, `thrust`, `engine_hack` among the vehicle handler's,
+/// `0x000f6d10`), and the retail warthog's taillights scale by `jump`
+/// where Halo 1's by its source 12. A name the handler doesn't compare
+/// outright (it searches its names as a tree) is left out, empty here:
+/// a name nothing evaluates would turn its attachments off.
+pub fn vehicle_import(source: u16) -> Option<&'static str> {
+    const NAMES: [&str; 36] = [
+        "speed_absolute",
+        "speed_forward",
+        "speed_backward",
+        "slide_absolute",
+        "", // slide_left: not proven
+        "slide_right",
+        "speed_slide_maximum",
+        "turn_absolute",
+        "turn_left",
+        "turn_right",
+        "crouch",
+        "jump",
+        "", // walk: not proven
+        "velocity_air",
+        "", // velocity_water: not proven
+        "velocity_ground",
+        "velocity_forward",
+        "", // velocity_left: not proven
+        "velocity_up",
+        "", // left_tread_position: not proven
+        "right_tread_position",
+        "left_tread_velocity",
+        "right_tread_velocity",
+        "front_left_tire_position",
+        "front_left_tire_velocity",
+        "front_right_tire_position",
+        "front_right_tire_velocity",
+        "back_left_tire_position",
+        "back_left_tire_velocity",
+        "back_right_tire_position",
+        "", // back_right_tire_velocity: not proven
+        "wingtip_contrail",
+        "hover",
+        "thrust",
+        "engine_hack",
+        "wingtip_contrail_new",
+    ];
+    NAMES
+        .get(usize::from(source).checked_sub(1)?)
+        .copied()
+        .filter(|n| !n.is_empty())
+}
+
+/// Halo 1's weapon input table (E 0x000beca7) and names recognised
+/// by Halo 2's weapon handler (E 0x000ff5f0).
+///
+/// Source 6 (Halo 1's "ready"): the table entry (`0x000becae`) loads the
+/// constant 1.0 (`0x001f0a78`) whatever the weapon's state, so it is
+/// Halo 2's `one`, not Halo 2's `ready` (`0x000ff7e8`, a flag test of
+/// `0x0010cf50`). Sources 15 and 16 (primary and secondary firing,
+/// entry `0x000bee8a`, barrel `source - 15`): the barrel's value
+/// (`+0x220 + 0x24 * barrel`, the one sources 4 and 5 read) when the
+/// weapon's last-fired tick (`+0x278`, stored from the game tick at
+/// `0x000c0747`) is at most one tick old, else 0. Halo 2's
+/// `primary_firing` and `secondary_firing` (`0x000ff9c8`, barrel 0 or 1)
+/// do the same on the barrel's value (`+0x1b4 + 0x34 * barrel`, the one
+/// `primary_rate_of_fire` reads, `0x000ffbb2`) and the last-fired tick
+/// (`+0x248`, stored from the game tick at `0x00103537`); Halo 2 then
+/// bounds the value to 0..1 (`0x000ffc16`). Source 9 (overheated) is
+/// not proven, so it stays unconverted.
+///
+/// Sources 17 and 18 ("primary firing on", "secondary firing on") are
+/// Halo PC's; the Xbox table ends at 16. Halo PC's `haloce.exe` (not at
+/// hand) answers the trigger's rate of fire while its magazine has rounds
+/// and the weapon is neither overheated nor reloading, else 0 (its export
+/// switch at `0x004c5577`, as a public Halo CE reimplementation describes
+/// it). Halo 2's handler has no name with that gate: its
+/// `primary_rate_of_fire` and `secondary_rate_of_fire` (the barrel value
+/// at `+0x1b4 + 0x34 * barrel`, `0x000ffafd`, `0x000ffb36`) are the
+/// ungated value, held while the trigger fires; `primary_firing` drops to
+/// 0 on every tick without a shot (the flamethrower fires 12 rounds a
+/// second, so one tick in five), which turns a looping sound off; and
+/// `primary_trigger_down` (body `+0x16e` bit 1, from the unit's controls
+/// at `0x00100472`) is the held button. Sources 17 and 18 import the rate
+/// of fire: the flamethrower's stream and `fire_ft` loop run while it
+/// fires and stop when it stops (its rate of fire has no acceleration or
+/// deceleration time). The out-of-rounds, overheat and reload gate is not
+/// carried (docs/games/h1/objects/notes/2026-12-05-objects-build-reference.md,
+/// "Functions and what they scale").
+fn weapon_import(source: u16) -> Option<&'static str> {
+    Some(match source {
+        1 => "heat",
+        2 => "primary_ammunition",
+        3 => "secondary_ammunition",
+        4 => "primary_rate_of_fire",
+        5 => "secondary_rate_of_fire",
+        6 => "one",
+        7 => "primary_ejection_port",
+        8 => "secondary_ejection_port",
+        10 => "primary_charged",
+        11 => "secondary_charged",
+        12 => "illumination",
+        13 => "age",
+        14 => "integrated_light_power",
+        15 => "primary_firing",
+        16 => "secondary_firing",
+        17 => "primary_rate_of_fire",
+        18 => "secondary_rate_of_fire",
+        _ => return None,
+    })
+}
+
+/// Halo 1's device input table (E 0x00117c83) and names recognised
+/// by Halo 2's device handler (E 0x00106d70).
+fn device_import(source: u16) -> Option<&'static str> {
+    Some(match source {
+        1 => "power",
+        2 => "change_in_power",
+        3 => "position",
+        4 => "change_in_position",
+        5 => "locked",
+        6 => "delay",
+        _ => return None,
+    })
+}
+
+/// The object type and source number Halo 1 reads input `slot` (A to D)
+/// from: a type-specific source takes precedence over the object's base
+/// source in the same slot.
+pub fn input_source(inputs: &h1::FunctionInputs, slot: usize) -> (&'static str, u16) {
+    [
+        ("vehicle", inputs.vehicle[slot]),
+        ("unit", inputs.unit[slot]),
+        ("weapon", inputs.weapon[slot]),
+        ("device", inputs.device[slot]),
+    ]
+    .into_iter()
+    .find(|(_, n)| *n != 0)
+    .unwrap_or(("object", inputs.object[slot]))
+}
+
+/// Halo 2's import name for Halo 1's input `slot`, or `None` where Halo 2
+/// has none ([`input_source`] names the source).
+pub fn input_import(inputs: &h1::FunctionInputs, slot: usize) -> Option<&'static str> {
+    match input_source(inputs, slot) {
+        ("vehicle", n) => vehicle_import(n),
+        ("unit", n) => unit_import(n),
+        ("weapon", n) => weapon_import(n),
+        ("device", n) => device_import(n),
+        // No evaluator writes a source-0 input: Halo 1 skips it (object
+        // `0x0008b680`, weapon `0x000bec8a`), and the slot (`obje +0xd4`
+        // plus four per input) is zero from the datum's creation
+        // (`0x0008b8df`), so it reads 0 for the object's life. Halo 2's
+        // `zero` is 0 (`0x000babb5`).
+        ("object", 0) => Some("zero"),
+        (_, n) => object_import(n),
+    }
+}
+
+/// One converted function: the `obje +0x64` element's fields.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FunctionSpec {
+    /// `+0`: Halo 1's invert (bit 0) and always active (bit 2), which
+    /// Halo 2 reads at the same bits (E `0x000ba966` inverts on bit 0;
+    /// V: every retail vehicle's engine function holds 4, as Halo 1's
+    /// engine functions do).
+    pub flags: u32,
+    /// `+4`, the input.
+    pub import: String,
+    /// `+8`, [`OUTPUT_NAMES`].
+    pub export: String,
+    /// `+0xc`, the export of the function that turns it off, or empty.
+    pub turn_off_with: String,
+    /// `+0x14`, the function blob.
+    pub data: Vec<u8>,
+}
+
+/// Halo 1's functions as Halo 2's, by output index: `Err` with the reason
+/// for one this can't carry (also in `notes`). A consumer naming such an
+/// output (an attachment's scale, [`primary_scale`]; a device change
+/// colour) fails the conversion with that reason.
+pub fn convert(
+    functions: &[h1::Function],
+    inputs: &h1::FunctionInputs,
+    notes: &mut Vec<String>,
+) -> Vec<Result<FunctionSpec, String>> {
+    let mut out: Vec<Result<FunctionSpec, String>> = functions
+        .iter()
+        .take(4)
+        .enumerate()
+        .map(|(k, f)| {
+            // H1 0x8c06d..0x8c088: the additive flag adds the output's
+            // previous value and wraps the sum by one (0x180ada), an
+            // accumulator Halo 2's function blobs cannot hold.
+            let s = one(f, inputs).and_then(|s| {
+                if f.flags & 2 != 0 {
+                    Err("additive accumulation, H1 0x8c06d".to_string())
+                } else {
+                    Ok(s)
+                }
+            });
+            s.map(|mut s| {
+                s.export = OUTPUT_NAMES[k].into();
+                s
+            })
+        })
+        .collect();
+    // An output Halo 2's blobs can't carry, whose value no input or clock
+    // moves, is a constant: written as one ([`folded`]).
+    let mut values: Vec<Option<f32>> = Vec::new();
+    for (k, f) in functions.iter().take(4).enumerate() {
+        let value = folded(f, inputs, &values);
+        if out[k].is_err()
+            && let Ok(v) = value
+        {
+            out[k] = Ok(constant(f, v, k));
+        }
+        values.push(value.ok());
+    }
+    let exports: Vec<Option<String>> = out.iter().map(|s| s.as_ref().ok().map(|s| s.export.clone())).collect();
+    for (slot, f) in out.iter_mut().zip(functions) {
+        let Ok(i) = usize::try_from(f.turn_off_with) else { continue };
+        // H1 0x8c050..0x8c06b: the function is off unless function `i`'s
+        // active bit is set. One with no converted function `i` cannot
+        // carry that switch.
+        if slot.is_err() {
+            continue;
+        }
+        match exports.get(i).cloned().flatten() {
+            Some(export) => {
+                if let Ok(s) = slot {
+                    s.turn_off_with = export;
+                }
+            }
+            None => *slot = Err(format!("turns off with function {i}, which has no converted output")),
+        }
+    }
+    for (k, s) in out.iter().enumerate() {
+        if let Err(why) = s {
+            notes.push(format!("function {}: not converted ({why})", OUTPUT_NAMES[k]));
+        }
+    }
+    out
+}
+
+/// What of Halo 1's function is past what a blob of one import holds, named
+/// with the evaluator's addresses (`0x0008bd9..0x0008c06b`): an added input
+/// or output, a scale by one, a sawtooth wrap, or more steps than a wave's
+/// two.
+fn shape_past_a_wave(f: &h1::Function) -> Option<String> {
+    if f.add != 0 {
+        Some(format!("adds input or output {} (H1 0x8bf29)", f.add))
+    } else if f.scale_result_by != 0 {
+        Some(format!("scales its result by input or output {} (H1 0x8bf6b)", f.scale_result_by))
+    } else if f.sawtooth_count > 1 {
+        Some(format!(
+            "a sawtooth of {} wraps the value by 1 / {} (H1 0x8bf03, 0x180ada), which no Halo 2 blob does",
+            f.sawtooth_count,
+            f.sawtooth_count - 1
+        ))
+    } else if f.step_count > 2 {
+        Some(format!(
+            "{} steps floor the value to multiples of {} (H1 0x8bed2), which no Halo 2 blob does",
+            f.step_count, f.step_scale
+        ))
+    } else {
+        None
+    }
+}
+
+/// The value Halo 1's function `f` holds every tick, when nothing varies
+/// it: the evaluator (`0x0008bdb9..0x0008c06b`) run on constants. `prior`
+/// is the value of each earlier output that is one. A function of time
+/// (any wave), of an input Halo 2 reads for real, or of an output that
+/// isn't constant is `Err` with which. The sawtooth wrap and the map-to
+/// tables are folded at 0 and 1 only (a wrap of 0 is 0, and a table maps 0
+/// to 0 and 1 to 1, `0x00173c10`); any other value is named.
+fn folded(f: &h1::Function, inputs: &h1::FunctionInputs, prior: &[Option<f32>]) -> Result<f32, String> {
+    let slot = |s: u16| -> Result<f32, String> {
+        match s {
+            1..=4 => match input_import(inputs, usize::from(s - 1)) {
+                Some("zero") => Ok(0.0),
+                _ => Err(format!("input {s} is read for real")),
+            },
+            5..=8 => prior
+                .get(usize::from(s - 5))
+                .copied()
+                .flatten()
+                .ok_or_else(|| format!("output {} is not constant", s - 4)),
+            _ => Err(format!("input or output {s} is no Halo 1 one")),
+        }
+    };
+    if f.function != 0 {
+        return Err(format!("function {} varies", f.function));
+    }
+    if f.wobble || f.turn_off_with != -1 || f.flags & 2 != 0 {
+        return Err("a wobble, a switch or an accumulator".into());
+    }
+    let mut x = 1.0f32;
+    if f.scale_function_by != 0 {
+        x *= slot(f.scale_function_by)?;
+    }
+    if f.flags & 1 != 0 {
+        x = 1.0 - x;
+    }
+    if f.square_threshold != 0.0 {
+        x = if x > f.square_threshold { 1.0 } else { 0.0 };
+    }
+    if f.step_count > 1 {
+        x = (f64::from(f.step_count) * f64::from(x)).floor() as f32 * f.step_scale;
+    }
+    if f.sawtooth_count > 1 && x != 0.0 {
+        return Err(format!("a sawtooth wrap of {x}"));
+    }
+    if f.add != 0 {
+        x += slot(f.add)?;
+        if x > 1.0 {
+            x = 1.0;
+        }
+    }
+    if f.scale_result_by != 0 {
+        x *= slot(f.scale_result_by)?;
+    }
+    // 0x00173e10: the value is clipped to 0 to 1, then mapped.
+    x = x.clamp(0.0, 1.0);
+    if f.map_to != 0 && x != 0.0 && x != 1.0 {
+        return Err(format!("map-to {} of {x}", f.map_to));
+    }
+    if f.result_scale > 0.0 {
+        x *= f.result_scale;
+    }
+    let [lo, hi] = f.bounds;
+    if ![lo, hi, x, f.step_scale].into_iter().all(f32::is_finite) {
+        return Err("non-finite function bounds, scale or value".into());
+    }
+    // 0x0008bfc8..0x0008c04c: 0x1f0b08 is 1e-4 as an f32.
+    const EDGE: f32 = 9.999_999_7e-5;
+    match f.bounds_mode {
+        2 => Ok(((f64::from(hi) - f64::from(lo)) * f64::from(x) + f64::from(lo)) as f32),
+        mode @ (0 | 1) => {
+            if !(lo + EDGE < x) {
+                x = lo;
+            }
+            if !(x <= hi) {
+                x = hi;
+            }
+            if mode == 1 {
+                if hi <= lo {
+                    return Err(format!("bounds {lo} to {hi}"));
+                }
+                x = (x - lo) * (1.0 / (hi - lo));
+            }
+            Ok(x)
+        }
+        mode => Err(format!("bounds mode {mode}")),
+    }
+}
+
+/// A function that holds `value` every tick, as Halo 2's: the identity of
+/// `zero` (0), mapped onto a range that is the one value.
+fn constant(f: &h1::Function, value: f32, k: usize) -> FunctionSpec {
+    FunctionSpec {
+        flags: f.flags & 0b100,
+        import: "zero".into(),
+        export: OUTPUT_NAMES[k].into(),
+        turn_off_with: String::new(),
+        data: Function {
+            kind: FunctionType::Identity,
+            flags: 0,
+            sub_types: [0; 2],
+            range: [value, value],
+            unknown_0c: [0; 8],
+            payload: Vec::new(),
+        }
+        .to_bytes(),
+    }
+}
+
+/// Halo 1's function as a Halo 2 one, its export still empty.
+fn one(f: &h1::Function, inputs: &h1::FunctionInputs) -> Result<FunctionSpec, String> {
+    if let Some(shape) = shape_past_a_wave(f) {
+        return Err(format!("a shape past a wave scaled by an input: {shape}"));
+    }
+    let import = match f.scale_function_by {
+        0 => "one",
+        k @ 1..=4 => {
+            let slot = usize::from(k - 1);
+            input_import(inputs, slot).ok_or_else(|| {
+                let (kind, source) = input_source(inputs, slot);
+                format!("input {k} ({kind} source {source}) has no Halo 2 import")
+            })?
+        }
+        k => return Err(format!("scaled by output {}", k - 4)),
+    };
+    if f.step_count > 1 && !(2..=11).contains(&f.function) {
+        return Err(format!("{} steps on function {}: only a wave's two steps are converted", f.step_count, f.function));
+    }
+    let data = match (f.function, f.map_to) {
+        (0, 0) => bounded(f)?,
+        // The Sentinel's shield glow source: H1 0x8bf9e selects table
+        // 2 (0x173c65, pow(x, 0.25)); H2 transition 2 uses the same curve.
+        (0, 2)
+            if f.bounds_mode == 0
+                && f.bounds == [0.0, 1.0]
+                && f.square_threshold == 0.0
+                && (f.result_scale <= 0.0 || f.result_scale == 1.0) => Function {
+            kind: FunctionType::Transition,
+            flags: 0,
+            sub_types: [2; 2],
+            range: [0.0, 1.0],
+            unknown_0c: [0; 8],
+            payload: [0.0f32, 1.0, 0.0, 1.0].into_iter().flat_map(f32::to_le_bytes).collect(),
+        }.to_bytes(),
+        (0, mode) => return Err(format!("unsupported map-to {mode} with bounds {:?}", f.bounds)),
+        (1, _) => return Err("function 1 (zero) is not converted".into()),
+        (2..=11, _) => periodic(f, import != "one")?,
+        (k, _) => return Err(format!("function {k} is no Halo 1 function kind")),
+    };
+    Ok(FunctionSpec {
+        flags: f.flags & 0b101,
+        import: import.into(),
+        export: String::new(),
+        turn_off_with: String::new(),
+        data,
+    })
+}
+
+/// Halo 1's periodic functions (kinds 2 to 11: cosine, its variable
+/// period form, diagonal wave and slide with theirs, noise, jitter,
+/// wander, spark) as a Halo 2 periodic blob, wave `kind` in both sets.
+/// Halo 2's wave table has the same twelve slots
+/// (`tags::effects::function::Tables`, `0x00468d48`); that Halo 1's bytes
+/// are the same is `tests/object_functions_disc.rs`
+/// `halo1_wave_table_is_halo2s`. A variable period form is a table of its
+/// own, so it carries as its slot.
+///
+/// Halo 2's export evaluator (`0x000ba8c0`) feeds a periodic blob
+/// elapsed game seconds as its argument (`0x000ba9cb`) and 1.0 as its
+/// range input, then multiplies the result, mapped onto the header's
+/// range, by the import (`0x000baa27`). So set 0 is the wave at frequency
+/// `1 / period` with Halo 1's scale and bounds, and the import carries
+/// Halo 1's scale by an input. Halo 1 bounds the product, Halo 2 scales
+/// after the bounds: the two agree when the bounds start at 0 and the
+/// scaled wave never clips, and anything else is refused by name.
+fn periodic(f: &h1::Function, scaled: bool) -> Result<Vec<u8>, String> {
+    let kind = f.function;
+    if !(f.period.is_finite() && f.period > 0.0) {
+        return Err(format!("function {kind} with period {}", f.period));
+    }
+    if f.scale_period_by != 0 {
+        return Err(format!(
+            "function {kind} with its period scaled by source {}: Halo 2's time input has no period scale (0xba9cb)",
+            f.scale_period_by
+        ));
+    }
+    if f.wobble {
+        return Err(format!("function {kind} with a wobble (H1 +0xe..+0x18): no Halo 2 periodic field holds it"));
+    }
+    if f.flags & 1 != 0 {
+        return Err(format!("inverted function {kind}: Halo 2's time path skips the invert (0xba95e)"));
+    }
+    if f.map_to != 0 || f.square_threshold != 0.0 {
+        return Err(format!(
+            "function {kind} with map-to {} and threshold {}",
+            f.map_to, f.square_threshold
+        ));
+    }
+    let mode = f.bounds_mode;
+    let [lo, hi] = f.bounds;
+    let gain = if f.result_scale > 0.0 { f.result_scale } else { 1.0 };
+    if ![lo, hi, f.result_scale].into_iter().all(f32::is_finite) {
+        return Err("non-finite function bounds or scale".into());
+    }
+    if hi <= lo {
+        return Err(format!("bounds {lo} to {hi}"));
+    }
+    if scaled && !(lo == 0.0 && (mode == 2 || gain <= hi)) {
+        return Err(format!(
+            "function {kind} scaled by an input with bounds mode {mode} {lo} to {hi} and scale {gain}: \
+             Halo 2 scales by the import after the bounds (0xbaa27)"
+        ));
+    }
+    // The blob's set is clamped to [0, 1] and then mapped onto the range
+    // ([`Function::evaluate`]): clip to [lo, hi], clip and normalise, or
+    // scale to fit, of the wave times Halo 1's scale.
+    let (min, max, range) = match mode {
+        0 => (-lo / (hi - lo), (gain - lo) / (hi - lo), [lo, hi]),
+        1 => (-lo / (hi - lo), (gain - lo) / (hi - lo), [0.0, 1.0]),
+        2 => (0.0, 1.0, [lo, lo + (hi - lo) * gain]),
+        m => return Err(format!("bounds mode {m}")),
+    };
+    let (min, max) = if f.step_count > 1 { two_steps(f, scaled)? } else { (min, max) };
+    let set = [f.period.recip(), 0.0, min, max];
+    Ok(Function {
+        kind: FunctionType::Periodic,
+        flags: 0,
+        sub_types: [kind as u8; 2],
+        range,
+        unknown_0c: [0; 8],
+        payload: set.into_iter().chain(set).flat_map(f32::to_le_bytes).collect(),
+    }
+    .to_bytes())
+}
+
+/// The wave set (`min`, `max`) of a periodic blob whose result is Halo
+/// 1's two-step wave: the output is `floor(2 * wave) * step_scale`, then
+/// scaled and bounded (H1 `0x8bed2..0x8beff`; `0x00019e7b` is a floor,
+/// its x87 control word `0x173f` rounding down). With the retail
+/// function's step scale of 1 and bounds 0 to 1 (mode 0, no result
+/// scale), that is 0 below a wave value of one half and 1 from one half
+/// up (the peak's 2 clips to 1). Halo 2's periodic maps the wave `w`
+/// to `(max - min) * w + min` and clamps to 0 to 1, a ramp; this one
+/// rises by 2 over one ulp of `w` below 0.5 (`2^-25`), so it reads 0
+/// there, and is 1 from 0.5 up. `min` and `max` are exact in f32; their
+/// difference, 2^26 + 2, rounds to 2^26.
+///
+/// Two steps scaled by an input (the threshold would move with it), any
+/// other step scale, or other bounds are named refusals.
+fn two_steps(f: &h1::Function, scaled: bool) -> Result<(f32, f32), String> {
+    let gain = if f.result_scale > 0.0 { f.result_scale } else { 1.0 };
+    if f.step_count != 2 {
+        return Err(format!("{} steps on a wave: only two are converted", f.step_count));
+    }
+    if scaled {
+        return Err("two steps on a wave scaled by an input: the threshold moves with the input (H1 0x8bdf3)".into());
+    }
+    if f.step_scale != 1.0 {
+        return Err(format!("two steps with step scale {}", f.step_scale));
+    }
+    if f.bounds_mode != 0 || f.bounds != [0.0, 1.0] || gain != 1.0 {
+        return Err(format!(
+            "two steps with bounds mode {} {:?} and scale {gain}: only clip to 0 to 1 is converted",
+            f.bounds_mode, f.bounds
+        ));
+    }
+    const TWO_POW_25: f32 = 33_554_432.0;
+    Ok((-TWO_POW_25 + 2.0, TWO_POW_25 + 4.0))
+}
+
+/// Halo 1's bounds as a function blob whose result, mapped onto its
+/// range, is Halo 1's: clip to `[lo, hi]`, clip and normalise to `[0,
+/// 1]`, or scale `[0, 1]` to fit `[lo, hi]`. The blob's result is
+/// clamped to `[0, 1]` before the range ([`Function::evaluate`]).
+fn bounded(source: &h1::Function) -> Result<Vec<u8>, String> {
+    let mode = source.bounds_mode;
+    let [lo, hi] = source.bounds;
+    let gain = if source.result_scale > 0.0 { source.result_scale } else { 1.0 };
+    if ![lo, hi, source.square_threshold, source.result_scale]
+        .into_iter()
+        .all(f32::is_finite)
+    {
+        return Err("non-finite function bounds, threshold or scale".into());
+    }
+    if hi <= lo {
+        return Err(format!("bounds {lo} to {hi}"));
+    }
+    let identity = |range| Function {
+        kind: FunctionType::Identity,
+        flags: 0,
+        sub_types: [0; 2],
+        range,
+        unknown_0c: [0; 8],
+        payload: Vec::new(),
+    };
+    // H1 0x8bea4: a nonzero threshold is a strict greater-than comparison.
+    // 0x8bfad then applies a positive scale before bounds. One input ULP
+    // spans the step exactly for the f32 power value evaluated by H2.
+    let threshold = source.square_threshold;
+    if threshold != 0.0 {
+        let bounded_value = |x: f32| match mode {
+            0 => Ok(x.clamp(lo, hi)),
+            1 => Ok(((x - lo) / (hi - lo)).clamp(0.0, 1.0)),
+            2 => Ok(lo + (hi - lo) * x),
+            _ => Err(format!("bounds mode {mode}")),
+        };
+        let mut keys = [0.0f32; 40];
+        keys[9] = threshold;
+        keys[13] = (threshold.next_up() - threshold).recip();
+        keys[17] = 1.0;
+        return Ok(Function {
+            kind: FunctionType::LinearKey,
+            payload: keys.into_iter().flat_map(f32::to_le_bytes).collect(),
+            ..identity([bounded_value(0.0)?, bounded_value(gain)?])
+        }.to_bytes());
+    }
+    let linear = |range, a: f32, b: f32| {
+        let mut payload = vec![0u8; 8 * 6];
+        payload[16..20].copy_from_slice(&a.to_le_bytes());
+        payload[20..24].copy_from_slice(&b.to_le_bytes());
+        Function {
+            kind: FunctionType::Linear,
+            payload,
+            ..identity(range)
+        }
+    };
+    let f = match mode {
+        0 if lo == 0.0 && hi == 1.0 && gain == 1.0 => identity([0.0, 1.0]),
+        0 => linear([lo, hi], gain / (hi - lo), -lo / (hi - lo)),
+        1 => linear([0.0, 1.0], gain / (hi - lo), -lo / (hi - lo)),
+        2 => identity([lo, lo + (hi - lo) * gain]),
+        m => return Err(format!("bounds mode {m}")),
+    };
+    Ok(f.to_bytes())
+}
+
+/// An attachment's scale: empty for index 0 (none), else the export of
+/// Halo 1's output `index` (1 to 4). An output with no converted function
+/// is an error with the function's reason: Halo 1 scales the attachment by
+/// that output, while an empty Halo 2 scale leaves it at one.
+pub fn primary_scale(index: u16, converted: &[Result<FunctionSpec, String>]) -> Result<String, String> {
+    let Some(k) = usize::from(index).checked_sub(1) else {
+        return Ok(String::new());
+    };
+    match converted.get(k) {
+        Some(Ok(s)) => Ok(s.export.clone()),
+        Some(Err(why)) => Err(format!("output {index}'s function did not convert: {why}")),
+        None => Err(format!("output {index} has no function")),
+    }
+}

@@ -1,7 +1,7 @@
 # Retiring D3D: what each slice leaves, and what R10 and R11 delete
 
 Status: Design. The remainders of the built parts of R1 and R5, the gaps in the inventory's data, and the code the last two slices delete.
-Code: `crates/rewrites/render-bridge/src` (the counters named here). Tests: named per section.
+Code: `crates/engine/render-bridge/src` (the counters named here). Tests: named per section.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 What still reaches the guest's draws in [retire-d3d.md](retire-d3d.md)'s built slices, by the counter that names it, and what the inventory has no data for. The plan, the census and the slices are on that page.
@@ -17,19 +17,19 @@ object or other item that no stage draws is counted
 
 What leaves an item undrawn, by stage:
 
-- **Layer 3's world**: untranslated passes and missing program inputs ([native-world.md](../rewrites/native-render/world/native-world.md)).
+- **Layer 3's world**: untranslated passes and missing program inputs ([native-world.md](../engine/native-render/world/native-world.md)).
 - **Layer 3's objects**: the walk's refusals, `walk_unsupported` (a
   bit-11 part whose toggle does not read, a bit-6 part with a negative
   first subpart or a mask that does not read, a flagged shader with the
   structure's parameter block or a structure lightmap index, an item's
   `+0x14` or `+0x15`; by part in `walk_part_*`), and a run declined by
   `Model`, `Inputs`, `State`, `Unresident` or `Reservation`
-  ([native-objects.md](../rewrites/native-render/objects/native-objects.md)).
+  ([native-objects.md](../engine/native-render/objects/native-objects.md)).
 - **Layer 3's decorators**: a material not ready, a pass with an
   engine-driven state from a per-draw source or a lightmap stage whose
   globals bitmap is not uniform, a skip that would change a render
   state, and a view whose W mode, stage palettes, stencil or inherited
-  cull do not read or hold ([native-decorators.md](../rewrites/native-render/objects/native-decorators.md)).
+  cull do not read or hold ([native-decorators.md](../engine/native-render/objects/native-decorators.md)).
 - **The first person**: a part it cannot draw is a named drop
   (`native_first_person::Dropped`).
 
@@ -119,7 +119,7 @@ A device refusal includes the producer's Rust pass type, its issue boundary, and
 
 A failed reservation leaves the original guest draws available to its caller. A refusal from a pass with no corresponding guest draw can instead omit that operation.
 
-`d3d::SceneSink` declines untyped passes and unsealed reservations inside a captured scene slot, except the commits of native producers it carries (water, flares and UI; [framescene.md](../rewrites/frame-scene/frame-scene.md)). The display graph needs retained inputs to record the operation on its own attachments. A one-shot pass carries no replay command.
+`d3d::SceneSink` declines untyped passes and unsealed reservations inside a captured scene slot, except the commits of native producers it carries (water, flares and UI; [framescene.md](../engine/frame-scene/frame-scene.md)). The display graph needs retained inputs to record the operation on its own attachments. A one-shot pass carries no replay command.
 
 A swallowed call whose pass records again (the dialog blur, the shadow filter, once their raster is frozen) commits as a carried scene stage (`Device::swallow_commit`, `prepare_carried_stage`, `commit_carried_stage`), which the sink retains as a `ReplayOp::Stage`, so it is not declined; a guest reference request, or a backend that cannot seal the stage, sends the call to `prepare_external` and the decline, and its packets replay. The sink names this case with the producer, so it can be distinguished from a binding failure or a backend recording failure. Outside captured slots these passes still use their normal backend path.
 
@@ -173,7 +173,7 @@ Tests: `every_residual_caller_names_its_gap`,
 
 The native stages record on `d3d`'s host, so R10's files are not a
 plain delete. What the stages import from the modules R10 lists (**Code**,
-`git grep 'd3d::' -- crates/rewrites/native-render crates/extensions/game crates/rewrites/render-bridge`):
+`git grep 'd3d::' -- crates/engine/native-render crates/extensions/game crates/engine/render-bridge`):
 
 | Module | Used by the native side for |
 |---|---|
@@ -212,5 +212,5 @@ reference page.
 ## Related
 
 - [retire-d3d.md](retire-d3d.md): the plan, the census and the slices.
-- [retire-d3d-display.md](../rewrites/render-bridge/display.md): R8, the frame step, movies and the display.
-- [native-objects.md](../rewrites/native-render/objects/native-objects.md), [native-world-walk.md](../rewrites/native-render/world/native-world-walk.md), [native-decorators.md](../rewrites/native-render/objects/native-decorators.md): the stages whose refusals are listed.
+- [retire-d3d-display.md](../engine/render-bridge/display.md): R8, the frame step, movies and the display.
+- [native-objects.md](../engine/native-render/objects/native-objects.md), [native-world-walk.md](../engine/native-render/world/native-world-walk.md), [native-decorators.md](../engine/native-render/objects/native-decorators.md): the stages whose refusals are listed.

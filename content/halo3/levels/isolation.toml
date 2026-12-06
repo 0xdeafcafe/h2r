@@ -1,5 +1,5 @@
 # Isolation's level content for Halo 2's engine, read by `h2 import halo3`
-# (docs/tools/h3/scenario.md). Every value here is authored for the level,
+# (docs/games/h3/scenario.md). Every value here is authored for the level,
 # not read from the Halo 3 map.
 
 # The retail Halo 2 multiplayer level whose first starting location, netgame
@@ -12,7 +12,7 @@ base = "coagulation"
 # atmosphere's first setting (`skya` levels\multi\isolation\sky\isolation,
 # `flood_fog`: a dark amber colour (0.45, 0.376, 0.105), Mie multiplier 1.4,
 # bias 0.2, so a thick murk from the camera outward; all 49 clusters name it
-# through the palette entry `defaultatmosphere`; docs/tools/h3/objects.md,
+# through the palette entry `defaultatmosphere`; docs/games/h3/objects.md,
 # "The sky's atmosphere"). The level geometry takes this fog instead: a
 # dense, sickly yellow-brown haze that closes in fast.
 [fog]

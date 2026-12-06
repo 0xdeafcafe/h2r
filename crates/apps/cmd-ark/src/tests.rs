@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use h1map::testing::{SECTOR, table, xbe};
+use h1_map::testing::{SECTOR, table, xbe};
 
 use super::*;
 
