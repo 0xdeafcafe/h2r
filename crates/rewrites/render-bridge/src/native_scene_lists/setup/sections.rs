@@ -58,6 +58,19 @@ pub(super) fn prepare(
     handle: u32,
     state: ObjectState,
 ) -> Result<Prepared> {
+    prepare_with_own_body(m, scene, handle, state, None)
+}
+
+/// [`prepare`] for a first-person walk whose row `own_body` the VR own
+/// body wrote (`viewmodels::own_body`): that row draws the regions the
+/// object's permutations name, as its third-person object does.
+pub(super) fn prepare_with_own_body(
+    m: &mut Staged<'_>,
+    scene: Scene<'_, '_, '_>,
+    handle: u32,
+    state: ObjectState,
+    own_body: Option<u32>,
+) -> Result<Prepared> {
     if suppressed(m, scene.objects, handle)? {
         return Ok(Prepared::default());
     }
@@ -199,6 +212,11 @@ pub(super) fn prepare(
         };
         let owner_body = scene.objects.body(m, owner)?;
         let definition = tag(m, scene.tags, m.u32(owner_body)?)?;
+        // The VR own body's row (`viewmodels::own_body`, the owner's own
+        // render model) draws the regions the object's permutations name,
+        // as its third-person object does. Retail's rows (arms, weapons,
+        // `fp_body`) take permutation 0 of every region.
+        let object_regions = first_person && own_body == Some(i);
         if let Some(mut selected) = prepare_model(
             m,
             scene,
@@ -219,6 +237,7 @@ pub(super) fn prepare(
                 single_slot: slots == 1,
                 index: i,
                 selector,
+                object_regions,
             },
             &mut current,
         )? {
@@ -247,6 +266,9 @@ struct Slot {
     single_slot: bool,
     index: u32,
     selector: u16,
+    /// The regions take the object's permutations though the slot is a
+    /// first-person row (the VR own body).
+    object_regions: bool,
 }
 
 fn prepare_model(
@@ -272,6 +294,7 @@ fn prepare_model(
         single_slot,
         index,
         selector,
+        object_regions,
     } = slot;
     let node_maps = match scene.geometry {
         Some(geometry) => Some(geometry.node_maps(model_datum).ok_or(Refusal::ObjectModel(
@@ -289,13 +312,15 @@ fn prepare_model(
         return Err(Refusal::ObjectModel(ObjectModelRefusal::SavedLod { old }));
     }
     let first_person = pose.is_some();
+    // Permutation 0 of every region, or the object's own.
+    let zero_permutations = first_person && !object_regions;
     // Retail's chooser never runs for an object with the cinematic LOD flag
     // (`object_cinematic_lod`, body flags bit 19, tested at `0x0004be0e`..
     // `0x0004be21`): its tier is 5, past the render's tier limit. The
     // display path's Highest keeps that tier for it.
     let cinematic = !first_person && m.u32(at(requested_body, 4)?)? & (1 << 19) != 0;
     let initial = if lod == LodDetail::Highest && !cinematic {
-        finest_lod(m, scene.view, model, requested_body, first_person)?
+        finest_lod(m, scene.view, model, requested_body, zero_permutations)?
     } else {
         initial
     };
@@ -325,13 +350,14 @@ fn prepare_model(
         history,
         true,
         first_person,
+        zero_permutations,
         node_maps,
     )?;
     let mut chosen = desired;
     if selected.complete {
         write_lod(m, chosen)?;
     } else if old != ABSENT {
-        selected = pick(m, model, requested_body, old, history, false, first_person, node_maps)?;
+        selected = pick(m, model, requested_body, old, history, false, first_person, zero_permutations, node_maps)?;
         if selected.complete {
             chosen = old;
             *current = chosen;
@@ -667,6 +693,9 @@ struct Selection {
     varied: bool,
 }
 
+/// `zero_permutations`: permutation 0 of every region, as a first-person
+/// row of retail's draws; else the object `body`'s own.
+#[allow(clippy::too_many_arguments)]
 fn pick(
     m: &mut Staged<'_>,
     model: u32,
@@ -675,9 +704,10 @@ fn pick(
     history: Option<u32>,
     request: bool,
     first_person: bool,
+    zero_permutations: bool,
     node_maps: Option<&[Vec<u8>]>,
 ) -> Result<Selection> {
-    let (regions, current) = permutations(m, model, body, first_person)?;
+    let (regions, current) = permutations(m, model, body, zero_permutations)?;
     let mut selection = Selection {
         sections: vec![ABSENT; current.len()],
         complete: true,
@@ -901,6 +931,41 @@ fn attributes(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use guest_layout::testing::FakeGuest;
+
+    /// A model of two regions, the first with two permutations (sections
+    /// 0 and 1 at every tier), the second one (section 2), and an object
+    /// whose permutation bytes are 1 and none. A first-person row of
+    /// retail's takes permutation 0 of every region; the own body's row
+    /// takes the object's, as its third-person object draws.
+    #[test]
+    fn the_own_body_row_draws_the_objects_permutations_and_retails_rows_permutation_zero() {
+        const MODEL: u32 = 0x1000;
+        const REGIONS: u32 = 0x1100;
+        const PERMUTATIONS: u32 = 0x1200;
+        const SECTIONS: u32 = 0x1400;
+        const BODY: u32 = 0x2000;
+        let mut mem = FakeGuest::new();
+        mem.map(MODEL, 0x100).map(REGIONS, 0x40).map(PERMUTATIONS, 0x60).map(SECTIONS, 3 * 0x5c).map(BODY, 0x200);
+        mem.put_u32(MODEL + 0x1c, 2).put_u32(MODEL + 0x20, REGIONS).put_u32(MODEL + 0x24, 3).put_u32(MODEL + 0x28, SECTIONS);
+        // Region 0: permutations 0 and 1; region 1: permutation 2.
+        mem.put_u32(REGIONS + 8, 2).put_u32(REGIONS + 0xc, PERMUTATIONS);
+        mem.put_u32(REGIONS + 16 + 8, 1).put_u32(REGIONS + 16 + 0xc, PERMUTATIONS + 32);
+        for (row, section) in [(0u32, 0u16), (1, 1), (2, 2)] {
+            for lod in 0..6 {
+                mem.put_u16(PERMUTATIONS + row * 16 + 4 + 2 * lod, section);
+            }
+        }
+        // The object's permutation bytes at body +0x150: 1, then none.
+        mem.put_u16(BODY + 0x118, 20).put_u16(BODY + 0x11a, 0x150).put_u8(BODY + 0x150, 1).put_u8(BODY + 0x151, u8::MAX);
+        let maps = vec![Vec::new(); 3];
+        let mut scratch = Staged::new(&mem);
+        let retail = pick(&mut scratch, MODEL, BODY, 4, None, true, true, true, Some(&maps)).unwrap();
+        assert_eq!(retail.sections, vec![0, 2], "permutation 0 of each region");
+        let own = pick(&mut scratch, MODEL, BODY, 4, None, true, true, false, Some(&maps)).unwrap();
+        assert_eq!(own.sections, vec![1, ABSENT], "the object's permutations; none draws nothing");
+        assert!(own.complete);
+    }
 
     #[test]
     fn lod_order_uses_strict_thresholds_and_asymmetric_hysteresis() {
@@ -919,7 +984,6 @@ mod tests {
     /// the render's limit; without one the limit is the cap.
     #[test]
     fn resident_extra_resource_caps_the_tier_at_four() {
-        use guest_layout::testing::FakeGuest;
         const BODY: u32 = 0x1000;
         const HLMT: u32 = 0x2000;
         let mut mem = FakeGuest::new();

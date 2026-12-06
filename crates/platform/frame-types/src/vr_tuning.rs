@@ -540,47 +540,62 @@ impl ArmIk {
 
 /// The player's own body seen when looking down in VR
 /// (`native_render::hand_pose::body`): retail's look-down body, posed by
-/// the sim's unit, moved under the headset and turned to the arms' body
-/// heading. World units (10 ft) unless named; render only.
+/// the sim's unit, hung from the neck the headset's head pivots on and
+/// turned to the arms' body heading. World units (10 ft) unless named; render only.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct OwnBody {
     /// Draw the body while the gun is at the hand. Off: hidden, as
     /// retail's look-down body is during placement.
     pub enabled: bool,
-    /// How far below the eye the body's neck sits.
-    pub neck_below_eye: f32,
-    /// And how far behind it, along the body heading.
-    pub neck_behind_eye: f32,
-    /// The share of the height between the unit's neck and the headset's
+    /// How far forward of the neck pivot the eyes sit in the head's frame
+    /// (0.0295 is 9 cm), for a unit whose first-person camera height does
+    /// not give it (`BodyRig::eye_from_camera`).
+    pub eye_forward: f32,
+    /// And how far above it (0.0361 is 11 cm).
+    pub eye_above: f32,
+    /// The share of the height between the unit's neck and the neck pivot
     /// the body follows (0: the body stays on the sim's feet, 1: the neck
-    /// keeps `neck_below_eye` under the eye).
+    /// is on the pivot).
     pub follow_height: f32,
-    /// No vertex of the body's skin is drawn nearer the eye than this
-    /// (0.066 is 0.2 m): the body is lowered until none is.
+    /// No triangle of the body with a vertex nearer the eye than this
+    /// (0.066 is 0.2 m) is drawn: the near clip cuts it, and the body stays
+    /// where the neck pivot hangs it.
     pub near_eye: f32,
-    /// The most it is lowered for that (0.05 is 15 cm). A body that would
-    /// need more is not drawn that frame.
-    pub max_drop: f32,
+    /// How far behind the neck pivot along the body's yaw the whole body
+    /// hangs (0.10 is 30 cm): the eye ahead of the chest's front, so
+    /// looking 60 and 80 degrees down the near clip cuts nothing.
+    pub torso_back: f32,
+    /// And how far below it (0.03 is 9 cm).
+    pub torso_down: f32,
 }
 
 impl Default for OwnBody {
     fn default() -> Self {
-        Self { enabled: false, neck_below_eye: 0.065, neck_behind_eye: 0.03, follow_height: 1.0, near_eye: 0.066, max_drop: 0.05 }
+        Self { enabled: false, eye_forward: 0.0295, eye_above: 0.0361, follow_height: 1.0, near_eye: 0.066, torso_back: 0.10, torso_down: 0.03 }
     }
 }
 
 impl OwnBody {
+    /// This tuning with the eye `[forward, up]` from the neck pivot.
+    pub fn with_eye(&self, eye: [f32; 2]) -> Self {
+        Self { eye_forward: eye[0], eye_above: eye[1], ..*self }
+    }
+
     fn check(&self) -> Result<(), String> {
         let non_negative = [
-            ("own_body.neck_below_eye", self.neck_below_eye),
-            ("own_body.neck_behind_eye", self.neck_behind_eye),
+            ("own_body.eye_forward", self.eye_forward),
+            ("own_body.eye_above", self.eye_above),
             ("own_body.near_eye", self.near_eye),
-            ("own_body.max_drop", self.max_drop),
         ];
         for (name, v) in non_negative {
             if !(v.is_finite() && v >= 0.0) {
                 return Err(format!("{name} must be 0 or more, not {v}"));
+            }
+        }
+        for (name, v) in [("own_body.torso_back", self.torso_back), ("own_body.torso_down", self.torso_down)] {
+            if !v.is_finite() {
+                return Err(format!("{name} must be a number, not {v}"));
             }
         }
         if !(0.0..=1.0).contains(&self.follow_height) {
@@ -1118,7 +1133,8 @@ mod tests {
         assert_eq!((k.fade_in_s, k.fade_out_s, k.collapse_below), (0.25, 0.05, 0.1));
         let b = t.own_body;
         assert!(!b.enabled);
-        assert_eq!((b.neck_below_eye, b.neck_behind_eye, b.follow_height, b.near_eye, b.max_drop), (0.065, 0.03, 1.0, 0.066, 0.05));
+        assert_eq!((b.eye_forward, b.eye_above, b.follow_height, b.near_eye), (0.0295, 0.0361, 1.0, 0.066));
+        assert_eq!((b.torso_back, b.torso_down), (0.10, 0.03));
         let g = t.grunt_throw;
         assert_eq!((g.cap_mps, g.gain, g.spin_gain, g.spin_cap), (10.0, 1.0, 1.0, 14.0));
         assert_eq!((g.assist_cone_deg, g.assist_strength, g.assist_max_deg, g.assist_range_m), (12.0, 0.5, 6.0, 25.0));
@@ -1162,6 +1178,9 @@ mod tests {
         assert!(VrTuning::parse("arm_ik:\n  forearm_twist: 1.5\n").is_err());
         assert!(VrTuning::parse("own_body:\n  near_eye: -1\n").unwrap_err().contains("own_body.near_eye"));
         assert!(VrTuning::parse("own_body:\n  follow_height: 2\n").is_err());
+        assert!(VrTuning::parse("own_body:\n  torso_back: .nan\n").unwrap_err().contains("own_body.torso_back"));
+        let b = VrTuning::parse("own_body:\n  torso_back: 0.03\n  torso_down: -0.01\n").unwrap().own_body;
+        assert_eq!((b.torso_back, b.torso_down), (0.03, -0.01));
         assert!(VrTuning::parse("sight:\n  align_full_deg: 30.0\n").is_err());
         assert!(VrTuning::parse("sight:\n  lens_scale: 1.5\n").is_err());
         assert!(VrTuning::parse("grunt_throw:\n  cap_mps: 0\n").unwrap_err().contains("grunt_throw.cap_mps"));

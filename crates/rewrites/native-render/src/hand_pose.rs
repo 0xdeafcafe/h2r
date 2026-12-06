@@ -383,7 +383,7 @@ fn layered(camera: &Camera, weapon_root: Option<&NodeMatrix>, p: &Placement, lay
 /// already at its gun) from this extract's tracked hands and head
 /// ([`arms::pose_with`]), and marks `placement`'s posed sides so their upper
 /// arms draw. Call after [`current_grip`], once an extract.
-pub fn pose_arms(camera: &Camera, placement: &mut Placement, nodes: &mut [NodeMatrix], sides: &[Option<Side>], dual: bool) -> arms::Posed {
+pub fn pose_arms(camera: &Camera, placement: &mut Placement, nodes: &mut [NodeMatrix], sides: &[Option<Side>], dual: bool, shoulders: [Option<[f32; 3]>; 2]) -> arms::Posed {
     let t = frame_types::vr_tuning::get().arm_ik;
     let (left, head, right, engaged, blocked) = {
         let s = lock();
@@ -421,6 +421,7 @@ pub fn pose_arms(camera: &Camera, placement: &mut Placement, nodes: &mut [NodeMa
         left_layer,
         left_drawn: placement.arm_drawn(true),
         right_drawn: placement.arm_drawn(false),
+        shoulders,
     };
     let posed = {
         let mut s = lock();
@@ -787,7 +788,7 @@ mod tests {
         let at = |w: [f32; 3]| back.compose(&NodeMatrix { position: w, ..NodeMatrix::IDENTITY });
         let mut nodes = [at([0.0, 0.0, 0.9]), at([0.0, -0.06, 0.85]), at([0.04, -0.1, 0.78]), at([0.15, -0.06, 0.92]), at([0.0, 0.06, 0.85])];
         let hand = p.x.compose(&nodes[3]).position;
-        let posed = pose_arms(&cam, &mut p, &mut nodes, &sides, false);
+        let posed = pose_arms(&cam, &mut p, &mut nodes, &sides, false, [None; 2]);
         assert!(posed.right && !posed.left, "{posed:?}: the left arm has no chain");
         assert!(!p.hides_arm_node(sides[1]) && p.hides_arm_node(sides[0]) && p.hides_arm_node(sides[4]));
         let w = |i: usize| p.x.compose(&nodes[i]).position;

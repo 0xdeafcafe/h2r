@@ -119,6 +119,10 @@ struct Candidate {
 /// its weapon, whose bodies the guest never points at this private record, so
 /// the guest's live check (`objects::record_owner`) refuses it; the record's
 /// lighting word is not asked to name its owner back.
+/// A record's bit 6: its subpart mask (`+0x14`) chooses the subparts
+/// its parts draw, and a part with none chosen is not walked.
+const OWN_BODY_MASKED: u32 = 0x40;
+
 fn private_owner(written: &[WrittenRecord], record: u16) -> Option<(u32, u32)> {
     written.iter().find(|w| w.record == record).map(|w| (w.owner, w.lighting))
 }
@@ -161,14 +165,15 @@ fn write_node(scratch: &mut Staged<'_>, address: u32, node: &frame_scene::NodeMa
 /// (`hand_pose::pose_arms`), writing the nodes it moved, and marks
 /// `placement`'s posed sides. The whole pose when an arm was posed.
 fn pose_arms(scratch: &mut Staged<'_>, camera: &frame_scene::Camera, pose: u32, sides: &[Option<hand_pose::Side>],
-             placement: &mut hand_pose::Placement, dual: bool) -> Result<Option<Vec<frame_scene::NodeMatrix>>> {
+             placement: &mut hand_pose::Placement, dual: bool, shoulders: [Option<[f32; 3]>; 2]) -> Result<Option<Vec<frame_scene::NodeMatrix>>> {
     if sides.len() > 64 { return Err(Refusal::Layout) }
     const MATRIX_SIZE: u32 = frame_scene::NODE_MATRIX_SIZE as u32;
     let mem: &Staged<'_> = scratch;
     let read = (0..sides.len() as u32).map(|i| palette::matrix(mem, at(pose, i * MATRIX_SIZE)?, i, false))
         .collect::<Result<Vec<_>>>()?;
     let mut nodes = read.clone();
-    let posed = hand_pose::pose_arms(camera, placement, &mut nodes, sides, dual);
+    let posed = hand_pose::pose_arms(camera, placement, &mut nodes, sides, dual, shoulders);
+    hand_pose::body::publish_shoulders(posed.shoulders, posed.from_body);
     if !(posed.left || posed.right) {
         return Ok(None);
     }
@@ -256,35 +261,39 @@ fn extract(
         aux.at_hand = gun.is_some();
         builder.set_aux_depth(aux).map_err(|_| Refusal::Layout)?;
     }
+    // The VR own body (`own_body::prepare`): with the gun at the hand,
+    // the unit's own render model stands under the headset, posed by the sim.
+    // It runs every extract, so `vr.body` reports the model and its load
+    // with the hand away too (outcome `no_hand`). It hangs before the arms
+    // pose: they root at its shoulder sockets.
+    let own_body = own_body::prepare(m, &mut scratch, scene.tags, owner, body, &roots, set, gun.as_ref())?;
     // The arms posed from the tracked hands and head (`hand_pose::pose_arms`),
     // in retail space: the private pose feeds the inverse bind, blends and
     // section remaps, and the arms instance's nodes below take the same pose.
     let mut posed_arms: Vec<(u32, Vec<frame_scene::NodeMatrix>)> = Vec::new();
+    // The arms root at the own body's shoulder sockets; with no body,
+    // the head's rule.
+    let shoulders = own_body.as_ref().map_or([None; 2], |b| b.shoulders);
     if let (Some(placement), Some(set)) = (gun.as_mut(), set) {
         for arms in roots.iter().filter(|row| row.moved && row.owner == owner) {
             if let Some(sides) = set.arm_sides.get(&arms.model) {
                 if let Some(delta) = &left_arm_delta {
                     split_arm_pose(&mut scratch, arms.pose, sides, delta)?;
                 }
-                if let Some(nodes) = pose_arms(&mut scratch, &camera, arms.pose, sides, placement, left_arm_delta.is_some())? {
+                if let Some(nodes) = pose_arms(&mut scratch, &camera, arms.pose, sides, placement, left_arm_delta.is_some(), shoulders)? {
                     posed_arms.push((arms.model, nodes));
                 }
                 mask_arm_pose(&mut scratch, arms.pose, sides, placement)?;
             }
         }
     }
-    // The VR own body (`own_body::prepare`): with the gun at the hand,
-    // retail's look-down body stands under the headset, posed by the sim.
-    // It runs every extract, so `vr.body` reports the model and its load
-    // with the hand away too (outcome `no_hand`).
-    let own_body = own_body::prepare(m, &mut scratch, scene.tags, owner, body, &roots, set, gun.as_ref())?;
     // The body is never moved with the gun: its rows are the world's.
     let placement_of = |kind: Kind| match kind {
         Kind::LeftWeapon => left_gun.as_ref().or(gun.as_ref()),
         Kind::Body => None,
         _ => gun.as_ref(),
     };
-    let prepared = sections::prepare(&mut scratch, scene, owner, state)?;
+    let prepared = sections::prepare_with_own_body(&mut scratch, scene, owner, state, own_body.as_ref().map(|b| b.index))?;
     scratch.set_u32(records::COUNT, 0)?;
     scratch.set_u32(records::ATTACHMENT_COUNT, 0)?;
     scratch.set_u32(records::CURRENT_VIS, MAIN_VIS)?;
@@ -303,10 +312,27 @@ fn extract(
     }
     walk.emit(&mut scratch, &prepared, state, true)?;
     let written = walk.records.take();
-    let count = scratch.u32(records::COUNT)?.min(32);
+    let written_count = scratch.u32(records::COUNT)?;
+    let count = written_count.min(32);
     scratch.set_u32(items::RECORD_COUNT, count)?;
     for i in 0..count {
         scratch.set_u16(items::RECORDS + 2 * i, i as u16)?;
+    }
+    // The own body's records draw every part: the subpart mask a record
+    // with bit 6 carries is the guest's choice for the unit's own pose
+    // and camera, not for the body hung under the headset, and a part
+    // with no subpart in it is never walked. The near clip chooses the
+    // own body's triangles instead.
+    if let Some(own) = own_body.as_ref() {
+        for i in 0..count {
+            let address = skip::RENDER_RECORDS + i * skip::RENDER_RECORD_SIZE;
+            if scratch.u32(address + object_nodes::RECORD_MODEL)? == own.model {
+                let flags = scratch.u32(address)?;
+                if flags & OWN_BODY_MASKED != 0 {
+                    scratch.set_u32(address, flags & !OWN_BODY_MASKED)?;
+                }
+            }
+        }
     }
     let selected = items::mounted_records(&scratch, 0, parts)
         .map_err(|_| Refusal::ObjectModel(ObjectModelRefusal::FirstPersonItems))?;
@@ -327,6 +353,29 @@ fn extract(
     // What the walk drew of the own body (`vr.body`).
     let mut body_parts: Vec<(u16, u8)> = Vec::new();
     let mut body_instance_posed = None;
+    // Why each of its parts did not draw: its records' sections and what
+    // the item walk left out of them.
+    let mut body_why = hand_pose::body::DrawWhy { records: (written_count, count), ..Default::default() };
+    if let Some(own) = own_body.as_ref() {
+        let record_at = |record: u32| -> Option<(u32, u16)> {
+            let address = skip::RENDER_RECORDS + record * skip::RENDER_RECORD_SIZE;
+            let model = mem.read_u32(address + object_nodes::RECORD_MODEL)?;
+            let key = mem.read_u32(address + object_nodes::RECORD_KEY)?;
+            Some((model, ((key >> 9) & 0x1ff) as u16))
+        };
+        for record in 0..count {
+            if let Some((_, section)) = record_at(record).filter(|(model, _)| *model == own.model) {
+                let left = selected.skipped.iter().find(|k| u32::from(k.record) == record && k.part.is_none()).map(|k| k.why.clone());
+                body_why.sections.push((section, left));
+            }
+        }
+        for k in &selected.skipped {
+            let (Some(part), Some((model, section))) = (k.part, record_at(u32::from(k.record))) else { continue };
+            if model == own.model && let Ok(part) = u8::try_from(part) {
+                body_why.parts.push(((section, part), k.why.clone()));
+            }
+        }
+    }
     // The shaders each object's parts draw with: the names their animated
     // properties read are the object's function values
     // (`functions::give`).
@@ -340,6 +389,14 @@ fn extract(
         // A shield overlay's part draws in layer 15 alone.
         let drawn = FIRST_PERSON_ITEM_LAYERS.iter().any(|&l| part.layers & (1 << l) != 0);
         if part.layers & (1 << 3) == 0 && !drawn {
+            if let Some(own) = own_body.as_ref() {
+                let address = skip::RENDER_RECORDS + u32::from(part.record) * skip::RENDER_RECORD_SIZE;
+                if mem.read_u32(address + object_nodes::RECORD_MODEL) == Some(own.model)
+                    && let (Some(key), Ok(p)) = (mem.read_u32(address + object_nodes::RECORD_KEY), u8::try_from(part.part))
+                {
+                    body_why.parts.push(((((key >> 9) & 0x1ff) as u16, p), format!("its shader {:#x} compiled no layer-3 or item pass (layers {:#x})", part.shader, part.layers)));
+                }
+            }
             crate::gap::once(format_args!(
                 "first-person: shader {:#x} layers {:#x} has no layer-3 or item layer pass; the part draws nothing",
                 part.shader, part.layers
@@ -358,6 +415,14 @@ fn extract(
         let own = own_body.as_ref().filter(|b| kind == Kind::Body && b.model == model);
         if !kind.drawn(gun.as_ref()) && own.is_none() {
             continue;
+        }
+        // The own body's parts folded away whole (its helmet, the
+        // third-person arms the IK arms replace) are not drawn.
+        if let Some(own) = own {
+            let section = ((mem.read_u32(address + object_nodes::RECORD_KEY).ok_or(Refusal::Layout)? >> 9) & 0x1ff) as u16;
+            if own.folded_parts.iter().any(|&(s, p)| s == section && u32::from(p) == part.part) {
+                continue;
+            }
         }
         let sides = set.and_then(|s| s.arm_sides.get(&model)).map_or(&[][..], Vec::as_slice);
         let (instance, lighting) = match last {
@@ -435,6 +500,11 @@ fn extract(
         if own.is_some() {
             body_parts.push((key.section, key.part));
         }
+        // The own body's parts draw their cells (one triangle a subpart,
+        // `native_first_person_load::BodyDrops`) the near clip keeps, and
+        // the whole part when it cut none: never a record's own choice.
+        let clip = own.and_then(|o| o.clips.iter().find(|c| c.section == key.section && c.part == key.part))
+            .map(|c| frame_scene::Subparts::of(0, c.count, c.visible.iter().copied()));
         let section = parts.get(&model).and_then(|sections| sections.get(usize::from(key.section)))
             .ok_or(Refusal::ObjectModel(ObjectModelRefusal::FirstPersonItems))?;
         let mut rows = object_nodes::node_rows(&mem, address)
@@ -450,7 +520,9 @@ fn extract(
                     record: part.record.into(),
                 })
             })?;
+            let subparts = if own.is_some() { clip.clone() } else { subparts };
             let emissions = match &subparts {
+                _ if own.is_some() => None,
                 Some(chosen) => Some(
                     object_walk::mounted_emissions(chosen, &section.subparts, flags.contains(frame_scene::PartFlags::STRIP))
                         .map_err(|_| Refusal::Layout)?,
@@ -480,6 +552,7 @@ fn extract(
             // toggle's rows and clip (`View::aux_depth`), and layer 3's
             // parts take them too (`native_first_person_glue`), so layer
             // 3's `Equal` test meets layer 1's depth.
+            let subparts = if own.is_some() { clip.clone() } else { subparts };
             let level = if layer == SORTED_LAYER { 0 } else { u8::try_from(part.level).map_err(|_| Refusal::Layout)? };
             candidates.push(Candidate { layer, handle, model, key, level, lighting, flags, subparts, rows: rows.clone() });
         }
@@ -488,7 +561,7 @@ fn extract(
         native_render::rig_probe::fill(probe);
     }
     if own_body.is_some() {
-        hand_pose::body::publish_draw(body_parts, body_instance_posed);
+        hand_pose::body::publish_draw(body_parts, body_instance_posed, &body_why);
     }
     let inputs = crate::native_layers::layer_inputs(m);
     for layer in FIRST_PERSON_ITEM_LAYERS {
