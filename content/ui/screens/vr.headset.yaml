@@ -1,0 +1,37 @@
+screen: vr.headset
+kind: dialog
+layout: large
+backing: over
+opener: main-menu
+states:
+  focus-0:
+    focus: 0
+  focus-1:
+    focus: 1
+  focus-2:
+    focus: 2
+  focus-3:
+    focus: 3
+widgets:
+  title:
+    component: title
+    text: "VR HEADSET"
+  body:
+    component: body
+    text: "Headset detected. Switch to VR?"
+  legend:
+    component: legend
+    prompts: [[A, "SELECT"], [B, "BACK"]]
+rows:
+  row.0:
+    kind: action
+    text: "Switch to VR"
+  row.1:
+    kind: action
+    text: "Always switch"
+  row.2:
+    kind: action
+    text: "Not now"
+  row.3:
+    kind: action
+    text: "Don't ask again"

@@ -1542,6 +1542,14 @@ fn run_configured(
         plan_inputs.takeover = !headless || observer_window;
         a.configure_takeover(&mut features, !headless || observer_window, takeover.plan, takeover.accept)
             .context("installing lab takeover consent")?;
+        // The "Switch to VR?" dialog for a headset plugged in while the
+        // game runs (vr_headset.rs): planned with the lab's dialog, and
+        // watching adb only where the lab's request is taken (a windowed
+        // player game, no replay).
+        if takeover.plan {
+            game::vr_headset::install(&mut features, &a.agent, host.settings.clone(), takeover.accept)
+                .context("installing the VR headset offer")?;
+        }
     }
     if let (Some(theater), Some(a)) = (&theater, &agent) {
         theater.connect(&a.agent);

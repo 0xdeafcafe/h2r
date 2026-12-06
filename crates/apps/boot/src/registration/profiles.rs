@@ -841,6 +841,11 @@ fn registry_over(
         });
         a.configure_takeover(&mut features, window, takeover.plan, takeover.accept)
             .unwrap();
+        // The VR headset offer, planned as boot plans it; no adb watcher
+        // in a test plan.
+        if takeover.plan {
+            game::vr_headset::install(&mut features, &a.agent, None, false).unwrap();
+        }
     }
     if let (Some(theater), Some(a)) = (&theater, &late.agent) {
         theater.connect(&a.agent);
