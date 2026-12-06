@@ -256,6 +256,10 @@ impl engine::sim_lightmap::bundle::PageLight for ObjectLight {
         }
         self.at(page, u, v)
     }
+
+    fn answers(&self) -> bool {
+        native_render::options::lightmaps_rebaked()
+    }
 }
 
 fn read_sun(

@@ -72,6 +72,31 @@ fn state() -> State {
 }
 
 #[test]
+fn a_short_terminal_drops_the_banner_not_the_list() {
+    let s = draw(&state(), 90, 24);
+    assert!(!s.contains("█▀▀"), "{s}");
+    assert!(s.lines().next().unwrap().contains("HALO: COMBAT EVOLVED"), "{s}");
+}
+
+#[test]
+fn the_ring_turns_and_passes_in_front_of_the_2r() {
+    use crate::ring::{Cell, H, W, frame, text};
+    let glyphs = |a: f32| frame(a).iter().flatten().filter(|c| matches!(c, Cell::Glyph(_))).count();
+    let face = text(0.0);
+    assert_eq!(face.len(), H);
+    assert!(face.iter().all(|l| l.chars().count() == W));
+    // Facing, the whole 2r shows inside the ring; edge-on the near band
+    // crosses it.
+    assert_eq!(glyphs(0.0), 19, "{}", face.join("\n"));
+    assert!(glyphs(std::f32::consts::FRAC_PI_2) < 10, "{}", text(1.57).join("\n"));
+    assert_ne!(text(0.0), text(0.6));
+    // Both faces of the band show somewhere in a turn.
+    let all: Vec<Cell> = (0..12).flat_map(|i| frame(i as f32 * 0.5).into_iter().flatten()).collect();
+    assert!(all.iter().any(|c| matches!(c, Cell::Ring { inner: true, .. })));
+    assert!(all.iter().any(|c| matches!(c, Cell::Ring { inner: false, .. })));
+}
+
+#[test]
 fn two_folders_of_one_kind_are_one_row() {
     let mut sc = scan();
     let mut a = src(Kind::Halo1Ce, 96 << 20);
@@ -100,11 +125,8 @@ fn one_map_is_singular() {
 #[test]
 fn the_picker_shows_art_rows_and_status() {
     let s = draw(&state(), 90, 40);
-    assert!(s.lines().next().unwrap().contains('▀'), "arc:\n{s}");
-    assert!(
-        s.contains("█   █") && s.contains("█████"),
-        "block letters:\n{s}"
-    );
+    assert!(s.contains("█▀▀") && s.contains("█████"), "the 2r:\n{s}");
+    assert!(s.lines().take(13).any(|l| l.contains('@')), "the lit ring:\n{s}");
     for want in [
         "HALO: COMBAT EVOLVED",
         "HALO 3",

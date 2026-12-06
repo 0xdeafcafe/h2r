@@ -335,12 +335,24 @@ impl<S: Source> Run<'_, S> {
             // has no fourth stream.
             let (lu, lv) = geometry::lightmap_uv(self, section, tri, u, v)?.unwrap_or((0.0, 0.0));
             let result = texture::lightmap(self, page, palette, lu, lv, &mut light)?;
+            let page_light = light.map(f32::from_bits);
             // The render's sample under the Lightmaps row's Rebaked: our
             // bundle's light at the same texel, the page's result kept
             // ([`super::bundle`]).
-            if let Some(c) = super::bundle::light(page, lu, lv) {
+            let bundle_light = super::bundle::light(page, lu, lv);
+            if let Some(c) = bundle_light {
                 light = c.map(f32::to_bits);
             }
+            super::object::trace::ray(|r| {
+                r.page = Some(super::object::trace::PageRead {
+                    page,
+                    palette,
+                    uv: [lu, lv],
+                    result,
+                    page_light,
+                    bundle_light,
+                })
+            });
             result
         } else {
             // 0x000d1ff3.

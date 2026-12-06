@@ -1,0 +1,147 @@
+//! The Game window's frame: the game's picture popped out of the dock with
+//! a slim bar over it (Snap back, the camera, Pause, Take control)
+//! (docs/apps/studio/game-view.md, "Pop out").
+//!
+//! `h2-editor` draws it in the Game window's own Dear ImGui context
+//! (`main.rs`, `GameWin`), right after the main window's frame, so it uses
+//! plain widgets only: the theme's helpers push the main context's fonts.
+//! The picture is the one subscription the dock reads (`Bridge.picture`),
+//! uploaded to this window's own texture; the input goes to the same
+//! capture (`play::input`) through the panel's own code
+//! (`game_view::play_input`), and only while this window has the focus
+//! (`GameWindow::feeds`).
+
+use std::time::Instant;
+
+use dear_imgui_rs::{Condition, Ui, WindowFlags};
+
+use super::Studio;
+use super::game_view::{self, GameViewUi};
+use crate::app::App;
+use crate::app::game_window::{Placement, Surface};
+use crate::play::camera::Mode;
+use crate::play::pair::Request;
+use crate::play::picture::State;
+use crate::viewport::Gpu;
+
+/// The Game window's UI state: its own texture of the picture.
+#[derive(Default)]
+pub struct GameWindowUi {
+    picture: GameViewUi,
+}
+
+impl GameWindowUi {
+    /// One frame of the Game window, filling it.
+    pub fn frame(&mut self, ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>) {
+        let size = ui.io().display_size();
+        let flags = WindowFlags::NO_DECORATION
+            | WindowFlags::NO_MOVE
+            | WindowFlags::NO_SAVED_SETTINGS
+            | WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS
+            | WindowFlags::NO_SCROLL_WITH_MOUSE;
+        ui.window("##game-window")
+            .flags(flags)
+            .position([0.0, 0.0], Condition::Always)
+            .size(size, Condition::Always)
+            .build(|| {
+                bar(ui, app, studio);
+                self.show(ui, app, gpu);
+            });
+        // F5 plays and Shift+F5 stops from here too, unless the game holds
+        // the keys.
+        if !app.pairing.input.captured() {
+            studio.play.shortcuts(ui);
+        }
+    }
+
+    fn show(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
+        let now = Instant::now();
+        let Some(picture) = app.pairing.picture.as_mut() else {
+            ui.text_disabled("Start a game to see its picture (F5).");
+            return;
+        };
+        picture.poll(now);
+        let stats = picture.stats(now);
+        match &stats.state {
+            State::Failed(why) => {
+                ui.text_wrapped(format!("The game's picture did not open: {why}"));
+                return;
+            }
+            State::Connecting => {
+                ui.text_disabled("Opening the game's picture...");
+                return;
+            }
+            _ => {}
+        }
+        let texture = self.picture.upload(picture, gpu);
+        let frame = picture.frame().map(|f| (f.width, f.height));
+        let line = game_view::line(&stats);
+        let (Some(texture), Some((w, h))) = (texture, frame) else {
+            ui.text_disabled("Waiting for the game's first frame...");
+            return;
+        };
+        // The picture's aspect, as large as fits above the status line,
+        // centred.
+        let avail = ui.content_region_avail();
+        let aspect = w as f32 / h.max(1) as f32;
+        let info = ui.text_line_height_with_spacing();
+        let wide = avail[0].min((avail[1] - info) * aspect).max(1.0);
+        let size = [wide, wide / aspect];
+        let mut origin = ui.cursor_screen_pos();
+        origin[0] += (avail[0] - wide).max(0.0) * 0.5;
+        ui.set_cursor_screen_pos(origin);
+        ui.image(texture, size);
+        let hovered = ui.is_item_hovered();
+        if app.game_window.feeds(Surface::Window) {
+            game_view::play_input(ui, app, hovered, origin, size);
+        } else if app.pairing.input.captured() {
+            // The window lost the focus: nobody holds the keys.
+            app.pairing.input.request_release();
+        }
+        ui.text_disabled(line);
+    }
+}
+
+/// Snap back, the camera, Pause and Take control: the Game panel's own
+/// controls for the session, in plain widgets.
+fn bar(ui: &Ui, app: &mut App, studio: &mut Studio) {
+    if ui.button("Snap back") {
+        let _ = app.game_window.request(Placement::Docked);
+    }
+    ui.set_item_tooltip("Back into Studio's level view; closing this window does the same");
+    let view = studio.play.play.displayed_link(app);
+    let captured = app.pairing.input.captured();
+    if view.own.is_some() {
+        let mode = app.pairing.view.mode();
+        {
+            let _off = ui.begin_disabled_with_cond(captured);
+            for choice in Mode::ALL {
+                ui.same_line();
+                let _picked = ui.begin_disabled_with_cond(choice == mode);
+                if ui.button(format!("{}##game-window-camera-{}", choice.label(), choice.name())) {
+                    app.pairing.view.choose(choice, None);
+                }
+            }
+        }
+        ui.same_line();
+        if captured {
+            if ui.button("Release##game-window-capture") {
+                app.pairing.input.request_release();
+            }
+            ui.set_item_tooltip("Escape also releases the keyboard, mouse and gamepad to Studio");
+        } else {
+            if ui.button("Take control##game-window-capture") {
+                app.pairing.input.request_capture();
+            }
+            ui.set_item_tooltip("Play in this window: the keyboard, mouse and gamepad go to the game");
+        }
+    }
+    if view.paired {
+        ui.same_line();
+        let paused = view.paused;
+        let _off = ui.begin_disabled_with_cond(!view.controls.can_toggle_pause(paused));
+        if ui.button(if paused { "Resume##game-window-pause" } else { "Pause##game-window-pause" }) {
+            studio.play.play.request(if paused { Request::Resume } else { Request::Pause });
+        }
+    }
+}

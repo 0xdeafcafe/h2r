@@ -1056,6 +1056,68 @@ fn play_bounds_trim_a_far_backdrop() {
     assert_eq!((b.min, b.max), ([0.0; 3], [35.0, 35.0, 4.0]));
 }
 
+/// Opening a level frames a tighter play space than **Frame all**: the
+/// structure's vertices trimmed of a far sky triangle, which `play_bounds`
+/// keeps.
+#[test]
+fn opening_bounds_trim_far_sky_geometry() {
+    let tri = |x: f32, y: f32, z: f32| geometry::Tri {
+        p: [[x, y, z], [x + 5.0, y, z], [x, y + 5.0, z + 3.0]],
+        n: [0.0, 0.0, 1.0],
+    };
+    // 120 triangles over 0..100 by 0..50, up to 20 high: 360 vertices, so
+    // the 1 % trim drops the sky triangle's 3 at each end of each axis.
+    let mut world: Vec<geometry::Tri> = (0..120)
+        .map(|i| tri((i % 12) as f32 * 8.6, (i / 12) as f32 * 4.5, (i % 7) as f32 * 2.4))
+        .collect();
+    world.push(tri(-2000.0, 3000.0, 800.0));
+    let open = crate::session::opening_bounds(&world, &[]);
+    assert!(open.min[0] >= 0.0 && open.max[0] <= 105.0, "{:?}", (open.min, open.max));
+    assert!(open.min[1] >= 0.0 && open.max[1] <= 55.0, "{:?}", (open.min, open.max));
+    assert!(open.max[2] <= 20.0, "{:?}", (open.min, open.max));
+    let all = crate::session::play_bounds(&world, &[]);
+    assert_eq!((all.min[0], all.max[2]), (-2000.0, 803.0), "Frame all keeps it");
+}
+
+/// The view a level opens on: low (30 degrees down) and three-quarter
+/// (looking along the shorter side, turned 15 degrees), the longer side
+/// across the picture, filling it: the side corners reach 1.25 of the
+/// half-width or the height 0.95 of the half-height, and the camera stands
+/// nearer than **Frame all**'s yaw 45, 35 degrees down at 0.92.
+#[test]
+fn the_opening_view_fills_the_picture_low_and_three_quarter() {
+    let mut b = geometry::Bounds::EMPTY;
+    b.add([0.0, 0.0, 0.0]);
+    b.add([200.0, 100.0, 20.0]);
+    let aspect = 16.0 / 9.0;
+    let c = Camera::frame_play(&b, aspect);
+    let deg = |r: f32| r.to_degrees();
+    assert!((deg(c.yaw) - 105.0).abs() < 1e-3, "x is longer: across the picture, {}", deg(c.yaw));
+    assert!((deg(c.pitch) - 30.0).abs() < 1e-3, "{}", deg(c.pitch));
+    assert_eq!(c.target, b.center());
+    let (mut u_max, mut v_max) = (0.0f32, 0.0f32);
+    for k in 0..8 {
+        let p: geometry::Vec3 =
+            std::array::from_fn(|a| if k >> a & 1 == 1 { b.max[a] } else { b.min[a] });
+        let [u, v] = c.project(p, aspect).expect("every corner in front");
+        u_max = u_max.max((2.0 * u - 1.0).abs());
+        v_max = v_max.max((2.0 * v - 1.0).abs());
+    }
+    let fill = geometry::PLAY_FILL;
+    assert!(u_max <= fill[0] + 1e-3 && v_max <= fill[1] + 1e-3, "{u_max} {v_max}");
+    assert!(
+        (u_max - fill[0]).abs() < 1e-2 || (v_max - fill[1]).abs() < 1e-2,
+        "one side fills: {u_max} {v_max}"
+    );
+    let all = Camera::fit_view(&b, aspect, std::f32::consts::FRAC_PI_4, 35f32.to_radians(), [0.92; 2]);
+    assert!(c.distance < all.distance * 0.85, "{} vs Frame all's {}", c.distance, all.distance);
+    // A level longer along y turns the other way.
+    let mut tall = geometry::Bounds::EMPTY;
+    tall.add([0.0, 0.0, 0.0]);
+    tall.add([100.0, 200.0, 20.0]);
+    assert!((deg(Camera::frame_play(&tall, aspect).yaw) - 15.0).abs() < 1e-3);
+}
+
 /// Lockout regression: a few of its placements sit far outside the level.
 /// Its structure is the level, so framing is the structure's bounds, not
 /// the placements' (outliers included or trimmed).

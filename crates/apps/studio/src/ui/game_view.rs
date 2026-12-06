@@ -181,7 +181,7 @@ impl GameViewUi {
         Some(t.id.texture_id())
     }
 
-    fn upload(&mut self, picture: &Picture, gpu: &mut Gpu<'_>) -> Option<dear_imgui_rs::TextureId> {
+    pub(super) fn upload(&mut self, picture: &Picture, gpu: &mut Gpu<'_>) -> Option<dear_imgui_rs::TextureId> {
         let frame = picture.frame()?;
         let size = (frame.width, frame.height);
         if size.0 == 0 || size.1 == 0 {
@@ -387,7 +387,7 @@ fn sample(ui: &Ui) -> Frame {
 /// window's focus) releases; released, a click on a Player picture (which
 /// has no pose to edit from) captures. Returns true when the input is held,
 /// so the picture is not also edited.
-fn play_input(ui: &Ui, app: &mut App, hovered: bool, origin: [f32; 2], size: [f32; 2]) -> bool {
+pub(super) fn play_input(ui: &Ui, app: &mut App, hovered: bool, origin: [f32; 2], size: [f32; 2]) -> bool {
     // The Inspect tool: a click picks what is under it, in any camera.
     if app.pairing.inspect.on && !app.pairing.input.captured() {
         if hovered && ui.is_mouse_clicked(MouseButton::Left) {

@@ -66,6 +66,7 @@ pub mod frame_sink;
 pub mod vr_cull_snapshot;
 pub mod vr_headset;
 pub mod debug_readout;
+pub mod settings_line;
 pub mod dsound_glue;
 pub mod editor_glue;
 // The Game Setup row and page, below the Firefight runtime (docs/formats/firefight/firefight.md).

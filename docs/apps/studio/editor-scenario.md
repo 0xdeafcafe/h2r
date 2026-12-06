@@ -398,8 +398,11 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   the start). The textured scene (a map the native loader does not
   read) draws it over the level and its objects, not the sky: none
   before its start, rising evenly to its density at its opaque distance
-  (`scene::fog_amount`, the viewport's own ramp). A map whose sky has
-  neither keeps the editor's sun and no fog.
+  (`scene::fog_amount`, the viewport's own ramp). The fog colour is also
+  the backdrop around the level: at and below the horizon behind a map
+  with no sky model, below the horizon behind one (`render::backdrop`),
+  while the Fog layer shows. A map whose sky has neither keeps the
+  editor's sun, no fog and the editor's dark backdrop.
 - **The native world's fog.** The sky's first `fog_a` and `fog_b`
   elements, as the tag stores them (`Atmosphere::sky_fog`), make the
   view's fog block as the game makes it for one sky covering the view
@@ -526,6 +529,9 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   click. Collision shows the level structure for context, the kill
   volumes and the collision layers. Navigation shows the structure, the
   invisible walls (Collision only) and the three navigation layers. The
+  default shows every layer but the collision, navigation and playtest
+  ones: the sky, the fog, the lightmapped structure and the objects, with
+  the placements over them (`layers::Layers::default`). The
   viewport and `view.snapshot` share these settings.
 - **Lighting.** The level is drawn by the native renderer
   (`scenario_edit::native_view`), one world per BSP; the toolbar's
@@ -706,8 +712,9 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   with All labels.
 - **Framing.** Frame (Home) frames the placements, padded, when there are
   a few, dropping the 4 % at each end of each axis (Lockout keeps a few
-  far outside the level): distant scenery and sky geometry no longer
-  shrink the level. `tests::disc_lockout_frames_its_level_not_its_outliers`
+  far outside the level): distant scenery and sky geometry do not
+  shrink the level. Opening a level frames tighter still
+  ([frame.md](frame.md#opening-a-level)). `tests::disc_lockout_frames_its_level_not_its_outliers`
   (ignored) holds it.
 
 Ascension used to draw only "its ground plane and rocks": its BSP has a

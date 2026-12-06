@@ -57,9 +57,9 @@ impl App {
             .position(|l| matches!(&l.address, Address::Tag { key, .. } if key.group.0 == *b"scnr"))
     }
 
-    /// Frame the level for the picture: the structure's bounds (else the
-    /// placements') fill 80 % of it, looking from yaw 45 degrees, pitch 35
-    /// degrees down. Framing only; the renderer is untouched.
+    /// Frame the level for the picture as it opens: the tighter play space
+    /// (`Session::opening_bounds`) filling it from low and three-quarter
+    /// (`Camera::frame_play`). Framing only; the renderer is untouched.
     fn fit_level_camera(&mut self) {
         let has_world = !self.session.world().0.is_empty();
         let has_markers = !self.session.markers().is_empty();
@@ -79,12 +79,13 @@ impl App {
             }
         }
         self.frame.level_framed = true;
-        self.frame_level_camera();
+        self.session.frame_play(aspect);
+        self.frame.level_fit = Some((*self.session.camera(), aspect, has_world));
     }
 
-    /// Put the camera over the level now (`Frame all`), fitted to the
-    /// picture, and remember it so a later fit knows the user has not
-    /// moved it.
+    /// Put the camera over the level now (`Frame all`): the play space
+    /// from yaw 45 degrees and 35 degrees down, fitted to the picture, and
+    /// remember it so a later fit knows the user has not moved it.
     pub fn frame_level_camera(&mut self) {
         let aspect = self.frame.picture_aspect.unwrap_or(1.4).clamp(0.4, 4.0);
         let world = self.session.world().0;
@@ -99,12 +100,12 @@ impl App {
     }
 
     /// A level newly open: the chain starts at its scenario and the World
-    /// frames the whole map from above at an angle.
+    /// frames its play space from low and three-quarter.
     fn open_level(&mut self) {
         let level = self.loaded_map().map(str::to_owned);
-        // The World frames the whole level the moment it is open, whether
-        // or not its scenario is known yet (`Session::frame_all`: the
-        // structure's bounds, else the placements').
+        // The World frames the level the moment it is open, whether or not
+        // its scenario is known yet (`Session::frame_play`: the trimmed
+        // structure's bounds or the placements' box, else the placements').
         if level != self.frame.level_seen {
             self.frame.peek = None;
             self.frame.level_seen = level.clone();

@@ -54,3 +54,41 @@ pub(super) fn draw(ui: &Ui, play: &Play, [x, y, w, h]: [f32; 4]) {
         top = bottom + 4.0;
     }
 }
+
+/// The small pill at the canvas's bottom left while a game for this level
+/// is on its way in: a spinner and `text`, over Studio's own frame
+/// (docs/apps/studio/game-view.md, "No loading screens").
+pub(super) fn loading(ui: &Ui, [x, y, w, h]: [f32; 4], text: &str) {
+    const SPOKES: usize = 8;
+    let margin = 8.0;
+    let pad = 6.0;
+    let [tw, th] = ui.calc_text_size(text);
+    let size = th;
+    let width = size + pad + tw + 2.0 * pad;
+    let height = th + 2.0 * pad;
+    if width + 2.0 * margin > w || height + 2.0 * margin > h {
+        return;
+    }
+    let list = ui.get_window_draw_list();
+    let _clip = list.push_clip_rect([x, y], [x + w, y + h], true);
+    let left = x + margin;
+    let bottom = y + h - margin;
+    let top = bottom - height;
+    list.add_rect([left, top], [left + width, bottom], theme::BAR_BG)
+        .filled(true)
+        .rounding(3.0)
+        .build();
+    // Eight steps a second, as the panels' own spinner turns.
+    let turn = (ui.time() * 8.0) as usize;
+    let centre = [left + pad + size * 0.5, top + pad + size * 0.5];
+    for i in 0..SPOKES {
+        let angle = i as f32 / SPOKES as f32 * std::f32::consts::TAU;
+        let age = (turn + SPOKES - i) % SPOKES;
+        let alpha = 1.0 - age as f32 / SPOKES as f32;
+        let at = [centre[0] + angle.cos() * size * 0.36, centre[1] + angle.sin() * size * 0.36];
+        list.add_circle(at, size * 0.08, theme::faded(theme::ACCENT, alpha))
+            .filled(true)
+            .build();
+    }
+    list.add_text([left + pad + size + pad, top + pad], theme::TEXT, text);
+}

@@ -260,6 +260,8 @@ with the workspace, in `ci.yml`.
 
 - [rules-engine.md](rules-engine.md): the language, the tooling
   and `rules::ide`.
+- [rules-editor.md](../../apps/studio/rules-editor.md): the design for
+  Monaco in Studio over `h2 rules lsp`.
 - [rules-language-types.md, "Diagnostics and the editor"](rules-language-types.md#diagnostics-and-the-editor):
   the diagnostic codes and their fixes.
 - [editor-guide.md, "Game type scripts"](../../apps/studio/guide/editor-guide.md#game-type-scripts):

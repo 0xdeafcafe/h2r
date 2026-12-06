@@ -120,9 +120,13 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(app.scenario_link(), Some(0));
     assert!(rect(&h, "bench-scenario").is_some(), "the scenario's own lens");
     assert!(rect(&h, "viewport").is_some(), "Here is the map");
-    // Opened, the World is framed on the level (`Session::frame_all`: the
-    // angled view from above), not left on the default camera.
-    assert_eq!(app.session.camera().pitch, 0.85, "opening a level frames all of it");
+    // Opened, the World is framed on the level (`Session::frame_play`: low
+    // and three-quarter), not left on the default camera.
+    assert_eq!(
+        app.session.camera().pitch,
+        scenario_edit::geometry::PLAY_PITCH,
+        "opening a level frames it"
+    );
     // ... and fits it: the corners of the placements' bounds cover most of
     // the picture's width or height, not a few specks in the middle. (The
     // example's placements lie along one diagonal, which the framing's view

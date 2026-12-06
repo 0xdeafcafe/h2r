@@ -98,6 +98,25 @@ fn body(m: &dyn GuestMemory, object: u32) -> Result<u32, Error> {
     super::body(m, object)
 }
 
+/// Forgets the sample of record `record` (its handle) when it was taken
+/// before frame `epoch`: the record reads as never sampled (`+2` clear,
+/// `+8` -1), so the next [`refresh`] samples it as retail's first sample
+/// and copies that whole. Not retail: the render's pass calls it when the
+/// light its samples read changes (`crate::sim_lightmap::bundle::Epoch`),
+/// since a still object never samples again. True when it forgot one.
+pub fn forget_before<M: Memory>(g: &mut M, record: u32, epoch: u32) -> Result<bool, Error> {
+    let mut m = Guest(g);
+    let data = m.u32(m.u32(CACHE)?.wrapping_add(0x44))?;
+    let rec = data.wrapping_add((record & 0xffff) << RECORD_SHIFT);
+    let last = m.u32(rec.wrapping_add(8))?;
+    if last == NONE || m.u8(rec.wrapping_add(2))? == 0 || last.wrapping_sub(epoch) as i32 >= 0 {
+        return Ok(false);
+    }
+    m.set_u8(rec.wrapping_add(2), 0)?;
+    m.set_u32(rec.wrapping_add(8), NONE)?;
+    Ok(true)
+}
+
 /// `0x0003dfe0` entered at `entry` (its return address there), with the
 /// record handle and the object pushed and `pixels` (f32 bits) in XMM0,
 /// under `r`'s float state. The centre sample's frame sits below `entry`

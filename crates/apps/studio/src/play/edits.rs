@@ -1083,6 +1083,9 @@ impl Play {
             .open()
             .map_err(|e| e.to_string())?;
         self.objects.cancel_unsent();
+        // The reload's load is not shown: the World keeps Studio's frame
+        // until the reloaded level is up (`world_cut`).
+        self.world_cut.reset();
         self.reload_copy = Some(ReloadCopy {
             id,
             world: app.session.world_rev(),

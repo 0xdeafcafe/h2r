@@ -92,13 +92,15 @@ fn health_widget(shield: &Record, bitmap: &TagKey, shader: &TagKey) -> Result<Re
 }
 
 /// `nhdt` with the health widget added after its last widget. `Ok(false)`
-/// when it has one already; an error when it has no shield meter to take
+/// when it has one already, or draws its own body meter (input 17); an error when it has no shield meter to take
 /// the widget's gate and place from.
 pub fn add_health(nhdt: &mut Record, bitmap: &TagKey, shader: &TagKey) -> Result<bool, String> {
     let Some(Val::Block(widgets)) = nhdt.get_mut(WIDGETS) else {
         return Err("the HUD has no bitmap widgets".into());
     };
-    if widgets.iter().any(is_health) {
+    // The added strip, or a HUD's own body meter (Halo 1's converted HUD
+    // draws one on input 17 with its own bitmap and has no shield meter).
+    if widgets.iter().any(|w| is_health(w) || int(w, "input_1") == i64::from(INPUT_BODY)) {
         return Ok(false);
     }
     let shield = widgets

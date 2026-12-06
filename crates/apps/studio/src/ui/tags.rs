@@ -703,7 +703,7 @@ fn tag_fields(
     let filters = box_width("Changed only") + box_width("Show unnamed fields") + 2.0 * TOGGLE_GAP;
     let avail = ui.content_region_avail()[0];
     let lists = st.panel.expandable(id);
-    let buttons = if lists { 2.0 * crate::theme::CONTROL_H + spacing } else { 0.0 };
+    let buttons = if lists { 2.0 * crate::theme::control_h() + spacing } else { 0.0 };
     let beside = avail - filters - buttons >= 160.0;
     // The buttons first, at the right end of the row; the search then
     // starts the row where it began.

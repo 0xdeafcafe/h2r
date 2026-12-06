@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 pub mod prompt;
+pub mod ring;
 pub mod run;
 pub mod ui;
 

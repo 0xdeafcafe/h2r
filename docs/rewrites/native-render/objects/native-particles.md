@@ -248,6 +248,16 @@ no depth write, drawn where the scene's depth is greater than the sheet's
 W-buffer value. The fragment lays the three scrolled layers over one
 another by their own alpha and tints the result.
 
+The guest's plate does not draw that way: its definition (`weather_place::kind3`,
+60 words at `0x00484f68`, four `PROJECT2D` stages) takes the placement's
+near end as two constant bytes and a level from its far end, which reads
+as a fade over depth behind the sheet. The native fragment has no fade,
+so the sheet's edge is one view depth across the whole frame: everything
+beyond it changes at once while the water and the transparents, drawn
+after slot 9, do not. `render.effects` gives a plate's `depth` and
+`pass.weather` skips the plates alone, to tell such a step from the
+world's own shading.
+
 The shader reads only the vertices' pixel positions. The guest's layer
 coordinates are affine over the sheet (`-size` to `size`), so the plate
 uniform (`ribbon_draw::plate_uniform`) carries each layer's coordinates at

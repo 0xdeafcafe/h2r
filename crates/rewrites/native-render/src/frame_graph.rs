@@ -752,11 +752,6 @@ impl<'a, 'g> Walk<'a, 'g> {
         let (Some(from), Some(to)) = (self.target(from_ref), self.target(to_ref)) else {
             return;
         };
-        let size = wgpu::Extent3d {
-            width: from.size.0.min(to.size.0),
-            height: from.size.1.min(to.size.1),
-            depth_or_array_layers: 1,
-        };
         self.note_command("copy", vec![format!("{from_ref:?}")], vec![format!("{to_ref:?}")]);
         // A copy is no pass: only timestamps between commands bound it.
         let key = gfx::timing::StageKey::frame("copy");
@@ -765,7 +760,10 @@ impl<'a, 'g> Walk<'a, 'g> {
         if let Some(q) = &queries {
             self.encoder.write_timestamp(&q.set, q.pair.begin);
         }
-        self.encoder.copy_texture_to_texture(from.image_copy(), to.image_copy(), size);
+        // Texel for texel at one size; a smaller target (the refraction
+        // target `0x16`) takes the whole colour downsampled, as the guest's
+        // `0x000352e0` makes it (`Targets::copy`).
+        self.targets.copy(self.gpu.device, &mut self.encoder, &from, &to);
         if let Some(q) = &queries {
             self.encoder.write_timestamp(&q.set, q.pair.end);
         }

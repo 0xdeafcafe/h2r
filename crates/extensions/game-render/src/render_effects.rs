@@ -46,7 +46,7 @@ fn f32_at(bytes: &[u8], at: usize) -> f32 {
 }
 
 /// One item as the stage draws it; none for a particle (`render.particles`).
-fn row(view: u32, index: u32, item: &EffectItem) -> Option<RenderEffect> {
+fn row(view: u32, index: u32, item: &EffectItem, camera: &frame_scene::RenderCamera) -> Option<RenderEffect> {
     let (kind, owner, material, depth_tested, vertices, position, colour) = match item {
         EffectItem::Ribbon(r) => {
             let colour = (r.stride == RIBBON_STRIDE)
@@ -113,6 +113,8 @@ fn row(view: u32, index: u32, item: &EffectItem) -> Option<RenderEffect> {
                 size: w.size,
                 tint: w.tint,
                 window: w.window,
+                extent: w.extent,
+                depth: native_render::weather_scene::placed(w, camera.near, camera.far).map(|p| p.depth),
             }),
             _ => None,
         },
@@ -129,7 +131,7 @@ fn answer(scene: &FrameScene, p: &RenderEffectsParams, name: &dyn Fn(u32) -> Opt
             continue;
         }
         for (i, item) in view.effects.items().iter().enumerate() {
-            let Some(mut r) = row(v as u32, i as u32, item) else { continue };
+            let Some(mut r) = row(v as u32, i as u32, item, &view.camera) else { continue };
             if p.kind.as_deref().is_some_and(|k| k != r.kind) {
                 continue;
             }
@@ -205,5 +207,36 @@ mod tests {
         let one = answer(&s, &RenderEffectsParams { limit: Some(1), ..Default::default() }, &name);
         assert_eq!((one.total, one.items.len()), (2, 1));
         assert!(answer(&s, &RenderEffectsParams { view: Some(1), ..Default::default() }, &name).items.is_empty());
+    }
+
+    /// A weather plate reports its depth words and the view depth its sheet
+    /// stands at, so a check can set it against a step in the frame.
+    #[test]
+    fn a_weather_plate_reports_where_its_sheet_stands() {
+        let s = scene();
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId { frame: 10, ..Default::default() });
+        b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, s.views[0].camera).unwrap();
+        let plate = frame_scene::effect::WeatherPlate {
+            element: 2,
+            player: 0,
+            window: [0, 0, 640, 480],
+            bitmaps: [0xe600_0001, 0xe600_0002, 0xe600_0003],
+            layer_scale: [1.0; 3],
+            scroll: [[0.0; 2]; 3],
+            extent: [1.0, 4.0],
+            size: [1.0; 3],
+            tint: [1.0; 3],
+            fill: [0.0; 3],
+            scale: 1.0,
+            limit: 0.0,
+        };
+        b.push_effect(EffectItem::WeatherPlate(plate.clone())).unwrap();
+        b.push_effect(EffectItem::WeatherPlate(frame_scene::effect::WeatherPlate { extent: [4.0, 1.0], ..plate })).unwrap();
+        let s = b.seal(Stamp::default()).unwrap();
+        let a = answer(&s, &RenderEffectsParams::default(), &|_| None);
+        let placed = a.items[0].plate.as_ref().unwrap();
+        assert_eq!((placed.extent, placed.depth), ([1.0, 4.0], Some(1.0)));
+        assert_eq!(a.items[1].plate.as_ref().unwrap().depth, None, "a refused plate stands nowhere");
     }
 }

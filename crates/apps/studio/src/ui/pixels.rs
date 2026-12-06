@@ -304,12 +304,12 @@ fn layers(ui: &Ui, app: &mut App) {
         if ui
             .selectable_config(format!("##px-layer-{i}"))
             .selected(app.pixels.active == i)
-            .size([width, theme::CONTROL_H])
+            .size([width, theme::control_h()])
             .build()
         {
             app.pixels.active = i;
         }
-        let ty = y + ((theme::CONTROL_H - ui.text_line_height()) * 0.5).round();
+        let ty = y + ((theme::control_h() - ui.text_line_height()) * 0.5).round();
         ui.get_window_draw_list().add_text([x + 32.0, ty], theme::TEXT, label);
         ui.set_cursor_screen_pos([x + 8.0, y]);
         let mut on = *visible;
@@ -319,7 +319,7 @@ fn layers(ui: &Ui, app: &mut App) {
             }
             let _ = app.pixels_send();
         }
-        ui.set_cursor_screen_pos([x, y + theme::CONTROL_H + ui.clone_style().item_spacing()[1]]);
+        ui.set_cursor_screen_pos([x, y + theme::control_h() + ui.clone_style().item_spacing()[1]]);
     }
     if crate::ui::controls::action(ui, "Add layer", "px-add") {
         let at = app.pixels.doc.as_mut().map(|d| d.add_layer("paint"));

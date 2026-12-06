@@ -93,6 +93,7 @@ saved.
 | `pass.particles` | every particle system: the whole particle stage (`frame_graph/particles.rs`) |
 | `pass.particles.distortion` | only the `Blend::Distortion` systems of the particle stage; the others draw |
 | `pass.fog` | the fog: the screen quad or depth-ramp strip (`0x00025d50`), the layer-16 fog passes and the patchy fog's fans (`0x00025dc0`) |
+| `pass.weather` | the weather plates of the ribbon stage (`frame_graph/ribbons.rs`): the sheets drawn over what lies beyond their depth; the stage's contrails, effect quads and billboards still draw |
 
 A stage names its pass with `Stage::pass`
 (`crates/rewrites/native-render/src/stage.rs`) and the frame graph skips

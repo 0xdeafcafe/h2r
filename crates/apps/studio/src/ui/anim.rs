@@ -490,7 +490,7 @@ fn step_button(ui: &Ui, id: &str, glyph: &str, tip: &str) -> bool {
 /// The scrub bar: a 4 pt `INPUT` track, the played part `ACCENT`, a 10 pt
 /// round `TEXT` grab. Returns the frame dragged to.
 fn scrub_bar(ui: &Ui, id: &str, at: f32, last: f32, width: f32) -> Option<f32> {
-    let h = theme::CONTROL_H;
+    let h = theme::control_h();
     ui.invisible_button(id, [width.max(40.0), h]);
     // The knob is 5 pt out from its centre: the track stops 5 pt short of
     // each side so the knob stays inside the item.

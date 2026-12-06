@@ -186,3 +186,21 @@ fn a_hud_no_player_unit_names_is_left_alone() {
     assert_eq!(widgets(&out).len(), 2);
     assert_eq!(src.applied().health_huds, 0);
 }
+
+
+/// Halo 1's own HUD (converted from its `unhi`) draws its health meter on
+/// input 17 with Halo 1's meter bitmap and has no Halo 2 shield meter: it
+/// already has health, so nothing is added and nothing is refused.
+#[test]
+fn a_hud_with_its_own_body_meter_already_has_health() {
+    let (bitmap, shader) = strip();
+    let h1_meter = k(b"bitm", "halo1\\ui\\hud\\bitmaps\\combined\\hud_unit_meters_meter");
+    let def = def_of(FourCC(*b"nhdt")).unwrap();
+    let mut rec = default_record(def);
+    let mut w = default_record(def.child("bitmap_widgets").unwrap());
+    w.set("input_1", Val::Int(INPUT_BODY.into())).unwrap();
+    w.set("bitmap", as_ref(&h1_meter)).unwrap();
+    rec.set("bitmap_widgets", Val::Block(vec![w])).unwrap();
+    assert_eq!(add_health(&mut rec, &bitmap, &shader), Ok(false));
+    assert!(!remove_health(&mut rec), "Halo 1's own meter is not the added strip");
+}
