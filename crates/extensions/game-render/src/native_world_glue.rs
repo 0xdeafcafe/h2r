@@ -1263,14 +1263,28 @@ impl WorldPass {
             });
         };
         let selection = &selection;
+        // A reflection (a mirror or a probe face) that cannot draw the world
+        // shows nothing of it; the frame goes on (a gap, logged once).
+        let none = |gpu: &mut _, why: &str| {
+            configure_world(gpu, t.depth_format, self.cull, &self.stencil);
+            logging::gap!(
+                native_render::stage::StageWork::Draws(gfx::external::ExternalDraws {
+                    ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new(),
+                }),
+                "world mirror: {why}; the reflection draws no world"
+            )
+        };
         if !gpu.prepare_selection(&t.device, t.color_format, t.depth_format, selection) {
-            unimplemented!("world mirror: part or program binding unavailable");
+            return none(gpu, "part or program binding unavailable");
         }
         let view = ViewInputs { size: t.size, ..*request };
-        let accumulation = selection.texaccum.map(|_| {
-            let level = t.sampled.first().and_then(Option::as_ref).expect("world mirror: accumulation target is unbound");
-            (&t.device, &level.view)
-        });
+        let accumulation = match selection.texaccum {
+            None => None,
+            Some(_) => match t.sampled.first().and_then(Option::as_ref) {
+                Some(level) => Some((&t.device, &level.view)),
+                None => return none(gpu, "the accumulation target is unbound"),
+            },
+        };
         // The sun's block holds the view's rows, not the mirror's: the
         // reflection keeps retail's lightmaps.
         let lighting = match t.lighting {
@@ -1281,7 +1295,7 @@ impl WorldPass {
         configure_world(gpu, t.depth_format, self.cull, &self.stencil);
         match drawn {
             Ok(draws) => native_render::stage::StageWork::Draws(draws),
-            Err(why) => unimplemented!("world mirror: {why}"),
+            Err(why) => none(gpu, why),
         }
     }
 
