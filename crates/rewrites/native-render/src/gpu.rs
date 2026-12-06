@@ -1130,7 +1130,7 @@ impl GpuWorld {
         let h3 = self.programs.as_mut()?.h3_mut()?;
         let draws = h3.transparent_draws(device, &self.world, color, depth, parts)?;
         Some(crate::h3::world::Transparents {
-            frame: h3.frame_write(view),
+            frame: h3.view_write(view),
             vertices: self.program_vertices.clone(),
             indices: self.indices.clone(),
             draws,

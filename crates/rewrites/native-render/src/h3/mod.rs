@@ -7,6 +7,7 @@
 //! retail microcode; [`reference`] is the CPU copy the WGSL is checked
 //! against.
 
+pub mod exposure;
 pub mod reference;
 pub mod world;
 

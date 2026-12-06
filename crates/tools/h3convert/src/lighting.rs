@@ -16,7 +16,7 @@
 
 use std::io::{Read, Seek};
 
-use content::lightmap_bundle::{AltExposure, Basis, Bundle, Chart, Exposure, Manifest, Owner, ShLevel, ShPage, Stream, StreamData, f16_pack};
+use content::lightmap_bundle::{AltExposure, Basis, Bundle, Chart, Exposure, ExposureWeights, Feedback, Manifest, Owner, ShLevel, ShPage, Stream, StreamData, f16_pack};
 use content::{Hasher, Sha256};
 use h3map::bitmap::{Bitmap, Format, Kind, Pages, read_levels};
 use h3map::resource::MapSet;
@@ -92,6 +92,17 @@ pub fn exposure(cfxs: &Struct, globals: Option<&Struct>) -> Result<Option<Exposu
     };
     let Some(e) = from("exposure_flags")? else { return Ok(None) };
     let flags = e.flag_names("exposure_flags").unwrap_or_default();
+    // The law's rate and window come with the exposure's setting
+    // (0x8216b4b8 reads them from the tag 0x8216ae48 picked for it); the
+    // measure's blend is its own setting (`state + 0x10c`).
+    let feedback = match from("auto_exposure_blend_flags")? {
+        Some(b) => Some(Feedback {
+            rate: float(e, "exposure_rate")?,
+            window: float(e, "exposure_window")?,
+            blend: float(b, "auto_exposure_blend")?,
+        }),
+        None => None,
+    };
     Ok(Some(Exposure {
         auto: flags.contains(&"auto_exposure"),
         exposure: float(e, "exposure")?,
@@ -99,6 +110,57 @@ pub fn exposure(cfxs: &Struct, globals: Option<&Struct>) -> Result<Option<Exposu
         maximum: float(e, "exposure_maximum")?,
         auto_target: float(e, "auto_exposure_target")?,
         alt,
+        feedback,
+    }))
+}
+
+/// `rasterizer_globals`' default bitmap the luminance measure weighs the
+/// frame by (default.xex 0x82185b38 binds it through 0x82185ff0): entry 7
+/// of the block at `rasg + 0x0` (0x14 bytes each, the bitmap's datum at
+/// `+0x10`), entry 0 when the block has 7 or fewer.
+pub const EXPOSURE_WEIGHT_ENTRY: usize = 7;
+
+/// The weight map of the luminance measure ([`ExposureWeights`]): the
+/// globals tag's `rasterizer_globals` (`matg + 0x4ec`, its datum at
+/// `+0x4f8`), its default bitmap [`EXPOSURE_WEIGHT_ENTRY`], level 0 as
+/// `y8` bytes. `None` when the map has no globals tag, it names no
+/// `rasg`, or the entry names no bitmap.
+pub fn exposure_weights<R: Read + Seek>(set: &mut MapSet<R>) -> Result<Option<ExposureWeights>> {
+    let be = |b: &[u8], at: usize| u32::from_be_bytes(b[at..at + 4].try_into().expect("4 bytes"));
+    let Ok(matg) = set.main.singleton(FourCc::new("matg").unwrap()) else { return Ok(None) };
+    let bytes = set.main.read_tag(matg)?;
+    let Some(r) = bytes.get(0x4ec..0x4fc) else { return Ok(None) };
+    let rasg = TagId(be(r, 0xc));
+    if &r[0..4] != b"rasg" || rasg.is_none() {
+        return Ok(None);
+    }
+    let globals = set.main.read_tag(rasg)?;
+    let Some(head) = globals.get(0..8) else { return Ok(None) };
+    let (count, addr) = (be(head, 0) as usize, be(head, 4));
+    if count == 0 {
+        return Ok(None);
+    }
+    let entry = if count > EXPOSURE_WEIGHT_ENTRY { EXPOSURE_WEIGHT_ENTRY } else { 0 };
+    let e = set.main.read_tag_addr(addr + 0x14 * entry as u32, 0x14)?;
+    let id = TagId(be(&e, 0x10));
+    if id.is_none() {
+        return Ok(None);
+    }
+    let bm = Bitmap::read(&set.main.read_typed(id)?)?;
+    let zone = set.main.zone()?;
+    let play = set.main.play()?;
+    let mut pages = Pages::default();
+    let levels = read_levels(set, &play, &zone, &mut pages, &bm, id, 0)?;
+    let base = levels
+        .iter()
+        .find(|l| l.level == 0)
+        .ok_or_else(|| invalid("the exposure weight map has no level 0"))?;
+    let rgba = base.to_rgba8()?;
+    Ok(Some(ExposureWeights {
+        width: base.width,
+        height: base.height,
+        // `y8` replicates its byte to every channel; the shader reads green.
+        texels: rgba.chunks_exact(4).map(|p| p[1]).collect(),
     }))
 }
 
@@ -410,9 +472,16 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, map: &str) -> Re
     };
     if let Some(e) = &exposure {
         let alt = e.alt.map_or([f32::NAN; 2], |a| [a.stops, a.blend]);
-        for v in [f32::from(u8::from(e.auto)), e.exposure, e.minimum, e.maximum, e.auto_target, alt[0], alt[1]] {
+        let law = e.feedback.map_or([f32::NAN; 3], |f| [f.rate, f.window, f.blend]);
+        for v in [f32::from(u8::from(e.auto)), e.exposure, e.minimum, e.maximum, e.auto_target, alt[0], alt[1], law[0], law[1], law[2]] {
             hash.update(&v.to_le_bytes());
         }
+    }
+    let exposure_weights = if exposure.is_some() { exposure_weights(set)? } else { None };
+    if let Some(w) = &exposure_weights {
+        hash.update(&w.width.to_le_bytes());
+        hash.update(&w.height.to_le_bytes());
+        hash.update(&w.texels);
     }
 
     let structure_checksum = int(lit, "checksum_from_structure_bsp")? as u32;
@@ -431,6 +500,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, map: &str) -> Re
     manifest.basis = Basis::Halo3;
     manifest.charts = charts;
     manifest.exposure = exposure;
+    manifest.exposure_weights = exposure_weights;
     Ok(Lighting {
         bundle: Bundle {
             manifest,

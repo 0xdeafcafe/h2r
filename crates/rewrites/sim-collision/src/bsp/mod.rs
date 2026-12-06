@@ -31,6 +31,8 @@ pub mod point;
 mod ring;
 pub mod segment;
 mod store;
+#[cfg(test)]
+mod wide_leaf_tests;
 pub use crate::store::Column;
 
 /// A child word with this bit set is a leaf (`0xffff_ffff`: none, solid).
@@ -90,9 +92,28 @@ const _: () = assert!(std::mem::size_of::<Node>() == 32);
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, bytemuck::Zeroable, bytemuck::Pod)]
 #[repr(C)]
 pub struct Leaf {
+    /// The stored byte: bit 0 is the flag ([`Leaf::flag`]), bits 1 to 7
+    /// the first reference's bits 16 to 22 ([`Leaf::first`]).
     pub flags: u8,
     pub ref_count: u8,
-    pub first_ref: u16,
+    /// The first reference's low 16 bits.
+    pub first_low: u16,
+}
+
+impl Leaf {
+    /// Flag bit 0, the one the engine tests (a leaf whose references reach
+    /// a two-sided surface).
+    pub fn flag(self) -> u8 {
+        self.flags & 1
+    }
+
+    /// The first 2D reference: 16 bits at `+2` and 7 in the flags byte
+    /// (zero on retail; a converted BSP past 65,535 references uses them,
+    /// docs/formats/tags/collision.md). `tags::collision::leaf_first` is
+    /// the same rule.
+    pub fn first(self) -> u32 {
+        u32::from(self.first_low) | u32::from(self.flags >> 1) << 16
+    }
 }
 
 /// A 2D reference: the plane it lies on (bit 15 flips it), the root of its
@@ -499,7 +520,7 @@ impl Bsp {
             .map(|b| Leaf {
                 flags: b[0],
                 ref_count: b[1],
-                first_ref: half(b, 2),
+                first_low: half(b, 2),
             })
             .collect();
 

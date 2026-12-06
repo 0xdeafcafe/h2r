@@ -18,9 +18,9 @@ group coll 0x34 align 4
           0x0 f32[3] normal -- E n.p - d = 0 (collision.rs Plane)
           0xc f32 distance -- E plane d
         0x14 block leaves 0x4 align 16 -- E 0x001ddea0
-          0x0 u8 flags -- E 0x001ddea0: bit 0 changes the inside/outside classification (collision.rs Leaf)
+          0x0 u8 flags -- E 0x001de6d0: bit 0 changes the inside/outside classification; bits 1-7 are bits 16-22 of the first 2D reference, zero on retail (collision.rs Leaf, leaf_first)
           0x1 u8 reference_2d_count -- E 0x001ddea0: number of 2D references
-          0x2 u16 first_reference_2d -- E 0x001ddea0: first 2D reference, 0xffff when empty
+          0x2 u16 first_reference_2d -- E 0x001ddea0: first 2D reference's low 16 bits, 0xffff when empty
         0x1c block references_2d 0x4 align 4 -- E 0x001ddea0, 0x001dea00
           0x0 word plane_and_node_2d -- E low u16 plane (bit 15 flips it); high u16 2D node, or surface when bit 15 set (collision.rs Bsp2dRef)
         0x24 block nodes_2d 0x10 align 16 -- E 0x001de220

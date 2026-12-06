@@ -374,7 +374,7 @@ impl Gather<'_> {
         if h.ref_count == 0 {
             return Ok(());
         }
-        let first = usize::from(h.first_ref);
+        let first = h.first_ref as usize;
         let refs = self
             .level
             .refs
@@ -538,13 +538,13 @@ pub fn merge_with(level: &mut Bsp, piece: &Bsp, limits: &Limits) -> Result<Merge
                     flags: src.flags,
                     ref_count: src.ref_count,
                     first_ref: if src.ref_count == 0 {
-                        u16::MAX
+                        0xffff
                     } else {
-                        shift(src.first_ref, base.refs)
+                        (src.first_ref as usize + base.refs) as u32
                     },
                 }
             } else {
-                let first = usize::from(src.first_ref);
+                let first = src.first_ref as usize;
                 let own = if src.ref_count == 0 {
                     &[][..]
                 } else {
@@ -567,9 +567,9 @@ pub fn merge_with(level: &mut Bsp, piece: &Bsp, limits: &Limits) -> Result<Merge
                         .any(|s| out.surfaces.get(s).is_some_and(|s| s.flags & TWO_SIDED != 0))
                 });
                 Leaf {
-                    flags: (src.flags & !1) | u8::from(two_sided),
+                    flags: u8::from(two_sided),
                     ref_count: count as u8,
-                    first_ref: at as u16,
+                    first_ref: at as u32,
                 }
             };
             out.leaves.push(leaf);

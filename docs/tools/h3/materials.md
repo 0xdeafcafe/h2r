@@ -81,7 +81,7 @@ n             = bump ? T/B/N * (bump.xy * 2 - 1, z rebuilt) : interpolated norma
 E             = xps_lightmap_halo3(sh0..sh3 at the lightmap uv, n)     the bundle's evaluator
 x             = albedo * E / pi * diffuse_coefficient * exposure
 out           = sqrt(tone(clamp(x, 0, 1)))                              h3::reference::to_screen ("To the screen")
-exposure      = 0.66943 * 2^clamp(stops)                                h3::world::exposure ("Exposure")
+exposure      = 0.66943 * 2^stops, stops the feedback's each frame       h3::exposure ("Exposure")
 ```
 
 The albedo arm is the retail albedo entry point's (its disassembly, `disc_the_common_rmsh_static_pixel_shaders_disassemble`):
@@ -120,7 +120,7 @@ glow  = tfetch(self_illum_map, uv * self_illum_map_xform)                       
 out   = sqrt(tone(clamp((diffuse + glow) * exposure, 0, 1)))
 ```
 
-The standard family draws one layer, so the glow's two maps take layer 1's base and detail slots of the batch (`h3::world::batch_uniform`); CPU reference `h3::reference::self_illumination`. `g_alt_exposure.x` is the camera's ("Exposure"), in the batch at `illum.w`.
+The standard family draws one layer, so the glow's two maps take layer 1's base and detail slots of the batch (`h3::world::batch_uniform`); CPU reference `h3::reference::self_illumination`. `g_alt_exposure.x` is the camera's ("Exposure"), in the view group's camera block (`h3_camera.y`).
 
 ### Albedo options and alpha test
 
@@ -137,24 +137,50 @@ Each option's albedo entry point (sets 113 `constant_color`, 125 `two_detail`, 1
 
 ### Exposure
 
-`g_exposure` is pixel constant c0, written each frame by default.xex 0x8216edb0 from the view's exposure; `g_alt_exposure` is c12 ([notes/2026-12-06-exposure-evidence.md](notes/2026-12-06-exposure-evidence.md)).
+`g_exposure` is pixel constant c0, written each frame by default.xex 0x8216edb0 from the view's exposure; `g_alt_exposure` is c12 ([notes/2026-12-06-exposure-evidence.md](notes/2026-12-06-exposure-evidence.md)). The stops move each frame toward a target taken from the frame's measured luminance ([notes/2026-12-06-auto-exposure-evidence.md](notes/2026-12-06-auto-exposure-evidence.md)).
 
 ```text
 cfxs  = scnr.camera_effects (exposure_flags bit 0: pass on to the next tag, the globals')   0x8216ae48
-stops = auto_exposure ? the feedback's target : exposure                                   0x8216b4b8
-stops = clamp(stops, exposure_minimum, exposure_maximum)                                   0x8216b4b8
+target = auto_exposure ? previous + auto_exposure_target - measure : exposure              0x8216b4b8
+target = clamp(target, exposure_minimum, exposure_maximum)                                  0x8216b4b8
+r      = min(exposure_rate, 0.05 * |stops - target|)                                         0x8216b4b8
+stops  = (1 - r) * stops + r * target, once a frame                                         0x8216b4b8
 g_exposure   = (0.66943 * 2^stops, 2^hdr, 1 / 2^mips, 1 / 2^mips)                           0x8216bce0, 0x8216edb0
 alt   = cfxs.alt_exposure + (stops - cfxs.alt_exposure) * cfxs.alt_exposure_blend          0x8216ae48 (state.0x15c)
 g_alt_exposure = (x, g_exposure.x * x, 0, 0), x = 2^(alt - stops)                         0x8244ccb8
 ```
 
-Each `cfxs` setting has its own flags: bit 0 passes it to the next tag of the chain, and the chain's last tag, the one the globals tag names (`matg + 0x4fc`), is taken whatever its flags. Guardian's alt exposure settings pass on to `globals\default`'s, 0 and 0.3, so self-illumination draws at `0.66943 * 2^(0.3 stops)`: 0.30 times the lit colour's exposure at 2.5 stops ([notes/2026-12-06-composite-evidence.md](notes/2026-12-06-composite-evidence.md), "g_alt_exposure").
+`previous` is the stops at the start of the last frame's step. The stops move up only when they are below every target of the last `exposure_window` seconds (times 30 frames, 1 to 60), and down only when above every one; Guardian's window is one frame. Each `cfxs` setting has its own flags: bit 0 passes it to the next tag of the chain, and the chain's last tag, the one the globals tag names (`matg + 0x4fc`), is taken whatever its flags. Guardian's alt exposure settings pass on to `globals\default`'s, 0 and 0.3, so self-illumination draws at `0.66943 * 2^(0.3 stops)`: 0.30 times the lit colour's exposure at 2.5 stops ([notes/2026-12-06-composite-evidence.md](notes/2026-12-06-composite-evidence.md), "g_alt_exposure").
 
-The import carries the scenario's exposure fields, and the alt exposure's from the scenario or the globals' `cfxs`, in the lightmap bundle's manifest (`content::lightmap_bundle::Exposure`, `AltExposure`; `h3convert::lighting::exposure`, `globals_camera`); `h3::world::Camera::of` draws with them. A bundle without the alt settings draws self-illumination at `g_alt_exposure.x = 1` (`ALT_EXPOSURE`). Guardian's: the feedback on, 1.25 to 2.5 stops, so `g_exposure.x` is 1.59 to 3.79.
+The measure is the log2 luminance of the frame before the HUD, on an 18 by 10 grid weighted by `rasterizer_globals`' `auto_exposure_weight`:
 
-The feedback (**S**): retail measures the frame's luminance (the `aux_exposure` chain, read back as a half) and moves the stops toward `auto_exposure_target` plus last frame's stops minus that measure. The frame is not measured here: the stops that draw an albedo under the bundle's mean light at that albedo, `log2(pi / (Y * 0.66943))`, stand for the target (`h3::world::mean_light_stops`), then the retail clamp applies.
+```mermaid
+flowchart LR
+  hdr[HDR target] -- "downsample_4x4_block_bloom: alpha = dot(exposed colour, 0.299 0.587 0.114)" --> b[288 x 160]
+  b -- "downsample_4x4_gaussian x2" --> g[18 x 10]
+  g -- "exposure_downsample, weight map" --> m[one half, read back next frame]
+```
 
-On Guardian that target is about 4.2 stops, so it draws at the 2.5 maximum. With the feedback off the target is `exposure`. A bundle with no exposure draws at 1, logged (`halo3_bundle`).
+```text
+taps     32 bilinear taps of the grid Y and the weight map w, 4 by 8 around the centre
+measure  = blend * log2(1e-5 + sum(w Y) / sum(w)) + (1 - blend) * sum(w log2(Y + 1e-5)) / sum(w)
+blend    = cfxs + 0x24 (auto_exposure_blend; Guardian 0.2, the globals' 0)
+```
+
+Here (`native_render::h3::exposure`):
+
+| Part | Retail | Native |
+|---|---|---|
+| The law | 0x8216b4b8, once a frame at 30 frames a second | `Law::step`, once each 1/30 s of the frames drawn (`Driver::frame`, at most 4 a frame) |
+| Start | not traced | **S**: the settings' `exposure`, clamped (Guardian: 1.25 stops) |
+| The grid | the HDR target's exposed colour, unclamped, through a 4x4 block and two Gaussian downsamples | `exposure.wgsl`: the first game view's part of Halo 2's frame after its last stage and before the HUD (`frame_graph::h3_exposure`), each texel's exposed colour back from `h3_to_screen` (`2 sin(asin(v^2) / 3)`, clamped at the LDR target's 1, as `downsample_4x4_block_bloom_ldr` reads), each cell's mean |
+| The measure | `exposure_downsample` | `exposure::measure` on the CPU over the grid read back, the taps' edges clamped (**S**) |
+| Readback | the half the frame before wrote (8 surfaces in turn) | the newest of 3 buffers mapped once their frame's work is done |
+| Camera | `g_exposure`, `g_alt_exposure` constants | the view group's camera block (`h3_camera`, `H3World::frame_write`) |
+
+The import carries the scenario's exposure fields, the law's (`exposure_rate`, `exposure_window`, `auto_exposure_blend`: `content::lightmap_bundle::Feedback`), and the alt exposure's from the scenario or the globals' `cfxs`, in the lightmap bundle's manifest (`Exposure`, `AltExposure`; `h3convert::lighting::exposure`, `globals_camera`), with the weight map (`exposure_weights`, `h3convert::lighting::exposure_weights`). `H3World::drive` starts the law; `h3::world::Camera::of` is its first camera. A bundle without the law's settings takes `globals\default`'s (`GLOBALS_FEEDBACK`), one without the weight map weighs the grid evenly, and one without the alt settings draws self-illumination at `g_alt_exposure.x = 1` (`ALT_EXPOSURE`), each logged once. Guardian's: the feedback on, 1.25 to 2.5 stops, so `g_exposure.x` is 1.59 to 3.79. A bundle with no exposure draws at 1, logged (`halo3_bundle`).
+
+Left out: the HDR arm of the measure (light past the LDR target's 1 measures as 1), a measure for each split-screen view (the first view's drives every view), a stereo frame's measure, the scripted exposure (`r13 + 0xe0`) and the screen effects' exposure (`state.108`).
 
 ### To the screen
 
@@ -226,7 +252,7 @@ colour = diffuse * albedo.a  (+ specular and the cube map, left out)            
 colour = mode 5 ? colour * alpha : colour                                                                197
 ```
 
-`h3::reference::glass_alpha`; the eye is the view's camera, `c[7].xyz` of a game view's constants (`h3::world::eye_of`, the frame group's binding 2). The specular lobes and the dynamic cube map are left out as in the standard family, so glass draws its tinted diffuse at the Fresnel alpha.
+`h3::reference::glass_alpha`; the eye is the view's camera, `c[7].xyz` of a game view's constants (`h3::world::eye_of`, the frame group's binding 3). The specular lobes and the dynamic cube map are left out as in the standard family, so glass draws its tinted diffuse at the Fresnel alpha.
 
 ## The halogram family
 
@@ -275,7 +301,7 @@ A cluster part of a blended material is not in the opaque batches: the glue list
 
 `H3World` (`native_render::h3::world`) shares Halo 1's view block, frame uniform and world-pass hooks (`ProgramSet::family_batch`, `family_described`, `family_pipelines`, [h1-shaders.md](../../rewrites/native-render/h1-shaders.md)). A batch binds a uniform block (the maps' curves, the drawn layers, each layer's transforms, coefficient and bump flag), nine maps (three per layer: white, grey 128, flat when absent), the blend map (white when absent) and the page's four SH layers, or a 1 x 1 mean lit texel for a part with no page.
 
-One WGSL (`standard.wgsl`) draws the three families: the uniform's terrain flag turns the layer blend on, its halogram flag the halogram's arm, and its blend mode, Fresnel and edge fade slots the blended outputs. The frame group's binding 2 is the eye (`h3::world::eye_of`). One pipeline per family, blend mode and target formats.
+One WGSL (`standard.wgsl`) draws the three families: the uniform's terrain flag turns the layer blend on, its halogram flag the halogram's arm, and its blend mode, Fresnel and edge fade slots the blended outputs. The frame group's binding 2 is the camera block, binding 3 the eye (`h3::world::eye_of`); the sorted pass writes the view and eye blocks (`H3World::view_write`) and reads the camera block the world pass wrote. One pipeline per family, blend mode and target formats.
 
 The maps' sampler (`h3::world::wrap_sampler`) is in the view group, one group per Texture Filtering row: its anisotropy is the row's clamp, 1 at Retail, as Halo 2's plain world fetches are raised.
 
@@ -308,7 +334,7 @@ Rolled up in [import.md](import.md), "What's left".
 - The two interpolators the lighting pass multiplies and adds are read as fog from their use, not from the vertex shader.
 - The fetch's gamma (**S**): that it follows each image's `curve`, the gamma-2 curve as `c * c` (Xenos fetches a piecewise-linear gamma), and `unknown` read as gamma 2.
 - The terrain's `detail_bump_m_<i>`: retail adds it to the layer's bump (both as fetched); the batch has no texture slot left for three more maps (16), so it is left out.
-- Exposure (**S**): the luminance feedback's target ("Exposure"); the clamp, the scale and the settings are retail's. No scripted exposure (the TLS block at `r13 + 0xe0`, zero on a multiplayer map as far as read). The output's `sqrt` follows `ldr_gamma2` into Halo 2's frame.
+- Exposure (**S**): the luminance feedback's start and its measure of Halo 2's LDR frame ("Exposure"); the law, the clamp, the scale, the weight map and the settings are retail's. No scripted exposure (the TLS block at `r13 + 0xe0`, zero on a multiplayer map as far as read). The output's `sqrt` follows `ldr_gamma2` into Halo 2's frame.
 - `disc_guardian_renders_through_the_standard_family` writes `diagnostics.txt` beside its pictures: each native material's family, `albedo_color`, blend map and layers (coefficient, bump, transforms), each map's curve and mean texel before and after it, the bundle's mean light, the exposure, the pack's size and the coverage by triangle area per option set.
 - Culling: Halo 3's cull mode per material is not read.
 - Blend (**S**): the blended alpha is written as if `g_exposure.w` were 1; separate alpha blending (0x2e44 bit 1) is taken as off; the sort key is Halo 2's (class 2, the bounds' centre), not Halo 3's own transparent sort, which is not traced. Glass and the halogram drop the fog interpolators as the standard family does.

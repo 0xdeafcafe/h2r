@@ -35,8 +35,10 @@ pub const EXPOSURE: f32 = 1.0;
 /// default.xex 0x82000c3c (0x3f2b5ff5), applied by 0x8216bce0.
 pub const EXPOSURE_SCALE: f32 = f32::from_bits(0x3f2b_5ff5);
 
-/// The two exposures a batch draws with: `g_exposure.x` for the lit
+/// The two exposures the family draws with: `g_exposure.x` for the lit
 /// colour and `g_alt_exposure.x` for the self-illumination on top of it.
+/// The view group's camera block ([`H3World::frame_write`]), each frame
+/// the luminance feedback's ([`crate::h3::exposure::Driver`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
     pub exposure: f32,
@@ -44,9 +46,14 @@ pub struct Camera {
 }
 
 impl Camera {
-    /// The exposures a level is drawn with ([`exposure`], [`alt_exposure`]).
+    /// The exposures a level starts at ([`exposure`], [`alt_exposure`]).
     pub fn of(bundle: Option<&Bundle>) -> Self {
         Self { exposure: exposure(bundle), alt_exposure: alt_exposure(bundle) }
+    }
+
+    /// The camera block's bytes: `(g_exposure.x, g_alt_exposure.x, 0, 0)`.
+    pub fn bytes(self) -> [f32; 4] {
+        [self.exposure, self.alt_exposure, 0.0, 0.0]
     }
 
     /// `exposure`, with self-illumination at the same exposure.
@@ -75,23 +82,20 @@ pub fn clamp_stops(target: f32, e: &Exposure) -> f32 {
     }
 }
 
-/// The exposure a level is drawn with, `g_exposure.x`, from the camera
-/// exposure its bundle carries ([`Exposure`]): `0.66943 * 2^stops`,
-/// `stops` clamped to the settings' bounds (**V**). With the luminance
-/// feedback off the target is the settings' `exposure`; with it on, the
-/// target retail settles on depends on the frame's measured luminance,
-/// which is not drawn: the stops that draw an albedo under the bundle's
-/// mean light at that albedo stand for it (**S**, [`mean_light_stops`]).
-/// [`EXPOSURE`] with no bundle or no camera exposure.
+/// The exposure a level starts at, `g_exposure.x`, from the camera
+/// exposure its bundle carries ([`Exposure`]): `0.66943 * 2^stops` at the
+/// luminance feedback's first stops, the settings' `exposure` clamped to
+/// their bounds ([`crate::h3::exposure::Law::new`]); the feedback moves
+/// them each frame from there. [`EXPOSURE`] with no bundle or no camera
+/// exposure.
 pub fn exposure(bundle: Option<&Bundle>) -> f32 {
     stops(bundle).map_or(EXPOSURE, |(s, _)| exposure_of_stops(s))
 }
 
-/// The stops a level is drawn at, and its camera exposure ([`exposure`]).
+/// The stops a level starts at, and its camera exposure ([`exposure`]).
 fn stops(bundle: Option<&Bundle>) -> Option<(f32, Exposure)> {
-    let (b, e) = bundle.and_then(|b| Some((b, b.manifest.exposure?)))?;
-    let target = if e.auto { mean_light_stops(b) } else { e.exposure };
-    Some((clamp_stops(target, &e), e))
+    let e = bundle?.manifest.exposure?;
+    Some((clamp_stops(e.exposure, &e), e))
 }
 
 /// `g_alt_exposure.x` for `stops` (pixel constant c12, the
@@ -105,7 +109,7 @@ pub fn alt_exposure_of_stops(stops: f32, a: &AltExposure) -> f32 {
     (alt - stops).exp2()
 }
 
-/// The `g_alt_exposure.x` a level is drawn with, at the stops of
+/// The `g_alt_exposure.x` a level starts at, at the stops of
 /// [`exposure`]; [`crate::h3::reference::ALT_EXPOSURE`] with no camera
 /// exposure or a bundle that does not carry the alt settings.
 pub fn alt_exposure(bundle: Option<&Bundle>) -> f32 {
@@ -113,27 +117,6 @@ pub fn alt_exposure(bundle: Option<&Bundle>) -> f32 {
         Some((s, Exposure { alt: Some(a), .. })) => alt_exposure_of_stops(s, &a),
         _ => crate::h3::reference::ALT_EXPOSURE,
     }
-}
-
-/// The stops whose `g_exposure.x` draws an albedo under the bundle's
-/// mean light at that albedo: `log2(pi / (Y * 0.66943))`, `Y` the
-/// luminance of the mean lit texel's irradiance averaged over the six
-/// axis normals; white light (`Y = 1`) with no lit texel.
-pub fn mean_light_stops(b: &Bundle) -> f32 {
-    let levels: Vec<&ShLevel> = b.sh_pages.iter().filter_map(|p| p.mips.first()).collect();
-    let m = mean_texel(&levels);
-    let sample = content::lightmap_bundle::Sample::Halo3 { sh: m.map(|v| [v[0], v[1], v[2]]), dominant: [m[0][3], m[1][3], m[2][3]] };
-    let axes = [[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, -1.0]];
-    let y = axes
-        .iter()
-        .map(|&n| {
-            let e = sample.irradiance(n, &[]);
-            0.2126 * e[0] + 0.7152 * e[1] + 0.0722 * e[2]
-        })
-        .sum::<f32>()
-        / 6.0;
-    let y = if y.is_finite() && y > 1e-6 { y } else { 1.0 };
-    (std::f32::consts::PI / (y * EXPOSURE_SCALE)).log2()
 }
 
 /// One stored Halo 3 material of the level.
@@ -231,10 +214,9 @@ pub fn atlas_texels(bundle: &Bundle) -> Option<(u32, u32, ShLevel)> {
 /// `lit`: the batch's page, or for a material lit per vertex the stream
 /// atlas, is bound; `params.y` is then 1, or 2 per vertex, else 0 (the
 /// mean texel).
-pub fn batch_uniform(shader: &Halo3Shader, lit: bool, camera: Camera, curves: [[Curve; 2]; LAYERS], bumps: [bool; LAYERS]) -> [f32; BATCH_FLOATS] {
+pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYERS], bumps: [bool; LAYERS]) -> [f32; BATCH_FLOATS] {
     let mut u = [0.0f32; BATCH_FLOATS];
     u[0..4].copy_from_slice(&shader.albedo_color);
-    u[4] = camera.exposure;
     u[5] = match (lit, shader.per_vertex) {
         (false, _) => 0.0,
         (true, false) => 1.0,
@@ -264,7 +246,6 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, camera: Camera, curves: [[
         u[68] = s.intensity;
         u[69] = if s.detail { crate::h3::reference::DETAIL_MULTIPLIER } else { 1.0 };
         u[70] = 1.0;
-        u[71] = camera.alt_exposure;
     }
     if one_layer {
         u[36..40].copy_from_slice(&shader.second_transform);
@@ -314,8 +295,8 @@ pub fn eye_of(view: &ViewInputs) -> [f32; 4] {
     [c[0], c[1], c[2], 1.0]
 }
 
-/// The two bind group layouts: group 0 the view block and the maps'
-/// sampler ([`wrap_sampler`]), group 1 the batch.
+/// The two bind group layouts: group 0 the view block, the maps' sampler
+/// ([`wrap_sampler`]) and the camera block, group 1 the batch.
 pub struct Layouts {
     pub frame: wgpu::BindGroupLayout,
     pub batch: wgpu::BindGroupLayout,
@@ -347,9 +328,11 @@ impl Layouts {
             ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             count: None,
         };
+        // Binding 2: the camera block ([`Camera::bytes`]); binding 3: the
+        // eye ([`eye_of`]).
         let frame = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("h3 frame"),
-            entries: &[uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT), sampler(1), uniform(2, wgpu::ShaderStages::FRAGMENT)],
+            entries: &[uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT), sampler(1), uniform(2, wgpu::ShaderStages::FRAGMENT), uniform(3, wgpu::ShaderStages::FRAGMENT)],
         });
         let mut entries = vec![uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT)];
         entries.extend((1..15).map(texture));
@@ -530,6 +513,11 @@ pub struct H3World {
     /// Per world batch, its material when the material is a look here.
     batch_materials: Vec<Option<u16>>,
     pipelines: HashMap<Built, wgpu::RenderPipeline>,
+    /// The camera block ([`Camera::bytes`]): `start` until [`H3World::drive`]
+    /// gives the level its luminance feedback, then the feedback's.
+    camera: wgpu::Buffer,
+    start: Camera,
+    driver: Option<std::sync::Mutex<crate::h3::exposure::Driver>>,
 }
 
 impl H3World {
@@ -575,6 +563,13 @@ impl H3World {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("h3 camera"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&camera_buffer, 0, bytemuck::cast_slice(&camera.bytes()));
         let frame_groups = WRAP_CLAMPS
             .iter()
             .map(|&clamp| {
@@ -588,8 +583,9 @@ impl H3World {
                             resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &frame, offset: 0, size: wgpu::BufferSize::new(FRAME_BYTES) }),
                         },
                         wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&wrap) },
+                        wgpu::BindGroupEntry { binding: 2, resource: camera_buffer.as_entire_binding() },
                         wgpu::BindGroupEntry {
-                            binding: 2,
+                            binding: 3,
                             resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &frame, offset: EYE_OFFSET, size: wgpu::BufferSize::new(EYE_BYTES) }),
                         },
                     ],
@@ -689,7 +685,7 @@ impl H3World {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            queue.write_buffer(&uniform, 0, bytemuck::cast_slice(&batch_uniform(s, lit, camera, curves, bumps)));
+            queue.write_buffer(&uniform, 0, bytemuck::cast_slice(&batch_uniform(s, lit, curves, bumps)));
             let tv = wgpu::BindingResource::TextureView;
             let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }];
             entries.extend(views.iter().chain(&page.layers).enumerate().map(|(i, v)| wgpu::BindGroupEntry { binding: 1 + i as u32, resource: tv(v) }));
@@ -697,7 +693,27 @@ impl H3World {
             material_groups.insert(m, device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("h3 batch"), layout: &layouts.batch, entries: &entries }));
         }
         let batch_materials = world.batches.iter().map(|b| looks.contains_key(&b.material).then_some(b.material)).collect();
-        Some(Self { looks, layouts, frame, frame_groups, material_groups, batch_materials, pipelines: HashMap::new() })
+        Some(Self { looks, layouts, frame, frame_groups, material_groups, batch_materials, pipelines: HashMap::new(), camera: camera_buffer, start: camera, driver: None })
+    }
+
+    /// Drives the camera block from the level's luminance feedback, the
+    /// law of `bundle`'s camera exposure ([`crate::h3::exposure::Driver`]),
+    /// from its first stops; the frame graph measures the frames drawn
+    /// for it. Nothing without a camera exposure: the start camera holds.
+    pub fn drive(&mut self, bundle: Option<&Bundle>) {
+        self.driver = crate::h3::exposure::Driver::of(bundle).map(std::sync::Mutex::new);
+        if let Some(d) = &self.driver {
+            self.start = d.lock().unwrap_or_else(|e| e.into_inner()).camera();
+        }
+    }
+
+    /// The camera the next frame draws with: the driver's, stepped for
+    /// the time since the last, else the start camera.
+    pub fn camera(&self) -> Camera {
+        match &self.driver {
+            Some(d) => d.lock().unwrap_or_else(|e| e.into_inner()).frame(),
+            None => self.start,
+        }
     }
 
     /// Whether `material` draws as a Halo 3 look.
@@ -791,12 +807,19 @@ impl H3World {
 
     /// The view block's buffer, offset and bytes for `view` (Halo 1's
     /// layout, [`crate::h1::world::frame_bytes`]), with the eye's block
-    /// ([`eye_of`]) after it.
-    pub fn frame_write(&self, view: &ViewInputs) -> (wgpu::Buffer, u64, Vec<u8>) {
+    /// ([`eye_of`]) after it: what the sorted pass writes, the camera
+    /// block being the world pass's for the frame.
+    pub fn view_write(&self, view: &ViewInputs) -> (wgpu::Buffer, u64, Vec<u8>) {
         let mut bytes = bytemuck::cast_slice(&crate::h1::world::frame_bytes(view)).to_vec();
         bytes.resize(EYE_OFFSET as usize, 0);
         bytes.extend_from_slice(bytemuck::cast_slice(&eye_of(view)));
         (self.frame.clone(), 0, bytes)
+    }
+
+    /// The view group's writes for `view`: the view block with the eye's
+    /// ([`H3World::view_write`]) and the camera block ([`H3World::camera`]).
+    pub fn frame_write(&self, view: &ViewInputs) -> [(wgpu::Buffer, u64, Vec<u8>); 2] {
+        [self.view_write(view), (self.camera.clone(), 0, bytemuck::cast_slice(&self.camera().bytes()).to_vec())]
     }
 
     /// The draws of `parts` (in the sorted list's order) that are

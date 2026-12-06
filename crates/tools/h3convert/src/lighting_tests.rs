@@ -239,13 +239,18 @@ fn false_colour(lum: f32) -> [u8; 3] {
 }
 
 /// A `cfxs` root of invented values: `flags`, then exposure 0.5, the
-/// bounds 1 and 3, the target -4; the alt exposure's two settings with
-/// no flags, stops 0.25 and blend 0.5.
+/// rate 0.02, the bounds 1 and 3, the target -4, the window 0.1 s; the
+/// measure's blend 0.2 with no flags; the alt exposure's two settings
+/// with no flags, stops 0.25 and blend 0.5.
 fn cfxs(flags: u16) -> h3map::Tag {
     cfxs_with(flags, 0, [0.25, 0.5])
 }
 
-/// [`cfxs`] with the alt exposure's flags (both settings) and values.
+/// The feedback law [`cfxs`] carries.
+const LAW: lm::Feedback = lm::Feedback { rate: 0.02, window: 0.1, blend: 0.2 };
+
+/// [`cfxs`] with the alt exposure's flags (both settings) and values;
+/// the measure's blend passes on with the alt settings.
 fn cfxs_with(flags: u16, alt_flags: u16, alt: [f32; 2]) -> h3map::Tag {
     struct Mem(Vec<u8>);
     impl h3map::tag::TagMemory for Mem {
@@ -257,7 +262,8 @@ fn cfxs_with(flags: u16, alt_flags: u16, alt: [f32; 2]) -> h3map::Tag {
     b[0..2].copy_from_slice(&flags.to_be_bytes());
     b[0xc4..0xc6].copy_from_slice(&alt_flags.to_be_bytes());
     b[0xd4..0xd6].copy_from_slice(&alt_flags.to_be_bytes());
-    for (at, v) in [(0x4, 0.5f32), (0x10, 1.0), (0x14, 3.0), (0x18, -4.0), (0xc8, alt[0]), (0xd8, alt[1])] {
+    b[0x20..0x22].copy_from_slice(&alt_flags.to_be_bytes());
+    for (at, v) in [(0x4, 0.5f32), (0xc, LAW.rate), (0x10, 1.0), (0x14, 3.0), (0x18, -4.0), (0x1c, LAW.window), (0x24, LAW.blend), (0xc8, alt[0]), (0xd8, alt[1])] {
         b[at..at + 4].copy_from_slice(&v.to_be_bytes());
     }
     let def = h3map::def::group(FourCc::new("cfxs").unwrap()).unwrap();
@@ -270,7 +276,7 @@ fn cfxs_with(flags: u16, alt_flags: u16, alt: [f32; 2]) -> h3map::Tag {
 #[test]
 fn a_camera_effects_tag_gives_its_exposure_or_passes_on() {
     let alt = Some(lm::AltExposure { stops: 0.25, blend: 0.5 });
-    let want = Exposure { auto: false, exposure: 0.5, minimum: 1.0, maximum: 3.0, auto_target: -4.0, alt };
+    let want = Exposure { auto: false, exposure: 0.5, minimum: 1.0, maximum: 3.0, auto_target: -4.0, alt, feedback: Some(LAW) };
     assert_eq!(exposure(&cfxs(0x10).root, None).unwrap(), Some(want));
     assert_eq!(exposure(&cfxs(0x14).root, None).unwrap(), Some(Exposure { auto: true, ..want }));
     assert_eq!(exposure(&cfxs(0x15).root, None).unwrap(), None);
@@ -283,7 +289,11 @@ fn a_camera_effects_tag_gives_its_exposure_or_passes_on() {
     );
     let passes = cfxs_with(0x10, 0x11, [9.0, 9.0]);
     assert_eq!(exposure(&passes.root, Some(&globals.root)).unwrap(), Some(Exposure { alt: from_globals, ..want }));
-    assert_eq!(exposure(&passes.root, None).unwrap(), Some(Exposure { alt: None, ..want }));
+    assert_eq!(
+        exposure(&passes.root, None).unwrap(),
+        Some(Exposure { alt: None, feedback: None, ..want }),
+        "the measure's blend passes on with nothing to take it from: no law"
+    );
 }
 
 /// Guardian's scenario names its own camera effects, with the luminance
@@ -304,8 +314,19 @@ fn disc_guardian_lighting_carries_the_camera_exposure() {
             maximum: 2.5,
             auto_target: f32::from_bits(0xc08f_2a72),
             alt: Some(lm::AltExposure { stops: 0.0, blend: f32::from_bits(0x3e99_999a) }),
+            // cfxs + 0xc, 0x1c and 0x24: 0.02, 1/30 s and 0.2.
+            feedback: Some(lm::Feedback {
+                rate: f32::from_bits(0x3ca3_d70a),
+                window: f32::from_bits(0x3d08_8889),
+                blend: f32::from_bits(0x3e4c_cccd),
+            }),
         }
     );
+    // rasterizer_globals' auto_exposure_weight: 18 by 10 bytes.
+    let w = l.bundle.manifest.exposure_weights.expect("the measure's weight map");
+    eprintln!("guardian exposure weights {}x{}: {:?}", w.width, w.height, w.texels);
+    assert_eq!((w.width, w.height, w.texels.len()), (18, 10, 180));
+    assert!(w.texels.iter().any(|&t| t > 0), "some of the frame is weighed");
 }
 
 /// One invented vertex of a per-vertex SH stream: five big-endian

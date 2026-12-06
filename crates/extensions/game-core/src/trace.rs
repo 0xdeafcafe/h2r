@@ -197,6 +197,7 @@ pub fn install_bounded(rt: &runtime::Runtime, path: Option<&std::path::Path>, li
                     67 => format!("{} -> {}", ansi(&mem, stack[0]), ansi(&mem, stack[1])),
                     69 => ansi(&mem, stack[0]),
                     8 => cstr(&mem, stack[0]),
+                    226 => file_position(&mem, stack),
                     _ => String::new(),
                 };
                 let seq = t.lock().unwrap().push(Call {
@@ -263,6 +264,21 @@ fn ansi(mem: &runtime::Guest, p: u32) -> String {
     let (Ok(len), Ok(buf)) = (mem.u16(p), mem.u32(p.wrapping_add(4))) else { return "?".into() };
     let bytes: Vec<u8> = (0..len as u32).filter_map(|i| mem.u8(buf.wrapping_add(i)).ok()).collect();
     String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// `NtSetInformationFile(handle, iosb, info, len, class)`'s new position for
+/// `FilePositionInformation` (class 14): the file offset the handle's next
+/// read or write starts at, which names the bytes an `NtReadFile` after it
+/// asks for.
+fn file_position(mem: &runtime::Guest, stack: &[u32]) -> String {
+    const FILE_POSITION_INFORMATION: u32 = 14;
+    match (stack.get(2), stack.get(4)) {
+        (Some(&info), Some(&FILE_POSITION_INFORMATION)) => match (mem.u32(info), mem.u32(info.wrapping_add(4))) {
+            (Ok(lo), Ok(hi)) => format!("pos {:#x}", u64::from(hi) << 32 | u64::from(lo)),
+            _ => String::new(),
+        },
+        _ => String::new(),
+    }
 }
 
 /// The ANSI string pointed to at `off` inside a structure (OBJECT_ATTRIBUTES.ObjectName).

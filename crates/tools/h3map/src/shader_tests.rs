@@ -361,3 +361,51 @@ fn disc_the_postprocess_pixel_shaders_disassemble() {
     assert!(out.contains("gamma_power") && out.contains("intensity_vector"));
     write_or_print("H3_POSTPROCESS_UCODE_OUT", &out);
 }
+
+/// `rasterizer_globals`' explicit shaders by index (the block of
+/// `(vtsh, pixl)` references at `rasg + 0x38`, 0x20 bytes each, that
+/// default.xex binds by index through 0x8216d438), and the pixel
+/// shaders of the camera's luminance measure as text: every
+/// `rasterizer\shaders\` pixel shader named for exposure or luminance
+/// (docs/tools/h3/notes/2026-12-06-auto-exposure-evidence.md). Written
+/// to `$H3_EXPLICIT_SHADERS_OUT` if it is set.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_explicit_shaders_are_named_by_index() {
+    let Some(img) = image() else { return };
+    let mut m = disc::open_map(img, "maps/guardian.map").unwrap();
+    let rasg = m.singleton(fourcc("rasg")).unwrap();
+    let bytes = m.read_tag(rasg).unwrap();
+    let be = |b: &[u8], at: usize| u32::from_be_bytes(b[at..at + 4].try_into().unwrap());
+    let (count, addr) = (be(&bytes, 0x38) as usize, be(&bytes, 0x3c));
+    assert!(count > 0x4b, "the explicit block reaches final_composite_debug");
+    let block = m.read_tag_addr(addr, count * 0x20).unwrap();
+    let name = |m: &crate::map::H3Map<_>, at: usize| {
+        let id = crate::TagId(be(&block, at));
+        if id.is_none() { "-".to_owned() } else { m.tag_name(id).unwrap_or("?").to_owned() }
+    };
+    let mut out = String::new();
+    let mut names = Vec::new();
+    for i in 0..count {
+        let (v, p) = (name(&m, i * 0x20 + 0xc), name(&m, i * 0x20 + 0x1c));
+        out += &format!("{i:#04x} {v} {p}\n");
+        names.push(p);
+    }
+    assert_eq!(names[0x12], "rasterizer\\shaders\\final_composite");
+    let measure: Vec<String> = m
+        .tags_of_group(fourcc("pixl"))
+        .into_iter()
+        .filter_map(|id| m.tag_name(id).map(str::to_owned))
+        .filter(|n| n.starts_with("rasterizer\\shaders\\") && (n.contains("exposure") || n.contains("lumin")))
+        .collect();
+    assert!(measure.iter().any(|n| n.ends_with("\\exposure_downsample")));
+    for n in &measure {
+        let id = m.find_tag(n, fourcc("pixl")).unwrap();
+        let (_, compiled) = m.compiled_shaders(id).unwrap();
+        for c in compiled.iter().flatten() {
+            let t = c.text(|x| m.string_id(x).map(str::to_owned)).unwrap();
+            out += &format!("; ===== pixl {n}\n{t}\n");
+        }
+    }
+    write_or_print("H3_EXPLICIT_SHADERS_OUT", &out);
+}
