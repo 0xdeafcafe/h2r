@@ -511,7 +511,8 @@ fn bake_one(
                 ..fit::Config::default()
             };
             let prior = prior.map(|(t, _)| t);
-            let t = bake::trace_and_fit(&world, &sources, receivers, &lookup, &targets, &config, prior)
+            let gpu = Some((device, queue));
+            let t = bake::trace_and_fit(&world, &sources, receivers, &lookup, &targets, &config, prior, gpu)
                 .with_context(|| format!("{name} BSP {bsp_index}: transport and fit"))?;
             write_cache(&dir, &key, &t.transport, &t.baseline)?;
             println!(

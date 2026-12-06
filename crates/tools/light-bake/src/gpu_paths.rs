@@ -611,29 +611,67 @@ impl<'a> PathTracer<'a> {
         plan: Plan,
         sun: Option<SunInput>,
     ) -> Result<BakedPage> {
-        let covered: Vec<usize> = (0..page.texels.len())
-            .filter(|&i| page.texels[i].covered())
+        let acc = self
+            .accumulate(mesh, &[page], plan)?
+            .pop()
+            .expect("one page in, one out");
+        Ok(acc.finish(page, sun))
+    }
+
+    /// [`PathTracer::bake_page`] over several pages at once, with no sun
+    /// layer: a pass takes one sample of every texel of every page that is
+    /// not done, in the same chunks of [`CHUNK`] paths, so small pages
+    /// share a submission and its read back. A path's numbers come from
+    /// its texel's key and the pass alone, so each page's layers are the
+    /// ones it bakes alone.
+    pub fn bake_pages(&self, mesh: &Mesh, pages: &[&Page], plan: Plan) -> Result<Vec<BakedPage>> {
+        let accs = self.accumulate(mesh, pages, plan)?;
+        Ok(accs
+            .into_iter()
+            .zip(pages)
+            .map(|(acc, page)| acc.finish(page, None))
+            .collect())
+    }
+
+    /// The passes over `pages`' covered texels: each page's sums.
+    fn accumulate(&self, mesh: &Mesh, pages: &[&Page], plan: Plan) -> Result<Vec<Accumulator>> {
+        // Every covered texel, page by page: its page and its index there.
+        let at: Vec<(usize, usize)> = pages
+            .iter()
+            .enumerate()
+            .flat_map(|(k, page)| {
+                (0..page.texels.len())
+                    .filter(|&i| page.texels[i].covered())
+                    .map(move |i| (k, i))
+            })
             .collect();
-        let mut acc = Accumulator::new(page.texels.len());
-        if covered.is_empty() {
-            return Ok(acc.finish(page, sun));
+        let mut accs: Vec<Accumulator> = pages.iter().map(|p| Accumulator::new(p.texels.len())).collect();
+        if at.is_empty() {
+            return Ok(accs);
         }
-        let texels: Vec<TexelIn> = covered.iter().map(|&i| self.texel(mesh, page, i)).collect();
-        let work = self.work(&texels, covered.len().min(CHUNK))?;
+        let texels: Vec<TexelIn> = crate::transport::par_map(at.len(), |c| {
+            let (k, i) = at[c];
+            self.texel(mesh, pages[k], i)
+        });
+        let work = self.work(&texels, at.len().min(CHUNK))?;
         for pass in 0..plan.passes {
-            let chosen: Vec<u32> = (0..count(covered.len()))
-                .filter(|&c| !paths::done(&acc, covered[c as usize], plan))
+            let chosen: Vec<u32> = (0..count(at.len()))
+                .filter(|&c| {
+                    let (k, i) = at[c as usize];
+                    !paths::done(&accs[k], i, plan)
+                })
                 .collect();
             if chosen.is_empty() {
                 break;
             }
             for chunk in chosen.chunks(CHUNK) {
                 for (&c, s) in chunk.iter().zip(self.run(&work, chunk, pass)) {
-                    acc.add(covered[c as usize], &s);
+                    let (k, i) = at[c as usize];
+                    accs[k].add(i, &s);
                 }
             }
         }
-        Ok(acc.finish(page, sun))
+        Ok(accs)
     }
 }
 

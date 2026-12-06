@@ -191,6 +191,16 @@ pub struct Baked {
     pub gpu_pages: usize,
 }
 
+/// Texels (covered or not) a group of pages holds before its paths run:
+/// with their sums, a few hundred megabytes.
+const GROUP_TEXELS: usize = 1 << 22;
+
+/// A page rasterised, its sun layers and paths not yet made.
+struct Pending {
+    index: u32,
+    page: crate::receivers::Page,
+}
+
 /// Bakes one BSP. `cache` is its transport and the fitted baseline's
 /// surfel radiance (`cache::Baseline::surfels` as `Solved::surfel`);
 /// without it the paths end dark, with one line on stderr saying so. The
@@ -297,11 +307,16 @@ fn bake(
     let density = tier.density(input.recipe);
     let (mut texels, mut samples, mut gpu_pages) = (0u64, 0u64, 0usize);
     let mut pages = Vec::new();
-    for spec in input.pages {
-        let size = spec.size.map(|s| s * density);
-        let page = rasteriser.page(input.mesh, spec.index, size);
-        texels += page.covered() as u64;
-        let layers: Vec<Vec<[f32; 4]>> = input
+    // Pages wait in a group until their covered texels would pass one
+    // chunk of paths (or their texels a bound on the memory they hold),
+    // so the GPU's passes take many small pages a submission.
+    let mut group: Vec<Pending> = Vec::new();
+    let (mut group_covered, mut group_texels) = (0usize, 0usize);
+    let mut flush = |group: &mut Vec<Pending>, pages: &mut Vec<_>| {
+        let refs: Vec<&crate::receivers::Page> = group.iter().map(|w| &w.page).collect();
+        // Each sun's visibility over the group's pages in shared batches,
+        // then each page's layer per sun.
+        let visible: Vec<Vec<Vec<f32>>> = input
             .suns
             .iter()
             .map(|s| {
@@ -309,29 +324,87 @@ fn bake(
                     radius_degrees: input.recipe.sun_radius_deg,
                     ..SunParams::new(s.direction, tier.sun_rays())
                 };
-                let visibility = sun::visibility(&tracer, input.mesh, &page, &params);
-                sun_layer(
-                    &page,
-                    SunInput {
-                        direction: s.direction,
-                        visibility: &visibility,
-                    },
-                )
+                sun::visibility_pages(&tracer, input.mesh, &refs, &params)
             })
             .collect();
-        let on_gpu = path_tracer.as_ref().and_then(|p| {
-            p.bake_page(input.mesh, &page, tier.plan(), None)
-                .inspect_err(|e| {
-                    eprintln!("{where_}: page {}: {e:#}; its paths run on the CPU", spec.index)
-                })
-                .ok()
+        let layers: Vec<Vec<Vec<[f32; 4]>>> = refs
+            .iter()
+            .enumerate()
+            .map(|(k, page)| {
+                input
+                    .suns
+                    .iter()
+                    .zip(&visible)
+                    .map(|(s, v)| {
+                        sun_layer(
+                            page,
+                            SunInput {
+                                direction: s.direction,
+                                visibility: &v[k],
+                            },
+                        )
+                    })
+                    .collect()
+            })
+            .collect();
+        drop(visible);
+        let baked: Vec<Option<crate::accumulate::BakedPage>> = match &path_tracer {
+            Some(p) if !group.is_empty() => {
+                match p.bake_pages(input.mesh, &refs, tier.plan()) {
+                    Ok(b) => b.into_iter().map(Some).collect(),
+                    // A group over the device's limits: each page alone, as
+                    // a page is baked by itself.
+                    Err(_) => group
+                        .iter()
+                        .map(|w| {
+                            p.bake_page(input.mesh, &w.page, tier.plan(), None)
+                                .inspect_err(|e| {
+                                    eprintln!(
+                                        "{where_}: page {}: {e:#}; its paths run on the CPU",
+                                        w.index
+                                    )
+                                })
+                                .ok()
+                        })
+                        .collect(),
+                }
+            }
+            _ => group.iter().map(|_| None).collect(),
+        };
+        drop(refs);
+        for ((w, on_gpu), layers) in group.drain(..).zip(baked).zip(layers) {
+            gpu_pages += usize::from(on_gpu.is_some());
+            let baked = on_gpu
+                .unwrap_or_else(|| paths::bake_page(&scene, input.mesh, &w.page, tier.plan(), None));
+            samples += baked.samples;
+            pages.push(finish::finish(&w.page, &baked, &layers, Options::default()));
+        }
+    };
+    for spec in input.pages {
+        let size = spec.size.map(|s| s * density);
+        let page = rasteriser.page(input.mesh, spec.index, size);
+        let covered = page.covered();
+        texels += covered as u64;
+        if !group.is_empty()
+            && (group_covered + covered > gpu_paths::CHUNK
+                || group_texels + page.texels.len() > GROUP_TEXELS)
+        {
+            flush(&mut group, &mut pages);
+            (group_covered, group_texels) = (0, 0);
+        }
+        group_covered += covered;
+        group_texels += page.texels.len();
+        group.push(Pending {
+            index: spec.index,
+            page,
         });
-        gpu_pages += usize::from(on_gpu.is_some());
-        let baked = on_gpu
-            .unwrap_or_else(|| paths::bake_page(&scene, input.mesh, &page, tier.plan(), None));
-        samples += baked.samples;
-        pages.push(finish::finish(&page, &baked, &layers, Options::default()));
+        if path_tracer.is_none() {
+            flush(&mut group, &mut pages);
+            (group_covered, group_texels) = (0, 0);
+        }
     }
+    flush(&mut group, &mut pages);
+    drop(flush);
     let scale = density as u8;
     let state_hash = input.state_hash;
     let mut manifest = Manifest::new(

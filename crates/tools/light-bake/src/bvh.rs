@@ -29,6 +29,8 @@ pub struct Bvh {
 }
 
 const LEAF: usize = 4;
+/// The walk's stack: a median-split tree of 2^31 triangles is 30 levels.
+const STACK: usize = 64;
 
 impl Bvh {
     pub fn new(tris: &[Tri]) -> Self {
@@ -66,8 +68,13 @@ impl Bvh {
         let inv = dir.map(|d| if d == 0.0 { f32::INFINITY } else { 1.0 / d });
         let mut best: Option<Hit> = None;
         let mut far = limit;
-        let mut stack = vec![0u32];
-        while let Some(id) = stack.pop() {
+        // The median split keeps the tree about log2(n / LEAF) deep, and the
+        // walk holds one node a level and one more: no allocation a ray.
+        let mut stack = [0u32; STACK];
+        let mut sp = 1usize;
+        while sp > 0 {
+            sp -= 1;
+            let id = stack[sp];
             let n = &self.nodes[id as usize];
             if slab(n, origin, inv, far).is_none() {
                 continue;
@@ -100,11 +107,21 @@ impl Bvh {
                 let ta = slab(&self.nodes[a as usize], origin, inv, far);
                 let tb = slab(&self.nodes[b as usize], origin, inv, far);
                 // Push the farther first so the nearer is visited first.
+                let mut push = |id: u32| {
+                    stack[sp] = id;
+                    sp += 1;
+                };
                 match (ta, tb) {
-                    (Some(x), Some(y)) if x <= y => stack.extend([b, a]),
-                    (Some(_), Some(_)) => stack.extend([a, b]),
-                    (Some(_), None) => stack.push(a),
-                    (None, Some(_)) => stack.push(b),
+                    (Some(x), Some(y)) if x <= y => {
+                        push(b);
+                        push(a);
+                    }
+                    (Some(_), Some(_)) => {
+                        push(a);
+                        push(b);
+                    }
+                    (Some(_), None) => push(a),
+                    (None, Some(_)) => push(b),
                     (None, None) => {}
                 }
             }
