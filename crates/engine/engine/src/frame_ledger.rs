@@ -63,6 +63,7 @@ steps! {
     Gather => "gather",
     MainEffects => "main_effects",
     Attachments => "attachments",
+    LightFlares => "light_flares",
     Lighting => "lighting",
     DrawView => "draw_view",
     EffectsDraw => "effects_draw",

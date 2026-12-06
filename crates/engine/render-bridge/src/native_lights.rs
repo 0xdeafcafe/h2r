@@ -6,7 +6,7 @@ pub mod chosen;
 pub mod slot_visibility;
 pub mod host;
 mod view;
-pub(crate) use view::draw_view;
+pub(crate) use view::{draw_view, visible_handles};
 
 use std::sync::{Arc, Mutex};
 
