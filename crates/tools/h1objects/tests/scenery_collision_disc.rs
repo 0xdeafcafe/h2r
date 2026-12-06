@@ -21,8 +21,10 @@
 //!   (none refused), and the BSP validates and keys its MOPP code.
 //! - `boardingaction_grows_by_its_pieces_and_their_gates`: Boarding Action
 //!   (on Beaver Creek, whose BSP space its merged region outgrows) grows
-//!   by each placed piece's own blocks once, six gate planes a piece, six
-//!   gate nodes a level leaf it is put in, and the references its copied
+//!   by each placed piece's own blocks once, six gate planes a piece, a
+//!   copy of the piece's tree cut to each level leaf it is put in behind
+//!   the box planes that leaf crosses (never past a whole tree and six
+//!   gates a leaf; the level stays a tree), and the references its copied
 //!   leaves carry from the level, and by nothing else.
 
 use std::fs::File;
@@ -427,9 +429,9 @@ fn boardingaction_grows_by_its_pieces_and_their_gates() {
     // The merges again, in the conversion's order, each one's growth
     // taken apart.
     let mut level = before.clone();
-    let (mut pieces, mut slots, mut refs, mut held, mut piece_refs, mut own_bytes) =
-        (0, 0, 0, 0, 0, 0);
-    let empty = Bsp::default().encode_blocks(0).len();
+    let (mut pieces, mut slots, mut refs, mut held, mut nodes, mut leaves, mut whole) =
+        (0, 0, 0, 0, 0, 0, 0);
+    let mut own_bytes = 0;
     for (name, bsps) in &placed {
         for world in bsps {
             let was = level.clone();
@@ -439,42 +441,22 @@ fn boardingaction_grows_by_its_pieces_and_their_gates() {
                 continue;
             }
             let grew = |a: usize, b: usize| a - b;
-            assert_eq!(
-                grew(level.surfaces.len(), was.surfaces.len()),
-                world.surfaces.len(),
-                "{name}"
-            );
-            assert_eq!(
-                grew(level.edges.len(), was.edges.len()),
-                world.edges.len(),
-                "{name}"
-            );
-            assert_eq!(
-                grew(level.vertices.len(), was.vertices.len()),
-                world.vertices.len(),
-                "{name}"
-            );
-            assert_eq!(
-                grew(level.nodes_2d.len(), was.nodes_2d.len()),
-                world.nodes_2d.len(),
-                "{name}"
-            );
-            assert_eq!(
-                grew(level.leaves.len(), was.leaves.len()),
-                world.leaves.len(),
-                "{name}"
-            );
-            assert_eq!(m.stand_ins.len(), world.leaves.len(), "{name}");
-            assert_eq!(
-                grew(level.planes.len(), was.planes.len()),
-                world.planes.len() + 6,
-                "{name}"
-            );
-            assert_eq!(
-                grew(level.nodes.len(), was.nodes.len()),
-                world.nodes.len() + 6 * m.slots,
-                "{name}: one copy of its tree, six gate nodes a level leaf"
-            );
+            for (what, a, b, piece) in [
+                ("surfaces", level.surfaces.len(), was.surfaces.len(), world.surfaces.len()),
+                ("edges", level.edges.len(), was.edges.len(), world.edges.len()),
+                ("vertices", level.vertices.len(), was.vertices.len(), world.vertices.len()),
+                ("2D nodes", level.nodes_2d.len(), was.nodes_2d.len(), world.nodes_2d.len()),
+                ("planes", level.planes.len(), was.planes.len(), world.planes.len() + 6),
+            ] {
+                assert_eq!(grew(a, b), piece, "{name}: {what}, the piece's once");
+            }
+            // A copy of the piece's tree cut to each level leaf, behind the
+            // box planes that leaf crosses: never more than a whole tree and
+            // six gates a leaf, and still a tree.
+            let (n, l) = (grew(level.nodes.len(), was.nodes.len()), grew(level.leaves.len(), was.leaves.len()));
+            assert!(n <= m.slots * (world.nodes.len() + 6), "{name}: {n} nodes for {} leaves", m.slots);
+            assert_eq!(m.stand_ins.len(), l, "{name}");
+            assert_eq!(h1convert::collision::shape(&level).2, 1, "{name}: a node with two parents");
             // References are written per copied leaf, a run shared where
             // one already holds them: never more than the leaves hold.
             let wrote = grew(level.refs.len(), was.refs.len());
@@ -487,8 +469,15 @@ fn boardingaction_grows_by_its_pieces_and_their_gates() {
             slots += m.slots;
             refs += wrote;
             held += holds;
-            piece_refs += world.refs.len();
-            own_bytes += world.encode_blocks(0).len() - empty - world.refs.len() * BSP_STRIDES[3];
+            nodes += n;
+            leaves += l;
+            whole += m.slots * (world.nodes.len() + 6);
+            let [_, plane, _, _, node_2d, surface, edge, vertex] = BSP_STRIDES;
+            own_bytes += world.planes.len() * plane
+                + world.nodes_2d.len() * node_2d
+                + world.surfaces.len() * surface
+                + world.edges.len() * edge
+                + world.vertices.len() * vertex;
         }
     }
     assert!(level == p.collision, "the replay is the conversion's merge");
@@ -496,22 +485,14 @@ fn boardingaction_grows_by_its_pieces_and_their_gates() {
 
     let (bytes_before, bytes_after) = (before.encode_blocks(0).len(), level.encode_blocks(0).len());
     let growth = bytes_after - bytes_before;
-    let [node, plane, _, reference, ..] = BSP_STRIDES;
-    let gates = pieces * 6 * plane + slots * 6 * node;
-    let overhead = gates + refs * reference;
+    let [node, plane, leaf, reference, ..] = BSP_STRIDES;
+    let copies = pieces * 6 * plane + nodes * node + leaves * leaf + refs * reference;
     eprintln!(
         "boardingaction: {} placements with collision, {pieces} pieces merged into {slots} level leaves; \
-         collision BSP {bytes_before} to {bytes_after} bytes (+{growth}): the pieces' own blocks but references {own_bytes}, \
-         gates {gates}, references {refs} written for {held} held ({} bytes)",
+         collision BSP {bytes_before} to {bytes_after} bytes (+{growth}): the pieces' own blocks {own_bytes}, \
+         {nodes} nodes (whole trees and six gates a leaf: {whole}), {leaves} leaves, \
+         references {refs} written for {held} held",
         placed.len(),
-        refs * reference
     );
-    assert_eq!(growth, own_bytes + overhead, "nothing else grows");
-    // The gates and the references past the pieces' own stay under the
-    // pieces' whole blocks.
-    let pieces_whole = own_bytes + piece_refs * reference;
-    assert!(
-        overhead < pieces_whole + piece_refs * reference,
-        "the merge's own blocks stay under the pieces': {overhead} of {growth}"
-    );
+    assert_eq!(growth, own_bytes + copies, "nothing else grows");
 }
