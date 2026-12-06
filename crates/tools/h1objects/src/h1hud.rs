@@ -848,6 +848,33 @@ pub const ACTIVE_WEAPON_STATE: [u8; 20] = primary_weapon_state([
 
 const WEAPON_PANEL_STATE: [u8; 20] = ACTIVE_WEAPON_STATE;
 
+/// Word A's bit that every HUD pass sets (E `0x0013a050`), and the only
+/// one a crosshair needs in the vehicle pass.
+pub const ANY_PASS: u16 = 0x01;
+
+/// `state` for a widget of a vehicle weapon's HUD. A seat whose flags
+/// (vehicle definition `+0x1cc`, stride `0xb0`) have bit 3 draws the
+/// vehicle's weapon (`0x000cbd50`) at `0x0013afa9` in slot 4, which sets
+/// none of word C's slot bits (`0x0013a050` sets `0x01`, `0x02`, `0x04` for
+/// slots 1 to 3 only), so [`AIM_STATE`]'s show on C `0x01` never matches.
+/// Show on word A's [`ANY_PASS`] as well, as every retail vehicle
+/// crosshair does (V: `ui\hud` banshee, c_turret_ap, gauss_turret, ghost,
+/// h_turret and scorpion crosshairs show on A `0x01`). The hide words stay,
+/// so a zoomed-only crosshair still hides unzoomed. A hidden widget (all
+/// zero) stays hidden.
+pub const fn seated_state(mut state: [u8; 20]) -> [u8; 20] {
+    let mut any = 0;
+    let mut i = 0;
+    while i < 20 {
+        any |= state[i];
+        i += 1;
+    }
+    if any != 0 {
+        state[0] |= ANY_PASS as u8;
+    }
+    state
+}
+
 /// The zoom levels Halo 2's state words tell apart: word A `0x80` at zoom
 /// level 0, `0x100` at level 1, `0x40` unzoomed (E `0x0013a0df`..
 /// `0x0013a127`, the unit's zoom level `+0x3c`).
@@ -942,6 +969,9 @@ fn overlay_state(mut state: [u8; 20], flags: u32) -> [u8; 20] {
 
 /// The suffix of a converted Halo 1 weapon HUD's name.
 pub const WEAPON_NHDT_SUFFIX: &str = "_h1_weapon_hud";
+/// The suffix of a vehicle weapon's HUD ([`seated_state`]). It ends in
+/// [`WEAPON_NHDT_SUFFIX`], so the HUD editors find it as a weapon HUD.
+pub const SEATED_WEAPON_NHDT_SUFFIX: &str = "_seat_h1_weapon_hud";
 
 /// Halo 1's screen types an entry is drawn on (`entry +4`, a bit index of
 /// the mask built at `0x000dbe16`): bit 1 is set with one local player,
@@ -2147,6 +2177,23 @@ mod tests {
             })
         };
         matches(0) && !matches(8)
+    }
+
+    #[test]
+    fn a_seat_draws_its_vehicle_weapons_crosshair() {
+        // The vehicle pass (slot 4): word A has its any-pass bit and a zoom
+        // bit, word C no slot bit (E 0x0013a050).
+        let unzoomed = [ANY_PASS | 0x40, 0, 0, 0];
+        let zoomed = [ANY_PASS | 0x80, 0, 0, 0];
+        assert!(!gate_words(&AIM_STATE, unzoomed), "hand crosshair hides in a seat");
+        assert!(gate_words(&seated_state(AIM_STATE), unzoomed));
+        assert!(gate_words(&seated_state(AIM_STATE), zoomed));
+        assert!(gate_words(&seated_state(UNZOOMED_STATE), unzoomed));
+        assert!(!gate_words(&seated_state(UNZOOMED_STATE), zoomed));
+        assert!(!gate_words(&seated_state(ZOOM_STATE), unzoomed));
+        assert!(gate_words(&seated_state(ZOOM_STATE), zoomed));
+        assert!(gate_words(&seated_state(ACTIVE_WEAPON_STATE), unzoomed));
+        assert_eq!(seated_state([0; 20]), [0; 20], "hidden stays hidden");
     }
 
     #[test]
