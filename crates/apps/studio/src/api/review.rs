@@ -32,13 +32,13 @@ pub struct ReviewApi;
 /// The longest `review.wait` parks for: a longer wait calls again.
 pub const MAX_WAIT_MS: u64 = 600_000;
 
-const ITEM_SHAPE: &str = r#"{"id":"integer","kind":"image|screen|tag","title":"string","note":"string","target":"{bitmap,image} | {screen,state} | {retail,sample?} | {tag} | null","state":"pending|accepted|changes_asked|discarded","comment":"string|null","image_job":"integer|null","candidate":"path|null","prompt":"string|null","created_unix":"integer","seq":"integer","image_state?":"running|done|failed|kept|gone","image_why?":"string","opened?":"boolean"}"#;
+const ITEM_SHAPE: &str = r#"{"id":"integer","kind":"image|screen|tag|reference","title":"string","note":"string","target":"{bitmap,image} | {screen,state} | {retail,sample?} | {tag} | {card} | null","state":"pending|accepted|changes_asked|discarded","comment":"string|null","image_job":"integer|null","candidate":"path|null","prompt":"string|null","created_unix":"integer","seq":"integer","image_state?":"running|done|failed|kept|gone","image_why?":"string","opened?":"boolean"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
         m::REVIEW_ADD,
-        "Leave a piece of work for the owner's verdict in the Review panel: a picture for a bitmap slot (kind image), a screen (kind screen) or a tag (kind tag), with a title and a note saying what was done and what to look at. `image_job` (an image.generate job) is the candidate the panel shows beside the slot's picture now; its slot is the target when `target` is null. The item is pending until review.resolve or the panel's buttons; the list saves with the project",
-        r#"{"kind":"image|screen|tag","title":"string","note":"string","target":"{bitmap,image?} | {screen,state?} | {retail,sample?} | {tag} | null","image_job?":"integer"}"#,
+        "Leave a piece of work for the owner's verdict in the Review panel: a picture for a bitmap slot (kind image), a screen (kind screen) or a tag (kind tag), a reference card of the art bible that is `proposed` (kind reference, target {card}), with a title and a note saying what was done and what to look at. `image_job` (an image.generate job) is the candidate the panel shows beside the slot's picture now; its slot is the target when `target` is null. The item is pending until review.resolve or the panel's buttons; the list saves with the project",
+        r#"{"kind":"image|screen|tag|reference","title":"string","note":"string","target":"{bitmap,image?} | {screen,state?} | {retail,sample?} | {tag} | {card} | null","image_job?":"integer"}"#,
         r#"{"id":"integer","item":"review item (review.get)"}"#,
         r#"{"kind":"screen","title":"Lobby rows on the grid","note":"The rows sit on the 8 px grid now: check the spacing","target":{"screen":"$SCREEN"}}"#,
     ),
@@ -58,7 +58,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::REVIEW_RESOLVE,
-        "Give an item its verdict, as the panel's Accept, Comment and Discard do. accepted writes a picture's candidate into its slot and keeps it (image.accept: one Textures undo step, saved with the map); discarded drops the candidate (image.discard); changes_asked needs `comment` and leaves the item open for a new candidate. A screen's or a tag's verdict is the record the agent reads. An accepted or discarded item takes no other verdict",
+        "Give an item its verdict, as the panel's Accept, Comment and Discard do. accepted writes a picture's candidate into its slot and keeps it (image.accept: one Textures undo step, saved with the map); discarded drops the candidate (image.discard); changes_asked needs `comment` and leaves the item open for a new candidate. A screen's or a tag's verdict is the record the agent reads. A card's verdict moves its state in its file: accepted to approved (the owner's verdict only: an agent's call is REFUSED), changes_asked to measured, discarded to retired. An accepted or discarded item takes no other verdict",
         r#"{"id":"integer","verdict":"accepted|changes_asked|discarded","comment?":"string"}"#,
         r#"{"id":"integer","state":"string","seq":"integer","line":"string","item":"review item (review.get)"}"#,
         r#"{"id":1,"verdict":"changes_asked","comment":"Tighter spacing between the rows"}"#,
@@ -141,7 +141,7 @@ fn item(app: &App, id: u64) -> Reply {
 fn add(app: &mut App, p: &P) -> Reply {
     let kind = p.str("kind")?;
     let kind = Kind::parse(kind)
-        .ok_or_else(|| bad(format!("kind: image, screen or tag (not {kind:?})")))?;
+        .ok_or_else(|| bad(format!("kind: image, screen, tag or reference (not {kind:?})")))?;
     let title = p.str("title")?;
     let note = p.str("note")?;
     let target = p
@@ -188,7 +188,7 @@ fn resolve(app: &mut App, p: &P) -> Reply {
     let id = p.u64("id")?;
     let verdict = state_param(p, "verdict")?.ok_or_else(|| bad("verdict is required"))?;
     let line = app
-        .review_resolve(id, verdict, p.opt_str("comment")?)
+        .review_resolve_by(id, verdict, p.opt_str("comment")?, false)
         .map_err(refused)?;
     Ok(json!({
         "id": id,

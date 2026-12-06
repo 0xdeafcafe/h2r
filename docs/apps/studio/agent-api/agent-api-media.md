@@ -235,6 +235,7 @@ candidate, prompt, created_unix, seq}`. `kind` and `target` go together:
 | `image` | `{bitmap, image?}`, named as `bitmap.*` names a bitmap | the image in the Textures tool |
 | `screen` | `{screen, state?}` (one of `ui.screens`' screens) or `{retail, sample?}` | the screen in the UI Screens tool, the picture `ui.render` writes |
 | `tag` | `{tag}`, `<group>:<path>` | the tag in its editor |
+| `reference` | `{card}`, a card id of the art bible; the card must be `proposed` | the card page (`reference:<id>`) in the frame: evidence, measured values, rules |
 
 `image_job` (kind `image`) makes an `image.generate` job's picture the
 item's candidate. `target` may then be null: the job's slot is the
@@ -252,6 +253,15 @@ The verdicts:
 | `accepted` | the candidate goes into its slot and is kept, as `image.accept` does: one Textures undo step, saved with the map. A candidate of an earlier session is imported from its file | the record |
 | `changes_asked` | needs `comment`; the item stays open for a new candidate | needs `comment`; the agent edits and adds its work again |
 | `discarded` | the candidate is dropped (`image.discard`); the slot keeps its pixels | the record: the agent takes its own edits out |
+
+A `reference` item's verdict also moves the card's `state` in its file
+under `content/reference/` ([visual-bible.md](../visual-bible.md#review-and-approval)):
+
+| `verdict` | The card becomes |
+|---|---|
+| `accepted` | `approved`; only the owner's verdict in the Review panel, an agent's `review.resolve` is `REFUSED` |
+| `changes_asked` | `measured`, the comment kept on the item |
+| `discarded` | `retired` |
 
 An accepted or discarded item takes no other verdict (`REFUSED`). A
 candidate still being generated cannot be accepted (`REFUSED`).

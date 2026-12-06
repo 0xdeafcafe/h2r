@@ -98,16 +98,19 @@ pub enum Kind {
     Image,
     Screen,
     Tag,
+    /// A reference card of the art bible (`app::reference`).
+    Reference,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::Image, Kind::Screen, Kind::Tag];
+    pub const ALL: [Kind; 4] = [Kind::Image, Kind::Screen, Kind::Tag, Kind::Reference];
 
     pub fn name(self) -> &'static str {
         match self {
             Kind::Image => "image",
             Kind::Screen => "screen",
             Kind::Tag => "tag",
+            Kind::Reference => "reference",
         }
     }
 
@@ -121,6 +124,7 @@ impl Kind {
             Kind::Image => "{bitmap, image?}",
             Kind::Screen => "{screen, state?} or {retail, sample?}",
             Kind::Tag => "{tag}",
+            Kind::Reference => "{card}",
         }
     }
 }
@@ -135,6 +139,8 @@ pub enum Target {
     Screen(Pick),
     /// A tag of the open map, `<group>:<path>`.
     Tag(String),
+    /// A reference card of the art bible, by id.
+    Card(String),
 }
 
 impl Target {
@@ -143,6 +149,7 @@ impl Target {
             Target::Bitmap { .. } => Kind::Image,
             Target::Screen(_) => Kind::Screen,
             Target::Tag(_) => Kind::Tag,
+            Target::Card(_) => Kind::Reference,
         }
     }
 
@@ -158,6 +165,7 @@ impl Target {
                 sample: Some(s),
             }) => json!({"retail": tag, "sample": s}),
             Target::Tag(tag) => json!({"tag": tag}),
+            Target::Card(card) => json!({"card": card}),
         }
     }
 
@@ -215,13 +223,16 @@ impl Target {
                 sample: text("sample").map(str::to_owned),
             }));
         }
+        if let Some(card) = text("card") {
+            return Ok(Target::Card(card.to_owned()));
+        }
         if let Some(tag) = text("tag") {
             if checked && !tag.contains(':') {
                 return Err(format!("target: tag is <group>:<path>, not {tag:?}"));
             }
             return Ok(Target::Tag(tag.to_owned()));
         }
-        Err("target is {bitmap, image?}, {screen, state?}, {retail, sample?} or {tag}".to_owned())
+        Err("target is {bitmap, image?}, {screen, state?}, {retail, sample?}, {tag} or {card}".to_owned())
     }
 
     /// The target on one line, for the panel's rows.
@@ -235,6 +246,7 @@ impl Target {
                 sample: Some(s),
             }) => format!("{tag} ({s})"),
             Target::Tag(tag) => tag.clone(),
+            Target::Card(card) => card.clone(),
         }
     }
 }
@@ -606,6 +618,18 @@ impl App {
                 });
             }
         }
+        if let Some(Target::Card(id)) = &target {
+            let entry = self
+                .reference
+                .entry(id)
+                .ok_or_else(|| format!("target: no card {id:?} (reference.list has them)"))?;
+            if entry.state != reference_kit::card::State::Proposed {
+                return Err(format!(
+                    "target: card {id} is {}: only a proposed card goes to review",
+                    entry.state.id()
+                ));
+            }
+        }
         match &target {
             Some(t) if t.kind() != kind => {
                 return Err(format!(
@@ -697,6 +721,19 @@ impl App {
         verdict: State,
         comment: Option<&str>,
     ) -> Result<String, String> {
+        self.review_resolve_by(id, verdict, comment, true)
+    }
+
+    /// [`Self::review_resolve`] for a verdict that is not the owner's (an
+    /// agent's call): it cannot approve a card, since only the owner's
+    /// verdict moves a card to `approved`.
+    pub fn review_resolve_by(
+        &mut self,
+        id: u64,
+        verdict: State,
+        comment: Option<&str>,
+        owner: bool,
+    ) -> Result<String, String> {
         self.sync_reviews();
         let item = self.reviews.get(id).cloned().ok_or_else(|| no_item(id))?;
         let comment = comment.map(str::trim).filter(|c| !c.is_empty());
@@ -712,6 +749,20 @@ impl App {
         if item.state.closed() {
             return Err(format!("review {id} is already {}", item.state.name()));
         }
+        // A card's state moves with the verdict, before the item does, so a
+        // refusal leaves both as they were.
+        let mut moved = None;
+        if let Some(Target::Card(card)) = &item.target {
+            if verdict == State::Accepted && !owner {
+                return Err(
+                    "only the owner's verdict approves a card: accept it in the Review panel".to_owned()
+                );
+            }
+            if let Some(to) = self.reference_verdict_plan(card, verdict)? {
+                self.reference_set_state(card, to)?;
+                moved = Some(format!("card {card} is {}", to.id()));
+            }
+        }
         let live = |app: &App, c: &Candidate| c.job.filter(|j| app.imagegen.job(*j).is_some());
         let done = match (verdict, &item.image) {
             (State::Accepted, Some(c)) => match live(&*self, c) {
@@ -725,6 +776,12 @@ impl App {
                 Some(job) => self.image_discard(job)?,
                 None => "the candidate is dropped".to_owned(),
             },
+            (State::Accepted | State::Discarded, None) if moved.is_some() => {
+                moved.take().unwrap_or_default()
+            }
+            (State::ChangesAsked, None) if moved.is_some() => {
+                format!("{}; the agent reads the comment", moved.take().unwrap_or_default())
+            }
             (State::Accepted, None) => "the work stays as it is".to_owned(),
             (State::Discarded, None) => {
                 "the work is not wanted: the agent takes its edits out".to_owned()
@@ -851,6 +908,7 @@ impl App {
                 self.dispatch(Action::SetTool(ToolKind::UiScreens));
                 self.dispatch(Action::UiPick(pick.clone()));
             }
+            Some(Target::Card(card)) => self.reference_open(card),
             Some(Target::Tag(text)) => {
                 self.sync_tags();
                 if tag_api::find_tag(&self.tags, text).is_none() {

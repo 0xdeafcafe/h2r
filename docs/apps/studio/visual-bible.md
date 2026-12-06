@@ -1,6 +1,6 @@
 # The visual bible: reference cards that steer original maps and assets
 
-Status: Slices 1 and 2 built (the card, its checks, the index, `reference.list`, `.read`, `.check`, `.capture`, the orthographic `view.snapshot`, the neutral `shader.preview` rig); slices 3 to 6 are design.
+Status: Slices 1, 2 and 4 built (the card, its checks, the index, `reference.list`, `.read`, `.check`, `.capture`, the orthographic `view.snapshot`, the neutral `shader.preview` rig; the Library's Art bible, the card page, the Style aside, the `reference` review kind); slices 3, 5 and 6 are design.
 Code: `crates/tools/reference-kit` (card, check, index, join; brief is slice 5), `crates/apps/studio/src/api/reference.rs`, planned `content/reference/`. Stands on `content/blockout/materials.yaml`, `crates/apps/studio/src/api/models.rs` (`model.render`), `crates/apps/studio/src/api/shell_capture.rs` (`shell.capture`), `crates/apps/studio/src/api/review.rs`. Tests: named per slice.
 Switch: none.
 
@@ -335,6 +335,22 @@ and the Application's renders. `review.resolve` verdicts map as:
 kept, `discarded` to `retired`. Only the owner's verdict moves a card to
 `approved`; an agent stops at `proposed`.
 
+### The Reference view
+
+| Where | Shows | Code |
+|---|---|---|
+| Library, **Art bible** (beside **Tags**, when cards or notes exist) | cards by faction, each with a state mark (approved, proposed, draft, stale, retired), then **Sources** (the cards' published evidence and `content/reference/sources.md`) and **Retro notes** (its bullets under a heading with "retro") | `ui/reference.rs` `library`, `lines` |
+| Card page, `reference:<id>` opened as a tag is (`chain.open`, a click) | head (name, faction, kind, uses, state), **Evidence** (the local captures, drawn from `<data>/reference/<disc digest>/<id>/captures/`), **Measured values** (`~` for an estimate, `<key>` for a measure not here), **Rules** (do, avoid), **Sources**, **Applications** | `ui/reference.rs` `CardUi`, `api/reference/page.rs` |
+| **Style** aside of the block-out brush bench and the image editor | the cards that apply (a tip the brush kind names; palettes and materials for an asset tool), each opening its card | `ui/reference.rs` `style_aside` |
+
+The card page's verbs: **Use in plan** and **Use for asset** pick the card
+for the session (`App::reference`); a brief reads the picks from slice 5.
+**Capture again** runs `reference.capture` for the card on the open
+disc. **Review** adds a `reference` review item for a `proposed` card.
+A verdict writes the card's `state` line in its file
+(`App::reference_set_state`), and only the owner's verdict in the Review
+panel approves: an agent's `review.resolve` with `accepted` is `REFUSED`.
+
 ## Rules and limits
 
 | Check (`reference.check`) | Fails when |
@@ -400,7 +416,7 @@ strips at the entrance, with the ford and the high ramp left in place.
 | 1 (built) | Card and check | the schema, `reference.list`, `.read`, `.check`, the index | invented cards: each check fails on its fixture; two index builds are equal (`reference-kit` `src/tests.rs`, `api/tests/reference_tests.rs`) |
 | 2 (built) | Capture | `view.snapshot` ortho, `shader.preview` rig, `reference.capture` | an invented map: an ortho frame's `units_per_pixel` against a floor of known size (`api/tests/reference_tests.rs`, skipped without a GPU adapter) |
 | 3 | Measure | `reference.sample`, `geometry.survey`, `reference.measure` | a synthetic PNG's shares; an invented structure's areas |
-| 4 | Review | the Reference view, `review.add` kind `reference`, the states | the verdict table as a test; a `shell.capture` of the view with no findings |
+| 4 (built) | Review | the Library's Art bible, the card page, the Style aside, `review.add` kind `reference`, the states | the verdict table, the Library's lines over invented cards (`app/reference.rs`, `ui/reference.rs`), a verdict over a card file and a `shell.capture` of the page with no findings (`api/tests/reference_bible_tests.rs`, capture skipped without a GPU adapter) |
 | 5 | Briefs | `reference.brief`, the plan's `references`, the `brief` param of `image.generate` | a frozen brief is byte-equal on a second cut; a disc input with a brief is `ai.disc_upload` |
 | 6 | The first set | the thirteen cards and the Spillway Application | each card `approved` by the owner; the report attaches the renders |
 

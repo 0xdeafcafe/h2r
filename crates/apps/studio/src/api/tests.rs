@@ -61,6 +61,7 @@ mod hud_kit_tests;
 mod ui_setting_tests;
 mod shader_tests;
 mod reference_tests;
+mod reference_bible_tests;
 mod siege_tests;
 mod new_map_tests;
 mod history_tests;
