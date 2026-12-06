@@ -36,6 +36,7 @@ pub(crate) mod select;
 pub mod stream;
 pub mod sync;
 pub mod tag_sync;
+pub mod world_cut;
 mod capabilities;
 mod edits;
 mod feedback;
@@ -273,6 +274,9 @@ pub struct Play {
     pub status: Option<Status>,
     /// Optional public tick stamp from hosts with counted map activations.
     status_activation: Option<u64>,
+    /// When the World cuts from Studio's frame to this game's picture
+    /// (`world_cut`): fed every polled status, started over per game.
+    pub world_cut: world_cut::Cut,
     /// Next read of the binary stream's writer counters over the control link.
     next_live_status: Instant,
     /// Scenario datum from edit.map, for the placement paths in edit.batch.
@@ -375,6 +379,7 @@ impl Play {
             conn: Conn::Off,
             status: None,
             status_activation: None,
+            world_cut: world_cut::Cut::default(),
             next_live_status: Instant::now(),
             scenario_tag: None,
 
@@ -758,6 +763,8 @@ impl Play {
         self.conn = Conn::Connecting;
         self.status = None;
         self.status_activation = None;
+        // A new game: the World keeps Studio's frame until it is in its level.
+        self.world_cut.reset();
         self.next_live_status = Instant::now();
         self.scenario_tag = None;
 
@@ -802,7 +809,7 @@ impl Play {
     }
 
     fn start_own_variant(&mut self, app: &mut App, variant: Option<&str>) -> Result<(), String> {
-        let launch = self.prepare_launch(app, true, variant, None)?;
+        let launch = self.prepare_launch(app, variant, None)?;
         self.run_launch(app, launch)?;
         Ok(())
     }
@@ -826,7 +833,7 @@ impl Play {
         if !Self::walkthrough_available(app) {
             return Err("Open a Halo 2 campaign scenario to start a walkthrough".into());
         }
-        let mut launch = self.prepare_launch(app, true, None, None)?;
+        let mut launch = self.prepare_launch(app, None, None)?;
         launch.hold = false;
         launch.bots = None;
         launch.walkthrough = true;
@@ -836,19 +843,15 @@ impl Play {
     /// The launch for the open map: writes the edited map to the scratch
     /// directory for `H2_MAP_DIR`.
     pub fn prepare(&mut self, app: &mut App) -> Result<launch::Launch, String> {
-        self.prepare_for(app, false)
+        self.prepare_launch(app, None, None)
     }
 
-    /// [`Self::prepare`], for the game in editor mode (`game.start`) or
-    /// with its own window (F5).
-    pub fn prepare_for(&mut self, app: &mut App, editor: bool) -> Result<launch::Launch, String> {
-        self.prepare_launch(app, editor, None, None)
-    }
-
+    /// Every game Studio starts is in editor mode (`--editor`): it boots
+    /// straight into the level with no menu, movie or loading screen
+    /// (docs/apps/studio/game-view.md, "No loading screens").
     fn prepare_launch(
         &mut self,
         app: &mut App,
-        editor: bool,
         variant: Option<&str>,
         package: Option<&launch::PackageMap>,
     ) -> Result<launch::Launch, String> {
@@ -905,13 +908,13 @@ impl Play {
             level,
             socket,
             map_dir: Some(map_dir),
-            editor,
+            editor: true,
             variant_file,
-            bots: self.bots.filter(|_| editor),
+            bots: self.bots,
             forge: false,
             map_variant_file: None,
-            size: self.world_size.filter(|_| editor),
-            hold: editor && std::mem::take(&mut app.pairing.hold_next),
+            size: self.world_size,
+            hold: std::mem::take(&mut app.pairing.hold_next),
             walkthrough: false,
         })
     }
@@ -1209,7 +1212,7 @@ impl Play {
                 }
                 Request::Stop => self.stop_game(app),
                 Request::StartPackage(preview) => {
-                    let launch = self.prepare_launch(app, true, None, Some(&preview));
+                    let launch = self.prepare_launch(app, None, Some(&preview));
                     if let Err(why) = launch.and_then(|launch| self.run_preview(app, launch, Some(preview))) {
                         app.error(format!("Package preview: {why}"));
                     }
@@ -1330,6 +1333,7 @@ impl Play {
         self.waiting = Waiting::Idle;
         self.status = None;
         self.status_activation = None;
+        self.world_cut.reset();
         self.session = None;
         self.baseline = None;
         self.edits = Edits::default();
@@ -1525,6 +1529,7 @@ impl Play {
                 let activation = status["at"]["activation"].as_u64();
                 if let Ok(s) = serde_json::from_value::<Status>(status) {
                     self.status_activation = activation;
+                    self.world_cut.observe(&s.at, self.reload_copy.is_some());
                     self.paused = s.at.paused;
                     self.controller = s.controller;
                     self.status = Some(s);

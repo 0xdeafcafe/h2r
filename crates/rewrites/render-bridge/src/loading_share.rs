@@ -68,3 +68,19 @@ pub fn inputs(mem: &dyn GuestMemory) -> Result<Inputs, MemFault> {
     })
 }
 
+
+static QUIET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A game a tool holds (`h2 play --editor`, set by `level_boot::set_editor`)
+/// draws no loading UI: the loading screen's scene draw and the cache-copy
+/// percentage are skipped, so the picture a tool reads during a load is the
+/// bare frame (docs/apps/studio/game-view.md, "No loading screens"). A
+/// player's game keeps both.
+pub fn set_quiet(on: bool) {
+    QUIET.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether loading UI is skipped ([`set_quiet`]).
+pub fn quiet() -> bool {
+    QUIET.load(std::sync::atomic::Ordering::Relaxed)
+}

@@ -388,4 +388,27 @@ mod tests {
         assert!(!eligible(&level, true, false));
         assert!(!eligible(&super::super::tests::mp_request(), true, false));
     }
+
+    /// Every level a Studio start boots (`h2 play --editor`: a mission at
+    /// any difficulty, a round, a script mode's options) skips the loading
+    /// widget, so the request goes through the plain main-menu replacement
+    /// and no shell screen is opened (docs/apps/studio/game-view.md, "No
+    /// loading screens"). A player's retail campaign start keeps it.
+    #[test]
+    fn no_studio_start_opens_the_loading_widget() {
+        let mut starts = Vec::new();
+        for difficulty in [Difficulty::Easy, Difficulty::Normal, Difficulty::Heroic, Difficulty::Legendary] {
+            starts.push(super::super::tests::request(difficulty));
+        }
+        let mut scripted = super::super::tests::request(Difficulty::Normal);
+        scripted.options = Some(vec![0; OPTIONS_SIZE as usize]);
+        starts.push(scripted);
+        starts.push(super::super::tests::mp_request());
+        for req in &starts {
+            for rendered in [true, false] {
+                assert!(!eligible(req, rendered, true), "{} {:?}", req.name, req.difficulty);
+            }
+        }
+        assert!(eligible(&starts[0], true, false), "a player's campaign start keeps retail's loading screen");
+    }
 }
