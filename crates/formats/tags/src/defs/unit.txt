@@ -67,7 +67,7 @@ struct unit 0x1c8
   0x1c0 block weapons 0x8 align 4 doc="Lists the weapons carried as part of the unit." -- V the unit's weapons: every element of every vehicle on 05a_deltaapproach and coagulation that has one names a weap (the turrets' guns, the warthog's horn, the ghost's, banshee's and phantom's guns)
     0x0 tagref weapon groups=weap -- V
 # bipd 0x314..0x360 is an engine extension: the Halo 3 biped numbers Halo 2's
-# bipd has no byte for, written by h3convert and read by sim_h3 for a bipd
+# bipd has no byte for, written by h3convert and read by h3_sim for a bipd
 # in Halo 3's format (docs/rewrites/h3-bipeds.md, "The extension bytes").
 # A Halo 2 bipd ends at 0x314.
 group bipd 0x360 retail=0x314

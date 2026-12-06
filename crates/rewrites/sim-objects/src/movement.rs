@@ -5,14 +5,17 @@
 //! The sandbox's `movement` field sets the model at game start
 //! ([`start`]); a rules capability may replace it before the first tick
 //! ([`rules_override`]); the first dispatch seals it. Each object then
-//! asks [`route`] with the model and the data its definition has:
+//! asks [`route`] with the model and the data its definition has. The
+//! model words are the sandbox's keys, data the engine owns; a game other
+//! than Halo 2 and Halo 1 plugs its step in through [`crate::steps`]:
 //!
 //! | Model | Has that game's data | Lacks it |
 //! |---|---|---|
 //! | `halo2` | Halo 2's update | Halo 2's update |
 //! | `halo1` | the Halo 1 step ([`Route::Halo1`]) | a named gap, then Halo 2's update |
-//! | `halo3`, a biped | the Halo 3 step ([`Route::Halo3`]) | a named gap, then Halo 2's update |
-//! | `halo3`, a vehicle | Halo 2's update (Halo 3 vehicles are not this system) | |
+//! | any other, a kind its registered step serves | that step ([`Route::Registered`]) | a named gap, then Halo 2's update |
+//! | any other, a kind its step does not serve | Halo 2's update | |
+//! | any other, no step registered | | a named gap, then Halo 2's update |
 //!
 //! Shields and damage follow the same model and the victim's data.
 
@@ -69,13 +72,28 @@ impl Kind {
     }
 }
 
-/// The games' data one definition carries.
+/// What the registered step for the model says about a definition
+/// ([`crate::steps::MovementSteps::claim`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Claim {
+    /// No step is registered for the model.
+    #[default]
+    NoStep,
+    /// A step is registered but does not move this kind of object.
+    NotServed,
+    /// The step serves the kind and the definition lacks its data.
+    Lacks,
+    /// The step serves the kind and the definition has its data.
+    Has,
+}
+
+/// The data one definition carries.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Data {
     /// An `h1mv` entry (the `+0xa4` mark, `sim_h1::lookup`).
     pub h1: bool,
-    /// Halo 3's format marker (`bipd·h3`, `sim_h3::lookup`).
-    pub h3: bool,
+    /// The registered step's claim.
+    pub claim: Claim,
 }
 
 /// What an object runs this tick.
@@ -85,8 +103,9 @@ pub enum Route {
     Halo2,
     /// The Halo 1 step; Halo 2's update runs when it is unported.
     Halo1,
-    /// The Halo 3 step; Halo 2's update runs when it is unported.
-    Halo3,
+    /// The model's registered step ([`crate::steps`]); Halo 2's update
+    /// runs when it is unported.
+    Registered(MovementModel),
     /// The model's game has no data in this definition: a named gap
     /// ([`Gaps::note`]), and Halo 2's update runs.
     Gap(MovementModel),
@@ -97,10 +116,14 @@ pub fn route(model: MovementModel, kind: Kind, data: Data) -> Route {
     match (model, kind) {
         (MovementModel::Halo2, _) => Route::Halo2,
         (MovementModel::Halo1, _) if data.h1 => Route::Halo1,
-        (MovementModel::Halo3, Kind::Biped) if data.h3 => Route::Halo3,
-        // Halo 3's vehicles run Halo 2's update (docs/tools/h3/vehicles.md).
-        (MovementModel::Halo3, Kind::Vehicle) => Route::Halo2,
-        (model, _) => Route::Gap(model),
+        (MovementModel::Halo1, _) => Route::Gap(MovementModel::Halo1),
+        (model, _) => match data.claim {
+            Claim::Has => Route::Registered(model),
+            // The step does not move this kind: Halo 2's update, no gap
+            // (a game's vehicles may stay Halo 2's, docs/tools/h3/vehicles.md).
+            Claim::NotServed => Route::Halo2,
+            Claim::Lacks | Claim::NoStep => Route::Gap(model),
+        },
     }
 }
 
@@ -245,14 +268,16 @@ pub fn gaps() -> Vec<Gap> {
 mod tests {
     use super::*;
 
-    const NONE: Data = Data { h1: false, h3: false };
-    const H1: Data = Data { h1: true, h3: false };
-    const H3: Data = Data { h1: false, h3: true };
+    const NONE: Data = Data { h1: false, claim: Claim::NoStep };
+    const H1: Data = Data { h1: true, claim: Claim::NoStep };
+    const HAS: Data = Data { h1: false, claim: Claim::Has };
+    const LACKS: Data = Data { h1: false, claim: Claim::Lacks };
+    const NOT_SERVED: Data = Data { h1: false, claim: Claim::NotServed };
 
     #[test]
     fn halo_2_runs_halo_2s_update_whatever_the_data() {
         for kind in [Kind::Biped, Kind::Vehicle] {
-            for data in [NONE, H1, H3, Data { h1: true, h3: true }] {
+            for data in [NONE, H1, HAS, LACKS, NOT_SERVED, Data { h1: true, claim: Claim::Has }] {
                 assert_eq!(route(MovementModel::Halo2, kind, data), Route::Halo2);
             }
         }
@@ -263,22 +288,22 @@ mod tests {
         for kind in [Kind::Biped, Kind::Vehicle] {
             assert_eq!(route(MovementModel::Halo1, kind, H1), Route::Halo1);
             assert_eq!(route(MovementModel::Halo1, kind, NONE), Route::Gap(MovementModel::Halo1));
-            assert_eq!(route(MovementModel::Halo1, kind, H3), Route::Gap(MovementModel::Halo1));
+            assert_eq!(route(MovementModel::Halo1, kind, HAS), Route::Gap(MovementModel::Halo1));
         }
     }
 
     #[test]
-    fn halo_3_bipeds_with_the_data_run_its_step_and_without_it_are_a_gap() {
-        assert_eq!(route(MovementModel::Halo3, Kind::Biped, H3), Route::Halo3);
-        assert_eq!(route(MovementModel::Halo3, Kind::Biped, NONE), Route::Gap(MovementModel::Halo3));
-        assert_eq!(route(MovementModel::Halo3, Kind::Biped, H1), Route::Gap(MovementModel::Halo3));
+    fn a_registered_step_runs_for_a_claimed_definition_and_a_lacking_one_is_a_gap() {
+        let m = MovementModel::Halo3;
+        assert_eq!(route(m, Kind::Biped, HAS), Route::Registered(m));
+        assert_eq!(route(m, Kind::Biped, LACKS), Route::Gap(m));
+        assert_eq!(route(m, Kind::Biped, NONE), Route::Gap(m), "no step registered");
+        assert_eq!(route(m, Kind::Biped, Data { h1: true, claim: Claim::Lacks }), Route::Gap(m));
     }
 
     #[test]
-    fn halo_3_vehicles_run_halo_2s_update_with_no_gap() {
-        for data in [NONE, H1, H3] {
-            assert_eq!(route(MovementModel::Halo3, Kind::Vehicle, data), Route::Halo2);
-        }
+    fn a_kind_the_registered_step_does_not_serve_runs_halo_2s_update_with_no_gap() {
+        assert_eq!(route(MovementModel::Halo3, Kind::Vehicle, NOT_SERVED), Route::Halo2);
     }
 
     #[test]

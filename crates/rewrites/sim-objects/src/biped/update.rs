@@ -118,8 +118,9 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
     let datum = core(host, object, ObjectCore::DEFINITION).raw();
     let mark = [crate::h1::MARK_AT, crate::h1::ID_AT].map(|at| host.read32(definition.wrapping_add(at)));
     let h1 = crate::h1::entry(mark[0], mark[1]);
-    let data = Data { h1: h1.is_some(), h3: sim_h3::lookup::has_data(host.format_of(datum)) };
     let model = host.movement_model();
+    let steps = host.movement_steps();
+    let data = Data { h1: h1.is_some(), claim: steps.claim(model, Kind::Biped, host.format_of(datum)) };
     match route(model, Kind::Biped, data) {
         Route::Halo1 => {
             let entry = h1.expect("the route has the mark");
@@ -127,8 +128,8 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
                 return true;
             }
         }
-        Route::Halo3 => {
-            if crate::h3::ran(host.h3_step(object), "biped", datum) {
+        Route::Registered(model) => {
+            if crate::steps::ran(steps.step(model, Kind::Biped, object), model, "biped", datum) {
                 return true;
             }
         }
@@ -403,17 +404,18 @@ mod tests {
         let (mut f, o) = biped();
         f.model = MovementModel::Halo3;
         f.format = TagFormat::Halo3;
-        f.h3 = Some(crate::h3::Step::Ran);
+        f.registered = Some(crate::steps::Step::Ran);
         assert!(block_on(update(&mut f, o)));
-        assert_eq!(f.log, [format!("h3_step({o:#x})")]);
+        assert_eq!(*f.step_log.lock().unwrap(), [format!("step({o:#x})")]);
+        assert!(f.log.is_empty(), "Halo 2's update does not run");
         assert_eq!(f.frames, 0, "no frame is taken");
         for model in [MovementModel::Halo1, MovementModel::Halo2] {
             let (mut f, o) = biped();
             f.model = model;
             f.format = TagFormat::Halo3;
-            f.h3 = Some(crate::h3::Step::Ran);
+            f.registered = Some(crate::steps::Step::Ran);
             assert!(block_on(update(&mut f, o)));
-            assert!(f.log.iter().all(|l| !l.starts_with("h3_step")), "{model}");
+            assert!(f.step_log.lock().unwrap().is_empty(), "{model}");
         }
     }
 

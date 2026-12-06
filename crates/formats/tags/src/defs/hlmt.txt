@@ -5,7 +5,7 @@
 # No community tag definition was used.
 
 # hlmt 0xfc..0x104 is an engine extension: the Halo 3 damage flags Halo 2's
-# new_damage_info has no bit for, written by h3convert and read by sim_h3 for
+# new_damage_info has no bit for, written by h3convert and read by h3_sim for
 # a hlmt in Halo 3's format. Every other Halo 3 damage number is a
 # new_damage_info field of the same name (docs/rewrites/h3-bipeds.md, "The
 # extension bytes"). A Halo 2 hlmt ends at 0xfc.

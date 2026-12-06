@@ -29,16 +29,17 @@ crate_tree(
 )
 
 workspace_library(
-    name = "sim-h3",
-    crate = "sim_h3",
-    crate_root = "crates/rewrites/sim-h3/src/lib.rs",
+    name = "h3-sim",
+    crate = "h3_sim",
+    crate_root = "crates/games/h3-sim/src/lib.rs",
     description = "Halo 3 biped movement, shields and damage as a native sim system (docs/rewrites/h3-bipeds.md)",
     features = [],
-    manifest = "crates/rewrites/sim-h3",
-    package = "sim-h3",
+    manifest = "crates/games/h3-sim",
+    package = "h3-sim",
     tree = ":lib-tree",
     version = "0.1.0",
     deps = [
+        "//crates/rewrites/sim-objects:sim-objects",
         "//crates/rewrites/sim-tags:sim-tags",
         "//crates/rewrites/sim-world:sim-world",
     ],
@@ -46,15 +47,16 @@ workspace_library(
 
 workspace_test(
     name = "unit-tests",
-    crate = "sim_h3",
-    crate_root = "crates/rewrites/sim-h3/src/lib.rs",
+    crate = "h3_sim",
+    crate_root = "crates/games/h3-sim/src/lib.rs",
     description = "Halo 3 biped movement, shields and damage as a native sim system (docs/rewrites/h3-bipeds.md)",
     features = [],
-    manifest = "crates/rewrites/sim-h3",
-    package = "sim-h3",
+    manifest = "crates/games/h3-sim",
+    package = "h3-sim",
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//crates/rewrites/sim-objects:sim-objects",
         "//crates/rewrites/sim-tags:sim-tags",
         "//crates/rewrites/sim-world:sim-world",
     ],

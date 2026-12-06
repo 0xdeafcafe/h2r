@@ -349,6 +349,12 @@ pub trait VehicleHost {
         crate::h1::Step::Unported(crate::h1::NO_STORE)
     }
 
+    /// The movement steps games registered ([`crate::steps`]); the
+    /// process's registry unless a host holds its own.
+    fn movement_steps(&self) -> std::sync::Arc<crate::steps::MovementSteps> {
+        crate::steps::registered()
+    }
+
     /// The match's movement model; the first call of a match seals it
     /// against a rules override ([`crate::movement`]).
     fn movement_model(&mut self) -> crate::movement::MovementModel {
@@ -422,7 +428,9 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
     // (the shared dispatch, docs/rewrites/h1-physics.md, "Which objects").
     let datum = body.field(ObjectCore::DEFINITION).raw();
     let model = host.movement_model();
-    match crate::movement::route(model, crate::movement::Kind::Vehicle, crate::movement::Data { h1: def.h1mv.is_some(), h3: false }) {
+    let steps = host.movement_steps();
+    let claim = steps.claim(model, crate::movement::Kind::Vehicle, sim_tags::formats::of(datum));
+    match crate::movement::route(model, crate::movement::Kind::Vehicle, crate::movement::Data { h1: def.h1mv.is_some(), claim }) {
         crate::movement::Route::Halo1 => {
             let entry = def.h1mv.expect("the route has the mark");
             if crate::h1::ran(host.h1_step(body, object, entry), "vehicle", entry) {
@@ -430,7 +438,12 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
             }
         }
         crate::movement::Route::Gap(model) => crate::movement::note_gap(model, crate::movement::Kind::Vehicle, datum),
-        crate::movement::Route::Halo2 | crate::movement::Route::Halo3 => {}
+        crate::movement::Route::Registered(model) => {
+            if crate::steps::ran(steps.step(model, crate::movement::Kind::Vehicle, object), model, "vehicle", datum) {
+                return 1;
+            }
+        }
+        crate::movement::Route::Halo2 => {}
     }
     let gated = gate(body.field(ObjectCore::DAMAGE_FLAGS), &def);
     let mut changed = false;

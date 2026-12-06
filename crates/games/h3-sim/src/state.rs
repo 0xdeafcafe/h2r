@@ -2,7 +2,7 @@
 //! (docs/rewrites/h3-bipeds.md, "Saves, networking and determinism"), and
 //! its fixed little-endian layout in the world's `H3` section.
 
-use sim_world::{Reader, RestoreError, Writer, kind};
+use sim_world::{Reader, RestoreError, Writer};
 
 /// The motor's mode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -105,7 +105,7 @@ impl H3Object {
     }
 
     pub(crate) fn read(r: &mut Reader<'_>) -> Result<Self, RestoreError> {
-        let corrupt = |what| RestoreError::Corrupt { kind: kind::H3, what };
+        let corrupt = |what| RestoreError::Corrupt { kind: crate::store::KIND, what };
         let handle = r.u32()?;
         let mode = Mode::from_byte(r.u8()?).ok_or_else(|| corrupt("a mode of none"))?;
         let flag = |b: u8| match b {

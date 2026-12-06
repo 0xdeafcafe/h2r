@@ -4,3 +4,4 @@ Every crate for one game other than Halo 2: Halo 1, Halo 3 and later. A crate he
 
 | Crate | What it is |
 |---|---|
+| `h3-sim` | Halo 3 biped movement, shields and damage behind `sim-objects`'s `MovementStep` seam ([h3-bipeds.md](../../docs/rewrites/h3-bipeds.md)) |

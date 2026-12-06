@@ -1,5 +1,5 @@
 [package]
-name = "sim-h3"
+name = "h3-sim"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -10,6 +10,8 @@ status = "in progress"
 doc = ["rewrites/h3-bipeds.md"]
 
 [dependencies]
+# The movement seam this crate implements (`MovementStep`, `Step`).
+sim-objects.workspace = true
 # The format table's `TagFormat`: a definition in Halo 3's format is marked.
 sim-tags.workspace = true
 # The `Store` the `H3` section is, and its save reader and writer.

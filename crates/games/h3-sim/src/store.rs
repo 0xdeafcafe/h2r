@@ -7,10 +7,14 @@ use std::any::Any;
 use std::collections::BTreeMap;
 
 use sim_tags::formats::TagFormat;
-use sim_world::{Reader, RestoreError, Store, Writer, kind};
+use sim_world::{Reader, RestoreError, Store, Writer};
 
 use crate::state::H3Object;
 use crate::{Step, biped, lookup};
+
+/// The section's kind: the first of `sim-world`'s game kinds
+/// (`sim_world::kind::GAME_FIRST`).
+pub const KIND: u16 = sim_world::kind::GAME_FIRST;
 
 /// The section's layout version.
 pub const VERSION: u16 = 1;
@@ -61,7 +65,7 @@ impl H3Store {
 
 impl Store for H3Store {
     fn kind(&self) -> u16 {
-        kind::H3
+        KIND
     }
     fn version(&self) -> u16 {
         VERSION
@@ -76,7 +80,7 @@ impl Store for H3Store {
     }
     fn decode(&self, version: u16, body: &[u8]) -> Result<Box<dyn Any + Send>, RestoreError> {
         if version != VERSION {
-            return Err(RestoreError::SectionVersion { kind: kind::H3, version });
+            return Err(RestoreError::SectionVersion { kind: KIND, version });
         }
         let mut r = Reader::new(body);
         let n = r.u32()?;
@@ -84,11 +88,11 @@ impl Store for H3Store {
         for _ in 0..n {
             let o = H3Object::read(&mut r)?;
             if objects.last_key_value().is_some_and(|(k, _)| *k >= o.handle) {
-                return Err(RestoreError::Corrupt { kind: kind::H3, what: "objects out of handle order" });
+                return Err(RestoreError::Corrupt { kind: KIND, what: "objects out of handle order" });
             }
             objects.insert(o.handle, o);
         }
-        r.end(kind::H3)?;
+        r.end(KIND)?;
         Ok(Box::new(objects))
     }
     fn install(&mut self, state: Box<dyn Any + Send>) {

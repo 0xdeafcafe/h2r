@@ -93,3 +93,15 @@ fn a_section_with_a_bad_body_or_order_is_refused() {
     long.push(0);
     assert!(s.decode(crate::store::VERSION, &long).is_err());
 }
+
+#[test]
+fn the_registered_step_claims_halo_3_bipeds_only_and_is_unported() {
+    use sim_objects::movement::{Claim, Kind, MovementModel};
+    let mut steps = sim_objects::steps::MovementSteps::default();
+    crate::seam::register_in(&mut steps);
+    let m = MovementModel::Halo3;
+    assert_eq!(steps.claim(m, Kind::Biped, TagFormat::Halo3), Claim::Has);
+    assert_eq!(steps.claim(m, Kind::Biped, TagFormat::Halo2), Claim::Lacks);
+    assert_eq!(steps.claim(m, Kind::Vehicle, TagFormat::Halo3), Claim::NotServed);
+    assert!(matches!(steps.step(m, Kind::Biped, 1), Step::Unported(_)));
+}

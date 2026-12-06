@@ -263,12 +263,10 @@ pub trait BipedHost {
         crate::h1::Step::Unported(crate::h1::NO_STORE)
     }
 
-    /// The Halo 3 biped step (`sim_h3::biped::step`) for a biped whose
-    /// definition is in Halo 3's format. A host with no `H3` store answers
-    /// [`crate::h3::NO_STORE`].
-    fn h3_step(&mut self, object: u32) -> crate::h3::Step {
-        let _ = object;
-        crate::h3::Step::Unported(crate::h3::NO_STORE)
+    /// The movement steps games registered ([`crate::steps`]); the
+    /// process's registry unless a host holds its own.
+    fn movement_steps(&self) -> std::sync::Arc<crate::steps::MovementSteps> {
+        crate::steps::registered()
     }
 
     /// The match's movement model; the first call of a match seals it
@@ -311,8 +309,10 @@ pub(crate) mod fake {
         pub(crate) length: u32,
         /// What `h1_step` answers; `None` is the trait's default.
         pub(crate) h1: Option<crate::h1::Step>,
-        /// What `h3_step` answers; `None` is the trait's default.
-        pub(crate) h3: Option<crate::h3::Step>,
+        /// What the registered fake step answers; `None` registers no step.
+        pub(crate) registered: Option<crate::steps::Step>,
+        /// The fake step's calls, shared with the registry's copies.
+        pub(crate) step_log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
         /// The match's movement model.
         pub(crate) model: crate::movement::MovementModel,
         /// The format `format_of` answers for every definition.
@@ -331,6 +331,29 @@ pub(crate) mod fake {
             let mut r = ObjectRecord::with_core(0, 0, 0x500);
             r.body_addr = 0x1000 + 0x1000 * self.table.len();
             self.table.alloc(r).expect("a free slot").raw()
+        }
+    }
+
+    /// A registered step for a game under the `halo3` model key that
+    /// claims definitions in that key's format and serves bipeds only.
+    pub(crate) struct FakeStep {
+        pub(crate) answer: crate::steps::Step,
+        pub(crate) log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    impl crate::steps::MovementStep for FakeStep {
+        fn model(&self) -> crate::movement::MovementModel {
+            crate::movement::MovementModel::Halo3
+        }
+        fn serves(&self, kind: crate::movement::Kind) -> bool {
+            kind == crate::movement::Kind::Biped
+        }
+        fn claims(&self, format: sim_tags::formats::TagFormat) -> bool {
+            format == sim_tags::formats::TagFormat::Halo3
+        }
+        fn step(&self, _: crate::movement::Kind, object: u32) -> crate::steps::Step {
+            self.log.lock().unwrap().push(format!("step({object:#x})"));
+            self.answer
         }
     }
 
@@ -532,9 +555,12 @@ pub(crate) mod fake {
             self.log.push(format!("h1_step({object:#x}, {entry:#x})"));
             self.h1.unwrap_or(crate::h1::Step::Unported(crate::h1::NO_STORE))
         }
-        fn h3_step(&mut self, object: u32) -> crate::h3::Step {
-            self.log.push(format!("h3_step({object:#x})"));
-            self.h3.unwrap_or(crate::h3::Step::Unported(crate::h3::NO_STORE))
+        fn movement_steps(&self) -> std::sync::Arc<crate::steps::MovementSteps> {
+            let mut steps = crate::steps::MovementSteps::default();
+            if let Some(answer) = self.registered {
+                steps.register(std::sync::Arc::new(FakeStep { answer, log: self.step_log.clone() }));
+            }
+            std::sync::Arc::new(steps)
         }
         fn movement_model(&mut self) -> crate::movement::MovementModel {
             self.model
