@@ -119,7 +119,7 @@ same image: the `LevelId` travels as a retail level's identity does
 
 | Setting | Values | Applies |
 |---|---|---|
-| `game.sandbox` | `native` (default: the level's own game), `halo1`, `halo2` | the level's next load |
+| `game.sandbox` | `native` (default: the level's own game), `halo1`, `halo2`, `halo3` | the level's next load |
 
 One row, "Sandbox", on the pregame pages (`game_core::h1_options`,
 `content/ui/screens/h1-options.yaml`): the campaign's pregame page, the

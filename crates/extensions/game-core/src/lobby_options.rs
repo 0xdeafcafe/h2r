@@ -474,13 +474,13 @@ mod tests {
 
     #[test]
     fn the_sandbox_line_shows_while_another_games_sandbox_is_chosen() {
-        use crate::setting_defs::{SANDBOX_HALO1, SANDBOX_HALO2, SANDBOX_NATIVE};
+        use crate::setting_defs::{SANDBOX_HALO1, SANDBOX_HALO2, SANDBOX_HALO3, SANDBOX_NATIVE};
         use settings::Value;
 
         let def = h1_options::SANDBOX.def;
         let store = Store::defaults(&[def]);
         assert!(!halo1_active(&store), "native");
-        for v in [SANDBOX_HALO1, SANDBOX_HALO2] {
+        for v in [SANDBOX_HALO1, SANDBOX_HALO2, SANDBOX_HALO3] {
             store.set(def.key, Value::Int(v)).unwrap();
             assert!(halo1_active(&store), "{v}");
         }

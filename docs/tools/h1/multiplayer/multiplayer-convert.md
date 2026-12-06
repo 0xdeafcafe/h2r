@@ -89,7 +89,7 @@ rendered from the level** (`h2 h1 cards`,
 ## Halo 1 options (**Built**, tests only: `boot::h1_options`, `boot::h1_options_row`)
 
 The one per-game choice is the sandbox: `game.sandbox` (`native` default,
-`halo1`, `halo2`), a "Sandbox" row on the pregame pages. The settings, the
+`halo1`, `halo2`, `halo3`), a "Sandbox" row on the pregame pages. The settings, the
 build on load and the data table are in
 [asset-store.md](../asset-store.md) ("Settings", "The sandbox table").
 

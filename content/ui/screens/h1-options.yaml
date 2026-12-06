@@ -21,7 +21,7 @@ rows:
   row.0:
     kind: value
     text: "Sandbox"
-    values: ["Native", "Halo 1", "Halo 2"]
+    values: ["Native", "Halo 1", "Halo 2", "Halo 3"]
     help: "Weapons, vehicles, characters and health, from the next load."
     setting: game.sandbox
-    explain: "Which game's weapons, vehicles, characters and health this level plays with. Native keeps the level's own game's. Halo 1 or Halo 2 swaps in that game's. From the next load."
+    explain: "Which game's weapons, vehicles, characters and health this level plays with. Native keeps the level's own game's. Halo 1, Halo 2 or Halo 3 swaps in that game's. From the next load."
