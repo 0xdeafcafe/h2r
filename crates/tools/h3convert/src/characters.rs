@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
 
 use h1store::Refs;
+use h3map::biped::{Biped, DamageInformation};
 use h3map::resource::MapSet;
 use h3map::{FourCc, TagId as H3Id};
 use h1_assets::models::h1 as h1m;
@@ -18,7 +19,7 @@ use tags::defs::{self, Defs, Record, Target, Val};
 use tags::repo::{LooseTag, TagFormat, TagKey};
 
 use crate::objects::{
-    Collision, Header, ModelRefs, Object, Out, coll_root, h3_key, hlmt_root_animated, mode_out, read_collision,
+    Collision, Header, ModelRefs, Object, Out, coll_root, h3_key, hlmt_root_edited, mode_out, read_collision,
     render_model,
 };
 use crate::structure::key;
@@ -111,6 +112,17 @@ pub struct BipedSource {
     /// `None` when the map has no such `chdt` (the template's HUD stays,
     /// a named loss).
     pub hud: Option<TagKey>,
+    /// Halo 3's movement numbers ([`biped_numbers`]); `None` leaves the
+    /// template's (a test's).
+    pub numbers: Option<Biped>,
+    /// The Halo 2 global material names of the living and dead bodies
+    /// (`living_global_material_name`, `dead_global_material_name`), the
+    /// Halo 3 names resolved through the conversion's list; `None` keeps
+    /// the template's (named in the losses).
+    pub materials: (Option<String>, Option<String>),
+    /// The converted `jpt!` each melee slot names: (Halo 2 `unit` field,
+    /// key of the damage effect).
+    pub melee: Vec<(&'static str, TagKey)>,
 }
 
 /// Where one Halo 3 multiplayer player character's tags are, and the Halo
@@ -298,6 +310,49 @@ pub fn convert_player<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2: 
     let (mode_key, m) = render_model(set, render, prefix, &mut losses)?;
     let (h1, extra) = model::to_halo1_skinned(&m, false)?;
     materials.extend(m.materials.iter().map(|x| x.key.clone()));
+
+    // Halo 3's numbers: the biped part and character physics, the damage
+    // effects its melee slots name, the materials of its bodies.
+    let numbers = h3map::biped::read_biped(&mut set.main, bipd)?;
+    let mut melee = Vec::new();
+    let mut named = Vec::new();
+    for (h2, h3, id) in [
+        ("unit.melee_damage", "melee_damage", numbers.melee_damage),
+        ("unit.boarding_melee_damage", "boarding_melee_damage", numbers.boarding_melee_damage),
+        ("unit.landing_melee_damage", "landing_melee_damage", numbers.landing_melee_damage),
+        ("unit.flurry_melee_damage", "flurry_melee_damage", numbers.flurry_melee_damage),
+    ] {
+        if !id.is_none() {
+            named.push((h2, h3, id));
+        }
+    }
+    if !numbers.eviction_melee_damage.is_none() {
+        losses.push((bipd_key.clone(), "eviction_melee_damage: Halo 2's unit has no such slot".to_owned()));
+    }
+    let refs: Vec<(FourCc, H3Id)> = named.iter().map(|(_, _, id)| (FourCc::new("jpt!").expect("fourcc"), *id)).collect();
+    let damage = crate::arsenal::convert_refs(set, prefix, halo2, None, &bipd_key, &refs);
+    losses.extend(damage.losses);
+    for ((h2, h3, _), k) in named.iter().zip(&damage.keys) {
+        match k {
+            Some(k) => melee.push((*h2, k.clone())),
+            None => losses.push((bipd_key.clone(), format!("{h3}: its damage effect did not convert; Halo 2's player's stays"))),
+        }
+    }
+    tags.extend(damage.tags);
+    let mut body_material = |id: u32, what: &str| -> Option<String> {
+        let name = set.main.string_id(id).unwrap_or("").to_owned();
+        match crate::materials::index(&name, halo2) {
+            Some(i) => Some(halo2[i as usize].clone()),
+            None => {
+                losses.push((bipd_key.clone(), format!("{what}: global material {name:?} is in no list; Halo 2's player's stays")));
+                None
+            }
+        }
+    };
+    let materials_of = (
+        body_material(numbers.living_global_material_name, "living_global_material_name"),
+        body_material(numbers.dead_global_material_name, "dead_global_material_name"),
+    );
     let source = BipedSource {
         key: bipd_key.clone(),
         hlmt: hlmt_key.clone(),
@@ -313,6 +368,9 @@ pub fn convert_player<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2: 
                 None
             }
         },
+        numbers: Some(numbers),
+        materials: materials_of,
+        melee,
     };
     tags.push(mode_out(&m, mode_key.clone(), &h1, &extra, false)?);
 
@@ -343,8 +401,29 @@ pub fn convert_player<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2: 
     let coll_id = hlmt_refs.id(&coll_key);
     let phmo_id = hlmt_refs.id(&phmo_key);
     let graph_id = hlmt_refs.id(&graph_key);
-    let hlmt_root =
-        hlmt_root_animated(&h1, mode_id, Some((coll_id, &col, globals.as_slice())), Some(phmo_id), Some(graph_id))?;
+    let info = h3map::biped::read_damage_information(&mut set.main, hlmt)?;
+    let section_names: Vec<String> = info.as_ref().map_or_else(Vec::new, |i| {
+        i.sections.iter().map(|x| set.main.string_id(x.name).unwrap_or("").to_owned()).collect()
+    });
+    let mut damage_losses = Vec::new();
+    let hlmt_root = hlmt_root_edited(
+        &h1,
+        mode_id,
+        Some((coll_id, &col, globals.as_slice())),
+        Some(phmo_id),
+        Some(graph_id),
+        &[],
+        &mut |r| {
+            if let Some(i) = &info {
+                damage_losses = damage_information(r, i, &section_names)?;
+            }
+            Ok(())
+        },
+    )?;
+    if info.is_none() {
+        damage_losses.push("no damage information: Halo 3 damage and shields have nothing to read".to_owned());
+    }
+    losses.extend(damage_losses.into_iter().map(|l| (hlmt_key.clone(), l)));
     tags.push(Out { key: hlmt_key, root: hlmt_root, raw: Vec::new(), refs: hlmt_refs });
     tags.push(Out { key: coll_key, root: coll_root(&col, false), raw: Vec::new(), refs: Refs::new() });
     tags.push(Out { key: phmo_key, root: phmo_root, raw: Vec::new(), refs: Refs::new() });
@@ -387,10 +466,12 @@ pub const UNIT_MARKERS: [&str; 3] = ["unit.camera_marker_name", "unit.right_hand
 /// The Spartan's `bipd`: Halo 2's player biped `template`
 /// ([`HALO2_PLAYER`], read from the store) with the Spartan's model chain
 /// (`hlmt`, its `mode` the one predicted resource), bounding sphere and
-/// node indices. Every other field is Halo 2's player's (movement, shapes,
-/// damage, HUD, weapons): Halo 3's `bipd` and `unit` have no checked
-/// layout here. Each node or marker the Spartan's model lacks is a
-/// returned loss.
+/// node indices, and Halo 3's numbers ([`biped_numbers`]: the retail
+/// fields and the `h3` extension; the tag is written in Halo 3's format, so
+/// it carries the `bipd·h3` marker), its melee damage effects and body
+/// materials. Every other field is Halo 2's player's (shapes, HUD,
+/// weapons). Each node or marker the Spartan's model lacks, and each
+/// Halo 3 value with no field, is a returned loss.
 pub fn spartan_biped(template: &LooseTag, src: &BipedSource) -> Result<(LooseTag, Vec<String>)> {
     let d = Defs::builtin().group(FourCC(*b"bipd")).expect("a Halo 2 definition");
     let mut r = defs::decode(d, template).map_err(|e| invalid(format!("{}: {e}", template.key)))?;
@@ -429,10 +510,226 @@ pub fn spartan_biped(template: &LooseTag, src: &BipedSource) -> Result<(LooseTag
             losses.push(format!("{path}: the model has no marker {m}"));
         }
     }
+    if let Some(b) = &src.numbers {
+        losses.extend(biped_numbers(&mut r, b)?);
+    }
+    for (path, key) in &src.melee {
+        put(&mut r, *path, Val::Ref { group: FourCC(*b"jpt!").as_u32(), target: Target::Key(key.clone()) })?;
+    }
+    for (path, name) in
+        [("living_global_material_name", &src.materials.0), ("dead_global_material_name", &src.materials.1)]
+    {
+        if let Some(name) = name {
+            put(&mut r, path, Val::text(name))?;
+        }
+    }
     let region = match &template.body {
         tags::repo::Body::Tree(t) => t.region,
         _ => return Err(invalid(format!("{}: an alias, not a tree", template.key))),
     };
     let tag = defs::encode_as(d, src.key.clone(), &r, region, TagFormat::Halo3).map_err(|e| invalid(format!("{}: {e}", src.key)))?;
     Ok((tag, losses))
+}
+
+/// Halo 3's `biped_flags` bit names, by bit (docs/rewrites/h3-bipeds.md).
+pub const H3_BIPED_FLAGS: [&str; 13] = [
+    "turns_without_animating",
+    "bit_1",
+    "immune_to_falling_damage",
+    "bit_3",
+    "bit_4",
+    "bit_5",
+    "random_speed_increase",
+    "bit_7",
+    "spawn_death_children_on_destroy",
+    "stunned_by_emp_damage",
+    "dead_physics_when_stunned",
+    "always_ragdoll_when_dead",
+    "snaps_turns",
+];
+
+/// Halo 3's `biped_flags` bits Halo 2's `bipd` flags (`+0x1f0`) name the
+/// same: (Halo 3 bit, Halo 2 bit). Halo 3's `spawn_death_children_on_destroy`,
+/// `stunned_by_emp_damage` and `dead_physics_when_stunned` (bits 8 to 10)
+/// are Halo 2's bits 9 to 11.
+pub const BIPED_FLAG_BITS: [(u32, u32); 5] = [(0, 0), (2, 2), (8, 9), (9, 10), (10, 11)];
+
+/// Halo 2's `bipd` flags for Halo 3's `biped_flags` `h3`: the bits both
+/// games name take Halo 3's value, every other bit of `template` (Halo 2's
+/// `passes_through_other_bipeds` and `uses_limp_body_physics`) is kept; and
+/// the names of the Halo 3 bits set that Halo 2 has no bit for.
+pub fn biped_flags(h3: u32, template: u32) -> (u32, Vec<String>) {
+    let mapped = BIPED_FLAG_BITS.iter().fold(0u32, |m, (_, h2)| m | 1 << h2);
+    let mut out = template & !mapped;
+    let mut lost = Vec::new();
+    for bit in 0..32 {
+        if h3 & (1 << bit) == 0 {
+            continue;
+        }
+        match BIPED_FLAG_BITS.iter().find(|(b, _)| *b == bit) {
+            Some((_, h2)) => out |= 1 << h2,
+            None => lost.push(H3_BIPED_FLAGS.get(bit as usize).map_or_else(|| format!("bit {bit}"), |n| (*n).to_owned())),
+        }
+    }
+    (out, lost)
+}
+
+/// The float fields of Halo 2's `bipd` Halo 3's numbers land in, by the
+/// Halo 2 field's path: the retail fields of the same name and meaning
+/// (angles in radians in both), then the `h3` extension's.
+pub fn biped_floats(b: &Biped) -> Vec<(&'static str, f32)> {
+    vec![
+        ("moving_turning_speed", b.moving_turning_speed),
+        ("stationary_turning_threshold", b.stationary_turning_threshold),
+        ("cosine_stationary_turning_threshold", b.cosine_stationary_turning_threshold),
+        ("jump_velocity", b.jump_velocity),
+        ("maximum_soft_landing_time", b.maximum_soft_landing_time),
+        ("maximum_hard_landing_time", b.maximum_hard_landing_time),
+        ("minimum_soft_landing_velocity", b.minimum_soft_landing_velocity),
+        ("minimum_hard_landing_velocity", b.minimum_hard_landing_velocity),
+        ("maximum_hard_landing_velocity", b.maximum_hard_landing_velocity),
+        ("death_hard_landing_velocity", b.death_hard_landing_velocity),
+        ("stun_duration", b.stun_duration),
+        ("crouch_transition_time", b.crouch_transition_time),
+        ("crouch_transition_velocity", b.crouch_transition_velocity),
+        ("unit.stunned_movement_threshold", b.stunned_movement_threshold),
+        ("height_standing", b.height_standing),
+        ("height_crouching", b.height_crouching),
+        ("radius", b.radius),
+        ("mass", b.mass),
+        ("maximum_slope_angle", b.maximum_slope_angle),
+        ("downhill_falloff_angle", b.downhill_falloff_angle),
+        ("downhill_cutoff_angle", b.downhill_cutoff_angle),
+        ("uphill_falloff_angle", b.uphill_falloff_angle),
+        ("uphill_cutoff_angle", b.uphill_cutoff_angle),
+        ("downhill_velocity_scale", b.downhill_velocity_scale),
+        ("uphill_velocity_scale", b.uphill_velocity_scale),
+        ("cosine_maximum_slope_angle", b.cosine_maximum_slope_angle),
+        ("negative_sine_downhill_falloff_angle", b.negative_sine_downhill_falloff_angle),
+        ("negative_sine_downhill_cutoff_angle", b.negative_sine_downhill_cutoff_angle),
+        ("sine_uphill_falloff_angle", b.sine_uphill_falloff_angle),
+        ("sine_uphill_cutoff_angle", b.sine_uphill_cutoff_angle),
+        ("bank_angle", b.bank_angle),
+        ("bank_apply_time", b.bank_apply_time),
+        ("bank_decay_time", b.bank_decay_time),
+        ("pitch_ratio", b.pitch_ratio),
+        ("maximum_velocity", b.maximum_velocity),
+        ("maximum_sidestep_velocity", b.maximum_sidestep_velocity),
+        ("acceleration", b.acceleration),
+        ("deceleration", b.deceleration),
+        ("angular_velocity_maximum", b.angular_velocity_maximum),
+        ("angular_acceleration_maximum", b.angular_acceleration_maximum),
+        ("crouch_velocity_modifier", b.crouch_velocity_modifier),
+        // The `h3` extension (`bipd +0x31c..+0x35c`).
+        ("climb_inflection_angle", b.climb_inflection_angle),
+        ("airborne_reaction_time_scale", b.airborne_reaction_time_scale),
+        ("ground_adhesion_velocity_scale", b.ground_adhesion_velocity_scale),
+        ("gravity_scale", b.gravity_scale),
+        ("ground_normal_dampening", b.ground_normal_dampening),
+        ("root_offset_maximum_scale", b.root_offset_maximum_scale),
+        ("root_offset_dampening", b.root_offset_dampening),
+        ("following_camera_scale", b.following_camera_scale),
+        ("root_leaning_scale", b.root_leaning_scale),
+        ("foot_roll_maximum", b.foot_roll_maximum),
+        ("foot_pitch_maximum", b.foot_pitch_maximum),
+        ("pivot_on_foot_scale", b.pivot_on_foot_scale),
+        ("pivot_minimum_foot_delta", b.pivot_minimum_foot_delta),
+        ("pivot_stride_length_scale", b.pivot_stride_length_scale),
+        ("pivot_throttle_scale", b.pivot_throttle_scale),
+        ("pivot_offset_dampening", b.pivot_offset_dampening),
+    ]
+}
+
+/// Writes Halo 3's movement numbers `b` into a Halo 2 `bipd` record: the
+/// floats of [`biped_floats`], the flags ([`biped_flags`]), `physics_flags`
+/// (`biped_flags_2` bits 0 to 6, Halo 2's names) and the extension's
+/// `h3_flags_2` (bit 7) and `flying_flags`. The returned losses name the
+/// Halo 3 values Halo 2 has no field for and the Halo 2 values kept.
+pub fn biped_numbers(r: &mut Record, b: &Biped) -> Result<Vec<String>> {
+    let put = |r: &mut Record, path: &str, v: Val| r.set(path, v).map_err(|e| invalid(format!("bipd {path}: {e}")));
+    for (path, v) in biped_floats(b) {
+        put(r, path, Val::Float(v))?;
+    }
+    let template = match r.at("flags") {
+        Some(Val::Flags(f)) => *f,
+        other => return Err(invalid(format!("bipd flags: {other:?} is not a flag word"))),
+    };
+    let (flags, lost) = biped_flags(b.biped_flags, template);
+    put(r, "flags", Val::Flags(flags))?;
+    let mut losses = Vec::new();
+    if !lost.is_empty() {
+        losses.push(format!("biped_flags with no Halo 2 bit: {}", lost.join(", ")));
+    }
+    put(r, "physics_flags", Val::Flags(b.biped_flags_2 & 0x7f))?;
+    put(r, "h3_flags_2", Val::Flags(b.biped_flags_2 >> 7 & 1))?;
+    if b.biped_flags_2 >> 8 != 0 {
+        losses.push(format!("biped_flags_2 bits {:#x} have no field", b.biped_flags_2 >> 8 << 8));
+    }
+    put(r, "flying_flags", Val::Flags(b.flying_flags))?;
+    losses.push(
+        "dead sphere, pill and sphere shapes, camera heights and autoaim: Halo 2's player's stay; Halo 3's pills are the collision step's"
+            .to_owned(),
+    );
+    Ok(losses)
+}
+
+/// Halo 3's `new_damage_info` flag bits Halo 2's names (bits 0 to 8).
+pub const DAMAGE_FLAGS_RETAIL: u32 = 0x1ff;
+/// Halo 3's damage section flag bits Halo 2's names (bits 0 to 8).
+pub const SECTION_FLAGS_RETAIL: u32 = 0x1ff;
+
+/// Writes Halo 3's damage information into the `hlmt` record `r`
+/// (`new_damage_info`, one element, and the extension's `h3_damage_flags`,
+/// Halo 3's flag bits 9 to 14 kept from bit 0); `names` are the damage
+/// sections' names, in order. Every number is the Halo 2 field of the same
+/// name. The losses name what has no field: the materials, damage
+/// reporting types, effects and the instant responses of the sections.
+pub fn damage_information(r: &mut Record, info: &DamageInformation, names: &[String]) -> Result<Vec<String>> {
+    let d = Defs::builtin().group(FourCC(*b"hlmt")).expect("a Halo 2 definition");
+    let nd = d.child("new_damage_info").expect("hlmt damage information");
+    let sd = d.child("new_damage_info.damage_sections").expect("hlmt damage sections");
+    let put = |r: &mut Record, path: &str, v: Val| r.set(path, v).map_err(|e| invalid(format!("hlmt {path}: {e}")));
+    let mut e = defs::default_record(nd);
+    put(&mut e, "flags", Val::Flags(info.flags & DAMAGE_FLAGS_RETAIL))?;
+    for (path, v) in [
+        ("maximum_vitality", info.maximum_vitality),
+        ("minimum_stun_damage", info.minimum_stun_damage),
+        ("stun_time", info.stun_time),
+        ("recharge_time", info.recharge_time),
+        ("recharge_fraction", info.recharge_fraction),
+        ("maximum_shield_vitality", info.maximum_shield_vitality),
+        ("shield_minimum_stun_damage", info.shield_minimum_stun_damage),
+        ("shield_stun_time", info.shield_stun_time),
+        ("shield_recharge_time", info.shield_recharge_time),
+        ("shield_damaged_threshold", info.shield_damaged_threshold),
+        ("shield_recharge_velocity", info.shield_recharge_velocity),
+        ("health_recharge_velocity", info.health_recharge_velocity),
+    ] {
+        put(&mut e, path, Val::Float(v))?;
+    }
+    let mut losses = vec![
+        "damage information: the indirect and shield materials, the damage reporting types, the shield effects and each section's instant responses are not carried"
+            .to_owned(),
+    ];
+    let mut sections = Vec::new();
+    for (k, s) in info.sections.iter().enumerate() {
+        let mut x = defs::default_record(sd);
+        put(&mut x, "name", Val::text(names.get(k).map_or("", String::as_str)))?;
+        put(&mut x, "flags", Val::Flags(s.flags & SECTION_FLAGS_RETAIL))?;
+        put(&mut x, "vitality_percentage", Val::Float(s.vitality_percentage))?;
+        put(&mut x, "stun_time", Val::Float(s.stun_time))?;
+        put(&mut x, "recharge_time", Val::Float(s.recharge_time))?;
+        put(&mut x, "runtime_recharge_velocity", Val::Float(s.runtime_recharge_velocity))?;
+        if s.flags & !SECTION_FLAGS_RETAIL != 0 {
+            losses.push(format!("damage section {k}: flag bits {:#x} have no Halo 2 bit", s.flags & !SECTION_FLAGS_RETAIL));
+        }
+        sections.push(x);
+    }
+    put(&mut e, "damage_sections", Val::Block(sections))?;
+    put(r, "new_damage_info", Val::Block(vec![e]))?;
+    put(r, "h3_damage_flags", Val::Flags(info.flags >> 9 & 0x3f))?;
+    if info.flags >> 15 != 0 {
+        losses.push(format!("damage information: flag bits {:#x} have no field", info.flags >> 15 << 15));
+    }
+    Ok(losses)
 }

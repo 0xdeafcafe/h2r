@@ -84,6 +84,10 @@ pub struct ImageEntry {
     pub health: String,
     /// That sandbox's HUD.
     pub hud: String,
+    /// That sandbox's movement model (`halo1`, `halo2`, `halo3`): what the
+    /// match starts with (`sim_objects::movement`); empty is Halo 2's.
+    #[serde(default)]
+    pub movement: String,
     /// The store revisions the image was built from ([`revision_of`]):
     /// `<store>/halo1/revision`, and for a Halo 3 level
     /// `<store>/halo3/revision` too; empty when it read no imported tag.
@@ -805,6 +809,7 @@ pub fn assemble_sandbox(req: &Request<'_>) -> Result<Assembled, String> {
             sandbox: s.id.clone(),
             health: game_word(s.health).into(),
             hud: game_word(s.hud).into(),
+            movement: game_word(s.movement).into(),
             revision: revision.clone(),
             starting,
             formats: BTreeMap::new(),

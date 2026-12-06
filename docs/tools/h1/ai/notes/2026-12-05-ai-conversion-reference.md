@@ -114,8 +114,9 @@ killer, relationship and damage category. Its weapon-specific patterns
 select the killer for grenade (3), sniper (5), mounted weapon (8),
 needler (11) and shotgun (12) kills of enemies. Halo 2 event 0
 already has a grenade-category cheer. The other categories keep their
-original value at converted `jpt! +0x34`, including the sniper category
-that the damage converter maps to bullets for Halo 2 gameplay.
+original value in the Halo 1 extension of the converted `jpt!`
+(`h1_damage_category`, `+0xe0`), including the sniper category that the
+damage converter maps to bullets for Halo 2 gameplay.
 
 Halo 2's damage path calls `0x1c95d0` at `0xca4ed` with the report
 in the caller's EBP. The AI kill wrapper emits event 0 at `0x1c975c`.
@@ -136,7 +137,7 @@ on the victim and resolves the result in the killer's voice.
 The victim's flying-death line is separate from falling.
 Halo 1 tests `jpt! +0x1f4` against 2.0 at `0x4721b`, with falling
 and fire categories taking precedence at `0x47275`. Converted damage
-keeps that impulse at `jpt! +0x38`. Halo 2 calls its victim's damage
+keeps that impulse in `h1_death_impulse` (`jpt! +0xe4`). Halo 2 calls its victim's damage
 speech at `0xca45d`. The lethal path checks the victim's speech at
 `0x114a06`, where the hook selects the exact flying-death row.
 

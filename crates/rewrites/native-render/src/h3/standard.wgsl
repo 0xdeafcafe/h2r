@@ -34,8 +34,12 @@ struct Batch {
     // A standard material's self-illumination (its maps in layer 1's
     // slots, `h3::world::batch_uniform`): self_illum_color; x the
     // intensity, y the detail multiplier (1 for `simple`), z 1 when it
-    // draws (2 for self_illum_times_diffuse), w
-    // self_illum_times_diffuse's primary_change_color_blend.
+    // draws (2 for self_illum_times_diffuse, 3 plasma, 4
+    // 3_channel_self_illum, 5 multilayer_additive), w
+    // self_illum_times_diffuse's primary_change_color_blend. A plasma's
+    // noise maps are layer 1's base and detail maps and its alpha mask map
+    // the third map; a multilayer's and a 3-channel's map is layer 1's base
+    // map.
     illum_color: vec4<f32>,
     illum: vec4<f32>,
     // The standard family's albedo option (its second map in layer 2's
@@ -74,6 +78,18 @@ struct Batch {
     // authored fog. The object stage reads its draw's instead
     // (object.wgsl).
     atmosphere: H3Atmosphere,
+    // The self-illumination's extra colours and scalars
+    // (`h3::world::batch_uniform`, floats 160 to 175): glow_b and glow_c a
+    // plasma's color_wide and color_sharp (illum_color its color_medium) or
+    // a 3-channel's channel_b and channel_c (illum_color channel_a); glow_p
+    // and glow_q the scalars: a plasma's thinness_medium, thinness_wide,
+    // thinness_sharp; a multilayer's layer_depth, layer_contrast,
+    // layers_of_4, texcoord_aspect_ratio (glow_p) and depth_darken
+    // (glow_q.x).
+    glow_b: vec4<f32>,
+    glow_c: vec4<f32>,
+    glow_p: vec4<f32>,
+    glow_q: vec4<f32>,
 };
 
 // Halo 3's atmosphere constants, as its vertex stage takes them
@@ -316,6 +332,69 @@ struct H3Layer {
     normal: vec3<f32>,
 };
 
+// self_illumination=plasma (static_per_pixel of a plasma set,
+// docs/tools/h3/materials.md, "Self-illumination options"): the red of the
+// two noise maps, `d = 1 - |a - b|`, three bands `d^thinness` (wide, medium,
+// sharp) weighing their colours (each rgb times its alpha), masked by the
+// alpha mask map's alpha, times self_illum_intensity. `illum_color` is
+// color_medium, `glow_b` color_wide, `glow_c` color_sharp; `glow_p.xyz` the
+// thinness of medium, wide and sharp.
+fn h3_plasma(noise_a: f32, noise_b: f32, mask: f32) -> vec3<f32> {
+    let d = 1.0 - abs(noise_a - noise_b);
+    let medium = h3_pow(d, batch.glow_p.x);
+    let wide = h3_pow(d, batch.glow_p.y);
+    let sharp = h3_pow(d, batch.glow_p.z);
+    let c_medium = batch.illum_color.rgb * batch.illum_color.a;
+    let c_wide = batch.glow_b.rgb * batch.glow_b.a;
+    let c_sharp = batch.glow_c.rgb * batch.glow_c.a;
+    return (c_wide * (wide - medium) + c_sharp * sharp + c_medium * (medium - sharp)) * mask * batch.illum.x;
+}
+
+// self_illumination=3_channel_self_illum: the map's red, green and blue
+// each weigh a colour (its rgb times its alpha), times
+// self_illum_intensity. `illum_color` is channel_a, `glow_b` channel_b,
+// `glow_c` channel_c.
+fn h3_three_channel(map: vec3<f32>) -> vec3<f32> {
+    let a = map.x * batch.illum_color.a * batch.illum_color.rgb;
+    let b = map.y * batch.glow_b.a * batch.glow_b.rgb;
+    let c = map.z * batch.glow_c.a * batch.glow_c.rgb;
+    return (a + b + c) * batch.illum.x;
+}
+
+// self_illumination=multilayer_additive (the halogram's static_per_pixel):
+// 4 `layers_of_4` samples of the map along the view's offset in the map's
+// space, each `depth_darken` times the one before, summed, over the
+// layer count, to the power layer_contrast, times self_illum_color and
+// self_illum_intensity. The offset per layer is
+// (aspect * xs * V.T, ys * V.B) * layer_depth / layers; the map's
+// transform `(xs, ys)` and the tangent and binormal are the interpolators
+// the shader names r3 and r2.
+fn h3_multilayer(v: V) -> vec3<f32> {
+    let xf = batch.xforms[3];
+    let depth = batch.glow_p.x;
+    let contrast = batch.glow_p.y;
+    let groups = batch.glow_p.z;
+    let aspect = batch.glow_p.w;
+    let darken = batch.glow_q.x;
+    let total = max(4.0 * groups, 1.0);
+    let to_eye = normalize(h3_eye.eye.xyz - v.world);
+    let shift = vec2<f32>(aspect * xf.x * dot(to_eye, v.tangent), xf.y * dot(to_eye, v.binormal)) * depth / total;
+    var uv = h3_xform(v.uv, xf);
+    var weight = 1.0;
+    var sum = vec3<f32>(0.0);
+    for (var i = 0; i < i32(groups + 0.5); i = i + 1) {
+        for (var k = 0; k < 4; k = k + 1) {
+            let t = h3_degamma(textureSample(base_1, wrap, uv).rgb, batch.base_curve.y);
+            sum = sum + t * weight;
+            weight = weight * darken;
+            uv = uv - shift;
+        }
+    }
+    let mean = sum / total;
+    let layered = vec3<f32>(h3_pow(mean.x, contrast), h3_pow(mean.y, contrast), h3_pow(mean.z, contrast));
+    return layered * batch.illum_color.rgb * batch.illum.x;
+}
+
 // One layer's albedo (base times detail, linear) and tangent-space
 // normal. Every layer is sampled whatever its weight: a sample in
 // non-uniform control flow has no derivatives.
@@ -391,12 +470,13 @@ fn fs_main(v: V) -> Out {
         textureSample(bump_0, wrap, h3_xform(uv, batch.xforms[2])));
     let third = textureSample(bump_1, wrap, h3_xform(uv, batch.xforms[5]));
     let base1 = textureSample(base_1, wrap, h3_xform(uv, batch.xforms[3]));
-    let l1 = h3_layer(uv, 1u,
-        base1,
-        textureSample(detail_1, wrap, h3_xform(uv, batch.xforms[4])),
-        third);
+    let detail1 = textureSample(detail_1, wrap, h3_xform(uv, batch.xforms[4]));
+    let l1 = h3_layer(uv, 1u, base1, detail1, third);
     let second = textureSample(base_2, wrap, h3_xform(uv, batch.xforms[6]));
     let alpha_test = textureSample(detail_2, wrap, h3_xform(uv, batch.xforms[7]));
+    // alpha_test=multiply_map: the multiply map (layer 2's bump slot, white
+    // where the material has none) times the alpha test map.
+    let multiply = textureSample(bump_2, wrap, h3_xform(uv, batch.xforms[8]));
     let l2 = h3_layer(uv, 2u, second, alpha_test, textureSample(bump_2, wrap, h3_xform(uv, batch.xforms[8])));
     let l3 = h3_layer(uv, 3u,
         textureSample(base_3, wrap, h3_xform(uv, batch.xforms_3[0])),
@@ -469,13 +549,28 @@ fn fs_main(v: V) -> Out {
     // static_per_pixel's self-illumination, added before the exposure
     // (`h3::reference::self_illumination`); layer 1's samples are its maps.
     var emit = l1.albedo * batch.illum.y * batch.illum_color.rgb * batch.illum.x * h3_camera.y * min(batch.illum.z, 1.0);
-    if (batch.illum.z > 1.5) {
+    if (batch.illum.z > 1.5 && batch.illum.z < 2.5) {
         // self_illum_times_diffuse: the map times the albedo where its
         // green is under 0.9, the colour mixed toward the primary.
         let si = h3_degamma(base1.rgb, batch.base_curve[1]);
         let over = max(10.0 * si.g - 9.0, 0.0);
         let glow_tint = mix(batch.illum_color.rgb, cc[0].rgb, batch.illum.w);
         emit = si * mix(albedo, vec3<f32>(1.0), over) * glow_tint * batch.illum.x * h3_camera.y;
+    }
+    if (batch.illum.z > 2.5) {
+        // The options with maths of their own (h3_plasma, h3_three_channel,
+        // h3_multilayer), added as the glow is, times the exposure.
+        var glow = vec3<f32>(0.0);
+        if (batch.illum.z < 3.5) {
+            let noise_a = h3_degamma(base1.rgb, batch.base_curve.y).x;
+            let noise_b = h3_degamma(detail1.rgb, batch.detail_curve.y).x;
+            glow = h3_plasma(noise_a, noise_b, third.a);
+        } else if (batch.illum.z < 4.5) {
+            glow = h3_three_channel(h3_degamma(base1.rgb, batch.base_curve.y));
+        } else {
+            glow = h3_multilayer(v);
+        }
+        emit = glow * h3_camera.y;
     }
     // The blended arms (`h3::reference::blended`): the albedo entry
     // point's alpha (base.a * detail.a * albedo_color.a), glass's alpha
@@ -526,7 +621,7 @@ fn fs_main(v: V) -> Out {
     var colour = h3_to_screen(lit * h3_camera.x);
     // alpha_test=simple: the map's alpha against the state's reference,
     // after every sample (derivatives stay uniform).
-    if (batch.albedo_option.y > 0.5 && alpha_test.a < H3_ALPHA_REFERENCE) {
+    if (batch.albedo_option.y > 0.5 && alpha_test.a * multiply.a < H3_ALPHA_REFERENCE) {
         discard;
     }
     if (decal) {

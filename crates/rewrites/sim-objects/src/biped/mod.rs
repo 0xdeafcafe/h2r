@@ -262,6 +262,67 @@ pub trait BipedHost {
         let _ = (object, entry);
         crate::h1::Step::Unported(crate::h1::NO_STORE)
     }
+
+    /// The movement steps games registered ([`crate::steps`]); the
+    /// process's registry unless a host holds its own.
+    fn movement_steps(&self) -> std::sync::Arc<crate::steps::MovementSteps> {
+        crate::steps::registered()
+    }
+
+    /// The match's movement model; the first call of a match seals it
+    /// against a rules override ([`crate::movement`]).
+    fn movement_model(&mut self) -> crate::movement::MovementModel {
+        crate::movement::resolve()
+    }
+
+    /// The format of the definition `datum` (the loaded map's format
+    /// table, `sim_tags::formats`).
+    fn format_of(&self, datum: u32) -> sim_tags::formats::TagFormat {
+        sim_tags::formats::of(datum)
+    }
+
+    /// The game store of section `kind` in the host's world, for a
+    /// registered step ([`crate::steps::StepHost::store`]).
+    fn step_store(&mut self, kind: u16) -> Option<&mut dyn sim_world::Store> {
+        let _ = kind;
+        None
+    }
+
+    /// `object`'s motion record for a registered step
+    /// ([`crate::steps::Motion`]); `None` until the host fills one.
+    fn step_motion(&mut self, object: u32) -> Option<crate::steps::Motion> {
+        let _ = object;
+        None
+    }
+
+    /// The motion a registered step left.
+    fn step_set_motion(&mut self, object: u32, motion: &crate::steps::Motion) {
+        let _ = (object, motion);
+    }
+
+    /// The `bipd` record of `object`'s definition.
+    fn step_biped(&mut self, object: u32) -> Option<std::sync::Arc<sim_tags::generated::Bipd>> {
+        let _ = object;
+        None
+    }
+}
+
+/// A biped host seen as the seam's [`crate::steps::StepHost`].
+pub(crate) struct StepView<'a, H: BipedHost>(pub(crate) &'a mut H);
+
+impl<H: BipedHost> crate::steps::StepHost for StepView<'_, H> {
+    fn store(&mut self, kind: u16) -> Option<&mut dyn sim_world::Store> {
+        self.0.step_store(kind)
+    }
+    fn motion(&mut self, object: u32) -> Option<crate::steps::Motion> {
+        self.0.step_motion(object)
+    }
+    fn set_motion(&mut self, object: u32, motion: &crate::steps::Motion) {
+        self.0.step_set_motion(object, motion);
+    }
+    fn biped(&mut self, object: u32) -> Option<std::sync::Arc<sim_tags::generated::Bipd>> {
+        self.0.step_biped(object)
+    }
 }
 
 #[cfg(test)]
@@ -291,6 +352,14 @@ pub(crate) mod fake {
         pub(crate) length: u32,
         /// What `h1_step` answers; `None` is the trait's default.
         pub(crate) h1: Option<crate::h1::Step>,
+        /// What the registered fake step answers; `None` registers no step.
+        pub(crate) registered: Option<crate::steps::Step>,
+        /// The fake step's calls, shared with the registry's copies.
+        pub(crate) step_log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        /// The match's movement model.
+        pub(crate) model: crate::movement::MovementModel,
+        /// The format `format_of` answers for every definition.
+        pub(crate) format: sim_tags::formats::TagFormat,
     }
 
     impl Fake {
@@ -305,6 +374,29 @@ pub(crate) mod fake {
             let mut r = ObjectRecord::with_core(0, 0, 0x500);
             r.body_addr = 0x1000 + 0x1000 * self.table.len();
             self.table.alloc(r).expect("a free slot").raw()
+        }
+    }
+
+    /// A registered step for a game under the `halo3` model key that
+    /// claims definitions in that key's format and serves bipeds only.
+    pub(crate) struct FakeStep {
+        pub(crate) answer: crate::steps::Step,
+        pub(crate) log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    impl crate::steps::MovementStep for FakeStep {
+        fn model(&self) -> crate::movement::MovementModel {
+            crate::movement::MovementModel::Halo3
+        }
+        fn serves(&self, kind: crate::movement::Kind) -> bool {
+            kind == crate::movement::Kind::Biped
+        }
+        fn claims(&self, format: sim_tags::formats::TagFormat) -> bool {
+            format == sim_tags::formats::TagFormat::Halo3
+        }
+        fn step(&self, _: crate::movement::Kind, object: u32, _: &mut dyn crate::steps::StepHost) -> crate::steps::Step {
+            self.log.lock().unwrap().push(format!("step({object:#x})"));
+            self.answer
         }
     }
 
@@ -505,6 +597,19 @@ pub(crate) mod fake {
         fn h1_step(&mut self, object: u32, entry: u32) -> crate::h1::Step {
             self.log.push(format!("h1_step({object:#x}, {entry:#x})"));
             self.h1.unwrap_or(crate::h1::Step::Unported(crate::h1::NO_STORE))
+        }
+        fn movement_steps(&self) -> std::sync::Arc<crate::steps::MovementSteps> {
+            let mut steps = crate::steps::MovementSteps::default();
+            if let Some(answer) = self.registered {
+                steps.register(std::sync::Arc::new(FakeStep { answer, log: self.step_log.clone() }));
+            }
+            std::sync::Arc::new(steps)
+        }
+        fn movement_model(&mut self) -> crate::movement::MovementModel {
+            self.model
+        }
+        fn format_of(&self, _: u32) -> sim_tags::formats::TagFormat {
+            self.format
         }
     }
 

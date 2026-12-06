@@ -862,12 +862,22 @@ pub fn is_object(p: &Placement) -> bool {
     becomes(p) == Becomes::Object
 }
 
-/// Halo 2's team for a Halo 3 one: red, blue and neutral are the same
-/// number in both enums; the others are named errors.
+/// Halo 2's team for each of Halo 3's teams 0 to 7, kept by colour. Halo 3
+/// numbers them red, blue, green, orange, purple, yellow, brown, pink;
+/// Halo 2's eight (its starting locations' and netgame flags' `team`) run
+/// red, blue, yellow, green, purple, orange, brown, pink
+/// (docs/formats/game-markers/gametype-markers.md, "Colours"). Neutral is 8
+/// in both.
+const H2_TEAM: [u16; 8] = [0, 1, 3, 5, 4, 2, 6, 7];
+
+/// Halo 2's team for a Halo 3 one: each of the eight teams by colour
+/// ([`H2_TEAM`]), neutral as neutral; a number past neutral is a named
+/// error.
 fn h2_team(t: u16) -> std::result::Result<u16, String> {
     match t {
-        0 | 1 | NEUTRAL => Ok(t),
-        n => Err(format!("team {n} (Halo 3's enum: green, orange, purple, yellow, brown or pink) has no checked Halo 2 value")),
+        NEUTRAL => Ok(NEUTRAL),
+        0..=7 => Ok(H2_TEAM[t as usize]),
+        n => Err(format!("team {n}: Halo 3's teams are 0 to 7 and neutral (8)")),
     }
 }
 

@@ -1379,6 +1379,56 @@ fn character_step<R: Read + Seek>(
     for (who, p) in [("the Spartan", SPARTAN), ("the Elite", ELITE)] {
         player_step(store, source, set, halo2, out, variants, step, who, &p);
     }
+    globals_step(store, source, set, halo2, out, variants, step);
+}
+
+/// The player globals sheet ([`h3convert::player_globals::convert_globals`]:
+/// the `matg`'s player information, player control, falling damage and
+/// damage table, with the falling damage's `jpt!`), put like an object's
+/// chain into `out`. Its keys join [`Objects::written`], so its losses go
+/// under the scenario's `objects` key.
+fn globals_step<R: Read + Seek>(
+    store: &mut Store,
+    source: &Source,
+    set: &mut MapSet<R>,
+    halo2: &[String],
+    out: &mut Objects,
+    variants: &mut BTreeMap<TagKey, String>,
+    step: &mut LevelStep,
+) {
+    use h3convert::player_globals::convert_globals;
+    let prefix = Game::Halo3.prefix();
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| convert_globals(set, prefix, halo2)))
+        .unwrap_or_else(|_| Err(h3convert::Error::Invalid("the conversion panicked".into())))
+        .map_err(|e| e.to_string());
+    let result = done.and_then(|o| {
+        for t in &o.tags {
+            let built = t.to_store().map_err(|e| format!("{}: {e}", t.key))?;
+            let bytes = tags::repo::format::encode(&built.tag);
+            if let Some(had) = out.written.get(&t.key) {
+                if *had != bytes {
+                    out.losses.push((t.key.clone(), "converted two ways (by two items); the first is kept".into()));
+                }
+                continue;
+            }
+            let put = store.put_built(source, CONVERTER, &built).map_err(|e| format!("{}: {e}", t.key))?;
+            step.objects.add(&put);
+            note_variant(variants, &t.key, &put);
+            out.written.insert(t.key.clone(), bytes);
+        }
+        out.losses.extend(o.losses.iter().cloned());
+        Ok(())
+    });
+    match result {
+        Ok(()) => step.objects_converted += 1,
+        Err(why) => {
+            step.objects_failed += 1;
+            out.losses.push((
+                TagKey::new(FourCC(*b"matg"), format!("{prefix}globals\\globals")),
+                format!("the player globals sheet not converted: {why}"),
+            ));
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1449,7 +1499,7 @@ fn player_step<R: Read + Seek>(
         out.losses.push((
             bipd.clone(),
             format!(
-                "written over Halo 2's {}: movement, character shapes, damage, shields, HUD and starting weapons are Halo 2's player's; Halo 3's bipd and unit fields are not read; every armour permutation is in the model, but nothing picks one per player: the default variant draws",
+                "written over Halo 2's {}: Halo 3's movement numbers, jump, landing and crouch, slopes, melee damage effects and body materials are in its retail fields and its Halo 3 extension; the character shapes, HUD and starting weapons are Halo 2's player's; every armour permutation is in the model, but nothing picks one per player: the default variant draws",
                 p.halo2_template
             ),
         ));

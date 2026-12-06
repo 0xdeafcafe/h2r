@@ -124,6 +124,7 @@ hover points.
 | `vehicle.turret.plasma` | plasma cannon | alias: Shade | alias: Shade |
 | `vehicle.prowler` | Prowler | alias: Ghost | alias: Ghost |
 | `vehicle.elephant` | Elephant | `none` | `none` |
+| `vehicle.turret.defender` | Snowbound's Covenant defender | alias: Shade | alias: Shade |
 | `vehicle.chopper` | Chopper | alias: Ghost | alias: Ghost |
 | `vehicle.hornet` | Hornet | alias: Banshee | alias: Banshee |
 

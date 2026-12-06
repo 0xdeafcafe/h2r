@@ -10,7 +10,7 @@ One row per item a player meets on the 11 multiplayer maps of the retail disc ([
 
 | Item | Halo 3 tag | Converts | Placed | Usable | Lost |
 |---|---|---|---|---|---|
-| Spartan | `mp_masterchief` | yes, over `masterchief_mp` | globals element 2 (`player.multiplayer`) | walks, holds every converted weapon with Halo 3's first-person graphs | Halo 3's movement, shapes, shields, damage (Halo 2's player's); the armour permutation a player picks |
+| Spartan | `mp_masterchief` | yes, over `masterchief_mp` | globals element 2 (`player.multiplayer`) | walks, holds every converted weapon with Halo 3's first-person graphs | Halo 3's character shapes (Halo 2's player's); the step that reads Halo 3's carried movement, shield and damage numbers ([h3-bipeds.md](../../rewrites/h3-bipeds.md), slices 6 to 10); the armour permutation a player picks |
 | Elite | `mp_elite` | yes, over `elite_mp` | globals element 3 (`player.elite.unit`, `player.elite.arms`) | as the Spartan, with the Arbiter's first-person graphs (`dervish\fp\weapons`) | as the Spartan |
 | Monitor (Forge) | `monitor_editor` | no | | | Forge is not played |
 
@@ -40,7 +40,7 @@ Vehicle guns convert as unit weapons with their vehicle ([vehicles.md](vehicles.
 | Spike, firebomb grenade | `claymore_grenade`, `firebomb_grenade` | not converted: Halo 2 has two grenade types |
 | Overshield, camouflage | `powerup_red`, `powerup_blue` | converts as Halo 2's powerup |
 | Custom powerup | `powerup_yellow` | not converted |
-| Bubble shield, trip mine, power drain, regenerator, radar jammer, flare, grav lift, deployable cover | `*_equipment` | not converted (owner: not now). The regenerator and jammer have no row; a level placing them is a named error |
+| Bubble shield, trip mine, power drain, regenerator, radar jammer, flare, grav lift, deployable cover | `*_equipment` | not converted (owner: not now). Each has a role (`equipment.regenerator`, `.jammer`, ...); halo2 and halo1 rows are `none` |
 | Invincibility, ammunition | `invincibility_equipment`, `*_ammo` | never placed on a multiplayer map: no row |
 
 ## Vehicles
@@ -57,7 +57,8 @@ Vehicle guns convert as unit weapons with their vehicle ([vehicles.md](vehicles.
 | Elephant | `shrine\behemoth` | `vehicle.elephant` | `scorpion` (tank); its turret the warthog chaingun | Halo 2 and Halo 1 drop it |
 | Chopper | `brute_chopper` | `vehicle.chopper` | `warthog` (jeep), with the `vehi` engine extension | magic turning and the lean, kept in the extension, not run |
 | Hornet | `hornet` | `vehicle.hornet` | `pelican` (dropship), with the `vehi` engine extension | the lift arms, propellers, rise target and turn gains, kept in the extension, not run |
-| Automated turrets | `shrine_defender`, `cov_defender`, `security_camera` | no | | the map's turret AI |
+| Covenant defender | `snowbound\cov_defender` | `vehicle.turret.defender` | `c_turret_ap` | the map's turret AI: a manned turret; Halo 2 and Halo 1 alias it to the Shade |
+| Automated turrets | `shrine_defender`, `security_camera` | no | | the map's turret AI |
 
 ## Rules and limits
 

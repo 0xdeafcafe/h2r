@@ -31,6 +31,10 @@ pub const RMSH: &str = "rmsh";
 pub const RMTR: &str = "rmtr";
 pub const RMHG: &str = "rmhg";
 pub const RMFL: &str = "rmfl";
+/// The custom shader (`shaders\custom`): `rmsh`'s layout and categories
+/// with the options of `shaders\custom_options`
+/// (docs/tools/h3/materials.md, "Self-illumination options").
+pub const RMCS: &str = "rmcs";
 
 /// The picks of `shaders\foliage` that [`Family::Standard`] draws: every
 /// retail foliage material's (Valhalla's pines and trees). Its albedo
@@ -100,21 +104,25 @@ pub const STANDARD: &[(&str, &[&str])] = &[
         ],
     ),
     ("bump_mapping", &["standard", "off", "detail"]),
-    ("alpha_test", &["none", "simple"]),
-    ("self_illumination", &["off", "simple", "illum_detail", "self_illum_times_diffuse"]),
+    ("alpha_test", &["none", "simple", "multiply_map"]),
+    ("self_illumination", &["off", "simple", "illum_detail", "self_illum_times_diffuse", "plasma", "3_channel_self_illum"]),
     ("blend_mode", &["opaque", "additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"]),
     ("parallax", &["off", "simple", "interpolated"]),
 ];
+
+/// The `albedo` options whose third map takes the slot a plasma's
+/// `alpha_mask_map` uses: the two do not draw together.
+pub const THIRD_MAP_ALBEDOS: &[&str] = &["two_detail_overlay", "three_detail_blend"];
 
 /// The picks the [`Family::Halogram`] family draws (Guardian's one level
 /// halogram's set; docs/tools/h3/materials.md, "The halogram family").
 pub const HALOGRAM: &[(&str, &[&str])] = &[
     ("albedo", &["default"]),
-    ("self_illumination", &["simple"]),
+    ("self_illumination", &["simple", "multilayer_additive"]),
     ("blend_mode", &["opaque", "additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"]),
     ("warp", &["none"]),
     ("overlay", &["none"]),
-    ("edge_fade", &["simple"]),
+    ("edge_fade", &["simple", "none"]),
 ];
 
 /// The covered options [`Family::Standard`] draws as a simpler one:
@@ -123,6 +131,9 @@ pub const APPROXIMATED: &[(&str, &str, &str)] = &[
     ("bump_mapping", "detail", "the detail bump map (bump_detail_map): drawn with bump_map alone"),
     ("parallax", "simple", "parallax (height_map offset): drawn flat"),
     ("parallax", "interpolated", "parallax (height_map offset): drawn flat"),
+    ("self_illumination", "plasma", "the plasma's animated parameters (noise map scrolling, colour and intensity functions): drawn at their first values"),
+    ("self_illumination", "3_channel_self_illum", "the channels' animated parameters (colour and intensity functions): drawn at their first values"),
+    ("self_illumination", "multilayer_additive", "the map's scrolling and the colour and intensity functions (animated parameters): drawn at their first values"),
 ];
 
 /// What a family draws of `picks` as a simpler option.
@@ -165,7 +176,7 @@ pub type Picks = Vec<(String, String)>;
 /// with `picks`, or why none does (the first category it does not cover).
 pub fn family_for(group: &str, picks: &[(String, String)]) -> std::result::Result<Family, String> {
     match group {
-        RMSH => family(picks),
+        RMSH | RMCS => family(picks),
         RMTR => {
             for (category, allowed) in TERRAIN {
                 let picked = picks.iter().find(|(c, _)| c == category).map_or("", |(_, o)| o.as_str());
@@ -211,6 +222,11 @@ pub fn family(picks: &[(String, String)]) -> std::result::Result<Family, String>
         if !allowed.contains(&picked) {
             return Err(format!("{category}={picked}"));
         }
+    }
+    // A plasma's alpha mask map is the third map's slot.
+    let pick_of = |c: &str| picks.iter().find(|(pc, _)| pc == c).map_or("", |(_, o)| o.as_str());
+    if pick_of("self_illumination") == "plasma" && THIRD_MAP_ALBEDOS.contains(&pick_of("albedo")) {
+        return Err(format!("self_illumination=plasma with albedo={}", pick_of("albedo")));
     }
     Ok(Family::Standard)
 }
@@ -400,7 +416,11 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
             if pick != "off" && !pick.is_empty() {
                 let detail = pick == "illum_detail";
                 let mut s = tags::h3_shader::SelfIllum { detail, ..Default::default() };
-                let names: &[&str] = if detail { &["self_illum_map", "self_illum_detail_map"] } else { &["self_illum_map"] };
+                let names: &[&str] = match pick {
+                    "illum_detail" => &["self_illum_map", "self_illum_detail_map"],
+                    "plasma" => &["noise_map_a", "noise_map_b"],
+                    _ => &["self_illum_map"],
+                };
                 for (k, name) in names.iter().enumerate() {
                     let Some((path, t)) = texture(name) else { continue };
                     if let Some(p) = &path {
@@ -423,6 +443,37 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                 // "Self-illumination").
                 if pick == "self_illum_times_diffuse" {
                     s.times_diffuse = Some(params.float("primary_change_color_blend").map_or(0.0, |v| v[0]));
+                }
+                // The options that draw their own maths
+                // (docs/tools/h3/materials.md, "Self-illumination
+                // options"): their colours and scalars by parameter name.
+                let color = |name: &str| params.float(name);
+                let scalar = |name: &str| params.float(name).map_or(0.0, |v| v[0]);
+                match pick {
+                    "plasma" => {
+                        s.glow = tags::h3_shader::Glow::Plasma;
+                        s.color = color("color_medium").unwrap_or([0.0; 4]);
+                        s.colors = [color("color_wide").unwrap_or([0.0; 4]), color("color_sharp").unwrap_or([0.0; 4])];
+                        s.scalars[0..3].copy_from_slice(&[scalar("thinness_medium"), scalar("thinness_wide"), scalar("thinness_sharp")]);
+                        // The alpha mask map takes the third map's slot.
+                        third = Some("alpha_mask_map");
+                    }
+                    "3_channel_self_illum" => {
+                        s.glow = tags::h3_shader::Glow::ThreeChannel;
+                        s.color = color("channel_a").unwrap_or([0.0; 4]);
+                        s.colors = [color("channel_b").unwrap_or([0.0; 4]), color("channel_c").unwrap_or([0.0; 4])];
+                    }
+                    "multilayer_additive" => {
+                        s.glow = tags::h3_shader::Glow::Multilayer;
+                        s.scalars[0..5].copy_from_slice(&[
+                            scalar("layer_depth"),
+                            scalar("layer_contrast"),
+                            scalar("layers_of_4"),
+                            scalar("texcoord_aspect_ratio"),
+                            scalar("depth_darken"),
+                        ]);
+                    }
+                    _ => {}
                 }
                 // A frame_index overlay on the map: the draw picks its
                 // image by the object's value (the assault rifle's
@@ -454,7 +505,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                     shader.third_transform = t;
                 }
             }
-            if pick_of("alpha_test") == "simple" {
+            if matches!(pick_of("alpha_test"), "simple" | "multiply_map") {
                 let found = texture("alpha_test_map");
                 let path = found.as_ref().and_then(|(p, _)| p.clone());
                 if let Some(p) = &path {
@@ -464,6 +515,20 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                     shader.alpha_test_transform = t;
                 }
                 shader.alpha_test = Some(path.as_deref().map(tags::h3_shader::map_key));
+            }
+            // alpha_test=multiply_map (a custom shader): the alpha tested
+            // is the alpha test map's times the multiply map's
+            // (docs/tools/h3/materials.md, "The custom shader").
+            if pick_of("alpha_test") == "multiply_map" {
+                let found = texture("multiply_map");
+                let path = found.as_ref().and_then(|(p, _)| p.clone());
+                if let Some(p) = &path {
+                    bitmaps.push(p.clone());
+                }
+                if let Some(t) = found.and_then(|(_, t)| t) {
+                    shader.alpha_multiply_transform = t;
+                }
+                shader.alpha_multiply = path.as_deref().map(tags::h3_shader::map_key);
             }
             // material_model=glass: static_per_pixel's alpha is the
             // albedo's alpha plus the Fresnel curve and its bias
@@ -666,7 +731,7 @@ pub fn family_of<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> std::result::Re
 /// transparent pass ([`crate::structure::part_kind`]).
 pub fn native_of<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> std::result::Result<(Family, BlendMode), String> {
     let group = m.tag_group(id).map_err(|e| e.to_string())?;
-    let name = [RMSH, RMTR, RMHG, RMFL].into_iter().find(|g| FourCc::new(g) == Some(group));
+    let name = [RMSH, RMTR, RMHG, RMFL, RMCS].into_iter().find(|g| FourCc::new(g) == Some(group));
     let Some(name) = name else {
         return Err(format!("{group:?}: no native family"));
     };
@@ -677,7 +742,7 @@ pub fn native_of<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> std::result::Re
 /// The tag of render method `path` in `m`: an `rmsh`, `rmtr`, `rmhg` or
 /// `rmfl` of that name, case folded.
 pub fn find<R: Read + Seek>(m: &H3Map<R>, path: &str) -> Option<TagId> {
-    [RMSH, RMTR, RMHG, RMFL].into_iter().find_map(|g| {
+    [RMSH, RMTR, RMHG, RMFL, RMCS].into_iter().find_map(|g| {
         let g = FourCc::new(g)?;
         m.tags_of_group(g).into_iter().find(|&id| m.tag_name(id).is_some_and(|n| n.eq_ignore_ascii_case(path)))
     })

@@ -26,7 +26,7 @@ use std::collections::HashMap;
 
 use content::lightmap_bundle::{AltExposure, Bundle, Exposure, ShLevel, StreamData, StreamShape, f16_pack, f16_unpack, stream_atlas};
 use content::texture_pack::Curve;
-use tags::h3_shader::{BlendMode, Family, Halo3Shader, LAYERS, Map};
+use tags::h3_shader::{BlendMode, Family, Glow, Halo3Shader, LAYERS, Map};
 
 use crate::gpu::{Image, texture};
 use crate::program::ViewInputs;
@@ -217,7 +217,7 @@ pub fn atlas_texels(bundle: &Bundle) -> Option<(u32, u32, ShLevel)> {
     Some((width, height, level))
 }
 
-/// The per-batch uniform block (`standard.wgsl`'s `Batch`): 40 vectors,
+/// The per-batch uniform block (`standard.wgsl`'s `Batch`): 44 vectors,
 /// the atmosphere none ([`put_atmosphere`] gives a level's).
 /// `curves[l]` are layer `l`'s base and detail maps' ([`Curve`] as 0, 1,
 /// 2); `bumps[l]` whether its bump map is bound. A standard material's
@@ -261,14 +261,28 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[64..68].copy_from_slice(&s.color);
         u[68] = s.intensity;
         u[69] = if s.detail { crate::h3::reference::DETAIL_MULTIPLIER } else { 1.0 };
-        // 2: self_illum_times_diffuse, its primary_change_color_blend in w.
-        u[70] = if s.times_diffuse.is_some() { 2.0 } else { 1.0 };
+        // 2: self_illum_times_diffuse, its primary_change_color_blend in w;
+        // 3 plasma, 4 3_channel_self_illum, 5 multilayer_additive.
+        u[70] = match s.glow {
+            Glow::Map if s.times_diffuse.is_some() => 2.0,
+            Glow::Map => 1.0,
+            Glow::Plasma => 3.0,
+            Glow::ThreeChannel => 4.0,
+            Glow::Multilayer => 5.0,
+        };
         u[71] = s.times_diffuse.unwrap_or(0.0);
+        // The glow's extra colours and scalars (`glow_b`, `glow_c`,
+        // `glow_p`, `glow_q`).
+        u[GLOW..GLOW + 4].copy_from_slice(&s.colors[0]);
+        u[GLOW + 4..GLOW + 8].copy_from_slice(&s.colors[1]);
+        u[GLOW + 8..GLOW + 16].copy_from_slice(&s.scalars);
     }
     if one_layer {
         u[32..36].copy_from_slice(&shader.third_transform);
         u[36..40].copy_from_slice(&shader.second_transform);
         u[40..44].copy_from_slice(&shader.alpha_test_transform);
+        // alpha_test=multiply_map's multiply map takes layer 2's bump slot.
+        u[44..48].copy_from_slice(&shader.alpha_multiply_transform);
         u[58] = f32::from(curves[2][0] as u8);
         u[62] = f32::from(curves[2][1] as u8);
         for (k, c) in shader.mask_colors.iter().enumerate() {
@@ -443,7 +457,8 @@ pub(crate) fn batch_group(
         let (base, detail) = match illum.filter(|_| l == 1) {
             Some(i) => (
                 view(i.maps[0], white).unwrap_or_else(|d| d),
-                if i.detail { view(i.maps[1], grey).unwrap_or_else(|d| d) } else { (white.clone(), Curve::Linear) },
+                // A plasma's second noise map takes the detail slot.
+                if i.detail || i.glow == Glow::Plasma { view(i.maps[1], grey).unwrap_or_else(|d| d) } else { (white.clone(), Curve::Linear) },
             ),
             // The second albedo map (grey where missing, as a
             // detail map reads) and the alpha test map (white:
@@ -461,9 +476,13 @@ pub(crate) fn batch_group(
         if let Some((_, curve)) = &third {
             third_curve = *curve;
         }
-        let bump = match third {
-            Some(t) => Err(t),
-            None => view(key(Map::Bump), flat),
+        // The multiply map of alpha_test=multiply_map takes layer 2's bump
+        // slot (white where missing: its alpha 1).
+        let multiply = (one_layer && l == 2).then(|| view(s.alpha_multiply, white).unwrap_or_else(|d| d));
+        let bump = match (third, multiply) {
+            (Some(t), _) => Err(t),
+            (None, Some(m)) => Err(m),
+            (None, None) => view(key(Map::Bump), flat),
         };
         bumps[l] = bump.is_ok();
         let bump = bump.unwrap_or_else(|d| d);
@@ -491,7 +510,12 @@ pub(crate) fn batch_group(
 }
 
 /// The floats of the per-batch uniform block.
-pub const BATCH_FLOATS: usize = 160;
+pub const BATCH_FLOATS: usize = 176;
+
+/// Where the block's glow fields start (`standard.wgsl`'s `glow_b`,
+/// `glow_c`, `glow_p`, `glow_q`): the self-illumination's two extra
+/// colours, then its eight scalars.
+pub const GLOW: usize = 160;
 
 /// Where the block's `change_colors` start: four colours, alpha 1.
 pub const CHANGE_COLOURS: usize = 112;
