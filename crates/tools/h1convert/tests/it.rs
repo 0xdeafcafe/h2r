@@ -17,6 +17,8 @@ mod h1_clusters;
 mod h1_shaders;
 #[path = "h2_globals.rs"]
 mod h2_globals;
+#[path = "h2_materials_disc.rs"]
+mod h2_materials_disc;
 #[path = "h2_sbsp.rs"]
 mod h2_sbsp;
 #[path = "h2_scenario.rs"]

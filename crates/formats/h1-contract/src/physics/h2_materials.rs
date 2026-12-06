@@ -53,18 +53,32 @@ pub const H2_MATERIAL_TYPES: &[(&str, u16)] = &[
     ("ice", ICE),
     ("snow", SNOW),
     ("water", WATER),
+    ("liquid", WATER),
     ("sand", SAND),
     ("dirt", DIRT),
     ("mud", DIRT),
     ("grass", DIRT),
-    ("terrain", DIRT),
     ("gravel", STONE),
     ("rock", STONE),
     ("stone", STONE),
     ("concrete", STONE),
     ("cement", STONE),
+    ("woodfloor", WOOD),
+    ("underbrush", LEAVES),
+    ("hard_terrain", STONE),
+    ("terrain", DIRT),
     ("wood", WOOD),
     ("tree", WOOD),
+    // The flesh and armour Halo 1's own types name: the pairs of
+    // `h1convert::materials::MATERIALS`, read the other way.
+    ("flesh_human", HUMAN_SKIN),
+    ("flesh_elite", ELITE),
+    ("flesh_grunt", GRUNT),
+    ("flesh_jackal", JACKAL),
+    ("flesh_hunter", HUNTER_SKIN),
+    ("floodflesh_combatform", FLOOD_COMBAT_FORM),
+    ("floodflesh_carrierform", FLOOD_CARRIER_FORM),
+    ("armor_hum", HUMAN_ARMOR),
     ("leaves", LEAVES),
     ("foliage", LEAVES),
     ("plant", LEAVES),
@@ -111,6 +125,13 @@ mod tests {
         assert_eq!(h1_type("soft_terrain_dirt"), Some(DIRT));
         assert_eq!(h1_type("liquid_water"), Some(WATER));
         assert_eq!(h1_type("something_else"), None);
+        // A liquid is not thin metal; stone on terrain is stone.
+        assert_eq!(h1_type("liquid_thin"), Some(WATER));
+        assert_eq!(h1_type("hard_terrain_stone"), Some(STONE));
+        assert_eq!(h1_type("tough_terrain_gravel"), Some(STONE));
+        assert_eq!(h1_type("hard_terrain"), Some(STONE));
+        assert_eq!(h1_type("tough_terrain_woodfloor"), Some(WOOD));
+        assert_eq!(h1_type("soft_organic_flesh_grunt"), Some(GRUNT));
         assert!(H2_MATERIAL_TYPES.iter().all(|&(_, t)| usize::from(t) < super::super::materials::TYPES));
     }
 }

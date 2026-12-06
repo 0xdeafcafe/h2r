@@ -13,6 +13,8 @@ doc = ["rewrites/h1-physics.md"]
 h1-contract.workspace = true
 # The structure's collision BSP and water (the game `World`, src/structure.rs).
 sim-collision.workspace = true
+# The x87 model for `fsin` and `fcos` (`0x81070`, src/physics/integrate.rs).
+sim-core.workspace = true
 sim-tags.workspace = true
 sim-world.workspace = true
 
@@ -26,6 +28,8 @@ lift.workspace = true
 xbe.workspace = true
 xiso.workspace = true
 h1map = { path = "../../tools/h1map" }
+# A Halo 2 disc structure for the features check (tests/h1_structure_disc.rs).
+map.workspace = true
 
 [lints]
 workspace = true
