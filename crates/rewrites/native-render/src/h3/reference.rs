@@ -294,4 +294,86 @@ pub fn blended(b: &PixelBlend, diffuse: [f32; 3], emit: [f32; 3], exposure: f32)
         lit = lit.map(|x| x * alpha);
     }
     (lit.map(|x| to_screen(x * exposure)), alpha)
+
+/// Rec. 709 luminance, the weights Halo 3 takes the dominant direction
+/// with (`content::lightmap_bundle::irradiance::LUMINANCE`).
+const LUMINANCE: [f32; 3] = [0.212656, 0.715158, 0.0721856];
+
+/// The irradiance an object's light probe gives unit normal `n`, as
+/// `static_sh` lights an object part (docs/tools/h3/materials.md, "Object
+/// lighting"): `pi` times its diffuse light, as the bundle's evaluator
+/// returns it. `sh` is a bundle texel's four layers (`L00`, `L1-1`,
+/// `L10`, `L11` in `rgb`, the dominant intensity `I` in `w` of the first
+/// three). Retail's sampler takes bands 0 and 1 as stored and makes band 2
+/// from the dominant light, `L2m = I Y2m(d)` (0x82161ff0), `d` the
+/// direction of the luminance of `(-L11, -L1-1, L10)`; `static_sh` then
+/// weighs the nine coefficients by the clamped cosine's band weights. By
+/// the addition theorem band 2 is `I (pi / 4) (5 / 4 pi) P2(n . d)`. No
+/// dominant clamped cosine is added: `static_sh` reads the dominant light
+/// only for its specular.
+pub fn probe_irradiance(sh: [[f32; 4]; 4], n: [f32; 3]) -> [f32; 3] {
+    let lum = |k: usize| (0..3).map(|c| sh[k][c] * LUMINANCE[c]).sum::<f32>();
+    let raw = [-lum(3), -lum(1), lum(2)];
+    let len = (raw[0] * raw[0] + raw[1] * raw[1] + raw[2] * raw[2]).sqrt();
+    let (d, dom) = if len > 0.0 { (raw.map(|v| v / len), [sh[0][3], sh[1][3], sh[2][3]]) } else { ([0.0; 3], [0.0; 3]) };
+    let c = n[0] * d[0] + n[1] * d[1] + n[2] * d[2];
+    let p2 = 0.5 * (3.0 * c * c - 1.0);
+    std::array::from_fn(|k| {
+        let band1 = -n[0] * sh[3][k] - n[1] * sh[1][k] + n[2] * sh[2][k];
+        0.886_227 * sh[0][k] + 1.023_328 * band1 + 0.3125 * p2 * dom[k]
+    })
+}
+
+#[cfg(test)]
+mod probe_tests {
+    use super::*;
+
+    /// `static_sh`'s diffuse on one channel as its ucode computes it from
+    /// the ten constants the CPU packs (0x82179f40), nine coefficients in
+    /// the order `L00, L1-1, L10, L11, L2-2, L2-1, L20, L21, L22`, times
+    /// pi (the evaluator's scale).
+    fn static_sh(l: [f32; 9], n: [f32; 3]) -> f32 {
+        let s = 3f32.sqrt();
+        let [x, y, z] = n;
+        let c2 = [l[3], l[1], -l[2]];
+        let c5 = [-l[4], l[5], l[7]];
+        let c8 = [-l[8], l[8], -s * l[6], s * l[6]];
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        0.886227 * l[0] - 1.023328 * dot(n, c2) - 0.858086 * dot(c5, [x * y, y * z, z * x])
+            - 0.429043 * (dot([c8[0], c8[1], c8[2]], [x * x, y * y, z * z]) + c8[3] / 3.0)
+    }
+
+    /// Band 2 of a direction in Halo 3's basis (`Y2-1`, `Y21` negative).
+    fn y2(d: [f32; 3]) -> [f32; 5] {
+        let [x, y, z] = d;
+        [1.092548 * x * y, -1.092548 * y * z, 0.315392 * (3.0 * z * z - 1.0), -1.092548 * x * z, 0.546274 * (x * x - y * y)]
+    }
+
+    fn norm(v: [f32; 3]) -> [f32; 3] {
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        v.map(|x| x / l)
+    }
+
+    #[test]
+    fn the_probe_lights_as_static_sh_with_band_2_from_the_dominant_light() {
+        let sh = [[0.9, 0.7, 0.5, 0.6], [-0.2, -0.1, 0.05, 0.4], [0.3, 0.25, 0.1, 0.2], [-0.15, -0.3, -0.05, 0.0]];
+        let lum = |k: usize| (0..3).map(|c| sh[k][c] * LUMINANCE[c]).sum::<f32>();
+        let d = norm([-lum(3), -lum(1), lum(2)]);
+        let dom = [sh[0][3], sh[1][3], sh[2][3]];
+        for n in [[0.0, 0.0, 1.0], norm([0.3, -0.5, 0.8]), norm([-0.9, 0.1, -0.2]), d] {
+            let e = probe_irradiance(sh, n);
+            for k in 0..3 {
+                let b2 = y2(d).map(|y| dom[k] * y);
+                let l = [sh[0][k], sh[1][k], sh[2][k], sh[3][k], b2[0], b2[1], b2[2], b2[3], b2[4]];
+                let want = static_sh(l, n);
+                assert!((e[k] - want).abs() < 1e-4, "n {n:?} channel {k}: {} vs {want}", e[k]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_probe_with_no_dominant_light_is_its_bands_0_and_1() {
+        let sh = [[1.0, 1.0, 1.0, 0.0], [0.0; 4], [0.0; 4], [0.0; 4]];
+        assert_eq!(probe_irradiance(sh, [0.0, 0.0, 1.0]), [0.886_227; 3]);
+    }
 }

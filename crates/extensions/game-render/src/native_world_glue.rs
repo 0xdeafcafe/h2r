@@ -1666,8 +1666,8 @@ fn load_ready(
     let palettized = out.palettized;
     let h1_looks = out.h1_looks;
     let h3_looks = out.h3_looks;
-    let h3_bundle = if h3_looks.is_empty() { None } else { halo3_bundle(key, checksum) };
-    let h3_pack = if h3_looks.is_empty() { None } else { halo3_textures(key, checksum) };
+    let h3_bundle = if h3_looks.is_empty() { None } else { halo3_bundle(key, checksum).map(Arc::new) };
+    let h3_pack = if h3_looks.is_empty() { None } else { halo3_textures(key, checksum).map(Arc::new) };
     if !h1_looks.is_empty() && hooks::native_verbose() {
         let mut by_group = BTreeMap::<&str, usize>::new();
         for look in h1_looks.values() {
@@ -1733,7 +1733,19 @@ fn load_ready(
         let mut set = ProgramSet::with_layered(&device, &queue, &world, programs, &mut |s| stage_bitmap(&stage_images, s),
             &mut |k| lightmaps.get(&k).cloned(), &layered_images);
         set.install_h1(&device, &queue, &world, h1_looks, &mut |s| stage_bitmap(&stage_images, s), &mut |k| lightmaps.get(&k).cloned());
-        set.install_h3(&device, &queue, &world, h3_looks, &mut |k| halo3_map(h3_pack.as_ref(), k), h3_bundle.as_ref());
+        // The level the Halo 3 object parts draw in: the pack's maps and
+        // the probes under them (docs/tools/h3/materials.md, "Object
+        // materials"); a BSP with no Halo 3 material removes it.
+        if key.current() {
+            if h3_looks.is_empty() {
+                native_render::h3::objects::remove_level();
+            } else {
+                let probes = native_render::h3::probe::Probes::new(&world, &h3_looks, h3_bundle.as_deref());
+                logging::info!(target: "native_world", "{} BSP {}: halo 3 object probes over {} triangles", key.map, key.index, probes.triangles());
+                native_render::h3::objects::install_level(h3_pack.clone(), h3_bundle.clone(), probes);
+            }
+        }
+        set.install_h3(&device, &queue, &world, h3_looks, &mut |k| h3_pack.as_deref().and_then(|p| native_render::h3::world::pack_image(p, k)), h3_bundle.as_deref());
         if relight_requested {
             let header = map.header();
             let loaded = crate::relight::load(&header.name, key.index, checksum, header.checksum, &lightmaps)
@@ -2192,27 +2204,6 @@ fn halo3_textures(key: &BspKey, checksum: u32) -> Option<content::texture_pack::
     }
     logging::info!(target: "native_world", "{} BSP {}: no halo 3 texture pack for structure {checksum:#010x} under {}; halo 3 materials draw their default maps", key.map, key.index, root.display());
     None
-}
-
-/// Map `key` of `pack` as an image with its mip chain (BC blocks kept for
-/// a device that takes them) and its curve; `None` when the pack lacks it.
-fn halo3_map(pack: Option<&content::texture_pack::Pack>, key: u64) -> Option<(native_render::gpu::Image, content::texture_pack::Curve)> {
-    use content::texture_pack::Format;
-    let t = pack?.get(key)?;
-    let mut levels = t.rgba_levels();
-    let rgba = levels.remove(0);
-    let image = native_render::gpu::Image::from_rgba(t.width, t.height, rgba, levels);
-    let bc = match t.format {
-        Format::Bc1 => Some(wgpu::TextureFormat::Bc1RgbaUnorm),
-        Format::Bc2 => Some(wgpu::TextureFormat::Bc2RgbaUnorm),
-        Format::Bc3 => Some(wgpu::TextureFormat::Bc3RgbaUnorm),
-        Format::Bc5 | Format::Rgba8 => None,
-    };
-    let image = match bc {
-        Some(f) => image.with_blocks(f, t.levels.clone()),
-        None => image,
-    };
-    Some((image, t.curve))
 }
 
 /// The world's layer-3 programs, the parts that supply their inputs

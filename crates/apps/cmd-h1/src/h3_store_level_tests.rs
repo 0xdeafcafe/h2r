@@ -310,3 +310,21 @@ fn an_item_names_the_multiplayer_collection_that_holds_it_alone() {
     assert!(e.contains("2 collections") && e.contains("camo_a") && e.contains("camo_b"), "{e}");
     assert!(c.of(&needler).is_err());
 }
+
+#[test]
+fn the_object_methods_are_the_rmsh_keys_render_method_paths_not_the_placeholders() {
+    use h3convert::shader::{Chart, chart_key};
+    let prefix = Game::Halo3.prefix();
+    let banner = "objects\\levels\\multi\\guardian\\banner\\shaders\\banner";
+    let rifle = "objects\\weapons\\rifle\\assault_rifle\\shaders\\assault_rifle";
+    let keys: BTreeSet<TagKey> = [
+        chart_key(prefix, banner, Chart::None),
+        chart_key(prefix, rifle, Chart::None),
+        // A placeholder `shad` is no native material.
+        key(b"shad", &format!("{prefix}objects\\placeholder\\shaders\\cloth")),
+    ]
+    .into_iter()
+    .collect();
+    let methods = object_methods(&keys);
+    assert_eq!(methods, [banner.to_owned(), rifle.to_owned()].into_iter().collect::<BTreeSet<_>>());
+}

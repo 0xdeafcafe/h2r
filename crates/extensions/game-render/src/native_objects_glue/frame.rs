@@ -323,6 +323,10 @@ impl Glue {
         let mut h1 = H1Draws::new(globals.time, builder.view().map(|v| v.camera.position));
         let h1_parts = Arc::clone(&models.h1);
         let h1_resident = h1_parts.lock().unwrap_or_else(|e| e.into_inner());
+        // The Halo 3 parts likewise (`native_render::h3::objects`).
+        let mut h3 = H3Draws::default();
+        let h3_parts = Arc::clone(&models.h3);
+        let h3_resident = h3_parts.lock().unwrap_or_else(|e| e.into_inner());
         for (object, model, sections) in &extracted {
             let (handle, model) = (object.handle, *model);
             let Some(cover) = coverage.get(&TagId(model)) else {
@@ -439,13 +443,16 @@ impl Glue {
                     }
                 }
                 for part in &section.native {
-                    h1.add(h1_resident.as_ref(), model, section, part, &mut made);
+                    if !h3.add(h3_resident.as_ref(), model, object.sphere.0, section, part, &mut made) {
+                        h1.add(h1_resident.as_ref(), model, section, part, &mut made);
+                    }
                 }
             }
             note(handle, DrawNote::Instanced(made));
         }
         drop(coverage);
         drop(h1_resident);
+        drop(h3_resident);
 
         // Each layer's items, one per pass of the part's layer at its
         // level (`LayerItem::pass`), with the candidate each came from.
@@ -592,6 +599,17 @@ impl Glue {
                 }),
             });
         }
+        // The Halo 3 opaque parts likewise.
+        if !h3.opaque.is_empty() {
+            h1_opaque.push(native_render::stage::FrameOp::Stage {
+                slot: frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: view_index },
+                stage: Box::new(native_render::h3::objects::ObjectStage {
+                    objects: Arc::clone(&h3_parts),
+                    draws: std::mem::take(&mut h3.opaque),
+                    pass: native_render::passes::Pass::Objects,
+                }),
+            });
+        }
         // Every layer is planned where the render thread takes the scene
         // (`native_render::Frame::plan`), from the scene's instances, parts,
         // layer passes and items and the inputs above, with the frame's sim
@@ -606,6 +624,50 @@ impl Glue {
             h1: h1_opaque,
             world: sim_bridge::frame_world::installed(),
         })));
+    }
+}
+
+/// A view's Halo 3 object draws (docs/tools/h3/materials.md, "Object
+/// materials"): each part the item walk handed over whose part is
+/// resident in the family's pass, lit by its object's probe. The family
+/// draws opaque materials only.
+#[derive(Default)]
+struct H3Draws {
+    opaque: Vec<native_render::h3::objects::Draw>,
+    /// The probe of the object last added, by its sphere's centre.
+    probe: Option<([f32; 3], native_render::h3::probe::Probe)>,
+}
+
+impl H3Draws {
+    /// Part `native` of `section` of `model`, an object centred at
+    /// `centre`: drawn when it is a resident Halo 3 part (true), else left
+    /// to the Halo 1 family (false).
+    fn add(
+        &mut self,
+        resident: Option<&native_render::h3::objects::H3Objects>,
+        model: u32,
+        centre: [f32; 3],
+        section: &render_bridge::native_scene_lists::DisplaySection,
+        native: &engine::render::light_gather::first_person_items::Native,
+        made: &mut Instanced,
+    ) -> bool {
+        let Ok(part) = u8::try_from(native.part) else { return false };
+        let key = (model, section.section, part);
+        if resident.and_then(|r| r.look(key)).is_none() {
+            return false;
+        }
+        made.parts += 1;
+        made.opaque += 1;
+        let probe = match self.probe {
+            Some((at, probe)) if at == centre => probe,
+            _ => {
+                let probe = native_render::h3::objects::probe_at(centre);
+                self.probe = Some((centre, probe));
+                probe
+            }
+        };
+        self.opaque.push(native_render::h3::objects::Draw { key, palette: section.rows.clone(), probe });
+        true
     }
 }
 

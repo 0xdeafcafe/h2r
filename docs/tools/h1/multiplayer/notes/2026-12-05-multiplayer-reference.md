@@ -42,8 +42,9 @@ Ry(−pitch) · Rx(roll)`, the record's `+0x14` as it is drawn) and merged:
   BSP"), which a rotation changes; each 2D line is carried over exactly
   (new 2D point, lifted onto the moved plane, moved back, projected the old
   way: an affine map), so every 2D walk finds what it found before.
-- **Merging.** The piece's planes, 2D nodes, surfaces, edges, vertices and
-  references are appended (surfaces take collision material 0, every
+- **Merging.** The piece's planes, 2D nodes, surfaces, edges and
+  vertices are appended, its references going in with its leaves ("The
+  reference block" below) (surfaces take collision material 0, every
   converted collision material being the base's one template; no
   breakable surface), and one copy of the piece's 3D tree. Then each of
   the level's open leaves the piece's solid reaches (inside its bounding
@@ -52,7 +53,7 @@ Ry(−pitch) · Rx(roll)`, the record's `+0x14` as it is drawn) and merged:
   copy. Inside that leaf's cell the piece decides solid or open,
   everywhere else the level does: the union. The box keeps a piece whose
   tree calls unbounded space solid (an open mesh) inside it. Each open
-  leaf of the copy carries, before its own references, those of every
+  leaf of the copy carries, with its own references, those of every
   level leaf it stands in whose planes its cell there touches (cells are
   the box clipped by the level's path planes and the piece's, convex
   polyhedra in `f64`): a ray that leaves the piece's open space into the
@@ -84,15 +85,31 @@ Ry(−pitch) · Rx(roll)`, the record's `+0x14` as it is drawn) and merged:
 - **Limits.** A merge that would pass what the packed fields hold (32,768
   planes and 2D nodes, 32,767 surfaces, 65,535 references, edges and
   vertices, 255 references a leaf) is refused whole, the level left as it
-  was, and listed with the unresolved placements; that object stays
-  walk-through.
+  was, and the map's conversion fails naming the object and its
+  placement.
+- **The reference block.** Halo 2 names a leaf's first reference with a
+  `u16` (`0xffff` none; `coll` leaf `+0x2`, read by `0x001ddea0`), and the
+  2D reference's own fields are `u16`s too, so the whole block holds
+  65,535. A leaf reads only its run, so the merge writes runs, not blocks
+  (`scenery_collision::Runs`): each copied leaf's references (carried and
+  its own) are one run, taken from the block when a run there already
+  holds them (a level leaf's, or an earlier copied leaf's), else appended
+  after the longest tail of the block that starts it. The carried and
+  own groups lie on different planes and the matcher keeps only
+  references on the crossed plane, so either group may come first; the
+  order that shares more is written. The piece's own block is not
+  appended whole: a reference no copied leaf names is not written, and
+  none is written twice for one leaf. Danger Canyon, Infinity and
+  Timberland, whose many boulders took the block past 65,535 when each
+  piece's block was appended and then copied again per carrying leaf,
+  are what this is for.
 
 Proof:
 
 | Test | Checks |
 |---|---|
-| `h1convert/src/scenery_collision_tests.rs` (invented data) | A moved box is hit on every face (2D-split face included) after turns about all three axes. A box merged into a floor-and-wall level is solid, its top hit from above, floor and wall still hit from inside its gate box but off it, rays away from it unchanged, the structure MOPP returning it. Two overlapping boxes; a box in solid ground adds nothing; a merge that doesn't fit changes nothing |
-| `h1objects/tests/scenery_collision_disc.rs` | Blood Gulch on Coagulation: a point inside `boulder_doublewide` is solid that the level alone leaves open; a ray from above stops on the rock's top; the MOPP returns that surface; the ground is found as before; a 121 by 121 grid of vertical rays away from every placed object meets the level as before. Every multiplayer map merges every placement, validates (level surfaces may hold material `0xffff`, as retail does) and keys every surface in its MOPP; node growth and collision BSP bytes are printed. Boarding Action merged piece by piece grows by each piece's own blocks once, six gate planes a piece, six gate nodes per level leaf, and the references its copied leaves carry |
+| `h1convert/src/scenery_collision_tests.rs` (invented data) | A moved box is hit on every face (2D-split face included) after turns about all three axes. A box merged into a floor-and-wall level is solid, its top hit from above, floor and wall still hit from inside its gate box but off it, rays away from it unchanged, the structure MOPP returning it. Two overlapping boxes; a box in solid ground adds nothing; a merge that doesn't fit changes nothing. A leaf's run already in the reference block is shared, a new one overlaps the block's tail, a run past index 0xfffe is refused; a merge writes fewer references than the piece's block plus a copy per carrying leaf, and fits a block that ends at 0xfffe and not one past it |
+| `h1objects/tests/scenery_collision_disc.rs` | Blood Gulch on Coagulation: a point inside `boulder_doublewide` is solid that the level alone leaves open; a ray from above stops on the rock's top; the MOPP returns that surface; the ground is found as before; a 121 by 121 grid of vertical rays away from every placed object meets the level as before. Every multiplayer map merges every placement, validates (level surfaces may hold material `0xffff`, as retail does) and keys every surface in its MOPP; node growth and collision BSP bytes are printed. Boarding Action merged piece by piece grows by each piece's own blocks once, six gate planes a piece, six gate nodes per level leaf, and at most the references its copied leaves hold |
 
 ## Precision swap at game start
 

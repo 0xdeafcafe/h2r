@@ -4,6 +4,10 @@ Status: Partly built (slice 11 of [import.md](import.md)). Spec tooling is built
 Code: `crates/tools/h3map/src/material.rs` (`census`), `h3map/src/shader.rs` (`H3Map::compiled_shaders`, `Compiled::text`), `h3map/src/defs/{pixl,vtsh}.txt`, `H3Map::string_id`; `crates/tools/h3convert/src/shader.rs` (`family`, `stored`, `Chart`), `crates/formats/tags/src/h3_shader.rs` (`Halo3Shader`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`halo3_shader`), `crates/rewrites/native-render/src/h3/` (`standard.wgsl`, `world.rs`, `reference.rs`), `crates/extensions/game-render/src/native_world_glue.rs` (`Drawn::Halo3`, `halo3_bundle`), `native_layers_glue/h3.rs` (the transparent parts in the sorted list). Tests: `h3map/src/shader_tests.rs`, `h3convert/src/{shader_tests,render_tests}.rs`, `formats/tags/src/shader_tests.rs` (`h3_shader_group_switch`), `native-render/tests/h3_world.rs`, `game-render/src/native_layers_glue/h3.rs`; disc tier `cargo xtask test --disc -p h3map -p h3convert`.
 Switch: none. Census and the commonest shader's disassembly: [notes/2026-12-05-materials-evidence.md](notes/2026-12-05-materials-evidence.md); the composite: [notes/2026-12-06-composite-evidence.md](notes/2026-12-06-composite-evidence.md); the blend states and the blended pixel shaders: [notes/2026-12-06-blend-evidence.md](notes/2026-12-06-blend-evidence.md).
 
+Status: Partly built (slice 11 of [import.md](import.md)). Spec tooling is built: shader tags read, microcode disassembled ([xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md)), family census. One native family draws, `rmsh` standard (albedo and SH diffuse; no specular, environment maps or dynamic lights), on the world BSP and on object models (scenery, weapons, the Spartan and the first person), the objects lit by an SH probe ("Object lighting"). It writes the frame through final_composite's tone curve ("To the screen"); bloom is not drawn. Every other option set and family, and most materials, draw the placeholder.
+Code: `crates/tools/h3map/src/material.rs` (`census`), `h3map/src/shader.rs` (`H3Map::compiled_shaders`, `Compiled::text`), `h3map/src/defs/{pixl,vtsh}.txt`, `H3Map::string_id`; `crates/tools/h3convert/src/shader.rs` (`family`, `stored`, `Chart`), `crates/formats/tags/src/h3_shader.rs` (`Halo3Shader`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`halo3_shader`), `crates/rewrites/native-render/src/h3/` (`standard.wgsl`, `object.wgsl`, `world.rs`, `objects.rs`, `probe.rs`, `reference.rs`), `crates/extensions/game-render/src/native_world_glue.rs` (`Drawn::Halo3`, `halo3_bundle`), `native_objects_glue.rs` (`h3_look`, `h3_parts`), `native_first_person_{load,glue}.rs`, `crates/rewrites/render-bridge/src/native_scene_lists/setup/viewmodels.rs` (`take_first_person_natives`). Tests: `h3map/src/shader_tests.rs`, `h3convert/src/{shader_tests,render_tests,model_tests}.rs`, `cmd-h1/src/h3_store_level_tests.rs` (`object_methods`), `native-render/src/h3/{objects,probe,reference}.rs`, `formats/tags/src/shader_tests.rs` (`h3_shader_group_switch`), `native-render/tests/h3_world.rs`; disc tier `cargo xtask test --disc -p h3map -p h3convert`.
+Switch: none. Census and the commonest shader's disassembly: [notes/2026-12-05-materials-evidence.md](notes/2026-12-05-materials-evidence.md); the composite: [notes/2026-12-06-composite-evidence.md](notes/2026-12-06-composite-evidence.md).
+
 A material (`rmsh`, `rmtr`, `rmd `, `rmhg`) picks one option per category of its `render_method_definition` and names the `render_method_template` compiled for that pick, which names a pixel and a vertex shader tag of Xenos microcode per entry point. The ports read that microcode as spec, family by family. The native `shader` family fuses the albedo and lighting arms into one forward pass per option set: the albedo arm's colour and normal feed the lighting arm, Halo 3's exposure applies, the result goes to Halo 2's LDR frame.
 
 ```mermaid
@@ -51,6 +55,32 @@ A level `rmsh`, `rmtr` or `rmhg` a native family covers is stored under its own 
 
 A key is FNV-1a 64 of the lower-cased bitmap path (`tags::h3_shader::map_key`), from `postprocess[0].textures`. A material's key is its path plus `@page<p>` or `@vertex` (`h3convert::shader::Chart`): one slot per chart ([lighting.md](lighting.md), "Draw to chart"). The level step (`halo3_shader`) finds the `rmsh`, `rmtr` or `rmhg` by name (`h3convert::shader::find`) and writes the root. A built map carries no Halo 3 bitmap.
 
+A key is FNV-1a 64 of the lower-cased bitmap path (`tags::h3_shader::map_key`), from `postprocess[0].textures`. A material's key is its path plus `@page<p>`, `@vertex` or `@none` (`h3convert::shader::Chart`): one slot per chart ([lighting.md](lighting.md), "Draw to chart"). The level step (`halo3_shader`) finds the `rmsh` or `rmtr` by name (`h3convert::shader::find`) and writes the root. A built map carries no Halo 3 bitmap.
+
+## Object materials
+
+An object model's material (`h3convert::model::read`: placed scenery, weapons and their first-person models, the Spartan, the first-person hands and body) whose render method a native family covers (`h3convert::shader::family_of`) is named by its `@none` key, `halo3\<rm path>@none.rmsh`; the rest keep a placeholder `shad`. The level step stores each as a world material (`halo3_shader`), and `h3_store_level::object_methods` lists their render-method paths for the texture packs: every BSP's pack holds the object materials' maps beside its own (`h3convert::textures::pack`'s `objects`).
+
+| Piece | Rule |
+|---|---|
+| Part | a part whose material is `Drawn::Halo3` leaves the item walk (`first_person_items::Native`, `ModelPart.native` by `native_objects_glue::is_family`) |
+| Vertices | the game's stream formats read to `h3::objects::ObjectVertex` (position, tangent frame, texture coordinate, up to four nodes and weights; `h3::objects::vertices`) |
+| Skinning | each vertex blends its nodes' palette rows by weight (`object.wgsl`, `vs_object`); a rigid part has one node at weight 1 |
+| Maps | the level's texture pack, installed with the bundle (`h3::objects::install_level`); a material's group is made at its first draw in a level |
+| Pass | `H3Objects` in the objects' opaque slot (`ObjectStage`, `Pass::Objects`); the first person's after its layer 3 in the transparents slot (`Pass::FirstPerson`) |
+| Fragment | `standard.wgsl`'s, the batch's `params.y` 3: albedo and the probe's irradiance, then the world's exposure and tone curve |
+| Not drawn | `rmtr` and other families on objects; alpha-blended options (the family draws opaque); a multiview pass (logged once) |
+
+## Object lighting
+
+Retail lights an object by `static_sh` (entry point 7): ten pixel constants `c1`..`c10`, also vertex `c240`..`c249`, packed by `0x82179f40`. They are a third-order SH, nine coefficients a channel: bands 0 and 1 as stored, from the lightmap texel a ray from the object hits (`0x8215d3a0`, called by `0x8215ca08`; a page read by `0x822b7ec0`, a per-vertex stream by `0x8215f128`), and band 2 made as `I · Y2(d)` (`0x82161ff0`) with `d = normalize(−lum L11, −lum L1-1, lum L10)` and `I` the dominant light's intensity. There is no clamped-cosine term of the dominant light; it feeds the specular only.
+
+Guardian's `scenario.probes` block is empty (its instances' policies: 426 per vertex, 51 per pixel, 2 single probe), so the converter has no probe to carry. The stand-in (**S**): `h3::probe::Probes` takes the highest Halo 3 lightmapped BSP surface under the object's sphere centre (a downward ray, 5 cm of slack above), its page's SH bilinear at the hit or its per-vertex chart's by barycentric weights, the BSP's mean texel when nothing is under it. One probe lights the whole object; the first person's is the owner's centre. The irradiance (`h3::reference::probe_irradiance`, `h3_probe_irradiance`):
+
+`E(n) = 0.886227 L00 + 1.023328 (−n.x L11 − n.y L1-1 + n.z L10) + 0.3125 P2(n · d) I`, with `P2(c) = (3c² − 1) / 2`.
+
+Left out: the render setup's scale `max(1, floor / Σ lum)` (the floor at object `+0x200` is not carried), the `static_prt_*` entry points' PRT, the specular, dynamic lights and the ray's direction and length in retail (taken as straight down).
+
 ## The texture pack
 
 The maps sit outside the built map, one pack per BSP (`content::texture_pack`), because Guardian's 80 MiB cache budget (`map::writer::cache_size_limit`) cannot hold them as Halo 2 bitmaps (DXN becomes A8R8G8B8, 4x; [bitmaps.md](bitmaps.md)) and only the native pass reads them.
@@ -58,7 +88,7 @@ The maps sit outside the built map, one pack per BSP (`content::texture_pack`), 
 | Piece | Rule |
 |---|---|
 | Path | `<data>/materials/<map>-bsp<N>/textures.h2tp` (`texture_pack::path_for`) |
-| Written by | `h2 import halo3`, `lightmaps` step: `h3convert::textures::pack` over the maps of every material a family draws |
+| Written by | `h2 import halo3`, `texture packs` step after the level: `h3convert::textures::pack` over the maps of every BSP material a family draws and of the level's object materials ("Object materials") |
 | Found by | `halo3_textures` in the game glue: first pack under `materials/*-bsp<N>/` with the BSP's structure checksum |
 | Keys | `map_key` of the bitmap path |
 | Formats | `dxt1`, `dxt3`, `dxt5`, `dxn` keep blocks as BC1, BC2, BC3, BC5; others decode to RGBA8 |
@@ -297,6 +327,8 @@ Where every weight is 0 the family draws black and lights the interpolated norma
 
 `Drawn::Halo3` (`tags::material`) picks a shader of group `rmsh` (both families) before any Halo 2 rule. The glue (`native_world_glue.rs`) takes each cluster part with positions and texture coordinates and installs it with `ProgramSet::install_h3`, maps from the pack by key (`halo3_map`). Placed instances of a Halo 3 material are refused, named.
 
+`Drawn::Halo3` (`tags::material`) picks a shader of group `rmsh` (both families) before any Halo 2 rule. The glue (`native_world_glue.rs`) takes each cluster part with positions and texture coordinates and installs it with `ProgramSet::install_h3`, maps from the pack by key (`h3::world::pack_image`). Placed instances of a Halo 3 material are refused, named. Lighting is the BSP's bundle by structure checksum (`halo3_bundle`); with none the family draws in white light and logs it.
+
 A cluster part of a blended material is not in the opaque batches: the glue lists it (`Ready::h3_transparents`) and the sorted list draws it ("Blend modes"). Lighting is the BSP's bundle by structure checksum (`halo3_bundle`); with none the family draws in white light and logs it.
 
 `H3World` (`native_render::h3::world`) shares Halo 1's view block, frame uniform and world-pass hooks (`ProgramSet::family_batch`, `family_described`, `family_pipelines`, [h1-shaders.md](../../rewrites/native-render/h1-shaders.md)). A batch binds a uniform block (the maps' curves, the drawn layers, each layer's transforms, coefficient and bump flag), nine maps (three per layer: white, grey 128, flat when absent), the blend map (white when absent) and the page's four SH layers, or a 1 x 1 mean lit texel for a part with no page.
@@ -311,7 +343,7 @@ The maps' sampler (`h3::world::wrap_sampler`) is in the view group, one group pe
 |---|---|---|
 | Albedo pass (albedo, normal targets) | `rmsh`, `rmtr`, `rmhg` | each option set's albedo entry point |
 | SH lightmap lighting | `rmsh`, `rmtr` | static_per_pixel ([lighting.md](lighting.md)) |
-| Per-object SH (10 constants + dominant) | objects, instances | static_sh |
+| Per-object SH (10 constants + dominant) | objects, instances | static_sh (diffuse drawn from the stand-in probe, "Object lighting") |
 | Two-lobe Phong, Fresnel, area specular | `rmsh` (56 level), `rmtr` diffuse_plus_specular | static_per_pixel |
 | Dynamic cube maps, blend, roughness LOD | `rmsh` dynamic (53) | static_per_pixel |
 | Simple lights loop | every lit family | static_per_pixel, dynamic_light |

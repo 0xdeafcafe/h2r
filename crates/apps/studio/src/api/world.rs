@@ -16,7 +16,7 @@ use crate::App;
 use crate::app::graph::Address;
 use crate::app::places;
 use crate::app::world::{self, Source};
-use crate::play::engine::{Ask, Lighting, PROJECTIONS, projection_of};
+use crate::play::engine::{Ask, CLOUDS_PREFIX, Lighting, PROJECTIONS, projection_of};
 
 const GET: MethodDef = def(
     m::WORLD_GET,
@@ -74,11 +74,27 @@ const INSPECT_MODE: MethodDef = def(
     r#"{"name":"wireframe"}"#,
 );
 
+const CLOUDS_PARAMS: MethodDef = def(
+    m::CLOUDS_PARAMS,
+    "The volumetric clouds panel (docs/apps/studio/benches.md, G5; docs/rewrites/native-render/post/clouds.md, \"Tuning live\"): the paired game's cloud parameters, the `clouds.*` its `render.param` lists and no others, each with its value in the layer in force (`set`: set this session, else the map's item's) and what it does; the map, the layer's source and the layer in force as an item's YAML (`render.clouds`), to paste into the package once tuned. Read about every two seconds while the panel is read; the first read after pairing is empty until the game answers. With no game paired the list is empty and `paired` is false",
+    "{}",
+    r#"{"paired":"boolean","offered":"boolean","params":"[{name,field,value,set,about}]","map":"string|null","source":"package|level|none|null","yaml":"string|null","note":"string|null"}"#,
+    "{}",
+);
+
+const CLOUDS_SET: MethodDef = def(
+    m::CLOUDS_SET,
+    "Set one of the paired game's cloud parameters live (`render.param` on `clouds.<field>`): `name` is a field (`coverage`, `wind.x`, `sun_tint.r`) or its `clouds.` name, `value` a number, or null for the map's item's. The game puts it over the loaded layer at its next frame and keeps it across map loads until reset; a value the layer cannot run on is left out and the game's log says why. Answers at once; `clouds.params` reads the result. REFUSED with no game paired; INVALID_PARAMS for a name the game does not list. A private render override: no package, tag or sim state changes",
+    r#"{"name":"string","value":"number|null"}"#,
+    r#"{"requested":"boolean","name":"string","value":"number|null"}"#,
+    r#"{"name":"coverage","value":0.7}"#,
+);
+
 pub struct WorldApi;
 
 impl Provider for WorldApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![GET, SOURCE, MOVE, ENGINE, INSPECT_MODE, LIGHTING, SUN]
+        vec![GET, SOURCE, MOVE, ENGINE, INSPECT_MODE, LIGHTING, SUN, CLOUDS_PARAMS, CLOUDS_SET]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -91,6 +107,8 @@ impl Provider for WorldApi {
             m::INSPECT_MODE => Some(inspect_mode(app, &p)),
             m::WORLD_LIGHTING => Some(lighting(app, &p)),
             m::WORLD_SUN => Some(sun(app, &p)),
+            m::CLOUDS_PARAMS => Some(clouds_params(app)),
+            m::CLOUDS_SET => Some(clouds_set(app, &p)),
             _ => None,
         }
     }
@@ -185,6 +203,43 @@ fn inspect_mode(app: &mut App, p: &P) -> Reply {
         .flat_map(|(i, (_, modes))| modes.iter().map(move |n| json!({"name": n, "projection": slug(i)})))
         .collect();
     Ok(json!({"paired": paired, "mode": mode, "projection": slug(projection_of(mode)), "modes": modes}))
+}
+
+/// `clouds.params`: the game's cloud parameters as `Play::engine_pump`
+/// last read them; a read asks for them again.
+fn clouds_params(app: &mut App) -> Reply {
+    let paired = app.pairing.published.is_some();
+    let offered = app.pairing.engine.clouds.is_some();
+    app.pairing.engine.clouds_wanted = true;
+    Ok(app.pairing.engine.clouds_json(paired, offered))
+}
+
+/// `clouds.set`: one cloud parameter for the game, sent by
+/// `Play::engine_pump` as a `render.param`.
+fn clouds_set(app: &mut App, p: &P) -> Reply {
+    let name = p.str("name")?;
+    let value = match p.0.get("value") {
+        Some(Value::Null) => Value::Null,
+        Some(v) => match v.as_f64() {
+            Some(n) if n.is_finite() => json!(n),
+            _ => return Err(err(code::INVALID_PARAMS, format!("value is a number or null, not {v}"))),
+        },
+        None => return Err(err(code::INVALID_PARAMS, "value: a number, or null for the map's item's")),
+    };
+    if app.pairing.published.is_none() {
+        return Err(err(code::REFUSED, "no game is paired (game.status says why)"));
+    }
+    let full = if name.starts_with(CLOUDS_PREFIX) { name.to_owned() } else { format!("{CLOUDS_PREFIX}{name}") };
+    let listed = app.pairing.engine.clouds.iter().flatten().any(|q| q["name"].as_str() == Some(full.as_str()));
+    if !listed {
+        return Err(err(
+            code::INVALID_PARAMS,
+            format!("the game lists no cloud parameter {full:?} (clouds.params lists them)"),
+        ));
+    }
+    app.pairing.engine.asks.push(Ask::Clouds { name: full.clone(), value: value.clone() });
+    app.pairing.engine.clouds_wanted = true;
+    Ok(json!({"requested": true, "name": full, "value": value}))
 }
 
 /// `world.lighting`: the session's lighting choice, applied by

@@ -157,7 +157,7 @@ Host methods (`agent_proto::hot::method`, `crates/extensions/agent/src/hot.rs`):
 | `render.reload` | act | `{dir?}` → `{loaded, changed, native_shaders?, problems, generation}` |
 | `render.programs` | read | `{vertex?, limit?}` → `{total, programs: [{program, shader, vertex, textures, discards, warnings, override}]}` |
 | `render.dump` | act | `{program?, to?}` → queued; written at the next frame |
-| `render.param` | act | `{}` list, `{name}` read, `{name, value}` set, `{name, value: null}` reset |
+| `render.param` | act | `{}` list, `{name}` read, `{name, value}` set, `{name, value: null}` reset; the host's own too: `sun.*`, `clouds.<field>` ([clouds.md](../../rewrites/native-render/post/clouds.md), "Tuning live") |
 | `render.toggle` | act | `{}` list, `{name}` read, `{name, on}` set, `{name, on: null}` reset |
 
 Native shader status rows carry `file`, the `requested` and `active`

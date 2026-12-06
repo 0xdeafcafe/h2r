@@ -1692,6 +1692,8 @@ fn every_method_in_methods_has_a_test() {
                         | m::INSPECT_MODE
                         | m::INSPECT_PICK
                         | m::INSPECT_TIME
+                        // A cloud parameter goes to a game (api/tests/world_tests.rs).
+                        | m::CLOUDS_SET
                 ) && e.code == code::REFUSED => {}
             // No edit target is set here; app/ground_tests.rs sets one.
             (None, Err(e)) if d.name == m::GROUND_SAVE && e.code == code::NO_TARGET => {}

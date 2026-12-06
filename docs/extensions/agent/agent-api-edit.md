@@ -24,7 +24,7 @@ is `$H2_RENDER_OVERRIDES`, else `render-overrides` in the cache directory.
 | `render.reload` | act | `{dir?}` | reads the directory again (`dir` moves it) |
 | `render.programs` | read | `{vertex?, limit?}` | the translated programs, by id |
 | `render.dump` | act | `{program?, to?}` | writes translated WGSL, the start of an override |
-| `render.param` | act | none, `{name}`, `{name, value}` | lists, reads, sets (`value: null` resets) a parameter |
+| `render.param` | act | none, `{name}`, `{name, value}` | lists, reads, sets (`value: null` resets) a parameter: an override's, `sun.*` ([the live sun](agent-api-render-passes.md)), and `clouds.<field>`, one per field of the map's cloud layer (`clouds.coverage`, `clouds.wind.x`, `clouds.sun_tint.r`; NaN, the default, is the map's item's), set over the loaded layer live ([clouds.md](../../rewrites/native-render/post/clouds.md), "Tuning live"; `render.clouds` dumps the layer in force as YAML) |
 | `render.toggle` | act | none, `{name, on}` | lists, sets (`on: null` resets) a toggle: `overrides`, one `pass.*` per native pass ([Pass toggles](#pass-toggles)), `structure.*` for structure layers and parts ([Structure toggles](#structure-toggles)), and `light.*` for light layers and single lights ([Light toggles](#light-toggles)) |
 
 All three edit writes check the session at the game boundary. Co-op, clients,

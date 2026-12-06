@@ -276,6 +276,111 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
     u
 }
 
+/// The maps every family batch falls back on, and the SH layers' sampler.
+pub(crate) struct Defaults {
+    /// A base map or alpha test map the material does not name.
+    pub white: wgpu::TextureView,
+    /// A detail map (the neutral grey).
+    pub grey: wgpu::TextureView,
+    /// A bump map: flat.
+    pub flat: wgpu::TextureView,
+    /// The SH layers' sampler.
+    pub clamped: wgpu::Sampler,
+}
+
+impl Defaults {
+    pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        Self {
+            white: texture(device, queue, &Image::solid([255; 4]), "h3 white"),
+            grey: texture(device, queue, &Image::solid([128, 128, 128, 255]), "h3 detail grey"),
+            flat: texture(device, queue, &Image::solid([128, 128, 255, 255]), "h3 flat bump"),
+            clamped: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("h3 lightmap"),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
+        }
+    }
+}
+
+/// The maps made textures, by key: `None` for one the pack lacks.
+pub(crate) type MapCache = HashMap<u64, Option<(wgpu::TextureView, Curve)>>;
+
+/// A material's batch group (`standard.wgsl`'s group 1): the uniform
+/// `uniform` makes from the maps' curves and which bump maps are bound
+/// ([`batch_uniform`]), the nine layer maps and the blend map (each from
+/// `map_image` through `maps`, else its default in `d`), the four SH
+/// layers `sh` and the SH sampler.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn batch_group(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layouts: &Layouts,
+    d: &Defaults,
+    s: &Halo3Shader,
+    sh: &[wgpu::TextureView; 4],
+    maps: &mut MapCache,
+    map_image: &mut dyn FnMut(u64) -> Option<(Image, Curve)>,
+    uniform: impl FnOnce([[Curve; 2]; LAYERS], [bool; LAYERS]) -> [f32; BATCH_FLOATS],
+) -> wgpu::BindGroup {
+    let (white, grey, flat) = (&d.white, &d.grey, &d.flat);
+    // A map the pack lacks reads the default, which is stored
+    // linear-to-gamma-2 like the maps it stands for.
+    let mut view = |key: Option<u64>, default: &wgpu::TextureView| {
+        key.and_then(|key| {
+            maps.entry(key)
+                .or_insert_with(|| map_image(key).map(|(image, curve)| (texture(device, queue, &image, "h3 map"), curve)))
+                .clone()
+        })
+        .ok_or_else(|| (default.clone(), Curve::Gamma2))
+    };
+    let mut views: Vec<wgpu::TextureView> = Vec::with_capacity(3 * LAYERS + 1);
+    let mut curves = [[Curve::Gamma2; 2]; LAYERS];
+    let mut bumps = [false; LAYERS];
+    // A one-layer material's (standard or halogram) self-illumination
+    // reads layer 1's base and detail slots (`batch_uniform`): white where
+    // it names no map, and no detail for `simple`.
+    let one_layer = s.family != Family::Terrain;
+    let illum = s.self_illum.as_ref().filter(|_| one_layer);
+    for l in 0..LAYERS {
+        let layer = s.layers.get(l);
+        let key = |m: Map| layer.and_then(|x| x.maps[m as usize]);
+        let (base, detail) = match illum.filter(|_| l == 1) {
+            Some(i) => (
+                view(i.maps[0], white).unwrap_or_else(|d| d),
+                if i.detail { view(i.maps[1], grey).unwrap_or_else(|d| d) } else { (white.clone(), Curve::Linear) },
+            ),
+            // The second albedo map (grey where missing, as a
+            // detail map reads) and the alpha test map (white:
+            // drawn where missing).
+            None if l == 2 && one_layer => (
+                view(s.second, grey).unwrap_or_else(|d| d),
+                view(s.alpha_test.flatten(), white).unwrap_or_else(|d| d),
+            ),
+            None => (view(key(Map::Base), white).unwrap_or_else(|d| d), view(key(Map::Detail), grey).unwrap_or_else(|d| d)),
+        };
+        let bump = view(key(Map::Bump), flat);
+        bumps[l] = bump.is_ok();
+        let bump = bump.unwrap_or_else(|d| d);
+        curves[l] = [base.1, detail.1];
+        views.extend([base.0, detail.0, bump.0]);
+    }
+    views.push(view(s.blend, white).unwrap_or_else(|d| d).0);
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("h3 batch"),
+        size: (BATCH_FLOATS * 4) as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    queue.write_buffer(&buffer, 0, bytemuck::cast_slice(&uniform(curves, bumps)));
+    let tv = wgpu::BindingResource::TextureView;
+    let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }];
+    entries.extend(views.iter().chain(sh).enumerate().map(|(i, v)| wgpu::BindGroupEntry { binding: 1 + i as u32, resource: tv(v) }));
+    entries.push(wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::Sampler(&d.clamped) });
+    device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("h3 batch"), layout: &layouts.batch, entries: &entries })
+}
+
 /// The floats of the per-batch uniform block.
 pub const BATCH_FLOATS: usize = 100;
 
@@ -592,17 +697,7 @@ impl H3World {
                 })
             })
             .collect();
-        let clamped = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("h3 lightmap"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
-        // Defaults a map the material does not name reads: white base and
-        // detail at the neutral grey, a flat bump.
-        let white = texture(device, queue, &Image::solid([255; 4]), "h3 white");
-        let grey = texture(device, queue, &Image::solid([128, 128, 128, 255]), "h3 detail grey");
-        let flat = texture(device, queue, &Image::solid([128, 128, 255, 255]), "h3 flat bump");
+        let defaults = Defaults::new(device, queue);
         let mean = {
             let levels: Vec<&ShLevel> = bundle.iter().flat_map(|b| b.sh_pages.iter().filter_map(|p| p.mips.first())).collect();
             let m = mean_texel(&levels);
@@ -622,7 +717,7 @@ impl H3World {
             None
         };
         let mut pages: HashMap<u32, Page> = HashMap::new();
-        let mut maps: HashMap<u64, Option<(wgpu::TextureView, Curve)>> = HashMap::new();
+        let mut maps = MapCache::new();
         let mut material_groups = HashMap::with_capacity(drawn.len());
         for &m in &drawn {
             let s = &looks[&m].shader;
@@ -637,60 +732,8 @@ impl H3World {
             }) };
             let lit = page.is_some();
             let page = page.unwrap_or_else(|| mean.clone());
-            // A map the pack lacks reads the default, which is stored
-            // linear-to-gamma-2 like the maps it stands for.
-            let mut view = |key: Option<u64>, default: &wgpu::TextureView| {
-                key.and_then(|key| {
-                    maps.entry(key)
-                        .or_insert_with(|| map_image(key).map(|(image, curve)| (texture(device, queue, &image, "h3 map"), curve)))
-                        .clone()
-                })
-                .ok_or_else(|| (default.clone(), Curve::Gamma2))
-            };
-            let mut views: Vec<wgpu::TextureView> = Vec::with_capacity(3 * LAYERS + 1);
-            let mut curves = [[Curve::Gamma2; 2]; LAYERS];
-            let mut bumps = [false; LAYERS];
-            // A one-layer material's self-illumination reads layer 1's
-            // base and detail slots (`batch_uniform`): white where it
-            // names no map, and no detail for `simple`.
-            let one_layer = s.family != Family::Terrain;
-            let illum = s.self_illum.as_ref().filter(|_| one_layer);
-            for l in 0..LAYERS {
-                let layer = s.layers.get(l);
-                let key = |m: Map| layer.and_then(|x| x.maps[m as usize]);
-                let (base, detail) = match illum.filter(|_| l == 1) {
-                    Some(i) => (
-                        view(i.maps[0], &white).unwrap_or_else(|d| d),
-                        if i.detail { view(i.maps[1], &grey).unwrap_or_else(|d| d) } else { (white.clone(), Curve::Linear) },
-                    ),
-                    // The second albedo map (grey where missing, as a
-                    // detail map reads) and the alpha test map (white:
-                    // drawn where missing).
-                    None if l == 2 && one_layer => (
-                        view(s.second, &grey).unwrap_or_else(|d| d),
-                        view(s.alpha_test.flatten(), &white).unwrap_or_else(|d| d),
-                    ),
-                    None => (view(key(Map::Base), &white).unwrap_or_else(|d| d), view(key(Map::Detail), &grey).unwrap_or_else(|d| d)),
-                };
-                let bump = view(key(Map::Bump), &flat);
-                bumps[l] = bump.is_ok();
-                let bump = bump.unwrap_or_else(|d| d);
-                curves[l] = [base.1, detail.1];
-                views.extend([base.0, detail.0, bump.0]);
-            }
-            views.push(view(s.blend, &white).unwrap_or_else(|d| d).0);
-            let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("h3 batch"),
-                size: (BATCH_FLOATS * 4) as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            queue.write_buffer(&uniform, 0, bytemuck::cast_slice(&batch_uniform(s, lit, curves, bumps)));
-            let tv = wgpu::BindingResource::TextureView;
-            let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }];
-            entries.extend(views.iter().chain(&page.layers).enumerate().map(|(i, v)| wgpu::BindGroupEntry { binding: 1 + i as u32, resource: tv(v) }));
-            entries.push(wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::Sampler(&clamped) });
-            material_groups.insert(m, device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("h3 batch"), layout: &layouts.batch, entries: &entries }));
+            let group = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut maps, map_image, |curves, bumps| batch_uniform(s, lit, curves, bumps));
+            material_groups.insert(m, group);
         }
         let batch_materials = world.batches.iter().map(|b| looks.contains_key(&b.material).then_some(b.material)).collect();
         Some(Self { looks, layouts, frame, frame_groups, material_groups, batch_materials, pipelines: HashMap::new(), camera: camera_buffer, start: camera, driver: None })
@@ -819,7 +862,9 @@ impl H3World {
     /// The view group's writes for `view`: the view block with the eye's
     /// ([`H3World::view_write`]) and the camera block ([`H3World::camera`]).
     pub fn frame_write(&self, view: &ViewInputs) -> [(wgpu::Buffer, u64, Vec<u8>); 2] {
-        [self.view_write(view), (self.camera.clone(), 0, bytemuck::cast_slice(&self.camera().bytes()).to_vec())]
+        let camera = self.camera();
+        *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(camera);
+        [self.view_write(view), (self.camera.clone(), 0, bytemuck::cast_slice(&camera.bytes()).to_vec())]
     }
 
     /// The draws of `parts` (in the sorted list's order) that are
@@ -957,4 +1002,35 @@ impl Transparents {
             }),
         )
     }
+}
+
+/// The camera the world last drew with ([`H3World::frame_write`]).
+static CURRENT: std::sync::Mutex<Option<Camera>> = std::sync::Mutex::new(None);
+
+/// The camera the world's Halo 3 materials last drew with: what the
+/// object parts draw with, so both take the one exposure. `None` before
+/// the first.
+pub fn current_camera() -> Option<Camera> {
+    *CURRENT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Map `key` of `pack` as an image with its mip chain (BC blocks kept for
+/// a device that takes them) and its curve; `None` when the pack lacks it.
+pub fn pack_image(pack: &content::texture_pack::Pack, key: u64) -> Option<(Image, Curve)> {
+    use content::texture_pack::Format;
+    let t = pack.get(key)?;
+    let mut levels = t.rgba_levels();
+    let rgba = levels.remove(0);
+    let image = Image::from_rgba(t.width, t.height, rgba, levels);
+    let bc = match t.format {
+        Format::Bc1 => Some(wgpu::TextureFormat::Bc1RgbaUnorm),
+        Format::Bc2 => Some(wgpu::TextureFormat::Bc2RgbaUnorm),
+        Format::Bc3 => Some(wgpu::TextureFormat::Bc3RgbaUnorm),
+        Format::Bc5 | Format::Rgba8 => None,
+    };
+    let image = match bc {
+        Some(f) => image.with_blocks(f, t.levels.clone()),
+        None => image,
+    };
+    Some((image, t.curve))
 }

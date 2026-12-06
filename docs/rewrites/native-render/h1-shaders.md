@@ -78,7 +78,7 @@ of its own (`h1::objects::ObjectStage`), beside Halo 2's object passes
                                                          ─► the layer cut where it falls ─► ObjectStage
 ```
 
-**No Halo 1 tag reaches a `shad` read.** A native part is marked by tag group (`native_objects_glue::is_halo1`, `ShaderLibrary::drawn`) and leaves the item walk before any shader read: load builds an `H1Look` and uploads the part to the map's `H1Objects`; opaque draws are one `ObjectStage` after layer 3 and transparent draws are `SortedH1` entries in layer 15's list, cut where one falls. Test: `a_native_familys_part_is_handed_over_without_reading_its_shader`. The step table (load, walk, opaque, transparent, draw) and the readers avoided: [reference](notes/2026-12-05-h1-shaders-reference.md#objects-in-the-frame).
+**No Halo 1 tag reaches a `shad` read.** A native part is marked by tag group (`native_objects_glue::is_family`, `ShaderLibrary::drawn`; Halo 3's stored shaders take the same path, [materials.md](../../tools/h3/materials.md), "Object materials") and leaves the item walk before any shader read: load builds an `H1Look` and uploads the part to the map's `H1Objects`; opaque draws are one `ObjectStage` after layer 3 and transparent draws are `SortedH1` entries in layer 15's list, cut where one falls. Test: `a_native_familys_part_is_handed_over_without_reading_its_shader`. The step table (load, walk, opaque, transparent, draw) and the readers avoided: [reference](notes/2026-12-05-h1-shaders-reference.md#objects-in-the-frame).
 
 ### Pass table
 
