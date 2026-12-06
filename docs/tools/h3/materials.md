@@ -102,7 +102,7 @@ The maps sit outside the built map, one pack per BSP (`content::texture_pack`), 
 | Curve | gamma 2 (`xrgb_gamma_about_2_0`, `gamma_2_0`, `unknown`), linear (`linear`; `offset_log` a named loss), sRGB |
 | In the game | decoded to RGBA with mips (`texture_pack::decode`); BC1 to BC3 blocks kept for a device that samples BC |
 
-A water look's maps join the pack too: its two arrays and its cube with their square slices stacked down one RGBA8 texture, mips made per slice, `v8u8` biased by 128 (`h3convert::water::texture`; [water.md](../../rewrites/native-render/water.md), "The water pack"). Any other map the pack cannot read (a cube or array no water look names, an interleaved cube map, no pixels) is named in the import's errors; the material draws the family default.
+A water look's maps join the pack too: its two arrays and its cube with their square slices stacked down one RGBA8 texture, mips made per slice, `v8u8` biased by 128 (`h3convert::water::texture`; [water.md](../../rewrites/native-render/water.md), "The water pack"). A `v8u8` bump map (Sandtrap's HEV bumps) packs as RGBA8 biased by 128 and read linear, so the family's `t * 2 - 1` gives back the signed vector (`h3convert::textures::image`; [bitmaps.md](bitmaps.md), "Formats"). Any other map the pack cannot read (a cube or array no water look names, no pixels in the map) is named in the import's errors; the material draws the family default.
 
 ## The standard family
 

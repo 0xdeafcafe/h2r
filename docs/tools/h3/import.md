@@ -48,7 +48,7 @@ flowchart LR
 | 0 | `default.xex` in Ghidra (XEXLoaderWV), functions exported | built | [ghidra.md](../../apps/cli/ghidra.md) | Function count; render entry points named |
 | 1 | `h3map`: partition, header, sections, tag index, names, zone/play pages, shared maps | built | [map-format.md](map-format.md) | Every Guardian page inflates to its recorded size |
 | 2 | Typed tag definitions (30 groups) | built | [tags.md](tags.md) | Byte-identical round trip per tag |
-| 3 | Bitmaps: untile, convert to `bitm` | partial: interleaved cube maps, arrays, volumes refused | [bitmaps.md](bitmaps.md) | Studio render of Guardian's bitmaps |
+| 3 | Bitmaps: untile, convert to `bitm` | partial: arrays left out (read by the lightmap bundle and the water pack), volumes refused | [bitmaps.md](bitmaps.md) | Studio render of Guardian's bitmaps |
 | 4 | Geometry and collision into `sbsp`, MOPP regenerated | built | [geometry.md](geometry.md) | Walk the BSP headless |
 | 5 | SH into the lightmap bundle | partial: per-pixel and per-vertex built, probes not read | [lighting.md](lighting.md) | Studio render against a Halo 3 capture |
 | 6 | Playable Guardian: level entry, discovery, spawns, flags, items, fog | built; plays under both sandboxes | [scenario.md](scenario.md) | A round in each sandbox: spawn, pick up, score, respawn |
@@ -80,11 +80,9 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Dynamic lights and the live sun on Halo 3 surfaces seen in game, both Lighting values | 11 | [dynamic-lighting.md](dynamic-lighting.md) | S | A game run |
 | Studio render against a Halo 3 capture | 5, 11 | [lighting.md](lighting.md) | S | A capture to compare |
 | Per-material cull mode, texture filter, `curve` of an `unknown` image | 11 | [materials.md](materials.md) | S | Not read |
-| Interleaved cube maps (the reflection cubes) | 3, 10 | [bitmaps.md](bitmaps.md) | M | 2D pairs read; cube faces in a shared allocation not read |
 | Cube mips, 2D mip tail from level four | 10 | [bitmaps.md](bitmaps.md) | S | Not read |
-| Array and volume textures | 3 | [bitmaps.md](bitmaps.md) | M | No Halo 2 format holds them |
+| Volume textures; `water_ripples` for the ripple pass | 3 | [bitmaps.md](bitmaps.md), "Arrays" | M | No Halo 2 format holds them; the native water draws no ripple pass |
 | Bitmap channel conventions: `abgrfp16` order, normal maps as A8R8G8B8, luminance as Y8 | 3 | [bitmaps.md](bitmaps.md) | S | Check against Halo 2 shaders |
-| 10 images with no pixels in the file | 3 | [bitmaps.md](bitmaps.md) | S | Engine built-in defaults likely the source |
 | Man cannons and lifts do not push (crate physics, phantoms) | 8 | [objects.md](objects.md) | M | Halo 3 `phmo` not read |
 | Device power and position groups, a device's animation graph, control operation | 8, 13 | [objects.md](objects.md) | M | Devices are static; `jmad` converts ([animation.md](animation.md)) but no device names one |
 | Instanced meshes and PRT streams not carried; a structure's vertex colour | 8, 10 | [objects.md](objects.md) | M | None |
@@ -155,9 +153,10 @@ h2 import halo3 [iso] [--map NAME]... [--data DIR] [--disc halo2.iso] [--force] 
 | `--disc` | the Halo 2 disc, whose global materials the collision materials index: `$H2_DISC`, else `halo2.iso` beside the Halo 3 disc, else `disc/halo2.iso` |
 | `--map NAME` | a map of the disc, repeatable; default `guardian`. Opens it and the shared maps its `play` tag names (`h3map::disc::open_set`) |
 | needs | Halo 2 extracted into the store (`h2 tags extract`): the level is written over `beavercreek`'s elements, reads its copies of the shared Halo 2 tags and names Halo 2's multiplayer collections; without it the level is refused, named. The level's content (`content/halo3/levels/<map>.toml`) and the sandbox rows are read from the checkout |
-| errors | A tag that does not convert (an interleaved cube map, an image with no pixels, a BSP the writer refuses) and each placement or field the scenario leaves out is a named error under its key and the map's stem in `<store>/halo3/errors.txt`; the import goes on. Exit is non-zero only when the disc or a map cannot be read |
+| errors | A tag that does not convert (a format with no Halo 2 form, a BSP the writer refuses) and each placement or field the scenario leaves out is a named error under its key and the map's stem in `<store>/halo3/errors.txt`; the import goes on. Exit is non-zero only when the disc or a map cannot be read |
+| left out | A bitmap that is no Halo 2 `bitm` by design is printed as `left out <key>: <why>`, not recorded: one with no pixels in the map ([bitmaps.md](bitmaps.md), "Empty resource rows") and an array, with what reads it (`h3convert::textures::array_readers`; bitmaps.md, "Arrays") |
 | rerun | A map whose SHA-256 is in `halo3/sources.txt` under the current converter (`halo3/converter`, `h3.<n>`) is skipped; `--force` converts again and every unchanged key is reused |
-| output | Per map: bitmaps and structure tags new and reused, looping sounds, sounds (ADPCM size, longest permutation) and environments, the error count, lightmap bundles and texture packs written, the level's starts, flags, items, starting equipment, native and placeholder shaders, then each error, what each sound lost, each item's `row` (role, Halo 2 tag, Halo 1 tag) and each unmapped entry |
+| output | Per map: bitmaps new, reused and left out, structure tags new and reused, looping sounds, sounds (ADPCM size, longest permutation) and environments, the error count, lightmap bundles and texture packs written, the level's starts, flags, items, starting equipment, native and placeholder shaders, then each error, what each sound lost, each item's `row` (role, Halo 2 tag, Halo 1 tag) and each unmapped entry |
 
 Steps per map, each put under `halo3\` into the Halo 3 store (`Store::open_game(Game::Halo3, <data>/tags)`):
 
@@ -175,5 +174,5 @@ The command lives in `crates/apps/cmd-h1/src/h3_store_import.rs`, in the crate o
 
 ## Not verified
 
-- The Deflate wrapper on every page kind, and the layout of interleaved cube maps ([bitmaps.md](bitmaps.md), "Not verified").
+- The Deflate wrapper on every page kind ([bitmaps.md](bitmaps.md), "Not verified").
 - Whether the engine draws Halo 3 polygon and object counts at frame rate. Halo 3 levels and models carry several times Halo 2's triangles; slice 12 measures it.

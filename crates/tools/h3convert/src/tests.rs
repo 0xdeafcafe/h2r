@@ -1879,3 +1879,39 @@ fn disc_the_assault_rifle_counter_stores_its_frame_and_packs_every_digit() {
         assert_eq!((t.width, t.height), (32, 32));
     }
 }
+
+/// What reads each array and cube map: Cyberdyne's two lightmap arrays are
+/// the lightmap bundle's and `water_ripples` (the ripple pass's, which the
+/// native water does not draw) has no reader; Valhalla's water method's
+/// arrays and cube are the water pack's (docs/tools/h3/bitmaps.md, "Arrays").
+/// Shrine's `v8u8` HEV bump map packs as linear RGBA8, biased by 128.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_array_readers_and_the_v8u8_bump_pack() {
+    let Some(path) = iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let open = |stem: &str| h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), stem).unwrap();
+    let mut set = open("cyberdyne");
+    let readers = crate::textures::array_readers(&mut set).unwrap();
+    for array in [
+        r"levels\multi\cyberdyne\cyberdyne_lightmap_cyberdyne_16f_lp_array_dxt5",
+        r"levels\multi\cyberdyne\cyberdyne_lightmap_cyberdyne_16f_lp_array_intensity_dxt5",
+    ] {
+        assert!(readers.get(array).is_some_and(|r| r.contains("lightmap")), "{array}: {readers:?}");
+    }
+    assert!(!readers.contains_key(r"levels\shared\bitmaps\nature\water\water_ripples"), "{readers:?}");
+    let mut set = open("riverworld");
+    let readers = crate::textures::array_readers(&mut set).unwrap();
+    assert!(readers.values().any(|r| r.contains("water pack")), "{readers:?}");
+
+    let mut set = open("shrine");
+    let mut pages = h3map::bitmap::Pages::default();
+    let (t, source, loss) = crate::textures::texture(&mut set, &mut pages, r"levels\multi\shrine\bitmaps\human\hev1_bump").unwrap();
+    assert_eq!(source, h3map::bitmap::Format::V8U8);
+    assert_eq!((t.width, t.height, t.format, t.curve, loss), (1024, 1024, content::texture_pack::Format::Rgba8, content::texture_pack::Curve::Linear, None));
+    // Biased: most texels' x and y sit near 128.
+    let near = t.levels[0].chunks_exact(4).filter(|p| p[0].abs_diff(128) < 32 && p[1].abs_diff(128) < 32).count();
+    assert!(near * 2 > t.levels[0].len() / 4, "{near} of {} texels near (128, 128)", t.levels[0].len() / 4);
+}

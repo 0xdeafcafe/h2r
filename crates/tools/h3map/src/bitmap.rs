@@ -451,7 +451,9 @@ impl Bitmap {
         let datum = self.resource_datum(index)?;
         let entry = zone.resources.get(datum.index()).ok_or_else(|| invalid(format!("resource {} of {}", datum.index(), zone.resources.len())))?;
         if entry.is_empty() {
-            return Err(Error::NoData(format!("resource {} is empty", datum.index())));
+            // The cache builder blanks the row of a bitmap no content of the
+            // map loads (docs/tools/h3/bitmaps.md, "Empty resource rows").
+            return Err(Error::NoData(format!("resource {} is empty: the map stores no pixels for it", datum.index())));
         }
         if entry.parent != tag {
             return Err(invalid(format!("resource {} does not belong to this tag", datum.index())));
@@ -488,7 +490,7 @@ impl Bitmap {
     /// says whether the pair has high resolution pixels.
     fn locate_interleaved(&self, index: usize, segment: &crate::resource::Segment) -> Result<Location> {
         let img = &self.images[index];
-        if img.kind != Kind::D2 {
+        if !matches!(img.kind, Kind::D2 | Kind::Cube) {
             return Err(Error::Unsupported(format!("interleaved {:?} texture", img.kind)));
         }
         if !img.is_tiled() {
@@ -504,13 +506,13 @@ impl Bitmap {
                     .iter()
                     .find(|o| o.is_interleaved() && o.interleaved == (img.interleaved.0, 0))
                     .ok_or_else(|| invalid(format!("interleaved image {index} has no texture 0")))?;
-                if first.format.shape() != img.format.shape() || !first.is_tiled() || first.kind != Kind::D2 {
+                if first.format.shape() != img.format.shape() || !first.is_tiled() || first.kind != img.kind {
                     return Err(Error::Unsupported("interleaved textures of two layouts".into()));
                 }
-                let lows = |i: &Image| xenos::plan_levels(i.format.shape(), i.width, i.height, i.mip_count, u32::from(high.is_some()));
-                let bases = |i: &Image| xenos::plan_levels(i.format.shape(), i.width, i.height, 0, 0);
-                let low_shift = interleave_shift(img.format.shape(), &lows(first), &lows(img))?;
-                let high_shift = if high.is_some() { interleave_shift(img.format.shape(), &bases(first), &bases(img))? } else { 0 };
+                let lows = |i: &Image| allocation_plans(i, i.mip_count, u32::from(high.is_some()));
+                let bases = |i: &Image| allocation_plans(i, 0, 0);
+                let low_shift = interleave_shift(img.format.shape(), &lows(first)?, &lows(img)?)?;
+                let high_shift = if high.is_some() { interleave_shift(img.format.shape(), &bases(first)?, &bases(img)?)? } else { 0 };
                 (low_shift, high_shift)
             }
             n => return Err(invalid(format!("interleaved texture index {n}"))),
@@ -524,11 +526,47 @@ impl Bitmap {
     }
 }
 
+/// The surfaces one image's allocation holds, laid out as if the image were
+/// alone, levels `first..=mip_count`: a 2D image's chain
+/// ([`xenos::plan_levels`]); a cube map's level by level, each level's six
+/// faces one after another, each face its own surface (Cyberdyne's and
+/// Sandtrap's interleaved cube maps; docs/tools/h3/bitmaps.md, "Interleaved
+/// textures"). A cube map whose levels reach the mip tail is
+/// [`Error::Unsupported`]: none of the interleaved cube maps seen does.
+pub fn allocation_plans(img: &Image, mip_count: u32, first: u32) -> Result<Vec<xenos::LevelPlan>> {
+    let shape = img.format.shape();
+    let plans = xenos::plan_levels(shape, img.width, img.height, mip_count, first);
+    match img.kind {
+        Kind::D2 => Ok(plans),
+        Kind::Cube => {
+            if plans.iter().any(|p| p.packed) {
+                return Err(Error::Unsupported("interleaved cube map with a mip tail".into()));
+            }
+            let mut out = Vec::with_capacity(plans.len() * 6);
+            let mut offset = 0;
+            for p in &plans {
+                // Rows as `plan_levels` rounds them: the base's to a tile,
+                // a mip's to a power of two first.
+                let bh = p.blocks_high(shape);
+                let rows = if p.level == 0 { bh } else { bh.next_power_of_two() };
+                let surface = xenos::surface_bytes(p.pitch, rows, shape.bytes);
+                for _ in 0..6 {
+                    out.push(xenos::LevelPlan { offset, ..*p });
+                    offset += surface;
+                }
+            }
+            Ok(out)
+        }
+        k => Err(Error::Unsupported(format!("interleaved {k:?} texture"))),
+    }
+}
+
 /// The byte offset of an interleaved texture 1 from the start of its
 /// allocation: the smallest whole number (at least 1) of half tiles
 /// (`32 * 32 * bytes per block / 2`) at which none of its blocks, in the
 /// levels `second`, falls on a block of texture 0's levels `first`. Checked
-/// against every interleaved texture of Guardian and Valhalla
+/// against every interleaved texture of Guardian and Valhalla and the
+/// interleaved cube maps of Cyberdyne and Sandtrap
 /// (docs/tools/h3/bitmaps.md, "Interleaved textures").
 pub fn interleave_shift(shape: Shape, first: &[xenos::LevelPlan], second: &[xenos::LevelPlan]) -> Result<usize> {
     let log2 = shape.bytes.trailing_zeros();

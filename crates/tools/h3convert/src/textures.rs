@@ -5,7 +5,7 @@
 //! | Halo 3 image 0 | Pack |
 //! |---|---|
 //! | `dxt1`, `dxt3`, `dxt5`, `dxn` | `Bc1`, `Bc2`, `Bc3`, `Bc5`: the blocks as read, untiled, in PC byte order |
-//! | any other format | `Rgba8`, decoded by [`h3map::bitmap::Level::to_rgba8`] |
+//! | any other format | `Rgba8`, decoded by [`h3map::bitmap::Level::to_rgba8`] (`v8u8` biased by 128, read linear) |
 //! | its levels | the contiguous levels from 0 the reader gives (the mip tail's smallest are not read) |
 //! | `curve` 1, 2 (gamma 2), 0 (unknown) | [`Curve::Gamma2`]; 0 is **S** |
 //! | `curve` 3, 4 (linear, offset log) | [`Curve::Linear`]; offset log is a named loss |
@@ -16,9 +16,10 @@
 //! as any. A map whose image a material picks at the draw (the assault
 //! rifle's digits, [`crate::shader::Stored::framed`]) is packed whole:
 //! image `i` under [`frame_key`]`(map_key(path), i)`. A map that does not
-//! read (a cube or array no water method names, an interleaved cube map, no
-//! pixels) is left out and named; its materials draw the family's default
-//! for it.
+//! read (a cube or array no water method names, no pixels in the map) is
+//! left out and named; its materials draw the family's default for it.
+//! [`array_readers`] tells the import's bitmap step which arrays and cubes
+//! the lightmap bundle and the water pack read.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
@@ -117,6 +118,29 @@ pub fn paths<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, objects: &[String]
     Ok((by_path, framed))
 }
 
+/// The array and cube map bitmaps another output of the import reads, by
+/// lower-case path, with the reader named: the lightmap bundle's SH and
+/// dominant light arrays ([`crate::lighting::array_bitmaps`]) and each water
+/// method's arrays and cube ([`crate::water::look`]). The bitmap step leaves
+/// these out of the Halo 2 tags by name (docs/tools/h3/bitmaps.md, "Arrays").
+pub fn array_readers<R: Read + Seek>(set: &mut MapSet<R>) -> Result<BTreeMap<String, &'static str>> {
+    let mut out = BTreeMap::new();
+    for id in crate::lighting::array_bitmaps(set)? {
+        if let Some(name) = set.main.tag_name(id) {
+            out.insert(name.to_ascii_lowercase(), "read by the lightmap bundle (h3convert::lighting)");
+        }
+    }
+    for id in set.main.tags_of_group(FourCc::new(crate::water::RMW).expect("fourcc")) {
+        let Ok((_, maps, _)) = crate::water::look(&mut set.main, id) else { continue };
+        for (path, layout) in maps {
+            if matches!(layout, Layout::Array | Layout::Cube) {
+                out.insert(path.to_ascii_lowercase(), "stacked into the water pack (h3convert::water)");
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// How the water methods of `bsp` lay out each map they name.
 fn water_layouts<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize) -> Result<BTreeMap<String, Layout>> {
     let mut out = BTreeMap::new();
@@ -165,6 +189,9 @@ pub fn image<R: Read + Seek>(set: &mut MapSet<R>, pages: &mut Pages, path: &str,
         _ => PackFormat::Rgba8,
     };
     let (curve, loss) = curve(img.curve);
+    // A signed bump map (`v8u8`, biased by the reader) is a vector, not a
+    // colour: read it linear, as the water pack does.
+    let (curve, loss) = if img.format == Format::V8U8 { (Curve::Linear, None) } else { (curve, loss) };
     let mut t = Texture { key: frame_key(map_key(path), index as u32), width: img.width, height: img.height, format, curve, levels: Vec::new() };
     for (m, l) in levels.into_iter().enumerate() {
         if l.level as usize != m || (l.width, l.height) != t.level_size(m) || m >= 16 {
