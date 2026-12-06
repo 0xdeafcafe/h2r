@@ -79,6 +79,35 @@ pub fn open(
     Ok((map, files))
 }
 
+/// Opens the local map file `path` (a store level written out of its image)
+/// with the disc's shared maps for its raw-resource pointers: the level is
+/// built over the disc's `shared.map` and `single_player_shared.map`, which
+/// sit on the disc and not beside the file.
+pub fn open_with_disc_shared(
+    path: &Path,
+    disc: Option<PathBuf>,
+) -> Result<(Map<BufReader<File>>, ResourceFiles)> {
+    let mut files = ResourceFiles::new();
+    let length = fs::metadata(path).with_context(|| format!("{}", path.display()))?.len();
+    files.set(ResourceFile::Local, Region { path: path.to_path_buf(), base: 0, length })?;
+    let disc = disc.map(Ok).unwrap_or_else(super::default_disc)?;
+    let mut iso = super::open_iso(&disc)?;
+    let part = iso.partition_offset();
+    for (sel, n) in [
+        (ResourceFile::MainMenu, "mainmenu"),
+        (ResourceFile::Shared, "shared"),
+        (ResourceFile::SinglePlayerShared, "single_player_shared"),
+    ] {
+        if let Ok(e) = iso.find(&sibling(n)) {
+            let base = part + u64::from(e.sector) * xiso::SECTOR;
+            files.set(sel, Region { path: disc.clone(), base, length: e.size.into() })?;
+        }
+    }
+    let map = Map::from_reader(BufReader::new(File::open(path)?))
+        .with_context(|| format!("parsing {}", path.display()))?;
+    Ok((map, files))
+}
+
 /// Parsed command line, with the output directory already opened.
 struct Prepared {
     positional: Vec<String>,

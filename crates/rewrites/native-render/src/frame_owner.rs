@@ -173,6 +173,12 @@ impl FrameOwner {
             // draw and the answer comes from a worker, so this thread
             // does not wait for the GPU.
             // The eye stream (a headset's, off the web).
+            // A draw that skipped its eye walk at the in-flight cap
+            // (`crate::eye_flight`) has no new eyes: the stream drops the
+            // frame rather than take the window's picture.
+            if readback.wants_eyes() && self.renderer.eye_frame_skipped() {
+                readback.answer_eyes(Err("eye frame skipped: the GPU has its cap of eye frames in flight".into()));
+            }
             #[cfg(not(target_arch = "wasm32"))]
             if readback.wants_eyes()
                 && self.renderer.eyes_ready()

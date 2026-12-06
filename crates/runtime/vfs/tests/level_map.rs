@@ -301,3 +301,27 @@ fn level_map_a_failed_build_refuses_the_open() {
     assert!(r.backend.map_changed(PATH));
     assert_eq!(r.read(LEN), r.disc);
 }
+
+/// The image a level was served from is the file the game's lightmap bake
+/// reads it from (`vfs::level_map::served_file`): the same bytes, found by
+/// the map's name in any case; a name never served has none.
+#[test]
+fn level_map_a_served_image_is_the_file_the_bake_reads() {
+    let dir = TempDir::new();
+    let built = bytes(9, LEN);
+    let img = image(&dir.0, &dir.0, "dddd", &built);
+    vfs::level_map::note_served("Bake_Level", &img, &dir.0.join("raw"));
+    let mut f = vfs::level_map::served_file("bake_level")
+        .expect("the served level is noted")
+        .expect("its image reads");
+    assert_eq!(f.len(), built.len() as u64);
+    let mut got = vec![0u8; built.len()];
+    let mut at = 0;
+    while at < got.len() {
+        let n = f.read_at(at as u64, &mut got[at..]).unwrap();
+        assert!(n > 0, "short at {at}");
+        at += n;
+    }
+    assert_eq!(got, built);
+    assert!(vfs::level_map::served_file("never_served_level").is_none());
+}

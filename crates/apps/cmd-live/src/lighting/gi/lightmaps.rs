@@ -369,12 +369,16 @@ fn bake_one(
     })
 }
 
-/// The game's bake (gpu-lightmaps.md, "Install"): BSP `bsp` of the disc
-/// map `map` at `tier`, on the game's own device, into the bundle under
-/// `root`. The map is read from the disc, so its lights are the disc's;
-/// the game's loader matches the bundle when the loaded map's are the same.
+/// The game's bake (gpu-lightmaps.md, "Install"): BSP `bsp` of the map
+/// `map` at `tier`, on the game's own device, into the bundle under
+/// `root`. The map is read from `file` when given (a store level the game
+/// serves from its image, written out whole), else from the disc, so its
+/// lights are the file's or the disc's; the game's loader matches the
+/// bundle when the loaded map's are the same.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::lighting) fn bake_for_game(
     map: &str,
+    file: Option<&Path>,
     bsp: u16,
     tier: recipe::Tier,
     root: &Path,
@@ -383,7 +387,10 @@ pub(in crate::lighting) fn bake_for_game(
     device: &light_bake::wgpu::Device,
     queue: &light_bake::wgpu::Queue,
 ) -> Result<BakeOutput> {
-    let (mut cache, mut files) = crate::bitmap::open(map, disc)?;
+    let (mut cache, mut files) = match file {
+        Some(file) => crate::bitmap::open_with_disc_shared(file, disc)?,
+        None => crate::bitmap::open(map, disc)?,
+    };
     let pairs = bsp_lightmaps(&mut cache)?;
     let bsp_index = usize::from(bsp);
     let &(bsp_tag, ltmp) = pairs

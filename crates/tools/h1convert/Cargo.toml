@@ -14,6 +14,9 @@ h1store = { path = "../h1store" }
 # The structure's lightmap pages, converted to a Halo 2 bitmap.
 h1-assets = { path = "../h1-assets" }
 # The level's own sky.
+# Its cloud layer as a `sky-clouds` document (sky_clouds.rs).
+frame-types = { path = "../../platform/frame-types" }
+serde_yaml_ng.workspace = true
 # The map list's names and descriptions (ui.map).
 # The sound gestalt, rebuilt for a fresh map.
 # The names the game's Halo 1 hooks read back (docs/dev/crate-structure.md).
