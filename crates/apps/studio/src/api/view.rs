@@ -717,6 +717,7 @@ mod tests {
                 start: 10.0,
                 opaque: 300.0,
             }),
+            sky_fog: [None; 2],
             fallback_rgb: Some([0.25, 0.5, 0.75]),
         };
         let v = scene_stats(&scene);

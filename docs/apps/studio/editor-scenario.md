@@ -395,11 +395,29 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   first `fog_a` element is the fog, checked as the engine checks it
   (`scene::fog_of`, after `0x001301c0`: no density is no fog; colour
   clamped to 0..1, density to 1, the opaque distance at least a unit past
-  the start), and drawn over the level and its objects, not the sky:
-  none before its start, rising evenly to its density at its opaque
-  distance (`scene::fog_amount`; the shader that consumes the engine's
-  fog state is not traced, so the ramp is the viewport's). A map whose
-  sky has neither keeps the editor's sun and no fog.
+  the start). The textured scene (a map the native loader does not
+  read) draws it over the level and its objects, not the sky: none
+  before its start, rising evenly to its density at its opaque distance
+  (`scene::fog_amount`, the viewport's own ramp). A map whose sky has
+  neither keeps the editor's sun and no fog.
+- **The native world's fog.** The sky's first `fog_a` and `fog_b`
+  elements, as the tag stores them (`Atmosphere::sky_fog`), make the
+  view's fog block as the game makes it for one sky covering the view
+  (`frame_scene::ViewFog::of_sky`: `0x0012fb1b`'s blend, `0x001301c0`'s
+  check, no planar fog), and each frame the translated passes take its
+  ramps `c[12..17]` for the camera as a game view's do
+  (`0x00025a10`, `ViewInputs::with_view_fog`,
+  `NativeWorld::set_view_fog`). The layers load with those registers
+  given (`program::CAMERA_FOG_GIVEN`), so a pass whose vertex program
+  reads the ramps draws rather than being refused. With the Fog layer
+  off the block is a fogless view's (`ViewFog::NONE`). The fog unit of
+  every translated pass stays off (the game-free plan refuses a
+  material whose own fog words enable it), and the base look, the
+  layer-3 passes (whose programs do not read the ramps) and the placed
+  objects (`models.wgsl`) draw unfogged: the game hazes them with the
+  screen fog pass (`0x00025d50`, its depth-ramp strip
+  `engine::planar_fog::other_in` and plate, docs/graphics/retire-d3d-fog-quad.md),
+  which the viewport does not draw yet.
 - **Objects.** A placed object is lit by the lightmap of the floor it
   stands on: the highest lightmapped solid triangle under its origin (at
   most half a unit above it, 64 below; `scene::LightFloor`, a grid of
@@ -724,8 +742,9 @@ bump, environment and specular parts of layer 3, and the engine lighting
 vectors of an unlit BSP, are missing; layers 1, 5, 7, 8, 15 and 20 draw
 their own passes where the plan takes them, "World layers" above); the bucket streams (types `2f` and `30`: per-vertex colour and
 light direction, not interpreted); the lightmap's light probes and the
-sky's fallback object-lighting colour (reported, not drawn); fog B,
-patchy fog and the BSP's fog planes; the sky's node transforms, its tag's
+sky's fallback object-lighting colour (reported, not drawn); the
+screen fog pass (the native world's haze), patchy fog and the BSP's
+fog planes; the sky's node transforms, its tag's
 rotation and scale, and skies after the first; animated shaders, model
 variants and permutations other than the first, and node transforms of
 skinned models (models are drawn in their bind pose).

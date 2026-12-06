@@ -207,7 +207,8 @@ pub fn load<R: std::io::Read + std::io::Seek>(
 /// the mask leaves out is refused, named with the register
 /// (`program::ungiven_view_read`), so no pass draws with a register the
 /// view leaves at zero. The game gives every constant (`None`); the
-/// editor gives `program::CAMERA_GIVEN`.
+/// editor gives `program::CAMERA_FOG_GIVEN` (the camera's and the fog
+/// ramps).
 pub fn load_with<R: std::io::Read + std::io::Seek>(
     map: &mut Map<R>,
     files: &mut assets::ResourceFiles,

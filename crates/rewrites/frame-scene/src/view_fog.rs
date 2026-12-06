@@ -65,7 +65,89 @@ fn reciprocal(x: f32) -> f32 {
     1.0 / if TINY > x { TINY } else { x }
 }
 
+/// `[0x0045dc78]`, `0x3f7ff972` (about 0.99996): a fog density above it
+/// is taken as 1 (`0x001301c0`).
+const FULL_DENSITY: f32 = f32::from_bits(0x3f7f_f972);
+
+/// Element 0 of one of a `sky `'s two fog blocks (`fog_a` at `+0x48`,
+/// `fog_b` at `+0x50`; stride `0x18`): colour, density, start and opaque
+/// distance, as the tag stores them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct SkyFog {
+    pub colour: [f32; 3],
+    pub density: f32,
+    pub start: f32,
+    pub opaque: f32,
+}
+
+/// A sky fog's words in the view's atmosphere state after the blend and
+/// its check: `(colour, density, start, opaque)`.
+///
+/// **Code** (`h2 disasm 0x12fb1b 60`, `0x1301c0 120`): `0x00131030` sums
+/// each seen sky's element weighted by its coverage and `0x0012fb1b`
+/// divides by the summed weight, writing the words only when the summed
+/// weight and the summed density are both above 0 (else they keep the
+/// state's zeros). One sky covering the whole view (weight 1) leaves the
+/// element as it is. `0x001301c0` then checks the block: a density not
+/// above `1e-4` (`TINY`) is 0, with start and opaque 0 (the colour
+/// becomes a global default, which the ramps do not read: 0 here);
+/// otherwise each colour lane is clamped to `[0, 1]`, the opaque distance
+/// raised to at least `start + 1e-4`, and a density above
+/// `FULL_DENSITY` (`[0x0045dc78]`) made 1. A flagged-off fog (`+0xf0` bits 0 and 1) is
+/// not modelled: the editor's view has no such flag.
+pub fn checked_sky_fog(fog: Option<SkyFog>) -> SkyFog {
+    let Some(f) = fog.filter(|f| f.density > TINY) else {
+        return SkyFog::default();
+    };
+    // `comiss 0, c; ja` takes 0, then `comiss c, 1; ja` takes 1.
+    let lane = |c: f32| if 0.0 > c { 0.0 } else if c > 1.0 { 1.0 } else { c };
+    let floor = f.start + TINY;
+    SkyFog {
+        colour: f.colour.map(lane),
+        density: if f.density > FULL_DENSITY { 1.0 } else { f.density },
+        start: f.start,
+        opaque: if floor > f.opaque { floor } else { f.opaque },
+    }
+}
+
 impl ViewFog {
+    /// No fog: every word 0, what a view whose sky has no fog and no
+    /// planar fog holds.
+    pub const NONE: Self = Self {
+        near: [0.0; 2],
+        far: [0.0; 2],
+        third: [0.0; 2],
+        plane: [0.0; 4],
+        plane_scale: 0.0,
+        plane_offset: 0.0,
+        copied: [0.0; 3],
+    };
+
+    /// The block a view gets from one sky covering it whole, its `fog_a`
+    /// and `fog_b` elements ([`checked_sky_fog`]), with no planar fog
+    /// (the view's camera in no fog plane's cluster: `+0xac` and the
+    /// plane words 0): the near ramp `+0x2c`/`+0x30` and density `+0x28`
+    /// are `fog_a`'s, the far ramp `+0x44`/`+0x48` and density `+0x40`
+    /// `fog_b`'s.
+    pub fn of_sky(fog_a: Option<SkyFog>, fog_b: Option<SkyFog>) -> Self {
+        let (a, b) = (checked_sky_fog(fog_a), checked_sky_fog(fog_b));
+        Self {
+            near: [a.start, a.opaque],
+            far: [b.start, b.opaque],
+            copied: [a.density, 0.0, b.density],
+            ..Self::NONE
+        }
+    }
+
+    /// The block's mode as `0x00130de0` makes it with no planar fog
+    /// (`+0xac` 0): 1 when either sky fog's density (`+0x28`, `+0x40`)
+    /// is above 0, else 0. (Mode 2, the third sky block's `+0x58` alone,
+    /// is not read here.)
+    pub fn sky_mode(&self) -> u32 {
+        let [a, _, b] = self.copied;
+        u32::from(a > 0.0 || b > 0.0)
+    }
+
     /// The block's byte offsets of the words, in the field order above.
     pub const OFFSETS: [u32; 15] = [
         0x2c, 0x30, 0x44, 0x48, 0x110, 0xb0, 0xf4, 0xf8, 0xfc, 0x100, 0xb4, 0x108, 0x28, 0xac, 0x40,
@@ -177,6 +259,34 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(fog.constants([0.0; 3], [1.0, 0.0, 0.0])[3][0], 0.0);
+    }
+
+    #[test]
+    fn one_sky_gives_its_fogs_as_the_near_and_far_ramps() {
+        let a = SkyFog { colour: [0.5, 1.5, -1.0], density: 0.4, start: 20.0, opaque: 700.0 };
+        let b = SkyFog { colour: [0.1; 3], density: 2.0, start: 50.0, opaque: 10.0 };
+        let fog = ViewFog::of_sky(Some(a), Some(b));
+        assert_eq!(fog.near, [20.0, 700.0]);
+        assert_eq!(fog.far, [50.0, 50.0 + TINY], "opaque raised past the start");
+        assert_eq!(fog.copied, [0.4, 0.0, 1.0], "a density near 1 is 1");
+        assert_eq!((fog.third, fog.plane, fog.plane_scale, fog.plane_offset), ([0.0; 2], [0.0; 4], 0.0, 0.0));
+        assert_eq!(fog.sky_mode(), 1);
+        assert_eq!(checked_sky_fog(Some(a)).colour, [0.5, 1.0, 0.0]);
+        // c[15].z and c[17].x carry the two densities.
+        let c = fog.constants([0.0; 3], [1.0, 0.0, 0.0]);
+        assert_eq!((c[3][2], c[5][0]), (0.4, 1.0));
+    }
+
+    #[test]
+    fn a_density_at_or_below_the_least_is_no_fog() {
+        let thin = SkyFog { colour: [1.0; 3], density: 1.0e-5, start: 5.0, opaque: 9.0 };
+        assert_eq!(checked_sky_fog(Some(thin)), SkyFog::default());
+        assert_eq!(checked_sky_fog(None), SkyFog::default());
+        let fog = ViewFog::of_sky(Some(thin), None);
+        assert_eq!(fog, ViewFog::NONE);
+        assert_eq!(fog.sky_mode(), 0);
+        assert_eq!(ViewFog::NONE, ViewFog::default());
+        assert_eq!(FULL_DENSITY, f32::from_bits(0x3f7f_f972));
     }
 
     #[test]

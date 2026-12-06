@@ -150,6 +150,11 @@ pub struct AtmosphereUniforms {
     pub sun_color: [f32; 4],
     pub fog_color: [f32; 4],
     pub fog_range: [f32; 4],
+    /// The view's fog block the sky gives (`ViewFog::of_sky` of its
+    /// `fog_a` and `fog_b`): the native world's translated passes take
+    /// their fog ramps `c[12..17]` from it
+    /// ([`crate::native_view::NativeWorld::set_view_fog`]).
+    pub view_fog: native_render::program::ViewFog,
 }
 
 impl AtmosphereUniforms {
@@ -159,6 +164,7 @@ impl AtmosphereUniforms {
         sun_color: [1.0, 1.0, 1.0, 0.0],
         fog_color: [0.0; 4],
         fog_range: [0.0; 4],
+        view_fog: native_render::program::ViewFog::NONE,
     };
 
     pub fn of(a: &Atmosphere) -> Self {
@@ -174,6 +180,15 @@ impl AtmosphereUniforms {
             out.fog_color = [lin[0], lin[1], lin[2], f.density];
             out.fog_range = [f.start, f.opaque, 1.0, 0.0];
         }
+        let sky = |f: Option<crate::scene::Fog>| {
+            f.map(|f| native_render::program::SkyFog {
+                colour: f.color,
+                density: f.density,
+                start: f.start,
+                opaque: f.opaque,
+            })
+        };
+        out.view_fog = native_render::program::ViewFog::of_sky(sky(a.sky_fog[0]), sky(a.sky_fog[1]));
         out
     }
 }
@@ -1955,9 +1970,17 @@ impl Viewport {
                 color: (!behind).then_some(CLEAR.map(encode_srgb)),
                 depth: true,
             };
+            // The sky's fog block with the Fog layer on, a fogless view's
+            // with it off: the translated passes' fog ramps.
+            let view_fog = if self.layers.visible(LayerId::Fog) {
+                self.atmosphere.view_fog
+            } else {
+                native_render::program::ViewFog::NONE
+            };
             // The native passes shade in gamma space: they write the
             // target's plain view ([`Shading::Gamma`]).
             for world in self.native.iter_mut().filter(|_| native_world) {
+                world.set_view_fog(view_fog);
                 world.render(
                     device,
                     queue,

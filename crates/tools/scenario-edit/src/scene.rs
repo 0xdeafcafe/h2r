@@ -967,6 +967,11 @@ pub struct Atmosphere {
     pub sky: Option<String>,
     pub sun: Option<Sun>,
     pub fog: Option<Fog>,
+    /// Element 0 of the sky's `fog_a` and `fog_b` blocks as the tag
+    /// stores them, unchecked: what the view's fog block is made from
+    /// (`frame_scene::ViewFog::of_sky`, which applies the engine's own
+    /// check). `None` where the block is empty.
+    pub sky_fog: [Option<Fog>; 2],
     /// The sky's fallback object-lighting colour (`sky +0x34`).
     pub fallback_rgb: Option<[f32; 3]>,
 }
@@ -1437,6 +1442,14 @@ pub fn atmosphere_of(sky: &h1_assets::sky::h2::Sky, name: &str) -> Atmosphere {
         sky: Some(name.rsplit(['\\', '/']).next().unwrap_or(name).to_owned()),
         sun,
         fog,
+        sky_fog: [&sky.gradients_a, &sky.gradients_b].map(|g| {
+            g.first().map(|g| Fog {
+                color: g.color,
+                density: g.fraction,
+                start: g.tail[0],
+                opaque: g.tail[1],
+            })
+        }),
         fallback_rgb: Some(sky.fallback_rgb),
     }
 }

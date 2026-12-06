@@ -3008,6 +3008,26 @@ fn the_first_lightmap_group_lights_a_bsp_with_its_checksum() {
     assert_eq!(BspLighting::EmptyGroup.name(), "empty lightmap group");
 }
 
+/// The sky's `fog_a` and `fog_b` reach the native world as the view's fog
+/// block, checked as the engine checks them: `fog_a` the near ramp and
+/// its density, `fog_b` the far; no sky fog is a fogless block.
+#[test]
+#[cfg(feature = "native-preview")]
+fn the_skys_two_fogs_make_the_views_fog_block() {
+    use crate::render::AtmosphereUniforms;
+    use crate::scene::{Atmosphere, Fog};
+    use native_render::program::{SkyFog, ViewFog};
+    assert_eq!(AtmosphereUniforms::of(&Atmosphere::default()).view_fog, ViewFog::NONE);
+    let a = Fog { color: [0.2, 0.4, 0.6], density: 0.3, start: 15.0, opaque: 600.0 };
+    let b = Fog { color: [0.1; 3], density: 0.9, start: 100.0, opaque: 2000.0 };
+    let atmosphere = Atmosphere { sky_fog: [Some(a), Some(b)], ..Default::default() };
+    let block = AtmosphereUniforms::of(&atmosphere).view_fog;
+    let sky = |f: Fog| Some(SkyFog { colour: f.color, density: f.density, start: f.start, opaque: f.opaque });
+    assert_eq!(block, ViewFog::of_sky(sky(a), sky(b)));
+    assert_eq!((block.near, block.far), ([15.0, 600.0], [100.0, 2000.0]));
+    assert_eq!(block.copied, [0.3, 0.0, 0.9]);
+}
+
 /// The map's sun and fog as the scene shader's words: the sun's
 /// direction flagged and its hue, the fog's colour in linear light with
 /// its density and range; none of either leaves the editor's sun and no
@@ -3032,6 +3052,7 @@ fn the_maps_sun_and_fog_reach_the_shader_and_objects_take_the_floors_light() {
             start: 10.0,
             opaque: 110.0,
         }),
+        sky_fog: [None; 2],
         fallback_rgb: None,
     };
     let u = AtmosphereUniforms::of(&a);
