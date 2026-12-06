@@ -344,7 +344,8 @@ pub enum Align {
     Right,
     /// Left-aligned, in the lower left corner.
     Left,
-    /// Centred along the top edge, as wide as the image.
+    /// Left-aligned along the top edge, below the window's banner
+    /// ([`place_below`]), up to two thirds of the image wide.
     Top,
 }
 
@@ -392,9 +393,9 @@ pub fn rasterize_aligned(lines: &[String], scale: u32, align: Option<Align>) -> 
         .map(|l| {
             let gap = cols as usize - l.chars().count();
             match align {
-                None | Some(Align::Left) => l.clone(),
+                None | Some(Align::Left | Align::Top) => l.clone(),
                 Some(Align::Right) => " ".repeat(gap) + l,
-                Some(Align::Centre | Align::Top) => " ".repeat(gap / 2) + l,
+                Some(Align::Centre) => " ".repeat(gap / 2) + l,
             }
         })
         .collect();
@@ -467,6 +468,15 @@ pub struct Placement {
     pub scale: u32,
     /// Top-left of the texture in the target.
     pub at: (u32, u32),
+    /// The texture's size in the target.
+    pub size: (u32, u32),
+}
+
+impl Placement {
+    /// The panel's pixels in the target.
+    pub fn rect(&self) -> Viewport {
+        Viewport { x: self.at.0, y: self.at.1, width: self.size.0, height: self.size.1 }
+    }
 }
 
 /// Where a panel of `lines` goes inside `area` (the game image), lined up
@@ -474,11 +484,18 @@ pub struct Placement {
 /// lines are cut to the panel's third of the image (the middle third for
 /// the label, the right third for the live panel).
 pub fn place(lines: &[String], area: Viewport, align: Align) -> Placement {
+    place_below(lines, area, align, 0)
+}
+
+/// [`place`] with a top panel starting no higher than `below` (a target
+/// pixel row: the bottom of the banner's plate, plus a gap), so it takes its
+/// own rows under the plates in the corner. Other panels ignore `below`.
+pub fn place_below(lines: &[String], area: Viewport, align: Align, below: u32) -> Placement {
     let scale = scale_for(area.height);
     let margin = MARGIN * scale;
     // Each panel keeps to its third of the image, so they never overlap;
-    // the top panel has the width of the image.
-    let across = if align == Align::Top { area.width } else { area.width / 3 };
+    // the top panel gets two thirds, wrapping between items.
+    let across = if align == Align::Top { area.width / 3 * 2 } else { area.width / 3 };
     let room = across.saturating_sub(2 * margin) / scale;
     let cols = (room.saturating_sub(2 * PAD) / CELL) as usize;
     let lines: Vec<String> = if align == Align::Top {
@@ -491,18 +508,19 @@ pub fn place(lines: &[String], area: Viewport, align: Align) -> Placement {
     let w = (widest * CELL + 2 * PAD) * scale;
     let h = (rows.saturating_sub(1) * PITCH + CELL + 2 * PAD) * scale;
     let x = match align {
-        Align::Centre | Align::Top => area.x + area.width.saturating_sub(w) / 2,
+        Align::Centre => area.x + area.width.saturating_sub(w) / 2,
         Align::Right => (area.x + area.width).saturating_sub(margin.saturating_sub(PAD * scale) + w),
-        Align::Left => area.x + margin.saturating_sub(PAD * scale),
+        Align::Left | Align::Top => area.x + margin.saturating_sub(PAD * scale),
     };
     let y = match align {
-        Align::Top => area.y + margin.saturating_sub(PAD * scale),
+        Align::Top => (area.y + margin.saturating_sub(PAD * scale)).max(below),
         _ => (area.y + area.height).saturating_sub(margin.saturating_sub(PAD * scale) + h),
     };
     Placement {
         lines,
         scale,
         at: (x.max(area.x), y.max(area.y)),
+        size: (w, h),
     }
 }
 
@@ -552,11 +570,12 @@ impl PanelSprite {
         dst_format: wgpu::TextureFormat,
         dst_size: (u32, u32),
         area: Viewport,
+        below: u32,
     ) {
         if lines.is_empty() {
             return;
         }
-        let p = place(lines, area, align);
+        let p = place_below(lines, area, align, below);
         let key = (p.lines, p.scale);
         if self.drawn.as_ref() != Some(&key) {
             let (w, h, px) = rasterize_aligned(&key.0, key.1, Some(align));
@@ -591,7 +610,7 @@ impl WatermarkRenderer {
     }
 
     /// Records the passes drawing `panels` over `area` (the game image) in
-    /// `dst`. Re-rasterises a panel only when its text changed.
+    /// `dst`; the settings panel starts at target row `below` or lower. Re-rasterises a panel only when its text changed.
     pub fn draw(
         &mut self,
         device: &wgpu::Device,
@@ -602,6 +621,7 @@ impl WatermarkRenderer {
         dst_format: wgpu::TextureFormat,
         dst_size: (u32, u32),
         area: Viewport,
+        below: u32,
     ) {
         let area = if area.is_empty() {
             Viewport {
@@ -614,16 +634,16 @@ impl WatermarkRenderer {
             area
         };
         self.label.draw(
-            device, queue, encoder, &panels.label, Align::Centre, dst, dst_format, dst_size, area,
+            device, queue, encoder, &panels.label, Align::Centre, dst, dst_format, dst_size, area, below,
         );
         self.live.draw(
-            device, queue, encoder, &panels.live, Align::Right, dst, dst_format, dst_size, area,
+            device, queue, encoder, &panels.live, Align::Right, dst, dst_format, dst_size, area, below,
         );
         self.cheats.draw(
-            device, queue, encoder, &panels.cheats, Align::Left, dst, dst_format, dst_size, area,
+            device, queue, encoder, &panels.cheats, Align::Left, dst, dst_format, dst_size, area, below,
         );
         self.settings.draw(
-            device, queue, encoder, &panels.settings, Align::Top, dst, dst_format, dst_size, area,
+            device, queue, encoder, &panels.settings, Align::Top, dst, dst_format, dst_size, area, below,
         );
     }
 }
@@ -760,6 +780,27 @@ mod tests {
         let p = place(&["cheats: God mode".to_string()], area, Align::Left);
         assert_eq!(p.at.0, MARGIN - PAD);
         assert!(p.at.1 > 480 - 2 * (CELL + 2 * PAD + MARGIN));
+    }
+
+    #[test]
+    fn the_settings_rows_sit_below_the_banner_at_any_width() {
+        use crate::overlay::{Notice, NoticeKind, notice_bottom, notice_rect};
+        let line = "Gfx Custom \u{b7} Light Dynamic \u{b7} LM Rebaked (stale) \u{b7} Shadows High \u{b7} AO Off \u{b7} FOV 90 \u{b7} LOD Highest";
+        let fps = Notice {
+            kind: NoticeKind::Info,
+            text: "30.0 fps p50 35 p99 55 max 90 ms | cpu 20 dec 3 enc 8 sub 2 gpu 6 pace 0 rt 0".into(),
+        };
+        for (w, h) in [(300, 300), (640, 480), (1280, 720), (2560, 1600), (5000, 1600)] {
+            let area = Viewport { x: 0, y: 0, width: w, height: h };
+            let below = notice_bottom(Some(&fps));
+            let p = place_below(&[line.to_string()], area, Align::Top, below);
+            let (a, b) = (p.rect(), notice_rect(&fps));
+            let hit = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+            assert!(!hit, "{w}x{h}: {a:?} overlaps {b:?}");
+            assert!(a.y >= b.y + b.height, "{w}x{h}: {a:?} vs {b:?}");
+            // Left aligned on the same margin as the cheats panel.
+            assert_eq!(p.at.0, place(&["x".into()], area, Align::Left).at.0);
+        }
     }
 
     #[test]
