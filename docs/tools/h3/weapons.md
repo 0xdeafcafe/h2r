@@ -1,6 +1,6 @@
 # Halo 3 weapons and equipment as Halo 2 items
 
-Status: Partly built (slice 13 of [import.md](import.md)). Weapons, grenades and the red and blue powerups convert with their projectiles, damage effects and world models, tuned from the Halo 3 tags, and name the Spartan's first-person graphs and their HUDs at the keys the biped and HUD steps store; effects, sounds and skinned first-person weapon models are left out by name. The `halo3` sandbox is not offered until the store holds its player biped. Disc tier not run.
+Status: Partly built (slice 13 of [import.md](import.md)). Weapons, grenades and the red and blue powerups convert with their projectiles, damage effects and world models, tuned from the Halo 3 tags, and name the Spartan's first-person graphs and their HUDs at the keys the biped and HUD steps store; effects and sounds are left out by name. The `halo3` sandbox is not offered until the store holds its player biped. Disc tier not run.
 Code: `crates/tools/h3convert/src/arsenal.rs` (`convert_item`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`item_step`, `item_kind`), `crates/tools/workspace/src/sandbox.rs` (`resolve`), `content/halo3/sandboxes/halo3.sandbox.yaml`, `content/halo3/package.toml`. Tests: `h3convert/src/arsenal_tests.rs`, `workspace/src/sandbox_tests.rs`, `h3map/src/tag_tests.rs`, `cmd-h1/src/h3_store_import_tests.rs`.
 Switch: none. A level takes the `halo3` sandbox through the `game.sandbox` setting ([asset-store.md](../h1/asset-store.md)).
 
@@ -54,7 +54,7 @@ Halo 2's barrel is Halo 3's less the look-pitch error, the campaign age and the 
 | Halo 2 | From |
 |---|---|
 | `first_person` element `animations` | each Halo 3 `first_person` element whose graph is under `objects\characters\masterchief\fp\weapons\` (`FIRST_PERSON_GRAPHS`): the graph's own key, `halo3\<path>.jmad`, which the biped step stores (`characters::first_person_graph`) |
-| `first_person` element `model` | the element's first-person weapon model, converted here as a rigid `mode`; one that does not read (skinned) is left null, named |
+| `first_person` element `model` | the element's first-person weapon model, converted here as a `mode`, skinned or rigid (`model::to_halo1_skinned`, [animation.md](animation.md)) |
 | `hud` (`+0x2b0`) | `halo3\<chdt path>_h3_hud.nhdt`, the HUD step's `nhdt` for the weapon's `hud_interface` (`hud_key`) |
 
 The keys are named, not checked: a build for `halo3` that reaches one the store lacks fails naming it. The import stores them in its biped and HUD steps.
@@ -84,7 +84,6 @@ A Halo 3 `eqip` has no grenade field (Halo 3's globals list its grenades), so th
 - Thrown grenades stay Halo 2's: the globals' grenades are not swapped, so a converted frag grenade picks up as Halo 2's frag.
 - Weapon class and name are Halo 3's: a unit holds a weapon only when its graph has the pair, so Halo 2's bipeds hold them only once the biped slice gives a graph with Halo 3's classes.
 - Equipment with no Halo 2 kind is not converted, named: the spike and firebomb grenades, the custom powerup, and the deployable equipment (bubble shield, trip mine, power drain, instant cover, grav lift, flare).
-- A skinned world model (vertex type 2) refuses the weapon ([objects.md](objects.md)).
 - Roles Halo 2 or Halo 1 have and Halo 3 lacks are aliases or `none` in `halo3.sandbox.yaml`: the fuel rod and plasma cannon are the rocket launcher, the beam rifle the sniper, the brute plasma rifle and sentinel beam the plasma rifle; ammunition, health, speed, vision and every vehicle are dropped. The file names no characters (the biped slice).
 - Guardian places Halo 3's mauler, spiker, gravity hammer and Spartan laser only through a Halo 2 row for their role; with none they are not placed ([scenario.md](scenario.md)). They convert into the store all the same.
 
@@ -98,7 +97,6 @@ A Halo 3 `eqip` has no grenade field (Halo 3's globals list its grenades), so th
 ## Not verified
 
 - The disc tier: `disc_guardian_s_rifles_and_magnum_convert_with_halo_3_tuning` and `disc_guardian_s_frag_grenade_converts_as_a_halo_2_grenade` (`H3_ISO=... H2_DISC=... cargo xtask test -p h3convert --disc`).
-- Which Guardian weapons have skinned world models.
 - That Halo 2 fires a converted weapon with Halo 3's rate, spread and projectile: a game run under the `halo3` sandbox, once the biped is in the store.
 - Whether Halo 3's angle and gravity units match Halo 2's in every copied field (both plugins name them alike).
 

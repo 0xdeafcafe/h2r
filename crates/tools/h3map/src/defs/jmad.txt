@@ -1,0 +1,199 @@
+# model_animation_graph: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+group jmad 0x104 model_animation_graph
+  0x0 tagref parent_animation_graph
+  0x10 flags8 inheritance_flags 0=inherit_root_translation_scale_only 1=inherit_for_use_on_player
+  0x11 flags8 private_flags 0=prepared_for_cache 1=bit_1 2=imported_with_codec_compressors 3=bit_3 4=written_to_cache 5=animation_data_reordered 6=ready_for_use
+  0x12 i16 animation_codec_pack
+  0x14 block skeleton_nodes 0x20
+    0x0 stringid name
+    0x4 i16 next_sibling_node_index
+    0x6 i16 first_child_node_index
+    0x8 i16 parent_node_index
+    0xa flags8 model_flags 0=primary_model 1=secondary_model 2=local_root 3=left_hand 4=right_hand 5=left_arm_member
+    0xb flags8 node_joint_flags 0=ball_socket 1=hinge 2=no_movement
+    0xc vector3 base_vector
+    0x18 f32 vector_range
+    0x1c f32 z_position
+  0x20 block sound_references 0x14
+    0x0 tagref sound
+    0x10 flags16 flags 0=allow_on_player 1=left_arm_only 2=right_arm_only 3=first_person_only 4=forward_only 5=reverse_only
+    0x12 i16 unknown_12
+  0x2c block effect_references 0x14
+    0x0 tagref effect
+    0x10 flags16 flags 0=allow_on_player 1=left_arm_only 2=right_arm_only 3=first_person_only 4=forward_only 5=reverse_only
+    0x12 i16 unknown_12
+  0x38 block blend_screens 0x1c
+    0x0 stringid label
+    0x4 degree right_yaw_per_frame
+    0x8 degree left_yaw_per_frame
+    0xc i16 right_frame_count
+    0xe i16 left_frame_count
+    0x10 degree down_pitch_per_frame
+    0x14 degree up_pitch_per_frame
+    0x18 i16 down_pitch_frame_count
+    0x1a i16 up_pitch_frame_count
+  0x44 block foot_markers 0x1c
+    0x0 stringid foot_marker_name
+    0x4 rangef foot_ik_range
+    0xc stringid ankle_marker_name
+    0x10 rangef ankle_ik_range
+    0x18 enum16 default_state 0=off 1=on
+    0x1a i16 unknown_1a
+  0x50 block animations 0x88
+    0x0 stringid name
+    0x4 f32 weight
+    0x8 i16 loop_frame_index
+    0xa flags16 playback_flags 0=disable_interpolation_in 1=disable_interpolation_out 2=disable_mode_ik 3=disable_weapon_ik 4=disable_weapon_aim_first_person 5=disable_look_screen 6=disable_transition_adjustment 7=force_weapon_ik_on
+    0xc i8 blend_screen_index
+    0xd enum8 desired_compression 0=best_score 1=best_compression 2=best_accuracy 3=best_fullframe 4=best_small_keyframe 5=best_large_keyframe
+    0xe enum8 current_compression 0=best_score 1=best_compression 2=best_accuracy 3=best_fullframe 4=best_small_keyframe 5=best_large_keyframe
+    0xf u8 node_count
+    0x10 i16 frame_count
+    0x12 enum8 animation_type 0=base 1=overlay 2=replacement
+    0x13 enum8 frame_info_type 0=none 1=dx_dy 2=dx_dy_dyaw 3=dx_dy_dz_dyaw
+    0x14 flags16 production_flags 0=do_not_monitor_changes 1=verify_sound_events 2=do_not_inherit_for_player_graphs
+    0x16 flags16 internal_flags 0=bit_0 1=world_relative 2=bit_2 3=bit_3 4=resource_group 5=compression_disabled 6=old_production_checksum 7=valid_production_checksum
+    0x18 i32 node_list_checksum
+    0x1c i32 production_checksum
+    0x20 i16 importer_version
+    0x22 i16 compressor_version
+    0x24 i16 parent_animation_index
+    0x26 i16 next_animation_index
+    0x28 i16 resource_group_index
+    0x2a i16 resource_group_member_index
+    0x2c block frame_events 0x4
+      0x0 enum16 type 0=primary_keyframe 1=secondary_keyframe 2=left_foot 3=right_foot 4=allow_interruption 5=transition_a 6=transition_b 7=transition_c 8=transition_d 9=both_feet_shuffle 10=body_impact 11=left_back_foot
+      0x2 i16 frame
+    0x38 block sound_events 0x8
+      0x0 i16 sound_index
+      0x2 i16 frame
+      0x4 stringid marker_name
+    0x44 block effect_events 0x8
+      0x0 i16 effect_index
+      0x2 i16 frame
+      0x4 stringid marker_name
+    0x50 block dialogue_events 0x4
+      0x0 enum16 dialogue_event 0=bump 1=dive 2=evade 3=lift 4=sigh 5=contempt 6=anger 7=fear 8=relief
+      0x2 i16 frame
+    0x5c block object_space_parent_nodes 0x1c
+      0x0 i16 node_index
+      0x2 flags16 component_flags 0=rotation 1=translation 2=scale
+      0x4 quat16 rotation
+      0xc point3 default_translation
+      0x18 f32 default_scale
+    0x68 block foot_tracking 0x10
+      0x0 i16 foot_index
+      0x2 i16 unknown_2
+      0x4 block cycles 0x14
+        0x0 i16 start_locking
+        0x2 i16 locked
+        0x4 i16 start_unlocking
+        0x6 i16 unlocked
+        0x8 point3 lock_point
+    0x74 vector3 heading
+    0x80 f32 average_translation_magnitude
+    0x84 degree average_pivot_yaw
+  0x5c block modes 0x28
+    0x0 stringid label
+    0x4 block weapon_classes 0x1c
+      0x0 stringid label
+      0x4 block weapon_types 0x34
+        0x0 stringid label
+        0x4 block actions 0x8
+          0x0 stringid label
+          0x4 i16 graph_index
+          0x6 i16 animation_index
+        0x10 block overlays 0x8
+          0x0 stringid label
+          0x4 i16 graph_index
+          0x6 i16 animation_index
+        0x1c block death_and_damage 0x10
+          0x0 stringid label
+          0x4 block directions 0xc
+            0x0 block regions 0x4
+              0x0 i16 graph_index
+              0x2 i16 animation_index
+        0x28 block transitions 0x18
+          0x0 stringid full_name
+          0x4 stringid state_name
+          0x8 i16 unknown_8
+          0xa i8 index_a
+          0xb i8 index_b
+          0xc block destinations 0x14
+            0x0 stringid full_name
+            0x4 stringid mode_name
+            0x8 stringid state_name
+            0xc enum8 frame_event_link 0=no_keyframe 1=keyframe_type_a 2=keyframe_type_b 3=keyframe_type_c 4=keyframe_type_d
+            0xd i8 unknown_d
+            0xe i8 index_a
+            0xf i8 index_b
+            0x10 i16 graph_index
+            0x12 i16 animation_index
+      0x10 block weapon_ik 0x8
+        0x0 stringid marker
+        0x4 stringid attach_to_marker
+    0x10 block mode_ik 0x8
+      0x0 stringid marker
+      0x4 stringid attach_to_marker
+    0x1c block foot_defaults 0x4
+      0x0 i16 foot_index
+      0x2 enum16 default_state 0=off 1=on
+  0x68 block vehicle_suspension 0x28
+    0x0 stringid label
+    0x4 i16 graph_index
+    0x6 i16 animation_index
+    0x8 stringid marker_name
+    0xc f32 mass_point_offset
+    0x10 f32 full_extension_ground_depth
+    0x14 f32 full_compression_ground_depth
+    0x18 stringid region_name
+    0x1c f32 destroyed_mass_point_offset
+    0x20 f32 destroyed_expression_ground_depth
+    0x24 f32 destroyed_compression_ground_depth
+  0x74 block object_overlays 0x14
+    0x0 stringid label
+    0x4 i16 graph_index
+    0x6 i16 animation_index
+    0x8 i16 unknown_8
+    0xa enum16 function_controls 0=frame 1=scale
+    0xc stringid function
+    0x10 u32 unknown_10
+  0x80 block inheritance_list 0x30
+    0x0 tagref inherited_graph
+    0x10 block node_map 0x2
+      0x0 i16 local_node
+    0x1c block node_map_flags 0x4
+      0x0 flags32 local_node_flags
+    0x28 f32 root_z_offset
+    0x2c flags32 inheritance_flags 0=inherit_root_translation_scale_only 1=inherit_for_use_on_player
+  0x8c block weapon_list 0x8
+    0x0 stringid weapon_name
+    0x4 stringid weapon_class
+  0x98 u32 left_arm_nodes_0
+  0x9c u32 left_arm_nodes_1
+  0xa0 u32 left_arm_nodes_2
+  0xa4 u32 left_arm_nodes_3
+  0xa8 u32 left_arm_nodes_4
+  0xac u32 left_arm_nodes_5
+  0xb0 u32 left_arm_nodes_6
+  0xb4 u32 left_arm_nodes_7
+  0xb8 u32 right_arm_nodes_0
+  0xbc u32 right_arm_nodes_1
+  0xc0 u32 right_arm_nodes_2
+  0xc4 u32 right_arm_nodes_3
+  0xc8 u32 right_arm_nodes_4
+  0xcc u32 right_arm_nodes_5
+  0xd0 u32 right_arm_nodes_6
+  0xd4 u32 right_arm_nodes_7
+  0xd8 dataref last_import_results
+  0xec block additional_node_data 0x3c
+    0x0 stringid node_name
+    0x4 vector4 default_rotation
+    0x14 point3 default_translation
+    0x20 f32 default_scale
+    0x24 point3 minimum_bounds
+    0x30 point3 maximum_bounds
+  0xf8 block tag_resource_groups 0xc
+    0x0 i32 reference_count
+    0x4 datum zone_asset_datum
+    0x8 i32 useless_padding

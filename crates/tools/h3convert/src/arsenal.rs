@@ -667,8 +667,8 @@ impl<R: Read + Seek> Cx<'_, R> {
         let render = refs3.render.ok_or_else(|| invalid(format!("{hlmt_key}: no render model")))?;
         let mut losses = Vec::new();
         let (mode_key, m) = objects::render_model(self.set, render, self.prefix, &mut losses)?;
-        let h1 = crate::model::to_halo1(&m, false)?;
-        let mode = objects::mode_out(&m, mode_key.clone(), &h1, false)?;
+        let (h1, extra) = crate::model::to_halo1_skinned(&m, false)?;
+        let mode = objects::mode_out(&m, mode_key.clone(), &h1, &extra, false)?;
         let coll = objects::collision_of(self.set, refs3.collision, self.prefix, self.halo2, what, &mut losses)?;
         self.losses.extend(losses);
         let mut hlmt_refs = Refs::new();
@@ -894,8 +894,8 @@ impl<R: Read + Seek> Cx<'_, R> {
         }
         let mut losses = Vec::new();
         let (mode_key, m) = objects::render_model(self.set, id, self.prefix, &mut losses)?;
-        let h1 = crate::model::to_halo1(&m, false)?;
-        let mode = objects::mode_out(&m, mode_key.clone(), &h1, false)?;
+        let (h1, extra) = crate::model::to_halo1_skinned(&m, false)?;
+        let mode = objects::mode_out(&m, mode_key.clone(), &h1, &extra, false)?;
         self.losses.extend(losses);
         self.materials.extend(m.materials.iter().map(|x| x.key.clone()));
         self.push(mode);

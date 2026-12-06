@@ -138,7 +138,7 @@ fn the_materials_name_their_placeholder_shaders() {
     let h1 = to_halo1(&m, false).unwrap();
     let mut refs = h1store::Refs::new();
     let shader = refs.id(&m.materials[0].key);
-    let c = convert(&h1, "test", &[shader], false).unwrap();
+    let c = convert(&h1, &[], "test", &[shader], false).unwrap();
     let child = c
         .root
         .fixups

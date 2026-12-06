@@ -42,11 +42,11 @@ Each tag goes under `halo3\<Halo 3 path>`. Two objects sharing a tag put it once
 | Triangles counter-clockwise about the first vertex's normal, by majority | `model::wind` |
 | A section holds at most 65,535 vertices and indices; the rest continues in extra regions `<region>_<permutation>_<k>` | `model::sections` |
 | A strip section counts `6n - 2` indices for `n` triangles, a list `3n` | `model::part_indices` |
-| Every vertex bound to its mesh's rigid node (a world mesh's node 0) | `model::h1_vertex` |
+| Every vertex of a rigid mesh bound to its node (a world mesh's node 0); a skinned vertex to its own nodes and weights | `model::h1_vertex`, `model::to_halo1_skinned` |
 | `rmhg`, `rmd `, `rmfl`, `rmw ` methods are transparent slots, the rest opaque | `model::transparent` |
 | Material `k` names `halo3\<render method path>.shad` | `model::convert` |
 
-Errors: a skinned mesh (Guardian's vine), more than one compression record a mesh, a part naming a missing material. Named losses: instanced meshes (`instance_placements`), each mesh's vertex colour (the sky's) and PRT stream (the halogram's ambient occlusion); their shapes are checked ([geometry.md](geometry.md), "Render geometry"), values not carried.
+Skinned meshes keep up to four nodes a vertex ([animation.md](animation.md), "Skinned vertices"). Errors: more than one compression record a mesh, a part naming a missing material. Named losses: instanced meshes (`instance_placements`), each mesh's vertex colour (the sky's) and PRT stream (the halogram's ambient occlusion); their shapes are checked ([geometry.md](geometry.md), "Render geometry"), values not carried.
 
 ### Crates
 

@@ -518,11 +518,29 @@ pub fn hlmt_root(
     coll: Option<(TagId, &Collision, &[(String, i16)])>,
     physics: Option<TagId>,
 ) -> Result<Block> {
+    hlmt_root_animated(h1, render, coll, physics, None)
+}
+
+/// [`hlmt_root`] naming the animation graph `animation` too (`hlmt +0x10`
+/// the group word, `+0x14` the datum, as `h1objects::rebuild` writes them).
+pub fn hlmt_root_animated(
+    h1: &h1_assets::models::h1::Model,
+    render: TagId,
+    coll: Option<(TagId, &Collision, &[(String, i16)])>,
+    physics: Option<TagId>,
+    animation: Option<TagId>,
+) -> Result<Block> {
     let d = def(b"hlmt");
     let mut r = defs::default_record(d);
     set(&mut r, "render_model", Val::tag(FourCC(*b"mode"), render))?;
     set(&mut r, "collision_model", Val::tag(FourCC(*b"coll"), coll.map_or(TagId::NULL, |c| c.0)))?;
-    set(&mut r, "animation_group", Val::Int(i64::from(u32::MAX)))?;
+    match animation {
+        Some(id) => {
+            set(&mut r, "animation_group", Val::Int(i64::from(FourCC(*b"jmad").as_u32())))?;
+            set(&mut r, "animation", Val::Datum(Target::Id(id)))?;
+        }
+        None => set(&mut r, "animation_group", Val::Int(i64::from(u32::MAX)))?,
+    }
     set(&mut r, "physics_model", Val::tag(FourCC(*b"phmo"), physics.unwrap_or(TagId::NULL)))?;
     let (count, nodes) = h1_assets::models::mode::hlmt_nodes(h1);
     let node_def = d.child("nodes").expect("hlmt nodes");
@@ -665,7 +683,7 @@ pub fn crate_physics(c: &Collision, h1: &h1_assets::models::h1::Model) -> Result
 }
 
 /// The render model of `id`, read and wound; its losses go to `losses`.
-pub(crate) fn render_model<R: Read + Seek>(
+pub fn render_model<R: Read + Seek>(
     set: &mut MapSet<R>,
     id: H3Id,
     prefix: &str,
@@ -680,11 +698,14 @@ pub(crate) fn render_model<R: Read + Seek>(
     Ok((k, m))
 }
 
-pub(crate) fn mode_out(m: &RenderModel, key: TagKey, h1: &h1_assets::models::h1::Model, strips: bool) -> Result<Out> {
+/// The Halo 2 `mode` of `m` at `key`, from its Halo 1 layout `h1` and the
+/// skinned vertices' third and fourth influences `extra`
+/// ([`model::to_halo1_skinned`]).
+pub fn mode_out(m: &RenderModel, key: TagKey, h1: &h1_assets::models::h1::Model, extra: &model::Extra, strips: bool) -> Result<Out> {
     let mut refs = Refs::new();
     let shaders: Vec<TagId> = m.materials.iter().map(|x| refs.id(&x.key)).collect();
     let name = key.path.rsplit('\\').next().unwrap_or(&key.path).to_owned();
-    let c = model::convert(h1, &name, &shaders, strips)?;
+    let c = model::convert(h1, extra, &name, &shaders, strips)?;
     Ok(Out { key, root: c.root, raw: c.raw, refs })
 }
 
@@ -781,8 +802,8 @@ pub fn convert_object<R: Read + Seek>(
     }
     let render = refs3.render.ok_or_else(|| invalid(format!("{hlmt_key}: no render model")))?;
     let (mode_key, m) = render_model(set, render, prefix, &mut losses)?;
-    let h1 = model::to_halo1(&m, false)?;
-    let mode = mode_out(&m, mode_key.clone(), &h1, false)?;
+    let (h1, extra) = model::to_halo1_skinned(&m, false)?;
+    let mode = mode_out(&m, mode_key.clone(), &h1, &extra, false)?;
 
     let mut tags = Vec::new();
     let mut hlmt_refs = Refs::new();
@@ -874,8 +895,8 @@ pub fn convert_sky<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str, 
     let render = refs3.render.ok_or_else(|| invalid(format!("{hlmt_key}: no render model")))?;
     let (mode_key, m) = render_model(set, render, prefix, &mut losses)?;
     let strips_key = TagKey::new(FourCC(*b"mode"), format!("{}_strips", mode_key.path));
-    let h1 = model::to_halo1(&m, true)?;
-    let mode = mode_out(&m, strips_key.clone(), &h1, true)?;
+    let (h1, extra) = model::to_halo1_skinned(&m, true)?;
+    let mode = mode_out(&m, strips_key.clone(), &h1, &extra, true)?;
     let key = TagKey::new(FourCC(*b"sky "), source.path.clone());
     let mut refs = Refs::new();
     let model_id = refs.id(&strips_key);
