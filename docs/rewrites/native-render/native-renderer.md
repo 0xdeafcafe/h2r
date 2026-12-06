@@ -506,7 +506,7 @@ as nothing. The ones that remain:
 | sorted transparent geometry of a shader the stage cannot draw (`shad`, `prt3`, `PRTM`) | `sorted transparent geometry: <cause>` | `native_transparents` |
 | UI and HUD draws | per producer, named by `crate::gap` | the producer's own counter |
 
-The sky also logs each step it reaches the first time, by name (`sky step: <step>`, target `native_sky`): the stops that are not gaps (`no_sky`, `rest_pose_held`, `no_layer_15_part`, `pipeline_held`) and `pushed` when it draws. A sky that draws nothing with no `one_frame: sky` gap is read from these lines and the `sky_<step>` counters.
+The sky also logs, at debug, each step it reaches the first time, by name (`sky step: <step>`, target `native_sky`): the stops that are not gaps (`no_sky`, `rest_pose_held`, `no_layer_15_part`, `pipeline_held`) and `pushed` when it draws. A sky that draws nothing with no `one_frame: sky` gap is read from these lines and the `sky_<step>` counters.
 
 **Lens-flare colour draws.** At each researched End call the bridge checks the saved caller and admits one fan. The guest supplies the projected corners, visibility fade, shader state and target order. The native pass uses the resolved stream and bindings for that draw, including the alternating filter targets. A fan left to the device (a refused check, a failed preparation or an undrained boundary) keeps its packet and counts `scene_kept_flare_<site>_<cause>`. There is no separate scene-list extraction. The [retail trace](notes/2026-11-24-lens-flares.md) identifies the six colour draw sites and the visibility callback.
 

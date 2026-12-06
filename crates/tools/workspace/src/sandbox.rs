@@ -15,6 +15,7 @@
 //! | `player`, `starting`, `keep`, `health`, `hud` | the globals' player units and (optionally) their first-person arms, the multiplayer Elite and its arms, and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model and HUD of a build for this sandbox |
 //! | `globals` | (optionally) the globals sheet whose sounds, grenades and falling damage a build copies over the level's globals ([`crate::sandbox_globals`]) |
 //! | `scoreboard` | (optionally) the scoreboard HUD (`nhdt`) a build names in the multiplayer globals ([`crate::sandbox_source`]) |
+//! | `materials` | (optionally) the global materials sheet (`matg`) whose elements a build appends to its globals' materials, ported ([`crate::sandbox_globals::append_materials`]) |
 //!
 //! [`Resolved::compose`] builds a sandbox from the parts of several by axis
 //! (docs/tools/h1/asset-store.md, "Mixed sandboxes").
@@ -94,6 +95,8 @@ struct Doc {
     globals: Option<PickDoc>,
     #[serde(default)]
     scoreboard: Option<PickDoc>,
+    #[serde(default)]
+    materials: Option<PickDoc>,
     #[serde(default)]
     roles: IndexMap<String, RowDoc>,
     #[serde(default)]
@@ -296,6 +299,11 @@ pub struct Sandbox {
     /// score rows, variant name and time left with. `None` leaves the
     /// level's own.
     pub scoreboard: Option<TagKey>,
+    /// The global materials sheet (`matg`, `h1convert::materials::sheet`)
+    /// whose elements a build appends to its globals' materials with their
+    /// own values (Halo 3's, ported). `None`: a build of a level whose tags
+    /// index past Halo 2's materials appends each element's Halo 2 alias.
+    pub materials: Option<TagKey>,
     pub roles: IndexMap<String, Row>,
     pub characters: IndexMap<String, CharRow>,
     pub aliases: BTreeMap<String, String>,
@@ -421,6 +429,10 @@ impl Sandbox {
             Some(p) => Some(sheet("scoreboard", p, "nhdt", "the scoreboard is a HUD")?),
             None => None,
         };
+        let materials = match &doc.materials {
+            Some(p) => Some(sheet("materials", p, "matg", "the materials sheet is a globals tag")?),
+            None => None,
+        };
         let mut roles = IndexMap::new();
         for (name, r) in &doc.roles {
             let row = format!("roles.{name}");
@@ -490,6 +502,7 @@ impl Sandbox {
             player_alarms,
             globals,
             scoreboard,
+            materials,
             roles,
             characters,
             aliases: doc.aliases,
@@ -533,13 +546,14 @@ impl Sandbox {
         out
     }
 
-    /// The sheets the file names (the globals sheet, the scoreboard and the
-    /// player units' alarms), with their rows.
+    /// The sheets the file names (the globals sheet, the scoreboard, the
+    /// materials sheet and the player units' alarms), with their rows.
     pub fn sheets(&self) -> Vec<(&'static str, &TagKey)> {
         let mut out: Vec<(&'static str, &TagKey)> = self.globals.distinct().into_iter().map(|k| ("globals", k)).collect();
         out.extend(
             [
                 ("scoreboard", self.scoreboard.as_ref()),
+                ("materials", self.materials.as_ref()),
                 ("player.alarms.multiplayer", self.player_alarms[0].as_ref()),
                 ("player.alarms.campaign", self.player_alarms[1].as_ref()),
             ]
@@ -732,6 +746,7 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
             match row.as_str() {
                 "globals" => s.globals = GlobalSheets::default(),
                 "scoreboard" => s.scoreboard = None,
+                "materials" => s.materials = None,
                 "player.alarms.multiplayer" => s.player_alarms[0] = None,
                 _ => s.player_alarms[1] = None,
             }
@@ -871,6 +886,9 @@ impl Resolved {
             health: gameplay.health,
             hud: hud.hud,
             scoreboard: hud.scoreboard.clone(),
+            // Halo 3's ported global materials: surface physics, as the
+            // health model, follow the gameplay axis.
+            materials: gameplay.materials.clone(),
             player_multiplayer: bipeds.player_multiplayer.clone(),
             player_campaign: bipeds.player_campaign.clone(),
             player_arms: weapons.player_arms.clone(),
@@ -1112,6 +1130,31 @@ pub fn resolve_in(set: Vec<Sandbox>, store: &std::path::Path) -> Result<Resolved
         .into_iter()
         .collect();
     resolve(set, &keys).map_err(|e| e.to_string())
+}
+
+/// The tag keys of the store at `store`, one `<group>\t<path>` line each:
+/// the index `h2 ark` writes (docs/apps/cli/ark.md, "Finishing") so the
+/// game's launch does not scan the store.
+pub fn key_lines(store: &std::path::Path) -> Result<Vec<String>, String> {
+    let keys = tags::repo::TagRepo::open(store)
+        .and_then(|r| r.scan())
+        .map_err(|e| format!("{}: {e}", store.display()))?;
+    Ok(keys.into_iter().map(|k| format!("{}\t{}", k.group, k.path)).collect())
+}
+
+/// The keys [`key_lines`] wrote; a line that is not a key is dropped.
+pub fn keys_from_lines(text: &str) -> BTreeSet<TagKey> {
+    text.lines()
+        .filter_map(|l| {
+            let (group, path) = l.split_once('\t')?;
+            Some(TagKey::new(group.parse().ok()?, path))
+        })
+        .collect()
+}
+
+/// [`resolve_in`] over an index read instead of a scan.
+pub fn resolve_keys(set: Vec<Sandbox>, keys: &BTreeSet<TagKey>) -> Result<Resolved, String> {
+    resolve(set, keys).map_err(|e| e.to_string())
 }
 
 /// The sandboxes of the set `packages`: every `sandbox` item that reads, in

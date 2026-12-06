@@ -1,0 +1,168 @@
+use content::water_pack::{Look, MAPS, MapRef, Options, Pack, Surface, Vertex, param};
+
+use super::reference::*;
+use super::*;
+
+fn vertex(p: [f32; 3]) -> Vertex {
+    Vertex { position: p, uv: [p[0], p[1]], water: [3.0, 0.5, 0.0, 0.0, 0.0, 0.0, p[0], p[1], 0.0], ..Default::default() }
+}
+
+/// Two triangles sharing the edge 1-2, wound against each other.
+fn quad(z: [f32; 4]) -> Surface {
+    Surface {
+        vertices: vec![vertex([0.0, 0.0, z[0]]), vertex([1.0, 0.0, z[1]]), vertex([0.0, 1.0, z[2]]), vertex([1.0, 1.0, z[3]])],
+        triangles: vec![[0, 1, 2], [3, 2, 1]],
+        ..Default::default()
+    }
+}
+
+/// Halo 3's water module (the SH light, the reflections, the body)
+/// parses and validates as one.
+#[test]
+fn the_water_source_validates() {
+    let module = wgpu::naga::front::wgsl::parse_str(&source(&crate::h3::water::light())).unwrap();
+    wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+        .validate(&module)
+        .unwrap();
+}
+
+/// A triangle splits into level² triangles over (level + 1)(level + 2) / 2
+/// points; level 1 is the triangle itself.
+#[test]
+fn tessellation_splits_each_triangle_into_level_squared() {
+    let s = quad([0.0; 4]);
+    let (v, i) = tessellate(&s, 1);
+    assert_eq!((v.len(), i.len()), (6, 6));
+    assert_eq!(v[0].position, s.vertices[0].position);
+    for n in [2u32, 5, 15] {
+        let (v, i) = tessellate(&s, n);
+        assert_eq!(i.len(), 2 * 3 * (n * n) as usize, "level {n}");
+        assert_eq!(v.len(), 2 * ((n + 1) * (n + 2) / 2) as usize);
+        assert!(i.iter().all(|&k| (k as usize) < v.len()));
+    }
+}
+
+/// The two triangles that share an edge make its points bit for bit
+/// alike, whatever their winding: the displaced surface has no cracks.
+#[test]
+fn a_shared_edge_tessellates_alike_from_both_sides() {
+    let s = quad([0.1, 0.37, 0.91, 0.5]);
+    let (v, _) = tessellate(&s, 7);
+    let on_edge = |p: &GpuVertex| (p.position[0] + p.position[1] - 1.0).abs() < 1e-5;
+    let half = v.len() / 2;
+    let mut a: Vec<[u32; 3]> = v[..half].iter().filter(|p| on_edge(p)).map(|p| p.position.map(f32::to_bits)).collect();
+    let mut b: Vec<[u32; 3]> = v[half..].iter().filter(|p| on_edge(p)).map(|p| p.position.map(f32::to_bits)).collect();
+    a.sort_unstable();
+    b.sort_unstable();
+    assert_eq!(a.len(), 8);
+    assert_eq!(a, b);
+    // The water values ride along: the shape coordinates are the position's.
+    assert!(v.iter().all(|p| (p.water[2] - p.position[0]).abs() < 1e-6 && p.water[0] == 3.0));
+}
+
+/// The level keeps a level's tessellated water under the budget, 1 to 15.
+#[test]
+fn the_level_keeps_the_water_under_its_budget() {
+    assert_eq!(level_for(0), 1);
+    assert_eq!(level_for(1), MAX_LEVEL);
+    let l = level_for(4000);
+    assert!(4000 * (l * l) as usize <= TRIANGLE_BUDGET && 4000 * ((l + 1) * (l + 1)) as usize > TRIANGLE_BUDGET);
+    assert_eq!(level_for(10_000_000), 1);
+}
+
+fn look() -> Look {
+    let mut params = [0.0; param::COUNT];
+    params[param::SLOPE_XFORM..param::SLOPE_XFORM + 4].copy_from_slice(&[2.0, 2.0, 0.0, 0.0]);
+    params[param::SLOPE_SCROLL..param::SLOPE_SCROLL + 2].copy_from_slice(&[-1.0 / 30.0, 1.0 / 20.0]);
+    params[param::TIME_WARP_PERIOD] = 0.8;
+    params[param::TIME_WARP_AUX_PERIOD] = 1.2;
+    params[param::FRESNEL_COEFFICIENT] = 0.1;
+    Look { name: "w".into(), options: Options { global_shape: 1, foam: 3, reflection: 1, refraction: 1, bank_alpha: 1, watercolor: 1 }, params, maps: [MapRef::default(); MAPS] }
+}
+
+/// The block steps the animation: the slices' positions are the time over
+/// their periods' fractions, the slope map's offset scrolls and wraps.
+#[test]
+fn the_look_block_steps_its_animation() {
+    let b = look_block(&look(), 10.0, 0.7, Mode::Full, [1.0, 2.0, 3.0], [1.0, 0.0]);
+    let row = |r: usize| &b[4 * r..4 * r + 4];
+    assert!((row(6)[3] - (10.0f32 / 0.8).fract()).abs() < 1e-5, "time_warp");
+    assert!((row(9)[3] - (10.0f32 / 1.2).fract()).abs() < 1e-5, "time_warp_aux");
+    assert!((row(2)[2] - (1.0 - 10.0 / 30.0)).abs() < 1e-5, "x scrolls back and wraps");
+    assert!((row(2)[3] - 0.5).abs() < 1e-5);
+    assert_eq!(row(9)[1..3], [0.1, RETAIL_FRESNEL_POWER]);
+    assert_eq!(row(14)[..2], [0.7, 2.0], "exposure and mode");
+    assert_eq!(row(16)[..3], [1.0, 2.0, 3.0]);
+    assert_eq!(row(17)[0], 1.0);
+}
+
+/// Flat stretches of water are mirror planes, one per height; a sloped
+/// stretch is none.
+#[test]
+fn flat_water_makes_mirror_planes_by_height() {
+    let mut low = quad([1.0; 4]);
+    low.vertices.iter_mut().for_each(|v| v.position[0] += 5.0);
+    let pack = Pack { looks: vec![look()], surfaces: vec![quad([1.0; 4]), low, quad([0.0, 0.5, 0.5, 1.0]), quad([3.0; 4])], ..Default::default() };
+    let planes = planes(&pack);
+    assert_eq!(planes.len(), 2, "{planes:?}");
+    assert_eq!(planes[0].height, 1.0);
+    assert_eq!((planes[0].bounds.min[0], planes[0].bounds.max[0]), (0.0, 6.0), "the two at 1 are one plane");
+    assert_eq!(planes[1].height, 3.0);
+}
+
+/// The screen's tone curve inverts back to the exposed value.
+#[test]
+fn from_screen_inverts_the_tone_curve() {
+    for x in [0.0f32, 0.01, 0.2, 0.5, 0.8, 0.99, 1.0] {
+        let s = crate::h3::reference::to_screen(x);
+        assert!((from_screen(s) - x).abs() < 2e-3, "{x}: {}", from_screen(s));
+    }
+}
+
+/// The Fresnel term: f0 seen straight on, 1 at grazing; Reflections
+/// Full's is the art-directed one.
+#[test]
+fn fresnel_runs_from_f0_to_one() {
+    assert_eq!(fresnel(0.1, RETAIL_FRESNEL_POWER, 1.0), 0.1);
+    assert_eq!(fresnel(0.1, RETAIL_FRESNEL_POWER, 0.0), 1.0);
+    let full = fresnel(shaders::psh::water_fresnel::WATER_F0, shaders::psh::water_fresnel::WATER_K, 0.5);
+    assert!((full - shaders::psh::water_fresnel::schlick(shaders::psh::water_fresnel::WATER_F0, 0.5)).abs() < 1e-6);
+}
+
+/// A wave leaning ahead is chopped by the forward choppiness, one leaning
+/// back by the backward; the shape scales the rise and the chop.
+#[test]
+fn the_displacement_chops_by_its_lean() {
+    let w = Wave { main: [0.1, 0.2, 0.3], aux: [0.0; 3], heights: [0.5, 0.6], scale: [1.0, 4.0], amplitude: 2.0, shape: [0.5, 1.0], chop: [1.0, 0.5, 0.4] };
+    let d = displace(&w);
+    // k = 2 / sqrt(4) = 1; d = main * 0.5.
+    assert!((d[0] - 0.05 * 0.5).abs() < 1e-6, "back: the backward choppiness");
+    assert!((d[1] - 0.1 * 0.4).abs() < 1e-6);
+    assert!((d[2] - 0.15 * 0.5).abs() < 1e-6, "up times the shape");
+    let ahead = displace(&Wave { main: [-0.1, 0.0, 0.0], ..w });
+    assert!((ahead[0] + 0.05).abs() < 1e-6, "ahead: the forward choppiness");
+    assert_eq!(displacement_texel([0.0, 1.0, 0.5], [0.5, 0.4, 0.3]), [0.2, -0.25, 0.0]);
+}
+
+/// The light through the water dies with the ray's length, the drop's as
+/// the ratio leans; the bank and the foam blend as their weights say.
+#[test]
+fn the_water_composes_scene_refraction_reflection_and_foam() {
+    assert_eq!(transmittance(3.0, 0.0, 0.0, 0.95), 1.0);
+    assert!((transmittance(3.0, 2.0, 1.0, 1.0) - (-3.0f32).exp()).abs() < 1e-6);
+    assert!((transmittance(3.0, 2.0, 1.0, 0.0) - (-6.0f32).exp()).abs() < 1e-6);
+    assert_eq!(bank(0.11, 0.22), 0.5);
+    assert_eq!(extinction_fade(2000.0, 1000.0), 0.0);
+    let (scene, refr, refl, diff, foam) = ([0.1; 3], [0.2; 3], [0.6; 3], [0.0; 3], [0.9; 3]);
+    assert_eq!(compose(scene, refr, refl, diff, foam, 0.5, 0.0, 0.0), scene, "no bank: the scene");
+    assert_eq!(compose(scene, refr, refl, diff, foam, 0.5, 1.0, 1.0), foam, "all foam");
+    let c = compose(scene, refr, refl, diff, foam, 0.5, 1.0, 0.0);
+    assert!((c[0] - 0.4).abs() < 1e-6);
+    assert_eq!(auto_foam(0.4, 1.0, 0.5, 2.0), 0.0);
+    assert!((auto_foam(0.75, 1.0, 0.5, 2.0) - 0.25).abs() < 1e-6);
+    assert_eq!(sunspot(0.005, 0.01, 1.0, 0.5), 0.005);
+    assert!((sunspot(0.51, 0.01, 1.0, 0.5) - (0.01 + 0.5 * 0.25)).abs() < 1e-6);
+    let n = slope_normal([0.0, 0.0], 4.0);
+    assert_eq!(n, [0.0, 0.0, 1.0]);
+    assert_eq!(lod(4.0, 8.0), 1.0);
+}

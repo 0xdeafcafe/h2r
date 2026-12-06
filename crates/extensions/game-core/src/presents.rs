@@ -54,7 +54,7 @@ pub fn present() {
         let now = Instant::now();
         // A heartbeat for long runs: where the run is, and how fast the last 100 went.
         if n.is_multiple_of(100) && let Some(fps) = times.hundred_frame_rate(now) {
-            eprintln!("present {n}: last 100 at {fps:.2} fps");
+            logging::debug!(target: "presents", "present {n}: last 100 at {fps:.2} fps");
         }
         times.push(now);
     }

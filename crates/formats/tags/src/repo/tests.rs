@@ -55,6 +55,7 @@ fn sample() -> Mem {
         key: TagKey::new(g(b"bitm"), "a\\pixels"),
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![Node {
                 bytes: {
                     let mut b = vec![0u8; 12];
@@ -84,6 +85,7 @@ fn sample() -> Mem {
         key: TagKey::new(g(b"matg"), "globals\\globals"),
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![
                 Node {
                     bytes: {
@@ -118,6 +120,7 @@ fn sample() -> Mem {
         key: TagKey::new(g(b"scnr"), "levels\\test\\test"),
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![
                 Node {
                     bytes: {
@@ -251,6 +254,42 @@ fn loose_tags_build_and_extract_the_same() {
     }
 }
 
+/// The format table of a built set: each tag in another game's format by
+/// the datum the set gave it; Halo 2's tags are left out. The marker does
+/// not change the set's bytes.
+#[test]
+fn a_built_set_has_a_format_table_by_datum() {
+    let mut src = sample();
+    let plain_tags = src.tags.clone();
+    let (plain, _) = to_tag_set(&mut src, &plain_tags, &options()).unwrap();
+    assert!(build::format_table(&plain, &plain_tags).is_empty());
+    let mut tags = plain_tags.clone();
+    for t in &mut tags {
+        if let Body::Tree(tree) = &mut t.body {
+            tree.format = match t.key.group.0 {
+                [b'b', b'i', b't', b'm'] => TagFormat::Halo3,
+                [b'm', b'a', b't', b'g'] => TagFormat::Halo1,
+                _ => TagFormat::Halo2,
+            };
+        }
+    }
+    let (set, _) = to_tag_set(&mut src, &tags, &options()).unwrap();
+    assert_eq!(set.build().unwrap().0, plain.build().unwrap().0, "the map's bytes are the same");
+    let table = build::format_table(&set, &tags);
+    let bitm = set.find(g(b"bitm"), "a\\pixels").unwrap();
+    let matg = set.find(g(b"matg"), "globals\\globals").unwrap();
+    let scnr = set.find(g(b"scnr"), "levels\\test\\test").unwrap();
+    assert_eq!(table.len(), 2);
+    assert_eq!(table.of(bitm.0), TagFormat::Halo3);
+    assert_eq!(table.of(matg.0), TagFormat::Halo1);
+    assert_eq!(table.of(scnr.0), TagFormat::Halo2);
+    // The words an image entry writes read back to the same table.
+    let words = table.words();
+    let back = FormatTable::from_words(words.iter().map(|(d, w)| (*d, w.as_str()))).unwrap();
+    assert_eq!(back, table);
+    assert!(FormatTable::from_words([(1, "halo4")]).unwrap_err().contains("halo4"));
+}
+
 /// A closure added to a set the set already holds part of: the tags it
 /// lacks come in, the ones it has are reused and not walked, and a tag the
 /// source lacks, an alias or a sound with no answer is a named error.
@@ -329,6 +368,7 @@ fn a_closure_refuses_what_it_cannot_add_by_name() {
         key: sound.clone(),
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![Node { bytes: vec![0; 20], count: 1, size: 20, align: 4, fields: Vec::new() }],
             raws: Vec::new(),
             losses: Vec::new(),
@@ -1475,6 +1515,7 @@ fn invented_sounds(sounds: &[(&str, &Sound)]) -> (LooseTag, Vec<LooseTag>) {
             key: TagKey::new(g(b"snd!"), format!("sound\\{name}")),
             body: Body::Tree(Tree {
                 region: Region::Metadata,
+                format: Default::default(),
                 nodes: vec![Node {
                     bytes,
                     count: 1,
@@ -1510,6 +1551,7 @@ fn invented_sounds(sounds: &[(&str, &Sound)]) -> (LooseTag, Vec<LooseTag>) {
         key: gestalt_key,
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![
                 node(1, 0x58, vec![0; 0x58], root_fields),
                 node(playbacks.len() / PLAYBACK, PLAYBACK, playbacks, Vec::new()),
@@ -1671,6 +1713,7 @@ fn invented_bitmap(offset: u32, size: u32) -> LooseTag {
         key: TagKey::new(g(b"bitm"), "objects\\picture"),
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![
                 node(0x4c, vec![0; 0x4c], vec![(0x44, Value::Block(1))]),
                 node(0x74, image, Vec::new()),
@@ -1763,6 +1806,7 @@ fn a_padded_raw_of_the_globals_is_cut_to_its_stored_size() {
             key: TagKey::new(g(group), path),
             body: Body::Tree(Tree {
                 region: Region::Metadata,
+                format: Default::default(),
                 nodes: vec![Node {
                     bytes: b,
                     count: 1,
@@ -1898,6 +1942,7 @@ fn sound_store(dir: &std::path::Path) {
             key: TagKey::new(g(b"weap"), "objects\\gun"),
             body: Body::Tree(Tree {
                 region: Region::Metadata,
+                format: Default::default(),
                 nodes: vec![Node {
                     bytes: vec![0; 4],
                     count: 1,
@@ -2449,6 +2494,7 @@ fn an_animation_graphs_lookup_tree_is_laid_out_in_string_id_order() {
         key: TagKey::new(g(b"jmad"), "a\\fp"),
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![
                 node(1, 0xbc, vec![(0x34, Value::Block(1))], root),
                 node(2, 0x14, vec![(0, s("combat")), (4, Value::Block(2)), (0x14, s("any"))], modes),

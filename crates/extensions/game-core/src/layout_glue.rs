@@ -605,7 +605,7 @@ fn push(mem: &mut Guest, cpu: &mut CpuAbi, v: u32) -> Result<(), GuestFault> {
 /// Says `<name> active` on stderr the first time it is called with `seen`.
 fn announce(seen: &AtomicBool, name: &str) {
     if !seen.load(Ordering::Relaxed) && !seen.swap(true, Ordering::Relaxed) {
-        eprintln!("{name} active");
+        logging::debug!(target: "layouts", "{name} active");
     }
 }
 

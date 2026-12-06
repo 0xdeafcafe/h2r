@@ -45,7 +45,8 @@ Nothing on this page was established by running the game.
 4. `Plan::install(&Runtime)` (`crates/hooking/hooks/src/install.rs`) maps the
    plan's guest pages and registers one override per address, or refuses the
    whole plan before touching anything.
-5. Boot logs the plan: a summary line, or with `H2_FEATURE_PLAN=1` one
+5. Boot logs the plan: a summary line (with a count of hooks dropped for
+   want of a generated original), or with `H2_FEATURE_PLAN=1` one
    `feature plan:` line per feature and per point (`Plan::text`,
    `Plan::startup_text`). Each hook prints `feature: <POINT> <kind>
    <feature>:<label> active` the first time it runs, under the same

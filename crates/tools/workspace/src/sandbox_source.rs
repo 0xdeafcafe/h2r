@@ -15,6 +15,14 @@
 //! | a player unit's HUD (`nhdt`) | with the target's `health` Halo 1, Halo 1's health widget added; Halo 2 or 3, the widget removed ([`crate::sandbox_health`]) |
 //! | the HUD globals (`hudg`) the globals name | with the target's alarms for the level's mode, Halo 1's warning sounds in place of the sound cues |
 //!
+//! The globals' materials (`matg +0x150`) take Halo 3's global materials
+//! after Halo 2's ([`sheets::append_materials`], docs/tools/h3/geometry.md,
+//! "Global materials"): with the target's materials sheet (`materials`),
+//! with their own values; for a Halo 3 level in a sandbox with none, each
+//! as a copy of its Halo 2 alias, so the indices the level's collision and
+//! models hold resolve. A Halo 3 level whose store lacks the sheet is an
+//! error naming it.
+//!
 //! With the target's globals sheet (`globals`), the globals also take its
 //! global sounds, grenade rows and falling damage
 //! (docs/tools/h1/assets/global-sounds.md). A Halo 1 key a sheet names that
@@ -32,7 +40,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use map::FourCC;
-use tags::defs::{Record, Str, Target, Val, decode, encode};
+use tags::defs::{Record, Str, Target, Val, decode, encode_as};
 use tags::repo::{Body, Error, LooseTag, RawRes, Result, TagKey, TagSource, Value};
 
 use crate::edit::def_of;
@@ -79,6 +87,9 @@ pub struct Applied {
     pub list_entries: usize,
     /// Multiplayer globals given the target's scoreboard (`scoreboard`).
     pub scoreboards: usize,
+    /// Global materials appended to the globals: Halo 3's, ported (the
+    /// target's `materials`) or as their Halo 2 aliases.
+    pub materials: usize,
     /// Fields and event responses given the sheets' Halo 1 values
     /// (global sounds, grenade rows, falling damage, announcer lines,
     /// HUD alarms).
@@ -180,7 +191,8 @@ impl<S: TagSource> SandboxSource<S> {
         let Body::Tree(t) = &old.body else {
             return Err(self.fail(key, "an alias has no bytes of its own"));
         };
-        let mut out = encode(def, key.clone(), rec, t.region)
+        // A swapped tag keeps the format of the tag it was read from.
+        let mut out = encode_as(def, key.clone(), rec, t.region, t.format)
             .map_err(|e| self.fail(key, format!("writing the tag: {e}")))?;
         if let Body::Tree(nt) = &mut out.body {
             nt.losses = t.losses.clone();
@@ -803,6 +815,40 @@ impl<S: TagSource> SandboxSource<S> {
         self.copy_into(tag, |t, has, out| sheets::copy_globals_from(t, parts, has, out))
     }
 
+    /// The globals: Halo 3's global materials appended after Halo 2's
+    /// ([`sheets::append_materials`]): ported, with the target's materials
+    /// sheet; as their Halo 2 aliases, for a Halo 3 level in a sandbox with
+    /// none. A Halo 3 level whose store lacks the sheet is an error: its
+    /// collision and models index past Halo 2's materials.
+    fn materials(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
+        let named = self.resolved.get(&self.target).and_then(|s| s.materials.clone());
+        let halo3 = h1store::key::Game::Halo3.owns(&self.scenario);
+        let (key, port) = match named {
+            Some(k) => (k, true),
+            None if halo3 => (TagKey::new(FourCC(*b"matg"), h1convert::materials::sheet::PATH.to_owned()), false),
+            None => return Ok(tag),
+        };
+        let sheet = match self.inner.read(&key)? {
+            Some(LooseTag { body: Body::Tree(t), .. }) => t,
+            Some(_) => return Err(self.fail(&key, "a sheet is a tree, not an alias")),
+            None => {
+                return Err(self.fail(
+                    &key,
+                    "the Halo 3 global materials sheet is not in the store, and the level's collision and \
+                     models index past Halo 2's materials (h2 import halo3 stores it)",
+                ));
+            }
+        };
+        let Body::Tree(tree) = &mut tag.body else {
+            return Ok(tag);
+        };
+        match sheets::append_materials(tree, &sheet, port) {
+            Ok(n) => self.applied.materials += n,
+            Err(why) => return Err(self.fail(&tag.key, why)),
+        }
+        Ok(tag)
+    }
+
     /// The multiplayer globals: the announcer sheet's Halo 1 lines.
     fn announcer(&mut self, tag: LooseTag) -> Result<LooseTag> {
         let Some(k) = self.globals_of().announcer else {
@@ -1035,7 +1081,8 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
             self.swap_scenario(tag)?
         } else if key == &self.globals && key.group == FourCC(*b"matg") {
             let tag = self.swap_globals(tag)?;
-            self.globals_sheet(tag)?
+            let tag = self.globals_sheet(tag)?;
+            self.materials(tag)?
         } else if let Some((_, camera)) = self.elite_camera.as_ref().filter(|(k, _)| k == key) {
             let mut tag = tag;
             let Body::Tree(tree) = &mut tag.body else {

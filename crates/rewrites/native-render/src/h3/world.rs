@@ -16,6 +16,11 @@
 //! "Per-vertex SH"). A part with none (unlit) reads one texel, the mean of
 //! the bundle's lit texels. With no bundle every part reads that texel as
 //! white light, logged once.
+//!
+//! A level whose content authors no Halo 2 fog ([`LevelFog::Halo3`]) draws
+//! each surface under its material's stored atmosphere, in the vertex
+//! stage (`h3_scatter`); one that authors it leaves the fog to Halo 2's
+//! screen pass (docs/tools/h3/materials.md, "The atmosphere").
 
 use std::collections::HashMap;
 
@@ -212,7 +217,8 @@ pub fn atlas_texels(bundle: &Bundle) -> Option<(u32, u32, ShLevel)> {
     Some((width, height, level))
 }
 
-/// The per-batch uniform block (`standard.wgsl`'s `Batch`): 32 vectors.
+/// The per-batch uniform block (`standard.wgsl`'s `Batch`): 40 vectors,
+/// the atmosphere none ([`put_atmosphere`] gives a level's).
 /// `curves[l]` are layer `l`'s base and detail maps' ([`Curve`] as 0, 1,
 /// 2); `bumps[l]` whether its bump map is bound. A standard material's
 /// self-illumination maps take layer 1's base and detail slots (the
@@ -289,7 +295,59 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
     // The change colours: white, a part with no object's
     // ([`put_change_colours`] gives an object's).
     put_change_colours(&mut u, &crate::h3::reference::WHITE_CHANGE_COLOURS);
+    // A scenario decal (`standard.wgsl`'s `decal`): x 1, y and z the fade
+    // range (docs/tools/h3/decals.md, "Drawing").
+    if shader.family == Family::Decal {
+        let [start, end] = shader.fade.unwrap_or([f32::MAX, f32::MAX]);
+        u[DECAL..DECAL + 4].copy_from_slice(&[1.0, start, end, 0.0]);
+    }
+    put_atmosphere(&mut u, &tags::h3_shader::ATMOSPHERE_OFF);
     u
+}
+
+/// Puts the atmosphere the batch's surfaces draw under in the block's
+/// `atmosphere` (floats 132 to 159): `c233`..`c238` then `c15`
+/// (`standard.wgsl`'s `H3Atmosphere`).
+pub fn put_atmosphere(u: &mut [f32; BATCH_FLOATS], a: &tags::h3_shader::Atmosphere) {
+    for (k, c) in a.iter().enumerate() {
+        u[ATMOSPHERE + 4 * k..ATMOSPHERE + 4 * k + 4].copy_from_slice(c);
+    }
+}
+
+/// The fog a Halo 3 level's surfaces draw under (docs/tools/h3/scenario.md,
+/// "Fog and the structure"): Halo 2's where the level's content authors
+/// one, else Halo 3's own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LevelFog {
+    /// Halo 2's authored fog: the scenario's atmosphere block holds it,
+    /// every cluster names it and Halo 2's fog screen pass draws it over
+    /// the frame. The materials' own atmosphere is not drawn.
+    #[default]
+    Halo2,
+    /// Halo 3's atmosphere: each surface under its material's stored one
+    /// (`Halo3Shader::atmosphere`), in the vertex stage as retail draws it.
+    Halo3,
+}
+
+impl LevelFog {
+    /// The fog of a level whose scenario atmosphere block (`scnr +0x340`,
+    /// `crate::load::scenario_atmospheres`) has `count` elements: the
+    /// import writes one when the level's content authors `[fog]`, none
+    /// otherwise.
+    pub fn of_scenario(count: u32) -> Self {
+        if count > 0 { Self::Halo2 } else { Self::Halo3 }
+    }
+}
+
+/// The atmosphere a level surface of `shader` draws under on a level
+/// whose fog is `fog`: its material's own under Halo 3's, none under
+/// Halo 2's authored fog or for a material that draws none
+/// (`don_t_fog_me`, a setting that is off).
+pub fn surface_atmosphere(shader: &Halo3Shader, fog: LevelFog) -> tags::h3_shader::Atmosphere {
+    match (fog, shader.atmosphere) {
+        (LevelFog::Halo3, Some(a)) => a,
+        _ => tags::h3_shader::ATMOSPHERE_OFF,
+    }
 }
 
 /// Puts an object's change colours in the batch block's `change_colors`
@@ -433,10 +491,16 @@ pub(crate) fn batch_group(
 }
 
 /// The floats of the per-batch uniform block.
-pub const BATCH_FLOATS: usize = 128;
+pub const BATCH_FLOATS: usize = 160;
 
 /// Where the block's `change_colors` start: four colours, alpha 1.
 pub const CHANGE_COLOURS: usize = 112;
+
+/// Where the block's `decal` starts: 1, the fade's start and end, 0.
+pub const DECAL: usize = 128;
+
+/// Where the block's `atmosphere` starts: seven vectors ([`put_atmosphere`]).
+pub const ATMOSPHERE: usize = 132;
 
 /// The batch group's binding of the SH layers' array texture
 /// ([`sh_texture`]), after the four layers' maps and the blend map.
@@ -493,8 +557,8 @@ impl Layouts {
             count: None,
         };
         // Binding 2: the camera block ([`Camera::bytes`]); binding 3: the
-        // eye ([`eye_of`]), which an object part's vertex stage reads for its
-        // atmosphere (`h3_fog`).
+        // eye ([`eye_of`]), which the vertex stage reads for the atmosphere
+        // (`h3_scatter`).
         let frame = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("h3 frame"),
             entries: &[
@@ -518,7 +582,7 @@ impl Layouts {
 /// body.
 pub fn source(family: Family) -> String {
     let body = match family {
-        Family::Standard | Family::Terrain | Family::Halogram => super::STANDARD,
+        Family::Standard | Family::Terrain | Family::Halogram | Family::Decal => super::STANDARD,
     };
     format!("{}\n{}\n{}\n{}\n{body}", crate::h1::COMMON, crate::h1::VIEW, shaders::psh::LIGHTMAP_WGSL, crate::h3::lights::wgsl())
 }
@@ -709,9 +773,9 @@ impl WorldLights {
     fn new(device: &wgpu::Device, bundle: Option<&Bundle>) -> Self {
         let fallback = crate::h3::lights::Fallback::new(device);
         let bound = crate::h3::lights::Bound::now(device, &fallback);
-        let to_sun = bundle.and_then(crate::h3::lights::fit_sun);
+        let to_sun = bundle.and_then(crate::h3::lights::sky_sun);
         if bundle.is_some() && to_sun.is_none() {
-            logging::warn_once!(target: "native_render", "halo 3 level: its lightmap bundle names no sun, so the Dynamic lighting row casts none on it");
+            logging::warn_once!(target: "native_render", "halo 3 level: its lightmap bundle names no sky sun (import it again), so it has no live sun: no Dynamic sun, Sun Glare or sun on the clouds");
         }
         Self { list: crate::h3::lights::list_buffer(device, "h3 world lights"), fallback, bound, to_sun }
     }
@@ -746,8 +810,10 @@ impl H3World {
     /// Binds `looks` (by material) over `world`'s batches and transparent
     /// parts. `map_image` gives a map by its key ([`Halo3Shader::maps`])
     /// with the curve its fetch reads it through, from the BSP's texture
-    /// pack; `bundle` is the BSP's Halo 3 lightmap bundle. `None` when no
-    /// batch or transparent part names one of the looks.
+    /// pack; `bundle` is the BSP's Halo 3 lightmap bundle; `fog` the
+    /// level's ([`surface_atmosphere`]). `None` when no batch or
+    /// transparent part names one of the looks.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -756,6 +822,7 @@ impl H3World {
         map_image: &mut dyn FnMut(u64) -> Option<(Image, Curve)>,
         bundle: Option<&Bundle>,
         camera: Camera,
+        fog: LevelFog,
     ) -> Option<Self> {
         let mut drawn: Vec<u16> = world
             .batches
@@ -831,16 +898,21 @@ impl H3World {
             if reads_change_colours(s) {
                 logging::warn_once!(target: "native_render", "halo 3 structure materials that read change colours draw them white: a structure part has no object");
             }
-            let group = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut maps, map_image, |curves, bumps| batch_uniform(s, lit, curves, bumps));
+            let group = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut maps, map_image, |curves, bumps| {
+                let mut u = batch_uniform(s, lit, curves, bumps);
+                put_atmosphere(&mut u, &surface_atmosphere(s, fog));
+                u
+            });
             material_groups.insert(m, group);
         }
         let batch_materials = world.batches.iter().map(|b| looks.contains_key(&b.material).then_some(b.material)).collect();
         Some(Self { looks, layouts, frame, frame_groups, material_groups, batch_materials, pipelines: HashMap::new(), camera: camera_buffer, start: camera, driver: None, wraps, lights })
     }
 
-    /// The unit vector towards the sun the level's bundle was baked with
-    /// ([`crate::h3::lights::fit_sun`]): the sun the Dynamic lighting row
-    /// casts on the level. `None` for a bundle with no such sun.
+    /// The unit vector towards the sun the level's sky names
+    /// ([`crate::h3::lights::sky_sun`]): the sun the Dynamic lighting row
+    /// casts on the level, and the Sun Glare's and the clouds'. `None` for
+    /// a bundle that names no sky sun.
     pub fn to_sun(&self) -> Option<[f32; 3]> {
         self.lights.to_sun
     }

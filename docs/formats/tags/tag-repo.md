@@ -67,7 +67,7 @@ One file per tag. Little-endian. A 16-byte header, then sections, each a
 
 | Part | Contents |
 |---|---|
-| header | `"H2TG"`, `u16` version (1), `u16` kind (0 tree, 1 alias), `u32` group, `u32` flags (bit 0: the tree lives in a BSP region) |
+| header | `"H2TG"`, `u16` version (1), `u16` kind (0 tree, 1 alias), `u32` group, `u32` flags (bit 0: the tree lives in a BSP region; bits 8..16: the source format, [source-formats.md](source-formats.md)) |
 | strings | `u16` length + UTF-8 each. String 0 is the tag's own path |
 | alias only | `u32` owner group, `u32` owner path (string index), `u32` offset; end of file |
 | refs | `u32` group, `u32` path (string index) |

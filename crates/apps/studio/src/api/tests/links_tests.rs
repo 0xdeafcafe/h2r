@@ -23,6 +23,7 @@ fn tag(k: &TagKey, refs: &[(u32, &TagKey)]) -> LooseTag {
         key: k.clone(),
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![Node {
                 bytes: vec![0; 32],
                 count: 1,

@@ -344,21 +344,31 @@ group matg 0x284 align 16
     0x18 f32 ground_damp_fraction_scale
     0x1c unknown 0x8
   0x150 block materials 0xb4 align 8 -- V a material index is its position here; h1objects/src/base.rs:24
+    # A Halo 3 build appends Halo 3's materials after these (h1convert::materials::sheet,
+    # docs/tools/h3/geometry.md "Global materials"). Their sheet element is this element plus a
+    # 0x60-byte extension no build copies (the engine strides by 0xb4): +0xb4 i16 build index,
+    # +0xb6 i16 Halo 3 index, +0xb8 string alias, +0xbc u16 Halo 3 flags, +0xc0 u32 physics flags,
+    # +0xc4 f32[8] water drag, +0xe4 five tagrefs (sound melee small and large, water ripple small,
+    # medium, large), +0x10c u32 Halo 3 inheritance flags, +0x110 i16[2] first underwater proxy.
     0x0 string name -- V; h1objects/src/base.rs:25
-    0x4 string string_4
+    0x4 string parent_name -- h1convert::materials::sheet::PARENT_NAME
     0x8 unknown 0x8
-    0x10 string string_10
-    0x14 string string_14
-    0x18 unknown 0x18
-    0x30 tagref tagref_30
-    0x38 tagref tagref_38
-    0x40 tagref tagref_40
-    0x48 tagref tagref_48
-    0x50 tagref tagref_50
+    0x10 string general_armor -- h1convert::materials::sheet::GENERAL_ARMOR
+    0x14 string specific_armor -- h1convert::materials::sheet::SPECIFIC_ARMOR
+    0x18 unknown 0x4
+    0x1c f32 friction -- E 0x00182b90 reads it by index after a bound check on the count; sim-havok/src/halo/callback.rs
+    0x20 f32 restitution -- E 0x00182b90; sim-havok/src/halo/callback.rs
+    0x24 f32 density -- h1convert::materials::sheet::DENSITY
+    0x28 unknown 0x8
+    0x30 tagref breakable_surface
+    0x38 tagref sound_sweetener_small -- the sweeteners: h1convert::materials::sheet::SWEETENERS
+    0x40 tagref sound_sweetener_medium
+    0x48 tagref sound_sweetener_large
+    0x50 tagref sound_sweetener_rolling
     0x58 unknown 0x8
-    0x60 tagref tagref_60
+    0x60 tagref sound_sweetener_melee
     0x68 unknown 0x44
-    0xac tagref tagref_ac
+    0xac tagref material_effects
   0x158 block block_158 0x20 align 4
     0x0 unknown 0x20
   0x160 block block_160 0xc align 4

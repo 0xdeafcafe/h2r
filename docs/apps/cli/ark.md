@@ -1,7 +1,7 @@
 # h2 ark
 
 Status: Built. Detection, the full-screen picker and the installs; the Halo 3 install has no converter yet.
-Code: `crates/apps/cmd-ark/src/lib.rs` (`scan`, `Scan::fingerprint`), `run.rs` (flags, `Installer`), `ui.rs` (the screen); the installs in `crates/apps/cli/src/ark_cmd.rs`. Tests: `crates/apps/cmd-ark/src/tests.rs`, `ui_tests.rs`.
+Code: `crates/extensions/game-core/src/ark_stamp.rs` (the stamp), `crates/apps/cmd-ark/src/lib.rs` (`scan`, `Scan::fingerprint`), `run.rs` (flags, `Installer`), `ui.rs` (the screen); the installs in `crates/apps/cli/src/ark_cmd.rs`. Tests: `crates/apps/cmd-ark/src/tests.rs`, `ui_tests.rs`.
 Switch: `H2_DISC` names the default folder.
 
 `h2 ark` installs what is in the disc folder. `scan(dir)` lists every source in
@@ -63,6 +63,34 @@ Halo 2 disc runs the store extract first. Status comes from a dry run of each
 converter (`package_prepare::look`): converted and unchanged is `up to date`,
 converted and changed is `stale`, otherwise `new`. A pick with no converter
 (Halo 3, the h2x DLC) is reported as not installed yet.
+
+## Finishing
+
+After an install succeeds, ark runs the work that depends only on the disc
+imports, so a launch does not (`ark_cmd::finish`). Each step stores its
+result where the launch reads it, and the stamp `<data>/ark-stamp.toml`
+(`game_core::ark_stamp`) holds the inputs hash each step was built from.
+
+| Step | Stored result | Inputs hashed | Launch reads it in |
+|---|---|---|---|
+| store levels | `<data>/ark/store-keys.txt`, the tag store's key index (`boot::store_status::build_levels_index`) | the store's `extract.toml` | `store_status::level_serve` (no store scan) |
+| bot nav meshes | `<data>/bots/<map>.<bsp>.bots` for the disc's multiplayer maps (`cmd_drive::bots_nav::build_all`) | the store's `extract.toml`, `bots::cache::GENERATOR` | the bots' map load; the in-game worker (`bots_nav_auto`) builds only a requested map whose file is missing or stale |
+| game variant port | the variant store's `ported/` (`game_variants::port::port_for_ark`) | the save files' names, sizes and times, `PORT_VERSION` | `game_variants::install` opens the store |
+
+A step runs when its stamped hash differs from the current inputs and is
+stamped when it succeeds; one that stops is a line and stays pending. At
+launch nothing is computed: with a matching stamp the stored results load; with
+a mismatch they load as they are and `ark_stamp::ark_pending(data)` names the
+pending steps for the pre-boot ark line (`package_prepare::before_boot`). A
+missing result means the feature runs with nothing: no store levels served,
+no saves ported (each said once, at debug). The nav worker is the exception:
+it stays in the game for maps ark does not build (Studio package maps, mod
+maps, store levels, Map Pack maps; `H2_BOTS_NAV_AUTO=0` turns it off). The
+pre-boot `ark:` line (`package_prepare::ark_line`) names the pending steps.
+
+The map stage (`packages::prepare_maps`) and the new-maps offers
+(`new_maps::install_at_boot`) stay at launch: Studio edits and Live mods
+change their inputs, and they are keyed.
 
 ## How it works
 

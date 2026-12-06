@@ -1928,7 +1928,7 @@ fn load_objects(
     if refused != 0 {
         logging::warn!(target: "native_objects", "{name}: {loaded} definitions indexed, {refused} failed to preload");
     } else {
-        logging::info!(target: "native_objects", "{name}: {loaded} definitions indexed, {refused} failed to preload");
+        logging::debug!(target: "native_objects", "{name}: {loaded} definitions indexed, {refused} failed to preload");
     }
 }
 

@@ -447,7 +447,7 @@ fn load(
     if refused != 0 {
         logging::warn!(target: "native_lights", "{summary}");
     } else {
-        logging::info!(target: "native_lights", "{summary}");
+        logging::debug!(target: "native_lights", "{summary}");
     }
     static MODELS: mem_watch::Counter = mem_watch::Counter::new("native.light_model_entries");
     out.model_entries = Some(MODELS.track(out.models.models.len() as u64));

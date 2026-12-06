@@ -81,9 +81,17 @@ So the entry names as variants every key the base map holds as a variant, then t
 
 ### Fog and the structure
 
-Fog is authored: `content/halo3/levels/<stem>.toml` gives `base`, `[fog]` (`color`, `density`, `start`, `opaque`) and `[sky]` (`fallback_color`, object-lighting colour). It becomes atmosphere element 0 (`h1_assets::sky::atmosphere::element`, `<stem>_authored_fog`), named by every cluster at `+0x6f` (`h3convert::structure::ATMOSPHERE_ELEMENT`). BSP descriptors, cluster data and BSP points take one element per BSP as the Halo 1 campaign writes them, one centroid per cluster (middle of its bounds) and the BSP checksum. Cluster background sound and environment (cluster data `+0x08`, `+0x10`) and palettes (`+0x250`, `+0x258`) come from [sound.md](sound.md), "Clusters".
+Fog is authored or Halo 3's: `content/halo3/levels/<stem>.toml` gives `base`, may give `[fog]` (`color`, `density`, `start`, `opaque`), gives `[sky]` (`fallback_color`, object-lighting colour), and may give `[clouds]`: the level's volumetric cloud layer, the fields of a `sky-clouds` document ([clouds.md](../../rewrites/native-render/post/clouds.md), "The content item"). The level step writes that layer beside the level's entry (`h1store::CLOUDS_FILE`, `h3_store_level::clouds_document`) with its fallback sun set to the sun the sky names ([dynamic-lighting.md](dynamic-lighting.md#the-sun)); a level with no `[clouds]` has no layer (Guardian).
 
-Halo 3's `skya` is read for the sky's materials alone ([objects.md](objects.md), "The sky's atmosphere"). Guardian's and Valhalla's clusters name no atmosphere, so Halo 3 fogs none of their surfaces and the authored fog has nothing of it to seed.
+An authored `[fog]` becomes atmosphere element 0 (`h1_assets::sky::atmosphere::element`, `<stem>_authored_fog`), named by every cluster at `+0x6f` (`h3convert::structure::ATMOSPHERE_ELEMENT`), and Halo 2's fog screen pass draws it. Without `[fog]` the scenario has no atmosphere block and every cluster names none (`0xff`, `structure::NO_ATMOSPHERE`; `Converted::fogged`, which the import sets from the content before it converts the BSPs): the converted sky has no fog, so Halo 2 draws none, and the level's surfaces draw under their materials' Halo 3 atmosphere ([materials.md](materials.md), "The atmosphere").
+
+| Level | `[fog]` | Its surfaces under |
+|---|---|---|
+| Guardian, Valhalla (`riverworld`), The Pit (`cyberdyne`), Sandtrap (`shrine`) | authored | Halo 2's fog |
+| a level whose content drops `[fog]` | none | Halo 3's atmosphere (setting 0: Guardian's `forest_base`, Valhalla's `haze_level`) |
+ BSP descriptors, cluster data and BSP points take one element per BSP as the Halo 1 campaign writes them, one centroid per cluster (middle of its bounds) and the BSP checksum. Cluster background sound and environment (cluster data `+0x08`, `+0x10`) and palettes (`+0x250`, `+0x258`) come from [sound.md](sound.md), "Clusters".
+
+Halo 3's `skya` is read for each material's atmosphere ([objects.md](objects.md), "The sky's atmosphere"). Guardian's and Valhalla's clusters name no atmosphere, so retail draws every surface without its own setting under setting 0 (Guardian's `forest_base`, Valhalla's `haze_level`), as a level without `[fog]` does here. A change to `[fog]` takes `h2 import halo3 --force`: the import skips a map whose disc bytes and converter are unchanged.
 
 ## The import's level step
 

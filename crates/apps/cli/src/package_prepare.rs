@@ -176,6 +176,33 @@ pub fn before_boot(
             eprintln!("packages: look stopped; the game starts with what is there");
         }
     }
+    // `h2 ark`'s "Finishing" steps (docs/apps/cli/ark.md): named, never run.
+    if let Some(line) = ark_line(&boot::ark_stamp::ark_pending(data)) {
+        eprintln!("{line}");
+    }
+}
+
+/// The pre-boot `ark:` line for the finishing steps still pending (`None`:
+/// none are).
+pub fn ark_line(pending: &[&str]) -> Option<String> {
+    (!pending.is_empty()).then(|| {
+        format!(
+            "ark: {} not finished; run `h2 ark`; the game starts with what is there",
+            pending.join(", ")
+        )
+    })
+}
+
+#[cfg(test)]
+mod ark_line_tests {
+    use super::ark_line;
+
+    #[test]
+    fn pending_steps_join_one_line_and_none_is_silent() {
+        assert_eq!(ark_line(&[]), None);
+        let l = ark_line(&["store levels", "variant port"]).unwrap();
+        assert!(l.starts_with("ark: store levels, variant port not finished"));
+    }
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]

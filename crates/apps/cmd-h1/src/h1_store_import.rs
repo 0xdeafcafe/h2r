@@ -55,7 +55,7 @@ pub fn converter_version() -> String {
 }
 
 /// Raised when the level step's output changes for the same source.
-pub const LEVEL_CONVERTER: u32 = 17;
+pub const LEVEL_CONVERTER: u32 = 18;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";
@@ -1458,13 +1458,16 @@ pub fn status_text(store: &Store) -> String {
     let mut groups: BTreeMap<String, usize> = BTreeMap::new();
     let mut variants = 0;
     let keys: Vec<&TagKey> = store.keys().collect();
+    // Every key the store holds carries its game's format marker
+    // (`h1store::Store::put`): `bipd·h1`, `bipd·h3`.
+    let format = store.game().format();
     for k in &keys {
-        *groups.entry(k.group.to_string()).or_default() += 1;
+        *groups.entry(format.label(k.group)).or_default() += 1;
         variants += store.entries(k).iter().filter(|e| e.variant.is_some()).count();
     }
     out.push_str(&format!("keys: {}, variant files: {variants}\n", keys.len()));
     for (g, n) in &groups {
-        out.push_str(&format!("  {g:5} {n}\n"));
+        out.push_str(&format!("  {g:8} {n}\n"));
     }
     let lines = store.error_lines();
     let errors = lines.iter().filter(|l| l.2.is_some()).count();

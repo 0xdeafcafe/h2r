@@ -1241,7 +1241,7 @@ fn start_session(
                 "H2_LIVE_SERVER" => " (H2_LIVE_SERVER)",
                 _ => "",
             };
-            eprintln!("live: signing in to {url}{note}");
+            logging::debug!(target: "live", "signing in to {url}{note}");
             live.server = Some(url.clone());
             start_live(live, disc).map(Some).with_context(|| {
                 format!("signing in to {url}; without a Live flag h2 play plays offline")
@@ -1294,17 +1294,19 @@ fn start_live(
         .flatten();
     let site = live_server::http::Site { web, game_art };
     let session = crate::play_live::start(live, &db, &places, site, &crate::play_live::os_user())?;
+    // A waiting account is one line: who, where, and where the code is.
     let playing = match (&session.account, &session.waiting) {
-        (Some(a), _) => format!("playing as {} ({})", a.gamertag, a.xuid),
-        (None, Some(tag)) => format!(
-            "{tag} needs a code from Account on {}/dash; the game asks for it when you sign in to Xbox Live,",
-            session.server
-        ),
-        (None, None) => "no account yet,".to_string(),
+        (Some(a), _) => format!("playing as {} ({}) on {}", a.gamertag, a.xuid, session.server),
+        (None, Some(tag)) => {
+            format!(
+                "{tag} on {} needs a code from {}/dash (the game asks when you sign in)",
+                session.server_id, session.server
+            )
+        }
+        (None, None) => format!("no account yet, on {}", session.server),
     };
     eprintln!(
-        "live: {playing} on {}{}{}",
-        session.server,
+        "live: {playing}{}{}",
         session
             .store()
             .map_or(String::new(), |s| format!(" (embedded, {s} store)")),

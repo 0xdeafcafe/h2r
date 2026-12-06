@@ -1084,7 +1084,7 @@ pub fn install(
 fn wrap_continue(rt: &Runtime, rows: Arc<SigninRows>) -> anyhow::Result<bool> {
     let hle = Arc::clone(&rows.hle);
     let Some(inner) = rt.edit_dispatch(|d| d.override_handler(TASK_CONTINUE)) else {
-        crate::say_once(format!("signin prompt: no Live entry at {TASK_CONTINUE:#x}; not wrapped"));
+        logging::debug_once!(target: "signin_prompt", "no Live entry at {TASK_CONTINUE:#x}; not wrapped");
         return Ok(false);
     };
     rt.edit_dispatch(|d| {

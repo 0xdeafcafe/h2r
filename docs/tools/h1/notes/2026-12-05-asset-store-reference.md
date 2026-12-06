@@ -122,6 +122,7 @@ keep:
 | `player`, `starting` | the globals' player units, their first-person `arms` (a `mode`; optional), the multiplayer `elite` (optional: the `unit`, a `bipd` that may lie outside `prefix`, and its `arms`, a `mode` under it, both for representation element 3), their HUD `alarms` (a `hudg` sheet per mode; optional) and the multiplayer item list |
 | `globals` | optional: the `matg` sheet whose global sounds, grenade rows, falling damage and announcer lines a build takes ([global-sounds.md](../assets/global-sounds.md)) |
 | `scoreboard` | optional: the `nhdt` a build names as the multiplayer globals' scoreboard (universal `+0x540`, `sandbox_globals::set_scoreboard`); Halo 3's names its converted `ui\chud\scoreboard` ([h3/hud.md](../../h3/hud.md#the-scoreboard)) |
+| `materials` | optional: the `matg` sheet whose global materials a build appends to the globals' materials, ported (`sandbox_globals::append_materials`); Halo 3's names `halo3\globals\materials` ([h3/geometry.md](../../h3/geometry.md#global-materials)) |
 | `health`, `hud` | the health model and HUD of a build for this sandbox; no player setting decides either |
 | `keep` | what the swap leaves alone: `scripted`, the objects a script names. Placed casts are not kept: `characters` swaps them |
 

@@ -150,7 +150,7 @@ Both owners belong to the `halo3` sandbox alone, so no HUD swap pairs them. `hud
 
 ## The importer step
 
-`h2 import halo3` runs `h3_store_hud::hud` after the bitmaps. For each `chdt` with a shield collection (the player's), a `weapon_stats` collection, or the path `ui\chud\scoreboard` it plans, writes `<halo3 path>_h3_hud` as an `nhdt`, and puts one ramp per meter sprite as `<halo3 bitmap path>_ramp<sequence>`. A meter whose sequence gives no sprite size gets no ramp and is left out by name; the rest of its HUD is written. Errors are named, as for every step.
+`h2 import halo3` runs `h3_store_hud::hud` after the bitmaps. For each `chdt` with a shield collection (the player's), a `weapon_stats` or `crosshair` collection (a weapon's, a turret's), or the path `ui\chud\scoreboard` it plans, writes `<halo3 path>_h3_hud` as an `nhdt`, and puts one ramp per meter sprite as `<halo3 bitmap path>_ramp<sequence>`. A meter whose sequence gives no sprite size gets no ramp and is left out by name; the rest of its HUD is written. Errors are named, as for every step.
 
 The report prints the counts and each widget left out. `HudStep::pairs` lists each HUD's owners in the map (the `bipd` ending in the player's name, the `weap` named as the HUD) for the report.
 

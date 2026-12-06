@@ -77,7 +77,8 @@ fn status_names_sources_levels_keys_and_errors() {
     assert!(text.contains("levels listed: 1"), "{text}");
     assert!(text.contains("bloodgulch (Multiplayer, disc, sandbox halo1"), "{text}");
     assert!(text.contains("keys: 2, variant files: 0"), "{text}");
-    assert!(text.contains("sky "), "{text}");
+    assert!(text.contains("sky \u{b7}h1"), "the group with the store's format: {text}");
+    assert!(text.contains("scnr\u{b7}h1"), "{text}");
     assert!(text.contains("errors: 1; levels not listed: 1"), "{text}");
 }
 

@@ -268,12 +268,14 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     assert_eq!(r.skies, 1, "{:?}", l.unmapped);
     assert!(r.scenery > 0 && l.objects_converted > 0, "{:?}", l.unmapped);
     // The Spartan's models and graphs (docs/tools/h3/animation.md, "The
-    // Spartan") are put with the level.
-    assert!(
-        !l.unmapped.iter().any(|(_, w)| w.contains("the Spartan's biped, models and graphs not converted")),
-        "{:?}",
-        l.unmapped
-    );
+    // Spartan", "The Elite") are put with the level.
+    for who in ["the Spartan", "the Elite"] {
+        assert!(
+            !l.unmapped.iter().any(|(_, w)| w.contains(&format!("{who}'s biped, models and graphs not converted"))),
+            "{who}: {:?}",
+            l.unmapped
+        );
+    }
     // Guardian's crates: the battery and the power core have a collision
     // model and are placed as static crates on a physics model built from
     // it; the man cannons, the lift, the holy light and the holograms have

@@ -513,14 +513,21 @@ pub fn first_frame_line(mem: &dyn GuestMemory, which: &str) -> String {
     };
     format!(
         "loading: first frame ({which}): intro_pending={pending:?} wrapper_init={active:?} \
-         movie_handle={handle:#x?} movie_flags={flags:#x?} movie_live={live}: {verdict}"
+         movie_handle={} movie_flags={} movie_live={live}: {verdict}",
+        hex(handle),
+        hex(flags),
     )
+}
+
+/// `Some(0x..)` or `None`, on one line (`{:#x?}` would spread it over several).
+fn hex(v: Option<u32>) -> String {
+    v.map_or_else(|| "None".to_owned(), |v| format!("{v:#x}"))
 }
 
 /// Say [`first_frame_line`] once, at the first loading frame of either view.
 pub fn say_first_frame(mem: &dyn GuestMemory, which: &str) {
     if !FIRST_SAID.swap(true, Ordering::Relaxed) {
-        eprintln!("{}", first_frame_line(mem, which));
+        logging::debug!(target: "loading", "{}", first_frame_line(mem, which));
     }
 }
 
@@ -541,7 +548,7 @@ static DRAW_SAID: AtomicBool = AtomicBool::new(false);
 
 fn once(said: &AtomicBool, line: &str) {
     if !said.swap(true, Ordering::Relaxed) {
-        eprintln!("{line}");
+        logging::debug!(target: "loading", "{line}");
     }
 }
 

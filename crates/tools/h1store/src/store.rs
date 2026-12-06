@@ -22,7 +22,7 @@ use map::FourCC;
 use sha2::{Digest, Sha256};
 use tags::repo::format::decode;
 use tags::repo::store::Stored;
-use tags::repo::{LooseTag, RawRes, TagKey, TagRepo, TagSource, closure};
+use tags::repo::{Body, LooseTag, RawRes, TagFormat, TagKey, TagRepo, TagSource, closure};
 
 use crate::inputs::InputsHash;
 use crate::key::Game;
@@ -786,7 +786,8 @@ impl Store {
         if promote {
             self.demote_main(&tag.key)?;
         }
-        let (outcome, variant) = match self.repo.put(tag)? {
+        let tag = self.marked(tag)?;
+        let (outcome, variant) = match self.repo.put(&tag)? {
             Stored::New => (Outcome::New, None),
             Stored::Same => (Outcome::Reused { variant: None }, None),
             Stored::Variant(v) => (Outcome::Variant(v.clone()), Some(v)),
@@ -806,6 +807,47 @@ impl Store {
         }
         self.clear_errors(&tag.key);
         Ok(outcome)
+    }
+
+    /// `tag` with this store's format marker ([`Game::format`]): a tag a
+    /// converter wrote as Halo 2's (the marker's default) takes the game's;
+    /// one already marked as the game's is stored as it is. A tag marked as
+    /// another game's is [`Error::Format`]: a Halo 1 store holds no Halo 3
+    /// tag. An alias has no marker of its own.
+    pub(crate) fn marked<'t>(&self, tag: &'t LooseTag) -> Result<std::borrow::Cow<'t, LooseTag>> {
+        let want = self.game.format();
+        // A tag in the engine extension's format has the whole root: a
+        // reader that goes by the marker reads the area (`defs::encode_as`).
+        if want == tags::defs::EXTENSION_FORMAT
+            && let Body::Tree(t) = &tag.body
+            && let Some(def) = tags::defs::Defs::builtin().group(tag.key.group)
+            && def.retail.is_some()
+            && t.nodes.first().is_some_and(|root| root.size < def.size)
+        {
+            return Err(Error::Unsupported {
+                key: tag.key.clone(),
+                what: format!(
+                    "a {:#x}-byte root in {want}'s format (its engine extension needs {:#x}; write it with defs::encode_as)",
+                    t.nodes[0].size, def.size
+                ),
+            });
+        }
+        match &tag.body {
+            Body::Tree(t) if t.format == want => Ok(std::borrow::Cow::Borrowed(tag)),
+            Body::Tree(t) if t.format == TagFormat::Halo2 => {
+                let mut out = tag.clone();
+                if let Body::Tree(t) = &mut out.body {
+                    t.format = want;
+                }
+                Ok(std::borrow::Cow::Owned(out))
+            }
+            Body::Tree(t) => Err(Error::Format {
+                key: tag.key.clone(),
+                format: t.format,
+                game: self.game,
+            }),
+            Body::Alias { .. } => Ok(std::borrow::Cow::Borrowed(tag)),
+        }
     }
 
     /// Moves a community map's main file of `key` aside as a variant, so an

@@ -243,7 +243,14 @@ fn every_halo_3_vehicle_has_one_template_and_the_table_is_case_blind() {
         assert!(VEHICLES[i + 1..].iter().all(|(b, _)| !a.eq_ignore_ascii_case(b)), "{a} twice");
     }
     assert_eq!(template_of("OBJECTS\\vehicles\\mongoose\\mongoose"), Some("objects\\vehicles\\warthog\\warthog"));
-    assert_eq!(template_of("objects\\vehicles\\hornet\\hornet"), None);
+    assert_eq!(template_of("objects\\vehicles\\hornet\\hornet"), Some("objects\\vehicles\\pelican\\pelican"));
+    assert_eq!(
+        template_of("objects\\vehicles\\brute_chopper\\brute_chopper"),
+        Some("objects\\vehicles\\warthog\\warthog")
+    );
+    for b in ["vtol_type", "chopper_type"] {
+        assert!(!UNSUPPORTED_TYPES.contains(&b), "{b}");
+    }
     for (_, t) in TYPE_BLOCKS {
         assert!(DRIVE_FIELDS.iter().any(|(b, _)| TYPE_BLOCKS.iter().any(|(x, y)| x == b && y == t)));
     }
@@ -334,6 +341,193 @@ fn a_written_variant_maps_each_region_to_its_entry() {
     assert!(hlmt_variants(&m, &[bad]).is_err());
 }
 
+// ---- the Hornet and the Chopper ---------------------------------------------------
+
+/// Riverworld's Hornet `vtol_type` (docs/tools/h3/notes/2026-12-06-hornet-chopper-research.md).
+fn hornet_drive() -> Fields {
+    let floats = |a: f32, b: f32| H3Val::Num(Num::Floats(vec![a, b]));
+    let vtol = DRIVE_FIELDS.iter().find(|(b, _)| *b == "vtol_type").unwrap().1;
+    let mut f = fields(vtol, &[
+        ("maximum_left_turn", num(0.0524)),
+        ("maximum_right_turn_negative", num(-0.0524)),
+        ("turn_rate", num(1.0472)),
+        ("maximum_left_acceleration", num(6.0)),
+        ("maximum_forward_acceleration", num(9.0)),
+        ("constant_deceleration", num(1.0)),
+    ]);
+    f.extend(fields(VTOL_EXTENSION, &[
+        ("left_lift_marker", txt("thrust_l")),
+        ("right_lift_marker", txt("thrust_r")),
+        ("thrust_marker", txt("thrust")),
+        ("full_lift_angle_up", num(0.1745)),
+        ("lift_dead_angle_up", num(0.1396)),
+        ("full_lift_angle_down", num(-0.6109)),
+        ("lift_dead_angle_down", num(-0.5585)),
+        ("rise_target_lag", floats(0.15, 1.0)),
+        ("up_acceleration", floats(0.5, 19.0)),
+        ("maximum_turn_acceleration", num(6.0)),
+        ("turn_acceleration_gain", num(10.0)),
+        ("rotor_damping", num(2.25)),
+        ("lift_arm_pivot_length", num(0.2)),
+        ("drag_coeficient", num(0.075)),
+        ("constant_deceleration", num(1.0)),
+        ("magic_angular_acceleration_exponent", num(1.15)),
+        ("magic_angular_acceleration_scale", num(15.0)),
+        ("magic_angular_acceleration_k", num(1.25)),
+        ("lift_angles_acceleration", num(6.2832)),
+        ("render_lift_angles_acceleration", num(6.2832)),
+        ("propeller_rotation_speed", floats(5.0, 27.0)),
+    ]));
+    f
+}
+
+/// A Halo 2 dropship template (the Pelican's type 3).
+fn dropship() -> LooseTag {
+    let d = vehi_def();
+    let mut r = defs::default_record(d);
+    r.set("vehicle_type", Val::Enum(3)).unwrap();
+    defs::encode(d, k(b"vehi", "objects\\vehicles\\pelican\\pelican"), &r, Region::Metadata).unwrap()
+}
+
+/// The Hornet's thrust meets its drag at the thrust itself: below
+/// 1 / drag (13.3) the drag is the constant 1 times the speed, so forward
+/// thrust 9 settles at 9 and left thrust 6 at 6. Above it the quadratic
+/// term rules: thrust 20 settles where v^3 drag^2 = 20.
+#[test]
+fn the_hornet_s_speeds_are_its_thrust_s_terminal_speeds() {
+    assert!((vtol_drag(9.0, 0.075, 1.0) - 9.0).abs() < 1e-4);
+    assert!((terminal_speed(9.0, 0.075, 1.0).unwrap() - 9.0).abs() < 1e-3);
+    assert!((terminal_speed(6.0, 0.075, 1.0).unwrap() - 6.0).abs() < 1e-3);
+    let fast = terminal_speed(20.0, 0.075, 1.0).unwrap();
+    assert!((fast * fast * fast * 0.075 * 0.075 - 20.0).abs() < 1e-2, "{fast}");
+    assert_eq!(terminal_speed(0.0, 0.075, 1.0), Some(0.0));
+    assert_eq!(terminal_speed(9.0, 0.0, 0.0), None, "no drag: no terminal speed");
+    let [f, r, l, rr] = vtol_speeds(&hornet_drive()).unwrap();
+    for (got, want) in [(f, 9.0), (r, 9.0), (l, 6.0), (rr, 6.0)] {
+        assert!((got - want).abs() < 1e-3, "{got} {want}");
+    }
+}
+
+/// The Hornet over a type 3 template: turns in degrees, thrust maxima as
+/// type 3's rates, the derived speeds, and the rest in the engine
+/// extension with the vtol bit; the tag writes the extension's signature.
+#[test]
+fn the_hornet_maps_its_vtol_fields_onto_type_3_and_the_extension() {
+    let mut src = source();
+    src.type_block = "vtol_type".into();
+    src.vehicle_type = 3;
+    src.drive = hornet_drive();
+    src.gears = Vec::new();
+    src.friction = Vec::new();
+    let (tag, losses) = vehicle_tag(&dropship(), &src, &names(&["default_material"])).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    assert!((float(&r, "turn_rate") - 60.0).abs() < 1e-2, "1.0472 rad");
+    assert!((float(&r, "maximum_left_turn") - 3.0).abs() < 1e-2);
+    assert!((float(&r, "maximum_right_turn") + 3.0).abs() < 1e-2);
+    assert_eq!(float(&r, "speed_acceleration"), 9.0);
+    assert_eq!(float(&r, "slide_acceleration"), 6.0);
+    assert_eq!(float(&r, "speed_deceleration"), 1.0);
+    for (path, want) in [
+        ("maximum_forward_speed", 9.0),
+        ("maximum_reverse_speed", 9.0),
+        ("maximum_left_slide", 6.0),
+        ("maximum_right_slide", 6.0),
+    ] {
+        assert!((float(&r, path) - want).abs() < 1e-3, "{path}");
+    }
+    assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(BEHAVIOUR_VTOL)));
+    assert_eq!(float(&r, "vtol_rotor_damping"), 2.25);
+    assert_eq!(float(&r, "vtol_drag_coefficient"), 0.075);
+    assert_eq!(float(&r, "vtol_magic_angular_acceleration_k"), 1.25);
+    assert_eq!(float(&r, "vtol_full_lift_angle_down"), -0.6109, "angles stay radians");
+    assert_eq!(r.at("vtol_up_acceleration"), Some(&Val::floats(&[0.5, 19.0])));
+    assert_eq!(r.at("vtol_rise_target_lag"), Some(&Val::floats(&[0.15, 1.0])));
+    assert!(matches!(r.at("vtol_left_lift_marker"), Some(Val::String(Str::Text(m))) if m == "thrust_l"));
+    assert_eq!(float(&r, "chopper_gyroscopic_damping"), 0.0, "no chopper fields");
+    let tree = tag.tree().unwrap();
+    let root = &tree.nodes[0];
+    assert_eq!(root.bytes.len(), 0x3a0, "the root carries the extension");
+    assert_eq!(&root.bytes[0x300..0x304], &defs::EXTENSION_SIGNATURE.to_le_bytes());
+    assert_eq!(tree.format, tags::repo::TagFormat::Halo3, "a converted vehicle says it is Halo 3's");
+    assert_eq!(tag.group_label(), "vehi\u{b7}h3");
+    assert!(vehi_def().extension_present(tree.format, &root.bytes));
+    assert!(losses.iter().any(|l| l.contains("speeds derived")), "{losses:?}");
+}
+
+/// The Chopper over the jeep: the jeep's drive and gears, Halo 3's boost
+/// cycle in Halo 2's boost words, and magic turning, bank, wheel
+/// acceleration, gyroscope and boost push in the extension.
+#[test]
+fn the_chopper_is_a_jeep_with_its_boost_and_the_extension() {
+    let mut src = source();
+    src.type_block = "chopper_type".into();
+    let chopper = DRIVE_FIELDS.iter().find(|(b, _)| *b == "chopper_type").unwrap().1;
+    let mut drive = fields(chopper, &[
+        ("maximum_left_turn", num(1.2217)),
+        ("turn_rate", num(6.2832)),
+        ("engine_moment", num(2500.0)),
+        ("engine_maximum_angular_velocity", num(6.5)),
+        ("wheel_circumferance", num(6.0)),
+    ]);
+    drive.extend(fields(CHOPPER_EXTENSION, &[
+        ("rotation_marker", txt("antigrav_rotation")),
+        ("magic_turning_scale", num(0.7)),
+        ("magic_turning_acceleration", num(12.0)),
+        ("magic_turning_maximum_velocity", num(3.0)),
+        ("magic_turning_exponent", num(1.6)),
+        ("bank_to_slide_ratio", num(6.0)),
+        ("bank_slide_exponent", num(1.2)),
+        ("bank_to_turn_ratio", num(3.1416)),
+        ("bank_turn_exponent", num(1.1)),
+        ("bank_fraction", num(0.65)),
+        ("bank_rate", num(12.0)),
+        ("wheel_acceleration", num(7.0)),
+        ("gyroscopic_damping", num(3.0)),
+    ]));
+    src.drive = drive;
+    src.gears = vec![fields(GEAR_FIELDS, &[("gear_ratio", num(-0.4))]), fields(GEAR_FIELDS, &[("gear_ratio", num(1.0))])];
+    src.root.extend(fields(BOOST_FIELDS, &[
+        ("boost_peak_power", num(6.0)),
+        ("boost_rise_power", num(0.05)),
+        ("boost_peak_time", num(0.6)),
+        ("boost_fall_power", num(0.1)),
+        ("boost_dead_time", num(3.0)),
+    ]));
+    let halo2 = names(&["default_material", "tough_inorganic_rubber_hum_tire"]);
+    let (tag, _) = vehicle_tag(&template(), &src, &halo2).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    assert_eq!(r.at("vehicle_type"), Some(&Val::Enum(1)));
+    assert!((float(&r, "turn_rate") - 360.0).abs() < 1e-2);
+    assert_eq!(float(&r, "engine_moment"), 2500.0);
+    assert_eq!(float(&r, "wheel_circumference"), 6.0);
+    assert_eq!(float(&r, "gears[0].speed_ratio"), -0.4);
+    assert_eq!(float(&r, "gears[1].speed_ratio"), 1.0);
+    assert_eq!(float(&r, "boost_peak"), 6.0);
+    assert_eq!(float(&r, "boost_peak_duration"), 0.6);
+    assert_eq!(float(&r, "boost_recovery_time"), 3.0);
+    assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(BEHAVIOUR_CHOPPER)));
+    assert_eq!(float(&r, "chopper_boost_push"), 6.0);
+    assert_eq!(float(&r, "chopper_magic_turning_exponent"), 1.6);
+    assert_eq!(float(&r, "chopper_bank_rate"), 12.0);
+    assert_eq!(float(&r, "chopper_wheel_acceleration"), 7.0);
+    assert_eq!(float(&r, "chopper_gyroscopic_damping"), 3.0);
+    assert!(matches!(r.at("chopper_rotation_marker"), Some(Val::String(Str::Text(m))) if m == "antigrav_rotation"));
+    assert_eq!(float(&r, "vtol_rotor_damping"), 0.0, "no vtol fields");
+}
+
+/// A Halo 3 vehicle of another type uses none of the extension, but as a
+/// Halo 3 tag it has the whole root, the extension at its defaults: a
+/// reader that goes by the format marker never reads past a retail root.
+#[test]
+fn a_vehicle_of_another_type_has_the_extension_at_its_defaults() {
+    let (tag, _) = vehicle_tag(&template(), &source(), &names(&["default_material"])).unwrap();
+    let tree = tag.tree().unwrap();
+    assert_eq!(tree.format, tags::repo::TagFormat::Halo3);
+    assert_eq!(tree.nodes[0].bytes.len(), 0x3a0);
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(0)));
+}
+
 // ---- the disc -------------------------------------------------------------------
 
 /// A Halo 2 template of each vehicle type, made from the definition (the
@@ -350,6 +544,8 @@ fn synthetic(key: &TagKey) -> std::result::Result<LooseTag, String> {
         5
     } else if path.contains("scorpion") {
         0
+    } else if path.contains("hornet") {
+        3
     } else {
         1
     };
@@ -413,6 +609,95 @@ fn disc_riverworld_vehicles_convert_over_their_halo_2_kinds() {
             let h = defs::from_built(Defs::builtin().group(FourCC(*b"hlmt")).unwrap(), &hlmt.root).unwrap();
             let Some(Val::Block(variants)) = h.at("variants") else { panic!("variants") };
             assert!(variants.len() >= 4, "{}", variants.len());
+        }
+    }
+}
+
+/// The vehicles the sandbox gains rows for convert over their Halo 2
+/// kinds: Sandtrap's (`shrine`) Elephant over the Scorpion and its Prowler
+/// over the Ghost, Guardian's plasma cannon and Shade over the Covenant
+/// turret. Each lays out for the store, and each vehicle's weapons are
+/// Halo 3's own (no unit weapon left to the template).
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO) and the Halo 2 disc ($H2_DISC)"]
+fn disc_elephant_prowler_and_plasma_cannon_convert() {
+    let Some(path) = iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let halo2 = disc_halo2_globals();
+    for (map, leaves) in [
+        ("shrine", &["objects\\levels\\multi\\shrine\\behemoth\\behemoth", "objects\\vehicles\\mauler\\mauler"][..]),
+        ("guardian", &["objects\\weapons\\turret\\plasma_cannon\\plasma_cannon", "objects\\vehicles\\shade\\shade"][..]),
+    ] {
+        let mut set =
+            h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap();
+        for leaf in leaves {
+            let id = set.main.find_tag(leaf, group()).unwrap_or_else(|| panic!("{map} has no {leaf}"));
+            let c = convert_vehicle(&mut set, id, "halo3\\", &halo2, &mut synthetic)
+                .unwrap_or_else(|e| panic!("{map} {leaf}: {e}"));
+            assert_eq!(c.vehicles[0].key, c.object.key, "{leaf}: the vehicle first");
+            for t in &c.object.tags {
+                t.to_store().unwrap_or_else(|e| panic!("{leaf}: {} does not lay out: {e}", t.key));
+            }
+            assert!(c.object.tags.iter().any(|t| t.key.group == FourCC(*b"weap")), "{leaf}: no Halo 3 weapon written");
+            let unconverted: Vec<_> = c.object.losses.iter().filter(|(_, l)| l.contains("not converted: ")).collect();
+            assert!(unconverted.iter().all(|(_, l)| !l.starts_with("unit weapon")), "{leaf}: {unconverted:?}");
+            eprintln!("{map} {leaf}: {} vehi, {} tags, {} losses", c.vehicles.len(), c.object.tags.len(), c.object.losses.len());
+        }
+    }
+}
+
+/// Riverworld's Hornet and Chopper convert: the Hornet over a type 3
+/// template with Halo 3's speeds derived (9 forward, 6 slide), the Chopper
+/// over the jeep with its two gears and hover points; both carry the
+/// engine extension's signature and their behaviour bit.
+///
+/// ```sh
+/// H3_ISO=disc/halo3.iso H2_DISC=disc/halo2.iso cargo xtask test -p h3convert --disc
+/// ```
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO) and the Halo 2 disc ($H2_DISC)"]
+fn disc_riverworld_hornet_and_chopper_convert_with_the_extension() {
+    let Some(path) = iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let halo2 = disc_halo2_globals();
+    let mut set =
+        h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "riverworld").unwrap();
+    for (leaf, ty, bit) in [
+        ("objects\\vehicles\\hornet\\hornet", 3, BEHAVIOUR_VTOL),
+        ("objects\\vehicles\\brute_chopper\\brute_chopper", 1, BEHAVIOUR_CHOPPER),
+    ] {
+        let id = set.main.find_tag(leaf, group()).unwrap_or_else(|| panic!("riverworld has no {leaf}"));
+        let c = convert_vehicle(&mut set, id, "halo3\\", &halo2, &mut synthetic)
+            .unwrap_or_else(|e| panic!("{leaf}: {e}"));
+        for t in &c.object.tags {
+            t.to_store().unwrap_or_else(|e| panic!("{leaf}: {} does not lay out: {e}", t.key));
+        }
+        let tree = c.vehicles[0].tree().unwrap();
+        let root = &tree.nodes[0];
+        assert_eq!(&root.bytes[0x300..0x304], &defs::EXTENSION_SIGNATURE.to_le_bytes(), "{leaf}");
+        assert_eq!(tree.format, tags::repo::TagFormat::Halo3, "{leaf}");
+        let r = defs::decode(vehi_def(), &c.vehicles[0]).unwrap();
+        assert_eq!(r.at("vehicle_type"), Some(&Val::Enum(ty)), "{leaf}");
+        assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(bit)), "{leaf}");
+        if ty == 3 {
+            assert!((float(&r, "maximum_forward_speed") - 9.0).abs() < 1e-2);
+            assert!((float(&r, "maximum_left_slide") - 6.0).abs() < 1e-2);
+            assert_eq!(float(&r, "vtol_rotor_damping"), 2.25);
+        } else {
+            let Some(Val::Block(gears)) = r.at("gears") else { panic!("gears") };
+            assert_eq!(gears.len(), 2);
+            let Some(Val::Block(hover)) = r.at("anti_gravity_points") else { panic!("hover") };
+            assert!(!hover.is_empty(), "the Chopper's rear hovers");
+            assert_eq!(float(&r, "chopper_gyroscopic_damping"), 3.0);
+            assert_eq!(float(&r, "boost_peak"), 6.0);
+        }
+        eprintln!("{leaf}: {} vehi, {} tags, {} losses", c.vehicles.len(), c.object.tags.len(), c.object.losses.len());
+        for (k, l) in &c.object.losses {
+            eprintln!("  {k}: {l}");
         }
     }
 }

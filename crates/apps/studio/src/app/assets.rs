@@ -546,6 +546,25 @@ fn item_row(package: &str, n: usize, item: &Item, kind: Option<&'static str>) ->
     })
 }
 
+/// Each tag row's source format, read from its file's header
+/// (`TagRepo::format_of`; docs/formats/tags/source-formats.md):
+/// `format` (`halo2`, `halo1`, `halo3`) and `label`, the group as a listing
+/// shows it (`bipd·h3`). A row a package adds, with no file in the tree,
+/// is Halo 2's. Only the rows returned are read.
+fn mark_formats(tags_root: &Path, rows: &mut [Value]) {
+    let Ok(repo) = TagRepo::open(tags_root) else { return };
+    for row in rows {
+        let (Some(group), Some(path)) = (row["group"].as_str(), row["path"].as_str()) else {
+            continue;
+        };
+        let Some(group) = parse_fourcc(group) else { continue };
+        let key = TagKey::new(group, path);
+        let format = repo.format_of(&key).ok().flatten().unwrap_or_default();
+        row["format"] = json!(format.word());
+        row["label"] = json!(format.label(group));
+    }
+}
+
 /// `asset.list`.
 pub fn list(tags_root: &Path, set: &GameSet, q: &Query) -> Result<Value, String> {
     let words: Vec<String> = q
@@ -672,6 +691,9 @@ pub fn list(tags_root: &Path, set: &GameSet, q: &Query) -> Result<Value, String>
     }
     let total = rows.len();
     rows.truncate(q.limit);
+    if q.root == Root::Tags {
+        mark_formats(tags_root, &mut rows);
+    }
     Ok(json!({
         "root": match q.root { Root::Tags => "tags", Root::Packages => "packages", Root::Live => "live" },
         "rows": rows,

@@ -5,7 +5,7 @@
 //!
 //! | Part | Contents |
 //! |---|---|
-//! | header | `"H2TG"`, `u16` version, `u16` kind (0 tree, 1 alias), `u32` group, `u32` flags (bit 0: BSP region) |
+//! | header | `"H2TG"`, `u16` version, `u16` kind (0 tree, 1 alias), `u32` group, `u32` flags (bit 0: BSP region; bits 8..16: source format, [`TagFormat::code`]) |
 //! | strings | `u16` length + UTF-8 each; string 0 is the tag's own path |
 //! | alias only | `u32` owner group, `u32` owner path (string index), `u32` offset; end of file |
 //! | refs | `u32` group, `u32` path (string index) |
@@ -21,7 +21,12 @@
 //! fixup names, so the bytes alone are position independent too: a block's
 //! address word is its child's offset from the start of data, a datum word
 //! the ref index, a string ID the string index, a raw pointer the raw index.
-use super::{Body, Error, LooseTag, Node, Origin, RawRes, Region, Result, TagKey, Tree, Value};
+//!
+//! The source format says which game's format the tag is in (0 Halo 2,
+//! 1 Halo 1, 2 Halo 3): a converted tag keeps its Halo 2 group. An alias
+//! writes 0; a code no format has, or a flag bit no field names, is an
+//! error. [`peek`] reads the group and format from the header alone.
+use super::{Body, Error, LooseTag, Node, Origin, RawRes, Region, Result, TagFormat, TagKey, Tree, Value};
 use map::FourCC;
 use std::collections::HashMap;
 
@@ -32,6 +37,50 @@ pub const VERSION: u16 = 1;
 
 const KIND_TREE: u16 = 0;
 const KIND_ALIAS: u16 = 1;
+
+/// Header flag: a BSP region's tree.
+const FLAG_BSP: u32 = 1;
+/// Header flags: the source format's code ([`TagFormat::code`]).
+const FORMAT_SHIFT: u32 = 8;
+const FORMAT_MASK: u32 = 0xff << FORMAT_SHIFT;
+/// The size of the header.
+pub const HEADER_LEN: usize = 16;
+
+/// The header's flags word for a tree of `region` in `format`.
+fn flags_of(region: Region, format: TagFormat) -> u32 {
+    u32::from(region == Region::Bsp) | u32::from(format.code()) << FORMAT_SHIFT
+}
+
+/// The region and format a flags word holds.
+fn read_flags(flags: u32) -> Result<(Region, TagFormat)> {
+    if flags & !(FLAG_BSP | FORMAT_MASK) != 0 {
+        return Err(Error::Format(format!("unknown header flags {flags:#x}")));
+    }
+    let code = ((flags & FORMAT_MASK) >> FORMAT_SHIFT) as u8;
+    let format = TagFormat::from_code(code)
+        .ok_or_else(|| Error::Format(format!("source format {code}, this build reads 0 to 2")))?;
+    let region = if flags & FLAG_BSP != 0 { Region::Bsp } else { Region::Metadata };
+    Ok((region, format))
+}
+
+/// What a tag file's header says: its group and source format, read
+/// without the rest of the file (a listing's `bipd·h3`). An alias is
+/// [`TagFormat::Halo2`].
+pub fn peek(bytes: &[u8]) -> Result<(FourCC, TagFormat)> {
+    let h = bytes.get(..HEADER_LEN).ok_or_else(|| bad("truncated"))?;
+    if &h[..4] != MAGIC {
+        return Err(bad("not a tag file"));
+    }
+    let version = u16::from_le_bytes([h[4], h[5]]);
+    if version != VERSION {
+        return Err(Error::Format(format!(
+            "version {version}, this build reads {VERSION}"
+        )));
+    }
+    let word = |at: usize| u32::from_le_bytes(h[at..at + 4].try_into().expect("4"));
+    let (_, format) = read_flags(word(12))?;
+    Ok((FourCC::from_u32(word(8)), format))
+}
 
 struct Strings {
     list: Vec<String>,
@@ -120,7 +169,7 @@ pub fn encode(tag: &LooseTag) -> Vec<u8> {
             let losses: Vec<u32> = t.losses.iter().map(|l| strings.id(l)).collect();
             out.extend_from_slice(&KIND_TREE.to_le_bytes());
             put(&mut out, tag.key.group.as_u32());
-            put(&mut out, u32::from(t.region == Region::Bsp));
+            put(&mut out, flags_of(t.region, t.format));
             write_strings(&mut out, &strings.list);
             put(&mut out, refs.len() as u32);
             for (g, p) in &refs {
@@ -252,7 +301,7 @@ pub fn decode(bytes: &[u8]) -> Result<LooseTag> {
     }
     let kind = r.u16()?;
     let group = FourCC::from_u32(r.u32()?);
-    let flags = r.u32()?;
+    let (region, format) = read_flags(r.u32()?)?;
     let n = r.count(2)?;
     let mut strings = Vec::with_capacity(n);
     for _ in 0..n {
@@ -404,14 +453,11 @@ pub fn decode(bytes: &[u8]) -> Result<LooseTag> {
     Ok(LooseTag {
         key,
         body: Body::Tree(Tree {
-            region: if flags & 1 != 0 {
-                Region::Bsp
-            } else {
-                Region::Metadata
-            },
+            region,
             nodes,
             raws,
             losses,
+            format,
         }),
     })
 }
