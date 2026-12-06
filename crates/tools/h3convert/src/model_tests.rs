@@ -233,9 +233,11 @@ fn disc_the_assault_rifle_s_materials_are_its_stored_halo_3_shaders() {
 /// Guardian's and Valhalla's skies (docs/tools/h3/objects.md, "The sky"):
 /// every mesh with a colour stream carries one colour per vertex into the
 /// converted sections (stream type `0x2e`, alpha 255), every material is
-/// a stored Halo 3 shader, and only Valhalla's draw under an atmosphere:
-/// its skydome under setting 1 (`haze_skydome`), whose sun over the betas
-/// is about (1764, 1336, 1311); Guardian's materials pick none.
+/// a stored Halo 3 shader under an atmosphere: Valhalla's skydome under
+/// setting 1 (`haze_skydome`), whose sun over the betas is about (1764,
+/// 1336, 1311); Guardian's materials under the camera's, setting 0
+/// (`forest_base`, `atmosphere::camera_setting`): sun towards about
+/// (0.718, 0.415, 0.559), its colour over the betas about (1.27, 5.89, 4.38).
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_the_skies_carry_their_vertex_colour_and_atmosphere() {
@@ -272,7 +274,15 @@ fn disc_the_skies_carry_their_vertex_colour_and_atmosphere() {
             atmospheres.push((x.key.path.clone(), a));
         }
         if map == "guardian" {
-            assert!(atmospheres.iter().all(|(_, a)| a.is_none()), "{atmospheres:?}");
+            for (p, a) in &atmospheres {
+                let a = a.unwrap_or_else(|| panic!("guardian: {p} draws under no atmosphere"));
+                for (x, y) in a[0].iter().zip([0.718, 0.415, 0.559]) {
+                    assert!((x - y).abs() < 0.002, "{p}: {:?}", a[0]);
+                }
+                for (x, y) in a[1].iter().zip([1.272, 5.887, 4.378, 65535.0]) {
+                    assert!((x - y).abs() < 0.01 * y, "{p}: {:?}", a[1]);
+                }
+            }
         } else {
             let (_, dome) = atmospheres.iter().find(|(p, _)| p.contains("skydome")).expect("the skydome");
             let dome = dome.expect("the skydome's atmosphere");

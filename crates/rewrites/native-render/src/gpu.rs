@@ -799,13 +799,16 @@ impl GpuWorld {
     /// Sun Glare and the clouds read) under every Lighting value: the sky
     /// tag's direction through the live override (`sun_live`, a render-only
     /// override of the direction and strength, the tag's own when none is
-    /// set). `None`, and none noted, when the world has no sun bake.
+    /// set). A Halo 3 level's is the sun its sky names, noted as the sky's
+    /// ([`crate::glamour::sky_sun`]). `None`, and none noted, when the
+    /// world has no sun bake.
     pub fn note_sun(&self) -> Option<[f32; 3]> {
-        let tag = self.sun.as_ref().and(self.programs.as_ref()).and_then(ProgramSet::sun_direction);
+        let programs = self.sun.as_ref().and(self.programs.as_ref());
+        let tag = programs.and_then(ProgramSet::sun_direction);
         if let Some(tag) = tag {
             crate::sun_live::note_tag(tag);
         }
-        crate::glamour::note_world_sun(tag, crate::sun_live::direction)
+        crate::glamour::note_world_sun(tag, programs.is_some_and(ProgramSet::sun_is_sky), crate::sun_live::direction)
     }
 
     /// One view's sun: the cascades fitted to `camera` (the lens the view

@@ -14,7 +14,7 @@
 //! | sounds | `h3_assets::sounds::looping_to_store` and `environment_to_store`, each background sound, inside cluster sound and sound environment the structure BSPs' acoustics palettes name, and each looping sound the scenario's sound scenery attach | `halo3\<path>.lsnd`, the `.snd!` it names, `halo3\<path>.snde` |
 //! | structure | `h3convert::structure::convert` and `to_store`, each structure BSP | `halo3\<bsp path>.sbsp` and `.ltmp` |
 //! | lightmaps | [`lightmaps`]: each structure BSP's lighting through `h3convert::lighting::convert` | `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm` |
-//! | level | [`crate::h3_store_level::level`]: the placed objects, the Spartan's models and graphs (`h3convert::characters::convert_spartan`), the Halo 3 weapons and equipment of the `halo3` sandbox rows (`h3convert::arsenal`), its vehicles (`h3convert::vehicles`, each written over Halo 2's of its kind), the native Halo 3 shaders (the structure's and the object models') and the placeholder shaders, `h3convert::scenario::convert`, the entry | `halo3\<path>.weap`, `.eqip`, `.proj`, `.jpt!`, `.vehi` and their models, `halo3\<rm path>@<chart>.rmsh`, `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml` |
+//! | level | [`crate::h3_store_level::level`]: the placed objects, the Spartan's models and graphs (`h3convert::characters::convert_spartan`), the Halo 3 weapons and equipment of the `halo3` sandbox rows (`h3convert::arsenal`), its vehicles (`h3convert::vehicles`, each written over Halo 2's of its kind), the native Halo 3 shaders (the structure's and the object models') and the placeholder shaders, `h3convert::scenario::convert`, the entry | `halo3\<path>.weap`, `.eqip`, `.proj`, `.jpt!`, `.vehi` and their models, `halo3\<rm path>@<chart>.rmsh`, `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml`, `halo3/levels/<stem>/clouds.yaml` (the level content's `[clouds]`) |
 //! | water packs | [`water_pack`]: each structure BSP's cluster water surfaces and their looks through `h3convert::water::pack` | `<data>/materials/<stem>-bsp<N>/water.h2wp` |
 //! | texture packs | [`texture_packs`]: each structure BSP's native materials' maps and the level's object materials' through `h3convert::textures::pack` | `<data>/materials/<stem>-bsp<N>/textures.h2tp` |
 //!
@@ -50,7 +50,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 49;
+pub const CONVERTER: u32 = 51;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
@@ -758,13 +758,19 @@ fn lightmaps<R: std::io::Read + std::io::Seek>(
             // with the bundle's mean light.
             let streams = l.bundle.streams.len();
             let missing = l.per_vertex.len().saturating_sub(streams);
-            Ok::<_, String>((path, streams, missing, l.unlit_instances.len(), l.bundle.manifest.structure_checksum))
+            // The live sun, the Sun Glare and the clouds take the sky's
+            // sun; a level whose sky names none has none, said here.
+            let sun = match (&l.bundle.manifest.sky_sun, &l.no_sky_sun) {
+                (Some(s), _) => format!("the sun of sky {} towards {:?}", s.sky, s.direction),
+                (None, why) => format!("no sky sun ({}): no live sun", why.as_deref().unwrap_or("not read")),
+            };
+            Ok::<_, String>((path, streams, missing, l.unlit_instances.len(), l.bundle.manifest.structure_checksum, sun))
         }))
         .unwrap_or_else(|_| Err("the lighting conversion panicked".into()));
         let checksum = match written {
-            Ok((path, streams, missing, unlit, checksum)) => {
+            Ok((path, streams, missing, unlit, checksum, sun)) => {
                 report.lightmaps.push(format!(
-                    "{key}: lightmap bundle {} ({streams} instances lit per vertex from their SH streams, {missing} instances lit per vertex are drawn with the bundle's mean light, {unlit} unlit)",
+                    "{key}: lightmap bundle {} ({streams} instances lit per vertex from their SH streams, {missing} instances lit per vertex are drawn with the bundle's mean light, {unlit} unlit; {sun})",
                     path.display()
                 ));
                 checksum

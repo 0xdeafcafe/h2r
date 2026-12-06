@@ -1473,6 +1473,7 @@ dependencies = [
  "cli-common",
  "cmd",
  "content",
+ "frame-types",
  "h1-assets",
  "h1campaign",
  "h1convert",

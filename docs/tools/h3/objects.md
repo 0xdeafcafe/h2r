@@ -103,15 +103,15 @@ Simple lights are not drawn. The clouds' albedo options (`detail_blend`, `two_de
 
 ### The sky's atmosphere
 
-Halo 3 fogs a surface in its vertex shader from seven constants, `v_atmosphere_constant_0..5` (`c233`..`c238`) and `v_atmosphere_constant_extra` (`c15`), built from one or more `skya` settings. The stored shader carries them (`tags::h3_shader::Halo3Shader::atmosphere`, `h3convert::atmosphere::of`); only the sky stage draws them. The level keeps Halo 2's fog: the Halo 3 multiplayer maps fog none of their level geometry (below).
+Halo 3 fogs a surface in its vertex shader from seven constants, `v_atmosphere_constant_0..5` (`c233`..`c238`) and `v_atmosphere_constant_extra` (`c15`), built from one or more `skya` settings. The stored shader carries them (`tags::h3_shader::Halo3Shader::atmosphere`, `h3convert::atmosphere::of`); only the sky stage draws them. The level keeps Halo 2's authored fog, though retail fogs the level geometry under setting 0 too (below).
 
 | `shader_flags` (`0x82171968`) | Setting |
 |---|---|
 | bit 0 `don_t_fog_me` | none |
 | bit 1 `use_custom_setting` | `custom_fog_setting_index` alone, weight 1; out of range: none |
-| neither | the settings blended about the camera's cluster (cluster `+0x19` into the structure's atmosphere palette) |
+| neither | the camera's cluster's (`0x82165860`: cluster `+0x19` into the structure's atmosphere palette; a cluster at -1 takes the first setting) |
 
-Guardian's and Valhalla's clusters all name -1 and their palettes are empty, so a material with neither bit draws none in Halo 3: Guardian's sky and both levels' surfaces are unfogged there. Valhalla's skydome, clouds and mountains pick setting 1 (`haze_skydome`), its waypoint matte 3, its sun halves and lines 0; its sun ring is `don_t_fog_me`. A setting draws only with `enable_atmosphere` (bit 0) and `override_real_sun_values` (bit 1); Halo 3's real sun (the structure's) is not read, and a setting without bit 1 is a named loss.
+Guardian's and Valhalla's clusters all name -1 and their palettes are empty, so a material with neither bit draws under setting 0 wherever the camera stands (`h3convert::atmosphere::camera_setting`): Guardian's whole sky under `forest_base` (a thick green-lit haze, `beta_p` 0.197, g 0.75), which fogs its far trees and dome into the forest's mist. Valhalla's skydome, clouds and mountains pick setting 1 (`haze_skydome`), its waypoint matte 3, its sun halves and lines 0; its sun ring is `don_t_fog_me`. A map with a palette entry in any BSP draws none for a camera selection and names the loss: the setting would follow the camera. A setting draws only with `enable_atmosphere` (bit 0) and `override_real_sun_values` (bit 1); Halo 3's real sun (the structure's) is not read, and a setting without bit 1 is a named loss.
 
 The constants (`0x8216ca48`), g = `sun_phase_function`:
 
@@ -140,7 +140,7 @@ inscatter  = c234.rgb ((1 + cos^2) c237.rgb + |c15.x cos + c235.w|^-1.5 c238.rgb
 
 The Mie phase is the ucode's and the CPU's as traced, `(1 - g^2) |1 + g + 2g cos|^-1.5`, not Henyey-Greenstein's `(1 + g^2 - 2g cos)^-1.5`. `rayleigh_multiplier`, `mie_multiplier` and `de_saturation` are not read on this path.
 
-The authored `[fog]` is not seeded from `skya`: Halo 3 draws no atmosphere on these levels' surfaces, so there is no Halo 3 level fog to match. Valhalla's sky haze at the horizon tends to `c234.rgb (c237.rgb + phase c238.rgb)`, about (0.69, 0.71, 1.08) before the exposure ([notes/2026-12-06-sky-evidence.md](notes/2026-12-06-sky-evidence.md)).
+The authored `[fog]` is not seeded from `skya`. Retail draws the level's surfaces under setting 0 as well (`forest_base`, `haze_level`): the level geometry keeps the authored Halo 2 fog, a gap ([notes/2026-12-06-sky-evidence.md](notes/2026-12-06-sky-evidence.md), "The camera's setting"). Valhalla's sky haze at the horizon tends to `c234.rgb (c237.rgb + phase c238.rgb)`, about (0.69, 0.71, 1.08) before the exposure ([notes/2026-12-06-sky-evidence.md](notes/2026-12-06-sky-evidence.md)).
 
 ### Placements
 

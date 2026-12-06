@@ -81,9 +81,11 @@ So the entry names as variants every key the base map holds as a variant, then t
 
 ### Fog and the structure
 
-Fog is authored: `content/halo3/levels/<stem>.toml` gives `base`, `[fog]` (`color`, `density`, `start`, `opaque`) and `[sky]` (`fallback_color`, object-lighting colour). It becomes atmosphere element 0 (`h1_assets::sky::atmosphere::element`, `<stem>_authored_fog`), named by every cluster at `+0x6f` (`h3convert::structure::ATMOSPHERE_ELEMENT`). BSP descriptors, cluster data and BSP points take one element per BSP as the Halo 1 campaign writes them, one centroid per cluster (middle of its bounds) and the BSP checksum. Cluster background sound and environment (cluster data `+0x08`, `+0x10`) and palettes (`+0x250`, `+0x258`) come from [sound.md](sound.md), "Clusters".
+Fog is authored: `content/halo3/levels/<stem>.toml` gives `base`, `[fog]` (`color`, `density`, `start`, `opaque`) and `[sky]` (`fallback_color`, object-lighting colour), and may give `[clouds]`: the level's volumetric cloud layer, the fields of a `sky-clouds` document ([clouds.md](../../rewrites/native-render/post/clouds.md), "The content item"). The level step writes that layer beside the level's entry (`h1store::CLOUDS_FILE`, `h3_store_level::clouds_document`) with its fallback sun set to the sun the sky names ([dynamic-lighting.md](dynamic-lighting.md#the-sun)); a level with no `[clouds]` has no layer (Guardian).
 
-Halo 3's `skya` is read for the sky's materials alone ([objects.md](objects.md), "The sky's atmosphere"). Guardian's and Valhalla's clusters name no atmosphere, so Halo 3 fogs none of their surfaces and the authored fog has nothing of it to seed.
+The fog becomes atmosphere element 0 (`h1_assets::sky::atmosphere::element`, `<stem>_authored_fog`), named by every cluster at `+0x6f` (`h3convert::structure::ATMOSPHERE_ELEMENT`). BSP descriptors, cluster data and BSP points take one element per BSP as the Halo 1 campaign writes them, one centroid per cluster (middle of its bounds) and the BSP checksum. Cluster background sound and environment (cluster data `+0x08`, `+0x10`) and palettes (`+0x250`, `+0x258`) come from [sound.md](sound.md), "Clusters".
+
+Halo 3's `skya` is read for the sky's materials alone ([objects.md](objects.md), "The sky's atmosphere"). Guardian's and Valhalla's clusters name no atmosphere, so retail draws every surface without its own setting under setting 0 (Guardian's `forest_base`, Valhalla's `haze_level`); the level geometry here keeps the authored fog instead, a gap.
 
 ## The import's level step
 

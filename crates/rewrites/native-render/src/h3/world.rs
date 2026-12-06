@@ -709,9 +709,9 @@ impl WorldLights {
     fn new(device: &wgpu::Device, bundle: Option<&Bundle>) -> Self {
         let fallback = crate::h3::lights::Fallback::new(device);
         let bound = crate::h3::lights::Bound::now(device, &fallback);
-        let to_sun = bundle.and_then(crate::h3::lights::fit_sun);
+        let to_sun = bundle.and_then(crate::h3::lights::sky_sun);
         if bundle.is_some() && to_sun.is_none() {
-            logging::warn_once!(target: "native_render", "halo 3 level: its lightmap bundle names no sun, so the Dynamic lighting row casts none on it");
+            logging::warn_once!(target: "native_render", "halo 3 level: its lightmap bundle names no sky sun (import it again), so it has no live sun: no Dynamic sun, Sun Glare or sun on the clouds");
         }
         Self { list: crate::h3::lights::list_buffer(device, "h3 world lights"), fallback, bound, to_sun }
     }
@@ -838,9 +838,10 @@ impl H3World {
         Some(Self { looks, layouts, frame, frame_groups, material_groups, batch_materials, pipelines: HashMap::new(), camera: camera_buffer, start: camera, driver: None, wraps, lights })
     }
 
-    /// The unit vector towards the sun the level's bundle was baked with
-    /// ([`crate::h3::lights::fit_sun`]): the sun the Dynamic lighting row
-    /// casts on the level. `None` for a bundle with no such sun.
+    /// The unit vector towards the sun the level's sky names
+    /// ([`crate::h3::lights::sky_sun`]): the sun the Dynamic lighting row
+    /// casts on the level, and the Sun Glare's and the clouds'. `None` for
+    /// a bundle that names no sky sun.
     pub fn to_sun(&self) -> Option<[f32; 3]> {
         self.lights.to_sun
     }
