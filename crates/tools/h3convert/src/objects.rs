@@ -670,6 +670,21 @@ pub fn hlmt_root_variants(
     animation: Option<TagId>,
     variants: &[HlmtVariant],
 ) -> Result<Block> {
+    hlmt_root_edited(h1, render, coll, physics, animation, variants, &mut |_| Ok(()))
+}
+
+/// [`hlmt_root_variants`] with `edit` applied to the `hlmt` record before
+/// it is laid out: a model's damage information
+/// (`characters::damage_information`) is set this way.
+pub fn hlmt_root_edited(
+    h1: &h1_assets::models::h1::Model,
+    render: TagId,
+    coll: Option<(TagId, &Collision, &[(String, i16)])>,
+    physics: Option<TagId>,
+    animation: Option<TagId>,
+    variants: &[HlmtVariant],
+    edit: &mut dyn FnMut(&mut Record) -> Result<()>,
+) -> Result<Block> {
     let d = def(b"hlmt");
     let mut r = defs::default_record(d);
     set(&mut r, "render_model", Val::tag(FourCC(*b"mode"), render))?;
@@ -721,6 +736,7 @@ pub fn hlmt_root_variants(
     if !variants.is_empty() {
         set(&mut r, "variants", Val::Block(hlmt_variants(h1, variants)?))?;
     }
+    edit(&mut r)?;
     let mut root = built(d, &r)?;
     if let Some((_, c, globals)) = coll {
         let mut b = Block::zeroed(HLMT_MATERIAL * c.materials.len());

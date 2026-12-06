@@ -166,6 +166,42 @@ pub struct Biped {
     /// `flying_flags` (`+0x43c`).
     pub flying_flags: u32,
     /// How many `pill_shapes` the tag has (a standing and a crouching pill).
+    /// `cosine_stationary_turning_threshold` (`+0x36c`).
+    pub cosine_stationary_turning_threshold: f32,
+    /// `ground_normal_dampening` (`+0x4b0`).
+    pub ground_normal_dampening: f32,
+    /// `root_offset_maximum_scale` (`+0x4b4`).
+    pub root_offset_maximum_scale: f32,
+    /// `root_offset_dampening` (`+0x4b8`).
+    pub root_offset_dampening: f32,
+    /// `following_camera_scale` (`+0x4bc`).
+    pub following_camera_scale: f32,
+    /// `root_leaning_scale` (`+0x4c0`).
+    pub root_leaning_scale: f32,
+    /// `foot_roll_maximum` (`+0x4c4`).
+    pub foot_roll_maximum: f32,
+    /// `foot_pitch_maximum` (`+0x4c8`).
+    pub foot_pitch_maximum: f32,
+    /// `pivot_on_foot_scale` (`+0x4cc`).
+    pub pivot_on_foot_scale: f32,
+    /// `pivot_minimum_foot_delta` (`+0x4d0`).
+    pub pivot_minimum_foot_delta: f32,
+    /// `pivot_stride_length_scale` (`+0x4d4`).
+    pub pivot_stride_length_scale: f32,
+    /// `pivot_throttle_scale` (`+0x4d8`).
+    pub pivot_throttle_scale: f32,
+    /// `pivot_offset_dampening` (`+0x4dc`).
+    pub pivot_offset_dampening: f32,
+    /// `melee_damage`, a `unit` reference to a `jpt!` (`+0x1d8`).
+    pub melee_damage: TagId,
+    /// `boarding_melee_damage`, a `unit` reference to a `jpt!` (`+0x1e8`).
+    pub boarding_melee_damage: TagId,
+    /// `eviction_melee_damage`, a `unit` reference to a `jpt!` (`+0x208`).
+    pub eviction_melee_damage: TagId,
+    /// `landing_melee_damage`, a `unit` reference to a `jpt!` (`+0x228`).
+    pub landing_melee_damage: TagId,
+    /// `flurry_melee_damage`, a `unit` reference to a `jpt!` (`+0x238`).
+    pub flurry_melee_damage: TagId,
     pub pill_shapes: usize,
     /// The `model` reference (`+0x34`): the `hlmt` holding the damage information.
     pub model: TagId,
@@ -226,6 +262,24 @@ impl Biped {
             angular_acceleration_maximum: f.f32("angular_acceleration_maximum")?,
             crouch_velocity_modifier: f.f32("crouch_velocity_modifier")?,
             flying_flags: f.u32("flying_flags")?,
+            cosine_stationary_turning_threshold: f.f32("cosine_stationary_turning_threshold")?,
+            ground_normal_dampening: f.f32("ground_normal_dampening")?,
+            root_offset_maximum_scale: f.f32("root_offset_maximum_scale")?,
+            root_offset_dampening: f.f32("root_offset_dampening")?,
+            following_camera_scale: f.f32("following_camera_scale")?,
+            root_leaning_scale: f.f32("root_leaning_scale")?,
+            foot_roll_maximum: f.f32("foot_roll_maximum")?,
+            foot_pitch_maximum: f.f32("foot_pitch_maximum")?,
+            pivot_on_foot_scale: f.f32("pivot_on_foot_scale")?,
+            pivot_minimum_foot_delta: f.f32("pivot_minimum_foot_delta")?,
+            pivot_stride_length_scale: f.f32("pivot_stride_length_scale")?,
+            pivot_throttle_scale: f.f32("pivot_throttle_scale")?,
+            pivot_offset_dampening: f.f32("pivot_offset_dampening")?,
+            melee_damage: f.datum("melee_damage")?,
+            boarding_melee_damage: f.datum("boarding_melee_damage")?,
+            eviction_melee_damage: f.datum("eviction_melee_damage")?,
+            landing_melee_damage: f.datum("landing_melee_damage")?,
+            flurry_melee_damage: f.datum("flurry_melee_damage")?,
             pill_shapes: f.block("pill_shapes")?.len(),
             model: f.datum("model")?,
         })

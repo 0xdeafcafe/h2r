@@ -1086,6 +1086,12 @@ fn the_hlmt_extension_is_past_every_retail_byte() {
     check_h3_extension(b"hlmt", 0xfc, 0x104, ("animation_group", Val::Int(7)), ("h3_damage_flags", Val::Flags(0x5)));
 }
 
+/// `matg`'s Halo 3 extension, `0x284..0x2f4`.
+#[test]
+fn the_matg_extension_is_past_every_retail_byte() {
+    check_h3_extension(b"matg", 0x284, 0x2f4, ("english_index_count", Val::Int(5)), ("h3_stun_movement_penalty", Val::Float(0.8)));
+}
+
 /// `jpt!`'s Halo 3 extension, `0xc8..0xdc` (Halo 1's follows it).
 #[test]
 fn the_jpt_extension_is_past_every_retail_byte() {

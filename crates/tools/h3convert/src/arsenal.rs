@@ -12,7 +12,7 @@
 //! | `weap` | `weap` | object type 2, bounding sphere, `hlmt`; the item layer; the weapon's tuning ([`WEAPON_FIELDS`]), class and name, flags Halo 2 shares, melee damage; magazines, triggers, barrels ([`BARREL_FIELDS`]) with their projectile and damage |
 //! | `eqip` | `eqip` | object type 3, the same header and item layer; a grenade (powerup type 6 and its grenade type) or a red or blue powerup (over shield 2, active camouflage 3) |
 //! | `proj` | `proj` | object type 5, its model when it has one; flight ([`PROJECTILE_FIELDS`]), every damage slot, material responses |
-//! | `jpt!` | `jpt!` | radius, damage bounds, category, flags Halo 2 shares, camera impulse and shake, player responses' scalars ([`DAMAGE_FIELDS`]) |
+//! | `jpt!` | `jpt!` | radius, damage bounds, category, flags Halo 2 shares, stun, camera impulse and shake, player responses' scalars ([`DAMAGE_FIELDS`]); in Halo 3's format with the `jpt!` extension: flag bits 11 and 16 to 22, custom response label, area spike ([`h3_damage_flags`]) |
 //! | `hlmt`, `mode`, `coll` | the same | the world model as a rigid model ([`crate::objects`], [`crate::model`]); the collision with a BSP physics slot per BSP, as an object with no `phmo` |
 //!
 //! Nothing is dropped quietly: what a chain does not carry is in
@@ -331,8 +331,11 @@ pub const MELEE_DAMAGE: &[(&str, &str)] = &[
     ("lunge_melee_response", "lunge_melee_response"),
 ];
 
-/// `jpt!` fields copied: (Halo 2, Halo 3). Halo 2's `+0x8c` is Halo 3's
-/// shake duration (between the jitter and the falloff function in both).
+/// `jpt!` fields copied: (Halo 2, Halo 3). Halo 2's `+0x8c`
+/// (`shake_duration`) is Halo 3's shake duration (between the jitter and
+/// the falloff function in both). `forward_velocity` to `outward_exponent`
+/// and `stun`, `maximum_stun` are Halo 2's own fields under Halo 3's
+/// names.
 pub const DAMAGE_FIELDS: &[(&str, &str)] = &[
     ("radius", "radius"),
     ("cutoff_scale", "cutoff_scale"),
@@ -360,7 +363,7 @@ pub const DAMAGE_FIELDS: &[(&str, &str)] = &[
     ("rotation", "rotation"),
     ("pushback", "pushback"),
     ("jitter", "jitter"),
-    ("unknown_8c", "shake_duration"),
+    ("shake_duration", "shake_duration"),
     ("falloff_function", "falloff_function"),
     ("random_translation", "random_translation"),
     ("random_rotation", "random_rotation"),
@@ -391,6 +394,18 @@ pub const RESPONSE_FIELDS: &[(&str, &str)] = &[
 /// The damage flag bits (`jpt! +0x14`) both games share: 0 to 15 but 11
 /// (Halo 2's obsolete multiplayer headshot bit, Halo 3's transfer damage).
 pub const DAMAGE_FLAGS_KEPT: u32 = 0xffff & !(1 << 11);
+
+/// The damage flag bits (`jpt! +0x14`) the `jpt!` Halo 3 extension carries
+/// as `h3_flags` (docs/rewrites/h3-bipeds.md, "The extension bytes"): bit
+/// 11 (transfer damage always uses minimum) as bit 0 and bits 16 to 22 as
+/// bits 1 to 7.
+pub const DAMAGE_FLAGS_EXTENDED: u32 = 1 << 11 | 0x7f << 16;
+
+/// Halo 3's damage flags as the extension's `h3_flags` word
+/// ([`DAMAGE_FLAGS_EXTENDED`]).
+pub fn h3_damage_flags(flags: u32) -> u32 {
+    (flags >> 11 & 1) | (flags >> 16 & 0x7f) << 1
+}
 
 /// Material response fields copied: (Halo 2, Halo 3).
 pub const RESPONSE_ELEMENT_FIELDS: &[(&str, &str)] = &[
@@ -881,8 +896,22 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         let mut r = defs::default_record(d);
         copy(&mut r, s, DAMAGE_FIELDS)?;
         put(&mut r, "flags", Num::Int(int(s, "effect_flags")? & 0x3))?;
-        put(&mut r, "unknown_14", Num::Int(int(s, "flags")? & i64::from(DAMAGE_FLAGS_KEPT)))?;
-        let lost = flag_losses(s, "flags", DAMAGE_FLAGS_KEPT)?;
+        put(&mut r, "damage_flags", Num::Int(int(s, "flags")? & i64::from(DAMAGE_FLAGS_KEPT)))?;
+        // Halo 3's own: the flag bits Halo 2 has none for, the custom response label and the area
+        // spike (the extension, read for a `jpt!` in Halo 3's format).
+        put(&mut r, "h3_flags", Num::Int(i64::from(h3_damage_flags(int(s, "flags")? as u32))))?;
+        copy(
+            &mut r,
+            s,
+            &[
+                ("h3_area_of_effect_spike_radius", "area_of_effect_spike_radius"),
+                ("h3_area_of_effect_spike_damage_bump", "area_of_effect_spike_damage_bump"),
+            ],
+        )?;
+        let label = int(s, "custom_response_label")? as u32;
+        let label = if label == 0 { "" } else { self.set.main.string_id(label).unwrap_or("") };
+        set(&mut r, "h3_custom_response_label", Val::text(label))?;
+        let lost = flag_losses(s, "flags", DAMAGE_FLAGS_KEPT | DAMAGE_FLAGS_EXTENDED)?;
         if !lost.is_empty() {
             self.loss(&key, format!("damage flags Halo 2 has no bit for: {}", lost.join(", ")));
         }
@@ -911,7 +940,8 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             }
         }
         self.left_out(&key, s, &["damage_response"], "Halo 3 damage response (drdf) has no Halo 2 home");
-        let root = built(d, &r)?;
+        // In Halo 3's format: the tag carries the extension and its marker.
+        let root = defs::to_built_as(d, &r, tags::repo::TagFormat::Halo3, &mut |_| None).map_err(|e| invalid(e.to_string()))?;
         self.push(Out { key: key.clone(), root, raw: Vec::new(), refs });
         let _ = what;
         Ok(key)
@@ -1428,6 +1458,13 @@ pub fn convert_refs<R: Read + Seek>(
                 Ok(k) => Some(k),
                 Err(why) => {
                     cx.loss(owner, format!("{named}: the sound is not stored: {why}"));
+                    None
+                }
+            },
+            "jpt!" => match cx.damage(id) {
+                Ok(k) => Some(k),
+                Err(e) => {
+                    cx.loss(owner, format!("{named}: the damage effect did not convert: {e}"));
                     None
                 }
             },

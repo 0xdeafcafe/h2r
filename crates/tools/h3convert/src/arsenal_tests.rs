@@ -247,7 +247,7 @@ fn a_projectile_s_flight_and_a_damage_s_shake_copy() {
     let j = read("jpt!", &mut mem, root.b);
     let mut r = defs::default_record(h2(b"jpt!"));
     copy(&mut r, &j, DAMAGE_FIELDS).unwrap();
-    assert_eq!(le_f32(&r, "unknown_8c"), 0.75);
+    assert_eq!(h2_float(&r, "shake_duration"), 0.75);
     assert_eq!(h2_float(&r, "duration"), 0.5);
     assert_eq!(h2_float(&r, "damage_lower_bound"), 10.0);
     // Halo 3's stun words are Halo 2's own `stun` and `maximum_stun`.
@@ -485,4 +485,35 @@ fn disc_guardian_s_new_rows_and_a_unit_weapon_convert() {
     for t in &o.tags {
         t.to_store().unwrap_or_else(|e| panic!("{} does not lay out: {e}", t.key));
     }
+}
+
+// ---- the damage effect's Halo 3 fields ----------------------------------------------
+
+/// Halo 3's flag bit 11 and bits 16 to 22 are the extension's bits 0 to 7;
+/// the bits Halo 2 names are not.
+#[test]
+fn a_damage_effect_s_extra_flag_bits_are_the_extension_s() {
+    assert_eq!(h3_damage_flags(1 << 11), 0b1);
+    assert_eq!(h3_damage_flags(1 << 16 | 1 << 22), 0b1000_0010);
+    assert_eq!(h3_damage_flags(1 << 14 | 1 << 1), 0, "forces_hard_ping and the headshot bit are Halo 2's");
+    assert_eq!(DAMAGE_FLAGS_KEPT & DAMAGE_FLAGS_EXTENDED, 0);
+}
+
+/// Every Halo 2 `jpt!` field the damage conversion writes exists, the
+/// extension's included, and a Halo 3 record writes them in Halo 3's
+/// format (the `jpt!·h3` marker).
+#[test]
+fn the_damage_conversion_s_fields_are_in_halo_2_s_definition() {
+    let d = h2(b"jpt!");
+    let mut r = defs::default_record(d);
+    for (h2p, _) in DAMAGE_FIELDS {
+        assert!(r.at(h2p).is_some(), "Halo 2 jpt! has no {h2p}");
+    }
+    put(&mut r, "damage_flags", Num::Int(0x4002)).unwrap();
+    put(&mut r, "h3_flags", Num::Int(0b11)).unwrap();
+    put(&mut r, "h3_area_of_effect_spike_radius", Num::Float(0.15)).unwrap();
+    put(&mut r, "h3_area_of_effect_spike_damage_bump", Num::Float(0.25)).unwrap();
+    set(&mut r, "h3_custom_response_label", Val::text("label")).unwrap();
+    let b = defs::to_built_as(d, &r, tags::repo::TagFormat::Halo3, &mut |_| None).unwrap();
+    assert_eq!(b.bytes.len(), 0xdc, "a Halo 3 jpt! ends before Halo 1's extension");
 }

@@ -201,7 +201,9 @@ group vehi 0x3a0 retail=0x300
 The groups with an extension: `vehi` ([objects.md](objects.md),
 "Engine extension: vehi"), `mach` and `ctrl` ([objects.md](objects.md),
 "Engine extension: mach and ctrl"), and `bipd` (`0x314..0x360`), `hlmt`
-(`0xfc..0x104`), which carry the numbers Halo 3's biped step reads
+(`0xfc..0x104`), which carry the numbers Halo 3's biped step reads, and
+`matg` (`0x284..0x2f4`: the player information and falling damage effects,
+in the globals sheet)
 ([h3-bipeds.md](../../rewrites/h3-bipeds.md), "The extension bytes"). `jpt!`
 has both: Halo 3's (`0xc8..0xdc`, the same page) and Halo 1's
 (`0xdc..0xe8`: `h1_damage_category`, `h1_death_impulse`, written by

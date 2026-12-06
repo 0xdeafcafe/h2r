@@ -1,7 +1,7 @@
 # Halo 3 bipeds
 
-Status: Design; slice 1 (the XEX map), slice 2 (the Halo 3 layouts), slice 3 (the `bipd`, `hlmt` and `jpt!` extensions and their `sim-tags` readers) and slice 5 (the system shell: `h3-sim`, the registered `MovementStep` and the engine's dispatch) are built. The step is empty, so a marked biped logs a named gap and runs Halo 2's update, and the Spartan and the Elite convert over Halo 2's player bipeds and run Halo 2's update with Halo 2's numbers ([animation.md](../tools/h3/animation.md), "The Spartan"). The slices at the end are the build order.
-Code: `crates/games/h3-sim/` (the system: `lookup.rs`, `state.rs`, `store.rs`, `seam.rs` with `register`, the empty `biped.rs`), `crates/rewrites/sim-objects/src/{movement,steps}.rs` (the model, the dispatch and the `MovementStep` seam it asks, [multi-game.md](../dev/multi-game.md)), `crates/rewrites/sim-objects/src/biped/update.rs` and `src/damage/apply.rs`, `src/damage_update.rs` (the branches), `crates/formats/tags/src/defs/unit.txt`, `hlmt.txt` and `jpt_.txt` (the extensions), `crates/rewrites/sim-tags/src/generated.rs` (their readers), `crates/tools/h3map/src/defs/bipd.txt`, `hlmt.txt`, `matg.txt` and `src/biped.rs` (Halo 3's layouts and their readers), `crates/tools/h3convert/src/characters.rs` (`spartan_biped`, the writer). Tests: `crates/games/h3-sim/tests/`.
+Status: Design; slice 1 (the XEX map), slice 2 (the Halo 3 layouts), slice 3 (the `bipd`, `hlmt` and `jpt!` extensions and their `sim-tags` readers), slice 4 (the converter) and slice 5 (the system shell: `h3-sim`, the registered `MovementStep` and the engine's dispatch) are built. The step is empty, so a marked biped logs a named gap and runs Halo 2's update, and the Spartan and the Elite convert over Halo 2's player bipeds with Halo 3's numbers in their retail fields and extension, run Halo 2's update on them, and carry the `bipd·h3`, `hlmt·h3` and `jpt!·h3` markers ([animation.md](../tools/h3/animation.md), "The Spartan"). The slices at the end are the build order.
+Code: `crates/games/h3-sim/` (the system: `lookup.rs`, `state.rs`, `store.rs`, `seam.rs` with `register`, the empty `biped.rs`), `crates/rewrites/sim-objects/src/{movement,steps}.rs` (the model, the dispatch and the `MovementStep` seam it asks, [multi-game.md](../dev/multi-game.md)), `crates/rewrites/sim-objects/src/biped/update.rs` and `src/damage/apply.rs`, `src/damage_update.rs` (the branches), `crates/formats/tags/src/defs/unit.txt`, `hlmt.txt` and `jpt_.txt` (the extensions), `crates/rewrites/sim-tags/src/generated.rs` (their readers), `crates/tools/h3map/src/defs/bipd.txt`, `hlmt.txt`, `matg.txt` and `src/biped.rs` (Halo 3's layouts and their readers), `crates/tools/h3convert/src/characters.rs` (`spartan_biped`, `biped_numbers`, `damage_information`, the writers), `src/player_globals.rs` (the `matg` sheet), `src/arsenal.rs` (`damage`, the `jpt!` writer), `crates/formats/tags/src/defs/matg.txt` (its extension). Tests: `crates/games/h3-sim/tests/`.
 Switch: the sandbox field `movement` (`halo1`, `halo2`, `halo3`), read once at game start; see [Which objects](#which-objects).
 Research: [notes/2026-12-06-h3-bipeds-research.md](notes/2026-12-06-h3-bipeds-research.md).
 
@@ -63,10 +63,10 @@ Halo 2 has no byte for goes to the `bipd` engine extension. Field by field:
 | `bipd +0x43c` | `flying_flags` | extension |
 | `unit` | stunned movement threshold, melee damage references (per hit, lunge, landing) | retail: Halo 2's `unit` has each (`stunned_movement_threshold` at `+0x128`) |
 | `hlmt +0x88` `new_damage_info` | maximum body and shield vitality, minimum stun damage, stun and recharge times, recharge fraction, shield damaged threshold, damage sections, recharge velocities | retail: Halo 2's `new_damage_info` (`hlmt +0x60`) has each under the same name; the flag bits Halo 2 lacks go to the `hlmt` extension (choice 2) |
-| `matg +0x158` `player_information` | stun movement penalty (`+0x34`), the jump's penalty (`+0x38`), stun time bounds; the walking, running and sneaking speeds are carried but not read on the player's path (root motion sets the speed) | the sandbox's globals sheet (choice 2) |
-| `matg +0x104` `player_control` | the full-speed ramp (`seconds_to_start`, `seconds_to_full_speed`, `decay_rate`, `full_speed_multiplier`) | the globals sheet |
-| `matg +0x170` `falling_damage` | the jumping, soft and hard landing and distance damage references, distances and velocities | the globals sheet |
-| `matg +0xd4` `damage_table` | armour modifiers by damage group (two tables, the second for a game variant flag) | the globals sheet |
+| `matg +0x158` `player_information` | stun movement penalty (`+0x34`), the jump's penalty (`+0x38`), stun time bounds; the walking, running and sneaking speeds are carried but not read on the player's path (root motion sets the speed) | the globals sheet's `matg` extension (choice 2) |
+| `matg +0x104` `player_control` | the full-speed ramp (`seconds_to_start`, `seconds_to_full_speed`, `decay_rate`, `full_speed_multiplier`) | the globals sheet: Halo 2's `player_control` fields of the same names |
+| `matg +0x170` `falling_damage` | the jumping, soft and hard landing and distance damage references, distances and velocities | the globals sheet: distances and the three fall speeds in Halo 2's `+0x140` block (`harmful_falling_distance`, `maximum_falling_distance`, the floats at `+0x5c`), the six damage effects in the `matg` extension |
+| `matg +0xd4` `damage_table` | armour modifiers by damage group (two tables, the second for a game variant flag) | the globals sheet: Halo 2's `+0xd0` damage table (tables, groups, armour modifiers) |
 | `jpt!` | the named `flags`, `stun`, `maximum_stun`, `custom_response_label`, spike radius and bump, forward and outward velocity | retail: `damage_flags` (the bits both games have), `stun` and `maximum_stun` (`+0x34`, `+0x38`), `forward_velocity` to `outward_exponent`; the `jpt!` extension for the rest (choice 3) |
 | `weap +0x354..+0x35c` | melee magnetism angle, range, falloff | the converted `weap` (the weapons lane) |
 
@@ -132,6 +132,27 @@ same flag. Halo 1's extension (`0xdc..0xe8`: `h1_damage_category`,
 `h1_death_impulse`) follows it; a Halo 3 tag's root ends at `0xdc` and its
 reader never reads Halo 1's bytes
 ([source-formats.md](../formats/tags/source-formats.md)).
+
+The `matg` Halo 3 extension (`0x284..0x2f4`, `defs/matg.txt`) holds what
+Halo 2's `matg` has no field for: Halo 3's `player_information` as fifteen
+floats (`h3_walking_speed` to `h3_maximum_stun_time`, `0x288..0x2c4`, beside
+`block_158`) and the six falling damage effects (`h3_falling_damage`,
+`h3_jumping_damage`, `h3_soft_landing_damage`, `h3_hard_landing_damage`,
+`h3_script_damage`, `h3_distance_damage`, `0x2c4..0x2f4`, beside
+`block_140`), each a `jpt!` converted like a weapon's. It is the globals
+sheet (`h3convert::player_globals`, key `halo3\globals\globals.matg`), a
+loose `matg` holding only the player numbers; the `matg` has no generated
+reader yet, the system reads the sheet through `defs` until slice 9 asks.
+
+The converter writes each tag in Halo 3's format, which is the marker
+(`bipd·h3`, `hlmt·h3`, `jpt!·h3`, `matg·h3`). Flags are mapped by name:
+Halo 3's `biped_flags` bits `turns_without_animating`,
+`immune_to_falling_damage`, `spawn_death_children_on_destroy`,
+`stunned_by_emp_damage` and `dead_physics_when_stunned` (bits 0, 2, 8, 9, 10)
+are Halo 2's bits 0, 2, 9, 10, 11; Halo 2's `passes_through_other_bipeds`
+and `uses_limp_body_physics` keep the template's value, and Halo 3's other
+bits (`random_speed_increase`, `always_ragdoll_when_dead`, `snaps_turns`,
+the unnamed ones) have no field and are named losses.
 
 The readers are `sim_tags::generated::{Bipd, Hlmt, Jpt}`. `hlmt` and `jpt!`
 are in `tags::rustgen::LAZY_GROUPS`: a record on request, never decoded by
@@ -225,10 +246,10 @@ match's `movement` model: `halo2` runs Halo 2's character physics,
 The step writes the object's body and shield fields Halo 2 keeps, so the
 HUD, the network codecs and the kill credit read them as for any biped.
 Halo 3's own state (stun timers, recharge phase) lives in the `H3` store.
-The damage information comes from the converted `hlmt`; today
-`h3convert::objects::hlmt_root_variants` writes none, so the converter
-slice writes Halo 3's numbers into `new_damage_info`; the damage table
-comes from the globals sheet (choice 2). Halo 3's maths calls the player
+The damage information comes from the converted `hlmt`
+(`h3convert::characters::damage_information`, written through
+`objects::hlmt_root_edited`); the damage table comes from the globals
+sheet (choice 2). Halo 3's maths calls the player
 traits at fixed points (damage resistance, shield recharge rate, shield
 vampirism, overshield, speed); the port reads the traits the rules
 scripts set at the same points (choice 7).
@@ -327,6 +348,10 @@ From [the research note](notes/2026-12-06-h3-bipeds-research.md#not-traced):
 - That `biped_flags_2` and Halo 2's `bipd +0x264` share bits.
 - That Halo 2's animation code plays the converted graph well from the
   step's outputs.
+- That Halo 2's `+0x140` falling block and `+0xd0` damage table mean what
+  Halo 3's `falling_damage` distances, speeds and `damage_table` do (their
+  numbers match on `shared.map`; the field names are Halo 1's).
+- That Halo 2's `bipd` flag bits 9 to 11 are Halo 3's 8 to 10 by name only.
 
 ## Related
 
@@ -347,7 +372,7 @@ Each slice is one lane. Accept is the test named, plus `cargo xtask test
 | 1 | XEX map | done: [the research note](notes/2026-12-06-h3-bipeds-research.md#mode-updates) (mode updates, character physics, jump, landing, crouch, dash, damage, `jpt!` fields, fused operations, retail data) | - | research |
 | 2 | Halo 3 layouts | done: `h3map` `bipd.txt`, `hlmt.txt` and the `matg` player blocks from the retail plugins; `h3map::biped` (`Biped`, `DamageInformation`, `Globals`); round trips on Guardian and the retail values read on every multiplayer map (`biped_tests`, disc tier) | - | ~300 |
 | 3 | `bipd` extension | done: `bipd` `retail=0x314`, `hlmt` `retail=0xfc` and `jpt!` `retail=0xc8` with `beside=`; `sim-tags` records `Bipd`, `Hlmt`, `Jpt`; tests: a retail tag round trips, an extended one reads its extension, an unmarked one never reads past retail (`tags` `defs/tests.rs`, `sim-tags` `tests.rs`) | 2 | ~250 |
-| 4 | Converter | `spartan_biped` writes Halo 3's numbers to the retail fields and the extension, the `hlmt` damage information, the marker; `CONVERTER` bump; disc test on both bipeds | 0, 3 | ~450 |
+| 4 | Converter | done: `spartan_biped` writes Halo 3's numbers to the retail fields and the extension (`biped_numbers`), the `hlmt` damage information (`damage_information`), the melee `jpt!` and body materials, in Halo 3's format; `jpt!` conversion carries stun, flags 11 and 16 to 22, custom response label and area spike; the `matg` sheet (`player_globals`) and its extension; `CONVERTER` 66; tests in `characters_tests`, `player_globals_tests`, `arsenal_tests`, `defs/tests.rs`, disc test `disc_both_bipeds_carry_the_retail_numbers` | 0, 3 | ~450 |
 | 5 | System shell | built: `h3-sim` crate, the `MovementModel` at game start (`sim_objects::movement`, the sandbox `movement` field), marker lookup at creation (`h3_sim::lookup`, which the registered step claims by), the gap log, the `H3` store (`h3_sim::store::KIND`, save and hash), the branch (`sim_objects::steps::MovementSteps`, filled by `h3_sim::register` at startup) calling an empty step that answers `Unported`; an unmarked biped is byte-equal under every model (`biped/update.rs` tests). Open: a live host holding the `H3` store (as the `H1` store, slice 8 of Halo 1), the rules capability that calls `movement::rules_override`, the gap list in `check.run` | 0 | ~350 |
 | 6 | Ground mode | `0x82384920` and its callees: root motion to velocity, slopes, adhesion, crouch, turning; formula tests | 1, 5 | ~700 |
 | 7 | Airborne, jump, landing, dead | `0x82385fa0`, the jump task, landing classes, `gravity_scale`, `airborne_reaction_time_scale`; formula tests | 6 | ~600 |
