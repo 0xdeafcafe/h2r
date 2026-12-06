@@ -4,8 +4,8 @@
 //! ([`diff`]).
 
 use crate::bytes::{put_u32, u32_at};
-use super::{Coverage, FieldDef, Kind, StructDef};
-use crate::repo::{Body, LooseTag, Node, RawRes, Region, TagKey, Tree, Value};
+use super::{Coverage, EXTENSION_FORMAT, EXTENSION_SIGNATURE, FieldDef, Kind, StructDef};
+use crate::repo::{Body, LooseTag, Node, RawRes, Region, TagFormat, TagKey, Tree, Value};
 use map::build::{Block, FixupKind, RawRef};
 use map::{FourCC, TagId};
 use std::collections::{BTreeMap, HashMap};
@@ -432,7 +432,9 @@ pub fn decode(def: &StructDef, tag: &LooseTag) -> Result<Record, DefError> {
         path: String::new(),
         why: "no root".into(),
     })?;
-    if root.count != 1 || root.size != def.size {
+    // A retail root (no engine extension) is the definition's retail part.
+    let retail = def.retail.is_some_and(|r| root.size == r);
+    if root.count != 1 || (root.size != def.size && !retail) {
         return fail(
             "",
             format!(
@@ -449,7 +451,80 @@ pub fn decode(def: &StructDef, tag: &LooseTag) -> Result<Record, DefError> {
             .map(|n| n.fields.iter().map(|(o, v)| (*o, v)).collect())
             .collect(),
     };
+    if retail {
+        let part = def.retail_part();
+        let rec = d.fields(&part, 0, 0, "")?;
+        return Ok(with_extension_defaults(def, rec));
+    }
     d.fields(def, 0, 0, "")
+}
+
+/// `rec` (a retail part's record) with the definition's extension fields at
+/// their defaults after it.
+fn with_extension_defaults(def: &StructDef, mut rec: Record) -> Record {
+    let n = rec.fields.len();
+    rec.fields
+        .extend(def.fields[n..].iter().map(|f| (f.name.clone(), default_val(f))));
+    rec.laid_out(def)
+}
+
+/// Whether any field of the engine extension area (past its signature)
+/// holds other than its default: a record with none writes a retail root.
+fn extension_used(def: &StructDef, rec: &Record) -> bool {
+    let Some(r) = def.retail else { return false };
+    def.fields
+        .iter()
+        .zip(&rec.fields)
+        .any(|(f, (_, v))| f.offset > r && *v != default_val(f))
+}
+
+/// The retail part of `rec` when the definition has an extension area
+/// `rec` leaves unused: (the part, its record). `None` writes the whole.
+fn retail_cut(def: &StructDef, rec: &Record) -> Result<Option<(StructDef, Record)>, DefError> {
+    if def.retail.is_none() {
+        return Ok(None);
+    }
+    check_names(def, rec, "")?;
+    if extension_used(def, rec) {
+        return Ok(None);
+    }
+    Ok(Some(retail_part_of(def, rec)))
+}
+
+fn retail_part_of(def: &StructDef, rec: &Record) -> (StructDef, Record) {
+    let part = def.retail_part();
+    let short = Record::new(rec.fields[..part.fields.len()].to_vec());
+    (part, short)
+}
+
+/// [`retail_cut`] for a tag in `format`: a tag in [`EXTENSION_FORMAT`]
+/// always writes the whole root; any other writes the retail part, and a
+/// record of one that uses the extension is an error naming the field.
+fn format_cut(
+    def: &StructDef,
+    rec: &Record,
+    format: TagFormat,
+) -> Result<Option<(StructDef, Record)>, DefError> {
+    let Some(r) = def.retail else { return Ok(None) };
+    check_names(def, rec, "")?;
+    if format == EXTENSION_FORMAT {
+        return Ok(None);
+    }
+    if let Some((f, _)) = def
+        .fields
+        .iter()
+        .zip(&rec.fields)
+        .find(|(f, (_, v))| f.offset > r && *v != default_val(f))
+    {
+        return fail(
+            &f.name,
+            format!(
+                "the engine extension is {}'s: a {format} tag has none",
+                EXTENSION_FORMAT
+            ),
+        );
+    }
+    Ok(Some(retail_part_of(def, rec)))
 }
 
 struct Decoder<'t> {
@@ -695,14 +770,31 @@ enum OField {
     Bsp,
 }
 
-/// Writes a record as a loose tag. Arrays with the same contents become
-/// one node, as the cache compiler shares them.
+/// Writes a record as a loose Halo 2 tag ([`encode_as`]).
 pub fn encode(
     def: &StructDef,
     key: TagKey,
     rec: &Record,
     region: Region,
 ) -> Result<LooseTag, DefError> {
+    encode_as(def, key, rec, region, TagFormat::Halo2)
+}
+
+/// Writes a record as a loose tag in `format` (the tree's marker). Arrays
+/// with the same contents become one node, as the cache compiler shares
+/// them. A group with an engine extension writes the whole root for a tag
+/// in [`EXTENSION_FORMAT`] and the retail root for any other; a record of
+/// another format that sets an extension field is an error.
+pub fn encode_as(
+    def: &StructDef,
+    key: TagKey,
+    rec: &Record,
+    region: Region,
+    format: TagFormat,
+) -> Result<LooseTag, DefError> {
+    if let Some((part, short)) = format_cut(def, rec, format)? {
+        return encode_as(&part, key, &short, region, format);
+    }
     let mut root = ONode {
         bytes: vec![0; def.size as usize],
         count: 1,
@@ -713,9 +805,13 @@ pub fn encode(
         share: None,
     };
     write_fields(def, rec, &mut root, 0, "")?;
+    if let Some(r) = def.retail {
+        put_u32(&mut root.bytes, r as usize, EXTENSION_SIGNATURE);
+    }
     digest(&mut root);
     let mut tree = Tree {
         region,
+        format,
         ..Default::default()
     };
     let mut seen = HashMap::new();
@@ -1163,8 +1259,14 @@ pub fn to_built(
     rec: &Record,
     resolve: &mut dyn FnMut(&TagKey) -> Option<TagId>,
 ) -> Result<Block, DefError> {
+    if let Some((part, short)) = retail_cut(def, rec)? {
+        return to_built(&part, &short, resolve);
+    }
     let mut b = Block::zeroed(def.size as usize).aligned(def.align.max(1));
     built_fields(def, rec, &mut b, 0, "", resolve)?;
+    if let Some(r) = def.retail {
+        put_u32(&mut b.bytes, r as usize, EXTENSION_SIGNATURE);
+    }
     Ok(b)
 }
 
@@ -1273,6 +1375,14 @@ fn built_fields(
 /// [`Val::Unresolved`], its datums [`Target::Id`] and its string IDs
 /// [`Str::Index`].
 pub fn from_built(def: &StructDef, b: &Block) -> Result<Record, DefError> {
+    // A retail root (no engine extension) reads as the retail part.
+    if let Some(r) = def.retail
+        && b.bytes.len() < def.size as usize
+        && b.bytes.len() >= r as usize
+    {
+        let rec = built_read(&def.retail_part(), b, 0, "")?;
+        return Ok(with_extension_defaults(def, rec));
+    }
     if b.bytes.len() < def.size as usize {
         return fail(
             "",

@@ -34,6 +34,7 @@ pub fn from_schema(name: &str, s: &Struct) -> StructDef {
                 axes: Vec::new(),
                 view: None,
                 runtime: false,
+                beside: None,
             });
             o = end;
         }
@@ -70,6 +71,7 @@ pub fn from_schema(name: &str, s: &Struct) -> StructDef {
             axes: Vec::new(),
             view: None,
             runtime: false,
+            beside: None,
         });
         at = o + w;
     }
@@ -81,6 +83,7 @@ pub fn from_schema(name: &str, s: &Struct) -> StructDef {
         fields,
         title: None,
         applies: None,
+        retail: None,
     }
 }
 

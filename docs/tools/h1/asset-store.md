@@ -24,6 +24,11 @@ those assets by key. The map the game opens is built on load for one
 any level of the store; no Halo 2 map is a base, so a build holds what its
 scenario and globals reach.
 
+A converted tag keeps its Halo 2 group and carries the Halo 1 format
+marker (listed as `bipd·h1`; [source-formats.md](../../formats/tags/source-formats.md)). `Store::put`
+sets its game's marker on every tag (Halo 3's store, `halo3\`, sets Halo
+3's) and refuses one marked as another game's.
+
 ## Tag paths
 
 | Halo 1 source | Key in the store |
@@ -191,7 +196,8 @@ level that has a skeleton and no Halo 1 entry, it delegates to
 `level::assemble` and the level is the disc's bytes with no image. Every
 other case is an image `<images>/<LevelId>.{img,extents}` with a
 `<LevelId>.entry` beside it (level, sandbox, `health`, `hud`, store
-revision, starting items); a hit needs both.
+revision, starting items, and `formats`: each tag in Halo 1's or Halo 3's
+format by datum); a hit needs both.
 
 The build reads the level through `h1store::View` (Halo 1) or `TagRepo::for_map` (Halo 2), wraps it in `SandboxSource`, and builds with `build::from_source`, which fails naming missing keys and who names them. Halo 2 tags a Halo 1 level reaches come from the `shared` map (multiplayer) or `single_player_shared` (campaign).
 
@@ -255,6 +261,7 @@ and the HUD read the loaded level's record:
 |---|---|---|
 | `health::model_for_map` (`model_of`) | the entry's `health` | Halo 2's |
 | `hud::style_for_map` (`style_of`) | the entry's `hud` | Halo 2's |
+| `loaded_map::republish` into `sim_tags::formats` | the entry's `formats` | every tag Halo 2's |
 
 `H2_HEALTH_MODEL` stays the debug override
 ([health.md](../../extensions/h1-runtime/health.md), "The switch"). The

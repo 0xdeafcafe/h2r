@@ -611,6 +611,27 @@ pub fn from_repo(
 /// the build of a map from any [`TagSource`] and explicit options, with no
 /// retail manifest. A key a tag names that `src` does not hold fails the
 /// build, naming each key and the tag that names it (the first eight).
+/// The format table of a set built from `tags` (a [`from_source`]
+/// closure): each tag in another game's format, by the datum the set gave
+/// it. A tag the set does not hold is left out.
+pub fn format_table(set: &TagSet, tags: &[LooseTag]) -> super::FormatTable {
+    let by_key: HashMap<(FourCC, &str), TagId> = set
+        .slots
+        .iter()
+        .filter_map(|s| {
+            let t = s.tag.as_ref()?;
+            Some(((t.group, s.name.as_deref()?), t.id))
+        })
+        .collect();
+    tags.iter()
+        .filter(|t| t.format() != super::TagFormat::Halo2)
+        .filter_map(|t| {
+            let id = by_key.get(&(t.key.group, t.key.path.as_str()))?;
+            Some((id.0, t.format()))
+        })
+        .collect()
+}
+
 pub fn from_source(
     src: &mut dyn TagSource,
     roots: &[TagKey],

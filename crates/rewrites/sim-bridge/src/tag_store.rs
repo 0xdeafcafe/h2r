@@ -68,6 +68,17 @@ pub fn load_all(m: &dyn GuestMemory) -> usize {
     })
 }
 
+/// Makes `table` the loaded map's format table (`sim_tags::formats`): what
+/// a reader asks a tag's format of until the next map starts.
+pub fn install_formats(table: sim_tags::formats::FormatTable) {
+    sim_tags::formats::install(table);
+}
+
+/// The loaded map's tag `datum`'s source format ([`install_formats`]).
+pub fn format_of(datum: u32) -> sim_tags::formats::TagFormat {
+    sim_tags::formats::of(datum)
+}
+
 /// A tag's bytes changed (`hot_tags::TagWrite`, after `edit.set` or a
 /// revert): decode it again from the guest.
 pub fn written(m: &dyn GuestMemory, tag: u32) {

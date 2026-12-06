@@ -12,17 +12,21 @@ use tags::object::{
     Context, DecodedTag, GROUPS, GroupDef, Record, ResolvedModel, Value, VariantChoice,
     is_object_group,
 };
+use tags::repo::{FormatTable, TagFormat};
 use tags::wire::TagReference;
 
-const USAGE: &str = "usage: h2 object <map-name-or-file> <tag name> [group] [--disc disc.iso]
-       h2 object --all <map-name-or-file|all> [--disc disc.iso]
+const USAGE: &str = "usage: h2 object <map-name-or-file> <tag name> [group] [--disc disc.iso] [--entry <id>.entry]
+       h2 object --all <map-name-or-file|all> [--disc disc.iso] [--entry <id>.entry]
 
 Prints an object-family tag (bipd vehi weap eqip garb proj scen mach ctrl ssce
 bloc crea, hlmt, itmc, vehc): the shared obje header, the hlmt it uses, the
 render/collision/physics/animation tags, the default variant's region and
 permutation choices, then every reviewed field with its evidence label
 (E engine, V disc, D design). --all decodes every object-family tag, prints
-counts, and exits non-zero if any tag fails.";
+counts, and exits non-zero if any tag fails. --entry reads a built image's
+format table (its `.entry`): a tag in Halo 1's or Halo 3's format shows as
+`bipd\u{b7}h3`, and a Halo 3 tag's engine extension prints. Without it every
+tag is Halo 2's.";
 
 type DiscMap = Map<BufReader<File>>;
 
@@ -75,9 +79,11 @@ fn open_one(name: &str, disc: Option<&PathBuf>) -> Result<(String, DiscMap)> {
 pub(super) fn run(args: Vec<String>) -> Result<()> {
     let mut args = args.into_iter();
     let (mut positional, mut disc, mut all) = (Vec::new(), None, false);
+    let mut formats = FormatTable::new();
     while let Some(a) = args.next() {
         match a.as_str() {
             "--all" => all = true,
+            "--entry" => formats = entry_formats(Path::new(&args.next().context("--entry needs an image's .entry file")?))?,
             "--disc" => {
                 disc = Some(PathBuf::from(
                     args.next().context("--disc needs an ISO path")?,
@@ -92,11 +98,20 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         }
     }
     match (all, positional.as_slice()) {
-        (true, [m]) => validate(m, disc.as_ref()),
-        (false, [m, tag]) => show(m, tag, None, disc.as_ref()),
-        (false, [m, tag, group]) => show(m, tag, Some(group), disc.as_ref()),
+        (true, [m]) => validate(m, disc.as_ref(), &formats),
+        (false, [m, tag]) => show(m, tag, None, disc.as_ref(), &formats),
+        (false, [m, tag, group]) => show(m, tag, Some(group), disc.as_ref(), &formats),
         _ => bail!("{USAGE}"),
     }
+}
+
+/// The format table of a built image's entry
+/// (`workspace::level_sandbox::ImageEntry::formats`).
+fn entry_formats(path: &Path) -> Result<FormatTable> {
+    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    let entry: workspace::level_sandbox::ImageEntry =
+        serde_json::from_slice(&bytes).with_context(|| format!("{} is not an image entry", path.display()))?;
+    entry.format_table().map_err(|why| anyhow::anyhow!("{}: {why}", path.display()))
 }
 
 fn find_tag(map: &DiscMap, name: &str, group: Option<&String>) -> Result<TagId> {
@@ -127,16 +142,23 @@ fn find_tag(map: &DiscMap, name: &str, group: Option<&String>) -> Result<TagId> 
     }
 }
 
-fn show(map_name: &str, tag: &str, group: Option<&String>, disc: Option<&PathBuf>) -> Result<()> {
+fn show(
+    map_name: &str,
+    tag: &str,
+    group: Option<&String>,
+    disc: Option<&PathBuf>,
+    formats: &FormatTable,
+) -> Result<()> {
     let (_, mut map) = open_one(map_name, disc)?;
     let id = find_tag(&map, tag, group)?;
     let ctx = Context::read(&mut map)?;
     let group = ctx.catalog.get(id).expect("found").group;
+    let format = formats.of(id.0);
     if is_object_group(group) {
         let r = ctx.resolve_object(id)?;
         let h = &r.header;
         let def = r.tag.def;
-        println!("{} {} {}", group, id, r.tag.name.as_deref().unwrap_or("?"));
+        println!("{} {} {}", format.label(group), id, r.tag.name.as_deref().unwrap_or("?"));
         println!(
             "chain        {} (root {:#x} bytes, payload {:#x})",
             chain(def),
@@ -179,9 +201,10 @@ fn show(map_name: &str, tag: &str, group: Option<&String>, disc: Option<&PathBuf
         for layer in &r.tag.layers {
             print_record(&ctx, layer, 0);
         }
+        print_extension(&ctx, id, group, format);
     } else {
         let t = ctx.decode(id)?;
-        println!("{} {} {}", group, id, t.name.as_deref().unwrap_or("?"));
+        println!("{} {} {}", format.label(group), id, t.name.as_deref().unwrap_or("?"));
         if group == FourCC(*b"hlmt") {
             print_model(&ctx.resolve_model(id, tags::wire::StringId(0))?);
             println!();
@@ -191,6 +214,77 @@ fn show(map_name: &str, tag: &str, group: Option<&String>, disc: Option<&PathBuf
         }
     }
     Ok(())
+}
+
+/// The tag root's engine extension past its retail bytes, each field on
+/// the line after the retail field it shows beside
+/// (`docs/formats/tags/tag-definitions.md`, "Engine extensions"). Nothing
+/// for a group without one or a tag not in the extension's format
+/// (`tags::defs::EXTENSION_FORMAT`).
+fn print_extension(ctx: &Context, id: TagId, group: FourCC, format: TagFormat) {
+    let Some((root, retail)) = extension_root(ctx, id, group, format) else {
+        return;
+    };
+    let def = tags::defs::Defs::builtin().group(group).expect("extension_root");
+    let Some(layout) = tags::registry::Registry::builtin().group(group) else {
+        return;
+    };
+    let address = ctx.catalog.get(id).and_then(|t| t.location).map_or(0, |l| l.0);
+    println!("[{group} engine extension] @ {:#x}", address + retail);
+    for i in tags::registry::display_order(layout, Some(def), true) {
+        let f = &layout.fields[i];
+        if f.offset < retail {
+            continue;
+        }
+        let b = &root[f.offset as usize..(f.offset + f.kind.width()) as usize];
+        let beside = def
+            .field(&f.name)
+            .and_then(|d| d.beside.as_deref())
+            .unwrap_or("-");
+        println!(
+            "  {:<44} {:<32} beside {beside}",
+            f.name,
+            extension_value(ctx, &f.kind, b)
+        );
+    }
+}
+
+/// The root bytes of a tag whose root carries its group's engine
+/// extension, and the group's retail root size.
+fn extension_root(ctx: &Context, id: TagId, group: FourCC, format: TagFormat) -> Option<(&[u8], u32)> {
+    let def = tags::defs::Defs::builtin().group(group)?;
+    let retail = def.retail?;
+    let (address, size) = ctx.catalog.get(id)?.location?;
+    if size < def.size {
+        return None;
+    }
+    let root = ctx.meta.slice(address, u64::from(def.size)).ok()?;
+    def.extension_present(format, root).then_some((root, retail))
+}
+
+fn extension_value(ctx: &Context, kind: &tags::registry::Kind, b: &[u8]) -> String {
+    use tags::registry::Kind as K;
+    let word = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().expect("4 bytes"));
+    match kind {
+        K::Float { count, .. } => (0..*count as usize)
+            .map(|i| f32::from_bits(word(4 * i)).to_string())
+            .collect::<Vec<_>>()
+            .join(" "),
+        K::StringId => {
+            let id = tags::wire::StringId(word(0));
+            match id.resolve(&ctx.catalog.strings) {
+                Ok(Some(s)) => format!("{s:?}"),
+                _ if id.0 == 0 => "0".into(),
+                _ => "null".into(),
+            }
+        }
+        _ if b.len() == 4 => format!("{:#x}", word(0)),
+        _ => b
+            .iter()
+            .map(|x| format!("{x:02x}"))
+            .collect::<Vec<_>>()
+            .join(" "),
+    }
 }
 
 fn chain(def: &GroupDef) -> String {
@@ -415,7 +509,7 @@ fn check_chain(map: &DiscMap, t: &DecodedTag) -> Result<()> {
     Ok(())
 }
 
-fn validate_map(path: &str, mut map: DiscMap, s: &mut Stats) -> Result<()> {
+fn validate_map(path: &str, mut map: DiscMap, s: &mut Stats, formats: &FormatTable) -> Result<()> {
     let ctx = Context::read(&mut map)?;
     let ids: Vec<_> = map
         .tags()
@@ -438,7 +532,12 @@ fn validate_map(path: &str, mut map: DiscMap, s: &mut Stats) -> Result<()> {
                 first_child(l, &mut low);
             }
             if let Some(low) = low {
-                if low != t.layers[0].address + t.def.root_size {
+                // An engine extension lengthens the root past its retail
+                // bytes.
+                let root = extension_root(&ctx, id, group, formats.of(id.0)).map_or(t.def.root_size, |(r, _)| {
+                    r.len() as u32
+                });
+                if low != t.layers[0].address + root {
                     bail!(
                         "first child block at {low:#x}, not at the end of the {:#x}-byte root",
                         t.def.root_size
@@ -525,7 +624,7 @@ fn validate_map(path: &str, mut map: DiscMap, s: &mut Stats) -> Result<()> {
     Ok(())
 }
 
-fn validate(which: &str, disc: Option<&PathBuf>) -> Result<()> {
+fn validate(which: &str, disc: Option<&PathBuf>, formats: &FormatTable) -> Result<()> {
     let mut s = Stats::default();
     let mut maps = 0;
     if which == "all" {
@@ -536,12 +635,12 @@ fn validate(which: &str, disc: Option<&PathBuf>) -> Result<()> {
         for (path, base, size) in disc_maps(&disc)? {
             let m = Map::from_region(BufReader::new(File::open(&disc)?), base, size)
                 .with_context(|| format!("parsing {path}"))?;
-            validate_map(&path, m, &mut s)?;
+            validate_map(&path, m, &mut s, formats)?;
             maps += 1;
         }
     } else {
         let (path, m) = open_one(which, disc)?;
-        validate_map(&path, m, &mut s)?;
+        validate_map(&path, m, &mut s, formats)?;
         maps = 1;
     }
     println!("{maps} maps");

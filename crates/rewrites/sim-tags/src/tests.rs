@@ -236,3 +236,64 @@ fn generated_file_is_current() {
         "src/generated.rs is stale: run `cargo xtask tags-gen`"
     );
 }
+
+/// A Halo 2 vehicle (no entry in the format table) whose root ends at the
+/// retail `0x300`: the bytes after it (here another block's, as a retail
+/// tag lays them out, even a signature word) are not read as the engine
+/// extension; zeros stand for it.
+#[test]
+fn a_retail_vehicle_reads_no_extension_from_the_bytes_after_its_root() {
+    let mut ram = Ram::new();
+    let tag = ram.tag(2, 1, VEHI, BASE + 0x400);
+    ram.put32(BASE + 0x400 + 0x300, crate::EXTENSION_SIGNATURE);
+    ram.put32(BASE + 0x400 + 0x304, 3);
+    ram.put_f32(BASE + 0x400 + 0x350, 9.0);
+    let epoch = Epoch::new();
+    let v = TagStore::new().get::<Vehi>(&ram, &epoch, tag).unwrap().unwrap();
+    assert_eq!(v.extension_signature, 0, "the signature word is not the test");
+    assert_eq!(v.h3_behaviours, 0);
+    assert_eq!(v.vtol_drag_coefficient, 0.0);
+}
+
+/// A vehicle the loaded map's format table marks as Halo 3's reads its
+/// whole root, the extension included, signature word or not. The datum is
+/// this test's own: the table is the process's.
+#[test]
+fn a_halo3_vehicle_reads_its_extension_by_the_format_table() {
+    use crate::formats::{self, FormatTable, TagFormat};
+    let mut ram = Ram::new();
+    let tag = ram.tag(7, 0x3e03, VEHI, BASE + 0x400);
+    ram.put32(BASE + 0x400 + 0x304, 1);
+    ram.put_f32(BASE + 0x400 + 0x350, 0.075);
+    ram.put_f32(BASE + 0x400 + 0x33c, 1.0);
+    ram.put_f32(BASE + 0x400 + 0x39c, 6.0);
+    formats::install([(tag, TagFormat::Halo3)].into_iter().collect::<FormatTable>());
+    assert_eq!(formats::of(tag), TagFormat::Halo3);
+    assert_eq!(ram.format_at(BASE + 0x400), TagFormat::Halo3);
+    assert_eq!(ram.format_at(BASE + 0x404), TagFormat::Halo2, "no tag starts there");
+    let epoch = Epoch::new();
+    let v = TagStore::new().get::<Vehi>(&ram, &epoch, tag).unwrap().unwrap();
+    formats::install(FormatTable::new());
+    assert_eq!(formats::of(tag), TagFormat::Halo2);
+    assert_eq!(v.extension_signature, 0, "no signature needed");
+    assert_eq!(v.h3_behaviours, 1);
+    assert_eq!(v.vtol_drag_coefficient, 0.075);
+    assert_eq!(v.vtol_rise_target_lag[1], 1.0);
+    assert_eq!(v.chopper_boost_push, 6.0);
+}
+
+/// A retail vehicle whose root is the last bytes of the source decodes:
+/// nothing past it is read.
+#[test]
+fn a_retail_vehicle_at_the_end_of_the_source_decodes() {
+    let mut ram = Ram::new();
+    let tag = ram.tag(3, 1, VEHI, BASE + 0x4000 - 0x300);
+    let epoch = Epoch::new();
+    let v = TagStore::new().get::<Vehi>(&ram, &epoch, tag).unwrap().unwrap();
+    assert_eq!(v.extension_signature, 0);
+}
+
+#[test]
+fn the_extension_signature_is_the_definitions() {
+    assert_eq!(crate::EXTENSION_SIGNATURE, tags::defs::EXTENSION_SIGNATURE);
+}

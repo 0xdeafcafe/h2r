@@ -294,6 +294,7 @@ impl TagSource for Fake {
             key: key.clone(),
             body: Body::Tree(Tree {
                 region: Region::Metadata,
+                format: Default::default(),
                 nodes: vec![Node {
                     bytes: bytes.clone(),
                     count: 1,

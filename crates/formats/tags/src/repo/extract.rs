@@ -531,6 +531,7 @@ impl<'a, 's, R: Read + Seek> Walker<'a, 's, R> {
     fn finish(self) -> Tree {
         Tree {
             region: self.region,
+            format: Default::default(),
             nodes: self.nodes,
             raws: self.raws,
             losses: self.losses,

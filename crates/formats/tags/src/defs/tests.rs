@@ -1,7 +1,7 @@
 //! Definitions on invented tags, and against the checked-in schema.
 
 use super::*;
-use crate::repo::{Body, LooseTag, Node, Region, TagKey, Tree, Value};
+use crate::repo::{Body, LooseTag, Node, Region, TagFormat, TagKey, Tree, Value};
 use crate::schema::Schema;
 use map::TagId;
 
@@ -101,6 +101,7 @@ fn sample() -> LooseTag {
         key: key(b"test", "a\\b"),
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![
                 Node {
                     bytes: root,
@@ -792,4 +793,189 @@ fn builtin_view_lines_cite_their_source() {
             "{want} has view=rgb; found {found:?}"
         );
     }
+}
+
+/// An invented group with an engine extension area past its retail
+/// `0xc` bytes, and display groups on both sides of it.
+const EXTENDED: &str = "group extn 0x1c retail=0xc
+  0x0 f32 speed
+  0x4 f32 turn
+  0x8 f32 drag
+  0xc u32 extension_signature
+  0x10 f32 lag beside=speed
+  0x14 string marker beside=turn
+  0x18 f32 push beside=speed
+";
+
+fn extended() -> Defs {
+    let mut d = Defs::default();
+    d.parse_into("extended", EXTENDED).unwrap();
+    d
+}
+
+/// A retail record (the extension at its defaults) writes the retail
+/// root, and a retail root reads back with the extension at its defaults.
+#[test]
+fn a_record_without_its_extension_writes_and_reads_the_retail_root() {
+    let d = extended();
+    let def = d.group(FourCC(*b"extn")).unwrap();
+    assert_eq!(def.retail, Some(0xc));
+    let mut r = default_record(def);
+    r.set("speed", Val::Float(9.0)).unwrap();
+    let t = encode(def, TagKey::new(FourCC(*b"extn"), "a"), &r, Region::Metadata).unwrap();
+    let Body::Tree(tree) = &t.body else { panic!("a tree") };
+    assert_eq!(tree.nodes[0].size, 0xc, "the retail root");
+    assert_eq!(tree.nodes[0].bytes.len(), 0xc);
+    assert_eq!(decode(def, &t).unwrap(), r);
+    // The builder tree too.
+    let b = to_built(def, &r, &mut |_: &TagKey| None).unwrap();
+    assert_eq!(b.bytes.len(), 0xc);
+    assert_eq!(from_built(def, &b).unwrap(), r);
+}
+
+/// A Halo 3 record that uses its extension writes the whole root with
+/// the signature and the Halo 3 marker, and reads every field back.
+#[test]
+fn a_record_with_its_extension_writes_the_signature_and_reads_back() {
+    let d = extended();
+    let def = d.group(FourCC(*b"extn")).unwrap();
+    let mut r = default_record(def);
+    r.set("speed", Val::Float(9.0)).unwrap();
+    r.set("lag", Val::Float(0.15)).unwrap();
+    r.set("marker", Val::text("thrust")).unwrap();
+    let t = encode_as(def, TagKey::new(FourCC(*b"extn"), "a"), &r, Region::Metadata, TagFormat::Halo3).unwrap();
+    let Body::Tree(tree) = &t.body else { panic!("a tree") };
+    assert_eq!(tree.format, TagFormat::Halo3);
+    assert_eq!(tree.nodes[0].size, 0x1c);
+    assert!(def.extension_present(TagFormat::Halo3, &tree.nodes[0].bytes));
+    let back = decode(def, &t).unwrap();
+    assert_eq!(back.at("extension_signature"), Some(&Val::Int(i64::from(EXTENSION_SIGNATURE))));
+    assert_eq!(back.at("lag"), Some(&Val::Float(0.15)));
+    assert_eq!(back.at("marker"), Some(&Val::text("thrust")));
+    let b = to_built(def, &r, &mut |_: &TagKey| None).unwrap();
+    assert_eq!(b.bytes.len(), 0x1c);
+    assert_eq!(b.bytes[0xc..0x10], EXTENSION_SIGNATURE.to_le_bytes());
+    assert_eq!(from_built(def, &b).unwrap().at("lag"), Some(&Val::Float(0.15)));
+    // The marker decides, not the signature word: the same bytes in a
+    // Halo 2 or Halo 1 tag carry none, a Halo 3 root without the signature
+    // still does, and a retail-size root never does.
+    let mut bytes = tree.nodes[0].bytes.clone();
+    assert!(!def.extension_present(TagFormat::Halo2, &bytes));
+    assert!(!def.extension_present(TagFormat::Halo1, &bytes));
+    bytes[0xc..0x10].fill(0);
+    assert!(def.extension_present(TagFormat::Halo3, &bytes));
+    assert!(!def.extension_present(TagFormat::Halo3, &bytes[..0xc]));
+}
+
+/// A Halo 3 tag of a group with an extension always has the whole root,
+/// even with every extension field at its default, so a reader that goes
+/// by the marker never reads past a retail root; a tag of another format
+/// that sets an extension field is refused, naming it.
+#[test]
+fn the_extension_follows_the_format_marker() {
+    let d = extended();
+    let def = d.group(FourCC(*b"extn")).unwrap();
+    let key = TagKey::new(FourCC(*b"extn"), "a");
+    let mut r = default_record(def);
+    r.set("speed", Val::Float(9.0)).unwrap();
+    let t = encode_as(def, key.clone(), &r, Region::Metadata, TagFormat::Halo3).unwrap();
+    let tree = t.tree().unwrap();
+    assert_eq!(tree.nodes[0].size, 0x1c, "a Halo 3 tag has the whole root");
+    assert_eq!(decode(def, &t).unwrap().at("speed"), Some(&Val::Float(9.0)));
+    for format in [TagFormat::Halo2, TagFormat::Halo1] {
+        let t = encode_as(def, key.clone(), &r, Region::Metadata, format).unwrap();
+        assert_eq!((t.tree().unwrap().nodes[0].size, t.format()), (0xc, format), "{format}");
+    }
+    r.set("lag", Val::Float(0.15)).unwrap();
+    for format in [TagFormat::Halo2, TagFormat::Halo1] {
+        let e = encode_as(def, key.clone(), &r, Region::Metadata, format).unwrap_err();
+        assert_eq!(e.path, "lag", "{format}: {e}");
+        assert!(e.why.contains("halo3"), "{format}: {e}");
+    }
+    assert!(encode(def, key, &r, Region::Metadata).is_err(), "encode writes a Halo 2 tag");
+}
+
+/// A root of neither size is refused.
+#[test]
+fn a_root_of_another_size_is_refused() {
+    let d = extended();
+    let def = d.group(FourCC(*b"extn")).unwrap();
+    let mut tree = Tree::default();
+    tree.nodes.push(Node {
+        bytes: vec![0; 0x10],
+        count: 1,
+        size: 0x10,
+        align: 4,
+        fields: Vec::new(),
+    });
+    let t = LooseTag { key: TagKey::new(FourCC(*b"extn"), "a"), body: Body::Tree(tree) };
+    assert!(decode(def, &t).unwrap_err().why.contains("root is"));
+}
+
+/// The extension agrees with the schema on its retail part only.
+#[test]
+fn the_schema_sees_the_retail_part() {
+    let d = extended();
+    let def = d.group(FourCC(*b"extn")).unwrap();
+    let mut layout = def.retail_part().schema_fields().unwrap();
+    assert_eq!(layout.size, 0xc);
+    let a = agree(def, &layout).unwrap();
+    assert!(a.missing.is_empty(), "{:?}", a.missing);
+    layout.size = 0x1c;
+    assert!(!agree(def, &layout).unwrap().missing.is_empty());
+}
+
+/// `beside=` lists a field after the one it names, in byte order among
+/// those beside the same field; the bytes keep their order.
+#[test]
+fn display_groups_list_a_field_beside_the_one_it_names() {
+    let d = extended();
+    let def = d.group(FourCC(*b"extn")).unwrap();
+    let names: Vec<&str> = def.display_order().iter().map(|&i| def.fields[i].name.as_str()).collect();
+    assert_eq!(names, ["speed", "lag", "push", "turn", "marker", "drag", "extension_signature"]);
+    let offsets: Vec<u32> = def.fields.iter().map(|f| f.offset).collect();
+    assert_eq!(offsets, [0, 4, 8, 0xc, 0x10, 0x14, 0x18]);
+    // The text form keeps both attributes.
+    let text = text_of(&d, FourCC(*b"extn"));
+    assert!(text.contains("retail=0xc") && text.contains("beside=speed"), "{text}");
+    let mut again = Defs::default();
+    again.parse_into("again", &text).unwrap();
+    assert_eq!(again, d);
+}
+
+#[test]
+fn bad_extensions_and_display_groups_are_refused() {
+    let refuse = |text: &str, why: &str| {
+        let e = Defs::default().parse_into("t", text).unwrap_err();
+        assert!(e.why.contains(why), "{text}: {e}");
+    };
+    refuse("group extn 0x8 retail=0x4\n  0x0 f32 a\n  0x4 f32 b\n", "opens with");
+    refuse("group extn 0x8 retail=0x2\n  0x0 f32 a\n  0x4 u32 extension_signature\n", "crosses");
+    refuse("group extn 0x8 retail=0x8\n  0x0 f32 a\n  0x4 f32 b\n", "not below");
+    refuse("struct inner 0x4 retail=0x0\n  0x0 f32 a\n", "for a group line");
+    refuse("group extn 0x8\n  0x0 f32 a beside=c\n  0x4 f32 b\n", "no field of that name");
+    refuse("group extn 0x8\n  0x0 f32 a beside=a\n  0x4 f32 b\n", "beside itself");
+    refuse("group extn 0xc\n  0x0 f32 a\n  0x4 f32 b beside=a\n  0x8 f32 c beside=b\n", "itself beside");
+}
+
+/// `vehi`'s extension: past the retail `0x300`, every field beside a
+/// retail field, and a retail vehicle round-trips unchanged.
+#[test]
+fn the_vehi_extension_is_past_every_retail_byte() {
+    let def = Defs::builtin().group(FourCC(*b"vehi")).unwrap();
+    assert_eq!((def.retail, def.size), (Some(0x300), 0x3a0));
+    for f in def.fields.iter().filter(|f| f.offset > 0x300) {
+        let b = f.beside.as_deref().unwrap_or_else(|| panic!("{} has no display group", f.name));
+        assert!(def.field(b).unwrap().offset < 0x300, "{} beside {b}", f.name);
+    }
+    let mut r = default_record(def);
+    r.set("vehicle_type", Val::Enum(1)).unwrap();
+    r.set("maximum_forward_speed", Val::Float(9.0)).unwrap();
+    let t = encode(def, TagKey::new(FourCC(*b"vehi"), "v"), &r, Region::Metadata).unwrap();
+    let Body::Tree(tree) = &t.body else { panic!("a tree") };
+    assert_eq!(tree.nodes[0].size, 0x300, "a retail vehicle keeps the retail root");
+    let back = decode(def, &t).unwrap();
+    assert_eq!(back, r);
+    let again = encode(def, TagKey::new(FourCC(*b"vehi"), "v"), &back, Region::Metadata).unwrap();
+    assert_eq!(again, t, "decode and encode again change nothing");
 }
