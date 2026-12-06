@@ -180,13 +180,11 @@ enum Headset {
     None,
 }
 
+/// `adb devices` read as the game's headset watcher reads it
+/// (`game::vr_headset::parse_devices`).
 fn headset(devices: &str) -> Headset {
-    let states: Vec<&str> = devices
-        .lines()
-        .skip_while(|l| !l.starts_with("List of devices"))
-        .skip(1)
-        .filter_map(|l| l.split_whitespace().nth(1))
-        .collect();
+    let listed = game::vr_headset::parse_devices(devices);
+    let states: Vec<&str> = listed.iter().map(|d| d.state.as_str()).collect();
     let ready = states.iter().filter(|s| **s == "device").count();
     if ready > 0 {
         Headset::Ready(ready)

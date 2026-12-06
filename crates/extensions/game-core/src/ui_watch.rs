@@ -432,6 +432,7 @@ pub fn dialog<M: Gm + ?Sized>(m: &M) -> Option<Dialog> {
                                 | crate::lab_takeover::SCREEN
                                 | crate::lab_takeover::ALONGSIDE_SCREEN
                                 | crate::lab_takeover::RUNNING_SCREEN
+                                | crate::vr_headset::SCREEN
                                 | crate::ui_kit::picker::NAME
                                 | crate::ui_kit::picker::GAME_NAME
                         )

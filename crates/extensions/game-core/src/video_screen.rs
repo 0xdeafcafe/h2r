@@ -1,7 +1,7 @@
 //! Video opens from the main menu's Settings list and the pause
 //! menu's Player Settings, and Voice from the same two places. Video is a
 //! menu of two pages on the Controls layout: Display (Resolution, Frame
-//! Rate, Field of View, HUD Position and LOD Distance) and Graphics (the
+//! Rate, Field of View, HUD Position, LOD Distance and VR Headset) and Graphics (the
 //! rows of `content/ui/settings/graphics.yaml`, `crate::graphics_options`).
 //! Each row of the four screens of ours says what it does under the list
 //! while it has the focus. See docs/formats/settings/settings-menu.md "Video screen" for the trace.
@@ -43,7 +43,7 @@ use crate::list_class::{ListClass, ListLayout, Panel, PictureSpec, TextBlock};
 use crate::setting_defs::{
     AIM_ASSIST, FOV, FPS, HUD_POSITION, LOD_DISTANCE, PAD_LIGHTBAR, PAD_SPEAKER, RESOLUTION,
     STEAM_LEFT_PAD, STEAM_SENSITIVITY, STEAM_SPEAKER, SUPERBOUNCE_FALL_ASSIST, TOUCH_ACCEL, TOUCH_AUTO_FIRE, TOUCH_CROUCH,
-    TOUCH_GYRO, TOUCH_LOOK,
+    TOUCH_GYRO, TOUCH_LOOK, VR_ON_HEADSET,
 };
 use crate::speaker_row;
 use crate::ui::{self, List, Model, Row, Screen};
@@ -177,7 +177,7 @@ pub const GRAPHICS_ABOUT: &str =
 /// What each Display row says under the list, by its setting's key
 /// (`ui::Screen::describe`): the menu's words, shorter than the `Def`'s
 /// help, which `h2 settings` prints.
-pub static DISPLAY_HELP: [(&str, &str); 5] = [
+pub static DISPLAY_HELP: [(&str, &str); 6] = [
     (
         "graphics.resolution",
         "Native follows the window. Pick a size to fix the resolution the game is drawn at.",
@@ -197,6 +197,10 @@ pub static DISPLAY_HELP: [(&str, &str); 5] = [
     (
         "graphics.lod_distance",
         "How far away models keep their finest detail. Highest never drops it.",
+    ),
+    (
+        "vr.on_headset",
+        "What a VR headset plugged in by USB does. Ask offers to switch to VR, Always switches.",
     ),
 ];
 
@@ -413,6 +417,7 @@ pub fn model_with_native_target(
             .with_picker(FOV.key)
             .with_picker(HUD_POSITION.key)
             .with_picker(LOD_DISTANCE.key)
+            .with_picker(VR_ON_HEADSET.key)
             .describe(&DISPLAY_HELP);
         video = video
             .row(Row::open(DISPLAY_SCREEN).describe(DISPLAY_ABOUT))
@@ -647,6 +652,7 @@ mod tests {
                 RowKind::Setting(FOV.key),
                 RowKind::Setting(HUD_POSITION.key),
                 RowKind::Setting(LOD_DISTANCE.key),
+                RowKind::Setting(VR_ON_HEADSET.key),
             ]
         );
         let store = || Arc::new(Store::defaults(ALL));
@@ -658,7 +664,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(no_fov.rows(DISPLAY_LIST).len(), 4);
+        assert_eq!(no_fov.rows(DISPLAY_LIST).len(), 5);
         assert_eq!(no_fov.rows(LIST).len(), 2);
         assert_eq!(m.count(List::Settings, SETTINGS_ROWS), 4);
         assert_eq!(m.count(List::Controls, 6), 12);
@@ -1073,7 +1079,8 @@ mod tests {
         assert_eq!(drawn(&m, DISPLAY_LIST, 2), s("Field of View", "70"));
         assert_eq!(drawn(&m, DISPLAY_LIST, 3), s("HUD Position", "Pinned"));
         assert_eq!(drawn(&m, DISPLAY_LIST, 4), s("LOD Distance", "Highest"));
-        assert_eq!(drawn(&m, DISPLAY_LIST, 5), None);
+        assert_eq!(drawn(&m, DISPLAY_LIST, 5), s("VR Headset", "Ask"));
+        assert_eq!(drawn(&m, DISPLAY_LIST, 6), None);
         // Video's rows open their pages and show no value; the Graphics
         // page's own rows (Lighting, Shadows, ...) stay on the page's list
         // and never come to Video's.
@@ -1200,7 +1207,8 @@ mod tests {
         assert_eq!(press(&m, LIST, 0), Chosen::Open(DISPLAY_SCREEN), "Display opens its page");
         assert_eq!(press(&m, LIST, 1), Chosen::Open(GRAPHICS_SCREEN), "Graphics opens its page");
         assert_eq!(press(&m, LIST, 2), Chosen::Nothing);
-        assert_eq!(press(&m, DISPLAY_LIST, 5), Chosen::Nothing);
+        assert_eq!(press(&m, DISPLAY_LIST, 5), Chosen::Open("kit.picker"), "VR Headset opens its picker");
+        assert_eq!(press(&m, DISPLAY_LIST, 6), Chosen::Nothing);
         assert_eq!(press(&m, List::Controls, 5), Chosen::Nothing);
         assert_eq!(press(&m, List::Controls, 12), Chosen::Nothing);
         // Saved as the old code saved them; other keys kept.

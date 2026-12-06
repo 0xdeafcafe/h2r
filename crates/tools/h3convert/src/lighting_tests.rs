@@ -239,8 +239,14 @@ fn false_colour(lum: f32) -> [u8; 3] {
 }
 
 /// A `cfxs` root of invented values: `flags`, then exposure 0.5, the
-/// bounds 1 and 3, the target -4.
+/// bounds 1 and 3, the target -4; the alt exposure's two settings with
+/// no flags, stops 0.25 and blend 0.5.
 fn cfxs(flags: u16) -> h3map::Tag {
+    cfxs_with(flags, 0, [0.25, 0.5])
+}
+
+/// [`cfxs`] with the alt exposure's flags (both settings) and values.
+fn cfxs_with(flags: u16, alt_flags: u16, alt: [f32; 2]) -> h3map::Tag {
     struct Mem(Vec<u8>);
     impl h3map::tag::TagMemory for Mem {
         fn read_addr(&mut self, _addr: u32, len: usize) -> h3map::Result<Vec<u8>> {
@@ -249,7 +255,9 @@ fn cfxs(flags: u16) -> h3map::Tag {
     }
     let mut b = vec![0u8; 0xe4];
     b[0..2].copy_from_slice(&flags.to_be_bytes());
-    for (at, v) in [(0x4, 0.5f32), (0x10, 1.0), (0x14, 3.0), (0x18, -4.0)] {
+    b[0xc4..0xc6].copy_from_slice(&alt_flags.to_be_bytes());
+    b[0xd4..0xd6].copy_from_slice(&alt_flags.to_be_bytes());
+    for (at, v) in [(0x4, 0.5f32), (0x10, 1.0), (0x14, 3.0), (0x18, -4.0), (0xc8, alt[0]), (0xd8, alt[1])] {
         b[at..at + 4].copy_from_slice(&v.to_be_bytes());
     }
     let def = h3map::def::group(FourCc::new("cfxs").unwrap()).unwrap();
@@ -257,17 +265,30 @@ fn cfxs(flags: u16) -> h3map::Tag {
 }
 
 /// The exposure fields read as default.xex applies them: bit 2 the
-/// luminance feedback, bit 0 settings that pass on to the next tag.
+/// luminance feedback, bit 0 settings that pass on to the next tag (the
+/// globals' camera effects), each setting on its own.
 #[test]
 fn a_camera_effects_tag_gives_its_exposure_or_passes_on() {
-    let want = Exposure { auto: false, exposure: 0.5, minimum: 1.0, maximum: 3.0, auto_target: -4.0 };
-    assert_eq!(exposure(&cfxs(0x10).root).unwrap(), Some(want));
-    assert_eq!(exposure(&cfxs(0x14).root).unwrap(), Some(Exposure { auto: true, ..want }));
-    assert_eq!(exposure(&cfxs(0x15).root).unwrap(), None);
+    let alt = Some(lm::AltExposure { stops: 0.25, blend: 0.5 });
+    let want = Exposure { auto: false, exposure: 0.5, minimum: 1.0, maximum: 3.0, auto_target: -4.0, alt };
+    assert_eq!(exposure(&cfxs(0x10).root, None).unwrap(), Some(want));
+    assert_eq!(exposure(&cfxs(0x14).root, None).unwrap(), Some(Exposure { auto: true, ..want }));
+    assert_eq!(exposure(&cfxs(0x15).root, None).unwrap(), None);
+    let globals = cfxs_with(0x14, 0x11, [0.0, 0.3]);
+    let from_globals = Some(lm::AltExposure { stops: 0.0, blend: 0.3 });
+    assert_eq!(
+        exposure(&cfxs(0x15).root, Some(&globals.root)).unwrap(),
+        Some(Exposure { auto: true, ..want }),
+        "the exposure passes on; the alt settings are its own"
+    );
+    let passes = cfxs_with(0x10, 0x11, [9.0, 9.0]);
+    assert_eq!(exposure(&passes.root, Some(&globals.root)).unwrap(), Some(Exposure { alt: from_globals, ..want }));
+    assert_eq!(exposure(&passes.root, None).unwrap(), Some(Exposure { alt: None, ..want }));
 }
 
 /// Guardian's scenario names its own camera effects, with the luminance
-/// feedback on and the exposure held between 1.25 and 2.5 stops.
+/// feedback on and the exposure held between 1.25 and 2.5 stops; its alt
+/// exposure settings pass on (flags 0x11) to `globals\default`'s.
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_guardian_lighting_carries_the_camera_exposure() {
@@ -276,7 +297,14 @@ fn disc_guardian_lighting_carries_the_camera_exposure() {
     eprintln!("guardian exposure: {e:?}");
     assert_eq!(
         e,
-        Exposure { auto: true, exposure: 0.0, minimum: 1.25, maximum: 2.5, auto_target: f32::from_bits(0xc08f_2a72) }
+        Exposure {
+            auto: true,
+            exposure: 0.0,
+            minimum: 1.25,
+            maximum: 2.5,
+            auto_target: f32::from_bits(0xc08f_2a72),
+            alt: Some(lm::AltExposure { stops: 0.0, blend: f32::from_bits(0x3e99_999a) }),
+        }
     );
 }
 

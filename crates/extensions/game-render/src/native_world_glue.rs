@@ -2101,7 +2101,7 @@ fn halo3_bundle(key: &BspKey, checksum: u32) -> Option<content::lightmap_bundle:
                 Ok(b) => {
                     logging::info!(target: "native_world", "{} BSP {}: halo 3 lighting from {}", key.map, key.index, path.display());
                     match &b.manifest.exposure {
-                        Some(e) => logging::info!(target: "native_world", "{} BSP {}: camera exposure {e:?}, g_exposure.x {}", key.map, key.index, native_render::h3::world::exposure(Some(&b))),
+                        Some(e) => logging::info!(target: "native_world", "{} BSP {}: camera exposure {e:?}, {:?}", key.map, key.index, native_render::h3::world::Camera::of(Some(&b))),
                         None => logging::info!(target: "native_world", "{} BSP {}: the bundle carries no camera exposure (the scenario's passes on, or an import before it was read); halo 3 materials draw at exposure {}", key.map, key.index, native_render::h3::world::EXPOSURE),
                     }
                     return Some(b);

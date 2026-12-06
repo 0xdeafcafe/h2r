@@ -12,7 +12,7 @@ use std::io::BufReader;
 use content::texture_pack::{Curve, Pack};
 use map::TagId;
 use native_render::gpu::Image;
-use native_render::h3::world::{EXPOSURE, H3Look, H3World, mean_texel};
+use native_render::h3::world::{Camera, EXPOSURE, H3Look, H3World, mean_texel};
 use native_render::world::{Batch, World, WorldVertex};
 use tags::h3_shader::Halo3Shader;
 
@@ -284,12 +284,12 @@ fn disc_guardian_renders_through_the_standard_family() {
             .collect();
         let mut maps = |k: u64| image(pack, k);
         let bundle = (look == Look::Lit).then_some(&lighting.bundle);
-        let exposure = match look {
-            Look::Albedo => std::f32::consts::PI,
-            Look::Untextured => EXPOSURE,
-            Look::Lit => exposure_lit,
+        let camera = match look {
+            Look::Albedo => Camera::at(std::f32::consts::PI),
+            Look::Untextured => Camera::at(EXPOSURE),
+            Look::Lit => Camera::of(bundle),
         };
-        let mut world_h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut maps, bundle, exposure).unwrap();
+        let mut world_h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut maps, bundle, camera).unwrap();
         assert!(world_h3.pipelines(&ctx.device, color_format, depth_format, &wgpu::StencilState::default()));
         for (dir, forward) in [("x+", [1.0, 0.0, 0.0]), ("x-", [-1.0, 0.0, 0.0]), ("y+", [0.0, 1.0, 0.0]), ("y-", [0.0, -1.0, 0.0])] {
             let camera = frame_types::camera::RenderCamera {

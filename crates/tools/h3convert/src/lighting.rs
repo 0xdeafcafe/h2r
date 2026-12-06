@@ -7,7 +7,7 @@
 //! | `lightmap_compress_scale_0..3`, `_dominant` | multiplied in: the bundle holds the SH itself |
 //! | a cluster or instance's `lightprobe_texture_array_index` | a [`Chart`] naming that page |
 //! | an instance's `pervertex_block_index` and its buffer in the lighting geometry | a vertex stream ([`decode_vertex`]) and a [`Chart`] naming it; streams numbered in instance order ([`instances`]) |
-//! | the scenario's `camera_effects` (`cfxs`): its exposure fields | the manifest's [`Exposure`] ([`exposure`]) |
+//! | the scenario's `camera_effects` (`cfxs`), the globals' where it passes a setting on: its exposure and alt exposure fields | the manifest's [`Exposure`] ([`exposure`]) |
 //!
 //! Each coefficient is the sum of a slice pair, the pair's alphas a scale:
 //! `L_k = scale_k * a.w * b.w * (2 (a.rgb + b.rgb) - 2)` for slices
@@ -16,7 +16,7 @@
 
 use std::io::{Read, Seek};
 
-use content::lightmap_bundle::{Basis, Bundle, Chart, Exposure, Manifest, Owner, ShLevel, ShPage, Stream, StreamData, f16_pack};
+use content::lightmap_bundle::{AltExposure, Basis, Bundle, Chart, Exposure, Manifest, Owner, ShLevel, ShPage, Stream, StreamData, f16_pack};
 use content::{Hasher, Sha256};
 use h3map::bitmap::{Bitmap, Format, Kind, Pages, read_levels};
 use h3map::resource::MapSet;
@@ -68,22 +68,52 @@ fn float(s: &Struct, name: &str) -> Result<f32> {
 /// The exposure fields of a `cfxs` (`camera_fx_settings`) tag, as
 /// default.xex applies them (0x8216ae48): bit 0 of `exposure_flags`
 /// passes the settings on to the next tag of the chain, bit 2 turns the
-/// luminance feedback on. `None` for settings that pass on: the next tag
-/// of retail's chain is the globals', which is not read.
-pub fn exposure(cfxs: &Struct) -> Result<Option<Exposure>> {
-    let flags = cfxs
-        .flag_names("exposure_flags")
-        .ok_or_else(|| invalid(format!("{} has no exposure_flags", cfxs.def.name)))?;
-    if flags.contains(&"inherit") {
-        return Ok(None);
-    }
+/// luminance feedback on. `None` for exposure settings that pass on and
+/// no `globals` tag to take them from.
+///
+/// `globals` is the next tag of retail's chain, the `cfxs` the globals
+/// tag names (`matg + 0x4fc`). Each setting passes on alone: the alt
+/// exposure's two ([`AltExposure`]) come from `globals` when their own
+/// bit 0 is set, as 0x8216ae48 takes the chain's last tag whatever its
+/// flags.
+pub fn exposure(cfxs: &Struct, globals: Option<&Struct>) -> Result<Option<Exposure>> {
+    let inherits = |s: &Struct, field: &str| -> Result<bool> {
+        Ok(s.flag_names(field)
+            .ok_or_else(|| invalid(format!("{} has no {field}", s.def.name)))?
+            .contains(&"inherit"))
+    };
+    // The tag a setting is taken from: this one, else the globals'.
+    let from = |field: &str| -> Result<Option<&Struct>> {
+        Ok(if !inherits(cfxs, field)? { Some(cfxs) } else { globals })
+    };
+    let alt = match (from("alt_exposure_flags")?, from("alt_exposure_blend_flags")?) {
+        (Some(a), Some(b)) => Some(AltExposure { stops: float(a, "alt_exposure")?, blend: float(b, "alt_exposure_blend")? }),
+        _ => None,
+    };
+    let Some(e) = from("exposure_flags")? else { return Ok(None) };
+    let flags = e.flag_names("exposure_flags").unwrap_or_default();
     Ok(Some(Exposure {
         auto: flags.contains(&"auto_exposure"),
-        exposure: float(cfxs, "exposure")?,
-        minimum: float(cfxs, "exposure_minimum")?,
-        maximum: float(cfxs, "exposure_maximum")?,
-        auto_target: float(cfxs, "auto_exposure_target")?,
+        exposure: float(e, "exposure")?,
+        minimum: float(e, "exposure_minimum")?,
+        maximum: float(e, "exposure_maximum")?,
+        auto_target: float(e, "auto_exposure_target")?,
+        alt,
     }))
+}
+
+/// The `cfxs` the globals tag names (`matg + 0x4fc`, its datum at
+/// `+0x508`): the last tag of retail's camera settings chain
+/// (0x8216ae48). `None` when the map has no globals tag or it names none.
+pub fn globals_camera<R: Read + Seek>(set: &mut MapSet<R>) -> Result<Option<h3map::Tag>> {
+    let Ok(matg) = set.main.singleton(FourCc::new("matg").unwrap()) else { return Ok(None) };
+    let bytes = set.main.read_tag(matg)?;
+    let Some(r) = bytes.get(0x4fc..0x50c) else { return Ok(None) };
+    let datum = TagId(u32::from_be_bytes(r[0xc..0x10].try_into().unwrap()));
+    if &r[0..4] != b"cfxs" || datum.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(set.main.read_typed(datum)?))
 }
 
 /// One texture array's slices of image `i` as RGBA8, checked to be
@@ -373,12 +403,14 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, map: &str) -> Re
     }
 
     let camera = scnr.root.tag_ref("camera_effects").map(|r| r.datum).filter(|d| !d.is_none());
+    let globals = globals_camera(set)?;
     let exposure = match camera {
-        Some(id) => exposure(&set.main.read_typed(id)?.root)?,
+        Some(id) => exposure(&set.main.read_typed(id)?.root, globals.as_ref().map(|t| &t.root))?,
         None => None,
     };
     if let Some(e) = &exposure {
-        for v in [f32::from(u8::from(e.auto)), e.exposure, e.minimum, e.maximum, e.auto_target] {
+        let alt = e.alt.map_or([f32::NAN; 2], |a| [a.stops, a.blend]);
+        for v in [f32::from(u8::from(e.auto)), e.exposure, e.minimum, e.maximum, e.auto_target, alt[0], alt[1]] {
             hash.update(&v.to_le_bytes());
         }
     }

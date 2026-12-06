@@ -37,7 +37,7 @@ flowchart LR
 | Material passes | Halo 3's albedo and lighting passes fused into one forward WGSL pass per material; same maths, Halo 2's frame ([materials.md](materials.md)) |
 | Static lighting | Halo 3's SH goes into Halo 2's lightmap bundle; one WGSL arm reads both Halo 2 and Halo 3 bakes ([lighting.md](lighting.md), [gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md)) |
 | Fog | Halo 2's, authored per level ([scenario.md](scenario.md)) |
-| HDR | Halo 3 surfaces apply Halo 3's exposure, then write into Halo 2's LDR frame. An HDR frame with tone mapping for Halo 2 maps is a later debug-menu row ([debug-menu.md](../../extensions/debug-menu/debug-menu.md)), off by default |
+| HDR | Halo 3 surfaces apply Halo 3's exposure and final_composite's tone curve, then write into Halo 2's LDR frame ([materials.md](materials.md) "To the screen"; no bloom). An HDR frame with tone mapping for Halo 2 maps is a later debug-menu row ([debug-menu.md](../../extensions/debug-menu/debug-menu.md)), off by default |
 | Sound | Our own XMA2 decoder in Rust, no external tool ([xma.md](../../formats/xma/xma.md)) |
 | Milestone 1 | Guardian playable under the Halo 1 and Halo 2 sandboxes, with its ambient sound |
 

@@ -410,6 +410,7 @@ def root_exports():
             "content/ui/screens/theater.playback.yaml",
             "content/ui/screens/variant-more-options.yaml",
             "content/ui/screens/variant-quick.yaml",
+            "content/ui/screens/vr.headset.yaml",
             "content/ui/settings/graphics.yaml",
             "content/ui/settings/more-options.yaml",
             "content/ui/skins/page-list.yaml",

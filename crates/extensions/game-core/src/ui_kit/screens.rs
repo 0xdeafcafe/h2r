@@ -270,7 +270,7 @@ pub fn account_spec(a: &crate::account_screen::AccountScreen, now: i64) -> Scree
 
 /// The screens `h2 ui preview` knows, including the design specimens
 /// and layout gallery. Append new screens to preserve existing ids.
-pub const NAMES: [&str; 91] = [
+pub const NAMES: [&str; 92] = [
     "forge.objects",
     "forge.properties",
     "forge.tools",
@@ -301,6 +301,7 @@ pub const NAMES: [&str; 91] = [
     crate::lab_takeover::SCREEN,
     crate::lab_takeover::ALONGSIDE_SCREEN,
     crate::lab_takeover::RUNNING_SCREEN,
+    crate::vr_headset::SCREEN,
     "clankers",
     crate::firefight_options::SCREEN,
     crate::clanker_card::SCREEN,
@@ -767,6 +768,7 @@ pub fn list_page(name: &str) -> Option<ListPage> {
         crate::lab_takeover::SCREEN => list(crate::lab_takeover::sample_page()),
         crate::lab_takeover::ALONGSIDE_SCREEN => list(crate::lab_takeover::sample_alongside_page()),
         crate::lab_takeover::RUNNING_SCREEN => list(crate::lab_takeover::sample_running_page()),
+        crate::vr_headset::SCREEN => list(crate::vr_headset::sample_page()),
         crate::custom_games::browser_filters::SCREEN => {
             list(crate::custom_games::browser_filters::sample_page())
         }
