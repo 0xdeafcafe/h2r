@@ -1,0 +1,19 @@
+[package]
+name = "sim-h3"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "Halo 3 biped movement, shields and damage as a native sim system (docs/rewrites/h3-bipeds.md)"
+
+[package.metadata.h2]
+status = "in progress"
+doc = ["rewrites/h3-bipeds.md"]
+
+[dependencies]
+# The format table's `TagFormat`: a definition in Halo 3's format is marked.
+sim-tags.workspace = true
+# The `Store` the `H3` section is, and its save reader and writer.
+sim-world.workspace = true
+
+[lints]
+workspace = true

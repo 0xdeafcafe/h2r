@@ -94,6 +94,9 @@ pub mod kind {
     /// The Halo 1 physics state of the objects whose definition names an
     /// `h1mv` entry (`sim_h1::H1Store`, docs/rewrites/h1-physics.md).
     pub const H1: u16 = 19;
+    /// The Halo 3 biped state of the bipeds whose definition is in Halo 3's
+    /// format (`sim_h3::H3Store`, docs/rewrites/h3-bipeds.md).
+    pub const H3: u16 = 20;
     /// The test store; the one store wave 1 fills.
     pub const PROBE: u16 = 0x100;
 }

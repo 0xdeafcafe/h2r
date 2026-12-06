@@ -22,6 +22,7 @@ sandbox: halo3
 name: Halo 3
 prefix: 'halo3\'
 health: halo2                 # Halo 3's own health model: not yet
+movement: halo3               # Halo 3 bipeds move by Halo 3's step (docs/rewrites/h3-bipeds.md, "Which objects"); one without its data logs a gap and runs Halo 2's update
 hud: halo3                    # Halo 3's own HUD (docs/tools/h3/hud.md): its biped and weapons name it; the style moves the motion sensor
 player:
   # The Spartan, put by `h2 import halo3` with Guardian

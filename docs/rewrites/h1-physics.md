@@ -43,8 +43,13 @@ object creation each biped and vehicle looks for that model's data:
 A Halo 1 weapon, item, projectile or scenery object runs Halo 2's update
 with Halo 1 gravity under `halo1` (see "Gravity").
 
-The dispatch is one place in `sim-objects`: the vehicle and biped updates
-read the object's resolved model, not its definition, each tick. An object
+The dispatch is one place in `sim-objects` (`movement::route`, with
+`MovementModel`, `Data` and `Route`): the vehicle and biped updates ask it
+with the match's model and the data the definition has. `halo1` with an
+`h1mv` runs `h1_step`; `halo1` without it, or `halo3` for a biped without
+Halo 3's data, is the named gap; `halo3` vehicles run Halo 2's update (Halo
+3 vehicles are not that system); `halo2` never branches. The model is read
+from the sandbox at each game start and sealed by the first dispatch. An object
 never borrows another game's numbers by role: on a Halo 1 map the sandbox's
 role swaps already place Halo 1's own vehicles, so a gap appears only under
 a script override or a mixed sandbox. A converted tag's identity is the
@@ -305,7 +310,7 @@ oracle level or test named, plus `cargo xtask test -p <crates>`.
 | 2 | Oracle cases and census | scripted control per type and biped entry; a census of every disc `vehi` (type, radius sign, point counts) and `bipd` flags; a dated note confirming each **S** role | 1 | built: census and one control case per vehicle type (`tests/h1_census.rs`, `tests/h1_oracle_control.rs`), type names confirmed ([census](notes/2026-12-06-h1-physics-census.md)); the biped cases and the stage roles are open |
 | 3 | Layouts and store entry | `h1-contract` readers; the `h1mv` entry beside the converted vehicle or biped (`to_store.rs`); round trip keeps every byte, a positive radius and an unknown type are named errors | - | built |
 | 4 | System shell and state | `h1mv` lookup at creation, per-object state, `Store`, `World` trait, two branches calling an empty step; save round trip byte-equal, Halo 2 objects unchanged | - | built: `H1Store` (section kind `H1`), the lookup and the branches; the live hosts attach the store in slice 8 |
-| 4b | Movement model | the sandbox `movement` field and the rules capability, the per-match `MovementModel`, the dispatch in `sim-objects` by the resolved model (shared with `sim_h3`), the gap and its `check.run` row, identity from the `H2TG` source-format marker (`obje +0xa4`/`+0xa8` mark removed) | 4 | open |
+| 4b | Movement model | built: the sandbox `movement` field, the per-match `MovementModel` and the one dispatch in `sim-objects` (`movement.rs`, shared with `sim_h3`), the gap (logged once per definition, listed by `movement::gaps`); open: the rules capability binding, the gap's `check.run` row, identity from the `H2TG` source-format marker (the `obje +0xa4`/`+0xa8` mark stays until the Halo 1 coordinator removes it) | 4 | built in part |
 | 5 | Collision adapter | `queries/{features,liquid}.rs`, the game `World`, the Halo 2 material table; agrees with `trace` on sampled disc points | 4 | built: walk, features, tests, the sweep (`0x864c0` over `0x85d10`, `0x85a00`, `0x85720`; `World::sweep`), the height half of `0x851e0`, `World` and table (`sim-collision/src/queries/{features,liquid}.rs`, `sim-h1/src/{features,structure}.rs`, `h1-contract/src/physics/h2_materials.rs`); disc checks `tests/h1_structure_disc.rs` (features against the BSP vector test on three maps) and h1convert `tests/h2_materials_disc.rs` (every disc global material maps or is a named no-type) pass |
 | 6 | Mass point forces | `0x81900`, `0x83970`, `0x82380`; oracle level 1 on three disc vehicles | 1, 3, 4 | built: `sim_h1::physics` (`frame.rs` `0x81900`, `forces.rs` `0x83970` with `0x80f80`, `0xb1050`, `0x12360`, `ground.rs` `0x82380`, `matrix.rs` `0xb5ea0`, `0xb5b40`, `0xb5f60`, `record.rs` the `0x130`-byte record); level 1 cases in `tests/h1_oracle_kernels.rs` (turret, warthog, ghost) pass bit for bit on the disc |
 | 7 | Integrate and sweep | `0x81b90` (integrate through the inertia matrices, `0x81070`, `0xb64a0`, `0xb5780`, `0xb5aa0`, `0xb5710`; up to four passes of a ray per mass point, `0x1721b0` flags `0xc0a1`; place, `0x8eb90`), the queued force cells of `0x84d40`, `0x84c00` with no other object; oracle level 2 | 5, 6 | built: `sim_h1::physics` (`integrate.rs` `0x81b90` with `0x81070`, `0x11120`, `0xb6090`, `0xb5e40`; `matrix.rs` `0xb64a0`, `0xb5780`, `0xb5aa0`, `0xb5710`; `entry.rs` `0x84d40` with the queued cells and `0x84c00` changing nothing with no other object); level 2 cases in `tests/h1_oracle_entry.rs` |

@@ -262,6 +262,26 @@ pub trait BipedHost {
         let _ = (object, entry);
         crate::h1::Step::Unported(crate::h1::NO_STORE)
     }
+
+    /// The Halo 3 biped step (`sim_h3::biped::step`) for a biped whose
+    /// definition is in Halo 3's format. A host with no `H3` store answers
+    /// [`crate::h3::NO_STORE`].
+    fn h3_step(&mut self, object: u32) -> crate::h3::Step {
+        let _ = object;
+        crate::h3::Step::Unported(crate::h3::NO_STORE)
+    }
+
+    /// The match's movement model; the first call of a match seals it
+    /// against a rules override ([`crate::movement`]).
+    fn movement_model(&mut self) -> crate::movement::MovementModel {
+        crate::movement::resolve()
+    }
+
+    /// The format of the definition `datum` (the loaded map's format
+    /// table, `sim_tags::formats`).
+    fn format_of(&self, datum: u32) -> sim_tags::formats::TagFormat {
+        sim_tags::formats::of(datum)
+    }
 }
 
 #[cfg(test)]
@@ -291,6 +311,12 @@ pub(crate) mod fake {
         pub(crate) length: u32,
         /// What `h1_step` answers; `None` is the trait's default.
         pub(crate) h1: Option<crate::h1::Step>,
+        /// What `h3_step` answers; `None` is the trait's default.
+        pub(crate) h3: Option<crate::h3::Step>,
+        /// The match's movement model.
+        pub(crate) model: crate::movement::MovementModel,
+        /// The format `format_of` answers for every definition.
+        pub(crate) format: sim_tags::formats::TagFormat,
     }
 
     impl Fake {
@@ -505,6 +531,16 @@ pub(crate) mod fake {
         fn h1_step(&mut self, object: u32, entry: u32) -> crate::h1::Step {
             self.log.push(format!("h1_step({object:#x}, {entry:#x})"));
             self.h1.unwrap_or(crate::h1::Step::Unported(crate::h1::NO_STORE))
+        }
+        fn h3_step(&mut self, object: u32) -> crate::h3::Step {
+            self.log.push(format!("h3_step({object:#x})"));
+            self.h3.unwrap_or(crate::h3::Step::Unported(crate::h3::NO_STORE))
+        }
+        fn movement_model(&mut self) -> crate::movement::MovementModel {
+            self.model
+        }
+        fn format_of(&self, _: u32) -> sim_tags::formats::TagFormat {
+            self.format
         }
     }
 
