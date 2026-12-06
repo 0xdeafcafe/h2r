@@ -458,6 +458,7 @@ impl H3Objects {
         };
         let frame_buffer = buffer(&self.device, "h3 object frame", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&crate::h1::world::frame_bytes(view)));
         let camera_buffer = buffer(&self.device, "h3 object camera", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&camera.bytes()));
+        let eye_buffer = buffer(&self.device, "h3 object eye", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&world::eye_of(view)));
         let frame = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("h3 object frame"),
             layout: &self.layouts.frame,
@@ -465,6 +466,7 @@ impl H3Objects {
                 wgpu::BindGroupEntry { binding: 0, resource: frame_buffer.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.wraps[world::wrap_index()]) },
                 wgpu::BindGroupEntry { binding: 2, resource: camera_buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: eye_buffer.as_entire_binding() },
             ],
         });
         let pipeline = self.pipeline(formats.0, formats.1);

@@ -429,7 +429,11 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
         Some(width) => theme::field_button(ui, id, text, theme::Trail::Chevron, width),
         None => {
             let open = ui.is_popup_open(&list);
-            theme::menu_button(ui, &label, open)
+            if in_strip() {
+                strip_menu_button(ui, &label, text, open)
+            } else {
+                theme::menu_button(ui, &label, open)
+            }
         }
     };
     if clicked {
@@ -447,6 +451,37 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
     let popup = ui.begin_popup(&list);
     drop(style);
     popup
+}
+
+/// Whether the window being built is the viewport's: its strip's menus
+/// rest `DIM` like its pickers and tools, and take `TEXT` on hover.
+fn in_strip() -> bool {
+    crate::probe::current_window().to_ascii_lowercase().contains("viewport")
+}
+
+/// [`theme::menu_button`] with the strip's ink: `DIM` at rest, `TEXT` when
+/// hovered, pressed or open.
+fn strip_menu_button(ui: &Ui, label: &str, text: &str, open: bool) -> bool {
+    let tw = ui.calc_text_size(text)[0];
+    let width = if text.is_empty() { theme::CONTROL_H } else { tw + 16.0 + theme::MENU_MARK };
+    let clicked = ui.invisible_button(label, [width, theme::CONTROL_H]);
+    let (hovered, held) = (ui.is_item_hovered(), ui.is_item_active());
+    let [x, y] = ui.item_rect_min();
+    let fill = if open || held {
+        theme::PRESS
+    } else if hovered {
+        theme::HOVER
+    } else {
+        [0.0; 4]
+    };
+    let ink = if open || held || hovered { theme::TEXT } else { theme::DIM };
+    let dl = theme::paint();
+    dl.add_rect([x, y], [x + width, y + theme::CONTROL_H], fill).rounding(5.0).filled(true).build();
+    let top = y + ((theme::CONTROL_H - ui.text_line_height()) * 0.5).round();
+    dl.add_text([x + 8.0, top], ink, text);
+    let cx = if text.is_empty() { x + width * 0.5 } else { x + 8.0 + tw + 6.0 + 3.0 };
+    theme::chevron_on(&dl, [cx, y + theme::CONTROL_H * 0.5], theme::Chevron::Down, 6.0, theme::DIM);
+    clicked
 }
 
 /// Bound the size of the next popup (the one a [`menu`] opens next): at

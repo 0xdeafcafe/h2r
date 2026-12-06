@@ -27,7 +27,7 @@ pub const PADDING: &str = "Padding: shown, not edited.";
 pub const NO_NAMES: &str = "No field of this kind of tag has a name yet.";
 
 /// Words written in upper case in a derived label.
-const ACRONYMS: [&str; 7] = ["lod", "hud", "ai", "bsp", "id", "fov", "uv"];
+const ACRONYMS: [&str; 9] = ["lod", "hud", "ai", "bsp", "id", "fov", "uv", "adpcm", "wma"];
 
 /// The game link as the panel shows it: effects show only with a game
 /// connected on the same map.
@@ -351,11 +351,16 @@ pub fn label(f: &Field) -> String {
 /// and [`ACRONYMS`] upper case.
 pub fn words(name: &str) -> String {
     let mut out = String::new();
+    // A name that starts with a digit is written `f_22_khz`: the `f_` is
+    // only there to make an identifier.
+    let name = name.strip_prefix("f_").filter(|rest| rest.starts_with(|c: char| c.is_ascii_digit())).unwrap_or(name);
     for (i, w) in name.split('_').filter(|w| !w.is_empty()).enumerate() {
         if i > 0 {
             out.push(' ');
         }
-        if ACRONYMS.contains(&w.to_ascii_lowercase().as_str()) {
+        if w.eq_ignore_ascii_case("khz") {
+            out.push_str("kHz");
+        } else if ACRONYMS.contains(&w.to_ascii_lowercase().as_str()) {
             out.push_str(&w.to_ascii_uppercase());
         } else if i == 0 {
             let mut c = w.chars();
@@ -487,6 +492,15 @@ pub fn kind_words(doc: &TagDoc, group: map::FourCC) -> String {
     match doc.registry().group(group).and_then(|l| l.title.as_ref()) {
         Some(tags::registry::Title::Text(t)) => t.clone(),
         _ => tags::defs::fourcc_text(group),
+    }
+}
+
+/// A tag kind for the eye: [`kind_words`], and where the group has no
+/// title the kinds table's word, never the raw code when one is known.
+pub fn kind_name(doc: &TagDoc, group: map::FourCC) -> String {
+    match doc.registry().group(group).and_then(|l| l.title.as_ref()) {
+        Some(tags::registry::Title::Text(t)) => t.clone(),
+        _ => crate::app::kinds::group_word(group).map_or_else(|| tags::defs::fourcc_text(group), str::to_owned),
     }
 }
 

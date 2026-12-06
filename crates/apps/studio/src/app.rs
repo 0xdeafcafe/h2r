@@ -1659,7 +1659,7 @@ impl App {
                     self.info(format!("added {kind:?} {n}"));
                 }
             }
-            Action::FrameAll => self.session.frame_all(),
+            Action::FrameAll => self.frame_level_camera(),
             Action::FocusSelected => self.frame_selection(),
             Action::SetFlySpeed(speed) => self.set_fly_speed(speed),
             Action::SetAllowGrowth(allow) => {

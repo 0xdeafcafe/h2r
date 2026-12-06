@@ -179,16 +179,63 @@ pub fn render_model<R: Read + Seek>(
     finish(map, files, mode, mode, built.model, &geo)
 }
 
+/// The least mean brightness (0..1) a preview's base map is lifted to. The
+/// preview renderer is unlit (flat base maps), so a dark map (a black
+/// rifle) would vanish on the dark well; this stands for the 0.40 ambient
+/// the well's lighting asks for.
+const LIFT_FLOOR: f32 = 0.40;
+/// The most a base map is lifted by.
+const LIFT_MAX: f32 = 4.0;
+
+/// `image` with its colour scaled up when its mean brightness is under
+/// [`LIFT_FLOOR`]; alpha is kept. Unchanged otherwise.
+fn lift_dark(image: Image) -> Image {
+    let rgba = &image.rgba;
+    let (mut sum, mut n) = (0.0f64, 0u64);
+    for p in rgba.chunks_exact(4).step_by(7) {
+        if p[3] > 8 {
+            sum += (0.2126 * f64::from(p[0]) + 0.7152 * f64::from(p[1]) + 0.0722 * f64::from(p[2])) / 255.0;
+            n += 1;
+        }
+    }
+    if n == 0 {
+        return image;
+    }
+    let mean = (sum / n as f64) as f32;
+    if mean >= LIFT_FLOOR {
+        return image;
+    }
+    let gain = (LIFT_FLOOR / mean.max(1e-3)).min(LIFT_MAX);
+    let scale = |bytes: &[u8]| -> Vec<u8> {
+        bytes
+            .chunks_exact(4)
+            .flat_map(|p| {
+                let c = |v: u8| (f32::from(v) * gain).round().min(255.0) as u8;
+                [c(p[0]), c(p[1]), c(p[2]), p[3]]
+            })
+            .collect()
+    };
+    Image::from_rgba(image.width, image.height, scale(rgba), image.mips.iter().map(|m| scale(m)).collect())
+}
+
+/// What a model with nothing to draw says.
+pub const NOTHING_TO_DRAW: &str = "This model has no parts the preview can draw.";
+
 fn finish<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut ResourceFiles,
     key: TagId,
     mode: TagId,
-    model: Model,
+    mut model: Model,
     geo: &RenderModelGeometry,
 ) -> Result<Piece, String> {
+    if model.draws.is_empty() && model.transparents.is_empty() {
+        return Err(NOTHING_TO_DRAW.into());
+    }
+    // A model of transparent and alpha-tested sections only draws them as
+    // its picture: its first draws are the opaque ones, none here.
     if model.draws.is_empty() {
-        return Err("the render model has nothing opaque to draw".into());
+        model.draws = std::mem::take(&mut model.transparents);
     }
     let mut base = HashMap::new();
     let mut untextured = Vec::new();
@@ -199,7 +246,7 @@ fn finish<R: Read + Seek>(
             .map(|x| x.shader.id)
             .and_then(|shader| load::base_map(map, shader))
             .and_then(|bitmap| load::decode_first(map, files, bitmap));
-        let image = picture.unwrap_or_else(|| {
+        let image = picture.map(lift_dark).unwrap_or_else(|| {
             untextured.push(m);
             Image::solid(UNTEXTURED)
         });

@@ -34,11 +34,13 @@ fn short(tag: &str) -> String {
 
 pub(super) fn section(ui: &Ui, app: &mut App) {
     let view = app.patch_view();
-    ui.text(format!("Edits go to {}", view.package));
-    if !view.receipt.is_empty() {
-        ui.same_line();
-        ui.text_colored(theme::FAINT, format!("\u{b7} {}", view.receipt));
-    }
+    // The package and what its patches reach: `Scratch · 0 maps`.
+    let mut name = view.package.chars();
+    let name: String = name.next().map_or_else(String::new, |c| c.to_uppercase().chain(name).collect());
+    let reach = if view.receipt.is_empty() { "0 maps" } else { view.receipt.as_str() };
+    ui.text(&name);
+    ui.same_line();
+    ui.text_colored(theme::FAINT, format!("\u{b7} {reach}"));
     if let Some(e) = &view.error {
         ui.text_colored(theme::ERROR, e);
     }
@@ -49,7 +51,7 @@ pub(super) fn section(ui: &Ui, app: &mut App) {
             ui,
             theme::icon::PACKAGE,
             "No patches yet",
-            "An edit made with a package chosen is written here.",
+            "Edits you make in a package are listed here.",
         );
     }
     let mut ask: Option<Ask> = None;
