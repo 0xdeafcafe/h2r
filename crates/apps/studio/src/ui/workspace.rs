@@ -2,7 +2,7 @@
 //! (docs/tools/workspace/tag-workspace.md, "First start").
 use std::path::PathBuf;
 
-use dear_imgui_rs::{StyleVar, Ui};
+use dear_imgui_rs::{StyleVar, Ui, WindowFlags};
 
 use super::controls;
 use crate::app::{Action, App};
@@ -80,32 +80,30 @@ pub(super) fn first_start(
     ui.set_cursor_pos([x + (width - column) / 2.0, y + 20.0]);
     let _spacing = ui.push_style_var(StyleVar::ItemSpacing([10.0, 10.0]));
     let mut exit = None;
-    ui.child_window("##home-content")
-        .size([column, 0.0])
-        .build(ui, || {
-            let title = match st.page {
-                Page::Home => "Home",
-                Page::Extract => "Set up Tag Repository",
-                Page::Maps => "Maps",
-            };
-            {
-                let _font = ui.push_font(fonts.title);
-                ui.text(title);
+    theme::panel_pane(ui, "##home-content", column, WindowFlags::empty(), || {
+        let title = match st.page {
+            Page::Home => "Home",
+            Page::Extract => "Set up Tag Repository",
+            Page::Maps => "Maps",
+        };
+        {
+            let _font = ui.push_font(fonts.title);
+            ui.text(title);
+        }
+        if !matches!(st.page, Page::Home) {
+            ui.same_line();
+            if controls::breadcrumb(ui, "Home", "workspace-home-back", false) {
+                st.home();
+                return;
             }
-            if !matches!(st.page, Page::Home) {
-                ui.same_line();
-                if controls::breadcrumb(ui, "Home", "workspace-home-back", false) {
-                    st.home();
-                    return;
-                }
-            }
-            ui.spacing();
-            exit = match st.page {
-                Page::Home => destinations(ui, app, st, fonts, can_resume),
-                Page::Extract => extract(ui, app, st, dialogs),
-                Page::Maps => maps(ui, app, st, dialogs, actions),
-            };
-        });
+        }
+        ui.spacing();
+        exit = match st.page {
+            Page::Home => destinations(ui, app, st, fonts, can_resume),
+            Page::Extract => extract(ui, app, st, dialogs),
+            Page::Maps => maps(ui, app, st, dialogs, actions),
+        };
+    });
     exit
 }
 
@@ -154,6 +152,9 @@ fn destination(ui: &Ui, fonts: &Fonts, label: &str, description: &str) -> bool {
     let clicked = {
         let _font = ui.push_font(fonts.bold);
         let _align = ui.push_style_var(StyleVar::SelectableTextAlign([0.0, 0.5]));
+        // A selectable reaches half the item spacing past each side of the
+        // column; with none it spans the column and no more.
+        let _span = ui.push_style_var(StyleVar::ItemSpacing([0.0, 10.0]));
         ui.selectable_config(label).size([0.0, 29.0]).build()
     };
     let _dim = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);

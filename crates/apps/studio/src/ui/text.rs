@@ -1,7 +1,7 @@
 //! Map annotations and localized text, searched through `strings.list`
 //! (docs/apps/studio/frame.md, "Content").
 
-use dear_imgui_rs::{ListClipper, Ui};
+use dear_imgui_rs::{ListClipper, TableColumnFlags, TableColumnWidth, TableFlags, Ui};
 use serde_json::{Value, json};
 use studio_proto::method;
 use tags::localization::Language;
@@ -116,20 +116,27 @@ impl TextUi {
             return;
         };
         ui.text_disabled(map);
-        ui.set_next_item_width((ui.content_region_avail()[0] - 76.0).max(64.0));
-        let entered = ui
-            .input_text("##text-query", &mut self.input)
-            .hint("Find words or a string name")
-            .enter_returns_true(true)
-            .build();
-        ui.same_line();
-        let mut refresh = entered | ui.button("Search");
+        // The search row: the query, then the language at the right.
+        let current = self.language.unwrap_or(Language::English);
+        let combo_w = 72.0;
+        let spacing = ui.clone_style().item_spacing()[0];
+        let changed = crate::theme::search(
+            ui,
+            "##text-query",
+            "Find words or a string name",
+            &mut self.input,
+            (ui.content_region_avail()[0] - combo_w - spacing).max(64.0),
+        );
+        // A query runs on Enter or when the box loses focus after an edit, and
+        // when it is cleared.
+        let entered = ui.is_item_deactivated_after_edit() || (changed && self.input.is_empty());
+        let mut refresh = entered;
         if refresh {
             self.query = self.input.trim().to_owned();
             self.page = 0;
         }
-        let current = self.language.unwrap_or(Language::English);
-        if let Some(_list) = ui.begin_combo("Language", current.code()) {
+        ui.same_line();
+        if let Some(_list) = crate::theme::combo(ui, "##text-language", current.code(), combo_w) {
             for language in Language::ALL {
                 if ui
                     .selectable_config(language.code())
@@ -142,7 +149,7 @@ impl TextUi {
                 }
             }
         }
-        if self.page > 0 && ui.button("Previous page") {
+        if self.page > 0 && super::controls::action(ui, "Previous page", "text-prev") {
             self.page -= 1;
             refresh = true;
         }
@@ -155,7 +162,7 @@ impl TextUi {
             if self.page > 0 {
                 ui.same_line();
             }
-            if ui.button("Next page") {
+            if super::controls::action(ui, "Next page", "text-next") {
                 self.page += 1;
                 refresh = true;
             }
@@ -192,22 +199,36 @@ impl TextUi {
         };
         let total = result["total"].as_u64().unwrap_or(0);
         ui.text_disabled(format!("{total} matches"));
+        let lang = self.language.unwrap_or(Language::English).code();
+        // A string table: Name, Text; a row is 24 pt and its text fits, whole
+        // on hover.
+        let flags = crate::theme::table_flags()
+            .flags(TableFlags::ROW_BG | TableFlags::BORDERS_INNER_H | TableFlags::PAD_OUTER_X | TableFlags::SCROLL_Y);
+        let Some(_table) = ui.begin_table_with_flags("##text-table", 2, flags) else {
+            return;
+        };
+        let name_w = (ui.content_region_avail()[0] * 0.3).clamp(120.0, 260.0);
+        ui.table_setup_column("Name", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(name_w)));
+        ui.table_setup_column("Text", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
+        ui.table_headers_row();
         for i in ListClipper::new(rows.len()).begin(ui).iter() {
             let row = &rows[i];
-            let lang = self.language.unwrap_or(Language::English).code();
             let text = row["texts"][lang].as_str().unwrap_or_default();
             let first = text.lines().next().unwrap_or_default();
-            if ui
-                .selectable_config(format!("{first}###string-{i}"))
-                .build()
-            {
-                super::interact::set_system_text(ui, text);
-            }
             let name = row["name"]
                 .as_str()
                 .or_else(|| row["id"].as_str())
                 .unwrap_or_default();
             let tag = row["tag_name"].as_str().unwrap_or_default();
+            ui.table_next_row();
+            ui.table_next_column();
+            ui.align_text_to_frame_padding();
+            ui.text_disabled(super::controls::fit_text(ui, name, name_w - 12.0));
+            ui.table_next_column();
+            let shown = super::controls::fit_text(ui, first, ui.content_region_avail()[0]);
+            if ui.selectable_config(format!("{shown}###string-{i}")).size([0.0, 24.0]).build() {
+                super::interact::set_system_text(ui, text);
+            }
             ui.set_item_tooltip(format!("{name}\n{tag}\n{text}\nClick to copy text"));
         }
     }

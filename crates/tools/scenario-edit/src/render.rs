@@ -74,8 +74,9 @@ impl Shading {
     }
 }
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-/// Background colour (linear).
-pub const CLEAR: [f64; 3] = [0.012, 0.023, 0.025];
+/// Background colour (linear): Studio's `theme::VIEWPORT_BG`, sRGB
+/// 26, 27, 31.
+pub const CLEAR: [f64; 3] = [0.0103, 0.0110, 0.0137];
 
 /// One placed copy of a mesh: model-space axes scaled, the translation,
 /// and a tint (rgb multiplies; alpha mixes in the selection highlight).

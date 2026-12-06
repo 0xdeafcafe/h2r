@@ -1732,6 +1732,13 @@ fn every_method_in_methods_has_a_test() {
             // `map_new_names_why_it_cannot_start`).
             (None, Err(e))
                 if d.name == m::MAP_NEW && e.code == code::REFUSED && e.message.contains("coagulation") => {}
+            // The invented scenario has one BSP, so no two to link (the
+            // link and its refusals are scenario-edit's
+            // `session::volume_edit` tests).
+            (None, Err(e))
+                if d.name == m::VOLUME_LINK_BSP
+                    && e.code == code::INVALID_PARAMS
+                    && e.message.contains("two different BSPs") => {}
             // The gauges are read from the disc's base map, and a build
             // needs a package of the block-out kind (api/blockout_doc.rs;
             // `blockout_doc_tests` runs what needs neither).

@@ -5,7 +5,7 @@
 //! double-click on a row, or **Open** in its menu, opens what it is about
 //! ([`Action::OpenProblem`]): the tag with the field shown, the package in
 //! the browser, or the tool that holds the screen or the HUD.
-use dear_imgui_rs::{MouseButton, StyleColor, Ui};
+use dear_imgui_rs::{MouseButton, TableColumnFlags, TableColumnWidth, Ui};
 
 use crate::api::checks::Severity;
 use crate::app::problems::{SOURCES, source_label};
@@ -48,33 +48,50 @@ pub fn finding_line(ui: &Ui, severity: Severity, text: &str) -> bool {
 /// Draw the panel.
 pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) {
     st.shown.clear();
-    if ui.button(format!("{} Check##problems-check", icon::ROTATE)) {
-        actions.push(Action::RefreshProblems(st.source.map(str::to_owned)));
-    }
-    ui.same_line();
     let list = &app.problems;
+    // One Check: the strip's, once something was checked. Until then the body's
+    // empty state is the one place that asks for it.
+    if list.checked {
+        if crate::ui::controls::action(ui, &format!("{} Check", icon::ROTATE), "problems-check") {
+            actions.push(Action::RefreshProblems(st.source.map(str::to_owned)));
+        }
+        ui.same_line();
+    }
+    // The source filter: a segmented control, `All` first.
+    let labels: Vec<&str> = std::iter::once("All").chain(SOURCES.iter().map(|s| source_label(s))).collect();
+    let on = SOURCES.iter().position(|s| Some(*s) == st.source).map_or(0, |i| i + 1);
+    if let Some(i) = crate::ui::controls::segmented(ui, &labels, "problems-source", on) {
+        st.source = i.checked_sub(1).map(|i| SOURCES[i]);
+    }
+    // The counts at the right, each number in its tone.
     if list.checked {
         let c = list.counts(st.source);
-        ui.text(format!(
-            "{} errors, {} warnings, {} notes",
-            c["error"], c["warning"], c["note"]
-        ));
-    } else {
-        ui.text_disabled("Not checked yet");
-    }
-    for (i, label) in std::iter::once((None, "All"))
-        .chain(SOURCES.iter().map(|s| (Some(*s), source_label(s))))
-        .enumerate()
-    {
-        let (value, text) = label;
-        ui.same_line();
-        if ui
-            .selectable_config(format!("{text}##problems-source-{i}"))
-            .selected(st.source == value)
-            .size([ui.calc_text_size(text)[0] + 12.0, 0.0])
-            .build()
-        {
-            st.source = value;
+        let count = |key: &str| c[key].as_u64().unwrap_or(0);
+        let parts: Vec<(String, [f32; 4])> = [
+            (count("error"), "error", "errors", theme::ERROR),
+            (count("warning"), "warning", "warnings", theme::WARN),
+            (count("note"), "note", "notes", theme::DIM),
+        ]
+        .into_iter()
+        .filter(|(n, ..)| *n > 0)
+        .map(|(n, one, many, tone)| (format!("{n} {}", if n == 1 { one } else { many }), tone))
+        .collect();
+        let sep = " \u{b7} ";
+        let total: f32 = parts.iter().map(|(t, _)| ui.calc_text_size(t)[0]).sum::<f32>()
+            + parts.len().saturating_sub(1) as f32 * ui.calc_text_size(sep)[0];
+        if ui.content_region_avail()[0] > total + 16.0 {
+            ui.same_line_with_pos(ui.cursor_pos()[0] + ui.content_region_avail()[0] - total);
+            for (n, (text, tone)) in parts.iter().enumerate() {
+                if n > 0 {
+                    ui.same_line_with_spacing(0.0, 0.0);
+                    ui.text_disabled(sep);
+                    ui.same_line_with_spacing(0.0, 0.0);
+                }
+                ui.text_colored(*tone, text);
+                if n + 1 < parts.len() {
+                    ui.same_line_with_spacing(0.0, 0.0);
+                }
+            }
         }
     }
     ui.separator();
@@ -92,30 +109,41 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
             } else {
                 states::empty(ui, "No problems from this source");
             }
+            return;
         }
+        // Severity, Source, Message (fitted, whole on hover), Where. Rows are 24 pt.
+        let flags = crate::theme::table_flags();
+        let Some(_table) = ui.begin_table_with_flags("##problems-table", 4, flags) else {
+            return;
+        };
+        ui.table_setup_column("Severity", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(24.0)));
+        ui.table_setup_column("Source", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(96.0)));
+        ui.table_setup_column("Message", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
+        ui.table_setup_column("Where", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(180.0)));
         for &i in &rows {
             let p = &list.rows[i];
             st.shown.push(i);
             let (color, glyph) = tone(p.severity);
-            let target = if p.target.is_empty() {
-                String::new()
-            } else {
-                format!("  [{}]", p.target)
-            };
-            let colored = ui.push_style_color(StyleColor::Text, color);
+            ui.table_next_row();
+            ui.table_next_column();
+            ui.text_colored(color, glyph);
+            ui.table_next_column();
+            ui.text_disabled(source_label(p.source));
+            ui.table_next_column();
+            let shown = crate::ui::controls::fit_text(ui, &p.message, ui.content_region_avail()[0]);
             let clicked = ui
-                .selectable_config(format!(
-                    "{glyph}  {}{target}##problem-{i}",
-                    p.message
-                ))
+                .selectable_config(format!("{shown}##problem-{i}"))
                 .selected(st.selected == Some(i))
+                .size([0.0, 24.0])
                 .build();
-            drop(colored);
             if clicked {
                 st.selected = Some(i);
             }
             if ui.is_item_hovered() {
                 ui.tooltip(|| {
+                    if shown != p.message {
+                        ui.text_wrapped(&p.message);
+                    }
                     ui.text(&p.code);
                     if let Some(a) = &p.asset {
                         ui.text_disabled(a);
@@ -136,6 +164,10 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
                 if ui.menu_item_enabled_selected_no_shortcut("Open", false, opens) {
                     actions.push(Action::OpenProblem(i));
                 }
+            }
+            ui.table_next_column();
+            if !p.target.is_empty() {
+                ui.text_disabled(crate::ui::controls::fit_text(ui, &p.target, ui.content_region_avail()[0]));
             }
         }
     });

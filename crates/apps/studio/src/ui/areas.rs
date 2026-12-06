@@ -43,7 +43,7 @@ pub(super) fn bsp_picker(ui: &Ui, app: &mut App, viewport: &mut ViewportView, ac
                     viewport.arm_volume();
                     ui.close_current_popup();
                 }
-                ui.set_item_tooltip("Draw the trigger volume, then choose Link BSPs in its Inspector.");
+                ui.set_item_tooltip("Draw the trigger volume, then choose Link BSPs in its Inspector");
             }
             ui.separator();
         }
@@ -70,12 +70,12 @@ pub(super) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<Action>
     let many = groups.len() > 1;
     for g in groups.iter() {
         let holds = selected.is_some_and(|t| t.tag == g.tag);
-        let node = ui
-            .tree_node_config(format!("{id}-bsp-{:08x}", g.tag.0))
-            .label(format!("{} · {}", g.label, faces_label(g.faces())))
-            .open_on_arrow(true)
-            .default_open(!many || holds)
-            .push();
+        let node = theme::tree_node(
+            ui,
+            &format!("{id}-bsp-{:08x}", g.tag.0),
+            &format!("{} · {}", g.label, faces_label(g.faces())),
+            dear_imgui_rs::TreeNodeFlags::OPEN_ON_ARROW | if !many || holds { dear_imgui_rs::TreeNodeFlags::DEFAULT_OPEN } else { dear_imgui_rs::TreeNodeFlags::empty() },
+        );
         if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left)
             && let Some(row) = g.clusters.iter().chain(&g.instances).find(|row| row.local)
         {

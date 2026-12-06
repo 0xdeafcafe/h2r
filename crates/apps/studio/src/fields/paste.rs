@@ -86,7 +86,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
                     ui.table_next_column();
                     ui.text_disabled(show(&c.old));
                     ui.table_next_column();
-                    ui.text(format!("\u{2192} {}", show(&c.new)));
+                    ui.text(show(&c.new));
                 }
             }
             if plan.changes.is_empty() {
