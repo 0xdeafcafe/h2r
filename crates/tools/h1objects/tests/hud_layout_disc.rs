@@ -28,7 +28,7 @@ fn h1(name: &str) -> H1Map {
     let mut iso = iso();
     let disc = h1map::disc::Disc::open(&mut iso).unwrap();
     let e = disc.map(name).expect("map on the disc").clone();
-    H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap()
+    H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok())
 }
 
 fn h2_file(suffix: &str) -> Vec<u8> {
@@ -156,6 +156,7 @@ fn halo2_meter_shows(t: [u8; 4]) -> bool {
 #[ignore = "reads the Halo 1 disc ($H1_ISO)"]
 fn shield_and_health_meters_do_not_overlap() {
     let mut iso = iso();
+    let disc = h1map::disc::Disc::open(&mut iso).unwrap();
     let entries = h1map::disc::maps(&iso.entries().unwrap());
     let mut checked = 0;
     for e in entries {
@@ -163,6 +164,7 @@ fn shield_and_health_meters_do_not_overlap() {
         let Ok(m) = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())) else {
             continue;
         };
+        let m = m.with_bump_palette(disc.bump_palette.clone().ok());
         for t in m.tags().iter().filter(|t| t.group == Group::new(b"unhi")) {
             let els = h1hud::unit_elements(&m, m.tag_data(t).unwrap()).unwrap();
             for el in &els {
@@ -672,10 +674,11 @@ fn no_overlay_on_the_disc_is_shown_on_a_condition() {
     use h1hud::{WeaponEntryKind, overlay_shown};
     let path = std::env::var("H1_ISO").expect("set H1_ISO");
     let mut iso = xiso::Xiso::open(BufReader::new(File::open(path).unwrap())).unwrap();
+    let disc = h1map::disc::Disc::open(&mut iso).unwrap();
     let maps: Vec<_> = h1map::disc::maps(&iso.entries().unwrap());
     let mut overlays = 0;
     for e in &maps {
-        let m = H1Map::from_reader(Cursor::new(iso.read(e).unwrap())).unwrap();
+        let m = H1Map::from_reader(Cursor::new(iso.read(e).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
         for t in m.tags().iter().filter(|t| t.group == Group::new(b"wphi")) {
             for x in h1hud::weapon_entries(&m, t.id).unwrap() {
                 if let WeaponEntryKind::Overlay(_, shown, _, _) = x.kind {
@@ -737,7 +740,7 @@ fn scope_masks_use_the_hud_screen_effect_in_each_view() {
             let image = &source.images[0];
             [image.width, image.height, image.depth]
         });
-        let hud = conv.weapon_hud(wphi.id).unwrap();
+        let hud = conv.weapon_hud(wphi.id, false).unwrap();
         scopes.push((local_index(hud).unwrap(), images, mask.filters));
     }
     assert_eq!(
@@ -929,7 +932,8 @@ fn every_retail_weapon_hud_element_is_placed() {
 
     let mut disc = iso();
     let mut bases = std::collections::BTreeMap::<_, Vec<_>>::new();
-    for file in h1map::disc::Disc::open(&mut disc).unwrap().maps {
+    let h1disc = h1map::disc::Disc::open(&mut disc).unwrap();
+    for file in h1disc.maps.clone() {
         let name = h1map::disc::map_stem(&file);
         if name == "ui" {
             continue;
@@ -949,7 +953,7 @@ fn every_retail_weapon_hud_element_is_placed() {
         let mut h2 = map::Map::from_reader(Cursor::new(h2_file(&format!("/{base}.map")))).unwrap();
         let templates = Base::read(&mut h2).unwrap();
         for file in files {
-            let m = H1Map::from_reader(Cursor::new(disc.read(&file).unwrap())).unwrap();
+            let m = H1Map::from_reader(Cursor::new(disc.read(&file).unwrap())).unwrap().with_bump_palette(h1disc.bump_palette.clone().ok());
             match m.header().cache_type {
                 h1map::CacheType::Campaign => campaign += 1,
                 h1map::CacheType::Multiplayer => multiplayer += 1,
@@ -959,7 +963,7 @@ fn every_retail_weapon_hud_element_is_placed() {
             for tag in m.tags().iter().filter(|t| t.group == Group::new(b"wphi")) {
                 let path = format!("{} {}", file.path, tag.name);
                 let id = converter
-                    .weapon_hud(tag.id)
+                    .weapon_hud(tag.id, false)
                     .unwrap_or_else(|e| panic!("{path}: {e}"));
                 let converted = &converter.tree.tags[local_index(id).unwrap()].1;
                 assert_eq!(converted.group, map::FourCC(*b"nhdt"), "{path}");

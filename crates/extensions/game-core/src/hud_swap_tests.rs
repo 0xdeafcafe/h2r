@@ -24,11 +24,13 @@ fn swaps() -> Vec<content::HudSwap> {
             owner: CYBORG,
             halo1: H1_HUD,
             halo2: H2_HUD,
+            halo3: None,
         },
         content::HudSwap {
             owner: RIFLE,
             halo1: H1_HUD,
             halo2: H2_HUD,
+            halo3: None,
         },
     ]
 }
@@ -105,6 +107,31 @@ fn a_reference_to_another_hud_is_left_alone() {
     assert_eq!(huds(&m), [OTHER_HUD, OTHER_HUD, H2_HUD]);
 }
 
+fn halo3_swaps() -> Vec<content::HudSwap> {
+    swaps()
+        .into_iter()
+        .map(|s| content::HudSwap { halo3: Some(OTHER_HUD), ..s })
+        .collect()
+}
+
+#[test]
+fn halo3_points_every_owner_at_halo3s_hud_and_back() {
+    let mut m = world(H2_HUD, H2_HUD);
+    assert_eq!(apply(&mut m, &halo3_swaps(), HudStyle::Halo3).unwrap(), 3);
+    assert_eq!(huds(&m), [OTHER_HUD; 3]);
+    assert_eq!(apply(&mut m, &halo3_swaps(), HudStyle::Halo3).unwrap(), 0);
+    // Halo 2's comes back from Halo 3's.
+    assert_eq!(apply(&mut m, &halo3_swaps(), HudStyle::Halo2).unwrap(), 3);
+    assert_eq!(huds(&m), [H2_HUD; 3]);
+}
+
+#[test]
+fn an_owner_with_no_halo3_hud_keeps_what_it_has_under_halo3() {
+    let mut m = world(H2_HUD, H1_HUD);
+    assert_eq!(apply(&mut m, &swaps(), HudStyle::Halo3).unwrap(), 0);
+    assert_eq!(huds(&m), [H2_HUD, H2_HUD, H1_HUD]);
+}
+
 #[test]
 fn a_target_that_is_not_a_loaded_nhdt_changes_nothing() {
     let mut m = world(H1_HUD, H1_HUD);
@@ -112,12 +139,14 @@ fn a_target_that_is_not_a_loaded_nhdt_changes_nothing() {
         owner: CYBORG,
         halo1: H1_HUD,
         halo2: CYBORG,
+        halo3: None,
     }];
     assert_eq!(apply(&mut m, &bad, HudStyle::Halo2).unwrap(), 0);
     let gone = [content::HudSwap {
         owner: 0xe1f7_0007,
         halo1: H1_HUD,
         halo2: H2_HUD,
+        halo3: None,
     }];
     assert_eq!(apply(&mut m, &gone, HudStyle::Halo2).unwrap(), 0);
     assert_eq!(huds(&m), [H1_HUD; 3]);

@@ -80,6 +80,11 @@ fn draw(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps) -> Option<[u8
 
 /// [`draw`] at the exposure `exposure` (`g_exposure.x`).
 fn draw_at(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure: f32) -> Option<[u8; 4]> {
+    draw_with(shader, bundle, maps, exposure, [0.5, 0.5])
+}
+
+/// [`draw_at`] with every vertex's lightmap coordinates `lightmap_uv`.
+fn draw_with(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure: f32, lightmap_uv: [f32; 2]) -> Option<[u8; 4]> {
     use native_render::program::{VIEW_CONSTANTS, ViewInputs};
     use native_render::world::{Batch, World, WorldVertex};
     let Ok(ctx) = gfx::GfxContext::headless() else {
@@ -90,7 +95,7 @@ fn draw_at(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure: 
     let vertex = |x: f32, y: f32| WorldVertex {
         position: [x, y, 0.0],
         uv: [0.5, 0.5],
-        lightmap_uv: [0.5, 0.5],
+        lightmap_uv,
         normal: [0.0, 0.0, 1.0],
         binormal: [0.0, 1.0, 0.0],
         tangent: [1.0, 0.0, 0.0],
@@ -440,6 +445,76 @@ fn h3_world_the_uniform_block_carries_the_material() {
     assert_eq!((&c[36..40], &c[40..44]), (&[6.0; 4][..], &[7.0; 4][..]));
     assert_eq!((c[72], c[76], c[80], c[84], c[85]), (0.1, 0.2, 0.5, 3.0, 1.0));
     assert_eq!((u[84], u[85]), (0.0, 0.0));
+    // Lit per vertex: params.y is 2 with the atlas bound, 0 without.
+    let pv = Halo3Shader { per_vertex: true, ..s.clone() };
+    assert_eq!(batch_uniform(&pv, true, 1.0, curves, [false; 3])[5], 2.0);
+    assert_eq!(batch_uniform(&pv, false, 1.0, curves, [false; 3])[5], 0.0);
+}
+
+/// One retail-shaped vertex of a per-vertex SH stream: five big-endian
+/// `BYTE4N` words, each exponent, blue, green, red; the dominant light,
+/// then SH coefficients 0 to 3 (docs/tools/h3/lighting.md, "Per-vertex SH").
+const PER_VERTEX: [u8; 20] = [
+    0xf8, 0x20, 0x40, 0x7f, //
+    0x00, 0x30, 0x50, 0x60, //
+    0xfc, 0xf0, 0x10, 0x08, //
+    0x04, 0x02, 0x04, 0x06, //
+    0xfc, 0x80, 0xe0, 0x00,
+];
+
+/// `static_per_vertex`'s vertex shader on [`PER_VERTEX`], by hand from its
+/// microcode: a word's `x`, `y`, `z` (red, green, blue: the low three
+/// bytes, low first) over 127 times `exp2(31.75 * w)`, `w` the high byte
+/// over 127; `o5..o7` the red, green, blue of coefficients 0 to 3, `o8`
+/// the dominant light. As a bundle texel: `sh[k]` coefficient `k`, the
+/// dominant light in `w` of 0 to 2.
+fn per_vertex_by_hand() -> [[f32; 4]; 4] {
+    let s = |b: u8| (f32::from(b as i8) / 127.0).max(-1.0);
+    let word = |i: usize| {
+        let w = &PER_VERTEX[4 * i..4 * i + 4];
+        let e = (31.75 * s(w[0])).exp2();
+        [s(w[3]) * e, s(w[2]) * e, s(w[1]) * e]
+    };
+    let d = word(0);
+    // The exponents: 2^-2, 2^0, 2^-1, 2^1, 2^-1.
+    assert!((d[0] - 0.25).abs() < 1e-6 && (word(3)[0] - 12.0 / 127.0).abs() < 1e-6, "{d:?}");
+    assert!((word(4)[2] + 0.5).abs() < 1e-6, "-128 clamps to -1");
+    std::array::from_fn(|k| {
+        let c = word(k + 1);
+        [c[0], c[1], c[2], if k < 3 { d[k] } else { 0.0 }]
+    })
+}
+
+/// A part lit per vertex reads its vertex's texel of the bundle's stream
+/// atlas, the texel its lightmap coordinates address: here the second
+/// vertex of the second stream, every vertex of the triangle on it, so
+/// the pixel is static_per_vertex's maths on that one vertex.
+#[test]
+fn h3_world_a_part_lit_per_vertex_draws_its_vertex_sh() {
+    use content::lightmap_bundle::{Stream, StreamData, atlas_coordinates};
+    let texel = per_vertex_by_hand();
+    let level = |ts: &[[[f32; 4]; 4]]| ShLevel { sh: std::array::from_fn(|k| ts.iter().map(|t| t[k].map(f16_pack)).collect()) };
+    let mut b = bundle(&[SH], 1);
+    b.streams = vec![
+        Stream { index: 0, data: StreamData::Halo3(level(&[SH, SH, SH])) },
+        Stream { index: 1, data: StreamData::Halo3(level(&[SH, texel])) },
+    ];
+    let (w, h, atlas) = native_render::h3::world::atlas_texels(&b).expect("Halo 3 streams");
+    assert_eq!((w, h), (content::lightmap_bundle::STREAM_ATLAS_WIDTH, 1));
+    assert_eq!(atlas.sh[0][4], texel[0].map(f16_pack), "stream 1 starts after stream 0's three vertices");
+    let m = maps([Curve::Gamma2; 2]);
+    let shader = Halo3Shader { per_vertex: true, layers: vec![standard(false, 0.85, KEYS.map(Some))], ..Default::default() };
+    let Some(got) = draw_with(shader.clone(), Some(&b), &m, 1.0, atlas_coordinates(4)) else { return };
+    close(got, expected(&shader, sample(&texel), &m), "per vertex");
+    // The page's texel draws differently: the atlas was read, not the page.
+    let Some(paged) = draw_with(Halo3Shader { per_vertex: false, page: Some(0), ..shader.clone() }, Some(&b), &m, 1.0, [0.5, 0.5]) else { return };
+    assert_ne!(got, paged);
+    // No streams: the mean light.
+    let mut none = b.clone();
+    none.streams.clear();
+    let Some(mean) = draw_with(shader.clone(), Some(&none), &m, 1.0, atlas_coordinates(4)) else { return };
+    let levels: Vec<&ShLevel> = none.sh_pages.iter().map(|p| &p.mips[0]).collect();
+    close(mean, expected(&shader, sample(&mean_texel(&levels)), &m), "no streams");
 }
 
 /// Guardian's camera exposure (its `cfxs`): the luminance feedback on,

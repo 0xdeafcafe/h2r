@@ -323,7 +323,7 @@ mod tests {
         let disc = h1map::disc::Disc::open(&mut iso).unwrap();
         for level in h1map::disc::CAMPAIGN_LEVELS {
             let entry = disc.map(level).unwrap();
-            let map = h1map::H1Map::from_reader(Cursor::new(iso.read(entry).unwrap())).unwrap();
+            let map = h1map::H1Map::from_reader(Cursor::new(iso.read(entry).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
             let mut ai = H1Ai::read(&map).unwrap();
             let before = ai.encounters.clone();
             let uses = Uses::read(&Tables::read(&map).unwrap());

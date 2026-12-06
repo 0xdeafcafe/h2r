@@ -19,6 +19,7 @@ use hooks::{BuildError, Builder, Manifest};
 pub enum HudStyle {
     Halo1,
     Halo2,
+    Halo3,
 }
 
 impl HudStyle {
@@ -26,12 +27,14 @@ impl HudStyle {
         match self {
             HudStyle::Halo1 => 1,
             HudStyle::Halo2 => 2,
+            HudStyle::Halo3 => 3,
         }
     }
     fn from_code(c: u8) -> Option<HudStyle> {
         match c {
             1 => Some(HudStyle::Halo1),
             2 => Some(HudStyle::Halo2),
+            3 => Some(HudStyle::Halo3),
             _ => None,
         }
     }
@@ -39,6 +42,7 @@ impl HudStyle {
         match self {
             HudStyle::Halo1 => "Halo 1",
             HudStyle::Halo2 => "Halo 2",
+            HudStyle::Halo3 => "Halo 3",
         }
     }
 }
@@ -61,6 +65,8 @@ pub fn style_for_map(name: &str) -> HudStyle {
 pub fn style_of(built: Option<&crate::sandbox::Built>) -> HudStyle {
     if built.is_some_and(|b| b.halo1_hud) {
         HudStyle::Halo1
+    } else if built.is_some_and(|b| b.halo3_hud) {
+        HudStyle::Halo3
     } else {
         HudStyle::Halo2
     }
@@ -133,6 +139,7 @@ mod tests {
             sandbox: if hud { "halo1" } else { "halo2" }.into(),
             halo1_health: hud,
             halo1_hud: hud,
+            halo3_hud: false,
         }
     }
 
@@ -145,6 +152,20 @@ mod tests {
         crate::sandbox::record("hud_gulch", None);
         assert_eq!(style_for_map("hud_gulch"), HudStyle::Halo2, "its own file");
         assert_eq!(style_for_map("03a_oldmombasa"), HudStyle::Halo2);
+    }
+
+    #[test]
+    fn a_halo3_sandbox_shows_halo3s_hud() {
+        let b = crate::sandbox::Built {
+            sandbox: "halo3".into(),
+            halo1_health: false,
+            halo1_hud: false,
+            halo3_hud: true,
+        };
+        crate::sandbox::record("hud_h3", Some(b));
+        assert_eq!(style_for_map("hud_h3"), HudStyle::Halo3);
+        assert_eq!(HudStyle::Halo3.name(), "Halo 3");
+        crate::sandbox::record("hud_h3", None);
     }
 
     #[test]
@@ -172,7 +193,7 @@ mod tests {
             HudStyle::Halo1,
             "the saved game's style"
         );
-        assert!(load_state(&[3]).is_err());
+        assert!(load_state(&[4]).is_err());
         assert!(load_state(&[]).is_err());
         assert_eq!(style(), HudStyle::Halo1, "bad bytes change nothing");
         load_state(&[0]).unwrap();

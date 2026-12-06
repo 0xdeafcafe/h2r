@@ -103,7 +103,7 @@ fn campaign_biped_slots_and_talk_frames() {
     let mut jaw = std::collections::BTreeSet::new();
     for level in h1map::disc::CAMPAIGN_LEVELS {
         let entry = directory.map(level).unwrap();
-        let m = h1map::H1Map::from_reader(Cursor::new(iso.read(entry).unwrap())).unwrap();
+        let m = h1map::H1Map::from_reader(Cursor::new(iso.read(entry).unwrap())).unwrap().with_bump_palette(directory.bump_palette.clone().ok());
         let mut seen = std::collections::BTreeSet::new();
         for b in m
             .tags()

@@ -370,6 +370,7 @@ fn the_model_follows_the_sandbox_the_image_was_built_for() {
         sandbox: if health { "halo1" } else { "halo2" }.into(),
         halo1_health: health,
         halo1_hud: health,
+        halo3_hud: false,
     };
     // Halo 1's level in its own sandbox, then in Halo 2's.
     record("hm_gulch", Some(built(true)));
@@ -437,6 +438,7 @@ fn a_loaded_snapshot_picks_the_model_from_the_loaded_map() {
             sandbox: "native".into(),
             halo1_health: true,
             halo1_hud: true,
+            halo3_hud: false,
         }),
     );
     g.put(CACHE_MAP_NAME, b"a30\0");

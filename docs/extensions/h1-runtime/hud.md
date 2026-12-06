@@ -3,7 +3,7 @@
 Status: Built. Unit, grenade and weapon HUDs convert; the HUD globals do not. A game run of the whole set is not recorded.
 Code: `crates/tools/h1objects/src/h1hud.rs` (conversion), `crates/extensions/game-core/src/{hud,hud_swap}.rs` (the switch), `crates/extensions/game-h1/src/h1_hud_text/` (campaign text and weapon warnings).
 Tests: `crates/tools/h1objects/tests/{hud_disc,hud_layout_disc}.rs`, `crates/extensions/game-core/src/hud_swap_tests.rs`.
-Switch: the player's HUD choice and the feature `h1-hud` ([switches.md](../../runtime/switches.md)).
+Switch: the player's HUD choice and the feature `h1-hud` ([switches.md](../../runtime/switches.md)). A third style, Halo 3's, uses the same swap through `HudSwap::halo3` ([hud.md](../../tools/h3/hud.md)).
 
 Converted Halo 1 maps default to their source unit, grenade and weapon interfaces. The converter records a Halo 1 and a Halo 2 HUD for each owner and the game swaps between them at activation. Everything is built from Halo 1's tags and drawn by Halo 2's HUD code; no retail `nhdt` is copied.
 
@@ -123,6 +123,19 @@ Halo 1 draws its sweep and blips (`0x000da1e0`) around the point `unhi` sensor p
 
 `hud_swap` writes it into all three table entries at each activation while Halo 1's HUD is shown, and at every other activation puts back what the table held before its first write (`hud_swap::Sensor`).
 
+## The crosshair's place
+
+Halo 1 draws its crosshair at the view's centre; Halo 2 draws it lower and aims through it.
+
+| | Halo 1 (E, V) | Halo 2 (E, V) |
+|---|---|---|
+| Reticle point | window centre: anchor 4 halves the window bounds `0x2febc4` less the viewport origin `0x2febbc` (`0x000e0873`), plus the overlay offset: (0, 0) on every aim crosshair (V, Blood Gulch `wphi`) | anchor 4 (`0x001396c7`): the view centre's x, and the y where `position + forward - k * up` projects (`0x00139814`..`0x001398bc`), `k` the observer's `+0x48` |
+| Where `k` comes from | none | globals `player_control` `crosshair_location` (`matg +0xf0` element `+0x18`, two floats), read only by the first-person camera (`0x0023c1d0`, into the camera's `+0x1c`, `+0x20`): (0, 0.165) on every retail map (V) |
+| Projection | symmetric: the frustum is built with no bounds, so -1..1 (`0x0005d2a6` and `0x0005dc70` call `0x0005c5e0` with `eax` 0) | the render camera copies the observer's forward (`0x0002f800`) |
+| Vertical place | 50% | `0.5 + 0.5 * 0.165 / tan(vfov / 2)`: 59% in the Blood Gulch capture at 16:9 |
+
+A store build for a sandbox whose `hud` is `halo1` writes Halo 1's crosshair location, (0, 0), into the globals (`sandbox_source::HALO1_CROSSHAIR`, in `swap_globals`); the offline Halo 1 sandbox and campaign builds do the same (`h1convert::globals::centre_crosshair`). With `k` 0 the reticle point is the camera's forward, the view's centre, and the aim the camera's line. A `halo2` sandbox keeps 0.165.
+
 ## Layout: where each element lands (`hud_layout_disc`)
 
 Both games lay a sprite out the same way. Halo 1 (`0x000e07a0`, `0x000e0330`): the point is the offset negated across on a right anchor and down on a bottom one, the sprite spans `[0, w]` or `[-w, 0]` across and `[0, h]` or `[-h, 0]` down by the anchor, its size the sprite's bounds times its image's size (`h1hud::halo1_rect`). Halo 2 (`0x22aff1`): the registration (fractions of the sprite) lands on the anchor point plus the offset (`h1hud::halo2_rect`). Both use a 640 x 480 frame; the corners differ (Halo 2's are the safe area's), which moves a corner group together and nothing within it.
@@ -160,6 +173,7 @@ Not converted because:
 |---|---|
 | `cargo xtask test -p h1objects --lib h1hud` | weapon meter sources, padding, selectors, zoom and screen flags, dormant entries, placement, native scale and flash data; each anchor against its corner at 4:3 and 21:9; scaled element size; the scale effect |
 | `cargo xtask test -p game-core hud_swap hud::` | the swap both ways on bipeds and weapons, other HUDs left alone, refused targets, campaign tables, the sensor table both ways |
+| `cargo xtask test -p workspace level_sandbox_halo1_hud_centres_the_crosshair`, `cargo xtask test -p h1convert the_crosshair_is_centred` | a `halo1` HUD build's globals hold crosshair location (0, 0), a `halo2` one keeps (0, 0.165); the offline builds' byte edit |
 | `cargo xtask test -p game-h1 h1_hud_text::weapon` | warning predicates, clock transitions, input transfer, draw frame |
 | `H1_ISO=... cargo xtask test -p h1objects --test it hud_disc:: -- --ignored` | every `unhi` reads with sprites; every `wphi` chain (`weapon_huds_read --nocapture` prints them); grenade HUDs |
 | `H1_ISO=... H2_DISC=... cargo xtask test -p h1objects --test it hud_layout_disc:: -- --ignored` | every element's Halo 2 rectangle against Halo 1's; shield and health meters sharing no shown texel; grenade and weapon count digits inside their panels and centred on Halo 1's rows; scope masks; ammunition type icons; `every_retail_weapon_hud_element_is_placed` |
@@ -170,7 +184,7 @@ On a converted Halo 1 map in the Halo 1 sandbox, or a Halo 1 campaign level:
 
 - Shield and health bars top right; the shield drains from the right and the health bar likewise; with the shield full, only the shield bar's shape is lit.
 - Motion sensor frame bottom left; ammunition counter top left with Halo 2's font inside the panel, right-aligned with Halo 1's leading zeros; the grenade indicator right of it with its count inside.
-- Crosshair centred; "Reload", "No ammo" and "Battery depleted" as in [hud-weapons.md](hud-weapons.md); the whole HUD hides in the pause menu, under Blind and in cinematics.
+- Crosshair at the view's centre, half way down, and shots landing on it; "Reload", "No ammo" and "Battery depleted" as in [hud-weapons.md](hud-weapons.md); the whole HUD hides in the pause menu, under Blind and in cinematics.
 - An element off Halo 1's place points at how Halo 2 scales HUD pixels to the screen.
 
 ## What's left
@@ -183,3 +197,4 @@ On a converted Halo 1 map in the Halo 1 sandbox, or a Halo 1 campaign level:
 | Grenade low-count flash `+0x148` and messaging `+0x14c` | not carried | "The count" |
 | HUD swap for store-built levels | pairs come from package manifests and campaign `.hud.toml` only, not the sandbox rows | [asset-store.md](../../tools/h1/asset-store.md), slice 7 |
 | Game run of the whole HUD set | not recorded | [notes/hud.md](notes/hud.md) |
+| Crosshair at the centre with shots on it | built (store image build 4); not yet seen in a game run. How Halo 2 turns `k` into the aim (camera tilt or aim bias) is not traced; both read only the camera's copy, so `k` 0 removes both | "The crosshair's place" |

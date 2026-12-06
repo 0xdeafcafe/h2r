@@ -1,0 +1,136 @@
+//! The HUD step of `h2 import halo3`: every `chdt` of the map as a Halo 2
+//! `nhdt` in the store, with the meter ramp bitmaps they name
+//! (docs/tools/h3/hud.md, "The importer step").
+//!
+//! The player's HUD (a `chdt` with a shield collection) and each weapon's (a
+//! `weapon_stats` collection) are planned ([`h3convert::hud`]) and written
+//! as `<halo3 path>_h3_hud`. A meter's ramp is a bitmap of its sprite's size
+//! ([`h3_assets::ramp`]), stored once a size as `halo3\ui\chud\ramps\<w>x<h>`.
+//! Each HUD's owners are the map's `bipd` or `weap` tags that carry the
+//! HUD's name (`ui\chud\<name>` and `...\<name>`), recorded as
+//! [`HudStep::pairs`]; the level image's HUD pairs are made from them when
+//! the Halo 3 weapons and bipeds are in the store.
+
+use std::collections::BTreeMap;
+use std::io::{Read, Seek};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use h1store::key::Game;
+use h1store::{Built, Refs, Source, Store};
+use h3convert::hud::{self, Role, Shaders};
+use h3convert::objects::h3_key;
+use h3map::resource::MapSet;
+use map::FourCC;
+use tags::repo::TagKey;
+
+use crate::h3_store_import::{CONVERTER, Counts, MapReport};
+
+/// The player's biped, by the last part of its path.
+const PLAYER: &str = "mp_masterchief";
+
+/// What the HUD step did.
+#[derive(Clone, Debug, Default)]
+pub struct HudStep {
+    /// The `nhdt` tags put.
+    pub huds: Counts,
+    /// The ramp bitmaps put.
+    pub ramps: Counts,
+    /// Each HUD's owner and its `nhdt`, by key.
+    pub pairs: Vec<(TagKey, TagKey)>,
+    /// What each HUD leaves out: `<hud>: <widget>: <why>`.
+    pub losses: Vec<String>,
+}
+
+impl HudStep {
+    /// Its part of the import's report.
+    pub fn line(&self) -> String {
+        let n = |c: &Counts| c.new + c.reused + c.variant;
+        format!(
+            "HUDs {} ({} ramps, {} owners paired, {} widgets left out)",
+            n(&self.huds),
+            n(&self.ramps),
+            self.pairs.len(),
+            self.losses.len()
+        )
+    }
+}
+
+fn last(path: &str) -> &str {
+    path.rsplit('\\').next().unwrap_or(path)
+}
+
+/// The key of every tag of `group` whose path ends in `name`.
+fn owners<R: Read + Seek>(set: &MapSet<R>, group: &str, name: &str, prefix: &str) -> Vec<TagKey> {
+    let Some(code) = h3map::FourCc::new(group) else { return Vec::new() };
+    set.main
+        .tags_of_group(code)
+        .into_iter()
+        .filter(|&id| set.main.tag_name(id).is_some_and(|n| last(n).eq_ignore_ascii_case(name)))
+        .filter_map(|id| h3_key(&set.main, id, prefix).ok())
+        .collect()
+}
+
+/// Puts the map's HUDs, as the import's step: failures are named errors of
+/// the report, never a stop.
+pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<R>, report: &mut MapReport) {
+    let prefix = Game::Halo3.prefix();
+    let Some(code) = h3map::FourCc::new("chdt") else { return };
+    let mut step = HudStep::default();
+    let mut ramps: BTreeMap<(u32, u8), TagKey> = BTreeMap::new();
+    for id in set.main.tags_of_group(code) {
+        let name = set.main.tag_name(id).unwrap_or("?").to_owned();
+        let key = h3convert::structure::key(prefix, FourCC(*b"nhdt"), &format!("{name}{}", hud::NHDT_SUFFIX));
+        let built = catch_unwind(AssertUnwindSafe(|| -> Result<Option<(Built, hud::Plan, bool)>, String> {
+            let chud = hud::read(&mut set.main, id).map_err(|e| e.to_string())?;
+            let unit = chud.collections.iter().any(|c| c.class == "shield");
+            let weapon = chud.collections.iter().any(|c| c.class == "weapon_stats");
+            if !unit && !weapon {
+                return Ok(None);
+            }
+            let plan = if unit { hud::plan_unit(&chud) } else { hud::plan_weapon(&chud) };
+            // One ramp a meter size; the bitmap's size is its sprite's.
+            for p in plan.pieces.iter().filter(|p| matches!(p.role, Role::Meter(_))) {
+                let Some(bitmap) = p.bitmap else { continue };
+                if ramps.contains_key(&(bitmap.0, p.sequence)) {
+                    continue;
+                }
+                let tag = set.main.read_typed(bitmap).map_err(|e| e.to_string())?;
+                let bm = h3map::bitmap::Bitmap::read(&tag).map_err(|e| e.to_string())?;
+                let (w, h) = hud::sprite_size(&bm, p.sequence)
+                    .ok_or_else(|| format!("{}: no sprite size in sequence {}", p.name, p.sequence))?;
+                let rkey = h3convert::structure::key(prefix, FourCC(*b"bitm"), &format!("ui\\chud\\ramps\\{w}x{h}"));
+                let c = h3_assets::ramp::meter_ramp(w, h).map_err(|e| e.to_string())?;
+                let b = Built::new_in(Game::Halo3, rkey.clone(), &c.root, &c.raw, Some(h3convert::objects::SELF_ID), &Refs::new(), None)
+                    .map_err(|e| e.to_string())?;
+                let o = store.put_built(source, CONVERTER, &b).map_err(|e| e.to_string())?;
+                step.ramps.add(&o);
+                ramps.insert((bitmap.0, p.sequence), rkey);
+            }
+            let (out, skipped) = hud::nhdt(&set.main, &plan, &name, prefix, &Shaders::default(), |p, _| {
+                ramps.get(&(p.bitmap?.0, p.sequence)).cloned()
+            })
+            .map_err(|e| e.to_string())?;
+            let mut plan = plan;
+            plan.losses.extend(skipped);
+            Ok(Some((out.to_store().map_err(|e| e.to_string())?, plan, unit)))
+        }));
+        match built {
+            Ok(Ok(None)) => {}
+            Ok(Ok(Some((b, plan, unit)))) => {
+                match store.put_built(source, CONVERTER, &b) {
+                    Ok(o) => step.huds.add(&o),
+                    Err(e) => {
+                        report.errors.push((key, e.to_string()));
+                        continue;
+                    }
+                }
+                step.losses.extend(plan.losses.iter().map(|l| format!("{name}: {l}")));
+                let owner = if unit { owners(set, "bipd", PLAYER, prefix) } else { owners(set, "weap", last(&name), prefix) };
+                step.pairs.extend(owner.into_iter().map(|o| (o, b.tag.key.clone())));
+            }
+            Ok(Err(e)) => report.errors.push((key, e)),
+            Err(_) => report.errors.push((key, "the conversion panicked".into())),
+        }
+    }
+    report.hud = step;
+}

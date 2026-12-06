@@ -48,7 +48,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 17;
+pub const CONVERTER: u32 = 19;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
@@ -134,6 +134,8 @@ pub struct MapReport {
     /// Each tag that did not convert: its key and the named reason. All are
     /// recorded in the store.
     pub errors: Vec<(TagKey, String)>,
+    /// The HUD step (`h3_store_hud`).
+    pub hud: crate::h3_store_hud::HudStep,
     /// The level step: the scenario, its unmapped entries, the entry.
     pub level: LevelStep,
 }
@@ -351,6 +353,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         bitmaps(&mut store, &source, &mut set, &mut report)?;
         let mut variants = BTreeMap::new();
         sounds(&mut store, &source, &mut set, &mut report);
+        crate::h3_store_hud::hud(&mut store, &source, &mut set, &mut report);
         let (bsps, materials) = structures(&mut store, &source, &mut set, &globals, &mut report, &mut variants);
         lightmaps(r.data, &source.stem, &mut set, bsps.len(), &mut report);
         for (key, why) in &report.errors {
@@ -364,6 +367,10 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         }
         for note in &report.sounds.notes {
             say(format!("  {note}"));
+        }
+        say(format!("  {}", report.hud.line()));
+        for l in &report.hud.losses {
+            say(format!("  hud {l}"));
         }
         for line in &report.lightmaps {
             say(format!("  {line}"));
@@ -655,13 +662,18 @@ fn lightmaps<R: std::io::Read + std::io::Seek>(
             for old in stale {
                 std::fs::remove_file(&old).map_err(|e| format!("{}: superseded, not removed: {e}", old.display()))?;
             }
-            Ok::<_, String>((path, l.per_vertex.len(), l.unlit_instances.len(), l.bundle.manifest.structure_checksum))
+            // Every instance lit per vertex has its stream (the conversion
+            // fails on one it cannot decode); one with none would draw
+            // with the bundle's mean light.
+            let streams = l.bundle.streams.len();
+            let missing = l.per_vertex.len().saturating_sub(streams);
+            Ok::<_, String>((path, streams, missing, l.unlit_instances.len(), l.bundle.manifest.structure_checksum))
         }))
         .unwrap_or_else(|_| Err("the lighting conversion panicked".into()));
         let checksum = match written {
-            Ok((path, per_vertex, unlit, checksum)) => {
+            Ok((path, streams, missing, unlit, checksum)) => {
                 report.lightmaps.push(format!(
-                    "{key}: lightmap bundle {} ({per_vertex} instances lit per vertex are drawn with the bundle's mean light, {unlit} unlit)",
+                    "{key}: lightmap bundle {} ({streams} instances lit per vertex from their SH streams, {missing} instances lit per vertex are drawn with the bundle's mean light, {unlit} unlit)",
                     path.display()
                 ));
                 checksum

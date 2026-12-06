@@ -26,6 +26,7 @@
 //! - [`model`]: a render model (`mode`) as a Halo 2 `mode`.
 //! - [`objects`]: placed scenery and devices, with their `hlmt`, `mode` and
 //!   `coll`, and the level's sky, as Halo 2 tags (docs/tools/h3/objects.md).
+//! - [`hud`]: a `chdt` HUD as Halo 2 `nhdt` widgets (docs/tools/h3/hud.md).
 //! - [`scenario`]: a multiplayer scenario's BSPs, starts, netgame flags and
 //!   items as a Halo 2 `scnr` (docs/tools/h3/scenario.md).
 //!
@@ -36,6 +37,7 @@
 pub mod acoustics;
 pub mod collision;
 pub mod geometry;
+pub mod hud;
 pub mod lighting;
 pub mod materials;
 pub mod model;

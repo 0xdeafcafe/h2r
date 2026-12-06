@@ -303,12 +303,25 @@ picture at `+0x158`.
 **E** the routines that set a pixel program: `0x75780`, `0x75c10`,
 `0x76200`, `0x76780`, `0x769d0`, `0x76d00`, `0x76f50`, `0x77480`, `0x77d80`,
 `0x77fe0`, `0x78770` (a bump map with dot-product reflection, three cube
-maps, four 2D maps; **S** which routine is which pass). **S** terms:
+maps, four 2D maps). `0x77480` is the diffuse pass (**E**, below); which of
+the others is which pass is **S**.
+
+**E** the diffuse pass `0x77480`: vertex program `0x28`; stages 0 to 3 the
+base, primary, secondary and micro detail (`0x80360` binds each by its
+reference's id at `+0x94`, `+0xc4`, `+0xd8`, `+0x108`; a null one gets
+`rasterizer\default 2d` image 1, white, for the base and image 2, grey with
+alpha 1, for a detail). The detail scales (`+0xb4`, `+0xc8`, `+0xf8`) are
+multiplied by the bitmaps' size ratios when diffuse flag bit 0 "rescale detail
+maps" is set (`0x77647`). Combiners, three stages, stored at `0x777c1` to
+`0x778f2`:
 
 | Term | Formula |
 |---|---|
-| `A`, normal type | `detail = mix(secondary, primary, secondary.a)`; `x = sat(f1(base, detail))`; `A = sat(f2(x, micro))` |
-| `A`, blended | `detail = mix(primary, secondary, base.a)` (alpha 0 primary, 1 secondary; **V** Blood Gulch's ground, `shad.rs` `SENV_TYPE`), then as normal; "blended base specular" also uses the base alpha as the specular mask |
+| `A`, normal type (`0x7782d`) | `detail = mix(secondary, primary, secondary.a)`; `x = sat(f1(base, detail))`; `A = sat(f2(x, micro))` |
+| `A`, blended (`0x77811`) | `detail = (1 - base.a) × secondary + base.a × primary`: the primary where the base alpha is 1, the secondary where it is 0 (**V** Blood Gulch's ground: alpha 0 on the grass, the secondary `detail grass`; 1 on the paths and clearings, the primary `detail sand`), then as normal |
+| `A`, blended base specular (`0x777ef`) | as blended; the alpha out is `base.a × micro.a` |
+| `f1`, `f2` (`+0xb0` `0x7785d`, `+0xf4` `0x778a6`) | 0 `2 × x × d`, 1 `x × d`, 2 `x + 2d - 1` |
+| alpha out | normal `detail.a × base.a × micro.a`; blended `mix(secondary.a, primary.a, base.a) × micro.a`; final combiner `r0` |
 | `L` | `lightmap * material_colour * bump`, `bump = mix(1, sat(dot(n_bump, incident)), accuracy)`, plus self-illumination (`primary * map.r + secondary * map.g + plasma(map.b, map.a)`, each colour animated) |
 | `R`, bumped or flat cube | `f = dot(n, eye)^2`; `tint = mix(parallel, perpendicular, f)`; `R = mix(cube^8, cube, tint.rgb) * tint.a * mask` |
 | `S` | `sat(dot(reflect, incident))^8 * colour` |

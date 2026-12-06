@@ -119,13 +119,18 @@ pub struct Variant {
 }
 
 /// One `hud` swap: the `bipd` or `weap` datum `owner` names `nhdt` datum
-/// `halo1` for Halo 1's HUD and `halo2` for Halo 2's.
+/// `halo1` for Halo 1's HUD, `halo2` for Halo 2's and, on a Halo 3 level
+/// that has one, `halo3` for Halo 3's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HudSwap {
     pub owner: u32,
     pub halo1: u32,
     pub halo2: u32,
+    /// Halo 3's HUD for this owner (docs/tools/h3/hud.md); none on a Halo 1
+    /// map.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub halo3: Option<u32>,
 }
 
 /// One `precision` swap: every netgame item naming tag datum `from` names

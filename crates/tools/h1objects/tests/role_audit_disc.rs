@@ -156,7 +156,7 @@ fn h1_map(name: &str) -> Option<(H1Map, content::Sha256)> {
     let e = d.map(name)?.clone();
     let file = iso.read(&e).unwrap();
     let sha = content::Sha256::of(&file);
-    Some((H1Map::from_reader(Cursor::new(file)).unwrap(), sha))
+    Some((H1Map::from_reader(Cursor::new(file)).unwrap().with_bump_palette(d.bump_palette.clone().ok()), sha))
 }
 
 /// The converted tags and their role values, as the sandbox hands them

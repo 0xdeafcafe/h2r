@@ -41,7 +41,9 @@ fn h1_map(x: &mut xiso::Xiso<BufReader<File>>, name: &str) -> Option<h1map::H1Ma
     let base = x.partition_offset() + u64::from(entry.sector) * xiso::SECTOR;
     let mut f = BufReader::new(File::open(h1_iso()).ok()?);
     f.seek(SeekFrom::Start(base)).ok()?;
-    h1map::H1Map::from_reader(f.take(u64::from(entry.size))).ok()
+    h1map::H1Map::from_reader(f.take(u64::from(entry.size)))
+        .ok()
+        .map(|m| m.with_bump_palette(disc.bump_palette.clone().ok()))
 }
 
 /// `H1_ISO=<iso> cargo test -p h1sky -- --ignored real_h1 --nocapture`

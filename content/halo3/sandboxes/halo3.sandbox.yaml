@@ -17,7 +17,7 @@ sandbox: halo3
 name: Halo 3
 prefix: 'halo3\'
 health: halo2                 # Halo 3's own health model: slice 13
-hud: halo2                    # Halo 3's own HUD: slice 13
+hud: halo3                    # Halo 3's own HUD (docs/tools/h3/hud.md): the swap needs the level's `halo3` HUD pairs
 player:
   multiplayer: { group: bipd, path: 'halo3\objects\characters\masterchief\mp_masterchief\mp_masterchief' }
   campaign:    { group: bipd, path: 'halo3\objects\characters\masterchief\mp_masterchief\mp_masterchief' }

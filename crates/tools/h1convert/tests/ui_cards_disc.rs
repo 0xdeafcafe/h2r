@@ -13,7 +13,7 @@ fn every_map_has_its_halo1_card() {
     let mut iso = xiso::Xiso::open(BufReader::new(File::open(&h1_iso).unwrap())).unwrap();
     let disc = h1map::disc::Disc::open(&mut iso).unwrap();
     let e = disc.map("ui").expect("ui.map").clone();
-    let ui = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap();
+    let ui = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
     let check = |what: &str, c: &h1convert::ui::Card| {
         assert!(!c.name.is_empty() && !c.description.is_empty(), "{what}");
         assert!(!c.name.contains('\r') && !c.description.contains('\r'));

@@ -51,7 +51,7 @@ fn h1_map(name: &str) -> H1Map {
     let mut iso = xiso::Xiso::open(BufReader::new(File::open(path).unwrap())).unwrap();
     let disc = h1map::disc::Disc::open(&mut iso).unwrap();
     let e = disc.map(name).cloned().unwrap();
-    H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap()
+    H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok())
 }
 
 /// The `q` quantile of `v`.

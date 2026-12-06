@@ -45,6 +45,7 @@ pub fn level_serve(
             sandbox: e.sandbox.clone(),
             halo1_health: e.health == "halo1",
             halo1_hud: e.hud == "halo1",
+            halo3_hud: e.hud == "halo3",
         });
         if let Some(e) = entry {
             game::sandbox::record(&e.level, built.clone());

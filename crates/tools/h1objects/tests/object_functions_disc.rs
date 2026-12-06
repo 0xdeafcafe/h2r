@@ -41,7 +41,7 @@ fn h1_level(name: &str) -> H1Map {
     let mut iso = xiso::Xiso::open(BufReader::new(File::open(disc("H1_ISO", "halo1.iso")).unwrap())).unwrap();
     let d = h1map::disc::Disc::open(&mut iso).unwrap();
     let e = d.map(name).unwrap().clone();
-    H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap()
+    H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok())
 }
 
 fn def(g: &[u8; 4]) -> &'static StructDef {
@@ -329,6 +329,7 @@ fn needler_flare_functions_convert() {
 
     let mut iso = xiso::Xiso::open(BufReader::new(File::open(disc("H1_ISO", "halo1.iso")).unwrap())).unwrap();
     let entries = iso.entries().unwrap();
+    let h1disc = h1map::disc::Disc::open(&mut iso).unwrap();
     let mut seen = std::collections::BTreeSet::new();
     let mut failures = Vec::new();
     for e in h1map::disc::maps(&entries) {
@@ -339,6 +340,7 @@ fn needler_flare_functions_convert() {
             continue;
         }
         let Ok(map) = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())) else { continue };
+        let map = map.with_bump_palette(h1disc.bump_palette.clone().ok());
         for tag in map.tags() {
             if !h1::OBJECT_TYPES.iter().any(|g| tag.group == h1map::Group::new(g)) {
                 continue;

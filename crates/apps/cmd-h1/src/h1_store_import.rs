@@ -239,7 +239,10 @@ fn open_source(disc: Option<&mut DiscSource>, s: &Source, ce_dirs: &[PathBuf]) -
                 .with_context(|| format!("no map {} on the disc", s.stem))?
                 .clone();
             let bytes = d.iso.read(&e)?;
-            let h1 = H1Map::from_bytes(&bytes).with_context(|| e.path.clone())?;
+            // P8 bump maps convert through the disc's own palette.
+            let h1 = H1Map::from_bytes(&bytes)
+                .with_context(|| e.path.clone())?
+                .with_bump_palette(d.disc.bump_palette.clone().ok());
             Ok(Opened {
                 sha: Sha256::digest(&bytes).into(),
                 name: format!("{}.map", s.stem),

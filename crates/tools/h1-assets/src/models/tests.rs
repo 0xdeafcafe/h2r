@@ -1666,7 +1666,9 @@ fn h1_disc_maps() -> Option<Vec<(String, h1map::H1Map)>> {
             .iter()
             .map(|e| {
                 let bytes = iso.read(e).expect("map reads");
-                let map = h1map::H1Map::from_reader(Cursor::new(bytes)).expect("map parses");
+                let map = h1map::H1Map::from_reader(Cursor::new(bytes))
+                    .expect("map parses")
+                    .with_bump_palette(disc.bump_palette.clone().ok());
                 (h1map::disc::map_stem(e).to_string(), map)
             })
             .collect(),
@@ -1681,11 +1683,12 @@ fn retail_overlay_defaults_round_trip_on_all_23_maps() {
     let disc = std::env::var_os("H1_ISO").expect("set H1_ISO");
     let mut iso =
         xiso::Xiso::open(std::io::BufReader::new(std::fs::File::open(disc).unwrap())).unwrap();
-    let entries = h1map::disc::Disc::open(&mut iso).unwrap().maps;
+    let disc = h1map::disc::Disc::open(&mut iso).unwrap();
+    let entries = disc.maps.clone();
     let mut maps = [0; 2];
     let mut defaults = 0;
     for entry in entries {
-        let map = h1map::H1Map::from_bytes(&iso.read(&entry).unwrap()).unwrap();
+        let map = h1map::H1Map::from_bytes(&iso.read(&entry).unwrap()).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
         match map.header().cache_type {
             h1map::CacheType::Campaign => maps[0] += 1,
             h1map::CacheType::Multiplayer => maps[1] += 1,
@@ -2671,7 +2674,7 @@ fn bloodgulch_player_frame_data() {
         xiso::Xiso::open(std::io::BufReader::new(std::fs::File::open(disc).unwrap())).unwrap();
     let directory = h1map::disc::Disc::open(&mut iso).unwrap();
     let entry = directory.map("bloodgulch").unwrap();
-    let map = h1map::H1Map::from_reader(Cursor::new(iso.read(entry).unwrap())).unwrap();
+    let map = h1map::H1Map::from_reader(Cursor::new(iso.read(entry).unwrap())).unwrap().with_bump_palette(directory.bump_palette.clone().ok());
     let cyborg = r"characters\cyborg\cyborg";
     let mut count = 0;
     for tag in map.tags().iter().filter(|t| {
