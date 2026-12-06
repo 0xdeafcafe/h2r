@@ -140,7 +140,7 @@ pub fn wanted_density(texel_world: f32, cap: u32, crop: [u32; 4]) -> u32 {
             break;
         }
         best = d;
-        if texel_world / d as f32 < TEXEL_TARGET {
+        if texel_world / (d as f32) < TEXEL_TARGET {
             break;
         }
     }
