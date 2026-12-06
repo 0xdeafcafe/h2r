@@ -92,6 +92,11 @@ pub fn decode_ogg(data: &[u8], channels: usize, rate: u32) -> Result<Vec<i16>> {
     while let Some(packet) = r.read_dec_packet_itl().map_err(vorbis)? {
         out.extend_from_slice(&packet);
     }
+    // The last page's granule position is the stream's length in frames:
+    // the decoder's last block carries the encoder's padding past it.
+    if let Some(frames) = r.get_last_absgp() {
+        out.truncate(out.len().min(frames as usize * ch));
+    }
     Ok(out)
 }
 

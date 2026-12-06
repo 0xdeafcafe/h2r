@@ -946,9 +946,10 @@ const SINE_OGG: &[u8] = include_bytes!("testdata/sine_stereo_22050.ogg");
 fn an_ogg_vorbis_stream_decodes_at_the_sounds_rate_and_channels() {
     use crate::sounds::decode::decode_ogg;
     let pcm = decode_ogg(SINE_OGG, 2, 22050).unwrap();
-    // 2,205 frames, give or take the encoder's last block.
+    // The stream's last granule position: 2,240 frames, not the decoder's
+    // padded last block.
     let frames = pcm.len() / 2;
-    assert!((2000..=2300).contains(&frames), "{frames} frames");
+    assert_eq!(frames, 2240, "{frames} frames");
     assert!(pcm.iter().any(|&s| s.unsigned_abs() > 1000), "a sine, not silence");
     // Channels and rate are the sound's or an error: never remixed or
     // resampled.
