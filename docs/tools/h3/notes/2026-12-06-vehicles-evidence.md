@@ -34,3 +34,7 @@ Riverworld's warthog lists `default`, `gauss`, `wrecked`, `troop`, `no_turret`, 
 ## Physics mass
 
 The Halo 3 `phmo` root mass is not the vehicle's: the warthog's root holds 28.7 and its rigid bodies 28.7 and 3293.4; the ghost's root holds 0.1. The conversion sums the rigid bodies' (`rigid_bodies +0x5c`).
+
+## Correction (2026-12-06)
+
+The Hornet fills `vtol_type` (`vehi +0x364`), not `human_plane_type`; no Riverworld or Guardian vehicle fills `human_plane_type`. Read from the same map: [2026-12-06-hornet-chopper-research.md](2026-12-06-hornet-chopper-research.md).
