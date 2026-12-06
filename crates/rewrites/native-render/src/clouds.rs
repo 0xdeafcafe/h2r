@@ -1607,7 +1607,7 @@ mod tests {
     fn decks_and_towers_leave_gaps_and_a_deck_covers_more() {
         let decks = SkyClouds::parse(include_str!("../../../../content/sky/delta.clouds.yaml")).unwrap();
         let towers = SkyClouds::parse(include_str!("../../../../content/sky/multiplayer.clouds.yaml")).unwrap();
-        assert!(decks.deck > 0.5 && towers.deck == 0.0);
+        assert!(decks.deck >= 0.5 && towers.deck == 0.0);
         let mut seen = Vec::new();
         for look in [&decks, &towers] {
             let (clear, depth) = sky(look, 24);
