@@ -71,6 +71,54 @@ pub struct TriggerTick {
     pub overheated: bool,
     /// What the host knows that the body does not.
     pub facts: Facts,
+    /// What the lock-on states read from the world; `None` when the host
+    /// does not answer it (the step then names the lock-on gap and Halo 2's
+    /// loop runs).
+    pub lock: Option<LockFacts>,
+}
+
+/// An object a weapon may lock onto, as the lock-on code reads it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TargetNow {
+    /// The handle names a live object (`0x820ac748` answers its data).
+    pub exists: bool,
+    /// Its object type is among the types a lock warns (type bits `0x1003`,
+    /// read at the object's `+0x9a`): the target is told it is tracked or
+    /// locked (`0x82322390`).
+    pub notifiable: bool,
+    /// Its flag word's bit 2 (`+0x114`) is set: the target is gone for the
+    /// lock.
+    pub dead: bool,
+}
+
+/// A target the lock code acquired: its handle, the model marker the lock
+/// sits on, and the target's state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lock {
+    pub handle: u32,
+    pub marker: u8,
+    pub target: TargetNow,
+}
+
+/// What the lock-on states read from the world (`0x82351028`,
+/// `0x82351120`, the object lookups of `0x820fe428`). Each is evaluated at
+/// the tick's start.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LockFacts {
+    /// The holder is a player (the holder's `+0x17c` is not -1): only a
+    /// player's weapon lock-on runs its states.
+    pub player: bool,
+    /// The weapon's lock was refreshed within the last second: the game
+    /// time less the body's `+0x26c` is under the tick rate.
+    pub fresh: bool,
+    /// The target of the weapon's stored lock handle.
+    pub current: TargetNow,
+    /// `0x82351028` run on the holder `0x8234bb00` resolves (the latch arm
+    /// of a tracking weapon).
+    pub from_holder: Option<Lock>,
+    /// `0x82351028` run on the owner unit `0x8234bac8` resolves (the lock
+    /// hold state).
+    pub from_owner: Option<Lock>,
 }
 
 /// What the live host knows that the weapon's body does not; a host
@@ -112,6 +160,13 @@ pub enum Cmd {
     /// A sword charge struck: a melee damage request for the holder's
     /// target.
     Strike { trigger: u16 },
+    /// The owner unit's tracking indicator is switched on (`0x82324878(unit,
+    /// 1)`); the host runs it when the body's `+0x161` is non-zero and
+    /// `+0x16c` names the unit.
+    TrackIndicator,
+    /// The lock tells its target it is tracked (mode 2) or locked (mode 4):
+    /// the target and its children get a warning timer (`0x82322390`).
+    TargetWarn { handle: u32, mode: u8 },
 }
 
 /// What a trigger loop answers.

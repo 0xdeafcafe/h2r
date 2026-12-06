@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use sim_objects::movement::MovementModel;
 use sim_objects::weapon_steps::{
-    BarrelNow, Cmd, Facts, HeatRule, NoHost, Pressed, TriggerOut, TriggerTick, WeaponStep, WeaponStepHost,
+    BarrelNow, Cmd, Facts, HeatRule, Lock, LockFacts, NoHost, Pressed, TargetNow, TriggerOut, TriggerTick, WeaponStep,
+    WeaponStepHost,
 };
 use sim_tags::formats::TagFormat;
 use sim_tags::generated::{Weap, WeapBarrels, WeapH3Triggers, WeapTriggers};
@@ -18,7 +19,7 @@ use sim_world::Store;
 
 use super::def::{TriggerDef, WeaponDef, action, behavior, kind, overcharge};
 use super::heat;
-use super::state::{TriggerRec, WeaponState, bits, states};
+use super::state::{NO_LOCK, TriggerRec, WeaponState, bits, states};
 use super::trigger::{LOCK_ON, ramp, run, ticks_of};
 use super::{Halo3Weapon, NO_WEAPON};
 use crate::H3Store;
@@ -613,10 +614,45 @@ fn a_released_charge_fires_by_the_cancelled_throw_and_a_cancel_resets_with_event
     assert_eq!(w.prev, w.shots, "behaviour 2 copies the count");
 }
 
-// Lock-on stays unported.
+// Lock-on (slice 5): `0x8234e510`, `0x8234e608`, `0x8234e498`, `0x82351028`,
+// `0x82351120` and the arms and states of `0x820fe428` that call them.
+
+const T_OK: TargetNow = TargetNow { exists: true, notifiable: true, dead: false };
+const MISSILE: Lock = Lock { handle: 9, marker: 2, target: T_OK };
+
+/// A player holding a weapon whose lock was refreshed this second, on a
+/// live target.
+fn lf() -> LockFacts {
+    LockFacts { player: true, fresh: true, current: T_OK, from_holder: None, from_owner: None }
+}
+
+fn with(mut t: TriggerTick, f: LockFacts) -> TriggerTick {
+    t.lock = Some(f);
+    t
+}
+
+/// A trigger with the missile pod's times: hold 3 s, acquire 0.5 s, grace
+/// 1 s (30 a second: 90, 15 and 30 ticks).
+fn aimed(b: u16) -> WeaponDef {
+    let t = TriggerDef { lock_hold: 3.0, lock_acquire: 0.5, lock_grace: 1.0, ..trigger(b) };
+    let mut def = weapon(4, t);
+    def.tracking = 1;
+    def
+}
+
+/// A weapon state in a lock state with the lock on target 9, marker 2.
+fn on_target(state: u8, countdown: i16, flags: u16) -> WeaponState {
+    let mut w = at(state, countdown, flags);
+    (w.lock, w.marker) = (9, 2);
+    w
+}
+
+fn warn(mode: u8) -> Cmd {
+    Cmd::TargetWarn { handle: 9, mode }
+}
 
 #[test]
-fn the_lock_on_pieces_are_named_gaps() {
+fn the_lock_on_pieces_are_named_gaps_without_the_hosts_facts() {
     let mut w = WeaponState::new(1, 1);
     let rocket = weapon(4, trigger(behavior::LATCH_ROCKETLAUNCHER));
     assert_eq!(run(&rocket, &mut w, &tick()), Err(LOCK_ON));
@@ -627,20 +663,329 @@ fn the_lock_on_pieces_are_named_gaps() {
     tracking.tracking = 2;
     assert!(run(&tracking, &mut w, &tick()).is_ok(), "plasma tracking is not the human lock-on");
 
-    let mut w = at(5, 0, 0);
-    assert_eq!(run(&weapon(4, trigger(behavior::LATCH)), &mut w, &tick()), Err(LOCK_ON));
+    for state in [states::TRACKING, states::ACQUIRING, states::LOCKED, states::SEVEN] {
+        let mut w = at(state, 0, 0);
+        assert_eq!(run(&weapon(4, trigger(behavior::LATCH)), &mut w, &tick()), Err(LOCK_ON), "state {state}");
+    }
+
+    let mut w = on_target(0, 0, 0);
+    assert_eq!(run(&weapon(4, trigger(behavior::LATCH)), &mut w, &tick()), Err(LOCK_ON), "a stored lock");
 
     let mut t = autofire();
     t.triggers[0].primary_action = action::TRACK;
     let mut w = WeaponState::new(1, 1);
     w.phase = 1;
     w.prev = 2;
+    let mut last = Ok(TriggerOut::default());
+    for _ in 0..4 {
+        w.shots = 2;
+        last = run(&t, &mut w, &held(tick()));
+    }
+    assert_eq!(last, Err(LOCK_ON), "the first shot's action is track");
+}
+
+#[test]
+fn a_tracking_weapons_latch_takes_the_holders_lock_for_a_player() {
+    let def = aimed(behavior::LATCH);
+    let mut w = WeaponState::new(1, 1);
+    let out = step(&def, &mut w, &with(tick(), LockFacts { from_holder: Some(MISSILE), ..lf() }));
+    assert_eq!(out.commands, [unlatch(0), Cmd::TrackIndicator]);
+    assert!(out.result);
+    assert_eq!((w.lock, w.marker), (9, 2));
+    // `0x8234e510`: state 6 for the hold time, 3 s x 30 + 0.5 = 90.
+    assert_eq!(w.triggers[0], TriggerRec { state: states::LOCKED, hold: 0, min_hold: 0, countdown: 90, flags: bits::REARM });
+
+    // A holder that is not a player acquires nothing, and the update does not ask for a next tick.
+    let mut w = WeaponState::new(1, 1);
+    let facts = LockFacts { player: false, from_holder: Some(MISSILE), ..lf() };
+    let out = step(&def, &mut w, &with(tick(), facts));
+    assert_eq!(out.commands, [unlatch(0)]);
+    assert!(!out.result);
+    assert_eq!((w.lock, w.triggers[0].state), (NO_LOCK, states::IDLE));
+
+    // A player with nothing to acquire: the update asks for the next tick (`0x820fe800`).
+    let mut w = WeaponState::new(1, 1);
+    let out = step(&def, &mut w, &with(tick(), lf()));
+    assert_eq!(out.commands, [unlatch(0)]);
+    assert!(out.result);
+    assert_eq!(w.triggers[0].state, states::IDLE);
+}
+
+#[test]
+fn a_locked_latch_counts_down_warns_the_target_and_a_player_loses_the_lock_at_zero() {
+    let def = aimed(behavior::LATCH);
+    let mut w = on_target(states::LOCKED, 3, 0);
+    let out = step(&def, &mut w, &with(tick(), lf()));
+    assert_eq!(out.commands, [unlatch(0), warn(4)]);
+    assert_eq!(w.triggers[0], TriggerRec { state: states::LOCKED, hold: 0, min_hold: 0, countdown: 2, flags: bits::REARM });
+
+    // The countdown reaches 0 on this tick: the player's lock goes, the trigger idles.
+    let mut w = on_target(states::LOCKED, 1, 0);
+    let out = step(&def, &mut w, &with(tick(), lf()));
+    assert_eq!(out.commands, [unlatch(0), warn(4)]);
+    assert_eq!((w.lock, w.triggers[0].state, w.triggers[0].countdown), (NO_LOCK, states::IDLE, 0));
+
+    // A holder that is not a player keeps the state at 0.
+    let mut w = on_target(states::LOCKED, 1, 0);
+    step(&def, &mut w, &with(tick(), LockFacts { player: false, ..lf() }));
+    assert_eq!((w.lock, w.triggers[0].state, w.triggers[0].countdown), (9, states::LOCKED, 0));
+
+    // A fresh lock from the owner restarts the hold time.
+    let mut w = on_target(states::LOCKED, 5, 0);
+    let fresh = Lock { handle: 11, marker: 4, ..MISSILE };
+    let out = step(&def, &mut w, &with(tick(), LockFacts { from_owner: Some(fresh), ..lf() }));
+    assert_eq!(out.commands, [unlatch(0), Cmd::TrackIndicator, Cmd::TargetWarn { handle: 11, mode: 4 }]);
+    assert_eq!((w.lock, w.marker, w.triggers[0].countdown), (11, 4, 90));
+
+    // The held press with a fresh-press bit fires the first barrel.
+    let mut w = on_target(states::LOCKED, 5, bits::REARM);
+    let out = step(&def, &mut w, &down(with(tick(), lf())));
+    assert_eq!(out.commands, [req(0), warn(4)]);
+    assert_eq!(w.triggers[0].flags, 0);
+}
+
+#[test]
+fn a_lock_on_a_target_that_is_gone_is_dropped() {
+    let def = aimed(behavior::LATCH);
+    for current in [TargetNow { exists: false, ..T_OK }, TargetNow { dead: true, ..T_OK }] {
+        let mut w = on_target(states::LOCKED, 30, 0);
+        let out = step(&def, &mut w, &with(tick(), LockFacts { current, ..lf() }));
+        assert_eq!(out.commands, [unlatch(0)], "no warning for a lock gone");
+        assert_eq!((w.lock, w.triggers[0].state, w.triggers[0].countdown), (NO_LOCK, states::IDLE, 0));
+    }
+
+    // A target that is alive but dies this tick through the owner's lock.
+    let mut w = on_target(states::LOCKED, 30, 0);
+    let dying = Lock { handle: 11, target: TargetNow { dead: true, ..T_OK }, ..MISSILE };
+    let facts = LockFacts { from_owner: Some(dying), ..lf() };
+    let out = step(&def, &mut w, &with(tick(), facts));
+    assert_eq!(out.commands, [unlatch(0), Cmd::TrackIndicator, Cmd::TargetWarn { handle: 11, mode: 4 }]);
+    assert_eq!((w.triggers[0].state, w.triggers[0].countdown), (states::IDLE, 0));
+}
+
+#[test]
+fn a_locked_trigger_that_is_not_a_latch_fires_the_second_barrel_on_release() {
+    let def = aimed(behavior::SPEW);
+    let mut w = on_target(states::LOCKED, 10, 0);
+    let out = step(&def, &mut w, &with(tick(), lf()));
+    assert_eq!(out.commands, [req(1), Cmd::TriggerReset { trigger: 0 }]);
+    assert_eq!(w.triggers[0], TriggerRec::default());
+    assert_eq!(w.lock, 9, "a reset keeps the weapon's lock");
+
+    // Pressed, or a weapon not ready: the lock holds.
+    let mut w = on_target(states::LOCKED, 10, 0);
+    let out = step(&def, &mut w, &down(with(tick(), lf())));
+    assert_eq!(out.commands, [warn(4)]);
+    let mut w = on_target(states::LOCKED, 10, 0);
+    let mut busy = with(tick(), lf());
+    busy.not_ready = true;
+    let out = step(&def, &mut w, &busy);
+    assert_eq!(out.commands, [warn(4)]);
+}
+
+#[test]
+fn the_rocket_launcher_arm_counts_a_grace_and_goes_to_acquiring_on_a_held_lock() {
+    let def = aimed(behavior::LATCH_ROCKETLAUNCHER);
+    // A fresh press, barrel 0 ready, a held lock: the grace 1 s x 30 + 0.5 = 30 ticks in the hold byte.
+    let mut w = on_target(0, 0, bits::REARM);
+    let out = step(&def, &mut w, &down(with(tick(), lf())));
+    assert_eq!(out.commands, [Cmd::TrackIndicator]);
+    assert!(out.result);
+    // Acquiring for 0.5 s x 30 + 0.5 = 15; the press bit is cleared, the grace bit stays.
+    let flags = bits::REARM | bits::LOCK_GRACE;
+    assert_eq!(w.triggers[0], TriggerRec { state: states::ACQUIRING, hold: 30, min_hold: 0, countdown: 15, flags });
+
+    // No held lock (stale): the press bit stays and nothing else happens.
+    let mut w = on_target(0, 0, bits::REARM);
+    let out = step(&def, &mut w, &down(with(tick(), LockFacts { fresh: false, ..lf() })));
+    assert!(out.commands.is_empty());
+    let flags = bits::REARM | bits::LOCK_GRACE | bits::LOCK_PRESSED;
+    assert_eq!(w.triggers[0], TriggerRec { state: states::IDLE, hold: 30, min_hold: 0, countdown: 0, flags });
+
+    // The next press tick counts the grace down.
+    let out = step(&def, &mut w, &down(with(tick(), LockFacts { fresh: false, ..lf() })));
+    assert!(out.commands.is_empty());
+    assert_eq!(w.triggers[0].hold, 29);
+
+    // Released inside the grace: a player fires barrel 0 (the request without the fresh-press
+    // bit change); the lock bits clear and a fresh press is owed; both barrels unlatch.
+    let out = step(&def, &mut w, &with(tick(), LockFacts { fresh: false, ..lf() }));
+    assert_eq!(out.commands, [req(0), unlatch(0), unlatch(1)]);
+    assert_eq!(w.triggers[0].flags, bits::REARM);
+    assert_eq!(w.triggers[0].hold, 29, "the hold byte is left");
+
+    // Released with the grace spent: no shot.
+    let mut w = on_target(0, 0, bits::LOCK_PRESSED);
+    let out = step(&def, &mut w, &with(tick(), lf()));
+    assert_eq!(out.commands, [unlatch(0), unlatch(1)]);
+}
+
+#[test]
+fn the_rocket_launcher_arm_of_a_holder_that_is_not_a_player_fires_the_second_barrel() {
+    let def = aimed(behavior::LATCH_ROCKETLAUNCHER);
+    let mut w = WeaponState::new(1, 1);
+    w.triggers[0].flags = bits::REARM;
+    let out = step(&def, &mut w, &down(with(tick(), LockFacts { player: false, ..lf() })));
+    assert_eq!(out.commands, [req(1)]);
+    assert_eq!(w.triggers[0].hold, 30);
+    assert_eq!(w.triggers[0].flags, bits::LOCK_GRACE | bits::LOCK_PRESSED, "the fresh press is spent");
+
+    // The grace byte saturates at 255: 10 s x 30 + 0.5 = 300.
+    let mut long = aimed(behavior::LATCH_ROCKETLAUNCHER);
+    long.triggers[0].lock_grace = 10.0;
+    let mut w = WeaponState::new(1, 1);
+    w.triggers[0].flags = bits::REARM;
+    step(&long, &mut w, &down(with(tick(), lf())));
+    assert_eq!(w.triggers[0].hold, 255);
+
+    // Barrel 0 not ready: the press does nothing, whichever barrel the trigger drives.
+    let mut w = WeaponState::new(1, 1);
+    w.triggers[0].flags = bits::REARM;
+    let mut t = down(with(tick(), lf()));
+    t.barrels[0].can_start = false;
+    let out = step(&def, &mut w, &t);
+    assert!(out.commands.is_empty());
+    assert_eq!(w.triggers[0].flags, bits::REARM);
+}
+
+#[test]
+fn acquiring_keeps_a_held_lock_locks_at_the_countdown_s_end_and_idles_a_lost_one() {
+    let def = aimed(behavior::LATCH_ROCKETLAUNCHER);
+    let mut w = on_target(states::ACQUIRING, 3, 0);
+    w.triggers[0].hold = 5;
+    let out = step(&def, &mut w, &down(with(tick(), lf())));
+    assert_eq!(out.commands, [warn(2)], "the target is told it is tracked");
+    assert_eq!(w.triggers[0], TriggerRec { state: states::ACQUIRING, hold: 4, min_hold: 0, countdown: 2, flags: 0 });
+
+    // The countdown reaches 0: locked for the hold time.
+    let mut w = on_target(states::ACQUIRING, 1, 0);
+    let out = step(&def, &mut w, &down(with(tick(), lf())));
+    assert_eq!(out.commands, [Cmd::TrackIndicator, warn(2)]);
+    assert_eq!((w.triggers[0].state, w.triggers[0].countdown), (states::LOCKED, 90));
+
+    // A stale lock ends the state without a reset effect.
+    let mut w = on_target(states::ACQUIRING, 3, bits::REARM);
+    let out = step(&def, &mut w, &down(with(tick(), LockFacts { fresh: false, ..lf() })));
+    assert!(out.commands.is_empty());
+    assert_eq!(w.triggers[0], TriggerRec { state: states::IDLE, hold: 0, min_hold: 0, countdown: 0, flags: bits::REARM });
+
+    // A target that is not of a warned type is not told.
+    let mut w = on_target(states::ACQUIRING, 3, 0);
+    let quiet = TargetNow { notifiable: false, ..T_OK };
+    let out = step(&def, &mut w, &down(with(tick(), LockFacts { current: quiet, ..lf() })));
+    assert!(out.commands.is_empty());
+
+    // Released: the rocket launcher fires barrel 0 and resets; a latch with the grace spent only resets.
+    let mut w = on_target(states::ACQUIRING, 3, 0);
+    let out = step(&def, &mut w, &with(tick(), lf()));
+    assert_eq!(out.commands, [req(0), Cmd::TriggerReset { trigger: 0 }]);
+    assert_eq!(w.triggers[0], TriggerRec::default());
+    let latch = aimed(behavior::LATCH);
+    let mut w = on_target(states::ACQUIRING, 3, 0);
+    let out = step(&latch, &mut w, &with(tick(), lf()));
+    assert_eq!(out.commands, [Cmd::TriggerReset { trigger: 0 }]);
+}
+
+#[test]
+fn tracking_waits_for_a_held_lock_and_fires_on_release_by_its_grace() {
+    let def = aimed(behavior::LATCH);
+    // Held and pressed: acquiring for 15 ticks when the lock is held; nothing without it.
+    let mut w = on_target(states::TRACKING, 0, 0);
+    w.triggers[0].hold = 2;
+    let out = step(&def, &mut w, &down(with(tick(), lf())));
+    assert_eq!(out.commands, [Cmd::TrackIndicator]);
+    assert_eq!(w.triggers[0], TriggerRec { state: states::ACQUIRING, hold: 1, min_hold: 0, countdown: 15, flags: 0 });
+    let mut w = WeaponState::new(1, 1);
+    w.triggers[0].state = states::TRACKING;
+    let out = step(&def, &mut w, &down(with(tick(), lf())));
+    assert!(out.commands.is_empty());
+    assert_eq!(w.triggers[0].state, states::TRACKING);
+
+    // Released with the grace left: barrel 0 fires, the trigger resets.
+    let mut w = WeaponState::new(1, 1);
+    w.triggers[0] = TriggerRec { state: states::TRACKING, hold: 3, min_hold: 0, countdown: 0, flags: bits::REARM };
+    let out = step(&def, &mut w, &with(tick(), lf()));
+    assert_eq!(out.commands, [req(0), Cmd::TriggerReset { trigger: 0 }]);
+    assert_eq!(w.triggers[0], TriggerRec { hold: 3, ..TriggerRec::default() });
+
+    // The grace spent: only the reset. State 7 never fires.
+    for (state, hold) in [(states::TRACKING, 0), (states::SEVEN, 3)] {
+        let mut w = WeaponState::new(1, 1);
+        w.triggers[0] = TriggerRec { state, hold, min_hold: 0, countdown: 0, flags: 0 };
+        let out = step(&def, &mut w, &with(tick(), lf()));
+        assert_eq!(out.commands, [Cmd::TriggerReset { trigger: 0 }], "state {state}");
+    }
+
+    // The rocket launcher always fires, whatever the grace.
+    let rocket = aimed(behavior::LATCH_ROCKETLAUNCHER);
+    let mut w = WeaponState::new(1, 1);
+    w.triggers[0].state = states::TRACKING;
+    let out = step(&rocket, &mut w, &with(tick(), lf()));
+    assert_eq!(out.commands, [req(0), Cmd::TriggerReset { trigger: 0 }]);
+}
+
+#[test]
+fn the_track_action_begins_tracking_and_a_non_players_second_shot_locks() {
+    let mut def = autofire();
+    def.triggers[0].primary_action = action::TRACK;
+    let mut w = WeaponState::new(1, 1);
+    w.phase = 1;
+    w.prev = 2;
+    let mut outs = Vec::new();
     for _ in 0..3 {
         w.shots = 2;
-        let _ = run(&t, &mut w, &held(tick()));
+        outs.push(step(&def, &mut w, &held(with(tick(), lf()))).commands);
     }
-    w.shots = 2;
-    assert_eq!(run(&t, &mut w, &held(tick())), Err(LOCK_ON), "the first shot's action is track");
+    // `0x8234e498`: the first shot's track is state 3 with no countdown, the indicator on.
+    assert_eq!(outs[2], [Cmd::TrackIndicator]);
+    assert_eq!(w.triggers[0], TriggerRec { state: states::TRACKING, hold: 0, min_hold: 0, countdown: 0, flags: bits::FIRST_SHOT });
+
+    // The second shot (a count of 200 from an edge of 0 is past the throw) by a holder that is
+    // not a player goes straight to the hold: 3 s x 30 + 0.5 = 90.
+    let mut def = autofire();
+    def.triggers[0].secondary_action = action::TRACK;
+    def.triggers[0].lock_hold = 3.0;
+    let facts = LockFacts { player: false, ..lf() };
+    let mut w = WeaponState::new(1, 1);
+    w.phase = 1;
+    w.prev = 200;
+    let mut outs = Vec::new();
+    for _ in 0..3 {
+        w.shots = 200;
+        outs.push(step(&def, &mut w, &held(with(tick(), facts))).commands);
+    }
+    assert_eq!(outs[2], [Cmd::TrackIndicator]);
+    assert_eq!(w.triggers[0].state, states::LOCKED);
+    assert_eq!(w.triggers[0].countdown, 90);
+
+    // A player's second shot tracks.
+    let mut w = WeaponState::new(1, 1);
+    w.phase = 1;
+    w.prev = 200;
+    for _ in 0..3 {
+        w.shots = 200;
+        step(&def, &mut w, &held(with(tick(), lf())));
+    }
+    assert_eq!((w.triggers[0].state, w.triggers[0].countdown), (states::TRACKING, 0));
+}
+
+#[test]
+fn a_time_of_the_sidecar_reads_into_the_ticks() {
+    // 0.5 x 30 + 0.5 = 15.5 and 3 x 30 + 0.5 = 90.5 truncate; a zero acquire time (the missile pod's)
+    // is 0 ticks, so a lock that is held goes straight on to locked on the next tick.
+    assert_eq!(ticks_of(30, 0.5), 15);
+    assert_eq!(ticks_of(30, 3.0), 90);
+    assert_eq!(ticks_of(30, 0.0), 0);
+    let def = aimed(behavior::LATCH_ROCKETLAUNCHER);
+    let mut quick = def.clone();
+    quick.triggers[0].lock_acquire = 0.0;
+    let mut w = WeaponState::new(1, 1);
+    w.lock = 9;
+    w.triggers[0].flags = bits::REARM;
+    step(&quick, &mut w, &down(with(tick(), lf())));
+    assert_eq!((w.triggers[0].state, w.triggers[0].countdown), (states::ACQUIRING, 0));
+    step(&quick, &mut w, &down(with(tick(), lf())));
+    assert_eq!((w.triggers[0].state, w.triggers[0].countdown), (states::LOCKED, 90));
 }
 
 #[test]
@@ -712,6 +1057,7 @@ fn laser_tag() -> Weap {
     let mut h = WeapH3Triggers::decode(&Zeros, 0).unwrap();
     h.behavior_h3 = 6;
     h.charged_drain_rate = 0.25;
+    (h.lock_on_hold_time, h.lock_on_acquire_time, h.lock_on_grace_time) = (3.0, 0.5, 1.0);
     let (mut b0, mut b1) = (WeapBarrels::decode(&Zeros, 0).unwrap(), WeapBarrels::decode(&Zeros, 0).unwrap());
     b0.heat_generated_per_round = 0.0;
     b1.heat_generated_per_round = 0.7;
@@ -732,6 +1078,7 @@ fn a_definition_reads_the_retail_trigger_fields_and_the_sidecar() {
     assert_eq!(t.behavior, 6, "the sidecar's value, not the retail byte's 3");
     assert_eq!((t.input, t.first, t.second, t.flags), (1, 0, 1, 1));
     assert_eq!((t.charging_time, t.charged_time, t.drain_rate), (1.0, 2.0, 0.25));
+    assert_eq!((t.lock_hold, t.lock_acquire, t.lock_grace), (3.0, 0.5, 1.0));
     assert_eq!((t.overcharged_action, t.secondary_action, t.primary_action), (2, 1, 2));
     assert_eq!((t.autofire_time, t.autofire_throw, t.spew_time, t.cancelled_throw), (0.1, 0.5, 0.0, 0));
 }
@@ -835,6 +1182,7 @@ fn charged(handle: u32) -> WeaponState {
     let mut w = WeaponState::new(handle, 2);
     w.charge = 0.75;
     (w.shots, w.prev, w.edge, w.phase, w.idle) = (1, 2, 3, -1, -5);
+    (w.lock, w.marker) = (0x0005_0007, 3);
     w.triggers[0] = TriggerRec { state: 2, hold: 3, min_hold: 4, countdown: -2, flags: 0x41 };
     w
 }
@@ -873,6 +1221,7 @@ fn a_section_with_weapons_out_of_order_or_a_bad_weapon_is_refused() {
         w.u32(2);
         charged(a).write(&mut w);
         charged(b).write(&mut w);
+        w.u32(0);
         w.finish()
     };
     assert!(s.decode(crate::store::VERSION, &body(4, 5)).is_ok());
@@ -885,6 +1234,7 @@ fn a_section_with_weapons_out_of_order_or_a_bad_weapon_is_refused() {
     w.u32(0);
     w.u32(1);
     too_many.write(&mut w);
+    w.u32(0);
     assert!(s.decode(crate::store::VERSION, &w.finish()).is_err());
 
     let mut bad = WeaponState::new(1, 1);
@@ -893,6 +1243,7 @@ fn a_section_with_weapons_out_of_order_or_a_bad_weapon_is_refused() {
     w.u32(0);
     w.u32(1);
     bad.write(&mut w);
+    w.u32(0);
     assert!(s.decode(crate::store::VERSION, &w.finish()).is_err(), "a charge past 1");
 }
 
