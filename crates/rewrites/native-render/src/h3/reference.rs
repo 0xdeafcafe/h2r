@@ -294,6 +294,7 @@ pub fn blended(b: &PixelBlend, diffuse: [f32; 3], emit: [f32; 3], exposure: f32)
         lit = lit.map(|x| x * alpha);
     }
     (lit.map(|x| to_screen(x * exposure)), alpha)
+}
 
 /// Rec. 709 luminance, the weights Halo 3 takes the dominant direction
 /// with (`content::lightmap_bundle::irradiance::LUMINANCE`).
