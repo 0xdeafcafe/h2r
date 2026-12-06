@@ -91,6 +91,9 @@ pub mod kind {
     /// The particle, emitter and particle system pools
     /// (`sim_effects::particle::table`).
     pub const PARTICLES: u16 = 18;
+    /// The Halo 1 physics state of the objects whose definition names an
+    /// `h1mv` entry (`sim_h1::H1Store`, docs/rewrites/h1-physics.md).
+    pub const H1: u16 = 19;
     /// The test store; the one store wave 1 fills.
     pub const PROBE: u16 = 0x100;
 }

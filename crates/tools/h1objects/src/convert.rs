@@ -356,6 +356,10 @@ pub struct Tree {
     pub role_fields: Vec<(usize, Vec<crate::provenance::RoleField>)>,
     /// Body and shield scale pairs referenced by converted damage effects.
     pub(crate) player_damage_scales: std::collections::BTreeSet<crate::player_damage::Scales>,
+    /// Units whose `h1mv` entry the Halo 1 step cannot run, by Halo 1 path,
+    /// and why ([`Converter::movement_entry`]). The store records each
+    /// against the entry's key.
+    pub movement_errors: Vec<(String, String)>,
 }
 
 /// One owner's two HUDs: Halo 1's ([`crate::h1hud`]), which the owner
@@ -3828,10 +3832,61 @@ impl<'a> Converter<'a> {
         let g: [u8; 4] = tag.group.0.to_be_bytes();
         // Every vehicle is built from the `vehi` definition: there is no
         // vehicle template path.
-        if &g == b"vehi" {
-            return self.vehicle_rebuilt(tag, &u);
-        }
-        self.biped_rebuilt(tag, &u)
+        let id = if &g == b"vehi" { self.vehicle_rebuilt(tag, &u)? } else { self.biped_rebuilt(tag, &u)? };
+        self.movement_entry(tag, id)?;
+        Ok(id)
+    }
+
+    /// The `h1mv` entry of the unit `tag` (docs/rewrites/h1-physics.md,
+    /// "Data kept from Halo 1"), added to the tree under the unit's own
+    /// name and named by the converted unit `id` through the mark at
+    /// `obje +0xa4` (`h1_contract::physics::entry`). A tag the Halo 1 step
+    /// cannot run (a positive `phys` radius, an unknown type word) gets no
+    /// entry and no mark: its error is kept in [`Tree::movement_errors`]
+    /// for the store to record against the entry's key.
+    fn movement_entry(&mut self, tag: &Tag, id: TagId) -> Result<()> {
+        use h1_contract::physics::entry::{self, Kind, Sources};
+        let kind = match &tag.group.0.to_be_bytes() {
+            b"vehi" => Kind::Vehicle,
+            _ => Kind::Biped,
+        };
+        let object = self.h1.tag_data(tag)?;
+        let named = |at: usize| -> Result<Option<&[u8]>> {
+            let id = object.get(at + 12..at + 16).map_or(u32::MAX, |b| u32::from_le_bytes(b.try_into().expect("4")));
+            if id == u32::MAX {
+                return Ok(None);
+            }
+            Ok(Some(self.h1.tag_data(self.h1.tag(h1map::TagId(id))?)?))
+        };
+        // `obje +0x80` the physics, `+0x28` the model.
+        let phys = named(0x80)?;
+        let model = named(0x28)?;
+        let matg = self
+            .h1
+            .tags()
+            .iter()
+            .find(|t| t.group == h1map::Group::new(b"matg"))
+            .ok_or_else(|| Error::Invalid(format!("{}: no matg for its h1mv entry", tag.name)))?;
+        let matg = self.h1.tag_data(matg)?;
+        let resolve = |b: h1_contract::physics::BlockField, stride: usize| {
+            self.h1.block(h1map::Block { count: b.count, address: b.address }, stride).ok()
+        };
+        let s = Sources { object, phys, model, matg };
+        let e = match entry::from_halo1(kind, &s, &resolve) {
+            Ok(e) => e,
+            Err(why) => {
+                self.tree.movement_errors.push((tag.name.clone(), why.to_string()));
+                return Ok(());
+            }
+        };
+        let owner = local_index(id).ok_or_else(|| Error::Invalid(format!("{}: the unit is not local", tag.name)))?;
+        let mv = self.tree.push(&tag.name, Converted { group: FourCC(entry::GROUP), root: e.to_block(), raw: Vec::new() });
+        let root = &mut self.tree.tags[owner].1.root;
+        let (mark, at) = (entry::MARK_AT as u32, entry::ID_AT as u32);
+        root.fixups.retain(|f| f.offset != mark && f.offset != at);
+        entry::write_mark(&mut root.bytes);
+        root.tag_id(at, mv);
+        Ok(())
     }
 }
 

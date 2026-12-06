@@ -191,6 +191,8 @@ struct Fake {
     actions: bool,
     animation: bool,
     child: Option<Child>,
+    /// What `h1_step` answers; `None` is the trait's default.
+    h1: Option<crate::h1::Step>,
 }
 
 impl Fake {
@@ -339,6 +341,10 @@ impl VehicleHost for Fake {
         self.log("b9ef0");
         self.b9ef0
     }
+    fn h1_step(&mut self, _: &mut ObjectRecord, object: u32, entry: u32) -> crate::h1::Step {
+        self.log(format!("h1_step {object:#x} {entry:#x}"));
+        self.h1.unwrap_or(crate::h1::Step::Unported(crate::h1::NO_STORE))
+    }
 }
 
 fn vehicle() -> ObjectRecord {
@@ -355,6 +361,33 @@ fn vehicle() -> ObjectRecord {
 
 fn run(host: &mut Fake, body: &mut ObjectRecord) -> u32 {
     block_on(update(host, body, 0x8001_0002))
+}
+
+#[test]
+fn a_halo_2_vehicle_takes_no_halo_1_branch() {
+    let mut body = vehicle();
+    body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
+    body.set_field(ObjectCore::PARENT, Datum(0x8002_0003));
+    body.set_field(LATCH, 1);
+    let mut host = Fake { definition: definition(2, 0), ..Default::default() };
+    run(&mut host, &mut body);
+    assert!(host.calls.iter().all(|c| !c.starts_with("h1_step")));
+}
+
+#[test]
+fn a_marked_vehicle_runs_the_halo_1_step_and_nothing_of_halo_2s() {
+    let mut body = vehicle();
+    body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
+    body.set_field(LATCH, 1);
+    let before = body.clone();
+    let mut host = Fake {
+        definition: Definition { h1mv: Some(0xe001_0042), ..definition(1, 0) },
+        h1: Some(crate::h1::Step::Ran),
+        ..Default::default()
+    };
+    assert_eq!(run(&mut host, &mut body), 1);
+    assert_eq!(host.calls, ["h1_step 0x80010002 0xe0010042"]);
+    assert_eq!(body.body, before.body, "Halo 2's update leaves the body alone");
 }
 
 #[test]

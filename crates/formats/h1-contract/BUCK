@@ -77,3 +77,21 @@ workspace_test(
         ":h1-contract",
     ],
 )
+
+workspace_test(
+    name = "physics_disc",
+    crate = "physics_disc",
+    crate_root = "crates/formats/h1-contract/tests/physics_disc.rs",
+    description = "The names both Halo 1 halves share: what the converters write and the game's Halo 1 hooks read (tag layouts, markers, script slots, function names)",
+    features = [],
+    manifest = "crates/formats/h1-contract",
+    package = "h1-contract",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//crates/formats/map:map",
+        "//crates/formats/xiso:xiso",
+        "//crates/tools/h1map:h1map",
+        ":h1-contract",
+    ],
+)
