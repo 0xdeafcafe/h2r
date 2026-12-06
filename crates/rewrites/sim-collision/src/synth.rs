@@ -83,8 +83,10 @@ pub struct Builder {
     /// `plane, back, front`, children as 24-bit words.
     pub nodes: Vec<(u16, u32, u32)>,
     pub planes: Vec<[f32; 4]>,
-    /// `flags, ref_count, first_ref`.
-    pub leaves: Vec<(u8, u8, u16)>,
+    /// `flags, ref_count, first_ref`: flag bit 0 and a first reference
+    /// below 2^23, its bits 16 to 22 written to the flags byte's bits 1
+    /// to 7 ([`crate::bsp::Leaf::first`]).
+    pub leaves: Vec<(u8, u8, u32)>,
     /// `plane (bit 15 flips), 2D root`.
     pub refs: Vec<(u16, u16)>,
     /// `a, b, d`, then back and front.
@@ -138,8 +140,9 @@ impl Builder {
                 .for_each(|v| b[1].extend_from_slice(&v.to_le_bytes()));
         }
         for &(flags, count, first) in &self.leaves {
-            b[2].extend_from_slice(&[flags, count]);
-            b[2].extend_from_slice(&first.to_le_bytes());
+            assert!(first < 1 << 23 && flags <= 1, "a leaf holds flag bit 0 and 23 bits of first reference");
+            b[2].extend_from_slice(&[flags | ((first >> 16) as u8) << 1, count]);
+            b[2].extend_from_slice(&(first as u16).to_le_bytes());
         }
         for &(plane, root) in &self.refs {
             b[3].extend_from_slice(&plane.to_le_bytes());
@@ -300,7 +303,7 @@ pub fn random(rng: &mut Rng, depth: u32) -> Builder {
             if rng.chance(4) {
                 return SOLID;
             }
-            let first = b.refs.len() as u16;
+            let first = b.refs.len() as u32;
             let count = rng.below(4) as u8;
             for _ in 0..count {
                 let plane = if path.is_empty() || rng.chance(5) {

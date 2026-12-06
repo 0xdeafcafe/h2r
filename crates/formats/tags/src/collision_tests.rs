@@ -179,6 +179,50 @@ fn a_bsp_encodes_as_bare_blocks_and_decodes_back() {
 }
 
 #[test]
+fn a_leaf_s_first_reference_past_16_bits_rides_in_its_flags_byte() {
+    let mut bsp = decode(&quad_coll()).bsps().next().unwrap().clone();
+    let first = 0x12_3456;
+    let surface_ref = bsp.refs[0];
+    bsp.refs = vec![surface_ref; first as usize + 1];
+    bsp.leaves[0] = Leaf { flags: 1, ref_count: 1, first_ref: first };
+    let bytes = bsp.encode_blocks(BASE);
+    let back = Bsp::decode_blocks(&bytes, BASE, 0).unwrap();
+    assert_eq!(back.leaves[0], bsp.leaves[0]);
+    assert!(back.validate(1).is_empty(), "{:?}", back.validate(1));
+    // The stored leaf: flag bit 0 and bits 16 to 22 in `+0`, the low 16
+    // bits in `+2`.
+    let at = u32_at(&bytes, 0x14).wrapping_sub(BASE) as usize;
+    assert_eq!(&bytes[at..at + 4], &[1 | 0x12 << 1, 1, 0x56, 0x34]);
+    assert_eq!(leaf_first(bytes[at], u16_at(&bytes, at + 2)), (1, first));
+    // The top of the range, and one past it.
+    assert_eq!(leaf_bytes(0, LEAF_FIRST_LIMIT - 1), Some((0xfe, 0xffff)));
+    assert_eq!(leaf_bytes(1, LEAF_FIRST_LIMIT), None);
+    let mut wide = bsp.clone();
+    wide.leaves[0].first_ref = LEAF_FIRST_LIMIT;
+    assert!(wide.validate(1).iter().any(|m| m.contains("23 bits")));
+    wide.leaves[0] = Leaf { flags: 2, ref_count: 1, first_ref: 0 };
+    assert!(wide.validate(1).iter().any(|m| m.contains("past bit 0")));
+}
+
+#[test]
+fn a_leaf_with_flags_bits_1_to_7_clear_keeps_its_u16() {
+    // A retail leaf: the byte is the flag; every byte round-trips.
+    for flags in [0u8, 1] {
+        for low in [0u16, 0x1234, 0xffff] {
+            assert_eq!(leaf_first(flags, low), (flags, u32::from(low)));
+            assert_eq!(leaf_bytes(flags, u32::from(low)), Some((flags, low)));
+        }
+    }
+    for byte in 0..=u8::MAX {
+        let (flag, first) = leaf_first(byte, 0xabcd);
+        assert_eq!(leaf_bytes(flag, first), Some((byte, 0xabcd)));
+    }
+    let bsp = decode(&quad_coll()).bsps().next().unwrap().clone();
+    let bytes = bsp.encode_blocks(BASE);
+    assert_eq!(Bsp::decode_blocks(&bytes, BASE, 0).unwrap().encode_blocks(BASE), bytes);
+}
+
+#[test]
 fn quad_exports_obj_triangles() {
     let obj = decode(&quad_coll()).to_obj().unwrap();
     assert_eq!(obj.lines().filter(|l| l.starts_with("v ")).count(), 4);

@@ -116,7 +116,9 @@ pub struct Limits {
     pub planes: usize,
     /// 2D nodes: 15 bits beside the surface bit.
     pub nodes_2d: usize,
-    /// 2D references: a leaf's `u16` first reference, `0xffff` none.
+    /// 2D references: a leaf's `u16` first reference, `0xffff` none. A
+    /// leaf holds 23 bits (`tags::collision::LEAF_FIRST_LIMIT`), but the
+    /// lifted volume query `0x001ddea0` reads the `u16` only.
     pub refs: usize,
     /// 3D nodes: 23 bits of a 24-bit child.
     pub nodes: usize,

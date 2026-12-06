@@ -70,7 +70,7 @@ The checks compare the decoded render geometry with each shape's independent col
 | Block | Halo 3 | Halo 2 |
 |---|---|---|
 | 3D node, 8 | big-endian `u64`: plane 0-15, back 16-39, front 40-63 | same, little-endian |
-| leaf, 8 → 4 | flags `u8`, zero byte, count `u16`, first `u32` | flags `u8`, count `u8`, first `u16`; empty -1 becomes `0xffff` |
+| leaf, 8 → 4 | flags `u8` (bit 0 only), zero byte, count `u16`, first `u32` | flags `u8`, count `u8`, first `u16`; first's bits 16-22 in flags bits 1-7 (up to 2^23 - 1); empty -1 becomes `0xffff` |
 | surface, 12 → 8 | plane, edge, material `i16`, breakable set `i16`, breakable surface `i16`, flags `u8`, unread byte | plane, edge, flags, breakable `u8`, material `u16` |
 
 Surface flag bits 0-5 carry over; bit 6 `slip` and bit 7 `plane negated` (Assembly's names, not proven) have no Halo 2 field and are counted in [Losses](#losses). A surface with material -1 gets one extra collision material with no shader.

@@ -91,7 +91,7 @@ fn cube(lo: [f32; 3], hi: [f32; 3], split_top: bool) -> Bsp {
         b.leaves.push(Leaf {
             flags: 0,
             ref_count: 1,
-            first_ref: b.refs.len() as u16,
+            first_ref: b.refs.len() as u32,
         });
         b.refs.push(Bsp2dRef {
             plane: k as u16,

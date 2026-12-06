@@ -30,7 +30,7 @@ pub fn check(bsp: &Bsp, materials: usize) -> Vec<String> {
     }
     let paths = leaf_paths(bsp);
     for (leaf, l) in bsp.leaves.iter().enumerate() {
-        let first = usize::from(l.first_ref);
+        let first = l.first_ref as usize;
         let mut two_sided = false;
         for r in first..first + usize::from(l.ref_count) {
             let rf = bsp.refs[r];
