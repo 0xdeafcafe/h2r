@@ -223,19 +223,22 @@ pub fn on_build(disc: &Path, data: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Before the game boots: look, never extract. A store with something
-/// stale is a line naming `h2 package prepare` (which extracts, and so
-/// does `h2 build`), and the game starts with what is there; extraction
+/// Before the game boots: look, never extract. `Some(plan line)` is a
+/// store with something stale; the caller names `h2 ark` (which extracts,
+/// as does `h2 build`) and the game starts with what is there. Extraction
 /// runs in its own step, not in a game that is about to draw. Never fails.
-pub fn before_boot(disc: &Path, data: &Path) {
+pub fn before_boot(disc: &Path, data: &Path) -> Option<String> {
     let r = catch_unwind(AssertUnwindSafe(|| plan_only(disc, data)));
     match r {
-        Ok(Ok(Some(line))) => eprintln!(
-            "store: {line}; not extracted at launch, run `h2 package prepare` (or `h2 build`); the game starts with what is there"
-        ),
-        Ok(Ok(None)) => {}
-        Ok(Err(e)) => eprintln!("store: {e:#}; the game starts with what is there"),
-        Err(_) => eprintln!("store: extraction stopped; the game starts with what is there"),
+        Ok(Ok(line)) => line,
+        Ok(Err(e)) => {
+            eprintln!("store: {e:#}; the game starts with what is there");
+            None
+        }
+        Err(_) => {
+            eprintln!("store: extraction stopped; the game starts with what is there");
+            None
+        }
     }
 }
 

@@ -81,6 +81,28 @@ A folder holding maps of two kinds gives one `Source` per kind. A source's
 `maps` are lower-case file stems; a map folder's `bytes` is the maps' total
 and its `mtime` the newest map's.
 
+## On launch
+
+`h2 play`, `run` and `serve` look at the disc folder (the folder of the game
+disc) before they boot, through `package_prepare::before_boot` ->
+`ark_cmd::on_launch`. The look never converts. The pure parts are in
+`cmd_ark::prompt`.
+
+| Step | What happens |
+|---|---|
+| Scan | `scan(folder)`, then `Scan::fingerprint()` |
+| Compare | `<data>/ark.toml` (`fingerprint = "<16 hex>"`, `data` is the run's data root) holds the last answered fingerprint. Equal: silent |
+| Pending | add-on sources (Halo 1 Xbox, PC, CE; Halo 3) that are `new` or `stale`, or a boot note (the Halo 2 store out of date, N maps not converted). None: silent |
+| Terminal (stdin and stderr) | prints `Found Halo 3 (halo3.iso), not installed. Set up now? [y/N]`. `y` opens the picker with the pending rows ticked, then the boot goes on. `N` or Enter skips. Either answer records the fingerprint |
+| No terminal, or the prompt off | one line per source, `found <label> (<path>): not installed; run `h2 ark``, and one line for the notes, `Halo 2 store out of date, 11 maps not converted; run `h2 ark` (the game starts with what is there)`. Nothing is recorded, so it repeats until `h2 ark` runs |
+
+It asks again only when the fingerprint changes: a new ISO, a new or touched
+map, a new Custom Edition folder. The notes line replaces the old `store:` and
+`packages:` lines, which named `h2 package prepare`; on a terminal the question
+replaces it. `--ark` (on `play`, `run` and `serve`) skips the question and installs every source new or changed, the same as `h2 ark --yes`, then records the fingerprint and boots. `--no-ark-prompt` and `H2_ARK_PROMPT=0` skip the question and
+leave the log lines (lab, CI). The Halo 2 disc row of the picker runs the store
+extract. Tests: `cmd_ark::prompt::tests`.
+
 ## Rules and limits
 
 - `.iso` and `.map` files that match no row go in `Scan::unknown` with the
