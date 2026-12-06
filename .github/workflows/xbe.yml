@@ -1,0 +1,83 @@
+name: XBE
+
+# The generated C from the retail XBE: emit it, build the clang module at
+# H2_OPT=0, run emit's disc tests, and boot the module with no DVD to a
+# fixed present (docs/dev/xbe-ci.md). The XBE comes from a private R2
+# bucket; nothing derived from it (C, objects, image, logs of guest data)
+# is cached or uploaded. Never on pull_request: a fork's run gets no
+# secrets, and this job must not run fork code with the XBE on disk.
+on:
+  push:
+    branches: [master]
+    paths:
+      - "crates/**"
+      - "Cargo.lock"
+      - ".github/workflows/xbe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Master moves every few minutes: a run finishes, and only the newest push
+# waits behind it (GitHub drops older pending runs), as ci.yml does.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_BUILD_JOBS: 4
+  CARGO_INCREMENTAL: "0"
+  RUSTC_WRAPPER: ""
+
+jobs:
+  xbe:
+    name: emit, clang build, boot (XBE only)
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      CC: clang
+      CXX: clang++
+      HAVE_KEY: ${{ secrets.H2_CI_R2_ACCESS_KEY_ID != '' }}
+    steps:
+      - name: Without the R2 key, skip
+        if: env.HAVE_KEY != 'true'
+        run: echo "::notice::H2_CI_R2_ACCESS_KEY_ID is not set; the XBE check is skipped"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: env.HAVE_KEY == 'true'
+      - uses: ./.github/actions/lfs
+        if: env.HAVE_KEY == 'true'
+      - name: Install Rust
+        if: env.HAVE_KEY == 'true'
+        run: scripts/ci/install-rust.sh
+      # The registry and Rust targets only: the game image is built under
+      # $RUNNER_TEMP, outside target/, so no derived object is cached.
+      - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
+        if: env.HAVE_KEY == 'true'
+        with:
+          shared-key: xbe
+          cache-on-failure: true
+      - name: Fetch the XBE
+        if: env.HAVE_KEY == 'true'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.H2_CI_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.H2_CI_R2_SECRET_ACCESS_KEY }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: scripts/ci/fetch-xbe.sh disc/default.xbe
+      - name: Build h2
+        if: env.HAVE_KEY == 'true'
+        run: cargo build --locked --profile play -p cli --bin h2
+      - name: Install nextest
+        if: env.HAVE_KEY == 'true'
+        run: |
+          bin="$RUNNER_TEMP/nextest"
+          mkdir -p "$bin"
+          curl -LsSf https://get.nexte.st/0.9/mac | tar zxf - -C "$bin"
+          echo "$bin" >> "$GITHUB_PATH"
+      # emit's tests, then its ignored tier with H2_XBE (the lifted entry
+      # compiled and checked against the interpreter, the differentials).
+      - name: emit tests with the XBE
+        if: env.HAVE_KEY == 'true'
+        run: cargo xtask test --disc -p emit --no-ledger
+      - name: Boot the clang module with no DVD
+        if: ${{ env.HAVE_KEY == 'true' && !cancelled() }}
+        run: scripts/ci/xbe-boot.sh target/play/h2 disc/default.xbe "$RUNNER_TEMP/xbe"

@@ -122,6 +122,7 @@ fn kit_map_with(probe: bool, classes: &[&str]) -> Map<Cursor<Vec<u8>>> {
         &character::invented_rows(),
         &tags,
         probe,
+        &[],
     )
     .unwrap();
     let TagPayload::Built(root) = &mut set.tag_mut(scnr).unwrap().payload else {

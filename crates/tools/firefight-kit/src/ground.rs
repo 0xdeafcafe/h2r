@@ -12,6 +12,7 @@
 //! | `ff_drop` | the generated drop zones (5 to 12), one zone per label |
 //! | `ff_base` | the two bases found from the flag stands and starts |
 //! | `ff_cover` | the sampled firing positions: a placed one is taken first |
+//! | `ff_stand` | the probe squad's start points, one Elite each (probe only) |
 //! | `siege_site`, `siege_goal`, `siege_line` | read by `siege.rules`; the ground only checks each is on it |
 //!
 //! [`build_with`] adds the stage-two classes (`Classes`, copied from the
@@ -65,7 +66,13 @@ pub struct Labels {
     pub sites: Vec<Point>,
     pub goals: Vec<Point>,
     pub lines: Vec<LineMarker>,
+    /// The probe squad's start points ([`Mode::Probe`] only): one Elite
+    /// each, in the order given (the first picks the squad's drop zone).
+    pub stands: Vec<Marker>,
 }
+
+/// The most `ff_stand` labels: a squad's start points.
+pub const MAX_STANDS: usize = 16;
 
 fn by_position(a: &Point, b: &Point) -> Ordering {
     a.iter()
@@ -125,6 +132,15 @@ impl Labels {
         }
         for m in &self.covers {
             finite("ff_cover", &m.position)?;
+        }
+        ensure!(
+            self.stands.len() <= MAX_STANDS,
+            "ff_stand: at most {MAX_STANDS} (a squad's start points), not {}",
+            self.stands.len()
+        );
+        for m in &self.stands {
+            finite("ff_stand", &m.position)?;
+            ensure!(m.facing.is_finite(), "a label has a facing that is not a number");
         }
         for b in &self.bases {
             finite("ff_base", &b.position)?;
@@ -192,6 +208,12 @@ impl Labels {
             point(&mut out, &m.position);
             out.extend(m.phase.to_le_bytes());
             out.push(m.team.index() as u8);
+        }
+        // Stands keep the order given: the first picks the squad's zone.
+        put(&mut out, 7, l.stands.len());
+        for m in &l.stands {
+            point(&mut out, &m.position);
+            out.extend(m.facing.to_bits().to_le_bytes());
         }
         Sha256::of(&out)
     }
@@ -346,6 +368,10 @@ pub fn build_with(
         recipe.kit_version
     );
     labels.check()?;
+    ensure!(
+        labels.stands.is_empty() || recipe.mode == Mode::Probe,
+        "ff_stand places the probe's Elites; the kit's squads take no stands"
+    );
     let canonical = labels.canonical();
     let config = Config {
         home: recipe.home,

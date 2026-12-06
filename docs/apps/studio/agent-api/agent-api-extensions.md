@@ -554,6 +554,28 @@ Each of `add`, `set` and `remove` is one undo step, writes `blockout.yaml` befor
 
 A bad document is `INVALID_PARAMS`, an unpicked `starter/<name>` material or no source is `REFUSED`, no map `NO_DOCUMENT`, a failed build `FAILED`.
 
+### Plan
+
+A block-out's plan, `sources/<map>/plan.yaml`, and the proposals the generator makes of it ([blockout.md](../blockout.md#the-first-cut)). Provider `api/plan.rs` (state `app/blockout_plan.rs`, generator `plan_gen`); tests `api/tests/plan_tests.rs`.
+
+| Method | Answers |
+|---|---|
+| `plan.get {map?}` | the plan, or null, and its path |
+| `plan.set {plan, map?}` | writes the plan (an object or its YAML text); answers the marks it `makes`, `unsupported` and `unread` |
+| `plan.check {plan?, map?}` | `ok`, or `refused` naming the mark and field; the marks it would leave and the brushes it would change; keeps nothing |
+| `plan.generate {seed?, only?, map?}` | `{id, state}` at once; nothing is written |
+| `plan.result {id?}` | the proposal (default the latest): `state`, `counts`, `changed` and those `brushes`, `unsupported`, `unread`, `conflicts`, the `receipt`, `check` (the candidate's build), `will_write`; or `refused` |
+| `plan.accept {id}`, `plan.discard {id}` | writes the candidate to `blockout.yaml` as one undo step (answers `changed`, `preview`, `waits`), or drops it |
+
+Accept is `REFUSED` when the proposal was refused, is already accepted or discarded, or the block-out has changed since it was generated. A brush its mark made at the last Accept and a person has since changed or removed is never overwritten: the next proposal lists it in `conflicts`. An unknown proposal id is `INVALID_PARAMS`; no block-out document, plan or proposal is `NO_DOCUMENT`.
+
+```sh
+h2 studio plan.set '{"map":"boarding-lock","plan":"<plan.yaml text>"}'
+h2 studio plan.generate '{}'                   # {"id":1,"state":"ready"}
+h2 studio plan.result '{"id":1}'               # changed, unsupported, unread, check
+h2 studio plan.accept '{"id":1}'               # then blockout.build
+```
+
 Tests: `starter-map/src/tests.rs` (the template, the coverage of every
 mode, each piece's collision, the placements on an invented map, the
 campaign AI) and `studio-proto/src/tests.rs` (the short form).

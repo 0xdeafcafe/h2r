@@ -47,7 +47,7 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `ui` | `palette {query, run?}`, `screens`, `pick {screen, state \| retail}`, `press {input}`, `widgets`, `render {out}`, `select_folder {folder \| root}`, `sheet {folder?, root?, states?, columns?, out?}`; the shown screen's edits, of our screens or a retail one: `select {id?}`, `move {id, dx, dy}`, `set_rect {id, rect}`, `set_text {id, text}`, `revert {id?}`, `undo`, `redo`, `edits`, `save`, `animate {phase, frames?, out?}` ([ui-builder.md](../../../extensions/game/ui-builder.md#editing-in-the-editor)); `check {screen?, state?, aspect?}` ([Content checks](agent-api-media.md#content-checks)) |
 | `game` | `status`, `list`, `connect {socket?}`, `disconnect {leave?}`, `start {variant?, script?, mode?, forge?}`, `stop`, `play {confirm?, prompt?}`, `edit {enabled}`, `control {action, ticks?}`, `settings {spawn?, pause_while_editing?}`, `camera {mode, ...}`, `snapshot {out?}`, `preview {what, target?, ...}`, `audio {seconds?, every_ms?, call?}`, `result {id?}` ([The editor's agent API: the game session](agent-api-pairing.md)) |
 | `mirror` | `status`, `objects {kind?, near?, limit?, at_tick?}`, `pick {from? \| ray?}`, `aim_select {enabled?}`, `camera {mode?, target?}`, `player {to, facing?}`, `pending`, `apply {what, at?, peers?}` |
-| `view` | `camera {yaw, pitch, distance, target, focus, all, fly_speed}`, `snapshot {out, size, camera}`, `stats`, `layers {set?, preset?, xray?}` |
+| `view` | `camera {yaw, pitch, distance, target, focus, all, fly_speed}`, `snapshot {out, size, camera, projection?, axis?, span?, clip?, scale_bar?}`, `stats`, `layers {set?, preset?, xray?}` |
 | `card` | `list {store?}`, `render {level, camera?, out?, size?, store?, discard?}`: Halo 1 levels' menu pictures, built from the tag store and drawn from their card cameras at 880x828; `NO_GPU` with no renderer ([level-cards.md](../../../tools/h1/level-cards.md)) |
 | `script` | `list {filter?}`, `source {name?}`, `follow {name?, link}`, `uses {kind, name}`, `builtins {filter?, unnamed?}`, `doc {path}` ([rich-editors.md](../rich-editors.md#scripts)) |
 | `recording` | `list`, `read {name, limit?, offset?}`: the open map's recorded animations and each stream, typed ([rich-editors.md](../rich-editors.md#recordings)) |
@@ -60,6 +60,7 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `review` | `add {kind, title, note, target, image_job?}`, `list {state?}`, `get {id, open?}`, `resolve {id, verdict, comment?}`, `wait {id \| any, after?, timeout_ms}`: work left for the owner's verdict in the Review panel ([Reviews](agent-api-media.md#reviews)) |
 | `chat` | `send {text, auto?}`, `history {since?}`, `stop`, `approve {allow}`: the Chat panel, a model driving Studio through these methods ([Chat](agent-api-media.md#chat)) |
 | `mesh` | `mode {mode}`, `select {ids, op \| all \| none \| invert}`, `transform {translate \| matrix, pivot?, merge?}`, `ops`, `apply {ops}`; each with `target?` |
+| `reference` | `list {faction?, kind?, state?, use?, dir?}`, `read {id, dir?}`, `check {id?, dir?}`, `capture {id, only?, dir?}` ([Reference cards](agent-api-media.md#reference-cards)) |
 | `model` | `list {group?}`, `read {tag, variant?}`, `render {tag, view?, variant?, character?, biped?, hands?, size?, camera?, out?}`, `check {tag, variant?}`, each with `map?` and `pogo?` ([Models and customisation](agent-api-models.md#models-and-customisation)); `colors`, `emblem` (planned) |
 | `anim` | `list {tag}`, `pose {tag, animation, frame?, overlay?, model?, size?, out?}` ([Model poses](agent-api-models.md#model-poses)) |
 | `custom` (planned) | `list`, `set` |
@@ -284,7 +285,7 @@ Notes on some:
   `shader.set {tag, slot: {kind, index}, value}` writes one slot: the
   `tag.set` at the slot's path with the same value, one undo step,
   refused as `tag.set` refuses; a slot past the shader's is
-  `INVALID_PARAMS`. `shader.preview {tag, shape?, object?, size?, time?, out?}`
+  `INVALID_PARAMS`. `shader.preview {tag, shape?, object?, rig?, tile?, size?, time?, out?}`
   draws the shader alone on a sphere (the default), a flat square
   (`quad`) or an object tag's model, unlit, to a PNG outside Git; it
   answers `passes_drawn`, each left-out layer in `refusals` with its pass
@@ -294,6 +295,13 @@ Notes on some:
   there in `animation`. The drawn layer passes use the pixel constants,
   vertex constants and vertex defaults sampled at that time. A bitmap
   frame change or a missing texture-transform input appears in `refusals`.
+  `rig: "neutral"` (with `shape: "quad"`, a square `size`, default 256 by
+  256) draws the square square-on through an orthographic camera, lit by
+  nothing (Flat), `tile` world units across (default 1), so swatches compare
+  between cards; the answer adds `rig` (`id`, `lighting`, `projection`,
+  `exposure`, `tile`), `texels_per_wu` (the base map's width in texels over
+  `tile`; the base map is mapped once over the square, so the shader's own
+  repeat scale is `shader.read`'s) and `sha256` of the PNG.
   With no renderer `png` is null and the counts
   still answer. A tag of one of Halo 1's nine shader groups answers with
   its family's look in `h1` (`group`, `family`, `placeholder`, `slot`, `sort`,

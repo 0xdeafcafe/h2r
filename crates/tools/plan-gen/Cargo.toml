@@ -1,0 +1,25 @@
+[package]
+name = "plan-gen"
+description = "Sketch to terrain: plan.yaml (regions, paths and points with tips) and the deterministic generator that turns it into a candidate block-out document and a receipt of what each mark made"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/blockout.md"]
+status = "in progress"
+
+[dependencies]
+# The document a plan generates into, its brushes and their roles.
+blockout-build = { path = "../blockout-build" }
+# The brushes' shapes and size limits.
+forge-shapes = { path = "../../formats/forge-shapes" }
+serde.workspace = true
+serde_yaml_ng.workspace = true
+serde_json.workspace = true
+# The revisions: a source, a plan and a proposal named by their digest.
+sha2.workspace = true
+
+[lints]
+workspace = true

@@ -30,6 +30,8 @@ h1-contract.workspace = true
 xiso.workspace = true
 
 [dev-dependencies]
+# The game's script runtime bodies, for the converted level's runtime check.
+sim-script.workspace = true
 
 [[test]]
 name = "ai_convert"

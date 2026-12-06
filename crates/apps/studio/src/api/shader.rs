@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use map::TagId;
 use scenario_edit::native_view::code::{self as programs, ProgramCode};
-use scenario_edit::native_view::preview::{Shape, covered};
+use scenario_edit::native_view::preview::{Rig, Shape, covered};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
@@ -41,8 +41,8 @@ const SET: MethodDef = def(
 const PREVIEW: MethodDef = def(
     m::SHADER_PREVIEW,
     "Draw a shader alone through the native renderer, the viewport's Game mode with no game: on a sphere (the default), a flat square, or an object tag's model in its rest pose, read with the document's edits, written to a PNG outside Git. `passes_drawn` counts the passes drawn; each layer whose passes are left out is in `refusals` with its pass count and why (layer 1 until its stencil mode is checked, a program that does not compile, a missing object-function input, fog, a view constant the editor does not give); `time` is the preview clock, in seconds. The layer plan applies supported pixel and vertex constant bindings at this time. `animation` lists the properties and their scalar values; `base` says why the base look does not draw, which the layers draw over. With no renderer the counts still answer and `png` is null",
-    r#"{"tag":"string|integer","shape?":"sphere|quad|object","object?":"string|integer (the object tag, for shape object)","size?":"[w, h] (default [320, 240], each 16 to 2048)","time?":"number (the preview clock in seconds, default 0)","out?":"string (a .png path outside Git)"}"#,
-    r#"{"png":"string|null","width":"integer","height":"integer","covered":"integer","shape":"string","time":"number","animation":"[{index, value:number|null, no_value:string|null, drives:[string]}]","passes_drawn":"integer","refusals":"[{layer, passes, why}]","base":"string|null","unresolved":"[string]","notes":"[string]"}"#,
+    r#"{"tag":"string|integer","shape?":"sphere|quad|object","object?":"string|integer (the object tag, for shape object)","rig?":"neutral (the quad seen square-on by an orthographic camera, lit by nothing, so swatches compare between cards; needs shape quad and a square size, default 256 by 256)","tile?":"number (rig neutral: world units across the quad, default 1, 0.01 to 1000)","size?":"[w, h] (default [320, 240], each 16 to 2048)","time?":"number (the preview clock in seconds, default 0)","out?":"string (a .png path outside Git)"}"#,
+    r#"{"png":"string|null","width":"integer","height":"integer","covered":"integer","shape":"string","time":"number","animation":"[{index, value:number|null, no_value:string|null, drives:[string]}]","passes_drawn":"integer","refusals":"[{layer, passes, why}]","base":"string|null","unresolved":"[string]","notes":"[string]","rig":"{id, lighting, projection, exposure, tile}|null","texels_per_wu":"number|null (the base map's width in texels over `tile`, with a rig)","sha256":"string|null (of the PNG)"}"#,
     r#"{"tag":"shad:levels\\test\\shaders\\floor","shape":"sphere","out":"$OUT/floor.png"}"#,
 );
 
@@ -356,6 +356,29 @@ fn size(p: &P) -> Result<[u32; 2], agent_proto::RpcError> {
     }
 }
 
+/// The rig `shader.preview` names and the size it draws at: the neutral rig
+/// is square, so its default is 256 by 256 and a non-square size is refused.
+fn rig_of(p: &P) -> Result<Option<(Rig, [u32; 2])>, agent_proto::RpcError> {
+    let Some(name) = p.opt_str("rig")? else {
+        if p.has("tile") {
+            return Err(err(code::INVALID_PARAMS, "tile: only with rig neutral"));
+        }
+        return Ok(None);
+    };
+    if name != "neutral" {
+        return Err(err(code::INVALID_PARAMS, format!("rig: neutral, not {name:?}")));
+    }
+    let tile = p.opt_f32("tile")?.unwrap_or(1.0);
+    if !(0.01..=1000.0).contains(&tile) {
+        return Err(err(code::INVALID_PARAMS, "tile: 0.01 to 1000 world units"));
+    }
+    let size = if p.has("size") { size(p)? } else { [256, 256] };
+    if size[0] != size[1] {
+        return Err(err(code::INVALID_PARAMS, "size: the neutral rig is square"));
+    }
+    Ok(Some((Rig::Neutral { tile }, size)))
+}
+
 /// The shape `shader.preview` names.
 fn shape_of(app: &mut App, p: &P) -> Result<Shape, agent_proto::RpcError> {
     match p.opt_str("shape")?.unwrap_or("sphere") {
@@ -408,7 +431,15 @@ impl Shader {
     fn preview(&mut self, app: &mut App, p: &P) -> Reply {
         let tag = tag_fields::resolve(app, p)?;
         let shape = shape_of(app, p)?;
-        let size = size(p)?;
+        let rig = rig_of(p)?;
+        if rig.is_some() && shape != Shape::Quad {
+            return Err(err(code::INVALID_PARAMS, "rig: neutral draws the quad: shape quad"));
+        }
+        let size = match rig {
+            Some((_, s)) => s,
+            None => size(p)?,
+        };
+        let rig = rig.map(|(r, _)| r);
         let time = clock(p)?;
         // A tag of one of Halo 1's nine groups answers with its family's look.
         if let Some(group) = super::h1_shaders::tag_group(app, tag) {
@@ -433,10 +464,11 @@ impl Shader {
             .gpu
             .get_or_insert_with(|| Gpu::new().map_err(|e| format!("{e:#}")));
         let mut notes = Vec::new();
+        let base_texels;
         let (png, width, height, covered_px, passes) = match gpu {
             Ok(g) => {
                 let pic = app
-                    .shader_picture(&g.device, &g.queue, &read, shape, size, time)
+                    .shader_picture(&g.device, &g.queue, &read, shape, size, time, rig)
                     .map_err(failed)?;
                 if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
                     std::fs::create_dir_all(dir)
@@ -445,6 +477,7 @@ impl Shader {
                 crate::headless::write_png(&out, &pic.rgba, pic.width, pic.height)
                     .map_err(|e| failed(format!("{}: {e:#}", out.display())))?;
                 let c = covered(&pic.rgba, model::BACKGROUND);
+                base_texels = pic.base_texels;
                 (
                     json!(out.display().to_string()),
                     pic.width,
@@ -455,7 +488,8 @@ impl Shader {
             }
             Err(e) => {
                 notes.push(format!("no renderer here: {e}"));
-                let preview = app.shader_preview(tag, shape, time).map_err(failed)?;
+                let preview = app.shader_preview_rigged(tag, shape, time, rig).map_err(failed)?;
+                base_texels = preview.base_texels;
                 let draws = scenario_edit::native_view::preview::material_draws(&preview);
                 (Value::Null, 0, 0, 0, model::PreviewPasses::of(&read, &draws))
             }
@@ -480,6 +514,26 @@ impl Shader {
                 .collect::<Vec<_>>()
         );
         answer["notes"] = json!(notes);
+        answer["rig"] = match rig {
+            Some(r @ Rig::Neutral { tile }) => json!({
+                "id": r.id(),
+                "lighting": "flat",
+                "projection": "ortho, square-on, image up +y",
+                "exposure": 1.0,
+                "tile": tile,
+            }),
+            None => Value::Null,
+        };
+        answer["texels_per_wu"] = match (rig, base_texels) {
+            (Some(Rig::Neutral { tile }), Some([w, _])) => json!(f64::from(w) / f64::from(tile)),
+            _ => Value::Null,
+        };
+        answer["sha256"] = match answer["png"].as_str() {
+            Some(path) => std::fs::read(path)
+                .map(|bytes| json!(sha256_hex(&bytes)))
+                .map_err(|e| failed(format!("{path}: {e}")))?,
+            None => Value::Null,
+        };
         Ok(answer)
     }
 }
@@ -502,4 +556,10 @@ impl Provider for Shader {
             _ => return None,
         })
     }
+}
+
+/// The lower-case hex SHA-256 of `bytes`.
+pub(super) fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }

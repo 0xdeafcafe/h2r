@@ -42,20 +42,9 @@ pub fn recipe_package(recipe: &Recipe, base: &[u8]) -> Result<workspace::Loaded,
             recipe.name
         ));
     }
-    let source = MapSource {
-        path: PathBuf::from(format!("{}.map", recipe.base)),
-        region: None,
-        bytes: Some(Arc::from(base)),
-        shared: None,
-    };
-    let mut s = Session::new();
-    s.build_scenes = false;
-    s.open_named(source.clone(), &recipe.base)
-        .map_err(|e| e.to_string())?;
+    let (mut s, source) = open_bytes(base, &recipe.base)?;
     recipe::build(&mut s, recipe).map_err(|e| e.to_string())?;
-    let scenario = s.scenario().ok_or("no map is open")?;
-    let after =
-        scenario_edit::package::edited_bytes(&source, scenario).map_err(|e| e.to_string())?;
+    let after = edited(&s, &source)?;
     let edits = workspace::scenario_edits(base, &after)
         .map_err(|e| format!("{}: {e}", recipe.name))?
         .ok_or_else(|| format!("{}: the recipe changes nothing", recipe.name))?;
@@ -70,6 +59,75 @@ pub fn recipe_package(recipe: &Recipe, base: &[u8]) -> Result<workspace::Loaded,
         },
         &edits,
     )
+}
+
+/// A scenario-editor session over `bytes`, a map called `name`, and the
+/// source it was opened from.
+fn open_bytes(bytes: &[u8], name: &str) -> Result<(Session, MapSource), String> {
+    let source = MapSource {
+        path: PathBuf::from(format!("{name}.map")),
+        region: None,
+        bytes: Some(Arc::from(bytes)),
+        shared: None,
+    };
+    let mut s = Session::new();
+    s.build_scenes = false;
+    s.open_named(source.clone(), name).map_err(|e| e.to_string())?;
+    Ok((s, source))
+}
+
+/// The map's bytes with the session's edits.
+fn edited(s: &Session, source: &MapSource) -> Result<Vec<u8>, String> {
+    let scenario = s.scenario().ok_or("no map is open")?;
+    scenario_edit::package::edited_bytes(source, scenario).map_err(|e| e.to_string())
+}
+
+/// Whether a probe recipe carries edits to apply to the kit's output.
+fn has_edits(r: &Recipe) -> bool {
+    r.clear != recipe::Clear::default() || !r.set.is_empty() || !r.place.is_empty()
+}
+
+/// A probe recipe built: the kit's ground, the recipe's own placements
+/// (when it has any) and the Elites' stand points.
+struct Probe {
+    ground: firefight_kit::ground::Ground,
+    placed: Option<recipe::Built>,
+    stands: Vec<firefight_kit::ground::Marker>,
+}
+
+/// The Firefight probe on `bytes` (the base map): the Elites stand where
+/// the recipe's `stand` rows say, measured from its anchor on the unedited
+/// base; then the recipe's `clear`, `set` and `place` (the spawn, the
+/// weapons) go on the kit's output, the anchor read from the map as built
+/// (the kit moves no start, only its team).
+fn build_probe(r: &Recipe, bytes: &[u8], elite: &firefight_kit::EliteRows) -> Result<Probe, String> {
+    use firefight_kit::ground::{self, Marker};
+    let mut labels = ground::Labels::default();
+    if !r.stand.is_empty() {
+        let (s, _) = open_bytes(bytes, &r.base)?;
+        labels.stands = recipe::stand_points(&s, r)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|p| Marker { position: p.pos, facing: p.yaw })
+            .collect();
+    }
+    let mut ground = ground::build(
+        bytes,
+        &r.base,
+        &labels,
+        &ground::Recipe::new(firefight_kit::Mode::Probe),
+        elite,
+    )
+    .map_err(|e| format!("{e:#}"))?;
+    let placed = if has_edits(r) {
+        let (mut s, source) = open_bytes(&ground.bytes, &r.base)?;
+        let built = recipe::build(&mut s, r).map_err(|e| e.to_string())?;
+        ground.bytes = edited(&s, &source)?;
+        Some(built)
+    } else {
+        None
+    };
+    Ok(Probe { ground, placed, stands: labels.stands })
 }
 
 fn info(r: &Recipe) -> RecipeInfo {
@@ -123,34 +181,33 @@ impl Recipes for ScenarioRecipes {
             Builder::FirefightProbe => {
                 let bytes = source.read_base().map_err(|e| e.to_string())?;
                 // The ground is a build step (docs/formats/rules/game-types-without-carriers.md,
-                // "Maps for scripted games"): the kit's own, no labels placed.
-                let recipe = firefight_kit::ground::Recipe::new(firefight_kit::Mode::Probe);
+                // "Maps for scripted games"): the kit's own, with the recipe's stands.
                 // The Elite's rows are the campaign Elite's tag in the tag
                 // tree; a tree without it refuses the build by name.
                 let elite = firefight_kit::EliteRows::from_tree(&crate::store_status::root(data_root))?;
-                let saved = firefight_kit::ground::build(
-                    &bytes,
-                    &r.base,
-                    &firefight_kit::ground::Labels::default(),
-                    &recipe,
-                    &elite,
-                )
-                .and_then(|ground| {
-                    ground.install(
+                let probe = build_probe(&r, &bytes, &elite)?;
+                let (ground, placed, stands) = (probe.ground, probe.placed, probe.stands);
+                let saved = ground
+                    .install(
                         &bytes,
                         &r.base,
                         &content::store::maps_dir(data_root),
                         &r.package_dir(),
                         replace,
                     )
-                })
-                .map_err(|e| format!("{e:#}"))?;
+                    .map_err(|e| format!("{e:#}"))?;
                 Ok(Built {
                     map_id: saved.id.to_string(),
                     report: serde_json::json!({
                         "recipe": r.name, "base": r.base, "fidelity": r.fidelity,
                         "counts": {"squads": saved.squads, "zones": saved.zones},
-                        "costs": saved.costs, "bases": saved.bases, "expect": r.expect,
+                        "costs": saved.costs, "bases": saved.bases,
+                        "stands": stands,
+                        "placed": placed.as_ref().map(|b| &b.placed),
+                        "expect": placed.as_ref().map_or_else(
+                            || r.expect.iter().cloned().map(Value::String).collect(),
+                            |b| b.expect.clone(),
+                        ),
                     }),
                 })
             }
@@ -242,6 +299,35 @@ mod tests {
         )
         .unwrap();
         assert!(recipe_package(&probe, &base).is_err());
+    }
+
+    /// A probe recipe on the invented `court`: the base's entries cleared
+    /// but one spawn, and two Elites stood ahead of the spawn. The anchor
+    /// is start 0. (The squad's own start points are checked in the kit's
+    /// `ground` tests.)
+    #[test]
+    fn the_probe_stands_its_elites_from_the_spawn_and_takes_the_recipes_placements() {
+        use firefight_kit::testkit;
+        let base = testkit::court();
+        let r = Recipe::from_toml(
+            "name = \"range\"\ntitle = \"R\"\npurpose = \"p\"\nbase = \"court\"\n\
+             fidelity = \"full\"\nbuilder = \"firefight-probe\"\nclear = \"all\"\n\
+             [[place]]\nblock = \"starting_locations\"\n\
+             [[stand]]\nat = [2.0, 0.0, 0.0]\n[[stand]]\nat = [4.0, 1.0, 0.0]\n",
+        )
+        .unwrap();
+        let probe = build_probe(&r, &base, &testkit::elite_rows()).unwrap();
+        // The stands are measured from start 0 (3, 13).
+        let start = (testkit::STARTS[0].0, testkit::STARTS[0].1);
+        assert_eq!(probe.stands.len(), 2);
+        for (stand, ahead) in probe.stands.iter().zip([2.0_f32, 4.0_f32.hypot(1.0)]) {
+            let d = (stand.position[0] - start.0).hypot(stand.position[1] - start.1);
+            assert!((d - ahead).abs() < 1e-3, "{d} from the spawn, wanted {ahead}");
+        }
+        assert_eq!(probe.ground.squads, 1);
+        // The recipe's placements are on the built map: one spawn.
+        let placed = probe.placed.expect("the recipe places");
+        assert_eq!(placed.counts.get("starting_locations"), Some(&1));
     }
 
     #[test]
