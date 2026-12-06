@@ -100,6 +100,21 @@ impl Glue {
         placements: &[u16],
         fpu: engine::light_constants::Fpu,
     ) {
+        // A Halo 3 level's surfaces take the view's lights in their own
+        // passes under every Lighting value (docs/tools/h3/dynamic-lighting.md).
+        if native_render::h3::objects::level().is_some() {
+            let view = render_bridge::one_frame::scene_view(mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(0));
+            let taken = lights.iter().chain(beyond_guest).chain(host_lights).filter_map(|l| match native_render::h3::lights::of_scene(l) {
+                Ok(light) => Some(light),
+                // Black: it adds nothing.
+                Err(native_render::h3::lights::Refusal::Dark) => None,
+                Err(why) => {
+                    logging::warn_once!(target: "native_render", "halo 3 surfaces: a light is not drawn on them ({why:?}; light {:#x}, the first so refused)", l.handle);
+                    None
+                }
+            });
+            native_render::h3::lights::offer(view as u8, taken.collect());
+        }
         let Some(ready) = scene_drawn(self.ready(mem)) else { return };
         // Lighting Dynamic shadows each light the guest draws that has a
         // source (docs/rewrites/native-render/lighting/dynamic-lighting.md, slice 6): the view's

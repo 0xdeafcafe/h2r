@@ -70,12 +70,14 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Item | Slice | Owner page | Size | Blocker |
 |---|---|---|---|---|
 | Surfaces against a retail capture | 11 | [materials.md](materials.md) | M | A matched-exposure capture to compare |
-| `rmsh` specular (two-lobe Phong, masks), environment maps, simple lights, fog interpolators | 11 | [materials.md](materials.md) | L | Standard family first matched to retail |
+| `rmsh` specular (two-lobe Phong, masks), environment maps, simple lights' gel and specular, fog interpolators | 11 | [materials.md](materials.md), [dynamic-lighting.md](dynamic-lighting.md) | L | Standard family first matched to retail |
 | Parallax and `bump_mapping=detail`'s detail bump (drawn flat and with `bump_map` alone) | 11 | [materials.md](materials.md) | M | Same |
 | Glass and halogram against retail: glass's specular and cube map, the fog interpolators, `g_exposure.w`, Halo 3's own transparent sort, blended parts in a multiview pass | 11 | [materials.md](materials.md), "Blend modes" | M | A matched capture; the specular port (row above) |
 | `rmd ` decal family | 11 | [materials.md](materials.md) | L | Standard family |
 | Which decal materials the level places; `decs` untyped; decals themselves | 8, 11 | [objects.md](objects.md), [scenario.md](scenario.md) | M | `rmd ` family |
 | Probe constants (`static_sh`) for objects | 5 | [materials.md](materials.md), "Object lighting" | M | Layout read; empty on Guardian, so objects take the lightmap under them (stand-in) |
+| Retail's other probe rays, object hits, temporal cache and floor; PRT ambient | 5 | [dynamic-lighting.md](dynamic-lighting.md), "Object probes" | M | PRT streams not carried |
+| Dynamic lights and the live sun on Halo 3 surfaces seen in game, both Lighting values | 11 | [dynamic-lighting.md](dynamic-lighting.md) | S | A game run |
 | Studio render against a Halo 3 capture | 5, 11 | [lighting.md](lighting.md) | S | A capture to compare |
 | Per-material cull mode, texture filter, `curve` of an `unknown` image | 11 | [materials.md](materials.md) | S | Not read |
 | Interleaved bitmaps (52 Guardian images, the reflection cubes) | 3, 10 | [bitmaps.md](bitmaps.md) | M | Layout decodes as noise |

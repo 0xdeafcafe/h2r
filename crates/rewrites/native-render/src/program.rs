@@ -4027,15 +4027,25 @@ impl ProgramSet {
         Ok(())
     }
 
-    /// Whether the world has a live sun to cast: a sun split's, or a
-    /// bundle's with a sun.
+    /// Whether the world has a live sun to cast: a sun split's, a
+    /// bundle's with a sun, or the sun a Halo 3 level's bundle was baked
+    /// with ([`crate::h3::world::H3World::to_sun`]).
     pub(crate) fn has_sun(&self) -> bool {
-        self.sun.is_some() || self.bundle.as_ref().is_some_and(|b| b.to_sun.is_some())
+        self.sun.is_some() || self.bundle.as_ref().is_some_and(|b| b.to_sun.is_some()) || self.h3_sun().is_some()
     }
 
     /// The unit vector towards the installed sun (the bundle's first).
     pub(crate) fn sun_direction(&self) -> Option<[f32; 3]> {
-        self.bundle.as_ref().and_then(|b| b.to_sun).or_else(|| self.sun.as_ref().map(|s| s.to_sun))
+        self.bundle.as_ref().and_then(|b| b.to_sun).or_else(|| self.sun.as_ref().map(|s| s.to_sun)).or_else(|| self.h3_sun())
+    }
+
+    fn h3_sun(&self) -> Option<[f32; 3]> {
+        self.h3.as_ref().and_then(crate::h3::world::H3World::to_sun)
+    }
+
+    /// The level's bound Halo 3 looks, when it has any.
+    pub(crate) fn h3(&self) -> Option<&crate::h3::world::H3World> {
+        self.h3.as_ref()
     }
 
     pub(crate) fn discard_sun(&mut self) -> bool {
