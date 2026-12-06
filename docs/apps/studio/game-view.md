@@ -174,7 +174,7 @@ sealed scene at a tick, not whatever was last presented.
 | Edits | the pairing starts in Edit, as a game Studio launches does |
 | Socket | the private socket Studio names (`H2_AGENT=<cache>/editor-<pid>-<n>.sock`), which other clients do not discover as the shared game |
 | Light | an editor launch passes `--no-audio` (no output device; the meters still read) and `--editor-size WxH`, the World view's size in points, so the hidden window and the picture are that size and no larger (`Launch::command`, `Play::world_size`) |
-| Loading screen | none: `level_boot::set_editor` turns off the campaign loading widget (`loading_widget::eligible`), so the level request goes through the plain main-menu replacement (`MenuRequest`) and no screen is drawn over the load |
+| Loading screen | none, and Studio shows none of the load ([No loading screens](#no-loading-screens)) |
 | Hold | `--editor-hold` (editor only): the level's load pauses the game through the agent's pause (`Agent::hold`, set by `boot` as `level_boot::set_holder`), with no client and no time limit but a day's. The pause lands at the next game tick, so the level is drawn and its camera is Studio's, with the sim stopped after that one tick. `session.resume` runs it ([Run the preview](#held-until-full)) |
 | Pause | paused when Studio says so (or held, above); never by a focus change of its own |
 | Menus | the in-game pause menu is suppressed: `editor::NoStart`, a pad gate added after the debug menu's, clears Start on every pad (the window's Escape and `input.pad` too), so the guest never sees it; Start goes to Studio |
@@ -251,6 +251,47 @@ the next tick, pixels and vertices at the next frame, and a structural
 change by a build and a reload that Studio starts itself, restoring the
 player's place (`play::playtest`, which does this for F5 today). In own
 mode nothing waits in Pending for a click.
+
+#### No loading screens
+
+A Studio start goes from Studio's own frame of the level straight to the
+game's render, in every mode: the held start (fly cam), Player, **Run
+mission**, **Start round**, a script mode, the walkthrough, Forge, bots,
+a package preview and a map reload. No Halo 2 menu, movie or loading
+screen is drawn in the World.
+
+```text
+World:  Studio's frame + "Loading <level>…" pill ──► the game's render
+Game:   boot ─► load (map named) ─► level up at present N ─► frame N+1
+                                                           ▲ the cut
+```
+
+Every Studio launch is `h2 play --editor` (`Play::prepare_launch` has no
+other kind), and the game skips each screen on its side:
+
+| Screen | Where it comes from | How an editor-mode game skips it |
+|---|---|---|
+| Intro movies, attract film | `movies_glue`, the attract install in `boot` | a `--level` boot plays no movies unless `--movies DIR` is given, which Studio never passes (`movies_glue::why_off`); no attract film in editor mode |
+| Press start, main menu, sign-in | the shell's first `request_mainmenu` | replaced by the level request (`level_boot::MenuRequest`); the main-menu map is not loaded |
+| Campaign loading widget (screen `0xd1`, the wordmark and bands) | `loading_widget::CampaignWidget` on the main-menu map | not installed: `loading_widget::eligible` is false in editor mode |
+| Loading draw (`0x289e0`) and the cache-copy "Loading N%" line (`0x2233a0`) | `native_hud::loading_lifecycle` | skipped: `level_boot::set_editor` sets `render_bridge::loading_share::set_quiet`, and both hooks draw nothing while it is on. A player's game never sets it |
+| The bots path's lobby and its load | `editor_bots::host`, a System Link lobby on the main-menu map | drawn by the game, never shown: the World waits for the level (below) |
+| A level's own opening fade or cutscene | the level's scripts | kept: it is the level's render |
+
+On Studio's side the World keeps its own frame until the game's first
+frame in the level (`play::world_cut::Cut`). A game names its level's map
+as soon as the cache is read, before the level is drawn, so the map alone
+is not the cut.
+
+Each polled `session.status` feeds `Cut::observe`: the
+first status with phase `gameplay` or `cinematic` and mode `campaign` or
+`multiplayer` records its present count, and the World shows the ring's
+frame only once that frame's present count is higher
+(`PlayUi::show_engine_picture`). A load, the main menu, a lobby or a
+reload Studio asked for (`reload_copy`) starts the wait over; so does
+every new pairing. While it waits, the canvas draws Studio's own frame
+with a pill at its bottom left, a spinner and `Loading <level>…`
+(`PlayUi::world_loading`, `toasts::loading`).
 
 ### Bots
 
