@@ -61,7 +61,7 @@ pub enum Address {
 
 /// The kinds of address the concept names, beside `map`, `tag` and `raw`.
 const OTHER_KINDS: &[&str] = &[
-    "place", "cine", "script", "rules", "pkg", "patch", "game", "hud", "screen", "brush", "text", "reference",
+    "place", "cine", "script", "rules", "pkg", "patch", "game", "hud", "screen", "brush", "plan", "text", "reference",
 ];
 
 impl Address {

@@ -547,6 +547,7 @@ pub mod method {
     pub const PLAN_UNDERLAY: &str = "plan.underlay";
     pub const PLAN_SKETCH: &str = "plan.sketch";
     pub const PLAN_DRAFT: &str = "plan.draft";
+    pub const PLAN_PLACE: &str = "plan.place";
     // Block-out to concepts (docs/apps/studio/concepts.md, "Flow 2"; api/concepts.rs).
     pub const CONCEPT_ESTIMATE: &str = "concept.estimate";
     pub const CONCEPT_GENERATE: &str = "concept.generate";
@@ -560,6 +561,7 @@ pub mod method {
     pub const LOOK_RESULT: &str = "look.result";
     pub const LOOK_ACCEPT: &str = "look.accept";
     pub const LOOK_DISCARD: &str = "look.discard";
+    pub const CONCEPT_SETTLE: &str = "concept.settle";
     // Picking a BSP area (docs/tools/mesh-edit/modeling.md, "Picking an area").
     pub const AREA_LIST: &str = "area.list";
     pub const AREA_SELECT: &str = "area.select";

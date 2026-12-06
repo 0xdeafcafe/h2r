@@ -750,12 +750,14 @@ fn processes(current_h2: &Path) -> Result<BTreeMap<u32, Process>> {
         .collect())
 }
 
+/// Whether `executable` is an `h2` that can run a game. `h2-lab` is not: its
+/// `run` and `host` words are the lab's own, not a game's.
 fn is_cli(executable: &Path, current_h2: &Path) -> bool {
     executable.file_name().is_some_and(|name| {
         Some(name) == current_h2.file_name()
-            || name
-                .to_str()
-                .is_some_and(|name| name == "h2" || name.starts_with("h2-"))
+            || name.to_str().is_some_and(|name| {
+                name == "h2" || (name.starts_with("h2-") && name != "h2-lab")
+            })
     })
 }
 
@@ -821,7 +823,13 @@ mod tests {
                 "{command}"
             );
         }
-        for command in ["h2 lab run --current", "h2 agent a", "cargo build -p cli"] {
+        for command in [
+            "h2 lab run --current",
+            "h2 agent a",
+            "cargo build -p cli",
+            "/t/target/release/h2-lab run --name x --wait",
+            "h2-lab serve",
+        ] {
             assert_eq!(process_role(command, current), None, "{command}");
         }
     }

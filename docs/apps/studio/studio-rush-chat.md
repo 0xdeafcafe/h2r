@@ -1,6 +1,6 @@
 # Studio Rush chat
 
-Status: Partly built. The chat is read-only by agreement: the session is told which methods read, and nothing refuses a write.
+Status: Partly built. The chat is read-only by agreement: the session is told which methods read, and nothing refuses a write. The [Studio agent](studio-agent.md) design takes over this session, PTY and binding as its conversation column and adds the enforced scope.
 Code: `crates/apps/studio/src/ui/console/chat.rs` (`Chat`), `crates/apps/studio/src/app/rush_chat.rs` (command lines, binding, session id). Tests: the `rush_chat_` tests in both files.
 Switch: none. The environment Studio gives the session is under Interfaces; Studio reads none of it.
 
@@ -85,5 +85,6 @@ The chat in a windowed Studio: the view's painting and keys, resize, focus, and 
 
 ## Related
 
+- [Studio agent](studio-agent.md): the design that replaces the Console's Chat tab with an Agent view and a scope the socket enforces.
 - [Studio Console](studio-console.md)
 - [Editor agent API](agent-api/agent-api.md)

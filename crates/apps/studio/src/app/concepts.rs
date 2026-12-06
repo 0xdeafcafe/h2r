@@ -1,17 +1,18 @@
-//! Block-out to concepts, the App's side of the "One painting" slice
-//! (docs/apps/studio/concepts.md, "Flow 2", "Ownership and Accept"): the
-//! estimates and sets the socket's `concept.*` start and read
-//! (`api::concepts`), and the owner's Choose and Accept, which only the
-//! window runs ([`ConceptAction`], the Review panel's Accept on a
-//! `concept_set` item).
+//! Block-out to concepts, the App's side of the board
+//! (docs/apps/studio/concepts.md, "Flow 2", "The board", "Ownership and
+//! Accept"): the estimates and sets the socket's `concept.*` start and read
+//! (`api::concepts`), and the owner's Key, Pick, Keep, Accept and Settle,
+//! which only the window runs ([`ConceptAction`], the Review panel's board
+//! and its Accept on a `concept_set` item).
 //!
 //! | Step | What it does | Writes |
 //! |---|---|---|
-//! | Estimate | Follows the package's block-out, builds it, draws the clay and ID passes of one pinned eye view (`concepts::passes`), checks the brief or `unbriefed`, the steering and the count, and freezes the request under a digest | the staged passes in the cache |
-//! | Generate | Checks the estimate is still the block-out's and its staged clay still its digest, then paints each cell on a thread of its own: a cached sample is reused, the rest go to the source in order. A quota, sign-in or missing-generator error stops the cells after it, keeping those done | each sample in the cache |
+//! | Estimate | Follows the package's block-out, builds it, draws the clay and ID passes of each pinned view (`concepts::passes`: the top view fitted to the bounds, eye views), checks the brief or `unbriefed`, the steering and the count (views × candidates), and freezes the request under a digest | the staged passes in the cache |
+//! | Generate | Checks the estimate is still the block-out's and every view's staged clay still its digest, then paints each cell (view-major) on a thread of its own: a cached sample is reused, the rest go to the source in order. A quota, sign-in or missing-generator error stops the cells after it, keeping those done | each sample in the cache |
 //! | Cancel | Stops the cells not yet sent; one already sent finishes and is kept | nothing |
-//! | Choose, Keep | The owner's picks: one key, and which paintings to keep | nothing |
-//! | Accept | Rechecks every cached input's digest and the destination, then writes the set's files into the package as one step of the block-out's undo (`Blockout::commit_files`) | `sources/<map>/concepts/...`, `.gitattributes` |
+//! | Key, Pick, Keep | The owner's choice: one key for the set (mood and default materials), at most one pick for each other view (its overrides, only with a key), and which paintings to keep | nothing |
+//! | Accept | Rechecks every cached input's digest and the destination, then writes the kept paintings, the passes of each view they are of, the set's record with the key and picks, and `chosen.yaml` into the package as one step of the block-out's undo (`Blockout::commit_files`) | `sources/<map>/concepts/...`, `.gitattributes` |
+//! | Settle | The owner ends a paid hold whose outcome nobody saw as charged or released (`budget::resolve`) | the AI ledger and reservations |
 //!
 //! The default source is Codex (the user's ChatGPT allowance) whatever the
 //! Keychain holds: an OpenAI key changes nothing here, and no USD is
@@ -26,8 +27,9 @@
 //! (`budget::reserve_many`), charges the ledger once per finished image, and
 //! releases a hold when nothing was billed (a cancel, a quota, a cache hit).
 //! A call that may have been billed but gave no picture keeps its hold
-//! (unknown) until the owner reconciles it, and its request ID is refused.
+//! (unknown) until the owner settles it, and its dispatch ID is refused.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
@@ -81,12 +83,50 @@ impl Staged {
     }
 }
 
+/// Where a view's camera comes from.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Camera {
+    /// Straight down, orthographic, fitted to the block-out's bounds.
+    Top,
+    /// A three-quarter eye view fitted to the bounds.
+    Overview,
+    /// The World's (perspective) camera.
+    World,
+    /// An eye view given in full.
+    Pinned(Eye),
+}
+
+/// One view a request asks for.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ViewAsk {
+    /// The view's name: its directory in the package and the first half of
+    /// its cells' addresses.
+    pub name: String,
+    pub camera: Camera,
+    /// The raster of a top, overview or World view; `None` is 768×512. A
+    /// pinned eye carries its own.
+    pub size: Option<(u32, u32)>,
+}
+
+impl ViewAsk {
+    /// The default board: the top view, the overview and the World's
+    /// camera. The block-out has no starts or saved cameras yet to take
+    /// eye views from.
+    pub fn board() -> Vec<ViewAsk> {
+        [(c::TOP, Camera::Top), (c::OVERVIEW, Camera::Overview), (c::WORLD, Camera::World)]
+            .into_iter()
+            .map(|(name, camera)| ViewAsk { name: name.to_owned(), camera, size: None })
+            .collect()
+    }
+}
+
 /// What `concept.estimate` is asked for.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ask {
     pub map: Option<String>,
-    /// The pinned view; `None` takes the World's camera.
-    pub eye: Option<Eye>,
+    /// The views, in board order; empty is [`ViewAsk::board`].
+    pub views: Vec<ViewAsk>,
+    /// Paintings of each view.
     pub candidates: usize,
     /// `codex` (the default) or `openai`.
     pub source: String,
@@ -130,6 +170,43 @@ impl Paid {
     }
 }
 
+/// One view of a frozen request: its camera, its staged passes and what
+/// its paintings are asked with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ViewPlan {
+    pub name: String,
+    pub eye: Eye,
+    pub clay: Staged,
+    pub ids: Staged,
+    pub legend: Staged,
+    pub mask: Staged,
+    /// The set's prompt, with the top view's line for an orthographic one.
+    pub prompt: String,
+    /// The size asked of the generator.
+    pub size: (u32, u32),
+    /// Each sample's cache identity, in sample order.
+    pub keys: Vec<String>,
+}
+
+impl ViewPlan {
+    fn json(&self, samples: &[String]) -> Value {
+        json!({
+            "name": self.name,
+            "camera": self.eye.json(),
+            "renderer": passes::RECIPE,
+            "passes": {
+                "clay": self.clay.json(),
+                "id": self.ids.json(),
+                "legend": self.legend.json(),
+                "mask": self.mask.json(),
+            },
+            "prompt": self.prompt,
+            "size": [self.size.0, self.size.1],
+            "cells": samples.iter().map(|s| c::address(&self.name, s)).collect::<Vec<_>>(),
+        })
+    }
+}
+
 /// A frozen request: what `concept.generate` sends, by its digest.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Estimate {
@@ -137,23 +214,16 @@ pub struct Estimate {
     pub map: String,
     /// The block-out's revision the passes were drawn from.
     pub revision: String,
-    pub eye: Eye,
-    pub clay: Staged,
-    pub ids: Staged,
-    pub legend: Staged,
-    pub mask: Staged,
+    /// The board's rows.
+    pub views: Vec<ViewPlan>,
+    /// Paintings of each view.
     pub candidates: usize,
     pub confirm: bool,
     pub briefing: Briefing,
     pub steering: Steering,
-    pub prompt: String,
-    /// The size asked of the generator.
-    pub size: (u32, u32),
     /// The source selected (`codex`) and the generator that runs it.
     pub source: &'static str,
     pub generator: &'static str,
-    /// Each sample's cache identity, in sample order.
-    pub keys: Vec<String>,
     /// Set for `openai`: the pinned configuration and its prices.
     pub paid: Option<Paid>,
     /// Cache hits when the estimate was made (its quote counts the rest).
@@ -161,8 +231,23 @@ pub struct Estimate {
 }
 
 impl Estimate {
+    /// The sample IDs of each view.
     pub fn samples(&self) -> Vec<String> {
         c::samples(self.candidates)
+    }
+
+    /// Cells on the board: views × candidates.
+    pub fn images(&self) -> usize {
+        self.views.len() * self.candidates
+    }
+
+    /// Every cell's cache identity, view-major.
+    pub fn keys(&self) -> Vec<String> {
+        self.views.iter().flat_map(|v| v.keys.iter().cloned()).collect()
+    }
+
+    pub fn view(&self, name: &str) -> Option<&ViewPlan> {
+        self.views.iter().find(|v| v.name == name)
     }
 
     /// How this set is accounted: the ChatGPT allowance or the API's USD.
@@ -171,35 +256,25 @@ impl Estimate {
     }
 
     pub fn json(&self, hits: usize) -> Value {
-        let calls = self.candidates - hits;
+        let calls = self.images() - hits;
+        let samples = self.samples();
         json!({
             "estimate": self.digest,
             "map": self.map,
             "revision": self.revision,
-            "view": {
-                "name": c::VIEW,
-                "camera": self.eye.json(),
-                "renderer": passes::RECIPE,
-            },
-            "passes": {
-                "clay": self.clay.json(),
-                "id": self.ids.json(),
-                "legend": self.legend.json(),
-                "mask": self.mask.json(),
-            },
+            "views": self.views.iter().map(|v| v.json(&samples)).collect::<Vec<_>>(),
             "source": self.source,
             "generator": self.generator,
             "accounting": self.accounting(),
             "usd": self.paid.as_ref().map(|p| p.quote(calls)),
-            "images": self.candidates,
+            "images": self.images(),
+            "candidates": self.candidates,
             "hits": hits,
             "calls": calls,
             "brief": self.briefing.json(),
             "unbriefed": self.briefing.unbriefed(),
             "steering": self.steering.json(),
-            "prompt": self.prompt,
-            "size": [self.size.0, self.size.1],
-            "samples": self.samples(),
+            "samples": samples,
         })
     }
 }
@@ -242,9 +317,10 @@ pub struct Made {
     pub adherence: Score,
 }
 
-/// One candidate of the view.
+/// One candidate of one view.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cell {
+    pub view: String,
     pub sample: String,
     pub key: String,
     pub state: CellState,
@@ -265,6 +341,14 @@ pub struct Cell {
     pub usd: Option<f64>,
 }
 
+impl Cell {
+    /// `<view>/<sample>`: the cell's name on the board, in picks and in
+    /// its dispatch ID.
+    pub fn address(&self) -> String {
+        c::address(&self.view, &self.sample)
+    }
+}
+
 enum Event {
     Running(usize),
     Done(usize, Result<Made, GenError>, bool),
@@ -278,9 +362,12 @@ pub struct Set {
     pub id: String,
     pub request_id: String,
     pub estimate: Estimate,
+    /// View-major: each view's candidates in sample order.
     pub cells: Vec<Cell>,
-    /// The key painting's sample.
+    /// The key painting's address: the set's mood and default materials.
     pub key: Option<String>,
+    /// Each other view's pick (its overrides), address by view.
+    pub picks: BTreeMap<String, String>,
     /// Accept's receipt, once accepted.
     pub receipt: Option<Value>,
     cancel: Arc<AtomicBool>,
@@ -342,13 +429,14 @@ impl Set {
         self.cells.iter().filter(|c| c.billing == Some("charged")).filter_map(|c| c.usd).sum()
     }
 
-    /// The reservation and ledger ID of one cell's call.
-    pub fn dispatch_id(&self, sample: &str) -> String {
-        format!("{}/{sample}", self.id)
+    /// The reservation and ledger ID of one cell's call:
+    /// `<set>/<view>/<sample>`.
+    pub fn dispatch_id(&self, address: &str) -> String {
+        format!("{}/{address}", self.id)
     }
 
-    pub fn cell(&self, sample: &str) -> Option<&Cell> {
-        self.cells.iter().find(|c| c.sample == sample)
+    pub fn cell(&self, address: &str) -> Option<&Cell> {
+        self.cells.iter().find(|c| c.address() == address)
     }
 
     fn report(&self, published: bool) -> Value {
@@ -366,19 +454,29 @@ impl Set {
             "usd_charged": self.charged(),
             "brief": e.briefing.json(),
             "unbriefed": e.briefing.unbriefed(),
-            "view": {"name": c::VIEW, "camera": e.eye.json(), "renderer": passes::RECIPE},
-            "clay": e.clay.json(),
-            "id": e.ids.json(),
-            "legend": e.legend.json(),
+            "views": e.views.iter().map(|v| json!({
+                "name": v.name,
+                "camera": v.eye.json(),
+                "renderer": passes::RECIPE,
+                "clay": v.clay.json(),
+                "id": v.ids.json(),
+                "legend": v.legend.json(),
+            })).collect::<Vec<_>>(),
+            "candidates": e.candidates,
             "key": self.key,
+            "picks": self.picks,
             "cells": self.cells.iter().map(|cell| {
+                let address = cell.address();
                 let mut v = json!({
+                    "view": cell.view,
                     "sample": cell.sample,
+                    "cell": address,
                     "state": cell.state.name(),
                     "hit": cell.hit,
                     "sent": cell.sent,
                     "kept": cell.kept,
-                    "key": self.key.as_deref() == Some(cell.sample.as_str()),
+                    "key": self.key.as_deref() == Some(address.as_str()),
+                    "pick": self.picks.get(&cell.view) == Some(&address),
                 });
                 if let Some(r) = &cell.reason {
                     v["reason"] = json!(r);
@@ -389,6 +487,7 @@ impl Set {
                 if let Some(b) = cell.billing {
                     v["billing"] = json!(b);
                     v["usd"] = json!(cell.usd);
+                    v["dispatch"] = json!(self.dispatch_id(&address));
                 }
                 if let Some(m) = &cell.made {
                     v["painting"] = json!(m.painting.display().to_string());
@@ -574,6 +673,8 @@ fn made_of(dir: &Path, bytes: &[u8], meta: &Value, clay: &Clay) -> Result<Made, 
 
 struct Job {
     index: usize,
+    /// The view's index in the estimate: its clay scores the painting.
+    view: usize,
     dir: PathBuf,
     req: GenRequest,
     /// The call's reservation and ledger ID (paid sets).
@@ -617,7 +718,7 @@ fn settle(spend: &Spend, id: &str, r: &Result<crate::imagegen::Generated, GenErr
 fn dispatch(
     source: Arc<dyn ImageSource>,
     jobs: Vec<Job>,
-    clay: Clay,
+    clays: Vec<Clay>,
     spend: Option<Spend>,
     cancel: Arc<AtomicBool>,
     tx: mpsc::Sender<Event>,
@@ -630,6 +731,7 @@ fn dispatch(
     };
     for job in jobs {
         let i = job.index;
+        let clay = &clays[job.view];
         if cancel.load(Ordering::SeqCst) {
             release(&job);
             let _ = tx.send(Event::Cancelled(i));
@@ -643,7 +745,7 @@ fn dispatch(
         if let Some((bytes, meta)) = cached(&job.dir) {
             // Another set made it since this one reserved: no call, no charge.
             release(&job);
-            let _ = tx.send(Event::Done(i, made_of(&job.dir, &bytes, &meta, &clay), true));
+            let _ = tx.send(Event::Done(i, made_of(&job.dir, &bytes, &meta, clay), true));
             continue;
         }
         let _ = tx.send(Event::Running(i));
@@ -671,7 +773,7 @@ fn dispatch(
                 "revised_prompt": g.revised_prompt,
                 "sha256": c::sha256_hex(&bytes),
             });
-            let made = made_of(&job.dir, &bytes, &meta, &clay)?;
+            let made = made_of(&job.dir, &bytes, &meta, clay)?;
             let keep = |p: PathBuf, b: &[u8]| std::fs::write(&p, b).map_err(|e| GenError::Failed(format!("{}: {e}", p.display())));
             keep(job.dir.join("painting.png"), &bytes)?;
             keep(job.dir.join("sample.json"), c::yaml_text(&meta).as_bytes())?;
@@ -686,15 +788,47 @@ fn dispatch(
     }
 }
 
+/// How the owner settles a paid hold nobody saw the outcome of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// The call was billed: one ledger line at the hold's quote.
+    Charged,
+    /// Nothing was billed: the hold ends.
+    Released,
+}
+
+impl Outcome {
+    pub fn name(self) -> &'static str {
+        match self {
+            Outcome::Charged => "charged",
+            Outcome::Released => "released",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Outcome> {
+        match s {
+            "charged" => Some(Outcome::Charged),
+            "released" => Some(Outcome::Released),
+            _ => None,
+        }
+    }
+}
+
 /// One owner command of the concept bench: only the window gives these.
+/// A cell is named by its address, `<view>/<sample>`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ConceptAction {
-    /// Make `sample` the key (and keep it); `None` clears the key.
-    Choose { set: String, sample: Option<String> },
+    /// Make `cell` the set's key (and keep it); `None` clears the key.
+    Key { set: String, cell: Option<String> },
+    /// Make `cell` the pick of `view`, a view other than the key's (and
+    /// keep it); `None` clears the view's pick.
+    Pick { set: String, view: String, cell: Option<String> },
     /// Keep or drop a painting.
-    Keep { set: String, sample: String, keep: bool },
+    Keep { set: String, cell: String, keep: bool },
     /// Publish the set into the package.
     Accept { set: String },
+    /// End a paid hold whose outcome nobody saw.
+    Settle { dispatch: String, outcome: Outcome },
 }
 
 fn refused(e: impl Into<String>) -> RpcError {
@@ -708,16 +842,19 @@ impl App {
     }
 
     /// The World's camera as a pinned eye view.
-    fn concept_world_eye(&self) -> Result<Eye, RpcError> {
+    fn concept_world_eye(&self, width: u32, height: u32) -> Result<Eye, RpcError> {
         let cam = self.session.camera();
         if cam.ortho.is_some() {
-            return Err(refused("the World's camera is orthographic: give view {eye, look} for an eye view"));
+            return Err(refused(
+                "the World's camera is orthographic: give views with {eye, look} for an eye view",
+            ));
         }
-        Eye::new(cam.eye(), cam.forward(), cam.fov_y.to_degrees(), passes::WIDTH, passes::HEIGHT)
+        Eye::new(cam.eye(), cam.forward(), cam.fov_y.to_degrees(), width, height)
             .map_err(|e| err(code::INVALID_PARAMS, e))
     }
 
-    /// `concept.estimate`: the passes drawn and staged, the request frozen.
+    /// `concept.estimate`: each view's passes drawn and staged, the
+    /// request frozen.
     pub fn concept_estimate(&mut self, ask: Ask) -> Result<Value, RpcError> {
         let paid = match ask.source.as_str() {
             "codex" => {
@@ -747,18 +884,40 @@ impl App {
             other => return Err(err(code::INVALID_PARAMS, format!("source: codex or openai, not {other:?}"))),
         };
         ask.steering.check().map_err(|e| err(code::INVALID_PARAMS, e))?;
-        match c::count_check(ask.candidates, ask.confirm) {
+        let views = if ask.views.is_empty() { ViewAsk::board() } else { ask.views.clone() };
+        if views.len() > c::MOST_VIEWS {
+            return Err(err(code::INVALID_PARAMS, format!("views: at most {}", c::MOST_VIEWS)));
+        }
+        for (i, v) in views.iter().enumerate() {
+            if !c::view_name_ok(&v.name) {
+                return Err(err(code::INVALID_PARAMS, format!("view name {:?}: 1 to 40 of A-Z a-z 0-9 _ -", v.name)));
+            }
+            if views[..i].iter().any(|w| w.name == v.name) {
+                return Err(err(code::INVALID_PARAMS, format!("view {} is named twice", v.name)));
+            }
+        }
+        let images = views.len().saturating_mul(ask.candidates);
+        match c::count_check(images, ask.confirm) {
             Ok(()) => {}
             Err(CountError::Bound) => {
-                return Err(err(code::INVALID_PARAMS, format!("candidates: 1 to {}", c::MOST)));
+                return Err(err(
+                    code::INVALID_PARAMS,
+                    format!("images (views x candidates): 1 to {}, not {} x {}", c::MOST, views.len(), ask.candidates),
+                ));
             }
             Err(CountError::Confirm) => {
                 let mut e = refused(format!(
-                    "{} images is more than {}: ask again with confirm true",
+                    "{images} images ({} views x {}) is more than {}: ask again with confirm true",
+                    views.len(),
                     ask.candidates,
                     c::UNCONFIRMED
                 ));
-                e.data = Some(json!({"error": "concept.confirm", "images": ask.candidates}));
+                e.data = Some(json!({
+                    "error": "concept.confirm",
+                    "images": images,
+                    "views": views.len(),
+                    "candidates": ask.candidates,
+                }));
                 return Err(e);
             }
         }
@@ -772,60 +931,77 @@ impl App {
         let built = Starter::builtin()
             .and_then(|s| blockout_build::build(&doc, &s))
             .map_err(|e| refused(format!("the block-out does not build: {e}")))?;
-        let eye = match ask.eye {
-            Some(e) => e,
-            None => self.concept_world_eye()?,
-        };
-        let drawn = passes::render(&doc, &built, &eye);
-        if drawn.legend.is_empty() {
-            return Err(refused("the view sees no structure of the block-out: frame it again"));
-        }
-        let png = |rgba: &[u8]| {
-            bitmap_edit::encode_png(drawn.width, drawn.height, rgba).map_err(|e| err(code::FAILED, e.to_string()))
-        };
-        let clay_png = png(&drawn.clay)?;
-        let id_png = png(&drawn.id_rgba())?;
-        let mask_png = png(&passes::open_mask(drawn.width, drawn.height))?;
-        let legend = c::yaml_text(&drawn.legend_json());
-        let stage = self.concepts.root().join("stage").join(&c::sha256_hex(&clay_png)[..16]);
-        std::fs::create_dir_all(&stage).map_err(|e| err(code::FAILED, format!("{}: {e}", stage.display())))?;
-        let failed = |e: String| err(code::FAILED, e);
-        let clay = Staged::write(stage.join("clay.png"), &clay_png).map_err(failed)?;
-        let ids = Staged::write(stage.join("id.png"), &id_png).map_err(failed)?;
-        let mask = Staged::write(stage.join("mask.png"), &mask_png).map_err(failed)?;
-        let legend = Staged::write(stage.join("legend.json"), legend.as_bytes()).map_err(failed)?;
-        let prompt = c::prompt(&ask.briefing, &ask.steering);
-        let size = c::generator_size(eye.width, eye.height);
-        let source_name = match &paid {
-            Some(p) => self.concepts.paid_source(&p.model, &p.quality).name(),
-            None => self.concepts.source().name(),
-        };
+        let (lo, hi) = passes::bounds(&built).ok_or_else(|| refused("the block-out builds no face: there is nothing to paint"))?;
+        let base = c::prompt(&ask.briefing, &ask.steering);
         // A paid painting is reusable only for the same model and quality.
         let cache_source = match &paid {
             Some(p) => format!("openai/{}/{}", p.model, p.quality),
             None => "codex".to_owned(),
         };
         let brief = ask.briefing.stamp().map(|s| s.sha256.clone());
-        let keys: Vec<String> = c::samples(ask.candidates)
-            .iter()
-            .map(|s| c::sample_key(&cache_source, &prompt, &clay.sha256, &mask.sha256, size, brief.as_deref(), s))
-            .collect();
+        let samples = c::samples(ask.candidates);
+        let failed = |e: String| err(code::FAILED, e);
+        let mut plans: Vec<ViewPlan> = Vec::with_capacity(views.len());
+        for v in &views {
+            let bad = |e: String| err(code::INVALID_PARAMS, format!("view {}: {e}", v.name));
+            let (w, h) = v.size.unwrap_or((passes::WIDTH, passes::HEIGHT));
+            let eye = match &v.camera {
+                Camera::Top => Eye::top(lo, hi, w, h).map_err(bad)?,
+                Camera::Overview => Eye::overview(lo, hi, w, h).map_err(bad)?,
+                Camera::World => self.concept_world_eye(w, h)?,
+                Camera::Pinned(e) => *e,
+            };
+            let drawn = passes::render(&doc, &built, &eye);
+            if drawn.legend.is_empty() {
+                return Err(refused(format!("view {} sees no structure of the block-out: frame it again", v.name)));
+            }
+            let png = |rgba: &[u8]| {
+                bitmap_edit::encode_png(drawn.width, drawn.height, rgba).map_err(|e| err(code::FAILED, e.to_string()))
+            };
+            let clay_png = png(&drawn.clay)?;
+            let id_png = png(&drawn.id_rgba())?;
+            let mask_png = png(&passes::open_mask(drawn.width, drawn.height))?;
+            let legend = c::yaml_text(&drawn.legend_json());
+            let stage = self.concepts.root().join("stage").join(&c::sha256_hex(&clay_png)[..16]);
+            std::fs::create_dir_all(&stage).map_err(|e| err(code::FAILED, format!("{}: {e}", stage.display())))?;
+            let clay = Staged::write(stage.join("clay.png"), &clay_png).map_err(failed)?;
+            let ids = Staged::write(stage.join("id.png"), &id_png).map_err(failed)?;
+            let mask = Staged::write(stage.join("mask.png"), &mask_png).map_err(failed)?;
+            let legend = Staged::write(stage.join("legend.json"), legend.as_bytes()).map_err(failed)?;
+            let prompt = c::view_prompt(&base, eye.ortho.is_some());
+            let size = c::generator_size(eye.width, eye.height);
+            let keys: Vec<String> = samples
+                .iter()
+                .map(|s| {
+                    let at = c::address(&v.name, s);
+                    c::sample_key(&cache_source, &prompt, &clay.sha256, &mask.sha256, size, brief.as_deref(), &at)
+                })
+                .collect();
+            plans.push(ViewPlan { name: v.name.clone(), eye, clay, ids, legend, mask, prompt, size, keys });
+        }
+        let source_name = match &paid {
+            Some(p) => self.concepts.paid_source(&p.model, &p.quality).name(),
+            None => self.concepts.source().name(),
+        };
         let revision = plan_gen::revision(&doc);
         let frozen = json!({
             "map": map,
             "revision": revision,
-            "view": eye.json(),
             "renderer": passes::RECIPE,
-            "clay": clay.sha256,
-            "id": ids.sha256,
-            "mask": mask.sha256,
+            "views": plans.iter().map(|v| json!({
+                "name": v.name,
+                "view": v.eye.json(),
+                "clay": v.clay.sha256,
+                "id": v.ids.sha256,
+                "mask": v.mask.sha256,
+                "size": [v.size.0, v.size.1],
+                "prompt": v.prompt,
+            })).collect::<Vec<_>>(),
             "candidates": ask.candidates,
             "source": cache_source,
-            "size": [size.0, size.1],
             "brief": brief,
             "unbriefed": ask.briefing.unbriefed(),
             "steering": ask.steering.json(),
-            "prompt": prompt,
             "price": paid.as_ref().map(|p| json!([p.per_image, p.input])),
             "confirm": paid.is_some().then_some(ask.confirm),
         });
@@ -833,30 +1009,23 @@ impl App {
             digest: c::sha256_hex(frozen.to_string().as_bytes()),
             map,
             revision,
-            eye,
-            clay,
-            ids,
-            legend,
-            mask,
+            views: plans,
             candidates: ask.candidates,
             confirm: ask.confirm,
-            briefing: ask.briefing,
-            steering: ask.steering,
-            prompt,
-            size,
+            briefing: ask.briefing.clone(),
+            steering: ask.steering.clone(),
             source: if paid.is_some() { c::OPENAI } else { "codex" },
             generator: source_name,
-            keys,
             paid,
             hits_at: 0,
         };
-        let hits = self.concepts.hits(&estimate.keys);
+        let hits = self.concepts.hits(&estimate.keys());
         estimate.hits_at = hits;
         let mut out = estimate.json(hits);
         if let Some(p) = &estimate.paid {
             let root = self.ai.root();
             let day = budget::today();
-            let quote = p.quote(estimate.candidates - hits);
+            let quote = p.quote(estimate.images() - hits);
             let exceeded = budget::exceeded(&root, c::OPENAI, quote, &day);
             if !exceeded.is_empty() && !estimate.confirm {
                 let mut e = refused(format!(
@@ -914,21 +1083,32 @@ impl App {
             .estimate(digest)
             .cloned()
             .ok_or_else(|| err(code::INVALID_PARAMS, format!("no estimate {digest}: run concept.estimate")))?;
-        // The request is still the block-out's, and its staged inputs still
-        // what was estimated.
+        // The request is still the block-out's, and every view's staged
+        // inputs still what was estimated.
         self.blockout_follow(Some(&estimate.map))?;
         let now = self.blockout.doc().map(plan_gen::revision);
         if now.as_deref() != Some(estimate.revision.as_str()) {
             return Err(refused("the block-out changed after the estimate: run concept.estimate again"));
         }
-        let clay_png = estimate.clay.read().map_err(refused)?;
-        let id_png = estimate.ids.read().map_err(refused)?;
-        estimate.mask.read().map_err(refused)?;
-        let (width, height, rgba) = bitmap_edit::decode_png(&clay_png).map_err(|e| err(code::FAILED, e.to_string()))?;
-        let (_, _, id_rgba) = bitmap_edit::decode_png(&id_png).map_err(|e| err(code::FAILED, e.to_string()))?;
-        let clay = Clay { rgba, ids: passes::ids_of_rgba(&id_rgba), width, height };
+        let mut clays: Vec<Clay> = Vec::with_capacity(estimate.views.len());
+        for v in &estimate.views {
+            let clay_png = v.clay.read().map_err(refused)?;
+            let id_png = v.ids.read().map_err(refused)?;
+            v.mask.read().map_err(refused)?;
+            let (width, height, rgba) = bitmap_edit::decode_png(&clay_png).map_err(|e| err(code::FAILED, e.to_string()))?;
+            let (_, _, id_rgba) = bitmap_edit::decode_png(&id_png).map_err(|e| err(code::FAILED, e.to_string()))?;
+            clays.push(Clay { rgba, ids: passes::ids_of_rgba(&id_rgba), width, height });
+        }
         let id = format!("{}-{request_id}", &digest[..8]);
         let samples = estimate.samples();
+        // The board's cells, view-major: (view index, sample, cache key).
+        let mut order: Vec<(usize, String, String)> = Vec::with_capacity(estimate.images());
+        for (vi, v) in estimate.views.iter().enumerate() {
+            for (s, k) in samples.iter().zip(&v.keys) {
+                order.push((vi, s.clone(), k.clone()));
+            }
+        }
+        let dispatch_of = |vi: usize, s: &str| format!("{id}/{}", c::address(&estimate.views[vi].name, s));
         // A paid set: the quote must still be the estimate's, then each call
         // is held against the month's cap before anything is sent.
         let spend = match &estimate.paid {
@@ -937,8 +1117,8 @@ impl App {
                 let now = Paid::priced(&quoted.model, &quoted.quality).ok_or_else(|| {
                     refused(format!("openai {} at {} is no longer priced: run concept.estimate again", quoted.model, quoted.quality))
                 })?;
-                let calls = estimate.candidates - self.concepts.hits(&estimate.keys);
-                let was = quoted.quote(estimate.candidates - estimate.hits_at);
+                let calls = estimate.images() - self.concepts.hits(&estimate.keys());
+                let was = quoted.quote(estimate.images() - estimate.hits_at);
                 let quote = now.quote(calls);
                 if (quote - was).abs() > 1e-9 {
                     let mut e = refused(format!(
@@ -949,11 +1129,10 @@ impl App {
                 }
                 let root = self.ai.root();
                 let day = budget::today();
-                let items: Vec<(String, f64)> = samples
+                let items: Vec<(String, f64)> = order
                     .iter()
-                    .zip(&estimate.keys)
-                    .filter(|(_, key)| self.concepts.hits(std::slice::from_ref(*key)) == 0)
-                    .map(|(sample, _)| (format!("{id}/{sample}"), now.per_call()))
+                    .filter(|(_, _, key)| self.concepts.hits(std::slice::from_ref(key)) == 0)
+                    .map(|(vi, sample, _)| (dispatch_of(*vi, sample), now.per_call()))
                     .collect();
                 budget::reserve_many(&root, c::OPENAI, &items, estimate.confirm, &day).map_err(|e| {
                     let mut r = refused(e.message());
@@ -963,28 +1142,28 @@ impl App {
                 Some(Spend { root, day, per_call: now.per_call() })
             }
         };
-        let jobs: Vec<Job> = samples
+        let jobs: Vec<Job> = order
             .iter()
-            .zip(&estimate.keys)
             .enumerate()
-            .map(|(index, (_, key))| {
+            .map(|(index, (vi, sample, key))| {
+                let v = &estimate.views[*vi];
                 let dir = self.concepts.sample_dir(key);
                 let req = GenRequest {
-                    edit: Some(EditFiles { image: estimate.clay.path.clone(), mask: estimate.mask.path.clone() }),
-                    prompt: estimate.prompt.clone(),
+                    edit: Some(EditFiles { image: v.clay.path.clone(), mask: v.mask.path.clone() }),
+                    prompt: v.prompt.clone(),
                     references: Vec::new(),
-                    size: Some(estimate.size),
+                    size: Some(v.size),
                     work_dir: dir.join("work"),
                 };
-                Job { index, dir, req, id: format!("{id}/{}", samples[index]) }
+                Job { index, view: *vi, dir, req, id: dispatch_of(*vi, sample) }
             })
             .collect();
-        let cells: Vec<Cell> = samples
+        let cells: Vec<Cell> = order
             .into_iter()
-            .zip(&estimate.keys)
-            .map(|(sample, key)| Cell {
+            .map(|(vi, sample, key)| Cell {
+                view: estimate.views[vi].name.clone(),
                 sample,
-                key: key.clone(),
+                key,
                 state: CellState::Queued,
                 reason: None,
                 error: None,
@@ -1009,20 +1188,21 @@ impl App {
             .unwrap_or_default();
         std::thread::Builder::new()
             .name(format!("concepts-{id}"))
-            .spawn(move || dispatch(source, jobs, clay, spend, flag, tx))
+            .spawn(move || dispatch(source, jobs, clays, spend, flag, tx))
             .map_err(|e| {
                 for (root, hold) in &held {
                     let _ = budget::release(root, hold);
                 }
                 err(code::FAILED, format!("could not start the set: {e}"))
             })?;
-        let n = estimate.candidates;
+        let n = estimate.images();
         self.concepts.sets.push(Set {
             id: id.clone(),
             request_id: request_id.to_owned(),
             estimate,
             cells,
             key: None,
+            picks: BTreeMap::new(),
             receipt: None,
             cancel,
             rx: Some(rx),
@@ -1058,7 +1238,9 @@ impl App {
         Ok(set.report(self.concept_published(set)))
     }
 
-    /// An accepted set as its package files say, each digest checked.
+    /// An accepted set as its package files say, each digest checked: its
+    /// views and their passes, its kept paintings, its key and picks, and
+    /// whether `chosen.yaml` names it now.
     pub fn concept_read_accepted(&mut self, id: &str, map: Option<&str>) -> Result<Value, RpcError> {
         if !c::request_id_ok(id) {
             return Err(err(code::INVALID_PARAMS, format!("no set {id:?}")));
@@ -1076,30 +1258,47 @@ impl App {
             let ok = std::fs::read(&path).is_ok_and(|b| c::sha256_hex(&b) == sha);
             (path, ok)
         };
-        let mut passes = serde_json::Map::new();
-        for (k, p) in rec["view"]["passes"].as_object().into_iter().flatten() {
-            let (path, ok) = check(p["path"].as_str().unwrap_or_default(), p["sha256"].as_str().unwrap_or_default());
-            passes.insert(k.clone(), json!({"path": path.display().to_string(), "sha256": p["sha256"], "verified": ok}));
+        let mut views = Vec::new();
+        for v in rec["views"].as_array().into_iter().flatten() {
+            let mut passes = serde_json::Map::new();
+            for (k, p) in v["passes"].as_object().into_iter().flatten() {
+                let (path, ok) = check(p["path"].as_str().unwrap_or_default(), p["sha256"].as_str().unwrap_or_default());
+                passes.insert(k.clone(), json!({"path": path.display().to_string(), "sha256": p["sha256"], "verified": ok}));
+            }
+            views.push(json!({"name": v["name"], "camera": v["camera"], "renderer": v["renderer"], "passes": passes}));
         }
+        let key = rec["choice"]["key"].as_str().map(str::to_owned);
+        let overrides: Vec<String> = rec["choice"]["overrides"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|o| o.as_str().map(str::to_owned))
+            .collect();
+        let picks: BTreeMap<String, String> = overrides
+            .iter()
+            .filter_map(|a| a.split_once('/').map(|(v, _)| (v.to_owned(), a.clone())))
+            .collect();
         let chosen: Value = std::fs::read_to_string(sources.join(c::DIR).join(c::CHOSEN))
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or(Value::Null);
-        let key = (chosen["set"].as_str() == Some(id))
-            .then(|| chosen["key"].as_str().and_then(|k| k.rsplit('/').next()).map(str::to_owned))
-            .flatten();
         let cells: Vec<Value> = rec["samples"]
             .as_array()
             .into_iter()
             .flatten()
             .map(|s| {
                 let (path, ok) = check(s["path"].as_str().unwrap_or_default(), s["sha256"].as_str().unwrap_or_default());
+                let view = s["view"].as_str().unwrap_or_default();
                 let sample = s["sample"].as_str().unwrap_or_default();
+                let address = c::address(view, sample);
                 json!({
+                    "view": view,
                     "sample": sample,
+                    "cell": address,
                     "state": "ready",
                     "kept": true,
-                    "key": key.as_deref() == Some(sample),
+                    "key": key.as_deref() == Some(address.as_str()),
+                    "pick": overrides.contains(&address),
                     "painting": path.display().to_string(),
                     "sha256": s["sha256"],
                     "verified": ok,
@@ -1118,9 +1317,11 @@ impl App {
             "accounting": rec["accounting"],
             "brief": rec["brief"],
             "unbriefed": rec["unbriefed"],
-            "view": rec["view"],
-            "passes": passes,
+            "candidates": rec["candidates"],
+            "views": views,
             "key": key,
+            "picks": picks,
+            "chosen": chosen["set"].as_str() == Some(id),
             "cells": cells,
         }))
     }
@@ -1136,13 +1337,13 @@ impl App {
         set.cancel.store(true, Ordering::SeqCst);
         let mut cancelled = Vec::new();
         let paid = set.estimate.paid.is_some();
-        let ids: Vec<String> = set.cells.iter().map(|c| set.dispatch_id(&c.sample)).collect();
+        let ids: Vec<String> = set.cells.iter().map(|c| set.dispatch_id(&c.address())).collect();
         let root = self.ai.root();
         for (cell, id) in set.cells.iter_mut().zip(ids) {
             if cell.state == CellState::Queued {
                 cell.state = CellState::Cancelled;
                 cell.reason = Some("cancelled before it was sent".into());
-                cancelled.push(cell.sample.clone());
+                cancelled.push(cell.address());
                 if paid {
                     // Not sent: its hold ends now, not when the thread
                     // comes back from the call in flight.
@@ -1151,58 +1352,109 @@ impl App {
                 }
             }
         }
-        let sent: Vec<&str> = set.cells.iter().filter(|c| c.sent).map(|c| c.sample.as_str()).collect();
+        let sent: Vec<String> = set.cells.iter().filter(|c| c.sent).map(Cell::address).collect();
         Ok(json!({"set": id, "cancelled": cancelled, "sent": sent, "state": set.state(false)}))
     }
 
-    /// The owner's key pick: `sample` (a ready painting, which is kept
-    /// too), or none.
-    pub fn concept_choose(&mut self, id: &str, sample: Option<&str>) -> Result<(), String> {
+    /// The owner's key: `cell` (a ready painting, which is kept too, and
+    /// which takes over its view's pick), or none. The key is cleared only
+    /// when no view holds a pick, since a pick overrides the key.
+    pub fn concept_key(&mut self, id: &str, cell: Option<&str>) -> Result<(), String> {
         self.concepts.poll();
         let set = self.concepts.set_mut(id).ok_or_else(|| format!("no set {id} in this session"))?;
-        match sample {
-            None => set.key = None,
-            Some(s) => {
-                let cell = set
-                    .cells
-                    .iter_mut()
-                    .find(|c| c.sample == s)
-                    .ok_or_else(|| format!("set {id} has no painting {s}"))?;
-                if cell.state != CellState::Ready {
-                    return Err(format!("painting {s} is {}: only a painting made can be the key", cell.state.name()));
-                }
-                cell.kept = true;
-                set.key = Some(s.to_owned());
+        let Some(at) = cell else {
+            if !set.picks.is_empty() {
+                let views: Vec<&str> = set.picks.keys().map(String::as_str).collect();
+                return Err(format!(
+                    "set {id} has picks for {}: clear them first, since a view's pick overrides the key",
+                    views.join(", ")
+                ));
             }
+            set.key = None;
+            return Ok(());
+        };
+        let cell = set
+            .cells
+            .iter_mut()
+            .find(|c| c.address() == at)
+            .ok_or_else(|| format!("set {id} has no painting {at}"))?;
+        if cell.state != CellState::Ready {
+            return Err(format!("painting {at} is {}: only a painting made can be the key", cell.state.name()));
         }
+        cell.kept = true;
+        let view = cell.view.clone();
+        set.key = Some(at.to_owned());
+        // The key's view takes no override: the key is its painting.
+        set.picks.remove(&view);
         Ok(())
     }
 
-    /// The owner keeps or drops a painting. The key is dropped only after
-    /// it is cleared or replaced.
-    pub fn concept_keep(&mut self, id: &str, sample: &str, keep: bool) -> Result<(), String> {
+    /// The owner's pick for `view`: `cell` (a ready painting of that view,
+    /// kept too), or none. A pick needs a key in another view: it
+    /// overrides the key only for the regions its view sees.
+    pub fn concept_pick(&mut self, id: &str, view: &str, cell: Option<&str>) -> Result<(), String> {
         self.concepts.poll();
         let set = self.concepts.set_mut(id).ok_or_else(|| format!("no set {id} in this session"))?;
-        if !keep && set.key.as_deref() == Some(sample) {
-            return Err(format!("{sample} is the key: clear or replace the key before dropping it"));
+        if set.estimate.view(view).is_none() {
+            return Err(format!("set {id} has no view {view}"));
+        }
+        let Some(at) = cell else {
+            set.picks.remove(view);
+            return Ok(());
+        };
+        let Some(key) = set.key.clone() else {
+            return Err(format!(
+                "set {id} has no key: choose the key first; a view's pick overrides the key only for the regions that view sees"
+            ));
+        };
+        if key.split_once('/').map(|(v, _)| v) == Some(view) {
+            return Err(format!("view {view} holds the key ({key}): the key is its painting, it takes no pick"));
         }
         let cell = set
             .cells
             .iter_mut()
-            .find(|c| c.sample == sample)
-            .ok_or_else(|| format!("set {id} has no painting {sample}"))?;
-        if keep && cell.state != CellState::Ready {
-            return Err(format!("painting {sample} is {}: only a painting made can be kept", cell.state.name()));
+            .find(|c| c.address() == at)
+            .ok_or_else(|| format!("set {id} has no painting {at}"))?;
+        if cell.view != view {
+            return Err(format!("{at} is not a painting of view {view}"));
         }
-        cell.kept = keep;
+        if cell.state != CellState::Ready {
+            return Err(format!("painting {at} is {}: only a painting made can be picked", cell.state.name()));
+        }
+        cell.kept = true;
+        set.picks.insert(view.to_owned(), at.to_owned());
         Ok(())
     }
 
-    /// Accept: the kept paintings, their passes, provenance and the set's
-    /// record, and the key in `chosen.yaml`, written into the package as
-    /// one step of the block-out's undo. Every cached input is checked
-    /// against its digest first; nothing is written when one fails. An
-    /// Accept already in the package answers its receipt again.
+    /// The owner keeps or drops a painting. The key or a pick is dropped
+    /// only after it is cleared or replaced.
+    pub fn concept_keep(&mut self, id: &str, cell: &str, keep: bool) -> Result<(), String> {
+        self.concepts.poll();
+        let set = self.concepts.set_mut(id).ok_or_else(|| format!("no set {id} in this session"))?;
+        if !keep && set.key.as_deref() == Some(cell) {
+            return Err(format!("{cell} is the key: clear or replace the key before dropping it"));
+        }
+        if !keep && set.picks.values().any(|p| p == cell) {
+            return Err(format!("{cell} is its view's pick: clear or replace the pick before dropping it"));
+        }
+        let found = set
+            .cells
+            .iter_mut()
+            .find(|c| c.address() == cell)
+            .ok_or_else(|| format!("set {id} has no painting {cell}"))?;
+        if keep && found.state != CellState::Ready {
+            return Err(format!("painting {cell} is {}: only a painting made can be kept", found.state.name()));
+        }
+        found.kept = keep;
+        Ok(())
+    }
+
+    /// Accept: the kept paintings, the passes of each view they are of,
+    /// provenance, the set's record with its key and picks, and
+    /// `chosen.yaml` when there is a key, written into the package as one
+    /// step of the block-out's undo. Every cached input is checked against
+    /// its digest first; nothing is written when one fails. An Accept
+    /// already in the package answers its receipt again.
     pub fn concept_accept(&mut self, id: &str) -> Result<Value, String> {
         self.concepts.poll();
         let set = self.concepts.set(id).ok_or_else(|| format!("no set {id} in this session: generate it again"))?;
@@ -1236,38 +1488,67 @@ impl App {
             ));
         }
         let e = &set.estimate;
-        // Every source byte, checked against its digest.
-        let clay = e.clay.read()?;
-        let ids = e.ids.read()?;
-        let legend = e.legend.read()?;
+        // Every source byte, checked against its digest: the passes of each
+        // view a kept painting is of, once a view.
         let mut files: Vec<(PathBuf, Vec<u8>)> = Vec::new();
-        let view = set_dir.join(c::VIEW);
-        files.push((view.join("clay.png"), clay));
-        files.push((view.join("id.png"), ids));
-        files.push((view.join("legend.json"), legend));
+        let mut views = Vec::new();
+        for v in &e.views {
+            if !kept.iter().any(|c| c.view == v.name) {
+                continue;
+            }
+            let dir = set_dir.join(&v.name);
+            files.push((dir.join("clay.png"), v.clay.read()?));
+            files.push((dir.join("id.png"), v.ids.read()?));
+            files.push((dir.join("legend.json"), v.legend.read()?));
+            views.push(json!({
+                "name": v.name,
+                "camera": v.eye.json(),
+                "renderer": passes::RECIPE,
+                "passes": {
+                    "clay": {"path": format!("{}/clay.png", v.name), "sha256": v.clay.sha256},
+                    "id": {"path": format!("{}/id.png", v.name), "sha256": v.ids.sha256},
+                    "legend": {"path": format!("{}/legend.json", v.name), "sha256": v.legend.sha256},
+                },
+                "mask_sha256": v.mask.sha256,
+                "prompt": v.prompt,
+                "size": [v.size.0, v.size.1],
+            }));
+        }
         let mut samples = Vec::new();
         for cell in &kept {
-            let m = cell.made.as_ref().ok_or_else(|| format!("{} has no painting", cell.sample))?;
+            let at = cell.address();
+            let v = e.view(&cell.view).ok_or_else(|| format!("{at}: the set has no view {}", cell.view))?;
+            let m = cell.made.as_ref().ok_or_else(|| format!("{at} has no painting"))?;
             let bytes = std::fs::read(&m.painting).map_err(|_| {
-                format!("missing cache: {}'s painting {} is gone; generate it again", cell.sample, m.painting.display())
+                format!("missing cache: {at}'s painting {} is gone; generate it again", m.painting.display())
             })?;
             if c::sha256_hex(&bytes) != m.sha256 {
-                return Err(format!("{}'s painting {} changed since it was made; generate it again", cell.sample, m.painting.display()));
+                return Err(format!("{at}'s painting {} changed since it was made; generate it again", m.painting.display()));
             }
+            let role = if set.key.as_deref() == Some(at.as_str()) {
+                "key"
+            } else if set.picks.get(&cell.view) == Some(&at) {
+                "pick"
+            } else {
+                "kept"
+            };
             let prov = json!({
                 "kind": "h2recomp concept painting",
-                "note": "Original AI-made concept art of our own block-out. The only image sent was the clay pass, as the edit input.",
+                "note": "Original AI-made concept art of our own block-out. The only image sent was the view's clay pass, as the edit input.",
                 "origin": if cell.hit { "cache" } else { "generated" },
                 "set": id,
-                "view": c::VIEW,
+                "view": cell.view,
                 "sample": cell.sample,
+                "cell": at,
+                "role": role,
+                "camera": v.eye.json(),
                 "source": e.source,
                 "generator": m.generator,
-                "prompt": e.prompt,
+                "prompt": v.prompt,
                 "revised_prompt": m.revised_prompt,
-                "inputs": {"clay": e.clay.sha256, "mask": e.mask.sha256},
+                "inputs": {"clay": v.clay.sha256, "mask": v.mask.sha256},
                 "output": {"sha256": m.sha256, "width": m.width, "height": m.height},
-                "size_asked": [e.size.0, e.size.1],
+                "size_asked": [v.size.0, v.size.1],
                 "brief": e.briefing.json(),
                 "unbriefed": e.briefing.unbriefed(),
                 "accounting": match &e.paid {
@@ -1283,48 +1564,41 @@ impl App {
                 "adherence": m.adherence.json(),
             });
             samples.push(json!({
-                "view": c::VIEW,
+                "view": cell.view,
                 "sample": cell.sample,
-                "path": format!("{}/{}.png", c::VIEW, cell.sample),
+                "cell": at,
+                "path": format!("{}/{}.png", cell.view, cell.sample),
                 "sha256": m.sha256,
                 "adherence": m.adherence.json(),
             }));
-            files.push((view.join(format!("{}.png", cell.sample)), bytes));
-            files.push((view.join(format!("{}.prov.json", cell.sample)), c::yaml_text(&prov).into_bytes()));
+            let dir = set_dir.join(&cell.view);
+            files.push((dir.join(format!("{}.png", cell.sample)), bytes));
+            files.push((dir.join(format!("{}.prov.json", cell.sample)), c::yaml_text(&prov).into_bytes()));
         }
+        let overrides: Vec<String> = set.picks.values().cloned().collect();
         let record = json!({
             "set": id,
             "request_id": set.request_id,
             "map": map,
             "revision": e.revision,
             "estimate": e.digest,
-            "view": {
-                "name": c::VIEW,
-                "camera": e.eye.json(),
-                "renderer": passes::RECIPE,
-                "passes": {
-                    "clay": {"path": format!("{}/clay.png", c::VIEW), "sha256": e.clay.sha256},
-                    "id": {"path": format!("{}/id.png", c::VIEW), "sha256": e.ids.sha256},
-                    "legend": {"path": format!("{}/legend.json", c::VIEW), "sha256": e.legend.sha256},
-                },
-                "mask_sha256": e.mask.sha256,
-            },
+            "views": views,
+            "candidates": e.candidates,
             "brief": e.briefing.json(),
             "unbriefed": e.briefing.unbriefed(),
             "steering": e.steering.json(),
             "source": e.source,
             "generator": e.generator,
             "accounting": e.accounting(),
-            "prompt": e.prompt,
-            "size": [e.size.0, e.size.1],
             "adherence_version": adherence::VERSION,
+            "choice": {"key": set.key, "overrides": overrides},
             "samples": samples,
         });
         let record_text = c::yaml_text(&record).into_bytes();
         let set_sha = c::sha256_hex(&record_text);
         files.push((set_dir.join(c::SET_FILE), record_text));
         if let Some(key) = &set.key {
-            let chosen = json!({"set": id, "key": format!("{}/{key}", c::VIEW), "overrides": []});
+            let chosen = json!({"set": id, "key": key, "overrides": overrides});
             files.push((sources.join(c::DIR).join(c::CHOSEN), c::yaml_text(&chosen).into_bytes()));
         }
         let attributes = package.join(".gitattributes");
@@ -1332,7 +1606,8 @@ impl App {
             files.push((attributes, text.into_bytes()));
         }
         let key = set.key.clone();
-        let kept_ids: Vec<String> = kept.iter().map(|c| c.sample.clone()).collect();
+        let picks = set.picks.clone();
+        let kept_ids: Vec<String> = kept.iter().map(|c| c.address()).collect();
         // Publish: each file with what it held before; any failure puts
         // back the ones already written.
         let mut changes: Vec<FileChange> = Vec::new();
@@ -1354,6 +1629,7 @@ impl App {
             "set": id,
             "map": map,
             "key": key,
+            "picks": picks,
             "kept": kept_ids,
             "written": changes.iter().map(|f| rel(&f.path)).collect::<Vec<_>>(),
             "set_file": rel(&set_dir.join(c::SET_FILE)),
@@ -1367,11 +1643,56 @@ impl App {
         Ok(receipt)
     }
 
+    /// `concept.settle` and the board's Settle: ends a paid hold whose
+    /// outcome nobody saw (unknown, or reserved by another run) as charged
+    /// at its quote or released (`budget::resolve`). The owner's alone: an
+    /// agent's call (`owner` false) is refused. A hold in flight in this
+    /// run settles itself and is refused here.
+    pub fn concept_settle(&mut self, dispatch: &str, outcome: Outcome, owner: bool) -> Result<Value, RpcError> {
+        if !owner {
+            let mut e = refused("only the owner settles a paid hold: Settle it on the set's board in the Review panel");
+            e.data = Some(json!({"error": "concept.owner_only", "dispatch": dispatch}));
+            return Err(e);
+        }
+        let root = self.ai.root();
+        let hold = budget::hold(&root, dispatch)
+            .filter(budget::Reservation::held)
+            .ok_or_else(|| err(code::INVALID_PARAMS, format!("no held reservation {dispatch}")))?;
+        if !hold.ambiguous() {
+            return Err(refused(format!(
+                "dispatch {dispatch} is a call in flight in this run: it settles itself when the source answers"
+            )));
+        }
+        let usd = match outcome {
+            Outcome::Charged => Some(hold.usd),
+            Outcome::Released => None,
+        };
+        budget::resolve(&root, dispatch, &hold.provider, usd, &budget::today())
+            .map_err(|e| err(code::FAILED, e.message()))?;
+        // A cell of this session shows the outcome.
+        self.concepts.poll();
+        for set in &mut self.concepts.sets {
+            let ids: Vec<String> = set.cells.iter().map(|c| set.dispatch_id(&c.address())).collect();
+            for (cell, d) in set.cells.iter_mut().zip(ids) {
+                if d == dispatch {
+                    cell.billing = Some(outcome.name());
+                    cell.usd = usd;
+                }
+            }
+        }
+        self.info(format!("paid hold {dispatch} settled: {}", outcome.name()));
+        Ok(json!({"dispatch": dispatch, "outcome": outcome.name(), "provider": hold.provider, "usd": usd}))
+    }
+
     pub(super) fn run_concept(&mut self, action: ConceptAction) {
         let r = match action {
-            ConceptAction::Choose { set, sample } => self.concept_choose(&set, sample.as_deref()),
-            ConceptAction::Keep { set, sample, keep } => self.concept_keep(&set, &sample, keep),
+            ConceptAction::Key { set, cell } => self.concept_key(&set, cell.as_deref()),
+            ConceptAction::Pick { set, view, cell } => self.concept_pick(&set, &view, cell.as_deref()),
+            ConceptAction::Keep { set, cell, keep } => self.concept_keep(&set, &cell, keep),
             ConceptAction::Accept { set } => self.concept_accept(&set).map(drop),
+            ConceptAction::Settle { dispatch, outcome } => {
+                self.concept_settle(&dispatch, outcome, true).map(drop).map_err(|e| e.message)
+            }
         };
         if let Err(e) = r {
             self.error(format!("concepts: {e}"));

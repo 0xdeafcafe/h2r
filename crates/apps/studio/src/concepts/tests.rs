@@ -52,6 +52,36 @@ fn the_id_pass_names_the_front_face_and_the_clay_draws_it_in_its_role_grey() {
 }
 
 #[test]
+fn the_top_view_is_a_plan_of_the_bounds_and_each_view_draws_its_own_passes() {
+    let (doc, built) = yard();
+    let (lo, hi) = passes::bounds(&built).expect("the yard has faces");
+    let top = Eye::top(lo, hi, 64, 64).unwrap();
+    assert!(top.ortho.is_some());
+    assert_eq!(top.json()["projection"], "ortho");
+    let p = passes::render(&doc, &built, &top);
+    // Straight down: the tops are drawn, no wall faces the camera.
+    assert!(p.legend.iter().all(|l| l.role != "wall"), "{:?}", p.legend);
+    let named: Vec<(&str, &str)> = p.legend.iter().map(|l| (l.brush.as_str(), l.role)).collect();
+    assert!(named.contains(&("floor", "floor")) && named.contains(&("block", "floor")), "{named:?}");
+    // Fitted to the bounds: the middle is drawn.
+    assert_ne!(p.ids[32 * 64 + 32], BACKGROUND);
+    // Each view's passes are byte-stable and its own.
+    assert_eq!(passes::render(&doc, &built, &top), p);
+    let front = passes::render(&doc, &built, &eye(64, 64));
+    assert_eq!(passes::render(&doc, &built, &eye(64, 64)), front);
+    assert_ne!(front.clay, p.clay);
+    assert_ne!(front.ids, p.ids);
+    // The fitted three-quarter view sees the block's walls from above.
+    let over = Eye::overview(lo, hi, 64, 64).unwrap();
+    assert_eq!(over.json()["projection"], "perspective");
+    let o = passes::render(&doc, &built, &over);
+    assert!(o.legend.iter().any(|l| l.brush == "block" && l.role == "wall"), "{:?}", o.legend);
+    assert_ne!(o.clay, p.clay);
+    assert!(Eye::top([0.0; 3], [f32::NAN, 0.0, 0.0], 64, 64).is_err());
+    assert!(Eye::top(lo, hi, 8, 64).is_err(), "too small");
+}
+
+#[test]
 fn a_view_is_refused_when_it_cannot_be_drawn() {
     assert!(Eye::new([0.0; 3], [0.0; 3], 60.0, 64, 64).is_err(), "no direction");
     assert!(Eye::new([0.0; 3], [1.0, 0.0, 0.0], 170.0, 64, 64).is_err(), "fov");
@@ -145,6 +175,10 @@ fn a_brief_must_be_approved_and_current_and_opens_the_prompt() {
     let un = prompt(&Briefing::Unbriefed, &Steering::default());
     assert!(un.starts_with("Unbriefed"), "{un}");
     assert!(un.ends_with(FRAMING), "{un}");
+    // A top view's prompt says it is a plan; an eye view's is the set's.
+    assert_eq!(view_prompt(&un, false), un);
+    let plan = view_prompt(&un, true);
+    assert!(plan.starts_with(&un) && plan.ends_with(TOP_FRAMING), "{plan}");
 }
 
 #[test]

@@ -82,7 +82,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
     }
     for c in &rows {
         ui.text(format!(
-            "{}: {} → {}",
+            "{}: {} to {}",
             c["address"].as_str().unwrap_or_default(),
             c["before"].as_str().unwrap_or("(none)"),
             c["after"].as_str().unwrap_or_default()
@@ -97,7 +97,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
     theme::section(ui, "Repaints");
     for i in v["impacts"].as_array().into_iter().flatten() {
         ui.text_disabled(format!(
-            "{} {}: {} → {} · {} face(s), {} hidden",
+            "{} {}: {} to {} · {} face(s), {} hidden",
             i["brush"].as_str().unwrap_or_default(),
             i["role"].as_str().unwrap_or_default(),
             i["before"].as_str().unwrap_or_default(),

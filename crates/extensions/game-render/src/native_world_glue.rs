@@ -374,6 +374,40 @@ impl Host for Glue {
         Ok(StructurePick { map: key.map, bsp: key.index, hits })
     }
 
+    fn pick_parts(
+        &self,
+        mem: &dyn GuestMemory,
+        origin: [f32; 3],
+        dir: [f32; 3],
+        max: f32,
+        extra: &[(native_render::world::Owner, u8)],
+    ) -> Result<Vec<render_bridge::native_world::StructureHit>, String> {
+        use render_bridge::native_world::StructureHit;
+        let ready = {
+            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let ready = current_ready(&state, mem)
+                .ok_or("the active BSP's world is not resident (it is loading, or no BSP is active)")?;
+            Arc::clone(ready)
+        };
+        let guard = ready
+            .gpu
+            .try_lock()
+            .map_err(|_| "the GPU world is busy with a frame: ask again".to_owned())?;
+        let world = guard.as_ref().ok_or("the world's GPU resources are released")?.world();
+        Ok(
+            native_render::world_pick::pick_where(world, origin, dir, max, |owner, part, transparent| {
+                transparent || extra.contains(&(owner, part))
+            })
+            .into_iter()
+            .map(|hit| StructureHit {
+                shader: shader_of(&ready, hit.material),
+                hit,
+                same_material: Vec::new(),
+            })
+            .collect(),
+        )
+    }
+
     fn retire_bsp(&self) {
         self.retire_stale_bsp();
     }

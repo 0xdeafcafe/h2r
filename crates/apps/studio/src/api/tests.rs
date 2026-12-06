@@ -1785,6 +1785,7 @@ fn every_method_in_methods_has_a_test() {
                         | m::PLAN_RESULT
                         | m::PLAN_UNDERLAY
                         | m::PLAN_DRAFT
+                        | m::PLAN_PLACE
                 ) && e.code == code::NO_DOCUMENT => {}
             // A sheet needs a draft (`plan_draft_tests` makes one).
             (None, Err(e))
@@ -1805,6 +1806,8 @@ fn every_method_in_methods_has_a_test() {
                 if matches!(d.name, m::LOOK_GENERATE | m::LOOK_RESULT | m::LOOK_DISCARD)
                     && e.code == code::INVALID_PARAMS => {}
             (None, Err(e)) if d.name == m::LOOK_ACCEPT && e.code == code::REFUSED => {}
+            // Settling a paid hold is the owner's: the socket is refused.
+            (None, Err(e)) if d.name == m::CONCEPT_SETTLE && e.code == code::REFUSED => {}
             (None, Err(e)) => panic!("{} {params}: {e}", d.name),
             (None, Ok(v)) => {
                 assert!(
