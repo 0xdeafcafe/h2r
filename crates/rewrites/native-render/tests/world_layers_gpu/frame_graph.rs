@@ -1539,3 +1539,224 @@ mod lakes {
         }
     }
 }
+
+mod probe {
+    //! The live environment probe (docs/rewrites/native-render/post/graphics-options.md,
+    //! "Reflections", "The probe"): under Full in a campaign, before the
+    //! view's layer 8, its opaque world and sky are drawn again into the
+    //! probe's six faces, the probe's cube is bound to layer 8 and the
+    //! view's probe row says it is drawn; a multiplayer game and Retail
+    //! draw none.
+
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+    use frame_scene::{RenderCamera, ViewKey, ViewKind};
+    use gfx::external::ReflectionCopies;
+    use native_render::frame_graph::probe::{RADIUS, SIZE};
+    use native_render::options::{Reflections, RenderOptions};
+
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const GREY: [u8; 4] = [64, 64, 64, 255];
+
+    #[derive(Clone, Debug, Default)]
+    struct Log {
+        /// Each replay of a stage: its name.
+        replays: Vec<&'static str>,
+        /// What layer 8 was given.
+        copies: Option<ReflectionCopies>,
+    }
+
+    /// The world: a red box fills everything behind the camera (world
+    /// -x); a probe face that looks that way is red, every other grey.
+    /// The sky: a stage that mirrors and draws nothing. Layer 8: keeps the
+    /// copies.
+    struct Logged {
+        name: &'static str,
+        layer: Option<u8>,
+        sky: bool,
+        log: Arc<Mutex<Log>>,
+    }
+
+    fn no_work() -> StageWork {
+        StageWork::Encoded(ExternalEncoded { ranges: 1, draws: 0, passes: 0, commands: Box::new(|_| {}) })
+    }
+
+    impl Stage for Logged {
+        fn name(&self) -> &'static str {
+            self.name
+        }
+        fn layer(&self) -> Option<u8> {
+            self.layer
+        }
+        fn pass(&self) -> Option<native_render::passes::Pass> {
+            self.sky.then_some(native_render::passes::Pass::Sky)
+        }
+        fn marches(&self) -> bool {
+            self.layer == Some(8)
+        }
+        fn mirrors(&self) -> bool {
+            self.layer != Some(8)
+        }
+        fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+            if self.layer == Some(8) {
+                self.log.lock().unwrap().copies = t.reflections.clone();
+            }
+            no_work()
+        }
+        fn record_mirrored(&mut self, t: &ExternalAttachments, v: &ViewInputs) -> StageWork {
+            self.log.lock().unwrap().replays.push(self.name);
+            if self.sky {
+                return no_work();
+            }
+            // `c[6]` is the face camera's back: +x for a face looking at -x.
+            let behind = v.constants[6][0] > 0.5;
+            let [r, g, b, a] = if behind { RED } else { GREY }.map(|c| f64::from(c) / 255.0);
+            let colour = t.color.clone();
+            StageWork::Encoded(ExternalEncoded {
+                ranges: 1,
+                draws: 0,
+                passes: 0,
+                commands: Box::new(move |encoder| {
+                    let _ = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("test probe face"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: &colour,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }), store: wgpu::StoreOp::Store },
+                        })],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                }),
+            })
+        }
+    }
+
+    fn camera() -> RenderCamera {
+        RenderCamera {
+            position: [3.0, 2.0, 1.0],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 1.2,
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.1,
+            far: 100.0,
+        }
+    }
+
+    fn frame(log: &Arc<Mutex<Log>>, campaign: bool) -> Frame {
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId::default());
+        b.set_campaign(campaign).unwrap();
+        b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera()).unwrap();
+        let scene = b.seal(Stamp::default()).expect("a scene");
+        let stage = |slot, name, layer, sky| FrameOp::Stage {
+            slot: SlotAt { slot, view: 0 },
+            stage: Box::new(Logged { name, layer, sky, log: Arc::clone(log) }),
+        };
+        Frame {
+            scene,
+            ops: vec![
+                FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
+                clear([0.0, 0.0, 0.0, 1.0]),
+                stage(Slot::Opaque, "world", Some(3), false),
+                stage(Slot::Opaque, "layer 8", Some(8), false),
+                stage(Slot::AfterLights, "sky", None, true),
+            ],
+            present: Present::Guest { image: None, reference: false },
+            readback: None,
+            observe: None,
+            projection_factor: None,
+            particles: None,
+        }
+    }
+
+    fn drawn(ctx: &GfxContext, reflections: Reflections, campaign: bool) -> Log {
+        let mut renderer = Renderer::new(ctx.clone(), (640, 480));
+        let log = Arc::new(Mutex::new(Log::default()));
+        renderer.capture_frame_with(&mut frame(&log, campaign), (640, 480), RenderOptions { reflections, ..Default::default() });
+        log.lock().unwrap().clone()
+    }
+
+    /// Reads `len` bytes the copy `copy` puts in a mappable buffer.
+    fn read(ctx: &GfxContext, len: u64, copy: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::Buffer)) -> Vec<u8> {
+        let out = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: len,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = ctx.device.create_command_encoder(&Default::default());
+        copy(&mut encoder, &out);
+        ctx.queue.submit([encoder.finish()]);
+        let slice = out.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
+        ctx.device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
+        slice.get_mapped_range().expect("mapped").to_vec()
+    }
+
+    /// Texel `at` of `face` of the cube at level 0.
+    fn texel(ctx: &GfxContext, cube: &wgpu::Texture, face: u32, at: (u32, u32)) -> [u8; 4] {
+        let bytes = read(ctx, 256, |encoder, out| {
+            encoder.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo {
+                    texture: cube,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x: at.0, y: at.1, z: face },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyBufferInfo {
+                    buffer: out,
+                    layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(256), rows_per_image: Some(1) },
+                },
+                wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            );
+        });
+        [bytes[0], bytes[1], bytes[2], bytes[3]]
+    }
+
+    fn uniform(ctx: &GfxContext, copies: &ReflectionCopies) -> Vec<f32> {
+        let len = shaders::psh::ssr::UNIFORM_SIZE as u64;
+        let bytes = read(ctx, len, |encoder, out| encoder.copy_buffer_to_buffer(&copies.view, 0, out, 0, len));
+        bytes.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect()
+    }
+
+    /// Full in a campaign: a new probe draws all six faces (the world, then
+    /// the sky, each face) before layer 8; the box behind the camera is in
+    /// the face a reflection pointing back reads (world -x, the cube's -x
+    /// with z turned: face 1), not in the one ahead; layer 8 binds the
+    /// probe's cube and the view's row says it is drawn, at the camera.
+    #[test]
+    fn full_in_a_campaign_draws_the_box_behind_the_camera_into_the_probe() {
+        let Ok(ctx) = GfxContext::headless() else { return };
+        let log = drawn(&ctx, Reflections::Full, true);
+        assert_eq!(log.replays.len(), 12, "six faces, the world and the sky each: {:?}", log.replays);
+        assert!(log.replays.chunks(2).all(|f| f == ["world", "sky"]), "{:?}", log.replays);
+        let copies = log.copies.expect("layer 8 reads the march's group");
+        let cube = copies.probe.texture();
+        assert_eq!((cube.width(), cube.height(), cube.depth_or_array_layers()), (SIZE, SIZE, 6));
+        assert_eq!(texel(&ctx, cube, 1, (SIZE / 2, SIZE / 2)), RED, "behind the camera");
+        assert_eq!(texel(&ctx, cube, 0, (SIZE / 2, SIZE / 2)), GREY, "ahead");
+        let u = uniform(&ctx, &copies);
+        assert_eq!(&u[36..44], &[3.0, 2.0, 1.0, 1.0, 3.0, 2.0, 1.0, RADIUS], "the camera, drawn; the centre, the radius");
+    }
+
+    /// A multiplayer game under Full draws no face and its row says no
+    /// probe: the objects keep the material's cube. Retail draws none and
+    /// binds no group.
+    #[test]
+    fn multiplayer_and_retail_draw_no_probe() {
+        let Ok(ctx) = GfxContext::headless() else { return };
+        let multiplayer = drawn(&ctx, Reflections::Full, false);
+        assert!(multiplayer.replays.is_empty(), "{:?}", multiplayer.replays);
+        let copies = multiplayer.copies.expect("Full still marches");
+        assert_eq!(uniform(&ctx, &copies)[39], 0.0, "no probe drawn");
+        let retail = drawn(&ctx, Reflections::Retail, true);
+        assert!(retail.replays.is_empty() && retail.copies.is_none());
+    }
+}

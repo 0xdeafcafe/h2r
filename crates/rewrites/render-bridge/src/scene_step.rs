@@ -307,6 +307,18 @@ fn id(m: &Ro<'_>) -> SceneId {
     }
 }
 
+/// The game globals (`+8` the mode: 1 a campaign, solo or co-op; 2
+/// multiplayer), as the HUD's markers read them (`one_frame::hud::markers`).
+const GAME_GLOBALS: u32 = 0x004e_6948;
+const GAME_MODE: u32 = 8;
+const MODE_CAMPAIGN: u32 = 1;
+
+/// Whether the game is a campaign: the game globals' mode is 1. An
+/// unreadable mode is not one.
+fn campaign(m: &Ro<'_>) -> bool {
+    m.read_u32(GAME_GLOBALS).and_then(|g| m.read_u32(g.checked_add(GAME_MODE)?)) == Some(MODE_CAMPAIGN)
+}
+
 fn begin_step(step: &mut Step, m: &Ro<'_>) {
     if step.builder.is_building() {
         UNSEALED.fetch_add(1, Ordering::Relaxed);
@@ -314,6 +326,9 @@ fn begin_step(step: &mut Step, m: &Ro<'_>) {
     step.sequence = step.sequence.wrapping_add(1);
     crate::object_ledger::begin();
     step.builder.begin(id(m));
+    // The renderer's campaign-only work (the live environment probe) keys
+    // on the game's mode.
+    let _ = step.builder.set_campaign(campaign(m));
     step.shadow_open = false;
     step.menu = false;
     step.head_applied.clear();

@@ -24,6 +24,12 @@
 //! group binds the mirrors' colours ([`super::Targets::lake_views`]).
 //! Below Full the stage copies nothing and writes no march steps.
 //!
+//! The live environment probe ([`super::probe`]) rides it too: under Full
+//! in a campaign the view the probe is drawn for writes the probe's rows
+//! (`shaders::psh::ssr::Probe`), and the group binds the probe's cube
+//! ([`super::Targets::probe_view`]); everywhere else the rows say no probe
+//! and the group binds a one-texel cube ([`no_probe`]).
+//!
 //! The march's cost is the [`March`] given to [`plan`]: its step count,
 //! bisections and stride. The copy's cost is one colour and one depth
 //! texture copy of the scene's size. The stage is timed as
@@ -33,7 +39,7 @@
 use frame_scene::RenderCamera;
 use frame_types::SlotAt;
 use gfx::external::{ExternalAttachments, ExternalEncoded};
-use shaders::psh::ssr::{Lakes, March, View};
+use shaders::psh::ssr::{Lakes, March, Probe, View};
 use wgpu::util::DeviceExt as _;
 
 use super::{Cameras, guest_rect, nothing, texel_viewport};
@@ -63,6 +69,7 @@ pub(crate) fn plan(
     options: RenderOptions,
     march: March,
     lakes: &[super::lake::LakeMirror],
+    probe: Option<&super::probe::ProbePlan>,
 ) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
     let copy = options.reflections == Reflections::Full;
     if !copy && options.glamour != Glamour::On && lakes.is_empty() {
@@ -89,7 +96,8 @@ pub(crate) fn plan(
         // last frame's, otherwise.
         let planar = copy && mirrored_before(ops, i, slot.view);
         let lakes = lakes_of(lakes, slot.view, &camera);
-        out.push((before, *slot, Box::new(CopyStage { camera, rect, march, copy, planar, lakes }) as Box<dyn Stage>));
+        let row = probe_of(probe, slot.view, &camera);
+        out.push((before, *slot, Box::new(CopyStage { camera, rect, march, copy, planar, lakes, probe: row }) as Box<dyn Stage>));
     }
     out
 }
@@ -103,6 +111,15 @@ pub(crate) fn lakes_of(lakes: &[super::lake::LakeMirror], view: u8, camera: &Ren
         row.count = row.count.max(m.slot as u32 + 1);
     }
     row
+}
+
+/// Game view `view`'s probe rows: the frame's probe ([`super::probe`])
+/// when it is drawn for that view, else none (the material's cube).
+pub(crate) fn probe_of(probe: Option<&super::probe::ProbePlan>, view: u8, camera: &RenderCamera) -> Probe {
+    match probe.filter(|p| p.view == view) {
+        Some(p) => Probe { eye: camera.position, drawn: true, centre: p.centre, radius: super::probe::RADIUS },
+        None => Probe::default(),
+    }
 }
 
 /// Whether the ocean's mirror of game view `view` is among the ops before
@@ -138,12 +155,16 @@ struct Shared {
     /// What a draw outside a frame with copies binds: a view of all
     /// zeros, whose march finds nothing, so the cube answers as retail's.
     nothing: wgpu::BindGroup,
+    /// The probe's sampler: linear, mipmapped.
+    sampler: wgpu::Sampler,
+    /// The one-texel cube a group binds where no probe is drawn.
+    no_probe: wgpu::TextureView,
 }
 
 static SHARED: std::sync::Mutex<Vec<std::sync::Arc<Shared>>> = std::sync::Mutex::new(Vec::new());
 
 fn shared(device: &wgpu::Device) -> std::sync::Arc<Shared> {
-    use shaders::psh::ssr::{COLOUR_BINDING, DEPTH_BINDING, LAKE_BINDINGS, VIEW_BINDING};
+    use shaders::psh::ssr::{COLOUR_BINDING, DEPTH_BINDING, LAKE_BINDINGS, PROBE_BINDING, PROBE_SAMPLER_BINDING, VIEW_BINDING};
     let mut all = SHARED.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(s) = all.iter().find(|s| &s.device == device) {
         return s.clone();
@@ -169,6 +190,15 @@ fn shared(device: &wgpu::Device) -> std::sync::Arc<Shared> {
             ),
             entry(LAKE_BINDINGS[0], texture(wgpu::TextureSampleType::Float { filterable: false })),
             entry(LAKE_BINDINGS[1], texture(wgpu::TextureSampleType::Float { filterable: false })),
+            entry(
+                PROBE_BINDING,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::Cube,
+                    multisampled: false,
+                },
+            ),
+            entry(PROBE_SAMPLER_BINDING, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
         ],
     });
     let texel = |label, format: wgpu::TextureFormat| {
@@ -196,8 +226,27 @@ fn shared(device: &wgpu::Device) -> std::sync::Arc<Shared> {
         usage: wgpu::BufferUsages::UNIFORM,
         mapped_at_creation: false,
     });
-    let nothing = group_of(device, &layout, &colour, &depth, &view, [&colour, &colour]);
-    let made = std::sync::Arc::new(Shared { device: device.clone(), layout, nothing });
+    let no_probe = device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some("reflection march: no probe"),
+            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 6 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: super::targets::COLOUR_FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        })
+        .create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::Cube), ..Default::default() });
+    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("reflection probe"),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        ..Default::default()
+    });
+    let nothing = group_of(device, &layout, &colour, &depth, &view, [&colour, &colour], (&no_probe, &sampler));
+    let made = std::sync::Arc::new(Shared { device: device.clone(), layout, nothing, sampler, no_probe });
     all.push(made.clone());
     made
 }
@@ -209,8 +258,9 @@ fn group_of(
     depth: &wgpu::TextureView,
     view: &wgpu::Buffer,
     mirrors: [&wgpu::TextureView; 2],
+    probe: (&wgpu::TextureView, &wgpu::Sampler),
 ) -> wgpu::BindGroup {
-    use shaders::psh::ssr::{COLOUR_BINDING, DEPTH_BINDING, LAKE_BINDINGS, VIEW_BINDING};
+    use shaders::psh::ssr::{COLOUR_BINDING, DEPTH_BINDING, LAKE_BINDINGS, PROBE_BINDING, PROBE_SAMPLER_BINDING, VIEW_BINDING};
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("reflection march"),
         layout,
@@ -220,6 +270,8 @@ fn group_of(
             wgpu::BindGroupEntry { binding: VIEW_BINDING, resource: view.as_entire_binding() },
             wgpu::BindGroupEntry { binding: LAKE_BINDINGS[0], resource: wgpu::BindingResource::TextureView(mirrors[0]) },
             wgpu::BindGroupEntry { binding: LAKE_BINDINGS[1], resource: wgpu::BindingResource::TextureView(mirrors[1]) },
+            wgpu::BindGroupEntry { binding: PROBE_BINDING, resource: wgpu::BindingResource::TextureView(probe.0) },
+            wgpu::BindGroupEntry { binding: PROBE_SAMPLER_BINDING, resource: wgpu::BindingResource::Sampler(probe.1) },
         ],
     })
 }
@@ -244,9 +296,17 @@ impl Drop for Bound {
 /// nothing.
 pub fn bind(t: &ExternalAttachments) -> Bound {
     let group = t.reflections.as_ref().map(|c| {
-        group_of(&t.device, &layout(&t.device), &c.colour, &c.depth, &c.view, [&c.mirrors[0], &c.mirrors[1]])
+        let s = shared(&t.device);
+        group_of(&t.device, &s.layout, &c.colour, &c.depth, &c.view, [&c.mirrors[0], &c.mirrors[1]], (&c.probe, &s.sampler))
     });
     Bound(CURRENT.with(|c| std::mem::replace(&mut *c.borrow_mut(), group)))
+}
+
+/// The one-texel cube a frame's copies bind where it draws no probe
+/// (`ReflectionCopies::probe`): the probe row's `drawn` of 0 never reads
+/// it.
+pub(crate) fn no_probe(device: &wgpu::Device) -> wgpu::TextureView {
+    shared(device).no_probe.clone()
 }
 
 /// The group a program that marches draws with when no stage binds one
@@ -298,6 +358,8 @@ struct CopyStage {
     planar: bool,
     /// The view's lake mirrors ([`lakes_of`]).
     lakes: Lakes,
+    /// The view's probe rows ([`probe_of`]).
+    probe: Probe,
 }
 
 impl Stage for CopyStage {
@@ -328,7 +390,7 @@ impl CopyStage {
         }
         let copy = self.copy;
         let rect = texel_viewport(self.rect, t.size);
-        let bytes = view_of(&self.camera, rect, March { planar: self.planar, ..self.march }).to_bytes_with(&self.lakes);
+        let bytes = view_of(&self.camera, rect, March { planar: self.planar, ..self.march }).to_bytes_all(&self.lakes, &self.probe);
         let staging = t.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("reflection view staging"),
             contents: &bytes,
@@ -404,7 +466,7 @@ mod tests {
             stage(Slot::Opaque, 1, Some(8)),
             stage(Slot::Transparents, 0, Some(8)),
         ];
-        let planned = plan(&ops, &cameras(), full(), March::default(), &[]);
+        let planned = plan(&ops, &cameras(), full(), March::default(), &[], None);
         let at: Vec<(usize, u8)> = planned.iter().map(|(i, s, _)| (*i, s.view)).collect();
         assert_eq!(at, [(1, 0), (4, 1)]);
         assert!(planned.iter().all(|(_, _, s)| s.name() == COPY_STAGE));
@@ -418,12 +480,12 @@ mod tests {
         let ops = vec![stage(Slot::Opaque, 0, Some(7)), stage(Slot::Opaque, 0, None), stage(Slot::Opaque, 0, Some(8))];
         for reflections in [Reflections::Retail, Reflections::Planar] {
             let options = RenderOptions { reflections, ..Default::default() };
-            assert!(plan(&ops, &cameras(), options, March::default(), &[]).is_empty());
+            assert!(plan(&ops, &cameras(), options, March::default(), &[], None).is_empty());
         }
-        assert_eq!(plan(&ops, &cameras(), full(), March::default(), &[]).len(), 1);
-        assert!(plan(&[stage(Slot::Opaque, 0, Some(7))], &cameras(), full(), March::default(), &[]).is_empty());
-        assert!(plan(&[stage(Slot::Opaque, 0, Some(8))], &cameras(), full(), March::default(), &[]).is_empty(), "no op before it");
-        assert!(plan(&ops, &Cameras { eye_view: false, views: Vec::new(), sealed: Vec::new(), fog: Vec::new(), aux: Vec::new(), counts: Default::default() }, full(), March::default(), &[]).is_empty());
+        assert_eq!(plan(&ops, &cameras(), full(), March::default(), &[], None).len(), 1);
+        assert!(plan(&[stage(Slot::Opaque, 0, Some(7))], &cameras(), full(), March::default(), &[], None).is_empty());
+        assert!(plan(&[stage(Slot::Opaque, 0, Some(8))], &cameras(), full(), March::default(), &[], None).is_empty(), "no op before it");
+        assert!(plan(&ops, &Cameras { eye_view: false, views: Vec::new(), sealed: Vec::new(), fog: Vec::new(), aux: Vec::new(), counts: Default::default() }, full(), March::default(), &[], None).is_empty());
     }
 
     /// The mirror a view's marched passes fall back to is its own and
@@ -438,7 +500,7 @@ mod tests {
         assert!(!mirrored_before(&ops, 3, 1), "view 1's mirror is after the pass");
         assert!(mirrored_before(&ops, 99, 1), "ops past the end are all the ops");
         // The plan still copies the view once, with or without the mirror.
-        assert_eq!(plan(&ops, &cameras(), full(), March::default(), &[]).len(), 1);
+        assert_eq!(plan(&ops, &cameras(), full(), March::default(), &[], None).len(), 1);
     }
 
     /// A frame with lake mirrors plans the stage under Planar for every
@@ -450,8 +512,8 @@ mod tests {
         let ops = vec![stage(Slot::Opaque, 0, Some(7)), stage(Slot::Opaque, 0, Some(8)), stage(Slot::Opaque, 1, Some(7)), stage(Slot::Opaque, 1, Some(8))];
         let lakes = [LakeMirror { at: 0, view: 0, slot: 0, height: 2.0 }, LakeMirror { at: 0, view: 0, slot: 1, height: -1.0 }];
         let planar = RenderOptions { reflections: Reflections::Planar, ..Default::default() };
-        assert_eq!(plan(&ops, &cameras(), planar, March::default(), &lakes).len(), 2, "both views");
-        assert!(plan(&ops, &cameras(), planar, March::default(), &[]).is_empty());
+        assert_eq!(plan(&ops, &cameras(), planar, March::default(), &lakes, None).len(), 2, "both views");
+        assert!(plan(&ops, &cameras(), planar, March::default(), &[], None).is_empty());
         let c = camera();
         let row = lakes_of(&lakes, 0, &c);
         assert_eq!((row.heights, row.count, row.eye_z), ([2.0, -1.0], 2, c.position[2]));
@@ -466,9 +528,9 @@ mod tests {
         let ops = vec![stage(Slot::Opaque, 0, Some(7)), stage(Slot::Opaque, 0, Some(15))];
         let lakes = [LakeMirror { at: 0, view: 0, slot: 0, height: 2.0 }];
         let planar = RenderOptions { reflections: Reflections::Planar, ..Default::default() };
-        let planned = plan(&ops, &cameras(), planar, March::default(), &lakes);
+        let planned = plan(&ops, &cameras(), planar, March::default(), &lakes, None);
         assert_eq!(planned.iter().map(|(at, slot, _)| (*at, slot.view)).collect::<Vec<_>>(), [(0, 0)]);
-        assert!(plan(&ops, &cameras(), planar, March::default(), &[]).is_empty(), "no mirror, no stage");
+        assert!(plan(&ops, &cameras(), planar, March::default(), &[], None).is_empty(), "no mirror, no stage");
     }
 
     /// With Glamour On and Reflections below Full the stage is planned to
@@ -478,8 +540,8 @@ mod tests {
     fn glamour_plans_a_view_only_stage_without_the_march() {
         let ops = vec![stage(Slot::Opaque, 0, Some(7)), stage(Slot::Opaque, 0, Some(8))];
         let glamour = RenderOptions { glamour: Glamour::On, ..Default::default() };
-        assert_eq!(plan(&ops, &cameras(), glamour, March::default(), &[]).len(), 1);
-        assert!(plan(&ops, &cameras(), RenderOptions { glamour: Glamour::Off, ..glamour }, March::default(), &[]).is_empty());
+        assert_eq!(plan(&ops, &cameras(), glamour, March::default(), &[], None).len(), 1);
+        assert!(plan(&ops, &cameras(), RenderOptions { glamour: Glamour::Off, ..glamour }, March::default(), &[], None).is_empty());
         assert_eq!(glass_march(March::default()).steps, 0);
         assert_eq!(glass_march(March::default()).glass, March::default().glass);
     }

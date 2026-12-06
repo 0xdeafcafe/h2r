@@ -178,6 +178,13 @@ impl SceneBuilder {
         Ok(())
     }
 
+    /// Marks the scene being written a campaign's (solo or co-op), or not
+    /// (multiplayer, a menu): [`FrameScene::campaign`].
+    pub fn set_campaign(&mut self, campaign: bool) -> Result<(), BuildError> {
+        self.scene_mut()?.campaign = campaign;
+        Ok(())
+    }
+
     /// The open view.
     pub fn view(&self) -> Option<&View> {
         Some(&self.scene.as_ref()?.views[self.open?])

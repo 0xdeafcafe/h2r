@@ -191,10 +191,11 @@ fn the_view_uniform_is_the_size_the_shader_declares() {
     };
     let bytes = view.to_bytes();
     assert_eq!(bytes.len(), ssr::UNIFORM_SIZE);
-    // XpsSsr: basis (3), proj, rect, march, reach, centre, and the lake
-    // row only a lake program's struct declares: nine vec4f.
-    assert_eq!(bytes.len(), 9 * 16);
-    assert!(bytes[128..].iter().all(|b| *b == 0), "no lake mirrors by default");
+    // XpsSsr: basis (3), proj, rect, march, reach, centre, the lake row
+    // only a lake program's struct declares, and the probe's two rows only
+    // a probe program's declares: eleven vec4f.
+    assert_eq!(bytes.len(), 11 * 16);
+    assert!(bytes[128..].iter().all(|b| *b == 0), "no lake mirrors and no probe by default");
     let f = |at: usize| f32::from_le_bytes(bytes[4 * at..4 * at + 4].try_into().unwrap());
     assert_eq!([f(12), f(13), f(14), f(15)], [1.0, 1.0, 16.0, 0.05]);
     assert_eq!([f(20), f(21)], [32.0, 4.0], "steps and bisections");
@@ -383,8 +384,7 @@ fn draw_mirror(
     draw_mirror_with(gpu, scene, ps, ray, view_bytes, lakes, None, at)
 }
 
-/// [`draw_mirror`] with stages 0 and 1 bound to the 2D `images` (a pool's
-/// bump map and reflection image) in place of the blue cube at stage 0.
+/// [`draw_mirror_full`] with no probe bound.
 #[allow(clippy::too_many_arguments)]
 fn draw_mirror_with(
     gpu: &common::Gpu,
@@ -394,6 +394,24 @@ fn draw_mirror_with(
     view_bytes: &[u8],
     lakes: Option<[&wgpu::TextureView; 2]>,
     images: Option<[&wgpu::TextureView; 2]>,
+    at: (u32, u32),
+) -> [u8; 4] {
+    draw_mirror_full(gpu, scene, ps, ray, view_bytes, lakes, images, None, at)
+}
+
+/// [`draw_mirror`] with stages 0 and 1 bound to the 2D `images` (a pool's
+/// bump map and reflection image) in place of the blue cube at stage 0,
+/// and, for a probe program, the probe's cube.
+#[allow(clippy::too_many_arguments)]
+fn draw_mirror_full(
+    gpu: &common::Gpu,
+    scene: &Scene,
+    ps: &psh::PixelShader,
+    ray: [f32; 3],
+    view_bytes: &[u8],
+    lakes: Option<[&wgpu::TextureView; 2]>,
+    images: Option<[&wgpu::TextureView; 2]>,
+    probe: Option<&wgpu::TextureView>,
     at: (u32, u32),
 ) -> [u8; 4] {
     let d = &gpu.device;
@@ -481,6 +499,10 @@ fn draw_mirror_with(
         ];
         for (binding, view) in ssr::LAKE_BINDINGS.into_iter().zip(lakes.into_iter().flatten()) {
             entries.push(wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(view) });
+        }
+        if let Some(probe) = probe {
+            entries.push(wgpu::BindGroupEntry { binding: ssr::PROBE_BINDING, resource: wgpu::BindingResource::TextureView(probe) });
+            entries.push(wgpu::BindGroupEntry { binding: ssr::PROBE_SAMPLER_BINDING, resource: wgpu::BindingResource::Sampler(&sampler) });
         }
         d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
@@ -851,4 +873,110 @@ fn a_pools_cube_on_the_bump_stage_falls_back_last() {
     assert_eq!(draw_mirror_with(&gpu, &scene, &ps, z, &full, lakes, images, FAR), BOX, "Full: the march misses, the box");
     assert_eq!(draw_mirror_with(&gpu, &scene, &ps, z, &no_mirror, lakes, images, FAR), BLUE, "no mirror: the cube");
     assert_eq!(draw_mirror_with(&gpu, &scene, &ps, z, &retail, lakes, images, FAR), BLUE, "Retail's empty group: the cube");
+}
+
+// --- The live environment probe (`PixelOptions::ssr_probe`) ---
+
+fn probe_options(ssr: u8, ssr_probe: bool) -> PixelOptions {
+    PixelOptions { ssr_probe, ..options(ssr, TextureDim::Cube) }
+}
+
+/// Without the bit a marked program is the one it always was (the
+/// goldens of the march hold), the default translation is untouched by it,
+/// and the bit is left out of persisted keys. The bit on a program that
+/// marks no cube is no bit; a lake's or the ocean's program keeps its own
+/// fallback.
+#[test]
+fn a_program_without_the_probe_bit_is_unchanged() {
+    for mode in [TEX_CUBEMAP, TEX_PROJECT3D] {
+        for ssr in [0, 1] {
+            let plain = psh::translate(&def(mode), &options(ssr, TextureDim::Cube)).module();
+            assert_eq!(plain, psh::translate(&def(mode), &probe_options(ssr, false)).module());
+            assert!(!plain.contains("xps_ssr_probe"), "{plain}");
+        }
+        let unmarked = psh::translate(&def(mode), &probe_options(0, true)).module();
+        assert_eq!(unmarked, psh::translate(&def(mode), &PixelOptions { texture_dims: [Some(TextureDim::Cube), None, None, None], ..Default::default() }).module());
+    }
+    assert_eq!(
+        psh::translate(&def(TEX_CUBEMAP), &PixelOptions { ssr_probe: true, ..Default::default() }).module(),
+        psh::translate(&def(TEX_CUBEMAP), &PixelOptions::default()).module(),
+        "the default translation"
+    );
+    assert!(!serde_json::to_string(&probe_options(1, false)).unwrap().contains("ssr_probe"));
+    assert!(serde_json::to_string(&probe_options(1, true)).unwrap().contains("ssr_probe"));
+    let lake = psh::translate(&def(TEX_CUBEMAP), &PixelOptions { ssr_mirror: true, ..probe_options(1, true) }).module();
+    assert!(lake.contains("xps_ssr_fetch_lake(") && !lake.contains("xps_ssr_probe"), "{lake}");
+    let ocean = psh::translate(&water_def(), &PixelOptions { ssr_probe: true, ..water_options(0b01) }).module();
+    assert!(ocean.contains("xps_ssr_fetch_planar(") && !ocean.contains("xps_ssr_probe"), "{ocean}");
+}
+
+/// With the bit the marked fetch reads the probe where the march misses:
+/// the struct gains the lake row and the probe's two rows, the group the
+/// probe's cube and sampler, and the probe is sampled where the cube is.
+#[test]
+fn an_objects_reflection_falls_back_to_the_probe() {
+    for mode in [TEX_CUBEMAP, TEX_PROJECT3D] {
+        let ps = psh::translate(&def(mode), &probe_options(1, true));
+        assert!(ps.ssr && ps.warnings.is_empty(), "{:?}", ps.warnings);
+        let m = ps.module();
+        common::check(&m);
+        assert!(m.contains("    centre: vec4f,\n    lake: vec4f,\n    eye: vec4f,\n    probe: vec4f,\n}"), "{m}");
+        assert!(m.contains("@group(2) @binding(5) var xps_ssr_probe: texture_cube<f32>;"), "{m}");
+        assert!(m.contains("@group(2) @binding(6) var xps_ssr_probe_samp: sampler;"), "{m}");
+        assert!(m.contains("t0 = xps_ssr_fetch_probe(textureSampleBias(xps_tex0, xps_samp0, i.t0.xyz"), "{m}");
+        assert!(m.contains("textureSampleBias(xps_ssr_probe, xps_ssr_probe_samp, xps_ssr_probe_dir(i.t0.xyz), 0.0)"), "{m}");
+    }
+    let level = psh::translate(&def(TEX_CUBEMAP), &PixelOptions { explicit_lod: true, ..probe_options(1, true) });
+    common::check(&level.module());
+    assert!(level.module().contains("textureSampleLevel(xps_ssr_probe, xps_ssr_probe_samp,"), "{}", level.module());
+    // The probe's rows: the camera with whether it is drawn, the centre
+    // and the radius.
+    let probe = ssr::Probe { eye: [1.0, 2.0, 3.0], drawn: true, centre: [4.0, 5.0, 6.0], radius: 7.0 };
+    let bytes = flat_view().to_bytes_all(&ssr::Lakes::default(), &probe);
+    let f = |at: usize| f32::from_le_bytes(bytes[4 * at..4 * at + 4].try_into().unwrap());
+    assert_eq!([f(36), f(37), f(38), f(39)], [1.0, 2.0, 3.0, 1.0]);
+    assert_eq!([f(40), f(41), f(42), f(43)], [4.0, 5.0, 6.0, 7.0]);
+    assert_eq!(ssr::probe_direction([1.0, -2.0, 3.0]), [1.0, -2.0, -3.0]);
+}
+
+/// A mirror fragment whose ray the march cannot follow (back at the
+/// camera, or off the screen) reads the probe where the view has one
+/// drawn: the box behind the camera, which the probe's face holds; moved
+/// onto the probe's sphere, the ray reads the face the sphere's point is
+/// on. With no probe drawn (Retail, a multiplayer game) the material's
+/// cube answers, as with Retail's empty group.
+#[test]
+fn a_box_behind_the_camera_shows_in_the_probe_and_retail_keeps_the_cube() {
+    let Some(gpu) = common::gpu() else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    const GREY: [u8; 4] = [90, 90, 90, 255];
+    const BOX: [u8; 4] = [255, 0, 255, 255];
+    const LEFT: [u8; 4] = [255, 0, 0, 255];
+    const BELOW: [u8; 4] = [255, 255, 0, 255];
+    // The probe's faces (+x, -x, +y, -y, +z, -z), as the frame graph draws
+    // them z-turned: the box behind the camera (view -z, here world -z) is
+    // on face +z.
+    let probe = gpu.texture(wgpu::TextureViewDimension::Cube, [1, 1, 6], &[GREY, LEFT, GREY, GREY, BOX, BELOW]);
+    let ps = psh::translate(&def(TEX_CUBEMAP), &probe_options(1, true));
+    let scene = draw_scene(&gpu, [0.1, 0.25, -0.2, 0.2]);
+    let view = |probe: ssr::Probe| flat_view_at(SCALE).to_bytes_all(&ssr::Lakes::default(), &probe);
+    let drawn = ssr::Probe { eye: [0.0; 3], drawn: true, centre: [0.0; 3], radius: 0.0 };
+    let draw = |ray: [f32; 3], bytes: &[u8]| draw_mirror_full(&gpu, &scene, &ps, ray, bytes, None, None, Some(&probe), MIRROR_AT);
+    let back = [0.0, 0.0, -1.0];
+    assert_eq!(draw(back, &view(drawn)), BOX, "Full: the box behind the camera");
+    assert_eq!(draw(back, &view(ssr::Probe { drawn: false, ..drawn })), BLUE, "no probe drawn: the cube");
+    assert_eq!(draw(back, &[0u8; ssr::UNIFORM_SIZE]), BLUE, "Retail's empty group: the cube");
+    // A ray that leaves the screen on the left reads the probe's -x face;
+    // moved onto a sphere about a centre 8 units nearer the camera (the
+    // fragment at view depth 4, x 1.1875), it reads the face its point is
+    // on, the -z face's colour.
+    let left = [-1.0, 0.0, 0.05];
+    assert_eq!(draw(left, &view(drawn)), LEFT, "along R alone");
+    let moved = ssr::Probe { centre: [1.1875, 0.0, -4.0], radius: 10.0, ..drawn };
+    assert_eq!(draw(left, &view(moved)), BELOW, "moved onto the probe's sphere");
+    // The march still answers first: straight ahead the box on screen.
+    assert_eq!(draw([0.0, 0.0, 1.0], &view(drawn)), [255, 0, 0, 255], "the march's hit");
 }

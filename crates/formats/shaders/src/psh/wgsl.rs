@@ -182,6 +182,17 @@ pub struct PixelOptions {
     /// keys.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub ssr_pool: u8,
+    /// The pass is an object's in the marched layer: its marked cube
+    /// reflections ([`Self::ssr`]) fall back, where the march misses, to
+    /// the live environment probe ([`super::ssr::WGSL_PROBE`]) where the
+    /// view has one drawn, and to the cube where it has none. The module
+    /// then also declares the probe ([`super::ssr::PROBE_BINDING`]). A
+    /// program with a planar stage ([`Self::ssr_planar`]), a lake's
+    /// ([`Self::ssr_mirror`]) or a pool's ([`Self::ssr_pool`]) keeps that
+    /// one. `false` (the default) is the program without it, byte for
+    /// byte, and is left out of persisted keys.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ssr_probe: bool,
     /// The stage that fetches the world's lightmap, when the pass draws
     /// the live sun (docs/rewrites/native-render/lighting/dynamic-lighting.md, "The frame"). Its
     /// plain 2D fetch is the indirect page `I`; the program also reads
@@ -1263,11 +1274,16 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
     // A cube on the bump stage (Delta's temple pools) is read along the
     // water's reflection ([`super::ssr::WGSL_POOL_CUBE`]).
     let pool_cube = pool.is_some_and(|i| textures[i] == Some(TextureDim::Cube));
+    // An object's marked cube falls back to the live environment probe;
+    // a water pass keeps its own mirror.
+    let ssr_probe = ssr_used && ssr_planar.is_none() && !ssr_lake && pool.is_none() && options.ssr_probe;
     // The module reads the march's group: a marked cube or a pool stage.
     let ssr_group = ssr_used || pool.is_some();
     if ssr_group {
         if ssr_lake || pool.is_some() {
             s.push_str(&super::ssr::wgsl_lake());
+        } else if ssr_probe {
+            s.push_str(&super::ssr::wgsl_probe());
         } else {
             s.push_str(super::ssr::WGSL);
         }
@@ -1365,6 +1381,17 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         let reflect = |i: usize, cube: String, r: &str| match (ssr_stage(i), ssr_planar) {
             (false, _) => cube,
             (true, None) if ssr_lake => format!("xps_ssr_fetch_lake({cube}, {r})"),
+            // The probe read where the cube is, in the same control flow,
+            // at the level its footprint picks.
+            (true, None) if ssr_probe => {
+                let at = format!("xps_ssr_probe_dir({r})");
+                let probe = if options.explicit_lod {
+                    format!("textureSampleLevel(xps_ssr_probe, xps_ssr_probe_samp, {at}, 0.0)")
+                } else {
+                    format!("textureSampleBias(xps_ssr_probe, xps_ssr_probe_samp, {at}, 0.0)")
+                };
+                format!("xps_ssr_fetch_probe({cube}, {probe}, {r})")
+            }
             (true, None) => format!("xps_ssr_fetch({cube}, {r})"),
             // The mirror's fetch as its own stage makes it: a miss shows
             // the planar reflection, not the cube.
