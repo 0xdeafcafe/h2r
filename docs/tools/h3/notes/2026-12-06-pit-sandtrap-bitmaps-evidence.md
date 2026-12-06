@@ -39,3 +39,16 @@ Method: `cyberdyne.map` (The Pit), `shrine.map` (Sandtrap), `riverworld.map` and
 | The Pit's and Sandtrap's arrays are their two lightmap arrays (1024 square, 8 and 2 `dxt5` slices, tiled, no mips) and `water_ripples` (256 square, 3 `a8r8g8b8` slices, 8 mips, usage 19, the slices' base levels in the optional data: 786432 bytes) | image records and segments | `disc_cyberdyne_arrays_read_slice_by_slice` |
 | The lightmap arrays are named by the scenario's lighting tag, as `lightprobe_texture_reference` and `dominant_light_intensity_texture_reference` | tag references | `disc_array_readers_and_the_v8u8_bump_pack` |
 | `water_ripples` is named by no shader and no water method; one reference sits in the material effect `tough_organic_wood_tree_dynamic` | tag references | as above (no reader) |
+
+### Cube pairs of two sizes
+
+Guardian's `guardian_guardian_cubemaps` failed both Guardian disc tests (`image 1 (Cube dxt5 32x32 mips 0): bitmap level range 0x0+0x400 exceeds 0x0`): its pair 0 is a 128 x 128 lead (2 mips) and a 32 x 32 texture 1 (no mips), and the reader placed texture 1's base in the optional data, after the lead's six whole-tile faces, where the 96 KiB optional data ends. Same method as above, over every map of the disc; probes `gcube.py`, `gfit.py`, `occ.py`, `cubefit.py`, `rule.py` (Python, the lane ran no Rust). Base: master merged with `rush/cf441f71` at `f8c875e760`; commit: the one that adds this section.
+
+| Claim | How | Test |
+|---|---|---|
+| Guardian pair 0: the optional data (96 KiB) is the lead's 128 x 128 base alone, 6144 of 6144 blocks; the required data (192 KiB) is the lead's levels 1 and 2 (1920 blocks) and texture 1's six faces at +8192 (384), nothing left over | every non-`0xcd` 16-byte block of each allocation against the planned blocks | `disc_interleaved_cube_maps_read_their_faces`, `disc_every_guardian_bitmap_decodes` (h3map), `disc_every_guardian_bitmap_converts` (h3-assets) |
+| A texture's `high_res_pixels_size` does not say where its base is: Guardian's 32 x 32 names 0 and has none in the optional data, every 64 x 64 cube names 98304 and has none | the same coverage over each pair | as above |
+| The lead is the larger texture, whichever index: `040_voi`'s pairs of a 32 x 32 texture 0 and a 128 x 128 texture 1 have the 128 at the start | a search over both textures' offsets for an exact cover | `a_smaller_interleaved_cube_sits_beside_the_lead_s_level_1` |
+| A smaller texture sits half a tile past the start of the lead's level 1, not at the first clear half tile of the lead's whole chain: Construct's 64 x 64 + 32 x 32 pairs (no optional data) have the 32 x 32 at 0x1a000, where 0x2000 is also clear | as above | as above |
+| The rules cover all 683 cube pairs of the disc exactly (both allocations, nothing left over): 236 of 64 + 64, 180 of 128 + 128, 72 of 32 + 32, 114 of 128 + 64, 55 of 64 + 32, 26 of 128 + 32; 2 more on `010_jungle` have a 16 x 16 texture whose chain reaches the mip tail | `rule.py` | none (Python) |
+| 2D pairs of two sizes exist only on campaign maps and Narrows: `reference_grids` (4 with 8, 16 with 32 square) and `truth_skin_detail_bump` (128 with 512); none was fitted | the pair census | none |

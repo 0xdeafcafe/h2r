@@ -28,23 +28,32 @@ Each image has its own resource: `low_offset` is not added, `high_offset` is 0 o
 
 ## Interleaved textures
 
-Two images with the same `interleaved_interop_index` share one resource: `interleaved_texture_index` 0 and 1. Each allocation (the required data, and the optional data when the segment has it) holds both images' tiled levels, laid out as if each were alone, the second shifted by a byte offset. Bytes neither image uses are `0xcd`.
+Two images with the same `interleaved_interop_index` share one resource: `interleaved_texture_index` 0 and 1. The lead is the larger of the two, texture 0 when they are the same size. Each allocation (the required data, and the optional data when the segment has it) holds both images' tiled levels, laid out as if each were alone, the other shifted by a byte offset. Bytes neither image uses are `0xcd`.
 
 ```
-allocation:  [ texture 0's tiles .... ]
-                     [ texture 1's tiles .... ]   <- shifted by k x half a tile
+allocation:  [ the lead's tiles .... ]
+                     [ the other's tiles .... ]   <- shifted by k x half a tile
              0      k x 32 x 32 x bpb / 2
 ```
 
 | Rule | Value | Code |
 |---|---|---|
 | Each texture's levels | as if it were alone: a 2D chain, or a cube map level by level, each level's six faces one after another, each face its own surface | `allocation_plans` |
-| Texture 0 | at the allocation's start | `Bitmap::locate_interleaved` |
-| Texture 1 | the smallest `k >= 1` whole half tiles (`32 x 32 x bytes per block / 2`) at which none of its blocks lands on one of texture 0's, over that allocation's levels | `interleave_shift` |
-| High resolution | the segment's optional data, not `high_res_pixels_size` (`numbers_plate` names 8 KiB and its segment has none) | `Bitmap::locate_interleaved` |
+| The lead | at the allocation's start | `Bitmap::locate_interleaved` |
+| The other, the same size | the smallest `k >= 1` whole half tiles (`32 x 32 x bytes per block / 2`) at which none of its blocks lands on one of the lead's, over that allocation's levels | `interleave_shift` |
+| The other, smaller (cube pairs only) | its whole chain in the required data, at the start of the lead's level 1 plus the smallest `k` half tiles clear of the lead's levels 1+ | `Bitmap::locate_interleaved` |
+| High resolution | the segment's optional data, not `high_res_pixels_size` (`numbers_plate` names 8 KiB and its segment has none; every 64 x 64 cube names 96 KiB and has none): the base level of each texture the lead's size | `Bitmap::locate_interleaved` |
 | Levels in the optional data | the base level; levels 1+ in the required, as a plain image | `Image::levels` |
-| Cube map reaching the mip tail, array, volume, untiled, index past 1 | refused by name; none seen | `allocation_plans`, `Bitmap::locate_interleaved` |
+| Cube map reaching the mip tail, array, volume, untiled, 2D pair of two sizes, index past 1 | refused by name. On the disc: 2D pairs of two sizes `reference_grids` (4 with 8, 16 with 32 square; `chill`, `120_halo`) and `truth_skin_detail_bump` (128 with 512; `020_base`, `100_citadel`); two `010_jungle` cube pairs with a 16 x 16 texture, whose chain reaches the mip tail | `allocation_plans`, `Bitmap::locate_interleaved` |
 | Empty slot (`reference_grids`) | the empty zone row: `Error::NoData` | `Bitmap::locate` |
+
+A smaller texture does not take the first clear half tile over the lead's whole chain: Construct's 64 x 64 and 32 x 32 pair would put the 32 x 32 beside the lead's base, and it is beside the lead's level 1. Counted from the lead's level 1, the rule is the same with or without the optional data:
+
+```
+Guardian  (128 + 32, optional = 128 base)   required: [ 64 x6 | 32 x6 ]      small at 0x2000
+Construct (64 + 32, no optional)            required: [ 64 x6 | 32 x6 ]      small at 0x18000 + 0x2000
+                                                        ^ lead level 1 starts at 0 / 0x18000
+```
 
 The shifts the disc's pairs decode at, each the rule's:
 
@@ -58,8 +67,10 @@ The shifts the disc's pairs decode at, each the rule's:
 | `shrine_shrine_cubemaps` | 32 x 32 `dxt5` cube, no mips | required (each face half a tile) | 8192 |
 | `cyberdyne_cyberdyne_cubemaps`, `riverworld_riverworld_cubemaps` | 128 x 128 `dxt5` cube | required (levels 1, 2) | 8192 |
 | `cyberdyne_cyberdyne_cubemaps` | 128 x 128 `dxt5` cube | optional (base: six whole tiles) | 98304 |
+| `guardian_guardian_cubemaps` pair 0 | 128 x 128 (2 mips) lead, 32 x 32 texture 1 (none) | required (the lead's levels 1, 2; texture 1 whole) | 8192 |
+| a campaign or Construct cube pair | 64 x 64 (1 mip) lead, 32 x 32 (none) | required (no optional data) | 98304 + 8192 |
 
-`numbers_plate` is the assault rifle's counter: ten images, image `k` the digit `k` ([materials.md](materials.md), "Map frames"). The interleaved cube maps are `<map>_<map>_cubemaps`, by name the level's reflection cube maps.
+`numbers_plate` is the assault rifle's counter: ten images, image `k` the digit `k` ([materials.md](materials.md), "Map frames"). The interleaved cube maps are `<map>_<map>_cubemaps`, by name the level's reflection cube maps. Pairs of two sizes are a 128 lead with a 64 or 32, or a 64 lead with a 32, either texture index the lead; every cube pair on the disc (683, 2 more refused for their mip tails) covers its allocations exactly by these rules ([notes/2026-12-06-pit-sandtrap-bitmaps-evidence.md](notes/2026-12-06-pit-sandtrap-bitmaps-evidence.md), "Cube pairs of two sizes").
 
 ## Empty resource rows
 

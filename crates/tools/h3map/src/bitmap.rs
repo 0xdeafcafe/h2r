@@ -484,10 +484,17 @@ impl Bitmap {
     }
 
     /// Where interleaved image `index`'s pixels are (docs/tools/h3/bitmaps.md,
-    /// "Interleaved textures"). Two images share one resource: texture 0 at
-    /// the start of each allocation, texture 1 at [`interleave_shift`] past
-    /// it. The segment's optional data, not the image's `high_res_pixels_size`,
-    /// says whether the pair has high resolution pixels.
+    /// "Interleaved textures"). Two images share one resource. The lead (the
+    /// larger texture; texture 0 when they are the same size) is at the start
+    /// of each allocation. The segment's optional data, not the image's
+    /// `high_res_pixels_size`, says whether the pair has high resolution
+    /// pixels, and they are the base levels of the textures the lead's size.
+    /// The other texture is at [`interleave_shift`] past the lead's levels in
+    /// the same allocation when the two are the same size; a smaller one is
+    /// wholly in the required data, at [`interleave_shift`] past the start of
+    /// the lead's level 1, against the lead's levels 1 on (cube pairs only,
+    /// as Guardian's and Construct's reflection cube maps; a 2D pair of two
+    /// sizes is refused).
     fn locate_interleaved(&self, index: usize, segment: &crate::resource::Segment) -> Result<Location> {
         let img = &self.images[index];
         if !matches!(img.kind, Kind::D2 | Kind::Cube) {
@@ -496,29 +503,56 @@ impl Bitmap {
         if !img.is_tiled() {
             return Err(Error::Unsupported("untiled interleaved texture".into()));
         }
-        let high = segment.optional().map(|(page, offset)| Span { page, offset });
-        let low = segment.required().map(|(page, offset)| Span { page, offset });
-        let (low_shift, high_shift) = match img.interleaved.1 {
-            0 => (0, 0),
-            1 => {
-                let first = self
-                    .images
-                    .iter()
-                    .find(|o| o.is_interleaved() && o.interleaved == (img.interleaved.0, 0))
-                    .ok_or_else(|| invalid(format!("interleaved image {index} has no texture 0")))?;
-                if first.format.shape() != img.format.shape() || !first.is_tiled() || first.kind != img.kind {
-                    return Err(Error::Unsupported("interleaved textures of two layouts".into()));
-                }
-                let lows = |i: &Image| allocation_plans(i, i.mip_count, u32::from(high.is_some()));
-                let bases = |i: &Image| allocation_plans(i, 0, 0);
-                let low_shift = interleave_shift(img.format.shape(), &lows(first)?, &lows(img)?)?;
-                let high_shift = if high.is_some() { interleave_shift(img.format.shape(), &bases(first)?, &bases(img)?)? } else { 0 };
-                (low_shift, high_shift)
-            }
-            n => return Err(invalid(format!("interleaved texture index {n}"))),
+        let (pair, slot) = img.interleaved;
+        if !matches!(slot, 0 | 1) {
+            return Err(invalid(format!("interleaved texture index {slot}")));
+        }
+        let other = self.images.iter().find(|o| o.is_interleaved() && o.interleaved == (pair, 1 - slot));
+        let other = match other {
+            Some(o) => o,
+            None if slot == 0 => img,
+            None => return Err(invalid(format!("interleaved image {index} has no texture 0"))),
         };
-        let shift = |s: Option<Span>, by: usize| s.map(|s| Span { page: s.page, offset: s.offset + by });
-        let (low, high) = (shift(low, low_shift), shift(high, high_shift));
+        if other.format.shape() != img.format.shape() || !other.is_tiled() || other.kind != img.kind {
+            return Err(Error::Unsupported("interleaved textures of two layouts".into()));
+        }
+        let (first, second) = if slot == 0 { (img, other) } else { (other, img) };
+        let same = (first.width, first.height) == (second.width, second.height);
+        if !same && img.kind != Kind::Cube {
+            return Err(Error::Unsupported("interleaved 2D textures of two sizes".into()));
+        }
+        let lead = if second.width > first.width { second } else { first };
+        let leads = std::ptr::eq(img, lead);
+        let shape = img.format.shape();
+        let optional = segment.optional().map(|(page, offset)| Span { page, offset });
+        let required = segment.required().map(|(page, offset)| Span { page, offset });
+        let at = |s: Option<Span>, by: usize| s.map(|s| Span { page: s.page, offset: s.offset + by });
+        let (low, high) = if leads {
+            (required, optional)
+        } else if same {
+            let lows = |i: &Image| allocation_plans(i, i.mip_count, u32::from(optional.is_some()));
+            let bases = |i: &Image| allocation_plans(i, 0, 0);
+            let low_shift = interleave_shift(shape, &lows(lead)?, &lows(img)?)?;
+            let high_shift = if optional.is_some() { interleave_shift(shape, &bases(lead)?, &bases(img)?)? } else { 0 };
+            (at(required, low_shift), at(optional, high_shift))
+        } else {
+            // A smaller texture: its whole chain beside the lead's levels 1
+            // on, which start the required data when the lead's base is in
+            // the optional data, else follow the base's six faces.
+            if lead.mip_count == 0 {
+                return Err(Error::Unsupported("interleaved texture smaller than a lead with no mips".into()));
+            }
+            let start = if optional.is_some() {
+                0
+            } else {
+                allocation_plans(lead, lead.mip_count, 0)?.iter().find(|p| p.level == 1).map_or(0, |p| p.offset)
+            };
+            let shift = interleave_shift(shape, &allocation_plans(lead, lead.mip_count, 1)?, &allocation_plans(img, img.mip_count, 0)?)?;
+            if required.is_none() {
+                return Err(invalid("interleaved texture smaller than its lead, and no required data"));
+            }
+            (at(required, start + shift), None)
+        };
         if low.is_none() && high.is_none() {
             return Err(invalid("segment has no pixel data"));
         }
@@ -529,8 +563,8 @@ impl Bitmap {
 /// The surfaces one image's allocation holds, laid out as if the image were
 /// alone, levels `first..=mip_count`: a 2D image's chain
 /// ([`xenos::plan_levels`]); a cube map's level by level, each level's six
-/// faces one after another, each face its own surface (Cyberdyne's and
-/// Sandtrap's interleaved cube maps; docs/tools/h3/bitmaps.md, "Interleaved
+/// faces one after another, each face its own surface (every interleaved
+/// cube map of the disc; docs/tools/h3/bitmaps.md, "Interleaved
 /// textures"). A cube map whose levels reach the mip tail is
 /// [`Error::Unsupported`]: none of the interleaved cube maps seen does.
 pub fn allocation_plans(img: &Image, mip_count: u32, first: u32) -> Result<Vec<xenos::LevelPlan>> {
@@ -565,8 +599,8 @@ pub fn allocation_plans(img: &Image, mip_count: u32, first: u32) -> Result<Vec<x
 /// allocation: the smallest whole number (at least 1) of half tiles
 /// (`32 * 32 * bytes per block / 2`) at which none of its blocks, in the
 /// levels `second`, falls on a block of texture 0's levels `first`. Checked
-/// against every interleaved texture of Guardian and Valhalla and the
-/// interleaved cube maps of Cyberdyne and Sandtrap
+/// against every interleaved texture of Guardian and Valhalla and every
+/// interleaved cube map of the disc's maps, pairs of two sizes included
 /// (docs/tools/h3/bitmaps.md, "Interleaved textures").
 pub fn interleave_shift(shape: Shape, first: &[xenos::LevelPlan], second: &[xenos::LevelPlan]) -> Result<usize> {
     let log2 = shape.bytes.trailing_zeros();

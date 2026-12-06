@@ -495,6 +495,82 @@ fn an_interleaved_cube_pair_reads_each_texture_s_faces() {
     }
 }
 
+/// Tiles `img`'s cube levels `first..` into `alloc`, `shift` bytes on, as
+/// [`allocation_plans`] lays them; returns the base level's six faces'
+/// blocks in the usual order (empty when `first` is past it).
+fn tile_cube(alloc: &mut [u8], img: &Image, first: u32, shift: usize, seed: usize) -> Vec<Vec<u8>> {
+    let shape = img.format.shape();
+    let mut faces = Vec::new();
+    for (k, p) in allocation_plans(img, img.mip_count, first).unwrap().iter().enumerate() {
+        let (bw, bh) = (p.blocks_wide(shape), p.blocks_high(shape));
+        let rows = blocks(bw as usize * bh as usize * shape.bytes, seed + k);
+        let mut stored = rows.clone();
+        native_order(img.format, &mut stored);
+        xenos::tile(alloc, p.offset + shift, p.at, bw, p.pitch, shape.bytes, &stored);
+        if p.level == 0 {
+            faces.push(rows);
+        }
+    }
+    faces
+}
+
+#[test]
+fn a_smaller_interleaved_cube_sits_beside_the_lead_s_level_1() {
+    // Guardian's `guardian_guardian_cubemaps` pair 0: a 128 x 128 lead (2
+    // mips, its base the optional data) and a 32 x 32 texture 1 (no mips),
+    // wholly in the required data half a tile into the lead's level 1. The
+    // Construct's: a 64 x 64 lead (1 mip) as texture 1, a 32 x 32 texture 0,
+    // no optional data: half a tile into the lead's level 1, after its base's
+    // six faces. The same texture 1 is not where the half-tile rule over the
+    // lead's whole chain would put it (0x2000, beside the 64 x 64 base).
+    for (lead_size, lead_mips, small_first, optional, want) in [(128, 2, false, true, 0x2000usize), (64, 1, true, false, 0x1a000)] {
+        let lead = interleaved_cube(lead_size, lead_mips, i8::from(small_first));
+        let small = interleaved_cube(32, 0, i8::from(!small_first));
+        let mut req = vec![0xcd; 12 * 0x4000];
+        let mut opt = vec![0xcd; 6 * 0x4000];
+        let lead_faces = if optional {
+            tile_cube(&mut req, &lead, 1, 0, 0);
+            tile_cube(&mut opt, &lead, 0, 0, 20)
+        } else {
+            tile_cube(&mut req, &lead, 0, 0, 20)
+        };
+        let small_faces = tile_cube(&mut req, &small, 0, want, 40);
+        let (lead_i, small_i) = if small_first { (1, 0) } else { (0, 1) };
+        let images = if small_first { vec![small.clone(), lead.clone()] } else { vec![lead.clone(), small.clone()] };
+        let tag = TagId::new(7, 0xe100);
+        let bm = Bitmap { usage: 0, flags: 0, sequences: Vec::new(), images, hardware: vec![0xe1630000, 0xe1630000], interleaved: vec![0xe1630000] };
+        let entry = ResourceEntry { parent: tag, type_index: 0, flags: 2, words: [0; 3], bits: 0, segment: 0, root: 0, fixups: (0, 0), definition_fixups: (0, 0) };
+        let zone = Zone { types: Vec::new(), resources: vec![entry], definitions: None };
+        let mut raw = [0xffu8; 16];
+        raw[0..2].copy_from_slice(&3i16.to_be_bytes());
+        raw[4..8].copy_from_slice(&0i32.to_be_bytes());
+        if optional {
+            raw[2..4].copy_from_slice(&4i16.to_be_bytes());
+            raw[8..12].copy_from_slice(&0i32.to_be_bytes());
+        }
+        let play = Play { externals: Vec::new(), pages: Vec::<Page>::new(), segments: vec![Segment::parse(raw)], sizes: Vec::new() };
+        let what = format!("{lead_size} x {lead_size} lead");
+        let at_lead = bm.locate(&zone, &play, tag, lead_i).unwrap();
+        assert_eq!(at_lead, Location { low: Some(Span { page: 3, offset: 0 }), high: optional.then_some(Span { page: 4, offset: 0 }) }, "{what}");
+        let at_small = bm.locate(&zone, &play, tag, small_i).unwrap();
+        assert_eq!(at_small, Location { low: Some(Span { page: 3, offset: want }), high: None }, "{what}");
+        let lead_levels = lead.levels(Some(&req[..]), optional.then_some(&opt[..])).unwrap();
+        let small_levels = small.levels(Some(&req[want..]), None).unwrap();
+        for (levels, faces, size, who) in [(lead_levels, lead_faces, lead_size, "lead"), (small_levels, small_faces, 32, "smaller")] {
+            assert_eq!(levels.len(), 6, "{what}: {who}");
+            for (face, l) in levels.iter().enumerate() {
+                assert_eq!((l.level, l.face, l.width, l.height), (0, face as u32, size, size), "{what}: {who}");
+                assert_eq!(l.data, faces[face], "{what}: {who} face {face}");
+            }
+        }
+    }
+    // Two 2D textures of two sizes: none seen on the maps read, refused by name.
+    let (mut bm, zone, play, tag) = located();
+    bm.images[2].width = 64;
+    bm.images[2].height = 64;
+    assert!(matches!(bm.locate(&zone, &play, tag, 2), Err(Error::Unsupported(w)) if w.contains("two sizes")));
+}
+
 #[test]
 fn locate_refuses_what_does_not_add_up() {
     let (mut bm, zone, play, tag) = located();
@@ -697,12 +773,27 @@ fn disc_cyberdyne_and_shrine_empty_rows_are_the_unloaded_bitmaps() {
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_interleaved_cube_maps_read_their_faces() {
-    for (stem, path, size) in [("cyberdyne", r"levels\multi\cyberdyne\cyberdyne_cyberdyne_cubemaps", 128), ("shrine", r"levels\multi\shrine\shrine_shrine_cubemaps", 32)] {
+    // Guardian's pair 0 is two sizes: a 128 x 128 lead (its base the
+    // optional data) and a 32 x 32 texture 1 half a tile into the required
+    // data; its other pairs are 32 x 32 both.
+    for (stem, path) in [
+        ("cyberdyne", r"levels\multi\cyberdyne\cyberdyne_cyberdyne_cubemaps"),
+        ("shrine", r"levels\multi\shrine\shrine_shrine_cubemaps"),
+        ("guardian", r"levels\multi\guardian\guardian_guardian_cubemaps"),
+    ] {
         let Some(mut set) = disc_set(stem) else { return };
         let (play, zone) = (set.main.play().unwrap(), set.main.zone().unwrap());
         let id = set.main.find_tag(path, crate::FourCc::new("bitm").unwrap()).unwrap();
         let bm = Bitmap::read(&set.main.read_typed(id).unwrap()).unwrap();
         assert!(bm.images.len() > 2, "{stem}: {} images", bm.images.len());
+        if stem == "guardian" {
+            let sizes: Vec<(u32, u32, (i8, i8))> = bm.images[..2].iter().map(|i| (i.width, i.mip_count, i.interleaved)).collect();
+            assert_eq!(sizes, [(128, 2, (0, 0)), (32, 0, (0, 1))]);
+            let (lead, small) = (bm.locate(&zone, &play, id, 0).unwrap(), bm.locate(&zone, &play, id, 1).unwrap());
+            let req = lead.low.unwrap();
+            assert!(lead.high.is_some(), "the lead's base is the optional data");
+            assert_eq!(small, Location { low: Some(Span { page: req.page, offset: req.offset + 0x2000 }), high: None });
+        }
         let mut pages = Pages::default();
         let mut seen: Vec<Vec<u8>> = Vec::new();
         for (i, img) in bm.images.iter().enumerate() {
@@ -710,7 +801,7 @@ fn disc_interleaved_cube_maps_read_their_faces() {
             let levels = read_levels(&mut set, &play, &zone, &mut pages, &bm, id, i).unwrap();
             assert_eq!(levels.len(), 6, "{stem} image {i}");
             for l in &levels {
-                assert_eq!((l.level, l.width, l.height), (0, size, size));
+                assert_eq!((l.level, l.width, l.height), (0, img.width, img.height));
                 assert!(l.data.chunks_exact(16).all(|b| b != [0xcd; 16]), "{stem} image {i} face {} reads padding", l.face);
             }
             let all: Vec<u8> = levels.iter().flat_map(|l| l.data.iter().copied()).collect();
