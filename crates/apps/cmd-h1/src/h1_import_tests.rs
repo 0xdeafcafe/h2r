@@ -169,6 +169,7 @@ mod store_import {
             only: &[],
             need_halo2: halo2,
             dry_run: false,
+            verify_memo: false,
         };
         let sum = import(&req, &mut |s| println!("{s}")).unwrap();
         assert!(!sum.sources.is_empty());
@@ -210,8 +211,13 @@ mod store_import {
             only: &[],
             need_halo2: halo2,
             dry_run: false,
+            // Every tag the memo would put is converted too and compared
+            // ("Conversion memo"): a map sharing a shader or an object
+            // with an earlier one puts the same keys, inputs and bytes.
+            verify_memo: true,
         };
         let sum = import(&req, &mut |s| println!("{s}")).unwrap();
+        assert_eq!(sum.memo_mismatches, Vec::<String>::new());
         every_level_is_entered_or_named(&data, &sum);
         let disc = sum
             .sources
