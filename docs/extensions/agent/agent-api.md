@@ -125,6 +125,7 @@ connection to hold `session.claim`.
 | `player.goto_status` | read | [`player.goto`](agent-api-sim.md#playergoto-drive-the-player-somewhere) |
 | `player.bot` | act | [`player.bot`](agent-api-sim.md#playerbot-a-clanker-plays-the-players-seat) |
 | `player.mark`, `player.recall` | act | [Saved places](agent-api-sim.md#saved-places-playermark-and-playerrecall) |
+| `player.appearance` | act | [The appearance](agent-api-sim.md#the-appearance-playerappearance) |
 | `profile.view` | act | [The player overhead, for profiling](agent-api-sim.md#profileview-the-player-overhead-for-profiling) |
 | `sim.ai.squads`, `sim.ai.place` | read, act | [AI squads](agent-api-sim.md#ai-squads-simaisquads-and-simaiplace) |
 | `sim.bsp.switch` | act | [`sim.bsp.switch`](agent-api-sim.md#the-games-own-functions-teleport-give-spawn) |

@@ -375,6 +375,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [hud-kit-how-it-works.md](tools/hud-kit/hud-kit-how-it-works.md): The mechanism: how the kit builds and draws the HUD.
 - [hud-kit-preview-superbounce.md](tools/hud-kit/hud-kit-preview-superbounce.md): The preview and the checks, and the superbounce HUD built on the kit.
 - [hud-kit-readout-interfaces.md](tools/hud-kit/hud-kit-readout-interfaces.md): The superbounce readout, the scripted objective HUD, interfaces, rules, evidence and the build plan.
+- [player-appearance.md](extensions/game/player-appearance.md): the local player's model, colours and emblem as settings, put on the player through the game's profile path
 - [skulls.md](extensions/game/skulls.md): campaign skulls per profile, the skulls menu, and our own skulls
 - [skulls-model.md](extensions/game/skulls-model.md): skulls: the model picture and gold and silver skulls
 - [skulls-modes.md](extensions/game/skulls-modes.md): Where each effect lives, and how skulls work in multiplayer and Firefight.

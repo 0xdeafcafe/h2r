@@ -17,7 +17,7 @@ use crate::model::{Answer, Call, Row, Section, Setter, text};
 
 /// (id, title, key prefixes), in the order shown. A key goes to the first
 /// group with a prefix of it.
-const GROUPS: [(&str, &str, &[&str]); 8] = [
+const GROUPS: [(&str, &str, &[&str]); 9] = [
     ("video", "Video", &["graphics."]),
     (
         "controls",
@@ -38,6 +38,7 @@ const GROUPS: [(&str, &str, &[&str]); 8] = [
         "Game modes",
         &["campaign.", "multiplayer.", "variants.", "live."],
     ),
+    ("appearance", "Appearance", &["appearance."]),
 ];
 
 /// The group a key belongs to, as an index into [`GROUPS`]; `GROUPS.len()`
@@ -69,13 +70,14 @@ pub fn pages() -> Vec<Section> {
         page::<5>(),
         page::<6>(),
         page::<7>(),
+        page::<8>(),
     ];
     out.push(Section {
         id: "settings/other".into(),
         title: "Other".into(),
         about: "settings no group owns".into(),
         calls: vec![Call::bare(SETTINGS_LIST)],
-        rows: settings_in::<8>,
+        rows: settings_in::<9>,
     });
     out
 }
@@ -206,7 +208,7 @@ mod tests {
         let labels: Vec<_> = rows.iter().map(|r| r.label.as_str()).collect();
         assert_eq!(
             labels,
-            ["Video", "Controls", "Co-op", "Skulls", "Superbounce", "Sandbox", "Other"]
+            ["Video", "Controls", "Co-op", "Skulls", "Superbounce", "Sandbox", "Appearance", "Other"]
         );
         assert_eq!(row(&rows, "Video").edit, Edit::Open("settings/video".into()));
         assert_eq!(row(&rows, "Video").about, "2 settings");
@@ -253,7 +255,8 @@ mod tests {
         assert_eq!(group_of("halo1.anything"), 6);
         assert_eq!(group_of("game.sandbox"), 6);
         assert_eq!(group_of("campaign.other"), 7);
-        assert_eq!(group_of("zzz.q"), 8);
+        assert_eq!(group_of("appearance.primary"), 8);
+        assert_eq!(group_of("zzz.q"), 9);
     }
 
     #[test]

@@ -336,6 +336,51 @@ h2 agent player.mark '{"slot":"ledge"}'
 h2 agent player.recall '{"slot":"ledge"}'
 ```
 
+### The appearance: `player.appearance`
+
+`player.appearance {}` reads the local player's appearance; given fields,
+it sets them first. Each field is a setting (`appearance.<field>`, saved in
+`settings.toml`), so `settings.set` sets the same thing. Code:
+`crates/extensions/game-core/src/appearance/method.rs`; how a setting
+reaches the player: [player-appearance.md](../game/player-appearance.md).
+
+| Param | Values |
+|---|---|
+| `model` | `spartan`, `elite` (or 0, 1) |
+| `primary`, `secondary`, `emblem_primary`, `emblem_secondary` | a colour name (`white` ... `tan`) or 0 to 17 |
+| `emblem_foreground` | a foreground name (`seventh_column` ... `number_9`) or 0 to 63 |
+| `emblem_background` | a background name (`solid` ... `left_and_right`) or 0 to 31 |
+
+Names are retail's labels in snake case; `settings.list {"prefix":
+"appearance."}` lists every choice with its label.
+
+The answer:
+
+| Key | What |
+|---|---|
+| `fields` | per field, in the Appearance screen's order: `{field, key, label, value, name, text, set, applies}`; `set` is whether the player chose it (else it follows the profile), `applies` is `now` or `next_spawn` (the model) |
+| `setting` | the settings as `{field: name}` |
+| `profile` | `{port, name, look}`: the slot of local user 0 (`name` null with no profile), or null |
+| `live` | `{player, look}`: the active configuration of local user 0's player, or null outside a game |
+| `pending` | the slot does not hold the settings yet (the next tick writes them) |
+| `colours` | the 18 colours `{index, name, label, rgb}`, `rgb` read from the loaded map's globals (null when none is loaded) |
+| `feature` | the `appearance` feature is on; off, `note` says the settings are kept but not put on the player |
+| `changed` | with fields given: the fields whose saved value changed |
+
+The answer is made before the tick that applies a set, so it reads
+`pending: true`; read again after a tick to see `profile` and `live`
+follow. Colours and the emblem change on the living player at once; the
+model at the next spawn.
+
+Refusals: an unknown field or value is `INVALID_PARAMS` and sets nothing;
+a key locked for the run by a flag or the environment is `UNAVAILABLE`.
+
+```sh
+h2 agent player.appearance
+h2 agent player.appearance '{"primary":"red","emblem_foreground":"number_9"}'
+h2 agent player.appearance '{"model":"elite"}'
+```
+
 ### `profile.view`: the player overhead, for profiling
 
 `profile.view {over?, pos?, height?, yaw?, pitch?, radius?, player?}` puts

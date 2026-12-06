@@ -6,6 +6,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("actor_net::client::guest", crate::actor_net::client::guest::GUEST_CALLS),
     ("actor_net::creature", crate::actor_net::creature::GUEST_CALLS),
     ("actor_net::creature::definition", crate::actor_net::creature::definition::GUEST_CALLS),
+    ("appearance", crate::appearance::GUEST_CALLS),
     ("bot_glue::retail_input::animation", crate::bot_glue::retail_input::animation::GUEST_CALLS),
     ("campaign_menu", crate::campaign_menu::GUEST_CALLS),
     ("campaign_menu::options", crate::campaign_menu::options::GUEST_CALLS),
