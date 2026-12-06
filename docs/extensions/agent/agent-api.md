@@ -709,7 +709,13 @@ took at its load ([gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-l
 "Install"): the bundle of the BSP's state hash, a stale bundle of its
 structure, or the retail lightmap. `game::lightmap_state` answers it. The
 game never bakes: a BSP that is not `bundle` carries `bake_command`, the
-command that bakes it with the game closed.
+command that bakes it with the game closed. `installed` says whether the
+world bound the bundle it took (`ProgramSet::install_bundle`): a refused
+bundle draws nowhere, under any Lightmaps or Lighting value. `drawn`
+counts the last frame walk's world draws of lightmapped parts by the
+light their lightmap stage drew, so a check of the Lightmaps and Lighting
+rows reads what the frame drew, not what the loader took
+([agent-api-render-checks.md](agent-api-render-checks.md#lightmap-source-of-the-world-draws)).
 
 ```json
 {"bsps": [{"map": "ascension", "bsp": 0, "source": "stale",
@@ -718,7 +724,9 @@ command that bakes it with the game closed.
            "tier": "final", "path": "…/lightmaps/ascension-bsp0/<hash>.h2lm", "bytes": 52428800,
            "recipe": {"density": 2, "sun_radius_deg": 0.27, "sky_gain": 1.0, "fill": 1.0,
                       "calibrate": "retail", "tier": "final"},
-           "bake_command": "h2 lighting lightmaps ascension --bsp 0"}]}
+           "bake_command": "h2 lighting lightmaps ascension --bsp 0",
+           "installed": true, "refused": null}],
+ "drawn": {"retail": 0, "bundle": 2950, "bundle_live": 0, "sun_split": 0, "relight": 0}}
 ```
 
 | Field | Is |
@@ -727,6 +735,8 @@ command that bakes it with the game closed.
 | `hash`, `hash_error` | the BSP's state hash, or why it could not be taken (then a bundle draws as `stale`) |
 | `bundle_hash`, `tier`, `path`, `bytes` | the drawn bundle; null and 0 under `retail` |
 | `bake_command` | for `stale` and `retail`: the command that bakes the BSP with the game closed; null under `bundle` |
+| `installed`, `refused` | whether the world bound the taken bundle, and why not; null with no bundle taken or before the BSP's upload says |
+| `drawn` | the last frame walk's world draws of lightmapped parts by source: `retail` (the page), `bundle` (sun shaded by the baked `V`), `bundle_live` (sun cast by the cascades, Dynamic), `sun_split`, `relight` |
 
 ## Rules and limits
 

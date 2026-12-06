@@ -955,3 +955,34 @@ h2 agent render.parity '{"arm": true}'
   ```sh
   diff <(jq -c '.rows[]' off-hashes.json) <(jq -c '.rows[]' on-hashes.json) | head
   ```
+
+### Lightmap source of the world draws
+
+`lighting.state` ([agent-api.md](agent-api.md#lighting-where-each-bsps-lightmaps-come-from))
+says what each BSP's world draws its lightmaps from, so a check of the
+Lightmaps and Lighting rows reads what the frame drew, not only what the
+loader took.
+
+| Field | Read it as |
+|---|---|
+| `bsps[].source` | what the loader took: `bundle`, `stale` or `retail` |
+| `bsps[].installed`, `refused` | whether the world bound that bundle (`ProgramSet::install_bundle`) and why not. A refused bundle draws nowhere, so the rows change no world pixel |
+| `drawn` | the last frame walk's world draws of lightmapped parts by the light their lightmap stage drew (`ProgramSet::lit_batch_pick`, counted in `GpuWorld::selection_packets` and `record_spans`, closed at the next walk's start: `bundle_world::DRAWN`) |
+
+| Rows | `drawn` holds |
+|---|---|
+| Lightmaps Retail, any Lighting but Dynamic | `retail` |
+| Lightmaps Retail, Lighting Dynamic | `sun_split` where the BSP has a sun bake, else `retail` |
+| Lightmaps Rebaked, Lighting Retail or Vibey | `bundle` where `installed`, else `retail` |
+| Lightmaps Rebaked, Lighting Dynamic | `bundle_live` where `installed`, else as Lightmaps Retail; a mirror's or probe face's world counts as `bundle` (a reflection keeps the baked shade) |
+
+```sh
+h2 agent lighting.state | jq '{bsps: [.bsps[] | {bsp, source, installed, refused}], drawn}'
+h2 agent settings.set '{"key":"graphics.lightmaps","value":1}'
+h2 agent lighting.state | jq .drawn   # a frame later: bundle > 0 and retail 0 on a bound BSP
+```
+
+A private capture (`render.capture` with `lighting`) is a walk of its
+own, so `drawn` read after one may be the capture's or the display's
+next walk. Set the rows with `settings.set` and read `drawn` from the
+display's frames.

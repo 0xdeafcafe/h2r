@@ -123,7 +123,8 @@ Both panels sit on the same bottom margin; the live panel grows upwards.
   every 100 ms from the readout thread, so a change shows at once. Under
   Lightmaps Rebaked the value gains `(stale)`, `(no bundle)` or
   `(N/M bundled)` when the loaded BSPs do not all draw a bundle of their
-  state (`lighting.state`); a line wider than the image wraps between
+  state, and `(bundle refused)` when a BSP's world did not bind the
+  bundle it took (`lighting.state`, `installed`); a line wider than the image wraps between
   items (`watermark::wrap`). F3 hides it with the rest.
 - The readout is the game's, not the window's:
   `game::debug_readout` asks the agent API in-process every 100 ms while

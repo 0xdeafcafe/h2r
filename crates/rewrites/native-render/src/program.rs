@@ -2842,7 +2842,7 @@ pub(crate) enum BatchTextures {
 }
 
 impl BatchTextures {
-    fn resident(&self) -> Option<&wgpu::BindGroup> {
+    pub(crate) fn resident(&self) -> Option<&wgpu::BindGroup> {
         match self { Self::Resident(group) => Some(group), Self::Accumulation { .. } => None }
     }
 }
@@ -4228,35 +4228,40 @@ impl ProgramSet {
             .is_some_and(|b| b.changed)
     }
 
-    pub(crate) fn lit_batch_textures(&self, index: usize, lighting: crate::lighting::Lighting) -> Option<&wgpu::BindGroup> {
-        self.lit_batch_binding(index, lighting)?.resident()
+    pub(crate) fn lit_batch_binding(&self, index: usize, lighting: crate::lighting::Lighting) -> Option<&BatchTextures> {
+        self.lit_batch_pick(index, lighting).map(|(b, _)| b)
     }
 
-    pub(crate) fn lit_batch_binding(&self, index: usize, lighting: crate::lighting::Lighting) -> Option<&BatchTextures> {
+    /// [`Self::lit_batch_binding`] with the light its lightmap stage draws
+    /// (the retail page for a batch that samples none too: the caller
+    /// knows whether it samples one).
+    pub(crate) fn lit_batch_pick(
+        &self, index: usize, lighting: crate::lighting::Lighting,
+    ) -> Option<(&BatchTextures, crate::bundle_world::LightmapSource)> {
+        use crate::bundle_world::LightmapSource;
         // The Lightmaps row's Rebaked: our bundle under every Lighting value
         // but the relight review's, its sun cast live under Dynamic.
+        let live = lighting == crate::lighting::Lighting::Dynamic;
         if crate::options::lightmaps_rebaked()
             && !lighting.is_relight()
             && let Some(bundle) = &self.bundle
-            && let Some(batch) = bundle.batches[usize::from(lighting == crate::lighting::Lighting::Dynamic)]
+            && let Some(batch) = bundle.batches[usize::from(live)]
                 .get(index)
                 .and_then(Option::as_ref)
         {
-            return Some(batch);
+            return Some((batch, if live { LightmapSource::BundleLive } else { LightmapSource::Bundle }));
         }
-        if lighting == crate::lighting::Lighting::Dynamic
-            && let Some(batch) = self.sun.as_ref().and_then(|s| s.batches.get(index)).and_then(Option::as_ref)
-        {
-            return Some(batch);
+        if live && let Some(batch) = self.sun.as_ref().and_then(|s| s.batches.get(index)).and_then(Option::as_ref) {
+            return Some((batch, LightmapSource::SunSplit));
         }
         if let Some(batch) = self.relit.as_ref().and_then(|v| v.get(index)).and_then(Option::as_ref) {
             match lighting {
-                crate::lighting::Lighting::RelightOn => return Some(&batch.on),
-                crate::lighting::Lighting::RelightOff => return Some(&batch.off),
+                crate::lighting::Lighting::RelightOn => return Some((&batch.on, LightmapSource::Relight)),
+                crate::lighting::Lighting::RelightOff => return Some((&batch.off, LightmapSource::Relight)),
                 _ => {}
             }
         }
-        self.batch_groups.get(index)?.as_ref()
+        Some((self.batch_groups.get(index)?.as_ref()?, LightmapSource::Retail))
     }
 
     /// The group of an [`BatchTextures::Accumulation`] batch of `material`
