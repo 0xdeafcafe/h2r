@@ -151,7 +151,9 @@ fn campaign_level_scripts_and_ai_resolve() {
 /// the read `h2 play` and Studio make (`workspace::sandbox_source`). The
 /// squads' starting locations (`0x64`), zones' firing positions (`0x20`)
 /// and areas (`0x88`) once disagreed with the definition, and b30 and a30
-/// would not load (docs/formats/tags/tag-schema.md, step 13).
+/// would not load (docs/formats/tags/tag-schema.md, step 13); so did a
+/// script atom naming a tag, whose data word the definition types
+/// `nodedata` (docs/formats/hs/haloscript.md, "Syntax node wire record").
 /// `$H1_LEVELS` (comma-separated, default `a30,b30`).
 #[test]
 #[ignore = "reads disc/halo1.iso and disc/halo2.iso"]
