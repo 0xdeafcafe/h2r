@@ -462,6 +462,7 @@ pub fn recipe(template: &Template, req: &Request) -> Result<Recipe> {
         allow_growth: true,
         set: Vec::new(),
         place,
+        stand: Vec::new(),
         expect: Vec::new(),
     };
     r.validate().map_err(|e| Error::Place(e.to_string()))?;
