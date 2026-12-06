@@ -147,18 +147,8 @@ pub fn readout(app: &App) -> String {
 }
 
 /// The footer over the bottom-left of the viewport's picture
-/// (`rect`: x, y, width, height): the readout as a plain dim line.
-pub(super) fn footer(ui: &Ui, app: &App, rect: Option<[f32; 4]>) {
-    let Some([x, y, _, h]) = rect else { return };
-    if !app.tool_options.readout {
-        return;
-    }
-    ui.get_window_draw_list()
-        .add_text([x + 8.0, y + h - 20.0], theme::DIM, readout(app));
-}
-
-/// [`footer`] as a plate (`theme::plate_text`) 8 pt in from the corner.
-#[allow(dead_code)]
+/// (`rect`: x, y, width, height): the readout as a plate
+/// (`theme::plate_text`) 8 pt in from the corner.
 pub(super) fn footer_plate(ui: &Ui, app: &App, rect: Option<[f32; 4]>, fonts: &theme::Fonts) {
     let Some([x, y, _, h]) = rect else { return };
     if !app.tool_options.readout {

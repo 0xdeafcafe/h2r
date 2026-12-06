@@ -518,12 +518,9 @@ fn tag_links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, actions
         let groups: Vec<_> = groups.iter().filter(|g| g["edge"].as_str().is_some_and(|edge| edges.contains(&edge))).collect();
         let maps: u64 = groups.iter().filter(|g| g["edge"] == "in maps").filter_map(|g| g["count"].as_u64()).sum();
         let total: u64 = groups.iter().filter_map(|g| g["count"].as_u64()).sum();
-        let count = if maps > 0 { format!("{maps} maps") } else { total.to_string() };
+        let count = if maps > 0 { maps } else { total } as usize;
         // References are the first thing beside the form; Where used opens on a click.
-        let node = ui.tree_node_config(format!("{heading}  {count}###{heading}"))
-            .default_open(heading == "References")
-            .push();
-        if let Some(_section) = node {
+        if theme::fold_count(ui, &format!("{heading}###tag-links-{heading}"), count, heading == "References") {
             for group in groups {
                 let edge = match group["edge"].as_str().unwrap_or_default() {
                     "in maps" => "Maps",
@@ -539,24 +536,26 @@ fn tag_links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, actions
                     let name = crate::app::frame::short_name(&target);
                     let row_id = format!("{edge}-{target}");
                     let _id = ui.push_id(row_id.as_str());
-                    // Inside the indent, short of the pane's edge.
-                    let width = (ui.content_region_avail()[0] - ui.clone_style().item_spacing()[0]).max(1.0);
-                    if ui.selectable_config(&name).size([width, 0.0]).build() {
+                    // The glyph, the name, then the group as a kind word: a
+                    // weapon's model, its collision and its physics often
+                    // share one name.
+                    let (glyph, word) = match &target {
+                        Address::Tag { key, .. } => (icon::for_group(key.group), Some(group_text(key.group))),
+                        _ => (icon::FILE, None),
+                    };
+                    let row = theme::TreeRow {
+                        depth: 0,
+                        open: None,
+                        selected: false,
+                        icon: Some((glyph, theme::DIM)),
+                        label: &name,
+                        note: word.as_deref(),
+                        trailing: None,
+                    };
+                    if theme::tree_row(ui, &format!("##{row_id}"), row) {
                         open = Some(target.clone());
                     }
                     ui.set_item_tooltip(target.to_string());
-                    // The group after the name: a weapon's model, its
-                    // collision and its physics often share one name.
-                    if let Address::Tag { key, .. } = &target {
-                        let [x, y] = ui.item_rect_min();
-                        let end = x + ui.calc_text_size(&name)[0] + 8.0;
-                        let y = y + (ui.item_rect_size()[1] - ui.text_line_height()) * 0.5;
-                        ui.get_window_draw_list().add_text(
-                            [end, y],
-                            theme::DIM,
-                            group_text(key.group),
-                        );
-                    }
                 }
             }
         }
@@ -683,17 +682,29 @@ fn tag_fields(
     // The filter row sits above the rows: Search fields, Changed only and
     // Show unnamed fields together.
     let mut settings = st.panel.settings.clone();
-    ui.set_next_item_width(fields::LABEL);
+    // The search takes the row; the two filters follow it on the same row
+    // when they fit, else on the next.
+    let spacing = ui.clone_style().item_spacing()[0];
+    let box_width = |label: &str| ui.calc_text_size(label)[0] + 24.0;
+    let filters = box_width("Changed only") + box_width("Show unnamed fields") + 2.0 * spacing;
+    let avail = ui.content_region_avail()[0];
+    let beside = avail - filters >= 160.0;
     super::interact::find_here(ui, super::interact::Panel::Fields);
-    ui.input_text("##field-search", &mut settings.search)
-        .hint(format!("{} Search fields", icon::SEARCH))
-        .build();
-    ui.same_line();
+    crate::theme::search(
+        ui,
+        "##field-search",
+        "Search fields",
+        &mut settings.search,
+        if beside { avail - filters } else { avail },
+    );
+    if beside {
+        ui.same_line();
+    }
     crate::theme::checkbox(ui, "Changed only", &mut settings.changed);
     if ui.is_item_hovered() {
         ui.set_item_tooltip("The fields that differ from the loaded file, lists included");
     }
-    ui.same_line();
+    super::controls::same_line_with_room(ui, box_width("Show unnamed fields"));
     crate::theme::checkbox(ui, "Show unnamed fields", &mut settings.unnamed);
     if ui.is_item_hovered() {
         ui.set_item_tooltip("Open every element's Unnamed fields group");

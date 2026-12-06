@@ -37,13 +37,21 @@ pub(super) fn section(ui: &Ui, app: &mut App) {
     ui.text(format!("Edits go to {}", view.package));
     if !view.receipt.is_empty() {
         ui.same_line();
-        ui.text_disabled(format!("\u{b7} {}", view.receipt));
+        ui.text_colored(theme::FAINT, format!("\u{b7} {}", view.receipt));
     }
     if let Some(e) = &view.error {
         ui.text_colored(theme::ERROR, e);
     }
-    // No empty line here: the Patches panel says it once, from its state
-    // (`app::panel_state`).
+    // The one empty line, drawn here: the Patches panel's own state (its
+    // sentence stays for the API) is not drawn beside it.
+    if view.rows.is_empty() {
+        theme::empty_state(
+            ui,
+            theme::icon::PACKAGE,
+            "No patches yet",
+            "An edit made with a package chosen is written here.",
+        );
+    }
     let mut ask: Option<Ask> = None;
     let mut open_picker: Option<String> = None;
     if !view.rows.is_empty()

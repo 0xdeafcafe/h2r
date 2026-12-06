@@ -1090,7 +1090,10 @@ impl PlayUi {
                     }
                 }
             }
-            if app.pairing.pending.is_empty() && move_refusal.is_none() {
+            if app.pairing.pending.is_empty()
+                && move_refusal.is_none()
+                && !matches!(app.panel_state(Panel::Patches), crate::app::panel_state::State::Empty(_))
+            {
                 states::panel(ui, app, Panel::Patches);
             }
         });

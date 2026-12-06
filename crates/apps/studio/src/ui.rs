@@ -1364,7 +1364,8 @@ impl Studio {
                 self.play.preview_header(ui, app);
                 if app.session.is_open() || app.loaded_halo1().is_some() {
                     if app.session.map_name().is_some() {
-                        controls::same_line_if_fits(ui, "Find placements…");
+                        // A rule after the run action, then the pickers.
+                        controls::strip_rule(ui);
                     }
                     if controls::picker(ui, "Find placements", "find-placements")
                         || app.session.is_open() && interact::find_requested(interact::Panel::Outliner)
@@ -1412,7 +1413,7 @@ impl Studio {
                         && ui.is_key_pressed(Key::Escape);
                     viewport.draw(ui, app, gpu, cancel, actions);
                     play.overlay(ui, app, viewport.shown().map(|(r, _)| r));
-                    tool_options::footer(ui, app, viewport.shown().map(|(r, _)| r));
+                    tool_options::footer_plate(ui, app, viewport.shown().map(|(r, _)| r), &self.fonts);
                     if viewport.hovered() || viewport.looking() {
                         self.hint = Some(viewport.tool_hint().unwrap_or_else(|| {
                             "RMB look and fly · Alt+LMB orbit · MMB pan · Wheel dolly".into()
