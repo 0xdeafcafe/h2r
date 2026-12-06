@@ -4,9 +4,11 @@
 
 use h1_contract::physics::phys::{MassPoint, Phys};
 
+use super::entry;
 use super::forces::{self, NO_WATER, ramp};
 use super::frame::Frame;
-use super::matrix::Matrix;
+use super::integrate::{self, turn};
+use super::matrix::{Matrix, apply3, basis, mul3, transpose3};
 use super::record::{Record, flag};
 use super::{GRAVITY, Pose};
 use crate::world::Plane;
@@ -125,4 +127,71 @@ fn a_missing_powered_point_is_a_named_error() {
     let mut records = vec![Record::default()];
     let e = forces::forces(&frame, &pose, &p, &[], Some(&[]), &mut records, &mut Plane::ground(0.0)).unwrap_err();
     assert_eq!(e, forces::Error::Powered { point: 0, powered: 3 });
+}
+
+#[test]
+fn the_world_inverse_inertia_of_an_upright_body_is_its_own() {
+    let i = [0.5, 0.0, 0.0, 0.0, 0.25, 0.0, 0.0, 0.0, 0.125];
+    let r = basis([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+    assert_eq!(r, [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+    assert_eq!(mul3(&transpose3(&r), &mul3(&i, &r)), i);
+    assert_eq!(apply3(&i, [2.0, 4.0, 8.0]), [1.0, 1.0, 1.0]);
+}
+
+#[test]
+fn a_turn_about_up_swings_forward() {
+    let quarter = std::f32::consts::FRAC_PI_2;
+    let (f, u) = turn([0.0, 0.0, quarter], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+    assert!(f[0].abs() < 1e-6 && (f[1] - 1.0).abs() < 1e-6, "forward turns to +y: {f:?}");
+    assert_eq!(u, [0.0, 0.0, 1.0]);
+    assert_eq!(turn([0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]), ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]), "no turn copies");
+}
+
+#[test]
+fn a_body_in_the_air_falls_by_its_force() {
+    let p = phys(vec![point([0.0; 3], 0.1)]);
+    let mut pose = at(5.0);
+    let records = vec![Record { position: [0.0, 0.0, 5.0], ..Record::default() }];
+    let m = integrate::integrate(&p, &mut pose, [0.0, 0.0, -2.0], [0.0; 3], &records, &Plane::ground(0.0)).unwrap();
+    assert_eq!(pose.velocity, [0.0, 0.0, -0.1]);
+    assert_eq!(pose.position, [0.0, 0.0, 4.9]);
+    assert_eq!(m, integrate::Motion { hits: 0, flags: 0 });
+}
+
+#[test]
+fn a_move_through_the_ground_stops_short_of_it() {
+    let p = phys(vec![point([0.0; 3], 0.1)]);
+    let mut pose = at(0.05);
+    pose.velocity = [0.0, 0.0, -0.1];
+    let records = vec![Record { position: [0.0, 0.0, 0.05], ..Record::default() }];
+    let m = integrate::integrate(&p, &mut pose, [0.0; 3], [0.0; 3], &records, &Plane::ground(0.0)).unwrap();
+    // The first pass hits at t = 0.5 and keeps 0.42 of the normal speed's
+    // loss; the second pass's shorter move clears the plane, and the mask
+    // is the last pass's.
+    assert_eq!(m.hits, 0);
+    assert!(pose.position[2] > 0.0 && pose.position[2] < 0.05, "short of the plane: {:?}", pose.position);
+    assert!(pose.velocity[2] > -0.1 && pose.velocity[2] < 0.0, "the normal part shrinks: {:?}", pose.velocity);
+}
+
+#[test]
+fn integrate_needs_the_inverse_inertia() {
+    let mut p = phys(vec![point([0.0; 3], 0.1)]);
+    p.inertial_matrices.truncate(1);
+    let mut pose = at(1.0);
+    let e = integrate::integrate(&p, &mut pose, [0.0; 3], [0.0; 3], &[Record::default()], &Plane::ground(0.0));
+    assert_eq!(e, Err(integrate::Error::Inertia { have: 1 }));
+}
+
+#[test]
+fn the_entry_refuses_a_positive_radius_and_clears_the_queue() {
+    let mut p = phys(vec![point([0.0; 3], 0.1)]);
+    let mut records = vec![Record::default()];
+    let mut queued = entry::Queued { force: [0.0, 0.0, 1.0], torque: [0.0; 3] };
+    let mut pose = at(5.0);
+    let world = &mut Plane::ground(0.0);
+    entry::entry(1, &mut pose, &mut queued, &p, &[], entry::Inputs::default(), &mut records, world).unwrap();
+    assert_eq!(queued, entry::Queued::default());
+    p.radius = 4.0;
+    let e = entry::entry(1, &mut pose, &mut queued, &p, &[], entry::Inputs::default(), &mut records, world);
+    assert_eq!(e, Err(entry::Error::PositiveRadius(4.0)));
 }

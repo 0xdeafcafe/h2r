@@ -9128,6 +9128,7 @@ dependencies = [
  "lifted",
  "map",
  "sim-collision",
+ "sim-core",
  "sim-tags",
  "sim-world",
  "xbe",
