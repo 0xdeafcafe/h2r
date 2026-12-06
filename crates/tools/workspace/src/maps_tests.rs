@@ -262,14 +262,14 @@ fn studio_fork_can_start_with_only_its_base() {
     let mut cooked = m.clone();
     cooked.key = TREE_KEY.into();
     cooked.item = 2;
-    write(&maps, &cooked).unwrap();
+    crate::write_map_package(&maps, &cooked).unwrap();
     let held = build_maps_held(&[p], &NoDisc, &NoFresh, &|dir, package, item, key| {
         held_in(&maps, dir, package, item, key)
     });
     assert_eq!(held.held.len(), 1);
     assert!(held.failed.is_empty());
     cooked.item = 0;
-    assert_eq!(write(&maps, &cooked), Ok(Wrote::Written));
+    assert_eq!(crate::write_map_package(&maps, &cooked), Ok(Wrote::Written));
     std::fs::remove_dir_all(maps).unwrap();
 }
 
