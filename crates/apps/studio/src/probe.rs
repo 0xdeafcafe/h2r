@@ -176,6 +176,20 @@ unsafe extern "C" fn item_info(
     });
 }
 
+/// Names the last item as `label` for the probe, as `ItemInfo` does for a
+/// stock widget: an invisible button (the theme's drawn controls) reports
+/// no label of its own. Idle while nothing records.
+pub fn label_last_item(label: &str) {
+    let Ok(label) = CString::new(label) else { return };
+    unsafe {
+        let ctx = sys::igGetCurrentContext();
+        if ctx.is_null() || !(*ctx).TestEngineHookItems {
+            return;
+        }
+        item_info(ctx, (*ctx).LastItemData.ID, label.as_ptr(), 0);
+    }
+}
+
 /// Starts recording the frame Dear ImGui is building (call after
 /// `NewFrame`, which switches the hooks off).
 pub fn begin() {

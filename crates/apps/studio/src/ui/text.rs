@@ -27,7 +27,7 @@ pub(super) struct TextUi {
 fn show_buttons(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
-        if ('\u{e000}'..='\u{f8ff}').contains(&c) {
+        if (0xE000..=0xF8FF).contains(&(c as u32)) {
             out.push_str(&format!("‹{:X}›", c as u32));
         } else {
             out.push(c);

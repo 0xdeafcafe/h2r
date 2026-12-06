@@ -216,7 +216,7 @@ impl ConsoleUi {
             self.close_chat();
         }
         if ui.is_item_hovered() {
-            ui.tooltip_text("Close the chat view. The Rush session keeps running.");
+            ui.tooltip_text("Close the chat view; the Rush session keeps running");
         }
     }
 }

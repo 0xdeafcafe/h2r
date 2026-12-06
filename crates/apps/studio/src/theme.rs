@@ -1088,6 +1088,8 @@ fn press_box(ui: &Ui, label: &str, size: [f32; 2]) -> (bool, bool, bool) {
         [size[0].max(1.0), size[1].max(1.0)],
         dear_imgui_rs::ButtonFlags::ENABLE_NAV,
     );
+    #[cfg(feature = "native")]
+    crate::probe::label_last_item(label);
     (clicked, ui.is_item_hovered(), ui.is_item_active())
 }
 
