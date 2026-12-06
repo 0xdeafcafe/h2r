@@ -35,11 +35,30 @@ Constants: `0x820221fc` is 1.0, `0x82022dc0` is 0.5, `0x8202251c` is 0.0.
 
 | Item | State |
 |---|---|
-| host side | the live bridge passes no `LockFacts`; until it does, the step names the lock-on gap and Halo 2's loop runs a lock-on weapon |
-| the lock's refresh | body `+0x26c` and the unit's aim target (`+0x218..+0x220`) are written elsewhere; not located |
 | `+0x161` and `+0x16c` | `Cmd::TrackIndicator` is issued whenever the trigger changes state; the host runs it only when the owner is set (name S for `+0x161`) |
 | indicator off | the overheat path calls `0x82324878(unit, 0)`; the slice 4 loop does not emit it |
-| `0x82322390` | the children walk and the per-player byte writes are the host's |
+| `0x82324878`, `0x82322390` | `Cmd::TrackIndicator` and `Cmd::TargetWarn` have no Halo 2 counterpart (the unit has no indicator, the target is not warned); the bridge's `step_command` names each as a gap |
+| the weapon body's trigger state | the step keeps the trigger records in its store, so Halo 2's aim assist (`aim_assist::tracking`, `acquiring`) and `weapon_fire` states do not see the step's states 3, 5, 6 and 7 |
+
+## Where the facts come from (Halo 2's lock-on)
+
+The target and the refresh are Halo 2's. `sim-objects` `weapon/registered.rs` `lock_facts` runs Halo 2's two callees on a copy of the frame for a player's weapon and hands the step the answers; nothing in Halo 3's acquisition is ported a second time.
+
+| `LockFacts` | Halo 2 | Halo 3 |
+|---|---|---|
+| `fresh`, `current` | `106280` (`owner_test`): stamp body `+0x24c` under the tick rate, link `+0x194` names a live object, marker byte `+0x177` | `0x82351120`: stamp `+0x26c`, handle `+0x1a4`, marker `+0x17e` |
+| `from_holder`, `from_owner` | `1061c0` (`owner_link`) on the weapon's holder (`+0x154` when the body flag `+0x12c` bit 0 is set): the unit's shot-assist target `+0x1c8`, its index `+0x1cc`, its score `+0x1e4` at one or more, its marker record's flag `+0x14` bit 0 | `0x82351028` on the holder `0x8234bb00` and on the owner `0x8234bac8`: the unit's `+0x218` handle, `+0x21c` index, `+0x220` float at 1.0 or more, the marker record's flag `+0x18` bit 0 |
+| the refresh | written by Halo 2's own code outside the weapon kernel; none added | the fragment at `0x820d8320` (weapon update): when `0x82351028` succeeds it stores handle `+0x1a4`, marker `+0x17e` and game time `+0x26c` from `[[globals + 0xbc] + 0xc]` |
+
+Differences from Halo 3, left as they are because Halo 2's way is close:
+
+| Difference | Effect |
+|---|---|
+| Halo 2 reads the weapon's holder for both the latch arm and the hold state; Halo 3 reads the holder (`0x8234bb00`) for one and the owner unit (`0x8234bac8`, `+0x16c` when `+0x161` is set) for the other | the same unit for a player on foot; differs only for a vehicle seat's occupant |
+| Halo 3's `0x82351028` is run from the weapon update (`0x820d8320`) every tick and stamps the weapon; Halo 2's stamp is kept where Halo 2 keeps it | the lock's one-second freshness follows Halo 2's refresh |
+| `current.exists` is Halo 2's live-object test on the body's link, not the step's stored handle | the two match while the step takes its handle from the same shot-assist target |
+| `notifiable` and `dead` stay off | no warning is sent (above); Halo 3's object flag bit 2 (`+0x114`) is not read |
+| Halo 3's test of the marker flag reads the model's marker block `+0x94`/`+0x98` (stride `0x20`, flag `+0x18`); Halo 2's reads the model's block (the definition's `+0x38`) at `+0x68`/`+0x6c` (stride `0x1c`, flag `+0x14`) | converted tags carry Halo 2's layout, so Halo 2's test is the one that reads them |
 
 ## Reproduce
 

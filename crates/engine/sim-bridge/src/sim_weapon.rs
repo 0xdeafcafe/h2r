@@ -93,7 +93,11 @@ pub const GUEST_CALLS: &[u32] = &[
 ];
 
 /// The live host.
-pub(crate) struct WeaponCalls(pub(crate) VehicleCalls);
+///
+/// The second field holds the game stores a registered step reads, taken
+/// from the process the first time the step asks ([`WeaponHost::step_store`])
+/// and given back at the entry's end.
+pub(crate) struct WeaponCalls(pub(crate) VehicleCalls, pub(crate) Option<sim_objects::steps::HeldStores>);
 
 impl WeaponCalls {
     fn s(&self, offset: u32) -> u32 {
@@ -122,6 +126,34 @@ impl WeaponCalls {
 }
 
 impl WeaponHost for WeaponCalls {
+    fn step_store(&mut self, kind: u16) -> Option<&mut dyn sim_world::Store> {
+        self.1.get_or_insert_with(sim_objects::steps::take_stores).get(kind)
+    }
+
+    fn step_weapon(&mut self, object: u32) -> Option<std::sync::Arc<sim_tags::generated::Weap>> {
+        let (_, record) = VehicleCalls::record(&self.0.cx, object);
+        crate::tag_store::record::<sim_tags::generated::Weap>(&self.0.cx, record.field(sim_objects::ObjectCore::DEFINITION))
+    }
+
+    async fn step_command(&mut self, _: &mut ObjectRecord, _: u32, command: sim_objects::weapon_steps::Cmd) {
+        use sim_objects::weapon_steps::Cmd;
+        // Halo 2's lock-on has no indicator on the unit and no warning to
+        // the target (docs/games/h3/weapon-sim.md, "Lock-on"): the two
+        // commands are named gaps, the rest of a step's commands are not
+        // carried out here yet.
+        match command {
+            Cmd::TrackIndicator => logging::gap!(
+                (),
+                "Halo 3 lock-on: the owner's tracking indicator (`0x82324878`) has no Halo 2 counterpart to switch on"
+            ),
+            Cmd::TargetWarn { .. } => logging::gap!(
+                (),
+                "Halo 3 lock-on: the warning to a tracked or locked target (`0x82322390`) has no Halo 2 counterpart"
+            ),
+            _ => {}
+        }
+    }
+
     fn constants(&self) -> Constants {
         let h = &self.0;
         let time = h.u32_at(points::GAME_TIME.base);
@@ -403,9 +435,12 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
     let object = cx.arg(0)?;
     let (body_addr, mut body) = VehicleCalls::record(&cx, object);
     let scratch = Scratch::new(&cx, FRAME);
-    let mut host = WeaponCalls(VehicleCalls { cx, scratch, body_addr, synced: body.body.clone(), record: 0 });
+    let mut host = WeaponCalls(VehicleCalls { cx, scratch, body_addr, synced: body.body.clone(), record: 0 }, None);
     let eax = weapon::update(&mut host, &mut body, object).await;
     host.0.flush(&body);
+    if let Some(stores) = host.1.take() {
+        sim_objects::steps::put_stores(stores);
+    }
     Ok(Ret::new(eax, 4))
 }
 

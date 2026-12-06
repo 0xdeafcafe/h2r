@@ -24,6 +24,7 @@
 //! | the unit's mode, its weapon's flags and whether two weapons are held | the host ([`ThrowCtx`]) |
 //! | spawning the grenade, starting the animation mode, creating a dropped item | the host, from the step's answer |
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use sim_tags::formats::TagFormat;
@@ -120,6 +121,30 @@ pub struct ThrowCtx {
     pub prevents: bool,
     /// The match's unlimited-grenades setting: a throw takes none.
     pub unlimited: bool,
+}
+
+impl ThrowCtx {
+    /// What a host knows of a unit's throw, with the match's
+    /// unlimited-grenades setting ([`unlimited`]) added.
+    pub fn of_match(weapon_mode: i16, dual: bool, prevents: bool) -> ThrowCtx {
+        ThrowCtx { weapon_mode, dual, prevents, unlimited: unlimited() }
+    }
+}
+
+static UNLIMITED: AtomicBool = AtomicBool::new(false);
+
+/// The match's unlimited-grenades setting: the variant's flag (its
+/// extension block, docs/extensions/game/game-options-extension.md) as the
+/// game layer reads it. The game layer sets it each tick ([`set_unlimited`]);
+/// a throw reads it through [`ThrowCtx::of_match`]. The engine reads no
+/// variant: the setting is above it.
+pub fn unlimited() -> bool {
+    UNLIMITED.load(Ordering::Relaxed)
+}
+
+/// Sets the match's unlimited-grenades setting.
+pub fn set_unlimited(on: bool) {
+    UNLIMITED.store(on, Ordering::Relaxed);
 }
 
 /// Why a throw did not start.
@@ -244,6 +269,11 @@ impl GrenadeSteps {
         self.0.iter().find(|s| s.model() == model).map(|s| &**s)
     }
 
+    /// Whether no step is registered: every match is Halo 2's.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// Whether any registered step claims globals in `format`.
     pub fn claims_any(&self, format: TagFormat) -> bool {
         self.0.iter().any(|s| s.claims(format))
@@ -363,6 +393,27 @@ mod tests {
         let step = steps.for_model(MovementModel::Halo3).unwrap();
         assert_eq!(step.pick(1, 0, 0, Held::NONE, &mut NoHost), Ok(3));
         assert_eq!(step.pickup(1, 2, Held::NONE, &mut NoHost), Err("fake"));
+    }
+
+    #[test]
+    fn a_throw_reads_the_match_s_unlimited_setting() {
+        // One test owns the process flag, so no other test sees it move.
+        set_unlimited(false);
+        assert_eq!(
+            ThrowCtx::of_match(7, true, false),
+            ThrowCtx { weapon_mode: 7, dual: true, prevents: false, unlimited: false }
+        );
+        set_unlimited(true);
+        assert!(unlimited() && ThrowCtx::of_match(0, false, true).unlimited);
+        set_unlimited(false);
+    }
+
+    #[test]
+    fn a_registry_is_empty_until_a_step_is_registered() {
+        let mut steps = GrenadeSteps::default();
+        assert!(steps.is_empty());
+        steps.register(Arc::new(Fake(MovementModel::Halo3)));
+        assert!(!steps.is_empty());
     }
 
     #[test]
