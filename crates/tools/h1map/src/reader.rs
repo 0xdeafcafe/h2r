@@ -29,6 +29,9 @@ pub struct H1Map {
     tags: Vec<Tag>,
     resources: ResourceMaps,
     bump_palette: Option<crate::BumpPalette>,
+    /// Why there is no bump palette, when the opener said
+    /// ([`H1Map::without_bump_palette`]).
+    no_bump_palette: Option<String>,
 }
 
 /// Where a tag a resource map holds was found ([`H1Map::resolve`]).
@@ -199,7 +202,21 @@ impl H1Map {
     /// `crate::disc::Disc::bump_palette`).
     pub fn with_bump_palette(mut self, palette: Option<crate::BumpPalette>) -> Self {
         self.bump_palette = palette;
+        self.no_bump_palette = None;
         self
+    }
+
+    /// This map with no bump palette, for the reason `why` (a P8 bump
+    /// image's conversion fails with it).
+    pub fn without_bump_palette(mut self, why: impl Into<String>) -> Self {
+        self.bump_palette = None;
+        self.no_bump_palette = Some(why.into());
+        self
+    }
+
+    /// Why the map has no bump palette, when its opener said.
+    pub fn no_bump_palette(&self) -> Option<&str> {
+        self.no_bump_palette.as_deref()
     }
 
     /// The P8 bump palette, when the map was opened with one.
@@ -292,6 +309,7 @@ impl H1Map {
             tags: Vec::new(),
             resources: ResourceMaps::none(),
             bump_palette: None,
+            no_bump_palette: None,
         };
         if map.index.tag_count > MAX_TAGS {
             return Err(Error::Invalid(format!("{} tags", map.index.tag_count)));
@@ -326,7 +344,7 @@ impl H1Map {
                 grandparent: Group(u(0x08)),
                 id,
                 name_address,
-                name: map.read_cstr(name_address)?,
+                name: tag_path(&map.read_cstr(name_address)?),
                 data_address: u(0x14),
                 external,
                 resource,
@@ -397,11 +415,13 @@ impl H1Map {
             .ok_or(Error::TagNotFound)
     }
 
-    /// The tag with this group and name (case-insensitive, as the engine).
+    /// The tag with this group and name (case-insensitive, as the engine;
+    /// a doubled separator is one, [`tag_path`]).
     pub fn find(&self, group: Group, name: &str) -> Option<&Tag> {
+        let name = tag_path(name);
         self.tags
             .iter()
-            .find(|t| t.group == group && t.name.eq_ignore_ascii_case(name))
+            .find(|t| t.group == group && t.name.eq_ignore_ascii_case(&name))
     }
 
     /// The scenario tag the index header names.
