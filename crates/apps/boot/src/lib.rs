@@ -15,6 +15,10 @@ mod idle_audio;
 pub mod packages;
 // `store.status`: the tag store and the maps it serves (store_status.rs).
 pub mod store_status;
+// `sandbox.apply`: the running level built for the sandbox in force, then
+// reloaded (sandbox_apply.rs).
+mod sandbox_apply;
+use sandbox_apply::sandbox_refresh;
 // The sim rig: game ticks in a test process on a fixture (sim_rig.rs,
 // docs/apps/boot/sim-rig.md).
 pub mod sim_rig;
@@ -769,6 +773,8 @@ fn run_configured(
     // disc's map paths and the data partition's level paths
     // (docs/games/h1/asset-store.md, "Build on load").
     cfg.levels = timeline::launch::timed("store levels", || store_status::level_serve(&opts.data_root, &content_set.loaded));
+    // `sandbox.apply` builds the running level ahead through the same builds.
+    let level_builds = cfg.levels.as_ref().map(|l| l.builds.clone());
     // Our campaigns' level pictures, added to mainmenu as the VFS serves it
     // (docs/games/h1-runtime/campaign-picker.md, "Pictures").
     let cards = campaigns.as_ref().and_then(|s| {
@@ -2033,9 +2039,10 @@ fn run_configured(
                 })
             })
         });
+        let refresh = level_builds.clone().map(|builds| sandbox_refresh(builds, Arc::clone(&loaded.runtime)));
         a.install_editor_methods(
             &plan, &installed, &loaded.runtime, editor_hooks_on, recording_or_playback,
-            skulls.clone(), core.editor_sources.clone(), rebind,
+            skulls.clone(), core.editor_sources.clone(), rebind, refresh,
             theater::autorecord::stopper(film.as_ref(), "an editor changed the game", true),
         );
         if let Some(why) = installed.off_reason("agent") {

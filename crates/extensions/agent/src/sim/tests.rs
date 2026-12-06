@@ -1673,6 +1673,106 @@ fn file_reload_refuses_wrong_names_unreadable_maps_and_read_only_hosts() {
 }
 
 #[test]
+fn sandbox_apply_builds_first_then_replays_the_options_with_the_slot_retired() {
+    let (h, q, sim) = with_calls_and_sim();
+    let (mut g, options, _) = reload_fixture();
+    // Offered only once the host serves store levels.
+    let methods = h.ok(&mut g, agent_proto::method::METHODS, Value::Null);
+    assert!(!methods.as_array().unwrap().contains(&json!(method::SANDBOX_APPLY)));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let seen = events.clone();
+    sim.set_level_refresh(&h.agent, Box::new(move |map, scenario, _| {
+        assert_eq!(map, "lockout");
+        assert_eq!(scenario, r"levels\fixture\scenario");
+        seen.lock().unwrap().push("build");
+        let retired = seen.clone();
+        let binding = super::PreparedMapReload::new(0, move || {
+            retired.lock().unwrap().push("retire");
+            let committed = retired.clone();
+            Ok(super::ReservedMapReload::new(
+                move || committed.lock().unwrap().push("commit"),
+                || panic!("a successful reload was rolled back"),
+            ))
+        });
+        Ok(("halo1".into(), finished_preparation(Ok(binding))))
+    }));
+    let methods = h.ok(&mut g, agent_proto::method::METHODS, Value::Null);
+    assert!(methods.as_array().unwrap().contains(&json!(method::SANDBOX_APPLY)));
+    assert_eq!(
+        h.err(&mut g, method::SANDBOX_APPLY, json!({"sandbox": "halo3"}))["code"],
+        code::INVALID_PARAMS,
+        "the sandbox is the settings', not a parameter"
+    );
+
+    h.deferred(&mut g, method::SANDBOX_APPLY, json!({}));
+    assert_eq!(*events.lock().unwrap(), ["build"]);
+    // One game transition at a time: a second apply or a reload waits.
+    assert_eq!(h.err(&mut g, method::MAP_RELOAD, json!({}))["code"], REFUSED);
+    let calls = drive_edit_tick(&mut g, &q, |c, m| {
+        if c.target == guest_layout::points::OPTIONS_QUEUE.base {
+            let size = super::calls::OPTIONS_SIZE as usize;
+            let bytes = m.bytes(c.eax.unwrap(), size).unwrap();
+            assert_eq!(bytes, m.bytes(options, size).unwrap(), "the active options, as map.reload replays them");
+            m.write(super::calls::PENDING_OPTIONS, &bytes).unwrap();
+            m.write(super::calls::OPTIONS_PENDING, &[1]).unwrap();
+            events.lock().unwrap().push("queue");
+        } else {
+            events.lock().unwrap().push("tick");
+        }
+        guest_layout::entry::Regs::default()
+    });
+    assert_eq!(calls.len(), 2);
+    assert_eq!(*events.lock().unwrap(), ["build", "retire", "queue", "commit", "tick"]);
+    h.agent.on_tick(&mut g);
+    let result = h.reply()["result"].clone();
+    let activation = result["activation"].as_u64().unwrap();
+    assert!(activation > 0);
+    assert_eq!(
+        result,
+        json!({"queued": true, "map": "lockout", "activation": activation, "sandbox": "halo1"}),
+        "no file and no checksum: the level is the VFS's"
+    );
+}
+
+#[test]
+fn sandbox_apply_refusals_leave_the_game_as_it_was() {
+    let (h, q, sim) = with_calls_and_sim();
+    let (mut g, _, _) = reload_fixture();
+    // The store cannot build the level in this sandbox: the worker's reason.
+    let why = "level halo1/dangercanyon under halo3: weapon.rifle.automatic: no row";
+    sim.set_level_refresh(&h.agent, Box::new(move |_, _, _| {
+        Ok(("halo3".into(), finished_preparation(Err(why.into()))))
+    }));
+    h.deferred(&mut g, method::SANDBOX_APPLY, json!({}));
+    h.agent.on_tick(&mut g);
+    let error = h.reply()["error"].clone();
+    assert_eq!(error["code"], REFUSED);
+    assert_eq!(error["data"]["why"], why);
+    assert!(!super::calls::lock(&q).has_pending(), "nothing was queued");
+    assert!(super::calls::lock(&q).live().is_none(), "the transition was released");
+
+    // A refusal before the build (the copier busy) answers at once.
+    sim.set_level_refresh(&h.agent, Box::new(|_, _, _| Err("the map copier is busy".into())));
+    let error = h.err(&mut g, method::SANDBOX_APPLY, json!({}));
+    assert_eq!(error["data"]["why"], "the map copier is busy");
+    assert!(super::calls::lock(&q).live().is_none());
+
+    // A co-op session takes no host writes (other people on a multiplayer
+    // host: `edits::tests::a_sandbox_reload_is_refused_with_other_people_but_not_with_bots`).
+    *h.kind.lock().unwrap() = SessionKind::CoopHost;
+    assert_eq!(h.err(&mut g, method::SANDBOX_APPLY, json!({}))["code"], code::INVALID_REQUEST);
+    *h.kind.lock().unwrap() = SessionKind::Local;
+    assert!(super::calls::lock(&q).live().is_none());
+
+    // Playback and recording refuse it with their reason, as map.reload.
+    sim.install_reload_refusal(&h.agent, "map reload is disabled during playback");
+    let error = h.err(&mut g, method::SANDBOX_APPLY, json!({}));
+    assert_eq!(error["code"], REFUSED);
+    assert!(error["data"]["why"].as_str().unwrap().contains("playback"));
+    assert!(!super::calls::lock(&q).has_pending());
+}
+
+#[test]
 fn changed_options_or_failed_reservation_refuse_before_the_guest_queue() {
     let (h, q, sim) = with_calls_and_sim();
     let (mut g, options, file) = reload_fixture();

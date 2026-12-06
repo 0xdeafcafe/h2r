@@ -160,6 +160,7 @@ impl AgentGlue {
         skulls: Option<std::sync::Arc<crate::skulls::Tracker>>,
         sources: Option<std::sync::Arc<crate::loaded_map::EditorSources>>,
         rebind: agent::sim::MapRebind,
+        refresh: Option<agent::sim::LevelRefresh>,
         before_edit: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
     ) {
         let Some(sim) = &self.sim else { return };
@@ -197,6 +198,11 @@ impl AgentGlue {
         }
         if active(crate::map_slots::FEATURE) {
             sim.set_map_rebind(rebind);
+            // `sandbox.apply` retires the level's cache slot as a file
+            // reload does, so it needs the same feature.
+            if let Some(refresh) = refresh {
+                sim.set_level_refresh(&self.agent, refresh);
+            }
         }
         let runtime = std::sync::Arc::downgrade(rt);
         sim.on_first_edit(&self.agent, move |agent| {

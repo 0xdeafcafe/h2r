@@ -799,7 +799,7 @@ const PLAYER_ACT_METHODS: &[&str] = &[
     "sim.give", "sim.spawn", "world.poke", "world.object.set", "world.object.animate",
     "world.object.delete", "world.object.respawn", "world.placement.edit", "player.bot",
     "player.goto", "player.goto_cancel", "player.mark", "player.recall", "rules.reload",
-    "map.reload", "match.stop", "audio.play", "pogo.test", "render.toggle", "render.param",
+    "map.reload", "sandbox.apply", "match.stop", "audio.play", "pogo.test", "render.toggle", "render.param",
     "render.pass.set", "render.pass.reset", "render.sun",
     "render.reload", "render.overrides", "render.spawn_view", "render.view",
     "render.picture.open", "render.picture.close", "debug.view", "havok.pair.set",

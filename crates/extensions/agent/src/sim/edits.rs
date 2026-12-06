@@ -15,6 +15,21 @@ pub type MapRebind = Box<
         + Send,
 >;
 
+/// `sandbox.apply`'s host part (docs/extensions/agent/agent-api-sandbox.md,
+/// "Sandbox reload"): given the running cache's name and the active
+/// scenario path, it answers at once with the sandbox id in force, and on
+/// the receiver, once a worker has built the level's image for that
+/// sandbox, the binding whose reservation retires the level's cache slot
+/// (so the reload opens the level again through the VFS), or why the
+/// sandbox cannot build it. An `Err` refuses before anything starts.
+pub type LevelRefresh = Box<
+    dyn Fn(&str, &str, Arc<AtomicBool>) -> Result<(String, Receiver<Result<PreparedMapReload, String>>), String>
+        + Send,
+>;
+
+/// What `sandbox.apply` says other people in the game would be left with.
+const SANDBOX_PEOPLE: &str = "would leave them on the old sandbox's map";
+
 /// The deferred RPC owns the cancellation signal for the worker and the VFS.
 #[derive(Default)]
 struct PreparationGuard(Arc<AtomicBool>);
@@ -48,7 +63,11 @@ impl Reloading {
                     return Some(Err(refused("the map preparation worker stopped")));
                 }
             };
-            self.result.checksum = Some(binding.checksum);
+            // A file reload answers the play copy's checksum; a sandbox
+            // reload has no copy.
+            if self.result.file.is_some() {
+                self.result.checksum = Some(binding.checksum);
+            }
             let (_, options) = self.preparing.take().expect("preparing reload");
             self.pending.schedule_reload(options, Some(binding));
         }
@@ -213,14 +232,26 @@ impl SimHandle {
         }
     }
 
+    /// This host serves store levels: offer `sandbox.apply`, with
+    /// `refresh` building the level for the sandbox in force and retiring
+    /// its cache slot ([`LevelRefresh`]).
+    pub fn set_level_refresh(&self, agent: &Agent, refresh: LevelRefresh) {
+        self.lock().level_refresh = Some(refresh);
+        let sim = self.clone();
+        let input = agent.edit_input();
+        agent.add_game_method(method::SANDBOX_APPLY, Access::Act, move |v, ctx| {
+            sim.lock().apply_sandbox(v, ctx, &input)
+        });
+    }
+
     /// A film or input replay can explain why this host cannot reload.
     pub fn install_reload_refusal(&self, agent: &Agent, reason: &'static str) {
         if self.calls().is_none() {
             return;
         }
-        agent.add_game_method(method::MAP_RELOAD, Access::Act, move |_, _| {
-            Err(refused(reason))
-        });
+        for name in [method::MAP_RELOAD, method::SANDBOX_APPLY] {
+            agent.add_game_method(name, Access::Act, move |_, _| Err(refused(reason)));
+        }
     }
 
     /// The host installs these only with both tick features and outside playback.
@@ -412,6 +443,16 @@ impl Sim {
     /// Live game never reaches here: `edit` refuses an external Live session
     /// first.
     fn refuse_count_change(&self, session: &SessionView) -> Result<(), RpcError> {
+        self.refuse_people(
+            session,
+            "a placement count change",
+            "would disagree with their copy of the map",
+        )
+    }
+
+    /// Refuses `what` (which `consequence` follows) on a multiplayer host
+    /// with other people in the game, as [`Sim::refuse_count_change`] says.
+    fn refuse_people(&self, session: &SessionView, what: &str, consequence: &str) -> Result<(), RpcError> {
         if session.kind != SessionKind::MpHost {
             return Ok(());
         }
@@ -428,13 +469,12 @@ impl Sim {
         }
         let why = if phantoms > others {
             format!(
-                "the session counts {peers} machines but {phantoms} bots have joined; a \
-                 placement count change waits for the counts to agree"
+                "the session counts {peers} machines but {phantoms} bots have joined; {what} \
+                 waits for the counts to agree"
             )
         } else {
             format!(
-                "{people} other {} in the game: a placement count change would disagree with \
-                 their copy of the map (bots do not count)",
+                "{people} other {} in the game: {what} {consequence} (bots do not count)",
                 if people == 1 { "person is" } else { "people are" }
             )
         };
@@ -470,6 +510,82 @@ impl Sim {
         Ok(Value::Null)
     }
 
+    /// `sandbox.apply`: the running level again, in the sandbox the settings
+    /// put in force. The host builds the level's image on a worker first
+    /// ([`LevelRefresh`]); a sandbox that cannot build it refuses with the
+    /// store's reason and the game goes on as it was. Once built, the
+    /// transition is the one `map.reload {}` queues (retail's options
+    /// queue over the active options: the same map, mode, variant,
+    /// difficulty and players), with the level's cache slot retired at the
+    /// tick boundary so the game copies the level afresh from the VFS.
+    fn apply_sandbox(&mut self, v: Value, ctx: &mut GameCtx<'_>, input: &Mutex<crate::Input>) -> R {
+        let wire::SandboxApplyParams {} = params(v)?;
+        let (live, live_edit) = (ctx.live_session, ctx.live_edit);
+        if let Some(why) = ctx.read_guest(|m| crate::exec::live_edit_refusal(live, live_edit, m))? {
+            return Err(refused(why));
+        }
+        if self.level_refresh.is_none() {
+            return Err(refused("this game serves no store levels; the sandbox applies at the level's next load"));
+        }
+        let session = self.host_write(ctx)?;
+        self.refuse_people(&session, "a sandbox reload", SANDBOX_PEOPLE)?;
+        // Only bots are on the other machines (refused above otherwise), so
+        // the peer count is confirmed for the caller.
+        let confirmed = json!({ "confirm_peers": session.peers });
+        let check = self.edit_check(session, &confirmed, ctx)?;
+        let q = self.calls()?;
+        let name = ctx
+            .at
+            .map
+            .clone()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| refused("the running map has no name"))?;
+        let options = ctx.with_guest(|m| active_options(m))?;
+        let mut reloading = self.start_sandbox_reload(name, options, q, check, input)?;
+        let poll: crate::exec::Later =
+            Box::new(move |_| reloading.poll().map(|out| out.map(|result| json!(result))));
+        // The build runs in wall time, as a play copy's preparation does.
+        ctx.defer_file(poll);
+        Ok(Value::Null)
+    }
+
+    /// Hold the game transition and start the level's build for the
+    /// sandbox in force; the transition is scheduled once it is built
+    /// ([`Reloading::poll`]).
+    fn start_sandbox_reload(
+        &mut self,
+        name: String,
+        options: Vec<u8>,
+        q: calls::Shared,
+        check: calls::EditCheck,
+        input: &Mutex<crate::Input>,
+    ) -> Result<Reloading, RpcError> {
+        let scenario = active_scenario(&options)?.to_owned();
+        let pending = {
+            let mut input = crate::tap::lock(input);
+            input.allow_reload(&q).map_err(refused)?;
+            calls::hold_reload(&q, check)?
+        };
+        let guard = PreparationGuard::default();
+        let refresh = self
+            .level_refresh
+            .as_ref()
+            .ok_or_else(|| refused("this game serves no store levels"))?;
+        let (sandbox, worker) = refresh(&name, &scenario, Arc::clone(&guard.0)).map_err(refused)?;
+        // Adopted only once the build has started: a refusal before it
+        // leaves the editor hooks and a default film recording alone.
+        self.adopt_editor()?;
+        let result = wire::MapReloadResult {
+            queued: true,
+            map: name,
+            activation: pending.activation(),
+            file: None,
+            checksum: None,
+            sandbox: Some(sandbox),
+        };
+        Ok(Reloading { pending, preparing: Some((worker, options)), _guard: guard, result })
+    }
+
     /// The one map reload `map.reload` and a game-side caller
     /// ([`MapReloader::reload`]) start: hold the game transition, then
     /// either replay the active options at once or, with a play copy
@@ -496,6 +612,7 @@ impl Sim {
             activation: pending.activation(),
             file,
             checksum: None,
+            sandbox: None,
         };
         let guard = PreparationGuard::default();
         let Some(file) = &result.file else {
@@ -512,12 +629,7 @@ impl Sim {
         if !filename.is_some_and(|f| f.eq_ignore_ascii_case(&format!("{map}.map"))) {
             return Err(refused(format!("file must be named {map}.map for the active map")));
         }
-        // NUL-terminated scenario path (level_boot::OPT_PATH and OPT_PATH_LEN).
-        let field = &options[0x1c..0x1c + 0x104];
-        let end = field.iter().position(|b| *b == 0)
-            .ok_or_else(|| refused("the active scenario path is unterminated"))?;
-        let scenario = std::str::from_utf8(&field[..end]).ok().filter(|s| !s.is_empty())
-            .ok_or_else(|| refused("the active scenario path is empty or invalid"))?;
+        let scenario = active_scenario(&options)?;
         if self.map_rebind.is_none() {
             return Err(refused("this host has no writable editor map mount"));
         }
@@ -526,6 +638,18 @@ impl Sim {
         let worker = prepare(map, scenario, path, Arc::clone(&guard.0)).map_err(refused)?;
         Ok(Reloading { pending, preparing: Some((worker, options)), _guard: guard, result })
     }
+}
+
+/// The scenario path in an options block: NUL-terminated at
+/// `level_boot::OPT_PATH` (0x1c), at most `OPT_PATH_LEN` (0x104) bytes.
+fn active_scenario(options: &[u8]) -> Result<&str, RpcError> {
+    let field = options
+        .get(0x1c..0x1c + 0x104)
+        .ok_or_else(|| refused("the active options block is short"))?;
+    let end = field.iter().position(|b| *b == 0)
+        .ok_or_else(|| refused("the active scenario path is unterminated"))?;
+    std::str::from_utf8(&field[..end]).ok().filter(|s| !s.is_empty())
+        .ok_or_else(|| refused("the active scenario path is empty or invalid"))
 }
 
 /// GAME_ACTIVATE publishes the active options at globals +8. OPTIONS_QUEUE
@@ -583,6 +707,7 @@ mod tests {
             next: 1,
             calls: None,
             map_rebind: None,
+            level_refresh: None,
             adopt_editor: None,
             tags: None,
             marks: Default::default(),
@@ -619,6 +744,32 @@ mod tests {
                 assert_eq!(data["why"], e.message);
             }
         }
+    }
+
+    #[test]
+    fn a_sandbox_reload_is_refused_with_other_people_but_not_with_bots() {
+        let s = session(SessionKind::MpHost, Some(3));
+        assert!(sim(2).refuse_people(&s, "a sandbox reload", SANDBOX_PEOPLE).is_ok());
+        let e = sim(1).refuse_people(&s, "a sandbox reload", SANDBOX_PEOPLE).unwrap_err();
+        assert_eq!(e.code, REFUSED);
+        assert_eq!(
+            e.message,
+            "1 other person is in the game: a sandbox reload would leave them on the old \
+             sandbox's map (bots do not count)"
+        );
+        let e = sim(3).refuse_people(&s, "a sandbox reload", SANDBOX_PEOPLE).unwrap_err();
+        assert!(e.message.ends_with("a sandbox reload waits for the counts to agree"), "{}", e.message);
+    }
+
+    #[test]
+    fn the_active_scenario_is_read_from_the_options_block() {
+        let mut options = vec![0u8; 0x200];
+        assert!(active_scenario(&options).unwrap_err().message.contains("empty"));
+        options[0x1c..0x1c + 4].copy_from_slice(b"a\\b\0");
+        assert_eq!(active_scenario(&options).unwrap(), "a\\b");
+        options[0x1c..0x1c + 0x104].fill(b'x');
+        assert!(active_scenario(&options).unwrap_err().message.contains("unterminated"));
+        assert!(active_scenario(&options[..0x40]).unwrap_err().message.contains("short"));
     }
 
     #[test]

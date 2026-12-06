@@ -42,7 +42,7 @@ mod bsp;
 pub mod bots;
 pub mod calls;
 mod edits;
-pub use edits::{MapRebind, MapReload, MapReloader, PreparedMapReload, ReservedMapReload};
+pub use edits::{LevelRefresh, MapRebind, MapReload, MapReloader, PreparedMapReload, ReservedMapReload};
 /// The active game's options block, as `map.reload {}` replays it
 /// (`rules.reload`'s restart patches its variant's script reference).
 pub use edits::active_options;
@@ -114,6 +114,9 @@ pub struct Sim {
     /// The game's own functions, once the host installs them.
     calls: Option<calls::Shared>,
     map_rebind: Option<MapRebind>,
+    /// `sandbox.apply`'s build and cache-slot retirement, when this host
+    /// serves store levels.
+    level_refresh: Option<LevelRefresh>,
     adopt_editor: Option<Box<dyn Fn() -> Result<(), String> + Send>>,
     /// Tag names for `sim.give` and `sim.spawn`.
     tags: Option<Box<dyn Tags>>,
@@ -226,6 +229,7 @@ pub fn install(agent: &Agent, bots: Box<dyn Bots>, probe: Option<SessionProbe>) 
         next: 1,
         calls: None,
         map_rebind: None,
+        level_refresh: None,
         adopt_editor: None,
         tags: None,
         marks: BTreeMap::new(),

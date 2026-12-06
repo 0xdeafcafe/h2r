@@ -108,6 +108,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [agent-api-sim.md](extensions/agent/agent-api-sim.md): the agent API, bots, bounce routes, `player.goto` and `sim.*`
 - [agent-api-modes.md](extensions/agent/agent-api-modes.md): the agent API, Forge, Firefight, rules, variants and Theater
 - [agent-api-checks.md](extensions/agent/agent-api-checks.md): the agent API, `anim`, `collision`, traces, test maps and the tag store
+- [agent-api-sandbox.md](extensions/agent/agent-api-sandbox.md): the agent API, `sandbox.apply`: reloading the game in play in another sandbox
 - [2026-12-03-ui-tree-and-navigation.md](extensions/agent/notes/2026-12-03-ui-tree-and-navigation.md): the widget tree, focus and press paths behind a proposed `ui.current` read and `ui.act` intent actions, traced from the retail image and the existing readers
 - [2026-12-02-view-swaps.md](apps/h2-web/notes/2026-12-02-view-swaps.md): switching views: what each swap waited on
 - [2026-12-02-immersive-encoder-bench.md](extensions/game/notes/2026-12-02-immersive-encoder-bench.md): immersive VR hardware encode bench
