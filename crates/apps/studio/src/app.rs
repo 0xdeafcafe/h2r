@@ -41,6 +41,7 @@ pub mod blockout_plan;
 pub mod plan_draft;
 pub mod blockout_tools;
 pub mod bsp_areas;
+pub mod concepts;
 pub mod inspect;
 pub mod mesh_tool;
 pub mod modeling;
@@ -389,6 +390,9 @@ pub enum Action {
     /// A Review panel command: open an item, give its verdict, regenerate
     /// its candidate (`app::review`).
     Review(review::ReviewAction),
+    /// The owner's concept picks and Accept (`app::concepts`): the window
+    /// gives these, the socket never.
+    Concept(concepts::ConceptAction),
     /// Show another tool.
     SetTool(ToolKind),
     OpenEngineVr,
@@ -840,6 +844,8 @@ pub struct App {
     pub blockout: blockout::Blockout,
     /// The block-out's plan and the proposals generated from it (`app::blockout_plan`).
     pub plan: blockout_plan::Plans,
+    /// Block-out to concepts: estimates, sets, the owner's picks (`app::concepts`).
+    pub concepts: concepts::Concepts,
     /// The Textures tool: the open map's bitmaps and their edits.
     pub textures: textures::Textures,
     /// The Pixels bench's document (`app::pixels`).
@@ -996,6 +1002,7 @@ impl App {
             inspect_cache: Default::default(),
             blockout: Default::default(),
             plan: Default::default(),
+            concepts: Default::default(),
             textures: Default::default(),
             pixels: Default::default(),
             imagegen: Default::default(),
@@ -1693,6 +1700,7 @@ impl App {
             Action::Bitmap(a) => self.run_bitmap(a),
             Action::Image(a) => self.run_image(a),
             Action::Review(a) => self.run_review(a),
+            Action::Concept(a) => self.run_concept(a),
             Action::OpenCinematicDrafts { create } => self.open_cinematic_drafts(create),
             Action::OpenText => {
                 self.frame.peek = None;

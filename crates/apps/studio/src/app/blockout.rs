@@ -140,14 +140,38 @@ pub fn put_bytes(path: &std::path::Path, bytes: Option<&[u8]>) -> Result<(), Str
     }
 }
 
+impl FileChange {
+    /// Writes the step's `before` side (`undo`) or its `after` side.
+    pub fn put(&self, undo: bool) -> Result<(), String> {
+        put_file(&self.path, if undo { self.before.as_deref() } else { self.after.as_deref() })
+    }
+}
+
+/// [`put_bytes`], and for `None` also removes the directories the file
+/// leaves empty.
+pub fn put_file(path: &std::path::Path, bytes: Option<&[u8]>) -> Result<(), String> {
+    put_bytes(path, bytes)?;
+    if bytes.is_none() {
+        // remove_dir refuses a directory that still holds anything.
+        let mut dir = path.parent();
+        while let Some(d) = dir {
+            if std::fs::remove_dir(d).is_err() {
+                break;
+            }
+            dir = d.parent();
+        }
+    }
+    Ok(())
+}
+
 /// Puts each of `files` to its `before` (`undo`) or `after` side. When one
 /// fails, those already put go back and the error names it.
 fn put_side(files: &[FileChange], undo: bool) -> Result<(), String> {
     let side = |f: &FileChange, undo: bool| if undo { f.before.clone() } else { f.after.clone() };
     for (i, f) in files.iter().enumerate() {
-        if let Err(e) = put_bytes(&f.path, side(f, undo).as_deref()) {
+        if let Err(e) = put_file(&f.path, side(f, undo).as_deref()) {
             for g in &files[..i] {
-                let _ = put_bytes(&g.path, side(g, !undo).as_deref());
+                let _ = put_file(&g.path, side(g, !undo).as_deref());
             }
             return Err(e);
         }
@@ -314,6 +338,17 @@ impl Blockout {
         Ok(())
     }
 
+    /// Records package files already written (`files`, each with what it
+    /// held before) as one undo step called `what`, the document unchanged.
+    pub fn commit_files(&mut self, files: Vec<FileChange>, what: String) -> Result<(), String> {
+        let Some(o) = self.open.as_mut() else {
+            return Err("no block-out document is open".into());
+        };
+        o.undo.push(Step { doc: o.doc.clone(), what, files });
+        o.redo.clear();
+        Ok(())
+    }
+
     /// One step of undo (or, with `undo` false, redo): what it was, or
     /// `None` when there is none.
     pub fn step(&mut self, undo: bool) -> Result<Option<String>, String> {
@@ -363,7 +398,10 @@ impl Blockout {
         if gone {
             self.selected = None;
         }
-        self.rebuilt_for_game(was, after);
+        // A step of package files alone leaves the document as it was.
+        if was != after {
+            self.rebuilt_for_game(was, after);
+        }
         Ok(Some(what))
     }
 

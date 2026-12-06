@@ -89,7 +89,7 @@ donor: the import's `--ce` folders' `ui.map`, then the Xbox disc's `ui.map`
 (`h1map::TextDonor`, `H1Map::resolve`). In `h1pc`, `ui.map` holds 101 of each
 PC level's 104 text paths, the HUD messages and pickup text among them; the
 three it lacks (both `pause_game_options` and `var_kill_penalty`), which the
-Xbox disc's `ui.map` lacks too, are named errors if read.
+Xbox disc's `ui.map` lacks too, are said once per map (`H1Map::missing_text`) and not converted: no level names them, and one that did is named for reaching a tag nothing put.
 
 ```
 H1_CE_DIR=/path/to/h1pc cargo xtask test -p h1-assets --disc -E 'test(custom_edition_text)'

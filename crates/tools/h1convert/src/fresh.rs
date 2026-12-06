@@ -241,6 +241,10 @@ pub fn unpin_all<R: Read + Seek>(
     take_built_strings(fresh, src)?;
     let mut u = Unpinner::new(schema, src).map_err(tags_error)?;
     u.add_starts(bounds.iter().copied());
+    // The retail spas's flag word is data in every base map, whatever the
+    // level: a larger map's metadata space (deathisland) takes
+    // `0x80800000` as an address.
+    u.data_words(&RETAIL_FLAG_WORDS);
     // Pinned tags an edit grew (the globals' damage table,
     // `h1objects::player_damage`): their new arrays read, their replaced
     // ones left out.
@@ -467,7 +471,14 @@ pub fn unpin_all<R: Read + Seek>(
 /// `shaders\shader_passes\texture_mapping\texaccum_disabled` holds
 /// `0x80800000` at `+0xb0` of a `+0x1c` element (a flag pattern; the
 /// address is no array start in 05a).
-pub const DATA_WORDS: [u32; 3] = [0x804f_0400, 0x8081_0400, 0x8080_0000];
+pub const DATA_WORDS: [u32; 3] = [0x804f_0400, 0x8081_0400, RETAIL_FLAG_WORDS[0]];
+
+/// The words of [`DATA_WORDS`] that are data in every Halo 2 base map, not
+/// only 05a: the `spas` `texaccum_disabled` is the retail tag, with the
+/// same bytes in each, and a map whose metadata runs past `0x80800000`
+/// (deathisland's) would otherwise read its `+0xb0` flag as an unknown
+/// pointer and refuse the scenario that names its shader.
+pub const RETAIL_FLAG_WORDS: [u32; 1] = [0x8080_0000];
 
 /// The metadata between `src`'s tags, as (address, bytes).
 fn gaps<R: Read + Seek>(src: &mut Map<R>) -> Result<Vec<(u32, Vec<u8>)>> {
@@ -1708,6 +1719,19 @@ pub fn prune_pinned(set: &mut TagSet, first: usize, keep: &Keep, extra: &[TagId]
         }
     }
     out
+}
+
+#[cfg(test)]
+mod data_word_tests {
+    use super::*;
+
+    /// A fresh (non-campaign) import treats the retail spas's flag word as
+    /// data too, so it stays a subset of the campaign's list.
+    #[test]
+    fn the_retail_flag_word_is_data_for_every_import() {
+        assert!(RETAIL_FLAG_WORDS.iter().all(|w| DATA_WORDS.contains(w)));
+        assert_eq!(RETAIL_FLAG_WORDS, [0x8080_0000]);
+    }
 }
 
 #[cfg(test)]

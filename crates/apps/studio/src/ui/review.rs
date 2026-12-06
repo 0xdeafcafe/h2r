@@ -60,6 +60,8 @@ pub struct ReviewUi {
     current: Option<((u64, TagId, usize, u64), Arc<Picture>)>,
     /// The screen as last drawn, by the item and the shot's revision.
     screen: Option<((u64, u64), Arc<Picture>)>,
+    /// A concept set's pictures (`ui::concepts`).
+    concepts: super::concepts::ConceptUi,
 }
 
 fn tone(s: State) -> ([f32; 4], &'static str) {
@@ -78,6 +80,7 @@ fn kind_label(k: Kind) -> &'static str {
         Kind::Tag => "Tag",
         Kind::Reference => "Card",
         Kind::PlanRead => "Sketch read",
+        Kind::ConceptSet => "Concepts",
     }
 }
 
@@ -212,6 +215,9 @@ fn detail(
         Some(Target::Screen(pick)) => {
             theme::section(ui, "Screen");
             screen(ui, app, st, item, pick, actions, gpu);
+        }
+        Some(Target::ConceptSet(set)) => {
+            ready = super::concepts::draw(ui, app, &mut st.concepts, set, actions, gpu);
         }
         Some(Target::Card(_)) => {
             ui.text_disabled("Its card is open in the frame: the evidence, the numbers and the rules are there.");

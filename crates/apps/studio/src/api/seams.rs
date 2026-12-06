@@ -246,6 +246,10 @@ pub fn register(api: &mut Api) {
     // plan.*: the block-out's plan, proposals generated from it, and Accept
     // as one undo step of the block-out.
     api.register(Box::new(super::plan::Plans));
+    // concept.*: one pinned view's passes, a painting of its clay, read
+    // back; Choose and Accept are the owner's, in the window
+    // (docs/apps/studio/concepts.md).
+    api.register(Box::new(super::concepts::ConceptApi));
     // anim.*: a jmad's animations listed and one posed on the model that
     // uses it (app::anim), the Animation window's own path.
     api.register(Box::new(super::anim::Anim::default()));
