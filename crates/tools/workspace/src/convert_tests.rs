@@ -385,10 +385,11 @@ fn check_recipe(text: &str) -> Result<(), Failure> {
 fn the_convert_builder_checks_the_recipe_and_changes_no_map() {
     assert!(check_recipe("converter = \"halo1\"\n").is_ok());
     assert!(check_recipe("converter = \"map-pack\"\n").is_ok());
-    let why = check_recipe("converter = \"halo3\"\n")
+    assert!(check_recipe("converter = \"halo3\"\n").is_ok());
+    let why = check_recipe("converter = \"halo4\"\n")
         .unwrap_err()
         .why;
-    assert!(why.contains("halo3"), "{why}");
+    assert!(why.contains("halo4"), "{why}");
     assert!(check_recipe("converter = \"halo1\"\nmaps = 3\n").is_err());
     let item = Item {
         kind: Kind::Convert,
