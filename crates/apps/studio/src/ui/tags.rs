@@ -487,10 +487,20 @@ fn tag_links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, actions
                     let name = crate::app::frame::short_name(&target);
                     let row_id = format!("{edge}-{target}");
                     let _id = ui.push_id(row_id.as_str());
-                    if ui.selectable_config(name).build() {
+                    if ui.selectable_config(&name).build() {
                         open = Some(target.clone());
                     }
                     ui.set_item_tooltip(target.to_string());
+                    // The group after the name: a weapon's model, its
+                    // collision and its physics often share one name.
+                    if let Address::Tag { key, .. } = &target {
+                        let end = ui.item_rect_min()[0] + ui.calc_text_size(&name)[0] + 8.0;
+                        ui.get_window_draw_list().add_text(
+                            [end, ui.item_rect_min()[1]],
+                            theme::DIM,
+                            group_text(key.group),
+                        );
+                    }
                 }
             }
         }

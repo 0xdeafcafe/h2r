@@ -1472,6 +1472,14 @@ impl Studio {
         self.review = st;
     }
 
+    /// Open the Rush chat in the Console drawer, as View > Rush chat does
+    /// when it is closed (`shell.capture`'s `rush_chat`).
+    pub fn open_rush_chat(&mut self) {
+        if !self.console.chat_open() {
+            self.toggle_rush_chat();
+        }
+    }
+
     /// View > Rush chat: open the Rush chat in the Console drawer, or
     /// close its view (the Rush session keeps running).
     fn toggle_rush_chat(&mut self) {
