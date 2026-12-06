@@ -209,6 +209,7 @@ def root_exports():
             "content/pogo/tags/pogo_covenant.weap.yaml",
             "content/pogo/tags/pogo_forerunner.weap.yaml",
             "content/pogo/tags/pogo_unsc.weap.yaml",
+            "content/reference/sources.md",
             "content/sky/ascension.clouds.yaml",
             "content/sky/delta.clouds.yaml",
             "content/sky/earth.clouds.yaml",

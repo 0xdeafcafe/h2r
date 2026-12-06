@@ -130,13 +130,33 @@ Per-model figures are in [notes/models.md](../notes/models.md).
 
 ### First-person graphs
 
-The engine binds a first-person graph to its model by string-ID node name,
-so node order does not matter. H2's arms match no node of an H1 graph, so the
-H1 sandbox and campaign use H1's arms
-([multiplayer-sandbox.md](../multiplayer/multiplayer-sandbox.md), "First-person arms").
-H2's first-person body is never drawn for a converted H1 biped (the node
-counts differ). Addresses, skin error figures and the body check:
-[reference](notes/2026-12-05-models-reference.md#first-person-graphs).
+The engine binds each node of the hands and weapon models to the weapon
+graph by string-ID name (`0x001dd4c0`). The two models have separate
+palettes. A weapon's slide, magazine or other moving part belongs to its
+weapon model. The first-person body of a converted H1 biped has a different
+node count and is never drawn.
+[Retail rig facts](../../../extensions/game/notes/2026-12-03-first-person-rig-facts.md),
+[body check](notes/2026-12-05-models-reference.md#first-person-graphs).
+
+The multiplayer level import builds `halo1\characters\elite\fp\fp.mode`
+from the Halo 2 disc's `objects\characters\elite\fp_arms\fp_arms` and
+the level's converted `halo1\characters\cyborg\fp\fp.mode`.
+`crates/tools/h1convert/src/elite_arms.rs` keeps the Elite's two arm
+sections, UVs and three shader slots. Leather, armor and glow reference
+the original Elite shaders and their bitmaps in the Halo 2 tag store.
+
+| Halo 2 Elite node | Halo 1 binding (both sides, `s` = `l` or `r`) |
+|---|---|
+| `base` | `frame bone24` |
+| `s_upperarm`, `s_forearm` | `frame s upperarm`, `frame s forearm` |
+| `s_hand` | `frame s wriste` |
+| `s_{thumb,index,ring,pinky}_{low,mid,tip}` | `frame s <finger> <link>` |
+| No Elite digit | `frame l middlelow`, `frame r middle low`, and `frame s middle mid/tip` stay in the palette with zero vertex weight |
+
+The output carries all 37 cyborg nodes in order, with their original parents
+and bind pose. Each Elite phalanx fits the corresponding cyborg joint and
+points along its finger. The imported vertex weights are normalized before
+packing. The weapon graph supplies the pose for each grip.
 
 ## Animation sounds
 

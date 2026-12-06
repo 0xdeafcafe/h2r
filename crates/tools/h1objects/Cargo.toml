@@ -26,6 +26,8 @@ thiserror.workspace = true
 h1store = { path = "../h1store" }
 # Source fingerprints (src/fingerprint.rs).
 sha2.workspace = true
+# The `h1mv` entry beside a converted unit (docs/rewrites/h1-physics.md).
+h1-contract.workspace = true
 
 [dev-dependencies]
 xiso.workspace = true

@@ -1057,6 +1057,10 @@ impl Studio {
                 let window = pinned(ui.window(&self.keys.bench), r, WindowFlags::empty());
                 window.build(|| super::bench::draw(ui, app));
             }
+            (Address::Other { kind, rest }, _) if kind == "reference" => {
+                let window = pinned(ui.window("Card###bench-reference"), r, WindowFlags::empty());
+                window.build(|| self.reference.draw(ui, app, gpu, &self.fonts, rest));
+            }
             (Address::Other { kind, .. }, _) if kind == "text" => {
                 let window = pinned(ui.window("Text###bench-text"), r, WindowFlags::empty());
                 window.build(|| self.text.draw(ui, app));

@@ -1,6 +1,39 @@
 //! Halo 1 vehicle and biped physics as a native sim system
 //! (docs/rewrites/h1-physics.md).
 //!
-//! The system itself is not here yet. The crate holds the oracle rig
-//! (`tests/oracle`, an ignored, disc-only test) that produces reference
+//! | Module | Holds |
+//! |---|---|
+//! | [`lookup`] | the `h1mv` lookup a definition's mark leads to |
+//! | [`state`] | the per-object state and its saved layout |
+//! | [`store`] | [`H1Store`], the world's `H1` section |
+//! | [`world`] | [`world::World`], the structure queries the step asks, and an analytic world |
+//! | [`vehicle`], [`biped`] | the two steps (empty: the port's slices fill them) |
+//!
+//! The oracle rig (`tests/oracle`, ignored, disc-only) produces reference
 //! trajectories from Halo 1's own routines for the port to match.
+//!
+//! Float rules are `sim-core`'s: `clippy.toml` bans `mul_add`.
+#![deny(clippy::disallowed_methods)]
+
+pub mod biped;
+pub mod lookup;
+pub mod state;
+pub mod store;
+pub mod vehicle;
+pub mod world;
+
+#[cfg(test)]
+mod tests;
+
+pub use store::H1Store;
+
+/// What a step did this tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// The Halo 1 step moved the object: Halo 2's update does not run.
+    Ran,
+    /// The step is not ported: a named gap (`logging::gap!`), which the
+    /// caller logs before Halo 2's update runs. Each step's slice deletes
+    /// this answer for its object kind.
+    Unported(&'static str),
+}

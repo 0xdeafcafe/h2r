@@ -9,11 +9,21 @@
 //!   them with its revision.
 //! - [`join`]: a card's values and rules with this machine's measures put
 //!   in.
+//! - [`sample`]: colour shares of a picture (`reference.sample`).
+//! - [`survey`]: each material's surface area (`geometry.survey`).
+//! - [`measure`]: the one door into `measures.json` (`reference.measure`).
+//! - [`brief`]: a brief cut from the cards (`reference.brief`).
+//! - [`sources`]: the citation catalogue, `content/reference/sources.md`.
 
 pub mod card;
 pub mod check;
 pub mod index;
 pub mod join;
+pub mod measure;
+pub mod sample;
+pub mod sources;
+pub mod survey;
+pub mod brief;
 
 pub use card::{Card, Receipt, Row};
 pub use check::{Context, Problem, Report, Resolver};
@@ -21,3 +31,5 @@ pub use index::{Index, Loaded};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod measure_tests;

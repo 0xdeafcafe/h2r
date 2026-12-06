@@ -59,7 +59,7 @@ pub use animation::Animation;
 pub use light_link::Relink;
 #[cfg(feature = "runtime-glue")]
 pub use host::eye;
-pub use builtins::{Outcome, evaluators as rust_evaluators, run as run_rust_builtin};
+pub use builtins::{Outcome, evaluators as rust_evaluators, request_bsp_switch, run as run_rust_builtin};
 
 use crate::hs_guest;
 use crate::hs_object_lists::{self, LISTS, NODES};

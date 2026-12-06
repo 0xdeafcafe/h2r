@@ -7,15 +7,17 @@ Reference for [h1-physics](../h1-physics.md). Commit 6cfb99a77e.
 | Part of `h1mv` | Halo 1 source | Fields the step reads |
 |---|---|---|
 | `phys` | the vehicle's `phys` tag, whole | radius word (its sign picks the solver), mass, centre of mass, density, gravity scale, ground, water and air friction words, the moments and inertia matrices, every mass point (node, powered index, flags, masses, densities, position, forward, up, friction type and words, radius), every powered mass point |
-| `vehicle` | the type words of `vehi` (`+0x2f0` to the end of the block) | flags, type, speeds, accelerations, turn and slide limits, wheel circumference, turn rate, blur, the flipping words |
-| `biped` | the type words of `bipd` | turning speeds, flags, jump velocity, the landing and falling words, slope angles, air and ground movement words, standing and crouching heights, collision radius, autoaim width |
-| `unit` | the movement words of the unit block | acceleration words, aiming and looking limits and rates, the seat list's order (pairs a rider with its seat) |
-| `materials` | Halo 1's `matg` rows | ground friction, normal, depth and damping scales per material type |
+| `vehicle` | the type words of `vehi` (`+0x2f0..+0x3b0`; the four references after them are converted) | flags, type, speeds, accelerations, turn and slide limits, wheel circumference, turn rate, blur, the flipping words |
+| `biped` | the type words of `bipd` (`+0x2f0..+0x4f4`, then the contact points' elements) | turning speeds, flags, jump velocity, the landing and falling words, slope angles, air and ground movement words, standing and crouching heights, collision radius, autoaim width |
+| `unit` | the unit block (`+0x17c..+0x2f0`; its blocks keep their counts only) | acceleration words, aiming and looking limits and rates, the seat list's order (pairs a rider with its seat) |
+| `materials` | the vehicle terrain words (`+0x94`) of `matg`'s 32 material rows (`+0x194`, `0x374` each) | ground friction, normal, depth and damping scales per material type |
 | `nodes` | the model's node names in Halo 1's order | pairs a mass point's node with the converted model's node |
 
-The converted `vehi` or `bipd` names its `h1mv` entry in a spare word pair,
-a four-character mark and a tag reference (the route `H1PC` and `H1PP` take,
-`crates/formats/tags/src/effects/h1_attachment.rs`). The entry is keyed
+The converted `vehi` or `bipd` names its `h1mv` entry in the spare word pair
+at `obje +0xa4`, the four characters `H1MV` and the entry's datum (the route
+`H1PC` and `H1PP` take, `crates/formats/tags/src/effects/h1_attachment.rs`).
+The entry's root (`h1_contract::physics::entry`) is a kind, a version and
+one data field per part. The entry is keyed
 `halo1\<path>.h1mv`; a conversion never reads its level or sandbox, so one
 entry serves every map.
 

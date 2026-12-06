@@ -76,6 +76,7 @@ fn kind_label(k: Kind) -> &'static str {
         Kind::Image => "Image",
         Kind::Screen => "Screen",
         Kind::Tag => "Tag",
+        Kind::Reference => "Card",
     }
 }
 
@@ -210,6 +211,9 @@ fn detail(
         Some(Target::Screen(pick)) => {
             theme::section(ui, "Screen");
             screen(ui, app, st, item, pick, actions, gpu);
+        }
+        Some(Target::Card(_)) => {
+            ui.text_disabled("Its card is open in the frame: the evidence, the numbers and the rules are there.");
         }
         Some(Target::Tag(_)) => {
             ui.text_disabled("Its tag is open in its editor: the fields and the preview are there.");

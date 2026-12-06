@@ -532,10 +532,8 @@ pub fn decode_image<R: Read + Seek>(
     id: TagId,
     index: usize,
 ) -> Option<Image> {
-    let tags::TagData::Bitmap(b) = tags::DecodedTag::read(map, id).ok()?.data else {
-        return None;
-    };
-    let d = assets::decode_image(b.images.get(index)?, files).ok()?;
+    let image = tags::Image::read(map, id, index).ok()?;
+    let d = assets::decode_image(&image, files).ok()?;
     let mut levels: Vec<_> = d.levels.into_iter().filter(|l| l.face == 0 && l.depth <= 1).collect();
     levels.sort_by_key(|l| l.level);
     // The whole decoded chain: the native pass samples with mipmaps, as
@@ -552,23 +550,48 @@ pub fn shader_bitmaps<R: Read + Seek>(map: &mut Map<R>, shader: TagId) -> Result
     if tag.group != map::FourCC(*b"shad") {
         return Err("not a shader".into());
     }
-    let address = tag.location.ok_or("shader has no payload")?.address;
+    let space = tag.location.ok_or("shader has no payload")?.space;
     let bytes = map.read_tag_bytes(shader)?;
-    let view = TagView::new(&bytes, address);
-    let word = |b: &[u8], o: usize| -> Option<u32> { Some(u32::from_le_bytes(b.get(o..o + 4)?.try_into().ok()?)) };
-    let template = word(&bytes, 4)
-        .and_then(|id| map.tag(TagId(id)).ok())
+    let word = |b: &[u8], o: usize| -> Result<u32, Error> {
+        Ok(u32::from_le_bytes(
+            b.get(o..o + 4).ok_or("short shader record")?.try_into()?,
+        ))
+    };
+    let template = map
+        .tag(TagId(word(&bytes, 4)?))
+        .ok()
         .and_then(|t| t.name.clone())
         .unwrap_or_default();
-    let root = view.at(0, 0x54)?;
-    let post = view.block(root, 0x20, 0x7c)?;
-    let post = post.first().ok_or("no compiled postprocess")?;
-    let ids = view
-        .block(post, 4, 0xc)?
-        .iter()
-        .filter_map(|b| word(b, 0).map(TagId))
-        .filter(|id| *id != TagId::NULL)
-        .collect();
+    // Converted maps can share either block beyond the shader's own tag
+    // payload. Resolve both against the map's metadata address space.
+    let block = |record: &[u8], at, stride| -> Result<Option<(u64, u32)>, Error> {
+        let count = word(record, at)?;
+        if count == 0 {
+            return Ok(None);
+        }
+        let address = word(record, at + 4)?;
+        if !address.is_multiple_of(4) || count > tags::shader::MAX_BLOCK_ELEMENTS {
+            return Err("invalid compiled shader block".into());
+        }
+        let size = count
+            .checked_mul(stride)
+            .ok_or("compiled shader block overflow")?;
+        Ok(Some((space.translate(address, size)?, size)))
+    };
+    let (offset, _) = block(&bytes, 0x20, 0x7c)?.ok_or("no compiled postprocess")?;
+    let post = map.read_file_range(offset, 0x7c)?;
+    let mut ids = Vec::new();
+    if let Some((offset, size)) = block(&post, 4, 0xc)? {
+        for param in map
+            .read_file_range(offset, u64::from(size))?
+            .chunks_exact(0xc)
+        {
+            let id = TagId(word(param, 0)?);
+            if id != TagId::NULL {
+                ids.push(id);
+            }
+        }
+    }
     Ok((template, ids))
 }
 

@@ -391,10 +391,13 @@ fn interior(t: &Transport) -> Vec<bool> {
 /// One channel of the fit's design over its rows: per row, the groups
 /// whose basis is not zero there and their values, in group order. A zero
 /// term adds nothing to the normal equations (their sums start at `+0`),
-/// so the passes skip it.
+/// so the passes skip it. An entry is the group's index and the basis
+/// value as the solve stored it (an `f32`, widened exactly where it is
+/// read): 8 bytes, the fit's largest buffer (three channels of every fit
+/// row's groups, [`Design::bytes`]).
 struct Design {
     offsets: Vec<usize>,
-    entries: Vec<(usize, f64)>,
+    entries: Vec<(u32, f32)>,
 }
 
 impl Design {
@@ -404,9 +407,9 @@ impl Design {
         let mut entries = Vec::new();
         for &i in rows {
             for (j, b) in bases.iter().enumerate() {
-                let a = f64::from(b.receiver(i)[c]);
+                let a = b.receiver(i)[c];
                 if a != 0.0 {
-                    entries.push((j, a));
+                    entries.push((u32::try_from(j).expect("under 4 G groups"), a));
                 }
             }
             offsets.push(entries.len());
@@ -414,8 +417,17 @@ impl Design {
         Self { offsets, entries }
     }
 
-    fn row(&self, n: usize) -> &[(usize, f64)] {
-        &self.entries[self.offsets[n]..self.offsets[n + 1]]
+    /// Row `n`'s groups and their values.
+    fn row(&self, n: usize) -> impl Iterator<Item = (usize, f64)> + Clone + '_ {
+        self.entries[self.offsets[n]..self.offsets[n + 1]]
+            .iter()
+            .map(|&(x, a)| (x as usize, f64::from(a)))
+    }
+
+    /// The heap the design holds.
+    fn bytes(&self) -> usize {
+        self.offsets.capacity() * std::mem::size_of::<usize>()
+            + self.entries.capacity() * std::mem::size_of::<(u32, f32)>()
     }
 }
 
@@ -440,14 +452,14 @@ fn scales_channel(
         let mut h = vec![0.0f64; k];
         for (n, &i) in rows.iter().enumerate() {
             let row = design.row(n);
-            for &(x, a) in row {
+            for (x, a) in row.clone() {
                 let ax = a * w[n];
                 if ax == 0.0 {
                     continue;
                 }
                 h[x] += ax * b(i);
                 let gx = &mut g[x * k..(x + 1) * k];
-                for &(y, ay) in row {
+                for (y, ay) in row.clone() {
                     gx[y] += ax * ay;
                 }
             }
@@ -457,12 +469,11 @@ fn scales_channel(
             .iter()
             .enumerate()
             .map(|(n, &i)| {
-                let row = design.row(n);
-                for &(x, a) in row {
+                for (x, a) in design.row(n) {
                     dense[x] = a;
                 }
                 let r = (0..k).map(|j| dense[j] * s[j]).sum::<f64>() - b(i);
-                for &(x, _) in row {
+                for (x, _) in design.row(n) {
                     dense[x] = 0.0;
                 }
                 r
@@ -751,6 +762,9 @@ mod tests {
             let mut got = vec![[0.0f32; 3]; k];
             for c in 0..3 {
                 let design = Design::new(&bases, &rows, c);
+                // 8 bytes an entry, no more than a group a row.
+                assert!(design.bytes() <= (rows.len() + 1) * 8 + design.entries.len().max(1) * 2 * 8);
+                assert!(design.entries.len() <= rows.len() * k);
                 for (j, s) in scales_channel(&design, &target, &rows, over_cost, c, k).iter().enumerate() {
                     got[j][c] = *s as f32;
                 }

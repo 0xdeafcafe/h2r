@@ -29,9 +29,9 @@ impl Provider for Plans {
             ),
             def(
                 m::PLAN_SET,
-                "Makes `plan` the package's plan and writes `sources/<map>/plan.yaml`; the block-out is not touched. Answers the plan's marks by what the generator does with them: `makes` (cover, high-ground, footpath), `unsupported` (a tip of the vocabulary not generated yet) and `unread` (a tip outside it). INVALID_PARAMS when `plan` is not a plan (an object, or its YAML text); NO_DOCUMENT when the package has no block-out document",
+                "Makes `plan` the package's plan and writes `sources/<map>/plan.yaml`; the block-out is not touched. Answers the plan's marks by what the generator does with them: `makes` (cover, high-ground, footpath), `unsupported` (a tip of the vocabulary not generated yet) and `unread` (a tip outside it), and its `references` block (the reference cards a brief gave it, docs/apps/studio/visual-bible.md) with `current`, whether its index revision is the checkout's cards' now. INVALID_PARAMS when `plan` is not a plan (an object, or its YAML text) or its references name a mark or card it does not have; NO_DOCUMENT when the package has no block-out document",
                 r#"{"plan":"any (the plan: an object, or its YAML text)","map?":"string (a package; default the open one)"}"#,
-                r#"{"map":"string","path":"string","marks":"integer","makes":"[string]","unsupported":"[string]","unread":"[string]"}"#,
+                r#"{"map":"string","path":"string","marks":"integer","makes":"[string]","unsupported":"[string]","unread":"[string]","references":"{index, cards, by_mark, current}|null"}"#,
                 r#"{"plan":{"map":"yard","size":[20,20],"regions":[{"id":"crate","tip":"cover","outline":[[1,1],[3,1],[3,2],[1,2]],"height":0.9}]}}"#,
             ),
             def(
@@ -113,6 +113,7 @@ fn plan_param(p: &P, key: &str) -> Result<Option<Plan>, RpcError> {
 
 fn set(app: &mut App, p: &P) -> Reply {
     let plan = plan_param(p, "plan")?.ok_or_else(|| invalid("plan: required"))?;
+    plan.check_references().map_err(|e| invalid(e.to_string()))?;
     app.plan_follow(p.opt_str("map")?)?;
     let path = app.plan_set(plan.clone())?;
     let pick = |f: &dyn Fn(&str, &str) -> bool| {
@@ -132,6 +133,15 @@ fn set(app: &mut App, p: &P) -> Reply {
         "makes": pick(&makes),
         "unsupported": pick(&|s, t| plan_gen::plan::known(t) && !makes(s, t)),
         "unread": pick(&|_, t| !plan_gen::plan::known(t)),
+        "references": plan.references.as_ref().map(|r| {
+            let now = super::reference::index_revision();
+            json!({
+                "index": r.index,
+                "cards": r.cards,
+                "by_mark": r.by_mark,
+                "current": now.as_deref() == Some(r.index.as_str()),
+            })
+        }),
     }))
 }
 

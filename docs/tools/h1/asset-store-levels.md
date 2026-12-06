@@ -30,6 +30,12 @@ The import runs three steps per source (the table in
 [asset-store.md](asset-store.md), "Import CLI"). The level step runs only
 when no tag its Halo 1 scenario reaches errored.
 
+For a multiplayer level, the import also builds the Elite first-person arms
+at `halo1\characters\elite\fp\fp.mode`. The inputs are the level's
+converted cyborg hands and the retail Elite mesh and materials from the
+Halo 2 disc. A failed fit refuses the level with its reason.
+[Node mapping and skin](objects/models.md#first-person-graphs).
+
 ## The closure test
 
 The closure is the scenario's references through the Halo 1 map, each tag as
