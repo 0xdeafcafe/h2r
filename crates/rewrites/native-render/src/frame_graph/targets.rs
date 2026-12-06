@@ -277,10 +277,16 @@ pub struct Targets {
     /// size ([`Self::lake`], `super::lake`), made at the first use.
     lake: Option<((u32, u32), [Target; 2], Target)>,
     lake_used: u64,
-    /// The live environment probe's cube, its face's colour and depth and
-    /// its refresh schedule (`super::probe`), made at the first use.
-    probe: Option<super::probe::ProbeTargets>,
-    probe_used: u64,
+    /// The live environment probes (`super::probe`): each game view's cube,
+    /// its face's colour and depth, made at the first draw, and the faces'
+    /// schedules. Shared with the other eye's set in a two-eye draw on a
+    /// Halo 1 level ([`Self::share_probes`]).
+    probes: std::sync::Arc<std::sync::Mutex<super::probe::ProbeSet>>,
+    /// `probes` is another set's ([`Self::share_probes`]).
+    probes_shared: bool,
+    /// The one-texel copies and the uniform of the early rows
+    /// (`super::reflections::plan_early`), made at the first use.
+    early_view: Option<gfx::external::ReflectionCopies>,
     /// A stereo draw's two-layer scene colour and depth, kept with the
     /// left eye's targets ([`Self::stereo_layers`]).
     stereo: Option<(crate::stereo::single_pass::Layered, crate::stereo::single_pass::Layered)>,
@@ -300,9 +306,45 @@ pub struct Targets {
 /// 30 Hz. A target made again after that is cleared, as a new one is.
 pub const IDLE_DRAWS: u64 = 1800;
 
+/// One-texel colour and depth, never read (the view is written with no
+/// march steps), no probe, and a view uniform of the march's size: the
+/// march's group where nothing is copied ([`Targets::glass_view`],
+/// [`Targets::early_view`]).
+fn one_texel_copies(device: &wgpu::Device, label: &str) -> gfx::external::ReflectionCopies {
+    let texture = |what: &str, format| {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(&format!("{label} {what}")),
+            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        })
+    };
+    let colour_texture = texture("colour", COLOUR_FORMAT);
+    let depth_texture = texture("depth", DEPTH_FORMAT);
+    let colour = colour_texture.create_view(&Default::default());
+    gfx::external::ReflectionCopies {
+        mirrors: [colour.clone(), colour.clone()],
+        probe: super::reflections::no_probe(device),
+        colour,
+        depth: depth_texture.create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() }),
+        colour_texture,
+        depth_texture,
+        view: device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size: shaders::psh::ssr::UNIFORM_SIZE as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        }),
+    }
+}
+
 impl Targets {
     pub fn new(scale: RenderScale) -> Self {
-        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, reflection: None, glass_view: None, lake: None, lake_used: 0, probe: None, probe_used: 0, stereo: None, stereo_peeks: Vec::new(), tick: 0, reflection_used: 0, stereo_used: 0, last_used: 0 }
+        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, reflection: None, glass_view: None, lake: None, lake_used: 0, probes: Default::default(), probes_shared: false, early_view: None, stereo: None, stereo_peeks: Vec::new(), tick: 0, reflection_used: 0, stereo_used: 0, last_used: 0 }
     }
 
     /// The two display buffers at 0x00509354 alternate on a game present.
@@ -501,27 +543,56 @@ impl Targets {
         self.lake.as_ref().filter(|(at, _, _)| *at == size).map(|(_, colours, _)| [colours[0].view.clone(), colours[1].view.clone()])
     }
 
-    /// The live environment probe's targets (`super::probe`): its cube,
-    /// the face's colour and depth, and its schedule. Made at the first use;
-    /// a new probe draws all its faces first.
-    pub(crate) fn probe(&mut self, device: &wgpu::Device) -> &mut super::probe::ProbeTargets {
-        self.probe_used = self.tick;
-        self.last_used = self.tick;
-        self.probe.get_or_insert_with(|| super::probe::ProbeTargets::new(device))
-    }
-
-    /// The probe's cube as a layer-8 object pass reads it
-    /// (`ReflectionCopies::probe`), when it is made.
-    pub(crate) fn probe_view(&self) -> Option<wgpu::TextureView> {
-        self.probe.as_ref().map(|p| p.view.clone())
-    }
-
-    /// A frame that draws no probe (the row below Full, a multiplayer
-    /// game): the probe's next frame draws all its faces again.
-    pub(crate) fn forget_probe(&mut self) {
-        if let Some(p) = &mut self.probe {
-            p.schedule.forget();
+    /// The frame's probes for `sites` (`super::probe::Schedules::plan`):
+    /// the faces each view's cube draws this frame. A frame with sites
+    /// keeps the cubes alive ([`Self::end_draw`]).
+    pub(crate) fn plan_probes(&mut self, sites: &[super::probe::Site], halo1: bool, cut: bool, draw: Option<u64>) -> Vec<super::probe::ProbePlan> {
+        let mut set = self.probes.lock().unwrap_or_else(|e| e.into_inner());
+        if !sites.is_empty() {
+            self.last_used = self.tick;
         }
+        set.schedules.plan(sites, halo1, cut, draw)
+    }
+
+    /// `f` of game view `view`'s probe (`super::probe`): its cube and the
+    /// face's colour and depth, made at the first use (a new cube's first
+    /// plan draws all its faces).
+    pub(crate) fn with_probe<R>(&mut self, device: &wgpu::Device, view: u8, f: impl FnOnce(&mut super::probe::ProbeTargets) -> R) -> R {
+        self.last_used = self.tick;
+        let tick = self.tick;
+        let mut set = self.probes.lock().unwrap_or_else(|e| e.into_inner());
+        let n = match set.cubes.iter().position(|(v, _, _)| *v == view) {
+            Some(n) => n,
+            None => {
+                set.cubes.push((view, super::probe::ProbeTargets::new(device), tick));
+                set.cubes.len() - 1
+            }
+        };
+        let (_, probe, used) = &mut set.cubes[n];
+        *used = tick;
+        f(probe)
+    }
+
+    /// Game view `view`'s probe cube as a marked pass reads it
+    /// (`ReflectionCopies::probe`), when it is made.
+    pub(crate) fn probe_view(&self, view: u8) -> Option<wgpu::TextureView> {
+        let set = self.probes.lock().unwrap_or_else(|e| e.into_inner());
+        set.cubes.iter().find(|(v, _, _)| *v == view).map(|(_, p, _)| p.view.clone())
+    }
+
+    /// This set's probes become `from`'s (`shared`), or its own again: a
+    /// two-eye draw on a Halo 1 level shares the first eye's cubes and
+    /// schedules with the second eye's walk and a scope's ring, so both
+    /// eyes read one cube that only the first draws
+    /// (docs/rewrites/native-render/h1-live-reflections.md, decision 8).
+    pub(crate) fn share_probes(&mut self, from: &Targets, shared: bool) {
+        let same = std::sync::Arc::ptr_eq(&self.probes, &from.probes);
+        if shared && !same {
+            self.probes = from.probes.clone();
+        } else if !shared && same {
+            self.probes = Default::default();
+        }
+        self.probes_shared = shared;
     }
 
     /// What a frame with Glamour on and Reflections below Full binds in the
@@ -529,42 +600,16 @@ impl Targets {
     /// written with no march steps), and the view uniform the copy stage
     /// fills for the glass boost ([`super::reflections`]).
     pub(crate) fn glass_view(&mut self, device: &wgpu::Device) -> gfx::external::ReflectionCopies {
-        self.glass_view
-            .get_or_insert_with(|| {
-                let texture = |label, format| {
-                    device.create_texture(&wgpu::TextureDescriptor {
-                        label: Some(label),
-                        size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
-                        mip_level_count: 1,
-                        sample_count: 1,
-                        dimension: wgpu::TextureDimension::D2,
-                        format,
-                        usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                        view_formats: &[],
-                    })
-                };
-                let colour_texture = texture("glass view colour", COLOUR_FORMAT);
-                let depth_texture = texture("glass view depth", DEPTH_FORMAT);
-                let colour = colour_texture.create_view(&Default::default());
-                gfx::external::ReflectionCopies {
-                    mirrors: [colour.clone(), colour.clone()],
-                    probe: super::reflections::no_probe(device),
-                    colour,
-                    depth: depth_texture.create_view(&wgpu::TextureViewDescriptor {
-                        aspect: wgpu::TextureAspect::DepthOnly,
-                        ..Default::default()
-                    }),
-                    colour_texture,
-                    depth_texture,
-                    view: device.create_buffer(&wgpu::BufferDescriptor {
-                        label: Some("glass view"),
-                        size: shaders::psh::ssr::UNIFORM_SIZE as u64,
-                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
-                        mapped_at_creation: false,
-                    }),
-                }
-            })
-            .clone()
+        self.glass_view.get_or_insert_with(|| one_texel_copies(device, "glass view")).clone()
+    }
+
+    /// The early rows of a Halo 1 level's views
+    /// (`super::reflections::plan_early`): one-texel colour and depth and a
+    /// view uniform of their own, apart from the late rows the copy stage
+    /// writes, so a pass drawn before the copy reads rows no later stage
+    /// has written over.
+    pub(crate) fn early_view(&mut self, device: &wgpu::Device) -> gfx::external::ReflectionCopies {
+        self.early_view.get_or_insert_with(|| one_texel_copies(device, "reflection early view")).clone()
     }
 
     /// The two-layer scene colour and depth a stereo draw's multiview run
@@ -653,9 +698,7 @@ impl Targets {
         if !live(self.lake_used) {
             self.lake = None;
         }
-        if !live(self.probe_used) {
-            self.probe = None;
-        }
+        self.probes.lock().unwrap_or_else(|e| e.into_inner()).cubes.retain(|(_, _, used)| now.saturating_sub(*used) <= IDLE_DRAWS);
         if !live(self.stereo_used) {
             self.stereo = None;
             self.stereo_peeks.clear();
@@ -695,8 +738,11 @@ impl Targets {
         if let Some(clouds) = &self.clouds {
             add("clouds", clouds.bytes());
         }
-        if let Some(probe) = &self.probe {
-            add("probe", probe.bytes());
+        // A set shared from another eye's is counted there.
+        if !self.probes_shared {
+            for (_, probe, _) in &self.probes.lock().unwrap_or_else(|e| e.into_inner()).cubes {
+                add("probe", probe.bytes());
+            }
         }
     }
 }

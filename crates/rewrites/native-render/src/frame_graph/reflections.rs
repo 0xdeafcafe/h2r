@@ -69,10 +69,10 @@ pub(crate) fn plan(
     options: RenderOptions,
     march: March,
     lakes: &[super::lake::LakeMirror],
-    probe: Option<&super::probe::ProbePlan>,
+    probes: &[super::probe::ProbePlan],
 ) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
     let copy = options.reflections == Reflections::Full;
-    if !copy && options.glamour != Glamour::On && lakes.is_empty() {
+    if !copy && options.glamour != Glamour::On && lakes.is_empty() && probes.is_empty() {
         return Vec::new();
     }
     let march = March { glass: crate::glamour::glass_boost(options.glamour == Glamour::On), ..if copy { march } else { glass_march(march) } };
@@ -96,10 +96,120 @@ pub(crate) fn plan(
         // last frame's, otherwise.
         let planar = copy && mirrored_before(ops, i, slot.view);
         let lakes = lakes_of(lakes, slot.view, &camera);
-        let row = probe_of(probe, slot.view, &camera);
+        let row = probe_of(probes, slot.view, &camera);
         out.push((before, *slot, Box::new(CopyStage { camera, rect, march, copy, planar, lakes, probe: row }) as Box<dyn Stage>));
     }
+    // A Halo 1 level's view with a probe and no layer 8 or water: the
+    // stage goes where its probe is drawn, so the passes after it (its
+    // sorted glass) read the probe's rows.
+    for p in probes {
+        if seen.contains(&p.view) {
+            continue;
+        }
+        seen.push(p.view);
+        let Some(camera) = cameras.get(p.view) else { continue };
+        let Some(rect) = guest_rect(&camera) else { continue };
+        let slot = SlotAt { slot: frame_types::Slot::Opaque, view: p.view };
+        let planar = copy && mirrored_before(ops, p.at + 1, p.view);
+        let lakes = lakes_of(lakes, p.view, &camera);
+        let row = probe_of(probes, p.view, &camera);
+        out.push((p.at, slot, Box::new(CopyStage { camera, rect, march, copy, planar, lakes, probe: row }) as Box<dyn Stage>));
+    }
     out
+}
+
+/// The stage that writes a Halo 1 level's early rows
+/// (docs/rewrites/native-render/h1-live-reflections.md, "The frame").
+pub const EARLY_STAGE: &str = "reflection_view";
+
+/// What one view's early rows hold ([`plan_early`]): the view under its
+/// camera with no march steps ([`glass_march`]), no lake mirrors (none is
+/// drawn yet), and its probe's rows where the cube was whole before this
+/// frame (`ProbePlan::ready`), else none.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct EarlyRows {
+    pub camera: RenderCamera,
+    pub rect: (u32, u32, u32, u32),
+    pub march: March,
+    pub lakes: Lakes,
+    pub probe: Probe,
+}
+
+/// Each probe's view's early rows, by the op they follow: the op before
+/// the view's first stage, so every pass of the view drawn before its
+/// faces and its `reflection_copy` (layer 3, the objects) reads the cube
+/// the last frames left. A view whose first stage opens the frame has no
+/// op to follow: it is named once and gets none, so its early readers
+/// find no probe and read their cube.
+pub(crate) fn early_rows(ops: &[FrameOp], cameras: &Cameras, march: March, probes: &[super::probe::ProbePlan]) -> Vec<(usize, SlotAt, EarlyRows)> {
+    let mut out = Vec::new();
+    for p in probes {
+        let Some((first, slot)) = ops.iter().enumerate().find_map(|(i, op)| match op {
+            FrameOp::Stage { slot, .. } if slot.view == p.view && slot.slot.in_game_view() => Some((i, *slot)),
+            _ => None,
+        }) else {
+            continue;
+        };
+        let Some(before) = first.checked_sub(1) else {
+            logging::error_once!(target: "native_render", "{EARLY_STAGE}: game view {}'s first stage opens the frame; its early rows are not written", p.view);
+            continue;
+        };
+        let Some(camera) = cameras.get(p.view) else { continue };
+        let Some(rect) = guest_rect(&camera) else { continue };
+        let probe = if p.ready { Probe { eye: camera.position, drawn: true, centre: p.centre, radius: super::probe::RADIUS } } else { Probe::default() };
+        let lakes = Lakes { eye_z: camera.position[2], distortion: shaders::psh::ssr::LAKE_DISTORTION, ..Lakes::default() };
+        out.push((before, slot, EarlyRows { camera, rect, march: glass_march(march), lakes, probe }));
+    }
+    out
+}
+
+/// The `reflection_view` stages of a Halo 1 level's frame
+/// (`FrameScene::halo1`) at Planar or Full: one per probe ([`early_rows`]),
+/// each writing its view's rows into `view` (`super::Targets::early_view`).
+/// None for a Halo 2 level or Retail, which plan no probe of this kind.
+pub(crate) fn plan_early(
+    ops: &[FrameOp],
+    cameras: &Cameras,
+    halo1: bool,
+    march: March,
+    probes: &[super::probe::ProbePlan],
+    view: Option<&wgpu::Buffer>,
+) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
+    let Some(view) = view.filter(|_| halo1) else { return Vec::new() };
+    early_rows(ops, cameras, march, probes)
+        .into_iter()
+        .map(|(at, slot, rows)| (at, slot, Box::new(EarlyStage { rows, view: view.clone() }) as Box<dyn Stage>))
+        .collect()
+}
+
+/// Writes one view's early rows ([`EarlyRows`]) into the early uniform.
+struct EarlyStage {
+    rows: EarlyRows,
+    view: wgpu::Buffer,
+}
+
+impl Stage for EarlyStage {
+    fn name(&self) -> &'static str {
+        EARLY_STAGE
+    }
+
+    fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+        let r = &self.rows;
+        let rect = texel_viewport(r.rect, t.size);
+        let bytes = view_of(&r.camera, rect, r.march).to_bytes_all(&r.lakes, &r.probe);
+        let staging = t.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("reflection early view staging"),
+            contents: &bytes,
+            usage: wgpu::BufferUsages::COPY_SRC,
+        });
+        let view = self.view.clone();
+        StageWork::Encoded(ExternalEncoded {
+            ranges: 1,
+            draws: 0,
+            passes: 0,
+            commands: Box::new(move |encoder| encoder.copy_buffer_to_buffer(&staging, 0, &view, 0, bytes.len() as u64)),
+        })
+    }
 }
 
 /// Game view `view`'s lake row from the frame's `lakes`: its mirrors'
@@ -114,9 +224,9 @@ pub(crate) fn lakes_of(lakes: &[super::lake::LakeMirror], view: u8, camera: &Ren
 }
 
 /// Game view `view`'s probe rows: the frame's probe ([`super::probe`])
-/// when it is drawn for that view, else none (the material's cube).
-pub(crate) fn probe_of(probe: Option<&super::probe::ProbePlan>, view: u8, camera: &RenderCamera) -> Probe {
-    match probe.filter(|p| p.view == view) {
+/// when one is drawn for that view, else none (the material's cube).
+pub(crate) fn probe_of(probes: &[super::probe::ProbePlan], view: u8, camera: &RenderCamera) -> Probe {
+    match probes.iter().find(|p| p.view == view) {
         Some(p) => Probe { eye: camera.position, drawn: true, centre: p.centre, radius: super::probe::RADIUS },
         None => Probe::default(),
     }
@@ -466,7 +576,7 @@ mod tests {
             stage(Slot::Opaque, 1, Some(8)),
             stage(Slot::Transparents, 0, Some(8)),
         ];
-        let planned = plan(&ops, &cameras(), full(), March::default(), &[], None);
+        let planned = plan(&ops, &cameras(), full(), March::default(), &[], &[]);
         let at: Vec<(usize, u8)> = planned.iter().map(|(i, s, _)| (*i, s.view)).collect();
         assert_eq!(at, [(1, 0), (4, 1)]);
         assert!(planned.iter().all(|(_, _, s)| s.name() == COPY_STAGE));
@@ -480,12 +590,12 @@ mod tests {
         let ops = vec![stage(Slot::Opaque, 0, Some(7)), stage(Slot::Opaque, 0, None), stage(Slot::Opaque, 0, Some(8))];
         for reflections in [Reflections::Retail, Reflections::Planar] {
             let options = RenderOptions { reflections, ..Default::default() };
-            assert!(plan(&ops, &cameras(), options, March::default(), &[], None).is_empty());
+            assert!(plan(&ops, &cameras(), options, March::default(), &[], &[]).is_empty());
         }
-        assert_eq!(plan(&ops, &cameras(), full(), March::default(), &[], None).len(), 1);
-        assert!(plan(&[stage(Slot::Opaque, 0, Some(7))], &cameras(), full(), March::default(), &[], None).is_empty());
-        assert!(plan(&[stage(Slot::Opaque, 0, Some(8))], &cameras(), full(), March::default(), &[], None).is_empty(), "no op before it");
-        assert!(plan(&ops, &Cameras { eye_view: false, views: Vec::new(), sealed: Vec::new(), fog: Vec::new(), aux: Vec::new(), counts: Default::default() }, full(), March::default(), &[], None).is_empty());
+        assert_eq!(plan(&ops, &cameras(), full(), March::default(), &[], &[]).len(), 1);
+        assert!(plan(&[stage(Slot::Opaque, 0, Some(7))], &cameras(), full(), March::default(), &[], &[]).is_empty());
+        assert!(plan(&[stage(Slot::Opaque, 0, Some(8))], &cameras(), full(), March::default(), &[], &[]).is_empty(), "no op before it");
+        assert!(plan(&ops, &Cameras { eye_view: false, views: Vec::new(), sealed: Vec::new(), fog: Vec::new(), aux: Vec::new(), counts: Default::default() }, full(), March::default(), &[], &[]).is_empty());
     }
 
     /// The mirror a view's marched passes fall back to is its own and
@@ -500,7 +610,7 @@ mod tests {
         assert!(!mirrored_before(&ops, 3, 1), "view 1's mirror is after the pass");
         assert!(mirrored_before(&ops, 99, 1), "ops past the end are all the ops");
         // The plan still copies the view once, with or without the mirror.
-        assert_eq!(plan(&ops, &cameras(), full(), March::default(), &[], None).len(), 1);
+        assert_eq!(plan(&ops, &cameras(), full(), March::default(), &[], &[]).len(), 1);
     }
 
     /// A frame with lake mirrors plans the stage under Planar for every
@@ -512,8 +622,8 @@ mod tests {
         let ops = vec![stage(Slot::Opaque, 0, Some(7)), stage(Slot::Opaque, 0, Some(8)), stage(Slot::Opaque, 1, Some(7)), stage(Slot::Opaque, 1, Some(8))];
         let lakes = [LakeMirror { at: 0, view: 0, slot: 0, height: 2.0 }, LakeMirror { at: 0, view: 0, slot: 1, height: -1.0 }];
         let planar = RenderOptions { reflections: Reflections::Planar, ..Default::default() };
-        assert_eq!(plan(&ops, &cameras(), planar, March::default(), &lakes, None).len(), 2, "both views");
-        assert!(plan(&ops, &cameras(), planar, March::default(), &[], None).is_empty());
+        assert_eq!(plan(&ops, &cameras(), planar, March::default(), &lakes, &[]).len(), 2, "both views");
+        assert!(plan(&ops, &cameras(), planar, March::default(), &[], &[]).is_empty());
         let c = camera();
         let row = lakes_of(&lakes, 0, &c);
         assert_eq!((row.heights, row.count, row.eye_z), ([2.0, -1.0], 2, c.position[2]));
@@ -528,9 +638,9 @@ mod tests {
         let ops = vec![stage(Slot::Opaque, 0, Some(7)), stage(Slot::Opaque, 0, Some(15))];
         let lakes = [LakeMirror { at: 0, view: 0, slot: 0, height: 2.0 }];
         let planar = RenderOptions { reflections: Reflections::Planar, ..Default::default() };
-        let planned = plan(&ops, &cameras(), planar, March::default(), &lakes, None);
+        let planned = plan(&ops, &cameras(), planar, March::default(), &lakes, &[]);
         assert_eq!(planned.iter().map(|(at, slot, _)| (*at, slot.view)).collect::<Vec<_>>(), [(0, 0)]);
-        assert!(plan(&ops, &cameras(), planar, March::default(), &[], None).is_empty(), "no mirror, no stage");
+        assert!(plan(&ops, &cameras(), planar, March::default(), &[], &[]).is_empty(), "no mirror, no stage");
     }
 
     /// With Glamour On and Reflections below Full the stage is planned to
@@ -540,10 +650,59 @@ mod tests {
     fn glamour_plans_a_view_only_stage_without_the_march() {
         let ops = vec![stage(Slot::Opaque, 0, Some(7)), stage(Slot::Opaque, 0, Some(8))];
         let glamour = RenderOptions { glamour: Glamour::On, ..Default::default() };
-        assert_eq!(plan(&ops, &cameras(), glamour, March::default(), &[], None).len(), 1);
-        assert!(plan(&ops, &cameras(), RenderOptions { glamour: Glamour::Off, ..glamour }, March::default(), &[], None).is_empty());
+        assert_eq!(plan(&ops, &cameras(), glamour, March::default(), &[], &[]).len(), 1);
+        assert!(plan(&ops, &cameras(), RenderOptions { glamour: Glamour::Off, ..glamour }, March::default(), &[], &[]).is_empty());
         assert_eq!(glass_march(March::default()).steps, 0);
         assert_eq!(glass_march(March::default()).glass, March::default().glass);
+    }
+
+    fn probe_plan(at: usize, view: u8, ready: bool) -> super::super::probe::ProbePlan {
+        super::super::probe::ProbePlan { at, view, centre: [4.0, 5.0, 6.0], camera: camera(), faces: vec![0, 1], ready }
+    }
+
+    /// A Halo 1 level's early rows go before each probed view's first
+    /// stage, with no march steps and no lake rows; the probe's rows only
+    /// where the cube was whole before the frame. A view whose first stage
+    /// opens the frame gets none.
+    #[test]
+    fn the_early_stage_precedes_the_views_first_stage_and_writes_no_march() {
+        let ops = vec![
+            FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
+            stage(Slot::Opaque, 0, Some(3)),
+            stage(Slot::Opaque, 0, Some(8)),
+            stage(Slot::Opaque, 1, Some(3)),
+            stage(Slot::Opaque, 1, Some(8)),
+        ];
+        let probes = [probe_plan(1, 0, true), probe_plan(3, 1, false)];
+        let rows = early_rows(&ops, &cameras(), March::default(), &probes);
+        assert_eq!(rows.iter().map(|(at, slot, _)| (*at, slot.view)).collect::<Vec<_>>(), [(0, 0), (2, 1)]);
+        for (_, _, r) in &rows {
+            assert_eq!(r.march.steps, 0, "no march");
+            assert_eq!(r.lakes.count, 0, "no lake mirror is drawn yet");
+        }
+        assert_eq!((rows[0].2.probe.drawn, rows[0].2.probe.centre), (true, [4.0, 5.0, 6.0]), "a whole cube");
+        assert!(!rows[1].2.probe.drawn, "a new cube is not read before its faces");
+        assert!(early_rows(&ops[1..], &cameras(), March::default(), &probes[..1]).is_empty(), "the view's first stage opens the frame");
+        assert!(plan_early(&ops, &cameras(), false, March::default(), &probes, None).is_empty(), "Halo 2");
+    }
+
+    /// Retail plans no probe, so no early rows and no stage of the
+    /// probe's; at Planar a Halo 1 level's probed views get the late rows
+    /// too, with no copy and no march steps, also a view with no layer 8
+    /// (at its probe's op).
+    #[test]
+    fn probes_plan_the_late_rows_at_planar_and_retail_plans_none() {
+        let ops = vec![stage(Slot::Opaque, 0, Some(3)), stage(Slot::Opaque, 0, Some(8)), stage(Slot::Opaque, 1, Some(3)), stage(Slot::Opaque, 1, Some(15))];
+        let retail = RenderOptions::default();
+        assert!(plan(&ops, &cameras(), retail, March::default(), &[], &[]).is_empty());
+        assert!(early_rows(&ops, &cameras(), March::default(), &[]).is_empty());
+        let planar = RenderOptions { reflections: Reflections::Planar, ..Default::default() };
+        let probes = [probe_plan(0, 0, true), probe_plan(2, 1, true)];
+        let planned = plan(&ops, &cameras(), planar, March::default(), &[], &probes);
+        assert_eq!(planned.iter().map(|(at, slot, s)| (*at, slot.view, s.name())).collect::<Vec<_>>(), [(0, 0, COPY_STAGE), (2, 1, COPY_STAGE)]);
+        let row = probe_of(&probes, 1, &camera());
+        assert!(row.drawn && row.centre == [4.0, 5.0, 6.0]);
+        assert!(!probe_of(&probes, 2, &camera()).drawn);
     }
 
     /// The march's basis is the camera's: a world direction along the
