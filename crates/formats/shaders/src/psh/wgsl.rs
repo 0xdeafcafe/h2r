@@ -218,8 +218,10 @@ pub struct PixelOptions {
     /// and puts [`LIGHTMAP_WGSL`]'s irradiance in the fetch's place,
     /// `ambient_c * (1 + s * dot(vec_c, n - z)) + k_c * max(0, dot(sun, n)) * shade`,
     /// `shade` the sun layer's baked `V`, or the cascades' lit fraction
-    /// under Lighting Dynamic. The arm's block ([`LightmapArmBlock`])
-    /// carries `k`, `s`, which shade, and whether the bundle draws;
+    /// under Lighting Dynamic, where `sun` is also the live sun turned
+    /// into the texel's tangent frame (`xps_lm_live_sun`). The arm's block
+    /// ([`LightmapArmBlock`]) carries `k`, `s`, which shade, the bake's sun
+    /// and whether the bundle draws;
     /// where it does not the stage's own page is the colour, as retail's.
     /// Takes the place of [`Self::sun_stage`]. `None` (the default) is
     /// retail's program, byte for byte, and is left out of persisted keys.
@@ -318,17 +320,34 @@ pub struct LightmapArmBlock {
     /// where it is the baked `V`; `z`: 1 where the light is drawn to the
     /// power 1 / 2.2 (`content::lightmap_bundle::Transfer::Gamma22`).
     pub p: [f32; 4],
+    /// `xyz`: the world-space direction towards the sun the bundle's sun
+    /// layer was baked with (`content::lightmap_bundle::Sun::direction`);
+    /// `w`: 1 when it is known. Under Dynamic the arm turns the live sun
+    /// (the sun block's `light`) into each texel's tangent frame through
+    /// it ([`LIGHTMAP_ARM_WGSL`]'s `xps_lm_live_sun`), so the sun's facing
+    /// follows the live sun; with `w` 0 the layer's baked facing stays.
+    pub d: [f32; 4],
 }
 
 impl LightmapArmBlock {
     /// The block's size in bytes.
-    pub const SIZE: usize = 32;
+    pub const SIZE: usize = 48;
 
     /// The block of a bundle whose sun is `k` (colour times power) and
     /// whose vectors are stored over `s`, shaded by the cascades when
     /// `live` (Lighting Dynamic) and by the baked `V` otherwise.
     pub fn bundle(k: [f32; 3], s: f32, live: bool) -> Self {
-        Self { k: [k[0], k[1], k[2], 1.0], p: [s, if live { 1.0 } else { 0.0 }, 0.0, 0.0] }
+        Self { k: [k[0], k[1], k[2], 1.0], p: [s, if live { 1.0 } else { 0.0 }, 0.0, 0.0], d: [0.0; 4] }
+    }
+
+    /// This block with the direction towards the sun the bundle's sun layer
+    /// was baked with (`None`: unknown, the baked facing stays).
+    pub fn with_baked_sun(mut self, to_sun: Option<[f32; 3]>) -> Self {
+        self.d = match to_sun {
+            Some([x, y, z]) => [x, y, z, 1.0],
+            None => [0.0; 4],
+        };
+        self
     }
 
     /// This block with the light drawn to the power 1 / 2.2 when `gamma`:
@@ -345,7 +364,7 @@ impl LightmapArmBlock {
 
     /// The uniform buffer bytes in WGSL member order.
     pub fn to_bytes(&self) -> Vec<u8> {
-        self.k.iter().chain(&self.p).flat_map(|f| f.to_le_bytes()).collect()
+        self.k.iter().chain(&self.p).chain(&self.d).flat_map(|f| f.to_le_bytes()).collect()
     }
 }
 
@@ -357,6 +376,9 @@ struct XpsLmArm {
     // x: the vectors' scale s; y: 1 where the cascades shade the sun;
     // z: 1 where the light is drawn to the power 1 / 2.2.
     p: vec4f,
+    // xyz: the world direction towards the sun the sun layer was baked
+    // with; w: 1 when it is known.
+    d: vec4f,
 }
 @group(1) @binding(16) var xps_lm_ambient: texture_2d<f32>;
 @group(1) @binding(17) var xps_lm_red: texture_2d<f32>;
@@ -372,6 +394,42 @@ fn xps_lm_normal(v: vec3f) -> vec3f {
         return vec3f(0.0, 0.0, 1.0);
     }
     return v / l;
+}
+
+// The live sun in the texel's tangent frame, with the baked V
+// (docs/rewrites/native-render/lighting/live-sun-facing.md; the CPU reference is
+// content::lightmap_bundle::irradiance::live_sun). `baked` is the sun
+// layer's texel: the bake's sun (xps_lm.d) in the tangent frame, and V.
+// `n` is the fragment's geometric normal in world space (or zero) and
+// `to_eye` points from the fragment to the eye, which picks the normal's
+// side. The world frame (n, the bake's sun along the surface) maps onto
+// the tangent frame (z, baked.xy), right-handed, and carries the live
+// sun (xps_sun.light) across. With no normal, no known bake direction or
+// no live sun the layer's baked facing stays.
+fn xps_lm_live_sun(baked: vec4f, n: vec3f, to_eye: vec3f) -> vec4f {
+    let l = xps_sun.light.xyz;
+    let d = xps_lm.d.xyz;
+    let nl = length(n);
+    if xps_lm.d.w < 0.5 || nl < 1e-12 || dot(l, l) < 0.25 {
+        return baked;
+    }
+    var nn = n / nl;
+    if dot(nn, to_eye) < 0.0 { nn = -nn; }
+    let a = dot(l, nn);
+    let pl = l - a * nn;
+    let pd = d - dot(d, nn) * nn;
+    let st = baked.xy;
+    if dot(pd, pd) < 1e-8 || dot(st, st) < 1e-8 {
+        // The bake's sun stood on the normal: no azimuth to carry, so the
+        // live sun's tilt goes along the tangent's x.
+        return vec4f(length(pl), 0.0, a, baked.w);
+    }
+    let e2 = normalize(pd);
+    let e3 = cross(nn, e2);
+    let t2 = normalize(st);
+    let t3 = vec2f(-t2.y, t2.x);
+    let xy = dot(pl, e2) * t2 + dot(pl, e3) * t3;
+    return vec4f(xy, a, baked.w);
 }
 
 // The bundle's light, linear in page units, as the retail page's value.
@@ -1559,7 +1617,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                         };
                         let layer = |t: &str| format!("{func}({t}, xps_samp{i}, suv{lod})");
                         format!(
-                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let page = {};\n        let lm_a = {};\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_s = {};\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lit = xps_sun_lit(xps_frag, {normal});\n        let shade = select(lm_s.w, lit, xps_lm.p.y > 0.5);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e = xps_lightmap_irradiance(XPS_LM_HALO2, lm_a, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, xps_lm.k.rgb, shade);\n        t{i} = select(page, vec4f(xps_lm_encode(e), page.a), xps_lm.k.w > 0.5);\n    }}",
+                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let page = {};\n        let lm_a = {};\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_baked = {};\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lm_n = {normal};\n        let lit = xps_sun_lit(xps_frag, lm_n);\n        let live = xps_lm.p.y > 0.5;\n        let shade = select(lm_baked.w, lit, live);\n        let lm_s = select(lm_baked, xps_lm_live_sun(lm_baked, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), live);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e = xps_lightmap_irradiance(XPS_LM_HALO2, lm_a, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, xps_lm.k.rgb, shade);\n        t{i} = select(page, vec4f(xps_lm_encode(e), page.a), xps_lm.k.w > 0.5);\n    }}",
                             sample2(&format!("{tc}.xy / {tc}.w")),
                             layer("xps_lm_ambient"),
                             layer("xps_lm_red"),
