@@ -194,7 +194,7 @@ no region holds fails the build naming the bitmap.
 | `bitm` | `h1_assets::bitmaps::store::to_store` | `.bitm` | itself |
 | `snd!` | `h1_assets::sounds::store::to_store` | `.snd!` | a promotion's target `snd!` |
 | `lsnd`, `snde` | `h1_assets::sounds::store` | `.lsnd`, `.snde` | its `snd!`s |
-| `mode` | `h1_assets::models::store::model_to_store`, with the markers the map's vehicles add (`Env::model_markers`) | `.mode` | one `.shad` per material |
+| `mode` | `h1_assets::models::store::model_to_store`, with the markers the map's vehicles add (`Env::model_markers`) and its counter digits (`h1convert::shad::counter_to_store`, `Env::model_rounds`) | `.mode`, and `<schi path>_<place>.shad` per digit | one `.shad` per material: a counter digit's own key |
 | `antr` | `h1_assets::models::store::graph_to_store` | `.jmad` | nothing |
 | `sky ` | `h1_assets::sky::store::to_store` | `.sky ` | its `.mode`, each light's `.lens` |
 | `ustr`, `hmt ` | `h1_assets::text::store` | `.unic` | nothing |
@@ -213,6 +213,15 @@ powered mass point (`h1objects::convert::vehicle_model_markers`). The import
 fills `Env::model_markers` per model before the asset stage and
 `model_to_store` adds each marker the model lacks. A vehicle whose points do
 not convert is an import error naming it.
+
+A weapon's models are stored once as assets too, yet a numeric `schi` entry
+draws one digit of the weapon's rounds by its permutation. The import fills
+`Env::model_rounds` (`h1objects::convert::weapon_model_rounds`: each
+counting weapon's render and first-person model, with its loaded maximum),
+and the asset stage puts each digit as its own `shad` and names it from the
+model, as the object converter does
+([objects-build-weapons.md](../objects/objects-build-weapons.md), "Ammunition
+counter"). The level countdown's digits need no weapon.
 
 Halo 2 templates are the only Halo 2 keys a stored tag names: a shader's
 `stem` (at the retail path of its layout), its default `bitm`s and the glass

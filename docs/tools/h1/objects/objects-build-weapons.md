@@ -114,6 +114,28 @@ converts as a plain additive picture (both entries would draw the first
 image, so the rifle would read 00). Not converted: the rifle's `compass`,
 which draws its first image.
 
+**In the tag store.** A level built from the store draws the `mode` the
+asset stage stored, not the object converter's. So the asset stage does
+the same for every model a counting weapon shows
+(`h1objects::convert::weapon_model_rounds` fills
+`h1convert::store::Env::model_rounds` with the weapon's render and
+first-person models, `obje +0x28` and `weap +0x45c`). Each digit entry is
+put as `halo1\<schi path>_<place>.shad` (`h1convert::shad::counter_to_store`,
+named by `counter_name`, as the object converter's tree names it), and
+the stored model names it (`model_to_store`'s `digit`).
+
+A model shown by two weapons of different magazines has no single count:
+the import names it and the model keeps the plain picture. Tests:
+`weapon_counter::the_stored_weapon_models_draw_the_rounds_digits` and
+`a_model_shown_by_two_magazines_is_named_and_left_as_the_shader_draws_it`.
+
+```text
+ weap (A out = primary ammunition, loaded max 60)
+   └ fp mode ── entry perm 1 ─► numbers_tens.shad ─ primary_ammunition_tens ─┐
+             └─ entry perm 0 ─► numbers_ones.shad ─ primary_ammunition_ones ─┤
+                                                     weapon +0x22c rounds ◄──┘
+```
+
 ### Tuning carried over
 
 Every field in the offsets table ([reference](notes/2026-12-05-objects-build-reference.md#halo-2-offsets-written)) is
@@ -204,7 +226,7 @@ The Halo 2 sandbox uses its native player models and weapons.
 | Alpha-tested `senv` shader on the cut-out stem | still binds its own P8 bump or the default, whether or not the bump's alpha cuts | `h1convert::shad` |
 | Change-colour stem for cut-out shaders | none in the base, leaves stay without | `h1_assets::bitmaps::mask` |
 | Rifle `compass` (D out) | draws its first image | `Converter::counter_shader` |
-| Ammunition digits changing as the rifle fires | needs a game run | `model_shaders_disc` |
+| Ammunition digits changing as the rifle fires | the stored `mode` names the digits; needs a re-import and a game run | `model_shaders_disc`, `weapon_counter` |
 | `hlmt` materials rule on a converted map | `verify::hlmt_materials` exists, no test runs it | `h1objects::verify` |
 | Cyborg hit and aim check | needs a game run; the Halo 2 sandbox uses native models | [objects.md](objects.md) |
 | Cyborg secondary colour | H1 has one mask, so no area to show it | `h1::halo2_slots` |
