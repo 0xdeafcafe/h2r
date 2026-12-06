@@ -1823,6 +1823,10 @@ fn a_store_into_a_missing_engine_global_is_dropped() {
         vec![
             f("begin", PASS, 0x2000, &[]),
             f("set", PASS, 0x5000, &[]),
+            // Two ordinary definitions, so the catalog reads 0x1000 as the
+            // ordinary parse and `begin` and `set` as special forms.
+            f("print", VOID, 0x1000, &[]),
+            f("sleep", VOID, 0x1000, &[]),
         ],
         h1_types(),
         ["startup", "dormant", "continuous", "static", "stub"]
@@ -1862,11 +1866,12 @@ fn a_store_into_a_missing_engine_global_is_dropped() {
     assert!(out.missing_globals.is_empty(), "{:?}", out.missing_globals);
     let dropped: Vec<_> = out.dropped_stores.iter().map(|u| u.name.as_str()).collect();
     assert_eq!(dropped, ["cheat_x"]);
+    assert!(out.missing.is_empty() && out.unindexed.is_empty(), "missing {:?} unindexed {:?}", out.missing, out.unindexed);
     let s = hs::Scenario::decode(&out.scenario_bytes(BASE), BASE).unwrap();
     let body = main_body(&s);
     assert!(body[0].atom() && !body[0].global() && body[0].data() == 0);
     assert_eq!(s.string(body[0].string_offset()).unwrap(), "false");
-    assert!(!body[1].atom() && body[1].opcode() == 7, "the scenario global's set stays");
+    assert!(!body[1].atom() && body[1].opcode() == 7, "the scenario global's set stays: atom {} opcode {} len {}", body[1].atom(), body[1].opcode(), body.len());
     let target = *s.node(s.node(Datum(body[1].data())).unwrap().next()).unwrap();
     assert!(target.global() && target.data() == 0);
 }
