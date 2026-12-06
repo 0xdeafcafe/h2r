@@ -7,7 +7,9 @@
 //! `edit.collision.commit` (docs/apps/studio/realtime-edits.md, "Collision").
 //!
 //! The method is `h1convert::scenery_collision::merge`'s, on this crate's
-//! types and limits, without a dependency on the converter:
+//! types and limits; the cells, the cut of a leaf's references
+//! ([`crate::cell::narrowed`]) and the pocket's planes are
+//! [`crate::cell`]'s, shared by both:
 //!
 //! - A BSP's solid space is the union of its solid leaves' cells, so the
 //!   piece's tree goes in place of each open leaf of the level that the
@@ -24,7 +26,13 @@
 //!   leaves (`query::surface_at`), which tries every reference on the
 //!   crossed plane and keeps a surface only when the point is on its
 //!   polygon. Leaf flag bit 0 is set when the leaf's references then
-//!   reach a two-sided surface, the compiler's rule.
+//!   reach a two-sided surface, the compiler's rule. Each carried reference
+//!   is narrowed to the surfaces that cell reaches, as Halo 2's sphere walk
+//!   (`0x001ddea0`) tests a matched reference's surfaces once per leaf
+//!   holding it and caps at 128 planes.
+//! - With a pocket ([`merge_pocket`]), the placed object's bounding centre
+//!   stays open inside the solid ([`crate::cell::POCKET`]), so the engine's
+//!   placement search (`0x000bf510`) finds room there.
 //! - The piece's surfaces keep their material (an index into the level's
 //!   collision materials) and flags but get no breakable surface: bit 3
 //!   is cleared and the byte is [`NO_BREAKABLE`], since the structure's
@@ -39,220 +47,18 @@
 
 use tags::collision::{Bsp, Bsp2dRef, Child, Child2d, Leaf, Node2d, Node3d, Plane};
 
+use crate::cell::{
+    BREAKABLE, Cell, Malformed, NO_SURFACE, Slot, V, narrowed, plane_of, pocket_planes, slots, wide,
+};
 use crate::{Error, Limits, NO_BREAKABLE, Result, TWO_SIDED, verify};
 
-type V = [f64; 3];
-
-fn dot(a: V, b: V) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn cross(a: V, b: V) -> V {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-fn wide(v: [f32; 3]) -> V {
-    v.map(f64::from)
-}
-
-/// The surface "none" (`0xffff` as a 2D child).
-const NO_SURFACE: u16 = 0x7fff;
-/// Surface flag bit 3: tested against the breakable-surface mask.
-const BREAKABLE: u8 = 0x8;
 /// How far a piece's gate box stands off its vertices (world units).
 pub const BOX_MARGIN: f32 = 0.05;
-/// Slack for a cell touching a plane (world units). Generous: a reference
-/// carried into a cell it doesn't border costs a lookup, one missing
-/// lets a ray through the level.
-const TOUCH: f64 = 1e-2;
-/// Slack for clipping cells.
-const EPS: f64 = 1e-7;
 
-/// A convex cell: its faces, each a convex polygon.
-#[derive(Clone, Debug)]
-struct Cell {
-    faces: Vec<Vec<V>>,
-}
-
-impl Cell {
-    fn cube(lo: V, hi: V) -> Self {
-        let c = |i: usize| -> V {
-            [
-                if i & 1 != 0 { hi[0] } else { lo[0] },
-                if i & 2 != 0 { hi[1] } else { lo[1] },
-                if i & 4 != 0 { hi[2] } else { lo[2] },
-            ]
-        };
-        let f = |is: [usize; 4]| is.iter().map(|&i| c(i)).collect::<Vec<_>>();
-        Self {
-            faces: vec![
-                f([0, 2, 6, 4]),
-                f([1, 5, 7, 3]),
-                f([0, 4, 5, 1]),
-                f([2, 3, 7, 6]),
-                f([0, 1, 3, 2]),
-                f([4, 6, 7, 5]),
-            ],
-        }
+impl From<Malformed> for Error {
+    fn from(m: Malformed) -> Self {
+        Error::Invalid(m.0.into())
     }
-
-    fn is_empty(&self) -> bool {
-        self.faces.len() < 4
-    }
-
-    fn vertices(&self) -> impl Iterator<Item = &V> {
-        self.faces.iter().flatten()
-    }
-
-    /// The part on `n . p - d`'s front (`front`) or back.
-    fn clip(&self, n: V, d: f64, front: bool) -> Self {
-        let s = if front { 1.0 } else { -1.0 };
-        let dist = |p: V| s * (dot(n, p) - d);
-        let mut faces = Vec::new();
-        let mut cut: Vec<V> = Vec::new();
-        for f in &self.faces {
-            let mut kept = Vec::new();
-            for i in 0..f.len() {
-                let (a, b) = (f[i], f[(i + 1) % f.len()]);
-                let (da, db) = (dist(a), dist(b));
-                if da >= -EPS {
-                    kept.push(a);
-                    if da <= EPS {
-                        cut.push(a);
-                    }
-                }
-                if (da > EPS && db < -EPS) || (da < -EPS && db > EPS) {
-                    let t = da / (da - db);
-                    let p = std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t);
-                    kept.push(p);
-                    cut.push(p);
-                }
-            }
-            if kept.len() >= 3 {
-                faces.push(kept);
-            }
-        }
-        if faces.is_empty() {
-            return Self { faces };
-        }
-        // The cap: the cut points in order round their centre.
-        if cut.len() >= 3 {
-            let c: V = std::array::from_fn(|k| cut.iter().map(|p| p[k]).sum::<f64>() / cut.len() as f64);
-            let any = if n[0].abs() < 0.9 {
-                [1.0, 0.0, 0.0]
-            } else {
-                [0.0, 1.0, 0.0]
-            };
-            let u = cross(n, any);
-            let w = cross(n, u);
-            let angle = |p: &V| {
-                let q = [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
-                dot(q, w).atan2(dot(q, u))
-            };
-            cut.sort_by(|a, b| angle(a).total_cmp(&angle(b)));
-            cut.dedup_by(|a, b| (0..3).all(|k| (a[k] - b[k]).abs() <= 1e-9));
-            if cut.len() >= 3 {
-                faces.push(cut);
-            }
-        }
-        Self { faces }
-    }
-
-    /// Whether the cell reaches the plane `n . p - d = 0`.
-    fn touches(&self, n: V, d: f64) -> bool {
-        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-        for p in self.vertices() {
-            let v = dot(n, *p) - d;
-            lo = lo.min(v);
-            hi = hi.max(v);
-        }
-        lo <= TOUCH && hi >= -TOUCH
-    }
-}
-
-/// One of the level's open leaves the piece's box reaches: the node and
-/// side holding it, and the planes on its path that cut the box, with the
-/// side taken.
-struct Slot {
-    node: usize,
-    front: bool,
-    leaf: usize,
-    path: Vec<(V, f64, bool)>,
-}
-
-fn plane_of(b: &Bsp, i: usize) -> Result<(V, f64)> {
-    let p = b
-        .planes
-        .get(i)
-        .ok_or_else(|| Error::Invalid("a node names no plane".into()))?;
-    Ok((wide([p.0[0], p.0[1], p.0[2]]), f64::from(p.0[3])))
-}
-
-fn slots(level: &Bsp, lo: V, hi: V) -> Result<Vec<Slot>> {
-    let mut out = Vec::new();
-    let mut path = Vec::new();
-    if !level.nodes.is_empty() {
-        walk(level, 0, lo, hi, &mut path, &mut out, 0)?;
-    }
-    Ok(out)
-}
-
-fn walk(
-    level: &Bsp,
-    node: usize,
-    lo: V,
-    hi: V,
-    path: &mut Vec<(V, f64, bool)>,
-    out: &mut Vec<Slot>,
-    depth: usize,
-) -> Result<()> {
-    if depth > level.nodes.len() {
-        return Err(Error::Invalid("the level's 3D tree has a cycle".into()));
-    }
-    let n = level
-        .nodes
-        .get(node)
-        .ok_or_else(|| Error::Invalid("a level 3D child names no node".into()))?;
-    let (normal, d) = plane_of(level, usize::from(n.plane))?;
-    let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
-    for i in 0..8 {
-        let c = [
-            if i & 1 != 0 { hi[0] } else { lo[0] },
-            if i & 2 != 0 { hi[1] } else { lo[1] },
-            if i & 4 != 0 { hi[2] } else { lo[2] },
-        ];
-        let v = dot(normal, c) - d;
-        min = min.min(v);
-        max = max.max(v);
-    }
-    for (front, child) in [(false, n.back), (true, n.front)] {
-        let reaches = if front { max >= 0.0 } else { min < 0.0 };
-        if !reaches {
-            continue;
-        }
-        let cut = min < 0.0 && max >= 0.0;
-        if cut {
-            path.push((normal, d, front));
-        }
-        match child {
-            Child::None => {}
-            Child::Leaf(l) => out.push(Slot {
-                node,
-                front,
-                leaf: l as usize,
-                path: path.clone(),
-            }),
-            Child::Node(k) => walk(level, k as usize, lo, hi, path, out, depth + 1)?,
-        }
-        if cut {
-            path.pop();
-        }
-    }
-    Ok(())
 }
 
 /// What [`merge`] added.
@@ -323,17 +129,35 @@ struct Gather<'a> {
     piece: &'a Bsp,
     carried: Vec<Vec<Bsp2dRef>>,
     hosts: Vec<Vec<usize>>,
+    /// The point to hollow ([`POCKET`]); cleared once the solid holding it
+    /// is found.
+    pocket: Option<V>,
+    /// The piece node and side whose solid holds the pocket.
+    hollow: Option<(usize, bool)>,
 }
 
 impl Gather<'_> {
     /// Walks the piece's subtree `c` over `cell`, inside level leaf
     /// `host`; `true` when it reaches the piece's solid there.
-    fn walk(&mut self, c: Child, cell: &Cell, host: usize, depth: usize) -> Result<bool> {
+    fn walk(
+        &mut self,
+        c: Child,
+        at: (usize, bool),
+        cell: &Cell,
+        host: usize,
+        depth: usize,
+    ) -> Result<bool> {
         if depth > self.piece.nodes.len() {
             return Err(Error::Invalid("the solid's 3D tree has a cycle".into()));
         }
         match c {
-            Child::None => Ok(true),
+            Child::None => {
+                if self.pocket.is_some_and(|p| cell.contains(p)) {
+                    self.pocket = None;
+                    self.hollow = Some(at);
+                }
+                Ok(true)
+            }
             Child::Leaf(l) => {
                 self.leaf(l as usize, cell, host)?;
                 Ok(false)
@@ -349,7 +173,7 @@ impl Gather<'_> {
                 for (front, child) in [(false, src.back), (true, src.front)] {
                     let part = cell.clip(normal, d, front);
                     if !part.is_empty() {
-                        solid |= self.walk(child, &part, host, depth + 1)?;
+                        solid |= self.walk(child, (n as usize, front), &part, host, depth + 1)?;
                     }
                 }
                 Ok(solid)
@@ -380,11 +204,8 @@ impl Gather<'_> {
             .refs
             .get(first..first + usize::from(h.ref_count))
             .ok_or_else(|| Error::Invalid("a level leaf's references run past the block".into()))?;
-        for r in refs {
-            let (n, d) = plane_of(self.level, usize::from(r.plane & 0x7fff))?;
-            if cell.touches(n, d) && !self.carried[l].contains(r) {
-                self.carried[l].push(*r);
-            }
+        for &r in refs {
+            narrowed(self.level, r, cell, &mut self.carried[l])?;
         }
         Ok(())
     }
@@ -400,6 +221,24 @@ pub fn merge(level: &mut Bsp, piece: &Bsp) -> Result<Merged> {
 
 /// [`merge`] with other limits.
 pub fn merge_with(level: &mut Bsp, piece: &Bsp, limits: &Limits) -> Result<Merged> {
+    merge_pocket(level, piece, limits, None)
+}
+
+/// [`merge_with`] with `pocket`, a placed object's bounding centre in the
+/// level's space: where the piece's solid holds it, each copy keeps a cube
+/// of side `2 *` [`POCKET`] round it open (six nodes whose fronts are solid
+/// and an open leaf with no references standing in the copy's level leaf,
+/// so in its cluster). The engine finds an object's location (`0x000bf510`)
+/// by the structure leaf at its bounding centre and, only when that is
+/// solid, with the volume search at its bounding radius, which on a level
+/// of solid objects tests thousands of surfaces apiece; a ray reaches the
+/// pocket only through the piece's surface, where it has already hit.
+pub fn merge_pocket(
+    level: &mut Bsp,
+    piece: &Bsp,
+    limits: &Limits,
+    pocket: Option<[f32; 3]>,
+) -> Result<Merged> {
     if piece.nodes.is_empty() || piece.surfaces.is_empty() || piece.vertices.is_empty() {
         return Ok(Merged::default());
     }
@@ -412,7 +251,7 @@ pub fn merge_with(level: &mut Bsp, piece: &Bsp, limits: &Limits) -> Result<Merge
         refs: level.refs.len(),
     };
     let gate = base.planes + piece.planes.len();
-    limits.check("plane", gate + 6)?;
+    limits.check("plane", gate + 6 + if pocket.is_some() { 6 } else { 0 })?;
     limits.check("2D node", base.nodes_2d + piece.nodes_2d.len())?;
     limits.check("surface", base.surfaces + piece.surfaces.len())?;
     limits.check("edge", base.edges + piece.edges.len())?;
@@ -468,6 +307,11 @@ pub fn merge_with(level: &mut Bsp, piece: &Bsp, limits: &Limits) -> Result<Merge
         n[a] = -1.0;
         out.planes.push(Plane([n[0], n[1], n[2], -lo[a] as f32]));
     }
+    // The pocket's six planes after the box's, inside each one's back.
+    if let Some(c) = pocket {
+        out.planes.extend(pocket_planes(c));
+    }
+    let pocket = pocket.map(wide);
 
     // The level leaves the piece's solid reaches, and what each one's copy
     // carries from it.
@@ -475,12 +319,13 @@ pub fn merge_with(level: &mut Bsp, piece: &Bsp, limits: &Limits) -> Result<Merge
         slot: Slot,
         carried: Vec<Vec<Bsp2dRef>>,
         hosts: Vec<Vec<usize>>,
+        hollow: Option<(usize, bool)>,
     }
     let mut kept: Vec<Kept> = Vec::new();
     for slot in slots(level, lo, hi)? {
         let mut cell = Cell::cube(lo, hi);
-        for (n, d, front) in &slot.path {
-            cell = cell.clip(*n, *d, *front);
+        for s in slot.path.iter().filter(|s| s.cuts) {
+            cell = cell.clip(s.normal, s.d, s.front);
         }
         if cell.is_empty() {
             continue;
@@ -490,14 +335,16 @@ pub fn merge_with(level: &mut Bsp, piece: &Bsp, limits: &Limits) -> Result<Merge
             piece,
             carried: vec![Vec::new(); piece.leaves.len()],
             hosts: vec![Vec::new(); piece.leaves.len()],
+            pocket,
+            hollow: None,
         };
         // A leaf behind an earlier merge's shared copy is reached once per
         // gate in front of it: gated once.
-        if gather.walk(Child::Node(0), &cell, slot.leaf, 0)?
+        if gather.walk(Child::Node(0), (0, false), &cell, slot.leaf, 0)?
             && !kept.iter().any(|k| (k.slot.node, k.slot.front) == (slot.node, slot.front))
         {
-            let (carried, hosts) = (gather.carried, gather.hosts);
-            kept.push(Kept { slot, carried, hosts });
+            let (carried, hosts, hollow) = (gather.carried, gather.hosts, gather.hollow);
+            kept.push(Kept { slot, carried, hosts, hollow });
         }
     }
     if kept.is_empty() {
@@ -507,8 +354,9 @@ pub fn merge_with(level: &mut Bsp, piece: &Bsp, limits: &Limits) -> Result<Merge
     // One copy of the piece's nodes and leaves per level leaf, so each
     // copy leaf carries only the references of the one leaf it stands in
     // and every one of them lies on the path to it.
-    limits.check("3D node", out.nodes.len() + (piece.nodes.len() + 6) * kept.len())?;
-    limits.check("leaf", out.leaves.len() + piece.leaves.len() * kept.len())?;
+    let hollows = kept.iter().filter(|k| k.hollow.is_some()).count();
+    limits.check("3D node", out.nodes.len() + (piece.nodes.len() + 6) * kept.len() + 6 * hollows)?;
+    limits.check("leaf", out.leaves.len() + piece.leaves.len() * kept.len() + hollows)?;
     let mut merged = Merged {
         first_leaf: out.leaves.len(),
         first_surface: base.surfaces,
@@ -576,6 +424,31 @@ pub fn merge_with(level: &mut Bsp, piece: &Bsp, limits: &Limits) -> Result<Merge
             let hosts = std::mem::take(&mut k.hosts[j]);
             merged.stand_ins.push(hosts.first().copied().unwrap_or(k.slot.leaf));
             merged.hosts.push(if hosts.is_empty() { vec![k.slot.leaf] } else { hosts });
+        }
+
+        // The pocket: six nodes whose fronts are solid, ending in an open
+        // leaf with no references in the level leaf's cluster, in place of
+        // the solid that holds the centre.
+        if let Some((at, front)) = k.hollow {
+            let hole = out.leaves.len() as u32;
+            out.leaves.push(Leaf { flags: 0, ref_count: 0, first_ref: 0xffff });
+            merged.stand_ins.push(k.slot.leaf);
+            merged.hosts.push(vec![k.slot.leaf]);
+            let chain = out.nodes.len();
+            for q in 0..6 {
+                out.nodes.push(Node3d {
+                    plane: (gate + 6 + q) as u16,
+                    back: if q == 5 { Child::Leaf(hole) } else { Child::Node((chain + q + 1) as u32) },
+                    front: Child::None,
+                });
+            }
+            let parent = &mut out.nodes[n0 + at];
+            let entry = Child::Node(chain as u32);
+            if front {
+                parent.front = entry;
+            } else {
+                parent.back = entry;
+            }
         }
 
         // The level leaf behind the gate box.

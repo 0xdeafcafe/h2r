@@ -536,12 +536,22 @@ one BSP's eight blocks by name (`BLOCK_NAMES`, the fields of
 `merge::merge(level, piece)` appends a compiled solid to a level's BSP
 by modeling-targets.md's method ("Structure collision", step 2), the
 method of `h1convert::scenery_collision::merge` on this crate's types
-and `Limits`: the piece's planes, 2D nodes, surfaces, edges, vertices and
-references go after the level's, one copy of its 3D tree per
-open level leaf its solid reaches, each through six nodes testing its box
-grown by `BOX_MARGIN` (0.05), and the copy's open leaves carry the
-references of the level leaves they stand in whose planes their cells
-touch. Every existing index holds; only the parent of a gated leaf
+and `Limits`, with the cells and cuts they share in `cell.rs`: the piece's
+planes, 2D nodes, surfaces, edges, vertices and references go after the
+level's, one copy of its 3D tree per open level leaf its solid reaches,
+each through six nodes testing its box grown by `BOX_MARGIN` (0.05), and
+the copy's open leaves carry the references of the level leaves they stand
+in, each cut down by `cell::narrowed` to the surfaces the leaf's cell
+reaches (Halo 2's sphere walk, `0x001ddea0`, tests every surface of a
+matched reference once per leaf that holds it and caps at 128 planes, so a
+reference over a whole floor is not copied into every leaf on it). With
+`Options::pocket` (`merge::merge_pocket`), a placed object's bounding
+centre, a solid that holds it keeps a cube of side `2 * cell::POCKET`
+there open: an open leaf with no references in the stand-in's cluster,
+so the engine's placement search (`0x000bf510`) finds room instead of
+running the volume search at the object's radius.
+
+Every existing index holds; only the parent of a gated leaf
 changes a child. The piece's surfaces keep material and flags but get no
 breakable surface (bit 3 cleared, byte `0xff`). `Merged` names, per added
 leaf, its stand-in (the first level leaf it stands in) and every host.
