@@ -168,7 +168,7 @@ disc's copy.
 | `CT-driver` | `c_turret_ap_d` | V3 for the name (`c_turret_ap` is the retail covenant turret, its jmad on every multiplayer map); the choice between it and the rarer `c_turret_mp_d` is S |
 | `GT-gunner` | `guntower_d` | V3 for the name (03a elite graph); the choice is S (retail also has `h_turret_ap_d`/`h_turret_mp_d`) |
 | `P-riderLF`, `P-riderRF` | `pelican_p_l01`, `pelican_p_r01` | V3 for the names; 01 = front row is S (retail numbers each side's seats 01..05) |
-| `scorpionLF` | `scorpion_p_lf` | V3 (`scorpion_p_lf:any:any:enter`; retail also has `_p_lb`, `_p_rf`, `_p_rb`, which no Halo 1 name feeds) |
+| `scorpionLF`, `scorpionRF`, `scorpionLB`, `scorpionRB` | `scorpion_p_lf`, `scorpion_p_rf`, `scorpion_p_lb`, `scorpion_p_rb` | V3 (`scorpion_p_*:any:any:enter` on the retail elite graph; with Halo 1's own words the RF, LB and RB seats named modes no retail graph has: [Elite note](../../multiplayer/notes/2026-12-06-elite-player.md#seats)) |
 | weapon `unarmed`, `pistol`, `rifle`, `missile`, `fixed` | the same class | V3 (classes of the retail biped graphs; `fixed` under `warthog_g`) |
 | third word before the action (`stand rifle sg reload-1`) | weapon type | V3 for the labels Halo 1 and Halo 2 share (`pr`, `sg`, `sr`, `hp`, `ne`, `pp`, `rl`, `f`); `ar` has no Halo 2 type (the assault rifle became several weapons) |
 | action `reload` / `reload-1` | `reload_full` | record label; the cyborg binds the replacement under third-person overlay `reload_1` |

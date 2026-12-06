@@ -21,9 +21,23 @@ checks the datums came out so.
 
 **A fresh map rehomes the templates' blocks.** A converted object keeps its template's block addresses, which hold other bytes in a fresh map; `build_fresh` copies every block field that still holds a pinned metadata address (`Unpinner::rehome`). The fault it prevents and its disc check: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#a-fresh-map-rehomes-the-templates-blocks).
 
-**The player is the cyborg (Built, `h1convert::globals`).** `globals::set_player_unit` points the multiplayer player representations (elements 2 and 3 of `matg +0x138`) at the converted cyborg; `Players::Campaign` does elements 0 and 1. Engine read and disc survey: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#the-player-is-the-cyborg).
+**The Chief is the cyborg (Built, `h1convert::globals`).** A profile's species byte picks multiplayer representation element 2 (the Chief) or 3 (the Elite) of `matg +0x138`. The sandbox's `player.multiplayer` row makes element 2 the converted cyborg (`globals::set_player_unit` with `Players::MultiplayerChief` in a converter build); `Players::Campaign` does elements 0 and 1. Engine read and disc survey: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#the-player-is-the-cyborg).
 
-**First-person arms.** The Halo 1 sandbox and campaign put Halo 1's arms in the player representation (`globals::set_player_hands`); the Halo 2 sandbox keeps Halo 2's, since the engine binds the arms' nodes to the weapon graph by name. A store level takes them from the sandbox's `player.arms` row. The first-person body stays Halo 2's. Evidence: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#first-person-arms).
+**The Elite (Built: `workspace::sandbox`, the `player.elite` row).** A profile that picks the Elite spawns as Halo 2's own `elite_mp` (element 3) and draws Elite first-person arms skinned to Halo 1's node names. Halo 1 has no player Elite, and Halo 1's AI elite cannot carry the arsenal; Halo 2's can, because a unit holds a weapon only when its graph finds `idle` for the weapon's class and type, trying `any` for each name:
+
+| Graph | Halo 1 multiplayer weapons held (`combat`, `idle` and `throw_grenade`) | Halo 1 multiplayer seats with `enter`, `idle`, `exit` |
+|---|---|---|
+| Halo 2 `elite_mp` (`objects\characters\elite\elite`) | all: `rifle/ar`, `rifle/sg`, `rifle/sr`, `rifle/pr` by `combat:rifle:any`, `pistol/hp`, `pistol/pp`, `pistol/ne` by `combat:pistol:any`, `missile/rl` by `combat:missile:any`; flag and ball as rifle and pistol | all, with the scorpion's riders named Halo 2's way (below) |
+| Halo 1's AI elite (`halo1\characters\elite\elite`) | no `missile` class: no rocket launcher | no `warthog_p`, `scorpion_d`, scorpion riders or `c_turret_ap_d` |
+
+`elite_mp` also takes the profile's colours and emblem as in Halo 2, since its model and change colours are Halo 2's. Two converter rules make Halo 1's objects fit it:
+
+- **Grips.** The Elite's rifle classes pin the left hand to the weapon's `left_hand_elite` marker (crouching: `left_hand`). Halo 1 weapons have one grip, `left hand cyborg`, so each converted model carries it under both Halo 2 names too (`h1_assets::models::mode::GRIP_MARKERS`).
+- **Scorpion riders.** Halo 1's `scorpionLF`, `RF`, `LB`, `RB` seats become `scorpion_p_lf`, `_rf`, `_lb`, `_rb` (`h1_assets::models::names::MODES`), the modes of the retail biped graphs, on the cyborg's graph and the rebuilt scorpion alike.
+
+The arms row names `halo1\characters\elite\fp\fp`. A store without the arms or the unit drops the Elite by name and element 3 is the cyborg ([asset-store reference](../notes/2026-12-05-asset-store-reference.md#the-sandbox-table)). A converter build (`convert::halo1`, no store) sets element 2 only: element 3 stays the base's `elite_mp`, drawn with the cyborg's arms, as a Halo 1 map carries no Elite arms. Lookups and figures: [note](notes/2026-12-06-elite-player.md).
+
+**First-person arms.** The Halo 1 sandbox and campaign put Halo 1's arms in the player representation (`globals::set_player_hands`); the Halo 2 sandbox keeps Halo 2's, since the engine binds the arms' nodes to the weapon graph by name. A store level takes them from the sandbox's `player.arms` row, and the Elite's from `player.elite.arms`. The first-person body stays Halo 2's. `every_halo1_first_person_graph_binds_on_the_elite_arms` (`crates/tools/workspace/tests/elite_arms_store.rs`, on the store) checks every node of every Halo 1 first-person weapon graph is a node of the weapon's model or of the arms, with the cyborg's arms as the control. Evidence: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#first-person-arms).
 
 **The player's camera and hands.** A rebuilt biped names its model's Halo 1 markers in the unit's marker fields (`h1objects::rebuild::UNIT_MARKERS`): `head` for the camera, `right hand` and `left hand` for the weapons. Offsets and the disc check: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#the-players-camera-and-hands).
 
@@ -130,6 +144,10 @@ evidence](text.md#multiplayer-pickup-text).
 | Scorpion/Ghost draw | Partly view-angle dependent; fix in progress | native render |
 | Island solve | "LIFO block does not fit" | sim-havok |
 | First-person body | Stays Halo 2's; binds to no Halo 1 graph node | `globals::set_player_hands` |
+| Elite arms model | `halo1\characters\elite\fp\fp` is not in the store yet: the Elite is dropped by name and element 3 is the cyborg | `player.elite.arms` |
+| Elite's vitality | `elite_mp` keeps Halo 2's 45 body and 70 shield; the cyborg has Halo 1's 75 and 75, so an Elite is weaker than a Chief in this sandbox (Halo 2 gives both species the same) | `hlmt +0x60` of `elite_mp` |
+| Elite's HUD | `elite_mp` draws Halo 2's Elite HUD, which has no Halo 1 health meter widget (the cyborg's HUD has it) | `h1objects::health_hud` |
+| Elite's third-person melee and stun | Halo 2's graph has a `melee` action and no `stunned_*` actions; the cyborg's weapon-specific melee overlays and stuns are not drawn on the Elite | the `objects\characters\elite\elite` graph |
 | Object reflection in shade | `tex_bump_env` weighs the reflection by the light (`r1.b`), so it fades in shadow where Halo 1's does not | converted `soso` on `tex_bump_env` |
 | Glass background tint and lit diffuse | `one_alpha_env` draws the diffuse map unlit over the cube; Halo 1's background tint (multiply) and `sat(2 × diffuse × detail) × light` pass are not drawn | `h1convert::shad::read_h1` `sgla` |
 | Powerup plasma colour | the overshield's and active camouflage's `sotr` differ only in colour 0 of their first and last stages (the overshield's first runs blue from 0.35 to 1 by the A output); `plasma_alpha` takes its colour from the picture's hue and the last stage, so both draw alike | `h1convert::shad::plasma_shader` |

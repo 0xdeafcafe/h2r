@@ -11,7 +11,7 @@ One row per item a player meets on the 11 multiplayer maps of the retail disc ([
 | Item | Halo 3 tag | Converts | Placed | Usable | Lost |
 |---|---|---|---|---|---|
 | Spartan | `mp_masterchief` | yes, over `masterchief_mp` | globals element 2 (`player.multiplayer`) | walks, holds every converted weapon with Halo 3's first-person graphs | Halo 3's movement, shapes, shields, damage (Halo 2's player's); the armour permutation a player picks |
-| Elite | `mp_elite` | yes, over `elite_mp` | globals element 3 (`player.elite`, `player.elite_arms`) | as the Spartan, with the Arbiter's first-person graphs (`dervish\fp\weapons`) | as the Spartan |
+| Elite | `mp_elite` | yes, over `elite_mp` | globals element 3 (`player.elite.unit`, `player.elite.arms`) | as the Spartan, with the Arbiter's first-person graphs (`dervish\fp\weapons`) | as the Spartan |
 | Monitor (Forge) | `monitor_editor` | no | | | Forge is not played |
 
 ## Weapons

@@ -55,7 +55,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 60;
+pub const CONVERTER: u32 = 61;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
@@ -382,7 +382,13 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         // atmosphere: its clusters name no Halo 2 fog. Content that does not
         // read keeps the fog's element; the level step names the error.
         let fogged = h3_store_level::content_of(r.content, &source.stem).map_or(true, |c| c.fog.is_some());
-        let (bsps, materials) = structures(&mut store, &source, &mut set, &globals, fogged, &mut report, &mut variants, r.data);
+        // The global materials a conversion indexes: Halo 2's, then this
+        // map's Halo 3 ones, ported (h3convert::materials; the level step
+        // stores them as the sheet a build appends).
+        let halo3_materials = h3convert::materials::read_globals(&mut set.main)
+            .map_err(|e| anyhow!("{}: the globals' materials: {e}", source.stem))?;
+        let map_globals = h3convert::materials::globals(&globals, &halo3_materials);
+        let (bsps, materials) = structures(&mut store, &source, &mut set, &map_globals, fogged, &mut report, &mut variants, r.data);
         let checksums = lightmaps(r.data, &source.stem, &mut set, bsps.len(), &mut report);
         for (key, why) in &report.errors {
             store.record_error(&source.stem, key, why).map_err(|e| anyhow!("{e}"))?;
@@ -393,7 +399,9 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
             root: &root,
             bsps: &bsps,
             materials: &materials,
-            halo2_globals: &globals,
+            globals: &map_globals,
+            halo2_materials: globals.len(),
+            halo3_materials: &halo3_materials,
             sounds: &sounds,
         };
         report.level = h3_store_level::level(&mut store, &source, &mut set, &inputs, &mut variants);

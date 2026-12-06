@@ -837,7 +837,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         let (mode_key, m) = objects::render_model(self.set, render, self.prefix, &mut losses)?;
         let (h1, extra) = crate::model::to_halo1_skinned(&m, false)?;
         let mode = objects::mode_out(&m, mode_key.clone(), &h1, &extra, false)?;
-        let coll = objects::collision_of(self.set, refs3.collision, self.prefix, self.halo2, what, &mut losses)?;
+        let coll = objects::collision_of(self.set, Some(hlmt_id), refs3.collision, self.prefix, self.halo2, what, &mut losses)?;
         self.losses.extend(losses);
         let mut hlmt_refs = Refs::new();
         let mode_id = hlmt_refs.id(&mode_key);
@@ -985,8 +985,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         for e in elements(s, "material_responses")? {
             let sid = int(e, "global_material_name")? as u32;
             let name = if sid == 0 { "" } else { self.set.main.string_id(sid).unwrap_or("") }.to_owned();
-            let to = crate::materials::halo2_name(&name, self.halo2);
-            let at = to.and_then(|to| self.halo2.iter().position(|n| n == to).map(|i| (to.to_owned(), i)));
+            let at = crate::materials::index(&name, self.halo2).map(|i| (self.halo2[i as usize].clone(), i));
             let (Some((to, index)), Some(resp)) = (at, response(int(e, "default_response")?)) else {
                 dropped.push(if name.is_empty() { "default".to_owned() } else { name });
                 continue;
@@ -1375,6 +1374,72 @@ pub fn convert_item_with<R: Read + Seek>(
         tags.insert(0, item);
     }
     Ok(Object { key, tags, materials: cx.materials, losses: cx.losses })
+}
+
+/// The effects and sounds a tag outside an item names (the global
+/// materials' sweeteners, [`crate::materials`]), each converted once as an
+/// item's are: an `effe` through [`effects::convert`] (its damage effects
+/// with it), a `snd!` stored through `sounds`.
+#[derive(Debug, Clone, Default)]
+pub struct Converted {
+    /// Per reference given, in order: the converted tag's key, or `None`
+    /// (why is in `losses`).
+    pub keys: Vec<Option<TagKey>>,
+    /// The tags written (effects, damage effects); stored sounds are the
+    /// sink's.
+    pub tags: Vec<Out>,
+    /// What did not convert, by the Halo 3 tag's key (or `owner`).
+    pub losses: Vec<(TagKey, String)>,
+}
+
+/// Converts the effect or sound each of `refs` names ([`Converted`]):
+/// `owner` is the key a reference of another group is named under.
+pub fn convert_refs<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    prefix: &str,
+    halo2: &[String],
+    sounds: Option<&mut Sounds<'_, R>>,
+    owner: &TagKey,
+    refs: &[(FourCc, H3Id)],
+) -> Converted {
+    let mut cx = Cx {
+        set,
+        prefix,
+        halo2,
+        sounds,
+        tags: Vec::new(),
+        done: BTreeSet::new(),
+        sound_keys: BTreeMap::new(),
+        effect_keys: BTreeMap::new(),
+        materials: BTreeSet::new(),
+        losses: Vec::new(),
+    };
+    let mut keys = Vec::with_capacity(refs.len());
+    for &(group, id) in refs {
+        let named = cx.key(id).map_or_else(|_| format!("{group} {id:?}"), |k| k.to_string());
+        let key = match group.to_string().as_str() {
+            "effe" => match cx.effect(id) {
+                Ok(k) => k,
+                Err(e) => {
+                    cx.loss(owner, format!("{named}: the effect did not convert: {e}"));
+                    None
+                }
+            },
+            "snd!" => match cx.sound(id) {
+                Ok(k) => Some(k),
+                Err(why) => {
+                    cx.loss(owner, format!("{named}: the sound is not stored: {why}"));
+                    None
+                }
+            },
+            g => {
+                cx.loss(owner, format!("{named}: a {g}, which Halo 2's slot does not play; left empty"));
+                None
+            }
+        };
+        keys.push(key);
+    }
+    Converted { keys, tags: cx.tags, losses: cx.losses }
 }
 
 #[cfg(test)]

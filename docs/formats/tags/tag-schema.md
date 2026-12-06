@@ -159,6 +159,28 @@ Then, on offsets still free:
     the metadata space and was refused as an undescribed pointer.
     `converted_hud_messages_walk_with_colours_that_look_like_addresses`
     walks synthetic bytes with such values.
+13. **Scenario AI blocks** (`infer::ENGINE_AI_BLOCKS`): `scnr +0x160`
+    (squads) and `+0x168` (zones) take their whole layout from
+    `defs/scnr.txt`. Word pairs that pass for pointers fool the smallest
+    gap. On 03a, the pair at `scnr+0x7b374` (count `0x80004`, address
+    `0x80501cdc`) ends a squad's two starts `0x44` bytes in.
+
+    | Block | Inferred | Engine | **E** |
+    |---|---|---|---|
+    | squad starting locations `+0x48` | `0x22` | `0x64`, string IDs at `+0`, `+0x30`, `+0x34` | `0x0020142b`, `0x002016d8`: bound by `+0x48`, `imul 0x64` over `+0x4c` |
+    | zone firing positions `+0x28` | `0xd`, three words | `0x20` | `0x002048ac`, `0x00262b88`: `shl 5` over `+0x2c` |
+    | zone areas `+0x30` | a data reference | `0x88`, cluster masks `+0x3c`..`+0x7c` words, flight hints `+0x80` of 4 | `0x00204647`, `0x0020520e`: `imul 0x88` over `+0x34` |
+
+    The Halo 1 campaign converter writes these strides
+    (`h1campaign::ai::h2::layout`). With the inferred ones the definition
+    refused converted a30 and b30 (`block_160[0].block_48: elements of
+    0x64, the definition 0x22`). Retail area masks on 03a and 05b hold
+    metadata addresses, so they are words.
+    `schema::tests::scenario_ai_blocks_take_the_engine_strides` walks a
+    zone with such a mask, and
+    `h1campaign/tests/level_report.rs`
+    (`converted_campaign_scenarios_read_through_the_tag_definitions`)
+    reads converted scenarios through the definition.
 
 Fields where the evidence is ambiguous, such as an offset that is always
 zero or one that mixes pointer-like and scalar values, are left out. They

@@ -94,6 +94,9 @@ player:
   multiplayer: { group: bipd, path: 'halo1\characters\cyborg_mp\cyborg_mp' }
   campaign:    { group: bipd, path: 'halo1\characters\cyborg\cyborg' }
   arms:        { group: mode, path: 'halo1\characters\cyborg\fp\fp' }   # optional
+  elite:                      # optional: representation element 3, a profile that picks the Elite
+    unit: { group: bipd, path: 'objects\characters\elite\elite_mp' }   # may lie outside prefix
+    arms: { group: mode, path: 'halo1\characters\elite\fp\fp' }
 roles:
   weapon.rifle.automatic: { group: weap, path: 'halo1\weapons\assault rifle\assault rifle' }
   vehicle.warthog:        { group: vehi, path: 'halo1\vehicles\warthog\warthog', also: ['halo1\vehicles\warthog\mp_warthog'] }
@@ -116,9 +119,10 @@ keep:
 | `characters` | role name to the cast's `biped` and, where the game has one, `char`. A game with no `char` leaves the level's own, so AI behaviour stays Halo 2's in every sandbox |
 | `none` | the role is known and has no item or cast here; its spawns are dropped |
 | `aliases` | a role this game has no row for, sent to one of its own rows |
-| `player`, `starting` | the globals' player units, their first-person `arms` (a `mode`; optional), the multiplayer Elite `elite` (a `bipd`; optional: the globals' element 3, else the multiplayer unit) and its `elite_arms` (a `mode`; optional), their HUD `alarms` (a `hudg` sheet per mode; optional) and the multiplayer item list |
+| `player`, `starting` | the globals' player units, their first-person `arms` (a `mode`; optional), the multiplayer `elite` (optional: the `unit`, a `bipd` that may lie outside `prefix`, and its `arms`, a `mode` under it, both for representation element 3), their HUD `alarms` (a `hudg` sheet per mode; optional) and the multiplayer item list |
 | `globals` | optional: the `matg` sheet whose global sounds, grenade rows, falling damage and announcer lines a build takes ([global-sounds.md](../assets/global-sounds.md)) |
 | `scoreboard` | optional: the `nhdt` a build names as the multiplayer globals' scoreboard (universal `+0x540`, `sandbox_globals::set_scoreboard`); Halo 3's names its converted `ui\chud\scoreboard` ([h3/hud.md](../../h3/hud.md#the-scoreboard)) |
+| `materials` | optional: the `matg` sheet whose global materials a build appends to the globals' materials, ported (`sandbox_globals::append_materials`); Halo 3's names `halo3\globals\materials` ([h3/geometry.md](../../h3/geometry.md#global-materials)) |
 | `health`, `hud` | the health model and HUD of a build for this sandbox; no player setting decides either |
 | `keep` | what the swap leaves alone: `scripted`, the objects a script names. Placed casts are not kept: `characters` swaps them |
 
@@ -135,6 +139,7 @@ the extracted store.
 - A `roles` or `characters` row whose tag the store lacks is dropped and named in `Resolved::unavailable`; a missing `precision` tag drops only the precision.
 - A placed object of a dropped role takes its alias, `none`, or the build error below.
 - A sandbox whose `player` unit or `player.arms` the store lacks is not offered; each such row is named in `Resolved::unavailable` and the other sandboxes resolve.
+- A `player.elite` whose unit or arms the store lacks is dropped whole, each missing row named in `Resolved::unavailable`; the sandbox is still offered and element 3 takes the multiplayer unit and arms.
 - A placed object's role is the role whose tag it is, in whichever file holds it; the target's row for that role gives the replacement.
 
 | Placed object | In the build |
@@ -174,7 +179,7 @@ spawns no player.
 - A named placement stays when the target's `keep` has `scripted`.
 - A `none` role drops its placements; empty palette entries are removed and indices renumbered.
 - The character palette takes the target's `char`.
-- The globals' player units take the target's `player` rows, and `first_person_hands` its `player.arms` when named (Halo 1's weapon graphs bind the arms' nodes by name, which Halo 2's arms lack: [multiplayer-sandbox.md](../multiplayer/multiplayer-sandbox.md), "First-person arms").
+- The globals' player units take the target's `player` rows, and `first_person_hands` its `player.arms` when named (Halo 1's weapon graphs bind the arms' nodes by name, which Halo 2's arms lack: [multiplayer-sandbox.md](../multiplayer/multiplayer-sandbox.md), "First-person arms"). In multiplayer, element 3 takes `player.elite`'s unit and arms when the target names them ([multiplayer-sandbox.md](../multiplayer/multiplayer-sandbox.md), "The Elite").
 - The multiplayer globals' weapon and vehicle lists take the role rows.
 - Globals with no player unit for the scenario's mode fail the build naming the globals (`Applied::players`).
 

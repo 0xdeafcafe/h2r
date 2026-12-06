@@ -466,6 +466,8 @@ pub struct LevelStep {
     /// The Halo 3 item tags put (`weap`, `eqip`, `proj`, `jpt!` and their
     /// `hlmt`, `mode`, `coll`; [`item_step`]).
     pub items: Counts,
+    /// Halo 3 global materials ported into the sheet ([`material_step`]).
+    pub materials_ported: usize,
     /// Halo 3 sandbox rows converted, not converted, and not in the map.
     pub items_converted: usize,
     pub items_failed: usize,
@@ -488,7 +490,7 @@ impl LevelStep {
         };
         let state = if self.entered { "entered" } else { "refused" };
         format!(
-            "level {state}: {} starts, {} netgame flags, {} items, {} starting equipment; {} scenery ({} objects), {} machines ({} objects), {} crates ({} objects), {} sound scenery ({} ssce), {} skies; {} objects or skies converted, {} not; {} object tags; {} Halo 3 items converted, {} not, {} not in the map; {} item tags; {} placements not placed, {} unmapped tag(s); {} placeholder shaders, {} native Halo 3 shaders",
+            "level {state}: {} starts, {} netgame flags, {} items, {} starting equipment; {} scenery ({} objects), {} machines ({} objects), {} crates ({} objects), {} sound scenery ({} ssce), {} skies; {} objects or skies converted, {} not; {} object tags; {} Halo 3 items converted, {} not, {} not in the map; {} item tags; {} Halo 3 global materials ported; {} placements not placed, {} unmapped tag(s); {} placeholder shaders, {} native Halo 3 shaders",
             r.starts,
             r.flag_count(),
             r.items,
@@ -509,6 +511,7 @@ impl LevelStep {
             self.items_failed,
             self.items_absent,
             self.items.new + self.items.reused + self.items.variant,
+            self.materials_ported,
             r.dropped(),
             self.unmapped.len(),
             self.shaders.new + self.shaders.reused + self.shaders.variant,
@@ -528,9 +531,15 @@ pub struct LevelInputs<'a> {
     pub bsps: &'a [Option<BspRef>],
     /// The material keys the structure BSPs name.
     pub materials: &'a BTreeSet<TagKey>,
-    /// Halo 2's global material names, in order: what an object's
-    /// collision materials map to.
-    pub halo2_globals: &'a [String],
+    /// The global material names a conversion indexes, in order: Halo 2's,
+    /// then the map's Halo 3 ones (`h3convert::materials::globals`).
+    pub globals: &'a [String],
+    /// How many of `globals` are Halo 2's: the build's element of Halo 3
+    /// material `k` is this plus `k`.
+    pub halo2_materials: usize,
+    /// The map's Halo 3 global materials, as read
+    /// (`h3convert::materials::read_globals`).
+    pub halo3_materials: &'a [h3convert::materials::Material],
     /// The sound keys the sounds step stored (`lsnd`, `snd!`, `snde`): a
     /// sound scenery attaches only a looping sound it holds.
     pub sounds: &'a BTreeSet<TagKey>,
@@ -624,11 +633,14 @@ fn convert_and_enter<R: Read + Seek>(
     // The objects and skies, before the placeholders: their render models
     // name more material keys.
     let mut objects = object_step(store, source, set, inputs, &src, content.sky_fallback, variants, step);
-    character_step(store, source, set, inputs.halo2_globals, &mut objects, variants, step);
+    character_step(store, source, set, inputs.globals, &mut objects, variants, step);
     sound_scenery_step(store, source, set, inputs, &src, &mut objects, variants, step);
     // The Halo 3 items the halo3 sandbox swaps in, after the objects: they
     // share its written keys, and their render models name material keys.
-    let item_losses = item_step(store, source, set, inputs, &rows, &mut objects, variants, step);
+    let mut item_losses = item_step(store, source, set, inputs, &rows, &mut objects, variants, step);
+    // Halo 3's global materials, ported: the sheet a build appends to its
+    // globals' materials, whose elements the indices above name.
+    item_losses.extend(material_step(store, source, set, inputs, &mut objects, variants, step));
     let mut material_keys = inputs.materials.clone();
     material_keys.extend(objects.materials.iter().cloned());
     step.object_methods = object_methods(&objects.materials);
@@ -879,7 +891,7 @@ fn item_step<R: Read + Seek>(
                 store,
                 source,
                 set,
-                inputs.halo2_globals,
+                inputs.globals,
                 key,
                 id,
                 sounds.as_mut(),
@@ -911,9 +923,9 @@ fn item_step<R: Read + Seek>(
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match sounds.as_mut() {
             Some(s) => {
                 let mut store_sound = |set: &mut MapSet<R>, id| s.convert(set, id);
-                arsenal::convert_item_with(set, id, prefix, inputs.halo2_globals, kind, Some(&mut store_sound))
+                arsenal::convert_item_with(set, id, prefix, inputs.globals, kind, Some(&mut store_sound))
             }
-            None => arsenal::convert_item(set, id, prefix, inputs.halo2_globals, kind),
+            None => arsenal::convert_item(set, id, prefix, inputs.globals, kind),
         }))
         .unwrap_or_else(|_| Err(h3convert::Error::Invalid("the conversion panicked".into())))
         .map_err(|e| e.to_string());
@@ -951,6 +963,106 @@ fn item_step<R: Read + Seek>(
                 losses.push((key.clone(), format!("role {role}: not converted: {why}")));
             }
         }
+    }
+    losses
+}
+
+/// Ports the map's Halo 3 global materials (`h3convert::materials`; docs/tools/h3/geometry.md,
+/// "Global materials"): each material's sweeteners inherited down its
+/// parents, converted as the items' effects and sounds are, and the sheet
+/// (`halo3\globals\materials`) a build appends to its globals' materials
+/// put. Returns the losses by key; the sheet's own are under its key.
+fn material_step<R: Read + Seek>(
+    store: &mut Store,
+    source: &Source,
+    set: &mut MapSet<R>,
+    inputs: &LevelInputs<'_>,
+    objects: &mut Objects,
+    variants: &mut BTreeMap<TagKey, String>,
+    step: &mut LevelStep,
+) -> Vec<(TagKey, String)> {
+    use h3convert::materials as mats;
+    let key = mats::sheet_key();
+    let prefix = Game::Halo3.prefix();
+    let mut losses = Vec::new();
+    let mut materials = inputs.halo3_materials.to_vec();
+    mats::inherit(&mut materials);
+    let mut wanted: Vec<(h3map::FourCc, h3map::TagId)> = Vec::new();
+    for m in &materials {
+        for r in m.sweeteners.iter().flatten() {
+            if !wanted.contains(r) {
+                wanted.push(*r);
+            }
+        }
+    }
+    let mut sounds = match ItemSounds::new(set) {
+        Ok(s) => Some(s),
+        Err(why) => {
+            losses.push((key.clone(), format!("the sweeteners' sounds not converted: {why}")));
+            None
+        }
+    };
+    let converted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match sounds.as_mut() {
+        Some(s) => {
+            let mut store_sound = |set: &mut MapSet<R>, id| s.convert(set, id);
+            arsenal::convert_refs(set, prefix, inputs.globals, Some(&mut store_sound), &key, &wanted)
+        }
+        None => arsenal::convert_refs(set, prefix, inputs.globals, None, &key, &wanted),
+    }))
+    .unwrap_or_else(|_| {
+        losses.push((key.clone(), "the sweeteners' conversion panicked: every slot left empty".into()));
+        arsenal::Converted { keys: vec![None; wanted.len()], ..Default::default() }
+    });
+    if let Some(s) = sounds.as_mut()
+        && let Err(why) = s.flush(store, source, objects, step)
+    {
+        losses.push((key.clone(), format!("the sweeteners' sounds: {why}")));
+    }
+    losses.extend(converted.losses.iter().cloned());
+    for t in &converted.tags {
+        let put = t.to_store().map_err(|e| format!("{}: {e}", t.key)).and_then(|built| {
+            let bytes = tags::repo::format::encode(&built.tag);
+            if objects.written.contains_key(&t.key) {
+                return Ok(None);
+            }
+            let put = store.put_built(source, CONVERTER, &built).map_err(|e| format!("{}: {e}", t.key))?;
+            Ok(Some((put, bytes)))
+        });
+        match put {
+            Ok(Some((put, bytes))) => {
+                step.items.add(&put);
+                note_variant(variants, &t.key, &put);
+                objects.written.insert(t.key.clone(), bytes);
+            }
+            Ok(None) => {}
+            Err(why) => losses.push((key.clone(), format!("a sweetener not stored: {why}"))),
+        }
+    }
+    // A sweetener whose tag did not store is left empty: the sheet names
+    // only stored keys.
+    let mut stored = |k: &TagKey| objects.written.contains_key(k) || TagSource::read(store.repo(), k).ok().flatten().is_some();
+    let keys: Vec<Option<TagKey>> = converted.keys.iter().map(|k| k.clone().filter(|k| stored(k))).collect();
+    let mut slot = |r: (h3map::FourCc, h3map::TagId)| wanted.iter().position(|w| *w == r).and_then(|i| keys[i].clone());
+    let halo2 = &inputs.globals[..inputs.halo2_materials.min(inputs.globals.len())];
+    match mats::port(&materials, halo2, &mut slot) {
+        Ok((ported, lost)) => {
+            losses.extend(lost.into_iter().map(|why| (key.clone(), why)));
+            let out = mats::sheet_out(&ported);
+            let put = out.to_store().map_err(|e| e.to_string()).and_then(|built| {
+                let bytes = tags::repo::format::encode(&built.tag);
+                store.put_built(source, CONVERTER, &built).map(|p| (p, bytes)).map_err(|e| e.to_string())
+            });
+            match put {
+                Ok((put, bytes)) => {
+                    step.items.add(&put);
+                    note_variant(variants, &key, &put);
+                    objects.written.insert(key.clone(), bytes);
+                    step.materials_ported = ported.len();
+                }
+                Err(why) => losses.push((key.clone(), format!("the sheet is not stored: {why}"))),
+            }
+        }
+        Err(e) => losses.push((key.clone(), format!("not ported: {e}"))),
     }
     losses
 }
@@ -1157,7 +1269,7 @@ fn object_step<R: Read + Seek>(
                 if sky {
                     h3convert::objects::convert_sky(set, id, prefix, sky_fallback)
                 } else {
-                    h3convert::objects::convert_object(set, id, prefix, inputs.halo2_globals)
+                    h3convert::objects::convert_object(set, id, prefix, inputs.globals)
                 }
             }))
             .unwrap_or_else(|_| Err(h3convert::Error::Invalid("the conversion panicked".into())))

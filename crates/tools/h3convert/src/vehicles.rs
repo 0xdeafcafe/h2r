@@ -637,11 +637,9 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
         let mut e = defs::default_record(fd);
         copy_pairs(&mut e, "", f, FRICTION_FIELDS)?;
         let material = text(f, "collision_global_material_name");
-        let index = crate::materials::halo2_name(material, halo2)
-            .and_then(|to| halo2.iter().position(|g| g == to))
-            .map_or(-1, |i| i as i64);
+        let index = crate::materials::index(material, halo2).map_or(-1, i64::from);
         if index < 0 && !material.is_empty() {
-            losses.push(format!("friction point {}: material {material:?} has no Halo 2 global material", text(f, "marker_name")));
+            losses.push(format!("friction point {}: material {material:?} has no global material", text(f, "marker_name")));
         }
         set(&mut e, "collision_material_index", Val::Int(index))?;
         set(&mut e, "region_index", Val::Int(index_of(&src.regions, text(f, "region_name"))))?;
@@ -987,7 +985,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         let col = read_collision(&mut self.set.main, coll)?;
         let table = hlmt_materials(self.set, hlmt)?;
         let globals = collision_globals(&col.materials, &table, self.halo2)
-            .map_err(|n| invalid(format!("{coll_key}: collision materials with no Halo 2 global material: {n}")))?;
+            .map_err(|n| invalid(format!("{coll_key}: collision materials with no global material: {n}")))?;
         if col.dropped.slip + col.dropped.plane_negated > 0 {
             self.losses.push((
                 coll_key.clone(),

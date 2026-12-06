@@ -163,9 +163,10 @@ fn be32(b: &[u8], o: usize) -> u32 {
     u32::from_be_bytes(b[o..o + 4].try_into().expect("4 bytes"))
 }
 
-/// Each collision material's Halo 2 global material and index, by the
-/// Halo 3 `hlmt`'s material table (`table`: collision material, global
-/// material), or the names that have none.
+/// Each collision material's global material and its element of `halo2`
+/// (the conversion's list, `crate::materials::index`: Halo 3's own, ported,
+/// else its Halo 2 alias), by the Halo 3 `hlmt`'s material table (`table`:
+/// collision material, global material), or the names that have none.
 pub fn collision_globals(
     names: &[String],
     table: &[(String, String)],
@@ -175,9 +176,8 @@ pub fn collision_globals(
     let mut missing = Vec::new();
     for n in names {
         let global = table.iter().find(|(m, _)| m == n).map_or(n.as_str(), |(_, g)| g.as_str());
-        let to = crate::materials::halo2_name(global, halo2);
-        match to.and_then(|to| halo2.iter().position(|g| g == to).map(|i| (to, i))) {
-            Some((to, i)) => out.push((to.to_owned(), i as i16)),
+        match crate::materials::index(global, halo2) {
+            Some(i) => out.push((halo2[i as usize].clone(), i)),
             None => missing.push(format!("{n:?} ({global:?})")),
         }
     }
@@ -320,7 +320,7 @@ pub fn convert_player<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2: 
     let col = read_collision(&mut set.main, coll)?;
     let table = hlmt_materials(set, hlmt)?;
     let globals = collision_globals(&col.materials, &table, halo2)
-        .map_err(|names| invalid(format!("{coll_key}: collision materials with no Halo 2 global material: {names}")))?;
+        .map_err(|names| invalid(format!("{coll_key}: collision materials with no global material: {names}")))?;
     if col.dropped.slip + col.dropped.plane_negated > 0 {
         losses.push((
             coll_key.clone(),

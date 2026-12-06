@@ -485,19 +485,29 @@ fn built(d: &tags::defs::StructDef, r: &Record) -> Result<Block> {
 pub const HLMT_MATERIALS: u32 = 0x58;
 pub const HLMT_MATERIAL: usize = 0x14;
 
-/// The Halo 2 global material of each collision material, in order, or the
-/// names that have none.
-pub fn global_materials(names: &[String], halo2: &[String]) -> std::result::Result<Vec<(String, i16)>, String> {
+/// The global material of each collision material, in order: its element
+/// of `globals` ([`crate::materials::index`]: Halo 3's own, ported, else
+/// its Halo 2 alias) and that element's name; or the names that have none.
+pub fn global_materials(names: &[String], globals: &[String]) -> std::result::Result<Vec<(String, i16)>, String> {
     let mut out = Vec::new();
     let mut missing = Vec::new();
     for n in names {
-        let to = crate::materials::halo2_name(n, halo2);
-        match to.and_then(|to| halo2.iter().position(|g| g == to).map(|i| (to, i))) {
-            Some((to, i)) => out.push((to.to_owned(), i as i16)),
+        match crate::materials::index(n, globals) {
+            Some(i) => out.push((globals[i as usize].clone(), i)),
             None => missing.push(format!("{n:?}")),
         }
     }
     if missing.is_empty() { Ok(out) } else { Err(missing.join(", ")) }
+}
+
+/// Each collision material's global material name: its row of the model's
+/// material table (`table`: collision material, global material), else its
+/// own name.
+pub fn by_table(names: &[String], table: &[(String, String)]) -> Vec<String> {
+    names
+        .iter()
+        .map(|n| table.iter().find(|(m, _)| m == n).map_or_else(|| n.clone(), |(_, g)| g.clone()))
+        .collect()
 }
 
 /// For each render region, the collision region of the same name and per
@@ -816,12 +826,16 @@ pub fn mode_out(m: &RenderModel, key: TagKey, h1: &h1_assets::models::h1::Model,
     Ok(Out { key, root: c.root, raw: c.raw, refs })
 }
 
-/// The collision model `id` of an object named `what`, read, with the Halo 2
-/// global material of each of its materials (`halo2`). One that does not
-/// read, or names a material Halo 2's globals lack, is left out, its loss
-/// named under its key in `losses`; `None` then, and for no model.
+/// The collision model `id` of an object named `what`, read, with the
+/// global material of each of its materials (`halo2`, the conversion's
+/// list: [`global_materials`]). A collision material names its global
+/// material through the model's material table (`hlmt`,
+/// [`crate::characters::hlmt_materials`]), else by its own name. One that
+/// does not read, or names a material the list lacks, is left out, its
+/// loss named under its key in `losses`; `None` then, and for no model.
 pub(crate) fn collision_of<R: Read + Seek>(
     set: &mut MapSet<R>,
+    hlmt: Option<H3Id>,
     id: Option<H3Id>,
     prefix: &str,
     halo2: &[String],
@@ -832,16 +846,29 @@ pub(crate) fn collision_of<R: Read + Seek>(
         None => None,
         Some(c) => {
             let coll_key = h3_key(&set.main, c, prefix)?;
+            let table = match hlmt {
+                Some(h) => match crate::characters::hlmt_materials(set, h) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        losses.push((
+                            coll_key.clone(),
+                            format!("{what}: the model's material table does not read ({e}): each collision material by its own name"),
+                        ));
+                        Vec::new()
+                    }
+                },
+                None => Vec::new(),
+            };
             match read_collision(&mut set.main, c) {
                 Err(e) => {
                     losses.push((coll_key, format!("{what}: collision left out: {e}")));
                     None
                 }
-                Ok(col) => match global_materials(&col.materials, halo2) {
+                Ok(col) => match global_materials(&by_table(&col.materials, &table), halo2) {
                     Err(names) => {
                         losses.push((
                             coll_key,
-                            format!("{what}: collision left out: collision materials with no Halo 2 global material: {names}"),
+                            format!("{what}: collision left out: collision materials with no global material: {names}"),
                         ));
                         None
                     }
@@ -915,7 +942,7 @@ pub fn convert_object<R: Read + Seek>(
     let mut tags = Vec::new();
     let mut hlmt_refs = Refs::new();
     let mode_id = hlmt_refs.id(&mode_key);
-    let coll = collision_of(set, refs3.collision, prefix, halo2, &what, &mut losses)?;
+    let coll = collision_of(set, Some(hlmt_id), refs3.collision, prefix, halo2, &what, &mut losses)?;
     // A crate whose collision model did not convert (its loss is named on
     // the collision's key) has nothing to stand on: it is placed as
     // scenery, seen but not touched.

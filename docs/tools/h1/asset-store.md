@@ -152,6 +152,8 @@ A sandbox row names a role (`weapon.rifle.automatic`, `vehicle.warthog`) and the
 
 The `scoreboard` row names the multiplayer scoreboard HUD a build puts in the multiplayer globals ([h3/hud.md](../h3/hud.md#the-scoreboard)).
 
+The `materials` row names the global materials sheet whose elements a build appends to the globals' materials with their own values; a Halo 3 level under a sandbox without one gets each element's Halo 2 alias ([h3/geometry.md](../h3/geometry.md#global-materials)).
+
 ## Build on load
 
 ```mermaid

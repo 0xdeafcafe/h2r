@@ -109,6 +109,14 @@ unit test `a_converted_model_carries_the_engine_s_marker_names` checks both.
 Without the alias the cyborg has no `left_hand` and its grenades leave from
 its origin (inferred: the lookup's fallback).
 
+A weapon's grip goes the same way. Halo 2's biped graphs pin the left hand
+to a weapon marker by name (`jmad` class `+0xc`): the Elite's rifle classes
+to `left_hand_elite`, crouching to `left_hand`. Halo 1's weapons have one
+grip, `left hand cyborg`, so a converted model that has it carries it under
+both names as well (`mode::GRIP_MARKERS`;
+`a_converted_weapon_carries_its_grip_under_halo_2_s_grip_names`). The
+cyborg's graph keeps naming `left hand cyborg`.
+
 ### `jmad`
 
 A converted `jmad` holds nodes from the graph (or the model, for graphs

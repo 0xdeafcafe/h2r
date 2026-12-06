@@ -8,9 +8,17 @@
 //! |---|---|
 //! | the scenario (`scnr`) | each placed object and each character palette entry swapped by role ([`Resolved::object`], [`Resolved::character`]); netgame item spawns the same |
 //! | an item or vehicle collection (`itmc`, `vehc`) | each entry's object swapped by role; an entry whose role is `none` is removed |
-//! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own, and their `first_person_hands` when the target names arms (`player.arms`); a mode with no unit is an error |
+//! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own, and their `first_person_hands` when the target names arms (`player.arms`); in multiplayer, element 3 (a profile that picks the Elite) takes the target's Elite unit and arms (`player.elite`) where it names them; a mode with no unit is an error |
 //! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role; with the target's globals sheet, each event response's sound Halo 1's line or none ([`crate::sandbox_globals`]); with the target's `scoreboard`, the scoreboard HUD (universal `+0x540`) |
 //! | the HUD globals (`hudg`) the globals name | with the target's alarms for the level's mode, Halo 1's warning sounds in place of the sound cues |
+//!
+//! The globals' materials (`matg +0x150`) take Halo 3's global materials
+//! after Halo 2's ([`sheets::append_materials`], docs/tools/h3/geometry.md,
+//! "Global materials"): with the target's materials sheet (`materials`),
+//! with their own values; for a Halo 3 level in a sandbox with none, each
+//! as a copy of its Halo 2 alias, so the indices the level's collision and
+//! models hold resolve. A Halo 3 level whose store lacks the sheet is an
+//! error naming it.
 //!
 //! With the target's globals sheet (`globals`), the globals also take its
 //! global sounds, grenade rows and falling damage
@@ -75,6 +83,9 @@ pub struct Applied {
     pub list_entries: usize,
     /// Multiplayer globals given the target's scoreboard (`scoreboard`).
     pub scoreboards: usize,
+    /// Global materials appended to the globals: Halo 3's, ported (the
+    /// target's `materials`) or as their Halo 2 aliases.
+    pub materials: usize,
     /// Fields and event responses given the sheets' Halo 1 values
     /// (global sounds, grenade rows, falling damage, announcer lines,
     /// HUD alarms).
@@ -498,16 +509,27 @@ impl<S: TagSource> SandboxSource<S> {
             .get(&self.target)
             .expect("checked in new")
             .clone();
-        // Elements 0 and 1 are the campaign's, 2 and 3 the multiplayer's:
-        // 2 the Spartan, 3 the Elite (retail `masterchief_mp`, `elite_mp`;
-        // h1convert::globals), which the target's Elite fills where it
-        // names one.
-        let (elements, unit) = match mode {
-            Some(0) => ([0, 1], target.player_campaign.clone()),
-            Some(1) => ([2, 3], target.player_multiplayer.clone()),
+        // Elements 0 and 1 are the campaign's, 2 and 3 the multiplayer's.
+        // Each: (element, its unit, its arms, whether the unit is named for
+        // the element itself). In multiplayer the profile's species byte
+        // picks 2 (0, the Chief) or 3 (1, the Elite)
+        // (`h1convert::globals::PLAYER_REPRESENTATION`).
+        let arms = target.player_arms.clone();
+        let picks: [(usize, TagKey, Option<TagKey>, bool); 2] = match mode {
+            Some(0) => [
+                (0, target.player_campaign.clone(), arms.clone(), false),
+                (1, target.player_campaign.clone(), arms, false),
+            ],
+            Some(1) => {
+                let elite = match &target.player_elite {
+                    Some(e) => (3, e.unit.clone(), Some(e.arms.clone()), true),
+                    None => (3, target.player_multiplayer.clone(), arms.clone(), false),
+                };
+                [(2, target.player_multiplayer.clone(), arms, false), elite]
+            }
             _ => return Ok(tag),
         };
-        let elite = (mode == Some(1)).then(|| target.player_elite.clone()).flatten();
+        let elements = picks.each_ref().map(|p| p.0);
         let mut rec = self.rec_of(&tag)?;
         let mut reps = match rec.get("player_representations") {
             Some(Val::Block(r)) => r.clone(),
@@ -517,16 +539,18 @@ impl<S: TagSource> SandboxSource<S> {
         // already its own. A globals with none for the mode (Halo 2's main
         // menu globals) spawns no player: an error, never a build.
         let (mut set, mut units) = (0, 0);
-        for i in elements {
+        for (i, unit, arms, own) in picks {
             let Some(e) = reps.get_mut(i) else { continue };
             let Some(Val::Ref { target: Target::Key(old), .. }) = e.get("unit").cloned() else {
                 continue;
             };
             units += 1;
-            let is_elite = i == 3 && elite.is_some();
-            let unit = if is_elite { elite.as_ref().expect("checked") } else { &unit };
-            if self.owner(&old) != Some(self.target.as_str()) || (is_elite && old != *unit) {
-                set_ref(e, "unit", unit);
+            // A unit named for the element (the Elite) replaces whatever the
+            // globals name there; the mode's own unit replaces another
+            // game's only.
+            let replace = if own { old != unit } else { self.owner(&old) != Some(self.target.as_str()) };
+            if replace {
+                set_ref(e, "unit", &unit);
                 set += 1;
             }
             // The unit's first-person arms, where the target names them.
@@ -535,11 +559,7 @@ impl<S: TagSource> SandboxSource<S> {
             // `0x00168083`): Halo 2's arms bind no node of a Halo 1
             // weapon's graph (docs/tools/h1/multiplayer/multiplayer-sandbox.md,
             // "First-person arms").
-            let arms = match (is_elite, &target.player_elite_arms) {
-                (true, Some(a)) => Some(a),
-                _ => target.player_arms.as_ref(),
-            };
-            if let Some(arms) = arms {
+            if let Some(arms) = &arms {
                 let have = match e.get("first_person_hands") {
                     Some(Val::Ref { target: Target::Key(k), .. }) => Some(k),
                     _ => None,
@@ -702,6 +722,40 @@ impl<S: TagSource> SandboxSource<S> {
             return Ok(tag);
         };
         self.copy_into(tag, |t, has, out| sheets::copy_globals(t, &sheet, has, out))
+    }
+
+    /// The globals: Halo 3's global materials appended after Halo 2's
+    /// ([`sheets::append_materials`]): ported, with the target's materials
+    /// sheet; as their Halo 2 aliases, for a Halo 3 level in a sandbox with
+    /// none. A Halo 3 level whose store lacks the sheet is an error: its
+    /// collision and models index past Halo 2's materials.
+    fn materials(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
+        let named = self.resolved.get(&self.target).and_then(|s| s.materials.clone());
+        let halo3 = h1store::key::Game::Halo3.owns(&self.scenario);
+        let (key, port) = match named {
+            Some(k) => (k, true),
+            None if halo3 => (TagKey::new(FourCC(*b"matg"), h1convert::materials::sheet::PATH.to_owned()), false),
+            None => return Ok(tag),
+        };
+        let sheet = match self.inner.read(&key)? {
+            Some(LooseTag { body: Body::Tree(t), .. }) => t,
+            Some(_) => return Err(self.fail(&key, "a sheet is a tree, not an alias")),
+            None => {
+                return Err(self.fail(
+                    &key,
+                    "the Halo 3 global materials sheet is not in the store, and the level's collision and \
+                     models index past Halo 2's materials (h2 import halo3 stores it)",
+                ));
+            }
+        };
+        let Body::Tree(tree) = &mut tag.body else {
+            return Ok(tag);
+        };
+        match sheets::append_materials(tree, &sheet, port) {
+            Ok(n) => self.applied.materials += n,
+            Err(why) => return Err(self.fail(&tag.key, why)),
+        }
+        Ok(tag)
     }
 
     /// The multiplayer globals: Halo 1's announcer.
@@ -880,7 +934,8 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
             self.swap_scenario(tag)?
         } else if key == &self.globals && key.group == FourCC(*b"matg") {
             let tag = self.swap_globals(tag)?;
-            self.globals_sheet(tag)?
+            let tag = self.globals_sheet(tag)?;
+            self.materials(tag)?
         } else if key.group == FourCC(*b"mulg") {
             let tag = self.swap_lists(tag)?;
             let tag = self.announcer(tag)?;

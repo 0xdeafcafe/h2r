@@ -389,6 +389,7 @@ file in the meaning text:
 - `matg`:
   - aim-assist slowdown and follow ([aim-assist.md](../../extensions/game/aim-assist.md));
   - grenades and player representations (`h1convert::globals`);
+  - the global materials block `+0x150` (`0xb4` each; name, parent, armor names, physics, sweeteners at the offsets `h1convert::materials::sheet` names), which a Halo 3 build extends with Halo 3's materials ([h3/geometry.md](../../tools/h3/geometry.md#global-materials));
   - the UI globals references ([ui.md](ui.md));
   - start levels and level select (`content::campaign_list`);
   - the locale descriptors ([localisation.md](localization.md)).

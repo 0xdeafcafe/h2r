@@ -12,9 +12,10 @@
 //! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `variant`, `also`), or `none` |
 //! | `characters` | role name to a biped path and the matching `char` path, or `none` |
 //! | `aliases` | a role this game has no row for, sent to one of its own |
-//! | `player`, `starting`, `keep`, `health`, `hud` | the globals' player units (optionally a multiplayer Elite of its own) and (optionally) their first-person arms and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model and HUD of a build for this sandbox |
+//! | `player`, `starting`, `keep`, `health`, `hud` | the globals' player units and (optionally) their first-person arms, the multiplayer Elite and its arms, and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model and HUD of a build for this sandbox |
 //! | `globals` | (optionally) the globals sheet whose sounds, grenades and falling damage a build copies over the level's globals ([`crate::sandbox_globals`]) |
 //! | `scoreboard` | (optionally) the scoreboard HUD (`nhdt`) a build names in the multiplayer globals ([`crate::sandbox_source`]) |
+//! | `materials` | (optionally) the global materials sheet (`matg`) whose elements a build appends to its globals' materials, ported ([`crate::sandbox_globals::append_materials`]) |
 //!
 //! Rows are in file order. When two rows of one table name one tag, the
 //! first is that tag's role.
@@ -84,6 +85,8 @@ struct Doc {
     #[serde(default)]
     scoreboard: Option<PickDoc>,
     #[serde(default)]
+    materials: Option<PickDoc>,
+    #[serde(default)]
     roles: IndexMap<String, RowDoc>,
     #[serde(default)]
     characters: IndexMap<String, CharDoc>,
@@ -103,11 +106,16 @@ struct PlayerDoc {
     #[serde(default)]
     arms: Option<PickDoc>,
     #[serde(default)]
-    elite: Option<PickDoc>,
-    #[serde(default)]
-    elite_arms: Option<PickDoc>,
+    elite: Option<EliteDoc>,
     #[serde(default)]
     alarms: Option<AlarmsDoc>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EliteDoc {
+    unit: PickDoc,
+    arms: PickDoc,
 }
 
 #[derive(Deserialize)]
@@ -185,6 +193,15 @@ pub enum CharRow {
     None,
 }
 
+/// The multiplayer Elite's unit (`bipd`) and first-person arms (`mode`).
+/// The unit may lie outside the sandbox's prefix: a game with no Elite
+/// player of its own (Halo 1) names Halo 2's `elite_mp`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Elite {
+    pub unit: TagKey,
+    pub arms: TagKey,
+}
+
 /// One sandbox file, parsed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sandbox {
@@ -203,13 +220,11 @@ pub struct Sandbox {
     /// `None` leaves the level's globals' own (Halo 2's arms, whose nodes
     /// Halo 2's first-person graphs bind by name).
     pub player_arms: Option<TagKey>,
-    /// The multiplayer Elite (`bipd`): the unit of the globals' second
-    /// multiplayer player representation, which a player who picks the
-    /// Elite spawns as. `None` spawns them as `player_multiplayer`.
-    pub player_elite: Option<TagKey>,
-    /// The Elite's first-person arms (`mode`), as `player_arms` is the
-    /// first unit's. `None` gives the Elite `player_arms`.
-    pub player_elite_arms: Option<TagKey>,
+    /// The multiplayer player whose profile picks the Elite: the unit and
+    /// first-person arms of representation element 3 (the profile's
+    /// species byte 1). `None` gives element 3 the multiplayer unit and
+    /// arms, as element 2.
+    pub player_elite: Option<Elite>,
     /// The HUD alarms of the player units (shield and health warning
     /// sounds), multiplayer then campaign: unit HUD sheets (`hudg`,
     /// `h1objects::globals_sheet`) whose sound cues a build of that mode
@@ -224,6 +239,11 @@ pub struct Sandbox {
     /// score rows, variant name and time left with. `None` leaves the
     /// level's own.
     pub scoreboard: Option<TagKey>,
+    /// The global materials sheet (`matg`, `h1convert::materials::sheet`)
+    /// whose elements a build appends to its globals' materials with their
+    /// own values (Halo 3's, ported). `None`: a build of a level whose tags
+    /// index past Halo 2's materials appends each element's Halo 2 alias.
+    pub materials: Option<TagKey>,
     pub roles: IndexMap<String, Row>,
     pub characters: IndexMap<String, CharRow>,
     pub aliases: BTreeMap<String, String>,
@@ -309,17 +329,18 @@ impl Sandbox {
             None => None,
         };
         let player_elite = match &doc.player.elite {
-            Some(p) if p.group != "bipd" => {
-                return Err(row_err("player.elite", format!("group {:?}: the Elite is a biped, `bipd`", p.group)));
+            Some(e) => {
+                if e.unit.group != "bipd" {
+                    return Err(row_err("player.elite.unit", format!("group {:?}: the unit is a biped, `bipd`", e.unit.group)));
+                }
+                if e.arms.group != "mode" {
+                    return Err(row_err("player.elite.arms", format!("group {:?}: the arms are a render model, `mode`", e.arms.group)));
+                }
+                Some(Elite {
+                    unit: key(file, "player.elite.unit", &e.unit.group, &e.unit.path)?,
+                    arms: plain("player.elite.arms", &e.arms)?.key,
+                })
             }
-            Some(p) => Some(plain("player.elite", p)?.key),
-            None => None,
-        };
-        let player_elite_arms = match &doc.player.elite_arms {
-            Some(p) if p.group != "mode" => {
-                return Err(row_err("player.elite_arms", format!("group {:?}: the arms are a render model, `mode`", p.group)));
-            }
-            Some(p) => Some(plain("player.elite_arms", p)?.key),
             None => None,
         };
         let sheet = |row: &str, p: &PickDoc, group: &str, what: &str| -> Result<TagKey, Error> {
@@ -341,6 +362,10 @@ impl Sandbox {
         };
         let scoreboard = match &doc.scoreboard {
             Some(p) => Some(sheet("scoreboard", p, "nhdt", "the scoreboard is a HUD")?),
+            None => None,
+        };
+        let materials = match &doc.materials {
+            Some(p) => Some(sheet("materials", p, "matg", "the materials sheet is a globals tag")?),
             None => None,
         };
         let mut roles = IndexMap::new();
@@ -409,10 +434,10 @@ impl Sandbox {
             player_campaign: player_camp.key,
             player_arms,
             player_elite,
-            player_elite_arms,
             player_alarms,
             globals,
             scoreboard,
+            materials,
             roles,
             characters,
             aliases: doc.aliases,
@@ -430,11 +455,9 @@ impl Sandbox {
         if let Some(k) = &self.player_arms {
             out.push(("player.arms".into(), k.clone()));
         }
-        if let Some(k) = &self.player_elite {
-            out.push(("player.elite".into(), k.clone()));
-        }
-        if let Some(k) = &self.player_elite_arms {
-            out.push(("player.elite_arms".into(), k.clone()));
+        if let Some(e) = &self.player_elite {
+            out.push(("player.elite.unit".into(), e.unit.clone()));
+            out.push(("player.elite.arms".into(), e.arms.clone()));
         }
         for (row, k) in self.sheets() {
             out.push((row.into(), k.clone()));
@@ -458,12 +481,13 @@ impl Sandbox {
         out
     }
 
-    /// The sheets the file names (the globals sheet, the scoreboard and the
-    /// player units' alarms), with their rows.
+    /// The sheets the file names (the globals sheet, the scoreboard, the
+    /// materials sheet and the player units' alarms), with their rows.
     pub fn sheets(&self) -> Vec<(&'static str, &TagKey)> {
         [
             ("globals", self.globals.as_ref()),
             ("scoreboard", self.scoreboard.as_ref()),
+            ("materials", self.materials.as_ref()),
             ("player.alarms.multiplayer", self.player_alarms[0].as_ref()),
             ("player.alarms.campaign", self.player_alarms[1].as_ref()),
         ]
@@ -562,7 +586,10 @@ pub struct Resolved {
 /// [`Resolved::unavailable`] (a precision tag the store lacks drops only
 /// the precision). A sandbox whose player unit or arms the store lacks is
 /// not offered either: each such row is in [`Resolved::unavailable`], and
-/// the other sandboxes of the set resolve as before.
+/// the other sandboxes of the set resolve as before. An Elite (unit and
+/// arms, `player.elite`) the store lacks either half of is dropped whole,
+/// each missing row listed: element 3 then takes the multiplayer unit and
+/// arms, and the sandbox is still offered.
 pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> {
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
     for s in &set {
@@ -590,8 +617,6 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
             ("player.multiplayer", Some(&s.player_multiplayer)),
             ("player.campaign", Some(&s.player_campaign)),
             ("player.arms", s.player_arms.as_ref()),
-            ("player.elite", s.player_elite.as_ref()),
-            ("player.elite_arms", s.player_elite_arms.as_ref()),
         ]
         .into_iter()
         .filter_map(|(row, k)| Some((row, k?)))
@@ -609,6 +634,23 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
         }
         let file = s.file.clone();
         let mut gone = |row: String, k: &TagKey| out.unavailable.push((file.clone(), row, k.clone()));
+        // The Elite is a pair: an Elite body drawn in first person with
+        // arms its weapons' graphs bind no node of is no Elite. The arms
+        // land in the store on their own, so a store without them keeps
+        // the sandbox, the Elite dropped and named.
+        if let Some(e) = &s.player_elite {
+            let missing: Vec<(&str, TagKey)> = [("player.elite.unit", &e.unit), ("player.elite.arms", &e.arms)]
+                .into_iter()
+                .filter(|(_, k)| !store.has(k))
+                .map(|(row, k)| (row, k.clone()))
+                .collect();
+            if !missing.is_empty() {
+                for (row, k) in missing {
+                    gone(row.into(), &k);
+                }
+                s.player_elite = None;
+            }
+        }
         // A sheet the store lacks (a store imported before the sheets
         // were) leaves the level's own globals: dropped and named, and
         // the build logs it once.
@@ -623,6 +665,7 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
             match row.as_str() {
                 "globals" => s.globals = None,
                 "scoreboard" => s.scoreboard = None,
+                "materials" => s.materials = None,
                 "player.alarms.multiplayer" => s.player_alarms[0] = None,
                 _ => s.player_alarms[1] = None,
             }

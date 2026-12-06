@@ -90,15 +90,60 @@ The checks compare the decoded render geometry with each shape's independent col
 
 Surface flag bits 0-5 carry over; bit 6 `slip` and bit 7 `plane negated` (Assembly's names, not proven) have no Halo 2 field and are counted in [Losses](#losses). A surface with material -1 gets one extra collision material with no shader.
 
-### Collision materials
+### Global materials
+
+Halo 3's global materials come across as themselves. The import reads every material of the map's globals (`h3convert::materials::read_globals`, `h3map` `defs/matg.txt`) and indexes them after Halo 2's: Halo 3 material `k` is element `N + k` of a build's globals materials (`matg +0x150`), `N` Halo 2's count from `beavercreek.map`.
 
 | Step | Rule |
 |---|---|
-| Halo 3 name | the render method's `global_material_name`; a terrain's four told apart by the collision material's `global_material_index` (one of `global_material_index_0..3`); none or empty is `default_material` |
-| Halo 2 field | `sbsp+0x0c` collision materials (`0x14` each), `i16` at `+0x08`: index into Halo 2's globals' material names (`h1convert::materials::global_materials`) |
-| Mapping | `materials::TABLE` pairs Halo 3 names with Halo 2 substances (as `h1convert::materials::MATERIALS`); a shared name stands for itself |
-| Unmapped | one error from `to_store` naming all; never index 0 |
-| Names from | `to_store` takes Halo 2's names; `h2 import halo3` reads `beavercreek.map` on the Halo 2 disc (`--disc`, `$H2_DISC`, `halo2.iso` beside the Halo 3 disc, `disc/halo2.iso`) |
+| Halo 3 name | the render method's `global_material_name`; a terrain's four told apart by the collision material's `global_material_index` (one of `global_material_index_0..3`); none or empty is `default_material`. An object's collision material names it through the model's material table (`hlmt +0x7c`, `characters::hlmt_materials`, `objects::by_table`); a vehicle's friction point and a projectile's material response by name |
+| Index | `materials::index` over `materials::globals` (Halo 2's names, then Halo 3's): Halo 3's own element first, so a name both games have (`hard_metal_thin`) is Halo 3's; a name Halo 3's globals lack (`metal`, `collision`) takes its `materials::TABLE` alias, Halo 2's element |
+| Written | `sbsp+0x0c` collision materials `+0x08`, `hlmt +0x58` materials `+0x10`, vehicle friction points, projectile material responses: `i16` |
+| Unmatched | one error from `to_store` naming all; never index 0 |
+| Names from | `h2 import halo3` reads `beavercreek.map` on the Halo 2 disc (`--disc`, `$H2_DISC`, `halo2.iso` beside the Halo 3 disc, `disc/halo2.iso`) and the map's own globals |
+
+The level step stores the materials as a sheet, `halo3\globals\materials` (`matg`; `h3_store_level::material_step`, `materials::port`, `materials::sheet_out`). Its element is Halo 2's `0xb4` element followed by a `0x60` extension (`h1convert::materials::sheet`):
+
+```text
++0x00 name           +0x04 parent name    +0x10 general armor   +0x14 specific armor
++0x1c friction       +0x20 restitution    +0x24 density
++0x38 14 sweeteners (sound small, medium, large, rolling, grinding, melee*, -;
+                     effect small, medium, large, rolling, grinding, melee, -)
++0xa8 inheritance flags (0: resolved at import)
+---- extension, past every retail byte ----
++0xb4 i16 build index (N + k)   +0xb6 i16 Halo 3 index   +0xb8 alias (Halo 2 name)
++0xbc u16 Halo 3 flags          +0xc0 u32 physics flags
++0xc4 f32 x8 water drag (k, q, e, super floater .. super sinker)
++0xe4 5 sweeteners: sound melee small, melee large; water ripple small, medium, large
++0x10c u32 Halo 3 inheritance flags   +0x110 i16 x2 first underwater proxy (build indices)
+* Halo 2's one melee sound takes Halo 3's medium melee
+```
+
+| Halo 3 field | Sheet |
+|---|---|
+| name, parent, general and specific armor | their Halo 2 slots |
+| friction, restitution, density | their Halo 2 slots |
+| sweeteners | inherited down the parent chain first (`materials::inherit`: an empty slot whose inheritance bit is clear takes the parent's); each `effe` and `snd!` converted as an item's are (`arsenal::convert_refs`); one that does not convert is left empty and named |
+| flags, physics flags, water drag, melee small and large, water ripples, Halo 3 inheritance flags, first underwater proxy | the extension |
+| breakable surface (`bsdt`), material effects (`foot`) | not converted, named: the alias's Halo 2 ones stand |
+| water drag and underwater proxies past the first | named |
+
+A build appends the sheet's elements to its globals (`workspace::sandbox_globals::append_materials`, from `sandbox_source`): each new element starts as a copy of its alias's Halo 2 element under the Halo 3 name.
+
+| Build | Appended element `N + k` |
+|---|---|
+| sandbox naming `materials` (`halo3.sandbox.yaml`) | the alias's bytes with Halo 3's parent, armor names, physics, sweeteners and inheritance flags over them |
+| a Halo 3 level under the Halo 1 or Halo 2 sandbox | the alias's element, renamed: Halo 2's substance under the old mapping |
+| any other level and sandbox | none |
+
+The extension stays in the sheet: the engine strides the block by `0xb4`. A sheet element whose build index is not `N + k`, an alias the globals lack, and a Halo 3 level whose store has no sheet are build errors.
+
+| Limit | Evidence |
+|---|---|
+| Index width | `i16` in every field that names a global material (collision material `+0x08`, `hlmt` material `+0x10`, friction point, material response) |
+| Count | the havok contact callback reads `index * 0xb4` from the block's data after checking `index < count` (E `0x00182b90`; `sim-havok/src/halo/callback.rs`, `surface`): friction `+0x1c`, restitution `+0x20`. No runtime bound below `0x7fff` was found; the PC kit's maximum of 256 is an editor limit. `materials::port` refuses past `i16::MAX` |
+
+`disc_every_multiplayer_maps_materials_resolve_to_ported_elements` (`h3convert/src/materials_tests.rs`, disc tier) checks on all eleven multiplayer maps that Halo 3's globals list the same materials in the same order, and that every name the structures, model material tables, physics models and vehicles give resolves to its ported element with Halo 3's friction, restitution and density; it prints the counts.
 
 | Halo 3 | Halo 2 |
 |---|---|
@@ -168,8 +213,8 @@ An extra cluster has no collision leaf, so the camera is never in it, and no Hal
 |---|---|
 | `structure::convert(set, bsp, prefix)` | `Converted`: sections, pieces, collision, MOPP, definitions, placements, materials, portals and links, source counts |
 | `visibility::read`, `visibility::build` | Halo 3's portals and cluster lists, checked; Halo 2 `Visibility` with links, rewound and link counts |
-| `Converted::to_store(halo2_globals)` | `[sbsp, ltmp]` as `h1store::Built` in the BSP region; each material a `Ref` to `<prefix><render method path>` (`shad`); each collision material's Halo 2 index; every cluster's atmosphere (`+0x6f`) element 0, the authored fog ([scenario.md](scenario.md)) |
-| `Converted::written(halo2_globals)` | `sbsp` root and `ltmp` payload before layout |
+| `Converted::to_store(globals)` | `[sbsp, ltmp]` as `h1store::Built` in the BSP region; each material a `Ref` to `<prefix><render method path>` (`shad`); each collision material's global material index ([Global materials](#global-materials)); every cluster's atmosphere (`+0x6f`) element 0, the authored fog ([scenario.md](scenario.md)) |
+| `Converted::written(globals)` | `sbsp` root and `ltmp` payload before layout |
 | `geometry::read_buffers`, `decode_mesh` | a resource's buffers; a mesh's vertices and parts |
 | `readback::cluster_section(written, cluster)` | a written section's parts and triangles, read through `tags::geometry` as the game loads them |
 | `readback::collision_triangles`, `point_triangle` | a BSP's surfaces fanned to triangles; point-to-triangle distance |

@@ -13,6 +13,17 @@ player:
   # The first-person arms Halo 1's globals name (`matg +0x17c`): Halo 1's
   # weapon graphs bind the arms' nodes by name, which Halo 2's arms lack.
   arms:        { group: mode, path: 'halo1\characters\cyborg\fp\fp' }
+  # A profile that picks the Elite (representation element 3). Halo 1 has
+  # no player Elite, so the unit is Halo 2's own `elite_mp`: its graph
+  # holds every Halo 1 multiplayer weapon's class and type and every seat
+  # of Halo 1's multiplayer vehicles, and it takes the profile's colours
+  # and emblem as in Halo 2 (docs/tools/h1/multiplayer/multiplayer-sandbox.md,
+  # "The Elite"). The arms are Elite arms skinned to Halo 1's first-person
+  # node names, so Halo 1's weapon graphs drive them. Without either tag in
+  # the store the Elite is dropped by name and element 3 is the cyborg.
+  elite:
+    unit:      { group: bipd, path: 'objects\characters\elite\elite_mp' }
+    arms:      { group: mode, path: 'halo1\characters\elite\fp\fp' }
   # The shield and health alarms of each player unit's HUD (`unhi +0x3c0`),
   # as the import stores them: one sheet per Halo 1 unit HUD.
   alarms:

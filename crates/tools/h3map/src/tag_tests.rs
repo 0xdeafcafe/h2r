@@ -12,11 +12,11 @@ fn fourcc(s: &str) -> FourCc {
 /// The groups slices 2 and 9 define, the camera's exposure, and slice 13's
 /// HUD, weapons, equipment, projectiles, damage effects, animation graphs,
 /// vehicles and effects, the water material, Valhalla's foliage materials
-/// and decal systems.
-const GROUPS: [&str; 36] = [
+/// and decal systems, and the globals' materials.
+const GROUPS: [&str; 37] = [
     "bitm", "sbsp", "sLdT", "scnr", "mode", "rmsh", "rmtr", "rmd ", "rmhg", "rmw ", "rmt2", "rmdf", "rmop", "pixl", "vtsh", "skya",
     "coll", "phmo", "scen", "lsnd", "snd!", "ugh!", "snde", "cfxs", "chdt", "chgd", "weap", "eqip", "proj", "jpt!", "jmad",
-    "vehi", "ssce", "rmfl", "decs", "effe",
+    "vehi", "ssce", "rmfl", "decs", "effe", "matg",
 ];
 
 /// Groups Guardian has no tag of.

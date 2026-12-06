@@ -38,6 +38,9 @@ struct Sums {
     back: u32,
 }
 
+/// The bytes one texel's sums hold.
+pub(crate) const SUMS_BYTES: usize = std::mem::size_of::<Sums>();
+
 /// A page's texels as the paths come in.
 #[derive(Clone, Debug)]
 pub struct Accumulator {

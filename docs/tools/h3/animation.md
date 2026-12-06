@@ -120,7 +120,7 @@ The physics model is the Halo 1 import's biped recipe on the converted collision
 | HUD | `ui\chud\spartan` | `ui\chud\elite` |
 | Halo 2 template | `masterchief_mp` | `objects\characters\elite\elite_mp` |
 
-V: every multiplayer map on the disc holds these tags (`scripts/h3-sandbox-inventory.py`, [sandbox-audit.md](sandbox-audit.md)). A build for the `halo3` sandbox puts the Elite in the globals' multiplayer Elite slot (`player_representations` element 3) with its hands (`player.elite`, `player.elite_arms`; `workspace::sandbox_source`, `swap_globals`). Every armour permutation of both models is in the render model, but nothing picks one per player: the default variant draws (a named loss).
+V: every multiplayer map on the disc holds these tags (`scripts/h3-sandbox-inventory.py`, [sandbox-audit.md](sandbox-audit.md)). A build for the `halo3` sandbox puts the Elite in the globals' multiplayer Elite slot (`player_representations` element 3) with its hands (`player.elite.unit`, `player.elite.arms`; `workspace::sandbox_source`, `swap_globals`). Every armour permutation of both models is in the render model, but nothing picks one per player: the default variant draws (a named loss).
 
 `h3_store_level::character_step` converts the Spartan, then the Elite (`player_step`); each reads its template, then puts the chain and the `bipd` with the level, after the placed objects; their material keys join the level's shaders (stored Halo 3 or placeholder, [materials.md](materials.md), "Object materials") and their losses go under the scenario's `objects` key. A first-person graph that does not convert is a loss under its key; the other tags failing fails the step, named.
 

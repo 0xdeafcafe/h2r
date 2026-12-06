@@ -1012,7 +1012,7 @@ pub(crate) fn chart_slot(materials: &mut Vec<Material>, mat: usize, chart: crate
 /// material whose own global material index is `index`: the method's
 /// `global_material_name`, or for a terrain (four names) the one whose
 /// `global_material_index_<k>` is `index`.
-fn render_method_material<R: Read + Seek>(
+pub(crate) fn render_method_material<R: Read + Seek>(
     set: &mut MapSet<R>,
     r: &h3map::tag::TagRef,
     index: i16,
