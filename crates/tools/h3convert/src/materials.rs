@@ -40,6 +40,13 @@ pub const TABLE: &[(&str, &str)] = &[
     ("hard_terrain_glass_unbreakable", "brittle_glass"),
     // The Mongoose's tires: rubber, as Halo 3's own `rubber` row.
     ("tough_inorganic_rubber_hum_tire_mongoose", "tough_inorganic_rubber"),
+    // Halo 3's weapons name a bare `metal`; its rocket a `collision`
+    // material: thin metal, as Halo 2's weapons.
+    ("metal", "hard_metal_thin"),
+    ("collision", "hard_metal_thin"),
+    // Valhalla's trees, and the Shade's hull.
+    ("tough_organic_wood_tree_dynamic", "tough_organic_wood"),
+    ("hard_metal_thick_cov_shade", "hard_metal_thick"),
 ];
 
 /// The Halo 2 global material name for a Halo 3 one: the table's, else
