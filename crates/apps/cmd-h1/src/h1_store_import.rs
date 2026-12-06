@@ -1055,6 +1055,13 @@ impl<'a> Cx<'a> {
                 missing.push(format!("{stem}: {k}: {why}"));
             }
         }
+        // A Halo PC level reads the disc's copy of its own level kind of
+        // each key the disc holds (`Store::disc_copy`), not the main file.
+        if self.source.kind.is_pc_file() {
+            for (k, v) in self.store.disc_copies(self.source.level) {
+                variants.entry(k).or_insert(v);
+            }
+        }
         let entry = LevelEntry {
             stem: stem.clone(),
             kind: self.source.level,
