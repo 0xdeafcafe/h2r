@@ -12,6 +12,7 @@ pub mod exposure;
 pub mod objects;
 pub mod probe;
 pub mod reference;
+pub mod water;
 pub mod world;
 
 /// The standard family: base times detail times `albedo_color`, lit by the

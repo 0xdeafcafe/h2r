@@ -88,6 +88,10 @@ pub struct Ready {
     /// list keys with the structure's (`native_layers_glue/frame.rs`;
     /// docs/tools/h3/materials.md, "Blend modes").
     pub(super) h3_transparents: Vec<(Owner, u8)>,
+    /// The BSP's Halo 3 water, when it has any: its mirror planes
+    /// (docs/rewrites/native-render/water.md, "Drawing"), drawn by
+    /// `native_layers_glue::h3::H3WaterStage`.
+    pub(super) h3_water: Option<Vec<native_render::world::WaterPlane>>,
     /// The structure BSP tag this world was loaded from: what a live
     /// edit's `Section` names.
     bsp_tag: Option<TagId>,
@@ -1776,6 +1780,10 @@ fn load_ready(
             }
         }
         set.install_h3(&device, &queue, &world, h3_looks, &mut |k| h3_pack.as_deref().and_then(|p| native_render::h3::world::pack_image(p, k)), h3_bundle.as_deref());
+        if let Some(water) = halo3_water(key, checksum) {
+            let maps = h3_pack.clone().or_else(|| halo3_textures(key, checksum).map(Arc::new));
+            set.install_h3_water(&device, &queue, &water, maps.as_deref(), h3_bundle.as_deref());
+        }
         if relight_requested {
             let header = map.header();
             let loaded = crate::relight::load(&header.name, key.index, checksum, header.checksum, &lightmaps)
@@ -1847,6 +1855,7 @@ fn load_ready(
         gpu.attach_sun(&device, &queue, &sun_cutouts);
         gpu
     };
+    let h3_water = gpu.h3_water_planes();
     let send = |stage| {
         if !key.current() { return false; }
         // Flush writes on the producing queue before the first admitted draw.
@@ -1862,6 +1871,7 @@ fn load_ready(
         retire: Some(retire),
         part_bounds,
         h3_transparents,
+        h3_water,
         bsp_tag: Some(bsp_tag),
         gpu: Mutex::new(Some(gpu)),
         section_parts,
@@ -2234,6 +2244,37 @@ fn halo3_textures(key: &BspKey, checksum: u32) -> Option<content::texture_pack::
         }
     }
     logging::info!(target: "native_world", "{} BSP {}: no halo 3 texture pack for structure {checksum:#010x} under {}; halo 3 materials draw their default maps", key.map, key.index, root.display());
+    None
+}
+
+/// The water pack of the BSP whose structure checksum is `checksum`: the
+/// first `<data>/materials/*-bsp<index>/water.h2wp` that names it, as the
+/// import writes them (docs/rewrites/native-render/water.md, "The water
+/// pack"). `None` when there is none (a BSP with no water); one that
+/// does not read is logged.
+fn halo3_water(key: &BspKey, checksum: u32) -> Option<content::water_pack::Pack> {
+    use content::water_pack::{FILE, Pack};
+    let root = crate::native_map::data_root()?.join(content::texture_pack::DIRECTORY);
+    let suffix = format!("-bsp{}", key.index);
+    let mut found: Vec<std::path::PathBuf> = std::fs::read_dir(&root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|d| d.file_name().to_string_lossy().ends_with(&suffix))
+        .map(|d| d.path().join(FILE))
+        .filter(|p| p.is_file())
+        .collect();
+    found.sort();
+    for path in found {
+        match Pack::read(&path) {
+            Ok(p) if p.structure_checksum == checksum => {
+                logging::info!(target: "native_world", "{} BSP {}: water from {} ({} looks, {} surfaces)", key.map, key.index, path.display(), p.looks.len(), p.surfaces.len());
+                return Some(p);
+            }
+            Ok(_) => {}
+            Err(e) => logging::info!(target: "native_world", "{}: {e}", path.display()),
+        }
+    }
     None
 }
 

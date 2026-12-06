@@ -24,6 +24,7 @@ const FILES: &[(&str, &str)] = &[
     ("rmtr", include_str!("defs/rmtr.txt")),
     ("rmd_", include_str!("defs/rmd_.txt")),
     ("rmhg", include_str!("defs/rmhg.txt")),
+    ("rmw_", include_str!("defs/rmw_.txt")),
     ("rmt2", include_str!("defs/rmt2.txt")),
     ("rmdf", include_str!("defs/rmdf.txt")),
     ("rmop", include_str!("defs/rmop.txt")),

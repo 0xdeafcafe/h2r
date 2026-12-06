@@ -61,6 +61,7 @@ pub mod structure;
 pub mod textures;
 pub mod vehicles;
 pub mod visibility;
+pub mod water;
 
 #[cfg(test)]
 mod animation_tests;
