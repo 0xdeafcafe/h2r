@@ -1795,6 +1795,8 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e))
                 if matches!(d.name, m::CONCEPT_GENERATE | m::CONCEPT_RESULT | m::CONCEPT_CANCEL)
                     && e.code == code::INVALID_PARAMS => {}
+            // Settling a paid hold is the owner's: the socket is refused.
+            (None, Err(e)) if d.name == m::CONCEPT_SETTLE && e.code == code::REFUSED => {}
             (None, Err(e)) => panic!("{} {params}: {e}", d.name),
             (None, Ok(v)) => {
                 assert!(

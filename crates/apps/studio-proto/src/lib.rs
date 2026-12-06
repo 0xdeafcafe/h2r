@@ -552,6 +552,7 @@ pub mod method {
     pub const CONCEPT_GENERATE: &str = "concept.generate";
     pub const CONCEPT_RESULT: &str = "concept.result";
     pub const CONCEPT_CANCEL: &str = "concept.cancel";
+    pub const CONCEPT_SETTLE: &str = "concept.settle";
     // Picking a BSP area (docs/tools/mesh-edit/modeling.md, "Picking an area").
     pub const AREA_LIST: &str = "area.list";
     pub const AREA_SELECT: &str = "area.select";
