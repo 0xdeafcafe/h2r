@@ -78,7 +78,7 @@ pub fn packed(img: &Image) -> bool {
 
 /// One level of a [packed] image's chain: `(level, width, height, depth,
 /// bytes)`.
-fn packed_levels(img: &Image) -> Result<Vec<(u32, u32, u32, u32, usize)>> {
+pub(crate) fn packed_levels(img: &Image) -> Result<Vec<(u32, u32, u32, u32, usize)>> {
     let bytes_per_texel = if img.format.is_dxt() {
         None
     } else {
