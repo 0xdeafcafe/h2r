@@ -1354,7 +1354,7 @@ impl<'a> Converter<'a> {
             return Ok(Some(sound(k)));
         }
         let c = h1_assets::sounds::Sound::read(self.h1, tag)
-            .and_then(|s| h1_assets::sounds::convert_sound(&s, self.h1.bytes()))
+            .and_then(|s| h1_assets::sounds::convert_sound(&s, self.h1))
             .map_err(|e| h1convert::Error::no_rebuild(&self.h1.header().name, &tag.name, e))?;
         let size: u64 = c
             .ranges
@@ -1429,7 +1429,7 @@ impl<'a> Converter<'a> {
             return Ok(sound(k));
         }
         let converted = h1_assets::sounds::Sound::read(self.h1, tag)
-            .and_then(|s| h1_assets::sounds::convert_sound(&s, self.h1.bytes()))
+            .and_then(|s| h1_assets::sounds::convert_sound(&s, self.h1))
             .map_err(|e| h1convert::Error::no_rebuild(&self.h1.header().name, &tag.name, e))?;
         self.queue_sound(tag, converted)
     }

@@ -303,3 +303,111 @@ fn a_ce_folder_may_hold_its_maps_in_a_maps_folder() {
     std::fs::create_dir(d.path().join("maps")).unwrap();
     assert_eq!(ce_dir(d.path()), d.path().join("maps"));
 }
+
+/// Rule 1: the closure check counts only this level's errors. Another
+/// level's error for a key (a community map's mangled copy) refuses
+/// nothing: this level converted the key itself first.
+#[test]
+fn the_closure_check_counts_only_the_levels_own_errors() {
+    let h1 = H1Map::from_decompressed(build(&Opts::default()).file).unwrap();
+    let scnr = h1.tags().iter().find(|t| t.group == Group::new(b"scnr")).unwrap();
+    let g = h2_group(scnr.group).unwrap_or(scnr.group.0.to_be_bytes());
+    let key = key::key(FourCC(g), &scnr.name.to_ascii_lowercase()).unwrap();
+    let d = tempfile::tempdir().unwrap();
+    let mut store = Store::open(d.path()).unwrap();
+    store.record_error("yoyorast_island", &key, "cannot convert Base bitmap").unwrap();
+    assert!(errored_in_closure(&h1, scnr, &store, "dangercanyon").is_empty());
+    store.record_error("dangercanyon", &key, "its own").unwrap();
+    let blocked = errored_in_closure(&h1, scnr, &store, "dangercanyon");
+    assert_eq!(blocked.len(), 1);
+    assert_eq!(blocked[0].1, key);
+}
+
+/// Rule 2: a forced import drops another level's errors recorded under an
+/// older converter (here a line from before errors carried one) and the
+/// refusals they caused; the errors it records carry its version.
+#[test]
+fn a_forced_import_drops_errors_of_an_older_converter_and_stamps_its_own() {
+    let ce = ce_folder("alpha");
+    let data = tempfile::tempdir().unwrap();
+    let none = data.path().join("no-halo2.iso");
+    let dirs = [ce.path().to_owned()];
+    let root = content::store::tags_root(data.path());
+    let fuel = k(b"weap", "weapons\\plasma_cannon\\plasma_cannon");
+    {
+        let mut s = Store::open(&root).unwrap();
+        s.record_error("yoyorast_island", &fuel, "cannot convert Base bitmap e5090395")
+            .unwrap();
+        s.refuse_level("yoyorast_island", std::slice::from_ref(&fuel)).unwrap();
+        // The store's converters are this build's: not stale.
+        s.set_converter(&converter_version()).unwrap();
+    }
+    // Not forced, the converters unchanged: the old line stands.
+    import(&request(data.path(), &dirs, &none), &mut |_| {}).unwrap();
+    assert!(Store::open(&root).unwrap().is_errored(&fuel));
+    let mut forced = request(data.path(), &dirs, &none);
+    forced.force = true;
+    import(&forced, &mut |_| {}).unwrap();
+    let store = Store::open(&root).unwrap();
+    assert!(!store.is_errored(&fuel), "{}", errors_text(&store));
+    assert!(!store.refused_levels().contains_key("yoyorast_island"));
+    // alpha fails (no Halo 2): its error is recorded under this version.
+    let (_, key, _) = store
+        .error_lines()
+        .into_iter()
+        .find(|(l, _, why)| *l == "alpha" && why.is_some())
+        .expect("alpha's error");
+    assert_eq!(store.error_converter("alpha", key), Some(converter_version().as_str()));
+}
+
+/// Rule 1: a done source whose level is not listed and is refused for no
+/// error of its own is imported again, not skipped.
+#[test]
+fn a_done_source_refused_for_no_error_of_its_own_is_imported_again() {
+    let ce = ce_folder("alpha");
+    let data = tempfile::tempdir().unwrap();
+    let none = data.path().join("no-halo2.iso");
+    let dirs = [ce.path().to_owned()];
+    import(&request(data.path(), &dirs, &none), &mut |_| {}).unwrap();
+    // alpha is refused for its own error: skipped.
+    let again = import(&request(data.path(), &dirs, &none), &mut |_| {}).unwrap();
+    assert_eq!(again.sources[0].result, LevelResult::Skipped("imported already".into()));
+    // Its error cleared (the key stored from another source): imported again.
+    let root = content::store::tags_root(data.path());
+    let mut store = Store::open(&root).unwrap();
+    let keys: Vec<TagKey> = store.refused_levels()["alpha"].clone();
+    for k in &keys {
+        store.clear_errors(k);
+    }
+    store.commit().unwrap();
+    drop(store);
+    let third = import(&request(data.path(), &dirs, &none), &mut |_| {}).unwrap();
+    assert!(
+        matches!(third.sources[0].result, LevelResult::Refused(_)),
+        "{:?}",
+        third.sources[0].result
+    );
+}
+
+/// Rule 3: Halo PC's levels import before the community's, whatever their
+/// names, so an official source converts a key both hold first.
+#[test]
+fn halo_pc_levels_import_before_a_community_map_named_before_them() {
+    let pc = ce_folder("dangercanyon");
+    let file = pc.path().join("dangercanyon.map");
+    let mut bytes = std::fs::read(&file).unwrap();
+    bytes[0x20..0x40].fill(0);
+    bytes[0x20..0x2c].copy_from_slice(b"dangercanyon");
+    std::fs::write(&file, &bytes).unwrap();
+    let community = ce_folder("aaa_community");
+    let data = tempfile::tempdir().unwrap();
+    let none = data.path().join("no-halo2.iso");
+    let dirs = [community.path().to_owned(), pc.path().to_owned()];
+    let sum = import(&request(data.path(), &dirs, &none), &mut |_| {}).unwrap();
+    let order: Vec<(&str, SourceKind)> =
+        sum.sources.iter().map(|s| (s.stem.as_str(), s.kind)).collect();
+    assert_eq!(
+        order,
+        [("dangercanyon", SourceKind::Pc), ("aaa_community", SourceKind::CustomEdition)]
+    );
+}

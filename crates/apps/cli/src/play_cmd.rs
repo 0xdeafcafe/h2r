@@ -571,7 +571,10 @@ pub fn run(args: Vec<String>) -> Result<()> {
 static BAKE_DISC: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 /// One job of the game's lightmap bake queue, through `h2 lighting
-/// lightmaps`'s bake on the game's device, reading the game's own disc.
+/// lightmaps`'s bake on the game's device, reading the game's own disc, or
+/// for a store level (a converted Halo 1 or Halo 3 level, which the disc
+/// has no file of) the image the game serves it from, written out whole
+/// for the bake and removed after it.
 fn bake_lightmaps(
     job: &game::lightmap_queue::Job,
     device: &light_bake::wgpu::Device,
@@ -579,8 +582,65 @@ fn bake_lightmaps(
 ) -> std::result::Result<content::lightmap_recipe::BakeOutput, String> {
     let disc = BAKE_DISC.get().cloned();
     let checkout = game::native_map::checkout();
-    cmd_live::lighting::bake_for_game(&job.map, job.bsp, job.tier, &job.root, &checkout, disc, device, queue)
-        .map_err(|e| format!("{e:#}"))
+    let level = served_level_file(&job.map, &job.root)?;
+    cmd_live::lighting::bake_for_game(
+        &job.map,
+        level.as_ref().map(|l| l.0.as_path()),
+        job.bsp,
+        job.tier,
+        &job.root,
+        &checkout,
+        disc,
+        device,
+        queue,
+    )
+    .map_err(|e| format!("{e:#}"))
+}
+
+/// A store level's map file written out for one bake; removed when
+/// dropped.
+struct LevelFile(PathBuf);
+
+impl Drop for LevelFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// The map `map` as the game serves it from a store level's image
+/// (`vfs::level_map::served_file`), written to
+/// `<root>/lightmaps/<map>.level.map`; `None` for a map the disc holds.
+fn served_level_file(map: &str, root: &std::path::Path) -> std::result::Result<Option<LevelFile>, String> {
+    use std::io::Write;
+    let Some(opened) = vfs::level_map::served_file(map) else {
+        return Ok(None);
+    };
+    let mut image = opened.map_err(|e| format!("{map}: its level image does not read: {e}"))?;
+    let dir = root.join(content::lightmap_bundle::DIRECTORY);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let name: String = map
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+        .collect();
+    let file = LevelFile(dir.join(format!("{name}.level.map")));
+    let mut out = std::io::BufWriter::new(
+        std::fs::File::create(&file.0).map_err(|e| format!("{}: {e}", file.0.display()))?,
+    );
+    let mut buf = vec![0u8; 1 << 20];
+    let mut at = 0u64;
+    while at < image.len() {
+        let want = (image.len() - at).min(buf.len() as u64) as usize;
+        let n = image
+            .read_at(at, &mut buf[..want])
+            .map_err(|e| format!("{map}: its level image at {at:#x}: {e}"))?;
+        if n == 0 {
+            return Err(format!("{map}: its level image ends at {at:#x} of {:#x}", image.len()));
+        }
+        out.write_all(&buf[..n]).map_err(|e| format!("{}: {e}", file.0.display()))?;
+        at += n as u64;
+    }
+    out.flush().map_err(|e| format!("{}: {e}", file.0.display()))?;
+    Ok(Some(file))
 }
 
 pub(crate) fn run_with_theater(

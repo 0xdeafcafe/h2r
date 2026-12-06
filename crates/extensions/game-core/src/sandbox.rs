@@ -104,6 +104,17 @@ pub fn loaded(name: &str) -> Option<Built> {
         .cloned()
 }
 
+/// The cloud layer file the import converted for the map `name` when it is
+/// served from a store level's built image ([`loaded`]):
+/// `<data>/tags/<game>/levels/<stem>/clouds.yaml` (`h1store::clouds_path`;
+/// docs/tools/h1/assets/sky.md, "Clouds"). `None` for a disc map, or a name
+/// the store has no level of. The file may be absent: the level's sky has
+/// no cloud layer.
+pub fn level_clouds(data_root: &Path, name: &str) -> Option<std::path::PathBuf> {
+    loaded(name)?;
+    h1store::clouds_path(&content::store::tags_root(data_root), name.trim())
+}
+
 /// A level of the store (`<data>/tags/<game>/levels/<stem>.toml`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoreLevel {
