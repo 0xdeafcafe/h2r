@@ -196,25 +196,29 @@ same image: the `LevelId` travels as a retail level's identity does
 | `game.sandbox.hud` | `native` (default), `halo1`, `halo2`, `halo3`: the HUD style, HUD alarms and announcer | the level's next load |
 | `game.sandbox.weapons` | the same: weapons, equipment, grenades and first-person arms | the level's next load |
 | `game.sandbox.vehicles` | the same: vehicles | the level's next load |
-| `game.sandbox.bipeds` | the same: player units, characters, health model, falling damage | the level's next load |
+| `game.sandbox.bipeds` | the same: player units, characters, falling damage, water sounds | the level's next load |
+| `game.sandbox.gameplay` | the same: the health model (Halo 1's: no body regeneration, health packs, a health meter; Halo 2 and 3: shields with recharging health) | the level's next load |
+| `game.sandbox.campaign` | the same: the one sandbox a campaign level takes for every axis but gameplay | the level's next load |
 | `game.physics` | `native` (default: each object its own game's physics), `halo2` (everything on Halo 2's update) | nothing reads it yet; `game_core::physics::halo1_allowed` holds it for the sim |
 
-The sandbox is the four axes (`vfs::level_map::Mix`); `game.sandbox` is the
-preset over them. Choosing a preset other than `custom` sets every axis to
-it; changing an axis sets the preset to the axes' common value, or `custom`
-when they differ (`sandbox::install`; its writes don't start each other
-again). `--set game.sandbox=<id>` sets every axis for one run of `h2 play`
-or `serve`; a `--set` on an axis sets the preset the same way. The id in
-force is `Mix::id` of the axes: the plain id when all four agree, else
-`mix:hud=<id>,weapons=<id>,vehicles=<id>,bipeds=<id>`.
+The sandbox is the six axes (`vfs::level_map::Mix`); `game.sandbox` is the
+multiplayer preset over the first five (hud, weapons, vehicles, bipeds,
+gameplay). Choosing a preset other than `custom` sets those five to it;
+changing one of them sets the preset to their common value, or `custom` when
+they differ (`sandbox::install`; its writes don't start each other again).
+`game.sandbox.campaign` is outside the preset, so a multiplayer mix never
+breaks the campaign. `--set game.sandbox=<id>` sets all six for one run of
+`h2 play` or `serve`. The id in force is `Mix::id` of the six: the plain id
+when all agree, else
+`mix:hud=<id>,weapons=<id>,vehicles=<id>,bipeds=<id>,gameplay=<id>,campaign=<id>`.
 
 The rows are on the pregame pages (`game_core::h1_options`,
 `content/ui/screens/h1-options.yaml`):
 
 | Page | Rows |
 |---|---|
-| a custom game's "Sandbox..." page, opened from its Game Setup list (`game_core::h1_options_row`) | Sandbox (preset, with Custom), HUD, Weapons, Vehicles, Bipeds, Physics, in that order |
-| the campaign's Skulls page | Sandbox alone, without Custom: a mix is multiplayer only |
+| a custom game's "Sandbox..." page, opened from its Game Setup list (`game_core::h1_options_row`) | Sandbox (preset, with Custom), Gameplay, HUD, Weapons, Vehicles, Bipeds, Physics, in that order |
+| the campaign's Skulls page | Sandbox (`game.sandbox.campaign`, no Custom: a mix is multiplayer only), then Gameplay |
 
 A on a row opens its select dialog. The lobby's "Sandbox: Other Game" line
 shows when any axis is not `native`.

@@ -811,7 +811,7 @@ pub static GAME_SANDBOX: Def = Def {
 };
 
 macro_rules! sandbox_axis {
-    ($name:ident, $key:literal, $label:literal, $help:literal) => {
+    ($name:ident, $key:literal, $label:literal, $help:literal, $where:literal) => {
         #[doc = $help]
         pub static $name: Def = Def {
             key: $key,
@@ -819,7 +819,7 @@ macro_rules! sandbox_axis {
             help: concat!(
                 $help,
                 " Native keeps the level's own game's; Halo 1, Halo 2 or Halo 3 swaps in that \
-                 game's. Chosen on a multiplayer game's Sandbox page; applies at the level's \
+                 game's. Chosen on ", $where, "; applies at the level's \
                  next load (docs/tools/h1/asset-store.md)."
             ),
             kind: Kind::Choice(AXIS_CHOICES),
@@ -840,30 +840,65 @@ sandbox_axis!(
     GAME_SANDBOX_HUD,
     "game.sandbox.hud",
     "HUD",
-    "Which game's HUD style, HUD alarms and announcer a level plays with."
+    "Which game's HUD style, HUD alarms and announcer a level plays with.",
+    "a multiplayer game's Sandbox page"
 );
 sandbox_axis!(
     GAME_SANDBOX_WEAPONS,
     "game.sandbox.weapons",
     "Weapons",
-    "Which game's weapons, equipment, grenades and first-person arms a level plays with."
+    "Which game's weapons, equipment, grenades and first-person arms a level plays with.",
+    "a multiplayer game's Sandbox page"
 );
 sandbox_axis!(
     GAME_SANDBOX_VEHICLES,
     "game.sandbox.vehicles",
     "Vehicles",
-    "Which game's vehicles a level plays with."
+    "Which game's vehicles a level plays with.",
+    "a multiplayer game's Sandbox page"
 );
 sandbox_axis!(
     GAME_SANDBOX_BIPEDS,
     "game.sandbox.bipeds",
     "Bipeds",
-    "Which game's player units, characters, health model and falling damage a level plays with."
+    "Which game's player units, characters and falling damage a level plays with.",
+    "a multiplayer game's Sandbox page"
+);
+sandbox_axis!(
+    GAME_SANDBOX_GAMEPLAY,
+    "game.sandbox.gameplay",
+    "Gameplay",
+    "Which game's health model a level plays with: Halo 1's (no body regeneration, health packs, a health meter) or shields with recharging health.",
+    "a game's Sandbox page"
+);
+sandbox_axis!(
+    GAME_SANDBOX_CAMPAIGN,
+    "game.sandbox.campaign",
+    "Sandbox",
+    "Which game's sandbox a campaign level plays with, for every part but gameplay. Independent of the multiplayer preset.",
+    "the campaign's Skulls page"
 );
 
-/// The four axes, in id order (`vfs::level_map::Mix::AXES`).
-pub static SANDBOX_AXES: [&Def; 4] =
-    [&GAME_SANDBOX_HUD, &GAME_SANDBOX_WEAPONS, &GAME_SANDBOX_VEHICLES, &GAME_SANDBOX_BIPEDS];
+/// The five axes the `game.sandbox` preset covers, in id order
+/// (`vfs::level_map::Mix::AXES`).
+pub static SANDBOX_AXES: [&Def; 5] = [
+    &GAME_SANDBOX_HUD,
+    &GAME_SANDBOX_WEAPONS,
+    &GAME_SANDBOX_VEHICLES,
+    &GAME_SANDBOX_BIPEDS,
+    &GAME_SANDBOX_GAMEPLAY,
+];
+
+/// Every axis of the mix: [`SANDBOX_AXES`] and the campaign's, which the
+/// preset does not set (`--set game.sandbox=<id>` does, for one run).
+pub static SANDBOX_ALL: [&Def; 6] = [
+    &GAME_SANDBOX_HUD,
+    &GAME_SANDBOX_WEAPONS,
+    &GAME_SANDBOX_VEHICLES,
+    &GAME_SANDBOX_BIPEDS,
+    &GAME_SANDBOX_GAMEPLAY,
+    &GAME_SANDBOX_CAMPAIGN,
+];
 
 /// [`GAME_PHYSICS`]'s values.
 pub const PHYSICS_NATIVE: i64 = 0;
@@ -921,13 +956,15 @@ pub fn game_sandbox(store: &Store) -> &'static str {
     choice_name(&GAME_SANDBOX, store)
 }
 
-/// The four axes of `store`, as a mix.
+/// The six axes of `store`, as a mix.
 pub fn sandbox_mix(store: &Store) -> vfs::level_map::Mix {
     vfs::level_map::Mix {
         hud: choice_name(&GAME_SANDBOX_HUD, store).to_owned(),
         weapons: choice_name(&GAME_SANDBOX_WEAPONS, store).to_owned(),
         vehicles: choice_name(&GAME_SANDBOX_VEHICLES, store).to_owned(),
         bipeds: choice_name(&GAME_SANDBOX_BIPEDS, store).to_owned(),
+        gameplay: choice_name(&GAME_SANDBOX_GAMEPLAY, store).to_owned(),
+        campaign: choice_name(&GAME_SANDBOX_CAMPAIGN, store).to_owned(),
     }
 }
 
@@ -1097,6 +1134,8 @@ pub static ALL: &[&Def] = &[
     &GAME_SANDBOX_WEAPONS,
     &GAME_SANDBOX_VEHICLES,
     &GAME_SANDBOX_BIPEDS,
+    &GAME_SANDBOX_GAMEPLAY,
+    &GAME_SANDBOX_CAMPAIGN,
     &GAME_PHYSICS,
     &SUPERBOUNCE_TUTORIAL_SEEN,
     &SUPERBOUNCE_FALL_ASSIST,
@@ -1698,16 +1737,24 @@ mod tests {
         assert!(p.is_empty(), "{p:?}");
         assert_eq!(sandbox_id(&s), "native");
         assert_eq!(game_physics(&s), "native");
-        for d in SANDBOX_AXES {
+        for d in SANDBOX_ALL {
             assert_eq!(d.default, Value::Int(SANDBOX_NATIVE), "{}", d.key);
             assert_eq!(d.apply, Apply::Live, "{}", d.key);
             assert_eq!((d.scope, d.tier, d.menu), (GAME_SANDBOX.scope, GAME_SANDBOX.tier, None));
         }
-        let keys: Vec<&str> = SANDBOX_AXES.iter().map(|d| d.key).collect();
+        let keys: Vec<&str> = SANDBOX_ALL.iter().map(|d| d.key).collect();
         assert_eq!(
             keys,
-            ["game.sandbox.hud", "game.sandbox.weapons", "game.sandbox.vehicles", "game.sandbox.bipeds"]
+            [
+                "game.sandbox.hud",
+                "game.sandbox.weapons",
+                "game.sandbox.vehicles",
+                "game.sandbox.bipeds",
+                "game.sandbox.gameplay",
+                "game.sandbox.campaign",
+            ]
         );
+        assert_eq!(SANDBOX_AXES.len(), 5, "the preset covers all but the campaign");
         assert_eq!(GAME_SANDBOX.parse("custom").unwrap(), Value::Int(SANDBOX_CUSTOM));
         assert!(GAME_SANDBOX_HUD.parse("custom").is_err(), "an axis has no custom");
         assert_eq!(GAME_PHYSICS.parse("halo2").unwrap(), Value::Int(PHYSICS_HALO2));
@@ -1718,7 +1765,7 @@ mod tests {
         s.set(GAME_SANDBOX_VEHICLES.key, Value::Int(SANDBOX_HALO3)).unwrap();
         let (s, p) = with_env(&data, &[]);
         assert!(p.is_empty(), "{p:?}");
-        assert_eq!(sandbox_id(&s), "mix:hud=halo1,weapons=native,vehicles=halo3,bipeds=native");
+        assert_eq!(sandbox_id(&s), "mix:hud=halo1,weapons=native,vehicles=halo3,bipeds=native,gameplay=native,campaign=native");
     }
 
     #[test]

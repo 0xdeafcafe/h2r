@@ -431,9 +431,9 @@ fn halo1_game_options_rows() {
             ),
             list_case(
                 "focus-0",
-                &[Down, Down, Down, Down, Down, A],
-                vec![E::Focus(1), E::Focus(2), E::Focus(3), E::Focus(4), E::Focus(5), E::None],
-                "focus 5 Blind",
+                &[Down, Down, Down, Down, Down, Down, A],
+                vec![E::Focus(1), E::Focus(2), E::Focus(3), E::Focus(4), E::Focus(5), E::Focus(6), E::None],
+                "focus 6 Blind",
             ),
         ],
     );
@@ -561,8 +561,8 @@ fn halo1_options_page() {
             list_case(
                 "focus-0",
                 &[Down],
-                vec![E::None],
-                "focus 0 Sandbox = Native",
+                vec![E::Focus(1)],
+                "focus 1 Gameplay = Native",
             ),
             list_case(
                 "focus-0",
