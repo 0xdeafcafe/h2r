@@ -5,7 +5,7 @@
 
 use agent_proto::object_stage as stage;
 use agent_proto::{RenderObject, RenderObjectGpu, RenderObjectGpuDraw, RenderObjectStage};
-use frame_scene::FrameScene;
+use frame_scene::{FrameScene, ViewKey, ViewKind};
 use guest_layout::GuestMemory;
 use render_bridge::native_scene_lists::{ObjectFacts, SCENE_LIGHT_WORDS, object_facts};
 use render_bridge::object_ledger::{self, DrawNote, GatherNote, Page, ViewPage};
@@ -28,7 +28,8 @@ fn source(m: &mut dyn GuestMemory, handle: u32, view: Option<&str>) -> Result<Re
         Some(map) => crate::render_object_shaders::resolve(map, shader, implementation),
         None => Err("no map is loaded".to_owned()),
     };
-    let mut out = explain_with(&scene, page.as_ref(), handle, view, facts, &shaders)?;
+    let own_body = native_render::hand_pose::body::report_model();
+    let mut out = explain_with(&scene, page.as_ref(), handle, view, facts, &shaders, own_body)?;
     // The gpu stage: arm the tap for this handle (a no-op when armed) and
     // read what the objects encode has recorded for it.
     let was_armed = native_render::object_tap::armed() == Some(handle);
@@ -246,6 +247,7 @@ fn lighting_stage(
     f: &ObjectFacts,
     lighting: Option<&frame_scene::Lighting>,
     ray: Option<&engine::sim_lightmap::object::trace::Trace>,
+    from: Option<&str>,
 ) -> RenderObjectStage {
     let cinematic = f.body_flags & CINEMATIC_LIGHTING != 0;
     let scene = f.scene_lights;
@@ -271,13 +273,6 @@ fn lighting_stage(
     };
     let copied = scene.map(|w| (0..SCENE_LIGHT_WORDS).all(|i| l.word(0x10 + 4 * i as u32) == w[i]));
     let count = l.colour_count();
-    let slots: Vec<[f32; 3]> = (0..u32::from(count).min(4))
-        .map(|s| {
-            // `0x00131bb0`: a packed `0x00RRGGBB` word over 255.
-            let c = l.word(0x64 + 4 * s);
-            [16, 8, 0].map(|shift| ((c >> shift) & 0xff) as f32 * (1.0 / 255.0))
-        })
-        .collect();
     let dark = |v: [f32; 3]| v.iter().all(|c| *c <= 0.0);
     let (ambient, primary, secondary) = (vec3(l, 0x10), vec3(l, 0x30), vec3(l, 0x48));
     let source = if cinematic { "the scene block (cinematic lighting)" } else { "the object's own sample (the lightmap at the bound centre)" };
@@ -292,28 +287,96 @@ fn lighting_stage(
     if dark(ambient) && dark(primary) && dark(secondary) && count == 0 {
         detail.push_str("; every light is zero, so the object draws black");
     }
+    if let Some(view) = from {
+        detail.push_str(&format!("; the lighting of its instance in {view} (the object draws as the first-person model)"));
+    }
+    let mut data = json!({
+        "cinematic": cinematic,
+        "source": if cinematic { "scene_block" } else { "sample" },
+        "arm": arm,
+        "instance_view": from,
+        "sample_point": f.bound_centre, "origin": f.position,
+        "scene_block": scene_json, "scene_block_copied": copied,
+        "ray": ray.map(ray_json),
+        // A Dynamic view scales the direct part of the record by the live sun's
+        // shadow (`native_render::sun_world`): an object the sun's map does not
+        // light (a cinematic's) then loses that share.
+        "sun_receive": native_render::sun_world::receive_enabled(),
+    });
+    if let (Some(o), Value::Object(values)) = (data.as_object_mut(), lighting_values(l)) {
+        o.extend(values);
+    }
+    st(stage::LIGHTING, "info", detail, data)
+}
+
+/// What one lighting copy holds, as the object's programs read it
+/// (docs/rewrites/native-render/objects/native-objects-programs.md): the
+/// record's owner, the ambient, primary and secondary lights, the sample's
+/// colour, the colour slots, and the share a sun-receiving pass scales by
+/// the live shadow.
+fn lighting_values(l: &frame_scene::Lighting) -> Value {
+    let count = l.colour_count();
+    let slots: Vec<[f32; 3]> = (0..u32::from(count).min(4))
+        .map(|s| {
+            // `0x00131bb0`: a packed `0x00RRGGBB` word over 255.
+            let c = l.word(0x64 + 4 * s);
+            [16, 8, 0].map(|shift| ((c >> shift) & 0xff) as f32 * (1.0 / 255.0))
+        })
+        .collect();
+    json!({
+        "owner": format!("{:#010x}", l.word(0)),
+        "ambient": vec3(l, 0x10), "primary_colour": vec3(l, 0x30), "primary_direction": vec3(l, 0x3c),
+        "secondary_colour": vec3(l, 0x48), "secondary_direction": vec3(l, 0x54),
+        "sample": floats(&[l.word(0x1c), l.word(0x20), l.word(0x24)]),
+        "colour_count": count, "implementation_byte": l.implementation_byte(), "colour_slots": slots,
+        "direct_share": native_render::sun_world::direct_share(Some(l)),
+    })
+}
+
+/// The `first_person` stage: each instance the first-person view `view`
+/// drew for the handle (the first-person owner's arms and the VR own body;
+/// a held weapon's first-person model), with the lighting each carries.
+/// `own_body` is the VR own body's model datum
+/// (`native_render::hand_pose::body::report_model`). An instance is lit
+/// from its first-person row's lighting owner's record
+/// (`setup::viewmodels`), so a unit's arms and own body carry the same
+/// words: `same_lighting` says whether they do.
+fn first_person_stage(view: &str, instances: &[&frame_scene::Instance], own_body: Option<u32>) -> RenderObjectStage {
+    let role = |i: &frame_scene::Instance| if own_body == Some(i.model) { "own_body" } else { "first_person_model" };
+    let list: Vec<Value> = instances
+        .iter()
+        .map(|i| {
+            json!({
+                "role": role(i),
+                "model": format!("{:#010x}", i.model),
+                "definition": format!("{:#010x}", i.definition),
+                "sphere_centre": i.sphere.0, "sphere_radius": i.sphere.1,
+                "parts": i.parts.end - i.parts.start,
+                "lighting": i.lighting.as_ref().map(lighting_values),
+            })
+        })
+        .collect();
+    let lit: Vec<&frame_scene::Lighting> = instances.iter().filter_map(|i| i.lighting.as_ref()).collect();
+    let same = lit.windows(2).all(|w| w[0].words == w[1].words);
+    let mut detail = format!("{} instance(s) in {view}", instances.len());
+    for i in instances {
+        detail.push_str(&format!("; {} model {:#010x}: ", role(i), i.model));
+        match &i.lighting {
+            Some(l) => detail.push_str(&format!(
+                "owner {:#010x} ambient {} primary {} secondary {} sample {}",
+                l.word(0), xyz(vec3(l, 0x10)), xyz(vec3(l, 0x30)), xyz(vec3(l, 0x48)), xyz(vec3(l, 0x1c)),
+            )),
+            None => detail.push_str("no lighting"),
+        }
+    }
+    if lit.len() > 1 {
+        detail.push_str(if same { "; every instance carries the same lighting" } else { "; the instances' lighting DIFFERS" });
+    }
     st(
-        stage::LIGHTING,
+        stage::FIRST_PERSON,
         "info",
         detail,
-        json!({
-            "cinematic": cinematic,
-            "source": if cinematic { "scene_block" } else { "sample" },
-            "arm": arm,
-            "sample_point": f.bound_centre, "origin": f.position,
-            "owner": format!("{:#010x}", l.word(0)),
-            "ambient": ambient, "primary_colour": primary, "primary_direction": vec3(l, 0x3c),
-            "secondary_colour": secondary, "secondary_direction": vec3(l, 0x54),
-            "sample": floats(&[l.word(0x1c), l.word(0x20), l.word(0x24)]),
-            "colour_count": count, "implementation_byte": l.implementation_byte(), "colour_slots": slots,
-            "scene_block": scene_json, "scene_block_copied": copied,
-            "ray": ray.map(ray_json),
-            // A Dynamic view scales the direct part of the record by the live sun's
-            // shadow (`native_render::sun_world`): an object the sun's map does not
-            // light (a cinematic's) then loses that share.
-            "sun_receive": native_render::sun_world::receive_enabled(),
-            "direct_share": native_render::sun_world::direct_share(Some(l)),
-        }),
+        json!({"view": view, "instances": list, "same_lighting": (lit.len() > 1).then_some(same)}),
     )
 }
 
@@ -327,10 +390,12 @@ pub fn explain(
     view: Option<&str>,
     facts: Result<ObjectFacts, String>,
 ) -> Result<RenderObject, String> {
-    explain_with(scene, page, handle, view, facts, &|_, _| Err("no tags were read".to_owned()))
+    explain_with(scene, page, handle, view, facts, &|_, _| Err("no tags were read".to_owned()), None)
 }
 
-/// [`explain`] with `shaders`, which names each part's material.
+/// [`explain`] with `shaders`, which names each part's material, and
+/// `own_body`, the VR own body's model datum, which names its first-person
+/// instance.
 pub fn explain_with(
     scene: &FrameScene,
     page: Option<&Page>,
@@ -338,6 +403,7 @@ pub fn explain_with(
     view: Option<&str>,
     facts: Result<ObjectFacts, String>,
     shaders: Shaders<'_>,
+    own_body: Option<u32>,
 ) -> Result<RenderObject, String> {
     let index = match view {
         Some("all") | None => main_view(scene).ok_or_else(|| "the sealed scene has no game view".to_owned())?,
@@ -348,9 +414,9 @@ pub fn explain_with(
             )
         })?,
     };
-    let mut out = explain_view(scene, page, handle, index, &facts, shaders);
+    let mut out = explain_view(scene, page, handle, index, &facts, shaders, own_body);
     if view == Some("all") {
-        out.views = (0..scene.views.len()).map(|i| explain_view(scene, page, handle, i, &facts, shaders)).collect();
+        out.views = (0..scene.views.len()).map(|i| explain_view(scene, page, handle, i, &facts, shaders, own_body)).collect();
     }
     Ok(out)
 }
@@ -362,6 +428,7 @@ fn explain_view(
     index: usize,
     facts: &Result<ObjectFacts, String>,
     shaders: Shaders<'_>,
+    own_body: Option<u32>,
 ) -> RenderObject {
     let v = &scene.views[index];
     let key = v.key.to_string();
@@ -574,10 +641,29 @@ fn explain_view(
         });
     }
 
+    // The instances this game view's first-person view drew for the
+    // handle: the first-person owner draws there, not in the game view.
+    let first_person = (v.key.kind != ViewKind::FirstPerson)
+        .then_some(ViewKey { kind: ViewKind::FirstPerson, ..v.key })
+        .and_then(|key| scene.view(key))
+        .map(|fp| (fp.key.to_string(), scene.instances_of(fp).iter().filter(|i| i.key.0 == handle).collect::<Vec<_>>()))
+        .filter(|(_, mine)| !mine.is_empty());
+
     // lighting
     if let Some(f) = &facts {
         let ray = engine::sim_lightmap::object::trace::last(handle);
-        stages.push(lighting_stage(f, instance.and_then(|i| i.lighting.as_ref()), ray.as_ref()));
+        // Drawn only in the first-person view: its first lit instance's.
+        let from_first_person = match (instance, &first_person) {
+            (None, Some((key, mine))) => mine.iter().find_map(|i| i.lighting.as_ref()).map(|l| (key.as_str(), l)),
+            _ => None,
+        };
+        stages.push(match from_first_person {
+            Some((key, l)) => lighting_stage(f, Some(l), ray.as_ref(), Some(key)),
+            None => lighting_stage(f, instance.and_then(|i| i.lighting.as_ref()), ray.as_ref(), None),
+        });
+    }
+    if let Some((key, mine)) = &first_person {
+        stages.push(first_person_stage(key, mine, own_body));
     }
 
     // outcome
@@ -781,7 +867,7 @@ mod tests {
         // The lighting's +0x10.. is the block's +0x1c..
         let words: Vec<(u32, f32)> = (0..SCENE_LIGHT_WORDS as u32).map(|i| (0x10 + 4 * i, i as f32 + 1.0)).collect();
         let l = lit(&words);
-        let s = lighting_stage(&f, Some(&l), None);
+        let s = lighting_stage(&f, Some(&l), None, None);
         assert_eq!(s.verdict, "info");
         assert_eq!(s.data["cinematic"], json!(true));
         assert_eq!(s.data["source"], json!("scene_block"));
@@ -792,12 +878,12 @@ mod tests {
         assert_eq!(s.data["sample_point"], json!([10.0, 2.0, 1.0]));
         assert!(!s.detail.contains("black") && !s.detail.contains("NOT"));
         // A lighting the scene block did not reach, all zero, is named.
-        let s = lighting_stage(&f, Some(&lit(&[])), None);
+        let s = lighting_stage(&f, Some(&lit(&[])), None, None);
         assert_eq!(s.data["scene_block_copied"], json!(false));
         assert!(s.detail.contains("NOT the scene block's lights"), "{}", s.detail);
         assert!(s.detail.contains("draws black"), "{}", s.detail);
         // No lighting on the instance is unknown, not a guess.
-        assert_eq!(lighting_stage(&f, None, None).verdict, "unknown");
+        assert_eq!(lighting_stage(&f, None, None, None).verdict, "unknown");
     }
 
     /// The parts stage names each part's shader and template and the
@@ -826,7 +912,7 @@ mod tests {
         };
         let s = scene(&[5], &[(5, 3)]);
         let p = page(gather_note(vec![]), &[]);
-        let bound = explain_with(&s, Some(&p), 5, None, Ok(facts(3)), &|_, _| Ok(shader_facts(true))).unwrap();
+        let bound = explain_with(&s, Some(&p), 5, None, Ok(facts(3)), &|_, _| Ok(shader_facts(true)), None).unwrap();
         let parts = bound.stages.iter().find(|s| s.stage == "parts").unwrap();
         assert_eq!(parts.verdict, "pass");
         assert_eq!(parts.data["list"].as_array().unwrap().len(), 3);
@@ -834,7 +920,7 @@ mod tests {
         assert_eq!(parts.data["list"][0]["implementation"]["stages"][1]["bitmap"], json!("objects\\hull_bump"));
         assert_eq!(parts.data["list"][0]["every_stage_bound"], json!(true));
         assert!(parts.detail.contains("objects\\hull") && parts.detail.contains("tex_bump_env"), "{}", parts.detail);
-        let unbound = explain_with(&s, Some(&p), 5, None, Ok(facts(3)), &|_, _| Ok(shader_facts(false))).unwrap();
+        let unbound = explain_with(&s, Some(&p), 5, None, Ok(facts(3)), &|_, _| Ok(shader_facts(false)), None).unwrap();
         let parts = unbound.stages.iter().find(|s| s.stage == "parts").unwrap();
         assert_eq!(parts.verdict, "fail");
         assert_eq!(parts.data["parts_with_unbound_stage"], json!(3));
@@ -854,6 +940,93 @@ mod tests {
         assert!(explain(&s, None, 7, Some("game:3:0"), Err(String::new())).unwrap_err().contains("no view game:3:0"));
         let none = FrameScene::default();
         assert!(explain(&none, None, 7, None, Err(String::new())).unwrap_err().contains("no game view"));
+    }
+
+    /// The first-person owner `owner` as the native gather leaves it: in
+    /// the game view's object list with no instance there, and in the
+    /// first-person view one instance per `(model, ambient)`, each lit
+    /// with that ambient.
+    fn first_person_scene(owner: u32, instances: &[(u32, f32)]) -> Arc<FrameScene> {
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId { map_epoch: 1, frame: 9, tick: 4 });
+        let camera = RenderCamera {
+            position: [0.0; 3],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 1.0,
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.1,
+            far: 100.0,
+        };
+        let game = ViewKey { kind: ViewKind::Game, player: 0, view: 0 };
+        b.open_view(game, camera).unwrap();
+        b.set_clusters([3]).unwrap();
+        b.set_cluster_gather(ClusterGather {
+            mode: 0,
+            visible: vec![3],
+            structure: vec![3],
+            objects: vec![owner],
+            source: VisibilitySource::Rust,
+        })
+        .unwrap();
+        b.open_view(ViewKey { kind: ViewKind::FirstPerson, ..game }, camera).unwrap();
+        let nodes = [NodeMatrix::IDENTITY];
+        for &(model, ambient) in instances {
+            let i = b
+                .push_instance(InstanceInput {
+                    key: InstanceKey(owner),
+                    definition: 0xe100_0001,
+                    model,
+                    nodes: &nodes,
+                    sphere: ([3.7, 8.55, 0.33], 1.0),
+                    lighting: Some(lit(&[(0, f32::from_bits(owner)), (0x10, ambient), (0x14, ambient), (0x18, ambient)])),
+                    defaults: None,
+                })
+                .unwrap();
+            let key = ItemKey { record: 1, shader: 2, section: 0, part: 0, implementation: 2 };
+            b.push_part(i, 0, key, 3, &[[0.0; 4]; 3]).unwrap();
+        }
+        b.seal(Stamp::default()).unwrap()
+    }
+
+    /// The first-person owner draws only in the first-person view: its
+    /// lighting stage reads that view's instance, and the `first_person`
+    /// stage gives each instance there (the arms, the VR own body) with
+    /// its role and lighting, and whether they carry the same lighting.
+    #[test]
+    fn the_first_person_owners_instances_report_their_lighting() {
+        let (owner, arms, body) = (0xe3d0_0040, 0xe200_0010, 0xe200_0020);
+        let excluded = DrawNote::Excluded("the first-person owner: its body draws as the first-person model");
+        let p = page(gather_note(Vec::new()), &[(owner, excluded)]);
+        let s = first_person_scene(owner, &[(arms, 0.25), (body, 0.25)]);
+        let r = explain_with(&s, Some(&p), owner, None, Ok(facts(3)), &|_, _| Err("no tags".into()), Some(body)).unwrap();
+        let lighting = r.stages.iter().find(|s| s.stage == "lighting").unwrap();
+        assert_eq!(lighting.verdict, "info", "{}", lighting.detail);
+        assert_eq!(lighting.data["instance_view"], json!("first_person:0:0"));
+        assert_eq!(lighting.data["ambient"], json!([0.25, 0.25, 0.25]));
+        assert!(lighting.detail.contains("first_person:0:0"), "{}", lighting.detail);
+        let fp = r.stages.iter().find(|s| s.stage == "first_person").expect("a first_person stage");
+        let list = fp.data["instances"].as_array().unwrap();
+        let roles: Vec<_> = list.iter().map(|i| (i["model"].as_str().unwrap().to_owned(), i["role"].as_str().unwrap().to_owned())).collect();
+        assert_eq!(
+            roles,
+            [("0xe2000010".to_owned(), "first_person_model".to_owned()), ("0xe2000020".to_owned(), "own_body".to_owned())]
+        );
+        assert_eq!(list[1]["lighting"]["ambient"], json!([0.25, 0.25, 0.25]));
+        assert_eq!(list[1]["lighting"]["owner"], json!("0xe3d00040"));
+        assert_eq!(fp.data["same_lighting"], json!(true));
+        assert!(fp.detail.contains("same lighting"), "{}", fp.detail);
+        // The arms bright and the body dark: the stage names the split.
+        let s = first_person_scene(owner, &[(arms, 0.6), (body, 0.05)]);
+        let r = explain_with(&s, Some(&p), owner, None, Ok(facts(3)), &|_, _| Err("no tags".into()), Some(body)).unwrap();
+        let fp = r.stages.iter().find(|s| s.stage == "first_person").unwrap();
+        assert_eq!(fp.data["same_lighting"], json!(false));
+        assert!(fp.detail.contains("DIFFERS"), "{}", fp.detail);
+        // An object with no first-person instance has no such stage.
+        let s = scene(&[5], &[(5, 1)]);
+        let r = explain(&s, None, 5, None, Ok(facts(3))).unwrap();
+        assert!(r.stages.iter().all(|s| s.stage != "first_person"));
     }
 
     fn two_view_scene(objects: &[u32]) -> Arc<FrameScene> {
