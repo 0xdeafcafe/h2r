@@ -358,7 +358,6 @@ person reading a process environment can tell what set them.
 | `H2_BOT_AIM_MODEL` | `code` or `net`: the aim model for bots whose tuning names none; anything else keeps `code` (`crates/live/bots/src/tuning.rs`). |
 | `H2_PHANTOM_LOBBY` | `0`: phantom bots join only a running game and leave when it ends, not the lobby ([bots.md](../live/bots/bots.md)). |
 | `H2_ANIM_GRAPH_TRACE` | `1`: print each animation manager graph bind (`mgr+0x68`: the manager, graph, writer, owning object and whether it names a live `jmad`), and stop by name when a bad graph reaches the action lookup `1cc2f0` (`crates/rewrites/engine/src/sim_anim/manager/graph_trace.rs`, [animation-manager.md](../rewrites/sim-anim/animation-manager.md#graph-lookup)). |
-| `H2_SIGNIN_WINDOW` | `1` or `5`: open the Live sign-in code prompt on the dialogs' window or the main menu's instead of window 0, to compare; both break the sign-in ([ui-builder-dialogs.md](../extensions/game/ui-builder-dialogs.md#the-modal-dialog-in-game), `crates/extensions/game-core/src/signin_screen.rs`). |
 | `H2_EDITOR_PROBE` | With the editor's headless screenshot runner, print the windows and widgets a script can aim at (`crates/apps/studio/src/headless.rs`). |
 | `H2_BOOT_DYLIB`, `H2_RETAIL_MODULE` | The generated game module for the ignored `boot` and bot-input tests. |
 

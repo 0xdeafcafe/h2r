@@ -2,7 +2,7 @@
 
 Status: Built. The preview, sheet, checks and page tables are tested offline; the in-game items are under "Not verified". The fidelity loop (`h2 ui compare`, `ui.screenshot`) is design.
 Code: `crates/extensions/game-core/src/ui_kit/` (`view.rs`, `preview.rs`, `layout.rs`, `dialog.rs`, `dialog_tag.rs`, `picker.rs`, `page/`), `crates/apps/cli/src/ui.rs`. Tests: `ui_kit::screens::tests`, `ui_kit::page::tests`.
-Switch: `H2_SIGNIN_WINDOW`, `H2_UI_SHEET_DIR`, listed in [switches.md](../../runtime/switches.md).
+Switch: `H2_UI_SHEET_DIR`, listed in [switches.md](../../runtime/switches.md).
 
 A native screen is one we write in Rust and the game draws with its own
 widgets ([ui-screens.md](ui-screens.md) is the kit it grows from). The
