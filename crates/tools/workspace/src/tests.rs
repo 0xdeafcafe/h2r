@@ -668,6 +668,7 @@ fn loose(group: &[u8; 4], path: &str, marker: u8) -> LooseTag {
         key: TagKey::new(cc(group), path),
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![Node {
                 bytes: vec![marker; 4],
                 count: 1,

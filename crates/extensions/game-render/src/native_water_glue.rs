@@ -195,7 +195,7 @@ pub fn load<R: std::io::Read + std::io::Seek>(
                 pools.len(),
             );
             if why.is_empty() {
-                logging::info!(target: "native_water", "{summary}");
+                logging::debug!(target: "native_water", "{summary}");
             } else {
                 logging::warn!(target: "native_water", "{summary}");
             }
@@ -268,7 +268,7 @@ pub fn upload_water(
         stage_image, lightmap_image,
     );
     if hooks::native_verbose() {
-        logging::info!(
+        logging::debug!(
             target: "native_water", "{} materials' layer-6 passes uploaded, {} parts, targets {:?}, samples the view: {}",
             set.len(),
             water.parts.len(),

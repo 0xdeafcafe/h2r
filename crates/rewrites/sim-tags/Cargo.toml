@@ -12,9 +12,9 @@ doc = ["rewrites/sim-tags/tag-store.md"]
 [dependencies]
 # The epoch the store drops everything on.
 sim-core.workspace = true
-
-[dev-dependencies]
-# The generator the stale-file test runs (`tags::rustgen`).
+# `TagFormat` and `FormatTable`, the per-tag source format the loaded map's
+# image was built with (formats.rs); the generator the stale-file test runs
+# (`tags::rustgen`).
 tags.workspace = true
 
 [lints]

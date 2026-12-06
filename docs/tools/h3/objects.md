@@ -1,6 +1,6 @@
 # Halo 3 scenery, devices and sky as Halo 2 objects
 
-Status: Partly built (slice 8 of [import.md](import.md)). Scenery, machines, controls (as machines), crates and the sky convert and are placed, static or visible-only; Guardian plays with them. Man cannons and lifts do not push. Decals, animation, device behaviour and Halo 3 crate physics are left out by name. Disc tier not run in full.
+Status: Partly built (slice 8 of [import.md](import.md)). Scenery, machines, controls (as machines), crates and the sky convert and are placed, static or visible-only; Guardian plays with them. Man cannons and lifts do not push. Animation, device behaviour and Halo 3 crate physics are left out by name. Disc tier not run in full.
 Code: `crates/tools/h3convert/src/objects.rs` (`convert_object`, `crate_physics`, `convert_sky`), `h3convert/src/model.rs` (`read`, `to_halo1`, `convert`), `h3convert/src/atmosphere.rs`, `crates/apps/cmd-h1/src/h3_store_level.rs` (`object_step`), `crates/extensions/game-render/src/native_objects_glue/sky.rs`, `crates/rewrites/native-render/src/h3/objects.rs` (`SkyStage`). Tests: `h3convert/src/{objects_tests,model_tests,scenario_tests}.rs`, `cmd-h1/src/{h3_store_level_tests,h3_store_import_tests}.rs`.
 Switch: none. Evidence: [notes/2026-12-05-objects-evidence.md](notes/2026-12-05-objects-evidence.md), [notes/2026-12-06-sky-evidence.md](notes/2026-12-06-sky-evidence.md).
 
@@ -43,7 +43,7 @@ Each tag goes under `halo3\<Halo 3 path>`. Two objects sharing a tag put it once
 | A section holds at most 65,535 vertices and indices; the rest continues in extra regions `<region>_<permutation>_<k>` | `model::sections` |
 | A strip section counts `6n - 2` indices for `n` triangles, a list `3n` | `model::part_indices` |
 | Every vertex of a rigid mesh bound to its node (a world mesh's node 0); a skinned vertex to its own nodes and weights | `model::h1_vertex`, `model::to_halo1_skinned` |
-| `rmhg`, `rmd `, `rmfl`, `rmw ` methods are transparent slots, the rest opaque | `model::transparent` |
+| `rmhg`, `rmd `, `rmw ` methods are transparent slots, the rest (`rmfl` foliage too: alpha tested, [materials.md](materials.md), "Foliage") opaque | `model::transparent` |
 | Material `k` names `halo3\<render method path>@none.rmsh` where a native family draws the method, else `halo3\<render method path>.shad` | `model::convert` |
 | A mesh's vertex colour (declaration 14) goes to its sections' colour stream: type `0x2e`, one `D3DCOLOR` a vertex, alpha 255; a part of a coloured section whose mesh has none writes alpha 0 | `model::stream_colour`, `h1_assets::models::mode::convert_model_coloured` |
 
@@ -103,15 +103,15 @@ Simple lights are not drawn. The clouds' albedo options (`detail_blend`, `two_de
 
 ### The sky's atmosphere
 
-Halo 3 fogs a surface in its vertex shader from seven constants, `v_atmosphere_constant_0..5` (`c233`..`c238`) and `v_atmosphere_constant_extra` (`c15`), built from one or more `skya` settings. The stored shader carries them (`tags::h3_shader::Halo3Shader::atmosphere`, `h3convert::atmosphere::of`); only the sky stage draws them. The level keeps Halo 2's fog: the Halo 3 multiplayer maps fog none of their level geometry (below).
+Halo 3 fogs a surface in its vertex shader from seven constants, `v_atmosphere_constant_0..5` (`c233`..`c238`) and `v_atmosphere_constant_extra` (`c15`), built from one or more `skya` settings. The stored shader carries them (`tags::h3_shader::Halo3Shader::atmosphere`, `h3convert::atmosphere::of`), every level and object material's as well as the sky's. The sky stage always draws them; the level's surfaces and object parts draw them only on a level whose content authors no Halo 2 fog ([materials.md](materials.md), "The atmosphere").
 
 | `shader_flags` (`0x82171968`) | Setting |
 |---|---|
 | bit 0 `don_t_fog_me` | none |
 | bit 1 `use_custom_setting` | `custom_fog_setting_index` alone, weight 1; out of range: none |
-| neither | the settings blended about the camera's cluster (cluster `+0x19` into the structure's atmosphere palette) |
+| neither | the camera's cluster's (`0x82165860`: cluster `+0x19` into the structure's atmosphere palette; a cluster at -1 takes the first setting) |
 
-Guardian's and Valhalla's clusters all name -1 and their palettes are empty, so a material with neither bit draws none in Halo 3: Guardian's sky and both levels' surfaces are unfogged there. Valhalla's skydome, clouds and mountains pick setting 1 (`haze_skydome`), its waypoint matte 3, its sun halves and lines 0; its sun ring is `don_t_fog_me`. A setting draws only with `enable_atmosphere` (bit 0) and `override_real_sun_values` (bit 1); Halo 3's real sun (the structure's) is not read, and a setting without bit 1 is a named loss.
+Guardian's and Valhalla's clusters all name -1 and their palettes are empty, so a material with neither bit draws under setting 0 wherever the camera stands (`h3convert::atmosphere::camera_setting`): Guardian's whole sky under `forest_base` (a thick green-lit haze, `beta_p` 0.197, g 0.75), which fogs its far trees and dome into the forest's mist. Valhalla's skydome, clouds and mountains pick setting 1 (`haze_skydome`), its waypoint matte 3, its sun halves and lines 0; its sun ring is `don_t_fog_me`. A map with a palette entry in any BSP draws none for a camera selection and names the loss: the setting would follow the camera. A setting draws only with `enable_atmosphere` (bit 0) and `override_real_sun_values` (bit 1); Halo 3's real sun (the structure's) is not read, and a setting without bit 1 is a named loss.
 
 The constants (`0x8216ca48`), g = `sun_phase_function`:
 
@@ -125,7 +125,7 @@ The constants (`0x8216ca48`), g = `sun_phase_function`:
 | `c238` | `beta_p_theta_prefix` x (1 - g^2) | `rayleign_height_scale` |
 | `c15` | 2g | 2g |
 
-The vertex stage (glvs rigid `vertex_color_lighting`, slots 45 to 85; `h3::reference::atmosphere`, `object.wgsl` `h3_fog`):
+The vertex stage (glvs rigid `vertex_color_lighting`, slots 45 to 85, and world `static_per_pixel`, slots 15 to 60; `h3::reference::atmosphere`, `standard.wgsl` `h3_scatter`):
 
 ```text
 skip when c234.w < 0: extinction 1, inscatter 0
@@ -140,7 +140,7 @@ inscatter  = c234.rgb ((1 + cos^2) c237.rgb + |c15.x cos + c235.w|^-1.5 c238.rgb
 
 The Mie phase is the ucode's and the CPU's as traced, `(1 - g^2) |1 + g + 2g cos|^-1.5`, not Henyey-Greenstein's `(1 + g^2 - 2g cos)^-1.5`. `rayleigh_multiplier`, `mie_multiplier` and `de_saturation` are not read on this path.
 
-The authored `[fog]` is not seeded from `skya`: Halo 3 draws no atmosphere on these levels' surfaces, so there is no Halo 3 level fog to match. Valhalla's sky haze at the horizon tends to `c234.rgb (c237.rgb + phase c238.rgb)`, about (0.69, 0.71, 1.08) before the exposure ([notes/2026-12-06-sky-evidence.md](notes/2026-12-06-sky-evidence.md)).
+The authored `[fog]` is not seeded from `skya`. Retail draws the level's surfaces under setting 0 as well (`forest_base`, `haze_level`; [notes/2026-12-06-sky-evidence.md](notes/2026-12-06-sky-evidence.md), "The camera's setting"): a level without `[fog]` draws them so, one with it keeps the authored Halo 2 fog ([scenario.md](scenario.md), "Fog and the structure"). Valhalla's sky haze at the horizon tends to `c234.rgb (c237.rgb + phase c238.rgb)`, about (0.69, 0.71, 1.08) before the exposure ([notes/2026-12-06-sky-evidence.md](notes/2026-12-06-sky-evidence.md)).
 
 ### Placements
 
@@ -162,9 +162,9 @@ The authored `[fog]` is not seeded from `skya`: Halo 3 draws no atmosphere on th
 | Crate with no collision model | `no collision: ...` (`objects::CRATE_NO_COLLISION`), on the `bloc`; placed as scenery |
 | Crate whose collision has no solid cell | `scenery: ...` (`objects::CRATE_NO_SOLID_CELL`), on the `bloc`; placed as scenery with its collision |
 | A control's use | `placed as a machine: ... it does not operate`, on the `ctrl` |
-| Collision that does not read, or whose materials Halo 2's globals lack | `collision left out: ...`, on the `coll`; placed without it |
+| Collision that does not read, or whose materials have no global material (Halo 3's own, ported, else a `TABLE` alias; [geometry.md](geometry.md#global-materials)) | `collision left out: ...`, on the `coll`; placed without it |
 | Placement flags past bit 0, `game_engine_flags`, `symmetric_placement` | on the placement; placed in every game |
-| Decals | `scenario::DECALS_LEFT_OUT` once per decal, on the `decs`: Halo 2 decals name a `deca` with its own bitmap and blend; `rmd ` is slice 11 |
+| Decals | not objects: projected onto the structure and drawn by the decal family ([decals.md](decals.md)) |
 | Sound scenery, giants and bipeds, effect scenery | each with its reason ([scenario.md](scenario.md)) |
 
 `h3_store_level::losses_key` records the losses of a tag the level reaches under `halo3\<scenario path>\objects.scnr` (they would refuse the level on their own key), each naming its tag. An object that fails to convert is not placed; its error is under its Halo 3 key.

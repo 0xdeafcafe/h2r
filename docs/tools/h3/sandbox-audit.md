@@ -1,0 +1,75 @@
+# Halo 3 multiplayer sandbox: what converts and what is lost
+
+Status: Partly built. Every weapon, vehicle and player biped Halo 3's multiplayer maps hold has a decision below; equipment is listed, not converted. No converted item has been fired, driven or played in a game.
+Code: `content/halo3/sandboxes/halo3.sandbox.yaml`, `crates/tools/h3convert/src/arsenal.rs`, `vehicles.rs`, `characters.rs`, `effects.rs`, `crates/apps/cmd-h1/src/h3_store_level.rs` (`item_step`, `character_step`). Tests: as [weapons.md](weapons.md), [vehicles.md](vehicles.md), [animation.md](animation.md). Inventory: `scripts/h3-sandbox-inventory.py`.
+Switch: none. A level takes the `halo3` sandbox through the `game.sandbox` setting ([asset-store.md](../h1/asset-store.md)).
+
+One row per item a player meets on the 11 multiplayer maps of the retail disc ([notes/2026-12-06-sandbox-inventory.md](notes/2026-12-06-sandbox-inventory.md) has every tag, its maps, placements and Forge listing). "Converts" is the `h2 import halo3` step that writes it; "Placed" is what a build for the `halo3` sandbox puts where a level places the role; "Usable" is what a player can do with it; "Lost" is named in the import's report.
+
+## Players
+
+| Item | Halo 3 tag | Converts | Placed | Usable | Lost |
+|---|---|---|---|---|---|
+| Spartan | `mp_masterchief` | yes, over `masterchief_mp` | globals element 2 (`player.multiplayer`) | walks, holds every converted weapon with Halo 3's first-person graphs | Halo 3's movement, shapes, shields, damage (Halo 2's player's); the armour permutation a player picks |
+| Elite | `mp_elite` | yes, over `elite_mp` | globals element 3 (`player.elite.unit`, `player.elite.arms`) | as the Spartan, with the Arbiter's first-person graphs (`dervish\fp\weapons`) | as the Spartan |
+| Monitor (Forge) | `monitor_editor` | no | | | Forge is not played |
+
+## Weapons
+
+Every weapon below converts with Halo 3's tuning, model, projectiles, damage, effects and sounds ([weapons.md](weapons.md)); an effect's particles, lights and decals and a projectile's material effects are lost on all of them.
+
+| Item | Halo 3 tag | Row | Lost beyond the common |
+|---|---|---|---|
+| Assault rifle, SMG | `assault_rifle`, `smg` | `weapon.rifle.automatic` (the SMG is its `also`: a placed SMG is the assault rifle) | the SMG as its own weapon |
+| Battle rifle, carbine, magnum, plasma pistol, plasma rifle, needler, sniper, shotgun, rocket launcher, brute shot | their own | their own | |
+| Mauler, spiker, gravity hammer, Spartan laser | `excavator`, `spike_rifle`, `gravity_hammer`, `spartan_laser` | their own | weapon types Halo 2 has none for (Spartan laser) |
+| Energy sword | `energy_blade` | `weapon.energy.sword` | the energy blade weapon type |
+| Flamethrower | `flamethrower` | `weapon.flamethrower` | spew-charge trigger behaviour |
+| Beam rifle, fuel rod, sentinel beam | `beam_rifle`, `flak_cannon`, `sentinel_gun` | their own | |
+| Missile pod | `missile_pod` | `weapon.missile.pod` | |
+| Detached machine gun and plasma cannon | `machinegun_turret`, `plasma_cannon` (`weap`) | no | tearing a turret off: Halo 2 has no detach |
+| Flag, ball, bomb | `flag`, `ball`, `assault_bomb` | no | Halo 2's game engine places its own objective items |
+
+Vehicle guns convert as unit weapons with their vehicle ([vehicles.md](vehicles.md)).
+
+## Grenades and equipment
+
+| Item | Halo 3 tag | Decision |
+|---|---|---|
+| Frag, plasma grenade | `frag_grenade`, `plasma_grenade` | converts as a grenade pickup; a thrown grenade is Halo 2's (the globals' grenades are not swapped) |
+| Spike, firebomb grenade | `claymore_grenade`, `firebomb_grenade` | not converted: Halo 2 has two grenade types |
+| Overshield, camouflage | `powerup_red`, `powerup_blue` | converts as Halo 2's powerup |
+| Custom powerup | `powerup_yellow` | not converted |
+| Bubble shield, trip mine, power drain, regenerator, radar jammer, flare, grav lift, deployable cover | `*_equipment` | not converted (owner: not now). The regenerator and jammer have no row; a level placing them is a named error |
+| Invincibility, ammunition | `invincibility_equipment`, `*_ammo` | never placed on a multiplayer map: no row |
+
+## Vehicles
+
+| Item | Halo 3 tag | Row | Converts over | Lost beyond the template's HUD, camera, damage and engine sounds |
+|---|---|---|---|---|
+| Warthog (chaingun, gauss, troop) | `warthog`, its turrets; `warthog_gauss` | `vehicle.warthog`, `.rocket` (variant `gauss`, `also` `warthog_gauss`), `.troop` | `warthog`, its turrets | |
+| Mongoose | `mongoose` | `vehicle.mongoose` | `warthog` | |
+| Ghost, Banshee, Scorpion, Wraith | their own | their own | Halo 2's own | |
+| Machine-gun turret | `machinegun_turret` | `vehicle.turret.machinegun` | `h_turret_ap` | |
+| Shade | `shade` | `vehicle.turret.shade` | `c_turret_ap` | |
+| Plasma cannon | `plasma_cannon` | `vehicle.turret.plasma` | `c_turret_ap` | |
+| Prowler | `mauler` | `vehicle.prowler` | `ghost` (scout); its turret the Wraith's minigun | Halo 3's handling where the Ghost's drive has no field |
+| Elephant | `shrine\behemoth` | `vehicle.elephant` | `scorpion` (tank); its turret the warthog chaingun | Halo 2 and Halo 1 drop it |
+| Chopper | `brute_chopper` | `vehicle.chopper` | `warthog` (jeep), with the `vehi` engine extension | magic turning and the lean, kept in the extension, not run |
+| Hornet | `hornet` | `vehicle.hornet` | `pelican` (dropship), with the `vehi` engine extension | the lift arms, propellers, rise target and turn gains, kept in the extension, not run |
+| Automated turrets | `shrine_defender`, `cov_defender`, `security_camera` | no | | the map's turret AI |
+
+## Rules and limits
+
+- A Halo 3 tag a level places with no row in `halo3.sandbox.yaml` is a named error of the level's import, never a quiet drop.
+- The halo2 and halo1 sandboxes alias Halo 3's own roles to the nearest of theirs ([weapons.md](weapons.md), [vehicles.md](vehicles.md)).
+
+## Not verified
+
+- The rows above are code read and disc data inventoried; the disc tests of [weapons.md](weapons.md), [vehicles.md](vehicles.md) and [animation.md](animation.md) are written, not run.
+- No item has been used in a game: firing, sounds, driving and the Elite's first-person view need a round under the `halo3` sandbox.
+
+## Related
+
+- [weapons.md](weapons.md), [vehicles.md](vehicles.md), [animation.md](animation.md), [scenario.md](scenario.md), [import.md](import.md)
+- [notes/2026-12-06-sandbox-inventory.md](notes/2026-12-06-sandbox-inventory.md)

@@ -186,6 +186,29 @@ pub fn lightmaps_rebaked() -> bool {
     LIGHTMAPS_REBAKED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// The Reflections row the frame now drawing was planned under
+/// ([`set_reflections`]): what the water reads (`crate::water::Mode`).
+static REFLECTIONS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Makes `value` the Reflections row the next draws read.
+pub fn set_reflections(value: Reflections) {
+    let v = match value {
+        Reflections::Retail => 0,
+        Reflections::Planar => 1,
+        Reflections::Full => 2,
+    };
+    REFLECTIONS.store(v, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The Reflections row now drawing.
+pub fn reflections() -> Reflections {
+    match REFLECTIONS.load(std::sync::atomic::Ordering::Relaxed) {
+        2 => Reflections::Full,
+        1 => Reflections::Planar,
+        _ => Reflections::Retail,
+    }
+}
+
 /// The variable of the Lighting row (`H2_LIGHTING`): its review values
 /// `relight-on` and `relight-off` stay launch values with no row.
 pub const LIGHTING_VAR: &str = "H2_LIGHTING";

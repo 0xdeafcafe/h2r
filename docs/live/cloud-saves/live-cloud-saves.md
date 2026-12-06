@@ -199,7 +199,6 @@ Every line starts `cloud saves:`. At sign-in, one line per change, then a
 summary:
 
 ```text
-live: signing in to https://live.forbes.red (the default service; --live-server URL names another)
 live: playing as Chief (0009…) on https://live.forbes.red
 cloud saves: save/0123456789AB/SaveMeta.xbx: downloaded (changed on another machine)
 cloud saves: save/0123456789AB/profile: CONFLICT: changed on both, the other machine's is newer; this machine's copy kept in …/conflicts/20261116T120005Z-this-machine/save/0123456789AB/profile

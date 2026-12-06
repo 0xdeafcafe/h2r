@@ -6,7 +6,7 @@
 //! |---|---|---|
 //! | the sandbox in force ([`set`]; the four `game.sandbox.<axis>` settings, [`install`]) | the "Sandbox" rows (`crate::h1_options`), `--set game.sandbox=<id>` (sets every axis) | the vfs level backend, at each open of a level |
 //! | the data partition's level paths ([`level_paths`]) | `crate::new_maps`, one content offer per store multiplayer level | the vfs level backend over the data partition |
-//! | what each loaded level was built for ([`record`], [`loaded`]) | the boot's level builds, as each image is served | `crate::health` (its `health`), `crate::hud` (its `hud`) |
+//! | what each loaded level was built for ([`record`], [`loaded`]) | the boot's level builds, as each image is served | `crate::health` (its `health`), `crate::hud` (its `hud`), `crate::loaded_map` (its `formats`) |
 //! | the store's levels ([`store_levels`]) | `h2 import halo1` (`<data>/tags/halo1/levels/`), `h2 import halo3` (`<data>/tags/halo3/levels/`) | `crate::level_boot` (`--level`), `crate::new_maps`, `crate::campaigns` |
 //!
 //! All of it is safe from any thread and takes no guest memory. A level
@@ -154,6 +154,10 @@ pub struct Built {
     pub halo1_hud: bool,
     /// Its `hud` is Halo 3's (docs/tools/h3/hud.md).
     pub halo3_hud: bool,
+    /// The image's format table: each tag in Halo 1's or Halo 3's format,
+    /// by datum. [`crate::loaded_map::republish`] installs it for the native
+    /// simulation (`sim_tags::formats`) at each start.
+    pub formats: tags::repo::FormatTable,
 }
 
 /// Records that the level `name` (the map's name, any case) is served from
@@ -272,6 +276,7 @@ mod tests {
             halo1_health: true,
             halo1_hud: true,
             halo3_hud: false,
+            formats: Default::default(),
         };
         record("BloodGulch", Some(b.clone()));
         assert_eq!(loaded("bloodgulch"), Some(b));

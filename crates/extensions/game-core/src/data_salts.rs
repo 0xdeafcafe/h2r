@@ -29,7 +29,7 @@ impl hooks::Feature for DataSalts {
             let rt = std::sync::Arc::clone(c.ctx.runtime());
             let mut mem = rt.memory();
             match reseed(&mut *mem) {
-                Ok(n) => logging::info!(target: "data_salts", "{n} arrays seeded for the new game"),
+                Ok(n) => logging::debug!(target: "data_salts", "{n} arrays seeded for the new game"),
                 Err(e) => logging::warn!(target: "data_salts", "arena unreadable ({e:?})"),
             }
             Ok(hooks::Flow::Continue)

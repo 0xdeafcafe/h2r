@@ -269,7 +269,11 @@ group bipd 0x314
   0x308 tagref death_spawn_character
   0x310 i16 death_spawn_count
   0x312 unknown 0x2
-group vehi 0x300
+# vehi 0x300..0x3a0 is an engine extension: Halo 3's Hornet and Chopper
+# behaviours that Halo 2's vehicle types have no field for, written by
+# h3convert and applied by the native vehicle update
+# (docs/formats/tags/objects.md, "Engine extension: vehi").
+group vehi 0x3a0 retail=0x300
   0x0 struct unit unit -- the unit layer
   0x1c8 block seats 0xb0 align 4 doc="Describes the seats available to riders."
     0x0 flags32 flags -- E bit 6 (the aim is not clamped) tested by 0x000c48f0; bit 11 (the primary seat, whose occupant's team is the unit's) by the team update 0x000c6990
@@ -596,3 +600,40 @@ group vehi 0x300
     0x294 unknown 0x4
     0x298 unknown 0x4
     0x29c unknown 0x4
+  0x300 u32 extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the area below is present; a retail vehi ends at 0x300
+  0x304 flags32 h3_behaviours bits=vtol|chopper beside=vehicle_type -- D engine extension: which Halo 3 behaviours the native vehicle update adds on top of the type physics (sim_objects::vehicle_physics::h3_extension)
+  0x308 string vtol_left_lift_marker beside=thrust_multiplier -- D engine extension: Halo 3 vtol_type +0xc (docs/tools/h3/notes/2026-12-06-hornet-chopper-research.md)
+  0x30c string vtol_right_lift_marker beside=thrust_multiplier -- D engine extension: Halo 3 vtol_type +0x10
+  0x310 string vtol_thrust_marker beside=thrust_multiplier -- D engine extension: Halo 3 vtol_type +0x14
+  0x314 f32 vtol_full_lift_angle_up unit=degrees beside=thrust_multiplier -- D engine extension: Halo 3 vtol_type +0x18, radians
+  0x318 f32 vtol_lift_dead_angle_up unit=degrees beside=thrust_multiplier -- D engine extension: Halo 3 vtol_type +0x1c, radians
+  0x31c f32 vtol_full_lift_angle_down unit=degrees beside=thrust_multiplier -- D engine extension: Halo 3 vtol_type +0x20, radians
+  0x320 f32 vtol_lift_dead_angle_down unit=degrees beside=thrust_multiplier -- D engine extension: Halo 3 vtol_type +0x24, radians
+  0x324 f32 vtol_lift_arm_pivot_length unit=world_units beside=thrust_multiplier -- D engine extension: Halo 3 vtol_type +0x4c
+  0x328 f32 vtol_lift_angles_acceleration unit=degrees_per_second beside=thrust_multiplier -- D engine extension: Halo 3 vtol_type +0x64, radians a second
+  0x32c f32 vtol_render_lift_angles_acceleration unit=degrees_per_second beside=thrust_multiplier -- D engine extension: Halo 3 vtol_type +0x68, radians a second
+  0x330 f32[2] vtol_propeller_rotation_speed beside=thrust_multiplier -- D engine extension: Halo 3 vtol_type +0x6c
+  0x338 f32[2] vtol_rise_target_lag unit=world_units beside=maximum_forward_speed -- D engine extension: Halo 3 vtol_type +0x28: the rise target's hold (no input) and reach (full input) above the body
+  0x340 f32[2] vtol_up_acceleration beside=maximum_forward_speed -- D engine extension: Halo 3 vtol_type +0x30: the wanted up acceleration's bounds (0x82377118)
+  0x348 f32 vtol_maximum_turn_acceleration beside=turn_rate -- D engine extension: Halo 3 vtol_type +0x38
+  0x34c f32 vtol_turn_acceleration_gain beside=turn_rate -- D engine extension: Halo 3 vtol_type +0x3c
+  0x350 f32 vtol_drag_coefficient beside=air_drag_deceleration -- D engine extension: Halo 3 vtol_type +0x50 (drag_coeficient): the drag of 0x82375b18
+  0x354 f32 vtol_constant_deceleration beside=air_drag_deceleration -- D engine extension: Halo 3 vtol_type +0x54: the drag's constant term
+  0x358 f32 vtol_rotor_damping beside=flight_torque_scale -- D engine extension: Halo 3 vtol_type +0x40: the angular damping of 0x82376c58
+  0x35c f32 vtol_magic_angular_acceleration_exponent beside=flight_torque_scale -- D engine extension: Halo 3 vtol_type +0x58: the self-righting of 0x82375b18
+  0x360 f32 vtol_magic_angular_acceleration_scale beside=flight_torque_scale -- D engine extension: Halo 3 vtol_type +0x5c
+  0x364 f32 vtol_magic_angular_acceleration_k beside=flight_torque_scale -- D engine extension: Halo 3 vtol_type +0x60
+  0x368 string chopper_rotation_marker beside=turn_rate -- D engine extension: Halo 3 chopper_type +0x3c
+  0x36c f32 chopper_magic_turning_scale beside=turn_rate -- D engine extension: Halo 3 chopper_type +0x40: the turn of 0x82377618
+  0x370 f32 chopper_magic_turning_acceleration beside=turn_rate -- D engine extension: Halo 3 chopper_type +0x44
+  0x374 f32 chopper_magic_turning_maximum_velocity beside=turn_rate -- D engine extension: Halo 3 chopper_type +0x48
+  0x378 f32 chopper_magic_turning_exponent beside=turn_rate -- D engine extension: Halo 3 chopper_type +0x4c
+  0x37c f32 chopper_bank_to_slide_ratio beside=anti_gravity_points -- D engine extension: Halo 3 chopper_type +0x50: the lean
+  0x380 f32 chopper_bank_slide_exponent beside=anti_gravity_points -- D engine extension: Halo 3 chopper_type +0x54
+  0x384 f32 chopper_bank_to_turn_ratio beside=anti_gravity_points -- D engine extension: Halo 3 chopper_type +0x58
+  0x388 f32 chopper_bank_turn_exponent beside=anti_gravity_points -- D engine extension: Halo 3 chopper_type +0x5c
+  0x38c f32 chopper_bank_fraction unit=fraction beside=anti_gravity_points -- D engine extension: Halo 3 chopper_type +0x60
+  0x390 f32 chopper_bank_rate beside=anti_gravity_points -- D engine extension: Halo 3 chopper_type +0x64
+  0x394 f32 chopper_wheel_acceleration beside=wheel_circumference -- D engine extension: Halo 3 chopper_type +0x68
+  0x398 f32 chopper_gyroscopic_damping beside=engine_maximum_angular_velocity -- D engine extension: Halo 3 chopper_type +0x6c: the roll damping of 0x82378af8
+  0x39c f32 chopper_boost_push beside=boost_peak -- D engine extension: Halo 3 vehi +0x2d0 (boost_peak_power): the push along the heading while boosting (0x82378a28)

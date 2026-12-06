@@ -446,7 +446,8 @@ fn run_configured(
     if opts.stopgaps {
         fallback::configure_analysis(&loaded.runtime, !host_light);
     }
-    eprintln!(
+    logging::debug!(
+        target: "boot",
         "registered {} entries, {} resumes in {:.1}s",
         module.entries,
         module.resumes,

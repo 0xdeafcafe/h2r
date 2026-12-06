@@ -615,6 +615,7 @@ fn stub(key: TagKey) -> LooseTag {
         key,
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![Node {
                 bytes: vec![0; 4],
                 count: 1,

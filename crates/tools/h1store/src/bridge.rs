@@ -295,7 +295,8 @@ impl Built {
     }
 
     /// [`Built::new`] for a tag of `game`: the references under that game's
-    /// prefix are its own, every other one is a Halo 2 template.
+    /// prefix are its own, every other one is a Halo 2 template. The tag
+    /// carries the game's format marker ([`Game::format`]).
     pub fn new_in(
         game: Game,
         key: TagKey,
@@ -328,6 +329,7 @@ impl Built {
             nodes: std::mem::take(&mut lay.nodes),
             raws: std::mem::take(&mut lay.raws),
             losses,
+            format: game.format(),
             ..Tree::default()
         };
         let mut templates: Vec<TagKey> = Vec::new();

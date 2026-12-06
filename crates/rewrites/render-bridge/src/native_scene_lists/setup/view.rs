@@ -255,6 +255,31 @@ fn item_view(m: &dyn GuestMemory) -> Result<frame_scene::ItemView> {
     })
 }
 
+/// The tag group a tag instance names (`+0`, the group code as a `u32`).
+const WEAP: u32 = u32::from_be_bytes(*b"weap");
+
+/// The rounds in magazine 0 of weapon object `handle`, as Halo 2's
+/// `primary_ammunition_ones` and `_tens` (`0x000ffb4d`, `0x000ffbbd`)
+/// read them: body `+0x22c` (`i16`), when the object's `weap` definition
+/// has a magazine (`+0x2c0`, the magazines' count). `None` for an object
+/// that is no weapon or has no magazine. A Halo 3 material's map frame
+/// follows them (docs/tools/h3/materials.md, "Map frames"). Read on the
+/// game thread, into [`PublishedObject::rounds`].
+pub(super) fn magazine_rounds(m: &dyn GuestMemory, handle: u32) -> Option<i32> {
+    let objects = Pool::read(m, ptr(m, OBJECTS).ok()?, 12).ok()?;
+    let body = objects.body(m, handle).ok()?;
+    let datum = m.u32(body).ok()?;
+    let tags = ptr(m, TAGS).ok()?;
+    if datum == NONE || m.u32(at(tags, (datum & 0xffff) * 16).ok()?).ok()? != WEAP {
+        return None;
+    }
+    let definition = tag(m, tags, datum).ok()?;
+    if (m.u32(at(definition, 0x2c0).ok()?).ok()? as i32) <= 0 {
+        return None;
+    }
+    Some(i32::from(m.u16(at(body, 0x22c).ok()?).ok()? as i16))
+}
+
 /// `handle`'s record: its parent, its light class as the refresh picks it
 /// (`lighting::refresh`), the light the refresh copies for a scene- or
 /// structure-lit object, the lighting step's answer on `frame` for a root
@@ -291,6 +316,7 @@ fn object_record(m: &dyn GuestMemory, objects: Pool, handle: u32, pass: &PassOf<
         extra_resident: extra_resident(m, body),
         pass,
         light: source_light(m, class),
+        rounds: magazine_rounds(m, handle),
     })
 }
 

@@ -799,13 +799,16 @@ impl GpuWorld {
     /// Sun Glare and the clouds read) under every Lighting value: the sky
     /// tag's direction through the live override (`sun_live`, a render-only
     /// override of the direction and strength, the tag's own when none is
-    /// set). `None`, and none noted, when the world has no sun bake.
+    /// set). A Halo 3 level's is the sun its sky names, noted as the sky's
+    /// ([`crate::glamour::sky_sun`]). `None`, and none noted, when the
+    /// world has no sun bake.
     pub fn note_sun(&self) -> Option<[f32; 3]> {
-        let tag = self.sun.as_ref().and(self.programs.as_ref()).and_then(ProgramSet::sun_direction);
+        let programs = self.sun.as_ref().and(self.programs.as_ref());
+        let tag = programs.and_then(ProgramSet::sun_direction);
         if let Some(tag) = tag {
             crate::sun_live::note_tag(tag);
         }
-        crate::glamour::note_world_sun(tag, crate::sun_live::direction)
+        crate::glamour::note_world_sun(tag, programs.is_some_and(ProgramSet::sun_is_sky), crate::sun_live::direction)
     }
 
     /// One view's sun: the cascades fitted to `camera` (the lens the view
@@ -1144,6 +1147,33 @@ impl GpuWorld {
             indices: self.indices.clone(),
             draws,
         })
+    }
+
+    /// The commands that draw the level's Halo 3 water for `view` on
+    /// `t` (docs/rewrites/native-render/water.md, "Drawing"): its looks
+    /// at `time` seconds, under the Reflections row's `mode`, the surfaces
+    /// whose bounds `visible` passes. `None` when the level has no water
+    /// or the view sees none of it.
+    pub fn h3_water(
+        &self,
+        t: &gfx::external::ExternalAttachments,
+        view: &ViewInputs,
+        time: f32,
+        mode: crate::water::Mode,
+        visible: &dyn Fn(&crate::world::Aabb) -> bool,
+    ) -> Option<(usize, Box<dyn Fn(&mut wgpu::CommandEncoder) + Send>)> {
+        let water = self.programs.as_ref()?.h3_water()?;
+        let exposure = crate::h3::world::current_camera().map_or(crate::h3::world::EXPOSURE, |c| c.exposure);
+        let eye = crate::h3::world::eye_of(view);
+        let blocks = water.looks().map(|(l, curves)| crate::water::look_block(l, time, exposure, mode, [eye[0], eye[1], eye[2]], curves)).collect();
+        let frame = bytemuck::cast_slice(&crate::h1::world::frame_bytes(view)).to_vec();
+        water.encode(t, frame, blocks, visible)
+    }
+
+    /// The horizontal planes of the level's Halo 3 water, for the lake
+    /// mirrors (`crate::water::planes`); `None` when it has no water.
+    pub fn h3_water_planes(&self) -> Option<Vec<crate::world::WaterPlane>> {
+        self.programs.as_ref().and_then(|p| p.h3_water()).map(|w| w.planes().to_vec())
     }
 
     /// Move `owner`'s section to `positions` (and `normals`), in its own

@@ -33,7 +33,11 @@ impl Stage {
     }
 
     fn log_stand_down(self, map: &str) {
-        eprintln!("{}: nothing native on {map}; standing down until the next map", self.name());
+        logging::debug!(
+            target: "native_map_work",
+            "{}: nothing native on {map}; standing down until the next map",
+            self.name()
+        );
     }
 
     #[inline]

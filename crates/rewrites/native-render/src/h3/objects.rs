@@ -204,27 +204,42 @@ pub struct Draw {
     /// The object's change colours (Halo 2's for the object, as its own
     /// shaders read them; docs/tools/h3/materials.md, "Change colours").
     pub change_colours: ChangeColours,
+    /// The rounds in the object's magazine 0, when it is a weapon: a
+    /// material whose self-illumination map's frame follows them (the
+    /// assault rifle's counter, [`tags::h3_shader::FrameInput`]) draws
+    /// that frame; `None` draws image 0.
+    pub rounds: Option<i32>,
+}
+
+/// The frame of `shader`'s self-illumination map for an object with
+/// `rounds` in its magazine 0, when the map has one: `None` for a map with
+/// no frame input or an object with no magazine.
+pub fn map_frame(shader: &tags::h3_shader::Halo3Shader, rounds: Option<i32>) -> Option<u32> {
+    let input = shader.self_illum.as_ref()?.frame?;
+    Some(input.frame(rounds?))
 }
 
 /// The level the parts draw in: the BSP's texture pack, its Halo 3
-/// lightmap bundle and the probes made from it. The world installs it when
-/// a BSP with Halo 3 materials loads ([`install_level`]).
+/// lightmap bundle, the probes made from it and the level's fog. The world
+/// installs it when a BSP with Halo 3 materials loads ([`install_level`]).
 pub struct Level {
     /// Raised by each install: the parts' material groups are made again.
     pub generation: u64,
     pub pack: Option<Arc<Pack>>,
     pub bundle: Option<Arc<Bundle>>,
     pub probes: Probes,
+    /// Whether an object part draws under its material's atmosphere
+    /// ([`atmosphere_of`]).
+    pub fog: world::LevelFog,
 }
 
 static LEVEL: RwLock<Option<Arc<Level>>> = RwLock::new(None);
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
-/// Installs the loaded BSP's level (its pack, bundle and probes), or
-/// removes it (`None`, a BSP with no Halo 3 material).
-pub fn install_level(pack: Option<Arc<Pack>>, bundle: Option<Arc<Bundle>>, probes: Probes) {
+/// Installs the loaded BSP's level (its pack, bundle, probes and fog).
+pub fn install_level(pack: Option<Arc<Pack>>, bundle: Option<Arc<Bundle>>, probes: Probes, fog: world::LevelFog) {
     let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    *LEVEL.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Level { generation, pack, bundle, probes }));
+    *LEVEL.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Level { generation, pack, bundle, probes, fog }));
 }
 
 /// Removes the installed level.
@@ -261,9 +276,11 @@ struct Resident {
     part: Part,
 }
 
-/// A material group's key: its shader tag, and the change colours it was
-/// made with when its material reads them ([`world::reads_change_colours`]).
-type GroupKey = (map::TagId, Option<[u32; 12]>);
+/// A material group's key: its shader tag, the change colours it was
+/// made with when its material reads them ([`world::reads_change_colours`]),
+/// and its self-illumination map's frame when the draw picks it
+/// ([`map_frame`]).
+type GroupKey = (map::TagId, Option<[u32; 12]>, Option<u32>);
 
 /// The most material groups kept before they are made again: each
 /// object's change colours make their own group of a material that reads
@@ -456,22 +473,26 @@ impl H3Objects {
     /// `colours`: its maps from the level's pack (each its family default
     /// where the pack lacks it, or there is no pack), lit by the vertex
     /// stage's probe. A material that reads no change colour shares one
-    /// group whatever the object's.
-    fn material(&mut self, queue: &wgpu::Queue, look: &H3Look, level: Option<&Level>, colours: &ChangeColours) -> wgpu::BindGroup {
+    /// group whatever the object's. A self-illumination map whose frame
+    /// the draw picks (`frame`, [`map_frame`]) reads that image of its
+    /// bitmap ([`tags::h3_shader::frame_key`]), or image 0 when the pack
+    /// lacks it.
+    fn material(&mut self, queue: &wgpu::Queue, look: &H3Look, level: Option<&Level>, colours: &ChangeColours, frame: Option<u32>) -> wgpu::BindGroup {
         let generation = level.map_or(0, |l| l.generation);
         if generation != self.generation || self.groups.len() >= MAX_GROUPS {
             self.generation = generation;
             self.groups.clear();
             self.maps.clear();
         }
-        let key = (look.tag, world::reads_change_colours(&look.shader).then(|| colour_bits(colours)));
+        let key = (look.tag, world::reads_change_colours(&look.shader).then(|| colour_bits(colours)), frame);
         if let Some(g) = self.groups.get(&key) {
             return g.clone();
         }
         let pack = level.and_then(|l| l.pack.clone());
         let mut image = |key: u64| pack.as_deref().and_then(|p| world::pack_image(p, key));
-        let group = world::batch_group(&self.device, queue, &self.layouts, &self.defaults, &look.shader, &self.unread, &mut self.maps, &mut image, |curves, bumps| {
-            object_uniform(&look.shader, curves, bumps, colours)
+        let shader = framed(&look.shader, frame, |k| pack.as_deref().is_some_and(|p| p.get(k).is_some()));
+        let group = world::batch_group(&self.device, queue, &self.layouts, &self.defaults, &shader, &self.unread, &mut self.maps, &mut image, |curves, bumps| {
+            object_uniform(&shader, curves, bumps, colours)
         });
         self.groups.insert(key, group.clone());
         group
@@ -483,7 +504,8 @@ impl H3Objects {
     /// once) and the rest draw. `sky`: the parts are a sky's
     /// ([`SkyStage`]): their depth clamped to the far plane, each drawn
     /// with its material's blend mode under its material's atmosphere,
-    /// the opaque ones first.
+    /// the opaque ones first. An object part draws under its material's
+    /// atmosphere on a level that takes Halo 3's ([`atmosphere_of`]).
     #[allow(clippy::too_many_arguments)]
     pub fn encode(
         &mut self,
@@ -544,10 +566,10 @@ impl H3Objects {
                 continue;
             };
             let (look, part) = (resident.look.clone(), resident.part.clone());
-            let material = self.material(queue, &look, level, &d.change_colours);
+            let material = self.material(queue, &look, level, &d.change_colours, map_frame(&look.shader, d.rounds));
             let palette = buffer(&self.device, "h3 object palette", wgpu::BufferUsages::STORAGE, bytemuck::cast_slice(&d.palette));
             let probe = buffer(&self.device, "h3 object probe", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&d.probe));
-            let atmosphere = atmosphere_of(&look.shader, sky);
+            let atmosphere = atmosphere_of(&look.shader, sky, level.map_or(world::LevelFog::Halo2, |l| l.fog));
             let atmosphere = buffer(&self.device, "h3 object atmosphere", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&atmosphere));
             let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("h3 object draw"),
@@ -619,6 +641,23 @@ pub fn object_uniform(
     u
 }
 
+/// `shader` with its self-illumination map read at image `frame` of its
+/// bitmap ([`tags::h3_shader::frame_key`]) when `packed` has that image;
+/// as it is for no frame, frame 0 or an image the pack lacks.
+pub fn framed(shader: &tags::h3_shader::Halo3Shader, frame: Option<u32>, packed: impl Fn(u64) -> bool) -> std::borrow::Cow<'_, tags::h3_shader::Halo3Shader> {
+    let Some(frame) = frame.filter(|&f| f > 0) else { return std::borrow::Cow::Borrowed(shader) };
+    let Some(base) = shader.self_illum.as_ref().and_then(|s| s.maps[0]) else { return std::borrow::Cow::Borrowed(shader) };
+    let key = tags::h3_shader::frame_key(base, frame);
+    if !packed(key) {
+        return std::borrow::Cow::Borrowed(shader);
+    }
+    let mut s = shader.clone();
+    if let Some(illum) = s.self_illum.as_mut() {
+        illum.maps[0] = Some(key);
+    }
+    std::borrow::Cow::Owned(s)
+}
+
 /// The change colours' bits, a material group's key.
 fn colour_bits(colours: &ChangeColours) -> [u32; 12] {
     std::array::from_fn(|i| colours[i / 3][i % 3].to_bits())
@@ -656,12 +695,14 @@ pub fn sky_view(view: &ViewInputs) -> ViewInputs {
 }
 
 /// The atmosphere a part draws under: a sky part's, its material's
-/// (`Halo3Shader::atmosphere`); none otherwise, as the level's surfaces
-/// take Halo 2's fog instead.
-pub fn atmosphere_of(shader: &tags::h3_shader::Halo3Shader, sky: bool) -> tags::h3_shader::Atmosphere {
+/// (`Halo3Shader::atmosphere`) whatever the level's fog, as Halo 2's
+/// screen pass draws before the sky; an object part's as a level surface's
+/// ([`world::surface_atmosphere`]): its material's on a level that takes
+/// Halo 3's, none under Halo 2's authored fog, which fogs it instead.
+pub fn atmosphere_of(shader: &tags::h3_shader::Halo3Shader, sky: bool, fog: world::LevelFog) -> tags::h3_shader::Atmosphere {
     match shader.atmosphere {
         Some(a) if sky => a,
-        _ => tags::h3_shader::ATMOSPHERE_OFF,
+        _ => world::surface_atmosphere(shader, fog),
     }
 }
 
@@ -769,16 +810,23 @@ impl Stage for SkyStage {
 mod tests {
     use super::*;
 
-    /// A sky's parts draw under their material's atmosphere; an object's
-    /// never do (Halo 2's fog is theirs), nor a sky part whose material
-    /// has none.
+    /// A sky's parts draw under their material's atmosphere whatever the
+    /// level's fog; an object's only on a level that takes Halo 3's (Halo
+    /// 2's authored fog is theirs otherwise); a part whose material has
+    /// none draws none.
     #[test]
-    fn only_a_sky_part_draws_its_atmosphere() {
+    fn a_sky_part_draws_its_atmosphere_and_an_object_part_only_under_halo_3_s() {
+        use world::LevelFog::{Halo2, Halo3};
         let a: tags::h3_shader::Atmosphere = std::array::from_fn(|k| [k as f32; 4]);
         let s = tags::h3_shader::Halo3Shader { atmosphere: Some(a), ..Default::default() };
-        assert_eq!(atmosphere_of(&s, true), a);
-        assert_eq!(atmosphere_of(&s, false), tags::h3_shader::ATMOSPHERE_OFF);
-        assert_eq!(atmosphere_of(&tags::h3_shader::Halo3Shader::default(), true), tags::h3_shader::ATMOSPHERE_OFF);
+        assert_eq!(atmosphere_of(&s, true, Halo2), a);
+        assert_eq!(atmosphere_of(&s, true, Halo3), a);
+        assert_eq!(atmosphere_of(&s, false, Halo2), tags::h3_shader::ATMOSPHERE_OFF);
+        assert_eq!(atmosphere_of(&s, false, Halo3), a);
+        let none = tags::h3_shader::Halo3Shader::default();
+        for (sky, fog) in [(true, Halo2), (false, Halo3)] {
+            assert_eq!(atmosphere_of(&none, sky, fog), tags::h3_shader::ATMOSPHERE_OFF);
+        }
     }
 
     /// A sky part's depth is clamped to the far plane, its range kept; an
@@ -852,13 +900,34 @@ mod tests {
         let cc = Halo3Shader { albedo: Albedo::TwoChangeColor, ..Default::default() };
         let u = object_uniform(&cc, [[Curve::Gamma2; 2]; tags::h3_shader::LAYERS], [false; tags::h3_shader::LAYERS], &colours);
         assert_eq!(&u[world::CHANGE_COLOURS..world::CHANGE_COLOURS + 8], &[0.1, 0.2, 0.3, 1.0, 0.4, 0.5, 0.6, 1.0]);
-        assert_eq!(&u[world::CHANGE_COLOURS + 12..world::BATCH_FLOATS], &[1.0, 0.5, 0.25, 1.0]);
+        assert_eq!(&u[world::CHANGE_COLOURS + 12..world::CHANGE_COLOURS + 16], &[1.0, 0.5, 0.25, 1.0]);
         assert!(world::reads_change_colours(&cc));
         assert!(world::reads_change_colours(&Halo3Shader { albedo: Albedo::FourChangeColor, ..Default::default() }));
         let glow = SelfIllum { times_diffuse: Some(0.0), ..Default::default() };
         assert!(world::reads_change_colours(&Halo3Shader { self_illum: Some(glow), ..Default::default() }));
         assert!(!world::reads_change_colours(&Halo3Shader { self_illum: Some(SelfIllum::default()), ..Default::default() }));
         assert_ne!(colour_bits(&colours), colour_bits(&super::super::reference::WHITE_CHANGE_COLOURS));
+    }
+
+    /// The assault rifle's counter: a self-illumination map with a frame
+    /// input reads the image of the digit its weapon's rounds give, when
+    /// the pack holds it; a map with none, an object with no magazine or
+    /// a frame the pack lacks reads image 0.
+    #[test]
+    fn a_framed_map_reads_the_digit_of_the_rounds() {
+        use tags::h3_shader::{FrameInput, Halo3Shader, SelfIllum, frame_key};
+        let ones = Halo3Shader { self_illum: Some(SelfIllum { maps: [Some(77), None], frame: Some(FrameInput::AmmunitionOnes), ..Default::default() }), ..Default::default() };
+        let tens = Halo3Shader { self_illum: Some(SelfIllum { maps: [Some(77), None], frame: Some(FrameInput::AmmunitionTens), ..Default::default() }), ..Default::default() };
+        assert_eq!((map_frame(&ones, Some(32)), map_frame(&tens, Some(32))), (Some(2), Some(3)));
+        assert_eq!(map_frame(&ones, None), None, "no magazine");
+        let plain = Halo3Shader { self_illum: Some(SelfIllum { maps: [Some(77), None], ..Default::default() }), ..Default::default() };
+        assert_eq!(map_frame(&plain, Some(32)), None, "no frame input");
+        let all = |_: u64| true;
+        let read = |s: &Halo3Shader, f: Option<u32>, packed: &dyn Fn(u64) -> bool| framed(s, f, packed).self_illum.as_ref().unwrap().maps[0];
+        assert_eq!(read(&ones, Some(2), &all), Some(frame_key(77, 2)));
+        assert_eq!(read(&ones, Some(0), &all), Some(77));
+        assert_eq!(read(&ones, None, &all), Some(77));
+        assert_eq!(read(&ones, Some(2), &|_: u64| false), Some(77), "an image the pack lacks reads image 0");
     }
 
     /// The family's fragment stage with the object vertex stage parses and

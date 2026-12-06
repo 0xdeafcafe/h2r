@@ -25,7 +25,7 @@ static STEPS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 /// `pipeline_held`; and `pushed` when it draws.
 pub fn step(step: impl Into<String>) {
     let step = step.into();
-    logging::info_once!(target: "native_sky", key: step, "sky step: {step}");
+    logging::debug_once!(target: "native_sky", key: step, "sky step: {step}");
     *STEPS.lock().unwrap_or_else(|e| e.into_inner()).entry(step).or_default() += 1;
 }
 

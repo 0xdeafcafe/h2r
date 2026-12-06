@@ -223,6 +223,24 @@ fn scattered_or_low_lights_fit_no_sun() {
     assert_eq!(fit_sun_texels(vec![[[0.0; 4]; 4]]), None);
 }
 
+/// The level's sun is the one its bundle stores from the sky, normalised;
+/// a bundle that stores none (or a zero direction) has no sun, whatever
+/// its texels would fit.
+#[test]
+fn the_sun_is_the_one_the_bundle_stores_from_the_sky() {
+    use content::lightmap_bundle::{Basis, Manifest, SkySun};
+    let mut manifest = Manifest::new("test", 0, 0, 0, content::Sha256([0; 32]), "import", 1, Vec::new());
+    manifest.basis = Basis::Halo3;
+    let mut bundle = Bundle { manifest, pages: Vec::new(), sh_pages: Vec::new(), streams: Vec::new() };
+    assert_eq!(sky_sun(&bundle), None);
+    bundle.manifest.sky_sun = Some(SkySun { sky: 0, direction: [1.282, 0.598, 1.414], colour: [1.0; 3] });
+    let sun = sky_sun(&bundle).unwrap();
+    assert!(dot(sun, unit([0.641, 0.299, 0.707])) > 0.99999, "{sun:?}");
+    assert!((dot(sun, sun) - 1.0).abs() < 1e-5);
+    bundle.manifest.sky_sun = Some(SkySun { sky: 0, direction: [0.0; 3], colour: [1.0; 3] });
+    assert_eq!(sky_sun(&bundle), None);
+}
+
 /// The share is 0 below the low cosine, 1 above the high, and smooth
 /// between.
 #[test]

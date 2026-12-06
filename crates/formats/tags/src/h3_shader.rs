@@ -25,12 +25,14 @@
 //! | `0x28` | `u64` key of the blend map, 0 for none |
 //! | `0x30 + 0x50 i`, `i` 0 to 2; `0x200` for 3 | layer `i`: the base, detail and bump transforms (3 x 16 bytes), the base, detail and bump keys (3 x `u64`, [`map_key`], 0 for none), `diffuse_coefficient` (`f32`), 4 zero bytes |
 //! | `0x120` | self-illumination (flag bit 8; bit 9 `illum_detail`): `self_illum_color` (4 `f32`), the map's and the detail map's transforms, their keys (2 x `u64`), `self_illum_intensity` (`f32`) |
-//! | `0x164` | `u32` the blend mode, `postprocess[0].blend_mode` ([`BlendMode`]); `u32` the standard family's [`Albedo`]; `u32` second flags: bit 0 the atmosphere at `0x260` |
+//! | `0x164` | `u32` the blend mode, `postprocess[0].blend_mode` ([`BlendMode`]); `u32` the standard family's [`Albedo`]; `u32` second flags: bit 0 the atmosphere at `0x260`, bit 1 the decal fade at `0x250` |
 //! | `0x170` | the standard family's albedo (flag bit 12 alpha tested): `albedo_color2`, `albedo_color3`, `neutral_gray` (3 x 4 `f32`), the second map's (`detail_map2`, `color_mask_map` or `change_color_map`) and the alpha test map's transforms, their keys (2 x `u64`) |
 //! | `0x1d0` | `material_model=glass`'s alpha arm (flag bit 14): `fresnel_coefficient`, `fresnel_curve_steepness`, `fresnel_curve_bias` (3 `f32`) |
 //! | `0x1dc` | the halogram's `edge_fade=simple` (flag bit 15): `edge_fade_edge_tint`, `edge_fade_center_tint` (2 x 3 `f32`), `edge_fade_power` (`f32`) |
-//! | `0x1f8` | `self_illum_times_diffuse`'s `primary_change_color_blend` (`f32`, flag bit 10), then 4 zero bytes |
-//! | `0x200` | layer 3 (a terrain's `material_3`), as the others, then 16 zero bytes |
+//! | `0x1f8` | `self_illum_times_diffuse`'s `primary_change_color_blend` (`f32`, flag bit 10) |
+//! | `0x1fc` | the self-illumination map's frame (self-illuminated): `u16` its input ([`FrameInput`], 0 for none), 2 zero bytes |
+//! | `0x200` | layer 3 (a terrain's `material_3`), as the others |
+//! | `0x250` | a decal's distance fade (second flags bit 1): the `decs` `distance_fade_range`, start and end (2 `f32`), then 8 zero bytes |
 //! | `0x260` | the atmosphere (second flags bit 0, [`Atmosphere`]): Halo 3's vertex constants `c233`..`c238` and `c15`, 7 x 4 `f32` |
 //! | `0x2d0` | the albedo's third map (`detail_map3` or `detail_map_overlay`): its transform (4 `f32`), its key (`u64`), 8 zero bytes |
 //!
@@ -61,6 +63,10 @@ const FRESNEL: usize = 0x1d0;
 const EDGE_FADE: usize = 0x1dc;
 /// `self_illum_times_diffuse`'s `primary_change_color_blend`.
 const TIMES_DIFFUSE: usize = 0x1f8;
+/// The self-illumination map's frame input.
+const FRAME: usize = 0x1fc;
+/// A decal's distance fade.
+const DECAL_FADE: usize = 0x250;
 const FLAGS2: usize = 0x16c;
 const ATMOSPHERE: usize = 0x260;
 const THIRD: usize = 0x2d0;
@@ -91,6 +97,60 @@ pub fn map_key(path: &str) -> u64 {
     h.max(1)
 }
 
+/// The key of image `frame` of the bitmap whose image 0 has key `key`
+/// ([`map_key`]): `key` itself for image 0. A texture pack holds a
+/// bitmap's other images under these keys when a material picks its
+/// frame at the draw ([`FrameInput`]).
+pub fn frame_key(key: u64, frame: u32) -> u64 {
+    if frame == 0 {
+        return key;
+    }
+    (key ^ u64::from(frame).wrapping_mul(0x9e37_79b9_7f4a_7c15)).rotate_left(17).max(1)
+}
+
+/// The object value a map's frame follows: the input of a Halo 3
+/// `frame_index` overlay, as Halo 2's object function of the same name
+/// gives it (docs/tools/h3/materials.md, "Map frames").
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u16)]
+pub enum FrameInput {
+    /// `primary_ammunition_ones`: the ones digit of magazine 0's rounds.
+    AmmunitionOnes = 1,
+    /// `primary_ammunition_tens`: the tens digit.
+    AmmunitionTens = 2,
+}
+
+impl FrameInput {
+    /// The input of a Halo 3 overlay's `input_name`, if a draw can give it.
+    pub fn of_name(name: &str) -> Option<Self> {
+        match name {
+            "primary_ammunition_ones" => Some(Self::AmmunitionOnes),
+            "primary_ammunition_tens" => Some(Self::AmmunitionTens),
+            _ => None,
+        }
+    }
+
+    fn from_raw(v: u16) -> Option<Self> {
+        match v {
+            1 => Some(Self::AmmunitionOnes),
+            2 => Some(Self::AmmunitionTens),
+            _ => None,
+        }
+    }
+
+    /// The frame for an object whose magazine 0 holds `rounds`: the
+    /// digit Halo 2's `primary_ammunition_ones` or `_tens` gives times
+    /// ten (its value is the digit times 0.1, `0x000ffb4d`, `0x000ffbbd`;
+    /// the overlay's function maps 0 to 1 onto frames 0 to 10).
+    pub fn frame(self, rounds: i32) -> u32 {
+        let r = rounds.max(0);
+        match self {
+            Self::AmmunitionOnes => (r % 10) as u32,
+            Self::AmmunitionTens => (r / 10 % 10) as u32,
+        }
+    }
+}
+
 /// The native family a stored material draws with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u16)]
@@ -105,6 +165,11 @@ pub enum Family {
     /// `rmhg`: the halogram, drawn in the sorted transparent pass by its
     /// blend mode. One layer.
     Halogram = 3,
+    /// A scenario decal's render method (`decs`, the `rmd ` family's
+    /// `shaders\decal`): its base map's colour and alpha, bump map and
+    /// blend mode over the surface it was projected onto, faded with
+    /// distance. One layer.
+    Decal = 4,
 }
 
 impl Family {
@@ -113,6 +178,7 @@ impl Family {
             1 => Some(Family::Standard),
             2 => Some(Family::Terrain),
             3 => Some(Family::Halogram),
+            4 => Some(Family::Decal),
             _ => None,
         }
     }
@@ -122,6 +188,7 @@ impl Family {
             Family::Standard => "standard",
             Family::Terrain => "terrain",
             Family::Halogram => "halogram",
+            Family::Decal => "decal",
         }
     }
 }
@@ -174,11 +241,14 @@ pub struct SelfIllum {
     /// `self_illumination=self_illum_times_diffuse`: its
     /// `primary_change_color_blend`. `None` for the other options.
     pub times_diffuse: Option<f32>,
+    /// The map's frame, when an overlay picks it by an object value (the
+    /// assault rifle's ammunition counter).
+    pub frame: Option<FrameInput>,
 }
 
 impl Default for SelfIllum {
     fn default() -> Self {
-        Self { detail: false, maps: [None; 2], transforms: [[1.0, 1.0, 0.0, 0.0]; 2], color: [1.0; 4], intensity: 1.0, times_diffuse: None }
+        Self { detail: false, maps: [None; 2], transforms: [[1.0, 1.0, 0.0, 0.0]; 2], color: [1.0; 4], intensity: 1.0, times_diffuse: None, frame: None }
     }
 }
 
@@ -338,6 +408,9 @@ pub struct Halo3Shader {
     /// `shader_flags` bit 1 and `custom_fog_setting_index`); `None` for
     /// none.
     pub atmosphere: Option<Atmosphere>,
+    /// A decal's distance fade, the `decs` `distance_fade_range`: fully
+    /// drawn nearer than the start, gone past the end (world units).
+    pub fade: Option<[f32; 2]>,
 }
 
 impl Default for Halo3Shader {
@@ -363,6 +436,7 @@ impl Default for Halo3Shader {
             fresnel: None,
             edge_fade: None,
             atmosphere: None,
+            fade: None,
         }
     }
 }
@@ -421,6 +495,7 @@ impl Halo3Shader {
                 maps: [key_at(b, SELF_ILLUM + 0x30), key_at(b, SELF_ILLUM + 0x38)],
                 intensity: f32_at(b, SELF_ILLUM + 0x40),
                 times_diffuse: (flags & 1 << 10 != 0).then(|| f32_at(b, TIMES_DIFFUSE)),
+                frame: FrameInput::from_raw(u16::from_le_bytes([b[FRAME], b[FRAME + 1]])),
             }),
             albedo: Albedo::from_raw(u32::from_le_bytes(b[ALBEDO_OPTION..ALBEDO_OPTION + 4].try_into().ok()?))?,
             mask_colors: [vec4_at(b, ALBEDO), vec4_at(b, ALBEDO + 0x10), vec4_at(b, ALBEDO + 0x20)],
@@ -439,6 +514,8 @@ impl Halo3Shader {
             third_transform: vec4_at(b, THIRD),
             atmosphere: (u32::from_le_bytes(b[FLAGS2..FLAGS2 + 4].try_into().ok()?) & 1 != 0)
                 .then(|| std::array::from_fn(|k| vec4_at(b, ATMOSPHERE + 16 * k))),
+            fade: (u32::from_le_bytes(b[FLAGS2..FLAGS2 + 4].try_into().ok()?) & 2 != 0)
+                .then(|| [f32_at(b, DECAL_FADE), f32_at(b, DECAL_FADE + 4)]),
         })
     }
 
@@ -508,6 +585,9 @@ impl Halo3Shader {
             if let Some(blend) = s.times_diffuse {
                 b[TIMES_DIFFUSE..TIMES_DIFFUSE + 4].copy_from_slice(&blend.to_le_bytes());
             }
+            if let Some(input) = s.frame {
+                b[FRAME..FRAME + 2].copy_from_slice(&(input as u16).to_le_bytes());
+            }
         }
         b[BLEND..BLEND + 4].copy_from_slice(&u32::from(self.blend_mode.0).to_le_bytes());
         b[ALBEDO_OPTION..ALBEDO_OPTION + 4].copy_from_slice(&(self.albedo as u32).to_le_bytes());
@@ -533,12 +613,18 @@ impl Halo3Shader {
         b[ALBEDO + 0x58..ALBEDO + 0x60].copy_from_slice(&self.alpha_test.flatten().unwrap_or(0).to_le_bytes());
         put(&mut b, THIRD, self.third_transform);
         b[THIRD + 0x10..THIRD + 0x18].copy_from_slice(&self.third.unwrap_or(0).to_le_bytes());
+        let mut flags2 = 0u32;
         if let Some(a) = &self.atmosphere {
-            b[FLAGS2..FLAGS2 + 4].copy_from_slice(&1u32.to_le_bytes());
+            flags2 |= 1;
             for (k, c) in a.iter().enumerate() {
                 put(&mut b, ATMOSPHERE + 16 * k, *c);
             }
         }
+        if let Some(f) = &self.fade {
+            flags2 |= 2;
+            floats(&mut b, DECAL_FADE, f);
+        }
+        b[FLAGS2..FLAGS2 + 4].copy_from_slice(&flags2.to_le_bytes());
         b
     }
 
@@ -637,6 +723,7 @@ mod tests {
                     color: [1.0, 0.5, 0.25, 1.0],
                     intensity: 3.0,
                     times_diffuse: None,
+                    frame: None,
                 }),
                 ..Default::default()
             };
@@ -645,6 +732,34 @@ mod tests {
             assert_eq!(back.map_keys().collect::<Vec<_>>(), if detail { vec![40, 41] } else { vec![40] });
         }
         assert_eq!(Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap().self_illum, None);
+    }
+
+    /// The assault rifle's counter digit: the self-illumination map's
+    /// frame follows `primary_ammunition_ones` (`0x1fc`), and reads back.
+    #[test]
+    fn a_self_illumination_frame_reads_back_and_picks_the_digit() {
+        for input in [FrameInput::AmmunitionOnes, FrameInput::AmmunitionTens] {
+            let s = Halo3Shader {
+                self_illum: Some(SelfIllum { maps: [Some(40), None], frame: Some(input), ..Default::default() }),
+                ..Default::default()
+            };
+            let b = s.to_bytes();
+            assert_eq!(u16::from_le_bytes([b[0x1fc], b[0x1fd]]), input as u16);
+            assert_eq!(Halo3Shader::parse(&b), Some(s));
+        }
+        assert_eq!(FrameInput::of_name("primary_ammunition_ones"), Some(FrameInput::AmmunitionOnes));
+        assert_eq!(FrameInput::of_name("primary_ammunition_tens"), Some(FrameInput::AmmunitionTens));
+        assert_eq!(FrameInput::of_name("heat"), None);
+        // 32 rounds: 2 and 3; 7: 7 and 0; an empty magazine: 0 and 0.
+        assert_eq!((FrameInput::AmmunitionOnes.frame(32), FrameInput::AmmunitionTens.frame(32)), (2, 3));
+        assert_eq!((FrameInput::AmmunitionOnes.frame(7), FrameInput::AmmunitionTens.frame(7)), (7, 0));
+        assert_eq!((FrameInput::AmmunitionOnes.frame(0), FrameInput::AmmunitionTens.frame(-1)), (0, 0));
+        // Image 0 keeps the map's key; the others are their own.
+        let k = map_key("objects\\weapons\\rifle\\battle_rifle\\bitmaps\\numbers_plate");
+        assert_eq!(frame_key(k, 0), k);
+        let keys: std::collections::HashSet<u64> = (0..10).map(|f| frame_key(k, f)).collect();
+        assert_eq!(keys.len(), 10);
+        assert!(!keys.contains(&0));
     }
 
     /// `self_illum_times_diffuse` keeps its blend (flag bit 10, `0x1f8`)
@@ -711,6 +826,26 @@ mod tests {
         assert_eq!(BlendMode::of_option("maximum"), None);
         // A root written before the field reads as opaque.
         assert_eq!(Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap().blend_mode, BlendMode::OPAQUE);
+    }
+
+    /// A decal's family and fade read back beside the halogram's edge fade
+    /// and the atmosphere: the regions do not overlap.
+    #[test]
+    fn a_decal_and_its_fade_read_back() {
+        let s = Halo3Shader {
+            family: Family::Decal,
+            blend_mode: BlendMode::ALPHA_BLEND,
+            layers: vec![Layer { bump: true, maps: [Some(5), None, Some(6)], ..Default::default() }],
+            fade: Some([50.0, 60.0]),
+            edge_fade: Some(EdgeFade { edge_tint: [0.5; 3], center_tint: [0.25; 3], power: 3.0 }),
+            atmosphere: Some(ATMOSPHERE_OFF),
+            ..Default::default()
+        };
+        let back = Halo3Shader::parse(&s.to_bytes()).unwrap();
+        assert_eq!(back, s);
+        assert_eq!(Family::from_raw(4), Some(Family::Decal));
+        assert_eq!(Family::Decal.name(), "decal");
+        assert_eq!(Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap().fade, None);
     }
 
     #[test]

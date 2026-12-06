@@ -60,8 +60,10 @@ pub enum Error {
     /// The cache version is not the retail Xbox 360 one this reader knows.
     #[error("unsupported cache: {0}")]
     Unsupported(String),
-    /// The image has no pixels in the file (an empty resource slot: the
-    /// engine's built-in default bitmaps).
+    /// The image has no pixels in the map: its resource row is blank, as the
+    /// cache builder leaves a bitmap no content of the map loads (a render
+    /// method option's default, an unplaced decal or decorator, an effect
+    /// the map never plays; docs/tools/h3/bitmaps.md, "Empty resource rows").
     #[error("no pixel data: {0}")]
     NoData(String),
     /// An address or range falls outside the region it must be in.

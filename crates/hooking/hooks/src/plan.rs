@@ -810,9 +810,24 @@ impl Plan {
             }
             text
         };
+        // Without `H2_FEATURE_PLAN=1` a pruned original is a count, not a
+        // line per hook; the off features are named in the summary.
+        let pruned = |n: &str| n.ends_with("has no generated original");
+        let mut dropped = 0;
         for n in &installed.notes {
+            if !verbose && pruned(n) {
+                if n.contains(" dropped: ") {
+                    dropped += 1;
+                }
+                continue;
+            }
             text.push_str(n);
             text.push('\n');
+        }
+        if dropped > 0 {
+            text.push_str(&format!(
+                "{dropped} hooks dropped (no generated original); H2_FEATURE_PLAN=1 lists them\n"
+            ));
         }
         text
     }
