@@ -148,7 +148,7 @@ const NARROW_PREVIEW: f32 = 200.0;
 /// sheet"): what is open and where edits go in two rows, then the form.
 /// A wide sheet puts the preview, references, where used and the details
 /// in an aside beside the form; a narrow one stacks them. Export, import
-/// and favourites are on the **More** menu. A group with a tag view shows
+/// and favourites are on the **Tag** menu. A group with a tag view shows
 /// its tab too (`fields::rich`), drawn with the GPU for its pictures.
 #[allow(clippy::too_many_arguments)]
 pub fn fields(
@@ -267,7 +267,7 @@ fn aside(
     }
 }
 
-/// The right end of the scope row: the group's own editor, then **More**
+/// The right end of the scope row: the group's own editor, then **Tag**
 /// (favourite, export with its options, import over this tag).
 #[allow(clippy::too_many_arguments)]
 fn tag_actions(
@@ -281,7 +281,7 @@ fn tag_actions(
     actions: &mut Vec<Action>,
 ) {
     let style = ui.clone_style();
-    let more = "More";
+    let more = "Tag";
     let mut width = super::controls::menu_width(ui, more);
     let label = dedicated_label(t.group);
     if let Some(label) = label {
