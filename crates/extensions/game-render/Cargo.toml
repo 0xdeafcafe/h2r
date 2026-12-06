@@ -66,9 +66,6 @@ tags.workspace = true
 hs.workspace = true
 sim-state.workspace = true
 map.workspace = true
-# What the Halo 1 converters write and the Halo 1 hooks read (h1_*.rs);
-# no converter crate.
-h1-contract.workspace = true
 anyhow.workspace = true
 # The HUD kit's model, templates and record compiler (hud_kit,
 # superbounce_hud; docs/tools/hud-kit/hud-kit.md).

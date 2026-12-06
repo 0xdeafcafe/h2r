@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [package.metadata.h2]
-doc = ["rewrites/ui-prim/ui-primitives.md"]
+doc = ["engine/ui-prim/ui-primitives.md"]
 status = "in progress"
 
 [dependencies]

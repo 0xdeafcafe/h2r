@@ -7,7 +7,7 @@ string IDs, locale rows in the `matg` globals, one `unic` tag per Halo 1 list.
 
 ```
 ustr / hmt  ──▶ h1_assets::text::convert::Locales ──▶ unic tags + English rows + matg descriptor
-hmt         ──▶ rebuilt legacy hmt (HUD messages) ──▶ game_h1::h1_hud_text draws them
+hmt         ──▶ rebuilt legacy hmt (HUD messages) ──▶ h1_runtime::h1_hud_text draws them
 ```
 
 Evidence labels: **V** verified on the owner's retail disc by the ignored tests
@@ -63,11 +63,11 @@ rows, each reading back through `tags::Localization` byte-identical.
 
 ## Multiplayer pickup text
 
-Halo 2 chooses the interaction and item, then looks up the prompt string ID at `0x13925f`. `h1_assets::text::multiplayer::PickupText` builds a shared event `hmt ` from Halo 1's `hudg` templates, attaches it at `scnr +0x208` and binds the route IDs to the rebuilt item slots; `game_h1::h1_hud_text` expands the selected template. Field offsets and the sandbox picture rules: [reference](notes/2026-12-05-text-reference.md#multiplayer-pickup-text).
+Halo 2 chooses the interaction and item, then looks up the prompt string ID at `0x13925f`. `h1_assets::text::multiplayer::PickupText` builds a shared event `hmt ` from Halo 1's `hudg` templates, attaches it at `scnr +0x208` and binds the route IDs to the rebuilt item slots; `h1_runtime::h1_hud_text` expands the selected template. Field offsets and the sandbox picture rules: [reference](notes/2026-12-05-text-reference.md#multiplayer-pickup-text).
 
 ## Script control and the native HUD draw
 
-Every HUD builtin slot (664 to 672 messages and timers, 657 to 663 controls, 903 `display_scenario_help`) has a native evaluator that `h1_campaign::scripts::hud::BUILTINS` checks by address and signature in the retail XBE. `game_h1::h1_hud_text` draws the selected message through Halo 2's legacy HUD path, with the countdown, help flashing and widget colours handled in its hooks. Slot table, evaluator addresses and draw path: [reference](notes/2026-12-05-text-reference.md#script-control-and-the-native-hud-draw).
+Every HUD builtin slot (664 to 672 messages and timers, 657 to 663 controls, 903 `display_scenario_help`) has a native evaluator that `h1_campaign::scripts::hud::BUILTINS` checks by address and signature in the retail XBE. `h1_runtime::h1_hud_text` draws the selected message through Halo 2's legacy HUD path, with the countdown, help flashing and widget colours handled in its hooks. Slot table, evaluator addresses and draw path: [reference](notes/2026-12-05-text-reference.md#script-control-and-the-native-hud-draw).
 
 ## Commands
 
@@ -108,7 +108,7 @@ with `H1_ISO=/path/to/halo1.iso` set.
 
 | Item | State | Where |
 |---|---|---|
-| Mission HUD hooks (slots 657 to 663, 903, countdown, help/objective draw) | statically checked against the two discs and XBEs; integration pass in game not done | `game_h1::h1_hud_text` |
+| Mission HUD hooks (slots 657 to 663, 903, countdown, help/objective draw) | statically checked against the two discs and XBEs; integration pass in game not done | `h1_runtime::h1_hud_text` |
 | `font` reader for Custom Edition | none; only resolves | `h1-assets` text |
 | Halo 1 glyph mapping beyond the converted set | Halo 2's own glyphs stand in | [button-icons.md](../../../platform/input/button-icons.md) |
 | Pickup text in the Halo 1 sandbox for weapons with no glyph or silhouette | shows the name | `h1_assets::text::multiplayer` |

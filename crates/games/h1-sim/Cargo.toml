@@ -7,7 +7,7 @@ description = "Halo 1 vehicle and biped physics as a native sim system (docs/gam
 
 [package.metadata.h2]
 status = "in progress"
-doc = ["rewrites/h1-physics.md"]
+doc = ["games/h1/physics.md"]
 
 [dependencies]
 h1-contract.workspace = true

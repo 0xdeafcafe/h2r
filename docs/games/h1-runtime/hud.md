@@ -1,7 +1,7 @@
 # Halo 1's HUD on converted Halo 1 maps
 
 Status: Built. Unit, grenade and weapon HUDs convert; the HUD globals do not. A game run of the whole set is not recorded.
-Code: `crates/games/h1-objects/src/h1hud.rs` (conversion), `crates/extensions/game-core/src/{hud,hud_swap}.rs` (the switch), `crates/extensions/game-h1/src/h1_hud_text/` (campaign text and weapon warnings).
+Code: `crates/games/h1-objects/src/h1hud.rs` (conversion), `crates/extensions/game-core/src/{hud,hud_swap}.rs` (the switch), `crates/games/h1-runtime/src/h1_hud_text/` (campaign text and weapon warnings).
 Tests: `crates/games/h1-objects/tests/{hud_disc,hud_layout_disc}.rs`, `crates/extensions/game-core/src/hud_swap_tests.rs`.
 Switch: the player's HUD choice and the feature `h1-hud` ([switches.md](../../runtime/switches.md)). A third style, Halo 3's, needs no swap (its biped and weapons name its HUDs) and moves the sensor to Halo 3's centre ([hud.md](../h3/hud.md)); `HudSwap::halo3` remains for a shared owner.
 
@@ -160,7 +160,7 @@ Not converted because:
 |---|---|
 | `cargo xtask test -p h1-objects --lib h1hud` | weapon meter sources, padding, selectors, zoom and screen flags, dormant entries, placement, native scale and flash data; each anchor against its corner at 4:3 and 21:9; scaled element size; the scale effect |
 | `cargo xtask test -p game-core hud_swap hud::` | the swap both ways on bipeds and weapons, other HUDs left alone, refused targets, campaign tables, the sensor table both ways |
-| `cargo xtask test -p game-h1 h1_hud_text::weapon` | warning predicates, clock transitions, input transfer, draw frame |
+| `cargo xtask test -p h1-runtime h1_hud_text::weapon` | warning predicates, clock transitions, input transfer, draw frame |
 | `H1_ISO=... cargo xtask test -p h1-objects --test it hud_disc:: -- --ignored` | every `unhi` reads with sprites; every `wphi` chain (`weapon_huds_read --nocapture` prints them); grenade HUDs |
 | `H1_ISO=... H2_DISC=... cargo xtask test -p h1-objects --test it hud_layout_disc:: -- --ignored` | every element's Halo 2 rectangle against Halo 1's; shield and health meters sharing no shown texel; grenade and weapon count digits inside their panels and centred on Halo 1's rows; scope masks; ammunition type icons; `every_retail_weapon_hud_element_is_placed` |
 
