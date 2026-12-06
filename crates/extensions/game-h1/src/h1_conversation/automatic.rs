@@ -225,10 +225,10 @@ mod tests {
 
     #[test]
     fn the_extension_offsets_are_the_definitions() {
-        let def = tags::defs::Defs::builtin().group(map::FourCC(*b"jpt!")).unwrap();
+        let def = ::tags::defs::Defs::builtin().group(map::FourCC(*b"jpt!")).unwrap();
         assert_eq!(def.field("h1_damage_category").unwrap().offset, H1_CATEGORY);
         assert_eq!(def.field("h1_death_impulse").unwrap().offset, H1_IMPULSE);
-        assert_eq!(def.extension_area(tags::repo::TagFormat::Halo1).unwrap().0 + 4, H1_CATEGORY);
+        assert_eq!(def.extension_area(::tags::repo::TagFormat::Halo1).unwrap().0 + 4, H1_CATEGORY);
     }
 
     #[test]
