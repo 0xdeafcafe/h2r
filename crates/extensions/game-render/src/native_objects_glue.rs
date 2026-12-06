@@ -3039,11 +3039,12 @@ impl ObjectsPass {
 }
 
 impl ObjectsPass {
-    /// [`Self::packets`] in a mirror (the ocean's or a lake's): the draws
-    /// whose object's sphere meets the mirror's volume
-    /// (`mirror::frustum_of` of `request`; a draw of no scene object, the
-    /// sky's, is kept), each with its cull winding turned (the mirrored
-    /// camera reverses it), its pipeline made now if it is not resident.
+    /// [`Self::packets`] in a mirror (the ocean's or a lake's) or a face of
+    /// the live environment probe (the sky's): the draws whose object's
+    /// sphere meets the replay's volume (`mirror::frustum_of` of `request`;
+    /// a draw of no scene object, the sky's, is kept), each with its cull
+    /// winding turned in a mirror (the mirrored camera reverses it), its
+    /// pipeline made now if it is not resident.
     fn mirrored_packets(
         &self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
     ) -> Result<gfx::external::ExternalDraws, &'static str> {
@@ -3058,6 +3059,8 @@ impl ObjectsPass {
             return Err("planned object indices empty");
         }
         let volume = native_render::frame_graph::mirror::frustum_of(request);
+        // A probe face's camera is an ordinary one: its winding stays.
+        let turned = native_render::frame_graph::mirror::turned(request);
         let seen = |draw: &PlannedDraw| {
             self.spheres.get(&draw.instance).is_none_or(|&(c, r)| {
                 volume.may_see(&native_render::world::Aabb { min: [c[0] - r, c[1] - r, c[2] - r], max: [c[0] + r, c[1] + r, c[2] + r] })
@@ -3065,7 +3068,7 @@ impl ObjectsPass {
         };
         let turned: Vec<(u32, PlannedDraw)> = self.draws.iter().filter(|(_, draw)| seen(draw)).map(|(model, draw)| {
             let mut draw = draw.clone();
-            if draw.state.primitive.cull_mode.is_some() {
+            if turned && draw.state.primitive.cull_mode.is_some() {
                 draw.state.primitive.front_face = native_render::frame_graph::mirror::flip_winding(draw.state.primitive.front_face);
             }
             (*model, draw)

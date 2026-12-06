@@ -56,6 +56,49 @@ pub fn inputs(request: &ViewInputs, words: &[u32; 48], height: f32, guest: Optio
     view
 }
 
+/// `request` (the view's inputs on a probe face's target) as a face of
+/// the live environment probe gives them (`super::probe`): `words` for
+/// `c[0..12]` (the face camera's rows, basis, position and viewport), the
+/// face's guest size `guest`, the view's own W-buffer range and fog. No
+/// clip plane and no turn: the face camera is an ordinary one.
+pub fn probe_inputs(request: &ViewInputs, words: &[u32; 48], guest: (u32, u32)) -> ViewInputs {
+    let mut view = *request;
+    for (register, row) in view.constants.iter_mut().zip(words.chunks_exact(4)) {
+        *register = std::array::from_fn(|i| f32::from_bits(row[i]));
+    }
+    view.guest_size = guest;
+    view.eye_view = false;
+    view
+}
+
+/// Whether a stage's replay under `view` draws with its winding turned:
+/// a mirror's view, whose range starts at [`OBLIQUE_LO`] ([`inputs`]);
+/// not a probe face's ([`probe_inputs`]).
+pub fn turned(view: &ViewInputs) -> bool {
+    view.w_clip.is_some_and(|(range, _)| range[0] == OBLIQUE_LO)
+}
+
+/// A replay of the view's stages that [`Stage::mirrors`](crate::stage::Stage::mirrors)
+/// on other targets, under another view ([`crate::stage::Stage::record_mirrored`]).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Replay<'a> {
+    /// A planar mirror (the ocean's, a lake's): the mirrored `words`, the
+    /// water's `height`, the guest size ([`inputs`]).
+    Mirror { words: &'a [u32; 48], height: f32, guest: Option<(u32, u32)> },
+    /// A face of the live environment probe ([`probe_inputs`]).
+    Probe { words: &'a [u32; 48], guest: (u32, u32) },
+}
+
+impl Replay<'_> {
+    /// The replay's view of `request`, the view's own inputs.
+    pub(crate) fn inputs(&self, request: &ViewInputs) -> ViewInputs {
+        match *self {
+            Replay::Mirror { words, height, guest } => inputs(request, words, height, guest),
+            Replay::Probe { words, guest } => probe_inputs(request, words, guest),
+        }
+    }
+}
+
 /// The view volume of the mirrored view `words` (`c[0..12]`): the four
 /// sides and the front of its x, y and w rows (`-w <= x, y <= w`, `w >=
 /// 0`, as [`crate::cull::Frustum::sides`]; the programs' own depth range
@@ -215,7 +258,7 @@ impl super::Walk<'_, '_> {
             if slot.view != view || slot.slot != frame_types::Slot::Opaque || !stage.mirrors() {
                 continue;
             }
-            self.stage_with(*slot, &mut **stage, inputs, Some((words, height, Some(GUEST))));
+            self.stage_with(*slot, &mut **stage, inputs, Some(Replay::Mirror { words, height, guest: Some(GUEST) }));
         }
     }
 
@@ -246,7 +289,7 @@ impl super::Walk<'_, '_> {
                 let is_sky = stage.pass() == Some(crate::passes::Pass::Sky);
                 let take = if sky { is_sky } else { slot.slot == frame_types::Slot::Opaque && !is_sky };
                 if take {
-                    self.stage_with(*slot, &mut **stage, inputs, Some((&words, lake.height, None)));
+                    self.stage_with(*slot, &mut **stage, inputs, Some(Replay::Mirror { words: &words, height: lake.height, guest: None }));
                 }
             }
         }
@@ -255,7 +298,7 @@ impl super::Walk<'_, '_> {
 
     /// Clears a lake mirror's colour to `clear` and its depth to the far
     /// plane.
-    fn clear_lake(&mut self, colour: &super::Target, depth: &super::Target, clear: [f32; 4]) {
+    pub(super) fn clear_lake(&mut self, colour: &super::Target, depth: &super::Target, clear: [f32; 4]) {
         let scope = self.open(gfx::timing::StageKey { mirrored: true, ..gfx::timing::StageKey::frame("lake clear") });
         let stencil = depth.format.has_stencil_aspect().then_some(wgpu::Operations {
             load: wgpu::LoadOp::Clear(0),
@@ -486,6 +529,23 @@ mod tests {
         // other source.
         assert!(!f.may_see(&bx([4.0, -1.0, 40.0], [5.0, 1.0, 41.0])), "above the screen");
         assert!(f.may_see(&bx([100.0, -1.0, 40.0], [101.0, 1.0, 41.0])), "far enough ahead it is on the screen");
+    }
+
+    /// A probe face's inputs are the face's words with the view's own
+    /// range and no clip row: its replay is not turned, a mirror's is.
+    #[test]
+    fn a_probe_face_keeps_the_range_and_is_not_turned() {
+        let face = ViewInputs::from_camera(&camera([0.0, 0.0, 10.0], [0.0, 1.0, 0.0]), (128, 128));
+        let mut words = [0u32; 48];
+        for (w, v) in words.iter_mut().zip(face.constants.iter().flatten()) {
+            *w = v.to_bits();
+        }
+        let v = probe_inputs(&request(3.0), &words, (128, 128));
+        assert_eq!(v.constants[..12], face.constants[..12]);
+        assert_eq!((v.guest_size, v.w_clip), ((128, 128), request(3.0).w_clip));
+        assert!(!turned(&v), "a probe face");
+        assert!(turned(&inputs(&request(3.0), &words, 2.0, None)), "a mirror");
+        assert!(!turned(&request(3.0)), "the view");
     }
 
     #[test]

@@ -18,6 +18,8 @@
 //! | [`DEPTH_BINDING`] | `texture_depth_2d`, the view's depth before the pass (the W-buffer: a texel times [`View::depth_scale`] is the view-space depth) |
 //! | [`VIEW_BINDING`] | uniform, [`View`] |
 //! | [`LAKE_BINDINGS`] | two `texture_2d<f32>`, the view's lake mirrors, read only by a program with [`super::PixelOptions::ssr_mirror`] or [`super::PixelOptions::ssr_pool`] |
+//! | [`PROBE_BINDING`] | `texture_cube<f32>`, the live environment probe, read only by a program with [`super::PixelOptions::ssr_probe`] |
+//! | [`PROBE_SAMPLER_BINDING`] | the probe's filtering sampler |
 //!
 //! `R` is the direction the cube is addressed with. [`View::basis`] takes
 //! it to the view's space (x right, y up, z forward); the host fills it
@@ -44,6 +46,38 @@ pub const VIEW_BINDING: u32 = 2;
 pub const LAKE_BINDINGS: [u32; 2] = [3, 4];
 /// The most lake mirrors a view has ([`LAKE_BINDINGS`]).
 pub const LAKES: usize = 2;
+/// The live environment probe's binding in [`GROUP`] ([`Probe`],
+/// [`WGSL_PROBE`]): a cube of the world and sky around a point near the
+/// camera, whose faces are drawn z-turned ([`probe_direction`]).
+pub const PROBE_BINDING: u32 = 5;
+/// The probe's sampler's binding in [`GROUP`]: linear, mipmapped.
+pub const PROBE_SAMPLER_BINDING: u32 = 6;
+
+/// The live environment probe a view's objects read
+/// (`PixelOptions::ssr_probe`, [`WGSL_PROBE`]): where the march misses, a
+/// marked cube reflection reads the probe along `R`, moved onto the
+/// probe's sphere, in place of the material's cube. `drawn` false (the
+/// default) keeps the cube.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Probe {
+    /// The camera's world position, from which a fragment's own is found.
+    pub eye: [f32; 3],
+    /// The probe is drawn for this view this frame.
+    pub drawn: bool,
+    /// The point the probe is drawn from, world units.
+    pub centre: [f32; 3],
+    /// The radius of the sphere a fragment's ray is moved onto (the
+    /// parallax correction); 0 reads the probe along `R` alone.
+    pub radius: f32,
+}
+
+/// The direction a probe's texel holds the world along `d`: the faces are
+/// drawn with right-handed cameras looking along the cube's axes with z
+/// turned, so the cube is read at `d` with its z turned
+/// (docs/rewrites/native-render/post/graphics-options.md, "The probe").
+pub fn probe_direction(d: [f32; 3]) -> [f32; 3] {
+    [d[0], d[1], -d[2]]
+}
 
 /// A view's lake mirrors (`PixelOptions::ssr_mirror`, [`WGSL_LAKE`]): the
 /// planar reflections of the water planes it shows, drawn this frame
@@ -127,13 +161,23 @@ impl View {
         self.to_bytes_with(&Lakes::default())
     }
 
-    /// [`VIEW_BINDING`]'s bytes with the view's lake mirrors. The first
+    /// [`VIEW_BINDING`]'s bytes with the view's lake mirrors and no probe
+    /// ([`View::to_bytes_all`]). The first
     /// eight rows are [`WGSL`]'s `XpsSsr`; `centre.z` is the camera's
     /// height and the ninth row the heights, the count and the
     /// distortion, which only [`wgsl_lake`]'s struct declares.
     pub fn to_bytes_with(&self, lakes: &Lakes) -> [u8; UNIFORM_SIZE] {
+        self.to_bytes_all(lakes, &Probe::default())
+    }
+
+    /// [`VIEW_BINDING`]'s bytes with the view's lake mirrors and its
+    /// probe: [`View::to_bytes_with`]'s nine rows, then the camera's
+    /// position with whether the probe is drawn, and the probe's centre
+    /// and radius, which only [`wgsl_probe`]'s struct declares.
+    pub fn to_bytes_all(&self, lakes: &Lakes, probe: &Probe) -> [u8; UNIFORM_SIZE] {
         let m = &self.march;
-        let rows: [[f32; 4]; 9] = [
+        let p = probe;
+        let rows: [[f32; 4]; 11] = [
             [self.basis[0][0], self.basis[0][1], self.basis[0][2], 0.0],
             [self.basis[1][0], self.basis[1][1], self.basis[1][2], 0.0],
             [self.basis[2][0], self.basis[2][1], self.basis[2][2], 0.0],
@@ -143,6 +187,8 @@ impl View {
             [m.distance, m.edge_fade, m.glass, if m.planar { 1.0 } else { 0.0 }],
             [self.centre[0], self.centre[1], lakes.eye_z, 0.0],
             [lakes.heights[0], lakes.heights[1], lakes.count.min(LAKES as u32) as f32, lakes.distortion],
+            [p.eye[0], p.eye[1], p.eye[2], if p.drawn { 1.0 } else { 0.0 }],
+            [p.centre[0], p.centre[1], p.centre[2], p.radius.max(0.0)],
         ];
         let mut out = [0u8; UNIFORM_SIZE];
         for (i, v) in rows.iter().flatten().enumerate() {
@@ -184,9 +230,10 @@ pub fn pool_stage(def: &super::PixelShaderDef, dims: [Option<super::TextureDim>;
         .map_or(0, |i| 1 << i)
 }
 
-/// The size of [`VIEW_BINDING`]'s uniform, in bytes: nine rows. [`WGSL`]'s
-/// struct declares the first eight, [`wgsl_lake`]'s all nine.
-pub const UNIFORM_SIZE: usize = 144;
+/// The size of [`VIEW_BINDING`]'s uniform, in bytes: eleven rows.
+/// [`WGSL`]'s struct declares the first eight, [`wgsl_lake`]'s nine,
+/// [`wgsl_probe`]'s all eleven.
+pub const UNIFORM_SIZE: usize = 176;
 
 /// The declarations and the march, once per module that has a marked cube
 /// stage. `xps_frag` is the fragment's `@builtin(position)`, which
@@ -355,6 +402,61 @@ pub(crate) fn wgsl_lake() -> String {
     debug_assert!(declared.contains("    lake: vec4f,") && declared.contains("xps_ssr_lake1"), "the lake row and mirrors are declared");
     declared + WGSL_LAKE
 }
+
+/// [`WGSL`] for a program whose marked reflections fall back to the live
+/// environment probe (`PixelOptions::ssr_probe`, an object's layer-8
+/// pass): the struct with the lake row and the probe's two rows, the
+/// probe's cube and sampler, and [`WGSL_PROBE`]'s fetch. [`WGSL`] is left
+/// as it is, so a program without the bit is the text it always was.
+pub(crate) fn wgsl_probe() -> String {
+    let with_rows = WGSL.replacen("    centre: vec4f,\n}", "    centre: vec4f,\n    lake: vec4f,\n    eye: vec4f,\n    probe: vec4f,\n}", 1);
+    let declared = with_rows.replacen(
+        "@group(2) @binding(2) var<uniform> xps_ssr: XpsSsr;\n",
+        "@group(2) @binding(2) var<uniform> xps_ssr: XpsSsr;\n@group(2) @binding(5) var xps_ssr_probe: texture_cube<f32>;\n@group(2) @binding(6) var xps_ssr_probe_samp: sampler;\n",
+        1,
+    );
+    debug_assert!(declared.contains("    probe: vec4f,") && declared.contains("xps_ssr_probe_samp"), "the probe rows and cube are declared");
+    declared + WGSL_PROBE
+}
+
+/// The fetch of an object's marked cube reflection with the live
+/// environment probe behind the march (docs/rewrites/native-render/post/graphics-options.md,
+/// "Reflections", the probe): the march first; where it misses, the probe
+/// where the view has one drawn (`eye.w`), else the material's cube. The
+/// cube's alpha stays, and the pass's combiners weigh the result as they
+/// weigh the cube (the visor's tint, its Fresnel).
+///
+/// `xps_ssr_probe_dir` is where the caller reads the probe, in the same
+/// control flow as the cube's own fetch: the fragment's world position
+/// (the camera's, `eye.xyz`, plus its view-space point taken back through
+/// the basis) moved along `R` onto the probe's sphere (`probe.xyz`, radius
+/// `probe.w`), the direction from the probe's centre to that point, z
+/// turned as the faces are drawn ([`probe_direction`]). A fragment outside
+/// the sphere, or a radius of 0, reads along `R` alone.
+pub(crate) const WGSL_PROBE: &str = r#"
+fn xps_ssr_probe_dir(r: vec3f) -> vec3f {
+    let rn = r / max(length(r), 1e-5);
+    let rect = xps_ssr.rect;
+    let ndc = vec2f((xps_frag.x - rect.x) / max(rect.z, 1.0) * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / max(rect.w, 1.0) * 2.0);
+    let k = ndc + xps_ssr.centre.xy;
+    let w0 = xps_ssr_frag_depth();
+    let p = vec3f(k.x * xps_ssr.proj.x * w0, k.y * xps_ssr.proj.y * w0, w0);
+    let x = xps_ssr.eye.xyz + p.x * xps_ssr.basis[0].xyz + p.y * xps_ssr.basis[1].xyz + p.z * xps_ssr.basis[2].xyz;
+    let o = x - xps_ssr.probe.xyz;
+    let b = dot(o, rn);
+    let q = b * b - dot(o, o) + xps_ssr.probe.w * xps_ssr.probe.w;
+    let t = -b + sqrt(max(q, 0.0));
+    let d = select(rn, o + t * rn, xps_ssr.probe.w > 0.0 && q > 0.0 && t > 0.0);
+    return vec3f(d.x, d.y, -d.z);
+}
+
+fn xps_ssr_fetch_probe(cube: vec4f, probe: vec4f, r: vec3f) -> vec4f {
+    let h = xps_ssr_trace(r);
+    var c = mix(select(cube.rgb, probe.rgb, xps_ssr.eye.w > 0.5), h.rgb, h.a);
+    if (xps_ssr.reach.z > 0.0) { c = c * (1.0 + xps_ssr.reach.z * xps_ssr_fresnel(r)); }
+    return vec4f(c, cube.a);
+}
+"#;
 
 /// The fetch of a water pass whose plane the frame graph mirrors
 /// (docs/rewrites/native-render/post/graphics-options.md, "Reflections",

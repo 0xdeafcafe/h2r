@@ -579,6 +579,9 @@ fn compile_object_pass(
     shape: &mut StageShape<'_>,
 ) -> Result<ObjectPass, String> {
     let _march = crate::program::march_scope(if march { crate::frame_graph::reflections::LAYER } else { 0 });
+    // Its marked reflections fall back to the live environment probe
+    // (`frame_graph::probe`).
+    let _probe = crate::program::probe_scope(march);
     // An object may draw both eyes in one multiview pass
     // (docs/rewrites/native-render/stereo-single-pass.md); `vs_main` draws
     // as retail's, and any other user of the program (the ocean) binds

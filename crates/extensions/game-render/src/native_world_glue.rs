@@ -1234,10 +1234,12 @@ impl WorldPass {
 
 impl WorldPass {
     /// The world in a mirror (the ocean's or a lake's,
-    /// `native_render::frame_graph::mirror`): the parts the mirror's own
-    /// volume meets ([`WorldPass::mirror_selection`]), drawn with no GPU
-    /// cull (its frustum and pyramid are the view's), the inherited cull's
-    /// winding turned, then the view's cull put back for the layers after.
+    /// `native_render::frame_graph::mirror`) or a face of the live
+    /// environment probe (`native_render::frame_graph::probe`): the parts
+    /// the replay's own volume meets ([`WorldPass::mirror_selection`]),
+    /// drawn with no GPU cull (its frustum and pyramid are the view's), the
+    /// inherited cull's winding turned for a mirror, then the view's cull
+    /// put back for the layers after.
     fn mirrored_draws(
         &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
     ) -> native_render::stage::StageWork {
@@ -1246,7 +1248,13 @@ impl WorldPass {
         let mut guard = self.ready.gpu();
         let Some(gpu) = guard.as_mut() else { unimplemented!("world mirror: geometry not uploaded at the stage") };
         if !gpu.has_programs() { unimplemented!("world mirror: fixed stage with no material programs") }
-        let turned = self.cull.map(|(face, winding)| (face, native_render::frame_graph::mirror::flip_winding(winding)));
+        // A mirror's camera is mirrored, so its winding turns; a probe
+        // face's camera is an ordinary one (`mirror::turned`).
+        let turned = if native_render::frame_graph::mirror::turned(request) {
+            self.cull.map(|(face, winding)| (face, native_render::frame_graph::mirror::flip_winding(winding)))
+        } else {
+            self.cull
+        };
         configure_world(gpu, t.depth_format, turned, &self.stencil);
         let Some(selection) = self.mirror_selection(gpu, &parts) else {
             configure_world(gpu, t.depth_format, self.cull, &self.stencil);

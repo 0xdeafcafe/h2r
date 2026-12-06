@@ -129,7 +129,7 @@ pub struct Target {
 }
 
 impl Target {
-    fn new(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::TextureFormat, levels: u32) -> Self {
+    pub(crate) fn new(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::TextureFormat, levels: u32) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
             size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
@@ -277,6 +277,10 @@ pub struct Targets {
     /// size ([`Self::lake`], `super::lake`), made at the first use.
     lake: Option<((u32, u32), [Target; 2], Target)>,
     lake_used: u64,
+    /// The live environment probe's cube, its face's colour and depth and
+    /// its refresh schedule (`super::probe`), made at the first use.
+    probe: Option<super::probe::ProbeTargets>,
+    probe_used: u64,
     /// A stereo draw's two-layer scene colour and depth, kept with the
     /// left eye's targets ([`Self::stereo_layers`]).
     stereo: Option<(crate::stereo::single_pass::Layered, crate::stereo::single_pass::Layered)>,
@@ -298,7 +302,7 @@ pub const IDLE_DRAWS: u64 = 1800;
 
 impl Targets {
     pub fn new(scale: RenderScale) -> Self {
-        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, reflection: None, glass_view: None, lake: None, lake_used: 0, stereo: None, stereo_peeks: Vec::new(), tick: 0, reflection_used: 0, stereo_used: 0, last_used: 0 }
+        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, reflection: None, glass_view: None, lake: None, lake_used: 0, probe: None, probe_used: 0, stereo: None, stereo_peeks: Vec::new(), tick: 0, reflection_used: 0, stereo_used: 0, last_used: 0 }
     }
 
     /// The two display buffers at 0x00509354 alternate on a game present.
@@ -452,6 +456,7 @@ impl Targets {
         let colour = colour_texture.create_view(&Default::default());
         let copies = gfx::external::ReflectionCopies {
             mirrors: [colour.clone(), colour.clone()],
+            probe: super::reflections::no_probe(device),
             colour,
             depth: depth_texture.create_view(&wgpu::TextureViewDescriptor {
                 aspect: wgpu::TextureAspect::DepthOnly,
@@ -496,6 +501,29 @@ impl Targets {
         self.lake.as_ref().filter(|(at, _, _)| *at == size).map(|(_, colours, _)| [colours[0].view.clone(), colours[1].view.clone()])
     }
 
+    /// The live environment probe's targets (`super::probe`): its cube,
+    /// the face's colour and depth, and its schedule. Made at the first use;
+    /// a new probe draws all its faces first.
+    pub(crate) fn probe(&mut self, device: &wgpu::Device) -> &mut super::probe::ProbeTargets {
+        self.probe_used = self.tick;
+        self.last_used = self.tick;
+        self.probe.get_or_insert_with(|| super::probe::ProbeTargets::new(device))
+    }
+
+    /// The probe's cube as a layer-8 object pass reads it
+    /// (`ReflectionCopies::probe`), when it is made.
+    pub(crate) fn probe_view(&self) -> Option<wgpu::TextureView> {
+        self.probe.as_ref().map(|p| p.view.clone())
+    }
+
+    /// A frame that draws no probe (the row below Full, a multiplayer
+    /// game): the probe's next frame draws all its faces again.
+    pub(crate) fn forget_probe(&mut self) {
+        if let Some(p) = &mut self.probe {
+            p.schedule.forget();
+        }
+    }
+
     /// What a frame with Glamour on and Reflections below Full binds in the
     /// march's group: one-texel colour and depth, never read (the view is
     /// written with no march steps), and the view uniform the copy stage
@@ -520,6 +548,7 @@ impl Targets {
                 let colour = colour_texture.create_view(&Default::default());
                 gfx::external::ReflectionCopies {
                     mirrors: [colour.clone(), colour.clone()],
+                    probe: super::reflections::no_probe(device),
                     colour,
                     depth: depth_texture.create_view(&wgpu::TextureViewDescriptor {
                         aspect: wgpu::TextureAspect::DepthOnly,
@@ -624,6 +653,9 @@ impl Targets {
         if !live(self.lake_used) {
             self.lake = None;
         }
+        if !live(self.probe_used) {
+            self.probe = None;
+        }
         if !live(self.stereo_used) {
             self.stereo = None;
             self.stereo_peeks.clear();
@@ -662,6 +694,9 @@ impl Targets {
         }
         if let Some(clouds) = &self.clouds {
             add("clouds", clouds.bytes());
+        }
+        if let Some(probe) = &self.probe {
+            add("probe", probe.bytes());
         }
     }
 }

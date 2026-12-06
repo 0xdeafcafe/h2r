@@ -83,6 +83,7 @@ pub struct FrameScene {
     pub id: SceneId,            // map_epoch, guest frame number, tick after this frame's ticks
     pub stamp: Stamp,           // published: Instant (sim thread, at publish); ticks_run: u8 (0, 1 or 2)
     pub cut: Cut,               // bitset: map or BSP change, revert or state.load, view-set change
+    pub campaign: bool,         // the game globals' mode is 1 (solo or co-op), not multiplayer
     pub views: Vec<View>,       // at most 4 game views plus the alternate view
     pub clusters: Vec<u16>,     // visible cluster ids; views index ranges of it
     pub instances: Vec<Instance>,
