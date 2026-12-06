@@ -161,3 +161,45 @@ fn only_regenerates_the_marks_named() {
     let unknown = vec!["nope".to_owned()];
     assert!(generate(&moved, &source(), Options { only: Some(&unknown), ..Options::default() }).is_err());
 }
+
+/// The `references` block of docs/apps/studio/visual-bible.md: it reads,
+/// writes back the same, leaves what the generator makes alone, and a block
+/// that names a mark or card the plan does not have is refused.
+#[test]
+fn a_plans_references_block_reads_and_is_checked() {
+    let index = "3f9c".repeat(16);
+    let yaml = format!(
+        "{BOARDING_LOCK_PLAN}references:\n  index: {index}\n  cards: [steel-gate, steel-plate]\n  by_mark: {{cargo-east: [steel-gate]}}\n"
+    );
+    let with = Plan::parse(&yaml).expect("a plan with references reads");
+    let r = with.references.as_ref().unwrap();
+    assert_eq!(r.cards, ["steel-gate", "steel-plate"]);
+    assert_eq!(r.by_mark["cargo-east"], ["steel-gate"]);
+    assert_eq!(with.check_references(), Ok(()));
+    assert_eq!(Plan::parse(&with.to_yaml()).unwrap(), with);
+    // The generator makes the same brushes with the block as without it.
+    assert_eq!(run(&with).unwrap().document, run(&plan()).unwrap().document);
+
+    let refused = |edit: &dyn Fn(&mut crate::References)| {
+        let mut p = with.clone();
+        edit(p.references.as_mut().unwrap());
+        p.check_references().unwrap_err().at
+    };
+    assert_eq!(refused(&|r| r.index = "abc".into()), "references.index");
+    assert_eq!(refused(&|r| r.cards.clear()), "references.cards");
+    assert_eq!(refused(&|r| r.cards.push("steel-gate".into())), "references.cards");
+    assert_eq!(
+        refused(&|r| {
+            r.by_mark.insert("nowhere".into(), vec!["steel-gate".into()]);
+        }),
+        "references.by_mark.nowhere"
+    );
+    assert_eq!(
+        refused(&|r| {
+            r.by_mark.insert("cargo-east".into(), vec!["steel-hall".into()]);
+        }),
+        "references.by_mark.cargo-east"
+    );
+    // An unknown field in the block is not a plan.
+    assert!(Plan::parse(&format!("{yaml}  style: blue\n")).is_err());
+}

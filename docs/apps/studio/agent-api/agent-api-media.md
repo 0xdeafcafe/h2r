@@ -58,6 +58,11 @@ jobs together. The last sixteen jobs are kept.
 - `out`: a path to copy the fitted PNG to.
 - `from`: the job this one regenerates, with the same or a tweaked
   prompt. The result and the provenance name it.
+- `brief`: the `sha256` of a `reference.brief` ([Reference cards](#reference-cards)).
+  Its text opens the prompt and `provenance.json` records `brief`
+  (`sha256`, `index_revision`). A reference of the open map's bitmaps,
+  or a file under `<data>/reference` (a retail capture), is `REFUSED`
+  with `ai.disc_upload` in the message and `data.error`.
 - `review`: `{title, note?}`. The picture is queued as a review item for
   the owner and the answer adds `review`, the item's id
   ([Reviews](#reviews)). No `image.apply` or `image.accept` follows: the
@@ -286,8 +291,10 @@ the cards under `content/reference/<faction>/<id>.card.json`, read by
 `crates/tools/reference-kit`, joined with this machine's measures under
 `<data>/reference/<disc digest>/<id>/`. The disc digest is a fingerprint of
 the open source (a disc image's length with its first and last mebibyte; a
-folder or loose map's names, lengths and headers). Every method takes `dir`,
-the cards' directory (default the checkout's `content/reference`).
+folder or loose map's names, lengths and headers). Each method that reads
+cards takes `dir`, the cards' directory (default the checkout's
+`content/reference`). `reference.*` and `geometry.survey` are
+`crates/apps/studio/src/api/reference.rs` and its `reference/` folder.
 
 | Method | Kind | Answers |
 |---|---|---|
@@ -295,15 +302,34 @@ the cards' directory (default the checkout's `content/reference`).
 | `reference.read {id}` | read | the `card`, each value with its number joined in, each `rules` line printed (an absent measure prints its key in angle brackets, an estimate prints with `~`), `missing {measures, captures}`, `stale`, `data` |
 | `reference.check {id?}` | read | `ok`, `problems [{card, check, text}]`, `skipped` (what this machine could not resolve: a tag of a map that is not open) for `source`, `measured`, `rules`, `bindings`, `evidence`, `repo`, `names`, `stale`; with no `id` also the set's file stems, unique ids and any PNG or `measures.json` under the cards' directory |
 | `reference.capture {id, only?}` | act | runs each recipe through `view.snapshot` or `shader.preview` with its `lighting` set and put back, writes `captures/<id>.png` and `receipt.json` (disc, renderer, each capture's params, camera, SHA-256); the card's local-evidence map must be the open map; `NO_GPU` without an adapter; a recipe it cannot run is a `refusal` |
+| `reference.sample {path, regions?, palette?, picks?}` | read | colour shares of a PNG, here, no GPU: `palette [{srgb, share, pixels}]` (default 6, at most 16 colours), each region's `mean` and `palette` (`rect [x, y, w, h]`), each pick's `srgb` and `alpha`; fully transparent pixels are left out |
+| `geometry.survey {map?, bsp?, box?}` | read | every drawn structure part of the open map summed by shader: `materials [{shader, area, share, triangles}]` largest first (at most 256, `truncated`), `area` in square world units, `bounds`; `bsp` keeps one BSP by its scenario index, `box {min, max}` the triangles whose centroid is in it |
+| `reference.measure {id, key, value, unit, source, method, capture?, region?, note?}` | act | writes one row of `measures.json` (a row of the same key replaced): the key must be one of the card's measured or estimated values, `source` the card's, `unit` the page's (`wu`, `share`, `srgb`, `deg`, `count`, `texels_per_wu`), and a measured pixel sample must name an orthographic or neutral-rig capture; `authored` is `INVALID_PARAMS` |
+| `reference.brief {for, cards?, plan?, budget?, allow_proposed?, faction?, index?, freeze?}` | read | a brief (`for`: `plan`, `image`, `material`, `model`): `text`, `bindings`, `params`, `cards`, `proposed`, `dropped [{id, why}]`, `index_revision`, `sha256`, `path` (`<data>/reference/briefs/<sha256>.brief.json`), `frozen` (`<dir>/briefs/<name>.brief.json` with `freeze`); `REFUSED` when `index` or the plan's `references.index` is not the cards' revision |
+| `reference.sources {query?, file?}` | read | rows of `content/reference/sources.md` holding every word of `query`: `sources [{id, section, retro, line, fields}]`, `total` |
 
 ```sh
 h2 studio reference.list '{"faction":"forerunner"}'
 h2 studio reference.check '{"id":"forerunner-industrial-intake"}'
 h2 studio reference.capture '{"id":"forerunner-industrial-intake","only":["elevation"]}'
+h2 studio reference.measure '{"id":"forerunner-industrial-intake","key":"elevation.opening_share","value":0.4,"unit":"share","source":"measured","method":"geometry.survey"}'
+h2 studio reference.brief '{"for":"material","cards":["forerunner-metal-ladder"]}'
+h2 studio reference.sources '{"query":"forerunner"}'
 ```
 
-Tested by `crates/apps/studio/src/api/tests/reference_tests.rs` and
-`crates/tools/reference-kit/src/tests.rs`.
+A brief cuts at most 4 cards and 1,600 characters of text, `approved`
+cards only (`allow_proposed` takes `proposed` ones and marks each in the
+text), ordered `space`, `assembly`, `material`, `palette` and then by
+`use` matches. A card with a measured key not measured here, or whose
+text would carry a picture's name, a path or a digest, is dropped with
+why. The same cards and measures cut the same bytes
+(`reference_kit::brief::cut`). `image.generate` and `ai.generate` take
+its `sha256` as `brief`. The agent workflow is the
+[art bible skill](../../../../.claude/skills/h2-art-bible/SKILL.md).
+
+Tested by `crates/apps/studio/src/api/tests/reference_tests.rs`,
+`crates/tools/reference-kit/src/tests.rs` and
+`crates/tools/reference-kit/src/measure_tests.rs`.
 
 ## AI jobs
 
@@ -315,17 +341,17 @@ above keep their own jobs and keys until they move onto it.
 |---|---|---|
 | Provider | `ai/provider.rs` | `Provider`: id, kinds (image, speech, sfx, model, upscale, remesh), privacy (local or cloud), estimate, run. `Ctx` gives a run its directory, the keys, progress and the cancel flag |
 | Keys | `ai/keys.rs` | Keychain services `openai` and `fishaudio`, read when a request is sent. A key prints as `[key]` and is in no error, log or record |
-| Policy | `ai/policy.rs` | Disc pixels may go to a cloud provider. Other disc files, and a cloned voice, never do: `ai.disc_upload`. Local providers are never refused |
+| Policy | `ai/policy.rs` | Disc pixels may go to a cloud provider. Other disc files, and a cloned voice, never do: `ai.disc_upload`. Local providers are never refused, except that a request with a `brief` takes no input of origin `disc` at all |
 | Jobs | `ai/jobs.rs` | `queued`, `running` (progress 0 to 1, a note), `done`, `failed`, `cancelled`. Four cloud jobs or one local job at a time per provider. Cancel removes the partial files |
 | Cache | `ai/cache.rs` | `<data root>/ai/cache/<kind>/<key>/`, key = SHA-256 of provider, model, prompt, seed, params and input digests. A hit is done at once and costs nothing. Oldest entries go first past 2 GiB |
-| Provenance | `ai/provenance.rs` | Provider, model, prompt and revised prompt, params, seed, inputs with SHA-256 and origin, cost, time, licence, parent. In the cache entry; `ai.accept` writes `<asset>.prov.json` beside the asset |
+| Provenance | `ai/provenance.rs` | Provider, model, prompt and revised prompt, params, seed, inputs with SHA-256 and origin, cost, time, licence, parent, `brief` (`sha256`, `index_revision`). In the cache entry; `ai.accept` writes `<asset>.prov.json` beside the asset |
 | Budget | `ai/budget.rs` | Dated price table, `<data root>/ai/ledger.jsonl`, a monthly cap per provider in `budget.json` (default $50). Over the cap a job fails with `ai.over_budget` unless `confirm:true` |
 | Fake | `ai/providers/fake.rs` | Small deterministic files, gates, failures, a scripted chat. All tests use it |
 
 | Method | Params | Result |
 |---|---|---|
 | `ai.providers` | none | Generators and chat providers: kinds, privacy, `key_service`, `key_present` (boolean only) |
-| `ai.generate` | `kind, provider, prompt, model?, params?, inputs? [{path, origin?, media?}], seed?, parent?, voice_clone?, confirm?` | `{id, state, cached}` |
+| `ai.generate` | `kind, provider, prompt, model?, params?, inputs? [{path, origin?, media?}], seed?, parent?, voice_clone?, brief?, confirm?` | `{id, state, cached}` |
 | `ai.estimate` | as `ai.generate`, without `confirm` | `{usd, seconds, cached}` |
 | `ai.jobs`, `ai.job {id}` | | State, progress, cost, outputs, provenance, error |
 | `ai.cancel {id}` | | `{id, cancelling, state}` |
@@ -334,7 +360,10 @@ above keep their own jobs and keys until they move onto it.
 | `ai.provenance {id?, asset?}` | | The record of a job or of an accepted asset |
 
 An input's `origin` is `generated`, `user` (the default) or `disc`; its
-`media` is `pixels` (the default), `audio` or `other`. A failure carries
+`media` is `pixels` (the default), `audio` or `other`. `brief` is the
+`sha256` of a `reference.brief`: its text opens the prompt, and an input
+of origin `disc`, or any file under `<data>/reference`, is
+`ai.disc_upload` whatever the provider. A failure carries
 its name in `data.error`: `ai.no_provider`, `ai.unsupported`,
 `ai.bad_request`, `ai.disc_upload`, `ai.over_budget`, `ai.no_key`,
 `ai.quota`, `ai.failed`, `ai.not_found`.

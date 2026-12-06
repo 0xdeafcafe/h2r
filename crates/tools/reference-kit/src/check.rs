@@ -147,29 +147,31 @@ fn source(card: &Card, r: &mut Report) {
 /// orthographic or neutral-lit with its scale recorded.
 fn measured(card: &Card, ctx: &Context, r: &mut Report) {
     let Some(rows) = ctx.measures else { return };
-    for row in rows.iter().filter(|row| row.source == Source::Measured) {
-        if !PIXEL_METHODS.contains(&row.method.as_str()) {
-            continue;
-        }
-        let Some(id) = row.capture.as_deref() else {
-            push(r, card, "measured", format!("row {}: a pixel sample names no capture, so it is estimated", row.key));
-            continue;
-        };
-        let Some(cap) = card.capture(id) else {
-            push(r, card, "measured", format!("row {}: capture {id} is not in the card", row.key));
-            continue;
-        };
-        let ortho = cap.params.get("projection").and_then(|v| v.as_str()) == Some("ortho");
-        let neutral = cap.params.get("rig").and_then(|v| v.as_str()) == Some("neutral");
-        if !(ortho || neutral) {
-            push(
-                r,
-                card,
-                "measured",
-                format!("row {}: sampled from capture {id}, which is perspective or game-lit; it is estimated", row.key),
-            );
+    for row in rows {
+        if let Some(text) = measured_problem(card, row) {
+            push(r, card, "measured", text);
         }
     }
+}
+
+/// Why `row` may not say `measured` for `card`, or `None` when it may: a
+/// pixel sample (`reference.sample`, `pixels`) is `measured` only from a
+/// capture of the card that is orthographic or on the neutral rig.
+pub fn measured_problem(card: &Card, row: &Row) -> Option<String> {
+    if row.source != Source::Measured || !PIXEL_METHODS.contains(&row.method.as_str()) {
+        return None;
+    }
+    let Some(id) = row.capture.as_deref() else {
+        return Some(format!("row {}: a pixel sample names no capture, so it is estimated", row.key));
+    };
+    let Some(cap) = card.capture(id) else {
+        return Some(format!("row {}: capture {id} is not in the card", row.key));
+    };
+    let ortho = cap.params.get("projection").and_then(|v| v.as_str()) == Some("ortho");
+    let neutral = cap.params.get("rig").and_then(|v| v.as_str()) == Some("neutral");
+    (!(ortho || neutral)).then(|| {
+        format!("row {}: sampled from capture {id}, which is perspective or game-lit; it is estimated", row.key)
+    })
 }
 
 /// Whether `text` holds a coordinate: a bracketed list of two or more

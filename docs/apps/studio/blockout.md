@@ -598,7 +598,7 @@ Studio's socket API. Every method is planned; `blockout.render` and
 | `blockout.measure` | read | `{id}` or `{from, to}` | the verdict rows of THIS BRUSH |
 | `blockout.build` | act | `{light?: "draft" \| "quick" \| "bake", wait?}` | the receipt: counts, time, what was rebuilt, the `map_id` |
 | `blockout.check` | read | `{only?}` | `{ok, problems: [{check, text, target}], budget}` |
-| `plan.get`, `plan.set`, `plan.check` | read, act, read | `{map?}`, `{plan, map?}`, `{plan?, map?}` | the plan; the marks it `makes`, `unsupported` and `unread` (writes `plan.yaml`); `ok`, or the refusal naming the mark and field |
+| `plan.get`, `plan.set`, `plan.check` | read, act, read | `{map?}`, `{plan, map?}`, `{plan?, map?}` | the plan; the marks it `makes`, `unsupported` and `unread`, and its `references` block with `current` ([visual-bible.md](visual-bible.md#for-the-block-out-generator); writes `plan.yaml`); `ok`, or the refusal naming the mark and field |
 | `plan.generate` | act | `{seed?, only?, map?}` | `{id, state}` at once |
 | `plan.result` | read | `{id?}` | `{state, counts, changed, brushes, unsupported, unread, conflicts, receipt, check, renders: [], will_write}`, or `refused`; nothing is written yet |
 | `plan.accept`, `plan.discard` | act | `{id}` | `blockout.yaml` written as one undo step, `changed`, `preview`, `waits: ["blockout.build"]`; refused when the document changed since the proposal |

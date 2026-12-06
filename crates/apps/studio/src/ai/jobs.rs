@@ -432,6 +432,7 @@ impl Hub {
                     parent: req.parent,
                     created: budget::now(),
                     cache_key: key.clone(),
+                    brief: req.brief.clone(),
                 };
                 let stored = fs::write(
                     tmp.join("provenance.json"),

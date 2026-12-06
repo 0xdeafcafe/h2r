@@ -186,6 +186,7 @@ fn spec(prompt: &str, refs: usize, slot: Option<Slot>) -> Spec {
         alpha: Alpha::Auto,
         out: None,
         from: None,
+        brief: None,
     }
 }
 
