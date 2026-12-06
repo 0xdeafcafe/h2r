@@ -134,10 +134,10 @@ pub fn list_lines(scan: &Scan, inst: &dyn Installer) -> Vec<String> {
             (_, Install::Stale) => "stale",
             (_, Install::UpToDate) => "up to date",
         };
-        let maps = if s.maps.is_empty() {
-            String::new()
-        } else {
-            format!(", {} maps", s.maps.len())
+        let maps = match s.maps.len() {
+            0 => String::new(),
+            1 => ", 1 map".to_owned(),
+            n => format!(", {n} maps"),
         };
         v.push(format!(
             "{}: {} ({}{maps}) {state}",
