@@ -20,11 +20,15 @@ use tags::registry::{Kind, Layout, Registry};
 
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
-/// Walks `count` elements of `l` at `addr`; returns the elements seen.
-fn walk(
+/// Walks `count` elements of `l` at `addr`, each `stride` bytes long, and
+/// the fields below `stride` (a retail tag of a group with an engine
+/// extension ends at the retail size); returns the elements seen.
+#[allow(clippy::too_many_arguments)]
+fn walk_to(
     meta: &[u8],
     base: u32,
     l: &Layout,
+    stride: u32,
     addr: u32,
     count: u32,
     bad: &mut Vec<String>,
@@ -32,8 +36,8 @@ fn walk(
 ) -> u64 {
     let mut seen = u64::from(count);
     for i in 0..count {
-        let at = (addr - base) as usize + (i * l.size) as usize;
-        for f in &l.fields {
+        let at = (addr - base) as usize + (i * stride) as usize;
+        for f in l.fields.iter().filter(|f| f.offset < stride) {
             let o = at + f.offset as usize;
             match &f.kind {
                 Kind::Block(child) => {
@@ -68,6 +72,19 @@ fn walk(
         }
     }
     seen
+}
+
+/// Walks `count` whole elements of `l` at `addr`.
+fn walk(
+    meta: &[u8],
+    base: u32,
+    l: &Layout,
+    addr: u32,
+    count: u32,
+    bad: &mut Vec<String>,
+    path: &str,
+) -> u64 {
+    walk_to(meta, base, l, l.size, addr, count, bad, path)
 }
 
 fn disc_maps(disc: &OsStr) -> Res<Vec<(String, u64, u64)>> {
@@ -142,14 +159,21 @@ fn every_disc_tag_walks_through_the_registry() -> Res<()> {
                 bad.push(format!("{path}: no layout"));
                 continue;
             };
-            if loc.size < l.size {
-                bad.push(format!("{path}: {:#x} bytes, root {:#x}", loc.size, l.size));
+            // A retail tag of a group with an engine extension ends at the
+            // retail size (docs/formats/tags/tag-definitions.md).
+            let retail = tags::defs::Defs::builtin()
+                .group(t.group)
+                .and_then(|d| d.retail)
+                .unwrap_or(l.size);
+            if loc.size < retail {
+                bad.push(format!("{path}: {:#x} bytes, root {retail:#x}", loc.size));
                 continue;
             }
-            let n = walk(
+            let n = walk_to(
                 &meta,
                 space.virtual_base,
                 l,
+                retail,
                 loc.address,
                 1,
                 &mut bad,

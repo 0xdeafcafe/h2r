@@ -251,7 +251,7 @@ group weap 0x364 retail=0x31c
   0x354 block h3_triggers 0x2c align 4 beside=triggers -- D engine extension: the Halo 3 trigger fields Halo 2's 0x40-byte trigger lacks, one element per trigger (docs/rewrites/h3-weapons.md, choice 2)
     0x0 enum16 behavior_h3 values=spew|latch|latch_autofire|charge|latch_zoom|latch_rocketlauncher|spew_charge|sword_charge -- D Halo 3 new_triggers +0x6, 0 to 7; the retail behavior keeps the nearest Halo 2 value
     0x2 unknown 0x2
-    0x4 tagref charging_continuous_damage_response groups=jpt! -- D Halo 3 new_triggers +0x50
+    0x4 tagref charging_continuous_damage_response groups=jpt! -- D Halo 3 new_triggers +0x50; retail names a damage response (drdf), which Halo 2 lacks: the converter leaves it null and names the loss
     0xc f32 charged_drain_rate -- D Halo 3 new_triggers +0x60, per second
     0x10 tagref discharge_effect groups=effe -- D Halo 3 new_triggers +0x64
     0x18 tagref discharge_damage_effect groups=jpt! -- D Halo 3 new_triggers +0x74

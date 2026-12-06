@@ -217,18 +217,20 @@ fn assert_round_trips<R: std::io::Read + std::io::Seek>(m: &mut crate::H3Map<R>,
     }
 }
 
-/// Every `weap` of Guardian round trips through its definition and reads; the
-/// Spartan laser, plasma pistol and missile pod hold the retail numbers.
+/// Every `weap` of Guardian and Valhalla (riverworld) round trips through its
+/// definition and reads; the Spartan laser, plasma pistol and missile pod
+/// (on Valhalla only) hold the retail numbers.
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_guardian_weapons_read_the_retail_values() {
     if image().is_none() {
         return;
     }
-    let mut m = disc::open_map(image().unwrap(), GUARDIAN).unwrap();
-    let ids = m.tags_of_group(fourcc("weap"));
-    assert!(!ids.is_empty(), "guardian has weapons");
     let mut seen = [false; 3];
+    for map in [GUARDIAN, "maps/riverworld.map"] {
+    let mut m = disc::open_map(image().unwrap(), map).unwrap();
+    let ids = m.tags_of_group(fourcc("weap"));
+    assert!(!ids.is_empty(), "{map} has weapons");
     for id in ids {
         let name = m.tag_name(id).unwrap_or_default().to_owned();
         assert_round_trips(&mut m, id, &name);
@@ -255,7 +257,8 @@ fn disc_guardian_weapons_read_the_retail_values() {
             assert!(near(t.lock_on_hold_time, 3.0) && near(t.lock_on_acquire_time, 0.0) && near(t.lock_on_grace_time, 1.0), "{name}");
         }
     }
-    assert_eq!(seen, [true; 3], "the laser, the plasma pistol and the missile pod are on Guardian");
+    }
+    assert_eq!(seen, [true; 3], "the laser, the plasma pistol and the missile pod are on Guardian or Valhalla");
 }
 
 /// Every `proj` of Guardian round trips and reads; the spike grenade, the

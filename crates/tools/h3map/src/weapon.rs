@@ -31,7 +31,7 @@ pub struct Trigger {
     pub cancelled_trigger_throw: i64,
     /// `spew_time` (`+0x2c`), seconds.
     pub spew_time: f32,
-    /// `charging_continuous_damage_response` (`+0x50`), a `jpt!`.
+    /// `charging_continuous_damage_response` (`+0x50`), a damage response (`drdf`).
     pub charging_continuous_damage_response: TagId,
     /// `charged_drain_rate` (`+0x60`), per second.
     pub charged_drain_rate: f32,

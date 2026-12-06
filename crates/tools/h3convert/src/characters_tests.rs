@@ -457,7 +457,7 @@ fn disc_both_bipeds_carry_the_retail_numbers() {
     assert_eq!(out.tag.tree().unwrap().format, TagFormat::Halo3, "matg·h3");
     let m = defs::decode(Defs::builtin().group(FourCC(*b"matg")).unwrap(), &out.tag).unwrap();
     near(float_at(&m, "h3_stun_movement_penalty"), 0.8, "stun movement penalty");
-    near(float_at(&m, "h3_stun_jumping_penalty"), 0.8, "jumping penalty");
+    near(float_at(&m, "h3_stun_jumping_penalty"), 1.0, "jumping penalty"); // retail, as h3map's biped_tests read it
     near(float_at(&m, "h3_airborne_acceleration"), 1.05, "airborne acceleration");
     let Some(Val::Block(c)) = m.at("player_control") else { panic!("player control") };
     near(float_at(&c[0], "seconds_to_start"), 4.0, "seconds_to_start");

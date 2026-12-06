@@ -628,14 +628,14 @@ fn the_damage_conversion_s_fields_are_in_halo_2_s_definition() {
 
 type DiscSet = MapSet<xiso::FileSlice<std::io::BufReader<std::fs::File>>>;
 
-/// The first of Guardian and Valhalla whose map holds a `weap` named `leaf`,
+/// The first of Guardian and Valhalla (riverworld) whose map holds a `weap` named `leaf`,
 /// and the weapon's tag id; `None` (skipped) without a disc.
 fn weapon_on_disc(leaf: &str) -> Option<(DiscSet, H3Id)> {
     let Some(path) = crate::tests::iso_path() else {
         eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
         return None;
     };
-    for map in ["guardian", "valhalla"] {
+    for map in ["guardian", "riverworld"] {
         let set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap();
         let m = &set.main;
         let found = m
@@ -714,11 +714,14 @@ fn disc_the_spartan_laser_carries_its_halo_3_kinds() {
     let named = |r: &Record, p: &str| matches!(r.at(p), Some(Val::Ref { target: Target::Id(_), .. }));
     for (i, t) in src.triggers.iter().enumerate() {
         assert_eq!(!t.discharge_damage_effect.is_none(), named(&sidecar[i], "discharge_damage_effect"), "trigger {i}: discharge damage");
-        assert_eq!(
-            !t.charging_continuous_damage_response.is_none(),
-            named(&sidecar[i], "charging_continuous_damage_response"),
-            "trigger {i}: charging damage response"
-        );
+        // A damage response (`drdf`), a group Halo 2 lacks: left null, named.
+        assert!(!named(&sidecar[i], "charging_continuous_damage_response"), "trigger {i}");
+        if !t.charging_continuous_damage_response.is_none() {
+            assert!(
+                o.losses.iter().any(|(_, l)| l.starts_with("charging_continuous_damage_response") && l.contains("drdf")),
+                "trigger {i}: the charging damage response is named"
+            );
+        }
     }
     let (barrels, h3_barrels) = (blocks(&w, "barrels"), blocks(&w, "h3_barrels"));
     assert_eq!(h3_barrels.len(), src.barrels.len());
@@ -737,7 +740,8 @@ fn disc_the_spartan_laser_carries_its_halo_3_kinds() {
     assert!(o.tags.iter().any(|t| t.key == pkey), "the beam projectile is converted with the weapon");
 }
 
-/// The plasma pistol: a charge trigger (behaviour 3) keeps Halo 2's value,
+/// The plasma pistol: its charging trigger (retail behaviour 2, latch
+/// autofire, both games' value) keeps Halo 2's value,
 /// its charge times in Halo 2's fields and the drain rate in the sidecar.
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
@@ -747,11 +751,14 @@ fn disc_the_plasma_pistol_charges_in_halo_2_s_fields() {
     let o = convert_halo_3_weapon(&mut set, id, "plasma_pistol");
     let w = record(&o, b"weap", &o.key.path);
     let (triggers, sidecar) = (blocks(&w, "triggers"), blocks(&w, "h3_triggers"));
-    let charge = src.triggers.iter().position(|t| t.behavior == 3).expect("a charge trigger");
-    assert_eq!(sidecar[charge].at("behavior_h3"), Some(&Val::Enum(3)));
-    assert_eq!(triggers[charge].at("behavior"), Some(&Val::Enum(3)), "retail keeps charge");
+    let charge = src.triggers.iter().position(|t| t.charging_time > 0.0).expect("a charging trigger");
+    let b = src.triggers[charge].behavior;
+    assert!(b <= 5, "a behaviour both games have: {b}");
+    assert_eq!(sidecar[charge].at("behavior_h3"), Some(&Val::Enum(b)));
+    assert_eq!(triggers[charge].at("behavior"), Some(&Val::Enum(b)), "retail keeps the behaviour");
     let t = &src.triggers[charge];
-    assert!(t.charging_time > 0.0 && t.charged_time > 0.0, "the pistol charges: {t:?}");
+    // Retail: charging 0.8 s, charged 0 (it fires on release), drain 0.03.
+    assert!(t.charging_time > 0.0, "the pistol charges: {t:?}");
     assert_eq!(h2_float(&triggers[charge], "charging_time"), t.charging_time);
     assert_eq!(h2_float(&triggers[charge], "charged_time"), t.charged_time);
     assert_eq!(h2_float(&sidecar[charge], "charged_drain_rate"), t.charged_drain_rate);
@@ -775,26 +782,27 @@ fn disc_the_missile_pod_carries_its_lock_on_times() {
         assert_eq!(h2_float(&sidecar[i], "lock_on_hold_time"), t.lock_on_hold_time, "trigger {i}");
         assert_eq!(h2_float(&sidecar[i], "lock_on_acquire_time"), t.lock_on_acquire_time, "trigger {i}");
         assert_eq!(h2_float(&sidecar[i], "lock_on_grace_time"), t.lock_on_grace_time, "trigger {i}");
-        if t.lock_on_acquire_time > 0.0 {
+        // Retail: hold 3 s, acquire 0 (at once), grace 1 s.
+        if t.lock_on_hold_time > 0.0 {
             locks += 1;
         }
     }
     assert!(locks > 0, "a trigger of the missile pod locks on: {:?}", src.triggers);
 }
 
-/// The grenade table on Guardian and Valhalla: four slots in the `matg`
+/// The grenade table on Guardian and Valhalla (riverworld): four slots in the `matg`
 /// extension, the first two also in Halo 2's block, the pickups converted
 /// as grenades of their slot's type and the spike and firebomb projectiles
 /// carrying their blocks; counts as the Halo 3 `matg` has them.
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
-fn disc_the_grenade_table_converts_on_guardian_and_valhalla() {
+fn disc_the_grenade_table_converts_on_guardian_and_riverworld() {
     let Some(path) = crate::tests::iso_path() else {
         eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
         return;
     };
     let halo2 = crate::tests::disc_halo2_globals();
-    for map in ["guardian", "valhalla"] {
+    for map in ["guardian", "riverworld"] {
         let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap();
         let src = h3map::weapon::read_grenades(&mut set.main).unwrap();
         assert_eq!(src.slots.len(), 4, "{map}");
@@ -835,9 +843,12 @@ fn disc_the_grenade_table_converts_on_guardian_and_valhalla() {
                 assert_eq!(key_of(retail[k].at("equipment")), Some(eq), "{map} slot {k}: Halo 2's pickup");
             }
         }
+        // A throwing effect that only plays a sound is written once the
+        // import gives a sound store; without one its slot stays empty, named.
         assert!(
-            table.iter().any(|s| key_of(s.at("throwing_effect")).is_some()),
-            "{map}: a throwing effect converted: {:?}",
+            table.iter().any(|s| key_of(s.at("throwing_effect")).is_some())
+                || sheet.losses.iter().any(|(k, l)| &k.group.0 == b"effe" && l.contains("no part Halo 2 plays")),
+            "{map}: a throwing effect converted or named: {:?}",
             sheet.losses
         );
         eprintln!("{map}: {} tags, {} losses", sheet.tags.len(), sheet.losses.len());
