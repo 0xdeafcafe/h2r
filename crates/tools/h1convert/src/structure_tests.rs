@@ -1031,6 +1031,19 @@ fn each_cluster_gets_one_lightmap_page_sampling_what_its_meshes_did() {
     // Cluster 0's page: a piece of page 0, one of page 1, one of white.
     let kinds: Vec<Option<u16>> = pages[0].pieces.iter().map(|p| p.page).collect();
     assert_eq!(kinds, [Some(0), Some(1), None]);
+    // Each page keeps its lit triangles' moved coordinates (what the fill
+    // keeps), the unlit mesh's none.
+    let lit = |c: u16| -> usize {
+        before
+            .iter()
+            .filter(|m| m.cluster == c && m.page.is_some())
+            .map(|m| m.triangles.len())
+            .sum()
+    };
+    assert_eq!(pages[0].triangles.len(), lit(0));
+    assert_eq!(pages[1].triangles.len(), lit(2));
+    let t = ms[0].triangles[0];
+    assert_eq!(pages[0].triangles[0], t.map(|v| ms[0].vertices[v as usize].lightmap));
     // Every lit vertex lands on the same texel of its source, moved.
     for (b, a) in before.iter().zip(&ms) {
         let (Some(src), Some(dst)) = (b.page, a.page) else {

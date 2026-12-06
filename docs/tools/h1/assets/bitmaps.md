@@ -234,8 +234,9 @@ it samples, `None` for `-1`. The editor's Halo 1 view reads pages this way
 
 The structure writer does not copy those pages. A Halo 2 cluster samples one page
 and a Halo 1 cluster's surfaces sample several, so `h1convert::clusters` builds a
-page per lit cluster from pieces of the Halo 1 pages (`bitmaps::atlas`) and writes
-render info `{page, -1}`; unlit clusters keep `{-1, -1}`
+page per lit cluster from pieces of the Halo 1 pages (`bitmaps::atlas`), fills
+every texel its lit triangles don't cover from the nearest covered one
+(`atlas::covered`, `atlas::fill_uncovered`), and writes render info `{page, -1}`; unlit clusters keep `{-1, -1}`
 ([multiplayer.md](../multiplayer/multiplayer.md), "Lightmap";
 [lighting.md](../../../formats/tags/lighting.md);
 [structure-bsp.md](../../../formats/tags/structure-bsp.md)). Pages are R5G6B5, never

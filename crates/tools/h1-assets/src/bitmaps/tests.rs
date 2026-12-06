@@ -538,6 +538,7 @@ fn a_halo_pc_lightmap_page_composes_to_a_swizzled_halo_2_page() {
     let pages = [ClusterPage {
         size: [16, 8],
         pieces: vec![Piece { page: Some(0), page_size: [8, 4], from: [0, 0, 8, 4], at: [0, 0] }],
+        triangles: Vec::new(),
     }];
     let (_, out) = compose_with(bm, |_| Ok(px.clone()), &pages).unwrap();
     let mut set = TagSet::new(CacheType::Multiplayer, "h1lightmap", "invented\\h1lightmap");
@@ -570,6 +571,107 @@ fn a_halo_pc_lightmap_page_composes_to_a_swizzled_halo_2_page() {
                 texel(&want[0].rgba, 8, x, y),
                 "texel {x},{y}"
             );
+        }
+    }
+}
+
+/// A Halo 1 page (R5G6B5, swizzled) with two charts and Halo 1's padding
+/// checker (`0xffe0`, `0xf800`) around them, composed into a cluster page:
+/// every texel the charts' triangles cover comes out as Halo 1's at half
+/// light, a padding-yellow texel inside a chart included (padding colours
+/// can be real light); every other texel, the piece's border and the black
+/// around it too, takes its nearest covered texel's light, so no halved
+/// padding (`0x8400`, `0x8000`) is left outside the charts.
+#[test]
+fn texels_no_chart_covers_take_their_nearest_chart_texel() {
+    use crate::bitmaps::atlas::{ClusterPage, Piece, compose_with, covered, to_halo2_light};
+    use h1map::bitmap::PixelFormat;
+    let (w, h) = (16u32, 8u32);
+    // Chart A: a quad over texels x 1..=4, y 1..=3. Chart B: a triangle
+    // (9, 2), (13, 2), (9, 6), covering texels x >= 9, y >= 2, x + y <= 14.
+    let in_a = |x: u32, y: u32| (1..=4).contains(&x) && (1..=3).contains(&y);
+    let in_b = |x: u32, y: u32| x >= 9 && y >= 2 && x + y <= 14;
+    let mut linear = vec![0u16; (w * h) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            linear[(y * w + x) as usize] = if in_a(x, y) {
+                0x2000 | (x << 6 | y) as u16
+            } else if in_b(x, y) {
+                0x0800 | (x << 6 | y) as u16
+            } else if (x + y) % 2 == 0 {
+                0xffe0
+            } else {
+                0xf800
+            };
+        }
+    }
+    linear[(2 * w + 2) as usize] = 0xffe0;
+    let bytes: Vec<u8> = linear.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let src = image(6, 0, [w as u16, h as u16, 1], 0, 0x9);
+    let px = gfx::swizzle::swizzle(&bytes, w, h, 1, 2).unwrap();
+    let bm = Bitmap {
+        kind: 3,
+        encoding: 0,
+        usage: 0,
+        flags: 0,
+        detail_fade: 0.0,
+        sharpen: 0.0,
+        bump_height: 0.0,
+        sprite_budget: [0; 2],
+        color_plate: [0; 2],
+        blur: 0.0,
+        alpha_bias: 0.0,
+        mipmap_count: 0,
+        sprite_usage: 0,
+        sprite_spacing: 0,
+        sequences: vec![],
+        images: vec![src],
+    };
+    let piece = Piece { page: Some(0), page_size: [w, h], from: [0, 0, w, h], at: [0, 0] };
+    let size = [32u32, 16];
+    let uv = |x: f32, y: f32| piece.map([x / w as f32, y / h as f32], size);
+    let triangles = vec![
+        [uv(1.0, 1.0), uv(5.0, 1.0), uv(5.0, 4.0)],
+        [uv(1.0, 1.0), uv(5.0, 4.0), uv(1.0, 4.0)],
+        [uv(9.0, 2.0), uv(13.0, 2.0), uv(9.0, 6.0)],
+    ];
+    let pages = [ClusterPage { size, pieces: vec![piece], triangles }];
+    let (_, out) = compose_with(bm, |_| Ok(px.clone()), &pages).unwrap();
+    let n = (size[0] * size[1]) as usize;
+    let got = gfx::swizzle::unswizzle(&out.raw[0].0[..2 * n], size[0], size[1], 1, 2).unwrap();
+    let got: Vec<u16> = got.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect();
+    let mut half = bytes.clone();
+    to_halo2_light(&mut half, PixelFormat::R5G6B5).unwrap();
+    let half: Vec<u16> = half.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect();
+    // The coverage is the charts' texels, one texel in (the border).
+    let cover = covered(size, &pages[0].triangles, &pages[0].pieces);
+    let mut kept = Vec::new();
+    for y in 0..size[1] {
+        for x in 0..size[0] {
+            let i = (y * size[0] + x) as usize;
+            let chart = x >= 1 && y >= 1 && x <= w && y <= h && (in_a(x - 1, y - 1) || in_b(x - 1, y - 1));
+            assert_eq!(cover[i], chart, "coverage of {x},{y}");
+            if chart {
+                assert_eq!(got[i], half[((y - 1) * w + x - 1) as usize], "chart texel {x},{y}");
+                kept.push((x, y, got[i]));
+            }
+        }
+    }
+    assert_eq!(got[(3 * size[0] + 3) as usize], 0x8400, "real yellow light kept");
+    for y in 0..size[1] {
+        for x in 0..size[0] {
+            let i = (y * size[0] + x) as usize;
+            if cover[i] {
+                continue;
+            }
+            let d = |&(cx, cy, _): &(u32, u32, u16)| (cx as i64 - x as i64).pow(2) + (cy as i64 - y as i64).pow(2);
+            let best = kept.iter().map(d).min().unwrap();
+            assert!(
+                kept.iter().any(|k| d(k) == best && k.2 == got[i]),
+                "{x},{y} took {:#06x}, not a nearest chart texel's",
+                got[i]
+            );
+            assert!(got[i] != 0x8400 && got[i] != 0x8000, "padding left at {x},{y}");
         }
     }
 }
