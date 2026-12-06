@@ -294,8 +294,8 @@ impl Scene {
     }
 
     /// Runs `entry` to its return, the collision and cluster routines
-    /// answered from the plane.
-    fn run(&mut self, entry: u32, args: &[u32], regs: &[(usize, u32)]) -> Result<(), String> {
+    /// answered from the plane; `eax` on return.
+    pub fn call(&mut self, entry: u32, args: &[u32], regs: &[(usize, u32)]) -> Result<u32, String> {
         let plane = self.plane;
         let mut radius = self.radius;
         let mut calls = std::mem::take(&mut self.calls);
@@ -382,7 +382,11 @@ impl Scene {
         });
         self.radius = radius;
         self.calls = calls;
-        res.map(|_| ())
+        res
+    }
+
+    fn run(&mut self, entry: u32, args: &[u32], regs: &[(usize, u32)]) -> Result<(), String> {
+        self.call(entry, args, regs).map(|_| ())
     }
 
     /// One tick: the physics entry, then the object and its mass points.

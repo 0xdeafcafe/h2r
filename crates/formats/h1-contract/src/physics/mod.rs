@@ -27,6 +27,7 @@ use std::fmt;
 
 pub mod biped;
 pub mod entry;
+pub mod h2_materials;
 pub mod materials;
 pub mod nodes;
 pub mod phys;
