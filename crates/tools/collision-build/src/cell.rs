@@ -1,7 +1,7 @@
 //! The cells and cuts a merged copy of a solid is built from, shared by the
 //! two merges of a solid into a level's collision BSP:
 //! [`crate::merge`] (Studio's append, indices kept) and
-//! `h1convert::scenery_collision` (the converter's, runs shared).
+//! `h1_convert::scenery_collision` (the converter's, runs shared).
 //!
 //! - [`Cell`]: a clipped convex polyhedron in `f64`, the region of space a
 //!   level leaf or a piece of a copy stands for.
@@ -12,7 +12,7 @@
 //!   matched reference reaches once per leaf that holds it and keeps no
 //!   record of those it has tested, and caps at 128 planes, so a copy leaf
 //!   that carried its level leaf's whole floor tree made one search test one
-//!   floor surface 143 times (docs/tools/h1/notes/multiplayer.md,
+//!   floor surface 143 times (docs/games/h1/notes/multiplayer.md,
 //!   "2026-12-06").
 //! - [`pocket_planes`]: the six planes of the open cube a copy keeps at a
 //!   placed object's bounding centre. The engine finds an object's location
@@ -375,7 +375,7 @@ pub fn polygon(bsp: &Bsp, s: u16) -> Vec<V> {
 /// keeps no record of the surfaces it has tested. A reference whose 2D
 /// tree spans a level leaf's whole floor, carried into every leaf of every
 /// piece standing on that floor, had one radius-7.7 sphere on Timberland
-/// test one floor surface 143 times (docs/tools/h1/notes/multiplayer.md,
+/// test one floor surface 143 times (docs/games/h1/notes/multiplayer.md,
 /// "2026-12-06"). The ray matcher (`0x001dea00`) keeps a surface only when
 /// the crossing point is on its polygon, and a crossing out of the cell is
 /// on the cell, so the surfaces left out are ones it never keeps there.

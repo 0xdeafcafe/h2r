@@ -105,7 +105,7 @@ pub fn fixture(pad: usize) -> Vec<u8> {
         let mut r = defs::default_record(weap);
         r.set(
             "item.obje.object_type",
-            Val::Enum(h1objects::arsenal::WEAPON_TYPE),
+            Val::Enum(h1_objects::arsenal::WEAPON_TYPE),
         )
         .unwrap();
         r.set("weapon_class", Val::text(class.0)).unwrap();

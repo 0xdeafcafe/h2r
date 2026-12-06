@@ -1,6 +1,6 @@
 //! Draws the Halo 1 cinematic screen pass (`h1_cinematics`) with
 //! `native_render::cinematic_gpu` over the frame's colour target
-//! (docs/rewrites/native-render/post/native-post-hud.md). The feature and the stage know
+//! (docs/engine/native-render/post/native-post-hud.md). The feature and the stage know
 //! nothing of the frame graph; this glue pushes the stage.
 use crate::h1_cinematics::{Request, install_draw, video_images};
 use frame_types::Slot;

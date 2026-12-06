@@ -1,0 +1,37 @@
+[package]
+name = "sim-objects"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "The object update in Rust: typed views over the object pool, the definition table and the object kernels (docs/engine/sim-objects/sim-rewrite-objects.md)"
+
+[dependencies]
+# The object, header and unit layouts and the `Mem` trait views read
+# through: offsets live there, once (docs/hooking/guest-layout/guest-layout.md).
+guest-layout = { path = "../../hooking/guest-layout" }
+# Float rules, lanes and the epoch derived state is keyed by.
+sim-core.workspace = true
+# Named gaps (`logging::gap!`): an unported case logs once and carries on.
+logging.workspace = true
+# The typed tag store `DefTable` reads definitions through
+# (docs/engine/sim-tags/tag-store.md).
+sim-tags.workspace = true
+# The slot pool, section kinds and save format the object table is held in.
+sim-world.workspace = true
+# The pill and the hulls a registered step's biped is moved through
+# (`biped::step_host`).
+sim-collision.workspace = true
+# The Halo 1 movement step the vehicle and biped updates branch to
+# (docs/games/h1/physics.md).
+h1-sim = { path = "../../games/h1-sim" }
+# The x87 model: the movement's trig and double-rounded sums and the
+# projectile step's `fsin` and `fcos`.
+x87.workspace = true
+
+[features]
+# `synth`: synthetic object pools and definition tags in guest form, for
+# the tests here and in the readers built on this crate. No game data.
+synth = []
+
+[lints]
+workspace = true

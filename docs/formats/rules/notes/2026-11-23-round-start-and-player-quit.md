@@ -3,7 +3,7 @@
 Evidence for [rules-engine.md](../rules-engine.md) ("The host
 runtime", "One scorer") and the points `ENGINE_ROUND_RESET` and
 `ENGINE_PLAYER_LEFT`. It follows
-[2026-11-21-engine-vtables.md](../../../rewrites/notes/2026-11-21-engine-vtables.md) and
+[2026-11-21-engine-vtables.md](../../../engine/notes/2026-11-21-engine-vtables.md) and
 [2026-11-22-script-scoring-and-roles.md](2026-11-22-script-scoring-and-roles.md).
 Nothing here states what the code does today; the design page does.
 

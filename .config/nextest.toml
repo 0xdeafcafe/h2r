@@ -24,7 +24,7 @@ disc = { max-threads = 4 }
 timing = { max-threads = 1 }
 
 [[profile.default.overrides]]
-filter = 'package(h1objects) | package(h1convert) | package(h1campaign) | package(h3convert) | package(h3map) | package(h3-assets) | binary(disc) | test(/_disc(::|$)/) | test(/(^|::)disc_/)'
+filter = 'package(h1-objects) | package(h1-convert) | package(h1-campaign) | package(h3-convert) | package(h3-map) | package(h3-assets) | binary(disc) | test(/_disc(::|$)/) | test(/(^|::)disc_/)'
 test-group = 'disc'
 
 [[profile.default.overrides]]
@@ -46,7 +46,7 @@ store-success-output = false
 store-failure-output = true
 
 [[profile.xtask.overrides]]
-filter = 'package(h1objects) | package(h1convert) | package(h1campaign) | package(h3convert) | package(h3map) | package(h3-assets) | binary(disc) | test(/_disc(::|$)/) | test(/(^|::)disc_/)'
+filter = 'package(h1-objects) | package(h1-convert) | package(h1-campaign) | package(h3-convert) | package(h3-map) | package(h3-assets) | binary(disc) | test(/_disc(::|$)/) | test(/(^|::)disc_/)'
 test-group = 'disc'
 slow-timeout = { period = "300s", terminate-after = 6 }
 

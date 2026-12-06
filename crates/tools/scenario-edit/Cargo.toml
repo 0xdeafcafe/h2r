@@ -27,12 +27,12 @@ wgpu = "30"
 bytemuck = { version = "1", features = ["derive"] }
 xiso.workspace = true
 # The Studio viewport uses the native renderer for the level and models.
-native-render = { path = "../../rewrites/native-render", optional = true }
+native-render = { path = "../../engine/native-render", optional = true }
 # The native world's upload ring (native_view.rs) and the tests' wgpu
 # instance, with the backends per host (gfx::GpuHost).
 gfx = { path = "../../platform/gfx", default-features = false, features = ["gpu"] }
 # The Halo 2 `sky ` reader: the sky's lights and fog for the viewport.
-h1-assets = { path = "../h1-assets" }
+h1-assets = { path = "../../games/h1-assets" }
 # The layered test map's invented pixel and vertex shaders (fixture.rs).
 shaders = { path = "../../formats/shaders", optional = true }
 # The textured level fixture's compiled room and its MOPP (fixture.rs).

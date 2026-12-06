@@ -1,6 +1,6 @@
 //! Interior sites the Live lobby features hook: the Quick Options
 //! formatter's page selector ([`super::MATCH_QUICK_OPTIONS_ENGINE`],
-//! docs/rewrites/native-render/ui/native-menus-overlay.md) and the Friends row's player
+//! docs/engine/native-render/ui/native-menus-overlay.md) and the Friends row's player
 //! cell bind ([`FRIEND_CELL_BIND`], docs/live/live-server/api/live-api-social.md). Each
 //! must be an entry of the generated image, as the render sites are
 //! ([`super::scene_effects`]), so both image tiers expose them.

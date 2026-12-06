@@ -8,7 +8,7 @@ Switch: `H2_SIM`, `sim.render_every` and the `impl.sim.*` switches, listed in
 
 Code: `crates/live/sim-bench` (the match, batch and tuning files, pacing, the
 tally and report, the comparison, the spatial trace), `crates/live/bots/src/tuning.rs`,
-`crates/rewrites/sim-bridge/src/sim_frame.rs`, `crates/extensions/game-core/src/sim_glue.rs` and its
+`crates/engine/sim-bridge/src/sim_frame.rs`, `crates/extensions/game-core/src/sim_glue.rs` and its
 System Link lobby, `crates/extensions/game-core/src/sim_census.rs`, `crates/apps/cli/src/sim_cmd.rs`, and the examples in
 [sim-examples/](../../runtime/sim-examples/).
 
@@ -97,7 +97,7 @@ quarters of that is rendering.
 
 The pipelined-render census measured exactly which guest memory the render
 front-end writes and the simulation then reads
-([pipelined-render-census.md](../../rewrites/render-bridge/notes/pipelined-render-census.md), "Every dependency
+([pipelined-render-census.md](../../engine/render-bridge/notes/pipelined-render-census.md), "Every dependency
 line" and "The new dependency sites"). Skipping the render is the extreme
 case of running it on another thread: it never runs. Each dependency line,
 and what sim mode does with it:
@@ -109,10 +109,10 @@ and what sim mode does with it:
 | **Render-frame counter** `0x004ba034`, added to per `render_views`; the particle update reads it | (b), cosmetic | **Made in Rust**: +1 per skipped frame |
 | One-shot byte `0x004e6098` the render clears per view, the sim sets | (c) | **Made in Rust**: cleared per skipped frame |
 | Object visit marks (counters `0x004de2fc`, `0x004e0308`, `0x004e7414`, `0x004e7c1c` and their stamps) | (a) | Nothing to do: the stamps only need to differ from the counter, and with no render only the tick advances them |
-| Object `+0xcc` render-state handle, light render fields, the render-state cache | (a), false sharing; the tick's effect update calls `0x0003ddd0` too | Nothing to do: a frame writes the render's own copy and puts the tick's bytes back (`game::render_scratch`, [sim-render-split.md](../../rewrites/sim-bridge/sim-render-split.md), "6. Render scratch and stamps") |
-| Object node matrices: the setup's pose request evaluates a dirty pose (`0x000bd7b2`); marker lookup reads the matrices | (c) | **Made in the tick**: the tick builds every dirty pose at its end (`engine::tick_poses`), so a skipped and a rendered run hold the same matrices ([sim-render-split.md](../../rewrites/sim-bridge/sim-render-split.md), "2. Node matrices") |
+| Object `+0xcc` render-state handle, light render fields, the render-state cache | (a), false sharing; the tick's effect update calls `0x0003ddd0` too | Nothing to do: a frame writes the render's own copy and puts the tick's bytes back (`game::render_scratch`, [sim-render-split.md](../../engine/sim-bridge/sim-render-split.md), "6. Render scratch and stamps") |
+| Object node matrices: the setup's pose request evaluates a dirty pose (`0x000bd7b2`); marker lookup reads the matrices | (c) | **Made in the tick**: the tick builds every dirty pose at its end (`engine::tick_poses`), so a skipped and a rendered run hold the same matrices ([sim-render-split.md](../../engine/sim-bridge/sim-render-split.md), "2. Node matrices") |
 | Texture, geometry and animation caches, and the async I/O pool behind them | (c), structural | **The open risk.** The render drives texture and geometry streaming, which the sim does not use (collision is in the tags). The animation cache is used by both: the tick *requests* (`0x001236f0`), the render *gets* and loads (`0x001237e0`). Whether a sim that never gets still has every animation resident is **Run**. The fallback is `render_every` (below). |
-| Particle systems (`0x00174420` updates them while drawing) | (c), cosmetic | Particles do not feed gameplay. They age only through the sim's own updates: the view stamps stay in a render-private table and the location move reads every location as seen ([sim-render-split.md](../../rewrites/sim-bridge/sim-render-split.md#6-render-scratch-and-stamps)). |
+| Particle systems (`0x00174420` updates them while drawing) | (c), cosmetic | Particles do not feed gameplay. They age only through the sim's own updates: the view stamps stay in a render-private table and the location move reads every location as seen ([sim-render-split.md](../../engine/sim-bridge/sim-render-split.md#6-render-scratch-and-stamps)). |
 | **The shared random seed** `[0x004e7408]+0`: the render steps it (object code `0x001032a0` that the render reaches) | (c) | **Changes the random stream.** A sim run is reproducible against another sim run, never against a rendered run: the render's draws are no longer in the sequence. See [Determinism](#8-determinism). |
 | Game-time bracket (`0x00146de0` on entry to `render_views`, `0x00146b80` on exit) | (d), not identified | **Not verified**: the one census item that could be real sim state. A tick-hash comparison between a skipped and a rendered run answers it ([Not verified](#not-verified)). |
 
@@ -187,7 +187,7 @@ process (boot and load included).
 
 `H2_SIM=<match file>` on the boot path, or `h2 sim run <match file>`.
 What it changes (**Code**, `crates/extensions/game-core/src/sim_glue.rs`,
-`crates/rewrites/sim-bridge/src/sim_frame.rs`):
+`crates/engine/sim-bridge/src/sim_frame.rs`):
 
 1. **The light host can skip the render front-end** in world frames. The `sim-frame`
    feature implements `RENDER_FRAME` (`0x00223240`). At each entry it
@@ -355,7 +355,7 @@ Each new sim report records `state_hashes_v1` in guest tick order. Detail: [Sim 
 
 `h2 sim diff <a.json> <b.json>` says which state differs first, not only that a digest does. Detail: [Sim mode: state hashes and bot navigation cost](sim-determinism.md).
 
-`h2 sim blind [--ticks N] [--no-arena] <arm=file>...` holds every arm's hash series (a report, or a `sim.hashes` reply) against the first and names the first differing tick and arm: the comparison of the render-blind gate ([sim-render-split.md](../../rewrites/sim-bridge/sim-render-split.md), "Running the gate").
+`h2 sim blind [--ticks N] [--no-arena] <arm=file>...` holds every arm's hash series (a report, or a `sim.hashes` reply) against the first and names the first differing tick and arm: the comparison of the render-blind gate ([sim-render-split.md](../../engine/sim-bridge/sim-render-split.md), "Running the gate").
 
 #### Bot thinking across cores
 

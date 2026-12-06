@@ -48,7 +48,7 @@ pub const STEP_LIMIT: usize = 1 << 20;
 
 /// What bounds a script run: retail's numbers are [`Self::RETAIL`], and a
 /// larger value is a parameter of the VM ([`Vm::with_limits`]), not new
-/// code (docs/rewrites/sim-rewrite.md, "Headroom").
+/// code (docs/engine/sim-rewrite.md, "Headroom").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VmLimits {
     /// Thread pool slots (retail `0x140`).

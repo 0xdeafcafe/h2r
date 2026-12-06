@@ -1,5 +1,5 @@
 //! Halo 1's nine shader groups in the agent API
-//! (docs/rewrites/native-render/h1-shaders.md, "Checks"): the answer
+//! (docs/engine/native-render/h1-shaders.md, "Checks"): the answer
 //! `shader.preview` gives for a tag of one of them, `view.stats`' `halo1`
 //! section and the `shaders` area of `check.run`. A group's look is the
 //! family's ([`scenario_edit::native_view::h1_look`]); until its family

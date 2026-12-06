@@ -1,7 +1,7 @@
 # Halo 3's sandbox rows: each Halo 3 weapon and equipment tag by its full
 # path under halo3\ (the path Halo 3's own map gives it), with the role it
 # fills. Every path is a palette entry of retail Guardian
-# (`scnr.weapon_palette`, `scnr.equipment_palette`; docs/tools/h3/scenario.md).
+# (`scnr.weapon_palette`, `scnr.equipment_palette`; docs/games/h3/scenario.md).
 #
 # `h2 import halo3` reads this file twice. To place a Halo 3 level's items:
 # a palette entry's role is looked up here, then the level's native sandbox
@@ -10,7 +10,7 @@
 # Halo 2 file has no row, alias or `none` for, is a named error of the
 # level's import. And to convert the items: each weapon, equipment and
 # vehicle row whose tag the map holds is converted into the store at its
-# row's path (docs/tools/h3/weapons.md, docs/tools/h3/vehicles.md).
+# row's path (docs/games/h3/weapons.md, docs/games/h3/vehicles.md).
 #
 # The halo3 package offers this sandbox. A build for it swaps each placed
 # item by role to the tag here; the aliases and `none` rows below cover
@@ -22,11 +22,11 @@ sandbox: halo3
 name: Halo 3
 prefix: 'halo3\'
 health: halo2                 # Halo 3's own health model: not yet
-movement: halo3               # Halo 3 bipeds move by Halo 3's step (docs/rewrites/h3-bipeds.md, "Which objects"); one without its data logs a gap and runs Halo 2's update
-hud: halo3                    # Halo 3's own HUD (docs/tools/h3/hud.md): its biped and weapons name it; the style moves the motion sensor
+movement: halo3               # Halo 3 bipeds move by Halo 3's step (docs/games/h3/bipeds.md, "Which objects"); one without its data logs a gap and runs Halo 2's update
+hud: halo3                    # Halo 3's own HUD (docs/games/h3/hud.md): its biped and weapons name it; the style moves the motion sensor
 player:
   # The Spartan, put by `h2 import halo3` with Guardian
-  # (`h3convert::characters`, docs/tools/h3/animation.md "The Spartan").
+  # (`h3_convert::characters`, docs/games/h3/animation.md "The Spartan").
   multiplayer: { group: bipd, path: 'halo3\objects\characters\masterchief\mp_masterchief\mp_masterchief' }
   campaign:    { group: bipd, path: 'halo3\objects\characters\masterchief\mp_masterchief\mp_masterchief' }
   # Halo 3's first-person hands (`characters::first_person_hands`): Halo 3's
@@ -39,11 +39,11 @@ player:
     arms:      { group: mode, path: 'halo3\objects\characters\elite\mp_elite\fp\fp' }
 
 # Halo 3's scoreboard (`ui\chud\scoreboard`, the HUD step of `h2 import
-# halo3`; docs/tools/h3/hud.md "The scoreboard"): the multiplayer globals
+# halo3`; docs/games/h3/hud.md "The scoreboard"): the multiplayer globals
 # name it in place of Halo 2's.
 scoreboard: { group: nhdt, path: 'halo3\ui\chud\scoreboard_h3_hud' }
 # Halo 3's global materials, ported (the level step of `h2 import halo3`;
-# docs/tools/h3/geometry.md "Global materials"): a build appends them to the
+# docs/games/h3/geometry.md "Global materials"): a build appends them to the
 # globals' materials with Halo 3's own friction, restitution, density and
 # sweeteners. Without it a build appends each one's Halo 2 alias.
 materials: { group: matg, path: 'halo3\globals\materials' }
@@ -102,7 +102,7 @@ roles:
   equipment.vision:          none
   # Vehicles, each converted over Halo 2's of its kind from the first
   # imported map that holds it (Riverworld; the Shade from Guardian;
-  # `h3convert::vehicles`, docs/tools/h3/vehicles.md). A warthog's turret
+  # `h3_convert::vehicles`, docs/games/h3/vehicles.md). A warthog's turret
   # is its model variant: Halo 2's rocket warthog role takes the gauss.
   # Halo 2 and Halo 1 send the Mongoose to the Ghost, the troop warthog to
   # the warthog and the machine-gun turret to the Shade.
@@ -130,7 +130,7 @@ roles:
   vehicle.turret.defender:   { group: vehi, path: 'halo3\objects\levels\multi\snowbound\cov_defender\cov_defender' }
   # The Chopper over the warthog (Halo 2's jeep) and the Hornet over the
   # Pelican (the dropship type), each with the vehi engine extension for
-  # what Halo 2's type has no field for (docs/tools/h3/vehicles.md).
+  # what Halo 2's type has no field for (docs/games/h3/vehicles.md).
   # Halo 2 and Halo 1 send the Chopper to the Ghost and the Hornet to the
   # Banshee.
   vehicle.chopper:           { group: vehi, path: 'halo3\objects\vehicles\brute_chopper\brute_chopper' }

@@ -1,5 +1,5 @@
 //! The airborne mode, jump, landing and dead counters against hand-worked
-//! values of the formulas in docs/rewrites/notes/2026-12-06-h3-bipeds-air-and-dead.md.
+//! values of the formulas in docs/games/h3/notes/2026-12-06-h3-bipeds-air-and-dead.md.
 //! Synthetic numbers; no tag or map is read.
 
 use sim_objects::steps::Motion;

@@ -543,7 +543,7 @@ pub struct SnapRecord {
 }
 
 /// `render.stats`' `ui`: the layout the menus and the HUD are drawn with
-/// (docs/rewrites/native-render/post/high-resolution.md, "The game's 640x480 assumptions"),
+/// (docs/engine/native-render/post/high-resolution.md, "The game's 640x480 assumptions"),
 /// as the game's UI scopes last set it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct UiStats {
@@ -577,7 +577,7 @@ pub struct RenderStats {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub private_frame: Option<crate::frame_graph::FrameGraphStats>,
     /// The frame owner's display-rate loop: display frames between sealed
-    /// scenes (docs/rewrites/frame-scene/frame-scene.md, section 7). Absent without a
+    /// scenes (docs/engine/frame-scene/frame-scene.md, section 7). Absent without a
     /// paced frame owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_rate: Option<DisplayRateStats>,
@@ -587,7 +587,7 @@ pub struct RenderStats {
     pub ui: Option<UiStats>,
     /// Effects, particle systems and lens flares since the game started:
     /// what was updated, drawn and refused, by reason
-    /// (docs/rewrites/native-render/objects/native-particles.md). Absent
+    /// (docs/engine/native-render/objects/native-particles.md). Absent
     /// without the native renderer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effects: Option<EffectStats>,
@@ -613,7 +613,7 @@ pub struct RenderStats {
     pub targets: Option<BTreeMap<String, TargetKindStats>>,
     /// The live reflections: each game view's environment probe as the
     /// last display frame planned it, and the marked draws by what they
-    /// read (docs/rewrites/native-render/h1-live-reflections.md, "Checks").
+    /// read (docs/engine/native-render/h1-live-reflections.md, "Checks").
     /// Absent without the native renderer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reflections: Option<ReflectionStats>,
@@ -625,7 +625,7 @@ pub struct RenderStats {
 pub struct ReflectionStats {
     /// The probes the last display frame planned, one per game view that
     /// has one; empty where it planned none (Retail, and the levels and
-    /// rows docs/rewrites/native-render/h1-live-reflections.md, "The frame",
+    /// rows docs/engine/native-render/h1-live-reflections.md, "The frame",
     /// plans none on).
     pub probes: Vec<ReflectionProbeStats>,
     /// Draws of marked programs since the start, by what their rows
@@ -737,7 +737,7 @@ pub struct UploadStats {
     pub bytes: u64,
 }
 
-/// `render.stats`' `water` (docs/rewrites/native-render/world/native-water-fog.md,
+/// `render.stats`' `water` (docs/engine/native-render/world/native-water-fog.md,
 /// "Water counts"), each table by name.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WaterStats {
@@ -868,7 +868,7 @@ pub struct DisplayRateStats {
 }
 
 /// `render.compare`: two PNG files compared pixel by pixel
-/// (docs/rewrites/frame-scene/frame-scene.md, section 9.2).
+/// (docs/engine/frame-scene/frame-scene.md, section 9.2).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CompareParams {
@@ -930,7 +930,7 @@ pub enum CaptureLighting {
     RelightOff,
 }
 
-/// The Graphics rows (docs/rewrites/native-render/post/graphics-options.md) by name: what a
+/// The Graphics rows (docs/engine/native-render/post/graphics-options.md) by name: what a
 /// private capture draws with, or what a frame was drawn with. A row left
 /// out is the setting's value, so default options are the same as none.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1704,7 +1704,7 @@ pub struct SceneParams {
 }
 
 /// `render.scene`'s answer: the last sealed `FrameScene`
-/// (docs/rewrites/frame-scene/frame-scene.md, section 4).
+/// (docs/engine/frame-scene/frame-scene.md, section 4).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SceneReply {
     /// Counters from an actual native graph presented to the display.
@@ -1954,7 +1954,7 @@ pub struct SceneViewRecord {
     pub visibility_objects: Option<u32>,
     /// Who computed the view's visible clusters and objects: `rust`, or
     /// `guest` when the Rust visibility declined for the view
-    /// (docs/rewrites/native-render/world/native-visibility.md).
+    /// (docs/engine/native-render/world/native-visibility.md).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visibility_source: Option<String>,
     pub instances: u32,
@@ -1997,7 +1997,7 @@ pub struct SceneViewRecord {
     pub camera_use: BTreeMap<String, u32>,
     /// Model decorator draws (one per placement) of the view's layer 3,
     /// their instances, and the draws the guest still draws (refused by
-    /// extraction; docs/rewrites/native-render/objects/native-decorators.md).
+    /// extraction; docs/engine/native-render/objects/native-decorators.md).
     #[serde(default)]
     pub decorators: u32,
     #[serde(default)]

@@ -144,7 +144,7 @@ pub const BODY_DEPLETED: u16 = 1 << 2;
 /// the surface is whole: filled with ones at map reset (`0x183ec0`) and by
 /// `breakable_surfaces_reset`, a bit cleared when its surface breaks. The
 /// collision query passes `[0x4ed280] + 32 * bsp + 1` as the structure's
-/// mask (docs/rewrites/sim-collision/sim-rewrite-collision.md, 5.4; docs/formats/tags/collision.md,
+/// mask (docs/engine/sim-collision/sim-rewrite-collision.md, 5.4; docs/formats/tags/collision.md,
 /// "Breakable mask").
 pub const BREAKABLE_STATE: u32 = 0x004e_d280;
 /// One BSP's mask, bytes.

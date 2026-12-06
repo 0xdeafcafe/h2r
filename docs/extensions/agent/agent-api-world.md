@@ -245,7 +245,7 @@ crouch leaves behind ([superbounce.md](../../live/superbounce/superbounce.md)).
 (`raw.rs::handle`).
 `world.raw {id, parts?, len?}` returns `id`, `datum` and `parts`, each
 `{part, base, hex}` or `{part, missing}` (why: an unset pointer, a fault).
-Each part is found through the one before it ([havok-runtime.md](../../rewrites/sim-havok/havok-runtime.md)):
+Each part is found through the one before it ([havok-runtime.md](../../engine/sim-havok/havok-runtime.md)):
 
 | Part | Where | Bytes |
 |---|---|---|
@@ -292,15 +292,15 @@ h2 agent poke <id> <part> <offset> <hex>    # takes a claim for its connection; 
 ## `havok`: the physics world
 
 Game methods (`agent::havok::install`), read only, answered at a tick
-boundary. Layout and evidence: [havok-runtime.md](../../rewrites/sim-havok/havok-runtime.md).
+boundary. Layout and evidence: [havok-runtime.md](../../engine/sim-havok/havok-runtime.md).
 
 | Method | Params | Result |
 |---|---|---|
 | `havok.bodies` | `{near?, radius?, limit?}` | rigid bodies: `entity` (address, the key contacts use), `state` (`active`, `inactive`, `fixed`), `object` and `datum`, `pos`, `velocity`, `angular_velocity`, `inv_mass`, `mass`, `friction`, `restitution`, and `shape` where it reads: `addr`, `vtable`, `kind` (`capsule`: `a`, `b`, `radius`, `height`; `sphere`: `radius`; `transform`: `translation`, `child`; else `other`). `near` (an object id) keeps bodies within `radius` (default 5) of its body, nearest first, with `distance`; `limit` defaults to 64 |
 | `havok.agents` | `{object}` | collision pairs and cached state ([below](#havokagents)) |
 | `havok.contacts` | `{object?}` | contact constraints: `a`, `b` (`entity`, `object`, `datum`, `fixed` for the level and static bodies) and `points`: `pos`, `normal` (from `b` toward `a`, **S**), `distance` (negative is penetration), `impulse` (what the solver applied on its last step), `friction`, `restitution`. With `object`, only its contacts, with it as `a` |
-| `havok.digest` | `{}` (any field is refused) | the ordered heap walk ([havok-step.md](../../rewrites/sim-havok/havok-step.md#the-digest) lists what it covers): `digest` (16 hex digits, FNV-1a over every live byte and address), `bodies`, `constraints`, `pairs`, and `heap_used` (bytes in occupied pool slots). The arena hash does not cover the Havok heap, so this digest is what proves a physics rewrite; the sim report carries the same walk as its `havok.world` component |
-| `havok.islands` | `{}` (any field is refused) | the island solve's counters since the process started ([havok-step.md](../../rewrites/sim-havok/havok-step.md#the-island-solve)): `solved` (islands whose solve ran in Rust: in the step shell `engine::havok_shell`, at its entry or inside an answered integrate), `declined` (islands the model declined: sent to the lifted solve, or in the shell a named `physics.solve` gap with the island left unsolved) and `fallbacks`, every reason in order with its `count`: `memory`, `overflow`, `motion`, `constraint`, `tables`, `solver`, `float`; and seven answering arms ([havok-integrate.md](../../rewrites/sim-havok/havok-integrate.md), [havok-structure.md](../../rewrites/sim-havok/havok-structure.md), [havok-convex.md](../../rewrites/sim-havok/havok-convex.md)), each with `answered` (every call its model captures, from the first; the step shell runs the island integrate and the deactivation test inline, so their arms read 0 while it owns the step), `declined` (calls that ran the lifted entry) and its `fallbacks` by reason: `integrate`, the island integrate (`memory`, `action`, `motion`, `float`, `solve`, `monitor`, `unobserved`); `deactivation`, the deactivation test (`memory`, `deactivator`, `object`, `float`, `monitor`, `unobserved`); `polygon`, the structure polygon builder (`memory`, `ring`, `float`, `unobserved`); `convex`, the convex agent's process call (`memory`, `closest`, `points`, `float`, `monitor`, `unobserved`); `query`, the closest-feature query (`memory`, `shape`, `float`, `monitor`, `unobserved`); `point`, the add-point call (`memory`, `commit`, `float`, `unobserved`); and `commit`, the contact commit to its listener walk (`memory`, `full`, `first`, `grow`, `motion`, `island`, `float`, `unobserved`) |
+| `havok.digest` | `{}` (any field is refused) | the ordered heap walk ([havok-step.md](../../engine/sim-havok/havok-step.md#the-digest) lists what it covers): `digest` (16 hex digits, FNV-1a over every live byte and address), `bodies`, `constraints`, `pairs`, and `heap_used` (bytes in occupied pool slots). The arena hash does not cover the Havok heap, so this digest is what proves a physics rewrite; the sim report carries the same walk as its `havok.world` component |
+| `havok.islands` | `{}` (any field is refused) | the island solve's counters since the process started ([havok-step.md](../../engine/sim-havok/havok-step.md#the-island-solve)): `solved` (islands whose solve ran in Rust: in the step shell `engine::havok_shell`, at its entry or inside an answered integrate), `declined` (islands the model declined: sent to the lifted solve, or in the shell a named `physics.solve` gap with the island left unsolved) and `fallbacks`, every reason in order with its `count`: `memory`, `overflow`, `motion`, `constraint`, `tables`, `solver`, `float`; and seven answering arms ([havok-integrate.md](../../engine/sim-havok/havok-integrate.md), [havok-structure.md](../../engine/sim-havok/havok-structure.md), [havok-convex.md](../../engine/sim-havok/havok-convex.md)), each with `answered` (every call its model captures, from the first; the step shell runs the island integrate and the deactivation test inline, so their arms read 0 while it owns the step), `declined` (calls that ran the lifted entry) and its `fallbacks` by reason: `integrate`, the island integrate (`memory`, `action`, `motion`, `float`, `solve`, `monitor`, `unobserved`); `deactivation`, the deactivation test (`memory`, `deactivator`, `object`, `float`, `monitor`, `unobserved`); `polygon`, the structure polygon builder (`memory`, `ring`, `float`, `unobserved`); `convex`, the convex agent's process call (`memory`, `closest`, `points`, `float`, `monitor`, `unobserved`); `query`, the closest-feature query (`memory`, `shape`, `float`, `monitor`, `unobserved`); `point`, the add-point call (`memory`, `commit`, `float`, `unobserved`); and `commit`, the contact commit to its listener walk (`memory`, `full`, `first`, `grow`, `motion`, `island`, `float`, `unobserved`) |
 
 ```sh
 h2 agent havok.agents '{"object":"player.0"}'
@@ -313,7 +313,7 @@ one `h2 agent -` connection next to `object player.0`: the contact with
 `b.fixed` is the level, and `impulse` over the body's `mass` is the
 velocity it gave. A type-`0x17` wrapper reports `kind: "other"` in
 `havok.bodies`; its current pill is the pointer at `shape+0x30`
-([Shapes](../../rewrites/sim-havok/havok-runtime.md#shapes)). A direct biped capsule's
+([Shapes](../../engine/sim-havok/havok-runtime.md#shapes)). A direct biped capsule's
 `shape.height` tells standing from crouching.
 
 ### `havok.agents`
@@ -360,7 +360,7 @@ empty manifold is still a candidate in the query box.
 ### `havok.pair.set`
 
 `havok.pair.set {object, entry, word}` (access: claim) overwrites one
-pair's word (pair `+0x0c`, [havok-runtime.md](../../rewrites/sim-havok/havok-runtime.md))
+pair's word (pair `+0x0c`, [havok-runtime.md](../../engine/sim-havok/havok-runtime.md))
 at a tick boundary. `entry` is the pair's `entry` from `havok.agents` for
 the same object; without it, the write goes to the object's one pair
 against a fixed body (the level). `word` is eight hex digits, as

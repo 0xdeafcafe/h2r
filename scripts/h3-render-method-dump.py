@@ -10,7 +10,7 @@ that is an rmcs (or whose name contains the substring) it prints the group,
 name, category=option picks, each picked option's rmop parameters (name, type,
 default), the template's parameter names and the postprocess values, and with
 --ucode the hex of every pixel shader the template names (entry point,
-size, constants). Layouts: crates/tools/h3map/src/defs/{rmdf,rmop,rmsh,rmcs,rmt2,pixl}.txt.
+size, constants). Layouts: crates/games/h3-map/src/defs/{rmdf,rmop,rmsh,rmcs,rmt2,pixl}.txt.
 """
 import os
 import struct

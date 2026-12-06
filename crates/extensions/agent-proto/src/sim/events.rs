@@ -1,5 +1,5 @@
 //! `sim.events`: the tick's simulation events (`sim_state::events`,
-//! docs/rewrites/sim-objects/sim-rewrite-objects.md section 8): objects deleted, damage
+//! docs/engine/sim-objects/sim-rewrite-objects.md section 8): objects deleted, damage
 //! applied and kills credited, in the order they happened. Read at a tick
 //! boundary, so they are the last tick's. Deletions, damage and kills are
 //! always recorded.

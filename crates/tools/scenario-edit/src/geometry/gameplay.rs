@@ -91,7 +91,7 @@ impl Gameplay {
 }
 
 /// Objective types read by the engine (docs/live/bots/bots.md, section 3.7),
-/// plus the teleporter pair identified in h1convert::placements::H2Flag.
+/// plus the teleporter pair identified in h1_convert::placements::H2Flag.
 pub fn flag_type_name(kind: i64) -> Option<&'static str> {
     Some(match kind {
         0 => "CTF flag spawn",

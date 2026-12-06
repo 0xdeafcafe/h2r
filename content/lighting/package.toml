@@ -6,7 +6,7 @@ description = "The recipe our own lightmap bake runs on every map's BSPs, drawn 
 
 [credit]
 authors = ["Alexander Forbes-Reed"]
-notes = "The default recipe (docs/rewrites/native-render/lighting/gpu-lightmaps.md, \"Install\")."
+notes = "The default recipe (docs/engine/native-render/lighting/gpu-lightmaps.md, \"Install\")."
 
 # A map's recipe is every `lightmap` item whose `maps` take it, laid over
 # the defaults in load order: a later item changes only the fields it names.

@@ -475,7 +475,7 @@ pub struct TagSet {
     /// below the metadata, cannot load the map. Off only for an
     /// intermediate map that is read back offline and laid out anew (the
     /// reader finds BSP tags through their own regions, so the overlap is
-    /// harmless there): `h1convert`'s fresh build, whose final map has no
+    /// harmless there): `h1_convert`'s fresh build, whose final map has no
     /// pinned base and sizes its BSP space to its regions.
     pub check_bsp_space: bool,
     /// When added tags outgrow a pinned map's entry table and the index

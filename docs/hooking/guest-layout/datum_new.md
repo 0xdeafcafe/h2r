@@ -3,7 +3,7 @@
 Status: Built. Every leaf of the family has a Rust port with an adapter; `data_new` and
 `data_dispose` stay generated because they call guest allocators.
 Code: `crates/hooking/guest-layout/src/datum.rs`, adapters in `crates/hooking/guest-layout/src/abi.rs`.
-Tests: `crates/rewrites/engine/tests/differential.rs`. Switch: `impl.engine.datums`
+Tests: `crates/engine/engine/tests/differential.rs`. Switch: `impl.engine.datums`
 (on by default; [switches.md](../../runtime/switches.md)).
 
 Recovered from `h2 disasm` of the retail XBE (`03215919…935d`),

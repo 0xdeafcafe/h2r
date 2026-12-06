@@ -814,7 +814,7 @@ fn unsaved_edits_hold_opening_a_package() {
 fn halo1_folder(t: &Temp) -> (PathBuf, String) {
     let dir = t.0.join("h1maps");
     std::fs::create_dir_all(&dir).unwrap();
-    let map = h1map::testing::tiny_map();
+    let map = h1_map::testing::tiny_map();
     std::fs::write(dir.join("bloodgulch.map"), &map).unwrap();
     (dir, content::Sha256::of(&map).to_string())
 }
@@ -823,7 +823,7 @@ fn halo1_folder(t: &Temp) -> (PathBuf, String) {
 fn a_halo1_source_lists_its_maps_and_shows_one_read_only() {
     let t = Temp::new("h1src");
     let iso = t.0.join("halo1.iso");
-    std::fs::write(&iso, h1map::testing::campaign_disc()).unwrap();
+    std::fs::write(&iso, h1_map::testing::campaign_disc()).unwrap();
     let mut app = app_with(&t);
     app.dispatch(Action::OpenSource(iso));
     assert!(app.halo1_maps().contains(&"bloodgulch".to_string()));

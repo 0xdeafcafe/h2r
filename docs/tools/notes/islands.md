@@ -36,7 +36,7 @@ is left out.
 | Havok closest query (`0x303dd0`) | 11 | 1 | 3 | Rust; fallback removed |
 | `0x1f6090` (AI and Havok) | 11 | 2 | 5 | lifted |
 | `0x2cb5b0` (variant list UI) | 9 | 1 | 0 | lifted |
-| Decal builder (`0x17ee20`) | 16 | 1 | 19 | planned ([decal-builder-port.md](../../rewrites/sim-effects/decal-builder-port.md)) |
+| Decal builder (`0x17ee20`) | 16 | 1 | 19 | planned ([decal-builder-port.md](../../engine/sim-effects/decal-builder-port.md)) |
 
 - **Big single-entry islands are tangled through data, not calls.** The
   startup chain under `mainXapiStartup` (42 KB, 281 shared written

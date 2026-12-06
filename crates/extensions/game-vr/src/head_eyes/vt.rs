@@ -7,7 +7,7 @@
 //!
 //! A session that cannot be made, or that fails a frame (the game
 //! process's `kVTVideoEncoderMalfunctionErr`,
-//! docs/rewrites/native-render/notes/2026-12-01-vt-poisoned-in-game.md),
+//! docs/engine/native-render/notes/2026-12-01-vt-poisoned-in-game.md),
 //! answers an error and the caller falls back to the ffmpeg sidecar.
 
 #![allow(non_snake_case, non_upper_case_globals, non_camel_case_types)]

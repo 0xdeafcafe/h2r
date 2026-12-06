@@ -1,5 +1,5 @@
 //! `sim.objects`: every live object as the simulation's typed views read
-//! it (`sim-state`, docs/rewrites/sim-objects/sim-rewrite-objects.md section 8): kind,
+//! it (`sim-state`, docs/engine/sim-objects/sim-rewrite-objects.md section 8): kind,
 //! header flags, links, transform, bounds, vitality, node count and, for
 //! units, the unit fields. Read at a tick boundary.
 

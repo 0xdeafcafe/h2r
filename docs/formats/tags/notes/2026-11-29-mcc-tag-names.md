@@ -36,7 +36,7 @@ because sim-tags emits field names as Rust fields; enum and flag value
 names are not Rust identifiers and keep keywords such as `static`. `seen=`
 on a split span is dropped, since it described the whole span.
 
-The new names appear in `crates/rewrites/sim-tags/src/generated.rs`, which
+The new names appear in `crates/engine/sim-tags/src/generated.rs`, which
 `cargo xtask tags-gen` rewrites. No field that Rust code uses was renamed,
 since only unnamed spans gained names.
 

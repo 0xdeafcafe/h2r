@@ -6,7 +6,7 @@ four local bots, 14.12 ms/tick unprofiled) and gives every sample an owner.
 It replaces the "Unreached" (37.5%) and "Multiple" (14.3%) rows of that
 page's three-call census, splits the 23.8% the profiler calls "runtime", and
 revises the phase order and the ms/tick projection in
-[sim-rewrite.md](../../rewrites/sim-rewrite.md).
+[sim-rewrite.md](../../engine/sim-rewrite.md).
 
 Nothing was built or run for this. It is the existing `profile.folded` plus
 static reading of the owner's XBE. A 1.00% share of the thread is 0.141

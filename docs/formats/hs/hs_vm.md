@@ -156,7 +156,7 @@ Because a continuous thread completes at its wake tick and only restarts on
 the next update, `(sleep 10)` in a continuous script repeats every 11 ticks.
 
 `hs_update` (`0x00209310`) is Rust: tick phase 8 of the tick driver
-(`crates/rewrites/engine/src/hs_update.rs`). The scheduler is the VM's
+(`crates/engine/engine/src/hs_update.rs`). The scheduler is the VM's
 (`engine::hs_runtime::update`); the lifted execute `0x00209850` is not
 called. [Guest adapter](#guest-adapter) says how the VM stands in the
 running game.
@@ -166,7 +166,7 @@ running game.
 | 1 | returns at once, with no tail call, if scripts are off (`[0x4f9388]` 0); else reads `game_time + 8` once |
 | 2 | walks occupied slots in order with `data_next_index`, which re-reads the high-water mark |
 | 3 | runs every thread that is not category 4 and has `0 <= wake <= now` |
-| 4 | stops if the scheduler is disabled, then tail-calls `0x001deed0`, the object-list sweep: every list with no references (`+4` 0) is freed with its node chain (`0x2963b0`); Rust in `crates/rewrites/engine/src/hs_object_lists.rs` |
+| 4 | stops if the scheduler is disabled, then tail-calls `0x001deed0`, the object-list sweep: every list with no references (`+4` 0) is freed with its node chain (`0x2963b0`); Rust in `crates/engine/engine/src/hs_object_lists.rs` |
 
 So a thread woken by an earlier slot runs in the same tick, and one woken by
 a later slot runs on the next.
@@ -280,7 +280,7 @@ Vm::update / initialize ──▶ Pass::Pending ──▶ vm.pending(): PendingC
 ### The runtime in the game
 
 `engine::hs_runtime` holds the one runtime of the loaded map: a
-`sim_script::ScriptRuntime` (`crates/rewrites/sim-script/src/runtime.rs`),
+`sim_script::ScriptRuntime` (`crates/engine/sim-script/src/runtime.rs`),
 which wraps the `hs::vm::Vm`, owns the scripts section the world saves and
 restores, and derefs to the VM for the host-control calls (threads, globals,
 command threads, strings). Its `initialize`, `update` and `resume` commit
@@ -457,7 +457,7 @@ evaluator.
 | `cinematic_set_title`, `cinematic_subtitle`, `cinematic_clone_players_weapon`, `cinematic_lighting_set_primary_light`, `cinematic_lighting_set_secondary_light`, `cinematic_screen_effect_set_depth_of_field`, `cinematic_screen_effect_set_crossfade` (an x87 double constant), `hud_cinematic_fade`, `camera_control`, `camera_set*`, `camera_predict_*`, `camera_set_field_of_view`, `fade_in`, `switch_bsp*`, `game_won`, `game_safe_to_save`, `bink_time`, `interpolator_start`, `weather_*`, `damage_new`, `damage_object`, `damage_players`, `controller_*_look_invert`, `player0_looking_*`, `player_training_activate_*`, `*_team_nav_point_*`, `objectives_show_up_to`, `ice_cream_flavor_stock`, `predict_*_section`, `texture_camera_set_object_marker`, `render_lights_enable_cinematic_shadow`, `physics_*` not above | the cinematic, camera, effect, HUD and cache systems | their typed entry points |
 
 The console, debug-print and debug-draw builtins are not ported
-(docs/rewrites/sim-bridge/lifted-to-rust-map.md, "HaloScript").
+(docs/engine/sim-bridge/lifted-to-rust-map.md, "HaloScript").
 
 `sim_bridge::sim_native::hs_differential::builtins` runs each body against
 its lifted evaluator on two copies of one populated world and compares the
@@ -548,7 +548,7 @@ sets the effect flag (`0xb58c0`). The eight device setters (`device_set_power`,
 `device_animate_overlay`; leaves `0x107190`, `0x107370`, `0x107430`,
 `0x107590`, `0x1075e0`, `0x107630`, `0x108600`, `0x108670`) and the per-device
 trigger `0x107980` of `device_group_set`, `device_set_position` and
-`device_set_power` are Rust (docs/rewrites/sim-objects/devices.md, slice 2).
+`device_set_power` are Rust (docs/engine/sim-objects/devices.md, slice 2).
 A group walk that reaches a trigger of an effect or a sound makes guest
 calls (`0x176780`, `0x189060`), so the leaf records the rest of the walk
 (`engine::hs_runtime::device_steps`) and stops the body like the custom
@@ -653,7 +653,7 @@ the Rust side by name (`hs builtin gap`); the harness catches it, reports it
 with the map's line and stops that map.
 
 The synthetic guest differential in
-`crates/rewrites/sim-bridge/src/sim_native/hs_differential.rs` runs the
+`crates/engine/sim-bridge/src/sim_native/hs_differential.rs` runs the
 owner's lifted map initialiser and five updates on invented tables. Its
 Rust arm receives the same ticks and engine query answers. It compares
 salted thread slots, frame depth, wake state, globals, dispatch counts and
@@ -671,7 +671,7 @@ Open items, in the order the game wiring needs them:
    restore and encounter transitions. Repeat the campaign runs with
    caches cold. Promotion requires matching thread and global state,
    engine effects and identical arena hashes on both architectures per
-   the [verification ladder](../../rewrites/sim-rewrite.md#verification-ladder-every-phase-climbs-all-of-it).
+   the [verification ladder](../../engine/sim-rewrite.md#verification-ladder-every-phase-climbs-all-of-it).
 2. Check checkpoint revert against the guest: the VM state after a revert
    matches the mirror the guest's pools hold, on both census B levels.
 3. Resolve the `+0x1120` gate, the category-4/command-script path

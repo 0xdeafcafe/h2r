@@ -1,6 +1,6 @@
 //! The "Sandbox..." row on a multiplayer custom game's Game Setup dialog,
 //! next to its map and game type, for every map; and the page it opens
-//! (`crate::h1_options::page`, docs/tools/h1/asset-store.md "Settings").
+//! (`crate::h1_options::page`, docs/games/h1/asset-store.md "Settings").
 //! The row's text and its
 //! Game Setup description are the page's caller (`settings.caller` in
 //! `content/ui/screens/h1-options.yaml`), written from the page's own text
@@ -78,7 +78,7 @@ const WIDGET_PARENT: u32 = 0x10;
 
 /// Whether a Game Setup list with these actions gets our row: a custom
 /// game's (it has Change Map), whatever its map, since every level can be
-/// played in another sandbox (docs/tools/h1/asset-store.md, "Settings").
+/// played in another sandbox (docs/games/h1/asset-store.md, "Settings").
 pub fn wants_row(actions: &[i16]) -> bool {
     actions.contains(&CHANGE_MAP) && !actions.contains(&OPTIONS_ACTION)
 }
@@ -389,7 +389,7 @@ impl hooks::Feature for SetupRow {
             ROW_FEATURE,
             "The Halo 1 Options row on a custom game's Game Setup",
         )
-        .doc("docs/tools/h1/multiplayer/multiplayer.md")
+        .doc("docs/games/h1/multiplayer/multiplayer.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         use guest_layout::points::{

@@ -9,7 +9,7 @@ for a few seconds fights, and where a Jackal's shield lives. It supports
 Base: `vr-camera` at 355db7819f. Sources: the retail `default.xbe` through
 `h2 disasm` and `h2 graph` (a private graph built with
 `h2 graph build disc/default.xbe --db /tmp/g.db --no-locations`), the typed
-kernels in `crates/rewrites/sim-objects`, the tag definitions in
+kernels in `crates/engine/sim-objects`, the tag definitions in
 `crates/formats/tags/src/defs`, and the strings of 05a's tags (`h2 tags
 extract disc/halo2.iso --out /tmp/repo --maps 05a_deltaapproach`). No game
 was run: every statement is **static**, and each open point names the agent
@@ -102,7 +102,7 @@ tags.rs:454`, `f1e5380`) picks the key.
 
 | Fact | Where |
 |---|---|
-| A biped is one rigid body (type `0x17` shape over a pill) plus the `0x00412290` agent; no character proxy | `docs/rewrites/sim-havok/sim-rewrite-havok.md`, 7.7 |
+| A biped is one rigid body (type `0x17` shape over a pill) plus the `0x00412290` agent; no character proxy | `docs/engine/sim-havok/sim-rewrite-havok.md`, 7.7 |
 | Movement state byte `+0x3dc`: 1 and 3 are the airborne states; `+0x348` flags bit 0 may land, bit 1 falling; `+0x399` airborne ticks; `+0x39a` fall ticks; `+0x39f` impact weight | `kinds/biped.rs`; `biped/update.rs` |
 | The biped update `0xdd360` takes the carrier (first ancestor whose body flags bit 26 is clear). Under a vehicle only the seat update runs; under a biped the second word is picked by the parent's damage flags bit 2; under anything else "nothing more runs but the look" | `biped/update.rs` header |
 | Unparented, it runs the facing update, movement input, the movement step, state 1 landing or the airborne move (`0xe40d0`), the fall update (`0xe45e0`) and the fall impact (`0xe4d90`, only for state byte 1) | same |

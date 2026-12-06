@@ -107,7 +107,7 @@ pub const RULES: &[Rule] = &[
     Rule {
         what: "Meters fill where the texture's blue is below hud_input1 (ammo_meter, widget_legacy_meter); other shaders are drawn as plain textures",
         proof: Proof::Seen,
-        cite: "docs/extensions/h1-runtime/health.md; shader colours not modelled",
+        cite: "docs/games/h1-runtime/health.md; shader colours not modelled",
     },
 ];
 
@@ -277,7 +277,7 @@ mod tests {
         assert_eq!(f.anchor_point(5), None);
     }
 
-    /// Retail `ui\hud\masterchief` (docs/extensions/h1-runtime/health.md, D read from
+    /// Retail `ui\hud\masterchief` (docs/games/h1-runtime/health.md, D read from
     /// shared.map): the motion tracker, anchor 2 at (-1, -84), 83 x 83,
     /// registered at its top left, sits at x 47..130, y 360..443, which a
     /// frame of a10 shows (V); the shield meter, (-1, -98), 128 x 32, at
@@ -312,7 +312,7 @@ mod tests {
     }
 
     /// Retail `frag_count`: anchor 1 (top left), (65, -1), centred
-    /// (docs/extensions/h1-runtime/hud.md): its point is (113, 35); a 7-pixel-wide digit
+    /// (docs/games/h1-runtime/hud.md): its point is (113, 35); a 7-pixel-wide digit
     /// centres on it.
     #[test]
     fn text_justification() {

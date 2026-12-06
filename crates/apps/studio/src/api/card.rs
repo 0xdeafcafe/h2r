@@ -1,5 +1,5 @@
 //! `card.*`: Halo 1 levels' menu pictures, rendered from their card
-//! cameras (docs/tools/h1/level-cards.md).
+//! cameras (docs/games/h1/level-cards.md).
 //!
 //! `card.render` builds the level from the tag store under its native
 //! sandbox (`workspace::card::build_native`), opens the built map as the

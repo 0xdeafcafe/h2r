@@ -1,7 +1,7 @@
 //! The numbers the trigger loop reads from a weapon's tag: Halo 2's trigger
 //! and barrel fields where they have the same meaning, and the
 //! `h3_triggers` sidecar and the `h3_weapon_type` of the `·h3` extension
-//! (docs/rewrites/h3-weapons.md, "The extension bytes").
+//! (docs/games/h3/weapon-sim.md, "The extension bytes").
 //!
 //! Halo 3's definition trigger is `0x90` bytes at `+0x454` and its barrel
 //! `0x134` at `+0x460`; the offsets in the field docs are the XEX's.

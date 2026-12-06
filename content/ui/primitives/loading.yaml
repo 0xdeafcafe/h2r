@@ -1,13 +1,13 @@
 # The campaign loading screen (retail screen 209, 0xd1,
 # ui\screens\misc\loading_screen\loading_screen), drawn on the native
-# overlay through the UI primitives (docs/rewrites/ui-prim/ui-primitives.md, "The
+# overlay through the UI primitives (docs/engine/ui-prim/ui-primitives.md, "The
 # loading screen").
 #
 # The retail tag's pane holds one text widget and two bitmaps, but the
 # screen's open (vtable +0x48) builds the pane and then closes and frees
 # its children: 0x22e34b zeroes the child list at +0x14 before freeing it,
 # so none of the three ever draws. What the player sees is the scene
-# pass's composite (0x289e0, docs/rewrites/native-render/ui/native-menus-overlay.md, "The
+# pass's composite (0x289e0, docs/engine/native-render/ui/native-menus-overlay.md, "The
 # loading screen in Rust"), placed here as one engine effect.
 #
 # The effect's params are the retail values; the identity test

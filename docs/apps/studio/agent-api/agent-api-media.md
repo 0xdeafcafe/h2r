@@ -589,7 +589,7 @@ widget `ids`. A state that does not draw is `ui.draw`. `checked` lists
 each state with its count and the checks the source could not run
 (`skipped`). `aspect` is `4:3`, `16:9` or `both` (the default); the
 host fits a menu uniformly into a centred 4:3 area at any window
-aspect ([high-resolution.md](../../../rewrites/native-render/post/high-resolution.md), "HUD and
+aspect ([high-resolution.md](../../../engine/native-render/post/high-resolution.md), "HUD and
 UI"), so the layout checked is the 640 by 480 one and `aspects` says
 which fit each aspect asked is.
 
@@ -622,7 +622,7 @@ that can report a finding on an item. The checks:
 | `sounds` | `sound.measure` | each of our clips (or the clip id, id prefix such as `pogo`, or `snd!` tag `target` names) against the open map's sounds: `sound.loud` (a warning, an error past 6 dB over the p90), `sound.clipping`, `sound.unreadable`, `sound.no_reference` (a note) |
 | `ui` | `ui.check` | every state of our screens, or `target` (`screen` or `screen/state`) |
 | `hud` | `hud.check` | the HUD the HUD tool shows, at its state (`hud.<code>`); skipped with no map open there |
-| `shaders` | `shaders.check` | every Halo 1 shader tag of the open map (`senv`, `soso`, `sotr`, `schi`, `scex`, `swat`, `sgla`, `smet`, `spla`) draws with its family's look: `shaders.h1.placeholder` (a warning) once per group still on the placeholder, with the tag count and an example as `message`, the group as `target`; `target` keeps the tags whose name contains it ([h1-shaders.md](../../../rewrites/native-render/h1-shaders.md#checks)) |
+| `shaders` | `shaders.check` | every Halo 1 shader tag of the open map (`senv`, `soso`, `sotr`, `schi`, `scex`, `swat`, `sgla`, `smet`, `spla`) draws with its family's look: `shaders.h1.placeholder` (a warning) once per group still on the placeholder, with the tag count and an example as `message`, the group as `target`; `target` keeps the tags whose name contains it ([h1-shaders.md](../../../engine/native-render/h1-shaders.md#checks)) |
 | `hud` | `hud.kit` | every kit HUD (or `target`) in every state and screen mode over the kit's synthetic map, as `h2 hud sheet --synthetic` checks them (`hud_kit::check::all`): `hud.kit.<check>` errors, and a note for each check the synthetic map cannot run |
 | `markers` | `markers.check` | the open map's markers (`api/markers_check.rs`): `markers.area.invalid` (error), `markers.hill.corners_and_area` (error), `markers.area.no_floor` and `markers.area.overlap` (warnings, the second naming the pair); no map is no findings |
 | `stage` | `stage.run` | the last `stage.run`'s failed checks (`api/stage_checks.rs`, `check`): `stage.<check>` errors (`stage.lit`, `stage.loud`, ...), an advisory `stage.golden` a warning, the run's content as `target`. It never starts a game: with no disc, no `h2` image or no own game running it is skipped with why ([agent-api-workspace.md](agent-api-workspace.md#the-content-stage)) |

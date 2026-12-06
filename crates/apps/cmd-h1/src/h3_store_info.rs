@@ -1,16 +1,16 @@
 //! A Halo 3 level's menu data for the level entry: its names, its
 //! descriptions and its picture, from the files Halo 3 keeps beside its maps
-//! (`maps/info/<map>.mapinfo`, `maps/images/m_<map>.blf`; `h3map::level_info`,
-//! docs/tools/h3/level-info.md).
+//! (`maps/info/<map>.mapinfo`, `maps/images/m_<map>.blf`; `h3_map::level_info`,
+//! docs/games/h3/level-info.md).
 //!
 //! The entry keeps the text by the language codes of the map list
 //! (`content::manifest::LANGUAGES`); a language Halo 3 has no text for is
 //! left out, and the list shows English there. The picture is the disc's JPEG
-//! as it is (`h1store::Store::put_level_preview`).
+//! as it is (`h1_store::Store::put_level_preview`).
 use std::io::{Read, Seek};
 
-use h1store::LevelInfo;
-use h3map::level_info::{self, LANGUAGES};
+use h1_store::LevelInfo;
+use h3_map::level_info::{self, LANGUAGES};
 
 /// The map list's language codes and the `levl` chunk's for each.
 const CODES: [(&str, &str); 9] = [
@@ -74,7 +74,7 @@ pub fn read<R: Read + Seek>(open_image: impl Fn() -> std::io::Result<R>, stem: &
     if menu.info.names.is_empty() {
         menu.notes.push(format!("menu data: {stem}.mapinfo names no English or other level name"));
     }
-    match open_image().map_err(h3map::Error::from).and_then(|i| level_info::read_picture(i, &chunk)) {
+    match open_image().map_err(h3_map::Error::from).and_then(|i| level_info::read_picture(i, &chunk)) {
         Ok(jpeg) => menu.preview = Some(jpeg),
         Err(e) => menu.notes.push(format!("menu data: the picture {}: {e}", chunk.picture)),
     }

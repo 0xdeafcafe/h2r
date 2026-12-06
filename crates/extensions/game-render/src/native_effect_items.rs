@@ -1,5 +1,5 @@
 //! The game's side of the contrail and effect-quad stage
-//! (docs/rewrites/native-render/objects/native-particles.md, "Contrails and effect quads"): at
+//! (docs/engine/native-render/objects/native-particles.md, "Contrails and effect quads"): at
 //! the dynamic upload helper `0x0004b220` the sorted contrail handler's
 //! draw becomes an item of the open view's effects
 //! ([`frame_scene::effect::Ribbon`]) with its vertices, as the builder

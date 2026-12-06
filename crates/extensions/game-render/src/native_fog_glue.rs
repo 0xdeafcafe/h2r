@@ -1,4 +1,4 @@
-//! The native fog's host (docs/rewrites/native-render/world/native-water-fog.md, "Stage 4b"):
+//! The native fog's host (docs/engine/native-render/world/native-water-fog.md, "Stage 4b"):
 //! over the native world's loaded BSP (`native_world_glue`, which loads it
 //! at the first layer 3 of a map), it compiles each material's layer-16
 //! passes at the load and pushes one stage per view at the layer-16 call
@@ -14,7 +14,7 @@
 //! - **Per view** ([`Host::draw_view`]): each material's own fog words
 //!   resolve over the render-state shadow. A material that leaves a word
 //!   unset with no shadow value panics by name.
-//! - **The scene** (docs/rewrites/frame-scene/frame-scene.md, slice 5): the resolved
+//! - **The scene** (docs/engine/frame-scene/frame-scene.md, slice 5): the resolved
 //!   words and the visible parts go into the view's late layer
 //!   (`render_bridge::scene_step::record_late`) and the stage draws the
 //!   scene's copy.
@@ -373,7 +373,7 @@ impl native_render::Stage for FogViewPass {
 
     fn pass(&self) -> Option<native_render::passes::Pass> { Some(native_render::passes::Pass::Fog) }
 
-    /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md):
+    /// Both eyes in one multiview pass (docs/engine/native-render/stereo-single-pass.md):
     /// the fog's passes read their view registers from the eye block
     /// (compiled in a stereo scope, `FogProgram::compile`) and sample
     /// nothing of the eye's own, so each draws once for both eyes once its

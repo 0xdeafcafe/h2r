@@ -1,0 +1,185 @@
+# Halo 3's HUD on Halo 2's HUD path
+
+Status: Partly built (slice 13 of [import.md](import.md)). `chdt` and `chgd` read as typed tags; the player's and each weapon's HUD plan into Halo 2 `nhdt` widgets laid out as Halo 3's 4:3 view (shield meter at the top centre, grenades side by side at the top left, tracker at the bottom left, weapon panel at the top right, crosshair at the aim point); `h2 import halo3` stores them; the Spartan's biped and the Halo 3 weapons name them; the motion sensor's blips move to Halo 3's centre under the `halo3` HUD; the scoreboard is Halo 3's art fed as Halo 2's, named by the `halo3` sandbox's multiplayer globals. Static sprites and crosshairs draw baked in Halo 3's colours at rest. Not built: the meters' and texts' Halo 3 colours, animations and flashes, overshield layers, spike and fire grenades, zoom-level widgets, messages. Nothing here has been rendered or seen in a game.
+Code: `crates/games/h3-map/src/defs/{chdt,chgd}.txt` (typed tags), `crates/games/h3-convert/src/hud.rs` (read, plan, write), `crates/games/h3-convert/src/characters.rs` (`spartan_biped` names the player HUD), `crates/games/h3-assets/src/ramp.rs` (meter ramps), `crates/apps/cmd-h1/src/h3_store_hud.rs` (the import step), `crates/extensions/game-core/src/{hud,hud_swap}.rs` (style, sensor centre), `scripts/h3-plugin-to-def.py` (plugin to definition file).
+Tests: `h3-map/src/tag_tests.rs` (`disc_guardian_hud_tags_say_what_the_hud_is_made_of`), `h3-convert/src/hud_tests.rs`, `h3-convert/src/characters_tests.rs`, `h3-assets/src/ramp.rs`, `game-core/src/{hud,hud_swap_tests}.rs`.
+Switch: the sandbox file's `hud` ([asset-store.md](../h1/asset-store.md), "Settings"); no new environment switch.
+Evidence: [notes/2026-12-06-hud-evidence.md](notes/2026-12-06-hud-evidence.md).
+
+Halo 3's HUD is converted to Halo 2 `nhdt` tags and drawn by Halo 2's own HUD code, the way [Halo 1's](../h1-runtime/hud.md) is. No HUD code of Halo 3's runs.
+
+```mermaid
+flowchart LR
+  chdt[chdt: widget collections] --> read[hud::read: Chud]
+  chgd[chgd: views, anchors' step, sensor origin] -.constants.-> plan
+  read --> plan[plan_unit, plan_weapon: Pieces + losses]
+  plan --> nhdt[hud::nhdt: h1hud::Widget per piece]
+  bm[halo3 bitmaps in the store] --> nhdt
+  nhdt --> store[nhdt tag, halo3 key]
+  store --> bipd[Spartan bipd: HUD interface]
+  store --> weap[Halo 3 weap: hud]
+  sandbox[hud: halo3] --> style[hud::HudStyle::Halo3]
+  style --> sensor[hud_swap::Sensor: HALO3_SENSOR]
+```
+
+Labels: **V** checked on the owner's disc, **E** read from engine code (Halo 3's XEX or Halo 2's XBE, as cited), **Design** a choice made here, **S** supposed, with what would verify it.
+
+## The tags
+
+| Tag | Root | Holds |
+|---|---|---|
+| `chdt` `chud_definition` | `0x18` | `widget_collections` (`0x50` each), three ammo and battery thresholds |
+| a collection | | name, scripting class (`weapon_stats`, `crosshair`, `shield`, `grenades`, `messages`, `motion_sensor`, `spike_grenade`, `fire_grenade`), sort layer, and blocks of state, placement, animation, render data, bitmap widgets (`0x54`) and text widgets (`0x44`) |
+| a widget | | the same four blocks, then flags (`mirror_horizontal`, `mirror_vertical`, `extend_border`, ...), a bitmap and sequence, or a font and input string |
+| render data (`0x40`) | | shader type, two external inputs, four custom colours and scalars, six colour and six scalar outputs |
+| `chgd` `chud_globals` | `0xf0` | `hud_globals` (colours, `curvature_infos` per view: virtual frame, sensor origin and radius, safe frame; `grenade_anchor_offset`), the `shaders` block, sounds, training entries |
+
+Names and layouts are Assembly's retail Halo 3 plugins, turned into definition files by `scripts/h3-plugin-to-def.py` and proved by the tag round trip on every `chdt` and `chgd` of Guardian ([tags.md](tags.md)). **V** by `disc_guardian_hud_tags_say_what_the_hud_is_made_of`.
+
+A widget is gated by flag words (`state_data`), the collection's and its own: window state (the view), skin, unit, weapon, game and misc state. One matching flag per word is enough; the hidden-state words hide, and the flash words do not gate (the widget is drawn and an animation plays).
+
+## The frame
+
+Halo 3 lays its HUD out per view in a virtual frame (`curvature_infos`). Halo 2's HUD frame is 4:3, 544 by 408 HUD pixels inside 640 by 480 (E Halo 2 `0x1396c7`, `hud_kit_core::walk::anchor_point`). The plan takes Halo 3's own 4:3 view, `f_480i_fullscreen` (920 by 690, **V**), and scales it uniformly into Halo 2's frame (**Design**):
+
+| Quantity | Halo 3 (480i full screen) | Halo 2 |
+|---|---|---|
+| Scale | virtual pixels | `SCALE` = 544 / 920 = 408 / 690 (0.591) |
+| View | widgets with no window state, or `f_480i_fullscreen` (the collection's and the widget's) | drawn; other views' widgets are skipped, not losses |
+| Offset | collection offset plus widget offset, x right, y down | (offset + anchor shift) x `SCALE` |
+| Origin | the placement point in the sprite, -1 to 1 across, y down; beyond 1 outside it | registration `(origin + 1) / 2` |
+| Scale | collection scale times widget scale | times `SCALE`, an `nhdt` scale effect ([h1-runtime/hud.md](../h1-runtime/hud.md), "Placement") |
+| Negative scale | | widget flag bit 0 (across) or 1 (up and down), the size kept (E Halo 2 `0x22b29c`); zero is a loss |
+| Mirror flags | a second copy flipped across the placement point, per flag (**S**, from the data: notes, "The widgets") | a copy with the registration mirrored and flag bit 0 or 1 toggled (`hud::mirrored`); both flags make four |
+
+### Anchors
+
+Halo 3 places anchors in the virtual frame (E Halo 3 `0x8249ba68`, notes "The anchors"). Each maps to a Halo 2 corner plus a shift in virtual pixels (`hud::anchor`):
+
+| Halo 3 | Point (E) | Halo 2 |
+|---|---|---|
+| `top_left`, `top_right`, `bottom_left`, `bottom_right` | the frame's corners | the same corners |
+| `top_center` | (w/2, 0) | top left + (460, 0) |
+| `center`, `center2` | (w/2, h/2) | top left + (460, 345) (`center2` **S**: the switch leaves it out) |
+| `bottom_center` | (w/2, h) | bottom left + (460, 0) |
+| `crosshair` | the aim point | Halo 2's centre, whose y is the aim point |
+| `grenade_human`, `_plasma`, `_brute`, `_fire` | (53 k, 0), k = 0..3 (`grenade_anchor_offset`, **V** 53) | top left + (53 k, 0) |
+| `s_b_friendly`, `s_b_enemy` | (w, h - s 26), (w, h - (1 - s) 26): cases 10 and 11, s the float at HUD state `+0x1410`, 26 `scoreboard_spacing_size` (`hud_globals +0x1fc`, **V**) | bottom right + (0, 0) and (0, -26): s = 0 (**S**, `SCOREBOARD_ROW`) |
+| `s_b_friendly_score_offset`, `s_b_enemy_score_offset` | the row's point less the int at HUD state `+0x1400` across | not placed (the widgets are losses) |
+| `parent` | the collection's | the collection's |
+
+The centre anchors go through Halo 2's corners, not its centre, because Halo 2's centre follows the aim point.
+
+## What the plan draws
+
+| Source | Halo 2 piece | Rule |
+|---|---|---|
+| `shield` collection | the meter on input 16 and its border, at the top centre | `plan_unit`; widgets without `shield_available` (the overshield layers) and the flash-only `flahsy` are losses |
+| `in_helmet_top`, `in_helmet_bottom` | the helmet frame's corners and bars, mirrored pairs | `plan_unit` |
+| `motion_sensor` collection | the tracker frame and the 25 m range label | the ping (its sweep) and the meters are losses: Halo 2's sensor draws its own |
+| `grenades` collections, frag and plasma | schematic and count always; the highlight while the type is selected (`h1hud::GRENADE_STATES`) | each type at its own grenade anchor |
+| `weapon_stats`, `crosshair` collections of a weapon | the panel's sprites, ammo meter, counts, the crosshair | `plan_weapon`, `h1hud::ACTIVE_WEAPON_STATE` |
+| a weapon's `backpack` collection | the stowed weapon's icon | `hud::BACKPACK_STATE`: shown on word C `0x04`, the stowed weapon's pass ([hud-weapons.md](../h1-runtime/hud-weapons.md)) |
+| A `simple`, `really_simple` or `crosshair` shader | static, baked in its Halo 3 colours through `ui\hud\shaders\player_training` ([Colours](#colours)); else the sprite through `ui\hud\shaders\widget_gradient_flash` | the sprite as authored |
+| A `meter*` shader on an input Halo 2 has | meter, through `ui\hud\shaders\ammo_meter` | a ramp bitmap ([Meters](#meters)) |
+| A `text` widget on a number output | text, through `ui\hud\shaders\text_flash` | input `0x33` reserve, `0x30` loaded, `0x32` battery (`h1hud::weapon_number_input`); a grenade count 20 (frag) or 21 (plasma) |
+
+### Gates
+
+`hud::gate` reads the collection's and the widget's state words. A word passes when one of its flags holds whenever Halo 2 draws that HUD (`HOLDS`: the Spartan, first person, unzoomed, right hand, unarmed or single wielding, shield available, sensor enabled, binoculars away, the 25 m sensor range). Three flags become Halo 2 state words: `human_gren_selected` and `plasma_gren_selected` (the grenade highlights) and `weapon_armed_state.backpack`. Any other gating word (zoom levels, crosshair targets, pickups, talking, overshields, other sensor ranges) makes the widget a loss naming the word.
+
+### Meters
+
+Halo 2's meter shader fills where the texture's blue channel is below `hud_input1` ([h1-runtime/hud.md](../h1-runtime/hud.md), "Placement"). A Halo 3 meter takes a derived bitmap: `h3_assets::ramp::meter_ramp_masked` gives it the sprite's size, blue rising across the long side (left to right when wide, bottom to top when tall), and the art's shape as alpha (`ramp::mask`: the art's alpha, or its brightest channel when the alpha is flat), so bullet ticks fill tick by tick. The fill direction is **S**. A sprite whose art does not decode gets the opaque rectangle (`meter_ramp`), named in the report.
+
+| Halo 3 external input | Halo 2 input |
+|---|---|
+| `shield_amount` | 16 (the shield) |
+| `weapon_ammo_loaded` | `0x36` (rounds) **S**: the hud-kit page lists it |
+| `weapon_heat`, `weapon_battery` | `0x31`, `0x38` |
+
+### The motion sensor
+
+Halo 2 draws the sensor's sweep and blips itself around a point from its sensor table ([h1-runtime/hud.md](../h1-runtime/hud.md), `hud_swap::SENSOR_CENTRES`). Halo 3 centres them at `sensor_origin`, (55, 630) in the 480i frame, 60 above the bottom left (**V**). Under the `halo3` style `hud_swap::Sensor::activate` writes `HALO3_SENSOR`, (33, -35) from the bottom-left corner (`hud::sensor_centre`), for every screen mode; any other activation puts Halo 2's table back. The tracker's art, 117 texels at scale 1.15, is 80 HUD pixels across, near Halo 2's 83 pixel sensor.
+
+## Colours
+
+Halo 3 colours each widget in its pixel shader from six colour outputs (`render_data` `color_output_a`..`f`: a custom colour, a `chgd` `hud_globals` colour, or one set while playing) and six scalar outputs. Halo 2's widget shaders colour from their own tag constants, one HUD colour. For a sprite the plan bakes Halo 3's colouring at rest into the art (`hud::tint`, `hud::tinted`) and draws it through `player_training`, which passes the texel through, its alpha times the HUD's opacity:
+
+| Halo 3 shader | Colour (E: the shaders' microcode, notes "The colours") | Baked |
+|---|---|---|
+| `chud_simple`, `chud_really_simple` | `(G cA + (1 - G) cB)(1 - sa) + B cC + sa cD`, alpha `A` | per texel |
+| `chud_crosshair` | `cA`; `cB` when `sa` is 1 or more, `cC` when -1 or less; alpha `A` | per texel |
+
+`cA`..`cD` are colour outputs a to d; `sa` is scalar output a. At rest an input reads `zero` 0 and `one` 1, a flash 0 (**S**). The default colour set (`hud::palette`, `ui\chud\globals` `hud_globals[0]`, **V**): primary background `#031c38`, secondary `#248bff`, highlight `#5da9ff`, flash `#f02525`, crosshair normal `#3795ff`. Most static widgets output highlight as `cA` and black as `cB` and `cC`, so they draw `G x #5da9ff`.
+
+`h2 import halo3` stores one baked sprite per sprite and colour set, `<halo3 bitmap path>_tint<sequence>_<colours>` (A8R8G8B8, `h3_assets::ramp::baked`). A sprite whose colours are only known while playing (an animation's colour, a team colour, an input other than `zero` or `one`) keeps Halo 2's colour and is named in the report's untinted list.
+
+Not baked: meters (Halo 2's meter shaders colour from their constants, the fill from the ramp's blue) and texts (`text_flash`).
+
+## The scoreboard
+
+The bottom-right bar with a small arrow that drew under the `halo3` sandbox was Halo 2's scoreboard: the multiplayer globals name an `nhdt` at universal `+0x540` (**V** beavercreek: `ui\hud\scoreboard`), and Halo 2's HUD walk draws it in every multiplayer game (`hud_kit_core::walk`, record word 6). Its widgets are the two score meters (`player_score`, `other_player_score`, art `scoreboard\score_meter`), the arrow `player_arrow`, emblems, the bomb meter and five texts.
+
+Halo 3 has its own: `chgd` `mini_scoreboard_reference`, `ui\chud\scoreboard` (**V** Guardian and Riverworld). `hud::plan_scoreboard` keeps Halo 3's art and placement and feeds each piece as its Halo 2 counterpart (`hud::retail`, **V** beavercreek): Halo 2's inputs, special type (3 the viewer's colour, 4 the other row's), shader, state words and string, so Halo 2's engine fills, colours and shows them.
+
+| Halo 3 widget | Halo 2 counterpart | Fed |
+|---|---|---|
+| `friendly_area` / `friendly_score` meter | `player_score` | inputs 64, 66; special 3; `widget_meter_custom`; show D `0x30` |
+| `friendly_area` / `friendly_score` text | `player_score` text | `scoreboard_playerscore`; `text_flash` |
+| `enemy_area` / `enemy_score` meter | `other_player_score` | inputs 65, 66; special 4; show D `0x130`, hide D `0x200` |
+| `enemy_area` / `enemy_score` text | `other_player_score` text | `scoreboard_otherplayerscore` |
+| `variant_name` text | `scoreboard_variantname` | show D `0x30` |
+| `time_remaining` text | `scoreboard_timeleft` | show D `0x40`, hide D `0x80` |
+| `speaker_name` text | `blahblahblah`, text flag 8 | show D `0x800` |
+| `arming_meter` / `arming_meter_1st_person` | `bomb_defusal` | input 67; `bomb_defusal_meter`; show D `0x400` |
+
+Every piece hides on A `0x400`, as Halo 2's do. The meters take ramp bitmaps as other meters do ([Meters](#meters)). Losses, each named: the possession icons and the viewer's marker `who_am_i` (they sit on the `_score_offset` anchors, which follow the drawn score's width), the third-person arming meter, the arming meter's name, the CTF alerts, the radio indicator, the latency readout, and widgets with no render data (Halo 3 draws nothing of them).
+
+The `halo3` sandbox's `scoreboard` row names `halo3\ui\chud\scoreboard_h3_hud`; a build under it writes that into the multiplayer globals (`sandbox_globals::set_scoreboard`). Other sandboxes leave Halo 2's.
+
+## Who names the HUDs
+
+| Owner | Reference | Code |
+|---|---|---|
+| The Spartan's `bipd` (`halo3\...\mp_masterchief`) | `unit.hud_interfaces`: one interface, `halo3\ui\chud\spartan_h3_hud` | `characters::spartan_biped` from `BipedSource::hud`; a map without `ui\chud\spartan` keeps the template's HUD, a named loss |
+| Each Halo 3 `weap` | `hud` (`+0x2b0`): `<chdt path>_h3_hud` | `arsenal` (`hud_key`, [weapons.md](weapons.md)) |
+| The multiplayer globals (`mulg`) of a build under `halo3` | universal `+0x540`: `halo3\ui\chud\scoreboard_h3_hud` | the sandbox's `scoreboard` row ([The scoreboard](#the-scoreboard)) |
+
+Both owners belong to the `halo3` sandbox alone, so no HUD swap pairs them. `hud: halo3` makes `hud::style_of` answer `HudStyle::Halo3` for a level built under it (`sandbox::Built::halo3_hud`); the style moves the sensor. `HudSwap::halo3` stays optional in the manifest for an owner shared with another game's HUD.
+
+## The importer step
+
+`h2 import halo3` runs `h3_store_hud::hud` after the bitmaps. For each `chdt` with a shield collection (the player's), a `weapon_stats` or `crosshair` collection (a weapon's, a turret's), or the path `ui\chud\scoreboard` it plans, writes `<halo3 path>_h3_hud` as an `nhdt`, and puts one ramp per meter sprite as `<halo3 bitmap path>_ramp<sequence>`. A meter whose sequence gives no sprite size gets no ramp and is left out by name; the rest of its HUD is written. Errors are named, as for every step.
+
+The report prints the counts and each widget left out. `HudStep::pairs` lists each HUD's owners in the map (the `bipd` ending in the player's name, the `weap` named as the HUD) for the report.
+
+## What draws and what does not
+
+| Part | State |
+|---|---|
+| Shield meter and border, helmet frame, tracker frame and 25 m label | planned |
+| Frag and plasma grenades, side by side, counts, selected highlight | planned |
+| Weapon panel: icon, ammo meter (ticks), reserve count, divider; stowed weapon's icon; crosshair | planned |
+| Halo 3's colours of static sprites and crosshairs | planned: baked at rest ([Colours](#colours)) |
+| Halo 3's colours of meters and texts | not planned: Halo 2's meter and text shaders colour from their constants |
+| Animations (`chad`: dimming, flashes, ping), warning flashes, overshield layers | not planned: Halo 2's widgets have no animation tags |
+| Spike and fire grenades | not planned: Halo 2 has two grenade types |
+| Zoom-level widgets (scopes, binoculars), `extend_border` | not planned |
+| Scoreboard: both rows' meters and scores, variant name, time left, talking player, arming meter | planned, fed as Halo 2's scoreboard ([The scoreboard](#the-scoreboard)) |
+| Scoreboard possession icons and the viewer's marker | not planned: they follow the drawn score's width |
+| Messages, training, navpoints, medals, kudos counts | not planned |
+| Other views (720p, split screen) | the 480i full-screen view only |
+
+## Not verified
+
+- A render or a game run.
+- The baked colours' encoding: Halo 3's shaders end with `sqrt(rgb)` when `ldr_gamma2` is set, and which target the HUD draws to is not read. The bake stores the linear result.
+- Halo 3's widget alpha: the shaders multiply by `c31.w`, whose packing from `scalar_output_e`/`f` is not read; the bake keeps the texel's alpha.
+- The texture channels the shaders read as G, B and A (the fetch constant's swizzle): the bake takes the decoded texel's.
+- Which scoreboard row is the viewer's at rest (`SCOREBOARD_ROW`): the writer of HUD state `+0x1410` is not found.
+- The mirror reading (a flipped copy across the placement point).
+- That Halo 3's 480i virtual frame meets Halo 2's frame at its corners (both safe areas): the tracker sits 8 virtual pixels outside it, as in Halo 3.
+- Halo 2's rounds input for the loaded-ammo meter, and the ramps' fill direction.
+- The text widgets' placement: Halo 2's offset is the text's top, Halo 3's origin (0, 0) centres it; Halo 2's number font, not Halo 3's.
+- That Halo 2's `nhdt` draw takes Halo 3 bitmaps' sprite sequences as authored (it takes the converted sequence's first sprite).

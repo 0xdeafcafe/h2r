@@ -83,7 +83,7 @@ The game start, the update stream and the start point serve the determinism test
 
 ## Playback
 
-Playback builds each frame's `FrameScene` ([framescene.md](../../rewrites/frame-scene/frame-scene.md)) from the track and hands it to the native renderer. No simulation steps, no guest game tick runs.
+Playback builds each frame's `FrameScene` ([framescene.md](../../engine/frame-scene/frame-scene.md)) from the track and hands it to the native renderer. No simulation steps, no guest game tick runs.
 
 ```mermaid
 flowchart LR

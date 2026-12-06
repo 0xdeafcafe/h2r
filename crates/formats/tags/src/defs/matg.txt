@@ -1,14 +1,14 @@
 # matg: game globals. Only the offsets this repo reads with a known meaning are named.
-# Evidence: crates/extensions/game-core/src/aim_assist.rs, crates/tools/h1convert/src/globals.rs, crates/tools/h1objects/src/base.rs,
+# Evidence: crates/extensions/game-core/src/aim_assist.rs, crates/games/h1-convert/src/globals.rs, crates/games/h1-objects/src/base.rs,
 # crates/formats/content/src/campaign_list.rs, crates/extensions/game-core/src/level_boot.rs, crates/apps/cmd-live/src/live_catalog.rs,
-# crates/formats/tags/src/localization.rs, crates/rewrites/engine/src/locale.rs, docs/formats/tags/ui.md, localization.md, map-format.md,
-# docs/extensions/h1-runtime/campaign-picker.md, docs/extensions/game/aim-assist.md.
+# crates/formats/tags/src/localization.rs, crates/engine/engine/src/locale.rs, docs/formats/tags/ui.md, localization.md, map-format.md,
+# docs/games/h1-runtime/campaign-picker.md, docs/extensions/game/aim-assist.md.
 # matg 0x284..0x2fc is an engine extension: Halo 3's player information
 # (`matg +0x158`), its six falling damage references (`matg +0x170`) and
 # its four grenade slots (`matg +0x11c`, past Halo 2's two),
-# which Halo 2's matg has no named field for, written by h3convert into the
+# which Halo 2's matg has no named field for, written by h3-convert into the
 # Halo 3 globals sheet and read for a matg in Halo 3's format
-# (docs/rewrites/h3-bipeds.md, "The extension bytes"). Halo 3's
+# (docs/games/h3/bipeds.md, "The extension bytes"). Halo 3's
 # player control (`seconds_to_start` to `full_speed_multiplier`), falling
 # distances and damage table are Halo 2's own fields (`player_control`,
 # `harmful_falling_distance`, `maximum_falling_distance`, `damage_table`); the
@@ -234,13 +234,13 @@ group matg 0x2fc align 16 retail=0x284
     0x1f8 f32 hard_player_vehicle_ram_chance
     0x1fc f32 imposs_player_vehicle_ram_chance
     0x200 unknown 0x84
-  0x100 block grenades 0x2c align 16 -- V one element per grenade type, 0 fragmentation, 1 plasma; h1convert/src/globals.rs:21,227
-    0x0 i16 maximum_count -- V maximum carried; h1convert/src/globals.rs:231
+  0x100 block grenades 0x2c align 16 -- V one element per grenade type, 0 fragmentation, 1 plasma; h1-convert/src/globals.rs:21,227
+    0x0 i16 maximum_count -- V maximum carried; h1-convert/src/globals.rs:231
     0x2 unknown 0x2
     0x4 tagref tagref_4
     0xc unknown 0x10
-    0x1c tagref equipment groups=eqip -- V; h1convert/src/globals.rs:233
-    0x24 tagref projectile groups=proj -- V; h1convert/src/globals.rs:234
+    0x1c tagref equipment groups=eqip -- V; h1-convert/src/globals.rs:233
+    0x24 tagref projectile groups=proj -- V; h1-convert/src/globals.rs:234
   0x108 block block_108 0x108 align 8
     0x0 tagref tagref_0
     0x8 tagref tagref_8
@@ -326,11 +326,11 @@ group matg 0x2fc align 16 retail=0x284
     0x104 tagref tagref_104
     0x10c tagref tagref_10c
     0x114 tagref tagref_114
-  0x138 block player_representations 0xbc align 4 -- E 0x0014f040: the player unit by representation index; h1convert/src/globals.rs:5,37
-    0x0 tagref first_person_hands groups=mode -- E 0x001676aa: first-person arms model; V; h1convert/src/globals.rs:44-50
-    0x8 tagref first_person_body -- V every retail element names its fp_body here; h1convert/src/globals.rs:48
+  0x138 block player_representations 0xbc align 4 -- E 0x0014f040: the player unit by representation index; h1-convert/src/globals.rs:5,37
+    0x0 tagref first_person_hands groups=mode -- E 0x001676aa: first-person arms model; V; h1-convert/src/globals.rs:44-50
+    0x8 tagref first_person_body -- V every retail element names its fp_body here; h1-convert/src/globals.rs:48
     0x10 unknown 0xa0
-    0xb0 tagref unit applies=creation -- E 0x0014f0c2: the unit a player spawns as; h1convert/src/globals.rs:12-14,42
+    0xb0 tagref unit applies=creation -- E 0x0014f0c2: the unit a player spawns as; h1-convert/src/globals.rs:12-14,42
     0xb8 unknown 0x4
   0x140 block block_140 0x68 align 4
     0x0 unknown 0x8
@@ -355,25 +355,25 @@ group matg 0x2fc align 16 retail=0x284
     0x14 f32 ground_depth_scale
     0x18 f32 ground_damp_fraction_scale
     0x1c unknown 0x8
-  0x150 block materials 0xb4 align 8 -- V a material index is its position here; h1objects/src/base.rs:24
-    # A Halo 3 build appends Halo 3's materials after these (h1convert::materials::sheet,
-    # docs/tools/h3/geometry.md "Global materials"). Their sheet element is this element plus a
+  0x150 block materials 0xb4 align 8 -- V a material index is its position here; h1-objects/src/base.rs:24
+    # A Halo 3 build appends Halo 3's materials after these (h1_convert::materials::sheet,
+    # docs/games/h3/geometry.md "Global materials"). Their sheet element is this element plus a
     # 0x60-byte extension no build copies (the engine strides by 0xb4): +0xb4 i16 build index,
     # +0xb6 i16 Halo 3 index, +0xb8 string alias, +0xbc u16 Halo 3 flags, +0xc0 u32 physics flags,
     # +0xc4 f32[8] water drag, +0xe4 five tagrefs (sound melee small and large, water ripple small,
     # medium, large), +0x10c u32 Halo 3 inheritance flags, +0x110 i16[2] first underwater proxy.
-    0x0 string name -- V; h1objects/src/base.rs:25
-    0x4 string parent_name -- h1convert::materials::sheet::PARENT_NAME
+    0x0 string name -- V; h1-objects/src/base.rs:25
+    0x4 string parent_name -- h1_convert::materials::sheet::PARENT_NAME
     0x8 unknown 0x8
-    0x10 string general_armor -- h1convert::materials::sheet::GENERAL_ARMOR
-    0x14 string specific_armor -- h1convert::materials::sheet::SPECIFIC_ARMOR
+    0x10 string general_armor -- h1_convert::materials::sheet::GENERAL_ARMOR
+    0x14 string specific_armor -- h1_convert::materials::sheet::SPECIFIC_ARMOR
     0x18 unknown 0x4
     0x1c f32 friction -- E 0x00182b90 reads it by index after a bound check on the count; sim-havok/src/halo/callback.rs
     0x20 f32 restitution -- E 0x00182b90; sim-havok/src/halo/callback.rs
-    0x24 f32 density -- h1convert::materials::sheet::DENSITY
+    0x24 f32 density -- h1_convert::materials::sheet::DENSITY
     0x28 unknown 0x8
     0x30 tagref breakable_surface
-    0x38 tagref sound_sweetener_small -- the sweeteners: h1convert::materials::sheet::SWEETENERS
+    0x38 tagref sound_sweetener_small -- the sweeteners: h1_convert::materials::sheet::SWEETENERS
     0x40 tagref sound_sweetener_medium
     0x48 tagref sound_sweetener_large
     0x50 tagref sound_sweetener_rolling
@@ -385,7 +385,7 @@ group matg 0x2fc align 16 retail=0x284
     0x0 unknown 0x20
   0x160 block block_160 0xc align 4
     0x0 f32[3] color
-  0x168 tagref multiplayer_globals groups=mulg -- E (weapon list via 0x0015eb80); h1convert/src/globals.rs:331
+  0x168 tagref multiplayer_globals groups=mulg -- E (weapon list via 0x0015eb80); h1-convert/src/globals.rs:331
   0x170 block start_levels 0x8 align 4 -- E 0x19c270: one element whose block lists the levels the game starts; boot/src/level_boot.rs:93; content/src/campaign_list.rs:9
     0x0 block levels 0x108 align 4 -- E 0x19c270; content/src/campaign_list.rs:42
       0x0 u32 campaign_id -- E; free slot -1; content/src/campaign_list.rs:45; level_boot.rs:95

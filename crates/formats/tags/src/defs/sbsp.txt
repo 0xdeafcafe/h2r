@@ -1,6 +1,6 @@
 # sbsp: structure BSP. Names from crates/formats/tags/src/structure.rs (StructureRender), pathfinding.rs
 # (PathfindingData), collision.rs (Bsp::decode_structure), crates/apps/cmd-live/src/live_weather.rs and
-# crates/tools/h1convert/src/ambience.rs; evidence in docs/formats/tags/structure-bsp.md, pathfinding.md, mopp.md.
+# crates/games/h1-convert/src/ambience.rs; evidence in docs/formats/tags/structure-bsp.md, pathfinding.md, mopp.md.
 # The schema infers the cluster (+0x9c, engine stride 0xb0), material (+0xa4) and instanced
 # definition (+0x138, engine stride 0xc8) elements too small, so their fields stay typed-only here.
 group sbsp 0x23c align 16
@@ -38,7 +38,7 @@ group sbsp 0x23c align 16
   0x6c unknown 0x18
   0x84 block weather_palette 0x88 align 4 -- E 0x00036cb8, 0x000385a3 (structure-bsp.md:84); V the layout live_weather reads (live_weather.rs:7-8,35-36)
     0x0 u8[32] name -- V palette entry name, read as text (live_weather.rs:178)
-    0x20 tagref weather_system groups=weat -- V the only place a weat is named besides scnr+0x260 (live_weather.rs:36; h1convert/tests/h2_scenario.rs:186-190)
+    0x20 tagref weather_system groups=weat -- V the only place a weat is named besides scnr+0x260 (live_weather.rs:36; h1-convert/tests/h2_scenario.rs:186-190)
     0x28 unknown 0x2c
     0x54 f32[3] wind_direction
     0x60 f32 wind_magnitude

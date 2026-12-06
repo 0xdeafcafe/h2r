@@ -270,7 +270,7 @@ fn a_save_changes_only_the_edited_bytes() {
 }
 
 /// The owner's disc: every HUD of a multiplayer map draws, and the
-/// retail `ui\hud\masterchief` lands where docs/extensions/h1-runtime/health.md says:
+/// retail `ui\hud\masterchief` lands where docs/games/h1-runtime/health.md says:
 /// its shield meter (special type 5) at x 47..175, y 346..378 and its
 /// motion tracker at x 47..130, y 360..443; every drawn widget of every
 /// HUD stays on the screen.

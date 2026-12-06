@@ -1,7 +1,7 @@
 //! The CPU reference of the lighting arm's evaluator: the irradiance a
 //! bundle texel gives a normal, in either basis
-//! (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "The evaluator";
-//! Halo 3's maths is docs/tools/h3/lighting.md). `shaders::psh::LIGHTMAP_WGSL`
+//! (docs/engine/native-render/lighting/gpu-lightmaps.md, "The evaluator";
+//! Halo 3's maths is docs/games/h3/lighting.md). `shaders::psh::LIGHTMAP_WGSL`
 //! is the same function on the GPU.
 //!
 //! The result is irradiance: a diffuse surface of albedo `a` sends
@@ -129,7 +129,7 @@ fn sub_scaled(a: [f32; 3], k: f32, b: [f32; 3]) -> [f32; 3] {
 }
 
 /// The live sun in a texel's tangent frame, with the baked `V`
-/// (docs/rewrites/native-render/lighting/live-sun-facing.md, "The
+/// (docs/engine/native-render/lighting/live-sun-facing.md, "The
 /// facing"): the CPU reference of `shaders::psh`'s `xps_lm_live_sun`, which
 /// Lighting Dynamic's arm hands [`Sample::irradiance`] as the sun in place
 /// of the stored one.

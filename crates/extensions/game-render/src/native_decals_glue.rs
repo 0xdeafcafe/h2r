@@ -171,7 +171,7 @@ struct Program {
 }
 
 /// The semantic the decal vertex's packed word is declared with
-/// (`0x0043f7b9`, docs/rewrites/native-render/objects/native-decals.md, "Geometry and
+/// (`0x0043f7b9`, docs/engine/native-render/objects/native-decals.md, "Geometry and
 /// programs").
 const PACKED_SEMANTIC: u16 = 3;
 /// The globals' rasterizer data: the block `+0x108` (count) and `+0x10c`
@@ -421,7 +421,7 @@ impl Stage for DecalPass {
         "decals"
     }
 
-    /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md)
+    /// Both eyes in one multiview pass (docs/engine/native-render/stereo-single-pass.md)
     /// when every item's program has its `vs_stereo` entry: a decal
     /// samples only its own bitmap, so the eyes differ in the view
     /// registers the eye block carries.

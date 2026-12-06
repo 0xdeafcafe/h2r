@@ -1,14 +1,14 @@
 # Simulation state and the experimental compiler tier
 
 Status: Partly built. The typed state views and the leaf compiler exist.
-Code: `crates/rewrites/sim-state`, `crates/recompiler/emit/src/sim.rs`.
+Code: `crates/engine/sim-state`, `crates/recompiler/emit/src/sim.rs`.
 Switch: none.
 
 ## Simulation state
 
 `crates/hooking/guest-layout` names the retail layouts and globals.
-`crates/rewrites/sim-state` uses them to expose typed simulation state
-across the guest boundary. The [simulation rewrite design](../rewrites/sim-rewrite.md)
+`crates/engine/sim-state` uses them to expose typed simulation state
+across the guest boundary. The [simulation rewrite design](sim-rewrite.md)
 describes where Rust subsystems take ownership of that state.
 
 ## 4.2 Sim-tier contract

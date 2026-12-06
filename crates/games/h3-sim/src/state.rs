@@ -1,5 +1,5 @@
 //! The state a Halo 3 biped carries from tick to tick
-//! (docs/rewrites/h3-bipeds.md, "Saves, networking and determinism"), and
+//! (docs/games/h3/bipeds.md, "Saves, networking and determinism"), and
 //! its fixed little-endian layout in the world's `H3` section.
 
 use sim_world::{Reader, RestoreError, Writer};

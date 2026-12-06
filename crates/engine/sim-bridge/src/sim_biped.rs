@@ -1,0 +1,932 @@
+//! The biped update's typed systems as entries (docs/engine/
+//! sim-world-design.md, slice K3): the live [`BipedCalls`] host over the
+//! entry's `Cx` and one entry per replaced point. The kernels are in
+//! `sim_objects::biped`; each reads and writes the guest's memory in place
+//! and awaits the guest functions it still needs, which the tables below
+//! state with the registers each reads (all others dead).
+//!
+//! | Entry | In | Out |
+//! |---|---|---|
+//! | `e6830` | stack: object, `ret 4` | `al` did something |
+//! | `e68c0` | `ecx` action, stack: object, `ret 4` | |
+//! | `e2d80` | stack: object, `ret 4` | `al` |
+//! | `e45e0` | `esi` object | |
+//! | `e4c50` | `edi` object | |
+//! | `de190` | `eax` object | |
+//! | `dd990` | stack: object, `ret 4` | |
+//! | `dd360` | stack: object, `ret 4` | `al` |
+//!
+//! `dd990` keeps its locals (the output block, the physics record) in guest
+//! frames below the entry's `ESP` ([`BipedHost::frame`]); every call it
+//! makes lies below them. Its landing update takes the speed in `xmm2`,
+//! which no entry sees: only the post update calls it, so the kernel is
+//! called with the float the post update holds.
+//!
+//! | Callee | In | Out |
+//! |---|---|---|
+//! | an action callback | `eax` callback, `ecx` object, stack: object, index | `al` |
+//! | an action handler | stack: object, `&request` (eight words) | `al`; the request |
+//! | `1e54d0` | `edi` the body's `+3dc`, stack: state | |
+//! | `10f430` | `eax` 2, stack: object, four names, 0, 0 | |
+//! | `bfa40` | `eax` object, stack: 0 | |
+//! | `ba1d0` | `eax` object, `ecx` `&frame`, stack: 0 | the frame |
+//! | `e4d90` | `edx` 2, stack: object, kind, float | |  (a kernel, [`sim_objects::biped::impact`]; its `188180` too)
+//! | the marker transforms | `eax` body, `ebx` `&buffer`, `cl` 0, `esi` matrices, stack: object, name, 1 | `ax`; the buffer |
+//! | `cba50` | `eax` object, stack: `&aim`, 0 | the aim |
+//! | `25aad0` | `eax` actor, `edx` actors' data, `ecx` `&rate`, stack: `&rate` | the rate |
+//! | `e4770` | `edi` object, `esi` body, stack: object | `al` |
+//! | `badc0` | `eax` contact, stack: -1 | `eax` |
+//! | `1c9c00` | `eax` contact | |
+//! | `1fb6f0` | stack: object | `al` |
+//! | `baf80` | `ecx` object | `eax` the root |
+//! | `1ec500` | `edi`, `esi` object | `al` |
+//! | `d6660` | `edx` `&packet`, stack: effect | the packet |
+//! | `d66d0` | stack: object, `&packet + 8` | |
+//! | `d7b80` | stack: `&packet`, object, -1, -1, -1, 0 | |
+//! | `b7740` | `eax` object, `ecx` `&linear`, `edi` 0, stack: 0 | |
+//! | `1c4b00` | `eax` object, `ebx` `&velocity`, stack: 0, 1 | the velocity |
+//! | `b9b90` | `edx` 0, stack: object | |
+//! | `b7360` | `eax` object | |
+//! | `bba20` | `eax` object | |
+//! | `1d1c10` | `esi` component, `edi` object | `al` |
+//! | `b9dd0` | `eax` object, `esi` `&out` | the out words |
+//! | `1e5a60` | `eax` `&record`, `ecx` `&out`, `ebx` `&body[+3dc]` | the out block |
+//! | `1efb40` | `esi` `&buffer`, `edi` key, stack: object | `al` |
+//! | `1efd80` | stack: `&buffer`, key | `eax` the shape |
+//! | `1cfdf0` | `edx`, `esi` component, `xmm2` speed | `al` |
+//! | `1201a0` | `eax` `&vector`, `ecx` basis | the vector |
+//! | `1e20b0` | `eax` actor | `xmm0` |
+//! | `1697c0` | stack: flags, `&start`, `&delta`, -1, -1, `&out` | `al`; the record |
+//! | `114b60` | `eax` -1, `edx` e, stack: object, d, 0 | |
+//! | `ba160` | `eax` object, stack: `&out` | the out block |
+//! | `1e68a0` | `eax` `&record`, `ecx` `&body[+3dc]`, `bl`, ten stack words | the record |
+//! | `1d0870` | `eax` index, `ecx` component record, `edi` `&out` | the out words |
+//! | `e3380` | stack: object | |
+//! | `e3700` | `eax` object | |
+//! | `30bf0` | `eax` `&vector` | the vector, `xmm0` its length |
+//! | `e01d0` | stack: object, `&record` | `al` |
+//! | `dc5c0` | stack: object, `&out` | the out block |
+//! | `1e5af0` | `eax` `&out`, `ecx` up, `edx` state, stack: forward | the out block |
+//! | `e0ef0` | stack: object | `al` |
+//! | `1cd070` | `eax` name, `ecx` block, stack: three request words, flags, `3f` | `al` |
+//! | `113740` | `eax` object | |
+//! | `1cc0a0` | `esi` block | `al` |
+//! | `ba350` | `esi` object, stack: rate | |
+//! | `113410` | stack: object | |
+//! | `e3910` | `eax` object | |
+//! | `10f340` | `eax` object, stack: request, name | `al` |
+//! | `113e40` | `eax` object | `al` |
+//! | `b58c0` | stack: entity, flags | |
+//! | `111650` | stack: object, `&record` | `al` |
+//!
+//! `dd360` keeps its record (three words) and its movement output block in a
+//! guest frame at retail's offsets ([`BipedHost::frame`]).
+
+use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Regs, Ret};
+use guest_layout::points;
+use hooks::Builder;
+use sim_objects::biped::impact;
+use sim_objects::biped::state3_step;
+use sim_objects::biped::local_pose::{self, Frame, FrameHost, RootArgs};
+use sim_objects::biped::{self, BipedHost};
+use sim_objects::{ObjectCore, ObjectTable};
+
+use crate::callouts::{Scratch, call};
+use crate::sim_damage_appliers::callees::Rt;
+
+#[cfg(test)]
+mod impact_tests;
+#[cfg(test)]
+mod state3_step_tests;
+#[cfg(test)]
+mod local_pose_tests;
+
+/// The label of the entries.
+pub const LABEL: &str = "biped: typed";
+
+/// The points whose register-level bodies these replace.
+pub const REPLACED: [&points::Point; 9] = [
+    &points::UNIT_ACTIONS_UPDATE,
+    &points::BIPED_ACTION,
+    &points::BIPED_TIMER_UPDATE,
+    &points::BIPED_FALL_UPDATE,
+    &points::BIPED_ANIMATION_STATE_UPDATE,
+    &points::BIPED_LOOK_UPDATE,
+    &points::BIPED_POST_UPDATE,
+    &points::BIPED_JUMP,
+    &points::BIPED_UPDATE,
+];
+
+const ENTER_STATE: u32 = 0x001e_54d0;
+const ANIMATION_START: u32 = 0x001c_d070;
+const CHANNELS_RESET: u32 = 0x0011_3740;
+const BLOCK_BUSY: u32 = 0x001c_c0a0;
+const OBJECT_RATE: u32 = 0x000b_a350;
+const CHANNELS_UPDATE: u32 = 0x0011_3410;
+const ROOT_FRAME: u32 = 0x000b_dc40;
+const INVERT_FRAME: u32 = 0x0014_1590;
+const COMPOSE_FRAME: u32 = 0x0014_2a60;
+const CROUCH_RATE: u32 = 0x0025_aad0;
+const SUPPORT_VELOCITY: u32 = 0x0010_9e00;
+const ACTOR_JUMP: u32 = 0x001f_5560;
+const CONTACT_ACCEPTS: u32 = 0x000b_adc0;
+const CONTACT_NOTICE: u32 = 0x001c_9c00;
+const CONTACT_TARGET: u32 = 0x001f_b6f0;
+const AI_HOOK: u32 = 0x001e_c500;
+const DAMAGE_APPLY: u32 = 0x000d_66d0;
+const DAMAGE_SEND: u32 = 0x000d_7b80;
+const CLAMP_VELOCITY: u32 = 0x001c_4b00;
+const COMPONENT_UPDATE: u32 = 0x001d_1c10;
+const PHYSICS_STEP: u32 = 0x001e_5a60;
+const SHAPE_FIND: u32 = 0x001e_fb40;
+const SHAPE_OF: u32 = 0x001e_fd80;
+const LANDING_GATE: u32 = 0x001c_fdf0;
+const CONTACT_ORIENT: u32 = 0x0012_01a0;
+const ACTOR_SPEED: u32 = 0x001e_20b0;
+const STUCK_REPORT: u32 = 0x0011_4b60;
+const WORLD_MATRIX: u32 = 0x000b_a160;
+const PHYSICS_PREPARE: u32 = 0x001e_68a0;
+const BODY_VELOCITY: u32 = 0x001d_0870;
+const SEAT_UPDATE: u32 = 0x000e_3380;
+const SEAT_EXIT: u32 = 0x000e_3700;
+const MOVE_VECTORS: u32 = 0x001e_5af0;
+const STATE3_TURN: u32 = 0x000e_3910;
+const ANIMATION_READY: u32 = 0x0010_f340;
+const POST_STATE: u32 = 0x0011_3e40;
+const ENTITY_EVENT: u32 = 0x000b_58c0;
+const NORMALIZE: u32 = 0x0003_0bf0;
+const NONE: u32 = u32::MAX;
+/// The first float of the record `[0x51e9c4]` points to: the world's gravity,
+/// in world units a second squared (4.1712594 standard).
+const GRAVITY: u32 = 0x0051_e9c4;
+/// The `imm32` of the `push` at `e323d`: the flags of the collision query
+/// the ground probe `e30c0` makes down from a biped.
+const RAY_FLAGS: u32 = 0x000e_323e;
+
+/// The live host: the arena's objects imported into a table, the guest's
+/// other memory and guest calls through the entry's `Cx`.
+pub struct BipedCalls {
+    cx: Cx,
+    /// The bytes of guest stack the kernel's frames hold ([`BipedHost::frame`]).
+    held: u32,
+    table: ObjectTable,
+    /// The object being updated: a callout's return reads its tree again.
+    object: u32,
+    /// The game stores a registered step reads, taken from the process the
+    /// first time the step asks ([`BipedHost::step_store`]) and given back at
+    /// the entry's end.
+    stores: Option<sim_objects::steps::HeldStores>,
+}
+
+/// The table the last biped entry worked on, for the next one
+/// ([`BipedCalls::new`]). An entry takes it and puts its own back at its
+/// end, so an entry that runs inside another's callout imports its own.
+static HELD: std::sync::Mutex<Option<ObjectTable>> = std::sync::Mutex::new(None);
+
+impl BipedCalls {
+    /// The host for one entry on `object`. The table is the one the last
+    /// entry left ([`HELD`]) when it still stands for the arena: the
+    /// allocation state agrees and `object`'s tree reads again
+    /// ([`ObjectTable::resync_tree`]); otherwise the arena is imported.
+    pub fn new(cx: Cx, object: u32) -> Self {
+        let held = HELD.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(mut table) = held {
+            if cx.read(|m| table.resync_tree(m, object)).unwrap_or(false) {
+                // A read again is not a change to write back.
+                table.clear_dirty();
+                return Self { cx, held: 0, table, object, stores: None };
+            }
+        }
+        let table = cx
+            .read(|m| ObjectTable::import(m))
+            .unwrap_or_else(|e| panic!("biped: the objects array does not import: {e:?}"))
+            .unwrap_or_else(|| panic!("biped: the update ran with no objects array"));
+        Self { cx, held: 0, table, object, stores: None }
+    }
+
+    /// The entry's end: the changed slots go back to the arena and the
+    /// table is kept for the next entry.
+    pub fn finish(mut self) {
+        self.flush();
+        if let Some(stores) = self.stores.take() {
+            sim_objects::steps::put_stores(stores);
+        }
+        *HELD.lock().unwrap_or_else(|e| e.into_inner()) = Some(self.table);
+    }
+
+    /// The changed slots go back to the arena.
+    fn flush(&mut self) {
+        let dirty = self.table.dirty_slots();
+        if dirty.is_empty() {
+            return;
+        }
+        self.cx
+            .write(|m| self.table.scatter_slots_at(m, &dirty, "sim_biped flush"))
+            .unwrap_or_else(|e| panic!("biped: the changed slots do not scatter: {e:?}"));
+        self.table.clear_dirty();
+    }
+
+    /// The table, as the arena has it after a callee wrote: imported again
+    /// when the arena's allocation state moved, else the object's tree (the
+    /// root it rides in and every child below) is read again.
+    fn reload(&mut self) {
+        let agrees = self
+            .cx
+            .read(|m| self.table.agrees_with(m))
+            .unwrap_or_else(|e| panic!("biped: the objects array is unreadable after a callout: {e:?}"));
+        if !agrees {
+            self.table = self
+                .cx
+                .read(|m| ObjectTable::import(m))
+                .unwrap_or_else(|e| panic!("biped: the objects array does not import after a callout: {e:?}"))
+                .unwrap_or_else(|| panic!("biped: a callout removed the objects array"));
+            return;
+        }
+        let cap = self.table.capacity();
+        let mut root = self.object;
+        for _ in 0..cap {
+            self.refresh_slot(root);
+            let parent = self.link(root, ObjectCore::PARENT);
+            if parent == NONE {
+                break;
+            }
+            root = parent;
+        }
+        let mut stack = vec![root];
+        let mut seen = 0;
+        while let Some(o) = stack.pop() {
+            seen += 1;
+            assert!(seen <= cap, "biped: the object tree of {:#x} loops", self.object);
+            let mut child = self.link(o, ObjectCore::FIRST_CHILD);
+            while child != NONE {
+                self.refresh_slot(child);
+                stack.push(child);
+                child = self.link(child, ObjectCore::NEXT_SIBLING);
+                seen += 1;
+                assert!(seen <= cap, "biped: the siblings of {:#x} loop", self.object);
+            }
+        }
+        // A read again is not a change to write back.
+        self.table.clear_dirty();
+    }
+
+    /// Object `raw`'s slot read again from the arena; nothing when the
+    /// table holds no live object in it.
+    fn refresh_slot(&mut self, raw: u32) {
+        let Some(h) = self.table.handle_at(raw as u16) else { return };
+        self.cx
+            .read(|m| self.table.refresh(m, h))
+            .unwrap_or_else(|e| panic!("biped: the slot of {raw:08x} is unreadable after a callout: {e:?}"));
+    }
+
+    /// A link of object `raw`, none when the table holds no such object.
+    fn link(&self, raw: u32, field: guest_layout::Off<guest_layout::Datum>) -> u32 {
+        self.table.at_slot_of(raw).map_or(NONE, |(_, r)| r.field(field).raw())
+    }
+
+    /// A callout with its frame below the kernel's own frames: the table
+    /// goes out before it and comes back after it.
+    async fn go(&mut self, what: &str, g: GuestCall) -> Regs {
+        self.flush();
+        let reserve = g.reserve.max(self.held);
+        let regs = call(&self.cx, what, g.reserve(reserve)).await;
+        self.reload();
+        regs
+    }
+
+    /// A block for one callout's pointers, below the kernel's frames.
+    fn scratch(&self, bytes: u32) -> Scratch {
+        let bytes = bytes.next_multiple_of(16);
+        Scratch { base: self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(bytes), bytes: self.held + bytes }
+    }
+
+    fn put(&mut self, addr: u32, bytes: &[u8]) {
+        self.cx.write(|m| m.write(addr, bytes)).unwrap_or_else(|e| panic!("biped: write {addr:#x}: {e:?}"));
+    }
+}
+
+impl BipedCalls {
+    /// The thirteen words at guest address `at`.
+    fn frame_words(&self, at: u32) -> Frame {
+        std::array::from_fn(|i| self.read32(at + 4 * i as u32))
+    }
+
+    fn put_frame(&mut self, at: u32, frame: &Frame) {
+        let bytes: Vec<u8> = frame.iter().flat_map(|w| w.to_le_bytes()).collect();
+        self.put(at, &bytes);
+    }
+}
+
+impl FrameHost for BipedCalls {
+    async fn root_frame(&mut self, a: RootArgs) -> Frame {
+        let body = self.body_addr(a.object);
+        let s = self.scratch(0x34);
+        let g = s.below(
+            GuestCall::new(ROOT_FRAME)
+                .eax(body.wrapping_add(0x7c))
+                .ecx(body.wrapping_add(0x70))
+                .ebx(u32::from(a.parent_mirrored))
+                .args([body.wrapping_add(0x64), a.scale, a.flags, a.parent, s.at(0)]),
+        );
+        self.go("biped root frame bdc40", g).await;
+        self.frame_words(s.at(0))
+    }
+
+    async fn invert_frame(&mut self, m: Frame) -> Frame {
+        let s = self.scratch(0x68);
+        self.put_frame(s.at(0), &m);
+        let g = s.below(GuestCall::new(INVERT_FRAME).ecx(s.at(0)).eax(s.at(0x34)));
+        self.go("biped frame inverse 141590", g).await;
+        self.frame_words(s.at(0x34))
+    }
+
+    async fn compose_frame(&mut self, parent: Frame, child: Frame) -> Frame {
+        let s = self.scratch(0x9c);
+        self.put_frame(s.at(0), &parent);
+        self.put_frame(s.at(0x34), &child);
+        let g = s.below(GuestCall::new(COMPOSE_FRAME).ecx(s.at(0)).edx(s.at(0x34)).args([s.at(0x68)]));
+        self.go("biped frame compose 142a60", g).await;
+        self.frame_words(s.at(0x68))
+    }
+}
+
+impl BipedHost for BipedCalls {
+    fn table(&self) -> &ObjectTable {
+        &self.table
+    }
+    fn table_mut(&mut self) -> &mut ObjectTable {
+        &mut self.table
+    }
+    fn refresh_object(&mut self, object: u32) {
+        self.refresh_slot(object);
+        // A read again is not a change to write back.
+        self.table.clear_dirty();
+    }
+    fn read8(&self, addr: u32) -> u8 {
+        self.cx.read(|m| m.u8(addr)).unwrap_or_else(|e| panic!("biped: read {addr:#x}: {e:?}"))
+    }
+    fn read16(&self, addr: u32) -> u16 {
+        self.cx.read(|m| m.u16(addr)).unwrap_or_else(|e| panic!("biped: read {addr:#x}: {e:?}"))
+    }
+    fn read32(&self, addr: u32) -> u32 {
+        self.cx.read(|m| m.u32(addr)).unwrap_or_else(|e| panic!("biped: read {addr:#x}: {e:?}"))
+    }
+    fn write8(&mut self, addr: u32, v: u8) {
+        self.put(addr, &[v]);
+    }
+    fn write16(&mut self, addr: u32, v: u16) {
+        self.put(addr, &v.to_le_bytes());
+    }
+    fn write32(&mut self, addr: u32, v: u32) {
+        self.put(addr, &v.to_le_bytes());
+    }
+
+    async fn action_callback(&mut self, callback: u32, object: u32, index: u32) -> bool {
+        let g = GuestCall::new(callback).eax(callback).ecx(object).args([object, index]);
+        self.go("biped action callback", g).await.eax as u8 != 0
+    }
+    async fn request_handler(&mut self, handler: u32, object: u32, request: [u32; 8]) -> (u8, u32) {
+        let s = self.scratch(32);
+        let bytes: Vec<u8> = request.iter().flat_map(|w| w.to_le_bytes()).collect();
+        self.put(s.at(0), &bytes);
+        let g = s.below(GuestCall::new(handler).args([object, s.at(0)]));
+        let regs = self.go("biped action request handler", g).await;
+        (regs.eax as u8, self.read32(s.at(0)))
+    }
+    async fn enter_state(&mut self, object: u32, state: u32) {
+        let body = self.body_addr(object).wrapping_add(0x3dc);
+        self.go("biped state 1e54d0", GuestCall::new(ENTER_STATE).edi(body).args([state])).await;
+    }
+    async fn animation_start(&mut self, block: u32, name: u32, args: [u32; 5]) -> u8 {
+        self.go("biped animation start 1cd070", GuestCall::new(ANIMATION_START).eax(name).ecx(block).args(args)).await.eax as u8
+    }
+    async fn channels_reset(&mut self, object: u32) {
+        self.go("biped channels reset 113740", GuestCall::new(CHANNELS_RESET).eax(object)).await;
+    }
+    async fn block_busy(&mut self, block: u32) -> bool {
+        self.go("biped block busy 1cc0a0", GuestCall::new(BLOCK_BUSY).esi(block)).await.eax as u8 != 0
+    }
+    async fn object_rate(&mut self, object: u32, rate: u32) {
+        self.go("biped object rate ba350", GuestCall::new(OBJECT_RATE).esi(object).args([rate])).await;
+    }
+    async fn channels_update(&mut self, object: u32) {
+        self.go("biped channels update 113410", GuestCall::new(CHANNELS_UPDATE).args([object])).await;
+    }
+    async fn timer_unwake(&mut self, object: u32) {
+        // `bfa40`: the typed pose unwake; no mask.
+        local_pose::local_pose(self, object, 0).await;
+    }
+    async fn root_velocity(&mut self, object: u32) -> [u32; 3] {
+        let s = self.scratch(12);
+        self.put(s.at(0), &[0; 12]);
+        let g = s.below(GuestCall::new(points::OBJECT_ROOT_VELOCITY.base).eax(object).ecx(s.at(0)).args([0]));
+        self.go("biped root velocity ba1d0", g).await;
+        [self.read32(s.at(0)), self.read32(s.at(4)), self.read32(s.at(8))]
+    }
+    async fn fall_impact(&mut self, object: u32, kind: u32, weight: u32) {
+        // `e4d90`: the kernel over guest memory
+        // (`sim_objects::biped::impact`); the table goes out before it and
+        // comes back after it, as for a guest call, and its guest callees go
+        // below the kernel's frames.
+        self.flush();
+        let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
+        let mut rt = Rt::new(&self.cx, entry);
+        impact::fall_impact(&mut rt, entry, 2, object, kind, weight).await;
+        self.reload();
+    }
+    async fn look_marker(&mut self, object: u32, body: u32, matrices: u32, name: u32, position: [u32; 3]) -> (bool, [u32; 3]) {
+        let s = self.scratch(0x70);
+        let mut buffer = [0u8; 0x70];
+        for (i, w) in position.iter().enumerate() {
+            buffer[0x60 + 4 * i..0x64 + 4 * i].copy_from_slice(&w.to_le_bytes());
+        }
+        self.put(s.at(0), &buffer);
+        let g = s.below(
+            GuestCall::new(points::SIM_MARKER_TRANSFORMS.base).eax(body).ebx(s.at(0)).ecx(0).esi(matrices).args([object, name, 1]),
+        );
+        let regs = self.go("biped look marker", g).await;
+        let found = regs.eax & 0xffff != 0;
+        (found, [self.read32(s.at(0x60)), self.read32(s.at(0x64)), self.read32(s.at(0x68))])
+    }
+    async fn look_clamp(&mut self, object: u32, aim: [u32; 3]) -> [u32; 3] {
+        let s = self.scratch(12);
+        let bytes: Vec<u8> = aim.iter().flat_map(|w| w.to_le_bytes()).collect();
+        self.put(s.at(0), &bytes);
+        let g = s.below(GuestCall::new(points::UNIT_CLAMP_DIRECTION.base).eax(object).args([s.at(0), 0]));
+        self.go("biped look clamp cba50", g).await;
+        [self.read32(s.at(0)), self.read32(s.at(4)), self.read32(s.at(8))]
+    }
+    async fn crouch_rate(&mut self, actor: u32, actors: u32, rate: u32) -> u32 {
+        let s = self.scratch(4);
+        self.put(s.at(0), &rate.to_le_bytes());
+        let g = s.below(GuestCall::new(CROUCH_RATE).eax(actor).edx(actors).ecx(s.at(0)).args([s.at(0)]));
+        self.go("biped crouch rate 25aad0", g).await;
+        self.read32(s.at(0))
+    }
+    async fn jump(&mut self, object: u32, body: u32) -> bool {
+        let g = GuestCall::new(points::BIPED_JUMP.base).edi(object).esi(body).args([object]);
+        self.go("biped jump e4770", g).await.eax as u8 != 0
+    }
+    async fn contact_accepts(&mut self, contact: u32) -> u32 {
+        self.go("biped contact test badc0", GuestCall::new(CONTACT_ACCEPTS).eax(contact).args([u32::MAX])).await.eax
+    }
+    async fn contact_notice(&mut self, object: u32, contact: u32) {
+        self.go("biped contact notice 1c9c00", GuestCall::new(CONTACT_NOTICE).eax(contact).edi(object)).await;
+    }
+    async fn contact_target(&mut self, object: u32) -> bool {
+        self.go("biped contact target 1fb6f0", GuestCall::new(CONTACT_TARGET).args([object])).await.eax as u8 != 0
+    }
+
+    fn frame(&mut self, bytes: u32) -> u32 {
+        self.held += bytes.next_multiple_of(16);
+        self.cx.entry().esp.wrapping_sub(self.held)
+    }
+    async fn root(&mut self, object: u32) -> u32 {
+        self.go("biped root baf80", GuestCall::new(points::OBJECT_ROOT.base).ecx(object)).await.eax
+    }
+    async fn ai_hook(&mut self, object: u32) -> bool {
+        self.go("biped ai hook 1ec500", GuestCall::new(AI_HOOK).edi(object).esi(object)).await.eax as u8 != 0
+    }
+    async fn damage_packet(&mut self, object: u32, effect: u32) {
+        let s = self.scratch(0x88);
+        self.put(s.at(0x7c), &0xffffu16.to_le_bytes());
+        let g = s.below(GuestCall::new(points::DAMAGE_DATA_INIT.base).edx(s.at(0)).args([effect]));
+        self.go("biped damage init d6660", g).await;
+        let word = self.read32(s.at(4)) | 4;
+        self.put(s.at(4), &word.to_le_bytes());
+        self.put(s.at(0x84), &[1]);
+        let g = s.below(GuestCall::new(DAMAGE_APPLY).args([object, s.at(8)]));
+        self.go("biped damage d66d0", g).await;
+        let g = s.below(GuestCall::new(DAMAGE_SEND).args([s.at(0), object, NONE, NONE, NONE, 0]));
+        self.go("biped damage send d7b80", g).await;
+    }
+    async fn velocity_at(&mut self, object: u32, out: u32) {
+        let g = GuestCall::new(points::OBJECT_ROOT_VELOCITY.base).eax(object).ecx(out).args([0]);
+        self.go("biped root velocity ba1d0", g).await;
+    }
+    async fn set_velocity(&mut self, object: u32, linear: u32) {
+        let g = GuestCall::new(points::OBJECT_SET_VELOCITY.base).eax(object).ecx(linear).edi(0).args([0]);
+        self.go("biped set velocity b7740", g).await;
+    }
+    async fn clamp_velocity(&mut self, object: u32, velocity: u32) {
+        let g = GuestCall::new(CLAMP_VELOCITY).eax(object).ebx(velocity).args([0, 1]);
+        self.go("biped velocity 1c4b00", g).await;
+    }
+    async fn settle(&mut self, object: u32) {
+        let g = GuestCall::new(points::CREATURE_PROBE_REPLICA_PHYSICS.base).edx(0).args([object]);
+        self.go("biped settle b9b90", g).await;
+    }
+    async fn wake(&mut self, object: u32) {
+        self.go("biped wake b7360", GuestCall::new(points::OBJECT_WAKE.base).eax(object)).await;
+    }
+    async fn wake_for_post(&mut self, object: u32) {
+        self.go("biped wake for post bba20", GuestCall::new(points::OBJECT_WAKE_FOR_POST.base).eax(object)).await;
+    }
+    async fn component_update(&mut self, component: u32, object: u32) -> bool {
+        let g = GuestCall::new(COMPONENT_UPDATE).esi(component).edi(object);
+        self.go("biped component 1d1c10", g).await.eax as u8 != 0
+    }
+    async fn world_position(&mut self, object: u32, out: u32) {
+        let g = GuestCall::new(points::OBJECT_WORLD_POSITION.base).eax(object).esi(out);
+        self.go("biped world position b9dd0", g).await;
+    }
+    async fn physics_step(&mut self, record: u32, out: u32, state: u32) {
+        let g = GuestCall::new(PHYSICS_STEP).eax(record).ecx(out).ebx(state);
+        self.go("biped physics step 1e5a60", g).await;
+    }
+    async fn contact_shape(&mut self, object: u32, key: u32) -> Option<u32> {
+        let s = self.scratch(0x20);
+        let g = s.below(GuestCall::new(SHAPE_FIND).esi(s.at(0)).edi(key).args([object]));
+        if self.go("biped contact shape 1efb40", g).await.eax as u8 == 0 {
+            return None;
+        }
+        let g = s.below(GuestCall::new(SHAPE_OF).args([s.at(0), key]));
+        Some(self.go("biped contact shape 1efd80", g).await.eax)
+    }
+    async fn landing_gate(&mut self, component: u32, speed: u32) -> bool {
+        let g = GuestCall::new(LANDING_GATE).edx(component).esi(component).xmm2(u128::from(speed));
+        self.go("biped landing gate 1cfdf0", g).await.eax as u8 != 0
+    }
+    async fn contact_orient(&mut self, vector: u32, basis: u32) {
+        let g = GuestCall::new(CONTACT_ORIENT).eax(vector).ecx(basis);
+        self.go("biped contact orient 1201a0", g).await;
+    }
+    async fn actor_speed(&mut self, actor: u32) -> u32 {
+        self.go("biped actor speed 1e20b0", GuestCall::new(ACTOR_SPEED).eax(actor)).await.xmm0 as u32
+    }
+    async fn collision_query(&mut self, flags: u32, start: u32, delta: u32, out: u32) -> bool {
+        let g = GuestCall::new(points::SIM_COLLISION_QUERY.base).args([flags, start, delta, NONE, NONE, out]);
+        self.go("biped collision query 1697c0", g).await.eax as u8 != 0
+    }
+    async fn stuck_report(&mut self, object: u32) {
+        let g = GuestCall::new(STUCK_REPORT).eax(NONE).edx(0xe).args([object, 0xd, 0]);
+        self.go("biped stuck report 114b60", g).await;
+    }
+    async fn world_matrix(&mut self, object: u32, out: u32) {
+        self.go("biped world matrix ba160", GuestCall::new(WORLD_MATRIX).eax(object).args([out])).await;
+    }
+    async fn physics_prepare(&mut self, record: u32, state: u32, supported: bool, args: [u32; 10]) {
+        let g = GuestCall::new(PHYSICS_PREPARE).eax(record).ecx(state).ebx(u32::from(supported)).args(args);
+        self.go("biped physics prepare 1e68a0", g).await;
+    }
+    async fn body_velocity(&mut self, index: u32, component: u32, out: u32) {
+        let g = GuestCall::new(BODY_VELOCITY).eax(index).ecx(component).edi(out);
+        self.go("biped body velocity 1d0870", g).await;
+    }
+
+    async fn seat_update(&mut self, object: u32) {
+        self.go("biped seat update e3380", GuestCall::new(SEAT_UPDATE).args([object])).await;
+    }
+    async fn seat_exit(&mut self, object: u32) {
+        self.go("biped seat exit e3700", GuestCall::new(SEAT_EXIT).eax(object)).await;
+    }
+    async fn normalize(&mut self, vector: u32) -> u32 {
+        self.go("biped normalize 30bf0", GuestCall::new(NORMALIZE).eax(vector)).await.xmm0 as u32
+    }
+    async fn facing_update(&mut self, object: u32, record: u32) -> bool {
+        // `e01d0`: the kernel over guest memory
+        // (`sim_objects::biped::facing_update`), as `e0ef0` below.
+        self.flush();
+        let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
+        let mut rt = Rt::new(&self.cx, entry);
+        let al = sim_objects::biped::facing_update::facing_update(&mut rt, entry, object, record).await;
+        self.reload();
+        al != 0
+    }
+    async fn movement_input(&mut self, object: u32, out: u32) {
+        // `dc5c0`: the kernel over guest memory
+        // (`sim_objects::biped::movement_input`), as `e01d0` above.
+        self.flush();
+        let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
+        let mut rt = Rt::new(&self.cx, entry);
+        sim_objects::biped::movement_input::movement_input(&mut rt, entry, object, out).await;
+        self.reload();
+    }
+    async fn move_vectors(&mut self, out: u32, up: u32, state: u32, forward: u32) {
+        let g = GuestCall::new(MOVE_VECTORS).eax(out).ecx(up).edx(state).args([forward]);
+        self.go("biped movement vectors 1e5af0", g).await;
+    }
+    async fn movement_step(&mut self, object: u32, record: u32, out: u32) -> bool {
+        // `e24f0`: the kernel over guest memory
+        // (`sim_objects::biped::movement_step`), as `dc5c0` above.
+        self.flush();
+        let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
+        let mut rt = Rt::new(&self.cx, entry);
+        let al = sim_objects::biped::movement_step::movement_step(&mut rt, entry, object, record, out).await;
+        self.reload();
+        al != 0
+    }
+    async fn state3_step(&mut self, object: u32) -> bool {
+        // `e0ef0`: the kernel over guest memory
+        // (`sim_objects::biped::state3_step`), the table out before and back
+        // after, its guest callees below its frames.
+        self.flush();
+        let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
+        let mut rt = Rt::new(&self.cx, entry);
+        let al = state3_step::state3_step(&mut rt, entry, object).await;
+        self.reload();
+        al != 0
+    }
+    async fn state3_turn(&mut self, object: u32) {
+        self.go("biped state 3 turn e3910", GuestCall::new(STATE3_TURN).eax(object)).await;
+    }
+    async fn animation_ready(&mut self, object: u32, request: u32, name: u32) -> bool {
+        self.go("biped animation ready 10f340", GuestCall::new(ANIMATION_READY).eax(object).args([request, name])).await.eax as u8 != 0
+    }
+    async fn post_state(&mut self, object: u32) -> bool {
+        self.go("biped post state 113e40", GuestCall::new(POST_STATE).eax(object)).await.eax as u8 != 0
+    }
+    async fn entity_event(&mut self, entity: u32, flags: u32) {
+        self.go("biped entity event b58c0", GuestCall::new(ENTITY_EVENT).args([entity, flags])).await;
+    }
+    async fn unit_animation(&mut self, object: u32, request: u32) -> bool {
+        let g = GuestCall::new(points::UNIT_ANIMATION_STATE.base).args([object, request]);
+        self.go("biped unit animation 111650", g).await.eax as u8 != 0
+    }
+
+    fn step_store(&mut self, kind: u16) -> Option<&mut dyn sim_world::Store> {
+        self.stores.get_or_insert_with(sim_objects::steps::take_stores).get(kind)
+    }
+
+    fn step_biped(&mut self, object: u32) -> Option<std::sync::Arc<sim_tags::generated::Bipd>> {
+        let definition = self.table.at_slot_of(object)?.1.field(ObjectCore::DEFINITION);
+        crate::tag_store::record::<sim_tags::generated::Bipd>(&self.cx, definition)
+    }
+
+    fn step_collides(&self) -> bool {
+        logging::gap!(
+            (),
+            "a registered movement step runs on neutral numbers where the host reads none: the globals' player information (air acceleration, stun and jump penalties, full-speed ramp), the ground object's velocity, a player's jump cooldown and the unit's airborne bit (docs/games/h3/bipeds.md, \"The engine host\")"
+        );
+        true
+    }
+
+    async fn step_ray(&mut self, start: [f32; 3], delta: [f32; 3]) -> Option<biped::step_host::RayHit> {
+        // The query `1697c0` over the structure, the objects and the hulls:
+        // start and delta at `+0` and `+10`, the hit record (`+4` the
+        // fraction, `+28` the plane) at `+20`. The biped is the object it
+        // ignores.
+        let s = self.scratch(0x80);
+        let words: Vec<u8> = start.iter().chain(&[0.0]).chain(&delta).chain(&[0.0]).flat_map(|f| f.to_le_bytes()).collect();
+        self.put(s.at(0), &words);
+        self.put(s.at(0x20), &[0; 0x60]);
+        let flags = self.read32(RAY_FLAGS);
+        let ignore = self.object;
+        let g = s.below(GuestCall::new(points::SIM_COLLISION_QUERY.base).args([flags, s.at(0), s.at(0x10), ignore, NONE, s.at(0x20)]));
+        if self.go("biped step ray 1697c0", g).await.eax as u8 == 0 {
+            return None;
+        }
+        let at = s.at(0x20);
+        let f = |off: u32| f32::from_bits(self.read32(at + off));
+        Some(biped::step_host::RayHit { fraction: f(4), normal: [f(0x28), f(0x2c), f(0x30)] })
+    }
+
+    async fn step_root_motion(&mut self, _object: u32) -> Option<[f32; 3]> {
+        logging::gap!(
+            None,
+            "the animation's root motion is not read for a registered movement step: the sample `1cbfd0` has no typed port, so the biped is driven by no animation (docs/games/h3/bipeds.md, \"The engine host\")"
+        )
+    }
+
+    fn step_gravity(&self) -> Option<f32> {
+        Some(f32::from_bits(self.read32(self.read32(GRAVITY))))
+    }
+}
+
+impl biped::jump::JumpHost for BipedCalls {
+    async fn support_velocity(&mut self, object: u32, out: u32) -> bool {
+        self.go("biped support velocity 109e00", GuestCall::new(SUPPORT_VELOCITY).args([object, out, 0])).await.eax as u8 != 0
+    }
+
+    async fn actor_jump(&mut self, actor: u32, velocity: u32) -> bool {
+        self.go("biped actor jump 1f5560", GuestCall::new(ACTOR_JUMP).eax(actor).ecx(velocity)).await.eax as u8 != 0
+    }
+}
+
+/// `e4770 (object: stack 0) -> al`; `ret 4`.
+pub async fn jump(cx: Cx) -> EntryResult {
+    let object = cx.arg(0)?;
+    let mut host = BipedCalls::new(cx, object);
+    let did = biped::jump::launch(&mut host, object).await;
+    host.finish();
+    Ok(Ret::new(u32::from(did), 4))
+}
+
+/// `e6830 (object: stack 0) -> al`; `ret 4`.
+pub async fn actions_update(cx: Cx) -> EntryResult {
+    let object = cx.arg(0)?;
+    let mut host = BipedCalls::new(cx, object);
+    let did = biped::actions::actions_update(&mut host, object).await;
+    host.finish();
+    Ok(Ret::new(u32::from(did), 4))
+}
+
+/// `e68c0 (action: ecx, object: stack 0)`; `ret 4`.
+pub async fn action(cx: Cx) -> EntryResult {
+    let (action, object) = (cx.entry().ecx, cx.arg(0)?);
+    let mut host = BipedCalls::new(cx, object);
+    let answer = biped::state::action(&mut host, object, action).await;
+    host.finish();
+    // `e68c0` ends `call e6900; ret 4`: `al` is the handler's answer.
+    Ok(Ret::new(u32::from(answer), 4))
+}
+
+/// `e2d80 (object: stack 0) -> al`; `ret 4`.
+pub async fn timer_update(cx: Cx) -> EntryResult {
+    let object = cx.arg(0)?;
+    let mut host = BipedCalls::new(cx, object);
+    let did = biped::state::timer_update(&mut host, object).await;
+    host.finish();
+    Ok(Ret::new(u32::from(did), 4))
+}
+
+/// `e45e0 (object: esi)`.
+pub async fn fall_update(cx: Cx) -> EntryResult {
+    let object = cx.entry().esi;
+    let mut host = BipedCalls::new(cx, object);
+    biped::state::fall_update(&mut host, object).await;
+    host.finish();
+    Ok(Ret::new(0, 0))
+}
+
+/// `e4c50 (object: edi)`.
+pub async fn animation_state(cx: Cx) -> EntryResult {
+    let object = cx.entry().edi;
+    let mut host = BipedCalls::new(cx, object);
+    biped::state::animation_state(&mut host, object).await;
+    host.finish();
+    Ok(Ret::new(0, 0))
+}
+
+/// The guest functions the kernels call, declared so the lift keeps them.
+const CALLS: &[u32] = &[
+    ENTER_STATE,
+    ANIMATION_START,
+    CHANNELS_RESET,
+    BLOCK_BUSY,
+    OBJECT_RATE,
+    CHANNELS_UPDATE,
+    ROOT_FRAME,
+    INVERT_FRAME,
+    COMPOSE_FRAME,
+    impact::addr::MARKER,
+    impact::addr::WORLD_POSITION,
+    impact::addr::ROOT,
+    impact::addr::LEAF,
+    impact::addr::SWEEP,
+    impact::addr::EFFECT_HANDLES,
+    impact::addr::CHAIN_POINT,
+    impact::addr::SOUND_SCALE,
+    impact::addr::SOUND,
+    points::OBJECT_ROOT_VELOCITY.base,
+    points::SIM_MARKER_TRANSFORMS.base,
+    points::UNIT_CLAMP_DIRECTION.base,
+    CROUCH_RATE,
+    ACTOR_JUMP,
+    CONTACT_ACCEPTS,
+    CONTACT_NOTICE,
+    CONTACT_TARGET,
+    points::OBJECT_ROOT.base,
+    AI_HOOK,
+    points::DAMAGE_DATA_INIT.base,
+    DAMAGE_APPLY,
+    DAMAGE_SEND,
+    points::OBJECT_SET_VELOCITY.base,
+    CLAMP_VELOCITY,
+    points::CREATURE_PROBE_REPLICA_PHYSICS.base,
+    points::OBJECT_WAKE.base,
+    points::OBJECT_WAKE_FOR_POST.base,
+    COMPONENT_UPDATE,
+    points::OBJECT_WORLD_POSITION.base,
+    PHYSICS_STEP,
+    SHAPE_FIND,
+    SHAPE_OF,
+    LANDING_GATE,
+    CONTACT_ORIENT,
+    ACTOR_SPEED,
+    points::SIM_COLLISION_QUERY.base,
+    STUCK_REPORT,
+    WORLD_MATRIX,
+    PHYSICS_PREPARE,
+    BODY_VELOCITY,
+    SEAT_UPDATE,
+    SEAT_EXIT,
+    NORMALIZE,
+    sim_objects::biped::facing_update::addr::F_2B400,
+    sim_objects::biped::facing_update::addr::F_BF5D0,
+    sim_objects::biped::facing_update::addr::F_CBD50,
+    sim_objects::biped::facing_update::addr::F_E5D50,
+    sim_objects::biped::facing_update::addr::F_E63B0,
+    sim_objects::biped::facing_update::addr::F_1012C0,
+    sim_objects::biped::facing_update::addr::F_11D090,
+    sim_objects::biped::facing_update::addr::F_11DBB0,
+    sim_objects::biped::facing_update::addr::F_1417B0,
+    sim_objects::biped::facing_update::addr::F_142360,
+    sim_objects::biped::facing_update::addr::F_1FAF80,
+    sim_objects::biped::movement_input::addr::IMPORT_FRACTION,
+    sim_objects::biped::movement_input::addr::CROUCH_FORCED,
+    sim_objects::biped::movement_input::addr::IN_SIGHT,
+    sim_objects::biped::movement_input::addr::CROUCH_GATE,
+    sim_objects::biped::movement_input::addr::SEAT_AIM,
+    sim_objects::biped::movement_input::addr::SEAT_CLEARANCE,
+    sim_objects::biped::movement_input::addr::VECTORS,
+    sim_objects::biped::movement_input::addr::COMPONENT,
+    sim_objects::biped::movement_input::addr::PREPARE,
+    sim_objects::biped::movement_input::addr::STATE1,
+    sim_objects::biped::movement_input::addr::STATE2,
+    sim_objects::biped::movement_input::addr::STATE3,
+    sim_objects::biped::movement_input::addr::STATE4,
+    sim_objects::biped::movement_input::addr::STATE5,
+    sim_objects::biped::movement_input::addr::DIFFICULTY_SCALE,
+    MOVE_VECTORS,
+    sim_objects::biped::movement_step::addr::HELD,
+    sim_objects::biped::movement_step::addr::PHYSICS,
+    sim_objects::biped::movement_step::addr::STATE_RECORD,
+    sim_objects::biped::movement_step::addr::BLOCK_VECTOR,
+    sim_objects::biped::movement_step::addr::ANIMATION_KIND,
+    sim_objects::biped::movement_step::addr::ANIMATION_FIND,
+    sim_objects::biped::movement_step::addr::ANIMATION_START,
+    sim_objects::biped::movement_step::addr::AIM_CROSS,
+    sim_objects::biped::movement_step::addr::AIM_BASIS,
+    sim_objects::biped::movement_step::addr::AIM_APPLY,
+    sim_objects::biped::movement_step::addr::PART_APPLY,
+    sim_objects::biped::movement_step::addr::STATE4_FINISH,
+    sim_objects::biped::movement_step::addr::STATE_TIMER,
+    sim_objects::biped::movement_step::addr::CROUCH_WALK,
+    sim_objects::biped::movement_step::addr::CROUCH_RATE,
+    sim_objects::biped::movement_step::addr::POSE_CHECK,
+    sim_objects::biped::movement_step::addr::ROOT_UPDATE,
+    sim_objects::biped::movement_step::addr::ROOT_SETTLE,
+    state3_step::addr::POST_STATE_GATE,
+    state3_step::addr::UNIT_GATE,
+    state3_step::addr::STATE_GATE,
+    state3_step::addr::ANIMATION_READY,
+    state3_step::addr::SETTLE,
+    state3_step::addr::ANIMATION_START,
+    state3_step::addr::CLUSTER,
+    state3_step::addr::CLUSTER_OBJECT,
+    state3_step::addr::RANDOM_RANGE,
+    state3_step::addr::RECORD_WEIGHT,
+    state3_step::addr::IMPULSE,
+    state3_step::addr::RECORD_INDEX,
+    state3_step::addr::FALLBACK,
+    state3_step::addr::PERIODIC,
+    state3_step::addr::TICK,
+    state3_step::addr::WAKE,
+    state3_step::addr::REQUEST,
+    STATE3_TURN,
+    ANIMATION_READY,
+    POST_STATE,
+    ENTITY_EVENT,
+    points::UNIT_ANIMATION_STATE.base,
+];
+
+/// `de190 (object: eax)`.
+pub async fn look_update(cx: Cx) -> EntryResult {
+    let object = cx.entry().eax;
+    let mut host = BipedCalls::new(cx, object);
+    biped::look::look_update(&mut host, object).await;
+    host.finish();
+    Ok(Ret::new(0, 0))
+}
+
+/// `dd360 (object: stack 0) -> al`; `ret 4`.
+pub async fn update(cx: Cx) -> EntryResult {
+    let object = cx.arg(0)?;
+    let mut host = BipedCalls::new(cx, object);
+    let did = biped::update::update(&mut host, object).await;
+    host.finish();
+    Ok(Ret::new(u32::from(did), 4))
+}
+
+/// `dd990 (object: stack 0)`; `ret 4`.
+pub async fn post_update(cx: Cx) -> EntryResult {
+    let object = cx.arg(0)?;
+    let mut host = BipedCalls::new(cx, object);
+    biped::post::update::post_update(&mut host, object).await;
+    host.finish();
+    Ok(Ret::new(0, 4))
+}
+
+pub(crate) fn install(b: &mut Builder) {
+    b.calls_guest_slice(CALLS);
+    b.raw()
+        .implement_async(&points::UNIT_ACTIONS_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(actions_update(cx)) })
+        .replaces_guest();
+    b.raw().implement_async(&points::BIPED_ACTION, LABEL, |cx| -> EntryFuture { Box::pin(action(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::BIPED_TIMER_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(timer_update(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::BIPED_FALL_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(fall_update(cx)) }).replaces_guest();
+    b.raw()
+        .implement_async(&points::BIPED_ANIMATION_STATE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(animation_state(cx)) })
+        .replaces_guest();
+    b.raw().implement_async(&points::BIPED_LOOK_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(look_update(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::BIPED_JUMP, LABEL, |cx| -> EntryFuture { Box::pin(jump(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::BIPED_POST_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(post_update(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::BIPED_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update(cx)) }).replaces_guest();
+}
+#[cfg(test)]
+mod facing_update_tests;
+#[cfg(test)]
+mod movement_input_tests;
+#[cfg(test)]
+mod movement_step_tests;

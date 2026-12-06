@@ -9,7 +9,7 @@ are `crates/recompiler/emit/tests/flat.rs` (the emitter's test host),
 runtime: the access-trap and MMIO cases) and the runtime's
 `window/tests.rs`. The F2 counters are on the
 agent API, not yet in the sim report. None has been measured yet. This is the spec for
-decision 7 of [sim-rewrite.md](../rewrites/sim-rewrite.md) section 8: change
+decision 7 of [sim-rewrite.md](../engine/sim-rewrite.md) section 8: change
 the recompiler contract, starting with two items of
 [2026-11-20-architecture.md](../reviews/2026-11-20-architecture.md):
 cheaper guest/host transfers, and flat RAM as the only memory model. The

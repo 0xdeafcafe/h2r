@@ -1,8 +1,8 @@
-//! A sandbox's global sounds in a build (docs/tools/h1/assets/global-sounds.md).
+//! A sandbox's global sounds in a build (docs/games/h1/assets/global-sounds.md).
 //!
 //! The globals, multiplayer globals and HUD globals of a Halo 1 level's
 //! build are Halo 2's (the `shared` map's). A sandbox that names a globals
-//! sheet and unit HUD sheets (`h1objects::globals_sheet`) has their fields
+//! sheet and unit HUD sheets (`h1_objects::globals_sheet`) has their fields
 //! copied over Halo 2's as the build reads those tags
 //! ([`crate::sandbox_source`]):
 //!
@@ -10,8 +10,8 @@
 //! |---|---|---|
 //! | globals (`matg`) | global sounds `+0xe0` | entering and leaving water |
 //! | | each grenade row of `+0x100`: maximum, throwing effect, equipment, projectile | Halo 1's grenade rows, element for element |
-//! | | falling damage `+0x140`: harmful and maximum distance, the six damage effects, the fall speeds | Halo 1's distances and effects; the speeds worked out again under the build's own gravity ([`fall_speeds`](h1convert::globals::sounds::fall_speeds)) |
-//! | multiplayer globals (`mulg`) | every event response's nine sounds (runtime `+0x98`..`+0xe8`) | Halo 1's line for the event ([`EVENTS`](h1convert::globals::sounds::EVENTS)) in every language; none where Halo 1 has no line |
+//! | | falling damage `+0x140`: harmful and maximum distance, the six damage effects, the fall speeds | Halo 1's distances and effects; the speeds worked out again under the build's own gravity ([`fall_speeds`](h1_convert::globals::sounds::fall_speeds)) |
+//! | multiplayer globals (`mulg`) | every event response's nine sounds (runtime `+0x98`..`+0xe8`) | Halo 1's line for the event ([`EVENTS`](h1_convert::globals::sounds::EVENTS)) in every language; none where Halo 1 has no line |
 //! | HUD globals (`hudg`) | the sound cues `+0x418` | the player unit HUD's warning sounds, in place of Halo 2's whole list |
 //!
 //! Every function works on the loose trees and leaves no node that the
@@ -19,8 +19,8 @@
 //! store lacks leaves its slot null and is listed in [`Copied::missing`];
 //! the caller logs it once. No slot keeps a Halo 2 sound in its place.
 
-use h1convert::globals::sounds as s;
-use h1convert::globals::{GRENADE_EQUIPMENT, GRENADE_MAXIMUM, GRENADE_PROJECTILE, GRENADE_SIZE, GRENADES};
+use h1_convert::globals::sounds as s;
+use h1_convert::globals::{GRENADE_EQUIPMENT, GRENADE_MAXIMUM, GRENADE_PROJECTILE, GRENADE_SIZE, GRENADES};
 use tags::repo::{Node, TagKey, Tree, Value};
 
 /// What a copy did.
@@ -348,8 +348,8 @@ fn field_at(node: &Node, at: usize) -> Option<Value> {
     node.fields.iter().find(|(o, _)| *o as usize == at).map(|(_, v)| v.clone())
 }
 
-/// Appends a global materials sheet's elements (`h1convert::materials::sheet`;
-/// docs/tools/h3/geometry.md, "Global materials") to the globals' materials
+/// Appends a global materials sheet's elements (`h1_convert::materials::sheet`;
+/// docs/games/h3/geometry.md, "Global materials") to the globals' materials
 /// block (`matg +0x150`, `0xb4` each). Sheet element `k` becomes element
 /// `N + k`, `N` the globals' count, which the element's recorded index
 /// must be: the index the Halo 3 level's collision, models and vehicles
@@ -360,7 +360,7 @@ fn field_at(node: &Node, at: usize) -> Option<Value> {
 /// sheet: the engine strides the block by `0xb4`. Returns how many were
 /// appended.
 pub fn append_materials(matg: &mut Tree, sheet: &Tree, port: bool) -> Result<usize, String> {
-    use h1convert::materials::{GLOBAL_MATERIAL_SIZE as SIZE, GLOBAL_MATERIALS, sheet as x};
+    use h1_convert::materials::{GLOBAL_MATERIAL_SIZE as SIZE, GLOBAL_MATERIALS, sheet as x};
     let at = GLOBAL_MATERIALS as u32;
     let Some(sn) = child(sheet, 0, at) else {
         return Ok(0);

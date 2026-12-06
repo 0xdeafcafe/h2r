@@ -172,7 +172,7 @@ impl SimRegion {
 const EXT_SEED: u64 = 0x7369_6d2d_6578_7400; // "sim-ext\0"
 
 /// An arena hash with the `SimExt` records' digest folded in
-/// (docs/rewrites/sim-rewrite.md section 7: `hash_sim(HALO2)` with the
+/// (docs/engine/sim-rewrite.md section 7: `hash_sim(HALO2)` with the
 /// extension state, when there is any). With no records the arena hash is
 /// returned as it is, so a run without extension state hashes as before.
 pub fn fold_ext(arena: u64, ext: Option<u64>) -> u64 {

@@ -1,5 +1,5 @@
 //! A view's object draws, every layer's, planned where the render thread
-//! takes the sealed scene (docs/rewrites/frame-scene/frame-scene.md, "6.1
+//! takes the sealed scene (docs/engine/frame-scene/frame-scene.md, "6.1
 //! Object planning on the render thread").
 //!
 //! The frame step extracts the objects into the scene (instances, parts,

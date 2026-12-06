@@ -4,7 +4,7 @@ The mechanism: how the kit builds and draws the HUD. Part of [hud-kit.md](hud-ki
 
 ## How it works
 
-### The model (`crates/rewrites/hud-kit-core`)
+### The model (`crates/engine/hud-kit-core`)
 
 The model, the HUDs' states, the template resolver and the record
 compiler are in `hud-kit-core` (`rewrites` domain, guest-free), which
@@ -157,7 +157,7 @@ them. The one difference is deliberate: `MapFile` resolves no arrow
 (`map_file::NO_ARROWS`), as the runtime's navpoint is the game's own and
 the runtime checks only the widgets' templates
 (`Templates::missing_widgets`). The strip meter is found by the names
-`h1objects::health_hud` uses (`disintegrator_meter`, `ammo_meter`,
+`h1_objects::health_hud` uses (`disintegrator_meter`, `ammo_meter`,
 sequence 0). An element placed from the grenade row takes its anchor
 and offsets from the row's (`compile::placed`): the next pill or count
 (below, "The pill"), plus the element's own offsets. An `ArtTemplate`
@@ -367,7 +367,7 @@ does the rest:
    mode (`Handle::retail(user, false)`) every widget that is not the
    kit's is hidden, the player `nhdt`'s retail records and the weapon's,
    but the motion tracker's: the bitmap widgets named in
-   `model::MONITOR_KEEPS` (`motion_sensor`, V: docs/extensions/h1-runtime/hud.md, "The
+   `model::MONITOR_KEEPS` (`motion_sensor`, V: docs/games/h1-runtime/hud.md, "The
    motion sensor's centre"), whose records' addresses the install keeps
    in `Table::kept` (`hud_kit::kept_records`: the copy when the root
    points at it, else the tag's own). The tracker's blips are not a
@@ -408,7 +408,7 @@ does the rest:
    seam's string in the measure's room at its rectangle's place, since
    the game's line measure takes a last word to a row the string's own
    rectangle does not draw
-   ([native-hud-overlay.md](../../rewrites/native-render/ui/native-hud-overlay.md), "The
+   ([native-hud-overlay.md](../../engine/native-render/ui/native-hud-overlay.md), "The
    override seam").
 6. **Crop** (the seam's sprite): for a cropped widget the seam
    picks the sprite as the game does (`hud_kit::sprite_pick`: the mode's

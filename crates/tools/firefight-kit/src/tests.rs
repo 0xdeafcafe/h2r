@@ -2,7 +2,7 @@
 use super::*;
 use crate::testkit::{self, STARTS};
 use content::Library;
-use h1campaign::ai::h2::ScenarioAi;
+use h1_campaign::ai::h2::ScenarioAi;
 use std::fs;
 use tags::pathfinding::{PathfindingData, Ref};
 
@@ -502,7 +502,7 @@ fn a_map_short_of_headroom_takes_the_fit_steps_in_order() {
     }
 }
 
-fn zones_of(bytes: &[u8]) -> Vec<h1campaign::ai::h2::Zone> {
+fn zones_of(bytes: &[u8]) -> Vec<h1_campaign::ai::h2::Zone> {
     let mut map = Map::from_reader(Cursor::new(bytes)).unwrap();
     ScenarioAi::read_map(&mut map).unwrap().zones
 }

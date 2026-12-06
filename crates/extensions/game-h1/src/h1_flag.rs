@@ -16,7 +16,7 @@ pub const GUEST_CALLS: &[u32] = &[0x0016_97c0];
 pub struct H1Flag;
 impl Feature for H1Flag {
     fn manifest(&self) -> Manifest {
-        Manifest::new("h1-flag", "Halo 1 cloth panels").doc("docs/tools/h1/objects/objects.md")
+        Manifest::new("h1-flag", "Halo 1 cloth panels").doc("docs/games/h1/objects/objects.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         b.calls_guest_slice(GUEST_CALLS);

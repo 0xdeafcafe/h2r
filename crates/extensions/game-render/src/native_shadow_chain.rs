@@ -1,4 +1,4 @@
-//! Private object-shadow chains (docs/rewrites/native-render/lighting/native-shadow-layers.md,
+//! Private object-shadow chains (docs/engine/native-render/lighting/native-shadow-layers.md,
 //! "A private chain"). When an object's layer-10 group draws alone, its
 //! casters go into a `native_render::shadow_chain::Pair` instead of the
 //! object's target 10, the filter runs over that pair, and the receivers

@@ -5,11 +5,11 @@ use std::io::{Read, Seek};
 use anyhow::{Context, Result, ensure};
 use bots::cache::{MapData, build_with_pathfinding};
 use bots::nav::NavMesh;
-use h1campaign::ai::{
+use h1_campaign::ai::{
     convert::Options,
     h2::{Area, FiringPosition, Zone},
 };
-use h1campaign::scenario::{BSP, BSPS, STARTING_LOCATION, STARTING_LOCATIONS};
+use h1_campaign::scenario::{BSP, BSPS, STARTING_LOCATION, STARTING_LOCATIONS};
 use map::{Map, TagId, build::Block};
 use pathfind::geom::{V3, dot, sub};
 use scenario_edit::scene::metadata_block;
@@ -187,7 +187,7 @@ pub(crate) fn prepare<R: Read + Seek>(
         let leaves = v.block(root, 0x2c, 8)?;
         let cluster = |mut p: V3| {
             p[2] += 0.01;
-            let leaf = h1convert::query::leaf_at(&collision, p)?;
+            let leaf = h1_convert::query::leaf_at(&collision, p)?;
             let row = leaves.get(leaf)?;
             let cluster = i16::from_le_bytes(row[..2].try_into().unwrap());
             (0..512).contains(&cluster).then_some(cluster)

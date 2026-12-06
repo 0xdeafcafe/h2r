@@ -1,6 +1,6 @@
 //! The open view's object parts as gathered object entries
 //! (`render_bridge::native_lights::chosen::first_person`,
-//! docs/rewrites/native-render/lighting/vibey-lighting.md, "The flashlight and the first-person
+//! docs/engine/native-render/lighting/vibey-lighting.md, "The flashlight and the first-person
 //! pass"): a light draws its layers 12 and 13 over them, posed by their
 //! node rows, from its constants and each part's material: the part's
 //! model section from the map's model parts ([`models`]), its pass

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Boots every level `h2 import halo1` put in the store, one headless serve
 # each per sandbox on the fast tier, and prints one row per run. Run by the
-# coordinator after the import (docs/extensions/h1-runtime/parity.md "Boot
+# coordinator after the import (docs/games/h1-runtime/parity.md "Boot
 # sweep"). Lanes do not run it.
 #
 #   H2_DISC=halo2.iso H2_IMAGE=<image dir> H2_DATA=<data root> scripts/h1-boot-sweep.sh [stem...]

@@ -1,5 +1,5 @@
 //! `card` items: the camera a Halo 1 level's menu picture is rendered from
-//! (docs/tools/h1/level-cards.md).
+//! (docs/games/h1/level-cards.md).
 //!
 //! One `<stem>.card.yaml` per level of the store, in the `halo1` package
 //! (`content/halo1/cards/`). Studio's `card.render` builds the level from
@@ -29,7 +29,7 @@ use crate::builders::Job;
 use crate::level_sandbox::{BuiltFile, NATIVE, build_file, level_ref, target_of};
 use crate::sandbox::{Resolved, Sandbox, resolve};
 
-pub use h1store::LevelKind;
+pub use h1_store::LevelKind;
 
 /// A card file's suffix.
 pub const SUFFIX: &str = ".card.yaml";
@@ -165,7 +165,7 @@ impl CardCamera {
         let r = |v: f32| (v * 100.0).round() / 100.0;
         let v3 = |v: [f32; 3]| format!("[{}, {}, {}]", r(v[0]), r(v[1]), r(v[2]));
         let mut s = format!(
-            "# {}'s menu picture camera (docs/tools/h1/level-cards.md).\n\
+            "# {}'s menu picture camera (docs/games/h1/level-cards.md).\n\
              # Made by `h2 h1 cards --init` from the level's player spawns and BSP\n\
              # bounds; edit freely.\n\
              level: {}\neye: {}\n",
@@ -393,7 +393,7 @@ pub fn resolved_sandboxes(store: &Path, set: &[Loaded]) -> Result<Resolved, Stri
 /// manifest (docs/apps/app/level-boot.md, "A name the disc and the store
 /// both have").
 pub fn halo1_level(level: &str) -> String {
-    if h1store::key::split_qualified(level).is_some() { level.to_owned() } else { format!("halo1/{level}") }
+    if h1_store::key::split_qualified(level).is_some() { level.to_owned() } else { format!("halo1/{level}") }
 }
 
 /// The kind of a card's level in the store at `store`: `Ok(None)` when the
@@ -403,7 +403,7 @@ pub fn halo1_level(level: &str) -> String {
 /// in the store, and `card.list` says why rather than "not in the store".
 pub fn store_kind(store: &Path, level: &str) -> Result<Option<LevelKind>, String> {
     let level = halo1_level(level);
-    let entry = h1store::LevelEntry::find(store, &level).map_err(|e| format!("{level}: {e}"))?;
+    let entry = h1_store::LevelEntry::find(store, &level).map_err(|e| format!("{level}: {e}"))?;
     if entry.is_none() {
         return Ok(None);
     }

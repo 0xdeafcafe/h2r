@@ -1,5 +1,5 @@
 //! Glyph coverage resampled to the display's density
-//! (docs/rewrites/native-render/post/high-resolution.md, "Text"). The game's fonts are
+//! (docs/engine/native-render/post/high-resolution.md, "Text"). The game's fonts are
 //! bitmap glyphs rasterised once at their face size with 4-bit alpha;
 //! drawn at a window several times the guest's 480p they magnify soft
 //! (bilinear) or stair-stepped (point). A glyph page filled at the

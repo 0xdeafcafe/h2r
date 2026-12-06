@@ -6,7 +6,7 @@ use super::{
     TRANSPARENT_ORDER_BEGIN, TRANSPARENT_ORDER_READY, ui_render::*,
 };
 
-const RENDERER: &str = "docs/rewrites/native-render/native-renderer.md";
+const RENDERER: &str = "docs/engine/native-render/native-renderer.md";
 /// The merged node's window call (`call 0x00163db0`, returning to
 /// `PORTAL_WINDOW_RESUME`), and the site after its return. A return resumes
 /// the caller's code at 0x00172f71 (`test al, al`) and never runs a hook
@@ -15,8 +15,8 @@ const RENDERER: &str = "docs/rewrites/native-render/native-renderer.md";
 pub const PORTAL_WINDOW_CALL: Point = Point::new("PORTAL_WINDOW_CALL", 0x0017_2f6c, Sig::Site, RENDERER);
 pub const PORTAL_WINDOW_RESUME: u32 = 0x0017_2f71;
 pub const PORTAL_WINDOW_READY: Point = Point::new("PORTAL_WINDOW_READY", 0x0017_2f73, Sig::Site, RENDERER);
-const PARTICLES: &str = "docs/rewrites/native-render/objects/native-particles.md";
-const DECALS: &str = "docs/rewrites/native-render/objects/native-decals.md";
+const PARTICLES: &str = "docs/engine/native-render/objects/native-particles.md";
+const DECALS: &str = "docs/engine/native-render/objects/native-decals.md";
 
 /// The portal region writer has returned; its frame and scratch tables are
 /// intact, and the caller has yet to sort the ordinal table. The writer's
@@ -40,7 +40,7 @@ pub const LAYER_BUILT: Point = Point::new("LAYER_BUILT", 0x0003_bc51, Sig::Site,
 /// the instruction after the handler call's return `0x0003bc90` (a call's
 /// continuation, where no hook runs) and its counter load, reached by every
 /// entry, the passed-over ones included. ESI is still the entry just
-/// dispatched; EAX holds the loop's counter (docs/rewrites/engine/layer-draw.md).
+/// dispatched; EAX holds the loop's counter (docs/engine/engine/layer-draw.md).
 pub const LAYER_ENTRY_DONE: Point = Point::new("LAYER_ENTRY_DONE", 0x0003_bc94, Sig::Site, RENDERER);
 
 /// End of one complete BSP material walk, before the record cursor advances.
@@ -80,7 +80,7 @@ pub const TRANSPARENT_DISPATCH_NEXT: Point = Point::new("TRANSPARENT_DISPATCH_NE
 /// and the bitmap is set (`[0x004e6978]`, `[0x004e697c]`), but no setup
 /// has run. ESP is the tail's (`0x0022a854` pops EDI, ESI and EBX and
 /// leaves), so a quad drawn here resumes there with nothing to pop
-/// (docs/rewrites/native-render/ui/native-hud-overlay.md, "The material in Rust").
+/// (docs/engine/native-render/ui/native-hud-overlay.md, "The material in Rust").
 pub const HUD_QUAD_SETUP: Point = Point::new("HUD_QUAD_SETUP", 0x0022_a7b3, Sig::Site, RENDERER);
 
 // After the allocator succeeds and the caller's preserved ESI/EDI have
@@ -135,7 +135,7 @@ pub const EFFECT_LAYERED_B: Point = Point::new("EFFECT_LAYERED_B", 0x0004_23c0, 
 
 /// Every immediate effect leaf. Both of each leaf's sites are hooked as
 /// observers, so neither may be a call's continuation
-/// (`crates/rewrites/engine/tests/point_shapes.rs` checks them against the
+/// (`crates/engine/engine/tests/point_shapes.rs` checks them against the
 /// image).
 pub static EFFECT_LEAVES: [&EffectLeaf; 3] = [&EFFECT_WEATHER_LAYER, &EFFECT_WEATHER_PARTICLES, &EFFECT_MATERIAL_STRIP];
 

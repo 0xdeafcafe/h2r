@@ -1,11 +1,11 @@
-//! Precision variants on converted Halo 1 maps (docs/tools/h1/multiplayer/multiplayer.md,
+//! Precision variants on converted Halo 1 maps (docs/games/h1/multiplayer/multiplayer.md,
 //! "Precision variants").
 //!
 //! In the Halo 2 sandbox Halo 1's assault rifle becomes the SMG; in a
 //! precision variant (its starting weapon the battle rifle, sniper rifle or
 //! carbine) it becomes the battle rifle. The converter places the default
 //! and records each swap in the package manifest (`[[variant]] precision`,
-//! collection datums: `h1convert::apply::precision_swaps`). At each game
+//! collection datums: `h1_convert::apply::precision_swaps`). At each game
 //! activation this rewrites the scenario's netgame equipment items, in guest
 //! memory only: `from` becomes `to` in a precision variant, and `to` goes
 //! back to `from` in any other.
@@ -134,7 +134,7 @@ struct Precision {
 impl hooks::Feature for Precision {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "Precision variants on converted Halo 1 maps")
-            .doc("docs/tools/h1/multiplayer/multiplayer.md")
+            .doc("docs/games/h1/multiplayer/multiplayer.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         use hooks::Flow;

@@ -37,14 +37,14 @@ or tag of the stage comes from a disc.
 
 | Part | What it is | Built by |
 |---|---|---|
-| Floor | a 64 by 64 world-unit slab per bay. A checker of 1-unit squares, a heavier line every 5, and the distance from the bay's origin painted every 5 units along both axes | `content_kit::stage::mesh` to `h1convert::structure::{pack, Structure::write}` for `sbsp` (`content_kit::stage::kit::install`); `collision_build::build` and `h1convert::convert::structure_mopp` for collision |
-| Sky | a dome of ours, 1000 units out: a horizon line, a vertical gradient, N/E/S/W letters (north is +x, the way the player spawns facing) and a sun disc where the day bay's sun is | `content_kit::stage::sky`: a Halo 1-form model through `h1_assets::models::mode::convert_model` (parts as strips, as a sky's are), its one material the picture on the self-illuminated stem (`h1convert::shad::ILLUM`, read from the base like the opaque stem), and a `sky ` tag whose one light is the sun. `content_kit::stage::kit::install` makes the scenario's skies block one element naming it; the base's skies are emptied from the scenario first |
+| Floor | a 64 by 64 world-unit slab per bay. A checker of 1-unit squares, a heavier line every 5, and the distance from the bay's origin painted every 5 units along both axes | `content_kit::stage::mesh` to `h1_convert::structure::{pack, Structure::write}` for `sbsp` (`content_kit::stage::kit::install`); `collision_build::build` and `h1_convert::convert::structure_mopp` for collision |
+| Sky | a dome of ours, 1000 units out: a horizon line, a vertical gradient, N/E/S/W letters (north is +x, the way the player spawns facing) and a sun disc where the day bay's sun is | `content_kit::stage::sky`: a Halo 1-form model through `h1_assets::models::mode::convert_model` (parts as strips, as a sky's are), its one material the picture on the self-illuminated stem (`h1_convert::shad::ILLUM`, read from the base like the opaque stem), and a `sky ` tag whose one light is the sun. `content_kit::stage::kit::install` makes the scenario's skies block one element naming it; the base's skies are emptied from the scenario first |
 | Scale references | a pillar as tall as the standing player (read from the base map's biped when the stage is built, so no figure is in the repository), a 1-unit cube, a wall ruled every 0.1 unit, a doorway of the player's size | `content_kit::stage::mesh`, part of the `sbsp` |
 | Movement references | ramps at 15, 30 and 45 degrees, a stair of 0.1, 0.2 and 0.3-unit steps, a ledge at each of four heights, a 10-unit drop | the same |
 | Lighting | three bays 80 units apart, each with the same furniture: **flat** (even grey light, no direction), **day** (the sky's sun and a sky fill), **dark** (a closed room at near-black, to show self-illumination and a thing's own lights). The lightmap is computed by `content_kit::stage::light` from the YAML's `lights` (the sun, a sky fill, the flat and dark levels): direct light and a constant fill, no bounce. Flat and dark bays are one shared 2 by 2 cell each; day faces have cells of their own at 4 texels to the unit, shadowed by the bay's own faces, packed into the smallest power-of-two page that holds them, and written as `ltmp` by `Structure::write`. A day face's vertices are lit from the sun's direction where they look towards it | `content_kit::stage::light` |
 | Pads | per bay: the player's spawn at the origin facing +x, a **subject pad** 3 units ahead, and a row of eight numbered pads 2 units apart for weapons, equipment, scenery, crates and vehicles. Studio reads the subject pad (`content_kit::stage::subject_place`) to stand the tag being edited there ([live-editors.md](live-editors.md), "The subject") | scenario placements (`scenario_edit`'s blocks) |
 | Cameras | per bay, named eyes: `ground`, `front`, `side`, `orbit-0` to `orbit-7` (every 45 degrees at 2 units, 6 for a vehicle), `ruler` (side-on to the ruled wall), `third` (behind the spawn). Each is also a player starting location, so `render.spawn_view` reaches it by index | the layout, published in the build report |
-| Everything else | `matg` and what it reaches, the sound gestalt, the HUD, the player's biped and weapons, the shader templates | read from the tag tree with the base map's variants and built `fresh`, as a converted Halo 1 map takes them ([tag-workspace.md](../../tools/workspace/tag-workspace.md), "Projects"; [multiplayer.md](../../tools/h1/multiplayer/multiplayer.md), "fresh") |
+| Everything else | `matg` and what it reaches, the sound gestalt, the HUD, the player's biped and weapons, the shader templates | read from the tag tree with the base map's variants and built `fresh`, as a converted Halo 1 map takes them ([tag-workspace.md](../../tools/workspace/tag-workspace.md), "Projects"; [multiplayer.md](../../games/h1/multiplayer/multiplayer.md), "fresh") |
 
 `content-kit` (its `stage` module) is a `ContentKit`: `install` adds the stage's own tags (the
 scenario, the `sbsp` and `ltmp`, the sky, the bitmaps and shaders) to
@@ -335,7 +335,7 @@ does not hold them, so `tag.open` of one is the level's route.
   the converted Halo 1 maps' path, but those carry a converted BSP with
   clusters, portals and sound environments from a real level. The
   stage's hand-made `sbsp` may miss a field the engine reads
-  ([multiplayer.md](../../tools/h1/multiplayer/multiplayer.md), "What the engine reads";
+  ([multiplayer.md](../../games/h1/multiplayer/multiplayer.md), "What the engine reads";
   [map-builder.md](../../formats/map/map-builder.md), the salt risk). S2
   exists to find this out before anything is built on it.
 - **Globals that cannot be synthesised.** `matg`, the gestalt, the HUD
@@ -398,9 +398,9 @@ takes S4 when it is there. S7 needs S5, S6 and W4.
   by its id (**Code**, `crates/extensions/game-core/src/test_maps.rs`).
 - A map package may be a whole map of ours (`derived`), as converted
   Halo 1 maps are (**Code**, `crates/formats/content`, [maps.md](../../formats/content/maps.md)).
-- `h1convert::scratch::build` fills an empty tag set from a level's own
+- `h1_convert::scratch::build` fills an empty tag set from a level's own
   tags and a disc base's globals, and is the default for converted
-  multiplayer maps (**Code**, `crates/tools/h1convert/src/scratch.rs`).
+  multiplayer maps (**Code**, `crates/games/h1-convert/src/scratch.rs`).
 - The Pogo's kit is the `pogo` package, applied by `PackageRewrite` at
   the map's first read, from sources baked into the build
   (**Code**, `content/pogo`, `crates/tools/workspace/src/rewrite.rs`,
@@ -442,7 +442,7 @@ takes S4 when it is there. S7 needs S5, S6 and W4.
 - [live-mirror.md](../live-mirror/live-mirror.md), [realtime-edits.md](realtime-edits.md): edits to a running game
 - [test-maps.md](../../tools/scenario-edit/test-maps.md): `maps.load` and the recipe rigs on disc maps
 - [maps.md](../../formats/content/maps.md): packages and slots
-- [multiplayer.md](../../tools/h1/multiplayer/multiplayer.md): the fresh build the stage's map uses
+- [multiplayer.md](../../games/h1/multiplayer/multiplayer.md): the fresh build the stage's map uses
 - [pogo-stick.md](../../live/superbounce/pogo-stick.md): the first kit
 - [hud-kit.md](../../tools/hud-kit/hud-kit.md), [ui-in-maps.md](../../extensions/game/ui-in-maps.md): host-drawn content
 - [cranelift-tier.md](../../recompiler/clif/cranelift-tier.md): the tier the stage's game runs

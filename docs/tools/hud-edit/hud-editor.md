@@ -58,7 +58,7 @@ the game, **D** assumed here.
     `Answers::text`); each listed widget says why it is not what the engine draws
     (`Inexact`), and `first_inexact` gives the first, which is how the
     game decides whether the overlay draws a HUD
-    ([native-post-hud.md](../../rewrites/native-render/post/native-post-hud.md#the-hud-on-the-overlay)).
+    ([native-post-hud.md](../../engine/native-render/post/native-post-hud.md#the-hud-on-the-overlay)).
     `state::shown_as_engine` is the gate from the words and record the
     engine passes it.
   - `checks`: the findings.
@@ -84,7 +84,7 @@ mode; the art is placed so its registration point lands on that point.
 | The anchor point is a corner of the view's HUD frame, the render camera's `+0x38` rectangle (`0x4b9dd8`, i16 top, left, bottom, right): 0 top right, 1 top left, 2 bottom left, 3 bottom right, 4 the frame's centre (integer midpoints) | E `0x1396c7` (`0x139908`, `0x1398f4`, `0x1398eb`, `0x1398e2`, `0x13978a`) |
 | Anchor 4: with a live player view the centre's y is the projected aim point (`0x16f3a0`, `0x142570`); the preview uses the frame's centre | E `0x139799`..`0x1398bc` |
 | Anchors above 4 go another way (a projected point, not read); the preview draws them at the centre and says so | E `0x1396f4` |
-| Fullscreen at 640 x 480 the frame's bottom-left corner is (48, 444) | V a frame of a10 (motion tracker rim x 47..129, y 360..442), the health strip's tests in `h1objects::health_hud` |
+| Fullscreen at 640 x 480 the frame's bottom-left corner is (48, 444) | V a frame of a10 (motion tracker rim x 47..129, y 360..442), the health strip's tests in `h1_objects::health_hud` |
 | The frame is the screen inset 7.5% on each side, (48, 36) to (592, 444) | D (symmetric with the corner seen) |
 | Split-screen frames: the top half or top-left quarter, inset 7.5% | D |
 | Bitmap: point = anchor + offset (`+0x34`, `+0x38`, `+0x3c` by mode); the sprite spans `point - reg * size` to `point + (1 - reg) * size`, `reg` the registration (`+0x40`, `+0x48`, `+0x50`, fractions) | E `0x22aff1`, `0x22b128`..`0x22b179`, `0x22b1eb`..`0x22b234` |
@@ -95,8 +95,8 @@ mode; the art is placed so its registration point lands on that point.
 | Text font: the mode's byte `+0x30`..`+0x32`, 0 engine font 6, 1 engine font 8 (a `font_table.txt` line), anything else no text | E `0x22a85b`, `0x22a98e`..`0x22a9b6` |
 | Text: no shader or no string, no draw | E `0x22aa26`, `0x22aa2f` |
 | Widget effects (`+0x58`, text `+0x4c`) animate widgets; not modelled | E `0x22bcaf` |
-| Bitmap flags `+0x1e` bits 0 and 1 mirror the texture | E `0x22b29c` (docs/extensions/h1-runtime/health.md) |
-| Meters (`ammo_meter`, template `widget_legacy_meter`) fill where the texture's blue is below `hud_input1`; the shield meter (special type 5) by the shield through its shader's span 0.2156..0.992; other shaders' colours are not modelled | V docs/extensions/h1-runtime/health.md |
+| Bitmap flags `+0x1e` bits 0 and 1 mirror the texture | E `0x22b29c` (docs/games/h1-runtime/health.md) |
+| Meters (`ammo_meter`, template `widget_legacy_meter`) fill where the texture's blue is below `hud_input1`; the shield meter (special type 5) by the shield through its shader's span 0.2156..0.992; other shaders' colours are not modelled | V docs/games/h1-runtime/health.md |
 
 The **state gate** (E `0x13ac87`, from `0x13a532`): the 20 state bytes
 at `+0x08` hold four show words (A, B, C, D) and four hide words; the
@@ -176,7 +176,7 @@ definition and the tables together.
 - Text strings: a text that is not a number shows its string ID's name
   in angle brackets (the localized text is not looked up).
 - The motion tracker's blips and the engine's own centre table (see
-  docs/extensions/h1-runtime/hud.md).
+  docs/games/h1-runtime/hud.md).
 - Split-screen frames (D above).
 - The second-image choice of `0x22acb4`.
 

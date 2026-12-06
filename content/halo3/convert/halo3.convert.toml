@@ -1,5 +1,5 @@
 # The Halo 3 converter (crates/apps/cmd-h1/src/h3_import_package.rs): the tag
 # store import, the same as `h2 import halo3` with no arguments
-# (docs/tools/h3/import.md): halo3.iso beside the game disc, the default
+# (docs/games/h3/import.md): halo3.iso beside the game disc, the default
 # maps, one unit each. It takes no settings.
 converter = "halo3"

@@ -1,14 +1,14 @@
 # Retiring D3D: R1, the decal call
 
 Status: Built from the scene; not verified in a run (no pixel check, and the decal vertex program's constants are the view's alone, see [Limits](#tests-and-limits)).
-Code: `crates/rewrites/render-bridge/src/native_decals.rs` (the frame producer and `Host`), `crates/extensions/game-render/src/native_decals_glue.rs` (the scene host, `MapData`, `mode_state`, `DecalPass`), `crates/rewrites/native-render/src/decal_scene.rs` (groups), `decal_material.rs` (material, `tint`), `decal_gpu.rs` (the draw). Tests: in those files.
+Code: `crates/engine/render-bridge/src/native_decals.rs` (the frame producer and `Host`), `crates/extensions/game-render/src/native_decals_glue.rs` (the scene host, `MapData`, `mode_state`, `DecalPass`), `crates/engine/native-render/src/decal_scene.rs` (groups), `decal_material.rs` (material, `tint`), `decal_gpu.rs` (the draw). Tests: in those files.
 
-A slice of [retire-d3d.md](retire-d3d.md); the callback and its records are in [native-decals-research.md](../rewrites/native-render/objects/native-decals.md).
+A slice of [retire-d3d.md](retire-d3d.md); the callback and its records are in [native-decals-research.md](../engine/native-render/objects/native-decals.md).
 
 The game frame collects each visible cluster's decal records into the open
 view. It queues the native decal stage in mode order around the lighting passes.
 Each record's vertices are read from the game-state pool the decal build
-wrote them to, with no device ([Creation](../rewrites/native-render/objects/native-decals.md#creation)).
+wrote them to, with no device ([Creation](../engine/native-render/objects/native-decals.md#creation)).
 
 ## How it works
 

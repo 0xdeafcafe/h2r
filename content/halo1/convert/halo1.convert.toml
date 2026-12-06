@@ -1,6 +1,6 @@
 # The Halo 1 converter (crates/apps/cmd-h1/src/h1_import_package.rs): the tag
 # store import, the same as `h2 import halo1` with no arguments
-# (docs/tools/h1/asset-store.md, "Import CLI"). Every level is one scenario in
+# (docs/games/h1/asset-store.md, "Import CLI"). Every level is one scenario in
 # the store, built for the sandbox chosen at load, so the recipe has no
 # settings.
 converter = "halo1"

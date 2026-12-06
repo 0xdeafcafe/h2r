@@ -176,7 +176,7 @@ pub fn mat_mul(a: &Mat4, b: &Mat4) -> Mat4 {
 }
 
 /// The Hamilton product `a ⊗ b`, the engine's own rotation composition
-/// (its `a ⊗ b` operation order, docs/rewrites/sim-anim/anim-sampling.md,
+/// (its `a ⊗ b` operation order, docs/engine/sim-anim/anim-sampling.md,
 /// "Evaluators"): components `[x, y, z, w]`, `b`'s rotation applying
 /// first.
 pub fn hamilton(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
@@ -218,7 +218,7 @@ impl Pose {
     }
 
     /// Apply an overlay's sample over this pose with the engine's
-    /// scaled-add rule (its mode 3, docs/rewrites/sim-anim/anim-sampling.md,
+    /// scaled-add rule (its mode 3, docs/engine/sim-anim/anim-sampling.md,
     /// "Evaluators"): rotations compose `r ⊗ s'` where `s'` blends the
     /// overlay quaternion towards the nearer of ±1 by `weight` and scales
     /// its vector part by it, translations add `weight * s`, scale adds

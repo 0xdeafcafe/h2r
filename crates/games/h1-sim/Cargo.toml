@@ -1,0 +1,35 @@
+[package]
+name = "h1-sim"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "Halo 1 vehicle and biped physics as a native sim system (docs/games/h1/physics.md)"
+
+[package.metadata.h2]
+status = "in progress"
+doc = ["rewrites/h1-physics.md"]
+
+[dependencies]
+h1-contract.workspace = true
+# The structure's collision BSP and water (the game `World`, src/structure.rs).
+sim-collision.workspace = true
+# The x87 model for `fsin` and `fcos` (`0x81070`, src/physics/integrate.rs).
+sim-core.workspace = true
+sim-tags.workspace = true
+sim-world.workspace = true
+
+[dev-dependencies]
+sim-collision = { workspace = true, features = ["synth"] }
+# The oracle runs Halo 1's own routines on the IR interpreter (tests/oracle).
+lifted = { path = "../../runtime/lifted" }
+ir.workspace = true
+analyze.workspace = true
+lift.workspace = true
+xbe.workspace = true
+xiso.workspace = true
+h1-map = { path = "../h1-map" }
+# A Halo 2 disc structure for the features check (tests/h1_structure_disc.rs).
+map.workspace = true
+
+[lints]
+workspace = true

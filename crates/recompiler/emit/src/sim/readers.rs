@@ -1,7 +1,7 @@
 //! Who reads a block of guest memory: the loads of a [`census`] matched to
 //! named blocks ([`Watch`]).
 //!
-//! `docs/rewrites/sim-bridge/sim-render-split.md` slice 2 asks this of the tick: does
+//! `docs/engine/sim-bridge/sim-render-split.md` slice 2 asks this of the tick: does
 //! any code `game_tick` reaches read the flare array or what the
 //! push-buffer callback `0x00024970` stores? A load matches a block when
 //! its address is a constant inside it, an index off a base inside it, or

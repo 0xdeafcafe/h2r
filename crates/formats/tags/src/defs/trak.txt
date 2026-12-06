@@ -1,7 +1,7 @@
 # trak: camera track, the third-person camera's offsets from a unit's camera
 # marker by look pitch. Evidence: V on coagulation's 15 trak tags (every tag's
 # size is 0xc + n * 0x1c, the block at +4 holds n elements right after the
-# root) and h1objects tests/vehicle_camera_disc.rs (Halo 2's
+# root) and h1-objects tests/vehicle_camera_disc.rs (Halo 2's
 # globals\default_unit_camera_track holds Halo 1's default unit camera track's
 # nine points, position and orientation, value for value).
 group trak 0xc align 4

@@ -301,7 +301,7 @@ pub fn hidden() -> Values {
 /// The HUD widget input Halo 2's unit lists as "autoaimed": the third
 /// unit input, after shield (16) and body (17), before the grenade
 /// counts (20, 21) and shield low (22) that are decoded
-/// (docs/extensions/h1-runtime/health.md). From Assembly's `nhdt` plugin's list and that
+/// (docs/games/h1-runtime/health.md). From Assembly's `nhdt` plugin's list and that
 /// order; S: that the weapon reticles read it and their shader turns red
 /// on it (docs/live/superbounce/superbounce.md, "Lock-on").
 pub const AUTOAIMED: u8 = 18;

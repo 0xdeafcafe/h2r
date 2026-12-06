@@ -52,7 +52,7 @@ pub struct Conversations;
 impl hooks::Feature for Conversations {
     fn manifest(&self) -> Manifest {
         Manifest::new("h1-conversations", "Converted campaign conversations")
-            .doc("docs/tools/h1/ai/ai.md")
+            .doc("docs/games/h1/ai/ai.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

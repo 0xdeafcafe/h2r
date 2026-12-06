@@ -1,4 +1,4 @@
-//! Screen-space reflections for cube fetches (docs/rewrites/native-render/post/graphics-options.md,
+//! Screen-space reflections for cube fetches (docs/engine/native-render/post/graphics-options.md,
 //! "Reflections", the Full value).
 //!
 //! [`super::PixelOptions::ssr`] marks the stages whose cube fetch is a
@@ -74,7 +74,7 @@ pub struct Probe {
 /// The direction a probe's texel holds the world along `d`: the faces are
 /// drawn with right-handed cameras looking along the cube's axes with z
 /// turned, so the cube is read at `d` with its z turned
-/// (docs/rewrites/native-render/post/graphics-options.md, "The probe").
+/// (docs/engine/native-render/post/graphics-options.md, "The probe").
 pub fn probe_direction(d: [f32; 3]) -> [f32; 3] {
     [d[0], d[1], -d[2]]
 }
@@ -436,7 +436,7 @@ pub fn wgsl_water() -> String {
 }
 
 /// The fetch of an object's marked cube reflection with the live
-/// environment probe behind the march (docs/rewrites/native-render/post/graphics-options.md,
+/// environment probe behind the march (docs/engine/native-render/post/graphics-options.md,
 /// "Reflections", the probe): the march first; where it misses, the probe
 /// where the view has one drawn (`eye.w`), else the material's cube. The
 /// cube's alpha stays, and the pass's combiners weigh the result as they
@@ -475,7 +475,7 @@ fn xps_ssr_fetch_probe(cube: vec4f, probe: vec4f, r: vec3f) -> vec4f {
 "#;
 
 /// The fetch of a water pass whose plane the frame graph mirrors
-/// (docs/rewrites/native-render/post/graphics-options.md, "Reflections",
+/// (docs/engine/native-render/post/graphics-options.md, "Reflections",
 /// the lake mirrors): the march first; where it misses, the view's lake
 /// mirror at the fragment's own pixel moved by the bump's distortion;
 /// where the view has none (`lake.z` 0), the material's cube. The cube's

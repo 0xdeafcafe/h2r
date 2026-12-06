@@ -50,7 +50,7 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
 ) -> Result<GiReceivers> {
     let inputs = input::load(map, files, bsp, ltmp, &vec![true; bsp.clusters.len()], &[])?;
     // A BSP over the receiver cap takes its pages' level 1, a quarter of
-    // the texels (docs/rewrites/native-render/lighting/live-gi.md, "The bake's choices").
+    // the texels (docs/engine/native-render/lighting/live-gi.md, "The bake's choices").
     for level in [0u32, 1] {
         let mut out = GiReceivers {
             receivers: Vec::new(),

@@ -1,7 +1,7 @@
 # Inspect: why the running game looks and acts as it does
 
 Status: Design, with slice I1 built (the Inspect tool and its hop, the `game:face` and `game:pixel` addresses, `bary` and `vertices` on `render.pick`, the Face lens and its Draft, `check.run geometry.seams`, the strip's speed and step size) and the Views switch built (`render.mode`, `inspect.mode`, the **View** menu; the Targets lens and the Draft's modes are not). What else exists is the game's methods marked "has" below, and in Studio the transport actions, the Render passes tree, the debug-view overlays, the Free camera and the live picture.
-Code: `crates/apps/studio/src/app/inspect.rs`, `ui/inspect.rs`, `api/inspect.rs`, `play/inspect.rs` and `crates/tools/mesh-edit/src/seams.rs` (I1, built); planned for the other slices in `crates/apps/studio/src/ui/inspect/` and `api/inspect.rs` (Studio), `crates/extensions/agent/src/` and `crates/extensions/game/src/` (the game's methods), `crates/rewrites/native-render/src/` (the probes). Tests: each slice names its proof.
+Code: `crates/apps/studio/src/app/inspect.rs`, `ui/inspect.rs`, `api/inspect.rs`, `play/inspect.rs` and `crates/tools/mesh-edit/src/seams.rs` (I1, built); planned for the other slices in `crates/apps/studio/src/ui/inspect/` and `api/inspect.rs` (Studio), `crates/extensions/agent/src/` and `crates/extensions/game/src/` (the game's methods), `crates/engine/native-render/src/` (the probes). Tests: each slice names its proof.
 Switch: none. Every probe is armed by a call and costs nothing unarmed.
 
 | The owner asks | Answered by | Where in the frame |
@@ -272,13 +272,13 @@ combat status, sector and focus object. One method reads the rest.
 | Field group | Read from | Owner |
 |---|---|---|
 | `stack` | the actor's four behaviour frames, as `world.ai` reads the top one (`crates/extensions/agent/src/ai.rs`), with the retail names table | retail code, read as records |
-| `props`, `target` | the actor's prop records and the selected one (`crates/rewrites/sim-ai/src/props/`, `perception.rs`, `targeting/`) | Rust |
+| `props`, `target` | the actor's prop records and the selected one (`crates/engine/sim-ai/src/props/`, `perception.rs`, `targeting/`) | Rust |
 | `firing_position` | `sim-ai/src/firing_positions/` | Rust |
 | `path` | the actor's path record and its points (`sim-ai/src/path/`) | Rust |
 | `orders`, `script` | the squad's order record and the actor's command-script thread | retail code, read as records |
 
 The behaviours themselves are retail code
-([ai-boundary.md](../../rewrites/sim-ai/ai-boundary.md): Rust owns what an
+([ai-boundary.md](../../engine/sim-ai/ai-boundary.md): Rust owns what an
 actor knows and where it can go; retail keeps how it decides). Inspect
 shows the state a decision was made from, not the decision's reasons: no
 trace is recorded, and nothing hooks the behaviour code. The reads happen
@@ -342,7 +342,7 @@ the named stage builds its uniforms.
 | Param | Default | Scales or sets | Read in | Bakes into |
 |---|---|---|---|---|
 | `display.exposure` | 1 | the final colour before the display transfer (stops, as a power of two) | the last post stage (`screen_gpu.rs`) | nothing: no tag holds it ([Decisions](#decisions) 5) |
-| `lightmap.scale` | 1 | the lightmap sample of the world pass | `world.wgsl`'s uniform | the level's lightmap recipe ([gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md)) once it exists; else nothing |
+| `lightmap.scale` | 1 | the lightmap sample of the world pass | `world.wgsl`'s uniform | the level's lightmap recipe ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md)) once it exists; else nothing |
 | `light.scale`, `light.specular` | 1 | every dynamic light's layer 12 and layer 13 colour | `native_lights_glue.rs` | each `ligh` tag's intensity, on request |
 | `light.<n>.scale` | 1 | one light, made by the first call that names it, as `light.skip<N>` is | the same | that light's `ligh` tag |
 | `sun.scale`, `sun.yaw`, `sun.pitch` (built; degrees, NaN is the tag's) | 1, tag, tag | the sun's strength and direction where the frame has one (`sun_live.rs`, read by `GpuWorld::sun_frame`; `render.sun` sets the same state) | the sun's uniforms | the `sky ` tag's light |
@@ -434,7 +434,7 @@ that hops to its address. The same rows appear for one picked object.
 | `sim.timers` kind | Read from |
 |---|---|
 | `script_wake` | a script thread's wake tick (`hs.threads`) |
-| `round`, `respawn` | the game engine's round clock and each player's respawn tick (`crates/rewrites/sim-game`, `sim-players`) |
+| `round`, `respawn` | the game engine's round clock and each player's respawn tick (`crates/engine/sim-game`, `sim-players`) |
 | `rules` | timers a `.rules` script holds (the rules engine's own table) |
 | `object` | an item's respawn and a detonation's fuse (`sim-objects`) |
 | `ai_pair` | the AI pair timers (`sim-ai/src/pair_timers.rs`) |
@@ -516,12 +516,12 @@ largest and the least certain.
   (`declare_sun_params`); the other `declare_param` calls are in tests (**Code**, `crates/platform/hot-render/src/tests.rs`,
   `crates/extensions/agent/src/menu/tests.rs`).
 - The renderer has no exposure term: `display.exposure` is a value of ours
-  (**Design**; **Code**, no such name under `crates/rewrites/native-render/src`).
+  (**Design**; **Code**, no such name under `crates/engine/native-render/src`).
 - The behaviour table module holds no ported function, so decisions are
-  retail code and Inspect shows state, not reasons (**Code**, `crates/rewrites/sim-ai/src/behaviour/table.rs`;
-  [ai-boundary.md](../../rewrites/sim-ai/ai-boundary.md)).
+  retail code and Inspect shows state, not reasons (**Code**, `crates/engine/sim-ai/src/behaviour/table.rs`;
+  [ai-boundary.md](../../engine/sim-ai/ai-boundary.md)).
 - The world pass samples one lightmap page a batch at an interpolated UV
-  (**Code**, `crates/rewrites/native-render/src/world.wgsl`).
+  (**Code**, `crates/engine/native-render/src/world.wgsl`).
 
 ## Not verified
 
@@ -562,4 +562,4 @@ largest and the least certain.
 
 - [frame.md](frame.md), [benches.md](benches.md), [game-view.md](game-view.md), [editor-play.md](editor-play.md), [live-editors.md](live-editors.md)
 - The game's methods: [agent-api.md](../../extensions/agent/agent-api.md), [agent-api-render-checks.md](../../extensions/agent/agent-api-render-checks.md), [agent-api-render-passes.md](../../extensions/agent/agent-api-render-passes.md), [agent-api-edit.md](../../extensions/agent/agent-api-edit.md), [agent-api-world.md](../../extensions/agent/agent-api-world.md)
-- [ai-boundary.md](../../rewrites/sim-ai/ai-boundary.md), [native-lights.md](../../rewrites/native-render/lighting/native-lights.md), [gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md), [snapshots.md](../../runtime/snapshot/snapshots.md)
+- [ai-boundary.md](../../engine/sim-ai/ai-boundary.md), [native-lights.md](../../engine/native-render/lighting/native-lights.md), [gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md), [snapshots.md](../../runtime/snapshot/snapshots.md)

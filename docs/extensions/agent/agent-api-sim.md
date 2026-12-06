@@ -421,7 +421,7 @@ boundary while the game ticks. The wire types are `agent_proto::sim`.
 | `sim.ledger` | read | `{}`: the guest phases of the game tick the Rust driver still calls, `{tick, ticks, phases: [{entry, name, owner, calls, ns, last_ns}], guest_total, tick_ns, tick_last_ns, loop_ns, loop_last_ns, loops, sound}`, with nanoseconds per phase (total and last tick) and for the whole loop; answered on the connection's thread |
 | `sim.parity.capture` | act | `{name, scenario?, ticks?, replace?}`: trace the machine's RAM at the entry and exit of the next `ticks` Rust ticks (default 90, at most 1800) to `sim-parity/<name>.h2pt` under the agent output root, for the parity harness ([below](#simparity-traces-for-the-parity-harness)); answers the status |
 | `sim.parity.status`, `sim.parity.stop` | read, act | `{active, name, path, ticks, ticks_wanted, bytes, first_tick, error}`: the capture running or last run; `stop` ends it and keeps its whole ticks |
-| `sim.render_writes` | read | `{}`: the render-writes census ([sim-render-split.md](../../rewrites/sim-bridge/sim-render-split.md), slice 0), process counters since the game started, `{selector_in_tick, selector_in_frame, gameplay_draws_in_frame, setup_pose_refusals, ticks_scanned, live_objects, bit30_objects, pending_objects, pending_max, pending_sum, guarded_pages_dirtied, frame_pose_builds, pose_builds_left_dirty}`. "In frame" is outside the tick driver. `pending_*` count object bodies with flag bit 30 set and bit 29 clear at tick end, before the tick's own pose build (last scan, largest, sum over scans); `frame_pose_builds` counts the poses the frame built after its import of the arena (bit 30 set again between ticks), `pose_builds_left_dirty` the `0x000bd090` calls that left bit 30 set; `guarded_pages_dirtied` is 0 until the frame guard exists. Diff two answers for a span; answered on the connection's thread |
+| `sim.render_writes` | read | `{}`: the render-writes census ([sim-render-split.md](../../engine/sim-bridge/sim-render-split.md), slice 0), process counters since the game started, `{selector_in_tick, selector_in_frame, gameplay_draws_in_frame, setup_pose_refusals, ticks_scanned, live_objects, bit30_objects, pending_objects, pending_max, pending_sum, guarded_pages_dirtied, frame_pose_builds, pose_builds_left_dirty}`. "In frame" is outside the tick driver. `pending_*` count object bodies with flag bit 30 set and bit 29 clear at tick end, before the tick's own pose build (last scan, largest, sum over scans); `frame_pose_builds` counts the poses the frame built after its import of the arena (bit 30 set again between ticks), `pose_builds_left_dirty` the `0x000bd090` calls that left bit 30 set; `guarded_pages_dirtied` is 0 until the frame guard exists. Diff two answers for a span; answered on the connection's thread |
 
 **Brains.** For a brain-driven simulated player, `sim.player.add`,
 `sim.player.list` and the `sim` root of `sim.view` include `brain` when
@@ -450,8 +450,8 @@ target when one exists. To verify damage, read the target's shield and
 health with `h2 agent sim view player`.
 
 **`sim.objects`** reads the objects pool through `sim-state`
-(`crates/rewrites/sim-state`, the read side of the object update rewrite,
-[sim-rewrite-objects.md](../../rewrites/sim-objects/sim-rewrite-objects.md) section 8), so
+(`crates/engine/sim-state`, the read side of the object update rewrite,
+[sim-rewrite-objects.md](../../engine/sim-objects/sim-rewrite-objects.md) section 8), so
 it shows what the simulation's own views see, offsets and all. `kinds`
 filters by tag group (`bipd`, `vehi`, `weap`, `eqip`, `garb`, `proj`,
 `scen`, `mach`, `ctrl`, `lifi`, `ssce`, `bloc`, `crea`); `max` caps the
@@ -467,16 +467,16 @@ The wire types are `agent_proto::sim::objects`.
 
 **`sim.ledger`** reads the tick driver's ledger
 (`sim_bridge::tick::LEDGER`, `engine::sim_tick`,
-[sim-rewrite.md](../../rewrites/sim-rewrite.md) "The tick driver"). `sound` is
+[sim-rewrite.md](../../engine/sim-rewrite.md) "The tick driver"). `sound` is
 the 30th phase's counters by name, the sound table's `sound.*`
-([sound-instances.md](../../rewrites/sim-sound/sound-instances.md), "Counters"); it is
+([sound-instances.md](../../engine/sim-sound/sound-instances.md), "Counters"); it is
 left out while nothing ran. `phases`
 lists the 27 phases of `game_tick` in retail order (less the two frame services) with each phase's guest
 `entry` (`0x` and eight hex digits), `name`, `owner` (`guest` while the
 driver calls the lifted original, `rust` once a Rust body runs it) and
 `calls`, the guest calls made since the game started. `guest_total` is the
 number of phases still owned by the guest, the number
-`crates/rewrites/sim-bridge/tick-ledger.toml` bounds per map kind; the goal
+`crates/engine/sim-bridge/tick-ledger.toml` bounds per map kind; the goal
 is 0. `ticks` is how many ticks the driver ran and `tick` the game tick
 count after the last of them. `ns` and `last_ns` are the nanoseconds a
 phase took over every tick and in the last one, on the monotonic clock;
@@ -547,7 +547,7 @@ first closed frame. A step costs two clock reads and a short lock; a loop
 item or hook link the same; a slice one clock read pair and an atomic add.
 
 **`sim.events`** reads the simulation's event buffer through `sim-state`
-(`sim_state::events`, [sim-rewrite-objects.md](../../rewrites/sim-objects/sim-rewrite-objects.md)
+(`sim_state::events`, [sim-rewrite-objects.md](../../engine/sim-objects/sim-rewrite-objects.md)
 section 8). The game answers at a tick boundary, so the events are the
 tick that just ran, in the order they happened. The buffer is emptied when
 each tick starts. `kinds` filters by type. An unknown name returns
@@ -571,7 +571,7 @@ or `null` for none. Each event has a `type`:
   `killer` the credited player datum, and `weapon` the packed damage code.
 
 Events are always recorded. The records and where they are read are in
-[object-update.md](../../rewrites/sim-objects/object-update.md), "Slice 8 body". The wire
+[object-update.md](../../engine/sim-objects/object-update.md), "Slice 8 body". The wire
 types are `agent_proto::sim::events`.
 
 **`sim.view`'s roots.** `at` (the stamp), `session`, `ui` (`ui.screen`'s
@@ -643,8 +643,8 @@ h2 agent sim.interaction '{}'
 ### `sim.parity`: traces for the parity harness
 
 `sim.parity.capture` arms a trace of the next N ticks
-(`crates/rewrites/sim-bridge/src/parity.rs`, the format in
-`crates/rewrites/engine/src/parity_trace.rs`). The tick driver writes the
+(`crates/engine/sim-bridge/src/parity.rs`, the format in
+`crates/engine/engine/src/parity_trace.rs`). The tick driver writes the
 machine's physical RAM and mappings at each tick's entry, before the sim's
 rows, and at its exit, after the frame's services: the part of the Rust tick
 that retail's `GAME_TICK` does. Before the exit is written, every Rust
@@ -675,7 +675,7 @@ by two whole-RAM compares a tick.
 input log of the same name first, so the moment can be loaded and replayed
 for a recapture, then waits for the trace. The harness that reads the traces
 is rung 2b of the verification ladder
-([sim-rewrite.md](../../rewrites/sim-rewrite.md#verification-ladder-every-phase-climbs-all-of-it)).
+([sim-rewrite.md](../../engine/sim-rewrite.md#verification-ladder-every-phase-climbs-all-of-it)).
 
 ```sh
 h2 agent sim.parity.capture '{"name":"walk-1","scenario":"walk","ticks":90}'
@@ -775,7 +775,7 @@ Teleport and facing go through the game ([below](#the-games-own-functions-telepo
 The other fields are host writes at the addresses Live telemetry reads
 (`live_telemetry::layout`, `engine::view`): the player record's team
 (`+0xc0`); the unit's team (`+0x138`), body and shield vitality (`+0xec`,
-`+0xf0`, [health.md](../h1-runtime/health.md); `engine::view::objects::Body`),
+`+0xf0`, [health.md](../../games/h1-runtime/health.md); `engine::view::objects::Body`),
 grenade counts (`+0x23e`) and the held weapon's first magazine (`+0x22c`
 loaded, `+0x22a` reserve). Spawning a player between lives is not a
 write; it needs the game's respawn and is not provided.
@@ -956,8 +956,8 @@ the id at execution, so a removed object or reused slot returns
 - **Set** passes the position pointer in EAX, forward in ECX and up in
   EDX to `OBJECT_SET_POSITION` (`0xb75a0`), with `(datum, 0, 0)` on the
   stack. The projectile step loads all three registers before its call
-  to `OBJECT_SET_TRANSFORM`. [Retail call sites](../../../crates/rewrites/engine/src/sim_objects/projectile_step.rs#L114),
-  [register setup and call](../../../crates/rewrites/engine/src/sim_objects/projectile_step.rs#L1767).
+  to `OBJECT_SET_TRANSFORM`. [Retail call sites](../../../crates/engine/engine/src/sim_objects/projectile_step.rs#L114),
+  [register setup and call](../../../crates/engine/engine/src/sim_objects/projectile_step.rs#L1767).
   The orientation-only teleport uses a null position.
   A position-only move leaves the orientation pointers null. A partial
   turn reads the missing axis from the body and requires the resulting

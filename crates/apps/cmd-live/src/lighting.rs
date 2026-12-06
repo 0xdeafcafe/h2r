@@ -175,7 +175,7 @@ impl Stats {
 
 pub use gi::lightmaps::{LightmapArgs, SUMMARY_HEADER, Serve, ServedMap};
 
-/// `h2 lighting lightmaps` (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+/// `h2 lighting lightmaps` (docs/engine/native-render/lighting/gpu-lightmaps.md,
 /// "Install"): each BSP `a` picks baked one at a time, every map read
 /// through `serve` as the game serves it, under `checkout`'s
 /// `content/lighting`; with `--census`, counted from the disc (`serve` may

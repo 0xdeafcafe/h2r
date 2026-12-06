@@ -1,6 +1,6 @@
 //! The overheat latch of weapon type 7, the Spartan laser
 //! (`0x820fe428`, the heat block before the trigger loop;
-//! docs/rewrites/h3-weapons.md, "The heat latch").
+//! docs/games/h3/weapon-sim.md, "The heat latch").
 //!
 //! At or over the heat limit, Halo 3 defers the overheat, and the cooling,
 //! while a barrel that generates heat is inside its burst: a barrel whose

@@ -1,6 +1,6 @@
 # crates/live
 
-Everything about Live and playing with other people: the wire types and server, the Cloudflare Worker, the game-side HLE, co-op transport, bots, films, cloud saves, telemetry and the dedicated host's data. A live crate may use `formats`, `runtime`, `platform`, `hooking` and `rewrites`; `extensions`, `tools` and `apps` use it. Every Live feature runs locally and on Cloudflare. See [crate-structure.md](../../docs/dev/crate-structure.md) and [live.md](../../docs/live/live.md); the layering is checked by `scripts/crate-graph.py layers --check`.
+Everything about Live and playing with other people: the wire types and server, the Cloudflare Worker, the game-side HLE, co-op transport, bots, films, cloud saves, telemetry and the dedicated host's data. A live crate may use `formats`, `runtime`, `platform`, `hooking` and `engine`; `extensions`, `tools` and `apps` use it. Every Live feature runs locally and on Cloudflare. See [crate-structure.md](../../docs/dev/crate-structure.md) and [live.md](../../docs/live/live.md); the layering is checked by `scripts/crate-graph.py layers --check`.
 
 | Crate | What it is |
 |---|---|

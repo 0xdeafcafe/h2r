@@ -278,7 +278,7 @@ the design page.
   Lockout about 6× real time (about 5.5 ms of host work per 33.3 ms tick);
   Ascension about 5.4× (about 6.2 ms).
 - **`sim-native` never installed before `f50dc1ba6`.** The point-shape
-  check (`crates/rewrites/engine/src/point_shapes.rs`) refused
+  check (`crates/engine/engine/src/point_shapes.rs`) refused
   `WEAPON_UPDATE` (`0xfdfb0`, which follows a jump table), so the whole
   feature failed to install in every earlier run. No native subsystem
   (`impl.sim.native.anim`, `.collision`, `.objects`) has a timing from a

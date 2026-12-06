@@ -1,11 +1,11 @@
 //! Levels built from the tag store for one sandbox
-//! (docs/tools/h1/asset-store.md, "Build on load").
+//! (docs/games/h1/asset-store.md, "Build on load").
 //!
 //! [`assemble_sandbox`] is [`crate::level::assemble`] for a (level, sandbox)
 //! pair. A level of the store is either a retail Halo 2 map (its manifest and
 //! skeleton: `h2 tags extract`) or an imported level: a Halo 1 one (its
 //! entry under `<store>/halo1/levels/`, `h2 import halo1`) or a Halo 3 one
-//! (`<store>/halo3/levels/`, `h2 import halo3`; docs/tools/h3/scenario.md).
+//! (`<store>/halo3/levels/`, `h2 import halo3`; docs/games/h3/scenario.md).
 //! The pair is built from the store's loose tags with no retail map under
 //! it:
 //!
@@ -111,9 +111,9 @@ impl ImageEntry {
 
 fn game_word(g: Game) -> &'static str {
     match g {
-        Game::Halo1 => h1store::key::Game::Halo1.dir(),
+        Game::Halo1 => h1_store::key::Game::Halo1.dir(),
         Game::Halo2 => "halo2",
-        Game::Halo3 => h1store::key::Game::Halo3.dir(),
+        Game::Halo3 => h1_store::key::Game::Halo3.dir(),
     }
 }
 
@@ -143,7 +143,7 @@ pub struct LevelRef {
     pub halo1: Option<String>,
     /// The game whose store folder holds an imported level's entry; `None`
     /// for a retail Halo 2 map.
-    pub game: Option<h1store::key::Game>,
+    pub game: Option<h1_store::key::Game>,
     /// Keys read from a variant file instead of the main one.
     pub variants: BTreeMap<TagKey, String>,
     header: Option<Vec<u8>>,
@@ -159,10 +159,10 @@ pub const DEFAULT_GLOBALS: &str = "globals\\globals";
 /// of a key with variants is the first map's to hold it (`mainmenu`), whose
 /// globals have no player units and whose multiplayer globals have no
 /// weapon or vehicle lists.
-pub fn halo2_base(kind: h1store::LevelKind) -> &'static str {
+pub fn halo2_base(kind: h1_store::LevelKind) -> &'static str {
     match kind {
-        h1store::LevelKind::Campaign => "single_player_shared",
-        h1store::LevelKind::Multiplayer => "shared",
+        h1_store::LevelKind::Campaign => "single_player_shared",
+        h1_store::LevelKind::Multiplayer => "shared",
     }
 }
 
@@ -175,7 +175,7 @@ pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
     let globals = TagKey::new(FourCC(*b"matg"), DEFAULT_GLOBALS);
     // `halo1/beavercreek` is the game's entry, never a retail map of the
     // same stem; the qualified stem stays the level's identity.
-    let qualified = h1store::key::split_qualified(&stem).map(|(_, bare)| bare.to_owned());
+    let qualified = h1_store::key::split_qualified(&stem).map(|(_, bare)| bare.to_owned());
     if qualified.is_none() && repo.has_manifest(&stem) {
         let m = repo.manifest(&stem).map_err(|e| format!("level {stem}: {e}"))?;
         let scenario = m
@@ -205,7 +205,7 @@ pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
             stem,
         });
     }
-    let (game, entry) = h1store::LevelEntry::find(store, &stem)
+    let (game, entry) = h1_store::LevelEntry::find(store, &stem)
         .map_err(|e| format!("level {stem}: {e}"))?
         .ok_or_else(|| {
             format!(
@@ -222,8 +222,8 @@ pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
             "level {stem}: the store has no manifest for Halo 2's {base} map, whose globals a \
              Halo 1 {} level is built with; extract Halo 2 into the store (h2 tags extract)",
             match entry.kind {
-                h1store::LevelKind::Campaign => "campaign",
-                h1store::LevelKind::Multiplayer => "multiplayer",
+                h1_store::LevelKind::Campaign => "campaign",
+                h1_store::LevelKind::Multiplayer => "multiplayer",
             }
         ));
     }
@@ -238,8 +238,8 @@ pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
         scenario: entry.scenario.clone(),
         globals: m.globals.unwrap_or(globals),
         cache_type: match entry.kind {
-            h1store::LevelKind::Campaign => CacheType::Campaign,
-            h1store::LevelKind::Multiplayer => CacheType::Multiplayer,
+            h1_store::LevelKind::Campaign => CacheType::Campaign,
+            h1_store::LevelKind::Multiplayer => CacheType::Multiplayer,
         },
         name: qualified.unwrap_or_else(|| stem.clone()),
         halo1: Some(entry.sandbox.clone()),
@@ -259,7 +259,7 @@ pub fn level_ref_of(store: &Path, scenario: &str) -> Result<LevelRef, String> {
     if let Ok(Some(stem)) = repo.map_of_scenario(scenario) {
         return level_ref(store, &stem);
     }
-    if let Some(entry) = h1store::LevelEntry::list(store)
+    if let Some(entry) = h1_store::LevelEntry::list(store)
         .into_iter()
         .find(|e| e.scenario.path.eq_ignore_ascii_case(scenario))
     {
@@ -433,15 +433,15 @@ pub fn built_inputs(
 /// the level is a Halo 1 import or `games` has Halo 1, Halo 3's when the
 /// level is a Halo 3 import or `games` has Halo 3, joined by `+` in that
 /// order; empty for a retail level in Halo 2's own sandbox.
-pub fn revision_of(store: &Path, level: &LevelRef, games: &[h1store::key::Game]) -> String {
-    use h1store::key::Game as G;
+pub fn revision_of(store: &Path, level: &LevelRef, games: &[h1_store::key::Game]) -> String {
+    use h1_store::key::Game as G;
     let reads = |g: G| level.game == Some(g) || games.contains(&g);
     let mut parts = Vec::new();
     if reads(G::Halo1) {
-        parts.push(h1store::Store::read_revision(store).unwrap_or_default());
+        parts.push(h1_store::Store::read_revision(store).unwrap_or_default());
     }
     if reads(G::Halo3) {
-        parts.push(h1store::Store::read_revision_of(G::Halo3, store).unwrap_or_default());
+        parts.push(h1_store::Store::read_revision_of(G::Halo3, store).unwrap_or_default());
     }
     parts.join("+")
 }
@@ -530,7 +530,7 @@ pub fn build_file(
     let variants = level.variants.clone();
     let mut view;
     let inner: &mut dyn TagSource = if level.halo1.is_some() {
-        view = h1store::View::new(&mut repo, &variants);
+        view = h1_store::View::new(&mut repo, &variants);
         &mut view
     } else {
         &mut repo
@@ -672,8 +672,8 @@ fn settle<S: TagSource>(
         if ![SND, UNIC, SKY].contains(&g) {
             continue;
         }
-        let ours = h1store::key::is_halo1(&t.key);
-        let Some(res) = h1store::payload_of(t) else {
+        let ours = h1_store::key::is_halo1(&t.key);
+        let Some(res) = h1_store::payload_of(t) else {
             if ours {
                 return Err(format!("{}: the stored tag has no payload to build from", t.key));
             }
@@ -913,7 +913,7 @@ pub type OnServed = Arc<dyn Fn(&str, Option<&ImageEntry>) + Send + Sync>;
 ///
 /// The backend names a level by its map file's name: the game opens
 /// `maps\<basename of the scenario path>.map`. That is the level's map name
-/// (its game and stem, `halo1_a30`, `h1store::key::Game::map_name`), its
+/// (its game and stem, `halo1_a30`, `h1_store::key::Game::map_name`), its
 /// bare stem, or, for a Halo 1 level whose stem is another (a Custom Edition
 /// map's file name), the stem whose scenario has that basename.
 ///
@@ -1007,7 +1007,7 @@ impl SandboxLevels {
         // reached by it.
         let retail = crate::level::find_stem(&self.store, &stem).is_some();
         if !retail
-            && h1store::LevelEntry::read(&self.store, &stem)
+            && h1_store::LevelEntry::read(&self.store, &stem)
             .map_err(|e| err(&stem, e))?
             .is_some()
         {
@@ -1029,22 +1029,22 @@ impl SandboxLevels {
         // A level's map name has its game in it (`halo3_zanzibar`,
         // `halo1_a30`): the level of that game, whatever retail map or
         // other game's level holds the bare stem.
-        if let Some((game, bare)) = h1store::key::split_map_name(&name) {
-            if h1store::LevelEntry::read_in(game, &self.store, bare)
+        if let Some((game, bare)) = h1_store::key::split_map_name(&name) {
+            if h1_store::LevelEntry::read_in(game, &self.store, bare)
                 .map_err(|e| err(&name, e))?
                 .is_some()
             {
                 return Ok(Some(format!("{}/{bare}", game.dir())));
             }
         }
-        if h1store::LevelEntry::read(&self.store, &name)
+        if h1_store::LevelEntry::read(&self.store, &name)
             .map_err(|e| err(&name, e))?
             .is_some()
             || crate::level::find_stem(&self.store, &name).is_some()
         {
             return Ok(Some(name));
         }
-        Ok(h1store::LevelEntry::list(&self.store)
+        Ok(h1_store::LevelEntry::list(&self.store)
             .into_iter()
             .find(|e| {
                 e.scenario

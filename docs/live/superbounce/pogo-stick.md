@@ -54,9 +54,9 @@ such as the checkout's `content/pogo`; a project build's `pogo` kit
 | Tag | From |
 |---|---|
 | `bitm` | the atlas, as a compressed mip chain (`texture::bitmap`) |
-| `shad` | written from a shader template's definition the map has, with the atlas as its base map (`h1convert::shad::Library`, `kit::LAYOUTS`); no retail shader is copied |
+| `shad` | written from a shader template's definition the map has, with the atlas as its base map (`h1_convert::shad::Library`, `kit::LAYOUTS`); no retail shader is copied |
 | `mode` | the mesh (`mesh.rs`) through `h1_assets::models::mode::convert_model`: two nodes, `frame` and `piston`, and the five markers |
-| `hlmt` | `h1objects::rebuild::model`, with one of the map's global materials |
+| `hlmt` | `h1_objects::rebuild::model`, with one of the map's global materials |
 | `weap` | the `tag` item `tags/pogo_<look>.weap.yaml`: the definition's defaults with the model, an empty HUD, the weapon class and type, and the first-person block `borrow`ed from the map's own weapon of that class (`workspace`'s `tagitem`; `kit::weapon` is the same record in code) |
 
 The three looks share one physics model and one empty weapon HUD
@@ -65,7 +65,7 @@ The three looks share one physics model and one empty weapon HUD
 triggers, barrels, magazines, melee damage or zoom.
 It is held as a weapon class both player animation graphs already have an
 `idle` for, because a unit refuses a weapon whose class its graph lacks
-([objects.md](../../tools/h1/objects/objects.md)): the magnum's, `pistol` and `hp`
+([objects.md](../../games/h1/objects/objects.md)): the magnum's, `pistol` and `hp`
 (`hold.class` in `content/pogo/kit.yaml`), named in each weapon's tag file. The package's
 build does not read the player graphs; `inject::add_pogo` does
 (`kit::player_class`), and the ignored disc test

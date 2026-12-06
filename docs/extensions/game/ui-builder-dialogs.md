@@ -106,7 +106,7 @@ the spread times 0.5 (`[0x0045dbbc]`) in x for `k & 1` and in y for
 the edges (`native_render::glow::quad`). The call's strength
 (`[0x0045dc20]`) selects the combiner that blends them in pairs leaning
 to the brighter tap; the alpha is their mean
-([native-post-hud.md](../../rewrites/native-render/post/native-post-hud.md#the-blur-under-a-dialog)).
+([native-post-hud.md](../../engine/native-render/post/native-post-hud.md#the-blur-under-a-dialog)).
 `Disc::backdrop` draws both at rest (fraction 1): the fill from
 `SharedGlobals::overlay_color`, then `preview::backdrop::blur` on the
 640 by 480 canvas. The preview's blur grows each scale by 1.25 and

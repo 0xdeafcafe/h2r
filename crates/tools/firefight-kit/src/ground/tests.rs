@@ -1,7 +1,7 @@
 //! The ground build on the invented `court` (`testkit`): no disc bytes.
 use std::io::Cursor;
 
-use h1campaign::ai::h2::ScenarioAi;
+use h1_campaign::ai::h2::ScenarioAi;
 use map::{Map, build::TagSet, writer::max_metadata_size};
 
 use super::*;

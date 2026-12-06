@@ -1,6 +1,6 @@
 # crates/recompiler
 
-The recompiler domain turns the retail XBE into host code: function discovery, lifting to a semantic IR, IR passes, the C and Cranelift back ends, the soft-float libraries the generated code calls, and the oracles that check them. It is offline work on a disc-supplied executable and holds no game data. A crate here may depend on its own domain and on `formats` (for `xbe`); `runtime`, `rewrites`, `tools` and `apps` may depend on it. The rules are checked by `python3 scripts/crate-graph.py layers --check` and set out in [crate-structure](../../docs/dev/crate-structure.md).
+The recompiler domain turns the retail XBE into host code: function discovery, lifting to a semantic IR, IR passes, the C and Cranelift back ends, the soft-float libraries the generated code calls, and the oracles that check them. It is offline work on a disc-supplied executable and holds no game data. A crate here may depend on its own domain and on `formats` (for `xbe`); `runtime`, `engine`, `tools` and `apps` may depend on it. The rules are checked by `python3 scripts/crate-graph.py layers --check` and set out in [crate-structure](../../docs/dev/crate-structure.md).
 
 | Crate | What it is |
 |---|---|

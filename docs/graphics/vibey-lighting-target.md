@@ -1,6 +1,6 @@
 # Vibey lighting: the target look and its sources
 
-Status: Design. The look is what the pictures of each slice of [vibey-lighting.md](../rewrites/native-render/lighting/vibey-lighting.md) are judged against.
+Status: Design. The look is what the pictures of each slice of [vibey-lighting.md](../engine/native-render/lighting/vibey-lighting.md) are judged against.
 Code: none. The checks are `render.capture` pairs through `render.compare`.
 Switch: none.
 
@@ -11,11 +11,11 @@ Switch: none.
 | Shading | 8 dark shade, 10 normal-mapped light, 11 specular |
 | Out of scope | 13 bloom |
 
-Footage times are rows of the table in [pstencil-history.md](../rewrites/native-render/post/pstencil-history.md), section 12.
+Footage times are rows of the table in [pstencil-history.md](../engine/native-render/post/pstencil-history.md), section 12.
 
 ## Evidence labels
 
-This page and [vibey-lighting.md](../rewrites/native-render/lighting/vibey-lighting.md) use their own scheme.
+This page and [vibey-lighting.md](../engine/native-render/lighting/vibey-lighting.md) use their own scheme.
 
 | Label | Meaning |
 |---|---|
@@ -38,7 +38,7 @@ This page and [vibey-lighting.md](../rewrites/native-render/lighting/vibey-light
 | 6 | **Vehicle headlights light the road in front** and move with the vehicle | Halopedia (**C**), footage 5:44-5:49 (**S**) |
 | 7 | **Weapon fire and explosions light their surroundings**, including the firer | Perez via Halopedia (**P\***), Halopedia on the turret (**C**), footage 3:19 (**S**) |
 | 8 | **Shadowed areas are very dark**: low ambient, high contrast, characters close to silhouettes in shade | Footage 2:00-2:09, 6:27 (**S**) only; no statement |
-| 9 | **The level's own sun shadows are baked, and sharp.** Retail's were softened. Perez's "combine lightmaps for ambient lighting with stencil for directional sources" (**P**) is the plan the demo's level did not show. Not met: retail's bake is what the disc has ([vibey-lighting.md](../rewrites/native-render/lighting/vibey-lighting.md), "The lightmap problem") | Halopedia (**C**) |
+| 9 | **The level's own sun shadows are baked, and sharp.** Retail's were softened. Perez's "combine lightmaps for ambient lighting with stencil for directional sources" (**P**) is the plan the demo's level did not show. Not met: retail's bake is what the disc has ([vibey-lighting.md](../engine/native-render/lighting/vibey-lighting.md), "The lightmap problem") | Halopedia (**C**) |
 | 10 | **Dynamic lights shade per pixel through normal maps**, so armour and walls show relief under a moving light | Freidin (**P**), normal maps everywhere (**C**), footage 6:33, 8:36 (**S**) |
 | 11 | **Specular highlights from dynamic lights** on armour and visors | Staten on the visor (**P\***), footage 8:36-8:42 (**S**) |
 | 12 | **Coloured, projected lights (gels)** where a light has one | Digsite (**C**) |
@@ -46,5 +46,5 @@ This page and [vibey-lighting.md](../rewrites/native-render/lighting/vibey-light
 
 ## Related
 
-[vibey-lighting.md](../rewrites/native-render/lighting/vibey-lighting.md), [pstencil-history.md](../rewrites/native-render/post/pstencil-history.md),
-[pstencil.md](../rewrites/native-render/post/pstencil.md).
+[vibey-lighting.md](../engine/native-render/lighting/vibey-lighting.md), [pstencil-history.md](../engine/native-render/post/pstencil-history.md),
+[pstencil.md](../engine/native-render/post/pstencil.md).

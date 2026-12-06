@@ -9,11 +9,11 @@
 //!
 //! - **The weapon class.** A unit takes a weapon only when its animation
 //!   graph has an `idle` for the weapon's class and type
-//!   (docs/tools/h1/objects/objects.md, "Weapon class and type"). The stick has no
+//!   (docs/games/h1/objects/objects.md, "Weapon class and type"). The stick has no
 //!   animations of its own, so it is held as a weapon both player graphs
 //!   already hold: [`player_class`].
 //! - **The shader program.** The `shad` is written from its definition
-//!   onto a retail template the map has (`h1convert::shad::Library`), with
+//!   onto a retail template the map has (`h1_convert::shad::Library`), with
 //!   our atlas as its base map: [`LAYOUTS`], the first the map can draw.
 //! - **The material.** The `hlmt` and `phmo` name one of the map's global
 //!   materials: the manifest's `material` where the map has it.
@@ -27,8 +27,8 @@ use std::io::{Read, Seek};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use h1_assets::models::h1 as src;
 use h1_assets::models::mode::{ModelOptions, convert_model, hlmt_nodes};
-use h1convert::shad::{self, Bound, Layout, Library, Role};
-use h1objects::rebuild;
+use h1_convert::shad::{self, Bound, Layout, Library, Role};
+use h1_objects::rebuild;
 use map::build::{Block, TagPayload, TagSet};
 use map::{FourCC, Map, TagId};
 use tags::anim::AnimationGraph;
@@ -54,7 +54,7 @@ const OBJECT_MODEL: usize = 0x38;
 const MODEL_ANIMATION: usize = 0x14;
 
 /// `obje.object_type` of a weapon.
-const WEAPON_TYPE: u32 = h1objects::arsenal::WEAPON_TYPE;
+const WEAPON_TYPE: u32 = h1_objects::arsenal::WEAPON_TYPE;
 /// `weapon_flags` bit 16: no binocular zoom.
 const NO_BINOCULAR_ZOOM: i64 = 1 << 16;
 
@@ -121,7 +121,7 @@ impl Shading {
                 )
             })?;
         let globals =
-            h1convert::materials::global_materials(map, meta).map_err(|e| anyhow!("{e}"))?;
+            h1_convert::materials::global_materials(map, meta).map_err(|e| anyhow!("{e}"))?;
         let index = globals
             .iter()
             .position(|g| g == material)
@@ -530,8 +530,8 @@ pub fn model(source: &Source, mesh: &Mesh) -> Result<src::Model> {
         }],
         // An opaque part: the writer draws a `soso` part opaque.
         shaders: vec![src::ShaderRef {
-            group: h1map::Group::new(b"soso"),
-            tag: h1map::TagId(0),
+            group: h1_map::Group::new(b"soso"),
+            tag: h1_map::TagId(0),
             permutation: 0,
         }],
     })
@@ -641,7 +641,7 @@ pub fn install_shared_at(
     let physics = rebuild::sphere_physics(sphere.radius, sphere.centre, sphere.mass, material)
         .map_err(|e| anyhow!("phmo: {e}"))?;
     let physics = set.add_tag(FourCC(*b"phmo"), path, TagPayload::Built(physics))?;
-    let hud = h1objects::h1hud::nhdt(&[], &[]);
+    let hud = h1_objects::h1hud::nhdt(&[], &[]);
     let hud = set.add_tag(FourCC(*b"nhdt"), path, TagPayload::Built(hud))?;
     Ok(Shared { physics, hud })
 }
@@ -755,7 +755,7 @@ pub fn install_model(
             name: item().region().to_owned(),
             collision: -1,
             physics: -1,
-            permutations: vec![h1objects::rebuild::Permutation { name: item().region().to_owned(), collision: -1, physics: -1, not_random: false }],
+            permutations: vec![h1_objects::rebuild::Permutation { name: item().region().to_owned(), collision: -1, physics: -1, not_random: false }],
         }],
         materials: vec![material],
     })

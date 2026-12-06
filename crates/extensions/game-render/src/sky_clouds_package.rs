@@ -1,5 +1,5 @@
 //! The `content/sky` package's `sky-clouds` items as the cloud layer of a map
-//! load (docs/rewrites/native-render/post/clouds.md, "The content item").
+//! load (docs/engine/native-render/post/clouds.md, "The content item").
 //!
 //! The map loader reads the package ([`DIR`]) from the checkout `h2 play` was
 //! built from (`game_core::native_map::checkout_path`) and
@@ -133,7 +133,7 @@ pub fn load_dir(dir: &Path, map: &str) -> Loaded {
 
 /// [`load_dir`], then, when no item takes the map, the cloud layer an
 /// import converted from a store level's sky (`level`: the level's
-/// `clouds.yaml`, docs/tools/h1/assets/sky.md, "Clouds"). A package item
+/// `clouds.yaml`, docs/games/h1/assets/sky.md, "Clouds"). A package item
 /// that names the map wins over the converted layer; a level whose sky has
 /// no cloud layer has no file, and no clouds.
 pub fn load(dir: &Path, map: &str, level: Option<&Path>) -> Loaded {

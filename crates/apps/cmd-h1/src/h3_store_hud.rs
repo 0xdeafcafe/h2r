@@ -1,11 +1,11 @@
 //! The HUD step of `h2 import halo3`: every `chdt` of the map as a Halo 2
 //! `nhdt` in the store, with the meter ramp bitmaps they name
-//! (docs/tools/h3/hud.md, "The importer step").
+//! (docs/games/h3/hud.md, "The importer step").
 //!
 //! The player's HUD (a `chdt` with a shield collection), each weapon's (a
 //! `weapon_stats` collection) and the scoreboard (`ui\chud\scoreboard`,
 //! which the sandbox's multiplayer globals name) are planned
-//! ([`h3convert::hud`]) and written
+//! ([`h3_convert::hud`]) and written
 //! as `<halo3 path>_h3_hud`. A meter's ramp is a bitmap of its sprite's size
 //! under the art's shape ([`h3_assets::ramp`]), stored once a sprite as
 //! `<halo3 bitmap path>_ramp<sequence>`. The Halo 3 biped and weapons name
@@ -18,11 +18,11 @@ use std::collections::BTreeMap;
 use std::io::{Read, Seek};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use h1store::key::Game;
-use h1store::{Built, Refs, Source, Store};
-use h3convert::hud::{self, Shaders};
-use h3convert::objects::h3_key;
-use h3map::resource::MapSet;
+use h1_store::key::Game;
+use h1_store::{Built, Refs, Source, Store};
+use h3_convert::hud::{self, Shaders};
+use h3_convert::objects::h3_key;
+use h3_map::resource::MapSet;
 use map::FourCC;
 use tags::repo::TagKey;
 
@@ -76,7 +76,7 @@ fn last(path: &str) -> &str {
 
 /// The key of every tag of `group` whose path ends in `name`.
 fn owners<R: Read + Seek>(set: &MapSet<R>, group: &str, name: &str, prefix: &str) -> Vec<TagKey> {
-    let Some(code) = h3map::FourCc::new(group) else { return Vec::new() };
+    let Some(code) = h3_map::FourCc::new(group) else { return Vec::new() };
     set.main
         .tags_of_group(code)
         .into_iter()
@@ -89,10 +89,10 @@ fn owners<R: Read + Seek>(set: &MapSet<R>, group: &str, name: &str, prefix: &str
 /// the report, never a stop.
 pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<R>, report: &mut MapReport) {
     let prefix = Game::Halo3.prefix();
-    let Some(code) = h3map::FourCc::new("chdt") else { return };
+    let Some(code) = h3_map::FourCc::new("chdt") else { return };
     let mut step = HudStep::default();
     let mut ramps: BTreeMap<(u32, u8), TagKey> = BTreeMap::new();
-    let mut pages = h3map::bitmap::Pages::default();
+    let mut pages = h3_map::bitmap::Pages::default();
     let mut tints: BTreeMap<(u32, u8, String), TagKey> = BTreeMap::new();
     // The colours of `ui\chud\globals`; with none, every sprite is drawn in
     // Halo 2's colour and named.
@@ -105,7 +105,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
     };
     for id in set.main.tags_of_group(code) {
         let name = set.main.tag_name(id).unwrap_or("?").to_owned();
-        let key = h3convert::structure::key(prefix, FourCC(*b"nhdt"), &format!("{name}{}", hud::NHDT_SUFFIX));
+        let key = h3_convert::structure::key(prefix, FourCC(*b"nhdt"), &format!("{name}{}", hud::NHDT_SUFFIX));
         let built = catch_unwind(AssertUnwindSafe(|| -> Result<Option<(Built, hud::Plan, bool)>, String> {
             let chud = hud::read(&mut set.main, id).map_err(|e| e.to_string())?;
             let unit = chud.collections.iter().any(|c| c.class == "shield");
@@ -127,13 +127,13 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                     continue;
                 }
                 let tag = set.main.read_typed(bitmap).map_err(|e| e.to_string())?;
-                let bm = h3map::bitmap::Bitmap::read(&tag).map_err(|e| e.to_string())?;
+                let bm = h3_map::bitmap::Bitmap::read(&tag).map_err(|e| e.to_string())?;
                 // A meter whose sequence gives no sprite size gets no ramp:
                 // `hud::nhdt` leaves it out by name, and the rest of the HUD
                 // is written (a weapon names its HUD whatever its meters).
                 let Some((w, h)) = hud::sprite_size(&bm, p.sequence) else { continue };
                 let art = set.main.tag_name(bitmap).unwrap_or("?").to_owned();
-                let rkey = h3convert::structure::key(prefix, FourCC(*b"bitm"), &format!("{art}_ramp{}", p.sequence));
+                let rkey = h3_convert::structure::key(prefix, FourCC(*b"bitm"), &format!("{art}_ramp{}", p.sequence));
                 // The ramp takes the art's shape; art that does not decode
                 // gives the sprite's rectangle, named.
                 let c = match hud::sprite_texels(set, &mut pages, &bm, bitmap, p.sequence) {
@@ -144,7 +144,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                     }
                 }
                 .map_err(|e| e.to_string())?;
-                let b = Built::new_in(Game::Halo3, rkey.clone(), &c.root, &c.raw, Some(h3convert::objects::SELF_ID), &Refs::new(), None)
+                let b = Built::new_in(Game::Halo3, rkey.clone(), &c.root, &c.raw, Some(h3_convert::objects::SELF_ID), &Refs::new(), None)
                     .map_err(|e| e.to_string())?;
                 let o = store.put_built(source, CONVERTER, &b).map_err(|e| e.to_string())?;
                 step.ramps.add(&o);
@@ -166,7 +166,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                     continue;
                 }
                 let tag = set.main.read_typed(bitmap).map_err(|e| e.to_string())?;
-                let bm = h3map::bitmap::Bitmap::read(&tag).map_err(|e| e.to_string())?;
+                let bm = h3_map::bitmap::Bitmap::read(&tag).map_err(|e| e.to_string())?;
                 let (w, h, texels) = match hud::sprite_texels(set, &mut pages, &bm, bitmap, p.sequence) {
                     Ok(t) => t,
                     Err(e) => {
@@ -175,9 +175,9 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                     }
                 };
                 let art = set.main.tag_name(bitmap).unwrap_or("?").to_owned();
-                let tkey = h3convert::structure::key(prefix, FourCC(*b"bitm"), &format!("{art}_tint{}_{tname}", p.sequence));
+                let tkey = h3_convert::structure::key(prefix, FourCC(*b"bitm"), &format!("{art}_tint{}_{tname}", p.sequence));
                 let c = h3_assets::ramp::baked(w, h, &hud::tinted(&texels, &t)).map_err(|e| e.to_string())?;
-                let b = Built::new_in(Game::Halo3, tkey.clone(), &c.root, &c.raw, Some(h3convert::objects::SELF_ID), &Refs::new(), None)
+                let b = Built::new_in(Game::Halo3, tkey.clone(), &c.root, &c.raw, Some(h3_convert::objects::SELF_ID), &Refs::new(), None)
                     .map_err(|e| e.to_string())?;
                 let o = store.put_built(source, CONVERTER, &b).map_err(|e| e.to_string())?;
                 step.tints.add(&o);

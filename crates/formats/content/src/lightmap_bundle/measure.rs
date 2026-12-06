@@ -1,7 +1,7 @@
 //! What a baked [`Bundle`] holds, counted: which texels of each page carry
 //! light, the rectangle that holds them, and how the sun stands to the
-//! ambient (docs/rewrites/native-render/lighting/lighting-tiers.md, slice 0;
-//! the numbers are in docs/rewrites/native-render/notes/2026-12-06-lightmap-measure.md).
+//! ambient (docs/engine/native-render/lighting/lighting-tiers.md, slice 0;
+//! the numbers are in docs/engine/native-render/notes/2026-12-06-lightmap-measure.md).
 //! `h2 lighting measure` prints it.
 //!
 //! A bundle does not mark its covered texels. A texel is *populated* when

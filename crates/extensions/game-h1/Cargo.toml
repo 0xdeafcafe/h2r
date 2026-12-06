@@ -1,6 +1,6 @@
 [package]
 name = "game-h1"
-description = "Halo 1 in our additions to the game: the converted maps' command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, sound promotion and HUD text, above game-core and below game (docs/tools/h1/README.md)"
+description = "Halo 1 in our additions to the game: the converted maps' command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, sound promotion and HUD text, above game-core and below game (docs/games/h1/README.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -14,7 +14,7 @@ bots = { path = "../../live/bots" }
 # The cinematics the script builtins call (h1_script_builtins.rs -> h1_cinematics).
 game-render = { path = "../game-render", default-features = false }
 coop = { path = "../../live/coop" }
-engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
+engine = { path = "../../engine/engine", features = ["runtime-glue"] }
 guest-layout = { path = "../../hooking/guest-layout" }
 h1-contract.workspace = true
 hooks = { path = "../../hooking/hooks", default-features = false }
@@ -24,9 +24,9 @@ input = { path = "../../platform/input", default-features = false }
 live-telemetry = { path = "../../live/live-telemetry" }
 logging.workspace = true
 map.workspace = true
-render-bridge = { path = "../../rewrites/render-bridge", default-features = false }
+render-bridge = { path = "../../engine/render-bridge", default-features = false }
 runtime.workspace = true
-sim-bridge = { path = "../../rewrites/sim-bridge" }
+sim-bridge = { path = "../../engine/sim-bridge" }
 sim-world.workspace = true
 tags.workspace = true
 

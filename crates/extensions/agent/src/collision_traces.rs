@@ -1,6 +1,6 @@
 //! World-space collision rays from the whole-query entry. The argument
 //! names are in SIM_COLLISION_QUERY. The result's world position is in
-//! docs/rewrites/sim-collision/sim-rewrite-collision.md, "5.4 The collision query".
+//! docs/engine/sim-collision/sim-rewrite-collision.md, "5.4 The collision query".
 
 use guest_layout::{GuestMemory, points::SIM_COLLISION_QUERY};
 use guest_layout::points::Loc;

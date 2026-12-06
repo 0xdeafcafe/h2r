@@ -208,7 +208,7 @@ whole lockstep argument, and none of it is new.
 - **The line under the level description.** The co-op pane's description
   block (string `0x1d00181c` with the `coop_level_description` token
   `0xe427`) is drawn by the native renderer through the token port in
-  `crates/rewrites/render-bridge/src/native_hud/ui_overlay/text/tokens.rs`,
+  `crates/engine/render-bridge/src/native_hud/ui_overlay/text/tokens.rs`,
   where the sibling lane is porting the three co-op name tokens and
   leaves a function returning the description text. The skulls line is
   appended there: two line breaks, then "Skulls: " and the names of the

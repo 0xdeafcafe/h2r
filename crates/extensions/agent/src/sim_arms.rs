@@ -1,6 +1,6 @@
 //! `sim.arms` (docs/extensions/agent/agent-api.md, "sim.arms"): one read of every
 //! native-sim shadow and authority arm, the gate instrument for turning a
-//! sim phase on by default (docs/rewrites/sim-rewrite.md, section 3). A game
+//! sim phase on by default (docs/engine/sim-rewrite.md, section 3). A game
 //! method, answered at a tick boundary from process counters, so it needs
 //! no guest memory; a subsystem whose switch is off reads zeros.
 //!

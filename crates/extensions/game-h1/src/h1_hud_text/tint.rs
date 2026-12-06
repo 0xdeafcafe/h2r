@@ -1,6 +1,6 @@
 //! The Halo 1 static HUD panels' tint and flash colours in Halo 2's widget
 //! combiner: the colour seam of the Rust HUD walk
-//! (docs/rewrites/native-render/ui/native-hud-overlay.md, "The override seam"). The widget's
+//! (docs/engine/native-render/ui/native-hud-overlay.md, "The override seam"). The widget's
 //! quads draw with these as the combiner constants of stages 1, 2 and 4
 //! (`hud_native::draw_widget`).
 

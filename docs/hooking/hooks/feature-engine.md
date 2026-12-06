@@ -7,11 +7,11 @@ model with our own list class are built. The subsystem facades `loader`,
 designs ([below](#not-built)).
 Code: `crates/hooking/hooks/src` (`lib.rs`, `plan.rs`, `install.rs`, `switches.rs`,
 `bridge.rs`, `leaves.rs`, `entry.rs`, `locale.rs`, `arena.rs`,
-`snapshot.rs`), `crates/rewrites/engine/src` (`points.rs`, `entry.rs`, `view.rs`,
+`snapshot.rs`), `crates/engine/engine/src` (`points.rs`, `entry.rs`, `view.rs`,
 `testing.rs`), `crates/formats/settings/src`, and `crates/extensions/game/src/registration.rs`.
 Tests: `crates/hooking/hooks/tests/plan.rs`, `crates/hooking/hooks/tests/install.rs`,
 `crates/apps/boot/tests/feature_plan.rs`, `crates/apps/boot/src/registration/tests.rs`,
-`crates/rewrites/engine/tests/views.rs`.
+`crates/engine/engine/tests/views.rs`.
 Switch: `H2_FEATURES` (`id`, `-id`, `impl.<name>=on|off`), listed in
 [switches.md](../../runtime/switches.md).
 
@@ -312,7 +312,7 @@ Rust lookup adds no dispatch there, while each datum or tag override takes
 one of the hottest functions off the direct-call path. All are context-only
 and stateless for snapshots. The differential evidence for the 22 functions
 is in [notes/feature-engine.md](notes/feature-engine.md) and
-[README.md](../../rewrites/engine/README.md); nothing has measured the datum and tag leaves in a
+[README.md](../../engine/engine/README.md); nothing has measured the datum and tag leaves in a
 running game.
 
 **Test:** `crates/hooking/hooks/tests/plan.rs`
@@ -344,8 +344,8 @@ players, game globals) and the globals table are in `crates/hooking/guest-layout
 | `view::ui` | `Screen`, `ListHandler`, `Item`, `PressRecord`, slot numbers ([ui.md](../../formats/tags/ui.md), "Screen and list classes") | our list class |
 | `engine::render::light`, `layer` | layouts beside their evidence | the renderer |
 
-**Test:** `crates/rewrites/engine/tests/views.rs` on `FakeGuest`, and
-`crates/rewrites/engine/tests/differential.rs`, which checks `Datums` and `Tags`
+**Test:** `crates/engine/engine/tests/views.rs` on `FakeGuest`, and
+`crates/engine/engine/tests/differential.rs`, which checks `Datums` and `Tags`
 against the original's answers on real layouts.
 
 ## Settings
@@ -460,11 +460,11 @@ the camera's field of view are still raw hooks in
 ## 7. Rasterizer front-end
 
 The render front-end is replaced by the native renderer
-([native-renderer.md](../../rewrites/native-render/native-renderer.md)), whose stages are
-features in `crates/rewrites/render-bridge/src/native_*`; its one switch is
+([native-renderer.md](../../engine/native-render/native-renderer.md)), whose stages are
+features in `crates/engine/render-bridge/src/native_*`; its one switch is
 `impl.render.native`. The reads of the retail call tree are in
-[render-loop.md](../../rewrites/engine/render-loop.md). `render-timing`
-(`crates/rewrites/render-bridge/src/render_timing.rs`, off by default) puts observers on both
+[render-loop.md](../../engine/engine/render-loop.md). `render-timing`
+(`crates/engine/render-bridge/src/render_timing.rs`, off by default) puts observers on both
 sides of the four orchestrators, `render_frame_and_present` and the per-light
 pass, and reports the front-end's guest time as the frame stats' `render`
 phase with an exclusive split per stage
@@ -501,7 +501,7 @@ A subsystem's state moves through three stages as it is rewritten:
 3. **Rust-owned.** Nothing outside reads it. Only reachable when the readers
    have been rewritten too.
 
-The simulation's rewrite follows these stages ([sim-rewrite.md](../../rewrites/sim-rewrite.md)).
+The simulation's rewrite follows these stages ([sim-rewrite.md](../../engine/sim-rewrite.md)).
 
 ## Determinism
 
@@ -567,7 +567,7 @@ Design only. No type, crate or command named here exists.
 - `h2 features plan` (the text is `Plan::text`, logged at boot),
   `h2 settings doc`, `Toggle::Live` and the `.at(site)` call-site hooks.
 - Game options, frame loop, camera, map loading as Rust subsystems. The
-  simulation's rewrite is [sim-rewrite.md](../../rewrites/sim-rewrite.md).
+  simulation's rewrite is [sim-rewrite.md](../../engine/sim-rewrite.md).
 
 ## Evidence
 
@@ -593,8 +593,8 @@ Design only. No type, crate or command named here exists.
 ## Related
 
 - [engine-map.md](../../retail/engine-map/README.md): the retail engine by subsystem, with addresses.
-- [sim-rewrite.md](../../rewrites/sim-rewrite.md): the simulation as Rust subsystems.
-- [README.md](../../rewrites/engine/README.md): the function contracts behind `engine-leaves`.
+- [sim-rewrite.md](../../engine/sim-rewrite.md): the simulation as Rust subsystems.
+- [README.md](../../engine/engine/README.md): the function contracts behind `engine-leaves`.
 - [settings-menu.md](../../formats/settings/settings-menu.md), [ui.md](../../formats/tags/ui.md): the
   settings screens and the retail UI classes.
 - [notes/feature-engine.md](notes/feature-engine.md): the evidence.

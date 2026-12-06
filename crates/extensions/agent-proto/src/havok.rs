@@ -1,5 +1,5 @@
 //! `havok.*`: the Havok physics world, read (docs/extensions/agent/agent-api.md,
-//! "havok"; layout in docs/rewrites/sim-havok/havok-runtime.md). Wire types only.
+//! "havok"; layout in docs/engine/sim-havok/havok-runtime.md). Wire types only.
 
 use serde::{Deserialize, Serialize};
 
@@ -79,7 +79,7 @@ pub struct Body {
     pub shape: Option<Shape>,
 }
 
-/// A Havok shape (docs/rewrites/sim-havok/havok-runtime.md, "Shapes"). Positions are in
+/// A Havok shape (docs/engine/sim-havok/havok-runtime.md, "Shapes"). Positions are in
 /// the body's frame.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Shape {
@@ -205,7 +205,7 @@ pub struct Agents {
 pub struct DigestParams {}
 
 /// `havok.digest`: the canonical walk over the live Havok heap
-/// (docs/rewrites/sim-havok/havok-step.md, "The digest"). The arena hash does not cover
+/// (docs/engine/sim-havok/havok-step.md, "The digest"). The arena hash does not cover
 /// the Havok heap, so this digest is what proves a physics rewrite.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Digest {
@@ -225,7 +225,7 @@ pub struct Digest {
 pub struct IslandsParams {}
 
 /// `havok.islands`: the island solve's counters since the process started
-/// (docs/rewrites/sim-havok/havok-step.md, "The island solve"), and the island
+/// (docs/engine/sim-havok/havok-step.md, "The island solve"), and the island
 /// integrate arm's ("The island integrate").
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Islands {

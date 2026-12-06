@@ -3,7 +3,7 @@
 //! record; nothing here knows guest memory.
 //!
 //! The render camera record (`0x0002f800` fills it per view;
-//! docs/rewrites/engine/occlusion-culling.md, "Camera and view"): position `+0`,
+//! docs/engine/engine/occlusion-culling.md, "Camera and view"): position `+0`,
 //! forward `+0xc`, up `+0x18`, vertical FOV `+0x28` (radians), viewport
 //! `+0x30` (i16 top, left, bottom, right), near `+0x40`, far `+0x44`.
 //! World space is z up. The projection follows the game's builder
@@ -211,7 +211,7 @@ impl RenderCamera {
 
 /// The depth the game's W-buffer stores for view depth `w`: `floor(w ·
 /// zs / far) / zs`, clamped to 0..1, `zs` the depth format's full scale
-/// (docs/rewrites/engine/occlusion-culling.md, "The W scale"; the translated
+/// (docs/engine/engine/occlusion-culling.md, "The W scale"; the translated
 /// pixel programs' `xps_w_depth`).
 pub fn w_depth(w: f32, far: f32, zs: f32) -> f32 {
     ((w * (zs / far)).floor() / zs).clamp(0.0, 1.0)

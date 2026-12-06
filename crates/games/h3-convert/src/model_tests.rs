@@ -1,0 +1,296 @@
+//! The render model layout on invented models; the disc tier converts
+//! Guardian's objects through the import (`h3_store_import_tests`).
+
+use super::*;
+use crate::geometry::{Mesh, Part, Vertex};
+
+fn vertex(position: [f32; 3]) -> Vertex {
+    Vertex { position, normal: [0.0, 0.0, 1.0], ..Vertex::default() }
+}
+
+/// A mesh of `n` triangles in the z = 0 plane, each with three vertices of
+/// its own (`shared`: all on the same three).
+fn mesh(n: usize, shared: bool) -> ModelMesh {
+    let mut vertices = Vec::new();
+    let mut triangles = Vec::new();
+    for k in 0..n {
+        if shared && k > 0 {
+            triangles.push([0, 1, 2]);
+            continue;
+        }
+        let at = vertices.len() as u32;
+        let x = k as f32;
+        vertices.extend([vertex([x, 0.0, 0.0]), vertex([x + 1.0, 0.0, 0.0]), vertex([x, 1.0, 0.0])]);
+        triangles.push([at, at + 1, at + 2]);
+    }
+    ModelMesh { mesh: Mesh { vertices, parts: vec![Part { material: 0, kind: 0, triangles }], left_out: Vec::new(), colours: Vec::new(), water: Vec::new() }, node: 0 }
+}
+
+fn material(group: &str) -> Material {
+    Material {
+        key: TagKey::new(FourCC(*b"shad"), "halo3\\levels\\test\\shaders\\test"),
+        group: FourCc::new(group).unwrap(),
+    }
+}
+
+fn model(meshes: Vec<ModelMesh>) -> RenderModel {
+    RenderModel {
+        path: "objects\\test\\test".into(),
+        nodes: vec![Node {
+            name: "root".into(),
+            parent: -1,
+            first_child: -1,
+            next_sibling: -1,
+            translation: [0.0; 3],
+            rotation: [0.0, 0.0, 0.0, 1.0],
+            distance_from_parent: 0.0,
+        }],
+        regions: vec![Region {
+            name: "default".into(),
+            permutations: vec![
+                Permutation { name: "base".into(), mesh: 0, count: meshes.len() as i16 },
+                Permutation { name: "none".into(), mesh: -1, count: 0 },
+            ],
+        }],
+        markers: Vec::new(),
+        materials: vec![material("rmsh")],
+        meshes,
+        losses: Vec::new(),
+    }
+}
+
+fn section_sizes(h1: &h1m::Model, g: usize) -> (usize, usize) {
+    let parts = &h1.geometries[g].parts;
+    (parts.iter().map(|p| p.vertices.len()).sum(), parts.iter().map(|p| p.strip.len()).sum())
+}
+
+#[test]
+fn a_mostly_clockwise_model_is_turned() {
+    // Two triangles clockwise about +z, one counter-clockwise: turned, all.
+    let mut m = mesh(3, false);
+    m.mesh.parts[0].triangles[0].swap(1, 2);
+    m.mesh.parts[0].triangles[1].swap(1, 2);
+    let mut meshes = vec![m];
+    assert!(wind(&mut meshes));
+    let t = &meshes[0].mesh.parts[0].triangles;
+    assert_eq!(t[0], [0, 1, 2]);
+    assert_eq!(t[2], [6, 8, 7], "the minority is turned too");
+    // Counter-clockwise already: left alone.
+    let mut meshes = vec![mesh(3, false)];
+    assert!(!wind(&mut meshes));
+    assert_eq!(meshes[0].mesh.parts[0].triangles[0], [0, 1, 2]);
+}
+
+#[test]
+fn a_permutation_past_one_section_continues_in_an_extra_region() {
+    // 22,000 triangles of their own vertices: 66,000 vertices, past 65,535.
+    let m = model(vec![mesh(22_000, false)]);
+    let h1 = to_halo1(&m, false).unwrap();
+    assert_eq!(h1.geometries.len(), 2);
+    for g in 0..2 {
+        let (v, _) = section_sizes(&h1, g);
+        assert!(v <= SECTION_LIMIT, "section {g}: {v} vertices");
+    }
+    assert_eq!(section_sizes(&h1, 0).0 + section_sizes(&h1, 1).0, 66_000);
+    let names: Vec<&str> = h1.regions.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["default", "default_base_1"]);
+    assert_eq!(h1.regions[0].permutations[0].lods, [0; 5]);
+    assert_eq!(h1.regions[1].permutations[0].lods, [1; 5]);
+    assert_eq!(h1.regions[0].permutations[1].lods, [-1; 5], "a permutation with no mesh draws nothing");
+}
+
+#[test]
+fn a_strip_section_counts_its_strip_indices() {
+    // 11,000 triangles on three vertices: 33,000 list indices fit one
+    // section; as strips, 6n - 2 = 65,998 do not.
+    let m = model(vec![mesh(11_000, true)]);
+    assert_eq!(to_halo1(&m, false).unwrap().geometries.len(), 1);
+    assert_eq!(to_halo1(&m, true).unwrap().geometries.len(), 2);
+    assert_eq!((part_indices(1, true), part_indices(2, true), part_indices(5, false)), (4, 10, 15));
+}
+
+#[test]
+fn a_part_naming_a_material_the_model_lacks_is_an_error() {
+    let mut m = model(vec![mesh(1, false)]);
+    m.meshes[0].mesh.parts[0].material = 1;
+    let e = to_halo1(&m, false).unwrap_err().to_string();
+    assert!(e.contains("material 1 of 1"), "{e}");
+}
+
+#[test]
+fn halogram_decal_and_water_methods_draw_transparent() {
+    for g in ["rmhg", "rmd ", "rmw "] {
+        assert!(transparent(FourCc::new(g).unwrap()), "{g}");
+    }
+    // Foliage is alpha tested, not blended: Halo 3 draws it opaque.
+    for g in ["rmsh", "rmtr", "rmfl"] {
+        assert!(!transparent(FourCc::new(g).unwrap()), "{g}");
+    }
+    let mut m = model(vec![mesh(1, false)]);
+    m.materials = vec![material("rmhg"), material("rmsh")];
+    let h1 = to_halo1(&m, false).unwrap();
+    assert_eq!(h1.shaders[0].group, h1_map::Group::new(b"sotr"));
+    assert_eq!(h1.shaders[1].group, h1_map::Group::new(b"soso"));
+}
+
+#[test]
+fn the_materials_name_their_placeholder_shaders() {
+    let m = model(vec![mesh(1, false)]);
+    let h1 = to_halo1(&m, false).unwrap();
+    let mut refs = h1_store::Refs::new();
+    let shader = refs.id(&m.materials[0].key);
+    let c = convert(&h1, &Extra::default(), "test", &[shader], false).unwrap();
+    let child = c
+        .root
+        .fixups
+        .iter()
+        .find_map(|f| match &f.kind {
+            FixupKind::Block { count, child } if f.offset == MODE_MATERIALS => Some((*count, child)),
+            _ => None,
+        })
+        .expect("the materials block");
+    assert_eq!(child.0, 1);
+    assert!(child.1.fixups.iter().any(|f| matches!(f.kind, FixupKind::TagRef(id) if id == shader)));
+}
+
+// ---------------------------------------------------------------------------
+// The owner's disc.
+
+/// Every render model of Guardian through [`read`]: the sky's vertex colour
+/// is carried (no loss) and the halogram's ambient PRT is read, checked
+/// against its vertex count and named; a model that fails names a mesh
+/// kind this module does not read (skinned, decorator), never a side
+/// stream.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardian_s_render_models_read_with_their_side_streams() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let mut set =
+        h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "guardian").unwrap();
+    let modes = set.main.tags_of_group(FourCc::new("mode").unwrap());
+    let (mut read_ok, mut failed) = (0, Vec::new());
+    for id in modes {
+        let name = set.main.tag_name(id).unwrap_or("?").to_owned();
+        match read(&mut set, id, "halo3\\") {
+            Ok(m) => {
+                read_ok += 1;
+                for l in &m.losses {
+                    eprintln!("{name}: {l}");
+                }
+                if name.ends_with("sky\\sky") {
+                    assert!(!m.losses.iter().any(|l| l.contains("per-vertex colour")), "{:?}", m.losses);
+                    assert!(m.meshes.iter().any(|mm| !mm.mesh.colours.is_empty()), "the sky's colour");
+                }
+                if name.ends_with("guardian_halogram") {
+                    assert!(m.losses.iter().any(|l| l.contains("ambient PRT")), "{:?}", m.losses);
+                }
+            }
+            Err(e) => {
+                eprintln!("{name}: {e}");
+                failed.push((name, e.to_string()));
+            }
+        }
+    }
+    eprintln!("{read_ok} render models read, {} not", failed.len());
+    assert!(failed.iter().all(|(_, e)| !e.contains("declaration")), "{failed:?}");
+    for want in ["sky\\sky", "guardian_halogram"] {
+        assert!(!failed.iter().any(|(n, _)| n.ends_with(want)), "{want}: {failed:?}");
+    }
+}
+
+/// The assault rifle's models (third and first person) through [`read`]:
+/// each material the native family covers is its stored `@none` shader
+/// (docs/games/h3/materials.md, "Object materials"), not a placeholder.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_assault_rifle_s_materials_are_its_stored_halo_3_shaders() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let mut set =
+        h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "guardian").unwrap();
+    let modes = set.main.tags_of_group(FourCc::new("mode").unwrap());
+    let mut native = 0;
+    for id in modes {
+        let name = set.main.tag_name(id).unwrap_or("?").to_owned();
+        if !name.contains("assault_rifle") {
+            continue;
+        }
+        let m = read(&mut set, id, "halo3\\").unwrap();
+        for x in &m.materials {
+            if x.key.group == tags::h3_shader::GROUP {
+                assert!(x.key.path.ends_with("@none"), "{name}: {}", x.key);
+                native += 1;
+            }
+        }
+    }
+    assert!(native > 0, "no assault rifle material is a stored halo 3 shader");
+}
+
+/// Guardian's and Valhalla's skies (docs/games/h3/objects.md, "The sky"):
+/// every mesh with a colour stream carries one colour per vertex into the
+/// converted sections (stream type `0x2e`, alpha 255), every material is
+/// a stored Halo 3 shader under an atmosphere: Valhalla's skydome under
+/// setting 1 (`haze_skydome`), whose sun over the betas is about (1764,
+/// 1336, 1311); Guardian's materials under the camera's, setting 0
+/// (`forest_base`, `atmosphere::camera_setting`): sun towards about
+/// (0.718, 0.415, 0.559), its colour over the betas about (1.27, 5.89, 4.38).
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_skies_carry_their_vertex_colour_and_atmosphere() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    for map in ["guardian", "riverworld"] {
+        let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap();
+        let modes = set.main.tags_of_group(FourCc::new("mode").unwrap());
+        let sky = modes
+            .into_iter()
+            .find(|&id| set.main.tag_name(id).is_some_and(|n| n.ends_with("sky\\sky")))
+            .expect("the sky's render model");
+        let m = read(&mut set, sky, "halo3\\").unwrap();
+        let coloured: Vec<_> = m.meshes.iter().filter(|mm| !mm.mesh.colours.is_empty()).collect();
+        assert!(!coloured.is_empty(), "{map}: no mesh with colour");
+        for mm in &coloured {
+            assert_eq!(mm.mesh.colours.len(), mm.mesh.vertices.len(), "{map}");
+            assert!(mm.mesh.colours.iter().flatten().all(|c| (0.0..=1.0).contains(c)), "{map}");
+        }
+        let (h1, extra) = to_halo1_skinned(&m, true).unwrap();
+        let carried: usize = extra.colours.iter().flatten().flatten().filter(|c| c[3] == 255).count();
+        assert!(carried > 0, "{map}: no coloured vertex in the sections");
+        assert_eq!(extra.colours.len(), h1.geometries.len(), "{map}: one list per section");
+        let mut atmospheres = Vec::new();
+        for x in &m.materials {
+            assert_eq!(x.key.group, tags::h3_shader::GROUP, "{map}: {} is a placeholder", x.key);
+            let (base, _) = crate::shader::Chart::split(&x.key.path).unwrap();
+            let id = crate::shader::find(&set.main, base.strip_prefix("halo3\\").unwrap_or(base)).unwrap();
+            let (a, lost) = crate::atmosphere::of(&mut set.main, id).unwrap();
+            assert_eq!(lost, None, "{map}: {}", x.key);
+            eprintln!("{map}: {} atmosphere {a:?}", x.key);
+            atmospheres.push((x.key.path.clone(), a));
+        }
+        if map == "guardian" {
+            for (p, a) in &atmospheres {
+                let a = a.unwrap_or_else(|| panic!("guardian: {p} draws under no atmosphere"));
+                for (x, y) in a[0].iter().zip([0.718, 0.415, 0.559]) {
+                    assert!((x - y).abs() < 0.002, "{p}: {:?}", a[0]);
+                }
+                for (x, y) in a[1].iter().zip([1.272, 5.887, 4.378, 65535.0]) {
+                    assert!((x - y).abs() < 0.01 * y, "{p}: {:?}", a[1]);
+                }
+            }
+        } else {
+            let (_, dome) = atmospheres.iter().find(|(p, _)| p.contains("skydome")).expect("the skydome");
+            let dome = dome.expect("the skydome's atmosphere");
+            for (x, y) in dome[1].iter().zip([1764.0, 1336.0, 1311.0, 65536.0]) {
+                assert!((x - y).abs() < 0.01 * y, "{:?}", dome[1]);
+            }
+            assert!(atmospheres.iter().any(|(p, a)| p.contains("sun_ring") && a.is_none()), "sun_ring is not fogged");
+        }
+    }
+}

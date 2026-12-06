@@ -224,7 +224,7 @@ players exist, the starting spots do not.
 - `feature plan: coop-players: off: PLAYER_UPDATE has no generated original`.
   The feature that gives a third player a starting spot hooks the player
   update `0x14d3a0`, and the tick driver runs that phase in Rust
-  ([sim-rewrite-tick.md](../../../rewrites/sim-bridge/sim-rewrite-tick.md),
+  ([sim-rewrite-tick.md](../../../engine/sim-bridge/sim-rewrite-tick.md),
   phase 1), so there is no original to hook and the feature is off in every
   game: a third player never gets a unit. It has to be expressed on the
   Rust phase. Open.

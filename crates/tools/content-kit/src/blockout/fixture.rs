@@ -12,7 +12,7 @@ use crate::blockout::texture;
 pub const ROCK_SHADER: &str = r"invented\shaders\rock";
 
 /// The global materials the fixture's globals name, in order.
-pub const MATERIALS: [&str; 2] = ["soft_organic_flesh", h1objects::rebuild::PIECE_MATERIAL.0];
+pub const MATERIALS: [&str; 2] = ["soft_organic_flesh", h1_objects::rebuild::PIECE_MATERIAL.0];
 
 /// The default bitmaps `tex_bump` needs.
 const DEFAULT_BITMAPS: [&str; 4] = [
@@ -49,7 +49,7 @@ pub fn fixture() -> Vec<u8> {
         .expect("scenario");
     set.add_tag(
         FourCC(*b"stem"),
-        h1convert::shad::TEX_BUMP.stem,
+        h1_convert::shad::TEX_BUMP.stem,
         TagPayload::Built(Block::zeroed(0x60)),
     )
     .expect("template");

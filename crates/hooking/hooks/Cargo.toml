@@ -17,7 +17,7 @@ timeline = { path = "../../runtime/timeline" }
 
 [dev-dependencies]
 # tests/install.rs and tests/plan.rs time the render stages (render_timing).
-render-bridge = { path = "../../rewrites/render-bridge" }
+render-bridge = { path = "../../engine/render-bridge" }
 runtime-test-probe = { path = "../../runtime/runtime/test-probe" }
 
 [features]

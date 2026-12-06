@@ -1,4 +1,4 @@
-//! `sim.hashes` (docs/rewrites/frame-scene/frame-scene.md, section 9.3): the running
+//! `sim.hashes` (docs/engine/frame-scene/frame-scene.md, section 9.3): the running
 //! game's post-tick digests, in the rows sim mode writes to its report
 //! (`state_hashes_v1`), so two rendered runs can be compared tick by tick.
 //!

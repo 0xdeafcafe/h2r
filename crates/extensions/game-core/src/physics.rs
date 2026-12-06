@@ -1,5 +1,5 @@
 //! Whose physics moves the objects of a mixed sandbox: the `game.physics`
-//! setting (docs/tools/h1/asset-store.md, "Settings").
+//! setting (docs/games/h1/asset-store.md, "Settings").
 //!
 //! `native` lets each object run its own game's physics, so a Halo 1 object
 //! keeps Halo 1's; `halo2` puts everything on Halo 2's update. Nothing

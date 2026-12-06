@@ -1,5 +1,5 @@
 //! Target 13's gel binding. The light draws its shader gel from the scene
-//! (`crate::native_gels_scene`, docs/rewrites/native-render/objects/native-gels.md, "The gel from
+//! (`crate::native_gels_scene`, docs/engine/native-render/objects/native-gels.md, "The gel from
 //! the scene"); [`Binding`] is the gel's key and guest size the light
 //! graph samples it by.
 

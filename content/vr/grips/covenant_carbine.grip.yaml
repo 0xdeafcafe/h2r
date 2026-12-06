@@ -1,4 +1,4 @@
-# The covenant_carbine's grip, measured in the first-person rig (crates/rewrites/native-render/src/hand_pose/defaults.rs).
+# The covenant_carbine's grip, measured in the first-person rig (crates/engine/native-render/src/hand_pose/defaults.rs).
 # Root-local, world units: the stock centimetres (-2, -5, -11) and muzzle (88, 0, -5) divided by 304.8.
 format: 1
 weapon: objects\weapons\rifle\covenant_carbine\covenant_carbine

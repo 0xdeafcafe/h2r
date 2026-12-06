@@ -472,7 +472,7 @@ Out of scope for this document. SSE1 semantics, MXCSR and `#XM` are defined
 by `crates/recompiler/simd` and [docs/recompiler/simd/simd.md](../simd/simd.md). That design is integer
 soft-float, with C side `h2simd.h`, and uses no host floating point. Two routines set FTZ at `0x339ada` and `0x339eaa`. Other
 claimed MXCSR reloads mask exceptions or clear sticky flags. Entry-specific
-control words are observable through the [collision census](../../rewrites/sim-collision/collision-queries.md#status-instruction-census).
+control words are observable through the [collision census](../../engine/sim-collision/collision-queries.md#status-instruction-census).
 
 ## 6. `crates/recompiler/x87`
 

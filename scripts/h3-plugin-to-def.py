@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Turns one Assembly retail Halo 3 plugin (XML) into a h3map definition file
-(crates/tools/h3map/src/defs/<group>.txt, format in docs/tools/h3/tags.md).
+"""Turns one Assembly retail Halo 3 plugin (XML) into a h3-map definition file
+(crates/games/h3-map/src/defs/<group>.txt, format in docs/games/h3/tags.md).
 
     python3 -I scripts/h3-plugin-to-def.py <Plugins/Halo3/chdt.xml> <group> <label> > chdt.txt
 
@@ -97,7 +97,7 @@ def main():
     code = group.replace(" ", "_")
     out = [
         f"# {label}: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.",
-        "# Names and layout from Assembly's retail Halo 3 plugin, proven on retail maps (docs/tools/h3/tags.md);",
+        "# Names and layout from Assembly's retail Halo 3 plugin, proven on retail maps (docs/games/h3/tags.md);",
         "# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.",
         f"group {code} {num(root.get('baseSize')):#x} {label}",
     ]

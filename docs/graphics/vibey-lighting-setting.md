@@ -1,22 +1,22 @@
 # The Lighting row on the D3D path
 
-Status: Superseded. `d3d::scaled` is deleted: the Lighting row and `H2_LIGHTING` reach the native frame graph, whose Vibey mode is [vibey-lighting.md](../rewrites/native-render/lighting/vibey-lighting.md). Of this page, the one-tap comparison (`PixelOptions::hard_shadow`) stands; the Shadows row's Sharp edge uses it.
+Status: Superseded. `d3d::scaled` is deleted: the Lighting row and `H2_LIGHTING` reach the native frame graph, whose Vibey mode is [vibey-lighting.md](../engine/native-render/lighting/vibey-lighting.md). Of this page, the one-tap comparison (`PixelOptions::hard_shadow`) stands; the Shadows row's Sharp edge uses it.
 Code: `crates/formats/shaders/src/psh/shadow.rs` (`PixelOptions::hard_shadow`). Tests: `crates/formats/shaders/tests/shadow.rs`.
 Switch: `H2_LIGHTING` (`retail`), listed in [switches.md](../runtime/switches.md).
 
-With `H2_LIGHTING=vibey`, the scaled backend ([high-resolution.md](../rewrites/native-render/post/high-resolution.md)) draws the guest's own shadow maps larger and compares them with one tap, in the shown image only.
+With `H2_LIGHTING=vibey`, the scaled backend ([high-resolution.md](../engine/native-render/post/high-resolution.md)) draws the guest's own shadow maps larger and compares them with one tap, in the shown image only.
 
 | Changes | Does not change |
 |---|---|
 | the edge of retail's own dynamic-light shadows, in the view | the lights drawn, object shadows, the lightmaps, the guest, the simulation |
 
-The design for Vibey lighting as a whole, on the native renderer, is in [vibey-lighting.md](../rewrites/native-render/lighting/vibey-lighting.md). The scaled shadow maps live on the path FrameScene removes ([framescene.md](../rewrites/frame-scene/frame-scene.md), section 11: `scaled.rs` goes in slice 10), so no further work lands here. In Vibey the native shadow stand-down applies to the scaled copies ([native-shadows.md](../rewrites/native-render/lighting/native-shadows.md), "Rules and limits").
+The design for Vibey lighting as a whole, on the native renderer, is in [vibey-lighting.md](../engine/native-render/lighting/vibey-lighting.md). The scaled shadow maps live on the path FrameScene removes ([framescene.md](../engine/frame-scene/frame-scene.md), section 11: `scaled.rs` goes in slice 10), so no further work lands here. In Vibey the native shadow stand-down applies to the scaled copies ([native-shadows.md](../engine/native-render/lighting/native-shadows.md), "Rules and limits").
 
 ## How it works
 
-Retail shadows are depth textures: the shadow-generate layer (10) draws the casters into a depth level, and the shadow-apply layer (11) samples it as `LIN_D24S8` with the NV2A's hardware comparison and a 2x2 percentage-closer filter ([vibey-lighting.md](../rewrites/native-render/lighting/vibey-lighting.md), "Phase 0 findings"). Vibey lighting makes that edge hard in the view only.
+Retail shadows are depth textures: the shadow-generate layer (10) draws the casters into a depth level, and the shadow-apply layer (11) samples it as `LIN_D24S8` with the NV2A's hardware comparison and a 2x2 percentage-closer filter ([vibey-lighting.md](../engine/native-render/lighting/vibey-lighting.md), "Phase 0 findings"). Vibey lighting makes that edge hard in the view only.
 
-The scaled backend ([high-resolution.md](../rewrites/native-render/post/high-resolution.md)) keeps a 1x reference that answers every read the guest makes, and a scaled view draws what is shown. In-place depth sampling (`Backend::depth_level_texture`,
+The scaled backend ([high-resolution.md](../engine/native-render/post/high-resolution.md)) keeps a 1x reference that answers every read the guest makes, and a scaled view draws what is shown. In-place depth sampling (`Backend::depth_level_texture`,
 `gfx::depth_bits`) means a depth level
 is sampled with no read-back. The shadow comparison indexes texels by the
 bound texture's real size (`textureDimensions`) and takes the coordinate in
@@ -80,7 +80,7 @@ the scaled backend; the inner view draws retail and the outer draws Vibey from
 the same calls, and each captured frame is written as `frame-N-retail.png`
 and `frame-N-vibey.png`. The report ends with `lighting A/B: K of M shadow-map
 frames differ between the views (first: ...)`. Results of such runs are in
-[notes/vibey-lighting.md](../rewrites/native-render/notes/vibey-lighting.md).
+[notes/vibey-lighting.md](../engine/native-render/notes/vibey-lighting.md).
 
 ## Rules and limits
 
@@ -91,6 +91,6 @@ shadows baked into a level are unchanged.
 
 ## Related
 
-[vibey-lighting.md](../rewrites/native-render/lighting/vibey-lighting.md), [high-resolution.md](../rewrites/native-render/post/high-resolution.md),
+[vibey-lighting.md](../engine/native-render/lighting/vibey-lighting.md), [high-resolution.md](../engine/native-render/post/high-resolution.md),
 [d3d.md](d3d.md), [settings-menu.md](../formats/settings/settings-menu.md),
-[notes/vibey-lighting.md](../rewrites/native-render/notes/vibey-lighting.md).
+[notes/vibey-lighting.md](../engine/native-render/notes/vibey-lighting.md).

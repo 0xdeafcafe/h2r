@@ -34,7 +34,7 @@ pub struct Manifest {
     /// Present for a sky light's split (`h2 lighting split --light N
     /// --install`): `off` is the indirect page `I`, `direct` the unshadowed
     /// direct page `D`, and the live sun reads both
-    /// (docs/rewrites/native-render/lighting/dynamic-lighting.md, "The frame"). `placed_lamp` is 0
+    /// (docs/engine/native-render/lighting/dynamic-lighting.md, "The frame"). `placed_lamp` is 0
     /// and unused then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sun: Option<Sun>,

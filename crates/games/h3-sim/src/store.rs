@@ -1,4 +1,4 @@
-//! The world's `H3` store (docs/rewrites/h3-bipeds.md, "Saves, networking
+//! The world's `H3` store (docs/games/h3/bipeds.md, "Saves, networking
 //! and determinism"): one [`H3Object`] per biped whose definition is in
 //! Halo 3's format, by handle, saved as one section of fixed layout and
 //! covered by the world hash.

@@ -1,12 +1,12 @@
 # D3D: the guest-facing Direct3D 8 replacement
 
 Status: Reference. The crate this page indexed is deleted ([retire-d3d.md](retire-d3d.md)); the pages below keep the retail entry inventory, the guest structures and the NV2A facts that `render_bridge::guest_entries` and the native stages rely on.
-Code: `crates/rewrites/render-bridge/src/guest_entries.rs`, `crates/rewrites/render-bridge/src/device_state.rs`.
+Code: `crates/engine/render-bridge/src/guest_entries.rs`, `crates/engine/render-bridge/src/device_state.rs`.
 
 | Page | Covers |
 |---|---|
 | this page | summary, the inline sites game code uses instead of D3D, wiring into the runtime, rules and limits |
-| [d3d-entries.md](../rewrites/render-bridge/guest-entries.md) | every D3D function game code reaches: address, convention, status, notes |
+| [d3d-entries.md](../engine/render-bridge/guest-entries.md) | every D3D function game code reaches: address, convention, status, notes |
 | [d3d-device.md](d3d-device.md) | guest structures, device fields, state ordering, draws, clears, swap, resource destruction, gamma ramp |
 | [d3d-nv2a.md](d3d-nv2a.md) | fragments and NV2A registers, the register window, port-I/O guards, the boot path |
 | [d3d-visibility.md](d3d-visibility.md) | visibility tests and lens flares |
@@ -192,7 +192,7 @@ let runtime = runtime::Runtime::new(guest, dispatch);
 5. **Present.** `GfxBackend::on_present` receives the surface on every
    `Swap`, after the pending pass has been submitted.
    With `d3d::ThreadedBackend` (on in `h2 run` and `h2 play`) every backend call, the hook
-   included, runs on a render thread; see [render-thread.md](../rewrites/render-bridge/render-thread.md). Blit it with
+   included, runs on a render thread; see [render-thread.md](../engine/render-bridge/render-thread.md). Blit it with
    `gfx::surface::present_surface`.
 6. **Shaders.** `GfxBackend::new` installs `Nv2aShaders`; replace it with
    `GfxBackend::with_shaders`.
@@ -269,4 +269,4 @@ What the device and `gfx` do not do:
 ## Related
 
 - [retire-d3d.md](retire-d3d.md): the plan that removes this crate once the native renderer owns the frame.
-- [graphics.md](../platform/gfx/graphics.md), [framescene.md](../rewrites/frame-scene/frame-scene.md), [render-thread.md](../rewrites/render-bridge/render-thread.md), [shaders.md](../formats/shaders/shaders.md).
+- [graphics.md](../platform/gfx/graphics.md), [framescene.md](../engine/frame-scene/frame-scene.md), [render-thread.md](../engine/render-bridge/render-thread.md), [shaders.md](../formats/shaders/shaders.md).

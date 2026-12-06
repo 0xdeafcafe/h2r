@@ -1,5 +1,5 @@
 use super::*;
-use h1objects::{h1::Trigger, parity::Gun};
+use h1_objects::{h1::Trigger, parity::Gun};
 
 impl Case {
     fn firing(&mut self, object: &Value, ticks: u64, steps: Value) -> Result<(Value, Vec<Value>)> {
@@ -13,7 +13,7 @@ impl Case {
     }
 
     pub(super) fn gun(&mut self, tag: &Tag) -> Result<()> {
-        let reference = h1objects::parity::gun(&self.h1, tag)?;
+        let reference = h1_objects::parity::gun(&self.h1, tag)?;
         let w = &reference.weapon;
         if w.triggers.is_empty() {
             let name = tag.name.clone();
@@ -341,7 +341,7 @@ impl Case {
         &mut self,
         id: &str,
         obj: &Value,
-        m: &h1objects::h1::Magazine,
+        m: &h1_objects::h1::Magazine,
         hz: f64,
     ) -> Result<()> {
         let loaded = (m.rounds_loaded_maximum - m.rounds_reloaded.max(1)).max(0);

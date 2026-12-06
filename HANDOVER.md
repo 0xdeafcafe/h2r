@@ -26,11 +26,11 @@ The sim edits are one line each, so they rebase over your lanes:
 
 | File | Change |
 |---|---|
-| `crates/rewrites/engine/src/sim_tick.rs` | `use std::time::Instant;` -> `use timeline::host_clock::Instant;` (+1 comment line). Every `Instant::now()`, the `Ledger`'s `Option<Instant>`, `begin_tick(now: Instant)`, `ns_between` and the `the_loop_is_entry_to_entry` test are unchanged. |
-| `crates/rewrites/engine/src/sim_lightmap/mod.rs` | `std::time::Instant::now()` -> `timeline::host_clock::Instant::now()` |
-| `crates/rewrites/sim-bridge/src/sim_sound/entries.rs` | `use std::time::Instant;` -> `use timeline::host_clock::Instant;` |
-| `crates/rewrites/sim-bridge/src/sim_sound/lifecycle.rs` | the seed's `SystemTime::now()...as_secs() as u32` -> `timeline::host_clock::since_unix_epoch().as_secs() as u32` (same value natively) |
-| `crates/rewrites/engine/Cargo.toml`, `crates/rewrites/sim-bridge/Cargo.toml`, `Cargo.lock` | `timeline` dependency |
+| `crates/engine/engine/src/sim_tick.rs` | `use std::time::Instant;` -> `use timeline::host_clock::Instant;` (+1 comment line). Every `Instant::now()`, the `Ledger`'s `Option<Instant>`, `begin_tick(now: Instant)`, `ns_between` and the `the_loop_is_entry_to_entry` test are unchanged. |
+| `crates/engine/engine/src/sim_lightmap/mod.rs` | `std::time::Instant::now()` -> `timeline::host_clock::Instant::now()` |
+| `crates/engine/sim-bridge/src/sim_sound/entries.rs` | `use std::time::Instant;` -> `use timeline::host_clock::Instant;` |
+| `crates/engine/sim-bridge/src/sim_sound/lifecycle.rs` | the seed's `SystemTime::now()...as_secs() as u32` -> `timeline::host_clock::since_unix_epoch().as_secs() as u32` (same value natively) |
+| `crates/engine/engine/Cargo.toml`, `crates/engine/sim-bridge/Cargo.toml`, `Cargo.lock` | `timeline` dependency |
 
 Rule for new sim code: time host work with `timeline::host_clock::Instant`,
 never `std::time::Instant`/`SystemTime`; they panic in the browser.
@@ -79,7 +79,7 @@ recomp/emit/libloading and is an app crate):
   `rules`); `draw` turns on `game/gpu`, so the canvas build is the native
   `gpu` profile (frame step, scene step, native stages); without `draw` it is
   the Slim profile, as a native build without `gpu`.
-- `crates/tools/h1objects/src/tests.rs`: its `include_str!` of the
+- `crates/games/h1-objects/src/tests.rs`: its `include_str!` of the
   registration follows the move.
 
 When you add a row: sim rows that every profile runs belong in
@@ -119,7 +119,7 @@ cargo check -p web-runtime --features draw
 cargo clippy -p timeline -p engine -p sim-bridge -p game -p boot -p web-runtime --tests -- -D warnings
 cargo xtask test -p timeline -p engine -p sim-bridge
 cargo xtask test -p boot      # registration::tests (BOOT_SITES, the plan cases), prune_check
-cargo xtask test -p h1objects # no_halo1_drive_code_remains reads the moved file
+cargo xtask test -p h1-objects # no_halo1_drive_code_remains reads the moved file
 # wasm32 (toolchain 1.100.0): the clock alone, then the blocked plan
 cargo +1.100.0 check --target wasm32-unknown-unknown -p timeline -p engine -p sim-bridge
 cargo +1.100.0 check --target wasm32-unknown-unknown -p web-runtime --features machine

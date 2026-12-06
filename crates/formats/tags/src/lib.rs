@@ -30,7 +30,7 @@ pub mod ui_levels;
 /// see `docs/formats/tags/tag-definitions.md`.
 pub mod defs;
 /// Typed Rust structs generated from the definitions, for `sim-tags`
-/// (`docs/rewrites/sim-tags/tag-store.md`).
+/// (`docs/engine/sim-tags/tag-store.md`).
 pub mod rustgen;
 /// Tag layout schemas inferred from retail maps; relocation of any tag.
 pub mod schema;
@@ -59,7 +59,7 @@ pub mod object;
 /// Materials resolved from `shad` tags into ordered, ready-to-draw passes.
 pub mod material;
 /// A Halo 3 material as the store holds it (group `rmsh`); see
-/// `docs/tools/h3/materials.md`.
+/// `docs/games/h3/materials.md`.
 pub mod h3_shader;
 /// Shader instances, templates and passes (`shad`, `stem`, `spas`); see
 /// `docs/formats/tags/shader-instances.md`.
@@ -73,7 +73,7 @@ pub const H1_PROJECTILE_VELOCITY_CURVE: u32 = (-0.0_f32).to_bits();
 /// Lightmap, sky and atmosphere tags; see `docs/formats/tags/lighting.md`.
 pub mod lighting;
 /// The light state a lightmap bake depends on, as named parts for the
-/// state hash (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "Install").
+/// state hash (docs/engine/native-render/lighting/gpu-lightmaps.md, "Install").
 pub mod bake_lights;
 #[cfg(test)]
 mod lighting_tests;

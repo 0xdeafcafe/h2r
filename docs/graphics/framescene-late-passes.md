@@ -1,13 +1,13 @@
 # FrameScene slice 5: fog, water and post, typed
 
-Status: Partly built. Slice 5 of [framescene.md](../rewrites/frame-scene/frame-scene.md) (section 10): the late passes are in the scene, and the fog and the water draw from it on the render thread. No entry is replaced: as in slice 4, rule 1 of 8.2 waits on the census corpus, and the post stage draws through the device's swallow.
-Code: `crates/rewrites/frame-scene/src/late.rs`, `crates/rewrites/scene-extract/src/late.rs`, `crates/extensions/game/src/{native_fog_glue,native_water_glue,native_post_glue}.rs`.
+Status: Partly built. Slice 5 of [framescene.md](../engine/frame-scene/frame-scene.md) (section 10): the late passes are in the scene, and the fog and the water draw from it on the render thread. No entry is replaced: as in slice 4, rule 1 of 8.2 waits on the census corpus, and the post stage draws through the device's swallow.
+Code: `crates/engine/frame-scene/src/late.rs`, `crates/engine/scene-extract/src/late.rs`, `crates/extensions/game/src/{native_fog_glue,native_water_glue,native_post_glue}.rs`.
 
 | Pass | In the scene | Drawn on the render thread | Entry replaced |
 |---|---|---|---|
 | Fog (layer 16) | `View::fog` (`FogState`) | yes, one queued scene stage | no |
 | Water (layer 6) | `View::water`, `View::water_composite` | yes, one queued scene stage | no |
-| Post | `View::post` (`PostParams`) | glow and effects, native passes from the Rust bodies ([native-post.md](../rewrites/native-render/post/native-post.md)) | no |
+| Post | `View::post` (`PostParams`) | glow and effects, native passes from the Rust bodies ([native-post.md](../engine/native-render/post/native-post.md)) | no |
 
 ## The types
 
@@ -52,7 +52,7 @@ The load is pinned until the masks and the commands commit, and only then does `
 
 ## The post passes, replayed
 
-The glow (`GlowPass`) and each screen call (`ScreenPass`, both `game::native_post_glue`) are native passes of `Stage::Post`, reserved as a typed scene stage (`Device::reserve_scene_stage`, which a replaying sink keeps; a plain reservation is refused for post) and committed at the call ([native-post.md](../rewrites/native-render/post/native-post.md#the-native-passes)). Both record again on any copy's attachments (`replays_scene`), so the display copy replays them on its own attachments.
+The glow (`GlowPass`) and each screen call (`ScreenPass`, both `game::native_post_glue`) are native passes of `Stage::Post`, reserved as a typed scene stage (`Device::reserve_scene_stage`, which a replaying sink keeps; a plain reservation is refused for post) and committed at the call ([native-post.md](../engine/native-render/post/native-post.md#the-native-passes)). Both record again on any copy's attachments (`replays_scene`), so the display copy replays them on its own attachments.
 
 - No guest draw is resolved: the raster is the plan's.
 - The glow takes its down-sample's entry from the view's slot, copied with alpha one where the guest reads it as `X8` (`OpaqueEntry`), as the device's framebuffer snapshot does.
@@ -74,4 +74,4 @@ Synthetic tests:
 | `render_bridge::entry_census` | `the_late_passes_fog_and_water_calls_are_the_scenes`, `the_post_callees_nest_under_the_screen_effects` |
 | `boot::scene_glue`, `agent_proto` | `a_scene_summarises_per_view`; `a_views_late_passes_print_only_when_they_ran` |
 
-**Gate.** As slice 4 ([framescene.md](../rewrites/frame-scene/frame-scene.md#slice-4-whole-call-replacement-for-the-opaque-block)). No guest surface other than the back buffer, depth and a carried stage's own targets is bound in a game view (from `render.frame`).
+**Gate.** As slice 4 ([framescene.md](../engine/frame-scene/frame-scene.md#slice-4-whole-call-replacement-for-the-opaque-block)). No guest surface other than the back buffer, depth and a carried stage's own targets is bound in a game view (from `render.frame`).

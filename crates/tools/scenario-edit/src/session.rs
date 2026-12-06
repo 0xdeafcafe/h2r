@@ -77,7 +77,7 @@ struct Doc {
 }
 
 /// A map shown read-only: triangles and markers with no scenario to edit
-/// (a Halo 1 map, read through `h1map`).
+/// (a Halo 1 map, read through `h1_map`).
 #[derive(Clone, Debug, Default)]
 pub struct Reference {
     pub name: String,

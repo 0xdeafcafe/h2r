@@ -1,5 +1,5 @@
-//! Halo 3's ground rule over the contacts of a move (docs/rewrites/h3-bipeds.md,
-//! "Collision"; docs/rewrites/notes/2026-12-06-h3-bipeds-collision.md): the
+//! Halo 3's ground rule over the contacts of a move (docs/games/h3/bipeds.md,
+//! "Collision"; docs/games/h3/notes/2026-12-06-h3-bipeds-collision.md): the
 //! contact choice of `ground_from_contacts` (`0x820e7498`) and the
 //! ground-mode transitions that read its answer (`0x82385508`).
 //!

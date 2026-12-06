@@ -16,9 +16,9 @@ anyhow.workspace = true
 audio = { path = "../../platform/audio", default-features = false }
 background.workspace = true
 bots = { path = "../../live/bots" }
-engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
+engine = { path = "../../engine/engine", features = ["runtime-glue"] }
 font = { path = "../../formats/font" }
-frame-scene = { path = "../../rewrites/frame-scene" }
+frame-scene = { path = "../../engine/frame-scene" }
 gfx = { path = "../../platform/gfx", default-features = false }
 guest-layout = { path = "../../hooking/guest-layout" }
 hooks = { path = "../../hooking/hooks", default-features = false }

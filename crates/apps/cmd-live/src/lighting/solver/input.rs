@@ -2,7 +2,7 @@
 //! is keyed by both image and palette: a P8 page by its palette, a colour
 //! page (render info palette `-1`, the converted Halo 1 pages) by none, as
 //! `native_render::load::decode_lightmap` reads them. The BSP's first
-//! lightmap group owns those bindings (docs/rewrites/native-render/world/native-world.md, "What a world pass reads").
+//! lightmap group owns those bindings (docs/engine/native-render/world/native-world.md, "What a world pass reads").
 use super::{
     Raw,
     solve::{Triangle, Vertex},

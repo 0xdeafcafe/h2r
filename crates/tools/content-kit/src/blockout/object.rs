@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, anyhow, ensure};
 use h1_assets::models::h1 as src;
 use h1_assets::models::mode::hlmt_nodes;
-use h1objects::rebuild;
+use h1_objects::rebuild;
 use map::build::Block;
 use map::{FourCC, TagId};
 use tags::defs::{self, Defs, Val};
@@ -57,8 +57,8 @@ pub fn model(mesh: Option<&Mesh>) -> Result<src::Model> {
             });
             // An opaque part: the writer draws a `soso` part opaque.
             shaders.push(src::ShaderRef {
-                group: h1map::Group::new(b"soso"),
-                tag: h1map::TagId(0),
+                group: h1_map::Group::new(b"soso"),
+                tag: h1_map::TagId(0),
                 permutation: 0,
             });
         }
@@ -113,7 +113,7 @@ pub fn hlmt(
             name: crate::blockout::data::data().region.as_str().to_owned(),
             collision: 0,
             physics: 0,
-            permutations: vec![h1objects::rebuild::Permutation { name: crate::blockout::data::data().region.as_str().to_owned(), collision: 0, physics: 0, not_random: false }],
+            permutations: vec![h1_objects::rebuild::Permutation { name: crate::blockout::data::data().region.as_str().to_owned(), collision: 0, physics: 0, not_random: false }],
         }],
         materials: vec![material],
     })

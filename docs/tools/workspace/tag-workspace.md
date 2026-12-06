@@ -31,9 +31,9 @@ on the map being edited. "Build slices" orders the slices of all five.
 | One trait over a map and a tree | `tags::repo::TagSource` (`MapSource`, `TagRepo`) | built |
 | A map from a set of tags, by closure from the globals and a scenario | `closure`, `build::to_tag_set`, `build::from_repo`, `map::build::TagSet::build`, `h2 tags build` | built; two retail maps rebuild with every reached tag identical in canonical form |
 | A retail map with only its movable tags rebuilt | `build::onto_retail` (`--onto`) | built; a map with its movable tags moved ran in the game ([tag-schema.md](../../formats/tags/tag-schema.md), "Load test") |
-| A map of ours over a retail base's globals | `h1convert::scratch::{build, LevelSource}`, `h1campaign::scratch` | built; converted Halo 1 maps are the only from-scratch maps the game has loaded |
+| A map of ours over a retail base's globals | `h1_convert::scratch::{build, LevelSource}`, `h1_campaign::scratch` | built; converted Halo 1 maps are the only from-scratch maps the game has loaded |
 | Typed tag fields with defaults | `tags::defs` ([tag-definitions.md](../../formats/tags/tag-definitions.md)) | built for the groups the Halo 1 converter writes |
-| Writers for our own assets | `h1_assets::models::mode::convert_model` (a `mode`), `collision_build` (a collision BSP), `mopp::build_structure`, `pathfind::generate`, `tags::rgba_bitmap` and `content_kit::texture::bitmap` (a `bitm`), `h1convert::shad::Library` (a `shad` on a retail template), `h1sounds::merge_sound` (the gestalt) | built, each inside the converter or a kit |
+| Writers for our own assets | `h1_assets::models::mode::convert_model` (a `mode`), `collision_build` (a collision BSP), `mopp::build_structure`, `pathfind::generate`, `tags::rgba_bitmap` and `content_kit::texture::bitmap` (a `bitm`), `h1_convert::shad::Library` (a `shad` on a retail template), `h1sounds::merge_sound` (the gestalt) | built, each inside the converter or a kit |
 | Content added to a map | each kit patches a map: `content_kit::inject::add_pogo`, `firefight_kit::build_package`, `ui_kit::inject::tag::add_screens`, `campaign_cards::add_cards`, the font and gear rewrites; most run as a `vfs::Rewrite` when the game first reads the map | built; no shared shape |
 | Tag editing | Studio's Tags and scenario tools on an open `.map`, saved as a patch package ([scenario-editor.md](../scenario-edit/scenario-editor.md)); `tag.export` and `tag.import` move `.h2tag` bundles between maps and only replace tags a map already has | built |
 | Edit files on loose tags | `workspace::edits` (`Edited`, `apply`, `set_line`), over the `edits` builder's format | built; invented tags |
@@ -138,7 +138,7 @@ generated on each machine (`workspace::authored`):
 | Refused | a path a lower layer holds, a path two items add, an item that does not build; each names the package and item |
 | Fingerprint | SHA-256 over `AUTHORED_VERSION` and each made tag's canonical bytes |
 | Kept | `<data>/workspace/generated/<fingerprint>/`, written once through a temporary directory, whole when `complete.txt` is there; `project.read` and `edits.check` hold it in memory and write nothing | `LevelSource` in
-`h1convert::scratch` is this with two layers; the converter moves onto
+`h1_convert::scratch` is this with two layers; the converter moves onto
 `Layered`.
 
 ### Edits are data
@@ -373,7 +373,7 @@ Two modes, because the tree cannot yet give every tag exactly:
 - **`fresh`**: a map whose level is ours (the stage, a converted Halo 1
   map, later a level made in Studio). Closure from the globals and the
   scenario over the layers, `to_tag_set`, nothing pinned, as
-  `h1convert::scratch::build`. A fresh build refuses a closure that
+  `h1_convert::scratch::build`. A fresh build refuses a closure that
   holds a lossy tag and names it, so a retail level builds fresh only
   once its level tags extract without loss.
 
@@ -600,7 +600,7 @@ a package written while it runs.
   refused in a multiplayer project
   ([tag-repo.md](../../formats/tags/tag-repo.md), "Open").
 - Tags the engine finds by name are not in a closure. A `fresh`
-  project keeps `h1convert::fresh::{KEEP_GROUPS, KEEP_PREFIXES}` as
+  project keeps `h1_convert::fresh::{KEEP_GROUPS, KEEP_PREFIXES}` as
   roots.
 - A built map's tag memory is checked against the retail bound for its
   type; the engine's own bound is not known.
@@ -654,7 +654,7 @@ One lane each. A lane writes code and tests; the coordinator runs them.
 |---|---|---|---|---|
 | W1 | Extraction versions: `extract.toml`, per-group layout hashes, the plan, resumable per map, `h2 tags extract --update` | `crates/formats/tags/src/repo/{store.rs, extract.rs}`, `crates/formats/tags/src/schema` (the hash), `tag_repo_cmd.rs`, [tag-repo.md](../../formats/tags/tag-repo.md) | on invented maps: a moved layout hash re-extracts that group only; an interrupted run redoes one map; unchanged input is a no-op | the disc test extracts, then `--update` does nothing |
 | S1, S2 | The stage's geometry and its map, built `fresh` from a `TagSource` | see the stage page | | the stage loads in the game |
-| W2 | `Layered` and projects: the crate, the `map` item as the project, `fresh` and `onto` builds, the package output, `h2 tags build --project` | `crates/tools/workspace/{Cargo.toml, src/lib.rs, layer.rs, project.rs, build.rs, tests.rs}`, `h1convert/src/scratch.rs` (onto `Layered`) | invented tree and layers: first hit wins; a lossy tag refuses `fresh` by name; `onto` output differs from its base only in changed tags; the stage's project builds the bytes S2 built | `h2 tags build --project content/stage/map.toml` writes the stage package |
+| W2 | `Layered` and projects: the crate, the `map` item as the project, `fresh` and `onto` builds, the package output, `h2 tags build --project` | `crates/tools/workspace/{Cargo.toml, src/lib.rs, layer.rs, project.rs, build.rs, tests.rs}`, `h1-convert/src/scratch.rs` (onto `Layered`) | invented tree and layers: first hit wins; a lossy tag refuses `fresh` by name; `onto` output differs from its base only in changed tags; the stage's project builds the bytes S2 built | `h2 tags build --project content/stage/map.toml` writes the stage package |
 | W3 | Studio's first start and `workspace.*` (built): the start page, the background plan, `tags_root`, status with sizes, `workspace.prune`, the game's `maps.load` rescan | `crates/apps/studio/src/{api/workspace.rs, ui/workspace.rs, app/workspace.rs}`, `studio-proto`, `crates/extensions/game-core/src/test_maps.rs`, [agent-api.md](../../apps/studio/agent-api/agent-api.md), [editor-guide.md](../../apps/studio/guide/editor-guide.md) | headless: no tree shows the start page; `workspace.extract` on an invented disc; a Git checkout refused; every method's example | a fresh data root extracts from the disc in the window, with progress |
 | W4 | `ContentKit`, `KitRewrite`, the Pogo as the first kit, sources from a directory (built: the Pogo as a project kit, `PogoKit`, and its files from a folder, `content_kit::source::Files`; not built: `ContentKit`, `KitRewrite`, the boot's chain) | `crates/tools/workspace/src/rewrite.rs`, `crates/tools/content-kit/src/{kit.rs, source.rs, inject.rs}`, `crates/apps/boot/src/lib.rs` (the chain), [pogo-stick.md](../../live/superbounce/pogo-stick.md) | baked and directory sources install the same tags; a map holding the kit is skipped; the rewrite's cache key is unchanged for unchanged input | the stage project with `kits = ["stage", "pogo"]` holds the Pogo |
 | S3 to S8 | The stage's flow: game methods, `stage.*`, checks | see the stage page | | `stage.run` gives a verdict on the Pogo |
@@ -746,4 +746,4 @@ All decided by the owner.
 - [tag-repo.md](../../formats/tags/tag-repo.md), [tag-schema.md](../../formats/tags/tag-schema.md), [map-builder.md](../../formats/map/map-builder.md), [tag-definitions.md](../../formats/tags/tag-definitions.md): the tree, layouts, the builder, typed fields
 - [editor.md](../../apps/studio/editor.md), [tag-editing.md](../../apps/studio/tag-editing.md), [scenario-editor.md](../scenario-edit/scenario-editor.md), [rich-editors.md](../../apps/studio/rich-editors.md): Studio's tools
 - [maps.md](../../formats/content/maps.md): packages
-- [multiplayer.md](../h1/multiplayer/multiplayer.md): the fresh build as the converter uses it
+- [multiplayer.md](../../games/h1/multiplayer/multiplayer.md): the fresh build as the converter uses it

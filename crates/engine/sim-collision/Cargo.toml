@@ -1,0 +1,46 @@
+[package]
+name = "sim-collision"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "The native collision world: BSPs decoded once, queries as single Rust calls (docs/engine/sim-collision/sim-rewrite-collision.md)"
+
+[dependencies]
+smallvec = "1"
+bytemuck = { version = "1", features = ["derive"] }
+host-dirs.workspace = true
+memmap2 = "0.9"
+sha2.workspace = true
+sim-core.workspace = true
+# The lifter's own x87 instruction helpers, for the ports' x87 sequences.
+x87.workspace = true
+# The MOPP bit model: opcode helpers for the decoder, and the oracle the
+# box query is tested against (`mopp::boxvm`).
+mopp = { path = "../../formats/mopp" }
+# The ABI layer (`bsp::abi`, `mopp::abi`, `queries::abi`, `clusters::abi`,
+# `glue`, `preflight`, `sources`): guest CPU and memory types, the Havok
+# allocator model and the named points, only behind `runtime-glue`.
+runtime = { workspace = true, optional = true }
+sim-havok = { workspace = true, optional = true }
+# The register-exact float interpreter port (`mopp::abi::walk_ray`): the
+# x87 and packed SSE models the lifted code's instructions run on.
+simd = { workspace = true, optional = true }
+guest-layout = { path = "../../hooking/guest-layout", optional = true }
+# The node-matrix composition `0x142a60` (`sim_anim::skeleton::compose`),
+# which the level's object keys (`0x1ef070`) run through `0x0ba160`.
+sim-anim = { workspace = true, optional = true }
+# Named gaps (`logging::gap!`) for callbacks with no port.
+logging = { workspace = true, optional = true }
+
+[features]
+# `synth`: synthetic collision BSPs laid out in guest form and random MOPP
+# programs, for the unit tests here and in `engine`. No game data.
+synth = []
+# `runtime-glue`: the ABI bodies the hooks install, over `runtime`'s guest
+# bus. The kernels build without it.
+runtime-glue = ["dep:runtime", "dep:sim-havok", "dep:simd", "dep:guest-layout", "dep:sim-anim", "dep:logging", "guest-layout/runtime-glue"]
+# `differential`: the exact-exit arms the engine differential tests drive.
+differential = ["runtime-glue"]
+
+[lints]
+workspace = true

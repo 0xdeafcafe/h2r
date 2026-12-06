@@ -1,5 +1,5 @@
 //! Halo 3's weapon trigger loop and heat latch as a native sim system
-//! (docs/rewrites/h3-weapons.md, slice 4), the step `sim-objects` branches to
+//! (docs/games/h3/weapon-sim.md, slice 4), the step `sim-objects` branches to
 //! for a weapon whose definition is in Halo 3's format and whose match enables
 //! it ([`sim_objects::weapon_steps`]).
 //!

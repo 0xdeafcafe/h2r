@@ -29,7 +29,7 @@
 //!
 //! Sizes grow with the game, not with fixed tables: a frame holds any
 //! number of objects, players and starts, and an object any number of
-//! nodes up to [`MAX_NODES`] (docs/rewrites/sim-rewrite.md section 1,
+//! nodes up to [`MAX_NODES`] (docs/engine/sim-rewrite.md section 1,
 //! "Headroom").
 
 use anyhow::{Context, Result, bail, ensure};

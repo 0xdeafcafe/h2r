@@ -20,7 +20,7 @@ Two questions, both "read before written along some path":
           caller reads after the return before writing them. That is what
           the caller takes from the callee.
 
-Rules of the walk (docs/rewrites/sim-objects/object-update.md, "Register liveness"):
+Rules of the walk (docs/engine/sim-objects/object-update.md, "Register liveness"):
 
   - Every conditional branch is followed both ways. A path stops at `ret`,
     at `int3`, at an indirect `jmp`, at a `jmp` out of the function (a
@@ -80,7 +80,7 @@ LINE = re.compile(r"^0x([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+(.*)$")
 REGWORD = re.compile(r"\b(e?[abcd]x|[abcd][lh]|e?[sd]i|e?[sb]p)\b")
 TARGET = re.compile(r"^(?:short\s+)?0*([0-9A-F]+)h$")
 
-# The entries of slices 1 to 5 (docs/rewrites/sim-objects/sim-rewrite-objects.md, section 5
+# The entries of slices 1 to 5 (docs/engine/sim-objects/sim-rewrite-objects.md, section 5
 # "Entries taken over") and the callouts that section names. Their direct
 # callees are added by the walk.
 ENTRIES = {

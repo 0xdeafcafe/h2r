@@ -418,7 +418,7 @@ pub fn register_core_film(
     // (docs/formats/settings/settings-menu.md "Game Setup from the pause menu").
     crate::pause_change_map::install(features, i.settings.clone().filter(|_| i.bots))
         .context("installing the pause menu's Game Setup")?;
-    // The Halo 1 / Halo 2 options (docs/tools/h1/multiplayer/multiplayer.md "Halo 1
+    // The Halo 1 / Halo 2 options (docs/games/h1/multiplayer/multiplayer.md "Halo 1
     // options"): the switches follow the settings, the HUD style is picked
     // at each game start, and a custom game's Game Setup gets the Halo 1
     // Options row while its map is a converted Halo 1 map.
@@ -703,7 +703,7 @@ pub fn register_core_film(
     features
         .add(&crate::h1_command_atoms::CommandAtoms)
         .map_err(|e| anyhow::anyhow!("Halo 1 command lists: {e}"))?;
-    // Halo 1's health model on Halo 1 maps (docs/extensions/h1-runtime/health.md): no body
+    // Halo 1's health model on Halo 1 maps (docs/games/h1-runtime/health.md): no body
     // regeneration, health packs, a health meter. Off (Halo 2's) until the
     // map's identity or the H2_HEALTH_MODEL debug override says Halo 1.
     features
@@ -720,7 +720,7 @@ pub fn register_core_film(
         .add(&crate::h1_script_builtins::ScriptBuiltins::default())
         .map_err(|e| anyhow::anyhow!("Halo 1 script builtins: {e}"))?;
     // Precision variants on converted Halo 1 maps in the Halo 2 sandbox
-    // (docs/tools/h1/multiplayer/multiplayer.md): the battle rifle for the SMG at game
+    // (docs/games/h1/multiplayer/multiplayer.md): the battle rifle for the SMG at game
     // activation, from the swaps each package's manifest records.
     features
         .add(&crate::data_salts::DataSalts)
@@ -751,7 +751,7 @@ pub fn register_core_film(
             .add(&crate::forge_record::Record { vfs })
             .map_err(|e| anyhow::anyhow!("forge record: {e}"))?;
     }
-    // Halo 1's or Halo 2's HUD on converted Halo 1 maps (docs/extensions/h1-runtime/hud.md):
+    // Halo 1's or Halo 2's HUD on converted Halo 1 maps (docs/games/h1-runtime/hud.md):
     // the owners' HUD references at game activation, by `hud::style_for_map`.
     hud_swap::install(features, i.packages, i.data_root).context("installing the HUD swap")?;
     crate::h1_hud_text::install(features)
@@ -1017,18 +1017,18 @@ pub fn register_late_for_profile(
         .add(&hooks::leaves::EngineLeaves)
         .map_err(|e| anyhow::anyhow!("engine leaves: {e}"))?;
     // The rasterizer's start-up and shutdown with no device
-    // (docs/rewrites/render-bridge/guest-entries.md, "Start-up and shutdown"): every run.
+    // (docs/engine/render-bridge/guest-entries.md, "Start-up and shutdown"): every run.
     features
         .add(&render_bridge::rasterizer::Rasterizer)
         .map_err(|e| anyhow::anyhow!("rasterizer: {e}"))?;
     // A new decal's vertex space in the game-state pool, with no device
-    // (docs/rewrites/native-render/objects/native-decals.md, "Creation"): every run, as
+    // (docs/engine/native-render/objects/native-decals.md, "Creation"): every run, as
     // the decal build runs in the tick.
     features
         .add(&render_bridge::decal_pool::DecalPool)
         .map_err(|e| anyhow::anyhow!("decal pool: {e}"))?;
     // The netgame equipment state for the engine's entry limit, not
-    // retail's 100 (docs/rewrites/engine/netgame-equipment.md): every run,
+    // retail's 100 (docs/engine/engine/netgame-equipment.md): every run,
     // as the game engine globals are allocated at start-up.
     features
         .add(&sim_bridge::netgame_equipment::NetgameEquipment)
@@ -1038,15 +1038,15 @@ pub fn register_late_for_profile(
     features
         .add(&render_bridge::cache_flush::CacheFlush)
         .map_err(|e| anyhow::anyhow!("cache flush: {e}"))?;
-    // The sound table (docs/rewrites/sim-sound/sound-instances.md): its bodies answer
+    // The sound table (docs/engine/sim-sound/sound-instances.md): its bodies answer
     // every sound entry and the tick driver runs its phase. Every run.
     features.add(&sim_bridge::sim_sound::entries::SoundTable::process())
         .map_err(|e| anyhow::anyhow!("sound table: {e}"))?;
     // The World that holds the table's sounds: the snapshot's sim section
-    // (docs/rewrites/sim-world/sim-world.md). Every run.
+    // (docs/engine/sim-world/sim-world.md). Every run.
     features.add(&sim_bridge::world::SimWorld::process())
         .map_err(|e| anyhow::anyhow!("sim world: {e}"))?;
-    // The effects phase in Rust (docs/rewrites/sim-effects/effects-parts.md): the part arm
+    // The effects phase in Rust (docs/engine/sim-effects/effects-parts.md): the part arm
     // here, the effect walk in the tick driver below.
     features.add(&sim_bridge::sim_effects_parts::SimEffectsParts)
         .map_err(|e| anyhow::anyhow!("effect parts: {e}"))?;
@@ -1057,7 +1057,7 @@ pub fn register_late_for_profile(
     features.add(&sim_bridge::sim_physics::NativePhysics)
         .map_err(|e| anyhow::anyhow!("simulation physics: {e}"))?;
     // SimExt, the extension records saved with checkpoints and snapshots
-    // (docs/rewrites/sim-rewrite.md section 2). Always on; with no records it
+    // (docs/engine/sim-rewrite.md section 2). Always on; with no records it
     // saves nothing and leaves the sim hash alone.
     features
         .add(&sim_bridge::sim_ext::SimExtFeature)
@@ -1091,14 +1091,14 @@ pub fn register_late_for_profile(
         .add(&render_bridge::front_end::FrontEnd { loading: loading_here })
         .map_err(|e| anyhow::anyhow!("render front-end: {e}"))?;
     // The frame step leaves the game-state arena as it found it, under
-    // impl.sim.frame-guard (off; docs/rewrites/sim-bridge/sim-render-split.md, "The proof").
+    // impl.sim.frame-guard (off; docs/engine/sim-bridge/sim-render-split.md, "The proof").
     features
         .add(&lockstep::frame_guard::FrameGuard::default())
         .map_err(|e| anyhow::anyhow!("frame guard: {e}"))?;
     // Theater playback draws with the frame step's one_frame whatever the
     // film's render hook profile is, so the scene seal and the HUD/UI
     // producers it hands the overlay stages to register for it too
-    // (docs/rewrites/engine/render-loop.md, "One frame"). The Gpu profile
+    // (docs/engine/engine/render-loop.md, "One frame"). The Gpu profile
     // registers both below.
     #[cfg(feature = "gpu")]
     if i.playback && render_hooks != film::RenderHooks::Gpu {
@@ -1125,14 +1125,14 @@ pub fn register_late_for_profile(
             .add(&render_bridge::native_map_work::NativeMapWork)
             .map_err(|e| anyhow::anyhow!("native map lifecycle: {e}"))?;
         // The frame step's FrameScene: camera, world and objects extracted
-        // for the native stages (docs/rewrites/frame-scene/frame-scene.md).
+        // for the native stages (docs/engine/frame-scene/frame-scene.md).
         features
             .add(&render_bridge::scene_step::FrameSceneStep {
                 present: i.world_line_present,
             })
             .map_err(|e| anyhow::anyhow!("frame scene: {e}"))?;
         // The static world on the native GPU renderer
-        // (on by default; docs/rewrites/native-render/native-renderer.md). Its layer-draw observer
+        // (on by default; docs/engine/native-render/native-renderer.md). Its layer-draw observer
         // runs after render-timing's. The world reads its map and resources
         // through the VFS (native_map).
         features
@@ -1140,7 +1140,7 @@ pub fn register_late_for_profile(
             .map_err(|e| anyhow::anyhow!("native world: {e}"))?;
         // Planar fog, layer 16, on the native GPU renderer
         // (on by default since 2026-11-20;
-        // docs/rewrites/native-render/world/native-water-fog.md, "Stage 4b"). Its layer-draw
+        // docs/engine/native-render/world/native-water-fog.md, "Stage 4b"). Its layer-draw
         // observer sits inside render-timing's and the world's; the fog
         // materials load with the world (native_world_glue's worker,
         // native_fog_glue's load).
@@ -1153,7 +1153,7 @@ pub fn register_late_for_profile(
             .add(&render_bridge::native_water::NativeWater)
             .map_err(|e| anyhow::anyhow!("native water: {e}"))?;
         // Model decorators (layer 3), instanced on the native GPU renderer
-        // (docs/rewrites/native-render/objects/native-decorators.md). Its layer-draw observer
+        // (docs/engine/native-render/objects/native-decorators.md). Its layer-draw observer
         // follows the frame scene's; the passes load with the world
         // (native_world_glue's worker, native_decorators_glue's load).
         features
@@ -1161,7 +1161,7 @@ pub fn register_late_for_profile(
             .map_err(|e| anyhow::anyhow!("native decorators: {e}"))?;
         // Objects' render models on the native GPU renderer, skinned on the
         // GPU (on by default since 2026-11-20;
-        // docs/rewrites/native-render/objects/native-objects.md, stage 2). Its observers on the
+        // docs/engine/native-render/objects/native-objects.md, stage 2). Its observers on the
         // layer draw sit inside render-timing's and the world's; the models
         // load per map through native_objects_glue.
         features
@@ -1188,7 +1188,7 @@ pub fn register_late_for_profile(
             .map_err(|e| anyhow::anyhow!("native transparents: {e}"))?;
         // Dynamic decals in their seven observed pass positions
         // (on by default since 2026-11-20;
-        // docs/rewrites/native-render/objects/native-decals.md). Only a fully resolved callback
+        // docs/engine/native-render/objects/native-decals.md). Only a fully resolved callback
         // is replaced; all others keep their D3D draws.
         features
             .add(&render_bridge::native_decals::NativeDecals)
@@ -1202,7 +1202,7 @@ pub fn register_late_for_profile(
             .map_err(|e| anyhow::anyhow!("native particles: {e}"))?;
         // The dynamic lights on the native GPU renderer
         // (on by default since 2026-11-20;
-        // docs/rewrites/native-render/lighting/native-lights.md): the one frame's light pass
+        // docs/engine/native-render/lighting/native-lights.md): the one frame's light pass
         // draws them through its host (native_lights_glue); the feature
         // places no guest hook.
         features
@@ -1222,7 +1222,7 @@ pub fn register_late_for_profile(
     if render_hooks == film::RenderHooks::Gpu {
         // The view's post passes on the native GPU renderer
         // (on by default since 2026-11-20;
-        // docs/rewrites/native-render/post/native-post-hud.md, stage 5): a context-only hook at
+        // docs/engine/native-render/post/native-post-hud.md, stage 5): a context-only hook at
         // the colour pass's entry. Its host (native_post_glue, installed with
         // the world's) plans the glow, has the device drop exactly its quads
         // and draws the glow natively in place of the last; the game's code

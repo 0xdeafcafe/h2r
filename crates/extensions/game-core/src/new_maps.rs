@@ -188,17 +188,17 @@ fn alias(id: u32, package: MapId) -> String {
 
 /// The store's multiplayer levels as packages the map list can show: one
 /// a level, its map named by its game and stem (`halo3_zanzibar`,
-/// [`crate::sandbox::StoreLevel::map`]; docs/tools/h1/asset-store.md, "Map
+/// [`crate::sandbox::StoreLevel::map`]; docs/games/h1/asset-store.md, "Map
 /// names"). The VFS's level backend serves each from the image built for
 /// the sandbox in force. Each with its level, whose game is the map
 /// select's category for it and whose `community` flag lists it under
 /// Custom Maps (imported from a community Custom Edition map:
-/// `h1store::SourceKind::official`).
+/// `h1_store::SourceKind::official`).
 ///
 /// The list shows what the level's entry says of it
-/// (`h1store::LevelInfo`: name, description by language), else the stem; its
+/// (`h1_store::LevelInfo`: name, description by language), else the stem; its
 /// picture is the level's `preview.png` or `preview.jpg`
-/// (`h1store::preview_path`).
+/// (`h1_store::preview_path`).
 fn store_packages(data_root: &Path) -> Vec<(Package, crate::sandbox::StoreLevel)> {
     crate::sandbox::store_levels(data_root)
         .into_iter()
@@ -210,7 +210,7 @@ fn store_packages(data_root: &Path) -> Vec<(Package, crate::sandbox::StoreLevel)
             );
             manifest.base.derived = true;
             let game_dir = content::store::tags_root(data_root).join(l.folder);
-            let dir = h1store::level_dir(&game_dir, &l.stem);
+            let dir = h1_store::level_dir(&game_dir, &l.stem);
             manifest.package.name = l.info.names.get("en").cloned().unwrap_or_else(|| l.stem.clone());
             manifest.package.description = l.info.descriptions.get("en").cloned();
             if !l.info.names.is_empty() || !l.info.descriptions.is_empty() {
@@ -221,8 +221,8 @@ fn store_packages(data_root: &Path) -> Vec<(Package, crate::sandbox::StoreLevel)
                 });
             }
             // The level's picture: its card (`h2 h1 cards`,
-            // docs/tools/h1/level-cards.md) or the one its game keeps.
-            if let Some(picture) = h1store::preview_path(&game_dir, &l.stem) {
+            // docs/games/h1/level-cards.md) or the one its game keeps.
+            if let Some(picture) = h1_store::preview_path(&game_dir, &l.stem) {
                 manifest.package.image = picture.file_name().and_then(|n| n.to_str()).map(str::to_owned);
             }
             let id = manifest.map_id();
@@ -387,7 +387,7 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
                 entry.scenario = format!("scenarios\\multi\\{map}\\{map}");
                 // A store level's own game types: the teams its converted
                 // scenario has the markers and spawns for
-                // (`h1store::LevelInfo::teams`), not the list's first slot's.
+                // (`h1_store::LevelInfo::teams`), not the list's first slot's.
                 if let Some(teams) = stored.and_then(|l| <[u8; 16]>::try_from(l.info.teams.as_slice()).ok()) {
                     entry.teams = teams;
                     entry.flags = map_list::DEFAULT_FLAGS;

@@ -24,7 +24,7 @@ is `$H2_RENDER_OVERRIDES`, else `render-overrides` in the cache directory.
 | `render.reload` | act | `{dir?}` | reads the directory again (`dir` moves it) |
 | `render.programs` | read | `{vertex?, limit?}` | the translated programs, by id |
 | `render.dump` | act | `{program?, to?}` | writes translated WGSL, the start of an override |
-| `render.param` | act | none, `{name}`, `{name, value}` | lists, reads, sets (`value: null` resets) a parameter: an override's, `sun.*` ([the live sun](agent-api-render-passes.md)), and `clouds.<field>`, one per field of the map's cloud layer (`clouds.coverage`, `clouds.wind.x`, `clouds.sun_tint.r`; NaN, the default, is the map's item's), set over the loaded layer live ([clouds.md](../../rewrites/native-render/post/clouds.md), "Tuning live"; `render.clouds` dumps the layer in force as YAML) |
+| `render.param` | act | none, `{name}`, `{name, value}` | lists, reads, sets (`value: null` resets) a parameter: an override's, `sun.*` ([the live sun](agent-api-render-passes.md)), and `clouds.<field>`, one per field of the map's cloud layer (`clouds.coverage`, `clouds.wind.x`, `clouds.sun_tint.r`; NaN, the default, is the map's item's), set over the loaded layer live ([clouds.md](../../engine/native-render/post/clouds.md), "Tuning live"; `render.clouds` dumps the layer in force as YAML) |
 | `render.toggle` | act | none, `{name, on}` | lists, sets (`on: null` resets) a toggle: `overrides`, one `pass.*` per native pass ([Pass toggles](#pass-toggles)), `structure.*` for structure layers and parts ([Structure toggles](#structure-toggles)), and `light.*` for light layers and single lights ([Light toggles](#light-toggles)) |
 
 All three edit writes check the session at the game boundary. Co-op, clients,
@@ -68,7 +68,7 @@ h2 agent render toggle <name> off
 Tag names come from the name table of the map the game loaded, read as the VFS
 serves it (`map_override::active_map_bytes`, `hot_glue::map_tags`): a map file's
 host region, a rewrite's bytes, or a store level's image
-([asset-store.md](../../tools/h1/asset-store.md), "Build on load"), which has no
+([asset-store.md](../../games/h1/asset-store.md), "Build on load"), which has no
 host file and names every tag by its store path
 (`halo1\weapons\assault rifle\assault rifle`). `edit.tags` answers
 `names: true` when the table is read ([`world`](agent-api-world.md#world-what-is-in-the-level)).
@@ -96,9 +96,9 @@ saved.
 | `pass.weather` | the weather plates of the ribbon stage (`frame_graph/ribbons.rs`): the sheets drawn over what lies beyond their depth; the stage's contrails, effect quads and billboards still draw |
 
 A stage names its pass with `Stage::pass`
-(`crates/rewrites/native-render/src/stage.rs`) and the frame graph skips
+(`crates/engine/native-render/src/stage.rs`) and the frame graph skips
 it (`frame_graph.rs`, `Walk::stage_with`). The switches are bits in
-`crates/rewrites/native-render/src/passes.rs`; the game declares the
+`crates/engine/native-render/src/passes.rs`; the game declares the
 toggles with `Hub::declare_toggle_with` in
 `crates/extensions/game-core/src/hot_glue.rs`. A layer stage that mixes
 structure and object runs drops only the object runs.
@@ -126,7 +126,7 @@ the first `render.toggle` that names it (`Hub::declare_toggle_family`,
 `crates/platform/hot-render/src/lib.rs`), then listed like the rest;
 `on: null` shows it again. A name that is none of these is refused with
 why. The switches are in
-`crates/rewrites/native-render/src/structure_toggles.rs`, read where the
+`crates/engine/native-render/src/structure_toggles.rs`, read where the
 layer-3 selection is made (`native_world_glue.rs`, `draw_scene`) and where
 a layer pass records (`native_layers_glue.rs`, `LayerViewPass::record`).
 A layer pass that hides some of its structure parts drops the position of
@@ -157,7 +157,7 @@ each frame, so the numbers stop at `light_toggles::NUMBERED` (4096)
 origins: a light at a later new origin has no number, which a warning
 names once. `light.skip<N>` is made by the first
 `render.toggle` that names it (`Hub::declare_toggle_family`). The switches
-are `crates/rewrites/native-render/src/light_toggles.rs`, read in
+are `crates/engine/native-render/src/light_toggles.rs`, read in
 `RunPass::draws` (`native_lights_glue.rs`); the toggles are declared in
 `crates/extensions/game-core/src/hot_glue.rs`. The light tiles
 (`light_tiles_gpu`) are not drawn by the game, so they have no toggle.
@@ -350,8 +350,8 @@ instead.
 
 | Consumer | Reads | Says so |
 |---|---|---|
-| The renderer | `instances::latest` once a frame (`game::instance_draw::frame`, from the native world's `begin_frame`): one model per light model, drawn by the bodies' stage over the world's colour and depth ([native-objects.md](../../rewrites/native-render/objects/native-objects.md), "Live instances") | `drawn: true` from the first frame the native renderer runs |
-| The collision world | the hulls `instances.rs` publishes after every change (`sim_collision::hulls`), read by the whole query, entry J, after the structure and the objects ([collision-queries.md](../../rewrites/sim-collision/collision-queries.md), "Extra hulls") | `collides: true` once the native collision query is installed |
+| The renderer | `instances::latest` once a frame (`game::instance_draw::frame`, from the native world's `begin_frame`): one model per light model, drawn by the bodies' stage over the world's colour and depth ([native-objects.md](../../engine/native-render/objects/native-objects.md), "Live instances") | `drawn: true` from the first frame the native renderer runs |
+| The collision world | the hulls `instances.rs` publishes after every change (`sim_collision::hulls`), read by the whole query, entry J, after the structure and the objects ([collision-queries.md](../../engine/sim-collision/collision-queries.md), "Extra hulls") | `collides: true` once the native collision query is installed |
 
 An instance is drawn with a small polygon offset toward the camera, so a
 face coplanar with structure wins its depth test, and with its material's
@@ -512,7 +512,7 @@ and capture code live in `crates/extensions/game-render/src/debug_views.rs` and
 
 Traces observe the named `SIM_COLLISION_QUERY` entry and its return while
 enabled. A true hit draws the world position from the result record. The
-query's ABI and result layout are in [Collision rewrite, §5.4](../../rewrites/sim-collision/sim-rewrite-collision.md).
+query's ABI and result layout are in [Collision rewrite, §5.4](../../engine/sim-collision/sim-rewrite-collision.md).
 See [Debug views](../debug-menu/debug-menu.md#debug-views) for the data sources, draw caps
 and limits. The wire types are in `crates/extensions/agent-proto/src/debug.rs`.
 
@@ -571,7 +571,7 @@ This applies to serial rendering and repeated
 scanout of the same image. The window projects marks over the finished
 frame. Hidden edges show at full strength, with the same styling as
 visible edges. The candidate style uses dashes. `xray` has no effect
-(`crates/rewrites/render-bridge/src/scene_step.rs`,
+(`crates/engine/render-bridge/src/scene_step.rs`,
 `crates/platform/gfx/src/present_camera.rs`,
 `crates/apps/app/src/frame.rs`, `crates/apps/app/src/overlay/marks.rs`).
 
@@ -687,4 +687,4 @@ allocation. The inline collection holds two additional samples
 before growing. Active sources read only the supplied guest view
 and shared host data
 (`crates/extensions/game-core/src/world_lines.rs`,
-`crates/rewrites/render-bridge/src/scene_step.rs`).
+`crates/engine/render-bridge/src/scene_step.rs`).

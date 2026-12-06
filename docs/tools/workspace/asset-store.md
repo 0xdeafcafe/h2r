@@ -375,7 +375,7 @@ takes; they go when the store is the default.
 
 **The renderer.** The native loaders read a level's models, world and
 textures from its tags and name GPU resources by tag datum and map
-epoch ([framescene.md](../../rewrites/frame-scene/frame-scene.md), section 4.2). An
+epoch ([framescene.md](../../engine/frame-scene/frame-scene.md), section 4.2). An
 image carries a side table, datum to `(key, asset hash)`, so the loaders
 key what they upload by asset hash: an asset two levels share is not
 decoded and uploaded again on a level change, and a model no loaded
@@ -500,6 +500,6 @@ In [asset-store-plan.md](../../engine/asset-store-plan.md).
 - [maps.md](../../formats/content/maps.md), [map-pack.md](../../formats/content/map-pack.md): map packages, `MapId`, community mods
 - [cache-slots.md](../../runtime/cache-slots.md), [storage.md](../../runtime/vfs/storage.md): the guest's copy of a map and the data root
 - [pogo-stick.md](../../live/superbounce/pogo-stick.md), [forge-design.md](../../extensions/forge/forge-design.md), [forge-monitor-appearance.md](../../extensions/forge/forge-monitor-appearance.md): the content paths it simplifies
-- [native-renderer.md](../../rewrites/native-render/native-renderer.md), [framescene.md](../../rewrites/frame-scene/frame-scene.md): resources by tag datum
+- [native-renderer.md](../../engine/native-render/native-renderer.md), [framescene.md](../../engine/frame-scene/frame-scene.md): resources by tag datum
 - [film-format.md](../../live/film/film-format.md), [live-api.md](../../live/live-server/api/live-api.md), [dedicated-host.md](../../live/live-server/dedicated-host/dedicated-host.md): identity in films, sessions and hosts
 - [live-mirror.md](../../apps/live-mirror/live-mirror.md), [hot-iteration.md](../../platform/hot-render/hot-iteration.md): edits on a running game

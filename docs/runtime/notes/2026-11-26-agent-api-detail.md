@@ -72,7 +72,7 @@ relative to its parent, as in `sim.objects`. Players carry their name,
 team, unit, held weapon, aim and local user.
 
 `camera` (layer id 7) carries each view of the last sealed frame scene
-(`frame_scene::View`; [framescene.md](../../rewrites/frame-scene/frame-scene.md)
+(`frame_scene::View`; [framescene.md](../../engine/frame-scene/frame-scene.md)
 section 4). A view's key is `kind << 16 | player << 8 | view`, the kind
 indexing `game`, `cinematic`, `alternate`, `first_person`, which
 `agent_proto::live::View::name` writes as `render.scene` does
@@ -448,7 +448,7 @@ one `h2 agent -` connection next to `object player.0`: the contact with
 `b.fixed` is the level, and `impulse` over the body's `mass` is the
 velocity it gave. A type-`0x17` wrapper reports `kind: "other"` in
 `havok.bodies`; its current pill is the pointer at `shape+0x30`
-([Shapes](../../rewrites/sim-havok/havok-runtime.md#shapes)). A direct biped capsule's
+([Shapes](../../engine/sim-havok/havok-runtime.md#shapes)). A direct biped capsule's
 `shape.height` tells standing from crouching.
 
 ### `havok.agents` field bullets and bounds
@@ -590,7 +590,7 @@ bots at once. Overrides live in memory only and are gone with the
   `native_world_v1_display_ranges` is zero when the display copy fails
   validation. Frame captures also include `native_lights_worker_round_trips`
   and `native_lights_reference_passes` / `native_lights_display_passes`.
-  Definitions: [native-renderer.md](../../rewrites/native-render/native-renderer.md#frame-counters).
+  Definitions: [native-renderer.md](../../engine/native-render/native-renderer.md#frame-counters).
 - During map preparation, `setup_<stage>_worker_ns` sums elapsed time on workers
   between presents for world, lights, fog, water, decorators, objects, layers,
   pipelines, nav and visibility. Concurrent jobs can contribute more than one
@@ -765,12 +765,12 @@ and glyph quads (`hud_text_quads`), with `hud_tag_fallback` and
 `hud_text_fallback` for declined submissions. `hud_tag_recorded` counts
 display-copy recordings for both kinds and `hud_tag_record_failed` counts
 failed attempts per target copy, for every draw the overlay captures.
-See [the HUD on the overlay](../../rewrites/native-render/post/native-post-hud.md#the-hud-on-the-overlay).
+See [the HUD on the overlay](../../engine/native-render/post/native-post-hud.md#the-hud-on-the-overlay).
 Menu shader bitmaps' quads count as `menu_shader_quads`, with
 `menu_shader_fallback` for those the UI fan path kept. The fade's, the
 bars' and the loading screen's draws count as `fade_quads`, `bar_quads`
 and `loading_quads`, with `screen_fallback` for those the UI fan path kept
-([the fade, the bars and the loading screen](../../rewrites/native-render/post/native-post-hud.md#the-fade-the-bars-and-the-loading-screen)).
+([the fade, the bars and the loading screen](../../engine/native-render/post/native-post-hud.md#the-fade-the-bars-and-the-loading-screen)).
 The menus' (`menu_*`) are the widget draws claimed at their sorted list
 (`menu_claimed`), those left out (`menu_skipped`), the passes placed for
 runs with items (`menu_passes`), lists whose left-out draws did not match
@@ -782,7 +782,7 @@ other drawn widgets the game keeps by the draw not read
 (`menu_refused_text`, `_model`, `_draw`, `_unreadable`,
 `_unlisted`), and lists or runs whose pass was not placed
 (`menu_refused_pass`;
-[native-post-hud.md](../../rewrites/native-render/post/native-post-hud.md#the-menus-on-the-overlay)).
+[native-post-hud.md](../../engine/native-render/post/native-post-hud.md#the-menus-on-the-overlay)).
 A list's scroll arrows and a button's image and label belong to the
 widget's claim. A failed glyph-page fill or bitmap decode leaves the
 whole run on the game renderer and counts under `menu_refused_pass`.
@@ -793,9 +793,9 @@ replaced its quads, `modal_blur_replayed` where the game's quads were
 given back, `modal_blur_refused_pass` where the host did not arm it, and
 `modal_blur_refused_arguments`, `_steps`, `_combiner` and `_targets` for
 calls not read
-([the blur under a dialog](../../rewrites/native-render/post/native-post-hud.md#the-blur-under-a-dialog)).
+([the blur under a dialog](../../engine/native-render/post/native-post-hud.md#the-blur-under-a-dialog)).
 The object-shadow list, row gather and caster each count calls to their own
-entry ([native-light-gather.md](../../rewrites/native-render/lighting/native-light-gather.md), L7).
+entry ([native-light-gather.md](../../engine/native-render/lighting/native-light-gather.md), L7).
 `counters` is `null` where the frame-stats window is not running.
 
 ### render.stats: Vibey counter meanings
@@ -806,7 +806,7 @@ record. The per-frame counters are `lights_lit`, `lights_shadowed`,
 `shadows_over_cap`, `cones_refused`, `cones_drawn` and `cones_kept`. They
 count the Vibey renderer's selections and atlas work.
 The graph draws the guest's shadow maps as tiles
-([vibey-lighting.md](../../rewrites/native-render/lighting/vibey-lighting.md), "Shadows from local
+([vibey-lighting.md](../../engine/native-render/lighting/vibey-lighting.md), "Shadows from local
 lights"): `vibey.tiles` counts the caster draws into them, `vibey.marks` the
 receivers compared with the Sharp edge, `lights_shadowed` the tiles (one
 per shadowed light of the guest's) and `tiles_refused` the shadow maps
@@ -1025,7 +1025,7 @@ additional display-rate replays reuse the guest frame.
   `visibility_objects` the view's object list; `visibility_source` is
   `rust` when the Rust visibility supplied the clusters and objects (the
   default) and `guest` when it declined for the view
-  ([native-visibility.md](../../rewrites/native-render/world/native-visibility.md)). All four
+  ([native-visibility.md](../../engine/native-render/world/native-visibility.md)). All four
   are absent if extraction cannot read the main gather at layer 3.
   A zero is a successfully read empty list. With `{"dump":true}`, the scene
   file has the BSP cluster IDs in `cluster_gathers[i].visible`, the
@@ -1136,7 +1136,7 @@ additional display-rate replays reuse the guest frame.
   `callback`, `device`), `scene_shadow_chains_private` (object masks
   drawn into a private chain) and `scene_shadow_chains_spilled` (of
   those, chains copied back to target 10 for the guest's filter)
-  ([native-shadow-layers.md](../../rewrites/native-render/lighting/native-shadow-layers.md)),
+  ([native-shadow-layers.md](../../engine/native-render/lighting/native-shadow-layers.md)),
   `scene_fog_views`, `scene_fog_gate_held`, `scene_fog_drawn`,
   `scene_fog_parts` and the same four for `scene_water_` (late layers
   written, of those whose gate held, those the native stage took, and
@@ -1152,7 +1152,7 @@ additional display-rate replays reuse the guest frame.
   `scene_world_stipple_faded` and `scene_world_stipple_unreadable` count
   the records the sorted handler enters with a placement fade below full
   opacity, and of those how many the display detail drew solid (LOD
-  Distance; [occlusion-culling.md](../../rewrites/engine/occlusion-culling.md),
+  Distance; [occlusion-culling.md](../../engine/engine/occlusion-culling.md),
   "Projected size and level of detail"), how many still drew a stipple
   pattern, and how many fell back to the record's own byte because the
   placement did not read. They are session totals: the delta between two
@@ -1186,7 +1186,7 @@ additional display-rate replays reuse the guest frame.
   the alternate view's as `layer_plan_alt<layer>_*`, the first person's as `layer_plan_fp<layer>_*`, object items' causes
   named `object_*` (`render_bridge::native_layers`; framescene.md,
   slice 4); a later slice adds
-  `scene_held_draws`). With the [scene sink](../../rewrites/frame-scene/frame-scene.md#slice-6-the-renderer-owns-game-view-frames)
+  `scene_held_draws`). With the [scene sink](../../engine/frame-scene/frame-scene.md#slice-6-the-renderer-owns-game-view-frames)
   enabled, the device files
   each guest D3D op by the frame's slot (`opaque`, `after_opaque`,
   `after_lights`, `transparents`, `after_post`, `overlay`, `outside`)
@@ -1287,7 +1287,7 @@ additional display-rate replays reuse the guest frame.
   scaled owner's refusals by their first reason: `grid` (an axis
   minifies or passes the scale limit), `two_copies`, `busy`, `sealed`,
   `history` (1x Vibey with older pixels), `targets`, `live_views`,
-  `samples` and `stages` ([framescene.md](../../rewrites/frame-scene/frame-scene.md),
+  `samples` and `stages` ([framescene.md](../../engine/frame-scene/frame-scene.md),
   slice 8, "Fractional grids").
   The private renderer reports its own publication queue in
   `scene_private_published`, `scene_private_taken`, `scene_private_replaced`
@@ -1925,7 +1925,7 @@ and capture code live in `crates/extensions/game-render/src/debug_views.rs` and
 
 Traces observe the named `SIM_COLLISION_QUERY` entry and its return while
 enabled. A true hit draws the world position from the result record. The
-query's ABI and result layout are in [Collision rewrite, §5.4](../../rewrites/sim-collision/sim-rewrite-collision.md).
+query's ABI and result layout are in [Collision rewrite, §5.4](../../engine/sim-collision/sim-rewrite-collision.md).
 See [Debug views](../../extensions/debug-menu/debug-menu.md#debug-views) for the data sources, draw caps
 and limits. The wire types are in `crates/extensions/agent-proto/src/debug.rs`.
 
@@ -1938,7 +1938,7 @@ This applies to serial rendering and repeated
 scanout of the same image. The window projects marks over the finished
 frame. Hidden edges show at full strength, with the same styling as
 visible edges. The candidate style uses dashes. `xray` has no effect
-(`crates/rewrites/render-bridge/src/scene_step.rs`,
+(`crates/engine/render-bridge/src/scene_step.rs`,
 `crates/platform/d3d/src/present_camera.rs`,
 `crates/apps/app/src/frame.rs`, `crates/apps/app/src/overlay/marks.rs`).
 
@@ -1993,7 +1993,7 @@ allocation. The inline collection holds two additional samples
 before growing. Active sources read only the supplied guest view
 and shared host data
 (`crates/extensions/game-core/src/world_lines.rs`,
-`crates/rewrites/render-bridge/src/scene_step.rs`).
+`crates/engine/render-bridge/src/scene_step.rs`).
 
 ### Bot combat: write counters, facing_releases, profile weights
 
@@ -2126,7 +2126,7 @@ or `null` for none. Each event has a `type`:
 
 Events are recorded only while `impl.sim.native.objects` is on; with it
 off the list is empty. The records and where they are read are in
-[object-update.md](../../rewrites/sim-objects/object-update.md), "Slice 8 body". The wire
+[object-update.md](../../engine/sim-objects/object-update.md), "Slice 8 body". The wire
 types are `agent_proto::sim::events`.
 
 ### h2 agent sim and scripts: example script
@@ -2207,8 +2207,8 @@ h2 agent sim spawn <vehi tag name> 'pos=[40,-80,2]' yaw=180
 - **Set** passes the position pointer in EAX, forward in ECX and up in
   EDX to `OBJECT_SET_POSITION` (`0xb75a0`), with `(datum, 0, 0)` on the
   stack. The projectile step loads all three registers before its call
-  to `OBJECT_SET_TRANSFORM`. [Retail call sites](../../../crates/rewrites/engine/src/sim_objects/projectile_step.rs#L114),
-  [register setup and call](../../../crates/rewrites/engine/src/sim_objects/projectile_step.rs#L1767).
+  to `OBJECT_SET_TRANSFORM`. [Retail call sites](../../../crates/engine/engine/src/sim_objects/projectile_step.rs#L114),
+  [register setup and call](../../../crates/engine/engine/src/sim_objects/projectile_step.rs#L1767).
   The orientation-only teleport uses a null position.
   A position-only move leaves the orientation pointers null. A partial
   turn reads the missing axis from the body and requires the resulting
@@ -2804,7 +2804,7 @@ before a comparison boundary. The first difference for each function is
 retained in `first`, with the starting selector (`pc`), differing field
 (`what`), and both values (`plan` and `guest`). An entry with `first` set
 to `null` has no recorded difference. Compare counts before and after
-the scenario to establish coverage. See [animation-manager.md](../../rewrites/sim-anim/animation-manager.md).
+the scenario to establish coverage. See [animation-manager.md](../../engine/sim-anim/animation-manager.md).
 
 ```sh
 h2 agent anim.manager
@@ -3535,7 +3535,7 @@ Single lines whose names or values the page no longer carries.
 - readbacks come from `crates/platform/d3d/src/scaled.rs` and
 - `crates/platform/d3d/src/gfx_backend.rs`.
 - No params. `display_rate` is the frame owner's display-rate loop, the
-- ([framescene.md](../../rewrites/frame-scene/frame-scene.md), section 7). `counters.line` is the frame-stats window's
+- ([framescene.md](../../engine/frame-scene/frame-scene.md), section 7). `counters.line` is the frame-stats window's
 - summary. `counters` also reports the per-frame means for `shadow_walk_layers`,
 - each `native_scene_lists_*` stage and the overlay stage's
 - `ui` is the layout the menus and the HUD are drawn with
@@ -3570,8 +3570,8 @@ Single lines whose names or values the page no longer carries.
 | `marks_held` | views on display frames whose world marks kept their image's camera (no drawn view at their viewport) |
 - At `--fps 60` and above with the frame owner on, `blended` rises with
 - play; at 30 it stays 0 and `swaps` still counts. The loop is in
-- `crates/rewrites/frame-scene/src/display.rs` and
-- `crates/rewrites/native-render/src/frame_graph/display_rate.rs`.
+- `crates/engine/frame-scene/src/display.rs` and
+- `crates/engine/native-render/src/frame_graph/display_rate.rs`.
 - for these counters. `render.scene` includes them when the map epoch,
 - after a renderer reset. `render.scene` includes the same field when its
 - `vibey.tiles`, `vibey.sun_tiles`, `vibey.sun`, `vibey.marks` and `vibey.lights`. Each row has
@@ -3715,7 +3715,7 @@ Single lines whose names or values the page no longer carries.
 - (`resets`). `from_tick` and `max` pick rows; `truncated` says more
 - `crates/extensions/agent-proto/src/render.rs` (`ResidualParams`,
 - `ResidualReply`), logic in `crates/extensions/agent/src/render/residual.rs`,
-- `crates/rewrites/render-bridge/src/residual_census.rs`, the adapter's
+- `crates/engine/render-bridge/src/residual_census.rs`, the adapter's
 - watch in `crates/platform/d3d/src/residual.rs` and
 - `crates/platform/d3d/src/runtime_glue.rs`, glue in boot's `scene_glue`
 | `render.residual` | read | `{arm?: {frames}, top?}`: `frames` 1 to 3600, `top` 1 to 500 (50) | `{state, window?, totals?, producers?, callers?, unattributed?, sites_full?, unbalanced?}` |
@@ -3737,7 +3737,7 @@ Single lines whose names or values the page no longer carries.
 - Armed, it reads `[esp]`, copies the device's tally three times and
 - armed. The always-on frame counters `d3d_entries`, `d3d_residual_draws`
 - and `d3d_push_words` are in [`profile`](../../extensions/agent/agent-api.md#profile-where-a-frame-goes).
-- Tested in `crates/rewrites/render-bridge` (the window, caller rows,
+- Tested in `crates/engine/render-bridge` (the window, caller rows,
 - draw rig (`tests/residual_tally.rs`: the drain and the entry's split
 - `load.timeline {"last": N}` is a core method (8 by default, 1 to 32 kept;
 - `crates/extensions/agent/src/loads.rs`).

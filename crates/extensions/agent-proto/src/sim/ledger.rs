@@ -1,5 +1,5 @@
 //! `sim.ledger`: the guest phases of the game tick the Rust driver still
-//! calls (`engine::sim_tick`, docs/rewrites/sim-rewrite.md, "The tick
+//! calls (`engine::sim_tick`, docs/engine/sim-rewrite.md, "The tick
 //! driver"). The goal is `guest_total` 0.
 
 use std::collections::BTreeMap;
@@ -49,7 +49,7 @@ pub struct LedgerReply {
     /// Phases owned by the guest: what `tick-ledger.toml` bounds, per tick.
     pub guest_total: u32,
     /// The sound table's counters by name (`sound.admitted`,
-    /// `sound.phase_runs`, ...; docs/rewrites/sim-sound/sound-instances.md, "Counters"):
+    /// `sound.phase_runs`, ...; docs/engine/sim-sound/sound-instances.md, "Counters"):
     /// the tick's 30th phase, the sound phase. Empty while the table is off.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sound: BTreeMap<String, u64>,

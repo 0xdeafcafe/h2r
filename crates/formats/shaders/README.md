@@ -9,7 +9,7 @@ reference in tests.
 ## Where it sits
 
 Domain `formats`; no workspace dependencies. `d3d` and `hot-render` use it
-at run time, `native-render` and `h1convert` use it for their own
+at run time, `native-render` and `h1-convert` use it for their own
 shaders, and `boot`, `cli` and `game` reach it for tooling.
 
 ## Layout

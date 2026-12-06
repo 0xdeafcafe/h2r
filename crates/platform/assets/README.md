@@ -8,7 +8,7 @@ the CPU decode to RGBA8, and writes PNGs. No game data is embedded.
 ## Where it sits
 
 Domain `platform`; it depends on `gfx`, `map` and `tags`. `viewer`, the
-editors, `h1convert`, `h1-assets`, `studio`, `game`, `boot`, `cli` and `h2-web` (the browser's boot load) use
+editors, `h1-convert`, `h1-assets`, `studio`, `game`, `boot`, `cli` and `h2-web` (the browser's boot load) use
 it.
 
 ## Layout

@@ -1,5 +1,5 @@
 //! The Havok world, read: its rigid bodies and its contact points
-//! (docs/rewrites/sim-havok/havok-runtime.md). The world at `layout::HAVOK_WORLD_PTR`
+//! (docs/engine/sim-havok/havok-runtime.md). The world at `layout::HAVOK_WORLD_PTR`
 //! keeps its entities in simulation islands (active, inactive, and one
 //! fixed island for the level); contacts are contact constraints in the
 //! islands' constraint arrays, one per touching pair, each with its points.
@@ -74,7 +74,7 @@ pub enum ShapeKind {
     Other,
 }
 
-/// A Havok shape (docs/rewrites/sim-havok/havok-runtime.md, "Shapes").
+/// A Havok shape (docs/engine/sim-havok/havok-runtime.md, "Shapes").
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shape {
     pub addr: u32,

@@ -1,4 +1,4 @@
-# The Graphics page (docs/rewrites/native-render/post/graphics-options.md), opened from Video's
+# The Graphics page (docs/engine/native-render/post/graphics-options.md), opened from Video's
 # Graphics row (crate::video_screen). Each row feeds a setting of
 # crate::graphics_options. The page offers only the values whose stage is
 # built; the rest are listed in the comments, each added by the slice that

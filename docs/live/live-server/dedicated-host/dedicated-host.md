@@ -61,7 +61,7 @@ counter, one-shot byte) and the vblank clock, for menu, loading and world
 
 frames alike. The guest's views, its menu and loading view, a frame
 loop's view and its present are Rust that draws nothing, so no guest
-render code runs on a host ([render loop](../../../rewrites/engine/render-loop.md#one-frame)).
+render code runs on a host ([render loop](../../../engine/engine/render-loop.md#one-frame)).
 Make bot support optional. The
 goal is to reduce tick cost and memory enough to host matches on a small
 machine.

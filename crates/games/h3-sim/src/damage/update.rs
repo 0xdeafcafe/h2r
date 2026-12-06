@@ -1,5 +1,5 @@
 //! One tick of a Halo 3 biped's shield and body (`0x820dd9f0`, the body of
-//! `0x820dd9e0`; docs/rewrites/notes/2026-12-06-h3-bipeds-research.md,
+//! `0x820dd9e0`; docs/games/h3/notes/2026-12-06-h3-bipeds-research.md,
 //! "Damage"): the stun countdowns, the shield's recharge, the overshield's
 //! charge and decay, and the body's regrowth. The sections, the pending
 //! kill and the effects around them are the host's.

@@ -92,7 +92,7 @@ campaign:
   biped: 'objects\characters\masterchief\masterchief'
   scenario: 'scenarios\solo\{name}\{name}'
   # The base's root blocks that name its own AI, scripts, objects or level,
-  # emptied before the map's own are written (scnr offsets: h1campaign's
+  # emptied before the map's own are written (scnr offsets: h1-campaign's
   # ai::h2::layout and scenario.rs, hs::scenario).
   clear:
     - { at: '0x48', name: object_names }

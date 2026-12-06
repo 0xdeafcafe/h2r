@@ -32,7 +32,7 @@ pub struct PipelineKey {
     /// MSAA sample count.
     pub samples: u32,
     /// Both eyes in one multiview pass (`MULTIVIEW_MASK`), drawn by the
-    /// program's [`STEREO_VS_ENTRY`] (docs/rewrites/native-render/stereo-single-pass.md).
+    /// program's [`STEREO_VS_ENTRY`] (docs/engine/native-render/stereo-single-pass.md).
     #[serde(default)]
     pub multiview: bool,
 }

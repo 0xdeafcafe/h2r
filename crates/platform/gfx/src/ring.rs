@@ -397,7 +397,7 @@ impl SubmissionUploads {
 
     /// [`Self::uniform_run`] whose group also binds `extra`, a whole buffer
     /// at its binding, the same for every draw of the run (the stereo eye
-    /// block, docs/rewrites/native-render/stereo-single-pass.md). `layout`
+    /// block, docs/engine/native-render/stereo-single-pass.md). `layout`
     /// declares that binding exactly when `extra` is given.
     #[allow(clippy::too_many_arguments)]
     pub fn uniform_run_with(
@@ -470,7 +470,7 @@ impl SubmissionUploads {
 
     /// [`Self::resident_uniform_run`] whose group also binds `extra`, a
     /// whole buffer at its binding, the same for every draw of the run
-    /// (the stereo eye block, docs/rewrites/native-render/stereo-single-pass.md).
+    /// (the stereo eye block, docs/engine/native-render/stereo-single-pass.md).
     #[allow(clippy::too_many_arguments)]
     pub fn resident_uniform_run_with(
         &self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout,

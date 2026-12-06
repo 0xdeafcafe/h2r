@@ -127,7 +127,7 @@ pub struct PixelOptions {
     /// out of persisted keys.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub behind_clip: u8,
-    /// Hard shadows (Vibey lighting, docs/rewrites/native-render/lighting/vibey-lighting.md, "The edge"):
+    /// Hard shadows (Vibey lighting, docs/engine/native-render/lighting/vibey-lighting.md, "The edge"):
     /// per shadow stage, the stages that sample the same shadow map, as a
     /// mask (bit `n` for stage `n`). A shadow stage with a non-zero mask
     /// compares once, at the nearest texel, at the mean of those stages'
@@ -203,7 +203,7 @@ pub struct PixelOptions {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub water_fresnel: u8,
     /// The stage that fetches the world's lightmap, when the pass draws
-    /// the live sun (docs/rewrites/native-render/lighting/dynamic-lighting.md, "The frame"). Its
+    /// the live sun (docs/engine/native-render/lighting/dynamic-lighting.md, "The frame"). Its
     /// plain 2D fetch is the indirect page `I`; the program also reads
     /// the direct page `D` and the sun's cascades ([`SUN_BINDINGS`]) and
     /// puts `I + D * S` in its place, `S` the cascade lookup at the
@@ -212,7 +212,7 @@ pub struct PixelOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sun_stage: Option<u8>,
     /// The world's lightmap stage draws our own lightmap bundle
-    /// (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "What layer 3
+    /// (docs/engine/native-render/lighting/gpu-lightmaps.md, "What layer 3
     /// draws"): beside the stage's plain 2D fetch the program samples the
     /// bundle's layers at the same coordinates ([`LIGHTMAP_ARM_BINDINGS`])
     /// and puts [`LIGHTMAP_WGSL`]'s irradiance in the fetch's place,
@@ -228,7 +228,7 @@ pub struct PixelOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lightmap_arm: Option<LightmapArm>,
     /// The pass is an object's lit pass that receives the live sun's
-    /// shadow (docs/rewrites/native-render/lighting/dynamic-lighting.md, slice 5): the vertex-lit
+    /// shadow (docs/engine/native-render/lighting/dynamic-lighting.md, slice 5): the vertex-lit
     /// diffuse `v0` is scaled by [`sun_receive_wgsl`]'s `xps_sun_receive`
     /// of the object's direct share (`xps.eye.w`). The sun's block,
     /// cascades and sampler are bound as group [`SUN_RECEIVE_GROUP`]. A
@@ -238,7 +238,7 @@ pub struct PixelOptions {
     #[serde(default, skip_serializing_if = "is_false")]
     pub sun_receive: bool,
     /// The pass is a light's receiver (layer 11) in Lighting Dynamic
-    /// (docs/rewrites/native-render/lighting/dynamic-lighting.md, slice 6): each shadow stage
+    /// (docs/engine/native-render/lighting/dynamic-lighting.md, slice 6): each shadow stage
     /// (`shadow[i]`) is [`local_receive_wgsl`]'s `xps_local_receive` of the
     /// light's slot (`xps.eye.w`, the slot plus one, 0 for none) at the
     /// fragment's world position, in place of the depth-map compare. The
@@ -397,7 +397,7 @@ fn xps_lm_normal(v: vec3f) -> vec3f {
 }
 
 // The live sun in the texel's tangent frame, with the baked V
-// (docs/rewrites/native-render/lighting/live-sun-facing.md; the CPU reference is
+// (docs/engine/native-render/lighting/live-sun-facing.md; the CPU reference is
 // content::lightmap_bundle::irradiance::live_sun). `baked` is the sun
 // layer's texel: the bake's sun (xps_lm.d) in the tangent frame, and V.
 // `n` is the fragment's geometric normal in world space (or zero) and
@@ -487,7 +487,7 @@ fn xps_sun_receive(p: vec4f, share: f32) -> f32 {
     s
 }
 
-/// The live sun's lookup (docs/rewrites/native-render/lighting/dynamic-lighting.md, "The frame"),
+/// The live sun's lookup (docs/engine/native-render/lighting/dynamic-lighting.md, "The frame"),
 /// added to a program whose [`PixelOptions::sun_stage`] is set.
 ///
 /// The fragment's world position is rebuilt from `position.xy` and `w`
@@ -582,7 +582,7 @@ fn xps_sun_lit(p: vec4f, n: vec3f) -> f32 {
 }
 "#;
 
-/// The lighting arm's evaluator (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+/// The lighting arm's evaluator (docs/engine/native-render/lighting/gpu-lightmaps.md,
 /// "The evaluator"): the irradiance a lightmap bundle texel gives a unit
 /// normal, in either of the bundle's bases. The arm samples the page's
 /// layers and calls `xps_lightmap_irradiance`; the CPU reference is
@@ -615,7 +615,7 @@ fn xps_lightmap_sun(sun: vec4f, k: vec3f, n: vec3f, shade: f32) -> vec3f {
     return k * max(0.0, dot(sun.xyz, n)) * shade;
 }
 
-// Halo 3 (docs/tools/h3/lighting.md): linear SH a channel (sh_k.rgb,
+// Halo 3 (docs/games/h3/lighting.md): linear SH a channel (sh_k.rgb,
 // L00, L1-1, L10, L11) with the dominant light (sh0.w, sh1.w, sh2.w)
 // folded in. The dominant direction is the luminance's linear part; its
 // projection comes out of the SH and returns as a clamped cosine, weighted
@@ -660,7 +660,7 @@ pub const LOCAL_SHADOW_BINDINGS: [u32; 4] = [0, 1, 2, 3];
 /// ([`SUN_BINDINGS`], 8 to 11).
 pub const LOCAL_RECEIVE_BINDINGS: [u32; 4] = [12, 13, 14, 15];
 
-/// The local lights' shadow lookup (docs/rewrites/native-render/lighting/dynamic-lighting.md,
+/// The local lights' shadow lookup (docs/engine/native-render/lighting/dynamic-lighting.md,
 /// "Slice 6"), as a module fragment whose four resources are in bind group
 /// `group` ([`LOCAL_SHADOW_BINDINGS`]). `xps_local_lit(i, world, n)` is the
 /// lit fraction, `0..1`, of light `i` at the world point `world`, `n` the
@@ -806,7 +806,7 @@ pub const COUNT_DEPTH_ENTRY: &str = "fs_count_depth";
 /// texture unit addresses the bound texture's shape with the stage's s, t
 /// and r, as a cube on a `PROJECT2D` stage reads along `tc.xyz`. Delta's
 /// `water_pool` program writes `oT1.xy` only (the screen position, 0 to 1:
-/// docs/rewrites/native-render/post/graphics-options.md, "The lake
+/// docs/engine/native-render/post/graphics-options.md, "The lake
 /// mirrors"), so r is the output's default 0.
 pub(crate) fn bump_cube_coordinate(tc: &str) -> String {
     format!("vec3f(uv, {tc}.z)")

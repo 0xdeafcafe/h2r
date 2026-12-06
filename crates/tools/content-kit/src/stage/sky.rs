@@ -246,8 +246,8 @@ pub fn dome() -> Model {
             }],
         }],
         shaders: vec![ShaderRef {
-            group: h1map::Group::new(b"soso"),
-            tag: h1map::TagId::NONE,
+            group: h1_map::Group::new(b"soso"),
+            tag: h1_map::TagId::NONE,
             permutation: 0,
         }],
     }

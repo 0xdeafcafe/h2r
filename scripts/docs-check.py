@@ -66,7 +66,7 @@ def git_lines(*args):
 
 # docs/<group>/<crate>/...: a folder under a crate group's docs names a crate.
 # These folders hold a family of crates, or code outside crates/.
-TREE_FAMILIES = {"tools/h1", "tools/h3", "live/web"}
+TREE_FAMILIES = {"games/h1", "games/h3", "live/web"}
 # Group-level folders that are not crates.
 TREE_FOLDERS = {"notes"}
 

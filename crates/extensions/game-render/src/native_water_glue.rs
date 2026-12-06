@@ -1,4 +1,4 @@
-//! The native water's host (docs/rewrites/native-render/world/native-water-fog.md, "Stage 4b:
+//! The native water's host (docs/engine/native-render/world/native-water-fog.md, "Stage 4b:
 //! water and the rest"): over the native world's loaded BSP, it compiles
 //! the transparent parts' layer-6 passes at the load ([`load`]), and at
 //! the layer-6 call puts the view's water in the frame step's scene
@@ -368,7 +368,7 @@ impl FrameStage for WaterViewPass {
         self.targets.clone()
     }
 
-    /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md):
+    /// Both eyes in one multiview pass (docs/engine/native-render/stereo-single-pass.md):
     /// the water's own are layered peeks, its render targets
     /// ([`WaterViewPass::targets`]; the frame graph copies both eyes' into two
     /// layers, [`native_render::fog_gpu::peeked_stages`]) and the view (a

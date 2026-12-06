@@ -42,8 +42,8 @@ fn a_map_s_category_is_where_the_game_loads_it_from() {
     let h3 = vfs::offer_id(crate::new_maps::HALO2_TITLE, content::map_list::offer_content(0x2_0020));
     crate::sandbox::level_paths().register(&crate::new_maps::content_path(h3, "halo3_zanzibar"), "halo3/zanzibar");
     assert_eq!(c(&new_map_path(0x2_0020, "halo3_zanzibar")), Category::Halo3);
-    assert_eq!(Category::of_game(h1store::key::Game::Halo3).label(), "Halo 3");
-    assert_eq!(Category::of_game(h1store::key::Game::Halo1).label(), "Halo: CE");
+    assert_eq!(Category::of_game(h1_store::key::Game::Halo3).label(), "Halo 3");
+    assert_eq!(Category::of_game(h1_store::key::Game::Halo1).label(), "Halo: CE");
     // A path with no level behind it is a mod, whatever its name.
     assert_eq!(c(&new_map_path(0x2_0021, "halo3_zanzibar")), Category::Mods);
     assert_eq!(c(&new_map_path(0x2_000a, "dangercanyon")), Category::Mods, "another offer");

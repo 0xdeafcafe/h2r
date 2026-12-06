@@ -29,7 +29,7 @@ pub fn republish(m: &dyn GuestMemory) {
 /// (`crate::sandbox::loaded`); else empty, every tag Halo 2's.
 fn install_formats(name: &str) {
     let built = crate::sandbox::loaded(name);
-    // The match's movement model: its sandbox's (docs/rewrites/h1-physics.md,
+    // The match's movement model: its sandbox's (docs/games/h1/physics.md,
     // "Which objects"); Halo 2's for a disc map.
     sim_bridge::tag_store::start_movement(built.as_ref().map_or("", |b| b.movement.as_str()));
     let table = built.map(|b| b.formats).unwrap_or_default();

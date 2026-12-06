@@ -1,0 +1,16 @@
+[package]
+name = "frame-scene"
+description = "FrameScene: the owned, typed snapshot of one rendered frame that the native renderer reads; no guest addresses, no GPU (docs/engine/frame-scene/frame-scene.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+timeline = { path = "../../runtime/timeline" }
+# The camera, the carried part and the keys, shared with d3d (src/lib.rs).
+frame-types = { path = "../../platform/frame-types" }
+bytemuck = { version = "1", features = ["derive"] }
+serde = { workspace = true, features = ["rc"] }
+
+[lints]
+workspace = true

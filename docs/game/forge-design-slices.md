@@ -188,7 +188,7 @@ runs at each game tick of an admitted session:
 
 The park clears the bit only where it set it, and only on the same object.
 The biped is left out of the main view by the "not drawn" exit at
-`OBJECT_RENDER_SETUP` ([occlusion-culling.md](../rewrites/engine/occlusion-culling.md),
+`OBJECT_RENDER_SETUP` ([occlusion-culling.md](../engine/engine/occlusion-culling.md),
 "Where to skip"). The hook runs first, ahead of the native scene lists'
 setup, so the biped has no layer-3 items. It stays in the visibility
 list, so its shadow is still chosen as a caster. The tool's camera is the
@@ -379,7 +379,7 @@ Rebuild edits in the HUD title and `forge.status`. Deleting a linked
 machine or flag ends its links in the same undo step.
 
 **F7 in detail.** `ForgeExt` is the `FORGE` record of the `SimExt` blob
-([sim-rewrite.md](../rewrites/sim-rewrite.md), "The `SimExt` blob"),
+([sim-rewrite.md](../engine/sim-rewrite.md), "The `SimExt` blob"),
 which registers the kind and holds no record until this slice. It
 carries what Forge adds that retail has no home for: emitter timers,
 logic node state, barrier switches and volume occupancy ("Who owns
@@ -470,7 +470,7 @@ The owner's choices, which the sections above follow.
 - **Code**: `bots::autonav::build_map` (`crates/live/bots/src/autonav.rs`)
   and the generator version `cache::GENERATOR`.
 - **Code**: `Converted::install` puts a built tag into a `TagSet`
-  ([models.md](../tools/h1/objects/models.md), "API"); converted Halo 1 maps built
+  ([models.md](../games/h1/objects/models.md), "API"); converted Halo 1 maps built
   this way load and play ([map-builder.md](../formats/map/map-builder.md)).
 - **Code**: `forge-doc` defines the portable document, recipes, and log
   validation and folding.
@@ -527,7 +527,7 @@ The owner's choices, which the sections above follow.
   [live-mirror.md](../apps/live-mirror/live-mirror.md): the editor's commands,
   writes and live apply.
 - [maps.md](../formats/content/maps.md): packages, `MapId`, sharing.
-- [sim-rewrite.md](../rewrites/sim-rewrite.md): state kinds and `SimExt`.
+- [sim-rewrite.md](../engine/sim-rewrite.md): state kinds and `SimExt`.
 - [film-format.md](../live/film/film-format.md), [theater.md](../live/theater-state/theater.md): films and
   the director camera.
 - [bots.md](../live/bots/bots.md), [pathfinding.md](../formats/tags/pathfinding.md): the

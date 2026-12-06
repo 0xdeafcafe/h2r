@@ -32,7 +32,7 @@ grep -n '55E4D0h\]' text.asm                # the 287 engine table loads
 ```
 
 Dwords (vtable slots, jump tables) with the reader in
-[2026-11-21-engine-vtables.md](../../../rewrites/notes/2026-11-21-engine-vtables.md)
+[2026-11-21-engine-vtables.md](../../../engine/notes/2026-11-21-engine-vtables.md)
 (`python3 -I words.py disc/default.xbe 0x19e09c 11` prints the event
 type table). Enclosing functions were found by the `int3` padding before
 a routine; a routine without padding is named by its first caller-visible
@@ -395,7 +395,7 @@ An index outside 1..4 and 7..9 must not reach it.
 
 Commit `ed7a7da50`; the same image and tools as above. Static reading
 only; the differential test
-`crates/rewrites/engine/tests/variant_record_differential.rs` checks the
+`crates/engine/engine/tests/variant_record_differential.rs` checks the
 first two against the lifted original.
 
 **Reproduce.**
@@ -445,7 +445,7 @@ h2 disasm disc/default.xbe 0x1959c0 70      # the bit reader
 ## 2026-11-24: GE2, the wire codec
 
 The same image and tools. `variants::wire` is the layout below;
-`crates/rewrites/engine/tests/variant_record_differential.rs` runs it
+`crates/engine/engine/tests/variant_record_differential.rs` runs it
 against the lifted encode and decode for invented records and streams of
 every retail index, garbage streams included.
 
@@ -575,7 +575,7 @@ h2 disasm disc/default.xbe 0x2bbf50 120      # Slayer's own slots +0x04..+0x24
 
 The same image and tools. `variants::record::content_category` is the
 table below; `the_content_category_answers_as_the_game_for_every_retail_index`
-in `crates/rewrites/engine/tests/variant_record_differential.rs` runs it
+in `crates/engine/engine/tests/variant_record_differential.rs` runs it
 against the lifted body.
 
 ```sh

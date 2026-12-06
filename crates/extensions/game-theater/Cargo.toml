@@ -17,8 +17,8 @@ forge.workspace = true
 sim-world.workspace = true
 guest-layout = { path = "../../hooking/guest-layout" }
 recomp = { path = "../../runtime/recomp" }
-render-bridge = { path = "../../rewrites/render-bridge", default-features = false }
-sim-bridge = { path = "../../rewrites/sim-bridge" }
+render-bridge = { path = "../../engine/render-bridge", default-features = false }
+sim-bridge = { path = "../../engine/sim-bridge" }
 sim-sound.workspace = true
 film = { path = "../../live/film" }
 # Start points: the stored arena frames (theater/start_point.rs).
@@ -35,7 +35,7 @@ theater-state.workspace = true
 map.workspace = true
 settings = { path = "../../formats/settings" }
 hooks = { path = "../../hooking/hooks", default-features = false }
-engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
+engine = { path = "../../engine/engine", features = ["runtime-glue"] }
 chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 font = { path = "../../formats/font" }
 variants = { path = "../../formats/variants" }
@@ -43,8 +43,8 @@ anyhow.workspace = true
 gfx = { path = "../../platform/gfx", default-features = false }
 png = { workspace = true }
 wgpu = { version = "30", optional = true }
-native-render = { path = "../../rewrites/native-render", optional = true }
-frame-scene = { path = "../../rewrites/frame-scene" }
+native-render = { path = "../../engine/native-render", optional = true }
+frame-scene = { path = "../../engine/frame-scene" }
 serde.workspace = true
 xapi = { path = "../../platform/xapi" }
 live-hle = { path = "../../live/live-hle" }

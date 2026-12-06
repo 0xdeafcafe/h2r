@@ -302,7 +302,7 @@ pub fn open(name: &str) -> Result<(NativeMap, ResourceFiles), Error> {
 /// over a level, a store level's image included) and the live tag writes
 /// over it. The game's lightmap bake reads this copy, so a bundle records
 /// the loaded map's checksums and light state
-/// (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "Install").
+/// (docs/engine/native-render/lighting/gpu-lightmaps.md, "Install").
 /// How many bytes it wrote.
 pub fn write_served(name: &str, out: &mut dyn std::io::Write) -> Result<u64, Error> {
     let sources = mounted(&SOURCES.lock().unwrap_or_else(|e| e.into_inner()))?;

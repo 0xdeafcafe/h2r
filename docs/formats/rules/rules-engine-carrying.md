@@ -149,7 +149,7 @@ and the object's `+0` is its vtable: CTF and Assault `0x459d18`, Slayer
 `0x45c6d8`, Oddball `0x45c7a8`, KotH `0x45c878`, Juggernaut `0x453d38`,
 Territories `0x45c948`, 51 slots each. Every slot is thiscall (ECX the
 object, stack arguments the callee pops). The slots that make rules
-(**E**, [notes/2026-11-21-engine-vtables.md](../../rewrites/notes/2026-11-21-engine-vtables.md)):
+(**E**, [notes/2026-11-21-engine-vtables.md](../../engine/notes/2026-11-21-engine-vtables.md)):
 
 | Slot | Called from | What it does | Named points |
 |---|---|---|---|

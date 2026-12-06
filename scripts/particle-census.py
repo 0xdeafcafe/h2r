@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """How many particle systems each static particle-walk refusal blocks, over
-every disc map's prt3 tags (docs/rewrites/native-render/objects/native-particles.md,
+every disc map's prt3 tags (docs/engine/native-render/objects/native-particles.md,
 "Walking a system's particles").
 
     python3 scripts/particle-census.py [--repo DIR] [-v]

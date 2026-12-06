@@ -31,7 +31,7 @@ simulation memory except through a hook that says so (the clamp global in
 - Every setting is a `settings::Def` in `boot::setting_defs`, and
   `h2 settings` lists, gets and sets them ("Settings as a schema").
 - Halo 1 options are not in Settings. They are chosen per game on the Halo 1
-  options screens (`boot::h1_options`; [multiplayer.md](../../tools/h1/multiplayer/multiplayer.md) "Halo 1 options").
+  options screens (`boot::h1_options`; [multiplayer.md](../../games/h1/multiplayer/multiplayer.md) "Halo 1 options").
 
 No game data is in this document. Screen layouts below were read with our own
 `h2 ui`, `h2 tags` and `h2 strings` commands and are described in words. Guest
@@ -199,7 +199,7 @@ The only other key the file reads is the saved integer
 ([switches.md](../../runtime/switches.md)).
 
 Video has no widescreen, vsync or brightness row. The picture follows the
-window's shape ([high-resolution.md](../../rewrites/native-render/post/high-resolution.md#widescreen-projection)),
+window's shape ([high-resolution.md](../../engine/native-render/post/high-resolution.md#widescreen-projection)),
 Frame Rate paces the display, and brightness stays the game's own.
 
 ## Video screen
@@ -230,7 +230,7 @@ Settings            Video               Display
 |---|---|---|---|---|
 | Video | `video` (`video_screen::SCREEN`) | `video-screen` | Display, Graphics | the Settings screen's Game Variants pane: list on the left, picture on the right, description under the list (`video_screen::menu_class`) |
 | Display | `video.display` (`DISPLAY_SCREEN`) | `video-display` | the table below | the Controls page: two columns, description under the list (`video_screen::page_class`) |
-| Graphics | `video.graphics` (`GRAPHICS_SCREEN`) | `video-graphics` | the rows of `content/ui/settings/graphics.yaml` ([graphics-options.md](../../rewrites/native-render/post/graphics-options.md)) | as Display |
+| Graphics | `video.graphics` (`GRAPHICS_SCREEN`) | `video-graphics` | the rows of `content/ui/settings/graphics.yaml` ([graphics-options.md](../../engine/native-render/post/graphics-options.md)) | as Display |
 | Voice | `voice` (`VOICE_SCREEN`) | `voice-screen` | [the screens](settings-menu-screens.md#voice-screen) | as Display |
 
 **Rows and scroll arrows.** A page (Display, Graphics, Voice) lays out
@@ -258,7 +258,7 @@ Each screen is the whole retail page: the header with its title (VIDEO,
 DISPLAY, GRAPHICS, VOICE), the list
 and the button bar of the tag it is built on, placed by the menu's own
 centred layout, so nothing leaves the window at any size
-([widescreen projection](../../rewrites/native-render/post/high-resolution.md#widescreen-projection)).
+([widescreen projection](../../engine/native-render/post/high-resolution.md#widescreen-projection)).
 
 **Descriptions.** A row has its own description (`ui::Row::describe`,
 `ui::Screen::describe` by setting key; `video_screen::DISPLAY_HELP`,
@@ -308,7 +308,7 @@ Display's rows:
 | Frame Rate | 30, 60, 120, Uncapped | `[graphics] fps` | at once | `--fps`, `H2_FPS` |
 | Field of View | 70 to 120 in steps of 5 | `[graphics] fov` | at once | `H2_FOV` |
 | HUD Position | Pinned (default), Centred (drawn as `Centered`) | `[graphics] hud_position` (`"pinned"`, `"centered"`) | live | `H2_HUD_POSITION` |
-| LOD Distance | Retail, 0.5x, 1x, 1.5x, 2x, 3x, 4x, Highest (default) | `[graphics] lod_distance` (number, `"retail"` or `"highest"`); also sets the reach of [object and decorator distances](../../rewrites/engine/occlusion-culling.md#reach) | next view | `H2_LOD_DISTANCE` |
+| LOD Distance | Retail, 0.5x, 1x, 1.5x, 2x, 3x, 4x, Highest (default) | `[graphics] lod_distance` (number, `"retail"` or `"highest"`); also sets the reach of [object and decorator distances](../../engine/engine/occlusion-culling.md#reach) | next view | `H2_LOD_DISTANCE` |
 | VR Headset | Ask (default), Always Switch, Never | `[vr] on_headset` (`"ask"`, `"always"`, `"never"`) | next headset plugged in ([vr-head-look.md, "Switching from `h2 play`"](../../extensions/game/vr-head-look.md#switching-from-h2-play)); the "Switch to VR?" dialog sets Always and Never too | none: a player choice, no variable |
 
 A on any Display row opens a select dialog, as a Graphics row with three or more values does; no row steps with arrows. A confirms the
@@ -332,14 +332,14 @@ evaluation and the lockstep and film digests stay retail whatever the
 choice, so no mode forces retail for it. The native renderer applies the
 choice to supported display draws; menu model widgets and every readback
 keep the retail records.
-[Projected size and level of detail](../../rewrites/engine/occlusion-culling.md#projected-size-and-level-of-detail).
+[Projected size and level of detail](../../engine/engine/occlusion-culling.md#projected-size-and-level-of-detail).
 
 Pinned keeps corner-anchored HUD groups near the edges of each player's
 viewport. Centred keeps those groups inside a centred 4:3 safe area.
 HUD Position does not change menus. Menu widgets stay centred and keep
 their proportions. Full-width menu background art and the scene backdrop
 fill the viewport. See
-[widescreen projection](../../rewrites/native-render/post/high-resolution.md#widescreen-projection).
+[widescreen projection](../../engine/native-render/post/high-resolution.md#widescreen-projection).
 
 Focusing Video or Voice on the Settings list shows Game Variants' pane with
 the row's own title, description and picture (`Row::help`,
@@ -377,13 +377,13 @@ bitmap lacks the image keeps Game Variants' picture and says so once.
 The frame rate applies at the window's next turn (`app::fps::FpsControl`).
 The render thread applies resolution at a frame boundary
 (`ScaledBackend::follow_resolution`).
-See [high resolution](../../rewrites/native-render/post/high-resolution.md).
+See [high resolution](../../engine/native-render/post/high-resolution.md).
 A locked row shows the variable's value and A
 does nothing. A bad variable is reported and the setting resets to its default. Above 30, the frame rate redraws the newest game frame more often
 ([high-framerate.md](../../extensions/game/high-framerate.md)). Headless runs (`h2 run`) have none of it.
 
 Video's **Graphics** row opens the Graphics page
-([graphics-options.md](../../rewrites/native-render/post/graphics-options.md)), a screen of ours
+([graphics-options.md](../../engine/native-render/post/graphics-options.md)), a screen of ours
 laid out as Display. Its rows are the settings
 `content/ui/settings/graphics.yaml` lists, in that order
 (`graphics_options::page`): the preset, Lighting, Shadows, Reflections,

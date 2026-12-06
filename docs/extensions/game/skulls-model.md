@@ -88,7 +88,7 @@ from data on the user's own disc (`boot::skulls_model`, feature
   the noted widget with the same block, and the model has loaded. Then the
   native UI walk's claim leaves it out of its runs, and at its sorted call
   the host queues the picture's pass (`Host::replace_widget`,
-  [native-post-hud.md](../../rewrites/native-render/post/native-post-hud.md),
+  [native-post-hud.md](../../engine/native-render/post/native-post-hud.md),
   `Device::external_pass_now`); the game's bitmap draw is skipped. Any
   other widget, or the picture before the model loads, is an ordinary
   bitmap widget the overlay draws natively. No path reaches the game's
@@ -144,7 +144,7 @@ and premultiplied, a silhouette is dark with no glyph, the tint colours
 the bone, each part takes its own material's base map (white, so the
 tint alone, without one), a surface seen from behind its normal is lit
 as its front, and the composite stays in its rectangle
-(`crates/rewrites/native-render/tests/showcase_gpu.rs`). The 24
+(`crates/engine/native-render/tests/showcase_gpu.rs`). The 24
 orientations are proper rotations that put forward on +x and up on +z,
 and the fine-tune angles survive a round trip
 (`native_render::showcase::tests`).

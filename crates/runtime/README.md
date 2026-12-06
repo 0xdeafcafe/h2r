@@ -5,7 +5,7 @@ kernel, the filesystem, snapshots, timeline
 events, and the build-and-load driver that turns an XBE into a running
 module. A crate here may depend on `formats` and `recompiler` and on other
 runtime crates (`scripts/crate-domains.toml`, checked by
-`scripts/crate-graph.py layers --check`). `platform`, `rewrites` and the
+`scripts/crate-graph.py layers --check`). `platform`, `engine` and the
 apps sit above it and use it. See
 [docs/dev/crate-structure.md](../../docs/dev/crate-structure.md) and
 [docs/runtime/boot.md](../../docs/runtime/boot.md).

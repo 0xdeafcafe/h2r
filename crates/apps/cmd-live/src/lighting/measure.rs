@@ -1,5 +1,5 @@
 //! `h2 lighting measure`: the baked bundles' counts, read-only
-//! (docs/rewrites/native-render/lighting/lighting-tiers.md, slice 0;
+//! (docs/engine/native-render/lighting/lighting-tiers.md, slice 0;
 //! `content::lightmap_bundle::measure` holds the counts).
 use std::path::{Path, PathBuf};
 

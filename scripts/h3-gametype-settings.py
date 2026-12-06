@@ -12,7 +12,7 @@ string id name. A `sily` is `+0 setting number, +4 title, +8 help string id,
 (bit 0 default)`, `+4 value (i32)`, `+0xc name string id`, `+0x10 help string
 id`. `filter` keeps the paths containing it (`vip`, `koth_`). Read only.
 Layouts: Assembly's retail Halo 3 plugins and the bytes (no tag definition of
-`sily` is in crates/tools/h3map yet).
+`sily` is in crates/games/h3-map yet).
 """
 import collections
 import struct

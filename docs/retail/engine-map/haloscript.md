@@ -56,7 +56,7 @@ callers.
 | `0x00209850` `hs_thread_execute` | Confirmed | Uses scenario scripts, node array, thread stack frames; dispatches builtins through table `0x004744e0` or expression handling `0x00209bf0`. |
 | `0x002090a0` `HS_NEW_MAP` | Likely | Map attach of the script tables. |
 | `0x00209bc0` `HS_GLOBAL_READ` | Likely | Global read for builtins and the HUD. |
-| `0x002a9740` `CINEMATIC_START` | Likely | Cinematic builtin entry ([lifted-to-rust-map.md](../../rewrites/sim-bridge/lifted-to-rust-map.md)). |
+| `0x002a9740` `CINEMATIC_START` | Likely | Cinematic builtin entry ([lifted-to-rust-map.md](../../engine/sim-bridge/lifted-to-rust-map.md)). |
 
 HaloScript globals are `0x004f9394` nodes, `0x004f9384` threads,
 `0x004f9380` globals (**Confirmed**). The scheduler uses `0x418`-byte thread
