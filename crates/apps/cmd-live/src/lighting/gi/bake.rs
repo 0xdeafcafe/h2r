@@ -101,13 +101,16 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
         ensure!(!gains.is_empty(), "--gains needs at least one value");
         config.gains = gains;
     }
+    // The transport's rays on a device when there is one, else the CPU.
+    let gpu = gfx::GfxContext::headless().ok();
+    let device = gpu.as_ref().map(|c| (&c.device, &c.queue));
     let Traced {
         transport: t,
         fitted,
         baseline,
         trace,
         fit: fit_time,
-    } = trace_and_fit(&world, &sources, receivers, &lookup, &targets, &config, prior)?;
+    } = trace_and_fit(&world, &sources, receivers, &lookup, &targets, &config, prior, device)?;
     let bytes = cache::write(&key, &t, &baseline);
     let r = &fitted.report;
     let links =
@@ -269,7 +272,9 @@ pub(super) struct Traced {
 }
 
 /// The transport and the fit that `h2 lighting bake` and `h2 lighting
-/// lightmaps` share.
+/// lightmaps` share. The transport's rays run on `gpu` when given
+/// (`transport::build`), else on the CPU.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn trace_and_fit(
     world: &World,
     sources: &super::Sources,
@@ -278,6 +283,7 @@ pub(super) fn trace_and_fit(
     targets: &[Option<super::V3>],
     config: &fit::Config,
     prior: Option<transport::Transport>,
+    gpu: Option<(&light_bake::wgpu::Device, &light_bake::wgpu::Queue)>,
 ) -> Result<Traced> {
     let started = std::time::Instant::now();
     let cluster_of = |p: super::V3| lookup.cluster(p).map(|c| c as u32);
@@ -288,6 +294,7 @@ pub(super) fn trace_and_fit(
             sources,
             receivers,
             cluster_of: Some(&cluster_of),
+            gpu,
         })?,
     };
     let trace = started.elapsed();

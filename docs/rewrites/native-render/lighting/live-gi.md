@@ -127,8 +127,27 @@ cluster sends its escaping rays to changes the trace, and moves
 `TRACE_SINCE` with `VERSION` (version 9: the lighting selector).
 `--gains A,B,..` sets the fit's gain grid (`fit::Config::gains`).
 
-It traces with the CPU BVH of the level's render geometry (clusters and
-placements, each material's alpha test applied at the hit), the same on
+It traces the level's render geometry (clusters and placements, each
+material's alpha test applied at the hit). With a GPU device
+(`transport::Inputs::gpu`: `h2 lighting lightmaps`, the game's bake, and
+`h2 lighting bake` when one opens) the rays go through the compute tracer
+(`gpu::Tracer`) a million at a time: a material whose cutout is the same
+everywhere is traced there as solid or empty (`Cutout::uniform`), one
+whose cutout varies as solid, and a ray whose nearest hit is on such a
+material is traced again with the CPU BVH and the cutout itself.
+
+`Bvh::new` cuts each node by the surface area heuristic (16 centroid bins on
+each axis, a traversal costed as one triangle test, leaves of up to 8) and
+builds the top levels on threads. Below depth 24 it halves at the median, so
+no leaf is over `bvh::MAX_DEPTH` (52) deep and the walk's stack of 64
+(`bvh::STACK`, `trace.wgsl`) cannot overflow. The tree is deterministic and
+the closest hit does not depend on it. `rooms::tests` count nodes and
+triangles per ray against `Bvh::median` (the old build, test-only) and
+compare hits.
+
+The links are then the CPU's but for a ray Metal's fast math parts at an
+edge (`tests::the_gpu_transport_gives_the_cpus_links`: under 1% of the
+link units). With no device the CPU BVH traces every ray, the same on
 every host. A ray that meets a back face is dark; a ray that leaves the
 level is sky.
 
@@ -143,8 +162,10 @@ level is sky.
 | **Gates** | Up to 15 doors per BSP whose closed pose blocks links ("Dynamic objects") | 4 bits a link |
 | **Baseline** | The converged solve with the fitted static sources, and the fill ("Calibration") | one value per surfel, receiver and probe |
 
-Tracing is about 170 M rays for a BSP at the caps: a minute or two on
-the owner's machine (**Guess**; G1 measures it).
+Tracing is about 170 M rays for a BSP at the caps. On the CPU BVH it
+took 69.5 s for 01a_tutorial BSP 0 on the lab Mac (job 0030); on the
+device the rays are seconds and the CPU's share is making the rays and
+merging the hits, over every core.
 
 ### The bake's choices
 
@@ -161,7 +182,7 @@ does not do yet:
 | Sun at points | a shadow ray per surfel and receiver, standing in for the level sun map | |
 | Probes | 1 unit grid of cell centres in each cluster's bounds, kept where the collision BSP names that cluster and under half the rays meet a back face; the grid widens until under 8,000 | |
 | Receivers | every covered texel of each bound page's level 0, and every vertex lit per vertex, each in the cluster the collision BSP names a hundredth of a unit off its surface | page level 1 when over the cap, made by halving level 0 (a 2 by 2 mean) where the map holds none, flagging the texels whose taps disagree (`gi_inputs.rs`, `halve`) |
-| Fit | per channel, projected coordinate descent on the normal equations inside 8 reweighted passes; gains 0.5, 0.7, 0.85, 1.0 and 1.15 and over-costs 1, 2 and 4; the held-out median picks gain, over-cost and transfer; texels with a neighbour of another chart, flagged halved texels (taps spread over half their mean luminance) and receivers with link weights under 0.5 are left out (`fit.rs`; the report counts them) | the split's `k` in the report |
+| Fit | per channel, projected coordinate descent on the normal equations inside 8 reweighted passes; gains 0.5, 0.7, 0.85, 1.0 and 1.15 and over-costs 1, 2 and 4; the held-out median picks gain, over-cost and transfer. Each gain's group solves run their passes over every core (`transport::par_map`), and its transfers, over-costs and channels fit at once (`transport::par_each`), each over a sparse design that skips the groups that light a row nothing (a zero adds nothing to the normal equations, so the scales are the dense sums' bit for bit: `fit::tests::the_sparse_passes_equal_the_dense_ones`); texels with a neighbour of another chart, flagged halved texels (taps spread over half their mean luminance) and receivers with link weights under 0.5 are left out (`fit.rs`; the report counts them) | the split's `k` in the report |
 | Fill | the gap less the fill's own bounce at receivers, the mean of a surfel's receivers emitted by it, low-passed over its 26 neighbour cells; 4 passes | the sun's edge bands |
 | Baseline | per receiver the fitted light less the sun's direct term, plus the fill; surfels and probes the same | |
 | Gates, footprints | gates are written as 0; a footprint per baked placed light, sphere or frustum (`solver::lamp::baked`, shapes in "Light sources") | doors (G7) |

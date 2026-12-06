@@ -307,6 +307,27 @@ fn the_gpu_paths_match_the_cpu_on_rooms() {
         // The same seeds give the same samples on the GPU every time.
         assert_eq!(gpu.bake_page(&mesh, &page, plan, None).unwrap(), got);
     }
+    // Pages baked together (`bake_pages`, as `bake_bsp` groups them) take
+    // the samples each takes alone, at a fixed count and with the done
+    // test stopping texels at different passes.
+    let pages: Vec<Page> = [(0, [16, 16]), (1, [16, 6])]
+        .iter()
+        .map(|&(index, size)| receivers::reference(&mesh, index, size))
+        .collect();
+    let refs: Vec<&Page> = pages.iter().collect();
+    let adaptive = Plan {
+        passes: 24,
+        bar: 0.05,
+        min: 6,
+        relative: true,
+    };
+    for plan in [plan, adaptive] {
+        let together = gpu.bake_pages(&mesh, &refs, plan).unwrap();
+        assert_eq!(together.len(), pages.len());
+        for (page, got) in pages.iter().zip(&together) {
+            assert_eq!(*got, gpu.bake_page(&mesh, page, plan, None).unwrap());
+        }
+    }
 }
 
 /// Albedo and the tail's radiance of the white box.

@@ -116,6 +116,9 @@ impl Cutout for GiGeometry {
     fn covers(&self, material: u32, uv: [f32; 2]) -> bool {
         GiGeometry::covers(self, material as usize, uv)
     }
+    fn uniform(&self, material: u32) -> Option<bool> {
+        GiGeometry::uniform(self, material as usize)
+    }
 }
 
 pub(super) fn load(
