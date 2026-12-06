@@ -131,7 +131,8 @@ pub struct Options {
     pub reflection: u8,
     /// 0 none, 1 the scene behind, bent by the slope.
     pub refraction: u8,
-    /// 0 none, 1 faded by depth at the bank.
+    /// 0 none, 1 faded by depth at the bank, 2 painted (the colour map's
+    /// alpha).
     pub bank_alpha: u8,
     /// 0 the flat colour, 1 the colour map.
     pub watercolor: u8,
@@ -144,7 +145,7 @@ impl Options {
 
     fn from_bytes(b: &[u8]) -> Result<Self, PackError> {
         let o = Self { global_shape: b[0], foam: b[1], reflection: b[2], refraction: b[3], bank_alpha: b[4], watercolor: b[5] };
-        let limits = [(o.global_shape, 2), (o.foam, 3), (o.reflection, 1), (o.refraction, 1), (o.bank_alpha, 1), (o.watercolor, 1)];
+        let limits = [(o.global_shape, 2), (o.foam, 3), (o.reflection, 1), (o.refraction, 1), (o.bank_alpha, 2), (o.watercolor, 1)];
         if limits.iter().any(|&(v, max)| v > max) || b[6..8] != [0, 0] {
             return Err(invalid(format!("options {:?}", &b[..8])));
         }

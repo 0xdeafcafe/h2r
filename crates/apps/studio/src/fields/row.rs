@@ -218,21 +218,21 @@ fn root_def(
     tag: TagId,
     at: u32,
     layout: &Layout,
-) -> (Option<&'static tags::defs::StructDef>, bool) {
+) -> (Option<&'static tags::defs::StructDef>, Option<tags::repo::TagFormat>) {
     let Some(entry) = doc.tag(tag).filter(|e| e.address == at) else {
-        return (None, false);
+        return (None, None);
     };
     let Some(def) = tags::defs::Defs::builtin()
         .group(entry.group)
         .filter(|d| d.size == layout.size)
     else {
-        return (None, false);
+        return (None, None);
     };
-    let present = def.retail.is_some()
-        && doc
-            .read(tag, at, def.size)
-            .is_some_and(|b| def.extension_present(entry.format, &b));
-    (Some(def), present)
+    let present = def.extension_end(entry.format).is_some_and(|end| {
+        doc.read(tag, at, end)
+            .is_some_and(|b| def.extension_present(entry.format, &b))
+    });
+    (Some(def), present.then_some(entry.format))
 }
 
 fn row<'a>(

@@ -348,6 +348,12 @@ pub trait VehicleHost {
         let _ = (body, object, entry);
         crate::h1::Step::Unported(crate::h1::NO_STORE)
     }
+
+    /// The match's movement model; the first call of a match seals it
+    /// against a rules override ([`crate::movement`]).
+    fn movement_model(&mut self) -> crate::movement::MovementModel {
+        crate::movement::resolve()
+    }
 }
 
 /// `f1320 (object: eax) -> al`: whether the damage flags' bit 2 is set and
@@ -413,10 +419,18 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
     // A converted Halo 1 vehicle moves by Halo 1's step, which answers
     // `true` for the update (**S**: what `0x39450` returns is read by the
     // slice that ports its tail).
-    if let Some(entry) = def.h1mv
-        && crate::h1::ran(host.h1_step(body, object, entry), "vehicle", entry)
-    {
-        return 1;
+    // (the shared dispatch, docs/rewrites/h1-physics.md, "Which objects").
+    let datum = body.field(ObjectCore::DEFINITION).raw();
+    let model = host.movement_model();
+    match crate::movement::route(model, crate::movement::Kind::Vehicle, crate::movement::Data { h1: def.h1mv.is_some(), h3: false }) {
+        crate::movement::Route::Halo1 => {
+            let entry = def.h1mv.expect("the route has the mark");
+            if crate::h1::ran(host.h1_step(body, object, entry), "vehicle", entry) {
+                return 1;
+            }
+        }
+        crate::movement::Route::Gap(model) => crate::movement::note_gap(model, crate::movement::Kind::Vehicle, datum),
+        crate::movement::Route::Halo2 | crate::movement::Route::Halo3 => {}
     }
     let gated = gate(body.field(ObjectCore::DAMAGE_FLAGS), &def);
     let mut changed = false;

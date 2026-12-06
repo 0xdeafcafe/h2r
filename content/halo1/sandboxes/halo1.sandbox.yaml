@@ -7,6 +7,7 @@ name: Halo 1
 prefix: 'halo1\'
 health: halo1
 hud: halo1
+movement: halo1             # Halo 1 bipeds and vehicles move by Halo 1's step (docs/rewrites/h1-physics.md, "Which objects")
 player:
   multiplayer: { group: bipd, path: 'halo1\characters\cyborg_mp\cyborg_mp' }
   campaign:    { group: bipd, path: 'halo1\characters\cyborg\cyborg' }
@@ -70,6 +71,8 @@ roles:
   equipment.instant.cover:   none
   equipment.grav.lift:       none
   equipment.flare:           none
+  equipment.jammer:          none
+  equipment.regenerator:     none
   # Halo 3's Elephant, a mobile base: nothing like it here.
   vehicle.elephant:          none
 characters:
@@ -104,6 +107,7 @@ aliases:
   vehicle.warthog.troop:     vehicle.warthog
   vehicle.turret.machinegun: vehicle.turret.shade
   vehicle.turret.plasma:     vehicle.turret.shade
+  vehicle.turret.defender:   vehicle.turret.shade
   vehicle.prowler:           vehicle.ghost
   vehicle.chopper:           vehicle.ghost
   vehicle.hornet:            vehicle.banshee

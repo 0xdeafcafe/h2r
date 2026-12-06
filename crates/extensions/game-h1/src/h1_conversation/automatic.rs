@@ -15,6 +15,13 @@ pub const GUEST_CALLS: &[u32] = &[UNIT_SPEAK];
 pub const UNIT_SPEAK: u32 = 0x0011_4b60;
 const DAMAGE_EFFECT: GroupTag = GroupTag::from_chars(*b"jpt!");
 
+/// `jpt!` `h1_damage_category` and `h1_death_impulse`: Halo 1's engine
+/// extension (`defs/jpt_.txt`, `h1=`), which only a Halo 1 tag has. Halo
+/// 2's own `stun` and `maximum_stun` words at `+0x34` and `+0x38` are not
+/// these.
+const H1_CATEGORY: u32 = 0xe0;
+const H1_IMPULSE: u32 = 0xe4;
+
 // H2 1.0 call chain from the body-depleted notification to the winning
 // candidate. The saved EBP in the AI kill wrapper owns the damage report.
 const ENQUEUE_FROM_STIMULUS: u32 = 0x0020_bb4e;
@@ -47,7 +54,7 @@ pub fn source_damage(
     if root == 0 {
         return Ok(None);
     }
-    let category = m.u32(root + 0x34)?;
+    let category = m.u32(root + H1_CATEGORY)?;
     Ok((category & 0xffff_0000 == map::H1_DAMAGE_CATEGORY).then_some((root, category as u16)))
 }
 
@@ -125,7 +132,7 @@ fn flying_death(m: &dyn GuestMemory, stack: u32, unit: u32) -> Result<Option<u32
     };
     // H1 0x47275 checks falling and burn categories first. For other
     // categories it uses deathflying when jpt! +0x1f4 is at least 2.0.
-    if !matches!(category, 1 | 7) && m.f32(root + 0x38)? >= 2.0 {
+    if !matches!(category, 1 | 7) && m.f32(root + H1_IMPULSE)? >= 2.0 {
         return dialogue::source_offset_row(m, unit, map::H1_DEATH_FLYING_LINE);
     }
     Ok(None)
@@ -217,6 +224,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_extension_offsets_are_the_definitions() {
+        let def = tags::defs::Defs::builtin().group(map::FourCC(*b"jpt!")).unwrap();
+        assert_eq!(def.field("h1_damage_category").unwrap().offset, H1_CATEGORY);
+        assert_eq!(def.field("h1_death_impulse").unwrap().offset, H1_IMPULSE);
+        assert_eq!(def.extension_area(tags::repo::TagFormat::Halo1).unwrap().0 + 4, H1_CATEGORY);
+    }
+
+    #[test]
     fn damage_dialogue_uses_the_killers_and_victims_separate_lines() {
         let stack = 0x10000;
         let stimulus = stack + STIMULUS_FRAME;
@@ -266,7 +281,10 @@ mod tests {
             .put_u32(rows + 0x10, map::H1_DIALOGUE_SLOT | sniper_slot)
             .put_u32(rows + 0x1c, tag(2))
             .put_u16(jpt + 0x12, 2)
-            .put_u32(jpt + 0x34, map::H1_DAMAGE_CATEGORY | 5);
+            // Halo 2's stun words are not the category and impulse.
+            .put_u32(jpt + 0x34, map::H1_DAMAGE_CATEGORY | 5)
+            .put_u32(jpt + 0x38, 9.0f32.to_bits())
+            .put_u32(jpt + H1_CATEGORY, map::H1_DAMAGE_CATEGORY | 5);
         for (i, name, address) in [
             (0, *b"udlg", udlg),
             (1, *b"jpt!", jpt),
@@ -292,9 +310,9 @@ mod tests {
         assert_eq!(kill_line(&m, stack).unwrap(), None);
         m.put_u16(candidate, 246).put_u16(stack + 0xc, 3);
         assert_eq!(kill_line(&m, stack).unwrap(), None);
-        m.put_u16(stack + 0xc, 0).put_u32(jpt + 0x34, 0);
+        m.put_u16(stack + 0xc, 0).put_u32(jpt + H1_CATEGORY, 0);
         assert_eq!(kill_line(&m, stack).unwrap(), None);
-        m.put_u32(jpt + 0x34, map::H1_DAMAGE_CATEGORY | 2);
+        m.put_u32(jpt + H1_CATEGORY, map::H1_DAMAGE_CATEGORY | 2);
         assert_eq!(kill_line(&m, stack).unwrap(), None);
 
         let victim = 0x8400_0001;
@@ -327,7 +345,7 @@ mod tests {
         m.put_u16(actor_rows + 4, 9);
         assert_eq!(kill_line(&m, stack).unwrap(), None);
 
-        m.put_u32(jpt + 0x34, map::H1_DAMAGE_CATEGORY | 5)
+        m.put_u32(jpt + H1_CATEGORY, map::H1_DAMAGE_CATEGORY | 5)
             .put_u32(stimulus + KILL_RETURN, 0);
         assert_eq!(kill_line(&m, stack).unwrap(), None);
 
@@ -337,14 +355,14 @@ mod tests {
             .put_u32(stack + DAMAGE_SPEECH_FRAME, DAMAGE_SPEECH_FROM_REPORT)
             .put_u32(stack + SAVED_VICTIM_REPORT, report)
             .put_u32(rows + 0x10, map::H1_DIALOGUE_SLOT | flying_slot)
-            .put_u32(jpt + 0x38, 2.0f32.to_bits());
+            .put_u32(jpt + H1_IMPULSE, 2.0f32.to_bits());
         assert_eq!(flying_death(&m, stack, killer).unwrap(), Some(1));
-        m.put_u32(jpt + 0x38, 1.999f32.to_bits());
+        m.put_u32(jpt + H1_IMPULSE, 1.999f32.to_bits());
         assert_eq!(flying_death(&m, stack, killer).unwrap(), None);
-        m.put_u32(jpt + 0x38, 2.0f32.to_bits())
-            .put_u32(jpt + 0x34, map::H1_DAMAGE_CATEGORY | 1);
+        m.put_u32(jpt + H1_IMPULSE, 2.0f32.to_bits())
+            .put_u32(jpt + H1_CATEGORY, map::H1_DAMAGE_CATEGORY | 1);
         assert_eq!(flying_death(&m, stack, killer).unwrap(), None);
-        m.put_u32(jpt + 0x34, map::H1_DAMAGE_CATEGORY | 5)
+        m.put_u32(jpt + H1_CATEGORY, map::H1_DAMAGE_CATEGORY | 5)
             .put_u16(stack + 4, 12);
         assert_eq!(flying_death(&m, stack, killer).unwrap(), None);
     }

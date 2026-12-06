@@ -92,7 +92,9 @@ pub const H1_DIALOGUE_SLOT: u32 = 0x4831_0000;
 /// Provenance of a native vocalization in a converted dialogue bank.
 pub const H1_NATIVE_DIALOGUE_SLOT: u32 = 0x4832_0000;
 
-/// The original Halo 1 damage category, kept at jpt! +0x34 for dialogue.
+/// The high word of the original Halo 1 damage category, kept for dialogue
+/// in `h1_damage_category`, a field of the Halo 1 extension of a Halo 1
+/// `jpt!` (`h1=` in `defs/jpt_.txt`; Halo 2's `stun` at +0x34 is not it).
 /// Halo 2's own damage category at +0x12 uses Halo 2's numbering.
 pub const H1_DAMAGE_CATEGORY: u32 = 0x4831_0000;
 

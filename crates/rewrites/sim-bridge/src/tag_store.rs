@@ -74,6 +74,22 @@ pub fn install_formats(table: sim_tags::formats::FormatTable) {
     sim_tags::formats::install(table);
 }
 
+/// Starts the match's movement model from the loaded map's sandbox word
+/// (`halo1`, `halo2`, `halo3`; empty or unknown is Halo 2's, the unknown
+/// one said): rules may override it before the first tick
+/// (`sim_objects::movement`, docs/rewrites/h1-physics.md, "Which objects").
+pub fn start_movement(word: &str) {
+    let model = if word.trim().is_empty() {
+        sim_objects::movement::MovementModel::Halo2
+    } else {
+        sim_objects::movement::MovementModel::from_word(word).unwrap_or_else(|| {
+            logging::warn!(target: "sandbox", "movement model {word:?} is not halo1, halo2 or halo3; Halo 2's runs");
+            sim_objects::movement::MovementModel::Halo2
+        })
+    };
+    sim_objects::movement::start(model);
+}
+
 /// The loaded map's tag `datum`'s source format ([`install_formats`]).
 pub fn format_of(datum: u32) -> sim_tags::formats::TagFormat {
     sim_tags::formats::of(datum)

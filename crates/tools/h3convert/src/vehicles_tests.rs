@@ -572,6 +572,9 @@ fn disc_riverworld_vehicles_convert_over_their_halo_2_kinds() {
     let halo2 = disc_halo2_globals();
     let mut set =
         h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "riverworld").unwrap();
+    // The globals a conversion indexes, as the import's: Halo 2's, then
+    // this map's Halo 3 materials, ported.
+    let halo2 = crate::materials::globals(&halo2, &crate::materials::read_globals(&mut set.main).unwrap());
     for leaf in [
         "objects\\vehicles\\warthog\\warthog",
         "objects\\vehicles\\mongoose\\mongoose",
@@ -632,6 +635,9 @@ fn disc_elephant_prowler_and_plasma_cannon_convert() {
     ] {
         let mut set =
             h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap();
+        // The globals a conversion indexes, as the import's: Halo 2's, then
+        // this map's Halo 3 materials, ported.
+        let halo2 = crate::materials::globals(&halo2, &crate::materials::read_globals(&mut set.main).unwrap());
         for leaf in leaves {
             let id = set.main.find_tag(leaf, group()).unwrap_or_else(|| panic!("{map} has no {leaf}"));
             let c = convert_vehicle(&mut set, id, "halo3\\", &halo2, &mut synthetic)
@@ -666,6 +672,9 @@ fn disc_riverworld_hornet_and_chopper_convert_with_the_extension() {
     let halo2 = disc_halo2_globals();
     let mut set =
         h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "riverworld").unwrap();
+    // The globals a conversion indexes, as the import's: Halo 2's, then
+    // this map's Halo 3 materials, ported.
+    let halo2 = crate::materials::globals(&halo2, &crate::materials::read_globals(&mut set.main).unwrap());
     for (leaf, ty, bit) in [
         ("objects\\vehicles\\hornet\\hornet", 3, BEHAVIOUR_VTOL),
         ("objects\\vehicles\\brute_chopper\\brute_chopper", 1, BEHAVIOUR_CHOPPER),

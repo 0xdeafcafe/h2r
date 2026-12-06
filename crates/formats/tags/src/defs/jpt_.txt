@@ -1,20 +1,30 @@
 # Damage effects. Names: docs/formats/tags/tag-definitions.md (Weapons,
 # equipment, projectiles and damage).
-group jpt! 0xc8
+# jpt! 0xc8..0xe8 holds two engine extensions, one per source format
+# (docs/formats/tags/tag-definitions.md, "Engine extensions"): 0xc8..0xdc is
+# the Halo 3 damage-effect fields Halo 2's jpt! has no byte for, read by
+# sim_h3 for a jpt! in Halo 3's format (docs/rewrites/h3-bipeds.md, "The
+# extension bytes"); 0xdc..0xe8 is Halo 1's damage category and impulse,
+# written by h1objects and read for a jpt! in Halo 1's format only. Halo
+# 3's forward and outward velocity, radius and exponent are Halo 2's own
+# fields at 0xb0..0xc4, and its stun and maximum stun are Halo 2's own
+# stun and maximum_stun. A Halo 2 jpt! ends at 0xc8, a Halo 3 one at 0xdc
+# and a Halo 1 one at 0xe8.
+group jpt! 0xe8 retail=0xc8 h1=0xdc
   0x0 f32[2] radius
   0x8 f32 cutoff_scale
   0xc flags32 flags bits=don_t_scale_damage_by_distance|area_damage_players_only
   0x10 enum16 side_effect values=none|harmless|lethal_to_the_unsuspecting|emp
   0x12 enum16 category values=none|falling|bullet|grenade|high_explosive|sniper|melee|flame|mounted_weapon|vehicle|plasma|needle|shotgun
-  0x14 unknown 0x4 seen=19 -- small integers
+  0x14 flags32 damage_flags bits=does_not_hurt_owner|can_cause_headshots|pings_resistant_units|does_not_hurt_friends|does_not_ping_units|detonates_explosives|only_hurts_shields|causes_flaming_death|damage_indicators_always_point_down|skips_shields|only_hurts_one_infection_form|obsolete_can_cause_multiplayer_headshots|infection_form_pop|ignore_seat_scale_for_direct_damage|forces_hard_ping|does_not_hurt_players
   0x18 f32 area_of_effect_core_radius
   0x1c f32 damage_lower_bound -- V: Halo 1's jpt! +0x1d0 on five retail pairs (assault rifle and SMG, pistol and magnum, shotguns, plasma rifles, sniper rifles): never above the upper bounds, equal to both on the sniper rifles
   0x20 f32[2] damage_upper_bound -- V: Halo 1's jpt! +0x1d4 on the same pairs (from and to)
   0x28 f32 damage_inner_cone_angle unit=degrees
   0x2c f32 damage_outer_cone_angle unit=degrees
   0x30 f32 active_camouflage_damage
-  0x34 u32 h1_damage_category -- zero in retail H2; converted H1 damage keeps its source dialogue category here
-  0x38 f32 h1_death_impulse -- source Halo 1 damage impulse for the deathflying line
+  0x34 f32 stun -- D: Halo 2's own word, zero in retail H2; Halo 3's `stun` (jpt! +0x34) is this field
+  0x38 f32 maximum_stun -- D: Halo 2's own word, zero in retail H2; Halo 3's `maximum_stun` (jpt! +0x38) is this field
   0x3c f32 stun_time
   0x40 f32 instantaneous_acceleration
   0x44 f32 rider_direct_damage_scale
@@ -48,7 +58,7 @@ group jpt! 0xc8
   0x7c f32 rotation unit=degrees
   0x80 f32 pushback
   0x84 f32[2] jitter
-  0x8c unknown 0x4 seen=11 -- floats
+  0x8c f32 shake_duration
   0x90 enum16 falloff_function values=linear|late|very_late|early|very_early|cosine|zero|one
   0x92 unknown 0x2
   0x94 f32 random_translation
@@ -64,3 +74,11 @@ group jpt! 0xc8
   0xbc f32 outward_velocity
   0xc0 f32 outward_radius
   0xc4 f32 outward_exponent
+  0xc8 u32 extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the area below is present; a retail jpt! ends at 0xc8
+  0xcc flags32 h3_flags bits=transfer_damage_always_uses_minimum|does_not_overcombine|enables_special_death|cannot_cause_betrayals|uses_old_emp_behavior|ignores_damage_resistance|force_special_kill_on_death|cause_magic_deceleration beside=category -- D engine extension: Halo 3 jpt! +0x14 bits 11 and 16..22 (bit 11 is the obsolete multiplayer headshot bit in Halo 2's damage_flags), kept from bit 0; the other bits are damage_flags
+  0xd0 string h3_custom_response_label beside=specific_damage -- D engine extension: Halo 3 jpt! +0x58
+  0xd4 f32 h3_area_of_effect_spike_radius beside=area_of_effect_core_radius -- D engine extension: Halo 3 jpt! +0x70
+  0xd8 f32 h3_area_of_effect_spike_damage_bump beside=area_of_effect_core_radius -- D engine extension: Halo 3 jpt! +0x74
+  0xdc u32 h1_extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the Halo 1 area below is present (a Halo 1 tag always has it)
+  0xe0 u32 h1_damage_category beside=category -- D engine extension: the Halo 1 damage category: the high word is `map::H1_DAMAGE_CATEGORY` (0x4831), the low word the source dialogue category (sniper 5, falling 1, flame 7 ...); zero when the tag is not a converted Halo 1 damage
+  0xe4 f32 h1_death_impulse beside=maximum_stun -- D engine extension: the Halo 1 damage impulse the deathflying dialogue line tests (>= 2.0)
