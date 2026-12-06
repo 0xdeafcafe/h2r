@@ -116,6 +116,13 @@ fn check_of(doc: &Document) -> Value {
     }
 }
 
+/// A value's JSON text read back, with each `f32` as its shortest decimal (`0.6`, as
+/// `blockout.yaml` writes it), not widened to `f64` (`0.6000000238418579`),
+/// which `serde_json::to_value` does.
+fn exact(text: serde_json::Result<String>) -> Value {
+    text.ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null)
+}
+
 /// What a proposal says, as `plan.result` answers it.
 pub fn result_json(g: &Generated, path: Option<&std::path::Path>) -> Value {
     let base = json!({ "id": g.id, "map": g.map, "state": g.state.name() });
@@ -136,11 +143,11 @@ pub fn result_json(g: &Generated, path: Option<&std::path::Path>) -> Value {
             let conflicts: Vec<_> = r.of(Status::Conflict).map(|m| json!({"mark": m.id, "why": m.why})).collect();
             out.insert("counts".into(), Value::Object(counts));
             out.insert("changed".into(), json!(r.changed));
-            out.insert("brushes".into(), json!(r.changed.iter().filter_map(|id| p.document.brush(id)).collect::<Vec<_>>()));
+            out.insert("brushes".into(), exact(serde_json::to_string(&r.changed.iter().filter_map(|id| p.document.brush(id)).collect::<Vec<_>>())));
             out.insert("unsupported".into(), json!(names(Status::Unsupported)));
             out.insert("unread".into(), json!(names(Status::Unread)));
             out.insert("conflicts".into(), json!(conflicts));
-            out.insert("receipt".into(), serde_json::to_value(r).unwrap_or(Value::Null));
+            out.insert("receipt".into(), exact(serde_json::to_string(r)));
             out.insert("check".into(), g.check.clone());
             // No render is made yet: the Plan layer shows the candidate in the World.
             out.insert("renders".into(), json!([]));
