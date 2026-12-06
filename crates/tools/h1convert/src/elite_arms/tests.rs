@@ -1,8 +1,10 @@
 //! Exercise the freshly converted rig with the retail art and a complete
 //! Halo 1 multiplayer import (Xbox plus the PC multiplayer maps).
 use std::collections::BTreeSet;
-use std::io::Cursor;
-use std::path::PathBuf;
+use std::fs::File;
+use std::io::{BufReader, Cursor};
+
+use h1_assets::models::{h1, mode};
 
 use map::build::{TagPayload, TagSet};
 use map::{CacheType, FourCC, Map, ResourceFile};
@@ -99,8 +101,12 @@ fn geometry(built: &h1store::Built) -> RenderModelGeometry {
     }
     repo.put(&built.tag).unwrap();
     let mut set = TagSet::new(CacheType::Multiplayer, "arms", "arms");
-    for key in &built.templates {
-        assert_eq!(key.group, FourCC(*b"shad"), "{key}");
+    for key in built
+        .tag
+        .references()
+        .into_iter()
+        .filter(|k| k != &built.tag.key)
+    {
         set.add_group(key.group, None, None);
         set.add_tag(key.group, &key.path, TagPayload::Empty)
             .unwrap();
@@ -118,16 +124,109 @@ fn geometry(built: &h1store::Built) -> RenderModelGeometry {
     RenderModelGeometry::read(&mut open(), added.roots[0], &mut raw).unwrap()
 }
 
+// Every authored arm triangle survives the shoulder cut and the rest-pose
+// fit. UV triples identify the textured faces independently of vertex order.
+// Keep their winding, but allow a triangle to start at any of its corners.
+fn retail_arm_faces(
+    map: &h1map::H1Map,
+    built: &h1store::Built,
+    out: &RenderModelGeometry,
+    repo: &mut TagRepo,
+) {
+    let source_tag = map
+        .find(h1map::Group::new(b"mode"), r"characters\elite\elite")
+        .unwrap();
+    let source = h1::Model::read(map, source_tag.data_address).unwrap();
+    let region = source.regions.iter().find(|r| r.name == "arms").unwrap();
+    let perm = region
+        .permutations
+        .iter()
+        .find(|p| p.name == "base00")
+        .unwrap();
+    let arm = &source.geometries[usize::try_from(perm.lods[4]).unwrap()];
+    let bounds = out.compression.as_ref().unwrap().texcoord_bounds;
+    let pack_uv = |[u, v]: [f32; 2]| {
+        [
+            mode::quantize(u, bounds[0], bounds[1]),
+            mode::quantize(v, bounds[2], bounds[3]),
+        ]
+    };
+    let face = |[a, b, c]: [[i16; 2]; 3]| [a, b, c].min([b, c, a]).min([c, a, b]);
+    let scale = source.base_map_scale.map(|s| if s == 0. { 1. } else { s });
+
+    let mut expected = Vec::new();
+    let mut shaders = BTreeSet::new();
+    for part in &arm.parts {
+        let sh = &source.shaders[usize::try_from(part.shader).unwrap()];
+        let shader = map.tag(sh.tag).unwrap();
+        assert_eq!(shader.group, h1map::Group::new(b"soso"));
+        let group = if crate::h1_shaders::is_native(b"soso") {
+            *b"soso"
+        } else {
+            *b"shad"
+        };
+        shaders.insert(h1store::key::key(FourCC(group), &shader.name).unwrap());
+        for tri in h1::strip_triangles(&part.strip) {
+            expected.push(face(tri.map(|i| {
+                let [u, v] = part.vertices[usize::from(i)].texcoord;
+                pack_uv([u * scale[0], v * scale[1]])
+            })));
+        }
+    }
+    assert_eq!(expected.len(), 490);
+    assert_eq!(shaders.len(), 1);
+    let used: BTreeSet<_> = built
+        .tag
+        .references()
+        .into_iter()
+        .filter(|key| key != &built.tag.key)
+        .collect();
+    assert_eq!(
+        used, shaders,
+        "arms must use the converted third-person soso"
+    );
+    for shader in &used {
+        let bitmaps: Vec<_> = tag(repo, shader)
+            .references()
+            .into_iter()
+            .filter(|k| k.group == FourCC(*b"bitm") && h1store::key::Game::Halo1.owns(k))
+            .collect();
+        assert!(!bitmaps.is_empty(), "{shader} must use Halo 1 bitmaps");
+        for bitmap in bitmaps {
+            assert!(tag(repo, &bitmap).tree().is_some(), "{bitmap}");
+        }
+    }
+    assert_eq!(out.materials.len(), 1);
+
+    let mut actual = Vec::new();
+    for section in &out.sections {
+        for part in &section.geometry.parts {
+            assert_eq!(part.material, 0);
+            for tri in section.geometry.part_triangles(part) {
+                actual.push(face(
+                    tri.map(|i| pack_uv(section.vertices.texcoords[usize::from(i)])),
+                ));
+            }
+        }
+    }
+    expected.sort_unstable();
+    actual.sort_unstable();
+    assert_eq!(actual, expected, "retail arm faces, UVs and winding");
+}
+
 #[test]
-#[ignore = "requires $H2_DISC and $H1_STORE (tags directory after a full Xbox/PC MP import)"]
+#[ignore = "requires $H1_ISO and $H1_STORE (tags directory after a full Xbox/PC MP import)"]
 fn all_first_person_graphs_bind_and_every_serialized_vertex_has_a_unit_weight_sum() {
-    let disc = PathBuf::from(std::env::var_os("H2_DISC").expect("set H2_DISC"));
+    let path = std::env::var_os("H1_ISO").expect("set H1_ISO");
+    let mut iso = xiso::Xiso::open(BufReader::new(File::open(path).unwrap())).unwrap();
+    let disc = h1map::disc::Disc::open(&mut iso).unwrap();
+    let donor = disc.read_map(&mut iso, "a10").unwrap();
     let mut repo = TagRepo::open(std::env::var_os("H1_STORE").expect("set H1_STORE")).unwrap();
     let cyborg = tag(
         &mut repo,
         &TagKey::new(FourCC(*b"mode"), r"halo1\characters\cyborg\fp\fp"),
     );
-    let built = super::target::from_disc(&disc, &cyborg).unwrap();
+    let built = super::build(&donor, &super::target::read(&cyborg).unwrap()).unwrap();
     assert_eq!(built.tag.key.path, r"halo1\characters\elite\fp\fp");
     assert_eq!(
         super::target::read(&built.tag).unwrap(),
@@ -140,10 +239,12 @@ fn all_first_person_graphs_bind_and_every_serialized_vertex_has_a_unit_weight_su
 
     let model = geometry(&built);
     assert_eq!(model.sections.len(), 2);
+    retail_arm_faces(&donor, &built, &model, &mut repo);
     for (side, section) in model.sections.iter().enumerate() {
         let mut weighted = BTreeSet::new();
         let verts = &section.vertices;
-        assert!(!verts.positions.is_empty());
+        assert_eq!(verts.positions.len(), [252, 244][side]);
+        assert_eq!(section.wire.triangle_count, [246, 244][side]);
         assert_eq!(verts.positions.len(), verts.node_indices.len());
         assert_eq!(verts.positions.len(), verts.node_weights.len());
         for (i, (indices, weights)) in verts
@@ -153,8 +254,10 @@ fn all_first_person_graphs_bind_and_every_serialized_vertex_has_a_unit_weight_su
             .enumerate()
         {
             assert!(weights.iter().all(|w| (0.0..=1.0).contains(w)));
-            assert!(
-                (weights.iter().sum::<f32>() - 1.0).abs() < 1e-6,
+            let packed = weights.map(|w| (w * 255.0).round() as u16);
+            assert_eq!(
+                packed.iter().sum::<u16>(),
+                255,
                 "section {side}, vertex {i}: {weights:?}"
             );
             for (&local, &weight) in indices.iter().zip(weights) {
@@ -169,7 +272,7 @@ fn all_first_person_graphs_bind_and_every_serialized_vertex_has_a_unit_weight_su
                 }
             }
         }
-        // The two disc sections have 15 weighted joints apiece: upper arm,
+        // Each fitted arm has 15 weighted joints: upper arm,
         // forearm, wrist and all three links of four digits. The root and
         // the cyborg's middle fingers have no Elite vertices.
         let prefix = ["frame l ", "frame r "][side];
