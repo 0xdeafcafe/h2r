@@ -27,6 +27,7 @@ fn every_unit_hud_reads_with_sprites() {
         let Ok(m) = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())) else {
             continue;
         };
+        let m = m.with_bump_palette(disc.bump_palette.clone().ok());
         maps += 1;
         for t in m.tags().iter().filter(|t| t.group == Group::new(b"unhi")) {
             let b = m.tag_data(t).unwrap();
@@ -70,7 +71,7 @@ fn weapon_huds_read() {
     let names = std::env::var("H1_MAPS").unwrap_or_else(|_| "bloodgulch,a10".into());
     for name in names.split(',') {
         let e = disc.map(name).expect("map on the disc").clone();
-        let m = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap();
+        let m = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
         for w in m.tags().iter().filter(|t| t.group == Group::new(b"weap")) {
             let b = m.tag_data(w).unwrap();
             let Some(hud) = h1objects::h1::reference(&m, b, 0x480) else {
@@ -116,6 +117,7 @@ fn weapon_huds_read() {
 fn grenade_huds_read() {
     let path = std::env::var("H1_ISO").expect("set H1_ISO");
     let mut iso = xiso::Xiso::open(BufReader::new(File::open(path).unwrap())).unwrap();
+    let disc = h1map::disc::Disc::open(&mut iso).unwrap();
     let entries: Vec<_> = h1map::disc::maps(&iso.entries().unwrap());
     let mut looks = std::collections::BTreeMap::<String, usize>::new();
     let mut grenades = 0;
@@ -124,6 +126,7 @@ fn grenade_huds_read() {
         let Ok(m) = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())) else {
             continue;
         };
+        let m = m.with_bump_palette(disc.bump_palette.clone().ok());
         let huds = h1hud::grenade_huds(&m).unwrap();
         for (k, g) in huds.iter().enumerate() {
             let Some(g) = g else { continue };

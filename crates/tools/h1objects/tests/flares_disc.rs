@@ -30,6 +30,7 @@ fn h1_maps() -> Vec<(String, H1Map)> {
         File::open(disc("H1_ISO", "halo1.iso")).unwrap(),
     ))
     .unwrap();
+    let bump = h1map::disc::Disc::open(&mut iso).unwrap().bump_palette.ok();
     let entries = iso.entries().unwrap();
     let mut out = Vec::new();
     for e in h1map::disc::maps(&entries) {
@@ -41,7 +42,7 @@ fn h1_maps() -> Vec<(String, H1Map)> {
         }
         let bytes = iso.read(&e).unwrap();
         if let Ok(m) = H1Map::from_reader(Cursor::new(bytes)) {
-            out.push((stem, m));
+            out.push((stem, m.with_bump_palette(bump.clone())));
         }
     }
     out
@@ -636,7 +637,7 @@ fn every_flare_debris_and_fixture_converts() {
                 continue;
             }
             let Some(e) = d1.map(&level).cloned() else { continue };
-            let m = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap();
+            let m = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(d1.bump_palette.clone().ok());
             let mut c = Converter::new(&m, &base);
             for t in m.tags().iter().filter(|t| t.group == Group::new(b"lens")) {
                 let l = h1convert::lens::H1Lens::read(&m, t).unwrap();

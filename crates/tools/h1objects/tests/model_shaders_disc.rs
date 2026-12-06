@@ -21,7 +21,7 @@ fn h1_map(name: &str) -> H1Map {
     let mut iso = xiso::Xiso::open(BufReader::new(File::open(path).unwrap())).unwrap();
     let disc = h1map::disc::Disc::open(&mut iso).unwrap();
     let e = disc.map(name).expect("map on the disc").clone();
-    H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap()
+    H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok())
 }
 
 fn h2_map(name: &str) -> Map<Cursor<Vec<u8>>> {

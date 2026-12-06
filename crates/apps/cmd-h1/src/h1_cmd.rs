@@ -175,9 +175,11 @@ fn open_source(path: &Path, map: Option<&str>) -> Result<Source> {
                 .map(name)
                 .with_context(|| format!("no map {name} on the disc"))?
                 .clone();
+            // `h1 bitmap` shows a P8 bump map's normals through the
+            // disc's palette.
             Ok(Source::Map(
                 disc::file_name(&e).to_string(),
-                read_map(&mut iso, &e)?,
+                read_map(&mut iso, &e)?.with_bump_palette(d.bump_palette.clone().ok()),
             ))
         }
     }

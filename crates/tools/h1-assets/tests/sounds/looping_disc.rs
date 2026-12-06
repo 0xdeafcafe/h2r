@@ -22,7 +22,7 @@ fn every_looping_sound_and_environment_converts() {
     let mut failed = Vec::new();
     for e in disc.maps.clone() {
         let name = h1map::disc::map_stem(&e).to_string();
-        let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap();
+        let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
         for t in h1.tags().iter().filter(|t| t.group == LSND) {
             let l = read_looping(&h1, t).unwrap_or_else(|e| panic!("{name}: {}: {e}", t.name));
             failed.extend(l.notes.iter().map(|n| format!("{name}: {n}")));
@@ -129,7 +129,7 @@ fn level_loops_and_their_character() {
     let mut iso = xiso::Xiso::open(BufReader::new(std::fs::File::open(path).unwrap())).unwrap();
     let disc = h1map::disc::Disc::open(&mut iso).unwrap();
     let e = disc.map(&level).unwrap().clone();
-    let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap();
+    let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
     let f32_at = |b: &[u8], at: usize| f32::from_le_bytes(b[at..at + 4].try_into().unwrap());
     let u32_at = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
     let sound = |name: &str, indent: &str| {

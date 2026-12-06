@@ -19,6 +19,7 @@ fn h1_maps() -> Vec<(String, H1Map)> {
         File::open(disc("H1_ISO", "halo1.iso")).unwrap(),
     ))
     .unwrap();
+    let bump = h1map::disc::Disc::open(&mut iso).unwrap().bump_palette.ok();
     let entries = iso.entries().unwrap();
     let mut out = Vec::new();
     for e in h1map::disc::maps(&entries) {
@@ -30,7 +31,7 @@ fn h1_maps() -> Vec<(String, H1Map)> {
         }
         let bytes = iso.read(&e).unwrap();
         if let Ok(m) = H1Map::from_reader(Cursor::new(bytes)) {
-            out.push((stem, m));
+            out.push((stem, m.with_bump_palette(bump.clone())));
         }
     }
     out
@@ -184,7 +185,7 @@ fn h1_level(name: &str) -> Option<H1Map> {
     .unwrap();
     let d = h1map::disc::Disc::open(&mut iso).unwrap();
     let e = d.map(name)?.clone();
-    Some(H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap())
+    Some(H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok()))
 }
 
 /// The ten campaign levels on 05a, the multiplayer maps on their bases.

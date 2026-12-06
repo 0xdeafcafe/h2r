@@ -144,8 +144,12 @@ Reference for [multiplayer-structure](../multiplayer-structure.md). Commit 6cfb9
   `+0xcc`, micro detail `+0xfc` and bump `+0x128`. The base is sampled
   at 1× and each other map uses the scale before its reference. On
   `tex_bump_detail_blend_detail`, the colour pass uses the base alpha
-  to blend the primary and secondary details, then applies the micro
-  detail. The installer adds the rebuilt shader and a material head
+  to blend the details as Halo 1's diffuse pass does (XBE `0x77480`,
+  blended combiner `0x77811`): the secondary detail where the alpha is
+  0 and the primary where it is 1, then the micro detail. On Blood
+  Gulch's `blood ground` that puts the grass detail on the grass and
+  the sand detail on the paths. A reflective `senv` with no primary
+  detail keeps its micro detail in the reflection stem's detail slot. The installer adds the rebuilt shader and a material head
   that points to it (`textures::plan`, `Retexture::install`).
 
 ## Terrain detail blend and shader image list

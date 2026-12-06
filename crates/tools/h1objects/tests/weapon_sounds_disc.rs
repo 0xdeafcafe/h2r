@@ -65,7 +65,7 @@ fn h1_maps() -> Vec<(String, H1Map)> {
             let e = d.map(&n)?.clone();
             Some((
                 n,
-                H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap(),
+                H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok()),
             ))
         })
         .collect()
@@ -78,7 +78,7 @@ fn h1_map(name: &str) -> Option<H1Map> {
     .unwrap();
     let d = h1map::disc::Disc::open(&mut iso).unwrap();
     let e = d.map(name)?.clone();
-    Some(H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap())
+    Some(H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok()))
 }
 
 fn def(g: &[u8; 4]) -> &'static StructDef {

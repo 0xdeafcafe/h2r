@@ -350,7 +350,7 @@ fn every_halo1_shader_and_sky_shader_rebuilds() {
         };
         maps_read += 1;
         campaign_read += usize::from(CAMPAIGN.contains(&name));
-        let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap();
+        let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
         let mut fake = 0u32;
         let mut bound = |scale: [f32; 2], lod: f32| {
             fake += 1;
@@ -452,15 +452,17 @@ fn every_halo1_shader_and_sky_shader_rebuilds() {
     let _ = FourCC(*b"shad");
 }
 
-/// Halo 1's `senv` detail blend for one texel: the base map's alpha
-/// blends the primary detail (alpha 0) into the secondary (alpha 1), the
-/// blend is multiplied into the base's colour and the micro detail into
-/// that, each a biased multiply (`2 × a × b`, saturated; detail function
-/// 0, the "double biased multiply" of 394 of 395 retail `senv`).
-fn halo1_blend(base: [f32; 4], primary: [f32; 4], secondary: [f32; 4], micro: [f32; 4]) -> [f32; 3] {
+/// Halo 1's `senv` detail blend for one texel (E `0x77480`, the diffuse
+/// pass): the base map's alpha blends the detail shown where it is 0
+/// (`clear`; on a blended `senv` the secondary detail) into the one shown
+/// where it is 1 (`opaque`; the primary), the blend is multiplied into the
+/// base's colour and the micro detail into that, each a biased multiply
+/// (`2 × a × b`, saturated; detail function 0, the "double biased
+/// multiply" of 394 of 395 retail `senv`).
+fn halo1_blend(base: [f32; 4], clear: [f32; 4], opaque: [f32; 4], micro: [f32; 4]) -> [f32; 3] {
     let a = base[3];
     std::array::from_fn(|i| {
-        let detail = primary[i] * (1.0 - a) + secondary[i] * a;
+        let detail = clear[i] * (1.0 - a) + opaque[i] * a;
         let c = (2.0 * detail * base[i]).clamp(0.0, 1.0);
         (2.0 * c * micro[i]).clamp(0.0, 1.0)
     })
@@ -542,11 +544,11 @@ fn detail_blend_is_halo1s_rule() {
         };
         for _ in 0..2000 {
             let mut texel = || [rnd(), rnd(), rnd(), rnd()];
-            let (base, primary, secondary, micro) = (texel(), texel(), texel(), texel());
+            let (base, clear, opaque, micro) = (texel(), texel(), texel(), texel());
             let of = |r: Role| match r {
                 Role::Base => base,
-                Role::Detail => primary,
-                Role::Secondary => secondary,
+                Role::Detail => clear,
+                Role::OpaqueDetail => opaque,
                 Role::Micro => micro,
                 other => panic!("{name}: {other:?} in the colour pass"),
             };
@@ -559,11 +561,11 @@ fn detail_blend_is_halo1s_rule() {
                 &t,
             )
             .unwrap();
-            let want = halo1_blend(base, primary, secondary, micro);
+            let want = halo1_blend(base, clear, opaque, micro);
             for i in 0..3 {
                 assert!(
                     (got[i] - want[i]).abs() < 2e-3,
-                    "{name}: base {base:?} primary {primary:?} secondary {secondary:?} micro {micro:?}: {got:?} want {want:?}"
+                    "{name}: base {base:?} clear {clear:?} opaque {opaque:?} micro {micro:?}: {got:?} want {want:?}"
                 );
             }
             texels_run += 1;
@@ -918,7 +920,7 @@ fn every_rebuilt_bitmap_is_its_slots_retail_kind() {
     let mut checked = 0;
     for name in names {
         let Some(e) = h1disc.map(name).cloned() else { continue };
-        let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap();
+        let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(h1disc.bump_palette.clone().ok());
         for tag in h1.tags() {
             if !shad::H1_GROUPS.contains(&tag.group.to_string().as_str()) {
                 continue;
@@ -1170,7 +1172,7 @@ fn additive_chicago_chains_draw_two_maps_scrolling_and_faded() {
     let disc = h1map::disc::Disc::open(&mut iso).unwrap();
     let mut read = |name: &str| {
         let e = disc.map(name).cloned().unwrap();
-        H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap()
+        H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok())
     };
     let chains = [
         (
@@ -1300,7 +1302,7 @@ fn plasma_sotrs_draw_on_plasma_alpha_and_no_other_sotr_does() {
         let Some(e) = disc.map(name).cloned() else {
             continue;
         };
-        let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap();
+        let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
         for tag in h1.tags() {
             if tag.group.to_string() != "sotr" || got.contains_key(&tag.name) {
                 continue;
@@ -1414,7 +1416,7 @@ fn teleporter_receiver_brightness_against_halo1() {
     let mut iso = xiso::Xiso::open(BufReader::new(File::open(&h1_iso).unwrap())).unwrap();
     let disc = h1map::disc::Disc::open(&mut iso).unwrap();
     let e = disc.map("bloodgulch").cloned().unwrap();
-    let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap();
+    let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
     let find = |n: &str| h1.tags().iter().find(|t| t.name == n).unwrap();
     let near = |a: [f32; 3], b: [f32; 3], eps: f32| (0..3).all(|k| (a[k] - b[k]).abs() <= eps);
     let below = |a: [f32; 3], b: [f32; 3]| (0..3).all(|k| a[k] <= b[k] + 1e-3);
@@ -1583,7 +1585,7 @@ fn terrain_detail_modes_are_read_and_installed() {
     let mut iso = xiso::Xiso::open(BufReader::new(File::open(&h1_iso).unwrap())).unwrap();
     let disc = h1map::disc::Disc::open(&mut iso).unwrap();
     let b30 = disc.map("b30").unwrap().clone();
-    let h1 = H1Map::from_bytes(&iso.read(&b30).unwrap()).unwrap();
+    let h1 = H1Map::from_bytes(&iso.read(&b30).unwrap()).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
     // The one non-default pair on the disc is on Silent Cartographer.
     let source = h1
         .tags()
@@ -1669,7 +1671,7 @@ fn every_cloud_layer_draws_on_a_base_without_the_retail_stem() {
     let mut maps = 0;
     for name in CAMPAIGN.iter().copied().chain(h1convert::convert::MAPS.iter().map(|m| m.0)) {
         let Some(entry) = disc.map(name) else { continue };
-        let h1 = H1Map::from_bytes(&iso.read(entry).unwrap()).unwrap();
+        let h1 = H1Map::from_bytes(&iso.read(entry).unwrap()).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
         let mut skies = h1convert::sky::read(&h1).unwrap();
         skies.templates = templates.clone();
         maps += 1;

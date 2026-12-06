@@ -193,7 +193,7 @@ fn every_shader_tag_of_the_disc_reads_and_names_only_what_the_layout_names() {
     let disc = h1map::disc::Disc::open(&mut iso).unwrap();
     let mut census = Census::default();
     for e in &disc.maps.clone() {
-        let h1 = H1Map::from_reader(Cursor::new(iso.read(e).unwrap())).unwrap();
+        let h1 = H1Map::from_reader(Cursor::new(iso.read(e).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
         check_map(&h1, Origin::Xbox, &mut census);
     }
     let text = report("disc", &census);
