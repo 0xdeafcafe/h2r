@@ -12,15 +12,21 @@ and place it. Neither holds a shape of its own.
 `scenario_edit::marker_view` turns the session's
 `geometry::Marker`s, their `Gameplay` (flag type, team, identifier),
 the document's labels and areas, and the trigger volumes into placed
-`game_markers::Mesh`es (`marker_view::placed`), and
-`render::Viewport::set_layer_overlay` takes them as the triangle list and
-line list of the layer each belongs to (`SpawnPoints`, `Flags`,
-`NetgameItems`, `Volume(kind)`; `marker_view::overlays`). They replace
-the glyphs of those blocks and the volume boxes. A selected marker (any
-corner of a hill, the selected volume) is white. The
-Show popover and `view.layers` hide and show them as they do the layers
-now, and X-ray draws them through walls. `view.snapshot` draws what the
-window draws.
+`game_markers::Mesh`es (`marker_view::placed`). Studio indexes them with
+the placed models' boxes (`scenario_edit::gameplay_view::index`; a volume
+with several roles once, in its most specific visible role) and packs
+them into the gameplay batches `render::Viewport::set_gameplay` draws
+([view-gameplay-objects.md](../../apps/studio/view-gameplay-objects.md)).
+They replace the glyphs of those blocks and the volume boxes.
+
+A selected
+marker (any corner of a hill, the selected volume) is white; the one
+under the pointer draws its outline wider and lighter. The Show popover
+and `view.layers` hide and show them by their layer (`SpawnPoints`,
+`Flags`, `NetgameItems`, `Volume(kind)`), and X-ray draws them through
+walls. `view.snapshot` draws what the window draws. The map-free form
+sheet (`markers.render`) still draws `marker_view::overlays` as layer
+overlays.
 
 A flag of an unread type keeps its glyph. An item spawner draws its model
 over its pad and facing reticle when the model loads. Otherwise it uses the
