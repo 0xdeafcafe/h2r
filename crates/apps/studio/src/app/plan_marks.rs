@@ -155,15 +155,16 @@ fn checked(section: Section, points: &[[f64; 2]]) -> Result<Vec<[f64; 2]>, Strin
         return Err("points are finite, in world units".to_owned());
     }
     let out: Vec<[f64; 2]> = points.iter().copied().map(snap2).collect();
-    for (i, p) in out.iter().enumerate() {
-        if out[..i].contains(p) {
-            return Err(format!("{p:?} is there twice"));
-        }
-    }
+    // A flat rectangle repeats its corners: say it has no area, the cause.
     if section == Section::Regions {
         let area: f64 = out.iter().zip(out.iter().cycle().skip(1)).map(|(a, b)| a[0] * b[1] - a[1] * b[0]).sum();
         if area.abs() < 1e-6 {
             return Err("the region has no area".to_owned());
+        }
+    }
+    for (i, p) in out.iter().enumerate() {
+        if out[..i].contains(p) {
+            return Err(format!("{p:?} is there twice"));
         }
     }
     Ok(out)
