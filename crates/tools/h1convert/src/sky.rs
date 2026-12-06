@@ -3,10 +3,12 @@
 //! Each sky the Halo 1 scenario names (`scnr` skies) is converted with its
 //! model, lights and fog by [`h1_assets::sky::convert::sky_from_map`] and added as a
 //! new tag. The base scenario's skies block (`scnr +0x08`, count; `+0x0c`,
-//! pointer; 8-byte tag references) keeps its length: element `k` names
-//! Halo 1's sky `k`, or Halo 1's last when the base has more, so no element
-//! still names a base sky. Converted clusters all draw sky 0
-//! ([`crate::structure`]).
+//! pointer; 8-byte tag references) then names Halo 1's skies, element `k`
+//! Halo 1's sky `k`, and its count is Halo 1's ([`install_scenario`]):
+//! written in place when the base's block holds that many, in a new array
+//! appended to the pinned metadata when it holds fewer (up to
+//! [`MAX_SKIES`]). Each converted cluster keeps Halo 1's sky index
+//! ([`crate::clusters`]).
 //!
 //! Every authored sky material requires a rebuilt shader before installation.
 
@@ -314,6 +316,77 @@ impl Skies {
     }
 }
 
+/// The most skies a scenario can name: a cluster names its sky as a
+/// signed byte (`+0x6e`, E `0x0014b38d` `movsx`), -1 for none, so index
+/// 127 is the last. The engine checks the index against the block's count
+/// and reads the reference (`0x0014b3b7`..`0x0014b3c4`); no array of its
+/// own is sized by it.
+pub const MAX_SKIES: usize = 128;
+
+/// Names Halo 1's skies `ids` in the set's pinned scenario. When they fit
+/// the base's skies block they are written in place ([`patch_scenario`]);
+/// when there are more (Gephyrophobia's two) the block
+/// gets a new array appended to the pinned metadata, recorded as grown
+/// ([`map::build::GrownTag`]) with the base's array as replaced, as the
+/// globals' damage table grows (`h1objects::player_damage`). Returns the
+/// elements written.
+pub fn install_scenario(set: &mut TagSet, ids: &[TagId]) -> Result<usize> {
+    if ids.len() > MAX_SKIES {
+        return Err(Error::Sky(format!(
+            "{} skies; a cluster names at most {MAX_SKIES}",
+            ids.len()
+        )));
+    }
+    let scenario = set.scenario;
+    let tag = set.tag_mut(scenario).ok_or(Error::Invalid("no scenario"))?;
+    let TagPayload::Pinned { address, bytes } = &mut tag.payload else {
+        return Err(Error::Invalid("the base scenario should be pinned"));
+    };
+    let word = |b: &[u8], at: usize| -> Result<u32> {
+        b.get(at..at + 4)
+            .map(|b| u32::from_le_bytes(b.try_into().expect("4")))
+            .ok_or(Error::Invalid("scenario skies outside the tag"))
+    };
+    let count = word(bytes, SKIES)?;
+    if ids.len() <= count as usize {
+        return patch_scenario(bytes, *address, ids);
+    }
+    let old = word(bytes, SKIES + 4)?;
+    let pinned = set
+        .pinned
+        .as_ref()
+        .ok_or(Error::Invalid("no pinned metadata for the grown skies"))?;
+    let offset = pinned
+        .metadata_size
+        .checked_next_multiple_of(16)
+        .ok_or(Error::Invalid("metadata size overflow"))?;
+    let region = pinned
+        .metadata_base
+        .checked_add(offset)
+        .ok_or(Error::Invalid("metadata address overflow"))?;
+    let mut array = vec![0; ids.len() * SKY];
+    for (k, id) in ids.iter().enumerate() {
+        array[k * SKY..k * SKY + 4].copy_from_slice(&FourCC(*b"sky ").as_u32().to_le_bytes());
+        array[k * SKY + 4..k * SKY + 8].copy_from_slice(&id.0.to_le_bytes());
+    }
+    let len = array.len() as u32;
+    let Some(TagPayload::Pinned { bytes, .. }) = set.tag_mut(scenario).map(|t| &mut t.payload)
+    else {
+        unreachable!("read above");
+    };
+    bytes[SKIES..SKIES + 4].copy_from_slice(&(ids.len() as u32).to_le_bytes());
+    bytes[SKIES + 4..SKIES + 8].copy_from_slice(&region.to_le_bytes());
+    let pinned = set.pinned.as_mut().expect("read above");
+    pinned.metadata_size = offset + len;
+    pinned.unowned.push((region, array));
+    pinned.grown.push(map::build::GrownTag {
+        tag: scenario,
+        region,
+        replaced: if count > 0 { vec![(old, count * SKY as u32)] } else { Vec::new() },
+    });
+    Ok(ids.len())
+}
+
 /// Points every element of the skies block of a scenario payload (loaded
 /// at `address`) at `ids` (module docs). Returns the elements rewritten.
 pub fn patch_scenario(scnr: &mut [u8], address: u32, ids: &[TagId]) -> Result<usize> {
@@ -366,6 +439,77 @@ mod tests {
         assert_eq!(b[0x20..0x24], FourCC(*b"sky ").as_u32().to_le_bytes());
         assert_eq!(patch_scenario(&mut b, address, &[]).unwrap(), 0);
         assert_eq!(&b[SKIES..SKIES + 4], &0u32.to_le_bytes());
+    }
+
+    /// A pinned set whose scenario's skies block holds `count` elements at
+    /// `+0x20`.
+    fn pinned_set(count: u32) -> (TagSet, u32) {
+        const BASE: u32 = 0x8030_0000;
+        let mut set = TagSet::new(map::CacheType::Multiplayer, "map", "scenario");
+        set.pinned = Some(map::build::PinnedImage {
+            header: Vec::new(),
+            file: Vec::new(),
+            file_in_source: 0,
+            tables: [(0, 0); 5],
+            index: Vec::new(),
+            index_entries_end: 0,
+            index_size: 0,
+            bsp_size: 0,
+            metadata_base: BASE,
+            metadata_size: 0x41,
+            unowned: Vec::new(),
+            grown: Vec::new(),
+        });
+        let mut bytes = vec![0u8; 0x40];
+        bytes[SKIES..SKIES + 4].copy_from_slice(&count.to_le_bytes());
+        bytes[SKIES + 4..SKIES + 8].copy_from_slice(&(BASE + 0x20).to_le_bytes());
+        set.scenario = set
+            .add_tag(FourCC(*b"scnr"), "scenario", TagPayload::Pinned { address: BASE, bytes })
+            .unwrap();
+        (set, BASE)
+    }
+
+    fn skies_field(set: &TagSet) -> [u32; 2] {
+        let Some(TagPayload::Pinned { bytes, .. }) = set.tag(set.scenario).map(|t| &t.payload)
+        else {
+            panic!("pinned scenario");
+        };
+        [SKIES, SKIES + 4].map(|at| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()))
+    }
+
+    /// Gephyrophobia names two skies and the base scenario holds one: the
+    /// block grows into a new array after the pinned metadata, recorded as
+    /// grown with the base's array replaced, rather than being refused.
+    #[test]
+    fn more_halo1_skies_than_the_base_holds_grow_the_block() {
+        let (mut set, base) = pinned_set(1);
+        let ids = [TagId(0xe1000010), TagId(0xe1010011)];
+        assert_eq!(install_scenario(&mut set, &ids).unwrap(), 2);
+        let region = base + 0x50;
+        assert_eq!(skies_field(&set), [2, region]);
+        let p = set.pinned.as_ref().unwrap();
+        assert_eq!(p.metadata_size, 0x50 + 0x10);
+        let (at, array) = p.unowned.last().unwrap();
+        assert_eq!(*at, region);
+        let sky = FourCC(*b"sky ").as_u32().to_le_bytes();
+        for (k, id) in ids.iter().enumerate() {
+            assert_eq!(array[k * SKY..k * SKY + 4], sky);
+            assert_eq!(array[k * SKY + 4..k * SKY + 8], id.0.to_le_bytes());
+        }
+        assert_eq!(p.grown.len(), 1);
+        assert_eq!(p.grown[0].tag, set.scenario);
+        assert_eq!(p.grown[0].region, region);
+        assert_eq!(p.grown[0].replaced, [(base + 0x20, SKY as u32)]);
+
+        // As many as the base holds: in place, nothing grown.
+        let (mut set, base) = pinned_set(2);
+        assert_eq!(install_scenario(&mut set, &ids).unwrap(), 2);
+        assert_eq!(skies_field(&set), [2, base + 0x20]);
+        assert!(set.pinned.as_ref().unwrap().grown.is_empty());
+
+        // Past what a cluster's signed byte can index: refused.
+        let many = vec![ids[0]; MAX_SKIES + 1];
+        assert!(install_scenario(&mut pinned_set(1).0, &many).is_err());
     }
 
     /// A converted model's materials, as `h1_assets::models::mode` lays them out:
