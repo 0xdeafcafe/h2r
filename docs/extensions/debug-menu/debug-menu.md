@@ -20,13 +20,13 @@ It is on in `h2 play` and `h2 run` windows unless `H2_DEBUG_MENU=0`.
 | | DualSense / DualShock 4 | Any pad | Keyboard |
 |---|---|---|---|
 | Open | touchpad click (or touchpad click + Options) | hold Back (View) + D-pad down for 0.5 s | `` ` `` (backquote) |
-| Close | two-finger tap at the top, or touchpad click + Options | Circle / B at the top | `` ` ``, Escape at the top |
-| Move the selection | swipe up / down on the touchpad | D-pad up / down (hold repeats), wraps at the ends | arrows up / down, wraps |
-| Change a value | swipe left / right | D-pad left / right (hold repeats) | arrows left / right |
+| Close | two-finger tap at the top, or touchpad click + Options | B or Back at the top, or Start (Menu) | `` ` ``, Escape at the top |
+| Move the selection | swipe up / down on the touchpad | D-pad or left stick up / down (hold repeats), wraps at the ends | arrows up / down, wraps |
+| Change a value | swipe left / right | D-pad or left stick left / right (hold repeats) | arrows left / right |
 | Page up / down | | LB / RB | PageUp / PageDown |
 | First / last row | | | Home / End |
 | Select or enter | touchpad click | Cross / A | Enter, Space |
-| Back | two-finger tap | Circle / B | Escape, Backspace |
+| Back | two-finger tap | Circle / B, or Back (View) | Escape, Backspace |
 | Star or unstar the row | | Triangle / Y | F |
 | Search every section | | | type, or `/` first |
 
@@ -48,7 +48,22 @@ that was part of the chord does not move the cursor.
   works on every pad.
 - **Hold-repeat.** A held D-pad direction moves once at the press, then
   repeats every 80 ms after 350 ms (`REPEAT_DELAY`, `REPEAT_EVERY` in
-  `gate.rs`). The keyboard repeats at the OS's key-repeat rate.
+  `gate.rs`). The left stick pushed past half way (`STICK_PUSH`) along its
+  longer axis is the same direction and repeats the same way. The
+  keyboard repeats at the OS's key-repeat rate.
+- **Back and Start.** Back (View; the Xbox 360's back arrow) goes back a
+  level as B does, and closes the menu at the top. Start closes it on a
+  pad without a touchpad; on a DualSense or DualShock 4 Options is half of
+  the closing chord, so alone it does nothing while the menu is open.
+  Either stays hidden from the game until let go: no pause, no
+  scoreboard.
+- **Player one's pad.** With the keyboard on, player one is the first pad
+  merged with the keyboard through the guest's pad, whose face buttons
+  and bumpers are pressures. `HostPadState::from_gamepad` carries them as
+  bits too (from a pressure of 30/255, `input::host::ANALOG_PRESSED`), so
+  A, B, Y and the bumpers reach the gate from an Xbox or generic pad as
+  they do from a DualSense (test
+  `a_and_b_on_player_ones_xbox_pad_drive_it_through_the_input_manager`).
 - **Wrap and paging.** Up from the top goes to the last row, down from the
   bottom to the first. A page is 14 rows (`debug_menu::model::PAGE`) and
   stops at the ends.
@@ -188,18 +203,20 @@ its own words.
 
 | Section | Calls | Rows |
 |---|---|---|
-| Player | `cheat.list`, `cheat.set`, `sim.session`, `session.status`, `player.mark`, `player.recall` | God mode, Infinite ammo, Bottomless clip, Fly, Noclip, Give weapon >, Teleport >, Mark position, Recall position, Hide HUD. At the main menu every cheat says no game is running instead of looking accepted, and there is no player to mark or put back. |
+| Player | `cheat.list`, `cheat.set`, `sim.session`, `session.status`, `player.mark`, `player.recall` | God mode, Infinite ammo, Bottomless clip, Fly, Noclip, Give weapon >, Teleport >, Mark position, Recall position, Hide HUD, then any cheat no page lists. At the main menu every cheat says no game is running instead of looking accepted, and there is no player to mark or put back. |
 | Player > Give weapon | `edit.tags {group: "weap"}`, `sim.view`, `sim.give` | the map's weapons by name; select one to put it in the local player's hands (it replaces what they hold). The result reads `gave <name>`. |
 | Player > Teleport | `sim.view`, `sim.state.set` | each other player by name; select one to move beside them, facing the way they do. Mark position and Recall position sit beside it on the Player page: Mark keeps the local player's position and facing in the default slot (`quick`), Recall teleports back to it: a host write, greyed with the session's reason in co-op; an empty slot is the call's error. |
-| World | `sim.session` | Spawn vehicle >, Spawn object > |
+| World | `sim.session`, `cheat.list`, `session.status` | Spawn vehicle >, Spawn object >, Switch BSP >, AI off, Hidden from AI |
+| World > Switch BSP | `sim.bsps`, `sim.bsp.switch`, `sim.session` | each structure BSP of the scenario, the loaded one marked `(loaded)`; select one to switch to it as HaloScript's `switch_bsp` does (a host write) |
 | World > Spawn vehicle, Spawn object > (Weapons, Equipment, Scenery, Crates, Machines, Creatures) | `edit.tags {group}`, `sim.view`, `sim.spawn` | the map's tags of that kind by name; select one to make it 5 world units (vehicles) or 3 (objects) in front of the local player, half a unit up, facing the way the player does. |
-| Game | `state.list`, `sim.session`, `session.status`, `state.save`, `state.load`, `map.reload`, `game.menu` | Quick save (`state.save {name: "quick", replace: true}`), Quick load (confirm; greyed until a `quick` snapshot exists), Snapshots >, Restart map (confirm), Load level >, Test maps >, Quit to main menu (confirm), Game code >. A save or load that finds the machine busy fails with the agent's BUSY message, which names what is live. |
+| Game | `state.list`, `sim.session`, `session.status`, `state.save`, `state.load`, `map.reload`, `cinematic.skip`, `game.menu` | Quick save, the checkpoint (`state.save {name: "quick", replace: true}`), Quick load, the revert (confirm; greyed until a `quick` snapshot exists), Snapshots >, Restart map (confirm), Skip cutscene (`cinematic.skip`, as A skips it), Load level >, Test maps >, Lightmaps >, Quit to main menu (confirm), Game code >. A save or load that finds the machine busy fails with the agent's BUSY message, which names what is live. |
 | Game > Snapshots | `state.list`, `state.load` | each snapshot of this build, with its map, tick and size; select one twice to load it |
-| Game > Load level | `game.levels`, `game.load`, `sim.session` | the disc's campaign missions and multiplayer maps by name, under Campaign and Multiplayer headings; select one twice to load it (a mission on Normal, a map as a local Slayer game (`game.load {scenario}`)). A co-op or networked session greys every row with its reason, as `game.load` refuses it. Works from the main menu too. |
+| Game > Load level | `game.levels`, `game.load`, `sim.session` | the disc's campaign missions and multiplayer maps by name, under Campaign and Multiplayer headings; select one twice to load it (a mission on Normal, a map as a local Slayer game (`game.load {scenario}`)). Campaign on Easy >, on Heroic > and on Legendary > list the missions again on that difficulty (`game.load {scenario, difficulty}`). A co-op or networked session greys every row with its reason, as `game.load` refuses it. Works from the main menu too. |
+| Game > Lightmaps | `lighting.state`, `lighting.rebake` | the loaded map, then each loaded BSP: `current` (the bundle of its state, with its tier), `stale` or `retail (no bundle)`, with why; Rebake stale BSPs and Rebake every loaded BSP (confirm): the game closes, `h2 play` runs `h2 lighting lightmaps` per BSP on its terminal and starts the game again on the map ([gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md#rebake-from-the-game)); greyed with why when no `h2 play` offered the loop (`h2 run`, the editor) or every BSP is current; By hand, the bake command. |
 | Game > Test maps | `maps.test.list`, `maps.test.load` | each test map; a ready one loads (confirm), one being built or that failed is greyed with why |
 | Game > Game code | `game.code`, `game.code.restart` | Running (full speed, or the slower start on the fast tier), Full-speed build (building with minutes in and about how many left, ready, failed or not needed), the build log's last step and path, the module and its stamp, and Restart at full speed (confirm), greyed with why until the full-speed build is ready |
 | Time | `cheat.list`, `cheat.set`, `host.pause`, `host.step` | Game speed, over the speeds the cheat lists; Pause, the window's own pause (Cmd+P's): `host.pause {}` reads it, `{"on"}` sets it; Step one tick (`host.step {ticks: 1}`), greyed until paused. A headless game has no window, so both carry the method's refusal. |
-| View | `debug.views`, `debug.view`, `render.flycam`, `host.screenshot` | the world debug views below, each with its own switch; Range (world units, steps of 8, default 48); Trace lifetime (ticks); Free camera (`render.flycam {on}`, read with `{}`: your own pad or keys fly the view and the unit stands still, see [`render.flycam`](../agent/agent-api-render-checks.md); greyed with the method's refusal, such as no loaded scenario); Take screenshot (`host.screenshot {}`: the window's newest frame as a PNG in the game's screenshots directory, the result names the file); Render passes >; Graphics settings > (the Video page of Settings) |
+| View | `debug.views`, `debug.view`, `render.flycam`, `render.toggle`, `render.mode`, `sim.view`, `sim.session`, `sim.state.set`, `host.screenshot` | Free camera (`render.flycam {on}`, read with `{}`: your own pad or keys fly the view and the unit stands still, see [Free camera](#free-camera); greyed with the method's refusal, such as no loaded scenario); Camera speed (0.25x to 16x, `render.flycam {speed}`); Teleport to camera (`sim.state.set` to the camera's eye, yaw and pitch: a host write, greyed until the camera is on); First-person weapon, Sky, Fog (the renderer's `pass.first_person`, `pass.sky`, `pass.fog` switches); Draw mode (`render.mode`: lit, wireframe, normals, depth, overdraw, the lightmap views; a mode the renderer refuses is left out); then under Debug views the world debug views below, each with its own switch, Range (world units, steps of 8, default 48) and Trace lifetime (ticks); Take screenshot (`host.screenshot {}`: the window's newest frame as a PNG in the game's screenshots directory, the result names the file); Render passes >; Graphics settings > (the Video page of Settings) |
 | View > Render passes | `render.toggle`, `render.param` | the renderer's switches and parameters (a parameter steps by a tenth of its default; the all-overrides switch is under Dev) |
 | Perf | `perf.overlay`, `profile.counters`, `profile.capture` | Overlay (F3), FPS, frame time p50 and p99 (ms), slowest frame, the five biggest phases by name (frame pacing left out), and Capture 10 s (`profile.capture {ms: 10000}`, which says how many frames it saw and the p99) |
 | Settings | `settings.list {}` | every setting, grouped by prefix into Video, Controls, Co-op, Skulls, Theater, Superbounce, Halo 1, Game modes and Other (a key no group owns), each a sub-page `settings/<group>` that keeps its own keys. A setting that applies after a restart is greyed with "takes effect on restart"; one locked for this run by a flag or env var says what locked it. |
@@ -211,6 +228,52 @@ its own words.
 
 The Player and Time pages are the cheats below; the same `cheat.list`
 answer also gives the cheat line in the watermark.
+
+### Free camera
+
+View > Free camera is `render.flycam`
+([agent-api-render-checks.md](../agent/agent-api-render-checks.md)). Close the
+menu and fly:
+
+| | Pad | Keyboard and mouse |
+|---|---|---|
+| Move | left stick | W A S D |
+| Look | right stick | mouse |
+| Up, down | right and left trigger, A and the left stick's click | Space, Ctrl |
+| Boost (4x) | either bumper | F or R |
+| Speed x2, x0.5 | D-pad up, down | arrow up, down |
+| Leave it | B | the key bound to B |
+
+The game sees neutral pads while it flies. Teleport to camera, from the
+menu, puts the player where the camera is; switch the camera off to play
+from there. The menu's open chord and backquote still work while flying:
+the menu's gate sees the pads first.
+
+### Classic Halo debug options
+
+Where each lives, and what it calls:
+
+| Option | Where | Call |
+|---|---|---|
+| God mode, infinite ammo, bottomless clip, fly, noclip | Player | `cheat.set` |
+| Toggle HUD | Player > Hide HUD | `cheat.set {name: "hide_hud"}` |
+| AI off, hidden from AI | World | `cheat.set {name: "ai_off" \| "hidden"}` |
+| Game speed, pause, one tick | Time | `cheat.set {name: "game_speed"}`, `host.pause`, `host.step` |
+| Checkpoint save and revert | Game > Quick save, Quick load | `state.save`, `state.load` |
+| Skip cutscene | Game | `cinematic.skip` |
+| Difficulty | Game > Load level > Campaign on ... | `game.load {difficulty}` |
+| BSP switch | World > Switch BSP | `sim.bsp.switch` |
+| Spawn weapon or vehicle | Player > Give weapon, World > Spawn | `sim.give`, `sim.spawn` |
+| Teleport to camera | View | `sim.state.set` |
+| First-person weapon, sky, fog | View | `render.toggle` |
+| Wireframe and other draw modes | View > Draw mode | `render.mode` |
+| Every render pass | View > Render passes | `render.toggle`, `render.param` |
+| Frame rate and stats | Perf | `perf.overlay`, `profile.counters` |
+| Rebake lightmaps | Game > Lightmaps | `lighting.rebake` |
+
+Not offered: `ai_erase` and kill all enemies (the only delete,
+`world.object.delete`, frees an object without telling the AI that owns
+it).
 
 ### Cheat line
 
@@ -473,4 +536,12 @@ controller three ways. Run it while the buttons are held:
   empty slot.
 - Take screenshot: the PNG lands in the screenshots directory and is the
   frame on screen.
+- On an Xbox pad: A selects, B and Back go back, Start closes, the left
+  stick moves; nothing reaches the game while the menu is open.
+- Free camera on a pad and on keys: D-pad speed steps, B leaves without a
+  melee; Teleport to camera lands the player there.
+- Rebake: the game closes, the bake prints on the terminal, the game
+  comes back on the map with the new bundle drawn.
+- Switch BSP, Skip cutscene, Draw mode and the pass switches in a
+  campaign level.
 - The cheat line at the bottom left, with the perf overlay off.

@@ -80,6 +80,7 @@ connection to hold `session.claim`.
 | `render.passes` | read | [Render pass tree](agent-api-render-passes.md) |
 | `render.pass.set`, `render.pass.reset`, `render.mode`, `render.sun` | act | [Render pass tree](agent-api-render-passes.md) |
 | `lighting.state` | read | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
+| `lighting.rebake` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
 | `edit.map`, `edit.tags`, `edit.get`, `edit.changes` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `edit.set`, `edit.batch`, `edit.revert` | act | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `edit.arena` | read | [Block moves](agent-api-edit.md#block-moves) |
@@ -128,6 +129,7 @@ connection to hold `session.claim`.
 | `profile.view` | act | [The player overhead, for profiling](agent-api-sim.md#profileview-the-player-overhead-for-profiling) |
 | `sim.ai.squads`, `sim.ai.place` | read, act | [AI squads](agent-api-sim.md#ai-squads-simaisquads-and-simaiplace) |
 | `sim.bsp.switch` | act | [`sim.bsp.switch`](agent-api-sim.md#the-games-own-functions-teleport-give-spawn) |
+| `sim.bsps` | read | the loaded BSP and the scenario's count ([agent-api-sim.md](agent-api-sim.md)) |
 | `sim.*` | read or act | [`sim`](agent-api-sim.md#sim-simulated-players-and-direct-state) |
 | `forge.status`, `forge.things`, `forge.doc`, `forge.log`, `forge.propose`, `forge.input`, `forge.look`, `forge.look.set`, `forge.status.monitors`, `forge.ground`, `forge.ground.build`, `forge.nav`, `forge.waves`, `forge.waves.test`, `forge.pieces` | read or act | [Local Forge session](agent-api-modes.md#local-forge-session) |
 | `forge.capacity`, `forge.probe` | read, act | [Forge probes](agent-api-modes.md#forge-probes) |
@@ -718,7 +720,8 @@ command that bakes it with the game closed.
            "tier": "final", "path": "…/lightmaps/ascension-bsp0/<hash>.h2lm", "bytes": 52428800,
            "recipe": {"density": 2, "sun_radius_deg": 0.27, "sky_gain": 1.0, "fill": 1.0,
                       "calibrate": "retail", "tier": "final"},
-           "bake_command": "h2 lighting lightmaps ascension --bsp 0"}]}
+           "bake_command": "h2 lighting lightmaps ascension --bsp 0"}],
+ "rebake": {"ok": true, "why": null}}
 ```
 
 | Field | Is |
@@ -727,6 +730,15 @@ command that bakes it with the game closed.
 | `hash`, `hash_error` | the BSP's state hash, or why it could not be taken (then a bundle draws as `stale`) |
 | `bundle_hash`, `tier`, `path`, `bytes` | the drawn bundle; null and 0 under `retail` |
 | `bake_command` | for `stale` and `retail`: the command that bakes the BSP with the game closed; null under `bundle` |
+| `rebake` | `ok` when `lighting.rebake` can close the game, bake and come back (an `h2 play` offered it), else `why` not |
+
+`lighting.rebake` (act, `{all?, bsp?, difficulty?}`) hands the bake of the
+stale and retail BSPs (`all`: every loaded one; `bsp`: that one) to the
+`h2 play` that started the game and closes the window; `h2 play` runs
+`h2 lighting lightmaps` per BSP on its terminal and starts the game again
+on the map ([gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md#rebake-from-the-game)).
+It answers `{closing, map, bsps, commands}`, and refuses with the commands
+to run by hand when no `h2 play` offered the loop.
 
 ## Rules and limits
 

@@ -160,6 +160,14 @@ h2 agent render.parity '{"arm": true}'
   | Look | right stick | mouse |
   | Up, down | right and left trigger, or A and the left stick's click | left mouse button and G (the triggers), Space and Ctrl |
   | Boost (4x) | either bumper | F or R (Shift when bound to Black or White in the bindings file) |
+  | Speed x2, x0.5 | D-pad up, down | arrow up, down |
+  | Leave the camera | B | the key bound to B |
+
+  A D-pad press steps the speed within 0.05 to 50, as `speed` does. The B
+  that ends the flight is kept from the game until it is let go, so the
+  unit doesn't melee. Player one's pad reaches the gate through the
+  keyboard merge, whose face buttons and bumpers are bits too
+  (`HostPadState::from_gamepad`), so A and the bumpers act on an Xbox pad.
 
   While it is on the game is handed neutral pads (`agent_flycam::gate`,
   added to the input manager after the debug menu's, so an open menu keeps
@@ -184,7 +192,8 @@ h2 agent render.parity '{"arm": true}'
   Types: `FlycamParams` and `FlycamReply` in `crates/extensions/agent-proto/src/render.rs`; the
   method in `crates/extensions/game-core/src/agent_spawn_view.rs`, the
   camera and its gate in `crates/extensions/game-core/src/agent_flycam.rs`.
-  The debug menu's View page has a **Free camera** row that calls it.
+  The debug menu's View page has **Free camera**, **Camera speed** and
+  **Teleport to camera** (`sim.state.set` to the camera's eye and facing).
 - **`render.head`.** Turns the drawn camera of local player `player`
   (0 to 3, default 0) by a view-only head-look offset: `yaw` and
   `pitch` in radians, in `render.view`'s conventions (yaw about +z from

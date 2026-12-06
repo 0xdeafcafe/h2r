@@ -56,6 +56,7 @@ pub mod probe;
 pub mod route;
 pub mod rules;
 pub mod raw;
+pub mod rebake;
 mod render;
 mod vr;
 mod vr_body;

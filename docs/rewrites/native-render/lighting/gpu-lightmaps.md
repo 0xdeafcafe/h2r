@@ -339,6 +339,42 @@ At BSP load the game takes the first that holds:
 A patch that moves the sun changes the hash, so a package from Live makes
 its maps stale on every machine and each re-bakes on its own GPU.
 
+## Rebake from the game
+
+The game never bakes, but the debug menu's Game > Lightmaps page and
+`lighting.rebake` ask for a bake without leaving the game by hand. The
+game hands the bake to the `h2 play` that started it and closes; `h2
+play` bakes with the game gone and starts it again on the same map.
+
+```text
+ Game > Lightmaps > Rebake        game: lighting.rebake           h2 play
+ -------------------------        ---------------------           -------
+ confirm (press twice)  ------->  plan: map + BSPs to bake
+                                  agent_proto::rebake::request
+                                  host.quit: the window closes -> the run returns
+                                                                   rebake::take()
+                                                                   h2 lighting lightmaps <map> --bsp N
+                                                                     --disc --data --out (each BSP,
+                                                                     output on this terminal)
+                                                                   exec h2 play ... --level <map>
+```
+
+- **The handoff** is a process-wide slot in `agent_proto::rebake`, not a
+  file: the window and the run end in the same process, and the bake runs
+  as a child process (`crates/apps/cli/src/play_rebake.rs`). `h2 play`
+  offers the loop at start (`rebake::offer`); `lighting.state`'s `rebake`
+  says whether it did. Under `h2 run`, the editor or a lab job nothing
+  offers it, and the method refuses with the commands.
+- **What bakes**: by default the loaded BSPs that draw a stale bundle or
+  retail lightmaps; `all: true` every loaded BSP; `bsp` one
+  (`lightmap_state::Ledger::plan`).
+- **Coming back**: `h2 play` starts itself again with its own arguments,
+  `--level` set to the baked map (`play_rebake::relaunch_args`), and
+  `--difficulty` to the request's when it names one; otherwise the
+  difficulty it was started with. Under `h2 follow` it exits for the
+  follower to start it. A failed bake is printed and the game still comes
+  back, drawing what it had.
+
 ## Where the sun is
 
 | Datum | Where |
@@ -466,7 +502,8 @@ The game ([agent-api.md](../../../extensions/agent/agent-api.md)):
 
 | Method | Access | Params | Result |
 |---|---|---|---|
-| `lighting.state` | read | none | per loaded BSP: `source` (`bundle`, `stale`, `retail`) with `why`, `hash` (or `hash_error`), the drawn bundle's `bundle_hash`, `tier`, `path` and `bytes`, the `recipe`, and `bake_command` for a BSP that is not `bundle`. The game has no `lighting.bake`: it never bakes |
+| `lighting.state` | read | none | per loaded BSP: `source` (`bundle`, `stale`, `retail`) with `why`, `hash` (or `hash_error`), the drawn bundle's `bundle_hash`, `tier`, `path` and `bytes`, the `recipe`, and `bake_command` for a BSP that is not `bundle`; `rebake: {ok, why}`, whether `lighting.rebake` can come back here. The game has no `lighting.bake`: it never bakes |
+| `lighting.rebake` | act | `{all?, bsp?, difficulty?}` | hands the bake to `h2 play` and closes the window ([Rebake from the game](#rebake-from-the-game)); answers `{closing, map, bsps, commands}`. Refused with the commands to run by hand when no `h2 play` offered the loop, and when no BSP needs a bake (`all: true` bakes current ones too) |
 | `render.capture`, `render.compare` | read | `options: {lighting, lightmaps}` | one sealed scene under each arm |
 
 - **The row.** Lightmaps: Retail, Rebaked (the player setting starts
