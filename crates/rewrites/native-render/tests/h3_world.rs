@@ -335,7 +335,11 @@ fn h3_world_a_terrain_mixes_its_layers_by_the_blend_map() {
     // four (`dp4` with 1; riverworld_ground's albedo).
     let four = [true; 4].map(|drawn| PixelLayer { base: [0.0; 3], detail: [0.0; 3], curves: [Curve::Linear; 2], bump: None, diffuse_coefficient: 1.0, drawn });
     assert_eq!(reference::weights(&four, Some([0.25, 0.25, 0.25, 0.25])), [0.25; 4]);
-    assert_eq!(reference::weights(&four[1..], Some([0.5, 0.25, 0.125, 0.125])), [0.5, 0.25, 0.125, 0.0]);
+    // Three layers: alpha weighs nothing, and the three share the whole.
+    let w = reference::weights(&four[1..], Some([0.5, 0.25, 0.125, 0.125]));
+    for (got, want) in w.iter().zip([4.0 / 7.0, 2.0 / 7.0, 1.0 / 7.0, 0.0]) {
+        assert!((got - want).abs() < 1e-6, "{w:?}");
+    }
     let mut black = terrain.clone();
     black.blend = Some(60);
     let mut m0 = m.clone();
