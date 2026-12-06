@@ -18,10 +18,11 @@
 //! | [`impulse`] | the impulse a hit gives: the gates, the scale, the vector and flags the physics queue takes |
 //! | [`dash`] | the melee dash's start, speed, tick budget, end test and end limit (the tracker and steering are a named gap) |
 //! | [`grenade`] | the four grenade slots (docs/games/h3/weapon-sim.md, slice 6): the cycle, pickup, throw, release, drop and loadout, and the grenade step registered |
+//! | [`machine`] | Halo 3's machine rules (docs/engine/sim-objects/devices.md, slice 6): the door obstacle test, its crossing question and the pathfinding-mobile class, registered as the machine rules |
 //! | [`weapon`] | the weapon system (docs/games/h3/weapon-sim.md): the trigger loop, the charge, the type-7 heat latch, and the weapon step registered |
 //!
 //! Float rules are `sim-core`'s: `clippy.toml` bans `mul_add`, except in
-//! [`ground`], [`air`], [`damage`], [`stun`] and [`dash`], which fuse where Halo 3's code does (decision 4a).
+//! [`ground`], [`air`], [`damage`], [`stun`], [`dash`] and [`machine`], which fuse where Halo 3's code does (decision 4a).
 #![deny(clippy::disallowed_methods)]
 
 pub mod air;
@@ -33,6 +34,7 @@ pub mod impulse;
 pub mod damage;
 pub mod grenade;
 pub mod lookup;
+pub mod machine;
 pub mod report;
 pub mod report_weapon;
 pub mod seam;
@@ -51,6 +53,8 @@ mod dash_tests;
 mod ground_tests;
 #[cfg(test)]
 mod impulse_tests;
+#[cfg(test)]
+mod machine_tests;
 #[cfg(test)]
 mod stun_tests;
 #[cfg(test)]

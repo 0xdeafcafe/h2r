@@ -61,11 +61,11 @@ device flags to the extension.
 
 | Machine flag bit | Meaning | Format | Read |
 |---|---|---|---|
-| 0 pathfinding obstacle | the pathfinding build, and Halo 3's AI obstacle pass (`0x82197140`) | both | Halo 2 at the build only; the Halo 3 test in slice 6 |
+| 0 pathfinding obstacle | the pathfinding build, and Halo 3's AI obstacle pass (`0x82197140`) | both | Halo 2 at the build only; the Halo 3 test `h3_sim::machine::door_obstacle` (slice 6) |
 | 1 but not when open | with bit 0 | both | as bit 0 |
 | 2 elevator | object flags `0x1000`, `0x2000` (`0x00115190`, `0x82348abc`) | both | at creation |
 | 3 `h3_portal_blocker` | consumed with the structure's portals at build or load (**S**) | `·h3` | not by the device system; carried |
-| 4 `h3_not_pathfinding_mobile` | an object is pathfinding-mobile when a crate or giant, or a machine that is not a door and lacks this bit (`0x8250c9fc`) | `·h3` | slice 6 |
+| 4 `h3_not_pathfinding_mobile` | an object is pathfinding-mobile when a crate or giant, or a machine that is not a door and lacks this bit (`0x8250c9fc`) | `·h3` | `h3_sim::machine::pathfinding_mobile` (slice 6) |
 | 5 `h3_default_occlusion_bounds` | no direct read found (**S**) | `·h3` | carried |
 
 `sim_tags::device::Machine::h3_flags` returns bits 3 to 5 only for a tag in
@@ -150,7 +150,7 @@ two controls) and Zanzibar (three machines, one control).
 |---|---|
 | A converted door now has its real type; Halo 2's machine update runs the door timer for it (it was a platform) | its placement has no power group, so it stays shut; play-check Isolation's `flood_door`, Deadlock's gate, Zanzibar's barricade and gate |
 | `mach` and `ctrl` have no `h1=` area yet | slice 8 adds one (the scheme is per-format, as `jpt!`'s) before `·h1` devices carry an extension |
-| Halo 3's obstacle test is traced to `0x82197140` but its caller, the AI's pass, is only partly read | slice 6 starts with the trace; its accept is a formula test per branch |
+| Halo 3's obstacle test is traced to `0x82197140` but its caller, the AI's pass, is only partly read | slice 6 traced the door part (below); the rest of the pass is the AI's and stays named gaps |
 | Bit 2 of Halo 3's device flags and bits 3 and 5 of the machine flags have no traced reader | carried, not acted on, until a reader is found (**S**: a data breakpoint on a running Halo 3 door) |
 | Halo 2's flag bits 0 and 1 and the collision response have no runtime read found | the shared path ignores them, as Halo 2's update does |
 | String IDs of a control's action are re-mapped by name | the Halo 2 table interns them; a missing string shows as an empty prompt |
@@ -169,7 +169,7 @@ tests.
 | 3 | Type slots (**written**, untested: no compile, no disc run yet) | device new, delete, placement (`0x106510`, `0x106680`, `0x1076e0`, `0x1070d0`), machine placement, new and delete (`0x115020`, `0x115190`, `0x115220`), wake and sleep (`0x115b10`, `0x115c70`); the marker read at creation | 1 | ~600 |
 | 4 | Use (**written**, untested: no compile, no disc run yet) | round reset (`0x1073c0`), control press and use (`0x107840`, `0x11b9d0`, `0x11ba50`), the interaction test (`0x1516c0`, `0x107870`, `0x1078f0`), notify (`0x107520`); formula tests per routine | 3 | ~450 |
 | 5 | Placements and sounds | the Halo 3 scenario's device groups and control placements converted, `ctrl` placed, open to repowered and control sounds converted; Halo 2's control block layout checked | 1, 3 | ~600 |
-| 6 | `·h3` rules | the door obstacle test, the pathfinding-mobile class (bit 4), formula tests per branch | 3 | ~350 |
+| 6 | `·h3` rules (**written**, untested: no compile, no disc run yet) | the door obstacle test, the pathfinding-mobile class (bit 4), formula tests per branch; the seam `sim_objects::machine_rules`, Halo 3's side `h3_sim::machine` | 3 | ~350 |
 | 7 | Network and damage | network apply (`0xa3fd0`, `0xa3eb0`, `0xa3f70`, `0xa4540`), the damage reset from a machine (`0xcfc90`); HUD prompt read (`0x11ba10`) | 4 | ~350 |
 | 8 | `·h1` values | the extension generalised per group and format; Halo 1's per-tick inverses, delay and door ticks (`+0x274..+0x28c`, `+0x320`) written by `h1_objects::rebuild::device` and read by the shared update where Halo 1 rounds differently; a run against a Halo 1 door | 1, 3 | ~500 |
 | 9 | Terminals | object type 13, the `term` group and definition, the screen, the converter's layout; neutral placeholder text | 3, 5 | ~900 |
@@ -306,6 +306,43 @@ The two group sets in one place for both callers is a follow-up.
 to `guest-layout`'s live-in table; regenerate it
 (`H2_UPDATE_LIVE_IN=1 cargo xtask test -p boot --disc -E 'binary(guest_call_live_in)'`).
 No script native changes.
+
+## Slice 6: the `·h3` rules
+
+Owner pick 3a: the two Halo 3 rules apply to a machine whose definition is
+in Halo 3's format, and to no other. The seam is
+`sim_objects::machine_rules`: a `MachineRules` a game registers, found from
+the machine word's format code (`machine_slots::format_code`, written at
+machine new, slice 3) by `MachineRulesSet::for_word`. Code 0, Halo 2's, has
+no rules, so a Halo 2 machine keeps Halo 2's behaviour; the engine names no
+game. Halo 3's side is `h3_sim::machine`, registered with the other seams
+(`h3_sim::register`). Nothing in the engine calls the questions yet: the AI
+pass that asks them is not a Rust system, so the first caller is its port.
+Every address is the Halo 3 XEX.
+
+| Rule | Address | Port | Branches (each a formula test) |
+|---|---|---|---|
+| door test | `0x82197140..0x82197208` | `door_obstacle` | bit 0 clear: skip the machine; bit 1 clear or not a door: leave the flag; position exactly 0.0: blocks; else, with placement bit 0 clear, power above 0.0 and a mover near: the crossing answer; else leave the flag |
+| sphere gate | `0x82197208..0x82197260` | `in_reach` | squared distance (the x and y terms fused onto the z product) at most the squared sum of the radii |
+| surface filter | `0x821979d4..0x82197a14` | `surface_considered` | blocking: only surfaces whose flag bit 0 is set |
+| crossing question | `0x82348ca0` | `crossing` | types 0, 1, 12 only; a vehicle needs its definition bit; body bit 2 or definition bit 14 refuses; a closed door that blocks drops a crosser in front of the plane; bit 7 drops a holder; any left is true |
+| pathfinding-mobile | `0x8250c9fc..0x8250ca5c` | `pathfinding_mobile` | crate: mobile; machine with bit 4 clear: mobile unless a door; bit 4 set and every other type: no answer |
+
+The marker check is the one slice 3 wrote: the format code in the machine
+word, from `sim_tags::formats::of` at machine new. Bits 3 to 5 of the flag
+word ride in `mach +0x11e` (pick 2b) and are read only for a `·h3` tag
+(`Machine::h3_flags`).
+
+**Named gaps** (constants in `h3_sim::machine`, never guessed):
+
+| Gap | Why |
+|---|---|
+| the blocking flag's value when the door test leaves it | `r17` is the caller's; its initialisation is in a part of `0x82196b98` the bytes traced do not show |
+| the mobility answer for bit 4 and other types | the routine is a fragment: it returns the caller's `r3`, and its caller is untraced |
+| the door's plane | the marker (string id `0x2a2`) or the door's basis (`0x820a1b48`) is the host's |
+| the placement bits (`+0x228`, bits 0, 2, 3, 7) | no traced mapping from Halo 2's machine word; slice 5 decides it |
+| giants | no Halo 2 object type; conversion drops them |
+| the fusing of the plane dot | not traced; one ulp at the sign boundary |
 
 ## Related
 

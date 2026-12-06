@@ -65,7 +65,8 @@ impl MovementStep for Halo3Movement {
 /// registries ([`sim_objects::steps::register`],
 /// [`sim_objects::damage_steps::register`],
 /// [`sim_objects::weapon_steps::register`],
-/// [`sim_objects::grenade_steps::register`]).
+/// [`sim_objects::grenade_steps::register`],
+/// [`sim_objects::machine_rules::register`]).
 pub fn register() {
     // The store the step holds in the world (`sim_objects::steps`: the
     // process holds it, the world saves and hashes it through a proxy).
@@ -77,6 +78,7 @@ pub fn register() {
     damage_steps::register(Arc::new(Halo3Damage));
     weapon_steps::register(Arc::new(crate::weapon::Halo3Weapon));
     grenade_steps::register(Arc::new(crate::grenade::Halo3Grenade));
+    sim_objects::machine_rules::register(crate::machine::rules());
 }
 
 /// Registers Halo 3's movement in a registry the host holds.
@@ -97,4 +99,9 @@ pub fn register_weapons_in(steps: &mut WeaponSteps) {
 /// Registers Halo 3's grenades in a registry the host holds.
 pub fn register_grenades_in(steps: &mut GrenadeSteps) {
     steps.register(Arc::new(crate::grenade::Halo3Grenade));
+}
+
+/// Registers Halo 3's machine rules in a registry the host holds.
+pub fn register_machines_in(rules: &mut sim_objects::machine_rules::MachineRulesSet) {
+    rules.register(crate::machine::rules());
 }
