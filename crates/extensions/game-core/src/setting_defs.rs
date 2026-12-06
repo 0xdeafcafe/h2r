@@ -1182,6 +1182,15 @@ pub static ALL: &[&Def] = &[
     // docs/extensions/forge/forge-blockout.md).
     &forge::piece::GRID,
     &forge::piece::DEV_VIEW,
+    // The local player's appearance (crate::appearance,
+    // docs/extensions/game/player-appearance.md).
+    &crate::appearance::DEFS[0],
+    &crate::appearance::DEFS[1],
+    &crate::appearance::DEFS[2],
+    &crate::appearance::DEFS[3],
+    &crate::appearance::DEFS[4],
+    &crate::appearance::DEFS[5],
+    &crate::appearance::DEFS[6],
     // Skulls in multiplayer games (crate::skulls_mp, docs/extensions/game/skulls.md).
     &crate::skulls_mp::MP_FAMINE,
     &crate::skulls_mp::MP_BLIND,
