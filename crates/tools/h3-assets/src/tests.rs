@@ -4,7 +4,7 @@
 use h3map::bitmap::{Bitmap, Format, Image, Kind, Level};
 use map::FourCC;
 
-use crate::bitmaps::{Conversion, convert_image, convert_with, normal_texel, target};
+use crate::bitmaps::{Conversion, convert_image, convert_with, normal_texel, signed_normal_texel, target};
 use crate::store::{MemorySink, Sink, key, put_converted};
 use crate::Error;
 
@@ -74,13 +74,14 @@ fn every_format_has_a_target_or_a_name() {
         (Format::Dxt5AAlpha, 0),
         (Format::Dxt5A, 0),
         (Format::Dxt3AAlpha, 0),
+        (Format::V8U8, 11),
     ] {
         let t = target(f).unwrap();
         assert_eq!(t.h2, h2, "{}", f.name());
         assert!(matches!(t.how, Conversion::Decoded(w) if !w.is_empty()), "{} names its loss", f.name());
     }
     // No Halo 2 format and no conversion: refused by name.
-    for f in [Format::V8U8, Format::G8B8, Format::Q8W8V8U8, Format::A2R10G10B10, Format::A16B16G16R16, Format::V16U16, Format::Dxt3A1111] {
+    for f in [Format::G8B8, Format::Q8W8V8U8, Format::A2R10G10B10, Format::A16B16G16R16, Format::V16U16, Format::Dxt3A1111] {
         assert!(matches!(target(f), Err(Error::Unsupported(w)) if w.contains(f.name())), "{}", f.name());
     }
 }
@@ -147,7 +148,8 @@ fn a_cube_is_six_base_faces_on_the_face_stride() {
 fn arrays_and_volumes_are_refused_by_name() {
     let one = [level(Format::Dxt5, 0, 0, 8, 8, 0)];
     let e = convert_image(&image(Kind::Array, Format::Dxt5, 8, 8, 0), &one).unwrap_err();
-    assert!(matches!(&e, Error::Unsupported(w) if w.contains("array bitmap")), "{e}");
+    assert!(matches!(&e, Error::Array(_)), "{e}");
+    assert!(e.to_string().contains("array bitmap"), "{e}");
     let e = convert_image(&image(Kind::D3, Format::Dxt5, 8, 8, 0), &one).unwrap_err();
     assert!(matches!(&e, Error::Unsupported(w) if w.contains("volume bitmap")), "{e}");
 }
@@ -181,6 +183,30 @@ fn a_normal_gets_its_z_rebuilt() {
     assert_eq!(r.h2, 11);
     let px = gfx::swizzle::unswizzle(&bytes[..64], 4, 4, 1, 4).unwrap();
     assert!(px.chunks_exact(4).all(|p| p == [255, 128, 128, 255]));
+}
+
+#[test]
+fn a_signed_v8u8_bump_becomes_a_halo_2_normal() {
+    // u = v = 0 is straight up: x and y at the middle, z 1.
+    assert_eq!(signed_normal_texel(0, 0), [255, 128, 128, 255]);
+    // u = 127 is a unit vector along x; -128 reads as -1, as -127 does.
+    assert_eq!(signed_normal_texel(127, 0), [128, 128, 255, 255]);
+    assert_eq!(signed_normal_texel(-128, 0), signed_normal_texel(-127, 0));
+    assert_eq!(signed_normal_texel(-127, 0)[2], 0);
+    // Outside the unit disc: z clamps to 0.
+    assert_eq!(signed_normal_texel(127, 127)[0], 128);
+    // A 4x4 v8u8 level of (u, v) = (0, 0) stored as swizzled A8R8G8B8 (Sandtrap's
+    // hev bump maps: 1024 and 512 square, every level).
+    let lv = Level { level: 0, face: 0, width: 4, height: 4, format: Format::V8U8, data: vec![0; 32] };
+    let (bytes, r) = convert_image(&image(Kind::D2, Format::V8U8, 4, 4, 0), &[lv]).unwrap();
+    assert_eq!(r.h2, 11);
+    assert!(matches!(r.how, Conversion::Decoded(_)));
+    let px = gfx::swizzle::unswizzle(&bytes[..64], 4, 4, 1, 4).unwrap();
+    assert!(px.chunks_exact(4).all(|p| p == [255, 128, 128, 255]));
+    // u = 127, v = -127 (bytes u, v): x at 255, y at 0.
+    let lv = Level { level: 0, face: 0, width: 1, height: 1, format: Format::V8U8, data: vec![0x7f, 0x81] };
+    let (bytes, _) = convert_image(&image(Kind::D2, Format::V8U8, 1, 1, 0), &[lv]).unwrap();
+    assert_eq!(&bytes[..4], &[128, 0, 255, 255]);
 }
 
 #[test]
@@ -320,6 +346,7 @@ fn disc_every_guardian_bitmap_converts() {
                     converted += 1;
                 }
                 Err(Error::Unsupported(w)) => *refused.entry(w).or_default() += 1,
+                Err(Error::Array(_)) => *refused.entry("array bitmap".into()).or_default() += 1,
                 Err(e) => failures.push(format!("{name} image {i} ({:?} {} {}x{}): {e}", img.kind, img.format.name(), img.width, img.height)),
             }
         }
@@ -438,4 +465,52 @@ fn disc_largest_guardian_bitmaps_store_at_declared_size() {
     }
     assert!(failures.is_empty(), "{} failures (listed above)", failures.len());
     assert!(checked > 500);
+}
+
+/// Every bitmap of Cyberdyne (The Pit) and Shrine (Sandtrap) converts to a
+/// Halo 2 `bitm` through the store path, or is left out by design: no
+/// pixels in the map (a blank zone row) or an array. Nothing else is
+/// refused. Shrine's `v8u8` HEV bumps become A8R8G8B8 normals and both
+/// maps' interleaved cube maps Halo 2 cube maps.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_cyberdyne_and_shrine_bitmaps_convert_or_are_left_out_by_design() {
+    use h3map::bitmap::{Pages, read_levels};
+    let Some(path) = iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    for stem in ["cyberdyne", "shrine"] {
+        let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), stem).unwrap();
+        let (play, zone) = (set.main.play().unwrap(), set.main.zone().unwrap());
+        let mut pages = Pages::default();
+        let mut sink = MemorySink::default();
+        let (mut no_pixels, mut arrays, mut failures) = (0usize, 0usize, Vec::new());
+        for id in set.main.tags_of_group(h3map::FourCc::new("bitm").unwrap()) {
+            let name = set.main.tag_name(id).unwrap_or("?").to_owned();
+            let bm = Bitmap::read(&set.main.read_typed(id).unwrap()).unwrap();
+            match convert_with(&bm, |i| Ok(read_levels(&mut set, &play, &zone, &mut pages, &bm, id, i)?)) {
+                Ok((c, report)) => {
+                    if name.contains(r"\hev1_bump") || name.contains(r"\hev2_bump") {
+                        assert!(report.iter().all(|r| r.from == Format::V8U8 && r.h2 == 11), "{name}: {report:?}");
+                    }
+                    if name.ends_with("_cubemaps") {
+                        assert!(report.iter().all(|r| r.h2 == 16), "{name}: {report:?}");
+                    }
+                    if let Err(e) = put_converted(&mut sink, key(FourCC(*b"bitm"), &name).unwrap(), &c) {
+                        failures.push(format!("{name}: {e}"));
+                    }
+                }
+                Err(Error::H3(h3map::Error::NoData(_))) => no_pixels += 1,
+                Err(Error::Array(_)) => arrays += 1,
+                Err(e) => failures.push(format!("{name}: {e}")),
+            }
+        }
+        eprintln!("{stem}: {} tags stored, {no_pixels} with no pixels, {arrays} arrays", sink.tags.len());
+        for f in &failures {
+            eprintln!("FAIL {f}");
+        }
+        assert!(failures.is_empty(), "{stem}: {} bitmaps failed (listed above)", failures.len());
+        assert!(no_pixels > 0 && arrays >= 3, "{stem}");
+    }
 }

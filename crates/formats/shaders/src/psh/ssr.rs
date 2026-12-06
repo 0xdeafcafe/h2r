@@ -419,6 +419,22 @@ pub(crate) fn wgsl_probe() -> String {
     declared + WGSL_PROBE
 }
 
+/// [`WGSL`] for a native water pass (`native_render::water`): the struct
+/// with the lake row and the probe's two rows, the two mirrors, the
+/// probe's cube and sampler, then [`WGSL_PROBE`]'s and [`WGSL_LAKE`]'s
+/// fetches. The pass declares `xps_frag` and an `xps` with `depth` and
+/// binds the frame's group ([`GROUP`]) as every marching program does.
+pub fn wgsl_water() -> String {
+    let with_rows = WGSL.replacen("    centre: vec4f,\n}", "    centre: vec4f,\n    lake: vec4f,\n    eye: vec4f,\n    probe: vec4f,\n}", 1);
+    let declared = with_rows.replacen(
+        "@group(2) @binding(2) var<uniform> xps_ssr: XpsSsr;\n",
+        "@group(2) @binding(2) var<uniform> xps_ssr: XpsSsr;\n@group(2) @binding(3) var xps_ssr_lake0: texture_2d<f32>;\n@group(2) @binding(4) var xps_ssr_lake1: texture_2d<f32>;\n@group(2) @binding(5) var xps_ssr_probe: texture_cube<f32>;\n@group(2) @binding(6) var xps_ssr_probe_samp: sampler;\n",
+        1,
+    );
+    debug_assert!(declared.contains("    probe: vec4f,") && declared.contains("xps_ssr_lake1") && declared.contains("xps_ssr_probe_samp"), "the rows, mirrors and probe are declared");
+    declared + WGSL_PROBE + WGSL_LAKE
+}
+
 /// The fetch of an object's marked cube reflection with the live
 /// environment probe behind the march (docs/rewrites/native-render/post/graphics-options.md,
 /// "Reflections", the probe): the march first; where it misses, the probe

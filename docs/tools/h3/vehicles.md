@@ -1,6 +1,6 @@
 # Halo 3 vehicles as Halo 2 vehicles
 
-Status: Partly built (slice 13 of [import.md](import.md)). Riverworld's warthog (chaingun, gauss and troop turrets), Mongoose, Ghost, Banshee, Scorpion, Wraith and machine-gun turret, and Guardian's Shade, convert over Halo 2's vehicle of their kind; the Hornet, Chopper and plasma cannon do not. Unit and disc tiers written, not yet run; no vehicle has been driven.
+Status: Partly built (slice 13 of [import.md](import.md)). Riverworld's warthog (chaingun, gauss and troop turrets), Mongoose, Ghost, Banshee, Scorpion, Wraith and machine-gun turret, Guardian's Shade and plasma cannon, and Sandtrap's Prowler and Elephant, convert over Halo 2's vehicle of their kind, with Halo 3's own unit weapons, effects and sounds; the Hornet and Chopper do not. Unit and disc tiers written, not yet run; no vehicle has been driven.
 Code: `crates/tools/h3convert/src/vehicles.rs` (`convert_vehicle`, `vehicle_tag`, `vehicle_physics`), `crates/tools/h3convert/src/objects.rs` (`hlmt_variants`, `hlmt_root_variants`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`item_step`, `vehicle_item`), `crates/tools/h3map/src/defs/vehi.txt`, `content/halo3/sandboxes/halo3.sandbox.yaml`. Tests: `h3convert/src/vehicles_tests.rs`, `h3map/src/tag_tests.rs`, `cmd-h1/src/h3_store_level_tests.rs`.
 Switch: none. A level takes the `halo3` sandbox through the `game.sandbox` setting ([asset-store.md](../h1/asset-store.md)).
 
@@ -25,7 +25,7 @@ flowchart LR
 2. `convert_vehicle` reads the Halo 3 `vehi` through its typed definition. Exactly one type block must be filled; `TYPE_BLOCKS` gives Halo 2's vehicle type for it, and the template's `vehicle_type` must match.
 3. The model chain: the render model as a `mode`, skinned or rigid (`model::to_halo1_skinned`); the collision as an object's, its materials through the `hlmt`'s table (`characters::hlmt_materials`, `collision_globals`); the graph (`characters::graph_out`, [animation.md](animation.md)); a physics model built from the collision (`vehicle_physics`).
 4. The `hlmt` variants (`read_variants`, `variant_regions`): each Halo 3 variant becomes a Halo 2 variant with the region permutations it lists that the model has, else each region's first, and its attached objects. Each attached object is converted as a vehicle (`Cx::vehicle`, memoised, at most three levels deep) and named by the variant (`objects::hlmt_variants`).
-5. Unit weapons convert through `arsenal::convert_item`.
+5. Unit weapons convert through `arsenal::convert_item_with` as `ItemKind::UnitWeapon`: a vehicle's gun may have no model (retail Halo 2's `ghost_gun` names none), and its effects and sounds are Halo 3's, stored through the import's sound sink ([weapons.md](weapons.md), "Effects and sounds"). A weapon two vehicles share is written once.
 6. `vehicle_tag` writes the `vehi` over the template (the table below), then `vehicle_item` puts every tag once, sharing the object step's written keys. Each `vehi` is put as a `Built` whose templates are the Halo 2 references it keeps.
 
 | Halo 3 | Halo 2 | Written |
@@ -55,7 +55,11 @@ The Halo 2 template of each Halo 3 vehicle (`VEHICLES`):
 | Wraith mortar, anti-air | wraith `mortar_mp` | turret |
 | Wraith anti-infantry | wraith `minigun` | turret |
 | machine-gun turret | `h_turret_ap` | turret |
-| Shade | `c_turret_ap` | turret |
+| Shade, plasma cannon | `c_turret_ap` | turret |
+| Prowler (`mauler`) | `ghost` | scout |
+| Prowler gunner's turret | wraith `minigun` | turret |
+| Elephant (`shrine\behemoth`) | `scorpion` | tank |
+| Elephant turret | warthog `chaingun` | turret |
 
 ### Physics
 
@@ -66,17 +70,22 @@ The Halo 2 template of each Halo 3 vehicle (`VEHICLES`):
 | Role | `halo3` | `halo2` | `halo1` |
 |---|---|---|---|
 | `vehicle.warthog` | warthog | warthog | warthog |
-| `vehicle.warthog.rocket` | warthog, variant `gauss` | warthog `gauss` | rocket warthog |
+| `vehicle.warthog.rocket` | warthog, variant `gauss`; also `warthog_gauss` | warthog `gauss` | rocket warthog |
 | `vehicle.warthog.troop` | warthog, variant `troop` | alias: warthog | alias: warthog |
 | `vehicle.mongoose` | Mongoose | alias: Ghost | alias: Ghost |
 | `vehicle.ghost`, `.scorpion`, `.banshee`, `.wraith` | Halo 3's | Halo 2's | Halo 1's |
 | `vehicle.turret.shade` | Shade | `c_turret_ap` | `c gun turret` |
 | `vehicle.turret.machinegun` | machine-gun turret | alias: Shade | alias: Shade |
+| `vehicle.turret.plasma` | plasma cannon | alias: Shade | alias: Shade |
+| `vehicle.prowler` | Prowler | alias: Ghost | alias: Ghost |
+| `vehicle.elephant` | Elephant | `none` | `none` |
+| `vehicle.chopper` | Chopper (does not convert: dropped) | alias: Ghost | alias: Ghost |
+| `vehicle.hornet` | Hornet (does not convert: dropped) | alias: Banshee | alias: Banshee |
 
 ## Interfaces
 
-- `h3convert::vehicles::convert_vehicle(set, id, prefix, halo2_globals, templates)` returns `Converted`: an `objects::Object` (the chain of every vehicle converted, material keys, losses) and each `vehi`, the row's first. `templates` reads a Halo 2 `vehi` by key, or says why not.
-- `h3_store_level::vehicle_item` reads the templates with `TagSource::read` on `store.repo()`, writes `LevelStep::items`, and adds its losses to the item step's, recorded under `items_key`.
+- `h3convert::vehicles::convert_vehicle(set, id, prefix, halo2_globals, templates)` (`convert_vehicle_with(.., sounds)` with the sound store) returns `Converted`: an `objects::Object` (the chain of every vehicle converted, material keys, losses) and each `vehi`, the row's first. `templates` reads a Halo 2 `vehi` by key, or says why not.
+- `h3_store_level::vehicle_item` takes the item step's `ItemSounds`, reads the templates with `TagSource::read` on `store.repo()`, writes `LevelStep::items`, and adds its losses to the item step's, recorded under `items_key`.
 - `Rows::halo2` and `Rows::halo1` send a placed Halo 3 vehicle to the other sandboxes by its role ([scenario.md](scenario.md), "Items: the sandbox rows").
 
 ## Rules and limits
@@ -84,7 +93,8 @@ The Halo 2 template of each Halo 3 vehicle (`VEHICLES`):
 - A store without the template refuses the vehicle, named (`h2 tags extract` first).
 - A Halo 3 vehicle with no template (`template_of`), a type block Halo 2 has no type for (`UNSUPPORTED_TYPES`: plane (the Hornet), chopper, VTOL, mantis, guardian) or more than one filled block refuses the vehicle, named. A variant's object that does not convert is left off its variant, named.
 - Seat flag bits past 18 are dropped, named per seat. The unit weapon fallback, camera markers the model lacks, dropped attachments and widgets are named.
-- Kept from the template, named once per vehicle: the HUD, camera tracks, phantom shapes, `vehicle_flags`, speeds Halo 3's type block lacks, damage and sounds.
+- Kept from the template, named once per vehicle: the HUD, camera tracks, phantom shapes, `vehicle_flags`, speeds Halo 3's type block lacks, damage and the vehicle's own sounds (engine and impact; its weapons' are Halo 3's).
+- The automated turrets (Last Resort's security camera, Sandtrap's `shrine_defender`, Snowbound's `cov_defender`) and the Hornet's and Chopper's types have no Halo 2 counterpart and no row: named, not converted ([sandbox-audit.md](sandbox-audit.md)).
 - The graph is converted as any `jmad`: a graph whose one animation is over the animation cache (3 MiB, `animation::ANIMATION_CACHE_MIN`) refuses, and the vehicle is stored without animation, named. Resources are packed to `0x8000` bytes (`RESOURCE_TARGET`).
 - A vehicle is placed through the one Halo 2 collection holding its Halo 2 tag alone; the warthog is held by two (`single_vehicles\warthog`, `warthog_gauss`), so a placed warthog is a named error ([scenario.md](scenario.md)).
 - Under `halo1`, the owner's pick sends the Banshee to the Ghost; Halo 1's sandbox has a Banshee row of its own, which an alias may not override, so it stays the Halo 1 Banshee.
@@ -97,11 +107,11 @@ The Halo 2 template of each Halo 3 vehicle (`VEHICLES`):
 
 ## Not verified
 
-- Every test of this page: `cargo xtask test -p h3convert` (unit), `H3_ISO=disc/halo3.iso H2_DISC=disc/halo2.iso cargo xtask test -p h3convert --disc` (`disc_riverworld_vehicles_convert_over_their_halo_2_kinds`), `cargo xtask test -p h3map --disc`, `cargo xtask test -p cmd-h1`.
-- That Halo 2 drives a converted vehicle as Halo 3 does: a game run under the `halo3` sandbox.
+- Every test of this page: `cargo xtask test -p h3convert` (unit), `H3_ISO=disc/halo3.iso H2_DISC=disc/halo2.iso cargo xtask test -p h3convert --disc` (`disc_riverworld_vehicles_convert_over_their_halo_2_kinds`, `disc_elephant_prowler_and_plasma_cannon_convert`), `cargo xtask test -p h3map --disc`, `cargo xtask test -p cmd-h1`.
+- That Halo 2 drives a converted vehicle as Halo 3 does: a game run under the `halo3` sandbox. The Prowler on the Ghost's drive and the Elephant on the Scorpion's are the nearest kinds, not checked against Halo 3's handling.
 - That Halo 3's seat animations play through Halo 2's unit code under the template's seat flags.
 
 ## Related
 
-- [import.md](import.md) (slice 13), [weapons.md](weapons.md), [animation.md](animation.md), [objects.md](objects.md), [scenario.md](scenario.md), [tags.md](tags.md)
+- [import.md](import.md) (slice 13), [sandbox-audit.md](sandbox-audit.md), [weapons.md](weapons.md), [animation.md](animation.md), [objects.md](objects.md), [scenario.md](scenario.md), [tags.md](tags.md)
 - [notes/2026-12-06-vehicles-evidence.md](notes/2026-12-06-vehicles-evidence.md)

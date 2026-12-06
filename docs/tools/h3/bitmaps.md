@@ -1,8 +1,8 @@
 # Halo 3 bitmaps: pixels read from a map, converted to Halo 2 `bitm`
 
-Status: Partly built (slice 3 of [import.md](import.md)). Plain 2D images and cube maps convert; interleaved textures, arrays and volumes are refused by name. Tests compile (`cargo check -p h3map --tests`, `-p h3-assets --tests`), not yet run.
+Status: Partly built (slice 3 of [import.md](import.md)). Plain 2D images, cube maps and interleaved pairs of either convert; arrays are left out by name (the lightmap bundle and the water pack read theirs from the map), as are bitmaps with no pixels in the map; volumes are refused. Tests compile (`cargo check -p h3map --tests`, `-p h3-assets --tests`), not yet run.
 Code: `crates/tools/h3map/src/{bitmap,xenos,texel}.rs` (reader), `crates/tools/h3-assets/src/{bitmaps,store}.rs` (converter, store entry). Tests: `h3map/src/{bitmap_tests,xenos}.rs`, `h3-assets/src/tests.rs`; disc tier `cargo xtask test --disc -p h3map -p h3-assets`.
-Switch: none. Evidence and the per-format image counts: [notes/2026-12-05-bitmaps-evidence.md](notes/2026-12-05-bitmaps-evidence.md).
+Switch: none. Evidence and the per-format image counts: [notes/2026-12-05-bitmaps-evidence.md](notes/2026-12-05-bitmaps-evidence.md); interleaved textures: [notes/2026-12-06-interleaved-foliage-counter-evidence.md](notes/2026-12-06-interleaved-foliage-counter-evidence.md); The Pit and Sandtrap (empty rows, `v8u8`, interleaved cube maps, arrays): [notes/2026-12-06-pit-sandtrap-bitmaps-evidence.md](notes/2026-12-06-pit-sandtrap-bitmaps-evidence.md).
 
 ```mermaid
 flowchart LR
@@ -15,16 +15,78 @@ flowchart LR
 
 | Step | Rule | Code |
 |---|---|---|
-| Datum | image `i` takes `hardware_textures[i]` | `Bitmap::resource_datum` |
+| Datum | image `i` takes `hardware_textures[i]`; an interleaved one `interleaved_hardware_textures[interleaved_interop_index]` | `Bitmap::resource_datum` |
 | Resource | the `zone` row the datum names; its parent must be this tag | `Bitmap::locate` |
 | Segment | the row's segment index into `play`'s segments | `Segment::required`, `Segment::optional` |
 | Plain image | whole chain at the required page and offset | `Image::levels` |
 | High resolution (`high_size > 0`) | level 0 at the optional page; levels 1+ at the required | `Image::levels` |
 | Cube map, array | base level only, one padded surface per face or slice | `Image::levels` |
-| Empty row | no segment: `Error::NoData`, no pixels in the file | `Bitmap::locate` |
-| Interleaved (`more_flags & 0x40`) | `Error::Unsupported("interleaved texture")` | `Bitmap::resource_datum` |
+| Empty row | no segment: `Error::NoData`, no pixels in the map; see [Empty resource rows](#empty-resource-rows) | `Bitmap::locate` |
+| Interleaved (`more_flags & 0x40`) | two images share one resource; see [Interleaved textures](#interleaved-textures) | `Bitmap::locate_interleaved` |
 
 Each image has its own resource: `low_offset` is not added, `high_offset` is 0 on Guardian, and `low_size` is not trusted (some negative, many 0).
+
+## Interleaved textures
+
+Two images with the same `interleaved_interop_index` share one resource: `interleaved_texture_index` 0 and 1. Each allocation (the required data, and the optional data when the segment has it) holds both images' tiled levels, laid out as if each were alone, the second shifted by a byte offset. Bytes neither image uses are `0xcd`.
+
+```
+allocation:  [ texture 0's tiles .... ]
+                     [ texture 1's tiles .... ]   <- shifted by k x half a tile
+             0      k x 32 x 32 x bpb / 2
+```
+
+| Rule | Value | Code |
+|---|---|---|
+| Each texture's levels | as if it were alone: a 2D chain, or a cube map level by level, each level's six faces one after another, each face its own surface | `allocation_plans` |
+| Texture 0 | at the allocation's start | `Bitmap::locate_interleaved` |
+| Texture 1 | the smallest `k >= 1` whole half tiles (`32 x 32 x bytes per block / 2`) at which none of its blocks lands on one of texture 0's, over that allocation's levels | `interleave_shift` |
+| High resolution | the segment's optional data, not `high_res_pixels_size` (`numbers_plate` names 8 KiB and its segment has none) | `Bitmap::locate_interleaved` |
+| Levels in the optional data | the base level; levels 1+ in the required, as a plain image | `Image::levels` |
+| Cube map reaching the mip tail, array, volume, untiled, index past 1 | refused by name; none seen | `allocation_plans`, `Bitmap::locate_interleaved` |
+| Empty slot (`reference_grids`) | the empty zone row: `Error::NoData` | `Bitmap::locate` |
+
+The shifts the disc's pairs decode at, each the rule's:
+
+| Bitmap | Image | Allocation | Shift |
+|---|---|---|---|
+| `battle_rifle\bitmaps\numbers_plate` | 32 x 32 `dxt1`, 5 mips | required | 4096 |
+| the HUD compass | 128 x 128 `dxt1` | required (levels 1+) | 4096 |
+| the HUD compass | 128 x 128 `dxt1` | optional (base, a whole tile) | 8192 |
+| a glowbug | 32 x 32 `dxt5` | required | 8192 |
+| `scorpion\bitmaps\icon` | 64 x 64 `dxn_mono_alpha` | required | 8192 |
+| `shrine_shrine_cubemaps` | 32 x 32 `dxt5` cube, no mips | required (each face half a tile) | 8192 |
+| `cyberdyne_cyberdyne_cubemaps`, `riverworld_riverworld_cubemaps` | 128 x 128 `dxt5` cube | required (levels 1, 2) | 8192 |
+| `cyberdyne_cyberdyne_cubemaps` | 128 x 128 `dxt5` cube | optional (base: six whole tiles) | 98304 |
+
+`numbers_plate` is the assault rifle's counter: ten images, image `k` the digit `k` ([materials.md](materials.md), "Map frames"). The interleaved cube maps are `<map>_<map>_cubemaps`, by name the level's reflection cube maps.
+
+## Empty resource rows
+
+A bitmap whose zone row is blank (type `0xff`, no owner, no segment) has no pixels in the map: not in its pages, not in `shared.map` or `campaign.map` (page stores with no tag index and no zone), not in the tag (`processed_pixel_data` empty). The cache builder blanks the row of a bitmap no content of the map loads; the tag stays because another tag names it. The same tags have pixels on maps that use them (`decal_base_arrow_c` on Crow's Nest and Outskirts; `alpha_grey50` on Crow's Nest, Tsavo Highway, The Storm, Snowbound and Last Resort). The import leaves each out by name (`left out`, [import.md](import.md), "Import CLI"); a texture pack that wants one names it as a loss and draws the family default, as retail has nothing to draw either.
+
+| Bitmap | Map | What names it, and why nothing loads it |
+|---|---|---|
+| `shaders\default_bitmaps\bitmaps\reference_grids`, `color_red`, `monochrome_alpha_grid`, `gray_50_percent_linear`, `alpha_grey50` | both | render method options' default maps (`rmop` `albedo_two_detail_overlay`, `env_map_dynamic`, `illum_detail`, `illum_times_diffuse`, the particle and decal `albedo_*`); the blank row says no shader of the map draws with the default |
+| `rasterizer\invalid` | both | no tag of the map |
+| `fx\...\flood_chips\_bitmaps\fx_flood_chips`, `fx\particles\_gradients\clumps_flood` | both | the Flood shell impact effect (`brittle_flood_shell`); no Flood on a multiplayer map |
+| `levels\shared\decals\human\military\unscdf_flag_white`, `levels\solo\020_base\decals\decal_base_arrow_c`, `...\decal_painted_variety_0_diffuse`, `...\decal_painted_variety_corner_diffuse`, `levels\shared\decals\stains\bitmaps\ustdamage_old_oil`, `ustdamage_paint_stain` | The Pit | decal maps; the scenario's decal palette holds systems no decal is placed with (`decal_unsc_white`, `decal_base_arrow_c`, `decal_painted_variety_0`, `_corner`, `old_oil`, `paint_stain`: 0 placements each), their likely users |
+| `levels\shared\decorators\bitmaps\mooring` | The Pit | the `mooring` decorator set, not placed |
+| `levels\multi\shrine\bitmaps\sand_mound_decal_dif`, `sand_mound_decal_bump` | Sandtrap | the `sand_mound` decal system: in the palette, 0 placements |
+| `levels\shared\bitmaps\multi\sand_color_overlay`, `sand_ripple_bump`, `sand_detail_bump`, `levels\shared\bitmaps\nature\ground\sand_detail` | Sandtrap | the shader `levels\multi\shrine\shaders\z_null_stone_broken` only |
+
+## Arrays
+
+Halo 2 has no texture array, so an array is no Halo 2 `bitm` (`h3_assets::Error::Array`). The import names each with what reads it (`h3convert::textures::array_readers`):
+
+| Array | Slices | Read by |
+|---|---|---|
+| `<map>_lightmap_<map>_16f_lp_array_dxt5` | 8 `dxt5`, 1024 square | the lightmap bundle: the SH coefficients ([lighting.md](lighting.md)) |
+| `<map>_lightmap_<map>_16f_lp_array_intensity_dxt5` | 2 `dxt5`, 1024 square | the lightmap bundle: the dominant light |
+| a water method's `wave_displacement_array`, `wave_slope_array`, its cube | per look | the water pack, slices stacked ([water.md](../../rewrites/native-render/water.md), "The water pack") |
+| `levels\shared\bitmaps\nature\water\water_ripples` | 3 `a8r8g8b8`, 256 square, slices in the optional data | nothing: no shader or water look of The Pit or Sandtrap names it (one tag reference to it is in a material effect, `tough_organic_wood_tree_dynamic`); by its name and usage the interaction ripples' texture, the ripple pass (`k_is_water_interaction`) the native water does not draw ([water.md](../../rewrites/native-render/water.md)). It reads (`disc_cyberdyne_arrays_read_slice_by_slice`); converting it waits for that pass |
+
+The lightmap arrays matter only through the bundle: our lightmap path decodes them there, and no Halo 2 tag needs them.
 
 ## Untiling
 
@@ -54,9 +116,12 @@ Each level is its own tiled surface (`xenos.rs`).
 | `dxt5a_alpha`, `dxt5a` | A8 | channel as alpha; 2x |
 | `dxt3a_alpha` | A8 | 4-bit alpha widened |
 | `abgrfp16` | A8R8G8B8 | floats clamped to 0..1, 8 bits |
+| `v8u8` | A8R8G8B8 | signed u, v (`-127..127` for `-1..1`, -128 as -1) as x, y; z rebuilt into blue, as `dxn`; 2x bits (`signed_normal_texel`) |
 | `a4r4g4b4_font` (17) | A4R4G4B4 | retyped (Halo 2 gives 17 to P8 bump); not in Guardian |
 | `r8` | Y8 | decoded; not in Guardian |
-| `v8u8` `g8b8` `q8w8v8u8` `a2r10g10b10` `a16b16g16r16` `v16u16` `dxt3a_1111` | none | `Error::Unsupported` naming the format (`target`); not in Guardian |
+| `g8b8` `q8w8v8u8` `a2r10g10b10` `a16b16g16r16` `v16u16` `dxt3a_1111` | none | `Error::Unsupported` naming the format (`target`); not in Guardian |
+
+`v8u8` is signed: Sandtrap's `hev1_bump` and `hev2_bump` (bump maps, 1024 and 512 square, every level) have most texels within 32 of zero, none clustered at 128. The reader's RGBA8 (`Level::to_rgba8`) biases each byte by 128, so a bump decode's `t * 2 - 1` reads the vector back, as the water pack's `v8u8` slope array does (`h3convert::water::rgba8`); the texture pack keeps it linear. A Halo 2 bump map is an unsigned normal, so the Halo 2 image is the rebuilt normal, the form `dxn` and `ctx1` take.
 
 Halo 2 has no DXN or CTX1, so a normal map is A8R8G8B8 with x red, y green, unit z blue (`normal_texel`).
 
@@ -72,7 +137,7 @@ Halo 2 has no DXN or CTX1, so a normal map is A8R8G8B8 with x red, y green, unit
 | LOD 0 | layout rounded to 128 bytes, one raw resource; LODs 1, 2 absent | `convert_with` |
 | Record | `IMAGE_CACHED`, "none" cache words, runtime ID the tag's datum (as `h1_assets::bitmaps::convert`) | `convert_with` |
 | Header | type 2 for a cube, else 0; sequences and sprites copied; `usage`, `encoding` 0 | `convert_with` |
-| Refused by name | arrays, volumes, formats `target` lacks | `convert_image` |
+| Refused by name | arrays (`Error::Array`, left out by the import), volumes, formats `target` lacks | `convert_image` |
 
 ## Store
 
@@ -86,9 +151,11 @@ Halo 2 has no DXN or CTX1, so a normal map is A8R8G8B8 with x red, y green, unit
 
 Rolled up in [import.md](import.md), "What's left".
 
-- Interleaved textures (52 Guardian images, 2D and cube): offsets through the required segment, with or without `low_offset` and tile alternation by index, decode as noise.
+- The half-tile rule for interleaved pairs of other sizes and formats than the five above: the rule fits them, no pair outside them was decoded by eye.
 - Cube mips and 2D mip tail from level four: not read.
 - Channel order of `abgrfp16`.
 - Halo 2 renderers' use of a Halo 3 normal map as A8R8G8B8 and luminance-only maps as Y8.
-- Array textures: no Halo 2 format holds them.
-- The 10 images with an empty resource row: built-in engine defaults are the likely source.
+- `water_ripples`: what in retail binds it (no shader or water look of The Pit or Sandtrap names it).
+- Whether every other map's empty rows are, like The Pit's and Sandtrap's, bitmaps nothing of the map loads.
+- Interleaved cube maps of other sizes than the three above, and with a mip tail.
+- Halo 3's bump shader on `v8u8` against a capture: the sign is read from the data, the rebuilt z from the `dxn` path.

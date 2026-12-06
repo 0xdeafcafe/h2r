@@ -47,6 +47,9 @@ player:
   multiplayer: { group: bipd, path: 'b\mp' }
   campaign:    { group: bipd, path: 'b\camp' }
   arms:        { group: mode, path: 'b\fp' }
+  elite:
+    unit:      { group: bipd, path: 'b\mpelite' }
+    arms:      { group: mode, path: 'b\fpelite' }
 roles:
   rifle: { group: weap, path: 'b\ar' }
   gone:  { group: weap, path: 'b\health' }
@@ -168,6 +171,8 @@ fn fixture(name: &str) -> Fx {
         ("bipd", "b\\camp"),
         ("bipd", "b\\elite"),
         ("mode", "b\\fp"),
+        ("bipd", "b\\mpelite"),
+        ("mode", "b\\fpelite"),
         ("mode", "a\\fpa"),
     ] {
         repo.put(&plain(&k(g, p), &[])).unwrap();
@@ -570,6 +575,11 @@ fn level_sandbox_a_halo1_level_takes_the_shared_maps_globals() {
         assert!(n.contains(unit) && !n.contains(gone), "{sandbox}: {n:?}");
         assert!(n.contains(rifle), "{sandbox}: {n:?}");
         assert!(n.contains(arms) && !n.contains(no_arms), "{sandbox}: the first-person arms: {n:?}");
+        // bb names its Elite: matg's element 3 is it, with its own hands;
+        // aa names none, so element 3 keeps the globals' unit and arms.
+        let elite = ["b\\mpelite", "b\\fpelite"].map(|p| n.contains(p));
+        assert_eq!(elite, [sandbox == "bb"; 2], "{sandbox}: the Elite: {n:?}");
+        assert_eq!(n.contains("a\\mpb"), sandbox == "aa", "{sandbox}: the globals' Elite: {n:?}");
     }
 }
 
@@ -614,9 +624,10 @@ fn level_sandbox_the_elite_takes_element_3_with_its_own_arms() {
     // bb with an Elite: Halo 2's own unit (a\mpb, the shared globals'
     // element 3) and arms of its own.
     let cc = BB.replace("sandbox: bb", "sandbox: cc").replace(
-        "  arms:        { group: mode, path: 'b\\fp' }\n",
-        "  arms:        { group: mode, path: 'b\\fp' }\n  elite:\n    unit: { group: bipd, path: 'a\\mpb' }\n    arms: { group: mode, path: 'b\\efp' }\n",
+        "    unit:      { group: bipd, path: 'b\\mpelite' }\n    arms:      { group: mode, path: 'b\\fpelite' }\n",
+        "    unit: { group: bipd, path: 'a\\mpb' }\n    arms: { group: mode, path: 'b\\efp' }\n",
     );
+    assert!(cc.contains("a\\mpb"), "{cc}");
     let set_with = |store: &BTreeSet<TagKey>| {
         resolve(
             vec![

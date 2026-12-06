@@ -94,9 +94,13 @@ fn unit(v: f32) -> u8 {    if v.is_nan() { 0 } else { (v.clamp(0.0, 1.0) * 255.0
 impl Level {
     /// The level as RGBA8 rows, `width * height * 4` bytes.
     ///
+    /// `v8u8` is signed: each byte `s` comes out as `s + 128` (u in red, v
+    /// in green, blue 0, alpha 255), so `t * 2 - 1` reads the vector back as
+    /// a bump map's `x` and `y` (docs/tools/h3/bitmaps.md, "Formats").
+    ///
     /// Fails for the formats no Halo 3 map seen uses and nothing converts:
-    /// `v8u8`, `g8b8`, `q8w8v8u8`, `a2r10g10b10`, `a16b16g16r16`, `v16u16`
-    /// and `dxt3a_1111`.
+    /// `g8b8`, `q8w8v8u8`, `a2r10g10b10`, `a16b16g16r16`, `v16u16` and
+    /// `dxt3a_1111`.
     pub fn to_rgba8(&self) -> Result<Vec<u8>> {
         let (w, h) = (self.width as usize, self.height as usize);
         let (bw, bh) = (self.blocks_wide(), self.blocks_high());
@@ -217,6 +221,8 @@ impl Level {
             // Little-endian words: bytes B, G, R, A.
             Format::A8R8G8B8 => [p[2], p[1], p[0], p[3]],
             Format::X8R8G8B8 => [p[2], p[1], p[0], 255],
+            // Signed bytes, u first: biased to unsigned.
+            Format::V8U8 => [p[0].wrapping_add(128), p[1].wrapping_add(128), 0, 255],
             Format::AbgrFp16 => {
                 let c = |i: usize| unit(half(u16::from_le_bytes([p[2 * i], p[2 * i + 1]])));
                 [c(0), c(1), c(2), c(3)]

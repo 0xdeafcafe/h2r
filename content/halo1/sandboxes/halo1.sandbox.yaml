@@ -67,6 +67,8 @@ roles:
   equipment.instant.cover:   none
   equipment.grav.lift:       none
   equipment.flare:           none
+  # Halo 3's Elephant, a mobile base: nothing like it here.
+  vehicle.elephant:          none
 characters:
   # Halo 1 has no `char` tags: the level keeps its Halo 2 char and only the
   # biped (the model and the skeleton the scripts animate) is Halo 1's.
@@ -98,8 +100,13 @@ aliases:
   vehicle.mongoose:          vehicle.ghost
   vehicle.warthog.troop:     vehicle.warthog
   vehicle.turret.machinegun: vehicle.turret.shade
+  vehicle.turret.plasma:     vehicle.turret.shade
+  vehicle.prowler:           vehicle.ghost
+  vehicle.chopper:           vehicle.ghost
+  vehicle.hornet:            vehicle.banshee
   # Halo 3 weapons and grenades with no counterpart here, sent to the
   # nearest by role (halo3.sandbox.yaml).
+  weapon.missile.pod:        weapon.rocket.launcher
   weapon.mauler:             weapon.shotgun
   weapon.spiker:             weapon.plasma.rifle
   weapon.gravity.hammer:     weapon.energy.sword
