@@ -571,8 +571,14 @@ h2 agent render.parity '{"arm": true}'
   `position` and `colour`, and whether the stage draws it (`drawn`, with
   the `refused` reason when not). A weather plate adds `plate`: each
   layer's `scroll` as the game gives it and `drawn_scroll` as the stage
-  draws it (in `[0, 1)`), the layers' `size`, the `tint` and the sheet's
-  `window`. An item in the wrong view draws under
+  draws it (in `[0, 1)`), the layers' `size`, the `tint`, the sheet's
+  `window`, the element's two depth words (`extent`) and the view depth
+  in world units the sheet stands at (`depth`, from
+  `native_render::weather_scene::placed`; absent when the placement
+  refuses the plate). The plate covers what lies further than `depth`,
+  so a brightness step across the frame at that view depth is the plate;
+  `pass.weather` skips the plates alone ([agent-api-edit.md](agent-api-edit.md),
+  "Pass toggles"). An item in the wrong view draws under
   that view's camera: a projectile's ribbon or glow belongs to the game
   view, not the first person's.
 

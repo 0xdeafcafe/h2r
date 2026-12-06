@@ -65,6 +65,10 @@ pub struct Placed {
     pub tint: [f32; 3],
     /// The sheet's W-buffer value: the scene draws behind it.
     pub w: f32,
+    /// The sheet's view depth, in the camera's units (the state function's
+    /// result, [`weather_quad::depth`]'s input): the plate covers what lies
+    /// further than this.
+    pub depth: f32,
     /// False when a layer's coordinates or scroll were not finite (that
     /// axis is drawn as 0).
     pub finite: bool,
@@ -149,7 +153,7 @@ pub fn placed(plate: &WeatherPlate, near: f32, far: f32) -> Option<Placed> {
         finite &= f;
         l
     });
-    Some(Placed { vertices, window: [left, top, right, bottom], layers, tint: plate.tint, w: quad.w, finite })
+    Some(Placed { vertices, window: [left, top, right, bottom], layers, tint: plate.tint, w: quad.w, depth: result, finite })
 }
 
 #[cfg(test)]
@@ -222,6 +226,10 @@ mod tests {
         assert_eq!(placed.layers[1], [0.25, 0.5, 1.0, 1.0]);
         assert!(placed.finite);
         assert!(placed.w > 0.0);
+        // Scale 1, limit 0: the sheet stands at the near end, and its W is
+        // that depth over the far plane in depth units.
+        assert_eq!(placed.depth, 1.0);
+        assert!((placed.w - placed.depth / 1024.0 * weather_quad::DEPTH_SCALE).abs() <= 1.0);
         // A far end nearer than the near end is refused.
         p.extent = [2.0, 1.0];
         assert_eq!(super::placed(&p, 0.0625, 1024.0), None);
