@@ -23,6 +23,7 @@ fn widget(name: &str, shader: &str, input: &str, place: Option<Placement>, state
         animation: None,
         string: None,
         mirror: [false; 2],
+        render: Render::default(),
     }
 }
 
@@ -519,4 +520,99 @@ fn disc_guardians_scoreboard_plans_halo_2s_rows_in_halo_3s_art() {
     assert!(skipped.is_empty(), "{skipped:?}");
     assert_eq!(out.key.path, "halo3\\ui\\chud\\scoreboard_h3_hud");
     eprintln!("{} pieces; losses:\n{}", plan.pieces.len(), plan.losses.join("\n"));
+}
+
+fn render(colours: [&str; 4], scalar_a: &str) -> Render {
+    Render {
+        colours: [colours[0], colours[1], colours[2], colours[3], "custom_color_a", "custom_color_a"].map(String::from),
+        custom: [[0, 0, 0], [0x10, 0x20, 0x30], [0, 0, 0], [0, 0, 0]],
+        scalars: [scalar_a, "external_input_a", "external_input_a", "external_input_a", "external_input_a", "external_input_a"].map(String::from),
+        custom_scalars: [0.5, 0.0, 0.0, 0.0],
+        input_b: "zero".into(),
+    }
+}
+
+fn halo3_palette() -> Palette {
+    Palette(
+        [("primary_background", [0x03, 0x1c, 0x38]), ("secondary_background", [0x24, 0x8b, 0xff]), ("highlight", [0x5d, 0xa9, 0xff])]
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect(),
+    )
+}
+
+fn static_piece(shader: &str, input: &str, render: Render) -> Piece {
+    let mut w = widget("w", shader, input, Some(place("top_left", [0.0; 2], [0.0; 2], [1.0; 2])), &[]);
+    w.render = render;
+    let c = collection("c", "shield", None, vec![]);
+    piece(&c, &w, Role::Static, h1hud::STATE).unwrap()
+}
+
+/// A static widget at rest: its outputs read the palette and its custom
+/// colours, `sa` its input; the bake is `chud_simple`'s
+/// `(G cA + (1 - G) cB)(1 - sa) + B cC + sa cD`, the alpha the art's.
+#[test]
+fn a_static_sprite_is_baked_in_its_halo_3_colours() {
+    let p = static_piece("simple", "zero", render(["highlight", "custom_color_a", "custom_color_b", "flash"], "external_input_a"));
+    let t = tint(&p, &halo3_palette()).unwrap();
+    assert!(!t.crosshair);
+    assert_eq!(t.sa, 0.0);
+    assert_eq!(t.colours[0], [0x5d as f32 / 255.0, 0xa9 as f32 / 255.0, 1.0]);
+    assert_eq!(t.colours[2], [0x10 as f32 / 255.0, 0x20 as f32 / 255.0, 0x30 as f32 / 255.0]);
+    // `flash` (output d) is not read at sa 0, so the palette need not have it.
+    assert_eq!(t.colours[3], [0.0; 3]);
+    // G full: highlight; G none, B full: custom b; the alpha kept.
+    let out = tinted(&[0, 255, 0, 200, 0, 0, 255, 7, 0, 128, 0, 255], &t);
+    assert_eq!(&out[0..4], &[0x5d, 0xa9, 0xff, 200]);
+    assert_eq!(&out[4..8], &[0x10, 0x20, 0x30, 7]);
+    assert_eq!(&out[8..12], &[0x2f, 0x55, 0x80, 255], "half G: half the highlight over black");
+    // A custom scalar `sa` reads output d too, which must then be known.
+    let half = static_piece("simple", "zero", render(["highlight", "custom_color_a", "custom_color_a", "flash"], "custom_scalar_a"));
+    assert_eq!(tint(&half, &halo3_palette()).unwrap_err(), "colour flash");
+}
+
+/// The crosshair takes the colour `sa` picks: a at rest.
+#[test]
+fn a_crosshair_is_baked_in_the_colour_sa_picks() {
+    let p = static_piece("crosshair", "zero", render(["highlight", "primary_background", "secondary_background", "custom_color_a"], "external_input_a"));
+    let t = tint(&p, &halo3_palette()).unwrap();
+    assert!(t.crosshair);
+    assert_eq!(tinted(&[1, 2, 3, 99], &t), [0x5d, 0xa9, 0xff, 99]);
+    assert_ne!(tint_name(&t), tint_name(&tint(&static_piece("simple", "zero", p.render.clone()), &halo3_palette()).unwrap()));
+}
+
+/// Colours only known while playing, inputs other than zero and one, and
+/// other shaders are not baked: the sprite keeps Halo 2's colour, named.
+#[test]
+fn colours_known_only_in_play_are_not_baked() {
+    let pal = halo3_palette();
+    let animated = static_piece("simple", "zero", render(["color_animation_a", "custom_color_a", "custom_color_a", "custom_color_a"], "external_input_a"));
+    assert_eq!(tint(&animated, &pal).unwrap_err(), "colour color_animation_a");
+    let input = static_piece("simple", "shield_amount", render(["highlight", "custom_color_a", "custom_color_a", "custom_color_a"], "external_input_a"));
+    assert_eq!(tint(&input, &pal).unwrap_err(), "input shield_amount");
+    let meter = static_piece("meter", "zero", render(["highlight", "custom_color_a", "custom_color_a", "custom_color_a"], "external_input_a"));
+    assert_eq!(tint(&meter, &pal).unwrap_err(), "shader meter");
+}
+
+/// The default colour set of `ui\chud\globals`, and the Spartan's helmet
+/// frame and shield border in it.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardians_palette_and_the_helmet_frames_tint() {
+    let Some(mut m) = guardian() else { return };
+    let pal = palette(&mut m).unwrap();
+    assert_eq!(pal.0["primary_background"], [0x03, 0x1c, 0x38]);
+    assert_eq!(pal.0["secondary_background"], [0x24, 0x8b, 0xff]);
+    assert_eq!(pal.0["highlight"], [0x5d, 0xa9, 0xff]);
+    let id = m.find_tag("ui\\chud\\spartan", h3map::FourCc::new("chdt").unwrap()).unwrap();
+    let plan = plan_unit(&read(&mut m, id).unwrap());
+    let mut baked = 0;
+    for p in plan.pieces.iter().filter(|p| p.role == Role::Static) {
+        match tint(p, &pal) {
+            Ok(_) => baked += 1,
+            Err(why) => eprintln!("{}: {why}", p.name),
+        }
+    }
+    eprintln!("{baked} of the static pieces baked");
+    assert!(baked > 0);
 }

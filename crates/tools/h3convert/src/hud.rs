@@ -138,6 +138,8 @@ pub struct Widget {
     pub animation: Option<String>,
     /// The text's input string (`chud_out_a`, ...).
     pub string: Option<String>,
+    /// Its first render element's colours and scalars.
+    pub render: Render,
     /// The bitmap widget flags `mirror_horizontal` and `mirror_vertical`
     /// (`+0x3c` bits 0 and 1): the sprite is drawn again flipped across
     /// its placement point, once per axis (and once more for both).
@@ -211,12 +213,25 @@ fn widget<R: Read + Seek>(m: &H3Map<R>, w: &h3map::tag::Struct, text: bool) -> W
         active_animation: named("active_animation"),
         animation: named("animation"),
         string: if text { w.int("input_string").and_then(|v| m.string_id(v as u32)).map(str::to_owned) } else { None },
+        render: render.map(render_of).unwrap_or_default(),
         mirror: if text {
             [false; 2]
         } else {
             let f = w.flag_names("flags").unwrap_or_default();
             [f.contains(&"mirror_horizontal"), f.contains(&"mirror_vertical")]
         },
+    }
+}
+
+fn render_of(r: &h3map::tag::Struct) -> Render {
+    let name = |f: &str| r.enum_name(f).unwrap_or_default().to_owned();
+    let rgb = |f: &str| r.bytes(f).filter(|b| b.len() == 4).map_or([0; 3], |b| [b[1], b[2], b[3]]);
+    Render {
+        colours: ["a", "b", "c", "d", "e", "f"].map(|x| name(&format!("color_output_{x}"))),
+        custom: ["a", "b", "c", "d"].map(|x| rgb(&format!("custom_color_{x}"))),
+        scalars: ["a", "b", "c", "d", "e", "f"].map(|x| name(&format!("scalar_output_{x}"))),
+        custom_scalars: ["a", "b", "c", "d"].map(|x| r.float(&format!("custom_scalar_{x}")).unwrap_or(0.0)),
+        input_b: name("external_input_b"),
     }
 }
 
@@ -492,6 +507,11 @@ pub struct Piece {
     /// Halo 2's widget flags: bit 0 mirrors across, bit 1 up and down
     /// (E `0x22b29c`). A negative Halo 3 scale is a mirror.
     pub flags: u16,
+    /// The Halo 3 widget's shader type, first input and render data, for
+    /// its colours ([`tint`]).
+    pub shader: String,
+    pub input_a: String,
+    pub render: Render,
 }
 
 /// What the plan draws and what it leaves out.
@@ -588,6 +608,9 @@ fn piece(c: &Collection, w: &Widget, role: Role, state: [u8; 20]) -> std::result
             x if x > 0.5 => 2,
             _ => 1,
         },
+        shader: w.shader.clone(),
+        input_a: w.input_a.clone(),
+        render: w.render.clone(),
     })
 }
 
@@ -935,6 +958,176 @@ pub fn plan_scoreboard(chud: &Chud) -> Plan {
     plan
 }
 
+// ---- colours ----
+
+/// The shader of a sprite baked in its Halo 3 colours ([`tinted`]):
+/// `player_training` draws the texel as it is, its alpha times the HUD's
+/// opacity (scalar 40; docs/rewrites/native-render/ui/native-hud-overlay.md),
+/// alpha-blended as Halo 2's other widget shaders.
+pub const TINTED_SHADER: &str = "ui\\hud\\shaders\\player_training";
+
+/// A widget's render data (`chdt` `render_data`, the first element): its
+/// six colour and six scalar outputs by name, its custom colours (RGB) and
+/// scalars, and its second external input.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Render {
+    pub colours: [String; 6],
+    pub custom: [[u8; 3]; 4],
+    pub scalars: [String; 6],
+    pub custom_scalars: [f32; 4],
+    pub input_b: String,
+}
+
+/// The HUD colour set a widget's palette outputs name (`chgd`
+/// `hud_globals`, the default set, element 0), by output name
+/// (`highlight`, `primary_background`, ...).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Palette(pub std::collections::BTreeMap<String, [u8; 3]>);
+
+/// The colour outputs that name a `hud_globals` colour, and the field each
+/// reads: the output `highlight` is the field `highlight_background`,
+/// `flash` is `flash_background`; the rest share their names.
+const PALETTE: [(&str, &str); 20] = [
+    ("primary_background", "primary_background"),
+    ("secondary_background", "secondary_background"),
+    ("highlight", "highlight_background"),
+    ("flash", "flash_background"),
+    ("crosshair_normal", "crosshair_normal"),
+    ("crosshair_enemy", "crosshair_enemy"),
+    ("crosshair_friendly", "crosshair_friendly"),
+    ("blip_base", "blip_base"),
+    ("blip_self", "blip_self"),
+    ("blip_enemy", "blip_enemy"),
+    ("blip_neutral", "blip_neutral"),
+    ("blip_friend", "blip_friend"),
+    ("blip_ping", "blip_ping"),
+    ("blip_custom_onscreen", "blip_custom_onscreen"),
+    ("blip_custom_offscreen", "blip_custom_offscreen"),
+    ("navpt_normal", "navpt_normal"),
+    ("navpt_neutral", "navpt_neutral"),
+    ("navpt_enemy", "navpt_enemy"),
+    ("navpt_dead", "navpt_dead"),
+    ("invincible_shield", "invincible_shield"),
+];
+
+/// The default HUD colour set of `ui\chud\globals`.
+pub fn palette<R: Read + Seek>(m: &mut H3Map<R>) -> Result<Palette> {
+    let code = h3map::FourCc::new("chgd").ok_or_else(|| invalid("chgd"))?;
+    let id = m.find_tag("ui\\chud\\globals", code).ok_or_else(|| invalid("no ui\\chud\\globals"))?;
+    let tag = m.read_typed(id)?;
+    let g = tag.root.block("hud_globals").and_then(|b| b.first()).ok_or_else(|| invalid("chgd: no hud_globals"))?;
+    let mut out = std::collections::BTreeMap::new();
+    for (output, field) in PALETTE {
+        if let Some(b) = g.bytes(field).filter(|b| b.len() == 4) {
+            out.insert(output.to_owned(), [b[1], b[2], b[3]]);
+        }
+    }
+    Ok(Palette(out))
+}
+
+/// A static widget's colours at rest: the constants its Halo 3 shader
+/// takes (`chud_color_output_a`..`d`, `chud_scalar_output_abcd` x), which
+/// [`tinted`] bakes into its art.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tint {
+    /// `chud_crosshair` (the colour `sa` picks) rather than `chud_simple`
+    /// or `chud_really_simple`.
+    pub crosshair: bool,
+    /// Colour outputs a to d, 0 to 1.
+    pub colours: [[f32; 3]; 4],
+    /// Scalar output a.
+    pub sa: f32,
+}
+
+/// The colours `p` draws in at rest, for a `simple`, `really_simple` or
+/// `crosshair` widget; why not, for another shader or an output only
+/// known while playing (an animation's colour, the team's, an input other
+/// than `zero` or `one`).
+pub fn tint(p: &Piece, palette: &Palette) -> std::result::Result<Tint, String> {
+    let crosshair = match p.shader.as_str() {
+        "simple" | "really_simple" => false,
+        "crosshair" => true,
+        s => return Err(format!("shader {s}")),
+    };
+    let r = &p.render;
+    let input = |name: &str| match name {
+        "zero" => Ok(0.0),
+        "one" => Ok(1.0),
+        i => Err(format!("input {i}")),
+    };
+    let sa = match r.scalars[0].as_str() {
+        "external_input_a" => input(&p.input_a)?,
+        "external_input_b" => input(&r.input_b)?,
+        "custom_scalar_a" => r.custom_scalars[0],
+        "custom_scalar_b" => r.custom_scalars[1],
+        "custom_scalar_c" => r.custom_scalars[2],
+        "custom_scalar_d" => r.custom_scalars[3],
+        // A flash plays on an event; at rest it is 0 (S).
+        "flash_animation" => 0.0,
+        s => return Err(format!("scalar {s}")),
+    };
+    // The outputs the shader reads: a, b and c for the simple shaders, d
+    // too when `sa` is not 0; the crosshair the one `sa` picks.
+    let used: &[usize] = if crosshair {
+        &[if sa <= -1.0 { 2 } else if sa >= 1.0 { 1 } else { 0 }]
+    } else if sa != 0.0 {
+        &[0, 1, 2, 3]
+    } else {
+        &[0, 1, 2]
+    };
+    let mut colours = [[0.0f32; 3]; 4];
+    for &i in used {
+        let rgb = match r.colours[i].as_str() {
+            "custom_color_a" => r.custom[0],
+            "custom_color_b" => r.custom[1],
+            "custom_color_c" => r.custom[2],
+            "custom_color_d" => r.custom[3],
+            n => *palette.0.get(n).ok_or_else(|| format!("colour {n}"))?,
+        };
+        colours[i] = rgb.map(|c| f32::from(c) / 255.0);
+    }
+    Ok(Tint { crosshair, colours, sa })
+}
+
+/// `rgba` (RGBA8 texels) as Halo 3's shader colours them with `t`, before
+/// blending: `chud_simple` and `chud_really_simple` give
+/// `(G cA + (1 - G) cB)(1 - sa) + B cC + sa cD`, `chud_crosshair` the
+/// colour `sa` picks; the alpha is the texel's (E: the `chud_*` pixel
+/// shaders' microcode, docs/tools/h3/notes/2026-12-06-hud-evidence.md
+/// "The colours"). Halo 2 draws the result through [`TINTED_SHADER`].
+pub fn tinted(rgba: &[u8], t: &Tint) -> Vec<u8> {
+    let [ca, cb, cc, cd] = t.colours;
+    let pick = if t.sa <= -1.0 { 2 } else if t.sa >= 1.0 { 1 } else { 0 };
+    let mut out = Vec::with_capacity(rgba.len());
+    for px in rgba.chunks_exact(4) {
+        let (g, b) = (f32::from(px[1]) / 255.0, f32::from(px[2]) / 255.0);
+        let rgb: [f32; 3] = if t.crosshair {
+            t.colours[pick]
+        } else {
+            std::array::from_fn(|i| (g * ca[i] + (1.0 - g) * cb[i]) * (1.0 - t.sa) + b * cc[i] + t.sa * cd[i])
+        };
+        out.extend(rgb.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8));
+        out.push(px[3]);
+    }
+    out
+}
+
+/// A short stable name for `t`, for the baked bitmap's path.
+pub fn tint_name(t: &Tint) -> String {
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let mut s = String::from(if t.crosshair { "x" } else { "s" });
+    for c in t.colours {
+        for v in c {
+            s.push_str(&format!("{:02x}", byte(v)));
+        }
+    }
+    s.push_str(&format!("{:02x}", byte(t.sa.abs())));
+    if t.sa < 0.0 {
+        s.push('n');
+    }
+    s
+}
+
 /// The shader tag a [`Retail`] widget draws through.
 fn retail_shader(r: &Retail) -> TagKey {
     TagKey::new(FourCC(*b"shad"), r.shader.to_owned())
@@ -949,12 +1142,20 @@ pub struct Shaders {
     pub plain: TagKey,
     /// The number text shader (`h1hud::TEXT_SHADER`).
     pub text: TagKey,
+    /// The shader of a sprite baked in its Halo 3 colours ([`tinted`]):
+    /// [`TINTED_SHADER`].
+    pub tinted: TagKey,
 }
 
 impl Default for Shaders {
     fn default() -> Self {
         let shad = |p: &str| TagKey::new(FourCC(*b"shad"), p.to_owned());
-        Self { meter: shad(h1hud::METER_SHADER), plain: shad(h1hud::STATIC_SHADER), text: shad(h1hud::TEXT_SHADER) }
+        Self {
+            meter: shad(h1hud::METER_SHADER),
+            plain: shad(h1hud::STATIC_SHADER),
+            text: shad(h1hud::TEXT_SHADER),
+            tinted: shad(TINTED_SHADER),
+        }
     }
 }
 
@@ -965,7 +1166,10 @@ impl Default for Shaders {
 /// Halo 3 art's key: a Halo 2 `bitm` whose blue channel is the fill order,
 /// which the legacy meter shader compares with the input
 /// (`h3_assets::ramp`). A meter it gives none for is left out and named in
-/// the second result.
+/// the second result. For a static piece it gives the art baked in the
+/// piece's Halo 3 colours ([`tinted`]), drawn through [`Shaders::tinted`]
+/// as the bitmap's one image; none draws the art through the plain
+/// shader.
 pub fn nhdt<R: Read + Seek>(
     m: &H3Map<R>,
     plan: &Plan,
@@ -976,6 +1180,7 @@ pub fn nhdt<R: Read + Seek>(
 ) -> Result<(Out, Vec<String>)> {
     let mut refs = Refs::new();
     let (meter, plain, text_shader) = (refs.id(&shaders.meter), refs.id(&shaders.plain), refs.id(&shaders.text));
+    let tinted_shader = refs.id(&shaders.tinted);
     let mut widgets = Vec::new();
     let mut texts = Vec::new();
     let mut skipped = Vec::new();
@@ -1004,8 +1209,15 @@ pub fn nhdt<R: Read + Seek>(
         }
         let own = crate::objects::h3_key(m, p.bitmap.ok_or_else(|| invalid(format!("{}: no bitmap", p.name)))?, prefix)?;
         let mut special = 0;
+        let mut sequence = p.sequence.min(i8::MAX as u8) as i8;
         let (inputs, shader, bitmap) = match p.role {
-            Role::Static | Role::Count(_) => ([0; 4], plain, own),
+            Role::Static | Role::Count(_) => match ramp(p, &own) {
+                Some(t) => {
+                    sequence = 0;
+                    ([0; 4], tinted_shader, t)
+                }
+                None => ([0; 4], plain, own),
+            },
             Role::Meter(_) | Role::Retail(Retail { kind: RetailKind::Meter, .. }) => match ramp(p, &own) {
                 Some(r) => match p.role {
                     Role::Retail(x) => {
@@ -1033,7 +1245,7 @@ pub fn nhdt<R: Read + Seek>(
             flags: p.flags,
             bitmap: refs.id(&bitmap),
             shader,
-            sequence: p.sequence.min(i8::MAX as u8) as i8,
+            sequence,
             offset: p.offset,
             registration: p.registration,
             special,

@@ -56,3 +56,21 @@ The function at `0x8249ba68` switches on the anchor type (`cmplwi r29, 36`; jump
 | Grenade highlight widgets gate on `human_gren_selected` / `plasma_gren_selected`; the schematic and the count do not | `ui\chud\spartan` collections 4 and 5 |
 | A weapon's `backpack` collection gates on `weapon_armed_state.backpack` | every weapon `chdt` read (`assault_rifle`, `battle_rifle`, `magnum`, `sniper_rifle`) |
 | Range labels gate on `hindsight_state.sensor_range_*` | `motion_tracker_10m` .. `_150m` |
+
+## The colours
+
+The `chud_*` pixel shaders of Guardian (`rasterizer\shaders\chud_<type>`, one compiled shader each), disassembled from their Xenos microcode. Constants: `c24`..`c28` `chud_color_output_a`..`e`, `c30` `chud_scalar_output_abcd` (a = x .. d = w), `c31` `chud_scalar_output_ef`, `c0` `g_exposure`; booleans `b7` `chud_cortana_pixel`, `b14` `ldr_gamma2`. Every shader ends: alpha times `g_exposure.w` and, with `ldr_gamma2`, rgb `sqrt(|rgb|)` (both skipped for Cortana). Each but `really_simple` averages four taps at about ±0.2222 of the screen derivatives.
+
+| Shader | Colour before the ending |
+|---|---|
+| `chud_really_simple`, `chud_simple` | rgb `(G cA + (1 - G) cB)(1 - sa) + B cC + sa cD`, alpha `c31.w A` |
+| `chud_meter` | filled where `255 B - sa < 0.5`: `G cA + (1 - G) cB`, alpha `sc A`; else `(1 - sb) cC + sb cD`, alpha `((1 - sb) sd + sb sc) A` |
+| `chud_meter_single_color` | `cA` shaded by G (`cA^2` at 0, `cA` at 0.5, `2 cA` at 1); fill along u (`c32` bounds) against `sa`, with a glow at the edge |
+| `chud_meter_shield` | past `sb`: `(1 - e) cD + e cE`; else `(G cB + (1 - G) cA)(1 - f) + f cC`, `f` ramping from `sa` to `sb` |
+| `chud_meter_gradient` | past `sa`: `cD`, alpha `sd A`; else `g^4 cC + G cB + (1 - G) cA` |
+| `chud_text_simple` | the glyph's own colour where it has chroma, else `(1 - sb) cA + sb cB` |
+| `chud_crosshair` | `cA`; `cB` at `sa >= 1`, `cC` at `sa <= -1`; alpha `c31.w A` |
+
+Not settled: the operand order of `subs`/`subsc` (read as first minus second), `setp_ne`, the fetch constant's channel swizzle, which of `scalar_output_e`/`f` lands in `c31.w`, and whether the HUD draws with `ldr_gamma2` set.
+
+`hud_globals[0]` colours (**V**): primary background `#031c38`, secondary `#248bff`, highlight `#5da9ff`, flash `#f02525`, crosshair normal `#3795ff`, enemy `#f60606`, friendly `#00ff00`.

@@ -43,6 +43,11 @@ pub struct HudStep {
     pub huds: Counts,
     /// The ramp bitmaps put.
     pub ramps: Counts,
+    /// The sprites put baked in their Halo 3 colours.
+    pub tints: Counts,
+    /// Each sprite drawn in Halo 2's HUD colour instead, with why:
+    /// `<hud>: <widget>: <why>`.
+    pub untinted: Vec<String>,
     /// Each HUD's owner and its `nhdt`, by key.
     pub pairs: Vec<(TagKey, TagKey)>,
     /// What each HUD leaves out: `<hud>: <widget>: <why>`.
@@ -54,9 +59,11 @@ impl HudStep {
     pub fn line(&self) -> String {
         let n = |c: &Counts| c.new + c.reused + c.variant;
         format!(
-            "HUDs {} ({} ramps, {} owners paired, {} widgets left out)",
+            "HUDs {} ({} ramps, {} tinted sprites, {} sprites in Halo 2's colour, {} owners paired, {} widgets left out)",
             n(&self.huds),
             n(&self.ramps),
+            n(&self.tints),
+            self.untinted.len(),
             self.pairs.len(),
             self.losses.len()
         )
@@ -86,6 +93,16 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
     let mut step = HudStep::default();
     let mut ramps: BTreeMap<(u32, u8), TagKey> = BTreeMap::new();
     let mut pages = h3map::bitmap::Pages::default();
+    let mut tints: BTreeMap<(u32, u8, String), TagKey> = BTreeMap::new();
+    // The colours of `ui\chud\globals`; with none, every sprite is drawn in
+    // Halo 2's colour and named.
+    let palette = match hud::palette(&mut set.main) {
+        Ok(p) => p,
+        Err(e) => {
+            step.untinted.push(format!("ui\\chud\\globals: {e}"));
+            hud::Palette::default()
+        }
+    };
     for id in set.main.tags_of_group(code) {
         let name = set.main.tag_name(id).unwrap_or("?").to_owned();
         let key = h3convert::structure::key(prefix, FourCC(*b"nhdt"), &format!("{name}{}", hud::NHDT_SUFFIX));
@@ -131,8 +148,47 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                 step.ramps.add(&o);
                 ramps.insert((bitmap.0, p.sequence), rkey);
             }
+            // One baked sprite a sprite and colour set (`hud::tinted`).
+            let mut untinted = Vec::new();
+            for p in plan.pieces.iter().filter(|p| p.role == hud::Role::Static) {
+                let Some(bitmap) = p.bitmap else { continue };
+                let t = match hud::tint(p, &palette) {
+                    Ok(t) => t,
+                    Err(why) => {
+                        untinted.push(format!("{}: {why}", p.name));
+                        continue;
+                    }
+                };
+                let tname = hud::tint_name(&t);
+                if tints.contains_key(&(bitmap.0, p.sequence, tname.clone())) {
+                    continue;
+                }
+                let tag = set.main.read_typed(bitmap).map_err(|e| e.to_string())?;
+                let bm = h3map::bitmap::Bitmap::read(&tag).map_err(|e| e.to_string())?;
+                let (w, h, texels) = match hud::sprite_texels(set, &mut pages, &bm, bitmap, p.sequence) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        untinted.push(format!("{}: the art did not decode: {e}", p.name));
+                        continue;
+                    }
+                };
+                let art = set.main.tag_name(bitmap).unwrap_or("?").to_owned();
+                let tkey = h3convert::structure::key(prefix, FourCC(*b"bitm"), &format!("{art}_tint{}_{tname}", p.sequence));
+                let c = h3_assets::ramp::baked(w, h, &hud::tinted(&texels, &t)).map_err(|e| e.to_string())?;
+                let b = Built::new_in(Game::Halo3, tkey.clone(), &c.root, &c.raw, Some(h3convert::objects::SELF_ID), &Refs::new(), None)
+                    .map_err(|e| e.to_string())?;
+                let o = store.put_built(source, CONVERTER, &b).map_err(|e| e.to_string())?;
+                step.tints.add(&o);
+                tints.insert((bitmap.0, p.sequence, tname), tkey);
+            }
+            step.untinted.extend(untinted.into_iter().map(|u| format!("{name}: {u}")));
             let (out, skipped) = hud::nhdt(&set.main, &plan, &name, prefix, &Shaders::default(), |p, _| {
-                ramps.get(&(p.bitmap?.0, p.sequence)).cloned()
+                if p.role.meter() {
+                    ramps.get(&(p.bitmap?.0, p.sequence)).cloned()
+                } else {
+                    let t = hud::tint(p, &palette).ok()?;
+                    tints.get(&(p.bitmap?.0, p.sequence, hud::tint_name(&t))).cloned()
+                }
             })
             .map_err(|e| e.to_string())?;
             let mut plan = plan;
