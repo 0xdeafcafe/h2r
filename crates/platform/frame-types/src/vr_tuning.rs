@@ -134,6 +134,7 @@ impl VrTuning {
             ("arm_ik.two_hand_span", self.arm_ik.two_hand_span),
             ("arm_ik.layer_settle_s", self.arm_ik.layer_settle_s),
             ("arm_ik.layer_max", self.arm_ik.layer_max),
+            ("arm_ik.gun_layer_max_deg", self.arm_ik.gun_layer_max_deg),
             ("cull.latency_ms", self.cull.latency_ms),
             ("cull.floor_deg", self.cull.floor_deg),
             ("cull.ceiling_deg", self.cull.ceiling_deg),
@@ -381,6 +382,9 @@ pub struct ArmIk {
     pub layer_settle_s: f32,
     /// The farthest a layer moves the hand or gun from the tracked pose.
     pub layer_max: f32,
+    /// The most the gun's layer turns the gun off the tracked hand, degrees:
+    /// a recoil kicks it, but its barrel stays near the aim.
+    pub gun_layer_max_deg: f32,
     /// The body heading the shoulders and the elbow pole hang from: it
     /// stays while the head turns less than this either side of it.
     pub heading_dead_deg: f32,
@@ -452,6 +456,7 @@ impl Default for ArmIk {
             hand_layer: 1.0,
             layer_settle_s: 0.6,
             layer_max: 0.08,
+            gun_layer_max_deg: 3.0,
             heading_dead_deg: 20.0,
             heading_rate_dps: 240.0,
             heading_max_lag_deg: 50.0,

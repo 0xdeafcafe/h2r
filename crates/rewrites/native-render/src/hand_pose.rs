@@ -372,6 +372,7 @@ fn layered(camera: &Camera, weapon_root: Option<&NodeMatrix>, p: &Placement, lay
     let t = frame_types::vr_tuning::get().arm_ik;
     let (Some(c), Some(root)) = (camera_frame(camera).filter(|_| t.enabled), retail_grip(camera, weapon_root)) else { return *p };
     let (_, motion) = layer.step(&inverse(&c).compose(&root), dt, t.gun_layer, &t);
+    let motion = arms::limit_turn(&motion, t.gun_layer_max_deg.to_radians());
     if arms::is_identity(&motion) {
         return *p;
     }

@@ -432,6 +432,17 @@ impl Layer {
     }
 }
 
+/// `m` with its turn cut to at most `max` radians about the same axis; its
+/// move kept.
+pub fn limit_turn(m: &NodeMatrix, max: f32) -> NodeMatrix {
+    let q = quat(m);
+    let q = if q[3] < 0.0 { q.map(|v| -v) } else { q };
+    let angle = 2.0 * q[3].clamp(-1.0, 1.0).acos();
+    let Some(axis) = norm([q[0], q[1], q[2]]).filter(|_| angle > max.max(0.0)) else { return *m };
+    let (s, c) = (max.max(0.0) / 2.0).sin_cos();
+    NodeMatrix { scale: m.scale, ..of_quat([axis[0] * s, axis[1] * s, axis[2] * s, c], m.position) }
+}
+
 /// Whether `m` moves nothing (to within rounding).
 pub fn is_identity(m: &NodeMatrix) -> bool {
     let q = quat(m);
@@ -720,6 +731,20 @@ mod tests {
     fn heading_deg(torso: &Torso) -> f32 {
         let h = torso.heading().unwrap();
         h[1].atan2(h[0]).to_degrees()
+    }
+
+    #[test]
+    fn a_layers_turn_is_cut_to_its_most_about_the_same_axis_and_its_move_kept() {
+        // 40 degrees about up, moved 2 cm: cut to 3 degrees about up.
+        let m = NodeMatrix { position: [0.02, 0.0, 0.0], ..of_quat([0.0, 0.0, (20f32).to_radians().sin(), (20f32).to_radians().cos()], [0.0; 3]) };
+        let cut = limit_turn(&m, (3f32).to_radians());
+        assert!((angle(cut.forward, [1.0, 0.0, 0.0]).to_degrees() - 3.0).abs() < 1e-3);
+        assert!(cut.forward[1] > 0.0, "the same way round");
+        assert!((cut.up[2] - 1.0).abs() < 1e-6, "about the same axis");
+        assert_eq!(cut.position, m.position);
+        // A turn within the most is left as it is.
+        let small = of_quat([0.0, 0.0, (1f32).to_radians().sin(), (1f32).to_radians().cos()], [0.0; 3]);
+        assert_eq!(limit_turn(&small, (3f32).to_radians()), small);
     }
 
     #[test]

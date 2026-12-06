@@ -1497,7 +1497,9 @@ The retail animation plays on top as layers (`arms::Layer`). Each is the
 retail frame in the retail camera's frame against its rest, a follower that
 settles over `layer_settle_s`: a quick motion (fire recoil, melee, grenade
 throw, weapon switch) shows; a held pose becomes the rest and fades out. The
-motion is weighted and capped at `layer_max` of travel.
+motion is weighted and capped at `layer_max` of travel; the gun's turn is also
+capped at `gun_layer_max_deg` (`arms::limit_turn`), so a recoil, melee or
+switch kicks the gun but its barrel stays within that of the aim ray.
 
 | Layer | Retail frame | Laid on | Weight |
 |---|---|---|---|

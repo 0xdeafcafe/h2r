@@ -150,6 +150,8 @@ arm_ik:
   hand_layer: 1.0
   layer_settle_s: 0.6
   layer_max: 0.08
+  # The gun's layer turns the gun at most this far off the hand (degrees).
+  gun_layer_max_deg: 3.0
   # The body heading the shoulders hang from: it holds while the head turns
   # within heading_dead_deg, then follows at heading_rate_dps, never more
   # than heading_max_lag_deg behind, leaning hand_lean of the way toward the

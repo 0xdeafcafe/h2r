@@ -23,6 +23,8 @@ pub type Slot = Arc<Mutex<Option<Result<VrCaptureReply, String>>>>;
 pub struct Ask {
     view: View,
     path: PathBuf,
+    /// The longest side the PNG may have (0: the eyes' own size).
+    max_px: u32,
     slot: Slot,
     /// Frames already tried whose read a newer one overtook.
     tries: u32,
@@ -132,10 +134,16 @@ fn held() -> std::sync::MutexGuard<'static, Option<Ask>> {
 /// or with a timeout once [`WAIT`] is up. Refused while another is armed,
 /// not yet taken and still in its wait.
 pub fn arm(view: View, path: PathBuf) -> Result<Slot, String> {
-    arm_for(view, path, WAIT)
+    arm_for(view, path, 0, WAIT)
 }
 
-fn arm_for(view: View, path: PathBuf, wait: Duration) -> Result<Slot, String> {
+/// [`arm`], the PNG shrunk until its longer side is at most `max_px`
+/// ([`shrink`]; 0 keeps the eyes' size).
+pub fn arm_shrunk(view: View, path: PathBuf, max_px: u32) -> Result<Slot, String> {
+    arm_for(view, path, max_px, WAIT)
+}
+
+fn arm_for(view: View, path: PathBuf, max_px: u32, wait: Duration) -> Result<Slot, String> {
     let now = Instant::now();
     let mut ask = held();
     // An ask whose method gave up (it timed out while the ask's read was in
@@ -145,7 +153,7 @@ fn arm_for(view: View, path: PathBuf, wait: Duration) -> Result<Slot, String> {
         return Err("a vr.capture is already waiting for its frame".into());
     }
     let slot = Slot::default();
-    let old = ask.replace(Ask { view, path, slot: Arc::clone(&slot), tries: 0, deadline: now + wait, answered: false });
+    let old = ask.replace(Ask { view, path, max_px, slot: Arc::clone(&slot), tries: 0, deadline: now + wait, answered: false });
     drop(ask);
     if let Some(old) = old {
         old.time_out(None);
@@ -196,6 +204,38 @@ pub fn poll(slot: &Slot, waited: Duration) -> Option<Result<VrCaptureReply, Stri
     )))
 }
 
+/// `rgba` (`w` by `h`) shrunk by the least whole factor that brings its
+/// longer side to at most `max_px`, each pixel the mean of its block (a
+/// partial block at the right or bottom edge is dropped). `max_px` 0, or an
+/// image already small enough, is returned as it is.
+pub fn shrink((w, h): (u32, u32), rgba: Vec<u8>, max_px: u32) -> ((u32, u32), Vec<u8>) {
+    let longest = w.max(h);
+    if max_px == 0 || longest <= max_px || rgba.len() != (w as usize) * (h as usize) * 4 {
+        return ((w, h), rgba);
+    }
+    let k = longest.div_ceil(max_px);
+    let (nw, nh) = (w / k, h / k);
+    let mut out = vec![0u8; (nw * nh * 4) as usize];
+    for y in 0..nh {
+        for x in 0..nw {
+            let mut sum = [0u32; 4];
+            for dy in 0..k {
+                let row = ((y * k + dy) * w + x * k) as usize * 4;
+                for px in rgba[row..row + k as usize * 4].chunks_exact(4) {
+                    for c in 0..4 {
+                        sum[c] += u32::from(px[c]);
+                    }
+                }
+            }
+            let at = ((y * nw + x) * 4) as usize;
+            for c in 0..4 {
+                out[at + c] = (sum[c] / (k * k)) as u8;
+            }
+        }
+    }
+    ((nw, nh), out)
+}
+
 /// The columns of `view` out of `rgba` (`w` by `h`, side-by-side eyes).
 /// `None` when the frame is not two eyes wide (an even width).
 pub fn crop(view: View, (w, h): (u32, u32), rgba: &[u8]) -> Option<((u32, u32), Vec<u8>)> {
@@ -244,6 +284,7 @@ impl Ask {
             let (size, rgba) = result.as_ref().map_err(Clone::clone)?;
             let ((w, h), pixels) = crop(self.view, *size, rgba)
                 .ok_or_else(|| format!("the frame ({}x{}) is not two eyes side by side", size.0, size.1))?;
+            let ((w, h), pixels) = shrink((w, h), pixels, self.max_px);
             let mut png = Vec::new();
             crate::png_out::encode_png(&mut png, &pixels, w, h).map_err(|e| format!("encoding the PNG: {e}"))?;
             if let Some(dir) = self.path.parent() {
@@ -278,6 +319,20 @@ mod tests {
     /// 4x2 RGBA: pixel values 0..8 in the red channel.
     fn frame() -> Vec<u8> {
         (0..8u8).flat_map(|i| [i, 0, 0, 255]).collect()
+    }
+
+    #[test]
+    fn a_shrunk_capture_averages_whole_blocks_down_to_the_longest_side() {
+        // 5 x 4, longest 5, at most 2: a factor of 3 leaves 1 x 1, the mean
+        // of the top-left 3 x 3 block.
+        let rgba: Vec<u8> = (0..20u8).flat_map(|i| [i * 10, 0, 255, 255]).collect();
+        let (size, out) = shrink((5, 4), rgba.clone(), 2);
+        assert_eq!(size, (1, 1));
+        let mean = [0u32, 1, 2, 5, 6, 7, 10, 11, 12].iter().map(|i| i * 10).sum::<u32>() / 9;
+        assert_eq!(out, vec![mean as u8, 0, 255, 255]);
+        // Already small enough, or no limit: as it was.
+        assert_eq!(shrink((5, 4), rgba.clone(), 5), ((5, 4), rgba.clone()));
+        assert_eq!(shrink((5, 4), rgba.clone(), 0), ((5, 4), rgba));
     }
 
     #[test]
@@ -427,10 +482,10 @@ mod tests {
 
         // An ask past its wait, still awaited, is answered by the next
         // frame instead of being read, and does not refuse a new capture.
-        let slot = arm_for(View::Eyes, PathBuf::from("/nonexistent/d.png"), Duration::ZERO).unwrap();
+        let slot = arm_for(View::Eyes, PathBuf::from("/nonexistent/d.png"), 0, Duration::ZERO).unwrap();
         assert!(take().is_none(), "past its wait: not read");
         assert!(slot.lock().unwrap().take().unwrap().unwrap_err().contains("15 s"));
-        let old = arm_for(View::Eyes, PathBuf::from("/nonexistent/e.png"), Duration::ZERO).unwrap();
+        let old = arm_for(View::Eyes, PathBuf::from("/nonexistent/e.png"), 0, Duration::ZERO).unwrap();
         let new = arm(View::Eyes, PathBuf::from("/nonexistent/f.png")).expect("an ask past its wait refuses nothing");
         assert!(old.lock().unwrap().take().unwrap().unwrap_err().contains("15 s"));
         assert!(new.lock().unwrap().is_none());
