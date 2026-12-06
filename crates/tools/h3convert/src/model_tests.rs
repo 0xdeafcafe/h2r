@@ -23,7 +23,7 @@ fn mesh(n: usize, shared: bool) -> ModelMesh {
         vertices.extend([vertex([x, 0.0, 0.0]), vertex([x + 1.0, 0.0, 0.0]), vertex([x, 1.0, 0.0])]);
         triangles.push([at, at + 1, at + 2]);
     }
-    ModelMesh { mesh: Mesh { vertices, parts: vec![Part { material: 0, kind: 0, triangles }], left_out: Vec::new(), colours: Vec::new() }, node: 0 }
+    ModelMesh { mesh: Mesh { vertices, parts: vec![Part { material: 0, kind: 0, triangles }], left_out: Vec::new(), colours: Vec::new(), water: Vec::new() }, node: 0 }
 }
 
 fn material(group: &str) -> Material {

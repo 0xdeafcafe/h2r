@@ -167,7 +167,8 @@ Steps per map, each put under `halo3\` into the Halo 3 store (`Store::open_game(
 | 2 | background sounds and sound environments the acoustics palettes name, with their sounds | [sound.md](sound.md) |
 | 3 | every structure BSP: an `sbsp` and an `ltmp` | `h3convert::structure::convert`, `to_store` ([geometry.md](geometry.md)) |
 | 4 | each BSP's lightmap bundle to `<data>/lightmaps/<map>-bsp<N>/` | `h3convert::lighting::convert` ([lighting.md](lighting.md), "The bundle") |
-| 5 | the maps the native materials read to `<data>/materials/<map>-bsp<N>/textures.h2tp` | `h3convert::textures::pack` ([materials.md](materials.md), "The texture pack") |
+| 3b | each BSP's cluster water surfaces and their looks to `<data>/materials/<map>-bsp<N>/water.h2wp` (removed for a BSP with none) | `h3convert::water::pack` ([water.md](../../rewrites/native-render/water.md), "The water pack") |
+| 5 | the maps the native materials and the water looks read to `<data>/materials/<map>-bsp<N>/textures.h2tp` | `h3convert::textures::pack` ([materials.md](materials.md), "The texture pack") |
 | 6 | the level: placed objects, the Halo 3 weapons and equipment of the `halo3` sandbox rows, stored Halo 3 shaders for materials a native family covers (the BSP's and the object models'), placeholders for the rest, the scenario, the entry `halo3/levels/<map>.toml` | `h3convert::scenario::convert`, `h3convert::arsenal::convert_item` ([materials.md](materials.md), "The stored material"; [scenario.md](scenario.md), "The import's level step"; [weapons.md](weapons.md)) |
 
 The command lives in `crates/apps/cmd-h1/src/h3_store_import.rs`, in the crate of `h2 import halo1`: the two share the store, the disc helpers and the `import` dispatch (`h1_cmd::run_import`). The disc-tier tests (`h3_store_import_tests.rs`, `$H3_ISO`) import Guardian into a temporary store, empty (the level refused) and over an extracted Halo 2 (`$H2_TAGS`; entered and built on load under both sandboxes).

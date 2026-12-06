@@ -324,7 +324,7 @@ pub struct Converted {
     /// What the collision could not carry.
     pub losses: Losses,
     /// Each stream the render meshes name that the conversion does not
-    /// carry (PRT, water: [`geometry::Mesh::left_out`]), with the pieces
+    /// carry (PRT, an instance's water: [`geometry::Mesh::left_out`]), with the pieces
     /// (cluster meshes and placements) whose mesh names it: named losses.
     pub left_out: BTreeMap<String, usize>,
     /// Definitions added as scaled copies for the collidable placements
@@ -342,6 +342,9 @@ pub struct Converted {
     /// The ambient sound: the background sound and sound environment
     /// palettes and each Halo 2 cluster's entries ([`crate::acoustics`]).
     pub acoustics: Acoustics,
+    /// The cluster meshes' water parts, out of the sections: the water
+    /// pack's surfaces ([`crate::water::split`]).
+    pub water: Vec<crate::water::WaterSurface>,
 }
 
 pub(crate) fn int(s: &Struct, name: &str) -> Result<i64> {
@@ -727,6 +730,9 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
     let mut pieces = Vec::new();
     let mut h1_meshes = Vec::new();
     let mut source = Counts::default();
+    // Each render method's path, for a water surface's look.
+    let method_paths: Vec<String> = materials.iter().map(|m| m.path.clone()).collect();
+    let render_method_path = |k: i16| usize::try_from(k).ok().and_then(|k| method_paths.get(k).cloned()).unwrap_or_default();
     let mut add = |src: Source,
                    cluster: u16,
                    mut m: geometry::Mesh,
@@ -796,13 +802,16 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         Ok(())
     };
     let mut left_out = BTreeMap::new();
+    let mut water = Vec::new();
     for (c, &mi) in cluster_meshes.iter().enumerate() {
         if mi < 0 {
             continue;
         }
-        let m = geometry::decode_mesh(&buffers, mesh(mi)?, None, None)?;
+        let mut m = geometry::decode_mesh(&buffers, mesh(mi)?, None, None)?;
         structure_streams(&m, &mut left_out);
         let tex = lit_clusters.get(c).copied().filter(|&t| t >= 0);
+        let method = |k: i16| render_method_path(k);
+        water.extend(crate::water::split(&mut m, mesh(mi)?, c as u32, tex.map(|t| t as u32), &method)?);
         add(Source::Cluster(c), c as u16, m, None, tex, None, &mut pieces)?;
     }
     for (i, p) in placements.iter().enumerate() {
@@ -833,6 +842,11 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         };
         let m = geometry::decode_mesh(&buffers, mesh(d.mesh)?, Some(k), uv)?;
         structure_streams(&m, &mut left_out);
+        if !m.water.is_empty() {
+            // The water pack holds the clusters' water: an instance's
+            // keeps its parts, drawn untessellated as their material.
+            *left_out.entry("an instance's water streams: its water parts draw untessellated; not carried".to_owned()).or_default() += 1;
+        }
         let cluster = cluster_of(&cluster_boxes, p.sphere.0);
         let tex = lit_instances.get(i).copied().filter(|&t| t >= 0);
         let per_vertex = if tex.is_none() { vertex_lit.get(&i).copied() } else { None };
@@ -943,6 +957,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         spill_parents,
         rewound_portals: vis.rewound,
         acoustics,
+        water,
     })
 }
 

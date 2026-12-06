@@ -15,6 +15,7 @@
 //! | structure | `h3convert::structure::convert` and `to_store`, each structure BSP | `halo3\<bsp path>.sbsp` and `.ltmp` |
 //! | lightmaps | [`lightmaps`]: each structure BSP's lighting through `h3convert::lighting::convert` | `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm` |
 //! | level | [`crate::h3_store_level::level`]: the placed objects, the Spartan's models and graphs (`h3convert::characters::convert_spartan`), the Halo 3 weapons and equipment of the `halo3` sandbox rows (`h3convert::arsenal`), its vehicles (`h3convert::vehicles`, each written over Halo 2's of its kind), the native Halo 3 shaders (the structure's and the object models') and the placeholder shaders, `h3convert::scenario::convert`, the entry | `halo3\<path>.weap`, `.eqip`, `.proj`, `.jpt!`, `.vehi` and their models, `halo3\<rm path>@<chart>.rmsh`, `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml` |
+//! | water packs | [`water_pack`]: each structure BSP's cluster water surfaces and their looks through `h3convert::water::pack` | `<data>/materials/<stem>-bsp<N>/water.h2wp` |
 //! | texture packs | [`texture_packs`]: each structure BSP's native materials' maps and the level's object materials' through `h3convert::textures::pack` | `<data>/materials/<stem>-bsp<N>/textures.h2tp` |
 //!
 //! A tag that does not convert (an interleaved bitmap, an image with no pixels
@@ -49,7 +50,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 45;
+pub const CONVERTER: u32 = 49;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
@@ -366,7 +367,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         let mut variants = BTreeMap::new();
         sounds(&mut store, &source, &mut set, &mut report);
         crate::h3_store_hud::hud(&mut store, &source, &mut set, &mut report);
-        let (bsps, materials) = structures(&mut store, &source, &mut set, &globals, &mut report, &mut variants);
+        let (bsps, materials) = structures(&mut store, &source, &mut set, &globals, &mut report, &mut variants, r.data);
         let checksums = lightmaps(r.data, &source.stem, &mut set, bsps.len(), &mut report);
         for (key, why) in &report.errors {
             store.record_error(&source.stem, key, why).map_err(|e| anyhow!("{e}"))?;
@@ -619,6 +620,7 @@ fn structures<R: std::io::Read + std::io::Seek>(
     globals: &[String],
     report: &mut MapReport,
     variants: &mut BTreeMap<TagKey, String>,
+    data: &std::path::Path,
 ) -> (Vec<Option<BspRef>>, BTreeSet<TagKey>) {
     let prefix = Game::Halo3.prefix();
     let mut refs = Vec::new();
@@ -675,10 +677,50 @@ fn structures<R: std::io::Read + std::io::Seek>(
         for (why, pieces) in &c.left_out {
             report.structure_losses.push(format!("{key}: {why} ({pieces} piece(s))"));
         }
+        water_pack(data, &source.stem, n, &c, set, report);
         materials.extend(h3_store_level::material_keys(&c));
         refs.push(put.then(|| h3_store_level::bsp_ref(&c)));
     }
     (refs, materials)
+}
+
+/// BSP `n`'s water (`c.water`) as its water pack, written to
+/// `<data>/materials/<stem>-bsp<N>/water.h2wp`, where the game's native
+/// world finds it by its structure checksum
+/// (docs/rewrites/native-render/water.md, "The water pack"); a BSP with
+/// none removes the one an earlier import wrote. A look that does not
+/// read, or a pack that does not write, is a named error under the
+/// `sbsp` key; the import goes on.
+fn water_pack<R: std::io::Read + std::io::Seek>(
+    data: &std::path::Path,
+    stem: &str,
+    n: usize,
+    c: &structure::Converted,
+    set: &mut h3map::resource::MapSet<R>,
+    report: &mut MapReport,
+) {
+    let path = content::water_pack::path_for(data, stem, n as u16);
+    if c.water.is_empty() {
+        if path.is_file() {
+            let _ = std::fs::remove_file(&path);
+        }
+        return;
+    }
+    let key = c.sbsp.clone();
+    let (pack, losses) = h3convert::water::pack(&mut set.main, c.checksum, &c.water);
+    for why in losses {
+        report.errors.push((key.clone(), format!("water: {why}")));
+    }
+    match pack.write(&path) {
+        Ok(()) => report.lightmaps.push(format!(
+            "{key}: water pack {} ({} looks, {} surfaces, {} triangles)",
+            path.display(),
+            pack.looks.len(),
+            pack.surfaces.len(),
+            pack.surfaces.iter().map(|s| s.triangles.len()).sum::<usize>()
+        )),
+        Err(e) => report.errors.push((key, format!("water pack: {}: {e}", path.display()))),
+    }
 }
 
 /// Every structure BSP's lighting as a Halo 3 lightmap bundle, written to

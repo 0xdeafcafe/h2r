@@ -436,16 +436,17 @@ fn water_mesh(corners: &[[(u16, u16); 3]], water_vertices: u32) -> (Buffers, Mes
 }
 
 #[test]
-fn a_mesh_s_water_streams_are_checked_against_its_water_parts_and_named() {
+fn a_mesh_s_water_streams_are_checked_against_its_water_parts_and_read() {
     // Riverworld's river: declaration 26 in slot 6 failed the structure BSP.
     let good = [[(0, 0), (2, 1), (3, 2)], [(0, 0), (3, 2), (4, 3)]];
     let (b, mesh) = water_mesh(&good, 4);
     let m = decode_mesh(&b, &mesh, None, None).unwrap();
     assert_eq!((m.vertices.len(), m.triangle_count()), (5, 3), "every triangle draws, the water too");
     assert_eq!(m.parts[1].triangles, vec![[0, 2, 3], [0, 3, 4]]);
-    assert_eq!(m.left_out.len(), 2, "{:?}", m.left_out);
-    assert!(m.left_out[0].contains("water triangles (declaration 26)"), "{:?}", m.left_out);
-    assert!(m.left_out[1].contains("water vertices (declaration 27)"), "{:?}", m.left_out);
+    assert!(m.left_out.is_empty(), "the water streams are carried: {:?}", m.left_out);
+    // Water vertex k holds 9 k .. 9 k + 8; vertex 1 is on no water triangle.
+    let w = |k: u16| Some(std::array::from_fn(|i| f32::from(9 * k) + i as f32));
+    assert_eq!(m.water, vec![w(0), None, w(1), w(2), w(3)]);
     // The same corners in another order are the same triangle.
     let turned = [[(2, 1), (3, 2), (0, 0)], [(0, 0), (3, 2), (4, 3)]];
     assert!(decode_mesh(&water_mesh(&turned, 4).0, &mesh, None, None).is_ok());
@@ -755,6 +756,7 @@ pub(crate) fn invented(place: Placement) -> structure::Converted {
         spill_parents: Vec::new(),
         rewound_portals: 0,
         acoustics: Default::default(),
+        water: Vec::new(),
     }
 }
 
@@ -1265,18 +1267,21 @@ fn disc_guardian_converts_with_the_source_s_triangles_and_vertices() {
     assert!(!sbsp.raws.is_empty() && sbsp.raws.len() <= c.sections.len());
 }
 
-/// Riverworld (Valhalla): its river's cluster meshes name the water
-/// streams (declarations 26 and 27), and its instanced equipment ambient
-/// PRT; the BSP converts with every triangle drawn and those streams named
-/// as losses (docs/tools/h3/geometry.md, "Water streams").
+/// Riverworld (Valhalla): its river's cluster meshes carry water parts
+/// with their streams (declarations 26 and 27), and its instanced
+/// equipment ambient PRT; the BSP converts with every triangle drawn: the
+/// water parts leave the sections as the water pack's surfaces, each
+/// vertex with its water values (docs/tools/h3/geometry.md, "Water
+/// streams"; docs/rewrites/native-render/water.md).
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO) and the Halo 2 disc ($H2_DISC)"]
-fn disc_riverworld_s_bsp_0_converts_with_its_water_streams_left_out() {
+fn disc_riverworld_s_bsp_0_converts_with_its_water_as_surfaces() {
     let Some((c, want)) = converted_with_tags("riverworld") else {
         return;
     };
+    let water: usize = c.water.iter().map(|w| w.surface.triangles.len()).sum();
     eprintln!(
-        "{} pieces, {} vertices, {} triangles, {} clusters ({} spill), {} definitions, {} placements, left out {:?}",
+        "{} pieces, {} vertices, {} triangles, {} clusters ({} spill), {} definitions, {} placements, {} water surfaces ({water} triangles), left out {:?}",
         c.pieces.len(),
         c.source.vertices,
         c.source.triangles,
@@ -1284,14 +1289,19 @@ fn disc_riverworld_s_bsp_0_converts_with_its_water_streams_left_out() {
         c.sections.len() - c.source_clusters,
         c.definitions.len(),
         c.placements.len(),
+        c.water.len(),
         c.left_out
     );
     assert_eq!(c.source.triangles, want);
-    assert_eq!(c.triangles(), c.source.triangles);
-    // Eleven cluster meshes carry the river: each names both water streams.
+    assert_eq!(c.triangles() + water, c.source.triangles);
+    // Eleven cluster meshes carry the river, every vertex with its water
+    // values; no water stream is a loss.
+    let clusters: std::collections::BTreeSet<u32> = c.water.iter().map(|w| w.surface.cluster).collect();
+    assert_eq!(clusters.len(), 11);
+    assert!(c.water.iter().all(|w| w.method.ends_with("riverworld_water_rough")));
+    assert!(c.water.iter().all(|w| w.surface.vertices.iter().all(|v| v.water[0] > 3.0 && v.water[0] < 3.3)), "the amplitude, about 3.178");
     let count = |what: &str| c.left_out.iter().find(|(k, _)| k.contains(what)).map(|(_, &n)| n);
-    assert_eq!(count("water triangles (declaration 26)"), Some(11));
-    assert_eq!(count("water vertices (declaration 27)"), Some(11));
+    assert_eq!(count("water"), None);
     assert!(count("ambient PRT occlusion (declaration 9)").is_some_and(|n| n > 0));
     // The river's material draws its water parts as transparent.
     let water = c
