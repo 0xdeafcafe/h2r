@@ -91,7 +91,7 @@ h3_render::register(&mut families);
 | Engine crate | Seam | Today's code that should sit behind it |
 |---|---|---|
 | `native-render` | `ShaderFamily`, `FrameStage` | `src/h1/`, `src/h3/`, `frame_graph/h3_exposure.rs` |
-| `sim-objects` | `MovementStep` and `MovementSteps` (`src/steps.rs`, built: `h3-sim` registers its step, keyed by the sandbox `MovementModel` word and claiming a definition by its format; a step reaches the host's world store, the object's `Motion` and its definition through `step(kind, object, &mut dyn StepHost)`), `VehicleBehaviour` | `src/h1.rs` (Halo 1 route), `vehicle_physics/h3_extension.rs` |
+| `sim-objects` | `MovementStep` and `MovementSteps` (`src/steps.rs`, built: `h3-sim` registers its step, keyed by the sandbox `MovementModel` word and claiming a definition by its format; a step reaches the host's world store, the object's `Motion` and its definition through `step(kind, object, &mut dyn StepHost)`), `DamageStep` and `DamageSteps` (`src/damage_steps.rs`, built the same way for a biped's hits and recharge), `VehicleBehaviour` | `src/h1.rs` (Halo 1 route), `vehicle_physics/h3_extension.rs` |
 | `tags` | layouts owned by the game crate | `h3_shader.rs`, `effects/h1_*.rs` |
 | `hs` | script slots and builtins | `h1_conversation.rs`, `h1_ai_slots/` |
 | `game-core` | settings rows | `h1_options.rs`, `h1_options_row.rs` |
@@ -120,5 +120,5 @@ where it is unless your change rewrites it anyway; the cleanup moves it.
 
 ## Not verified
 
-- The seam traits above are a shape, not code, except `game_render::live_cubes` and `sim-objects`'s `MovementStep`.
+- The seam traits above are a shape, not code, except `game_render::live_cubes` and the `sim-objects` seams (`MovementStep`, `DamageStep`).
 - Whether `games` crates need a guest-free tier like `rewrites` has.

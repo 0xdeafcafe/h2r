@@ -36,11 +36,11 @@ fn the_retail_fields_carry_the_numbers_of_the_same_meaning() {
     assert_eq!(float_at(&f[0], "maximum_falling_distance"), 14.0);
     assert_eq!(float_at(&f[0], "maximum_falling_velocity"), 9.479);
     assert_eq!(f[0].at("harmful_falling_velocity"), Some(&Val::floats(&[6.205, 8.011])));
-    let Some(Val::Block(t)) = r.at("block_d0") else { panic!("damage table") };
-    let Some(Val::Block(g)) = t[0].at("block_0") else { panic!("damage groups") };
-    assert!(matches!(g[0].at("string_0"), Some(Val::String(defs::Str::Text(n))) if n == "name65"));
-    let Some(Val::Block(m)) = g[0].at("block_4") else { panic!("armour modifiers") };
-    assert!(matches!(m[0].at("string_0"), Some(Val::String(defs::Str::Text(n))) if n == "name66"));
+    let Some(Val::Block(t)) = r.at("damage_table") else { panic!("damage table") };
+    let Some(Val::Block(g)) = t[0].at("damage_groups") else { panic!("damage groups") };
+    assert!(matches!(g[0].at("name"), Some(Val::String(defs::Str::Text(n))) if n == "name65"));
+    let Some(Val::Block(m)) = g[0].at("armor_modifiers") else { panic!("armour modifiers") };
+    assert!(matches!(m[0].at("name"), Some(Val::String(defs::Str::Text(n))) if n == "name66"));
     assert_eq!(float_at(&m[0], "damage_multiplier"), 0.75);
 }
 

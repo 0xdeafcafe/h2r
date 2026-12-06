@@ -1,7 +1,7 @@
 # Halo 3 bipeds
 
-Status: Design; slice 1 (the XEX map), slice 2 (the Halo 3 layouts), slice 3 (the `bipd`, `hlmt` and `jpt!` extensions and their `sim-tags` readers), slice 4 (the converter) and slice 5 (the system shell: `h3-sim`, the registered `MovementStep` and the engine's dispatch), slice 6 (the ground mode) slice 7 (the airborne mode, the jump, the landing classes, the dead mode's counters) and slice 8 (collision: the ground rule over a move's contacts, the jump and leave transitions) are built. A marked biped on the ground runs the ground mode once a host fills its motion and contacts (open); any other marked biped logs a named gap and runs Halo 2's update, and the Spartan and the Elite convert over Halo 2's player bipeds with Halo 3's numbers in their retail fields and extension, run Halo 2's update on them, and carry the `bipd·h3`, `hlmt·h3` and `jpt!·h3` markers ([animation.md](../tools/h3/animation.md), "The Spartan"). The slices at the end are the build order.
-Code: `crates/games/h3-sim/` (the system: `lookup.rs`, `state.rs`, `store.rs`, `seam.rs` with `register`, `biped.rs`, `ground.rs`, `air.rs`, `contact.rs`), `crates/rewrites/sim-objects/src/{movement,steps}.rs` (the model, the dispatch and the `MovementStep` seam it asks, [multi-game.md](../dev/multi-game.md)), `crates/rewrites/sim-objects/src/biped/update.rs` and `src/damage/apply.rs`, `src/damage_update.rs` (the branches), `crates/formats/tags/src/defs/unit.txt`, `hlmt.txt` and `jpt_.txt` (the extensions), `crates/rewrites/sim-tags/src/generated.rs` (their readers), `crates/tools/h3map/src/defs/bipd.txt`, `hlmt.txt`, `matg.txt` and `src/biped.rs` (Halo 3's layouts and their readers), `crates/tools/h3convert/src/characters.rs` (`spartan_biped`, `biped_numbers`, `damage_information`, the writers), `src/player_globals.rs` (the `matg` sheet), `src/arsenal.rs` (`damage`, the `jpt!` writer), `crates/formats/tags/src/defs/matg.txt` (its extension). Tests: `crates/games/h3-sim/tests/`.
+Status: Design; slice 1 (the XEX map), slice 2 (the Halo 3 layouts), slice 3 (the `bipd`, `hlmt` and `jpt!` extensions and their `sim-tags` readers), slice 4 (the converter), slice 5 (the system shell: `h3-sim`, the registered `MovementStep` and the engine's dispatch), slice 6 (the ground mode), slice 7 (the airborne mode, the jump, the landing classes, the dead mode's counters), slice 8 (collision: the ground rule over a move's contacts, the jump and leave transitions) and slice 9 (shields and damage: `h3_sim::damage` and the damage seam) are built. A marked biped on the ground runs the ground mode once a host fills its motion and contacts (open); any other marked biped logs a named gap and runs Halo 2's update, and the Spartan and the Elite convert over Halo 2's player bipeds with Halo 3's numbers in their retail fields and extension, run Halo 2's update on them (their hits and recharge run Halo 3's maths once a host supplies the tag bytes, [Shields and damage](#shields-and-damage)), and carry the `bipd·h3`, `hlmt·h3` and `jpt!·h3` markers ([animation.md](../tools/h3/animation.md), "The Spartan"). The slices at the end are the build order.
+Code: `crates/games/h3-sim/` (the system: `lookup.rs`, `state.rs`, `store.rs`, `seam.rs` with `register`, `biped.rs`, `ground.rs`, `air.rs`, `contact.rs`), `crates/rewrites/sim-objects/src/{movement,steps}.rs` (the model, the dispatch and the `MovementStep` seam it asks, [multi-game.md](../dev/multi-game.md)), `crates/games/h3-sim/src/damage/` (the shield and body maths), `crates/rewrites/sim-objects/src/damage_steps.rs` (the damage seam), `crates/rewrites/sim-objects/src/biped/update.rs` and `src/damage/instance.rs`, `src/damage_update.rs` (the branches), `crates/formats/tags/src/defs/unit.txt`, `hlmt.txt` and `jpt_.txt` (the extensions), `crates/rewrites/sim-tags/src/generated.rs` (their readers), `crates/tools/h3map/src/defs/bipd.txt`, `hlmt.txt`, `matg.txt` and `src/biped.rs` (Halo 3's layouts and their readers), `crates/tools/h3convert/src/characters.rs` (`spartan_biped`, `biped_numbers`, `damage_information`, the writers), `src/player_globals.rs` (the `matg` sheet), `src/arsenal.rs` (`damage`, the `jpt!` writer), `crates/formats/tags/src/defs/matg.txt` (its extension). Tests: `crates/games/h3-sim/tests/`.
 Switch: the sandbox field `movement` (`halo1`, `halo2`, `halo3`), read once at game start; see [Which objects](#which-objects).
 Research: [notes/2026-12-06-h3-bipeds-research.md](notes/2026-12-06-h3-bipeds-research.md).
 
@@ -238,21 +238,55 @@ match's `movement` model: `halo2` runs Halo 2's character physics,
 
 | Halo 2 entry | Branch for a marked victim | Halo 3 (**E**) |
 |---|---|---|
-| `d82e0`, the section pass (`sim_objects::damage::apply`) | `h3_sim::damage::apply`: amount, how one hit divides between shield and body, stun, the damage sections, armour modifiers | `0x820f43c8`: amount `0x8233a1f0`, shield `0x823396b8`, body `0x82339050`, table `0x820f5770` |
-| `d5de0`, the damage update (`sim_objects::damage_update`) | `h3_sim::damage::update`: shield and body stun countdowns and recharge | `0x820dd9e0` |
+| `d7b80`, the damage instance (`sim_objects::damage::instance`): its shield damage `d9110` and body damage `d8cb0` | `h3_sim::damage::apply` through `DamageStep::apply`: amount, how one hit divides between shield and body, stun, armour modifiers; one call after the notice and the section pass, for both | `0x820f43c8`: amount `0x8233a1f0`, shield `0x823396b8`, body `0x82339060`, table `0x820f5778` |
+| `d82e0`, the section pass (`sim_objects::damage::apply`) | unchanged: Halo 2's section effects run on the converted information; Halo 3's section responses (`0x8233b630`) are not ported | `0x8233b630` |
+| `d5de0`, the damage update (`sim_objects::damage_update`), its shield and body recharge (steps 7 to 9) | `h3_sim::damage::update` through `DamageStep::recharge`: shield and body stun countdowns and recharge; the flags, effects and replication Halo 2 keeps around them stay | `0x820dd9f0` |
 | `d9640`, the report; `15ce70`, the kill credit | unchanged: the events (`sim_objects::damage`) feed medals, stats, Theater and the HUD | |
-| `d6800`, depletion; `d6a70`, shield depleted | unchanged effects, called when Halo 3's maths says so | `0x823367c0` |
+| `d6800`, depletion; `d6a70`, shield depleted | unchanged effects, called when Halo 3's maths says so (`d6a70` when the shield empties; the pending-kill flag for the update's `d6800`) | `0x823367c0` |
+
+The seam is `sim_objects::damage_steps` (`DamageStep`, `DamageSteps`,
+`branch`), built as `steps.rs` is: a game registers one step, keyed by the
+`MovementModel` word, which serves a kind and claims a definition by its
+format; `h3_sim::register` registers it with the movement step. Only a
+biped is routed. The engine names no game: a hit crosses as a `Strike` (the
+victim's fractions and stun ticks in Halo 2's body fields, the `jpt!` and
+information addresses, the amount the instance carries, which of the shield
+and body the instance's gates let take it, the object's flag bits the
+maths reads, the hit material, the section, and `Scales`: the traits and
+difficulty the engine computes), a recharge as a `Tick`, and the amount of a
+record as `AmountIn` (`DamageStep::amount`, reached through
+`ScaleHost::blend` in `d9b60`'s scale). The step reads its numbers from the
+tag bytes the host holds (`InstanceHost::strike_tags`,
+`DamageHost::recharge_tags`); a host that holds none, or a read that fails,
+is a named gap and Halo 2's maths runs.
+
+What the XEX says (the full pseudo-code is [the damage maths
+note](notes/2026-12-06-h3-damage-maths.md)):
+
+| Question | Answer (**E**) |
+|---|---|
+| Fused sites | five: the amount's draw `0x8233a278` and blend `0x8233a2a0`, the shield's overflow `0x82339ab8`, the two stun ticks `0x82339c4c` and `0x823393ec` (double precision); the update has one more, the section level `0x820de594`; `0x820f43c8` has none |
+| Does a stopping shield pass damage to the body? | no: the body is left `amount - spill`, which is nothing when the shield holds; only a record whose byte `+0x69` is set hands the whole amount on, and a depleted shield hands on its overflow `(-shield * M0) / k` |
+| Body material | the record's `+0x80`, else the information's indirect material `+0xde`; the shield's is the information's `+0xdc`; each is a `matg` material whose `general_armor` and `specific_armor` pair with the `jpt!`'s `general_damage` and `specific_damage` in the table |
+| Amount versus `d9b60` | the draw, the blend and the record's multiplier are single precision and fused (Halo 2's are x87 and unfused), the spike bump `jpt +0x74` is added when the record's `+0x68` is set, and the clear-on-zero byte is `+0x69`; the owner modifier, relation or difficulty scale and the `0x820a15c0` zero come after, as in Halo 2 |
+| Traits | only game mode 2 with a player: damage resistance divides (`1 / trait` between 0.0001 and 1000, zero from 1000, none when the `jpt!` ignores it), the recharge trait scales the recharge and divides the shield's stun time, the shield vitality trait is the shield's ceiling (the overshield is twice it, plus one), and the player's trait block replaces the stun times and recharge numbers |
+| Difficulty | `0x820ca4e0` for units: kind 2 scales the shield's maximum, 1 the body's (neither for falling damage) and 3 the recharge; the engine computes them into `Scales` |
+| `h3_damage_flags` | bit 0 `shield_depletion_is_permanent`: `0x823367c0` locks the recharge; bit 2 `ai_do_not_damage_without_player`: `0x820f4f78`, the host's owner modifier; bit 3 `health_regrows_while_dead` and bit 4 `shield_recharge_plays_only_when_empty`: the update; bit 5 `ignore_force_minimum_transfer`: `0x8233c260`; bit 1 `shield_depletion_force_hard_ping` is read by none of the routines traced |
+
+A Halo 3 biped's instance leaves the frame's floats as the retail routines
+do (`+20` what the shield took, `+24` what the hit asked of the body, `+28`
+what the body lost, `+1c` what is left of the amount) and the pending-kill
+flag (`+10a` bit 13) as Halo 2's body damage does for the update to deplete.
 
 The step writes the object's body and shield fields Halo 2 keeps, so the
 HUD, the network codecs and the kill credit read them as for any biped.
 Halo 3's own state (stun timers, recharge phase) lives in the `H3` store.
 The damage information comes from the converted `hlmt`
 (`h3convert::characters::damage_information`, written through
-`objects::hlmt_root_edited`); the damage table comes from the globals
-sheet (choice 2). Halo 3's maths calls the player
-traits at fixed points (damage resistance, shield recharge rate, shield
-vampirism, overshield, speed); the port reads the traits the rules
-scripts set at the same points (choice 7).
+`objects::hlmt_root_edited`); the materials and the damage table come from
+the globals sheet (`Table::read` over `matg +0x150` and `damage_table`
+`+0xd0`, installed on a hit's first read by `table_in` and forgotten by
+`reset_table` at a map load).
 
 ## What stays Halo 2's
 
@@ -363,6 +397,17 @@ From [the research note](notes/2026-12-06-h3-bipeds-research.md#not-traced):
   Halo 3's `falling_damage` distances, speeds and `damage_table` do (their
   numbers match on `shared.map`; the field names are Halo 1's).
 - That Halo 2's `bipd` flag bits 9 to 11 are Halo 3's 8 to 10 by name only.
+- The damage routines not ported: the shield-damaged and depleted effects
+  (`0x823367c0`, `0x82233e08`), the shield vampirism trait (`+0x2d2`), the
+  section responses (`0x8233b630`), the owner's modifier (`0x820f4f78`) and
+  the impulse (`0x82339fb0`); the sections' regrowth is `update::section_decay`,
+  which the host's section step does not yet call.
+- That the `matg` table of a converted map reads as the XEX's: the strides
+  (`0xc`, `0x10`, `0x8`) and the search are the XEX's, and Assembly's retail
+  Halo 2 plugin (`Plugins/Halo2/matg.xml`) names `damage_table`,
+  `damage_groups` and `armor_modifiers` at `0xd0`, `0x0` and `0x4`; no
+  retail byte read of a Halo 3 `matg` has been made, and the XEX reads the
+  table at `+0xd8` of the loaded globals where Halo 3's plugin has `0xd4`.
 
 ## Related
 
@@ -388,7 +433,7 @@ Each slice is one lane. Accept is the test named, plus `cargo xtask test
 | 6 | Ground mode | built: `h3_sim::ground` (the ground solve `0x820e7a38` on the flat-ground path with the acceleration limit, the normaliser, the slope scale, the adhesion push, the speed scale and the crouch step, each fused operation placed by the disassembly, [the note](notes/2026-12-06-h3-bipeds-ground-solve.md)) and `h3_sim::biped::step_with`; the seam widened to `MovementStep::step(kind, object, &mut dyn StepHost)` with `sim_objects::steps::{Motion, StepHost}` (the host's world store, the object's motion record and `bipd`; `BipedHost::step_*` default to none); formula tests in `ground_tests`. Not ported, each a named `Unported`: the steep-ground case (normal's vertical part at or below `0.001`, with `climb_inflection_angle`), moving ground (`0x820e83c0`), a ground biped with no contact (slice 8). Turning stays Halo 2's facing: `0x82383248` picks pivot animations and turns a biped with `turns_without_animating`. Open: a live host filling `Motion` (the control record, root motion, contacts) and holding the `H3` store | 1, 5 | ~700 |
 | 7 | Airborne, jump, landing, dead | built: `h3_sim::air` (the airborne branch of `0x820e7a38`, the jump gate `0x82385110` and launch `0x82384e48`, the landing classes `0x82385230`, leaving the ground `0x82385420` with `airborne_reaction_time_scale`, `gravity_scale` `0x823463c0`, the dead counters and falling test `0x82388e48`, `0x82389ea0`), `biped::{enter_ground, enter_airborne}` and the airborne and landing branches of `step_with`; the seam's `Motion` gains `air_acceleration`, `unit_airborne`, `landing_speed`, `landing_forced`; the state gains `landing_kind`; formula tests in `air_tests`, [the note](notes/2026-12-06-h3-bipeds-air-and-dead.md). Not ported, each a named `Unported` or a stated gap: the dead mode's velocity (`biped::DEAD_VELOCITY`), an airborne tick with no gravity from the host (`air::NO_GRAVITY`), the airborne facing, the about-to-land ray. Open: a host filling `air_acceleration`, `gravity` (world gravity times the scale, `air::gravity`) and the landing speed from the move, and calling the mode changes (the jump gate, the leave test) from the ground tick | 6 | ~600 |
 | 8 | Collision | built: `h3_sim::contact` (`ground_from_contacts` `0x820e7498`: a point below `radius + origin.z - 0.001` with the most aligned normal above cos 30°, the skip flag, strict compares, three fused sites), `biped::step_contacts` (the ground normal from the contacts or the kept one; the ground mode's transitions in `0x82385508`'s order: landing, `air::jump_gate` and `air::launch`, `air::leaves_ground`), the state's `since_jump` and `no_ground_ticks` (the `H3` section is version 2), `sim_objects::steps::{Contact, Contacts, StepHost::contacts}` and the `Motion` fields the transitions read (`jump_held`, `jump_cooldown`, `up`, `jump_penalty`, `jump_hook`, `jump_assist`, `fixed_velocity`, `physics_ground`), `sim_collision::pill` (a pill's sweep, slide and contacts over `hulls`; faces exact, edges and corners not); formula tests and pill sweeps over a synthetic floor, slope and step in `collision_tests` and `pill`, [the note](notes/2026-12-06-h3-bipeds-collision.md). Not ported, each a named `Unported` or a stated gap: the steep case (`ground::STEEP`), moving ground (`ground::MOVING_GROUND`), a ground biped with no normal kept (`biped::NO_CONTACT`), the writer of the input's `+0x90` (the port keeps the picked contact's normal there; unsettled). Open: the engine host that builds a `Pill` from the `bipd`, slides it over the level's hulls and fills `contacts` and `Motion` | 7 | ~1200 |
-| 9 | Shields and damage | `h3_sim::damage::{apply, update}` and the two branches; formula tests; `probe.hit` run | 1, 4, 5 | ~700 |
+| 9 | Shields and damage | built, each number from the XEX ([damage maths note](notes/2026-12-06-h3-damage-maths.md)): `h3_sim::damage::{amount, apply, update}` (`numbers.rs` reads `Info`, `Effect`, the materials and the `Table`, with its reader over `matg`; `Halo3Damage` is the registered `DamageStep`), the seam `sim_objects::damage_steps` and the branches (`damage::instance`, `damage_update::update`, the amount through `ScaleHost::blend`); formula tests against hand-worked values (`h3-sim` `damage/tests.rs`), dispatch tests with a fake registered step (`instance/tests.rs`, `damage_update/tests.rs`). Open: `sim-bridge`'s live hosts answer `strike_tags`, `recharge_tags`, `recharge_definition` and `blend` from the guest tag index and fill `Strike` and `Scales` (flags, traits, difficulty, material, section), so the branch fires in a running game; the effects and responses listed under Not verified; the `probe.hit` run | 1, 4, 5 | ~700 |
 | 10 | Stun, impulse, lunge | `biped_stun`, `biped_accelerate`, the dash; formula tests | 7 | ~450 |
 | 11 | Agent API `probe.move` | method, params, result, tests, [agent-api.md](../extensions/agent/agent-api.md) | - | ~300 |
 | 12 | Runs and docs | the run tier script on Guardian; [animation.md](../tools/h3/animation.md) and [sandbox-audit.md](../tools/h3/sandbox-audit.md) lose the "Halo 2's player's" losses | 8, 9, 11 | ~150 |

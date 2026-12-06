@@ -466,9 +466,9 @@ fn disc_both_bipeds_carry_the_retail_numbers() {
     near(float_at(&c[0], "full_speed_multiplier"), 1.0, "full_speed_multiplier");
     let Some(Val::Block(f)) = m.at("block_140") else { panic!("falling damage") };
     near(float_at(&f[0], "maximum_falling_distance"), 14.0, "maximum_falling_distance");
-    let Some(Val::Block(t)) = m.at("block_d0") else { panic!("damage table") };
+    let Some(Val::Block(t)) = m.at("damage_table") else { panic!("damage table") };
     assert_eq!(t.len(), 2, "two damage tables");
-    let Some(Val::Block(g)) = t[0].at("block_0") else { panic!("damage groups") };
+    let Some(Val::Block(g)) = t[0].at("damage_groups") else { panic!("damage groups") };
     assert_eq!(g.len(), 21, "damage groups");
 }
 

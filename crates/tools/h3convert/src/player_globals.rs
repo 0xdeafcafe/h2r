@@ -13,7 +13,7 @@
 //! | `player_control`: `seconds_to_start`, `seconds_to_full_speed`, `decay_rate`, `full_speed_multiplier` | `player_control` (`+0xf0`) | the retail fields of the same names |
 //! | `falling_damage`: harmful distance, maximum distance | `+0x140`: `harmful_falling_distance`, `maximum_falling_distance` | retail |
 //! | `falling_damage`: maximum velocity, damage velocity bounds | `+0x140` `+0x5c` (maximum, harmful low, harmful high) | `maximum_falling_velocity`, `harmful_falling_velocity` |
-//! | `damage_table`: damage groups and their armour modifiers | `block_d0` (`+0xd0`) | retail: the table, group name, armour name and multiplier |
+//! | `damage_table`: damage groups and their armour modifiers | `damage_table` (`+0xd0`) | retail: the table, group name, armour name and multiplier |
 //! | `player_information` | none | the `h3` extension (`h3_walking_speed` to `h3_maximum_stun_time`) |
 //! | `falling_damage`: the six damage effects | none | the extension (`h3_falling_damage` to `h3_distance_damage`), the `jpt!` converted as an item's |
 //! | `grenades`: four slots (fragmentation, plasma, spike, firebomb), each a maximum count, throwing effect, pickup `eqip` and projectile | `grenades` (`+0x100`, two slots) | the first two slots' count, pickup and projectile in the retail block; all four in the `h3_grenades` extension block (docs/rewrites/h3-weapons.md, choice 4); each reference converted as a dependency ([`arsenal::convert_grenades`]) |
@@ -92,9 +92,9 @@ pub fn sheet_record(
     set(&mut e, "harmful_falling_velocity", Val::floats(&[f.damage_velocity_bounds.0, f.damage_velocity_bounds.1]))?;
     set(&mut r, "block_140", Val::Block(vec![e]))?;
 
-    let td = d.child("block_d0").expect("matg damage table");
-    let gd = d.child("block_d0.block_0").expect("matg damage groups");
-    let md = d.child("block_d0.block_0.block_4").expect("matg armour modifiers");
+    let td = d.child("damage_table").expect("matg damage table");
+    let gd = d.child("damage_table.damage_groups").expect("matg damage groups");
+    let md = d.child("damage_table.damage_groups.armor_modifiers").expect("matg armour modifiers");
     let mut tables = Vec::new();
     for table in &g.damage_tables {
         let mut groups = Vec::new();
@@ -102,20 +102,20 @@ pub fn sheet_record(
             let mut modifiers = Vec::new();
             for (armor, multiplier) in &group.armor_modifiers {
                 let mut m = defs::default_record(md);
-                set(&mut m, "string_0", Val::text(&name(*armor)))?;
+                set(&mut m, "name", Val::text(&name(*armor)))?;
                 set(&mut m, "damage_multiplier", Val::Float(*multiplier))?;
                 modifiers.push(m);
             }
             let mut x = defs::default_record(gd);
-            set(&mut x, "string_0", Val::text(&name(group.name)))?;
-            set(&mut x, "block_4", Val::Block(modifiers))?;
+            set(&mut x, "name", Val::text(&name(group.name)))?;
+            set(&mut x, "armor_modifiers", Val::Block(modifiers))?;
             groups.push(x);
         }
         let mut t = defs::default_record(td);
-        set(&mut t, "block_0", Val::Block(groups))?;
+        set(&mut t, "damage_groups", Val::Block(groups))?;
         tables.push(t);
     }
-    set(&mut r, "block_d0", Val::Block(tables))?;
+    set(&mut r, "damage_table", Val::Block(tables))?;
 
     let p = &g.player_information;
     for (path, v) in [
