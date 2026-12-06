@@ -305,3 +305,49 @@ fn what_could_not_be_tested_is_said_and_deleted_objects_are_skipped() {
         out.notes
     );
 }
+
+fn pane_hit(owner: Owner, part: u8, material: u16, shader: u32, distance: f32, transparent: bool) -> StructureHit {
+    let mut h = wall_hit(owner, part, material, shader, distance, &[]);
+    h.hit.transparent = transparent;
+    h
+}
+
+#[test]
+fn transparent_parts_in_front_of_and_behind_the_opaque_hit_are_listed_nearest_first() {
+    // An opaque wall at 12; a layer-15 pane in front at 6, one behind it at
+    // 20, and a layer-5 part (an opaque-list part another layer draws) at 9.
+    let hits = vec![
+        pane_hit(Owner::Cluster(3), 1, 5, 0x0123, 6.0, true),
+        pane_hit(Owner::Instance(2), 4, 7, 0x0777, 20.0, true),
+        pane_hit(Owner::Cluster(7), 3, 8, 0x0123, 9.0, false),
+    ];
+    let layers = [
+        LayerPart { layer: 5, owner: Owner::Cluster(7), part: 3, shader: 0x0123 },
+        // A layer-3 item is the world pass's, not an entry.
+        LayerPart { layer: 3, owner: Owner::Cluster(7), part: 3, shader: 0x0123 },
+        // A layer-8 item of the front pane puts it in two layers.
+        LayerPart { layer: 8, owner: Owner::Cluster(3), part: 1, shader: 0x0123 },
+    ];
+    let out = transparents(Some(12.0), hits, &layers, &names);
+    let rows: Vec<(u8, u8, f32, bool, &str)> = out
+        .iter()
+        .map(|t| (t.layer, t.part, t.distance, t.behind_opaque, t.toggle.as_str()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (8, 1, 6.0, false, "structure.cluster3.part1"),
+            (15, 1, 6.0, false, "structure.cluster3.part1"),
+            (5, 3, 9.0, false, "structure.cluster7.part3"),
+            (15, 4, 20.0, true, "structure.instance2.part4"),
+        ]
+    );
+    assert_eq!((out[0].cluster, out[0].instance), (Some(3), None));
+    assert_eq!((out[3].cluster, out[3].instance), (None, Some(2)));
+    assert_eq!(out[0].shader.as_deref(), Some("levels\\a30\\shaders\\wall"));
+    assert_eq!(out[0].point, [6.0, 0.0, 0.0]);
+    // With no opaque hit nothing is behind one.
+    let none = transparents(None, vec![pane_hit(Owner::Cluster(3), 1, 5, 0x0123, 6.0, true)], &[], &names);
+    assert_eq!(none.len(), 1);
+    assert!(!none[0].behind_opaque);
+}

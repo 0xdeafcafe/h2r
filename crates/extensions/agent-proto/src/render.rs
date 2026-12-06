@@ -1524,6 +1524,37 @@ pub struct RenderPickParams {
     /// two later.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lights: bool,
+    /// Also list every structure part the ray crosses in layer 15 (the
+    /// sorted transparents) and in the other non-opaque structure layers
+    /// the frame drew (the answer's `transparents`), including those
+    /// behind the opaque hit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub transparents: bool,
+}
+
+/// One non-opaque structure part a `render.pick` ray crosses
+/// (`transparents: true`): a layer-15 part or a part of another
+/// non-opaque layer pass. A part in two layers is two entries.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PickTransparent {
+    /// The part's cluster (none for instanced geometry).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<u16>,
+    /// The part's instanced-geometry placement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance: Option<u16>,
+    pub part: u8,
+    /// The layer that draws it: 15, or 5, 7, 8, 20 and the like.
+    pub layer: u8,
+    /// The part's shader tag name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shader: Option<String>,
+    pub distance: f32,
+    pub point: [f32; 3],
+    /// An opaque structure hit is nearer than this part.
+    pub behind_opaque: bool,
+    /// The `render.toggle` name that hides this part.
+    pub toggle: String,
 }
 
 /// One light's contribution at a `render.pick` point, on one layer.
@@ -1655,6 +1686,10 @@ pub struct RenderPick {
     /// first (only when the call asked, `lights`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lights: Option<Vec<PickLight>>,
+    /// The non-opaque structure parts the ray crosses, nearest first,
+    /// not cut by `limit` (only when the call asked, `transparents`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transparents: Option<Vec<PickTransparent>>,
     /// Things the pick could not test, as sentences.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,

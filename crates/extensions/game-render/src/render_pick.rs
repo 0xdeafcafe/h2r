@@ -9,13 +9,13 @@
 
 use std::collections::HashMap;
 
-use agent_proto::{PickHit, PickPart, RenderPick, RenderPickParams, pick_kind};
+use agent_proto::{PickHit, PickPart, PickTransparent, RenderPick, RenderPickParams, pick_kind};
 use frame_scene::{FrameScene, LayerOwner, RenderCamera};
 use guest_layout::GuestMemory;
 use native_render::structure_toggles::Target;
 use native_render::world::Owner;
 use render_bridge::native_scene_lists::{ObjectFacts, object_facts};
-use render_bridge::native_world::StructurePick;
+use render_bridge::native_world::{StructureHit, StructurePick};
 
 /// Hits answered when the call gives no `limit`.
 const DEFAULT_LIMIT: usize = 8;
@@ -58,7 +58,24 @@ fn source(m: &mut dyn GuestMemory, p: &RenderPickParams) -> Result<RenderPick, S
     let names = map.map(|map| tag_names(&map)).unwrap_or_default();
     let layers = layer_parts(&scene, index);
     let scene_id = scene.id.frame;
-    Ok(assemble(
+    let opaque = structure.as_ref().ok().and_then(|pick| {
+        pick.hits
+            .iter()
+            .filter(|h| !h.hit.transparent)
+            .map(|h| h.hit.distance)
+            .min_by(f32::total_cmp)
+    });
+    let wanted = p.transparents.then(|| {
+        // The parts the frame draws in the layers the world pass does not
+        // own, besides the world's own transparents (layer 15).
+        let extra: Vec<(Owner, u8)> = layers
+            .iter()
+            .filter(|l| !OPAQUE_LAYERS.contains(&l.layer))
+            .map(|l| (l.owner, l.part))
+            .collect();
+        render_bridge::native_world::pick_parts(m, origin, dir, camera.far, &extra)
+    });
+    let mut answer = assemble(
         Pose {
             frame: scene_id,
             view: view.key.to_string(),
@@ -72,8 +89,20 @@ fn source(m: &mut dyn GuestMemory, p: &RenderPickParams) -> Result<RenderPick, S
         &layers,
         &|index| names.get(&index).cloned(),
         p.limit.unwrap_or(DEFAULT_LIMIT),
-    ))
+    );
+    match wanted {
+        Some(Ok(hits)) => answer.transparents = Some(transparents(opaque, hits, &layers, &|index| names.get(&index).cloned())),
+        Some(Err(why)) => answer.notes.push(format!("transparents not tested: {why}")),
+        None => {}
+    }
+    Ok(answer)
 }
+
+/// The layers the world pass draws opaque geometry in: not `transparents`.
+const OPAQUE_LAYERS: [u8; 2] = [1, 3];
+
+/// The layer of the world's sorted transparents.
+const TRANSPARENT_LAYER: u8 = 15;
 
 /// The display lens the frame draws a view through: its projection factor
 /// widens the guest's. Under it a window point is where the pixel is.
@@ -190,6 +219,56 @@ pub fn ndc_of(p: &RenderPickParams, window: [u32; 2]) -> Result<[f32; 2], String
         ));
     }
     Ok([u * 2.0 - 1.0, 1.0 - v * 2.0])
+}
+
+/// The non-opaque structure parts a ray crosses, nearest first. `hits` are
+/// the world's transparent parts and the parts of `layers`' non-opaque
+/// layers the ray met (`render_bridge::native_world::pick_parts`); a
+/// transparent part is in layer 15 and in each of `layers` that names it. A
+/// part is `behind_opaque` when the nearest opaque structure hit
+/// (`opaque`, its distance) is nearer.
+pub fn transparents(
+    opaque: Option<f32>,
+    hits: Vec<StructureHit>,
+    layers: &[LayerPart],
+    name: &dyn Fn(u32) -> Option<String>,
+) -> Vec<PickTransparent> {
+    let mut out = Vec::new();
+    for h in hits {
+        let w = h.hit;
+        let (cluster, instance) = match w.owner {
+            Owner::Cluster(c) => (u16::try_from(c).ok(), None),
+            Owner::Instance(i) => (None, u16::try_from(i).ok()),
+        };
+        let mut in_layers: Vec<u8> = layers
+            .iter()
+            .filter(|l| l.owner == w.owner && l.part == w.part && !OPAQUE_LAYERS.contains(&l.layer))
+            .map(|l| l.layer)
+            .collect();
+        if w.transparent {
+            in_layers.push(TRANSPARENT_LAYER);
+        }
+        in_layers.sort_unstable();
+        in_layers.dedup();
+        let behind_opaque = opaque.is_some_and(|d| d < w.distance);
+        for layer in in_layers {
+            out.push(PickTransparent {
+                cluster,
+                instance,
+                part: w.part,
+                layer,
+                shader: h
+                    .shader
+                    .map(|s| name(s).unwrap_or_else(|| format!("tag {s:#06x}"))),
+                distance: w.distance,
+                point: w.point,
+                behind_opaque,
+                toggle: Target::Part(w.owner, w.part).toggle(),
+            });
+        }
+    }
+    out.sort_by(|a, b| a.distance.total_cmp(&b.distance).then(a.layer.cmp(&b.layer)));
+    out
 }
 
 /// The answer: structure and object hits of one ray, nearest first.
