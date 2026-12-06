@@ -8,9 +8,9 @@
 //! | Step | What it does | Writes |
 //! |---|---|---|
 //! | Key | Reads `concepts/chosen.yaml`, the set's `set.yaml`, its passes and the key painting, each against its digest; draws the passes again from the pinned camera and refuses when they differ from the stored ones (the geometry changed) | nothing |
-//! | Measure, suggest | Qualifies each region (`look::region`), pools the qualified samples by role and ranks the fitting starter picks against their swatches | nothing |
+//! | Measure, suggest | Qualifies each region (`look::region`), pools the qualified samples by role and ranks the fitting starter picks against their swatches; measures the key's sun and fill under the document's current lights (`look::light`) | nothing |
 //! | Draft | Checks each row of a staged look against the measured key and keeps it | nothing |
-//! | Generate | Plans the typed patch with the last receipt (hand edits kept), build-checks the candidate, draws before and after previews and each region's outline overlay | the previews in the cache |
+//! | Generate | Plans the typed patch with the last receipt (hand edits kept): the materials, then the mood's sun and fill (`patch::with_mood`); build-checks the candidate, draws before and after previews, each under its own lights, and each region's outline overlay | the previews in the cache |
 //! | Confirm | The owner confirms each measured outline | nothing |
 //! | Accept | Rechecks the proposal's revision, every file's digest and the confirmations, then writes `look.yaml`, `look.receipt.json` and the patched `blockout.yaml` as one block-out undo step (`Blockout::commit_with`) | `sources/<map>/look.yaml`, `look.receipt.json`, `blockout.yaml` |
 //!
@@ -34,6 +34,7 @@ use crate::concepts::passes::{self, Eye, Passes};
 use crate::concepts::{self as c};
 use crate::look::colour::{Swatch, Swatches};
 use crate::look::patch::{self, Plan, Receipt};
+use crate::look::light::LightReport;
 use crate::look::{self, Evidence, Inputs, LookDoc, ManualSpec, Measured, Row};
 
 /// Drafts and proposals kept in memory.
@@ -394,14 +395,23 @@ impl App {
         Ok((m, ev, info))
     }
 
+    /// The key's sun and fill, measured under the document's current
+    /// lights (the template's with its mood over them).
+    fn look_light(key: &Key, m: &Measured) -> Result<LightReport, RpcError> {
+        let lights = crate::viewport::blockout_textured::lights(key.doc.mood.as_ref()).map_err(|e| err(code::FAILED, e))?;
+        Ok(look::light::measure(&key.inputs(), m, &lights))
+    }
+
     /// `look.measure`: every region of the key view qualified or skipped,
-    /// and each role's ranked picks.
+    /// each role's ranked picks, and the key's light.
     pub fn look_measure(&mut self, map: Option<&str>, set: Option<&str>, manual: &[ManualSpec]) -> Result<Value, RpcError> {
         let key = self.look_key(map, set)?;
         let (m, ev, swatches) = self.look_measured(&key, manual)?;
+        let light = Self::look_light(&key, &m)?;
         let mut v = key.json();
         v["measured"] = m.json();
         v["roles"] = json!(ev.iter().map(Evidence::json).collect::<Vec<_>>());
+        v["light"] = light.json();
         v["swatches"] = swatches;
         Ok(v)
     }
@@ -410,7 +420,9 @@ impl App {
     pub fn look_suggest(&mut self, map: Option<&str>, set: Option<&str>, manual: &[ManualSpec]) -> Result<Value, RpcError> {
         let key = self.look_key(map, set)?;
         let (m, ev, swatches) = self.look_measured(&key, manual)?;
-        let draft = look::suggest(&ev, manual);
+        let light = Self::look_light(&key, &m)?;
+        let mut draft = look::suggest(&ev, manual);
+        look::suggest_light(&mut draft, &light);
         let skipped: Vec<Value> = m
             .regions
             .iter()
@@ -428,6 +440,7 @@ impl App {
             "key": key.key,
             "look": look::draft_json(&draft),
             "roles": ev.iter().map(Evidence::json).collect::<Vec<_>>(),
+            "light": light.json(),
             "unassigned": unassigned,
             "skipped": skipped,
             "swatches": swatches,
@@ -446,12 +459,14 @@ impl App {
             e
         };
         let doc = LookDoc::parse(value).map_err(rows_err)?;
-        if doc.defaults.is_empty() {
-            return Err(refused("the look sets no default: give defaults {role: material}"));
+        if doc.defaults.is_empty() && doc.sun.is_none() && doc.fill.is_none() {
+            return Err(refused("the look sets nothing: give defaults {role: material}, sun or fill"));
         }
         let (m, ev, _) = self.look_measured(&key, &doc.swatches)?;
+        let light = Self::look_light(&key, &m)?;
         let starter = Starter::builtin().map_err(|e| err(code::FAILED, e.to_string()))?;
-        let rows = look::check(&doc, &m, &ev, &starter);
+        let mut rows = look::check(&doc, &m, &ev, &starter);
+        rows.extend(look::check_light(&doc, &light));
         if rows.iter().any(|r| !r.ok) {
             return Err(rows_err(rows));
         }
@@ -509,9 +524,18 @@ impl App {
         let visible: BTreeSet<usize> = key.passes.faces.iter().filter(|&&f| f > 0).map(|&f| f as usize - 1).collect();
         let plan = patch::plan(&key.doc, &key.built, &visible, &d.look.materials(), last_receipt.as_ref(), &starter)
             .map_err(refused)?;
+        let plan = patch::with_mood(
+            plan,
+            &key.doc,
+            d.look.sun.as_ref().map(|l| &l.value),
+            d.look.fill.as_ref().map(|l| &l.value),
+            last_receipt.as_ref(),
+        )
+        .map_err(refused)?;
         if plan.changes.is_empty() && plan.conflicts.is_empty() {
-            return Err(refused("the look changes nothing: every default is already the level's"));
+            return Err(refused("the look changes nothing: every default, the sun and the fill are already the level's"));
         }
+        let light = Self::look_light(&key, &m)?;
         let revision = plan_gen::revision(&key.doc);
         let blockout_path = self.blockout.path().map(Path::to_path_buf).ok_or_else(|| err(code::NO_DOCUMENT, "no block-out document is open"))?;
         let blockout_sha = sha_of(&blockout_path);
@@ -529,7 +553,11 @@ impl App {
         }
         // The files Accept writes beside the document.
         let look_path = sources.join(look::FILE);
-        let look_text = c::yaml_text(&look::file_json(&d.look, &ev, &key.set, &key.key, &key.pinned["painting"], &key.pinned["clay"]));
+        let look_text = c::yaml_text(&look::with_light(
+            look::file_json(&d.look, &ev, &key.set, &key.key, &key.pinned["painting"], &key.pinned["clay"]),
+            &d.look,
+            &light,
+        ));
         let receipt = json!({
             "version": look::VERSION,
             "proposal": id,
@@ -556,8 +584,10 @@ impl App {
             std::fs::write(&p, bytes).map_err(|e| err(code::FAILED, format!("{}: {e}", p.display())))?;
             Ok(p)
         };
-        let before = write("before.png", png(w, h, &look::preview(&key.doc, &key.built, &key.passes, &swatches)).map_err(refused)?)?;
-        let after = write("after.png", png(w, h, &look::preview(&plan.candidate, &key.built, &key.passes, &swatches)).map_err(refused)?)?;
+        let lights_of = |d: &Document| crate::viewport::blockout_textured::lights(d.mood.as_ref()).map_err(|e| err(code::FAILED, e));
+        let (lights_before, lights_after) = (lights_of(&key.doc)?, lights_of(&plan.candidate)?);
+        let before = write("before.png", png(w, h, &look::preview(&key.doc, &key.built, &key.passes, &swatches, &lights_before)).map_err(refused)?)?;
+        let after = write("after.png", png(w, h, &look::preview(&plan.candidate, &key.built, &key.passes, &swatches, &lights_after)).map_err(refused)?)?;
         // Every region the patch's defaults rest on is confirmed by the owner.
         let mut confirm: Vec<String> = Vec::new();
         for e in &ev {
@@ -567,6 +597,12 @@ impl App {
             for f in &e.from {
                 confirm.push(format!("{}/{}", f.brush, e.role));
             }
+        }
+        // And those the sun and fill were measured from.
+        if (d.look.sun.is_some() || d.look.fill.is_some())
+            && let Some(l) = light.measured()
+        {
+            confirm.extend(l.from.iter().cloned());
         }
         confirm.sort();
         confirm.dedup();
@@ -605,6 +641,7 @@ impl App {
             "patch": plan.patch_json(),
             "conflicts": plan.conflicts.iter().map(patch::Conflict::json).collect::<Vec<_>>(),
             "impacts": plan.impacts.iter().map(patch::Impact::json).collect::<Vec<_>>(),
+            "light": light.json(),
             "skipped": skipped,
             "confirm": confirm,
             "files": file_rows,

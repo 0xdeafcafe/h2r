@@ -537,7 +537,8 @@ impl ViewportView {
                     .or_else(|| starter_map::Template::builtin().ok().map(|t| t.multiplayer.base))
                     .unwrap_or_default();
                 let looks = blockout_textured::Looks::Disc(blockout_textured::Sources::of(app, &base));
-                self.blockout_textured.start(blockout_rev.0, built, looks);
+                let mood = app.blockout.doc().and_then(|d| d.mood.clone());
+                self.blockout_textured.start(blockout_rev.0, built, looks, mood);
             }
             self.blockout_rev = Some(blockout_rev);
         }

@@ -8,7 +8,7 @@
 //! |---|---|
 //! | Looks | `dev` and unresolved shaders use the viewport's neutral surface. [`scenario_edit::scene::shader_looks`] reads resolved shaders from the base map or the map named in `materials.yaml`. |
 //! | Surfaces | the build's faces and world-aligned texture coordinates share one 2.56-world-unit tile scale. |
-//! | Quick | `content_kit::stage::light::bake_preview` lights the faces with a broad sun and sky fill, packed into one lightmap page. |
+//! | Quick | `content_kit::stage::light::bake_preview` lights the faces with a broad sun and sky fill, packed into one lightmap page: the template's `lights` with the document's `mood` over them ([`lights`]), the lights the build lights the map with. |
 //!
 //! Draft (the viewport's angle-shaded faces, `blockout::draft_faces`) is
 //! drawn the moment the document builds; this runs on a thread of its own
@@ -17,8 +17,8 @@
 
 use std::sync::mpsc;
 
-use blockout_build::{Built, Starter};
-use content_kit::stage::layout::{Layout, Light, Player};
+use blockout_build::{Built, Mood, Starter};
+use content_kit::stage::layout::{Layout, Light, Lights, Player};
 use content_kit::stage::light::{self, Baked};
 use scenario_edit::MapSource;
 use scenario_edit::geometry::WorldPart;
@@ -110,6 +110,22 @@ pub(crate) fn quick_layout() -> Result<Layout, String> {
         .map_err(|e| e.to_string())?;
     layout.bays[0].light = Light::Day;
     Ok(layout)
+}
+
+/// [`quick_layout`] lit by `mood` over the template's `lights`
+/// (`blockout_build::mood`); with none, the template's exactly.
+pub(crate) fn quick_layout_lit(mood: Option<&Mood>) -> Result<Layout, String> {
+    let mut layout = quick_layout()?;
+    if let Some(m) = mood {
+        m.apply(&mut layout.lights);
+    }
+    Ok(layout)
+}
+
+/// The lights a document lights with: the template's, its `mood` over
+/// them. The look flow measures and previews under these.
+pub(crate) fn lights(mood: Option<&Mood>) -> Result<Lights, String> {
+    quick_layout_lit(mood).map(|l| l.lights)
 }
 
 fn shift(mut look: Look, by: usize) -> Look {
@@ -226,9 +242,10 @@ pub(crate) fn assemble(built: &Built, from: Resolution, baked: Option<&Baked>) -
     Textured { scene, report }
 }
 
-/// Quick light over `built`'s faces, with the template's `lights`.
-pub(crate) fn bake(built: &Built) -> Result<Baked, String> {
-    let mut layout = quick_layout()?;
+/// Quick light over `built`'s faces, with the template's `lights` and
+/// `mood` over them.
+pub(crate) fn bake(built: &Built, mood: Option<&Mood>) -> Result<Baked, String> {
+    let mut layout = quick_layout_lit(mood)?;
     layout.lights.fill = layout.lights.fill.map(|channel| channel * 1.35);
     layout.lights.sun.power *= 0.85;
     light::bake_preview(&layout, &built.brushed.mesh).map_err(|e| e.to_string())
@@ -237,8 +254,8 @@ pub(crate) fn bake(built: &Built) -> Result<Baked, String> {
 /// The whole preview: looks from `sources`, Quick light over the faces. A
 /// bake that fails still gives the textured faces, sun-lit, with the reason
 /// in the report.
-pub(crate) fn make(built: &Built, from: Resolution) -> Textured {
-    let baked = bake(built);
+pub(crate) fn make(built: &Built, from: Resolution, mood: Option<&Mood>) -> Textured {
+    let baked = bake(built, mood);
     let mut out = assemble(built, from, baked.as_ref().ok());
     out.report.quick_error = baked.err();
     out
@@ -265,8 +282,8 @@ pub(crate) struct Preview {
 
 impl Preview {
     /// Starts the preview of `built`, which is revision `rev` of the
-    /// document; one still running is dropped.
-    pub fn start(&mut self, rev: u64, built: Built, looks: Looks) {
+    /// document, lit by its `mood`; one still running is dropped.
+    pub fn start(&mut self, rev: u64, built: Built, looks: Looks, mood: Option<Mood>) {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let from = match looks {
@@ -274,7 +291,7 @@ impl Preview {
                 #[cfg(test)]
                 Looks::Made(r) => r,
             };
-            let _ = tx.send(make(&built, from));
+            let _ = tx.send(make(&built, from, mood.as_ref()));
         });
         self.job = Some((rev, rx));
         self.ready = None;
@@ -376,6 +393,34 @@ pub(crate) mod tests {
         assert!(l.lights.sun.power > 0.0);
     }
 
+    /// The Quick page reads the document's mood: no mood is the template's
+    /// page exactly; two moods over the same faces give two pages.
+    #[test]
+    fn the_quick_page_is_the_templates_without_a_mood_and_changes_with_one() {
+        use blockout_build::mood::{Fill, Sun};
+        let built = courtyard_with(&[]);
+        let template = bake(&built, None).unwrap();
+        assert_eq!(bake(&built, Some(&Mood::default())).unwrap().page.pixels, template.page.pixels);
+        assert_eq!(quick_layout_lit(None).unwrap(), quick_layout().unwrap());
+        let dusk = Mood {
+            sun: Some(Sun { azimuth: 30.0, elevation: 12.0, color: [1.0, 0.55, 0.3], intensity: 0.8 }),
+            fill: Some(Fill { color: [0.4, 0.5, 1.0], intensity: 0.2 }),
+            sky: None,
+        };
+        let noon = Mood {
+            sun: Some(Sun { azimuth: 200.0, elevation: 80.0, color: [1.0, 1.0, 0.95], intensity: 1.5 }),
+            fill: Some(Fill { color: [0.8, 0.9, 1.0], intensity: 0.5 }),
+            sky: None,
+        };
+        let a = bake(&built, Some(&dusk)).unwrap();
+        let b = bake(&built, Some(&noon)).unwrap();
+        assert_ne!(a.page.pixels, b.page.pixels, "two lights, two pages");
+        assert_ne!(a.page.pixels, template.page.pixels);
+        let l = lights(Some(&dusk)).unwrap();
+        assert_eq!((l.sun.azimuth, l.sun.power), (30.0, 0.8));
+        assert_eq!((l.flat, l.dark), (quick_layout().unwrap().lights.flat, quick_layout().unwrap().lights.dark));
+    }
+
     #[test]
     fn faces_are_drawn_under_their_materials_looks_and_lit_by_the_quick_page() {
         let built = courtyard_with(&[
@@ -385,7 +430,7 @@ pub(crate) mod tests {
         ]);
         assert!(built.report.materials.len() >= 2, "{:?}", built.report.materials);
         let from = fixture_resolution(&built);
-        let t = make(&built, from);
+        let t = make(&built, from, None);
         assert_eq!(t.report.quick_error, None);
         assert!(t.report.quick.is_some_and(|s| s.is_power_of_two()));
         assert_eq!(t.report.missing, Vec::<String>::new());
@@ -402,7 +447,7 @@ pub(crate) mod tests {
             assert!(b.vertices.iter().all(|v| v.uv.iter().all(|c| c.is_finite())));
         }
         // The sun and the sky fill reach the faces: the page is not one grey.
-        let baked = bake(&built).unwrap();
+        let baked = bake(&built, None).unwrap();
         let (lo, hi) = baked.page.pixels.chunks(4).fold((255u8, 0u8), |(l, h), p| (l.min(p[1]), h.max(p[1])));
         assert!(hi > lo, "the page has light and shade: {lo}..{hi}");
     }
@@ -446,7 +491,7 @@ pub(crate) mod tests {
     #[test]
     fn dev_brushes_keep_the_neutral_surface_beside_textured_ones() {
         let built = courtyard_with(&[("floor", "starter/human_floor"), ("wall", "dev")]);
-        let t = make(&built, fixture_resolution(&built));
+        let t = make(&built, fixture_resolution(&built), None);
         assert!(t.scene.world.batches.iter().any(|b| b.texture.is_none()));
         assert!(t.scene.world.batches.iter().any(|b| b.texture.is_some()));
     }
@@ -501,7 +546,7 @@ pub(crate) mod tests {
                 ("wall", &format!("starter/{set}_wall")),
                 ("trim", &format!("starter/{set}_trim")),
             ]);
-            let t = make(&built, resolve(&built, &sources));
+            let t = make(&built, resolve(&built, &sources), None);
             assert_eq!(t.report.missing, Vec::<String>::new(), "{set}");
             assert_eq!(t.report.textured, t.report.shaders, "{set}");
             assert!(t.report.quick.is_some(), "{set}: {:?}", t.report.quick_error);

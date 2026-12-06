@@ -6,6 +6,7 @@
 //!   for them (slice 1).
 //! - [`doc`]: `blockout.yaml`, the brushes (slice 2).
 //! - [`materials`]: the starter materials, the disc's shaders in three sets.
+//! - [`mood`]: the level's sun, sky fill and sky over the template's.
 //! - [`solid`]: convex solids in the world, clipped and subtracted.
 //! - [`build`]: the document to a structure of faces, materials and
 //!   collision that `content_kit::stage::kit::install_with` writes as the
@@ -19,12 +20,14 @@ pub mod build;
 pub mod doc;
 pub mod gauges;
 pub mod materials;
+pub mod mood;
 pub mod solid;
 
 pub use build::{Built, FaceOwner, Instance, InstanceFace, InstanceHull, Report, build, instance, material_name};
 pub use doc::{Brush, Document, Form};
 pub use gauges::{Gauges, Measured};
 pub use materials::Starter;
+pub use mood::Mood;
 
 /// What can go wrong.
 #[derive(Debug, thiserror::Error)]
