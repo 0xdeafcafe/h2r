@@ -13,6 +13,15 @@ player:
   # The first-person arms Halo 1's globals name (`matg +0x17c`): Halo 1's
   # weapon graphs bind the arms' nodes by name, which Halo 2's arms lack.
   arms:        { group: mode, path: 'halo1\characters\cyborg\fp\fp' }
+  # The shield and health alarms of each player unit's HUD (`unhi +0x3c0`),
+  # as the import stores them: one sheet per Halo 1 unit HUD.
+  alarms:
+    multiplayer: { group: hudg, path: 'halo1\ui\hud\cyborg_mp' }
+    campaign:    { group: hudg, path: 'halo1\ui\hud\cyborg' }
+# Halo 1's globals as the import stores them: water sounds, grenade rows,
+# the multiplayer announcer and falling damage
+# (docs/tools/h1/assets/global-sounds.md).
+globals: { group: matg, path: 'halo1\globals\globals' }
 roles:
   weapon.rifle.automatic:  { group: weap, path: 'halo1\weapons\assault rifle\assault rifle' }
   weapon.pistol:           { group: weap, path: 'halo1\weapons\pistol\pistol' }

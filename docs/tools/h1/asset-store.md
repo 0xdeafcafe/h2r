@@ -76,7 +76,7 @@ tag path of the store (`crates/tools/workspace/src/sandbox.rs`).
 | `content/core/sandboxes/halo2.sandbox.yaml` | Halo 2's |
 | `content/halo1/sandboxes/halo1.sandbox.yaml` | Halo 1's (offered when the store has `halo1\` tags) |
 
-A sandbox row names a role (`weapon.rifle.automatic`, `vehicle.warthog`) and the tag that fills it; `characters`, `aliases`, `starting` and `keep` complete the table, and `workspace::sandbox::resolve` drops rows whose tag the store lacks. A placed object takes the target's row for its role, is dropped on `none`, and is a build error with no row, alias or `none`. File fields, the example YAML and the resolution rules: [reference](notes/2026-12-05-asset-store-reference.md#the-sandbox-table).
+A sandbox row names a role (`weapon.rifle.automatic`, `vehicle.warthog`) and the tag that fills it; `characters`, `aliases`, `starting` and `keep` complete the table, and `workspace::sandbox::resolve` drops rows whose tag the store lacks. The `globals` and `player.alarms` rows name the sheets that give a build Halo 1's global sounds, grenade rows, falling damage, announcer and HUD alarms ([global-sounds.md](assets/global-sounds.md)). A placed object takes the target's row for its role, is dropped on `none`, and is a build error with no row, alias or `none`. File fields, the example YAML and the resolution rules: [reference](notes/2026-12-05-asset-store-reference.md#the-sandbox-table).
 
 ## Build on load
 
@@ -231,6 +231,7 @@ Each Halo 1 group has one entry point (`bitm`, `snd!`, `lsnd`/`snde`, `mode`, `a
 | sandbox parse, resolve, each "Placed object" row, both shipped files | `crates/tools/workspace/src/sandbox_tests.rs` | invented store |
 | build for (level, sandbox), each input moves the key, shared-map globals, no player unit is a named error | `level_sandbox.rs`, `level_sandbox_tests.rs` | invented store |
 | equal-sequence bitmaps each decode from one built map | `bitmaps_with_equal_sequences_each_decode_from_the_built_map` (`h1-assets/src/bitmaps/store.rs`) | invented bitmaps |
+| the globals and unit HUD sheets, and their copy into a build's `matg`, `mulg` and `hudg` | `globals_sheet_tests.rs` (`h1objects`), `sandbox_globals_tests.rs` (`workspace`) | invented tags |
 | object keys, templates, unhandled group, dedup | `crates/tools/h1objects/src/to_store_tests.rs`; `#[ignore]` `tests/to_store_disc.rs` | invented; owner's disc, `H1_CE_DIR` |
 | a level's closure holds no key outside `halo1\` and listed templates | `crates/tools/h1convert/src/level_tests.rs` | invented set |
 | the import: unlisted level with error, rerun skips, `--force`, Halo 2 missing, `status`, `errors` | `crates/apps/cmd-h1/src/h1_store_import_tests.rs`; `#[ignore]` `h1_import_tests.rs` | invented; owner's disc and maps |
@@ -252,3 +253,4 @@ Each Halo 1 group has one entry point (`bitm`, `snd!`, `lsnd`/`snde`, `mode`, `a
 | Live map gate | knows no store level's id | Live |
 | h2x levels | not listed | `game_core::new_maps` |
 | Halo 1 AI characters | stay retail Halo 2 `char` tags in every sandbox | `characters` rows |
+| Halo 1's flashlight, melee material and co-op teleport sounds | stay Halo 2's | [global-sounds.md](assets/global-sounds.md) |

@@ -238,6 +238,48 @@ fn sandbox_player_arms_are_halo1s_and_checked() {
     assert!(matches!(&e, Error::Row { row, .. } if row == "player.arms"), "{e}");
 }
 
+/// Halo 1's sandbox names its globals sheet and both player units' alarm
+/// sheets; Halo 2's names none. A sheet the store lacks is dropped and
+/// named (the build keeps the level's own fields), and a sheet of the
+/// wrong group is a row error.
+#[test]
+fn sandbox_globals_and_alarm_sheets_are_halo1s_and_dropped_when_missing() {
+    let set = shipped();
+    let globals = k("matg", r"halo1\globals\globals");
+    let mp = k("hudg", r"halo1\ui\hud\cyborg_mp");
+    let camp = k("hudg", r"halo1\ui\hud\cyborg");
+    assert_eq!(set[1].globals, Some(globals.clone()));
+    assert_eq!(set[1].player_alarms, [Some(mp.clone()), Some(camp.clone())]);
+    assert_eq!((set[0].globals.clone(), set[0].player_alarms.clone()), (None, [None, None]));
+    let named = set[1].named();
+    for (row, key) in [("globals", &globals), ("player.alarms.multiplayer", &mp), ("player.alarms.campaign", &camp)] {
+        assert!(named.iter().any(|(r, k)| r == row && k == key), "{row} not named");
+    }
+    let mut store = full_store();
+    assert!(store.remove(&globals));
+    assert!(store.remove(&camp));
+    let r = resolve(shipped(), &store).unwrap();
+    let h1 = r.get("halo1").unwrap();
+    assert_eq!(h1.globals, None);
+    assert_eq!(h1.player_alarms, [Some(mp), None]);
+    for (row, key) in [("globals", &globals), ("player.alarms.campaign", &camp)] {
+        assert!(
+            r.unavailable.iter().any(|(f, rw, k)| f == "halo1.sandbox.yaml" && rw == row && k == key),
+            "{row} not listed as unavailable"
+        );
+    }
+    let text = "sandbox: x\nname: X\nprefix: ''\nhealth: halo2\nhud: halo2\nplayer:\n  \
+                multiplayer: { group: bipd, path: 'a\\mp' }\n  campaign: { group: bipd, path: 'a\\camp' }\n\
+                globals: { group: hudg, path: 'a\\globals' }\n";
+    let e = Sandbox::parse("x.sandbox.yaml", text).unwrap_err();
+    assert!(matches!(&e, Error::Row { row, .. } if row == "globals"), "{e}");
+    let text = "sandbox: x\nname: X\nprefix: ''\nhealth: halo2\nhud: halo2\nplayer:\n  \
+                multiplayer: { group: bipd, path: 'a\\mp' }\n  campaign: { group: bipd, path: 'a\\camp' }\n  \
+                alarms:\n    multiplayer: { group: hudg, path: 'a\\hud' }\n    campaign: { group: matg, path: 'a\\hud' }\n";
+    let e = Sandbox::parse("x.sandbox.yaml", text).unwrap_err();
+    assert!(matches!(&e, Error::Row { row, .. } if row == "player.alarms.campaign"), "{e}");
+}
+
 #[test]
 fn sandbox_a_sandbox_with_no_tags_in_the_store_is_not_offered() {
     let store: BTreeSet<TagKey> = small().iter().filter(|s| s.id == "aa").flat_map(|s| s.named()).map(|(_, k)| k).collect();
