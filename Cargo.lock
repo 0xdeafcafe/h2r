@@ -4254,6 +4254,7 @@ dependencies = [
  "live-telemetry",
  "logging",
  "map",
+ "native-render",
  "render-bridge",
  "runtime",
  "sim-bridge",

@@ -37,6 +37,9 @@ sim-bridge = { path = "../../engine/sim-bridge" }
 sim-world.workspace = true
 tags.workspace = true
 
+# The cinematic pass parameters (h1_cinematics.rs, behind `gpu`).
+native-render = { path = "../../engine/native-render", optional = true }
+
 [features]
 # Each feature turns on the same feature of the core, and this crate's own deps.
 # `gpu` by default so `-p h1-runtime` alone builds and tests what the game
@@ -44,7 +47,7 @@ tags.workspace = true
 # pass their own.
 default = ["gpu"]
 desktop-runtime = ["game-core/desktop-runtime", "game-render/desktop-runtime", "render-bridge/native-render"]
-gpu = ["game-core/gpu", "game-render/gpu", "desktop-runtime"]
+gpu = ["game-core/gpu", "game-render/gpu", "desktop-runtime", "dep:native-render"]
 
 [dev-dependencies]
 # Core's shared test helpers for the Halo 1 modules' tests.

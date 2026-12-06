@@ -38,8 +38,8 @@ const NONE: u32 = u32::MAX;
 const AI_GROUP: u32 = 0x4000_0000;
 const AI_KIND: u32 = 0xc000_0000;
 
-const MAGICALLY_SEE_PLAYERS: u16 = h1_ai_slots::CONTROL;
-const MAGICALLY_SEE_OBJECT: u16 = h1_ai_slots::SEE_OBJECT;
+const MAGICALLY_SEE_PLAYERS: u16 = ai_slots::CONTROL;
+const MAGICALLY_SEE_OBJECT: u16 = ai_slots::SEE_OBJECT;
 const BUILTIN_TABLE: u32 = 0x0047_44e0;
 const EVAL_ARGUMENTS: u32 = 0x0020_9d50;
 const EVAL_RETURN: u32 = 0x0020_9ae0;
@@ -92,12 +92,12 @@ impl hooks::Feature for AiControl {
             &points::HS_UNIT_GRENADE_COUNT,
             "count actors trying to enter a Halo 1 vehicle",
             |call| {
-                if call.arg_u32("opcode") != Some(u32::from(h1_ai_slots::VEHICLE_COUNT))
+                if call.arg_u32("opcode") != Some(u32::from(ai_slots::VEHICLE_COUNT))
                     || !is_converted_campaign(call)
                 {
                     return Ok(Flow::Continue);
                 }
-                let Some(operation) = call_operation(call, h1_ai_slots::VEHICLE_COUNT) else {
+                let Some(operation) = call_operation(call, ai_slots::VEHICLE_COUNT) else {
                     return Ok(Flow::Continue);
                 };
                 call.answer_async(move |cx| Box::pin(dispatch(cx, operation)))

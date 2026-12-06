@@ -737,7 +737,8 @@ pub fn install_model(
             strips: false,
         },
     )
-    .and_then(|c| c.install(set, path))
+    .map_err(|e| anyhow!("mode: {e}"))?
+    .install(set, path)
     .map_err(|e| anyhow!("mode: {e}"))?;
 
     let material = rebuild::ModelMaterial {

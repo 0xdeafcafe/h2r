@@ -45,6 +45,7 @@ workspace_library(
     deps = [
         "//crates/engine/engine:engine",
         "//crates/engine/hud-kit-core:hud-kit-core",
+        "//crates/engine/native-render:native-render",
         "//crates/engine/render-bridge:render-bridge",
         "//crates/engine/sim-bridge:sim-bridge",
         "//crates/engine/sim-world:sim-world",
@@ -83,6 +84,7 @@ workspace_test(
     deps = [
         "//crates/engine/engine:engine",
         "//crates/engine/hud-kit-core:hud-kit-core",
+        "//crates/engine/native-render:native-render",
         "//crates/engine/render-bridge:render-bridge",
         "//crates/engine/sim-bridge:sim-bridge",
         "//crates/engine/sim-world:sim-world",
