@@ -562,14 +562,20 @@ pub fn run(args: Vec<String>) -> Result<()> {
     run_with_theater(args, Some(theater::open_library))
 }
 
+/// The disc the game was started with, for the bake queue's reads: the
+/// baker runs before `run_with_theater` has parsed it, so it is set once
+/// the disc is known.
+static BAKE_DISC: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
 /// One job of the game's lightmap bake queue, through `h2 lighting
-/// lightmaps`'s bake on the game's device.
+/// lightmaps`'s bake on the game's device, reading the game's own disc.
 fn bake_lightmaps(
     job: &game::lightmap_queue::Job,
     device: &light_bake::wgpu::Device,
     queue: &light_bake::wgpu::Queue,
 ) -> std::result::Result<content::lightmap_recipe::BakeOutput, String> {
-    cmd_live::lighting::bake_for_game(&job.map, job.bsp, job.tier, &job.root, device, queue)
+    let disc = BAKE_DISC.get().cloned();
+    cmd_live::lighting::bake_for_game(&job.map, job.bsp, job.tier, &job.root, disc, device, queue)
         .map_err(|e| format!("{e:#}"))
 }
 
@@ -841,6 +847,7 @@ pub(crate) fn run_with_theater(
     let disc = disc
         .or_else(|| std::env::var_os("H2_DISC").map(PathBuf::from))
         .context(USAGE)?;
+    let _ = BAKE_DISC.set(disc.clone());
     // --icons, then H2_ICONS, then auto: follow the device in use
     // (docs/platform/input/button-icons.md).
     let icons = boot::icons::IconOptions {

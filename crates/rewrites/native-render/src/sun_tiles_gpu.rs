@@ -36,6 +36,9 @@ use std::num::NonZeroU64;
 
 use wgpu::util::DeviceExt;
 
+use std::sync::Arc;
+
+use crate::sun_casters::{Cutout, CutoutAddress, CutoutRange};
 use crate::sun_tiles::{SunCaster, SunPlan, SunTilePlanner};
 
 /// The atlas's texel format.
@@ -167,12 +170,259 @@ fn fs_receive(i: Recv) -> Term {
 }
 "#;
 
-/// A mesh in world space: positions and per-vertex normals.
+/// The caster tiles' alpha-tested vertex stage ([`SunShadows`]'s
+/// `vs_cut`): the tile's transform as `vs_tile`'s, and the model's texture
+/// coordinate through the stage's transform. With [`CUT_FRAGMENT_WGSL`]
+/// ([`cut_wgsl`]).
+pub(crate) const CUT_TILE_WGSL: &str = r#"
+struct Draw {
+    clip: array<vec4f, 4>,
+    tile: array<vec4f, 4>,
+    rect: vec4f,
+    light: vec4f,
+    bias: vec4f,
+    depth: vec4f,
+};
+@group(0) @binding(0) var<uniform> d: Draw;
+
+fn apply(m: array<vec4f, 4>, p: vec3f) -> vec4f {
+    let q = vec4f(p, 1.0);
+    return vec4f(dot(m[0], q), dot(m[1], q), dot(m[2], q), dot(m[3], q));
+}
+
+@vertex
+fn vs_cut(@location(0) p: vec3f, @location(2) uv: vec2f) -> CutIn {
+    var o: CutIn;
+    var q = apply(d.clip, p);
+    q.z = clamp(q.z, 0.0, 1.0);
+    o.pos = q;
+    o.uv = uv * cut.transform.xy + cut.transform.zw;
+    return o;
+}
+"#;
+
+/// The alpha-tested caster draws' fragment stage (`fs_cut`), shared by the
+/// object-shadow tiles and the sun's cascades (`sun_world::SunDepth`): the
+/// material's alpha test on the image's alpha, read from a storage buffer
+/// (four texels a word) at group 1 ([`cut_layout`]) with the stage's
+/// addressing and filter. A fragment that fails it writes no depth, so
+/// light passes the hole. A vertex stage `vs_cut` writes [`CutIn`]'s
+/// coordinate already through `cut.transform`.
+pub(crate) const CUT_FRAGMENT_WGSL: &str = r#"
+struct Cut {
+    // xy scale, zw offset of the texture coordinate.
+    transform: vec4f,
+    // width, height, then the u and v addressing: 0 repeat, 1 mirror,
+    // 2 clamp, 3 border, 4 mirror once.
+    shape: vec4u,
+    // the comparison (sun_casters::AlphaCompare::code), the reference,
+    // bilinear, the border's alpha.
+    test: vec4u,
+};
+@group(1) @binding(0) var<uniform> cut: Cut;
+@group(1) @binding(1) var<storage, read> texels: array<u32>;
+
+struct CutIn {
+    @builtin(position) pos: vec4f,
+    @location(0) uv: vec2f,
+};
+
+// Index `i` of `n` under addressing `mode`; -1 outside a bordered image.
+fn address(i: i32, n: i32, mode: u32) -> i32 {
+    if mode == 0u {
+        return ((i % n) + n) % n;
+    }
+    if mode == 1u {
+        let t = ((i % (2 * n)) + 2 * n) % (2 * n);
+        return select(2 * n - 1 - t, t, t < n);
+    }
+    if mode == 3u && (i < 0 || i >= n) {
+        return -1;
+    }
+    return clamp(i, 0, n - 1);
+}
+
+fn texel(x: i32, y: i32) -> f32 {
+    let w = i32(cut.shape.x);
+    let h = i32(cut.shape.y);
+    let u = address(x, w, cut.shape.z);
+    let v = address(y, h, cut.shape.w);
+    if u < 0 || v < 0 {
+        return f32(cut.test.w) / 255.0;
+    }
+    let i = u32(v * w + u);
+    return f32((texels[i >> 2u] >> ((i & 3u) * 8u)) & 0xffu) / 255.0;
+}
+
+fn alpha(uv_in: vec2f) -> f32 {
+    var uv = uv_in;
+    if cut.shape.z == 4u {
+        uv.x = abs(uv.x);
+    }
+    if cut.shape.w == 4u {
+        uv.y = abs(uv.y);
+    }
+    let size = vec2f(f32(cut.shape.x), f32(cut.shape.y));
+    if cut.test.z == 0u {
+        let p = floor(uv * size);
+        return texel(i32(p.x), i32(p.y));
+    }
+    let p = uv * size - vec2f(0.5);
+    let b = vec2i(floor(p));
+    let f = p - floor(p);
+    let top = mix(texel(b.x, b.y), texel(b.x + 1, b.y), f.x);
+    let bottom = mix(texel(b.x, b.y + 1), texel(b.x + 1, b.y + 1), f.x);
+    return mix(top, bottom, f.y);
+}
+
+fn passes(a: f32) -> bool {
+    let v = u32(round(clamp(a, 0.0, 1.0) * 255.0));
+    let r = cut.test.y;
+    let f = cut.test.x;
+    if f == 0u {
+        return false;
+    }
+    if f == 1u {
+        return v < r;
+    }
+    if f == 2u {
+        return v == r;
+    }
+    if f == 3u {
+        return v <= r;
+    }
+    if f == 4u {
+        return v > r;
+    }
+    if f == 5u {
+        return v != r;
+    }
+    if f == 6u {
+        return v >= r;
+    }
+    return true;
+}
+
+@fragment
+fn fs_cut(i: CutIn) {
+    if !passes(alpha(i.uv)) {
+        discard;
+    }
+}
+"#;
+
+/// `vertex` (a `vs_cut`) with the shared fragment stage
+/// [`CUT_FRAGMENT_WGSL`].
+pub(crate) fn cut_wgsl(vertex: &str) -> String {
+    format!("{vertex}{CUT_FRAGMENT_WGSL}")
+}
+
+/// Each device's cutout group layout and the cutouts' groups, by the
+/// address of the cutout, which the entry holds so the address is not
+/// reused.
+struct CutGroups {
+    device: wgpu::Device,
+    layout: wgpu::BindGroupLayout,
+    groups: HashMap<usize, (Arc<Cutout>, wgpu::BindGroup)>,
+}
+
+static CUT_GROUPS: std::sync::Mutex<Vec<CutGroups>> = std::sync::Mutex::new(Vec::new());
+
+fn with_cut_groups<T>(device: &wgpu::Device, f: impl FnOnce(&mut CutGroups) -> T) -> T {
+    let mut all = CUT_GROUPS.lock().unwrap_or_else(|e| e.into_inner());
+    let at = match all.iter().position(|c| c.device == *device) {
+        Some(at) => at,
+        None => {
+            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("sun caster cutout"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: NonZeroU64::new(CUT_BYTES as u64),
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Storage { read_only: true },
+                            has_dynamic_offset: false,
+                            min_binding_size: NonZeroU64::new(4),
+                        },
+                        count: None,
+                    },
+                ],
+            });
+            all.push(CutGroups { device: device.clone(), layout, groups: HashMap::new() });
+            all.len() - 1
+        }
+    };
+    f(&mut all[at])
+}
+
+/// `device`'s layout of a cutout's group (group 1 of a `vs_cut`/`fs_cut`
+/// pipeline): the `Cut` block, then the alpha texels.
+pub(crate) fn cut_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    with_cut_groups(device, |c| c.layout.clone())
+}
+
+/// `cutout`'s group on `device`, made at its first draw and shared by
+/// every mesh that draws it; the groups of cutouts nothing else holds any
+/// more are dropped.
+pub fn cut_group(device: &wgpu::Device, cutout: &Arc<Cutout>) -> wgpu::BindGroup {
+    with_cut_groups(device, |c| {
+        c.groups.retain(|_, (held, _)| Arc::strong_count(held) > 1);
+        let key = Arc::as_ptr(cutout) as usize;
+        if let Some((_, group)) = c.groups.get(&key) {
+            return group.clone();
+        }
+        let block = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("sun caster cutout"),
+            contents: &cut_block(cutout),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let texels = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("sun caster cutout alpha"),
+            contents: &cut_texels(cutout),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("sun caster cutout"),
+            layout: &c.layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: block.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: texels.as_entire_binding() },
+            ],
+        });
+        c.groups.insert(key, (Arc::clone(cutout), group.clone()));
+        group
+    })
+}
+
+/// One `Cut` uniform block of [`CUT_FRAGMENT_WGSL`]: transform, shape, test.
+const CUT_BYTES: usize = 48;
+
+/// A mesh in world space: positions and per-vertex normals; a caster's
+/// alpha-tested runs at the end of its indices, with its texture
+/// coordinates ([`SunMesh::with_cutouts`]).
 #[derive(Clone)]
 pub struct SunMesh {
     pub(crate) vertices: wgpu::Buffer,
     pub(crate) indices: wgpu::Buffer,
     pub(crate) count: u32,
+    /// The indices drawn solid: those before the first cutout run.
+    pub(crate) solid: u32,
+    vertex_count: u32,
+    /// The texture coordinate at each vertex, with a cutout run.
+    pub(crate) uvs: Option<wgpu::Buffer>,
+    pub(crate) cutouts: Vec<CutoutRange>,
+    /// Each cutout run's group ([`cut_group`]).
+    pub(crate) cut_groups: Vec<wgpu::BindGroup>,
 }
 
 impl SunMesh {
@@ -211,8 +461,96 @@ impl SunMesh {
             vertices,
             indices: indices_buffer,
             count: indices.len() as u32,
+            solid: indices.len() as u32,
+            vertex_count: positions.len() as u32,
+            uvs: None,
+            cutouts: Vec::new(),
+            cut_groups: Vec::new(),
         })
     }
+
+    /// This mesh with `cutouts`, runs of its indices drawn under their
+    /// material's alpha test, which follow one another to the end of the
+    /// indices; `uvs` the model's texture coordinate at each vertex. No
+    /// cutout: the mesh as it is.
+    pub fn with_cutouts(
+        mut self,
+        device: &wgpu::Device,
+        uvs: &[[f32; 2]],
+        cutouts: &[CutoutRange],
+    ) -> Result<Self, SunRefused> {
+        let Some(first) = cutouts.first() else {
+            return Ok(self);
+        };
+        if uvs.len() != self.vertex_count as usize {
+            return Err(SunRefused::Mesh("a cutout mesh needs a texture coordinate at each vertex"));
+        }
+        let mut at = first.first;
+        for run in cutouts {
+            if run.first != at || run.count == 0 || run.count % 3 != 0 {
+                return Err(SunRefused::Mesh("cutout runs are not whole triangles one after another"));
+            }
+            at = at.saturating_add(run.count);
+        }
+        if at != self.count {
+            return Err(SunRefused::Mesh("cutout runs do not end with the indices"));
+        }
+        self.uvs = Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("sun shadow mesh texture coordinates"),
+            contents: bytemuck::cast_slice(uvs),
+            usage: wgpu::BufferUsages::VERTEX,
+        }));
+        self.solid = first.first;
+        self.cutouts = cutouts.to_vec();
+        self.cut_groups = cutouts.iter().map(|run| cut_group(device, &run.cutout)).collect();
+        Ok(self)
+    }
+}
+
+/// A cutout's `Cut` block ([`CUT_FRAGMENT_WGSL`]).
+fn cut_block(c: &Cutout) -> [u8; CUT_BYTES] {
+    let mode = |a: CutoutAddress| match a {
+        CutoutAddress::Repeat => 0u32,
+        CutoutAddress::Mirror => 1,
+        CutoutAddress::Clamp => 2,
+        CutoutAddress::Border(_) => 3,
+        CutoutAddress::MirrorOnce => 4,
+    };
+    let border = c
+        .address
+        .iter()
+        .find_map(|a| match a {
+            CutoutAddress::Border(alpha) => Some(u32::from(*alpha)),
+            _ => None,
+        })
+        .unwrap_or(0);
+    let words: [u32; 12] = [
+        c.transform[0].to_bits(),
+        c.transform[1].to_bits(),
+        c.transform[2].to_bits(),
+        c.transform[3].to_bits(),
+        c.width,
+        c.height,
+        mode(c.address[0]),
+        mode(c.address[1]),
+        c.compare.code(),
+        u32::from(c.reference),
+        u32::from(c.linear),
+        border,
+    ];
+    let mut out = [0u8; CUT_BYTES];
+    for (i, w) in words.iter().enumerate() {
+        out[i * 4..i * 4 + 4].copy_from_slice(&w.to_le_bytes());
+    }
+    out
+}
+
+/// A cutout's alpha, four texels a word (at least one word).
+fn cut_texels(c: &Cutout) -> Vec<u8> {
+    let texels = (c.width as usize).saturating_mul(c.height as usize).min(c.alpha.len());
+    let mut bytes = c.alpha[..texels].to_vec();
+    bytes.resize(texels.div_ceil(4).max(1) * 4, 0);
+    bytes
 }
 
 /// Why a sun shadow draw was not made. Nothing is encoded for it.
@@ -291,7 +629,23 @@ pub struct SunShadows {
     tile: Option<wgpu::RenderPipeline>,
     depth: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     receive: HashMap<(wgpu::TextureFormat, wgpu::TextureFormat), wgpu::RenderPipeline>,
+    cut_pipeline_layout: wgpu::PipelineLayout,
+    /// The alpha-tested tiles' pipeline (`vs_cut`, `fs_cut`), made at the
+    /// first cutout.
+    cut: Option<wgpu::RenderPipeline>,
 }
+
+const UV_ATTRIBUTES: [wgpu::VertexAttribute; 1] = [wgpu::VertexAttribute {
+    format: wgpu::VertexFormat::Float32x2,
+    offset: 0,
+    shader_location: 2,
+}];
+
+const UV_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: 8,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &UV_ATTRIBUTES,
+};
 
 const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 2] = [
     wgpu::VertexAttribute {
@@ -387,6 +741,12 @@ impl SunShadows {
             bind_group_layouts: &[Some(&uniforms_layout), Some(&atlas_layout)],
             immediate_size: 0,
         });
+        let cut_layout = cut_layout(device);
+        let cut_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sun tile cutout"),
+            bind_group_layouts: &[Some(&uniforms_layout), Some(&cut_layout)],
+            immediate_size: 0,
+        });
         let atlas_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("sun shadow atlas"),
             layout: &atlas_layout,
@@ -429,6 +789,8 @@ impl SunShadows {
             tile: None,
             depth: HashMap::new(),
             receive: HashMap::new(),
+            cut_pipeline_layout,
+            cut: None,
         }
     }
 
@@ -500,6 +862,45 @@ impl SunShadows {
                     depth_stencil: Some(depth_state(ATLAS_FORMAT, true, wgpu::CompareFunction::Less)),
                     multisample: wgpu::MultisampleState::default(),
                     fragment: None,
+                    multiview_mask: None,
+                    cache: None,
+                })
+            })
+            .clone()
+    }
+
+    /// The pipeline that draws a caster's alpha-tested runs into its tile:
+    /// [`Self::tile_pipeline`]'s depth, less the fragments whose alpha
+    /// fails the material's test.
+    fn cut_pipeline(&mut self, device: &wgpu::Device) -> wgpu::RenderPipeline {
+        let layout = &self.cut_pipeline_layout;
+        self.cut
+            .get_or_insert_with(|| {
+                let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("sun tile cutout"),
+                    source: wgpu::ShaderSource::Wgsl(cut_wgsl(CUT_TILE_WGSL).into()),
+                });
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("sun tile cutout"),
+                    layout: Some(layout),
+                    vertex: wgpu::VertexState {
+                        module: &module,
+                        entry_point: Some("vs_cut"),
+                        compilation_options: Default::default(),
+                        buffers: &[Some(VERTEX_LAYOUT), Some(UV_LAYOUT)],
+                    },
+                    primitive: wgpu::PrimitiveState {
+                        cull_mode: None,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(depth_state(ATLAS_FORMAT, true, wgpu::CompareFunction::Less)),
+                    multisample: wgpu::MultisampleState::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &module,
+                        entry_point: Some("fs_cut"),
+                        compilation_options: Default::default(),
+                        targets: &[],
+                    }),
                     multiview_mask: None,
                     cache: None,
                 })
@@ -622,13 +1023,17 @@ impl SunShadows {
     ) -> Result<Option<TilePass>, SunRefused> {
         let mesh_of = |id: u64| casters.iter().find(|(c, _)| *c == id).map(|(_, m)| *m);
         let mut work = Vec::new();
+        let mut cut = None;
         for tile in plan.tiles.iter().filter(|t| t.redraw) {
             let Some(mesh) = mesh_of(tile.id) else {
                 // The planner thinks the tile is drawn; it is not.
                 self.planner.invalidate();
                 return Err(SunRefused::NoCaster(tile.id));
             };
-            work.push((tile.rect, mesh.clone()));
+            if !mesh.cut_groups.is_empty() && cut.is_none() {
+                cut = Some(self.cut_pipeline(device));
+            }
+            work.push(TileWork { rect: tile.rect, mesh: mesh.clone() });
         }
         if work.is_empty() && !self.fresh {
             return Ok(None);
@@ -646,6 +1051,7 @@ impl SunShadows {
             clear_atlas: self.fresh,
             clear: self.clear.clone(),
             depth,
+            cut,
             group,
             stride,
             work,
@@ -808,15 +1214,23 @@ pub struct SunFrame {
     pub viewport: Option<[f32; 4]>,
 }
 
+/// One tile the pass draws: its rectangle and its caster's mesh.
+struct TileWork {
+    rect: [u32; 4],
+    mesh: SunMesh,
+}
+
 /// The tiles' pass, prepared ([`SunShadows::prepare_tiles`]).
 pub struct TilePass {
     atlas: wgpu::TextureView,
     clear_atlas: bool,
     clear: wgpu::RenderPipeline,
     depth: wgpu::RenderPipeline,
+    /// The alpha-tested runs' pipeline, when a tile has one.
+    cut: Option<wgpu::RenderPipeline>,
     group: wgpu::BindGroup,
     stride: u32,
-    work: Vec<([u32; 4], SunMesh)>,
+    work: Vec<TileWork>,
 }
 
 impl TilePass {
@@ -845,8 +1259,9 @@ impl TilePass {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        for (i, (rect, mesh)) in self.work.iter().enumerate() {
-            let [x, y, w, h] = *rect;
+        for (i, work) in self.work.iter().enumerate() {
+            let [x, y, w, h] = work.rect;
+            let mesh = &work.mesh;
             pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
             pass.set_scissor_rect(x, y, w, h);
             pass.set_bind_group(0, &self.group, &[i as u32 * self.stride]);
@@ -855,7 +1270,19 @@ impl TilePass {
             pass.set_pipeline(&self.depth);
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..mesh.count, 0, 0..1);
+            if mesh.solid > 0 {
+                pass.draw_indexed(0..mesh.solid, 0, 0..1);
+            }
+            if let (Some(cut), Some(uvs)) = (&self.cut, &mesh.uvs)
+                && !mesh.cut_groups.is_empty()
+            {
+                pass.set_pipeline(cut);
+                pass.set_vertex_buffer(1, uvs.slice(..));
+                for (run, group) in mesh.cutouts.iter().zip(&mesh.cut_groups) {
+                    pass.set_bind_group(1, group, &[]);
+                    pass.draw_indexed(run.first..run.first + run.count, 0, 0..1);
+                }
+            }
         }
     }
 }
@@ -926,5 +1353,30 @@ mod tests {
     #[test]
     fn the_sun_program_validates() {
         shaders::validate(super::WGSL).expect("sun shadow WGSL");
+        shaders::validate(&super::cut_wgsl(super::CUT_TILE_WGSL)).expect("sun tile cutout WGSL");
+    }
+
+    /// A cutout's block: the transform, the image's shape and addressing,
+    /// then the test, as `fs_cut` reads them.
+    #[test]
+    fn a_cutouts_block_and_texels_are_laid_out_for_the_program() {
+        use crate::sun_casters::{AlphaCompare, Cutout, CutoutAddress};
+        let c = Cutout {
+            width: 3,
+            height: 1,
+            alpha: vec![0, 128, 255],
+            transform: [2.0, 1.0, 0.5, 0.0],
+            address: [CutoutAddress::Mirror, CutoutAddress::Border(9)],
+            linear: true,
+            compare: AlphaCompare::Greater,
+            reference: 0x7f,
+        };
+        let b = super::cut_block(&c);
+        let word = |i: usize| u32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap());
+        assert_eq!(f32::from_bits(word(0)), 2.0);
+        assert_eq!(f32::from_bits(word(2)), 0.5);
+        assert_eq!([word(4), word(5), word(6), word(7)], [3, 1, 1, 3]);
+        assert_eq!([word(8), word(9), word(10), word(11)], [4, 0x7f, 1, 9]);
+        assert_eq!(super::cut_texels(&c), [0, 128, 255, 0]);
     }
 }

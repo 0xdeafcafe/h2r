@@ -182,10 +182,11 @@ pub fn bake_for_game(
     bsp: u16,
     tier: content::lightmap_recipe::Tier,
     root: &Path,
+    disc: Option<std::path::PathBuf>,
     device: &light_bake::wgpu::Device,
     queue: &light_bake::wgpu::Queue,
 ) -> Result<content::lightmap_recipe::BakeOutput> {
-    gi::lightmaps::bake_for_game(map, bsp, tier, root, device, queue)
+    gi::lightmaps::bake_for_game(map, bsp, tier, root, disc, device, queue)
 }
 
 pub fn run(args: Vec<String>) -> Result<()> {

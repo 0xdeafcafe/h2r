@@ -105,6 +105,9 @@ struct Step {
     /// The structure's portal graph for the Rust visibility, decoded once.
     visibility: scene_extract::visibility::GraphCache,
     visibility_lens: VisibilityLens,
+    /// Each game view's object-shadow history across frames: the casters'
+    /// ranking and fades (`scene_extract::layout::nearby_casters`).
+    caster_ranks: scene_extract::layout::nearby_casters::Ranking,
     /// The head-look offset the glue published; `None` draws the game's
     /// own cameras.
     head: Option<HeadLook>,
@@ -304,6 +307,18 @@ fn id(m: &Ro<'_>) -> SceneId {
     }
 }
 
+/// The game globals (`+8` the mode: 1 a campaign, solo or co-op; 2
+/// multiplayer), as the HUD's markers read them (`one_frame::hud::markers`).
+const GAME_GLOBALS: u32 = 0x004e_6948;
+const GAME_MODE: u32 = 8;
+const MODE_CAMPAIGN: u32 = 1;
+
+/// Whether the game is a campaign: the game globals' mode is 1. An
+/// unreadable mode is not one.
+fn campaign(m: &Ro<'_>) -> bool {
+    m.read_u32(GAME_GLOBALS).and_then(|g| m.read_u32(g.checked_add(GAME_MODE)?)) == Some(MODE_CAMPAIGN)
+}
+
 fn begin_step(step: &mut Step, m: &Ro<'_>) {
     if step.builder.is_building() {
         UNSEALED.fetch_add(1, Ordering::Relaxed);
@@ -311,6 +326,9 @@ fn begin_step(step: &mut Step, m: &Ro<'_>) {
     step.sequence = step.sequence.wrapping_add(1);
     crate::object_ledger::begin();
     step.builder.begin(id(m));
+    // The renderer's campaign-only work (the live environment probe) keys
+    // on the game's mode.
+    let _ = step.builder.set_campaign(campaign(m));
     step.shadow_open = false;
     step.menu = false;
     step.head_applied.clear();
@@ -517,7 +535,12 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
             .expect("one_frame: game view fog");
         // The headset's casters are tested against the cover, which holds
         // both eyes' frusta; flat play keeps the retail camera's.
-        let casters = scene_extract::layout::nearby_casters::extract(&m, &caster_camera(cover, gather_camera, camera));
+        let casters = scene_extract::layout::nearby_casters::extract(
+            &m,
+            &caster_camera(cover, gather_camera, camera),
+            &mut step.caster_ranks,
+            usize::from(key.view),
+        );
         step.builder.add_nearby_casters(casters).expect("one_frame: nearby shadow casters");
         step.builder.set_clusters(visible.clusters.iter().copied()).expect("one_frame: game view clusters");
         step.builder.set_cluster_gather(frame_scene::scene::ClusterGather {

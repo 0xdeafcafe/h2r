@@ -102,48 +102,7 @@ struct ObjectState {
     mirror_mode: bool,
 }
 
-/// The two LOD fades as seen at the section builder's caller. Keep the
-/// original comparison order around the clamp and near/far transitions.
-fn fades(
-    distance: f32,
-    radius_span: f32,
-    range_end: f32,
-    minimum: f32,
-    near: f32,
-    near_start: f32,
-    one: f32,
-) -> (f32, f32) {
-    let detail = if distance >= range_end + radius_span {
-        0.0
-    } else if distance > range_end {
-        let factor = one - (distance - range_end) / radius_span;
-        if factor < 0.0 {
-            0.0
-        } else if factor > one {
-            one
-        } else if minimum >= factor {
-            0.0
-        } else {
-            factor
-        }
-    } else {
-        one
-    };
-    // `0x0004bc4e`..`0x0004bc86`: the disappear distance is tested first
-    // (`comiss` distance, near; `jb`), then the begin-fade distance, so a
-    // model whose begin-fade distance is not below its disappear distance
-    // is gone from the disappear distance on.
-    let visible = if near <= 0.0 {
-        one
-    } else if distance >= near {
-        0.0
-    } else if distance > near_start {
-        one - (distance - near_start) / (near - near_start)
-    } else {
-        one
-    };
-    (visible, detail)
-}
+use engine::render::object_fade::fades;
 
 /// A camera distance as the display passes' object fades see it: the
 /// distance over `reach` (1, retail, is the distance itself).

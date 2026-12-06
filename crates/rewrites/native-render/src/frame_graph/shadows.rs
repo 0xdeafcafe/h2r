@@ -267,8 +267,12 @@ fn world_mesh(device: &wgpu::Device, mesh: &Arc<CasterMesh>) -> Option<SunMesh> 
     Some(uploaded)
 }
 
+/// `mesh` on `device`, its alpha-tested runs with their texture
+/// coordinates ([`SunMesh::with_cutouts`]).
 fn upload(device: &wgpu::Device, mesh: &CasterMesh) -> Option<SunMesh> {
-    SunMesh::new(device, &mesh.positions, &mesh.normals, &mesh.indices).ok()
+    SunMesh::new(device, &mesh.positions, &mesh.normals, &mesh.indices)
+        .and_then(|m| m.with_cutouts(device, &mesh.uvs, &mesh.cutouts))
+        .ok()
 }
 
 /// World to clip as the sun program's rows: the camera's column-major
@@ -309,7 +313,7 @@ impl FrameShadows {
                         Some(sphere) => (sphere, None),
                         None => {
                             // Triangles reaching past the sphere the object has are left out.
-                            let skinned = sun_casters::skin_within(model, &c.nodes, Some(c.sphere));
+                            let skinned = sun_casters::skin_cut(model, models.cutouts(c.definition), &c.nodes, Some(c.sphere));
                             sun_casters::report_skin(c.definition, &skinned);
                             let sphere = sun_casters::tight_sphere(&skinned.mesh);
                             fits.insert(id, Fit { key, sphere });
@@ -336,7 +340,9 @@ impl FrameShadows {
             let Some(k) = cands.iter_mut().find(|k| k.caster.id == tile.id) else { continue };
             let mut facts = None;
             if tile.redraw || measure {
-                let skinned = k.skinned.take().unwrap_or_else(|| sun_casters::skin_within(k.model, &k.c.nodes, Some(k.c.sphere)));
+                let skinned = k.skinned.take().unwrap_or_else(|| {
+                    sun_casters::skin_cut(k.model, models.cutouts(k.c.definition), &k.c.nodes, Some(k.c.sphere))
+                });
                 if tile.redraw
                     && let Some(mesh) = upload(device, &skinned.mesh)
                 {
@@ -667,7 +673,7 @@ mod tests {
     struct Ground;
     impl WorldReceivers for Ground {
         fn shadow_parts(&self, _: &[u16], _: &[u16], _: &SunCaster) -> Vec<ReceiverMesh> {
-            let mesh = Arc::new(CasterMesh { positions: vec![[0.0; 3]; 3], normals: vec![[0.0, 0.0, 1.0]; 3], indices: vec![0, 1, 2] });
+            let mesh = Arc::new(CasterMesh { positions: vec![[0.0; 3]; 3], normals: vec![[0.0, 0.0, 1.0]; 3], indices: vec![0, 1, 2], ..Default::default() });
             vec![ReceiverMesh { key: ReceiverKey::World(Owner::Cluster(0), 0), mesh, centre: [4.0, 0.0, -1.0], radius: 3.0 }]
         }
         fn part(&self, _: Owner, _: u8) -> Option<WorldPart> {

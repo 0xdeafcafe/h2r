@@ -1032,6 +1032,32 @@ pub(crate) fn march_scope(layer: u8) -> MarchScope {
 }
 
 thread_local! {
+    /// Whether the passes this thread now compiles are an object's
+    /// ([`probe_scope`]).
+    static PROBE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Holds [`probe_scope`]'s value until it is dropped.
+pub(crate) struct ProbeScope(bool);
+
+impl Drop for ProbeScope {
+    fn drop(&mut self) {
+        PROBE.set(self.0);
+    }
+}
+
+/// Until the result is dropped, the passes this thread compiles are an
+/// object's (`object`): in the marched layer ([`march_scope`]) their
+/// marked cube reflections fall back, where the march misses, to the live
+/// environment probe (`shaders::psh::PixelOptions::ssr_probe`,
+/// `crate::frame_graph::probe`). Like the march's bit, it is made
+/// whatever the Reflections row is: with no probe drawn for the view (the
+/// row below Full, a multiplayer game) the program is the cube's.
+pub(crate) fn probe_scope(object: bool) -> ProbeScope {
+    ProbeScope(PROBE.replace(object))
+}
+
+thread_local! {
     /// Whether the passes this thread now compiles are light receivers for
     /// Lighting Dynamic ([`local_shadow_scope`]).
     static LOCAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -1503,6 +1529,9 @@ fn translate_program(
         // reflection image read through the bump takes the march and the
         // lake mirror first.
         ssr_pool: if LAKE.get() { psh::ssr::pool_stage(&def, p.dims, POOL.get()) } else { 0 },
+        // An object's pass in the marching layer ([`probe_scope`]) falls
+        // back to the live environment probe.
+        ssr_probe: MARCH.get() && PROBE.get(),
         layered: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LAYERED.get() & (1 << n))),
         bicubic: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LIGHTMAP.get() & (1 << n))),
         ..Default::default()

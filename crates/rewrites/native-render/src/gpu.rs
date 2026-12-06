@@ -735,11 +735,34 @@ impl GpuWorld {
     /// Makes the world's sun resources once its programs hold a sun bake
     /// ([`ProgramSet::install_sun`]): the cascades' depth pass over the
     /// world's geometry. `false` when no bake is installed.
-    pub fn attach_sun(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
+    ///
+    /// `cutouts`: the alpha test of each BSP material that has one
+    /// (`World::draws`' `material`); its parts draw into the cascades
+    /// through it (docs/rewrites/native-render/lighting/native-shadows.md,
+    /// "Cutout casters").
+    pub fn attach_sun(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        cutouts: &HashMap<u16, Arc<crate::sun_casters::Cutout>>,
+    ) -> bool {
         if !self.programs.as_ref().is_some_and(ProgramSet::has_sun) {
             return false;
         }
-        let ranges = crate::sun_world::coalesce(self.world.draws.iter().map(|d| (d.first_index, d.index_count)));
+        let cut_of = |d: &crate::world::WorldDraw| cutouts.get(&d.material);
+        let ranges = crate::sun_world::coalesce(
+            self.world.draws.iter().filter(|d| cut_of(d).is_none()).map(|d| (d.first_index, d.index_count)),
+        );
+        let cut: Vec<(std::ops::Range<u32>, wgpu::BindGroup)> = self
+            .world
+            .draws
+            .iter()
+            .filter(|d| d.index_count > 0)
+            .filter_map(|d| {
+                let cutout = cut_of(d)?;
+                Some((d.first_index..d.first_index + d.index_count, crate::sun_tiles_gpu::cut_group(device, cutout)))
+            })
+            .collect();
         let reach = self.world.bounds.as_ref().map_or(crate::sun_world::DEFAULT_REACH, |b| {
             let d: f32 = (0..3).map(|i| (b.max[i] - b.min[i]).powi(2)).sum::<f32>().sqrt();
             if d.is_finite() && d > 0.0 { d } else { crate::sun_world::DEFAULT_REACH }
@@ -751,6 +774,7 @@ impl GpuWorld {
                 vertices: self.vertices.clone(),
                 indices: self.indices.clone(),
                 ranges: Arc::new(ranges),
+                cutouts: Arc::new(cut),
             },
             reach,
             local: std::sync::Mutex::new(crate::local_shadows::LocalShadowMaps::new(device)),

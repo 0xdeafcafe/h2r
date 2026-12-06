@@ -378,10 +378,11 @@ pub(in crate::lighting) fn bake_for_game(
     bsp: u16,
     tier: recipe::Tier,
     root: &Path,
+    disc: Option<PathBuf>,
     device: &light_bake::wgpu::Device,
     queue: &light_bake::wgpu::Queue,
 ) -> Result<BakeOutput> {
-    let (mut cache, mut files) = crate::bitmap::open(map, None)?;
+    let (mut cache, mut files) = crate::bitmap::open(map, disc)?;
     let pairs = bsp_lightmaps(&mut cache)?;
     let bsp_index = usize::from(bsp);
     let &(bsp_tag, ltmp) = pairs

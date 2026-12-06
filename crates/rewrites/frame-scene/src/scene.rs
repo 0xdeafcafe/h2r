@@ -462,6 +462,11 @@ pub struct FrameScene {
     pub id: SceneId,
     pub stamp: Stamp,
     pub cut: Cut,
+    /// The game is a campaign (solo or co-op), not multiplayer: the game
+    /// globals' mode is 1 (`0x004e6948 + 8`). What the renderer's
+    /// campaign-only work keys on (the live environment probe,
+    /// docs/rewrites/native-render/post/graphics-options.md, "The probe").
+    pub campaign: bool,
     /// At most four game views plus the alternate view.
     pub views: Vec<View>,
     /// Visibility at the base layer, indexed by view ordinal. Kept outside
@@ -530,6 +535,7 @@ impl FrameScene {
         self.id = SceneId::default();
         self.stamp = Stamp::default();
         self.cut = Cut::NONE;
+        self.campaign = false;
         self.views.clear();
         self.cluster_gathers.clear();
         self.clusters.clear();

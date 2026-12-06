@@ -695,3 +695,49 @@ fn a_still_casters_tile_is_not_redrawn_and_a_moved_one_is() {
         "the shadow follows"
     );
 }
+
+/// An alpha-tested caster casts its material's holes
+/// (docs/rewrites/native-render/lighting/native-shadows.md, "Cutout
+/// casters"). A plate half a unit over the ground, x in `[-2, 2]`, its
+/// `u` running 0 to 1 along x over a two-texel alpha (0, then 255) tested
+/// `Greater` than 127, under a sun straight above: its left half is a hole
+/// that lights the ground under it, its right half shades. Drawn solid,
+/// the same plate shades both.
+#[test]
+fn a_cutout_casters_hole_lets_the_light_through() {
+    use native_render::sun_casters::{AlphaCompare, Cutout, CutoutAddress, CutoutRange};
+    use std::sync::Arc;
+    let Some(ctx) = test_gpu() else { return };
+    let floor = Geometry::ground();
+    let mut plate = Geometry::default();
+    plate.quad([[-2.0, -1.0, 0.5], [2.0, -1.0, 0.5], [2.0, 1.0, 0.5], [-2.0, 1.0, 0.5]], [0.0, 0.0, 1.0]);
+    let uvs: Vec<[f32; 2]> = plate.p.iter().map(|p| [(p[0] + 2.0) / 4.0, (p[1] + 1.0) / 2.0]).collect();
+    let cutout = Arc::new(Cutout {
+        width: 2,
+        height: 1,
+        alpha: vec![0, 255],
+        transform: [1.0, 1.0, 0.0, 0.0],
+        address: [CutoutAddress::Clamp, CutoutAddress::Clamp],
+        linear: false,
+        compare: AlphaCompare::Greater,
+        reference: 127,
+    });
+    let runs = [CutoutRange { first: 0, count: plate.i.len() as u32, cutout }];
+    let ground_mesh = floor.mesh(&ctx);
+    let cut_mesh = plate.mesh(&ctx).with_cutouts(&ctx.device, &uvs, &runs).unwrap();
+    let solid_mesh = plate.mesh(&ctx);
+    let caster = plate.caster(1, [0.0, 0.0, 1.0], 1);
+    let draw = |mesh: &SunMesh| {
+        let mut shadows = SunShadows::new(&ctx.device, ATLAS);
+        render(&ctx, &mut shadows, &[caster], &[(1, mesh)], &[receiver(&floor, &ground_mesh)], GREY).0
+    };
+    // Row 28 is y = 0.44; pixel 24 is x = -0.94 (texel 0, the hole) and
+    // pixel 40 is x = 1.06 (texel 1, kept).
+    let cut = draw(&cut_mesh);
+    assert_eq!(px(&cut, 24, 28), GREY, "the ground under the hole is lit");
+    assert!(px(&cut, 40, 28)[0] <= 3, "the ground under the kept half is shaded: {:?}", px(&cut, 40, 28));
+    assert_eq!(px(&cut, 56, 28), GREY, "the ground beside the plate is lit");
+    let solid = draw(&solid_mesh);
+    assert!(px(&solid, 24, 28)[0] <= 3, "drawn solid, the hole shades: {:?}", px(&solid, 24, 28));
+    assert!(px(&solid, 40, 28)[0] <= 3, "drawn solid, the rest shades: {:?}", px(&solid, 40, 28));
+}

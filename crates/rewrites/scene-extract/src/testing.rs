@@ -136,3 +136,30 @@ pub fn object(m: &mut Mem, slot: u32, def: u32, nodes: u32) -> u32 {
     handle
 }
 
+
+/// The view globals the object shadow list reads
+/// (`layout::nearby_casters`): every object at its full LOD, so its
+/// eligibility fade is whole; the camera at the origin; a depth row along
+/// x; no local player; the ranking not frozen.
+pub fn shadow_globals(m: &mut Mem) {
+    use crate::layout::nearby_casters as n;
+    m.w(n::FORCE_FULL_LOD & !3, 1 << (8 * (n::FORCE_FULL_LOD & 3)));
+    for k in 0..3 {
+        m.f(n::CAMERA + 4 * k, 0.0);
+    }
+    m.f(n::CAMERA_DISTANCE_SCALE, 1.0);
+    for (addr, v) in n::PROJECTION_DEPTH.into_iter().zip([1.0, 0.0, 0.0, 0.0]) {
+        m.f(addr, v);
+    }
+    m.f(n::PIXEL_SCALE, 1.0);
+    m.w(n::LOCAL_PLAYER, u32::MAX);
+    m.w(n::OVERRIDE, 0);
+}
+
+/// A body's fields the eligibility reads past the sphere: not depleted,
+/// no camouflage.
+pub fn shadow_body(m: &mut Mem, body: u32) {
+    m.w(body + 0x108, 0);
+    m.w(body + 0xbc, 0);
+    m.w(body + 0x2b0, 0);
+}
