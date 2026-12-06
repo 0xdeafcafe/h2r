@@ -189,6 +189,10 @@ pub struct Baked {
     pub tail: &'static str,
     /// Pages whose paths ran on the GPU; the rest ran on the CPU.
     pub gpu_pages: usize,
+    /// Covered texels whose footprint was drawn in to stay near its
+    /// triangle (`receivers::footprint_scale`): triangles with almost no
+    /// UV area for their size in the world.
+    pub held_footprints: u64,
 }
 
 /// The most a group of pages may hold while its paths run
@@ -330,6 +334,7 @@ fn bake(
     };
     let density = tier.density(input.recipe);
     let (mut texels, mut samples, mut gpu_pages) = (0u64, 0u64, 0usize);
+    let mut held_footprints = 0u64;
     let mut pages = Vec::new();
     // Pages wait in a group until their covered texels would pass one
     // chunk of paths (or their texels a bound on the memory they hold),
@@ -409,6 +414,7 @@ fn bake(
         let page = rasteriser.page(input.mesh, spec.index, size);
         let covered = page.covered();
         texels += covered as u64;
+        held_footprints += crate::receivers::held_footprints(input.mesh, &page) as u64;
         if !group.is_empty()
             && !joins((group_texels, group_covered), page.texels.len(), covered, input.suns.len())
         {
@@ -459,5 +465,6 @@ fn bake(
         seconds: started.elapsed().as_secs_f64(),
         tail: tail_name,
         gpu_pages,
+        held_footprints,
     })
 }

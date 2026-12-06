@@ -243,6 +243,7 @@ candidate, prompt, created_unix, seq}`. `kind` and `target` go together:
 | `reference` | `{card}`, a card id of the art bible; the card must be `proposed` | the card page (`reference:<id>`) in the frame: evidence, measured values, rules |
 | `plan_read` | `{draft, digest?}`: a `plan.draft` draft; Studio pins its `map` and `digest` now (a `digest` given must be that one) | block-out mode on the draft's package, with the sketch and the marks in the World's Plan layer |
 | `concept_set` | `{concept_set}`, a set of this session ([Concepts](#concepts)) | the clay beside each painting, with the owner's Key, Keep and Drop |
+| `look_proposal` | `{look_proposal}`, a `look.generate` id of this session ([Look](#look)) | the painting beside the before and after previews, the patch, what is kept and repainted, each outline with the owner's Confirm outline |
 
 `image_job` (kind `image`) makes an `image.generate` job's picture the
 item's candidate. `target` may then be null: the job's slot is the
@@ -274,6 +275,11 @@ A `concept_set` item's `accepted` is the owner's Accept in the Review
 panel: it writes the set into the package ([Concepts](#concepts)). An
 agent's `review.resolve` accepting it is `REFUSED`; `changes_asked` and
 `discarded` write nothing.
+
+A `look_proposal` item is the owner's alone, like `plan_read`:
+`review.resolve` refuses it. Its Accept in the Review panel, once every
+measured outline is confirmed, writes the look into the package
+([Look](#look)); its Discard drops the proposal and writes nothing.
 
 An accepted or discarded item takes no other verdict (`REFUSED`). A
 candidate still being generated cannot be accepted (`REFUSED`).
@@ -752,3 +758,47 @@ fails with a reason. With neither a target nor a destination the call
 answers `NO_TARGET`. An explicit `repo` exports untagged rows to
 `art/announcer/<clip>.wav`, overwriting an exported clip with `replace`.
 The reply contains `saved`, `failed` and each row's result.
+
+## Look
+
+`look.*` turns the accepted key concept into the level's default
+materials (`crates/apps/studio/src/api/look.rs`, `src/app/look.rs`,
+`src/look.rs`; [concepts.md](../concepts.md#material-look)). The socket
+measures, suggests, stages and generates the exact patch. Confirming each
+outline and Accept are the owner's, in the Review panel on a
+`look_proposal` item; nothing reaches the package before.
+
+| Method | Params | Answers |
+|---|---|---|
+| `look.measure` | `map?`, `set?` (must be the chosen set), `swatches?` `[{brush, role, polygon}]` (painting pixels) | `{map, set, key, view, painting, pinned, measured: {registered, why, frame, regions, swatches, local_version}, roles: [{role, from, colour, ranked, missing_swatches}], swatches: {from, known, recipe}}` |
+| `look.suggest` | `map?`, `set?`, `swatches?` | `{look: {defaults, swatches}, roles, unassigned, skipped, swatches}` |
+| `look.draft` | `map?`, `set?`, `look` `{defaults: {role: material \| {material, reason?, region?}}, swatches?}` | `{draft, digest, rows, look}` |
+| `look.generate` | `draft` | `{id, state, patch, conflicts, impacts, skipped, confirm, confirmed, unconfirmed, files, look, renders: {before, after, painting, outlines}, review, receipt}` |
+| `look.result` | `id` | as `look.generate`, with `state` `ready`, `accepted` or `discarded` and Accept's `receipt` |
+| `look.accept` | `id` | always `REFUSED` (`data.error` `look.owner`): Accept is the owner's |
+| `look.discard` | `id` | `{id, state: "discarded", written: []}` |
+
+| Refusal | When |
+|---|---|
+| `REFUSED`, `data.error` `look.no_key` | no `concepts/chosen.yaml` with a key, or `set` is not the chosen set |
+| `REFUSED`, `data.error` `look.stale` | the block-out's geometry changed since the set (its passes draw differently); the key's files changed since a draft |
+| `REFUSED`, `data.error` `look.rows` | a staged look's rows: an unknown role, a material that is not `starter/` or does not resolve, a role no qualified region shows, a pick outside the role's five nearest without a `reason` and a qualified `region`, a bad swatch, or a later slice's field (`overrides`, `mood`, `sun`, `fill`, `sky`, `fog`, `lights`, `bitmaps`, `props`, `suggestions`) |
+| `REFUSED` | a set file whose digest is not the one `set.yaml` pins; a candidate that does not build; a look that changes nothing |
+| `INVALID_PARAMS` | an unknown draft or proposal |
+
+A region is `qualified` or carries `skip`: `not registered`, `occluded`,
+`tiny`, `insufficient outline`, `insufficient evidence`, `texture-heavy`,
+`shifted`, `outline mostly unsupported` or `too few samples`. A conflict
+is `authored` (set by hand before any look), `hand_edit` (changed or
+deleted since the last look's receipt) or `suppressed` (it would repaint a
+face that follows a kept value).
+
+```sh
+h2 studio look.measure '{"map":"quarry"}'
+h2 studio look.suggest '{"map":"quarry"}'
+h2 studio look.draft '{"map":"quarry","look":{"defaults":{"floor":"starter/forerunner_floor","wall":"starter/human_concrete"}}}'
+h2 studio look.generate '{"draft":1}'
+h2 studio review.add '{"kind":"look_proposal","title":"Quarry look","note":"floor and wall from the key","target":{"look_proposal":"<id>"}}'
+```
+
+Tested by `crates/apps/studio/src/api/tests/look_tests.rs` and `crates/apps/studio/src/look/tests.rs`.
