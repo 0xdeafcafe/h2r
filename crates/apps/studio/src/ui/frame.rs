@@ -200,6 +200,14 @@ fn tag_form(link: &frame::Link) -> bool {
         && (link.lens == "fields" || (link.lens == "primary" && NodeType::of(&link.address) == NodeType::TAG))
 }
 
+/// A tag's sheet whose bring row is closed heads with one row: the lens
+/// tabs, with New from this and Bring into at their right.
+fn one_line_head(app: &App, link: &frame::Link) -> bool {
+    tag_form(link)
+        && !matches!(&link.address, Address::Tag { key, .. } if app.patch_state.bring.as_ref()
+            .is_some_and(|b| b.tag == ::workspace::edits::key_text(key)))
+}
+
 /// A wide sheet has room for tabs. A narrow one uses a single view picker.
 fn inspector_views(ui: &Ui, labels: &[&str], id: &str, on: usize) -> Option<usize> {
     if labels.len() < 2 {
@@ -500,6 +508,7 @@ impl Studio {
             return;
         }
         let head_lines = match &bench {
+            Bench::Link(l) if one_line_head(app, l) => 1.0,
             Bench::Link(l) if tag_form(l) => 2.0,
             Bench::Link(l) if matches!(l.address, Address::Tag { .. }) => 3.0,
             Bench::Empty => 1.0,
@@ -576,11 +585,16 @@ impl Studio {
                     }
                 }
                 // New from this and Bring into are asks about a tag; a
-                // level's scenario is the level, not a tag to copy.
-                if let Address::Tag { key, .. } = &l.address
-                    && key.group.0 != *b"scnr"
-                {
-                    super::bring::strip(ui, app, &::workspace::edits::key_text(key));
+                // level's scenario is the level, not a tag to copy. On a
+                // tag's sheet they sit at the right of the lens tabs until
+                // one is asked, which takes its own row.
+                let bring = match &l.address {
+                    Address::Tag { key, .. } if key.group.0 != *b"scnr" => Some(::workspace::edits::key_text(key)),
+                    _ => None,
+                };
+                let one_line = one_line_head(app, l);
+                if !one_line && let Some(tag) = &bring {
+                    super::bring::strip(ui, app, tag);
                 }
                 let cursor = app.frame.chain.cursor;
                 let lenses = lenses(&l.address);
@@ -591,6 +605,19 @@ impl Studio {
                     && let Some(link) = app.frame.chain.links.get_mut(c)
                 {
                     link.lens = lenses[i].0.to_owned();
+                }
+                if one_line && let Some(tag) = &bring {
+                    let style = ui.clone_style();
+                    let width: f32 = ["New from this", "Bring into"]
+                        .iter()
+                        .map(|t| ui.calc_text_size(t)[0] + 2.0 * style.frame_padding()[0] + style.item_spacing()[0])
+                        .sum();
+                    // The row's right edge, in window coordinates.
+                    let right = ui.cursor_pos()[0] + ui.content_region_avail()[0];
+                    if ui.item_rect_max()[0] - ui.window_pos()[0] + width <= right {
+                        ui.same_line_with_pos(right - width + style.item_spacing()[0]);
+                    }
+                    super::bring::strip(ui, app, tag);
                 }
             }
             Bench::Tool => {}
