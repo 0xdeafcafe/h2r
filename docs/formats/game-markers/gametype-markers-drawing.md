@@ -12,15 +12,21 @@ and place it. Neither holds a shape of its own.
 `scenario_edit::marker_view` turns the session's
 `geometry::Marker`s, their `Gameplay` (flag type, team, identifier),
 the document's labels and areas, and the trigger volumes into placed
-`game_markers::Mesh`es (`marker_view::placed`), and
-`render::Viewport::set_layer_overlay` takes them as the triangle list and
-line list of the layer each belongs to (`SpawnPoints`, `Flags`,
-`NetgameItems`, `Volume(kind)`; `marker_view::overlays`). They replace
-the glyphs of those blocks and the volume boxes. A selected marker (any
-corner of a hill, the selected volume) is white. The
-Show popover and `view.layers` hide and show them as they do the layers
-now, and X-ray draws them through walls. `view.snapshot` draws what the
-window draws.
+`game_markers::Mesh`es (`marker_view::placed`). Studio indexes them with
+the placed models' boxes (`scenario_edit::gameplay_view::index`; a volume
+with several roles once, in its most specific visible role) and packs
+them into the gameplay batches `render::Viewport::set_gameplay` draws
+([view-gameplay-objects.md](../../apps/studio/view-gameplay-objects.md)).
+They replace the glyphs of those blocks and the volume boxes.
+
+A selected
+marker (any corner of a hill, the selected volume) is white; the one
+under the pointer draws its outline wider and lighter. The Show popover
+and `view.layers` hide and show them by their layer (`SpawnPoints`,
+`Flags`, `NetgameItems`, `Volume(kind)`), and X-ray draws them through
+walls. `view.snapshot` draws what the window draws. The map-free form
+sheet (`markers.render`) still draws `marker_view::overlays` as layer
+overlays.
 
 A flag of an unread type keeps its glyph. An item spawner draws its model
 over its pad and facing reticle when the model loads. Otherwise it uses the
@@ -226,7 +232,7 @@ of a window ([agent API rules](../../../AGENTS.md)).
 | Method | API | Does |
 |---|---|---|
 | `markers.list {kind?, layer?}` (built) | Studio | every marker of the open map: `{id, kind, layer, team, icon, use, position, facing, label, number, area, area_from, members, bounds, lines, triangles}`, `id` the placement as `scenario.*` names it (`netgame_flags[3]`; `volume[2]` for a trigger volume), `area` as the document writes it (floats in hex) or `null`, `area_from` `corners` or `default` while the area is derived and not stored, `members` the placements it stands for, `bounds` the placed mesh's box; with `counts` by kind |
-| `markers.render {kind?, team?, area?, view?, size?, out?}` (built) | Studio | draws markers with no map, on the grid at the scale of a 0.7 figure: one kind, or with none the contact sheet of `Kind::samples` in red, blue and neutral (a kind of one fixed colour once). Answers `{path, width, height, view, covered, kinds}`, each of `kinds` with its cell and its centre in pixels. `area` is `{radius, below?, above?}` or `{path, below?, above?}` in plain numbers and is refused with `Area::validate`'s sentence. Needs no disc |
+| `markers.render {kind?, team?, teams?, area?, view?, background?, size?, out?}` (built) | Studio | draws markers with no map, on the grid at the scale of a 0.7 figure: one kind, or with none the contact sheet of `Kind::samples` in red, blue and neutral (a kind of one fixed colour once), or every team and neutral with `teams: "all"`, on a dark or bright floor; each cell reports the `pixels` it changed. Answers `{path, width, height, view, covered, kinds}`, each of `kinds` with its cell and its centre in pixels. `area` is `{radius, below?, above?}` or `{path, below?, above?}` in plain numbers and is refused with `Area::validate`'s sentence. Needs no disc |
 | `markers.area.set {id, area}` (built) | Studio | sets a flag's area (`{radius, below?, above?}` or `{path, below?, above?}`) or clears it (`null`), as one undo step; answers `{id, area}` as stored, or `Area::validate`'s sentence as `REFUSED`, the document untouched |
 | `markers.area.convert {id}` (built) | Studio | a retail hill's corners become one centre flag with an area, in one undo step; answers `{id, area, position}` of the kept flag |
 | `check.run` | Studio | the `markers` check (built): `markers.area.invalid`, `markers.hill.corners_and_area`, `markers.area.no_floor`, `markers.area.overlap`; a spawn or a marker under the floor or off the map is not checked |

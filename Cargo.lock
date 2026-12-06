@@ -8601,6 +8601,7 @@ dependencies = [
  "mopp",
  "native-render",
  "pollster",
+ "scene-extract",
  "serde",
  "serde_json",
  "shaders",

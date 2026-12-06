@@ -1,0 +1,328 @@
+//! The gameplay annotations' three batch classes on the GPU
+//! (docs/apps/studio/view-gameplay-objects.md, "Staying light over the
+//! render"): fills and glyphs through the overlay face pipelines, wires
+//! as screen-width quads (six vertices per instance), one draw per
+//! nonempty class and one more per class with x-ray. Each class keeps a
+//! growing buffer that an upload rewrites in place.
+use std::cell::Cell;
+
+use super::{COLOR_FORMAT, DEPTH_FORMAT, OverlayPipelines, Viewport};
+use crate::gameplay_view::{Batches, GameplayStats, Wire};
+
+/// The wire quads: the segment's ends projected, clipped to the near
+/// plane, and pushed out half the width either side in pixels. The depth
+/// is the native depth rule of the overlay shader (`render::SHADER`).
+const WIRE_SHADER: &str = r#"
+struct U {
+    view_proj: mat4x4<f32>, eye: vec4<f32>,
+    right: vec4<f32>, up: vec4<f32>, forward: vec4<f32>, lens: vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> u: U;
+// The target's size in pixels (xy).
+struct S { size: vec4<f32> };
+@group(1) @binding(0) var<uniform> s: S;
+const D24: f32 = 16777215.0;
+struct O { @location(0) c: vec4<f32>, @builtin(frag_depth) d: f32 };
+fn depth_out(clip: vec4<f32>) -> f32 {
+    if (u.lens.w < 0.5) { return clip.z; }
+    return clamp(floor((1.0 / clip.w) * (D24 * u.lens.z)) / D24, 0.0, 1.0);
+}
+fn decoded(c: vec3<f32>) -> vec3<f32> {
+    let x = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+    return select(pow((x + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)), x / 12.92, x <= vec3<f32>(0.04045));
+}
+struct V { @builtin(position) clip: vec4<f32>, @location(0) c: vec4<f32> };
+const NEAR_W: f32 = 0.00001;
+// `p` moved along the segment to where it crosses the near plane, when
+// it is behind it.
+fn near_clip(p: vec4<f32>, q: vec4<f32>) -> vec4<f32> {
+    if (p.w >= NEAR_W) { return p; }
+    return mix(p, q, (NEAR_W - p.w) / (q.w - p.w));
+}
+@vertex fn vs(
+    @builtin(vertex_index) i: u32,
+    @location(0) a: vec4<f32>,
+    @location(1) b: vec4<f32>,
+    @location(2) c: vec4<f32>,
+) -> V {
+    var o: V;
+    o.c = c;
+    let pa = u.view_proj * vec4<f32>(a.xyz, 1.0);
+    let pb = u.view_proj * vec4<f32>(b.xyz, 1.0);
+    if (pa.w < NEAR_W && pb.w < NEAR_W) {
+        // Wholly behind the eye: outside the clip volume.
+        o.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        return o;
+    }
+    let qa = near_clip(pa, pb);
+    let qb = near_clip(pb, pa);
+    let half = s.size.xy * 0.5;
+    var d = qb.xy / qb.w * half - qa.xy / qa.w * half;
+    if (dot(d, d) < 1e-8) { d = vec2<f32>(1.0, 0.0); }
+    let n = normalize(vec2<f32>(-d.y, d.x)) * (a.w * 0.5) / half;
+    // Two triangles: (a-, b-, b+) and (a-, b+, a+).
+    let at_b = i == 1u || i == 2u || i == 4u;
+    let side = select(-1.0, 1.0, i == 2u || i == 4u || i == 5u);
+    let p = select(qa, qb, at_b);
+    o.clip = vec4<f32>(p.xy + n * side * p.w, p.z, p.w);
+    return o;
+}
+@fragment fn fs(v: V) -> O {
+    return O(vec4<f32>(decoded(v.c.rgb), v.c.a), depth_out(v.clip));
+}
+@fragment fn fs_hidden(v: V) -> O {
+    return O(vec4<f32>(decoded(v.c.rgb), v.c.a * 0.25), depth_out(v.clip));
+}
+"#;
+
+/// One class's buffer: grown to the next power of two when an upload
+/// outgrows it, else written in place.
+#[derive(Default)]
+struct ClassBuffer {
+    buffer: Option<wgpu::Buffer>,
+    capacity: u64,
+    count: u32,
+}
+
+impl ClassBuffer {
+    fn write(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        label: &'static str,
+        bytes: &[u8],
+        count: u32,
+        stats: &mut GameplayStats,
+    ) {
+        self.count = count;
+        if bytes.is_empty() {
+            return;
+        }
+        let len = bytes.len() as u64;
+        if self.buffer.is_none() || self.capacity < len {
+            let capacity = len.next_power_of_two().max(1024);
+            self.buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: capacity,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
+            self.capacity = capacity;
+            stats.allocations += 1;
+        }
+        if let Some(buffer) = &self.buffer {
+            queue.write_buffer(buffer, 0, bytes);
+        }
+        stats.uploads += 1;
+        stats.uploaded_bytes += len;
+    }
+
+    fn drawn(&self) -> Option<(&wgpu::Buffer, u32)> {
+        self.buffer.as_ref().filter(|_| self.count > 0).map(|b| (b, self.count))
+    }
+}
+
+/// The gameplay batches of a [`Viewport`].
+pub(super) struct GameplayBatches {
+    wire: OverlayPipelines,
+    screen: wgpu::Buffer,
+    screen_bind: wgpu::BindGroup,
+    fills: ClassBuffer,
+    wires: ClassBuffer,
+    glyphs: ClassBuffer,
+    stats: GameplayStats,
+    /// Draw calls the last render issued.
+    draws: Cell<u32>,
+}
+
+impl GameplayBatches {
+    /// `camera` is the viewport's uniform layout (group 0).
+    pub(super) fn new(device: &wgpu::Device, camera: &wgpu::BindGroupLayout) -> Self {
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("gameplay wires"),
+            source: wgpu::ShaderSource::Wgsl(WIRE_SHADER.into()),
+        });
+        let screen_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("gameplay wires screen"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("gameplay wires"),
+            bind_group_layouts: &[Some(camera), Some(&screen_layout)],
+            immediate_size: 0,
+        });
+        let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4];
+        let pipeline = |compare, fragment| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("gameplay wires"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<Wire>() as u64,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &attrs,
+                    })],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(compare),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some(fragment),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: COLOR_FORMAT,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let wire = OverlayPipelines {
+            visible: pipeline(wgpu::CompareFunction::LessEqual, "fs"),
+            occluded: pipeline(wgpu::CompareFunction::Greater, "fs_hidden"),
+        };
+        let screen = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("gameplay wires screen"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let screen_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("gameplay wires screen"),
+            layout: &screen_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: screen.as_entire_binding(),
+            }],
+        });
+        Self {
+            wire,
+            screen,
+            screen_bind,
+            fills: ClassBuffer::default(),
+            wires: ClassBuffer::default(),
+            glyphs: ClassBuffer::default(),
+            stats: GameplayStats::default(),
+            draws: Cell::new(0),
+        }
+    }
+
+    fn set(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, batches: &Batches) {
+        let stats = &mut self.stats;
+        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        self.fills.write(
+            device,
+            queue,
+            "gameplay fills",
+            bytemuck::cast_slice(&batches.fills),
+            count(batches.fills.len()),
+            stats,
+        );
+        self.wires.write(
+            device,
+            queue,
+            "gameplay wires",
+            bytemuck::cast_slice(&batches.wires),
+            count(batches.wires.len()),
+            stats,
+        );
+        self.glyphs.write(
+            device,
+            queue,
+            "gameplay glyphs",
+            bytemuck::cast_slice(&batches.glyphs),
+            count(batches.glyphs.len()),
+            stats,
+        );
+        stats.fill_vertices = self.fills.count;
+        stats.wires = self.wires.count;
+        stats.glyph_vertices = self.glyphs.count;
+        stats.classes = batches.classes();
+    }
+
+    /// Whether any class has something to draw.
+    pub(super) fn drawable(&self) -> bool {
+        self.fills.count > 0 || self.wires.count > 0 || self.glyphs.count > 0
+    }
+
+    /// Before a render: the target's size for the wires, and no draws yet.
+    pub(super) fn prepare(&self, queue: &wgpu::Queue, size: [u32; 2]) {
+        let s = [size[0] as f32, size[1] as f32, 0.0, 0.0];
+        queue.write_buffer(&self.screen, 0, bytemuck::bytes_of(&s));
+        self.draws.set(0);
+    }
+
+    /// Draw the classes in order (fills, wires, glyphs), the occluded
+    /// variant of each first when `xray`, into the overlay pass.
+    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, faces: &OverlayPipelines, xray: bool) {
+        let mut draws = 0;
+        for (class, pipelines, wires) in [
+            (&self.fills, faces, false),
+            (&self.wires, &self.wire, true),
+            (&self.glyphs, faces, false),
+        ] {
+            let Some((buffer, count)) = class.drawn() else {
+                continue;
+            };
+            if wires {
+                pass.set_bind_group(1, &self.screen_bind, &[]);
+            }
+            for (hidden, pipeline) in [(true, &pipelines.occluded), (false, &pipelines.visible)] {
+                if hidden && !xray {
+                    continue;
+                }
+                pass.set_pipeline(pipeline);
+                pass.set_vertex_buffer(0, buffer.slice(..));
+                if wires {
+                    pass.draw(0..6, 0..count);
+                } else {
+                    pass.draw(0..count, 0..1);
+                }
+                draws += 1;
+            }
+        }
+        self.draws.set(draws);
+    }
+}
+
+impl Viewport {
+    /// Replace the gameplay annotations' three classes
+    /// ([`crate::gameplay_view::pack`]). Empty batches draw nothing and
+    /// add no draw call.
+    pub fn set_gameplay(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, batches: &Batches) {
+        self.gameplay.set(device, queue, batches);
+    }
+
+    /// The gameplay batches' counters: what the last upload holds, the
+    /// draws of the last render, and the uploads so far.
+    pub fn gameplay_stats(&self) -> GameplayStats {
+        GameplayStats {
+            draws: self.gameplay.draws.get(),
+            ..self.gameplay.stats
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

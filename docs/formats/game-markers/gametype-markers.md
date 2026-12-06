@@ -54,24 +54,24 @@ its plate facing the marker's front
 
 | Kind | For | Shape | Parameters | Colour |
 |---|---|---|---|---|
-| `Spawn(SpawnUse)` | a player starting location | a ground rim with two facing chevrons and an extra ring for `Start`. Forge draws the player biped on the pad | the use | team |
-| `FlagStand` | `ctf_flag_spawn` | a pad, a pole and a pennant | none | team |
+| `Spawn(SpawnUse)` | a player starting location | Halo 3 Forge's respawn disc: a glowing rim, two rings and a faint centre inside it and a filled chevron out of its front; `Start` adds three plasma rings and a column of light above. Forge draws the player biped on the disc | the use | team |
+| `FlagStand` | `ctf_flag_spawn` | a pad with an inner ring, a pole and a pennant (ours) | none | team |
 | `FlagReturn(Area)` | `ctf_flag_return` | the capture plate: the area's ring, an inner ring at half its radius and a rim a tenth of a unit high | the area, `Area::plate()` unshaped | team |
-| `BombSpawn` | `assault_bomb_spawn` | a pad with a diamond over it | none | team |
+| `BombSpawn` | `assault_bomb_spawn` | a pad with an inner ring and a diamond over it (ours) | none | team |
 | `BombGoal(Area)` | `assault_bomb_return` | the plant zone: the area's ring and rim, two target rings and a cross | the area, `Area::plate()` unshaped | team |
-| `BallSpawn` | `oddball_spawn` | a pad with a ball of three rings over it | none | team |
-| `Hill(Area)` | a hill | the area's wall, and a pip at the centre marker | the area | team |
-| `Territory(Area)` | `territory` | the area's wall, and the post and plate | the area | team |
-| `TeleporterSender` | `teleporter_sender` | the portal (a ring on the floor and an upright hoop), a column and an arrow up | none | amber |
-| `TeleporterReceiver` | `teleporter_receiver` | the portal, a column, an arrow down and an arrow out the way a player leaves | none | cyan |
-| `Item(Weapon)`, `Item(Vehicle)`, `Item(Equipment)` | a netgame equipment row | a pad and the outline of what it makes: a long gun, a wedge with a cab (on a wider pad, with a facing arrow), a diamond | the class | team, else the class's own |
-| `Volume(Volume, Solid)` | a trigger volume, a kill trigger, a soft boundary, a BSP switch | fading walls and a clipped square grid across a box, cylinder or sphere | the solid | by what it does: yellow, red, orange, blue |
-| `Drop` | `ff_drop` | a pad, an arrow down and an arrow the way the wave faces | none | green |
+| `BallSpawn` | `oddball_spawn` | a pad with an inner ring and a ball of three rings over it (ours) | none | team |
+| `Hill(Area)` | a hill | the area's wall (Halo 3's plasma boundary) and a small stake at the centre marker | the area | team |
+| `Territory(Area)` | `territory` | the area's wall, the stake, and the post and plate | the area | team |
+| `TeleporterSender` | `teleporter_sender` | the portal (a ring on the floor and an upright hoop), a column and an arrow up | none | amber (ours) |
+| `TeleporterReceiver` | `teleporter_receiver` | the portal, a column, an arrow down and an arrow out the way a player leaves | none | sky blue (ours) |
+| `Item(Weapon)`, `Item(Vehicle)`, `Item(Equipment)` | a netgame equipment row | a pad, Halo 3 Forge's small start-location cone at its centre (kept under a modelled item) and the outline of what it makes: a long gun, a wedge with a cab (on a wider pad, with a facing arrow), a diamond | the class | team, else orange (weapon, equipment) or blue (vehicle) |
+| `Volume(Volume, Solid)` | a trigger volume, a kill trigger, a soft boundary, a BSP switch | fading walls and a clipped square grid across a box, cylinder or sphere; a kill volume's top hatched, a BSP switch's top with an arrow | the solid | by what it does: trigger and BSP switch yellow, kill and soft vermilion |
+| `Drop` | `ff_drop` | a pad, an arrow down and an arrow the way the wave faces | none | sky blue |
 | `Base` | `ff_base` | a ring and a house | none | team |
-| `Cover` | `ff_cover` | a shield and an arrow the way it faces | none | yellow |
-| `Site(Area)` | `siege_site` | a territory's shape | the area | violet |
-| `Goal(Area)` | `siege_goal` | a plant zone | the area, `Area::plate()` unshaped | violet |
-| `Line` | `siege_line` | a banner across the way a side faces, and an arrow | none | team, else violet |
+| `Cover` | `ff_cover` | a shield and an arrow the way it faces | none | bluish green |
+| `Site(Area)` | `siege_site` | a territory's shape | the area | reddish purple |
+| `Goal(Area)` | `siege_goal` | a plant zone | the area, `Area::plate()` unshaped | reddish purple |
+| `Line` | `siege_line` | a banner across the way a side faces, and an arrow | none | team, else reddish purple |
 
 - **Every kind but a volume** has an icon on a plate above its body
   (`Kind::icon`, `Kind::plate_at`). The spawn's short stem begins above the
@@ -107,9 +107,36 @@ its plate facing the marker's front
 without one), `Tint::TeamOr` (the team's, else the kind's own) or
 `Tint::Fixed`. The game fills `Palette::teams` from the loaded map as
 the HUD kit's world marks do ([hud-kit.md](../../tools/hud-kit/hud-kit.md), "World marks",
-`hud_kit_world::colour`). A tool with no map draws
-`Palette::default()`, stand-ins of ours in Halo 2's team order: red,
-blue, yellow, green, purple, orange, brown, pink.
+`hud_kit_world::colour`); Studio reads the same block from the open
+map's multiplayer globals (`viewport::gameplay::map_palette`). A tool
+with no map draws `Palette::default()`.
+
+Forge and Studio share one colour-blind-safe set
+([view-gameplay-objects.md](../../apps/studio/view-gameplay-objects.md), decision 4):
+the Okabe-Ito swatches in `look::set`, display sRGB, with
+`look::to_linear` for a drawer that blends in linear light.
+
+| Use | Colour (`look`) |
+|---|---|
+| Neutral, a teleporter's receiver, a drop | sky blue (`NEUTRAL`, Halo 3 Forge's spawn and plasma blue) |
+| Weapon and equipment spawns, a teleporter's sender | orange |
+| Vehicle spawns | blue |
+| Trigger, BSP switch | yellow |
+| Kill, soft boundary | vermilion |
+| Cover, devices | bluish green |
+| Siege, sound | reddish purple |
+| Team stand-ins (`TEAMS`) | red, blue, yellow, green, purple, orange in their nearest swatch; brown and pink ours |
+
+`look::Family` names the families a placement belongs to and their
+colours; Studio's hovered model boxes take them.
+
+**Without hue.** A team's marker draws its team pips in the edit form
+(`Marker::pips`): team n is n + 1 opaque diamonds in a row on the floor
+behind the body (`Kind::pip_x`); neutral and fixed-colour kinds have
+none. A spawn's facing is its opaque chevron, a sender's arrow points up
+and a receiver's down, a kill volume's top is hatched
+(`shapes::hatch`) and a BSP switch's carries an arrow, so each reads in
+greyscale.
 
 A drawer adds three states on top, by changing the colour it hands
 `Kind::mesh`: selected is white, a label the last ground build could

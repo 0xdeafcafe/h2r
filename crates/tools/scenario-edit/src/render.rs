@@ -16,9 +16,15 @@ use map::TagId;
 /// The section a native world draws for a cluster or a placement
 /// ([`Viewport::set_native_section`]).
 pub use native_render::world::Owner as SectionOwner;
+/// The retail image's constants the screen fog pass reads
+/// ([`Viewport::set_fog_image`]).
+pub use scene_extract::fog_screen::Image as FogImage;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use wgpu::util::DeviceExt;
+
+/// The gameplay annotations' batch classes (docs/apps/studio/view-gameplay-objects.md).
+mod gameplay_batches;
 
 pub const COLOR_FORMAT: wgpu::TextureFormat = Shading::Linear.target_format();
 /// [`COLOR_FORMAT`] without the sRGB decode: [`Viewport::ui_view`], and
@@ -165,6 +171,14 @@ pub struct AtmosphereUniforms {
     pub sun_color: [f32; 4],
     pub fog_color: [f32; 4],
     pub fog_range: [f32; 4],
+    /// The view's fog block the sky gives (`ViewFog::of_sky` of its
+    /// `fog_a` and `fog_b`): the native world's translated passes take
+    /// their fog ramps `c[12..17]` from it
+    /// ([`crate::native_view::NativeWorld::set_view_fog`]).
+    pub view_fog: native_render::program::ViewFog,
+    /// What the sky gives the screen fog pass (its `fog_a`, `fog_b` and
+    /// tint, [`Viewport::render`]); `None` with no sky.
+    pub screen_sky: Option<scene_extract::fog_screen::SkyScreen>,
 }
 
 impl AtmosphereUniforms {
@@ -174,6 +188,8 @@ impl AtmosphereUniforms {
         sun_color: [1.0, 1.0, 1.0, 0.0],
         fog_color: [0.0; 4],
         fog_range: [0.0; 4],
+        view_fog: native_render::program::ViewFog::NONE,
+        screen_sky: None,
     };
 
     pub fn of(a: &Atmosphere) -> Self {
@@ -189,7 +205,53 @@ impl AtmosphereUniforms {
             out.fog_color = [lin[0], lin[1], lin[2], f.density];
             out.fog_range = [f.start, f.opaque, 1.0, 0.0];
         }
+        let sky = |f: Option<crate::scene::Fog>| {
+            f.map(|f| native_render::program::SkyFog {
+                colour: f.color,
+                density: f.density,
+                start: f.start,
+                opaque: f.opaque,
+            })
+        };
+        out.view_fog = native_render::program::ViewFog::of_sky(sky(a.sky_fog[0]), sky(a.sky_fog[1]));
+        out.screen_sky = a.sky.is_some().then(|| scene_extract::fog_screen::SkyScreen {
+            fog_a: sky(a.sky_fog[0]),
+            fog_b: sky(a.sky_fog[1]),
+            tint: a.sky_tint.map(|[r, g, b, scalar]| scene_extract::fog_screen::SkyTint { colour: [r, g, b], scalar }),
+        });
         out
+    }
+}
+
+/// `0x00025d50` for `screen` (`scene_extract::fog_screen::screen_fog`)
+/// as the native renderer's draw, or why it cannot be.
+fn screen_draw(
+    image: &FogImage,
+    screen: &scene_extract::fog_screen::ScreenView,
+) -> Result<native_render::fog_screen::ScreenFog, String> {
+    use native_render::fog_screen::ScreenFog;
+    use scene_extract::fog_screen::ScreenFan;
+    let (_, fan) = scene_extract::fog_screen::screen_fog(image, screen)?;
+    match fan {
+        ScreenFan::Nothing(why) => Ok(ScreenFog::Nothing(why)),
+        ScreenFan::Quad { combiner, positions } => ScreenFog::quad(combiner, positions),
+        ScreenFan::Other { combiner, positions, coordinates, depth_test, plate } => {
+            ScreenFog::other(combiner, positions, coordinates, depth_test, plate)
+        }
+    }
+    .map_err(str::to_owned)
+}
+
+/// [`Viewport::screen_fog_drawn`]'s name of a draw, `culled` when the
+/// W clip culled its fan (`drew` false).
+fn screen_fog_name(draw: &native_render::fog_screen::ScreenFog, drew: bool) -> String {
+    use native_render::fog_screen::ScreenFog;
+    match draw {
+        ScreenFog::Nothing(why) => (*why).to_owned(),
+        _ if !drew => "culled".to_owned(),
+        ScreenFog::Quad(_) => "quad".to_owned(),
+        ScreenFog::Other(d) if d.plate => "plate".to_owned(),
+        ScreenFog::Other(_) => "strip".to_owned(),
     }
 }
 
@@ -860,6 +922,9 @@ pub struct Viewport {
     markers: Option<(wgpu::Buffer, u32)>,
     construction_grid: Option<(wgpu::Buffer, u32)>,
     overlays: BTreeMap<LayerId, OverlayGeometry>,
+    /// The gameplay annotations in their three classes
+    /// ([`Self::set_gameplay`]), drawn after the layer overlays.
+    gameplay: gameplay_batches::GameplayBatches,
     /// The block-out's built structure drawn with real surfaces
     /// ([`Self::set_brushed`]), through the scene's batch pipelines.
     brushed: Option<GpuMesh>,
@@ -882,6 +947,14 @@ pub struct Viewport {
     native_selected: Vec<(crate::BlockKind, usize)>,
     edge_antialiasing: Option<native_render::smaa::Smaa>,
     target: Option<Target>,
+    /// The screen fog pass (docs/apps/studio/editor-scenario.md, "The
+    /// screen fog"): the retail image's constants it reads
+    /// ([`Self::set_fog_image`]), its programs and ramp, its uploads, and
+    /// what the last frame drew ([`Self::screen_fog_drawn`]).
+    fog_image: Option<std::sync::Arc<FogImage>>,
+    screen_fog: native_render::fog_screen::ScreenFogGpu,
+    screen_fog_pool: gfx::ring::UploadPool,
+    screen_fog_drawn: Option<String>,
 }
 
 impl Viewport {
@@ -1304,6 +1377,7 @@ impl Viewport {
             markers: None,
             construction_grid: None,
             overlays: BTreeMap::new(),
+            gameplay: gameplay_batches::GameplayBatches::new(device, &bgl),
             brushed: None,
             layers: Layers::default(),
             scene: None,
@@ -1315,6 +1389,10 @@ impl Viewport {
             native_selected: Vec::new(),
             edge_antialiasing: None,
             target: None,
+            fog_image: None,
+            screen_fog: Default::default(),
+            screen_fog_pool: Default::default(),
+            screen_fog_drawn: None,
         }
     }
 
@@ -1389,6 +1467,29 @@ impl Viewport {
             .iter()
             .map(|l| crate::native_view::NativeWorld::new(device, queue, l, self.lighting))
             .collect();
+        // The ramp is the map's (its globals' rasterizer data): the first
+        // world's layers decoded it.
+        let ramp = loads
+            .iter()
+            .find_map(|l| l.layers())
+            .map_or_else(|| Err("ramp_unread".to_owned()), |l| l.fog_ramp());
+        self.screen_fog.set_ramp(device, queue, ramp);
+    }
+
+    /// The retail image whose constants the screen fog pass reads
+    /// (`default.xbe` of the disc, [`FogImage::read`]). Without one the
+    /// pass is not drawn ([`Self::screen_fog_drawn`] says so).
+    pub fn set_fog_image(&mut self, image: Option<std::sync::Arc<FogImage>>) {
+        self.fog_image = image;
+    }
+
+    /// What the last frame's screen fog pass did: `plate`, `strip`,
+    /// `quad`, `culled`, the setup's `none` or `skipped`, the quad's
+    /// `quad_gate`, `off` (the Fog layer hidden, no sky or no native
+    /// world), `no image`, or `gap: <cause>` (logged once). `None` before
+    /// a frame.
+    pub fn screen_fog_drawn(&self) -> Option<&str> {
+        self.screen_fog_drawn.as_deref()
     }
 
     /// The Lighting mode the native worlds draw in.
@@ -1795,7 +1896,13 @@ impl Viewport {
                 | wgpu::TextureUsages::COPY_SRC,
             &[UI_FORMAT],
         );
-        let depth = make(DEPTH_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT, &[]);
+        // Bound as a texture too: the screen fog's strip reads it as the
+        // guest's depth words (`fog_quad::DepthWords`).
+        let depth = make(
+            DEPTH_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            &[],
+        );
         self.target = Some(Target {
             size,
             color_view: color.create_view(&Default::default()),
@@ -1945,7 +2052,10 @@ impl Viewport {
             }
         }
         let grid = self.construction_grid.as_ref().filter(|_| self.layers.construction_grid);
-        let has_overlays = grid.is_some() || self.overlays.keys().any(|&id| self.layers.visible(id));
+        let has_overlays = grid.is_some()
+            || self.overlays.keys().any(|&id| self.layers.visible(id))
+            || self.gameplay.drawable();
+        self.gameplay.prepare(queue, target.size);
         let native_world = self.layers.visible(LayerId::Structure) && !self.native.is_empty();
         let objects_native = self.layers.visible(LayerId::Objects)
             && !self.native.is_empty()
@@ -1985,9 +2095,17 @@ impl Viewport {
                 color: (!behind).then_some(CLEAR.map(encode_srgb)),
                 depth: true,
             };
+            // The sky's fog block with the Fog layer on, a fogless view's
+            // with it off: the translated passes' fog ramps.
+            let view_fog = if self.layers.visible(LayerId::Fog) {
+                self.atmosphere.view_fog
+            } else {
+                native_render::program::ViewFog::NONE
+            };
             // The native passes shade in gamma space: they write the
             // target's plain view ([`Shading::Gamma`]).
             for world in self.native.iter_mut().filter(|_| native_world) {
+                world.set_view_fog(view_fog);
                 world.render(
                     device,
                     queue,
@@ -2015,6 +2133,47 @@ impl Viewport {
                 );
             }
         }
+        // The game's screen fog over the world and objects, in the same
+        // gamma space.
+        let screen_sky = self
+            .atmosphere
+            .screen_sky
+            .filter(|_| native_world && self.layers.visible(LayerId::Fog));
+        self.screen_fog_drawn = Some(match (screen_sky, self.fog_image.clone()) {
+            (None, _) => "off".to_owned(),
+            (Some(_), None) => "no image".to_owned(),
+            (Some(sky), Some(image)) => {
+                let view = crate::native_view::render_camera(camera, target.size);
+                let size = (target.size[0], target.size[1]);
+                let screen = scene_extract::fog_screen::ScreenView { sky, near: view.near, far: view.far, size };
+                let drawn = screen_draw(&image, &screen).and_then(|draw| {
+                    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                        label: Some("scenario viewport screen fog"),
+                    });
+                    let arena = self.screen_fog_pool.begin();
+                    let recorded = self.screen_fog.record(
+                        device,
+                        queue,
+                        &arena,
+                        &mut encoder,
+                        &target.ui_view,
+                        UI_FORMAT,
+                        &target.depth_view,
+                        &view,
+                        size,
+                        &draw,
+                    );
+                    let patches = arena.upload_commands(queue);
+                    queue.submit(patches.into_iter().chain([encoder.finish()]));
+                    queue.on_submitted_work_done(move || drop(arena));
+                    recorded.map(|drew| screen_fog_name(&draw, drew))
+                });
+                drawn.unwrap_or_else(|why| {
+                    scene_extract::fog_screen::gap(&why);
+                    format!("gap: {why}")
+                })
+            }
+        });
         {
             let color = color_attachment(if sky.is_some() || native {
                 wgpu::LoadOp::Load
@@ -2085,6 +2244,7 @@ impl Viewport {
                 pass.draw(0..*count, 0..1);
             }
             self.draw_overlays(&mut pass);
+            self.gameplay.draw(&mut pass, &self.overlay_faces, self.layers.xray);
         }
         if let Some(edge_antialiasing) = &mut self.edge_antialiasing {
             edge_antialiasing.apply_to(device, &mut enc, &target.color, &target.ui_view);

@@ -28,30 +28,30 @@ fn every_kind_has_its_lines_faces_and_bounds() {
     let pad = |r: f32| ([-r, -r, LIFT], [r, r, 1.0]);
     #[rustfmt::skip]
     let expected: Vec<(&str, usize, usize, (Vec3, Vec3), usize, usize)> = vec![
-        ("spawn", 37, 64, ([-0.35, -0.35, LIFT], [0.70, 0.35, 1.0]), 0, 0),
-        ("spawn", 69, 64, ([-0.35, -0.35, LIFT], [0.70, 0.35, 1.0]), 0, 0),
-        ("flag_stand", 38, 65, pad(0.3), 33, 0),
+        ("spawn", 85, 82, ([-0.35, -0.35, LIFT], [0.58, 0.35, 1.0]), 0, 0),
+        ("spawn", 157, 114, ([-0.35, -0.35, LIFT], [0.58, 0.35, 1.0]), 0, 0),
+        ("flag_stand", 54, 65, pad(0.3), 33, 0),
         ("flag_return", 191, 192, plate, 104, 64),
-        ("bomb_spawn", 45, 72, pad(0.3), 32, 0),
+        ("bomb_spawn", 61, 72, pad(0.3), 32, 0),
         ("bomb_goal", 225, 192, plate, 138, 64),
-        ("ball_spawn", 69, 64, pad(0.3), 32, 0),
-        ("hill", 119, 64, hill, 72, 64),
-        ("territory", 111, 64, hill, 73, 64),
+        ("ball_spawn", 85, 64, pad(0.3), 32, 0),
+        ("hill", 119, 68, hill, 72, 64),
+        ("territory", 119, 68, hill, 73, 64),
         ("teleporter_sender", 100, 128, ([-0.4, -0.5, LIFT], [0.4, 0.5, 1.12]), 64, 64),
         ("teleporter_receiver", 104, 128, ([-0.4, -0.5, LIFT], [0.8, 0.5, 1.12]), 68, 64),
-        ("weapon_spawn", 46, 64, ([-0.3, -0.3, LIFT], [0.5, 0.3, 1.0]), 0, 0),
-        ("vehicle_spawn", 43, 64, ([-1.0, -1.0, LIFT], [1.4, 1.0, 1.0]), 0, 0),
-        ("equipment_spawn", 45, 72, pad(0.3), 0, 0),
+        ("weapon_spawn", 58, 72, ([-0.3, -0.3, LIFT], [0.5, 0.3, 1.0]), 0, 0),
+        ("vehicle_spawn", 55, 72, ([-1.0, -1.0, LIFT], [1.4, 1.0, 1.0]), 0, 0),
+        ("equipment_spawn", 57, 80, pad(0.3), 0, 0),
         ("trigger_volume", 18, 8, cube, 0, 0),
-        ("kill_volume", 18, 8, cube, 0, 0),
+        ("kill_volume", 29, 8, cube, 0, 0),
         ("soft_volume", 18, 8, cube, 12, 8),
-        ("bsp_switch", 18, 8, cube, 0, 0),
+        ("bsp_switch", 21, 8, cube, 0, 0),
         ("trigger_volume", 78, 64, ([-1.0, -1.0, 0.0], [1.0, 1.0, 2.0]), 0, 0),
         ("trigger_volume", 38, 448, cube, 0, 0),
         ("ff_drop", 40, 64, ([-0.5, -0.5, LIFT], [0.9, 0.5, 1.3]), 0, 0),
         ("ff_base", 38, 3, pad(0.6), 0, 0),
         ("ff_cover", 41, 2, ([-0.25, -0.3, LIFT], [0.6, 0.3, 1.0]), 0, 0),
-        ("siege_site", 111, 64, hill, 73, 64),
+        ("siege_site", 119, 68, hill, 73, 64),
         ("siege_goal", 225, 192, plate, 138, 64),
         ("siege_line", 9, 2, ([0.0, -1.0, LIFT], [0.5, 1.0, 1.0]), 0, 0),
     ];
@@ -210,8 +210,17 @@ fn a_marker_is_its_teams_colour_with_solid_lines_and_a_thin_skin() {
                 .iter()
                 .flat_map(|t| t.colours)
                 .all(|c| c[..3] == [r, g, b]
-                    && [crate::look::RIM_INNER_ALPHA, crate::look::RIM_EDGE_ALPHA].contains(&c[3]))
+                    && [
+                        crate::look::RIM_INNER_ALPHA,
+                        crate::look::RIM_EDGE_ALPHA,
+                        crate::FILL_ALPHA,
+                        crate::look::GLYPH_ALPHA
+                    ]
+                    .contains(&c[3]))
         );
+        // A team's spawn has one pip a team number past zero; neutral none.
+        let pips = marker.pips(colour).tris.len() / 2;
+        assert_eq!(pips, team.filter(|t| *t < 8).map_or(0, |t| usize::from(t) + 1));
         // The plate is a skin at the same alpha; the icon's fills are
         // stronger, and in the same colour.
         let plate = marker.icon(&palette, None).unwrap();
@@ -278,11 +287,11 @@ fn a_placed_marker_turns_with_its_facing() {
     // The arrow that ran along x runs along y; the post stands a unit.
     let (low, high) = placed.bounds().unwrap();
     assert!(near(low, [9.65, 19.65, 3.0 + LIFT]), "{low:?}");
-    assert!(near(high, [10.35, 20.70, 4.0]), "{high:?}");
+    assert!(near(high, [10.35, 20.58, 4.0]), "{high:?}");
     // No turn: the mesh moved.
     let moved = mesh.placed(&Place::facing([1.0, 2.0, 3.0], 0.0));
     let (low, high) = moved.bounds().unwrap();
-    assert!(near(low, [0.65, 1.65, 3.0 + LIFT]) && near(high, [1.70, 2.35, 4.0]));
+    assert!(near(low, [0.65, 1.65, 3.0 + LIFT]) && near(high, [1.58, 2.35, 4.0]));
 }
 
 #[test]
@@ -352,14 +361,16 @@ fn a_hill_on_a_path_has_a_wall_an_edge() {
         assert_eq!(area.validate(), Ok(()));
         let mesh = white(&Kind::Hill(area));
         // The foot, the top and a post at each corner, two faces an edge,
-        // the pip's eight lines and the post to the plate.
-        assert_eq!((mesh.lines.len(), mesh.tris.len()), (4 * 4 + 14 + 9, 4 * 2));
+        // the pip's eight lines and the post to the plate, and the centre
+        // stake's four faces.
+        assert_eq!((mesh.lines.len(), mesh.tris.len()), (4 * 4 + 14 + 9, 4 * 2 + 4));
         let (low, high) = mesh.bounds().unwrap();
         assert!(near(low, [-2.0, -2.0, -0.5]) && near(high, [2.0, 2.0, 1.5]));
     }
-    // A wider radius has more cells inside the same number of wall segments.
+    // A wider radius has more cells inside the same number of wall segments
+    // (and the centre stake's four faces).
     let mesh = white(&Kind::Hill(Area::radius(3.0)));
-    assert_eq!((mesh.lines.len(), mesh.tris.len()), (81 + 32 + 22, 64));
+    assert_eq!((mesh.lines.len(), mesh.tris.len()), (81 + 32 + 22, 64 + 4));
     let (low, high) = mesh.bounds().unwrap();
     assert!(near(low, [-3.0, -3.0, -0.5]) && near(high, [3.0, 3.0, 1.5]));
 }
@@ -891,7 +902,14 @@ fn the_modelled_weapon_retains_its_team_rim_and_facing_reticle() {
     let full = weapon.mesh_in(Form::Edit, tint);
     assert!(pad.lines.iter().all(|l| full.lines.contains(l)));
     assert!(pad.tris.iter().all(|t| full.tris.contains(t)));
-    assert!(pad.points().all(|p| p[2] == LIFT));
+    // On the floor, but for the apex of Halo 3 Forge's start-location
+    // cone, solid at the item's home.
+    let apex = [0.0, 0.0, LIFT + crate::look::START_CONE[1]];
+    assert!(pad.points().all(|p| p[2] == LIFT || p == apex));
+    assert_eq!(
+        pad.tris.iter().filter(|t| t.points.contains(&apex) && t.colours[0][3] == crate::look::GLYPH_ALPHA).count(),
+        8
+    );
     let colours = pad.tris.iter().flat_map(|tri| tri.colours);
     assert!(colours.clone().all(|c| c[..3] == tint));
     assert!(colours.clone().any(|c| c[3] == crate::look::RIM_EDGE_ALPHA));
@@ -957,4 +975,142 @@ fn scoring_zones_show_their_authored_extent_around_the_play_rim() {
             .iter()
             .all(|l| l.a[2] != LIFT + form::RIM || l.b[2] != LIFT + form::RIM)
     );
+}
+
+// GO2 (docs/apps/studio/view-gameplay-objects.md, "Slices"): one
+// colour-blind-safe set, and the meanings that must read in greyscale.
+
+/// Decision 4: every kind's own colour, the neutral and the families'
+/// colours are swatches of the one shared set.
+#[test]
+fn every_marker_colour_is_a_swatch_of_the_shared_set() {
+    use crate::look::{self, Family, set};
+    let palette = Palette::default();
+    for kind in Kind::samples() {
+        let own = match kind.tint() {
+            palette::Tint::Team => palette.neutral,
+            palette::Tint::TeamOr(c) | palette::Tint::Fixed(c) => c,
+        };
+        assert!(set::ALL.contains(&own), "{}: {own:?}", kind.name());
+    }
+    assert!(set::ALL.contains(&look::NEUTRAL));
+    for family in [
+        Family::Start,
+        Family::Objective,
+        Family::Item,
+        Family::Vehicle,
+        Family::Device,
+        Family::Travel,
+        Family::Trigger,
+        Family::Danger,
+        Family::Sound,
+    ] {
+        assert!(set::ALL.contains(&family.colour()), "{family:?}");
+    }
+    // The first six teams' stand-ins are swatches too.
+    assert!(palette::TEAMS[..6].iter().all(|c| set::ALL.contains(c)));
+}
+
+/// The opaque glyph faces of a mesh: what reads without hue.
+fn glyph_points(mesh: &Mesh) -> Vec<Vec3> {
+    mesh.tris
+        .iter()
+        .filter(|t| t.colours[0][3] == crate::look::GLYPH_ALPHA)
+        .flat_map(|t| t.points)
+        .collect()
+}
+
+/// In greyscale a spawn still has a front: its only opaque glyph is the
+/// chevron ahead of the disc, its tip on the axis; the pips of every team
+/// lie behind the disc, so they never read as a second front.
+#[test]
+fn in_greyscale_a_spawn_has_a_facing() {
+    let [back, _, tip] = crate::look::SPAWN_CHEVRON;
+    for using in [SpawnUse::Respawn, SpawnUse::Start] {
+        let glyphs = glyph_points(&white(&Kind::Spawn(using)));
+        assert!(!glyphs.is_empty());
+        assert!(glyphs.iter().all(|p| p[0] >= back - EPS), "{glyphs:?}");
+        let front = glyphs.iter().fold([f32::MIN; 3], |m, p| if p[0] > m[0] { *p } else { m });
+        assert!(near(front, [tip, 0.0, LIFT]), "{front:?}");
+        // Mirrored front to back, the glyphs are another shape.
+        assert!(glyphs.iter().all(|p| p[0] > crate::look::SPAWN_RADIUS));
+        for team in 0..8u8 {
+            let marker = Marker::new(Kind::Spawn(using), Some(team));
+            let pips = glyph_points(&marker.pips([1.0; 3]));
+            assert_eq!(pips.len(), 6 * (usize::from(team) + 1));
+            assert!(pips.iter().all(|p| p[0] < -crate::look::SPAWN_RADIUS && p[2] == LIFT));
+        }
+    }
+}
+
+/// The tip of the vertical arrow inside a teleporter: the point on the
+/// upright axis, between the portal's floor and its top, three lines meet.
+fn arrow_tip(mesh: &Mesh) -> Vec3 {
+    let on_axis = |p: Vec3| p[0].abs() < EPS && p[1].abs() < EPS && p[2] > 0.2 && p[2] < 0.8;
+    let ends: Vec<Vec3> = mesh.lines.iter().flat_map(|l| [l.a, l.b]).filter(|p| on_axis(*p)).collect();
+    *ends
+        .iter()
+        .find(|p| ends.iter().filter(|q| near(**q, **p)).count() >= 3)
+        .expect("an arrow tip")
+}
+
+/// In greyscale a sender and a receiver point opposite ways: the
+/// sender's arrow up, the receiver's down.
+#[test]
+fn in_greyscale_sender_and_receiver_point_opposite_ways() {
+    let up = arrow_tip(&white(&Kind::TeleporterSender));
+    let down = arrow_tip(&white(&Kind::TeleporterReceiver));
+    assert!(up[2] > 0.5 && down[2] < 0.5, "{up:?} {down:?}");
+}
+
+/// The lines of a mesh with their colour stripped: the shape alone.
+fn shape(mesh: &Mesh) -> Vec<[Vec3; 2]> {
+    mesh.lines.iter().map(|l| [l.a, l.b]).collect()
+}
+
+/// In greyscale a kill volume and a trigger differ: the kill's top is
+/// hatched with diagonals inside it, a BSP switch's top has an arrow.
+#[test]
+fn in_greyscale_kill_and_trigger_differ() {
+    let cube = Solid::Box { half: [1.0; 3] };
+    let trigger = white(&Kind::Volume(Volume::Trigger, cube));
+    let kill = white(&Kind::Volume(Volume::Kill, cube));
+    let switch = white(&Kind::Volume(Volume::BspSwitch, cube));
+    assert_ne!(shape(&kill), shape(&trigger));
+    assert_ne!(shape(&switch), shape(&trigger));
+    assert_ne!(shape(&switch), shape(&kill));
+    let top = |m: &Mesh| m.lines.iter().filter(|l| l.a[2] == 1.0 && l.b[2] == 1.0).count();
+    assert_eq!(top(&trigger), 4, "the top outline");
+    assert_eq!(top(&kill), 4 + 11, "and the hatching");
+    let hatch: Vec<_> = kill
+        .lines
+        .iter()
+        .filter(|l| l.colour[3] == crate::look::HATCH_ALPHA)
+        .collect();
+    assert_eq!(hatch.len(), 11);
+    for l in hatch {
+        // Along (1, 1), inside the top.
+        assert!(((l.b[0] - l.a[0]) - (l.b[1] - l.a[1])).abs() < EPS);
+        assert!([l.a, l.b].iter().all(|p| p[0].abs() <= 1.0 + EPS && p[1].abs() <= 1.0 + EPS));
+    }
+    // Edit only: the kill volume still has no play form.
+    assert!(Kind::Volume(Volume::Kill, cube).mesh_in(Form::Play, [1.0; 3]).is_empty());
+}
+
+/// Pips go with a team, in the edit form only, and never on a kind of one
+/// fixed colour.
+#[test]
+fn team_pips_count_the_team_in_the_edit_form() {
+    let palette = Palette::default();
+    let hill = Marker::new(Kind::Hill(Area::default()), Some(2));
+    let edit = hill.mesh_in(Form::Edit, &palette);
+    let bare = hill.kind.mesh_in(Form::Edit, hill.colour(&palette));
+    assert_eq!(edit.tris.len(), bare.tris.len() + 2 * 3);
+    assert_eq!(
+        hill.mesh_in(Form::Play, &palette),
+        hill.kind.mesh_in(Form::Play, hill.colour(&palette))
+    );
+    assert!(Marker::new(Kind::Hill(Area::default()), None).pips([1.0; 3]).is_empty());
+    assert!(Marker::new(Kind::TeleporterSender, Some(2)).pips([1.0; 3]).is_empty());
+    assert!(Marker::new(Kind::Spawn(SpawnUse::Respawn), Some(9)).pips([1.0; 3]).is_empty());
 }
