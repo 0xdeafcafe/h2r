@@ -1808,6 +1808,18 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         if !line.is_empty() {
             let _ = writeln!(s, "    {line}");
         }
+        // The world's lightmap stage (the sun stage, the arm's, or the
+        // marked plain fetch) is scaled by the frame's live multiplier,
+        // `1 + xps.alpha_ref.z` (`native_render::options::lightmap_scale`):
+        // z is 0 by default, so the factor is exactly 1.
+        if mode == TexMode::Project2d
+            && textures[i] == Some(TextureDim::D2)
+            && options.shadow[i].is_none()
+            && !layered[i]
+            && (sun_stage == Some(i) || arm_stage == Some(i) || bicubic & (1 << i) != 0)
+        {
+            let _ = writeln!(s, "    t{i} = vec4f(t{i}.rgb * (1.0 + xps.alpha_ref.z), t{i}.a);");
+        }
         if fresnel == Some(i) {
             let _ = writeln!(s, "    xps_mirror_refl = t{i};");
             if matches!(mode, TexMode::BumpEnvMap | TexMode::BumpEnvMapLum) {

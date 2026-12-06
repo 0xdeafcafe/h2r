@@ -43,7 +43,8 @@ pub fn frame_bytes(view: &ViewInputs) -> [f32; FRAME_FLOATS] {
         [view.z_scale, range[0], range[1], 0.0],
         c[12],
         c[16],
-        [0.0; 4],
+        // w: the live lightmap multiplier less 1 (`options::lightmap_scale`).
+        [0.0, 0.0, 0.0, crate::options::lightmap_scale() - 1.0],
     ];
     let mut out = [0.0; FRAME_FLOATS];
     for (k, v) in vectors.iter().enumerate() {

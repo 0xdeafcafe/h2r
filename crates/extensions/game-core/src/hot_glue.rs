@@ -75,6 +75,7 @@ fn install_overrides(agent: &agent::Agent, watch: bool) {
     declare_structure_toggles(hub);
     declare_light_toggles(hub);
     declare_sun_params(hub);
+    declare_lightmap_params(hub);
     declare_cloud_params(hub);
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -164,6 +165,21 @@ fn declare_sun_params(hub: &hot_render::Hub) {
         sun_live::set_pitch(v.is_finite().then(|| v.to_radians()));
     });
     hub.declare_param_with("sun.scale", 1.0, "the sun's strength multiplier (1: the tag's)", sun_live::set_scale);
+}
+
+/// The `lightmap.scale` param (docs/apps/studio/inspect.md, "Values"): a
+/// multiplier on the structure's retail lightmap page, written to
+/// `native_render::options`, which the translated passes' frame block
+/// (`program::frame_pixel`) and the Halo 1 placeholder's (`h1::world::frame_bytes`)
+/// carry.
+#[cfg(feature = "gpu")]
+fn declare_lightmap_params(hub: &hot_render::Hub) {
+    hub.declare_param_with(
+        "lightmap.scale",
+        1.0,
+        "the lightmap page's multiplier (1: retail's page)",
+        native_render::options::set_lightmap_scale,
+    );
 }
 
 /// The `clouds.*` params (docs/rewrites/native-render/post/clouds.md,

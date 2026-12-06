@@ -83,7 +83,7 @@ fn fs_main(v: V) -> Out {
     }
     var light = vec3<f32>(1.0);
     if (batch.flags.x > 0.5) {
-        light = textureSample(lightmap, linear, v.lightmap_uv).rgb;
+        light = textureSample(lightmap, linear, v.lightmap_uv).rgb * (1.0 + frame.fog_colour.w);
     }
     let blend = u32(batch.flags.y);
     var colour = base.rgb * light;

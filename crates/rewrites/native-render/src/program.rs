@@ -2428,7 +2428,14 @@ pub fn frame_pixel(base: &PixelUniforms, view: &ViewInputs) -> PixelUniforms {
         // y and z: the pass's polygon offset (`pass_state::DepthOffset`).
         depth: [view.z_scale, base.depth[1], base.depth[2], 1.0],
         // y: the Lightmap Filtering row's Bicubic (`PixelOptions::bicubic`).
-        alpha_ref: [base.alpha_ref[0], f32::from(crate::options::lightmap_bicubic()), base.alpha_ref[2], base.alpha_ref[3]],
+        // z: the live lightmap multiplier less 1 (`crate::options::lightmap_scale`),
+        // so a block that never sets it (0) leaves the page as it was.
+        alpha_ref: [
+            base.alpha_ref[0],
+            f32::from(crate::options::lightmap_bicubic()),
+            crate::options::lightmap_scale() - 1.0,
+            base.alpha_ref[3],
+        ],
         depth_range: view.w_clip.map_or([0.0, view.z_scale], |(range, _)| range),
         stipple_scale: PixelUniforms::stipple_grid(view.guest_size, view.size),
         ..*base

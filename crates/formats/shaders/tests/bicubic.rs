@@ -114,3 +114,23 @@ fn a_step_reads_smoother_than_bilinear() {
     assert!(wide > 2 * narrow, "spline ramp {wide} samples, bilinear {narrow}");
     assert!((bicubic(&page, 8.0) - 0.5).abs() < 1e-5, "the step's middle");
 }
+
+#[test]
+fn the_lightmap_stage_is_scaled_by_the_frames_live_multiplier() {
+    // The marked stage's fetched colour is multiplied by `1 + alpha_ref.z`,
+    // which is exactly 1 at the default z of 0 (`lightmap.scale` 1).
+    let ps = psh::translate(&def(), &options(1));
+    assert!(
+        ps.body.contains("t0 = vec4f(t0.rgb * (1.0 + xps.alpha_ref.z), t0.a);"),
+        "{}",
+        ps.body
+    );
+    common::check(&ps.module());
+    // A program with no lightmap stage is retail's, byte for byte.
+    let retail = psh::translate(&def(), &options(0));
+    assert!(!retail.body.contains("alpha_ref.z"));
+    // 1.0 + 0.0 is exact, so the default leaves a fetched colour unchanged.
+    for c in [0.0f32, 0.1, 0.5, 0.999, 1.0, 3.5] {
+        assert_eq!((c * (1.0 + 0.0f32)).to_bits(), c.to_bits());
+    }
+}
