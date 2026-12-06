@@ -328,9 +328,90 @@ pub fn set_grenades_in(
     Ok(n)
 }
 
+/// `matg +0xf0`: the player control block (count, then address).
+pub const PLAYER_CONTROL: usize = 0xf0;
+/// Its element size.
+pub const PLAYER_CONTROL_SIZE: usize = 0x80;
+/// The element's crosshair location: two floats (`tags/src/defs/matg.txt`).
+pub const CROSSHAIR_LOCATION: usize = 0x18;
+/// Halo 1's crosshair location in Halo 2's terms: none. Halo 2's is
+/// (0, 0.165) on every retail map (V): the first-person camera copies it
+/// (E `0x0023c1d0`) and the centre anchor draws the reticle that far below
+/// the view's forward (E `0x00139814`..`0x001398bc`). Halo 1 draws its
+/// crosshairs at the window's centre with offset (0, 0) through a
+/// symmetric frustum (E `0x000e0873`, `0x0005d2a6`;
+/// docs/extensions/h1-runtime/hud.md, "The crosshair's place").
+pub const HALO1_CROSSHAIR: [f32; 2] = [0.0, 0.0];
+
+/// Puts every player control element's crosshair location at Halo 1's
+/// ([`HALO1_CROSSHAIR`]) in the globals of `set` (pinned). Returns how many
+/// elements changed.
+pub fn centre_crosshair(set: &mut TagSet) -> Result<usize> {
+    let globals = set.globals;
+    let tag = set
+        .tag_mut(globals)
+        .ok_or(Error::Invalid("the set has no globals"))?;
+    let TagPayload::Pinned { address, bytes } = &mut tag.payload else {
+        return Err(Error::Invalid("the base globals should be pinned"));
+    };
+    centre_crosshair_in(bytes, *address)
+}
+
+/// [`centre_crosshair`] on the globals' bytes, whose first byte is at
+/// virtual `address`. The block must lie in the bytes.
+pub fn centre_crosshair_in(bytes: &mut [u8], address: u32) -> Result<usize> {
+    let word = |b: &[u8], at: usize| -> Result<u32> {
+        b.get(at..at + 4)
+            .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+            .ok_or(Error::Invalid("the globals are too short"))
+    };
+    let count = word(bytes, PLAYER_CONTROL)? as usize;
+    if count == 0 {
+        return Ok(0);
+    }
+    let first = word(bytes, PLAYER_CONTROL + 4)?
+        .checked_sub(address)
+        .ok_or(Error::Invalid("the player control lies outside the globals"))? as usize;
+    if first + count * PLAYER_CONTROL_SIZE > bytes.len() {
+        return Err(Error::Invalid("the player control lies outside the globals"));
+    }
+    let mut want = [0u8; 8];
+    want[..4].copy_from_slice(&HALO1_CROSSHAIR[0].to_le_bytes());
+    want[4..].copy_from_slice(&HALO1_CROSSHAIR[1].to_le_bytes());
+    let mut changed = 0;
+    for e in 0..count {
+        let at = first + e * PLAYER_CONTROL_SIZE + CROSSHAIR_LOCATION;
+        if bytes[at..at + 8] != want {
+            bytes[at..at + 8].copy_from_slice(&want);
+            changed += 1;
+        }
+    }
+    Ok(changed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_crosshair_is_centred_and_the_rest_of_player_control_kept() {
+        let address: u32 = 0x8000_1000;
+        let mut b = vec![0u8; 0x300 + PLAYER_CONTROL_SIZE];
+        b[PLAYER_CONTROL..PLAYER_CONTROL + 4].copy_from_slice(&1u32.to_le_bytes());
+        b[PLAYER_CONTROL + 4..PLAYER_CONTROL + 8].copy_from_slice(&(address + 0x300).to_le_bytes());
+        let at = 0x300 + CROSSHAIR_LOCATION;
+        // Halo 2's (V): 0.165 below; the slowdown at +0 is kept.
+        b[at + 4..at + 8].copy_from_slice(&0.165f32.to_le_bytes());
+        b[0x300..0x304].copy_from_slice(&0.5f32.to_le_bytes());
+        assert_eq!(centre_crosshair_in(&mut b, address).unwrap(), 1);
+        let f = |o: usize| f32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+        assert_eq!([f(at), f(at + 4)], HALO1_CROSSHAIR);
+        assert_eq!(f(0x300), 0.5);
+        assert_eq!(centre_crosshair_in(&mut b, address).unwrap(), 0, "already centred");
+        assert!(centre_crosshair_in(&mut b, address + 0x1000).is_err());
+        b[PLAYER_CONTROL..PLAYER_CONTROL + 4].copy_from_slice(&0u32.to_le_bytes());
+        assert_eq!(centre_crosshair_in(&mut b, address).unwrap(), 0, "no block");
+    }
 
     /// Invented globals: four representations right after a 0x284 root.
     fn globals(address: u32) -> Vec<u8> {

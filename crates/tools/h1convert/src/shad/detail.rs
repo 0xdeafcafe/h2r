@@ -43,13 +43,15 @@ impl DetailBlend {
 }
 
 /// Recipes are keyed by the two operations that actually have maps. An
-/// absent map has no contribution and consumes no combiner.
+/// absent map has no contribution and consumes no combiner; the detail
+/// blend has one when either of its two maps is bound (the other is the
+/// grey default, as on the Xbox).
 pub(crate) fn active(
     modes: [DetailBlend; 2],
     maps: &std::collections::HashMap<Role, Bound>,
 ) -> [Option<DetailBlend>; 2] {
     [
-        maps.contains_key(&Role::Detail).then_some(modes[0]),
+        (maps.contains_key(&Role::Detail) || maps.contains_key(&Role::OpaqueDetail)).then_some(modes[0]),
         maps.contains_key(&Role::Micro).then_some(modes[1]),
     ]
 }

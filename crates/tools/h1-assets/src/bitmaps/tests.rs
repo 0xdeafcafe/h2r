@@ -787,3 +787,60 @@ fn an_opaque_copy_keeps_the_colour_and_drops_the_alpha() {
     // No alpha to set.
     assert!(force_opaque(PixelFormat::Y8, &mut [0x80]));
 }
+
+/// An invented bump palette: entry `i` a unit normal tilted by `i`.
+fn bump_palette() -> h1map::BumpPalette {
+    h1map::BumpPalette::new(std::array::from_fn(|i| {
+        let a = i as f32 / 255.0;
+        let byte = |v: f32| ((v + 1.0) * 127.5).round() as u32;
+        0xff00_0000 | (byte(a.sin()) << 16) | (byte(0.0) << 8) | byte(a.cos())
+    }))
+    .unwrap()
+}
+
+/// A P8 bump image converts to `A8R8G8B8` through Halo 1's palette: the
+/// same size, mips and swizzle, no palette flag, and each texel of each
+/// level is the palette entry of the index stored there (Halo 2 samples a
+/// P8 bump through its own palette, whose entries are other normals: the
+/// grainy Blood Gulch roofs and cliffs).
+#[test]
+fn a_p8_bump_image_becomes_its_normals_through_halo1s_palette() {
+    use crate::bitmaps::convert::expand_bump;
+    use h1map::bitmap::{FLAG_PALETTIZED, PixelFormat};
+    let p = bump_palette();
+    let bump = image(17, 0, [8, 4, 1], 2, P8);
+    let need = layout_len(&bump).unwrap();
+    let indices: Vec<u8> = (0..bump.pixel_size as usize).map(|i| (i * 37 % 256) as u8).collect();
+    let (img, px) = expand_bump(&bump, &indices, Some(&p)).unwrap();
+    assert_eq!(img.format, PixelFormat::A8R8G8B8);
+    assert_eq!(img.flags & FLAG_PALETTIZED, 0);
+    assert_eq!((img.width, img.height, img.mip_count), (8, 4, 2));
+    assert_eq!(layout_len(&img).unwrap(), 4 * need);
+    assert_eq!(px.len(), img.pixel_size as usize);
+    // Decoded, each level's texel is the entry its index (decoded from
+    // the P8 image as luminance) names.
+    let by_index = decode_image(&bump, &indices).unwrap();
+    let by_normal = decode_image(&img, &px).unwrap();
+    assert_eq!(by_index.len(), 3);
+    assert_eq!(by_index.len(), by_normal.len());
+    for (a, b) in by_index.iter().zip(&by_normal) {
+        assert_eq!((a.level, a.width, a.height), (b.level, b.width, b.height));
+        for (t, n) in a.rgba.chunks_exact(4).zip(b.rgba.chunks_exact(4)) {
+            let e = p.0[t[0] as usize];
+            let want = [(e >> 16) as u8, (e >> 8) as u8, e as u8, (e >> 24) as u8];
+            assert_eq!(n, want, "level {}", a.level);
+        }
+    }
+}
+
+/// Without the palette (a map not opened from its disc) a P8 bump image
+/// is refused by name; another format isn't expanded.
+#[test]
+fn a_p8_bump_image_without_the_palette_is_refused() {
+    use crate::bitmaps::convert::expand_bump;
+    let bump = image(17, 0, [4, 4, 1], 0, P8);
+    let e = expand_bump(&bump, &vec![0; bump.pixel_size as usize], None).unwrap_err().to_string();
+    assert!(e.contains("bump palette"), "{e}");
+    let flat = image(11, 0, [4, 4, 1], 0, SWZ);
+    assert!(expand_bump(&flat, &vec![0; flat.pixel_size as usize], Some(&bump_palette())).is_err());
+}

@@ -28,6 +28,7 @@ pub struct H1Map {
     base: u32,
     tags: Vec<Tag>,
     resources: ResourceMaps,
+    bump_palette: Option<crate::BumpPalette>,
 }
 
 /// Bytes of a `snd!` header: the part of a Custom Edition sound resource
@@ -118,6 +119,19 @@ impl H1Map {
         &self.resources
     }
 
+    /// This map with the palette its P8 bump maps' indices stand for (an
+    /// Xbox map's, read from its disc's `default.xbe`:
+    /// `crate::disc::Disc::bump_palette`).
+    pub fn with_bump_palette(mut self, palette: Option<crate::BumpPalette>) -> Self {
+        self.bump_palette = palette;
+        self
+    }
+
+    /// The P8 bump palette, when the map was opened with one.
+    pub fn bump_palette(&self) -> Option<&crate::BumpPalette> {
+        self.bump_palette.as_ref()
+    }
+
     /// Reads a compressed map as stored on the disc: the header, then the
     /// zlib stream, which must inflate to exactly the header's decompressed
     /// length less the header. Bytes after the stream are ignored. A Custom
@@ -202,6 +216,7 @@ impl H1Map {
             base,
             tags: Vec::new(),
             resources: ResourceMaps::none(),
+            bump_palette: None,
         };
         if map.index.tag_count > MAX_TAGS {
             return Err(Error::Invalid(format!("{} tags", map.index.tag_count)));
