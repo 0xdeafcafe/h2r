@@ -669,7 +669,7 @@ impl Prepared {
 /// [`Prepared::level_set`] takes its tags and lays every one out anew, and
 /// the map the game loads is built later from the store, which checks the tag
 /// memory and the cache type's file size (`map::writer::cache_size_limit`;
-/// the multiplayer slot's `0x5000000` is the XBE's slot table, docs/runtime/cache-slots.md)
+/// multiplayer is slot 3's native `0x0c80_0000`, docs/runtime/cache-slots.md)
 /// on that map. The pinned set keeps the base's whole file prefix (its raw data
 /// and BSP regions) under the conversion's own, so its size is the base's
 /// plus the level's, not the level's: Sidewinder's passes the limit.

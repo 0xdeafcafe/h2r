@@ -586,8 +586,29 @@ fn sized_multiplayer(len: usize) -> Map<Cursor<Vec<u8>>> {
 }
 
 #[test]
+fn multiplayer_has_the_native_limit_and_the_menu_keeps_retails() {
+    use crate::writer::{
+        NATIVE_CAMPAIGN_FILE_LIMIT, NATIVE_MULTIPLAYER_FILE_LIMIT, RETAIL_MULTIPLAYER_FILE_LIMIT,
+        cache_size_limit,
+    };
+    assert_eq!(NATIVE_MULTIPLAYER_FILE_LIMIT, 200 << 20);
+    assert_eq!(
+        cache_size_limit(CacheType::Multiplayer).unwrap(),
+        u64::from(NATIVE_MULTIPLAYER_FILE_LIMIT)
+    );
+    assert_eq!(
+        cache_size_limit(CacheType::MainMenu).unwrap(),
+        u64::from(RETAIL_MULTIPLAYER_FILE_LIMIT)
+    );
+    assert_eq!(cache_size_limit(CacheType::Campaign).unwrap(), 0x1180_0000);
+    assert_eq!(cache_size_limit(CacheType::Shared).unwrap(), 0x0b40_0000);
+    // Under the validator's absolute bound (0x12289b).
+    assert!(NATIVE_MULTIPLAYER_FILE_LIMIT < NATIVE_CAMPAIGN_FILE_LIMIT);
+}
+
+#[test]
 fn engine_size_limits_apply_to_source_and_edited_output() {
-    const LIMIT: usize = 0x0500_0000;
+    const LIMIT: usize = crate::writer::NATIVE_MULTIPLAYER_FILE_LIMIT as usize;
     // Source over the limit.
     let mut map = sized_multiplayer(LIMIT + 512);
     let mut edit = map.edit();

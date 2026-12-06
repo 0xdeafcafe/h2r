@@ -683,7 +683,7 @@ fn the_light_host_with_the_dedicated_lobby_plans_with_no_refusal() {
 const BOOT_SITES: &[(&str, &str)] = &[
     (
         "campaign_cache::configure",
-        "not covered: its limit feature is private and only added when a map outgrows retail's cache slot",
+        "not covered: its limit features are private; the multiplayer one is always added, the campaign one only when a map outgrows retail's cache slot",
     ),
     ("Theater::install", "Case::theater"),
     (
