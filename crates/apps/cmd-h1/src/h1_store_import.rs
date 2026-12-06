@@ -28,7 +28,7 @@ use h1convert::convert::{known, structure_mopp};
 use h1convert::shad::StoreTemplates;
 use h1convert::store::{Env, h2_group};
 use h1map::disc::Disc;
-use h1map::{Group, H1Map, Tag};
+use h1map::{Group, H1Map, Tag, TextDonor};
 use h1store::sources::{ce_sources, disc_sources, plan};
 use h1store::{
     Error as StoreError, LevelEntry, LevelKind, Outcome, Source, SourceKind, Store, key,
@@ -119,7 +119,7 @@ pub enum LevelResult {
 pub struct SourceReport {
     /// The map's stem.
     pub stem: String,
-    /// Disc or Custom Edition.
+    /// Disc, Halo PC or community Custom Edition.
     pub kind: SourceKind,
     /// Campaign or multiplayer.
     pub level: LevelKind,
@@ -134,10 +134,7 @@ pub struct SourceReport {
 impl SourceReport {
     /// The line the import prints.
     pub fn line(&self) -> String {
-        let kind = match self.kind {
-            SourceKind::Disc => "disc",
-            SourceKind::CustomEdition => "ce",
-        };
+        let kind = self.kind.as_str();
         let level = match self.level {
             LevelKind::Campaign => "campaign",
             LevelKind::Multiplayer => "multiplayer",
@@ -229,7 +226,12 @@ struct DiscSource {
     disc: Disc,
 }
 
-fn open_source(disc: Option<&mut DiscSource>, s: &Source, ce_dirs: &[PathBuf]) -> Result<Opened> {
+fn open_source(
+    disc: Option<&mut DiscSource>,
+    s: &Source,
+    ce_dirs: &[PathBuf],
+    donors: &Arc<Vec<TextDonor>>,
+) -> Result<Opened> {
     match s.kind {
         SourceKind::Disc => {
             let d = disc.ok_or_else(|| anyhow!("{}: no Halo 1 disc", s.stem))?;
@@ -250,12 +252,10 @@ fn open_source(disc: Option<&mut DiscSource>, s: &Source, ce_dirs: &[PathBuf]) -
                 bytes,
             })
         }
-        SourceKind::CustomEdition => {
+        SourceKind::Pc | SourceKind::CustomEdition => {
             let file = s.file.as_ref().context("a Custom Edition map has a file")?;
-            let dir = file.parent().unwrap_or(Path::new("."));
             let bytes = std::fs::read(file).with_context(|| file.display().to_string())?;
-            let res = ce_resource_dir(file, dir, ce_dirs)?;
-            let h1 = H1Map::open_ce(file, res).with_context(|| file.display().to_string())?;
+            let h1 = open_pc_file(file, &bytes, ce_dirs, donors)?;
             Ok(Opened {
                 sha: Sha256::digest(&bytes).into(),
                 name: format!("{}.map", s.stem),
@@ -266,19 +266,73 @@ fn open_source(disc: Option<&mut DiscSource>, s: &Source, ce_dirs: &[PathBuf]) -
     }
 }
 
-/// Where a Custom Edition map reads its resource maps: its own folder when
-/// that has them, else another folder given in the same run (the community
-/// maps read the PC maps' `bitmaps.map`, `sounds.map` and `loc.map`). A map
-/// with no such folder is a named error.
-pub fn ce_resource_dir(file: &Path, own: &Path, ce_dirs: &[PathBuf]) -> Result<PathBuf> {
-    h1store::sources::resource_dir(own, ce_dirs).ok_or_else(|| {
-        let looked: Vec<String> = std::iter::once(own)
-            .chain(ce_dirs.iter().map(PathBuf::as_path))
-            .map(|d| d.display().to_string())
-            .collect();
-        let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        anyhow!(h1store::Error::NoResourceMaps { file: name, dirs: looked.join(", ") })
-    })
+/// A Halo PC or community map file (`bytes`, read from `file`) with its
+/// resource maps: its own folder's `bitmaps.map` and `sounds.map` when it
+/// has those its tags use, else another of `ce_dirs`' (Halo PC's),
+/// borrowed: every tag is found in them by path
+/// (`h1store::sources::resource_dir`, `h1map::ResourceMaps::borrowed`).
+/// Its text tags come from the folder's `loc.map`, else from `donors`'
+/// inline copies by path. What resolves nowhere is a named error when read.
+pub fn open_pc_file(
+    file: &Path,
+    bytes: &[u8],
+    ce_dirs: &[PathBuf],
+    donors: &Arc<Vec<TextDonor>>,
+) -> Result<H1Map> {
+    let own = file.parent().unwrap_or(Path::new("."));
+    let h1 = H1Map::from_bytes(bytes).with_context(|| file.display().to_string())?;
+    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let (dir, borrowed) =
+        h1store::sources::resource_dir(&name, own, ce_dirs, &h1.resource_tags())?;
+    let res = if borrowed {
+        h1map::ResourceMaps::borrowed(&dir)
+    } else {
+        h1map::ResourceMaps::dir(&dir)
+    };
+    Ok(h1.with_resources(res.with_text_donors(donors.clone())))
+}
+
+/// The maps whose inline text tags stand in for a missing `loc.map`, in
+/// the order they are tried: each folder's `ui.map` in Custom Edition's
+/// format (Halo PC's holds its text tags inline), then the Xbox disc's
+/// `ui.map`. One that does not read is said and left out.
+fn text_donors(
+    ce_dirs: &[PathBuf],
+    disc: Option<&mut DiscSource>,
+    say: &mut dyn FnMut(String),
+) -> Arc<Vec<TextDonor>> {
+    let mut out = Vec::new();
+    for d in ce_dirs {
+        let path = d.join("ui.map");
+        if !path.is_file() {
+            continue;
+        }
+        let label = match (d.file_name(), d.parent().and_then(Path::file_name)) {
+            (Some(n), _) if n != "maps" => format!("{}/ui.map", n.to_string_lossy()),
+            (_, Some(p)) => format!("{}/maps/ui.map", p.to_string_lossy()),
+            _ => path.display().to_string(),
+        };
+        match std::fs::read(&path).map_err(anyhow::Error::from).and_then(|b| Ok(H1Map::from_bytes(&b)?)) {
+            Ok(map) => out.push(TextDonor { label, map }),
+            Err(e) => say(format!("{}: not a text donor: {e:#}", path.display())),
+        }
+    }
+    if let Some(d) = disc {
+        let read = d
+            .disc
+            .map("ui")
+            .cloned()
+            .context("the disc has no ui.map")
+            .and_then(|e| Ok(H1Map::from_bytes(&d.iso.read(&e)?)?));
+        match read {
+            Ok(map) => out.push(TextDonor {
+                label: "Xbox disc ui.map".into(),
+                map,
+            }),
+            Err(e) => say(format!("Xbox disc ui.map: not a text donor: {e:#}")),
+        }
+    }
+    Arc::new(out)
 }
 
 /// The folder a Custom Edition path holds its maps in: the folder, or its
@@ -358,8 +412,13 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     };
     let mut scripting: Option<Result<Option<h1campaign::Scripting>, String>> = None;
     let mut glyphs = WeaponGlyphs::start(r.data, r.force);
+    let donors = if wanted.iter().any(|s| s.kind.is_pc_file()) {
+        text_donors(&ce_dirs, disc.as_mut(), say)
+    } else {
+        Arc::new(Vec::new())
+    };
     for s in wanted {
-        let opened = match open_source(disc.as_mut(), s, &ce_dirs) {
+        let opened = match open_source(disc.as_mut(), s, &ce_dirs, &donors) {
             Ok(o) => o,
             Err(e) => {
                 let why = format!("{e:#}");
@@ -375,6 +434,15 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
                 continue;
             }
         };
+        // Where a PC-format map's resource references resolve, once, each
+        // unresolved one by name.
+        if s.kind.is_pc_file() {
+            let report = opened.h1.resource_report();
+            say(format!("{}: {}", s.stem, report.line()));
+            for u in &report.unresolved {
+                say(format!("  unresolved: {u}"));
+            }
+        }
         // Imported already or not, the map's weapons are drawn if the set lacks them.
         glyphs.draw(&opened.h1, &s.stem, say);
         if !r.force && !stale && store.source_done(s.kind, &opened.sha, &version) {
@@ -557,7 +625,7 @@ impl Cx<'_> {
             let Some(g) = h2_group(tag.group) else {
                 continue;
             };
-            if self.source.kind == SourceKind::CustomEdition
+            if self.source.kind.is_pc_file()
                 && let Ok(k) = key::key(FourCC(g), &tag.name.to_ascii_lowercase())
                 && disc_holds(ctx.store, &k)
             {
@@ -611,7 +679,7 @@ impl Cx<'_> {
         let mut templates = h1objects::to_store::BaseTemplates(&base);
         let mut errors = 0;
         for o in &objects {
-            if self.source.kind == SourceKind::CustomEdition
+            if self.source.kind.is_pc_file()
                 && let Ok(k) = key::key(FourCC(o.0), &o.1)
                 && disc_holds(self.store, &k)
             {
@@ -787,7 +855,7 @@ impl Cx<'_> {
                 Ok(p.level_set(&mut base, &mopp, scenario)?)
             }
             LevelKind::Campaign => {
-                if self.source.kind == SourceKind::CustomEdition {
+                if self.source.kind.is_pc_file() {
                     bail!("no campaign conversion reads a Custom Edition map");
                 }
                 let h1_path = self

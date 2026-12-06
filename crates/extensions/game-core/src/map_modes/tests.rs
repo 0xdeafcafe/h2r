@@ -2,7 +2,7 @@ use super::*;
 use crate::lobby_tabs::Reason;
 
 fn map(id: u32, name: &str, path: &str) -> Map {
-    Map { id, name: name.into(), sort: id as i32, path: path.into(), custom: false }
+    Map { id, name: name.into(), sort: id as i32, path: path.into(), custom: false, community: false }
 }
 
 fn cat() -> Catalogue {

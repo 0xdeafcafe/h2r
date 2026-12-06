@@ -129,30 +129,67 @@ fn the_default_ce_folders_are_h1pc_then_h1pcce_beside_the_halo_2_disc() {
     );
 }
 
-/// A community folder holds a map and no resource maps: it reads h1pc's, and
-/// the map's stem is plain. With no folder holding them it is a named error.
+/// A community folder holds a map and no resource maps: it borrows the
+/// Halo PC folder's, and its stem is plain. With no folder holding them the
+/// error names the file and each resource map it needs.
 #[test]
-fn a_community_map_reads_the_resource_maps_of_another_folder() {
+fn a_community_map_borrows_the_halo_pc_folders_resource_maps() {
     let pc = ce_folder("alpha");
     let community = ce_folder("Yoyorast Island V2");
     for r in h1store::sources::CE_RESOURCE_MAPS {
         std::fs::remove_file(community.path().join(format!("{r}.map"))).unwrap();
     }
-    let data = tempfile::tempdir().unwrap();
-    let none = data.path().join("no-halo2.iso");
+    let file = community.path().join("Yoyorast Island V2.map");
+    let bytes = std::fs::read(&file).unwrap();
     let dirs = [pc.path().to_owned(), community.path().to_owned()];
-    let sum = import(&request(data.path(), &dirs, &none), &mut |_| {}).unwrap();
+    let none = Arc::new(Vec::new());
+    let h1 = open_pc_file(&file, &bytes, &dirs, &none).unwrap();
+    assert!(h1.resources().is_borrowed());
+    let own = open_pc_file(&pc.path().join("alpha.map"), &bytes, &dirs, &none).unwrap();
+    assert!(!own.resources().is_borrowed());
+
+    let data = tempfile::tempdir().unwrap();
+    let h2 = data.path().join("no-halo2.iso");
+    let sum = import(&request(data.path(), &dirs, &h2), &mut |_| {}).unwrap();
     let stems: Vec<&str> = sum.sources.iter().map(|s| s.stem.as_str()).collect();
     assert_eq!(stems, ["alpha", "yoyorast_island_v2"]);
     for s in &sum.sources {
         let LevelResult::Refused(why) = &s.result else { panic!("{:?}", s.result) };
-        assert!(!why[0].contains("no folder has"), "{}: {why:?}", s.stem);
+        assert!(!why[0].contains("none has them"), "{}: {why:?}", s.stem);
     }
 
     let alone = [community.path().to_owned()];
-    let sum = import(&request(data.path(), &alone, &none), &mut |_| {}).unwrap();
+    let sum = import(&request(data.path(), &alone, &h2), &mut |_| {}).unwrap();
     let LevelResult::Refused(why) = &sum.sources[0].result else { panic!() };
-    assert!(why[0].contains("Yoyorast Island V2.map") && why[0].contains("bitmaps.map"), "{why:?}");
+    assert!(
+        why[0].contains("Yoyorast Island V2.map: needs bitmaps.map (1 bitmap tags)"),
+        "{why:?}"
+    );
+    assert!(why[0].contains("none has them"), "{why:?}");
+}
+
+/// A Halo PC level is official (`pc`); one whose header names another
+/// level is the community's.
+#[test]
+fn the_halo_pc_levels_import_as_pc() {
+    let pc = ce_folder("dangercanyon");
+    let file = pc.path().join("dangercanyon.map");
+    let mut bytes = std::fs::read(&file).unwrap();
+    bytes[0x20..0x40].fill(0);
+    bytes[0x20..0x2c].copy_from_slice(b"dangercanyon");
+    std::fs::write(&file, &bytes).unwrap();
+    let sources = h1store::sources::ce_sources(pc.path()).unwrap();
+    assert_eq!(sources[0].kind, SourceKind::Pc);
+    let line = SourceReport {
+        stem: "dangercanyon".into(),
+        kind: SourceKind::Pc,
+        level: LevelKind::Multiplayer,
+        counts: Counts::default(),
+        errors: 0,
+        result: LevelResult::Entered,
+    }
+    .line();
+    assert!(line.contains("pc"), "{line}");
 }
 
 fn request<'a>(data: &'a Path, ce: &'a [PathBuf], h2: &'a Path) -> Request<'a> {

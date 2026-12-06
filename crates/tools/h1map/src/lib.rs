@@ -36,8 +36,8 @@ pub mod testing;
 
 pub use bump::BumpPalette;
 pub use format::*;
-pub use reader::{H1Map, SND_HEADER_LEN, parse_header};
-pub use resource::{ResourceKind, ResourceMap, ResourceMaps};
+pub use reader::{H1Map, Resolved, ResourceReport, SND_HEADER_LEN, parse_header};
+pub use resource::{ResourceKind, ResourceMap, ResourceMaps, TextDonor};
 pub use space::Space;
 
 /// A malformed, unsupported or unreadable Halo 1 cache file.

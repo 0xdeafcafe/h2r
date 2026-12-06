@@ -116,12 +116,14 @@ pub enum Error {
         /// The other.
         b: String,
     },
-    /// A Custom Edition map's resource maps are in no folder given.
-    #[error("{file}: no folder has bitmaps.map, sounds.map and loc.map (looked in {dirs})")]
+    /// No folder holds the resource maps a Custom Edition map's tags use.
+    #[error("{file}: needs {needs} in one folder; none has them (looked in {dirs})")]
     NoResourceMaps {
         /// The map's file name.
         file: String,
-        /// The folders looked in.
+        /// Each resource map it needs, with how many tags it holds.
+        needs: String,
+        /// The folders looked in, its own first.
         dirs: String,
     },
 }

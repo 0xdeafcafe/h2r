@@ -323,7 +323,16 @@ impl Bitmap {
         }
         let (space, address) = map.tag_view(tag)?;
         let b = Self::parse(&space, address)?;
-        for img in &b.images {
+        for (i, img) in b.images.iter().enumerate() {
+            // A local tag's external pixels are an offset into its own
+            // release's bitmaps.map: not readable in another's.
+            if tag.resource.is_none() && img.external() && map.resources().is_borrowed() {
+                return Err(Error::Invalid(format!(
+                    "bitm {:?} image {i}: its pixels are at an offset into its own release's \
+                     bitmaps.map, and the bitmaps.map here is another's",
+                    tag.name
+                )));
+            }
             map.image_pixels(img)?;
         }
         Ok(b)

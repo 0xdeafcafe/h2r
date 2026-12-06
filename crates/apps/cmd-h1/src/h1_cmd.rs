@@ -50,7 +50,8 @@ const IMPORT_USAGE: &str = "usage: h2 import halo1 [halo1.iso] [--ce DIR]... [--
 Imports Halo: Combat Evolved into the tag store (<data>/tags): every asset
 once under halo1\\, and each level as a scenario with its BSPs. Per source,
 in order (the disc's maps: campaign in level order, then multiplayer by name;
-then Custom Edition maps by name), it converts the assets, the objects, then
+then Halo PC's levels, then community Custom Edition maps, each by name), it
+converts the assets, the objects, then
 the level, and prints a line per map: the keys new, reused, variant and
 skipped for the disc's, the conversion errors, and whether the level is
 listed. A level whose closure reaches a tag that did not convert is not
@@ -58,10 +59,15 @@ listed and the error is named (`h2 h1 store errors`); the other levels
 import. A Custom Edition map whose level the disc has is skipped. The exit
 status is non-zero when a level is not listed.
 
---ce DIR is a folder of your Custom Edition maps with bitmaps.map, sounds.map
-and loc.map beside them (or in its maps/ folder); it may be given more than
-once, and a folder without those three reads them from another --ce folder.
-Default: h1pc/ then h1pcce/ beside the Halo 2 disc, those that are there.
+--ce DIR is a folder of maps in Custom Edition's format (version 609) with
+the resource maps they use beside them (or in its maps/ folder); it may be
+given more than once. A map reads only its own folder's resource maps. Halo
+PC's own levels (dangercanyon, deathisland, gephyrophobia, icefields,
+infinity, timberland) are official and need bitmaps.map and sounds.map; their
+text tags are read from loc.map only if a conversion reads one. Any other map
+is the community's and needs every resource map its tags use; a missing one
+is named. Default: h1pc/ then h1pcce/ beside the Halo 2 disc, those that are
+there.
 A map's stem is its file name in lower case with spaces and other marks as _. The disc defaults to disc/halo1.iso and may
 be absent when --ce is given. Halo 2 must be extracted into the store first
 (`h2 tags extract`); --no-halo2-check imports without it, and no level is then
@@ -541,9 +547,9 @@ fn import(args: &[String]) -> Result<()> {
 }
 
 /// The Custom Edition folders `h2 import halo1` reads without `--ce`, those
-/// that exist beside the Halo 2 disc: `h1pc` (the PC-exclusive maps with
-/// their resource maps) then `h1pcce` (community maps, which read h1pc's
-/// resource maps).
+/// that exist beside the Halo 2 disc: `h1pc` (Halo PC's own levels with
+/// their resource maps) then `h1pcce` (community maps, each folder's maps
+/// reading only its own resource maps).
 pub fn default_ce_dirs(h2_disc: &Path) -> Vec<PathBuf> {
     let Some(beside) = h2_disc.parent() else {
         return Vec::new();
