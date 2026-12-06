@@ -1,0 +1,89 @@
+# One spawn, a row of twelve weapons in front of it and four Elites that
+# stand still at about 5, 10, 20 and 40 m, for VR and aim-assist checks.
+# Distances are game units (a unit is 3.048 m): weapons 0.5 apart (1.5 m),
+# the row 1 unit (3 m) ahead and centred on the spawn's line; the Elites at
+# 1.64, 3.28, 6.56 and 13.12 units, each off the line by a few degrees so
+# none hides another. They face the spawn. Elites only: a Grunt is a
+# stage-two class, which needs a donor map the probe does not take. docs/tools/scenario-edit/test-maps.md
+name = "vr-range"
+title = "VR range"
+purpose = "One spawn, one of each of twelve weapons in a row in front of it, and Elites standing still at 5, 10, 20 and 40 m: VR grips, pickups and aim assist."
+base = "coagulation"
+fidelity = "full"
+builder = "firefight-probe"
+clear = "all"
+
+[[place]]
+block = "starting_locations"
+
+[[place]]
+block = "netgame_equipment"
+at = [1.0, -2.75, 0]
+tag = 'weapons\rifle\assault_rifle\assault_rifle'
+
+[[place]]
+block = "netgame_equipment"
+at = [1.0, -2.25, 0]
+tag = 'weapons\rifle\battle_rifle\battle_rifle'
+
+[[place]]
+block = "netgame_equipment"
+at = [1.0, -1.75, 0]
+tag = 'weapons\rifle\smg\smg'
+
+[[place]]
+block = "netgame_equipment"
+at = [1.0, -1.25, 0]
+tag = 'weapons\pistol\magnum\magnum'
+
+[[place]]
+block = "netgame_equipment"
+at = [1.0, -0.75, 0]
+tag = 'weapons\rifle\shotgun\shotgun'
+
+[[place]]
+block = "netgame_equipment"
+at = [1.0, -0.25, 0]
+tag = 'weapons\rifle\sniper_rifle\sniper_rifle'
+
+[[place]]
+block = "netgame_equipment"
+at = [1.0, 0.25, 0]
+tag = 'weapons\support_high\rocket_launcher\rocket_launcher'
+
+[[place]]
+block = "netgame_equipment"
+at = [1.0, 0.75, 0]
+tag = 'weapons\rifle\plasma_rifle\plasma_rifle'
+
+[[place]]
+block = "netgame_equipment"
+at = [1.0, 1.25, 0]
+tag = 'weapons\pistol\needler\needler'
+
+[[place]]
+block = "netgame_equipment"
+at = [1.0, 1.75, 0]
+tag = 'weapons\rifle\covenant_carbine\covenant_carbine'
+
+[[place]]
+block = "netgame_equipment"
+at = [1.0, 2.25, 0]
+tag = 'weapons\melee\energy_sword\energy_sword'
+
+[[place]]
+block = "netgame_equipment"
+at = [1.0, 2.75, 0]
+tag = 'weapons\support_low\brute_shot\brute_shot'
+
+[[stand]]
+at = [1.64, 0.0, 0]
+
+[[stand]]
+at = [3.28, 0.5, 0]
+
+[[stand]]
+at = [6.56, -1.0, 0]
+
+[[stand]]
+at = [13.12, 2.0, 0]

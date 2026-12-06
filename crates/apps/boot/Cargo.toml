@@ -128,6 +128,8 @@ rules = ["game/rules"]
 # The checkout's UI docs on first ask (game_core::ui_kit::data::docs, behind
 # `testing`): the profile plans the registration tests build read the screens.
 game-core = { path = "../../extensions/game-core", default-features = false, features = ["testing"] }
+# The invented `court` map the Firefight probe test builds on.
+firefight-kit = { path = "../../tools/firefight-kit", features = ["testkit"] }
 # The fixture generated module, for hooks run through the real Runner.
 runtime-test-probe = { path = "../../runtime/runtime/test-probe" }
 # tests/bridge.rs opens a generated dylib (recomp's native loader).

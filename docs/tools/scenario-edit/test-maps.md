@@ -27,9 +27,12 @@ user's data and cache directories.
    (`IsoDisc::map_file`, an image region or an extracted file), then
    `Recipes::build`. In `boot::test_maps_recipes`, the default builder
    applies placement edits through `recipe::build_package_with_replace`.
-   A recipe with `builder = "firefight-probe"` calls
-   `firefight_kit::ground::build` in probe mode (no labels) on the same base
-   bytes, installed with `Ground::install`.
+   A recipe with `builder = "firefight-probe"` (`build_probe`) calls
+   `firefight_kit::ground::build` in probe mode on the same base bytes, with
+   one `ff_stand` label for each of the recipe's `[[stand]]` rows, then
+   applies the recipe's `clear`, `[[set]]` and `[[place]]` to the kit's
+   output (`recipe::build` on a session over it) and installs the result
+   with `Ground::install`.
    Both save package `test-<name>` under `<data>/maps/` and write the
    build report to `<cache>/test-maps/<MapId>.json`. A placement recipe is
    also a content package: `test_maps_recipes::recipe_package` runs it on
@@ -58,8 +61,9 @@ user's data and cache directories.
    `expect` list for `sim.expect`: the spawn's point when the rig has one
    starting location, then the recipe's own `expect` lines. The Firefight
    probe reports the zone and squad counts, the kit's byte costs, the two
-   bases it armed (`bases`: points, source and home team) and the
-   recipe's `expect` lines.
+   bases it armed (`bases`: points, source and home team), its `stands`
+   (the Elites' points and yaws), what the recipe placed (`placed`) and the
+   `expect` lines: a placement rig's when the recipe places, else the recipe's.
 
 ### The build
 
@@ -101,6 +105,7 @@ Wire types: `agent_proto::test_maps`. The CLI:
 h2 agent maps                                   # recipes and test maps
 h2 agent maps create spawn-grid                 # builds, waits until ready
 h2 agent maps create firefight-probe            # one squad of two Elites
+h2 agent maps create vr-range                   # weapon row and Elites at 5, 10, 20, 40 m
 h2 agent maps create weapon-range base=lockout  # on another disc map
 h2 agent maps create ./my-rig.toml replace      # a recipe file read here
 h2 agent maps load spawn-grid                   # queues it, waits for gameplay
@@ -145,6 +150,11 @@ each = { group = "weap", contains = ['weapons\'], exclude = ['\multiplayer\'] }
 block = "netgame_flags"
 index = 0
 fields = { team = 1 }
+
+# builder = "firefight-probe" only: where each Elite stands.
+[[stand]]
+at = [1.64, 0, 0]                # forward, left, up from the anchor, dropped onto the floor
+facing = 180                     # degrees from the anchor's facing; 180 looks back at it
 ```
 
 ### The built-in recipes
@@ -161,6 +171,7 @@ fields = { team = 1 }
 | `lighting-box` | lockout | approximate | one spawn indoors with a weapon and a scenery piece as casters; the lights are the base's own |
 | `shadow-rig` | coagulation | approximate | open ground under the base's sun with a vehicle and weapons as casters |
 | `shader-row` | zanzibar | approximate | every scenery type of the base in a row; object shaders only, not a surface per shader type |
+| `vr-range` | coagulation | full | one spawn; twelve weapons (assault rifle, battle rifle, SMG, magnum, shotgun, sniper rifle, rocket launcher, plasma rifle, needler, carbine, energy sword, brute shot) in a row 1.5 m apart, 3 m ahead as netgame items; four Elites standing still at about 5, 10, 20 and 40 m, a few degrees apart, facing the spawn, for VR and aim-assist checks. Elites only: a Grunt is a stage-two class that needs a donor map, which the probe does not take |
 
 ## Rules and limits
 
@@ -170,9 +181,15 @@ fields = { team = 1 }
   `approximate`, with the missing part in its `note`.
 - The Firefight probe samples the base's own geometry, spawn points and
   CTF flag stands, with red's base as the home base.
-  Its builder chooses the squad locations and refuses placement edits or
-  anchors in the recipe. To build the same package offline, run
-  `h2 firefight kit coagulation --probe`.
+  Its builder chooses the zones. The squad's start points are the recipe's
+  `[[stand]]` rows (up to 16, one Elite each, measured from the anchor on the
+  unedited base, dropped onto the floor; a stand with no floor under it
+  refuses the build) and with none are the first drop zone's two firing
+  positions. The squad's zone is the drop zone nearest the first stand.
+  The recipe's `clear`, `[[set]]` and `[[place]]` apply to the kit's output;
+  the anchor is read there, where the kit has moved no start (only its team).
+  A placement recipe takes no `[[stand]]`. To build the plain probe offline,
+  run `h2 firefight kit coagulation --probe`.
 - Bases are disc maps. Map Pack and converted maps are not offered.
 - The variant is the game's default Slayer; `variant` accepts only
   `slayer`.
@@ -191,6 +208,11 @@ fields = { team = 1 }
   with `level_boot::fill_options` (**Test**).
 - `Call::QueueGame` runs them over the scratch's options block:
   `calls::tests::a_queued_game_builds_its_options_in_the_scratch_then_queues_them` (**Test**).
+- The probe's stands: `ground::tests::the_probe_squad_starts_at_its_stands_in_the_nearest_zone`
+  and `stands_belong_to_the_probe_and_are_at_most_sixteen` in the kit;
+  `recipe::tests::stands_drop_onto_the_floor_from_the_anchor_and_look_back_at_it`,
+  `vr_range_is_one_spawn_twelve_weapons_and_four_elites_in_view` and
+  `test_maps_recipes::tests::the_probe_stands_its_elites_from_the_spawn_and_takes_the_recipes_placements` (**Test**).
 - A built package served over its base is the rig:
   `recipe::tests::a_built_package_resolves_to_the_rig` (**Test**).
 - The methods through the agent's dispatcher, a failed build included:
@@ -215,6 +237,11 @@ fields = { team = 1 }
   (`hud-check`'s rifles and Warthog, `lighting-box`'s rifle), and whether
   the floor drop finds the floor at each anchor.
 - `/player/0/pos` as the spawn check's pointer into `sim.view`.
+- `vr-range` has not been built against the disc: whether coagulation's tag
+  index holds all twelve weapon paths (the sword, brute shot and carbine in
+  particular), whether the session opens and saves a map the kit has built
+  on (its extra scenario blocks), whether the Elites stay put under
+  `cheat.set ai_off`, and the Elites' facing and sight lines from the spawn.
 
 ## Related
 
