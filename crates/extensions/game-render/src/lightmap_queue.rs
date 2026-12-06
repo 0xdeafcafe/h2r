@@ -406,7 +406,7 @@ fn drain(baker: Baker) {
                 o.bytes,
                 o.path.display()
             ),
-            Err(why) => logging::info!(target: "native_world", "{} BSP {}: {} lightmap bake failed ({why})", job.map, job.bsp, job.tier.name()),
+            Err(why) => logging::warn!(target: "native_world", "{} BSP {}: {} lightmap bake failed ({why})", job.map, job.bsp, job.tier.name()),
         }
         with(|s| s.ledger.finish(job, result));
     }

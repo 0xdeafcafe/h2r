@@ -530,7 +530,7 @@ without a simulation tick. Screen-space UI and video still update when
 the menu publishes them. Pauses, loading screens and changes between
 menu and game break the blend.
 
-The `present N: last 100 at … fps` log measures the frame step's scene
+The `present N: last 100 at … fps` debug log measures the frame step's scene
 presents. The window title counts host-made frames separately and
 `render.stats` reports `display_rate`, including the configured rate,
 the headroom cap and how many draws blend. See [the render API](../agent/agent-api-render.md#renderstats).

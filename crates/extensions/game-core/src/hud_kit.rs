@@ -1630,6 +1630,7 @@ fn compile_for_map(name: &str) -> Result<Vec<MapHud>, String> {
         .map(|(i, r)| (i, Arc::clone(&r.describe), r.hud.clone()))
         .collect();
     let mut out = Vec::new();
+    let (mut joined, mut not_joined) = (0usize, 0usize);
     for nhdt in map_file::player_huds(&mut map) {
         let keeps = {
             use hud_kit_core::templates::MapView;
@@ -1641,7 +1642,8 @@ fn compile_for_map(name: &str) -> Result<Vec<MapHud>, String> {
         let mut huds = Vec::new();
         for (index, describe, hud) in &registered {
             if let (false, Some(why)) = (multiplayer, describe.multiplayer_only()) {
-                logging::info!(target: "hud_kit", "{name}: {} not joined: {why}", hud.name);
+                logging::debug!(target: "hud_kit", "{name}: {} not joined: {why}", hud.name);
+                not_joined += 1;
                 continue;
             }
             let mut view = MapFile::new(&mut map, &mut files);
@@ -1651,20 +1653,31 @@ fn compile_for_map(name: &str) -> Result<Vec<MapHud>, String> {
             }
             let missing = t.missing_widgets(hud);
             if !missing.is_empty() {
-                logging::info!(
+                logging::debug!(
                     target: "hud_kit", "{name}: {} not joined: {}",
                     hud.name,
                     missing.join("; ")
                 );
+                not_joined += 1;
                 continue;
             }
             match records::compile(hud, &t) {
-                Ok(c) => huds.push((*index, hud.clone(), c)),
-                Err(e) => logging::info!(target: "hud_kit", "{name}: {}: {e}", hud.name),
+                Ok(c) => {
+                    joined += 1;
+                    huds.push((*index, hud.clone(), c));
+                }
+                Err(e) => {
+                    not_joined += 1;
+                    logging::debug!(target: "hud_kit", "{name}: {}: {e}", hud.name);
+                }
             }
         }
         out.push((nhdt.0, keeps, huds));
     }
+    logging::info!(
+        target: "hud_kit",
+        "{name}: {joined} kits joined, {not_joined} not (debug lists why)"
+    );
     Ok(out)
 }
 

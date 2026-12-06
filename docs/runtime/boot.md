@@ -170,7 +170,7 @@ target/release/h2 run disc/halo2.iso --out $OUT --data $T/data --fresh-data
 
 - Window: presents 440-560, the main menu after it has faded in. The run
   report's `frames:` line gives fps, mean, median and worst frame time over
-  that window, and every 100 presents the run prints `present N: last 100 at
+  that window, and every 100 presents the run logs, at debug, `present N: last 100 at
   X fps`.
 - `H2_BOOT_GFX_EVERY=never` keeps the GPU path but writes no PNGs.
 - The fallback loads or computes the image analysis on a background

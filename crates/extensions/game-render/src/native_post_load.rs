@@ -101,7 +101,7 @@ pub fn load<R: std::io::Read + std::io::Seek>(map: &mut Map<R>, files: &mut asse
         .filter_map(|t| Some((t.id, t.location.as_ref()?.address)))
         .collect();
     if egors.is_empty() {
-        logging::info!(target: "native_post", "the map has no screen effects");
+        logging::debug!(target: "native_post", "the map has no screen effects");
         return out;
     }
     let mut lib = match ShaderLibrary::read(map) {
@@ -182,7 +182,7 @@ pub fn load<R: std::io::Read + std::io::Seek>(map: &mut Map<R>, files: &mut asse
         out.images.len(),
     );
     if kept.is_empty() && why.is_empty() {
-        logging::info!(target: "native_post", "{summary}");
+        logging::debug!(target: "native_post", "{summary}");
     } else {
         logging::warn!(target: "native_post", "{summary}");
     }

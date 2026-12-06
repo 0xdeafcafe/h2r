@@ -232,7 +232,7 @@ pub fn install_at(rt: &Runtime, keyboard: KeyboardMouse, pump: u32) -> anyhow::R
     });
     let original = match wrapped {
         Some((handler, name)) => {
-            logging::info!(target: "keyboard", "UI pump wraps {name}");
+            logging::debug!(target: "keyboard", "UI pump wraps {name}");
             handler
         }
         None => match rt.resolve_original(pump) {

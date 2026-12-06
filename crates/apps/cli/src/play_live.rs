@@ -375,8 +375,9 @@ pub fn start(
         Ok(found) => found,
         Err(e) if !opts.signin_terminal && e.downcast_ref::<NeedsCode>().is_some() => {
             let need = e.downcast::<NeedsCode>().expect("checked");
-            eprintln!(
-                "live: {} is on {} already and this machine has no key for it; the game asks for its code",
+            logging::debug!(
+                target: "live",
+                "{} is on {} already and this machine has no key for it; the game asks for its code",
                 need.gamertag, client.discovery.id
             );
             write_waiting(&places.session_accounts, &need, &client.base)?;

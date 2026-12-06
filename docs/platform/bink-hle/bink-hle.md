@@ -204,7 +204,8 @@ whether or not a movie starts (it starts one unless the string at
 only while `[0x4e9194]` and `[0x4e9188]` are both set, else `LOADING n%`
 through `0x12b6f0`.
 
-A boot prints, once, at the first loading frame of either view
+A boot logs, once, at debug (target `loading`), at the first loading frame
+of either view, one line
 (`render_bridge::native_hud::loading::first_frame_line`):
 
 ```

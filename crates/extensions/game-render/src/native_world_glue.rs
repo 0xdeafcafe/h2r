@@ -1842,7 +1842,7 @@ fn load_ready(
             if covered < declared || failed_sections != 0 || !rejections.is_empty() {
                 logging::warn!(target: "native_world", "{summary}");
             } else {
-                logging::info!(target: "native_world", "{summary}");
+                logging::debug!(target: "native_world", "{summary}");
             }
         }
         let mut gpu = GpuWorld::with_programs(&device, &queue, world, set);
@@ -2034,7 +2034,7 @@ fn log_coverage<R: std::io::Read + std::io::Seek>(
     }
     let count = |ms: &[u16]| ms.iter().map(|m| parts.get(m).copied().unwrap_or(0)).sum::<usize>();
     let materials = world.materials();
-    logging::info!(
+    logging::debug!(
         target: "native_world", "{} of {} materials draw natively with their own programs ({} of {} parts); {} stay on the guest for {} reasons",
         native.len(),
         materials.len(),
@@ -2051,7 +2051,7 @@ fn log_coverage<R: std::io::Read + std::io::Seek>(
             .and_then(|&m| shaders.get(usize::from(m)))
             .and_then(|&s| map.tag(s).ok().and_then(|t| t.name.clone()))
             .unwrap_or_default();
-        logging::info!(target: "native_world", "the guest keeps {} materials ({n} parts): {why}; e.g. {example}", ms.len());
+        logging::debug!(target: "native_world", "the guest keeps {} materials ({n} parts): {why}; e.g. {example}", ms.len());
     }
 }
 

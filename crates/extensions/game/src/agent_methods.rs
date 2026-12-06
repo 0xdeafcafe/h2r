@@ -418,7 +418,7 @@ pub fn with_endpoint<S: xapi::Storage>(
             }
             x.set_input_tap(Some(Box::new(tap)));
         }
-        None => logging::info!(target: "agent", "no XAPI input; the input methods are off"),
+        None => logging::debug!(target: "agent", "no XAPI input; the input methods are off"),
     }
     // H2_FRAME_STATS and `h2 play` start their own collection; only
     // start a quiet one when neither will.

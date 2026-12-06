@@ -83,9 +83,9 @@ pub fn install(registry: &mut hooks::Registry, boot: Boot) -> anyhow::Result<boo
     // A host with no data root (the browser) keeps the store in memory and
     // has no saves to port.
     if boot.data_root.as_os_str().is_empty() {
-        logging::info!(target: "game_variants", "no data root: the store is in memory and no saves are ported");
+        logging::debug!(target: "game_variants", "no data root: the store is in memory and no saves are ported");
         if STORE.set(Arc::new(Mutex::new(Store::in_memory()))).is_err() {
-            crate::say_once("game variants: a store was already open; this one is not used".into());
+            logging::debug_once!(target: "game_variants", "a store was already open; this one is not used");
         }
         return registry
             .add(&StartHook)
@@ -103,7 +103,7 @@ pub fn install(registry: &mut hooks::Registry, boot: Boot) -> anyhow::Result<boo
     );
     let shared = Arc::new(Mutex::new(opened));
     if STORE.set(Arc::clone(&shared)).is_err() {
-        crate::say_once("game variants: a store was already open; this one is not used".into());
+        logging::debug_once!(target: "game_variants", "a store was already open; this one is not used");
     }
     let saves = variants::save::SaveStore::new(
         variants::save::SaveStore::root_under(&boot.data_root),

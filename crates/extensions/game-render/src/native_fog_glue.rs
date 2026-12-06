@@ -203,7 +203,7 @@ pub fn load<R: std::io::Read + std::io::Seek>(
                 let placements = world.draws.iter().filter(|d| matches!(d.owner, Owner::Instance(_))).count();
                 let mut rigid_why: Vec<(String, usize)> = rigid_refused.into_iter().map(|(k, v)| (k, v.len())).collect();
                 rigid_why.sort();
-                logging::info!(
+                logging::debug!(
                     target: "native_fog", "{} of {} world materials' layer-16 passes translate, {} parts native ({placements} placement parts, their rigid programs where they compiled); placements left on D3D: {rigid_why:?}; on the D3D path: {why:?}",
                     programs.len(),
                     materials.len(),
@@ -233,7 +233,7 @@ pub fn upload_fog(
 ) -> fog_gpu::FogSet {
     let set = fog_gpu::FogSet::new(device, queue, world, fog.parts.clone(), fog.programs.clone(), stage_image, lightmap);
     if hooks::native_verbose() {
-        logging::info!(target: "native_fog", "{} materials' layer-16 passes uploaded, {} parts", set.len(), fog.parts.len());
+        logging::debug!(target: "native_fog", "{} materials' layer-16 passes uploaded, {} parts", set.len(), fog.parts.len());
     }
     set
 }

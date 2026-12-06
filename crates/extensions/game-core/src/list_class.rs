@@ -679,7 +679,7 @@ fn named_skin_index(
     let mut warned = WARNED_SKINS.lock().unwrap_or_else(|e| e.into_inner());
     if !warned.contains(&skin.name) {
         warned.push(skin.name);
-        eprintln!(
+        logging::debug!(target: "list_class", 
             "list_class: the main menu map has no skin {}; its lists use {}",
             skin.name, skin.source
         );
@@ -1097,7 +1097,7 @@ pub fn copy_tag(
                     m.set_u16(list + LIST_VISIBLE, layout.visible as u16)?;
                 }
             } else {
-                eprintln!(
+                logging::debug!(target: "list_class", 
                     "list_class: skin {skin} is not in this map's UI globals; the list keeps its own"
                 );
             }
@@ -2145,7 +2145,7 @@ fn item_row(m: &dyn GuestMemory, item: u32) -> Result<Option<i16>, MemFault> {
 /// Says `what` on stderr once per `seen`.
 fn once(seen: &AtomicBool, what: &str) {
     if !seen.swap(true, Ordering::Relaxed) {
-        eprintln!("{what}");
+        logging::debug!(target: "list_class", "{what}");
     }
 }
 
@@ -2212,7 +2212,7 @@ pub async fn load_with(
         .await?
         .eax;
     if screen == 0 {
-        eprintln!("{name}: no memory for the screen; not opened");
+        logging::debug!(target: "list_class", "{name}: no memory for the screen; not opened");
         return Ok(Ret::new(0, 4));
     }
     let (a, b, player) = cx.read(|m| -> Result<_, MemFault> {
@@ -2225,7 +2225,7 @@ pub async fn load_with(
     {
         let _building = Building::start(capacity);
         if let Some(id) = injected {
-            eprintln!("{name}: built on its own tag (screen {id:#x})");
+            logging::debug!(target: "list_class", "{name}: built on its own tag (screen {id:#x})");
             construct_on(&cx, screen, id, a, b, player).await?;
         } else if base == CONTROLS_SCREEN_ID {
             cx.call(
@@ -2235,19 +2235,19 @@ pub async fn load_with(
             )
             .await?;
         } else {
-            eprintln!("{name}: in a game: built on screen {base}'s tag");
+            logging::debug!(target: "list_class", "{name}: in a game: built on screen {base}'s tag");
             construct_on(&cx, screen, base, a, b, player).await?;
         }
     }
     match cx.write(|m| adopt(m, screen, &e, rows))? {
         Adopted::Ours { rows } => {
-            eprintln!("{name}: opened with {rows} rows (our list class)");
+            logging::debug!(target: "list_class", "{name}: opened with {rows} rows (our list class)");
             if let Some(d) = &described {
-                eprintln!("{name}: {d}");
+                logging::debug!(target: "list_class", "{name}: {d}");
             }
         }
         Adopted::NotControls(why) => {
-            eprintln!(
+            logging::debug!(target: "list_class", 
                 "{name}: the Controls constructor built something else ({why}); shown as Controls"
             )
         }
@@ -2590,7 +2590,7 @@ pub async fn row_chosen(
     let row = cx.read(|m| m.u16(at))? as i16;
     // The store is written with no guest memory held.
     match rows.press(row) {
-        Chosen::Stepped(msg) => eprintln!("{msg}"),
+        Chosen::Stepped(msg) => logging::debug!(target: "list_class", "{msg}"),
         Chosen::Open(id) => {
             // In a game `open` (`0x149f1e`) says window 5, the main menu's
             // stack, so B on the page could not close it: push it over this
@@ -2621,7 +2621,7 @@ pub async fn row_chosen(
             calls,
             loader,
         } => {
-            eprintln!("{line}");
+            logging::debug!(target: "list_class", "{line}");
             open_retail(&cx, chain, &calls, loader).await?
         }
         Chosen::Nothing => {}
@@ -2778,7 +2778,7 @@ async fn event_on(
         }
         // The rows write the store with no guest memory held.
         if let Some(line) = row.and_then(|r| rows.sideways(r, right)) {
-            eprintln!("{line}");
+            logging::debug!(target: "list_class", "{line}");
             return Ok(Ret::new(1, 4));
         }
     }
@@ -2987,7 +2987,7 @@ async fn pane_tracks(
         return Ok(chosen);
     }
     if matches!(style, TransitionStyle::Retail { .. }) {
-        eprintln!(
+        logging::debug!(target: "list_class", 
             "{name}: requested animation slots are unavailable on this map, using the pane's tracks"
         );
     }
@@ -3055,7 +3055,7 @@ pub async fn setup_pane_footer(
         if let Some(bias) = bias {
             let at = dialog_tag::TEXT_BIAS as usize;
             bytes[at..at + 2].copy_from_slice(&bias.to_le_bytes());
-            eprintln!("{name}: description at render depth bias {bias}, over the dialog's backing");
+            logging::debug!(target: "list_class", "{name}: description at render depth bias {bias}, over the dialog's backing");
         }
         cx.write(|m| m.write(d.at, &bytes))?;
         let widget = cx
@@ -3067,7 +3067,7 @@ pub async fn setup_pane_footer(
             .await?
             .eax;
         if widget == 0 {
-            eprintln!("{name}: no description text (no memory for the widget)");
+            logging::debug!(target: "list_class", "{name}: no description text (no memory for the widget)");
         } else {
             d.shown.set_widget(screen, widget);
             if d.rows
@@ -3144,7 +3144,7 @@ async fn add_panel(
     let texts_at = d.panel_at + MAX_PANEL_ART as u32 * BITMAP_BLOCK_SIZE;
     let mut widgets = Vec::with_capacity(d.panel.texts.len());
     if let Some(bias) = bias.filter(|b| d.panel.texts.iter().any(|t| t.bias < *b)) {
-        eprintln!("{name}: panel texts at render depth bias {bias} at least, over the dialog's backing");
+        logging::debug!(target: "list_class", "{name}: panel texts at render depth bias {bias} at least, over the dialog's backing");
     }
     for (i, t) in d.panel.texts.iter().enumerate() {
         let at = texts_at + i as u32 * TEXT_BLOCK_SIZE;

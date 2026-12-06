@@ -96,7 +96,7 @@ other way round: on by default (below).
 
 The default service is `live_proto::DEFAULT_SERVER`, the one place it is
 written; the CLI (`DEFAULT_LIVE_SERVER`) and the app builds share it. It
-prints `live: signing in to https://live.forbes.red (the default service;
+logs, at debug, `signing in to https://live.forbes.red (the default service;
 --live-server URL names another)`. A Live flag that cannot sign in stops
 `h2 play` with the reason; there is no fallback to offline. `--offline`
 says the default out loud and does not go with any Live flag. `--gamertag

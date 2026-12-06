@@ -1318,7 +1318,7 @@ pub fn load<R: std::io::Read + std::io::Seek>(
     let (clusters, unread) = residency::structure_parts(world, &lit_shaders, &materials);
     let (normalization, attenuation) = light_textures(map, lib.metadata(), files);
     let gels = gels(map, &lib, files);
-    logging::info!(
+    logging::debug!(
         target: "native_lights", "{} resident lit structure parts, {unread} structure parts with unread materials, {} vertex programs, {} stage images, {} gels",
         clusters.len(),
         microcode.len(),

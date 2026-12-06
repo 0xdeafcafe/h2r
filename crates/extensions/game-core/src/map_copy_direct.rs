@@ -259,7 +259,7 @@ fn mb(bytes: u64) -> f64 {
 /// chunks, `in-frame` when the game's own jobs copied all of it. The time
 /// is the payload's, from its first chunk to the first call past it.
 fn report(r: &Running) {
-    logging::info!(target: "map_copy", "{}", line(r, Instant::now()));
+    logging::debug!(target: "map_copy", "{}", line(r, Instant::now()));
 }
 
 fn line(r: &Running, now: Instant) -> String {
@@ -291,7 +291,7 @@ pub fn census(m: &dyn GuestMemory) {
         let header = addr::RECORDS + slot * addr::STRIDE + HEADER;
         let path = m.cstr(header + PATH, PATH_LEN - 1).unwrap_or_default();
         if path.is_empty() {
-            logging::info!(target: "map_copy", "slot {slot}: empty at boot");
+            logging::debug!(target: "map_copy", "slot {slot}: empty at boot");
             continue;
         }
         // The map's length is the header's word at +8.
