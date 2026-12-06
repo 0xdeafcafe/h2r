@@ -570,7 +570,9 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   to 1`), in three layers: Trigger volumes (all of them), Kill volumes
   and BSP switches (the volumes a kill trigger or a BSP switch names), in
   the colour of the most specific one shown (`scenario_edit::volumes`,
-  `theme::volume_color`). A click on a box selects it when no placement is
+  `theme::volume_color`). All three start hidden (`LayerId::VOLUMES`): a
+  map's kill box is often bigger than its level and covers the picture
+  the level opens on. A click on a box selects it when no placement is
   under the cursor; the Scene tab's Volumes group lists them and brings
   a picked one into view, and the inspector shows the box, its parent and
   what names it. A volume with a parent object is listed and not drawn.

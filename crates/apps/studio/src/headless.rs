@@ -2081,6 +2081,10 @@ mod tests {
         h.frames(&mut app, 2).unwrap();
         app.dispatch(Action::SetTool(crate::ToolKind::Scenario));
         h.frames(&mut app, 2).unwrap();
+        // The volume layers start hidden; show them to pick the box.
+        for id in scenario_edit::layers::LayerId::VOLUMES {
+            app.layers.set(id, true);
+        }
         // Look straight down on the kill box, far from every placement.
         let centre = app.session.volumes().unwrap().triggers[1]
             .frame
