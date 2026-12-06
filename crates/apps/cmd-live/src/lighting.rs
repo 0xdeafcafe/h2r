@@ -193,6 +193,17 @@ pub fn bake_for_game(
     gi::lightmaps::bake_for_game(map, file, bsp, tier, root, checkout, disc, device, queue)
 }
 
+pub use gi::lightmaps::{LightmapArgs, SUMMARY_HEADER, Serve, ServedMap};
+
+/// `h2 lighting lightmaps` (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+/// "Install"): each BSP `a` picks baked one at a time, every map read
+/// through `serve` as the game serves it, under `checkout`'s
+/// `content/lighting`; with `--census`, counted from the disc (`serve` may
+/// be `None`).
+pub fn lightmaps(a: &LightmapArgs, checkout: &Path, serve: Option<Serve<'_>>) -> Result<()> {
+    gi::lightmaps::lightmaps(a, checkout, serve)
+}
+
 pub fn run(args: Vec<String>) -> Result<()> {
     if args.first().is_some_and(|a| a == "split") {
         return split::run(args.into_iter().skip(1));
@@ -204,7 +215,12 @@ pub fn run(args: Vec<String>) -> Result<()> {
         return gi::rays::run(args.into_iter().skip(1));
     }
     if args.first().is_some_and(|a| a == "lightmaps") {
-        return gi::lightmaps::run(args.into_iter().skip(1));
+        // A bake needs the map as the game serves it, which `h2`'s own
+        // `lighting lightmaps` gives ([`lightmaps`]); here only `--census`.
+        return match LightmapArgs::parse(args.into_iter().skip(1))? {
+            Some(a) => lightmaps(&a, Path::new("."), None),
+            None => Ok(()),
+        };
     }
     let o = Options::parse(args)?;
     if o.help {

@@ -17,6 +17,8 @@ pub enum Operation {
     Run,
     /// Headless sim benchmark.
     Sim,
+    /// Bake lightmaps into the player's data root (`h2 lab bake`).
+    Bake,
 }
 
 /// Where the job's code comes from, as the player should read it.
