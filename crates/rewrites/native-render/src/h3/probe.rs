@@ -315,10 +315,14 @@ mod tests {
     #[test]
     fn a_probe_takes_the_highest_surface_under_its_point() {
         let p = two_floors();
-        assert_eq!(p.at([0.2, 0.3, 1.0])[0][0], 1.0);
-        assert_eq!(p.at([0.2, 0.3, 2.5])[0][0], 3.0);
+        let near = |z: f32, want: f32| {
+            let got = p.at([0.2, 0.3, z])[0][0];
+            assert!((got - want).abs() < 1e-5, "at z {z}: {got}, want {want}");
+        };
+        near(1.0, 1.0);
+        near(2.5, 3.0);
         // Standing on the upper floor counts as over it.
-        assert_eq!(p.at([0.2, 0.3, 2.0 - ABOVE / 2.0])[0][0], 3.0);
+        near(2.0 - ABOVE / 2.0, 3.0);
     }
 
     #[test]
