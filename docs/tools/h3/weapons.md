@@ -84,8 +84,8 @@ A Halo 3 `eqip` has no grenade field (Halo 3's globals list its grenades), so th
 - Thrown grenades stay Halo 2's: the globals' grenades are not swapped, so a converted frag grenade picks up as Halo 2's frag.
 - Weapon class and name are Halo 3's: a unit holds a weapon only when its graph has the pair, so Halo 2's bipeds hold them only once the biped slice gives a graph with Halo 3's classes.
 - Equipment with no Halo 2 kind is not converted, named: the spike and firebomb grenades, the custom powerup, and the deployable equipment (bubble shield, trip mine, power drain, instant cover, grav lift, flare).
-- Roles Halo 2 or Halo 1 have and Halo 3 lacks are aliases or `none` in `halo3.sandbox.yaml`: the fuel rod and plasma cannon are the rocket launcher, the beam rifle the sniper, the brute plasma rifle and sentinel beam the plasma rifle; ammunition, health, speed and vision are dropped. Vehicles have rows of their own ([vehicles.md](vehicles.md)). The file names no characters (the biped slice).
-- Guardian places Halo 3's mauler, spiker, gravity hammer and Spartan laser only through a Halo 2 row for their role; with none they are not placed ([scenario.md](scenario.md)). They convert into the store all the same.
+- Roles Halo 2 or Halo 1 have and Halo 3 lacks are aliases or `none` in `halo3.sandbox.yaml`: the fuel rod and plasma cannon are the rocket launcher, the beam rifle the sniper, the brute plasma rifle and sentinel beam the plasma rifle; ammunition, health, speed and vision are dropped. Vehicles have rows of their own ([vehicles.md](vehicles.md)). Its characters are all `none`: Halo 3's are not converted, so a level's AI spawns are dropped under `halo3`.
+- Halo 3's own roles are aliases in `halo2.sandbox.yaml` and `halo1.sandbox.yaml`, the nearest of their own: the mauler the shotgun, the spiker the plasma rifle, the gravity hammer the energy sword, the Spartan laser the rocket launcher, the spike and firebomb grenades the plasma grenade, the custom powerup the overshield; the deployable equipment is `none` ([scenario.md](scenario.md)).
 
 ## Evidence
 

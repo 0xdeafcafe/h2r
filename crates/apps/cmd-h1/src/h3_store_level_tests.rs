@@ -91,10 +91,10 @@ fn the_rows_give_each_halo3_item_its_halo2_and_halo1_tags() {
     let flame = weap("objects\\weapons\\turret\\flamethrower\\flamethrower");
     assert_eq!(rows.halo2(&flame).unwrap(), key(b"weap", "objects\\weapons\\rifle\\shotgun\\shotgun"));
     assert_eq!(rows.halo1(&flame).unwrap(), key(b"weap", "halo1\\weapons\\shotgun\\shotgun"));
-    // A Halo 3 role Halo 2 lacks, and a tag no row names, are named.
+    // A Halo 3 weapon Halo 2 lacks swaps to its nearest (the hammer to the
+    // sword); a tag no row names is named.
     let hammer = weap("objects\\weapons\\melee\\gravity_hammer\\gravity_hammer");
-    let e = rows.halo2(&hammer).unwrap_err();
-    assert!(e.contains("weapon.gravity.hammer") && e.contains("halo2.sandbox.yaml"), "{e}");
+    assert_eq!(rows.halo2(&hammer).unwrap(), key(b"weap", "objects\\weapons\\melee\\energy_blade\\energy_blade"));
     let e = rows.halo2(&weap("objects\\weapons\\x\\x")).unwrap_err();
     assert!(e.contains("halo3.sandbox.yaml"), "{e}");
 }
