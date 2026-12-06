@@ -77,6 +77,7 @@ fn kind_label(k: Kind) -> &'static str {
         Kind::Screen => "Screen",
         Kind::Tag => "Tag",
         Kind::Reference => "Card",
+        Kind::PlanRead => "Sketch read",
     }
 }
 
@@ -218,6 +219,26 @@ fn detail(
         Some(Target::Tag(_)) => {
             ui.text_disabled("Its tag is open in its editor: the fields and the preview are there.");
         }
+        Some(Target::PlanRead { draft, digest, .. }) => {
+            theme::section(ui, "Read");
+            ui.text_wrapped(
+                "The sketch and the marks read from it are in the World's Plan layer: compare them, then approve the read or ask for changes.",
+            );
+            match app.plan_draft(*draft) {
+                Some(d) if d.digest() == *digest => {
+                    let marks = d.plan.as_ref().map_or(0, |p| p.marks().count());
+                    ui.text_disabled(format!("Draft {draft}: {marks} marks, as they were when the review was asked."));
+                }
+                Some(_) => {
+                    ui.text_colored(theme::WARN, "The draft has changed since: the agent asks again.");
+                    ready = false;
+                }
+                None => {
+                    ui.text_colored(theme::WARN, "The draft is gone (another session's): the agent asks again.");
+                    ready = false;
+                }
+            }
+        }
         None => {
             theme::section(ui, "Picture");
             let made = candidate(ui, app, st, item, gpu);
@@ -249,6 +270,8 @@ fn detail(
     d.end();
     ui.set_item_tooltip(if item.image.is_some() {
         "Write the candidate into its slot and keep it: it saves with the map"
+    } else if item.kind == Kind::PlanRead {
+        "Approve the read as it is: the agent may generate the block-out from it"
     } else {
         "Keep the work as it is"
     });

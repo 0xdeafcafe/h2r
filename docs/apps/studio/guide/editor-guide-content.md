@@ -154,7 +154,8 @@ for the corresponding agent methods.
 | Discarded | cross | dropped |
 
 The **Review** panel lists what agents left for you: a picture for a
-bitmap, a screen, or a tag, each with a title and the agent's note. It is
+bitmap, a screen, a tag, or a sketch read, each with a title and the
+agent's note. It is
 a tab of the bottom dock in every scope, beside **Log** and
 **Problems**, and Go to anything opens it as **Review**. Agents add to it
 with `review.add` and `image.generate`'s `review`
@@ -163,14 +164,18 @@ with `review.add` and `image.generate`'s `review`
 1. Open **Review**. The buttons over the list narrow it to one state;
    the newest item is first.
 2. Click an item. Its target opens: a picture's image in the Textures
-   tool, a screen in the UI Screens tool, a tag in its editor. The panel
-   shows the note beside the list.
+   tool, a screen in the UI Screens tool, a tag in its editor, a sketch
+   read in the World's Plan layer, the marks drawn over your sketch. The
+   panel shows the note beside the list.
 3. Look at the work. A picture shows what the slot holds on the left and
    the agent's candidate on the right; the candidate is not in the map
    yet. A screen is drawn in the panel as the UI Screens tool draws it.
 4. Give the verdict:
    - **Accept** keeps the work. A picture's candidate goes into its slot
-     as one undo step and is written when you save the map.
+     as one undo step and is written when you save the map. A sketch
+     read is approved as it is: the agent may generate the block-out from
+     it, and any later change to the sketch, its scale or the marks needs
+     your approval again. Only you can approve a read.
    - **Discard** drops it. A candidate never reaches its slot. For a
      screen or a tag the agent takes its edits out.
    - **Comment**: write what to change and press **Comment**. The item

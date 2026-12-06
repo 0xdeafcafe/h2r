@@ -603,9 +603,10 @@ Studio's socket API. Every method is planned; `blockout.render` and
 | `blockout.build` | act | `{light?: "draft" \| "quick" \| "bake", wait?}` | the receipt: counts, time, what was rebuilt, the `map_id` |
 | `blockout.check` | read | `{only?}` | `{ok, problems: [{check, text, target}], budget}` |
 | `plan.get`, `plan.set`, `plan.check` | read, act, read | `{map?}`, `{plan, map?}`, `{plan?, map?}` | the plan; the marks it `makes`, `unsupported` and `unread`, and its `references` block with `current` ([visual-bible.md](visual-bible.md#for-the-block-out-generator); writes `plan.yaml`); `ok`, or the refusal naming the mark and field |
-| `plan.generate` | act | `{seed?, only?, map?}` | `{id, state}` at once |
-| `plan.result` | read | `{id?}` | `{state, counts, changed, brushes, unsupported, unread, conflicts, receipt, check, renders: [], will_write}`, or `refused`; nothing is written yet |
-| `plan.accept`, `plan.discard` | act | `{id}` | `blockout.yaml` written as one undo step, `changed`, `preview`, `waits: ["blockout.build"]`; refused when the document changed since the proposal |
+| `plan.underlay`, `plan.sketch`, `plan.draft` | act, read, act | `{image?, scale, origin?, turn?, draft?, map?}`, `{draft, grid?}`, `{draft?, plan?, map?}` | the Plan bench's draft: a calibrated sketch, its gridded sheet, staged marks ([concepts.md](concepts.md#flow-1-sketch-to-block-out)); no package file is written |
+| `plan.generate` | act | `{seed?, only?, draft?, map?}` | `{id, state}` at once; a draft that is an agent's read only once the owner has approved it |
+| `plan.result` | read | `{id?}` | `{state, draft, draft_digest, counts, changed, brushes, unsupported, unread, conflicts, receipt, check, renders: [], will_write}`, or `refused`; nothing is written yet |
+| `plan.accept`, `plan.discard` | act | `{id}` | `blockout.yaml` and `plan.receipt.json`, and for a draft `plan.yaml`, `sketch.png` and `sketch.yaml`, written as one undo step, `written`, `changed`, `preview`, `waits: ["blockout.build"]`; refused when the document or the draft changed since the proposal |
 
 | Existing method | Used for |
 |---|---|
