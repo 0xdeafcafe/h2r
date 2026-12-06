@@ -353,10 +353,15 @@ impl native_render::Stage for OceanPass {
                 z_scale,
                 sampled: &sampled,
             };
-            // `drawn.oceans` counts the frames the pass records; a refusal is
-            // counted by its cause's first word and logged once in full.
+            // `drawn.oceans` counts the frames the pass records, and
+            // `drawn.oceans_fresnel` (or `oceans_retail`,
+            // `oceans_fresnel_no_mirror`) the program it drew with; a refusal
+            // is counted by its cause's first word and logged once in full.
             match set.record(&mut target, &draw) {
-                Ok(()) => render_bridge::water_stats::drawn("oceans"),
+                Ok(choice) => {
+                    render_bridge::water_stats::drawn("oceans");
+                    render_bridge::water_stats::drawn(choice.drawn_key());
+                }
                 Err(cause) => {
                     render_bridge::gap::once(format_args!("water ocean: {cause}"));
                     let name = cause.split(':').next().unwrap_or(&cause);

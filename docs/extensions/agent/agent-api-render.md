@@ -660,7 +660,9 @@ h2 agent render.stats | jq .uploads
 `water` counts the water since the start: `found` (the loaded BSP's
 `edge_materials`, `edge_parts`, `pool_shaders`, `oceans`), `drawn`
 (`edge_views`, `ocean_stages`, `oceans` one per frame the ocean's pass
-records, `oceans_block_cold`) and `refused` (each draw not
+records, beside it the program that frame drew with: `oceans_fresnel`
+under Reflections Full, `oceans_retail`, `oceans_fresnel_no_mirror` for
+Full on a pass with no mirror stage; `oceans_block_cold`) and `refused` (each draw not
 made, by reason: retail's gates `ocean_still`, `ocean_not_drawn`,
 `ocean_occluded`, `ocean_empty_block`, `ocean_no_shader`, and the gaps
 `ocean_gap:<name>`, `ocean_load`, `edge_load:<cause>`, `edge_upload`). It is absent

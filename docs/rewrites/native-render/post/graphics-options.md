@@ -206,6 +206,10 @@ The alpha is retail's. The eye ray is the fragment's pixel taken back through th
 
 The rows, `F0` (`WATER_F0`) and the tilt (`TILT`) are a block at binding 3 of group 0 (`ocean_gpu::fresnel_block`). The frame tells the stage the row through `ExternalAttachments::full_reflections`; Retail and Planar draw the retail program, which the scope does not reach (`reflections_full_compiles_the_mirror_weighed_and_retail_stays_as_it_was`, `without_the_bit_the_pass_is_retails_byte_for_byte`). The weight and blend on the GPU match the CPU's (`the_shaders_weight_and_blend_are_the_cpus`).
 
+Each frame the ocean draws counts the program it drew with in `render.stats`' `water.drawn` (`oceans_fresnel`, `oceans_retail`, `oceans_fresnel_no_mirror` for Full on a pass with no stage on target `0x15`; `ocean_gpu::OceanChoice`), and a change of program is logged once (`ocean program: Fresnel ocean on: ...`, target `native_ocean`).
+
+What to expect: the weight follows the angle, not the distance. From 62 units over Delta Halo's lake, pitched 0.4 down, the screen's centre meets the water at about 67 degrees, `F` about 0.1, and only water within about 15 degrees of the horizon reaches 0.24 (`the_lab_lake_view_meets_the_water_at_its_weights`); the lake there mirrors the dark cliffs, close to its own colour, so Full moves it by a few levels and lowers its bump contrast by about `F`. Measure the weight against Planar, not Retail: Retail's target `0x15` holds the sky alone, Planar's and Full's the replayed world.
+
 The lakes and pools do not share the ocean's combine: a lake's or pool's mirror replaces its pass's own reflection fetch, and the material's combiners weigh it (`r0 = t3.a * t1` in `water_pool`), so their weight is the art's at every row.
 
 #### The probe
