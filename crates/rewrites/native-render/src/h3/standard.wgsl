@@ -9,7 +9,8 @@
 
 struct Batch {
     albedo_color: vec4<f32>,
-    // x: exposure; y: 1 when the batch reads its lightmap page (else the
+    // x: exposure; y: 1 when the batch reads its lightmap page, 2 when it
+    // is lit per vertex (the SH layers are the stream atlas), else 0 (the
     // fallback texel at the page's centre); z: 1 for the terrain's blend;
     // w: the drawn layers, bit l layer l.
     params: vec4<f32>,
@@ -68,6 +69,10 @@ const H3_ALPHA_REFERENCE: f32 = 0.5;
 // (`h3::reference::DETAIL_MULTIPLIER`).
 const H3_DETAIL_MULTIPLIER: f32 = 4.59479;
 
+// A vertex lit per vertex carries its stream atlas texel in its lightmap
+// coordinates, in units of 1 / 32767 (`content::lightmap_bundle::ATLAS_UNIT`).
+const H3_ATLAS_UNIT: f32 = 32767.0;
+
 struct V {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -75,6 +80,12 @@ struct V {
     @location(2) normal: vec3<f32>,
     @location(3) binormal: vec3<f32>,
     @location(4) tangent: vec3<f32>,
+    // A part lit per vertex: its vertex's SH texel, interpolated across the
+    // triangle as static_per_vertex's o5..o8 are (zero otherwise).
+    @location(5) sh0: vec4<f32>,
+    @location(6) sh1: vec4<f32>,
+    @location(7) sh2: vec4<f32>,
+    @location(8) sh3: vec4<f32>,
 };
 
 struct Out {
@@ -98,6 +109,17 @@ fn vs_main(
     out.normal = normal;
     out.binormal = binormal;
     out.tangent = tangent;
+    out.sh0 = vec4<f32>(0.0);
+    out.sh1 = vec4<f32>(0.0);
+    out.sh2 = vec4<f32>(0.0);
+    out.sh3 = vec4<f32>(0.0);
+    if (batch.params.y > 1.5) {
+        let t = vec2<i32>(round(lightmap_uv * H3_ATLAS_UNIT));
+        out.sh0 = textureLoad(sh0, t, 0);
+        out.sh1 = textureLoad(sh1, t, 0);
+        out.sh2 = textureLoad(sh2, t, 0);
+        out.sh3 = textureLoad(sh3, t, 0);
+    }
     return out;
 }
 
@@ -189,11 +211,12 @@ fn fs_main(v: V) -> Out {
     let t = select(vec3<f32>(0.0, 0.0, 1.0), mixed, any(mixed != vec3<f32>(0.0)));
     let n = normalize(t.x * v.tangent + t.y * v.binormal + t.z * normalize(v.normal));
     let at = select(vec2<f32>(0.5), v.lightmap_uv, batch.params.y > 0.5);
+    let per_vertex = batch.params.y > 1.5;
     let e = xps_lightmap_halo3(
-        textureSample(sh0, clamped, at),
-        textureSample(sh1, clamped, at),
-        textureSample(sh2, clamped, at),
-        textureSample(sh3, clamped, at),
+        select(textureSample(sh0, clamped, at), v.sh0, per_vertex),
+        select(textureSample(sh1, clamped, at), v.sh1, per_vertex),
+        select(textureSample(sh2, clamped, at), v.sh2, per_vertex),
+        select(textureSample(sh3, clamped, at), v.sh3, per_vertex),
         n,
     );
     let diffuse = albedo * (e / 3.14159265) * coefficient;

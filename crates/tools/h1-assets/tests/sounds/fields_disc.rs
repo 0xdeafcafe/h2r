@@ -200,7 +200,7 @@ fn retail_and_converted_sound_fields_by_class() {
     let mut iso = xiso::Xiso::open(BufReader::new(std::fs::File::open(path).unwrap())).unwrap();
     let d = h1map::disc::Disc::open(&mut iso).unwrap();
     let e = d.map(&level).expect("level on the disc").clone();
-    let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap();
+    let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok());
     let mut converted = Tally::new();
     let mut h1_raw = Tally::new();
     for t in h1.tags().iter().filter(|t| t.group == SND) {
@@ -372,7 +372,7 @@ fn retail_and_converted_looping_fields() {
     let mut iso = xiso::Xiso::open(BufReader::new(std::fs::File::open(path).unwrap())).unwrap();
     let d = h1map::disc::Disc::open(&mut iso).unwrap();
     let e = d.map(&level).expect("level on the disc").clone();
-    let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap();
+    let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok());
     for tag in h1.tags() {
         if tag.group == h1_assets::sounds::looping::SNDE {
             let b = h1.tag_data(tag).unwrap();
@@ -513,7 +513,7 @@ fn distance_and_cone_flags_follow_the_retail_rule() {
     let d = h1map::disc::Disc::open(&mut iso).unwrap();
     let (mut converted, mut defaults) = (0usize, 0usize);
     for e in d.maps.clone() {
-        let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap();
+        let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok());
         for tag in h1.tags().iter().filter(|t| t.group == SND) {
             let s = Sound::read(&h1, tag).unwrap();
             let Ok(c) = convert_sound(&s, h1.bytes()) else {

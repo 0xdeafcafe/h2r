@@ -34,7 +34,7 @@ fn h1_level(name: &str) -> h1map::H1Map {
     let mut iso = h1_iso();
     let d = h1map::disc::Disc::open(&mut iso).unwrap();
     let e = d.map(name).unwrap().clone();
-    h1map::H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap()
+    h1map::H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok())
 }
 
 fn h2_iso() -> xiso::Xiso<BufReader<File>> {

@@ -51,7 +51,7 @@ fn h1_bsps() -> Vec<(String, usize, h1map::bsp::CollisionBsp)> {
         let Some(e) = d.map(name).cloned() else {
             continue;
         };
-        let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap();
+        let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok());
         let mut k = 0;
         for r in h1.structure_bsps().unwrap() {
             let s = h1.structure_bsp(&r).unwrap();

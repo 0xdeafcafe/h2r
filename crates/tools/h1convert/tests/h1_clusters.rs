@@ -20,7 +20,7 @@ fn levels() -> Vec<(String, H1Map)> {
         let Some(e) = disc.map(n).cloned() else {
             continue;
         };
-        let m = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap();
+        let m = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
         out.push((n.to_owned(), m));
     }
     out

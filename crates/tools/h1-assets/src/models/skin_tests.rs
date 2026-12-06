@@ -26,7 +26,11 @@ fn h1_disc_map(stem: &str) -> Option<h1map::H1Map> {
     let disc = h1map::disc::Disc::open(&mut iso).expect("a Halo 1 disc");
     let e = disc.maps.iter().find(|e| h1map::disc::map_stem(e) == stem)?;
     let bytes = iso.read(e).expect("map reads");
-    Some(h1map::H1Map::from_reader(std::io::Cursor::new(bytes)).expect("map parses"))
+    Some(
+        h1map::H1Map::from_reader(std::io::Cursor::new(bytes))
+            .expect("map parses")
+            .with_bump_palette(disc.bump_palette.clone().ok()),
+    )
 }
 
 /// Halo 1's rotation convention, from its own data. The reader returns

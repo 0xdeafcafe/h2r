@@ -47,18 +47,19 @@ flowchart LR
 |---|---|---|---|---|
 | 0 | `default.xex` in Ghidra (XEXLoaderWV), functions exported | built | [ghidra.md](../../apps/cli/ghidra.md) | Function count; render entry points named |
 | 1 | `h3map`: partition, header, sections, tag index, names, zone/play pages, shared maps | built | [map-format.md](map-format.md) | Every Guardian page inflates to its recorded size |
-| 2 | Typed tag definitions (24 groups) | built | [tags.md](tags.md) | Byte-identical round trip per tag |
+| 2 | Typed tag definitions (26 groups) | built | [tags.md](tags.md) | Byte-identical round trip per tag |
 | 3 | Bitmaps: untile, convert to `bitm` | partial: interleaved, array, volume refused | [bitmaps.md](bitmaps.md) | Studio render of Guardian's bitmaps |
 | 4 | Geometry and collision into `sbsp`, MOPP regenerated | built | [geometry.md](geometry.md) | Walk the BSP headless |
-| 5 | SH into the lightmap bundle | partial: per-pixel built, per-vertex not decoded | [lighting.md](lighting.md) | Studio render against a Halo 3 capture |
+| 5 | SH into the lightmap bundle | partial: per-pixel and per-vertex built, probes not read | [lighting.md](lighting.md) | Studio render against a Halo 3 capture |
 | 6 | Playable Guardian: level entry, discovery, spawns, flags, items, fog | built; plays under both sandboxes | [scenario.md](scenario.md) | A round in each sandbox: spawn, pick up, score, respawn |
 | 7 | Instance physics: BSP-physics rows, collision materials, flagged surfaces | built; a player stands on instance floors in game | [geometry.md](geometry.md) | A biped walks, a rigid body lands on an instance-only floor |
 | 8 | Sky, scenery, devices, crates; decals | partial: static or visible-only, decals left out | [objects.md](objects.md) | Skyline under Halo 2 fog, a lift ride, a decal |
 | 9 | Ambient sound: palette loops through `snd!`, `ugh!`, pages; per cluster | partial: converted and named per cluster, not heard | [sound.md](sound.md) | Heard in game: loop seam, indoor change |
-| 10 | Correctness: bounded spans, interleaved bitmaps, mip tails, per-vertex SH, blended `rmsh` parts | partial: rigid vertices decode unsigned, spans bounded | [bitmaps.md](bitmaps.md), [lighting.md](lighting.md), [geometry.md](geometry.md) | Out-of-span reads fail; faces and mips match retail |
+| 10 | Correctness: bounded spans, interleaved bitmaps, mip tails, per-vertex SH, blended `rmsh` parts | partial: rigid vertices decode unsigned, spans bounded, per-vertex SH decoded | [bitmaps.md](bitmaps.md), [lighting.md](lighting.md), [geometry.md](geometry.md) | Out-of-span reads fail; faces and mips match retail |
 | 11 | Material families: `shader`, `terrain`, `decal`, `halogram` | partial: `rmsh` standard and `rmtr` terrain drawn, textured and lit; rest placeholder | [materials.md](materials.md) | Matched-exposure renders against retail |
 | 12 | Performance baseline (laptop, `h2 lab`): triangles, draws, CPU and GPU time | not started | this page | Numbers in `notes/` |
 | 13 | Halo 3 sandbox: weapons, vehicles, bipeds, `jmad` | partial: skinned models and `jmad` graphs convert; the Spartan (`bipd` over Halo 2's player, `hlmt`, `coll`, ragdoll `phmo`, models, graphs) is stored and the `halo3` sandbox's player rows name it; not yet played | [animation.md](animation.md) | A converted animation samples to the retail member's values (disc tier) |
+| 13 (HUD) | Halo 3 HUD: `chdt`, `chgd`, the shield and weapon panels as Halo 2 `nhdt` | first step: read, planned, `hud: halo3` selectable; not stored or drawn yet | [hud.md](hud.md) | `disc_guardian_hud_tags_say_what_the_hud_is_made_of`, `hud_tests` |
 
 Slice 11 has the standard and terrain families drawing Guardian textured and lit by its SH lightmaps, the maps from the texture pack outside the map ([materials.md](materials.md), "The texture pack", "The terrain family").
 
@@ -74,7 +75,6 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Transparent family looks: glass (`blend_mode=pre_multiplied_alpha`, `alpha_blend`; 0.4% of Guardian's area) and the `rmhg` halogram (additive, 0.3%) | 11 | [materials.md](materials.md) | L | The world pass draws Halo 1 and Halo 3 family looks opaque only: a blended family pipeline, sorting and routing of transparent parts are not built |
 | `rmd ` decal family | 11 | [materials.md](materials.md) | L | Standard family |
 | Which decal materials the level places; `decs` untyped; decals themselves | 8, 11 | [objects.md](objects.md), [scenario.md](scenario.md) | M | `rmd ` family |
-| Per-vertex SH decode (426 of Guardian's 479 instances draw the mean light) | 5, 10 | [lighting.md](lighting.md) | L | `static_per_vertex` vertex shader decode, buffer declarations |
 | Probe constants (`static_sh`) for objects | 5 | [lighting.md](lighting.md) | M | Layout unread; empty on Guardian |
 | Studio render against a Halo 3 capture | 5, 11 | [lighting.md](lighting.md) | S | A capture to compare |
 | Per-material cull mode, texture filter, `curve` of an `unknown` image | 11 | [materials.md](materials.md) | S | Not read |
@@ -102,6 +102,7 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | The Spartan played: a game under the `halo3` sandbox; its graph's names, transitions and IK against Halo 2's player animation code; the four-node skinned row drawn | 13 | [animation.md](animation.md) | M | A game run; the weapons lane's weapons |
 | Animation losses: sound and effect events, object-space parent nodes, foot tracking, inherited graphs | 13 | [animation.md](animation.md) | M | Halo 2 layouts for each checked on retail data |
 | Halo 3 sandbox: weapons, vehicles | 13 | this page | L | The weapons lane |
+| Halo 3 HUD: the importer step (store the `nhdt`, record pairs), meter ramp bitmaps, counts, grenades, flashes, a render against a capture | 13 | [hud.md](hud.md) | L | The plan is built; the store step and ramps are not |
 | Xenos microcode gaps: multi-entry literal tables, vertex loop operands, opcodes not in Guardian | 11 | [xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md) | S | Only if a port needs them |
 
 ## The source data

@@ -118,6 +118,7 @@ fn disc_guardian_lighting_bundle_writes_and_reads_back() {
     assert_eq!(back.manifest.basis, lm::Basis::Halo3);
     assert_eq!(back.manifest.charts, b.manifest.charts);
     assert_eq!(back.sh_pages, b.sh_pages);
+    assert_eq!(back.streams, b.streams);
     eprintln!(
         "bundle: {} bytes",
         std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0)
@@ -157,7 +158,18 @@ fn disc_guardian_up_facing_texels_have_finite_non_zero_irradiance() {
     let page = &l.bundle.sh_pages[0];
     let (mut tried, mut lit) = (0, 0);
     for s in &c.sections[..c.source_clusters] {
-        for v in &s.vertices {
+        // Only the vertices of parts whose material reads the page: an
+        // instance lit per vertex is baked into its cluster's section, and
+        // its vertices' coordinates name texels of the stream atlas.
+        let mut on_page = vec![false; s.vertices.len()];
+        for p in &s.parts {
+            if matches!(c.materials[p.material as usize].chart, crate::shader::Chart::Page(_)) {
+                for &i in &s.indices[p.first as usize..(p.first + p.count) as usize] {
+                    on_page[i as usize] = true;
+                }
+            }
+        }
+        for (v, _) in s.vertices.iter().zip(&on_page).filter(|(_, page)| **page) {
             let n = unpack_normal(v.frame[0]);
             if n[2] < 0.9 || v.lightmap == [0.0, 0.0] {
                 continue;
@@ -266,4 +278,80 @@ fn disc_guardian_lighting_carries_the_camera_exposure() {
         e,
         Exposure { auto: true, exposure: 0.0, minimum: 1.25, maximum: 2.5, auto_target: f32::from_bits(0xc08f_2a72) }
     );
+}
+
+/// One invented vertex of a per-vertex SH stream: five big-endian
+/// `BYTE4N` words of exponent, blue, green, red.
+const VERTEX: [u8; PER_VERTEX_STRIDE] = [
+    0xf8, 0x20, 0x40, 0x7f, // dominant: 2^(31.75 * -8 / 127) = 2^-2
+    0x00, 0x30, 0x50, 0x60, // L00: 2^0
+    0xfc, 0xf0, 0x10, 0x08, // L1-1: 2^-1
+    0x04, 0x02, 0x04, 0x06, // L10: 2^1
+    0xfc, 0x80, 0xe0, 0x00, // L11: 2^-1; blue -128 clamps to -1
+];
+
+/// `static_per_vertex`'s decode by hand: each word's red, green, blue
+/// over 127 times `2^(31.75 * exponent / 127)`; the dominant light in
+/// `w` of coefficients 0 to 2.
+#[test]
+fn a_per_vertex_element_decodes_as_static_per_vertex_does() {
+    let q = |v: f32| v / 127.0;
+    let want = [
+        [q(96.0), q(80.0), q(48.0), 0.25],
+        [0.5 * q(8.0), 0.5 * q(16.0), 0.5 * q(-16.0), 0.25 * q(64.0)],
+        [2.0 * q(6.0), 2.0 * q(4.0), 2.0 * q(2.0), 0.25 * q(32.0)],
+        [0.0, 0.5 * q(-32.0), -0.5, 0.0],
+    ];
+    let got = decode_vertex(&VERTEX);
+    for k in 0..4 {
+        for c in 0..4 {
+            assert!((got[k][c] - want[k][c]).abs() < 1e-6, "sh{k}[{c}]: {} want {}", got[k][c], want[k][c]);
+        }
+    }
+    // The largest exponent, 127: 2^31.75.
+    assert_eq!(decode_word([0x7f, 0, 0, 0x7f]), [31.75f32.exp2(), 0.0, 0.0]);
+    // Two vertices make two texels of the stream, each through f16.
+    let level = decode_vertices(&[VERTEX, VERTEX].concat());
+    assert_eq!(level.sh[0].len(), 2);
+    assert_eq!(level.sh[0][1], decode_vertex(&VERTEX)[0].map(f16_pack));
+}
+
+/// Guardian's instances lit per vertex: 426 streams, one texel for each
+/// vertex of the instance's mesh, every texel finite, L00 never negative
+/// and every value inside what the exponent byte can reach.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardian_per_vertex_sh_decodes() {
+    let Some(l) = guardian_lighting() else { return };
+    let b = &l.bundle;
+    assert_eq!(l.per_vertex.len(), 426, "Guardian's instances lit per vertex");
+    assert_eq!(b.streams.len(), l.per_vertex.len());
+    let want = Some((geometry::DECL_PER_VERTEX_SH, PER_VERTEX_STRIDE as u16));
+    assert!(l.per_vertex.iter().all(|p| p.buffer.map(|(d, s, _)| (d, s)) == want));
+    let charts = b.manifest.charts.iter().filter(|c| c.stream.is_some()).count();
+    assert_eq!(charts, 426, "a chart for each stream");
+    let (mut vertices, mut lo, mut hi) = (0usize, [[f32::MAX; 4]; 4], [[f32::MIN; 4]; 4]);
+    for (s, p) in b.streams.iter().zip(&l.per_vertex) {
+        let lm::StreamData::Halo3(level) = &s.data else { panic!("stream {} is not Halo 3's", s.index) };
+        assert_eq!(level.sh[0].len() as u32, p.buffer.unwrap().2, "stream {}", s.index);
+        vertices += level.sh[0].len();
+        for i in 0..level.sh[0].len() {
+            for k in 0..4 {
+                let t = level.sh[k][i].map(f16_unpack);
+                for c in 0..4 {
+                    assert!(t[c].is_finite(), "stream {} vertex {i}: {t:?}", s.index);
+                    lo[k][c] = lo[k][c].min(t[c]);
+                    hi[k][c] = hi[k][c].max(t[c]);
+                }
+            }
+        }
+    }
+    eprintln!("{} streams, {vertices} vertices; per layer min {lo:?} max {hi:?}", b.streams.len());
+    assert_eq!(vertices, 111_447, "Guardian's per-vertex elements");
+    assert!(lo[0][..3].iter().all(|&v| v >= 0.0), "L00 is never negative: {:?}", lo[0]);
+    assert!(hi.iter().flatten().chain(lo.iter().flatten()).all(|v| v.abs() <= 31.75f32.exp2()));
+    // The exponent byte reaches 31 (2^7.75) on Guardian: its brightest
+    // dominant light is about 200, its brightest L00 about 70.
+    assert!(hi[0][3] > 100.0 && hi[0][3] < 256.0, "dominant red max {}", hi[0][3]);
+    assert!(hi[0][0] > 10.0 && hi[0][0] < 256.0, "L00 red max {}", hi[0][0]);
 }

@@ -39,7 +39,7 @@ fn parity_references_cover_bloodgulch_and_a30() {
     assert_eq!(rules.hz, 30.);
     for level in ["bloodgulch", "a30"] {
         let map =
-            H1Map::from_reader(Cursor::new(iso.read(disc.map(level).unwrap()).unwrap())).unwrap();
+            H1Map::from_reader(Cursor::new(iso.read(disc.map(level).unwrap()).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
         let mut counts = [0; 2];
         for tag in map.tags() {
             if tag.group == Group::new(b"weap") {

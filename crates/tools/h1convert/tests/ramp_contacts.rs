@@ -31,7 +31,7 @@ fn bloodgulch() -> tags::collision::Bsp {
     let mut iso = xiso::Xiso::open(BufReader::new(File::open(&path).unwrap())).unwrap();
     let d = h1map::disc::Disc::open(&mut iso).unwrap();
     let e = d.map("bloodgulch").cloned().unwrap();
-    let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap();
+    let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok());
     let r = h1.structure_bsps().unwrap();
     let s = h1.structure_bsp(&r[0]).unwrap();
     let bsp = s.collision_bsps().unwrap().remove(0);

@@ -6,7 +6,7 @@
 //! | `lightprobe_texture_reference` image `i` (8 DXT5 slices) and `dominant_light_intensity_texture_reference` image `i` (2) | page `i`: `sh0..sh3` decoded, the dominant light in `w` |
 //! | `lightmap_compress_scale_0..3`, `_dominant` | multiplied in: the bundle holds the SH itself |
 //! | a cluster or instance's `lightprobe_texture_array_index` | a [`Chart`] naming that page |
-//! | an instance's `pervertex_block_index` | [`Lighting::per_vertex`]; no stream yet (the per-vertex decode is not verified) |
+//! | an instance's `pervertex_block_index` and its buffer in the lighting geometry | a vertex stream ([`decode_vertex`]) and a [`Chart`] naming it; streams numbered in instance order ([`instances`]) |
 //! | the scenario's `camera_effects` (`cfxs`): its exposure fields | the manifest's [`Exposure`] ([`exposure`]) |
 //!
 //! Each coefficient is the sum of a slice pair, the pair's alphas a scale:
@@ -16,7 +16,7 @@
 
 use std::io::{Read, Seek};
 
-use content::lightmap_bundle::{Basis, Bundle, Chart, Exposure, Manifest, Owner, ShLevel, ShPage, f16_pack};
+use content::lightmap_bundle::{Basis, Bundle, Chart, Exposure, Manifest, Owner, ShLevel, ShPage, Stream, StreamData, f16_pack};
 use content::{Hasher, Sha256};
 use h3map::bitmap::{Bitmap, Format, Kind, Pages, read_levels};
 use h3map::resource::MapSet;
@@ -25,7 +25,7 @@ use h3map::{FourCc, TagId};
 
 use crate::geometry;
 use crate::structure::{block, int, resource_of};
-use crate::{Result, invalid};
+use crate::{Error, Result, invalid};
 
 /// The bundle's tier for an import.
 pub const TIER: &str = "import";
@@ -34,7 +34,8 @@ pub const SH_SLICES: u32 = 8;
 /// Slices of the dominant light texture array.
 pub const DOMINANT_SLICES: u32 = 2;
 
-/// Geometry lit per vertex, which the bundle does not carry yet.
+/// An instance lit per vertex: its `bsp_per_vertex_data` element and that
+/// element's buffer of the lighting geometry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PerVertex {
     pub owner: Owner,
@@ -43,8 +44,7 @@ pub struct PerVertex {
     pub block: u32,
     /// Its `light_probe_vertex_buffer_index` into the lighting geometry.
     pub vertex_buffer: i32,
-    /// That buffer's declaration, stride and vertex count; `None` for an
-    /// index past the buffers.
+    /// That buffer's declaration, stride and vertex count, once read.
     pub buffer: Option<(u16, u16, u32)>,
 }
 
@@ -125,6 +125,112 @@ pub fn decode_pair(a: [u8; 4], b: [u8; 4], scale: f32) -> [f32; 3] {
     let u = |v: u8| f32::from(v) / 255.0;
     let s = scale * u(a[3]) * u(b[3]);
     std::array::from_fn(|c| s * (2.0 * (u(a[c]) + u(b[c])) - 2.0))
+}
+
+/// Bytes of one vertex of a per-vertex SH stream
+/// ([`geometry::DECL_PER_VERTEX_SH`]).
+pub const PER_VERTEX_STRIDE: usize = 20;
+
+/// `static_per_vertex`'s exponent scale: the vertex shader's `c255.z`.
+/// A signed normalised byte times it is the byte over 4.
+pub const EXPONENT_SCALE: f32 = 31.75;
+
+/// A `BYTE4N` component: the signed byte over 127, `-128` clamped to -1.
+fn snorm8(b: u8) -> f32 {
+    (f32::from(b as i8) / 127.0).max(-1.0)
+}
+
+/// One `BYTE4N` word as `static_per_vertex` decodes it: red, green and
+/// blue times `2^(31.75 * w)`. The word is big-endian; the fetch's `x` is
+/// its low byte, so the bytes are `w`, blue, green, red.
+pub fn decode_word(b: [u8; 4]) -> [f32; 3] {
+    let scale = (EXPONENT_SCALE * snorm8(b[0])).exp2();
+    [snorm8(b[3]) * scale, snorm8(b[2]) * scale, snorm8(b[1]) * scale]
+}
+
+/// One vertex of a per-vertex SH stream as a bundle texel: `sh[k]` the
+/// red, green and blue of SH coefficient `k` (words 1 to 4), its `w` for
+/// `k` < 3 the dominant light's red, green, blue (word 0). The vertex
+/// shader's interpolators: `o5..o7` the red, green and blue coefficients,
+/// `o8` the dominant light (docs/tools/h3/lighting.md, "Per-vertex SH").
+pub fn decode_vertex(v: &[u8; PER_VERTEX_STRIDE]) -> [[f32; 4]; 4] {
+    let word = |i: usize| decode_word(v[4 * i..4 * i + 4].try_into().expect("4 bytes"));
+    let d = word(0);
+    std::array::from_fn(|k| {
+        let c = word(k + 1);
+        [c[0], c[1], c[2], if k < 3 { d[k] } else { 0.0 }]
+    })
+}
+
+/// A per-vertex SH stream's bytes as a stream's texels, one a vertex.
+pub fn decode_vertices(data: &[u8]) -> ShLevel {
+    let mut level = ShLevel::default();
+    for v in data.chunks_exact(PER_VERTEX_STRIDE) {
+        let t = decode_vertex(v.try_into().expect("a stride"));
+        for (k, layer) in level.sh.iter_mut().enumerate() {
+            layer.push(t[k].map(f16_pack));
+        }
+    }
+    level
+}
+
+/// A `lightmap_bsp_s` element's instances that Halo 3 lights per vertex,
+/// in instance order (their bundle streams are numbered in this order),
+/// and the instances with neither a page nor a per-vertex block.
+pub fn instances(lit: &Struct) -> Result<(Vec<PerVertex>, Vec<u32>)> {
+    let blocks = block(lit, "bsp_per_vertex_data")?;
+    let (mut per_vertex, mut unlit) = (Vec::new(), Vec::new());
+    for (i, e) in block(lit, "instances")?.iter().enumerate() {
+        let p = int(e, "lightprobe_texture_array_index")?;
+        let v = int(e, "pervertex_block_index")?;
+        if p >= 0 {
+            continue;
+        } else if v >= 0 {
+            let b = blocks.get(v as usize).ok_or_else(|| {
+                invalid(format!(
+                    "instance {i} names per-vertex block {v} of {}",
+                    blocks.len()
+                ))
+            })?;
+            per_vertex.push(PerVertex {
+                owner: Owner::Instance,
+                index: i as u32,
+                block: v as u32,
+                vertex_buffer: int(b, "light_probe_vertex_buffer_index")? as i32,
+                buffer: None,
+            });
+        } else {
+            unlit.push(i as u32);
+        }
+    }
+    Ok((per_vertex, unlit))
+}
+
+/// The lighting geometry's buffer of `p`'s per-vertex light, checked to be
+/// [`geometry::DECL_PER_VERTEX_SH`] at its stride.
+pub fn per_vertex_buffer<'a>(buffers: &'a geometry::Buffers, p: &PerVertex) -> Result<&'a geometry::VertexBuffer> {
+    let b = usize::try_from(p.vertex_buffer)
+        .ok()
+        .and_then(|i| buffers.vertex.get(i))
+        .ok_or_else(|| {
+            invalid(format!(
+                "instance {} names per-vertex buffer {} of {}",
+                p.index,
+                p.vertex_buffer,
+                buffers.vertex.len()
+            ))
+        })?;
+    if b.declaration != geometry::DECL_PER_VERTEX_SH || usize::from(b.stride) != PER_VERTEX_STRIDE {
+        return Err(Error::Unsupported(format!(
+            "instance {}'s per-vertex buffer {}: declaration {}, stride {} (want {}, {PER_VERTEX_STRIDE})",
+            p.index,
+            p.vertex_buffer,
+            b.declaration,
+            b.stride,
+            geometry::DECL_PER_VERTEX_SH
+        )));
+    }
+    Ok(b)
 }
 
 /// Converts BSP `bsp`'s lighting from `set`'s scenario into a bundle for
@@ -223,13 +329,9 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, map: &str) -> Re
             return Err(invalid(format!("cluster {i} names lighting page {p}")));
         }
     }
-    let blocks = block(lit, "bsp_per_vertex_data")?;
-    let mut wanted_buffers = Vec::new();
-    let mut per_vertex = Vec::new();
-    let mut unlit_instances = Vec::new();
+    let (mut per_vertex, unlit_instances) = instances(lit)?;
     for (i, e) in block(lit, "instances")?.iter().enumerate() {
         let p = int(e, "lightprobe_texture_array_index")?;
-        let v = int(e, "pervertex_block_index")?;
         if pages_have(p) {
             charts.push(Chart {
                 owner: Owner::Instance,
@@ -239,27 +341,10 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, map: &str) -> Re
             });
         } else if p >= 0 {
             return Err(invalid(format!("instance {i} names lighting page {p}")));
-        } else if v >= 0 {
-            let b = blocks.get(v as usize).ok_or_else(|| {
-                invalid(format!(
-                    "instance {i} names per-vertex block {v} of {}",
-                    blocks.len()
-                ))
-            })?;
-            let vb = int(b, "light_probe_vertex_buffer_index")? as i32;
-            wanted_buffers.push(vb);
-            per_vertex.push(PerVertex {
-                owner: Owner::Instance,
-                index: i as u32,
-                block: v as u32,
-                vertex_buffer: vb,
-                buffer: None,
-            });
-        } else {
-            unlit_instances.push(i as u32);
         }
     }
-    if !wanted_buffers.is_empty() {
+    let mut streams = Vec::with_capacity(per_vertex.len());
+    if !per_vertex.is_empty() {
         let zone = set.main.zone()?;
         let play = set.main.play()?;
         let geo_index = resource_of(
@@ -270,11 +355,20 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, map: &str) -> Re
         )?;
         let geo = set.read_resource(&zone, &play, geo_index)?;
         let buffers = geometry::read_buffers(&geo)?;
-        for p in &mut per_vertex {
-            p.buffer = usize::try_from(p.vertex_buffer)
-                .ok()
-                .and_then(|i| buffers.vertex.get(i))
-                .map(|b| (b.declaration, b.stride, b.count));
+        for (k, p) in per_vertex.iter_mut().enumerate() {
+            let b = per_vertex_buffer(&buffers, p)?;
+            p.buffer = Some((b.declaration, b.stride, b.count));
+            hash.update(&b.data);
+            streams.push(Stream {
+                index: k as u32,
+                data: StreamData::Halo3(decode_vertices(&b.data)),
+            });
+            charts.push(Chart {
+                owner: p.owner,
+                index: p.index,
+                page: None,
+                stream: Some(k as u32),
+            });
         }
     }
 
@@ -310,7 +404,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, map: &str) -> Re
             manifest,
             pages: Vec::new(),
             sh_pages,
-            streams: Vec::new(),
+            streams,
         },
         scales,
         per_vertex,

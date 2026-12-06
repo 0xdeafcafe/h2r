@@ -37,7 +37,7 @@ fn h1_map(name: &str) -> H1Map {
     let mut iso = h1_disc();
     let d = h1map::disc::Disc::open(&mut iso).unwrap();
     let e = d.map(name).expect("map on the disc").clone();
-    H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap()
+    H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok())
 }
 
 fn h2_disc() -> String {
@@ -917,7 +917,7 @@ fn every_retail_halo1_promotion_round_trips() {
     let disc = h1map::disc::Disc::open(&mut iso).unwrap();
     let (mut maps, mut redirects, mut rate_limits) = (0, 0, 0);
     for entry in &disc.maps {
-        let source = H1Map::from_bytes(&iso.read(entry).unwrap()).unwrap();
+        let source = H1Map::from_bytes(&iso.read(entry).unwrap()).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
         if !matches!(
             source.header().cache_type,
             h1map::CacheType::Campaign | h1map::CacheType::Multiplayer

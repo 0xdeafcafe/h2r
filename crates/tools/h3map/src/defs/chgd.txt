@@ -1,0 +1,167 @@
+# chud_globals: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# Names and layout from Assembly's retail Halo 3 plugin, proven on Guardian (docs/tools/h3/hud.md);
+# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.
+group chgd 0xf0 chud_globals
+  0x0 block hud_globals 0x208
+    0x0 enum32 type 0=default 1=dervish 2=monitor 3=mp_ffa 4=mp_red_team 5=mp_blue_team
+    0x4 color32 primary_background
+    0x8 color32 secondary_background
+    0xc color32 highlight_background
+    0x10 color32 flash_background
+    0x14 color32 crosshair_normal
+    0x18 color32 crosshair_enemy
+    0x1c color32 crosshair_friendly
+    0x20 color32 blip_base
+    0x24 color32 blip_self
+    0x28 color32 blip_enemy
+    0x2c color32 blip_neutral
+    0x30 color32 blip_friend
+    0x34 color32 blip_ping
+    0x38 color32 blip_custom_onscreen
+    0x3c color32 blip_custom_offscreen
+    0x40 color32 navpt_normal
+    0x44 color32 navpt_neutral
+    0x48 color32 navpt_enemy
+    0x4c color32 navpt_dead
+    0x50 color32 message_flash_self
+    0x54 color32 message_flash_friend
+    0x58 color32 message_flash_enemy
+    0x5c color32 message_flash_neutral
+    0x60 color32 invincible_shield
+    0x64 color32 player_navpoint_standing_by
+    0x68 color32 player_navpoint_firing
+    0x6c color32 player_navpoint_taking_damage
+    0x70 color32 player_navpoint_speaking
+    0x74 block curvature_infos 0x60
+      0x0 flags32 resolution_flags 0=f_720p_fullscreen 1=f_720p_halfscreen 2=f_480p_fullscreen 3=f_480i_fullscreen 4=f_720p_quarterscreen 5=f_480_halfscreen 6=f_480p_quarterscreen 7=f_480i_quarterscreen
+      0x4 degree source_fov_y
+      0x8 f32 source_aspect
+      0xc f32 dest_offset_z
+      0x10 i32 virtual_width
+      0x14 i32 virtual_height
+      0x18 point2 sensor_origin
+      0x20 f32 sensor_radius
+      0x24 f32 blip_radius
+      0x28 f32 global_safe_frame_horizontal
+      0x2c f32 global_safe_frame_vertical
+      0x30 f32 safe_frame_horizontal_ding
+      0x34 f32 safe_frame_vertical_ding
+      0x38 f32 message_anchor_vertical_offset
+      0x3c f32 state_message_vertical_offset
+      0x40 f32 bottom_state_vertical_offset
+      0x44 f32 bottom_primary_vertical_offset
+      0x48 f32 medal_scale
+      0x4c f32 medal_width
+      0x50 f32 state_message_scale
+      0x54 f32 message_scale
+      0x58 f32 message_height
+      0x5c i32 message_count_delta
+    0x80 block hud_sounds 0x28
+      0x0 tagref chief_sound
+      0x10 flags32 latched_to 0=shield_recharging 1=shield_damaged 2=shield_low 3=shield_empty 4=health_low 5=health_empty 6=health_minor_damage 7=health_major_damage 8=rocket_locking 9=rocket_locked 10=tracked_target 11=locked_target 12=vip 13=juggernaut 14=zombie 15=last_man_standing
+      0x14 f32 scale
+      0x18 tagref dervish_sound
+    0x8c tagref banned_vehicle_entrance_sound
+    0x9c tagref grenade_switch_frag
+    0xac tagref grenade_switch_plasma
+    0xbc tagref grenade_switch_claymore
+    0xcc tagref grenade_switch_firebomb
+    0xdc tagref microtexture_reference
+    0xec tagref noise_texture_reference
+    0xfc tagref damage_arrow_reference
+    0x10c tagref navpoints_reference
+    0x11c tagref mini_scoreboard_reference
+    0x12c tagref meta_scoreboard_reference
+    0x13c tagref saved_film_reference
+    0x14c tagref sandbox_reference
+    0x15c tagref chud_text
+    0x16c tagref medals_texture_reference
+    0x17c block medal_names 0x4
+      0x0 stringid medal_name
+    0x188 tagref medal_animation
+    0x198 tagref test_bitmap_0
+    0x1a8 tagref test_bitmap_1
+    0x1b8 tagref test_bitmap_2
+    0x1c8 tagref jammer_damage
+    0x1d8 tagref jammer_damage_sound
+    0x1e8 f32 grenade_anchor_offset
+    0x1ec f32 backpack_equipment_vertical_offset_single
+    0x1f0 f32 backpack_equipment_vertical_offset_dual
+    0x1f4 f32 backpack_equipment_vertical_offset_none
+    0x1f8 f32 equipment_horizontal_size
+    0x1fc f32 scoreboard_spacing_size
+    0x200 rangef waypoint_distance_scale
+  0xc block shaders 0x20
+    0x0 tagref vertex_shader
+    0x10 tagref pixel_shader
+  0x18 block suck_profiles 0x40
+    0x0 f32 effect_radius
+    0x4 rangef vertex_noise
+    0xc f32 vertex_noise_power
+    0x10 rangef pixel_noise
+    0x18 f32 pixel_noise_power
+    0x1c rangef warp_radius
+    0x24 f32 warp_radius_power
+    0x28 rangef warp_intensity
+    0x30 f32 warp_intensity_power
+    0x34 rangef noise_sharpness
+    0x3c f32 noise_sharpness_power
+  0x24 block cortana_configs 0x10
+    0x0 stringid name
+    0x4 block distance_configs 0xe4
+      0x0 f32 distance
+      0x4 rangef noise_a_velocity
+      0xc rangef noise_a_scale_x
+      0x14 rangef noise_a_scale_y
+      0x1c rangef noise_b_velocity
+      0x24 rangef noise_b_scale_x
+      0x2c rangef noise_b_scale_y
+      0x34 rangef pixelation_threshold
+      0x3c rangef pixelation_persistence
+      0x44 rangef pixelation_velocity
+      0x4c rangef pixelation_turbulence
+      0x54 rangef translation_scale_x
+      0x5c rangef translation_scale_y
+      0x64 tagref sound_reference
+      0x74 rangef oblique_noise_a_velocity
+      0x7c rangef oblique_noise_a_scale_x
+      0x84 rangef oblique_noise_a_scale_y
+      0x8c rangef oblique_noise_b_velocity
+      0x94 rangef oblique_noise_b_scale_x
+      0x9c rangef oblique_noise_b_scale_y
+      0xa4 rangef oblique_pixelation_threshold
+      0xac rangef oblique_pixelation_persistence
+      0xb4 rangef oblique_pixelation_velocity
+      0xbc rangef oblique_pixelation_turbulence
+      0xc4 rangef oblique_translation_scale_x
+      0xcc rangef oblique_translation_scale_y
+      0xd4 tagref oblique_sound_reference
+  0x30 block player_training_data 0x14
+    0x0 stringid display_string
+    0x4 i16 maximum_display_time
+    0x6 i16 display_count
+    0x8 i16 disappear_delay
+    0xa i16 redisplay_delay
+    0xc f32 display_delay
+    0x10 flags16 flags 0=not_in_multiplayer
+  0x3c tagref metagame_emblems
+  0x4c tagref metagame_medals
+  0x5c tagref metagame_medal_animation
+  0x6c f32 metagame_medal_scale
+  0x70 f32 metagame_medal_width
+  0x74 f32 metagame_medal_horizontal_offset
+  0x78 f32 metagame_medal_vertical_offset
+  0x7c f32 metagame_scoreboard_primary_height
+  0x80 f32 metagame_scoreboard_other_height
+  0x84 tagref directional_damage_microtexture
+  0x94 f32 directional_damage_micro_scale
+  0x98 f32 medium_blip_scale
+  0x9c f32 small_blip_scale
+  0xa0 f32 large_blip_scale
+  0xa4 f32 maximum_age_size
+  0xa8 f32 size_power
+  0xac f32 alpha_power
+  0xb0 tagref blip_texture_reference
+  0xc0 tagref grunt_birthday_effect
+  0xd0 tagref tentacle_porn
+  0xe0 tagref flood_goo

@@ -133,12 +133,14 @@ pub fn family(picks: &[(String, String)]) -> std::result::Result<Family, String>
 }
 
 /// Where a material's parts find their lighting: a bundle page their
-/// lightmap coordinates address whole, or none (lit per vertex, a loss for
-/// now, or unlit). Part of the material's key, so each part's material
-/// names its chart (docs/tools/h3/lighting.md, "Draw to chart").
+/// lightmap coordinates address whole, the bundle's stream atlas their
+/// lightmap coordinates address a texel of per vertex, or none (unlit:
+/// the bundle's mean light). Part of the material's key, so each part's
+/// material names its chart (docs/tools/h3/lighting.md, "Draw to chart").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Chart {
     Page(u32),
+    Vertex,
     None,
 }
 
@@ -147,7 +149,8 @@ impl Chart {
     pub fn suffix(self) -> String {
         match self {
             Chart::Page(p) => format!("@page{p}"),
-            Chart::None => "@vertex".into(),
+            Chart::Vertex => "@vertex".into(),
+            Chart::None => "@none".into(),
         }
     }
 
@@ -156,7 +159,8 @@ impl Chart {
     pub fn split(path: &str) -> Option<(&str, Chart)> {
         let (base, tail) = path.rsplit_once('@')?;
         let chart = match tail {
-            "vertex" => Chart::None,
+            "vertex" => Chart::Vertex,
+            "none" => Chart::None,
             t => Chart::Page(t.strip_prefix("page")?.parse().ok()?),
         };
         Some((base, chart))
@@ -200,8 +204,9 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
         family,
         page: match chart {
             Chart::Page(p) => Some(p),
-            Chart::None => None,
+            Chart::Vertex | Chart::None => None,
         },
+        per_vertex: chart == Chart::Vertex,
         layers: Vec::new(),
         ..Default::default()
     };

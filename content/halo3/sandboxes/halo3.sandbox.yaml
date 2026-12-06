@@ -17,7 +17,7 @@ sandbox: halo3
 name: Halo 3
 prefix: 'halo3\'
 health: halo2                 # Halo 3's own health model: slice 13
-hud: halo2                    # Halo 3's own HUD: slice 13
+hud: halo3                    # Halo 3's own HUD (docs/tools/h3/hud.md): the swap needs the level's `halo3` HUD pairs
 player:
   # The Spartan, put by `h2 import halo3` with Guardian
   # (`h3convert::characters`, docs/tools/h3/animation.md "The Spartan").

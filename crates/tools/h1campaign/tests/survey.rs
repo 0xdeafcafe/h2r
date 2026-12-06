@@ -40,7 +40,7 @@ fn survey_bases() {
     let mut h1iso = xiso::Xiso::open(BufReader::new(File::open(&h1p).unwrap())).unwrap();
     let d = h1map::disc::Disc::open(&mut h1iso).unwrap();
     let e = d.map("a30").unwrap().clone();
-    let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap();
+    let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok());
     println!("a30 bsps: {}", h1.structure_bsps().unwrap().len());
     let ai = h1campaign::ai::h1::H1Ai::read(&h1).unwrap();
     let plan = h1campaign::ai::convert::convert(&ai, &Default::default()).unwrap();
@@ -135,7 +135,7 @@ fn find_named_blocks() {
     let mut h1iso = xiso::Xiso::open(BufReader::new(File::open(&h1p).unwrap())).unwrap();
     let d = h1map::disc::Disc::open(&mut h1iso).unwrap();
     let e = d.map("a30").unwrap().clone();
-    let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap();
+    let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok());
     let scnr = h1.tag_data(h1.scenario()).unwrap();
     let space = h1.tag_space();
     let printable = |b: &[u8]| {
@@ -373,7 +373,7 @@ fn h1_ai_sizes() {
     let d = h1map::disc::Disc::open(&mut h1iso).unwrap();
     for level in h1map::disc::CAMPAIGN_LEVELS {
         let e = d.map(level).unwrap().clone();
-        let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap();
+        let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok());
         let ai = h1campaign::ai::h1::H1Ai::read(&h1).unwrap();
         let fps: usize = ai.encounters.iter().map(|e| e.firing_positions.len()).sum();
         let max = ai
@@ -448,7 +448,7 @@ fn squad_flag_bits() {
     let d = h1map::disc::Disc::open(&mut h1iso).unwrap();
     for level in h1map::disc::CAMPAIGN_LEVELS {
         let e = d.map(level).unwrap().clone();
-        let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap();
+        let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok());
         let ai = h1campaign::ai::h1::H1Ai::read(&h1).unwrap();
         let mut v = [0usize; 32];
         let mut sq = [0usize; 32];
@@ -572,7 +572,7 @@ fn bipeds() {
     let mut all = std::collections::BTreeSet::new();
     for level in h1map::disc::CAMPAIGN_LEVELS {
         let e = d.map(level).unwrap().clone();
-        let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap();
+        let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok());
         for t in h1
             .tags()
             .iter()
@@ -725,7 +725,7 @@ fn h1_bsp_switch_volumes() {
     let mut hits = std::collections::BTreeMap::<(usize, usize), Vec<String>>::new();
     for level in h1map::disc::CAMPAIGN_LEVELS {
         let e = d.map(level).unwrap().clone();
-        let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap();
+        let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok());
         let bsps = h1.structure_bsps().unwrap().len() as i16;
         let volumes = h1campaign::scenario::trigger_volumes(&h1).unwrap().len() as i16;
         let scnr = h1.tag_data(h1.scenario()).unwrap();
@@ -818,7 +818,7 @@ fn lifepod_use() {
     let d = h1map::disc::Disc::open(&mut h1iso).unwrap();
     for level in h1map::disc::CAMPAIGN_LEVELS {
         let e = d.map(level).unwrap().clone();
-        let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap();
+        let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok());
         let scnr = h1.tag_data(h1.scenario()).unwrap();
         let space = h1.tag_space();
         let pal = space.block_at(scnr, 0x24c, 0x30).unwrap();
@@ -896,7 +896,7 @@ fn h1_placement_flags() {
     ];
     for level in h1map::disc::CAMPAIGN_LEVELS {
         let e = d.map(level).unwrap().clone();
-        let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap();
+        let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok());
         let scnr = h1.tag_data(h1.scenario()).unwrap();
         let block =
             |(at, stride): (usize, usize)| h1.tag_space().block_at(scnr, at, stride).unwrap();
@@ -962,7 +962,7 @@ fn h1_initial_encounters() {
     let d = h1map::disc::Disc::open(&mut h1iso).unwrap();
     let level = std::env::var("H1_LEVEL").unwrap_or("a10".into());
     let e = d.map(&level).unwrap().clone();
-    let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap();
+    let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok());
     let ai = h1campaign::ai::h1::H1Ai::read(&h1).unwrap();
     for e in ai.encounters.iter().filter(|e| e.flags & 1 == 0) {
         for s in &e.squads {
@@ -992,7 +992,7 @@ fn ai_counts_against_the_caps() {
     let d = h1map::disc::Disc::open(&mut h1iso).unwrap();
     for level in h1map::disc::CAMPAIGN_LEVELS {
         let e = d.map(level).unwrap().clone();
-        let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap();
+        let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok());
         let ai = h1campaign::ai::h1::H1Ai::read(&h1).unwrap();
         let named = h1campaign::scripts::Tables::read(&h1)
             .map(|t| t.atom_tokens(h1campaign::scripts::catalog::types::AI))
@@ -1040,7 +1040,7 @@ fn empty_squad_uses() {
     let d = h1map::disc::Disc::open(&mut h1iso).unwrap();
     let level = std::env::var("H1_LEVEL").unwrap_or("a50".into());
     let e = d.map(&level).unwrap().clone();
-    let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap();
+    let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok());
     let ai = h1campaign::ai::h1::H1Ai::read(&h1).unwrap();
     let empty: std::collections::BTreeSet<String> = ai
         .encounters
@@ -1088,7 +1088,7 @@ fn h1_atoms_by_token() {
     let d = h1map::disc::Disc::open(&mut h1iso).unwrap();
     let level = std::env::var("H1_LEVEL").unwrap_or("b30".into());
     let e = d.map(&level).unwrap().clone();
-    let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap();
+    let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok());
     let t = h1campaign::scripts::Tables::read(&h1).unwrap();
     let lv = h1campaign::scripts::level::Level::read(&h1).unwrap();
     let flags: Vec<&str> = lv.flags.iter().map(|f| f.name.as_str()).collect();

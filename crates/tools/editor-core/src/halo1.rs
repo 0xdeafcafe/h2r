@@ -20,7 +20,13 @@ use crate::map_groups::MapGroup;
 #[derive(Debug, Clone)]
 pub enum H1Source {
     /// A Halo 1 disc image (its XBE is Halo: Combat Evolved's).
-    Disc { path: PathBuf, maps: Vec<Entry> },
+    Disc {
+        path: PathBuf,
+        maps: Vec<Entry>,
+        /// The disc's P8 bump palette (its XBE); a map's bump maps convert
+        /// only with it, so every map opened here carries it.
+        bump_palette: Option<h1map::BumpPalette>,
+    },
     /// Every Halo 1 `*.map` directly in a folder.
     Folder { dir: PathBuf, maps: Vec<String> },
 }
@@ -72,6 +78,7 @@ impl H1Source {
         Ok(Self::Disc {
             path: path.to_owned(),
             maps: disc.maps,
+            bump_palette: disc.bump_palette.ok(),
         })
     }
 
@@ -96,7 +103,7 @@ impl H1Source {
     /// Sections keyed by file stem, read from the uncompressed headers.
     pub fn map_groups(&self) -> HashMap<String, MapGroup> {
         match self {
-            Self::Disc { path, maps } => {
+            Self::Disc { path, maps, .. } => {
                 let mut iso = File::open(path)
                     .ok()
                     .and_then(|f| Xiso::open(BufReader::new(f)).ok());
@@ -134,7 +141,7 @@ impl H1Source {
     /// The map's file as stored (compressed).
     pub fn read_raw(&self, name: &str) -> Result<Vec<u8>> {
         match self {
-            Self::Disc { path, maps } => {
+            Self::Disc { path, maps, .. } => {
                 let e = maps
                     .iter()
                     .find(|e| h1map::disc::map_stem(e).eq_ignore_ascii_case(name))
@@ -152,7 +159,15 @@ impl H1Source {
 
     /// The map, decompressed.
     pub fn open_map(&self, name: &str) -> Result<H1Map> {
-        Ok(H1Map::from_reader(&self.read_raw(name)?[..])?)
+        Ok(H1Map::from_reader(&self.read_raw(name)?[..])?.with_bump_palette(self.bump_palette()))
+    }
+
+    /// The disc's bump palette; a folder of maps has none.
+    fn bump_palette(&self) -> Option<h1map::BumpPalette> {
+        match self {
+            Self::Disc { bump_palette, .. } => bump_palette.clone(),
+            Self::Folder { .. } => None,
+        }
     }
 }
 
@@ -214,7 +229,8 @@ pub fn find_source(
                 continue;
             }
         }
-        return Ok((H1Map::from_reader(&raw[..])?, s.path().to_owned()));
+        let map = H1Map::from_reader(&raw[..])?.with_bump_palette(s.bump_palette());
+        return Ok((map, s.path().to_owned()));
     }
     if why.is_empty() {
         bail!("no Halo 1 map {name}: open a Halo 1 disc or folder, or set H1_MAP_DIR");

@@ -15,7 +15,7 @@ fn level(name: &str) -> H1Map {
     let mut iso = xiso::Xiso::open(BufReader::new(File::open(path).unwrap())).unwrap();
     let disc = h1map::disc::Disc::open(&mut iso).unwrap();
     let e = disc.map(name).cloned().expect("map on the disc");
-    H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap()
+    H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok())
 }
 
 struct Level {
@@ -297,7 +297,7 @@ fn halo1_clusters_name_their_sky() {
         let Some(e) = disc.map(n).cloned() else {
             continue;
         };
-        let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap();
+        let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
         let skies: Vec<String> = h1
             .multiplayer()
             .unwrap()
