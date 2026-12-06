@@ -361,7 +361,7 @@ fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_an
             // `near_eye`, nearest first, by their heaviest node and region,
             // in eye space (forward, left, up).
             let mut close: Vec<(f32, String, String, [f32; 3])> = Vec::new();
-            for (p, part) in rig.parts.iter().zip(&seen.parts).filter(|(_, r)| !r.folded) {
+            for (p, part) in rig.parts.iter().zip(&seen.parts).filter(|(p, r)| !r.folded && rig.drawn_section(p.section)) {
                 for v in &p.skin {
                     let q = drawn(&BodyRig { skin: vec![*v], ..BodyRig::default() }, &at)[0];
                     let d = distance(q, look.position);
@@ -398,7 +398,7 @@ fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_an
                 let least = |on: &dyn Fn(&str) -> bool| -> Option<f32> {
                     rig.parts
                         .iter()
-                        .filter(|p| !folded_now.contains(&(p.section, p.part)))
+                        .filter(|p| rig.drawn_section(p.section) && !folded_now.contains(&(p.section, p.part)))
                         .flat_map(|p| p.skin.iter())
                         .filter(|v| {
                             let k = (0..usize::from(v.count)).max_by(|&a, &b| v.influences[a].1.total_cmp(&v.influences[b].1)).unwrap();
@@ -669,7 +669,8 @@ fn eye_view(rig: &BodyRig, at: &[NodeMatrix], clips: &[body::Clip], look: &NodeM
         let dot = |a: [f32; 3]| d[0] * a[0] + d[1] * a[1] + d[2] * a[2];
         [dot(look.forward), dot(look.left), dot(look.up)]
     };
-    for p in rig.parts.iter().filter(|p| !folded.contains(&(p.section, p.part))) {
+    // Only the level of detail the draw draws (`BodyRig::drawn_section`).
+    for p in rig.parts.iter().filter(|p| rig.drawn_section(p.section) && !folded.contains(&(p.section, p.part))) {
         let visible = clips.iter().find(|c| c.section == p.section && c.part == p.part).map(|c| c.visible.clone());
         let pts: Vec<Option<[f32; 3]>> = rig.section_skin[usize::from(p.section)].iter().map(|v| v.as_ref().map(point)).collect();
         for (k, cell) in p.cells.iter().enumerate() {

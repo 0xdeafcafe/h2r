@@ -1589,7 +1589,9 @@ tapering with no spike, the near clip's cut triangles with nothing
 moved, `follow_height`, a body with no neck, the collar and the
 head folded onto it, the parts folded away, the vertices dropped with
 their triangles, the folded skin left out of the clearance, each part's
-region and eye-space bounds, the pivot and sternum in eye space),
+region and eye-space bounds, the pivot and sternum in eye space, the
+sternum and the nearest drawn vertex of the level of detail the draw
+draws, the finest every region has),
 `viewmodels::own_body::tests` (the row is the unit's own render model and
 world nodes, written after retail's rows or over its look-down row in the
 scratch alone; no row with no model, no nodes or too many; a refused body

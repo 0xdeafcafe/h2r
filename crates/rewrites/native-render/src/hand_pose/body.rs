@@ -476,6 +476,33 @@ impl BodyRig {
             .collect()
     }
 
+    /// Whether the draw draws section `s`: one of the finest level every
+    /// region has a section at, the level the world draw picks for the
+    /// body (render-bridge `sections::finest_lod`). Each level of detail
+    /// is a whole body, so a vertex of another level stands where no
+    /// drawn triangle is. Every section with no label read.
+    pub fn drawn_section(&self, s: u16) -> bool {
+        fn uses(label: &str) -> impl Iterator<Item = (&str, u8)> {
+            label.split(';').filter_map(|u| {
+                let mut names = u.split('/');
+                let region = names.next()?;
+                Some((region, names.nth(1)?.parse::<u8>().ok()?))
+            })
+        }
+        let mut regions: Vec<(&str, Vec<u8>)> = Vec::new();
+        for (region, lod) in self.sections.iter().flat_map(|l| uses(l)) {
+            match regions.iter_mut().find(|(r, _)| *r == region) {
+                Some((_, lods)) => lods.push(lod),
+                None => regions.push((region, vec![lod])),
+            }
+        }
+        if regions.is_empty() {
+            return true;
+        }
+        let finest = (0..=u8::MAX).rev().find(|l| regions.iter().all(|(_, lods)| lods.contains(l)));
+        self.sections.get(usize::from(s)).is_some_and(|l| uses(l).any(|(_, lod)| Some(lod) == finest))
+    }
+
     /// Whether only the `head` and `helmet` regions use section `s`
     /// (its [`BodyRig::sections`] label); `false` with no label read.
     fn head_section(&self, s: u16) -> bool {
@@ -796,8 +823,9 @@ pub struct Report {
     pub nearest: Option<f32>,
     /// The triangles the near clip cut this extract (`near_eye`).
     pub clipped: usize,
-    /// The nearest vertex to the eye of the parts the walk draws (those
-    /// not folded away), world units; `None` with no part read.
+    /// The nearest vertex to the eye of the parts the walk draws (of the
+    /// drawn level of detail and not folded away), world units; `None`
+    /// with no part read.
     pub nearest_drawn: Option<f32>,
     /// The move from the unit's pose to the drawn body.
     pub moved: Option<NodeMatrix>,
@@ -1051,7 +1079,7 @@ pub fn describe(report: &mut Report, rig: &BodyRig, unit: &[NodeMatrix], drawn: 
             let points = skin_points(&skin, drawn);
             // A vertex within `near` draws in no triangle: the near clip
             // cut every one it is in.
-            if !folded {
+            if !folded && rig.drawn_section(p.section) {
                 for q in &points {
                     let d = length(sub(*q, eye));
                     if d >= near {
@@ -1109,7 +1137,8 @@ pub fn describe(report: &mut Report, rig: &BodyRig, unit: &[NodeMatrix], drawn: 
 }
 
 /// The sternum as `nodes` draw the body: of the vertices of its drawn
-/// parts (not folded away, not mostly on folded nodes) whose heaviest
+/// parts (of the drawn level of detail, [`BodyRig::drawn_section`]; not
+/// folded away, not mostly on folded nodes) whose heaviest
 /// node is the torso's and that stand above the middle of the root node
 /// and the neck node, the one farthest along `heading` across the floor.
 /// `None` with no such vertex or a vertical heading.
@@ -1132,7 +1161,7 @@ pub fn sternum(rig: &BodyRig, nodes: &[NodeMatrix], heading: V) -> Option<V> {
     let skin: Vec<SkinVertex> = rig
         .parts
         .iter()
-        .filter(|p| !folded.contains(&(p.section, p.part)))
+        .filter(|p| rig.drawn_section(p.section) && !folded.contains(&(p.section, p.part)))
         .flat_map(|p| p.skin.iter())
         .filter(|v| weight_on(v, on_folded) <= 0.5 && torso(v))
         .copied()

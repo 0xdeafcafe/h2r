@@ -704,6 +704,39 @@ fn the_report_gives_the_pivot_and_the_sternum_in_eye_space() {
     }
 }
 
+#[test]
+fn the_sternum_and_the_nearest_vertex_are_of_the_level_of_detail_the_draw_draws() {
+    // Each level is a whole body: the coarse level's chest stands 10 cm
+    // ahead of the neck, the drawn (finest) level's 4 cm. The world draw
+    // draws only the finest level every region has (`finest_lod`).
+    let neck = SKELETON[NECK].2;
+    let chest = |ahead: f32| ([neck[0] + ahead, neck[1], neck[2] - 0.06], [SPINE1 as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]);
+    let mut rig = rig_with(vec![one_of(PELVIS), one_of(L_ANKLE), chest(0.10), chest(0.04)]);
+    let inverse: Vec<NodeMatrix> = SKELETON.iter().map(|(_, _, p)| at([-p[0], -p[1], -p[2]])).collect();
+    rig.add_part(&inverse, 0, 0, vec![chest(0.10)]);
+    rig.add_part(&inverse, 1, 0, vec![chest(0.04)]);
+    rig.sections = vec!["body/base/0".into(), "body/base/4;body/base/5".into()];
+    assert!(!rig.drawn_section(0) && rig.drawn_section(1));
+    let a = looking_down(80.0);
+    let mut nodes = pose_nodes();
+    let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &a, [true, true], &still()).unwrap();
+    let mut r = Report::default();
+    describe(&mut r, &rig, &pose_nodes(), &nodes, &a.head, a.heading, 0.0, &[]);
+    let e = a.head;
+    let d = sub(posed.moved.point(chest(0.04).0), e.position);
+    let in_eye = [dot(d, e.forward), dot(d, e.left), dot(d, e.up)];
+    assert!(near(r.sternum_eye.unwrap(), in_eye, 1e-5), "the drawn level's chest: {:?} {in_eye:?}", r.sternum_eye);
+    assert!((r.nearest_drawn.unwrap() - length(d)).abs() < 1e-5, "the drawn level's chest is the nearest: {:?} {}", r.nearest_drawn, length(d));
+    // A region with no finer level holds the draw to the coarser level
+    // all regions share; with no label read every section draws.
+    rig.sections.push("helmet/base/0;helmet/base/4".into());
+    assert!(rig.drawn_section(1) && rig.drawn_section(2) && !rig.drawn_section(0));
+    rig.sections[2] = "helmet/base/0".into();
+    assert!(rig.drawn_section(0) && rig.drawn_section(2) && !rig.drawn_section(1));
+    rig.sections.clear();
+    assert!(rig.drawn_section(0) && rig.drawn_section(1));
+}
+
 /// [`rig_with_parts`] with each section's skin and cells set: the body
 /// part's three triangles (chest, leg, belt), and the arm part's one.
 fn rig_with_cells() -> BodyRig {
