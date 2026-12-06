@@ -235,7 +235,7 @@ native macOS Studio              serves immutable bytes from its own executable
 | 5 | Native Problems, Check and status | Keep them available when the page or LSP fails. |
 | 6 | Agent in-place reload runs, restart needs the owner | Enforce at the game-send boundary, including implicit reloads. |
 | 7 | HaloScript later in the same view | Keep its separate compiler, server and apply-to-test semantics. No second view. |
-| 8 | Minimap off, find/replace, multi-cursor and folding on, no Vim mode | Ship and test these exact contributions under the worker policy. |
+| 8 | Minimap, find/replace, multi-cursor and folding on, no Vim mode | Ship and test these exact contributions under the worker policy. |
 
 ## Not verified
 
