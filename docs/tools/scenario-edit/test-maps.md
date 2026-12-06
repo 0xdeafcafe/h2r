@@ -183,7 +183,7 @@ facing = 180                     # degrees from the anchor's facing; 180 looks b
   CTF flag stands, with red's base as the home base.
   Its builder chooses the zones. The squad's start points are the recipe's
   `[[stand]]` rows (up to 16, one Elite each, measured from the anchor on the
-  unedited base, dropped onto the floor; a stand with no floor under it
+  unedited base, dropped onto the level's collision floor, where the Elite stands; a stand with no floor under it
   refuses the build) and with none are the first drop zone's two firing
   positions. The squad's zone is the drop zone nearest the first stand.
   The recipe's `clear`, `[[set]]` and `[[place]]` apply to the kit's output;

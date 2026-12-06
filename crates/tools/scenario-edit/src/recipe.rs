@@ -881,17 +881,29 @@ fn len(s: &Session, k: BlockKind) -> usize {
 
 /// The probe's stands of `recipe`, resolved on the map open in `s` (the
 /// unedited base): each one forward, left and up from the anchor, dropped
-/// onto the floor. A stand with no floor under it is refused, not left in
-/// the air.
+/// onto the level's collision floor, where an Elite stands (not the drawn
+/// triangles). A stand with no floor under it is refused, not left in the
+/// air.
 pub fn stand_points(s: &Session, recipe: &Recipe) -> Result<Vec<StandPoint>> {
     let sc = s.scenario().ok_or(Error::Save("no map is open"))?;
     let frame = anchor_frame(sc, &recipe.anchor)?;
-    let tris = s.world().0;
+    let tris: Vec<Tri> = s
+        .collision()
+        .map(|c| {
+            c.surfaces
+                .iter()
+                .flat_map(|sf| {
+                    let n = sf.normal();
+                    sf.triangles().into_iter().map(move |p| Tri { p, n })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     recipe
         .stand
         .iter()
         .enumerate()
-        .map(|(i, st)| stand_on(tris, frame, st).map_err(|e| bad(format!("stand {i}: {e}"))))
+        .map(|(i, st)| stand_on(&tris, frame, st).map_err(|e| bad(format!("stand {i}: {e}"))))
         .collect()
 }
 
