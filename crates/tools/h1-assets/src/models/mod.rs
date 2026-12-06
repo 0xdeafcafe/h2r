@@ -228,3 +228,5 @@ fn biped_uses_graph(map: &h1map::H1Map, graph: h1map::TagId) -> Result<bool> {
 mod tests;
 #[cfg(test)]
 mod skin_tests;
+#[cfg(test)]
+mod pc_tests;

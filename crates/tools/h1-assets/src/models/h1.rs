@@ -466,6 +466,9 @@ fn at_range<'a>(data: &'a [u8], offset: u32, len: usize, what: &'static str) -> 
 /// `+0x64` in the vertex data. The vertices' node indices are into the
 /// part's local node list (`+0x6b` count, `+0x6c` bytes) when it has one,
 /// and into the model's nodes when it has none.
+///
+/// The influences come back as the Xbox cache's compressed vertex gives
+/// them ([`pc_influences`]), so a tag both caches hold reads the same.
 fn pc_vertices(p: &[u8], kind: u32, count: usize, vertices: &[u8]) -> Result<Vec<Vertex>> {
     if kind != 4 {
         return Err(Error::Unsupported(format!("PC vertex type {kind}")));
@@ -488,9 +491,29 @@ fn pc_vertices(p: &[u8], kind: u32, count: usize, vertices: &[u8]) -> Result<Vec
         .map(|b| {
             let mut v = uncompressed_vertex(b);
             v.nodes = [global(v.nodes[0])?, global(v.nodes[1])?];
+            (v.nodes, v.weights) = pc_influences(v.nodes, v.weights);
             Ok(v)
         })
         .collect()
+}
+
+/// A PC vertex's two influences in the Xbox cache's form
+/// ([`compressed_vertex`]). The PC cache writes a one-node vertex's second
+/// node as 0 with weight 0, where the Xbox cache writes no node (-1) and
+/// weights `[1, 0]`; a two-node vertex's first weight is an `i16` over
+/// 32767 there, `1 -` the second, which this rounds to. V (Blood Gulch
+/// against Danger Canyon, `pc_tests`): on the warthog and the cyborg every
+/// vertex's second node is -1 on Xbox exactly where its PC weight is 0,
+/// and the rounded weight is Xbox's on all 238 of the warthog's two-node
+/// vertices and 627 of the cyborg's 649 (the rest one step off). Left as
+/// it was, node 0 joined the node map of every section, and a stored PC
+/// model differed from the disc's copy of the same tag.
+fn pc_influences(nodes: [i16; 2], weights: [f32; 2]) -> ([i16; 2], [f32; 2]) {
+    if nodes[1] < 0 || weights[1] <= 0.0 {
+        return ([nodes[0], -1], [1.0, 0.0]);
+    }
+    let w0 = (32767.0 - (weights[1].clamp(0.0, 1.0) * 32767.0).round()) / 32767.0;
+    (nodes, [w0, 1.0 - w0])
 }
 
 /// The 32-byte Xbox vertex: position, three packed vectors, i16 texcoords,

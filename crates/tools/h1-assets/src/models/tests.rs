@@ -2771,8 +2771,8 @@ fn a_graph_inherits_its_parents_actions_that_it_lacks() {
 
 /// A Custom Edition `mod2`: parts are `PC_PART_LEN` bytes, the vertices are
 /// 68-byte uncompressed ones at `+0x64` in the map's vertex data, the strip
-/// is at `+0x4c` in the index data, and a part with a local node list names
-/// its vertices' nodes through it.
+/// is at `+0x4c` in the index data, a part with a local node list names
+/// its vertices' nodes through it, and the influences read as Xbox's.
 #[test]
 fn a_pc_model_reads_its_vertices_and_strip_from_the_model_data() {
     struct Pc {
@@ -2811,7 +2811,8 @@ fn a_pc_model_reads_its_vertices_and_strip_from_the_model_data() {
     for v in [
         vertex(1.0, [0, -1], [1.0, 0.0]),
         vertex(2.0, [0, 1], [0.5, 0.5]),
-        vertex(3.0, [1, -1], [1.0, 0.0]),
+        // The PC cache's one-node form: second node 0, weight 0.
+        vertex(3.0, [1, 0], [1.0, 0.0]),
     ] {
         vertices.extend(v);
     }
@@ -2843,7 +2844,10 @@ fn a_pc_model_reads_its_vertices_and_strip_from_the_model_data() {
     assert_eq!(xs, [1.0, 2.0, 3.0]);
     let ns: Vec<[i16; 2]> = p.vertices.iter().map(|v| v.nodes).collect();
     assert_eq!(ns, [[2, -1], [2, 1], [1, -1]]);
-    assert_eq!(p.vertices[1].weights, [0.5, 0.5]);
+    // The weights are the Xbox cache's: the first an i16 over 32767.
+    let w0 = 16383.0 / 32767.0;
+    assert_eq!(p.vertices[1].weights, [w0, 1.0 - w0]);
+    assert_eq!(p.vertices[2].weights, [1.0, 0.0]);
 }
 
 /// Every `mod2` of the Custom Edition maps in `$H1_CE_DIR` reads (and
