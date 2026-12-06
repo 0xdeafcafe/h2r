@@ -361,14 +361,16 @@ fn a_hill_on_a_path_has_a_wall_an_edge() {
         assert_eq!(area.validate(), Ok(()));
         let mesh = white(&Kind::Hill(area));
         // The foot, the top and a post at each corner, two faces an edge,
-        // the pip's eight lines and the post to the plate.
-        assert_eq!((mesh.lines.len(), mesh.tris.len()), (4 * 4 + 14 + 9, 4 * 2));
+        // the pip's eight lines and the post to the plate, and the centre
+        // stake's four faces.
+        assert_eq!((mesh.lines.len(), mesh.tris.len()), (4 * 4 + 14 + 9, 4 * 2 + 4));
         let (low, high) = mesh.bounds().unwrap();
         assert!(near(low, [-2.0, -2.0, -0.5]) && near(high, [2.0, 2.0, 1.5]));
     }
-    // A wider radius has more cells inside the same number of wall segments.
+    // A wider radius has more cells inside the same number of wall segments
+    // (and the centre stake's four faces).
     let mesh = white(&Kind::Hill(Area::radius(3.0)));
-    assert_eq!((mesh.lines.len(), mesh.tris.len()), (81 + 32 + 22, 64));
+    assert_eq!((mesh.lines.len(), mesh.tris.len()), (81 + 32 + 22, 64 + 4));
     let (low, high) = mesh.bounds().unwrap();
     assert!(near(low, [-3.0, -3.0, -0.5]) && near(high, [3.0, 3.0, 1.5]));
 }

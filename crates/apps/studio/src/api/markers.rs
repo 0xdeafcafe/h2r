@@ -507,6 +507,26 @@ impl Markers {
         let tan = (cam.fov_y * 0.5).tan();
         let fit = (half[1] / tan).max(half[0] / (tan * aspect));
         cam.distance = (fit * 1.15 + 1.5).max(3.0);
+        // An angled view of a tall sheet (every team) pushes its near
+        // rows off the picture: back off until the grid's corners, at the
+        // floor and a marker's height, are all inside it.
+        let corners: Vec<[f32; 3]> = [-1.0f32, 1.0]
+            .into_iter()
+            .flat_map(|sx| [-1.0f32, 1.0].map(|sy| (sx, sy)))
+            .flat_map(|(sx, sy)| [0.0, 2.0 * reach].map(|z| [sx * half[0], sy * half[1], z]))
+            .collect();
+        let inside = |c: &Camera| {
+            corners.iter().all(|&p| {
+                c.project(p, aspect)
+                    .is_some_and(|[u, v]| (0.02..=0.98).contains(&u) && (0.02..=0.98).contains(&v))
+            })
+        };
+        for _ in 0..32 {
+            if inside(&cam) {
+                break;
+            }
+            cam.distance *= 1.1;
+        }
         let eye = cam.eye();
 
         let (mut faces, mut lines) = (Vec::new(), Vec::new());
