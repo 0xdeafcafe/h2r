@@ -980,3 +980,55 @@ fn the_vehi_extension_is_past_every_retail_byte() {
     let again = encode(def, TagKey::new(FourCC(*b"vehi"), "v"), &back, Region::Metadata).unwrap();
     assert_eq!(again, t, "decode and encode again change nothing");
 }
+
+/// `to_built_as` writes a Halo 3 tag's whole root with its signature, even
+/// with the extension at its defaults, and a Halo 2 tag's retail root.
+#[test]
+fn a_halo3_built_root_always_has_its_extension() {
+    let d = extended();
+    let def = d.group(FourCC(*b"extn")).unwrap();
+    let r = default_record(def);
+    let none = &mut |_: &TagKey| None;
+    let h3 = to_built_as(def, &r, TagFormat::Halo3, none).unwrap();
+    assert_eq!(h3.bytes.len(), 0x1c);
+    assert_eq!(h3.bytes[0xc..0x10], EXTENSION_SIGNATURE.to_le_bytes());
+    assert_eq!(to_built_as(def, &r, TagFormat::Halo2, none).unwrap().bytes.len(), 0xc);
+    assert_eq!(to_built(def, &r, none).unwrap().bytes.len(), 0xc);
+    let mut used = r.clone();
+    used.set("lag", Val::Float(1.0)).unwrap();
+    assert!(to_built_as(def, &used, TagFormat::Halo2, none).is_err(), "Halo 2 has no extension");
+    assert_eq!(to_built_as(def, &used, TagFormat::Halo3, none).unwrap().bytes.len(), 0x1c);
+}
+
+/// `mach` and `ctrl` end in an extension past every retail byte, shown
+/// beside a retail field; Halo 3's machine flag bits 3 to 5 are named in the
+/// retail word; a retail device round-trips unchanged
+/// (docs/rewrites/sim-objects/devices.md).
+#[test]
+fn the_device_extensions_are_past_every_retail_byte() {
+    for (group, retail, size, beside) in [(b"mach", 0x134, 0x13c, "machine_flags"), (b"ctrl", 0x140, 0x148, "control_trigger")] {
+        let def = Defs::builtin().group(FourCC(*group)).unwrap();
+        assert_eq!((def.retail, def.size), (Some(retail), size));
+        let f = def.field("h3_device_flags").unwrap();
+        assert_eq!((f.offset, f.beside.as_deref()), (retail + 4, Some(beside)));
+        assert_eq!(def.field("extension_signature").unwrap().offset, retail);
+        let mut r = default_record(def);
+        let key = TagKey::new(FourCC(*group), "d");
+        let t = encode(def, key.clone(), &r, Region::Metadata).unwrap();
+        let Body::Tree(tree) = &t.body else { panic!("a tree") };
+        assert_eq!(tree.nodes[0].size, retail, "a retail device keeps the retail root");
+        assert_eq!(decode(def, &t).unwrap(), r);
+        r.set("h3_device_flags", Val::Flags(4)).unwrap();
+        let h3 = encode_as(def, key, &r, Region::Metadata, TagFormat::Halo3).unwrap();
+        let Body::Tree(tree) = &h3.body else { panic!("a tree") };
+        assert_eq!(tree.nodes[0].size, size);
+        assert_eq!(decode(def, &h3).unwrap().at("h3_device_flags"), Some(&Val::Flags(4)));
+    }
+    let def = Defs::builtin().group(FourCC(*b"mach")).unwrap();
+    let Kind::Flags { bits, .. } = &def.field("machine_flags").unwrap().kind else { panic!("flags") };
+    let names: Vec<&str> = bits.iter().map(String::as_str).collect();
+    assert_eq!(
+        names,
+        ["pathfinding_obstacle", "but_not_when_open", "elevator", "h3_portal_blocker", "h3_not_pathfinding_mobile", "h3_default_occlusion_bounds"]
+    );
+}

@@ -198,7 +198,8 @@ group vehi 0x3a0 retail=0x300
 | A Halo 3 store refuses a tag of a group with an extension whose root is shorter than the group's | `h1store::Store::put` |
 
 The groups with an extension: `vehi` ([objects.md](objects.md),
-"Engine extension: vehi").
+"Engine extension: vehi"), and `mach` and `ctrl` ([objects.md](objects.md),
+"Engine extension: mach and ctrl").
 
 ### Display groups
 

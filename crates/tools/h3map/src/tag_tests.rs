@@ -12,15 +12,16 @@ fn fourcc(s: &str) -> FourCc {
 /// The groups slices 2 and 9 define, the camera's exposure, and slice 13's
 /// HUD, weapons, equipment, projectiles, damage effects, animation graphs,
 /// vehicles and effects, the water material, Valhalla's foliage materials
-/// and decal systems, the custom shaders (`rmcs`) and the globals' materials.
-const GROUPS: [&str; 38] = [
+/// and decal systems, the custom shaders (`rmcs`), the globals' materials and
+/// the devices (`mach`, `ctrl`).
+const GROUPS: [&str; 40] = [
     "bitm", "sbsp", "sLdT", "scnr", "mode", "rmsh", "rmtr", "rmd ", "rmhg", "rmw ", "rmt2", "rmdf", "rmop", "pixl", "vtsh", "skya",
     "coll", "phmo", "scen", "lsnd", "snd!", "ugh!", "snde", "cfxs", "chdt", "chgd", "weap", "eqip", "proj", "jpt!", "jmad",
-    "vehi", "ssce", "rmfl", "rmcs", "decs", "effe", "matg",
+    "vehi", "ssce", "rmfl", "rmcs", "decs", "effe", "matg", "mach", "ctrl",
 ];
 
 /// Groups Guardian has no tag of.
-const NOT_ON_GUARDIAN: [&str; 4] = ["rmfl", "rmw ", "ssce", "rmcs"];
+const NOT_ON_GUARDIAN: [&str; 6] = ["rmfl", "rmw ", "ssce", "rmcs", "mach", "ctrl"];
 
 struct Mem {
     base: u32,
@@ -277,6 +278,48 @@ fn disc_riverworld_vehicles_read_and_write_back_to_their_bytes() {
             assert!(want == seg.bytes, "{name}: segment at {:#x}+{:#x}", seg.addr, seg.bytes.len());
         }
     }
+}
+
+/// Deadlock's and Zanzibar's machines and controls (Guardian has none) read
+/// through the `mach` and `ctrl` definitions and write back to their bytes;
+/// the fields the device system reads hold the values the research note
+/// records (`docs/rewrites/sim-objects/notes/2026-12-06-device-system-research.md`).
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_deadlock_and_zanzibar_devices_read_and_write_back_to_their_bytes() {
+    let (mut machines, mut controls) = (0, 0);
+    for map in ["deadlock", "zanzibar"] {
+        let Some(img) = image() else { return };
+        let mut m = disc::open_map(img, &format!("maps/{map}.map")).unwrap();
+        for code in ["mach", "ctrl"] {
+            for id in m.tags_of_group(fourcc(code)) {
+                let name = m.tag_name(id).unwrap_or("?").to_owned();
+                let tag = m.read_typed(id).unwrap_or_else(|e| panic!("{map} {name}: {e}"));
+                let root_len = tag.def.root.size as usize;
+                assert_eq!(tag.root_bytes().unwrap(), m.read_tag_addr(tag.addr, root_len).unwrap(), "{name}: root");
+                let want = if code == "mach" { 7 } else { 8 };
+                assert_eq!(tag.root.int("object_type"), Some(want), "{name}: object type");
+                if code == "mach" {
+                    machines += 1;
+                    if name.ends_with("deadlock_gate_v3") {
+                        assert!((tag.root.float("delay_time").unwrap() - 0.2).abs() < 1e-6);
+                        assert_eq!(tag.root.flag_names("machine_flags").unwrap(), ["portal_blocker"]);
+                    }
+                    if name.ends_with("zan_barricade") {
+                        assert_eq!(tag.root.enum_name("machine_type"), Some("platform"));
+                    }
+                    if name.ends_with("big_wheel") {
+                        assert_eq!(tag.root.enum_name("machine_type"), Some("gear"));
+                    }
+                } else {
+                    controls += 1;
+                    assert_eq!(tag.root.enum_name("control_type"), Some("toggle"), "{name}");
+                    assert!(tag.root.int("action_string").unwrap() != 0, "{name}: an action string");
+                }
+            }
+        }
+    }
+    assert!(machines >= 5 && controls >= 3, "{machines} machines, {controls} controls");
 }
 
 /// Riverworld's decal systems read through the `decs` definition, write

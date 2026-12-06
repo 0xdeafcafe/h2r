@@ -1925,7 +1925,7 @@ pub fn device(dev: &h1::Device, hlmt: Option<TagId>, predicted: &[Predicted]) ->
         set(&mut r, "control_value", Val::Float(c.value))?;
     } else if let Some(m) = &dev.machine {
         set(&mut r, "machine_type", Val::Enum(m.machine_type.into()))?;
-        set(&mut r, "machine_flags", Val::Int(m.flags.into()))?;
+        set(&mut r, "machine_flags", Val::Flags(m.flags.into()))?;
         set(&mut r, "door_open_time", Val::Float(m.door_open_time))?;
         set(
             &mut r,

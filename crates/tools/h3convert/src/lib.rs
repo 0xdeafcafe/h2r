@@ -32,6 +32,8 @@
 //!   and graphs (its own, the first-person weapons').
 //! - [`objects`]: placed scenery and devices, with their `hlmt`, `mode` and
 //!   `coll`, and the level's sky, as Halo 2 tags (docs/tools/h3/objects.md).
+//! - [`devices`]: Halo 3 machines and controls as Halo 2 `mach` and `ctrl`
+//!   with the Halo 3 engine extension (docs/rewrites/sim-objects/devices.md).
 //! - [`arsenal`]: weapons and equipment, with their projectiles and damage
 //!   effects, as Halo 2 tags (docs/tools/h3/weapons.md).
 //! - [`hud`]: a `chdt` HUD as Halo 2 `nhdt` widgets (docs/tools/h3/hud.md).
@@ -51,6 +53,7 @@ pub mod arsenal;
 pub mod atmosphere;
 pub mod collision;
 pub mod decals;
+pub mod devices;
 pub mod effects;
 pub mod geometry;
 pub mod hud;
