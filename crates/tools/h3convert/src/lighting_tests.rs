@@ -278,7 +278,8 @@ fn a_camera_effects_tag_gives_its_exposure_or_passes_on() {
     let from_globals = Some(lm::AltExposure { stops: 0.0, blend: 0.3 });
     assert_eq!(
         exposure(&cfxs(0x15).root, Some(&globals.root)).unwrap(),
-        Some(Exposure { auto: true, alt: from_globals, ..want })
+        Some(Exposure { auto: true, ..want }),
+        "the exposure passes on; the alt settings are its own"
     );
     let passes = cfxs_with(0x10, 0x11, [9.0, 9.0]);
     assert_eq!(exposure(&passes.root, Some(&globals.root)).unwrap(), Some(Exposure { alt: from_globals, ..want }));
