@@ -1,384 +1,254 @@
 # Gameplay objects in the level view
 
-Status: Design. Nothing here is built; the markers, layers and native object draw it extends are.
-Code: `crates/tools/scenario-edit/src/marker_view.rs` (`Placed`, `flag_kind`), `layers.rs` (`LayerId`, `Preset`), `render.rs` (`draw_overlays`), `native_view.rs` (objects through native-render), `crates/formats/game-markers/src/{kind,look,shapes}.rs`. Tests: named per slice under "Slices".
+Status: Design. Studio draws the level, models and game type markers. This design adds Sapien-style placement bounds and a Function overlay to that view.
+Code: `crates/tools/scenario-edit/src/marker_view.rs`, `render.rs`, `layers.rs`, `native_view.rs` and `crates/apps/studio/src/viewport.rs`.
 Switch: none.
 
-The level view is the full game render with every gameplay placement drawn
-over it as a thin, see-through annotation, as Bungie's Sapien does, plus what
-Sapien never had: a state per placement (rest, hover, selected) and a
-**Function** mode that draws what the thing does (a launch arc, a door's
-travel, the machine a button drives). The rule that must hold: **an
-annotation never hides the render and never claims more than its data
-says**. Each line drawn carries a source grade (read, predicted, measured).
-
-Fog and object materials in the offline view belong to another page. The
-marker shapes themselves are
-[gametype-marker-forms.md](../../formats/game-markers/gametype-marker-forms.md);
-this page says how each kind sits over the render and what it adds.
-
-```
- rest          hover               selected                 Function mode
- ┌ ─ ┐         ┌───┐ "Blue spawn   ┌───┐ axis handles       ┌───┐╌╌╌╌╌╮  arc, link,
- │ ▲ │  thin   │ ▲ │  CTF, Slayer" │ ▲ │ white box          │ ▲ │     ╰▶ travel, radius,
- └ ─ ┘  box    └───┘  box brighter └───┘ full data shown    └───┘ ◎     timer
- kind colour   caption             every relation drawn     for every kind shown
-```
+| In the level view | What the designer sees |
+|---|---|
+| Look across the level | The game-lit scene, including sky, objects and blended materials. A spawn reads as a facing, a zone as a boundary and a machine as its model. |
+| Point or select | The placement stands out against the scene. The caption identifies it. Selection exposes its handles and the fields behind its shape. |
+| Turn on Function | A button shows its group, a platform shows its travel and a launch pad shows its destination where the data supports one. The legend distinguishes authored geometry, predictions and recorded motion. |
 
 ## What it takes after
 
-| Source | Taken | Left |
+| Reference frame | Visible cue | Studio choice |
 |---|---|---|
-| Halo 2 Sapien | the full game frame; one thin wireframe box per placement, coloured by kind; a pennant glyph for a facing; "Draw transparent geometry" | boxes with no meaning beyond the colour |
-| Halo 3 Sapien | spawns as small solid triangles in the team's colour; respawn zones as tinted wire volumes; the hierarchy's folders by game type | every game type's spawns drawn at once |
-| Halo: Reach Sapien | wire cylinders and spheres for a labelled object's boundary, updated while dragged; green text captions in the world; "Show all marker handles" | the pile-up: hundreds of triangles with no filter or distance rule |
-| Modern editors | hover and selection states, relation lines, predicted paths, density rules, a legend that filters | |
+| H1A Sapien, `h1a-sapien-c20.jpg` | Lit interior in the Game window, hierarchy and properties alongside | Keep the lighting and silhouette legible while inspecting a row. |
+| H2 Sapien, `h2-sapien.jpg`, `netgame_equipment_04_large.jpg` | Small coloured wire boxes and facing handles over textured scenery. An equipment row has a selected position in the world and settings beside it. | Fine bounds, a clear selection and the same identity in the viewport and inspector. |
+| H3 Sapien, `h3-sapien.jpg` | Coloured triangles and wire handles over a lit arena, with spawn folders by game type | Direction at a glance and a game type filter. |
+| Reach Sapien, `hr-sapien.jpg` | Dense overlapping handles, outlined objects and an in-world caption | Keep captions local to the pointer and simplify distant marks. |
 
-The reference pictures are in the owner's keep (`sapien-refs/`). They are
-reference only and are never given to a generator.
+The supplied screenshots guide composition and visual weight. They supply neither tag semantics nor assets.
 
 ## How it works
 
-```mermaid
-flowchart LR
-  scnr[scenario blocks] --> ann[annotations: one per placement]
-  tags[object tags: devi, mach, ctrl, phmo, jmad, ligh] --> fn[function data]
-  ann --> lod[density: filter, tier, cluster]
-  fn --> lod
-  lod --> batch[three batches: wires, fills, glyphs]
-  render[native-render frame + depth] --> over[overlay pass]
-  batch --> over
-```
+| Stage | Existing path (**Code**) | Design |
+|---|---|---|
+| Scene | `Viewport::render` in `render.rs` draws available native BSPs and placed models, then the remaining scene geometry. `native_view::Lighting::Game` selects the game lighting path. Studio's `api/view.rs` (`native_stats`) reports missing models, unresolved materials and base-pass fallbacks. | Use the same camera, colour target, scene depth and lighting with annotations on or off. Gameplay includes Structure, Objects, Sky and Fog. Its current `Preset::shows` excludes Sky and Fog. Keep full game rendering as the visual target. Use the paired Game panel’s Editor camera for the reference frame. |
+| Placement | Studio's `viewport::upload_placements` serves the window and `api::view::draw_with`. It filters with `Layers::placement`, calls `marker_view::placed_with`, draws models and leaves unhandled rows to the generic glyph path. | Build the annotation index from the open **edited** scenario, associated tags and document areas. Preserve a hill's member rows, a volume's roles and a live-linked placement's identity. Emit one visible form per logical object. |
+| Function | Map fields, model resources, static checks and optional game traces have different owners. | Cache facts and links by document revision and source row. Build expensive paths on demand. A record carries source and units. Field values are read, computed paths predicted and game samples measured. Editor defaults carry their own label. |
+| Draw and pick | `Viewport::draw_overlays` loads scene depth. Studio draws labels and gizmos separately. `Session::pick_visible_linked` and `pick_volume` handle placements and trigger volumes. | One filtered, projected set drives the gameplay batches, captions and overlay hit targets. Feed the same camera, viewport size and selection into snapshots. Keep model and volume intersection tests for world picks. |
 
-1. **Annotations.** `scenario_edit::annotate` (new) turns every placement
-   of a visible layer into an `Annotation`: its `Placed` marker or its
-   object's bounds, its kind, team, game types and state. It replaces the
-   list `marker_view` builds; `Placed` stays the shape source.
-2. **Function data.** `scenario_edit::function` (new) reads, per kind, the
-   fields under "The kinds" into a `Function` value (an arc, a travel, a
-   link, a radius, a timer). It is built when a map opens and after an
-   edit to the placement or its tag, never per frame.
-3. **Density.** Each frame the annotations are filtered by game type,
-   given a tier by distance and clustered ("Density").
-4. **Draw.** One overlay pass after the scene (`render.rs`,
-   `draw_overlays`), reading the scene's depth, in three instanced
-   batches ("Staying light over the render").
+The native editor frame and the paired game picture are separate surfaces. The paired picture supplies colour and a camera, with no scene depth for this pass (`crates/apps/studio/src/play/camera.rs`). World-render parity, including fog and object materials, belongs to [the scenario viewport](editor-scenario.md). An overlay-off comparison against the same editor camera isolates annotation errors from scene errors.
 
 ### The four states
 
-| State | Shows | Never shows |
+| State or mode | In the view | Interaction |
 |---|---|---|
-| **Rest** | the kind's glyph or thin box in its colour at 0.55 alpha; a volume's floor outline and corner posts | captions, relation lines, fills over 0.08 alpha |
-| **Hover** | the box at full alpha and 2 px; a one-line caption ("Blue spawn: CTF, Slayer"); the kind's nearest relation (a teleporter's partner, a button's first machine) at half alpha | handles |
-| **Selected** | a white box, the axis handles (translate, rotate, the kind's own: a radius, an extent), every relation, the data panel on the Bench | other placements' relations |
-| **Function** | for every placement the tier allows: what it does, drawn in the world | anything unread: an unknown is a named gap in `view.stats` |
-
-Function is a view toggle (`F`, and a chip on the view strip), not a
-layer: it applies to the layers already shown. Selected always draws its
-function, so Function mode only widens that to the rest.
+| Rest | Kind glyph or model. Thin outlines at 0.55 alpha, floor edges and corner posts on zones. Rest fill at most 0.08. | Shapes carry the meaning at a distance. |
+| Hover | Brighter two-pixel outline, short caption, nearest known relation. | Caption gives kind, team and relevant field, such as a channel or respawn delay. |
+| Selected | White outline, applicable transform or area handles, function detail. | Inspect all relations in the Bench. Read-only and unresolved records explain why a handle is absent. |
+| Function | A toggle in Studio's Overlays picker. Near objects also draw their function. | Selection already shows its own function. Keep the scene shortcut F for Frame selection (`app/shortcuts.rs`). |
 
 ### Bounds
 
-A placement with a model (scenery, a weapon, a vehicle, a machine) draws
-the game's own model; its Sapien box is the oriented bounds of that model
-(`native_render::model`'s bounds, as picking uses). A placement with no
-model (a spawn, a flag, a volume, a sound, a decal) is its glyph. "Bounds"
-on the view strip has three settings: **Off**, **Bodiless and hover**
-(default: a modelled object's box appears on hover and selection only),
-**All** (Sapien's look).
+| Bounds picker | Modelled object | Object without a model |
+|---|---|---|
+| Off | Model and normal selection handles | Kind glyph or authored volume |
+| Bodiless and hover (default) | Box on hover or selection | Glyph with a thin extent where known |
+| All | Thin oriented box on every visible model | Same glyph and extent |
+
+Transform the local model bounds' eight corners with `native_view::placement_matrix`. `placed_sphere` is a culling bound. Model picking in `scene.rs` tests model geometry. A missing model keeps its selectable glyph. A display box never changes a click on the mesh into a hit on empty air.
 
 ## The kinds
 
-Sources: **Code** is the definition file named; **S** is supposed, with
-what would verify it. "H1" means a map converted by `h1convert`, "H3" one
-imported by `h3convert`; both arrive as a Halo 2 `scnr`, so the view reads
-one layout and the Halo 3 source fields matter only where the import
-drops them.
+Offsets below name Xbox Halo 2 root blocks or fields **within a row**. Layout sources are `crates/formats/map/src/scenario_layout.rs` and `crates/formats/tags/src/defs/scnr.txt` unless another reader is named. H1 and H3 conversions show what survives in the edited map. Source-only features carry a separate label.
 
 ### Players
 
-| Kind | Rest | Hover and selected | Function | Data | Maps |
-|---|---|---|---|---|---|
-| Player spawn | Halo 3's small solid triangle on a pad ring, pointing along the facing, team colour; an initial-only spawn has a double ring | caption with team, game types and use; selected adds a 1.7 unit standing figure outline, so head room and cover read | the **first look**: a 60 degree wedge on the floor along the facing, cut where level collision stops it, and lines to every enemy spawn it can see within 30 units; the spawn zone weights that reach it as rings; "Look through" on the Bench puts the view camera at eye height | `scnr +0x100` `starting_locations`: `position`, `facing +0xc`, `team +0x10`, `type_0..3 +0x14`, `spawn_type_0..3 +0x1c` (`crates/formats/tags/src/defs/scnr.txt`) | H1, H2, H3 |
-| Spawn zone weights | none | on a selected spawn only | inner and outer rings, labelled with kind and weight | `scnr +0x318` `block_318`: `dynamic_spawn_lower_height`, `dynamic_spawn_upper_height`, and `+0x48` rows of `overload_type` (enemy, friend, hill inclusion, ...), `inner_radius`, `outer_radius`, `weight` (**Code** `scnr.txt`; block name **S**) | H2 |
-| Starting equipment | no world place: a row on the legend per game type | | the profile's collections as item silhouettes beside the selected spawn | `scnr +0x128` `starting_equipment`: `type_0..3`, `collection_1..5` | H1, H2, H3 |
+| Placement | Rest and selection | Function and evidence |
+|---|---|---|
+| Player start | Flat triangle on a pad along authored yaw, team pips. Selection adds the existing 0.7-world-unit figure scale (`game-markers/src/kind.rs`). | First look draws a 60-degree floor wedge clipped against static blockers and lines to visible opposing starts. Reuse the eye height (0.6), sight range (40) and blocker test from Studio's `app/playtest_static.rs::sight`. Share structured start pairs with that check. **Look through** sets the editor camera to that eye and yaw. |
+| Start use | Double ring for a known initial-only start in the active mode. Unknown use keeps a single ring. | `starting_locations` at +0x100 has position, facing +0x0c and team +0x10. The schema names four mode words at +0x14 and four use words at +0x1c. `placed_with` emits `SpawnUse::Respawn`. The retail equipment matcher has no verified start-location caller. Show authored/imported use with its source. |
+| Spawn influence and starting loadout | A source zone with known transform and extents draws its boundary. Map-wide settings and loadouts belong in the inspector. | Root +0x318, row +0x48 contains influence type, inner and outer radii and weight, with no centre or start index. Root +0x128 holds starting equipment, mode slots and five collection references beginning at row +0x3c. A matching loadout lists its choices beside the start. |
 
-The playtest layer `Playtest(Spawns)` (`layers.rs`) colours the same
-triangle by measured fairness when it is on; this page adds no second
-spawn overlay.
+`viewport/playtest.rs::build` draws spawn fairness as diamonds and posts, with crosses for spawn kills. Reuse its per-start measure for the selected triangle when that layer is visible. Preserve unused/stale states and the separate kill locations.
 
 ### Objectives and zones
 
-`marker_view::flag_kind` maps a netgame flag's `type` (`scnr +0x118`,
-`+0x10`) to its marker. Types 5, 6 and 9 map to nothing today.
+| H2 netgame flag type | Rest | Function |
+|---|---|---|
+| 0 / 1, CTF stand / return | Team pennant / capture plate | Join a stand to same-team returns. Label the displayed boundary's source. Route distance requires a connected navigation path. |
+| 2 / 3, Assault spawn / goal | Bomb diamond / target ring | Show the authored bomb flags and goal area. Candidate goals carry their compatibility rule when known. |
+| 4, Oddball | Ball on a pad | Show the map's reset-height setting (+0x318 row +0x08) when available. It is shared across the map. |
+| 7 / 8, teleporter | Sender arrow up / receiver arrow down, with channel | Show the channel links below. |
+| 10, territory | Numbered pennant and floor outline | Show its stored area or the labelled editor default. |
+| 11 through 18, hill | Crown and hill number from flag type minus ten | Draw its boundary. With sequential rules, connect known successive hills. Runtime ownership and random order need variant or live evidence. |
+| Other, including 5, 6 and 9 | Generic placement glyph and raw type | No inferred race route. Script-defined objectives need an explicit binding. |
 
-| Kind | Flag type | Rest | Function | Extra data |
-|---|---|---|---|---|
-| CTF flag stand | 0 | pennant glyph on a pad, team colour | a line to that team's return, with the walking distance from the bots' nav mesh when it is built | `team +0x12` |
-| CTF return | 1 | capture plate ring | the scoring volume as a wire cylinder, live while dragged | area (`game_markers::Area`) |
-| Assault bomb spawn | 2 | diamond on a pad | a line to each goal it can arm | `flags +0x16`: `multi_flag_bomb`, `single_flag_bomb`, `neutral_flag_bomb` |
-| Assault goal | 3 | target ring | the plant volume; the arm radius | area |
-| Oddball spawn | 4 | ball glyph | the reset height plane under it | `block_318` `game_object_reset_height` |
-| Teleporter sender, receiver | 7, 8 | amber up-arrow column, cyan down-arrow column | "Links" below | `identifier +0x14`: the channel (`scenario_layout.rs`, **V**) |
-| Territory | 10 | numbered pennant; floor outline | the boundary as a wire volume; order arrows 1 to 2 to 3 | `identifier` |
-| KOTH hill | 11 to 18 | crown glyph with the hill number; floor outline and corner posts | the boundary as a wire volume, white as Sapien's, tinted by team when owned; the hill order as numbered arrows between hills | corners: flags of one hill number (`marker_view`, `area_from`) |
-| Race checkpoint | **S**: 5 or 6 | numbered gate glyph | the lap as a polyline through the checkpoints in `identifier` order | **S**: types 5, 6; verify with `h2 disasm` at the flag type switch and a census of `type` over the disc's maps |
-| Juggernaut, VIP | none | no flag: they are game types of a spawn | spawns of the type keep full colour under the game type filter | `starting_locations` `type_n` = `juggernaut`, `vip` |
-| VIP destination, infection safe zone | Halo 3 only | territory's form in the game type's colour | the boundary | H3 `scnr` crate placements with `boundary_shape +0x91`, `boundary_shape_width_radius`, `box_length`, `height` (`crates/tools/h3map/src/defs/scnr.txt`); the import keeps hills and territories only (`docs/tools/h3/scenario.md`) |
+Root +0x118 names the flags. Row +0x10 is type, +0x12 team, +0x14 identifier and +0x16 flags. `marker_view::flag_kind` assigns default plate/area geometry. `placed_with` prefers a document area, else groups at least three eligible corners with the same **(type, identifier)** and a valid hull. Keep stored, inferred hull and editor default distinct in the inspector. An identifier alone establishes neither play order nor a scoring radius.
 
-A zone's volume updates on every drag frame (Sapien's live respawn
-zones): the wall mesh is `shapes::wall` re-run for the one edited area,
-not the map.
+Use the existing area editor for live feedback and one undo step per drag (`crates/tools/scenario-edit/src/session/area.rs`). A hull retains its member selection until explicitly converted. Moving a corner refreshes its group, including the old group when its key changes.
 
 ### Items and vehicles
 
-| Kind | Rest | Hover and selected | Function | Data | Maps |
-|---|---|---|---|---|---|
-| Netgame weapon and equipment spawn | the item's **real model**, ghosted: drawn by native-render at 0.5 alpha with a kind-coloured rim, on a pad ring | caption: item, respawn time, game types; selected draws the model solid | a **timer dial** on the pad: a ring whose arc is `respawn_time` on a 180 s scale, the seconds as stroke digits; an item that never respawns has a barred ring; the abandon time as a second, thinner arc | `scnr +0x120` `netgame_equipment`: `item +0x58` (`itmc`, `vehc`, `weap`, `eqip`, ...), `respawn_time +0xe`, `abandon_limit +0x10`, `respawn_mode +0x12`, `type_0..3 +0x4`, `position +0x40`, `orientation +0x4c` | H1, H2, H3 |
-| Item collection with several entries | the first entry's model | | the entries as a row of silhouettes with their chance | `itmc.txt` | H1, H2 |
-| Vehicle | the game's model, as a placement; ghosted when it is a netgame spawn | selected adds the seats as numbered pips at their markers | the timer dial; a turn circle on the floor from the vehicle's bounds, so a spawn boxed in by walls shows | `scnr +0x70` `vehicles`, `vehc`, `vehi` seats (`crates/formats/tags/src/defs/vehc.txt`, `unit.txt`) | H1, H2, H3 |
-| Placed weapon, equipment, crate, scenery | the game's model | Sapien box | none | `scnr +0x90`, `+0x80`, `+0x328`, `+0x50` | all |
+| Placement | Rest and selection | Function |
+|---|---|---|
+| Netgame equipment at +0x120 | Show the resolved model at half opacity over its pad, with a kind-coloured rim. Selection shows it solid. An unresolved model keeps a selectable glyph. | Timer ring shows configured seconds, bounded visually at 180 s with the actual value printed. Read row +0x0e respawn, +0x10 abandon limit, +0x12 mode, +0x40 position, +0x4c orientation and +0x58 reference. Show the trigger mode and abandon field separately. |
+| Item / vehicle collection | Use the first non-null entry as the representative, as `object_collision::resolve` does. Show its glyph if the model fails. | List weighted entries, variants and unresolved references from `itmc.txt` or `vehc.txt`. A zero placement override takes the signed collection delay at +0x08 when available. Label the dial as a configured delay. |
+| Placed vehicle | Model and oriented bounds. Seat pips only for resolved seat markers (`unit.txt`, `scene::marker_frames`). | Draw its footprint for clearance. A turn circle requires a steering model. Only a netgame spawner has the netgame delay. |
+| Weapons, equipment, crates, scenery | The ordinary placed model or a selectable glyph, with bounds on demand. | Preserve selection, palette resolution and live-linked model suppression. `scenario_layout::BLOCKS` owns the root offsets. |
 
-A ghost is one more instance in the object batch `native_view.rs` already
-draws, with an alpha and rim colour per instance. No second model path.
+Equipment mode matching uses `scenario_layout::game_types::{item_slots,first_match}` for the four signed slots from row +0x04, including the shared CTF/Assault codes and wildcard/exclusion slots. `RESPAWN_MODES` describes what starts a timer while the object exists. An absent object can respawn even with an unrecognised mode.
 
 ### Devices
 
-| Kind | Rest | Hover and selected | Function | Data | Maps |
-|---|---|---|---|---|---|
-| Door (`machine_type` 0) | model; a small door glyph | caption with open time | the **activation ring** on the floor at `activation_radius`; the door at position 1 as a ghost; open time and delay as a dial | `devi.txt`: `activation_radius +0x118`, `delay_time +0x10c`, `position_rate +0xc8`; `mach`: `machine_type +0x11c`, `door_open_time +0x120` | H1, H2, H3 |
-| Lift, platform, rail (`machine_type` 1) | model; an up-down glyph | selected adds a scrub bar on the Bench (position 0 to 1) that moves the model | the **travel**: the path of the `elevator_node` sampled at 16 positions as a polyline with a tick each second of ride (1 / `position_rate`), ghosts at 0 and 1, the rider's standing ring at each end | `mach`: `elevator_node +0x12e`; `jmad` device position animation sampled with `tags::anim_sample`; `devi` rates | H1, H2, H3 (H3 machines are static after import: `docs/tools/h3/objects.md`) |
-| Gear, flywheel (`machine_type` 2) | model | | a turn arrow round its axis with the period | `mach`, `devi` `device_flags` bit 0 (wraps) | H2 |
-| Control, button | model; a hand glyph | hover draws the first link | **link lines** to every device in its position group and power group; the use radius | `ctrl`: `control_type +0x11c`, `control_trigger +0x11e`, `control_value +0x120`, `action_string +0x124`; groups: "Links" | H1, H2, H3 |
-| Light fixture | model; a bulb glyph in the light's own colour | | the light's reach as a wire sphere or cone | `scnr +0xe8` `light_fixtures`, `+0xf0` palette (`ligh`), `ligh.txt`. The Halo 2 disc has no `lifi`; a Halo 1 fixture arrives as a platform machine with lights attached (`devi.txt` header) | H1; H2 placed lights |
-| Gravity lift, man cannon, jump pad | model; a chevron-stack glyph pointing along the launch | hover draws the arc | "Launch arcs" below | physics model phantoms | H2, H3; ours |
+| Kind | Rest and selection | Function and source |
+|---|---|---|
+| Door, machine type 0 | Model and door glyph. Show activation ring for a positive finite radius. | `devi.txt` names activation radius +0x118, delay +0x10c and `mach` hold-open time +0x120. Preview closed/open poses with a resolved position clip. Label hold-open seconds separately from travel. |
+| Platform, lift or rail, type 1 | Model and up/down glyph. Scrub position from 0 to 1 in the inspector. | Sample the verified position clip, compose skeleton parents and placement, and draw the path of `mach.elevator_node` (+0x12e), end poses and rider rings. The dial may show **nominal** full-power travel, 1 / positive position rate. Power, depowered rate, acceleration and script tracks affect actual time. |
+| Gear, type 2 | Model and rotation glyph | Show a wrap indicator for looping position. Draw the axis and travel only from resolved poses. A wrap bit supplies neither axis nor cycle duration. |
+| Control / button | Hand glyph at the placed model or its origin. Inspector shows type, trigger, value and action string from `ctrl` +0x11c/+0x11e/+0x120/+0x124 in `devi.txt`. | Power and position membership lines. A prompt or membership supplies no use radius. |
+| Gravity lift, jump pad or man cannon | Stacked chevrons. Use a direction only when the field or predicted route supplies one. | Launch guide, collision result and recorded ride as available. A moving platform has a position track and does not imply a launch. |
+
+Sample the resolved clip at 16 normalised positions including both endpoints with `tags::anim_sample::AnimationClip::sample`. Compose its node pose and scaled placement with `native_view::posed_nodes`, then submit through `NativeObjects::place_posed`.
+
+An unsupported codec, missing track or invalid node keeps the model and a named reason. Scrubbing changes the editor preview only.
 
 ### Volumes, sound and decals
 
-| Kind | Rest | Hover and selected | Function | Data | Maps |
-|---|---|---|---|---|---|
-| Trigger volume | floor outline and corner posts, yellow; no fill | the full wire box, its name; handles on faces | the scripts that test it, as a list on the Bench with a line to each device or squad the script then names | `scnr +0x108` `trigger_volumes`: `name`, `forward +0xc`, `up +0x18`, `origin +0x24`, `extents +0x30`, `object_name +0x4` (`volumes.rs`) | H1, H2, H3 |
-| Kill volume | the wire box with a hatched top face, vermilion | name | the fall line: where a player walking off the nearest ledge enters it | `scnr +0x230` `kill_triggers`; H3 also `trigger_volumes +0x40` `kill_trigger_volume_index` | H1, H2, H3 |
-| BSP switch | the wire box, blue, with an arrow through it | source and destination BSP names | | `scnr +0x130` `bsp_switches` | H2 campaign |
-| Soft ceiling, soft kill | the surface as a wire sheet with a dashed edge, orange; never a fill | type and who it ignores | a short push arrow (acceleration), a countdown glyph (soft kill), a slide arrow (slip surface) | H3 `scnr +0x23c` `soft_ceilings`: `flags` (ignore bipeds, vehicles, camera), `name`, `type` (`acceleration`, `soft_kill`, `slip_surface`); the surfaces are in the structure (**S**: which `sbsp` block; verify in `h3map/src/defs/sbsp.txt` against Guardian). Ours: `game_markers::Volume::Soft` | H3; ours |
-| Sound scenery | a speaker glyph | the sound's name | the near and far distance as two wire spheres, the far one dashed; "Hear" plays it through `sound-edit` | `scnr +0xd8` `sound_scenery`, palette `ssce`; the placement's `+0x24..+0x50` and `ssce +0xbc..+0xcc` are unnamed (**S**: distance bounds and cone; verify by a census against the sounds' class distances) | H1, H2, H3 |
-| Decal | the game's decal; a small square glyph on the surface normal | its tag | the projection box | `scnr +0x138` `block_138`: `decal_type`, `yaw`, `pitch`, `position`; palette `+0x140`; `deca.txt` `radius +0x10` (block names **S**) | H1, H2; H3 decals are projected onto the structure at import |
+| Kind | Rest | Function and limits |
+|---|---|---|
+| Trigger / kill / BSP switch | Floor wire and posts. Kill adds a hatched top, switch an arrow. Select for full box and editable faces. | `volumes.rs::entry_frame` reads forward +0x0c, up +0x18, corner origin +0x24 and full extents +0x30 in a +0x108 trigger row. Kill (+0x230) and switch (+0x130) rows reference that trigger. Show all roles in the inspector and the most specific visible style once. A switch names source and destination BSP indices. |
+| Parented trigger | Listed with parent name | Resolve the +0x04 object-name index and a world transform before drawing. `TriggerVolume::in_world` excludes relative frames from world drawing today. |
+| Soft ceiling / soft kill | Dashed surface edge or hatch when source geometry is available | Show type and ignore flags from H3 `scnr` +0x23c. A name and type alone have no surface to project. |
+| Placed light / machine with a light attachment | Bulb glyph at source | H2 +0xe8/+0xf0 names `ligh` placements/palette. For sphere or frustum, resolve placement overrides, scale and tag fields as in `crates/apps/cmd-live/src/lighting/solver/lamp.rs` (`Placement::read`, `lamp`). Use the solver's shape calculation independently of bake eligibility. An object attachment needs its marker transform. The `lifi` object slot is +0xc8/+0xd0. H1 fixtures can convert to machines. |
+| Sound scenery | Speaker with direction where available | +0xd8/+0xe0 holds placements/palette. In the row, shape +0x34, height +0x38, distance pair +0x3c, cone pair +0x44 and gain +0x4c describe sphere or vertical cylinder and its overrides. Draw near/far reach from each positive override, else resolve the looping sound’s bound. A cylinder uses horizontal distance between its end planes. **Hear** auditions a resolved sound permutation through Studio’s `sound.play`. See `crates/tools/h3convert/src/scenario.rs` (`sound`, `sound_placement`) and `sound_scenery.rs` for the H2 output and tag bounds. |
+| Decal | Square aligned to authored yaw/pitch | Root +0x138 holds palette index, two signed rotation bytes and position. +0x140 holds the palette. `deca.txt` defines a radius **pair** at +0x10. Draw the footprint range. Projection depth requires its own field. H3 decals baked into the structure have no independently selectable H2 decal row. |
 
 ## Links
 
-A link is a line between two placements with an arrowhead at the end that
-is acted on. Rest draws none; hover draws the nearest; selected draws all.
-
-| Link | From, to | Data | Line |
-|---|---|---|---|
-| Teleporter | sender to every receiver of its channel | netgame flag `identifier`, as `autonav::traversals` pairs them | amber to cyan gradient arc, 1 unit above the straight line, so it clears floors |
-| Control | button to each device of its group | Halo 3: placement `power_group_index +0x54`, `position_group_index +0x56`, `scnr +0x134` `device_groups`. Halo 2: `scnr +0xa0` `block_a0` (name, `initial_value`, `can_change_only_once`) and the placement's group words (**S**: `+0x34`, `+0x36` in the machine's unknown `+0x24..+0x40`, from `docs/rewrites/sim-objects/notes/2026-12-06-device-system-research.md`; verify with `h2 disasm 0x1076e0`) | solid, power in yellow, position in white |
-| Script | a script to the device, volume or object it names | `hs` scenario scripts: an object name operand of `device_set_position`, `device_set_power`, `volume_test_objects` | dotted, with the script's name |
-| Parent | a trigger volume to its `object_name` | `trigger_volumes +0x4` | grey dashed; the volume is listed and not drawn (`volumes.rs`), the line ends at the parent |
-
-Controls on a Halo 2 map sit at `scnr +0xb8` (`block_b8`, stride `0x44`)
-with their palette at `+0xc0` (**S**: named by position between machines
-and sound scenery; verify against a campaign map's `ctrl` tags).
-`BlockKind` gains `Controls` and `LightFixtures` when verified.
+| Relation | Resolution | Drawing |
+|---|---|---|
+| Channel | Every sender to every receiver with the same signed identifier. The flag join works without a nav mesh (`crates/live/bots/src/autonav/traversals.rs`). | Directional sender-to-receiver line. An unmatched end names the channel. |
+| Device group | H2 `tags::object::OBJECT_TYPES` gives machine +0xa8/+0xb0, stride 0x48, and control +0xb8/+0xc0, stride 0x44. Groups at +0xa0 have stride 0x28. Signed row words +0x34/+0x36 are power/position, with -1 meaning none (`crates/tools/h1campaign/src/scenario.rs`, `H2_DEVICE_FIELDS` and its writer). | Resolve the control's group to each participating device and label both endpoint roles. Membership is an undirected relation. Give a direction only to a verified action. Invalid index or wrong palette group gives a gap. |
+| Script operand | Walk `hs::Scenario::read` and `Scenario::expression` from script roots. Resolve typed literal operands of supported device setters and volume tests to a scenario object name or volume index. | List the script name, call and operand on the placement. Show a world line only for two resolved spatial endpoints with a known relation. Co-occurrence in a script supplies no causal edge. Computed operands stay unresolved. |
+| Parent | Resolve a volume's parent through `scenario_layout::OBJECT_NAMES`, object type and placement index. | Dashed transform link when both endpoints are located, otherwise an inspector reference. |
 
 ## Launch arcs
 
-The arc is the path a standing player's centre follows from the pad to
-where it next touches walkable collision.
-
-```
-            ╭──●──●──╮          ● a tick each 0.25 s
-        ●──╯          ╰──●      ◎ landing ring (walkable)
-    ●──╯                  ╰●    ✕ landing cross (not walkable, or a kill volume)
- ▲▲▲                        ◎
- pad
-```
-
-| Step | Does | Data |
+| Evidence | Display | Required inputs |
 |---|---|---|
-| 1 | find the push volume | the object's `phmo` phantom shape. H3: `phantom_types` (`h3map/src/defs/phmo.txt +0x34`): `direction_acceleration`, `direction_maximum_velocity`, `center_acceleration`, `axis_acceleration`, flags `use_acceleration_as_force`, `negates_gravity`, `ignores_players`. H2: `phmo` `materials +0x8` `phantom_type`, `type6_shapes +0x108`, and `block_28` (stride `0x68`, layout not established) |
-| 2 | integrate | a point mass enters at the pad centre at walking speed along the facing, takes the phantom's acceleration up to its maximum velocity while inside the shape, then falls under the game's gravity; 30 steps a second, at most 10 s |
-| 3 | stop | at the first hit on level collision (`collision_view`'s surfaces); the landing is walkable when the bots' nav mesh has a polygon within 0.6 units |
-| 4 | draw | a ribbon 2 px wide in the lift colour, ticks each 0.25 s, the apex height as a caption, the landing ring or cross |
+| Read | Solid arrow or wire push volume | A decoded shape, transform and supported force fields, with units and player applicability. H2 `phmo.txt` has the materials block at +0x40, material **row** phantom index +0x08 and the incompletely decoded +0x28 block (stride 0x68). None of these alone gives a launch vector. |
+| Predicted route | Dashed guide between source and candidate receiver. Caption says **estimated route**. | The bots' private `lift_kind` and `lift_link` classify names and select a navigable edge. Expose a shared read-only result keyed to its source placement. The endpoints supply no flight time, entry velocities or apex. Without a match, show the chevrons alone. |
+| Predicted flight | Dashed arc, labelled entry, apex, ticks at 0.25 s and first contact. Separate standing, running and running-jump lines where their start velocities are known. | Use the supported shape, player profile, local axes, velocity caps, force flags and map gravity. Step at 30 Hz for the preview. Sweep segments against collision, stop at first hit or 10 s. Show walkable only for a supported surface outside kill volumes. A timeout ends open. Even with read coefficients this is a prediction. |
+| Measured ride | Thin white polyline beside the estimate, with sampled times | One attributed actor in one continuous game trace, from entry at this pad through exit and landing. Show the trace interval and map revision. Traffic heat cells supply no actor trajectory. |
 
-- **Three entries.** The arc is drawn for a standing entry, a running
-  entry and a running jump, as a fan of three, the standing one solid.
-  A vehicle arc is off by default.
-- **Grades.** *Read*: every number came from the tag (solid ribbon).
-  *Predicted*: the phantom layout is not established for the game, so the
-  envelope of `autonav::traversals::lift_link` picks the landing (dashed
-  ribbon, "predicted" in the caption). *Measured*: a paired game recorded
-  the ride (`playtest`'s traffic samples through the pad), drawn as a
-  thin white line beside the prediction. A Halo 2 lift is *predicted*
-  until `block_28` is decoded.
-- **Not a lift by name.** `lift_kind` keys on tag names. The view uses
-  it only for the *predicted* grade; a pad of ours declares its push in
-  its tag and is always *read*.
+H3 `phmo.txt` has a phantom-types block at +0x34 with centre, axis, direction and orbit terms. Source fields require shape binding and force semantics. Where conversion drops push, the inspector says **source only, no push in play**. A predicted arc never promotes an unsupported source effect into gameplay.
 
 ## Colour
 
-Hue says the **kind**, never the team, except on things a team owns.
-Shape repeats what hue says, so the view reads with any colour vision and
-in a greyscale capture.
+| Family | Colour cue | Shape cue |
+|---|---|---|
+| Starts and owned objectives | Authored team colour, else neutral | Triangle, pennant, target or crown. The caption names the team and 1 to 8 pips identify it without hue. |
+| Items / vehicles | Orange / blue | Item silhouette / vehicle wedge |
+| Devices / travel | Bluish green / sky blue, with amber senders | Door, platform arrows, hand, bulb / directional chevrons |
+| Trigger / danger | Yellow / vermilion | Open posts / hatched top, dashed soft edge |
+| Sound / decal | Reddish purple | Speaker / surface square |
+| Selection / measurement | White | Selection box with handles / thin trace with time marks |
 
-| Family | Colour (linear RGB) | Glyph | Kinds |
-|---|---|---|---|
-| Player | team colour, else neutral `0.88 0.92 0.96` | triangle | spawns |
-| Objective | team colour, else white | pennant, crown, target, ball | flags, hills, territories, goals |
-| Item | orange `0.90 0.62 0.00` | long gun, diamond | weapons, equipment |
-| Vehicle | blue `0.00 0.45 0.70` | wedge with a cab | vehicles |
-| Device | bluish green `0.00 0.62 0.45` | door, up-down, hand, bulb | machines, controls, light fixtures |
-| Travel | sky blue `0.34 0.71 0.91`; sender amber `0.90 0.62 0.00` to receiver sky blue | chevron stack, arrow in a ring | lifts, pads, teleporters |
-| Trigger | yellow `0.94 0.89 0.26` | box, no glyph | trigger volumes |
-| Danger | vermilion `0.84 0.37 0.00`, hatched | box with hatch, dashed sheet | kill volumes, soft kill |
-| Ambient | reddish purple `0.80 0.47 0.65` | speaker, square | sound scenery, decals |
-| Selected | white | | any |
+Set fixed family colours in `game_markers::look` for Forge and Studio. Preserve authored team colours and use the shared team defaults where none resolve. Studio's `upload_placements` currently passes `Palette::default()`. Store the Okabe-Ito swatches with an explicit colour space and apply the renderer's conversion once.
 
-- The hues are the Okabe-Ito set, which stays apart under protanopia,
-  deuteranopia and tritanopia. They replace `look.rs`'s `WEAPON`,
-  `VEHICLE`, `EQUIPMENT`, `TRIGGER`, `KILL`, `SOFT`, `BSP_SWITCH`,
-  `SENDER` and `RECEIVER`, so Forge and Studio stay one palette.
-- **Teams.** Red and green teams collide for a red-green colour-blind
-  reader, so a team-coloured glyph also carries the team's number as
-  pips under it (1 to 8) and the caption says the team.
-- **Danger is never red alone.** A kill volume is vermilion and hatched;
-  a soft ceiling is orange and dashed.
-- **Contrast.** Every wire has a 1 px dark halo (the line shader's outer
-  band at 0.35 alpha black), so a yellow box reads on snow and a blue one
-  on shadow. The halo is in the same draw.
-- **Grades** use line style, not hue: solid read, dashed predicted, thin
-  white measured.
+A dark one-pixel fringe separates each expanded wire from bright surfaces. Check glyphs, pips and line styles in greyscale against bright and dark backgrounds.
 
 ## Density
 
-Reach's Sapien frame holds about 200 triangles and reads as noise. Four
-rules keep ours readable; each is a number in `layers.rs` or
-`game_markers::look`.
-
-| Rule | Does | Default |
-|---|---|---|
-| **Game type filter** | one game type is "edited" (the view strip's picker, a select dialog). A placement whose `type_0..3` (or flag type) is not in it draws at a quarter alpha with no glyph fill, as `Mesh::faded` does today; "Hide others" removes them | the map's first game type with placements; "All" shows everything at full |
-| **Tiers by distance** | near (under 24 units): full form. Mid (24 to 48): glyph and floor outline only, no body, no captions. Far (over 48): a 3 px dot in the kind's colour. Selected and hovered are always near | `PLATE_MAX_SCALE`, `PLATE_HIDE` of `marker_view.rs` become the tier bounds |
-| **Fade** | alpha falls evenly across the last quarter of each tier, so nothing pops | on |
-| **Clusters** | far-tier placements of one kind and team within 40 px on screen draw as one dot with a count; a click frames them | on; off in an orthographic top view under 60 units across |
-| **Function budget** | Function mode draws function for near-tier placements only, and at most 64 arcs and 128 links a frame, nearest first; the rest are counted in `view.stats` | on |
-| **Solo** | Alt-click a legend row shows that kind alone over the render | |
-| **Volumes** | a volume that contains the camera draws its floor outline only, so the view is never inside a fill | on |
-
-`Layers::all_labels` keeps its meaning: captions for every near-tier
-annotation.
+| Rule | Design default |
+|---|---|
+| Game type | Follow the edited variant (`viewport/mirror.rs::edited_game_type`). Otherwise choose the first supported mode with a **mode-specific** placement in `variants::GameType::ALL` order, else All. Fade proven nonmatches to quarter alpha and omit their fill. Hide others removes them from overlay picking too. Shared or unknown objects stay visible. |
+| Tiers | Under 24 world units, full form. From 24 to under 48, glyph and floor outline. From 48, three-pixel dot. Cross-fade neighbouring forms over the last quarter of the nearer tier. Hover and selection keep near detail when visible. These are new annotation distances. `PLATE_MAX_SCALE` caps plate scale and `PLATE_HIDE` hides the plate only. |
+| Clusters | Group far dots of the same kind and team in 40-pixel screen cells. Show a count, click to frame member bounds, resolve ties by stable row order. Disable clustering in a top view narrower than 60 world units. |
+| Budget and priority | Selected, hovered, then nearest visible, with row ID as tie-break. At most 64 flight arcs and 128 relation lines per frame including selection. The inspector still lists every relation and reports omitted draws. A camera inside a volume sees its floor outline. |
+| Legend and labels | Solo a kind while preserving the scene and restore the preceding visibility on exit. All labels makes near captions eligible. Keep Studio's occlusion, overlap and count caps (`viewport/mirror.rs::mark_occluded`, `declutter`). |
 
 ## Staying light over the render
 
-| Cost | Rule |
-|---|---|
-| Draw calls | three for the whole overlay: wires (instanced segments, width and dash in the instance), fills (alpha under 0.1), glyphs (camera-facing quads from one stroke atlas built from `game_markers::Icon`). The x-ray variant doubles it only when `Layers::xray` is on |
-| Depth | the pass reads the scene's depth and writes none. A hidden wire draws at 0.15 alpha when x-ray is on, else not at all |
-| Transparent geometry | "Transparent geometry" on the view strip (Sapien's "Draw transparent geometry") hides the render's blended layers, so placements behind glass and water are reachable; annotations are unchanged |
-| CPU | annotations and function data are built at open and on edit. A frame only filters, tiers and writes instance data: one pass over the annotations, no allocation after the first frame |
-| Arcs and travels | integrated once per placement and cached by (placement bytes, tag id); a drag re-runs the one being dragged |
-| Ghost models | instances in native-render's existing object batch; no extra pass |
-| Budget | overlay under 0.5 ms GPU and 0.3 ms CPU at 1080p with 2,000 annotations (**Design** target; measured in slice 1 and recorded in `notes/`) |
-| Antialiasing | the wires go through the view's edge antialiasing with the scene (`render.rs`, `edge_antialiasing`) |
+| Cost | Existing path (**Code**) | Design and acceptance |
+|---|---|---|
+| Draw calls | `Viewport::set_layer_overlay` stores separate optional face/line buffers per layer. `draw_overlays` draws each visible, nonempty layer/topology, with an extra occluded variant for x-ray where supported. | Pack only gameplay annotations across visible layers into fills, screen-width wire quads and billboard glyphs. One instanced draw per nonempty class: 0 to 3 visible, up to 3 more for x-ray. Include fringe, dashes and pips in those classes. Count the construction grid, collision, nav, playtest, model parts and UI separately. |
+| Depth and blend | The overlay pass loads colour and the scene depth **attachment**. Visible uses less-or-equal, hidden uses greater, with depth writes disabled. `native_view::DEPTH_RULE` supplies the native depth convention. Optional edge antialiasing runs after overlays. | Use the same depth mapping for expanded primitives. Order fills before outlines and glyphs, scale hidden alpha in the occluded variant. Include the gameplay batches when deciding whether to store scene depth and open the pass. Zero visible instances add zero draws. |
+| CPU and uploads | Studio's `viewport.rs` currently rebuilds placements when the quantised eye changes and `upload_placements` also uploads collision, nav and playtest overlays. | Cache immutable shapes and indices, retain growing CPU/GPU instance buffers, update changed ranges. Camera, hover and filter changes reproject/repack visible rows without parsing tags or rebuilding unrelated layers. Recompute hulls, links and paths on changes to their inputs, including undo, map reload, tag content, collision, nav or gravity. |
+| Clustering, captions and trails | Screen labels are separate from GPU marker meshes. A single transparent batch can still cover most of the picture. | Cull behind-camera/offscreen bounds first, bin in screen cells and bound path samples, labels and relation expansion. Record visible instances, vertices, uploaded bytes, draws and skipped details. Exercise overlapping near volumes as well as many distant dots. |
+| Models and transparency | `NativeObjects::place` supports highlight. `native_render::model_gpu::GpuModels::encode` submits indexed model parts. A highlight does not give a model half opacity. | Ghosts replace the source model for an item preview. Endpoint ghosts add separately counted model draws. Use sorted alpha blending, depth test on, writes off. Keep cut-outs. A **Transparent geometry** control gates supported blended scene passes in both render paths, while keeping structure picking on its existing geometry. The selection tree still reaches a placement behind glass. |
+| Timing | No measured annotation budget. | **Design target** at 1920×1080 with 2,000 annotations: p95 added CPU under 0.3 ms and GPU under 0.5 ms. Compare warmed identical scene/camera sequences with gameplay annotations off/on. Time planning and uploads, timestamp GPU work where supported, and report added model draws and end-to-end frame delta separately. |
+
+Record adapter, backend, commit, build profile, lighting, AA, visible composition and sample count with p50/p95 in a dated Studio note. Run static, moving-camera, drag, x-ray and Function cases. Report an unavailable GPU timer as unavailable. PNG readback and first-load costs have separate timings.
 
 ## Interfaces
 
-| Surface | Change |
+| Surface | Contract |
 |---|---|
-| `LayerId` | adds `Devices`, `Controls`, `LightFixtures`, `Travel` (lifts, pads, teleporters), `Volume(VolumeKind::Soft)`, `SoundScenery` and `Decals` as gameplay layers; `Preset::Gameplay` shows them |
-| `Layers` | adds `function: bool`, `bounds: Bounds`, `game_type: Option<GameType>`, `hide_others: bool`, `transparent_geometry: bool` |
-| `view.layers` | carries the new fields and layer ids |
-| `view.annotations` (new) | lists annotations: kind, placement, state, tier, links, function with its grade. Agents check a map's lifts and links with it instead of reading a picture |
-| `view.function` (new) | one placement's function data in full: an arc's samples, apex, landing and grade; a travel's samples and time; a control's targets |
-| `view.stats` | counts by tier, clustered, function drawn and skipped, and each named gap ("phantom layout not established: 4 lifts predicted") |
-| `markers.render` | takes `function: true` |
+| `Layers`, Overlays picker | Extend the existing layers and their counts. `LayerId::Placement(Machines)` and `Placement(SoundScenery)` already have rows. Use read-only rows for controls, lights, decals and source-only geometry until their edit contracts exist. Function, bounds, filter and hide-others are view settings. Presets and Solo preserve their meaning. |
+| Existing Studio API | `view.layers` reads/applies layer state atomically. Extend it for the new settings. `view.snapshot` draws the scene. `markers.list` describes existing game type markers and their members. `markers.render` is a map-free form sheet. Use snapshots for placement-dependent links, paths and ghosts. |
+| Proposed `view.annotations` | Read the open map with optional kind/layer filters and a bounded cursor. Return map revision, logical ID, members, roles, tier and grade. Pin camera, viewport size, filters and revisions for each page sequence. Reject a stale cursor. |
+| Proposed `view.function` | Accept revision and annotation ID. Return typed values with units, targets, samples and origin or an explicit unavailable reason. Reject an unknown ID or stale revision. |
+| `view.stats` extension | Add a gameplay-overlay object for the evaluated frame: per-tier counts, clusters, requested/drawn/skipped details, actual batch counts and grouped gaps. A missing frame has no timing or draw count. |
 
-All are documented in
-[agent-api-methods.md](agent-api/agent-api-methods.md) in the slice that
-adds them.
+Implement the new reads in Studio's `api/view.rs`, register method descriptions and dispatch in `api/mod.rs` and constants in `crates/apps/studio-proto/src/lib.rs`. Document them in [the API method list](agent-api/agent-api-methods.md) when callable. Existing `view.layers`, `view.stats` and `markers.*` clients keep their response fields.
 
 ## Rules and limits
 
-- An annotation draws only what a field or a computation gives it. A kind
-  whose data is unread draws its rest form and a named gap, never a
-  guess that looks read.
-- No retail picture is an input to any generated asset; the glyphs are
-  stroke drawings of ours in `game_markers::icon`.
-- The play form of a marker is unchanged: this page touches the edit
-  form and Studio's view only.
-- A Halo 1 or Halo 3 fact enters through the converted Halo 2 scenario.
-  Where an import drops a field a kind needs (Halo 3 boundaries on VIP
-  and infection, soft ceilings, phantom types), the import keeps it in
-  its losses file and the view reads it from there; no `h3_` code enters
-  `scenario-edit` ([multi-game.md](../../dev/multi-game.md)).
-- Halo 3 man cannons do not push in play (`docs/tools/h3/objects.md`).
-  The arc drawn for one says "not simulated in play" in its caption.
+| Source | Boundary |
+|---|---|
+| Edited H2 map | Reject truncated rows, wrong tag groups, non-finite dimensions and invalid references per record. Keep the rest of the map drawable and expose the reason on the object. Index-based IDs are scoped to a document revision. |
+| Converted H1 / H3 | Prefer the emitted H2 placement and its actual behaviour. H3 `scenario::convert` writes hill corners and territory flags. It drops respawn zones, Juggernaut and VIP destinations, and Infection havens. Preserve their original shape and height only when bound to source metadata. H3 `mach` and `ctrl` convert to static machines without their groups. H1 campaign conversion can keep controls and write power/position groups (`h1campaign/src/scenario.rs`). |
+| Source-only metadata (proposed, decision 8) | The H3 importer writes optional typed records with source map digest, block/row identity, transform, verified shape/units and optional emitted placement ID. Bind to the matching output revision. Read through a game-neutral annotation interface. Present as read-only source geometry. Persist the metadata with the converted package. Compare its source and output digests on load. If an edit breaks a placement binding, suppress its overlay and report the gap. |
+| Import evidence | H3 crate boundaries use row +0x8d (shape), +0x9c (width/radius), +0xa0 (length), +0xa4/+0xa8 (heights). Scenery uses a different layout. `crates/tools/h3map/src/defs/scnr.txt` and `crates/tools/h3convert/src/scenario.rs` own these facts. `crates/apps/cmd-h1/src/h3_store_level.rs` writes grouped loss **messages**. They lack the placement data needed to draw a boundary. New game-specific decoding belongs in a game crate under [multi-game.md](../../dev/multi-game.md). |
 
 ## Slices
 
-Sizes: S under a day, M one to three, L a week. Tests are on invented
-data unless marked disc.
+The tests below specify acceptance for each proposed slice. A missing capability has a visible, testable outcome.
 
-| # | Slice | Size | Owns | Accepted when |
-|---|---|---|---|---|
-| GO1 | **Annotations and the overlay batches**: `annotate`, the three batches, the halo, states for the kinds drawn today | M | `scenario-edit/src/annotate.rs` (new), `render.rs` | `annotate::tests::every_visible_placement_has_one_annotation`; `render` test: 2,000 annotations make three draws; the budget row measured into `notes/` |
-| GO2 | **Colour and glyphs**: the palette in `look.rs`, team pips, hatch and dash, the new glyphs | S | `game-markers/src/{look,icon}.rs` | `look::tests::kind_hues_stay_apart_under_three_dichromacies` (pairwise distance over a threshold after a Viénot simulation); every `Kind` has a distinct glyph |
-| GO3 | **Density**: game type filter, tiers, fade, clusters, solo, the view strip controls | M | `scenario-edit/src/density.rs` (new), `layers.rs` | `density::tests::{tier_by_distance, selected_is_always_near, clusters_merge_within_forty_pixels, other_game_types_fade}` |
-| GO4 | **Spawns and objectives**: triangle spawns, first look, zone weights, live zone volumes, order arrows | M | `scenario-edit/src/function/players.rs` (new) | `first_look_stops_at_a_wall`; `hill_order_follows_identifier`; dragging an area rebuilds one wall mesh |
-| GO5 | **Items and vehicles**: ghost models, timer dials, collection rows | S | `native_view.rs` (instance alpha and rim), `function/items.rs` | `dial_arc_is_respawn_over_180`; a ghost adds no draw call |
-| GO6 | **Links**: teleporters, parents, device groups, script operands | M | `function/links.rs`, `layout` (`Controls`, device groups after the **S** rows are verified) | `senders_link_every_receiver_of_their_channel`; `control_links_its_group`; disc: group words census |
-| GO7 | **Machines**: door ring, travel path, ghosts at 0 and 1, the scrub bar | M | `function/devices.rs` | `travel_samples_follow_the_elevator_node`; `ride_time_is_one_over_position_rate` |
-| GO8 | **Launch arcs**: the integrator, three entries, grades, landing | M | `function/arc.rs` | `arc_lands_on_the_platform_of_the_fixture`; `unread_phantom_is_predicted_and_dashed`; `landing_in_a_kill_volume_is_a_cross` |
-| GO9 | **Volumes, sound, decals, light fixtures**: hatch, soft sheets, distance spheres, projection boxes | M | `function/ambient.rs`, `volumes.rs` | `camera_inside_a_volume_draws_outline_only`; `soft_ceiling_types_have_three_glyphs` |
-| GO10 | **Agent API**: `view.annotations`, `view.function`, the `view.layers` and `markers.render` fields, the doc | S | `crates/apps/studio/src/api/` | API tests per method; `agent-api-methods.md` rows |
-| GO11 | **Measured arcs**: a paired game's rides drawn beside predictions | S | `playtest` samples to `function/arc.rs` | a recorded ride through a pad draws as measured |
-
-GO1 first. GO2 and GO3 follow together. GO4, GO5, GO6, GO7, GO9 are
-independent after GO3. GO8 needs GO1 only; its *read* grade for Halo 2
-waits on the phantom layout. GO10 follows whichever of GO4 to GO9 land.
+| # | Depends on | Build | Acceptance |
+|---|---|---|---|
+| GO1 | Existing viewport | Index current markers, model bounds and volumes. Draw rest, hover and selection via three batch classes in `render.rs` and the shared Studio placement upload. Include sky/fog in Gameplay. Add draw/upload counters. | Three non-collinear corners of one hill produce one outline, a dual-role volume draws once, an unknown flag keeps its glyph. Same-camera off/on wall fixture preserves scene pixels outside annotations and shows hidden strokes only with x-ray. Test all four batch counts (0 through 3), both depth paths and x-ray bounds. Record the 2,000-row baseline. |
+| GO2 | GO1 | Add family colours and edit glyphs in `game-markers`, resolve the map palette in Studio, and add team pips, hazard hatch and selection fringe. | Inspect edit/play form sheets for all teams plus neutral on bright/dark backgrounds. In greyscale the triangle has a facing, sender/receiver point opposite ways and kill/trigger differ. Existing play geometry and authored team mapping pass their fixtures. |
+| GO3 | GO1 | Add the density rules, Bounds and Function controls, the scene transparency toggle, and filtered hit testing in Studio. Split camera-only uploads from world overlays. | At 24/48 units check tier boundaries, selected priority and a 40-pixel cell split. Hide/solo agrees with picking, snapshots and count totals. A camera move adds zero tag reads or collision uploads. Test blended geometry on/off on native and scene paths, including cut-outs. |
+| GO4 | GO2, GO3 | Add start triangles, first-look wedge/camera, mode-aware captions, objective outlines and live area handles. Share static sight results and draw the measured fairness layer once. | Two opposing starts separated by a wall lose the sightline. Rotation turns the wedge. Unknown use stays visible. A stored area wins over a hull, a corner drag updates only its group, undo restores it. A global weight row creates no spatial zone. |
+| GO5 | GO2, GO3 | Resolve item/vehicle model, weighted entries and timer. Add the ghost draw path and seat-marker preview. | Zero override resolves collection seconds. An unresolved reference retains its pad. A two-entry collection lists both weights. An opaque wall hides a ghost behind it. In front, the ghost blends once, preserves cut-outs and replaces the solid model. Count draws for a multi-part model. |
+| GO6 | GO1, GO3 | Read controls and device groups without enabling new binary writes. Index channel, group, parent and literal HS references. Expose links on hover and in the inspector. | One sender and two receivers on its channel give two arrows. Cross-role group membership is labelled. Group -1, invalid indices, dynamic script operands and a missing parent produce no invented endpoint. Editing a channel and undo both update its neighbours. |
+| GO7 | GO5, GO6 | Bind a machine position clip, reuse posed node rendering for scrubbing, path, endpoint ghosts and timing labels. Ship static device forms when no binding exists. | A fixture with a rotated parent and a scaled placement reaches both authored endpoints. A door shows hold-open time, zero rate omits a nominal duration, and a missing clip leaves a selectable model. Scrubbing leaves the document and paired game untouched. |
+| GO8 | GO3 | Expose placement-keyed bot lift endpoints. Add the bounded flight predictor for a declared directional push, with supported shape, gravity, player profile and collision inputs. | An envelope-only pad draws one dashed destination guide without times. A known push fixture yields distinct standing/running/jump predictions, stops at wall contact, marks a kill landing and caps a no-contact path. Missing or unsupported forces return a reason. H2 phantom decoding has its own evidence gate. |
+| GO9 | GO1, GO3 | Add ambient and volume readers in small passes: trigger roles, placed lights, sound, decal footprints, then typed import metadata. Keep read-only handles distinct. | One multiply referenced trigger has one box. Check a custom-range lamp, a cylindrical sound override and decal radius bounds. Round-trip an H3 VIP box with unequal length and width and asymmetric heights, orient it at its source transform, and reject a stale digest. A soft-ceiling row lacking vertices gets no sheet. |
+| GO10 | GO1, GO3 | Publish the annotation and Function reads, layer options and frame stats. A kind's Function data joins when its producer lands. | Method discovery lists each new read. A synthetic map verifies pagination, stale IDs, atomic rejection of invalid options and an unavailable function. Perspective snapshot, API member IDs and draw counts agree for the same view. Keep the map-free form-sheet test. |
+| GO11 | GO8, GO10 | Attach a paired game's timestamped ride to an identified pad using `trace.start`, `trace.stop` and paged `trace.read`. Bind actor, map/build revision, entry and landing. | A continuous, attributed fixture gains a measured line beside its prediction. A changed map, missing tick, swapped actor or ambiguous entry yields no measured ride. Verify one actual ride through the game API and repeat the Function timing case. |
 
 ## Evidence
 
-| Fact | Label |
+| Claim | Code or existing test |
 |---|---|
-| Starting location, netgame flag, netgame equipment, trigger volume, kill trigger and BSP switch fields | **Code** `crates/formats/tags/src/defs/scnr.txt`, `crates/formats/map/src/scenario_layout.rs` |
-| Flag type to marker | **Code** `marker_view::flag_kind` |
-| Teleporter channel is `identifier` | **V** `scenario_layout.rs` (coagulation, waterworks, beavercreek) |
-| Device and machine fields, rates per second | **Code** `crates/formats/tags/src/defs/devi.txt` (**E**, **V** per field there) |
-| Halo 3 phantom types, soft ceilings, boundaries, device group indices | **Code** `crates/tools/h3map/src/defs/{phmo,scnr}.txt` |
-| Lifts found by tag name, envelopes estimated | **Code** `crates/live/bots/src/autonav/traversals.rs` |
+| Grouped hills, explicit areas, modelled pads and generic glyphs | **Test** `marker_view::tests::{a_hills_corners_give_one_hill,a_flag_with_an_area_is_one_hill_at_the_flag,a_modelled_item_keeps_its_pad_and_an_unread_flag_keeps_its_glyph}` |
+| Game type matcher, respawn conditions and collections | **Code** `crates/formats/map/src/scenario_layout.rs`, `crates/formats/tags/src/defs/itmc.txt` and `vehc.txt` |
+| Device placement, tags and pose | **Code** `crates/formats/tags/src/object/mod.rs`, `crates/formats/tags/src/defs/devi.txt`, `crates/formats/tags/src/anim_sample.rs` and `native_view.rs` |
+| Render order, filter and picking | **Code** `crates/tools/scenario-edit/src/render.rs`, `layers.rs`, `scene.rs`, Studio's `viewport.rs`, `viewport/mirror.rs` and `api/view.rs` |
+| Map conversions, bot edges and actor traces | **Code** `crates/tools/h3convert/src/objects.rs`, `scenario.rs`, `decals.rs`, `crates/live/bots/src/autonav/traversals.rs` and `crates/extensions/agent/src/trace.rs` |
 
 ## Not verified
 
-- Halo 2's phantom type layout (`phmo` `block_28`), which the *read*
-  arc grade needs.
-- The Halo 2 control block and the device group words of a placement.
-- Netgame flag types 5, 6 and 9.
-- Sound scenery's placement tail and the decal block names.
-- The gravity the arc integrates with: taken from the sim's constant
-  when GO8 is built, and checked against one measured ride.
-- The overlay budget.
+| Open point | Evidence that closes it |
+|---|---|
+| Full-frame fidelity of the offline view | Matched-camera editor and paired-game captures with overlays off. Compare sky, fog, lit surfaces, transparents and posed models before judging annotations. |
+| Unknown H2 start-mode semantics, unhandled flag meanings and device clip bindings | A retail reader/track selection and matching disc fixture per meaning. Keep the raw value or static form meanwhile. |
+| H2 phantom coefficients, shape binding and actual launch timing | A checked field reader, a collision fixture and an attributed game trace for the same placement. |
+| Imported source-only zones, soft-surface geometry and push volumes | Typed metadata from the matching conversion, a verified geometry join and valid placement transform. |
+| Cost and readability on a dense map | GO1 and GO11 timings plus a near/far, x-ray and Function capture at the working viewport size. |
 
 ## Decisions for the owner
 
-| # | Question | Options | Pick |
-|---|---|---|---|
-| 1 | Sapien boxes on modelled objects | a: on hover and selection only, with "Bounds: All" a click away; b: always, as Sapien | **a**: the render stays the picture; b is one toggle |
-| 2 | Is Function a view toggle or a preset? | a: a toggle over any preset; b: a seventh preset | **a** |
-| 3 | Default game type filter | a: the map's first game type, others faded; b: All | **a**: it is the density rule that matters most |
-| 4 | One palette for Forge and Studio | a: replace `look.rs` colours with the colour-blind safe set in both; b: Studio only | **a**: one language; Forge's weapon orange and vehicle blue barely move |
-| 5 | Halo 2 lift arcs before the phantom layout is decoded | a: ship *predicted* arcs from the bots' envelopes, dashed; b: draw no arc until read | **a**, and schedule the `block_28` decode as its own research slice |
-| 6 | Spawn glyph | a: Halo 3's flat triangle at rest, the figure outline on selection; b: today's standing figure always | **a** |
-| 7 | Arcs drawn | a: standing, running, running jump; b: standing only | **a**, vehicles off |
-| 8 | Halo 3 fields the import drops (soft ceilings, VIP and infection boundaries, phantoms) | a: keep them in the import's losses file and draw them; b: leave them out until the game plays them | **a**: the view is where a designer learns what the map held |
-| 9 | Script links | a: in GO6, from operands of the device and volume builtins; b: later, with the script editor | **a** |
-| 10 | Far tier | a: dots and count clusters; b: hide beyond 48 units as today | **a** |
+| # | Question | a | b | Pick and reason |
+|---|---|---|---|---|
+| 1 | Model bounds | Hover and selection, with All in the picker | Always draw them | **a** keeps the scene legible. |
+| 2 | Function control | Toggle over any preset | Separate preset | **a** preserves the working layer set. |
+| 3 | Initial game type | First relevant mode when no variant is open, fade other modes | All modes | **a** reduces clutter while shared and unknown starts stay visible. |
+| 4 | Family colours | Share the accessible palette across Forge and Studio | Studio only | **a** gives each kind one colour and shape vocabulary. |
+| 5 | H2 lift before force decoding | Dashed predicted route where a bot edge exists | Wait for decoded forces | **a** shows the likely exit. A bot edge supplies endpoints only. |
+| 6 | Spawn at rest | Facing triangle, figure on selection | Standing figure throughout | **a** makes facing visible at map scale. |
+| 7 | Player flight previews | Standing, running and running jump when inputs exist | Standing only | **a** exposes the effect of entry speed. Vehicle prediction stays off. |
+| 8 | Dropped H3 features | Retain typed source-only records alongside import diagnostics | Omit until simulated | **a** keeps original design intent visible. Typed metadata replaces the proposed loss-text reader because the log lacks transforms and dimensions. |
+| 9 | Script references | Direct, typed operands in GO6 | Defer to the script editor | **a** supplies useful links without inferring execution. |
+| 10 | Distant placements | Dots and counted clusters | Hide them | **a** keeps distant activity discoverable. |
 
 ## Related
 
-- [gametype-marker-forms.md](../../formats/game-markers/gametype-marker-forms.md), [gametype-markers.md](../../formats/game-markers/gametype-markers.md): the marker shapes and forms.
-- [editor-scenario.md](editor-scenario.md): what the viewport renders.
-- [inspect.md](inspect.md): the layer tree, Off and Solo, the paired game.
-- [playtest.md](playtest.md): the measured layers.
-- [scenario-editor.md](../../tools/scenario-edit/scenario-editor.md): block and field addresses.
-- [objects.md](../../tools/h3/objects.md), [scenario.md](../../tools/h3/scenario.md): what a Halo 3 import keeps.
+[Marker forms](../../formats/game-markers/gametype-marker-forms.md) · [Game type markers](../../formats/game-markers/gametype-markers.md) · [Inspect](inspect.md) · [Playtest](playtest.md) · [Scenario layout](../../tools/scenario-edit/scenario-editor.md) · [H3 objects](../../tools/h3/objects.md) · [H3 scenario conversion](../../tools/h3/scenario.md) · [Game trace API](../../extensions/agent/agent-api-checks.md)
