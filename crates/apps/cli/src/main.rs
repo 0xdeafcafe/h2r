@@ -227,6 +227,7 @@ const USAGE: &str = "usage: h2 <command> [disc]
   lighting <map>          lighting/atmosphere summary; --bsp N; --page N --out DIR
   lighting split <map>    compare retail and reconstructed lamp-on/off lightmap pages
   lighting rays           time the light bake's GPU tracer; writes a dated note entry
+  lighting measure [PATH] count baked bundles: populated texels, rectangles, sun share (read-only)
   lighting --all          validate disc lighting and print the per-BSP lighting census
                           (optional <map> for one map)
   sound <map> <tag>       export a snd! tag to WAV; --all <map> validates every sound
