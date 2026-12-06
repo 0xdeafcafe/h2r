@@ -134,6 +134,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [lab-bakes.md](apps/cli/lab-bakes.md): the lab: lightmap bakes on the lab Mac into its own data root (`h2 lab bake`)
 - [lab-consent.md](apps/cli/lab-consent.md): the lab: player consent before a job, what happens when the player opens a game, memory limits
 - [play-session.md](apps/cli/play-session.md): what `h2 play` leaves in `<data>/logs/play`: the console log and a summary with per-map shown fps, dropped frames, memory peak and gap counts (`h2 lab player-data` fetches them)
+- [ark.md](apps/cli/ark.md): `h2 ark`: what the disc folder holds, found by contents (Halo 2, Map Pack, Halo 1, Halo 3 discs; Halo PC, Custom Edition, h2x and Vista map folders) and its fingerprint; the installer is not built
 - [lab-runs.md](apps/cli/lab-runs.md): the lab: the agent API on a run, own-data play, the dedicated System Link host, sim benchmarks, Theater runs, recordings
 - The [agent API skill](../.claude/skills/h2-agent-api/SKILL.md) and [lab skill](../.claude/skills/h2-lab/SKILL.md) guide coding agents through live checks and remote runs.
 - [checkpoints.md](runtime/checkpoints.md): the checkpoint save and revert acceptance test
