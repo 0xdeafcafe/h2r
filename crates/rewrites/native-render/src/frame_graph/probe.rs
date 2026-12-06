@@ -528,6 +528,8 @@ impl super::Walk<'_, '_> {
         let device = self.gpu.device;
         let (cube, colour, depth) = {
             let sky = self.targets.clouds(device).sky_cube(device);
+            // The last numbers' way back to `render.clouds`.
+            sky.poll_report(device);
             if !sky.due(cut) {
                 return;
             }

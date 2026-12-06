@@ -312,8 +312,18 @@ fn a_converted_structure_reads_back_through_halo_2s_decoders() {
     assert_eq!(word(&p, 0x2c) as usize, b.collision.leaves.len());
     let leaves = off(word(&p, 0x30));
     assert!(
-        (0..b.collision.leaves.len()).all(|i| p[leaves + 8 * i..leaves + 8 * i + 8] == [0; 8]),
+        (0..b.collision.leaves.len()).all(|i| p[leaves + 8 * i..leaves + 8 * i + 2] == [0; 2]),
         "every leaf in cluster 0"
+    );
+    // Leaf 0, the room, runs over the floor's two triangles (node 4's
+    // plane) and the one at z = 1 (node 5's), as object lighting reads
+    // them (`crate::leaf_triangles`).
+    assert_eq!(p[leaves + 2..leaves + 8], [3, 0, 0, 0, 0, 0]);
+    assert_eq!(word(&p, 0x4c), 3);
+    let list = off(word(&p, 0x50));
+    assert_eq!(
+        p[list..list + 24],
+        [[0, 0, 0, 0, 4, 0, 0, 0], [3, 0, 1, 0, 4, 0, 0, 0], [6, 0, 2, 0, 5, 0, 0, 0]].concat()
     );
     assert_eq!(word(&p, off(word(&p, 0x58))), 1, "cluster 0 sees itself");
     assert_eq!(f32::from_bits(word(&p, 0x38)), 2.0, "x max");
