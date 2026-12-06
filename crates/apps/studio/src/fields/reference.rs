@@ -194,9 +194,9 @@ impl Cx<'_, '_> {
             let mut tip = doc.tag_label(id);
             if !groups.is_empty() {
                 let kinds: Vec<String> = groups.iter().map(|g| row::kind_words(doc, *g)).collect();
-                tip.push_str(&format!("\nTakes: {}", kinds.join(", ")));
+                tip.push_str(&format!(" · takes {}", kinds.join(", ")));
             }
-            ui.set_item_tooltip(b.pick.map_or(format!("{tip}\nClick to choose another"), |why| why.to_owned()));
+            ui.set_item_tooltip(b.pick.map_or(tip, |why| why.to_owned()));
         }
         // A tag dragged from the Browser sets the reference, when the
         // field takes its kind.

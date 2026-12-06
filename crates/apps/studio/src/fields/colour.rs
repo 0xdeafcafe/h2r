@@ -443,9 +443,9 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
     if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         let tip = r
             .read_only
-            .unwrap_or("Click to edit colour. Right-click to copy or paste.");
+            .unwrap_or("click to edit, right-click to copy or paste");
         ui.set_item_tooltip(format!(
-            "{} ({})\n{tip}",
+            "{} ({}): {tip}",
             hex(c),
             super::rich::stored_form(form)
         ));

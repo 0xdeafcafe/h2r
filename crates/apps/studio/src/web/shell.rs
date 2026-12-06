@@ -635,7 +635,7 @@ impl WebStudio {
                 if ui.selectable_config(label).selected(open).build() {
                     pick = Some(m.path.clone());
                 }
-                ui.set_item_tooltip(format!("{}\n{}\n{} MB", m.path, m.scenario, m.bytes / 1_000_000));
+                ui.set_item_tooltip(format!("{} · {} · {} MB", m.path, m.scenario, m.bytes / 1_000_000));
             }
         });
         if let Some(path) = pick {
