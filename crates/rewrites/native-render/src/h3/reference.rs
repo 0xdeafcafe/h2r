@@ -595,6 +595,68 @@ mod atmosphere_tests {
         assert!((ext[0] - (-0.01 * 100.0 * mean).exp()).abs() < 1e-5, "{ext:?}");
     }
 
+    /// Valhalla's (`riverworld`) setting 0, `haze_level`, as `0x8216ca48`
+    /// builds it (docs/tools/h3/objects.md, "The sky's atmosphere"): the
+    /// setting every Valhalla level surface with `shader_flags` 0 draws
+    /// under. From the disc's `skya` (flags 3, pitch 45, heading 25,
+    /// colour (0.541176, 0.584314, 0.964706) at intensity 4, sea level 0,
+    /// Rayleigh height 150, Mie height 6, g 0.2, bias -15, thickness
+    /// 65536, `beta_m` (2.946603e-4, 5.024257e-4, 1.058603e-3), `beta_p`
+    /// (1.434321e-3, 1.849472e-3, 2.627869e-3), `beta_m_theta_prefix`
+    /// (1.788872e-5, 3.050209e-5, 6.426741e-5), `beta_p_theta_prefix`
+    /// (3.334733e-4, 4.336488e-4, 6.244543e-4)), worked by hand: the sun
+    /// colour scaled to luminance 4 over `beta_m + beta_p`, the betas
+    /// times log2(e), `beta_p_theta_prefix` times `1 - g^2`.
+    fn haze_level() -> tags::h3_shader::Atmosphere {
+        [
+            [0.640_856_4, 0.298_836_2, 0.707_106_8, -15.0],
+            [2077.686, 1649.147, 1737.063, 65536.0],
+            [4.251_049e-4, 7.248_47e-4, 1.527_241e-3, 1.2],
+            [2.069_287e-3, 2.668_224e-3, 3.791_213e-3, 0.0],
+            [1.788_872e-5, 3.050_209e-5, 6.426_741e-5, 6.0],
+            [3.201_344e-4, 4.163_029e-4, 5.994_762e-4, 150.0],
+            [0.4; 4],
+        ]
+    }
+
+    fn close(got: [f32; 3], want: [f32; 3]) -> bool {
+        got.iter().zip(want).all(|(g, w)| (g - w).abs() <= 2e-4 * w.abs().max(1.0e-3))
+    }
+
+    /// A level path on Valhalla, 2 units above sea level from the eye at
+    /// the origin to (200, 100): 223.607 units less the bias 15 is the
+    /// path, cos -0.706843 to the sun. The Mie layer (height 6) gives an
+    /// optical depth of 149.473, the Rayleigh layer (height 150) 205.844;
+    /// a far wall keeps about three quarters of its red and half its blue,
+    /// and takes a blue haze.
+    #[test]
+    fn valhalla_s_haze_level_fogs_a_level_path() {
+        let (ext, insc) = atmosphere(&haze_level(), [200.0, 100.0, 2.0], [0.0, 0.0, 2.0]);
+        assert!(close(ext, [0.759_536_7, 0.683_951_8, 0.542_969]), "{ext:?}");
+        assert!(close(insc, [0.195_465_1, 0.270_832_3, 0.618_255_1]), "{insc:?}");
+        // A surface at grey 0.5, before the exposure.
+        let lit = fogged([0.5; 3], (ext, insc));
+        assert!(close(lit, [0.575_233_5, 0.612_808_2, 0.889_739_6]), "{lit:?}");
+    }
+
+    /// A falling path on Valhalla: from 30 units up to (400, -300) at sea
+    /// level, 485.899 units of path; the layers integrated between the
+    /// heights (Mie 96.525, Rayleigh 440.393), not at either end.
+    #[test]
+    fn valhalla_s_haze_level_fogs_a_falling_path() {
+        let (ext, insc) = atmosphere(&haze_level(), [400.0, -300.0, 0.0], [0.0, 0.0, 30.0]);
+        assert!(close(ext, [0.764_744, 0.670_464_2, 0.486_822_2]), "{ext:?}");
+        assert!(close(insc, [0.148_161_3, 0.218_482_9, 0.535_726_6]), "{insc:?}");
+    }
+
+    /// Within the bias nothing is fogged: the path is `max(dist + bias, 0)`.
+    #[test]
+    fn the_bias_clears_the_near_path() {
+        let (ext, insc) = atmosphere(&haze_level(), [10.0, 0.0, 2.0], [0.0, 0.0, 2.0]);
+        assert_eq!(ext, [1.0; 3]);
+        assert_eq!(insc, [0.0; 3]);
+    }
+
     /// four_change_color: each channel of the map mixes its colour in,
     /// alpha the quaternary's, the alpha read linear whatever the curve.
     #[test]

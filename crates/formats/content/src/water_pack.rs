@@ -1,0 +1,494 @@
+//! The water pack (`.h2wp`): a BSP's water surfaces and the looks they
+//! draw with, outside the built map (docs/rewrites/native-render/water.md,
+//! "The water pack").
+//!
+//! A water surface is a triangle mesh whose vertices carry, beside a
+//! world vertex's position, texture coordinates, frame and lightmap
+//! coordinates, the water's own per-vertex values ([`Vertex::water`]:
+//! Halo 3's water vertex stream, `POSITION1..3`). The renderer
+//! tessellates and displaces it (`native_render::water`). Nothing here is
+//! one game's: a look is the water shader's options, values and maps by
+//! key in the BSP's texture pack (`crate::texture_pack`).
+//!
+//! File, little-endian: the magic [`MAGIC`], the version (u32), the
+//! structure checksum of the BSP (u32), the look count (u32), the surface
+//! count (u32); per look its name (u16 length, UTF-8), [`Options`] (8
+//! bytes), [`param::COUNT`] `f32`, and [`MAPS`] maps (key u64, [`Layout`]
+//! u8, layers u8, clamp u8, a zero byte); per surface its look (u16), a
+//! zero u16, its lightmap page (i32, -1 for none), its cluster (u32), the
+//! vertex count (u32), the triangle count (u32), the vertices
+//! ([`Vertex::FLOATS`] `f32` each) and the triangles (three u32 each).
+
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+use crate::relight::sun_directory;
+
+/// The first four bytes of a pack.
+pub const MAGIC: [u8; 4] = *b"H2WP";
+/// The layout this code writes and reads.
+pub const VERSION: u32 = 1;
+/// A pack's file name in its BSP's directory (the texture pack's,
+/// `crate::texture_pack::DIRECTORY`).
+pub const FILE: &str = "water.h2wp";
+
+/// The pack of `map`'s BSP `bsp`: `<data>/materials/<map>-bsp<N>/water.h2wp`.
+pub fn path_for(data_root: &Path, map: &str, bsp: u16) -> PathBuf {
+    data_root.join(crate::texture_pack::DIRECTORY).join(sun_directory(map, bsp)).join(FILE)
+}
+
+/// The look's values, by index into [`Look::params`]. A vector takes the
+/// consecutive slots its comment gives.
+pub mod param {
+    /// The slope maps' range, x and y: a texel `s` is the slope
+    /// `s * range - range / 2`.
+    pub const SLOPE_RANGE: usize = 0;
+    /// The displacement array's transform (scale x, y, offset x, y): the
+    /// main wave's coordinates.
+    pub const DISPLACEMENT_XFORM: usize = 2;
+    /// The slope array's transform (4): the aux wave's coordinates.
+    pub const SLOPE_XFORM: usize = 6;
+    /// The detail slope's scale of the main wave's coordinates (x, y) and
+    /// of its slice (z).
+    pub const DETAIL_SLOPE_SCALE: usize = 10;
+    /// How much the detail slope adds.
+    pub const DETAIL_SLOPE_STEEPNESS: usize = 13;
+    /// The displacement array's range, x, y, z: as [`SLOPE_RANGE`].
+    pub const DISPLACEMENT_RANGE: usize = 14;
+    /// The main and aux waves' heights.
+    pub const WAVE_HEIGHT: usize = 17;
+    pub const WAVE_HEIGHT_AUX: usize = 18;
+    /// The choppiness forward, backward and side (3).
+    pub const CHOPPINESS: usize = 19;
+    /// The distance over which the waves' slope fades.
+    pub const WAVE_VISUAL_DAMPING_DISTANCE: usize = 22;
+    /// The depth over which a depth-shaped water reaches full waves.
+    pub const GLOBALSHAPE_INFLUENCE_DEPTH: usize = 23;
+    pub const WATERCOLOR_COEFFICIENT: usize = 24;
+    pub const REFLECTION_COEFFICIENT: usize = 25;
+    pub const SUNSPOT_CUT: usize = 26;
+    pub const SHADOW_INTENSITY_MARK: usize = 27;
+    pub const REFRACTION_TEXCOORD_SHIFT: usize = 28;
+    pub const WATER_MURKINESS: usize = 29;
+    pub const REFRACTION_EXTINCT_DISTANCE: usize = 30;
+    pub const MINIMAL_WAVE_DISTURBANCE: usize = 31;
+    pub const REFRACTION_DEPTH_DOMINANT_RATIO: usize = 32;
+    pub const BANKALPHA_INFLUENCE_DEPTH: usize = 33;
+    pub const FRESNEL_COEFFICIENT: usize = 34;
+    /// The diffuse colour (3).
+    pub const WATER_DIFFUSE: usize = 35;
+    /// The foam map's and its detail map's transforms (4 each).
+    pub const FOAM_XFORM: usize = 38;
+    pub const FOAM_DETAIL_XFORM: usize = 42;
+    pub const FOAM_HEIGHT: usize = 46;
+    pub const FOAM_POW: usize = 47;
+    /// Seconds the main and aux waves take through their arrays' slices
+    /// (0: still).
+    pub const TIME_WARP_PERIOD: usize = 48;
+    pub const TIME_WARP_AUX_PERIOD: usize = 49;
+    /// How far the slope array's, the foam map's and the foam detail
+    /// map's offsets move a second, x and y (2 each).
+    pub const SLOPE_SCROLL: usize = 50;
+    pub const FOAM_SCROLL: usize = 52;
+    pub const FOAM_DETAIL_SCROLL: usize = 54;
+    /// The flat water colour of a look without a colour map (3).
+    pub const WATER_COLOR_PURE: usize = 56;
+    /// The values a look holds.
+    pub const COUNT: usize = 59;
+}
+
+/// A look's maps, by index into [`Look::maps`].
+pub mod map {
+    /// The waves' displacement (an array: one slice per step of the wave).
+    pub const DISPLACEMENT: usize = 0;
+    /// The waves' slope (an array, signed values stored biased: a byte
+    /// `b` is `(b - 128) / 127`).
+    pub const SLOPE: usize = 1;
+    /// The global shape: red the wave height, green the choppiness, blue
+    /// painted foam.
+    pub const SHAPE: usize = 2;
+    pub const WATERCOLOR: usize = 3;
+    /// The static reflection (a cube).
+    pub const ENVIRONMENT: usize = 4;
+    pub const FOAM: usize = 5;
+    pub const FOAM_DETAIL: usize = 6;
+}
+
+/// The maps a look names.
+pub const MAPS: usize = 7;
+
+/// The water shader's options: each a small enumeration.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    /// 0 none (full waves everywhere), 1 painted (the shape map), 2 by
+    /// depth.
+    pub global_shape: u8,
+    /// 0 none, 1 by wave height, 2 painted, 3 both.
+    pub foam: u8,
+    /// 0 none, 1 the static cube.
+    pub reflection: u8,
+    /// 0 none, 1 the scene behind, bent by the slope.
+    pub refraction: u8,
+    /// 0 none, 1 faded by depth at the bank.
+    pub bank_alpha: u8,
+    /// 0 the flat colour, 1 the colour map.
+    pub watercolor: u8,
+}
+
+impl Options {
+    fn bytes(self) -> [u8; 8] {
+        [self.global_shape, self.foam, self.reflection, self.refraction, self.bank_alpha, self.watercolor, 0, 0]
+    }
+
+    fn from_bytes(b: &[u8]) -> Result<Self, PackError> {
+        let o = Self { global_shape: b[0], foam: b[1], reflection: b[2], refraction: b[3], bank_alpha: b[4], watercolor: b[5] };
+        let limits = [(o.global_shape, 2), (o.foam, 3), (o.reflection, 1), (o.refraction, 1), (o.bank_alpha, 1), (o.watercolor, 1)];
+        if limits.iter().any(|&(v, max)| v > max) || b[6..8] != [0, 0] {
+            return Err(invalid(format!("options {:?}", &b[..8])));
+        }
+        Ok(o)
+    }
+}
+
+/// How a map's texture pack entry is laid out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Layout {
+    /// The look names no map here.
+    #[default]
+    None = 0,
+    /// A 2D texture.
+    Flat = 1,
+    /// An array of [`MapRef::layers`] square slices stacked down the
+    /// pack texture, slice `k` at rows `k * width`.. (each level the same).
+    Array = 2,
+    /// A cube's six square faces stacked as an array, in +x, -x, +y, -y,
+    /// +z, -z order.
+    Cube = 3,
+}
+
+/// One map of a look.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MapRef {
+    /// Its key in the texture pack (`tags::h3_shader::map_key`).
+    pub key: u64,
+    pub layout: Layout,
+    /// Slices: 1 flat, 6 a cube; 0 an array, whose slices are its
+    /// texture's height over its width.
+    pub layers: u8,
+    /// Clamped at its edges, else wrapped.
+    pub clamp: bool,
+}
+
+/// One water look.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Look {
+    /// Where it came from (the source shader's path).
+    pub name: String,
+    pub options: Options,
+    pub params: [f32; param::COUNT],
+    pub maps: [MapRef; MAPS],
+}
+
+/// One water vertex.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Vertex {
+    pub position: [f32; 3],
+    pub uv: [f32; 2],
+    pub normal: [f32; 3],
+    pub tangent: [f32; 3],
+    pub binormal: [f32; 3],
+    /// Lightmap coordinates on the surface's page.
+    pub lightmap: [f32; 2],
+    /// The water's own values (Halo 3's `POSITION1..3`): 0 the wave
+    /// amplitude, 1 the depth below the surface, 6 and 7 the global
+    /// shape's and colour map's coordinates; the rest as stored.
+    pub water: [f32; 9],
+}
+
+impl Vertex {
+    /// The floats a vertex takes in the file.
+    pub const FLOATS: usize = 25;
+
+    fn floats(&self) -> [f32; Self::FLOATS] {
+        let mut f = [0.0; Self::FLOATS];
+        let parts: [&[f32]; 7] = [&self.position, &self.uv, &self.normal, &self.tangent, &self.binormal, &self.lightmap, &self.water];
+        let mut at = 0;
+        for p in parts {
+            f[at..at + p.len()].copy_from_slice(p);
+            at += p.len();
+        }
+        f
+    }
+
+    fn from_floats(f: &[f32]) -> Self {
+        let a = |at: usize, n: usize| &f[at..at + n];
+        Self {
+            position: a(0, 3).try_into().expect("3"),
+            uv: a(3, 2).try_into().expect("2"),
+            normal: a(5, 3).try_into().expect("3"),
+            tangent: a(8, 3).try_into().expect("3"),
+            binormal: a(11, 3).try_into().expect("3"),
+            lightmap: a(14, 2).try_into().expect("2"),
+            water: a(16, 9).try_into().expect("9"),
+        }
+    }
+}
+
+/// One water surface: a look's triangles.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Surface {
+    /// Its look, an index into [`Pack::looks`].
+    pub look: u16,
+    /// The lightmap page its lightmap coordinates address; -1 none.
+    pub page: i32,
+    /// The cluster it came from.
+    pub cluster: u32,
+    pub vertices: Vec<Vertex>,
+    pub triangles: Vec<[u32; 3]>,
+}
+
+impl Surface {
+    /// The lowest and highest corner of its vertices; `None` with none.
+    pub fn bounds(&self) -> Option<([f32; 3], [f32; 3])> {
+        let mut it = self.vertices.iter().map(|v| v.position);
+        let first = it.next()?;
+        Some(it.fold((first, first), |(lo, hi), p| (std::array::from_fn(|i| lo[i].min(p[i])), std::array::from_fn(|i| hi[i].max(p[i])))))
+    }
+}
+
+/// A BSP's water.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pack {
+    /// The structure checksum of the BSP it belongs to.
+    pub structure_checksum: u32,
+    pub looks: Vec<Look>,
+    pub surfaces: Vec<Surface>,
+}
+
+/// Why a pack does not read.
+#[derive(Debug)]
+pub enum PackError {
+    Io(io::Error),
+    BadMagic,
+    Version(u32),
+    Invalid(String),
+}
+
+impl std::fmt::Display for PackError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io(e) => write!(f, "{e}"),
+            Self::BadMagic => f.write_str("not a water pack"),
+            Self::Version(v) => write!(f, "water pack version {v}, this build reads {VERSION}"),
+            Self::Invalid(why) => write!(f, "water pack: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for PackError {}
+
+impl From<io::Error> for PackError {
+    fn from(e: io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+fn invalid(why: impl Into<String>) -> PackError {
+    PackError::Invalid(why.into())
+}
+
+impl Pack {
+    /// Checks every surface: a look of the pack, finite vertices,
+    /// triangles within its vertices.
+    fn check(&self) -> Result<(), PackError> {
+        for (i, s) in self.surfaces.iter().enumerate() {
+            if usize::from(s.look) >= self.looks.len() {
+                return Err(invalid(format!("surface {i} names look {} of {}", s.look, self.looks.len())));
+            }
+            if s.vertices.iter().flat_map(|v| v.floats()).any(|f| !f.is_finite()) {
+                return Err(invalid(format!("surface {i} has a vertex value that is not finite")));
+            }
+            let n = s.vertices.len() as u32;
+            if let Some(t) = s.triangles.iter().find(|t| t.iter().any(|&k| k >= n)) {
+                return Err(invalid(format!("surface {i}: triangle {t:?} past its {n} vertices")));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn to_bytes(&self) -> Result<Vec<u8>, PackError> {
+        self.check()?;
+        let mut b = Vec::new();
+        b.extend_from_slice(&MAGIC);
+        for v in [VERSION, self.structure_checksum, self.looks.len() as u32, self.surfaces.len() as u32] {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        for l in &self.looks {
+            let name = l.name.as_bytes();
+            let len = u16::try_from(name.len()).map_err(|_| invalid("a look name past 65535 bytes"))?;
+            b.extend_from_slice(&len.to_le_bytes());
+            b.extend_from_slice(name);
+            b.extend_from_slice(&l.options.bytes());
+            for f in l.params {
+                b.extend_from_slice(&f.to_le_bytes());
+            }
+            for m in &l.maps {
+                b.extend_from_slice(&m.key.to_le_bytes());
+                b.extend_from_slice(&[m.layout as u8, m.layers, u8::from(m.clamp), 0]);
+            }
+        }
+        for s in &self.surfaces {
+            b.extend_from_slice(&s.look.to_le_bytes());
+            b.extend_from_slice(&0u16.to_le_bytes());
+            b.extend_from_slice(&s.page.to_le_bytes());
+            for v in [s.cluster, s.vertices.len() as u32, s.triangles.len() as u32] {
+                b.extend_from_slice(&v.to_le_bytes());
+            }
+            for f in s.vertices.iter().flat_map(|v| v.floats()) {
+                b.extend_from_slice(&f.to_le_bytes());
+            }
+            for k in s.triangles.iter().flatten() {
+                b.extend_from_slice(&k.to_le_bytes());
+            }
+        }
+        Ok(b)
+    }
+
+    pub fn parse(b: &[u8]) -> Result<Self, PackError> {
+        let mut at = 0usize;
+        let mut take = |n: usize| -> Result<&[u8], PackError> {
+            let s = b.get(at..at.checked_add(n).ok_or_else(|| invalid("short file"))?).ok_or_else(|| invalid("short file"))?;
+            at += n;
+            Ok(s)
+        };
+        let u32_of = |s: &[u8]| u32::from_le_bytes(s.try_into().expect("4 bytes"));
+        let f32_of = |s: &[u8]| f32::from_le_bytes(s.try_into().expect("4 bytes"));
+        if take(4)? != MAGIC {
+            return Err(PackError::BadMagic);
+        }
+        let version = u32_of(take(4)?);
+        if version != VERSION {
+            return Err(PackError::Version(version));
+        }
+        let structure_checksum = u32_of(take(4)?);
+        let looks_n = u32_of(take(4)?) as usize;
+        let surfaces_n = u32_of(take(4)?) as usize;
+        let mut looks = Vec::with_capacity(looks_n.min(256));
+        for _ in 0..looks_n {
+            let len = usize::from(u16::from_le_bytes(take(2)?.try_into().expect("2 bytes")));
+            let name = String::from_utf8(take(len)?.to_vec()).map_err(|_| invalid("a look name that is not UTF-8"))?;
+            let options = Options::from_bytes(take(8)?)?;
+            let mut params = [0.0; param::COUNT];
+            for p in &mut params {
+                *p = f32_of(take(4)?);
+            }
+            let mut maps = [MapRef::default(); MAPS];
+            for m in &mut maps {
+                let key = u64::from_le_bytes(take(8)?.try_into().expect("8 bytes"));
+                let h = take(4)?;
+                let layout = match h[0] {
+                    0 => Layout::None,
+                    1 => Layout::Flat,
+                    2 => Layout::Array,
+                    3 => Layout::Cube,
+                    l => return Err(invalid(format!("{name}: map layout {l}"))),
+                };
+                *m = MapRef { key, layout, layers: h[1], clamp: h[2] != 0 };
+            }
+            looks.push(Look { name, options, params, maps });
+        }
+        let mut surfaces = Vec::with_capacity(surfaces_n.min(4096));
+        for _ in 0..surfaces_n {
+            let h = take(20)?;
+            let look = u16::from_le_bytes([h[0], h[1]]);
+            let page = i32::from_le_bytes(h[4..8].try_into().expect("4 bytes"));
+            let cluster = u32_of(&h[8..12]);
+            let (nv, nt) = (u32_of(&h[12..16]) as usize, u32_of(&h[16..20]) as usize);
+            let vb = take(nv.checked_mul(4 * Vertex::FLOATS).ok_or_else(|| invalid("vertex count"))?)?;
+            let floats: Vec<f32> = vb.chunks_exact(4).map(f32_of).collect();
+            let vertices = floats.chunks_exact(Vertex::FLOATS).map(Vertex::from_floats).collect();
+            let tb = take(nt.checked_mul(12).ok_or_else(|| invalid("triangle count"))?)?;
+            let triangles = tb.chunks_exact(12).map(|t| [u32_of(&t[0..4]), u32_of(&t[4..8]), u32_of(&t[8..12])]).collect();
+            surfaces.push(Surface { look, page, cluster, vertices, triangles });
+        }
+        if at != b.len() {
+            return Err(invalid(format!("{} bytes past the last surface", b.len() - at)));
+        }
+        let pack = Self { structure_checksum, looks, surfaces };
+        pack.check()?;
+        Ok(pack)
+    }
+
+    /// Writes the pack to `path`, making its directory.
+    pub fn write(&self, path: &Path) -> Result<(), PackError> {
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        let tmp = path.with_extension("h2wp.tmp");
+        fs::write(&tmp, self.to_bytes()?)?;
+        fs::rename(&tmp, path)?;
+        Ok(())
+    }
+
+    pub fn read(path: &Path) -> Result<Self, PackError> {
+        Self::parse(&fs::read(path)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> Pack {
+        let mut params = [0.0; param::COUNT];
+        params[param::WAVE_HEIGHT] = 0.5;
+        params[param::FRESNEL_COEFFICIENT] = 0.1;
+        let mut maps = [MapRef::default(); MAPS];
+        maps[map::SLOPE] = MapRef { key: 7, layout: Layout::Array, layers: 0, clamp: false };
+        maps[map::ENVIRONMENT] = MapRef { key: 9, layout: Layout::Cube, layers: 6, clamp: true };
+        let v = |x: f32| Vertex { position: [x, 1.0, 2.0], water: [3.178, 0.4, 0.0, 0.0, 0.0, 0.0, 0.25, 0.75, 0.0], ..Default::default() };
+        Pack {
+            structure_checksum: 0xdead_beef,
+            looks: vec![Look { name: "levels\\water".into(), options: Options { global_shape: 1, foam: 3, reflection: 1, refraction: 1, bank_alpha: 1, watercolor: 1 }, params, maps }],
+            surfaces: vec![Surface { look: 0, page: 3, cluster: 12, vertices: vec![v(0.0), v(1.0), v(2.0)], triangles: vec![[0, 1, 2]] }],
+        }
+    }
+
+    /// A pack reads back as written.
+    #[test]
+    fn a_water_pack_round_trips() {
+        let p = sample();
+        let b = p.to_bytes().unwrap();
+        assert_eq!(&b[..4], b"H2WP");
+        assert_eq!(Pack::parse(&b).unwrap(), p);
+    }
+
+    /// A surface's bounds span its vertices.
+    #[test]
+    fn a_surface_s_bounds_span_its_vertices() {
+        assert_eq!(sample().surfaces[0].bounds(), Some(([0.0, 1.0, 2.0], [2.0, 1.0, 2.0])));
+        assert_eq!(Surface::default().bounds(), None);
+    }
+
+    /// A triangle past its vertices, a look past the pack's, a value that
+    /// is not finite, a short file and another magic are refused.
+    #[test]
+    fn a_bad_water_pack_is_refused() {
+        let mut p = sample();
+        p.surfaces[0].triangles[0][2] = 3;
+        assert!(p.to_bytes().is_err());
+        let mut p = sample();
+        p.surfaces[0].look = 1;
+        assert!(p.to_bytes().is_err());
+        let mut p = sample();
+        p.surfaces[0].vertices[0].water[0] = f32::NAN;
+        assert!(p.to_bytes().is_err());
+        let b = sample().to_bytes().unwrap();
+        assert!(Pack::parse(&b[..b.len() - 1]).is_err());
+        let mut other = b.clone();
+        other[0] = b'X';
+        assert!(matches!(Pack::parse(&other), Err(PackError::BadMagic)));
+    }
+}

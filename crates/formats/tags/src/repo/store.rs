@@ -697,6 +697,40 @@ impl TagRepo {
         Ok(fs::read(self.raw_path(hash))?)
     }
 
+    /// The source format of a key's file (this map's variant if any), read
+    /// from its header alone ([`super::format::peek`]): what a listing
+    /// shows after the group (`bipd·h3`). `None` for a key with no file.
+    pub fn format_of(&self, key: &TagKey) -> Result<Option<super::TagFormat>> {
+        use std::io::Read as _;
+        let p = self.path_of(key, self.variants.get(key).map(String::as_str));
+        let mut f = match fs::File::open(&p) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        let mut head = [0u8; super::format::HEADER_LEN];
+        f.read_exact(&mut head)?;
+        let (group, format) = super::format::peek(&head)?;
+        if group != key.group {
+            return Err(Error::Invalid(format!(
+                "{} holds a {group} tag, not {key}",
+                p.display()
+            )));
+        }
+        Ok(Some(format))
+    }
+
+    /// The key's group as a listing shows it: `bipd`, or `bipd·h3` for a
+    /// tag in another game's format ([`super::TagFormat::label`]). The bare
+    /// group for a key with no file or one whose header does not read.
+    pub fn group_label(&self, key: &TagKey) -> String {
+        self.format_of(key)
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+            .label(key.group)
+    }
+
     /// The tag file's bytes for a key (this map's variant if any).
     pub fn file(&self, key: &TagKey) -> Result<Option<Vec<u8>>> {
         let p = self.path_of(key, self.variants.get(key).map(String::as_str));

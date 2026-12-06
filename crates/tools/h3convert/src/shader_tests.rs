@@ -380,6 +380,7 @@ fn glass_and_the_halogram_store_their_blend_mode_and_values() {
         ],
         textures: vec![("base_map".into(), Some("g\\base".into()), None)],
         blend_mode: BlendMode::PRE_MULTIPLIED_ALPHA,
+        ..Default::default()
     };
     let picks_glass = picks(&[("material_model", "glass"), ("blend_mode", "pre_multiplied_alpha")]);
     let s = stored(Family::Standard, &picks_glass, &glass, Chart::None).shader;
@@ -396,6 +397,7 @@ fn glass_and_the_halogram_store_their_blend_mode_and_values() {
         ],
         textures: vec![("self_illum_map".into(), Some("g\\glow".into()), None)],
         blend_mode: BlendMode::ADDITIVE,
+        ..Default::default()
     };
     let h = stored(Family::Halogram, &halogram_picks(&[]), &halogram, Chart::None).shader;
     assert_eq!((h.family, h.blend_mode), (Family::Halogram, BlendMode::ADDITIVE));
@@ -403,4 +405,54 @@ fn glass_and_the_halogram_store_their_blend_mode_and_values() {
     assert_eq!((e.edge_tint, e.center_tint, e.power), ([0.0; 3], [1.0; 3], 2.0));
     assert!(h.self_illum.as_ref().is_some_and(|s| s.intensity == 0.3));
     assert_eq!(tags::h3_shader::Halo3Shader::parse(&h.to_bytes()), Some(h.clone()));
+}
+
+/// Every retail foliage material's picks (Valhalla's pines and the BSP's
+/// trees): `shaders\foliage_templates\_0_1_0`.
+fn foliage_picks(over: &[(&str, &str)]) -> Picks {
+    [("albedo", "default"), ("alpha_test", "simple"), ("material_model", "default")]
+        .iter()
+        .map(|&(c, o)| (c.to_owned(), over.iter().find(|(k, _)| *k == c).map_or(o, |(_, v)| v).to_owned()))
+        .collect()
+}
+
+#[test]
+fn foliage_draws_as_the_standard_family_alpha_tested_unbumped() {
+    use tags::h3_shader::BlendMode;
+    assert_eq!(family_for(RMFL, &foliage_picks(&[])), Ok(Family::Standard));
+    assert_eq!(family_for(RMFL, &foliage_picks(&[("alpha_test", "none")])), Ok(Family::Standard));
+    assert_eq!(family_for(RMFL, &foliage_picks(&[("material_model", "flat")])), Err("material_model=flat".into()));
+    assert_eq!(family_for(RMFL, &foliage_picks(&[("albedo", "simple")])), Err("albedo=simple".into()));
+    // The wind sway and the per-vertex lighting are named.
+    let group = h3map::FourCc::new(RMFL).unwrap();
+    assert_eq!(approximations_of(group, &foliage_picks(&[])), FOLIAGE_APPROXIMATED.to_vec());
+    assert!(approximations_of(h3map::FourCc::new(RMSH).unwrap(), &picks(&[])).is_empty());
+    // cit_tree_leafa's postprocess: no diffuse_coefficient, so the layer
+    // lights at 1, as foliage's lighting entry points do.
+    let leaf = Params {
+        floats: vec![
+            ("base_map".into(), [1.0, 1.0, 0.0, 0.0]),
+            ("detail_map".into(), [1.0, 1.0, 0.0, 0.0]),
+            ("albedo_color".into(), [0.592, 0.592, 0.592, 1.0]),
+            ("alpha_test_map".into(), [1.0, 1.0, 0.0, 0.0]),
+            ("animation_amplitude_horizontal".into(), [0.04; 4]),
+        ],
+        textures: vec![
+            ("base_map".into(), Some("l\\leafa".into()), Some(0)),
+            ("detail_map".into(), Some("d\\default_detail".into()), Some(1)),
+            ("alpha_test_map".into(), Some("l\\leafa".into()), Some(3)),
+        ],
+        blend_mode: BlendMode::OPAQUE,
+        ..Default::default()
+    };
+    let s = stored(Family::Standard, &foliage_picks(&[]), &leaf, Chart::None);
+    let sh = &s.shader;
+    assert_eq!(sh.layers.len(), 1);
+    assert!(!sh.layers[0].bump);
+    assert_eq!(sh.layers[0].diffuse_coefficient, 1.0);
+    assert_eq!(sh.albedo_color, [0.592, 0.592, 0.592, 1.0]);
+    assert_eq!(sh.alpha_test, Some(Some(tags::h3_shader::map_key("l\\leafa"))));
+    assert_eq!(sh.blend_mode, BlendMode::OPAQUE);
+    assert!(sh.self_illum.is_none());
+    assert!(s.bitmaps.iter().any(|b| b == "l\\leafa"));
 }

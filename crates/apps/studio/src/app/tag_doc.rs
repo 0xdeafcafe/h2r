@@ -119,6 +119,11 @@ pub struct TagEntry {
     /// same group and name with data (`shared`, `single_player_shared`,
     /// `mainmenu`), when one was found ([`TagDoc::set_elsewhere`]).
     pub elsewhere: Option<String>,
+    /// Which game's format the tag is in: Halo 2's unless the map came with
+    /// a format table ([`TagDoc::set_formats`]). Listings show it after the
+    /// group ([`TagEntry::group_label`]); it decides whether a root carries
+    /// its engine extension.
+    pub format: tags::repo::TagFormat,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -211,6 +216,11 @@ enum Region {
 }
 
 impl TagEntry {
+    /// The group as a listing shows it: `bipd`, `bipd·h3`.
+    pub fn group_label(&self) -> String {
+        self.format.label(self.group)
+    }
+
     fn region(&self) -> Region {
         self.bsp
             .map_or(Region::Metadata, |bsp| Region::Bsp(bsp.space))
@@ -586,6 +596,7 @@ impl TagDoc {
                 access,
                 bsp,
                 elsewhere: None,
+                format: tags::repo::TagFormat::Halo2,
             });
         }
         let mut bsp_regions = HashMap::new();
@@ -682,6 +693,16 @@ impl TagDoc {
     pub fn tag(&self, id: TagId) -> Option<&TagEntry> {
         let l = self.loaded.as_ref()?;
         l.tags.get(*l.by_id.get(&id)?)
+    }
+    /// Marks each tag with its format from the map's format table (a store
+    /// level's image entry, `tags::repo::FormatTable`); a tag the table
+    /// does not hold is Halo 2's.
+    pub fn set_formats(&mut self, table: &tags::repo::FormatTable) {
+        if let Some(l) = self.loaded.as_mut() {
+            for t in &mut l.tags {
+                t.format = table.of(t.id.0);
+            }
+        }
     }
     pub(crate) fn resident(&self, id: TagId) -> bool {
         self.live_datums.as_ref().map_or_else(

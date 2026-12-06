@@ -171,6 +171,7 @@ fn the_recipe_validates_for_both_kinds() {
 fn root(len: usize) -> Tree {
     Tree {
         region: Region::Metadata,
+        format: Default::default(),
         nodes: vec![Node {
             bytes: vec![0; len],
             count: 1,

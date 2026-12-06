@@ -24,6 +24,7 @@ impl T {
     fn new(root: usize) -> Self {
         T(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![Node { bytes: vec![0; root], count: 1, size: root as u32, align: 4, fields: Vec::new() }],
             raws: Vec::new(),
             losses: Vec::new(),
@@ -458,6 +459,130 @@ fn the_multiplayer_globals_name_the_targets_scoreboard() {
     let mut short = T::new(0x10);
     short.block(0, 0x8, 1, 0x100, 0);
     assert!(set_scoreboard(&mut short.0, &h3).is_err());
+}
+
+// ---- Halo 3's global materials ---------------------------------------------
+
+mod materials {
+    use h1convert::materials::{GLOBAL_MATERIAL_SIZE as SIZE, GLOBAL_MATERIALS, sheet as x};
+
+    use super::*;
+
+    fn string(t: &mut T, n: usize, at: usize, s: &str) {
+        let f = &mut t.0.nodes[n].fields;
+        f.push((at as u32, Value::String(s.to_owned())));
+        f.sort_by_key(|f| f.0);
+    }
+
+    fn null_ref(t: &mut T, n: usize, at: usize) {
+        t.put(n, at, &[0xff; 8]);
+    }
+
+    /// Halo 2's globals with two materials: `default_material`, and
+    /// `hard_metal_thin` (friction 0.5, a small and a medium sound, its
+    /// material effects).
+    fn globals() -> Tree {
+        let mut t = T::new(0x284);
+        let m = t.block(0, GLOBAL_MATERIALS, 2, SIZE, 0);
+        string(&mut t, m, 0, "default_material");
+        string(&mut t, m, SIZE, "hard_metal_thin");
+        t.put(m, SIZE + x::FRICTION, &0.5f32.to_le_bytes());
+        for i in 0..x::SWEETENER_COUNT {
+            null_ref(&mut t, m, x::SWEETENERS + 8 * i);
+            null_ref(&mut t, m, SIZE + x::SWEETENERS + 8 * i);
+        }
+        t.reference(m, SIZE + x::SWEETENERS, &k(b"snd!", "h2\\metal_small"));
+        t.reference(m, SIZE + x::SWEETENERS + 8, &k(b"snd!", "h2\\metal_medium"));
+        t.reference(m, SIZE + 0xac, &k(b"foot", "h2\\metal"));
+        t.0
+    }
+
+    /// A sheet of one Halo 3 material for element `index`: the fence, on
+    /// `alias`, friction 0.9, restitution 0.1, density 3, its own small
+    /// sound and no medium one.
+    fn sheet(index: i16, alias: &str) -> Tree {
+        let mut t = T::new(0x284);
+        let m = t.block(0, GLOBAL_MATERIALS, 1, x::ELEMENT, 0);
+        string(&mut t, m, x::NAME, "hard_metal_thin_hum_fence");
+        string(&mut t, m, x::PARENT_NAME, "hard_metal_thin");
+        string(&mut t, m, x::GENERAL_ARMOR, "metal");
+        string(&mut t, m, x::ALIAS, alias);
+        t.put(m, x::FRICTION, &0.9f32.to_le_bytes());
+        t.put(m, x::RESTITUTION, &0.1f32.to_le_bytes());
+        t.put(m, x::DENSITY, &3.0f32.to_le_bytes());
+        t.put(m, x::INDEX, &index.to_le_bytes());
+        for i in 0..x::SWEETENER_COUNT {
+            null_ref(&mut t, m, x::SWEETENERS + 8 * i);
+        }
+        t.reference(m, x::SWEETENERS, &k(b"snd!", "halo3\\fence_small"));
+        t.0
+    }
+
+    fn materials(tree: &Tree) -> &Node {
+        &tree.nodes[child(tree, 0, GLOBAL_MATERIALS as u32).unwrap()]
+    }
+
+    /// Ported: element 2 is the fence, with Halo 3's name, parent, armor,
+    /// physics and sweeteners over its alias's bytes; the alias's material
+    /// effects stand; the root's count is 3; the extension is not copied.
+    #[test]
+    fn a_ported_material_is_appended_with_its_own_values() {
+        let mut g = globals();
+        assert_eq!(append_materials(&mut g, &sheet(2, "hard_metal_thin"), true), Ok(1));
+        let m = materials(&g);
+        assert_eq!((m.count, m.size as usize, m.bytes.len()), (3, SIZE, 3 * SIZE));
+        assert_eq!(&g.nodes[0].bytes[GLOBAL_MATERIALS..GLOBAL_MATERIALS + 4], &3u32.to_le_bytes());
+        let e = 2 * SIZE;
+        assert_eq!(string_at(m, e + x::NAME).as_deref(), Some("hard_metal_thin_hum_fence"));
+        assert_eq!(string_at(m, e + x::PARENT_NAME).as_deref(), Some("hard_metal_thin"));
+        assert_eq!(string_at(m, e + x::GENERAL_ARMOR).as_deref(), Some("metal"));
+        assert_eq!(f32_at(m, e + x::FRICTION), 0.9);
+        assert_eq!(f32_at(m, e + x::RESTITUTION), 0.1);
+        assert_eq!(f32_at(m, e + x::DENSITY), 3.0);
+        assert_eq!(ref_at(m, e + x::SWEETENERS), Some(k(b"snd!", "halo3\\fence_small")));
+        assert!(is_empty_slot(m, e + x::SWEETENERS + 8), "Halo 3 has no medium sound: none plays");
+        assert_eq!(ref_at(m, e + 0xac), Some(k(b"foot", "h2\\metal")), "the alias's material effects stand");
+        // Elements 0 and 1 are as they were.
+        assert_eq!(string_at(m, SIZE + x::NAME).as_deref(), Some("hard_metal_thin"));
+        assert_eq!(f32_at(m, SIZE + x::FRICTION), 0.5);
+        assert_eq!(ref_at(m, SIZE + x::SWEETENERS), Some(k(b"snd!", "h2\\metal_small")));
+        let mut sorted = m.fields.clone();
+        sorted.sort_by_key(|f| f.0);
+        assert_eq!(sorted, m.fields);
+    }
+
+    /// Not ported (a Halo 1 or Halo 2 build of a Halo 3 level): element 2
+    /// is a copy of the alias under the fence's name, so the level's index
+    /// 2 resolves to Halo 2's thin metal.
+    #[test]
+    fn an_aliased_material_is_its_halo2_alias_under_the_halo3_name() {
+        let mut g = globals();
+        assert_eq!(append_materials(&mut g, &sheet(2, "hard_metal_thin"), false), Ok(1));
+        let m = materials(&g);
+        let e = 2 * SIZE;
+        assert_eq!(string_at(m, e + x::NAME).as_deref(), Some("hard_metal_thin_hum_fence"));
+        assert_eq!(string_at(m, e + x::PARENT_NAME), None);
+        assert_eq!(f32_at(m, e + x::FRICTION), 0.5);
+        assert_eq!(ref_at(m, e + x::SWEETENERS), Some(k(b"snd!", "h2\\metal_small")));
+        assert_eq!(ref_at(m, e + x::SWEETENERS + 8), Some(k(b"snd!", "h2\\metal_medium")));
+        assert!(!named(&g).contains(&k(b"snd!", "halo3\\fence_small")));
+    }
+
+    /// A sheet made after another count of Halo 2 materials, an alias the
+    /// globals lack, and globals with no materials are errors; a sheet with
+    /// no materials appends none.
+    #[test]
+    fn a_sheet_that_does_not_fit_the_globals_is_an_error() {
+        let e = append_materials(&mut globals(), &sheet(5, "hard_metal_thin"), true).unwrap_err();
+        assert!(e.contains("element 5") && e.contains("2 materials"), "{e}");
+        let e = append_materials(&mut globals(), &sheet(2, "mystery"), false).unwrap_err();
+        assert!(e.contains("mystery"), "{e}");
+        let e = append_materials(&mut T::new(0x284).0, &sheet(0, "default_material"), true).unwrap_err();
+        assert!(e.contains("no materials"), "{e}");
+        let mut g = globals();
+        assert_eq!(append_materials(&mut g, &T::new(0x284).0, true), Ok(0));
+        assert_eq!(materials(&g).count, 2);
+    }
 }
 
 /// Resolve the model from the Elite biped, even when their paths differ and

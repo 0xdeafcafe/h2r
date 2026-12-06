@@ -14,6 +14,22 @@ pub fn bytes(r: &dyn TagBytes, at: u32, len: u32) -> Result<Vec<u8>, Fault> {
     Ok(buf)
 }
 
+/// The root of a group with an engine extension area
+/// (docs/formats/tags/tag-definitions.md, "Engine extensions"): the whole
+/// root at `at` for a tag in the extension's format (Halo 3's, by the
+/// loaded map's format table, [`TagBytes::format_at`]), whose root always
+/// reaches `len`; for any other tag, `retail` bytes and zeros for the
+/// area. A retail tag's root ends at `retail` and the bytes after it are
+/// another block's or tag's, so they are never read for it.
+pub fn extended(r: &dyn TagBytes, at: u32, retail: u32, len: u32) -> Result<Vec<u8>, Fault> {
+    if r.format_at(at) == tags::defs::EXTENSION_FORMAT {
+        return bytes(r, at, len);
+    }
+    let mut buf = bytes(r, at, retail)?;
+    buf.resize(len as usize, 0);
+    Ok(buf)
+}
+
 pub fn u8_at(b: &[u8], o: usize) -> u8 {
     b[o]
 }

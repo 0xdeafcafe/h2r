@@ -1,0 +1,49 @@
+# globals: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# Only the global materials block is named (h3convert::materials; docs/tools/h3/geometry.md,
+# "Global materials"); every other byte of the root is kept raw.
+group matg 0x554 globals
+  0x17c block materials 0x170
+    0x0 stringid name
+    0x4 stringid parent_name
+    0x8 i16 material_index
+    0xa flags16 flags 0=flammable 1=biomass 2=rad_xfer_interior
+    0xc stringid general_armor
+    0x10 stringid specific_armor
+    0x14 flags32 physics_flags
+    0x18 f32 friction
+    0x1c f32 restitution
+    0x20 f32 density
+    0x24 block water_drag_properties 0x28
+      0x0 f32 drag_k
+      0x4 f32 drag_q
+      0x8 f32 drag_e
+      0x10 f32 super_floater
+      0x14 f32 floater
+      0x18 f32 neutral
+      0x1c f32 sinker
+      0x20 f32 super_sinker
+    0x30 tagref breakable_surface
+    0x40 tagref sound_sweetener_small
+    0x50 tagref sound_sweetener_medium
+    0x60 tagref sound_sweetener_large
+    0x70 tagref sound_sweetener_rolling
+    0x80 tagref sound_sweetener_grinding
+    0x90 tagref sound_sweetener_melee_small
+    0xa0 tagref sound_sweetener_melee_medium
+    0xb0 tagref sound_sweetener_melee_large
+    0xc0 tagref effect_sweetener_small
+    0xd0 tagref effect_sweetener_medium
+    0xe0 tagref effect_sweetener_large
+    0xf0 tagref effect_sweetener_rolling
+    0x100 tagref effect_sweetener_grinding
+    0x110 tagref effect_sweetener_melee
+    0x120 tagref water_ripple_small
+    0x130 tagref water_ripple_medium
+    0x140 tagref water_ripple_large
+    0x150 flags32 sweetener_inheritance_flags 0=sound_small 1=sound_medium 2=sound_large 3=sound_rolling 4=sound_grinding 5=sound_melee_small 6=sound_melee_medium 7=sound_melee_large 8=effect_small 9=effect_medium 10=effect_large 11=effect_rolling 12=effect_grinding 13=effect_melee 14=water_ripple_small 15=water_ripple_medium 16=water_ripple_large
+    0x154 tagref material_effects
+    0x164 block underwater_proxies 0xc
+      0x0 stringid underwater_material
+      0x4 stringid proxy_material
+      0x8 i16 underwater_material_index
+      0xa i16 proxy_material_index

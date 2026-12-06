@@ -38,6 +38,12 @@ pub enum Error {
     /// A format or kind with no Halo 2 equivalent and no named conversion.
     #[error("unsupported: {0}")]
     Unsupported(String),
+    /// An array bitmap: Halo 2 has no texture array, so it is no Halo 2
+    /// `bitm`. The import's other outputs read the arrays the game draws
+    /// from the map (the lightmap bundle, the water pack;
+    /// docs/tools/h3/bitmaps.md, "Arrays").
+    #[error("array bitmap: {0}")]
+    Array(String),
 }
 
 /// Result alias for this crate.

@@ -169,6 +169,9 @@ fn disc_guardian_renders_through_the_standard_family() {
                 placeholder.push(format!("{}: {why}", m.path));
                 Halo3Shader { albedo_color: [1.0, 0.0, 1.0, 1.0], ..Default::default() }
             }
+            // A decal system's material names its `decs` (decals.rs): the
+            // render method is inline there, no tag of its own to read here.
+            (Ok(_), None) if m.group == h3map::FourCc::new(crate::decals::GROUP).unwrap() => Halo3Shader::default(),
             (Ok(_), None) => panic!("{}: a native material whose render method does not read", m.path),
         };
         looks.insert(i as u16, H3Look { tag: TagId(i as u32), shader });
@@ -288,7 +291,7 @@ fn disc_guardian_renders_through_the_standard_family() {
             Look::Untextured => Camera::at(EXPOSURE),
             Look::Lit => Camera::of(bundle),
         };
-        let mut world_h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut maps, bundle, camera).unwrap();
+        let mut world_h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut maps, bundle, camera, native_render::h3::world::LevelFog::Halo2).unwrap();
         assert!(world_h3.pipelines(&ctx.device, color_format, depth_format, &wgpu::StencilState::default()));
         for (dir, forward) in [("x+", [1.0, 0.0, 0.0]), ("x-", [-1.0, 0.0, 0.0]), ("y+", [0.0, 1.0, 0.0]), ("y-", [0.0, -1.0, 0.0])] {
             let camera = frame_types::camera::RenderCamera {

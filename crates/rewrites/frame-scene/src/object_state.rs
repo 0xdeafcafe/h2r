@@ -318,6 +318,11 @@ pub struct ObjectRecord {
     /// source does not read.
     #[serde(skip)]
     pub light: Option<SourceLight>,
+    /// The rounds in magazine 0 when the object is a weapon with a
+    /// magazine (body `+0x22c`, `i16`; the weapon definition's `+0x2c0`
+    /// counts magazines), as Halo 2's `primary_ammunition_ones` and
+    /// `_tens` (`0x000ffb4d`, `0x000ffbbd`) read them; `None` otherwise.
+    pub rounds: Option<i32>,
 }
 
 /// A view's records: its globals and each visible object's and
@@ -376,6 +381,7 @@ mod tests {
             extra_resident: Some(false),
             pass: None,
             light: None,
+            rounds: None,
         }
     }
 
