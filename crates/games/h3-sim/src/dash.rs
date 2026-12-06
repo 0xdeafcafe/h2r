@@ -17,7 +17,7 @@
 //! | the end limit on the velocity | `0x822f4ac8` |
 //!
 //! **Halo 3's own tracker and steering are not ported** (owner, 2026-12-07:
-//! close enough, not exact; docs/rewrites/h3-bipeds.md, "Stun, impulse and
+//! close enough, not exact; docs/games/h3/bipeds.md, "Stun, impulse and
 //! the lunge"). The melee lunge is Halo 2's (its facing and the motion the
 //! melee animation carries, which reaches the biped through the step's
 //! root-motion path; **S**: not run in the game by this lane), with Halo 3's

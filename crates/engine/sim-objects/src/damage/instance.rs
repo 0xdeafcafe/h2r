@@ -278,7 +278,7 @@ pub trait InstanceHost {
     /// record and the game's options and calls the step's `aftermath` with
     /// its tag bytes and a host of its own. The default does nothing: a
     /// host without it leaves the step's aftermath unrun, which
-    /// docs/rewrites/h3-bipeds.md ("The engine host") names.
+    /// docs/games/h3/bipeds.md ("The engine host") names.
     fn strike_aftermath(&mut self, victim: Datum, record: u32, damage: u32, step: &dyn damage_steps::DamageStep) {
         let _ = (victim, record, damage, step);
     }

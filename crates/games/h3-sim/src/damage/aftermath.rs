@@ -1,5 +1,5 @@
 //! What a hit leaves on a Halo 3 biped once its shield and body are settled
-//! (docs/rewrites/h3-bipeds.md, "Stun, impulse and the lunge"): a player's
+//! (docs/games/h3/bipeds.md, "Stun, impulse and the lunge"): a player's
 //! movement stun ([`crate::stun::hit`], `0x82326710..0x82326840`) and the
 //! `biped_stun` task an EMP starts ([`crate::stun::start`], **S**: the task's
 //! trigger is not traced; the EMP on a `stunned_by_emp_damage` biped is the
