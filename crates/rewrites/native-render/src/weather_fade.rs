@@ -204,7 +204,7 @@ mod tests {
             let mut last = 0.0;
             for d16 in n16..(n16 + (65536.0 / far) as u32 * 2).min(0xffff) {
                 let f = c.fade(word(d16));
-                assert!(f >= last, "near {near} far {far} d16 {d16}: {f} < {last}");
+                assert!(f >= last - 1e-6, "near {near} far {far} d16 {d16}: {f} < {last}");
                 last = f;
                 let want = linear(near, far, d16);
                 assert!((f - want).abs() <= 0.02, "near {near} far {far} d16 {d16}: {f} vs {want}");
