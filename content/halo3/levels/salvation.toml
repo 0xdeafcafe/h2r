@@ -1,0 +1,26 @@
+# Salvation's (Epitaph's) level content for Halo 2's engine, read by `h2
+# import halo3` (docs/tools/h3/scenario.md). Every value here is authored for
+# the level, not read from the Halo 3 map.
+
+# The retail Halo 2 multiplayer level whose first starting location, netgame
+# flag and netgame equipment entry each converted one is written on, as for
+# Guardian. A Forerunner ruin at dusk: Lockout. It must be extracted into the
+# store (`h2 tags extract`).
+base = "lockout"
+
+# Halo 2 fog, authored. Halo 3 draws Epitaph's surfaces and sky under its
+# atmosphere's first setting (`skya` levels\multi\salvation\sky\salvation,
+# `haze`: a dark brown colour (0.215, 0.2, 0.145), Rayleigh and Mie
+# multipliers both 0.009, sun phase 0.8, bias -100, so a faint, dusky veil;
+# its clusters name none, so the first is taken; docs/tools/h3/objects.md,
+# "The sky's atmosphere"). The level geometry takes this fog instead: a
+# thin, warm brown dusk haze that only shows far out.
+[fog]
+color = [0.30, 0.27, 0.20]
+density = 0.20
+start = 60.0
+opaque = 450.0
+
+# The sky's fallback colour (`sky +0x34`), authored: a dim dusk brown-grey.
+[sky]
+fallback_color = [0.34, 0.31, 0.26]

@@ -7,7 +7,7 @@ use crate::{
 };
 use agent_proto::{
     Boundary, RpcError, code, method,
-    probe::{self, Animation, Hit, Weapon},
+    probe::{self, Animation, Hit, Move, Weapon},
 };
 use guest_layout::{DatumHandle, GuestMemory, MemFault, view::objects};
 use live_telemetry::layout as l;
@@ -65,6 +65,53 @@ fn weapon_state(m: &dyn GuestMemory, object: u32) -> Result<Value, RpcError> {
         "reserve": m.u16(w.addr + l::WEAPON_MAGAZINE_RESERVE).map_err(fault)? as i16,
         "magazine_state": m.u8(w.addr + 0x228).map_err(fault)?, "heat":heat}),
     )
+}
+
+/// A biped's movement state at a tick boundary: position, velocity,
+/// horizontal speed, the physics mode byte, the airborne flag and counter,
+/// and the ground support (its normal, `null` while nothing supports it).
+fn move_state(m: &dyn GuestMemory, body: u32) -> Result<Value, RpcError> {
+    let position = m.vec3(body + l::BODY_POSITION).map_err(fault)?;
+    let velocity = m.vec3(body + l::BODY_VELOCITY).map_err(fault)?;
+    let normal = m.vec3(body + l::BIPED_SUPPORT_NORMAL).map_err(fault)?;
+    if !position.iter().chain(&velocity).all(|v| v.is_finite()) {
+        return Err(unavailable("non-finite biped position or velocity"));
+    }
+    let flags = m.u16(body + l::BIPED_FLAGS).map_err(fault)?;
+    let supported = m.u8(body + l::BIPED_SUPPORT_FLAGS).map_err(fault)? & l::BIPED_SUPPORT_COPIED != 0
+        && normal.iter().all(|v| v.is_finite());
+    Ok(json!({
+        "position": position,
+        "velocity": velocity,
+        "speed": (velocity[0] * velocity[0] + velocity[1] * velocity[1]).sqrt(),
+        "mode": m.u8(body + l::BIPED_PHYSICS_MODE).map_err(fault)?,
+        "airborne": flags & 1 != 0,
+        "airborne_ticks": m.u8(body + l::BIPED_AIRBORNE_TICKS).map_err(fault)? as i8,
+        "ground_normal": supported.then_some(normal),
+    }))
+}
+
+/// A `probe.move` script: each step a whole positive tick count, valid
+/// pad values, the total within the capture.
+fn check_move_steps(steps: &[agent_proto::PadStep], ticks: u64) -> Result<(), RpcError> {
+    if steps.is_empty() {
+        return Err(invalid("steps must fit the capture"));
+    }
+    let mut duration = 0;
+    for step in steps {
+        step.check().map_err(invalid)?;
+        if step.ms.is_some() || step.reads.is_some() {
+            return Err(invalid("use tick durations"));
+        }
+        duration += step
+            .ticks
+            .filter(|n| (1..=ticks).contains(n))
+            .ok_or_else(|| invalid("each step needs a positive tick duration within the capture"))?;
+    }
+    if duration > ticks {
+        return Err(invalid("steps must fit the capture"));
+    }
+    Ok(())
 }
 
 pub(crate) fn line(
@@ -193,6 +240,64 @@ impl Probes {
                         }
                         row["tick"] = json!(tick);
                         row["shots"] = json!(std::mem::take(&mut c.shots));
+                        rows.push(row);
+                        Ok(())
+                    })();
+                    if let Err(e) = sample {
+                        return Some(Err(e));
+                    }
+                    (rows.len() as u64 == p.ticks)
+                        .then(|| Ok(json!({"initial":initial,"ticks":rows})))
+                }),
+            );
+            Ok(Value::Null)
+        });
+
+        let (probes, session) = (self.clone(), sim.clone());
+        agent.add_game_method(probe::method::MOVE, Access::Act, move |p, ctx| {
+            session.writable_session(ctx)?;
+            let p: Move = params(p)?;
+            check_move_steps(&p.steps, p.ticks)?;
+            let capture = probes.begin(p.ticks, None)?;
+            let (initial, port) = ctx.with_guest(|m| {
+                let player = state::player(m, p.player)?;
+                let port = m.i32(player.addr + l::PLAYER_CONTROLLER).map_err(fault)?;
+                if !(0..4).contains(&port) {
+                    return Err(invalid("move probe needs a local controller"));
+                }
+                let body = state::unit(m, player)?
+                    .ok_or_else(|| unavailable("the player has no unit now"))?;
+                Ok((move_state(m, body.addr)?, port))
+            })?;
+            let start = ctx
+                .at
+                .tick
+                .ok_or_else(|| unavailable("missing engine tick"))?;
+            ctx.host(method::INPUT_PAD, json!({"player":port, "steps":p.steps}))
+                .ok_or_else(|| unavailable("no input tap"))??;
+            let mut rows = Vec::new();
+            ctx.defer(
+                p.ticks + 2,
+                Box::new(move |ctx| {
+                    if ctx.at.boundary != Boundary::Tick {
+                        return None;
+                    }
+                    let _hold = &capture;
+                    let sample = (|| {
+                        let tick = ctx
+                            .at
+                            .tick
+                            .ok_or_else(|| unavailable("missing engine tick"))?;
+                        if tick != start + rows.len() as u64 + 1 {
+                            return Err(unavailable("non-contiguous engine ticks"));
+                        }
+                        let mut row = ctx.with_guest(|m| {
+                            let player = state::player(m, p.player)?;
+                            let body = state::unit(m, player)?
+                                .ok_or_else(|| unavailable("the biped is gone during capture"))?;
+                            move_state(m, body.addr)
+                        })?;
+                        row["tick"] = json!(tick);
                         rows.push(row);
                         Ok(())
                     })();
@@ -416,5 +521,76 @@ mod tests {
         assert_eq!(origin, [5., 9., 0.]);
         assert_eq!(dir, [0., 1., 0.]);
         assert!(line(&m, id, Some(1), [1.; 3], [2.; 3]).unwrap().is_none());
+    }
+
+    fn pad(left: [f32; 2], ticks: Option<u64>) -> agent_proto::PadStep {
+        agent_proto::PadStep { left, ticks, ..Default::default() }
+    }
+
+    #[test]
+    fn move_state_reports_the_biped_fields() {
+        let mut m = guest_layout::testing::FakeGuest::new();
+        m.map(0x4000, 0x600);
+        let at = 0x4000;
+        m.put_f32(at + l::BODY_POSITION, 1.)
+            .put_f32(at + l::BODY_POSITION + 4, 2.)
+            .put_f32(at + l::BODY_POSITION + 8, 3.)
+            .put_f32(at + l::BODY_VELOCITY, 3.)
+            .put_f32(at + l::BODY_VELOCITY + 4, 4.)
+            .put_f32(at + l::BODY_VELOCITY + 8, -1.)
+            .put_u8(at + l::BIPED_PHYSICS_MODE, 1)
+            .put_u16(at + l::BIPED_FLAGS, 0)
+            .put_f32(at + l::BIPED_SUPPORT_NORMAL + 8, 1.)
+            .put_u8(at + l::BIPED_SUPPORT_FLAGS, l::BIPED_SUPPORT_COPIED);
+        let v = move_state(&m, at).unwrap();
+        assert_eq!(v["position"], json!([1., 2., 3.]));
+        assert_eq!(v["velocity"], json!([3., 4., -1.]));
+        assert_eq!(v["speed"], json!(5.));
+        assert_eq!(v["mode"], json!(1));
+        assert_eq!(v["airborne"], json!(false));
+        assert_eq!(v["ground_normal"], json!([0., 0., 1.]));
+    }
+
+    #[test]
+    fn move_state_airborne_has_no_ground_and_counts_ticks() {
+        let mut m = guest_layout::testing::FakeGuest::new();
+        m.map(0x4000, 0x600);
+        let at = 0x4000;
+        m.put_u8(at + l::BIPED_PHYSICS_MODE, 2)
+            .put_u16(at + l::BIPED_FLAGS, 1)
+            .put_u8(at + l::BIPED_AIRBORNE_TICKS, 7)
+            .put_u8(at + l::BIPED_SUPPORT_FLAGS, 0);
+        let v = move_state(&m, at).unwrap();
+        assert_eq!(v["airborne"], json!(true));
+        assert_eq!(v["airborne_ticks"], json!(7));
+        assert_eq!(v["mode"], json!(2));
+        assert!(v["ground_normal"].is_null());
+    }
+
+    #[test]
+    fn move_state_rejects_non_finite_and_unmapped() {
+        let mut m = guest_layout::testing::FakeGuest::new();
+        m.map(0x4000, 0x600);
+        m.put_f32(0x4000 + l::BODY_VELOCITY, f32::NAN);
+        assert!(move_state(&m, 0x4000).is_err());
+        assert!(move_state(&m, 0x9000).is_err());
+    }
+
+    #[test]
+    fn move_script_validation() {
+        let fwd = [0., 1.];
+        assert!(check_move_steps(&[pad(fwd, Some(60)), pad([0.; 2], Some(30))], 90).is_ok());
+        assert!(check_move_steps(&[], 90).is_err());
+        assert!(check_move_steps(&[pad(fwd, Some(91))], 90).is_err());
+        assert!(check_move_steps(&[pad(fwd, Some(50)), pad(fwd, Some(50))], 90).is_err());
+        assert!(check_move_steps(&[pad(fwd, None)], 90).is_err());
+        assert!(check_move_steps(&[pad(fwd, Some(0))], 90).is_err());
+        assert!(check_move_steps(&[pad([2., 0.], Some(5))], 90).is_err());
+        let mut ms = pad(fwd, Some(5));
+        ms.ms = Some(100);
+        assert!(check_move_steps(&[ms], 90).is_err());
+        let mut btn = pad(fwd, Some(5));
+        btn.buttons = vec!["jump".into()];
+        assert!(check_move_steps(&[btn], 90).is_err());
     }
 }

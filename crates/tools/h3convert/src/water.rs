@@ -27,15 +27,19 @@ use crate::{Result, invalid};
 /// The water render method group.
 pub const RMW: &str = "rmw ";
 
-/// The options each category may pick, as decoded from Valhalla's
-/// `riverworld_water_rough` (its vertex and pixel microcode): another
-/// pick refuses the look.
+/// The options each category may pick: Valhalla's `riverworld_water_rough`
+/// decode (its vertex and pixel microcode), widened by the render method
+/// definition's option data (`shaders\water`, each option's `rmop`
+/// parameters; docs/tools/h3/notes/2026-12-06-water-shader-evidence.md,
+/// "Options of the other maps"): `watercolor` `pure` reads only
+/// `water_color_pure`, `bankalpha` `paint` only the colour map's alpha.
+/// Another pick refuses the look.
 pub const ACCEPTED: &[(&str, &[&str])] = &[
     ("waveshape", &["default"]),
-    ("watercolor", &["texture"]),
+    ("watercolor", &["texture", "pure"]),
     ("reflection", &["static"]),
     ("refraction", &["dynamic"]),
-    ("bankalpha", &["depth"]),
+    ("bankalpha", &["depth", "paint"]),
     ("appearance", &["default"]),
     ("global_shape", &["none", "paint", "depth"]),
     ("foam", &["none", "auto", "paint", "both"]),
@@ -207,8 +211,14 @@ pub fn build(
         },
         reflection: 1,
         refraction: 1,
-        bank_alpha: 1,
-        watercolor: 1,
+        bank_alpha: match pick("bankalpha") {
+            "paint" => 2,
+            _ => 1,
+        },
+        watercolor: match pick("watercolor") {
+            "pure" => 0,
+            _ => 1,
+        },
     };
     let float = |n: &str| floats.iter().find(|(f, _)| f == n).map(|(_, v)| *v);
     let need = |n: &str| float(n).ok_or_else(|| format!("the template gives no {n}"));
@@ -227,8 +237,17 @@ pub fn build(
     if options.global_shape == 2 {
         set(param::GLOBALSHAPE_INFLUENCE_DEPTH, &[x("globalshape_infuence_depth")?]);
     }
+    if options.watercolor == 1 {
+        set(param::WATERCOLOR_COEFFICIENT, &[x("watercolor_coefficient")?]);
+    } else {
+        // The pure option has no coefficient: the colour is drawn as given.
+        set(param::WATERCOLOR_COEFFICIENT, &[1.0]);
+        set(param::WATER_COLOR_PURE, &need("water_color_pure")?[..3]);
+    }
+    if options.bank_alpha == 1 {
+        set(param::BANKALPHA_INFLUENCE_DEPTH, &[x("bankalpha_infuence_depth")?]);
+    }
     for (at, n) in [
-        (param::WATERCOLOR_COEFFICIENT, "watercolor_coefficient"),
         (param::REFLECTION_COEFFICIENT, "reflection_coefficient"),
         (param::SUNSPOT_CUT, "sunspot_cut"),
         (param::SHADOW_INTENSITY_MARK, "shadow_intensity_mark"),
@@ -237,7 +256,6 @@ pub fn build(
         (param::REFRACTION_EXTINCT_DISTANCE, "refraction_extinct_distance"),
         (param::MINIMAL_WAVE_DISTURBANCE, "minimal_wave_disturbance"),
         (param::REFRACTION_DEPTH_DOMINANT_RATIO, "refraction_depth_dominant_ratio"),
-        (param::BANKALPHA_INFLUENCE_DEPTH, "bankalpha_infuence_depth"),
         (param::FRESNEL_COEFFICIENT, "fresnel_coefficient"),
     ] {
         set(at, &[x(n)?]);
@@ -286,7 +304,8 @@ pub fn build(
         (map::DISPLACEMENT, "wave_displacement_array", Layout::Array, true),
         (map::SLOPE, "wave_slope_array", Layout::Array, true),
         (map::SHAPE, "global_shape_texture", Layout::Flat, options.global_shape == 1),
-        (map::WATERCOLOR, "watercolor_texture", Layout::Flat, true),
+        // Read as the colour, or for its alpha as the painted bank.
+        (map::WATERCOLOR, "watercolor_texture", Layout::Flat, options.watercolor == 1 || options.bank_alpha == 2),
         (map::ENVIRONMENT, "environment_map", Layout::Cube, true),
         (map::FOAM, "foam_texture", Layout::Flat, options.foam != 0),
         (map::FOAM_DETAIL, "foam_texture_detail", Layout::Flat, options.foam != 0),

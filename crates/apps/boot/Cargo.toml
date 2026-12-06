@@ -14,6 +14,8 @@ h1-runtime = { path = "../../extensions/h1-runtime" }
 # (docs/dev/crate-structure.md, S3).
 render-bridge = { path = "../../rewrites/render-bridge", default-features = false }
 sim-bridge = { path = "../../rewrites/sim-bridge" }
+# Halo 3's movement step, registered at startup (docs/dev/multi-game.md).
+h3-sim = { path = "../../games/h3-sim" }
 # The tick table `h2 graph` reads (registration::tick_edges).
 engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
 film = { path = "../../live/film" }

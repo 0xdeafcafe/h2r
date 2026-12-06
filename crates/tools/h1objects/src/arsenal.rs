@@ -1229,7 +1229,10 @@ pub(crate) fn damage_with_scale(
         "damage_upper_bound",
         Val::floats(&[f(H1_DAMAGE_UPPER), f(H1_DAMAGE_UPPER + 4)]),
     )?;
-    built(d, &r)
+    // A Halo 1 tag: the root reaches the end of Halo 1's extension, which
+    // holds the dialogue category and impulse (`h1=` in `defs/jpt_.txt`).
+    defs::to_built_as(d, &r, tags::repo::TagFormat::Halo1, &mut |_| None)
+        .map_err(|e| Error::Invalid(e.to_string()))
 }
 
 /// Minimum Halo 1 `jpt!` bytes for the scalar damage and feedback fields.

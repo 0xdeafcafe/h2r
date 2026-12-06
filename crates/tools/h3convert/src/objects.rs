@@ -46,6 +46,7 @@ use tags::collision::{BSP_BLOCKS_SIZE, BSP_PHYSICS_SIZE, BSP_SIZE, BSP_STRIDES, 
 use tags::defs::{self, Defs, Record, Target, Val};
 use tags::repo::TagKey;
 
+use crate::devices;
 use crate::model::{self, RenderModel};
 use crate::structure::{block, int, key};
 use crate::{Error, Result, collision, invalid};
@@ -76,7 +77,29 @@ pub mod hlmt {
 /// Halo 2 object types (`obje +0`; docs/formats/tags/objects.md).
 pub const SCENERY_TYPE: u32 = 6;
 pub const MACHINE_TYPE: u32 = 7;
+pub const CONTROL_TYPE: u32 = 8;
 pub const CRATE_TYPE: u32 = 11;
+pub const CREATURE_TYPE: u32 = 12;
+/// The native terminal, Halo 2's list having none: the number after its
+/// last type (`crea`, 12), written by the terminal slice
+/// (docs/rewrites/sim-objects/devices.md); nothing writes it yet.
+pub const TERMINAL_TYPE: u32 = 13;
+
+/// The Halo 2 object type of Halo 3's object type `h3`
+/// (`h3map` `defs/scen.txt`): Halo 3's list has a terminal at 4 where
+/// Halo 2's has a garbage object, and its sound scenery, crate and
+/// creature sit one lower. `None` for a type Halo 2 has no place for
+/// (giant, effect scenery).
+pub fn halo2_object_type(h3: u16) -> Option<u32> {
+    Some(match h3 {
+        0..=3 | 5..=8 => u32::from(h3),
+        4 => TERMINAL_TYPE,
+        9 => crate::sound_scenery::SOUND_SCENERY_TYPE,
+        10 => CRATE_TYPE,
+        11 => CREATURE_TYPE,
+        _ => return None,
+    })
+}
 /// `mach +0x11c`: platform, the machine type with no behaviour of its own
 /// (a door runs its open timer, a gear loops its position;
 /// `h1objects::rebuild::FIXTURE_MACHINE_TYPE`).
@@ -473,8 +496,11 @@ fn set(r: &mut Record, path: &str, v: Val) -> Result<()> {
     r.set(path, v).map_err(|e| invalid(e.to_string()))
 }
 
+/// The tag's root in Halo 3's format, the store's: a group with an engine
+/// extension has its whole root, the extension at its defaults when the
+/// record sets none (`defs::to_built_as`).
 fn built(d: &tags::defs::StructDef, r: &Record) -> Result<Block> {
-    defs::to_built(d, r, &mut |_| None).map_err(|e| invalid(e.to_string()))
+    defs::to_built_as(d, r, tags::repo::TagFormat::Halo3, &mut |_| None).map_err(|e| invalid(e.to_string()))
 }
 
 /// `hlmt +0x58`: the materials (`0x14` each; `h1objects::rebuild::HLMT_MATERIALS`).
@@ -722,11 +748,31 @@ pub fn hlmt_root_variants(
 /// bounding sphere and model, the render model as its one predicted
 /// resource (kind 2, index -1, as every retail vehicle lists its `mode`).
 pub fn object_root(group: &[u8; 4], h: &Header, hlmt: TagId, mode: TagId) -> Result<Block> {
+    let r = object_record(group, h, hlmt, mode)?;
+    built(def(group), &r)
+}
+
+/// [`object_root`] for a machine or control with its Halo 3 device data
+/// ([`devices`]): the retail device fields set and the extension filled.
+/// An error when `src` is not `group`'s kind.
+pub fn device_root(group: &[u8; 4], h: &Header, hlmt: TagId, mode: TagId, src: &devices::Source) -> Result<Block> {
+    if src.group() != group {
+        return Err(invalid(format!("a {} device cannot be written as {}", FourCC(*src.group()), FourCC(*group))));
+    }
+    let mut r = object_record(group, h, hlmt, mode)?;
+    devices::apply(&mut r, src)?;
+    built(def(group), &r)
+}
+
+/// The object header's record for `group`: the type, bounding sphere,
+/// model and predicted resource.
+fn object_record(group: &[u8; 4], h: &Header, hlmt: TagId, mode: TagId) -> Result<Record> {
     let d = def(group);
     let mut r = defs::default_record(d);
     let (obje, ty) = match group {
         b"scen" => ("object", SCENERY_TYPE),
         b"mach" => ("devi.obje", MACHINE_TYPE),
+        b"ctrl" => ("devi.obje", CONTROL_TYPE),
         b"bloc" => ("object", CRATE_TYPE),
         g => return Err(invalid(format!("no Halo 2 object root for {}", FourCC(*g)))),
     };
@@ -743,7 +789,7 @@ pub fn object_root(group: &[u8; 4], h: &Header, hlmt: TagId, mode: TagId) -> Res
     if group == b"mach" {
         set(&mut r, "machine_type", Val::Enum(PLATFORM))?;
     }
-    built(d, &r)
+    Ok(r)
 }
 
 /// A static crate's Halo 2 physics model from its converted collision `c`,
@@ -909,11 +955,23 @@ pub fn convert_object<R: Read + Seek>(
     if &source.group.0 == b"ctrl" {
         losses.push((
             source.clone(),
-            "placed as a machine: Halo 2's control placements (scenario +0xb8) have no checked layout; it does not operate".into(),
+            "placed as an inert machine: Halo 2's control placements (scenario +0xb8) have no checked layout, so the converted `ctrl` tag beside it is not placed yet (docs/rewrites/sim-objects/devices.md, slice 2)".into(),
         ));
     }
     let bytes = set.main.read_tag(id)?;
     let h = Header::read(&bytes, &what)?;
+    let device = match &source.group.0 {
+        b"mach" | b"ctrl" => {
+            let d = devices::read(&mut set.main, id, &what)?;
+            let want = if &source.group.0 == b"mach" { MACHINE_TYPE } else { CONTROL_TYPE };
+            if halo2_object_type(h.object_type) != Some(want) {
+                return Err(invalid(format!("{what}: object type {} is not a {} device", h.object_type, source.group)));
+            }
+            losses.extend(d.losses().into_iter().map(|why| (source.clone(), format!("{what}: {why}"))));
+            Some(d)
+        }
+        _ => None,
+    };
     let hlmt_id = h.model.ok_or_else(|| invalid(format!("{what}: no model (hlmt)")))?;
     let hlmt_key = h3_key(&set.main, hlmt_id, prefix)?;
     let refs3 = ModelRefs::read(&set.main.read_tag(hlmt_id)?, &hlmt_key.to_string())?;
@@ -987,8 +1045,19 @@ pub fn convert_object<R: Read + Seek>(
     let mut obj_refs = Refs::new();
     let hlmt_ref = obj_refs.id(&hlmt_key);
     let mode_ref = obj_refs.id(&mode_key);
-    let root = object_root(group, &h, hlmt_ref, mode_ref)?;
+    // A machine is written with its Halo 3 device data; a control is placed
+    // as an inert machine and its own `ctrl` tag is written beside it.
+    let root = match &device {
+        Some(d @ devices::Source::Machine(_)) => device_root(group, &h, hlmt_ref, mode_ref, d)?,
+        _ => object_root(group, &h, hlmt_ref, mode_ref)?,
+    };
     tags.push(Out { key: key.clone(), root, raw: Vec::new(), refs: obj_refs });
+    if let Some(d @ devices::Source::Control(_)) = &device {
+        let mut refs = Refs::new();
+        let (hlmt_ref, mode_ref) = (refs.id(&hlmt_key), refs.id(&mode_key));
+        let root = device_root(b"ctrl", &h, hlmt_ref, mode_ref, d)?;
+        tags.push(Out { key: TagKey::new(FourCC(*b"ctrl"), source.path.clone()), root, raw: Vec::new(), refs });
+    }
     tags.push(Out { key: hlmt_key, root: hlmt_root, raw: Vec::new(), refs: hlmt_refs });
     if let Some((coll_key, col, _)) = &coll {
         tags.push(Out { key: coll_key.clone(), root: coll_root(col, group == b"scen"), raw: Vec::new(), refs: Refs::new() });

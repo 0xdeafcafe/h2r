@@ -874,6 +874,7 @@ dependencies = [
  "guest-layout",
  "h1-contract",
  "h1-runtime",
+ "h3-sim",
  "hooks",
  "hot-render",
  "hot-tags",
@@ -4388,6 +4389,15 @@ dependencies = [
  "tags",
  "thiserror 2.0.21",
  "xma",
+]
+
+[[package]]
+name = "h3-sim"
+version = "0.1.0"
+dependencies = [
+ "sim-objects",
+ "sim-tags",
+ "sim-world",
 ]
 
 [[package]]
