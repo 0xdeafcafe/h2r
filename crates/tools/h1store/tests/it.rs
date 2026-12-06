@@ -410,16 +410,19 @@ fn row_a_levels_own_bsp_from_a_halo_pc_level_is_its_variant_not_the_discs() {
 }
 
 /// A Halo PC level imported alone (`--only timberland`) puts the base's BSP
-/// key first; a disc level on that base later is no source-order error.
+/// key first; a disc level on that base later is no source-order error: the
+/// disc's takes the main file and Halo PC's stays as a variant.
 #[test]
-fn a_levels_own_bsp_put_by_halo_pc_first_takes_the_discs_as_a_variant() {
+fn a_levels_own_bsp_put_by_halo_pc_first_gives_the_disc_the_main_file() {
     let (_d, mut s) = open();
     let disc = src(SourceKind::Disc, "bloodgulch");
     let pc = src(SourceKind::Pc, "timberland");
     let key = key::key(g(b"sbsp"), "scenarios\\multi\\halo\\coagulation\\coagulation").unwrap();
     assert_eq!(s.put(&pc, 1, &tag(&key, 2, &[]), h(2)).unwrap(), Outcome::New);
     assert_eq!(s.decide(&key, &disc, h(1)).unwrap(), Action::Convert);
-    assert!(matches!(s.put(&disc, 1, &tag(&key, 1, &[]), h(1)).unwrap(), Outcome::Variant(_)));
+    assert_eq!(s.put(&disc, 1, &tag(&key, 1, &[]), h(1)).unwrap(), Outcome::New);
+    assert_eq!(s.entries(&key)[0].source, SourceKind::Disc);
+    assert!(s.entries(&key)[1].variant.is_some(), "Halo PC's copy is kept as a variant");
 }
 
 #[test]

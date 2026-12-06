@@ -2489,8 +2489,8 @@ fn a_wave_of_two_steps_is_a_square_wave_on_the_same_wave() {
 }
 
 /// Two steps are converted only as the retail function has them: other
-/// counts, a step scale, a scaled wave, other bounds and a non-wave stay
-/// named refusals.
+/// counts, a step scale, a scaled wave and other bounds stay named
+/// refusals; a non-wave nothing moves folds to its constant.
 #[test]
 fn other_steps_stay_named_refusals() {
     let inputs = crate::h1::FunctionInputs { unit: [1, 0, 0, 0], ..Default::default() };
@@ -2505,7 +2505,11 @@ fn other_steps_stay_named_refusals() {
     refuse(crate::h1::Function { step_scale: 0.5, ..base.clone() }, "step scale 0.5");
     refuse(crate::h1::Function { scale_function_by: 1, ..base.clone() }, "threshold moves");
     refuse(crate::h1::Function { bounds_mode: 1, ..base.clone() }, "only clip to 0 to 1");
-    refuse(crate::h1::Function { function: 0, ..base.clone() }, "only a wave's two steps");
+    // A non-wave whose inputs never move is no refusal: it holds one value
+    // every tick and converts as that constant (`functions::folded`).
+    let constant = crate::h1::Function { function: 0, ..base.clone() };
+    let got = crate::functions::convert(&[constant], &inputs, &mut Vec::new());
+    assert_eq!(got[0].as_ref().unwrap().import, "zero");
 }
 
 /// a50's mustering door has the small door's functions and no device inputs
