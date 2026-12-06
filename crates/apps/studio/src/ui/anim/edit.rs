@@ -166,9 +166,10 @@ impl State {
             (Kind::Scale, "Scale"),
         ] {
             ui.same_line();
-            if self.channel == kind {
-                ui.text_colored(theme::WIDGET_FOCUS, label);
-            } else if crate::ui::controls::ghost(ui, label, "anim-gizmo") {
+            // One idiom for a tool that is on: the soft fill and accent text.
+            if crate::ui::controls::named_tool(ui, label, &format!("anim-gizmo-{label}"), self.channel == kind)
+                && self.channel != kind
+            {
                 self.select_track(self.node, kind);
             }
         }

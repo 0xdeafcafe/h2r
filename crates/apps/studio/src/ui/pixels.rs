@@ -49,6 +49,8 @@ pub fn draw(ui: &Ui, app: &mut App, tag: &str) {
     if !app.pixels.status.is_empty() {
         ui.text_disabled(&app.pixels.status);
     }
+    // Room under the last fold, so the status row never cuts it.
+    ui.dummy([0.0, 12.0]);
 }
 
 /// No image yet: import one.
@@ -83,10 +85,14 @@ fn import_row(ui: &Ui, app: &mut App, tag: &str, as_layer: bool) {
 
 fn tools(ui: &Ui, app: &mut App) {
     // One 32 pt tool strip: pen, undo and redo, then the brush's numbers.
-    let labels: Vec<&str> = Pen::ALL.iter().map(|pen| pen.label()).collect();
-    let at = Pen::ALL.iter().position(|&pen| pen == app.pixels.pen).unwrap_or(0);
-    if let Some(i) = crate::ui::controls::segmented(ui, &labels, "px-pen", at) {
-        app.pixels.pen = Pen::ALL[i];
+    // Every tool that is on reads the same: the soft fill and accent text.
+    for (i, pen) in Pen::ALL.iter().enumerate() {
+        if i > 0 {
+            ui.same_line();
+        }
+        if crate::ui::controls::named_tool(ui, pen.label(), &format!("px-pen-{i}"), app.pixels.pen == *pen) {
+            app.pixels.pen = *pen;
+        }
     }
     let can = |app: &App| app.pixels.doc.as_ref().map(|d| (d.undo_len() > 0, d.redo_len() > 0)).unwrap_or_default();
     let (undo, redo) = can(app);
@@ -291,6 +297,21 @@ fn layers(ui: &Ui, app: &mut App) {
         .map(|d| d.layers().iter().map(|l| (l.name.clone(), l.visible)).collect())
         .unwrap_or_default();
     for (i, (name, visible)) in rows.iter().enumerate().rev() {
+        // One 24 pt row: the selection fill spans the checkbox and the name.
+        let [x, y] = ui.cursor_screen_pos();
+        let width = ui.content_region_avail()[0];
+        let label = if i == 0 { format!("{name} (disc image)") } else { name.clone() };
+        if ui
+            .selectable_config(format!("##px-layer-{i}"))
+            .selected(app.pixels.active == i)
+            .size([width, theme::CONTROL_H])
+            .build()
+        {
+            app.pixels.active = i;
+        }
+        let ty = y + ((theme::CONTROL_H - ui.text_line_height()) * 0.5).round();
+        ui.get_window_draw_list().add_text([x + 32.0, ty], theme::TEXT, label);
+        ui.set_cursor_screen_pos([x + 8.0, y]);
         let mut on = *visible;
         if crate::theme::checkbox(ui, &format!("##px-vis-{i}"), &mut on) {
             if let Some(d) = app.pixels.doc.as_mut() {
@@ -298,13 +319,9 @@ fn layers(ui: &Ui, app: &mut App) {
             }
             let _ = app.pixels_send();
         }
-        ui.same_line();
-        let label = if i == 0 { format!("{name} (disc image)##px-layer-{i}") } else { format!("{name}##px-layer-{i}") };
-        if ui.selectable_config(label).selected(app.pixels.active == i).build() {
-            app.pixels.active = i;
-        }
+        ui.set_cursor_screen_pos([x, y + theme::CONTROL_H + ui.clone_style().item_spacing()[1]]);
     }
-    if ui.button("Add layer##px-add") {
+    if crate::ui::controls::action(ui, "Add layer", "px-add") {
         let at = app.pixels.doc.as_mut().map(|d| d.add_layer("paint"));
         if let Some(at) = at {
             app.pixels.active = at;
@@ -313,7 +330,7 @@ fn layers(ui: &Ui, app: &mut App) {
     ui.same_line();
     let remove = app.pixels.active;
     let _d = ui.begin_disabled_with_cond(remove == 0);
-    if ui.button("Remove layer##px-remove") {
+    if crate::ui::controls::action(ui, "Remove layer", "px-remove") {
         app.pixels.status = match app.pixels.doc.as_mut().map(|d| d.remove_layer(remove)) {
             Some(Err(e)) => e,
             _ => String::new(),
