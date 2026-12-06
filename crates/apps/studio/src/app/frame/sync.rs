@@ -90,10 +90,7 @@ impl App {
         let world = self.session.world().0;
         let has_world = !world.is_empty();
         if has_world {
-            let mut bounds = scenario_edit::geometry::Bounds::EMPTY;
-            for t in world {
-                t.p.iter().for_each(|&p| bounds.add(p));
-            }
+            let bounds = self.session.play_bounds();
             *self.session.camera_mut() = crate::camera::fit_bounds(&bounds, aspect, 0.8);
         } else {
             self.session.frame_all();

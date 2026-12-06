@@ -128,7 +128,7 @@ impl TextUi {
         // The search row: the query, then the language at the right. The row
         // is the width the pane has, so the combo never runs under a scrollbar.
         let current = self.language.unwrap_or(Language::English);
-        let combo_w = 72.0;
+        let combo_w = 96.0;
         let spacing = ui.clone_style().item_spacing()[0];
         let changed = crate::theme::search(
             ui,
@@ -237,7 +237,9 @@ impl TextUi {
         let name_w = (ui.content_region_avail()[0] * 0.3).clamp(120.0, 260.0);
         ui.table_setup_column("Name", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(name_w)));
         ui.table_setup_column("Text", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
+        let head = ui.push_style_color(dear_imgui_rs::StyleColor::Text, crate::theme::DIM);
         ui.table_headers_row();
+        drop(head);
         for i in ListClipper::new(rows.len()).begin(ui).iter() {
             let row = &rows[i];
             let text = row["texts"][lang].as_str().unwrap_or_default();

@@ -227,6 +227,34 @@ impl Placement {
     }
 }
 
+/// Whether a Halo 3 cluster box (`bounds_x`, `bounds_y`, `bounds_z`, as
+/// `[x min, x max, y min, y max, z min, z max]`) bounds any space: every
+/// value finite and short of `f32::MAX`, and no axis inverted. Riverworld
+/// holds clusters whose maxima are `f32::MAX` (docs/tools/h3/geometry.md,
+/// "World bounds").
+pub fn bounded_box(b: &[f32; 6]) -> bool {
+    b.iter().all(|v| v.is_finite() && v.abs() < f32::MAX) && (0..3).all(|a| b[2 * a] <= b[2 * a + 1])
+}
+
+/// The level's world bounds (`sbsp+0x34`, and `+0x1ec` for Havok's
+/// broadphase): the box of `points` (collision and render vertices) grown
+/// by each Halo 3 cluster box that [`bounded_box`] keeps. A cluster box
+/// that bounds nothing is left out; a result that is not a finite box is
+/// an error, never written.
+pub fn world_bounds(points: impl Iterator<Item = [f32; 3]>, cluster_boxes: &[[f32; 6]]) -> Result<[f32; 6]> {
+    let mut bounds = h1s::bounds(points);
+    for b in cluster_boxes.iter().filter(|b| bounded_box(b)) {
+        for a in 0..3 {
+            bounds[2 * a] = bounds[2 * a].min(b[2 * a]);
+            bounds[2 * a + 1] = bounds[2 * a + 1].max(b[2 * a + 1]);
+        }
+    }
+    if !bounded_box(&bounds) {
+        return Err(invalid(format!("world bounds {bounds:?} are not a finite box")));
+    }
+    Ok(bounds)
+}
+
 fn normalise(v: [f32; 3]) -> [f32; 3] {
     let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     if len > 0.0 { v.map(|c| c / len) } else { v }
@@ -867,19 +895,14 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         }
     }
 
-    let mut bounds = h1s::bounds(
+    let bounds = world_bounds(
         collision.vertices.iter().map(|v| v.point).chain(
             sections
                 .iter()
                 .flat_map(|s| s.vertices.iter().map(|v| v.position)),
         ),
-    );
-    for b in &cluster_boxes {
-        for a in 0..3 {
-            bounds[2 * a] = bounds[2 * a].min(b[2 * a]);
-            bounds[2 * a + 1] = bounds[2 * a + 1].max(b[2 * a + 1]);
-        }
-    }
+        &cluster_boxes,
+    )?;
     // The portals: Halo 3's, and links from each full cluster to its extra
     // clusters, whose planes join the collision planes (no surface names
     // them, so the level MOPP built at write time skips them).
