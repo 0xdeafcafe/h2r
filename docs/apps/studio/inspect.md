@@ -348,7 +348,7 @@ the named stage builds its uniforms.
 | `sun.scale`, `sun.yaw`, `sun.pitch` (built; degrees, NaN is the tag's) | 1, tag, tag | the sun's strength and direction where the frame has one (`sun_live.rs`, read by `GpuWorld::sun_frame`; `render.sun` sets the same state) | the sun's uniforms | the `sky ` tag's light |
 | `fog.density`, `fog.colour` | 1, tag | the frame's fog item | `native_render::fog`, `fog_gpu.rs` | the `fog ` or `fpch` tag |
 | `glow.scale` | 1 | the post glow | `glow.rs` | nothing |
-| `shadow.darkness` | 1 | object shadows | `shadow_filter_gpu.rs` | nothing |
+| `shadow.darkness` | 1 | object shadows | the object-shadow stage (`frame_graph/shadows.rs`) | nothing |
 
 The listing grows so a client can draw a row without a table of its own:
 

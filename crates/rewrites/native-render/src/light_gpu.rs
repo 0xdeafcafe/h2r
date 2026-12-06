@@ -404,11 +404,6 @@ fn model_part(
 const LIGHT_PROGRAM: ShaderId = ShaderId(u32::MAX - 5);
 
 impl LightGpu {
-    /// The texture group's layout (group 1 of the pass's pipelines).
-    pub(crate) fn textures_layout(&self) -> &wgpu::BindGroupLayout {
-        &self.textures_layout
-    }
-
     pub fn retain(&mut self) -> Arc<Mutex<Self>> {
         if let Some(snapshot) = &self.retained {
             return Arc::clone(snapshot);
