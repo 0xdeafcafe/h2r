@@ -156,6 +156,9 @@ pub struct SkyLight {
     pub lens_flare: TagReference,
     /// First word of the +0x2c child block, absent when the block is empty.
     pub parameter_flags: Option<u32>,
+    /// The +0x2c child block's bytes, 0x28 a parameter (colour, power,
+    /// cutoff and the rest), empty when the block is.
+    pub parameters: Vec<u8>,
     pub raw: [u8; 0x34],
 }
 #[derive(Clone, Debug)]
@@ -211,6 +214,7 @@ impl Sky {
                     yaw_pitch: floats(b, 0xc)?,
                     lens_flare: checked_reference(b, 0x14, FourCC(*b"lens"))?,
                     parameter_flags: (!params.is_empty()).then(|| u32_at(&params, 0)),
+                    parameters: params.to_vec(),
                     raw: b.try_into().map_err(|_| Error::Invalid("sky light size"))?,
                 })
             })

@@ -55,26 +55,106 @@ pub(crate) fn load_sun(
     read_sun(&dir, map, index, checksum, map_checksum, retail).map_err(|e| format!("{}: {e:#}", dir.display()))
 }
 
-/// Our own lightmap bundle for `map`'s BSP `index`
-/// (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "What layer 3
-/// draws"), from `<data>/lightmaps/<map>-bsp<N>/`: `Ok(None)` when none is
-/// there, an error naming why the bundles there are refused. A BSP with a
-/// bundle does not read a sun split.
-pub(crate) fn load_bundle(map: &str, index: u16, checksum: u32, map_checksum: u32) -> Result<Option<Bundle>, String> {
-    let root = crate::native_map::data_root().ok_or("no runtime data directory")?;
-    let dir = lightmap_bundle::path_for(&root, map, index, &Sha256::of(b""))
-        .parent()
-        .map(Path::to_owned)
-        .ok_or("no bundle directory")?;
-    read_bundle(&dir, map, index, checksum, map_checksum).map_err(|e| format!("{}: {e:#}", dir.display()))
+/// Where a BSP's lightmaps come from at its load
+/// (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "Install").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// The bundle whose state hash is the BSP's.
+    Bundle,
+    /// A bundle of the same map and structure whose state hash is not the
+    /// BSP's (its lights or recipe changed since the bake, or the state
+    /// could not be read): drawn, and named stale.
+    Stale,
+    /// No bundle: the retail lightmap.
+    Retail,
 }
 
-/// The newest `.h2lm` in `dir` (by modification time) whose manifest is a
-/// Halo 2 bundle of this map and BSP with both checksums, read and
-/// verified (`Bundle::read`: magic, version, sizes, digests). The state
-/// hash is not checked here. A bundle that fails is refused by name, and
-/// with it the BSP's bundles: the next entry is retail.
-fn read_bundle(dir: &Path, map: &str, index: u16, checksum: u32, map_checksum: u32) -> Result<Option<Bundle>> {
+impl Source {
+    pub fn name(self) -> &'static str {
+        match self {
+            Source::Bundle => "bundle",
+            Source::Stale => "stale",
+            Source::Retail => "retail",
+        }
+    }
+}
+
+/// What the loader took for one BSP, and why.
+pub(crate) struct Chosen {
+    pub bundle: Option<Bundle>,
+    pub source: Source,
+    /// Why it is stale or retail; empty for a matching bundle.
+    pub why: String,
+    /// The bundle's file and its bytes.
+    pub path: Option<std::path::PathBuf>,
+    pub bytes: u64,
+}
+
+/// Our own lightmap bundle for `map`'s BSP `index`
+/// (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "What layer 3
+/// draws"), from `<data>/lightmaps/<map>-bsp<N>/`, by the first that holds:
+/// the bundle whose state hash is `expected`, a bundle of the same
+/// structure marked stale, the retail lightmap. `expected` is the BSP's
+/// state hash, or why it could not be taken. A BSP with a bundle does not
+/// read a sun split.
+pub(crate) fn load_bundle(
+    map: &str,
+    index: u16,
+    checksum: u32,
+    map_checksum: u32,
+    expected: &Result<Sha256, String>,
+) -> Chosen {
+    let retail = |why: String| Chosen { bundle: None, source: Source::Retail, why, path: None, bytes: 0 };
+    let Some(root) = crate::native_map::data_root() else {
+        return retail("no runtime data directory".into());
+    };
+    let Some(dir) = lightmap_bundle::path_for(&root, map, index, &Sha256::of(b"")).parent().map(Path::to_owned) else {
+        return retail("no bundle directory".into());
+    };
+    match read_bundle(&dir, map, index, checksum, map_checksum, expected.as_ref().ok()) {
+        Ok(None) => retail(format!("no bundle in {}", dir.display())),
+        Err(e) => retail(format!("{}: {e:#}", dir.display())),
+        Ok(Some(picked)) => {
+            let (source, why) = match (picked.stale, expected) {
+                (false, _) => (Source::Bundle, String::new()),
+                (true, Ok(_)) => (
+                    Source::Stale,
+                    format!(
+                        "{} was baked for another state (the lights or the recipe changed)",
+                        picked.name
+                    ),
+                ),
+                (true, Err(e)) => (Source::Stale, format!("{} drawn unchecked: the state hash is not known ({e})", picked.name)),
+            };
+            Chosen { bundle: Some(picked.bundle), source, why, path: Some(picked.path), bytes: picked.bytes }
+        }
+    }
+}
+
+/// The bundle [`read_bundle`] took.
+struct Picked {
+    bundle: Bundle,
+    name: String,
+    path: std::path::PathBuf,
+    bytes: u64,
+    /// Its state hash is not the one asked for.
+    stale: bool,
+}
+
+/// The `.h2lm` in `dir` to draw: of the Halo 2 bundles of this map and BSP
+/// with both checksums, the one whose state hash is `expected` (of several,
+/// the highest tier, then the newest), else the newest, stale. It is read
+/// and verified (`Bundle::read`: magic, version, sizes, digests). A bundle
+/// that fails is refused by name, and with it the BSP's bundles: the next
+/// entry is retail.
+fn read_bundle(
+    dir: &Path,
+    map: &str,
+    index: u16,
+    checksum: u32,
+    map_checksum: u32,
+    expected: Option<&Sha256>,
+) -> Result<Option<Picked>> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Ok(None) };
     let mut found = Vec::new();
     for entry in entries.flatten() {
@@ -90,7 +170,7 @@ fn read_bundle(dir: &Path, map: &str, index: u16, checksum: u32, map_checksum: u
     // Newest first; a tie in time falls back to the name.
     found.sort_by(|a, b| b.cmp(a));
     let mut why = Vec::new();
-    let mut chosen = None;
+    let mut candidates = Vec::new();
     for (_, path) in found {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         match Bundle::read_manifest(&path) {
@@ -102,15 +182,23 @@ fn read_bundle(dir: &Path, map: &str, index: u16, checksum: u32, map_checksum: u
             Ok(m) if m.structure_checksum != checksum || m.map_checksum != map_checksum => {
                 why.push(format!("{name}: for another revision of {map} BSP {index}"));
             }
-            Ok(_) => {
-                chosen = Some((name, path));
-                break;
-            }
+            Ok(m) => candidates.push((name, path, m)),
         }
     }
-    let Some((name, path)) = chosen else {
-        anyhow::bail!("no bundle matches the BSP ({})", why.join("; "));
+    // The matching state's highest tier (the sort is stable: newest first
+    // within a tier), else the newest of the structure.
+    let matching = candidates
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, _, m))| Some(&m.state_hash) == expected)
+        .max_by_key(|(i, (_, _, m))| (content::lightmap_recipe::Tier::rank(&m.tier), std::cmp::Reverse(*i)))
+        .map(|(i, _)| i);
+    let (chosen, stale) = match matching {
+        Some(i) => (i, false),
+        None if !candidates.is_empty() => (0, true),
+        None => anyhow::bail!("no bundle matches the BSP ({})", why.join("; ")),
     };
+    let (name, path, _) = candidates.swap_remove(chosen);
     let bundle = Bundle::read(&path).with_context(|| format!("{name} refused"))?;
     ensure!(!bundle.pages.is_empty(), "{name} refused: it has no pages");
     for sun in &bundle.manifest.suns {
@@ -118,7 +206,8 @@ fn read_bundle(dir: &Path, map: &str, index: u16, checksum: u32, map_checksum: u
         ensure!(length.is_finite() && (length - 1.0).abs() < 1e-3, "{name} refused: a sun's direction is not a unit vector");
         ensure!(sun.colour.iter().all(|c| c.is_finite() && *c >= 0.0), "{name} refused: a sun's colour is not a colour");
     }
-    Ok(Some(bundle))
+    let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
+    Ok(Some(Picked { bundle, name, path, bytes, stale }))
 }
 
 /// The object lighting query's light from our bundle
@@ -450,32 +539,60 @@ mod tests {
     #[test]
     fn a_matching_bundle_is_read_and_none_there_is_none() {
         let dir = Temp::new();
-        assert!(read_bundle(&dir.0.join("absent"), "invented", 1, 89, 71).unwrap().is_none());
-        assert!(read_bundle(&dir.0, "invented", 1, 89, 71).unwrap().is_none(), "no .h2lm: no bundle, nothing to say");
+        let state = Sha256::of(b"a.h2lm");
+        assert!(read_bundle(&dir.0.join("absent"), "invented", 1, 89, 71, Some(&state)).unwrap().is_none());
+        assert!(read_bundle(&dir.0, "invented", 1, 89, 71, Some(&state)).unwrap().is_none(), "no .h2lm: no bundle, nothing to say");
         write_bundle(&dir.0, "a.h2lm", 89);
-        let bundle = read_bundle(&dir.0, "INVENTED", 1, 89, 71).unwrap().expect("read");
-        assert_eq!(bundle.pages[0].index, 4);
-        assert_eq!(bundle.manifest.suns[0].colour, [0.5, 0.4, 0.3]);
+        let picked = read_bundle(&dir.0, "INVENTED", 1, 89, 71, Some(&state)).unwrap().expect("read");
+        assert!(!picked.stale, "its state is the BSP's");
+        assert_eq!(picked.bundle.pages[0].index, 4);
+        assert_eq!(picked.bundle.manifest.suns[0].colour, [0.5, 0.4, 0.3]);
+        assert!(picked.bytes > 0);
+    }
+
+    /// A bundle of the same structure for another state is taken, stale;
+    /// with the matching one there too, the matching one is taken however
+    /// old it is.
+    #[test]
+    fn a_stale_bundle_is_taken_as_stale_and_a_match_wins() {
+        let dir = Temp::new();
+        let old = write_bundle(&dir.0, "old-state.h2lm", 89);
+        let picked = read_bundle(&dir.0, "invented", 1, 89, 71, Some(&Sha256::of(b"new-state.h2lm"))).unwrap().expect("read");
+        assert!(picked.stale);
+        assert_eq!(picked.name, "old-state.h2lm");
+        assert_eq!(picked.path, old);
+        // Unknown state: drawn, stale.
+        assert!(read_bundle(&dir.0, "invented", 1, 89, 71, None).unwrap().unwrap().stale);
+        // The matching bundle, written first and so older, still wins.
+        std::fs::remove_file(&old).unwrap();
+        write_bundle(&dir.0, "new-state.h2lm", 89);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        write_bundle(&dir.0, "old-state.h2lm", 89);
+        let picked = read_bundle(&dir.0, "invented", 1, 89, 71, Some(&Sha256::of(b"new-state.h2lm"))).unwrap().unwrap();
+        assert!(!picked.stale);
+        assert_eq!(picked.name, "new-state.h2lm");
     }
 
     #[test]
     fn a_refused_bundle_is_none_with_its_reason() {
         let dir = Temp::new();
+        let state = Some(Sha256::of(b"bad.h2lm"));
+        let read = |d: &Path| read_bundle(d, "invented", 1, 89, 71, state.as_ref());
         // Another revision of the BSP: named, not drawn.
         write_bundle(&dir.0, "old.h2lm", 88);
-        let why = format!("{:#}", read_bundle(&dir.0, "invented", 1, 89, 71).unwrap_err());
+        let why = format!("{:#}", read(&dir.0).err().expect("refused"));
         assert!(why.contains("old.h2lm: for another revision"), "{why}");
         // A layer that fails its digest refuses the bundle by name.
         let path = write_bundle(&dir.0, "bad.h2lm", 89);
         let mut bytes = std::fs::read(&path).unwrap();
         *bytes.last_mut().unwrap() ^= 1;
         std::fs::write(&path, bytes).unwrap();
-        let why = format!("{:#}", read_bundle(&dir.0, "invented", 1, 89, 71).unwrap_err());
+        let why = format!("{:#}", read(&dir.0).err().expect("refused"));
         assert!(why.contains("bad.h2lm refused") && why.contains("digest"), "{why}");
         // A file that is no bundle at all.
         std::fs::remove_file(&path).unwrap();
         std::fs::write(dir.0.join("junk.h2lm"), b"not a bundle").unwrap();
-        let why = format!("{:#}", read_bundle(&dir.0, "invented", 1, 89, 71).unwrap_err());
+        let why = format!("{:#}", read(&dir.0).err().expect("refused"));
         assert!(why.contains("junk.h2lm"), "{why}");
     }
 

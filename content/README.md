@@ -24,6 +24,12 @@ weapon, the 20 of the measured table; docs/extensions/game/vr-head-look.md,
 "Editing the grip live"). It changes no map: the game reads it loose from
 `content/vr` at each map load, as the stock grips.
 
+`lighting` holds the lightmap recipe every map's BSPs bake by (a
+`lightmap` item for `all` maps; docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+"Install"). It changes no map: `h2 lighting lightmaps` and the game's
+loader read it loose from `content/lighting`, and the packages under the
+data root are laid over it. The bundles it bakes stay on the machine that baked them.
+
 `halo1` and `map-pack` hold recipes (`convert` items), not maps: the
 converters read the user's own Halo 1 and Map Pack discs at prepare time
 and write under the data root (`h2 package prepare`;
