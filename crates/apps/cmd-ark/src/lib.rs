@@ -1,5 +1,6 @@
-//! `h2 ark`: finds what the disc folder holds. Detection only; the installer
-//! is not built (docs/apps/cli/ark.md).
+//! `h2 ark`: finds what the disc folder holds and installs it
+//! (docs/apps/cli/ark.md). [`run`] is the command; the installs are an
+//! [`Installer`] the `h2` crate supplies, and [`ui`] is the full-screen picker.
 //!
 //! [`scan`] looks at the folder and its immediate subfolders and names every
 //! source by its contents, never its file name: an `.iso` by the XBE title ID
@@ -9,6 +10,11 @@ use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
+
+pub mod run;
+pub mod ui;
+
+pub use run::{Args, Event, Install, Installer, parse_args, run};
 
 use xiso::{Entry, Xiso};
 
@@ -335,3 +341,5 @@ fn classify_entries<R: Read + Seek>(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod ui_tests;
