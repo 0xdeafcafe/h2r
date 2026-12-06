@@ -970,7 +970,7 @@ fn a_running_game_is_offered_with_its_map_and_pairs_on_request() {
     assert_eq!(n.matches, MapMatch::Same);
     assert!(n.text.contains("example"), "{}", n.text);
     assert_eq!(n.socket, Some(game.path.clone()));
-    assert_eq!(play.link_view(&app).text, "Halo 2 is running example");
+    assert_eq!(play.link_view(&app).text, "Game running");
     // Discovery never connects on its own: it waits for the button.
     assert_eq!(play.conn, Conn::Off);
     play.request(Request::Pair(Endpoint::Unix(game.path.clone())));
@@ -1173,14 +1173,14 @@ fn the_link_view_names_every_state() {
         p.notice(a).is_some()
     });
     assert_eq!(
-        check(&play, &app, "found", LinkTone::Notice).state,
+        check(&play, &app, "found", LinkTone::Live).state,
         LinkState::Found {
             map: Some("example".into()),
             matches: MapMatch::Same
         }
     );
     play.pair(&mut app, Endpoint::Unix(game.path.clone()));
-    check(&play, &app, "connecting", LinkTone::Notice);
+    check(&play, &app, "connecting", LinkTone::Idle);
     until(&mut play, &mut app, "the paired game", |p, _| {
         p.is_paired() && p.edits.journal_ready
     });
@@ -1215,7 +1215,7 @@ fn the_link_view_names_every_state() {
     play.finder = finder_for(&[&coop]);
     until(&mut play, &mut app, "listed game", |p, _| !p.finder.running().is_empty());
     play.on_event(&mut app, Event::Lost("socket closed".into()));
-    check(&play, &app, "reconnecting", LinkTone::Notice);
+    check(&play, &app, "reconnecting", LinkTone::Idle);
     play.publish(&mut app);
     let status = crate::api::Api::new().call(&mut app, "game.status", Value::Null).unwrap();
     assert_eq!(status["state"], "reconnecting");
@@ -1704,4 +1704,43 @@ fn a_reconnect_to_the_same_process_keeps_the_session() {
     play.on_event(&mut app, Event::Connected);
     assert!(matches!(play.conn, Conn::Reconnecting { .. }), "the link is still being retried");
     assert!(app.pairing.resolver.admits(stamp));
+}
+
+/// The pill and the status line agree through a launch: `Starting ...` while
+/// the game comes up, still so after the world revision moves under the
+/// load (the launch is not cancelled), and `Game running` once the finder
+/// sees the game, even with a second game in the finder.
+#[test]
+fn the_pill_says_starting_through_a_launch_then_one_game_running() {
+    let t = Temp::new("launch-pill");
+    let own = Game::start("launch-own", "example", SessionKind::Local);
+    let other = Game::start("launch-other", "example", SessionKind::Local);
+    let mut app = editor(&t);
+    let mut play = Play::new();
+    play.child = Some(std::process::Command::new("sleep").arg("30").spawn().unwrap());
+    play.child_endpoint = Some(Endpoint::Unix(own.path.clone()));
+    play.own_game = Some(("example".into(), true));
+    play.waiting = Waiting::Launch;
+    play.pending_spawn = Some(Destination::Position([1.0, 2.0, 3.0]));
+    assert_eq!(play.link_view(&app).text, "Starting example\u{2026}");
+
+    // The level loading moves the world revision: the launch stays.
+    play.play_world = app.session.world_rev().wrapping_add(1);
+    play.update_at(&mut app, Instant::now());
+    assert_eq!(play.waiting, Waiting::Launch);
+    assert!(play.pending_spawn.is_some());
+    assert_eq!(play.link_view(&app).text, "Starting example\u{2026}");
+
+    // Both games answer: the one Studio started is one game running.
+    play.finder = finder_for(&[&own, &other]);
+    until(&mut play, &mut app, "both games found", |p, _| p.finder.running().len() == 2);
+    play.update_at(&mut app, Instant::now());
+    assert!(play.own_announced);
+    assert_eq!(play.link_view(&app).text, "Game running");
+    let n = play.notice(&app).unwrap();
+    assert_eq!(n.socket, Some(own.path.clone()));
+    if let Some(mut c) = play.child.take() {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
 }

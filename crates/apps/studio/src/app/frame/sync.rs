@@ -57,6 +57,47 @@ impl App {
             .position(|l| matches!(&l.address, Address::Tag { key, .. } if key.group.0 == *b"scnr"))
     }
 
+    /// Frame the level for the picture: the structure's bounds (else the
+    /// placements') fill 80 % of it, looking from yaw 45 degrees, pitch 35
+    /// degrees down. Framing only; the renderer is untouched.
+    fn fit_level_camera(&mut self) {
+        let has_world = !self.session.world().0.is_empty();
+        let has_markers = !self.session.markers().is_empty();
+        if !has_world && !has_markers {
+            return;
+        }
+        let aspect = self.frame.picture_aspect.unwrap_or(1.4).clamp(0.4, 4.0);
+        let fresh = !self.frame.level_framed;
+        if !fresh {
+            let Some((cam, was_aspect, had_world)) = self.frame.level_fit else {
+                return;
+            };
+            let moved = *self.session.camera() != cam;
+            let changed = (has_world && !had_world) || (aspect - was_aspect).abs() > 0.02;
+            if moved || !changed {
+                return;
+            }
+        }
+        self.frame.level_framed = true;
+        self.frame_level_camera();
+    }
+
+    /// Put the camera over the level now (`Frame all`), fitted to the
+    /// picture, and remember it so a later fit knows the user has not
+    /// moved it.
+    pub fn frame_level_camera(&mut self) {
+        let aspect = self.frame.picture_aspect.unwrap_or(1.4).clamp(0.4, 4.0);
+        let world = self.session.world().0;
+        let has_world = !world.is_empty();
+        if has_world {
+            let bounds = self.session.play_bounds();
+            *self.session.camera_mut() = crate::camera::fit_bounds(&bounds, aspect, 0.92);
+        } else {
+            self.session.frame_all();
+        }
+        self.frame.level_fit = Some((*self.session.camera(), aspect, has_world));
+    }
+
     /// A level newly open: the chain starts at its scenario and the World
     /// frames the whole map from above at an angle.
     fn open_level(&mut self) {
@@ -69,16 +110,15 @@ impl App {
             self.frame.level_seen = level.clone();
             self.frame.level_started = None;
             self.frame.level_framed = false;
+            self.frame.level_fit = None;
         }
         // Framed on the first frame the level has anything to frame: the
         // placements load after the level is open, and framing on an empty
-        // level leaves the camera at its default, far off.
-        if level.is_some()
-            && !self.frame.level_framed
-            && (!self.session.markers().is_empty() || !self.session.world().0.is_empty())
-        {
-            self.frame.level_framed = true;
-            self.session.frame_all();
+        // level leaves the camera at its default, far off. It fits again
+        // when the structure arrives or the picture changes shape, until
+        // the camera is moved by hand.
+        if level.is_some() {
+            self.fit_level_camera();
         }
         if level == self.frame.level_started {
             return;

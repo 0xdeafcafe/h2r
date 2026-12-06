@@ -535,6 +535,10 @@ pub struct Mesh {
     /// The side streams the mesh names and the conversion does not carry,
     /// each named ([`side_stream`]).
     pub left_out: Vec<String>,
+    /// Each vertex's colour ([`DECL_VERTEX_COLOR`], `mesh_has_vertex_color`)
+    /// in `[0, 1]`, one per vertex in vertex order; empty for a mesh with
+    /// none ([`decode_colours`]).
+    pub colours: Vec<[f32; 3]>,
 }
 
 impl Mesh {
@@ -547,8 +551,9 @@ impl Mesh {
 /// Decodes `mesh` from `buffers`. Its one vertex stream is the world or
 /// rigid buffer among its slots; a lightmap coordinate stream comes from
 /// its slots or from `lightmap` (an instance's own buffer). A mesh with no
-/// vertex buffer is empty. Side streams ([`side_stream`]) and the water
-/// streams ([`check_water_streams`]) are checked and named in
+/// vertex buffer is empty. A vertex colour stream is checked and read
+/// into [`Mesh::colours`]; the other side streams ([`side_stream`]) and the
+/// water streams ([`check_water_streams`]) are checked and named in
 /// [`Mesh::left_out`]. A slot of another declaration is unsupported.
 pub fn decode_mesh(
     buffers: &Buffers,
@@ -599,10 +604,17 @@ pub fn decode_mesh(
         return Ok(Mesh::default());
     };
     let mut vertices = decode_vertices(stream, compression)?;
-    let mut left_out = side
-        .iter()
-        .map(|b| check_side_stream(b, vertices.len() as u32))
-        .collect::<Result<Vec<_>>>()?;
+    let n = vertices.len() as u32;
+    let mut colours = Vec::new();
+    let mut left_out = Vec::new();
+    for b in &side {
+        let named = check_side_stream(b, n)?;
+        if b.declaration == DECL_VERTEX_COLOR && colours.is_empty() {
+            colours = decode_colours(b);
+        } else {
+            left_out.push(named);
+        }
+    }
     if let Some(uv) = uv {
         let coords = decode_lightmap(uv)?;
         if coords.len() != vertices.len() {
@@ -637,7 +649,6 @@ pub fn decode_mesh(
         }
         &ib.indices
     };
-    let n = vertices.len() as u32;
     let parts = mesh
         .parts
         .iter()
@@ -676,7 +687,17 @@ pub fn decode_mesh(
             ));
         }
     }
-    Ok(Mesh { vertices, parts, left_out })
+    Ok(Mesh { vertices, parts, left_out, colours })
+}
+
+/// The colours of a checked vertex colour stream ([`DECL_VERTEX_COLOR`]):
+/// three big-endian `f32` a vertex, each clamped to `[0, 1]` (a channel
+/// may stand a thousandth past it, [`check_side_stream`]).
+pub fn decode_colours(b: &VertexBuffer) -> Vec<[f32; 3]> {
+    b.data
+        .chunks_exact(12)
+        .map(|c| std::array::from_fn(|k| bef32(c, 4 * k).clamp(0.0, 1.0)))
+        .collect()
 }
 
 /// Checks a mesh's water streams against `surface`, its water parts'
@@ -745,7 +766,7 @@ pub fn check_water_streams(t: &VertexBuffer, v: &VertexBuffer, surface: &[[u32; 
 }
 
 /// Checks a side stream's stride and element count against `n` vertices
-/// (a vertex colour's channels in `[0, 1]` too) and names it as left out.
+/// (a vertex colour's channels in `[0, 1]`, within a thousandth, too) and names it as left out.
 pub fn check_side_stream(b: &VertexBuffer, n: u32) -> Result<String> {
     let (stride, count, what) = side_stream(b.declaration, n)
         .ok_or_else(|| Error::Unsupported(format!("vertex declaration {} as a side stream", b.declaration)))?;
@@ -756,7 +777,10 @@ pub fn check_side_stream(b: &VertexBuffer, n: u32) -> Result<String> {
         )));
     }
     if b.declaration == DECL_VERTEX_COLOR {
-        if let Some(c) = b.data.chunks_exact(4).map(|c| bef32(c, 0)).find(|c| !(0.0..=1.0).contains(c)) {
+        // Valhalla's sky holds 1.0002279: authoring rounding, within a
+        // thousandth of the range.
+        const SLACK: f32 = 1e-3;
+        if let Some(c) = b.data.chunks_exact(4).map(|c| bef32(c, 0)).find(|c| !(-SLACK..=1.0 + SLACK).contains(c)) {
             return Err(invalid(format!("per-vertex colour channel {c} is not in [0, 1]")));
         }
     }

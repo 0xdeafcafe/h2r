@@ -67,13 +67,29 @@ pub fn scenery(
 }
 
 /// One `hlmt` region: name, collision region (-1 none), physics region,
-/// and per permutation its name, collision and physics permutation.
+/// and its permutations.
 pub struct Region {
     pub name: String,
     pub collision: i8,
     pub physics: i8,
-    pub permutations: Vec<(String, i8, i8)>,
+    pub permutations: Vec<Permutation>,
 }
+
+/// One `hlmt` region permutation: its name, collision and physics
+/// permutation, and whether the game may pick it at random.
+pub struct Permutation {
+    pub name: String,
+    pub collision: i8,
+    pub physics: i8,
+    /// Kept out of the random pick (`flags` bit 0). With no variant,
+    /// `object_new`'s region setup `0x0016d280` makes every permutation
+    /// whose flags byte (`+4`) has bit 0 clear a candidate at weight 1.0
+    /// (`0x0016d575`..`0x0016d593`) and draws one (`0x0016dce0`).
+    pub not_random: bool,
+}
+
+/// `hlmt` permutation flags bit 0: not chosen at random.
+pub const PERMUTATION_NOT_RANDOM: i64 = 1;
 
 /// What an `hlmt` built from scratch holds.
 pub struct Model {
@@ -279,11 +295,14 @@ pub fn model(m: &Model) -> Result<Block> {
         set(&mut e, "collision_region", Val::Int(g.collision.into()))?;
         set(&mut e, "physics_region", Val::Int(g.physics.into()))?;
         let mut perms = Vec::new();
-        for (name, c, p) in &g.permutations {
+        for p in &g.permutations {
             let mut q = defs::default_record(perm_def);
-            set(&mut q, "name", Val::text(&sid_name(name)))?;
-            set(&mut q, "collision_permutation", Val::Int((*c).into()))?;
-            set(&mut q, "physics_permutation", Val::Int((*p).into()))?;
+            set(&mut q, "name", Val::text(&sid_name(&p.name)))?;
+            if p.not_random {
+                set(&mut q, "flags", Val::Int(PERMUTATION_NOT_RANDOM))?;
+            }
+            set(&mut q, "collision_permutation", Val::Int(p.collision.into()))?;
+            set(&mut q, "physics_permutation", Val::Int(p.physics.into()))?;
             perms.push(q);
         }
         set(&mut e, "permutations", Val::Block(perms))?;

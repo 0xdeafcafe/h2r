@@ -154,6 +154,17 @@ Rotate, Add placement and Overlays sit in its toolbar. More opens secondary tool
 **Run mission** or **Start round** starts the test from the scenario. The session
 menu in the global bar carries pause, resume and stop controls across tabs.
 
+The camera starts over the level's play space (`Session::play_bounds`): the
+structure's bounds, or, when backdrop geometry makes them over twice as wide as
+the trimmed, padded box of the placements (4 or more of them), that box with the
+structure's height inside it; with no structure, the placements'. **Frame all**
+still frames everything. It looks from yaw 45 degrees and 35 degrees down, so the longer side fills 80 percent of
+the picture (`App::frame_level_camera`, `camera::fit_bounds`). It fits again
+when the structure arrives after the placements and when the picture changes
+shape, until the camera is moved; **Frame map** (Home) fits it on demand. The
+picture runs flush to the pane's left, right and bottom edges under a 32 pt
+strip (8 pt in, 4 pt above and below its row).
+
 **Find placements** or Cmd/Ctrl+F opens the searchable list of placements and
 volumes over the viewport. Use **Switch BSP** in the BSP menu to frame another
 BSP. Double-click a BSP row or a surface to enter geometry editing.

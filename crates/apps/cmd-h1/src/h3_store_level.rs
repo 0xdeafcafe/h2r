@@ -1142,9 +1142,11 @@ pub fn halo3_shader<R: Read + Seek>(m: &mut h3map::H3Map<R>, k: &TagKey) -> Resu
     let id = sh::find(m, path).ok_or_else(|| format!("{k}: no rmsh, rmtr or rmhg {path} in the map"))?;
     let family = sh::family_of(m, id).map_err(|why| format!("{k}: no native family ({why})"))?;
     let rm = sh::read(m, id).map_err(|e| format!("{k}: {e}"))?;
-    let stored = sh::stored(family, &rm.picks, &rm.params, chart);
+    let mut stored = sh::stored(family, &rm.picks, &rm.params, chart);
+    let (atmosphere, atmosphere_lost) = h3convert::atmosphere::of(m, id).map_err(|e| format!("{k}: {e}"))?;
+    stored.shader.atmosphere = atmosphere;
     let root = Block::new(stored.shader.to_bytes());
-    let lost = sh::approximations(&rm.picks).into_iter().map(str::to_owned).collect();
+    let lost = sh::approximations(&rm.picks).into_iter().map(str::to_owned).chain(atmosphere_lost).collect();
     let built = Built::new_in(Game::Halo3, k.clone(), &root, &[], None, &h1store::Refs::new(), None).map_err(|e| format!("{k}: {e}"))?;
     Ok((built, lost))
 }

@@ -1,7 +1,7 @@
 // Halo 3's level families, standard (`rmsh`) and terrain (`rmtr`): the
 // albedo pass and the diffuse arm of static_per_pixel fused into one
 // forward pass (docs/tools/h3/materials.md, "The standard family" and
-// "The terrain family"). A material is up to three layers of base, detail
+// "The terrain family"). A material is up to four layers of base, detail
 // and bump; the standard family has one, the terrain mixes its layers by
 // the blend map. Preceded by h1/common.wgsl, h1/view.wgsl (the view block
 // and epilogue) and the lightmap evaluator (`shaders::psh::LIGHTMAP_WGSL`).
@@ -19,12 +19,13 @@ struct Batch {
     // bit l layer l.
     params: vec4<f32>,
     // Scale x, y, offset x, y of the blend map, then of layer l's map k
-    // at 3 l + k (base, detail, bump).
+    // at 3 l + k (base, detail, bump) for layers 0 to 2; layer 3's are
+    // `xforms_3`.
     blend_xform: vec4<f32>,
     xforms: array<vec4<f32>, 9>,
-    // Per layer (x, y, z): diffuse_coefficient, the bump map drawn, the
-    // base map's curve, the detail map's curve (0 linear, 1 gamma 2,
-    // 2 sRGB).
+    // Per layer (x, y, z, w for layers 0 to 3): diffuse_coefficient, the
+    // bump map drawn, the base map's curve, the detail map's curve (0
+    // linear, 1 gamma 2, 2 sRGB).
     diffuse: vec4<f32>,
     bump: vec4<f32>,
     base_curve: vec4<f32>,
@@ -36,10 +37,13 @@ struct Batch {
     illum_color: vec4<f32>,
     illum: vec4<f32>,
     // The standard family's albedo option (its second map in layer 2's
-    // base slot, the alpha test map in layer 2's detail slot):
-    // albedo_color2, albedo_color3, neutral_gray; x the option (0
-    // default, 1 constant_color, 2 two_detail, 3 color_mask), y 1 when
-    // alpha tested.
+    // base slot, the alpha test map in layer 2's detail slot, its third
+    // map in layer 1's bump slot with its curve in base_curve.w):
+    // albedo_color2, albedo_color3 (two_change_color: the primary and
+    // secondary change colours), neutral_gray; x the option (0 default,
+    // 1 constant_color, 2 two_detail, 3 color_mask, 4 two_change_color,
+    // 5 detail_blend, 6 two_detail_overlay, 7 two_detail_black_point,
+    // 8 three_detail_blend), y 1 when alpha tested.
     mask_color2: vec4<f32>,
     mask_color3: vec4<f32>,
     neutral_gray: vec4<f32>,
@@ -53,6 +57,9 @@ struct Batch {
     // edge_fade_center_tint, w 1 when drawn.
     edge_tint: vec4<f32>,
     center_tint: vec4<f32>,
+    // Layer 3's base, detail and bump transforms (a terrain's
+    // `material_3`).
+    xforms_3: array<vec4<f32>, 3>,
 };
 
 // The eye's block after the view block (`h3::world::eye_of`): the camera
@@ -75,11 +82,13 @@ const H3_ALPHA_REFERENCE: f32 = 0.5;
 @group(1) @binding(7) var base_2: texture_2d<f32>;
 @group(1) @binding(8) var detail_2: texture_2d<f32>;
 @group(1) @binding(9) var bump_2: texture_2d<f32>;
-@group(1) @binding(10) var blend_map: texture_2d<f32>;
-@group(1) @binding(11) var sh0: texture_2d<f32>;
-@group(1) @binding(12) var sh1: texture_2d<f32>;
-@group(1) @binding(13) var sh2: texture_2d<f32>;
-@group(1) @binding(14) var sh3: texture_2d<f32>;
+@group(1) @binding(10) var base_3: texture_2d<f32>;
+@group(1) @binding(11) var detail_3: texture_2d<f32>;
+@group(1) @binding(12) var bump_3: texture_2d<f32>;
+@group(1) @binding(13) var blend_map: texture_2d<f32>;
+// The four SH layers (L00, L1-1, L10, L11) as array layers 0 to 3
+// (`h3::world::sh_texture`), as retail's `lightprobe_texture_array`.
+@group(1) @binding(14) var sh: texture_2d_array<f32>;
 // The maps' sampler, in the view group: its anisotropy follows the
 // Texture Filtering row (`h3::world::wrap_sampler`).
 @group(0) @binding(1) var wrap: sampler;
@@ -111,6 +120,15 @@ struct V {
     @location(8) sh3: vec4<f32>,
     // The world position, for the view direction.
     @location(9) world: vec3<f32>,
+    // An object part's vertex colour (`h3::objects::ObjectVertex::colour`):
+    // alpha 1 lights the pixel by it (`vertex_color_lighting`), alpha 0
+    // by the batch's light (zero for the structure).
+    @location(10) colour: vec4<f32>,
+    // The atmosphere's two interpolators (the vertex shader's o6, o7):
+    // the lit colour is `lit * extinction + inscatter` before the
+    // exposure. 1 and 0 where no atmosphere is drawn.
+    @location(11) extinction: vec3<f32>,
+    @location(12) inscatter: vec3<f32>,
 };
 
 struct Out {
@@ -139,12 +157,15 @@ fn vs_main(
     out.sh1 = vec4<f32>(0.0);
     out.sh2 = vec4<f32>(0.0);
     out.sh3 = vec4<f32>(0.0);
+    out.colour = vec4<f32>(0.0);
+    out.extinction = vec3<f32>(1.0);
+    out.inscatter = vec3<f32>(0.0);
     if (batch.params.y > 1.5) {
         let t = vec2<i32>(round(lightmap_uv * H3_ATLAS_UNIT));
-        out.sh0 = textureLoad(sh0, t, 0);
-        out.sh1 = textureLoad(sh1, t, 0);
-        out.sh2 = textureLoad(sh2, t, 0);
-        out.sh3 = textureLoad(sh3, t, 0);
+        out.sh0 = textureLoad(sh, t, 0, 0);
+        out.sh1 = textureLoad(sh, t, 1, 0);
+        out.sh2 = textureLoad(sh, t, 2, 0);
+        out.sh3 = textureLoad(sh, t, 3, 0);
     }
     return out;
 }
@@ -227,16 +248,47 @@ fn h3_layer(uv: vec2<f32>, l: u32, base: vec4<f32>, detail: vec4<f32>, bump: vec
 }
 
 // The layers' weights (`h3::reference::weights`): the standard family's
-// one layer whole; the terrain's blend map's red, green and blue over
-// their sum across the drawn layers, all 0 where that sum is 0.
-fn h3_weights(uv: vec2<f32>) -> vec3<f32> {
-    let b = textureSample(blend_map, wrap, h3_xform(uv, batch.blend_xform)).rgb;
+// one layer whole; the terrain's blend map's red, green, blue and alpha
+// over their sum across the drawn layers, all 0 where that sum is 0.
+fn h3_weights(uv: vec2<f32>) -> vec4<f32> {
+    let b = textureSample(blend_map, wrap, h3_xform(uv, batch.blend_xform));
     let mask = u32(batch.params.w + 0.5);
-    let drawn = select(vec3<f32>(0.0), vec3<f32>(1.0), (vec3<u32>(mask) & vec3<u32>(1u, 2u, 4u)) != vec3<u32>(0u));
+    let drawn = select(vec4<f32>(0.0), vec4<f32>(1.0), (vec4<u32>(mask) & vec4<u32>(1u, 2u, 4u, 8u)) != vec4<u32>(0u));
     let w = b * drawn;
-    let sum = w.x + w.y + w.z;
-    let blended = select(vec3<f32>(0.0), w / sum, sum > 0.0);
-    return select(vec3<f32>(1.0, 0.0, 0.0), blended, batch.params.z > 0.5);
+    let sum = w.x + w.y + w.z + w.w;
+    let blended = select(vec4<f32>(0.0), w / sum, sum > 0.0);
+    return select(vec4<f32>(1.0, 0.0, 0.0, 0.0), blended, batch.params.z > 0.5);
+}
+
+// The albedo and alpha of the options that mix their detail maps, option
+// 5 to 8 (`h3::reference::detail_albedo`; their albedo entry points,
+// docs/tools/h3/materials.md, "Albedo options and alpha test"); `b` the
+// base map, `d1`, `d2`, `d3` the detail maps (the third the overlay or
+// detail_map3), colours linear, alphas as stored.
+fn h3_detail_albedo(option: f32, b: vec4<f32>, d1: vec4<f32>, d2: vec4<f32>, d3: vec4<f32>) -> vec4<f32> {
+    let k = H3_DETAIL_MULTIPLIER;
+    let mixed = mix(d1, d2, b.a);
+    if (option > 7.5) {
+        // three_detail_blend: the base's alpha picks d1 to d2 over its
+        // lower half and on to d3 over its upper.
+        let lo = mix(d1.rgb, d2.rgb, clamp(2.0 * b.a, 0.0, 1.0));
+        return vec4<f32>(b.rgb * k * mix(lo, d3.rgb, clamp(2.0 * b.a - 1.0, 0.0, 1.0)), 1.0);
+    }
+    if (option > 6.5) {
+        // two_detail_black_point: the base's alpha is the black point of
+        // the details' alphas' product.
+        let a = d1.a * d2.a;
+        let half_up = 0.5 * (1.0 + b.a);
+        let ramp = clamp((a - b.a) / max(0.5 * (1.0 - b.a), 1e-6), 0.0, 1.0);
+        let alpha = half_up * ramp + clamp(a - half_up, 0.0, 1.0);
+        return vec4<f32>(b.rgb * k * k * d1.rgb * d2.rgb, alpha);
+    }
+    if (option > 5.5) {
+        // two_detail_overlay: times the overlay and the multiplier again.
+        return vec4<f32>(b.rgb * k * k * mixed.rgb * d3.rgb, mixed.a * d3.a);
+    }
+    // detail_blend.
+    return vec4<f32>(b.rgb * k * mixed.rgb, mixed.a);
 }
 
 @fragment
@@ -247,15 +299,20 @@ fn fs_main(v: V) -> Out {
     let detail0 = textureSample(detail_0, wrap, h3_xform(uv, batch.xforms[1]));
     let l0 = h3_layer(uv, 0u, base0, detail0,
         textureSample(bump_0, wrap, h3_xform(uv, batch.xforms[2])));
+    let third = textureSample(bump_1, wrap, h3_xform(uv, batch.xforms[5]));
     let l1 = h3_layer(uv, 1u,
         textureSample(base_1, wrap, h3_xform(uv, batch.xforms[3])),
         textureSample(detail_1, wrap, h3_xform(uv, batch.xforms[4])),
-        textureSample(bump_1, wrap, h3_xform(uv, batch.xforms[5])));
+        third);
     let second = textureSample(base_2, wrap, h3_xform(uv, batch.xforms[6]));
     let alpha_test = textureSample(detail_2, wrap, h3_xform(uv, batch.xforms[7]));
     let l2 = h3_layer(uv, 2u, second, alpha_test, textureSample(bump_2, wrap, h3_xform(uv, batch.xforms[8])));
+    let l3 = h3_layer(uv, 3u,
+        textureSample(base_3, wrap, h3_xform(uv, batch.xforms_3[0])),
+        textureSample(detail_3, wrap, h3_xform(uv, batch.xforms_3[1])),
+        textureSample(bump_3, wrap, h3_xform(uv, batch.xforms_3[2])));
     let w = h3_weights(uv);
-    let mixed_albedo = l0.albedo * w.x + l1.albedo * w.y + l2.albedo * w.z;
+    let mixed_albedo = l0.albedo * w.x + l1.albedo * w.y + l2.albedo * w.z + l3.albedo * w.w;
     // The albedo options (`h3::reference::albedo`).
     let option = batch.albedo_option.x;
     let second_linear = h3_degamma(second.rgb, batch.base_curve[2]);
@@ -264,24 +321,37 @@ fn fs_main(v: V) -> Out {
         * (k.y * batch.mask_color2.rgb / batch.neutral_gray.rgb + vec3<f32>(1.0 - k.y))
         * (k.z * batch.mask_color3.rgb / batch.neutral_gray.rgb + vec3<f32>(1.0 - k.z));
     var albedo = mixed_albedo * H3_DETAIL_MULTIPLIER * batch.albedo_color.rgb;
-    if (option > 2.5) {
+    // The detail-mixing options (`h3::reference::detail_albedo`): base,
+    // detail, detail_map2 and the third map, linear, alphas as stored.
+    let base_lin = vec4<f32>(h3_degamma(base0.rgb, batch.base_curve[0]), base0.a);
+    let d1_lin = vec4<f32>(h3_degamma(detail0.rgb, batch.detail_curve[0]), detail0.a);
+    let d2_lin = vec4<f32>(second_linear, second.a);
+    let d3_lin = vec4<f32>(h3_degamma(third.rgb, batch.base_curve.w), third.a);
+    let detailed = h3_detail_albedo(option, base_lin, d1_lin, d2_lin, d3_lin);
+    if (option > 4.5) {
+        albedo = detailed.rgb;
+    } else if (option > 3.5) {
+        let primary = k.x * batch.mask_color2.rgb + vec3<f32>(1.0 - k.x);
+        let secondary = k.y * batch.mask_color3.rgb + vec3<f32>(1.0 - k.y);
+        albedo = l0.albedo * H3_DETAIL_MULTIPLIER * primary * secondary;
+    } else if (option > 2.5) {
         albedo = l0.albedo * H3_DETAIL_MULTIPLIER * tint;
     } else if (option > 1.5) {
         albedo = l0.albedo * second_linear * H3_DETAIL_MULTIPLIER * H3_DETAIL_MULTIPLIER;
     } else if (option > 0.5) {
         albedo = batch.albedo_color.rgb;
     }
-    let coefficient = dot(w, batch.diffuse.xyz);
-    let mixed = l0.normal * w.x + l1.normal * w.y + l2.normal * w.z;
+    let coefficient = dot(w, batch.diffuse);
+    let mixed = l0.normal * w.x + l1.normal * w.y + l2.normal * w.z + l3.normal * w.w;
     let t = select(vec3<f32>(0.0, 0.0, 1.0), mixed, any(mixed != vec3<f32>(0.0)));
     let n = normalize(t.x * v.tangent + t.y * v.binormal + t.z * normalize(v.normal));
     let at = select(vec2<f32>(0.5), v.lightmap_uv, batch.params.y > 0.5);
     let per_vertex = batch.params.y > 1.5;
     let world_e = xps_lightmap_halo3(
-        select(textureSample(sh0, clamped, at), v.sh0, per_vertex),
-        select(textureSample(sh1, clamped, at), v.sh1, per_vertex),
-        select(textureSample(sh2, clamped, at), v.sh2, per_vertex),
-        select(textureSample(sh3, clamped, at), v.sh3, per_vertex),
+        select(textureSample(sh, clamped, at, 0), v.sh0, per_vertex),
+        select(textureSample(sh, clamped, at, 1), v.sh1, per_vertex),
+        select(textureSample(sh, clamped, at, 2), v.sh2, per_vertex),
+        select(textureSample(sh, clamped, at, 3), v.sh3, per_vertex),
         n,
     );
     // An object part (params.y 3) lights its probe as static_sh does.
@@ -294,9 +364,16 @@ fn fs_main(v: V) -> Out {
     // point's alpha (base.a * detail.a * albedo_color.a), glass's alpha
     // and the halogram's edge fade.
     let mode = batch.albedo_option.z;
-    let albedo_alpha = base0.a * detail0.a * batch.albedo_color.a;
+    let albedo_alpha = select(base0.a * detail0.a * batch.albedo_color.a, detailed.a, option > 4.5);
     let to_eye = normalize(h3_eye.eye.xyz - v.world);
     var lit = diffuse + emit;
+    // vertex_color_lighting (a part with a colour stream, the sky's):
+    // the albedo times the vertex colour, no 1/pi and no diffuse
+    // coefficient, plus the self-illumination
+    // (`h3::reference::vertex_colour_lit`).
+    if (v.colour.a > 0.5) {
+        lit = albedo * v.colour.rgb + emit;
+    }
     var alpha = select(1.0, albedo_alpha, mode > 0.5);
     if (batch.glass.w > 0.5) {
         // static_per_pixel: the diffuse times the albedo's alpha; alpha
@@ -313,6 +390,9 @@ fn fs_main(v: V) -> Out {
         lit = emit * select(vec3<f32>(1.0), fade, batch.center_tint.w > 0.5);
         alpha = 0.0;
     }
+    // The atmosphere: `lit * extinction + inscatter`, before the exposure
+    // (`mad r0.xyz, r0, r6, r7`; `h3::reference::fogged`).
+    lit = lit * v.extinction + v.inscatter;
     // pre_multiplied_alpha scales the colour by its alpha before the
     // exposure.
     if (mode > 4.5 && mode < 5.5) {

@@ -131,6 +131,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [runner-trips.md](runtime/runner-trips.md): the runner's trips: every transfer it routes counted by why control came back to it, read on the host, in `retail_boot` and on the page's `pace:` line
 - [block-clock-imprecise-faults.md](runtime/block-clock-imprecise-faults.md): the fault census (`profile.faults`: which guest memory faults need a precise exit), the block clock (the default; the scheduler counts planned block costs, not accesses) and imprecise memory faults (the default)
 - [lab.md](apps/cli/lab.md): `h2 lab`: start levels on a second Mac over the LAN, build branches there, replay input recordings, fetch frame stats, profiles and logs
+- [lab-bakes.md](apps/cli/lab-bakes.md): the lab: lightmap bakes on the lab Mac into its own data root (`h2 lab bake`)
 - [lab-consent.md](apps/cli/lab-consent.md): the lab: player consent before a job, what happens when the player opens a game, memory limits
 - [play-session.md](apps/cli/play-session.md): what `h2 play` leaves in `<data>/logs/play`: the console log and a summary with per-map shown fps, dropped frames, memory peak and gap counts (`h2 lab player-data` fetches them)
 - [lab-runs.md](apps/cli/lab-runs.md): the lab: the agent API on a run, own-data play, the dedicated System Link host, sim benchmarks, Theater runs, recordings
@@ -470,7 +471,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [materials.md](tools/h3/materials.md): Guardian's four material families, compiled shaders, the stored material, the texture pack and the native standard `rmsh` pass (partly built)
 - [scenario.md](tools/h3/scenario.md): a scenario as a Halo 2 level: starts, flags, items through the sandbox rows, fog, level entry and discovery (built; Guardian plays)
 - [animation.md](tools/h3/animation.md): skinned render models and `jmad` graphs as Halo 2 tags; the Spartan stored as the `halo3` sandbox's player (partly built: not yet played)
-- [hud.md](tools/h3/hud.md): Halo 3's HUD (`chdt`, `chgd`) planned as Halo 2 `nhdt` widgets, and `hud: halo3` in the sandbox (first step)
+- [hud.md](tools/h3/hud.md): Halo 3's HUD (`chdt`, `chgd`) as Halo 2 `nhdt` widgets laid out as Halo 3's 4:3 view, named by the Spartan and the Halo 3 weapons, under `hud: halo3`
 - [objects.md](tools/h3/objects.md): scenery, machines, controls, crates and the sky as Halo 2 objects, static, every loss named (partly built)
 - [weapons.md](tools/h3/weapons.md): weapons, grenades and powerups with their projectiles and damage as Halo 2 items for the `halo3` sandbox, every loss named (partly built)
 - [vehicles.md](tools/h3/vehicles.md): warthog with its turrets, Mongoose, Ghost, Banshee, Scorpion, Wraith and turrets as Halo 2 `vehi` tags over Halo 2's of their kind, with the sandbox rows (partly built: not yet run)

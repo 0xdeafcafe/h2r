@@ -483,6 +483,9 @@ fn append_instances(
         // Clip to the definition's opaque count: six observed placements
         // overrun their bucket when the transparent tail is included.
         let mut uv = mesh.uv.as_slice();
+        // The transparent tail's triangles index past the opaque count and
+        // the bucket's colour run holds no colours for them.
+        let (opaque, tail) = opaque_faces(&mesh.faces, n);
         if let Some((bucket, first)) = run {
             let b = buckets.get_mut(bucket).context("missing instance bucket")?;
             let end = first + n;
@@ -504,15 +507,20 @@ fn append_instances(
                     format!("instance {i} colour range outside bucket {bucket}")
                 })?;
                 if !rgb.is_empty() {
-                    inputs.vertices.push(vertex_run(
-                        format!("Instance {i} / bucket {bucket}, {stream:02x}, first {first}"),
-                        &positions[..n],
-                        &mesh.faces,
-                        rgb,
-                        selected,
-                    )?);
-                    b.coverage[first..end].fill(true);
+                    let label = format!("Instance {i} / bucket {bucket}, {stream:02x}, first {first}");
+                    match vertex_run(label.clone(), &positions[..n], &opaque, rgb, selected) {
+                        Ok(run) => {
+                            inputs.vertices.push(run);
+                            b.coverage[first..end].fill(true);
+                        }
+                        Err(e) => inputs.warnings.push(format!("{label}: {e:#}; left out")),
+                    }
                 }
+            }
+            if tail > 0 && !b.colors.is_empty() {
+                inputs.warnings.push(format!(
+                    "Instance {i} / bucket {bucket}: {tail} lit triangles reach past its {n} opaque vertices; left out of its colour run"
+                ));
             }
         }
         let Some(key) = page_key(&group.instance_render_info[i])? else {
@@ -532,6 +540,7 @@ fn append_instances(
             .faces
             .iter()
             .copied()
+            .filter(|t| t.iter().all(|&j| usize::from(j) < uv.len()))
             .filter(|t| {
                 let [a, b, c] = t.map(|j| positions[usize::from(j)]);
                 selected(std::array::from_fn(|j| (a[j] + b[j] + c[j]) / 3.0))
@@ -551,9 +560,35 @@ fn append_instances(
     Ok(())
 }
 
+/// The faces of `faces` whose vertices are all among the first `n` (the
+/// opaque vertices a bucket's colour run covers), and how many were not.
+fn opaque_faces(faces: &[[u16; 3]], n: usize) -> (Vec<[u16; 3]>, usize) {
+    let opaque: Vec<_> = faces
+        .iter()
+        .copied()
+        .filter(|f| f.iter().all(|&j| usize::from(j) < n))
+        .collect();
+    let tail = faces.len() - opaque.len();
+    (opaque, tail)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_instances_tail_triangles_stay_out_of_its_colour_run() {
+        // Four vertices, three opaque: the second face is the transparent
+        // tail's and the colour run holds three colours.
+        let positions = [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [1., 1., 0.]];
+        let faces = [[0, 1, 2], [1, 3, 2]];
+        let rgb = [[10, 20, 30]; 3];
+        let (opaque, tail) = opaque_faces(&faces, 3);
+        assert_eq!((opaque.as_slice(), tail), (&[[0, 1, 2]][..], 1));
+        let run = vertex_run("fixture".into(), &positions[..3], &opaque, &rgb, &|_| true).unwrap();
+        assert_eq!(run.vertices.len(), 3);
+        assert!(vertex_run("fixture".into(), &positions[..3], &faces, &rgb, &|_| true).is_err());
+    }
     use map::{RawPointer, ResourceFile};
     use tags::{
         records::BitmapImage,

@@ -16,7 +16,7 @@ use crate::update::Restart;
 /// The window's padding at its left and right edges.
 pub(super) const EDGE: f32 = 12.0;
 /// The game pill's height (`theme::pill_labelled`), centred in the row.
-const PILL_H: f32 = 22.0;
+const PILL_H: f32 = 24.0;
 /// The picker that opens the command bar (Cmd+K).
 const GO_TO: &str = "Go to";
 

@@ -261,6 +261,7 @@ flags and value checks. No engine table has been located yet.
 | `0x18` | 8 | f32×2 texcoord | Only without texcoord compression. |
 | `0x19` | 4 | s16×2 texcoord | |
 | `0x1b` | 12 | 3 × NORMPACKED3 (11:11:10, x in the low bits) | Word 0 is the normal: its mean dot with the face normal derived from the strip is +0.88 over 19.8M corners (words 1 and 2: about 0). 99.9% are unit length. |
+| `0x2e` | 4 | `D3DCOLOR` (B, G, R, A) vertex colour, semantic 14 in the stream table at `0x0043f408` | Written by the Halo 3 import for a sky's vertex colour, alpha 255 where carried and 0 where not ([objects.md](../../tools/h3/objects.md#render-models)); read as bytes. |
 | `0x2f`, `0x30` | 3, 4 | unknown | 129 sections; preserved as bytes. |
 
 ### Decoding rules

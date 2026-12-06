@@ -97,3 +97,35 @@ because they replaced the painted sky rather than sat in it:
 Not measured: the look on a running game after the change, and its cost.
 Reproduce the review sheet with `preview_frames` ([clouds.md](../post/clouds.md),
 "The preview").
+
+## 2026-12-06: flat paper puffs (Fable's third review)
+
+Fable's third review of Delta Halo after the sky-cube pass (master
+`1879229765`; the frames `~/Library/Caches/h2recomp/frames/2026-12-06-j29/`)
+measured the painted sky at luma 0.19 to 0.31, the clouds' bellies at 0.32
+to 0.36 (brighter than the sky behind them; 0.17 to 0.20 before the cube)
+and their rims at 0.50 to 0.68: flat, paper-like puffs with no sun
+direction and hard edges.
+
+| # | Finding | Cause | Change |
+|---|---|---|---|
+| 1 | Pancakes | thickness 600, cloud type 0.5: tops 35 to 75% of the layer | thickness 1100, cloud type 0.75, base 700, coverage 0.42, density 0.022 |
+| 2 | No dark belly | base share 0.75, own-cloud floor 0.55, `AMBIENT_OCC` 0.8, `BOUNCE` 0.3 | base share 0.35, `OWN_BASE` 0.3, `AMBIENT_OCC` 2.0, `BOUNCE` 0.15; aim: bellies 0.15 to 0.18 |
+| 3 | No sun direction, pale lilac rims | the sun was the cube's brightest patch; the painted sky has no warm pixel, so the lobe found no glow | the sun is the item's (the Dynamic lighting's when it runs), lit `sun_tint * sun_strength`; sun 0.8 at 12 degrees, heading 285 |
+| 4 | The sun gone wherever the sky behind is dark | the sun's gate per view ray | the gate removed |
+| 5 | Lit tops flattened | the cap 1.2 times the cube's peak, knee 0.6 (about 0.33) | the cap `max(2.2 · behind, 0.8 · peak)`, knee 0.75 |
+| 6 | A pale outline | powder of `3c + d` (about 0.83 at `c` 0.3), faded out from 60 degrees | powder of `c + d`, faded out over cosine 0.7 to 1 |
+| 7 | Hard edges | `EDGE` 0.25, style 0.7, detail 160, curl 1.0 | `EDGE` 0.5, style 0.35, detail 260, curl 1.6 (`curl` may go to 2) |
+| 8 | Haze too close | `HAZE_REACH` 0.35 | 0.6 |
+
+The other items moved the same way (darker bases, softer and larger
+detail, Ascension and the multiplayer item deeper). The heading 285 is
+the warm band at the horizon just left of the yaw 4.71 view (`sky-y4.71`,
+`sky-noclouds`), with the yaw 0 view's lighter upper right in agreement;
+it is not read from the sky tag's lights. `render.clouds` reports the sky
+cube's numbers (`sky.cube`, its lobe's heading), the sun in force
+(`sky.sun`) and the noted sun (`sky.noted`) to check it on a running game.
+
+Not measured: the look and the bellies' luma on a running game after the
+change. Reproduce with the review sheet (`preview_frames`) and
+`h2 agent render.clouds` on Delta Halo.

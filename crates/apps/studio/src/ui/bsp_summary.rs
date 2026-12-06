@@ -2,7 +2,7 @@
 //! World lens of an `sbsp` is a summary of what the structure holds, and
 //! **Frame in viewport**; the raw form is the Fields lens.
 
-use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, Ui};
+use dear_imgui_rs::Ui;
 use geometry_edit::areas;
 use tags::repo::TagKey;
 
@@ -48,17 +48,8 @@ pub(super) fn rows(app: &mut App, key: &TagKey) -> Vec<(&'static str, String)> {
 /// The bench: the rows, then **Frame in viewport**.
 pub(super) fn draw(ui: &Ui, app: &mut App, key: &TagKey, actions: &mut Vec<Action>) {
     let rows = rows(app, key);
-    if let Some(_t) = ui.begin_table_with_flags("##bsp-summary", 2, dear_imgui_rs::TableFlags::ROW_BG) {
-        let label_w = (ui.content_region_avail()[0] * 0.4).clamp(96.0, 180.0);
-        ui.table_setup_column("Row", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(label_w)));
-        ui.table_setup_column("Value", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
-        for (label, value) in &rows {
-            ui.table_next_row();
-            ui.table_next_column();
-            ui.text_colored(theme::DIM, label);
-            ui.table_next_column();
-            ui.text(controls::fit_text(ui, value, ui.content_region_avail()[0]));
-        }
+    for (label, value) in &rows {
+        theme::kv(ui, label, value);
     }
     ui.spacing();
     if controls::action(ui, "Frame in viewport", "bsp-frame") {

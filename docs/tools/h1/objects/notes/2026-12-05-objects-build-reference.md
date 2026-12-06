@@ -18,10 +18,17 @@ Evidence labels as on [objects.md](../objects.md). Moved from the design page on
 
 **The Blood Gulch ghost.** The converted `mode` keeps `__base` and
 `~damaged` permutations in that order; the `hlmt` has no variants and no
-damage sections (`hlmt +0x60` empty), so nothing selects the damaged model
-(E: the permutation update `0x0016d660` gathers candidates only from the
-object's variant, `0x0016dad0` through `hlmt +0x54`; the region keeps
-permutation 0). At rest the ghost lies on its hull as in Halo 1: its `phmo`
+damage sections (`hlmt +0x60` empty). With no variant, `object_new`'s
+region setup draws among every `hlmt` permutation whose flags bit 0 is
+clear (E: `0x0016d280`, candidates at `0x0016d575`, the draw
+`0x0016dce0`; [objects.md](../../../../formats/tags/objects.md)), so the
+converter sets bit 0 on each permutation Halo 1 keeps out of its random
+pick: flags bit 0 or a name beginning `~` (`convert::not_random`). Without
+it about half the ghosts spawned showing `~damaged`. The permutation
+update `0x0016d660` gathers candidates only from the object's variant
+(`0x0016dad0` through `hlmt +0x54`), so it never changes them.
+
+At rest the ghost lies on its hull as in Halo 1: its `phmo`
 is Halo 1's collision with Halo 1's `phys` mass, and neither shape hovers
 without a driver. Driven, a hover point whose marker is on any node but the
 root lifts nothing, and every friction and hover marker of every retail

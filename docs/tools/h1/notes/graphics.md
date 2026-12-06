@@ -33,3 +33,25 @@ mean 0.209 over the square and 0.266 inside its circle) and `clouds puffy
 light` (DXT1 256², scale 6, u slide function 6, period 30 s, scale 1; mean
 colour 0.774, 0.791, 0.823). The BSP's world bounds are x 5.91 to 131.9,
 y -190.22 to -45.06, z -0.35 to 26.23.
+
+## 2026-12-06: why converted objects drew near black
+
+Commit: the branch that adds `h1convert::leaf_triangles` (level converter
+12). Method: a throwaway Python reader over the Halo 2 disc's
+`coagulation.map` and `lockout.map` and an imported
+`h1_bloodgulch.map` (store converter `15.16.11`), reading `sbsp +0x2c`
+(leaf runs), `+0x4c` (their list) and the collision BSP at `+0x14`.
+
+| Map | Leaves | Leaves with count 0 | List entries | Entries naming -1 | Named node an ancestor of the leaf |
+|---|---|---|---|---|---|
+| Coagulation | 7,512 | 460 | 24,861 | 2,369 | 22,492 of 22,492 |
+| Lockout | 2,313 | 97 | 12,532 | 1,779 | 10,753 of 10,753 |
+| Blood Gulch, converted | 8,051 | 8,051 | 0 | | |
+
+Every named node's plane is one of its leaf's 2D reference planes (both
+retail maps). Read: the converted level had no leaf runs, so the lighting
+ray's structure hit (`0x0014ac60`) found no triangle, every direction
+failed, and every object kept the default grey lighting: the Warthog's
+`(0.09, 0.12, 0.09)` in the first table. The scenario's `gldf` reference
+(`scnr +0x338`) is null on all four maps, so the light build takes its
+default arm on retail maps too.

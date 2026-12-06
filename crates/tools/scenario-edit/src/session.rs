@@ -795,6 +795,10 @@ impl Session {
         let world = self.world().0;
         self.camera = Camera::frame_fill(&frame_bounds(world, &self.markers), FRAME_ASPECT, FRAME_FILL);
     }
+    /// The bounds opening a level frames (the play space, see [`play_bounds`]).
+    pub fn play_bounds(&self) -> Bounds {
+        play_bounds(self.world().0, &self.markers)
+    }
     /// Point the camera at the selected placement.
     pub fn focus_selected(&mut self) {
         if let Some(sel) = self.selected
@@ -1447,6 +1451,43 @@ pub(crate) fn frame_bounds(world: &[Tri], markers: &[Marker]) -> Bounds {
         }
     }
     bounds
+}
+
+/// What opening a level frames: the play space. With a world and 4 or more
+/// placements, the trimmed placements' box (padded) when the world's longer
+/// horizontal extent is over twice that box's (backdrop geometry far past the
+/// play space), its z range taken from the world triangles inside its XY;
+/// else [`frame_bounds`] (`Frame all` stays the whole structure).
+pub(crate) fn play_bounds(world: &[Tri], markers: &[Marker]) -> Bounds {
+    let all = frame_bounds(world, markers);
+    if world.is_empty() || markers.len() < 4 {
+        return all;
+    }
+    let points: Vec<Vec3> = markers.iter().map(|m| m.position).collect();
+    let mut play = trimmed_bounds(&points, FRAME_TRIM);
+    play.min = geometry::sub(play.min, [FRAME_PAD; 3]);
+    play.max = geometry::add(play.max, [FRAME_PAD; 3]);
+    let long = |b: &Bounds| (b.max[0] - b.min[0]).max(b.max[1] - b.min[1]);
+    if long(&all) <= 2.0 * long(&play) {
+        return all;
+    }
+    let mut out = Bounds::EMPTY;
+    for t in world {
+        let inside = t.p.iter().any(|p| {
+            (0..2).all(|k| p[k] >= play.min[k] && p[k] <= play.max[k])
+        });
+        if inside {
+            t.p.iter().for_each(|&p| out.add(p));
+        }
+    }
+    if out.is_empty() {
+        return play;
+    }
+    for k in 0..2 {
+        out.min[k] = out.min[k].max(play.min[k]);
+        out.max[k] = out.max[k].min(play.max[k]);
+    }
+    out
 }
 
 /// Bounds of `points` without the `trim` fraction at each end of each

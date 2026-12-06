@@ -181,6 +181,151 @@ pub fn check_bounds(bsp: &Bsp) -> Result<()> {
     Ok(())
 }
 
+/// The leaf the engine's point walk puts `p` in (`d >= 0` is the front,
+/// docs/formats/tags/collision.md, "What the engine does with a BSP"), or
+/// `None` in solid. A looping tree ends at its node count.
+pub fn locate(bsp: &Bsp, p: [f32; 3]) -> Option<usize> {
+    let mut c = Child::Node(0);
+    for _ in 0..=bsp.nodes.len() {
+        match c {
+            Child::None => return None,
+            Child::Leaf(l) => return Some(l as usize),
+            Child::Node(n) => {
+                let node = bsp.nodes.get(n as usize)?;
+                let [x, y, z, d] = bsp.planes.get(usize::from(node.plane & 0x7fff))?.0;
+                c = if x * p[0] + y * p[1] + z * p[2] - d >= 0.0 { node.front } else { node.back };
+            }
+        }
+    }
+    None
+}
+
+/// What Halo 2's volume search (`0x001dde10`) does with one sphere: leaves
+/// arrived at and surface tests (`0x001de2c0` calls) made.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SphereWalk {
+    pub leaves: usize,
+    pub surface_tests: usize,
+}
+
+/// Most surface tests the volume searches for every placed scenery object
+/// whose bounding centre is in solid may make together
+/// ([`sphere_walk`]). An object whose centre the structure calls solid has
+/// its location found by `0x000bf510` with the volume search at its
+/// bounding radius, and every scenery object is placed in one stretch of
+/// the game thread with no kernel call: the stretch the runtime stops at
+/// 50,000,000 transfers (`thread 2: TransferLimit`). On the stored Halo PC
+/// levels Danger Canyon's objects made about 103,600 such tests and ran;
+/// Ice Fields' 106,300 and Timberland's 183,400 stopped
+/// (docs/tools/h1/notes/multiplayer.md, "2026-12-06"). A fifth of what ran.
+pub const MAX_PLACEMENT_SURFACE_TESTS: usize = 20_000;
+
+/// The volume search's sphere walk (`0x001ddea0`) over `bsp` for the sphere
+/// at `centre` of `radius`, counted: a node the sphere straddles records
+/// its plane with bit 15 set and walks the back child, then records it
+/// clear and walks the front; a leaf's references whose plane word is
+/// recorded walk their 2D tree (`0x001de220`: the child at `+0xc` when the
+/// projected centre's distance is at most the radius, the one at `+0xe`
+/// when it is at least minus the radius), and each surface reached is one
+/// test. The surface tests' own cost (their vertex, edge and surface lists
+/// scanned up to 256 entries each) is what spends the game thread's
+/// budget, and the engine keeps no record of the surfaces it has tested.
+pub fn sphere_walk(bsp: &Bsp, centre: [f32; 3], radius: f32) -> SphereWalk {
+    let mut out = SphereWalk::default();
+    let mut rec: Vec<u16> = Vec::new();
+    // (child, recorded entries to keep): an explicit stack, the walk's
+    // order, so a looping tree is bounded by the work cap below.
+    enum Step {
+        Visit(Child),
+        Record(u16),
+        Drop,
+    }
+    let cap = bsp.nodes.len().saturating_add(bsp.leaves.len()).saturating_mul(64).max(1 << 20);
+    let mut work = 0usize;
+    let mut stack = vec![Step::Visit(Child::Node(0))];
+    while let Some(s) = stack.pop() {
+        work += 1;
+        if work > cap {
+            out.surface_tests = usize::MAX;
+            return out;
+        }
+        match s {
+            Step::Record(w) => rec.push(w),
+            Step::Drop => {
+                rec.pop();
+            }
+            Step::Visit(Child::None) => {}
+            Step::Visit(Child::Leaf(l)) => {
+                out.leaves += 1;
+                let Some(leaf) = bsp.leaves.get(l as usize) else { continue };
+                let first = leaf.first_ref as usize;
+                for r in bsp.refs.iter().skip(first).take(usize::from(leaf.ref_count)) {
+                    if rec.contains(&r.plane) {
+                        out.surface_tests = out
+                            .surface_tests
+                            .saturating_add(sphere_walk_2d(bsp, *r, centre, radius));
+                    }
+                }
+            }
+            Step::Visit(Child::Node(n)) => {
+                let Some(node) = bsp.nodes.get(n as usize) else { continue };
+                let Some(plane) = bsp.planes.get(usize::from(node.plane & 0x7fff)) else { continue };
+                let [x, y, z, d] = plane.0;
+                let dist = x * centre[0] + y * centre[1] + z * centre[2] - d;
+                if radius > dist && dist > -radius {
+                    let p = node.plane & 0x7fff;
+                    // Popped in reverse: record flipped, back; record
+                    // clear, front; drop.
+                    stack.push(Step::Drop);
+                    stack.push(Step::Visit(node.front));
+                    stack.push(Step::Record(p));
+                    stack.push(Step::Drop);
+                    stack.push(Step::Visit(node.back));
+                    stack.push(Step::Record(p | 0x8000));
+                } else if dist >= radius {
+                    stack.push(Step::Visit(node.front));
+                } else {
+                    stack.push(Step::Visit(node.back));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The surfaces `0x001de220` reaches from reference `r` for the sphere.
+fn sphere_walk_2d(bsp: &Bsp, r: Bsp2dRef, centre: [f32; 3], radius: f32) -> usize {
+    let Some(plane) = bsp.planes.get(usize::from(r.plane & 0x7fff)) else { return 0 };
+    let [x, y, z, d] = plane.0;
+    let dist = x * centre[0] + y * centre[1] + z * centre[2] - d;
+    let on = [centre[0] - dist * x, centre[1] - dist * y, centre[2] - dist * z];
+    let uv = crate::surface_query::project(plane.0, r.plane & 0x8000 != 0, on);
+    let mut tests = 0;
+    let mut stack = vec![r.target()];
+    let mut steps = 0;
+    while let Some(c) = stack.pop() {
+        match c {
+            Child2d::Surface(_) => tests += 1,
+            Child2d::Node(n) => {
+                steps += 1;
+                let Some(node) = bsp.nodes_2d.get(usize::from(n)) else { continue };
+                if steps > bsp.nodes_2d.len() {
+                    break;
+                }
+                let [a, b, d2] = node.plane;
+                let e = a * uv[0] + b * uv[1] - d2;
+                if e >= -radius {
+                    stack.push(node.front);
+                }
+                if radius >= e {
+                    stack.push(node.back);
+                }
+            }
+        }
+    }
+    tests
+}
+
 /// Converts a Halo 1 collision BSP. Fails when an index or count is past
 /// what Halo 2's packed fields hold; nothing is dropped silently.
 pub fn convert(src: &CollisionBsp) -> Result<Bsp> {
@@ -384,6 +529,51 @@ mod bounds_tests {
             ..Bsp::default()
         };
         check_bounds(&leafy).unwrap();
+    }
+
+    /// Open above `z = 0` (one leaf, or `x = 0` splitting it into the same
+    /// leaf twice with `shared`), solid below; the leaf references the
+    /// floor (surface 0 straight, the front of plane 0).
+    fn floor(shared: bool) -> Bsp {
+        use tags::collision::{Bsp2dRef, Child2d, Leaf, Plane};
+        let mut nodes = vec![Node3d { plane: 0, back: Child::None, front: Child::Leaf(0) }];
+        if shared {
+            nodes[0].front = Child::Node(1);
+            nodes.push(Node3d { plane: 1, back: Child::Leaf(0), front: Child::Leaf(0) });
+        }
+        Bsp {
+            nodes,
+            planes: vec![Plane([0.0, 0.0, 1.0, 0.0]), Plane([1.0, 0.0, 0.0, 0.0])],
+            leaves: vec![Leaf { flags: 0, ref_count: 1, first_ref: 0 }],
+            refs: vec![Bsp2dRef { plane: 0, node: Child2d::Surface(0).raw() }],
+            ..ring(3)
+        }
+    }
+
+    #[test]
+    fn locate_takes_the_front_at_zero_and_solid_is_none() {
+        let b = floor(false);
+        assert_eq!(locate(&b, [0.0, 0.0, 1.0]), Some(0));
+        assert_eq!(locate(&b, [0.0, 0.0, 0.0]), Some(0));
+        assert_eq!(locate(&b, [0.0, 0.0, -0.1]), None);
+    }
+
+    #[test]
+    fn the_sphere_walk_tests_a_surface_on_a_straddled_plane_per_leaf_arrival() {
+        let b = floor(false);
+        // Straddling the floor: the leaf on its front matches the plane
+        // recorded clear.
+        assert_eq!(sphere_walk(&b, [0.0, 0.0, 0.5], 1.0), SphereWalk { leaves: 1, surface_tests: 1 });
+        // Wholly above: the leaf, but no plane recorded, so no test.
+        assert_eq!(sphere_walk(&b, [0.0, 0.0, 2.0], 1.0), SphereWalk { leaves: 1, surface_tests: 0 });
+        // A leaf reached twice is walked twice, its surface tested twice.
+        let b = floor(true);
+        assert_eq!(sphere_walk(&b, [0.0, 0.0, 0.5], 1.0), SphereWalk { leaves: 2, surface_tests: 2 });
+        // A reference recorded only flipped (the leaf on the plane's back)
+        // is not matched.
+        let mut b = floor(false);
+        b.refs[0].plane = 0x8000;
+        assert_eq!(sphere_walk(&b, [0.0, 0.0, 0.5], 1.0).surface_tests, 0);
     }
 
     #[test]

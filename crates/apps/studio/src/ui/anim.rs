@@ -15,6 +15,7 @@ use crate::app::anim::{
     RetargetOptions, Transport,
 };
 use crate::app::{App, Doc, ToolKind};
+use super::controls;
 use crate::theme::{self, icon};
 use crate::viewport::Gpu;
 
@@ -275,7 +276,7 @@ fn picker(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) 
         Clip::Retail(index) => info.animations.get(index).map(|row| row.name.as_str()),
         Clip::Draft(id) => app.anim_doc(id).ok().map(AnimDoc::name),
     };
-    let combo_w = (ui.content_region_avail()[0] - LABEL_COL).max(80.0);
+    let combo_w = (ui.content_region_avail()[0] - LABEL_COL).max(96.0);
     labelled(ui, "Clip");
     if let Some(_combo) = crate::theme::combo(ui, "##anim-clip", title.unwrap_or("Choose a clip"), combo_w) {
         for row in &info.animations {
@@ -328,16 +329,19 @@ fn picker(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) 
         }
     }
     labelled(ui, "Name");
-    ui.set_next_item_width(160.0);
+    ui.set_next_item_width(combo_w);
     ui.input_text("##anim-draft", &mut st.name).build();
-    labelled(ui, "Frames");
+    labelled(ui, "Length");
     let mut frames = i64::from(st.new_frames);
-    if theme::number_i64(ui, "##anim-new", &mut frames, 90.0, 1.0, 0, 100_000) {
+    if theme::number_i64(ui, "##anim-new", &mut frames, 96.0, 1.0, 0, 100_000) {
         st.new_frames = frames as i32;
     }
+    ui.same_line();
+    ui.align_text_to_frame_padding();
+    ui.text_disabled("frames");
 
     let mut made = None;
-    if ui.button("New animation") {
+    if controls::action(ui, "New animation", "anim-new-clip") {
         made = Some(app.anim_new(tag, &st.name, st.new_frames.max(0) as usize));
     }
     ui.same_line();
@@ -349,7 +353,7 @@ fn picker(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) 
             .is_some_and(|a| !a.aim_grid && a.error.is_none()),
     };
     let disabled = ui.begin_disabled_with_cond(!duplicate_enabled);
-    if ui.button("Duplicate") {
+    if controls::action(ui, "Duplicate", "anim-duplicate") {
         made = Some(match st.clip {
             Clip::Draft(id) => app.anim_duplicate_doc(id, &st.name),
             Clip::Retail(index) => app
@@ -359,7 +363,7 @@ fn picker(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) 
     }
     drop(disabled);
     ui.same_line();
-    if ui.button("Retarget from...##anim-retarget") {
+    if controls::action(ui, "Retarget from…", "anim-retarget") {
         ui.open_popup("##anim-retarget-from");
     }
     if let Some(_popup) = ui.begin_popup("##anim-retarget-from") {
@@ -477,15 +481,10 @@ fn labelled(ui: &Ui, label: &str) {
     ui.same_line_with_pos(LABEL_COL);
 }
 
-/// A step button: a stroked chevron on a 24 pt hit square.
-fn step_button(ui: &Ui, id: &str, dir: theme::Chevron) -> bool {
-    let size = [theme::CONTROL_H, theme::CONTROL_H];
-    let clicked = ui.invisible_button(id, size);
-    let [x, y] = ui.item_rect_min();
-    let colour = if ui.is_item_hovered() { theme::TEXT } else { theme::DIM };
-    let dl = ui.get_window_draw_list();
-    theme::chevron(&dl, [x + size[0] * 0.5, y + size[1] * 0.5], dir, 6.0, colour);
-    clicked
+/// A step button: a skip glyph on a 24 pt hit square (a chevron reads as
+/// navigation).
+fn step_button(ui: &Ui, id: &str, glyph: &str, tip: &str) -> bool {
+    theme::icon_button(ui, glyph, id, tip, false)
 }
 
 /// The scrub bar: a 4 pt `INPUT` track, the played part `ACCENT`, a 10 pt
@@ -493,8 +492,10 @@ fn step_button(ui: &Ui, id: &str, dir: theme::Chevron) -> bool {
 fn scrub_bar(ui: &Ui, id: &str, at: f32, last: f32, width: f32) -> Option<f32> {
     let h = theme::CONTROL_H;
     ui.invisible_button(id, [width.max(40.0), h]);
+    // The knob is 5 pt out from its centre: the track stops 5 pt short of
+    // each side so the knob stays inside the item.
     let [x, y] = ui.item_rect_min();
-    let w = ui.item_rect_size()[0];
+    let (x, w) = (x + 5.0, (ui.item_rect_size()[0] - 10.0).max(1.0));
     let cy = y + h * 0.5;
     let frac = if last > 0.0 { (at / last).clamp(0.0, 1.0) } else { 0.0 };
     let dl = ui.get_window_draw_list();
@@ -502,7 +503,7 @@ fn scrub_bar(ui: &Ui, id: &str, at: f32, last: f32, width: f32) -> Option<f32> {
     dl.add_rect([x, cy - 2.0], [x + w * frac, cy + 2.0], theme::ACCENT).rounding(2.0).filled(true).build();
     dl.add_circle([x + w * frac, cy], 5.0, theme::TEXT).filled(true).build();
     (ui.is_item_active() && last > 0.0).then(|| {
-        let f = ((ui.io().mouse_pos()[0] - x) / w.max(1.0)).clamp(0.0, 1.0);
+        let f = ((ui.io().mouse_pos()[0] - x) / w).clamp(0.0, 1.0);
         (f * last).round()
     })
 }
@@ -521,11 +522,11 @@ fn transport(ui: &Ui, st: &mut AnimUi, frames: usize, aim_grid: bool) {
             st.transport.toggle(frames);
         }
         ui.same_line();
-        if step_button(ui, "##anim-step-back", theme::Chevron::Left) {
+        if step_button(ui, "anim-step-back", icon::SKIP_BACK, "Step back one frame") {
             st.transport.step(-1, frames);
         }
         ui.same_line();
-        if step_button(ui, "##anim-step-on", theme::Chevron::Right) {
+        if step_button(ui, "anim-step-on", icon::SKIP_FORWARD, "Step on one frame") {
             st.transport.step(1, frames);
         }
         ui.same_line();
@@ -544,7 +545,7 @@ fn transport(ui: &Ui, st: &mut AnimUi, frames: usize, aim_grid: bool) {
         }
     }
     let caption = format!(
-        "{} / {} · {:.2}s",
+        "frame {} of {} · {:.2} s",
         st.transport.frame.round() as usize,
         frames.saturating_sub(1),
         st.transport.frame / HZ

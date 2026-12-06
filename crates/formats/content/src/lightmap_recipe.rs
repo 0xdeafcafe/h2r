@@ -352,7 +352,7 @@ pub struct BakeOutput {
     pub seconds: f64,
     pub bytes: u64,
     /// The bake did not write: the file holds a higher tier of the same
-    /// state.
+    /// state (or, for `h2 lighting lightmaps --resume`, the same tier).
     pub kept_higher: bool,
 }
 

@@ -3,10 +3,12 @@
 //!
 //! Halo 2's legacy meter shader fills where the texture's blue channel is
 //! below `hud_input1`, so a meter needs a bitmap whose blue is the fill
-//! order. [`meter_ramp`] makes one from the meter art's size alone: an
-//! opaque A8R8G8B8 image of that size, grey, rising across its long side
-//! (left to right on a wide sprite, bottom to top on a tall one). The fill
-//! is therefore the sprite's rectangle; the art's own shape is not carried.
+//! order. [`meter_ramp`] makes one of the meter art's size: an A8R8G8B8
+//! image, grey, rising across its long side (left to right on a wide
+//! sprite, bottom to top on a tall one). [`meter_ramp_masked`] takes the
+//! art's own shape as the ramp's alpha ([`mask`]), so a meter of bullet
+//! ticks fills tick by tick; [`meter_ramp`] is opaque, the sprite's
+//! rectangle.
 
 use h1_assets::models::Converted;
 use h3map::bitmap::{Bitmap, Format, Image, Kind, Level, Sequence};
@@ -19,7 +21,32 @@ pub fn meter_ramp(width: u32, height: u32) -> Result<Converted> {
     if width == 0 || height == 0 || width > 4096 || height > 4096 {
         return Err(Error::Invalid(format!("a {width}x{height} meter")));
     }
-    Ok(convert_with(&bitmap(width, height), |_| Ok(vec![level(width, height)]))?.0)
+    Ok(convert_with(&bitmap(width, height), |_| Ok(vec![level(width, height, None)]))?.0)
+}
+
+/// The ramp of a `width` by `height` meter sprite under the art's shape:
+/// `mask` (one byte a texel, rows top down) is the ramp's alpha.
+pub fn meter_ramp_masked(width: u32, height: u32, mask: &[u8]) -> Result<Converted> {
+    if width == 0 || height == 0 || width > 4096 || height > 4096 {
+        return Err(Error::Invalid(format!("a {width}x{height} meter")));
+    }
+    if mask.len() != width as usize * height as usize {
+        return Err(Error::Invalid(format!("a {width}x{height} meter with a mask of {} texels", mask.len())));
+    }
+    Ok(convert_with(&bitmap(width, height), |_| Ok(vec![level(width, height, Some(mask))]))?.0)
+}
+
+/// The shape of meter art from its RGBA8 texels: the alpha, or, when the
+/// alpha is the same everywhere (an opaque sprite whose shape is in its
+/// colour), the brightest colour channel.
+pub fn mask(rgba: &[u8]) -> Vec<u8> {
+    let alpha = rgba.chunks_exact(4).map(|p| p[3]);
+    let flat = alpha.clone().min() == alpha.clone().max();
+    if flat {
+        rgba.chunks_exact(4).map(|p| p[0].max(p[1]).max(p[2])).collect()
+    } else {
+        alpha.collect()
+    }
 }
 
 /// The ramp's blue at texel (`x`, `y`): 0 at the empty end, 255 at the full one.
@@ -28,12 +55,13 @@ pub fn fill_order(width: u32, height: u32, x: u32, y: u32) -> u8 {
     if span <= 1 { 0 } else { (pos * 255 / (span - 1)) as u8 }
 }
 
-fn level(width: u32, height: u32) -> Level {
+fn level(width: u32, height: u32, mask: Option<&[u8]>) -> Level {
     let mut data = Vec::with_capacity(width as usize * height as usize * 4);
     for y in 0..height {
         for x in 0..width {
             let v = fill_order(width, height, x, y);
-            data.extend_from_slice(&[v, v, v, 255]);
+            let a = mask.map_or(255, |m| m[(y * width + x) as usize]);
+            data.extend_from_slice(&[v, v, v, a]);
         }
     }
     Level { level: 0, face: 0, width, height, format: Format::A8R8G8B8, data }
@@ -87,9 +115,29 @@ mod tests {
         assert_eq!(c.raw.len(), 1, "one image");
         // 37 x 9 texels of four bytes, rounded up to the LOD alignment.
         assert!(c.raw[0].0.len() >= 37 * 9 * 4);
-        let l = level(37, 9);
+        let l = level(37, 9, None);
         assert_eq!(l.data.len(), 37 * 9 * 4);
         assert!(l.data.chunks_exact(4).all(|p| p[3] == 255 && p[0] == p[1] && p[1] == p[2]));
         assert!(meter_ramp(0, 5).is_err());
+    }
+
+    #[test]
+    fn a_masked_ramp_keeps_the_arts_shape_as_its_alpha() {
+        let mask: Vec<u8> = (0..6 * 2).map(|i| if i % 2 == 0 { 255 } else { 0 }).collect();
+        let l = level(6, 2, Some(&mask));
+        let alpha: Vec<u8> = l.data.chunks_exact(4).map(|p| p[3]).collect();
+        assert_eq!(alpha, mask, "ticks stay ticks");
+        assert_eq!(l.data[0], 0, "the fill order is the ramp's");
+        assert_eq!(l.data[5 * 4], 255);
+        assert!(meter_ramp_masked(6, 2, &mask).is_ok());
+        assert!(meter_ramp_masked(6, 2, &mask[1..]).is_err(), "a mask of the wrong size");
+    }
+
+    #[test]
+    fn the_mask_is_the_alpha_unless_the_alpha_is_flat() {
+        let shaped = [9, 9, 9, 0, 9, 9, 9, 200];
+        assert_eq!(mask(&shaped), [0, 200]);
+        let opaque = [10, 20, 30, 255, 200, 0, 0, 255];
+        assert_eq!(mask(&opaque), [30, 200], "the brightest channel");
     }
 }

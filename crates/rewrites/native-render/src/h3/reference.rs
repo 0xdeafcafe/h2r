@@ -37,11 +37,11 @@ pub struct PixelLayer {
 /// The inputs of one pixel.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pixel {
-    /// One layer (the standard family) or up to three (the terrain).
+    /// One layer (the standard family) or up to four (the terrain).
     pub layers: Vec<PixelLayer>,
-    /// The terrain's blend map texel, as stored; `None` for the standard
-    /// family.
-    pub blend: Option<[f32; 3]>,
+    /// The terrain's blend map texel (red, green, blue, alpha), as stored;
+    /// `None` for the standard family.
+    pub blend: Option<[f32; 4]>,
     /// The interpolated normal, binormal and tangent (world space).
     pub frame: [[f32; 3]; 3],
     /// The SH lightmap texel.
@@ -66,7 +66,16 @@ pub enum PixelAlbedo {
     /// `color_mask_map`'s texel as stored, its curve, `albedo_color2`,
     /// `albedo_color3` and `neutral_gray`.
     ColorMask { mask: [f32; 3], curve: Curve, colors: [[f32; 3]; 3] },
+    /// `change_color_map`'s texel as stored, its curve, and the object's
+    /// primary and secondary change colours.
+    TwoChangeColor { mask: [f32; 3], curve: Curve, colors: [[f32; 3]; 2] },
 }
+
+/// The change colours a [`PixelAlbedo::TwoChangeColor`] material draws
+/// with: the object's are not read yet, so white, which leaves base times
+/// detail untinted (docs/tools/h3/materials.md, "Albedo options and alpha
+/// test").
+pub const UNREAD_CHANGE_COLOURS: [[f32; 3]; 2] = [[1.0; 3]; 2];
 
 /// The alpha test's reference: an alpha test map texel below it is not
 /// drawn. Xenos tests in the render state, not the shader, and the state
@@ -81,7 +90,11 @@ pub const ALPHA_REFERENCE: f32 = 0.5;
 ///   no `albedo_color`;
 /// - color_mask: `* 4.59479 * product over k of (mask_k * color_k /
 ///   neutral_gray + 1 - mask_k)`, `color_k` `albedo_color`,
-///   `albedo_color2`, `albedo_color3`.
+///   `albedo_color2`, `albedo_color3`;
+/// - two_change_color: `* 4.59479 * (cc.r * primary + 1 - cc.r) * (cc.g *
+///   secondary + 1 - cc.g)`, `cc` the change colour map, no
+///   `albedo_color` (`mad r6.xyz, r4.x, c235, 1 - r4.x`; `mul r4.yzw,
+///   r4.y, c100`, `add r4, 1 - r4.y, r4`).
 pub fn albedo(option: &PixelAlbedo, base_detail: [f32; 3], albedo_color: [f32; 3]) -> [f32; 3] {
     match option {
         PixelAlbedo::Default => std::array::from_fn(|c| base_detail[c] * DETAIL_MULTIPLIER * albedo_color[c]),
@@ -98,7 +111,53 @@ pub fn albedo(option: &PixelAlbedo, base_detail: [f32; 3], albedo_color: [f32; 3
             };
             std::array::from_fn(|c| base_detail[c] * DETAIL_MULTIPLIER * tint(c))
         }
+        PixelAlbedo::TwoChangeColor { mask, curve, colors } => {
+            let m = degamma(*mask, *curve);
+            let [primary, secondary] = *colors;
+            std::array::from_fn(|c| {
+                base_detail[c] * DETAIL_MULTIPLIER * (m[0] * primary[c] + 1.0 - m[0]) * (m[1] * secondary[c] + 1.0 - m[1])
+            })
+        }
     }
+}
+
+/// The albedo and alpha of the options that mix their detail maps
+/// (`detail_blend`, `two_detail_overlay`, `two_detail_black_point`,
+/// `three_detail_blend`), from their albedo entry points; `b` the base
+/// map, `d1`, `d2`, `d3` the detail maps (`detail_map`, `detail_map2`,
+/// then `detail_map_overlay` or `detail_map3`), colours linear, alphas
+/// as stored. `None` for another option.
+/// - detail_blend: `b * 4.59479 * lerp(d1, d2, b.a)`, alpha
+///   `lerp(d1.a, d2.a, b.a)`;
+/// - two_detail_overlay: `b * 21.112095 * lerp(d1, d2, b.a) * d3`, alpha
+///   `lerp(d1.a, d2.a, b.a) * d3.a`;
+/// - two_detail_black_point: `b * d1 * d2 * 21.112095`, alpha the black
+///   point `b.a` applied to `a = d1.a * d2.a`:
+///   `(1 + b.a) / 2 * saturate((a - b.a) / ((1 - b.a) / 2)) +
+///   saturate(a - (1 + b.a) / 2)`;
+/// - three_detail_blend: `b * 4.59479 * lerp(lerp(d1, d2, saturate(2 b.a)),
+///   d3, saturate(2 b.a - 1))`, alpha 1.
+pub fn detail_albedo(option: tags::h3_shader::Albedo, b: [f32; 4], d1: [f32; 4], d2: [f32; 4], d3: [f32; 4]) -> Option<([f32; 3], f32)> {
+    use tags::h3_shader::Albedo;
+    let k = DETAIL_MULTIPLIER;
+    let lerp = |x: f32, y: f32, t: f32| x + (y - x) * t;
+    let sat = |x: f32| x.clamp(0.0, 1.0);
+    let mixed: [f32; 4] = std::array::from_fn(|c| lerp(d1[c], d2[c], b[3]));
+    Some(match option {
+        Albedo::DetailBlend => (std::array::from_fn(|c| b[c] * k * mixed[c]), mixed[3]),
+        Albedo::TwoDetailOverlay => (std::array::from_fn(|c| b[c] * k * k * mixed[c] * d3[c]), mixed[3] * d3[3]),
+        Albedo::TwoDetailBlackPoint => {
+            let a = d1[3] * d2[3];
+            let half_up = 0.5 * (1.0 + b[3]);
+            let ramp = sat((a - b[3]) / (0.5 * (1.0 - b[3])).max(1e-6));
+            (std::array::from_fn(|c| b[c] * k * k * d1[c] * d2[c]), half_up * ramp + sat(a - half_up))
+        }
+        Albedo::ThreeDetailBlend => {
+            let (t1, t2) = (sat(2.0 * b[3]), sat(2.0 * b[3] - 1.0));
+            (std::array::from_fn(|c| b[c] * k * lerp(lerp(d1[c], d2[c], t1), d3[c], t2)), 1.0)
+        }
+        _ => return None,
+    })
 }
 
 /// A standard material's self-illumination inputs at a pixel.
@@ -176,16 +235,16 @@ pub fn tangent_normal(bump: Option<[f32; 2]>) -> [f32; 3] {
 }
 
 /// The layers' weights: the standard family's one layer whole; the
-/// terrain's blend texel's red, green and blue (layer 0, 1, 2) over their
-/// sum across the drawn layers (`rmtr` albedo: `dp3` of the blend with 1
-/// for three layers, `adds` of red and green for two, then `rcp`). Where
-/// they sum to 0 retail's `rcp` is infinite and every layer is skipped
-/// (`cndgt` on a NaN weight): all 0.
-pub fn weights(layers: &[PixelLayer], blend: Option<[f32; 3]>) -> [f32; 3] {
-    let Some(b) = blend else { return [1.0, 0.0, 0.0] };
-    let w: [f32; 3] = std::array::from_fn(|l| if layers.get(l).is_some_and(|x| x.drawn) { b[l] } else { 0.0 });
-    let sum = w[0] + w[1] + w[2];
-    if sum > 0.0 { w.map(|x| x / sum) } else { [0.0; 3] }
+/// terrain's blend texel's red, green, blue and alpha (layer 0, 1, 2, 3)
+/// over their sum across the drawn layers (`rmtr` albedo: `dp4` of the
+/// blend with 1 for four layers, `dp3` of the drawn three, `adds` of red
+/// and green for two, then `rcp`). Where they sum to 0 retail's `rcp` is
+/// infinite and every layer is skipped (`cndgt` on a NaN weight): all 0.
+pub fn weights(layers: &[PixelLayer], blend: Option<[f32; 4]>) -> [f32; 4] {
+    let Some(b) = blend else { return [1.0, 0.0, 0.0, 0.0] };
+    let w: [f32; 4] = std::array::from_fn(|l| if layers.get(l).is_some_and(|x| x.drawn) { b[l] } else { 0.0 });
+    let sum = w[0] + w[1] + w[2] + w[3];
+    if sum > 0.0 { w.map(|x| x / sum) } else { [0.0; 4] }
 }
 
 /// The pixel's colour in Halo 2's LDR frame. The albedo entry point mixes
@@ -203,7 +262,7 @@ pub fn shade(p: &Pixel) -> [f32; 3] {
     let mut albedo = [0.0f32; 3];
     let mut t = [0.0f32; 3];
     let mut coefficient = 0.0;
-    for (l, layer) in p.layers.iter().enumerate().take(3) {
+    for (l, layer) in p.layers.iter().enumerate().take(4) {
         if w[l] <= 0.0 {
             continue;
         }
@@ -325,6 +384,51 @@ pub fn probe_irradiance(sh: [[f32; 4]; 4], n: [f32; 3]) -> [f32; 3] {
     })
 }
 
+/// `vertex_color_lighting` (an object part with a colour stream, the
+/// sky's; docs/tools/h3/objects.md, "The sky"): the albedo times the
+/// vertex colour plus the self-illumination, no 1/pi and no diffuse
+/// coefficient (the pixel shader's `mad r0.xyz, r1, r0, r2`).
+pub fn vertex_colour_lit(albedo: [f32; 3], colour: [f32; 3], emit: [f32; 3]) -> [f32; 3] {
+    std::array::from_fn(|k| albedo[k] * colour[k] + emit[k])
+}
+
+/// Halo 3's atmosphere at `world` seen from `eye` under the seven
+/// constants `a` (`c233`..`c238`, `c15`; [`tags::h3_shader::Atmosphere`]):
+/// the extinction and the inscatter, the vertex shader's o6 and o7 (glvs
+/// rigid `vertex_color_lighting`, slots 45 to 85). `c234.w < 0` gives 1
+/// and 0.
+pub fn atmosphere(a: &tags::h3_shader::Atmosphere, world: [f32; 3], eye: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+    let [c233, c234, c235, c236, c237, c238, c15] = *a;
+    if c234[3] < 0.0 {
+        return ([1.0; 3], [0.0; 3]);
+    }
+    let to_eye: [f32; 3] = std::array::from_fn(|k| eye[k] - world[k]);
+    let dist = (to_eye[0] * to_eye[0] + to_eye[1] * to_eye[1] + to_eye[2] * to_eye[2]).sqrt();
+    let dir = to_eye.map(|x| x / dist.max(1e-6));
+    let h_obj = (world[2] - c236[3]).max(0.0);
+    let h_cam = (eye[2] - c236[3]).max(0.0);
+    let d = (c233[3] + dist).max(0.0).min(c234[3]);
+    let cos = dir[0] * c233[0] + dir[1] * c233[1] + dir[2] * c233[2];
+    // Each layer's optical depth over the path, scale height `h`.
+    let depth = |h: f32| {
+        let e_cam = (-h_cam / h).exp();
+        let dh = h_cam - h_obj;
+        if dh * dh > 0.001 { h * ((-h_obj / h).exp() - e_cam) * d / dh } else { d * e_cam }
+    };
+    let (p, m) = (depth(c237[3]), depth(c238[3]));
+    let extinction: [f32; 3] = std::array::from_fn(|k| (-(p * c236[k] + m * c235[k])).exp2());
+    let rayleigh = 1.0 + cos * cos;
+    let mie = (cos * c15[0] + c235[3]).abs().max(1e-30).powf(-1.5);
+    let inscatter = std::array::from_fn(|k| c234[k] * (rayleigh * c237[k] + mie * c238[k]) * (1.0 - extinction[k]));
+    (extinction, inscatter)
+}
+
+/// The lit colour under the atmosphere, before the exposure:
+/// `lit * extinction + inscatter` (`mad r0.xyz, r0, r6, r7`).
+pub fn fogged(lit: [f32; 3], (extinction, inscatter): ([f32; 3], [f32; 3])) -> [f32; 3] {
+    std::array::from_fn(|k| lit[k] * extinction[k] + inscatter[k])
+}
+
 #[cfg(test)]
 mod probe_tests {
     use super::*;
@@ -376,5 +480,90 @@ mod probe_tests {
     fn a_probe_with_no_dominant_light_is_its_bands_0_and_1() {
         let sh = [[1.0, 1.0, 1.0, 0.0], [0.0; 4], [0.0; 4], [0.0; 4]];
         assert_eq!(probe_irradiance(sh, [0.0, 0.0, 1.0]), [0.886_227; 3]);
+    }
+}
+
+#[cfg(test)]
+mod atmosphere_tests {
+    use super::*;
+
+    /// The detail-mixing options at hand-worked texels.
+    #[test]
+    fn the_detail_mixing_options_follow_their_albedo_entry_points() {
+        use tags::h3_shader::Albedo;
+        let k = DETAIL_MULTIPLIER;
+        let (b, d1, d2, d3) = ([0.5, 0.5, 0.5, 0.25], [0.2, 0.4, 0.6, 1.0], [0.6, 0.4, 0.2, 0.5], [1.0, 0.5, 0.25, 0.8]);
+        let (c, a) = detail_albedo(Albedo::DetailBlend, b, d1, d2, d3).unwrap();
+        assert!((c[0] - 0.5 * k * 0.3).abs() < 1e-5 && (a - 0.875).abs() < 1e-6);
+        let (c, a) = detail_albedo(Albedo::TwoDetailOverlay, b, d1, d2, d3).unwrap();
+        assert!((c[1] - 0.5 * k * k * 0.4 * 0.5).abs() < 1e-4 && (a - 0.875 * 0.8).abs() < 1e-6);
+        // Black point 0.25: a = 0.5 ramps (0.5 - 0.25) / 0.375 = 2/3 of
+        // the way up to 0.625.
+        let (c, a) = detail_albedo(Albedo::TwoDetailBlackPoint, b, d1, d2, d3).unwrap();
+        assert!((c[2] - 0.5 * k * k * 0.6 * 0.2).abs() < 1e-4 && (a - 0.625 * 2.0 / 3.0).abs() < 1e-5);
+        // Base alpha 0.25: halfway from d1 to d2, none of d3; at 1, d3.
+        let (c, a) = detail_albedo(Albedo::ThreeDetailBlend, b, d1, d2, d3).unwrap();
+        assert!((c[0] - 0.5 * k * 0.4).abs() < 1e-5 && a == 1.0);
+        let (c, _) = detail_albedo(Albedo::ThreeDetailBlend, [0.5, 0.5, 0.5, 1.0], d1, d2, d3).unwrap();
+        assert!((c[0] - 0.5 * k * 1.0).abs() < 1e-5);
+        assert_eq!(detail_albedo(Albedo::TwoDetail, b, d1, d2, d3), None);
+    }
+
+    /// No atmosphere leaves the colour as lit.
+    #[test]
+    fn no_atmosphere_leaves_the_colour() {
+        let lit = [0.2, 0.4, 0.6];
+        let off = atmosphere(&tags::h3_shader::ATMOSPHERE_OFF, [0.0, 0.0, 10.0], [100.0, 0.0, 10.0]);
+        assert_eq!(off, ([1.0; 3], [0.0; 3]));
+        assert_eq!(fogged(lit, off), lit);
+    }
+
+    /// At one height the path's optical depth is the distance times the
+    /// layers' density there (the betas stored times log2(e)); the
+    /// inscatter is the sun over the betas times the phases times
+    /// (1 - extinction).
+    #[test]
+    fn a_level_path_is_extinguished_by_its_density() {
+        let l2e = std::f32::consts::LOG2_E;
+        let (bm, bp) = (0.002f32, 0.001f32);
+        let (hm, hp) = (150.0f32, 5.0f32);
+        let a: tags::h3_shader::Atmosphere = [
+            [0.0, 0.0, 1.0, 0.0],
+            [1.0 / (bm + bp), 2.0 / (bm + bp), 0.0, 65536.0],
+            [bm * l2e, bm * l2e, bm * l2e, 1.1],
+            [bp * l2e, bp * l2e, bp * l2e, 0.0],
+            [0.5, 0.5, 0.5, hp],
+            [0.25, 0.25, 0.25, hm],
+            [0.2; 4],
+        ];
+        let (ext, insc) = atmosphere(&a, [0.0, 0.0, 10.0], [300.0, 0.0, 10.0]);
+        let tau = 300.0 * (bm * (-10.0 / hm).exp() + bp * (-10.0 / hp).exp());
+        assert!((ext[0] - (-tau).exp()).abs() < 1e-5, "{ext:?}");
+        // Along the horizon: cos 0, Rayleigh phase 1, Mie 1.1^-1.5.
+        let phase = 0.5 + 0.25 * 1.1f32.powf(-1.5);
+        assert!((insc[0] - phase * (1.0 - ext[0]) / (bm + bp)).abs() < 1e-3, "{insc:?}");
+        assert!((insc[1] - 2.0 * insc[0]).abs() < 1e-3);
+        assert_eq!(insc[2], 0.0);
+    }
+
+    /// A rising path integrates the layer between the heights: the mean
+    /// of `e^-h/H` over them, not either end's.
+    #[test]
+    fn a_rising_path_takes_the_mean_density() {
+        let l2e = std::f32::consts::LOG2_E;
+        let mut a = tags::h3_shader::ATMOSPHERE_OFF;
+        a[1] = [0.0, 0.0, 0.0, 65536.0];
+        a[2] = [0.0, 0.0, 0.0, 1.0];
+        a[3] = [0.01 * l2e, 0.0, 0.0, 0.0];
+        a[4][3] = 50.0;
+        a[5][3] = 1.0;
+        let (ext, _) = atmosphere(&a, [0.0, 0.0, 100.0], [0.0, 0.0, 0.0]);
+        let mean = 50.0 * (1.0 - (-2.0f32).exp()) / 100.0;
+        assert!((ext[0] - (-0.01 * 100.0 * mean).exp()).abs() < 1e-5, "{ext:?}");
+    }
+
+    #[test]
+    fn vertex_colour_lights_the_albedo_and_adds_self_illumination() {
+        assert_eq!(vertex_colour_lit([0.5, 1.0, 0.25], [0.5, 0.5, 1.0], [0.1, 0.0, 0.0]), [0.35, 0.5, 0.25]);
     }
 }

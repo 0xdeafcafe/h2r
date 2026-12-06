@@ -132,6 +132,19 @@ A part with local nodes numbers its vertices' nodes into that list, else into
 the model's nodes; the reader returns global indices either way. `+0x60` and
 the table entry words are not addresses and are not read.
 
+The influences are returned in the Xbox vertex's form (`h1::pc_influences`).
+The PC cache writes a one-node vertex's second node as 0 with weight 0;
+the Xbox cache writes -1 and weights `[1, 0]`. A two-node vertex's first
+weight is rounded to an `i16` over 32767, `1 -` the second.
+
+V (`pc_tests::pc_reads_equal_the_xbox_reads_of_shared_tags`, Blood Gulch
+against Danger Canyon): the warthog's and the cyborg's nodes, markers,
+regions, strips, vertex positions and nodes read equal, with weights within
+one `i16` step. Normals and texture coordinates differ in their last bits:
+each cache quantised them from its own source. Without the -1, node 0
+joined every section's node map and the stored PC model differed from the
+disc's copy.
+
 ## Campaign biped idles and talking (Built)
 
 | Topic | Rule |

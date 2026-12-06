@@ -370,6 +370,13 @@ pub struct Frame {
     /// The World has been framed on the open level's content (its
     /// placements or structure, which load after the level opens).
     pub level_framed: bool,
+    /// The camera the last framing set and the picture's aspect it fitted,
+    /// kept while the user has not moved the camera: the structure loads
+    /// after the placements, and a resize changes the aspect, so either
+    /// fits again (docs/apps/studio/viewport.md, "Opening a level").
+    pub level_fit: Option<(scenario_edit::geometry::Camera, f32, bool)>,
+    /// The World picture's aspect as the last frame drew it.
+    pub picture_aspect: Option<f32>,
     /// The open level whose scenario the chain has started at.
     pub level_started: Option<String>,
     /// The picked block-out brush as `sync_bench` last saw it.

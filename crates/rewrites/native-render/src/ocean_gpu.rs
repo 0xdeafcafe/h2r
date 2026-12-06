@@ -17,6 +17,15 @@
 //!
 //! A stage, state or input the object path refuses is a load error, which
 //! the draw names (`water ocean: program`); there is no other draw.
+//!
+//! Under Reflections Full the pass draws a second program, the same pass
+//! compiled with its target-`0x15` stage marked as the water's mirror
+//! ([`OceanProgram::full`], `shaders::psh::water_fresnel`): after the
+//! retail combiners the mirror is blended over the colour by Schlick's
+//! Fresnel term of the angle the fragment is seen at, its eye ray taken
+//! from the view's rows ([`fresnel_block`]) at binding 3 of group 0
+//! (docs/rewrites/native-render/post/graphics-options.md, "The ocean's
+//! Fresnel"). Retail and Planar draw the retail program.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -79,6 +88,12 @@ pub struct OceanProgram {
     pub declaration: Vec<Element>,
     /// Bytes per grid vertex in the guest's stream.
     pub stride: usize,
+    /// The pass compiled with its reflection stage (engine texture 19,
+    /// target `0x15`) weighed by the angle it is seen at, which
+    /// Reflections Full draws (`shaders::psh::PixelOptions::water_fresnel`);
+    /// `None` for a pass with no reflection stage. Its animation, stages
+    /// and states are [`Self::pass`]'s.
+    pub full: Option<ObjectPass>,
 }
 
 impl OceanProgram {
@@ -150,6 +165,7 @@ pub fn implementation(material: &Material) -> Result<(&tags::material::ResolvedP
 /// stream of format `stream`, or why not.
 pub fn compile(src: &OceanSource<'_>, stream: &[StreamElement]) -> Result<OceanProgram, String> {
     let (pass, imp) = implementation(src.material)?;
+    let mirror = reflection_stages(imp);
     let (imp, targets) = supplied(imp, src.rasterizer)?;
     let declaration = declaration(src.semantics, &[stream.to_vec()]);
     let compiled = object_layer_pass(pass.pass, &imp, src.properties, src.microcode, registers(&declaration), input_fetch(&declaration))?;
@@ -158,7 +174,37 @@ pub fn compile(src: &OceanSource<'_>, stream: &[StreamElement]) -> Result<OceanP
             return Err(format!("stage {n} binds an engine texture the ocean does not supply"));
         }
     }
-    Ok(OceanProgram { pass: compiled, targets, declaration, stride: stride(stream) })
+    let full = if mirror == 0 {
+        None
+    } else {
+        let _fresnel = crate::program::water_fresnel_scope(mirror);
+        let full = object_layer_pass(pass.pass, &imp, src.properties, src.microcode, registers(&declaration), input_fetch(&declaration))
+            .map_err(|why| format!("the Reflections Full program: {why}"))?;
+        Some(full)
+    };
+    Ok(OceanProgram { pass: compiled, targets, declaration, stride: stride(stream), full })
+}
+
+/// The stages of `imp` that bind the reflection, engine texture
+/// [`REFLECTION_TEXTURE`] (target `0x15`), as a mask (bit `n` for stage
+/// `n`): the stages Reflections Full weighs as the water's mirror.
+pub fn reflection_stages(imp: &ResolvedImplementation) -> u8 {
+    (0..4)
+        .filter(|&n| matches!(&imp.textures[n], Some(t) if t.source == TextureSource::Engine(REFLECTION_TEXTURE)))
+        .fold(0, |m, n| m | (1 << n))
+}
+
+/// The Fresnel block of Reflections Full's program
+/// (`shaders::psh::water_fresnel`) for a draw under `view`: the rows
+/// taking a target pixel to the world direction of the eye ray through
+/// it, from the view's clip rows `c[0]`, `c[1]`, `c[3]` and viewport
+/// constants `c[10]`, `c[11]`, at the target's guest and host sizes. A
+/// view whose rows make no camera gives the block that keeps the retail
+/// colour.
+pub fn fresnel_block(view: &ViewInputs) -> shaders::psh::water_fresnel::Block {
+    let c = &view.constants;
+    let eye = shaders::psh::water_fresnel::eye_rows(c[0], c[1], c[3], c[10], c[11], view.guest_size, view.size);
+    shaders::psh::water_fresnel::Block::water(eye)
 }
 
 /// One draw's inputs.
@@ -328,19 +374,32 @@ pub struct OceanDraw<'a> {
     pub grid: &'a OceanGrid,
     /// Per target in [`OceanProgram::sampled`]'s order, its guest size.
     pub target_sizes: &'a [(u32, u32)],
+    /// The Reflections row is Full: the draw takes
+    /// [`OceanProgram::full`] where the pass has it.
+    pub fresnel: bool,
+}
+
+/// One program of the set: its pipelines per attachment formats and its
+/// group 0.
+struct Variant {
+    pipelines: crate::pipelines::Pipelines,
+    pending: HashMap<(wgpu::TextureFormat, wgpu::TextureFormat), Arc<PendingPipeline>>,
+    uniforms: wgpu::BindGroup,
 }
 
 /// The ocean on the GPU: its pipeline per attachment formats, uniform
 /// buffers, the bitmap stages, and the grid last uploaded.
 pub struct OceanSet {
     program: Arc<OceanProgram>,
-    pipelines: crate::pipelines::Pipelines,
+    /// The retail program, which Retail and Planar draw.
+    retail: Variant,
+    /// Reflections Full's ([`OceanProgram::full`]), and its Fresnel block
+    /// at binding 3.
+    full: Option<(Variant, wgpu::Buffer)>,
     vertices: OwnedVertexBufferLayout,
-    pending: HashMap<(wgpu::TextureFormat, wgpu::TextureFormat), Arc<PendingPipeline>>,
     textures_layout: wgpu::BindGroupLayout,
     vertex_buffer: wgpu::Buffer,
     pixel_buffer: wgpu::Buffer,
-    uniforms: wgpu::BindGroup,
     samplers: [wgpu::Sampler; 4],
     /// Per bitmap stage, its compiled image, or every image of its bitmap
     /// when an animated frame reaches it ([`stage_bitmaps`]).
@@ -386,6 +445,14 @@ impl OceanSet {
             label: Some("native ocean uniforms"),
             entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT), uniform_entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT)],
         });
+        let fresnel_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("native ocean uniforms (Fresnel)"),
+            entries: &[
+                uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                uniform_entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                uniform_entry(shaders::psh::water_fresnel::BINDING, wgpu::ShaderStages::FRAGMENT),
+            ],
+        });
         let mut entries = Vec::new();
         for (n, dim) in p.dims.iter().enumerate() {
             let Some(dim) = *dim else { continue };
@@ -410,18 +477,21 @@ impl OceanSet {
             label: Some("native ocean textures"),
             entries: &entries,
         });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("native ocean program"),
-            bind_group_layouts: &[Some(&uniforms_layout), Some(&textures_layout)],
-            immediate_size: 0,
-        });
-        let module = gfx::program::validated_resource(device, || {
-            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = |wgsl: &str, uniforms: &wgpu::BindGroupLayout| -> Option<ShaderProgram> {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("native ocean program"),
-                source: wgpu::ShaderSource::Wgsl(p.wgsl.as_str().into()),
-            })
-        })
-        .ok_or("the ocean program does not validate")?;
+                bind_group_layouts: &[Some(uniforms), Some(&textures_layout)],
+                immediate_size: 0,
+            });
+            let module = gfx::program::validated_resource(device, || {
+                device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("native ocean program"),
+                    source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+                })
+            })?;
+            Some(ShaderProgram { module, layout, vs_entry: "vs_main".into(), fs_entry: "fs_main".into() })
+        };
+        let retail_shader = shader(&p.wgsl, &uniforms_layout).ok_or("the ocean program does not validate")?;
         let buffer = |label, size: usize| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -440,6 +510,30 @@ impl OceanSet {
                 wgpu::BindGroupEntry { binding: 1, resource: pixel_buffer.as_entire_binding() },
             ],
         });
+        let retail = Variant {
+            pipelines: crate::pipelines::Pipelines::new(device, &p.wgsl, retail_shader, "native ocean program"),
+            pending: HashMap::new(),
+            uniforms,
+        };
+        let full = match &program.full {
+            None => None,
+            Some(full) => {
+                let wgsl = &full.program.wgsl;
+                let shader = shader(wgsl, &fresnel_layout).ok_or("the ocean's Reflections Full program does not validate")?;
+                let block = buffer("native ocean Fresnel", shaders::psh::water_fresnel::Block::SIZE);
+                let uniforms = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("native ocean uniforms (Fresnel)"),
+                    layout: &fresnel_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: vertex_buffer.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: pixel_buffer.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: shaders::psh::water_fresnel::BINDING, resource: block.as_entire_binding() },
+                    ],
+                });
+                let pipelines = crate::pipelines::Pipelines::new(device, wgsl, shader, "native ocean program (Fresnel)");
+                Some((Variant { pipelines, pending: HashMap::new(), uniforms }, block))
+            }
+        };
         let samplers = std::array::from_fn(|n| device.create_sampler(&sampler_descriptor(p.samplers[n].as_ref())));
         let registers: Vec<u8> = program.declaration.iter().map(|e| e.register).collect();
         let formats: Vec<_> = program.declaration.iter().map(|e| e.format).collect();
@@ -448,17 +542,14 @@ impl OceanSet {
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: attributes(&registers, &formats),
         };
-        let shader = ShaderProgram { module, layout, vs_entry: "vs_main".into(), fs_entry: "fs_main".into() };
-        let pipelines = crate::pipelines::Pipelines::new(device, &p.wgsl, shader, "native ocean program");
         Ok(Self {
             program,
-            pipelines,
+            retail,
+            full,
             vertices,
-            pending: HashMap::new(),
             textures_layout,
             vertex_buffer,
             pixel_buffer,
-            uniforms,
             samplers,
             stage_views,
             grid: None,
@@ -470,15 +561,23 @@ impl OceanSet {
         Arc::ptr_eq(&self.program, program)
     }
 
-    fn pipeline(&mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat) -> Result<wgpu::RenderPipeline, &'static str> {
+    /// The pipeline for `color` and `depth` of the retail program, or of
+    /// Reflections Full's where `full` and the pass has one, and its
+    /// group 0.
+    fn pipeline(&mut self, device: &wgpu::Device, full: bool, color: wgpu::TextureFormat, depth: wgpu::TextureFormat) -> Result<(wgpu::RenderPipeline, wgpu::BindGroup), &'static str> {
         let state = self.program.pass.program.state.as_ref();
-        let (pipelines, vertices) = (&self.pipelines, &self.vertices);
-        let pending = self.pending.entry((color, depth)).or_insert_with(|| {
+        let variant = match &mut self.full {
+            Some((variant, _)) if full => variant,
+            _ => &mut self.retail,
+        };
+        let (pipelines, vertices) = (&variant.pipelines, &self.vertices);
+        let pending = variant.pending.entry((color, depth)).or_insert_with(|| {
             let mut key = described_pipeline(OCEAN_PROGRAM, color, depth, state, None, wgpu::StencilState::default());
             key.vertex_buffers.push(vertices.clone());
             pipelines.request(device, &key)
         });
-        pending.get().clone().ok_or("pipeline")
+        let pipeline = pending.get().clone().ok_or("pipeline")?;
+        Ok((pipeline, variant.uniforms.clone()))
     }
 
     fn upload_grid(&mut self, device: &wgpu::Device, grid: &OceanGrid) {
@@ -503,7 +602,9 @@ impl OceanSet {
     /// Records the draw on `t`'s attachments: its uniforms staged in the
     /// recording's uploads, then one render pass that loads both.
     /// `t.sampled` holds the targets in [`OceanProgram::sampled`]'s order.
-    pub fn record(&mut self, t: &mut OceanTarget<'_>, draw: &OceanDraw<'_>) -> Result<(), String> {
+    /// The answer is the program it drew with ([`OceanChoice`]); a change
+    /// of program is logged once ([`OceanChoice::log_change`]).
+    pub fn record(&mut self, t: &mut OceanTarget<'_>, draw: &OceanDraw<'_>) -> Result<OceanChoice, String> {
         let sampled = self.program.sampled();
         if t.sampled.len() != sampled.len() || draw.target_sizes.len() != sampled.len() {
             return Err("target".into());
@@ -541,7 +642,10 @@ impl OceanSet {
             let at = bound_image(n, images[n], self.stage_views[n].len()).map_err(|why| format!("uniforms: {why}"))?;
             views.push((n, self.stage_views[n][at].clone()));
         }
-        let pipeline = self.pipeline(t.device, t.color_format, t.depth_format)?;
+        // Reflections Full: the mirror weighed by the angle it is seen at.
+        let choice = OceanChoice::of(draw.fresnel, self.full.is_some());
+        let full = choice == OceanChoice::Fresnel;
+        let (pipeline, uniforms) = self.pipeline(t.device, full, t.color_format, t.depth_format)?;
         self.upload_grid(t.device, draw.grid);
         let mut entries = Vec::new();
         for (n, v) in &views {
@@ -556,6 +660,9 @@ impl OceanSet {
             let mut uploads = gfx::ring::EncoderUploads { device: t.device, queue: t.queue, arena: t.uploads, encoder: t.encoder };
             uploads.write(&self.vertex_buffer, 0, &vertex.to_bytes());
             uploads.write(&self.pixel_buffer, 0, &pixel.to_bytes());
+            if let Some((_, block)) = self.full.as_ref().filter(|_| full) {
+                uploads.write(block, 0, &fresnel_block(&inputs.view).to_bytes());
+            }
         }
         let (_, vertices, indices, count) = self.grid.as_ref().ok_or("grid")?;
         let stencil = t.depth_format.has_stencil_aspect();
@@ -578,7 +685,7 @@ impl OceanSet {
         let [x, y, w, h] = t.viewport;
         pass.set_viewport(x, y, w, h, 0.0, 1.0);
         pass.set_pipeline(&pipeline);
-        pass.set_bind_group(0, &self.uniforms, &[]);
+        pass.set_bind_group(0, &uniforms, &[]);
         pass.set_bind_group(1, &textures, &[]);
         if let Some(state) = &self.program.pass.program.state {
             pass.set_blend_constant(state.blend_constant);
@@ -586,7 +693,74 @@ impl OceanSet {
         pass.set_vertex_buffer(0, vertices.slice(..));
         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed(0..*count, 0, 0..1);
-        Ok(())
+        drop(pass);
+        choice.log_change();
+        Ok(choice)
+    }
+}
+
+/// The program an ocean draw records with: `render.stats`' `water.drawn`
+/// counts each frame under [`Self::drawn_key`], and a change is logged
+/// once (docs/rewrites/native-render/post/graphics-options.md, "The
+/// ocean's Fresnel").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OceanChoice {
+    /// Retail or Planar: the retail program.
+    Retail,
+    /// Full: the mirror weighed by the angle it is seen at
+    /// ([`OceanProgram::full`]).
+    Fresnel,
+    /// Full, but the pass has no reflection stage to weigh: the retail
+    /// program.
+    FresnelWithoutMirror,
+}
+
+/// The choice last logged ([`OceanChoice::log_change`]); `u8::MAX` before
+/// the first draw.
+static LOGGED_CHOICE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(u8::MAX);
+
+impl OceanChoice {
+    /// The program a draw takes when the Reflections row is Full
+    /// (`full_reflections`) and the pass has (`has_full`) or has not a
+    /// Fresnel program.
+    pub fn of(full_reflections: bool, has_full: bool) -> Self {
+        match (full_reflections, has_full) {
+            (false, _) => Self::Retail,
+            (true, true) => Self::Fresnel,
+            (true, false) => Self::FresnelWithoutMirror,
+        }
+    }
+
+    /// Its `water.drawn` count in `render.stats`.
+    pub fn drawn_key(self) -> &'static str {
+        match self {
+            Self::Retail => "oceans_retail",
+            Self::Fresnel => "oceans_fresnel",
+            Self::FresnelWithoutMirror => "oceans_fresnel_no_mirror",
+        }
+    }
+
+    /// The log line's words.
+    pub fn note(self) -> &'static str {
+        match self {
+            Self::Retail => "Fresnel ocean off: the retail program (Reflections Retail or Planar)",
+            Self::Fresnel => "Fresnel ocean on: the mirror weighed by the angle it is seen at (Reflections Full)",
+            Self::FresnelWithoutMirror => "Fresnel ocean off: Reflections Full, but the pass has no stage on target 0x15; the retail program",
+        }
+    }
+
+    /// Whether `self` differs from the choice `last` holds, which then
+    /// holds `self`.
+    fn changed(self, last: &std::sync::atomic::AtomicU8) -> bool {
+        last.swap(self as u8, std::sync::atomic::Ordering::Relaxed) != self as u8
+    }
+
+    /// Logs the choice when it differs from the one last logged: once per
+    /// program choice, and again at each change of the row.
+    pub fn log_change(self) {
+        if self.changed(&LOGGED_CHOICE) {
+            logging::info!(target: "native_ocean", "ocean program: {}", self.note());
+        }
     }
 }
 
@@ -667,7 +841,7 @@ mod tests {
     }
 
     fn ocean_of(pass: ObjectPass) -> OceanProgram {
-        OceanProgram { pass, targets: [None; 4], declaration: Vec::new(), stride: 0 }
+        OceanProgram { pass, targets: [None; 4], declaration: Vec::new(), stride: 0, full: None }
     }
 
     const STRUCTURE: StructureParameters =
@@ -764,5 +938,157 @@ mod tests {
         let material = Material { shader: map::TagId(1), template: map::TagId(2), inputs: Default::default(), layers: Vec::new() };
         let src = OceanSource { material: &material, properties: &[], rasterizer: None, microcode: &[], semantics: &[] };
         assert!(compile(&src, &[]).unwrap_err().contains("no layer 3"));
+    }
+
+    /// Reflections Full's program is the pass with its reflection stage
+    /// marked: the mirror kept at its fetch and blended after the
+    /// combiners. The retail program, which Retail and Planar draw, is the
+    /// pass as it always compiled, the scope gone with its guard.
+    #[test]
+    fn reflections_full_compiles_the_mirror_weighed_and_retail_stays_as_it_was() {
+        let mut imp = crate::object_program::tests::lit();
+        imp.textures[0] = stage(TextureSource::Bitmap { bitmap: map::TagId(9), image: 0, lod_offset: 0.0 });
+        // Stage 0 PROJECT2D (5 bits a stage).
+        imp.pixel_shader = shaders::PixelShaderDef { texture_modes: 1, ..Default::default() }.to_bytes();
+        let code = crate::object_program::tests::rigid_program();
+        let compile = || {
+            object_layer_pass(map::TagId(0xe000_0003), &imp, &[], &code, crate::program::INPUT_MASK, [shaders::vsh::InputFetch::Float; 16])
+                .unwrap_or_else(|e| panic!("{e}"))
+        };
+        let retail = compile();
+        let full = {
+            let _fresnel = crate::program::water_fresnel_scope(1);
+            compile()
+        };
+        let again = compile();
+        assert!(!retail.program.wgsl.contains("xps_mirror"), "{}", retail.program.wgsl);
+        assert_eq!(retail.program.wgsl, again.program.wgsl, "the retail program is unchanged after the scope");
+        let m = &full.program.wgsl;
+        assert!(m.contains("@group(0) @binding(3) var<uniform> xps_mirror: XpsMirror;"), "{m}");
+        assert!(m.contains("    xps_mirror_refl = t0;"), "{m}");
+        assert!(m.contains("return XpsResult(xps_mirror_blend(color, xps_frag.xy), kill);"), "{m}");
+        assert!(m.contains("xps_frag = v.position;"), "{m}");
+    }
+
+    #[test]
+    fn the_reflection_stages_are_engine_texture_19s() {
+        let mut imp = crate::engine_states::tests::implementation(Vec::new(), 4);
+        assert_eq!(reflection_stages(&imp), 0);
+        imp.textures[1] = stage(TextureSource::Engine(REFLECTION_TEXTURE));
+        imp.textures[2] = stage(TextureSource::Engine(REFRACTION_TEXTURE));
+        assert_eq!(reflection_stages(&imp), 0b0010);
+    }
+
+    /// The Fresnel block's rows take the pixel a world point lands on back
+    /// to the ray from the camera to it, at a render scale of 2; a view
+    /// with no rows keeps the retail colour.
+    #[test]
+    fn the_fresnel_rows_take_a_pixel_back_to_its_eye_ray() {
+        let camera = crate::camera::RenderCamera {
+            position: [1.0, 2.0, 3.0],
+            forward: [0.970_142_5, 0.0, -0.242_535_63],
+            up: [0.0, 0.0, 1.0],
+            fov: 70f32.to_radians(),
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.0625,
+            far: 1024.0,
+        };
+        let mut view = ViewInputs::from_camera(&camera, (640, 480));
+        view.size = (1280, 960);
+        let block = fresnel_block(&view);
+        assert!(block.on);
+        let c = &view.constants;
+        let row = |r: [f32; 4], p: [f32; 3]| r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3];
+        for p in [[20.0f32, 2.0, -1.0], [8.0, -3.0, 0.0], [40.0, 10.0, 6.0]] {
+            let w = row(c[3], p);
+            let ndc = [row(c[0], p) / w, row(c[1], p) / w];
+            let guest = [ndc[0] * c[10][0] + c[11][0], ndc[1] * c[10][1] + c[11][1]];
+            let host = [guest[0] * 2.0, guest[1] * 2.0];
+            let d = block.eye.map(|r| r[0] * host[0] + r[1] * host[1] + r[2]);
+            let e = [p[0] - camera.position[0], p[1] - camera.position[1], p[2] - camera.position[2]];
+            let (dl, el) = (d.iter().map(|v| v * v).sum::<f32>().sqrt(), e.iter().map(|v| v * v).sum::<f32>().sqrt());
+            for k in 0..3 {
+                assert!((d[k] / dl - e[k] / el).abs() < 1e-3, "{p:?}: {d:?} against {e:?}");
+            }
+        }
+        let empty = ViewInputs { constants: [[0.0; 4]; crate::program::VIEW_CONSTANTS], ..view };
+        assert!(!fresnel_block(&empty).on, "no rows: the retail colour");
+    }
+
+    /// Full with a reflection stage draws the Fresnel program; Retail and
+    /// Planar, or a pass with no stage on target `0x15`, the retail one.
+    /// Each choice has its own `water.drawn` count.
+    #[test]
+    fn the_row_and_the_pass_pick_the_ocean_program_and_its_count() {
+        assert_eq!(OceanChoice::of(true, true), OceanChoice::Fresnel);
+        assert_eq!(OceanChoice::of(false, true), OceanChoice::Retail);
+        assert_eq!(OceanChoice::of(false, false), OceanChoice::Retail);
+        assert_eq!(OceanChoice::of(true, false), OceanChoice::FresnelWithoutMirror);
+        let all = [OceanChoice::Retail, OceanChoice::Fresnel, OceanChoice::FresnelWithoutMirror];
+        let keys: std::collections::BTreeSet<_> = all.iter().map(|c| c.drawn_key()).collect();
+        assert_eq!(keys.len(), 3, "a count per choice");
+        assert!(all.iter().all(|c| c.drawn_key().starts_with("oceans_") && c.drawn_key() != "oceans"));
+        assert!(OceanChoice::Fresnel.note().starts_with("Fresnel ocean on"));
+        assert!(OceanChoice::Retail.note().starts_with("Fresnel ocean off"));
+        assert!(OceanChoice::FresnelWithoutMirror.note().starts_with("Fresnel ocean off"));
+    }
+
+    /// The log line comes once per choice: at the first draw and at each
+    /// change, not every frame.
+    #[test]
+    fn a_choice_is_logged_once_and_again_when_it_changes() {
+        let last = std::sync::atomic::AtomicU8::new(u8::MAX);
+        let seen: Vec<bool> = [OceanChoice::Retail, OceanChoice::Retail, OceanChoice::Fresnel, OceanChoice::Fresnel, OceanChoice::Retail]
+            .iter()
+            .map(|c| c.changed(&last))
+            .collect();
+        assert_eq!(seen, [true, false, true, false, true]);
+    }
+
+    /// The weight the lab's lake view (job 0029: 05a, eye
+    /// `[-289.7, -345, 62]` over the water at height 0, yaw 4.71, pitch
+    /// -0.4) gives the water: the ray through the screen's centre meets it
+    /// at about 67 degrees, where the boosted curve is about 0.4, and the
+    /// water just below the camera is near F0. A ray 15 degrees above the
+    /// horizon (75 degrees to the normal) reaches about 0.57.
+    #[test]
+    fn the_lab_lake_view_meets_the_water_at_its_weights() {
+        let (yaw, pitch) = (4.71f32, -0.4f32);
+        let eye = [-289.7f32, -345.0, 62.0];
+        let forward = [pitch.cos() * yaw.cos(), pitch.cos() * yaw.sin(), pitch.sin()];
+        let camera = crate::camera::RenderCamera {
+            position: eye,
+            forward,
+            up: [0.0, 0.0, 1.0],
+            fov: 55f32.to_radians(),
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.0625,
+            far: 1024.0,
+        };
+        let mut view = ViewInputs::from_camera(&camera, (640, 480));
+        view.size = (2560, 1920);
+        let block = fresnel_block(&view);
+        let c = &view.constants;
+        let row = |r: [f32; 4], p: [f32; 3]| r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3];
+        // The weight at the pixel of the water point `ahead` world units
+        // in front of the eye, flat water.
+        let at = |ahead: f32| {
+            let p = [eye[0] + ahead * yaw.cos(), eye[1] + ahead * yaw.sin(), 0.0];
+            let w = row(c[3], p);
+            let ndc = [row(c[0], p) / w, row(c[1], p) / w];
+            let guest = [ndc[0] * c[10][0] + c[11][0], ndc[1] * c[10][1] + c[11][1]];
+            block.weight([guest[0] * 4.0, guest[1] * 4.0], [0.0, 0.0])
+        };
+        let schlick = |deg: f32| shaders::psh::water_fresnel::schlick(shaders::psh::water_fresnel::WATER_F0, deg.to_radians().cos());
+        // The screen's centre: 62 / tan(0.4) ahead.
+        let centre = at(62.0 / 0.4f32.tan());
+        assert!((centre - schlick(90.0 - 0.4f32.to_degrees())).abs() < 2e-3, "{centre}");
+        assert!((0.35..0.5).contains(&centre), "{centre}");
+        assert!(at(60.0) < 0.15, "steep, near the camera: {}", at(60.0));
+        // 15 degrees above the water: 62 / tan(15 degrees) ahead.
+        let far = at(62.0 / 15f32.to_radians().tan());
+        assert!((0.5..0.65).contains(&far), "{far}");
     }
 }

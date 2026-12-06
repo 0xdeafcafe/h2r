@@ -144,7 +144,7 @@ impl App {
             .map(|(path, region)| EditSource::region(path, region))
             .and_then(|s| self.hud.open(s, name));
         match r {
-            Ok(n) => self.info(format!("{name}: {n} HUDs")),
+            Ok(n) => self.log_debug(format!("{name}: {n} HUDs")),
             Err(e) => self.error(format!("{name}: {e:#}")),
         }
     }
@@ -171,7 +171,7 @@ impl App {
             self.hud.open(source, &entry.label())
         });
         match r {
-            Ok(n) => self.info(format!("{}: {n} HUDs", entry.label())),
+            Ok(n) => self.log_debug(format!("{}: {n} HUDs", entry.label())),
             Err(e) => self.error(format!("{}: {e:#}", entry.label())),
         }
     }

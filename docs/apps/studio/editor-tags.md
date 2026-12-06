@@ -276,9 +276,8 @@ headers. **Field details** gives the label, description, type and unit,
 the value in the file with **Reset to file value** when it differs, when
 a change takes effect and why the field is read-only; under **Developer
 details** it gives the path for `tag.set`, the offset, address, bytes and
-evidence text. **Bytes**, folded until **Show bytes** on a list element
-opens it, gives the selected row's element (or that element) with the
-field lit and edited bytes marked. **Data and resources** gives the tag's
+evidence text. **Bytes**, open, gives the selected row's element (or that element) with the
+field lit and edited bytes marked; with no field picked a faint line says to pick one. **Data and resources** gives the tag's
 data and resources, with a bitmap preview. `tag.bytes` and `tag.reset`
 are the window's bytes and its reset (`tag_api::{bytes_of, reset}`).
 
@@ -379,7 +378,8 @@ to bottom on one scroll. Scalar inputs and short choices stay compact in
 the value column. Multi-part values have room to show their components.
 
 ```
- [In project]  [Expand all] [Collapse all]
+ [In project]
+ [Search fields]  [ ] Changed only   [ ] Show unnamed fields   [v^] [^v]
  Speed            [ 2.5000 ]
  Mode             [ Auto ]
  v Parts          [0  kit]  1 of 2
@@ -408,7 +408,7 @@ the value column. Multi-part values have room to show their components.
 | **Open alone** | the drill-down: the element as the whole panel under breadcrumbs (below). On the open map only | `NavAction::Go` |
 | **More → Show bytes** | the element's bytes in the Bytes lens | `PanelState::bytes` |
 | Section note | a section whose embedded struct has `doc="..."` shows that text in a box under the section's rule | `Layout::section_notes`, `form::note` |
-| **Expand all**, **Collapse all** | open every list of the element shown; fold them and the lists inside them | `Cx::form_head` |
+| Open-all and fold-all icon buttons | at the right end of the search row: open every list of the element shown; fold them and the lists inside them | `PanelState::apply_expand`, `Cx::form_head` |
 | **In project** chip | the tag differs from the disc's (below) | `form::project_chip` |
 
 An open bar shows the fields of its element, lists and all, indented

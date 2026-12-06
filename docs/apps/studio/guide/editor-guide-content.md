@@ -335,8 +335,7 @@ packages, or a converted Halo 1 map), then select the **Tags** tab beside **Scen
   explains the field: what it is, its unit, its value in the map file
   when you changed it, with **Reset to file value**, and when the game
   sees a change. **Developer details** inside it has the path for
-  scripts, the offset, the address and the bytes. **Bytes** (folded; **Show
-  bytes** on a list element opens it) shows the raw bytes of the field's
+  scripts, the offset, the address and the bytes. **Bytes** (open) shows the raw bytes of the field's
   part of the tag, the field lit in blue and bytes you changed in orange.
   **Data and resources** lists each block of raw data inside the tag
   with its size, and each resource (pixels, model geometry, sound) with
@@ -384,7 +383,7 @@ How to change things:
   **Insert** puts one before the entry shown, **Duplicate** copies it,
   **Delete** removes it and **Delete all** empties the list. **Open
   alone** shows one entry as the whole panel, with breadcrumbs back to
-  the tag. **Expand all** and **Collapse all** at the top of the page open
+  the tag. The two chevron buttons at the right end of the search row open
   and fold every list. **Edit > Allow growing full blocks** lets lists in ordinary
   tag data grow beyond their original size. Save writes the longer list
   at the end of the map's tag data. Hover a greyed-out button for the

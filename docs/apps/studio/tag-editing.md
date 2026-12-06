@@ -336,11 +336,11 @@ screen says what is open, where edits go and what can be edited:
 ```text
 Fields  VR poses  Bytes  Live  Patches
 battle_rifle   Weapon · objects\weapons\rifle
-[Choose edit scope v] to scratch  [New from this] [Bring into] [Tag v]
+[Read only v]  [Tag v]
 Read-only · a map browsed in the Tags tool          (only when it is)
 +---------------------------------------+------------------------+
 | [Search fields] [ ] Changed  [ ] Unnamed | preview (model, bitmap)|
-| Expand all  Collapse all              | v References  39       |
+|                                       | v References  39       |
 | Object type      [ Weap         ]     |   battle_rifle  hlmt   |
 | Bounding radius  [ 0.1500       ]     |   ...                  |
 | Model   battle_rifle · hlmt [Open]... | > Where used  48 maps  |

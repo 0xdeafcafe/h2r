@@ -557,3 +557,24 @@ fn memo_difference_names_the_first_key_that_differs() {
     let why = memo_difference(&[out("a", 1)], &[out("a", 1), out("b", 1)]).unwrap();
     assert!(why.contains("1 key(s)") && why.contains("put 2"), "{why}");
 }
+
+/// A source done under another converter is not done under this one, even
+/// when this run imports another source: the store forgets it, so its next
+/// import converts it rather than counting it as imported already.
+#[test]
+fn a_new_converter_forgets_the_sources_this_run_leaves_alone() {
+    let ce = ce_folder("alpha");
+    let data = tempfile::tempdir().unwrap();
+    let none = data.path().join("no-halo2.iso");
+    let dirs = [ce.path().to_owned()];
+    let root = content::store::tags_root(data.path());
+    {
+        let mut s = Store::open(&root).unwrap();
+        s.add_source(&source("beta", SourceKind::Disc), "beta.map", &[7; 32], &["beta".into()]).unwrap();
+        s.set_converter("an older converter").unwrap();
+    }
+    import(&request(data.path(), &dirs, &none), &mut |_| {}).unwrap();
+    let store = Store::open(&root).unwrap();
+    assert_eq!(store.converter().as_deref(), Some(converter_version().as_str()));
+    assert!(!store.source_done(SourceKind::Disc, &[7; 32], &converter_version()), "beta counts as done under the new converter");
+}

@@ -5,6 +5,7 @@
 //! and owns a lab root. Clients speak [`proto`]'s JSON lines over paired TLS
 //! on the LAN or a private Unix socket on the host itself.
 
+mod bake;
 mod build_cache;
 mod buildtime;
 mod client;
@@ -104,6 +105,15 @@ const USAGE: &str = "usage:
                           `cargo build -p cli --bin h2 --features perf --profile P --timings`
                           at nice +15; runs/<id> gets buildtime.tsv (label, case, profile,
                           seconds, exit, load1, crates compiled) and each cargo-timing HTML
+    bake --name TEXT (--map MAP... | --all) [--tier standard|final] [--branch NAME | --rev REV | --current]
+        [--no-sync] [--feature F]... [--build-env KEY=VALUE]... [--mem-limit SIZE] [--note TEXT]
+        [--wait [--to DIR]]
+                          bake lightmaps on the host into its own data root (where its
+                          h2 play reads lightmaps/): `h2 lighting lightmaps` every BSP
+                          of the maps, one at a time, at the tier (default the recipe's);
+                          a BSP whose bundle of that tier and state is there is kept, so
+                          the job run again carries on; progress in run.log, a row a BSP
+                          in bake.tsv (map, bsp, tier, seconds, bytes, status)
     build [--branch NAME | --rev REV] [--feature F]... [--build-env KEY=VALUE]... [--wait]
     wait <id> [--timeout SECONDS]
     stop <id>             SIGTERM, then SIGKILL after 5 s

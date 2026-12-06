@@ -374,15 +374,16 @@ fn prt(declaration: u16, count: u32, stride: u16) -> VertexBuffer {
 }
 
 #[test]
-fn a_mesh_s_vertex_colour_and_prt_streams_are_checked_and_named() {
+fn a_mesh_s_vertex_colour_is_carried_and_its_prt_named() {
     // Before, a mesh naming declaration 14 or 9 was unsupported: Guardian's
     // sky and halogram were not placed.
     let (b, mesh) = side_streams(vec![colours(&[0.5; 15]), prt(DECL_PRT_AMBIENT, 2, 4)]);
     let m = decode_mesh(&b, &mesh, None, None).unwrap();
     assert_eq!((m.vertices.len(), m.triangle_count()), (5, 3), "the vertices and triangles as before");
-    assert_eq!(m.left_out.len(), 2);
-    assert!(m.left_out[0].contains("per-vertex colour (declaration 14)"), "{:?}", m.left_out);
-    assert!(m.left_out[1].contains("ambient PRT occlusion (declaration 9)"), "{:?}", m.left_out);
+    // The colour is carried (one per vertex); the PRT is named as left out.
+    assert_eq!(m.colours, vec![[0.5; 3]; 5]);
+    assert_eq!(m.left_out.len(), 1, "{:?}", m.left_out);
+    assert!(m.left_out[0].contains("ambient PRT occlusion (declaration 9)"), "{:?}", m.left_out);
     for (d, count, stride) in [(DECL_PRT_LINEAR, 5, 4), (DECL_PRT_QUADRATIC, 5, 12)] {
         let (b, mesh) = side_streams(vec![prt(d, count, stride)]);
         assert_eq!(decode_mesh(&b, &mesh, None, None).unwrap().left_out.len(), 1, "declaration {d}");
@@ -1304,6 +1305,58 @@ fn disc_riverworld_s_bsp_0_converts_with_its_water_streams_left_out() {
     assert_eq!(ltmp.tag.key.path, sbsp.tag.key.path);
 }
 
+/// A Halo 3 cluster box whose maxima are `f32::MAX` (Riverworld's) bounds
+/// nothing and leaves the world bounds to the vertices; a real cluster box
+/// still grows them; an inverted or infinite box is left out too.
+#[test]
+fn a_cluster_box_at_f32_max_stays_out_of_the_world_bounds() {
+    let points = [[0.0, -2.0, 1.0], [10.0, 4.0, 3.0]];
+    let sentinel = [-1.0, f32::MAX, -3.0, f32::MAX, 0.5, f32::MAX];
+    let inverted = [f32::MAX, -f32::MAX, f32::MAX, -f32::MAX, f32::MAX, -f32::MAX];
+    let infinite = [0.0, f32::INFINITY, 0.0, 1.0, 0.0, 1.0];
+    let real = [-5.0, 2.0, -2.0, 4.0, 1.0, 20.0];
+    assert!(!structure::bounded_box(&sentinel));
+    assert!(!structure::bounded_box(&inverted));
+    assert!(!structure::bounded_box(&infinite));
+    assert!(structure::bounded_box(&real));
+    let b = structure::world_bounds(points.into_iter(), &[sentinel, inverted, infinite, real]).unwrap();
+    assert_eq!(b, [-5.0, 10.0, -2.0, 4.0, 1.0, 20.0]);
+    let none = structure::world_bounds(points.into_iter(), &[sentinel]).unwrap();
+    assert_eq!(none, [0.0, 10.0, -2.0, 4.0, 1.0, 3.0]);
+    // A vertex at the sentinel is an error, never written.
+    assert!(structure::world_bounds([[0.0, 0.0, f32::MAX]].into_iter(), &[]).is_err());
+}
+
+/// Riverworld (Valhalla): the world bounds the `sbsp` holds at `+0x34` and
+/// gives Havok's broadphase at `+0x1ec` are a finite box round the level.
+/// With Halo 3's `f32::MAX` cluster maxima there, Havok's broadphase spans
+/// 3.4e38, every body quantises into the border phantoms the world is
+/// built with (`0x002784c0`), and the border's callback (`0x002789f0`)
+/// deletes it (`0x000b8540`): the player's biped never lives
+/// (docs/tools/h3/geometry.md, "World bounds").
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO) and the Halo 2 disc ($H2_DISC)"]
+fn disc_riverworld_s_world_bounds_are_a_finite_box() {
+    let Some((c, _)) = converted_with_tags("riverworld") else {
+        return;
+    };
+    eprintln!("world bounds {:?}", c.bounds);
+    assert!(structure::bounded_box(&c.bounds), "{:?}", c.bounds);
+    // Every collision vertex is inside, and no axis spans orders of
+    // magnitude past the level.
+    for v in &c.collision.vertices {
+        for a in 0..3 {
+            assert!(c.bounds[2 * a] <= v.point[a] && v.point[a] <= c.bounds[2 * a + 1]);
+        }
+    }
+    assert!((0..3).all(|a| c.bounds[2 * a + 1] - c.bounds[2 * a] < 1.0e4), "{:?}", c.bounds);
+    let w = c.written(&disc_halo2_globals()).unwrap();
+    let at = |o: usize| f32_at(&w.root.bytes, o);
+    let [x0, x1, y0, y1, z0, z1] = c.bounds;
+    assert_eq!((0..6).map(|k| at(0x34 + 4 * k)).collect::<Vec<_>>(), c.bounds.to_vec());
+    assert_eq!((0..6).map(|k| at(0x1ec + 4 * k)).collect::<Vec<_>>(), vec![x0, y0, z0, x1, y1, z1]);
+}
+
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_guardian_every_collision_surface_fits_its_plane() {
@@ -1564,4 +1617,82 @@ fn disc_guardian_glass_and_the_halogram_are_blended() {
         .map(|m| m.path.to_ascii_lowercase())
         .collect();
     assert_eq!(blended.len(), 4, "Guardian's four blended render methods: {blended:?}");
+}
+
+/// Riverworld (Valhalla): its six terrain materials, four of them with a
+/// fourth material (`material_3`), all draw in the terrain family, and
+/// each map they name packs. With `material_3` refused they were Halo 2's
+/// placeholder `shaders\invalid`, whose `grid_256x256` drew the ground
+/// as a rainbow grid. riverworld_ground's fourth layer reads its maps and
+/// its `diffuse_coefficient_m_3` (docs/tools/h3/materials.md, "The
+/// terrain family").
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_riverworld_s_terrain_draws_in_the_terrain_family() {
+    use tags::h3_shader::Family;
+
+    use crate::shader::{self, Chart};
+    let Some(path) = iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "riverworld").unwrap();
+    let rmtr = h3map::FourCc::new("rmtr").unwrap();
+    let terrain: Vec<_> = set
+        .main
+        .tags_of_group(rmtr)
+        .into_iter()
+        .filter(|&id| set.main.tag_name(id).is_some_and(|n| n.starts_with("levels\\multi\\riverworld\\")))
+        .collect();
+    assert_eq!(terrain.len(), 6, "Riverworld's terrain materials");
+    let mut pages = h3map::bitmap::Pages::default();
+    let mut four = 0;
+    for id in terrain {
+        let name = set.main.tag_name(id).unwrap().to_owned();
+        assert_eq!(shader::family_of(&mut set.main, id), Ok(Family::Terrain), "{name}");
+        let rm = shader::read(&mut set.main, id).unwrap();
+        let s = shader::stored(Family::Terrain, &rm.picks, &rm.params, Chart::None);
+        four += usize::from(s.shader.layers.len() == 4);
+        for p in &s.bitmaps {
+            if let Err(e) = crate::textures::texture(&mut set, &mut pages, p) {
+                panic!("{name}: {p} does not pack: {e}");
+            }
+        }
+    }
+    assert_eq!(four, 4, "four materials have a fourth layer");
+    let ground = shader::find(&set.main, "levels\\multi\\riverworld\\shaders\\riverworld_ground").unwrap();
+    let rm = shader::read(&mut set.main, ground).unwrap();
+    let s = shader::stored(Family::Terrain, &rm.picks, &rm.params, Chart::Page(0));
+    assert!(s.shader.layers.iter().all(|l| l.drawn));
+    let l3 = &s.shader.layers[3];
+    assert_eq!(l3.maps[0], Some(tags::h3_shader::map_key("levels\\multi\\riverworld\\bitmaps\\cliff_rock_base")));
+    assert_eq!(l3.transforms[0], [15.0, 30.0, 0.0, 0.0]);
+    assert_eq!(l3.diffuse_coefficient, 1.0);
+    assert_eq!(s.shader.blend, Some(tags::h3_shader::map_key("levels\\multi\\riverworld\\bitmaps\\cliff_snow_distant_blend")));
+}
+
+/// The first-person arms' metal (`efp_mp_arms_metal`, albedo
+/// `two_change_color`) draws in the standard family with its change
+/// colour map; refused, it was the placeholder grid on the sleeve.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_first_person_arms_metal_draws_in_the_standard_family() {
+    use tags::h3_shader::{Albedo, Family};
+
+    use crate::shader::{self, Chart};
+    let Some(path) = iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "riverworld").unwrap();
+    let id = shader::find(&set.main, "objects\\characters\\masterchief\\shaders\\efp_mp_arms_metal").unwrap();
+    assert_eq!(shader::family_of(&mut set.main, id), Ok(Family::Standard));
+    let rm = shader::read(&mut set.main, id).unwrap();
+    let s = shader::stored(Family::Standard, &rm.picks, &rm.params, Chart::None);
+    assert_eq!(s.shader.albedo, Albedo::TwoChangeColor);
+    assert_eq!(s.shader.second, Some(tags::h3_shader::map_key("objects\\characters\\masterchief\\fp\\bitmaps\\efp_arms_cc")));
+    let mut pages = h3map::bitmap::Pages::default();
+    for p in &s.bitmaps {
+        crate::textures::texture(&mut set, &mut pages, p).unwrap_or_else(|e| panic!("{p} does not pack: {e}"));
+    }
 }

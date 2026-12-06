@@ -18,17 +18,20 @@
 //! | Offset | Field |
 //! |---|---|
 //! | `0x00` | `u16` family ([`Family`]) |
-//! | `0x02` | `u16` flags: bit `i` layer `i` draws its bump map, bit `4 + i` layer `i` is drawn (its `material_<i>` is not `off`); the layers run to the last drawn one; bit 13 the parts are lit per vertex; bit 14 the glass alpha arm; bit 15 the edge fade |
+//! | `0x02` | `u16` flags: bit `i` layer `i` draws its bump map, bit `4 + i` layer `i` is drawn (its `material_<i>` is not `off`), `i` 0 to 3; the layers run to the last drawn one; bit 13 the parts are lit per vertex; bit 14 the glass alpha arm; bit 15 the edge fade |
 //! | `0x04` | `i32` lightmap page of the bundle, -1 for none (lit per vertex or unlit) |
 //! | `0x08` | `albedo_color` (`rmtr`: `global_albedo_tint.x` in red, green and blue, 1 in alpha), four `f32` |
 //! | `0x18` | the blend map's transform: scale x, y, offset x, y |
 //! | `0x28` | `u64` key of the blend map, 0 for none |
-//! | `0x30 + 0x50 i` | layer `i`: the base, detail and bump transforms (3 x 16 bytes), the base, detail and bump keys (3 x `u64`, [`map_key`], 0 for none), `diffuse_coefficient` (`f32`), 4 zero bytes |
+//! | `0x30 + 0x50 i`, `i` 0 to 2; `0x200` for 3 | layer `i`: the base, detail and bump transforms (3 x 16 bytes), the base, detail and bump keys (3 x `u64`, [`map_key`], 0 for none), `diffuse_coefficient` (`f32`), 4 zero bytes |
 //! | `0x120` | self-illumination (flag bit 8; bit 9 `illum_detail`): `self_illum_color` (4 `f32`), the map's and the detail map's transforms, their keys (2 x `u64`), `self_illum_intensity` (`f32`) |
-//! | `0x164` | `u32` the blend mode, `postprocess[0].blend_mode` ([`BlendMode`]), then 8 zero bytes |
-//! | `0x170` | the standard family's albedo ([`Albedo`] in flag bits 10 and 11; bit 12 alpha tested): `albedo_color2`, `albedo_color3`, `neutral_gray` (3 x 4 `f32`), the second map's (`detail_map2` or `color_mask_map`) and the alpha test map's transforms, their keys (2 x `u64`) |
+//! | `0x164` | `u32` the blend mode, `postprocess[0].blend_mode` ([`BlendMode`]); `u32` the standard family's [`Albedo`]; `u32` second flags: bit 0 the atmosphere at `0x260` |
+//! | `0x170` | the standard family's albedo (flag bit 12 alpha tested): `albedo_color2`, `albedo_color3`, `neutral_gray` (3 x 4 `f32`), the second map's (`detail_map2`, `color_mask_map` or `change_color_map`) and the alpha test map's transforms, their keys (2 x `u64`) |
 //! | `0x1d0` | `material_model=glass`'s alpha arm (flag bit 14): `fresnel_coefficient`, `fresnel_curve_steepness`, `fresnel_curve_bias` (3 `f32`) |
 //! | `0x1dc` | the halogram's `edge_fade=simple` (flag bit 15): `edge_fade_edge_tint`, `edge_fade_center_tint` (2 x 3 `f32`), `edge_fade_power` (`f32`), then 8 zero bytes |
+//! | `0x200` | layer 3 (a terrain's `material_3`), as the others, then 16 zero bytes |
+//! | `0x260` | the atmosphere (second flags bit 0, [`Atmosphere`]): Halo 3's vertex constants `c233`..`c238` and `c15`, 7 x 4 `f32` |
+//! | `0x2d0` | the albedo's third map (`detail_map3` or `detail_map_overlay`): its transform (4 `f32`), its key (`u64`), 8 zero bytes |
 //!
 //! Everything little-endian.
 
@@ -37,16 +40,42 @@ use map::FourCC;
 /// The group of a stored Halo 3 shader.
 pub const GROUP: FourCC = FourCC(*b"rmsh");
 /// The root's size.
-pub const ROOT: usize = 0x200;
-/// The most layers a material has.
-pub const LAYERS: usize = 3;
+pub const ROOT: usize = 0x2f0;
+/// The most layers a material has: a terrain's four materials.
+pub const LAYERS: usize = 4;
 const LAYER: usize = 0x30;
 const LAYER_SIZE: usize = 0x50;
+/// Layer 3, after the fields the three-layer root held.
+const LAYER_3: usize = 0x200;
+
+/// Where layer `i` starts in the root.
+const fn layer_at(i: usize) -> usize {
+    if i < 3 { LAYER + LAYER_SIZE * i } else { LAYER_3 }
+}
 const SELF_ILLUM: usize = 0x120;
 const ALBEDO: usize = 0x170;
 const BLEND: usize = 0x164;
+const ALBEDO_OPTION: usize = 0x168;
 const FRESNEL: usize = 0x1d0;
 const EDGE_FADE: usize = 0x1dc;
+const FLAGS2: usize = 0x16c;
+const ATMOSPHERE: usize = 0x260;
+const THIRD: usize = 0x2d0;
+
+/// The atmosphere a material draws under, as Halo 3's vertex stage takes
+/// it: `v_atmosphere_constant_0..5` (`c233`..`c238`) then
+/// `v_atmosphere_constant_extra` (`c15`), each four `f32`
+/// (docs/tools/h3/objects.md, "The sky's atmosphere"). `c234.w < 0` draws
+/// none ([`ATMOSPHERE_OFF`]).
+pub type Atmosphere = [[f32; 4]; 7];
+
+/// No atmosphere: extinction 1, inscatter 0 (`c234.w` -1, the vertex
+/// shader's `setp_ge` skip).
+pub const ATMOSPHERE_OFF: Atmosphere = {
+    let mut a = [[0.0; 4]; 7];
+    a[1][3] = -1.0;
+    a
+};
 
 /// The key of the Halo 3 bitmap at `path` (its Halo 3 tag path, no
 /// `halo3\` prefix): FNV-1a, 64 bits, over the lower-cased path; never 0.
@@ -67,7 +96,7 @@ pub enum Family {
     /// option), lit by the SH lightmap's diffuse light, with its
     /// self-illumination, alpha test and blend mode. One layer.
     Standard = 1,
-    /// `rmtr`: up to three layers of base times detail, mixed by the blend
+    /// `rmtr`: up to four layers of base times detail, mixed by the blend
     /// map, times `global_albedo_tint`, lit the same way.
     Terrain = 2,
     /// `rmhg`: the halogram, drawn in the sorted transparent pass by its
@@ -158,6 +187,41 @@ pub enum Albedo {
     /// `color_mask_map` by `albedo_color`, `albedo_color2`, `albedo_color3`
     /// over `neutral_gray`.
     ColorMask = 3,
+    /// Base times detail times the multiplier, tinted by the object's
+    /// primary and secondary change colours where `change_color_map`'s red
+    /// and green say; no `albedo_color`.
+    TwoChangeColor = 4,
+    /// Base times the multiplier times detail and `detail_map2` mixed by
+    /// the base's alpha; alpha the details' alphas mixed the same.
+    DetailBlend = 5,
+    /// [`Albedo::DetailBlend`] times the multiplier again and the overlay
+    /// map (`detail_map_overlay`, the third map); alpha times its alpha.
+    TwoDetailOverlay = 6,
+    /// Base times detail times `detail_map2` times the multiplier squared;
+    /// alpha the details' alphas' product past the base's alpha as a black
+    /// point.
+    TwoDetailBlackPoint = 7,
+    /// Base times the multiplier times detail, `detail_map2` and
+    /// `detail_map3` (the third map) mixed by the base's alpha in two
+    /// halves; alpha 1.
+    ThreeDetailBlend = 8,
+}
+
+impl Albedo {
+    pub fn from_raw(v: u32) -> Option<Self> {
+        match v {
+            0 => Some(Albedo::Default),
+            1 => Some(Albedo::ConstantColor),
+            2 => Some(Albedo::TwoDetail),
+            3 => Some(Albedo::ColorMask),
+            4 => Some(Albedo::TwoChangeColor),
+            5 => Some(Albedo::DetailBlend),
+            6 => Some(Albedo::TwoDetailOverlay),
+            7 => Some(Albedo::TwoDetailBlackPoint),
+            8 => Some(Albedo::ThreeDetailBlend),
+            _ => None,
+        }
+    }
 }
 
 /// The halogram's `edge_fade=simple`: its glow times
@@ -228,13 +292,19 @@ pub struct Halo3Shader {
     pub self_illum: Option<SelfIllum>,
     /// The standard family's albedo option.
     pub albedo: Albedo,
-    /// [`Albedo::TwoDetail`]'s `detail_map2` or [`Albedo::ColorMask`]'s
-    /// `color_mask_map`, and its transform.
+    /// [`Albedo::TwoDetail`]'s `detail_map2`, [`Albedo::ColorMask`]'s
+    /// `color_mask_map` or [`Albedo::TwoChangeColor`]'s
+    /// `change_color_map`, and its transform.
     pub second: Option<u64>,
     pub second_transform: [f32; 4],
     /// [`Albedo::ColorMask`]'s `albedo_color2`, `albedo_color3` and
     /// `neutral_gray`.
     pub mask_colors: [[f32; 4]; 3],
+    /// [`Albedo::ThreeDetailBlend`]'s `detail_map3` or
+    /// [`Albedo::TwoDetailOverlay`]'s `detail_map_overlay`, and its
+    /// transform.
+    pub third: Option<u64>,
+    pub third_transform: [f32; 4],
     /// `alpha_test=simple`: the alpha test map's key (`None` for a test
     /// with no map) and transform.
     pub alpha_test: Option<Option<u64>>,
@@ -248,6 +318,10 @@ pub struct Halo3Shader {
     pub fresnel: Option<[f32; 3]>,
     /// The halogram's edge fade.
     pub edge_fade: Option<EdgeFade>,
+    /// The atmosphere its render method draws under (a sky material's,
+    /// `shader_flags` bit 1 and `custom_fog_setting_index`); `None` for
+    /// none.
+    pub atmosphere: Option<Atmosphere>,
 }
 
 impl Default for Halo3Shader {
@@ -265,11 +339,14 @@ impl Default for Halo3Shader {
             second: None,
             second_transform: [1.0, 1.0, 0.0, 0.0],
             mask_colors: [[1.0; 4]; 3],
+            third: None,
+            third_transform: [1.0, 1.0, 0.0, 0.0],
             alpha_test: None,
             alpha_test_transform: [1.0, 1.0, 0.0, 0.0],
             blend_mode: BlendMode::OPAQUE,
             fresnel: None,
             edge_fade: None,
+            atmosphere: None,
         }
     }
 }
@@ -300,7 +377,7 @@ impl Halo3Shader {
         let count = (0..LAYERS).rev().find(|i| flags & (1 << (4 + i)) != 0).map_or(0, |i| i + 1);
         let layers: Vec<Layer> = (0..count)
             .map(|i| {
-                let at = LAYER + LAYER_SIZE * i;
+                let at = layer_at(i);
                 Layer {
                     drawn: flags & (1 << (4 + i)) != 0,
                     bump: flags & (1 << i) != 0,
@@ -328,12 +405,7 @@ impl Halo3Shader {
                 maps: [key_at(b, SELF_ILLUM + 0x30), key_at(b, SELF_ILLUM + 0x38)],
                 intensity: f32_at(b, SELF_ILLUM + 0x40),
             }),
-            albedo: match (flags >> 10) & 3 {
-                1 => Albedo::ConstantColor,
-                2 => Albedo::TwoDetail,
-                3 => Albedo::ColorMask,
-                _ => Albedo::Default,
-            },
+            albedo: Albedo::from_raw(u32::from_le_bytes(b[ALBEDO_OPTION..ALBEDO_OPTION + 4].try_into().ok()?))?,
             mask_colors: [vec4_at(b, ALBEDO), vec4_at(b, ALBEDO + 0x10), vec4_at(b, ALBEDO + 0x20)],
             second_transform: vec4_at(b, ALBEDO + 0x30),
             alpha_test_transform: vec4_at(b, ALBEDO + 0x40),
@@ -346,6 +418,10 @@ impl Halo3Shader {
                 center_tint: std::array::from_fn(|k| f32_at(b, EDGE_FADE + 12 + 4 * k)),
                 power: f32_at(b, EDGE_FADE + 24),
             }),
+            third: key_at(b, THIRD + 0x10),
+            third_transform: vec4_at(b, THIRD),
+            atmosphere: (u32::from_le_bytes(b[FLAGS2..FLAGS2 + 4].try_into().ok()?) & 1 != 0)
+                .then(|| std::array::from_fn(|k| vec4_at(b, ATMOSPHERE + 16 * k))),
         })
     }
 
@@ -368,7 +444,6 @@ impl Halo3Shader {
                 flags |= 1 << 9;
             }
         }
-        flags |= (self.albedo as u16) << 10;
         if self.alpha_test.is_some() {
             flags |= 1 << 12;
         }
@@ -393,7 +468,7 @@ impl Halo3Shader {
         put(&mut b, 0x18, self.blend_transform);
         b[0x28..0x30].copy_from_slice(&self.blend.unwrap_or(0).to_le_bytes());
         for (i, l) in self.layers.iter().take(LAYERS).enumerate() {
-            let at = LAYER + LAYER_SIZE * i;
+            let at = layer_at(i);
             for (k, t) in l.transforms.iter().enumerate() {
                 put(&mut b, at + 16 * k, *t);
             }
@@ -412,6 +487,7 @@ impl Halo3Shader {
             b[SELF_ILLUM + 0x40..SELF_ILLUM + 0x44].copy_from_slice(&s.intensity.to_le_bytes());
         }
         b[BLEND..BLEND + 4].copy_from_slice(&u32::from(self.blend_mode.0).to_le_bytes());
+        b[ALBEDO_OPTION..ALBEDO_OPTION + 4].copy_from_slice(&(self.albedo as u32).to_le_bytes());
         let floats = |b: &mut [u8], at: usize, v: &[f32]| {
             for (k, x) in v.iter().enumerate() {
                 b[at + 4 * k..at + 4 * k + 4].copy_from_slice(&x.to_le_bytes());
@@ -432,17 +508,27 @@ impl Halo3Shader {
         put(&mut b, ALBEDO + 0x40, self.alpha_test_transform);
         b[ALBEDO + 0x50..ALBEDO + 0x58].copy_from_slice(&self.second.unwrap_or(0).to_le_bytes());
         b[ALBEDO + 0x58..ALBEDO + 0x60].copy_from_slice(&self.alpha_test.flatten().unwrap_or(0).to_le_bytes());
+        put(&mut b, THIRD, self.third_transform);
+        b[THIRD + 0x10..THIRD + 0x18].copy_from_slice(&self.third.unwrap_or(0).to_le_bytes());
+        if let Some(a) = &self.atmosphere {
+            b[FLAGS2..FLAGS2 + 4].copy_from_slice(&1u32.to_le_bytes());
+            for (k, c) in a.iter().enumerate() {
+                put(&mut b, ATMOSPHERE + 16 * k, *c);
+            }
+        }
         b
     }
 
     /// Every map key the material names: the blend map, each layer's, the
-    /// self-illumination's, the second albedo map, the alpha test map.
+    /// self-illumination's, the second and third albedo maps, the alpha
+    /// test map.
     pub fn map_keys(&self) -> impl Iterator<Item = u64> + '_ {
         self.blend
             .into_iter()
             .chain(self.layers.iter().flat_map(|l| l.maps.into_iter().flatten()))
             .chain(self.self_illum.iter().flat_map(|s| s.maps.into_iter().flatten()))
             .chain(self.second)
+            .chain(self.third)
             .chain(self.alpha_test.flatten())
     }
 }
@@ -500,9 +586,21 @@ mod tests {
         gap.layers[1] = Layer { drawn: false, ..Default::default() };
         assert_eq!(Halo3Shader::parse(&gap.to_bytes()), Some(gap.clone()));
         // Off layers at the end are not kept.
-        let mut tail = t;
+        let mut tail = t.clone();
         tail.layers[2] = Layer { drawn: false, ..Default::default() };
         assert_eq!(Halo3Shader::parse(&tail.to_bytes()).unwrap().layers.len(), 2);
+        // A four-material terrain keeps its fourth layer (at 0x200, flag
+        // bits 3 and 7), beside the fields after the first three.
+        let mut four = t;
+        four.layers[1] = Layer { drawn: false, ..Default::default() };
+        four.layers.push(layer(40, true));
+        four.fresnel = Some([0.1, 2.0, 0.3]);
+        four.edge_fade = Some(EdgeFade::default());
+        let b = four.to_bytes();
+        assert_eq!(u16::from_le_bytes([b[2], b[3]]) & 0x88, 0x88);
+        let back = Halo3Shader::parse(&b).unwrap();
+        assert_eq!(back, four);
+        assert_eq!(back.map_keys().collect::<Vec<_>>(), [5, 10, 11, 12, 30, 31, 32, 40, 41, 42]);
     }
 
     #[test]
@@ -527,7 +625,7 @@ mod tests {
 
     #[test]
     fn the_albedo_options_and_the_alpha_test_read_back() {
-        for albedo in [Albedo::Default, Albedo::ConstantColor, Albedo::TwoDetail, Albedo::ColorMask] {
+        for albedo in (0..9).map(|v| Albedo::from_raw(v).unwrap()) {
             let s = Halo3Shader {
                 albedo,
                 second: Some(50),
@@ -541,6 +639,11 @@ mod tests {
             assert_eq!(back, s);
             assert_eq!(back.map_keys().collect::<Vec<_>>(), [50, 51]);
         }
+        // The option is the u32 at 0x168; one outside the five is refused.
+        let mut bad = Halo3Shader { albedo: Albedo::TwoChangeColor, ..Default::default() }.to_bytes();
+        assert_eq!(u32::from_le_bytes(bad[0x168..0x16c].try_into().unwrap()), 4);
+        bad[0x168] = 9;
+        assert_eq!(Halo3Shader::parse(&bad), None);
         let no_map = Halo3Shader { alpha_test: Some(None), ..Default::default() };
         assert_eq!(Halo3Shader::parse(&no_map.to_bytes()).unwrap().alpha_test, Some(None));
         assert_eq!(Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap().alpha_test, None);
@@ -575,5 +678,34 @@ mod tests {
         // FNV-1a's published value for "a".
         assert_eq!(map_key("a"), 0xaf63_dc4c_8601_ec8c);
         assert_ne!(map_key(""), 0);
+    }
+
+    #[test]
+    fn a_stored_atmosphere_reads_back() {
+        let a: Atmosphere = std::array::from_fn(|k| [k as f32, 0.5, -0.25, 100.0 + k as f32]);
+        let s = Halo3Shader { atmosphere: Some(a), ..Default::default() };
+        assert_eq!(Halo3Shader::parse(&s.to_bytes()), Some(s));
+        assert_eq!(Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap().atmosphere, None);
+        assert!(ATMOSPHERE_OFF[1][3] < 0.0, "c234.w below 0 skips the atmosphere");
+    }
+
+    /// The third map and the atmosphere read back beside a fourth layer:
+    /// none of the regions overlap.
+    #[test]
+    fn the_third_map_atmosphere_and_layer_3_keep_apart() {
+        let layer = |k: u64| Layer { drawn: true, bump: true, maps: [Some(k), Some(k + 1), Some(k + 2)], transforms: [[k as f32, 2.0, 3.0, 4.0]; 3], diffuse_coefficient: 0.5 };
+        let s = Halo3Shader {
+            family: Family::Terrain,
+            layers: vec![layer(10), layer(20), layer(30), layer(40)],
+            albedo: Albedo::ThreeDetailBlend,
+            third: Some(77),
+            third_transform: [2.0, 3.0, 0.5, 0.25],
+            atmosphere: Some(std::array::from_fn(|k| [k as f32 + 1.0; 4])),
+            ..Default::default()
+        };
+        let back = Halo3Shader::parse(&s.to_bytes()).unwrap();
+        assert_eq!(back, s);
+        assert!(back.map_keys().any(|k| k == 77));
+        assert_eq!(Albedo::from_raw(9), None);
     }
 }

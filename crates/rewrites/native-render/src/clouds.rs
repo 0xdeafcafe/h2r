@@ -24,9 +24,11 @@
 //! sky's model is drawn once per level into a small cube ([`SkyCube`],
 //! drawn by the frame graph's `Walk::sky_cube`), whose numbers
 //! (`clouds_sky.wgsl`, [`light::sky_stats`]) give the sky's light, the
-//! ground's bounce, the brightness cap and (without the Dynamic
-//! lighting's sun) the sun, and whose blurred texels give the haze's
-//! colour and gate the sun to the painted glow's side.
+//! ground's bounce and the brightness cap's floor, and whose blurred
+//! texels give the haze's colour and the cap behind each cloud. The sun is
+//! the Dynamic lighting's or the item's, never the cube's: the cube's
+//! brightest lobe is reported ([`sky_report`], `render.clouds`) to tune
+//! the item's sun by.
 //!
 //! It reads the scene's depth and colour and writes the scene's colour only, so the
 //! walk's hashes and the simulation do not move with it. Each eye of a
@@ -288,30 +290,26 @@ pub mod light {
     pub const POWDER: f32 = 0.85;
     /// The exposure of the cloud's light (`EXPOSURE`).
     pub const EXPOSURE: f32 = 1.3;
-    /// The stored colour's luma cap over the sky cube's peak luma, and the
-    /// share of the cap it rolls off from (`TONE_CAP`, `TONE_KNEE`).
-    pub const TONE_CAP: f32 = 1.2;
-    pub const TONE_KNEE: f32 = 0.6;
+    /// The stored colour's luma cap over the painted sky's luma behind the
+    /// cloud, its least over the sky cube's peak luma, and the share of the
+    /// cap it rolls off from (`TONE_CAP`, `TONE_FLOOR`, `TONE_KNEE`).
+    pub const TONE_CAP: f32 = 2.2;
+    pub const TONE_FLOOR: f32 = 0.8;
+    pub const TONE_KNEE: f32 = 0.75;
     /// The haze's most and its reach's share of the march's (`HAZE`,
     /// `HAZE_REACH`).
     pub const HAZE: f32 = 0.9;
-    pub const HAZE_REACH: f32 = 0.35;
+    pub const HAZE_REACH: f32 = 0.6;
     /// The shares of the march's reach, across the ground, from which the
     /// coverage fades and at which it is gone (`COVER_FADE_START`,
     /// `COVER_FADE_END`).
     pub const COVER_FADE_START: f32 = 0.35;
     pub const COVER_FADE_END: f32 = 0.8;
-    /// The sun's gate: its share against the painted sky's darkest, and
-    /// the shares of the cube's peak luma it rises between (`SUN_FLOOR`,
-    /// `GATE_LO`, `GATE_HI`).
-    pub const SUN_FLOOR: f32 = 0.25;
-    pub const GATE_LO: f32 = 0.3;
-    pub const GATE_HI: f32 = 0.9;
-    /// The sky cube's level the haze, the gate and the numbers read
+    /// The sky cube's level the haze, the cap and the numbers read
     /// (`SKY_LEVEL`, in `clouds.wgsl` and `clouds_sky.wgsl`).
     pub const SKY_LEVEL: f32 = 2.0;
     /// Where the density's soft rim ends (`EDGE`).
-    pub const EDGE: f32 = 0.25;
+    pub const EDGE: f32 = 0.5;
     /// The light march's reach, world units (`LIGHT_REACH`), and the
     /// samples of it that take the detail itself (`FINE_LIGHT`).
     pub const LIGHT_REACH: f32 = 400.0;
@@ -329,12 +327,13 @@ pub mod light {
     /// (`DETAIL_REACH`).
     pub const DETAIL_REACH: f32 = 0.5;
     /// The cloud above that shades the sky's light: how far above, world
-    /// units, and how strongly (`AMBIENT_PROBE`, `AMBIENT_OCC`); the
-    /// ground's bounce at the layer's base over the item's ambient
-    /// (`BOUNCE`).
+    /// units, and how strongly (`AMBIENT_PROBE`, `AMBIENT_OCC`); the sky's
+    /// share at a cloud's own base (`OWN_BASE`); the ground's bounce at the
+    /// layer's base over the item's ambient (`BOUNCE`).
     pub const AMBIENT_PROBE: f32 = 150.0;
-    pub const AMBIENT_OCC: f32 = 0.8;
-    pub const BOUNCE: f32 = 0.3;
+    pub const AMBIENT_OCC: f32 = 2.0;
+    pub const OWN_BASE: f32 = 0.3;
+    pub const BOUNCE: f32 = 0.15;
 
     pub fn henyey_greenstein(c: f32, g: f32) -> f32 {
         let g2 = g * g;
@@ -366,17 +365,18 @@ pub mod light {
 
     /// The powder term on the sun's light at a point of cloud `c` under
     /// optical depth `d` towards the sun: thin edges and cracks darker, by
-    /// `POWDER` wherever the view is more than 60 degrees from the sun,
-    /// fading out towards it.
+    /// `POWDER` wherever the view is more than about 45 degrees from the
+    /// sun (cosine 0.7), fading out towards it; `powder(c + d)`, so a rim
+    /// stays darker than the core, not a pale outline.
     pub fn powder_dim(c: f32, d: f32, cos_sun: f32) -> f32 {
-        mix(1.0, powder(3.0 * c + d), POWDER * (1.0 - smoothstep(0.5, 1.0, cos_sun)))
+        mix(1.0, powder(c + d), POWDER * (1.0 - smoothstep(0.7, 1.0, cos_sun)))
     }
 
     /// The share of the item's `ambient` at a point: `bottom` at the layer's
-    /// base rising to 1 at its top (`hl`), times 0.55 at a cloud's own base
-    /// rising to 1 at its top (`hn`).
+    /// base rising to 1 at its top (`hl`), times `OWN_BASE` at a cloud's
+    /// own base rising to 1 at its top (`hn`).
     pub fn ambient_share(hl: f32, hn: f32, bottom: f32) -> f32 {
-        mix(bottom, 1.0, hl.clamp(0.0, 1.0)) * mix(0.55, 1.0, hn.clamp(0.0, 1.0))
+        mix(bottom, 1.0, hl.clamp(0.0, 1.0)) * mix(OWN_BASE, 1.0, hn.clamp(0.0, 1.0))
     }
 
     /// The ground's bounce at layer height `hl` over the item's ambient:
@@ -421,12 +421,11 @@ pub mod light {
         k + room * (1.0 - (-(l - k) / room).exp())
     }
 
-    /// The sun's share on a cloud (`sun_gate`) whose painted sky behind it
-    /// is `behind` of the cube's peak luma, and towards the sun `toward`:
-    /// `SUN_FLOOR` on the dark side rising to 1 at the glow, each.
-    pub fn sun_gate(behind: f32, toward: f32) -> f32 {
-        let g = |x: f32| mix(SUN_FLOOR, 1.0, smoothstep(GATE_LO, GATE_HI, x));
-        g(behind) * g(toward)
+    /// The cap on a cloud's luma (`tone_cap`) seen against painted sky of
+    /// luma `behind`, under a sky cube whose peak luma is `peak`:
+    /// `TONE_CAP` times the sky behind, at least `TONE_FLOOR` of the peak.
+    pub fn tone_cap(behind: f32, peak: f32) -> f32 {
+        (TONE_CAP * behind).max(TONE_FLOOR * peak)
     }
 
     /// The sky cube's numbers (`SkyStats` in `clouds.wgsl`, written by
@@ -448,6 +447,29 @@ pub mod light {
         pub sun_hue: [f32; 3],
         /// The mean luma over the sphere.
         pub mean: f32,
+    }
+
+    impl SkyStats {
+        /// The numbers from the buffer's sixteen floats (`SkyStats` in
+        /// `clouds.wgsl`: ambient and peak, bounce and the held flag, the
+        /// lobe and its luma, the hue and the mean luma).
+        pub fn from_floats(f: [f32; 16]) -> Self {
+            Self {
+                ambient: [f[0], f[1], f[2]],
+                peak: f[3],
+                bounce: [f[4], f[5], f[6]],
+                valid: f[7] > 0.5,
+                sun: [f[8], f[9], f[10]],
+                sun_hue: [f[12], f[13], f[14]],
+                mean: f[15],
+            }
+        }
+
+        /// The lobe's heading, degrees from world +x towards +y (0 to 360,
+        /// the items' `sun_azimuth_deg`), and its elevation, degrees.
+        pub fn lobe_degrees(&self) -> (f32, f32) {
+            super::degrees_of(self.sun)
+        }
     }
 
     /// `clouds_sky.wgsl`'s constants: the directions read, the horizon
@@ -854,9 +876,8 @@ fn v4(v: [f32; 3], w: f32) -> [f32; 4] {
 impl Params {
     /// The block for `look` seen by `camera` over the scene texels `rect` of
     /// a `scene`-sized target, marched at `march`, the sun towards `to_sun`
-    /// (`Sun::Fixed`: the Dynamic lighting's, which the shader keeps;
-    /// `Sun::Fallback`: one the sky cube's lobe replaces when it holds a
-    /// sky); `history` is this eye's last world-to-clip when its history
+    /// (`Sun::Fixed`: the Dynamic lighting's; `Sun::Fallback`: the
+    /// item's); `history` is this eye's last world-to-clip when its history
     /// holds.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -909,12 +930,81 @@ impl Params {
 }
 
 /// The sun the clouds are lit by: the Dynamic lighting's (`Fixed`), or a
-/// fallback (the frame's noted sun or the item's) that the sky cube's
-/// brightest lobe replaces when the cube holds a sky.
+/// fallback (the item's). The march takes either
+/// as it is; the sky cube's brightest lobe never replaces it (a painted sky
+/// with no warm patch has none to find), and is only reported
+/// ([`sky_report`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Sun {
     Fixed([f32; 3]),
     Fallback([f32; 3]),
+}
+
+/// Where the clouds' sun came from, for `render.clouds`: the Dynamic
+/// lighting's, or the item's `sun_azimuth_deg` and `sun_elevation_deg`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SunSource {
+    Dynamic,
+    Item,
+}
+
+impl SunSource {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Dynamic => "dynamic",
+            Self::Item => "item",
+        }
+    }
+}
+
+/// What `render.clouds` reports of the renderer: the sky cube's numbers as
+/// last read back (`None` until a cube is drawn and its numbers mapped),
+/// the sun the last cloud frame was lit by and towards it, and the frame's
+/// noted sun (the sky tag's through the live override, `None` when the
+/// world has no sun bake), which lights the clouds under Dynamic only.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SkyReport {
+    pub stats: Option<light::SkyStats>,
+    pub sun: Option<(SunSource, [f32; 3])>,
+    pub noted: Option<[f32; 3]>,
+}
+
+static REPORT: std::sync::Mutex<SkyReport> = std::sync::Mutex::new(SkyReport { stats: None, sun: None, noted: None });
+
+/// The renderer's side of `render.clouds` ([`SkyReport`]).
+pub fn sky_report() -> SkyReport {
+    *REPORT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Notes the sun a cloud frame is lit by, from `source`, towards `to_sun`,
+/// and the frame's noted sun `noted`.
+pub fn note_sun(source: SunSource, to_sun: [f32; 3], noted: Option<[f32; 3]>) {
+    let mut r = REPORT.lock().unwrap_or_else(|e| e.into_inner());
+    r.sun = Some((source, to_sun));
+    r.noted = noted;
+}
+
+/// Heading (degrees from world +x towards +y, 0 to 360, as the items'
+/// `sun_azimuth_deg`) and elevation (degrees) of unit vector `d`.
+pub fn degrees_of(d: [f32; 3]) -> (f32, f32) {
+    (d[1].atan2(d[0]).to_degrees().rem_euclid(360.0), d[2].clamp(-1.0, 1.0).asin().to_degrees())
+}
+
+fn note_stats(stats: light::SkyStats) {
+    REPORT.lock().unwrap_or_else(|e| e.into_inner()).stats = Some(stats);
+}
+
+/// Calls of [`SkyCube::poll_report`] after a copy before its buffer is
+/// mapped: the frame that recorded the copy is submitted by then, also
+/// with two eyes a frame.
+const MAP_AFTER_POLLS: u32 = 4;
+
+/// The sky cube's numbers on their way back to the CPU for the report: a
+/// copy recorded (and the polls since), or a map asked for.
+enum Readback {
+    Idle,
+    Copied(wgpu::Buffer, u32),
+    Mapping(wgpu::Buffer, std::sync::Arc<std::sync::Mutex<Option<bool>>>),
 }
 
 /// The map's painted sky for the clouds: its sky model drawn into a small
@@ -936,6 +1026,8 @@ pub struct SkyCube {
     drawn: bool,
     /// Frames since the faces were drawn.
     age: u32,
+    /// The numbers' way back to the report ([`sky_report`]).
+    readback: Readback,
 }
 
 impl SkyCube {
@@ -997,6 +1089,7 @@ impl SkyCube {
             depth: crate::frame_graph::Target::new(device, "clouds sky depth", (SKY_SIZE, SKY_SIZE), DEPTH_FORMAT, 1),
             drawn: false,
             age: 0,
+            readback: Readback::Idle,
         }
     }
 
@@ -1063,9 +1156,60 @@ impl SkyCube {
             pass.set_bind_group(0, &group, &[]);
             pass.dispatch_workgroups(1, 1, 1);
         }
+        // A copy of the numbers for the report, in a buffer of its own: a
+        // map still under way on the last one is dropped with it.
+        let read = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("clouds sky stats readback"),
+            size: SKY_STATS_BYTES,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_buffer_to_buffer(&self.stats, 0, &read, 0, SKY_STATS_BYTES);
+        self.readback = Readback::Copied(read, 0);
         self.drawn = true;
         self.age = 0;
         SKY_PASSES
+    }
+
+    /// Moves the numbers' readback on, once a frame: maps the last copy
+    /// once its frame is submitted, and when mapped notes the numbers for
+    /// [`sky_report`]. A map that fails is logged once and the report keeps
+    /// the numbers it had.
+    pub fn poll_report(&mut self, device: &wgpu::Device) {
+        match std::mem::replace(&mut self.readback, Readback::Idle) {
+            Readback::Idle => {}
+            Readback::Copied(buffer, polls) if polls + 1 < MAP_AFTER_POLLS => {
+                self.readback = Readback::Copied(buffer, polls + 1);
+            }
+            Readback::Copied(buffer, _) => {
+                let flag = std::sync::Arc::new(std::sync::Mutex::new(None));
+                let set = std::sync::Arc::clone(&flag);
+                buffer.slice(..).map_async(wgpu::MapMode::Read, move |r| {
+                    *set.lock().unwrap_or_else(|e| e.into_inner()) = Some(r.is_ok());
+                });
+                self.readback = Readback::Mapping(buffer, flag);
+            }
+            Readback::Mapping(buffer, flag) => {
+                let _ = device.poll(wgpu::PollType::Poll);
+                let state = *flag.lock().unwrap_or_else(|e| e.into_inner());
+                match state {
+                    None => self.readback = Readback::Mapping(buffer, flag),
+                    Some(true) => {
+                        match buffer.slice(..).get_mapped_range() {
+                            Ok(bytes) if bytes.len() >= 64 => {
+                                let f: [f32; 16] = std::array::from_fn(|i| f32::from_le_bytes([bytes[i * 4], bytes[i * 4 + 1], bytes[i * 4 + 2], bytes[i * 4 + 3]]));
+                                note_stats(light::SkyStats::from_floats(f));
+                            }
+                            _ => logging::error_once!(target: "native_render", "clouds: the sky cube's numbers did not read back; render.clouds keeps the last"),
+                        }
+                        buffer.unmap();
+                    }
+                    Some(false) => {
+                        logging::error_once!(target: "native_render", "clouds: the sky cube's numbers failed to map; render.clouds keeps the last");
+                    }
+                }
+            }
+        }
     }
 
     pub(crate) fn bytes(&self) -> u64 {
@@ -1665,12 +1809,10 @@ mod tests {
             ("HAZE", HAZE),
             ("HAZE_REACH", HAZE_REACH),
             ("TONE_CAP", TONE_CAP),
+            ("TONE_FLOOR", TONE_FLOOR),
             ("TONE_KNEE", TONE_KNEE),
             ("COVER_FADE_START", COVER_FADE_START),
             ("COVER_FADE_END", COVER_FADE_END),
-            ("SUN_FLOOR", SUN_FLOOR),
-            ("GATE_LO", GATE_LO),
-            ("GATE_HI", GATE_HI),
             ("SKY_LEVEL", SKY_LEVEL),
             ("EDGE", EDGE),
             ("LIGHT_REACH", LIGHT_REACH),
@@ -1681,6 +1823,7 @@ mod tests {
             ("DETAIL_REACH", DETAIL_REACH),
             ("AMBIENT_PROBE", AMBIENT_PROBE),
             ("AMBIENT_OCC", AMBIENT_OCC),
+            ("OWN_BASE", OWN_BASE),
             ("BOUNCE", BOUNCE),
         ] {
             has(format!("const {name}: f32 = {v:?};"));
@@ -1816,9 +1959,12 @@ mod tests {
         assert_eq!(powder_dim(0.0, 0.0, 1.0), 1.0, "towards the sun a thin edge is lit");
         for cos in [-1.0, 0.0, 0.5] {
             let edge = powder_dim(0.0, 0.0, cos);
-            assert!((edge - (1.0 - POWDER)).abs() < 1e-6, "60 degrees and more from it a bare edge loses POWDER: {cos} {edge}");
+            assert!((edge - (1.0 - POWDER)).abs() < 1e-6, "45 degrees and more from it a bare edge loses POWDER: {cos} {edge}");
         }
-        assert!(powder_dim(0.0, 0.0, 0.75) > 1.0 - POWDER && powder_dim(0.0, 0.0, 0.75) < 1.0);
+        assert!(powder_dim(0.0, 0.0, 0.85) > 1.0 - POWDER && powder_dim(0.0, 0.0, 0.85) < 1.0);
+        // A thin rim (c 0.3) seen across the sun stays well darker than a
+        // core: no pale outline.
+        assert!(powder_dim(0.3, 0.0, 0.0) < 0.65, "{}", powder_dim(0.3, 0.0, 0.0));
         assert!(powder_dim(0.05, 0.0, -1.0) < powder_dim(0.8, 0.0, -1.0), "a core is not darkened");
         assert!(powder_dim(0.8, 2.0, -1.0) > 0.99);
         for (c, d, cos) in [(0.0, 0.0, 0.0), (1.0, 5.0, -1.0), (0.3, 0.1, 0.5)] {
@@ -1980,6 +2126,21 @@ mod tests {
         }
     }
 
+    /// Delta Halo's bellies take little of the sky's light (Fable's third
+    /// review: bellies 0.15 to 0.18 against a sky of 0.24): at the layer's
+    /// base and its own a cloud keeps under an eighth of the sky's light, the
+    /// bounce adds no more than that again, and a full cloud above takes
+    /// over 85% of what is left.
+    #[test]
+    fn a_belly_is_darker_than_the_sky_behind_it() {
+        let delta = SkyClouds::parse(include_str!("../../../../content/sky/delta.clouds.yaml")).unwrap();
+        let belly = ambient_share(0.0, 0.0, delta.ambient_bottom);
+        assert!(belly < 0.125, "{belly}");
+        assert!(bounce(0.0) <= 0.15 && bounce(1.0) == 0.0);
+        assert!(sky_occlusion(1.0) < 0.15, "{}", sky_occlusion(1.0));
+        assert!(ambient_share(1.0, 1.0, delta.ambient_bottom) > 8.0 * belly, "the top is lit");
+    }
+
     /// `look`'s columns over a weather tile, `n` a side: the share with no
     /// cloud and the mean optical depth.
     fn sky(look: &SkyClouds, n: u32) -> (f32, f32) {
@@ -2057,22 +2218,43 @@ mod tests {
         assert!(low.sun[2] >= SUN_LOW - 1e-6, "{:?}", low.sun);
     }
 
-    /// The tone cap holds a cloud under 1.2 times the sky's peak and leaves
-    /// a dim one alone; the sun's gate is full on the glow's side and the
-    /// floor's square on the dark side; the coverage ends before the reach.
+    /// The tone cap holds a cloud under 2.2 times the painted sky behind it
+    /// (at least 0.8 of the cube's peak) and leaves a dim one alone, rolling
+    /// off only from 0.75 of the cap; the coverage ends before the reach.
     #[test]
-    fn the_painted_sky_caps_gates_and_ends_the_clouds() {
+    fn the_painted_sky_caps_and_ends_the_clouds() {
         let cap = 0.5;
         assert_eq!(capped_luma(0.1, cap), 0.1);
+        assert_eq!(capped_luma(0.37, cap), 0.37, "untouched under the knee");
         assert!(capped_luma(10.0, cap) <= cap && capped_luma(10.0, cap) > 0.95 * cap);
-        assert!(capped_luma(0.35, cap) > capped_luma(0.31, cap), "rising past the knee");
-        assert!((sun_gate(1.0, 1.0) - 1.0).abs() < 1e-6);
-        assert!((sun_gate(0.0, 0.0) - SUN_FLOOR * SUN_FLOOR).abs() < 1e-6);
-        assert!(sun_gate(0.95, 1.0) > sun_gate(0.4, 1.0));
+        assert!(capped_luma(0.45, cap) > capped_luma(0.4, cap), "rising past the knee");
+        // Delta's sky: 0.19 to 0.31 behind, a peak about 0.4. A lit top
+        // against the dome may reach about twice the sky; against the
+        // darkest the peak's floor holds.
+        assert!((tone_cap(0.24, 0.4) - 0.528).abs() < 1e-5);
+        assert!((tone_cap(0.05, 0.4) - 0.32).abs() < 1e-5);
+        assert!(capped_luma(0.33, tone_cap(0.24, 0.4)) == 0.33, "a lit belly is not dimmed by the cap");
         assert_eq!(distance_cover(0.0, 24000.0), 1.0);
         assert_eq!(distance_cover(COVER_FADE_START * 24000.0, 24000.0), 1.0);
         assert_eq!(distance_cover(COVER_FADE_END * 24000.0, 24000.0), 0.0);
         assert_eq!(distance_cover(24000.0, 24000.0), 0.0, "nothing at the reach: no lid");
+    }
+
+    /// The report's numbers are the buffer's floats in `SkyStats`'s order,
+    /// and a heading reads as the items' `sun_azimuth_deg`.
+    #[test]
+    fn the_reported_numbers_are_the_buffers() {
+        let f: [f32; 16] = std::array::from_fn(|i| i as f32);
+        let s = SkyStats::from_floats(f);
+        assert_eq!((s.ambient, s.peak, s.bounce, s.valid), ([0.0, 1.0, 2.0], 3.0, [4.0, 5.0, 6.0], true));
+        assert_eq!((s.sun, s.sun_hue, s.mean), ([8.0, 9.0, 10.0], [12.0, 13.0, 14.0], 15.0));
+        assert!(!SkyStats::from_floats([0.0; 16]).valid);
+        let look = SkyClouds { sun_azimuth_deg: 285.0, sun_elevation_deg: 12.0, ..SkyClouds::default() };
+        let (az, el) = degrees_of(look.fallback_sun());
+        assert!((az - 285.0).abs() < 1e-3 && (el - 12.0).abs() < 1e-3, "{az} {el}");
+        let stats = sky_stats(dusk(2.0));
+        let (az, el) = stats.lobe_degrees();
+        assert!((az - 2.0f32.to_degrees()).abs() < 9.0 && el >= 0.0, "{az} {el}");
     }
 
     #[test]
@@ -2187,7 +2369,7 @@ mod tests {
         assert_eq!(p.depth, [1000.0, look.sky_depth, look.max_distance, 5.0]);
         assert_eq!(p.prev, IDENTITY);
         assert_eq!(p.march, [2.0, transmittance_floor(look.style), fine_step(&look), look.deck]);
-        assert_eq!(p.extra, [look.shafts, 0.0, 0.0, look.sun_strength], "the sky cube's lobe may replace the sun");
+        assert_eq!(p.extra, [look.shafts, 0.0, 0.0, look.sun_strength], "the item's sun, marked not the Dynamic lighting's");
         let vp = camera().view_projection();
         let held = Params::new(&look, &camera(), [0.0; 4], (1, 1), (2, 2), Sun::Fixed([1.0, 0.0, 0.0]), clock, Some(vp));
         assert_eq!((held.wind[3], held.prev), (1.0, vp));

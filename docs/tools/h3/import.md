@@ -59,7 +59,7 @@ flowchart LR
 | 11 | Material families: `shader`, `terrain`, `decal`, `halogram` | partial: `rmsh` standard and `rmtr` terrain drawn, textured and lit; glass and the `rmhg` halogram blended in the sorted transparent pass; rest placeholder | [materials.md](materials.md) | Matched-exposure renders against retail |
 | 12 | Performance baseline (laptop, `h2 lab`): triangles, draws, CPU and GPU time | not started | this page | Numbers in `notes/` |
 | 13 | Halo 3 sandbox: weapons, equipment, vehicles, bipeds, `jmad` | partial: weapons, grenades and powerups convert with their tuning; skinned models and `jmad` graphs convert; the Spartan (`bipd` over Halo 2's player, `hlmt`, `coll`, ragdoll `phmo`, models, graphs) is stored and the `halo3` sandbox's player rows name it; Riverworld's vehicles and turrets convert over Halo 2's of their kind | [weapons.md](weapons.md), [animation.md](animation.md), [vehicles.md](vehicles.md) | A round under the `halo3` sandbox: pick up, fire, throw, drive |
-| 13 (HUD) | Halo 3 HUD: `chdt`, `chgd`, the shield and weapon panels as Halo 2 `nhdt` | read, planned, stored by `h2 import halo3`, `hud: halo3` selectable; pairs and a render not done | [hud.md](hud.md) | `disc_guardian_hud_tags_say_what_the_hud_is_made_of`, `hud_tests` |
+| 13 (HUD) | Halo 3 HUD: `chdt`, `chgd`, the shield and weapon panels as Halo 2 `nhdt` | read, laid out as Halo 3's 4:3 view, stored by `h2 import halo3`, named by the Spartan and the Halo 3 weapons, sensor moved under `hud: halo3`; a render not done | [hud.md](hud.md) | `disc_guardian_hud_tags_say_what_the_hud_is_made_of`, `hud_tests` |
 
 Slice 11 has the standard and terrain families drawing Guardian textured and lit by its SH lightmaps, the maps from the texture pack outside the map ([materials.md](materials.md), "The texture pack", "The terrain family").
 
@@ -85,7 +85,8 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | 10 images with no pixels in the file | 3 | [bitmaps.md](bitmaps.md) | S | Engine built-in defaults likely the source |
 | Man cannons and lifts do not push (crate physics, phantoms) | 8 | [objects.md](objects.md) | M | Halo 3 `phmo` not read |
 | Device power and position groups, a device's animation graph, control operation | 8, 13 | [objects.md](objects.md) | M | Devices are static; `jmad` converts ([animation.md](animation.md)) but no device names one |
-| Instanced meshes, vertex colour and PRT streams not carried | 8, 10 | [objects.md](objects.md) | M | None |
+| Instanced meshes and PRT streams not carried; a structure's vertex colour | 8, 10 | [objects.md](objects.md) | M | None |
+| The sky's stored parts and atmosphere in game | 8 | [objects.md](objects.md), "The sky" | S | An in-game look against a Halo 3 capture |
 | Sound scenery, giants and bipeds, effect scenery | 8, 9, 13 | [scenario.md](scenario.md) | M | Named losses |
 | Ambient sound heard in game: loop seam, indoor change | 9 | [sound.md](sound.md) | S | A listening run |
 | XMA start position, 5.1, other sample rates, shared and campaign sounds, quad mix-down | 9 | [xma.md](../../formats/xma/xma.md), [sound.md](sound.md) | M | Sounds and a game run to settle them |
@@ -105,7 +106,7 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Halo 3's own grenades thrown, deployable equipment, spike and firebomb grenades | 13 | [weapons.md](weapons.md) | L | Globals' grenades not swapped; no Halo 2 kind |
 | Hornet, Chopper, plasma cannon; Halo 3's vehicle HUD, camera, phantom shapes, damage and sounds | 13 | [vehicles.md](vehicles.md) | L | No Halo 2 vehicle type or template; the template's kept |
 | Guardian's mauler, spiker, gravity hammer and Spartan laser placed under `halo3` | 13 | [weapons.md](weapons.md), [scenario.md](scenario.md) | M | The level's native sandbox is `halo2`, which has no row for their roles |
-| Halo 3 HUD: pairs in a level's HUD swaps, messages, flashes, a render against a capture | 13 | [hud.md](hud.md) | M | Halo 3 weapons and bipeds in the store |
+| Halo 3 HUD: colours, animations and flashes, zoom widgets, messages, a render against a capture | 13 | [hud.md](hud.md) | M | Halo 2's widget shaders have one HUD colour and no animation |
 | Xenos microcode gaps: multi-entry literal tables, vertex loop operands, opcodes not in Guardian | 11 | [xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md) | S | Only if a port needs them |
 
 ## The source data

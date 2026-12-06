@@ -46,6 +46,7 @@ pub mod acoustics;
 pub mod animation;
 pub mod characters;
 pub mod arsenal;
+pub mod atmosphere;
 pub mod collision;
 pub mod geometry;
 pub mod hud;

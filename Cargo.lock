@@ -3977,6 +3977,7 @@ name = "h1convert"
 version = "0.1.0"
 dependencies = [
  "assets",
+ "collision-build",
  "content",
  "frame-types",
  "h1-assets",

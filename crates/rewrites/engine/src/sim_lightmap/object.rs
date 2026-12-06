@@ -32,6 +32,7 @@ mod ray;
 mod sky;
 #[cfg(test)]
 mod tests;
+pub mod trace;
 
 pub use ray::ray;
 pub use sky::sky;
@@ -203,19 +204,27 @@ impl<'a, M: Memory, J: Collide<M>> Run<'a, M, J> {
     /// lightmap with groups, a structure, and the first group's bitmap
     /// set and built for this structure (its `+4` the structure's `+8`).
     pub(crate) fn lit(&self) -> Result<bool, GuestFault> {
+        Ok(self.unlit()?.is_none())
+    }
+
+    /// Why [`Self::lit`] is false, `None` when it is true.
+    pub(crate) fn unlit(&self) -> Result<Option<&'static str>, GuestFault> {
         let lightmap = self.u32(LIGHTMAP)?;
         if lightmap == 0 || (self.u32(lightmap.wrapping_add(0x80))? as i32) <= 0 {
-            return Ok(false);
+            return Ok(Some("no lightmap, or one with no groups"));
         }
         let bsp = self.u32(BSP)?;
         if bsp == 0 {
-            return Ok(false);
+            return Ok(Some("no structure"));
         }
         let group = self.u32(lightmap.wrapping_add(0x84))?;
         if self.u32(group.wrapping_add(0x1c))? == NONE {
-            return Ok(false);
+            return Ok(Some("the lightmap group has no bitmap"));
         }
-        Ok(self.u32(group.wrapping_add(4))? == self.u32(bsp.wrapping_add(8))?)
+        if self.u32(group.wrapping_add(4))? != self.u32(bsp.wrapping_add(8))? {
+            return Ok(Some("the lightmap group's checksum is not the structure's"));
+        }
+        Ok(None)
     }
 
     /// `0x000e5670(eax = object)`: the body's byte `+0x3dc`.
@@ -254,6 +263,13 @@ impl<'a, M: Memory, J: Collide<M>> Run<'a, M, J> {
         for (addr, bytes) in sampled.writes.iter().filter(|(a, _)| !is_token(*a)) {
             self.g.write_bytes(*addr, bytes, 1)?;
         }
+        let out = args[1];
+        let (light, albedo) = (self.u32(out.wrapping_add(0x10)).ok(), self.u32(out.wrapping_add(0xc)).ok());
+        trace::ray(|r| {
+            r.sampler = Some(sampled.eax);
+            r.light = light;
+            r.albedo = albedo;
+        });
         Ok(sampled.eax)
     }
 
@@ -297,7 +313,10 @@ impl<'a, M: Memory, J: Collide<M>> Run<'a, M, J> {
             for (i, w) in [ret::RAY, direction, object, 1, hit].into_iter().enumerate() {
                 self.set_u32(ray_entry.wrapping_add(4 * i as u32), w)?;
             }
-            if ray(self, ray_entry, byte as u8, point, start, [direction, object, 1, hit])? {
+            trace::with(|t| t.rays.push(trace::Ray::default()));
+            let resolved = ray(self, ray_entry, byte as u8, point, start, [direction, object, 1, hit])?;
+            trace::ray(|r| r.resolved = resolved);
+            if resolved {
                 result = self.sampler([hit, out, flags, byte])?;
             }
             direction = direction.wrapping_add(12);
@@ -314,10 +333,24 @@ pub fn sample<M: Memory, J: Collide<M>>(
     r: &mut Run<'_, M, J>,
     entry: u32,
     object: u32,
+    args: [u32; 2],
+) -> Result<bool, GuestFault> {
+    trace::begin();
+    let sampled = sample_traced(r, entry, object, args);
+    trace::end(object, matches!(sampled, Ok(true)));
+    sampled
+}
+
+fn sample_traced<M: Memory, J: Collide<M>>(
+    r: &mut Run<'_, M, J>,
+    entry: u32,
+    object: u32,
     [byte, out]: [u32; 2],
 ) -> Result<bool, GuestFault> {
     let mut failed = false;
-    if !r.lit()? {
+    let unlit = r.unlit()?;
+    trace::with(|t| t.unlit = unlit);
+    if unlit.is_some() {
         return Ok(!failed);
     }
     let body = r.body(object)?;
@@ -368,7 +401,9 @@ pub fn sample<M: Memory, J: Collide<M>>(
     }
     let sky_entry = frame.wrapping_sub(0x1c);
     push_args(r, sky_entry, ret::SKY, &[object, centre, out])?;
-    failed = matches!(sky(r, sky_entry, [object, centre, out])?, 1..=3);
+    let lit_by_sky = sky(r, sky_entry, [object, centre, out])?;
+    trace::with(|t| t.sky = Some(lit_by_sky));
+    failed = matches!(lit_by_sky, 1..=3);
     Ok(!failed)
 }
 

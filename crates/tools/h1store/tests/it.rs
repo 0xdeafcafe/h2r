@@ -327,6 +327,43 @@ fn row_a_key_the_disc_holds_met_in_a_halo_pc_level_is_the_discs() {
     assert!(matches!(e, Error::SourceOrder { .. }), "{e}");
 }
 
+/// The disc's main file is the first disc map's copy, here a campaign
+/// level's; the multiplayer maps read their own variant. A Halo PC
+/// multiplayer level reads the multiplayer copy, so its graph and model
+/// come from one consistent set (a campaign cyborg graph under the
+/// multiplayer one broke walking and scattered vehicle pieces).
+#[test]
+fn a_halo_pc_level_reads_the_disc_copy_of_its_own_level_kind() {
+    let (_d, mut s) = open();
+    let campaign = Source {
+        level: LevelKind::Campaign,
+        ..src(SourceKind::Disc, "a10")
+    };
+    let mp = src(SourceKind::Disc, "bloodgulch");
+    let pc = src(SourceKind::Pc, "dangercanyon");
+    let key = k("vehicles\\ghost\\ghost");
+    for (source, n) in [(&campaign, 1), (&mp, 2)] {
+        let scnr = key::key(g(b"scnr"), &format!("levels\\{0}\\{0}", source.stem)).unwrap();
+        s.put(source, 1, &tag(&scnr, n, &[]), h(n + 10)).unwrap();
+        let mut e = entry(&source.stem, &scnr);
+        e.kind = source.level;
+        s.add_level(e).unwrap();
+    }
+    assert_eq!(s.put(&campaign, 1, &tag(&key, 1, &[]), h(1)).unwrap(), Outcome::New);
+    // An older converter's line stays in the index; the latest one wins.
+    assert!(matches!(s.put(&mp, 1, &tag(&key, 2, &[]), h(2)).unwrap(), Outcome::Variant(_)));
+    let Outcome::Variant(v) = s.put(&mp, 2, &tag(&key, 3, &[]), h(3)).unwrap() else {
+        panic!("want the multiplayer map's variant");
+    };
+    assert_eq!(s.decide(&key, &pc, h(9)).unwrap(), Action::Reuse { variant: Some(v) });
+    // A Halo PC campaign level would read the campaign copy, the main file.
+    let pc_campaign = Source {
+        level: LevelKind::Campaign,
+        ..src(SourceKind::Pc, "pc_a10")
+    };
+    assert_eq!(s.decide(&key, &pc_campaign, h(9)).unwrap(), Action::DiscWins);
+}
+
 /// A level's BSP and lightmap are keyed by its base map's path, which every
 /// level on that base shares: Blood Gulch (disc) and Timberland (Halo PC)
 /// both put `halo1\scenarios\multi\halo\coagulation\coagulation.sbsp`.

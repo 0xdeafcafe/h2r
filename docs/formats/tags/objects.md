@@ -201,7 +201,16 @@ because their stride is either unproven or only an upper bound.
 
 - `+0` name (E: `0x0016d200`).
 - `+4` four bytes.
-- `+8` permutations: stride 8, each a name plus four bytes.
+- `+8` permutations: stride 8, each a name, a flags byte (`+4`), the
+  collision (`+5`) and physics (`+6`) permutation and a pad byte.
+
+**The pick with no variant.** `object_new`'s region setup (`0x0016d280`,
+from `0x000ba628`) clears each region's permutation to -1. For a region
+the object's variant does not name (or an object with no variant), every
+hlmt permutation whose flags bit 0 is clear becomes a candidate at weight
+1.0 (`0x0016d575`..`0x0016d593`, `[0x0045dbc0]`), and `0x0016dce0` draws
+one. With none, permutation 0 is the only candidate. A damaged-look
+permutation needs bit 0, or objects spawn with it.
 
 The validator checks these claims on every `hlmt` (V):
 

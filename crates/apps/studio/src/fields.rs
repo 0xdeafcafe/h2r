@@ -270,6 +270,9 @@ pub struct PanelState {
     issues: Option<Arc<IssueIndex>>,
     /// The rows drawn this frame, in order (nested elements included).
     pub drawn: Vec<Drawn>,
+    /// The tag, element prefix and list paths of the form drawn last: what
+    /// the search row's expand and collapse buttons act on.
+    expandable: Option<(TagId, String, Vec<String>)>,
 }
 
 impl PanelState {
@@ -449,6 +452,7 @@ pub(crate) fn panel_with_marks(
     mark_field: &mut dyn FnMut(TagId, u32),
 ) {
     st.drawn.clear();
+    st.expandable = None;
     let Some((at, layout)) = doc.resolve(tag, path) else {
         ui.text_disabled("Nothing to show: the element is not in the map's metadata.");
         return;
@@ -468,7 +472,6 @@ pub(crate) fn panel_with_marks(
         scene,
         mark_field,
         prefix: element_prefix(doc, tag, path),
-        expand: None,
         trailing: 0.0,
         form,
     };
@@ -513,9 +516,6 @@ struct Cx<'a, 'm> {
     trail: Option<&'a [TagId]>,
     scene: Option<&'a Scenario>,
     prefix: String,
-    /// The lists Expand all / Collapse all act on, until the element's
-    /// first row draws them.
-    expand: Option<Vec<String>>,
     mark_field: &'m mut dyn FnMut(TagId, u32),
     /// Width kept after the current row's widget for its unit and chip.
     trailing: f32,
@@ -666,14 +666,8 @@ impl Cx<'_, '_> {
         );
         let (named, unnamed) = row::split(&shown);
         let mut section = String::new();
-        // Expand all and Collapse all go on the first section header's row
-        // when the form starts with one, else on a row of their own.
-        let mut expand = self.expand.take();
-        if named.first().is_none_or(|r| r.field.section.is_empty())
-            && let Some(lists) = expand.take()
-        {
-            self.expand_buttons(&lists, None);
-        }
+        // Lists and folds read as labels: dim, under the section titles.
+        let _ink = crate::theme::tree_label_ink(crate::theme::DIM);
         for r in &named {
             if r.field.section != section {
                 section = r.field.section.clone();
@@ -681,11 +675,7 @@ impl Cx<'_, '_> {
                     // From the labels' x, past the edited dot's column.
                     ui.indent_by(DOT);
                     let label = row::section_label(self.doc, layout, &section);
-                    if let Some(lists) = expand.take() {
-                        self.expand_buttons(&lists, Some(&label));
-                    } else {
-                        ui.separator_with_text(label);
-                    }
+                    crate::theme::group_header(ui, &label);
                     ui.unindent_by(DOT);
                     if let Some(text) = form::note(layout, &section) {
                         form::note_box(ui, text);
@@ -748,6 +738,7 @@ impl Cx<'_, '_> {
         );
         let node = {
             let _clip = crate::theme::tree_label_clip(ui, label_stop(ui));
+            let _ink = crate::theme::tree_label_ink(crate::theme::FAINT);
             crate::theme::tree_node(ui, &format!("unnamed{at:x}"), &full, dear_imgui_rs::TreeNodeFlags::empty())
         };
         if label != full {
@@ -787,9 +778,9 @@ impl Cx<'_, '_> {
         self.dot(r);
         ui.align_text_to_frame_padding();
         let width = (label_col(ui) - ui.cursor_pos()[0] - GAP).max(1.0);
-        let dim = (!r.field.named).then(|| {
-            ui.push_style_color(StyleColor::Text, ui.style_color(StyleColor::TextDisabled))
-        });
+        // A named field's label is dim, an unnamed one's faint.
+        let ink = if r.field.named { crate::theme::DIM } else { crate::theme::FAINT };
+        let dim = Some(ui.push_style_color(StyleColor::Text, ink));
         let shown = crate::ui::controls::fit_text(ui, &r.label, width);
         // A cut label keeps the whole one as its id.
         let id = if shown == r.label { format!("{shown}##label") } else { format!("{shown}###label-{}", r.label) };
@@ -1004,7 +995,7 @@ impl Cx<'_, '_> {
         // A reference's Open works on a read-only tag; its Change says why
         // it does not.
         let is_ref = matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. });
-        let off = ui.begin_disabled_with_cond(r.read_only.is_some() && !is_ref);
+        let off = crate::theme::read_only(ui, r.read_only.is_some() && !is_ref);
         match &f.kind {
             // A colour field: its swatch, numbers and picker.
             _ if colour::form(f).is_some() => colour::row(self, r, &b),
@@ -1072,8 +1063,11 @@ impl Cx<'_, '_> {
                 }
             }
             Kind::StringId => self.string_id(a, f, &b),
-            Kind::TagRef { groups } => self.reference(r, groups, le(&b, 4, 4) as u32),
-            Kind::Datum { groups } => self.reference(r, groups, le(&b, 0, 4) as u32),
+            // The id the row draws is the one `tag.reference` answers with.
+            Kind::TagRef { groups } | Kind::Datum { groups } => {
+                let id = reference::datum(&f.kind, &b).unwrap_or(u32::MAX);
+                self.reference(r, groups, id);
+            }
             Kind::Word => {
                 let mut v = le(&b, 0, 4);
                 if crate::theme::number_hex(ui, "##v", &mut v, value_width, 4) {

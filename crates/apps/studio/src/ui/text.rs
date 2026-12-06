@@ -43,12 +43,8 @@ impl TextUi {
         if reveal {
             self.annotations = true;
         }
-        if let Some(view) = super::controls::segmented(
-            ui,
-            &["Localized strings", "Map annotations"],
-            "text-view",
-            usize::from(self.annotations),
-        ) {
+        let mut view = usize::from(self.annotations);
+        if crate::theme::segmented(ui, "text-view", &["Localized strings", "Map annotations"], &mut view) {
             self.annotations = view == 1;
         }
         if self.annotations {
@@ -129,18 +125,17 @@ impl TextUi {
             ui.text_wrapped("Open a scenario or browse a map from Content to search its text.");
             return;
         };
-        // The search row: the query, then the language at the right.
+        // The search row: the query, then the language at the right. The row
+        // is the width the pane has, so the combo never runs under a scrollbar.
         let current = self.language.unwrap_or(Language::English);
-        let combo_w = 72.0;
-        // The scrollbar the list below may bring takes its width off the row.
-        const SCROLLBAR: f32 = 12.0;
+        let combo_w = 96.0;
         let spacing = ui.clone_style().item_spacing()[0];
         let changed = crate::theme::search(
             ui,
             "##text-query",
             "Find words or a string name",
             &mut self.input,
-            (ui.content_region_avail()[0] - combo_w - spacing - SCROLLBAR).max(64.0),
+            (ui.content_region_avail()[0] - combo_w - spacing).max(64.0),
         );
         // A query runs on Enter or when the box loses focus after an edit, and
         // when it is cleared.
@@ -164,47 +159,42 @@ impl TextUi {
                 }
             }
         }
-        // One caption row: the count and the map, the page ghosts at its right.
+        // One caption row: the count and the scope, the pager at its right.
         let total = self
             .result
             .as_ref()
             .and_then(|r| r.as_ref().ok())
             .and_then(|r| r["total"].as_u64());
-        let truncated = self
-            .result
-            .as_ref()
-            .and_then(|r| r.as_ref().ok())
-            .is_some_and(|r| r["truncated"] == true);
+        let scope = if map.eq_ignore_ascii_case("mainmenu") { "shared strings (mainmenu)".to_owned() } else { map.to_owned() };
         let caption = match total {
-            Some(n) => format!("{} matches · {map}", super::library::grouped(n as usize)),
-            None => map.to_owned(),
+            Some(n) => format!("{} matches · {scope}", super::library::grouped(n as usize)),
+            None => scope,
         };
         ui.align_text_to_frame_padding();
         ui.text_disabled(&caption);
-        let pad = 2.0 * ui.clone_style().frame_padding()[0];
-        let mut buttons = 0.0;
-        if self.page > 0 {
-            buttons += ui.calc_text_size("Previous page")[0] + pad + spacing;
-        }
-        if truncated {
-            buttons += ui.calc_text_size("Next page")[0] + pad + spacing;
-        }
-        if buttons > 0.0 {
+        if let Some(total) = total.map(|n| n as usize).filter(|n| *n > PAGE) {
+            let first = self.page * PAGE + 1;
+            let last = ((self.page + 1) * PAGE).min(total);
+            let position = format!("{}-{} of {}", super::library::grouped(first), super::library::grouped(last), super::library::grouped(total));
+            let word = crate::theme::caption_width(ui, &position);
+            let width = word + 8.0 + 2.0 * crate::theme::CONTROL_H + spacing;
             let right = ui.cursor_pos()[0] + ui.content_region_avail()[0];
-            ui.same_line_with_pos((right - buttons + spacing).max(0.0));
-        }
-        if self.page > 0 {
-            if super::controls::ghost(ui, "Previous page", "text-prev") {
+            ui.same_line_with_pos((right - width).max(0.0));
+            ui.align_text_to_frame_padding();
+            crate::theme::caption_label(ui, &position);
+            ui.same_line_with_spacing(0.0, 8.0);
+            let _off = ui.begin_disabled_with_cond(self.page == 0);
+            if crate::theme::chevron_button(ui, "text-prev", "Previous page", crate::theme::Chevron::Left) && self.page > 0 {
                 self.page -= 1;
                 refresh = true;
             }
-            if truncated {
-                ui.same_line();
+            drop(_off);
+            ui.same_line();
+            let _off = ui.begin_disabled_with_cond(last >= total);
+            if crate::theme::chevron_button(ui, "text-next", "Next page", crate::theme::Chevron::Right) && last < total {
+                self.page += 1;
+                refresh = true;
             }
-        }
-        if truncated && super::controls::ghost(ui, "Next page", "text-next") {
-            self.page += 1;
-            refresh = true;
         }
         if refresh || self.result.is_none() {
             let language = self.language.unwrap_or(Language::English).code();
@@ -247,7 +237,9 @@ impl TextUi {
         let name_w = (ui.content_region_avail()[0] * 0.3).clamp(120.0, 260.0);
         ui.table_setup_column("Name", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(name_w)));
         ui.table_setup_column("Text", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
+        let head = ui.push_style_color(dear_imgui_rs::StyleColor::Text, crate::theme::DIM);
         ui.table_headers_row();
+        drop(head);
         for i in ListClipper::new(rows.len()).begin(ui).iter() {
             let row = &rows[i];
             let text = row["texts"][lang].as_str().unwrap_or_default();

@@ -241,6 +241,15 @@ pub mod h2 {
     pub const HLMT_NODES: usize = 0x78;
 }
 
+/// Whether Halo 1 keeps a model permutation out of its random pick: its
+/// flags bit 0 ("cannot be chosen randomly", gbxmodel permutation `+0x20`)
+/// or a name beginning `~` (Halo 1's convention for `~damaged`, `~blur`).
+/// The `hlmt` permutation carries it as its flags bit 0, which Halo 2's
+/// region setup reads the same way (`rebuild::Permutation::not_random`).
+pub fn not_random(p: &h1_assets::models::h1::Permutation) -> bool {
+    p.flags & 1 != 0 || p.name.trim_start().starts_with('~')
+}
+
 /// For each render region, the collision region it selects and, per
 /// render permutation, the collision permutation (-1 none). Regions and
 /// permutations match by name (string ID form); a render region whose
@@ -1829,7 +1838,12 @@ impl<'a> Converter<'a> {
                     .permutations
                     .iter()
                     .enumerate()
-                    .map(|(j, p)| (p.name.clone(), map[i].1[j], 0))
+                    .map(|(j, p)| crate::rebuild::Permutation {
+                        name: p.name.clone(),
+                        collision: map[i].1[j],
+                        physics: 0,
+                        not_random: not_random(p),
+                    })
                     .collect(),
             })
             .collect();

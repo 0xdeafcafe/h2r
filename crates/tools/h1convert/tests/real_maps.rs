@@ -126,3 +126,80 @@ fn converted_collision_agrees_with_the_source_on_points_rays_and_surfaces() {
     }
     assert!(maps > 0, "no maps in {dir}");
 }
+
+/// Object lighting finds the ground under every spawn: the lighting ray's
+/// structure hit (`0x0014ac60`) looks for the hit in the run of render
+/// triangles of the leaf the ray was in (`h1convert::leaf_triangles`). So
+/// the leaf a spawn stands in must list a triangle under it, on a node of
+/// its own plane. Before level converter 12 every run was empty and every
+/// object on a converted level took the default grey lighting.
+#[test]
+#[ignore = "reads Halo 1 maps from $H1_MAP_DIR"]
+fn every_spawn_stands_in_a_leaf_that_lists_the_ground_under_it() {
+    use h1convert::leaf_triangles::leaf_triangles;
+    let dir = std::env::var("H1_MAP_DIR").expect("set H1_MAP_DIR");
+    let mut maps = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "map") {
+            continue;
+        }
+        let m = H1Map::from_reader(Cursor::new(std::fs::read(&path).unwrap())).unwrap();
+        let Ok(mp) = m.multiplayer() else { continue };
+        let name = m.header().name.clone();
+        for r in m.structure_bsps().unwrap() {
+            let src = m.structure_bsp(&r).unwrap();
+            let [col] = src.collision_bsps().unwrap().try_into().unwrap();
+            let h2 = convert(&col).unwrap();
+            let mut meshes =
+                h1convert::structure::meshes(&src, |r| Ok(format!("{:?}", r.id))).unwrap();
+            h1convert::structure::fix_winding(&mut meshes);
+            let material = vec![0u16; meshes.len()];
+            let laid =
+                h1convert::clusters::lay_out(&m, &src, &mut meshes, &material, col.planes.len())
+                    .unwrap();
+            let (_, leaf_cluster) =
+                h1convert::clusters::sound_zones(&src, h2.leaves.len(), |z| z).unwrap();
+            let lists = leaf_triangles(&h2, &laid.sections, |k| usize::from(leaf_cluster[k]));
+            let total: usize = laid.sections.iter().map(|s| s.indices.len() / 3).sum();
+            let listed: std::collections::BTreeSet<(usize, u16)> = lists
+                .iter()
+                .enumerate()
+                .flat_map(|(k, l)| {
+                    let c = usize::from(leaf_cluster[k]);
+                    l.iter().map(move |e| (c, e.triangle))
+                })
+                .collect();
+            eprintln!(
+                "{name}: {} of {total} render triangles in a leaf's run, {} entries",
+                listed.len(),
+                lists.iter().map(Vec::len).sum::<usize>()
+            );
+            for sp in &mp.starting_locations {
+                let [x, y, z] = sp.position;
+                let Some(leaf) = leaf_at(&h2, [x, y, z + 0.3]) else {
+                    panic!("{name}: spawn {:?} in solid", sp.position)
+                };
+                let s = &laid.sections[usize::from(leaf_cluster[leaf])];
+                let under = lists[leaf].iter().any(|e| {
+                    let t = usize::from(e.triangle) * 3;
+                    let p = [0, 1, 2].map(|k| s.vertices[usize::from(s.indices[t + k])].position);
+                    let plane = h2.planes[usize::from(h2.nodes[e.node as usize].plane)].0;
+                    let edge = |a: [f32; 3], b: [f32; 3]| (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
+                    let e = [edge(p[0], p[1]), edge(p[1], p[2]), edge(p[2], p[0])];
+                    let inside = e.iter().all(|&v| v >= 0.0) || e.iter().all(|&v| v <= 0.0);
+                    // Height of the node's plane at (x, y).
+                    inside
+                        && plane[2].abs() > 0.1
+                        && {
+                            let gz = (plane[3] - plane[0] * x - plane[1] * y) / plane[2];
+                            gz <= z + 0.3 && gz >= z - 1.0
+                        }
+                });
+                assert!(under, "{name}: no listed ground under spawn {:?} (leaf {leaf})", sp.position);
+            }
+        }
+        maps += 1;
+    }
+    assert!(maps > 0, "no multiplayer maps in {dir}");
+}

@@ -9,7 +9,7 @@
 //! | Halo 3 | Stored |
 //! |---|---|
 //! | `rmdf` categories and the material's `options` | the family ([`family`]), the layers and their bump flags |
-//! | `postprocess[0].textures[i]` named by the template's `textures[i]` | `rmsh`: `base_map`, `detail_map`, `bump_map`, `self_illum_map`, `self_illum_detail_map`, `detail_map2` or `color_mask_map`, `alpha_test_map`; `rmtr`: `blend_map` and `base_map_m_<i>`, `detail_map_m_<i>`, `bump_map_m_<i>`; each a texture pack key ([`tags::h3_shader::map_key`]) |
+//! | `postprocess[0].textures[i]` named by the template's `textures[i]` | `rmsh`: `base_map`, `detail_map`, `bump_map`, `self_illum_map`, `self_illum_detail_map`, `detail_map2` or `color_mask_map`, `detail_map3` or `detail_map_overlay`, `alpha_test_map`; `rmtr`: `blend_map` and `base_map_m_<i>`, `detail_map_m_<i>`, `bump_map_m_<i>`; each a texture pack key ([`tags::h3_shader::map_key`]) |
 //! | `postprocess[0].float_constants[j]` named by the template's `float_constants[j]` | `albedo_color` (`rmtr`: `global_albedo_tint`), `diffuse_coefficient` (`rmtr`: `diffuse_coefficient_m_<i>`), `self_illum_color`, `self_illum_intensity`, `albedo_color2`, `albedo_color3`, `neutral_gray`; a texture's transform is the constant its `texture_transform_constant_index` names |
 //! | the parts' lightmap chart | the key's chart suffix ([`Chart`]) and the stored page |
 //!
@@ -32,15 +32,28 @@ pub const RMTR: &str = "rmtr";
 pub const RMHG: &str = "rmhg";
 
 /// The picks the [`Family::Terrain`] family draws: each `material_<i>`
-/// diffuse (its specular a loss) or off, `material_3` off (the family has
-/// three layers). `blending` and `environment_map` take any option; what
-/// is lost of them is [`TERRAIN_LOSSES`].
+/// diffuse (its specular a loss) or off. `material_3`'s drawn options are
+/// the four-material ones ([`FOUR_MATERIAL_DIFFUSE`] and
+/// [`FOUR_MATERIAL_SPECULAR`]), whose shaders sample no detail bump map.
+/// `blending` and `environment_map` take any option; what is lost of them
+/// is [`TERRAIN_LOSSES`].
 pub const TERRAIN: &[(&str, &[&str])] = &[
     ("material_0", &["diffuse_only", "diffuse_plus_specular", "off"]),
     ("material_1", &["diffuse_only", "diffuse_plus_specular", "off"]),
     ("material_2", &["diffuse_only", "diffuse_plus_specular", "off"]),
-    ("material_3", &["off"]),
+    ("material_3", &["off", FOUR_MATERIAL_DIFFUSE, FOUR_MATERIAL_SPECULAR]),
 ];
+
+/// `material_3`'s diffuse option of `shaders\terrain` (Riverworld's).
+pub const FOUR_MATERIAL_DIFFUSE: &str = "diffuse_only_(four_material_shaders_disable_detail_bump)";
+/// `material_3`'s diffuse and specular option of `shaders\terrain`.
+pub const FOUR_MATERIAL_SPECULAR: &str = "diffuse_plus_specular_(four_material_shaders_disable_detail_bump)";
+
+/// Whether a terrain `material_<i>` option draws specular: its
+/// static_per_pixel reads `diffuse_coefficient_m_<i>`.
+fn terrain_specular(option: &str) -> bool {
+    option == "diffuse_plus_specular" || option == FOUR_MATERIAL_SPECULAR
+}
 
 /// What [`Family::Terrain`] does not draw of the materials it covers.
 pub const TERRAIN_LOSSES: &[&str] = &[
@@ -55,7 +68,20 @@ pub const TERRAIN_LOSSES: &[&str] = &[
 /// family leaves out of those is [`STANDARD_LOSSES`], and the options it
 /// draws as a simpler one are [`APPROXIMATED`].
 pub const STANDARD: &[(&str, &[&str])] = &[
-    ("albedo", &["default", "constant_color", "two_detail", "color_mask"]),
+    (
+        "albedo",
+        &[
+            "default",
+            "constant_color",
+            "two_detail",
+            "color_mask",
+            "two_change_color",
+            "detail_blend",
+            "two_detail_overlay",
+            "two_detail_black_point",
+            "three_detail_blend",
+        ],
+    ),
     ("bump_mapping", &["standard", "off", "detail"]),
     ("alpha_test", &["none", "simple"]),
     ("self_illumination", &["off", "simple", "illum_detail"]),
@@ -80,6 +106,7 @@ pub const APPROXIMATED: &[(&str, &str, &str)] = &[
     ("bump_mapping", "detail", "the detail bump map (bump_detail_map): drawn with bump_map alone"),
     ("parallax", "simple", "parallax (height_map offset): drawn flat"),
     ("parallax", "interpolated", "parallax (height_map offset): drawn flat"),
+    ("albedo", "two_change_color", "the object's primary and secondary change colours: not read, drawn white"),
 ];
 
 /// What a family draws of `picks` as a simpler option.
@@ -89,7 +116,7 @@ pub fn approximations(picks: &[(String, String)]) -> Vec<&'static str> {
         .filter(|(c, o, _)| picks.iter().any(|(pc, po)| pc == c && po == o))
         .map(|(.., why)| *why)
         .collect();
-    if picks.iter().any(|(c, o)| c.starts_with("material_") && o == "diffuse_plus_specular") {
+    if picks.iter().any(|(c, o)| c.starts_with("material_") && terrain_specular(o)) {
         out.push("a diffuse_plus_specular terrain layer: drawn diffuse only");
     }
     if picks.iter().any(|(c, o)| c == "environment_map" && o != "none") {
@@ -120,8 +147,8 @@ pub fn family_for(group: &str, picks: &[(String, String)]) -> std::result::Resul
                     return Err(format!("{category}={picked}"));
                 }
             }
-            if TERRAIN.iter().take(3).all(|(c, _)| picks.iter().any(|(pc, po)| pc == c && po == "off")) {
-                return Err("material_0..2=off".into());
+            if TERRAIN.iter().all(|(c, _)| picks.iter().any(|(pc, po)| pc == c && po == "off")) {
+                return Err("material_0..3=off".into());
             }
             Ok(Family::Terrain)
         }
@@ -278,6 +305,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
             let pick_of = |category: &str| picks.iter().find(|(c, _)| c == category).map_or("", |(_, o)| o.as_str());
             // The albedo entry point of each option
             // (docs/tools/h3/materials.md, "Albedo options and alpha test").
+            let mut third = None;
             let second = match pick_of("albedo") {
                 "constant_color" => {
                     shader.albedo = tags::h3_shader::Albedo::ConstantColor;
@@ -295,6 +323,28 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                         }
                     }
                     Some("color_mask_map")
+                }
+                "detail_blend" => {
+                    shader.albedo = tags::h3_shader::Albedo::DetailBlend;
+                    Some("detail_map2")
+                }
+                "two_detail_overlay" => {
+                    shader.albedo = tags::h3_shader::Albedo::TwoDetailOverlay;
+                    third = Some("detail_map_overlay");
+                    Some("detail_map2")
+                }
+                "two_detail_black_point" => {
+                    shader.albedo = tags::h3_shader::Albedo::TwoDetailBlackPoint;
+                    Some("detail_map2")
+                }
+                "three_detail_blend" => {
+                    shader.albedo = tags::h3_shader::Albedo::ThreeDetailBlend;
+                    third = Some("detail_map3");
+                    Some("detail_map2")
+                }
+                "two_change_color" => {
+                    shader.albedo = tags::h3_shader::Albedo::TwoChangeColor;
+                    Some("change_color_map")
                 }
                 _ => None,
             };
@@ -328,6 +378,15 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                 shader.second = path.as_deref().map(tags::h3_shader::map_key);
                 if let Some(t) = t {
                     shader.second_transform = t;
+                }
+            }
+            if let Some((path, t)) = third.and_then(texture) {
+                if let Some(p) = &path {
+                    bitmaps.push(p.clone());
+                }
+                shader.third = path.as_deref().map(tags::h3_shader::map_key);
+                if let Some(t) = t {
+                    shader.third_transform = t;
                 }
             }
             if pick_of("alpha_test") == "simple" {
@@ -389,7 +448,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                     continue;
                 }
                 let (b, d, n) = (format!("base_map_m_{i}"), format!("detail_map_m_{i}"), format!("bump_map_m_{i}"));
-                let diffuse = (pick == "diffuse_plus_specular").then(|| params.float(&format!("diffuse_coefficient_m_{i}"))).flatten();
+                let diffuse = terrain_specular(pick).then(|| params.float(&format!("diffuse_coefficient_m_{i}"))).flatten();
                 let l = layer([&b, &d, &n], texture(&n).is_some_and(|(p, _)| p.is_some()), diffuse, &mut bitmaps);
                 shader.layers.push(l);
             }

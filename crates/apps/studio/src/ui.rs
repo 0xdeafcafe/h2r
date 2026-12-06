@@ -97,6 +97,10 @@ const OPEN_PACKAGE: &str = "Open package###open-package";
 const NEW_MAP: &str = "New scenario###new-map";
 /// The viewport pane width under which its strip is one row.
 const NARROW_STRIP: f32 = 420.0;
+/// The viewport strip's inset from the pane's left edge and its padding above
+/// and below its row, points.
+const STRIP_INSET: f32 = 8.0;
+const STRIP_PAD: f32 = 4.0;
 
 fn open_panel(app: &mut App, id: &str) {
     if let Some(panel) = crate::app::commands::panels::PANELS.iter().find(|p| p.id == id) {
@@ -167,6 +171,8 @@ pub struct Studio {
     hint: Option<String>,
     /// Log lines already seen (to scroll to new ones).
     log_seen: usize,
+    /// The Log shows its `Debug` lines.
+    log_debug: bool,
     /// The trigger volume the Scene tab last brought into view.
     volume_shown: Option<usize>,
     /// The block-out brush the Outline last opened its kind for.
@@ -346,6 +352,7 @@ impl Studio {
             show_drawer: None,
             hint: None,
             log_seen: 0,
+            log_debug: false,
             volume_shown: None,
             blockout_shown: None,
             dialogs: true,
@@ -1376,10 +1383,13 @@ impl Studio {
         r: frame::Rect,
         actions: &mut Vec<Action>,
     ) {
-        let padding = ui.push_style_var(StyleVar::WindowPadding([8.0, 6.0]));
+        // No window padding: the picture runs to the pane's edges, and the
+        // strip pads itself (8 pt in, 4 above and below its 24 pt row).
+        let padding = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let key = self.keys.panels(Scope::Level).viewport.clone();
         frame::pinned(ui.window(&key), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
             .build(|| {
+                ui.set_cursor_pos([STRIP_INSET, STRIP_PAD]);
                 self.play.preview_header(ui, app);
                 // Under 420 pt the strip is one row: the run action, icon
                 // tools and More, which holds the pickers.
@@ -1437,6 +1447,10 @@ impl Studio {
                         modeling::viewport_tools(ui, app, viewport, actions);
                     }
                 }
+                // The strip ends 4 pt under its row; the picture starts flush.
+                let drawn = ui.cursor_pos()[1] > STRIP_PAD;
+                let below = if drawn { ui.cursor_pos()[1] - ui.clone_style().item_spacing()[1] + STRIP_PAD } else { 0.0 };
+                ui.set_cursor_pos([0.0, below]);
                 if engine_picture {
                     play.level_game(ui, app, gpu, viewport, &mut self.hint);
                     return;
@@ -1467,20 +1481,18 @@ impl Studio {
             if !states::panel(ui, app, Panel::Log) {
                 return;
             }
+            controls::toggle(ui, "Debug", "log-debug", &mut self.log_debug);
+            let show_debug = self.log_debug;
             theme::panel_body(ui, "##log-lines", || {
                 // Only the rows in view are built: the log only grows.
-                let log = app.log();
+                let log: Vec<_> = app.log().iter().filter(|l| show_debug || !l.debug).collect();
                 for i in ListClipper::new(log.len()).begin(ui).iter() {
-                    let line = &log[i];
+                    let line = log[i];
                     let (color, mark) = match &line.status {
                         Status::Info(_) => (theme::DIM, icon::INFO),
                         Status::Error(_) => (theme::ERROR, icon::ALERT),
                     };
-                    ui.text_colored(theme::DIM, format!("{:>8.2}", line.at));
-                    ui.same_line();
-                    ui.text_colored(color, mark);
-                    ui.same_line();
-                    ui.text(line.status.text());
+                    console::app_row(ui, &self.fonts, line.at, color, mark, line.status.text());
                 }
                 if app.log().len() != self.log_seen {
                     self.log_seen = app.log().len();

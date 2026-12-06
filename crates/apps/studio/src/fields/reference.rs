@@ -18,7 +18,6 @@ use crate::app::tag_bundle::ImportOptions;
 use crate::app::{Action, TagAction, TagDoc, TagWrite, tag_api};
 use crate::theme;
 
-const MORE: &str = "More";
 
 /// Why Open, Import and Clear are off on a reference to no tag.
 pub const NO_TAG: &str = "The reference names no tag.";
@@ -154,46 +153,42 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let doc = self.doc;
         let target = doc.tag(TagId(id));
-        let (name, _colour) = match target {
+        let (name, kind) = match target {
             Some(t) => {
                 let name = t.name.rsplit('\\').next().unwrap_or(&t.name);
-                (
-                    format!("{name} · {}", row::kind_words(doc, t.group)),
-                    theme::TEXT,
-                )
+                (name.to_owned(), Some(row::kind_name(doc, t.group)))
             }
-            None if id == u32::MAX => ("No tag".to_owned(), theme::DIM),
-            None => (format!("Missing tag {id:#010x}"), theme::WARN),
+            None if id == u32::MAX => ("None".to_owned(), None),
+            None => (format!("Missing tag {id:#010x}"), None),
         };
-        let style = ui.clone_style();
-        let gap = style.item_spacing()[0];
         let empty = id == u32::MAX;
         let mut b = buttons(doc, r.read_only, id);
         if b.import.is_none() && !self.st.dialogs {
             b.import = Some(NO_DIALOG);
         }
-        // One row: the reference as a field button (a click chooses), then
-        // Open as an icon, then More. An empty reference has only the field.
-        let more_w = ui.calc_text_size(MORE)[0] + 2.0 * style.frame_padding()[0] + 4.0 + 18.0;
-        let open_w = ui.frame_height();
-        let tail = if empty { 0.0 } else { open_w + more_w + 2.0 * gap };
-        let field_w = (ui.content_region_avail()[0] - self.trailing - tail).max(60.0);
+        // One row, the column's whole width: the reference as a field button
+        // (a click chooses), and over its right end Open (with a target) and
+        // More. An empty reference has only the field.
+        const ICON: f32 = 20.0;
+        let reserve = if empty { 0.0 } else if target.is_some() { 2.0 * ICON + 8.0 } else { ICON + 6.0 };
+        let field_w = (ui.content_region_avail()[0] - self.trailing).max(60.0);
         let glyph = target.map_or(theme::icon::FILE, |t| theme::icon::for_group(t.group));
-        let text = if empty {
-            "None".to_owned()
-        } else {
-            format!("{glyph} {name}")
-        };
+        let [fx, fy] = ui.cursor_screen_pos();
         {
             let _off = ui.begin_disabled_with_cond(b.pick.is_some());
-            if theme::field_button(ui, "ref-pick", &text, theme::Trail::Ellipsis, field_w) {
+            let clicked = if empty {
+                theme::field_button_faint(ui, "ref-pick", &name, theme::Trail::None, field_w)
+            } else {
+                theme::field_button_glyph(ui, "ref-pick", glyph, &name, kind.as_deref().unwrap_or(""), field_w, reserve)
+            };
+            if clicked {
                 self.open_picker(r, picker::What::Reference);
             }
         }
         if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
             let mut tip = doc.tag_label(id);
             if !groups.is_empty() {
-                let kinds: Vec<String> = groups.iter().map(|g| row::kind_words(doc, *g)).collect();
+                let kinds: Vec<String> = groups.iter().map(|g| row::kind_name(doc, *g)).collect();
                 tip.push_str(&format!(" · takes {}", kinds.join(", ")));
             }
             ui.set_item_tooltip(b.pick.map_or(tip, |why| why.to_owned()));
@@ -216,11 +211,24 @@ impl Cx<'_, '_> {
         if empty {
             return;
         }
-        ui.same_line();
-        {
+        let top = fy + (theme::CONTROL_H - ICON) * 0.5;
+        let mut right = fx + field_w - 4.0;
+        right -= ICON;
+        ui.set_cursor_screen_pos([right, top]);
+        let more = theme::inset_dots(ui, "ref-more", if self.form {
+            "Import over the target or clear this reference"
+        } else {
+            "Clear this reference"
+        }, ICON);
+        if more {
+            ui.open_popup("ref-more-list");
+        }
+        if target.is_some() {
+            right -= ICON + 2.0;
+            ui.set_cursor_screen_pos([right, top]);
             let _off = ui.begin_disabled_with_cond(b.open.is_some());
             let tip = b.open.unwrap_or("Open the referenced tag");
-            if theme::icon_button(ui, theme::icon::FOLDER_OPEN, "ref-open", tip, false)
+            if theme::inset_icon(ui, theme::icon::FOLDER_OPEN, "ref-open", tip, ICON)
                 && let Some(target) = target.map(|t| t.id)
             {
                 self.actions.push(reference_action(
@@ -230,19 +238,19 @@ impl Cx<'_, '_> {
                     target,
                 ));
             }
+            drop(_off);
+            if let Some(why) = b.open
+                && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
+            {
+                ui.set_item_tooltip(why);
+            }
         }
-        if let Some(why) = b.open
-            && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
-        {
-            ui.set_item_tooltip(why);
-        }
-        ui.same_line();
-        let tip = if self.form {
-            "Import over the target or clear this reference"
-        } else {
-            "Clear this reference"
-        };
-        let Some(_menu) = crate::ui::controls::menu(ui, MORE, "ref-more", tip) else {
+        // The field is the row's last item: the cursor goes back over it and
+        // a dummy of its size ends the line, so the next row starts below it
+        // (a bare cursor set left the next row on this line, drawn over it).
+        ui.set_cursor_screen_pos([fx, fy]);
+        ui.dummy([field_w, theme::CONTROL_H]);
+        let Some(_menu) = ui.begin_popup("ref-more-list") else {
             return;
         };
         if self.form
@@ -375,6 +383,31 @@ mod tests {
             kit.0.to_le_bytes()
         );
         assert!(app.tags.patches().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The id a reference row draws is the datum its bytes hold, the one
+    /// `tag.reference` answers with: a row with a target never draws as
+    /// `None` (the `Model` row of a weapon did, drawn over by the row
+    /// after it when a reference left the cursor on its own line).
+    #[test]
+    fn a_reference_rows_drawn_id_is_the_target_the_api_names() {
+        let dir = std::env::temp_dir().join(format!("h2-editor-reference-id-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (app, ..) = tag_tests::app(&dir);
+        let weap = tag_tests::weap_id();
+        let kit = scenario_edit::fixture::id(3);
+        for (path, want) in [("parts[0].item", kit.0), ("parts[1].item", u32::MAX)] {
+            let (at, _, f) = tag_api::resolve(&app.tags, weap, path).unwrap();
+            let bytes = app.tags.read(weap, at + f.offset, f.kind.width()).unwrap();
+            let id = datum(&f.kind, &bytes).unwrap_or(u32::MAX);
+            assert_eq!(id, want, "{path}");
+            let row = row_json(&app.tags, weap, path).unwrap();
+            match row["target"]["id"].as_str() {
+                Some(text) => assert_eq!(text, format!("{id:#010x}"), "{path}"),
+                None => assert_eq!(id, u32::MAX, "{path}"),
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

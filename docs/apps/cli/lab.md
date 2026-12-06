@@ -25,6 +25,7 @@ h2 lab agent <id> <call>        --TLS-->  h2 agent <call> --socket a/<id>.sock
 | Page | Holds |
 |---|---|
 | [The lab: player consent, game opens and memory limits](lab-consent.md) | When a job waits for the player, what happens when the player opens a game, and the memory limits. |
+| [The lab: lightmap bakes](lab-bakes.md) | `h2 lab bake`: lightmap bundles baked on the host into its own data root, resumable. |
 | [The lab: driving runs, hosts, benchmarks and recordings](lab-runs.md) | The agent API on a run, own-data play, the dedicated System Link host, sim benchmarks, Theater runs and recordings. |
 
 ## Setting up the laptop
@@ -221,6 +222,19 @@ the requested revision. Cargo and the image compiler run at nice level
 +15 with a worker budget of the available CPU count minus two (minimum
 one). Code: `ensure_image` in `crates/apps/cmd-dev/src/lab/host.rs` and
 `crates/apps/cmd-dev/src/lab/build_cache.rs`.
+
+**Git LFS content.** The lab's git calls skip the LFS smudge filter (a
+branch import must not fetch), so a checkout holds pointer text for every
+LFS file (the `content/ui` art among them). After each checkout of a
+build, a build-time run and a host update, the host runs `git lfs pull` in
+`src/current` (`lfs_command` in `build_cache.rs`), fetching from the host
+repo's remote. The sync carries no LFS objects, so a commit whose LFS
+files were never pushed to that remote stays pointers; the job logs
+`git lfs pull failed` and the build stops at `boot`'s `build.rs`, which
+panics naming the first pointer file it would bake. A non-baking
+(`debug`/`play`) build reads `content/` loose instead, and the loader
+(`workspace::baked`) leaves a package holding a pointer out and lists it
+in its problems, so `packages:` logs say why.
 
 **The Rust build.** Every build, and every host update, runs
 `cargo build --release -p cli --bin h2` in `src/current/` into the one
@@ -456,6 +470,10 @@ The host's command line is `<image h2> bots test --disc D --count N --map M --ro
 
 `h2 lab buildtime` times Rust edit-loop builds of `cli` per revision on the lab host: a no-op build and one-line edits at named anchors, each timed after an untimed settle, with a TSV and Cargo timing reports kept in `runs/<id>`. Detail: [The lab: driving runs, hosts, benchmarks and recordings](lab-runs.md#build-time-benchmarks).
 
+## Lightmap bakes
+
+`h2 lab bake --map MAP... | --all [--tier standard|final]` bakes lightmap bundles on the lab host into the host Mac's own data root, where its `h2 play` reads them: one BSP at a time, resumable, stoppable, with progress in `run.log` and a row a BSP in `bake.tsv`. Detail: [The lab: lightmap bakes](lab-bakes.md).
+
 ## Not verified
 
 The test suite exercises the Unix socket and paired TLS on loopback,
@@ -463,7 +481,7 @@ job lifecycle, the image cache, Git bundle sync, artifact transfers, and
 `lab agent`, `bench` and `sim` against a fake game and a fake `h2 sim`
 that hands out staged reports. No test runs the real `h2 sim` through the
 lab, or a real `h2 lab buildtime` build loop on a host: its arguments,
-edit, result rows, request checks and Cargo command are unit tested. Unit tests cover pairing
+edit, result rows, request checks and Cargo command are unit tested. No test runs a real `h2 lab bake`: its request checks, command line, consent request and summary are unit tested. Unit tests cover pairing
 expiry, single use, rejected keys and replays, and LaunchAgent generation
 and lifecycle commands through a fake controller. Synthetic log feed tests
 cover job transitions, overlapping jobs, log growth and rotation, and

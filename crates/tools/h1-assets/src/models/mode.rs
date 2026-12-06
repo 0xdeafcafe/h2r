@@ -44,6 +44,10 @@ const VB_TWO_NODES: u8 = 0x06;
 const VB_FOUR_NODES: u8 = 0x0a;
 const VB_TEXCOORD16: u8 = 0x19;
 const VB_TANGENT_FRAME: u8 = 0x1b;
+/// One `D3DCOLOR` a vertex (stream format `0x2e`: semantic 14, the vertex
+/// colour, format 17), the type the structure's per-vertex lighting
+/// colours use.
+pub const VB_COLOUR: u8 = 0x2e;
 
 /// Per-model inputs the converter supplies.
 #[derive(Clone, Debug, Default)]
@@ -176,6 +180,10 @@ fn texcoord(model: &Model, v: &Vertex) -> [f32; 2] {
 /// two nodes; a Halo 3 skinned vertex has up to four (`h3convert::model`).
 pub type ExtraInfluences = [(i16, f32); 2];
 
+/// A vertex's colour as the section's colour stream ([`VB_COLOUR`]) holds
+/// it: a `D3DCOLOR`'s bytes in file order, blue, green, red, alpha.
+pub type VertexColour = [u8; 4];
+
 /// Converts a Halo 1 model. `name` becomes the model's string-ID name.
 pub fn convert_model(model: &Model, name: &str, opts: &ModelOptions) -> Result<Converted> {
     convert_model_skinned(model, name, opts, &[])
@@ -194,11 +202,28 @@ pub fn convert_model_skinned(
     opts: &ModelOptions,
     extra: &[Vec<Vec<ExtraInfluences>>],
 ) -> Result<Converted> {
+    convert_model_coloured(model, name, opts, extra, &[])
+}
+
+/// [`convert_model_skinned`] with each vertex's colour:
+/// `colours[geometry][part][vertex]`, an empty slice (or a geometry past its
+/// end, or a geometry whose parts are all empty) for none. A geometry with
+/// colours writes a fourth vertex buffer of type [`VB_COLOUR`]; a part of
+/// it with no colours (an empty list) writes its vertices transparent
+/// black, alpha 0.
+pub fn convert_model_coloured(
+    model: &Model,
+    name: &str,
+    opts: &ModelOptions,
+    extra: &[Vec<Vec<ExtraInfluences>>],
+    colours: &[Vec<Vec<VertexColour>>],
+) -> Result<Converted> {
     let (pos, uv) = bounds(model);
     let mut raw = Vec::new();
     let mut sections = Vec::new();
     for (gi, g) in model.geometries.iter().enumerate() {
-        let (section, bytes) = build_section(model, gi, g, pos, uv, opts.strips, extra.get(gi))?;
+        let coloured = colours.get(gi).filter(|c| c.iter().any(|p| !p.is_empty()));
+        let (section, bytes) = build_section(model, gi, g, pos, uv, opts.strips, extra.get(gi), coloured)?;
         raw.push((bytes, 0x10));
         sections.push(section(RawId(raw.len() - 1)));
     }
@@ -495,6 +520,7 @@ fn build_section(
     uv: [f32; 4],
     strips: bool,
     extra: Option<&Vec<Vec<ExtraInfluences>>>,
+    colours: Option<&Vec<Vec<VertexColour>>>,
 ) -> Result<(SectionFn, Vec<u8>)> {
     // A vertex's third and fourth influences, (-1, 0) for none.
     let extra_of = |pi: usize, vi: usize| -> ExtraInfluences {
@@ -505,6 +531,17 @@ fn build_section(
             .map(|x| x.map(|(n, w)| if n >= 0 && w > 0.0 { (n, w) } else { (-1, 0.0) }))
             .unwrap_or([(-1, 0.0); 2])
     };
+    if let Some(c) = colours {
+        for (pi, p) in g.parts.iter().enumerate() {
+            if c.get(pi).is_some_and(|x| !x.is_empty() && x.len() != p.vertices.len()) {
+                return Err(Error::Invalid(format!(
+                    "geometry {index} part {pi}: {} colours for {} vertices",
+                    c[pi].len(),
+                    p.vertices.len()
+                )));
+            }
+        }
+    }
     if let Some(e) = extra {
         for (pi, p) in g.parts.iter().enumerate() {
             if e.get(pi).is_some_and(|x| !x.is_empty() && x.len() != p.vertices.len()) {
@@ -559,6 +596,7 @@ fn build_section(
     let mut positions = Vec::new();
     let mut texcoords = Vec::new();
     let mut frames = Vec::new();
+    let mut colour_bytes = Vec::new();
     let mut indices: Vec<u16> = Vec::new();
     let mut parts = Vec::new();
     let mut subparts = Vec::new();
@@ -601,6 +639,10 @@ fn build_section(
             texcoords.extend(quantize(t[1], uv[2], uv[3]).to_le_bytes());
             for n in [v.normal, v.binormal, v.tangent] {
                 frames.extend(pack_normal(n).to_le_bytes());
+            }
+            if let Some(c) = colours {
+                let colour = c.get(pi).and_then(|x| x.get(vi)).copied().unwrap_or([0; 4]);
+                colour_bytes.extend(colour);
             }
         }
         let tris = h1::strip_triangles(&p.strip);
@@ -693,15 +735,12 @@ fn build_section(
         VB_ONE_NODE
     };
     let position_stride = row as u8;
-    let mut descriptors = vec![0u8; 3 * DESCRIPTOR_LEN];
-    for (i, (t, s)) in [
-        (position_type, position_stride),
-        (VB_TEXCOORD16, 4),
-        (VB_TANGENT_FRAME, 12),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    let mut streams = vec![(position_type, position_stride), (VB_TEXCOORD16, 4), (VB_TANGENT_FRAME, 12)];
+    if colours.is_some() {
+        streams.push((VB_COLOUR, 4));
+    }
+    let mut descriptors = vec![0u8; streams.len() * DESCRIPTOR_LEN];
+    for (i, (t, s)) in streams.into_iter().enumerate() {
         descriptors[i * DESCRIPTOR_LEN] = t;
         descriptors[i * DESCRIPTOR_LEN + 1] = s;
     }
@@ -724,7 +763,8 @@ fn build_section(
     add_block(&mut section, 0x38, DESCRIPTOR_LEN as u16, descriptors);
     add_block(&mut section, 0x64, 1, node_map.clone());
     if vertex_count != 0 {
-        for (i, data) in [positions, texcoords, frames].into_iter().enumerate() {
+        let coloured = colours.is_some().then_some(colour_bytes);
+        for (i, data) in [positions, texcoords, frames].into_iter().chain(coloured).enumerate() {
             resources.push((2, 0x38, i as u16, data));
         }
     }

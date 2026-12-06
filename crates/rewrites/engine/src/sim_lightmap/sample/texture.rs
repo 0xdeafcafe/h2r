@@ -167,12 +167,17 @@ fn bits<S: Source>(r: &Run<S>, format: u16) -> Result<i32, GuestFault> {
 }
 
 /// The cache's answer for `image`, as [`Source::pixels`] gives it (the
-/// module's table).
+/// module's table). Pixels the store holds are a texture the cache has
+/// resident: `0x000d3032`'s `0x000d1680` answers and EDI is 0
+/// (`0x000d303b`). EDI 3 (`0x000d305f`) is retail's fallback lock of a
+/// texture the cache does not hold, which `0x000d1850` counts as a failed
+/// sample (`0x000d191f`): answered that way, no object ever took the
+/// lightmap's light and every one stayed at the default grey.
 fn resolve<S: Source>(r: &Run<S>, image: u32) -> Result<Resolved, GuestFault> {
     let record = Image::read(r, image)?;
     Ok(match r.src.pixels(image)? {
         Some(token) => match locked(r, &record, token)? {
-            Some(l) => Resolved::Texel(l, 3),
+            Some(l) => Resolved::Texel(l, 0),
             None => Resolved::Nothing,
         },
         None if record.pixels != 0 => Resolved::Texel(record, 0),

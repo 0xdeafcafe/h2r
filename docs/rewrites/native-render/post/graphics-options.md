@@ -128,7 +128,7 @@ flowchart LR
 |---|---|---|
 | Retail | the ocean's reflection: the sky drawn into target `0x15` from the camera mirrored about the water height, at the retail window (256 by 512) (`water_end::ocean::reflection`); every other reflection is the material's cube map in layer 8 | built |
 | Planar | the ocean's mirror draws, before the sky, the view's opaque world and object stages again with the mirrored camera, an oblique clip at the water height and the target at the view's render scale; each view's largest lakes and pools on screen (two at most) get a mirror of their own, the world, objects and sky drawn from the view's camera reflected about the water into a target of the view's size, which the water's passes read where the cube or the pool's reflection image was | built: `FrameOp::Mirror`, which the reflection pushes after clearing target `0x15`; the lakes and pools in `frame_graph::lake`; `frame_graph::mirror` replays the view's stages that `Stage::mirrors` (`WorldPass`, `ObjectsPass`) |
-| Full | Planar, plus screen-space reflections in layer 8: the colour and depth before layer 8 are copied, and a cube fetch in a layer-8 pass marches that depth along R and reads the colour where the ray meets a surface, falling back, off screen, on a miss and for a ray at the camera, to the ocean's mirror in an ocean pass whose view has its mirror drawn before the layer-8 stage, to the view's lake mirror in a lake pass, to the live environment probe in an object's pass in a campaign ("The probe"), and to the cube in any other pass | built: the copy stage (`frame_graph::reflections`, `reflection_copy`), the `PixelOptions::ssr` bit per stage (`shaders::psh::ssr`), the planar fallback (`PixelOptions::ssr_planar`, set by `program::planar_scope` from `program::planar_stages`), the lake fallback (`PixelOptions::ssr_mirror`, set by `program::lake_scope`), the pool's (`PixelOptions::ssr_pool`, `program::pool_scope`), the probe's (`PixelOptions::ssr_probe`, `program::probe_scope`, `frame_graph::probe`), the bits set where a layer-8 program compiles (`program::march_scope`: the world's layer set in `layers_load`, an object's in `object_program::object_layer_pass_in`) and group 2 bound in the layer's draws (`reflections::bind`, `reflections::bound`) |
+| Full | Planar, the ocean's mirror weighed by the angle it is seen at (steep views stay retail, grazing views nearly mirror: "The ocean's Fresnel"), plus screen-space reflections in layer 8: the colour and depth before layer 8 are copied, and a cube fetch in a layer-8 pass marches that depth along R and reads the colour where the ray meets a surface, falling back, off screen, on a miss and for a ray at the camera, to the ocean's mirror in an ocean pass whose view has its mirror drawn before the layer-8 stage, to the view's lake mirror in a lake pass, to the live environment probe in an object's pass in a campaign ("The probe"), and to the cube in any other pass | built: the copy stage (`frame_graph::reflections`, `reflection_copy`), the `PixelOptions::ssr` bit per stage (`shaders::psh::ssr`), the planar fallback (`PixelOptions::ssr_planar`, set by `program::planar_scope` from `program::planar_stages`), the lake fallback (`PixelOptions::ssr_mirror`, set by `program::lake_scope`), the pool's (`PixelOptions::ssr_pool`, `program::pool_scope`), the probe's (`PixelOptions::ssr_probe`, `program::probe_scope`, `frame_graph::probe`), the bits set where a layer-8 program compiles (`program::march_scope`: the world's layer set in `layers_load`, an object's in `object_program::object_layer_pass_in`) and group 2 bound in the layer's draws (`reflections::bind`, `reflections::bound`); the ocean's Fresnel program (`ocean_gpu::OceanProgram::full`, `psh::water_fresnel`) |
 
 #### The mirrors' replay
 
@@ -188,6 +188,31 @@ The cost: per lake, one replay of the view's opaque world (every resident part t
 The depth copy holds the W-buffer, so a texel times `far` is the view depth. `R` is taken as world-aligned, as the game's cubes are; a material whose cube is addressed in another space is a gap to name.
 
 The fetch is replaced and nothing after it, so the material's tint, mask and Fresnel combiners still weigh the reflection, and a surface with no layer-8 pass never reflects. What Full cannot show: anything off screen that no mirror holds, transparents and dynamic lights (the copy is taken before them).
+
+#### The ocean's Fresnel
+
+Retail's ocean pass mixes in little of its mirror: with the cliffs in target `0x15` or not, the near-shore water differs by about 5/255. Under Full the ocean draws a second program, the same layer-3 pass compiled with its reflection stage (engine texture 19, target `0x15`, read through the bump) marked (`PixelOptions::water_fresnel`, `program::water_fresnel_scope`, `ocean_gpu::reflection_stages`). It keeps the stage's bumped fetch as retail makes it, and after the final combiner blends that fetch over the pass's colour:
+
+```
+colour.rgb = mix(retail.rgb, mirror.rgb, F)      F = F0 + (1 - F0) (1 - cos)^k,  F0 = 0.04, k = 2
+cos = |eye ray . n|,  n = normalize(bump.rg * 0.5, 1)   (world z tilted by the bump map's texel)
+```
+
+| Angle to the water's normal | 0 | 30 | 45 | 60 | 65 | 72 | 75 | 85 | 89 |
+|---|---|---|---|---|---|---|---|---|---|
+| `F` | 0.04 | 0.06 | 0.12 | 0.28 | 0.36 | 0.50 | 0.57 | 0.84 | 0.97 |
+
+The curve is art-directed, not physical (Schlick's `F0` 0.02, `k` 5 gives 0.08 to 0.16 at the 65 to 72 degrees a player above the lake sees, too faint to show the cliffs). `WATER_F0` and `WATER_K` (`psh::water_fresnel`) are its two constants; the WGSL's `XPS_MIRROR_K` repeats `k` (`the_wgsl_takes_the_curves_exponent`).
+
+The alpha is retail's. The eye ray is the fragment's pixel taken back through the draw's own rows (`psh::water_fresnel::eye_rows`: the inverse of `c[0]`, `c[1]`, `c[3]` after `c[10]`, `c[11]` and the render scale are undone), so it follows the camera the ocean is drawn with; a view whose rows make no camera keeps the retail colour.
+
+The rows, `F0` and the tilt (`TILT`) are a block at binding 3 of group 0 (`ocean_gpu::fresnel_block`). The frame tells the stage the row through `ExternalAttachments::full_reflections`; Retail and Planar draw the retail program, which the scope does not reach (`reflections_full_compiles_the_mirror_weighed_and_retail_stays_as_it_was`, `without_the_bit_the_pass_is_retails_byte_for_byte`). The weight and blend on the GPU match the CPU's (`the_shaders_weight_and_blend_are_the_cpus`).
+
+Each frame the ocean draws counts the program it drew with in `render.stats`' `water.drawn` (`oceans_fresnel`, `oceans_retail`, `oceans_fresnel_no_mirror` for Full on a pass with no stage on target `0x15`; `ocean_gpu::OceanChoice`), and a change of program is logged once (`ocean program: Fresnel ocean on: ...`, target `native_ocean`).
+
+What to expect: the weight follows the angle, not the distance. From 62 units over Delta Halo's lake, pitched 0.4 down, the screen's centre meets the water at about 67 degrees, `F` about 0.4, and water 15 degrees above the horizon reaches about 0.57 (`the_lab_lake_view_meets_the_water_at_its_weights`); the lake there visibly mirrors the cliffs, and its bump contrast drops by about `F`. Measure the weight against Planar, not Retail: Retail's target `0x15` holds the sky alone, Planar's and Full's the replayed world.
+
+The lakes and pools do not share the ocean's combine: a lake's or pool's mirror replaces its pass's own reflection fetch, and the material's combiners weigh it (`r0 = t3.a * t1` in `water_pool`), so their weight is the art's at every row.
 
 #### The probe
 

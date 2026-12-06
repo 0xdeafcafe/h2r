@@ -310,6 +310,8 @@ impl native_render::Stage for OceanPass {
         let (color, depth, formats) = (t.color.clone(), t.depth.clone(), (t.color_format, t.depth_format));
         let (guest_size, size, z_scale, constants) = (view.guest_size, view.size, view.z_scale, view.constants);
         let (sampled, target_sizes) = (t.sampled.clone(), self.target_sizes.clone());
+        // Reflections Full weighs the mirror by the angle it is seen at.
+        let fresnel = t.full_reflections;
         crate::native_targets_glue::encoded(move |encoder| {
             let mut gpu = GPU.lock().unwrap_or_else(|e| e.into_inner());
             if gpu.as_ref().is_none_or(|(d, set)| *d != device || !set.holds(&program)) {
@@ -334,6 +336,7 @@ impl native_render::Stage for OceanPass {
                 time,
                 grid: &grid,
                 target_sizes: &target_sizes,
+                fresnel,
             };
             let mut target = OceanTarget {
                 device: &device,
@@ -350,10 +353,15 @@ impl native_render::Stage for OceanPass {
                 z_scale,
                 sampled: &sampled,
             };
-            // `drawn.oceans` counts the frames the pass records; a refusal is
-            // counted by its cause's first word and logged once in full.
+            // `drawn.oceans` counts the frames the pass records, and
+            // `drawn.oceans_fresnel` (or `oceans_retail`,
+            // `oceans_fresnel_no_mirror`) the program it drew with; a refusal
+            // is counted by its cause's first word and logged once in full.
             match set.record(&mut target, &draw) {
-                Ok(()) => render_bridge::water_stats::drawn("oceans"),
+                Ok(choice) => {
+                    render_bridge::water_stats::drawn("oceans");
+                    render_bridge::water_stats::drawn(choice.drawn_key());
+                }
                 Err(cause) => {
                     render_bridge::gap::once(format_args!("water ocean: {cause}"));
                     let name = cause.split(':').next().unwrap_or(&cause);

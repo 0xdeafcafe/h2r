@@ -186,12 +186,18 @@ fn draw_waveform(ui: &Ui, origin: [f32; 2], width: f32, peaks: &[[i16; 2]]) {
     .filled(true)
     .build();
     let mid = origin[1] + WAVE_HEIGHT * 0.5;
+    // The centre line under the bars, 1 pt, the rule colour.
+    dl.add_line([origin[0], mid.round() + 0.5], [origin[0] + width, mid.round() + 0.5], theme::RULE).build();
     let column = width / peaks.len().max(1) as f32;
     for (i, [low, high]) in peaks.iter().enumerate() {
         let x = origin[0] + i as f32 * column;
         let top = mid - f32::from(*high) / 32768.0 * WAVE_HEIGHT * 0.5;
         let bottom = mid - f32::from(*low) / 32768.0 * WAVE_HEIGHT * 0.5;
-        dl.add_rect([x, top], [x + column, bottom.max(top + 1.0)], [theme::TEXT[0], theme::TEXT[1], theme::TEXT[2], 0.7])
+        // A silent column draws nothing: the rule line shows through.
+        if bottom - top < 1.0 {
+            continue;
+        }
+        dl.add_rect([x, top], [x + column, bottom], theme::DIM)
             .filled(true)
             .build();
     }
@@ -311,8 +317,8 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
             let at = origin[0] + (state.position_ms.min(duration) as f32 / duration as f32) * width;
             dl.add_rect(
                 [at, origin[1]],
-                [at + 2.0, origin[1] + WAVE_HEIGHT],
-                theme::WIDGET_FOCUS,
+                [at + 1.0, origin[1] + WAVE_HEIGHT],
+                theme::ACCENT,
             )
             .filled(true)
             .build();

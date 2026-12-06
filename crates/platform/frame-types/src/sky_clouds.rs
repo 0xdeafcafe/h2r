@@ -55,7 +55,7 @@ pub struct SkyClouds {
     /// How many times longer the clouds are drawn out along the wind than
     /// across it, 1 or more (wisps: 3 to 4).
     pub stretch: f32,
-    /// How far the detail curls round the shape, 0 to 1, so frayed edges
+    /// How far the detail curls round the shape, 0 to 2, so frayed edges
     /// swirl into strands.
     pub curl: f32,
     /// March every pixel rather than one in four, for a thin wispy layer
@@ -67,10 +67,9 @@ pub struct SkyClouds {
     pub shape_size: f32,
     pub detail_size: f32,
     pub weather_size: f32,
-    /// The sun's light on the clouds: a tint and a strength. The strength
-    /// always scales it; the tint is the colour under the Dynamic
-    /// lighting's sun or where the map's sky cube is not drawn, and the
-    /// cube's brightest lobe's hue otherwise.
+    /// The sun's light on the clouds: a tint and a strength, under the
+    /// Dynamic lighting's sun and the item's own alike (the map's sky cube
+    /// never sets the sun).
     pub sun_tint: [f32; 3],
     pub sun_strength: f32,
     /// The sky's light on the clouds (at a cloud's top) where the map's sky
@@ -78,9 +77,10 @@ pub struct SkyClouds {
     /// share of it left at a cloud's base, 0 to 1.
     pub ambient: [f32; 3],
     pub ambient_bottom: f32,
-    /// Where the sun is when neither the Dynamic lighting nor the map's sky
-    /// cube gives one: azimuth from +x towards +y and elevation above the
-    /// horizon, degrees.
+    /// Where the sun is when the Dynamic lighting gives none: azimuth from
+    /// +x towards +y and elevation above the horizon, degrees.
+    /// `render.clouds` reports the map's sky cube's brightest lobe (its
+    /// painted glow) to set them by.
     pub sun_azimuth_deg: f32,
     pub sun_elevation_deg: f32,
     /// How far the march goes; the coverage ends from 35% to 80% of it
@@ -162,7 +162,6 @@ impl SkyClouds {
             ("detail", self.detail),
             ("cloud_type", self.cloud_type),
             ("style", self.style),
-            ("curl", self.curl),
             ("deck", self.deck),
             ("ambient_bottom", self.ambient_bottom),
             ("sky_depth", self.sky_depth),
@@ -175,6 +174,9 @@ impl SkyClouds {
         let finite = [self.altitude, self.wind[0], self.wind[1], self.sun_azimuth_deg];
         if finite.iter().any(|v| !v.is_finite()) {
             return Err("altitude, wind and sun_azimuth_deg must be finite".into());
+        }
+        if !(0.0..=2.0).contains(&self.curl) {
+            return Err(format!("curl must be in 0..=2, not {}", self.curl));
         }
         if !(1.0..=16.0).contains(&self.stretch) {
             return Err(format!("stretch must be in 1..=16, not {}", self.stretch));
@@ -286,12 +288,12 @@ pub const FIELDS: &[(&str, &str)] = &[
     ("style", "0 cumulus billows to 1 wisps"),
     ("deck", "0 towers to 1 decks"),
     ("stretch", "drawn out along the wind, 1 to 16"),
-    ("curl", "how far the detail and the shape curl, 0 to 1"),
+    ("curl", "how far the detail and the shape curl, 0 to 2"),
     ("full_res", "march every pixel: 1 on, 0 off"),
     ("shape_size", "world units a tile of the shape noise"),
     ("detail_size", "world units a tile of the detail noise"),
     ("weather_size", "world units a tile of the weather map"),
-    ("sun_tint.r", "the sun's tint without a sky cube or under the Dynamic sun, red"),
+    ("sun_tint.r", "the sun's tint, red"),
     ("sun_tint.g", "the sun's tint, green"),
     ("sun_tint.b", "the sun's tint, blue"),
     ("sun_strength", "the sun's strength on the clouds"),
@@ -393,6 +395,8 @@ mod tests {
         assert!(SkyClouds::parse("cloud_type: 1.2\n").unwrap_err().contains("cloud_type"));
         assert!(SkyClouds::parse("style: 2\n").unwrap_err().contains("style"));
         assert!(SkyClouds::parse("curl: -1\n").unwrap_err().contains("curl"));
+        assert!(SkyClouds::parse("curl: 2.5\n").unwrap_err().contains("curl"));
+        assert_eq!(SkyClouds::parse("curl: 1.6\n").map(|c| c.curl), Ok(1.6));
         assert!(SkyClouds::parse("deck: 1.5\n").unwrap_err().contains("deck"));
         assert!(SkyClouds::parse("stretch: 0.5\n").unwrap_err().contains("stretch"));
         assert!(SkyClouds::parse("ambient_bottom: -0.1\n").unwrap_err().contains("ambient_bottom"));
