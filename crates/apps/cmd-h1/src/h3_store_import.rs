@@ -339,6 +339,11 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         Store::open_game(Game::Halo3, &root).map_err(|e| anyhow!("{}: {e}", root.display()))?;
     let version = converter_version();
     let stale = store.converter().as_deref() != Some(version.as_str());
+    // The store's sources were done under the converter it records; under
+    // a new one none is, the maps this run leaves alone included.
+    if stale {
+        store.forget_sources().map_err(|e| anyhow!("{e}"))?;
+    }
     let mut sum = Summary::default();
     for stem in r.maps {
         let source = source_of(stem);
