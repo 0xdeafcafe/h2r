@@ -1703,7 +1703,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                 // the image at the bumped coordinates.
                 let fetch = if textures[i] == Some(TextureDim::Cube) {
                     format!(
-                        "let r = xps_ssr_pool_r(i.t{}, bump);\n        t{i} = xps_ssr_fetch_pool_cube({});",
+                        "let r = xps_ssr_pool_r(i.t{}, bump);\n        t{i} = xps_ssr_fetch_pool_cube({}, r);",
                         super::ssr::POOL_VIEW_COORD,
                         sample("r")
                     )
