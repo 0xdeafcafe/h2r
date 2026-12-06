@@ -208,7 +208,7 @@ impl ConsoleUi {
             self.chat_shown = true;
         }
         if ui.is_item_hovered() {
-            ui.tooltip_text("Start a new Rush session. The current one keeps running in Rush.");
+            ui.tooltip_text("Start a new Rush session; the current one keeps running in Rush");
         }
         ui.same_line();
         if controls::action(ui, "Close chat", "console-chat-close") {
