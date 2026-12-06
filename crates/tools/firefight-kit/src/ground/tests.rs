@@ -358,3 +358,55 @@ fn ground_cuts_classes_from_the_end_to_fit() {
         .to_string();
     assert!(error.contains("hunter "), "{error}");
 }
+
+fn stand_at(x: f32, y: f32) -> Marker {
+    Marker {
+        position: [x, y, 0.],
+        facing: 1.5,
+    }
+}
+
+#[test]
+fn the_probe_squad_starts_at_its_stands_in_the_nearest_zone() {
+    let base = testkit::court();
+    let mut labels = placed();
+    labels.stands = vec![stand_at(20., 20.), stand_at(10., 7.), stand_at(14., 2.)];
+    let ground = build(&base, NAME, &labels, &Recipe::new(Mode::Probe)).unwrap();
+    let ai = ai(&ground.bytes);
+    let [squad] = ai.squads.as_slice() else {
+        panic!("expected one probe squad")
+    };
+    // One Elite a stand, in the order given; the zone is the one whose first
+    // firing position is nearest the first stand (drop 1 at (21, 22)).
+    assert_eq!((squad.normal_count, squad.insane_count), (3, 3));
+    assert_eq!(squad.initial_zone, 1);
+    let at: Vec<_> = squad.starting_locations.iter().map(|s| (s.position, s.facing)).collect();
+    assert_eq!(
+        at,
+        labels.stands.iter().map(|m| (m.position, [m.facing, 0.0])).collect::<Vec<_>>()
+    );
+    // No stands: the probe is the zone's first two firing positions, as before.
+    let plain = self::ai(&build(&base, NAME, &placed(), &Recipe::new(Mode::Probe)).unwrap().bytes);
+    assert_eq!(plain.squads[0].starting_locations.len(), 2);
+    // Stands are part of what the ground was built from.
+    let without = build(&base, NAME, &placed(), &Recipe::new(Mode::Probe)).unwrap();
+    assert_ne!(ground.receipt, without.receipt);
+    assert_eq!(
+        ground.receipt.stale(Sha256::of(&base), &placed(), &Recipe::new(Mode::Probe)),
+        Some(Stale::Labels)
+    );
+}
+
+#[test]
+fn stands_belong_to_the_probe_and_are_at_most_sixteen() {
+    let base = testkit::court();
+    let mut labels = placed();
+    labels.stands = vec![stand_at(14., 14.)];
+    let e = build(&base, NAME, &labels, &recipe()).err().expect("the kit takes no stands");
+    assert!(format!("{e:#}").contains("ff_stand"), "{e:#}");
+    labels.stands = vec![stand_at(14., 14.); MAX_STANDS + 1];
+    let e = build(&base, NAME, &labels, &Recipe::new(Mode::Probe)).err().expect("too many");
+    assert!(format!("{e:#}").contains("at most"), "{e:#}");
+    labels.stands = vec![stand_at(f32::NAN, 14.)];
+    assert!(build(&base, NAME, &labels, &Recipe::new(Mode::Probe)).is_err());
+}

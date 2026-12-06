@@ -736,6 +736,7 @@ fn assemble(
         elite_rows,
         &named,
         mode == Mode::Probe,
+        &labels.stands,
     )
     .map_err(anyhow::Error::msg)?;
     // One path a zone, cleared for the widest ship kept.

@@ -44,6 +44,9 @@ fn every_built_in_recipe_parses_and_keeps_the_rules() {
         assert_eq!(r.package_dir(), format!("test-{name}"));
         if *name == "firefight-probe" {
             assert_eq!(r.builder, Builder::FirefightProbe);
+        } else if *name == "vr-range" {
+            assert_eq!(r.builder, Builder::FirefightProbe);
+            assert!(!r.place.is_empty() && !r.stand.is_empty());
         } else {
             assert_eq!(r.builder, Builder::Placements);
             assert!(!r.place.is_empty(), "{name} places something");
@@ -62,12 +65,61 @@ fn every_built_in_recipe_parses_and_keeps_the_rules() {
 }
 
 #[test]
-fn the_firefight_probe_moves_to_another_base_and_rejects_placement_edits() {
+fn the_firefight_probe_moves_to_another_base_and_takes_placements_and_stands() {
     let mut r = built_in_named("firefight-probe").unwrap().on_base("lockout").unwrap();
     assert_eq!(r.builder, Builder::FirefightProbe);
     assert_eq!(r.package_dir(), "test-firefight-probe-lockout");
     r.clear = Clear::All("all".into());
-    assert!(r.validate().unwrap_err().to_string().contains("placement edits"));
+    r.stand.push(Stand { at: [5.0, 0.0, 0.0], facing: 180.0 });
+    r.validate().unwrap();
+    // The Elites are the probe's: a placement recipe has none to stand.
+    let e = Recipe::from_toml(
+        "name = \"t\"\ntitle = \"T\"\npurpose = \"p\"\nbase = \"fixture\"\nfidelity = \"full\"\n[[stand]]\nat = [1, 0, 0]\n",
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(e.contains("firefight-probe"), "{e}");
+    // The probe's recipe does not build as a placement package.
+    let d = dir("probe-package");
+    let e = build_package(MapSource::file(d.join("none.map")), &r, &d).unwrap_err().to_string();
+    assert!(e.contains("Firefight kit"), "{e}");
+}
+
+#[test]
+fn vr_range_is_one_spawn_twelve_weapons_and_four_elites_in_view() {
+    let r = built_in_named("vr-range").unwrap();
+    let on = |b: &str| r.place.iter().filter(|p| p.block == b).count();
+    assert_eq!((on("starting_locations"), on("netgame_equipment")), (1, 12));
+    let row: Vec<f32> = r.place.iter().filter(|p| p.block == "netgame_equipment").map(|p| p.at[1]).collect();
+    // 1.5 m apart: half a world unit of 3.048 m.
+    assert!(row.windows(2).all(|w| (w[1] - w[0] - 0.5).abs() < 1e-4), "{row:?}");
+    let metres: Vec<f32> = r.stand.iter().map(|s| (s.at[0].hypot(s.at[1])) * 3.048).collect();
+    for (m, want) in metres.iter().zip([5.0, 10.0, 20.0, 40.0]) {
+        assert!((m - want).abs() < want * 0.1, "{m} for {want}");
+    }
+}
+
+#[test]
+fn stands_drop_onto_the_floor_from_the_anchor_and_look_back_at_it() {
+    let floor = Tri {
+        p: [[-50.0, -50.0, 2.0], [50.0, -50.0, 2.0], [0.0, 50.0, 2.0]],
+        n: [0.0, 0.0, 1.0],
+    };
+    // Anchored at (10, 0), facing +y.
+    let frame = Frame { pos: [10.0, 0.0, 2.0], yaw: std::f32::consts::FRAC_PI_2 };
+    let back = stand_on(&[floor], frame, &Stand { at: [4.0, 1.0, 0.0], facing: 180.0 }).unwrap();
+    // Forward is +y, left is -x; the Elite stands on the floor and looks back.
+    assert!(close(back.pos, [9.0, 4.0, 2.0 + FLOOR_LIFT]), "{:?}", back.pos);
+    assert!((back.yaw - (std::f32::consts::FRAC_PI_2 + std::f32::consts::PI)).abs() < 1e-4);
+    let e = stand_on(&[floor], frame, &Stand { at: [5000.0, 0.0, 0.0], facing: 0.0 }).unwrap_err();
+    assert!(e.contains("no floor under"), "{e}");
+    // The default facing is back at the anchor.
+    let r = recipe("builder = \"firefight-probe\"\n[[stand]]\nat = [2, 0, 0]\n");
+    assert_eq!(r.stand[0].facing, 180.0);
+    // The fixture has no floor: the recipe's stand is refused by name.
+    let d = dir("stands");
+    let e = stand_points(&session(&d), &r).unwrap_err().to_string();
+    assert!(e.contains("stand 0: no floor under"), "{e}");
 }
 
 #[test]
