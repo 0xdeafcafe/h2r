@@ -980,6 +980,16 @@ pub fn surface(tris: &[Tri], ray: &Ray) -> Option<Vec3> {
 /// level's flatness let it come closer.
 pub const FRAME_DISTANCE: f32 = 1.4;
 
+/// How far the opening view ([`Camera::frame_play`]) turns off looking
+/// square along the level's shorter side: 15 degrees.
+pub const PLAY_YAW_OFF: f32 = 15.0 * std::f32::consts::PI / 180.0;
+/// How far the opening view looks down: 30 degrees.
+pub const PLAY_PITCH: f32 = 30.0 * std::f32::consts::PI / 180.0;
+/// The opening view's fill of the picture's half-width and half-height:
+/// the side corners run an eighth of the half-width past the edges (a
+/// box's corners are its emptiest part), the height stops just inside.
+pub const PLAY_FILL: [f32; 2] = [1.25, 0.95];
+
 /// The sky's near plane, in its model's units ([`Camera::sky_view_proj`]).
 pub const SKY_NEAR: f32 = 0.05;
 
@@ -1076,6 +1086,53 @@ impl Camera {
             c.distance = (c.distance * extent / fill).max(1.0);
         }
         c
+    }
+    /// A camera on `bounds`' centre from `yaw` and `pitch`, drawn back or
+    /// in until the box's corners reach `fill[0]` of the picture's
+    /// half-width or `fill[1]` of its half-height at `aspect`, whichever
+    /// comes first. A fill over 1 lets the corners run past that edge.
+    pub fn fit_view(bounds: &Bounds, aspect: f32, yaw: f32, pitch: f32, fill: [f32; 2]) -> Self {
+        let mut c = Self::frame(bounds);
+        c.yaw = yaw;
+        c.pitch = pitch;
+        if bounds.is_empty() {
+            return c;
+        }
+        let corners: Vec<Vec3> = (0..8)
+            .map(|k| {
+                std::array::from_fn(|a| if k >> a & 1 == 1 { bounds.max[a] } else { bounds.min[a] })
+            })
+            .collect();
+        for _ in 0..12 {
+            let mut extent = 0.0f32;
+            for &p in &corners {
+                match c.project(p, aspect) {
+                    Some([u, v]) => {
+                        extent = extent
+                            .max((2.0 * u - 1.0).abs() / fill[0])
+                            .max((2.0 * v - 1.0).abs() / fill[1]);
+                    }
+                    None => extent = extent.max(4.0),
+                }
+            }
+            if extent <= 1e-4 {
+                break;
+            }
+            c.distance = (c.distance * extent).max(1.0);
+        }
+        c
+    }
+    /// The view a level opens on ([`PLAY_YAW_OFF`], [`PLAY_PITCH`],
+    /// [`PLAY_FILL`]): low and three-quarter, the box's longer ground side
+    /// across the picture, its height filling the picture and its side
+    /// corners let run a little past the edges, so the level fills the
+    /// view. Looking along the shorter side, turned [`PLAY_YAW_OFF`] off it.
+    pub fn frame_play(bounds: &Bounds, aspect: f32) -> Self {
+        let wide_x = bounds.is_empty() || bounds.max[0] - bounds.min[0] >= bounds.max[1] - bounds.min[1];
+        // At yaw 0 the camera looks down -x and the picture's width runs
+        // along y; at 90 degrees it runs along x.
+        let base = if wide_x { std::f32::consts::FRAC_PI_2 } else { 0.0 };
+        Self::fit_view(bounds, aspect, base + PLAY_YAW_OFF, PLAY_PITCH, PLAY_FILL)
     }
     pub fn forward(&self) -> Vec3 {
         if let Some(exact) = &self.exact {

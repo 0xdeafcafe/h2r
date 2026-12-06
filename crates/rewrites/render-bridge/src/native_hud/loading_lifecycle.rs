@@ -54,7 +54,8 @@ fn place_renderer(b: &mut hooks::Builder) {
     b.raw()
         .implement_async(&points::UI_LOADING_DRAW, "native_ui_loading_draw", |cx| {
             Box::pin(async move {
-                let active = cx.write(loading::draw)?;
+                // A tool's game draws no loading screen (loading_share::quiet).
+                let active = !crate::loading_share::quiet() && cx.write(loading::draw)?;
                 let eax = (cx.entry().eax & !0xff) | u32::from(active);
                 Ok(Ret::new(eax, 0))
             })
@@ -68,7 +69,9 @@ fn place_renderer(b: &mut hooks::Builder) {
             |cx| {
                 Box::pin(async move {
                     let progress = cx.arg(0)?;
-                    super::strings::progress::draw(&cx, progress).await?;
+                    if !crate::loading_share::quiet() {
+                        super::strings::progress::draw(&cx, progress).await?;
+                    }
                     Ok(Ret::new(0, 4))
                 })
             },

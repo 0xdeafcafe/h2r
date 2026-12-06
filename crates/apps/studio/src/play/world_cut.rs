@@ -1,0 +1,143 @@
+//! When the World cuts from Studio's own frame to the game's
+//! (docs/apps/studio/game-view.md, "No loading screens").
+//!
+//! A game reports its level's map as soon as the level's cache is read,
+//! seconds before the level is drawn, and its picture ring carries
+//! whatever the game presents meanwhile: black, a fade, a cache-copy
+//! percentage, a lobby. The World shows none of it. It keeps Studio's own
+//! frame of the level, with a small progress pill, until the game is in
+//! the level ([`in_level`]) and a frame presented after that moment is in
+//! the ring; then it cuts to the game.
+//!
+//! [`Cut`] is fed every `session.status` the link polls
+//! ([`Cut::observe`]) and asked about the ring's newest frame
+//! ([`Cut::shows`]). It starts over for every game Studio pairs with and
+//! for every map reload Studio asks for.
+use agent_proto::{At, Phase};
+
+/// Whether `at` is a level's gameplay or cutscene, not a load, the main
+/// menu or a lobby. A held or paused game reads as its level (the agent's
+/// pause loop keeps the phase).
+pub fn in_level(at: &At) -> bool {
+    matches!(at.phase, Phase::Gameplay | Phase::Cinematic)
+        && matches!(at.mode.as_deref(), Some("campaign" | "multiplayer"))
+}
+
+/// The World's cut to the game's picture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Cut {
+    /// The game's present count at the first status of the current stretch
+    /// in a level. `None` while the game is loading, in a menu or a lobby,
+    /// or not yet polled.
+    since: Option<u64>,
+}
+
+impl Cut {
+    /// Take in a polled status. `reloading` is a map reload Studio asked
+    /// for that has not finished: the old level's frames give way to the
+    /// load, so the stretch starts again after it.
+    pub fn observe(&mut self, at: &At, reloading: bool) {
+        if reloading || !in_level(at) {
+            self.since = None;
+        } else if self.since.is_none() {
+            self.since = Some(at.present);
+        }
+    }
+
+    /// A new game, or a reload asked for: wait for the level again.
+    pub fn reset(&mut self) {
+        self.since = None;
+    }
+
+    /// Whether the World shows a ring frame presented at `present`: one
+    /// drawn after the game was seen in its level.
+    pub fn shows(&self, present: u64) -> bool {
+        self.since.is_some_and(|since| present > since)
+    }
+
+    /// Whether the game is still on its way into the level.
+    pub fn waiting(&self) -> bool {
+        self.since.is_none()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agent_proto::Boundary;
+
+    fn at(phase: Phase, mode: Option<&str>, present: u64) -> At {
+        At {
+            tick: Some(1),
+            ticks: 1,
+            activation: 1,
+            map_ticks: 1,
+            present,
+            map: Some("ascension".into()),
+            mode: mode.map(str::to_owned),
+            bsp: Some(0),
+            phase,
+            paused: false,
+            boundary: Boundary::Tick,
+        }
+    }
+
+    #[test]
+    fn studios_frame_stays_until_a_frame_after_the_level_is_reached() {
+        let mut cut = Cut::default();
+        // Booting: no status yet, then the load with the level's map named.
+        assert!(cut.waiting() && !cut.shows(1));
+        cut.observe(&at(Phase::Loading, None, 40), false);
+        assert!(cut.waiting());
+        assert!(!cut.shows(41), "a loading frame never shows");
+        // The level is up at present 90: frames up to it are the load's.
+        cut.observe(&at(Phase::Gameplay, Some("multiplayer"), 90), false);
+        assert!(!cut.waiting());
+        assert!(!cut.shows(90), "the frame presented as the level came up may be the load's");
+        assert!(cut.shows(91), "the next frame is the level's: cut to the game");
+        // Later polls keep the first moment.
+        cut.observe(&at(Phase::Gameplay, Some("multiplayer"), 200), false);
+        assert!(cut.shows(91));
+    }
+
+    #[test]
+    fn menus_lobbies_and_loads_are_never_the_level() {
+        let mut cut = Cut::default();
+        // The bots path hosts a lobby on the main menu before the level.
+        cut.observe(&at(Phase::Menu, Some("main_menu"), 10), false);
+        assert!(cut.waiting() && !cut.shows(11));
+        // A mode the game does not name is not a level either.
+        cut.observe(&at(Phase::Gameplay, None, 12), false);
+        assert!(cut.waiting());
+        // A campaign cutscene and a held level are the level.
+        cut.observe(&at(Phase::Cinematic, Some("campaign"), 30), false);
+        assert!(cut.shows(31));
+        let mut held = Cut::default();
+        let mut paused = at(Phase::Gameplay, Some("campaign"), 50);
+        paused.paused = true;
+        held.observe(&paused, false);
+        assert!(held.shows(51), "Studio's held start shows its first level frame");
+    }
+
+    #[test]
+    fn a_reload_or_a_new_game_goes_back_to_studios_frame() {
+        let mut cut = Cut::default();
+        cut.observe(&at(Phase::Gameplay, Some("campaign"), 100), false);
+        assert!(cut.shows(101));
+        // Studio asked for a map reload: the old level is still up when
+        // the status comes, but its next frames are the reload's.
+        cut.observe(&at(Phase::Gameplay, Some("campaign"), 120), true);
+        assert!(!cut.shows(121));
+        cut.observe(&at(Phase::Loading, Some("campaign"), 130), false);
+        assert!(!cut.shows(131));
+        cut.observe(&at(Phase::Gameplay, Some("campaign"), 160), false);
+        assert!(!cut.shows(160) && cut.shows(161));
+        // A load from elsewhere (game.load) shows as Loading too.
+        cut.observe(&at(Phase::Loading, Some("campaign"), 170), false);
+        assert!(cut.waiting() && !cut.shows(171));
+        // A new game: start over.
+        cut.observe(&at(Phase::Gameplay, Some("campaign"), 180), false);
+        cut.reset();
+        assert!(cut.waiting() && !cut.shows(500));
+    }
+}

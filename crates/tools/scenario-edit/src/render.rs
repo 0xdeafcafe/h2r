@@ -138,6 +138,21 @@ struct Uniforms {
     sun_color: [f32; 4],
     fog_color: [f32; 4],
     fog_range: [f32; 4],
+    /// The backdrop's colour around the level ([`backdrop`]): linear rgb,
+    /// w 1 when set. Read by the backdrop shader only.
+    backdrop: [f32; 4],
+}
+
+/// The backdrop's colour around the level: the map's fog colour (linear)
+/// while it has fog and the Fog layer shows, so the picture around the
+/// level is the map's air, not the editor's near-black; else none (w 0).
+pub(crate) fn backdrop(atmosphere: &AtmosphereUniforms, fog_shown: bool) -> [f32; 4] {
+    if fog_shown && atmosphere.fog_range[2] > 0.5 {
+        let c = atmosphere.fog_color;
+        [c[0], c[1], c[2], 1.0]
+    } else {
+        [0.0; 4]
+    }
 }
 
 /// The scene shader's sun and fog words for an [`Atmosphere`]: the sun's
@@ -180,12 +195,16 @@ impl AtmosphereUniforms {
 
 /// The editor's backdrop behind a map with no sky of its own: a gradient
 /// from [`CLEAR`] at the zenith to a faint horizon (x 1.6), darker below
-/// it (x 0.8), along each pixel's view ray.
+/// it (x 0.8), along each pixel's view ray. A map with fog ([`backdrop`])
+/// has its fog colour at and below the horizon instead, deepening to
+/// half of it at the zenith; behind a sky model, the fog colour below the
+/// horizon in place of the dark ground.
 const SKY_SHADER: &str = r#"
 struct U {
     view_proj: mat4x4<f32>, eye: vec4<f32>,
     right: vec4<f32>, up: vec4<f32>, forward: vec4<f32>, lens: vec4<f32>,
     sun: vec4<f32>, sun_color: vec4<f32>, fog_color: vec4<f32>, fog_range: vec4<f32>,
+    backdrop: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: U;
 struct V { @builtin(position) clip: vec4<f32>, @location(0) ndc: vec2<f32> };
@@ -202,9 +221,16 @@ struct V { @builtin(position) clip: vec4<f32>, @location(0) ndc: vec2<f32> };
     // The editor's backdrop (linear): the clear at the zenith, a faint
     // horizon, a little darker below. A level with no sky tag reads as
     // the dark viewport, not a pale grey.
-    let zenith = vec3<f32>(0.0103, 0.0110, 0.0137);
-    let horizon = vec3<f32>(0.01648, 0.0176, 0.02192);
-    let ground = vec3<f32>(0.00824, 0.0088, 0.01096);
+    var zenith = vec3<f32>(0.0103, 0.0110, 0.0137);
+    var horizon = vec3<f32>(0.01648, 0.0176, 0.02192);
+    var ground = vec3<f32>(0.00824, 0.0088, 0.01096);
+    // The map's fog (backdrop.w 1): its colour at and below the horizon,
+    // half of it at the zenith, so the air around the level is the map's.
+    if (u.backdrop.w > 0.5) {
+        horizon = u.backdrop.xyz;
+        ground = u.backdrop.xyz;
+        zenith = u.backdrop.xyz * 0.5;
+    }
     var c: vec3<f32>;
     if (d.z >= 0.0) {
         c = mix(horizon, zenith, pow(d.z, 0.6));
@@ -212,7 +238,8 @@ struct V { @builtin(position) clip: vec4<f32>, @location(0) ndc: vec2<f32> };
         c = mix(horizon, ground, pow(-d.z, 0.4));
     }
     // Behind a sky model (fog_range.w 1, the sky's own colour in fog_color):
-    // the tag's clear colour above the horizon, the dark ground below it.
+    // the tag's clear colour above the horizon, the ground below it (the
+    // map's fog when it has some, else dark).
     if (u.fog_range.w > 0.5) {
         c = mix(ground, u.fog_color.xyz, smoothstep(-0.05, 0.0, d.z));
     }
@@ -1819,6 +1846,7 @@ impl Viewport {
                 } else {
                     AtmosphereUniforms::NONE.fog_range
                 },
+                backdrop: backdrop(&self.atmosphere, self.layers.visible(LayerId::Fog)),
             }),
         );
         queue.write_buffer(
@@ -1841,6 +1869,8 @@ impl Viewport {
                     [c[0], c[1], c[2], 0.0]
                 },
                 fog_range: [0.0, 0.0, 0.0, 1.0],
+                // Below the horizon: the map's fog, not the dark ground.
+                backdrop: backdrop(&self.atmosphere, self.layers.visible(LayerId::Fog)),
             }),
         );
         let background = wgpu::LoadOp::Clear(wgpu::Color {
@@ -2190,6 +2220,26 @@ impl Viewport {
     /// The current target size in pixels.
     pub fn size(&self) -> Option<[u32; 2]> {
         self.target.as_ref().map(|t| t.size)
+    }
+}
+
+#[cfg(test)]
+mod backdrop_tests {
+    use super::{AtmosphereUniforms, backdrop};
+
+    /// The picture around the level is the map's fog colour while it has
+    /// fog and the Fog layer shows, and the editor's own backdrop else.
+    #[test]
+    fn the_backdrop_is_the_maps_fog_colour() {
+        let fogged = AtmosphereUniforms {
+            fog_color: [0.2, 0.3, 0.4, 0.5],
+            fog_range: [10.0, 100.0, 1.0, 0.0],
+            ..AtmosphereUniforms::NONE
+        };
+        assert_eq!(backdrop(&fogged, true), [0.2, 0.3, 0.4, 1.0]);
+        assert_eq!(backdrop(&fogged, false)[3], 0.0, "the Fog layer hidden");
+        assert_eq!(backdrop(&AtmosphereUniforms::NONE, true)[3], 0.0, "no fog");
+        assert!(super::SKY_SHADER.contains("u.backdrop.w > 0.5"));
     }
 }
 

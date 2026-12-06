@@ -26,8 +26,12 @@ given. Without a flag, on a terminal, the picker opens.
 
 ## The screen
 
-A Halo 2 block-letter banner with a ring arc, then one section per game
-(Halo 1, Halo 2, Halo 3), each with its own two-line mark. Rows:
+A Halo ring turning in 3D around a block "2r" (`crates/apps/cmd-ark/src/ring.rs`:
+a shaded band with a z-buffer, so the near half passes in front of the
+glyph; cyan inner face, blue hull; 20 frames a second, and dropped on
+terminals under 30 rows). Then one section per game (Halo 1, Halo 2,
+Halo 3), each with its own two-line mark. One row per kind of source:
+two folders of Custom Edition maps are one row. Rows:
 
 | Row | Shown as |
 |---|---|

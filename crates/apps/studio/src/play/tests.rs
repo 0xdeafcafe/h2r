@@ -545,6 +545,39 @@ fn nothing_listening_is_reported() {
     });
 }
 
+/// Every start Studio makes boots `h2 play --editor`, whichever camera or
+/// mode it is for: the World's held start (the fly cam), and the plain
+/// start behind Player, **Run mission**, **Start round** and a script mode.
+/// Editor mode boots the level with no menu, movie or loading screen
+/// (docs/apps/studio/game-view.md, "No loading screens").
+#[test]
+fn every_studio_start_boots_in_editor_mode() {
+    let t = Temp::new("editor-starts");
+    let disc = t.0.join("disc");
+    std::fs::create_dir_all(disc.join("maps")).unwrap();
+    std::fs::write(disc.join("default.xbe"), b"invented").unwrap();
+    let source = disc.join("maps/example.map");
+    std::fs::copy(t.map("example"), &source).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.dispatch(Action::OpenSource(source));
+
+    let mut play = Play::new();
+    play.h2_path = "/opt/h2".into();
+    play.world_size = Some([640, 360]);
+    let has = |l: &launch::Launch, flag: &str| l.command().1.iter().any(|a| a == flag);
+
+    app.pairing.hold_next = true;
+    let held = play.prepare(&mut app).unwrap();
+    assert!(held.editor && has(&held, "--editor") && has(&held, "--editor-hold"), "{}", held.shell_line());
+    assert!(has(&held, "--no-audio") && has(&held, "--editor-size"), "{}", held.shell_line());
+    assert!(!app.pairing.hold_next, "the hold is taken by the one launch");
+
+    let plain = play.prepare(&mut app).unwrap();
+    assert!(plain.editor && has(&plain, "--editor"), "{}", plain.shell_line());
+    assert!(!has(&plain, "--editor-hold"), "{}", plain.shell_line());
+}
+
 #[test]
 fn play_writes_the_edited_map_for_the_override() {
     let t = Temp::new("prepare");

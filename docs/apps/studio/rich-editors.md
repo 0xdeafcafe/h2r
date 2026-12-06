@@ -418,6 +418,8 @@ The embedded source editor has **Save script** to check and compile into
 the editor's map. **Apply to test** compiles the draft and reloads Studio's
 running test of that scenario. Zed and VS Code use a working copy checked
 on save. **Ask AI** edits the draft, with a summary, Review diff and Undo.
+Game type scripts (`.rules`) have their own design, Monaco in one web view:
+[rules-editor.md](rules-editor.md).
 The draft still goes through the compiler when saved or applied.
 
 **What the user does.** With a map open, the Map tool's **Scripts** tab
@@ -1063,6 +1065,8 @@ that can be read, and models that move.
   maps.
 - [live-mirror.md](../live-mirror/live-mirror.md): how edits reach a game.
 - [agent-api.md](agent-api/agent-api.md): the socket API.
+- [rules-editor.md](rules-editor.md): the design for editing game type
+  scripts in Monaco.
 - [shader-instances.md](../../formats/tags/shader-instances.md),
   [shaders.md](../../formats/shaders/shaders.md),
   [hot-iteration.md](../../platform/hot-render/hot-iteration.md): shader layouts,

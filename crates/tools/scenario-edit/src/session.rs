@@ -805,9 +805,20 @@ impl Session {
         let world = self.world().0;
         self.camera = Camera::frame_fill(&frame_bounds(world, &self.markers), FRAME_ASPECT, FRAME_FILL);
     }
-    /// The bounds opening a level frames (the play space, see [`play_bounds`]).
+    /// The bounds **Frame all** frames (the play space, see [`play_bounds`]).
     pub fn play_bounds(&self) -> Bounds {
         play_bounds(self.world().0, &self.markers)
+    }
+    /// The bounds opening a level frames (the tighter play space, see
+    /// [`opening_bounds`]).
+    pub fn opening_bounds(&self) -> Bounds {
+        opening_bounds(self.world().0, &self.markers)
+    }
+    /// Put the camera on the view a level opens on: [`opening_bounds`]
+    /// filling a picture of `aspect` from low and three-quarter
+    /// ([`Camera::frame_play`]).
+    pub fn frame_play(&mut self, aspect: f32) {
+        self.camera = Camera::frame_play(&self.opening_bounds(), aspect);
     }
     /// Point the camera at the selected placement.
     pub fn focus_selected(&mut self) {
@@ -1463,13 +1474,35 @@ pub(crate) fn frame_bounds(world: &[Tri], markers: &[Marker]) -> Bounds {
     bounds
 }
 
-/// What opening a level frames: the play space. With a world and 4 or more
+/// What **Frame all** frames: the play space. With a world and 4 or more
 /// placements, the trimmed placements' box (padded) when the world's longer
 /// horizontal extent is over twice that box's (backdrop geometry far past the
 /// play space), its z range taken from the world triangles inside its XY;
-/// else [`frame_bounds`] (`Frame all` stays the whole structure).
+/// else [`frame_bounds`].
 pub(crate) fn play_bounds(world: &[Tri], markers: &[Marker]) -> Bounds {
-    let all = frame_bounds(world, markers);
+    play_space(world, markers, 2.0, 0.0)
+}
+
+/// What opening a level frames: [`play_bounds`] made tighter. The
+/// structure's vertices are first trimmed of the [`OPEN_WORLD_TRIM`]
+/// fraction at each end of each axis (sky and far backdrop geometry), and
+/// the placements' box takes over when the trimmed structure is over
+/// [`OPEN_WIDER`] times as wide.
+pub(crate) fn opening_bounds(world: &[Tri], markers: &[Marker]) -> Bounds {
+    play_space(world, markers, OPEN_WIDER, OPEN_WORLD_TRIM)
+}
+
+/// The play space: the structure's bounds (its vertices trimmed by
+/// `world_trim` at each end of each axis), or, with 4 or more placements
+/// and the structure over `wider` times as wide as their trimmed, padded
+/// box, that box with the structure's height inside it; with no structure,
+/// [`frame_bounds`].
+fn play_space(world: &[Tri], markers: &[Marker], wider: f32, world_trim: f32) -> Bounds {
+    let mut all = frame_bounds(world, markers);
+    if !world.is_empty() && world_trim > 0.0 {
+        let points: Vec<Vec3> = world.iter().flat_map(|t| t.p).collect();
+        all = trimmed_bounds(&points, world_trim);
+    }
     if world.is_empty() || markers.len() < 4 {
         return all;
     }
@@ -1478,7 +1511,7 @@ pub(crate) fn play_bounds(world: &[Tri], markers: &[Marker]) -> Bounds {
     play.min = geometry::sub(play.min, [FRAME_PAD; 3]);
     play.max = geometry::add(play.max, [FRAME_PAD; 3]);
     let long = |b: &Bounds| (b.max[0] - b.min[0]).max(b.max[1] - b.min[1]);
-    if long(&all) <= 2.0 * long(&play) {
+    if long(&all) <= wider * long(&play) {
         return all;
     }
     let mut out = Bounds::EMPTY;
@@ -1493,6 +1526,10 @@ pub(crate) fn play_bounds(world: &[Tri], markers: &[Marker]) -> Bounds {
     if out.is_empty() {
         return play;
     }
+    // The height stays within the (trimmed) structure's and the
+    // placements': a sky triangle reaching into the box does not stretch it.
+    out.min[2] = out.min[2].max(all.min[2].min(play.min[2]));
+    out.max[2] = out.max[2].min(all.max[2].max(play.max[2]));
     for k in 0..2 {
         out.min[k] = out.min[k].max(play.min[k]);
         out.max[k] = out.max[k].min(play.max[k]);
@@ -1529,3 +1566,9 @@ const FRAME_ASPECT: f32 = 1.4;
 const FRAME_FILL: f32 = 0.8;
 /// The least a level with no structure is framed at, per ground axis.
 const FRAME_MIN: f32 = 12.0;
+/// The fraction of the structure's vertices at each end of each axis
+/// opening a level leaves out ([`opening_bounds`]).
+const OPEN_WORLD_TRIM: f32 = 0.01;
+/// How many times wider than the placements' box the trimmed structure
+/// may be before opening a level frames the placements' box.
+const OPEN_WIDER: f32 = 1.5;

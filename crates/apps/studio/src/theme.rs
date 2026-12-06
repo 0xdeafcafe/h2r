@@ -151,6 +151,13 @@ pub fn missing_glyphs(text: &str) -> Vec<char> {
     out
 }
 
+/// The regular font alone, for a second context (the Game window's):
+/// [`load_fonts`] also sets this thread's bold and caption fonts, which
+/// must stay the main context's.
+pub fn load_body_font(ctx: &mut Context) -> FontId {
+    ctx.font_atlas().add_font(&[source(INTER_REGULAR, FONT_SIZE), icons(FONT_SIZE)])
+}
+
 /// Add the fonts to the context's atlas. The first is the default.
 pub fn load_fonts(ctx: &mut Context) -> Fonts {
     let atlas = ctx.font_atlas();

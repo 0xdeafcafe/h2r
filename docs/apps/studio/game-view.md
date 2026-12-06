@@ -1,7 +1,7 @@
 # The game view: the game's picture inside Studio
 
-Status: Partly built. The frame feed (`render.picture`, GV1), the Game panel (GV2: the ring's picture of the session's game, `game.status`, `game.snapshot`), the editor-mode game (GV3, below: the flag, the hidden-window picture, the suppressed pause menu, `game.start`, `game.stop`, F5 through `game.play`), the one session resolver ("The one session"), the cameras (GV5, `game.camera`: Player, Free and Editor on `render.view`) and the editor-mode overlays (`debug.view` and the selection's `editor.marks`, below) are built; input is not. F5 and `game.start` start the editor-mode game and the panel shows its picture. A game over `tcp://` has no picture in Studio yet: the JPEG stream is not decoded. Editing in the panel is built (PM5: click to select, the gizmo over the picture; "Editing in the panel"). Input capture is built (GV4: Play captures keyboard, mouse and gamepad as `input.pad`; Escape releases; "Input"). Bots are built (PM3: `--bots N`, `bots.add`, `bots.remove`; "Bots"). Pop out of the panel into its own window is not built: Dear ImGui viewports are off in this build (`ui/play.rs`, `POP_OUT_WHY`), and the session reports `placement: "docked"`.
-Code: built in `crates/extensions/agent/src/render/picture.rs` and `crates/extensions/agent-proto/src/picture.rs` (the frame feed, `render.picture`) and in Studio's `crates/apps/studio/src/play/picture.rs` (the ring reader), `src/ui/game_view.rs` (the panel's texture), `src/play/session.rs` (the session resolver), `src/api/game.rs` (`game.status`, `game.snapshot`, `game.start`, `game.stop`, `game.camera`) and `src/api/game_link.rs` (`game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.edit`, `game.control`, `game.settings`); and, for GV3, `crates/apps/cli/src/play_cmd/editor.rs` (the flag, its refusals and `NoStart`), `crates/apps/app` (`AppConfig::hidden`), Studio's `play/launch.rs` (`Launch::editor`), `play.rs` (`start_own`, `OwnGame`) and `play/pair.rs` (`Request::StartOwn`); for GV5, Studio's `play/camera.rs` (`Sync`, the policy; `Play::drive_camera`, once a frame), the Game panel's camera picker in `ui/play.rs` and `game.camera` in `api/game.rs`; for the overlays, Studio's `play/overlays.rs` (`Sync`; `Play::drive_overlays`, once a frame), the panel's overlay menu in `ui/play.rs`, and the game's views in `crates/extensions/agent/src/debug_views/debug_static.rs`; input (GV4) is planned in Studio's `play` and `ui` modules. Tests: `studio::play::session::tests` (the resolver), `studio::play::tests::a_second_game_never_replaces_the_live_session`, `studio::play::tests::a_reconnect_to_another_process_ends_the_session_and_its_pending_writes`, `studio::play::tests::the_one_running_game_is_offered_and_never_connected_on_its_own`, `studio::api::tests::game_tests` (session status, stop refused when not owned, start and stop), `studio::play::camera::tests`, `studio::play::overlays::tests`, `agent::debug_views::debug_static::tests` (spawn points, netgame flags, nav), `cli::play_cmd::editor::tests` (the Start gate), `cli::play_cmd::tests::play_parses_the_editor_flags`, `studio::play::launch::tests`, `agent::render::picture::tests`, `studio::play::picture::tests`, `headless::tests::the_game_panel_shows_the_picture_and_its_stall`; editing in the panel in `ui/game_view.rs` (`click_picture`, the picture gizmo) and `viewport.rs` (`pick_click`, `gizmo_action`, `ViewportView::picture_gizmo`).
+Status: Partly built. The frame feed (`render.picture`, GV1), the Game panel (GV2: the ring's picture of the session's game, `game.status`, `game.snapshot`), the editor-mode game (GV3, below: the flag, the hidden-window picture, the suppressed pause menu, `game.start`, `game.stop`, F5 through `game.play`), the one session resolver ("The one session"), the cameras (GV5, `game.camera`: Player, Free and Editor on `render.view`) and the editor-mode overlays (`debug.view` and the selection's `editor.marks`, below) are built; input is not. F5 and `game.start` start the editor-mode game and the panel shows its picture. A game over `tcp://` has no picture in Studio yet: the JPEG stream is not decoded. Editing in the panel is built (PM5: click to select, the gizmo over the picture; "Editing in the panel"). Input capture is built (GV4: Play captures keyboard, mouse and gamepad as `input.pad`; Escape releases; "Input"). Bots are built (PM3: `--bots N`, `bots.add`, `bots.remove`; "Bots"). Pop out is built: the panel moves into Studio's Game window and snaps back (`game.placement`; "Pop out").
+Code: built in `crates/extensions/agent/src/render/picture.rs` and `crates/extensions/agent-proto/src/picture.rs` (the frame feed, `render.picture`) and in Studio's `crates/apps/studio/src/play/picture.rs` (the ring reader), `src/app/game_window.rs`, `src/ui/game_window.rs` and `src/main.rs` (`GameWin`: the Game window), `src/ui/game_view.rs` (the panel's texture), `src/play/session.rs` (the session resolver), `src/api/game.rs` (`game.status`, `game.snapshot`, `game.start`, `game.stop`, `game.camera`) and `src/api/game_link.rs` (`game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.edit`, `game.control`, `game.settings`); and, for GV3, `crates/apps/cli/src/play_cmd/editor.rs` (the flag, its refusals and `NoStart`), `crates/apps/app` (`AppConfig::hidden`), Studio's `play/launch.rs` (`Launch::editor`), `play.rs` (`start_own`, `OwnGame`) and `play/pair.rs` (`Request::StartOwn`); for GV5, Studio's `play/camera.rs` (`Sync`, the policy; `Play::drive_camera`, once a frame), the Game panel's camera picker in `ui/play.rs` and `game.camera` in `api/game.rs`; for the overlays, Studio's `play/overlays.rs` (`Sync`; `Play::drive_overlays`, once a frame), the panel's overlay menu in `ui/play.rs`, and the game's views in `crates/extensions/agent/src/debug_views/debug_static.rs`; input (GV4) is planned in Studio's `play` and `ui` modules. Tests: `studio::play::session::tests` (the resolver), `studio::play::tests::a_second_game_never_replaces_the_live_session`, `studio::play::tests::a_reconnect_to_another_process_ends_the_session_and_its_pending_writes`, `studio::play::tests::the_one_running_game_is_offered_and_never_connected_on_its_own`, `studio::api::tests::game_tests` (session status, stop refused when not owned, start and stop), `studio::play::camera::tests`, `studio::play::overlays::tests`, `agent::debug_views::debug_static::tests` (spawn points, netgame flags, nav), `cli::play_cmd::editor::tests` (the Start gate), `cli::play_cmd::tests::play_parses_the_editor_flags`, `studio::play::launch::tests`, `agent::render::picture::tests`, `studio::play::picture::tests`, `headless::tests::the_game_panel_shows_the_picture_and_its_stall`; for Pop out, `studio::app::game_window::tests` (the placement, close as snap back, session.json, the focused surface), `studio::api::tests::game_tests::placement_is_refused_without_a_window` and `studio::api::tests::game_tests::placement_moves_the_picture_and_keeps_its_one_subscription`; editing in the panel in `ui/game_view.rs` (`click_picture`, the picture gizmo) and `viewport.rs` (`pick_click`, `gizmo_action`, `ViewportView::picture_gizmo`).
 Switch: none.
 
 Studio has a **Game** panel that shows a running game's own frames, live.
@@ -32,7 +32,7 @@ watches it, edits it only under the pairing's existing consent
 | F5 | `Resolver::play_route`: a connected session is focused or resumed; a starting or reconnecting one absorbs the press (a second F5 is refused as "wait for the game link"); with none, this document's game starts |
 | Access | a launched game opens in Edit; a connected game opens read-only (View). `game.edit {enabled: true}` grants the solo edit lease once; the document can change locally in View and nothing is sent. Edit starts with the selected draft operation and never drains unrelated pending edits ([realtime-edits.md](realtime-edits.md)) |
 | Batch workers | a `playtest.*` worker (`h2 sim batch`) is never the interactive game: `Resolver::mark_worker` names its pid or socket and the finder, `game.list`, F5's pairing step and `game.connect` skip it |
-| One picture | the Game panel, `game.snapshot` and a later pop-out read one `render.picture` ring subscription (`Bridge.picture`). Moving the panel between the dock and a window keeps the session, its camera, pause and stream; only the surface changes |
+| One picture | the Game panel, `game.snapshot` and the Game window read one `render.picture` ring subscription (`Bridge.picture`). Moving the panel between the dock and the Game window keeps the session, its camera, pause, stream and input capture; only the surface changes ("Pop out") |
 
 `game.status` returns the session with its origin, rights, access, endpoint,
 map, tick and placement beside the link and the picture
@@ -174,7 +174,7 @@ sealed scene at a tick, not whatever was last presented.
 | Edits | the pairing starts in Edit, as a game Studio launches does |
 | Socket | the private socket Studio names (`H2_AGENT=<cache>/editor-<pid>-<n>.sock`), which other clients do not discover as the shared game |
 | Light | an editor launch passes `--no-audio` (no output device; the meters still read) and `--editor-size WxH`, the World view's size in points, so the hidden window and the picture are that size and no larger (`Launch::command`, `Play::world_size`) |
-| Loading screen | none: `level_boot::set_editor` turns off the campaign loading widget (`loading_widget::eligible`), so the level request goes through the plain main-menu replacement (`MenuRequest`) and no screen is drawn over the load |
+| Loading screen | none, and Studio shows none of the load ([No loading screens](#no-loading-screens)) |
 | Hold | `--editor-hold` (editor only): the level's load pauses the game through the agent's pause (`Agent::hold`, set by `boot` as `level_boot::set_holder`), with no client and no time limit but a day's. The pause lands at the next game tick, so the level is drawn and its camera is Studio's, with the sim stopped after that one tick. `session.resume` runs it ([Run the preview](#held-until-full)) |
 | Pause | paused when Studio says so (or held, above); never by a focus change of its own |
 | Menus | the in-game pause menu is suppressed: `editor::NoStart`, a pad gate added after the debug menu's, clears Start on every pad (the window's Escape and `input.pad` too), so the guest never sees it; Start goes to Studio |
@@ -251,6 +251,47 @@ the next tick, pixels and vertices at the next frame, and a structural
 change by a build and a reload that Studio starts itself, restoring the
 player's place (`play::playtest`, which does this for F5 today). In own
 mode nothing waits in Pending for a click.
+
+#### No loading screens
+
+A Studio start goes from Studio's own frame of the level straight to the
+game's render, in every mode: the held start (fly cam), Player, **Run
+mission**, **Start round**, a script mode, the walkthrough, Forge, bots,
+a package preview and a map reload. No Halo 2 menu, movie or loading
+screen is drawn in the World.
+
+```text
+World:  Studio's frame + "Loading <level>…" pill ──► the game's render
+Game:   boot ─► load (map named) ─► level up at present N ─► frame N+1
+                                                           ▲ the cut
+```
+
+Every Studio launch is `h2 play --editor` (`Play::prepare_launch` has no
+other kind), and the game skips each screen on its side:
+
+| Screen | Where it comes from | How an editor-mode game skips it |
+|---|---|---|
+| Intro movies, attract film | `movies_glue`, the attract install in `boot` | a `--level` boot plays no movies unless `--movies DIR` is given, which Studio never passes (`movies_glue::why_off`); no attract film in editor mode |
+| Press start, main menu, sign-in | the shell's first `request_mainmenu` | replaced by the level request (`level_boot::MenuRequest`); the main-menu map is not loaded |
+| Campaign loading widget (screen `0xd1`, the wordmark and bands) | `loading_widget::CampaignWidget` on the main-menu map | not installed: `loading_widget::eligible` is false in editor mode |
+| Loading draw (`0x289e0`) and the cache-copy "Loading N%" line (`0x2233a0`) | `native_hud::loading_lifecycle` | skipped: `level_boot::set_editor` sets `render_bridge::loading_share::set_quiet`, and both hooks draw nothing while it is on. A player's game never sets it |
+| The bots path's lobby and its load | `editor_bots::host`, a System Link lobby on the main-menu map | drawn by the game, never shown: the World waits for the level (below) |
+| A level's own opening fade or cutscene | the level's scripts | kept: it is the level's render |
+
+On Studio's side the World keeps its own frame until the game's first
+frame in the level (`play::world_cut::Cut`). A game names its level's map
+as soon as the cache is read, before the level is drawn, so the map alone
+is not the cut.
+
+Each polled `session.status` feeds `Cut::observe`: the
+first status with phase `gameplay` or `cinematic` and mode `campaign` or
+`multiplayer` records its present count, and the World shows the ring's
+frame only once that frame's present count is higher
+(`PlayUi::show_engine_picture`). A load, the main menu, a lobby or a
+reload Studio asked for (`reload_copy`) starts the wait over; so does
+every new pairing. While it waits, the canvas draws Studio's own frame
+with a pill at its bottom left, a spinner and `Loading <level>…`
+(`PlayUi::world_loading`, `toasts::loading`).
 
 ### Bots
 
@@ -392,6 +433,39 @@ picture's presses through the viewport's own code.
 In Player, and for a connected game, Studio sends no pose, so the
 picture is only shown and its toolbar is off.
 
+### Pop out
+
+**Pop out** on the Game view's row (or View > Game in its own window,
+or `game.placement {to: "window"}`) moves the picture into Studio's
+**Game window**, an OS window of its own. **Snap back** in its bar, Snap
+game back on the dock's run row, the menu item again,
+`game.placement {to: "docked"}` or the window's close button bring it
+back.
+
+```text
+ Pop out / View menu / game.placement ─> app.game_window.request
+        │
+        ▼  main.rs, about_to_wait: take_request
+ GameWin::open (winit window + wgpu surface + own Dear ImGui context)
+        │                                       closed by Snap back,
+        ▼  each main frame, after it             the API or its close button
+ ui::game_window: bar + picture + input ──────> GameWin::close ─> docked
+        │
+        └─ reads Bridge.picture (the one ring) and feeds play::input::Capture
+```
+
+| Part | How |
+|---|---|
+| Mechanism | a second winit window Studio owns (`main.rs`, `GameWin`) with its own wgpu surface on the main window's instance and device, and its own Dear ImGui context, `WinitPlatform` and `WgpuRenderer`. Only one context is current at a time: `with_game_ctx` suspends Studio's around the Game window's events and frame. Dear ImGui's multi-viewport mode (dear-imgui-rs 0.23, `multi-viewport-winit`) was not used: it hands the renderer to a `WinitViewportRoute` and changes every texture registration (`Gpu.renderer`), applies to every popup and tooltip that leaves the main window, and needs a platform backend the headless frames do not have |
+| The window | `ui::game_window::GameWindowUi`: a bar (Snap back; Player, Free, Editor; Take control or Release; Pause or Resume) over the picture, fitted to its aspect, and the panel's status line. It uses plain widgets, since the theme's helpers push the main context's fonts (`theme::load_body_font`). Editing in the picture stays in the dock |
+| Picture | the same `Bridge.picture`; the Game window uploads it to a texture of its own renderer. No second `render.picture.open` is made (`game.status.picture.stream` stays the same) |
+| Dock | while popped out the level's surface shows the viewport (`PlayUi::show_engine_picture`), and its run row offers **Snap game back** |
+| Input | `app::game_window::GameWindow::feeds`: the docked panel feeds the capture while docked; the Game window feeds it while popped out and only while it has the focus. It plays by the panel's own `game_view::play_input` (click a Player picture or Take control to capture, Escape releases). Losing the focus releases |
+| Frames | the Game window draws right after the main window's frame, so the capture fed there is sent at the next frame's `Play::drive_input`. While the main window draws nothing (minimised or covered) for 250 ms, the Game window's own redraw runs the game link first and draws alone (`Win::redraw_game_alone`) |
+| F5 and Play | go to the surface showing the picture: popped out, each Play request (`Play::take_requests`) and `PlayUi::focus_level_game` raise the Game window, and the dock keeps its viewport. F5 in the Game window plays and Shift+F5 stops, unless the game holds the keys |
+| Remembered | the window's last frame (logical position and size) and the placement go in `session.json` (`game_window`). Studio closed with the window open opens it again at start |
+| Headless | `h2-editor --serve` and the headless frames host no window: `game.placement {to: "window"}` is `REFUSED` (`game_window::NO_WINDOW`) and Pop out is greyed with the reason |
+
 ### Render passes
 
 **Level tools → Render passes** (`ui::render_passes`) shows what the paired
@@ -471,7 +545,8 @@ Studio ([agent-api.md](agent-api/agent-api.md)):
 
 | Method | Access | Does |
 |---|---|---|
-| `game.status` | read | the one session (`null`, or instance, origin, rights, access, endpoint, map, tick, placement), the link's state and edit permissions, the launched game (`none`, `starting`, `running`), the camera, the picture's state, rate, age, drops and tick lag (built) |
+| `game.status` | read | the one session (`null`, or instance, origin, rights, access, endpoint, map, tick, placement), the link's state and edit permissions, the launched game (`none`, `starting`, `running`), the camera, `placement` (`docked` or `window`), the picture's state, rate, age, drops, tick lag and `stream` id (built) |
+| `game.placement {to: docked \| window}` | act | pop the picture out into the Game window or snap it back; the window does it at its next frame and answers `{placement, requested}`. `REFUSED` with no Studio window (`--serve`) (built) |
 | `game.list`, `game.connect {socket?}`, `game.disconnect {leave?}` | read, act | find games (never a batch worker), connect to one in View mode, release the link leaving the game running (built) |
 | `game.start {variant?, script?, mode?, forge?, walkthrough?}`, `game.stop` | act | launch the game on the open document, or stop a launched game (`REFUSED` for a connected one). Both leave a request for the window and answer `{requested}` (built). `variant` (a `.h2variant` path), `script` (a built-in script or game type key, or a `.rules` path) or `mode` (`default`, `firefight`) start in that mode and the document keeps it; with none, the Game panel's mode picker decides ([editor-play.md](editor-play.md), "Game variants"); `forge: true` starts it in Forge ("Forge in the own game") |
 | `game.play`, `game.edit`, `game.control`, `game.settings` | act | F5 and its prompt answers, the edit lease, pause, step and resume, spawn and pause-on-focus (built) |
@@ -528,6 +603,9 @@ Studio ([agent-api.md](agent-api/agent-api.md)):
 - The game's frame time with the ring open at full rate.
 - That a headless GPU game presents at the display rate with no window.
 - Mouse look through `input.pad` at the window's feel.
+- The Game window on a running Studio: opening, drawing, input and the
+  two Dear ImGui contexts are not exercised by a test (they need a
+  window); the coordinator's windowed check covers them.
 
 ## Build slices
 

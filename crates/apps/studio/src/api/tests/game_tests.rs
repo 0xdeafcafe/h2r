@@ -318,3 +318,48 @@ fn camera_is_refused_with_no_game_and_follows_the_choice_with_one() {
     call(&mut api, &mut app, m::GAME_CAMERA, example);
     assert_eq!(call(&mut api, &mut app, m::GAME_STATUS, Value::Null)["camera"], "player");
 }
+
+#[test]
+fn placement_is_refused_without_a_window() {
+    let t = Temp::new("game-placement-headless");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    // `--serve` and the headless frames host no Game window.
+    assert_eq!(code_of(api.call(&mut app, m::GAME_PLACEMENT, json!({"to": "window"}))), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut app, m::GAME_PLACEMENT, json!({"to": "sideways"}))), code::INVALID_PARAMS);
+    // Snapping back where it already is answers, and changes nothing.
+    let r = call(&mut api, &mut app, m::GAME_PLACEMENT, json!({"to": "docked"}));
+    assert_eq!((r["placement"].as_str(), r["requested"].as_str()), (Some("docked"), Some("docked")));
+    assert_eq!(call(&mut api, &mut app, m::GAME_STATUS, Value::Null)["placement"], "docked");
+}
+
+#[test]
+fn placement_moves_the_picture_and_keeps_its_one_subscription() {
+    use crate::app::game_window::Placement;
+    let t = Temp::new("game-placement");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    app.game_window.set_hosted(true);
+    let (_game, picture) = fake(&t, 1);
+    app.pairing.picture = Some(picture);
+    let stream = call(&mut api, &mut app, m::GAME_STATUS, Value::Null)["picture"]["stream"].clone();
+    assert_eq!(stream, 1);
+
+    let r = call(&mut api, &mut app, m::GAME_PLACEMENT, json!({"to": "window"}));
+    assert_eq!((r["placement"].as_str(), r["requested"].as_str()), (Some("docked"), Some("window")));
+    // The window's next frame opens it (main.rs, `GameWin`).
+    assert_eq!(app.game_window.take_request(), Some(Placement::Window));
+    app.game_window.opened();
+    let s = call(&mut api, &mut app, m::GAME_STATUS, Value::Null);
+    assert_eq!(s["placement"], "window");
+    assert_eq!(s["picture"]["stream"], stream, "the move opened no second subscription");
+    assert!(app.pairing.requests.is_empty(), "nothing asked of the game");
+
+    call(&mut api, &mut app, m::GAME_PLACEMENT, json!({"to": "docked"}));
+    assert_eq!(app.game_window.take_request(), Some(Placement::Docked));
+    app.game_window.closed(None);
+    let s = call(&mut api, &mut app, m::GAME_STATUS, Value::Null);
+    assert_eq!(s["placement"], "docked");
+    assert_eq!(s["picture"]["stream"], stream);
+    assert!(app.pairing.requests.is_empty());
+}

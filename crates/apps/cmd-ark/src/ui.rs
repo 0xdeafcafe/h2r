@@ -4,6 +4,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use ratatui::Frame;
 use ratatui::crossterm::event::{self, Event as Ev, KeyCode, KeyEventKind};
@@ -117,6 +118,8 @@ pub struct State {
     pub phase: Phase,
     pub gauges: Vec<Gauge1>,
     pub log: Vec<String>,
+    /// The banner ring's turn, radians; the run loop advances it.
+    pub spin: f32,
 }
 
 impl State {
@@ -151,6 +154,7 @@ impl State {
             phase: Phase::Pick,
             gauges: Vec::new(),
             log: Vec::new(),
+            spin: 0.0,
         };
         st.cursor = st.addons().first().copied().unwrap_or(0);
         st
@@ -290,24 +294,42 @@ pub fn size(bytes: u64) -> String {
     }
 }
 
-/// The Halo 2 banner: a ring arc over block letters.
-pub fn banner() -> Vec<String> {
-    const GLYPHS: [[&str; 5]; 5] = [
-        ["█   █", "█   █", "█████", "█   █", "█   █"], // H
-        [" ███ ", "█   █", "█████", "█   █", "█   █"], // A
-        ["█    ", "█    ", "█    ", "█    ", "█████"], // L
-        [" ███ ", "█   █", "█   █", "█   █", " ███ "], // O
-        ["████ ", "    █", " ███ ", "█    ", "█████"], // 2
-    ];
-    let mut out = vec!["   ▄▄▄▄▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▄▄▄▄   ".to_owned()];
-    for row in 0..5 {
-        let line: Vec<&str> = GLYPHS.iter().map(|g| g[row]).collect();
-        out.push(format!("  {}  ", line.join("  ")));
-    }
-    out
+/// The banner: [`crate::ring`] at `spin`, coloured. The inner (lived-on)
+/// face is cyan, the outer hull blue, the "2r" white.
+pub fn banner(spin: f32) -> Vec<Line<'static>> {
+    use crate::ring::Cell;
+    crate::ring::frame(spin)
+        .into_iter()
+        .map(|row| {
+            let mut spans: Vec<Span<'static>> = Vec::new();
+            for cell in row {
+                let (ch, style) = match cell {
+                    Cell::Empty => (' ', Style::default()),
+                    Cell::Glyph(ch) => (ch, Style::default().fg(Color::White).add_modifier(Modifier::BOLD)),
+                    Cell::Ring { ch, lit, inner } => {
+                        let fg = match (inner, lit > 0.7) {
+                            (true, true) => Color::LightCyan,
+                            (true, false) => Color::Cyan,
+                            (false, true) => Color::LightBlue,
+                            (false, false) => Color::Blue,
+                        };
+                        (ch, Style::default().fg(fg))
+                    }
+                };
+                match spans.last_mut() {
+                    Some(last) if last.style == style => last.content.to_mut().push(ch),
+                    _ => spans.push(Span::styled(ch.to_string(), style)),
+                }
+            }
+            Line::from(spans)
+        })
+        .collect()
 }
 
-const BANNER_H: u16 = 6;
+/// The banner's rows; shorter terminals drop it for the list.
+const BANNER_H: u16 = crate::ring::H as u16;
+/// The shortest terminal that keeps the banner.
+const BANNER_MIN_SCREEN: u16 = 30;
 
 fn status_text(r: &Row) -> (&'static str, Color) {
     match (r.role, r.install) {
@@ -461,23 +483,14 @@ fn draw_install(f: &mut Frame, st: &State, area: Rect) {
 
 /// The whole screen. Pure: the same state draws the same frame.
 pub fn render(f: &mut Frame, st: &State) {
+    let art_h = if f.area().height >= BANNER_MIN_SCREEN { BANNER_H } else { 0 };
     let [art, body, foot] = Layout::vertical([
-        Constraint::Length(BANNER_H),
+        Constraint::Length(art_h),
         Constraint::Min(1),
         Constraint::Length(1),
     ])
     .areas(f.area());
-    let lines: Vec<Line> = banner()
-        .into_iter()
-        .map(|l| {
-            Line::from(Span::styled(
-                l,
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
-            ))
-        })
-        .collect();
+    let lines = banner(st.spin);
     f.render_widget(Paragraph::new(lines).centered(), art);
     match st.phase {
         Phase::Pick => draw_pick(f, st, body),
@@ -494,13 +507,23 @@ pub fn render(f: &mut Frame, st: &State) {
     );
 }
 
+/// How fast the banner ring turns.
+const SPIN_RAD_PER_SEC: f32 = 0.9;
+/// The redraw interval while waiting for a key (20 a second).
+const FRAME: Duration = Duration::from_millis(50);
+
 /// The full-screen run: picker, install, closing log.
 pub fn run_tui(dir: &Path, found: Scan, inst: &mut dyn Installer) -> io::Result<()> {
     let mut st = State::new(dir, &found, inst);
     let mut term = ratatui::init();
     let r = (|| -> io::Result<()> {
+        let start = Instant::now();
         loop {
+            st.spin = start.elapsed().as_secs_f32() * SPIN_RAD_PER_SEC;
             term.draw(|f| render(f, &st))?;
+            if !event::poll(FRAME)? {
+                continue;
+            }
             let Ev::Key(k) = event::read()? else { continue };
             if k.kind == KeyEventKind::Release {
                 continue;
@@ -511,6 +534,7 @@ pub fn run_tui(dir: &Path, found: Scan, inst: &mut dyn Installer) -> io::Result<
                 Action::Install(picks) => {
                     let res = inst.install(&picks, &mut |e| {
                         st.apply(e);
+                        st.spin = start.elapsed().as_secs_f32() * SPIN_RAD_PER_SEC;
                         let _ = term.draw(|f| render(f, &st));
                     });
                     st.finish(res);
