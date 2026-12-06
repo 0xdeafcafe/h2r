@@ -69,8 +69,13 @@ pub const MIX_PREFIX: &str = "mix:";
 
 /// A sandbox mixed by axis: each axis takes its rows from one sandbox id
 /// (`native` or a sandbox of the set) (docs/tools/h1/asset-store.md, "Mixed
-/// sandboxes"). Its id is `mix:hud=<id>,weapons=<id>,vehicles=<id>,bipeds=<id>`,
-/// in that order; a mix whose four axes are one id is that id, not a mix.
+/// sandboxes"). Its id is
+/// `mix:hud=<id>,weapons=<id>,vehicles=<id>,bipeds=<id>,gameplay=<id>,campaign=<id>`,
+/// in that order; a mix whose axes are all one id is that id, not a mix.
+///
+/// A multiplayer level takes the first five axes. A campaign level takes
+/// `campaign` for its hud, weapons, vehicles and bipeds (campaign is never
+/// mixed by those) and `gameplay` for its health model.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Mix {
     /// HUD style, the player units' HUD alarms, the multiplayer announcer.
@@ -83,11 +88,19 @@ pub struct Mix {
     /// The player units, characters, the health model, falling damage and
     /// the water sounds.
     pub bipeds: String,
+    /// The health model (`health`): Halo 1's (no body regeneration, health
+    /// packs, a health meter on every player biped's HUD) or shields with
+    /// recharging health.
+    pub gameplay: String,
+    /// The one sandbox a campaign level takes for every axis but gameplay.
+    pub campaign: String,
 }
 
 impl Mix {
     /// The axes' names, in id order.
-    pub const AXES: [&'static str; 4] = ["hud", "weapons", "vehicles", "bipeds"];
+    pub const AXES: [&'static str; 6] = [
+        "hud", "weapons", "vehicles", "bipeds", "gameplay", "campaign",
+    ];
 
     /// Every axis from `id`.
     pub fn uniform(id: &str) -> Self {
@@ -96,16 +109,20 @@ impl Mix {
             weapons: id.to_owned(),
             vehicles: id.to_owned(),
             bipeds: id.to_owned(),
+            gameplay: id.to_owned(),
+            campaign: id.to_owned(),
         }
     }
 
     /// The axes in id order, with their names.
-    pub fn axes(&self) -> [(&'static str, &str); 4] {
+    pub fn axes(&self) -> [(&'static str, &str); 6] {
         [
             ("hud", &self.hud),
             ("weapons", &self.weapons),
             ("vehicles", &self.vehicles),
             ("bipeds", &self.bipeds),
+            ("gameplay", &self.gameplay),
+            ("campaign", &self.campaign),
         ]
     }
 
@@ -116,17 +133,21 @@ impl Mix {
     }
 
     /// The sandbox id this mix is in force as: the shared id when every axis
-    /// agrees, else `mix:hud=..,weapons=..,vehicles=..,bipeds=..`.
+    /// agrees, else `mix:hud=..,..,campaign=..`.
     pub fn id(&self) -> String {
         if let Some(one) = self.single() {
             return one.to_owned();
         }
-        let parts: Vec<String> = self.axes().iter().map(|(k, v)| format!("{k}={v}")).collect();
+        let parts: Vec<String> = self
+            .axes()
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect();
         format!("{MIX_PREFIX}{}", parts.join(","))
     }
 
     /// Reads a sandbox id: a plain id is that id on every axis; a `mix:` id
-    /// must name all four axes once, in any order, each with a non-empty id.
+    /// must name all six axes once, in any order, each with a non-empty id.
     pub fn parse(id: &str) -> std::result::Result<Self, String> {
         let Some(body) = id.strip_prefix(MIX_PREFIX) else {
             if id.is_empty() || id.contains([',', '=']) {
@@ -134,15 +155,17 @@ impl Mix {
             }
             return Ok(Self::uniform(id));
         };
-        let mut got: [Option<String>; 4] = Default::default();
+        let mut got: [Option<String>; 6] = Default::default();
         for part in body.split(',') {
             let (k, v) = part
                 .split_once('=')
                 .ok_or_else(|| format!("sandbox id {id:?}: {part:?} is not axis=id"))?;
-            let i = Self::AXES
-                .iter()
-                .position(|a| *a == k)
-                .ok_or_else(|| format!("sandbox id {id:?}: {k:?} is not one of {}", Self::AXES.join(", ")))?;
+            let i = Self::AXES.iter().position(|a| *a == k).ok_or_else(|| {
+                format!(
+                    "sandbox id {id:?}: {k:?} is not one of {}",
+                    Self::AXES.join(", ")
+                )
+            })?;
             if v.is_empty() || v.contains(':') {
                 return Err(format!("sandbox id {id:?}: axis {k} names no sandbox"));
             }
@@ -150,7 +173,15 @@ impl Mix {
                 return Err(format!("sandbox id {id:?}: axis {k} is named twice"));
             }
         }
-        let [Some(hud), Some(weapons), Some(vehicles), Some(bipeds)] = got else {
+        let [
+            Some(hud),
+            Some(weapons),
+            Some(vehicles),
+            Some(bipeds),
+            Some(gameplay),
+            Some(campaign),
+        ] = got
+        else {
             let missing: Vec<&str> = Self::AXES
                 .iter()
                 .zip(&got)
@@ -159,7 +190,22 @@ impl Mix {
                 .collect();
             return Err(format!("sandbox id {id:?}: no {}", missing.join(", ")));
         };
-        Ok(Self { hud, weapons, vehicles, bipeds })
+        Ok(Self {
+            hud,
+            weapons,
+            vehicles,
+            bipeds,
+            gameplay,
+            campaign,
+        })
+    }
+
+    /// The mix a campaign level takes: `campaign` on every axis but
+    /// `gameplay`.
+    pub fn for_campaign(&self) -> Self {
+        let mut m = Self::uniform(&self.campaign);
+        m.gameplay = self.gameplay.clone();
+        m
     }
 
     /// Whether `id` names a mix of more than one sandbox.
@@ -306,7 +352,12 @@ pub struct LevelMapBackend<B> {
 impl<B: Backend> LevelMapBackend<B> {
     /// Serve the levels of the store at `root` over `inner`, each under the
     /// sandbox `active` holds, from the images `builds` gives.
-    pub fn new(inner: B, root: impl Into<PathBuf>, builds: SharedBuilds, active: ActiveSandbox) -> Self {
+    pub fn new(
+        inner: B,
+        root: impl Into<PathBuf>,
+        builds: SharedBuilds,
+        active: ActiveSandbox,
+    ) -> Self {
         Self {
             inner,
             root: root.into(),
@@ -398,10 +449,7 @@ impl<B: Backend> LevelMapBackend<B> {
     /// The pair the level would be served under now.
     fn target(&self, key: &str) -> (String, Option<String>) {
         let sandbox = self.active.get();
-        let id = self
-            .builds
-            .with(|b| b.id(key, &sandbox))
-            .unwrap_or(None);
+        let id = self.builds.with(|b| b.id(key, &sandbox)).unwrap_or(None);
         (sandbox, id)
     }
 
@@ -701,16 +749,23 @@ mod mix_tests {
             weapons: "halo2".into(),
             vehicles: "halo1".into(),
             bipeds: NATIVE.into(),
+            gameplay: "halo1".into(),
+            campaign: "halo2".into(),
         };
         let id = m.id();
-        assert_eq!(id, "mix:hud=halo1,weapons=halo2,vehicles=halo1,bipeds=native");
+        assert_eq!(
+            id,
+            "mix:hud=halo1,weapons=halo2,vehicles=halo1,bipeds=native,gameplay=halo1,campaign=halo2"
+        );
         assert!(Mix::is_mix(&id));
         assert_eq!(Mix::parse(&id).unwrap(), m);
         assert_eq!(Mix::uniform("halo3").id(), "halo3");
         assert_eq!(Mix::parse("halo3").unwrap(), Mix::uniform("halo3"));
         assert_eq!(
-            Mix::parse("mix:bipeds=a,vehicles=b,weapons=c,hud=d").unwrap().id(),
-            "mix:hud=d,weapons=c,vehicles=b,bipeds=a"
+            Mix::parse("mix:campaign=f,gameplay=e,bipeds=a,vehicles=b,weapons=c,hud=d")
+                .unwrap()
+                .id(),
+            "mix:hud=d,weapons=c,vehicles=b,bipeds=a,gameplay=e,campaign=f"
         );
     }
 
@@ -726,5 +781,25 @@ mod mix_tests {
         ] {
             assert!(Mix::parse(bad).is_err(), "{bad:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod mix_campaign_tests {
+    use super::*;
+
+    #[test]
+    fn a_campaign_level_takes_one_sandbox_and_the_gameplay_axis() {
+        let mut m = Mix::uniform("halo2");
+        m.weapons = "halo1".into();
+        m.gameplay = "halo1".into();
+        m.campaign = "halo3".into();
+        let c = m.for_campaign();
+        assert_eq!(
+            c.id(),
+            "mix:hud=halo3,weapons=halo3,vehicles=halo3,bipeds=halo3,gameplay=halo1,campaign=halo3"
+        );
+        m.gameplay = "halo3".into();
+        assert_eq!(m.for_campaign().id(), "halo3");
     }
 }

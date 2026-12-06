@@ -123,7 +123,9 @@ struct Candidate {
     over_cost: f32,
     transfer: Transfer,
     scales: Vec<V3>,
-    bases: Vec<Solved>,
+    /// The gain's place in `Config::gains`: its bases are kept while it
+    /// holds the best.
+    gain_index: usize,
 }
 
 /// Keeps `c` when its held-out median is lowest (the p90 breaks a tie).
@@ -173,42 +175,71 @@ pub fn fit(
     let used: Vec<bool> = (0..t.receivers.len())
         .map(|i| !flagged(i) && !low[i])
         .collect();
+    // Fit rows: the same for every gain and transfer (a transfer keeps
+    // which receivers have a target).
+    let fit_rows: Vec<usize> = (0..t.receivers.len())
+        .filter(|&i| {
+            targets[i].is_some() && interior[i] && used[i] && !held_out(t.receivers[i].chart)
+        })
+        .collect();
+    let combos: Vec<(Transfer, f32)> = config
+        .transfers
+        .iter()
+        .flat_map(|&tr| config.over_costs.iter().map(move |&oc| (tr, oc)))
+        .collect();
+    let targets_by: Vec<Vec<Option<V3>>> = config
+        .transfers
+        .iter()
+        .map(|tr| targets.iter().map(|x| x.map(|v| tr.linear(v))).collect())
+        .collect();
+    let target_of = |tr: Transfer| {
+        let k = config.transfers.iter().position(|&x| x == tr).expect("a configured transfer");
+        &targets_by[k]
+    };
     let mut best: Option<Candidate> = None;
-    for &gain in &config.gains {
+    let mut best_bases: Option<Vec<Solved>> = None;
+    for (gi, &gain) in config.gains.iter().enumerate() {
         let rho = solve::reflectance(t, gain);
         let bases: Vec<Solved> = directs.iter().map(|d| solve::group(t, &rho, d)).collect();
-        for &transfer in &config.transfers {
-            let target: Vec<Option<V3>> = targets
-                .iter()
-                .map(|x| x.map(|v| transfer.linear(v)))
-                .collect();
-            let fit_rows: Vec<usize> = (0..t.receivers.len())
-                .filter(|&i| {
-                    target[i].is_some()
-                        && interior[i]
-                        && used[i]
-                        && !held_out(t.receivers[i].chart)
-                })
-                .collect();
-            for &over_cost in &config.over_costs {
-                let scales = scales(&bases, &target, &fit_rows, over_cost);
-                let model = model(&bases, &scales, t.receivers.len());
-                let e = errors(&model, &target, |i| {
-                    used[i] && held_out(t.receivers[i].chart)
-                });
-                keep_best(
-                    &mut best,
-                    Candidate {
-                        median: e.median,
-                        p90: e.p90,
-                        gain,
-                        over_cost,
-                        transfer,
-                        scales,
-                        bases: bases.clone(),
-                    },
-                );
+        // Each channel's design over the fit rows, then every transfer,
+        // over-cost and channel's reweighted passes at once.
+        let designs = crate::transport::par_each(3, |c| Design::new(&bases, &fit_rows, c));
+        let k = bases.len();
+        let solved = crate::transport::par_each(combos.len() * 3, |j| {
+            let (transfer, over_cost) = combos[j / 3];
+            let c = j % 3;
+            scales_channel(&designs[c], target_of(transfer), &fit_rows, over_cost, c, k)
+        });
+        let picked = crate::transport::par_each(combos.len(), |m| {
+            let (transfer, _) = combos[m];
+            let target = target_of(transfer);
+            let mut scales = vec![[0.0f32; 3]; k];
+            for c in 0..3 {
+                for (j, s) in solved[m * 3 + c].iter().enumerate() {
+                    scales[j][c] = *s as f32;
+                }
             }
+            let model = model(&bases, &scales, t.receivers.len());
+            let e = errors(&model, target, |i| used[i] && held_out(t.receivers[i].chart));
+            (scales, e)
+        });
+        for ((transfer, over_cost), (scales, e)) in combos.iter().copied().zip(picked) {
+            keep_best(
+                &mut best,
+                Candidate {
+                    median: e.median,
+                    p90: e.p90,
+                    gain,
+                    over_cost,
+                    transfer,
+                    scales,
+                    gain_index: gi,
+                },
+            );
+        }
+        // Only this gain's candidates carry its index.
+        if best.as_ref().is_some_and(|b| b.gain_index == gi) {
+            best_bases = Some(bases);
         }
     }
     let Candidate {
@@ -216,9 +247,9 @@ pub fn fit(
         over_cost,
         transfer,
         scales,
-        bases,
         ..
     } = best.expect("at least one gain, transfer and over-cost");
+    let bases = best_bases.expect("the best candidate's bases");
     let rho = solve::reflectance(t, gain);
     let target: Vec<Option<V3>> = targets
         .iter()
@@ -253,10 +284,7 @@ pub fn fit(
         .into_iter()
         .map(|(cluster, rows)| ClusterRow {
             cluster,
-            explained: {
-                let set: std::collections::HashSet<usize> = rows.iter().copied().collect();
-                explained(&model, &target, |i| set.contains(&i))
-            },
+            explained: explained_rows(&model, &target, &rows),
             receivers: rows.len(),
         })
         .collect();
@@ -360,51 +388,101 @@ fn interior(t: &Transport) -> Vec<bool> {
         .collect()
 }
 
-/// Per channel: non-negative least squares by iteratively reweighted
-/// passes, light over the target costing `over_cost` times light under
-/// it and large residuals down-weighted (Huber).
-fn scales(bases: &[Solved], target: &[Option<V3>], rows: &[usize], over_cost: f32) -> Vec<V3> {
-    let k = bases.len();
-    let mut out = vec![[0.0f32; 3]; k];
-    for c in 0..3 {
-        let a = |i: usize, j: usize| f64::from(bases[j].receiver(i)[c]);
-        let b = |i: usize| f64::from(target[i].expect("fit rows have targets")[c]);
-        let mut w = vec![1.0f64; rows.len()];
-        let mut s = vec![0.0f64; k];
-        for _ in 0..IRLS_PASSES {
-            let mut g = vec![0.0f64; k * k];
-            let mut h = vec![0.0f64; k];
-            for (n, &i) in rows.iter().enumerate() {
-                for x in 0..k {
-                    let ax = a(i, x) * w[n];
-                    if ax == 0.0 {
-                        continue;
-                    }
-                    h[x] += ax * b(i);
-                    for y in 0..k {
-                        g[x * k + y] += ax * a(i, y);
-                    }
+/// One channel of the fit's design over its rows: per row, the groups
+/// whose basis is not zero there and their values, in group order. A zero
+/// term adds nothing to the normal equations (their sums start at `+0`),
+/// so the passes skip it.
+struct Design {
+    offsets: Vec<usize>,
+    entries: Vec<(usize, f64)>,
+}
+
+impl Design {
+    fn new(bases: &[Solved], rows: &[usize], c: usize) -> Self {
+        let mut offsets = Vec::with_capacity(rows.len() + 1);
+        offsets.push(0);
+        let mut entries = Vec::new();
+        for &i in rows {
+            for (j, b) in bases.iter().enumerate() {
+                let a = f64::from(b.receiver(i)[c]);
+                if a != 0.0 {
+                    entries.push((j, a));
                 }
             }
-            s = nnls(&g, &h, k);
-            let residual: Vec<f64> = rows
-                .iter()
-                .map(|&i| (0..k).map(|j| a(i, j) * s[j]).sum::<f64>() - b(i))
-                .collect();
-            let mut abs: Vec<f64> = residual.iter().map(|r| r.abs()).collect();
-            abs.sort_by(f64::total_cmp);
-            let mad = abs.get(abs.len() / 2).copied().unwrap_or(0.0);
-            let delta = (1.345 * 1.4826 * mad).max(1.0);
-            for (wn, r) in w.iter_mut().zip(&residual) {
-                let asym = if *r > 0.0 { f64::from(over_cost) } else { 1.0 };
-                *wn = asym * (delta / r.abs().max(delta));
+            offsets.push(entries.len());
+        }
+        Self { offsets, entries }
+    }
+
+    fn row(&self, n: usize) -> &[(usize, f64)] {
+        &self.entries[self.offsets[n]..self.offsets[n + 1]]
+    }
+}
+
+/// Channel `c`'s scales: non-negative least squares by iteratively
+/// reweighted passes, light over the target costing `over_cost` times
+/// light under it and large residuals down-weighted (Huber). `design`
+/// holds the `k` bases over `rows`.
+fn scales_channel(
+    design: &Design,
+    target: &[Option<V3>],
+    rows: &[usize],
+    over_cost: f32,
+    c: usize,
+    k: usize,
+) -> Vec<f64> {
+    let b = |i: usize| f64::from(target[i].expect("fit rows have targets")[c]);
+    let mut w = vec![1.0f64; rows.len()];
+    let mut s = vec![0.0f64; k];
+    let mut dense = vec![0.0f64; k];
+    for _ in 0..IRLS_PASSES {
+        let mut g = vec![0.0f64; k * k];
+        let mut h = vec![0.0f64; k];
+        for (n, &i) in rows.iter().enumerate() {
+            let row = design.row(n);
+            for &(x, a) in row {
+                let ax = a * w[n];
+                if ax == 0.0 {
+                    continue;
+                }
+                h[x] += ax * b(i);
+                let gx = &mut g[x * k..(x + 1) * k];
+                for &(y, ay) in row {
+                    gx[y] += ax * ay;
+                }
             }
         }
-        for j in 0..k {
-            out[j][c] = s[j] as f32;
+        s = nnls(&g, &h, k);
+        let residual: Vec<f64> = rows
+            .iter()
+            .enumerate()
+            .map(|(n, &i)| {
+                let row = design.row(n);
+                for &(x, a) in row {
+                    dense[x] = a;
+                }
+                let r = (0..k).map(|j| dense[j] * s[j]).sum::<f64>() - b(i);
+                for &(x, _) in row {
+                    dense[x] = 0.0;
+                }
+                r
+            })
+            .collect();
+        let mut abs: Vec<f64> = residual.iter().map(|r| r.abs()).collect();
+        // The median: the value a full sort would put at the middle.
+        let mad = if abs.is_empty() {
+            0.0
+        } else {
+            let mid = abs.len() / 2;
+            *abs.select_nth_unstable_by(mid, f64::total_cmp).1
+        };
+        let delta = (1.345 * 1.4826 * mad).max(1.0);
+        for (wn, r) in w.iter_mut().zip(&residual) {
+            let asym = if *r > 0.0 { f64::from(over_cost) } else { 1.0 };
+            *wn = asym * (delta / r.abs().max(delta));
         }
     }
-    out
+    s
 }
 
 /// Non-negative solution of the normal equations `G s = h` by projected
@@ -473,6 +551,20 @@ fn explained(model: &[V3], target: &[Option<V3>], keep: impl Fn(usize) -> bool) 
         if let Some(t) = t
             && keep(i)
         {
+            let lt = f64::from(luminance(*t));
+            got += f64::from(luminance(model[i])).min(lt);
+            all += lt;
+        }
+    }
+    if all > 0.0 { (got / all) as f32 } else { 0.0 }
+}
+
+/// [`explained`] over `rows` alone (ascending, each with a target): the
+/// same sums in the same order, without a pass over every receiver.
+fn explained_rows(model: &[V3], target: &[Option<V3>], rows: &[usize]) -> f32 {
+    let (mut got, mut all) = (0.0f64, 0.0f64);
+    for &i in rows {
+        if let Some(t) = &target[i] {
             let lt = f64::from(luminance(*t));
             got += f64::from(luminance(model[i])).min(lt);
             all += lt;
@@ -582,7 +674,89 @@ mod tests {
             over_cost,
             transfer: Transfer::Linear,
             scales: Vec::new(),
-            bases: Vec::new(),
+            gain_index: 0,
+        }
+    }
+
+    /// The passes as a dense sum over every group and a full sort for the
+    /// median: the reference [`scales_channel`] must equal bit for bit.
+    fn dense_scales(bases: &[Solved], target: &[Option<V3>], rows: &[usize], over_cost: f32) -> Vec<V3> {
+        let k = bases.len();
+        let mut out = vec![[0.0f32; 3]; k];
+        for c in 0..3 {
+            let a = |i: usize, j: usize| f64::from(bases[j].receiver(i)[c]);
+            let b = |i: usize| f64::from(target[i].unwrap()[c]);
+            let mut w = vec![1.0f64; rows.len()];
+            let mut s = vec![0.0f64; k];
+            for _ in 0..IRLS_PASSES {
+                let mut g = vec![0.0f64; k * k];
+                let mut h = vec![0.0f64; k];
+                for (n, &i) in rows.iter().enumerate() {
+                    for x in 0..k {
+                        let ax = a(i, x) * w[n];
+                        if ax == 0.0 {
+                            continue;
+                        }
+                        h[x] += ax * b(i);
+                        for y in 0..k {
+                            g[x * k + y] += ax * a(i, y);
+                        }
+                    }
+                }
+                s = nnls(&g, &h, k);
+                let residual: Vec<f64> = rows
+                    .iter()
+                    .map(|&i| (0..k).map(|j| a(i, j) * s[j]).sum::<f64>() - b(i))
+                    .collect();
+                let mut abs: Vec<f64> = residual.iter().map(|r| r.abs()).collect();
+                abs.sort_by(f64::total_cmp);
+                let mad = abs.get(abs.len() / 2).copied().unwrap_or(0.0);
+                let delta = (1.345 * 1.4826 * mad).max(1.0);
+                for (wn, r) in w.iter_mut().zip(&residual) {
+                    let asym = if *r > 0.0 { f64::from(over_cost) } else { 1.0 };
+                    *wn = asym * (delta / r.abs().max(delta));
+                }
+            }
+            for j in 0..k {
+                out[j][c] = s[j] as f32;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_sparse_passes_equal_the_dense_ones() {
+        let h = |i: u32| crate::transport::hash01(i);
+        let (n, k) = (700usize, 7usize);
+        // Most groups light few receivers, as glows and placed lights do.
+        let bases: Vec<Solved> = (0..k)
+            .map(|j| {
+                let v = |i: usize, salt: u32| {
+                    let r = h((i * 31 + j * 7) as u32 ^ salt);
+                    if r < 0.6 - 0.07 * j as f32 { 0.0 } else { 10.0 * h((i * 13 + j) as u32 ^ salt ^ 0x55) }
+                };
+                Solved {
+                    direct: (0..n).map(|i| [v(i, 1), v(i, 2), v(i, 3)]).collect(),
+                    gathered: (0..n).map(|i| [v(i, 4), 0.0, v(i, 5)]).collect(),
+                    ..Solved::default()
+                }
+            })
+            .collect();
+        let target: Vec<Option<V3>> = (0..n)
+            .map(|i| (i % 11 != 0).then(|| [40.0 * h(i as u32 ^ 9), 30.0 * h(i as u32 ^ 10), 5.0]))
+            .collect();
+        let rows: Vec<usize> = (0..n).filter(|&i| target[i].is_some() && i % 3 != 1).collect();
+        for over_cost in [1.0, 2.0, 4.0] {
+            let want = dense_scales(&bases, &target, &rows, over_cost);
+            let mut got = vec![[0.0f32; 3]; k];
+            for c in 0..3 {
+                let design = Design::new(&bases, &rows, c);
+                for (j, s) in scales_channel(&design, &target, &rows, over_cost, c, k).iter().enumerate() {
+                    got[j][c] = *s as f32;
+                }
+            }
+            assert_eq!(got, want, "over-cost {over_cost}");
+            assert!(want.iter().flatten().any(|&x| x > 0.0));
         }
     }
 

@@ -37,6 +37,7 @@ flowchart LR
 | crate `koth_hill_static` | flag type 11 + hill (0 to 7), one per corner | box 4 corners; round hill 8 on its radius |
 | weapon, equipment, vehicle | netgame equipment `+0x120` | game-type slots from mode bits (`item_slots`), respawn and abandon time, pose, the item's collection |
 | scenery, crates outside `objects\multi\`; machines, controls | scenery `+0x50`, crates `+0x328`, machines `+0xa8`, with palettes | the converted object ([objects.md](objects.md), "Placements") |
+| sound scenery | sound scenery `+0xd8`, palette `+0xe0` | the converted `ssce`; volume, height, distance and cone bounds by Halo 3's override rule ([sound.md](sound.md), "Sound scenery") |
 | `skies` | skies `+0x08` | the converted `sky ` ([objects.md](objects.md), "The sky") |
 | first `player_starting_profile` | starting equipment `+0x128`, one entry | all 12 game-type slots; primary collection `+0x3c`, secondary `+0x44`, other three a null `itmc` (`scenario::starting`); none when neither weapon has a collection |
 

@@ -24,7 +24,20 @@ submission:
 | `emit` | each path's direction in the tangent frame, radiance and buried flag, read back |
 
 The CPU's `Accumulator` sums the samples read back, so the done test, the
-layers and the noise bar are the CPU path's own. Every number a path
+layers and the noise bar are the CPU path's own.
+
+`PathTracer::bake_pages` runs the passes over several pages at once: a
+pass takes every page's texels that are not done in the same chunks, so
+a submission and its read back serve many small pages. A path's numbers
+come from its texel's key and the pass alone, so each page's layers are
+the ones `bake_page` gives it alone. `bake_bsp` groups pages in order
+until the next would take the group's covered texels past one `CHUNK`,
+or its texels (covered or not) past `bsp::GROUP_TEXELS`, and traces the
+group's sun visibility in shared batches too (`sun::visibility_pages`).
+At Standard a disc BSP of 400 small pages is one group: 64 submissions,
+where a page at a time was 25,600 (01a_tutorial BSP 0, 47.4 s for its
+GPU step on the lab Mac, job 0030, most of it waiting on each round
+trip). Every number a path
 draws comes from its texel's stream in the CPU's order: the same seeds
 give the same paths but for a ray Metal's fast math parts at an edge.
 
@@ -46,6 +59,7 @@ once on stderr; `Baked::gpu_pages` counts the pages that did not.
 | on `rooms` levels open to the sky, with a sun, a point light, a frustum, a glowing grate, the sky's bins and a tail with holes, the GPU's ambient and SH gradients are within 3% of the CPU's after 24 samples, summed over two pages, and a second run is the same | `gpu_paths::tests::the_gpu_paths_match_the_cpu_on_rooms` |
 | the closed white box within 1% of the closed form | `gpu_paths::tests::a_closed_white_box_bakes_the_closed_form_on_the_gpu` |
 | `bake_bsp` takes the GPU and ends the paths in the cache's solve | `gpu_paths::tests::bake_bsp_runs_the_paths_on_the_gpu` |
+| two pages baked together take the samples each takes alone, at a fixed count and under the done test | `gpu_paths::tests::the_gpu_paths_match_the_cpu_on_rooms` |
 
 All skip with no device.
 

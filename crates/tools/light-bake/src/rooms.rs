@@ -200,7 +200,9 @@ fn cuboid(tris: &mut Vec<Tri>, centre: V3, half: V3, q: [f32; 4], material: u32)
 mod tests {
     use super::*;
     use crate::Solid;
-    use crate::bvh::Bvh;
+    use crate::bvh::{Bvh, Visits};
+    use crate::mask::Masks;
+    use crate::rays;
 
     #[test]
     fn the_shell_is_closed_and_the_count_follows_the_tiles() {
@@ -214,5 +216,70 @@ mod tests {
             let h = bvh.closest(&level.tris, &Solid, r.origin, r.dir, r.limit);
             assert!(h.is_some(), "{r:?}");
         }
+    }
+
+    /// The rooms level and the fixed ray set both builds are walked with.
+    fn fixture() -> (Level, Masks, Vec<crate::flat::Ray>) {
+        let level = level([4, 3], 3, 11);
+        let masks = Masks::new(&level.coverage);
+        let mut r = rays::proof(&level.tris, 20_000, 5);
+        r.extend(rays::surface(&level.tris, 20_000, 6));
+        (level, masks, r)
+    }
+
+    #[test]
+    fn the_sah_build_visits_fewer_nodes_and_tests_fewer_triangles() {
+        let (level, masks, rays) = fixture();
+        let count = |bvh: &Bvh| {
+            let mut v = Visits::default();
+            for r in &rays {
+                bvh.closest_counted(&level.tris, &masks, r.origin, r.dir, r.limit, &mut v);
+            }
+            v
+        };
+        let (median, sah) = (Bvh::median(&level.tris), Bvh::new(&level.tris));
+        let (m, s) = (count(&median), count(&sah));
+        let per = |x: u64| x as f64 / rays.len() as f64;
+        println!(
+            "{} triangles, {} rays\nmedian: {:.2} nodes, {:.2} triangles a ray, depth {}\nsah:    {:.2} nodes, {:.2} triangles a ray, depth {}",
+            level.tris.len(),
+            rays.len(),
+            per(m.nodes),
+            per(m.tris),
+            median.depth(),
+            per(s.nodes),
+            per(s.tris),
+            sah.depth(),
+        );
+        assert!(s.nodes < m.nodes, "{s:?} against {m:?}");
+        assert!(s.tris < m.tris, "{s:?} against {m:?}");
+        assert!(sah.depth() <= crate::bvh::MAX_DEPTH);
+    }
+
+    #[test]
+    fn the_two_builds_hit_the_same_triangles() {
+        let (level, masks, rays) = fixture();
+        let (median, sah) = (Bvh::median(&level.tris), Bvh::new(&level.tris));
+        let mut hits = 0;
+        for r in &rays {
+            let a = median.closest(&level.tris, &masks, r.origin, r.dir, r.limit);
+            let b = sah.closest(&level.tris, &masks, r.origin, r.dir, r.limit);
+            assert_eq!(a, b, "{r:?}");
+            hits += a.is_some() as usize;
+        }
+        assert!(hits > rays.len() / 2, "{hits} of {} hit", rays.len());
+    }
+
+    #[test]
+    fn the_build_is_deterministic() {
+        let level = level([3, 2], 6, 4);
+        let (a, b) = (Bvh::new(&level.tris), Bvh::new(&level.tris));
+        let (an, ao) = a.parts();
+        let (bn, bo) = b.parts();
+        assert_eq!(ao, bo);
+        assert!(an.iter().zip(bn).all(|(x, y)| {
+            (x.lo, x.hi, x.first, x.second, x.count) == (y.lo, y.hi, y.first, y.second, y.count)
+        }));
+        assert_eq!(an.len(), bn.len());
     }
 }

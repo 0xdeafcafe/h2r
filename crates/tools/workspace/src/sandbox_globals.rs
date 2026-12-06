@@ -73,6 +73,27 @@ pub fn set_ref(node: &mut Node, at: usize, key: Option<&TagKey>) {
     }
 }
 
+/// The scoreboard reference of the multiplayer globals' universal element
+/// (`+0x540`, `nhdt`; V: beavercreek's names `ui\hud\scoreboard`, which
+/// Halo 2's HUD walk draws as each multiplayer game's score rows,
+/// `hud_kit_core::walk`).
+pub const SCOREBOARD: usize = 0x540;
+
+/// Names `key` as the scoreboard of multiplayer globals `mulg`. False when
+/// the tree has no universal element; an error when the element is too
+/// short to hold the reference.
+pub fn set_scoreboard(mulg: &mut Tree, key: &TagKey) -> Result<bool, String> {
+    let Some(universal) = child(mulg, 0, 0x8) else {
+        return Ok(false);
+    };
+    let node = &mut mulg.nodes[universal];
+    if node.bytes.len() < SCOREBOARD + 8 {
+        return Err(format!("the universal element is {:#x} bytes, too short for the scoreboard", node.bytes.len()));
+    }
+    set_ref(node, SCOREBOARD, Some(key));
+    Ok(true)
+}
+
 /// Makes `node` the block at `at` of node `parent` (its count written
 /// there); a block of no elements leaves the field empty.
 fn set_child(tree: &mut Tree, parent: usize, at: u32, node: Node) {

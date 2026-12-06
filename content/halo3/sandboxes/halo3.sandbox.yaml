@@ -31,6 +31,10 @@ player:
   # Halo 3's first-person hands (`characters::first_person_hands`): Halo 3's
   # first-person weapon graphs bind its nodes by name.
   arms:        { group: mode, path: 'halo3\objects\characters\masterchief\mp_masterchief\fp\fp' }
+# Halo 3's scoreboard (`ui\chud\scoreboard`, the HUD step of `h2 import
+# halo3`; docs/tools/h3/hud.md "The scoreboard"): the multiplayer globals
+# name it in place of Halo 2's.
+scoreboard: { group: nhdt, path: 'halo3\ui\chud\scoreboard_h3_hud' }
 roles:
   # Roles Halo 1 and Halo 2 share.
   weapon.rifle.automatic:  { group: weap, path: 'halo3\objects\weapons\rifle\assault_rifle\assault_rifle', also: ['halo3\objects\weapons\rifle\smg\smg'] }

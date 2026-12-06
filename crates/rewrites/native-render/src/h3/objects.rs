@@ -242,6 +242,12 @@ pub fn probe_at(point: [f32; 3]) -> Probe {
     level().map_or_else(super::probe::white, |l| l.probes.at(point))
 }
 
+/// The probe of an object whose bounding sphere is `centre`, `radius`, in
+/// the installed level ([`Probes::at_sphere`]); white light with none.
+pub fn probe_of(centre: [f32; 3], radius: f32) -> Probe {
+    level().map_or_else(super::probe::white, |l| l.probes.at_sphere(centre, radius))
+}
+
 /// A part's vertices and its triangle-list indices on the GPU.
 #[derive(Clone)]
 struct Part {
@@ -290,6 +296,8 @@ pub struct H3Objects {
     generation: u64,
     groups: HashMap<GroupKey, wgpu::BindGroup>,
     maps: MapCache,
+    /// The lights' resources while the device has none of its own.
+    fallback: super::lights::Fallback,
 }
 
 impl H3Objects {
@@ -317,6 +325,7 @@ impl H3Objects {
             generation: 0,
             groups: HashMap::new(),
             maps: MapCache::new(),
+            fallback: super::lights::Fallback::new(device),
         }
     }
 
@@ -502,16 +511,28 @@ impl H3Objects {
         let view = &view;
         let frame_buffer = buffer(&self.device, "h3 object frame", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&crate::h1::world::frame_bytes(view)));
         let camera_buffer = buffer(&self.device, "h3 object camera", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&camera.bytes()));
-        let eye_buffer = buffer(&self.device, "h3 object eye", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&world::eye_of(view)));
+        let eye = world::eye_of(view);
+        let eye_buffer = buffer(&self.device, "h3 object eye", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&eye));
+        // The view's lights, live when its world stage drew the cascades
+        // (docs/tools/h3/dynamic-lighting.md); a sky takes none.
+        let published = crate::local_shadows::published(&self.device);
+        let live = !sky && crate::sun_world::cascades_live();
+        let listed = if sky { std::sync::Arc::default() } else { super::lights::current() };
+        let mut lights = super::lights::bytes(&listed, [eye[0], eye[1], eye[2]], published.as_ref().map(|p| &*p.slots), live);
+        lights.resize(super::lights::H3_LIGHTS as usize, 0);
+        let lights_buffer = buffer(&self.device, "h3 object lights", wgpu::BufferUsages::STORAGE, &lights);
+        let bound = super::lights::Bound::of(crate::sun_world::registered(&self.device).as_ref(), published.as_ref(), &self.fallback);
+        let mut entries = vec![
+            wgpu::BindGroupEntry { binding: 0, resource: frame_buffer.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.wraps[world::wrap_index()]) },
+            wgpu::BindGroupEntry { binding: 2, resource: camera_buffer.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 3, resource: eye_buffer.as_entire_binding() },
+        ];
+        entries.extend(bound.entries(&lights_buffer));
         let frame = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("h3 object frame"),
             layout: &self.layouts.frame,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: frame_buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.wraps[world::wrap_index()]) },
-                wgpu::BindGroupEntry { binding: 2, resource: camera_buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 3, resource: eye_buffer.as_entire_binding() },
-            ],
+            entries: &entries,
         });
         // The opaque parts first, then the blended in the order given.
         let mut order: Vec<&Draw> = draws.iter().collect();

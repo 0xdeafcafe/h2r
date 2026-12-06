@@ -293,7 +293,7 @@ fn halo2_id(set: &Resolved) -> Option<String> {
 /// The sandbox id `sandbox` names for `level`: its own game's for
 /// [`NATIVE`]. A mixed id (`vfs::level_map::Mix`) has each axis's [`NATIVE`]
 /// resolved the same way; the id returned is the mix's, or the one sandbox
-/// every axis names. A mix is multiplayer only.
+/// every axis names. A campaign level takes [`Mix::for_campaign`].
 pub fn target_of(req_sandbox: &str, level: &LevelRef, set: &Resolved) -> Result<String, String> {
     let native = || match &level.halo1 {
         Some(id) => Ok(id.clone()),
@@ -308,13 +308,20 @@ pub fn target_of(req_sandbox: &str, level: &LevelRef, set: &Resolved) -> Result<
             weapons: part(&mix.weapons)?,
             vehicles: part(&mix.vehicles)?,
             bipeds: part(&mix.bipeds)?,
+            gameplay: part(&mix.gameplay)?,
+            campaign: part(&mix.campaign)?,
         };
-        if mix.single().is_none() && level.cache_type == CacheType::Campaign {
-            return Err(format!(
-                "level {}: sandbox {req_sandbox:?}: mixed sandboxes are multiplayer only",
-                level.stem
-            ));
-        }
+        // A campaign level takes the campaign's sandbox on every axis but
+        // gameplay; a multiplayer level ignores `campaign` (its id carries
+        // the hud's, so the mixes that differ only there are one image).
+        let mix = if level.cache_type == CacheType::Campaign {
+            mix.for_campaign()
+        } else {
+            Mix {
+                campaign: mix.hud.clone(),
+                ..mix
+            }
+        };
         return set
             .compose(&mix)
             .map(|s| s.id)
@@ -714,6 +721,8 @@ fn retail_native(store: &Path, set: &Resolved, level: &str, sandbox: &str) -> Re
             weapons: one(&mix.weapons),
             vehicles: one(&mix.vehicles),
             bipeds: one(&mix.bipeds),
+            gameplay: one(&mix.gameplay),
+            campaign: one(&mix.campaign),
         };
         match mix.single() {
             Some(id) => id.to_owned(),

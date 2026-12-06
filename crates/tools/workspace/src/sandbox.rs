@@ -14,6 +14,7 @@
 //! | `aliases` | a role this game has no row for, sent to one of its own |
 //! | `player`, `starting`, `keep`, `health`, `hud` | the globals' player units and (optionally) their first-person arms and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model and HUD of a build for this sandbox |
 //! | `globals` | (optionally) the globals sheet whose sounds, grenades and falling damage a build copies over the level's globals ([`crate::sandbox_globals`]) |
+//! | `scoreboard` | (optionally) the scoreboard HUD (`nhdt`) a build names in the multiplayer globals ([`crate::sandbox_source`]) |
 //!
 //! [`Resolved::compose`] builds a sandbox from the parts of several by axis
 //! (docs/tools/h1/asset-store.md, "Mixed sandboxes").
@@ -91,6 +92,8 @@ struct Doc {
     player: PlayerDoc,
     #[serde(default)]
     globals: Option<PickDoc>,
+    #[serde(default)]
+    scoreboard: Option<PickDoc>,
     #[serde(default)]
     roles: IndexMap<String, RowDoc>,
     #[serde(default)]
@@ -258,6 +261,11 @@ pub struct Sandbox {
     /// copies over the level's globals, one per part. A part with `None`
     /// leaves the level's own.
     pub globals: GlobalSheets,
+    /// The scoreboard (`nhdt`) a build names in the multiplayer globals
+    /// (universal `+0x540`): the HUD Halo 2 draws each multiplayer game's
+    /// score rows, variant name and time left with. `None` leaves the
+    /// level's own.
+    pub scoreboard: Option<TagKey>,
     pub roles: IndexMap<String, Row>,
     pub characters: IndexMap<String, CharRow>,
     pub aliases: BTreeMap<String, String>,
@@ -359,6 +367,10 @@ impl Sandbox {
             Some(p) => GlobalSheets::all(sheet("globals", p, "matg", "the globals sheet is a globals tag")?),
             None => GlobalSheets::default(),
         };
+        let scoreboard = match &doc.scoreboard {
+            Some(p) => Some(sheet("scoreboard", p, "nhdt", "the scoreboard is a HUD")?),
+            None => None,
+        };
         let mut roles = IndexMap::new();
         for (name, r) in &doc.roles {
             let row = format!("roles.{name}");
@@ -426,6 +438,7 @@ impl Sandbox {
             player_arms,
             player_alarms,
             globals,
+            scoreboard,
             roles,
             characters,
             aliases: doc.aliases,
@@ -465,12 +478,13 @@ impl Sandbox {
         out
     }
 
-    /// The sheets the file names (the globals sheet and the player units'
-    /// alarms), with their rows.
+    /// The sheets the file names (the globals sheet, the scoreboard and the
+    /// player units' alarms), with their rows.
     pub fn sheets(&self) -> Vec<(&'static str, &TagKey)> {
         let mut out: Vec<(&'static str, &TagKey)> = self.globals.distinct().into_iter().map(|k| ("globals", k)).collect();
         out.extend(
             [
+                ("scoreboard", self.scoreboard.as_ref()),
                 ("player.alarms.multiplayer", self.player_alarms[0].as_ref()),
                 ("player.alarms.campaign", self.player_alarms[1].as_ref()),
             ]
@@ -642,6 +656,7 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
             gone(row.clone(), &k);
             match row.as_str() {
                 "globals" => s.globals = GlobalSheets::default(),
+                "scoreboard" => s.scoreboard = None,
                 "player.alarms.multiplayer" => s.player_alarms[0] = None,
                 _ => s.player_alarms[1] = None,
             }
@@ -720,7 +735,10 @@ impl Resolved {
 
     /// The sandbox `mix` is, its axes' rows taken from each axis's sandbox
     /// (docs/tools/h1/asset-store.md, "Mixed sandboxes"). Its id is the
-    /// mix's id; a mix whose axes agree is that sandbox itself.
+    /// mix's id; a mix whose axes agree is that sandbox itself. The mix is
+    /// the level's own (`campaign` already folded in by
+    /// [`Mix::for_campaign`] for a campaign level); every axis must name a
+    /// sandbox of the set.
     pub fn compose(&self, mix: &Mix) -> Result<Sandbox, Error> {
         let part = |axis: &'static str, id: &str| {
             self.plain(id).ok_or_else(|| Error::Axis {
@@ -733,6 +751,8 @@ impl Resolved {
         let weapons = part("weapons", &mix.weapons)?;
         let vehicles = part("vehicles", &mix.vehicles)?;
         let bipeds = part("bipeds", &mix.bipeds)?;
+        let gameplay = part("gameplay", &mix.gameplay)?;
+        part("campaign", &mix.campaign)?;
         if mix.single().is_some() {
             return Ok(hud.clone());
         }
@@ -773,8 +793,9 @@ impl Resolved {
             name: format!("Mixed: {id}"),
             id,
             prefix: String::new(),
-            health: bipeds.health,
+            health: gameplay.health,
             hud: hud.hud,
+            scoreboard: hud.scoreboard.clone(),
             player_multiplayer: bipeds.player_multiplayer.clone(),
             player_campaign: bipeds.player_campaign.clone(),
             player_arms: weapons.player_arms.clone(),
