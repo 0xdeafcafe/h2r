@@ -405,31 +405,76 @@ fn disc_guardian_per_vertex_sh_decodes() {
     assert!(hi[0][0] > 10.0 && hi[0][0] < 256.0, "L00 red max {}", hi[0][0]);
 }
 
-/// The Dynamic lighting row casts the sun a Halo 3 bundle was baked with
-/// (`native_render::h3::lights::fit_sun`, docs/tools/h3/dynamic-lighting.md,
-/// "The sun"): Guardian's and Valhalla's bundles each fit one above the
-/// horizon, and Valhalla's is the sun its atmosphere names
-/// (`haze_skydome`: pitch 45, heading 25, about (0.641, 0.299, 0.707);
-/// docs/tools/h3/notes/2026-12-06-sky-evidence.md).
+/// The sun of a sky's lights is its last, normalised, its colour the
+/// intensity times the solid angle; an empty list or a zero direction
+/// names none.
+#[test]
+fn a_skys_sun_is_its_last_light() {
+    let dome = SkyLight { direction: [0.0, 0.0, 1.0], intensity: [0.1; 3], solid_angle: 0.063 };
+    let sun = SkyLight { direction: [1.282, 0.598, 1.414], intensity: [100.0, 50.0, 25.0], solid_angle: 0.5 };
+    let (d, c) = sun_of(&[dome, dome, sun]).unwrap();
+    let want = [0.641f32, 0.299, 0.707];
+    let len = want.iter().map(|v| v * v).sum::<f32>().sqrt();
+    for k in 0..3 {
+        assert!((d[k] - want[k] / len).abs() < 1e-5, "{d:?}");
+    }
+    assert_eq!(c, [50.0, 25.0, 12.5]);
+    assert!(sun_of(&[]).is_err());
+    assert!(sun_of(&[sun, SkyLight { direction: [0.0; 3], ..sun }]).is_err());
+}
+
+/// A BSP's sky is its default when it names one, else the one sky active
+/// on it; none or several active (with no default) is no sky.
+#[test]
+fn a_bsps_sky_is_its_default_or_its_one_active_sky() {
+    assert_eq!(sky_of(-1, &[0b1], 0), Ok(0));
+    assert_eq!(sky_of(-1, &[0b10, 0b01], 0), Ok(1));
+    assert_eq!(sky_of(1, &[0b1, 0b1], 0), Ok(1));
+    assert!(sky_of(2, &[0b1, 0b1], 0).is_err());
+    assert!(sky_of(-1, &[0b1, 0b1], 0).is_err());
+    assert!(sky_of(-1, &[0b10], 0).is_err());
+    assert!(sky_of(-1, &[], 0).is_err());
+    assert!(sky_of(-1, &[-1], 70).is_err());
+}
+
+/// The bundle stores the sun the level's sky names
+/// (docs/tools/h3/dynamic-lighting.md, "The sun"): the last `sky_lights`
+/// element of the sky object's render model, sky 0 on both maps.
+/// Valhalla's equals the sun its atmosphere overrides with (`haze_skydome`:
+/// pitch 45, heading 25, about (0.641, 0.299, 0.707); `atmosphere::sun`);
+/// Guardian's is about (0.355, 0.727, 0.588)
+/// (docs/tools/h3/notes/2026-12-06-sky-evidence.md). The fit of the
+/// bundle's brightest dominant lights (`native_render::h3::lights::fit_sun`,
+/// a check only) agrees with it: the lightmaps were baked with that sun.
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
-fn disc_the_levels_bundles_fit_the_sun_they_were_baked_with() {
+fn disc_the_levels_bundles_store_the_sun_their_sky_names() {
     let Some(path) = crate::tests::iso_path() else {
         eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
         return;
     };
-    for map in ["guardian", "riverworld"] {
+    let cos = |a: [f32; 3], b: [f32; 3]| -> f32 { a.iter().zip(b).map(|(x, y)| x * y).sum() };
+    for (map, sky) in [("guardian", [0.355f32, 0.727, 0.588]), ("riverworld", [0.641, 0.299, 0.707])] {
         let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap();
         let l = convert(&mut set, 0, map).unwrap();
-        let sun = native_render::h3::lights::fit_sun(&l.bundle);
-        eprintln!("{map}: fitted sun {sun:?}");
-        let sun = sun.unwrap_or_else(|| panic!("{map}'s bundle fits no sun"));
-        assert!(sun[2] > 0.0, "{map}: {sun:?}");
+        let stored = l.bundle.manifest.sky_sun.unwrap_or_else(|| panic!("{map}: no sky sun: {:?}", l.no_sky_sun));
+        let fit = native_render::h3::lights::fit_sun(&l.bundle);
+        eprintln!("{map}: stored {stored:?}; fitted {fit:?}");
+        assert_eq!(stored.sky, 0, "{map}");
+        assert!(cos(stored.direction, sky) > 0.9999, "{map}: stored {:?}, sky {sky:?}", stored.direction);
+        assert!(stored.colour.iter().all(|&c| c > 0.0), "{map}: {:?}", stored.colour);
+        assert_eq!(native_render::h3::lights::sky_sun(&l.bundle), Some(stored.direction), "{map}: the renderer's sun");
         if map == "riverworld" {
-            let sky = [0.641f32, 0.299, 0.707];
-            let cos: f32 = sun.iter().zip(sky).map(|(a, b)| a * b).sum();
-            eprintln!("riverworld: cosine to the atmosphere's sun {cos}");
-            assert!(cos > 0.9, "riverworld's fitted sun {sun:?} is not its sky's");
+            let scnr_id = set.main.singleton(h3map::FourCc::new("scnr").unwrap()).unwrap();
+            let scnr = set.main.read_typed(scnr_id).unwrap();
+            let skya = set.main.read_typed(scnr.root.tag_ref("sky_parameters").unwrap().datum).unwrap();
+            let settings = skya.root.block("atmosphere_settings").unwrap();
+            let (_, atmosphere) = crate::atmosphere::sun(&crate::atmosphere::Setting::read(&settings[1]));
+            eprintln!("riverworld: haze_skydome's sun {atmosphere:?}");
+            assert!(cos(stored.direction, atmosphere) > 0.9999, "riverworld: the sky light {:?}, the atmosphere {atmosphere:?}", stored.direction);
         }
+        let fit = fit.unwrap_or_else(|| panic!("{map}'s bundle fits no sun"));
+        eprintln!("{map}: cosine of the fit to the sky's sun {}", cos(fit, stored.direction));
+        assert!(cos(fit, stored.direction) > 0.9, "{map}: the bake's brightest lights {fit:?} are not the sky's sun");
     }
 }

@@ -49,7 +49,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 42;
+pub const CONVERTER: u32 = 46;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
@@ -693,13 +693,19 @@ fn lightmaps<R: std::io::Read + std::io::Seek>(
             // with the bundle's mean light.
             let streams = l.bundle.streams.len();
             let missing = l.per_vertex.len().saturating_sub(streams);
-            Ok::<_, String>((path, streams, missing, l.unlit_instances.len(), l.bundle.manifest.structure_checksum))
+            // The live sun, the Sun Glare and the clouds take the sky's
+            // sun; a level whose sky names none has none, said here.
+            let sun = match (&l.bundle.manifest.sky_sun, &l.no_sky_sun) {
+                (Some(s), _) => format!("the sun of sky {} towards {:?}", s.sky, s.direction),
+                (None, why) => format!("no sky sun ({}): no live sun", why.as_deref().unwrap_or("not read")),
+            };
+            Ok::<_, String>((path, streams, missing, l.unlit_instances.len(), l.bundle.manifest.structure_checksum, sun))
         }))
         .unwrap_or_else(|_| Err("the lighting conversion panicked".into()));
         let checksum = match written {
-            Ok((path, streams, missing, unlit, checksum)) => {
+            Ok((path, streams, missing, unlit, checksum, sun)) => {
                 report.lightmaps.push(format!(
-                    "{key}: lightmap bundle {} ({streams} instances lit per vertex from their SH streams, {missing} instances lit per vertex are drawn with the bundle's mean light, {unlit} unlit)",
+                    "{key}: lightmap bundle {} ({streams} instances lit per vertex from their SH streams, {missing} instances lit per vertex are drawn with the bundle's mean light, {unlit} unlit; {sun})",
                     path.display()
                 ));
                 checksum

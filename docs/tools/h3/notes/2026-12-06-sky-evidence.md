@@ -53,4 +53,21 @@ Valhalla's `haze_skydome` (setting 1): flags 7, pitch 45, heading 25, colour (0.
 
 Guardian's `forest_base` (flags 7) is reached by no material: its sky's `shader_flags` are 0 and no cluster names it. **V**.
 
+### The sky's sun
+
+Method: `default.xex` disassembled from its `.text` (base `0x82080000`, `.rdata` from `0x82000400`); Guardian's and Valhalla's tags read with a Python mirror of `h3map`'s cache reader. Checked by `disc_the_levels_bundles_store_the_sun_their_sky_names` (h3convert).
+
+| Address | What | Label |
+|---|---|---|
+| 0x8216c9ec..0x8216ca1c | a setting that does not override the sun: the real sun of the BSP's `default_sky_index` (scenario `structure_bsps +0x42`) | X |
+| 0x8216fbf8 | the real sun of sky `i`: colour 1 and direction (0, 0, -1) (`.rdata` 0x8203ab18) by default; for a sky in range, scenario `skies[i] +0xc` (the object) → `scen +0x40` (its `hlmt`) → `hlmt +0xc` (its `mode`) → `mode +0xe8` `sky_lights`; the last element's `direction` (+0x0), and `intensity` (+0xc) times `solid_angle` (+0x18) times `.rdata` 0x8203385c as the colour | X |
+| 0x8216fb18 | caches sky `i`'s sun and writes its colour and direction to the device's constants (`+0x16f0`, `+0x1700`); called per view with the sky its location shows (0x8216f39c) | X |
+
+| Map | Skies | `default_sky_index` | Clusters' `scenario_sky_index` | `sky_lights` | Last light: direction, intensity, solid angle | V |
+|---|---|---|---|---|---|---|
+| Guardian (`levels\multi\guardian\sky\sky`) | 1, `active_on_bsps` 1 | -1 | 25 at -1, 1 at 0 | 200 | (0.355, 0.727, 0.588), (715, 563, 381), 5.03e-5 | V |
+| Valhalla (`levels\multi\riverworld\sky\sky`) | 1, `active_on_bsps` 1 | -1 | 25 at -1, 1 at 0 | 200 | (0.641, 0.299, 0.707), (4.98e4, 4.26e4, 3.37e4), 4.71e-5 | V |
+
+The other 199 lights are a dome, 0.06315 sr each (4π/199), radiances under 0.4. Neither sky has markers or object attachments (no lens flare). Valhalla's last light is its `haze_skydome` sun (pitch 45, heading 25) to three places. Guardian's `skya` (`levels\multi\guardian\sky\guardian`, the scenario's `sky_parameters`) has one setting, `forest_base`, flags 7, pitch 56, heading 30, about (0.718, 0.415, 0.559): not its sky light's direction. **V**.
+
 Not proven: the names of `skya` root `+0x20..+0x28` (the weights' falloff), `0x82098c90` as pow, and that `rayleigh_multiplier`, `mie_multiplier`, `de_saturation` are unread beyond this path.
