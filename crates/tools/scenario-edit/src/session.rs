@@ -513,11 +513,12 @@ impl Session {
         self.camera = Camera::frame(&frame_bounds(&world, &markers));
         let art = match &scene {
             Some(s) => format!(
-                ", {} of {} shaders textured, {} lightmap pages{}, {} of {} objects modelled ({} ms)",
+                ", {} of {} shaders textured, {} lightmap pages{}{}, {} of {} objects modelled ({} ms)",
                 s.stats.textured,
                 s.stats.shaders,
                 s.stats.lightmap_pages,
                 s.unlit_note(),
+                s.sky_note(),
                 s.stats.modelled,
                 s.stats.objects,
                 started.elapsed().as_millis()
@@ -809,16 +810,24 @@ impl Session {
     pub fn play_bounds(&self) -> Bounds {
         play_bounds(self.world().0, &self.markers)
     }
-    /// The bounds opening a level frames (the tighter play space, see
-    /// [`opening_bounds`]).
+    /// The bounds opening a level frames (the play space its placements
+    /// mark, see [`opening_bounds`]).
     pub fn opening_bounds(&self) -> Bounds {
         opening_bounds(self.world().0, &self.markers)
     }
     /// Put the camera on the view a level opens on: [`opening_bounds`]
-    /// filling a picture of `aspect` from low and three-quarter
-    /// ([`Camera::frame_play`]).
+    /// filling a picture of `aspect` from low and three-quarter, from open
+    /// air with the placements ([`opening_points`]) in sight past the
+    /// structure ([`Camera::frame_play_clear`]).
     pub fn frame_play(&mut self, aspect: f32) {
-        self.camera = Camera::frame_play(&self.opening_bounds(), aspect);
+        let world = self.world().0;
+        let camera = Camera::frame_play_clear(
+            &opening_bounds(world, &self.markers),
+            aspect,
+            world,
+            &opening_points(&self.markers),
+        );
+        self.camera = camera;
     }
     /// Point the camera at the selected placement.
     pub fn focus_selected(&mut self) {
@@ -1483,13 +1492,44 @@ pub(crate) fn play_bounds(world: &[Tri], markers: &[Marker]) -> Bounds {
     play_space(world, markers, 2.0, 0.0)
 }
 
-/// What opening a level frames: [`play_bounds`] made tighter. The
-/// structure's vertices are first trimmed of the [`OPEN_WORLD_TRIM`]
-/// fraction at each end of each axis (sky and far backdrop geometry), and
-/// the placements' box takes over when the trimmed structure is over
-/// [`OPEN_WIDER`] times as wide.
+/// What opening a level frames: the play space its placements mark. With
+/// [`OPEN_MIN_PLACEMENTS`] or more [`opening_points`], their box without
+/// the [`FRAME_TRIM`] fraction at each end of each axis (a few far
+/// outliers), padded [`FRAME_PAD`] across and [`OPEN_PAD_Z`] up and down:
+/// the rock, sky and backdrop structure around a level do not widen it.
+/// With fewer, the structure's bounds, its vertices trimmed of the
+/// [`OPEN_WORLD_TRIM`] fraction at each end of each axis.
 pub(crate) fn opening_bounds(world: &[Tri], markers: &[Marker]) -> Bounds {
-    play_space(world, markers, OPEN_WIDER, OPEN_WORLD_TRIM)
+    let points = opening_points(markers);
+    if points.len() >= OPEN_MIN_PLACEMENTS {
+        let mut b = trimmed_bounds(&points, FRAME_TRIM);
+        b.min = geometry::sub(b.min, [FRAME_PAD, FRAME_PAD, OPEN_PAD_Z]);
+        b.max = geometry::add(b.max, [FRAME_PAD, FRAME_PAD, OPEN_PAD_Z]);
+        return b;
+    }
+    // Fewer than 4 placements: `play_space` takes the trimmed structure
+    // and never compares widths.
+    play_space(world, markers, 1.0, OPEN_WORLD_TRIM)
+}
+
+/// The placements that mark where a level is played, as a player sees
+/// it: its starting locations, netgame flags and netgame equipment when
+/// it has [`OPEN_MIN_PLACEMENTS`] of them, else every placement.
+pub(crate) fn opening_points(markers: &[Marker]) -> Vec<geometry::Vec3> {
+    let play: Vec<_> = markers
+        .iter()
+        .filter(|m| {
+            matches!(
+                m.block,
+                BlockKind::StartingLocations | BlockKind::NetgameFlags | BlockKind::NetgameEquipment
+            )
+        })
+        .map(|m| m.position)
+        .collect();
+    if play.len() >= OPEN_MIN_PLACEMENTS {
+        return play;
+    }
+    markers.iter().map(|m| m.position).collect()
 }
 
 /// The play space: the structure's bounds (its vertices trimmed by
@@ -1567,8 +1607,12 @@ const FRAME_FILL: f32 = 0.8;
 /// The least a level with no structure is framed at, per ground axis.
 const FRAME_MIN: f32 = 12.0;
 /// The fraction of the structure's vertices at each end of each axis
-/// opening a level leaves out ([`opening_bounds`]).
+/// opening a level leaves out when it has too few placements
+/// ([`opening_bounds`]).
 const OPEN_WORLD_TRIM: f32 = 0.01;
-/// How many times wider than the placements' box the trimmed structure
-/// may be before opening a level frames the placements' box.
-const OPEN_WIDER: f32 = 1.5;
+/// The fewest placements opening a level frames, rather than the
+/// structure ([`opening_bounds`]).
+const OPEN_MIN_PLACEMENTS: usize = 4;
+/// Units above and below the placements opening a level keeps in view:
+/// they sit at the players' feet.
+const OPEN_PAD_Z: f32 = 1.0;

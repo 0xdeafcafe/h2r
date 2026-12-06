@@ -723,6 +723,8 @@ mod tests {
             dir: [0.0, 0.0, -1.0],
         };
         let mut layers = Layers::default();
+        assert_eq!(ed.pick_volume(&ray, &layers), None, "hidden by default");
+        LayerId::VOLUMES.into_iter().for_each(|id| layers.set(id, true));
         assert_eq!(ed.pick_volume(&ray, &layers), Some(1));
         layers.set(LayerId::Volume(VolumeKind::Trigger), false);
         assert_eq!(
