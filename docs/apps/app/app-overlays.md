@@ -113,6 +113,18 @@ Both panels sit on the same bottom margin; the live panel grows upwards.
   D3D, then `kept <layer>_<kind>_<cause> N`, the `scene_kept_*` counter
   with the most draws). `-` is a value the game has not answered. Without
   `full` nothing is read and the panel is as above.
+- A settings line runs along the top edge of the image, centred, whether
+  or not `full` is on, so a screenshot says how it was taken:
+  `Gfx Custom · Light Dynamic · LM Rebaked (stale) · LM Filter Bicubic ·
+  Shadows High · Refl Retail · AO Off · AA Edge · Aniso 16x · Clouds Off ·
+  Glamour On · Glare On · Sharpen On · Res Native · FOV 90 · LOD Highest`.
+  Each value is what the run uses now (`Store::get`), named as the
+  settings menu names it, and `game::settings_line` rebuilds the line
+  every 100 ms from the readout thread, so a change shows at once. Under
+  Lightmaps Rebaked the value gains `(stale)`, `(no bundle)` or
+  `(N/M bundled)` when the loaded BSPs do not all draw a bundle of their
+  state (`lighting.state`); a line wider than the image wraps between
+  items (`watermark::wrap`). F3 hides it with the rest.
 - The readout is the game's, not the window's:
   `game::debug_readout` asks the agent API in-process every 100 ms while
   the level is on (`sim.view` roots `at`, `player` and `count`,

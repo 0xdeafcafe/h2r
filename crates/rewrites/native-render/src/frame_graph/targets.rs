@@ -300,6 +300,20 @@ pub struct Targets {
     reflection_used: u64,
     stereo_used: u64,
     last_used: u64,
+    /// The downsample a [`Targets::copy`] between targets of two sizes
+    /// draws with, made at its first use.
+    copies: crate::snapshot_gpu::Snapshots,
+}
+
+/// Whether `FrameOp::Copy` from a level of `from` (its size and format)
+/// into one of `to` scales ([`Targets::copy`]): two colours of different
+/// sizes. A texel copy of the smaller extent would keep only the top-left
+/// corner of the larger: a pool's refraction (target `0x16`, 512 by 256
+/// times the scale, from a 640 by 480 view) then showed the top-left of the
+/// screen, magnified, where the pool's floor is. Depth, and copies between
+/// equal sizes, stay texel copies.
+pub(crate) fn copy_scales(from: ((u32, u32), wgpu::TextureFormat), to: ((u32, u32), wgpu::TextureFormat)) -> bool {
+    from.0 != to.0 && !from.1.has_depth_aspect() && !to.1.has_depth_aspect()
 }
 
 /// Draws a size-bound target may go unused before it is freed: a minute at
@@ -344,7 +358,7 @@ fn one_texel_copies(device: &wgpu::Device, label: &str) -> gfx::external::Reflec
 
 impl Targets {
     pub fn new(scale: RenderScale) -> Self {
-        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, reflection: None, glass_view: None, lake: None, lake_used: 0, probes: Default::default(), probes_shared: false, early_view: None, stereo: None, stereo_peeks: Vec::new(), tick: 0, reflection_used: 0, stereo_used: 0, last_used: 0 }
+        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, reflection: None, glass_view: None, lake: None, lake_used: 0, probes: Default::default(), probes_shared: false, early_view: None, stereo: None, stereo_peeks: Vec::new(), tick: 0, reflection_used: 0, stereo_used: 0, last_used: 0, copies: Default::default() }
     }
 
     /// The two display buffers at 0x00509354 alternate on a game present.
@@ -383,6 +397,7 @@ impl Targets {
                 glamour: self.glamour.take(),
                 clouds: self.clouds.take(),
                 glass_view: self.glass_view.take(),
+                copies: std::mem::take(&mut self.copies),
                 tick: self.tick,
                 last_used: self.last_used,
                 ..Self::new(scale)
@@ -465,6 +480,27 @@ impl Targets {
                 Some(if level == 0 { t.clone() } else { t.at_level(level) })
             }
         }
+    }
+
+    /// Records `FrameOp::Copy` of `from` into `to`: texel for texel where
+    /// the two are the same size ([`copy_scales`] false), else the whole of
+    /// `from` filtered onto the whole of `to`, as the guest's colour copy
+    /// `0x000352e0` downsamples the view into a smaller target (the
+    /// refraction target `0x16`, 512 by 256 times the scale, which a pool's
+    /// and the ocean's passes read at the screen position, 0 to 1:
+    /// docs/rewrites/native-render/world/native-water-fog.md, "Pool
+    /// surfaces (layer 15)").
+    pub(crate) fn copy(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, from: &Target, to: &Target) {
+        if copy_scales((from.size, from.format), (to.size, to.format)) {
+            self.copies.into_target(&from.view, &to.view, to.format).record(device, encoder);
+            return;
+        }
+        let size = wgpu::Extent3d {
+            width: from.size.0.min(to.size.0),
+            height: from.size.1.min(to.size.1),
+            depth_or_array_layers: 1,
+        };
+        encoder.copy_texture_to_texture(from.image_copy(), to.image_copy(), size);
     }
 
     /// The copies Reflections: Full marches (`shaders::psh::ssr`): the
@@ -774,6 +810,63 @@ impl Targets {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Colours of two sizes scale; equal sizes, and depth, copy texel for
+    /// texel.
+    #[test]
+    fn only_a_colour_into_another_size_scales() {
+        let refraction = game(0x16).unwrap().size;
+        assert!(copy_scales(((640, 480), COLOUR_FORMAT), (refraction, COLOUR_FORMAT)), "the view into the refraction target");
+        assert!(copy_scales(((1280, 960), COLOUR_FORMAT), ((1024, 512), COLOUR_FORMAT)), "at scale 2");
+        assert!(!copy_scales(((640, 480), COLOUR_FORMAT), ((640, 480), COLOUR_FORMAT)), "the texture camera's 0x12 at its size");
+        assert!(!copy_scales(((640, 480), DEPTH_FORMAT), ((320, 240), DEPTH_FORMAT)), "depth");
+        assert!(!copy_scales(((640, 480), COLOUR_FORMAT), ((320, 240), GAME_DEPTH_FORMAT)), "into depth");
+    }
+
+    /// The pool's refraction reads the copy at the fragment's own screen
+    /// position: `water_pool`'s vertex program writes `oT2` as
+    /// `((x/w + 1) / 2, (1 - y/w) / 2)` (`c[21]` the upload's
+    /// `(1, -1, -1, .5)`), 0 to 1 over the whole view. The copy into target
+    /// `0x16` (1024 by 512 at scale 2) is the whole view downsampled, so a
+    /// fragment in each quarter of the screen reads that quarter's colour.
+    /// A texel copy of the smaller extent kept the view's top-left 1024 by
+    /// 512: the bottom-left quarter of a pool read the top-left, which put
+    /// the courtyard's stone blocks at the pool's near edge.
+    #[test]
+    fn the_refraction_copy_is_the_whole_view_at_the_pools_screen_position() {
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let (w, h) = (1280u32, 960u32);
+        let from = Target::new(&ctx.device, "scene colour", (w, h), COLOUR_FORMAT, 1);
+        let to = Target::new(&ctx.device, "game target 0x16", (1024, 512), COLOUR_FORMAT, 1);
+        let quarter = |x: u32, y: u32| -> [u8; 4] {
+            match (x * 2 / w, y * 2 / h) {
+                (0, 0) => [255, 0, 0, 255],
+                (1, 0) => [0, 255, 0, 255],
+                (0, _) => [0, 0, 255, 255],
+                _ => [255, 255, 0, 255],
+            }
+        };
+        let texels: Vec<u8> = (0..h).flat_map(|y| (0..w).flat_map(move |x| quarter(x, y))).collect();
+        ctx.queue.write_texture(
+            from.image_copy(),
+            &texels,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: None },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        let targets = Targets::new(RenderScale::from(2));
+        let mut encoder = ctx.device.create_command_encoder(&Default::default());
+        targets.copy(&ctx.device, &mut encoder, &from, &to);
+        ctx.queue.submit([encoder.finish()]);
+        let read = gfx::readback::read_texture(&ctx, &to.texture, wgpu::TextureAspect::All, 4, to.size);
+        for (x, y) in [(-0.5f32, 0.5f32), (0.5, 0.5), (-0.5, -0.5), (0.5, -0.5)] {
+            // The pool's oT2 for a fragment at clip (x, y) with w 1.
+            let (u, v) = ((x + 1.0) / 2.0, (1.0 - y) / 2.0);
+            let (tx, ty) = ((u * to.size.0 as f32) as u32, (v * to.size.1 as f32) as u32);
+            let at = ((ty * to.size.0 + tx) * 4) as usize;
+            let own = quarter((u * w as f32) as u32, (v * h as f32) as u32);
+            assert_eq!(read[at..at + 4], own, "clip ({x}, {y}) reads its own quarter");
+        }
+    }
 
     #[test]
     fn the_scene_is_the_guest_frame_at_the_scale() {

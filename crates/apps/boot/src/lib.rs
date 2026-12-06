@@ -1709,7 +1709,7 @@ fn run_configured(
             host.cheat_line.clone(),
         );
         if let Some(link) = &host.readout {
-            game::debug_readout::install(&a.agent, link.clone());
+            game::debug_readout::install(&a.agent, link.clone(), host.settings.clone());
         }
         if let Some(code) = &host.game_code {
             game::game_code::install(&a.agent, Arc::clone(code));
