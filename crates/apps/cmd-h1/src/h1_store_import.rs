@@ -55,7 +55,7 @@ pub fn converter_version() -> String {
 }
 
 /// Raised when the level step's output changes for the same source.
-pub const LEVEL_CONVERTER: u32 = 13;
+pub const LEVEL_CONVERTER: u32 = 14;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";
@@ -1166,8 +1166,10 @@ impl<'a> Cx<'a> {
 
 /// Whether a tag the level conversion built is put with the level: the
 /// bitmaps and text only this level has (its pickup text, `hmt `
-/// included), the characters its actors become, the effects and damage
-/// only its scripts name, the item and vehicle collections
+/// included), the characters its actors become and the bipeds their
+/// actor variants' colours make (`h1objects::convert::Converter::
+/// actor_biped`, keyed by the `actv` path: no Halo 1 biped gives them),
+/// the effects and damage only its scripts name, the item and vehicle collections
 /// its netgame equipment and vehicle spawns name (no Halo 1 asset gives
 /// them), and the shaders the asset stage leaves to the structure they are
 /// drawn on (a layout whose stem the build generates: the glass's clear
@@ -1187,6 +1189,7 @@ fn level_made(k: &TagKey, held: bool) -> bool {
                 | b"itmc"
                 | b"vehc"
                 | b"char"
+                | b"bipd"
                 | b"effe"
                 | b"jpt!"
         )
