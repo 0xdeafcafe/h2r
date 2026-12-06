@@ -89,6 +89,16 @@ pub fn port_saves(store: &mut Store, saves: &SaveStore, script: &PortScript) -> 
     report
 }
 
+/// The variants step of `h2 ark`'s "Finishing": ports every saved variant
+/// under `data` not yet in its variant store, each with the retail type's
+/// built-in script (a save's own named script is kept). The launch only
+/// reads what this stored.
+pub fn port_for_ark(data: &std::path::Path) -> Report {
+    let saves = SaveStore::new(SaveStore::root_under(data), None);
+    let (mut store, _) = Store::open(&data.join(super::store::DIR));
+    port_saves(&mut store, &saves, &PortScript::Builtin)
+}
+
 /// A renamed copy of a scripted variant already names the blob and its
 /// option bits. Use that reference when automatically porting the save.
 fn port_saved(store: &Store, v: &GameVariant, name: &str, script: &PortScript) -> Result<Bundle, String> {

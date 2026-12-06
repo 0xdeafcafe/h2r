@@ -1,0 +1,121 @@
+# Other games in the engine: the `games` domain and its seams
+
+Status: Design. New code for another game follows this page; code that predates it is listed under "Known gaps" and moves later.
+Code: [crate-domains.toml](../../scripts/crate-domains.toml) (`[games]`), [`crates/games/`](../../crates/games/).
+Switch: none.
+
+The Halo 2 engine is the host. Halo 1, Halo 3 and any later game are
+guests that plug into it. Engine crates never name a game: every line
+that knows about one game lives in that game's crates under
+`crates/games/`, and reaches the engine through a seam the engine
+defines.
+
+```
+ crates/formats rewrites extensions tools ...   engine: never names h1/h3
+      native-render   ShaderFamily, FrameStage      ┐
+      sim-objects     MovementModel, VehicleBehaviour│ traits + registries
+      tags, hs        tag layouts, script builtins   │ (the seams)
+      game-core       settings rows                  ┘
+            ▲ implements                 the engine never depends on games
+ crates/games/
+      h1-map h1-convert h1-render h1-sim h1-runtime ...
+      h3-map h3-convert h3-render h3-sim ...
+            ▲ registers
+ crates/apps/   boot, cli, studio: call each game's register() at startup
+```
+
+## The rules
+
+| # | Rule | Checked by |
+|---|---|---|
+| 1 | An engine crate (any domain but `games` and `apps`) never depends on a `games` crate | `crate-graph.py layers --check` |
+| 2 | An engine crate has no `h1_`, `h3_` or `<game>/` module, no `Game::H1` match arm, and no type, constant or table for one game | review |
+| 3 | A crate for one game lives at `crates/games/<game>-<role>` and is listed in `[games]` | `crate-graph.py layers --check` |
+| 4 | Data the host owns stays in the engine: another game maps onto it from its own crate (the Halo 2 material table belongs to the engine; the Halo 1 to Halo 2 mapping belongs to `h1-*`) | review |
+| 5 | Dispatch is by content (a tag group, a marker, a field the converter wrote), not by asking which game a map came from | review |
+| 6 | Code two games share and that names neither (a mesh welder, a bitmap packer) goes in the engine domain it fits, not in the first game's crate | review |
+
+## Crate names
+
+Always `<game>-<role>`, hyphenated, game first. `h1` and `h3` are the
+game keys. The module inside is plain: `h1_render::world`, never
+`native_render::h1::world`.
+
+| Role | Holds | Domain it stands in for |
+|---|---|---|
+| `<game>-map` | Reading the game's own map or cache files | formats |
+| `<game>-tags` | That game's tag layouts as read from its files | formats |
+| `<game>-contract` | Names the converter writes and the runtime reads (markers, slots, function names) | formats |
+| `<game>-assets` | Asset decoding: bitmaps, sounds, models | tools |
+| `<game>-convert` | Writing converted tags and maps for the host | tools |
+| `<game>-campaign` | Campaign-only conversion: scripts, AI, cinematics | tools |
+| `<game>-store` | The installed-content index | tools |
+| `<game>-sim` | Ported simulation (movement, physics, AI) behind the engine's sim seams | rewrites |
+| `<game>-render` | Shader families, frame stages and lighting behind the engine's render seams | rewrites |
+| `<game>-runtime` | In-game hooks, script builtins, settings rows, HUD | extensions |
+| `<game>-cli` | The `h2 <game>` commands | apps |
+
+Add a role only when none of these fits, and add it to this table.
+
+## Seams
+
+A seam is a trait and a registry in the engine crate that owns the
+subsystem. The game crate implements the trait and exposes
+`pub fn register(..)`; the app calls it once at startup. No `inventory`
+or link-time magic: the call is visible in the composition root.
+
+```rust
+// engine: crates/rewrites/native-render
+pub trait ShaderFamily: Send + Sync {
+    fn name(&self) -> &'static str;
+    fn claims(&self, shader: &ShaderRef) -> bool;   // by tag content (rule 5)
+    fn prepare(&self, gpu: &Gpu, shader: &ShaderRef) -> Box<dyn PreparedFamily>;
+}
+#[derive(Default)]
+pub struct Families(Vec<Box<dyn ShaderFamily>>);
+impl Families {
+    pub fn register(&mut self, family: Box<dyn ShaderFamily>) { self.0.push(family) }
+}
+
+// game: crates/games/h3-render
+pub fn register(families: &mut native_render::Families) {
+    families.register(Box::new(Standard));
+    families.register(Box::new(Water));
+}
+
+// app: crates/apps/boot
+h1_render::register(&mut families);
+h3_render::register(&mut families);
+```
+
+| Engine crate | Seam | Today's code that should sit behind it |
+|---|---|---|
+| `native-render` | `ShaderFamily`, `FrameStage` | `src/h1/`, `src/h3/`, `frame_graph/h3_exposure.rs` |
+| `sim-objects` | `MovementModel` (keyed by the converter's marker), `VehicleBehaviour` | `src/h1.rs`, `vehicle_physics/h3_extension.rs` |
+| `tags` | layouts owned by the game crate | `h3_shader.rs`, `effects/h1_*.rs` |
+| `hs` | script slots and builtins | `h1_conversation.rs`, `h1_ai_slots/` |
+| `game-core` | settings rows | `h1_options.rs`, `h1_options_row.rs` |
+| `game-render` | cinematics and layer glue | `h1_cinematics/`, `native_layers_glue/h3.rs` |
+
+When a seam you need does not exist yet, add it to the engine crate in
+this shape, in the same branch as the first game code behind it, and add
+it to this table.
+
+## Known gaps
+
+Code that predates this page and breaks it. Do not add to it. Leave it
+where it is unless your change rewrites it anyway; the cleanup moves it.
+
+| Where | Breaks |
+|---|---|
+| `h1map`, `h1convert`, `h1campaign`, `h1objects`, `h1store`, `h1-assets`, `h3map`, `h3convert`, `h3-assets` in `tools` | rule 3, names |
+| `h1-contract` in `formats`, `h1-runtime` and `game-h1` in `extensions`, `sim-h1` in `rewrites`, `cmd-h1` in `apps` | rule 3, names |
+| `h1-contract/src/physics/h2_materials` | rule 4: the host's table inside a game crate |
+| `formats/font/src/h1_weapons` | rule 2 |
+| `scenario-edit/src/native_view/h1_look.rs`, `studio`, `editor-core`, `cmd-live` | rule 2 |
+| The modules in the seam table above | rule 2 |
+
+## Not verified
+
+- The seam traits above are a shape, not code: none exists yet.
+- Whether `games` crates need a guest-free tier like `rewrites` has.

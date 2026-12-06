@@ -23,6 +23,7 @@ for designs, so the rules file alone is not a package inventory.
 | `live` | Live service and client, co-op transport, bots, film containers, telemetry and cloud saves |
 | `extensions` | In-game features including menus, bot glue, Theater, and the agent API |
 | `tools` | Offline editors and converters, Forge materialisation, profiling and workspace checks |
+| `games` | Every crate for one game other than Halo 2, named `<game>-<role>`, behind the engine's seams; no engine domain uses it ([multi-game.md](multi-game.md)) |
 | `apps` | The game composition root, player shell, command line, editor and embedded hosts |
 
 ### What each domain may use

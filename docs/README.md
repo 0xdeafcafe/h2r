@@ -27,7 +27,7 @@ flowchart LR
 | Halo 1 | `halo1/` | 32 | [halo1 section](#halo-1-halo1) |
 | Xbox Live | `live/` | 70 | [live.md](live/live.md) |
 | Editor | `editor/` | 28 | [editor-guide.md](apps/studio/guide/editor-guide.md) |
-| Development | `dev/` | 5 | [crate-structure.md](dev/crate-structure.md) |
+| Development | `dev/` | 6 | [crate-structure.md](dev/crate-structure.md) |
 
 The whole project starts at [ARCHITECTURE.md](ARCHITECTURE.md): goals,
 targets, the pipeline and the crate table. [features.md](features.md) lists
@@ -685,6 +685,7 @@ Reading and converting Halo 1 data:
 ## Working on the repository (`dev/`)
 
 - [crate-structure.md](dev/crate-structure.md): crate domains, dependency checks, composition and the crate table
+- [multi-game.md](dev/multi-game.md): other games in the engine: the `games` domain, `<game>-<role>` names and the seams
 - [build-iteration-plan.md](dev/build-iteration-plan.md) covers warm desktop builds, crate dependencies and live shader and Rust reload.
 - [2026-12-03-build-iteration.md](dev/notes/2026-12-03-build-iteration.md) records the two-day desktop build audit and the plan review.
 

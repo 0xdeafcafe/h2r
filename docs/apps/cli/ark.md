@@ -1,7 +1,7 @@
 # h2 ark
 
 Status: Built. Detection, the full-screen picker and the installs; the Halo 3 install has no converter yet.
-Code: `crates/apps/cmd-ark/src/lib.rs` (`scan`, `Scan::fingerprint`), `run.rs` (flags, `Installer`), `ui.rs` (the screen); the installs in `crates/apps/cli/src/ark_cmd.rs`. Tests: `crates/apps/cmd-ark/src/tests.rs`, `ui_tests.rs`.
+Code: `crates/extensions/game-core/src/ark_stamp.rs` (the stamp), `crates/apps/cmd-ark/src/lib.rs` (`scan`, `Scan::fingerprint`), `run.rs` (flags, `Installer`), `ui.rs` (the screen); the installs in `crates/apps/cli/src/ark_cmd.rs`. Tests: `crates/apps/cmd-ark/src/tests.rs`, `ui_tests.rs`.
 Switch: `H2_DISC` names the default folder.
 
 `h2 ark` installs what is in the disc folder. `scan(dir)` lists every source in
@@ -64,6 +64,34 @@ converter (`package_prepare::look`): converted and unchanged is `up to date`,
 converted and changed is `stale`, otherwise `new`. A pick with no converter
 (Halo 3, the h2x DLC) is reported as not installed yet.
 
+## Finishing
+
+After an install succeeds, ark runs the work that depends only on the disc
+imports, so a launch does not (`ark_cmd::finish`). Each step stores its
+result where the launch reads it, and the stamp `<data>/ark-stamp.toml`
+(`game_core::ark_stamp`) holds the inputs hash each step was built from.
+
+| Step | Stored result | Inputs hashed | Launch reads it in |
+|---|---|---|---|
+| store levels | `<data>/ark/store-keys.txt`, the tag store's key index (`boot::store_status::build_levels_index`) | the store's `extract.toml` | `store_status::level_serve` (no store scan) |
+| bot nav meshes | `<data>/bots/<map>.<bsp>.bots` for the disc's multiplayer maps (`cmd_drive::bots_nav::build_all`) | the store's `extract.toml`, `bots::cache::GENERATOR` | the bots' map load; the in-game worker (`bots_nav_auto`) builds only a requested map whose file is missing or stale |
+| game variant port | the variant store's `ported/` (`game_variants::port::port_for_ark`) | the save files' names, sizes and times, `PORT_VERSION` | `game_variants::install` opens the store |
+
+A step runs when its stamped hash differs from the current inputs and is
+stamped when it succeeds; one that stops is a line and stays pending. At
+launch nothing is computed: with a matching stamp the stored results load; with
+a mismatch they load as they are and `ark_stamp::ark_pending(data)` names the
+pending steps for the pre-boot ark line (`package_prepare::before_boot`). A
+missing result means the feature runs with nothing: no store levels served,
+no saves ported (each said once, at debug). The nav worker is the exception:
+it stays in the game for maps ark does not build (Studio package maps, mod
+maps, store levels, Map Pack maps; `H2_BOTS_NAV_AUTO=0` turns it off). The
+pre-boot `ark:` line (`package_prepare::ark_line`) names the pending steps.
+
+The map stage (`packages::prepare_maps`) and the new-maps offers
+(`new_maps::install_at_boot`) stay at launch: Studio edits and Live mods
+change their inputs, and they are keyed.
+
 ## How it works
 
 | Source | Found by | Kind | Status |
@@ -80,6 +108,28 @@ converted and changed is `stale`, otherwise `new`. A pick with no converter
 A folder holding maps of two kinds gives one `Source` per kind. A source's
 `maps` are lower-case file stems; a map folder's `bytes` is the maps' total
 and its `mtime` the newest map's.
+
+## On launch
+
+`h2 play`, `run` and `serve` look at the disc folder (the folder of the game
+disc) before they boot, through `package_prepare::before_boot` ->
+`ark_cmd::on_launch`. The look never converts. The pure parts are in
+`cmd_ark::prompt`.
+
+| Step | What happens |
+|---|---|
+| Scan | `scan(folder)`, then `Scan::fingerprint()` |
+| Compare | `<data>/ark.toml` (`fingerprint = "<16 hex>"`, `data` is the run's data root) holds the last answered fingerprint. Equal: silent |
+| Pending | add-on sources (Halo 1 Xbox, PC, CE; Halo 3) that are `new` or `stale`, or a boot note (the Halo 2 store out of date, N maps not converted). None: silent |
+| Terminal (stdin and stderr) | prints `Found Halo 3 (halo3.iso), not installed. Set up now? [y/N]`. `y` opens the picker with the pending rows ticked, then the boot goes on. `N` or Enter skips. Either answer records the fingerprint |
+| No terminal, or the prompt off | one line per source, `found <label> (<path>): not installed; run `h2 ark``, and one line for the notes, `Halo 2 store out of date, 11 maps not converted; run `h2 ark` (the game starts with what is there)`. Nothing is recorded, so it repeats until `h2 ark` runs |
+
+It asks again only when the fingerprint changes: a new ISO, a new or touched
+map, a new Custom Edition folder. The notes line replaces the old `store:` and
+`packages:` lines, which named `h2 package prepare`; on a terminal the question
+replaces it. `--ark` (on `play`, `run` and `serve`) skips the question and installs every source new or changed, the same as `h2 ark --yes`, then records the fingerprint and boots. `--no-ark-prompt` and `H2_ARK_PROMPT=0` skip the question and
+leave the log lines (lab, CI). The Halo 2 disc row of the picker runs the store
+extract. Tests: `cmd_ark::prompt::tests`.
 
 ## Rules and limits
 
