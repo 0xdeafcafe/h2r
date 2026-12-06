@@ -196,12 +196,12 @@ fn j1_one_object_to_everything_about_it_and_back() {
         (first(&column, "is a"), first(&column, "live"), first(&column, "seen in"));
 
     // 2. Enter on its tag: one hop, the level's scope kept.
-    let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": tag_hop}));
+    let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": tag_hop, "follow": true}));
     assert_eq!((v["hopped"].clone(), v["link"]["scope"]["kind"].clone()), (json!(true), json!("level")));
     let column = call(&mut api, &mut app, m::NODE_COLUMN, json!({"address": tag_hop}));
 
     // 3. Through its uses to the bitmap.
-    let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": first(&column, "uses")}));
+    let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": first(&column, "uses"), "follow": true}));
     assert_eq!(v["link"]["address"], PIXELS);
     assert_eq!(v["link"]["chip"]["destination"], "Pixels");
 
@@ -217,7 +217,7 @@ fn j1_one_object_to_everything_about_it_and_back() {
     // placement's call lit.
     let v = call(&mut api, &mut app, m::CHAIN_BACK, json!({"to": 0}));
     assert_eq!(v["bench"]["address"], PLACE);
-    let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": cine_hop}));
+    let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": cine_hop, "follow": true}));
     assert_eq!(v["link"]["chip"]["destination"], "Timeline");
     let tl = call(&mut api, &mut app, m::BENCH_TIMELINE, json!({"address": CINE, "place": PLACE}));
     assert_eq!((tl["exists"].clone(), tl["ticks"].clone()), (json!(true), json!(60)));
@@ -246,7 +246,7 @@ fn j1_one_object_to_everything_about_it_and_back() {
     assert_eq!((o["ai"].clone(), o["missing"].clone()), (Value::Null, json!(["ai"])));
 
     // The live object is a node too: it is its tag's, its placement's.
-    let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": live_hop}));
+    let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": live_hop, "follow": true}));
     assert_eq!(v["link"]["chip"]["mark"], "G");
     let c = call(&mut api, &mut app, m::NODE_COLUMN, json!({"address": live_hop}));
     assert_eq!((first(&c, "is a"), first(&c, "placed as")), (BLASTER.to_owned(), PLACE.to_owned()));

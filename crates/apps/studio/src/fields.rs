@@ -712,10 +712,18 @@ impl Cx<'_, '_> {
         } else {
             self.st.auto_opened.remove(&key);
         }
-        let node = ui
-            .tree_node_config(format!("unnamed{at:x}"))
-            .label(row::group_label(group.len()))
-            .push();
+        // The label stops at the value column, where the summary starts.
+        // LANE-B2: `theme::tree_label_clip` replaces the fit.
+        let full = row::group_label(group.len());
+        let label = crate::ui::controls::fit_text(
+            ui,
+            &full,
+            (label_col(ui) - ui.cursor_pos()[0] - ui.frame_height() - GAP).max(1.0),
+        );
+        let node = ui.tree_node_config(format!("unnamed{at:x}")).label(&label).push();
+        if label != full {
+            ui.set_item_tooltip(&full);
+        }
         ui.same_line_with_pos(label_col(ui));
         ui.text_disabled(row::summary(group.iter().map(|r| r.field)));
         let Some(_node) = node else { return };
@@ -991,9 +999,8 @@ impl Cx<'_, '_> {
                         if *signed { sign(u, n) } else { u as i64 }
                     })
                     .collect();
-                if *count == 1 {
-                    ui.set_next_item_width(value_width);
-                }
+                // One or many, equal fields over the value column.
+                ui.set_next_item_width(value_width);
                 if Drag::<i64, _>::new("##v")
                     .range(lo, hi)
                     .speed(0.2)

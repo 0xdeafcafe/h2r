@@ -134,7 +134,13 @@ fn open(app: &mut App, p: &P) -> Reply {
         selection: p.opt_str("selection")?.map(str::to_owned),
         scope,
     };
-    let hopped = app.frame.chain.hop(link);
+    // A fresh open starts the chain at the link; `follow` keeps the chain
+    // and hops from the bench in front.
+    let hopped = if p.bool("follow")? {
+        app.frame.chain.hop(link)
+    } else {
+        app.frame.chain.open(link)
+    };
     app.frame.home = false;
     let i = app.frame.chain.cursor.unwrap_or(0);
     let l = &app.frame.chain.links[i];
@@ -164,7 +170,8 @@ fn forward(app: &mut App) -> Reply {
 /// The frame's divider and drawer.
 fn layout_json(app: &App) -> Value {
     json!({
-        "here": app.frame.split.percent(),
+        "here": crate::app::bench_share::split(app).percent(),
+        "here_by": crate::app::bench_share::by(app),
         "drawer": app.frame.drawer.map(frame::Drawer::id),
     })
 }
@@ -176,7 +183,7 @@ fn layout(app: &mut App, p: &P) -> Reply {
         let split = v.as_u64().and_then(frame::Split::from_percent).ok_or_else(|| {
             err(code::INVALID_PARAMS, format!("here: {v} is not 75, 50 or 20"))
         })?;
-        app.frame.split = split;
+        crate::app::bench_share::set_user(app, split);
     }
     if let Some(d) = p.opt_str("drawer")? {
         app.frame.drawer = match d {

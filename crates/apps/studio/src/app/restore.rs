@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use super::frame::{Chain, Drawer, Link, PanelLayout, Scope, Split};
+use super::frame::{Chain, Drawer, Link, PanelLayout, Scope};
 use super::graph::Address;
 use super::{Action, App, ToolKind};
 
@@ -33,7 +33,7 @@ impl App {
             "map": self.loaded,
             "package": self.opened_package,
             "tool": self.tool.title(),
-            "split": self.frame.split.percent(),
+            "split": self.bench_share.json(),
             "panels": self.frame.panels.map(PanelLayout::snapshot),
             "home": self.frame.home,
             "repository": self.frame.repository,
@@ -79,9 +79,7 @@ impl App {
         if let Some(tool) = ToolKind::ALL.into_iter().find(|tool| snap["tool"].as_str() == Some(tool.title())) {
             self.dispatch(Action::SetTool(tool));
         }
-        if let Some(split) = snap["split"].as_u64().and_then(Split::from_percent) {
-            self.frame.split = split;
-        }
+        self.bench_share = super::bench_share::BenchShare::from_json(&snap["split"]);
         self.frame.drawer = snap["drawer"].as_str().and_then(Drawer::parse);
         self.frame.panels = std::array::from_fn(|i| PanelLayout::restore(&snap["panels"][i]));
         self.frame.home = snap["home"].as_bool().unwrap_or_default();
@@ -126,6 +124,7 @@ fn chain_from(v: &Value) -> Result<Chain, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::frame::Split;
 
     fn link(address: &str, scope: Scope, selection: Option<&str>) -> Link {
         Link {
@@ -160,7 +159,7 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(data.path().to_owned());
         app.dispatch(Action::SetTool(ToolKind::UiScreens));
-        app.frame.split = Split::Narrow;
+        crate::app::bench_share::set_user(&mut app, Split::Narrow);
         app.frame.drawer = Some(Drawer::Problems);
         app.frame.panels[1].browser_on_right = true;
         app.frame.panels[1].locked = true;
@@ -171,7 +170,8 @@ mod tests {
         next.set_data_root(data.path().to_owned());
         next.load_session_snapshot();
         assert_eq!(next.tool, ToolKind::UiScreens);
-        assert_eq!(next.frame.split, Split::Narrow);
+        assert_eq!(next.bench_share, app.bench_share);
+        assert_eq!(crate::app::bench_share::split(&next), Split::Narrow);
         assert_eq!(next.frame.drawer, Some(Drawer::Problems));
         assert_eq!(next.frame.panels, app.frame.panels);
         assert!(next.frame.home);

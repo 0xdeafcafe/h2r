@@ -122,7 +122,7 @@ impl TagsUi {
 
     fn confirm_scope(&mut self, app: &mut App, edit: EditScope) {
         let address = Address::tag(&edit.key);
-        app.frame.chain.hop(Link {
+        app.frame.chain.open(Link {
             address,
             lens: "fields".into(),
             selection: None,
@@ -147,8 +147,8 @@ fn clipped_rows(ui: &Ui, len: usize, mut draw: impl FnMut(usize)) {
 const WIDE: f32 = 760.0;
 /// The aside's width on a wide sheet.
 const ASIDE: (f32, f32) = (260.0, 380.0);
-/// A preview's edge when it sits over the form on a narrow sheet.
-const NARROW_PREVIEW: f32 = 200.0;
+/// The height of a preview's well when it sits over the form on a narrow sheet.
+const NARROW_WELL: f32 = 140.0;
 
 /// The selected tag's sheet (docs/apps/studio/tag-editing.md, "The tag
 /// sheet"): what is open and where edits go in two rows, then the form.
@@ -186,7 +186,7 @@ pub fn fields(
     let reserve = actions_width(ui, app, st, &t);
     let scope_ready = edit_scope(ui, app, st, &key, &t.access, reserve, actions);
     tag_actions(ui, app, st, &t, &address, scope_ready, dialogs, actions);
-    heading.draw_status(ui);
+    heading.draw_status(ui, !st.head_shows_name);
     let width = ui.content_region_avail()[0];
     let sound = matches!(&t.group.0, b"snd!" | b"lsnd");
     let editable = t.access == Access::Edit;
@@ -212,7 +212,7 @@ pub fn fields(
             },
         );
     } else {
-        st.visual.draw(ui, app, &key, gpu, pictures, "tag-form", NARROW_PREVIEW);
+        st.visual.draw_in_well(ui, app, &key, gpu, pictures, "tag-form", NARROW_WELL);
         if sound {
             st.sound.draw(ui, app, id, t.group.0 == *b"lsnd");
         }
@@ -290,7 +290,7 @@ fn tag_actions(
     let style = ui.clone_style();
     let more = "Tag";
     let width = actions_width(ui, app, st, t);
-    let label = dedicated_label(t.group);
+    let label = dedicated_label(t.group).filter(|_| !editor_in_front(app));
     let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
     let last = ui.item_rect_max()[0];
     if last + style.item_spacing()[0] + width <= right {
@@ -350,13 +350,19 @@ fn actions_width(ui: &Ui, app: &App, st: &TagsUi, t: &TagEntry) -> f32 {
     let style = ui.clone_style();
     let (pad, gap) = (2.0 * style.frame_padding()[0], style.item_spacing()[0]);
     let mut width = super::controls::menu_width(ui, "Tag");
-    if let Some(label) = dedicated_label(t.group) {
+    if let Some(label) = dedicated_label(t.group).filter(|_| !editor_in_front(app)) {
         width += ui.calc_text_size(label)[0] + pad + gap;
     }
     if asks(app, st, t).is_some() {
         width += ["New from this", "Bring into"].iter().map(|b| ui.calc_text_size(b)[0] + pad + gap).sum::<f32>();
     }
     width
+}
+
+/// The bench's primary lens is the group's own editor: its button is not
+/// drawn on that bench.
+fn editor_in_front(app: &App) -> bool {
+    app.frame.chain.current().is_some_and(|l| l.lens == "primary")
 }
 
 fn dedicated_label(group: FourCC) -> Option<&'static str> {
@@ -889,22 +895,27 @@ impl<'a> TagHeader<'a> {
         } else if shown != metadata {
             ui.set_item_tooltip(&metadata);
         }
+        if let Access::Read(why) = self.access {
+            drop(_muted);
+            drop(_caption);
+            read_only_badge(ui, why);
+        }
     }
 
     /// One short line when the tag is not plainly editable here: why it
     /// is read-only (the first clause; the whole reason is its tooltip), or
     /// where a change goes while a game is linked.
-    fn draw_status(&self, ui: &Ui) {
+    fn draw_status(&self, ui: &Ui, name_row_drawn: bool) {
         match self.access {
-            Access::Read(why) | Access::None(why) => {
-                let short = short_reason(why);
-                let text = if matches!(self.access, Access::Read(_)) {
-                    format!("{} Read-only · {short}", icon::EYE)
-                } else {
-                    short.to_owned()
-                };
-                ui.text_colored(theme::WARN, text);
-                if short.len() < why.len() {
+            // Read-only is a badge on the name row, with the reason as its tooltip.
+            Access::Read(why) => {
+                if !name_row_drawn {
+                    read_only_badge(ui, why);
+                }
+            }
+            Access::None(why) => {
+                ui.text_colored(theme::WARN, short_reason(why));
+                if short_reason(why).len() < why.len() {
                     ui.set_item_tooltip(*why);
                 }
             }
@@ -958,6 +969,27 @@ impl<'a> TagHeader<'a> {
 
 /// A reason's first clause, for the one-line status: up to its first
 /// colon or opening bracket.
+/// A `WARN` pill, `Read-only`, on the row just drawn; the reason is its
+/// tooltip. LANE-B2: `theme::badge` replaces the hand-drawn pill.
+fn read_only_badge(ui: &Ui, why: &str) {
+    let text = "Read-only";
+    let [w, h] = ui.calc_text_size(text);
+    let size = [w + 16.0, h + 4.0];
+    if ui.content_region_avail()[0] > size[0] + 12.0 {
+        ui.same_line();
+    }
+    let [x, y] = ui.cursor_screen_pos();
+    let colour = theme::WARN;
+    let dl = ui.get_window_draw_list();
+    dl.add_rect([x, y], [x + size[0], y + size[1]], [colour[0], colour[1], colour[2], 0.16])
+        .rounding(size[1] * 0.5)
+        .filled(true)
+        .build();
+    dl.add_text([x + 8.0, y + 2.0], colour, text);
+    ui.dummy(size);
+    ui.set_item_tooltip(why);
+}
+
 fn short_reason(why: &str) -> &str {
     why.split([':', '(']).next().unwrap_or(why).trim_end()
 }

@@ -5,6 +5,7 @@
 //! kind of asset. Document edits go back to [`App`] as [`Action`]s.
 
 mod bar;
+mod bsp_summary;
 pub(crate) mod controls;
 mod chain_row;
 mod console;
@@ -551,7 +552,7 @@ impl Studio {
             }
             "packages" => {
                 let target = app.write_target_name();
-                frame::hop(app, crate::app::graph::Address::Other { kind: "pkg".into(), rest: target });
+                frame::open(app, crate::app::graph::Address::Other { kind: "pkg".into(), rest: target });
             }
             _ => self.want_panel = Some((format!("###{id}"), 6)),
         }
