@@ -31,7 +31,7 @@ A level the disc does not list opens from its tags when `H2_MAP_DIR` holds
 
 A store level (`<data>/tags/<game>/levels/<stem>.toml`, from `h2 import
 halo1` or `halo3`) can have the stem of a Halo 2 map: Halo 1's `beavercreek`
-and Halo 2's Battle Canyon. The levels' map names differ (`halo1_beavercreek`,
+and Halo 2's Battle Canyon. The levels' map names differ (`halo1_beavercreek`, and `halo1_a30` for a campaign level,
 `halo2` has none, [asset-store.md](../../tools/h1/asset-store.md#map-names)),
 but a bare `--level` name is a stem, a map name or a scenario basename, so
 `level_boot::choose` resolves it:

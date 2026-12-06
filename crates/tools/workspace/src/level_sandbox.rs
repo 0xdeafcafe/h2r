@@ -912,9 +912,10 @@ pub type OnServed = Arc<dyn Fn(&str, Option<&ImageEntry>) + Send + Sync>;
 /// [`vfs::level_map::LevelMapBackend`].
 ///
 /// The backend names a level by its map file's name: the game opens
-/// `maps\<basename of the scenario path>.map`. That is the level's stem,
-/// or, for a Halo 1 level whose stem is another (a Custom Edition map's
-/// file name), the stem whose scenario has that basename.
+/// `maps\<basename of the scenario path>.map`. That is the level's map name
+/// (its game and stem, `halo1_a30`, `h1store::key::Game::map_name`), its
+/// bare stem, or, for a Halo 1 level whose stem is another (a Custom Edition
+/// map's file name), the stem whose scenario has that basename.
 ///
 /// | The name | Served |
 /// |---|---|
@@ -1025,13 +1026,13 @@ impl SandboxLevels {
     /// no such level.
     fn stem_of(&self, name: &str) -> Result<Option<String>, String> {
         let name = name.to_ascii_lowercase();
-        // A multiplayer level's map name has its game in it
-        // (`halo3_zanzibar`): the level of that game, whatever retail map
-        // or other game's level holds the bare stem.
+        // A level's map name has its game in it (`halo3_zanzibar`,
+        // `halo1_a30`): the level of that game, whatever retail map or
+        // other game's level holds the bare stem.
         if let Some((game, bare)) = h1store::key::split_map_name(&name) {
             if h1store::LevelEntry::read_in(game, &self.store, bare)
                 .map_err(|e| err(&name, e))?
-                .is_some_and(|e| e.kind == h1store::LevelKind::Multiplayer)
+                .is_some()
             {
                 return Ok(Some(format!("{}/{bare}", game.dir())));
             }

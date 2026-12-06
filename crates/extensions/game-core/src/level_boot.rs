@@ -489,7 +489,7 @@ enum Choice<'a> {
 }
 
 /// The store level `n` names among `levels`: its stem, its map's name
-/// (`halo3_zanzibar`) or its scenario's basename.
+/// (`halo3_zanzibar`, `halo1_a30`) or its scenario's basename.
 fn find_store<'a>(levels: &'a [crate::sandbox::StoreLevel], n: &str) -> Option<&'a crate::sandbox::StoreLevel> {
     levels.iter().find(|l| {
         l.stem.eq_ignore_ascii_case(n)
@@ -555,7 +555,7 @@ fn store_level_request(level: &crate::sandbox::StoreLevel, difficulty: Difficult
     }
     Some(Request {
         name: level.map().to_owned(),
-        scenario: level.scenario.clone(),
+        scenario: level.open_scenario(),
         campaign: u32::MAX,
         map: u32::MAX,
         difficulty,
@@ -622,19 +622,26 @@ pub fn resolve_in(disc: &Path, data_root: Option<&Path>, name: &str, difficulty:
     })
 }
 
-/// A level of an installed campaign, called by its map name (`a30`) or
-/// scenario path: the start record's campaign id, map id and scenario path
-/// as [`crate::campaigns`] builds them, so the game opens
-/// `d:\maps\<map>.map`, which the VFS's level backend builds from the
-/// store for Halo 1 levels (`vfs::level_map`).
+/// A level of an installed campaign, called by its manifest's map name
+/// (`a30`), the name its file has (`halo1_a30`) or its scenario path: the
+/// start record's campaign id, map id and scenario path as
+/// [`crate::campaigns`] builds them, so the game opens
+/// `d:\maps\<basename of the scenario>.map` (`halo1_a30.map` for a Halo 1
+/// level), which the VFS's level backend builds from the store
+/// (`vfs::level_map`). The request's name is that file's.
 pub fn campaign_request(built: &[cl::Built], name: &str, difficulty: Difficulty) -> Option<Request> {
     let n = name.trim().trim_end_matches(".map");
+    let file = |l: &cl::BuiltLevel| short(&l.scenario).to_owned();
     built.iter().find_map(|b| {
         b.levels
             .iter()
-            .find(|l| l.map.eq_ignore_ascii_case(n) || l.scenario.eq_ignore_ascii_case(n))
+            .find(|l| {
+                l.map.eq_ignore_ascii_case(n)
+                    || l.scenario.eq_ignore_ascii_case(n)
+                    || file(l).eq_ignore_ascii_case(n)
+            })
             .map(|l| Request {
-                name: l.map.clone(),
+                name: file(l),
                 scenario: l.scenario.clone(),
                 campaign: b.campaign_id,
                 map: l.map_id,
@@ -652,14 +659,14 @@ pub fn campaign_request(built: &[cl::Built], name: &str, difficulty: Difficulty)
 fn installed_request(data_root: &Path, disc: &Path, name: &str, difficulty: Difficulty) -> Option<Request> {
     let (names, campaigns, maps) = crate::campaigns::read_disc(disc).ok()?;
     let (ms, _) = crate::campaigns::installed(data_root, &|m| names.iter().any(|n| n == m));
-    let built = cl::build(&ms, &campaigns, &maps).ok()?;
+    let built = crate::campaigns::build_installed(data_root, &ms, &campaigns, &maps).ok()?;
     campaign_request(&built, name, difficulty)
 }
 
 /// A level of the store (`<data>/tags/halo1/levels/<stem>.toml`), called
 /// by its stem, its map's name or its scenario's basename: the game opens
-/// `d:\maps\<map>.map` (`halo1_<stem>` for a multiplayer level), which the VFS's level backend builds for the
-/// sandbox in force (docs/tools/h1/asset-store.md, "Build on load"). The
+/// `d:\maps\<map>.map` (`halo1_<stem>`, campaign or multiplayer), which the
+/// VFS's level backend builds for the sandbox in force (docs/tools/h1/asset-store.md, "Build on load"). The
 /// campaign and map ids are the options' default, `u32::MAX`.
 pub fn store_request(data_root: &Path, name: &str, difficulty: Difficulty) -> Option<Request> {
     let n = name.trim().trim_end_matches(".map");
@@ -1790,6 +1797,10 @@ mod tests {
         assert_eq!((island.kind, island.campaign, island.map), (Kind::Multiplayer, u32::MAX, u32::MAX));
         let a30 = get("a30").unwrap();
         assert_eq!((a30.kind, a30.difficulty), (Kind::Campaign, Difficulty::Heroic));
+        // A campaign level's map name has its game in it, as a multiplayer
+        // level's does; the game is asked for that file.
+        assert_eq!((a30.name.as_str(), a30.scenario.as_str()), ("halo1_a30", r"levels\a30\halo1_a30"));
+        assert_eq!(get("halo1_a30"), Some(a30.clone()), "by its map name");
         assert_eq!(get("b30"), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }

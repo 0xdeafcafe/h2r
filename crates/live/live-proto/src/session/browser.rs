@@ -27,8 +27,11 @@ pub enum CampaignTitle {
 }
 
 impl CampaignTitle {
-    /// A campaign title we recognize from a stock level's map stem.
+    /// A campaign title we recognize from a stock level's map stem, or from
+    /// a Halo 1 campaign level's map name (`halo1_a30`,
+    /// `h1store::key::Game::map_name`).
     pub fn from_level(level: &str) -> Option<Self> {
+        let level = level.strip_prefix("halo1_").unwrap_or(level);
         match level {
             "a10" | "a30" | "a50" | "b30" | "b40" | "c10" | "c20" | "c40" | "d20" | "d40" => {
                 Some(Self::HaloCe)

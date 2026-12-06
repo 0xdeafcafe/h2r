@@ -223,13 +223,27 @@ pub struct StoreLevel {
 }
 
 impl StoreLevel {
-    /// The map file's stem the game opens it by. A multiplayer level's is
-    /// its game's folder and its stem (`halo3_zanzibar`,
-    /// `h1store::key::Game::map_name`), so no level takes the name of a
-    /// Halo 2 map or of another game's level; a campaign level's is its
-    /// scenario's basename (`a30`), as its campaign lists it.
+    /// The map file's stem the game opens it by: its game's folder and its
+    /// stem (`halo3_zanzibar`, `halo1_a30`, `h1store::key::Game::map_name`),
+    /// for a multiplayer level and a campaign level alike, so no level takes
+    /// the name of a Halo 2 map or of another game's level.
     pub fn map(&self) -> &str {
         &self.map
+    }
+
+    /// The scenario path the game is asked to open the level by (a start
+    /// record's, the options'): the game opens `d:\maps\<basename>.map`, so
+    /// a campaign level's is its scenario's folders and [`StoreLevel::map`]
+    /// (`levels\a30\halo1_a30`). A multiplayer level's is its scenario's own,
+    /// as the VFS resolves that basename to the level.
+    pub fn open_scenario(&self) -> String {
+        match self.kind {
+            crate::level_boot::Kind::Campaign => match self.scenario.rsplit_once('\\') {
+                Some((dir, _)) => format!("{dir}\\{}", self.map),
+                None => self.map.clone(),
+            },
+            crate::level_boot::Kind::Multiplayer => self.scenario.clone(),
+        }
     }
 
     /// The level as the store names it across games: `halo3/zanzibar`
@@ -244,10 +258,7 @@ fn store_level(game: h1store::key::Game, e: h1store::LevelEntry) -> StoreLevel {
         h1store::LevelKind::Campaign => crate::level_boot::Kind::Campaign,
         h1store::LevelKind::Multiplayer => crate::level_boot::Kind::Multiplayer,
     };
-    let map = match kind {
-        crate::level_boot::Kind::Multiplayer => game.map_name(&e.stem),
-        _ => e.scenario.path.rsplit('\\').next().unwrap_or(&e.stem).to_owned(),
-    };
+    let map = game.map_name(&e.stem);
     StoreLevel {
         kind,
         folder: game.dir(),
@@ -261,10 +272,10 @@ fn store_level(game: h1store::key::Game, e: h1store::LevelEntry) -> StoreLevel {
 }
 
 /// The store's levels, by stem: every entry `h2 import halo1` and
-/// `h2 import halo3` wrote. A multiplayer level of each game is its own
-/// ([`StoreLevel::map`] has the game in it); a campaign stem two games hold
-/// is the first's (`h1store::key::Game::ALL`), as
-/// `h1store::LevelEntry::read` finds it.
+/// `h2 import halo3` wrote. A level of each game is its own
+/// ([`StoreLevel::map`] has the game in it, campaign or multiplayer); a
+/// bare stem two games hold is found as the first's
+/// (`h1store::key::Game::ALL`) by `h1store::LevelEntry::read`.
 pub fn store_levels(data_root: &Path) -> Vec<StoreLevel> {
     let root = content::store::tags_root(data_root);
     let mut out: Vec<StoreLevel> = Vec::new();
@@ -422,7 +433,7 @@ mod tests {
         assert_eq!(
             got,
             [
-                ("a10", "a10", "halo1", crate::level_boot::Kind::Campaign),
+                ("a10", "halo1_a10", "halo1", crate::level_boot::Kind::Campaign),
                 ("guardian", "halo3_guardian", "halo3", crate::level_boot::Kind::Multiplayer),
                 ("island_v2", "halo1_island_v2", "halo1", crate::level_boot::Kind::Multiplayer),
             ]
@@ -431,5 +442,13 @@ mod tests {
         let community: Vec<&str> =
             levels.iter().filter(|l| l.community).map(|l| l.stem.as_str()).collect();
         assert_eq!(community, ["island_v2"]);
+        // A campaign level is asked for by its prefixed name's file; a
+        // multiplayer level by its scenario's own.
+        let open: Vec<String> = levels.iter().map(StoreLevel::open_scenario).collect();
+        assert_eq!(open, [
+                r"halo1\levels\a10\halo1_a10",
+                r"halo3\levels\multi\guardian\guardian",
+                r"halo1\levels\ce\island"
+            ]);
     }
 }

@@ -167,10 +167,10 @@ impl LevelEntry {
                 return Ok(Some((game, e)));
             }
         }
-        // A multiplayer level's map name carries its game
-        // (`halo3_zanzibar`, `Game::map_name`).
+        // A level's map name carries its game (`halo3_zanzibar`,
+        // `halo1_a30`, `Game::map_name`).
         if let Some((game, bare)) = crate::key::split_map_name(stem)
-            && let Some(e) = Self::read_in(game, root, bare)?.filter(|e| e.kind == LevelKind::Multiplayer)
+            && let Some(e) = Self::read_in(game, root, bare)?
         {
             return Ok(Some((game, e)));
         }

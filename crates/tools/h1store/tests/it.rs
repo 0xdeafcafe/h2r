@@ -590,6 +590,23 @@ fn a_levels_clouds_are_kept_in_its_folder_and_found_by_its_map_name() {
     s.put_level_clouds("bloodgulch", None).unwrap();
 }
 
+/// A campaign level's map name has its game in it, as a multiplayer
+/// level's does: `LevelEntry::find` and `clouds_path` take it.
+#[test]
+fn a_campaign_levels_map_name_finds_its_entry() {
+    let (_d, mut s) = open();
+    let a = src(SourceKind::Disc, "a30");
+    let scnr = key::key(g(b"scnr"), "levels\\a30\\a30").unwrap();
+    s.put(&a, 1, &tag(&scnr, 1, &[]), h(1)).unwrap();
+    let mut e = entry("a30", &scnr);
+    e.kind = LevelKind::Campaign;
+    s.add_level(e).unwrap();
+    let (game, found) = h1store::LevelEntry::find(s.root(), "halo1_a30").unwrap().expect("by its map name");
+    assert_eq!((game, found.stem.as_str(), found.kind), (key::Game::Halo1, "a30", LevelKind::Campaign));
+    assert!(h1store::clouds_path(s.root(), "HALO1_a30").is_some());
+    assert!(h1store::LevelEntry::find(s.root(), "halo3_a30").unwrap().is_none());
+}
+
 #[test]
 fn a_levels_map_name_carries_its_game_and_splits_back() {
     use h1store::key::{Game, split_map_name};

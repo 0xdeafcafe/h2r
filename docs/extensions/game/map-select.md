@@ -32,7 +32,7 @@ Select Map            Halo 2                 Lockout
 
 A store level's category is its game's (`map_select::Category::of_game`): `category_of` asks `sandbox::level_paths` for the level behind the offer's path (`halo3/zanzibar`) and takes the game from that. A game the store holds needs its row in `of_game`.
 
-A store level's map file is its game and stem (`halo3_zanzibar`, `halo1_beavercreek`), so it is listed beside a Halo 2 map of the same name. The lobby, saves, films and the Live lists see that name ([asset-store.md](../../tools/h1/asset-store.md#map-names)).
+A store level's map file is its game and stem (`halo3_zanzibar`, `halo1_beavercreek`; a campaign level's too, `halo1_a30`), so it is listed beside a Halo 2 map of the same name. The lobby, saves, films and the Live lists see that name ([asset-store.md](../../tools/h1/asset-store.md#map-names)).
 
 Its row reads the name its entry holds, its pane the description, and its picture is the level's (`new_maps::store_packages`; Halo 3's come from the disc: [level-info.md](../../tools/h3/level-info.md)). A level with none is listed by its stem. Its team counts per game type are the converted scenario's.
 
