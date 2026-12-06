@@ -185,6 +185,26 @@ and the screen that opened it is left as it is. Our class loader already
 hands `+4` and `+8` to the Controls constructor and the request to the
 push, as the retail loaders do.
 
+Each window holds one screen per slot, with no history. A push to a
+window makes the new screen pending, and the window's update
+(`0x234ebc`) moves the active screen out and deletes it (`0x148148`).
+So a dialog opened on window 1 closes the dialog that was there.
+
+| Kind | Stack | Slots | Drawn | Input |
+|---|---|---|---|---|
+| 0 | `0x54d99c` | 4 only | last (top) | first |
+| 1 | `0x54d884` | array | 2nd from top | 2nd |
+| 2 | `0x54dba8` | 4 only | 3rd | 3rd |
+| 3 | `0x54d76c` | array | 4th | 4th |
+| 4 | `0x54d9e0` | 4 only | 5th | 5th |
+| 5 | `0x54d62c` | array | first (bottom) | last |
+
+The draw is `0x147af1`. The request's `+8` is the slot: 4 is the shared
+slot, the only one windows 0, 2 and 4 have. Bit 0 of the request's `+0`
+word marks a back transition. Retail opens one screen on window 0: the
+controller-reconnect dialog (`0x18fa17`), which comes up over any dialog
+and leaves it running beneath.
+
 **The pieces** (`ui_kit::dialog_tag`).
 
 - `pieces(view)` turns a dialog's `View` into what its tag carries:
@@ -199,9 +219,15 @@ push, as the retail loaders do.
   only our bitmaps, our text blocks (justification flags and a string id
   of ours each) and the one list, and every other block empty.
 - `request(window, mask, loader)` writes the request as `0x149f49` does.
-- `H2_SIGNIN_DIALOG=1` opens the sign-in prompt in the dialogs' window
-  with that request, handed to our loader directly. It's off by
-  default: the prompt opens through `0x149f1e`.
+- The sign-in prompt opens on window 0 with that request, handed to our
+  loader directly. The game's "Signing into Xbox Live" dialog is on
+  window 1 then, and its close closes the logon task, so the prompt must
+  not replace it. `H2_SIGNIN_WINDOW=1` or `5` opens the prompt on that
+  window instead, to compare. On 1 it replaces the progress dialog and
+  the sign-in ends. On 5 it is drawn under the progress dialog, which
+  takes the input; from the start screen the start flow also replaces
+  it. Window 0 and 1 screens close by the close message
+  (`on_dialog_window`).
 
 **Serving the tag is not built.** Two things are needed.
 The sign-in class's tag function has to return the `write_tag` copy
@@ -213,35 +239,25 @@ built, decides how the digits change, and that needs the run.
 
 ### The game run
 
-One run with `H2_SIGNIN_DIALOG=1`, signing in with an identity whose key
-isn't on the machine, from the main menu's Xbox Live row. Check each
-line on stderr and on screen:
+Sign in with an identity whose key isn't on the machine (`h2 play --live
+--gamertag <taken tag>` with a fresh `H2_LIVE_DIR`), from both places a
+sign-in starts: the account picker after Press Start and the main menu's
+Xbox Live row. Check each line:
 
-1. stderr: `signin prompt: opening for controller 0 (window kind 1)`,
-   then `signin-code: opened with 1 rows (our list class)`. If the
-   game crashes or nothing opens, window kind 1 doesn't take a
-   Controls-built screen; run again without the switch (`window kind 5`)
-   to compare.
-2. On screen: whatever opened the prompt stays drawn under it, with
-   nothing hidden, the way a retail error dialog sits over it. Note what
-   that is: the main menu, or the game's account picker
-   (`dialog_live_signin`) over it; the preview's opener follows. With
-   kind 5 the main menu is replaced.
-3. The d-pad edits the code and A submits (`signin prompt: event ...`
-   lines as in docs/live/live.md). The dialogs' stack takes the input
-   while the prompt is up; the menu beneath doesn't move.
-4. B cancels and the prompt goes; the menu beneath is where it was, and
-   its own input works again straight away.
+1. stderr: `signin prompt: opening for controller 0 (window kind 0)`,
+   then `signin-code: opened with 1 rows (our list class)`.
+2. `h2 agent ui.stack`: window 0 holds `signin-code`, and window 1 still
+   holds the game's "Signing into Xbox Live" dialog under it.
+3. Up and down change the digit, left and right move the cursor
+   (`signin prompt: event ...` lines as in docs/live/live.md), and A
+   submits.
+4. B cancels: the prompt goes, and the progress dialog ends the logon
+   with the game's own failure.
 5. A wrong code shows the error and the next edit clears it; a right code
-   ends on Done and A closes.
-6. Note anything drawn differently from the sheet (`h2 ui sheet`): the
-   screen is the list layout in this run, so only the backdrop and the
-   input are expected to match.
+   ends on Done, A closes, and the progress dialog finishes the sign-in.
 
-This run settles whether our screen can go on the dialogs' stack, what
-is drawn beneath it, and input and closing there. The tag (layout 2
-header, panel, cells) and the text questions in "Not verified" need a run
-once serving the tag is built.
+The tag (layout 2 header, panel, cells) and the text questions in "Not
+verified" need a run once serving the tag is built.
 
 ## Panel texts: information that isn't a row
 

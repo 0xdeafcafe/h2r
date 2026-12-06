@@ -2,7 +2,7 @@
 
 Status: Built. The preview, sheet, checks and page tables are tested offline; the in-game items are under "Not verified". The fidelity loop (`h2 ui compare`, `ui.screenshot`) is design.
 Code: `crates/extensions/game-core/src/ui_kit/` (`view.rs`, `preview.rs`, `layout.rs`, `dialog.rs`, `dialog_tag.rs`, `picker.rs`, `page/`), `crates/apps/cli/src/ui.rs`. Tests: `ui_kit::screens::tests`, `ui_kit::page::tests`.
-Switch: `H2_SIGNIN_DIALOG`, `H2_UI_SHEET_DIR`, listed in [switches.md](../../runtime/switches.md).
+Switch: `H2_SIGNIN_WINDOW`, `H2_UI_SHEET_DIR`, listed in [switches.md](../../runtime/switches.md).
 
 A native screen is one we write in Rust and the game draws with its own
 widgets ([ui-screens.md](ui-screens.md) is the kit it grows from). The
@@ -129,8 +129,13 @@ memory alone leaves the previous legend on screen.
 
 **Code entry input.** Up and down change the digit under the cursor,
 left and right move the cursor, A submits, B cancels. The list's one row is
-the submit button, so A reaches it through the list as on any screen;
-directions are taken before the list sees them (`list_class::Buttons`).
+the submit button, so A reaches it through the list as on any screen.
+Events go to the focused widget first and bubble up to the screen
+(`0x23515d`), and the list's handler (`0x24c024`) takes up and down to move
+its focus. So a class with a `list_class::Buttons` hook also gets our list
+vtable slot 10 (`list_class::list_event`), which asks the hook about up and
+down before the list does; every other event reaches the hook at the
+screen's slot 10.
 
 ## The offline render path
 
