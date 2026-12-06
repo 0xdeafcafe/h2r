@@ -492,3 +492,85 @@ fn every_drawn_face_names_its_brush_and_role_and_a_cut_cap_is_the_cutters() {
     let caps = built.owners.iter().filter(|o| o.brush == hole).count();
     assert!(caps >= 4, "a cut's caps take the cutter's brush: {caps}");
 }
+
+// ---- the mood ----
+
+const MOOD: &str = "mood:\n  sun: {azimuth: 120, elevation: 35, color: [1.0, 0.8, 0.6], intensity: 1.2}\n  fill: {color: [0.5, 0.6, 1.0], intensity: 0.4}\n  sky: stage\n";
+
+#[test]
+fn a_mood_round_trips_through_blockout_yaml_and_none_leaves_the_text_as_it_was() {
+    let plain = yard();
+    let text = plain.to_yaml().unwrap();
+    assert!(!text.contains("mood"), "no mood writes no mood: {text}");
+    let d = Document::parse(&format!("{text}{MOOD}")).expect("a mood parses");
+    let m = d.mood.as_ref().expect("the mood");
+    assert_eq!(m.sun.unwrap().azimuth, 120.0);
+    assert_eq!(m.fill.unwrap().color, [0.5, 0.6, 1.0]);
+    assert_eq!(m.sky.as_deref(), Some("stage"));
+    let again = Document::parse(&d.to_yaml().unwrap()).unwrap();
+    assert_eq!(again, d);
+    assert_eq!(again.to_yaml().unwrap(), d.to_yaml().unwrap(), "the same mood is the same text");
+    // A base's sky by key reads back as its path.
+    let base_sky = Document::parse(&format!("{text}mood: {{sky: \"sky:scenarios\\\\skies\\\\multi\\\\coag\"}}\n")).unwrap();
+    assert_eq!(base_sky.mood.as_ref().unwrap().sky_path(), Some("scenarios\\skies\\multi\\coag"));
+    // The brushes' build does not read the mood.
+    let starter = Starter::builtin().unwrap();
+    assert_eq!(build(&d, &starter).unwrap().report, build(&plain, &starter).unwrap().report);
+}
+
+#[test]
+fn a_mood_lights_over_the_template_and_no_mood_is_the_template_exactly() {
+    use content_kit::stage::Lights;
+    let template = Lights::default();
+    assert_eq!(crate::mood::lights(template, None), template, "no mood: the template's lights");
+    assert_eq!(crate::mood::lights(template, Some(&crate::Mood::default())), template, "an empty mood too");
+    let d = Document::parse(&format!("{}{MOOD}", yard().to_yaml().unwrap())).unwrap();
+    let l = crate::mood::lights(template, d.mood.as_ref());
+    assert_eq!((l.sun.azimuth, l.sun.elevation, l.sun.color, l.sun.power), (120.0, 35.0, [1.0, 0.8, 0.6], 1.2));
+    for (got, want) in l.fill.iter().zip([0.2, 0.24, 0.4]) {
+        assert!((got - want).abs() < 1e-6, "{:?}", l.fill);
+    }
+    assert_eq!((l.flat, l.dark), (template.flat, template.dark), "flat and dark stay the template's");
+    // The template's lights as a mood give the template's lights back.
+    let back = crate::Mood {
+        sun: Some(crate::mood::Sun::of(&template)),
+        fill: Some(crate::mood::Fill::of(&template)),
+        sky: None,
+    };
+    let l = crate::mood::lights(template, Some(&back));
+    assert_eq!(l.sun, template.sun);
+    for c in 0..3 {
+        assert!((l.fill[c] - template.fill[c]).abs() < 1e-6, "{:?}", l.fill);
+    }
+}
+
+#[test]
+fn a_mood_out_of_range_is_refused_by_field() {
+    let text = yard().to_yaml().unwrap();
+    let refused = |mood: &str, field: &str| match Document::parse(&format!("{text}mood: {mood}\n")) {
+        Err(Error::Document(m)) => assert!(m.contains(field), "{mood}: {m}"),
+        other => panic!("{mood}: {other:?}"),
+    };
+    let sun = |az: &str, el: &str, c: &str, i: &str| {
+        format!("{{sun: {{azimuth: {az}, elevation: {el}, color: {c}, intensity: {i}}}}}")
+    };
+    refused(&sun("400", "40", "[1, 1, 1]", "1"), "mood.sun.azimuth");
+    refused(&sun("90", "0", "[1, 1, 1]", "1"), "mood.sun.elevation");
+    refused(&sun("90", "95", "[1, 1, 1]", "1"), "mood.sun.elevation");
+    refused(&sun("90", ".nan", "[1, 1, 1]", "1"), "mood.sun.elevation");
+    refused(&sun("90", "40", "[1.5, 1, 1]", "1"), "mood.sun.color");
+    refused(&sun("90", "40", "[-0.1, 1, 1]", "1"), "mood.sun.color");
+    refused(&sun("90", "40", "[0, 0, 0]", "1"), "mood.sun.color");
+    refused(&sun("90", "40", "[1, 1, 1]", "0"), "mood.sun.intensity");
+    refused(&sun("90", "40", "[1, 1, 1]", "9"), "mood.sun.intensity");
+    refused("{fill: {color: [0.5, 0.5, 1], intensity: -1}}", "mood.fill.intensity");
+    refused("{fill: {color: [0.5, 2, 1], intensity: 0.3}}", "mood.fill.color");
+    refused("{sky: coagulation}", "mood.sky");
+    refused("{sky: \"sky:a/b\"}", "mood.sky");
+    // An unknown or missing field is named by the parser.
+    refused("{sun: {direction: [0, 0, 1]}}", "direction");
+    refused("{fill: {color: [0.5, 0.5, 1]}}", "intensity");
+    refused("{fog: {density: 1}}", "fog");
+    // In range, it stands.
+    assert!(Document::parse(&format!("{text}mood: {}\n", sun("-90", "90", "[1, 1, 1]", "4"))).is_ok());
+}

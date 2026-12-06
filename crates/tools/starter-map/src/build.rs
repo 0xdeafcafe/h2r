@@ -237,7 +237,7 @@ pub fn build_over(
         _ => (None, None),
     };
     let facts = Facts::read_for(src, &base.globals, common.biped)?;
-    let layout = template.layout(facts.player)?;
+    let layout = template.lit_layout(facts.player)?;
     let scenario = common.scenario_path(&req.name);
     let keys = Keys::new(&scenario);
     keys_free(base, &keys)?;
@@ -309,6 +309,7 @@ pub fn build_over(
             roots,
             key: key.clone(),
             brushed,
+            sky: template.sky(),
         },
     )?;
 

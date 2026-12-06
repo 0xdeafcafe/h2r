@@ -8,15 +8,19 @@
 //!   qualified by the local alignment check, and the manual swatch.
 //! - [`colour`]: Oklab histograms and the swatch distance.
 //! - [`patch`]: the typed patch over `blockout.yaml`, hand edits kept.
+//! - [`light`]: the key's sun and fill, and the sky's tint (the Lighting
+//!   slice): proposed as the `sun` and `fill` rows, written into
+//!   `blockout.yaml`'s `mood` with the materials.
 //! - Here: measuring a key painting ([`measure`]), ranking the curated picks
 //!   ([`rank`]), pooling by role and the deterministic draft ([`suggest`]),
 //!   and what a staged look may say ([`LookDoc::parse`], [`check`]).
 //!
-//! One key concept sets the level's default materials (Decision 2). Overrides
-//! from other views, mood and lighting, bitmaps and props are refused with
-//! their reason: they are later slices.
+//! One key concept sets the level's default materials and its sun and fill
+//! (Decision 2). Overrides from other views, the sky, fog, bitmaps and props
+//! are refused with their reason.
 
 pub mod colour;
+pub mod light;
 pub mod patch;
 pub mod region;
 #[cfg(test)]
@@ -24,7 +28,9 @@ pub(crate) mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use blockout_build::mood::{Fill, Sun};
 use blockout_build::{Built, Document, Starter};
+use content_kit::stage::Lights;
 use serde_json::{Map, Value, json};
 
 use crate::concepts::adherence::{self, Score};
@@ -373,11 +379,22 @@ pub struct Pick {
     pub region: Option<String>,
 }
 
-/// A staged look: the level's defaults by role, and the manual swatches.
+/// A staged light row: the value, and why, for one the key did not
+/// measure.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lit<T> {
+    pub value: T,
+    pub reason: Option<String>,
+}
+
+/// A staged look: the level's defaults by role, the manual swatches, and
+/// the sun and fill of the level's mood.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LookDoc {
     pub defaults: BTreeMap<String, Pick>,
     pub swatches: Vec<ManualSpec>,
+    pub sun: Option<Lit<Sun>>,
+    pub fill: Option<Lit<Fill>>,
 }
 
 /// One row of a staged look, checked.
@@ -400,12 +417,16 @@ impl Row {
 
 /// Fields a later slice owns, refused with their reason.
 const LATER: &[(&str, &str)] = &[
-    ("mood", "mood and lighting are not built: they wait for the Lighting slice"),
-    ("sun", "sun and fill are not built: they wait for the Lighting slice"),
-    ("fill", "sun and fill are not built: they wait for the Lighting slice"),
-    ("lights", "lighting is not built: it waits for the Lighting slice"),
-    ("sky", "sky and fog stay suggestions until a built map is shown to keep them"),
-    ("fog", "sky and fog stay suggestions until a built map is shown to keep them"),
+    ("mood", "give `sun` and `fill` as rows of their own: Accept writes them into blockout.yaml's mood"),
+    ("lights", "the template's flat and dark greys stay: give `sun` and `fill`"),
+    (
+        "sky",
+        "a sky is a key of the base's skies (blockout.yaml mood.sky), set by hand: the painting gives a tint (look.measure light.sky_tint), no sky carries a measured tint to pick by, and a base's sky in a built map is not yet shown to draw",
+    ),
+    (
+        "fog",
+        "fog has no field a block-out builds: the stage writes no fog or atmosphere of its own and the structure no fog planes, so nothing would keep it",
+    ),
     ("bitmaps", "bitmap jobs are not built here: they need a spend decision and a review of their own"),
     ("props", "props are suggestions of a later slice: a look places no content"),
     ("suggestions", "suggestions (props, bitmaps) are a later slice: a look places no content"),
@@ -414,9 +435,12 @@ const LATER: &[(&str, &str)] = &[
 
 impl LookDoc {
     /// A staged look from its JSON: `{defaults: {role: material |
-    /// {material, reason?, region?}}, swatches?: [...]}`. `version`, `set`,
-    /// `key` and `evidence` are read back and ignored; a later slice's field
-    /// is refused by row unless it is empty.
+    /// {material, reason?, region?}}, swatches?: [...], sun?: {azimuth,
+    /// elevation, color, intensity, reason?}, fill?: {color, intensity,
+    /// reason?}}`. `version`, `set`, `key` and `evidence` are read back and
+    /// ignored; a light value out of range is refused by its field
+    /// (`sun.elevation`); a later slice's field is refused by row unless it
+    /// is empty.
     pub fn parse(v: &Value) -> Result<LookDoc, Vec<Row>> {
         let Some(o) = v.as_object() else {
             return Err(vec![Row::bad("look", "a look is {defaults, swatches?}")]);
@@ -450,6 +474,15 @@ impl LookDoc {
                     }
                     None => rows.push(Row::bad("swatches", "swatches is [{brush, role, polygon}]")),
                 },
+                "sun" if !val.is_null() => match lit_of(val, "sun", serde_json::from_value::<Sun>, |v: &Sun| v.problems("sun")) {
+                    Ok(l) => doc.sun = Some(l),
+                    Err(r) => rows.extend(r),
+                },
+                "fill" if !val.is_null() => match lit_of(val, "fill", serde_json::from_value::<Fill>, |v: &Fill| v.problems("fill")) {
+                    Ok(l) => doc.fill = Some(l),
+                    Err(r) => rows.extend(r),
+                },
+                "sun" | "fill" => {}
                 other => match LATER.iter().find(|(f, _)| *f == other) {
                     Some(_) if empty(val) => {}
                     Some((_, why)) => rows.push(Row::bad(other, *why)),
@@ -464,6 +497,34 @@ impl LookDoc {
     pub fn materials(&self) -> BTreeMap<String, String> {
         self.defaults.iter().map(|(r, p)| (r.clone(), p.material.clone())).collect()
     }
+}
+
+/// A light row: the value's fields, `reason?`, and `evidence` read back and
+/// ignored.
+fn lit_of<T>(
+    v: &Value,
+    row: &str,
+    read: impl Fn(Value) -> Result<T, serde_json::Error>,
+    problems: impl Fn(&T) -> Vec<(String, String)>,
+) -> Result<Lit<T>, Vec<Row>> {
+    let Some(o) = v.as_object() else {
+        return Err(vec![Row::bad(row, format!("{row} is an object"))]);
+    };
+    let mut o = o.clone();
+    let reason = o.remove("reason");
+    o.remove("evidence");
+    let reason = match reason {
+        None | Some(Value::Null) => None,
+        Some(Value::String(r)) if r.chars().count() <= REASON_MAX => Some(r).filter(|r| !r.trim().is_empty()),
+        Some(Value::String(_)) => return Err(vec![Row::bad(format!("{row}.reason"), format!("a reason is at most {REASON_MAX} characters"))]),
+        Some(_) => return Err(vec![Row::bad(format!("{row}.reason"), "a reason is a string")]),
+    };
+    let value = read(Value::Object(o)).map_err(|e| vec![Row::bad(row, format!("{row}: {e}"))])?;
+    let bad = problems(&value);
+    if !bad.is_empty() {
+        return Err(bad.into_iter().map(|(field, why)| Row::bad(field, why)).collect());
+    }
+    Ok(Lit { value, reason })
 }
 
 fn empty(v: &Value) -> bool {
@@ -557,7 +618,58 @@ pub fn suggest(evidence: &[Evidence], swatches: &[ManualSpec]) -> LookDoc {
             Some((e.role.to_owned(), Pick { material: first.material.clone(), reason: None, region: None }))
         })
         .collect();
-    LookDoc { defaults, swatches: swatches.to_vec() }
+    LookDoc { defaults, swatches: swatches.to_vec(), ..LookDoc::default() }
+}
+
+/// The measured sun and fill into the deterministic draft: none when the
+/// key's light abstained.
+pub fn suggest_light(look: &mut LookDoc, light: &light::LightReport) {
+    if let Some(l) = light.measured() {
+        look.sun = Some(Lit { value: l.sun, reason: None });
+        look.fill = Some(Lit { value: l.fill, reason: None });
+    }
+}
+
+/// Checks the `sun` and `fill` rows against the key's light: a row the key
+/// did not measure needs a reason.
+pub fn check_light(look: &LookDoc, light: &light::LightReport) -> Vec<Row> {
+    let mut rows = Vec::new();
+    let mut one = |row: &str, reason: Option<&String>| match (&light.light, reason) {
+        (Err(why), None) => rows.push(Row::bad(row, format!("the key measured no light ({why}): give a reason for this {row}"))),
+        _ => rows.push(Row { row: row.to_owned(), ok: true, why: None }),
+    };
+    if let Some(s) = &look.sun {
+        one("sun", s.reason.as_ref());
+    }
+    if let Some(f) = &look.fill {
+        one("fill", f.reason.as_ref());
+    }
+    rows
+}
+
+/// A light row as the files carry it: the value's fields and its reason.
+fn lit_json(value: Value, reason: Option<&String>) -> Value {
+    let mut v = value;
+    if let Some(r) = reason {
+        v["reason"] = json!(r);
+    }
+    v
+}
+
+/// `file` (from [`file_json`]) with the look's sun and fill and the key's
+/// measured light as their evidence.
+pub fn with_light(mut file: Value, look: &LookDoc, light: &light::LightReport) -> Value {
+    if let Some(s) = &look.sun {
+        file["sun"] = lit_json(s.value.json(), s.reason.as_ref());
+    }
+    if let Some(f) = &look.fill {
+        file["fill"] = lit_json(f.value.json(), f.reason.as_ref());
+    }
+    if look.sun.is_some() || look.fill.is_some() {
+        file["light"] = light.json();
+        file["light_version"] = json!(light::VERSION);
+    }
+    file
 }
 
 /// The look file: the reviewed look with its evidence, as JSON text that
@@ -610,13 +722,22 @@ pub fn draft_json(look: &LookDoc) -> Value {
         };
         defaults.insert(role.clone(), v);
     }
-    json!({"defaults": defaults, "swatches": look.swatches.iter().map(ManualSpec::json).collect::<Vec<_>>()})
+    let mut v = json!({"defaults": defaults, "swatches": look.swatches.iter().map(ManualSpec::json).collect::<Vec<_>>()});
+    if let Some(s) = &look.sun {
+        v["sun"] = lit_json(s.value.json(), s.reason.as_ref());
+    }
+    if let Some(f) = &look.fill {
+        v["fill"] = lit_json(f.value.json(), f.reason.as_ref());
+    }
+    v
 }
 
-/// A flat preview of the key view under a document's materials: each
-/// pixel the mean colour of its face's material's swatch (a neutral grey
-/// without one), shaded by the clay. RGBA8 at the passes' size.
-pub fn preview(doc: &Document, built: &Built, p: &Passes, swatches: &Swatches) -> Vec<u8> {
+/// A preview of the key view under a document's materials and lights:
+/// each pixel the mean colour of its face's material's swatch (a neutral
+/// grey without one) lit by `lights` as the day bay lights its face
+/// ([`light::light_at`], no shadow), the background the clay's. RGBA8 at
+/// the passes' size.
+pub fn preview(doc: &Document, built: &Built, p: &Passes, swatches: &Swatches, lights: &Lights) -> Vec<u8> {
     let names: Vec<String> = built
         .owners
         .iter()
@@ -637,8 +758,9 @@ pub fn preview(doc: &Document, built: &Built, p: &Passes, swatches: &Swatches) -
             continue;
         }
         let c = mean.get(names[f as usize - 1].as_str()).copied().unwrap_or([150, 150, 150]);
-        let shade = (adherence::luma(clay) / 200.0).clamp(0.2, 1.2);
-        out.extend(c.iter().map(|v| (f32::from(*v) * shade).round().clamp(0.0, 255.0) as u8));
+        let n = built.brushed.mesh.faces.get(f as usize - 1).map_or([0.0, 0.0, 1.0], |face| face.normal);
+        let lit = light::light_at(n, lights);
+        out.extend((0..3).map(|k| colour::encode(colour::linear(c[k]) * lit[k])));
         out.push(255);
     }
     out

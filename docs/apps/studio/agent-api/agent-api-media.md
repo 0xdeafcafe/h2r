@@ -775,18 +775,20 @@ The reply contains `saved`, `failed` and each row's result.
 ## Look
 
 `look.*` turns the accepted key concept into the level's default
-materials (`crates/apps/studio/src/api/look.rs`, `src/app/look.rs`,
-`src/look.rs`; [concepts.md](../concepts.md#material-look)). The socket
+materials and its sun and fill (`crates/apps/studio/src/api/look.rs`,
+`src/app/look.rs`, `src/look.rs`, `src/look/light.rs`;
+[concepts.md](../concepts.md#material-look),
+[Lighting](../concepts.md#lighting)). The socket
 measures, suggests, stages and generates the exact patch. Confirming each
 outline and Accept are the owner's, in the Review panel on a
 `look_proposal` item; nothing reaches the package before.
 
 | Method | Params | Answers |
 |---|---|---|
-| `look.measure` | `map?`, `set?` (must be the chosen set), `swatches?` `[{brush, role, polygon}]` (painting pixels) | `{map, set, key, view, painting, pinned, measured: {registered, why, frame, regions, swatches, local_version}, roles: [{role, from, colour, ranked, missing_swatches}], swatches: {from, known, recipe}}` |
-| `look.suggest` | `map?`, `set?`, `swatches?` | `{look: {defaults, swatches}, roles, unassigned, skipped, swatches}` |
-| `look.draft` | `map?`, `set?`, `look` `{defaults: {role: material \| {material, reason?, region?}}, swatches?}` | `{draft, digest, rows, look}` |
-| `look.generate` | `draft` | `{id, state, patch, conflicts, impacts, skipped, confirm, confirmed, unconfirmed, files, look, renders: {before, after, painting, outlines}, review, receipt}` |
+| `look.measure` | `map?`, `set?` (must be the chosen set), `swatches?` `[{brush, role, polygon}]` (painting pixels) | `{map, set, key, view, painting, pinned, measured: {registered, why, frame, regions, swatches, local_version}, roles: [{role, from, colour, ranked, missing_swatches}], light, swatches: {from, known, recipe}}` |
+| `look.suggest` | `map?`, `set?`, `swatches?` | `{look: {defaults, swatches, sun?, fill?}, roles, light, unassigned, skipped, swatches}` |
+| `look.draft` | `map?`, `set?`, `look` `{defaults: {role: material \| {material, reason?, region?}}, swatches?, sun?: {azimuth, elevation, color, intensity, reason?}, fill?: {color, intensity, reason?}}` | `{draft, digest, rows, look}` |
+| `look.generate` | `draft` | `{id, state, patch, conflicts, impacts, light, skipped, confirm, confirmed, unconfirmed, files, look, renders: {before, after, painting, outlines}, review, receipt}` |
 | `look.result` | `id` | as `look.generate`, with `state` `ready`, `accepted` or `discarded` and Accept's `receipt` |
 | `look.accept` | `id` | always `REFUSED` (`data.error` `look.owner`): Accept is the owner's |
 | `look.discard` | `id` | `{id, state: "discarded", written: []}` |
@@ -795,7 +797,7 @@ outline and Accept are the owner's, in the Review panel on a
 |---|---|
 | `REFUSED`, `data.error` `look.no_key` | no `concepts/chosen.yaml` with a key, or `set` is not the chosen set |
 | `REFUSED`, `data.error` `look.stale` | the block-out's geometry changed since the set (its passes draw differently); the key's files changed since a draft |
-| `REFUSED`, `data.error` `look.rows` | a staged look's rows: an unknown role, a material that is not `starter/` or does not resolve, a role no qualified region shows, a pick outside the role's five nearest without a `reason` and a qualified `region`, a bad swatch, or a later slice's field (`overrides`, `mood`, `sun`, `fill`, `sky`, `fog`, `lights`, `bitmaps`, `props`, `suggestions`) |
+| `REFUSED`, `data.error` `look.rows` | a staged look's rows: an unknown role, a material that is not `starter/` or does not resolve, a role no qualified region shows, a pick outside the role's five nearest without a `reason` and a qualified `region`, a bad swatch, a `sun` or `fill` value out of range (by field, `sun.elevation`; the ranges of [blockout.md](../blockout.md#mood)) or one the key did not measure without a `reason`, or a field this flow does not write (`overrides`, `mood`, `sky`, `fog`, `lights`, `bitmaps`, `props`, `suggestions`, each with why) |
 | `REFUSED` | a set file whose digest is not the one `set.yaml` pins; a candidate that does not build; a look that changes nothing |
 | `INVALID_PARAMS` | an unknown draft or proposal |
 
@@ -804,7 +806,25 @@ A region is `qualified` or carries `skip`: `not registered`, `occluded`,
 `shifted`, `outline mostly unsupported` or `too few samples`. A conflict
 is `authored` (set by hand before any look), `hand_edit` (changed or
 deleted since the last look's receipt) or `suppressed` (it would repaint a
-face that follows a kept value).
+face that follows a kept value). A hand-set `mood.sun` or `mood.fill` is
+a conflict the same way.
+
+`light` is the key's measured light (`look-light/1`):
+
+| Field | Is |
+|---|---|
+| `role`, `from` | the role measured and its qualified regions |
+| `lit`, `shade` | each side's `pixels`, `colour`, `linear`, `ndl`, `up` |
+| `ratio` | the sun's brightest channel over the fill's |
+| `sun`, `fill` | the proposed values, the fields of [blockout.md](../blockout.md#mood) |
+| `kept` | `sun.azimuth`, `sun.elevation`, `sun.intensity` |
+| `abstained` | `null`, or why (then no `sun` or `fill`) |
+| `sky_tint` | the top quarter's background colour, or `null` |
+
+The sun keeps the document's
+direction and intensity. `sky_tint` is a tint only: a sky is set by hand in
+`blockout.yaml`'s `mood.sky`. A patch row for `mood.sun` or `mood.fill`
+carries the whole value as an object.
 
 ```sh
 h2 studio look.measure '{"map":"quarry"}'
