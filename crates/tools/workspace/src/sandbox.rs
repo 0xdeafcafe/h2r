@@ -111,6 +111,8 @@ struct PlayerDoc {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EliteDoc {
+    camera: Option<CameraHeights>,
+    vitality: Option<Vitality>,
     unit: PickDoc,
     arms: PickDoc,
 }
@@ -190,11 +192,16 @@ pub enum CharRow {
     None,
 }
 
+pub use h1convert::camera::CameraHeights;
+pub use h1convert::vitality::Vitality;
+
 /// The multiplayer Elite's unit (`bipd`) and first-person arms (`mode`).
 /// The unit may lie outside the sandbox's prefix: a game with no Elite
 /// player of its own (Halo 1) names Halo 2's `elite_mp`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Elite {
+    pub camera: Option<CameraHeights>,
+    pub vitality: Option<Vitality>,
     pub unit: TagKey,
     pub arms: TagKey,
 }
@@ -328,7 +335,12 @@ impl Sandbox {
                 if e.arms.group != "mode" {
                     return Err(row_err("player.elite.arms", format!("group {:?}: the arms are a render model, `mode`", e.arms.group)));
                 }
+                if e.vitality.is_some_and(|v| v.body == 0) {
+                    return Err(row_err("player.elite.vitality", "body must be positive".into()));
+                }
                 Some(Elite {
+                    camera: e.camera,
+                    vitality: e.vitality,
                     unit: key(file, "player.elite.unit", &e.unit.group, &e.unit.path)?,
                     arms: plain("player.elite.arms", &e.arms)?.key,
                 })

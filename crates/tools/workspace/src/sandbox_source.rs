@@ -2,13 +2,15 @@
 //! on load").
 //!
 //! [`SandboxSource`] reads a store's tags for one level and one target
-//! sandbox. Every tag passes through as the store has it except three:
+//! sandbox. The build edits these tags as it reads them:
 //!
 //! | Tag | What the build changes |
 //! |---|---|
 //! | the scenario (`scnr`) | each placed object and each character palette entry swapped by role ([`Resolved::object`], [`Resolved::character`]); netgame item spawns the same |
 //! | an item or vehicle collection (`itmc`, `vehc`) | each entry's object swapped by role; an entry whose role is `none` is removed |
 //! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own, and their `first_person_hands` when the target names arms (`player.arms`); in multiplayer, element 3 (a profile that picks the Elite) takes the target's Elite unit and arms (`player.elite`) where it names them; a mode with no unit is an error |
+//! | the multiplayer Elite biped (`bipd`) | when the Elite row sets `camera`, its standing and crouched camera heights |
+//! | the multiplayer Elite's model (`hlmt`) | when the Elite row sets `vitality`, the maximum body and shield points in its first damage info |
 //! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role; with the target's globals sheet, each event response's sound Halo 1's line or none ([`crate::sandbox_globals`]); with the target's `scoreboard`, the scoreboard HUD (universal `+0x540`) |
 //! | the HUD globals (`hudg`) the globals name | with the target's alarms for the level's mode, Halo 1's warning sounds in place of the sound cues |
 //!
@@ -33,7 +35,7 @@ use tags::defs::{Record, Str, Target, Val, decode, encode};
 use tags::repo::{Body, Error, LooseTag, RawRes, Result, TagKey, TagSource, Value};
 
 use crate::edit::def_of;
-use crate::sandbox::{CharSwap, Resolved, Swap};
+use crate::sandbox::{CameraHeights, CharSwap, Resolved, Swap, Vitality};
 use crate::sandbox_globals::{self as sheets, Copied};
 
 /// A scenario's placeable object kinds: the object type's index
@@ -100,6 +102,9 @@ pub struct SandboxSource<S> {
     held: Option<HashSet<TagKey>>,
     /// The HUD globals the level's globals name, once looked up.
     hud_globals: Option<Option<TagKey>>,
+    /// Model reached through the multiplayer Elite biped and its sandbox maxima.
+    elite_model: Option<(TagKey, Vitality)>,
+    elite_camera: Option<(TagKey, CameraHeights)>,
 }
 
 fn invalid(why: impl Into<String>) -> Error {
@@ -127,7 +132,7 @@ impl<S: TagSource> SandboxSource<S> {
                     .join(", ")
             )));
         }
-        Ok(Self {
+        let mut source = Self {
             inner,
             resolved,
             target: target.to_owned(),
@@ -137,7 +142,11 @@ impl<S: TagSource> SandboxSource<S> {
             done: HashMap::new(),
             held: None,
             hud_globals: None,
-        })
+            elite_model: None,
+            elite_camera: None,
+        };
+        source.resolve_elite()?;
+        Ok(source)
     }
 
     /// What the swaps did so far (the tags read).
@@ -182,6 +191,69 @@ impl<S: TagSource> SandboxSource<S> {
             Some(Val::Int(n)) => Some(*n),
             _ => None,
         })
+    }
+
+    fn resolve_elite(&mut self) -> Result<()> {
+        let Some(elite) = self.resolved.get(&self.target).and_then(|s| s.player_elite.clone())
+        else {
+            return Ok(());
+        };
+        if elite.camera.is_none() && elite.vitality.is_none() {
+            return Ok(());
+        }
+        match self.scenario_type()? {
+            Some(1) => {}
+            Some(_) => return Ok(()),
+            None => return Err(self.fail(&self.scenario, "player.elite: missing scenario type")),
+        }
+        let unit = elite.unit;
+        self.elite_camera = elite.camera.map(|c| (unit.clone(), c));
+        let Some(vitality) = elite.vitality else { return Ok(()) };
+        let model = match self.inner.read(&unit)? {
+            Some(LooseTag {
+                body: Body::Tree(t),
+                ..
+            }) => t
+                .nodes
+                .first()
+                .filter(|root| root.count == 1 && root.bytes.len() >= 0x3c)
+                .and_then(|root| sheets::ref_at(root, 0x34))
+                .filter(|model| model.group == FourCC(*b"hlmt")),
+            _ => None,
+        };
+        let model =
+            model.ok_or_else(|| self.fail(&unit, "player.elite.vitality: missing biped model"))?;
+        self.elite_model = Some((model, vitality));
+        Ok(())
+    }
+
+    /// The model's global damage info, element zero (hlmt +0x60). Preserve
+    /// its materials, recharge and damage response, and all other model bytes.
+    fn apply_vitality(&self, mut tag: LooseTag, vitality: Vitality) -> Result<LooseTag> {
+        let missing = || {
+            self.fail(
+                &tag.key,
+                "player.elite.vitality: invalid global damage info",
+            )
+        };
+        let Body::Tree(tree) = &mut tag.body else {
+            return Err(missing());
+        };
+        // The global damage info is a singleton. Check the header count as
+        // well as the child node before writing the first element.
+        if tree.nodes.first().and_then(|n| n.bytes.get(0x60..0x64)) != Some(&1u32.to_le_bytes()) {
+            return Err(missing());
+        }
+        let at = sheets::child(tree, 0, 0x60).ok_or_else(missing)?;
+        let damage = tree
+            .nodes
+            .get_mut(at)
+            .filter(|n| n.count == 1 && n.size as usize == n.bytes.len())
+            .ok_or_else(missing)?;
+        vitality
+            .write(&mut damage.bytes)
+            .map_err(|e| self.fail(&tag.key, format!("player.elite.vitality: {e}")))?;
+        Ok(tag)
     }
 
     /// The sandbox a tag belongs to by its path: the one whose non-empty
@@ -890,6 +962,17 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         } else if key == &self.globals && key.group == FourCC(*b"matg") {
             let tag = self.swap_globals(tag)?;
             self.globals_sheet(tag)?
+        } else if let Some((_, camera)) = self.elite_camera.as_ref().filter(|(k, _)| k == key) {
+            let mut tag = tag;
+            let Body::Tree(tree) = &mut tag.body else {
+                return Err(self.fail(key, "player.elite.camera: expected a biped tree"));
+            };
+            let root = tree.nodes.first_mut().filter(|n| n.count == 1)
+                .ok_or_else(|| self.fail(key, "player.elite.camera: invalid biped root"))?;
+            camera.write(&mut root.bytes).map_err(|e| self.fail(key, e))?;
+            tag
+        } else if let Some((_, vitality)) = self.elite_model.as_ref().filter(|(k, _)| k == key) {
+            self.apply_vitality(tag, *vitality)?
         } else if key.group == FourCC(*b"mulg") {
             let tag = self.swap_lists(tag)?;
             let tag = self.announcer(tag)?;

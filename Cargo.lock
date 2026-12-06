@@ -4000,6 +4000,7 @@ dependencies = [
  "map",
  "mopp",
  "scenario-edit",
+ "serde",
  "serde_yaml_ng",
  "shaders",
  "tags",
