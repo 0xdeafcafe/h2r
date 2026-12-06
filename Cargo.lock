@@ -3966,6 +3966,7 @@ dependencies = [
  "mopp",
  "pathfind",
  "scenario-edit",
+ "sim-script",
  "tags",
  "thiserror 2.0.21",
  "xbe",

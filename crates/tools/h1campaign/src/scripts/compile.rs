@@ -227,6 +227,9 @@ pub struct Compiled {
     pub missing: Vec<Unresolved>,
     /// Engine globals Halo 2 lacks (compiled as literals).
     pub missing_globals: Vec<Unresolved>,
+    /// `set`s of an engine global Halo 2 lacks, dropped (their value still
+    /// runs when it is a call).
+    pub dropped_stores: Vec<Unresolved>,
     /// Calls stubbed like a missing builtin because an [`INDEXED`]
     /// argument, or a [`NONE_UNSAFE`] builtin's object name, would not
     /// resolve: the builtin, then the type and token.
@@ -1054,6 +1057,25 @@ impl Compiler<'_> {
         if let Some(d) = conversations::translate(self, &f.name, &args, expected)? {
             return Ok(d);
         }
+        if f.name == "set"
+            && let &[target, value] = &args[..]
+            && let Some(name) = self.missing_external(target)?
+        {
+            // A store into an engine global Halo 2 lacks (b30's `(set
+            // cheat_deathless_player true)`) is dropped. As a stubbed atom
+            // the target would be a literal whose zero data the
+            // interpreter's `set` (`0x00208070`) reads as scenario global 0.
+            // The value still runs for its side effects.
+            self.out.dropped_stores.push(Unresolved {
+                definition: self.definition.clone(),
+                name,
+            });
+            return if self.t.node(value)?.atom() {
+                Ok(self.default(expected))
+            } else {
+                self.expr(value, expected)
+            };
+        }
         let tr = self
             .table
             .builtin(index)
@@ -1278,6 +1300,17 @@ impl Compiler<'_> {
             b">",
             &[n, zero],
         )))
+    }
+
+    /// The name of the engine global `d` reads when Halo 2's scripts name
+    /// no engine global of that name ([`Target::externals`]).
+    fn missing_external(&self, d: Datum) -> Result<Option<String>> {
+        let n = *self.t.node(d)?;
+        if !n.global() || n.data() as u16 & 0x8000 == 0 {
+            return Ok(None);
+        }
+        let name = self.t.string(n.string_offset())?;
+        Ok((!self.h2.externals.contains_key(name)).then(|| name.to_owned()))
     }
 
     fn atom(&mut self, n: &Node, expected: u16) -> Result<Datum> {

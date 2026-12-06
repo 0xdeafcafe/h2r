@@ -1812,3 +1812,61 @@ fn action_test_compiles_to_the_native_boolean_evaluator() {
     assert!(!call.atom() && !call.script_call());
     assert_eq!((call.opcode(), call.value_type()), (488, BOOL));
 }
+
+/// `(script startup main (begin (set cheat_x true) (set g_flag true)))`
+/// with `cheat_x` an engine global Halo 2's scripts never name: that store
+/// is dropped (`false` in its place) and listed, so it can't land in
+/// scenario global 0; the store into the scenario's own `g_flag` stays.
+#[test]
+fn a_store_into_a_missing_engine_global_is_dropped() {
+    let c = Catalog::new(
+        vec![
+            f("begin", PASS, 0x2000, &[]),
+            f("set", PASS, 0x5000, &[]),
+        ],
+        h1_types(),
+        ["startup", "dormant", "continuous", "static", "stub"]
+            .map(String::from)
+            .to_vec(),
+    )
+    .unwrap();
+    let mut h2 = h2_target();
+    h2.builtins.insert(
+        "set".into(),
+        H2Builtin {
+            index: 7,
+            return_type: PASS,
+            parameters: vec![],
+            special: true,
+        },
+    );
+    let mut bl = Builder::default();
+    let off = bl.atom(BOOL, BOOL, "false", 0);
+    let cheat = bl.string("cheat_x");
+    let cheat = bl.node(BOOL, BOOL, 13, cheat, 0xffff_8072);
+    let on = bl.atom(BOOL, BOOL, "true", 1);
+    let drop = bl.call(1, BOOL, "set", &[cheat, on]);
+    let flag = bl.string("g_flag");
+    let flag = bl.node(BOOL, BOOL, 13, flag, 0);
+    let on = bl.atom(BOOL, BOOL, "true", 1);
+    let keep = bl.call(1, BOOL, "set", &[flag, on]);
+    let main = bl.call(0, VOID, "begin", &[drop, keep]);
+    let t = read(&scenario(
+        &bl,
+        &[("main", 0, VOID, main)],
+        &[("g_flag", BOOL, off)],
+    ))
+    .unwrap();
+    let table = Table::build(&c, &h2);
+    let out = compile(&t, &c, &table, &h2, Missing::Stub, &[]).unwrap();
+    assert!(out.missing_globals.is_empty(), "{:?}", out.missing_globals);
+    let dropped: Vec<_> = out.dropped_stores.iter().map(|u| u.name.as_str()).collect();
+    assert_eq!(dropped, ["cheat_x"]);
+    let s = hs::Scenario::decode(&out.scenario_bytes(BASE), BASE).unwrap();
+    let body = main_body(&s);
+    assert!(body[0].atom() && !body[0].global() && body[0].data() == 0);
+    assert_eq!(s.string(body[0].string_offset()).unwrap(), "false");
+    assert!(!body[1].atom() && body[1].opcode() == 7, "the scenario global's set stays");
+    let target = *s.node(s.node(Datum(body[1].data())).unwrap().next()).unwrap();
+    assert!(target.global() && target.data() == 0);
+}
