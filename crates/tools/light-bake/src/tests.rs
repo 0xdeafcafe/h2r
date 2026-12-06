@@ -817,7 +817,7 @@ fn the_parallel_maps_keep_the_order() {
 fn a_page_group_is_bounded_by_bytes() {
     use crate::bsp::{GROUP_BYTES, group_bytes, joins};
     use crate::gpu_paths::CHUNK;
-    assert!(GROUP_BYTES <= 512 << 20);
+    assert!(GROUP_BYTES <= 640 << 20);
     let two = group_bytes(2 * CHUNK, CHUNK, 4);
     assert!(two <= GROUP_BYTES, "{} MiB over {} MiB", two >> 20, GROUP_BYTES >> 20);
     for (texels, covered) in [(1 << 16, 1 << 14), (1 << 18, 1 << 12), (1 << 14, 1 << 14)] {

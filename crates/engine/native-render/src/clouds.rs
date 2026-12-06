@@ -2156,7 +2156,7 @@ mod tests {
         let strands = [0.0, 0.0, 0.0, 1.0];
         assert!(edge_erode(0.3, strands, 0.0, 1.0) < 0.3);
         assert_eq!(edge_erode(1.0, strands, 0.0, 1.0), 1.0, "a core keeps its shape");
-        assert!(edge_erode(0.3, strands, 0.0, 1.0) < edge_erode(0.3, strands, 1.0, 1.0), "a base frays more than a top");
+        assert!(edge_erode(0.6, strands, 0.0, 1.0) < edge_erode(0.6, strands, 1.0, 1.0), "a base frays more than a top");
         assert_eq!(edge_erode(0.3, strands, 0.0, 0.0), 0.3, "no edge erosion");
         let shed = |c: f32| (c - edge_erode(c, half, 0.5, 1.0)) / c;
         assert!(shed(0.2) > shed(0.8), "thin parts go first");
