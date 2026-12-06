@@ -3,6 +3,7 @@
 use super::{DatumHandle, GuestMemory, R, objects, points};
 use crate::decisions::supplies::{Powerup, Supply};
 use guest_layout::tags::GroupTag;
+use engine::game_shared::netgame;
 use guest_layout::view::Tags;
 
 pub(crate) const EQUIPMENT: u8 = 3;
@@ -44,8 +45,10 @@ pub(super) struct Placement {
 
 impl Placement {
     pub(super) fn read(m: &dyn GuestMemory, body: objects::Body) -> R<Option<Self>> {
-        let site = m.u8(body.addr + 0xaf)?;
-        if site >= 100 {
+        let Some(site) = guest_layout::object::netgame_entry(m.u8(body.addr + 0xaf)?) else {
+            return Ok(None);
+        };
+        if !netgame::LIMITS.has_netgame_equipment(usize::from(site)) {
             return Ok(None);
         }
         let scenario = m.u32(points::SCENARIO.base)?;
@@ -69,11 +72,10 @@ impl Placement {
     }
 
     pub(super) fn registered(&self, m: &dyn GuestMemory) -> R<Option<u32>> {
-        let engine = m.u32(points::GAME_ENGINE.base)?;
-        if engine == 0 {
+        let Some(state) = netgame::state_array(m)? else {
             return Ok(None);
-        }
-        Ok(Some(m.u32(engine + 0x7dc + 8 * u32::from(self.site))?))
+        };
+        Ok(Some(m.u32(state + netgame::STRIDE * u32::from(self.site))?))
     }
 }
 
@@ -222,10 +224,9 @@ pub(super) fn clocks(m: &dyn GuestMemory, tick: u32) -> R<Vec<crate::decisions::
     if rate == 0 {
         return Ok(vec![]);
     }
-    let count = m.i32(s + 0x120)?.clamp(0, 100) as usize;
-    let mut records = [0; 800];
-    let records = &mut records[..count * 8];
-    m.read(e + 0x7dc, records)?;
+    let count = (m.i32(s + 0x120)?.max(0) as usize).min(netgame::LIMITS.netgame_equipment);
+    let mut records = vec![0; count * netgame::STRIDE as usize];
+    m.read(e + netgame::STATE, &mut records)?;
     Ok(records
         .chunks_exact(8)
         .enumerate()

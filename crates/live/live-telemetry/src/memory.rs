@@ -1121,9 +1121,9 @@ fn placed(
     const INDEX: usize = (layout::BODY_PLACEMENT_INDEX - layout::BODY_PARENT) as usize;
     let b = guest.read::<{ INDEX + 2 }>(body + layout::BODY_PARENT)?;
     let index = i16::from_le_bytes([b[INDEX], b[INDEX + 1]]);
-    let netgame = guest.u8(body + layout::BODY_NETGAME_EQUIPMENT)? as i8;
+    let netgame = guest_layout::object::netgame_entry(guest.u8(body + layout::BODY_NETGAME_EQUIPMENT)?);
     let parented = u32::from_le_bytes(b[PARENT..PARENT + 4].try_into().unwrap()) != u32::MAX;
-    if index < 0 && netgame < 0 {
+    if index < 0 && netgame.is_none() {
         return Ok(!parented);
     }
     let [pos, forward, up] = pose(guest, body)?;
@@ -1140,8 +1140,8 @@ fn placed(
     if index >= 0 {
         push(kind, index as u16);
     }
-    if netgame >= 0 {
-        push(ObjectKind::NetgameEquipment, netgame as u16);
+    if let Some(netgame) = netgame {
+        push(ObjectKind::NetgameEquipment, u16::from(netgame));
     }
     Ok(false)
 }
@@ -2836,6 +2836,17 @@ mod tests {
         assert_eq!(placed[0].pos, [5.0, 6.0, 7.0]);
         assert_eq!(placed[0].forward, [0.0, 1.0, 0.0]);
         assert_eq!(placed[0].up, [0.0, 0.0, 1.0]);
+    }
+
+    /// The entry byte is unsigned: a weapon on netgame spawn 130 (past
+    /// retail's 100, as Ice Fields has) is that spawn's, not a dynamic one.
+    #[test]
+    fn world_scan_reads_netgame_entries_past_127() {
+        let mut guest = fixture::memory();
+        fixture::put_placed(&mut guest, 1, 2, -1, 130u8 as i8, [1.0, 1.0, 1.0], u32::MAX);
+        let placed = world(&guest).unwrap().placed;
+        let seen: Vec<_> = placed.iter().map(|p| (p.kind, p.index)).collect();
+        assert_eq!(seen, [(ObjectKind::NetgameEquipment, 130)]);
     }
 
     #[test]

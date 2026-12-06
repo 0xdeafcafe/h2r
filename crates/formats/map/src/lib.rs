@@ -15,6 +15,8 @@ pub mod build;
 /// Engine checksum and streaming checksum state.
 pub mod checksum;
 mod format;
+/// The scenario entry counts the engine keeps state for.
+pub mod limits;
 mod reader;
 /// Converted campaign recording controls shared by the encoder and playback.
 pub mod recording;

@@ -65,7 +65,8 @@ emit = { workspace = true, optional = true }
 lifted = { path = "../../runtime/lifted", optional = true }
 # Owner-disc sweeps for the animation and collision differential oracles.
 tags = { workspace = true, optional = true }
-map = { workspace = true, optional = true }
+# Always: the scenario limits the engine sizes its state by (`map::limits`).
+map.workspace = true
 xiso = { workspace = true, optional = true }
 # For tests/variant_record_differential.rs: the record model the native
 # clean-up and protocol answers come from.
@@ -74,7 +75,7 @@ variants = { path = "../../formats/variants", optional = true }
 [features]
 runtime-glue = ["dep:runtime", "dep:mopp", "guest-layout/runtime-glue", "sim-collision/runtime-glue"]
 # Seeded differential test against the lifted original (tests/differential.rs).
-differential = ["runtime-glue", "dep:analyze", "dep:xbe", "dep:ir", "dep:lift", "sim-core/override", "sim-collision/differential", "sim-collision/synth", "dep:tags", "dep:map", "dep:xiso", "dep:emit", "dep:lifted", "dep:variants"]
+differential = ["runtime-glue", "dep:analyze", "dep:xbe", "dep:ir", "dep:lift", "sim-core/override", "sim-collision/differential", "sim-collision/synth", "dep:tags", "dep:xiso", "dep:emit", "dep:lifted", "dep:variants"]
 
 [dev-dependencies]
 hs = { workspace = true, features = ["fixture"] }
