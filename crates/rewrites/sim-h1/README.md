@@ -8,8 +8,10 @@ Halo 1 vehicle and biped physics as a native sim system ([h1-physics.md](../../.
 - `src/state.rs`: the per-object state and its saved layout.
 - `src/store.rs`: `H1Store`, the world's `H1` section.
 - `src/world.rs`: the `World` trait the step asks the structure through, and an analytic plane.
+- `src/features.rs`, `src/structure.rs`: Halo 1's collision features and tests, and the game's `World` over `sim-collision`.
+- `src/physics/`: the staged physics path of `0x84d40` ported by hand: the frame (`0x81900`), the mass point forces (`0x83970`), the ground probe (`0x82380`).
 - `src/vehicle.rs`, `src/biped.rs`: the two steps, empty until their slices.
-- `tests/h1_oracle.rs`, `tests/h1_oracle_control.rs`, `tests/h1_census.rs`, `tests/oracle/`: the disc-only oracle and census. They run Halo 1's routines on the IR interpreter and print reference trajectories. Nothing from them ships.
+- `tests/h1_oracle.rs`, `tests/h1_oracle_control.rs`, `tests/h1_oracle_kernels.rs`, `tests/h1_census.rs`, `tests/oracle/`: the disc-only oracle and census. They run Halo 1's routines on the IR interpreter and print reference trajectories. Nothing from them ships.
 
 ## Tests
 

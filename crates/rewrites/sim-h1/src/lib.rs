@@ -7,6 +7,8 @@
 //! | [`state`] | the per-object state and its saved layout |
 //! | [`store`] | [`H1Store`], the world's `H1` section |
 //! | [`world`] | [`world::World`], the structure queries the step asks, and an analytic world |
+//! | [`features`], [`structure`] | Halo 1's collision features and their tests, and the game's `World` over `sim-collision` |
+//! | [`physics`] | the staged physics path of `0x84d40`: frame, mass point forces, ground probe |
 //! | [`vehicle`], [`biped`] | the two steps (empty: the port's slices fill them) |
 //!
 //! The oracle rig (`tests/oracle`, ignored, disc-only) produces reference
