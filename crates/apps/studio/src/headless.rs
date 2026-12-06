@@ -1268,9 +1268,9 @@ mod tests {
         // The script is a Bench document; at the default 75 % Here the
         // Bench is too narrow for its three columns, so the centre (the
         // text) has no width. Here at 20 % gives the Bench the window.
-        app.frame.split = crate::app::frame::Split::Narrow;
         app.dispatch(Action::SetTool(ToolKind::Variants));
         app.rules.open_starter("slayer").unwrap();
+        crate::app::bench_share::set_user(&mut app, crate::app::frame::Split::Narrow);
         let (rgba, [w, hgt]) = h.capture(&mut app, 6).unwrap();
         assert_eq!(app.rules.text, ::rules::builtin::SLAYER, "the buffer holds the script");
         let [x, y, rw, rh] = app.rules.drawn.expect("the text area was drawn");
@@ -1312,8 +1312,8 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(t.0.join("data"));
         tags::repo::TagRepo::create(app.tags_root()).unwrap();
-        app.frame.split = crate::app::frame::Split::Narrow;
         app.dispatch(Action::SetTool(ToolKind::UiScreens));
+        crate::app::bench_share::set_user(&mut app, crate::app::frame::Split::Narrow);
         h.frames(&mut app, 3).unwrap();
         let click = |t: &str| Step::Click(t.into(), Button::Left);
         // Filter first: unfiltered, the sign-in screen sits far enough down
