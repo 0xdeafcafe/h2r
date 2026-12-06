@@ -154,7 +154,7 @@ Objects keep the game's lighting inputs ([native-objects.md](../objects/native-o
 
 ### Units
 
-The arm draws a Halo 2 bundle's light where the page's sample, 0 to 1, was, so the light is in page units: a retail stored value of 255 is 1. The fit works in stored units, 0 to 255 a channel (live-gi.md, "Calibration and the fill"), and the bake divides by 255 once, on what it lights with (`cache::Baseline::page_light`):
+The arm draws a Halo 2 bundle's light where the page's sample, 0 to 1, was, so the light is in page units: a retail stored value of 255 is 1. A bundle baked in stored units draws the page term clamped at 1 everywhere, the world at its base maps times 2 and objects at full light ([notes/2026-12-06-midship-dark-floor.md](../notes/2026-12-06-midship-dark-floor.md)). The fit works in stored units, 0 to 255 a channel (live-gi.md, "Calibration and the fill"), and the bake divides by 255 once, on what it lights with (`cache::Baseline::page_light`):
 
 | Input | Page units |
 |---|---|

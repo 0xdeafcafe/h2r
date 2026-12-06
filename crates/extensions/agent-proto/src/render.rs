@@ -1059,6 +1059,10 @@ pub mod object_stage {
     /// What the object is lit with: its sample point, the cinematic flag,
     /// the lights, ambient and colour slots, and the scene block's lights.
     pub const LIGHTING: &str = "lighting";
+    /// The instances the view's first-person view drew for the handle (the
+    /// first-person owner's arms and VR own body, a held weapon's
+    /// first-person model), each with its role and lighting.
+    pub const FIRST_PERSON: &str = "first_person";
     /// What the objects stage's encode did with the object's draws: the
     /// packets it made or why it made none. Filled once the handle is armed
     /// (the first ask arms it) and a later frame has encoded the pass.
