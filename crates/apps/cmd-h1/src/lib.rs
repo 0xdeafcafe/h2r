@@ -19,6 +19,8 @@ pub mod h1_import;
 #[cfg(feature = "desktop")]
 pub mod h1_store_import;
 #[cfg(feature = "desktop")]
+pub mod h3_store_hud;
+#[cfg(feature = "desktop")]
 pub mod h3_store_import;
 #[cfg(feature = "desktop")]
 pub mod h3_store_level;

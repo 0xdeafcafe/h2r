@@ -45,6 +45,15 @@ pub mod input {
     pub const HEAT: u8 = 0x31;
     /// Battery.
     pub const BATTERY: u8 = 0x38;
+    /// The number inputs of Halo 2's text widgets (`h1hud::weapon_number_input`):
+    /// rounds in reserve, rounds loaded, battery percent.
+    pub const RESERVE_COUNT: u8 = 0x33;
+    /// Rounds loaded.
+    pub const LOADED_COUNT: u8 = 0x30;
+    /// Battery percent.
+    pub const BATTERY_COUNT: u8 = 0x32;
+    /// The first grenade count (`h1hud::text::INPUT_GRENADES`): frag, then plasma.
+    pub const GRENADE_COUNT: u8 = 20;
 }
 
 /// The window state flag of the 720p full screen (`chdt` `window_state`).
@@ -156,6 +165,19 @@ fn widget<R: Read + Seek>(m: &H3Map<R>, w: &h3map::tag::Struct, text: bool) -> W
     }
 }
 
+/// The size in texels of the sprite `sequence` of `bm` draws: its first
+/// sprite's bounds on its image, or the sequence's first image whole.
+pub fn sprite_size(bm: &h3map::bitmap::Bitmap, sequence: u8) -> Option<(u32, u32)> {
+    let seq = bm.sequences.get(usize::from(sequence))?;
+    let (image, [l, r, t, b]) = match seq.sprites.first() {
+        Some(s) => (s.image, s.bounds),
+        None => (seq.first_image, [0.0, 1.0, 0.0, 1.0]),
+    };
+    let img = bm.images.get(usize::try_from(image).ok()?)?;
+    let px = |span: f32, of: u32| ((span * of as f32).round() as u32).max(1);
+    Some((px(r - l, img.width), px(b - t, img.height)))
+}
+
 /// Reads the `chdt` tag `id`.
 pub fn read<R: Read + Seek>(m: &mut H3Map<R>, id: H3Id) -> Result<Chud> {
     let tag = m.read_typed(id)?;
@@ -188,6 +210,8 @@ pub enum Role {
     /// A meter filled by this Halo 2 input, drawn through Halo 2's legacy
     /// meter shader: it needs a ramp bitmap ([`nhdt`]'s `ramp`).
     Meter(u8),
+    /// A number of this Halo 2 input, drawn as a text widget.
+    Count(u8),
 }
 
 /// One Halo 2 bitmap widget the plan asks for.
@@ -203,14 +227,19 @@ pub struct Piece {
     pub registration: [f32; 2],
     /// The scale about the registration.
     pub scale: [f32; 2],
-    /// The Halo 3 bitmap and its sequence.
-    pub bitmap: H3Id,
+    /// The Halo 3 bitmap; none for a count.
+    pub bitmap: Option<H3Id>,
     /// The sequence.
     pub sequence: u8,
     /// How it is drawn.
     pub role: Role,
     /// Halo 2's state flags for it.
     pub state: [u8; 20],
+    /// A count's justification: 0 left, 1 centre, 2 right.
+    pub justify: u16,
+    /// Halo 2's widget flags: bit 0 mirrors across, bit 1 up and down
+    /// (E `0x22b29c`). A negative Halo 3 scale is a mirror.
+    pub flags: u16,
 }
 
 /// What the plan draws and what it leaves out.
@@ -232,6 +261,9 @@ fn anchor(name: &str) -> Option<(Anchor, [f32; 2])> {
         "bottom_left" => (Anchor::BottomLeft, [0.0, 0.0]),
         "bottom_right" => (Anchor::BottomRight, [0.0, 0.0]),
         "crosshair" | "center" | "center2" => (Anchor::Centre, [0.0, 0.0]),
+        // The grenade anchors sit at the top left (Halo 3's grenades are
+        // there; only the selected type draws, so the two share the point).
+        "grenade_human" | "grenade_plasma" => (Anchor::TopLeft, [0.0, 0.0]),
         "top_center" => (Anchor::Centre, [0.0, -240.0]),
         "bottom_center" => (Anchor::Centre, [0.0, 240.0]),
         _ => return None,
@@ -245,7 +277,10 @@ fn fullscreen(w: &Widget) -> bool {
 }
 
 fn piece(c: &Collection, w: &Widget, role: Role, state: [u8; 20]) -> std::result::Result<Piece, String> {
-    let bitmap = w.bitmap.ok_or("no bitmap")?;
+    let bitmap = match role {
+        Role::Count(_) => None,
+        _ => Some(w.bitmap.ok_or("no bitmap")?),
+    };
     let own = w.place.as_ref();
     let parent = c.place.as_ref();
     // A widget anchored on `parent` takes the collection's anchor; its own
@@ -266,6 +301,11 @@ fn piece(c: &Collection, w: &Widget, role: Role, state: [u8; 20]) -> std::result
     if let Some(p) = own {
         origin = p.origin;
     }
+    if scale.iter().any(|s| !s.is_finite() || *s == 0.0) {
+        return Err(format!("scale {scale:?}"));
+    }
+    let mirror = u16::from(scale[0] < 0.0) | u16::from(scale[1] < 0.0) << 1;
+    let scale = scale.map(f32::abs);
     let off = |v: f32, shift: f32| (v * HALF + shift).round().clamp(i16::MIN as f32, i16::MAX as f32) as i16;
     Ok(Piece {
         name: w.name.clone(),
@@ -277,7 +317,27 @@ fn piece(c: &Collection, w: &Widget, role: Role, state: [u8; 20]) -> std::result
         sequence: w.sequence,
         role,
         state,
+        flags: mirror,
+        justify: match origin[0] {
+            x if x < -0.5 => 0,
+            x if x > 0.5 => 2,
+            _ => 1,
+        },
     })
+}
+
+/// A text widget's Halo 2 number input, from its Halo 3 external input.
+fn count_input(w: &Widget, grenade: Option<u8>) -> std::result::Result<u8, String> {
+    if !w.string.as_deref().is_some_and(|s| s.starts_with("chud_out_")) {
+        return Err(format!("text {}", w.string.as_deref().unwrap_or("?")));
+    }
+    match (w.input_a.as_str(), grenade) {
+        ("weapon_ammo_reserve", _) => Ok(input::RESERVE_COUNT),
+        ("weapon_ammo_loaded", _) => Ok(input::LOADED_COUNT),
+        ("weapon_battery", _) => Ok(input::BATTERY_COUNT),
+        ("grenade_count", Some(k)) => Ok(input::GRENADE_COUNT + k),
+        (i, _) => Err(format!("count input {i}")),
+    }
 }
 
 fn role_of(w: &Widget, input: Option<u8>) -> std::result::Result<Role, String> {
@@ -307,10 +367,17 @@ pub fn plan_unit(chud: &Chud) -> Plan {
         let shield = c.class == "shield";
         let ring = c.class == "undefined_use_parent" && (c.name == "in_helmet_top" || c.name == "in_helmet_bottom");
         let sensor = c.class == "motion_sensor";
-        if !(shield || ring || sensor) {
-            if matches!(c.class.as_str(), "grenades" | "spike_grenade" | "fire_grenade") {
-                plan.losses.push(format!("{}: grenades are not built", c.name));
-            }
+        // Halo 2 has two grenade types: frag and plasma, by the anchor.
+        let grenade = match c.place.as_ref().map(|p| p.anchor.as_str()) {
+            Some("grenade_human") if c.class == "grenades" => Some(0u8),
+            Some("grenade_plasma") if c.class == "grenades" => Some(1u8),
+            _ => None,
+        };
+        if matches!(c.class.as_str(), "spike_grenade" | "fire_grenade") {
+            plan.losses.push(format!("{}: Halo 2 has no state for this grenade", c.name));
+            continue;
+        }
+        if !(shield || ring || sensor || grenade.is_some()) {
             continue;
         }
         for w in &c.widgets {
@@ -318,7 +385,17 @@ pub fn plan_unit(chud: &Chud) -> Plan {
                 continue;
             }
             if w.text {
-                lose(&mut plan, c, w, "text");
+                match count_input(w, grenade) {
+                    Ok(i) if grenade.is_some() => {
+                        let state = h1hud::GRENADE_STATES[usize::from(grenade.unwrap_or(0))];
+                        match piece(c, w, Role::Count(i), state) {
+                            Ok(p) => plan.pieces.push(p),
+                            Err(why) => lose(&mut plan, c, w, why),
+                        }
+                    }
+                    Ok(_) => lose(&mut plan, c, w, "text"),
+                    Err(why) => lose(&mut plan, c, w, why),
+                }
                 continue;
             }
             if shield && !w.states.contains("unit_misc_state.shield_available") {
@@ -341,7 +418,8 @@ pub fn plan_unit(chud: &Chud) -> Plan {
                     continue;
                 }
             };
-            match piece(c, w, role, h1hud::STATE) {
+            let state = grenade.map_or(h1hud::STATE, |k| h1hud::GRENADE_STATES[usize::from(k)]);
+            match piece(c, w, role, state) {
                 Ok(p) => plan.pieces.push(p),
                 Err(why) => lose(&mut plan, c, w, why),
             }
@@ -363,7 +441,10 @@ pub fn plan_weapon(chud: &Chud) -> Plan {
                 continue;
             }
             if w.text {
-                lose(&mut plan, c, w, format_args!("count ({})", w.string.as_deref().unwrap_or("?")));
+                match count_input(w, None).and_then(|i| piece(c, w, Role::Count(i), h1hud::ACTIVE_WEAPON_STATE)) {
+                    Ok(p) => plan.pieces.push(p),
+                    Err(why) => lose(&mut plan, c, w, format_args!("count: {why}")),
+                }
                 continue;
             }
             // Flash layers are animated warnings (`flashes` sort layer).
@@ -400,39 +481,57 @@ pub struct Shaders {
     pub meter: TagKey,
     /// The plain widget shader (`h1hud::STATIC_SHADER`).
     pub plain: TagKey,
+    /// The number text shader (`h1hud::TEXT_SHADER`).
+    pub text: TagKey,
 }
 
 impl Default for Shaders {
     fn default() -> Self {
         let shad = |p: &str| TagKey::new(FourCC(*b"shad"), p.to_owned());
-        Self { meter: shad(h1hud::METER_SHADER), plain: shad(h1hud::STATIC_SHADER) }
+        Self { meter: shad(h1hud::METER_SHADER), plain: shad(h1hud::STATIC_SHADER), text: shad(h1hud::TEXT_SHADER) }
     }
 }
 
 /// The `nhdt` for `plan`, named for the Halo 3 HUD `source` (its tag path)
 /// under `prefix`.
 ///
-/// `ramp` gives a meter piece's bitmap: a Halo 2 `bitm` of the sprite whose
-/// blue channel is the fill order, which the legacy meter shader compares
-/// with the input. A meter it gives none for is left out and named in the
-/// second result.
+/// `ramp(piece, bitmap)` gives a meter piece's bitmap, `bitmap` being the
+/// Halo 3 art's key: a Halo 2 `bitm` whose blue channel is the fill order,
+/// which the legacy meter shader compares with the input
+/// (`h3_assets::ramp`). A meter it gives none for is left out and named in
+/// the second result.
 pub fn nhdt<R: Read + Seek>(
     m: &H3Map<R>,
     plan: &Plan,
     source: &str,
     prefix: &str,
     shaders: &Shaders,
-    mut ramp: impl FnMut(&TagKey, u8) -> Option<TagKey>,
+    mut ramp: impl FnMut(&Piece, &TagKey) -> Option<TagKey>,
 ) -> Result<(Out, Vec<String>)> {
     let mut refs = Refs::new();
-    let (meter, plain) = (refs.id(&shaders.meter), refs.id(&shaders.plain));
+    let (meter, plain, text_shader) = (refs.id(&shaders.meter), refs.id(&shaders.plain), refs.id(&shaders.text));
     let mut widgets = Vec::new();
+    let mut texts = Vec::new();
     let mut skipped = Vec::new();
     for p in &plan.pieces {
-        let own = crate::objects::h3_key(m, p.bitmap, prefix)?;
+        if let Role::Count(i) = p.role {
+            texts.push(h1hud::TextWidget {
+                name: p.name.clone(),
+                inputs: [i, 0, 0, 0],
+                state: p.state,
+                anchor: p.anchor,
+                flags: h1hud::TEXT_NUMBER,
+                shader: text_shader,
+                string: h1hud::TEXT_INPUT1,
+                justification: p.justify,
+                offset: p.offset,
+            });
+            continue;
+        }
+        let own = crate::objects::h3_key(m, p.bitmap.ok_or_else(|| invalid(format!("{}: no bitmap", p.name)))?, prefix)?;
         let (inputs, shader, bitmap) = match p.role {
-            Role::Static => ([0; 4], plain, own),
-            Role::Meter(i) => match ramp(&own, p.sequence) {
+            Role::Static | Role::Count(_) => ([0; 4], plain, own),
+            Role::Meter(i) => match ramp(p, &own) {
                 Some(r) => ([i, 0, 0, 0], meter, r),
                 None => {
                     skipped.push(format!("{}: no ramp bitmap for the meter", p.name));
@@ -445,7 +544,7 @@ pub fn nhdt<R: Read + Seek>(
             inputs,
             state: p.state,
             anchor: p.anchor,
-            flags: 0,
+            flags: p.flags,
             bitmap: refs.id(&bitmap),
             shader,
             sequence: p.sequence.min(i8::MAX as u8) as i8,
@@ -455,7 +554,7 @@ pub fn nhdt<R: Read + Seek>(
             scale: p.scale,
         });
     }
-    let root: Block = h1hud::nhdt(&widgets, &[]);
+    let root: Block = h1hud::nhdt(&widgets, &texts);
     let out = Out {
         key: key(prefix, FourCC(*b"nhdt"), &format!("{source}{NHDT_SUFFIX}")),
         root,

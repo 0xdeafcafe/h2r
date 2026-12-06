@@ -13,6 +13,7 @@
 #![warn(missing_docs)]
 
 pub mod bitmaps;
+pub mod ramp;
 pub mod sounds;
 pub mod store;
 
