@@ -76,6 +76,8 @@ mod thunks;
 mod object_ports;
 #[path = "sim_collision_differential/wrappers.rs"]
 mod wrappers;
+#[path = "sim_collision_differential/volume_search.rs"]
+mod volume_search;
 
 use sim_collision::{CollisionWorld, layout};
 

@@ -1,6 +1,8 @@
 //! Register-level ports of the collision reference lists (`0x1ded00` to
-//! `0x1defb0`) and the volume plane-tree walk (`0x1de220`)
-//! (docs/rewrites/sim-collision/collision-queries.md, "Reference lists"). Each body replays
+//! `0x1defb0`), the volume search (`0x1dde10`), its sphere walk
+//! (`0x1ddea0`) and the volume plane-tree walk (`0x1de220`)
+//! (docs/rewrites/sim-collision/collision-queries.md, "Reference lists" and
+//! "Volume search"). Each body replays
 //! retail register for register; its guest calls (the node pool, the heads'
 //! array, the list manager's vtable, the walk's recursion and leaf handler)
 //! run as runner continuations resumed at the retail site after each.
@@ -8,6 +10,7 @@ use crate::sim_native::COLLISION;
 use guest_layout::points;
 use hooks::Builder;
 use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
+use sim_collision::bsp::abi::{volume_search, volume_tree};
 use sim_collision::clusters::abi::{lists, volume_walk};
 
 macro_rules! port {
@@ -24,6 +27,8 @@ macro_rules! port {
     };
 }
 
+port!(volume_search_body, "COLLISION_VOLUME_SEARCH", volume_search::run, volume_search::SITES);
+port!(volume_tree_body, "COLLISION_VOLUME_TREE", volume_tree::run, volume_tree::SITES);
 port!(volume_walk_body, "COLLISION_VOLUME_WALK", volume_walk::run, volume_walk::SITES);
 port!(list_init, "COLLISION_LIST_INIT", lists::init::run, lists::init::SITES);
 port!(list_reset, "COLLISION_LIST_RESET", lists::reset::run, lists::reset::SITES);
@@ -49,10 +54,14 @@ pub(crate) fn install(b: &mut Builder) {
     ] {
         b.calls_guest_at(addr, name);
     }
-    // The walk recurses, and the reset prunes, through their own hooks.
+    // The walks recurse, the search calls the tree walk, the tree walk the
+    // plane-tree walk, and the reset prunes, through their own hooks.
+    b.calls_guest(&points::COLLISION_VOLUME_TREE);
     b.calls_guest(&points::COLLISION_VOLUME_WALK);
     b.calls_guest(&points::COLLISION_LIST_PRUNE);
-    let ports: [(&'static points::Point, fn(&mut CpuAbi, &mut ExecCtx, u32) -> Result<TransferAbi, GuestFault>); 9] = [
+    let ports: [(&'static points::Point, fn(&mut CpuAbi, &mut ExecCtx, u32) -> Result<TransferAbi, GuestFault>); 11] = [
+        (&points::COLLISION_VOLUME_SEARCH, volume_search_body),
+        (&points::COLLISION_VOLUME_TREE, volume_tree_body),
         (&points::COLLISION_VOLUME_WALK, volume_walk_body),
         (&points::COLLISION_LIST_INIT, list_init),
         (&points::COLLISION_LIST_RESET, list_reset),
