@@ -227,20 +227,28 @@ async fn heat<H: WeaponHost>(
         return;
     }
     let overheated = |b: &ObjectRecord| b.b8(FLAGS_16C) >> 1 & 1 != 0;
-    if !below(body.bf(HEAT), def.heat_limit) && !overheated(body) {
-        body.put8(FLAGS_16C, body.b8(FLAGS_16C) | 2);
-        let handle = host.overheat_owner(body, object).await;
-        if handle != NONE {
-            host.overheat_notify(body, handle).await;
-        }
-        if def.kind == 3 && body.b8(FLAGS_16C) >> 3 & 1 != 0 {
-            body.put8(FLAGS_16C, body.b8(FLAGS_16C) & 0xf7);
-        } else {
-            host.overheat_state(body, object, 0x0e).await;
+    // A registered step's latch (docs/rewrites/h3-weapons.md, "The heat
+    // latch"): at the limit, a game's rule may defer the overheat and the
+    // cooling.
+    let mut latched = false;
+    if !below(body.bf(HEAT), def.heat_limit) {
+        let rule = super::registered::heat(host, body, object, def).await;
+        latched = rule.latched;
+        if !latched && !overheated(body) {
+            body.put8(FLAGS_16C, body.b8(FLAGS_16C) | 2);
+            let handle = host.overheat_owner(body, object).await;
+            if handle != NONE {
+                host.overheat_notify(body, handle).await;
+            }
+            if (def.kind == 3 || rule.clears_hold) && body.b8(FLAGS_16C) >> 3 & 1 != 0 {
+                body.put8(FLAGS_16C, body.b8(FLAGS_16C) & 0xf7);
+            } else {
+                host.overheat_state(body, object, 0x0e).await;
+            }
         }
     }
     // `fe36a`: cooling, while the heat is not frozen.
-    if body.bf(HEAT_FROZEN) == 0.0 {
+    if body.bf(HEAT_FROZEN) == 0.0 && !latched {
         let hot = overheated(body);
         let bits = body.b8(FLAGS_16C);
         let rate = if hot && def.cool_overheated > 0.0 { def.cool_overheated } else { def.cool };

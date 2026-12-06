@@ -12,6 +12,7 @@
 //! | [`contact`] | the ground rule over a move's contacts (`0x820e7498`) |
 //! | [`damage`] | the shield and body maths: the hit and the recharge, and the damage step registered |
 //! | [`air`] | the airborne mode's solve, the jump, the landing classes, gravity, leaving the ground, the dead counters |
+//! | [`weapon`] | the weapon system (docs/rewrites/h3-weapons.md): the trigger loop, the charge, the type-7 heat latch, and the weapon step registered |
 //!
 //! Float rules are `sim-core`'s: `clippy.toml` bans `mul_add`, except in
 //! [`ground`], [`air`] and [`damage`], which fuse where Halo 3's code does (decision 4a).
@@ -26,6 +27,7 @@ pub mod lookup;
 pub mod seam;
 pub mod state;
 pub mod store;
+pub mod weapon;
 
 #[cfg(test)]
 mod air_tests;

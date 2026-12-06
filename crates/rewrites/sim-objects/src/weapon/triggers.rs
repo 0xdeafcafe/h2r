@@ -66,7 +66,7 @@ struct Tr<'a, H> {
 }
 
 /// `movsx` of a barrel field, then `* 34` and the base of its `+4`.
-fn barrel_mark(barrel: u16) -> u32 {
+pub(super) fn barrel_mark(barrel: u16) -> u32 {
     0x1a8u32.wrapping_add((barrel as i16 as i32 as u32).wrapping_mul(0x34))
 }
 
@@ -79,6 +79,11 @@ pub(super) async fn run<H: WeaponHost>(
     def: &Definition,
 ) {
     if def.trigger_count <= 0 {
+        return;
+    }
+    // A registered step (docs/rewrites/h3-weapons.md) runs the loop for a
+    // weapon it claims; Halo 2's loop runs otherwise, and when it is unported.
+    if super::registered::triggers(host, body, frame, object, holder, def).await {
         return;
     }
     let mut i = 0u32;
