@@ -35,6 +35,11 @@ pub struct Starter {
     /// Per set, the disc map its picks were made from: the textured
     /// preview reads a shader the document's base lacks from there.
     pub maps: BTreeMap<String, String>,
+    /// Per role (`floor`, `wall`, `ceiling`, `trim`), the picks the look
+    /// flow may rank for it (docs/apps/studio/concepts.md, "Flow 3",
+    /// "Rank"): a curated list, not every pick.
+    #[serde(default)]
+    pub fits: BTreeMap<String, Vec<String>>,
 }
 
 /// What a material name comes to.
@@ -72,6 +77,19 @@ impl Starter {
         for set in self.sets.keys() {
             if !self.maps.contains_key(set) {
                 return Err(Error::Material(format!("set {set}: no entry under maps")));
+            }
+        }
+        for (role, names) in &self.fits {
+            if !crate::doc::ROLES.contains(&role.as_str()) {
+                return Err(Error::Material(format!(
+                    "fits: {role} is not a role ({})",
+                    crate::doc::ROLES.join(", ")
+                )));
+            }
+            for n in names {
+                if !self.picks.contains_key(n) {
+                    return Err(Error::Material(format!("fits.{role}: {n} has no entry under picks")));
+                }
             }
         }
         for name in self.roles.keys() {
@@ -123,6 +141,16 @@ impl Starter {
             }
             None => name.to_owned(),
         }
+    }
+
+    /// The picks the look flow ranks for `role`, as `starter/<name>`.
+    pub fn fitting(&self, role: &str) -> Vec<String> {
+        self.fits
+            .get(role)
+            .into_iter()
+            .flatten()
+            .map(|n| format!("starter/{n}"))
+            .collect()
     }
 
     /// The disc map the set of the material whose shader is `path` was

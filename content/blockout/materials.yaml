@@ -74,3 +74,11 @@ roles:
   forerunner_tech: generator tech panel
   forerunner_glass: Sentinel glass
   forerunner_light: cool Forerunner light
+# The picks the look flow ranks for each role (docs/apps/studio/concepts.md,
+# "Flow 3", "Rank"): a concept painting's region is compared with these
+# only. Glass and the plain lights are left out of floors and walls.
+fits:
+  floor: [human_floor, human_ground, human_concrete, human_metal, covenant_floor, covenant_metal, covenant_rock, forerunner_floor, forerunner_metal, forerunner_panel]
+  wall: [human_wall, human_concrete, human_metal, covenant_wall, covenant_panel, covenant_metal, covenant_rock, forerunner_wall, forerunner_panel, forerunner_tech, forerunner_metal]
+  ceiling: [human_wall, human_metal, human_concrete, human_light, covenant_panel, covenant_metal, covenant_light, forerunner_panel, forerunner_metal, forerunner_light]
+  trim: [human_trim, human_metal, covenant_trim, covenant_metal, forerunner_trim, forerunner_metal]

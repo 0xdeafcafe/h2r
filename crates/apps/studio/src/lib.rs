@@ -20,6 +20,8 @@
 //!   bitmap slot.
 //! - [`concepts`]: block-out to concepts: the clay and ID passes of a
 //!   pinned view, the request rules and adherence.
+//! - [`look`]: chosen concept to look: a key painting's regions qualified,
+//!   materials ranked, and the typed patch over the block-out.
 //! - [`perf`]: frame timing (`studio.perf`, View > Performance) and when
 //!   the window redraws.
 //! - [`api`]: the agent API: every edit as a JSON method on a local
@@ -44,6 +46,8 @@ pub mod app;
 pub mod camera;
 #[cfg(feature = "native")]
 pub mod concepts;
+#[cfg(feature = "native")]
+pub mod look;
 #[cfg(feature = "native")]
 pub mod fields;
 #[cfg(feature = "native")]
