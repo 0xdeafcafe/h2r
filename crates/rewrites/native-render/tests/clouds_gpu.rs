@@ -261,11 +261,41 @@ fn two_eyes_see_the_same_clouds() {
     assert!(apart < signal * 0.1, "the eyes differ by {apart} against a signal of {signal}");
 }
 
+/// A hazy late-day sky behind the preview, as display values: pale warm
+/// grey at the horizon to a muted blue overhead, a glow round the sun, a
+/// dim haze below the horizon; `w` by `h` RGBA8 texels seen by `camera`.
+fn preview_sky(camera: &RenderCamera, w: u32, h: u32, sun: [f32; 3]) -> Vec<u8> {
+    let (horizon, zenith, ground) = ([0.80f32, 0.78, 0.74], [0.40f32, 0.50, 0.66], [0.46f32, 0.46, 0.44]);
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let ndc = [2.0 * (x as f32 + 0.5) / w as f32 - 1.0, 1.0 - 2.0 * (y as f32 + 0.5) / h as f32];
+            let (_, d) = camera.ray(ndc);
+            let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+            let dir = d.map(|v| v / l);
+            let up = dir[2];
+            let glow = (dir[0] * sun[0] + dir[1] * sun[1] + dir[2] * sun[2]).max(0.0).powi(6) * 0.35;
+            let c: [f32; 3] = std::array::from_fn(|i| {
+                let sky = if up >= 0.0 {
+                    horizon[i] + (zenith[i] - horizon[i]) * up.sqrt()
+                } else {
+                    horizon[i] + (ground[i] - horizon[i]) * (-up * 8.0).min(1.0)
+                };
+                sky + glow * [1.0, 0.85, 0.6][i]
+            });
+            out.extend(c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8));
+            out.push(255);
+        }
+    }
+    out
+}
+
 /// Frames of a cloud item for review, not a check: `CLOUDS_PREVIEW_OUT=dir
 /// CLOUDS_PREVIEW_ITEM=content/sky/delta.clouds.yaml cargo xtask test -p
 /// native-render -E 'test(preview_frames)' --run-ignored only` writes
-/// `<view>.rgba` (1280x720, RGBA8, rows top-down) for three views from
-/// 20 units above the ground, over a sky-blue background.
+/// `<view>.rgba` (1280x720, RGBA8, rows top-down) for four views from
+/// 20 units above the ground over a hazy late-day sky (`preview_sky`), and
+/// `<view>-sky.rgba`, the sky alone, to judge the layer against.
 #[test]
 #[ignore]
 fn preview_frames() {
@@ -309,24 +339,32 @@ fn preview_frames() {
             })
         };
         let attach = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-        let colour = texture(COLOUR_FORMAT, attach | wgpu::TextureUsages::COPY_SRC);
+        let colour = texture(COLOUR_FORMAT, attach | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST);
         let depth = texture(wgpu::TextureFormat::Depth24PlusStencil8, attach);
         let colour_view = colour.create_view(&Default::default());
         let depth_view = depth.create_view(&Default::default());
         let mut clouds = Clouds::new(&ctx.device);
         let rect = [0.0, 0.0, w as f32, h as f32];
+        let background = preview_sky(&camera, w, h, sun);
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(std::path::Path::new(&out).join(format!("{name}-sky.rgba")), &background).unwrap();
         // Several frames, so the temporal resolve settles.
         for frame in 0..16u32 {
+            ctx.queue.write_texture(
+                colour.as_image_copy(),
+                &background,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
+                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            );
             let mut enc = ctx.device.create_command_encoder(&Default::default());
             {
-                let [r, g, b, a] = SKY;
                 enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("clear"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: &colour_view,
                         depth_slice: None,
                         resolve_target: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }), store: wgpu::StoreOp::Store },
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
                     })],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: &depth_view,
@@ -343,7 +381,6 @@ fn preview_frames() {
             ctx.queue.submit([enc.finish()]);
         }
         let pixels = read(&ctx, &colour);
-        std::fs::create_dir_all(&out).unwrap();
         std::fs::write(std::path::Path::new(&out).join(format!("{name}.rgba")), pixels).unwrap();
     }
 }
