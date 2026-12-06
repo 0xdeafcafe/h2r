@@ -625,6 +625,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
             say,
             verify_memo: r.verify_memo,
             mismatches: &mut sum.memo_mismatches,
+            asset_keys: BTreeSet::new(),
         };
         let report = cx.source();
         say(report.line());
@@ -718,6 +719,10 @@ struct Cx<'a> {
     verify_memo: bool,
     /// Each memo hit whose conversion put something else, named.
     mismatches: &'a mut Vec<String>,
+    /// The keys this source's asset and object steps gave (put, reused,
+    /// or left to the disc's): an asset converter's, never the level's
+    /// own ([`level_held`]).
+    asset_keys: BTreeSet<TagKey>,
 }
 
 /// Whether the disc's main file holds `k`: a Custom Edition map takes it,
@@ -821,6 +826,7 @@ impl<'a> Cx<'a> {
                 && disc_holds(self.store, &k)
             {
                 stage.counts.disc_wins += 1;
+                self.asset_keys.insert(k);
                 continue;
             }
             let fp = memo_route(tag, &env).map(|route| index.asset(tag, &route, &version));
@@ -844,6 +850,7 @@ impl<'a> Cx<'a> {
                     for (k, out) in v {
                         stage.counts.add(&out);
                         note_variant(variants, &k, &out);
+                        self.asset_keys.insert(k);
                     }
                 }
                 Err(e) => {
@@ -899,6 +906,7 @@ impl<'a> Cx<'a> {
                 && disc_holds(self.store, &k)
             {
                 stage.counts.disc_wins += 1;
+                self.asset_keys.insert(k);
                 continue;
             }
             let fp = base_id.map(|b| index.object(tag, &b, &version));
@@ -928,6 +936,7 @@ impl<'a> Cx<'a> {
                     for (k, out) in &tags {
                         stage.counts.add(out);
                         note_variant(variants, k, out);
+                        self.asset_keys.insert(k.clone());
                     }
                 }
                 Err(e) => {
@@ -944,6 +953,7 @@ impl<'a> Cx<'a> {
                 for (k, out) in &r.tags {
                     stage.counts.add(out);
                     note_variant(variants, k, out);
+                    self.asset_keys.insert(k.clone());
                 }
                 variants.extend(r.variants);
             }
@@ -1015,7 +1025,10 @@ impl<'a> Cx<'a> {
             }
         };
         let store = &*self.store;
-        let held = |k: &TagKey| !store.entries(k).is_empty() || store.is_errored_in(&stem, k);
+        let asset_keys = &self.asset_keys;
+        let held = |k: &TagKey| {
+            store.is_errored_in(&stem, k) || level_held(store.entries(k), &stem, asset_keys.contains(k))
+        };
         let tags = match h1convert::level::to_loose(&set, &|k| level_made(k, held(k))) {
             Ok(t) => t,
             Err(e) => return self.refuse(&stem, Some(&scenario_key), e.to_string()),
@@ -1147,8 +1160,8 @@ impl<'a> Cx<'a> {
 /// them), and the shaders the asset stage leaves to the structure they are
 /// drawn on (a layout whose stem the build generates: the glass's clear
 /// stem, the terrain's detail program), with the generated stems and passes
-/// they name. `held`: the store has the key (or its error) already, so an
-/// asset converter made it.
+/// they name. `held`: an asset converter made the key, or the store has
+/// its error ([`level_held`]).
 fn level_made(k: &TagKey, held: bool) -> bool {
     !held
         && matches!(
@@ -1165,6 +1178,18 @@ fn level_made(k: &TagKey, held: bool) -> bool {
                 | b"effe"
                 | b"jpt!"
         )
+}
+
+/// Whether a key the level conversion built is another step's, so the
+/// level names the stored tag and does not put its own: this source's
+/// asset or object step gave it (`from_assets`), or another map put it.
+/// A key whose every stored file this level's earlier imports put (its
+/// lightmap bitmap, `halo1\scenarios\multi\h1_<map>\h1_<map>_lightmap`;
+/// its pickup text) is the level's own: it is put again, so a converter
+/// change reaches it. Held by its first import alone, Gephyrophobia's
+/// lightmap kept the Halo PC page layout converter 14 restates.
+fn level_held(entries: &[h1store::IndexEntry], stem: &str, from_assets: bool) -> bool {
+    from_assets || entries.iter().any(|e| e.map != stem)
 }
 
 /// Groups only the level stage makes (no Halo 1 asset converts to them):

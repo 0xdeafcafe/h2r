@@ -1153,9 +1153,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CARD_LIST,
-        "The game's Halo 1 level cards (content/halo1/cards): each card's camera, whether the tag store (store, default the tags tree) has its level, its kind and where `h2 h1 cards` writes its picture",
+        "The game's Halo 1 level cards (content/halo1/cards): each card's camera, whether the tag store (store, default the tags tree) has its level, its kind and where `h2 h1 cards` writes its picture. store_error: the store has the level's entry but it does not read here (in_store false)",
         r#"{"store?":"string"}"#,
-        r#"{"store":"string","cards":"[{level,kind,in_store,destinations,camera}]","problems":"[string]"}"#,
+        r#"{"store":"string","cards":"[{level,kind,in_store,store_error?,destinations,camera}]","problems":"[string]"}"#,
         "null",
     ),
     def(

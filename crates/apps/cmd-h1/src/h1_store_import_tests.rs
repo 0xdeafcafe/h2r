@@ -306,6 +306,31 @@ fn a_level_puts_the_shaders_the_asset_stage_left_to_it() {
     assert!(!level_made(&k(b"matg", "globals\\globals"), false));
 }
 
+/// A level's own bitmap (its lightmap) that its first import put is put
+/// again: Gephyrophobia's kept the Halo PC page layout asset converter 14
+/// restates, since the store's file made it "held". An asset step's key,
+/// or another map's, stays the store's.
+#[test]
+fn a_levels_own_tag_from_an_earlier_import_is_put_again() {
+    let entry = |map: &str| h1store::IndexEntry {
+        inputs: hash(1),
+        source: SourceKind::Pc,
+        map: map.into(),
+        converter: 9,
+        variant: None,
+    };
+    let lightmap = k(b"bitm", "halo1\\scenarios\\multi\\h1_gephyrophobia\\h1_gephyrophobia_lightmap");
+    let own = [entry("gephyrophobia")];
+    assert!(!level_held(&own, "gephyrophobia", false));
+    assert!(level_made(&lightmap, level_held(&own, "gephyrophobia", false)));
+    // This source's asset step gave it this run.
+    assert!(level_held(&own, "gephyrophobia", true));
+    // Another map put it first.
+    assert!(level_held(&[entry("dangercanyon"), entry("gephyrophobia")], "gephyrophobia", false));
+    // Nothing stored: the level's.
+    assert!(!level_held(&[], "gephyrophobia", false));
+}
+
 #[test]
 fn a_level_puts_the_collections_its_spawns_name() {
     // Halo 1 has no tag a collection converts from: the level builds it.

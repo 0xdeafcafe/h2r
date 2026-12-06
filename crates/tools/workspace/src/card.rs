@@ -388,8 +388,6 @@ pub fn resolved_sandboxes(store: &Path, set: &[Loaded]) -> Result<Resolved, Stri
     resolve(sandboxes_of(set)?, &keys).map_err(|e| e.to_string())
 }
 
-/// What a card renders: level `level` of the store at `store` built under
-/// its native sandbox from the set's tables, and its kind.
 /// A card's level as the store's Halo 1 entry: cards are Halo 1's, and a
 /// bare stem a retail map also has (`beavercreek`) would read the retail
 /// manifest (docs/apps/app/level-boot.md, "A name the disc and the store
@@ -398,6 +396,29 @@ pub fn halo1_level(level: &str) -> String {
     if h1store::key::split_qualified(level).is_some() { level.to_owned() } else { format!("halo1/{level}") }
 }
 
+/// The kind of a card's level in the store at `store`: `Ok(None)` when the
+/// store has no Halo 1 entry of that stem, an error naming why when it has
+/// one that does not read (an entry this build cannot parse, such as a
+/// newer import's source kind; no Halo 2 base manifest). Such a level is
+/// in the store, and `card.list` says why rather than "not in the store".
+pub fn store_kind(store: &Path, level: &str) -> Result<Option<LevelKind>, String> {
+    let level = halo1_level(level);
+    let entry = h1store::LevelEntry::find(store, &level).map_err(|e| format!("{level}: {e}"))?;
+    if entry.is_none() {
+        return Ok(None);
+    }
+    let l = level_ref(store, &level)?;
+    if l.halo1.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(match l.cache_type {
+        map::CacheType::Campaign => LevelKind::Campaign,
+        _ => LevelKind::Multiplayer,
+    }))
+}
+
+/// What a card renders: level `level` of the store at `store` built under
+/// its native sandbox from the set's tables, and its kind.
 pub fn build_native(
     store: &Path,
     set: &[Loaded],

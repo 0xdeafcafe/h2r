@@ -503,6 +503,77 @@ fn a_halo_pc_image_converts_to_a_layout_halo_2_decodes() {
     assert!(err.to_string().contains("not powers of two"), "{err}");
 }
 
+/// A Halo PC lightmap page (R5G6B5, tight rows, external) composed into a
+/// cluster page comes out swizzled, without the external flag, and reads
+/// back through Halo 2's decoder as the Halo 1 texels at half light, each
+/// where its piece put it. Gephyrophobia's pages kept the Halo PC flags and
+/// drew 0 of 17 materials ("neither swizzled nor linear").
+#[test]
+fn a_halo_pc_lightmap_page_composes_to_a_swizzled_halo_2_page() {
+    use crate::bitmaps::atlas::{ClusterPage, Piece, compose_with, to_halo2_light};
+    use h1map::bitmap::PixelFormat;
+    let src = image(6, 0, [8, 4, 1], 0, 0x1 | 0x100);
+    let len = layout_len(&src).unwrap();
+    assert_eq!(len, 8 * 4 * 2, "tight R5G6B5 rows");
+    let px: Vec<u8> = (0..len).map(|b| (b as u8).wrapping_mul(29).wrapping_add(3)).collect();
+    let bm = Bitmap {
+        kind: 3,
+        encoding: 0,
+        usage: 0,
+        flags: 0,
+        detail_fade: 0.0,
+        sharpen: 0.0,
+        bump_height: 0.0,
+        sprite_budget: [0; 2],
+        color_plate: [0; 2],
+        blur: 0.0,
+        alpha_bias: 0.0,
+        mipmap_count: 0,
+        sprite_usage: 0,
+        sprite_spacing: 0,
+        sequences: vec![],
+        images: vec![src.clone()],
+    };
+    // The whole page, its border around it, in a 16x8 cluster page.
+    let pages = [ClusterPage {
+        size: [16, 8],
+        pieces: vec![Piece { page: Some(0), page_size: [8, 4], from: [0, 0, 8, 4], at: [0, 0] }],
+    }];
+    let (_, out) = compose_with(bm, |_| Ok(px.clone()), &pages).unwrap();
+    let mut set = TagSet::new(CacheType::Multiplayer, "h1lightmap", "invented\\h1lightmap");
+    let id = out.install(&mut set, "invented\\lightmap").unwrap();
+    let (bytes, _) = set.build().unwrap();
+    let mut m = Map::from_reader(Cursor::new(bytes.clone())).unwrap();
+    let tags::TagData::Bitmap(b) = tags::DecodedTag::read(&mut m, id).unwrap().data else {
+        panic!("not a bitmap")
+    };
+    let img = &b.images[0];
+    let flags = img.wire.flags.0;
+    assert_eq!(flags & 0x100, 0, "no external flag: {flags:#x}");
+    assert_eq!(flags & 0x18, 0x8, "swizzled: {flags:#x}");
+    let desc = assets::texture_desc(img, 0).unwrap();
+    let n = desc.layout().unwrap().total_size;
+    let at = img.lods[0].unwrap().pointer.offset as usize;
+    let got = assets::bitmap::decode_bytes(&desc, &bytes[at..at + n]).unwrap();
+    assert_eq!((got[0].width, got[0].height), (16, 8));
+    let mut half = px.clone();
+    to_halo2_light(&mut half, PixelFormat::R5G6B5).unwrap();
+    let want = decode_image(&src, &half).unwrap();
+    let texel = |rgba: &[u8], w: u32, x: u32, y: u32| {
+        let i = ((y * w + x) * 4) as usize;
+        rgba[i..i + 4].to_vec()
+    };
+    for y in 0..4 {
+        for x in 0..8 {
+            assert_eq!(
+                texel(&got[0].rgba, 16, x + 1, y + 1),
+                texel(&want[0].rgba, 8, x, y),
+                "texel {x},{y}"
+            );
+        }
+    }
+}
+
 #[test]
 fn short_pixels_are_refused_and_long_ones_cut() {
     let img = image(11, 0, [4, 4, 1], 0, SWZ);
