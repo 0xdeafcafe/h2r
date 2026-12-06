@@ -131,6 +131,18 @@ The engine reaches an instance's Havok shape through a definition's BSP physics 
 | surface flag `slip` (`0x40`) | no such flag in Halo 2 | `losses.structure.slip`, `losses.definitions.slip` |
 | `plane negated` (`0x80`) | Halo 2 keeps the sign in the plane word | `plane_negated`, same places |
 
+### World bounds
+
+`structure::world_bounds` writes one box to `sbsp+0x34` (`x0 x1 y0 y1 z0 z1`) and `+0x1ec` (`x0 y0 z0 x1 y1 z1`): the collision and render vertices' box, grown by each Halo 3 cluster box (`bounds_x/y/z`) that `bounded_box` keeps. A result that is not a finite box is an error.
+
+| Cluster box | Joins |
+|---|---|
+| finite, short of `f32::MAX`, no axis inverted | yes |
+| a value at `±f32::MAX` or not finite (Riverworld has clusters whose maxima are `f32::MAX`) | no |
+| inverted (empty) | no |
+
+Why it matters (E): Havok's world is built from `+0x1ec` grown by 64 (`0x001c2d9b`), and `0x002784c0` adds six border phantoms from 1e8 out to that box's faces. Their overlap callback `0x002789f0` deletes (`0x000b8540`) any body that enters one, unless `0x000a7670` holds (game mode 4 only). With a maximum of `f32::MAX` the broadphase spans 3.4e38, every body quantises into the border phantoms, and every biped, vehicle, crate and machine is deleted as it is made: the player never has a unit, while weapons (no body) stay. The extra clusters' link faces (Visibility, below) are the same box grown by 16.
+
 ## Visibility
 
 Halo 2's main view draws the clusters its portal flood reaches from the camera's cluster (mode 0, [native-visibility.md](../../rewrites/native-render/world/native-visibility.md)), not the potentially visible set; `visibility::build` writes Halo 3's portals and links each extra cluster to its parent.
@@ -178,6 +190,7 @@ Rolled up in [import.md](import.md), "What's left".
 
 - Halo 3's portal plane index names the structure BSP's planes and its back cluster is behind the plane (the conversion refuses an off-plane polygon; `disc_guardian_s_portals_reach_every_cluster` checks winding). Guardian plays with its portals drawn.
 - No view culls a link face by distance (the flood does past `+0x88` when `+0x84` is set; link corners are the grown box's).
+- World bounds: the border-phantom deletion is read from the code (`0x001c2d9b`, `0x002784c0`, `0x002789f0`); no run has shown a Riverworld spawn with the bounds fixed.
 - Vehicles on instance floors (a biped stands on them in game): the type 2 key path (`0x001eea50`, `0x001ef3e0`, `0x001ef950`) and slot place (`+0xb0`) come from lifted code, not a retail `sbsp` dump; zeroed fields are listed in the evidence note.
 - `slip` and `plane negated` meanings; the Halo 3 to Halo 2 material table's Halo 3 names (the disc test prints any missing).
 - The lightmap coordinate format (unsigned or signed normalised) and what each addresses ([lighting.md](lighting.md)).
