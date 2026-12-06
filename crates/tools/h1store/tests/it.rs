@@ -345,14 +345,78 @@ fn row_a_key_only_ce_holds_is_converted_and_stored_as_main() {
 }
 
 #[test]
-fn the_disc_after_ce_is_a_named_order_error() {
+fn the_disc_after_halo_pc_is_a_named_order_error() {
     let (_d, mut s) = open();
-    let key = k("only\\ce");
-    s.put(&src(SourceKind::CustomEdition, "x"), 1, &tag(&key, 1, &[]), h(1))
+    let key = k("only\\pc");
+    s.put(&src(SourceKind::Pc, "x"), 1, &tag(&key, 1, &[]), h(1))
         .unwrap();
     let e = s.decide(&key, &src(SourceKind::Disc, "a10"), h(1)).unwrap_err();
     assert!(matches!(e, Error::SourceOrder { .. }), "{e}");
-    assert!(e.to_string().contains("a10") && e.to_string().contains("only\\ce"), "{e}");
+    assert!(e.to_string().contains("a10") && e.to_string().contains("only\\pc"), "{e}");
+}
+
+/// Rule 3 ("Sources and dedup"): a key a community map gave first, met in
+/// an official source with other inputs, takes the official tag as its
+/// main file; the community copy becomes a variant its level names.
+#[test]
+fn an_official_tag_takes_the_main_file_from_a_community_maps() {
+    for official in [SourceKind::Pc, SourceKind::Disc] {
+        let (_d, mut s) = open();
+        let ce = src(SourceKind::CustomEdition, "yoyorast_island");
+        let fuel = key::key(g(b"weap"), "weapons\\plasma_cannon\\plasma_cannon").unwrap();
+        let scnr = key::key(g(b"scnr"), "levels\\test\\yoyorast\\yoyorast").unwrap();
+        s.put(&ce, 1, &tag(&fuel, 1, &[]), h(1)).unwrap();
+        s.put(&ce, 1, &tag(&scnr, 1, &[&fuel]), h(2)).unwrap();
+        let mut e = entry("yoyorast_island", &scnr);
+        e.source = SourceKind::CustomEdition;
+        s.add_level(e).unwrap();
+
+        let pc = src(official, "dangercanyon");
+        assert_eq!(s.decide(&fuel, &pc, h(9)).unwrap(), Action::Convert);
+        assert_eq!(s.put(&pc, 1, &tag(&fuel, 9, &[]), h(9)).unwrap(), Outcome::New);
+        // The main file is the official tag; the index names it first.
+        let main = tags::repo::TagSource::read(s.repo(), &fuel).unwrap().unwrap();
+        assert_eq!(main, tag(&fuel, 9, &[]));
+        assert_eq!(s.entries(&fuel)[0].source, official);
+        assert_eq!(s.entries(&fuel)[0].variant, None);
+        let community = &s.entries(&fuel)[1];
+        assert_eq!(community.source, SourceKind::CustomEdition);
+        let v = community.variant.clone().expect("the community copy is a variant");
+        // The community level reads its own copy through its entry.
+        let reopened = Store::open(s.root()).unwrap();
+        let entry = reopened.level("yoyorast_island").unwrap().clone();
+        assert_eq!(entry.variants[&fuel], v);
+        let mut view = s.view(&entry);
+        let read = tags::repo::TagSource::read(&mut view, &fuel).unwrap().unwrap();
+        assert_eq!(read, tag(&fuel, 1, &[]));
+        // Met again in the community map: its own copy is reused, or the
+        // disc's key wins and the level keeps reading its variant.
+        let again = s.decide(&fuel, &ce, h(1)).unwrap();
+        if official == SourceKind::Disc {
+            assert_eq!(again, Action::DiscWins);
+        } else {
+            assert_eq!(again, Action::Reuse { variant: Some(v) });
+        }
+    }
+}
+
+/// Rule 3: a community map's failure on a key never stands once an
+/// official source stores it; the community level's own copy stays an
+/// error only for itself when it is imported again.
+#[test]
+fn an_official_source_stores_a_key_a_community_map_failed_on() {
+    let (_d, mut s) = open();
+    let fuel = key::key(g(b"weap"), "weapons\\plasma_cannon\\plasma_cannon").unwrap();
+    s.record_error("yoyorast_island", &fuel, "cannot convert Base bitmap e5090395")
+        .unwrap();
+    s.refuse_level("yoyorast_island", std::slice::from_ref(&fuel)).unwrap();
+    let pc = src(SourceKind::Pc, "dangercanyon");
+    assert!(!s.is_errored_in("dangercanyon", &fuel), "the community's error is not this level's");
+    assert_eq!(s.decide(&fuel, &pc, h(9)).unwrap(), Action::Convert);
+    s.put(&pc, 1, &tag(&fuel, 9, &[]), h(9)).unwrap();
+    assert!(!s.is_errored(&fuel));
+    assert!(s.refused_levels().is_empty());
+    assert_eq!(s.entries(&fuel)[0].source, SourceKind::Pc);
 }
 
 #[test]
@@ -610,6 +674,99 @@ fn a_key_that_is_stored_later_is_no_longer_errored() {
     s.record_error("a10", &x, "boom again").unwrap();
     assert!(matches!(s.decide(&x, &a, h(1)).unwrap(), Action::Reuse { .. }));
     assert!(!s.is_errored(&x));
+}
+
+/// Rule 1: a source reaching an errored key converts it again; stored, the
+/// key's error and refusal lines go from every level. Failing again, the
+/// error is this level's.
+#[test]
+fn a_key_converted_again_clears_its_errors_and_refusals_in_every_level() {
+    let (_d, mut s) = open();
+    let x = k("weapons\\x");
+    let other = k("weapons\\other");
+    for level in ["yoyorast_island", "dangercanyon"] {
+        s.record_error(level, &x, "boom").unwrap();
+        s.refuse_level(level, std::slice::from_ref(&x)).unwrap();
+    }
+    s.record_error("dangercanyon", &other, "boom").unwrap();
+    assert!(s.is_errored_in("yoyorast_island", &x));
+    assert!(!s.is_errored_in("timberland", &x));
+    // Imported again, the level's own error is dropped and the key
+    // converts: the other level's error does not stop it.
+    s.clear_level_errors("dangercanyon");
+    let pc = src(SourceKind::Pc, "dangercanyon");
+    assert_eq!(s.decide(&x, &pc, h(1)).unwrap(), Action::Convert);
+    s.put(&pc, 1, &tag(&x, 1, &[]), h(1)).unwrap();
+    assert!(!s.is_errored(&x));
+    assert!(s.refused_levels().is_empty(), "{:?}", s.refused_levels());
+    let reopened = Store::open(s.root()).unwrap();
+    assert!(reopened.error_lines().iter().all(|(_, k, _)| *k != &x));
+    // A failure is recorded for the level that met it.
+    s.record_error("timberland", &other, "boom again").unwrap();
+    assert!(s.is_errored_in("timberland", &other));
+    assert!(!s.is_errored_in("dangercanyon", &other), "dropped as dangercanyon ran again");
+}
+
+/// Rule 1: a done source whose level is refused for a key it has no error
+/// of its own for is imported again; one refused for its own error is not.
+#[test]
+fn a_level_refused_for_another_levels_error_is_imported_again() {
+    let (_d, mut s) = open();
+    let x = k("weapons\\x");
+    let a = src(SourceKind::Disc, "a10");
+    let (scnr, ..) = level(&mut s, "a10", &a, 1);
+    s.add_level(entry("a10", &scnr)).unwrap();
+    assert!(!s.retry_level("a10"), "listed");
+    s.record_error("b30", &x, "boom").unwrap();
+    s.refuse_level("b30", std::slice::from_ref(&x)).unwrap();
+    assert!(!s.retry_level("b30"), "its own error: the same converters fail the same way");
+    s.record_error("yoyorast_island", &x, "boom").unwrap();
+    s.refuse_level("c10", std::slice::from_ref(&x)).unwrap();
+    assert!(s.retry_level("c10"), "refused for another level's error");
+    s.clear_errors(&x);
+    assert!(s.retry_level("b30"), "refused for nothing any more");
+}
+
+/// Rule 2: errors carry the converters' version; `--force` or a new
+/// version drops those of an older one (or none), and the refusals left
+/// with no error.
+#[test]
+fn errors_of_an_older_converter_are_dropped_by_a_forced_or_new_import() {
+    let (d, s) = open();
+    drop(s);
+    let x = k("weapons\\x");
+    let y = k("weapons\\y");
+    let z = k("weapons\\z");
+    std::fs::write(
+        d.path().join("halo1/errors.txt"),
+        "error\tyoyorast_island\tbitm\thalo1\\weapons\\x\tcannot convert Base bitmap\n\
+         refused\tyoyorast_island\tbitm\thalo1\\weapons\\x\n\
+         error\tdangercanyon\tbitm\thalo1\\weapons\\y\tOgg decode problem\t11.13.5\n\
+         refused\tdangercanyon\tbitm\thalo1\\weapons\\y\n\
+         error\ttimberland\tbitm\thalo1\\weapons\\z\tstill\t11.14.5\n\
+         refused\ttimberland\tbitm\thalo1\\weapons\\z\n",
+    )
+    .unwrap();
+    let mut s = Store::open(d.path()).unwrap();
+    assert_eq!(s.error_converter("yoyorast_island", &x), None);
+    assert_eq!(s.error_converter("dangercanyon", &y), Some("11.13.5"));
+    // Same version, not forced: all stand.
+    s.start_import("11.14.5", false);
+    assert!(s.is_errored(&x) && s.is_errored(&y) && s.is_errored(&z));
+    s.start_import("11.14.5", true);
+    assert!(!s.is_errored(&x) && !s.is_errored(&y));
+    assert!(s.is_errored(&z), "recorded under this version");
+    assert_eq!(s.refused_levels().keys().collect::<Vec<_>>(), ["timberland"]);
+    // A new error carries the version, and reads back.
+    s.record_error("dangercanyon", &y, "again").unwrap();
+    let text = std::fs::read_to_string(d.path().join("halo1/errors.txt")).unwrap();
+    assert!(
+        text.contains("error\tdangercanyon\tbitm\thalo1\\weapons\\y\tagain\t11.14.5\n"),
+        "{text}"
+    );
+    let reopened = Store::open(d.path()).unwrap();
+    assert_eq!(reopened.error_converter("dangercanyon", &y), Some("11.14.5"));
+    assert_eq!(reopened.error_lines(), s.error_lines());
 }
 
 #[test]
