@@ -237,6 +237,9 @@ pub struct Piece {
     pub state: [u8; 20],
     /// A count's justification: 0 left, 1 centre, 2 right.
     pub justify: u16,
+    /// Halo 2's widget flags: bit 0 mirrors across, bit 1 up and down
+    /// (E `0x22b29c`). A negative Halo 3 scale is a mirror.
+    pub flags: u16,
 }
 
 /// What the plan draws and what it leaves out.
@@ -298,6 +301,11 @@ fn piece(c: &Collection, w: &Widget, role: Role, state: [u8; 20]) -> std::result
     if let Some(p) = own {
         origin = p.origin;
     }
+    if scale.iter().any(|s| !s.is_finite() || *s == 0.0) {
+        return Err(format!("scale {scale:?}"));
+    }
+    let mirror = u16::from(scale[0] < 0.0) | u16::from(scale[1] < 0.0) << 1;
+    let scale = scale.map(f32::abs);
     let off = |v: f32, shift: f32| (v * HALF + shift).round().clamp(i16::MIN as f32, i16::MAX as f32) as i16;
     Ok(Piece {
         name: w.name.clone(),
@@ -309,6 +317,7 @@ fn piece(c: &Collection, w: &Widget, role: Role, state: [u8; 20]) -> std::result
         sequence: w.sequence,
         role,
         state,
+        flags: mirror,
         justify: match origin[0] {
             x if x < -0.5 => 0,
             x if x > 0.5 => 2,
@@ -535,7 +544,7 @@ pub fn nhdt<R: Read + Seek>(
             inputs,
             state: p.state,
             anchor: p.anchor,
-            flags: 0,
+            flags: p.flags,
             bitmap: refs.id(&bitmap),
             shader,
             sequence: p.sequence.min(i8::MAX as u8) as i8,

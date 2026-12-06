@@ -167,6 +167,24 @@ fn a_crosshair_is_centred_and_flashes_are_left_out() {
 }
 
 #[test]
+fn a_negative_scale_is_a_mirror_and_a_zero_one_is_a_loss() {
+    let panel = |scale: [f32; 2]| {
+        collection(
+            "panel",
+            "weapon_stats",
+            Some(place("top_left", [0.0; 2], [0.0; 2], [1.0; 2])),
+            vec![widget("scematic", "simple", "zero", Some(place("parent", [1.0, -1.0], [-2.0, -6.0], scale)), &[])],
+        )
+    };
+    let plan = plan_weapon(&Chud { collections: vec![panel([-1.0, 1.0])] });
+    assert_eq!((plan.pieces[0].scale, plan.pieces[0].flags), ([0.5, 0.5], 1));
+    let plan = plan_weapon(&Chud { collections: vec![panel([1.0, -1.0])] });
+    assert_eq!(plan.pieces[0].flags, 2);
+    let plan = plan_weapon(&Chud { collections: vec![panel([0.0, 1.0])] });
+    assert!(plan.pieces.is_empty() && plan.losses[0].contains("scale"), "{:?}", plan.losses);
+}
+
+#[test]
 fn a_collection_with_no_anchor_at_all_is_a_loss() {
     let c = collection("shield_meter", "shield", None, vec![widget("meter", "meter", "shield_amount", None, &SHIELD_STATES)]);
     let plan = plan_unit(&Chud { collections: vec![c] });
@@ -212,7 +230,14 @@ fn disc_guardians_player_hud_plans_a_shield_meter_and_its_frame() {
     assert_eq!(none.key.path, "halo3\\ui\\chud\\spartan_h3_hud");
     let (all, skipped) = nhdt(&m, &plan, "ui\\chud\\spartan", "halo3\\", &Shaders::default(), |_, k| Some(k.clone())).unwrap();
     assert!(skipped.is_empty());
-    assert!(all.root.fixups.len() > none.root.fixups.len(), "the meters add their widgets");
+    let widgets = |o: &Out| {
+        o.root.fixups.iter().find_map(|f| match &f.kind {
+            map::build::FixupKind::Block { count, .. } if f.offset == 0x08 => Some(*count),
+            _ => None,
+        })
+    };
+    assert_eq!(widgets(&all), Some(plan.pieces.iter().filter(|p| p.bitmap.is_some()).count() as u32));
+    assert_eq!(widgets(&all).unwrap() - widgets(&none).unwrap(), meters as u32, "the meters add their widgets");
 }
 
 #[test]
@@ -231,6 +256,7 @@ fn disc_every_guardian_weapon_hud_plans_and_writes() {
         for p in &plan.pieces {
             assert!(p.offset.0.abs() < 1280 && p.offset.1.abs() < 720, "{name}: {p:?}");
             assert!(p.scale.iter().all(|s| s.is_finite() && *s > 0.0), "{name}: {p:?}");
+            assert!(p.flags < 4, "{name}: {p:?}");
             meters += usize::from(matches!(p.role, Role::Meter(_)));
         }
         nhdt(&m, &plan, &name, "halo3\\", &Shaders::default(), |_, k| Some(k.clone())).unwrap_or_else(|e| panic!("{name}: {e}"));
