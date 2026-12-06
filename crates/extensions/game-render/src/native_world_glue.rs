@@ -1956,10 +1956,6 @@ fn log_coverage<R: std::io::Read + std::io::Seek>(
     }
 }
 
-/// Layer 3 batches by the program the render record selects. BSP material
-/// indices stay valid for the other passes and for live shader edits. Only
-/// a material drawn with both lighting modes needs an extra program slot.
-#[derive(Default)]
 /// The alpha test of each drawn BSP material that has one
 /// (`native_objects_glue::pass_cutout`, the structure's implementation),
 /// by material. A material whose test cannot be read is reported once and
@@ -1997,6 +1993,10 @@ fn sun_cutouts<R: std::io::Read + std::io::Seek>(
     out
 }
 
+/// Layer 3 batches by the program the render record selects. BSP material
+/// indices stay valid for the other passes and for live shader edits. Only
+/// a material drawn with both lighting modes needs an extra program slot.
+#[derive(Default)]
 struct Layer3Materials {
     shaders: Vec<TagId>,
     implementations: Vec<usize>,
