@@ -611,6 +611,81 @@ pub struct RenderStats {
     /// eye's and the scope's. Absent without the native renderer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub targets: Option<BTreeMap<String, TargetKindStats>>,
+    /// The live reflections: each game view's environment probe as the
+    /// last display frame planned it, and the marked draws by what they
+    /// read (docs/rewrites/native-render/h1-live-reflections.md, "Checks").
+    /// Absent without the native renderer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reflections: Option<ReflectionStats>,
+}
+
+/// `render.stats`' `reflections` (docs/extensions/agent/agent-api-render.md,
+/// "`render.stats`").
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReflectionStats {
+    /// The probes the last display frame planned, one per game view that
+    /// has one; empty where it planned none (Retail, and the levels and
+    /// rows docs/rewrites/native-render/h1-live-reflections.md, "The frame",
+    /// plans none on).
+    pub probes: Vec<ReflectionProbeStats>,
+    /// Draws of marked programs since the start, by what their rows
+    /// offered where the march finds nothing.
+    pub marked_draws: MarkedDrawStats,
+}
+
+/// One game view's live environment probe (`native_render::frame_graph::probe`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReflectionProbeStats {
+    /// The game view, from 0.
+    pub view: u8,
+    /// The world point its faces are drawn from.
+    pub centre: [f32; 3],
+    /// Faces drawn since its cube was made.
+    pub faces_drawn: u64,
+    /// Every face has been drawn.
+    pub whole: bool,
+    /// Frames since its oldest face was drawn.
+    pub age_frames: u64,
+    /// Objects drawn in its faces (0: the faces hold the world and sky).
+    pub objects: u64,
+}
+
+/// Marked draws by what their rows offered (`native_render::frame_graph::reflections::MarkedDraws`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MarkedDrawStats {
+    /// The view's probe.
+    pub probe: u64,
+    /// The view's lake mirrors (no probe).
+    pub mirror: u64,
+    /// The material's cube: no rows (Retail), or rows with neither.
+    pub cube: u64,
+}
+
+/// `render.reflection_probe`: a game view's live environment probe as a
+/// cross PNG (docs/extensions/agent/agent-api-render.md,
+/// "`render.reflection_probe`").
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RenderReflectionProbeParams {
+    /// The game view, from 0.
+    pub view: u8,
+    /// Where the PNG goes; default `frames/probe-<pid>-<n>.png` in the
+    /// agent cache.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub out: Option<String>,
+}
+
+/// `render.reflection_probe`'s answer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenderReflectionProbeReply {
+    pub path: String,
+    /// Four faces across, three down.
+    pub width: u32,
+    pub height: u32,
+    /// A face's edge, in texels.
+    pub face: u32,
+    /// The cube's format as the renderer holds it; the PNG is RGBA8.
+    pub format: String,
 }
 
 /// `render.stats`' `vr_cull`: counts since the game started
@@ -2584,6 +2659,26 @@ mod tests {
         assert!(parse(serde_json::json!({"seat": 4})).unwrap().check().is_err());
         assert!(parse(serde_json::json!({"seat": -1})).is_err());
         assert!(parse(serde_json::json!({"player": 1})).is_err());
+    }
+
+    #[test]
+    fn the_reflection_readouts_round_trip() {
+        let p: RenderReflectionProbeParams = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(p, RenderReflectionProbeParams { view: 0, out: None });
+        let p: RenderReflectionProbeParams = serde_json::from_value(serde_json::json!({"view": 1, "out": "/tmp/p.png"})).unwrap();
+        assert_eq!((p.view, p.out.as_deref()), (1, Some("/tmp/p.png")));
+        assert!(serde_json::from_value::<RenderReflectionProbeParams>(serde_json::json!({"face": 2})).is_err());
+        let reply = RenderReflectionProbeReply { path: "/p.png".into(), width: 512, height: 384, face: 128, format: "Rgba8Unorm".into() };
+        let back: RenderReflectionProbeReply = serde_json::from_value(serde_json::to_value(&reply).unwrap()).unwrap();
+        assert_eq!(back, reply);
+        let stats = ReflectionStats {
+            probes: vec![ReflectionProbeStats { view: 0, centre: [1.0, 2.0, 3.0], faces_drawn: 8, whole: true, age_frames: 2, objects: 0 }],
+            marked_draws: MarkedDrawStats { probe: 5, mirror: 1, cube: 2 },
+        };
+        let v = serde_json::to_value(&stats).unwrap();
+        assert_eq!(v["probes"][0]["faces_drawn"], 8);
+        assert_eq!(v["marked_draws"]["probe"], 5);
+        assert_eq!(serde_json::from_value::<ReflectionStats>(v).unwrap(), stats);
     }
 
     #[test]

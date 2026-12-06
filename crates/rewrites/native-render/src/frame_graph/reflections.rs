@@ -419,6 +419,71 @@ pub(crate) fn no_probe(device: &wgpu::Device) -> wgpu::TextureView {
     shared(device).no_probe.clone()
 }
 
+/// What the rows a stage's marked draws bind hold
+/// ([`rows_scope`]): a drawn probe, lake mirrors. Neither (the default)
+/// reads the material's cube.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Rows {
+    pub probe: bool,
+    pub mirror: bool,
+}
+
+/// What a marked draw's rows offered it where the march finds nothing,
+/// as `render.stats` counts them (`reflections.marked_draws`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MarkedDraws {
+    /// The rows held a drawn probe.
+    pub probe: u64,
+    /// The rows held the view's lake mirrors and no probe.
+    pub mirror: u64,
+    /// No rows (the group of all zeros, Retail), or rows with neither:
+    /// the material's cube.
+    pub cube: u64,
+}
+
+thread_local! {
+    /// The rows the stage recording on this thread binds ([`rows_scope`]).
+    static ROWS: std::cell::Cell<Rows> = const { std::cell::Cell::new(Rows { probe: false, mirror: false }) };
+}
+
+static MARKED: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+
+/// Holds [`rows_scope`]'s value until it is dropped.
+pub(crate) struct RowsScope(Rows);
+
+impl Drop for RowsScope {
+    fn drop(&mut self) {
+        ROWS.set(self.0);
+    }
+}
+
+/// Until the result is dropped, the stage recording on this thread binds
+/// rows holding `rows` (the walk's note of what it gave the stage's
+/// `ExternalAttachments::reflections`), which [`bound`] counts its marked
+/// draws by.
+pub(crate) fn rows_scope(rows: Rows) -> RowsScope {
+    RowsScope(ROWS.replace(rows))
+}
+
+/// The marked draws made since the start, by what their rows offered
+/// ([`MarkedDraws`]): `render.stats`' `reflections.marked_draws`.
+pub fn marked_draws() -> MarkedDraws {
+    use std::sync::atomic::Ordering::Relaxed;
+    MarkedDraws { probe: MARKED[0].load(Relaxed), mirror: MARKED[1].load(Relaxed), cube: MARKED[2].load(Relaxed) }
+}
+
+fn count_marked(stage_bound: bool) {
+    let rows = if stage_bound { ROWS.get() } else { Rows::default() };
+    let n = if rows.probe {
+        0
+    } else if rows.mirror {
+        1
+    } else {
+        2
+    };
+    MARKED[n].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The group a program that marches draws with when no stage binds one
 /// ([`bound`]): a view that finds nothing. Made with the program.
 pub(crate) fn no_march(device: &wgpu::Device) -> wgpu::BindGroup {
@@ -430,7 +495,9 @@ pub(crate) fn no_march(device: &wgpu::Device) -> wgpu::BindGroup {
 /// packet: the stage's ([`bind`]), else the fallback.
 pub(crate) fn bound(fallback: Option<&wgpu::BindGroup>) -> Option<gfx::BoundGroup> {
     let fallback = fallback?;
-    let group = CURRENT.with(|c| c.borrow().clone()).unwrap_or_else(|| fallback.clone());
+    let current = CURRENT.with(|c| c.borrow().clone());
+    count_marked(current.is_some());
+    let group = current.unwrap_or_else(|| fallback.clone());
     Some(gfx::BoundGroup::new(shaders::psh::ssr::GROUP, group))
 }
 

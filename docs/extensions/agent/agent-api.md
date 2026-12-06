@@ -64,6 +64,7 @@ connection to hold `session.claim`.
 | `profile.entries`, `profile.sample.start`, `profile.sample.stop` | act | [`profile`](agent-api-render.md#profile-where-a-frame-goes) |
 | `profile.sample.status` | read | [`profile`](agent-api-render.md#profile-where-a-frame-goes) |
 | `render.frame`, `render.stats` | read | [`render`](agent-api-render.md#render-the-frame-and-the-pipeline) |
+| `render.reflection_probe` | read | [`render.reflection_probe`](agent-api-render.md#renderreflection_probe) |
 | `render.marks` | read | [`render.marks`](agent-api-render.md#rendermarks) |
 | `render.markers` | read | [`render.markers`](agent-api-render.md#rendermarkers) |
 | `render.capture_clip`, `render.capture_clip.status` | act, read | [Headless display clips](agent-api-render.md#rendercapture_clip) |
