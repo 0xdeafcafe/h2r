@@ -24,6 +24,8 @@ enum Media {
     Model {
         id: ExternalTextureId,
         _texture: wgpu::Texture,
+        /// The picture's pixel size, the well's when drawn in one.
+        size: [u32; 2],
     },
 }
 
@@ -32,7 +34,17 @@ pub(in crate::ui) struct Visual {
     current: Option<(PreviewKey, Result<Media, String>)>,
     /// The height of the well the picture is centred in, while one is drawn.
     well: Option<f32>,
+    /// The well's pixel size the picture is not yet rendered at, and how
+    /// long it has held (the picture is redrawn once it settles).
+    resize: Option<([u32; 2], f32)>,
+    /// The pixel size of the well being drawn.
+    wanted: Option<[u32; 2]>,
 }
+
+/// The picture's size outside a well (the library hover).
+const HOVER_SIZE: [u32; 2] = [384, 288];
+/// How long a well keeps one size before the picture is redrawn at it.
+const RESIZE_DEBOUNCE: f32 = 0.2;
 
 impl Visual {
     /// The picture in a well as wide as the pane and `height` high: filled,
@@ -50,8 +62,15 @@ impl Visual {
     ) {
         self.well = Some(height);
         let edge = ui.content_region_avail()[0];
+        let scale = ui.io().display_framebuffer_scale();
+        let wanted = [
+            (edge * scale[0]).round().max(1.0) as u32,
+            (height * scale[1]).round().max(1.0) as u32,
+        ];
+        self.wanted = Some(wanted);
         self.draw(ui, app, key, gpu, pictures, slot, edge);
         self.well = None;
+        self.wanted = None;
     }
 
     /// Draw the well's fill and place the cursor for a picture of `size`
@@ -60,7 +79,7 @@ impl Visual {
         let width = ui.content_region_avail()[0];
         let origin = ui.cursor_screen_pos();
         ui.get_window_draw_list()
-            .add_rect(origin, [origin[0] + width, origin[1] + height], theme::BG)
+            .add_rect(origin, [origin[0] + width, origin[1] + height], theme::INPUT)
             .rounding(6.0)
             .filled(true)
             .build();
@@ -105,7 +124,29 @@ impl Visual {
                 let _ = gpu.renderer.unregister_external_texture(id);
             }
             pictures.forget(gpu, slot);
-            self.current = Some((cache_key, read(app, key, bitmap, gpu)));
+            self.resize = None;
+            let size = self.wanted.unwrap_or(HOVER_SIZE);
+            self.current = Some((cache_key, read(app, key, bitmap, gpu, size)));
+        }
+        // The well changed size: once it holds still, the picture is drawn
+        // again at the new pixel size.
+        if let (Some(wanted), Some((_, Ok(Media::Model { size, .. })))) = (self.wanted, self.current.as_ref()) {
+            if wanted == *size {
+                self.resize = None;
+            } else {
+                let held = match self.resize {
+                    Some((pending, held)) if pending == wanted => held + ui.io().delta_time(),
+                    _ => 0.0,
+                };
+                self.resize = Some((wanted, held));
+                if held >= RESIZE_DEBOUNCE {
+                    if let Some((cache_key, Ok(Media::Model { id, .. }))) = self.current.take() {
+                        let _ = gpu.renderer.unregister_external_texture(id);
+                        self.current = Some((cache_key, read(app, key, bitmap, gpu, wanted)));
+                    }
+                    self.resize = None;
+                }
+            }
         }
         match self.current.as_ref().map(|(_, value)| value) {
             Some(Ok(Media::Image(pic))) => {
@@ -120,9 +161,9 @@ impl Visual {
                     ui.image(tex, [pic.width as f32 * scale, pic.height as f32 * scale]);
                 }
             }
-            Some(Ok(Media::Model { id, .. })) => {
+            Some(Ok(Media::Model { id, size: picture, .. })) => {
                 if let Some(height) = self.well {
-                    Self::well_frame(ui, height, [4.0, 3.0], |size| ui.image(id.texture_id(), size));
+                    Self::well_frame(ui, height, [picture[0] as f32, picture[1] as f32], |size| ui.image(id.texture_id(), size));
                     return;
                 }
                 let width = edge.min(ui.content_region_avail()[0]);
@@ -135,7 +176,7 @@ impl Visual {
     }
 }
 
-fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>) -> Result<Media, String> {
+fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>, size: [u32; 2]) -> Result<Media, String> {
     let (mut map, mut files, id) = app.tag_preview_source(key)?;
     if bitmap {
         let picture = tag_browse::bitmap_picture(&mut map, &mut files, id, 0)?;
@@ -161,13 +202,13 @@ fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>) -> Result<
         }
     };
     let bounds = piece.bounds().ok_or("This model has no visible bounds")?;
-    let camera = preview::framing(bounds, 0.8, 0.45);
+    let camera = preview::framing_fill(bounds, 0.8, 0.45, size, 0.8);
     let texture = preview::render(
         gpu.device,
         gpu.queue,
         &[(&piece, Matrix::IDENTITY)],
         &camera,
-        [384, 288],
+        size,
         preview::WELL_BACKGROUND,
     );
     let view = texture.create_view(&Default::default());
@@ -178,6 +219,7 @@ fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>) -> Result<
     Ok(Media::Model {
         id,
         _texture: texture,
+        size,
     })
 }
 
@@ -218,9 +260,9 @@ impl Sound {
         // One toggle: play, then stop while it plays; the length is a caption.
         let playing = app.audition.state().playing;
         let (glyph, tip) = match (playing, looping) {
-            (true, _) => (crate::theme::icon::CLOSE, "Stop the sound"),
-            (false, true) => (crate::theme::icon::RUN, "Play the loop sample"),
-            (false, false) => (crate::theme::icon::RUN, "Play the preview"),
+            (true, _) => (crate::theme::icon::STOP, "Stop the sound"),
+            (false, true) => (crate::theme::icon::PLAY, "Play the loop sample"),
+            (false, false) => (crate::theme::icon::PLAY, "Play the preview"),
         };
         if crate::theme::icon_button(ui, glyph, "sound-toggle", tip, playing) {
             if playing {

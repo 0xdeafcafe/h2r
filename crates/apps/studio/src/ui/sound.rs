@@ -515,7 +515,7 @@ fn face(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
             .as_ref()
             .ok()
             .and_then(|f| f.pose.model.as_ref())
-            .and_then(|m| Preview::render(gpu, m));
+            .and_then(|m| Preview::render(gpu, m, PICTURE));
         st.face.clear(gpu);
         st.face.picture = Some(FacePicture {
             key: fk,

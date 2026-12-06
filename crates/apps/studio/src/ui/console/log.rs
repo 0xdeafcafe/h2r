@@ -87,7 +87,20 @@ impl Stream {
         } else {
             String::new()
         };
-        ui.text(format!("{label}  ·  {state}{elapsed}"));
+        // The head fits the pane with the buttons after it; the whole line
+        // is its tooltip.
+        let head = format!("{label}  ·  {state}{elapsed}");
+        let pad = 2.0 * ui.clone_style().frame_padding()[0] + ui.clone_style().item_spacing()[0];
+        let buttons: f32 = ["Stop", "Show recent output", "Copy", "Open log"]
+            .iter()
+            .map(|word| ui.calc_text_size(word)[0] + pad)
+            .sum();
+        let room = (ui.content_region_avail()[0] - buttons).max(60.0);
+        let shown = crate::ui::controls::fit_text(ui, &head, room);
+        ui.text(&shown);
+        if shown != head {
+            ui.set_item_tooltip(&head);
+        }
         if state == "running" {
             ui.same_line();
             if crate::ui::controls::ghost(ui, "Stop", "stop")

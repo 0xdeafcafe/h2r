@@ -132,13 +132,15 @@ impl TextUi {
         // The search row: the query, then the language at the right.
         let current = self.language.unwrap_or(Language::English);
         let combo_w = 72.0;
+        // The scrollbar the list below may bring takes its width off the row.
+        const SCROLLBAR: f32 = 12.0;
         let spacing = ui.clone_style().item_spacing()[0];
         let changed = crate::theme::search(
             ui,
             "##text-query",
             "Find words or a string name",
             &mut self.input,
-            (ui.content_region_avail()[0] - combo_w - spacing - 2.0).max(64.0),
+            (ui.content_region_avail()[0] - combo_w - spacing - SCROLLBAR).max(64.0),
         );
         // A query runs on Enter or when the box loses focus after an edit, and
         // when it is cleared.

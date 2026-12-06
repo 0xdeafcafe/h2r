@@ -95,6 +95,8 @@ const UNSAVED: &str = "Unsaved changes###unsaved";
 const EDIT_TARGET: &str = "Edit target###edit-target";
 const OPEN_PACKAGE: &str = "Open package###open-package";
 const NEW_MAP: &str = "New scenario###new-map";
+/// The viewport pane width under which its strip is one row.
+const NARROW_STRIP: f32 = 420.0;
 
 fn open_panel(app: &mut App, id: &str) {
     if let Some(panel) = crate::app::commands::panels::PANELS.iter().find(|p| p.id == id) {
@@ -139,6 +141,8 @@ pub struct Studio {
     /// The scope the frame before drew.
     previous_scope: Option<Scope>,
     popup_was_open: bool,
+    /// What the narrow strip's More list asked to open (drawn next frame).
+    more_asked: toolbar::Asked,
     /// The Review and Chat panels float over the frame when View shows
     /// them; the drawer holds the Log, Problems and Console.
     show_review: bool,
@@ -327,6 +331,7 @@ impl Studio {
             scope: Scope::Project,
             previous_scope: None,
             popup_was_open: false,
+            more_asked: toolbar::Asked::default(),
             show_review: false,
             show_chat: false,
             native_menu: false,
@@ -1348,6 +1353,20 @@ impl Studio {
         }
     }
 
+    /// The Find placements list, once opened.
+    fn placement_popup(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>, r: frame::Rect) {
+        if let Some(_popup) = ui.begin_popup("viewport-placements") {
+            if ui.is_key_pressed(Key::Escape) {
+                ui.close_current_popup();
+            } else {
+                let size = [(r.size[0] - 24.0).clamp(240.0, 440.0), (r.size[1] * 0.65).max(130.0)];
+                theme::fixed_pane(ui, "viewport-placement-picker", size, || {
+                    self.placement_picker(ui, app, actions);
+                });
+            }
+        }
+    }
+
     /// The scenario's preview stays on the open map throughout a test launch.
     fn viewport_window(
         &mut self,
@@ -1362,7 +1381,24 @@ impl Studio {
         frame::pinned(ui.window(&key), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
             .build(|| {
                 self.play.preview_header(ui, app);
-                if app.session.is_open() || app.loaded_halo1().is_some() {
+                // Under 420 pt the strip is one row: the run action, icon
+                // tools and More, which holds the pickers.
+                let narrow = r.size[0] < NARROW_STRIP;
+                if narrow {
+                    // What More asked for last frame: its lists open here.
+                    let asked = std::mem::take(&mut self.more_asked);
+                    if asked.find || app.session.is_open() && interact::find_requested(interact::Panel::Outliner) {
+                        ui.open_popup("viewport-placements");
+                    }
+                    if asked.bsps {
+                        ui.open_popup("viewport-bsps-narrow");
+                    }
+                    self.placement_popup(ui, app, actions, r);
+                    if let Some(_popup) = ui.begin_popup("viewport-bsps-narrow") {
+                        areas::bsp_list(ui, app, &mut self.viewport, actions);
+                    }
+                }
+                if (app.session.is_open() || app.loaded_halo1().is_some()) && !narrow {
                     if app.session.map_name().is_some() {
                         // A rule after the run action, then the pickers.
                         controls::strip_rule(ui);
@@ -1372,16 +1408,7 @@ impl Studio {
                     {
                         ui.open_popup("viewport-placements");
                     }
-                    if let Some(_popup) = ui.begin_popup("viewport-placements") {
-                        if ui.is_key_pressed(Key::Escape) {
-                            ui.close_current_popup();
-                        } else {
-                            let size = [(r.size[0] - 24.0).clamp(240.0, 440.0), (r.size[1] * 0.65).max(130.0)];
-                            theme::fixed_pane(ui, "viewport-placement-picker", size, || {
-                                self.placement_picker(ui, app, actions);
-                            });
-                        }
-                    }
+                    self.placement_popup(ui, app, actions, r);
                     areas::bsp_picker(ui, app, &mut self.viewport, actions);
                 }
                 let viewport = &mut self.viewport;
@@ -1405,7 +1432,7 @@ impl Studio {
                         // as many tools as the row holds.
                         controls::same_line_with_room(ui, controls::menu_width(ui, "More") + 8.0);
                     }
-                    toolbar::draw(ui, app, viewport, actions, &mut self.hint, r.pos[0] + r.size[0] - 8.0);
+                    self.more_asked = toolbar::draw(ui, app, viewport, actions, &mut self.hint, r.pos[0] + r.size[0] - 8.0, narrow);
                     if !engine_picture && !app.blockout.on {
                         modeling::viewport_tools(ui, app, viewport, actions);
                     }

@@ -572,6 +572,8 @@ impl Studio {
             Bench::Link(l) if matches!(&l.address, Address::Tag { key, .. } if key.group.0 != *b"scnr") => {
                 if bring_open(app, l) { 4.0 } else { 2.0 }
             }
+            // Wide enough, the view picker shares the name row (item 9).
+            _ if r.size[0] > 640.0 => 2.0,
             _ => 3.0,
         };
         if head_lines == 0.0 {
@@ -645,8 +647,19 @@ impl Studio {
                     _ => None,
                 };
                 let open = bring_open(app, l);
+                // The amber dot and "this level only" speak only for a level
+                // scope the user chose; before that the head says where
+                // edits go and nothing more (item 15).
+                let mut picker_done = false;
+                let chosen = match &l.address {
+                    Address::Tag { key, .. } => self.tags.scope_chosen(key, &package, app.loaded_map()),
+                    _ => true,
+                };
                 let edit_text = || -> (String, bool) {
                     match frame::edit_strip_with(&l.address, ix, &l.scope, Some(&package), &edited) {
+                        Some(strip) if strip["level_scoped"] == true && !chosen && edited.patches.iter().all(|p| !p.on) => {
+                            (format!("Edits go to {package}"), false)
+                        }
                         Some(strip) => (
                             strip["text"].as_str().unwrap_or("").replace('\n', " \u{b7} "),
                             strip["level_scoped"] == true,
@@ -693,6 +706,24 @@ impl Studio {
                                 controls::readout(ui, &place, None);
                             }
                         }
+                        // The view picker sits at the right of the name row
+                        // when it fits there (item 9).
+                        let lens_list = lenses(&l.address);
+                        let lens_labels: Vec<&str> = lens_list.iter().map(|(_, label)| *label).collect();
+                        let lens_on = lens_list.iter().position(|(id, _)| l.lens == *id).unwrap_or(0);
+                        let at = ui.content_region_avail()[0] - views_width(ui, &lens_labels);
+                        if lens_labels.len() >= 2 && at > 8.0 && !tag_form(l) {
+                            ui.same_line_with_pos(ui.cursor_pos()[0] + at);
+                            let picked = inspector_views(ui, &lens_labels, "lens", lens_on);
+                            let cursor = app.frame.chain.cursor;
+                            if let Some(i) = picked
+                                && let Some(c) = cursor
+                                && let Some(link) = app.frame.chain.links.get_mut(c)
+                            {
+                                link.lens = lens_list[i].0.to_owned();
+                            }
+                            picker_done = true;
+                        }
                         let (text, warn) = edit_text();
                         scope_readout(ui, &text, warn);
                     }
@@ -704,7 +735,8 @@ impl Studio {
                 let lenses = lenses(&l.address);
                 let labels: Vec<&str> = lenses.iter().map(|(_, label)| *label).collect();
                 let on = lenses.iter().position(|(id, _)| l.lens == *id).unwrap_or(0);
-                if let Some(i) = inspector_views(ui, &labels, "lens", on)
+                if !picker_done
+                    && let Some(i) = inspector_views(ui, &labels, "lens", on)
                     && let Some(c) = cursor
                     && let Some(link) = app.frame.chain.links.get_mut(c)
                 {

@@ -185,6 +185,7 @@ const SKY_SHADER: &str = r#"
 struct U {
     view_proj: mat4x4<f32>, eye: vec4<f32>,
     right: vec4<f32>, up: vec4<f32>, forward: vec4<f32>, lens: vec4<f32>,
+    sun: vec4<f32>, sun_color: vec4<f32>, fog_color: vec4<f32>, fog_range: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: U;
 struct V { @builtin(position) clip: vec4<f32>, @location(0) ndc: vec2<f32> };
@@ -209,6 +210,11 @@ struct V { @builtin(position) clip: vec4<f32>, @location(0) ndc: vec2<f32> };
         c = mix(horizon, zenith, pow(d.z, 0.6));
     } else {
         c = mix(horizon, ground, pow(-d.z, 0.4));
+    }
+    // Behind a sky model (fog_range.w 1, the sky's own colour in fog_color):
+    // the tag's clear colour above the horizon, the dark ground below it.
+    if (u.fog_range.w > 0.5) {
+        c = mix(ground, u.fog_color.xyz, smoothstep(-0.05, 0.0, d.z));
     }
     return vec4<f32>(c, 1.0);
 }
@@ -1828,8 +1834,13 @@ impl Viewport {
                 // The sky is not fogged or sunlit: it is its own light.
                 sun: AtmosphereUniforms::NONE.sun,
                 sun_color: AtmosphereUniforms::NONE.sun_color,
-                fog_color: AtmosphereUniforms::NONE.fog_color,
-                fog_range: AtmosphereUniforms::NONE.fog_range,
+                // The backdrop drawn behind the sky model reads its colour
+                // here (fog_range.w 1); the sky shaders do not fog.
+                fog_color: {
+                    let c = self.scene.as_ref().map_or([0.0; 3], |s| s.sky_clear);
+                    [c[0], c[1], c[2], 0.0]
+                },
+                fog_range: [0.0, 0.0, 0.0, 1.0],
             }),
         );
         let background = wgpu::LoadOp::Clear(wgpu::Color {
@@ -1869,13 +1880,7 @@ impl Viewport {
             .filter(|_| show_sky)
             .and_then(|s| s.sky.as_ref());
         if let Some(sky) = sky {
-            let clear = self.scene.as_ref().map_or([0.0; 3], |s| s.sky_clear);
-            let color = color_attachment(wgpu::LoadOp::Clear(wgpu::Color {
-                r: f64::from(clear[0]),
-                g: f64::from(clear[1]),
-                b: f64::from(clear[2]),
-                a: 1.0,
-            }));
+            let color = color_attachment(background);
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("scenario viewport sky"),
                 color_attachments: &color,
@@ -1888,6 +1893,10 @@ impl Viewport {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.sky_bind, &[]);
+            // The editor's backdrop with the tag's colour above the
+            // horizon, under the model.
+            pass.set_pipeline(&self.sky);
+            pass.draw(0..3, 0..1);
             pass.set_vertex_buffer(0, sky.vertices.slice(..));
             pass.set_vertex_buffer(1, self.identity.slice(..));
             pass.set_index_buffer(sky.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -1912,7 +1921,7 @@ impl Viewport {
             && !self.native.is_empty()
             && self.native_object_count() > 0;
         let native = native_world || objects_native;
-        let gradient = show_sky && self.scene.is_some() && sky.is_none();
+        let gradient = self.scene.is_some() && sky.is_none();
         // The native world writes its own depth, so the gradient goes
         // behind it in a pass of its own.
         if native && gradient {

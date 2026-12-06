@@ -26,6 +26,14 @@ pub(super) fn bsp_picker(ui: &Ui, app: &mut App, viewport: &mut ViewportView, ac
     let label = super::controls::fit_text(ui, &label, (ui.content_region_avail()[0] - 36.0).max(28.0));
     super::controls::same_line_if_fits(ui, &label);
     if let Some(_popup) = super::controls::menu(ui, &label, "viewport-bsps", "Find and open geometry") {
+        bsp_list(ui, app, viewport, actions);
+    }
+}
+
+/// The BSP list: the switch rows (several BSPs), then the area picker.
+pub(super) fn bsp_list(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>) {
+    let groups = app.bsp_groups();
+    {
         if groups.len() > 1 {
             theme::section(ui, "Switch BSP");
             for group in groups.iter() {

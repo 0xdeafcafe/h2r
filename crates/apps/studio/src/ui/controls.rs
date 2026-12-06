@@ -365,10 +365,19 @@ pub fn action_off(ui: &Ui, text: &str, id: &str, off: Option<&str>) -> bool {
 
 /// A primary action with the same disabled state and tooltip as [`action_off`].
 pub(super) fn primary_action_off(ui: &Ui, text: &str, id: &str, off: Option<&str>) -> bool {
-    if off.is_some() {
-        return action_off(ui, text, id, off);
-    }
     let label = format!("{text}###{id}");
+    if let Some(why) = off {
+        // Still the primary: its accent fill pre-mixed, dark text.
+        {
+            let _grey = ui.begin_disabled_with_cond(true);
+            theme::button(ui, &label, theme::ButtonKind::Primary);
+        }
+        record(Kind::Action, &label);
+        if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+            ui.set_item_tooltip(why);
+        }
+        return false;
+    }
     let clicked = theme::button(ui, &label, theme::ButtonKind::Primary);
     record(Kind::Action, &label);
     clicked
@@ -501,6 +510,15 @@ pub fn picker(ui: &Ui, text: &str, id: &str) -> bool {
     let name = crate::probe::current_window();
     let rest = CHROME.iter().any(|c| name.contains(c)).then_some(theme::TEXT);
     let clicked = theme::button_inked(ui, &label, theme::ButtonKind::Ghost, rest);
+    record(Kind::Picker, &label);
+    clicked
+}
+
+/// A [`picker`] always in the menus' ink (`TEXT`), for a verb beside a
+/// heading rather than a control in the bar.
+pub fn picker_text(ui: &Ui, text: &str, id: &str) -> bool {
+    let label = format!("{text}{ELLIPSIS}###{id}");
+    let clicked = theme::button_inked(ui, &label, theme::ButtonKind::Ghost, Some(theme::TEXT));
     record(Kind::Picker, &label);
     clicked
 }

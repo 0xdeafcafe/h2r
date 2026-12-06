@@ -232,25 +232,33 @@ pub fn draw(
         }
     }
     ui.same_line_with_pos((right - picker_w).max(0.0));
-    if super::controls::picker(ui, "New tag", new_id) {
+    if super::controls::picker_text(ui, "New tag", new_id) {
         match &map {
             Some(map) => super::new_tag::open(app, crate::app::assets::NewTagScope::Map(map.clone())),
             None => super::new_tag::open(app, crate::app::assets::NewTagScope::Repository),
         }
     }
-    // One row: the search takes what the combos leave.
+    // One row: the search takes what the combos leave, at least 160 pt.
+    // Under that the combos take a row of their own, each half the width.
     let spacing = ui.clone_style().item_spacing()[0];
+    let avail = ui.content_region_avail()[0];
     let combos = 132.0 + spacing + if map.is_none() { 116.0 + spacing } else { 0.0 };
+    let wrapped = avail < 160.0 + combos;
     theme::search(
         ui,
         &format!("##library-text-{id}"),
         "Search tags",
         &mut st.text,
-        (ui.content_region_avail()[0] - combos).max(160.0),
+        if wrapped { avail } else { avail - combos },
     );
-    // Under 160 pt of search the combos wrap to a row of their own.
-    super::controls::same_line_with_room(ui, 132.0);
-    if let Some(_c) = theme::combo(ui, &format!("##library-type-{id}"), TYPES[st.ty].1, 132.0) {
+    let (type_w, origin_w) = if wrapped {
+        let half = ((avail - spacing) * 0.5).max(60.0);
+        (if map.is_none() { half } else { avail }, half)
+    } else {
+        ui.same_line();
+        (132.0, 116.0)
+    };
+    if let Some(_c) = theme::combo(ui, &format!("##library-type-{id}"), TYPES[st.ty].1, type_w) {
         for (i, (_, label)) in TYPES.iter().enumerate() {
             if ui.selectable_config(*label).selected(st.ty == i).build() {
                 st.ty = i;
@@ -259,7 +267,7 @@ pub fn draw(
     }
     if map.is_none() {
         ui.same_line();
-        if let Some(_c) = theme::combo(ui, &format!("##library-origin-{id}"), ORIGINS[st.origin].1, 116.0) {
+        if let Some(_c) = theme::combo(ui, &format!("##library-origin-{id}"), ORIGINS[st.origin].1, origin_w) {
             for (i, (_, label)) in ORIGINS.iter().enumerate() {
                 if ui.selectable_config(*label).selected(st.origin == i).build() {
                     st.origin = i;

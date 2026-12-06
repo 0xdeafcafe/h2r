@@ -35,6 +35,8 @@ struct PictureKey {
     frame: u32,
     revision: u64,
     base: Option<(usize, Option<u64>)>,
+    /// The picture's pixel size: the room the view has.
+    size: [u32; 2],
 }
 
 /// A posed model drawn to a texture the window shows; the face preview
@@ -45,8 +47,8 @@ pub(crate) struct Preview {
 }
 
 impl Preview {
-    pub(crate) fn render(gpu: &mut Gpu<'_>, model: &PoseModel) -> Option<Self> {
-        let texture = crate::app::anim::texture(gpu.device, gpu.queue, model, PICTURE);
+    pub(crate) fn render(gpu: &mut Gpu<'_>, model: &PoseModel, size: [u32; 2]) -> Option<Self> {
+        let texture = crate::app::anim::texture(gpu.device, gpu.queue, model, size);
         let view = texture.create_view(&Default::default());
         let id = gpu.renderer.register_external_texture(&view).ok()?;
         Some(Self {
@@ -146,7 +148,7 @@ pub fn window(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi) {
             let entry = app.shown_tags().tag(id)?;
             (entry.group.0 == *b"jmad").then(|| (id, entry.name.clone()))
         });
-    let Some((id, name)) = graph else {
+    let Some((id, _name)) = graph else {
         st.clear_picture(gpu);
         st.gizmo = None;
         st.edit.end_pointer_edit();
@@ -154,7 +156,6 @@ pub fn window(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi) {
     };
     super::frame::pane(ui.window("Animation###animation"), dear_imgui_rs::WindowFlags::empty())
         .build(|| {
-            ui.text(format!("{} {name}", icon::RUN));
             body(ui, app, gpu, st, id);
         });
     if !ui.is_mouse_down(MouseButton::Left) {
@@ -330,8 +331,10 @@ fn picker(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) 
     ui.set_next_item_width(160.0);
     ui.input_text("##anim-draft", &mut st.name).build();
     labelled(ui, "Frames");
-    ui.set_next_item_width(90.0);
-    ui.input_int("##anim-new", &mut st.new_frames);
+    let mut frames = i64::from(st.new_frames);
+    if theme::number_i64(ui, "##anim-new", &mut frames, 90.0, 1.0, 0, 100_000) {
+        st.new_frames = frames as i32;
+    }
 
     let mut made = None;
     if ui.button("New animation") {
@@ -509,7 +512,12 @@ fn transport(ui: &Ui, st: &mut AnimUi, frames: usize, aim_grid: bool) {
         ui.text_disabled("Aim grid · scrub the cells");
     } else {
         // One strip: play, step back and on, Loop, speed.
-        if crate::ui::controls::ghost(ui, if st.transport.playing { "Pause" } else { "Play" }, "anim-play") {
+        let (glyph, tip) = if st.transport.playing {
+            (icon::STOP, "Stop")
+        } else {
+            (icon::PLAY, "Play")
+        };
+        if theme::icon_button(ui, glyph, "anim-play", tip, st.transport.playing) {
             st.transport.toggle(frames);
         }
         ui.same_line();
@@ -579,7 +587,20 @@ fn picture(
         (index, revision)
     });
     let at = st.transport.frame.round() as u32;
+    // The view takes the pane's width and the room left under the strip
+    // (at least 240 pt); two side by side share the width.
+    let scale = ui.io().display_framebuffer_scale();
+    let avail = ui.content_region_avail();
+    let mut view = [avail[0].max(64.0), avail[1].max(240.0)];
+    if st.base.is_some() {
+        view[0] = (view[0] - 12.0) * 0.5;
+    }
+    let size = [
+        (view[0] * scale[0]).round().max(1.0) as u32,
+        (view[1] * scale[1]).round().max(1.0) as u32,
+    ];
     let key = PictureKey {
+        size,
         clip: st.clip,
         model: st.model,
         frame: at,
@@ -601,7 +622,7 @@ fn picture(
             if let Some(drag) = &st.gizmo {
                 posed.camera = drag.camera;
             }
-            main = Preview::render(gpu, posed);
+            main = Preview::render(gpu, posed, size);
             if let Some(index) = st.base {
                 let comparison = match app.anim_opened(tag, index) {
                     Some(base) => app.anim_doc_pose(base, at as f32, None, model),
@@ -611,7 +632,7 @@ fn picture(
                     && let Some(mut reference) = answer.model
                 {
                     reference.camera = posed.camera;
-                    base = Preview::render(gpu, &reference);
+                    base = Preview::render(gpu, &reference, size);
                 }
             }
         }
@@ -634,11 +655,7 @@ fn picture(
         }
     };
     if let (Some(main), Some(model)) = (&picture.main, &answer.model) {
-        let mut width = ui.content_region_avail()[0].max(64.0);
-        if picture.base.is_some() {
-            width = (width - 12.0) * 0.5;
-        }
-        let size = [width, width * PICTURE[1] as f32 / PICTURE[0] as f32];
+        let size = view;
         let base_origin = ui.cursor_screen_pos();
         if let Some(base) = &picture.base {
             ui.image(base.id.texture_id(), size);

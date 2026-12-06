@@ -577,11 +577,10 @@ impl ViewportView {
     /// handle its input. Returns the actions it asks for.
     pub fn draw(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, cancel: bool, actions: &mut Vec<Action>) {
         app.sync_map_text();
-        // Flush: the picture takes the window's whole width and the room to
-        // its bottom edge, not the content rect inside the window padding.
-        let (win, win_size, at) = (ui.window_pos(), ui.window_size(), ui.cursor_screen_pos());
-        let avail = [win_size[0], win[1] + win_size[1] - at[1]];
-        ui.set_cursor_screen_pos([win[0], at[1]]);
+        // The picture is the content region left, exactly: a window that
+        // cannot scroll then has no content past its edge. Overlays draw on
+        // the window's draw list and add no items.
+        let avail = ui.content_region_avail();
         let size = [avail[0].max(64.0), avail[1].max(64.0)];
         let scale = ui.io().display_framebuffer_scale();
         let px = [

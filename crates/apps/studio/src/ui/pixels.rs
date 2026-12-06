@@ -201,13 +201,25 @@ fn canvas(ui: &Ui, app: &mut App) {
     let (iw, ih) = (iw.max(1), ih.max(1));
     let zoom = app.pixels.zoom * (w as f32 / iw as f32);
     let size = [w as f32 * app.pixels.zoom, h as f32 * app.pixels.zoom];
-    let origin = ui.cursor_screen_pos();
-    ui.invisible_button("##px-canvas", size);
+    // The picture sits centred in a well (`INPUT`) that fills the room above
+    // Layers; a zoom past the well grows it.
+    let room = ui.content_region_avail();
+    let well = [room[0].max(size[0]), (room[1] - 150.0).max(96.0).max(size[1])];
+    let well_origin = ui.cursor_screen_pos();
+    let origin = [
+        well_origin[0] + ((well[0] - size[0]) * 0.5).floor(),
+        well_origin[1] + ((well[1] - size[1]) * 0.5).floor(),
+    ];
+    ui.invisible_button("##px-canvas", well);
     let (hovered, active) = (ui.is_item_hovered(), ui.is_item_active());
     if hovered && ui.io().mouse_wheel() != 0.0 {
         app.pixels.zoom = (app.pixels.zoom * 1.1f32.powf(ui.io().mouse_wheel())).clamp(0.25, 32.0);
     }
     let dl = ui.get_window_draw_list();
+    dl.add_rect(well_origin, [well_origin[0] + well[0], well_origin[1] + well[1]], theme::INPUT)
+        .rounding(6.0)
+        .filled(true)
+        .build();
     let step = iw.max(ih).div_ceil(CELLS).max(1);
     let cell = step as f32 * zoom;
     let mut y = 0;

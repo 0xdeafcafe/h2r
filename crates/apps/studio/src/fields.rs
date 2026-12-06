@@ -468,6 +468,7 @@ pub(crate) fn panel_with_marks(
         scene,
         mark_field,
         prefix: element_prefix(doc, tag, path),
+        expand: None,
         trailing: 0.0,
         form,
     };
@@ -512,6 +513,9 @@ struct Cx<'a, 'm> {
     trail: Option<&'a [TagId]>,
     scene: Option<&'a Scenario>,
     prefix: String,
+    /// The lists Expand all / Collapse all act on, until the element's
+    /// first row draws them.
+    expand: Option<Vec<String>>,
     mark_field: &'m mut dyn FnMut(TagId, u32),
     /// Width kept after the current row's widget for its unit and chip.
     trailing: f32,
@@ -662,13 +666,26 @@ impl Cx<'_, '_> {
         );
         let (named, unnamed) = row::split(&shown);
         let mut section = String::new();
+        // Expand all and Collapse all go on the first section header's row
+        // when the form starts with one, else on a row of their own.
+        let mut expand = self.expand.take();
+        if named.first().is_none_or(|r| r.field.section.is_empty())
+            && let Some(lists) = expand.take()
+        {
+            self.expand_buttons(&lists, None);
+        }
         for r in &named {
             if r.field.section != section {
                 section = r.field.section.clone();
                 if !section.is_empty() {
                     // From the labels' x, past the edited dot's column.
                     ui.indent_by(DOT);
-                    ui.separator_with_text(row::section_label(self.doc, layout, &section));
+                    let label = row::section_label(self.doc, layout, &section);
+                    if let Some(lists) = expand.take() {
+                        self.expand_buttons(&lists, Some(&label));
+                    } else {
+                        ui.separator_with_text(label);
+                    }
                     ui.unindent_by(DOT);
                     if let Some(text) = form::note(layout, &section) {
                         form::note_box(ui, text);

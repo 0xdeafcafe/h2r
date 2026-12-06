@@ -1806,9 +1806,15 @@ fn fold_with(ui: &Ui, label: &str, count: Option<usize>, default_open: bool) -> 
 /// A form's section header: bold text with 12 pt above it, then a 1 pt
 /// rule from the text's end + 8 to the right edge.
 pub fn group_header(ui: &Ui, label: &str) {
+    group_header_reserving(ui, label, 0.0);
+}
+
+/// [`group_header`] whose rule stops `reserve` points short of the right
+/// edge, for controls on the same row.
+pub fn group_header_reserving(ui: &Ui, label: &str, reserve: f32) {
     ui.dummy([0.0, 12.0 - ui.clone_style().item_spacing()[1]]);
     let [x, y] = ui.cursor_screen_pos();
-    let right = x + ui.content_region_avail()[0];
+    let right = x + ui.content_region_avail()[0] - reserve;
     {
         let _bold = BOLD_FONT.with(Cell::get).map(|font| ui.push_font(font));
         ui.text(label);

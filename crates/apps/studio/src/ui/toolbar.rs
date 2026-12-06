@@ -133,7 +133,16 @@ impl Tool {
     }
 }
 
+/// What the strip's More list asked for in a narrow pane.
+#[derive(Default)]
+pub(super) struct Asked {
+    pub find: bool,
+    pub bsps: bool,
+}
+
 /// The viewport's row: every tool, from the cursor to `right` (a screen x).
+/// `narrow` (under 420 pt) is the one-row strip: icon tools for Select,
+/// Move and Rotate, and More holding the rest, Find placements and BSPs.
 pub(super) fn draw(
     ui: &Ui,
     app: &mut App,
@@ -141,7 +150,9 @@ pub(super) fn draw(
     actions: &mut Vec<Action>,
     hint: &mut Option<String>,
     right: f32,
-) {
+    narrow: bool,
+) -> Asked {
+    let mut asked = Asked::default();
     let _padding = ui.push_style_var(StyleVar::FramePadding(theme::STRIP_PADDING));
     const COMMON: &[Tool] = &[Tool::Objects, Tool::Move, Tool::Rotate, Tool::Place, Tool::Show];
     const BLOCKOUT: &[Tool] = &[Tool::Blockout, Tool::BlockoutBrush, Tool::BlockoutCut];
@@ -153,11 +164,15 @@ pub(super) fn draw(
     let blockout_width = button_width("Blockout") + button_width("Cut brush") + super::controls::menu_width(ui, &brush_label);
     let extra: &[Tool] = if app.blockout.on && available >= blockout_width + button_width("Select") { BLOCKOUT } else { &[] };
     let mut consumed = if extra.is_empty() { 0.0 } else { blockout_width };
-    let shown = ["Select", "Move", "Rotate", "Add placement…", "Overlays…"].into_iter()
-        .take_while(|label| {
-            consumed += button_width(label);
-            consumed <= available
-        }).count();
+    let shown = if narrow {
+        3
+    } else {
+        ["Select", "Move", "Rotate", "Add placement…", "Overlays…"].into_iter()
+            .take_while(|label| {
+                consumed += button_width(label);
+                consumed <= available
+            }).count()
+    };
     let common = &COMMON[..shown];
     // The groups of the strip: Select | Move Rotate | Add placement…, then
     // Overlays… and More at the right edge, a rule between the groups.
@@ -170,7 +185,7 @@ pub(super) fn draw(
     let mut last_group = 0;
     for &tool in common.iter().filter(|&&tool| tool != Tool::Show) {
         if drawn {
-            if group_of(tool) == last_group {
+            if narrow || group_of(tool) == last_group {
                 ui.same_line();
             } else {
                 super::controls::strip_rule(ui);
@@ -179,6 +194,8 @@ pub(super) fn draw(
         drawn = true;
         last_group = group_of(tool);
         match tool {
+            Tool::Objects if narrow => draw_tool(ui, app, viewport, actions, hint, Tool::Objects),
+            Tool::Move | Tool::Rotate if narrow => draw_tool(ui, app, viewport, actions, hint, tool),
             Tool::Objects => {
                 if super::controls::named_tool(ui, "Select", "area-objects", app.areas.mode == AreaMode::Objects) {
                     actions.push(Action::Area(AreaAction::Mode(AreaMode::Objects)));
@@ -221,6 +238,17 @@ pub(super) fn draw(
         ui.same_line();
     }
     if let Some(_popup) = super::controls::menu(ui, "More", "toolbar-more", "Additional viewport tools") {
+        if narrow {
+            if (app.session.is_open() || app.loaded_halo1().is_some()) && ui.menu_item("Find placements…###more-find") {
+                asked.find = true;
+            }
+            if (app.session.is_open() || app.loaded_halo1().is_some())
+                && !app.bsp_groups().is_empty()
+                && ui.menu_item("BSPs…###more-bsps")
+            {
+                asked.bsps = true;
+            }
+        }
         if app.session.is_open()
             && app.loaded_halo1().is_none()
             && ui.menu_item("Add map text…###add-map-text")
@@ -241,6 +269,7 @@ pub(super) fn draw(
             }
         }
     }
+    asked
 }
 
 fn brush_label(tool: &str) -> String {
@@ -261,7 +290,7 @@ fn draw_tool(
     match tool {
         Tool::Objects | Tool::Geometry => {
             let mode = if tool == Tool::Objects { AreaMode::Objects } else { AreaMode::Geometry };
-            let glyph = if tool == Tool::Objects { icon::MOVE } else { icon::BOX };
+            let glyph = if tool == Tool::Objects { icon::CROSSHAIR } else { icon::BOX };
             let on = app.areas.mode == mode;
             let id = if tool == Tool::Objects { "##area-objects" } else { "##area-geometry" };
             if button(ui, hint, glyph, id, mode.hint(), on) && !on {

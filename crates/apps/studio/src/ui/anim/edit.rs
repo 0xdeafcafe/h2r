@@ -148,14 +148,14 @@ impl State {
     pub fn controls(&mut self, ui: &Ui, tag: TagId, can: (bool, bool)) -> Option<Action> {
         let mut asked = None;
         let disabled = ui.begin_disabled_with_cond(!can.0);
-        if ui.button("Undo##anim") {
+        if theme::icon_button(ui, theme::icon::UNDO, "anim-undo", "Undo", false) {
             asked = Some(Action::UndoDoc(Doc::Tag(tag)));
             self.problem = None;
         }
         drop(disabled);
         ui.same_line();
         let disabled = ui.begin_disabled_with_cond(!can.1);
-        if ui.button("Redo##anim") {
+        if theme::icon_button(ui, theme::icon::REDO, "anim-redo", "Redo", false) {
             asked = Some(Action::RedoDoc(Doc::Tag(tag)));
             self.problem = None;
         }
