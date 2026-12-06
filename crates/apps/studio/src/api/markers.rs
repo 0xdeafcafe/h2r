@@ -498,7 +498,7 @@ impl Markers {
                 let marker = Marker::new(kind.clone(), *t);
                 // The plate turns about the upright to face the camera
                 // and grows with its distance.
-                let placed = marker_view::mesh_turned(
+                let placed = marker_view::mesh_turned_always(
                     kind,
                     marker.colour(&palette),
                     None,
