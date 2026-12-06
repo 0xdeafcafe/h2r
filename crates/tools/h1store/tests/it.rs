@@ -554,6 +554,7 @@ fn entry(stem: &str, scenario: &TagKey) -> LevelEntry {
         sandbox: "halo1".into(),
         scenario: scenario.clone(),
         variants: BTreeMap::new(),
+        info: Default::default(),
     }
 }
 
@@ -587,6 +588,47 @@ fn a_levels_clouds_are_kept_in_its_folder_and_found_by_its_map_name() {
     s.put_level_clouds("bloodgulch", None).unwrap();
     assert!(!file.exists());
     s.put_level_clouds("bloodgulch", None).unwrap();
+}
+
+#[test]
+fn a_levels_map_name_carries_its_game_and_splits_back() {
+    use h1store::key::{Game, split_map_name};
+    assert_eq!(Game::Halo3.map_name("zanzibar"), "halo3_zanzibar");
+    assert_eq!(Game::Halo1.map_name("beavercreek"), "halo1_beavercreek");
+    assert_eq!(split_map_name("halo3_zanzibar"), Some((Game::Halo3, "zanzibar")));
+    assert_eq!(split_map_name("HALO1_Island_v2"), Some((Game::Halo1, "Island_v2")), "the stem keeps its underscores");
+    assert_eq!(split_map_name("zanzibar"), None);
+    assert_eq!(split_map_name("halo2_zanzibar"), None, "Halo 2's maps have no prefix");
+    assert_eq!(split_map_name("halo3_"), None);
+}
+
+#[test]
+fn a_levels_info_and_picture_are_kept_with_its_entry() {
+    let (_d, mut s) = open();
+    let a = src(SourceKind::Disc, "yard");
+    let scnr = key::key(g(b"scnr"), "levels\\test\\yard\\yard").unwrap();
+    s.put(&a, 1, &tag(&scnr, 1, &[]), h(1)).unwrap();
+    let mut e = entry("yard", &scnr);
+    e.info.names.insert("en".into(), "Test Yard".into());
+    e.info.descriptions.insert("en".into(), "2-8 players.".into());
+    e.info.teams = vec![0, 2, 8, 8, 8, 0, 0, 0, 8, 2, 0, 0, 0, 0, 0, 0];
+    s.add_level(e.clone()).unwrap();
+    let read = h1store::LevelEntry::read(s.root(), "yard").unwrap().unwrap();
+    assert_eq!(read.info, e.info);
+    // An entry with no info writes none, and reads back empty.
+    s.add_level(entry("yard", &scnr)).unwrap();
+    let text = std::fs::read_to_string(s.root().join("halo1/levels/yard.toml")).unwrap();
+    assert!(!text.contains("info"), "{text}");
+    assert!(h1store::LevelEntry::read(s.root(), "yard").unwrap().unwrap().info.is_empty());
+    // The picture: the JPEG, found by `preview_path`, over a stale PNG.
+    let dir = s.root().join("halo1/levels/yard");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("preview.png"), b"old").unwrap();
+    assert_eq!(h1store::preview_path(&s.root().join("halo1"), "yard"), Some(dir.join("preview.png")));
+    s.put_level_preview("yard", &[0xff, 0xd8, 0xff]).unwrap();
+    assert!(!dir.join("preview.png").exists());
+    assert_eq!(h1store::preview_path(&s.root().join("halo1"), "yard"), Some(dir.join("preview.jpg")));
+    assert_eq!(h1store::preview_path(&s.root().join("halo1"), "other"), None);
 }
 
 #[test]

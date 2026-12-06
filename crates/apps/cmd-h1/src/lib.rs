@@ -23,4 +23,6 @@ pub mod h3_store_hud;
 #[cfg(feature = "desktop")]
 pub mod h3_store_import;
 #[cfg(feature = "desktop")]
+pub mod h3_store_info;
+#[cfg(feature = "desktop")]
 pub mod h3_store_level;

@@ -14,6 +14,8 @@ This page is the hub: the pipeline, the slices and what is left. Each fact has o
 flowchart LR
   iso[halo3.iso] --> xdvdfs[XDVDFS at the XGD2 partition]
   xdvdfs --> map[guardian.map + shared.map + mainmenu.map]
+  xdvdfs --> menu[maps/info/*.mapinfo + maps/images/m_*.blf: name, description, picture]
+  menu --> level
   map --> h3map[h3map: header, sections, tag index, zone/play pages]
   h3map --> conv[h3convert: BSP, scenario, objects, lighting, materials]
   h3map --> assets[h3-assets: bitmaps, sounds]
