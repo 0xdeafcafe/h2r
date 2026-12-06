@@ -8,7 +8,7 @@ The ten levels on a pinned base, split from [campaign.md](campaign.md).
 `h1convert::level::to_loose`) into the tag store as loose tags plus a level
 entry `<data>/tags/halo1/levels/<stem>.toml`
 ([asset-store-levels.md](../asset-store-levels.md)). The game opens it as
-`maps\<stem>.map` (the scenario's basename); the vfs level backend builds the
+`maps\<game>_<stem>.map` (`maps\halo1_a30.map`, the basename of the start record's scenario path, `StoreLevel::open_scenario`); the vfs level backend builds the
 map on open. The scenario path is `scenarios\solo\<level>\<level>`, as the
 start record names it. The picker lists a level when the store has it
 (`game_core::campaigns::installed`).

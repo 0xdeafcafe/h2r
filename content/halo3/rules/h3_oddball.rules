@@ -1,0 +1,26 @@
+// Halo 3 Oddball: the settings of Halo 3's own Oddball record played on
+// Halo 2's Oddball game (`uses oddball`).
+//
+// Source: the `sily` tags under multiplayer\game_variant_settings\oddball\ in
+// mainmenu.map (docs/formats/rules/halo3-game-types.md has the table).
+//   oddball_score_to_win       default 50      (Halo 2's stock record: 120)
+//   oddball_scoring_carrying   default 1       (a point a second: what Halo 2's engine pays)
+//   oddball_ball_count         default 1       (options 1, 2, 3; Halo 2 takes at most three)
+//   oddball_teams              default off     (team_play false)
+//   round_time_limit           default no limit (Halo 2's stock: 8 minutes)
+// Gaps (no Halo 2 setting or read carries them): points for a kill, a ball
+// kill and a carrier kill (`oddball_scoring_kill`, `_ball_kill`,
+// `_carrier_kill`, all default 0), auto pickup (default off), the ball spawn
+// delay (3 s) and the dropped ball's respawn delay (30 s; the engine's is
+// 40 s), and the team scoring sum, min and max (`oddball_team_scoring`).
+rules "Halo 3 Oddball" 1
+type oddball
+uses oddball
+about "Halo 3's Oddball settings: fifty points, one ball, no time limit."
+
+settings {
+    team_play = false
+    score_limit = 50
+    time_limit = 0s
+    oddball_ball_count = 1
+}

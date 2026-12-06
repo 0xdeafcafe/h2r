@@ -1,0 +1,55 @@
+tick 0: 11 calls
+  on init: NoHandler
+  on round_start: Ran
+  on spawn: NoHandler
+  on spawn: NoHandler
+  on spawn: NoHandler
+  on spawn: NoHandler
+  on tick: Ran
+  set_team(Player(Some(0)), Team(Some(0)))
+  role_traits(Player(Some(0)), Bool(false))
+  set_team(Player(Some(1)), Team(Some(0)))
+  role_traits(Player(Some(1)), Bool(false))
+  set_team(Player(Some(2)), Team(Some(0)))
+  role_traits(Player(Some(2)), Bool(false))
+  set_team(Player(Some(3)), Team(Some(0)))
+  role_traits(Player(Some(3)), Bool(false))
+  set_team(Player(Some(3)), Team(Some(1)))
+  role_traits(Player(Some(3)), Bool(true))
+  set_loadout(Player(Some(3)), Tag(Some("objects/weapons/melee/energy_blade/energy_blade")), Tag(None))
+tick 1: 0 calls
+  on tick: Ran
+tick 2: 4 calls
+  on kill: Ran
+  on tick: Ran
+  set_team(Player(Some(0)), Team(Some(1)))
+  role_traits(Player(Some(0)), Bool(true))
+  set_loadout(Player(Some(0)), Tag(Some("objects/weapons/melee/energy_blade/energy_blade")), Tag(None))
+  score(Player(Some(3)), Int(1))
+tick 3: 4 calls
+  on kill: Ran
+  on tick: Ran
+  set_team(Player(Some(1)), Team(Some(1)))
+  role_traits(Player(Some(1)), Bool(true))
+  set_loadout(Player(Some(1)), Tag(Some("objects/weapons/melee/energy_blade/energy_blade")), Tag(None))
+  score(Player(Some(3)), Int(1))
+tick 4: 5 calls
+  on kill: Ran
+  on tick: Ran
+  set_team(Player(Some(2)), Team(Some(1)))
+  role_traits(Player(Some(2)), Bool(true))
+  set_loadout(Player(Some(2)), Tag(Some("objects/weapons/melee/energy_blade/energy_blade")), Tag(None))
+  score(Player(Some(3)), Int(1))
+  end_round(Team(Some(1)))
+tick 5: 0 calls
+  on tick: Ran
+tick 6: 0 calls
+  on tick: Ran
+total: 24 calls over 7 ticks
+player 0: team 1, score 0, lives 0, dead
+player 1: team 1, score 0, lives 0, dead
+player 2: team 1, score 0, lives 0, dead
+player 3: team 1, score 3, lives 0, alive
+team 0: score 0
+team 1: score 3
+result: the script ended the round at tick 4

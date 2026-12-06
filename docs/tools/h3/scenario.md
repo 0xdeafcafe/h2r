@@ -28,7 +28,7 @@ flowchart LR
 | Halo 3 | Halo 2 | Written |
 |---|---|---|
 | `player_starting_locations` | starting location `+0x100` | position, facing, BSP; team neutral |
-| scenery `objects\multi\...\respawn_point`, `respawn_point_invisible` | starting location | position, facing, team, BSP |
+| scenery `objects\multi\...\respawn_point`, `respawn_point_invisible` | starting location | position, facing, team, BSP; teams 0 to 7 and neutral are kept, by colour (below) |
 | scenery `<mode>_initial_spawn_point` | starting location | as above; the mode's game type; initial spawn only |
 | crate `ctf_flag_spawn_point`, `ctf_flag_return_area` | netgame flag `+0x118` type 0, 1 | position, facing, team |
 | crate `assault_bomb_spawn_point`, `assault_bomb_goal_area` | flag type 2, 3 | same |
@@ -42,6 +42,10 @@ flowchart LR
 | first `player_starting_profile` | starting equipment `+0x128`, one entry | all 12 game-type slots; primary collection `+0x3c`, secondary `+0x44`, other three a null `itmc` (`scenario::starting`); none when neither weapon has a collection |
 
 Each element starts as a copy of the first element of its block in a retail Halo 2 level (`base`, default `beavercreek`); `read_bases` refuses one naming a tag (other than the item reference) or a block, and keeps string IDs. The engine reads only a start's position, facing and player type. Example: Guardian's red CTF flag spawn is a team 0 crate with palette `objects\multi\ctf\ctf_flag_spawn_point`; it becomes a type 0, team 0 netgame flag at its position and yaw.
+
+Teams: Halo 3 numbers its teams red, blue, green, orange, purple, yellow, brown, pink and neutral (8); Halo 2's starting locations and netgame flags take red, blue, yellow, green, purple, orange, brown, pink and neutral (8). `scenario::h2_team` keeps each team's colour (green 2 to 3, orange 3 to 5, yellow 5 to 2; the rest the same number), so a free-for-all level's eight initial spawns, a territory's teams 2 and 3 and the like are kept. Only a number past 8 is a named error. The order is the repo's Halo 2 team order ([gametype-markers.md](../../formats/game-markers/gametype-markers.md), "Colours"); it has not been read off a retail scenario.
+
+A level's `base` names the retail Halo 2 map whose first elements it copies; each level of `content/halo3/levels/` names one that fits it (Guardian, Riverworld, Sandtrap and The Pit: Beaver Creek; Narrows, Epitaph, Snowbound: Lockout; Construct, Isolation: Coagulation; High Ground: Beaver Creek; Last Resort: Zanzibar) and each must be extracted into the store.
 
 ### Items: the sandbox rows
 
@@ -67,7 +71,8 @@ A tag no collection or several hold (the warthog: `single_vehicles\warthog`, `wa
 | `weapon.mauler`, `.spiker`, `.gravity.hammer`, `.spartan.laser` | `excavator`, `spike_rifle`, `gravity_hammer`, `spartan_laser` | shotgun, plasma rifle, energy sword, rocket launcher |
 | `equipment.grenade.spike`, `.firebomb` | `claymore_grenade`, `firebomb_grenade` | plasma grenade |
 | `equipment.custom.powerup` | `powerup_yellow` | overshield |
-| `equipment.bubble.shield`, `.trip.mine`, `.power.drain`, `.instant.cover`, `.grav.lift`, `.flare` | `objects\equipment\*_equipment` | `none`: not placed |
+| `equipment.bubble.shield`, `.trip.mine`, `.power.drain`, `.instant.cover`, `.grav.lift`, `.flare`, `.jammer`, `.regenerator` | `objects\equipment\*_equipment` | `none`: not placed |
+| `vehicle.turret.defender` | Snowbound's `cov_defender` | alias: `vehicle.turret.shade` |
 
 ### Unmapped entries
 
@@ -81,7 +86,7 @@ So the entry names as variants every key the base map holds as a variant, then t
 
 ### Fog and the structure
 
-Fog is authored or Halo 3's: `content/halo3/levels/<stem>.toml` gives `base`, may give `[fog]` (`color`, `density`, `start`, `opaque`), gives `[sky]` (`fallback_color`, object-lighting colour), and may give `[clouds]`: the level's volumetric cloud layer, the fields of a `sky-clouds` document ([clouds.md](../../rewrites/native-render/post/clouds.md), "The content item"). The level step writes that layer beside the level's entry (`h1store::CLOUDS_FILE`, `h3_store_level::clouds_document`) with its fallback sun set to the sun the sky names ([dynamic-lighting.md](dynamic-lighting.md#the-sun)); a level with no `[clouds]` has no layer (Guardian).
+Fog is authored or Halo 3's: `content/halo3/levels/<stem>.toml` gives `base`, may give `[fog]` (`color`, `density`, `start`, `opaque`), gives `[sky]` (`fallback_color`, object-lighting colour), and may give `[clouds]`: the level's volumetric cloud layer, the fields of a `sky-clouds` document ([clouds.md](../../rewrites/native-render/post/clouds.md), "The content item"). The entry also carries the level's `[info]`: its names and descriptions from the disc and its teams per game type from this conversion ([level-info.md](level-info.md)). The level step writes that layer beside the level's entry (`h1store::CLOUDS_FILE`, `h3_store_level::clouds_document`) with its fallback sun set to the sun the sky names ([dynamic-lighting.md](dynamic-lighting.md#the-sun)); a level with no `[clouds]` has no layer (Guardian).
 
 An authored `[fog]` becomes atmosphere element 0 (`h1_assets::sky::atmosphere::element`, `<stem>_authored_fog`), named by every cluster at `+0x6f` (`h3convert::structure::ATMOSPHERE_ELEMENT`), and Halo 2's fog screen pass draws it. Without `[fog]` the scenario has no atmosphere block and every cluster names none (`0xff`, `structure::NO_ATMOSPHERE`; `Converted::fogged`, which the import sets from the content before it converts the BSPs): the converted sky has no fog, so Halo 2 draws none, and the level's surfaces draw under their materials' Halo 3 atmosphere ([materials.md](materials.md), "The atmosphere").
 

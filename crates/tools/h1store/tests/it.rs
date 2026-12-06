@@ -554,6 +554,7 @@ fn entry(stem: &str, scenario: &TagKey) -> LevelEntry {
         sandbox: "halo1".into(),
         scenario: scenario.clone(),
         variants: BTreeMap::new(),
+        info: Default::default(),
     }
 }
 
@@ -587,6 +588,64 @@ fn a_levels_clouds_are_kept_in_its_folder_and_found_by_its_map_name() {
     s.put_level_clouds("bloodgulch", None).unwrap();
     assert!(!file.exists());
     s.put_level_clouds("bloodgulch", None).unwrap();
+}
+
+/// A campaign level's map name has its game in it, as a multiplayer
+/// level's does: `LevelEntry::find` and `clouds_path` take it.
+#[test]
+fn a_campaign_levels_map_name_finds_its_entry() {
+    let (_d, mut s) = open();
+    let a = src(SourceKind::Disc, "a30");
+    let scnr = key::key(g(b"scnr"), "levels\\a30\\a30").unwrap();
+    s.put(&a, 1, &tag(&scnr, 1, &[]), h(1)).unwrap();
+    let mut e = entry("a30", &scnr);
+    e.kind = LevelKind::Campaign;
+    s.add_level(e).unwrap();
+    let (game, found) = h1store::LevelEntry::find(s.root(), "halo1_a30").unwrap().expect("by its map name");
+    assert_eq!((game, found.stem.as_str(), found.kind), (key::Game::Halo1, "a30", LevelKind::Campaign));
+    assert!(h1store::clouds_path(s.root(), "HALO1_a30").is_some());
+    assert!(h1store::LevelEntry::find(s.root(), "halo3_a30").unwrap().is_none());
+}
+
+#[test]
+fn a_levels_map_name_carries_its_game_and_splits_back() {
+    use h1store::key::{Game, split_map_name};
+    assert_eq!(Game::Halo3.map_name("zanzibar"), "halo3_zanzibar");
+    assert_eq!(Game::Halo1.map_name("beavercreek"), "halo1_beavercreek");
+    assert_eq!(split_map_name("halo3_zanzibar"), Some((Game::Halo3, "zanzibar")));
+    assert_eq!(split_map_name("HALO1_Island_v2"), Some((Game::Halo1, "Island_v2")), "the stem keeps its underscores");
+    assert_eq!(split_map_name("zanzibar"), None);
+    assert_eq!(split_map_name("halo2_zanzibar"), None, "Halo 2's maps have no prefix");
+    assert_eq!(split_map_name("halo3_"), None);
+}
+
+#[test]
+fn a_levels_info_and_picture_are_kept_with_its_entry() {
+    let (_d, mut s) = open();
+    let a = src(SourceKind::Disc, "yard");
+    let scnr = key::key(g(b"scnr"), "levels\\test\\yard\\yard").unwrap();
+    s.put(&a, 1, &tag(&scnr, 1, &[]), h(1)).unwrap();
+    let mut e = entry("yard", &scnr);
+    e.info.names.insert("en".into(), "Test Yard".into());
+    e.info.descriptions.insert("en".into(), "2-8 players.".into());
+    e.info.teams = vec![0, 2, 8, 8, 8, 0, 0, 0, 8, 2, 0, 0, 0, 0, 0, 0];
+    s.add_level(e.clone()).unwrap();
+    let read = h1store::LevelEntry::read(s.root(), "yard").unwrap().unwrap();
+    assert_eq!(read.info, e.info);
+    // An entry with no info writes none, and reads back empty.
+    s.add_level(entry("yard", &scnr)).unwrap();
+    let text = std::fs::read_to_string(s.root().join("halo1/levels/yard.toml")).unwrap();
+    assert!(!text.contains("info"), "{text}");
+    assert!(h1store::LevelEntry::read(s.root(), "yard").unwrap().unwrap().info.is_empty());
+    // The picture: the JPEG, found by `preview_path`, over a stale PNG.
+    let dir = s.root().join("halo1/levels/yard");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("preview.png"), b"old").unwrap();
+    assert_eq!(h1store::preview_path(&s.root().join("halo1"), "yard"), Some(dir.join("preview.png")));
+    s.put_level_preview("yard", &[0xff, 0xd8, 0xff]).unwrap();
+    assert!(!dir.join("preview.png").exists());
+    assert_eq!(h1store::preview_path(&s.root().join("halo1"), "yard"), Some(dir.join("preview.jpg")));
+    assert_eq!(h1store::preview_path(&s.root().join("halo1"), "other"), None);
 }
 
 #[test]
@@ -938,7 +997,8 @@ fn a_stored_tag_carries_its_games_format_marker() {
     let d = tempfile::tempdir().unwrap();
     assert_eq!((Game::Halo1.format(), Game::Halo3.format()), (TagFormat::Halo1, TagFormat::Halo3));
     let a = TagKey::new(g(b"bipd"), "halo1\\a");
-    let b = TagKey::new(g(b"bipd"), "halo3\\b");
+    // eqip: a group with no Halo 3 extension, so an empty root lays out.
+    let b = TagKey::new(g(b"eqip"), "halo3\\b");
     let mut s1 = Store::open(d.path()).unwrap();
     assert_eq!(unmarked(&a, 1, &[]).format(), TagFormat::Halo2);
     s1.put(&src(SourceKind::Disc, "a10"), 1, &unmarked(&a, 1, &[]), h(1)).unwrap();
@@ -952,8 +1012,8 @@ fn a_stored_tag_carries_its_games_format_marker() {
     assert_eq!(marked.format(), TagFormat::Halo3);
     s3.put(&src(SourceKind::Disc, "guardian"), 1, &marked, h(2)).unwrap();
     assert_eq!(s3.repo().read(&b).unwrap(), Some(marked.clone()));
-    assert_eq!(s3.repo().group_label(&b), "bipd\u{b7}h3");
-    let c = TagKey::new(g(b"bipd"), "halo3\\c");
+    assert_eq!(s3.repo().group_label(&b), "eqip\u{b7}h3");
+    let c = TagKey::new(g(b"eqip"), "halo3\\c");
     let mut wrong = unmarked(&c, 1, &[]);
     if let Body::Tree(t) = &mut wrong.body {
         t.format = TagFormat::Halo1;

@@ -297,6 +297,12 @@ calls `sim_collision::hulls::register`, which is what `world.instance.*`
 answers `collides: true` from. Tests: `hulls::tests`,
 `agent::hot::instances::tests`.
 
+The same hulls take a pill (`sim_collision::pill`: `sweep`, `slide`,
+`contacts`), the move of a Halo 3 biped's `pill_shapes`
+([h3-bipeds.md](../h3-bipeds.md), "Collision"). It plays no part in the
+guest's query: a game's step calls it. It is float math over the faces, exact
+for face contacts and early at edges and corners.
+
 ## Order of operations
 
 The kernel follows retail's order in every float operation and every

@@ -84,6 +84,10 @@ pub struct ImageEntry {
     pub health: String,
     /// That sandbox's HUD.
     pub hud: String,
+    /// That sandbox's movement model (`halo1`, `halo2`, `halo3`): what the
+    /// match starts with (`sim_objects::movement`); empty is Halo 2's.
+    #[serde(default)]
+    pub movement: String,
     /// The store revisions the image was built from ([`revision_of`]):
     /// `<store>/halo1/revision`, and for a Halo 3 level
     /// `<store>/halo3/revision` too; empty when it read no imported tag.
@@ -805,6 +809,7 @@ pub fn assemble_sandbox(req: &Request<'_>) -> Result<Assembled, String> {
             sandbox: s.id.clone(),
             health: game_word(s.health).into(),
             hud: game_word(s.hud).into(),
+            movement: game_word(s.movement).into(),
             revision: revision.clone(),
             starting,
             formats: BTreeMap::new(),
@@ -907,9 +912,10 @@ pub type OnServed = Arc<dyn Fn(&str, Option<&ImageEntry>) + Send + Sync>;
 /// [`vfs::level_map::LevelMapBackend`].
 ///
 /// The backend names a level by its map file's name: the game opens
-/// `maps\<basename of the scenario path>.map`. That is the level's stem,
-/// or, for a Halo 1 level whose stem is another (a Custom Edition map's
-/// file name), the stem whose scenario has that basename.
+/// `maps\<basename of the scenario path>.map`. That is the level's map name
+/// (its game and stem, `halo1_a30`, `h1store::key::Game::map_name`), its
+/// bare stem, or, for a Halo 1 level whose stem is another (a Custom Edition
+/// map's file name), the stem whose scenario has that basename.
 ///
 /// | The name | Served |
 /// |---|---|
@@ -1020,9 +1026,16 @@ impl SandboxLevels {
     /// no such level.
     fn stem_of(&self, name: &str) -> Result<Option<String>, String> {
         let name = name.to_ascii_lowercase();
-        // A level the boot pinned over a retail map of the same name.
-        if let Some(q) = vfs::level_map::pinned_level(&name) {
-            return Ok(Some(q));
+        // A level's map name has its game in it (`halo3_zanzibar`,
+        // `halo1_a30`): the level of that game, whatever retail map or
+        // other game's level holds the bare stem.
+        if let Some((game, bare)) = h1store::key::split_map_name(&name) {
+            if h1store::LevelEntry::read_in(game, &self.store, bare)
+                .map_err(|e| err(&name, e))?
+                .is_some()
+            {
+                return Ok(Some(format!("{}/{bare}", game.dir())));
+            }
         }
         if h1store::LevelEntry::read(&self.store, &name)
             .map_err(|e| err(&name, e))?

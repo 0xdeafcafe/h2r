@@ -40,6 +40,41 @@ pub fn clouds_path(root: &std::path::Path, stem: &str) -> Option<std::path::Path
     Some(level_dir(&root.join(game.dir()), &entry.stem).join(CLOUDS_FILE))
 }
 
+/// The level's picture in its folder ([`level_dir`]), as the import wrote it:
+/// a PNG (Halo 1's cards, `workspace::card::destinations`) or the JPEG a
+/// Halo 3 disc keeps. The map list reads the first that exists.
+pub const PREVIEW_FILES: [&str; 2] = ["preview.png", "preview.jpg"];
+
+/// What a game's own data says of a multiplayer level for its menus
+/// (docs/tools/h1/asset-store.md, "Map names"): the import fills what
+/// the game has, and the map list uses it in place of the stem.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LevelInfo {
+    /// The display name by language code (`en`, `ja`, `de`, `fr`, `es`,
+    /// `it`, `ko`, `zh`, `pt`: `content::manifest::LANGUAGES`).
+    pub names: BTreeMap<String, String>,
+    /// The description by language code.
+    pub descriptions: BTreeMap<String, String>,
+    /// The most teams each game type takes, indexed by Halo 2's game
+    /// engine number (the map list's 16 bytes); empty when the import has
+    /// no scenario to read them from.
+    pub teams: Vec<u8>,
+}
+
+impl LevelInfo {
+    /// Whether the entry says nothing: the list shows the stem.
+    pub fn is_empty(&self) -> bool {
+        self.names.is_empty() && self.descriptions.is_empty() && self.teams.is_empty()
+    }
+}
+
+/// The picture of level `stem` in the game's store folder `game_dir`: the
+/// first of [`PREVIEW_FILES`] that is a file, `None` when the level has none.
+pub fn preview_path(game_dir: &std::path::Path, stem: &str) -> Option<std::path::PathBuf> {
+    let dir = level_dir(game_dir, stem);
+    PREVIEW_FILES.iter().map(|f| dir.join(f)).find(|p| p.is_file())
+}
+
 /// One level the store holds: what the build on load starts from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LevelEntry {
@@ -56,6 +91,18 @@ pub struct LevelEntry {
     /// Keys this level reads from a variant file instead of the main file,
     /// with the variant's name.
     pub variants: BTreeMap<TagKey, String>,
+    /// The level's own name, description and team counts, for the map list.
+    pub info: LevelInfo,
+}
+
+#[derive(Serialize, Deserialize)]
+struct InfoFile {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    names: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    descriptions: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    teams: Vec<u8>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -67,6 +114,8 @@ struct File {
     scenario: String,
     #[serde(default)]
     variants: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    info: Option<InfoFile>,
 }
 
 /// File-name form of a group: its four characters, or eight hex digits.
@@ -117,6 +166,13 @@ impl LevelEntry {
             if let Some(e) = Self::read_in(game, root, stem)? {
                 return Ok(Some((game, e)));
             }
+        }
+        // A level's map name carries its game (`halo3_zanzibar`,
+        // `halo1_a30`, `Game::map_name`).
+        if let Some((game, bare)) = crate::key::split_map_name(stem)
+            && let Some(e) = Self::read_in(game, root, bare)?
+        {
+            return Ok(Some((game, e)));
         }
         Ok(None)
     }
@@ -180,6 +236,11 @@ impl LevelEntry {
                 .iter()
                 .map(|(k, v)| (key_text(k), v.clone()))
                 .collect(),
+            info: (!self.info.is_empty()).then(|| InfoFile {
+                names: self.info.names.clone(),
+                descriptions: self.info.descriptions.clone(),
+                teams: self.info.teams.clone(),
+            }),
         };
         toml::to_string(&f).expect("a level entry serializes")
     }
@@ -206,6 +267,10 @@ impl LevelEntry {
             sandbox: f.sandbox,
             scenario,
             variants,
+            info: f
+                .info
+                .map(|i| LevelInfo { names: i.names, descriptions: i.descriptions, teams: i.teams })
+                .unwrap_or_default(),
         })
     }
 }

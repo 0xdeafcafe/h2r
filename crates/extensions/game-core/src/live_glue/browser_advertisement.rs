@@ -19,7 +19,8 @@ fn map_category(selected: map_select::Category, packaged: bool) -> Option<MapCat
     match (selected, packaged) {
         (Category::Halo1, _) => Some(MapCategory::HaloCe),
         // The browser has no Custom Maps: another console sees a mod.
-        (Category::Custom | Category::Mods, _) => Some(MapCategory::Mods),
+        // Nor a Halo 3 category: a converted Halo 3 map is a mod to it.
+        (Category::Custom | Category::Mods | Category::Halo3, _) => Some(MapCategory::Mods),
         (Category::Halo2, false) => Some(MapCategory::Halo2),
         (Category::MapPack, false) => Some(MapCategory::MapPack),
         // A package over a retail slot may consist of the base alone.
