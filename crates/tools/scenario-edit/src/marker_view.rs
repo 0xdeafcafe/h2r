@@ -89,7 +89,7 @@ impl Placed {
             };
         }
         let number = self.number.and_then(|n| u32::try_from(n).ok());
-        mesh_turned(&self.marker.kind, colour, number, form, &self.place, eye)
+        turned(&self.marker.kind, colour, number, form, &self.place, eye, selected)
     }
 
     /// The box round the placed mesh.
@@ -113,6 +113,38 @@ pub fn mesh_turned(
     place: &Place,
     eye: impl Into<Option<Vec3>>,
 ) -> Mesh {
+    turned(kind, colour, number, form, place, eye, false)
+}
+
+/// [`mesh_turned`] with the plate always drawn at its full on-screen
+/// size, however far the eye (a reference sheet of every kind).
+pub fn mesh_turned_always(
+    kind: &Kind,
+    colour: [f32; 3],
+    number: Option<u32>,
+    form: Form,
+    place: &Place,
+    eye: impl Into<Option<Vec3>>,
+) -> Mesh {
+    turned(kind, colour, number, form, place, eye, true)
+}
+
+/// The largest scale a plate takes (constant on screen out to 24 units,
+/// then shrinking), so the overview's plates do not pile into discs.
+pub const PLATE_MAX_SCALE: f32 = 3.0;
+/// Past this distance from the eye a plate is not drawn (the pad ring is);
+/// a selected marker keeps its plate at any distance.
+pub const PLATE_HIDE: f32 = 48.0;
+
+fn turned(
+    kind: &Kind,
+    colour: [f32; 3],
+    number: Option<u32>,
+    form: Form,
+    place: &Place,
+    eye: impl Into<Option<Vec3>>,
+    keep: bool,
+) -> Mesh {
     let mut mesh = kind.mesh_in(form, colour).placed(place);
     if kind.parts(form).has(Part::Plate)
         && let (Some(at), Some(plate)) = (kind.plate_at(), kind.plate(number, colour))
@@ -125,7 +157,14 @@ pub fn mesh_turned(
             if to[0] != 0.0 || to[1] != 0.0 {
                 face = Place::facing(at, to[1].atan2(to[0]));
             }
-            size = icon_scale(to.iter().map(|c| c * c).sum::<f32>().sqrt());
+            let d = to.iter().map(|c| c * c).sum::<f32>().sqrt();
+            if d > PLATE_HIDE && !keep {
+                return mesh;
+            }
+            size = icon_scale(d);
+            if !keep {
+                size = size.min(PLATE_MAX_SCALE);
+            }
         }
         mesh.extend(plate.scaled(size).placed(&face));
     }
@@ -185,16 +224,19 @@ fn place_of(m: &Marker) -> Place {
 }
 
 /// The fill of a sphere's walls, as a fraction of a full wall's opacity
-/// kept: 0.10 of the colour over the picture, outlined by its rings.
-const SPHERE_FILL: f32 = 0.10;
-/// The same for a trigger volume's walls: 0.08.
-const VOLUME_FILL: f32 = 0.08;
+/// kept: 0.04 of the colour over the picture, outlined by its rings.
+const SPHERE_FILL: f32 = 0.04;
+/// The same for a selected trigger volume's walls: 0.03. An unselected
+/// volume draws no faces and its lines at half alpha.
+const VOLUME_FILL: f32 = 0.03;
+/// The alpha an unselected volume's outline keeps.
+const VOLUME_LINE: f32 = 0.5;
 
 /// Draw `p` as an outline with a faint fill so the structure behind it
 /// shows: a volume's or sphere's walls keep their outline lines and a
 /// fraction of their fill, and a volume's floor grid only shows while it
 /// is `selected`.
-fn soften(p: &Placed, selected: bool, faces: &mut [Vertex], lines: &mut Vec<Vertex>) {
+fn soften(p: &Placed, selected: bool, faces: &mut Vec<Vertex>, lines: &mut Vec<Vertex>) {
     let fill = match &p.marker.kind {
         Kind::Volume(_, Solid::Sphere { .. }) => SPHERE_FILL,
         Kind::Volume(..) => VOLUME_FILL,
@@ -203,6 +245,12 @@ fn soften(p: &Placed, selected: bool, faces: &mut [Vertex], lines: &mut Vec<Vert
         }
         _ => return,
     };
+    if matches!(p.marker.kind, Kind::Volume(..)) && !selected {
+        faces.clear();
+        for v in lines.iter_mut() {
+            v.alpha *= VOLUME_LINE;
+        }
+    }
     let full = game_markers::form::WALL_LOW;
     for v in faces {
         v.alpha = (v.alpha * fill / full).min(fill);
@@ -826,8 +874,8 @@ mod tests {
         }
     }
 
-    /// A placed marker with no eye is the front-facing mesh, and with one
-    /// it has the same pieces turned.
+    /// A placed marker with no eye is the front-facing mesh, and with a
+    /// near one it has the same pieces turned.
     #[test]
     fn a_placed_marker_without_an_eye_is_its_front_facing_mesh() {
         let scenario = open(fixture::fixture());
@@ -835,7 +883,9 @@ mod tests {
         let palette = Palette::default();
         for p in &all {
             assert_eq!(p.mesh_toward(&palette, false, Form::Edit, None), p.mesh(&palette, false));
-            let toward = p.mesh_toward(&palette, false, Form::Edit, Some([50.0, 50.0, 10.0]));
+            // Near enough that the plate is drawn (inside PLATE_HIDE).
+            let at = p.place.at;
+            let toward = p.mesh_toward(&palette, false, Form::Edit, Some([at[0] + 6.0, at[1] + 6.0, at[2] + 2.0]));
             assert_eq!(toward.lines.len(), p.mesh(&palette, false).lines.len());
             assert_eq!(toward.tris.len(), p.mesh(&palette, false).tris.len());
         }

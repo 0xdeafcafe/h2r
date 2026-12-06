@@ -1705,3 +1705,42 @@ fn a_reconnect_to_the_same_process_keeps_the_session() {
     assert!(matches!(play.conn, Conn::Reconnecting { .. }), "the link is still being retried");
     assert!(app.pairing.resolver.admits(stamp));
 }
+
+/// The pill and the status line agree through a launch: `Starting ...` while
+/// the game comes up, still so after the world revision moves under the
+/// load (the launch is not cancelled), and `Game running` once the finder
+/// sees the game, even with a second game in the finder.
+#[test]
+fn the_pill_says_starting_through_a_launch_then_one_game_running() {
+    let t = Temp::new("launch-pill");
+    let own = Game::start("launch-own", "example", SessionKind::Local);
+    let other = Game::start("launch-other", "example", SessionKind::Local);
+    let mut app = editor(&t);
+    let mut play = Play::new();
+    play.child = Some(std::process::Command::new("sleep").arg("30").spawn().unwrap());
+    play.child_endpoint = Some(Endpoint::Unix(own.path.clone()));
+    play.own_game = Some(("example".into(), true));
+    play.waiting = Waiting::Launch;
+    play.pending_spawn = Some(Destination::Position([1.0, 2.0, 3.0]));
+    assert_eq!(play.link_view(&app).text, "Starting example\u{2026}");
+
+    // The level loading moves the world revision: the launch stays.
+    play.play_world = app.session.world_rev().wrapping_add(1);
+    play.update_at(&mut app, Instant::now());
+    assert_eq!(play.waiting, Waiting::Launch);
+    assert!(play.pending_spawn.is_some());
+    assert_eq!(play.link_view(&app).text, "Starting example\u{2026}");
+
+    // Both games answer: the one Studio started is one game running.
+    play.finder = finder_for(&[&own, &other]);
+    until(&mut play, &mut app, "both games found", |p, _| p.finder.running().len() == 2);
+    play.update_at(&mut app, Instant::now());
+    assert!(play.own_announced);
+    assert_eq!(play.link_view(&app).text, "Game running");
+    let n = play.notice(&app).unwrap();
+    assert_eq!(n.socket, Some(own.path.clone()));
+    if let Some(mut c) = play.child.take() {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+}

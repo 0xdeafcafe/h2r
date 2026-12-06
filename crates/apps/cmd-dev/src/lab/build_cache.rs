@@ -349,6 +349,18 @@ pub(super) fn checkout_command(cfg: &HostConfig, commit: &str) -> Result<Command
     Ok(cmd)
 }
 
+/// Fetch and check out the Git LFS content of the commit checked out in
+/// `src/current` (`git lfs pull`). The lab's git calls skip the LFS smudge
+/// filter, so a checkout holds pointer text until this runs. It fetches
+/// from the host repo's remote: a commit whose LFS objects were never
+/// pushed there fails, and `boot`'s `build.rs` then stops the build on the
+/// pointer (docs/apps/cli/lab.md, "Git LFS content").
+pub(super) fn lfs_command(cfg: &HostConfig) -> Command {
+    let mut cmd = transfer::git(&cfg.dir("src/current"));
+    cmd.env_remove("GIT_LFS_SKIP_SMUDGE").args(["lfs", "pull"]);
+    cmd
+}
+
 pub(super) fn matches_stamp(dir: &Path, key: &str) -> Result<bool> {
     let stamp = match fs::read(dir.join("image.json")) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
@@ -1082,5 +1094,20 @@ mod tests {
         let here = disk(&std::env::temp_dir()).unwrap();
         assert!(here.total_bytes > 0 && here.free_bytes <= here.total_bytes);
         assert!(disk(Path::new("/definitely/not/here")).is_none());
+    }
+
+    #[test]
+    fn lfs_pull_runs_in_the_checkout_with_smudge_on() {
+        let dir = scratch("lfs");
+        let cmd = lfs_command(&config(&dir));
+        assert_eq!(cmd.get_current_dir(), Some(cfg_src(&dir).as_path()));
+        let args: Vec<_> = cmd.get_args().collect();
+        assert_eq!(args, ["lfs", "pull"]);
+        let skip = cmd.get_envs().find(|(k, _)| *k == "GIT_LFS_SKIP_SMUDGE");
+        assert_eq!(skip, Some((std::ffi::OsStr::new("GIT_LFS_SKIP_SMUDGE"), None)));
+    }
+
+    fn cfg_src(root: &Path) -> PathBuf {
+        config(root).dir("src/current")
     }
 }
