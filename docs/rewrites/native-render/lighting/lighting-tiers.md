@@ -1,7 +1,7 @@
 # Lighting tiers: what Retail, Vibey and Dynamic draw next
 
-Status: Design. Slice 1, leak-free receivers, is built and has tests written but not yet run, nor a lab bake: the first three rows and the mip row of "No leaks, no seams", and the receivers' smooth normals ("Smooth normals"), in `receivers.rs`, `sun.rs`, `paths.rs`, `gpu_paths.rs` and `finish.rs`, with `BAKE_VERSION` 5. The other slices are not built.
-Code: `crates/tools/light-bake/src/` (`receivers.rs`, `sun.rs`, `finish.rs`, `bsp.rs`), `crates/formats/content/src/lightmap_bundle.rs`, `crates/formats/shaders/src/psh/wgsl.rs` (`lightmap_arm`, `xps_sun_lit`, `LightmapArmBlock`), `crates/rewrites/native-render/src/` (`bundle_world.rs`, `sun_world.rs`, `contact_ao.rs`), `crates/extensions/game-render/src/lightmap_state.rs`.
+Status: Design. Slice 1, leak-free receivers, is built and has tests written but not yet run, nor a lab bake: the first three rows and the mip row of "No leaks, no seams", and the receivers' smooth normals ("Smooth normals"), in `receivers.rs`, `sun.rs`, `paths.rs`, `gpu_paths.rs` and `finish.rs`. Slice 2, the shade layer baked, is built with its tests written but not yet run, nor a lab bake: "The bake's steps", "Density per page" and the shade layer's crop in `shade.rs` and `bsp.rs`, bundle version 3 in `lightmap_bundle.rs`, with `BAKE_VERSION` 6. The other slices are not built.
+Code: `crates/tools/light-bake/src/` (`receivers.rs`, `sun.rs`, `shade.rs`, `finish.rs`, `bsp.rs`), `crates/formats/content/src/lightmap_bundle.rs` (and `lightmap_bundle/irradiance.rs`, the arm's shade on the CPU), `crates/formats/content/src/lightmap_recipe.rs`, `crates/formats/shaders/src/psh/wgsl.rs` (`lightmap_arm`, `xps_sun_lit`, `LightmapArmBlock`), `crates/rewrites/native-render/src/` (`bundle_world.rs`, `sun_world.rs`, `contact_ao.rs`), `crates/extensions/game-render/src/lightmap_state.rs`.
 Switch: none of its own. The Lighting and Lightmaps rows ([graphics-options.md](../post/graphics-options.md)), listed in [switches.md](../../../runtime/switches.md).
 
 | Tier | Rows | Must read as | Gets its difference from |
@@ -58,7 +58,7 @@ BSPs is over 51% covered.
 | Bundle bytes a BSP, Quest | 48 MB (**Design**) | the same picker, with `shade` capped at 2x |
 | A layer's edge | 4096 texels | the picker clamps a page's density to it |
 | Bake footprint | 12 GiB, not raised ([lab-bakes.md](../../../apps/cli/lab-bakes.md)) | the transport sets the peak, 6.8 GB on 05a; this design adds under 200 MB |
-| Working memory a page group | `bsp::GROUP_BYTES`, 384 MiB | `shade` texels count towards `bsp::group_bytes` |
+| Working memory a page group | `bsp::GROUP_BYTES`, 384 MiB | the shade step runs a page at a time after its group's sun pass, outside `bsp::group_bytes`: about 40 bytes a shade texel while the page is worked, then 2 bytes a texel a sun held to the end |
 | Bake time a BSP | the transport's, about 110 s on 05a BSP 0 | the new steps add under 5 s (**Estimate**, "The shade layer") |
 
 In VR the Retail and Vibey tiers add one texture fetch a lit pixel and no
@@ -117,6 +117,21 @@ step is under a second of tracing a BSP (**Estimate**). A caster thinner
 than a shade texel keeps its mean shade through the soft rule and loses
 only its sharpness.
 
+Built in `shade::bake_page`, a page at a time, each sun alone:
+
+| Rule | Where |
+|---|---|
+| A shade texel's receiver is its centre on the page triangle whose UVs hold it, the last of several | `shade::rasterise` |
+| A hard ray lifts by `SunParams::lift` along the triangle's own normal; facing away by the smooth normal is blocked at `t` 0 | `shade::ray` |
+| A first hit that is a back face nearer than one page texel (at most `sun::MAX_VOID_DISTANCE`) is void; the texel takes most of its chart neighbours' answers, as `sun::fill_void` does | `shade::outcome`, `shade::fill_void` |
+| A back face farther off: the ray started inside a solid, which is contact, `t` 0, so a wall's foot draws hard | `shade::outcome` |
+| A bisect ray that is void counts as blocked at contact | `shade::sun_layer` |
+| Distance and penumbra take the nearest edge point of the texel's own chart | `shade::Buckets` |
+| A soft texel past `SPREAD` takes `V` bilinear over its chart's page texels; a thin caster's soft texels take their page texel's own `V`, so the page texel's mean is kept | `shade::sun_layer`, `shade::v_at` |
+| A soft texel stores `p` as 255 and no other does, so a halved layer knows its soft texels | `shade::halve` |
+| Uncovered texels of the crop take their neighbours' over the gutter (`finish::GUTTER` page texels) | `shade::fill_gutter` |
+| Mips are box means down to `finish::MIP_FLOOR`; a mip's distance stays in mip 0's shade texels | `shade::with_mips` |
+
 ### The arm
 
 ```text
@@ -142,16 +157,31 @@ default: see "Decisions").
 3. Over the BSP's byte limit, the pages with the least edge length a byte
    drop one step at a time, in page order, until the bundle fits.
 
-The manifest's one `scale` becomes a width and height a layer, beside the
-bytes and digest `LayerDigest` holds, and the bundle's version goes to 3. The loader refuses version 2
-by name, the BSP draws retail, and its log line names the command that
-re-bakes it (`relight::load_bundle`, `BundleError`).
+Built: rules 1 and 2 in `shade::bake_page` and `shade::wanted_density`,
+with the cap from the recipe's `shade_density`; rule 3 in `shade::pick`
+over every page once the last is baked (`bsp::settle_shades`), against
+`shade::BYTE_LIMIT` (192 MiB) less the base layers' bytes. A page never
+drops under 1x, and a dropped page's layer is halved from the one it was
+baked at (`shade::halve`: each texel from the four under it, distance and
+width halved into the new texels), not traced again.
+
+The manifest's `scale` stays the base layers' density. Each page in it
+names its `shade` layers' crop, width, height and mips
+(`lightmap_bundle::ShadeShape`), beside the bytes and digest `LayerDigest`
+holds, and the bundle's version is 3. The loader refuses an older version
+by name (`BundleError::Outdated`, whose text says to bake it again), the
+BSP draws retail, and its log line names the command that re-bakes it
+(`relight::load_bundle`, `lightmap_state::bake_command`). A Halo 3 import
+of version 2 is refused the same way and is imported again.
 
 **Crop.** A page's layers cover the bounding rectangle of its covered
-texels plus the gutter; the manifest gives the rectangle, and the arm's
-block, which is per page (`bundle_world::BundleLayers::block`), carries the
-scale and offset from page coordinates. Page numbers, charts and the `1f`
-coordinates stay retail's.
+texels plus the gutter (`shade::crop`); the manifest gives the rectangle,
+and the arm's block, which is per page (`bundle_world::BundleLayers::block`),
+carries the scale and offset from page coordinates. Page numbers, charts
+and the `1f` coordinates stay retail's. The `shade` layers are cropped;
+the base layers stay whole pages until the arm's block carries the crop
+(slice 3), so the arm that draws `sun.w` reads a version 3 bundle as it
+read version 2.
 
 ### No leaks, no seams
 
@@ -159,10 +189,10 @@ coordinates stay retail's.
 |---|---|---|---|
 | Light or shade crosses a wall at a chart's edge | a footprint that extrapolates its triangle's plane past the edge lands behind the wall or under it | a footprint point outside its triangle moves to the chart triangle that covers its UV, or to the nearest point of its own; a segment from the texel's centre to it that is blocked ends at the hit | yes: `receivers::resolve` |
 | A shadow stops a texel short of a chart's edge | a texel whose centre no triangle covers takes the gutter fill's average (`finish::fill`) | a CPU pass gives each uncovered texel that a triangle overlaps a receiver at the triangle's nearest point, so it is sampled, not filled | yes: `receivers::edge_receivers` |
-| A buried texel reads as shadow | a sun ray that starts inside a solid meets a back face and reads as blocked; only the paths count back faces (`finish::BURIED`) | a sun or hard ray whose first hit is a back face nearer than one texel is void: left out of `V`, and a texel all of whose rays are void (a shade texel, from slice 2) takes its chart neighbours' | sun rays: `sun::visibility_pages`, `sun::fill_void`; hard rays come with slice 2 |
+| A buried texel reads as shadow | a sun ray that starts inside a solid meets a back face and reads as blocked; only the paths count back faces (`finish::BURIED`) | a sun or hard ray whose first hit is a back face nearer than one texel is void: left out of `V`, and a texel all of whose rays are void (a shade texel, from slice 2) takes its chart neighbours' | yes: sun rays in `sun::visibility_pages`, `sun::fill_void`; hard rays in `shade::outcome`, `shade::fill_void` |
 | Two charts on one world edge differ | `finish.rs`: "Seams between charts are not stitched" | a stitch after the denoise: pairs of chart edges with the same end points, sampled along the edge, three relaxations that move both sides' edge texels to their mean, for every layer | slice 4 |
 | Charts bleed at a distance | a gutter of 4 texels at mip 0 alone (`finish::GUTTER`) is under a texel a few mips down | the fill runs on every mip, and the mip chain ends where a page's shorter edge is 8 texels | yes: `finish::MIP_FLOOR` |
-| Contact gap or acne | the sun's rays lift 2e-3 world units (`SunParams::lift`) | hard rays lift by the same; `p` falls to 0 at contact, so the drawn edge there is the pixel floor | slice 2 |
+| Contact gap or acne | the sun's rays lift 2e-3 world units (`SunParams::lift`) | hard rays lift by the same; `p` falls to 0 at contact, so the drawn edge there is the pixel floor | yes: `shade::ray`, `shade::outcome` |
 
 `BAKE_VERSION` rises with each row, so every state hash changes and every
 BSP re-bakes once.
@@ -186,14 +216,22 @@ flat normal.
 
 ### Proofs
 
-| Property | Test, on `sun.rs`'s floor and wall and new invented rooms |
-|---|---|
-| Sharp at contact | at 4x, the drawn edge 0.1 units from the wall's foot is under 1/8 of a retail texel wide (10% to 90%) |
-| Soft with distance | at the shadow of the wall's top, the width is `2 t tan(radius)` within 20% |
-| No blobs | a pole a quarter of a shade texel wide: the mean drawn shade along its shadow is the 64-ray `V` within 0.02 |
-| No leaks | a floor chart that runs under a wall: no texel behind the wall is lit over 2 of 255, and none in front is darkened |
-| Seams | two charts on one floor edge differ by under 2 of 255 after the stitch |
-| Faithful | `ambient` is unchanged by the shade step; the page's mean `k * V` moves by under 1% between version 2 and 3 |
+| Property | Test, on `sun.rs`'s floor and wall and new invented rooms | Built (`light_bake::tests::shade`, read through `Bundle::drawn_shade`) |
+|---|---|---|
+| Sharp at contact | at 4x, the drawn edge 0.1 units from the wall's foot is under 1/8 of a retail texel wide (10% to 90%) | `the_edge_is_sharp_at_contact`: a box's shadow side, 0.1 units from its foot |
+| Soft with distance | at the shadow of the wall's top, the width is `2 t tan(radius) / dot(n, sun)` on the floor within 20% | `the_edge_is_soft_with_distance` |
+| No blobs | a pole a quarter of a shade texel wide: the mean drawn shade along its shadow is the 64-ray `V` within 0.02 | `a_thin_pole_keeps_its_mean_shade`, at 2x, a pole the hard rays miss; the drawn shade at the shade texels' centres |
+| No leaks | a floor chart that runs under a wall: no texel behind the wall is lit over 2 of 255, and none in front is darkened | `the_shade_layer_does_not_leak` |
+| Seams | two charts on one floor edge differ by under 2 of 255 after the stitch | slice 4 |
+| Faithful | `ambient` is unchanged by the shade step; the page's mean `k * V` moves by under 1% between version 2 and 3 | `the_shade_keeps_the_pages_mean_light`; `ambient` by construction: the step reads only `V` and the geometry |
+
+The thin-caster rule finds a caster only where the page texel's `V`
+parts from the rebuilt shade by over 0.1, so a quarter-shade-texel pole is
+caught at 1x and 2x (its page texel's `V` falls by a quarter or an eighth)
+and not at 4x, where it falls by a sixteenth and the drawn shade there
+stays lit. The picker's tests are `each_page_takes_the_least_density_under_the_target`
+and `the_picker_holds_a_byte_limit`; version 2's refusal is
+`lightmap_bundle::tests::a_version_2_bundle_is_refused_by_name`.
 
 ## Vibey: the look terms
 
@@ -294,7 +332,7 @@ stopped at once.
 |---:|---|---|---|---|---|
 | 0 | Measure | Sonnet | the census prints each page's covered rectangle, coverage and texel size in world units, and `h2 lighting measure` the baked bundles' populated texels, rectangles and sun share; a note with the tiers' costs ([note](../notes/2026-12-06-lightmap-coverage.md) holds what has run) | `receivers_mesh` census tests on invented pages | `profile.gpu` over Retail, Vibey and Dynamic, flat at 4K and in a two-eye draw; `host.memory`; the manifest's `k` against mean `ambient` on 05a |
 | 1 | Leak-free receivers (built) | Opus | the first three rows and the mip row of "No leaks, no seams"; "Smooth normals" | the no-leak room; an edge texel is sampled, not filled; a ray that starts inside a solid is void; a texel normal is smooth across a facet edge | bake; `render.compare` against the old bundle at wall feet |
-| 2 | The shade layer, baked | Opus | hard rays, bisect, distance, penumbra, the picker, the crop, bundle version 3 | "Proofs" on the baked layers through `lightmap_bundle::irradiance`; the picker holds a byte limit | bake: seconds and bytes a BSP against the note |
+| 2 | The shade layer, baked (built) | Opus | hard rays, bisect, distance, penumbra, the picker, the crop, bundle version 3 | "Proofs" on the baked layers through `lightmap_bundle::irradiance`; the picker holds a byte limit | bake: seconds and bytes a BSP against the note |
 | 3 | The arm draws it | Sonnet | `bundle_world`'s sixth view, the crop in the block, the smoothstep | `shaders/tests/lightmap_arm.rs`: the draw equals the CPU reference; version 2 draws retail, named once | `render.capture` pairs Retail against Rebaked; `profile.gpu`; `sim.hashes` equal |
 | 4 | Stitch and channels | Sonnet | the seam stitch; `sky`, `contact`, `bounce` | the seam room; a sealed room's `sky` is 0, an open floor's 1; a red wall's floor has `bounce` above 0 | bake; each channel's mean a BSP in the bake's line of `run.log` |
 | 5 | Vibey's look | Sonnet | the block's terms, the recipe's `look`, `lighting.look` | identity terms draw Retail's pixels; each term against its formula on the CPU | a sheet a term on 05a and 03a for the owner; `profile.gpu` |

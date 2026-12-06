@@ -724,7 +724,7 @@ rows reads what the frame drew, not what the loader took
            "why": "….h2lm was baked for another state (the lights or the recipe changed)",
            "hash": "<state hash>", "hash_error": null, "bundle_hash": "<the drawn bundle's>",
            "tier": "final", "path": "…/lightmaps/ascension-bsp0/<hash>.h2lm", "bytes": 52428800,
-           "recipe": {"density": 2, "sun_radius_deg": 0.27, "sky_gain": 1.0, "fill": 1.0,
+           "recipe": {"density": 2, "shade_density": 4, "sun_radius_deg": 0.27, "sky_gain": 1.0, "fill": 1.0,
                       "calibrate": "retail", "tier": "final"},
            "bake_command": "h2 lighting lightmaps ascension --bsp 0",
            "installed": true, "refused": null}],

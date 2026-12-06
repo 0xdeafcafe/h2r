@@ -10,7 +10,7 @@
 //! divides by pi; the Halo 2 arm puts `E` where the pass read the lightmap
 //! colour.
 
-use super::{Basis, Bundle, HALO2_VECTOR_SCALE, f16_unpack, rgb9e5_unpack, snorm8_unpack};
+use super::{Basis, Bundle, HALO2_VECTOR_SCALE, SHADE_SPREAD, f16_unpack, rgb9e5_unpack, snorm8_unpack};
 
 /// Rec. 709 luminance weights, the ones Halo 3's shader takes the dominant
 /// direction with.
@@ -198,6 +198,99 @@ impl Bundle {
                 })
             }
         }
+    }
+}
+
+/// `smoothstep(a, b, x)` as WGSL has it.
+pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The `t` in `0..=1` whose `3 t^2 - 2 t^3` is `v` (clamped to `0..=1`).
+pub fn inverse_smoothstep(v: f32) -> f32 {
+    let v = v.clamp(0.0, 1.0);
+    0.5 - ((1.0 - 2.0 * v).asin() / 3.0).sin()
+}
+
+/// The shade the arm draws from a `shade` texel's `[d, p]`, both in `0..=1`
+/// (lighting-tiers.md, "The arm"): `sd = (d - 0.5) * 2 * SPREAD` shade
+/// texels, lit side positive, `half = max(p * SPREAD * edge, floor)`, and
+/// `smoothstep(-half, half, sd)`. `edge` is the tier's (1 at Retail);
+/// `floor` is the screen pixel's half footprint in shade texels
+/// (`0.5 * fwidth(uv * shade_size)`). A half of 0 is a step at the edge.
+pub fn shade_of(dp: [f32; 2], edge: f32, floor: f32) -> f32 {
+    let sd = (dp[0] - 0.5) * 2.0 * SHADE_SPREAD;
+    let half = (dp[1] * SHADE_SPREAD * edge).max(floor);
+    if half > 0.0 {
+        smoothstep(-half, half, sd)
+    } else if sd > 0.0 {
+        1.0
+    } else if sd < 0.0 {
+        0.0
+    } else {
+        0.5
+    }
+}
+
+/// The `[d, p]` of a soft texel, one whose edge is wider than the layer
+/// resolves: `p` at `SPREAD` and the `d` that [`shade_of`] (edge 1, no
+/// floor) turns into visibility `v`.
+pub fn soft_texel(v: f32) -> [f32; 2] {
+    [inverse_smoothstep(v), 1.0]
+}
+
+/// A `shade` texel's stored bytes as `[d, p]` in `0..=1`.
+pub fn unorm_pair(t: [u8; 2]) -> [f32; 2] {
+    t.map(|b| f32::from(b) / 255.0)
+}
+
+/// `[d, p]` in `0..=1` as `Rg8Unorm` stores it, to the nearest step.
+pub fn unorm_pack(dp: [f32; 2]) -> [u8; 2] {
+    dp.map(|v| if v.is_nan() { 0 } else { (v.clamp(0.0, 1.0) * 255.0).round() as u8 })
+}
+
+impl Bundle {
+    /// Sun `sun`'s `[d, p]` on `page` at page coordinates `uv` (`[0, 1]`
+    /// over the page), filtered bilinearly over mip 0 of the shade layer
+    /// as the arm's sampler does, clamped at the crop's edge; `None` where
+    /// the page has no shade layer or no such sun.
+    pub fn shade_at(&self, page: u32, sun: usize, uv: [f32; 2]) -> Option<[f32; 2]> {
+        let p = self.pages.iter().find(|p| p.index == page)?;
+        let s = p.shade.as_ref()?;
+        let layer = s.mips.first()?.get(sun)?;
+        let at = |x: u32, y: u32| unorm_pair(layer[(y * s.width + x) as usize]);
+        if (s.width, s.height) == (1, 1) {
+            return Some(at(0, 0));
+        }
+        let density = s.width / s.crop[2].max(1);
+        let d = density as f32;
+        let coord = |k: usize, size: u32, origin: u32, n: u32| {
+            let texel = uv[k] * size as f32;
+            ((texel - origin as f32) * d - 0.5).clamp(0.0, (n - 1) as f32)
+        };
+        let (x, y) = (coord(0, p.width, s.crop[0], s.width), coord(1, p.height, s.crop[1], s.height));
+        let (x0, y0) = (x.floor() as u32, y.floor() as u32);
+        let (x1, y1) = ((x0 + 1).min(s.width - 1), (y0 + 1).min(s.height - 1));
+        let (fx, fy) = (x - x0 as f32, y - y0 as f32);
+        let lerp = |a: [f32; 2], b: [f32; 2], f: f32| [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+        Some(lerp(lerp(at(x0, y0), at(x1, y0), fx), lerp(at(x0, y1), at(x1, y1), fx), fy))
+    }
+
+    /// The shade the arm draws for sun `sun` on `page` at page coordinates
+    /// `uv`: [`shade_of`] the filtered `[d, p]`, or, for a page with no
+    /// shade layer, the baked `V` of the page texel `uv` is in (`sun.w`,
+    /// which a one-texel layer returns). `None` for a page or sun the
+    /// bundle does not have.
+    pub fn drawn_shade(&self, page: u32, sun: usize, uv: [f32; 2], edge: f32, floor: f32) -> Option<f32> {
+        if let Some(dp) = self.shade_at(page, sun, uv) {
+            return Some(shade_of(dp, edge, floor));
+        }
+        let p = self.pages.iter().find(|p| p.index == page)?;
+        let layer = p.mips.first()?.suns.get(sun)?;
+        let texel = |k: usize, n: u32| ((uv[k] * n as f32).floor().max(0.0) as u32).min(n - 1);
+        let i = (texel(1, p.height) * p.width + texel(0, p.width)) as usize;
+        Some(snorm8_unpack(layer.get(i)?[3]))
     }
 }
 

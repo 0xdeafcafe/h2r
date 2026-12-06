@@ -838,3 +838,4 @@ fn a_page_group_is_bounded_by_bytes() {
 }
 
 mod bundle;
+mod shade;

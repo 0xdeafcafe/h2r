@@ -498,7 +498,7 @@ mod tests {
             sh: [vec![[0; 4]; 2], vec![[0; 4]; 2], vec![[0; 4]; 2]],
             suns: vec![vec![[0, 0, 127, 127]; 2]],
         };
-        let page = Page { index: 4, width: 2, height: 1, mips: vec![level] };
+        let page = Page { index: 4, width: 2, height: 1, mips: vec![level], shade: None };
         let path = dir.join(name);
         Bundle::halo2(manifest, vec![page]).write(&path).unwrap();
         path
@@ -527,7 +527,7 @@ mod tests {
             sh: [vec![[30, -20, 10, 0]; 2], vec![[0; 4]; 2], vec![[0; 4]; 2]],
             suns: vec![sun.to_vec(), vec![[0, 0, 127, 127]; 2]],
         };
-        let page = Page { index: 4, width: 2, height: 1, mips: vec![level] };
+        let page = Page { index: 4, width: 2, height: 1, mips: vec![level], shade: None };
         let mut gamma = Bundle::halo2(manifest.clone(), vec![page.clone()]);
         gamma.manifest.transfer = Some(lightmap_bundle::Transfer::Gamma22);
         let gamma = ObjectLight::new(std::sync::Arc::new(gamma));

@@ -166,7 +166,7 @@ impl Page {
 
 /// Barycentrics of `q` in the triangle's UVs, `None` for a triangle of no
 /// UV area.
-fn bary(t: &MeshTri, q: [f32; 2]) -> Option<[f32; 3]> {
+pub(crate) fn bary(t: &MeshTri, q: [f32; 2]) -> Option<[f32; 3]> {
     let [a, b, c] = t.v.map(|v| v.uv);
     let det = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
     if !(det.abs() > 0.0) {

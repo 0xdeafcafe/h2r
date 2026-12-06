@@ -329,6 +329,7 @@ mod tests {
             width: 4,
             height: 4,
             mips: 1,
+            shade: None,
         }];
         Bundle {
             manifest,
@@ -337,6 +338,7 @@ mod tests {
                 width: 4,
                 height: 4,
                 mips: vec![l],
+                shade: None,
             }],
             sh_pages: Vec::new(),
             streams: Vec::new(),
@@ -377,6 +379,7 @@ mod tests {
                 sh: std::array::from_fn(|_| vec![[0; 4]; 4]),
                 suns: vec![vec![[0; 4]; 4]],
             }],
+            shade: None,
         });
         let m = measure(&b).unwrap();
         assert_eq!(m.pages[1].rect, None);

@@ -105,13 +105,16 @@ keeps Halo 3's own:
   BSP's `transport.h2gi`. Both hold pixels derived from the owner's disc
   and stay out of Git and out of packages.
 - **Built.** `content::lightmap_bundle` (`crates/formats/content/src/lightmap_bundle.rs`)
-  writes and reads the file: the magic `H2LM`, version 2, the manifest as
+  writes and reads the file: the magic `H2LM`, version 3, the manifest as
   TOML (basis, checksums, BSP, state hash, tier, scale 1, 2 or 4, each sun's
-  sky, light, direction and colour, the pages, vertex streams and charts, and every
-  layer's name, size and SHA-256), then the layer blobs: pages first, then
-  streams. `Bundle::read` refuses a wrong magic, version, size or digest,
-  each with its own `BundleError`, and a bundle mixing the bases or a chart
-  naming a page or stream it lacks. `Bundle::halo2` builds a Halo 2 bundle;
+  sky, light, direction and colour, the pages with each page's `shade`
+  crop and size, vertex streams and charts, and every
+  layer's name, size and SHA-256), then the layer blobs: pages first, each
+  page's `shade` layers after its base mips ([lighting-tiers.md](lighting-tiers.md),
+  "Retail: the shade layer"), then streams. `Bundle::read` refuses a wrong
+  magic, version, size or digest, each with its own `BundleError` (an older
+  version is `Outdated`, whose text says to bake it again), and a bundle
+  mixing the bases or a chart naming a page or stream it lacks. `Bundle::halo2` builds a Halo 2 bundle;
   `rgb9e5_pack`, `snorm8_pack` and `f16_pack` store the layers;
   `HALO2_VECTOR_SCALE` is `s`; `path_for` gives the file's path.
 
