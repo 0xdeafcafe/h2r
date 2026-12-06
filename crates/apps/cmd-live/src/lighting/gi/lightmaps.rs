@@ -615,6 +615,12 @@ fn bake_one(
             baked.held_footprints
         ));
     }
+    if baked.edge_texels > 0 {
+        line.push_str(&format!(
+            "\n  {} chart edge texels sampled at their triangle's nearest point",
+            baked.edge_texels
+        ));
+    }
     let misses = sky_misses.load(std::sync::atomic::Ordering::Relaxed);
     if misses > 0 {
         line.push_str(&format!(
