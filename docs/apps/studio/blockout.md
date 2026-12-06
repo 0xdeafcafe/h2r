@@ -572,7 +572,7 @@ not wait for it.
 
 ## The agent skill
 
-`.claude/skills/h2-blockout/SKILL.md`, in the shape of
+`.claude/skills/h2-blockout/SKILL.md` is written against the plan, draft and review methods that are built (it stops at the owner's Accept and uses `blockout.check` only once it is ready); the outline below is the fuller design, in the shape of
 `h2-studio-content`: front matter with `name` and a `description` that
 says when to use it, then steps with the commands.
 
