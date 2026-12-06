@@ -129,7 +129,7 @@ pub fn outside(b: &Bsp, s: usize, p: [f32; 3]) -> f32 {
 pub fn surface_at(b: &Bsp, leaf: usize, plane: usize, p: [f32; 3]) -> Option<usize> {
     let l = b.leaves.get(leaf)?;
     let pl = b.planes.get(plane)?.0;
-    let first = usize::from(l.first_ref);
+    let first = l.first_ref as usize;
     (first..first + usize::from(l.ref_count)).find_map(|r| {
         let r = b.refs.get(r)?;
         if usize::from(r.plane & 0x7fff) != plane || r.node == u16::MAX {

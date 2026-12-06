@@ -171,10 +171,12 @@ pub fn convert(src: &CollisionBsp) -> Result<Bsp> {
         .iter()
         .map(|l| {
             Ok(Leaf {
-                flags: u8::try_from(l.flags).map_err(|_| Error::TooBig {
+                // Halo 2's leaf has flag bit 0 only: bits 1 to 7 of its
+                // byte belong to the first reference (tags::collision::Leaf).
+                flags: u8::try_from(l.flags).ok().filter(|f| *f <= 1).ok_or(Error::TooBig {
                     what: "leaf flags",
                     value: l.flags.into(),
-                    max: 0xff,
+                    max: 1,
                 })?,
                 ref_count: u8::try_from(l.ref_count).map_err(|_| Error::TooBig {
                     what: "leaf 2D reference count",
@@ -182,9 +184,9 @@ pub fn convert(src: &CollisionBsp) -> Result<Bsp> {
                     max: 0xff,
                 })?,
                 first_ref: if l.ref_count == 0 && l.first_ref == u32::MAX {
-                    u16::MAX
+                    0xffff
                 } else {
-                    index16("leaf first 2D reference", l.first_ref)?
+                    index16("leaf first 2D reference", l.first_ref)?.into()
                 },
             })
         })

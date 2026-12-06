@@ -136,7 +136,7 @@ The engine passes a pointer to element `+4`, so its own offsets (`0x00` nodes ..
 |---|---|---|---|
 | nodes (`+0x04`) | 8 | `u16 plane`, `back` = 24-bit at `+2`, `front` = 24-bit at `+5`; bit 23 = leaf, `0xffffff` = none | E (`0x001de6d0`, `0x0014a280`): child read as `i32 at +1 + 3*side >> 8`, side 1 when `n.p - d >= 0`. V |
 | planes (`+0x0c`) | 16 | `nx, ny, nz, d`; `n.p - d = 0` | E, V: all unit length within 1e-3 |
-| leaves (`+0x14`) | 4 | `u8 flags`, `u8 ref_count`, `u16 first_ref` (0xffff when empty) | E (`0x001ddea0`) |
+| leaves (`+0x14`) | 4 | `u8 flags`, `u8 ref_count`, `u16 first_ref` (0xffff when empty); flags bit 0 is the flag, bits 1-7 carry `first_ref` bits 16-22 (below) | E (`0x001ddea0`, `0x001de6d0`); V bits 1-7 clear |
 | refs (`+0x1c`) | 4 | `u16 plane` (bit 15 flip), `u16 node` (bit 15 set = surface, low 15 bits) | E (`0x001ddea0`, `0x001dea00`) |
 | 2d nodes (`+0x24`) | 16 | `a, b, d` floats (`a*x + b*y - d`), `back` `i16` at `+0xc`, `front` `i16` at `+0xe`, bit 15 = surface | E (`0x001de220`) |
 | surfaces (`+0x2c`) | 8 | `u16 plane` (bit 15 flip), `u16 first_edge`, `u8 flags`, `u8 breakable_surface` (0xff none), `u16 material` | E (`0x001de2c0`, `0x001de6d0`) |
@@ -147,6 +147,22 @@ The engine passes a pointer to element `+4`, so its own offsets (`0x00` nodes ..
 `edge.right_surface == surface` take `end_vertex` and continue at
 `reverse_edge`, otherwise take `start_vertex` and continue at `forward_edge`,
 until the first edge comes round again. This yields each surface's polygon.
+
+**Wide leaves.** The engine tests leaf flag bit 0 only (`0x001de6d0`);
+`0x001ddea0` reads no flags. Retail leaves leave bits 1-7 clear
+(`tags` test `collision_leaves`, `--ignored`, every `coll` and `sbsp`
+on the disc). A converted BSP with more than 65,535 2D references
+(Halo 3's Valhalla) stores a leaf's first reference as
+
+```
+first = u16 at +2 | (flags >> 1) << 16      up to 2^23 - 1
+```
+
+`tags::collision::leaf_first` and `leaf_bytes` read and write it, and
+`Leaf::first_ref` holds the whole value; `sim_collision::bsp::Leaf::first`
+reads it in the Rust queries. The lifted `0x001ddea0` (sphere and volume
+query, reached through `0x001dde10`) reads the `u16` only, so on such a
+BSP its reference runs past 65,535 are wrong.
 
 Names `back`/`front`, `left`/`right` and `forward`/`reverse` describe what the
 engine does with them (child chosen when the point is on the negative/positive

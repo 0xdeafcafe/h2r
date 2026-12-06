@@ -125,13 +125,37 @@ pub struct Node3d {
 /// `n . p - d == 0`. Stored `[nx, ny, nz, d]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Plane(pub [f32; 4]);
-/// 4 bytes: `+0` flags (bit 0 changes the engine's inside/outside classification),
-/// `+1` reference count, `+2` first reference.
+/// 4 bytes: `+0` flags (bit 0 changes the engine's inside/outside
+/// classification; bits 1 to 7 hold bits 16 to 22 of the first reference),
+/// `+1` reference count, `+2` the first reference's low 16 bits.
+///
+/// Retail leaves leave bits 1 to 7 zero, so their first reference is the
+/// `u16`. A converted BSP with more than 65,535 references (Halo 3's
+/// Valhalla) carries the high bits there ([`leaf_first`], [`leaf_bytes`];
+/// docs/formats/tags/collision.md).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Leaf {
+    /// Bit 0 only; the stored byte's other bits are [`Leaf::first_ref`]'s.
     pub flags: u8,
     pub ref_count: u8,
-    pub first_ref: u16,
+    /// `0xffff` when empty; below [`LEAF_FIRST_LIMIT`].
+    pub first_ref: u32,
+}
+
+/// One past the largest first reference a leaf holds: 16 bits at `+2` and
+/// 7 in the flags byte.
+pub const LEAF_FIRST_LIMIT: u32 = 1 << 23;
+
+/// A leaf's flag bit 0 and first reference from its stored flags byte and
+/// `u16`.
+pub fn leaf_first(flags: u8, low: u16) -> (u8, u32) {
+    (flags & 1, u32::from(low) | u32::from(flags >> 1) << 16)
+}
+
+/// The stored flags byte and `u16` of a leaf with flag bit 0 `flags & 1`
+/// and first reference `first`; `None` from [`LEAF_FIRST_LIMIT`] on.
+pub fn leaf_bytes(flags: u8, first: u32) -> Option<(u8, u16)> {
+    (first < LEAF_FIRST_LIMIT).then(|| ((flags & 1) | ((first >> 16) as u8) << 1, first as u16))
 }
 /// 4 bytes: a plane (bit 15 flips it) and either a 2D node (bit 15 clear) or a
 /// surface (bit 15 set, low 15 bits).
@@ -319,10 +343,13 @@ fn decode_bsp_blocks(p: &Payload, blocks: usize, unknown_00: u32) -> Result<Bsp>
     let planes = p.chunks(off(1), 16)?.map(|c| Plane(f32s(c, 0))).collect();
     let leaves = p
         .chunks(off(2), 4)?
-        .map(|c| Leaf {
-            flags: c[0],
-            ref_count: c[1],
-            first_ref: u16_at(c, 2),
+        .map(|c| {
+            let (flags, first_ref) = leaf_first(c[0], u16_at(c, 2));
+            Leaf {
+                flags,
+                ref_count: c[1],
+                first_ref,
+            }
         })
         .collect();
     let refs = p
@@ -646,8 +673,10 @@ impl Bsp {
             p.0.iter().for_each(|v| parts[1].extend(v.to_le_bytes()));
         }
         for l in &self.leaves {
-            parts[2].extend([l.flags, l.ref_count]);
-            parts[2].extend(l.first_ref.to_le_bytes());
+            let (flags, low) = leaf_bytes(l.flags, l.first_ref)
+                .expect("a leaf's first reference past LEAF_FIRST_LIMIT (Bsp::validate refuses it)");
+            parts[2].extend([flags, l.ref_count]);
+            parts[2].extend(low.to_le_bytes());
         }
         for r in &self.refs {
             parts[3].extend(r.plane.to_le_bytes());
@@ -791,9 +820,15 @@ impl Bsp {
             out.push(format!("3d tree has a cycle through node {cycle}"));
         }
         for (i, l) in self.leaves.iter().enumerate() {
+            if l.flags & !1 != 0 {
+                out.push(format!("leaf {i}: flags {:#x} past bit 0", l.flags));
+            }
+            if l.first_ref >= LEAF_FIRST_LIMIT {
+                out.push(format!("leaf {i}: first reference {} past the leaf's 23 bits", l.first_ref));
+            }
             // An empty leaf stores first_ref = 0xffff.
             if l.ref_count != 0
-                && usize::from(l.first_ref) + usize::from(l.ref_count) > self.refs.len()
+                && l.first_ref as usize + usize::from(l.ref_count) > self.refs.len()
             {
                 out.push(format!("leaf {i}: reference run outside refs"));
             }
