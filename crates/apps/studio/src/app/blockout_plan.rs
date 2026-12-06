@@ -91,6 +91,8 @@ pub struct Plans {
     /// The Plan bench's drafts, one a package at most (`app::plan_draft`).
     pub drafts: Vec<Draft>,
     pub next_draft: u64,
+    /// The Plan tool: hand-drawn marks on the draft (`app::plan_marks`).
+    pub tool: super::plan_marks::Tool,
 }
 
 impl Default for Plans {
@@ -104,6 +106,7 @@ impl Default for Plans {
             accepted: BTreeMap::new(),
             drafts: Vec::new(),
             next_draft: 0,
+            tool: Default::default(),
         }
     }
 }

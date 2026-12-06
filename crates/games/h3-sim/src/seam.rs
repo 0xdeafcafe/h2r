@@ -33,13 +33,17 @@ impl MovementStep for Halo3Movement {
         let Some(bipd) = host.biped(object) else {
             return Step::Unported(crate::biped::NO_MOTION);
         };
+        let contacts = host.contacts(object);
         let Some(store) = host.store(crate::store::KIND) else {
             return Step::Unported(crate::biped::NO_MOTION);
         };
         let Some(h3) = store.as_any_mut().and_then(|a| a.downcast_mut::<crate::H3Store>()) else {
             return Step::Unported(crate::biped::NO_MOTION);
         };
-        let answer = h3.step_with(object, &mut motion, &bipd);
+        let answer = match &contacts {
+            Some(c) => h3.step_contacts(object, &mut motion, &bipd, c),
+            None => h3.step_with(object, &mut motion, &bipd),
+        };
         if answer == Some(Step::Ran) {
             host.set_motion(object, &motion);
         }

@@ -16,6 +16,11 @@
 //! edited is hand-drawn and needs none. The lineage only ever goes from hand
 //! to agent: removing anything from a draft cannot waive the review.
 //!
+//! **Undo.** Each staging of marks (`plan.draft`, `plan.place`, a Plan tool
+//! gesture, `app::plan_marks`) keeps the marks it replaced, so the draft's
+//! own Undo and Redo step back through them. A step is an edit like any
+//! other: it takes the approval away.
+//!
 //! Generation and Accept are `app::blockout_plan`'s; Accept writes the draft
 //! with the block-out as one undo step.
 
@@ -43,6 +48,8 @@ pub const RECEIPT_FILE: &str = "plan.receipt.json";
 pub const MAX_FILE_BYTES: u64 = 64 << 20;
 /// The most grid lines a sheet draws along either axis.
 pub const MAX_GRID_LINES: usize = 400;
+/// The most steps a draft's Undo keeps.
+pub const MAX_UNDO: usize = 200;
 
 /// Who made a draft's marks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,6 +103,9 @@ pub struct Draft {
     pub approved: Option<Approval>,
     /// The last gridded sheet made of it, and its grid.
     pub sheet: Option<(PathBuf, f64)>,
+    /// The marks before each staging, newest last, and the ones undone.
+    pub undo: Vec<Option<Plan>>,
+    pub redo: Vec<Option<Plan>>,
 }
 
 fn sha256(bytes: &[u8]) -> String {
@@ -104,7 +114,17 @@ fn sha256(bytes: &[u8]) -> String {
 
 impl Draft {
     fn new(id: u64, map: &str) -> Draft {
-        Draft { id, map: map.to_owned(), underlay: None, plan: None, lineage: Lineage::Hand, approved: None, sheet: None }
+        Draft {
+            id,
+            map: map.to_owned(),
+            underlay: None,
+            plan: None,
+            lineage: Lineage::Hand,
+            approved: None,
+            sheet: None,
+            undo: Vec::new(),
+            redo: Vec::new(),
+        }
     }
 
     /// The draft's digest: its picture, calibration, marks and lineage
@@ -137,17 +157,33 @@ impl Draft {
         self.approved = None;
     }
 
+    /// Stages `plan` as the marks, keeping the ones it replaces for Undo.
+    fn stage(&mut self, plan: Plan) {
+        if self.plan.as_ref() == Some(&plan) {
+            return;
+        }
+        self.undo.push(self.plan.replace(plan));
+        if self.undo.len() > MAX_UNDO {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+    }
+
+    /// One step of the marks' Undo (`undo`) or Redo: whether there was one.
+    fn step(&mut self, undo: bool) -> bool {
+        let (from, to) = if undo { (&mut self.undo, &mut self.redo) } else { (&mut self.redo, &mut self.undo) };
+        let Some(marks) = from.pop() else { return false };
+        to.push(std::mem::replace(&mut self.plan, marks));
+        true
+    }
+
     /// The draft as `plan.draft` answers it.
     pub fn json(&self) -> Value {
-        let marks = |f: &dyn Fn(&str, &str) -> bool| -> Vec<String> {
+        let marks = |f: &dyn Fn(Status) -> bool| -> Vec<String> {
             self.plan
                 .as_ref()
-                .map(|p| p.marks().filter(|(s, m)| f(s.name(), &m.tip)).map(|(_, m)| m.id.clone()).collect())
+                .map(|p| p.marks().filter(|(s, m)| f(status(*s, &m.tip))).map(|(_, m)| m.id.clone()).collect())
                 .unwrap_or_default()
-        };
-        let makes = |section: &str, tip: &str| {
-            plan_gen::plan::SUPPORTED.contains(&tip)
-                && plan_gen::Section::ALL.iter().any(|s| s.name() == section && s.vocabulary().contains(&tip))
         };
         json!({
             "draft": self.id,
@@ -169,10 +205,44 @@ impl Draft {
             "sheet": self.sheet.as_ref().map(|(p, _)| p.display().to_string()),
             "plan": self.plan,
             "marks": self.plan.as_ref().map_or(0, |p| p.marks().count()),
-            "makes": marks(&makes),
-            "unsupported": marks(&|s, t| plan_gen::plan::known(t) && !makes(s, t)),
-            "unread": marks(&|_, t| !plan_gen::plan::known(t)),
+            "makes": marks(&|s| s == Status::Makes),
+            "unsupported": marks(&|s| s == Status::Unsupported),
+            "unread": marks(&|s| s == Status::Unread),
+            "undo": self.undo.len(),
+            "redo": self.redo.len(),
         })
+    }
+}
+
+/// What the generator does with a mark, by its list and tip alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// A supported tip in its own list: it makes brushes.
+    Makes,
+    /// A tip of the vocabulary not generated yet, or in another list.
+    Unsupported,
+    /// A tip outside the vocabulary.
+    Unread,
+}
+
+impl Status {
+    pub fn name(self) -> &'static str {
+        match self {
+            Status::Makes => "makes",
+            Status::Unsupported => "unsupported",
+            Status::Unread => "unread",
+        }
+    }
+}
+
+/// The status of a mark with `tip` in list `section`.
+pub fn status(section: plan_gen::Section, tip: &str) -> Status {
+    if !plan_gen::plan::known(tip) {
+        Status::Unread
+    } else if plan_gen::plan::SUPPORTED.contains(&tip) && section.vocabulary().contains(&tip) {
+        Status::Makes
+    } else {
+        Status::Unsupported
     }
 }
 
@@ -437,10 +507,21 @@ impl App {
         if plan.map != d.map {
             return Err(invalid(format!("plan: its map is {:?}; the draft is {}'s", plan.map, d.map)));
         }
-        d.plan = Some(plan);
+        d.stage(plan);
         d.edited(by);
         self.plan.show = true;
         Ok(())
+    }
+
+    /// One step of draft `index`'s marks back (`undo`) or forward: an edit
+    /// by `by`. Whether there was one.
+    pub fn plan_draft_step(&mut self, index: usize, undo: bool, by: Lineage) -> bool {
+        let d = &mut self.plan.drafts[index];
+        if !d.step(undo) {
+            return false;
+        }
+        d.edited(by);
+        true
     }
 
     /// Draws draft `index`'s gridded sheet every `grid` world units and

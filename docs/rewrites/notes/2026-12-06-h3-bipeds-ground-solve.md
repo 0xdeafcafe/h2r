@@ -9,7 +9,7 @@ where it differs, this page is right. `in` is the input record (`r31`),
 | Item | Reading |
 |---|---|
 | Flags (`in +0xc`) | bit 0 ground physics, 2 airborne, 3 crouching, 4 gravity, 5 lateral damping, 6 other frame, 11 braking |
-| Speed scale (`0x8236e12c`) | `fnmsubs(stun, penalty, 1) × full_speed`, for a `use_player_physics` biped; it lands in `in +0x20` and is applied once, in the solve (`k = in.+0x20 × s`), not in the animation velocity |
+| Speed scale (`0x8236e12c`) | `fnmsubs(stun, penalty, 1) × full_speed`, for a `use_player_physics` biped; it lands in `in +0x20` and is applied in the solve (`k = in.+0x20 × s`); the animation velocity `in +0x154..` already carries it once (`0x820e1aa0..0x820e1ac8`), so a speed other than 1 applies twice, as `h3_sim::ground` does ([slice 7 note](2026-12-06-h3-bipeds-air-and-dead.md#findings-that-change-earlier-pages)) |
 | Direction on flat ground (`0x820e7dd4`, normal `z > 0.001`) | `bx = fmsubs(fwd.x, a.x, fwd.y·a.y)`, `by = fmadds(a.y, fwd.x, fwd.y·a.x)`, `bz = a.z − fmadds(n.y, by, bx·n.x) / n.z`, then the normaliser; the animation's forward and left turned by the forward vector's xy, not a projection of a world velocity |
 | Steep (`n.z ≤ 0.001`) | a path through `climb_inflection_angle` (`def +0x74`), not ported |
 | `\|a\|` (`0x820e7c48`) | `a.y²`, `fmadds` x, `fmadds` z |
@@ -22,4 +22,5 @@ where it differs, this page is right. `in` is the input record (`r31`),
 | Crouch `0x8236e968` | as the note's pseudocode; no fused operation; the rate is `def +0x370` |
 | Turning `0x82383248` | not the facing turn Halo 2 does: it picks the stationary-turn animations (`0xf`, `0x10`) when the facing's cosine is at or below `def +0x36c + 0.0001` (`0.99` when the object flag `+0x188` bit 3 is set) and a biped without `turns_without_animating` is standing, and turns a biped with that flag by a step of `dt × def +0x30c` (animation-limited by `0x82382fb0`, `0x820bb2a8`); not ported |
 | After the solve (`0x820e81e4`) | a velocity cap on moving ground against the previous tick's animation velocity (`0x820e83c0`); not ported |
+| Root motion ×30 | `0x822faf30`: the per-frame motion from `0x820e1da0` times `anim[+0x14] × 30.0` (`0x8202af7c`), the animation's playback rate times 30; `0x820e1da0` weights each blend animation by `int16 / 8192` (`0x820e6368`); `0x820e22a8` only reads one animation sample and scales nothing |
 | Constants | `0.8 = 0x3f4ccccd`, `0.238 = 0x3e73cf3d`, `20 = 0x41a00000`, `0.4545 = 0x3ee8ba2e`, `0.001 = 0x3a83126f`, `0.0001 = 0x38d1b717` |

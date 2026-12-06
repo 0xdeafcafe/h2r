@@ -92,7 +92,8 @@ impl NodeType {
                 // Content of a package: `hud:<package>/<name>`, `screen:<package>/<name>`.
                 "hud" => Self::HUD,
                 "screen" => Self::SCREEN,
-                "brush" => Self::BRUSH,
+                // A package's Plan bench is of the block-out too (blockout.md).
+                "brush" | "plan" => Self::BRUSH,
                 "reference" => Self::REFERENCE,
                 _ => Self::GAME,
             },
@@ -563,7 +564,7 @@ pub fn chip_with(a: &Address, ix: Option<&Index>, changed_by: Vec<String>) -> Va
 
 /// A placement or a cutscene: in the level it names, not in the Index.
 fn is_level_local(a: &Address) -> bool {
-    matches!(a, Address::Other { kind, .. } if kind == "place" || kind == "cine" || kind == "brush")
+    matches!(a, Address::Other { kind, .. } if kind == "place" || kind == "cine" || kind == "brush" || kind == "plan")
 }
 
 /// A HUD or a screen of a package's own source (`hud:<package>/<name>`,

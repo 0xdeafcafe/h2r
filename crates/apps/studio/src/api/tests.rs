@@ -1785,6 +1785,7 @@ fn every_method_in_methods_has_a_test() {
                         | m::PLAN_RESULT
                         | m::PLAN_UNDERLAY
                         | m::PLAN_DRAFT
+                        | m::PLAN_PLACE
                 ) && e.code == code::NO_DOCUMENT => {}
             // A sheet needs a draft (`plan_draft_tests` makes one).
             (None, Err(e))

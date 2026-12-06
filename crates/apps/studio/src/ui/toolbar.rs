@@ -26,6 +26,8 @@ enum Tool {
     BlockoutCut,
     /// The block-out brush tool the next gesture draws with: a list.
     BlockoutBrush,
+    /// The Plan tool: marks drawn on the draft (`app::plan_marks`).
+    BlockoutPlan,
     Move,
     Rotate,
     Scale,
@@ -59,12 +61,13 @@ enum Group {
 }
 
 impl Tool {
-    const ALL: [Tool; 23] = [
+    const ALL: [Tool; 24] = [
         Tool::Objects,
         Tool::Geometry,
         Tool::Blockout,
         Tool::BlockoutCut,
         Tool::BlockoutBrush,
+        Tool::BlockoutPlan,
         Tool::Move,
         Tool::Rotate,
         Tool::Scale,
@@ -88,7 +91,7 @@ impl Tool {
     #[cfg(test)]
     fn group(self) -> Group {
         match self {
-            Tool::Objects | Tool::Geometry | Tool::Blockout | Tool::BlockoutCut | Tool::BlockoutBrush => Group::Mode,
+            Tool::Objects | Tool::Geometry | Tool::Blockout | Tool::BlockoutCut | Tool::BlockoutBrush | Tool::BlockoutPlan => Group::Mode,
             Tool::Move | Tool::Rotate | Tool::Scale | Tool::Axes => Group::Transform,
             Tool::Snap | Tool::Options => Group::Snap,
             Tool::Place | Tool::Volume | Tool::Delete | Tool::Duplicate => Group::Place,
@@ -111,6 +114,7 @@ impl Tool {
             Tool::Blockout => "Block-out: lay brushes on a grid",
             Tool::BlockoutCut => "Block-out: new brushes cut",
             Tool::BlockoutBrush => "Block-out: brush tool",
+            Tool::BlockoutPlan => "Block-out: draw the plan",
             Tool::Move => "Move",
             Tool::Rotate => "Rotate",
             Tool::Scale => "Scale",
@@ -155,13 +159,13 @@ pub(super) fn draw(
     let mut asked = Asked::default();
     let _padding = ui.push_style_var(StyleVar::FramePadding(theme::STRIP_PADDING));
     const COMMON: &[Tool] = &[Tool::Objects, Tool::Move, Tool::Rotate, Tool::Place, Tool::Show];
-    const BLOCKOUT: &[Tool] = &[Tool::Blockout, Tool::BlockoutBrush, Tool::BlockoutCut];
+    const BLOCKOUT: &[Tool] = &[Tool::Blockout, Tool::BlockoutBrush, Tool::BlockoutCut, Tool::BlockoutPlan];
     let more = super::controls::menu_width(ui, "More");
     let available = (right - ui.cursor_screen_pos()[0] - more).max(0.0);
     let style = ui.clone_style();
     let button_width = |label: &str| ui.calc_text_size(label)[0] + 2.0 * style.frame_padding()[0] + style.item_spacing()[0];
     let brush_label = brush_label(&app.blockout.tool);
-    let blockout_width = button_width("Blockout") + button_width("Cut brush") + super::controls::menu_width(ui, &brush_label);
+    let blockout_width = button_width("Blockout") + button_width("Cut brush") + button_width("Plan") + super::controls::menu_width(ui, &brush_label);
     let extra: &[Tool] = if app.blockout.on && available >= blockout_width + button_width("Select") { BLOCKOUT } else { &[] };
     let mut consumed = if extra.is_empty() { 0.0 } else { blockout_width };
     let shown = if narrow {
@@ -263,7 +267,7 @@ pub(super) fn draw(
         }
         for tool in Tool::ALL.into_iter().filter(|tool| !common.contains(tool) && !extra.contains(tool)) {
             draw_tool(ui, app, viewport, actions, hint, tool);
-            if !matches!(tool, Tool::Place | Tool::Show | Tool::Blockout | Tool::BlockoutBrush | Tool::BlockoutCut) {
+            if !matches!(tool, Tool::Place | Tool::Show | Tool::Blockout | Tool::BlockoutBrush | Tool::BlockoutCut | Tool::BlockoutPlan) {
                 ui.same_line();
                 ui.text(tool.title());
             }
@@ -313,6 +317,16 @@ fn draw_tool(
                 app.blockout.new_cut = !app.blockout.new_cut;
             }
             describe(ui, hint, "New brushes cut a hole in the geometry");
+            drop(off);
+        }
+        Tool::BlockoutPlan => {
+            let off = ui.begin_disabled_with_cond(!app.blockout.on);
+            let on = app.plan.tool.kind.is_some();
+            if super::controls::named_tool(ui, "Plan", "blockout-plan-tool", on) {
+                let kind = if on { None } else { Some(plan_gen::Section::Regions) };
+                app.plan_tool(kind);
+            }
+            describe(ui, hint, "Plan: draw regions, paths and points on the top view");
             drop(off);
         }
         Tool::BlockoutBrush => {

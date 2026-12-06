@@ -321,3 +321,182 @@ fn a_hand_drawn_draft_needs_no_read_approval() {
     assert_eq!(d["lineage"], json!("agent"));
     assert_eq!(code_of(generate(&mut api, &mut app, draft)), code::REFUSED);
 }
+
+// The Plan tool (docs/apps/studio/concepts.md, "Flow 1", row Correct;
+// app/plan_marks.rs): a gesture is the `plan.place` or `plan.draft` edit it
+// stands for, the draft's Undo steps its marks, and any edit takes an
+// agent read's approval away.
+
+/// The draft's staged plan.
+fn marks_of(app: &App) -> Plan {
+    app.plan_draft_of(MAP).and_then(|d| d.plan.clone()).expect("the draft has marks")
+}
+
+/// The open block-out as Studio holds it.
+fn held(app: &App) -> Document {
+    app.blockout.doc().cloned().unwrap()
+}
+
+#[test]
+fn a_plan_tool_gesture_is_the_plan_place_or_plan_draft_edit_it_stands_for() {
+    let (t1, t2) = (Temp::new("plan-gesture-hand"), Temp::new("plan-gesture-api"));
+    let (mut hand, _, _) = open(&t1);
+    let (mut agent, mut api, _) = open(&t2);
+
+    // A Region drag, a Path's clicks and a Point's click, off the hundredths.
+    hand.plan.tool.set_tip(plan_gen::Section::Paths, "road");
+    let rect = hand.plan_draw_rect([1.004, 1.0], [3.0, 2.0]).unwrap();
+    let path = hand.plan_draw_path(&[[-2.0, -1.0], [4.333, -1.0]]).unwrap();
+    let point = hand.plan_draw_point([0.5, 0.25]).unwrap();
+    assert_eq!((rect.as_str(), path.as_str(), point.as_str()), ("cover-1", "road-1", "sniper-perch-1"));
+    let place = |api: &mut Api, app: &mut App, params: Value| call(api, app, m::PLAN_PLACE, params);
+    place(&mut api, &mut agent, json!({"kind": "region", "tip": "cover", "from": [1.004, 1.0], "to": [3.0, 2.0]}));
+    place(&mut api, &mut agent, json!({"kind": "path", "tip": "road", "points": [[-2.0, -1.0], [4.333, -1.0]]}));
+    let d = place(&mut api, &mut agent, json!({"kind": "point", "tip": "sniper-perch", "at": [0.5, 0.25]}));
+    assert_eq!(d["mark"], json!("sniper-perch-1"));
+    assert_eq!(marks_of(&hand), marks_of(&agent), "a gesture and plan.place make one plan");
+    assert_eq!(marks_of(&hand).regions[0].outline, Some(vec![[1.0, 1.0], [3.0, 1.0], [3.0, 2.0], [1.0, 2.0]]));
+    assert_eq!(hand.plan_draft_of(MAP).unwrap().lineage, Lineage::Hand);
+    assert_eq!(d["lineage"], json!("agent"));
+
+    // A handle carried: the plan.draft of the same plan, moved by hand.
+    hand.plan_drop_handle("cover-1", 2, [3.456, 2.004]).unwrap();
+    let mut moved = marks_of(&agent);
+    moved.regions[0].outline.as_mut().unwrap()[2] = [3.46, 2.0];
+    let id = agent.plan_draft_of(MAP).unwrap().id;
+    stage(&mut api, &mut agent, id, &moved);
+    assert_eq!(marks_of(&hand), marks_of(&agent));
+    // And plan.place's move, the same again.
+    hand.plan_drop_handle("road-1", 1, [5.0, -1.0]).unwrap();
+    place(&mut api, &mut agent, json!({"op": "move", "id": "road-1", "handle": 1, "to": [5.0, -1.0]}));
+    assert_eq!(marks_of(&hand), marks_of(&agent));
+}
+
+#[test]
+fn a_plan_handle_moves_onto_the_hundredths() {
+    let t = Temp::new("plan-handle-snap");
+    let (mut app, _, _) = open(&t);
+    app.plan_draw_point([0.0, 0.0]).unwrap();
+    app.plan_drop_handle("sniper-perch-1", 0, [1.23456, -7.891]).unwrap();
+    assert_eq!(marks_of(&app).points[0].at, Some([1.23, -7.89]));
+    // A handle that is not there is refused, and the marks stay.
+    assert!(app.plan_drop_handle("sniper-perch-1", 1, [2.0, 2.0]).is_err());
+    assert_eq!(marks_of(&app).points[0].at, Some([1.23, -7.89]));
+}
+
+#[test]
+fn deleting_a_plan_mark_takes_it_out_of_the_draft() {
+    let t = Temp::new("plan-delete");
+    let (mut app, mut api, _) = open(&t);
+    app.plan_draw_rect([0.0, 0.0], [2.0, 2.0]).unwrap();
+    app.plan_draw_point([1.0, 5.0]).unwrap();
+    assert_eq!(app.plan.tool.picked.as_deref(), Some("sniper-perch-1"));
+    app.plan_gesture(&crate::app::plan_marks::Op::Remove { id: "sniper-perch-1".into() }).unwrap();
+    assert!(marks_of(&app).points.is_empty());
+    assert_eq!(app.plan.tool.picked, None, "the removed mark is not picked");
+    let d = call(&mut api, &mut app, m::PLAN_PLACE, json!({"op": "remove", "id": "cover-1"}));
+    assert_eq!(d["marks"], json!(0));
+    let e = api.call(&mut app, m::PLAN_PLACE, json!({"op": "remove", "id": "cover-1"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+}
+
+#[test]
+fn the_drafts_undo_and_redo_step_its_marks() {
+    let t = Temp::new("plan-undo");
+    let (mut app, mut api, _) = open(&t);
+    app.plan_tool(Some(plan_gen::Section::Regions));
+    assert!(!app.plan_takes_undo(), "no draft yet: Undo is the block-out's");
+    app.plan_draw_rect([0.0, 0.0], [2.0, 2.0]).unwrap();
+    let one = marks_of(&app);
+    app.plan_draw_point([1.0, 5.0]).unwrap();
+    let two = marks_of(&app);
+    assert!(app.plan_takes_undo());
+    let blockout = held(&app);
+
+    app.dispatch(Action::Undo);
+    assert_eq!(marks_of(&app), one);
+    app.dispatch(Action::Undo);
+    assert!(app.plan_draft_of(MAP).unwrap().plan.is_none(), "back to no marks");
+    app.dispatch(Action::Redo);
+    app.dispatch(Action::Redo);
+    assert_eq!(marks_of(&app), two);
+    assert_eq!(held(&app), blockout, "the block-out is not stepped");
+    // A socket edit is a step too, and a new edit drops the redo.
+    call(&mut api, &mut app, m::PLAN_PLACE, json!({"op": "tip", "id": "cover-1", "tip": "high-ground"}));
+    app.dispatch(Action::Undo);
+    assert_eq!(marks_of(&app), two);
+    app.plan_draw_point([3.0, 3.0]).unwrap();
+    let d = call(&mut api, &mut app, m::PLAN_DRAFT, json!({"map": MAP}));
+    assert_eq!((d["undo"].clone(), d["redo"].clone()), (json!(3), json!(0)));
+}
+
+#[test]
+fn a_hand_edit_takes_an_agent_reads_approval_away() {
+    let t = Temp::new("plan-hand-revokes");
+    let (mut app, mut api, _) = open(&t);
+    let draft = underlay(&t, &mut api, &mut app);
+    stage(&mut api, &mut app, draft, &annotated());
+    let review = ask(&mut api, &mut app, draft);
+    owner(&mut app, review, State::Accepted);
+    generate(&mut api, &mut app, draft).expect("approved");
+    assert!(app.plan_bench(MAP).approved);
+    // One handle carried by hand: the read is the agent's still, unapproved.
+    app.plan_drop_handle("cargo-east", 0, [3.01, 0.6]).unwrap();
+    let d = call(&mut api, &mut app, m::PLAN_DRAFT, json!({"draft": draft}));
+    assert_eq!((d["lineage"].clone(), d["approved"].clone()), (json!("agent"), json!(false)));
+    assert_eq!(code_of(generate(&mut api, &mut app, draft)), code::REFUSED);
+    assert!(app.plan_bench(MAP).generate_off.is_some());
+    // Undo is an edit too: back to the approved marks, still unapproved.
+    app.plan_undo_redo(true);
+    assert_eq!(marks_of(&app), annotated());
+    assert_eq!(code_of(generate(&mut api, &mut app, draft)), code::REFUSED);
+}
+
+#[test]
+fn a_hand_drawn_draft_generates_from_the_plan_bench() {
+    let t = Temp::new("plan-bench-generate");
+    let (mut app, _, _) = open(&t);
+    assert_eq!(app.plan_bench(MAP).generate_off, Some("Draw a mark first"));
+    app.plan_draw_rect([2.0, 0.1], [4.0, 1.0]).unwrap();
+    let b = app.plan_bench(MAP);
+    assert_eq!((b.generate_off, b.rows.len()), (None, 1));
+    assert_eq!(b.rows[0].status, crate::app::plan_draft::Status::Makes);
+    let id = app.plan_bench_generate().expect("a hand-drawn draft needs no approval");
+    let p = app.plan_bench(MAP).proposal.expect("the bench shows the proposal");
+    assert_eq!((p.id, p.ready), (id, true));
+    app.plan_discard(id).unwrap();
+    assert!(!app.plan_bench(MAP).proposal.unwrap().ready);
+}
+
+/// The Plan bench drawn headless with a sketch, marks of each status and a
+/// proposal: no overlap, cut-off or unreachable widget. Skipped (NO_GPU) on
+/// a machine with no renderer.
+#[test]
+fn the_plan_bench_draws_with_no_findings() {
+    let t = Temp::new("plan-bench-capture");
+    let (mut app, mut api, _) = open(&t);
+    app.sync_bench();
+    let png = picture(&t, "sketch.png", SIZE[0], SIZE[1]);
+    app.plan_import_sketch(&png).unwrap();
+    app.plan_draw_rect([-2.0, -2.0], [1.0, 1.0]).unwrap();
+    app.plan.tool.set_tip(plan_gen::Section::Paths, "tunnel");
+    app.plan_draw_path(&[[-3.0, 2.0], [2.0, 2.0]]).unwrap();
+    app.plan_gesture(&crate::app::plan_marks::Op::point("story-beat", [0.0, 3.0])).unwrap();
+    app.plan_bench_generate().unwrap();
+    app.plan_tool(Some(plan_gen::Section::Regions));
+    assert_eq!(
+        app.frame.chain.current().map(|l| l.address.clone()),
+        Some(crate::app::plan_marks::address(MAP)),
+        "the Plan tool brings its bench forward"
+    );
+    let out = t.path("plan-bench.png");
+    let params = json!({"size": [1440, 900], "out": out.display().to_string()});
+    let got = match api.call(&mut app, m::SHELL_CAPTURE, params) {
+        Ok(got) => got,
+        Err(e) if e.code == code::NO_GPU => return,
+        Err(e) => panic!("{e}"),
+    };
+    let windows = got["windows"].as_array().unwrap();
+    assert!(windows.iter().any(|w| w["name"].as_str().is_some_and(|n| n.ends_with("###bench-plan"))), "{got}");
+    assert_eq!(got["findings"].as_array().unwrap().len(), 0, "{}", got["findings"]);
+}

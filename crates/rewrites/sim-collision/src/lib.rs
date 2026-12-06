@@ -27,6 +27,7 @@ pub mod hulls;
 pub mod layout;
 pub mod mem;
 pub mod mopp;
+pub mod pill;
 #[cfg(feature = "runtime-glue")]
 pub mod preflight;
 #[cfg(feature = "runtime-glue")]

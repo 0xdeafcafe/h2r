@@ -4428,6 +4428,7 @@ dependencies = [
 name = "h3-sim"
 version = "0.1.0"
 dependencies = [
+ "sim-collision",
  "sim-objects",
  "sim-tags",
  "sim-world",
