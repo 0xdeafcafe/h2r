@@ -9,7 +9,7 @@ The import reads the user's own disc (`disc/halo1.iso`). No map bytes, tag dumps
 - Halo 1's multiplayer maps appear in Halo 2's multiplayer map list and
   play with Halo 2's game types.
 - **Setting `game.sandbox`: Native (the map's own, Halo 1) / Halo 1 /
-  Halo 2** ([asset-store.md](../asset-store.md), "Settings").
+  Halo 2 / Halo 3 / Custom (HUD, weapons, vehicles and bipeds one by one)** ([asset-store.md](../asset-store.md), "Settings").
   - **Halo 2:** Halo 2's weapons, vehicles, bipeds, health and shields.
     Halo 1's weapon and vehicle spawns take their roles' Halo 2 rows
     (`content/core/sandboxes/halo2.sandbox.yaml`).
@@ -192,9 +192,11 @@ changed.
 
 ## The setting and the map list (**Built**)
 
-- **Row:** `game.sandbox` (`native` / `halo1` / `halo2`), one
-  `settings::Def` in `game_core::setting_defs`, on the "Sandbox" page the
-  Game Setup dialog opens ([asset-store.md](../asset-store.md), "Settings").
+- **Rows:** `game.sandbox` (the preset: `native` / `halo1` / `halo2` /
+  `halo3` / `custom`), `game.sandbox.hud`, `.weapons`, `.vehicles`,
+  `.bipeds` and `.gameplay` (each `native` / `halo1` / `halo2` / `halo3`) and `game.physics`,
+  each a `settings::Def` in `game_core::setting_defs`, on the "Sandbox" page
+  the Game Setup dialog opens ([asset-store.md](../asset-store.md), "Settings").
 - **Packaging:** `game_core::new_maps` registers one content offer per
   multiplayer level of the store with a `patch.lvl` record for 1.0, and
   its path with the vfs level backend (`sandbox::level_paths`).

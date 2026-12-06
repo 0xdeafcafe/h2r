@@ -1,10 +1,15 @@
 # sim-h1
 
-Halo 1 vehicle and biped physics as a native sim system ([h1-physics.md](../../../docs/rewrites/h1-physics.md)). Today the crate holds only the oracle rig.
+Halo 1 vehicle and biped physics as a native sim system ([h1-physics.md](../../../docs/rewrites/h1-physics.md)).
 
 ## Layout
 
-- `tests/h1_oracle.rs`, `tests/oracle/`: the disc-only oracle. It runs Halo 1's routines on the IR interpreter and prints reference trajectories. Nothing from it ships.
+- `src/lookup.rs`: the `h1mv` lookup a definition's mark (`obje +0xa4`) leads to.
+- `src/state.rs`: the per-object state and its saved layout.
+- `src/store.rs`: `H1Store`, the world's `H1` section.
+- `src/world.rs`: the `World` trait the step asks the structure through, and an analytic plane.
+- `src/vehicle.rs`, `src/biped.rs`: the two steps, empty until their slices.
+- `tests/h1_oracle.rs`, `tests/h1_oracle_control.rs`, `tests/h1_census.rs`, `tests/oracle/`: the disc-only oracle and census. They run Halo 1's routines on the IR interpreter and print reference trajectories. Nothing from them ships.
 
 ## Tests
 

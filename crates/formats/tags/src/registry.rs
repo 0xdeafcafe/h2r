@@ -564,6 +564,9 @@ fn merge(
                 DefKind::Raw => Kind::Raw,
                 DefKind::RawSize { of } => Kind::RawSize { of: *of },
                 DefKind::Word => Kind::Word,
+                // Shown as its bits; a tag atom's datum is the loose tag's
+                // reference, which the field rows do not edit.
+                DefKind::NodeData => Kind::Word,
                 DefKind::Bsp => Kind::Bsp,
                 DefKind::Data { .. } => Kind::Data,
                 DefKind::Block(sub) => {

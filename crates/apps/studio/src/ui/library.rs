@@ -55,6 +55,9 @@ pub struct LibraryUi {
     /// A tag to scroll to once.
     reveal: Option<String>,
     preview: preview::Visual,
+    /// The Art bible list shows in place of the tags.
+    bible: bool,
+    bible_state: super::reference::BibleUi,
 }
 
 impl LibraryUi {
@@ -237,6 +240,17 @@ pub fn draw(
         match &map {
             Some(map) => super::new_tag::open(app, crate::app::assets::NewTagScope::Map(map.clone())),
             None => super::new_tag::open(app, crate::app::assets::NewTagScope::Repository),
+        }
+    }
+    // The art bible's cards, beside the tags, where cards or notes exist.
+    if map.is_none() && super::reference::ready(app) {
+        let mode = super::controls::segmented(ui, &["Tags", "Art bible"], &format!("library-mode-{id}"), usize::from(st.bible));
+        if let Some(i) = mode {
+            st.bible = i == 1;
+        }
+        if st.bible {
+            super::reference::library(ui, app, &mut st.bible_state, &mut st.text, id, repo);
+            return;
         }
     }
     // One row: the search takes what the combos leave, at least 160 pt.

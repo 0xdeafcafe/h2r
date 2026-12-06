@@ -139,3 +139,86 @@ fn ce_rocket_warthog_is_in_the_store() {
     assert!(again.tags.iter().all(|(_, o)| matches!(o, Outcome::Reused { .. })), "{:?}", again.tags);
     assert_eq!(again.reused, again.tags.len());
 }
+
+/// The bytes of the data field at `at` of a stored tag's root.
+fn data_of(tree: &tags::repo::Tree, at: u32) -> Option<Vec<u8>> {
+    tree.nodes[0].fields.iter().find_map(|(o, v)| match v {
+        tags::repo::Value::Data(child) if *o == at => Some(tree.nodes[*child as usize].bytes.clone()),
+        _ => None,
+    })
+}
+
+#[test]
+#[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
+fn xbox_units_name_their_h1mv_entry_and_it_keeps_halo_1s_bytes() {
+    use h1_contract::physics::entry::{self, Entry, Kind, Sources};
+    use tags::repo::{Body, TagSource, Value};
+    let base = h2_base();
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    let mut entries = 0;
+    let mut refused = Vec::new();
+    for stem in ["bloodgulch", "b30", "c10"] {
+        let h1 = disc_map(stem);
+        let src = source(SourceKind::Disc, stem);
+        let matg = h1.tags().iter().find(|t| t.group == Group::new(b"matg")).unwrap();
+        let matg = h1.tag_data(matg).unwrap();
+        let units: Vec<_> =
+            h1.tags().iter().filter(|t| t.group == Group::new(b"vehi") || t.group == Group::new(b"bipd")).collect();
+        for t in units {
+            let g = t.group.0.to_be_bytes();
+            let r = match to_store(&h1, &base, &mut BaseTemplates(&base), &mut store, &src, &[(g, t.name.clone())]) {
+                Ok(r) => r,
+                Err(e) => {
+                    println!("{stem}: {e}");
+                    continue;
+                }
+            };
+            let unit = r.roots[0].1.clone();
+            let mv = h1store::key::key(map::FourCC(entry::GROUP), &t.name).unwrap();
+            let stored = TagSource::read(store.repo(), &unit).unwrap().unwrap();
+            let Body::Tree(tree) = &stored.body else { panic!("{unit} is not a tree") };
+            let root = &tree.nodes[0];
+            if let Some((k, why)) = r.movement_errors.iter().find(|(k, _)| *k == mv) {
+                // No entry, no mark; the error is the store's, for the key.
+                assert_ne!(&root.bytes[entry::MARK_AT..entry::MARK_AT + 4], b"H1MV", "{unit}");
+                assert!(store.errors_in(stem).iter().any(|(e, _)| *e == k), "{k}");
+                refused.push(format!("{} ({why})", t.name));
+                continue;
+            }
+            assert_eq!(&root.bytes[entry::MARK_AT..entry::MARK_AT + 4], b"H1MV", "{unit}");
+            assert!(
+                root.fields.iter().any(|(o, v)| *o == entry::ID_AT as u32 && *v == Value::Ref(mv.clone())),
+                "{unit} names {mv}"
+            );
+            // The stored entry is the one built from Halo 1's bytes. A build
+            // lays each data field's length and address; here the address
+            // is the field's own offset.
+            let stored = TagSource::read(store.repo(), &mv).unwrap().unwrap();
+            let Body::Tree(tree) = &stored.body else { panic!("{mv} is not a tree") };
+            let mut root = tree.nodes[0].bytes.clone();
+            for at in entry::PARTS {
+                let len = data_of(tree, at as u32).map_or(0, |d| d.len() as u32);
+                root[at..at + 4].copy_from_slice(&len.to_le_bytes());
+                root[at + 4..at + 8].copy_from_slice(&(at as u32).to_le_bytes());
+            }
+            let back = Entry::from_root(&root, &|_, at| data_of(tree, at)).unwrap();
+            let d = h1.tag_data(t).unwrap();
+            let named = |at: usize| {
+                let id = u32::from_le_bytes(d[at + 12..at + 16].try_into().unwrap());
+                (id != u32::MAX).then(|| h1.tag_data(h1.tag(h1map::TagId(id)).unwrap()).unwrap())
+            };
+            let kind = if &g == b"vehi" { Kind::Vehicle } else { Kind::Biped };
+            let s = Sources { object: d, phys: named(0x80), model: named(0x28), matg };
+            let resolve = |b: h1_contract::physics::BlockField, stride: usize| {
+                h1.block(h1map::Block { count: b.count, address: b.address }, stride).ok()
+            };
+            assert_eq!(back, entry::from_halo1(kind, &s, &resolve).unwrap(), "{mv}");
+            entries += 1;
+        }
+    }
+    println!("{entries} units with an entry; refused: {refused:#?}");
+    assert!(entries > 0);
+    // The census's positive-radius vehicles (every type 3) are refused by name.
+    assert!(refused.iter().any(|r| r.contains("pelican") && r.contains("0x824b0")), "{refused:#?}");
+}

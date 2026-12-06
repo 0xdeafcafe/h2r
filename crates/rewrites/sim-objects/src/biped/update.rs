@@ -110,6 +110,15 @@ fn words(host: &impl BipedHost, from: u32) -> [u32; 3] {
 /// `dd360 (object: stack 0) -> al`; `ret 4`.
 pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
     let definition = host.tag_data(core(host, object, ObjectCore::DEFINITION).raw());
+    // A converted Halo 1 biped moves by Halo 1's step, which answers `true`
+    // for the update (**S**: what `0x4c980` returns is read by the slice
+    // that ports it).
+    let mark = [crate::h1::MARK_AT, crate::h1::ID_AT].map(|at| host.read32(definition.wrapping_add(at)));
+    if let Some(entry) = crate::h1::entry(mark[0], mark[1])
+        && crate::h1::ran(host.h1_step(object, entry), "biped", entry)
+    {
+        return true;
+    }
     let parent = core(host, object, ObjectCore::PARENT).raw();
     let carrier = {
         let h = &*host;
@@ -317,6 +326,25 @@ mod tests {
         );
         assert_eq!(core(&f, o, tail::TICK_STAMP), 0, "the tick is stored");
         assert_eq!(f.read16(0x7000_0000 + 0x6c), 0xffff, "the frame's two none words (S+7c)");
+    }
+
+    #[test]
+    fn a_halo_2_biped_takes_no_halo_1_branch() {
+        let (mut f, o) = biped();
+        assert!(block_on(update(&mut f, o)));
+        assert!(f.log.iter().all(|l| !l.starts_with("h1_step")));
+    }
+
+    #[test]
+    fn a_marked_biped_runs_the_halo_1_step_and_nothing_of_halo_2s() {
+        let (mut f, o) = biped();
+        // The definition (tag data 0 in the fake) carries the mark.
+        f.put(crate::h1::MARK_AT, u32::from_le_bytes(*b"H1MV"));
+        f.put(crate::h1::ID_AT, 0xe001_0042);
+        f.h1 = Some(crate::h1::Step::Ran);
+        assert!(block_on(update(&mut f, o)));
+        assert_eq!(f.log, [format!("h1_step({o:#x}, 0xe0010042)")]);
+        assert_eq!(f.frames, 0, "no frame is taken");
     }
 
     #[test]

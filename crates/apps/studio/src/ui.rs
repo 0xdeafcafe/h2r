@@ -22,6 +22,7 @@ pub mod tag_tree;
 mod source_view;
 mod new_tag;
 mod text;
+pub(crate) mod reference;
 mod toolbar;
 mod blockout;
 pub(crate) mod tool_options;
@@ -188,6 +189,7 @@ pub struct Studio {
     pub variants: variants::VariantsUi,
     playlists: playlists::PlaylistsUi,
     text: text::TextUi,
+    reference: reference::CardUi,
     pub ui_screens: ui_screens::UiScreensUi,
     pub hud: hud::HudUi,
     /// The HUD and Screen benches' Game, Diff and kit pictures on the GPU.
@@ -362,6 +364,7 @@ impl Studio {
             variants: variants::VariantsUi::default(),
             playlists: playlists::PlaylistsUi::default(),
             text: text::TextUi::default(),
+            reference: reference::CardUi::default(),
             ui_screens: ui_screens::UiScreensUi::default(),
             hud: hud::HudUi::default(),
             stage_image: Default::default(),

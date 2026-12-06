@@ -28,7 +28,6 @@ use hooks::{BuildError, Builder, Flow, Manifest};
 use settings::{Choice, Kind, Store};
 
 use crate::clankers::{self, Want};
-use crate::h1_options;
 use crate::layout_glue::ReadGm;
 use crate::skulls_mp::{self, Role};
 use crate::ui_kit::ids;
@@ -169,11 +168,12 @@ fn plan(retail: [bool; PANEL_ROWS], quick: Option<&[u32]>, extra: &[u32]) -> [Sl
 }
 
 /// Whether the lobby's game is in another game's sandbox than its map's
-/// own (`game.sandbox` is not `native`), whatever the map.
+/// own (any of the four `game.sandbox.<axis>` is not `native`), whatever
+/// the map.
 fn halo1_active(store: &Store) -> bool {
-    h1_options::MULTIPLAYER
+    crate::setting_defs::SANDBOX_AXES
         .iter()
-        .any(|row| h1_options::current(store, row) != 0)
+        .any(|d| store.get(d.key) != Some(settings::Value::Int(crate::setting_defs::SANDBOX_NATIVE)))
 }
 
 fn visible(m: &dyn GuestMemory, widget: u32) -> bool {
@@ -474,17 +474,23 @@ mod tests {
 
     #[test]
     fn the_sandbox_line_shows_while_another_games_sandbox_is_chosen() {
-        use crate::setting_defs::{SANDBOX_HALO1, SANDBOX_HALO2, SANDBOX_HALO3, SANDBOX_NATIVE};
+        use crate::setting_defs::{SANDBOX_AXES, SANDBOX_HALO1, SANDBOX_HALO2, SANDBOX_HALO3, SANDBOX_NATIVE};
         use settings::Value;
 
-        let def = h1_options::SANDBOX.def;
-        let store = Store::defaults(&[def]);
+        let store = Store::defaults(crate::setting_defs::ALL);
         assert!(!halo1_active(&store), "native");
         for v in [SANDBOX_HALO1, SANDBOX_HALO2, SANDBOX_HALO3] {
-            store.set(def.key, Value::Int(v)).unwrap();
+            store.set(SANDBOX_AXES[0].key, Value::Int(v)).unwrap();
             assert!(halo1_active(&store), "{v}");
         }
-        store.set(def.key, Value::Int(SANDBOX_NATIVE)).unwrap();
+        store.set(SANDBOX_AXES[0].key, Value::Int(SANDBOX_NATIVE)).unwrap();
+        assert!(!halo1_active(&store));
+        // Any one axis is enough: a mix shows the line.
+        for d in SANDBOX_AXES {
+            store.set(d.key, Value::Int(SANDBOX_HALO2)).unwrap();
+            assert!(halo1_active(&store), "{}", d.key);
+            store.set(d.key, Value::Int(SANDBOX_NATIVE)).unwrap();
+        }
         assert!(!halo1_active(&store));
     }
 

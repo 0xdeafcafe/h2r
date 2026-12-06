@@ -211,7 +211,9 @@ fn tag_structs(name: &str, source: &str, d: &tags::defs::StructDef, out: &mut Ve
             Kind::Int { bytes, signed, count } => (int(*bytes, *signed), *count, u32::from(*bytes) * count, None),
             Kind::Float { count } => ("f32".into(), *count, 4 * count, None),
             Kind::Enum { bytes, .. } | Kind::Flags { bytes, .. } => (int(*bytes, false), 1, u32::from(*bytes), None),
-            Kind::StringId | Kind::Raw | Kind::RawSize { .. } | Kind::Word => ("u32".into(), 1, 4, None),
+            Kind::StringId | Kind::Raw | Kind::RawSize { .. } | Kind::Word | Kind::NodeData => {
+                ("u32".into(), 1, 4, None)
+            }
             Kind::TagRef { .. } => ("ref".into(), 1, 8, None),
             Kind::Datum { .. } => ("datum".into(), 1, 4, None),
             Kind::Bsp => ("bytes".into(), 12, 12, None),

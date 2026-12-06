@@ -130,6 +130,12 @@ fn every_disc_map_names_its_player_bipeds_there() {
                 "{name}"
             );
             assert_eq!(last(&units[3].1).as_deref(), Some("elite_mp"), "{name}");
+            // The converter keeps this biped for the Elite profile. Its
+            // crouched eye is 0.10 world units above the Halo 1 cyborg's.
+            let elite = TagId(w(first + 3 * PLAYER_REPRESENTATION_SIZE + REPRESENTATION_UNIT + 4));
+            let biped = m.read_tag_bytes(elite).unwrap();
+            let eye = [0x218, 0x21c].map(|i| f32::from_le_bytes(biped[i..i + 4].try_into().unwrap()));
+            assert_eq!(eye, [0.62, 0.45], "{name}: retail elite_mp camera heights");
             assert!(units[0].1.is_none() && units[1].1.is_none(), "{name}");
         } else {
             // Campaign: the Master Chief's (0) or the Arbiter's (1) levels.

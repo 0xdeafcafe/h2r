@@ -279,3 +279,247 @@ fn shader_preview_neutral_rig_is_a_square_swatch_on_one_rig() {
     assert!(plain["rig"].is_null());
     assert!(plain["texels_per_wu"].is_null());
 }
+
+/// 8 by 8: the top six rows red, the bottom two blue.
+pub(super) fn write_swatch(path: &Path) {
+    let mut px = Vec::new();
+    for y in 0..8 {
+        for _ in 0..8 {
+            px.extend_from_slice(if y < 6 { &[255, 0, 0, 255] } else { &[0, 0, 255, 255] });
+        }
+    }
+    crate::headless::write_png(path, &px, 8, 8).unwrap();
+}
+
+/// Slice 3: a synthetic PNG's shares, here, with no GPU.
+#[test]
+fn reference_sample_gives_a_synthetic_pngs_shares() {
+    let t = Temp::new("reference-sample");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let png = t.path("out/swatch.png");
+    write_swatch(&png);
+    let path = png.display().to_string();
+    let r = call(
+        &mut api,
+        &mut app,
+        m::REFERENCE_SAMPLE,
+        json!({"path": path, "palette": 4, "regions": [{"id": "top", "rect": [0, 0, 8, 4]}, {"id": "seam", "rect": [0, 4, 8, 4]}], "picks": [[0, 7]]}),
+    );
+    assert_eq!((r["width"].as_u64(), r["height"].as_u64()), (Some(8), Some(8)));
+    let palette = r["palette"].as_array().unwrap();
+    assert_eq!(palette.len(), 2, "{r}");
+    assert_eq!(palette[0]["srgb"], "#ff0000");
+    assert_eq!(palette[0]["share"], 0.75);
+    assert_eq!(palette[1]["srgb"], "#0000ff");
+    assert_eq!(palette[1]["share"], 0.25);
+    assert_eq!(r["regions"][0]["id"], "top");
+    assert_eq!(r["regions"][0]["mean"], "#ff0000");
+    assert_eq!(r["regions"][1]["palette"][0]["share"], 0.5);
+    assert_eq!(r["picks"][0]["srgb"], "#0000ff");
+    assert_eq!(r["picks"][0]["alpha"], 255);
+    for bad in [
+        json!({"path": path, "regions": [{"id": "out", "rect": [4, 4, 8, 8]}]}),
+        json!({"path": path, "palette": 17}),
+        json!({"path": path, "picks": [[8, 0]]}),
+        json!({"path": t.path("out/none.png").display().to_string()}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::REFERENCE_SAMPLE, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+}
+
+/// Slice 3: the invented map's surfaces summed by shader; the shares are
+/// of the whole, largest first.
+#[test]
+fn geometry_survey_sums_the_open_maps_surfaces_by_shader() {
+    let t = Temp::new("reference-survey");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let r = call(&mut api, &mut app, m::GEOMETRY_SURVEY, json!({}));
+    let mats = r["materials"].as_array().unwrap();
+    if !mats.is_empty() {
+        let shares: f64 = mats.iter().map(|m| m["share"].as_f64().unwrap()).sum();
+        assert!((shares - 1.0).abs() < 1e-6 || r["truncated"] == true, "{r}");
+        let areas: Vec<f64> = mats.iter().map(|m| m["area"].as_f64().unwrap()).collect();
+        assert!(areas.iter().all(|a| *a > 0.0));
+        assert!(areas.windows(2).all(|w| w[0] >= w[1]), "{areas:?}");
+        assert!((areas.iter().sum::<f64>() - r["area"].as_f64().unwrap()).abs() < 1e-6);
+        assert!(r["bounds"]["min"].is_array());
+        // BSP 0 alone is at most the whole.
+        let one = call(&mut api, &mut app, m::GEOMETRY_SURVEY, json!({"bsp": 0}));
+        assert!(one["area"].as_f64().unwrap() <= r["area"].as_f64().unwrap() + 1e-6);
+    }
+    // A box far from everything holds nothing.
+    let far = call(&mut api, &mut app, m::GEOMETRY_SURVEY, json!({"box": {"min": [1e5, 1e5, 1e5], "max": [1e5 + 1.0, 1e5 + 1.0, 1e5 + 1.0]}}));
+    assert_eq!(far["materials"], json!([]));
+    assert_eq!(far["area"], 0.0);
+    assert!(far["bounds"].is_null());
+    assert_eq!(code_of(api.call(&mut app, m::GEOMETRY_SURVEY, json!({"bsp": 99}))), code::INVALID_PARAMS);
+    assert_eq!(
+        code_of(api.call(&mut app, m::GEOMETRY_SURVEY, json!({"box": {"min": [1, 0, 0], "max": [0, 0, 0]}}))),
+        code::INVALID_PARAMS
+    );
+    assert_eq!(code_of(api.call(&mut app, m::GEOMETRY_SURVEY, json!({"map": "nowhere"}))), code::NO_DOCUMENT);
+}
+
+/// The ai.* fake provider, local: a brief refuses disc input even here.
+fn local_ai(app: &mut App, t: &Temp) {
+    use std::sync::Arc;
+    app.ai.set_root(t.path("data/ai"));
+    app.ai.set_keys(Arc::new(crate::ai::keys::MemKeys::default()));
+    app.ai.add_provider(Arc::new(crate::ai::providers::fake::FakeProvider::new(
+        "fake",
+        crate::ai::provider::Privacy::Local,
+    )));
+}
+
+fn disc_upload(r: Reply) -> bool {
+    match r {
+        Ok(v) => panic!("expected ai.disc_upload, got {v}"),
+        Err(e) => e.code == code::REFUSED && e.data.is_some_and(|d| d["error"] == "ai.disc_upload"),
+    }
+}
+
+/// Slices 3 and 5: measures go in through the one door; a brief cut twice
+/// is byte-equal and equal to its frozen copy; a plan's references pin the
+/// index; a generation with a brief refuses any disc input.
+#[test]
+fn a_frozen_brief_is_byte_equal_on_a_second_cut_and_refuses_disc_input() {
+    let t = Temp::new("reference-brief");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    write_card(&t.path("cards"), &card("steel-gate", "shared", 3));
+    let dir = cards_dir(&t);
+    let measure = |key: &str, value: f64, source: &str, method: &str, capture: Option<&str>| {
+        json!({"id": "steel-gate", "key": key, "value": value, "unit": "share", "source": source,
+               "method": method, "capture": capture, "dir": dir})
+    };
+
+    // The measure door: authored, an unknown key and a perspective pixel
+    // sample are refused; the card's own keys go in.
+    for bad in [
+        measure("elevation.opening_share", 0.4, "authored", "geometry.survey", None),
+        measure("elevation.nope", 0.4, "measured", "geometry.survey", None),
+        measure("elevation.opening_share", 0.4, "measured", "reference.sample", None),
+        measure("elevation.opening_share", 0.4, "estimated", "geometry.survey", None),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::REFERENCE_MEASURE, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+    let w = call(&mut api, &mut app, m::REFERENCE_MEASURE, measure("elevation.opening_share", 0.4, "measured", "geometry.survey", None));
+    assert_eq!(w["rows"], 1);
+    assert!(Path::new(w["path"].as_str().unwrap()).is_file());
+    let w = call(
+        &mut api,
+        &mut app,
+        m::REFERENCE_MEASURE,
+        measure("elevation.accent_share", 0.05, "estimated", "reference.sample", Some("elevation")),
+    );
+    assert_eq!(w["rows"], 2);
+    let read = call(&mut api, &mut app, m::REFERENCE_READ, json!({"id": "steel-gate", "dir": dir}));
+    assert_eq!(read["rules"][0], "The opening is 40 % of the wall, 1.6 wu wide");
+    assert_eq!(read["rules"][1], "Accent strips stay under ~5 % of any view");
+
+    // A proposed card is not briefed without allow_proposed.
+    let none = call(&mut api, &mut app, m::REFERENCE_BRIEF, json!({"for": "plan", "cards": ["steel-gate"], "dir": dir}));
+    assert_eq!(none["cards"], json!([]));
+    assert!(none["dropped"][0]["why"].as_str().unwrap().contains("allow_proposed"));
+
+    let ask = json!({"for": "plan", "cards": ["steel-gate"], "allow_proposed": true, "dir": dir, "freeze": "steel-gate-plan"});
+    let first = call(&mut api, &mut app, m::REFERENCE_BRIEF, ask);
+    assert_eq!(first["cards"], json!(["steel-gate"]));
+    assert_eq!(first["proposed"], json!(["steel-gate"]));
+    assert_eq!(first["bindings"]["steel-gate"]["floor"], "starter/human_floor");
+    let text = first["text"].as_str().unwrap();
+    assert!(text.starts_with("Steel gate (assembly, shared, proposed): heavy plate and a narrow opening"), "{text}");
+    assert!(text.contains("- The opening is 40 % of the wall, 1.6 wu wide"));
+    assert!(!text.contains(".png") && !text.contains("/reference/") && !text.contains(&t.path("data").display().to_string()));
+    let frozen = std::fs::read(first["frozen"].as_str().unwrap()).unwrap();
+    assert!(first["frozen"].as_str().unwrap().ends_with("cards/briefs/steel-gate-plan.brief.json"));
+    // The second cut: the same bytes as the frozen one.
+    let second = call(&mut api, &mut app, m::REFERENCE_BRIEF, json!({"for": "plan", "cards": ["steel-gate"], "allow_proposed": true, "dir": dir}));
+    assert_eq!(second["sha256"], first["sha256"]);
+    assert_eq!(std::fs::read(second["path"].as_str().unwrap()).unwrap(), frozen);
+    // The frozen briefs are not cards: the set still checks and lists one card.
+    let listed = call(&mut api, &mut app, m::REFERENCE_LIST, json!({"dir": dir}));
+    assert_eq!(listed["cards"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["index_revision"], first["index_revision"]);
+
+    // The index is pinned: by `index`, and by a plan's references.
+    let rev = first["index_revision"].as_str().unwrap().to_owned();
+    let stale = "0".repeat(64);
+    assert_eq!(
+        code_of(api.call(&mut app, m::REFERENCE_BRIEF, json!({"for": "plan", "cards": ["steel-gate"], "index": stale, "dir": dir}))),
+        code::REFUSED
+    );
+    let plan = |index: &str| {
+        json!({"map": "yard", "size": [20, 20],
+               "regions": [{"id": "gate", "tip": "base", "outline": [[1, 1], [3, 1], [3, 2], [1, 2]]}],
+               "references": {"index": index, "cards": ["steel-gate"], "by_mark": {"gate": ["steel-gate"]}}})
+    };
+    let from_plan = call(&mut api, &mut app, m::REFERENCE_BRIEF, json!({"for": "plan", "plan": plan(&rev), "allow_proposed": true, "dir": dir}));
+    assert_eq!(from_plan["sha256"], first["sha256"]);
+    assert_eq!(
+        code_of(api.call(&mut app, m::REFERENCE_BRIEF, json!({"for": "plan", "plan": plan(&stale), "allow_proposed": true, "dir": dir}))),
+        code::REFUSED
+    );
+    assert_eq!(code_of(api.call(&mut app, m::REFERENCE_BRIEF, json!({"for": "poster", "dir": dir}))), code::INVALID_PARAMS);
+    assert_eq!(code_of(api.call(&mut app, m::REFERENCE_BRIEF, json!({"for": "plan", "budget": 1601, "dir": dir}))), code::INVALID_PARAMS);
+
+    // A generation with the brief refuses a disc input.
+    let sha = first["sha256"].as_str().unwrap().to_owned();
+    let map_ref = json!({"prompt": "a plate", "references": [{"bitmap": "floor"}], "size": [8, 8], "brief": sha});
+    assert!(disc_upload(api.call(&mut app, m::IMAGE_GENERATE, map_ref)));
+    let capture = t.path("data/reference/somedisc/steel-gate/captures/elevation.png");
+    write_swatch(&capture);
+    let capture_ref = json!({"prompt": "a plate", "references": [capture.display().to_string()], "size": [8, 8], "brief": sha});
+    assert!(disc_upload(api.call(&mut app, m::IMAGE_GENERATE, capture_ref)));
+    local_ai(&mut app, &t);
+    let ours = t.path("out/ours.png");
+    write_swatch(&ours);
+    let ai = |path: &Path, origin: &str| {
+        json!({"kind": "image", "provider": "fake", "prompt": "a plate", "brief": sha,
+               "inputs": [{"path": path.display().to_string(), "origin": origin}]})
+    };
+    assert!(disc_upload(api.call(&mut app, "ai.generate", ai(&ours, "disc"))));
+    assert!(disc_upload(api.call(&mut app, "ai.estimate", ai(&ours, "disc"))));
+    // A retail capture is refused whatever origin it is given.
+    assert!(disc_upload(api.call(&mut app, "ai.generate", ai(&capture, "user"))));
+    // Without the brief the same local job may take the disc picture.
+    let mut plain = ai(&ours, "disc");
+    plain.as_object_mut().unwrap().remove("brief");
+    call(&mut api, &mut app, "ai.estimate", plain);
+    // Our own picture goes with the brief, and the job's provenance records it.
+    let started = call(&mut api, &mut app, "ai.generate", ai(&ours, "user"));
+    let id = started["id"].as_u64().unwrap();
+    assert!(app.ai.wait(id, std::time::Duration::from_secs(20)));
+    let job = call(&mut api, &mut app, "ai.job", json!({"id": id}));
+    assert_eq!(job["provenance"]["brief"]["sha256"], sha.as_str());
+    assert_eq!(job["provenance"]["brief"]["index_revision"], rev.as_str());
+    assert!(job["prompt"].as_str().unwrap().starts_with("Steel gate (assembly"));
+    // An unknown brief is a bad param.
+    let unknown = json!({"kind": "image", "provider": "fake", "prompt": "x", "brief": "f".repeat(64)});
+    assert_eq!(code_of(api.call(&mut app, "ai.generate", unknown)), code::INVALID_PARAMS);
+}
+
+/// The citation catalogue is searched by every word of the query.
+#[test]
+fn reference_sources_searches_the_catalogue() {
+    let t = Temp::new("reference-sources");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let r = call(&mut api, &mut app, m::REFERENCE_SOURCES, json!({"query": "halo 3 lighting"}));
+    assert!(r["total"].as_u64().unwrap() > 0, "{r}");
+    let first = &r["sources"][0];
+    assert!(first["fields"]["URL"].as_str().unwrap().contains("http"), "{first}");
+    let retro = call(&mut api, &mut app, m::REFERENCE_SOURCES, json!({"query": "lehto"}));
+    assert!(retro["sources"].as_array().unwrap().iter().any(|s| s["retro"] == true));
+    let md = t.path("out/sources.md");
+    std::fs::create_dir_all(md.parent().unwrap()).unwrap();
+    std::fs::write(&md, "## Halo 2\n\n| # | Title |\n|---|---|\n| A-1 | Plate and trim |\n| A-2 | Glass |\n").unwrap();
+    let mine = call(&mut api, &mut app, m::REFERENCE_SOURCES, json!({"query": "trim", "file": md.display().to_string()}));
+    assert_eq!(mine["total"], 1);
+    assert_eq!(mine["sources"][0]["id"], "A-1");
+    assert_eq!(mine["sources"][0]["line"], 5);
+    let missing = t.path("out/none.md").display().to_string();
+    assert_eq!(code_of(api.call(&mut app, m::REFERENCE_SOURCES, json!({"file": missing}))), code::FAILED);
+}

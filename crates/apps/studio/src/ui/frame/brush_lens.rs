@@ -68,6 +68,7 @@ pub(super) fn window(ui: &Ui, app: &mut App, r: Rect, rest: &str, fonts: &Fonts)
             }
             None => {}
         }
+        crate::ui::reference::style_aside(ui, app, "brush", &[s.kind.as_str()], true);
     });
 }
 

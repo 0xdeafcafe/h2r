@@ -33,6 +33,7 @@ pub fn kind_text(kind: &Kind) -> String {
         Kind::Raw => "raw".into(),
         Kind::RawSize { .. } => "raw_size".into(),
         Kind::Word => "word".into(),
+        Kind::NodeData => "node_data".into(),
         Kind::Bsp => "bsp".into(),
         Kind::Block(s) => format!("block of {} (0x{:x} bytes each)", s.name, s.size),
         Kind::Data { .. } => "data".into(),
@@ -137,7 +138,9 @@ pub fn read(kind: &Kind, bytes: &[u8]) -> Value {
                 .collect();
             json!(set)
         }
-        Kind::StringId | Kind::Word | Kind::Raw | Kind::RawSize { .. } => json!(uint(bytes)),
+        Kind::StringId | Kind::Word | Kind::NodeData | Kind::Raw | Kind::RawSize { .. } => {
+            json!(uint(bytes))
+        }
         Kind::TagRef { .. } => {
             let group = uint(&bytes[0..4]);
             json!({
@@ -297,7 +300,7 @@ pub fn encode(
             };
             int_bytes(n, *bytes, false, what)
         }
-        Kind::StringId | Kind::Word | Kind::Raw | Kind::RawSize { .. } => {
+        Kind::StringId | Kind::Word | Kind::NodeData | Kind::Raw | Kind::RawSize { .. } => {
             int_bytes(number(v, what)?, 4, false, what)
         }
         Kind::TagRef { groups } => {

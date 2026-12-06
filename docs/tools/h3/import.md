@@ -1,8 +1,8 @@
 # Halo 3 in the tag store: one map, Halo 2 engine
 
 Status: Partly built. Guardian imports, enters and plays under the `halo1` and `halo2` sandboxes (spawns, Slayer, items, HUD, instance floors, portals, sky, halogram, static props). Its materials are mostly placeholders and its ambient sound is not yet heard. "What's left" lists the rest.
-Code: `crates/tools/h3map` (reader, typed tags), `crates/tools/h3convert` (BSP, lighting, scenario, objects, materials), `crates/tools/h3-assets` (bitmaps, sounds), `crates/formats/xma` (XMA2 decoder), `crates/apps/cmd-h1/src/h3_store_import.rs` and `h3_store_level.rs` (`h2 import halo3`).
-Switch: none. The level takes the `game.sandbox` setting like a Halo 1 level ([asset-store.md](../h1/asset-store.md)).
+Code: `crates/tools/h3map` (reader, typed tags), `crates/tools/h3convert` (BSP, lighting, scenario, objects, materials), `crates/tools/h3-assets` (bitmaps, sounds), `crates/formats/xma` (XMA2 decoder), `crates/apps/cmd-h1/src/h3_store_import.rs` and `h3_store_level.rs` (`h2 import halo3`), `h3_import_package.rs` (the `halo3` converter of `h2 package prepare`).
+Switch: `H2_HALO3=0` and `--no-halo3` ([switches.md](../../runtime/switches.md)). The level takes the `game.sandbox` setting like a Halo 1 level ([asset-store.md](../h1/asset-store.md)).
 
 A Halo 3 (Xbox 360) multiplayer map, read from the owner's `halo3.iso`, has its visible assets imported once into the tag store under `halo3\`, beside Halo 2's and Halo 1's. The level then builds on load like a Halo 1 level: Halo 3's materials ported natively, Halo 3's SH lighting through Halo 2's renderer, Halo 2 fog, a Halo 1 or Halo 2 sandbox. The Halo 3 executable is not recompiled or decompiled; it is the spec for the native ports, read in Ghidra ([ghidra.md](../../apps/cli/ghidra.md), "Halo 3 executable").
 
@@ -158,6 +158,20 @@ h2 import halo3 [iso] [--map NAME]... [--data DIR] [--disc halo2.iso] [--force] 
 | errors | A tag that does not convert (an interleaved bitmap, an image with no pixels, a BSP the writer refuses) and each placement or field the scenario leaves out is a named error under its key and the map's stem in `<store>/halo3/errors.txt`; the import goes on. Exit is non-zero only when the disc or a map cannot be read |
 | rerun | A map whose SHA-256 is in `halo3/sources.txt` under the current converter (`halo3/converter`, `h3.<n>`) is skipped; `--force` converts again and every unchanged key is reused |
 | output | Per map: bitmaps and structure tags new and reused, looping sounds, sounds (ADPCM size, longest permutation) and environments, the error count, lightmap bundles and texture packs written, the level's starts, flags, items, starting equipment, native and placeholder shaders, then each error, what each sound lost, each item's `row` (role, Halo 2 tag, Halo 1 tag) and each unmapped entry |
+
+### Prepare
+
+`h2 package prepare`, and the same step before `h2 play`, `h2 run` and `h2 serve` boot, run this import as the `halo3` package's `convert` item (`content/halo3/convert/halo3.convert.toml`; the `Halo3` converter in `h3_import_package.rs`, modelled on the Halo 1 one, [asset-store.md](../h1/asset-store.md), "Import CLI"; [conversions](../../apps/studio/studio-redesign.md)).
+
+| Part | Behaviour |
+|---|---|
+| input | `halo3.iso` (any case) in the folder of the game disc (`$H2_DISC`); the game disc must be a disc image. Its size and modification time are the input's identity |
+| units | one per default map (`guardian`), the same maps `h2 import halo3` imports with none named; no settings |
+| stamp | each map converts once; a run that stopped carries on; a new converter version (`h3.<n>`) or a missing `halo3/sources.txt` converts again; `--force` converts all again |
+| off | no `halo3.iso` and nothing converted before: the package is off, with the reason. A store with Halo 3 sources keeps it on without the disc |
+| not started | Halo 2 not extracted into the store, or a map the disc lacks: the import says so, no map is stamped, the game boots and the next prepare tries again |
+| before boot | the look counts the maps still to convert in its "maps not converted yet" line; it never converts |
+| off switch | `--no-halo3` (on `h2 package prepare`, `h2 play`, `h2 run`) or `H2_HALO3=0` (also `false`, `no`, `off`) |
 
 Steps per map, each put under `halo3\` into the Halo 3 store (`Store::open_game(Game::Halo3, <data>/tags)`):
 

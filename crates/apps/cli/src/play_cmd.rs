@@ -23,7 +23,7 @@ const USAGE: &str = "usage:
           [--aspect source|4:3|16:9] [--scaling fit|integer|stretch] [--nearest] [--fullscreen]
           [--title TEXT] [--tile I/N]
           [--no-audio] [--no-gamepads] [--no-vsync] [--unpaced | --speed X] [--bindings FILE] [--status]
-          [--fps 30|60|120|uncapped] [--input-timeline FILE] [--frame-stats] [--no-watermark] [--no-mappack] [--no-halo1]
+          [--fps 30|60|120|uncapped] [--input-timeline FILE] [--frame-stats] [--no-watermark] [--no-mappack] [--no-halo1] [--no-halo3]
           [--movies DIR | --no-movies] [--film FILE]
           [--live | --live-server URL | --live-local | --offline] [--gamertag NAME] [--invite CODE]
           [--join URL] [--signin-terminal]
@@ -66,7 +66,8 @@ A halo1.iso next to the disc is imported into --data's tag store on the way
 in (`h2 import halo1`: its campaign under Campaign, its multiplayer maps in the
 map list), again only when the disc or the converter changed; a warning never
 stops the game. --no-halo1 or H2_HALO1=0 skips that import
-(docs/tools/h1/asset-store.md).
+(docs/tools/h1/asset-store.md). A halo3.iso there is imported likewise
+(`h2 import halo3`); --no-halo3 or H2_HALO3=0 skips it (docs/tools/h3/import.md).
 The intro and credits play, with their sound, when `h2 movies` has installed
 them for this disc. An idle menu plays the attract movie from the same install.
 On a normal windowed boot with the default movie directory, a missing attract
@@ -662,6 +663,7 @@ pub(crate) fn run_with_theater(
     let mut movies = boot::movies_glue::Movies::Auto;
     let mut no_mappack = false;
     let mut no_halo1 = false;
+    let mut no_halo3 = false;
     let mut follow_status = None;
     let mut icons: Option<font::icons::IconChoice> = None;
     let mut frame_stats = timeline::phase::Config::from_env();
@@ -739,6 +741,7 @@ pub(crate) fn run_with_theater(
             "--no-movies" => movies = boot::movies_glue::Movies::Off,
             "--no-mappack" => no_mappack = true,
             "--no-halo1" => no_halo1 = true,
+            "--no-halo3" => no_halo3 = true,
             "--no-gamepads" => config.gamepads = false,
             "--no-vsync" => config.vsync = false,
             "--fps" => {
@@ -918,7 +921,7 @@ pub(crate) fn run_with_theater(
     // The packages' convert items (the Map Pack and Halo 1 discs beside
     // the game disc), before the level is resolved so `--level a30` finds
     // a level this converts.
-    timeline::launch::timed("package prepare", || crate::package_prepare::before_boot(&disc, &data, no_halo1, no_mappack));
+    timeline::launch::timed("package prepare", || crate::package_prepare::before_boot(&disc, &data, no_halo1, no_halo3, no_mappack));
     // The built-in Firefight kits build on a worker while the game boots.
     crate::firefight_kits::start(&disc, &data);
     // Before the build and the window, so a bad name stops here with the

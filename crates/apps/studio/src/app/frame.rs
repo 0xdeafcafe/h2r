@@ -46,6 +46,8 @@ impl NodeType {
     pub const PACKAGE: NodeType = nt('K', "Package, patch", "Packages");
     /// A block-out brush: `brush:<package>/<id>` (`app::blockout_bench`).
     pub const BRUSH: NodeType = nt('D', "Brush", "Brush");
+    /// A reference card of the art bible: `reference:<id>` (`app::reference`).
+    pub const REFERENCE: NodeType = nt('V', "Reference card", "Card");
     pub const GAME: NodeType = nt('G', "Game, live object", "Engine");
     /// A raw resource has no row in the concept's table; it opens in Bytes.
     /// A string table (`unic`): the Text bench.
@@ -91,6 +93,7 @@ impl NodeType {
                 "hud" => Self::HUD,
                 "screen" => Self::SCREEN,
                 "brush" => Self::BRUSH,
+                "reference" => Self::REFERENCE,
                 _ => Self::GAME,
             },
         }
@@ -114,6 +117,7 @@ impl NodeType {
             'K' => [0.55, 0.60, 0.95, 1.0],
             'G' => [0.95, 0.35, 0.55, 1.0],
             'D' => [0.80, 0.70, 0.45, 1.0],
+            'V' => [0.95, 0.72, 0.55, 1.0],
             'N' => [0.65, 0.80, 0.95, 1.0],
             _ => [0.55, 0.55, 0.55, 1.0],
         }

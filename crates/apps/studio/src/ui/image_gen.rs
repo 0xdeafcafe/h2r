@@ -49,7 +49,10 @@ pub fn window(
     ui.window("Image editor###image-gen")
         .size([540.0, 720.0], Condition::FirstUseEver)
         .opened(&mut open)
-        .build(|| body(ui, app, dialogs, actions, editor, gpu));
+        .build(|| {
+            body(ui, app, dialogs, actions, editor, gpu);
+            super::reference::style_aside(ui, app, "image-editor", &[], true);
+        });
     if !open {
         app.image_panel.open = false;
     }

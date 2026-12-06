@@ -193,6 +193,11 @@ pub enum Kind {
     /// 4 bytes of plain data that can look like an address (packed indices
     /// with flag bits).
     Word,
+    /// 4 bytes: a script syntax node's data word. Plain bits (a call's
+    /// first child datum, an atom's value), or for an atom of a tag type
+    /// the salted datum of the tag it names (docs/formats/hs/haloscript.md,
+    /// "Syntax node wire record"): a builder relocates that one.
+    NodeData,
     /// 12 bytes: a scenario BSP descriptor.
     Bsp,
     /// 8 bytes: count and address of an array of these elements.
@@ -215,9 +220,12 @@ impl Kind {
             Kind::Int { bytes, count, .. } => u32::from(*bytes) * count,
             Kind::Float { count } => 4 * count,
             Kind::Enum { bytes, .. } | Kind::Flags { bytes, .. } => u32::from(*bytes),
-            Kind::StringId | Kind::Datum { .. } | Kind::Raw | Kind::RawSize { .. } | Kind::Word => {
-                4
-            }
+            Kind::StringId
+            | Kind::Datum { .. }
+            | Kind::Raw
+            | Kind::RawSize { .. }
+            | Kind::Word
+            | Kind::NodeData => 4,
             Kind::TagRef { .. } | Kind::Block(_) | Kind::Data { .. } => 8,
             Kind::Bsp => 12,
             Kind::Struct(s) => s.size,
@@ -576,6 +584,7 @@ impl Defs {
                                 .ok_or_else(|| err("rawsize needs of=<offset>".into()))?,
                         },
                         "word" => Kind::Word,
+                        "nodedata" => Kind::NodeData,
                         "bsp" => Kind::Bsp,
                         _ => return Err(err(format!("unknown type {ty}"))),
                     };
@@ -937,6 +946,9 @@ impl StructDef {
                 }
                 Kind::Word => {
                     let _ = write!(out, "word {}", f.name);
+                }
+                Kind::NodeData => {
+                    let _ = write!(out, "nodedata {}", f.name);
                 }
                 Kind::Bsp => {
                     let _ = write!(out, "bsp {}", f.name);

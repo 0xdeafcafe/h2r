@@ -38,7 +38,7 @@ mod blockout_edit;
 mod plan;
 pub(crate) mod checks;
 mod problems;
-mod reference;
+pub(crate) mod reference;
 mod projects;
 mod review;
 mod chat;
@@ -1519,6 +1519,20 @@ impl Api {
             if let Err(e) = self.call(app, m::GAME_PREVIEW, json!({"doc": id})) {
                 app.error(e.message);
             }
+        }
+        if let Some(id) = app.reference.capture_ask.take() {
+            let mut params = json!({"id": id});
+            if let Some(dir) = &app.reference.dir {
+                params["dir"] = json!(dir.display().to_string());
+            }
+            app.reference.captured = Some(match self.call(app, m::REFERENCE_CAPTURE, params) {
+                Ok(done) => {
+                    let n = done["captures"].as_array().map_or(0, |c| c.iter().filter(|x| x["png"].is_string()).count());
+                    format!("Captured {n} on this disc")
+                }
+                Err(e) => e.message,
+            });
+            app.reference.invalidate();
         }
         if let Some(id) = app.preview.last_job
             && app.preview.report.as_ref().is_some_and(|r| matches!(r["state"].as_str(), Some("sending" | "running")))
