@@ -413,6 +413,10 @@ pub struct LevelStep {
     /// Each native shader's bitmap the store lacks, and each that did not
     /// convert: key and why.
     pub native_losses: Vec<(TagKey, String)>,
+    /// The render method paths (no `halo3\` prefix, no chart) of the
+    /// native shaders the object models name: their maps join each BSP's
+    /// texture pack (docs/tools/h3/materials.md, "Object materials").
+    pub object_methods: BTreeSet<String>,
     /// The object and sky tags put (`scen`, `mach`, `bloc`, `hlmt`, `mode`, `coll`, `phmo`, `sky `).
     pub objects: Counts,
     /// Objects and skies converted, and those that did not convert.
@@ -580,6 +584,7 @@ fn convert_and_enter<R: Read + Seek>(
     let item_losses = item_step(store, source, set, inputs, &rows, &mut objects, variants, step);
     let mut material_keys = inputs.materials.clone();
     material_keys.extend(objects.materials.iter().cloned());
+    step.object_methods = object_methods(&objects.materials);
 
     // The placeholder shaders: the structure's and the objects' material
     // keys, each a copy of Halo 2's invalid shader.
@@ -731,6 +736,16 @@ fn convert_and_enter<R: Read + Seek>(
         }
         Err(e) => Err(e.to_string()),
     }
+}
+
+/// The render method paths of the native shaders among `keys` (group
+/// `rmsh`): the path without the `halo3\` prefix and the chart suffix.
+pub fn object_methods(keys: &BTreeSet<TagKey>) -> BTreeSet<String> {
+    let prefix = Game::Halo3.prefix();
+    keys.iter()
+        .filter(|k| k.group == tags::h3_shader::GROUP)
+        .filter_map(|k| h3convert::shader::Chart::split(&k.path).map(|(base, _)| base.strip_prefix(prefix).unwrap_or(base).to_owned()))
+        .collect()
 }
 
 /// The key the losses of tags the level reaches are recorded under: the

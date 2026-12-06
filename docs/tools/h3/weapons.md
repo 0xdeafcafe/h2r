@@ -23,7 +23,7 @@ flowchart LR
 
 ## How it works
 
-`item_step` walks the Halo 3 file's `roles`. For each `weap` or `eqip` row it picks the kind (`item_kind`), finds the tag in the map by its path less `halo3\`, and calls `arsenal::convert_item`. A row the map lacks is counted as absent; a row whose kind Halo 2 has no counterpart for, or whose chain fails, is an error under the row's key, so the sandbox drops the row and names it. The tags are put once each, sharing the object step's written keys; the render models' material keys join the level's placeholder shaders.
+`item_step` walks the Halo 3 file's `roles`. For each `weap` or `eqip` row it picks the kind (`item_kind`), finds the tag in the map by its path less `halo3\`, and calls `arsenal::convert_item`. A row the map lacks is counted as absent; a row whose kind Halo 2 has no counterpart for, or whose chain fails, is an error under the row's key, so the sandbox drops the row and names it. The tags are put once each, sharing the object step's written keys; the render models' material keys join the level's shaders: a stored Halo 3 shader where a native family covers the render method, a placeholder otherwise ([materials.md](materials.md), "Object materials").
 
 | Halo 3 | Halo 2 | Written |
 |---|---|---|

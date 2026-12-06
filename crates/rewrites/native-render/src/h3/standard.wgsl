@@ -11,7 +11,8 @@ struct Batch {
     albedo_color: vec4<f32>,
     // x: unused (the exposure is the view group's `h3_camera`); y: 1 when
     // the batch reads its lightmap page, 2 when it is lit per vertex (the
-    // SH layers are the stream atlas), else 0 (the fallback texel at the
+    // SH layers are the stream atlas), 3 for an object part lit by its
+    // probe (`h3::objects`, `h3_probe_irradiance`), else 0 (the fallback texel at the
     // page's centre); z: 1 for the terrain's blend; w: the drawn layers,
     // bit l layer l.
     params: vec4<f32>,
@@ -159,6 +160,26 @@ fn h3_to_screen(exposed: vec3<f32>) -> vec3<f32> {
     return sqrt(t);
 }
 
+// The irradiance an object's light probe gives unit `n`, times pi as the
+// bundle's evaluator returns it (`h3::reference::probe_irradiance`):
+// bands 0 and 1 as stored, band 2 made from the dominant light
+// (`I Y2m(d)`, summed by the addition theorem), no dominant cosine.
+fn h3_probe_irradiance(sh0: vec4<f32>, sh1: vec4<f32>, sh2: vec4<f32>, sh3: vec4<f32>, n: vec3<f32>) -> vec3<f32> {
+    let lum = vec3<f32>(0.212656, 0.715158, 0.0721856);
+    let raw = vec3<f32>(-dot(sh3.rgb, lum), -dot(sh1.rgb, lum), dot(sh2.rgb, lum));
+    let len2 = dot(raw, raw);
+    var d = vec3<f32>(0.0);
+    var dom = vec3<f32>(0.0);
+    if (len2 > 0.0) {
+        d = raw * inverseSqrt(len2);
+        dom = vec3<f32>(sh0.w, sh1.w, sh2.w);
+    }
+    let c = dot(n, d);
+    let p2 = 0.5 * (3.0 * c * c - 1.0);
+    let band1 = -n.x * sh3.rgb - n.y * sh1.rgb + n.z * sh2.rgb;
+    return 0.886227 * sh0.rgb + 1.023328 * band1 + 0.3125 * p2 * dom;
+}
+
 struct H3Layer {
     albedo: vec3<f32>,
     // Tangent space: x along the tangent, y the binormal, z the normal.
@@ -230,13 +251,15 @@ fn fs_main(v: V) -> Out {
     let n = normalize(t.x * v.tangent + t.y * v.binormal + t.z * normalize(v.normal));
     let at = select(vec2<f32>(0.5), v.lightmap_uv, batch.params.y > 0.5);
     let per_vertex = batch.params.y > 1.5;
-    let e = xps_lightmap_halo3(
+    let world_e = xps_lightmap_halo3(
         select(textureSample(sh0, clamped, at), v.sh0, per_vertex),
         select(textureSample(sh1, clamped, at), v.sh1, per_vertex),
         select(textureSample(sh2, clamped, at), v.sh2, per_vertex),
         select(textureSample(sh3, clamped, at), v.sh3, per_vertex),
         n,
     );
+    // An object part (params.y 3) lights its probe as static_sh does.
+    let e = select(world_e, h3_probe_irradiance(v.sh0, v.sh1, v.sh2, v.sh3, n), batch.params.y > 2.5);
     let diffuse = albedo * (e / 3.14159265) * coefficient;
     // static_per_pixel's self-illumination, added before the exposure
     // (`h3::reference::self_illumination`); layer 1's samples are its maps.

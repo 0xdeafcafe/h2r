@@ -12,6 +12,7 @@ mod setup;
 #[cfg(test)]
 mod sim_view_tests;
 pub(crate) use setup::{append_viewmodels, own_body_wanted, refuse_own_body, refuse_own_body_model};
+pub use setup::{FirstPersonNative, take_first_person_natives};
 pub use setup::{
     DisplayGeometry, DisplayPart, DisplaySection, MountedSections, SAMPLE_FRAME_DEPTH, display_model, display_model_why, frame_models,
     section_parts, FrameModelsError, NoRecords, ObjectFacts, SCENE_LIGHT_WORDS, object_facts, scene_lights, why_no_records,
