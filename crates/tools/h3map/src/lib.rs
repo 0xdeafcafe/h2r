@@ -14,6 +14,9 @@
 //! [`material`] takes a census of a material family
 //! (`docs/tools/h3/materials.md`). [`sound`] reads a `snd!` through the
 //! `ugh!` gestalt to its permutations' bytes (`docs/tools/h3/sound.md`).
+//! [`biped`] reads the numbers Halo 3's biped step uses from a `bipd`, its
+//! `hlmt` damage information and the `matg` player blocks
+//! (`docs/rewrites/h3-bipeds.md`).
 //!
 //! No game data is in this crate or its tests: the tests build invented maps in
 //! memory, and the tests on the owner's disc skip without it. See
@@ -21,6 +24,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod biped;
 pub mod bitmap;
 pub mod def;
 pub mod disc;
@@ -33,6 +37,8 @@ pub mod sound;
 pub mod tag;
 mod texel;
 pub mod xenos;
+#[cfg(test)]
+mod biped_tests;
 #[cfg(test)]
 mod shader_tests;
 #[cfg(test)]

@@ -52,7 +52,7 @@ store tag (H2TG flags: format) ──build──> image + entry.formats {datum: 
 | Call | Used by | Notes |
 |---|---|---|
 | `TagStore::get::<T>(src, epoch, tag)` | `sim_bridge::tag_store::record`, `DefTable::get` | Lazy; `None` for a tag that does not resolve, a stale salt, a slot past the count, no data or the wrong group |
-| `TagStore::load_all(src, epoch, groups)` | `sim_bridge::tag_store::load_all` | Eager, for `generated::SIM_GROUPS`; one bad tag is the error |
+| `TagStore::load_all(src, epoch, groups)` | `sim_bridge::tag_store::load_all` | Eager, for `generated::SIM_GROUPS`; one bad tag is the error. `tags::rustgen::LAZY_GROUPS` (`hlmt`, `jpt!`: the Halo 3 damage extensions) have records for `get` and are not in the list |
 | `TagStore::written(src, epoch, tag)` | `game::hot_glue::tag_written` through `sim_bridge::tag_store::written` | After `edit.set`, `edit.batch` and a revert |
 | `formats::install(table)`, `formats::of(datum)` | `game_core::loaded_map` (install), `read::extended`, `sim_bridge::sim_vehicle` | The loaded map's format table; a tag it does not hold is Halo 2's |
 | `DefTable::get`, `DefTable::written` | tests; no runtime reader yet | `DefTable` is the store's first user: a `Def` is read from `Obje` |

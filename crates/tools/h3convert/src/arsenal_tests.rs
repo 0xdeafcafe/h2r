@@ -243,12 +243,16 @@ fn a_projectile_s_flight_and_a_damage_s_shake_copy() {
 
     let mut root = Bytes::new(&h3_group("jpt!").root);
     root.f32s("shake_duration", &[0.75]).f32s("impulse_duration", &[0.5]).f32s("damage_lower_bound", &[10.0]);
+    root.f32s("stun", &[0.25]).f32s("maximum_stun", &[0.75]);
     let j = read("jpt!", &mut mem, root.b);
     let mut r = defs::default_record(h2(b"jpt!"));
     copy(&mut r, &j, DAMAGE_FIELDS).unwrap();
     assert_eq!(le_f32(&r, "unknown_8c"), 0.75);
     assert_eq!(h2_float(&r, "duration"), 0.5);
     assert_eq!(h2_float(&r, "damage_lower_bound"), 10.0);
+    // Halo 3's stun words are Halo 2's own `stun` and `maximum_stun`.
+    assert_eq!(h2_float(&r, "stun"), 0.25);
+    assert_eq!(h2_float(&r, "maximum_stun"), 0.75);
 }
 
 /// Flag bits Halo 2 does not share are named by Halo 3's names.

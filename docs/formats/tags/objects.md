@@ -193,6 +193,25 @@ update applies the behaviours the bits name on top of the type's physics
 "Halo 3 behaviours"). What fills them is in
 [vehicles.md](../../tools/h3/vehicles.md).
 
+## Engine extension: mach and ctrl
+
+A `mach` or `ctrl` converted from Halo 3 has the whole root: Halo 2's
+retail layout, then an extension of two words opened by the signature
+`h2ex` (`mach` `0x134..0x13c`, `ctrl` `0x140..0x148`). A Halo 2 or Halo 1
+device keeps its retail root (`0x134`, `0x140`). Design:
+[devices.md](../../rewrites/sim-objects/devices.md).
+
+| Bytes | Field | Shown beside | From Halo 3 |
+|---|---|---|---|
+| `mach +0x134`, `ctrl +0x140` | `extension_signature` | (hidden) | written by `defs::encode_as`, `defs::to_built_as`; not read |
+| `mach +0x138`, `ctrl +0x144` | `h3_device_flags`: bit 0 position loops, bit 2 allow interpolation | `machine_flags`, `control_trigger` | `+0xf8`, whole |
+
+`mach +0x11e` (`machine_flags`) names six bits: `pathfinding_obstacle`,
+`but_not_when_open` and `elevator` are Halo 2's; `h3_portal_blocker`,
+`h3_not_pathfinding_mobile` and `h3_default_occlusion_bounds` (bits 3 to
+5) are Halo 3's, written only by the Halo 3 converter and read only for a
+tag in Halo 3's format (`sim_tags::device::Machine::h3_flags`).
+
 ## `hlmt` object models
 
 | Offset | Field | Kind | Ev. | Evidence |
