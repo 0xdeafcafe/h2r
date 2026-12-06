@@ -430,6 +430,54 @@ pub(crate) fn clear_unported() {
     UNPORTED.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
+/// Records a named gap of a step that is not a movement step (`kind`
+/// `weapon` or `grenade`): the weapon and grenade seams call it where they
+/// log the gap, so `probe.weapon`'s `gaps` lists it.
+pub(crate) fn note_unported(model: MovementModel, kind: &str, reason: &'static str) {
+    UNPORTED.lock().unwrap_or_else(|e| e.into_inner()).insert(UnportedGap { model, kind: kind.to_owned(), reason });
+}
+
+/// One thing a weapon or grenade step did, as the agent API's capture
+/// reads it ([`trace_begin`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Trace {
+    /// `weapon` or `grenade`.
+    pub source: &'static str,
+    /// The weapon's or the unit's handle.
+    pub object: u32,
+    /// The command or answer, in words.
+    pub what: String,
+}
+
+/// `None` while nothing captures; the rows since the capture began.
+static TRACE: Mutex<Option<Vec<Trace>>> = Mutex::new(None);
+
+/// Starts collecting [`trace`] rows (an earlier capture's rows are
+/// dropped).
+pub fn trace_begin() {
+    *TRACE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Vec::new());
+}
+
+/// Stops collecting and drops what is held.
+pub fn trace_end() {
+    *TRACE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// The rows collected since the last call (or since [`trace_begin`]);
+/// empty when nothing captures.
+pub fn trace_take() -> Vec<Trace> {
+    TRACE.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(std::mem::take).unwrap_or_default()
+}
+
+/// Records one row when a capture runs; `what` is built only then. The
+/// rows are capped so a forgotten capture cannot grow without bound.
+pub fn trace(source: &'static str, object: u32, what: impl FnOnce() -> String) {
+    let mut g = TRACE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(rows) = g.as_mut().filter(|r| r.len() < 4096) {
+        rows.push(Trace { source, object, what: what() });
+    }
+}
+
 /// One value of a store's report ([`register_report`]).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Field {
@@ -454,14 +502,15 @@ struct Report {
 static REPORTS: Mutex<Vec<Report>> = Mutex::new(Vec::new());
 
 /// Registers how the agent API reads an object out of the store of
-/// section `kind`, under `name`; a second registration of a kind
-/// replaces the first. The composition root calls it next to
+/// section `kind`, under `name`; a second registration of the same kind
+/// and name replaces the first (one store may have several readings: the
+/// biped's, the weapon's, the unit's grenades'). The composition root calls it next to
 /// [`register_store`].
 pub fn register_report(kind: u16, name: &'static str, read: ReportFn) {
     let mut g = REPORTS.lock().unwrap_or_else(|e| e.into_inner());
-    g.retain(|r| r.kind != kind);
+    g.retain(|r| !(r.kind == kind && r.name == name));
     g.push(Report { kind, name, read });
-    g.sort_by_key(|r| r.kind);
+    g.sort_by_key(|r| (r.kind, r.name));
 }
 
 /// Every registered store's reading of `handle`: the report's name and
@@ -634,6 +683,55 @@ mod tests {
         assert!(ran(Step::Ran, MovementModel::Halo3, "biped", 3));
         let hits: Vec<_> = unported().into_iter().filter(|g| g.reason == why).collect();
         assert_eq!(hits, vec![UnportedGap { model: MovementModel::Halo3, kind: "biped".into(), reason: why }]);
+    }
+
+    #[test]
+    fn weapon_and_grenade_gaps_join_the_unported_list_under_their_kind() {
+        let (w, g) = ("a weapon reason only this test gives", "a grenade reason only this test gives");
+        assert_eq!(crate::weapon_steps::ran::<u8>(Err(w), MovementModel::Halo3, 7), None);
+        assert_eq!(crate::grenade_steps::ran::<u8>(Err(g), MovementModel::Halo3), None);
+        let list = unported();
+        assert!(list.iter().any(|x| x.kind == "weapon" && x.reason == w));
+        assert!(list.iter().any(|x| x.kind == "grenade" && x.reason == g));
+    }
+
+    #[test]
+    fn a_trace_collects_only_while_a_capture_runs() {
+        const WHO: u32 = 0x7e57_0001;
+        trace("weapon", WHO, || "before".into());
+        trace_begin();
+        trace("weapon", WHO, || "Exploded".into());
+        trace("grenade", WHO, || "release".into());
+        let mine: Vec<_> = trace_take().into_iter().filter(|t| t.object == WHO).collect();
+        assert_eq!(mine.len(), 2);
+        assert_eq!((mine[0].source, mine[0].what.as_str()), ("weapon", "Exploded"));
+        assert_eq!(mine[1].source, "grenade");
+        // Taken rows are gone; the capture goes on.
+        assert!(trace_take().iter().all(|t| t.object != WHO));
+        trace_end();
+        trace("weapon", WHO, || "after".into());
+        assert!(trace_take().is_empty());
+    }
+
+    #[test]
+    fn one_store_may_register_several_reports() {
+        const KIND: u16 = 62;
+        register_store(KIND, || Box::new(Reported(1)));
+        register_report(KIND, "first", |_, _| Some(vec![("a", Field::Int(1))]));
+        register_report(KIND, "second", |_, _| Some(vec![("b", Field::Int(2))]));
+        register_report(KIND, "second", |_, _| Some(vec![("b", Field::Int(3))]));
+        let mut reports = store_reports(1);
+        for _ in 0..1000 {
+            if reports.iter().any(|(n, _)| *n == "second") {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            reports = store_reports(1);
+        }
+        assert!(reports.iter().any(|(n, _)| *n == "first"));
+        let second: Vec<_> = reports.iter().filter(|(n, _)| *n == "second").collect();
+        assert_eq!(second.len(), 1);
+        assert_eq!(second[0].1, vec![("b", Field::Int(3))]);
     }
 
     #[test]

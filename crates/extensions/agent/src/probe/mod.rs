@@ -1,6 +1,7 @@
 //! Tick-boundary measurements with scoped capture of transient engine events.
 pub(crate) mod animation;
 mod hooks;
+mod weapon;
 use crate::{
     Access, Agent,
     sim::{SimHandle, calls, state},
@@ -65,6 +66,31 @@ fn weapon_state(m: &dyn GuestMemory, object: u32) -> Result<Value, RpcError> {
         "reserve": m.u16(w.addr + l::WEAPON_MAGAZINE_RESERVE).map_err(fault)? as i16,
         "magazine_state": m.u8(w.addr + 0x228).map_err(fault)?, "heat":heat}),
     )
+}
+
+/// A `probe.weapon` sample: the weapon's magazine and heat, its trigger and
+/// barrel bytes, the holder's handle (`unit`) and grenade slots (`grenades`,
+/// when the player has a unit) and `store`, each game store's reading of the weapon (`weapon`)
+/// and of the unit (`unit`; absent when no store holds either).
+fn weapon_sample(m: &dyn GuestMemory, player: u32, object: u32) -> Result<Value, RpcError> {
+    let mut row = weapon_state(m, object)?;
+    let Some((_, w)) = objects::get(m, DatumHandle(object)).map_err(fault)? else {
+        return Err(unavailable("the measured weapon no longer exists"));
+    };
+    if let (Value::Object(row), Value::Object(extra)) = (&mut row, weapon::barrel_state(m, w.addr)?) {
+        row.extend(extra);
+    }
+    let unit = state::unit(m, state::player(m, player)?)?;
+    let handle = state::unit_handle(m, player).ok();
+    if let (Some(unit), Some(handle)) = (unit, handle) {
+        row["unit"] = json!(format!("{handle:08x}"));
+        row["grenades"] = weapon::grenade_state(m, unit.addr, handle)?;
+    }
+    let stores = weapon::stores_json(object, handle.unwrap_or(0));
+    if stores.as_object().is_some_and(|o| !o.is_empty()) {
+        row["store"] = stores;
+    }
+    Ok(row)
 }
 
 /// A biped's movement state at a tick boundary: position, velocity,
@@ -242,6 +268,7 @@ impl Probes {
             let p: Weapon = params(p)?;
             let weapon = datum(&p.object)?;
             let capture = probes.begin(p.ticks, Some(weapon))?;
+            let trace = weapon::TraceGuard::begin();
             let (initial, port) = ctx.with_guest(|m| {
                 if state::held_object(m, p.player).as_deref() != Some(&p.object) {
                     return Err(unavailable(
@@ -253,7 +280,7 @@ impl Probes {
                 if !(0..4).contains(&port) {
                     return Err(invalid("weapon probe needs a local controller"));
                 }
-                Ok((weapon_state(m, weapon)?, port))
+                Ok((weapon_sample(m, p.player, weapon)?, port))
             })?;
             let mut duration = 0;
             for step in &p.steps {
@@ -285,6 +312,7 @@ impl Probes {
                     if ctx.at.boundary != Boundary::Tick {
                         return None;
                     }
+                    let _hold = &trace;
                     let sample = (|| {
                         let tick = ctx
                             .at
@@ -297,7 +325,7 @@ impl Probes {
                             if state::held_object(m, p.player).as_deref() != Some(&p.object) {
                                 return Err(unavailable("weapon changed during capture"));
                             }
-                            weapon_state(m, weapon)
+                            weapon_sample(m, p.player, weapon)
                         })?;
                         let mut c = lock(&capture);
                         if let Some(e) = c.error.take() {
@@ -305,6 +333,8 @@ impl Probes {
                         }
                         row["tick"] = json!(tick);
                         row["shots"] = json!(std::mem::take(&mut c.shots));
+                        let unit = row["unit"].as_str().and_then(|u| u32::from_str_radix(u, 16).ok());
+                        row["commands"] = weapon::commands_json(sim_objects::steps::trace_take(), weapon, unit);
                         rows.push(row);
                         Ok(())
                     })();
@@ -312,7 +342,7 @@ impl Probes {
                         return Some(Err(e));
                     }
                     (rows.len() as u64 == p.ticks)
-                        .then(|| Ok(json!({"initial":initial,"ticks":rows})))
+                        .then(|| Ok(weapon::result(initial.clone(), std::mem::take(&mut rows))))
                 }),
             );
             Ok(Value::Null)

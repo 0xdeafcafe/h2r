@@ -253,7 +253,7 @@ Each slice is one lane. Accept is the test named, plus `cargo xtask test -p <cra
 | 7 | Grenade projectiles | spike attach and drag, firebomb children and `projection_offset`; `projectile_step` branches; formula tests | 1, 6 | ~600 |
 | 8 | HUD | four grenade widgets and inputs, the laser heat; HUD bench states ([hud.md](hud.md) loses "not planned") | 3, 6 | ~450 |
 | 9 | The beam and the pellet fan | the laser's instantaneous projectile (choice 7: response and `jpt!` fields, overpenetration), `conical_spread` for the shotgun and mauler; run test | 1, 4 | ~700 |
-| 10 | Agent API `probe.weapon` | method, params, result, tests, [agent-api.md](../../extensions/agent/agent-api.md) | - | ~300 |
+| 10 | Agent API `probe.weapon` | method, params, result, tests, [agent-api.md](../../extensions/agent/agent-api.md) | - | done: `probe.weapon` (the existing pad-script capture) gains per-tick trigger and barrel bytes, the holder's four grenade slots, `store` (the `h3_weapon` and `h3_grenade` reports in `h3_sim::report_weapon`, beside `report.rs`, registered in `seam.rs`), `commands` (`sim_objects::steps::trace`, recorded where the weapon update runs a registered step's commands and in `Halo3Grenade`'s answers), and `model` and `gaps` (weapon and grenade `Unported` answers join `steps::unported`, kinds `weapon` and `grenade`); tests in `report_weapon.rs`, `probe/weapon.rs` and `steps.rs` (written, not run). `register_report` keys by kind and name so one store has several readings. The grenade rows appear only once the host calls the grenade step (the bridge wiring, open) |
 | 11 | Runs and docs | the run tier on Guardian; [weapons.md](weapons.md) and [sandbox-audit.md](sandbox-audit.md) lose the aliased kinds | 4 to 10 | ~200 |
 
 ## Not verified

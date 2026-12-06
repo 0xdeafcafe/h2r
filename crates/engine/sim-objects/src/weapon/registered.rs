@@ -128,6 +128,7 @@ pub(super) async fn triggers<H: WeaponHost>(
         return false;
     };
     for cmd in out.commands {
+        crate::steps::trace("weapon", object, || format!("{cmd:?}"));
         match cmd {
             Cmd::Request { barrel } => {
                 let at = triggers::barrel_mark(barrel as u16);

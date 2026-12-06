@@ -7,6 +7,7 @@
 //! | [`lookup`] | the marker lookup at object creation: a definition in Halo 3's format has Halo 3's data |
 //! | [`state`] | the per-biped state and its saved layout |
 //! | [`report`] | the biped's state as named values for `probe.move`, registered with the store |
+//! | [`report_weapon`] | a weapon's and a unit's grenade state as named values for `probe.weapon` |
 //! | [`store`] | [`H3Store`], the world's `H3` section |
 //! | [`biped`] | the step the biped update branches to (the ground and airborne modes run, with the stun count; the dash is not entered) |
 //! | [`ground`] | the ground mode's maths: root motion to velocity, slopes, adhesion, crouch |
@@ -33,6 +34,7 @@ pub mod damage;
 pub mod grenade;
 pub mod lookup;
 pub mod report;
+pub mod report_weapon;
 pub mod seam;
 pub mod stun;
 pub mod state;

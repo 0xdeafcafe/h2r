@@ -42,6 +42,12 @@ pub const NO_TABLE: Unported = "the host holds no h3_grenades table for the matc
 /// The step's gap when the host has no `H3` store.
 pub const NO_STORE: Unported = "the host holds no H3 store";
 
+/// One answer of the step, for the agent API's capture
+/// ([`sim_objects::steps::trace`]; `probe.weapon`'s `commands`).
+fn note(unit: u32, what: impl FnOnce() -> String) {
+    sim_objects::steps::trace("grenade", unit, what);
+}
+
 /// Halo 3's grenades. The match's model is Halo 3's (the sandbox's key, as
 /// the weapons' step).
 pub struct Halo3Grenade;
@@ -70,7 +76,9 @@ impl GrenadeStep for Halo3Grenade {
     fn pick(&self, unit: u32, want: i16, third: i16, held: Held, host: &mut dyn GrenadeStepHost) -> Result<u16, Unported> {
         let (table, store) = parts(host)?;
         let high = store.grenade(unit).map_or([0; 2], |g| g.high);
-        Ok(slots::pick(&Slots::join(held, high), &table, want, third))
+        let slot = slots::pick(&Slots::join(held, high), &table, want, third);
+        note(unit, || format!("pick {slot:#x} (want {want}, third {third})"));
+        Ok(slot)
     }
 
     fn pickup(
@@ -83,8 +91,10 @@ impl GrenadeStep for Halo3Grenade {
         let (table, store) = parts(host)?;
         let state = store.grenade_mut(unit);
         let Some((slot, next)) = slots::pickup(&Slots::join(held, state.high), &table, item) else {
+            note(unit, || format!("pickup of {item:#x} refused"));
             return Ok(None);
         };
+        note(unit, || format!("pickup of {item:#x} fills slot {slot}"));
         state.high = next.high();
         Ok(Some(Pickup { slot, slots: next, flags: PICKUP_FLAG }))
     }
@@ -99,6 +109,7 @@ impl GrenadeStep for Halo3Grenade {
         let (table, store) = parts(host)?;
         let state = store.grenade_mut(unit);
         let answer = slots::start(&Slots::join(held, state.high), &table, ctx);
+        note(unit, || format!("throw start {answer:?}"));
         if let Ok(throw) = &answer {
             // A throw that never released (the animation was cut short) is
             // replaced by the new one.
@@ -119,10 +130,12 @@ impl GrenadeStep for Halo3Grenade {
         let state = store.grenade_mut(unit);
         if state.throwing != slot as i8 {
             // A release with no start of that slot.
+            note(unit, || format!("release of slot {slot} with no start"));
             return Ok(None);
         }
         state.throwing = state::NO_THROW;
         let out = slots::release(&Slots::join(held, state.high), &table, usize::from(slot), ctx.unlimited);
+        note(unit, || format!("release {out:?}"));
         if let Some(r) = &out {
             state.high = r.slots.high();
         }
@@ -133,6 +146,7 @@ impl GrenadeStep for Halo3Grenade {
         let (table, store) = parts(host)?;
         let state = store.grenade_mut(unit);
         let (items, next) = slots::drops(&Slots::join(held, state.high), &table);
+        note(unit, || format!("drops {items:?}"));
         state.high = next.high();
         state.throwing = state::NO_THROW;
         Ok((items, next))
@@ -142,6 +156,7 @@ impl GrenadeStep for Halo3Grenade {
         let (table, store) = parts(host)?;
         let state = store.grenade_mut(unit);
         let next = slots::loadout(&Slots::join(held, state.high), &table, load);
+        note(unit, || format!("loadout {next:?}"));
         state.high = next.high();
         state.throwing = state::NO_THROW;
         Ok(next)

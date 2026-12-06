@@ -284,7 +284,10 @@ pub fn register(step: Arc<dyn GrenadeStep>) {
 pub fn ran<T>(answer: Result<T, Unported>, model: MovementModel) -> Option<T> {
     match answer {
         Ok(v) => Some(v),
-        Err(why) => logging::gap!(None, "{model} grenades: {why}"),
+        Err(why) => {
+            crate::steps::note_unported(model, "grenade", why);
+            logging::gap!(None, "{model} grenades: {why}")
+        }
     }
 }
 

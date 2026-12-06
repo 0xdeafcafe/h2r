@@ -298,7 +298,10 @@ pub fn rate_of(dt: f32) -> i16 {
 pub(crate) fn ran<T>(answer: Result<T, Unported>, model: MovementModel, definition: u32) -> Option<T> {
     match answer {
         Ok(v) => Some(v),
-        Err(why) => logging::gap!(None, "{model} weapon (definition {definition:#010x}): {why}"),
+        Err(why) => {
+            crate::steps::note_unported(model, "weapon", why);
+            logging::gap!(None, "{model} weapon (definition {definition:#010x}): {why}")
+        }
     }
 }
 
