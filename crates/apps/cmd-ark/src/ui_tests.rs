@@ -72,6 +72,32 @@ fn state() -> State {
 }
 
 #[test]
+fn two_folders_of_one_kind_are_one_row() {
+    let mut sc = scan();
+    let mut a = src(Kind::Halo1Ce, 96 << 20);
+    a.path = PathBuf::from("/d/h1pc");
+    a.maps = (0..7).map(|i| format!("m{i}")).collect();
+    let mut b = src(Kind::Halo1Ce, 96 << 20);
+    b.path = PathBuf::from("/d/h1pcce");
+    b.maps = vec!["one".into()];
+    sc.sources.retain(|s| s.kind != Kind::Halo1Ce);
+    sc.sources.extend([a, b]);
+    let st = State::new(&PathBuf::from("/d"), &sc, &Fake);
+    let ce: Vec<_> = st.rows.iter().filter(|r| r.kind == Kind::Halo1Ce).collect();
+    assert_eq!(ce.len(), 1);
+    assert_eq!((ce[0].maps, ce[0].bytes), (8, 192 << 20));
+}
+
+#[test]
+fn one_map_is_singular() {
+    let mut sc = scan();
+    sc.sources.retain(|s| s.kind == Kind::Halo1Pc);
+    sc.sources[0].maps = vec!["a10".into()];
+    let s = draw(&State::new(&PathBuf::from("/d"), &sc, &Fake), 90, 40);
+    assert!(s.contains("1 map ") && !s.contains("1 maps"), "{s}");
+}
+
+#[test]
 fn the_picker_shows_art_rows_and_status() {
     let s = draw(&state(), 90, 40);
     assert!(s.lines().next().unwrap().contains('▀'), "arc:\n{s}");

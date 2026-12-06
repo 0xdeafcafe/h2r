@@ -11,9 +11,12 @@ use blockout_build::Document;
 use super::*;
 use crate::app::look::LookAction;
 use crate::app::review::{ReviewAction, State};
-use crate::concepts::passes::{self, Passes};
+use crate::concepts::passes::{self, Eye, Passes};
 use crate::concepts::{self as concepts};
-use crate::look::tests::{BLOCK, H, PLATE, SKY, W, doc, eye, painted, scene, shifted, swatches, wall_polygon};
+use crate::look::tests::{
+    BLOCK, COOL, H, LIGHT_TOLERANCE, PLATE, SKY, W, WARM, corner_eye, doc, eye, lit_by, lit_painting, painted, scene, shifted, swatches,
+    wall_polygon,
+};
 
 const MAP: &str = "yard";
 const SET: &str = "set1";
@@ -29,10 +32,15 @@ fn sources(t: &Temp) -> PathBuf {
 /// The package with `d` as its block-out and an accepted set whose key is
 /// `paint` of the passes; the passes.
 fn package(t: &Temp, d: &Document, paint: &dyn Fn(&Passes) -> Vec<u8>) -> Passes {
+    package_at(t, d, paint, &eye())
+}
+
+/// [`package`] with the key painted from `e`.
+fn package_at(t: &Temp, d: &Document, paint: &dyn Fn(&Passes) -> Vec<u8>, e: &Eye) -> Passes {
     let src = sources(t);
     std::fs::create_dir_all(&src).unwrap();
     std::fs::write(src.join("blockout.yaml"), d.to_yaml().unwrap()).unwrap();
-    let e = eye();
+    let e = *e;
     let (_, p) = scene(d, &e);
     let png = |rgba: &[u8]| bitmap_edit::encode_png(W, H, rgba).unwrap();
     let files = [
@@ -374,4 +382,101 @@ fn no_key_changed_geometry_later_slices_and_a_changed_source_are_refused() {
     assert_eq!(r["state"], json!("discarded"));
     assert!(app.look_accept(&id).unwrap_err().contains("discarded"));
     assert!(!sources(&t).join("look.yaml").exists());
+}
+
+/// The key painted under a warm sun and a cool fill from the template's
+/// sun direction, seen from the block's corner.
+fn warm_key(p: &Passes) -> Vec<u8> {
+    let template = crate::viewport::blockout_textured::lights(None).unwrap();
+    let sun = blockout_build::mood::Sun { azimuth: template.sun.azimuth, elevation: template.sun.elevation, ..WARM };
+    let built = blockout_build::build(&yard(), &blockout_build::Starter::builtin().unwrap()).unwrap();
+    lit_painting(p, &built, &lit_by(template, sun, COOL))
+}
+
+#[test]
+fn the_keys_sun_and_fill_are_proposed_with_the_materials_and_accepted_as_one_undo_step() {
+    let t = Temp::new("look-light");
+    let p = package_at(&t, &yard(), &warm_key, &corner_eye());
+    let (mut app, mut api) = reopen(&t, &p);
+    let src = sources(&t);
+    let blockout = std::fs::read(src.join("blockout.yaml")).unwrap();
+
+    let m = call(&mut api, &mut app, m::LOOK_MEASURE, json!({}));
+    assert_eq!(m["light"]["abstained"], Value::Null, "{}", m["light"]);
+    assert_eq!(m["light"]["role"], json!("wall"));
+    let s = call(&mut api, &mut app, m::LOOK_SUGGEST, json!({}));
+    let sun = &s["look"]["sun"];
+    for k in 0..3 {
+        let got = sun["color"][k].as_f64().unwrap() as f32;
+        assert!((got - WARM.color[k]).abs() <= LIGHT_TOLERANCE, "{sun}");
+        let got = s["look"]["fill"]["color"][k].as_f64().unwrap() as f32;
+        assert!((got - COOL.color[k]).abs() <= LIGHT_TOLERANCE, "{}", s["look"]["fill"]);
+    }
+    let fill_intensity = s["look"]["fill"]["intensity"].as_f64().unwrap() as f32;
+    assert!((fill_intensity - COOL.intensity).abs() <= LIGHT_TOLERANCE, "{}", s["look"]["fill"]);
+    let d = call(&mut api, &mut app, m::LOOK_DRAFT, json!({"look": s["look"]}));
+    let g = call(&mut api, &mut app, m::LOOK_GENERATE, json!({"draft": d["draft"]}));
+    let addresses: Vec<&str> = g["patch"].as_array().unwrap().iter().map(|c| c["address"].as_str().unwrap()).collect();
+    assert!(addresses.contains(&"materials.wall"), "{addresses:?}");
+    assert!(addresses.contains(&"mood.sun") && addresses.contains(&"mood.fill"), "{addresses:?}");
+    assert!(g["confirm"].as_array().unwrap().contains(&json!("block/wall")), "the light's region is confirmed too");
+    assert!(!src.join("look.yaml").exists(), "generating writes nothing to the package");
+
+    owner_accepts(&mut api, &mut app, &g);
+    let id = g["id"].as_str().unwrap();
+    assert_eq!(call(&mut api, &mut app, m::LOOK_RESULT, json!({"id": id}))["state"], json!("accepted"));
+    let after = Document::parse(&std::fs::read_to_string(src.join("blockout.yaml")).unwrap()).unwrap();
+    let mood = after.mood.clone().expect("Accept wrote the mood");
+    let (wrote_sun, wrote_fill) = (mood.sun.unwrap(), mood.fill.unwrap());
+    for k in 0..3 {
+        assert!((wrote_sun.color[k] - WARM.color[k]).abs() <= LIGHT_TOLERANCE, "{wrote_sun:?}");
+        assert!((wrote_fill.color[k] - COOL.color[k]).abs() <= LIGHT_TOLERANCE, "{wrote_fill:?}");
+    }
+    assert!(after.materials.contains_key("wall"), "the materials came with it: {:?}", after.materials);
+    assert_eq!(after.brushes, yard().brushes);
+    let look_yaml = std::fs::read_to_string(src.join("look.yaml")).unwrap();
+    assert_eq!(look_yaml, g["look"].as_str().unwrap());
+    let look: Value = serde_json::from_str(&look_yaml).unwrap();
+    assert!(look["sun"].is_object() && look["fill"].is_object() && look["light"]["role"] == json!("wall"), "{look}");
+    let receipt: Value = serde_json::from_slice(&std::fs::read(src.join("look.receipt.json")).unwrap()).unwrap();
+    assert!(receipt["addresses"]["mood.sun"].is_string() && receipt["addresses"]["mood.fill"].is_string(), "{receipt}");
+
+    // One undo step takes the materials, the mood and both files back.
+    app.dispatch(Action::Undo);
+    assert_eq!(std::fs::read(src.join("blockout.yaml")).unwrap(), blockout);
+    assert!(!src.join("look.yaml").exists() && !src.join("look.receipt.json").exists());
+}
+
+#[test]
+fn a_hand_set_mood_is_kept_out_of_the_looks_patch_as_a_conflict() {
+    let t = Temp::new("look-hand-mood");
+    let mut d = yard();
+    let own = blockout_build::mood::Sun { azimuth: 100.0, elevation: 60.0, color: [1.0, 1.0, 1.0], intensity: 1.0 };
+    d.mood = Some(blockout_build::Mood { sun: Some(own), fill: None, sky: None });
+    // The key is painted, as above, under the template's direction; the
+    // document's own sun is another, so its lit side is another too: the
+    // look's sun and fill are given by hand, with a reason.
+    let p = package_at(&t, &d, &warm_key, &corner_eye());
+    let (mut app, mut api) = reopen(&t, &p);
+    let src = sources(&t);
+    let blockout = std::fs::read(src.join("blockout.yaml")).unwrap();
+    let s = call(&mut api, &mut app, m::LOOK_SUGGEST, json!({}));
+    let mut look = s["look"].clone();
+    look["sun"] = json!({"azimuth": 215, "elevation": 50, "color": [1, 0.85, 0.6], "intensity": 1, "reason": "the painting's sun is warm"});
+    look["fill"] = json!({"color": [0.45, 0.64, 1], "intensity": 0.55, "reason": "the painting's shade is blue"});
+    let dr = call(&mut api, &mut app, m::LOOK_DRAFT, json!({"look": look}));
+    let g = call(&mut api, &mut app, m::LOOK_GENERATE, json!({"draft": dr["draft"]}));
+    let c = g["conflicts"].as_array().unwrap().iter().find(|c| c["address"] == "mood.sun").expect("the hand-set sun is a conflict");
+    assert_eq!(c["kind"], json!("authored"), "{c}");
+    assert_eq!(c["current"]["azimuth"], json!(100.0));
+    let addresses: Vec<&str> = g["patch"].as_array().unwrap().iter().map(|c| c["address"].as_str().unwrap()).collect();
+    assert!(!addresses.contains(&"mood.sun") && addresses.contains(&"mood.fill"), "{addresses:?}");
+    assert_eq!(std::fs::read(src.join("blockout.yaml")).unwrap(), blockout, "nothing written before Accept");
+    owner_accepts(&mut api, &mut app, &g);
+    let after = Document::parse(&std::fs::read_to_string(src.join("blockout.yaml")).unwrap()).unwrap();
+    let mood = after.mood.unwrap();
+    assert_eq!(mood.sun, Some(own), "the hand-set sun stands");
+    assert!(mood.fill.is_some());
+    let receipt: Value = serde_json::from_slice(&std::fs::read(src.join("look.receipt.json")).unwrap()).unwrap();
+    assert!(receipt["conflicts"].as_array().unwrap().iter().any(|c| c["address"] == "mood.sun"), "{receipt}");
 }

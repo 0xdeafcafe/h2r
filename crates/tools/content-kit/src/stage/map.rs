@@ -810,8 +810,28 @@ pub fn build(src: &mut dyn TagSource, base: &Base, project: &Project) -> Result<
             roots: Vec::new(),
             key,
             brushed: None,
+            sky: None,
         },
     )
+}
+
+/// Names the base's sky `k` as the scenario's one sky in place of the
+/// stage's dome ([`Over::sky`]). The dome's tags stay in the map, named by
+/// nothing.
+fn name_base_sky(set: &mut TagSet, keys: &Keys, k: &TagKey) -> Result<()> {
+    let id = set
+        .find(k.group, &k.path)
+        .ok_or_else(|| Error::Build(format!("the closure does not reach the sky {k}")))?;
+    let scenario = set
+        .find(keys.scenario.group, &keys.scenario.path)
+        .ok_or_else(|| Error::Build(format!("the set has no {}", keys.scenario)))?;
+    match set.tag_mut(scenario).map(|t| &mut t.payload) {
+        Some(TagPayload::Built(root)) => {
+            crate::stage::sky::name_sky(root, id);
+            Ok(())
+        }
+        _ => Err(Error::Build(format!("{} is not a tag a sky can be named in", keys.scenario))),
+    }
 }
 
 /// Refuses a base that already holds one of the keys the build adds.
@@ -846,6 +866,10 @@ pub struct Over {
     /// A structure of brushes in place of the layout's floor
     /// ([`crate::stage::brushed`]); the base shaders it names are roots.
     pub brushed: Option<crate::stage::brushed::Brushed>,
+    /// A `sky ` of the base the scenario names in place of the stage's
+    /// dome (a block-out's `mood.sky`, docs/apps/studio/blockout.md,
+    /// "Mood"); a root like `roots`. `None`: the stage's dome.
+    pub sky: Option<TagKey>,
 }
 
 /// Steps 3 to 5 of the module docs over a prepared scenario ([`Over`]).
@@ -864,10 +888,14 @@ pub fn build_over(
         roots: mut extra_roots,
         key,
         brushed,
+        sky,
     } = over;
     if let Some(b) = &brushed {
         b.check()?;
         extra_roots.extend(b.base_keys());
+    }
+    if let Some(k) = &sky {
+        extra_roots.push(k.clone());
     }
     let held: HashSet<&TagKey> = base.keys.iter().collect();
     if let Some(k) = extra_roots.iter().find(|k| !held.contains(k)) {
@@ -967,6 +995,9 @@ pub fn build_over(
     }
 
     let installed = kit::install_with(&mut set, &layout, &facts, &keys, brushed.as_ref())?;
+    if let Some(k) = &sky {
+        name_base_sky(&mut set, &keys, k)?;
+    }
     attach_bsp(&mut set, installed.section)?;
     if set.bsps.len() != 1 {
         return Err(Error::Build(format!(

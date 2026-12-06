@@ -16,7 +16,7 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 
 | Namespace | Methods |
 |---|---|
-| `session` | `status`, `methods`, `log` |
+| `session` | `status`, `methods`, `log`, `bind {token}` (the agent socket only: [The agent socket](agent-api.md#the-agent-socket)) |
 | `host` | `memory {report?}`, `memory.history {since_ms?}`, `memory.heap {top?}`, `memory.gpu`, `memory.diff {from_ms}`, `memory.postmortem {pid?}`: the editor process's watchdog and flight recorder, answered on the connection thread as the game answers them ([Finding a leak after the fact](../../../extensions/agent/agent-api-host.md#finding-a-leak-after-the-fact)) |
 | `source` | `open {path}`, `maps` |
 | `workspace` | `status`, `extract {disc?, maps?, verify?, root?}`, `prune {dry_run?}` ([The tag workspace](agent-api-workspace.md#the-tag-workspace)); `import {map \| path, name}` (planned) |

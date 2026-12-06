@@ -11,6 +11,12 @@ UI with synthetic input, or add one-off debug hooks.
 
 `session.methods` lists every method each API offers.
 
+See the [Studio agent skill](.claude/skills/h2-studio-agent/SKILL.md) to drive Studio as an agent: attach, call, read refusals and held calls, and leave owner verdicts (Accept, Key, settle, approve) to the owner, stopping at `review.add`.
+
+See the [block-out skill](.claude/skills/h2-blockout/SKILL.md) to start a map from a committed sketch (`plan.*`, `blockout.*`) up to the owner's Accept.
+
+See the [concepts and look skill](.claude/skills/h2-concepts-look/SKILL.md) for concept boards (`concept.*`, Codex by default) and the material look (`look.*`).
+
 See the [agent API skill](.claude/skills/h2-agent-api/SKILL.md) for running-game checks and the [lab skill](.claude/skills/h2-lab/SKILL.md) for runs on another Mac.
 
 Content (models, weapons, objects, sounds, UI screens, HUD pieces) goes

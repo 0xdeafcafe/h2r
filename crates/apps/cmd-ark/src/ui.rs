@@ -120,24 +120,28 @@ pub struct State {
 }
 
 impl State {
-    /// Rows grouped by game; new and stale add-ons start ticked.
+    /// One row per kind (installs go by kind, so two folders of Custom
+    /// Edition maps are one row), grouped by game; new and stale add-ons
+    /// start ticked.
     pub fn new(dir: &Path, scan: &Scan, inst: &dyn Installer) -> State {
-        let mut rows: Vec<Row> = scan
-            .sources
-            .iter()
-            .map(|s| {
-                let install = inst.state(s.kind);
-                let role = Role::of(s.kind);
-                Row {
-                    kind: s.kind,
-                    bytes: s.bytes,
-                    maps: s.maps.len(),
-                    install,
-                    role,
-                    checked: role == Role::Addon && install != Install::UpToDate,
-                }
-            })
-            .collect();
+        let mut rows: Vec<Row> = Vec::new();
+        for s in &scan.sources {
+            if let Some(r) = rows.iter_mut().find(|r| r.kind == s.kind) {
+                r.bytes += s.bytes;
+                r.maps += s.maps.len();
+                continue;
+            }
+            let install = inst.state(s.kind);
+            let role = Role::of(s.kind);
+            rows.push(Row {
+                kind: s.kind,
+                bytes: s.bytes,
+                maps: s.maps.len(),
+                install,
+                role,
+                checked: role == Role::Addon && install != Install::UpToDate,
+            });
+        }
         rows.sort_by_key(|r| (Game::of(r.kind), r.kind));
         let mut st = State {
             dir: dir.to_owned(),
@@ -369,10 +373,10 @@ fn pick_lines(st: &State) -> (Vec<Line<'static>>, usize) {
         if here {
             base = base.add_modifier(Modifier::REVERSED);
         }
-        let maps = if r.maps > 0 {
-            format!("{} maps", r.maps)
-        } else {
-            String::new()
+        let maps = match r.maps {
+            0 => String::new(),
+            1 => "1 map".to_owned(),
+            n => format!("{n} maps"),
         };
         lines.push(Line::from(vec![
             Span::styled(if here { "> " } else { "  " }, base),

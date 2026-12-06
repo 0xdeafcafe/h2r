@@ -271,7 +271,7 @@ fn the_frame_screens_render_with_one_shape() {
             shot(&mut h, &mut app, &dir, "0f-block-out-textured");
             let built = app.blockout.preview.built.clone().expect("built");
             let rev = app.blockout.preview_rev();
-            h.studio.viewport.blockout_textured.start(rev, built.clone(), Looks::Made(fixture_resolution(&built)));
+            h.studio.viewport.blockout_textured.start(rev, built.clone(), Looks::Made(fixture_resolution(&built)), None);
             h.studio.viewport.blockout_textured.wait();
             shot(&mut h, &mut app, &dir, "0f-block-out-textured");
             let shown = h.studio.viewport.blockout_textured.shown.clone().expect("the textured preview was drawn");

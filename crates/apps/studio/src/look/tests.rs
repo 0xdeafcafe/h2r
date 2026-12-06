@@ -435,7 +435,7 @@ fn a_staged_look_refuses_later_slices_and_uncited_picks_by_row() {
     .unwrap_err();
     let row = |name: &str| bad.iter().find(|r| r.row == name).unwrap_or_else(|| panic!("{name}: {bad:?}")).why.clone().unwrap();
     assert!(row("overrides").contains("secondary views"));
-    assert!(row("mood").contains("Lighting slice"));
+    assert!(row("mood").contains("rows of their own"));
     assert!(row("suggestions").contains("later slice"));
     assert!(row("colour").contains("no field"));
     // Empty later fields are no change and read back.
@@ -530,4 +530,212 @@ fn source_of_names_the_address_the_build_reads() {
         };
         assert_eq!(value, blockout_build::material_name(&d, b, o.role), "{} {}", b.id, o.role);
     }
+}
+
+// ---- the Lighting slice ----
+
+use blockout_build::Mood;
+use blockout_build::mood::{Fill, Sun};
+use content_kit::stage::Lights;
+
+use super::light::{self as key_light, LightReport};
+
+/// A warm sun from -y, 30 degrees up: the block's -y wall faces it
+/// (`n . s` 0.866) and its +x wall is side-on to it (0).
+pub(crate) const WARM: Sun = Sun { azimuth: -90.0, elevation: 30.0, color: [1.0, 0.85, 0.6], intensity: 1.0 };
+/// A cool fill.
+pub(crate) const COOL: Fill = Fill { color: [0.45, 0.64, 1.0], intensity: 0.55 };
+/// How near a measured colour channel or intensity must come to the one the
+/// painting was lit by (8-bit sRGB rounding of a shade near 0.07 linear is
+/// about 1.5 % of it).
+pub(crate) const LIGHT_TOLERANCE: f32 = 0.03;
+
+/// Off the block's corner: its -y and +x walls both show.
+pub(crate) fn corner_eye() -> Eye {
+    eye_from([3.5, -2.5, 2.0], [0.64, 0.64, 0.4])
+}
+
+/// `base` with `sun` and `fill` over it.
+pub(crate) fn lit_by(base: Lights, sun: Sun, fill: Fill) -> Lights {
+    blockout_build::mood::lights(base, Some(&Mood { sun: Some(sun), fill: Some(fill), sky: None }))
+}
+
+/// A painting lit as the day bay lights each face under `lights` (no
+/// shadow): its role's grey albedo (floors 0.5, walls 0.6, the rest 0.5)
+/// times its light, the sky where there is no face.
+pub(crate) fn lit_painting(p: &Passes, built: &Built, lights: &Lights) -> Vec<u8> {
+    let mut out = Vec::with_capacity(p.clay.len());
+    for (i, &id) in p.ids.iter().enumerate() {
+        let rgb = if id == BACKGROUND || p.faces[i] == 0 {
+            SKY
+        } else {
+            let n = built.brushed.mesh.faces[p.faces[i] as usize - 1].normal;
+            let albedo = if ROLES[((id - 1) % 4) as usize] == "wall" { 0.6 } else { 0.5 };
+            let l = key_light::light_at(n, lights);
+            [0, 1, 2].map(|k| colour::encode(albedo * l[k]))
+        };
+        out.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+    }
+    out
+}
+
+fn near(got: &[f32], want: &[f32], what: &str) {
+    for (g, w) in got.iter().zip(want) {
+        assert!((g - w).abs() <= LIGHT_TOLERANCE, "{what}: {got:?}, painted {want:?}");
+    }
+}
+
+fn light_of(d: &Document, built: &Built, e: &Eye, p: &Passes, img: &[u8], lights: &Lights) -> LightReport {
+    let m = measured(d, built, e, p, img, W, H, &[]);
+    key_light::measure(&Inputs { doc: d, built, eye: e, passes: p, painting: img, pw: W, ph: H }, &m, lights)
+}
+
+#[test]
+fn a_painting_with_a_warm_sun_and_a_cool_fill_measures_to_that_sun_and_fill() {
+    let d = doc(&format!("{PLATE}{BLOCK}"));
+    let e = corner_eye();
+    let (built, p) = scene(&d, &e);
+    let img = lit_painting(&p, &built, &lit_by(Lights::default(), WARM, COOL));
+    let m = measured(&d, &built, &e, &p, &img, W, H, &[]);
+    assert!(region(&m, "block/wall").qualified(), "{:?}", region(&m, "block/wall").skip);
+    // The document's lights now: the painting's direction, a white sun of
+    // another intensity and a grey fill.
+    let now = lit_by(Lights::default(), Sun { color: [1.0; 3], intensity: 1.0, ..WARM }, Fill { color: [1.0; 3], intensity: 0.3 });
+    let r = light_of(&d, &built, &e, &p, &img, &now);
+    let l = r.light.clone().unwrap_or_else(|why| panic!("abstained: {why}"));
+    assert_eq!(l.role, "wall");
+    assert_eq!(l.from, vec!["block/wall".to_owned()]);
+    near(&l.sun.color, &WARM.color, "sun colour");
+    near(&l.fill.color, &COOL.color, "fill colour");
+    near(&[l.fill.intensity], &[COOL.intensity], "fill intensity");
+    assert!((l.ratio * COOL.intensity - 1.0).abs() <= 0.05, "sun to fill {} (painted {})", l.ratio, 1.0 / COOL.intensity);
+    // The direction and the sun's intensity are the document's, kept.
+    assert_eq!((l.sun.azimuth, l.sun.elevation, l.sun.intensity), (WARM.azimuth, WARM.elevation, 1.0));
+    assert!(l.sun.problems("sun").is_empty() && l.fill.problems("fill").is_empty());
+    // The sky's tint is the top of the painting.
+    let tint = r.sky_tint.expect("the sky shows at the top");
+    assert!((0..3).all(|k| (i32::from(tint[k]) - i32::from(SKY[k])).abs() <= 1), "{tint:?}");
+    // The same input is the same light.
+    assert_eq!(light_of(&d, &built, &e, &p, &img, &now), r);
+
+    // A painting lit from +x instead: the side facing the document's sun is
+    // the darker, so the light abstains and nothing is proposed.
+    let elsewhere = lit_painting(&p, &built, &lit_by(Lights::default(), Sun { azimuth: 0.0, ..WARM }, COOL));
+    let r = light_of(&d, &built, &e, &p, &elsewhere, &now);
+    assert!(r.light.as_ref().unwrap_err().contains("lit from elsewhere"), "{:?}", r.light);
+    let mut look = LookDoc::default();
+    suggest_light(&mut look, &r);
+    assert_eq!((look.sun.clone(), look.fill.clone()), (None, None));
+
+    // The front view shows no wall facing away from the sun: it abstains.
+    let front = eye();
+    let (built, p) = scene(&d, &front);
+    let r = light_of(&d, &built, &front, &p, &painted(&p), &now);
+    assert!(r.light.as_ref().unwrap_err().contains("no role"), "{:?}", r.light);
+}
+
+#[test]
+fn the_same_camera_under_two_light_settings_gives_two_previews() {
+    let d = doc(&format!("{PLATE}{BLOCK}"));
+    let e = corner_eye();
+    let (built, p) = scene(&d, &e);
+    let sw = swatches(&p, &painted(&p));
+    let template = Lights::default();
+    let a = preview(&d, &built, &p, &sw, &template);
+    let b = preview(&d, &built, &p, &sw, &lit_by(template, WARM, COOL));
+    assert_eq!(a.len(), (W * H * 4) as usize);
+    assert_ne!(a, b, "two lights, two previews");
+    assert_eq!(preview(&d, &built, &p, &sw, &template), a, "the same lights, the same preview");
+    // The background is the clay's under either.
+    for (i, &id) in p.ids.iter().enumerate() {
+        if id == BACKGROUND {
+            assert_eq!(a[i * 4..i * 4 + 3], b[i * 4..i * 4 + 3]);
+        }
+    }
+}
+
+#[test]
+fn a_staged_sun_and_fill_read_back_and_bad_values_are_refused_by_field() {
+    let ok = LookDoc::parse(&serde_json::json!({
+        "defaults": {},
+        "sun": {"azimuth": -90, "elevation": 30, "color": [1, 0.85, 0.6], "intensity": 1, "evidence": {"role": "wall"}},
+        "fill": {"color": [0.45, 0.64, 1], "intensity": 0.55, "reason": "the painting's shade is blue"},
+    }))
+    .unwrap();
+    assert_eq!(ok.sun.as_ref().unwrap().value, WARM);
+    assert_eq!(ok.fill.as_ref().unwrap().value, COOL);
+    assert_eq!(ok.fill.as_ref().unwrap().reason.as_deref(), Some("the painting's shade is blue"));
+    assert_eq!(LookDoc::parse(&draft_json(&ok)).unwrap(), ok, "a draft reads back as itself");
+
+    let bad = LookDoc::parse(&serde_json::json!({
+        "sun": {"azimuth": 0, "elevation": 120, "color": [2, 1, 1], "intensity": 1},
+        "fill": {"color": [0.5, 0.5, 0.5]},
+        "sky": "sky:scenarios\\skies\\x",
+        "fog": {"density": 1},
+        "lights": {"flat": 2},
+    }))
+    .unwrap_err();
+    let row = |name: &str| bad.iter().find(|r| r.row == name).unwrap_or_else(|| panic!("{name}: {bad:?}")).why.clone().unwrap();
+    assert!(row("sun.elevation").contains("over 0 and up to 90"));
+    assert!(row("sun.color").contains("0 to 1"));
+    assert!(row("fill").contains("intensity"), "a missing field is named");
+    assert!(row("sky").contains("set by hand"));
+    assert!(row("fog").contains("nothing would keep it"));
+    assert!(row("lights").contains("flat and dark"));
+
+    // A row the key did not measure needs a reason.
+    let none = LightReport { light: Err("no wall faces away".into()), sky_tint: None };
+    let rows = check_light(&ok, &none);
+    assert!(rows.iter().any(|r| r.row == "sun" && !r.ok && r.why.as_deref().unwrap().contains("give a reason")), "{rows:?}");
+    assert!(rows.iter().any(|r| r.row == "fill" && r.ok), "{rows:?}");
+}
+
+#[test]
+fn the_mood_patch_writes_the_looks_own_and_keeps_a_hand_set_mood_as_a_conflict() {
+    let d = doc(&format!("{PLATE}{BLOCK}"));
+    let starter = Starter::builtin().unwrap();
+    let built = blockout_build::build(&d, &starter).unwrap();
+    let none = BTreeSet::new();
+    let plan_of = |doc: &Document, receipt: Option<&Receipt>, sun: Option<&Sun>, fill: Option<&Fill>| {
+        let p = patch::plan(doc, &built, &none, &BTreeMap::new(), receipt, &starter).unwrap();
+        patch::with_mood(p, doc, sun, fill, receipt)
+    };
+    // No mood yet: the sun and the fill are written, each a whole value.
+    let p1 = plan_of(&d, None, Some(&WARM), Some(&COOL)).unwrap();
+    let addresses: Vec<&str> = p1.changes.iter().map(|c| c.address.as_str()).collect();
+    assert_eq!(addresses, ["mood.sun", "mood.fill"]);
+    assert_eq!(p1.candidate.mood, Some(Mood { sun: Some(WARM), fill: Some(COOL), sky: None }));
+    assert_eq!(p1.candidate.brushes, d.brushes);
+    let patch_json = p1.patch_json();
+    assert_eq!(patch_json[0]["after"]["color"], serde_json::json!([1.0, 0.85, 0.6]), "{patch_json}");
+    assert_eq!(patch_json[0]["before"], serde_json::Value::Null);
+    assert_eq!(plan_of(&d, None, Some(&WARM), Some(&COOL)).unwrap(), p1, "the same input, the same plan");
+
+    // A mood set by hand before any look is kept: the sun is a conflict,
+    // the fill it did not set is written, and its sky stays.
+    let mut hand = d.clone();
+    let own = Sun { azimuth: 10.0, ..WARM };
+    hand.mood = Some(Mood { sun: Some(own), fill: None, sky: Some("stage".into()) });
+    let p2 = plan_of(&hand, None, Some(&WARM), Some(&COOL)).unwrap();
+    assert_eq!(p2.conflicts.len(), 1, "{:?}", p2.conflicts);
+    assert_eq!((p2.conflicts[0].address.as_str(), p2.conflicts[0].kind), ("mood.sun", "authored"));
+    assert_eq!(p2.conflicts[0].json()["current"]["azimuth"], serde_json::json!(10.0));
+    assert_eq!(p2.changes.iter().map(|c| c.address.as_str()).collect::<Vec<_>>(), ["mood.fill"]);
+    let m = p2.candidate.mood.clone().unwrap();
+    assert_eq!((m.sun, m.fill, m.sky.as_deref()), (Some(own), Some(COOL), Some("stage")));
+
+    // After a look: its own value is writable, a changed one a hand edit.
+    let receipt = patch::receipt_after(None, &p1);
+    assert_eq!(receipt["mood.sun"].as_deref(), Some(WARM.text().as_str()));
+    let next = p1.candidate.clone();
+    let warmer = Sun { color: [1.0, 0.7, 0.4], ..WARM };
+    let p3 = plan_of(&next, Some(&receipt), Some(&warmer), None).unwrap();
+    assert_eq!((p3.changes.len(), p3.conflicts.len()), (1, 0), "{:?}", p3.conflicts);
+    let mut edited = next.clone();
+    edited.mood.as_mut().unwrap().sun = Some(Sun { elevation: 60.0, ..WARM });
+    let p4 = plan_of(&edited, Some(&receipt), Some(&warmer), None).unwrap();
+    assert_eq!(p4.conflicts[0].kind, "hand_edit");
+    assert!(p4.changes.is_empty());
+    // A value out of range never reaches the candidate.
+    assert!(plan_of(&d, None, Some(&Sun { elevation: 0.0, ..WARM }), None).unwrap_err().contains("mood.sun.elevation"));
 }

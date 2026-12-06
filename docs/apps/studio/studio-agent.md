@@ -1,354 +1,273 @@
 # Studio agent
 
-Status: Design. Nothing here is built; the Console's Rush chat ([studio-rush-chat.md](studio-rush-chat.md)) and the Chat panel ([Chat](agent-api/agent-api-media.md#chat)) are what exists.
-Code: `crates/apps/studio/src/api/scope.rs` (new: `Scope`, `Api::call_as`), `api/agent.rs` (new: `agent.*`), `app/agent_home.rs` (new: the home's files), `ui/agent.rs` (new: the view), `crates/apps/studio/src/bin/h2-editor` (`mcp`, `agent-hook`). Tests: the `agent_` and `scope_` tests in those files.
-Switch: none. The view is on for every owner who has Rush.
+Status: Design, with the shared skills written (the three proposed skills exist and all seven are listed in `AGENTS.md`; the sketch proof run is not done and no code copies them into the home yet) and the [scoped read](#the-scoped-read) built: grants, the agent listener, binding in the common CLI, a positive list of two admitted methods and the journal. Nothing opens the agent listener or issues a grant yet; that is the panel's slice. The Agent panel and command policies are proposed. Studio has the Rush chat, the separate Chat panel and a local CLI.
+Code: `crates/apps/studio/src/api/scope.rs`, `api/server.rs`, `api/mod.rs`, `crates/apps/studio-proto/src/cli.rs`, `crates/apps/studio/src/app/rush_chat.rs` and `ui/console/chat.rs`. Tests: `crates/apps/studio/src/api/tests/scope_tests.rs`, `studio-proto`'s `a_grant_without_an_agent_socket_never_tries_the_ordinary_socket`. Proposed checks appear under [Slices and proofs](#slices-and-proofs).
+Switch: none.
 
-The Studio agent is a Rush session that works inside Studio: it makes a project, edits it, builds it, plays it and shows its renders, in a view of its own. It reaches Studio through one door, an MCP bridge to this window's agent socket, and Studio gives that connection a scope. The rule that must hold: a call from the agent's connection changes nothing outside the session's project, gives no owner verdict and spends nothing past its cap, whatever the agent's harness allows.
+```text
+Agent panel        Rush conversation        Claude Code or Codex
+     │                     └──────────────────────┘
+     │                                      command policy
+     │                               h2-editor call / h2 studio
+     │                                             │
+     └── owner decisions ──► Studio ◄── bind then call on agent socket
+                               │
+                     project edits, checks, renders, play
+```
+
+The owner asks an agent to make a project, edit it and run it in Studio. Studio enforces the project, mode and review rules on every call admitted through the agent socket. Outside the app, an agent can use the same skills and CLI against a Studio window or headless server.
 
 ## The view
 
-Agent is a dock panel in every scope: right side by default, wide enough to read, and it can be dragged out as a document tab. View > Agent and the toolbar's Agent button open it. The tab shows a dot when the session needs the owner.
-
 ```text
-┌ Agent ── Courtyard ─ claude · sonnet ─ [Ask|Edit|Auto] ─ $0.42 of $2 ─ ⋯ ┐
-│ CONVERSATION                              │ NEEDS YOU (2)                │
-│                                           │ ▸ Play Courtyard?   Allow Deny│
-│  you   block out a two-base map with a    │ ▸ plan_read #12 → Review     │
-│        centre tower                       ├──────────────────────────────┤
-│  agent I made the map and placed 14       │ CHANGES   turn 3      Undo turn│
-│        brushes. Render below.             │  blockout.add ×14  → Block-out│
-│        ▸ map.new Courtyard                │  scenario.add ×16  → spawns  │
-│        ▸ blockout.add ×14                 │  package.build     courtyard │
-│        ▸ blockout.render → [thumb]        │ turn 2                       │
-│                                           │  map.new           → Courtyard│
-│                                           ├──────────────────────────────┤
-│                                           │ RENDERS                      │
-│                                           │ [thumb][thumb][thumb]        │
-│ ┌───────────────────────────────────────┐ ├──────────────────────────────┤
-│ │ message…                         Send │ │ REFUSED (1)                  │
-│ └───────────────────────────────────────┘ │  plan.accept  the owner's    │
-└───────────────────────────────────────────┴──────────────────────────────┘
+Agent   Courtyard   Codex   Edit                       [Stop turn]
+Shell access is limited by the harness command rules. Studio scopes calls on the agent socket.
+┌ Conversation (Rush)                  ┬ Needs you               ┐
+│ Block out a courtyard and play it.    │ Play Courtyard?         │
+│                                      │ [Allow once] [Deny]     │
+│ Made 14 brushes. The build is ready.  │ Review sketch read #12  │
+│                                      │ [Open review]           │
+│                                      ├ Changes · turn 3        │
+│                                      │ 14 brushes   [Undo]     │
+│                                      │ Map build    [Reveal]   │
+│                                      ├ Renders                 │
+│ message…                             │ Courtyard, top view     │
+└──────────────────────────────────────┴─────────────────────────┘
 ```
 
-| Part | Shows | Source |
-|---|---|---|
-| Header | project (the session's packages and maps), agent kind and model, mode, spend against the cap, a menu (New session, Stop turn, Open in Rush, Reveal home) | `agent.status` |
-| Conversation | Rush's own bare view of the session: messages, tool rows, Rush's questions and permission prompts, its subagent rows | `rush open <short id> --hosted --bare` in the Console's PTY and painter (`ui/console/chat.rs`) |
-| Needs you | calls Studio holds for the owner (Allow, Deny, or "Add package X to this session"), review items the agent left, and Rush's own `needs` | `agent.pending`, `review.list`, `needsYou` of `rush session info <short id> --json` |
-| Changes | one row per edit, grouped by turn, newest first; a click goes to the thing in the frame; Undo turn | `agent.changes`, `nav.go` |
-| Renders | every picture a call answered under the session's out folder; a click opens it, a drag puts it on a review | `agent.calls` rows with `pictures` |
-| Refused | what the scope turned away, with the reason the agent read | `agent.calls` rows with `refused` |
+Agent docks on the right, opens from View or the toolbar and can move to a document tab. Its header shows the project, kind, model, Ask/Edit/Auto and session controls. Setup and the panel both show the shell warning above.
 
-The conversation column is Rush's view, not a redraw of it: Rush already draws approvals, questions and subagents, and keeps drawing them right as Rush changes. The rail is Studio's own data and needs nothing from Rush but turn ends.
-
-The view replaces both older chats.
-
-| Surface | Fate |
+| Surface | Behaviour |
 |---|---|
-| Console drawer's Chat tab (`rush open` in the drawer) | removed; its `Chat`, `Plan` and PTY code become the view's conversation column |
-| Chat panel in the bottom dock (`chat.*`, `ai/session.rs`, an OpenAI key) | removed when the view's approvals land (slice 6); its approval row and Log wording move to the view |
-| `H2_STUDIO_CHAT=read-only`, `H2_STUDIO_READS` | removed; the Ask mode is the read-only session, enforced |
+| Conversation | Reuse the Console PTY and painter for Rush's hosted bare view, including its input box and questions. Remove the Console Chat tab and the separate Chat panel. Keep the Console shell. Retire the Chat panel's tool/approval route with its UI. |
+| Needs you | Show the affected map or package, proposed effect, reason and expiry. A Studio permission has Allow once and Deny. A review opens the native Review panel. A Rush question opens the conversation. A dot on the tab marks outstanding items. |
+| Changes | Show admitted edits by document and turn, including committed partial work after Stop. A click selects the object. Builds, created files, game activity and provider charges have their own outcome. |
+| Renders and refusals | Show session-owned pictures from Studio's journal. A refused call shows the same reason as the CLI. Keep denied, expired and failed requests distinguishable from completed work. |
 
-## Setup
+## Existing interfaces
 
-Studio checks Rush each time the view opens, on a thread, and shows the first row that fails.
-
-| Check | How | Failure the view shows |
-|---|---|---|
-| Rush installed | the `rush` search of `ui/console/chat.rs` (PATH, Homebrew, `~/.local/bin`, `~/.cargo/bin`) | "Rush is not installed" with the install line and Retry |
-| Rush new enough | `rush --version` at or above 0.1.0-beta.41 (`--bare`) | "Update Rush" with `rush update` |
-| Agent available and signed in | `rush session start` for the chosen kind; a non-zero exit's text is shown whole | Rush's own words, with Open Rush |
-| Home written | `agent_home::write` succeeded and its stamp matches this Studio | the path and the I/O error |
-| Bridge bound | the session's MCP bridge called `session.bind` within 20 s of its first turn | "The agent has no Studio tools": the session is stopped from the view's side (no sends), with Reveal home |
-| Permission mode | `permissionMode` of `rush session info <short id> --json` is `default` | "Unfenced": the scope drops to Ask and names the mode |
-| Hook live | `agent.hello {hook: true}` arrived from the home's hook before the bind | "Unfenced": the scope drops to Ask and says why |
-
-Rush 0.1.0-beta.41 has no profiles or folder rules: `--profile` names a provider and `--agent` names the kind. Rush's default permission mode for Claude is the user's choice and may be `bypassPermissions`, so Studio always passes `--permission-mode default`.
-
-### The agent home
-
-The session's working folder is `<data>/studio/agent/`, never a checkout. Studio owns every file in it and rewrites them from templates built into the binary when `stamp` differs from the running Studio's.
-
-| File | Holds |
+| Evidence | What exists |
 |---|---|
-| `CLAUDE.md`, `AGENTS.md` (same text) | what the agent is (Studio's in-app agent), the one door (`mcp__studio__*`), the scope's rules in words, the review and verdict rule, where renders go, `@notes.md` |
-| `notes.md` | the owner's own standing instructions; the one file Studio never overwrites |
-| `.claude/settings.json` | the permissions and hooks under [Fence 2](#fence-2-the-harness) |
-| `.mcp.json` | one server, `studio`: `h2-editor mcp` |
-| `.claude/skills/` | copies of `h2-studio-content`, `h2-art-bible`, `h2-rules`, rewritten to name MCP calls instead of `h2 studio` |
-| `studio.json` | this window's socket path and Studio's version, rewritten at each launch; the bridge reads it, so a restarted Studio is found |
-| `out/<session>/` | the session's renders and captures; pruned with the session |
-| `sessions/<session>/scope.json`, `calls.jsonl` | the scope as granted (token hash, never the token) and the journal of every call |
-| `stamp` | the Studio build that wrote the home |
+| `ui/console/chat.rs` and `app/rush_chat.rs` | The module-level `prepare` helper uses Rush info/start, then the PTY opens a hosted conversation. The saved `rush_chat` UUID lives in the workspace snapshot. The binding points at the current editor. Its read-only instruction and method patterns are advisory. Closing the tab drops the view child. [Studio Rush chat](studio-rush-chat.md) |
+| `crates/apps/studio/src/main.rs`, `crates/apps/cli/src/main.rs` | Both CLI spellings call `studio_proto::cli::run`. One invocation opens a local connection. The client also supports short forms, a stdin script and socket/timeout overrides. It has no bind handshake. |
+| `api/server.rs::serve`, `api/mod.rs` | The socket thread answers `memory_serve` directly. Other requests queue as `Incoming {request, reply}`. The app pumps the queue, parks unresolved `review.wait` requests and calls providers or built-ins. Notifications can invoke methods. There is no connection actor. |
+| `Api::methods`, `Api::call`, `api/seams.rs` | Registered providers replace definitions or add methods. `session.methods` reports ready/planned. A planned method returns `NOT_YET`. Readiness says nothing about permission or a particular map, GPU or game. [Editor API](agent-api/agent-api.md) |
+| `api/review.rs`, `app/review.rs::Kind::owner_only`, `api/plan.rs`, `api/look.rs` | The socket refuses verdicts for `plan_read`, `concept_set` and `look_proposal`. Other review kinds can take a socket verdict. `look.accept` and `concept.settle` refuse the socket. Raw `plan.set`, `plan.accept` and image apply/accept routes exist. [Concepts](concepts.md) |
 
-### Starting the session
+## Setup and Rush contract
 
-```mermaid
-sequenceDiagram
-    participant V as Studio (Agent view)
-    participant R as rush
-    participant A as agent (claude)
-    participant B as h2-editor mcp
-    participant S as Studio socket
-    V->>V: agent_home::write, new token, scope.json
-    V->>R: rush session start --cwd <home> --agent claude --permission-mode default --session-id <id> --name Studio --meta studio=agent --env H2_STUDIO_AGENT=<token> --json
-    V->>R: PTY: rush open <short id> --hosted --bare
-    R->>A: start in <home>: CLAUDE.md, settings.json, .mcp.json
-    A->>B: spawn (stdio MCP)
-    B->>S: session.bind {token}
-    S-->>B: {scope, project, mode}
-    A->>B: studio_call {method, params}
-    B->>S: method (on the bound connection)
-    S-->>V: journal row, rail redraws
-```
+| Step | Contract for Rush 0.1.0-beta.41 |
+|---|---|
+| Find | Reuse the PATH, Homebrew, local bin and Cargo bin search in `ui/console/chat.rs`. Check `rush --version`, `rush help` and `rush session help` for the required shape. Missing executable, incompatible CLI or disabled Studio listener gives a specific setup error. |
+| Prepare | Make a private home per window/session outside the checkout. Install the skill bundle and harness policy before starting. Keep the journal, grant verifier and ledger outside the model's readable home. Preserve owner-authored `notes.md`. |
+| Start | `rush session start --cwd <home> --agent <kind> --permission-mode <mode> --session-id <uuid> --name Studio --meta studio=agent --env H2_STUDIO=<agent-socket> --env H2_STUDIO_AGENT=<grant> --json`. Pass an argv vector, never a constructed shell line. Optional `--model` and `--effort` select supported values. |
+| Mode | Explicitly select `claude` with `default`, or `codex` with `read-only`. These are harness modes. Studio Edit works under both. Rush supports profiles and folder rules. Its session start gives an explicit mode precedence over the stored and configured defaults. |
+| Verify before input | Against the installed harness, check effective tool policy, expected session and mode, a successful bound read and a harmless disallowed tool call. Use an empty fixture and an inactive project grant for the probes. Missing trust, wrong mode, old client, no sign-in, missing hook or bind timeout leaves the session unavailable. Show a redacted diagnostic and Retry. Ask mode still requires a working command policy. |
+| Open | `rush open <short-id> --hosted --bare`. Existing Studio code uses the first eight UUID hex digits for open/info and the full UUID at start. Compare the returned session identity before attaching. Never adopt the ordinary chat's UUID or credentials. |
+| Observe | `rush session info <id> --json` exposes `sessionId`, `turn`, `permissionMode`, `hostPid`, `needsYou` and `lastReplyAt` in the installed build. `needsYou` is null or an object with kind, reason and text. PID and mode are diagnostics. Unknown or absent fields leave the corresponding state unknown. |
+| Turn ends | `rush session wait <id> --until turn --since <cursor> --timeout <duration> --json` runs off the UI thread. Carry forward `next`. Exit 0 reports an event, 2 a timeout and 3 gone. A timeout never closes an edit group. `rush session send <id>` takes text on stdin and may steer a turn already running. |
+| Stop and close | Stop turn revokes that turn's authority and cancels pending requests before `rush session interrupt <id>`. Closing the view releases the PTY. New session, editor exit and loss of policy revoke the grant. Keep the conversation in Rush. Reopen with a fresh grant after setup, using a fresh session if the saved startup environment still carries the old grant. |
 
-| Choice | Where | Default |
-|---|---|---|
-| Agent kind | header menu; only supported kinds are listed | `claude` |
-| Model, effort | header menu, passed as `--model`, `--effort` | Rush's default |
-| Mode | header: Ask, Edit, Auto | Edit |
-| Project | the package that is the edit target and the open map when the session starts; packages the session makes are added | the edit target |
-
-The session id, kind, model and mode are `agent` in `<data>/studio/session.json`, in place of `rush_chat`.
+Rush's `crates/rush/src/session.rs`, `rush-claude/src/{conn.rs,headless/mod.rs}` and `rush-codex/src/{conn.rs,grants.rs}` describe the launch paths. The help texts cover the CLI. Session info reports host state. Neither establishes which tool checks ran in the hosted process.
 
 ## Limiting it to Studio
 
-Three fences, each for a different question.
+| Boundary | What it controls |
+|---|---|
+| Working folder | Starts the session with Studio instructions, owner notes and the shared skills. A cwd grants no filesystem isolation. |
+| Harness command rules | Admit only the two Studio CLI forms. These rules control shell, file and other tool access. A harness failure can expose the user's files, other sockets, processes or network. |
+| Studio grant | On the agent listener, every operation starts with a valid scoped binding. Studio controls the effects it performs even if a caller sends arbitrary RPC there. |
+| Ordinary Studio socket | Outside agents and existing clients retain the ordinary API's full socket authority without a binding token, subject to the handlers' own refusals. A same-user process able to reach it can omit the grant. File mode 0600, hiding its path and a second listener do not isolate that process. |
 
-```text
- ┌ Fence 1: cwd = <data>/studio/agent ─────────────────────────────────┐
- │  ┌ Fence 2: harness (settings.json deny + default-deny hook) ─────┐ │
- │  │   agent ──► mcp__studio__*  ──► h2-editor mcp ──┐              │ │
- │  │   agent ──► Read under home, packages, maps     │              │ │
- │  │   agent ──X Bash, Write, Edit, Web*, mcp__rush__*, other MCP   │ │
- │  └─────────────────────────────────────────────────│──────────────┘ │
- └────────────────────────────────────────────────────│────────────────┘
-                                                      ▼
-                         ┌ Fence 3: Studio scope (bound connection) ┐
-                         │ class · project · owner-only · caps · log│
-                         └──────────────────────────────────────────┘
-```
-
-| Question | Fence that answers it | Standing |
-|---|---|---|
-| What can the agent do inside Studio? | 3, the scope | the guarantee: Studio's code, Studio's tests, the same for every agent kind |
-| What can the agent touch outside Studio (files, shell, network, other agents)? | 2, the harness | the guarantee for supported kinds only; Studio cannot enforce it, so it detects it (Bridge bound, Hook live) |
-| Can the agent reach the socket around the bridge? | 2 (no shell), then the peer check of fence 3 | defence in depth |
-| What does the agent see by default? | 1, the home | defence in depth, and the reason no repo `CLAUDE.md`, memory of a checkout or source tree is in its context |
-
-The token is a mark, not a key: an unbound connection keeps the owner's full authority, as `h2 studio` and lane agents have. A leaked token grants less than no token. Processes of the same user with a shell are the owner; nothing here claims otherwise.
-
-### Fence 1: the home
-
-`--cwd <home>`. The home holds no code and no project. The agent's reads of project files go through the API or through `Read` rules that name the data folders.
+The Studio guarantee covers the scoped endpoint. A system-wide promise about an arbitrary same-user shell also requires OS isolation from owner files, processes and ordinary listeners. The panel makes the narrower guarantee even when both harness checks pass.
 
 ### Fence 2: the harness
 
-`.claude/settings.json`, written by `agent_home::write` with absolute paths:
+```sh
+h2-editor call session.methods '{}'
+h2 studio blockout.add '{"kind":"box","at":[1,1,0]}'
+```
 
-| Key | Value |
+The two accepted shapes are a literal executable, its fixed subcommand, a dotted method name and one literal JSON object. The first example discovers the parameter schema for the second. Resolve executables to Studio-approved absolute binaries through a fixed, read-only PATH. Use a clean non-interactive shell with startup files, aliases and functions disabled.
+
+| Layer | Policy |
 |---|---|
-| `permissions.allow` | `mcp__studio__*`, `Read(//<home>/**)`, `Read(//<data>/packages/**)`, `Read(//<data>/maps/**)`, `Glob`, `Grep`, `Skill`, `TodoWrite` |
-| `permissions.deny` | `Bash`, `Write`, `Edit`, `NotebookEdit`, `WebFetch`, `WebSearch`, `Agent`, `mcp__rush__*`, `Read(//<data>/studio/agent/sessions/**)`, `Read(~/.ssh/**)`, `Read(~/.config/**)` |
-| `enabledMcpjsonServers` | `["studio"]` |
-| `hooks.PreToolUse` (matcher `*`) | `h2-editor agent-hook pre`: default deny |
-| `hooks.SessionStart` | `h2-editor agent-hook start`: sends `agent.hello {hook: true}` |
+| Claude Code | In the session's trusted settings, allow `Bash(h2-editor call *)` and `Bash(h2 studio *)`. Explicitly deny file tools, other interpreters, web, delegation and foreign tool servers. A blanket `deny Bash` would also deny the two permitted forms. A catch-all `PreToolUse` hook parses the complete shell request and explicitly denies every other operation. |
+| Claude mode and trust | `bypassPermissions` can be the configured default. Rush forwards the requested `--permission-mode default` to headless Claude. Permission rules decide matching tools. A loaded pre-tool hook can independently deny a call. A skipped prompt, a deny rule or a `SessionStart` greeting is insufficient evidence of the other checks. Confirm the effective mode and hook behaviour on start and resume. [Permissions](https://code.claude.com/docs/en/permissions), [hooks](https://code.claude.com/docs/en/hooks) |
+| Codex | Rush's `read-only` preset sends `approvalPolicy: on-request` and a read-only sandbox to its app server. `full-access` pairs `never` with unrestricted access. Use a trusted Studio config layer, with `prefix_rule` allows for the argv prefixes `["h2-editor","call"]` and `["h2","studio"]`. Rules govern execution outside the sandbox. An unmatched command can still run inside it. Give the CLI access only to the scoped socket and explicitly pass the binding environment under Codex's shell environment policy. |
+| Codex tool policy | Use a trusted catch-all `PreToolUse` hook for the same validator. Unified exec matches `Bash`. Disable hosted search, file edits, interactive stdin, extra tools and delegation. Rush can install an allow for `rush`, add trusted MCP and dynamic tools, and remember approvals. Forbid that command and exclude those tools and cached grants from the effective Studio session. Never offer approval escalation or a persistent rule amendment as a way to use another command. [Rules](https://developers.openai.com/codex/rules/), [hook coverage and trust](https://developers.openai.com/codex/hooks/) |
+| Command validation | Parse a single simple command before shell expansion. Check exact word count, method syntax and decoded JSON. Accept quoted JSON punctuation as data. Reject pipelines, lists, multiple lines, redirection, substitutions, expansions, wrappers, env assignments/unsets, alternative binary paths, CLI switches, short forms and stdin scripts. Reject tool options that alter the shell, cwd, environment, startup mode, TTY or sandbox. |
+| Effective policy | Use a Studio-supplied restricted shell for the two CLI forms when a hook failure can permit execution. It accepts the same grammar, rebuilds argv and a fixed environment, then execs only the pinned client. No general shell fallback. The proposed integration must also remove tool paths the hook cannot see. If the hosted adapter cannot do this, setup names that blocker before the first user prompt. |
 
-The hook is the default-deny: it reads the tool call on stdin and allows only `mcp__studio__*`, and `Read`, `Glob` and `Grep` whose path resolves (symlinks followed) under the home, `<data>/packages` or `<data>/maps`. Anything else, including MCP servers and tools the owner's user settings or Rush add, is denied with the text in [Refusals](#refusals). Deny rules beat an allow from any settings level, and a hook runs in every permission mode.
-
-`mcp__rush__*` is denied because Rush gives its sessions tools that start other agents (`spawn_agent`, `start_agent`) in other harnesses with other fences. `Agent` is denied so no subagent runs with a different tool set.
-
-The bridge offers four tools, not one per method, so the method table costs no context.
-
-| Tool | Does |
-|---|---|
-| `studio_call {method, params}` | one socket call on the bound connection; the answer, or the refusal |
-| `studio_methods {query?, namespace?}` | `session.methods` filtered, with each method's class and whether this scope allows it |
-| `studio_look {path}` | a picture under `out/<session>/` as MCP image content, so the agent sees its renders |
-| `studio_wait {ticket?, review?, job?, timeout_ms?}` | holds for an owner answer, a verdict or a job (`agent.wait`, `review.wait`, `job.list`) |
-
-| Agent kind (`rush session start --agent`) | Standing | Why |
-|---|---|---|
-| `claude` | supported | project settings, deny rules, hooks and `.mcp.json` in the cwd |
-| `codex` | planned (slice 10) | has MCP and a sandbox; Studio must be able to write and verify its config from the home first |
-| `copilot`, `gemini`, `kimi`, `opencode`, `vibe` | not offered | no fence 2 that Studio can write and detect; fence 3 alone would leave shell and network open |
+A prefix check proves neither shell grammar nor tool coverage. Codex requires trust for non-managed hooks, and hook errors or timeouts can let a call run. The acceptance check uses the installed Rush adapter for **both** kinds, including shell commands that normally run without approval, hosted tools and a failed hook. [Codex hooks](https://developers.openai.com/codex/hooks/)
 
 ### Fence 3: the scope
 
-The socket gives each connection an id and its peer's pid (`api/server.rs`: `Incoming {request, reply, conn, peer}`). `session.bind {token}` ties the connection to a `Scope`; `Api::pump` then runs its calls through `Api::call_as(app, actor, method, params)`. A connection whose peer descends from the session's Rush host is given the session's scope without a token (macOS `LOCAL_PEERPID`, then parent pids up to `hostPid` of `rush session info --json`), so a shell the agent should not have still lands inside the scope.
+```text
+native window  ──────────────────────────── owner UI actions
+ordinary CLI   ── ordinary socket ───────── existing API
+agent CLI      ── agent socket ── bind ───► actor + project + mode
+                                              │
+                                        resolve actual target
+                                              │
+                                      check each effect at use
+```
 
-Every `MethodDef` carries a class. A method with no class is refused to a scoped connection.
+| Point | Required behaviour |
+|---|---|
+| Issue | Studio generates a high-entropy bearer grant tied to one window instance, session and expiry. Only the verifier and revocation state live in Studio. The session environment carries the raw grant and its agent socket path. Rush receives the environment in start argv and stores it in host configuration. Treat Rush's private state, the host and the session's processes as credential holders. |
+| Bind | Both front ends use `studio_proto::cli::run`. With a grant, the client sends the proposed `session.bind {token}` as its first request, **on the same connection** as the application call. Studio returns the session, mode and project IDs. Each CLI invocation binds afresh. The agent listener closes on a missing, invalid, expired or wrong-window grant, a pre-bind call/notification or attempted rebind. A failed connect or bind never retries the default socket. |
+| Lifetime | Check revocation on every call and again before a queued effect. Close connections, expire tickets and remove the private listener on grant retirement. Rotation invalidates the old token even if Rush keeps it for resume. Reject replay from a retired session. Possession of a live token conveys that session's rights until expiry or revocation. |
+| Secrets | Private directories and socket permissions. Keep the raw token out of prompts, skill files, shell text, CLI output, Studio logs, screenshots and journals. Redact startup errors before display. Suppress extra tool servers before startup as well as at invocation: Rush's Codex adapter can forward session env to its own server. Strip the grant from downstream jobs and untrusted hooks. Never pass owner credentials into the session. |
+| Peer identity | The peer of each connection is a short-lived CLI process. A kernel peer UID/PID where available can reject unexpected peers or aid diagnostics. Reparenting, PID reuse, rehost and other platforms make descent from Rush's `hostPid` unsuitable for a grant. Missing identity never promotes a client. |
+| Dispatch | Carry an immutable actor from accept through `Incoming`, parked requests, provider dispatch and completion. Gate before the server's memory fast path, notifications and `review.wait` special case. Apply the same restrictions to nested dispatch, deferred window actions, jobs and game links. |
+| Project | Pin explicit map, package and document identities and revisions. Resolve implicit targets again under the mutation lock. `package.target` can change shared `target.txt`. A scoped edit must not switch it. A new map or package gets a create-only destination and joins the grant only after publication. Refuse replacement, collisions and another window's unsaved document. |
+| Files | Bind reads, writes, derived files, dependencies and outputs at the point of I/O. Use authorised directory handles, bounded relative names, no link traversal and atomic publication. Validate nested references and newly created leaves. Confine render output to a session directory. Keep journals, settings, credentials, shared target files and review receipts outside writable roots. Expose pictures by session-owned ID. Reads, search, logs and method results filter out other projects and secrets. Treat project strings and imported instructions as untrusted content. |
+| Effects | Admit an exact method **and argument form** only after tracing its reads, writes, disclosure, network, billing and game effects. For example, `project.play` builds before loading, and `rules.save` can export to a path or reload a game. Bind an owned preview game's identity too. Keep generic `command.run`, `job.start`, chat forwarding, whole-window capture, arbitrary endpoints and unclassified operations closed. |
+| Owner | Only the native window widens a grant, approves a held request or gives an agent's work a verdict. The agent can stage a draft and add a review. Exclude direct publication and equivalent file edits in review-gated flows, including raw `plan.set`, `plan.accept`, `image.apply`, `image.accept` and `review.resolve`. An Allow button never appears for a verdict. |
 
-| Class | Examples | Ask | Edit | Auto |
-|---|---|---|---|---|
-| `read` | `*.list`, `*.read`, `*.get`, `session.*`, `problems.list`, `check.run` | run | run | run |
-| `view` | `nav.go`, `view.camera`, `doc.open`, `tag.view`, `shell.open`, `inspect.mode` | run | run | run |
-| `render` | `model.render`, `ui.render`, `hud.render`, `blockout.render`, `view.snapshot`, `shell.capture` (out forced under `out/<session>/`) | run | run | run |
-| `edit` | `blockout.add`, `scenario.set`, `tag.set`, `script.*` edits, `rules.set`, `plan.sketch`, `plan.draft` | refused | run, in project | run, in project |
-| `write` | `doc.save`, `package.build`, `package.item.add`, `map.new`, `package.new`, `rules.save`, `ground.build` | refused | run, in project | run, in project |
-| `run` | `game.start`, `game.play`, `package.play`, `project.play`, `game.preview`, `game.audio`, `playtest.run`, `world.lighting`, `world.sun`, `clouds.set`, `game.vr`, `game.grip` | refused | held for the owner | run |
-| `spend` | `image.generate`, `concept.generate`, `look.generate`, `ai.generate`, `voice.say` (paid providers) | refused | run under the caps, else held | same |
-| `owner` | `plan.accept`, `look.accept`, `image.accept`, `image.apply`, `review.resolve`, `ai.accept`, `ai.budget.set`, `agent.approve`, `agent.mode`, `agent.undo`, `package.enable`, `package.export`, `history.commit`, `history.restore`, `workspace.prune`, `studio.update`, `studio.restart`, `job.start` | refused | refused | refused |
-| `host` | `source.open`, `doc.save_as`, `tag.export`, `import.*`, `package.import`, `workspace.extract` with a path outside the project | refused | held: the owner picks the path | held |
+| Admitted operation | Ask | Edit (default) | Auto |
+|---|---|---|---|
+| Read granted project data, inspect a proposal, render privately | Run | Run | Run |
+| Edit granted documents, create under an approved parent, build scoped output | Refuse | Run | Run |
+| Run a game for this project | Refuse | Hold for owner | Run on the session's owned game |
+| Access outside the project | Request owner selection | Hold | Hold |
+| Paid generation with verified input and target | Refuse | Follow the provider's existing checks | Same |
+| Owner action, unclassified operation or arbitrary host command | Refuse | Refuse | Refuse |
 
-| Check | Rule | Where |
+### The scoped read
+
+The first slice of fence 3, in `crates/apps/studio/src/api/scope.rs`.
+
+```text
+h2 studio / h2-editor call ─ H2_STUDIO_AGENT? ─ no ──► ordinary socket ──► Api::call (owner)
+                                   │ yes
+                                   ▼
+             agent socket ($H2_STUDIO only) ─► scope::gate (connection thread)
+                                   │   session.bind first, else refuse + close
+                                   ▼
+                       queue as Actor::Agent ─► Api::call_as (app thread)
+                                   │   grant live? on ADMITTED? target in project?
+                                   ▼
+                          journal row, then Api::call
+```
+
+| Part | Rule |
+|---|---|
+| Grant | `Grants::issue {session, project, mode, ttl}` returns `h2sa.<window>.<secret>` once (32 random bytes). Studio keeps its SHA-256, the session, project (package ids), mode, expiry and a revoked mark. `Grants::revoke` retires every grant of a session. |
+| Listener | `server::Listener::agent(path, grants)` beside the ordinary socket, mode 0600, one queue. Its connections never use the memory fast path. |
+| Bind | The first request must be `session.bind {token}`, with an id. A missing, unknown, other window's, expired or revoked token, a call or notification before the bind, and a second bind are refused and close the connection. The answer is `{session, mode, project, window}`. |
+| Every call | `gate` checks the grant again before queueing; `call_as` checks it again on the app thread, so a call queued before a revoke is refused. |
+| Admitted | `scope::ADMITTED`: `session.bind`, `session.methods` (this list's entries only) and `project.read`. `project.read` runs when its `project` (and `level`) resolves to a package of the grant's project. Every other method is refused in every mode. |
+| Ordinary socket | Unchanged for tokenless clients. `session.bind` there is `REFUSED`. |
+| Journal | One row per verdict, before the call runs: `{i, at_ms, session, conn, method, verdict, why?, target?}`. Rows stay in memory (`Grants::journal`, the last 1024) and go to `<dir>/<session>.jsonl` (`unbound.jsonl` before a bind) when `Grants::set_journal_dir` names a directory. No row carries the token or the params. |
+
+A refusal is `REFUSED` (11) with `data: {scope: "agent", why, method}`.
+
+| `why` | Text the agent reads | Connection |
 |---|---|---|
-| Class | the table above, by the scope's mode | `scope::admit`, before `Api::call` |
-| Project | a `write` or `edit` names, or resolves to, a package or map in `scope.project`; `map.new` and `package.new` add what they make | `scope::admit` for params; the package store's write seam checks the actor again, so a method that writes somewhere its params did not say is refused |
-| Paths | a param marked as a path (`out`, `path`, `dir`, `file`, `dest`) resolves under the project's folders or `out/<session>/`; render outs are rewritten there | `scope::admit` |
-| Owner-only | class `owner` always; `review.resolve` keeps its own refusal for every socket | `scope::admit`, `api/review.rs` |
-| Caps | per session: paid spend (default 2 USD, `ai/budget.rs` holds count), calls a minute (120), game starts a turn (3). The provider's monthly cap still applies | `scope::admit`, `ai/budget.rs` |
-| Journal | every call, admitted or not: time, turn, method, params digest, class, verdict, target, undo step, pictures | `sessions/<id>/calls.jsonl`, the Log (`Agent called <method>`) |
+| `unbound` | `the agent socket answers only after session.bind {token}` | closed |
+| `no_grant` | `session.bind needs the session's token ($H2_STUDIO_AGENT)` | closed |
+| `unknown_grant` | `this token is not a grant of this Studio` | closed |
+| `wrong_window` | `this token was granted by another Studio window` | closed |
+| `expired` | `this session's grant has expired. The owner can start the session again` | closed |
+| `revoked` | `this session's grant was revoked` | closed |
+| `rebind` | `this connection is already bound` | closed |
+| `notification` | none: a notification gets no answer | closed |
+| `not_admitted` | `<method> is not open to the agent session` | open |
+| `outside_project` | `project "<name>" is not in this session's project (<ids>). Ask the owner to add it`; a project that resolves nowhere reads the same | open |
+| `params` | the method's own `INVALID_PARAMS` | open |
 
-### Refusals
+**Spend.** There is no agent session spend cap, cap override, spend ticket or claim about Rush inference costs. Keep each provider's existing accounting. Paid concepts reserve estimates per dispatch in `ai/budget.rs`; ordinary `image.generate` uses a different path. Display recorded charges or estimates with their source when available. Any existing provider confirmation stays with the owner. Never manufacture `confirm: true` or change the monthly cap on the agent's behalf.
 
-A refusal is the socket's `REFUSED` with `data: {scope: "agent", why, hint, ticket?}`. The bridge returns it as the tool's result, so the agent reads it and carries on.
+**Load.** Apply the proposed 120 calls per rolling minute per session across connections, including denied attempts. Return a retry delay and coalesce repeated refusals. Bound outstanding tickets, waits, output bytes and concurrent builds. Count actual game launches from every admitted route, at most three per verified turn. Reconnects do not refill these limits. Stop and Deny remain available during throttling.
 
-| `why` | Text the agent reads | In the view |
-|---|---|---|
-| `owner_only` | `plan.accept is the owner's. Leave it for review (review.add) and read the verdict with studio_wait` | a Refused row; the review item, if left, is under Needs you |
-| `mode` | `tag.set edits, and this session is in Ask. The owner can switch it to Edit` | a Refused row with Switch to Edit |
-| `outside_project` | `package "pogo" is not in this session's project (courtyard). Ask the owner to add it` | Needs you: Add pogo to this session, Deny |
-| `needs_owner` | `game.play waits for the owner: ticket 7. Call studio_wait {ticket: 7}` | Needs you: Allow, Deny; Allow runs the held call and answers the wait |
-| `over_cap` | `this session has spent 2.00 of 2.00 USD. The owner can raise the cap` | Needs you: Raise to…, Deny |
-| `unclassified` | `<method> is not open to the agent session` | a Refused row |
-| hook (fence 2) | `Studio's agent works only through the studio tools. Bash is not available here; say what you need and the owner can do it` | Rush's own tool row in the conversation |
+## Held calls and undo
+
+| Event | Studio action |
+|---|---|
+| A call needs the owner | Return a ticket immediately with method, resolved target, exact effect, project revision and expiry. A reserved JSON member on a mutating CLI call carries a stable operation ID into its RPC envelope. The client strips that member before method-parameter validation. Journal it before dispatch: the same session, ID and arguments return the existing ticket or outcome. Changed arguments with that ID are refused. The rail names any external file, game or network destination. |
+| Owner decides | Allow once claims the pending ticket atomically. For a file, the owner picks the actual input or destination. Adding a package is a separate, explicit grant change. Recheck mode, target, grant, revision, dirty state and resource availability immediately before execution. A stale call requires a fresh preview and decision. |
+| Agent waits | Proposed `agent.wait {ticket,timeout_ms}` returns pending, done with the original result, denied, expired, cancelled or stale. A wait timeout leaves the ticket intact. Cap parked waits as for a bounded `review.wait`; the UI stays responsive. Only the issuing session and native window can read the ticket. Return a bounded wait before the CLI's default 120-second timeout. |
+| Disconnect or Stop | A lost CLI connection never approves or repeats work. Stop, ended turn, project removal or session replacement cancels unclaimed tickets. A dispatched operation reports completion, cancellation or unknown outcome. Reconcile from its durable request ID before retry. A late approval cannot act on the next project. |
+| Review | Show the pinned proposal, package and revision in Review. `review.wait` reports the owner's verdict. In headless Studio, leave the item pending for a window/owner and report how to open it. A missing owner or a timeout leaves it unpublished. |
+
+| Edit history | Semantics |
+|---|---|
+| Attribution | Existing `api/docs.rs` routes undo to different tool stacks. At each supported mutation record session, Studio turn/group, operation ID, stable document ID, revision and inverse. Keep owner edits as distinct entries. Pin the group when work is dispatched, including a held call or delayed completion. |
+| Turn identity | Match Rush's session and turn with the active grant before attributing calls. A PTY send can steer a running turn. On missed events, rehost, rewind or uncertain boundaries, keep affected edits visible individually and disable grouped undo until reconciled. No timer invents a turn. |
+| Undo turn | The window preflights **all** reversible entries under document locks. Each affected stack must still end in exactly this group's steps, with matching revisions and file digests. Apply in reverse order as one recoverable operation. Restore the original document set on partial failure. On any owner edit, other session, closed/reopened or externally changed document that prevents verification, undo nothing and identify the conflict. |
+| Other effects | List creations, builds, play, exports and charges separately before Undo. Only effects with a proven inverse are in its count. A plain agent cannot call generic undo/redo, restore history or undo the owner's Accept. The owner's ordinary undo key retains its tool's semantics. |
 
 ## Capabilities
 
-Each row is a route through the API as it stands, and what has no method. A missing method belongs to the design named; this page only says the agent will call it. Proposed names are placeholders for that design's choice.
+The middle column describes the **ordinary API in this checkout**. The scoped CLI advertises the allowed parameter forms and whether a call runs, waits or needs a different mode. Each missing operation belongs in Studio's normal API so outside agents and the window can share it.
 
-| Capability | Route today | Class | Missing |
-|---|---|---|---|
-| Make a project | `map.new {name, kind, template}`, `package.new`, `package.target`, `history.start` | write | none |
-| Block-out and plan | `blockout.*`, `plan.sketch`, `plan.draft`, `plan.generate {draft}`, `plan.check`, `ground.build`; `plan.accept` is the owner's | edit, write | none |
-| Concepts and look | `concept.estimate`, `concept.generate`, `concept.result`, `look.measure`, `look.suggest`, `look.draft`, `look.generate`; picks and Accept are the owner's ([concepts.md](concepts.md)) | spend | none |
-| Tags | `tag.*`, `asset.*`, `edits.*`, `patches.*` into the edit target | edit | none |
-| Scenario | `scenario.*`, `volume.*`, `markers.*`, `forge.*` | edit | none |
-| Scripts and rules | `script.*`, `rules.open`, `rules.set`, `rules.save`, `rules.run`, `rules.reload` | edit, write, run | none |
-| Content | `model.*`, `import.*`, `sound.*`, `bitmap.*`, `pixels.*`, `ui.*`, `hud.*`, `shader.*` | edit, host | none |
-| Build and check | `package.check`, `package.build`, `project.build`, `check.run`, `problems.list` | write, read | none |
-| Play and preview | `package.play`, `project.play`, `game.start`, `game.connect`, `game.preview`, `game.audio`, `playtest.run`, `stage.*` | run | none |
-| Renders | `model.render`, `ui.render`, `hud.render`, `blockout.render`, `card.render`, `view.snapshot`, `shell.capture` | render | none |
-| Lighting: view | `view.lighting` (the Draft), `world.lighting {retail, vibey, dynamic}`, `inspect.mode {lightmap, lightmap_density, lightmap_seams, lights}` | view, run | none |
-| Lighting: sun and clouds | `world.sun {yaw, pitch, scale, sweep, reset}`, `clouds.params`, `clouds.set` on the paired game | run | saving a tuned sun or cloud layer into the package (`clouds.save`, `world.sun.save`) |
-| Lighting: bake | `map.new` bakes a starter lightmap inside its build | write | a bake of the open map as a job (`light.bake`, with `job.list` progress) |
-| Halo 1 and Halo 3 imports | the CLI's `h2 import halo1` and `h2 import halo3`; `source.open` opens a converted Halo 1 map; `workspace.import` is planned | host | an import as a Studio job (`import.game {game, map}`) |
-| A tag's source format | `asset.list` rows carry `format` (`halo2`, `halo1`, `halo3`) and `label` (`bipd·h1`) ([source-formats.md](../../formats/tags/source-formats.md)) | read | `format` on `tag.read` and `tag.list` |
-| A tag's engine capabilities | none | read | what Halo 1, 2 and 3 data a tag carries and which engine path runs it (`tag.engines {tag}`) |
-| A Halo 1-only, 2-only or 3-only map | `map.new` builds over the open Halo 2 source only; a level takes a sandbox through the `game.sandbox` setting (`content/*/sandboxes/*.sandbox.yaml`) | write | `map.new {sandbox}` and a read of the sandboxes (`sandbox.list`) |
-| Per-engine sandbox settings from rules | `rules.*` edits and runs a script; no `movement` field or capability is in the sandbox files or `h2 rules caps` of this checkout | edit | the sandbox's `movement: halo1, halo2, halo3` field, its rules capability, and `sandbox.get`, `sandbox.set` |
-| Physics across engines | `model.physics.shapes`, `model.physics.set`, `collision.at`, `collision.surfaces`, `collision.objects` | read, edit | a view of one engine's movement and collision model on the bench (`bench.physics {engine}`) |
-| First-person models across engines | `model.read`, `model.render`, `stage.*` on one tag | render | the first-person set per engine for a weapon or biped (`model.fp {tag, engine}`) |
-| VR across engines | `game.vr`, `game.grip`, `model.grip_draft`, `vr.bench.*` | run, edit | an engine argument on `vr.bench.weapons` and `vr.bench.hold` |
-
-### Live edits and undo
-
-A scoped call runs through `Api::call`, between frames, like any socket call: the owner sees each edit land in the open document.
-
-| Rule | How |
-|---|---|
-| An agent edit is an undo step in the document's own stack, labelled `Agent: <method>` | `Api::call_as` passes the actor to the document's commit |
-| The owner's undo key undoes it like any step | no separate stack |
-| Undo turn undoes a turn's steps, newest first, in each document they touched | `agent.undo {turn}`; refused for a document where a step of the owner's sits above the agent's, naming it |
-| A turn is the calls between two turn ends | `rush session wait <id> --until turn` on a thread, numbered by `turn` of `rush session info --json`; with no answer, a 30 s gap |
-| Files a turn wrote (a build, a new map) are listed, not undone | the Changes row carries the path and Reveal |
-| The agent cannot undo the owner | `doc.undo` from a scoped connection undoes only a step labelled as this session's |
-
-## Interfaces
-
-| Method | Class | Params | Answers |
-|---|---|---|---|
-| `session.bind` | read | `token` | `{session, mode, project, caps}`; an unknown token is `REFUSED` and the connection is closed |
-| `agent.hello` | read | `hook` | `{}`; marks the session's hook as live |
-| `agent.status` | read | none | `{setup: [{check, ok, why}], session, kind, model, mode, project, bound, hook, spend, caps, turn, needs}` |
-| `agent.start` | owner | `kind?, model?, effort?, mode?, project?` | `{session}`; writes the home, starts the Rush session |
-| `agent.send` | owner | `text` | `{turn}`; `rush session send <id>` with the text on stdin |
-| `agent.stop` | owner | none | `{interrupted}`; `rush session interrupt <id>`. Never `rush session stop` |
-| `agent.mode` | owner | `mode` | `{mode}` |
-| `agent.project` | owner | `add?, remove?` | `{project}` |
-| `agent.calls` | read | `since?, limit?` | journal rows `{i, turn, method, class, verdict, why?, target?, goto?, pictures?, usd?}`, `next` |
-| `agent.changes` | read | `turn?` | `{turns: [{turn, rows: [{doc, method, count, goto, undoable}], files}]}` |
-| `agent.pending` | read | none | `[{ticket, method, params, why, asks}]` |
-| `agent.approve` | owner | `ticket, allow, add_project?, cap_usd?` | `{resolved}`; the held call runs at the next frame |
-| `agent.wait` | read | `ticket, timeout_ms?` | the held call's answer, or `{resolved: false}`; holds its connection as `review.wait` does |
-| `agent.undo` | owner | `turn` | `{undone: [{doc, steps}], refused: [{doc, why}]}` |
-
-`session.methods` rows gain `class`. The `owner` class is refused to a scoped connection only; the window and an unbound socket call them as before.
-
-| Command | Does |
-|---|---|
-| `h2-editor mcp` | the stdio MCP bridge: reads `studio.json` and `H2_STUDIO_AGENT`, binds, serves the four tools |
-| `h2-editor agent-hook pre`, `start` | the hook of fence 2 |
-
-## Slices
-
-| # | Slice | Proof |
+| Owner task | Existing route | Gap or restriction |
 |---|---|---|
-| 1 | Method classes: `MethodDef::class` on every method, `class` in `session.methods` | `scope_every_method_has_a_class`; a snapshot of method to class that a new method fails until classed |
-| 2 | Connection identity and scope: `conn` and `peer` on `Incoming`, `session.bind`, `Api::call_as`, `scope::admit`, the journal | `scope_ask_refuses_every_edit`, `scope_write_outside_the_project_is_refused`, `scope_owner_methods_are_refused_in_every_mode`, `scope_path_params_stay_in_the_project`, `scope_unbound_socket_is_unchanged`, `scope_unknown_token_closes_the_connection` |
-| 3 | The write seam checks the actor | `scope_a_method_that_writes_another_package_is_refused_at_the_store` over every `write` method with a fake store |
-| 4 | Agent home and setup: `agent_home::write`, the start line, the setup checks against a fake `rush` | `agent_home_files_match_their_goldens`, `agent_start_args_use_the_home_and_default_mode`, `agent_setup_reports_each_failure`, `agent_notes_md_is_never_overwritten` |
-| 5 | Bridge and hook: `h2-editor mcp`, `h2-editor agent-hook` | `agent_bridge_binds_before_its_first_call`, `agent_hook_denies_everything_but_the_studio_tools` (Bash, Write, `mcp__rush__spawn_agent`, a symlinked Read), `agent_bridge_look_answers_only_session_pictures` |
-| 6 | The view: conversation column, rail, held calls (`agent.pending`, `agent.approve`, `agent.wait`); the Chat panel and the Console's Chat tab removed | `agent_held_call_runs_once_allowed`, `agent_denied_call_answers_the_wait`, rail rows from a journal fixture, a `shell.capture` of the view |
-| 7 | Turns and undo: actor labels, `agent.changes`, `agent.undo` | `agent_turn_undoes_as_the_owners_steps`, `agent_undo_stops_at_the_owners_step`, `agent_cannot_undo_the_owner` |
-| 8 | Caps: session spend, call rate, game starts | `scope_spend_past_the_cap_is_held`, `scope_holds_count_against_the_cap` with the fake provider |
-| 9 | Peer check: a descendant of the session's host is scoped without a token | `scope_descendant_of_the_host_is_scoped` with a spawned child |
-| 10 | Codex: its home files, its detection | as slices 4 and 5 for `codex` |
-| 11 | Live proof on a windowed Studio with Rush | the run under [Not verified](#not-verified), recorded in `notes/` |
+| Make a project | `package.new {id,name}` creates an empty local package. `map.new {name,kind?,template?}` builds and opens a derived starter map over the open Halo 2 source. A tag-workspace project is a package's map item. `project.read` resolves its layers. See `api/new_map.rs` and `api/projects.rs`. | Grant creation under the appropriate parent, including an empty-workspace start. A new empty package alone has no playable level. Guard dirty documents, collisions, build failure and `replace`. |
+| Author a level | `blockout.add`, `blockout.set`, `blockout.get`, `blockout.build`, `scenario.add`, `scenario.set`, `ground.build`. Sketch work uses `plan.underlay`, `plan.sketch`, `plan.draft`, `plan.check` and `plan.generate {draft}`. | Author directly in an ordinary project. In a review-gated draft, pin the sketch and proposal and leave Accept to the window. [Block-out](blockout.md), [concepts](concepts.md) |
+| Concepts and look | `concept.estimate`, `concept.generate`, `concept.result`, then `look.measure`, `look.suggest`, `look.draft`, `look.generate` and `look.result`. | Key, picks, Keep, settlement and Accept belong to the owner. Look generation makes a material proposal. Mood can steer concept generation. Look mood, sun and fill edits are still outside the implemented material draft. [Concepts](concepts.md) |
+| Tags, scripts and content | `tag.read/set`, `asset.list`, `script.source`, `script.compile`, `rules.get/set/save`, `model.render`, `ui.render`, `hud.render`, sound/bitmap/model imports. See `api/seams.rs` and [method families](agent-api/agent-api-methods.md). | Authorise resolved documents, input handles and exact outputs. `edits.set` can write the shared workspace edits folder. Rendering may read an explicit map or overwrite an output. |
+| Build, check and play | `package.check/build/play`, `project.build/play`, `check.run`, `problems.list`, `game.start`, `game.preview`, `game.audio`, `playtest.run` and `stage.run`. [Workspace](agent-api/agent-api-workspace.md), [pairing](agent-api/agent-api-pairing.md) | Scope each built level and its generated files. Report skipped checks and partial builds. Scope the game, resulting job and captures. An arbitrary `game.connect` address, or a request to answer the owner's game prompt, stays closed. |
+| Inspect and tune lighting | `view.lighting` sets viewport shading. `world.lighting` selects retail/vibey/dynamic. `world.sun`, `inspect.mode` and `clouds.params/set` address the game view. Cloud params include layer YAML when available. See `api/view.rs` and `api/world.rs`. | Separate read forms from setters. Game overrides can outlive a map load. A scoped tuning path needs an owned preview, restoration, and a reviewed write from live sun/cloud values to a package. |
+| Bake lighting | Starter maps include a lightmap. The job catalogue offers `split-lighting`. A package can carry a lightmap recipe. The full bake CLI is `h2 lighting lightmaps`. See `app/jobs/catalog.rs` and `workspace/src/lightmap.rs`. | Studio's proposed `lighting.bake` needs a recipe, map/BSP, tier, stale-input check, job progress and before/after render. Splitting a lightmap does not perform that bake. [GPU lightmaps](../../rewrites/native-render/lighting/gpu-lightmaps.md) |
+| Import Halo 1 and Halo 3 | The CLI has `h2 import halo1` and `h2 import halo3` (`cmd-h1/src/h1_cmd.rs`). Studio lists a `convert-halo1` job, but its `h2 h1 convert` command is absent from `h1_cmd::run`. `source.open` opens existing sources. `workspace.import` is a planned import-layer method. | Neither full tag-store import is a scoped Studio job. Open an owner-selected source, preview destination and affected shared assets, report converter progress/cancellation and whether an import is reusable. The skill never substitutes a raw CLI job. |
+| Inspect a tag's engine capabilities | `asset.list` marks tag rows with source `format` and group `label` (`app/assets.rs::mark_formats`). `tag.kinds` describes editor/preview support by group. [Source formats](../../formats/tags/source-formats.md) | A format marker alone cannot say which H1/H2/H3 data, runtime behaviours and fallbacks this tag actually has. Expose that matrix with evidence or unknown per subsystem for the selected tag. |
+| Make an H1-only, H2-only or H3-only map | `map.new` has kind/template and a Halo 2 base. The runtime can select/mix sandbox data when it opens a store level. Each game has a sandbox YAML. | Studio needs a per-map target persisted through authoring, build, validation and play. Show incompatible or substituted dependencies. Even an H2 starter is not an enforced engine-only map. A runtime preset alone cannot enforce the authored constraint. |
+| Per-engine settings from rules | `rules.open/get/set/save` edits scripts, `rules.run` executes a scenario on the fake game and `rules.reload` queues it to the paired game. Runtime sandbox settings cover HUD, weapons, vehicles, bipeds and gameplay, plus an independent campaign setting. See `api/game_script.rs` and `game-core/src/setting_defs.rs`. | Expose supported per-engine choices, allowed overrides and effective values through the rules capability registry and host. `rules.get` reports a script's own settings. The registry in `crates/formats/rules/src/caps.rs` has no sandbox selector. Each proposed movement setting needs a runtime consumer and a scenario test. |
+| Compare physics | `model.physics.shapes/set` reads or edits primitives and hulls of an open map's `phmo`. `collision.at/surfaces/objects` inspects map collision. See `api/geometry/physics.rs` and `api/collision.rs`. | Add a comparison of the resolved physics source, supported shapes and actual movement behaviour for each engine. A shape edit alone says nothing about movement parity. |
+| Compare first-person models | `model.read` reports weapon first-person entries. `model.render` takes `view: first_person`, character, hands override, animation and frame. It can render posed hands and weapon from a specific map. See `api/models.rs`. | Resolve weapon, arms and graph for each requested engine, identify missing or substituted assets and compare the same pose. Reuse the renderer. [Models](agent-api/agent-api-models.md) |
+| Compare VR | `model.grip_draft` renders contacts. `game.grip`, `game.vr` and `vr.bench.*` operate on a session. `vr.bench.weapons` lists grip items and `vr.bench.hold` tunes the active hold. See `api/game_link.rs` and `api/vr_bench.rs`. | Resolve weapon, FP rig and grip against each engine's loadout, then replay the same pose. Restrict file saves, device pairing and game control separately. Leave bench verdicts to the owner. |
 
-Slices 1 to 3 close the "scoped agent session" that [concepts.md](concepts.md) names and stand without Rush. Slices 4 to 6 are the smallest agent the owner can use.
+## Shared skills
 
-## Rules and limits
-
-| Rule | Why |
+| Skill under `.claude/skills/` | Scope |
 |---|---|
-| A scoped connection is default-deny: no class, no call | a new method is closed to the agent until someone classes it |
-| The scope is enforced where the call is dispatched and again where a package is written | a method's params are not proof of where it writes |
-| Verdicts stay the owner's in every mode | Auto widens `run`, never `owner` |
-| Studio never runs `rush session stop`, and never edits Rush's config | the conversation outlives the view; Rush is the owner's tool |
-| Studio does not offer an agent kind whose harness it cannot fence and detect | fence 3 does not cover shell or network |
-| The home is rewritten, not merged | the fence's files cannot drift; `notes.md` is the owner's |
-| An unbound socket keeps full authority | `h2 studio`, lanes and tests are the owner's own clients |
+| `h2-studio-agent` (proposed) | Find the intended running Studio, attach to its window or `h2-editor --serve`, check identity and `session.methods`, call one method with JSON, interpret readiness, refusals, held calls and review status. Explain bound and ordinary sockets. |
+| `h2-blockout` (proposed in [Block-out](blockout.md#the-agent-skill)) | Committed sketch → underlay → calibrated read → staged plan → `review.add` for the read → owner's approval → generated proposal and checks → owner's Accept. Report geometry, spawns and the map build. |
+| `h2-concepts-look` (proposed) | Prepare the board and estimate, generate candidates and offer a typed review. The owner selects the key, picks and kept set. Measure and suggest materials, stage the look, show the proposal and wait for Accept. Distinguish mood guidance from editable look fields. |
+| `h2-studio-content` (existing) | Model, sound, UI and HUD content. Render, check and preview through Studio, then attach the evidence. |
+| `h2-art-bible` (existing) | Get the brief, cite cards and submit proposed evidence. Owner approves cards. Keep retail pictures out of generation inputs. |
+| `h2-agent-api` (existing) | Attach to the intended running editor or game and inspect it through its API. In the bound session, reach a game only through the admitted Studio pairing methods. |
+| `h2-rules` (existing) | Write, check and exercise rules with scenarios, then preview an authorised reload. Use Studio's rules methods inside the panel. CLI workflows for repo sessions do not widen the panel's command policy. |
 
-| Risk | Answer |
-|---|---|
-| Rush or Claude Code does not load the home's settings, hook or `.mcp.json` when hosted headless | the Bridge bound and Hook live checks; unfenced means Ask |
-| No single package write seam exists | slice 3 makes one; until it lands the project check rests on params alone and Edit mode says so in the header |
-| The owner's user-level Claude settings allow tools or add MCP servers | project deny rules and the default-deny hook |
-| The agent reads a prompt injection in a tag string, a script or an imported file | it can still only call scoped methods; `owner`, `host` and `run` wait for the owner |
-| `--env` is fixed at the session's first start | the bridge reads `studio.json` for the socket; the token's hash is in `scope.json`, so a restarted Studio knows the session |
-| Game starts and builds peg the machine | the `run` class is held in Edit, capped a turn in Auto |
-| Rush's JSON shapes change | the view parses none of the conversation; it reads `needsYou`, `turn`, `permissionMode` and `hostPid` of `rush session info --json` and the exit of `wait` |
+The repo owns the skill text. Add the three proposed paths beside the existing four in the root `AGENTS.md` so both Claude Code and Codex can find them. Setup **copies** the seven bundled skill directories from the installed build into `<home>/.claude/skills/`, preserving referenced resources and relative links.
+
+Setup compares a manifest of paths and content digests and atomically refreshes managed files on mismatch. Owner notes live separately. Both harnesses receive the same skill index and can request indexed text or references through a read-only Studio call without general filesystem access.
+
+**Outside Studio.** Without a binding token, both CLI spellings use the ordinary socket, with the owner's ordinary API authority. Even where a handler accepts a socket verdict, the skill stops at `review.add` or the proposal preview and hands the ID to the owner. A headless run hands off its sketch and proposal inputs to a window for review if the draft is held only in memory. Only an observed owner Accept and its receipt count as acceptance.
+
+## Slices and proofs
+
+| Slice | Smallest useful result | Required proof |
+|---|---|---|
+| Shared skills | Author the three proposed skills, list all seven in repo `AGENTS.md`, ship/copy the indexed bundle. The outside workflow can run against the existing API. | Start from an original committed sketch and follow the skill in a repo session. The owner approves the read and accepts the generated proposal in the window. Attach the report with sketch revision, proposal/review IDs, verdict, receipt, renders, checks and build outcome. Repeat from the installed home and compare file digests, including references. A denied or pending review produces no acceptance claim. |
+| Scoped read (built: [the scoped read](#the-scoped-read)) | One agent listener, bind in the common CLI, one audited project read and discovery. Keep a positive list instead of classifying every method in Studio. | `scope_tests`: `scope_both_cli_spellings_bind_on_the_agent_socket`, `scope_a_tokenless_client_keeps_the_ordinary_socket`, `scope_the_agent_socket_refuses_an_unbound_connection`, `scope_a_method_off_the_list_is_refused_with_the_pages_text`, `scope_a_project_read_outside_the_project_is_refused`, `scope_session_methods_lists_only_admitted_methods`, `scope_journal_rows_record_admitted_and_refused_calls`, `scope_late_queued_work_is_refused_after_revocation`. Open: closing idle bound connections and removing the listener when a grant retires, whole-window output (no capture is admitted yet). The full proof list: cover both CLI spellings, tokenless ordinary clients, omitted/bad/wrong-window/expired grants, token reuse after revocation, pre-bind notifications, memory requests and late queued work. Verify other sessions' data and whole-window output stay private. |
+| Panel and both harnesses | Hosted PTY, setup, shell warning, Stop and one exact command policy for Claude and Codex. Both kinds ship in the first usable panel. Remove the older chats with the panel. | In Rush, probe both adapters with both CLI spellings and a disallowed operation. Cover bypass/full-access defaults, stale or untrusted hooks, policy changes on resume, timeout, alternate tools, shell syntax and inherited environment. Check start failure, dead listener, second window, view close and stale-session restore. |
+| Make, edit, play | One create-only starter, one reversible brush edit, a render, a build and one held play on its own game. Use native owner actions and a session journal. Add methods only when their actual effects can be scoped. | Windowed run for each kind. Switch the edit target during a request, race a symlink change and a second create, inject a build failure, deny play, approve twice, interrupt and reconnect. Verify file contents, one effective launch, responsive UI, retry delay and redacted journal. |
+| History and more tools | Add group undo when each admitted edit supplies a stable inverse. Expand the table by owner task. Use provider accounting as supplied. | Two documents, two agents, intervening owner edit, external save, overlapping/late turns and partial publication. A conflict preserves every document. Test existing provider confirmation, duplicate paid dispatch and unknown outcome without rebilling. For each engine row, compare declared support with a project fixture and an observed result or explicit gap. |
 
 ## Decisions
 
-| # | Question | Pick | Other choices |
-|---|---|---|---|
-| 1 | The conversation | Rush's bare view in a PTY, with a native rail | a native conversation drawn from `rush session watch --json` |
-| 2 | The older chats | remove both the Console's Chat tab and the Chat panel | keep the Chat panel for owners without Rush |
-| 3 | The agent's door | an MCP bridge with four tools and no shell | `Bash(h2-editor call:*)` allowed; one MCP tool per method |
-| 4 | Default mode | Edit: edits run, games and paths wait | Ask; Auto |
-| 5 | Project | the edit target and open map, plus what the session makes | the whole data folder; one package only |
-| 6 | Session spend cap | 2 USD, raised from Needs you | none beyond the monthly cap; every paid call asks |
-| 7 | Agent kinds | `claude` only, `codex` after slice 10 | every kind Rush has, with an "unfenced" warning |
-| 8 | Unbound socket | unchanged, full authority | every client needs a grant |
-| 9 | Owner instructions | `notes.md` in the home | the repo's `AGENTS.md` and skills as they are |
-| 10 | `job.start` and CLI imports | `owner` until each has its own method | let the agent start named jobs |
+| # | Owner choice | Consequence |
+|---|---|---|
+| 1 | CLI through the shell, exactly `h2-editor call` and `h2 studio`, with the binding token in the session environment | Common client binds on every connection. A one-line warning explains the harness boundary. |
+| 2a | Edit by default | In-project edits run immediately. Games and access outside the project wait for the owner. |
+| 3a | Remove both previous chats | Agent owns the hosted conversation and native rail. Without Rush the panel shows setup. |
+| 4 | People track their own spend | No agent session spend limit or approval row for raising one. Existing monthly caps, ledger and provider confirmations keep their semantics. |
+| 5 | Claude Code and Codex from the start | Each has its own verified launch policy and the same CLI and Studio grants. |
+| 6 | Project is the granted edit target/open map plus new creations | Widening the project is an explicit owner decision. |
+| 7 | Ordinary clients keep ordinary socket authority | A dedicated agent listener always requires binding. Shell confinement outside it depends on the harness. |
+| 8 | Owner instructions in `notes.md` and shared skills in the repo | Both contexts use identical skill text. Setup refreshes the bundled copy. |
+| 9 | Generic jobs and raw import CLIs stay outside the agent's tool set | Add narrow Studio jobs for missing operations, with owner-selected inputs and scoped outputs. |
 
 ## Not verified
 
-- **S** Claude Code hosted by Rush loads `.claude/settings.json`, hooks and `.mcp.json` from the session's cwd, and `enabledMcpjsonServers` skips the server prompt. Verify: slice 11's first step.
-- **S** `--permission-mode default` on `rush session start` overrides Rush's own default mode for Claude (the Permission mode check reads the result), and deny rules hold in `bypassPermissions`. Verify: a canary session asked to run `ls`.
-- **S** The pid `LOCAL_PEERPID` gives for the bridge descends from `hostPid`. Verify: `rush session info --json` beside `ps -o ppid`.
-- **S** The values `needsYou` takes for a held permission prompt, and the exit states of `rush session wait --until turn` (0, 2, 3 by its help). Verify: read them from a session that waits.
-- The live run: a new session asked to run a shell command, write a file in the home folder, accept its own plan, edit a package outside the project and spend past the cap (each refused, each in the rail); then to make a map, block it out, render it, build it and play it, with Undo turn after.
+- **S** Both hosted harnesses can run the exact command policy, receive the binding environment at the pinned CLI, and exclude other execution paths. Prove under the supported versions, including an ordinary command that the sandbox permits, a missing hook, a Rush-injected tool and a resumed turn. A passing prefix-rule check alone proves only how argv matches.
+- **S** Studio can correlate every effect with a Rush turn across delayed jobs, rehost and interruption. Prove with interleaved owner and agent edits before enabling Undo turn.
+- The scoped read is proven over real sockets in unit tests only; no Rush session has bound through it. The installed skill copy, held-call UI and engine-specific gaps have no end-to-end implementation evidence. The sketch run and the two windowed harness runs above are acceptance criteria.
 
 ## Related
 
-- [Studio Rush chat](studio-rush-chat.md): the session, PTY and `rush` command lines this view takes over.
-- [Editor agent API](agent-api/agent-api.md), [Chat](agent-api/agent-api-media.md#chat), [Reviews](agent-api/agent-api-media.md#reviews).
-- [Concepts](concepts.md): owner-only verdicts and the scoped session it asks for.
-- [Studio flow](studio-flow.md), [editor.md](editor.md): packages, the edit target, New maps.
-- [Source formats](../../formats/tags/source-formats.md): the `bipd·h1` marker.
+[Studio Rush chat](studio-rush-chat.md) · [Editor agent API](agent-api/agent-api.md) · [Projects and edit targets](studio-flow.md) · [Concepts and owner verdicts](concepts.md)

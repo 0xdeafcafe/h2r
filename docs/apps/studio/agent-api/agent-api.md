@@ -1,7 +1,7 @@
 # h2-editor's agent API
 
 Status: Built. Code: `crates/apps/studio-proto/src`, `crates/apps/studio/src`. Tests: in-source unit tests.
-Switch: `H2_STUDIO` (the socket path; `crates/apps/studio-proto/src/lib.rs`).
+Switch: `H2_STUDIO` (the socket path), `H2_STUDIO_AGENT` (an agent session's grant; [The agent socket](#the-agent-socket)) (`crates/apps/studio-proto/src/lib.rs`).
 
 An agent (or a script, or a test) edits what the editor edits: maps and
 their tags, scenario placements, game variants, playlists and UI screens,
@@ -71,6 +71,27 @@ A call is a method and JSON params, or a short form (`h2 studio --help`
 lists them). Results print as pretty JSON, one compact line per call in a
 `-` script. An error prints to stderr as JSON (`{"code", "message",
 "data"}`) and exits 1; a script stops at its first error.
+
+### The agent socket
+
+An agent session's calls go to an agent listener, not the ordinary
+socket. `server::Listener::agent` opens it beside the ordinary socket,
+sharing its queue (`crates/apps/studio/src/api/server.rs`,
+`api/scope.rs`). The client binds when `$H2_STUDIO_AGENT` holds the
+session's grant:
+
+| Client environment | Socket | First request |
+|---|---|---|
+| no `H2_STUDIO_AGENT` | `--socket`, `$H2_STUDIO`, else the cache directory's `studio.sock` | the call |
+| `H2_STUDIO_AGENT=<grant>` | `--socket` or `$H2_STUDIO` only; never the cache directory's | `session.bind {token}`, then the call on the same connection |
+
+Each invocation binds afresh. The bind's answer is not printed and no
+error carries the token. `session.bind` on the ordinary socket is
+`REFUSED`, so a grant sent to the wrong socket runs nothing. The agent
+listener admits only the methods on `scope::ADMITTED`, and only inside
+the session's project; [Studio agent](../studio-agent.md#the-scoped-read)
+has the rules, the refusals and the journal. Tokenless clients of the
+ordinary socket keep the whole API.
 
 ## studio.perf
 

@@ -80,12 +80,18 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
     if rows.is_empty() {
         ui.text_disabled("No change: the look writes only its file and receipt.");
     }
+    // A material is a name; a mood's sun or fill is its fields.
+    let value = |v: &serde_json::Value| match v {
+        serde_json::Value::Null => "(none)".to_owned(),
+        serde_json::Value::String(s) => s.clone(),
+        other => other.to_string(),
+    };
     for c in &rows {
         ui.text(format!(
             "{}: {} to {}",
             c["address"].as_str().unwrap_or_default(),
-            c["before"].as_str().unwrap_or("(none)"),
-            c["after"].as_str().unwrap_or_default()
+            value(&c["before"]),
+            value(&c["after"])
         ));
     }
     for c in v["conflicts"].as_array().into_iter().flatten() {

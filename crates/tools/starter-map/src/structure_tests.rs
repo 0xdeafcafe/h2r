@@ -84,3 +84,37 @@ fn a_structures_piece_brushes_are_crates_beside_the_template_pieces() {
     let crates = r.place.iter().filter(|p| p.block == "crates").count();
     assert_eq!(crates, before + 1);
 }
+
+/// A structure with no mood lays out and keys its build exactly as before
+/// the mood existed: the same layout (so the same lightmap and sky), the
+/// same template text in the build key, the stage's dome. A mood's sun and
+/// fill reach the layout the build lights with, and its sky is a root.
+#[test]
+fn a_structure_without_a_mood_lights_as_the_template_and_a_mood_relights_it() {
+    use content_kit::stage::Player;
+    let player = Player { height: 0.7, radius: 0.2 };
+    for (name, _) in crate::TEMPLATES {
+        let t = Template::named(name).unwrap();
+        assert!(t.mood().is_none(), "{name} ships no mood");
+        assert_eq!(t.lit_layout(player).unwrap(), t.layout(player).unwrap(), "{name}");
+        assert_eq!(t.sky(), None);
+        let text = serde_json::to_string(&t).unwrap();
+        assert!(!text.contains("mood"), "{name}: the build key's template text is unchanged");
+    }
+
+    let t = template();
+    let mut doc = t.structure.clone().unwrap();
+    doc.mood = Some(blockout_build::Mood {
+        sun: Some(blockout_build::mood::Sun { azimuth: 30.0, elevation: 20.0, color: [1.0, 0.6, 0.4], intensity: 0.9 }),
+        fill: Some(blockout_build::mood::Fill { color: [0.5, 0.6, 1.0], intensity: 0.2 }),
+        sky: Some("sky:scenarios\\skies\\multi\\x\\x".into()),
+    });
+    let lit = t.clone().with_structure(doc);
+    let l = lit.lit_layout(player).unwrap().lights;
+    assert_eq!((l.sun.azimuth, l.sun.elevation, l.sun.power), (30.0, 20.0, 0.9));
+    assert_eq!((l.flat, l.dark), (t.layout(player).unwrap().lights.flat, t.layout(player).unwrap().lights.dark));
+    assert_ne!(lit.lit_layout(player).unwrap(), t.lit_layout(player).unwrap());
+    let sky = lit.sky().expect("a base sky by key");
+    assert_eq!((sky.group, sky.path.as_str()), (map::FourCC(*b"sky "), "scenarios\\skies\\multi\\x\\x"));
+    assert_ne!(serde_json::to_string(&lit).unwrap(), serde_json::to_string(&t).unwrap(), "a mood is part of the build key");
+}
