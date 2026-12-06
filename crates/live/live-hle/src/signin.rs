@@ -272,11 +272,6 @@ impl Signin {
         self.prompt.phase == Phase::Cancelled
     }
 
-    /// A verified entry the logon has not taken yet.
-    pub fn has_verified(&self) -> bool {
-        self.verified.is_some()
-    }
-
     fn poll(&mut self) {
         let Some(result) = self.job.as_ref().and_then(|(job, _)| job.poll()) else {
             return;

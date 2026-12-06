@@ -59,7 +59,14 @@ pub const REQUEST_SIZE: u32 = 0x20;
 pub const MAIN_WINDOW: u32 = 5;
 /// What the game's dialogs ask for (`0x19b527`, `0x19b5af`).
 pub const DIALOG_WINDOW: u32 = 1;
-/// The request's `+8`: 4 from `0x149f1e` and from the dialogs alike.
+/// The window drawn above every other and asked for input first (the
+/// draw `0x147af1` goes 5, 4, 3, 2, 1, 0; input 0 to 5), slot 4 only. A
+/// screen opened there leaves the dialogs' window's screen open under
+/// it. Retail's one use is the controller-reconnect dialog (`0x18fa17`),
+/// which comes up over any dialog.
+pub const TOP_WINDOW: u32 = 0;
+/// The request's `+8`, the slot: 4, the shared slot, from `0x149f1e` and
+/// from the dialogs alike (windows 0, 2 and 4 have only that one).
 pub const REQUEST_B: u32 = 4;
 
 /// One bitmap of the dialog's pane: the retail block, where it goes, and
@@ -744,9 +751,13 @@ pub const SCREEN_MESSAGE: u32 = 0x0022_e957;
 pub const MESSAGE_CLOSE: u32 = 2;
 pub const SCREEN_STATE: u32 = 0x42;
 
-/// Whether `screen` is on the dialogs' window.
+/// Whether `screen` is on the dialogs' window or the top one, which are
+/// closed by the close message.
 pub fn on_dialog_window(m: &dyn GuestMemory, screen: u32) -> Result<bool, MemFault> {
-    Ok(m.u32(screen + crate::ui_kit::lifecycle::SCREEN_WINDOW)? == DIALOG_WINDOW)
+    Ok(matches!(
+        m.u32(screen + crate::ui_kit::lifecycle::SCREEN_WINDOW)?,
+        DIALOG_WINDOW | TOP_WINDOW
+    ))
 }
 
 /// Closes `screen` as B does: a screen on the dialogs' window by the close

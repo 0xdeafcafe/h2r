@@ -22,8 +22,9 @@
 //! **Opening it.** The logon's own polling opens it: a wrapper around the
 //! HLE's `XOnlineTaskContinue` (`0x003a0620`) asks
 //! [`live_hle::Hle::take_signin_open`] after each call and, the first time
-//! a sign-in waits, opens this screen for that controller with
-//! `0x149f1e(1 << controller, loader)`.
+//! a sign-in waits, opens this screen for that controller on the top
+//! window ([`window`]), over the game's "Signing into Xbox Live" dialog,
+//! which stays open under it and finishes the logon once the code is in.
 //!
 //! **A new account** (the app builds' and the browser's "New Account" identity,
 //! [`live_hle::LiveConfig::offer_new_account`]): the page asks for a
@@ -1055,15 +1056,18 @@ impl hooks::Feature for Strings {
     }
 }
 
-/// The window the prompt opens in: the dialogs' (window kind 1, as the
-/// game's own dialogs open) with `H2_SIGNIN_DIALOG=1`, else the main
-/// menu's, as `0x149f1e` opens a screen. Off until a game run settles it
-/// (docs/extensions/game/ui-builder.md "The game run").
+/// The window the prompt opens in: the top one (window kind 0) by
+/// default. The logon's progress dialog is on the dialogs' window (1)
+/// then, and its close closes the logon task, so the prompt must neither
+/// replace it (kind 1) nor sit under it (kind 5, where the start flow also
+/// replaces it). `H2_SIGNIN_WINDOW=1` or `5` opens it there instead, to
+/// compare (docs/extensions/game/ui-builder-dialogs.md "The game run").
 pub fn window(env: Option<&str>) -> u32 {
-    use crate::ui_kit::dialog_tag::{DIALOG_WINDOW, MAIN_WINDOW};
+    use crate::ui_kit::dialog_tag::{DIALOG_WINDOW, MAIN_WINDOW, TOP_WINDOW};
     match env.map(str::trim) {
-        Some("1" | "on" | "true" | "yes") => DIALOG_WINDOW,
-        _ => MAIN_WINDOW,
+        Some("1") => DIALOG_WINDOW,
+        Some("5") => MAIN_WINDOW,
+        _ => TOP_WINDOW,
     }
 }
 
@@ -1086,7 +1090,7 @@ pub fn install(
         Ok(false) => crate::say_once(format!("signin prompt: features.{FEATURE} is off")),
         Err(e) => logging::info!(target: "signin_prompt", "{e}"),
     }
-    let window = window(std::env::var("H2_SIGNIN_DIALOG").ok().as_deref());
+    let window = window(std::env::var("H2_SIGNIN_WINDOW").ok().as_deref());
     wrap_continue(rt, rows, window)
 }
 
@@ -1125,8 +1129,9 @@ fn wrap_continue(rt: &Runtime, rows: Arc<SigninRows>, window: u32) -> anyhow::Re
 /// After the wrapped call returned (`done`, EAX its result): opens the
 /// screen in `window`, then returns as `done` with EAX restored. The main
 /// menu's window is `0x149f1e(mask, loader)` (stdcall, `ret 8`); another
-/// (the dialogs') is a request of that kind on the stack handed to the
-/// loader (stdcall, `ret 4`), as the game's dialogs (`0x19b527`) do.
+/// (the top or the dialogs') is a request of that kind on the stack
+/// handed to the loader (stdcall, `ret 4`), as the game's dialogs
+/// (`0x19b527`) do.
 fn open_after(
     cpu: &mut CpuAbi,
     ctx: &mut ExecCtx,
@@ -1137,6 +1142,8 @@ fn open_after(
     window: u32,
 ) -> Result<TransferAbi, GuestFault> {
     let saved = *cpu;
+    // Each sign-in starts from an empty code, not the last one's.
+    rows.lock().entry = CodeEntry::default();
     // The title and the first page are in place before the screen's pane
     // is set up (row text keeps them current after).
     let first = rows.live_text();
@@ -1505,15 +1512,14 @@ mod tests {
     }
 
     #[test]
-    fn the_dialog_switch_picks_the_dialogs_window() {
-        use crate::ui_kit::dialog_tag::{DIALOG_WINDOW, MAIN_WINDOW};
-        assert_eq!(window(None), MAIN_WINDOW, "off until a game run settles it");
-        for off in ["0", "off", ""] {
-            assert_eq!(window(Some(off)), MAIN_WINDOW);
+    fn the_prompt_opens_on_the_top_window_unless_the_switch_says() {
+        use crate::ui_kit::dialog_tag::{DIALOG_WINDOW, MAIN_WINDOW, TOP_WINDOW};
+        assert_eq!(window(None), TOP_WINDOW, "over the logon's progress dialog");
+        for other in ["0", "", "on"] {
+            assert_eq!(window(Some(other)), TOP_WINDOW);
         }
-        for on in ["1", " on ", "true"] {
-            assert_eq!(window(Some(on)), DIALOG_WINDOW);
-        }
+        assert_eq!(window(Some(" 1 ")), DIALOG_WINDOW);
+        assert_eq!(window(Some("5")), MAIN_WINDOW);
     }
 
     #[test]

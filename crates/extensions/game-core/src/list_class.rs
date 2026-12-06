@@ -86,6 +86,12 @@ pub const LIST_SET_ROW: u32 = 0x0024_c591;
 /// the Controls one is the generic `0x2300ea`, which closes the screen on
 /// B or Back and hands anything else to the children).
 pub const SCREEN_EVENT_SLOT: u32 = 10;
+/// List vtable slot 10 (`+0x28`): the list's own event handler (thiscall,
+/// the event, `ret 4`; the Controls one is `0x24c024`). Events go to the
+/// focused widget first and bubble up to the screen (`0x23515d`), and this
+/// handler takes up and down to move its focus, so the screen's slot 10
+/// never sees them.
+pub const LIST_EVENT_SLOT: u32 = 10;
 /// An event's kind word (`+0`) for a button, and its button (`+8`): the
 /// generic handler takes 1 (B) and 13 (Back); the squad settings screen
 /// opens a dialog on 2 (X, `0x2bbed1`); 12 is Start in the same order (A,
@@ -142,6 +148,9 @@ pub struct Entries {
     /// Screen slot 10 of ours (a class with an action or a sideways step),
     /// else 0.
     pub event: u32,
+    /// List slot 10 of ours (a class with a [`Buttons`] hook): the hook
+    /// is asked about up and down before the list moves its focus. Else 0.
+    pub list_event: u32,
     /// Screen slot 0 of ours (a class told of frees), else 0.
     pub destructor: u32,
     /// Our copy of the Controls screen vtable, then of the list's.
@@ -2013,6 +2022,9 @@ pub fn write_vtables(m: &mut dyn GuestMemory, e: &Entries) -> Result<(), MemFaul
     if e.event != 0 {
         m.set_u32(e.screen_vtable + 4 * SCREEN_EVENT_SLOT, e.event)?;
     }
+    if e.list_event != 0 {
+        m.set_u32(e.list_vtable + 4 * LIST_EVENT_SLOT, e.list_event)?;
+    }
     if e.destructor != 0 {
         m.set_u32(e.screen_vtable + 4 * SCREEN_DESTRUCTOR_SLOT, e.destructor)?;
     }
@@ -2776,6 +2788,30 @@ async fn event_on(
     Ok(Ret::new(r.eax, 4))
 }
 
+/// List slot 10 of a class with a [`Buttons`] hook: up or down the hook
+/// takes is consumed (AL 1); every other event goes to `original`, the
+/// Controls list's handler, which moves the focus on up and down and
+/// hands the rest up to the screen. Thiscall, the list in ECX, the event,
+/// `ret 4`.
+pub async fn list_event(cx: Cx, original: u32, buttons: Buttons) -> Result<Ret, EntryError> {
+    let list = cx.entry().ecx;
+    let ev = cx.arg(0)?;
+    let (kind, button) =
+        cx.read(|m| -> Result<_, MemFault> { Ok((m.u32(ev)?, m.u32(ev + 8)?)) })?;
+    if takes_vertical(&buttons, kind, button) {
+        return Ok(Ret::new(1, 4));
+    }
+    let r = cx.call(GuestCall::new(original).ecx(list).args([ev])).await?;
+    Ok(Ret::new(r.eax, 4))
+}
+
+/// Whether a class's hook takes this event at the list: only up and down,
+/// which the list would take; the rest bubble to the screen's slot 10,
+/// which asks the hook again.
+pub fn takes_vertical(buttons: &Buttons, kind: u32, button: u32) -> bool {
+    matches!(kind, UP_EVENT | DOWN_EVENT) && buttons(kind, button) == Button::Handled
+}
+
 /// The focused row of our screen `screen`, as the sideways steps read it
 /// (`LIST_FOCUSED_ROW` on its list): for an [`Action`] that acts on the
 /// focused row (the Mods list's X, `crate::mods_screen`).
@@ -3331,6 +3367,19 @@ impl hooks::Feature for ListClass {
         } else {
             0
         };
+        // Up and down never bubble past the list: a class's hook is asked
+        // about them in the list's slot 10 first.
+        let list_event_at = match self.buttons.clone() {
+            Some(buttons) => b.entry("list event", move |cx| -> EntryFuture {
+                let buttons = buttons.clone();
+                Box::pin(async move {
+                    let original =
+                        cx.read(|m| ui::slot(m, CONTROLS_LIST_VTABLE.base, LIST_EVENT_SLOT))?;
+                    list_event(cx, original, buttons).await
+                })
+            })?,
+            None => 0,
+        };
         let destructor_at = if event_at == 0 && shown.is_none() && self.on_free.is_none() {
             0
         } else {
@@ -3403,6 +3452,7 @@ impl hooks::Feature for ListClass {
             loader_slot,
             item_count: item_count_at,
             event: event_at,
+            list_event: list_event_at,
             destructor: destructor_at,
             screen_vtable: tables,
             list_vtable: tables + 4 * screen_slot::COUNT,
@@ -3507,6 +3557,7 @@ mod tests {
             loader_slot: 0xa0f0_0040,
             item_count: 0xa0f0_0070,
             event: 0,
+            list_event: 0,
             destructor: 0,
             screen_vtable: TABLES,
             list_vtable: TABLES + 0x70,
@@ -6456,6 +6507,46 @@ mod tests {
             Ok(0x5000 + SCREEN_EVENT_SLOT),
             "no action: the Controls handler"
         );
+    }
+
+    /// A class with a buttons hook gets our list slot 10, so up and down
+    /// reach the hook before the list moves its focus; without one the
+    /// Controls list's handler stays.
+    #[test]
+    fn a_class_with_a_buttons_hook_gets_our_list_event_slot() {
+        let mut g = guest();
+        let e = Entries {
+            list_event: 0xa0f0_0080,
+            ..entries()
+        };
+        write_vtables(&mut g, &e).unwrap();
+        assert_eq!(ui::slot(&g, TABLES + 0x70, LIST_EVENT_SLOT), Ok(0xa0f0_0080));
+        let mut g = guest();
+        write_vtables(&mut g, &entries()).unwrap();
+        assert_eq!(
+            ui::slot(&g, TABLES + 0x70, LIST_EVENT_SLOT),
+            Ok(0x6000 + LIST_EVENT_SLOT),
+            "no hook: the Controls list's handler"
+        );
+    }
+
+    /// The list asks the hook about up and down only; the rest bubble to
+    /// the screen, which asks it once.
+    #[test]
+    fn the_list_asks_the_hook_about_up_and_down_only() {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&asked);
+        let buttons: Buttons = Arc::new(move |kind, button| {
+            seen.lock().unwrap().push(kind);
+            if button == 99 { Button::Pass } else { Button::Handled }
+        });
+        assert!(takes_vertical(&buttons, UP_EVENT, 8));
+        assert!(takes_vertical(&buttons, DOWN_EVENT, 16));
+        assert!(!takes_vertical(&buttons, UP_EVENT, 99), "passed on: the list moves");
+        assert!(!takes_vertical(&buttons, LEFT_EVENT, 10));
+        assert!(!takes_vertical(&buttons, RIGHT_EVENT, 11));
+        assert!(!takes_vertical(&buttons, BUTTON_EVENT, 0));
+        assert_eq!(*asked.lock().unwrap(), [UP_EVENT, DOWN_EVENT, UP_EVENT]);
     }
 
     /// Slot 0 of a class told of frees: ours, and the Controls destructor
