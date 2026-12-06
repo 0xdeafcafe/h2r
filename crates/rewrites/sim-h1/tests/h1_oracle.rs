@@ -3,6 +3,8 @@
 //! `cargo xtask test -p sim-h1 --disc -E 'test(h1_oracle)'` with the disc in
 //! `disc/` runs these; without the disc each passes with a notice.
 
+// Each case binary uses part of the rig.
+#[allow(dead_code)]
 mod oracle;
 
 use oracle::rig::{self, say};
