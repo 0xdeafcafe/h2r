@@ -2,9 +2,11 @@
 //! resolves to (docs/rewrites/sim-collision/collision-queries-entries.md, "Entry I").
 //! [`call`] runs one [`GuestCall`] that [`super::CollectorCast::next`]
 //! returns, with the registers and stack words it names, and gives back
-//! the callee's EAX. A target with no port is
-//! `unimplemented!("collision: mopp_ray: ...")` naming its address; no
-//! callback runs in the guest.
+//! the callee's EAX. No callback runs in the guest. A target with no port
+//! is a named gap (`logging::gap!`, docs/runtime/switches.md `H2_GAPS`):
+//! a child ray, convex cast or collector with no port is skipped as a miss
+//! for that shape; any other slot is a `data` bail, which entry I's hook
+//! logs as a gap and answers with no hit.
 //!
 //! | Slot | Target | Port |
 //! |---|---|---|
@@ -22,6 +24,9 @@
 //! | child `vt[+0x24]` | `0x002fc0a0`, a shape wrapping one child | [`wrapper_ray`] |
 //! | child `vt[+0x24]` | `0x002fe1c0`, the same wrapper with its child at `+0x10` (vtable `0x00455f30`) | [`wrapper_ray`] |
 //! | child `vt[+0x24]` | `0x002df720`, a MOPP tree shape: entry I again | [`tree_ray`] |
+//! | child `vt[+0x24]` | `0x002fbe90`, a shape collection's ray over every key (the list `0x00455e00`/`0x00455fc0`, the object BSP, the level) | [`collection_ray`] |
+//! | child `vt[+0x24]` | `0x002fc980`, the 0xb0-byte `phmo` shape (type 5, vtables `0x00455e44`, `0x00456088`; in no retail map) | gap: skipped |
+//! | collection `vt[+0x28]`, `vt[+0x2c]`, `vt[+0x30]` | the list's `0x002fc1a0`, `0x00099810`, `0x002fc1b0`; the object BSP's `0x001ee470`, `0x001ee490`, `0x001ee4a0` (the level's first key `0x001edf40` is an `int3`) | [`collection_ray`] |
 //! | convex `vt[+0x20]` | `0x001edf50`, the structure polygon | [`polygon_cast`] |
 //! | convex `vt[+0x20]` | `0x002fd5c0`, the convex vertices shape (vtables `0x00455d48`, `0x00456008`: a `phmo` polyhedron) | [`vertices_cast`] |
 //! | convex `vt[+0x20]` | `0x002deda0`, the sphere (`0x00455418`, `0x004554c0`: a `phmo` sphere) | [`sphere_cast`] |
@@ -102,6 +107,17 @@ pub mod target {
     pub const LIST_INFO: u32 = 0x002f_c1e0;
     pub const TREE_RAY: u32 = 0x002d_f720;
     pub const INSTANCE_COLLECTOR: u32 = 0x0024_4c10;
+    /// `hkShapeCollection`'s ray over every key (`vt[+0x24]` of the list,
+    /// object BSP and level collections).
+    pub const COLLECTION_RAY: u32 = 0x002f_be90;
+    /// The list collection's key count, first key and next key.
+    pub const LIST_COUNT: u32 = 0x002f_c1a0;
+    pub const FIRST_KEY_ZERO: u32 = 0x0009_9810;
+    pub const LIST_NEXT_KEY: u32 = 0x002f_c1b0;
+    /// The object BSP collection's key count, first key and next key.
+    pub const BSP_COUNT: u32 = 0x001e_e470;
+    pub const BSP_FIRST_KEY: u32 = 0x001e_e490;
+    pub const BSP_NEXT_KEY: u32 = 0x001e_e4a0;
 }
 
 /// Shapes and globals the ports read or write.
@@ -135,6 +151,10 @@ pub mod data {
     /// Key types 3 and 4: the per-index object table and the object array.
     pub const KEY_OBJECTS: u32 = 0x0051_e9cc;
     pub const OBJECT_ARRAY: u32 = 0x004e_0300;
+    /// The Havok monitor stream's head and end: a routine that times
+    /// itself writes an entry while the head is below the end.
+    pub const MONITOR_HEAD: u32 = sim_havok::penetration::MONITOR_HEAD;
+    pub const MONITOR_END: u32 = sim_havok::penetration::MONITOR_END;
     /// The tag instance table: 16 bytes an entry, the tag's address at `+8`.
     pub const TAG_INSTANCES: u32 = 0x004e_3b44;
     /// `1.0`, `-1.0` and the length below which the normal stays unscaled.
@@ -224,7 +244,8 @@ pub fn call(
         | target::TRANSFORM_RAY
         | target::WRAPPER_RAY
         | target::WRAPPER_RAY_AT_10
-        | target::TREE_RAY => {
+        | target::TREE_RAY
+        | target::COLLECTION_RAY => {
             let call = RayCall {
                 target: c.target,
                 shape: this,
@@ -236,7 +257,21 @@ pub fn call(
             };
             shape_ray(g, world, cpu, &mut fp, &call)?
         }
-        other => unimplemented!("collision: mopp_ray: callback {other:#010x}"),
+        // A child ray has three arguments (input, body, collector): one
+        // with no port is skipped by `shape_ray`'s gap.
+        other if c.args.len() == 3 => {
+            let call = RayCall {
+                target: other,
+                shape: this,
+                eax: c.eax,
+                input: arg(0)?,
+                body: arg(1)?,
+                collector: arg(2)?,
+                esp: c.esp(cpu.esp),
+            };
+            shape_ray(g, world, cpu, &mut fp, &call)?
+        }
+        other => return Err(data_bail("callback", format_args!("target {other:#010x} has no port"))),
     };
     settle(cpu, &fp)?;
     Ok(eax)
@@ -288,7 +323,10 @@ pub fn shape_ray(
         target::WRAPPER_RAY => wrapper_ray(g, world, cpu, fp, c, 0x0c)?,
         target::WRAPPER_RAY_AT_10 => wrapper_ray(g, world, cpu, fp, c, 0x10)?,
         target::TREE_RAY => tree_ray(g, world, cpu, fp, c)?,
-        other => unimplemented!("collision: mopp_ray: child ray {other:#010x}"),
+        target::COLLECTION_RAY => collection_ray(g, world, cpu, fp, c)?,
+        // A shape whose ray has no port is a miss: EAX as the empty
+        // shape's ray leaves it.
+        other => logging::gap!(c.eax.unwrap_or(c.shape), "collision: mopp_ray: child ray {other:#010x} has no port; its shapes are skipped"),
     })
 }
 
@@ -457,6 +495,135 @@ pub fn tree_ray(
     Ok(nested.eax)
 }
 
+/// The `mxcsr` the structure polygon builder runs under: `fp`'s guest MXCSR.
+fn guest_mxcsr(fp: &Fp) -> Result<u32, Bail> {
+    fp.mxcsr().ok_or_else(|| data_bail("callback", format_args!("no guest MXCSR")))
+}
+
+/// A collection's child (`vt[+0x34]`, key and buffer, `ret 8`) by its
+/// address; the return is the child's shape.
+fn collection_child(g: &mut impl CollisionMemory, fp: &mut Fp, this: u32, key: u32, buffer: u32) -> Result<u32, Bail> {
+    match method(g, this, 0x34)? {
+        target::LEVEL_CHILD => level_child(g, fp, key, buffer),
+        target::BSP_CHILD => bsp_child(g, this, key, buffer, guest_mxcsr(fp)?),
+        target::INSTANCE_CHILD => instance_child(g, this, key, buffer),
+        target::LIST_CHILD => list_element(g, this, key, 0),
+        other => Err(data_bail("collection child", format_args!("collection {this:#010x}'s vt[+0x34] {other:#010x} has no port"))),
+    }
+}
+
+/// A collection's key count (`vt[+0x28]`, `ret`): `0x002fc1a0` a list's
+/// `+0x10`; `0x001ee470` an object BSP's surface count (`[bsp+0x28]`,
+/// BSP at `+0x0c`), less one when the last surface's flags byte (`+4`
+/// of eight bytes at `[bsp+0x2c]`) has bit 4.
+fn key_count(g: &impl Memory, this: u32) -> Result<u32, Bail> {
+    match method(g, this, 0x28)? {
+        target::LIST_COUNT => rd(g, this.wrapping_add(0x10)),
+        target::BSP_COUNT => {
+            let bsp = rd(g, this.wrapping_add(0x0c))?;
+            let count = rd(g, bsp.wrapping_add(0x28))?;
+            if (count as i32) <= 0 {
+                return Ok(count);
+            }
+            let flags = rd(g, bsp.wrapping_add(0x2c))?.wrapping_add(count.wrapping_mul(8)).wrapping_sub(4);
+            Ok(if rd_u8(g, flags)? & 0x10 != 0 { count.wrapping_sub(1) } else { count })
+        }
+        other => Err(data_bail("collection key count", format_args!("collection {this:#010x}'s vt[+0x28] {other:#010x} has no port"))),
+    }
+}
+
+/// A collection's first key (`vt[+0x2c]`, `ret`): `0x00099810` 0 (a
+/// list, whatever its count); `0x001ee490` an object BSP's 0, or -1 when
+/// [`key_count`] is not positive. The level's slot is `0x001edf40`, an
+/// `int3`: retail traps there.
+fn first_key(g: &impl Memory, this: u32) -> Result<u32, Bail> {
+    match method(g, this, 0x2c)? {
+        target::FIRST_KEY_ZERO => Ok(0),
+        target::BSP_FIRST_KEY => Ok(if (key_count(g, this)? as i32) > 0 { 0 } else { u32::MAX }),
+        other => Err(data_bail("collection first key", format_args!("collection {this:#010x}'s vt[+0x2c] {other:#010x} has no port"))),
+    }
+}
+
+/// A collection's key after `key` (`vt[+0x30]`, `ret 4`), -1 past the
+/// last: `0x002fc1b0` a list's `key + 1` while below `+0x10` (signed);
+/// `0x001ee4a0` an object BSP's `key + 1` while `key` is below
+/// [`key_count`] less one (unsigned), -1 after -1.
+fn next_key(g: &impl Memory, this: u32, key: u32) -> Result<u32, Bail> {
+    match method(g, this, 0x30)? {
+        target::LIST_NEXT_KEY => {
+            let next = key.wrapping_add(1);
+            Ok(if (next as i32) < (rd(g, this.wrapping_add(0x10))? as i32) { next } else { u32::MAX })
+        }
+        target::BSP_NEXT_KEY => {
+            if key == u32::MAX {
+                return Ok(u32::MAX);
+            }
+            let last = key_count(g, this)?.wrapping_sub(1);
+            Ok(if key >= last { u32::MAX } else { key.wrapping_add(1) })
+        }
+        other => Err(data_bail("collection next key", format_args!("collection {this:#010x}'s vt[+0x30] {other:#010x} has no port"))),
+    }
+}
+
+/// `0x002fbe90`, `ret 0xc`: a shape collection's own ray, every key in
+/// turn (the list `0x455e00`/`0x455fc0`, the object BSP `0x456194`, the
+/// level `0x4560f8`). Its frame `S` is ESP after the aligned 0x124 bytes
+/// and three registers. For each key from `vt[+0x2c]` by `vt[+0x30]`:
+/// when the input's filter (`+0x24`) is set, its `vt[0]` (the group
+/// filter) writes a verdict byte at `S+0x1f` and a zero skips the key;
+/// the child (`vt[+0x34]`) is built in `S+0x30`; a body at `S+0x20` (the
+/// child, the key, the body's `+8`, the body) carries the child's ray
+/// with the same input and collector. EAX is the last key, -1.
+///
+/// The monitor stream (`[0x480154]` below `[0x480158]`) gets a timed
+/// entry on the way in and out; that needs `rdtsc`, so a live stream is
+/// a data bail. Nothing the port runs writes the stream, so the exit
+/// check matches the entry's.
+pub fn collection_ray(
+    g: &mut impl CollisionMemory,
+    world: &CollisionWorld,
+    cpu: &mut CpuAbi,
+    fp: &mut Fp,
+    c: &RayCall,
+) -> Result<u32, Bail> {
+    let (head, end) = (rd(g, data::MONITOR_HEAD)?, rd(g, data::MONITOR_END)?);
+    if head < end {
+        return Err(data_bail(
+            "collection ray 0x002fbe90",
+            format_args!("the monitor stream is on ({head:#010x} below {end:#010x}): retail writes an rdtsc entry"),
+        ));
+    }
+    let aligned = c.esp.wrapping_sub(4) & !15;
+    let s = aligned.wrapping_sub(0x130);
+    let filtered = rd(g, c.input.wrapping_add(0x24))? != 0;
+    let mut key = first_key(&*g, c.shape)?;
+    while key != u32::MAX {
+        let pass = if filtered {
+            let filter = rd(g, c.input.wrapping_add(0x24))?;
+            let out = s.wrapping_add(0x1f);
+            match method(g, filter, 0)? {
+                target::GROUP_FILTER => group_filter(g, filter, out, c.input, c.shape, key)?,
+                other => return Err(data_bail("collection ray 0x002fbe90", format_args!("filter {filter:#010x}'s vt[0] {other:#010x} has no port"))),
+            };
+            rd_u8(g, out)? != 0
+        } else {
+            true
+        };
+        if pass {
+            let child = collection_child(g, fp, c.shape, key, s.wrapping_add(0x30))?;
+            let motion = rd(g, c.body.wrapping_add(8))?;
+            let body = s.wrapping_add(0x20);
+            for (k, v) in [child, key, motion, c.body].into_iter().enumerate() {
+                wr32(g, body.wrapping_add(4 * k as u32), v)?;
+            }
+            // `mov ecx, eax; call [edx+0x24]`: EAX is the child.
+            child_ray(g, world, cpu, fp, child, child, [c.input, body, c.collector], s.wrapping_sub(0x10))?;
+        }
+        key = next_key(&*g, c.shape, key)?;
+    }
+    Ok(u32::MAX)
+}
+
 /// `0x002df8f0`, `ret 0x10`: the group filter's ray-collection test.
 /// `this` is the filter's ray interface (filter `+0x10`), whose bit table
 /// starts at `+0x0c`. The key's filter info comes from the collection's
@@ -474,7 +641,11 @@ pub fn group_filter(
         // `xor eax, eax; ret 4`.
         target::NO_FILTER_INFO => 0,
         target::LIST_INFO => list_element(g, collection, key, 4)?,
-        other => unimplemented!("collision: mopp_ray: filter info {other:#010x} (key {key:#x})"),
+        other => {
+            logging::gap!((), "collision: mopp_ray: filter info {other:#010x} has no port; its keys are rejected");
+            wr(g, out, &[0])?;
+            return Ok(out);
+        }
     };
     let ray = rd(g, input.wrapping_add(0x20))?;
     let pass = if (info ^ ray) & 0xffff_0000 == 0 && ray & 0xffff_0000 != 0 {
@@ -675,7 +846,10 @@ fn transform_shape(g: &mut impl CollisionMemory, buffer: u32, child: u32) -> Res
     wr(g, child.wrapping_add(6), &refs.to_le_bytes())?;
     if refs == 0 {
         if !in_tags(&*g, child)? {
-            unimplemented!("collision: mopp_ray: level child 0x001ef950 frees shape {child:#010x} (vt[0])");
+            // Retail frees it through its destructor (`vt[0]`, 1): not
+            // ported, so the shape stays, unreferenced.
+            logging::gap!((), "collision: mopp_ray: level child 0x001ef950 frees shape {child:#010x} (vt[0]), which has no port; the shape is kept");
+            return Ok(());
         }
         wr(g, child.wrapping_add(6), &1u16.to_le_bytes())?;
     }
@@ -953,7 +1127,7 @@ fn collect(
     match method(g, collector, 0)? {
         target::PHANTOM_COLLECTOR => phantom_collector(g, fp, collector, body, hit),
         target::INSTANCE_COLLECTOR => instance_collector(g, world, cpu, fp, collector, body),
-        other => unimplemented!("collision: mopp_ray: ray collector {other:#010x}"),
+        other => logging::gap!(Ok(0), "collision: mopp_ray: ray collector {other:#010x} has no port; its hits are dropped"),
     }
 }
 
@@ -1118,7 +1292,7 @@ pub fn convex_cast(
                     rd(g, shape)?
                 ),
             )),
-            other => unimplemented!("collision: mopp_ray: convex ray cast {other:#010x}"),
+            other => logging::gap!(Ok(None), "collision: mopp_ray: convex ray cast {other:#010x} has no port; its shapes are skipped"),
         };
     }
     Err(data_bail("convex_ray 0x002df110", format_args!("more than {MAX_SWEEP_DEPTH} nested sweep shapes at {shape:#010x}")))

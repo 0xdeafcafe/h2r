@@ -720,11 +720,12 @@ fn the_twin_wrapper_takes_its_child_from_plus_0x10() {
 }
 
 #[test]
-#[should_panic(expected = "collision: mopp_ray: callback 0x0000dead")]
 fn an_unknown_callback_is_named_not_run_in_the_guest() {
     let mut g = guest();
     let call = GuestCall::new(0xdead).ecx(SHAPE);
-    let _ = super::call(&mut g, world(), &mut cpu(0x027f), &call);
+    assert_eq!(super::call(&mut g, world(), &mut cpu(0x027f), &call), Err(Bail::Data));
+    let cause = crate::take_data_cause().unwrap();
+    assert!(cause.contains("target 0x0000dead has no port"), "{cause}");
 }
 
 const VERTICES_VT: u32 = ARENA + 0x4200;
@@ -827,3 +828,180 @@ fn a_misaligned_plane_array_faults_as_movaps_would() {
 
 mod capsule;
 mod shapes;
+
+const LIST: u32 = ARENA + 0x7000;
+const LIST_VT: u32 = ARENA + 0x7100;
+const ELEMENTS: u32 = ARENA + 0x7200;
+const EMPTY: u32 = ARENA + 0x7300;
+const EMPTY_VT: u32 = ARENA + 0x7380;
+const FILTER_VT: u32 = ARENA + 0x900;
+
+/// `0x002fbe90`'s frame for a call from I's entry at [`STACK`]: the
+/// callee's ESP is below the three arguments and the return; `S` is 0x130
+/// below its aligned frame.
+fn collection_frame() -> u32 {
+    let esp = STACK - 0x10;
+    ((esp - 4) & !15) - 0x130
+}
+
+/// The ray scene with a list collection (`0x00455e00`'s slots) of two
+/// elements: an empty shape (info bit 17) and the triangle polygon `SHAPE`
+/// (info bit 5).
+fn collection_scene(from: [f32; 3], to: [f32; 3]) -> Guest {
+    let mut g = ray_scene(from, to);
+    g.set_u32(POLYGON_VTABLE + 0x24, target::CONVEX_RAY).unwrap();
+    g.set_u32(LIST, LIST_VT).unwrap();
+    for (slot, t) in [
+        (0x24, target::COLLECTION_RAY),
+        (0x28, target::LIST_COUNT),
+        (0x2c, target::FIRST_KEY_ZERO),
+        (0x30, target::LIST_NEXT_KEY),
+        (0x34, target::LIST_CHILD),
+        (0x38, target::LIST_INFO),
+    ] {
+        g.set_u32(LIST_VT + slot, t).unwrap();
+    }
+    g.set_u32(LIST + 0x0c, ELEMENTS).unwrap();
+    g.set_u32(LIST + 0x10, 2).unwrap();
+    for (k, (shape, info)) in [(EMPTY, 0x11), (SHAPE, 0x05)].into_iter().enumerate() {
+        g.set_u32(ELEMENTS + 8 * k as u32, shape).unwrap();
+        g.set_u32(ELEMENTS + 4 + 8 * k as u32, info).unwrap();
+    }
+    g.set_u32(EMPTY, EMPTY_VT).unwrap();
+    g.set_u32(EMPTY_VT + 0x24, target::EMPTY_RAY).unwrap();
+    g
+}
+
+fn collection_cast(g: &mut Guest, collection: u32) -> Result<u32, Bail> {
+    let mut c = cpu(0x027f);
+    c.esp = STACK;
+    let call = GuestCall::new(target::COLLECTION_RAY).ecx(collection).eax(collection).args([INPUT, BODY, COLLECTOR]);
+    super::call(g, world(), &mut c, &call)
+}
+
+#[test]
+fn a_list_collections_ray_casts_every_element_with_its_own_body() {
+    let mut g = collection_scene([0.25, 0.25, 1.0], [0.25, 0.25, -1.0]);
+    assert_eq!(collection_cast(&mut g, LIST).unwrap(), u32::MAX, "EAX is the last key, -1");
+    assert_eq!(g.u8(COLLECTOR + 0x10).unwrap(), 1, "the hit byte");
+    assert_eq!(g.u32(RESULT + 0x18).unwrap(), f(0.5));
+    let normal = [0x1c, 0x20, 0x24].map(|o| g.u32(RESULT + o).unwrap());
+    assert_eq!(normal, [0, 0, f(1.0)]);
+    let s = collection_frame();
+    let body: Vec<u32> = (0..4).map(|k| g.u32(s + 0x20 + 4 * k).unwrap()).collect();
+    assert_eq!(body, [SHAPE, 1, MOTION, BODY], "the child, its key, the motion, the parent");
+
+    // Past the polygon: no hit.
+    let mut g = collection_scene([2.0, 2.0, 1.0], [2.0, 2.0, -1.0]);
+    collection_cast(&mut g, LIST).unwrap();
+    assert_eq!(g.u8(COLLECTOR + 0x10).unwrap(), 0);
+    assert_eq!(g.u32(COLLECTOR + 4).unwrap(), f(1.0));
+}
+
+#[test]
+fn a_list_collections_ray_asks_the_inputs_filter_for_each_key() {
+    let mut g = collection_scene([0.25, 0.25, 1.0], [0.25, 0.25, -1.0]);
+    g.set_u32(INPUT + 0x24, FILTER).unwrap();
+    g.set_u32(FILTER, FILTER_VT).unwrap();
+    g.set_u32(FILTER_VT, target::GROUP_FILTER).unwrap();
+    // Ray row 5, group 4: the row passes bit 17 only, so the polygon
+    // (bit 5) is filtered out.
+    g.set_u32(INPUT + 0x20, 0x0004_0005).unwrap();
+    g.set_u32(FILTER + 0x0c + 4 * 5, 1 << 17).unwrap();
+    collection_cast(&mut g, LIST).unwrap();
+    assert_eq!(g.u8(COLLECTOR + 0x10).unwrap(), 0, "filtered out");
+    assert_eq!(g.u8(collection_frame() + 0x1f).unwrap(), 0, "the last verdict");
+
+    g.set_u32(FILTER + 0x0c + 4 * 5, (1 << 17) | (1 << 5)).unwrap();
+    collection_cast(&mut g, LIST).unwrap();
+    assert_eq!(g.u8(COLLECTOR + 0x10).unwrap(), 1, "passed");
+    assert_eq!(g.u8(collection_frame() + 0x1f).unwrap(), 1);
+}
+
+/// `COLLECTION` as an object BSP collection (`0x00456194`'s slots) over
+/// the triangle's BSP with `count` surfaces.
+fn bsp_collection(g: &mut Guest, count: u32) {
+    g.set_u32(COLLECTION, COLLECTION_VT).unwrap();
+    for (slot, t) in [
+        (0x24, target::COLLECTION_RAY),
+        (0x28, target::BSP_COUNT),
+        (0x2c, target::BSP_FIRST_KEY),
+        (0x30, target::BSP_NEXT_KEY),
+        (0x34, target::BSP_CHILD),
+    ] {
+        g.set_u32(COLLECTION_VT + slot, t).unwrap();
+    }
+    g.set_u32(BSP + 0x28, count).unwrap();
+}
+
+#[test]
+fn an_object_bsp_collections_ray_builds_each_surfaces_polygon_in_its_frame() {
+    let mut g = collection_scene([0.25, 0.25, 1.0], [0.25, 0.25, -1.0]);
+    bsp_collection(&mut g, 1);
+    collection_cast(&mut g, COLLECTION).unwrap();
+    let s = collection_frame();
+    assert_eq!(g.u32(s + 0x30).unwrap(), POLYGON_VTABLE, "the child built at S+0x30");
+    assert_eq!(g.u32(s + 0x20).unwrap(), s + 0x30);
+    assert_eq!(g.u8(COLLECTOR + 0x10).unwrap(), 1, "the hit byte");
+    assert_eq!(g.u32(RESULT + 0x18).unwrap(), f(0.5));
+
+    // A last surface with flag bit 4 is not a key: no surfaces, no hit.
+    let mut g = collection_scene([0.25, 0.25, 1.0], [0.25, 0.25, -1.0]);
+    bsp_collection(&mut g, 1);
+    g.set_u8(SURFACES + 4, 0x10).unwrap();
+    collection_cast(&mut g, COLLECTION).unwrap();
+    assert_eq!(g.u8(COLLECTOR + 0x10).unwrap(), 0);
+}
+
+#[test]
+fn collection_keys_follow_retails_first_and_next() {
+    let mut g = collection_scene([0.0; 3], [0.0; 3]);
+    assert_eq!(first_key(&g, LIST).unwrap(), 0);
+    assert_eq!([0, 1].map(|k| next_key(&g, LIST, k).unwrap()), [1, u32::MAX]);
+    // The list's first key is 0 even when it is empty.
+    g.set_u32(LIST + 0x10, 0).unwrap();
+    assert_eq!(first_key(&g, LIST).unwrap(), 0);
+    assert_eq!(next_key(&g, LIST, 0).unwrap(), u32::MAX);
+
+    bsp_collection(&mut g, 3);
+    assert_eq!(key_count(&g, COLLECTION).unwrap(), 3);
+    assert_eq!(first_key(&g, COLLECTION).unwrap(), 0);
+    assert_eq!([0, 1, 2, u32::MAX].map(|k| next_key(&g, COLLECTION, k).unwrap()), [1, 2, u32::MAX, u32::MAX]);
+    bsp_collection(&mut g, 0);
+    assert_eq!(first_key(&g, COLLECTION).unwrap(), u32::MAX);
+}
+
+#[test]
+fn a_level_collection_as_a_child_is_named_where_retail_traps() {
+    let mut g = collection_scene([0.25, 0.25, 1.0], [0.25, 0.25, -1.0]);
+    g.set_u32(COLLECTION, COLLECTION_VT).unwrap();
+    g.set_u32(COLLECTION_VT + 0x24, target::COLLECTION_RAY).unwrap();
+    // The level's `vt[+0x2c]` is `int3` padding at 0x001edf40.
+    g.set_u32(COLLECTION_VT + 0x2c, 0x001e_df40).unwrap();
+    assert_eq!(collection_cast(&mut g, COLLECTION), Err(Bail::Data));
+    let cause = crate::take_data_cause().unwrap();
+    assert!(cause.contains("vt[+0x2c] 0x001edf40"), "{cause}");
+}
+
+#[test]
+fn a_collection_ray_under_the_monitor_stream_is_named() {
+    let mut g = collection_scene([0.25, 0.25, 1.0], [0.25, 0.25, -1.0]);
+    g.set_u32(data::MONITOR_HEAD, 0x0050_0000).unwrap();
+    g.set_u32(data::MONITOR_END, 0x0050_1000).unwrap();
+    assert_eq!(collection_cast(&mut g, LIST), Err(Bail::Data));
+    assert!(crate::take_data_cause().unwrap().contains("monitor stream"));
+    assert_eq!(g.u8(COLLECTOR + 0x10).unwrap(), 0, "nothing cast");
+}
+
+/// Tests run under `H2_GAPS=panic` (xtask), where a gap panics with its
+/// message; in a game it logs once and the shape is a miss.
+#[test]
+#[should_panic(expected = "collision: mopp_ray: child ray 0x0000dead has no port")]
+fn an_unported_child_ray_is_a_named_gap() {
+    let mut g = guest();
+    let call = GuestCall::new(0xdead).ecx(SHAPE).eax(SHAPE).args([INPUT, BODY, COLLECTOR]);
+    let eax = super::call(&mut g, world(), &mut cpu(0x027f), &call).unwrap();
+    // Without `H2_GAPS=panic` the shape is skipped as the empty shape is.
+    assert_eq!(eax, SHAPE);
+    panic!("collision: mopp_ray: child ray 0x0000dead has no port (gaps do not panic here)");
+}

@@ -229,7 +229,7 @@ impl<'w> CollectorCast<'w> {
     /// The walk to its end, each callback run in Rust
     /// ([`callbacks::call`]). `cpu` is the CPU at I's entry; it leaves with
     /// the MXCSR the callbacks' SSE raised and the last callee's EAX. A
-    /// callback with no port is `unimplemented!` naming its address.
+    /// callback with no port is a named gap ([`callbacks`]).
     pub fn run(&mut self, g: &mut impl CollisionMemory, cpu: &mut CpuAbi) -> Result<(), Bail> {
         while let Some(call) = self.next(g, cpu)? {
             // Each callback runs under the flags the walk has raised.

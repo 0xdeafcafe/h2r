@@ -708,7 +708,7 @@ fn mopp_box_walk(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<Transfe
 /// Entry I, `0x301800`: the walk and every terminal's callbacks in Rust
 /// ([`sim_collision::mopp::abi::CollectorCast::run`]), then `ret 0x14`
 /// with the caller's callee-saved registers. It makes no guest call: a
-/// callback with no port is `unimplemented!` naming its address.
+/// callback with no port is a named gap (`sim_collision::mopp::abi::ray::callbacks`).
 fn mopp_ray(cpu: &mut CpuAbi, ctx: &mut ExecCtx, addr: u32) -> Result<TransferAbi, GuestFault> {
     use sim_collision::{WORLD, mopp::abi::CollectorCast};
     if addr != points::COLLISION_MOPP_RAY.base {
