@@ -15,7 +15,7 @@ Marks: **E** read from decompiled code or retail bytes; **S** inferred, not prov
 | The `weapon` type record is at `0x8273d620` (name `weapon`, group `weap`); parents `object` `0x8273d030`, `item` `0x8273d518` (listed at `+0xbc..+0xc4`) | memory | E |
 | Its slots: `+0x28` init `0x82349a08`, `+0x2c` `0x82349958` (sets item flags, adds a constant to a timer), `+0x3c` update `0x820fe428`, `+0x4c` `0x821009f0` | memory | E for the addresses, S for "init/update" |
 | `0x82349a08` (init): sets the power ramp words (`+0x19c`, `+0x1a0`) to the constant at `0x8202251c`, clears the charge amount, copies each magazine's loaded and inventory counts from the definition (magazine body `+0x23a`, stride `0x18`), sets every trigger's lock handle (`+0x224 + 12 i`) to none, every barrel's marker byte to `0x7f` (`+0x1b4 + 0x34 i`), all by the definition's `+0x444/0x450/0x45c` counts | decompile | E |
-| Body layout read by the update: flags word `+0x174`/`+0x176` (bit 1 overheated, bit 2 cooling, bit 3 spew, bit 4 power-on pending, bit 5 power-off), heat `+0x18c` (word 99), trigger state `+0x21c + 12 i` (`+0` state byte, `+1` counter byte, `+2` countdown short, `+4` flags short, `+8` effect handle), barrel `+0x1b4 + 0x34 i` (`+1` state byte, `+4` flags short with bit 0 "fire requested", `+6`/`+8`..), target handle `+0x1a4`, charge amount `+0x190` | `0x820fe428` | E for the offsets, S for the names |
+| Body layout read by the update: flags word `+0x174`/`+0x176` (bit 1 overheated, bit 2 cooling, bit 3 spew, bit 4 power-on pending, bit 5 power-off), heat `+0x18c` (word 99), trigger state `+0x21c + 12 i` (`+0` state byte, then as corrected under [Idle arms 0 to 5](#idle-arms-0-to-5-against-halo-2s): countdown short at `+4`, flags short at `+6`, `+8` effect handle), barrel `+0x1b4 + 0x34 i` (`+1` state byte, `+4` flags short with bit 0 "fire requested", `+6`/`+8`..), target handle `+0x1a4`, charge amount `+0x190` | `0x820fe428` | E for the offsets, S for the names |
 | The definition fields the update reads: weapon flags `+0x1ac`, weapon type `+0x406`, tracking type `+0x408`, heat thresholds `+0x1e4..+0x1fc`, power-on and power-off velocities `+0x468/+0x46c`, trigger block `+0x450` (stride `0x90`), barrel block `+0x45c` (`0x134`), magazine block `+0x444` (`0x80`) | `0x820fe428` | E |
 
 ## Trigger loop (`0x820fe428`, body of the update)
@@ -47,7 +47,7 @@ Weapon type `+0x406` special cases: 7 (`splaser`) at `0x820fe428` (the overheat 
 
 ## Halo 2's loop, for the delta
 
-`crates/rewrites/sim-objects/src/weapon/triggers.rs` (`fe5ff..fefee`) runs the same eight-state shape: trigger state byte at body `+0x20c + 12 i`, barrels at `+0x1a4 + 0x34 i`, idle arms by `+6` for 0 to 5, states 1, 2, 3 and 7, 5, 6, calls `102540` (start), `102f70` (stop), `103a90..106280`. Halo 3's definition trigger is `0x90` bytes (Halo 2's `0x40`: `item.txt` stops at `charging_damage_effect`); a Halo 3 tag reference is 16 bytes, Halo 2's 8. The arms of 6 and 7, the charge-amount ramp from `charged_drain_rate`, the discharge and lock-on fields, and weapon type 7's overheat latch have no Halo 2 counterpart. The per-arm diff of 0 to 5 is not traced (see [Not traced](#not-traced)).
+`crates/rewrites/sim-objects/src/weapon/triggers.rs` (`fe5ff..fefee`) runs the same eight-state shape: trigger state byte at body `+0x20c + 12 i`, barrels at `+0x1a4 + 0x34 i`, idle arms by `+6` for 0 to 5, states 1, 2, 3 and 7, 5, 6, calls `102540` (start), `102f70` (stop), `103a90..106280`. Halo 3's definition trigger is `0x90` bytes (Halo 2's `0x40`: `item.txt` stops at `charging_damage_effect`); a Halo 3 tag reference is 16 bytes, Halo 2's 8. The arms of 6 and 7, the charge-amount ramp from `charged_drain_rate`, the discharge and lock-on fields, and weapon type 7's overheat latch have no Halo 2 counterpart. The per-arm diff of 0 to 5 is in [Idle arms 0 to 5 against Halo 2's](#idle-arms-0-to-5-against-halo-2s).
 
 ## Retail weapon data
 
@@ -98,14 +98,89 @@ From `rg -n 'not converted|no Halo 2' crates/tools/h3convert/src/arsenal.rs` and
 | `deployed_vehicle`, `tossed_weapon`, `aged_weapon`, `age_effect`, power-on and power-off effects, secondary and crate projectiles, secondary firing effect | no | detaching turrets, aging, powered weapons |
 | Custom powerup (`powerup_yellow`), deployable equipment | placed by variants only | not weapons: out of scope |
 
+## Slice 1 findings (second pass, 2026-12-06)
+
+Same sources and method as above. The probe gained `fns`, `callers`, `scantxt` and `scanset` (read-only). The no-symbol XEX has function entries only where a `bl` names them, so a call graph from `callers` is partial and a miss is not a proof. Retail tag data was read with the `h3map` layouts (`proj`, `weap`, `jpt!`) through a scratch reader on Guardian only (the other map names did not open); not committed. Marks as above.
+
+### The unit's grenade state
+
+| Fact | Where | Mark |
+|---|---|---|
+| Unit body: `+0x28a` selected slot (byte, `-1` none), `+0x28b` the wanted slot (byte), `+0x28c..+0x28f` counts for slots 0 to 3 (signed bytes), `+0x290` another byte the HUD reads, `+0x280` object and `+0x284` time stamp of a held pickup | `0x8212db38`, `0x821df5d8`, `0x82327fa0`, `0x82328108` | E |
+| Creation: `bipd +0x284` (type, 0 to 3) and `+0x286` (count) set `body[+0x28c + type]` (`0x820a1fd8`). A loadout load (`0x821df5d8`) copies four counts and sets `+0x28a` and `+0x28b` to the first slot with a positive count when `+0x28b` is `-1`. A spawn clamp (`0x8227b018`) writes `min(variant, definition)` per slot with the same rule | decompile | E |
+| Pickup (`0x82327fa0`): the slot is the `matg` element whose equipment reference matches the item (`0x8221a0c0` compares element `+0x30`, the identifier inside the `+0x24` reference); refused when `count >= element +0` (maximum); else `count += 1`, the unit's flag word set (`0x820a8988(unit, 0x4000000)`) and the pickup consumed | decompile | E |
+| Death drop (`0x8232a7f8`): for each of the four slots, while `count > 0`, create the slot's equipment object (`0x82318f30`, `0x823195b0` from element `+0x30`), attach it (`0x8235c440`, `0x8235cda0`, `0x8232a060`), `count -= 1` | decompile | E |
+| Action `grenade` (`0x82396790`): asks the animation graph for mode `0x70` first when two weapons are held (marker `0x1e6`), else mode `0x22`; if refused and the unit's weapon mode (`+0x166`) is 0 or 7, mode `0x22` with fallback state `0x8a`; with no held object it aims the throw (`0x82354a18`). Returns 2 when a mode started. It does not read the slot or the count | decompile | E |
+| Aim (`0x82354a18`): for weapon modes 7 and 8 builds the throw's right and up vectors from the unit's aim (`+0x6c..+0x74`) and the request's vector into `+0x60..+0x68`; other modes call `0x82354b38` | decompile | E |
+| `equipment` (`0x82396930`) is the same shape with mode `0x23`; `melee` (`0x82396a78`) asks mode `0x13` with the message words `+8` and `+0xc` | decompile | E |
+| Slot select: the only stores to `+0x28a` and `+0x28b` in `0x82000000..0x82600000` are the three load and spawn paths above (every `0x28a(rN)`, `0x28b(rN)` and `addi ,0x28a` form scanned). The switch-grenade input reaches the byte through a path the scan could not name | scan | gap |
+| The count decrement on a throw and the projectile spawn at the release: no decrementing store to `+0x28c..` and no read of `matg element +0x40` (the projectile identifier) was found, and none of the unit action handlers in the table at `0x8273bb40` (`unit_die`, `weapon_animation`, `grenade`, `equipment`, `melee`, `ping`, `biped_stun`, ...) spawns | scan | gap |
+
+Fixed by this: the slot layout (four count bytes, a selected byte and a wanted byte), the pickup rule, the drop rule, and that a throw is an animation mode (`0x22`, or `0x70` dual wielding) whose release is a frame event of that animation (`jmad` `frame_events`, `defs/jmad.txt`). Open: select, decrement, release and spawn.
+
+### The Spartan laser's beam (decides choice 7)
+
+Retail bytes (`proj`, Guardian):
+
+| Field | `spartan_laser_tracer` | `spartan_laser_beam` | Mark |
+|---|---|---|---|
+| `projectile_flags` (`+0xf8`) | `0x20` `travels_instantaneously` | `0xa0820`: `travels_instantaneously`, `expensive_chubby_test`, `overpenetration_detonation`, `rc1_overpenetration_fixes` | E |
+| `maximum_range` (`+0x118`) | 120 | 120 | E |
+| `initial_velocity`, `final_velocity` (`+0x23c`, `+0x240`) | 4000, 4000 | 4000, 4000 | E |
+| `collision_radius` (`+0x100`) | 0 | 0.15 | E |
+| Damage | none (detonation effects `tracer_impact`) | `detonation_damage` `spartan_laser_beam`: radius 0 to 0.6, core radius 0.15, `damage_upper_bound` 20, `area_of_effect_spike_radius` 0.15, `area_of_effect_spike_damage_bump` 94, flags `detonates_explosives`, `transfer_damage_always_uses_minimum`, `enables_special_death`, category plasma | E |
+| `material_responses` | 3 rows, default `overpenetrate` on two | 9 rows, default `overpenetrate` on six; two rows `potential_response` overpenetrate, chance 1.0, `only_against_units_except_giants` | E |
+
+Code: the projectile type record is at `0x8273d820` (name `projectile`; init slot `0x8233e888`, object update `0x820f35b8`). The projectile step is `0x8233f130`: a sub-step loop over the velocity (body `+0x78..+0x80`) limited by `maximum_range` (`+0x118`) and `bounce_maximum_range` (`+0x11c`), with the velocities (`+0x23c`, `+0x240`) and gravity scales (`+0x224`, `+0x230`). `0x823400d8` tests the definition flag `+0xf8` bit 5 (`travels_instantaneously`); when set it steps the projectile along its whole velocity vector (`0x8233f130` on `body +0x78..`), and when the definition's conical-spread count (`+0x294`) is nonzero it copies the projectile body (`0x1f8` bytes) first, for the pellet fan below. E for the flag test, the calls and the loop's range terms; S for "one step along the whole vector".
+
+**Verdict: the beam is a projectile, not a ray.** It is a projectile with `travels_instantaneously`, stepped through its range in the tick it is created: Halo 2's own mechanism (definition `+0xbc` bit 5, `fa100` stepping `f8eb0`, `weapon_fire/shots.rs`), with Halo 3's overpenetration responses and an area damage at the hit. Slice 9 needs no new ray system: it reuses the instantaneous path and adds the Halo 3 response fields (`only_against_units_except_giants`, chance) and the `jpt!` spike fields. The tracer (barrel 0) is the same flag with no damage, fired while charging.
+
+### Spike and firebomb grenade projectiles; the conical spread
+
+| Fact | Mark |
+|---|---|
+| Spike (`claymore_grenade`): flags `0x18406` (ballistic aiming, detonation max time if attached, phantom volumes, dangerous when inactive, AI stimulus when attached), timer starts when at rest, timer 0.65 s, arming 1.3 s, danger radius 1.0, 11 material rows with `attach` (never against wuss players) on four. `brute_grenade` block, one element: angular velocity min and max 20.944 rad/s (1200 degrees/s), spin -2.618, angular damping 10, drag angle k 6, drag speed k -3, drag exponent 1, attach sample radius 0.05, attach acceleration k 24, s 80, e 1, damping 20. Explosion `jpt!`: radius 0.5 to 1.0, damage 50, category grenade | E |
+| Firebomb (`firebomb_grenade\projectiles\firebomb_grenade`): flags `0x403` (oriented along velocity, ballistic aiming, phantom volumes), timer starts after the first bounce off any surface, timer 0.05 s, `minimum_velocity` 100, collision radius 0.2, `impact_damage` `firebomb_grenade_impact`, no `detonation_damage`, `fire_bomb_grenade` one element `projection_offset` 1.0. Sibling projectiles: `primary_impact`, `secondary_impact`, `tertiary_impact_spawn`, `tertiary_impact`; none has a cone block | E for the data; S that the detonation effect spawns them (the `effe` was not read) |
+| `conical_spread` is not a grenade block: only `shotgun_bullet` and `excavator_shard` set it (yaw count 3, pitch count 5, exponent 1.0, spread 0.1309 rad = 7.5 degrees; both `travels_instantaneously`, range 6 and 8): the pellet fan, 15 rays. The step wrapper `0x823400d8` branches on its count | E |
+| No reader of `brute_grenade` or `fire_bomb_grenade` was located; the spike's attach and drag code is unread | gap |
+
+### Melee data the weapon carries
+
+| Fact | Mark |
+|---|---|
+| `weap` fields (tag references to a damage effect and a response, one enum): `player_melee` `+0x240`/`+0x250`, first, second and third hit `+0x26c/+0x27c`, `+0x28c/+0x29c`, `+0x2ac/+0x2bc`, `lunge` `+0x2cc/+0x2dc`, `empty` `+0x2ec/+0x2fc`, `clang` `+0x30c/+0x31c`, `clang_effect` `+0x32c`, `melee_damage_reporting_type` `+0x33c`, `damage_pyramid_depth` | E |
+| Retail: assault rifle, battle rifle and the like set first, second and third hit to `strike_melee`, `strike_melee`, `smash_melee` with response `globals\trigger_melee`. Energy blade: first hit and `lunge` `dash_melee` (lunge response `globals\trigger_lunge`), `empty` `strike_melee`, `clang` `clang_melee`, `clang_effect` `sword_clash`, `aged_weapon` `energy_blade_useless`; flags `melee_only`, `allows_unaimed_lunge`, `use_empty_melee_on_empty`, `weapon_ages_with_each_kill`, `cannot_fire_at_maximum_age`. Gravity hammer: first to third `smash_melee`, `lunge` `crush_melee`, `empty` `smash_melee`; flags `melee_only`, `allows_unaimed_lunge`, `use_empty_melee_on_empty` | E |
+| The melee action starts animation mode `0x13`. Which hit it is lives in the animation graph's state chain, not in a counter on the weapon; the weapon supplies the damage effect by hit index. The reader of the weapon's six melee fields was not located (the scans found no function reading two of them) | S, gap |
+| Clang: the clash trigger was not located | gap |
+
+### Idle arms 0 to 5 against Halo 2's
+
+Read from `0x820fe428` (state 0, by `d +6`) against `weapon/triggers.rs`. The trigger state at body `+0x21c + 12 i` is: `+0` state, `+1` byte (lock-on hold counter, arm 5), `+2` byte (a minimum-hold countdown set by arm 0), `+4` short (the countdown), `+6` flags short (bit 0 re-arm, `0x8` and `0x10` first and second owner shot, `0x20` spewing, `0x40` fired by held input, `0x100` and `0x200` lock-on), `+8` effect handle. The first-pass table above says `+2` countdown and `+4` flags: that misread a `puVar + 1` index; the countdown is the short at `+4` and the flags the short at `+6` (E: `*(short *)(p + 1)` and `*(ushort *)(p + 6)`). Halo 2's body has a word countdown at `+2` and flags at `+4`, so the two records differ and the Halo 3 trigger state is its own record.
+
+| Arm | Halo 2 (`triggers.rs`) | Halo 3 | Same? |
+|---|---|---|---|
+| 0 spew | start barrel `+8` while input down or held; bit `0x20`; stop on release | same start and stop; the first start also sets the byte at `+2` to `seconds * tick + 0.5` (clamped to `0xff`), decremented by the loop: a minimum hold | differs: the hold byte |
+| 1 latch | not down: set bit 0 and stop; down with bit 0: start and clear | same; plus, for tracking type 1 (`weap +0x408`) with a target, acquires (`0x82351028`) and sets a lock (`0x8234e510`) | differs: lock-on |
+| 2 latch_autofire | the owner's two shots by `+0x18` and `+0x1a` (0 begin barrel, 1 fire, 2 owner fire, 3 other barrel); not-ready reset of three body bytes | same table; action 1 means charge (`0x8234e3d8`, `0x8234e700`), action 2 means track (`0x8234e498`, `0x8234e510`); guard bytes `+0x178..+0x17b`; release clears bits `0x18` | differs: actions 1 and 2 |
+| 3 | fire while an input is on (`can_fire`, `fire`) | start a charge (state 1) when down or held and `0x8234e3d8` allows; shared with 7 | differs in meaning (`charge`) |
+| 4 latch_zoom | not down: set bit 0, release both barrels; down with bit 0: barrel by a body flag (bit 6), start | same shape; the barrel by weapon flag word `+0x176` bit 7 | same, H3's flag word |
+| 5 latch_rocketlauncher | owner test and owner set, else second barrel | adds a hold timer from `d +0x8c`, lock acquire (`0x82351120`) and set (`0x8234e608`), bits `0x100`, `0x200` | differs: lock-on |
+
+Arms 0, 1, 2, 3 and 5 differ; 4 matches. The Halo 3 loop is its own port that calls Halo 2's start, stop and fire helpers as host methods, not a patch into `triggers.rs`.
+
+### The HUD input dispatch (decides choice 11)
+
+Halo 3's input function is `0x821364b0(default, user_state, input, anchor, widget_kind)`. Input `0xc` (grenade selected): widget kinds 6 to 9 (human, plasma, brute, fire) return 1 when `kind - 6` equals the selected slot (`state[0x10e]`), else 0; any other kind returns the default. Input `0xd` (grenade count) returns `state[0x10f + (kind - 6)]`: the count of the widget's own slot, not of the selected one. The user state is built at `0x8212db38`: `[0x10e]` is the unit's `+0x28a`, `[0x10f..0x112]` the four counts, and the gate flags short at `+0x41a` gets bit `selected + 2` when the selected slot's count is positive (`0x8212ef8c`), so bits 2 to 5 are "human, plasma, brute, fire selected with a count" (E).
+
+Halo 2's dispatch (`0x0013ad48`, read in the `h2` project): the input byte `+0x04` selects 0, 1, 2, 3, 16 to 19, 20 (frag count, `+0x38`), 21 (plasma count, `+0x3a`), 22 (a time value), 24 (one minus a gauge), `0x30` to `0x38`; every other value, including 23, 25 to 31 and `0x28` to `0x2f`, yields 0 (E, compare chain `0x0013ad75..0x0013af2a`). "Bytes 22 and above may be free" is wrong for 22 and 24.
+
+Recommendation: slots 0 and 1 keep Halo 2's inputs 20 and 21 and gate bits 2 and 3; slots 2 and 3 take the free input bytes `0x28` and `0x29` (counts) and the free gate bits 4 and 5 of `show_when_a` and `hide_when_a` (`nhdt.txt` marks them `_`), the same `slot + 2` rule Halo 3 uses. The widget's slot picks the input, as in Halo 3.
+
 ## Not traced
 
-- The per-arm difference between Halo 2's idle arms 0 to 5 and Halo 3's (the table above names the new arms only).
-- State 3 and 7, 4, 5 and 6 beyond the calls named.
-- The grenade select, throw start, release and projectile spawn.
-- How the beam projectile (`spartan_laser_beam`) is built and damages: whether it is instantaneous, a contrail with a line trace, or a `proj` flag; the HUD's heat gauge for weapon type 7.
-- The projectile update's use of the brute-grenade, firebomb and conical-spread blocks.
-- The melee combo's selection (which hit number, timers) and the sword's clang.
-- Weapon aging.
+- The grenade select (switch input), the count decrement on a throw and the projectile spawn at the release keyframe: the scans did not find them.
+- The spike's attach and drag code (the data is read, its consumer is not); the firebomb's detonation `effe` and the fire projectiles' own update.
+- The melee hit-number selection and the sword clang trigger: the weapon fields are read, their reader is not.
+- States 3 to 7 beyond the calls named; weapon aging.
 
 These are the research slices of [h3-weapons.md](../h3-weapons.md).
