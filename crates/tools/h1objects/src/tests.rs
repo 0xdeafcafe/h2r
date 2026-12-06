@@ -581,6 +581,56 @@ fn hlmt_regions_select_collision_regions_by_name_then_index() {
     assert!(region_map(&render, &[]).iter().all(|r| r.0 == -1));
 }
 
+/// The Blood Gulch ghost: one region, `__base` and `~damaged`. With no
+/// variant Halo 2 draws among the permutations whose flags bit 0 is clear
+/// (`0x0016d280`), so `~damaged` must carry it or half the ghosts spawn
+/// wrecked.
+#[test]
+fn damaged_permutations_stay_out_of_the_random_pick() {
+    use crate::rebuild::{self, Permutation, Region};
+    let h1 = |name: &str, flags| h1_assets::models::h1::Permutation { name: name.into(), flags, lods: [0; 5] };
+    assert!(!crate::convert::not_random(&h1("__base", 0)));
+    assert!(crate::convert::not_random(&h1("~damaged", 0)));
+    assert!(crate::convert::not_random(&h1("blur", 1)));
+    let perm = |name: &str| Permutation {
+        name: name.into(),
+        collision: 0,
+        physics: 0,
+        not_random: crate::convert::not_random(&h1(name, 0)),
+    };
+    let root = rebuild::model(&rebuild::Model {
+        render: TagId::NULL,
+        collision: None,
+        animation: None,
+        physics: None,
+        nodes: (0, map::build::Block::new(Vec::new())),
+        regions: vec![Region {
+            name: "__unnamed".into(),
+            collision: 0,
+            physics: 0,
+            permutations: vec![perm("__base"), perm("~damaged")],
+        }],
+        materials: Vec::new(),
+    })
+    .unwrap();
+    let child = |b: &map::build::Block, at: u32| {
+        b.fixups
+            .iter()
+            .find_map(|f| match &f.kind {
+                map::build::FixupKind::Block { count, child } if f.offset == at => Some((*count, child.clone())),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let (n, regions) = child(&root, 0x70);
+    assert_eq!(n, 1);
+    let (n, perms) = child(&regions, 8);
+    assert_eq!(n, 2);
+    // Flags (+4), collision (+5) and physics (+6) permutation of each.
+    assert_eq!(perms.bytes[4..7], [0, 0, 0], "__base: picked");
+    assert_eq!(perms.bytes[12..15], [1, 0, 0], "~damaged: never picked at random");
+}
+
 /// Rebuilt scenery: written from the definitions alone, every field the
 /// conversion does not set at its default, nothing pinned.
 #[test]
