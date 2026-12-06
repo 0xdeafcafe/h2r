@@ -24,7 +24,57 @@ pub const TABLE: u32 = 0x0200_0000;
 pub const ELEMS: u32 = 0x0200_1000;
 pub const OBJECT: u32 = 0x0200_2000;
 pub const OBJECT_LEN: u32 = 0x800;
+/// The mass point states (`0x130` each).
 pub const ARGS: u32 = 0x0200_4000;
+/// The powered mass point inputs a type control routine fills before it
+/// calls the physics entry (`0x60` each: the jeep and tank write `+0`,
+/// `+0x1c` to `+0x28` per point, `0x391c0`, `0x392e0`).
+pub const INPUTS: u32 = 0x0200_6000;
+
+/// The type control routines of the jump table at `0x39cf8`, by type word
+/// (docs/rewrites/notes/2026-12-06-h1-physics-census.md).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Control {
+    /// 0, `0x392e0`.
+    Tread,
+    /// 1, `0x391c0`.
+    Wheeled,
+    /// 3, `0x38ac0`.
+    Plane,
+    /// 4, `0x37ff0`, with the heading argument.
+    Hover(f32),
+    /// 5, `0x37f80`.
+    Flying,
+    /// 6: no routine, the physics entry with no powered inputs.
+    Turret,
+}
+
+impl Control {
+    /// The control for type word `kind`; 2 (`0x38e90`) has no vehicle on
+    /// the disc.
+    pub fn of(kind: u16) -> Option<Control> {
+        Some(match kind {
+            0 => Control::Tread,
+            1 => Control::Wheeled,
+            3 => Control::Plane,
+            4 => Control::Hover(0.0),
+            5 => Control::Flying,
+            6 => Control::Turret,
+            _ => return None,
+        })
+    }
+
+    pub fn entry(self) -> u32 {
+        match self {
+            Control::Tread => 0x0003_92e0,
+            Control::Wheeled => 0x0003_91c0,
+            Control::Plane => 0x0003_8ac0,
+            Control::Hover(_) => 0x0003_7ff0,
+            Control::Flying => 0x0003_7f80,
+            Control::Turret => PHYSICS,
+        }
+    }
+}
 /// The object table slot the vehicle sits in.
 pub const SLOT: u32 = 1;
 /// Its handle: the slot's salt and index.
@@ -209,13 +259,47 @@ impl Scene {
         Pose { position: v[0], velocity: v[1], forward: v[2], up: v[3], angular: v[4] }
     }
 
-    /// One call of the physics entry (`0x84d40`) for the object.
+    /// One call of the physics entry (`0x84d40`) for the object, with no
+    /// powered inputs (the turret's call, `0x39b92`).
     pub fn physics(&mut self) -> Result<(), String> {
-        // The control inputs the turret passes: none.
+        self.run(PHYSICS, &[HANDLE, 0, ARGS, 0, 0], &[])
+    }
+
+    /// One call of the type control routine `control` for the object: the
+    /// routine the jump table at `0x39cf8` picks, called as the vehicle
+    /// update (`0x39450`) calls it, with the powered inputs scratch at
+    /// [`INPUTS`] and the mass point states at [`ARGS`]. It calls the
+    /// physics entry itself.
+    pub fn control(&mut self, control: Control) -> Result<(), String> {
+        match control {
+            // `0x399aa`, `0x399c5`: stack (handle, points), `edi` the inputs.
+            Control::Tread | Control::Wheeled => self.run(control.entry(), &[HANDLE, ARGS], &[(7, INPUTS)]),
+            // `0x39b20`: stack (handle, inputs, points).
+            Control::Plane => self.run(control.entry(), &[HANDLE, INPUTS, ARGS], &[]),
+            // `0x39b3f`: stack (handle, the heading the head of `0x39450`
+            // works out with `fpatan`, inputs, points).
+            Control::Hover(heading) => {
+                self.run(control.entry(), &[HANDLE, heading.to_bits(), INPUTS, ARGS], &[])
+            }
+            // `0x39b63`: `esi` the handle, `ecx` the points, `edx` the inputs.
+            Control::Flying => self.run(control.entry(), &[], &[(6, HANDLE), (1, ARGS), (2, INPUTS)]),
+            Control::Turret => self.physics(),
+        }
+    }
+
+    /// Writes the `f32` at `off` of the object: a control input the head of
+    /// `0x39450` would have written from the driver's throttle.
+    pub fn set_f32(&mut self, off: u32, v: f32) {
+        self.machine.mem.put_f32(OBJECT + off, v);
+    }
+
+    /// Runs `entry` to its return, the collision and cluster routines
+    /// answered from the plane.
+    fn run(&mut self, entry: u32, args: &[u32], regs: &[(usize, u32)]) -> Result<(), String> {
         let plane = self.plane;
         let mut radius = self.radius;
         let mut calls = std::mem::take(&mut self.calls);
-        let res = self.machine.call(PHYSICS, &[HANDLE, 0, ARGS, 0, 0], &[], &mut |pc, cpu, mem| match pc {
+        let res = self.machine.call(entry, args, regs, &mut |pc, cpu, mem| match pc {
             GATHER => {
                 calls.gathers += 1;
                 let esp = cpu.gpr[4];
@@ -304,6 +388,17 @@ impl Scene {
     /// One tick: the physics entry, then the object and its mass points.
     pub fn tick(&mut self) -> Result<Tick, String> {
         self.physics()?;
+        Ok(self.read_tick())
+    }
+
+    /// One tick of the type control routine, then the object and its mass
+    /// points.
+    pub fn tick_control(&mut self, control: Control) -> Result<Tick, String> {
+        self.control(control)?;
+        Ok(self.read_tick())
+    }
+
+    fn read_tick(&mut self) -> Tick {
         let pose = self.pose();
         let points = (0..self.points)
             .map(|i| {
@@ -313,6 +408,6 @@ impl Scene {
                 Point(b)
             })
             .collect();
-        Ok(Tick { pose, points })
+        Tick { pose, points }
     }
 }

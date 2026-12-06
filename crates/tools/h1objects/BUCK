@@ -44,6 +44,7 @@ workspace_library(
     tree = ":lib-tree",
     version = "0.1.0",
     deps = [
+        "//crates/formats/h1-contract:h1-contract",
         "//crates/formats/map:map",
         "//crates/formats/mopp:mopp",
         "//crates/formats/tags:tags",
@@ -70,6 +71,7 @@ workspace_test(
     deps = [
         "//crates/formats/content:content",
         "//crates/formats/font:font",
+        "//crates/formats/h1-contract:h1-contract",
         "//crates/formats/map:map",
         "//crates/formats/mopp:mopp",
         "//crates/formats/tags:tags",
@@ -101,6 +103,7 @@ workspace_test(
     deps = [
         "//crates/formats/content:content",
         "//crates/formats/font:font",
+        "//crates/formats/h1-contract:h1-contract",
         "//crates/formats/map:map",
         "//crates/formats/mopp:mopp",
         "//crates/formats/tags:tags",

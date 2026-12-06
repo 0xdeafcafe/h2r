@@ -1,7 +1,7 @@
 # Halo 1 physics
 
-Status: Design, with the oracle rig (slice 1) built. The system is not built: `crates/rewrites/sim-h1/src/lib.rs` is empty beyond its doc comment, and the converter still writes the donor drive (`crates/tools/h1objects/src/rebuild.rs`). The slices at the end are the build order.
-Code: `crates/rewrites/sim-h1/` (the system; today `tests/oracle/` and `tests/h1_oracle.rs`), `crates/formats/h1-contract/src/physics/` (new, the tag layouts), `crates/tools/h1objects/src/to_store.rs` (the store entry). Tests: `crates/rewrites/sim-h1/tests/`.
+Status: Design, with slices 1 to 4 built: the oracle rig and its cases, the disc census, the `h1-contract` readers, the `h1mv` entry beside every converted unit Halo 1's step can run, and the `sim-h1` shell (lookup, state, store, `World` trait, the branches in `sim-objects`). The steps are empty and no live host holds the `H1` store, so a marked object logs a named gap and runs Halo 2's update; the converter still writes the donor drive (`crates/tools/h1objects/src/rebuild.rs`). The slices at the end are the build order.
+Code: `crates/rewrites/sim-h1/` (the system: `lookup.rs`, `state.rs`, `store.rs`, `world.rs`, the empty `vehicle.rs` and `biped.rs`; `tests/oracle/` and its cases), `crates/rewrites/sim-objects/src/h1.rs` and the tops of `vehicle::update` and `biped::update::update` (the branches), `crates/formats/h1-contract/src/physics/` (the parts and the `h1mv` entry), `crates/tools/h1objects/src/convert.rs` (`Converter::movement_entry`) and `to_store.rs` (the store entry). Tests: `crates/rewrites/sim-h1/tests/`, `crates/rewrites/sim-h1/src/tests.rs`, the `h1` cases in `crates/rewrites/sim-objects/src/vehicle/tests.rs` and `biped/update.rs`, `crates/formats/h1-contract/src/physics/tests.rs`, `crates/formats/h1-contract/tests/physics_disc.rs`, `crates/tools/h1objects/tests/to_store_disc.rs`.
 Switch: none. An object runs this physics when its definition carries Halo 1 movement data.
 
 ```text
@@ -46,14 +46,16 @@ shared by the converter, the system and Studio.
 
 | Part of `h1mv` | Halo 1 source |
 |---|---|
-| `phys` | the vehicle's `phys` tag, whole |
-| `vehicle`, `biped`, `unit` | the type and movement words of `vehi`, `bipd` and the unit block |
-| `materials` | Halo 1's `matg` rows |
+| `phys` | the vehicle's `phys` tag, whole (none for a vehicle that names none) |
+| `vehicle`, `biped`, `unit` | the type and movement words of `vehi` (`+0x2f0..+0x3b0`), `bipd` (`+0x2f0..+0x4f4` and the contact points) and the unit block (`+0x17c..+0x2f0`) |
+| `materials` | the vehicle terrain words of Halo 1's 32 `matg` material rows |
 | `nodes` | the model's node names in Halo 1's order |
 
-The converted `vehi` or `bipd` names its `h1mv` entry in a spare word pair, a four-character mark and a tag reference (the route `H1PC` and `H1PP` take, `crates/formats/tags/src/effects/h1_attachment.rs`). The entry is keyed `halo1\<path>.h1mv`; a conversion never reads its level or sandbox, so one entry serves every map. Converted, not kept: the model and animation, seats, weapons, camera, the Havok shapes, effects and sounds. The gravity constant is in the executable (`0x001fb648`, **E**), so it is a named constant of `sim-h1`, not tag data.
+A part keeps every byte of its span but the map's own words: a block's address (its count stays) and a reference's name and id (its group stays). The converted `vehi` or `bipd` names its `h1mv` entry in the spare word pair at `obje +0xa4` (an always-empty block on the Halo 2 disc): the four characters `H1MV` and the entry's datum, the route `H1PC` and `H1PP` take (`crates/formats/tags/src/effects/h1_attachment.rs`). A unit the step cannot run gets no entry and no mark, and its error is recorded against the entry's key in the store's `errors.txt`.
 
-The fields each part carries: [Data kept from Halo 1](notes/2026-12-05-h1-physics-reference.md#data-kept-from-halo-1).
+The entry is keyed `halo1\<path>.h1mv`; a conversion never reads its level or sandbox, so one entry serves every map. Converted, not kept: the model and animation, seats, weapons, camera, the Havok shapes, effects and sounds. The gravity constant is in the executable (`0x001fb648`, **E**), so it is a named constant of `sim-h1`, not tag data.
+
+The fields each part carries: [Data kept from Halo 1](notes/2026-12-05-h1-physics-reference.md#data-kept-from-halo-1). Type words, radius signs, point counts and biped flags of every disc tag: [census](notes/2026-12-06-h1-physics-census.md).
 
 ## How it works
 
@@ -282,9 +284,9 @@ oracle level or test named, plus `cargo xtask test -p <crates>`.
 | # | Slice | Ports and accept | Needs | State |
 |---|---|---|---|---|
 | 1 | Oracle rig | `tests/oracle/`, the turret drop twice bit-identical | - | built |
-| 2 | Oracle cases and census | scripted control per type and biped entry; a census of every disc `vehi` (type, radius sign, point counts) and `bipd` flags; a dated note confirming each **S** role | 1 | open |
-| 3 | Layouts and store entry | `h1-contract` readers; the `h1mv` entry beside the converted vehicle or biped (`to_store.rs`); round trip keeps every byte, a positive radius and an unknown type are named errors | - | open |
-| 4 | System shell and state | `h1mv` lookup at creation, per-object state, `Store`, `World` trait, two branches calling an empty step; save round trip byte-equal, Halo 2 objects unchanged | - | open |
+| 2 | Oracle cases and census | scripted control per type and biped entry; a census of every disc `vehi` (type, radius sign, point counts) and `bipd` flags; a dated note confirming each **S** role | 1 | built: census and one control case per vehicle type (`tests/h1_census.rs`, `tests/h1_oracle_control.rs`), type names confirmed ([census](notes/2026-12-06-h1-physics-census.md)); the biped cases and the stage roles are open |
+| 3 | Layouts and store entry | `h1-contract` readers; the `h1mv` entry beside the converted vehicle or biped (`to_store.rs`); round trip keeps every byte, a positive radius and an unknown type are named errors | - | built |
+| 4 | System shell and state | `h1mv` lookup at creation, per-object state, `Store`, `World` trait, two branches calling an empty step; save round trip byte-equal, Halo 2 objects unchanged | - | built: `H1Store` (section kind `H1`), the lookup and the branches; the live hosts attach the store in slice 8 |
 | 5 | Collision adapter | `queries/{features,liquid}.rs`, the game `World`, the Halo 2 material table; agrees with `trace` on sampled disc points | 4 | open |
 | 6 | Mass point forces | `0x81900`, `0x83970`, `0x82380`; oracle level 1 on three disc vehicles | 1, 3, 4 | open |
 | 7 | Integrate, move and collide | `0x81b90`, `0x84c00`, `0x81160`, `0x846e0` (structure side), queued force cells; oracle level 2 | 5, 6 | open |
@@ -303,13 +305,20 @@ oracle level or test named, plus `cargo xtask test -p <crates>`.
 
 ## What's left
 
-The system is unbuilt, so Halo 1 vehicles and bipeds run the Halo 2 update
-with the converter's donor drive. The live faults below come from the
+The steps are empty, so Halo 1 vehicles and bipeds run the Halo 2 update
+with the converter's donor drive, each marked one after a named gap. The live faults below come from the
 Blood Gulch play test and sit on that route.
 
 | Item | State | Where |
 |---|---|---|
-| Slices 2 to 19 | open | "Slices" |
+| Slices 5 to 19 | open | "Slices" |
+| No live host holds the `H1` store or calls `H1Store::create`: `h1_step`'s default answers "no store" and Halo 2's update runs; object creation (`engine::sim_objects::object_new`, a register-level port) has no native seam to call the lookup from yet | open: slice 8 | `VehicleHost::h1_step`, `BipedHost::h1_step` in `crates/rewrites/sim-objects/`; `crates/rewrites/sim-bridge/src/sim_vehicle.rs` |
+| What Halo 1's two updates return: a step that runs answers `true` (vehicle `1`) for the Halo 2 caller | unverified | `crates/rewrites/sim-objects/src/h1.rs`, slices 8 and 13 |
+| "A save without it starts Halo 1 objects at rest": `World::restore_into` refuses a save that lacks a held store's section (`MissingSection`), so a world holding `H1Store` takes no older save | open | `crates/rewrites/sim-world/src/lib.rs`, `crates/rewrites/sim-h1/src/store.rs` |
+| Seven vehicles have a positive `phys` radius (every type 3: pelican, c_dropship, fighterbomber; lifepod, lifepod_entry, banshee_oldplayback): they get no `h1mv` entry until `0x824b0` (and `0x37ab0`, the fighter's branch on the same word) is ported | open: needs a slice | [census](notes/2026-12-06-h1-physics-census.md), `PositiveRadius` in `crates/formats/h1-contract/src/physics/mod.rs` |
+| The mark's pair at `obje +0xa4`: no Halo 2 reader of it is known (the block is empty on every disc object), but none is ruled out by the executable either | unverified | `crates/formats/h1-contract/src/physics/entry.rs`; a boot of a converted level with marked units |
+| The `materials` terrain words are zero on 31 of the 32 rows (ice holds 0.125): what `0x83970` makes of a zero | unverified | slice 6 |
+| An `h1mv` entry's inputs hash does not count `matg` (it is not a tag the unit references); the terrain words are identical on every disc map | open | `inputs_for`, `crates/tools/h1objects/src/to_store.rs` |
 | Scorpion and Ghost draw partly depending on view angle | being fixed | the vehicle render path |
 | Ghost seat has no entry marker, so entry is the vehicle origin with Halo 2's 60 degree and 1.25 m limits (Halo 1 boards from the side) | open | the converted `vehi` seats, `crates/tools/h1objects/src/rebuild.rs`; Halo 2 entry test in `sim-objects` |
 | Weapons lie detached in the world while their unit is seated | open | `sim-objects` unit and seat update |

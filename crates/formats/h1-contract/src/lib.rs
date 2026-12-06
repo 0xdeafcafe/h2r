@@ -21,6 +21,8 @@
 //! - [`shader`]: object function names and the model reflection marker.
 //! - [`shaders`]: where Halo 1's nine shader groups lay their fields, blocks
 //!   and references (docs/rewrites/native-render/h1-shaders.md).
+//! - [`physics`]: Halo 1's movement data and the `h1mv` store entry that
+//!   keeps it (docs/rewrites/h1-physics.md).
 //! - [`campaign`]: the campaign's levels in play order.
 //!
 //! No game data is in this crate.
@@ -30,6 +32,7 @@ pub mod campaign;
 pub mod cinematics;
 pub mod hud;
 pub mod hud_builtins;
+pub mod physics;
 pub mod script_fields;
 pub mod shader;
 pub mod shaders;
