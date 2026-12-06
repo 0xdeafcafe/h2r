@@ -96,6 +96,7 @@ h3_render::register(&mut families);
 | `hs` | script slots and builtins | `h1_conversation.rs`, `h1_ai_slots/` |
 | `game-core` | settings rows | `h1_options.rs`, `h1_options_row.rs` |
 | `game-render` | cinematics and layer glue | `h1_cinematics/`, `native_layers_glue/h3.rs` |
+| `game-render` | `live_cubes::LiveCubeLevel`: which levels' objects read the live probe for their cubes (built; `h1-render` claims by the `ltmp` marker) | none |
 
 When a seam you need does not exist yet, add it to the engine crate in
 this shape, in the same branch as the first game code behind it, and add
@@ -117,5 +118,5 @@ where it is unless your change rewrites it anyway; the cleanup moves it.
 
 ## Not verified
 
-- The seam traits above are a shape, not code: none exists yet.
+- The seam traits above are a shape, not code, except `game_render::live_cubes`.
 - Whether `games` crates need a guest-free tier like `rewrites` has.

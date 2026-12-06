@@ -106,6 +106,12 @@ fn render_frame_and_stats_through_the_socket() {
             targets: Box::new(|| {
                 Some([("game".to_string(), agent_proto::TargetKindStats { count: 3, bytes: 1 << 20 })].into())
             }),
+            reflections: Box::new(|| {
+                Some(agent_proto::ReflectionStats {
+                    probes: vec![agent_proto::ReflectionProbeStats { view: 0, faces_drawn: 14, whole: true, age_frames: 3, ..Default::default() }],
+                    marked_draws: agent_proto::MarkedDrawStats { probe: 40, mirror: 0, cube: 2 },
+                })
+            }),
         },
     );
     let server = Server::listen(&path, a.clone()).unwrap();
@@ -131,6 +137,9 @@ fn render_frame_and_stats_through_the_socket() {
     assert_eq!(s["ui"]["atlas_scale"], 3);
     assert_eq!((&s["uploads"]["writes"], &s["uploads"]["bytes"]), (&json!(12), &json!(4096)));
     assert_eq!((&s["targets"]["game"]["count"], &s["targets"]["game"]["bytes"]), (&json!(3), &json!(1 << 20)));
+    assert_eq!(s["reflections"]["probes"][0]["faces_drawn"], 14);
+    assert_eq!(s["reflections"]["probes"][0]["whole"], true);
+    assert_eq!(s["reflections"]["marked_draws"]["probe"], 40);
     let e = &s["effects"];
     assert_eq!((&e["views"], &e["system_updates"]), (&json!(4), &json!(9)));
     assert_eq!((&e["systems"], &e["unseen"]), (&json!(11), &json!(2)));

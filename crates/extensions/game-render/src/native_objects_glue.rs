@@ -223,6 +223,8 @@ struct Models {
     /// edit's refresh replaces a model's ([`refresh_models`]).
     coverage: RwLock<HashMap<TagId, ModelCoverage>>,
     palettes: StagePalettes,
+    /// A game claimed the level for live cubes (`Opened::live_cubes`).
+    live_cubes: bool,
 }
 
 impl Models {
@@ -442,6 +444,10 @@ impl Glue {
         install_function_tables(mem);
         let palettes = scene_load_palettes(mem);
         let formats = StreamFormats::read(&Ro(mem));
+        // A level a game claims (`crate::live_cubes`, by its converter's
+        // marker) marks its models' layer-3 cube reflections for the live
+        // probe (`Opened::live_cubes`).
+        let live_cubes = crate::live_cubes::claimed(mem).is_some();
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         // A map change raced this ask: the next frame's ask starts the
         // new map's load.
@@ -469,7 +475,7 @@ impl Glue {
             native_map::retire_owned(timeline::setup::Stage::Objects, retired);
         }
         let launched = background::spawn("native-objects load", move || {
-            load_objects(&name, generation, &job, &state, &palette, palettes, formats, gpu);
+            load_objects(&name, generation, &job, &state, &palette, palettes, formats, live_cubes, gpu);
         });
         if let Err(e) = launched {
             panic!("one_frame: native-objects: could not start the map loader ({e})");
@@ -610,7 +616,7 @@ fn build_tinted(
     (device, queue): (wgpu::Device, wgpu::Queue),
 ) -> HashMap<TagId, u32> {
     let mut built = HashMap::new();
-    let mut opened = match open(name, palettes, formats) {
+    let mut opened = match open(name, palettes, formats, models.live_cubes) {
         Ok(o) => o,
         Err(e) => {
             logging::warn!(
@@ -770,7 +776,7 @@ fn refresh_models(
     if modes.is_empty() && images.is_empty() && shaders.is_empty() {
         return;
     }
-    let mut opened = match open(name, palettes, formats) {
+    let mut opened = match open(name, palettes, formats, models.live_cubes) {
         Ok(o) => o,
         Err(e) => {
             logging::warn!(target: "native_objects", "{name}: a live edit's map does not open ({e}); the edited models leave the native path");
@@ -1749,6 +1755,7 @@ fn load_objects(
     palette: &palette::Palette,
     palettes: StagePalettes,
     formats: Option<StreamFormats>,
+    live_cubes: bool,
     (device, queue): (wgpu::Device, wgpu::Queue),
 ) {
     let Some(_load) = native_map::begin_load(timeline::setup::Stage::Objects, || {
@@ -1769,7 +1776,7 @@ fn load_objects(
             return;
         }
     };
-    let mut opened = match open(name, palettes, formats) {
+    let mut opened = match open(name, palettes, formats, live_cubes) {
         Ok(o) => o,
         Err(e) => {
             logging::warn!(target: "native_objects", "{name}: map not opened ({e})");
@@ -1912,6 +1919,7 @@ fn load_objects(
         palettes: opened.decoder.used().clone(),
         sun_models: Some(Arc::new(casters.finish())),
         tinted: Mutex::default(),
+        live_cubes: opened.live_cubes,
     });
     {
         let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
@@ -2190,9 +2198,14 @@ struct Opened {
     overrides: Option<Vec<HashMap<u16, LitMaterial>>>,
     /// The mounted projection material when this multiplayer cache lacks one.
     hologram_material: Option<hologram_material::Source>,
+    /// A game claimed the level (`crate::live_cubes::claimed`, read when
+    /// its load began): its models' layer-3 cube reflections read the live
+    /// probe (`EngineStages::live_cubes`,
+    /// docs/rewrites/native-render/h1-live-reflections.md, slice 4).
+    live_cubes: bool,
 }
 
-fn open(name: &str, palettes: StagePalettes, formats: Option<StreamFormats>) -> Result<Opened, load::Error> {
+fn open(name: &str, palettes: StagePalettes, formats: Option<StreamFormats>, live_cubes: bool) -> Result<Opened, load::Error> {
     let (mut map, files) = native_map::open(name)?;
     let ctx = tags::object::Context::read(&mut map)?;
     let lib = tags::material::ShaderLibrary::with_metadata(&map, ctx.meta.shader_view());
@@ -2209,6 +2222,7 @@ fn open(name: &str, palettes: StagePalettes, formats: Option<StreamFormats>) -> 
         overrides: None,
         hologram_material: None,
         formats,
+        live_cubes,
     })
 }
 
@@ -2972,11 +2986,14 @@ fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<u16,
     let mut vertex = |vs: TagId, geometry: u16, influences: u8| {
         programs.get(&(vs, geometry, influences)).cloned().unwrap_or_else(|| Err("its vertex program was not read".into()))
     };
-    let engine = object_engine_stages(
-        o.normalization.as_ref().is_some_and(Option::is_some),
-        o.lightmap.clone().and_then(Result::ok),
-        SortedHandlers::Drawn,
-    );
+    let engine = EngineStages {
+        live_cubes: o.live_cubes,
+        ..object_engine_stages(
+            o.normalization.as_ref().is_some_and(Option::is_some),
+            o.lightmap.clone().and_then(Result::ok),
+            SortedHandlers::Drawn,
+        )
+    };
     let mut image = MapStageSource {
         map: &mut o.map,
         files: &mut o.raw.0,
@@ -3055,6 +3072,7 @@ pub(crate) fn object_engine_stages(
         camera: copies,
         normalization,
         lightmap,
+        live_cubes: false,
     }
 }
 
@@ -3214,6 +3232,10 @@ impl native_render::stage::Stage for ObjectsPass {
     fn record(
         &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
     ) -> native_render::stage::StageWork {
+        // Layer 3's marked cube fetches (a live-cube level's stems,
+        // `EngineStages::live_cubes`) read the view's early rows and its
+        // probe (docs/rewrites/native-render/h1-live-reflections.md, slice 4).
+        let _rows = (self.slot == ViewSlot::OpaqueBase).then(|| native_render::frame_graph::reflections::bind(t));
         match self.packets(t, request) {
             Ok(draws) => native_render::stage::StageWork::Draws(draws),
             Err(why) => unimplemented!("objects: {why}"),

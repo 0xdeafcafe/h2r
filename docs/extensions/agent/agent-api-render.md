@@ -669,6 +669,38 @@ made, by reason: retail's gates `ocean_still`, `ocean_not_drawn`,
 before any water was counted
 ([native-water-fog.md](../../rewrites/native-render/world/native-water-fog.md#water-counts)).
 
+`reflections` is the live reflections
+([h1-live-reflections.md](../../rewrites/native-render/h1-live-reflections.md),
+"Checks"): `probes`, one row per game view whose environment probe the
+last display frame planned (empty where it planned none: Retail, a Halo 2
+level below Full or outside a campaign), and `marked_draws`, the draws of
+marked programs since the start by what their rows offered where the
+march finds nothing. Absent before the first display frame and without
+the native renderer. Code: `native_render::frame_graph::probe::stats`,
+`frame_graph::reflections::marked_draws`, read by
+`crates/extensions/game-render/src/render_probe.rs`.
+
+| Field | Meaning |
+|---|---|
+| `probes[].view` | the game view, from 0 |
+| `probes[].centre` | the world point the faces are drawn from: the camera, the eyes' midpoint in VR, or a close subject's head (`probe::subject`) |
+| `probes[].faces_drawn` | faces drawn since the cube was made: six for a new cube, a cut or a jump, then the shared budget of 2 a frame |
+| `probes[].whole` | every face has been drawn |
+| `probes[].age_frames` | frames since the oldest face was drawn: at most 3 for one view, 12 for four |
+| `probes[].objects` | objects drawn in the faces: 0, the faces hold the world and the sky |
+| `marked_draws.probe` | marked draws whose rows held a drawn probe |
+| `marked_draws.mirror` | marked draws whose rows held lake mirrors and no probe |
+| `marked_draws.cube` | marked draws that read the material's cube: no rows (Retail, a stage drawn before its view's rows) or rows with neither |
+
+A Halo 1 level at Planar shows one probe per game view, `whole` true after
+its first frame, and `marked_draws.probe` climbing while a reflective
+object is in view; at Retail `probes` is empty and only `cube` climbs.
+Diff two readings for a rate.
+
+```sh
+h2 agent render.stats | jq .reflections
+```
+
 `ui` is the layout the menus and the HUD are drawn with
 ([high-resolution.md](../../rewrites/native-render/post/high-resolution.md#the-games-640x480-assumptions)),
 as the game's UI scopes last set it; absent before the first one drew. Its
@@ -783,6 +815,35 @@ Retail graph draws omit `vibey`.
 `H2_BOOT_GFX_BETWEEN=N` writes the first N display frames between
 scenes as PNGs, with the guest frame before and after each
 ([switches.md](../../runtime/switches.md)).
+
+### `render.reflection_probe`
+
+`render.reflection_probe {view?, out?}` reads game view `view`'s live
+environment probe (default 0) at the end of the next frame that walks and
+writes its six faces as a cross PNG: the middle row looks west, north,
+east and south (world -x, +y, +x, -y), up (+z) above north and down below
+it, each cell upright with world up at its top, the six empty cells
+clear. Each pixel is the texel the GPU reads for that world direction
+(the faces are drawn with z turned, `shaders::psh::ssr::probe_direction`),
+so the cross is what a reflection reads. The PNG goes to `out`, else
+`frames/probe-<pid>-<n>.png` in the agent cache. Reply: `{path, width,
+height, face, format}`, `face` a face's edge in texels (128) and the image
+four faces by three.
+
+The call shares `render.target`'s reader
+(`crates/rewrites/native-render/src/target_tap.rs`, `TapSource::Probe`;
+the cross is `frame_graph::probe::cross`; the source is
+`crates/extensions/game-render/src/render_target.rs`), so it waits for the
+frame in wall time (30 s), replaces a `render.target` still waiting, and
+fails after 5 s when no frame walks. A view with no probe (Retail, a Halo
+2 level below Full or outside a campaign) fails with the reason. Types:
+`RenderReflectionProbeParams`, `RenderReflectionProbeReply` in
+`crates/extensions/agent-proto/src/render.rs`.
+
+```sh
+h2 agent render.reflection_probe '{"view": 0}'
+# {"path":".../frames/probe-4242-1.png","width":512,"height":384,"face":128,"format":"Rgba8Unorm"}
+```
 
 ### `render.capture_clip`
 

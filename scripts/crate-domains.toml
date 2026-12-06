@@ -98,7 +98,7 @@ live_owned = ["live-art"]
 [games]
 about = "Every crate for one game other than Halo 2 (Halo 1, Halo 3, later), named <game>-<role>, behind the engine's seams; no engine domain may use it (docs/dev/multi-game.md)"
 uses = ["formats", "recompiler", "runtime", "platform", "hooking", "rewrites", "live", "extensions", "tools"]
-crates = []
+crates = ["h1-render"]
 
 [apps]
 about = "What links a binary: the composition root, the desktop shell, the command line and its command crates, the editor, the embedded hosts"
