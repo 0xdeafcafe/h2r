@@ -309,7 +309,9 @@ socket of its own, once a frame.
 A game that answers `drawn: false` or `collides: false` has not shown
 the player anything: the edit falls back. So does an edit the table sends
 to `workspace::build`, a game in View mode, and a socket that does not
-open. The reason is a Problems row (source `build`, code
+open.
+
+The reason is a Problems row (source `build`, code
 `blockout.live.reload`: "the paired game does not show this edit: ... The
 map needs workspace::build and map.reload"), and stays until an edit goes
 live again. Studio does not build or reload for the user: the game is not
@@ -472,7 +474,9 @@ plan on the ground, labelled with its id and tip, and with `unsupported`,
 nothing of it; that proposal's changed brushes are wire. The Show popover
 has a **Plan** toggle once a plan is set. Painting and editing marks in
 the World, and the sketch underlay, are not built: a plan comes from
-`plan.set`.
+`plan.set`. Their design (the underlay and its scale, the Plan tool's
+gestures, the gridded sheet an agent reads, the review before generation)
+is [concepts.md](concepts.md#flow-1-sketch-to-block-out).
 
 ### Base textures
 
@@ -690,6 +694,7 @@ The owner's picks, 2026-12-04.
 ## Related
 
 - [frame.md](frame.md): the window, the World, scoped patches.
+- [concepts.md](concepts.md): the sketch's remaining gaps, concept paintings over block-out views, a chosen concept as a proposed look.
 - [forge-blockout.md](../../extensions/forge/forge-blockout.md), [forge-blockout-set.md](../../extensions/forge/forge-blockout-set.md): the shapes, the dev textures, pieces in a Forge session.
 - [editor-scenario.md](editor-scenario.md#new-maps), [content-stage.md](content-stage.md): the fresh build this one grows from.
 - [modeling.md](../../tools/mesh-edit/modeling.md), [modeling-targets.md](../../tools/mesh-edit/modeling-targets.md): the collision compiler, sculpting, portals.
