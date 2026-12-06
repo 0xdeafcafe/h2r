@@ -347,7 +347,7 @@ From [the research note](notes/2026-12-06-h3-bipeds-research.md#not-traced):
 - Slice 6: the steep case and the moving-ground cap; the pivot and
   no-animation turn of `0x82383248`. The animation velocity's ×30 is
   `0x822faf30` (`rate × 30`), read ([slice 7 note](notes/2026-12-06-h3-bipeds-air-and-dead.md#findings-that-change-earlier-pages)); the same note
-  finds the speed scale applied twice (open for `h3_sim::ground`).
+  finds the speed scale applied twice (`h3_sim::ground` and `h3_sim::air` do so).
 - Slice 7: the dead mode's velocity (the physics model's), the airborne
   facing `0x823857a8` and the about-to-land ray `0x82386188`, the player
   jump hook's inputs, the writer of `object +0x491`'s decrement, the

@@ -218,9 +218,13 @@ pub fn solve(n: &Numbers, m: &Motion, a: Vec3, speed: f32, normal: Vec3) -> Resu
 }
 
 /// The animation's wanted motion this tick, per second, in the object's
-/// frame: the per-frame root motion × 30 (`0x820e1da0`).
+/// frame: the per-frame root motion × 30 (`0x822faf30`), then × the speed
+/// scale, as the input builder stores it (`0x820e1aa0..0x820e1ac8`). The
+/// solve multiplies by the speed scale again (`0x820e7ff4`), so a speed
+/// other than 1 applies twice.
 pub fn animation_velocity(m: &Motion) -> Vec3 {
-    m.root_motion.map(|c| c * ROOT_MOTION_TO_SECOND)
+    let speed = speed_scale(m);
+    m.root_motion.map(|c| c * ROOT_MOTION_TO_SECOND * speed)
 }
 
 /// `crouch_step` (`0x8236e968`, no fused operation): the change of the

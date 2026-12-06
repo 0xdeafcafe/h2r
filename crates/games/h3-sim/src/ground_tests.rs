@@ -162,11 +162,11 @@ fn a_steep_uphill_scales_the_speed_and_the_direction_follows_the_ground() {
 }
 
 #[test]
-fn the_players_speed_scales_the_wanted_velocity_once() {
-    // speed 0.5 halves a wanted 1.5 to 0.75, still cut to 0.16; at root motion
-    // 0.01 (0.3 a second) it is 0.15, under the cap, so the change is it.
+fn the_players_speed_scales_the_wanted_velocity_twice() {
+    // Root motion 0.01 (0.3 a second) times the speed 0.5 is 0.15 in the
+    // input, and the solve times it by 0.5 again: 0.075, under the cap.
     let m = Motion { player: true, stun: 0.5, stun_penalty: 1.0, jumped: true, ..motion([0.01, 0.0, 0.0], [0.0; 3]) };
-    near3(run(&numbers(), &m, UP), [0.15, 0.0, 0.0], 1e-5);
+    near3(run(&numbers(), &m, UP), [0.075, 0.0, 0.0], 1e-5);
 }
 
 #[test]

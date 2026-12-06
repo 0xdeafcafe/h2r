@@ -152,12 +152,10 @@ pub const NO_GRAVITY: &str = "the host gives the Halo 3 airborne step no gravity
 /// ([`gravity`]), which the host fills in `m.gravity`.
 pub fn tick(n: &Numbers, m: &mut Motion) -> Result<(), &'static str> {
     let g = m.gravity.ok_or(NO_GRAVITY)?;
-    // The build stores the animation velocity already times the speed
-    // scale (`0x820e1aa0..0x820e1ac8`), and the solve times it again
+    // The animation velocity already carries the speed scale
+    // ([`ground::animation_velocity`]) and the solve times it again
     // (`0x820e7b98`).
-    let speed = ground::speed_scale(m);
-    let a = animation_velocity(m).map(|c| c * speed);
-    let v = solve(m, a, speed, g);
+    let v = solve(m, animation_velocity(m), ground::speed_scale(m), g);
     m.crouch += ground::crouch_step(n, m.crouch, m.crouch_held);
     m.velocity = v;
     Ok(())
