@@ -154,6 +154,10 @@ pub struct Built {
     pub halo1_hud: bool,
     /// Its `hud` is Halo 3's (docs/tools/h3/hud.md).
     pub halo3_hud: bool,
+    /// The sandbox's movement model word (`halo1`, `halo2`, `halo3`;
+    /// `sim_objects::movement`), empty for Halo 2's.
+    /// [`crate::loaded_map::republish`] starts the match with it.
+    pub movement: String,
     /// The image's format table: each tag in Halo 1's or Halo 3's format,
     /// by datum. [`crate::loaded_map::republish`] installs it for the native
     /// simulation (`sim_tags::formats`) at each start.
@@ -276,6 +280,7 @@ mod tests {
             halo1_health: true,
             halo1_hud: true,
             halo3_hud: false,
+            movement: String::new(),
             formats: Default::default(),
         };
         record("BloodGulch", Some(b.clone()));

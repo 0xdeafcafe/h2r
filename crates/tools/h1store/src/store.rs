@@ -872,19 +872,19 @@ impl Store {
     /// tag. An alias has no marker of its own.
     pub(crate) fn marked<'t>(&self, tag: &'t LooseTag) -> Result<std::borrow::Cow<'t, LooseTag>> {
         let want = self.game.format();
-        // A tag in the engine extension's format has the whole root: a
-        // reader that goes by the marker reads the area (`defs::encode_as`).
-        if want == tags::defs::EXTENSION_FORMAT
-            && let Body::Tree(t) = &tag.body
+        // A tag in a format with an engine extension area has the root to
+        // the area's end: a reader that goes by the marker reads the area
+        // (`defs::encode_as`).
+        if let Body::Tree(t) = &tag.body
             && let Some(def) = tags::defs::Defs::builtin().group(tag.key.group)
-            && def.retail.is_some()
-            && t.nodes.first().is_some_and(|root| root.size < def.size)
+            && let Some(end) = def.extension_end(want)
+            && t.nodes.first().is_some_and(|root| root.size < end)
         {
             return Err(Error::Unsupported {
                 key: tag.key.clone(),
                 what: format!(
-                    "a {:#x}-byte root in {want}'s format (its engine extension needs {:#x}; write it with defs::encode_as)",
-                    t.nodes[0].size, def.size
+                    "a {:#x}-byte root in {want}'s format (its engine extension needs {end:#x}; write it with defs::encode_as)",
+                    t.nodes[0].size
                 ),
             });
         }
