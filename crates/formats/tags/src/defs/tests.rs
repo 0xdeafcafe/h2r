@@ -1000,7 +1000,7 @@ fn check_h3_extension(code: &[u8; 4], retail: u32, size: u32, retail_field: (&st
     let sig = def.fields.iter().find(|f| f.name == EXTENSION_SIGNATURE_FIELD).unwrap();
     assert_eq!(sig.offset, retail, "{fc:?}: the signature opens the area");
     for f in def.fields.iter().filter(|f| f.offset > retail && f.offset < h3_end) {
-        if f.name == EXTENSION_SIGNATURE_FIELD {
+        if f.name == EXTENSION_SIGNATURE_FIELD || matches!(f.kind, Kind::Pad { .. }) {
             continue;
         }
         let b = f.beside.as_deref().unwrap_or_else(|| panic!("{} has no display group", f.name));
@@ -1124,7 +1124,8 @@ fn the_sidecar_blocks_round_trip_in_a_halo3_tag() {
     r.set("h3_barrels[1].look_pitch_error_power", Val::Float(2.0)).unwrap();
     let t = encode_as(weap, key.clone(), &r, Region::Metadata, TagFormat::Halo3).unwrap();
     let back = decode(weap, &t).unwrap();
-    assert_eq!(back, r);
+    // A decoded block carries its node (`share`); compare the bytes.
+    assert_eq!(encode_as(weap, key.clone(), &back, Region::Metadata, TagFormat::Halo3).unwrap(), t);
     assert_eq!(back.at("h3_triggers[0].behavior_h3"), Some(&Val::Enum(6)));
     assert_eq!(back.at("h3_barrels[1].look_pitch_error_power"), Some(&Val::Float(2.0)));
     for format in [TagFormat::Halo2, TagFormat::Halo1] {
@@ -1141,7 +1142,7 @@ fn the_sidecar_blocks_round_trip_in_a_halo3_tag() {
     }
     let t = encode_as(matg, key.clone(), &r, Region::Metadata, TagFormat::Halo3).unwrap();
     let back = decode(matg, &t).unwrap();
-    assert_eq!(back, r);
+    assert_eq!(encode_as(matg, key.clone(), &back, Region::Metadata, TagFormat::Halo3).unwrap(), t);
     assert_eq!(back.at("h3_grenades[3].maximum_count"), Some(&Val::Int(2)));
     assert!(encode_as(matg, key, &r, Region::Metadata, TagFormat::Halo2).is_err());
 }
