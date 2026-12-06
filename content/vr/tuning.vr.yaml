@@ -197,7 +197,8 @@ arm_ik:
 # its head and the IK's arms folded away, and no triangle with a vertex
 # within near_eye (0.066 is 0.2 m) of the eye drawn. chest_cut (0: off) drops
 # the triangles all higher than that far under the neck pivot; draw_arms_tp
-# false never draws the third-person arm parts.
+# false never draws the third-person arm parts. only (debug) hides the
+# first-person arms and gun, so a capture shows the body alone.
 own_body:
   enabled: false
   eye_forward: 0.0295
@@ -208,6 +209,7 @@ own_body:
   torso_down: 0.03
   chest_cut: 0.0
   draw_arms_tp: true
+  only: false
 # Throwing a carried Grunt. Unlike the rest of this item these change the
 # simulation (where the body goes), so peers in one match share one package.
 # cap_mps: the fastest a throw leaves the hand; gain and spin_gain scale the

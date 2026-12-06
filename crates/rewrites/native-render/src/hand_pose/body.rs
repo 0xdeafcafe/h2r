@@ -860,6 +860,14 @@ pub struct ReportPart {
     pub vertices: usize,
     /// Its triangles the near clip cut.
     pub clipped: usize,
+    /// Its triangles the draw keeps (not cut by the near clip or the live
+    /// cuts), and of those, the ones whose geometric normal
+    /// `(b - a) x (c - a)` points at the eye ([`facing_cells`]). An eye
+    /// inside a closed shell sees every face from its back: `facing` 0 or
+    /// `kept` there, where from outside about half face it. 0 for a folded
+    /// part or one with no cells.
+    pub kept: usize,
+    pub facing: usize,
     /// Why it was not drawn ([`part_why`]); `None` when drawn.
     pub why: Option<String>,
 }
@@ -1005,6 +1013,13 @@ pub fn describe(report: &mut Report, rig: &BodyRig, unit: &[NodeMatrix], drawn: 
     };
     let axes = [unit_axis(head.forward), unit_axis(head.left), unit_axis(head.up)];
     let mut nearest_drawn: Option<f32> = None;
+    // Each section with a drawn part's cells, skinned once.
+    let mut section_points: Vec<Option<Vec<Option<V>>>> = vec![None; rig.section_skin.len()];
+    for p in rig.parts.iter().filter(|p| !p.cells.is_empty() && !folded.contains(&(p.section, p.part))) {
+        if let Some(slot) = section_points.get_mut(usize::from(p.section)).filter(|slot| slot.is_none()) {
+            *slot = Some(rig.section_skin[usize::from(p.section)].iter().map(|v| v.as_ref().map(|v| skin_point(v, drawn))).collect());
+        }
+    }
     report.parts = rig
         .parts
         .iter()
@@ -1029,7 +1044,18 @@ pub fn describe(report: &mut Report, rig: &BodyRig, unit: &[NodeMatrix], drawn: 
                     }
                 }
             }
-            let clipped = clips.iter().find(|c| c.section == p.section && c.part == p.part).map_or(0, |c| c.clipped);
+            let clip = clips.iter().find(|c| c.section == p.section && c.part == p.part);
+            let clipped = clip.map_or(0, |c| c.clipped);
+            let (kept, facing) = match section_points.get(usize::from(p.section)).and_then(Option::as_ref) {
+                Some(points) if !folded => {
+                    let kept: Vec<[u16; 3]> = match clip {
+                        Some(c) => c.visible.iter().filter_map(|&k| p.cells.get(usize::from(k)).copied()).collect(),
+                        None => p.cells.clone(),
+                    };
+                    (kept.len(), facing_cells(&kept, points, eye))
+                }
+                _ => (0, 0),
+            };
             let range = bounds(points.iter().map(|q| {
                 let d = sub(*q, eye);
                 [dot(d, axes[0]), dot(d, axes[1]), dot(d, axes[2])]
@@ -1045,6 +1071,8 @@ pub fn describe(report: &mut Report, rig: &BodyRig, unit: &[NodeMatrix], drawn: 
                 eye_max: range.map(|r| r.1),
                 vertices: points.len(),
                 clipped,
+                kept,
+                facing,
                 why: None,
             }
         })
@@ -1095,6 +1123,22 @@ pub fn sternum(rig: &BodyRig, nodes: &[NodeMatrix], heading: V) -> Option<V> {
         .copied()
         .collect();
     skin_points(&skin, nodes).into_iter().filter(|p| p[2] > mid).max_by(|a, b| dot(*a, h).total_cmp(&dot(*b, h)))
+}
+
+/// Of `cells` (triangles by index into `points`, a section's vertices as
+/// drawn), how many have the geometric normal `(b - a) x (c - a)` pointing
+/// at `eye`. A cell with a vertex not skinned counts as not facing.
+pub fn facing_cells(cells: &[[u16; 3]], points: &[Option<V>], eye: V) -> usize {
+    cells
+        .iter()
+        .filter(|cell| {
+            let at = |i: u16| points.get(usize::from(i)).copied().flatten();
+            let (Some(a), Some(b), Some(c)) = (at(cell[0]), at(cell[1]), at(cell[2])) else { return false };
+            let (u, v) = (sub(b, a), sub(c, a));
+            let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+            dot(n, sub(eye, a)) > 0.0
+        })
+        .count()
 }
 
 /// The least and the greatest of `points` on each axis; `None` for none.

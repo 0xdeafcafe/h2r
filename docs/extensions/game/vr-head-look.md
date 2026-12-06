@@ -1568,6 +1568,7 @@ row is the unit's render model alone), so there is no weapon knob.
 | `own_body.chest_cut` | 0 (off) | Skips the body's triangles whose every vertex stands higher than the neck pivot less this many world units. Large: belt and legs only. Small: a chest plate |
 | `own_body.draw_arms_tp` | true | false never draws the third-person arm parts (`BodyRig::arm_part`) |
 | `arm_ik.upper_arm` | true | false collapses the first-person upper arms at once (`arms::pose_with`, the `collapse_below` path), leaving forearms and hands |
+| `own_body.only` | false | Debug: true draws the own body alone, without the first-person arms and gun (`viewmodels::extract`), so a capture shows what the body draws |
 
 The unit's own render model is the source: the sim poses it with the
 unit's own node matrices, so its legs are the sim's animation with nothing

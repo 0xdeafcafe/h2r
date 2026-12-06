@@ -44,6 +44,13 @@ pub struct VrBodyPart {
     pub vertices: usize,
     /// Its triangles the near clip cut.
     pub clipped: usize,
+    /// Its triangles the draw keeps, and of those the ones whose
+    /// geometric normal `(b - a) x (c - a)` points at the eye: 0 or all of
+    /// `kept` puts the eye inside the part's shell, seeing its back faces.
+    #[serde(default)]
+    pub kept: usize,
+    #[serde(default)]
+    pub facing: usize,
     /// Why it did not draw: folded, the reason the first-person walk left
     /// it or its record out, or its section with no record. Null when
     /// drawn.

@@ -456,4 +456,94 @@ mod tests {
         refuse_drawn(9, "a test");
         assert!(!refused(9, UNIT_MODEL));
     }
+
+    /// The sternum `vr.body` reports is where the draw puts it: the posed
+    /// nodes go through the private pose's bytes (`write_node`, read back
+    /// as `palette::matrix` reads them), each times its inverse rest frame
+    /// (`palette::compose`, the palette's rows), the vertex skinned by
+    /// those rows with its weights, and seen in the head's frame looking
+    /// 60 degrees down. Rest frames turned about the vertical and a
+    /// blended sternum vertex keep the axes and the weights honest.
+    #[test]
+    fn the_reported_sternum_is_where_the_palette_rows_draw_it() {
+        use frame_scene::NodeMatrix;
+        use native_render::hand_pose::body::{self, BodyRig};
+        type V = [f32; 3];
+        let yaw = |a: f32, position: V| {
+            let (s, c) = a.sin_cos();
+            NodeMatrix { scale: 1.0, forward: [c, s, 0.0], left: [-s, c, 0.0], up: [0.0, 0.0, 1.0], position }
+        };
+        let dot = |a: V, b: V| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let cross = |a: V, b: V| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        // Name, parent, rest frame (model space, +x forward, +z up).
+        let skeleton: [(&str, i16, NodeMatrix); 5] = [
+            ("pelvis", -1, yaw(0.1, [0.0, 0.0, 0.33])),
+            ("spine1", 0, yaw(-0.2, [0.0, 0.0, 0.46])),
+            ("neck", 1, yaw(0.3, [0.0, 0.0, 0.55])),
+            ("head", 2, yaw(0.0, [0.0, 0.0, 0.58])),
+            ("l_thigh", 0, yaw(0.05, [0.0, 0.03, 0.31])),
+        ];
+        let names: Vec<Option<&str>> = skeleton.iter().map(|n| Some(n.0)).collect();
+        let parents: Vec<i16> = skeleton.iter().map(|n| n.1).collect();
+        let inverse: Vec<NodeMatrix> = skeleton.iter().map(|n| native_render::hand_pose::inverse(&n.2)).collect();
+        // The sternum, the chest's front (spine1 0.8, pelvis 0.2); a chest
+        // vertex behind it; the belt; a thigh; the helmet.
+        const STERNUM: usize = 0;
+        let vertices: Vec<(V, [u16; 4], [f32; 4])> = vec![
+            ([0.07, 0.0, 0.48], [1, 0, u16::MAX, u16::MAX], [0.8, 0.2, 0.0, 0.0]),
+            ([0.03, 0.02, 0.47], [1, u16::MAX, u16::MAX, u16::MAX], [1.0, 0.0, 0.0, 0.0]),
+            ([0.05, 0.0, 0.36], [0, 1, u16::MAX, u16::MAX], [0.6, 0.4, 0.0, 0.0]),
+            ([0.02, 0.03, 0.2], [4, u16::MAX, u16::MAX, u16::MAX], [1.0, 0.0, 0.0, 0.0]),
+            ([0.0, 0.0, 0.62], [3, u16::MAX, u16::MAX, u16::MAX], [1.0, 0.0, 0.0, 0.0]),
+        ];
+        let mut rig = BodyRig::new(&names, &parents, &inverse, vertices.clone());
+        rig.add_part(&inverse, 0, 0, vertices.clone());
+        // The unit at (5, 5) facing 30 degrees left of +x, posed at rest.
+        let unit_frame = yaw(0.5236, [5.0, 5.0, 0.0]);
+        let unit: Vec<NodeMatrix> = skeleton.iter().map(|n| unit_frame.compose(&n.2)).collect();
+        let facing = unit_frame.forward;
+        // The head 60 degrees down along a heading 100 degrees from +x.
+        let (hs, hc) = 100f32.to_radians().sin_cos();
+        let heading = [hc, hs, 0.0];
+        let (ps, pc) = 60f32.to_radians().sin_cos();
+        let forward = [pc * hc, pc * hs, -ps];
+        let up = [ps * hc, ps * hs, pc];
+        let head = NodeMatrix { scale: 1.0, forward, left: cross(up, forward), up, position: [5.02, 5.04, 0.66] };
+        let anchor = native_render::hand_pose::BodyAnchor { head, heading };
+        let t = frame_types::vr_tuning::OwnBody { enabled: true, ..Default::default() };
+        let mut nodes = unit.clone();
+        body::pose(&mut nodes, &rig, facing, &anchor, [false, false], &t).unwrap();
+        let mut report = Report::default();
+        body::describe(&mut report, &rig, &unit, &nodes, &anchor.head, anchor.heading, t.near_eye, &[]);
+        let (reported, angle) = (report.sternum_eye.unwrap(), report.sternum_angle.unwrap());
+
+        // The draw: the pose through the row's bytes, the palette's rows.
+        let m = guest();
+        let mut scratch = Staged::new(&m);
+        let pose = sections::FIRST_PERSON_MODELS + 0xc;
+        let size = frame_scene::NODE_MATRIX_SIZE as u32;
+        for (i, node) in nodes.iter().enumerate() {
+            write_node(&mut scratch, pose + i as u32 * size, node).unwrap();
+        }
+        let rows: Vec<[f32; 12]> = (0..nodes.len() as u32)
+            .map(|i| palette::compose(palette::matrix(&scratch, pose + i * size, i, false).unwrap(), inverse[i as usize]))
+            .collect();
+        let (p, indices, weights) = vertices[STERNUM];
+        let mut drawn = [0.0f32; 3];
+        for (&n, &w) in indices.iter().zip(&weights).filter(|(_, w)| **w > 0.0) {
+            let r = &rows[usize::from(n)];
+            for axis in 0..3 {
+                drawn[axis] += w * (r[axis * 4] * p[0] + r[axis * 4 + 1] * p[1] + r[axis * 4 + 2] * p[2] + r[axis * 4 + 3]);
+            }
+        }
+        let d = [0, 1, 2].map(|k| drawn[k] - head.position[k]);
+        let in_eye = [dot(d, head.forward), dot(d, head.left), dot(d, head.up)];
+        let drawn_angle = (in_eye[0] / dot(d, d).sqrt()).clamp(-1.0, 1.0).acos().to_degrees();
+        assert!(
+            reported.iter().zip(&in_eye).all(|(a, b)| (a - b).abs() < 1e-4),
+            "reported sternum {reported:?}, drawn {in_eye:?}"
+        );
+        assert!((angle - drawn_angle).abs() < 0.05, "reported {angle} degrees, drawn {drawn_angle}");
+        assert!(in_eye[0] > 0.0, "the sternum is ahead of the eye: {in_eye:?}");
+    }
 }
