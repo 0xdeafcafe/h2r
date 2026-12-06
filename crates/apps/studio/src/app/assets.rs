@@ -126,6 +126,7 @@ pub fn item_kind(item: &Item) -> &'static str {
         ItemKind::VrGrip => "VR poses",
         ItemKind::VrTuning => "VR tuning",
         ItemKind::SkyClouds => "Sky",
+        ItemKind::Lightmap => "Lighting",
         ItemKind::MapVariant => super::forge_variants::VARIANTS_KIND,
         _ => "Other",
     }

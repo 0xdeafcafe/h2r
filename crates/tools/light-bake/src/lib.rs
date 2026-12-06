@@ -26,7 +26,9 @@ pub mod solve;
 pub mod sun;
 pub mod transport;
 
-pub use bsp::{BAKE_VERSION, BspInput, PageSpec, SunBake, Tier, bake_bsp, state_hash};
+pub use bsp::{BAKE_VERSION, BspInput, PageSpec, SunBake, Tier, bake_bsp};
+/// The wgpu the bake runs on, for a caller that hands it the game's device.
+pub use wgpu;
 
 #[cfg(test)]
 mod tests;

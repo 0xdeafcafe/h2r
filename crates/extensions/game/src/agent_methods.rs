@@ -912,6 +912,19 @@ pub fn add_host_methods(agent: &agent::Agent) {
     agent::render::add_frame_methods(agent, &agent::render::CAPTURE, &agent::render::HOSTED);
     #[cfg(feature = "gpu")]
     agent::render::clip::add_methods(agent);
+    // lighting.state and lighting.bake (docs/extensions/agent/agent-api.md,
+    // "lighting"): each loaded BSP's lightmap source and the game's bake.
+    #[cfg(feature = "gpu")]
+    {
+        use crate::lightmap_queue::{self, Refused};
+        agent.add_method(method::LIGHTING_STATE, Access::Read, |_| Ok(lightmap_queue::state()));
+        agent.add_method(method::LIGHTING_BAKE, Access::Act, |p| {
+            lightmap_queue::bake(&p).map_err(|r| match r {
+                Refused::Params(m) => RpcError::new(code::INVALID_PARAMS, m),
+                Refused::Unavailable(m) => RpcError::new(code::UNAVAILABLE, m),
+            })
+        });
+    }
     // profile.gpu: the native renderer's timestamp queries (gfx::timing).
     #[cfg(feature = "gpu")]
     agent.set_gpu_source(Box::new(crate::render_probe::gpu::RendererGpu));

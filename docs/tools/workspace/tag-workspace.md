@@ -303,7 +303,8 @@ A package travels as a folder, a `.h2pkg` or through Live. The archive
 (`workspace::h2pkg`) is `H2PKG 1` then, per file, `file <bytes> <sha256>
 <path>` and the bytes: the manifest, the lock, `patches.yaml` and the
 files the manifest names. It holds text and our own sources only: a path
-out of the package, a cache map, a `.h2tag`, disc files, model weights or
+out of the package, a cache map, a `.h2tag`, a `.h2lm` lightmap bundle or
+`.h2gi` transport cache, disc files, model weights or
 a voice dataset is refused both when it is made and when it is read, and so
 is a file the tag store holds (`package_doc::exportable`).
 

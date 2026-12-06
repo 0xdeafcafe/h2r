@@ -51,6 +51,8 @@ pub fn forbidden_name(path: &str) -> Option<&'static str> {
         Some("h2tag") => Some("a .h2tag bundle"),
         Some("xbe" | "iso" | "xiso") => Some("disc files"),
         Some("safetensors" | "ckpt" | "pt" | "pth") => Some("model weights"),
+        Some("h2lm") => Some("a lightmap bundle (each machine bakes its own from the recipe)"),
+        Some("h2gi") => Some("a light transport cache (each machine bakes its own)"),
         _ => None,
     }
 }
@@ -165,7 +167,7 @@ mod tests {
             let one = BTreeMap::from([(bad.to_owned(), vec![1])]);
             assert!(pack(&one).is_err(), "{bad:?}");
         }
-        for bad in ["lockout.map", "x.h2tag", "disc.iso", "w.safetensors", "weights/x.txt"] {
+        for bad in ["lockout.map", "x.h2tag", "disc.iso", "w.safetensors", "weights/x.txt", "lightmaps/a.h2lm", "transport.h2gi"] {
             let one = BTreeMap::from([(bad.to_owned(), vec![1])]);
             assert!(pack(&one).is_err(), "{bad:?}");
         }

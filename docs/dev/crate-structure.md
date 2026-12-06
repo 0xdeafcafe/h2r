@@ -74,7 +74,7 @@ private `use game_core::*;` at its root and a `pub use` in the `game` façade:
 | Crate | Holds |
 |---|---|
 | `game-vr` | the headset: head pose and eye stream, hand aim, grip and interact hooks, VR capture |
-| `game-render` | the render glue (`render_glue`, `scene_glue`, the `native_*` and `render_*` modules), HUD and overlay draws, the loading screen, relighting, the live instances' draws, the VR grip, VR tuning and sky clouds packages, the flare store, `h1_cinematics` and the debug views |
+| `game-render` | the render glue (`render_glue`, `scene_glue`, the `native_*` and `render_*` modules), HUD and overlay draws, the loading screen, relighting and the lightmap bake queue, the live instances' draws, the VR grip, VR tuning and sky clouds packages, the flare store, `h1_cinematics` and the debug views |
 | `game-h1` | Halo 1: command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, HUD text and the script builtins, which call `h1_cinematics` through a second private glob over `game-render` |
 | `game-superbounce` | the Superbounce mode, the Pogo Stick, the practice bot and teabag |
 | `game-rules` | the rules script runtime, the Firefight host, `actor_net` and `objective_hud`; `game` takes it behind its `rules` feature |
