@@ -249,6 +249,23 @@ fn bundle_round_trips_through_a_file() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The transfer survives the manifest's text, and a bundle written
+/// without one reads back without one (the game refuses it).
+#[test]
+fn the_transfer_round_trips_and_its_absence_reads_as_none() {
+    let mut b = halo2_sample();
+    let none = Bundle::from_bytes(&b.to_bytes().unwrap()).unwrap();
+    assert_eq!(none.manifest.transfer, None);
+    for t in [Transfer::Linear, Transfer::Gamma22] {
+        b.manifest.transfer = Some(t);
+        let back = Bundle::from_bytes(&b.to_bytes().unwrap()).unwrap();
+        assert_eq!(back.manifest.transfer, Some(t));
+    }
+    assert_eq!(Transfer::Linear.encode([0.25, 2.0, 0.0]), [0.25, 2.0, 0.0]);
+    let g = Transfer::Gamma22.encode([0.25, 1.0, -1.0]);
+    assert!((g[0] - 0.25f32.powf(1.0 / 2.2)).abs() < 1e-6 && g[1] == 1.0 && g[2] == 0.0, "{g:?}");
+}
+
 #[test]
 fn halo2_layer_names_are_unchanged() {
     let b = Bundle::from_bytes(&halo2_sample().to_bytes().unwrap()).unwrap();

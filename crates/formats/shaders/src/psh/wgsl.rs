@@ -306,7 +306,8 @@ pub struct LightmapArmBlock {
     pub k: [f32; 4],
     /// `x`: `s`, the vectors' scale (`content::lightmap_bundle::HALO2_VECTOR_SCALE`);
     /// `y`: 1 where the shade is the cascades' lit fraction (Dynamic), 0
-    /// where it is the baked `V`.
+    /// where it is the baked `V`; `z`: 1 where the light is drawn to the
+    /// power 1 / 2.2 (`content::lightmap_bundle::Transfer::Gamma22`).
     pub p: [f32; 4],
 }
 
@@ -319,6 +320,13 @@ impl LightmapArmBlock {
     /// `live` (Lighting Dynamic) and by the baked `V` otherwise.
     pub fn bundle(k: [f32; 3], s: f32, live: bool) -> Self {
         Self { k: [k[0], k[1], k[2], 1.0], p: [s, if live { 1.0 } else { 0.0 }, 0.0, 0.0] }
+    }
+
+    /// This block with the light drawn to the power 1 / 2.2 when `gamma`:
+    /// the bundle's transfer to the retail page's value.
+    pub fn with_gamma(mut self, gamma: bool) -> Self {
+        self.p[2] = if gamma { 1.0 } else { 0.0 };
+        self
     }
 
     /// The block under which the arm draws the stage's own page.
@@ -337,7 +345,8 @@ const LIGHTMAP_ARM_WGSL: &str = r#"
 struct XpsLmArm {
     // rgb: the sun's colour times its power; w: 1 where the bundle draws.
     k: vec4f,
-    // x: the vectors' scale s; y: 1 where the cascades shade the sun.
+    // x: the vectors' scale s; y: 1 where the cascades shade the sun;
+    // z: 1 where the light is drawn to the power 1 / 2.2.
     p: vec4f,
 }
 @group(1) @binding(16) var xps_lm_ambient: texture_2d<f32>;
@@ -354,6 +363,11 @@ fn xps_lm_normal(v: vec3f) -> vec3f {
         return vec3f(0.0, 0.0, 1.0);
     }
     return v / l;
+}
+
+// The bundle's light, linear in page units, as the retail page's value.
+fn xps_lm_encode(e: vec3f) -> vec3f {
+    return select(e, pow(max(e, vec3f(0.0)), vec3f(1.0 / 2.2)), xps_lm.p.z > 0.5);
 }
 "#;
 
@@ -1516,7 +1530,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                         };
                         let layer = |t: &str| format!("{func}({t}, xps_samp{i}, suv{lod})");
                         format!(
-                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let page = {};\n        let lm_a = {};\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_s = {};\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lit = xps_sun_lit(xps_frag, {normal});\n        let shade = select(lm_s.w, lit, xps_lm.p.y > 0.5);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e = xps_lightmap_irradiance(XPS_LM_HALO2, lm_a, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, xps_lm.k.rgb, shade);\n        t{i} = select(page, vec4f(e, page.a), xps_lm.k.w > 0.5);\n    }}",
+                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let page = {};\n        let lm_a = {};\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_s = {};\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lit = xps_sun_lit(xps_frag, {normal});\n        let shade = select(lm_s.w, lit, xps_lm.p.y > 0.5);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e = xps_lightmap_irradiance(XPS_LM_HALO2, lm_a, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, xps_lm.k.rgb, shade);\n        t{i} = select(page, vec4f(xps_lm_encode(e), page.a), xps_lm.k.w > 0.5);\n    }}",
                             sample2(&format!("{tc}.xy / {tc}.w")),
                             layer("xps_lm_ambient"),
                             layer("xps_lm_red"),

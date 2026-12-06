@@ -4023,9 +4023,17 @@ impl ProgramSet {
         &mut self, device: &wgpu::Device, queue: &wgpu::Queue, world: &World,
         bundle: &content::lightmap_bundle::Bundle, k: [f32; 3], to_sun: Option<[f32; 3]>,
     ) -> Result<(), &'static str> {
-        use content::lightmap_bundle::HALO2_VECTOR_SCALE;
+        use content::lightmap_bundle::{HALO2_VECTOR_SCALE, Transfer};
         use psh::LightmapArmBlock;
-        let blocks = [false, true].map(|live| crate::bundle_world::block(device, LightmapArmBlock::bundle(k, HALO2_VECTOR_SCALE, live)));
+        // The bundle's light is linear in page units; the arm encodes it
+        // as the retail page's value (gpu-lightmaps.md, "Units").
+        let gamma = match bundle.manifest.transfer {
+            Some(Transfer::Linear) => false,
+            Some(Transfer::Gamma22) => true,
+            None => return Err("the bundle names no transfer: it was baked before page units"),
+        };
+        let blocks = [false, true]
+            .map(|live| crate::bundle_world::block(device, LightmapArmBlock::bundle(k, HALO2_VECTOR_SCALE, live).with_gamma(gamma)));
         let mut out = BundleBatches { batches: [Vec::new(), Vec::new()], pages: HashMap::new(), blocks, to_sun };
         let mut groups: HashMap<(u16, LightmapKey), [BatchTextures; 2]> = HashMap::new();
         for batch in &world.batches {
@@ -6085,12 +6093,18 @@ mod tests {
             &mut |_| None, &mut |_| Some(Image::solid([10, 50, 90, 255])),
         );
         let level = Level { ambient: vec![0], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };
-        let bundle = Bundle {
+        let mut bundle = Bundle {
             manifest: Manifest::new("test", 0, 0, 0, content::Sha256([0; 32]), "draft", 1, Vec::new()),
             pages: vec![Page { index: 0, width: 1, height: 1, mips: vec![level] }],
             sh_pages: Vec::new(),
             streams: Vec::new(),
         };
+        assert_eq!(
+            set.install_bundle(&ctx.device, &ctx.queue, &world, &bundle, [0.0; 3], None).err(),
+            Some("the bundle names no transfer: it was baked before page units"),
+            "a bundle baked before page units would draw 255 times over"
+        );
+        bundle.manifest.transfer = Some(content::lightmap_bundle::Transfer::Linear);
         set.install_bundle(&ctx.device, &ctx.queue, &world, &bundle, [0.0; 3], None)
             .expect("an accumulating lightmap pass takes the bundle");
         let target = accumulation_target(&ctx.device);

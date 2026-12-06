@@ -344,6 +344,7 @@ fn a_closed_box_bakes_a_bundle_on_the_gpu() {
         mesh: &mesh,
         pages: &pages,
         suns: &suns,
+        transfer: content::lightmap_bundle::Transfer::Gamma22,
         sky: &dark_sky,
         sky_table: None,
     };
@@ -355,6 +356,7 @@ fn a_closed_box_bakes_a_bundle_on_the_gpu() {
     assert_eq!((m.tier.as_str(), m.scale, m.suns.len()), ("draft", 1, 1));
     assert_eq!((m.map_checksum, m.structure_checksum), (7, 9));
     assert_eq!(m.state_hash, Sha256::of(b"invented state"), "named by the state it was given");
+    assert_eq!(m.transfer, Some(content::lightmap_bundle::Transfer::Gamma22), "the transfer it was given");
     let page = &baked.bundle.pages[0];
     assert_eq!(page.mips.len(), 3);
     let want = std::f32::consts::PI * RHO * RHO * RADIANCE;

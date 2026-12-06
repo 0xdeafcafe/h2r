@@ -182,6 +182,9 @@ fn read_bundle(
             Ok(m) if m.structure_checksum != checksum || m.map_checksum != map_checksum => {
                 why.push(format!("{name}: for another revision of {map} BSP {index}"));
             }
+            // Its light is in the stored units of the retail page and would
+            // draw 255 times over (gpu-lightmaps.md, "Units").
+            Ok(m) if m.transfer.is_none() => why.push(format!("{name}: baked before page units; bake it again")),
             Ok(m) => candidates.push((name, path, m)),
         }
     }
@@ -241,7 +244,8 @@ impl ObjectLight {
             x.is_finite().then(|| (x as i64).rem_euclid(i64::from(n.max(1))) as u32)
         };
         let at = lightmap_bundle::Texel { page, mip: 0, x: texel(u, p.width)?, y: texel(v, p.height)? };
-        Some(self.bundle.sample(at)?.irradiance([0.0, 0.0, 1.0], &self.suns))
+        let light = self.bundle.sample(at)?.irradiance([0.0, 0.0, 1.0], &self.suns);
+        Some(self.bundle.manifest.transfer.map_or(light, |t| t.encode(light)))
     }
 }
 
@@ -483,7 +487,8 @@ mod tests {
     fn write_bundle(dir: &Path, name: &str, structure: u32) -> std::path::PathBuf {
         use lightmap_bundle::{Level, Manifest, Page, Sun, rgb9e5_pack};
         let sun = Sun { sky: 0, light: 0, direction: [0.0, 0.0, 1.0], colour: [0.5, 0.4, 0.3] };
-        let manifest = Manifest::new("invented", 71, structure, 1, Sha256::of(name.as_bytes()), "draft", 1, vec![sun]);
+        let mut manifest = Manifest::new("invented", 71, structure, 1, Sha256::of(name.as_bytes()), "draft", 1, vec![sun]);
+        manifest.transfer = Some(lightmap_bundle::Transfer::Linear);
         let level = Level {
             ambient: vec![rgb9e5_pack([0.25; 3]); 2],
             sh: [vec![[0; 4]; 2], vec![[0; 4]; 2], vec![[0; 4]; 2]],
@@ -508,7 +513,8 @@ mod tests {
             // A second sun the arm does not draw: no term here either.
             Sun { sky: 0, light: 1, direction: [0.0, 0.0, 1.0], colour: [9.0; 3] },
         ];
-        let manifest = Manifest::new("invented", 71, 89, 1, Sha256::of(b"objects"), "draft", 1, suns);
+        let mut manifest = Manifest::new("invented", 71, 89, 1, Sha256::of(b"objects"), "draft", 1, suns);
+        manifest.transfer = Some(lightmap_bundle::Transfer::Linear);
         let ambient = [[0.25, 0.125, 0.0625], [0.5, 0.25, 0.75]];
         // Texel 0 open and tilted from the sun, texel 1 under an occluder.
         let sun = [[40, 0, 100, 127], [0, 0, 127, 0]];
@@ -518,6 +524,9 @@ mod tests {
             suns: vec![sun.to_vec(), vec![[0, 0, 127, 127]; 2]],
         };
         let page = Page { index: 4, width: 2, height: 1, mips: vec![level] };
+        let mut gamma = Bundle::halo2(manifest.clone(), vec![page.clone()]);
+        gamma.manifest.transfer = Some(lightmap_bundle::Transfer::Gamma22);
+        let gamma = ObjectLight::new(std::sync::Arc::new(gamma));
         let light = ObjectLight::new(std::sync::Arc::new(Bundle::halo2(manifest, vec![page])));
         let want = |x: usize| -> [f32; 3] {
             let a = rgb9e5_unpack(rgb9e5_pack(ambient[x]));
@@ -528,6 +537,8 @@ mod tests {
         let open = light.at(4, 0.25, 0.5).unwrap();
         assert!(close(open, want(0)), "{open:?} {:?}", want(0));
         assert!(open[0] > rgb9e5_unpack(rgb9e5_pack(ambient[0]))[0], "the sun lights the open texel");
+        // A 2.2 transfer: the light as the retail page's value, as the arm draws it.
+        assert!(close(gamma.at(4, 0.25, 0.5).unwrap(), want(0).map(|c| c.powf(1.0 / 2.2))));
         let shut = light.at(4, 0.75, 0.5).unwrap();
         assert!(close(shut, rgb9e5_unpack(rgb9e5_pack(ambient[1]))), "under the occluder: the ambient alone");
         assert!(close(light.at(4, 1.25, -0.5).unwrap(), want(0)), "the coordinates wrap");
@@ -548,6 +559,20 @@ mod tests {
         assert_eq!(picked.bundle.pages[0].index, 4);
         assert_eq!(picked.bundle.manifest.suns[0].colour, [0.5, 0.4, 0.3]);
         assert!(picked.bytes > 0);
+    }
+
+    /// A Halo 2 bundle that names no transfer was baked in the retail
+    /// page's stored units, and would draw 255 times over: refused by name.
+    #[test]
+    fn a_bundle_baked_before_page_units_is_refused() {
+        let dir = Temp::new();
+        let path = write_bundle(&dir.0, "old.h2lm", 89);
+        let mut old = Bundle::read(&path).unwrap();
+        old.manifest.transfer = None;
+        old.write(&path).unwrap();
+        let Err(why) = read_bundle(&dir.0, "invented", 1, 89, 71, None) else { panic!("an old bundle was taken") };
+        let why = why.to_string();
+        assert!(why.contains("old.h2lm: baked before page units"), "{why}");
     }
 
     /// A bundle of the same structure for another state is taken, stale;

@@ -93,6 +93,8 @@ fn the_blocks_bytes_are_the_wgsl_layout() {
     let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
     assert_eq!([f(0), f(1), f(2), f(3), f(4), f(5)], [0.5, 0.25, 0.125, 1.0, 4.0, 1.0]);
     assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, false).p[1], 0.0);
+    assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, false).p[2], 0.0, "linear unless asked");
+    assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, false).with_gamma(true).p[2], 1.0);
     assert_eq!(LightmapArmBlock::retail().to_bytes(), vec![0; 32]);
 }
 
@@ -389,11 +391,15 @@ fn gpu_the_draw_is_the_layers_sum_and_dynamic_with_s_equal_v_is_retail() {
     // the baked shade.
     let stale = draw(&gpu, &w, LightmapArmBlock::bundle(w.k, HALO2_VECTOR_SCALE, false), true);
     assert_eq!(stale, retail);
+    // A bundle whose fit found a 2.2 transfer draws its light encoded.
+    let gamma = draw(&gpu, &w, LightmapArmBlock::bundle(w.k, HALO2_VECTOR_SCALE, false).with_gamma(true), false);
     for x in 0..TEXELS {
         let want = w.sum(x);
         let alpha = f32::from(w.page[x][3]) / 255.0;
         for c in 0..3 {
             assert!(common::close(retail[x][c], want[c], 1e-4), "texel {x} channel {c}: gpu {} sum {}", retail[x][c], want[c]);
+            let encoded = want[c].max(0.0).powf(1.0 / 2.2);
+            assert!(common::close(gamma[x][c], encoded, 1e-4), "texel {x} channel {c}: gamma {} want {encoded}", gamma[x][c]);
             assert!(
                 common::close(dynamic[x][c], retail[x][c], 1e-5),
                 "texel {x} channel {c}: Dynamic {} Retail {}",
