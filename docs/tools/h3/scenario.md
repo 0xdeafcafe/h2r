@@ -59,7 +59,7 @@ The tag placed is a collection (`itmc`; `vehc` for a vehicle): the netgame equip
 | `objects\powerups\over_shield\over_shield` | `multiplayer\powerups\powerup_super_shield` |
 | `objects\powerups\active_camouflage\active_camouflage` | `multiplayer\powerups\powerup_invisibility` |
 
-A tag no collection or several hold (the warthog: `single_vehicles\warthog`, `warthog_gauss`) is a named error and the item is not placed. A `halo1` build swaps each collection's entry by role (`workspace::sandbox_source`). The import prints a `row` per item tag: role, Halo 2 tag, Halo 1 tag (the flamethrower maps to the shotgun). No package offers the Halo 3 file as a sandbox: the store holds no Halo 3 weapon until slice 13.
+A tag no collection or several hold (the warthog: `single_vehicles\warthog`, `warthog_gauss`) is a named error and the item is not placed. A `halo1` build swaps each collection's entry by role (`workspace::sandbox_source`). The import prints a `row` per item tag: role, Halo 2 tag, Halo 1 tag (the flamethrower maps to the shotgun). The `halo3` package offers the Halo 3 file as a sandbox: the import converts its weapons and equipment, and a `halo3` build swaps each collection's entry to them by role ([weapons.md](weapons.md)).
 
 | Halo 3 role Halo 2 lacks | Halo 3 tag (named, not placed) |
 |---|---|
@@ -89,7 +89,7 @@ Fog is authored: `content/halo3/levels/<stem>.toml` gives `base`, `[fog]` (`colo
 | # | Step |
 |---|---|
 | 1 | Read the scenario (`halo3\<scenario path>.scnr`), level content, three sandbox files, bases, the store's multiplayer collections. Halo 2 must be extracted (`h2 tags extract`) |
-| 2 | Convert and put every object a scenery, machine or control placement names, and the sky ([objects.md](objects.md)) |
+| 2 | Convert and put every object a scenery, machine or control placement names, and the sky ([objects.md](objects.md)); then each weapon and equipment row of `halo3.sandbox.yaml` the map holds (`item_step`, [weapons.md](weapons.md)), its losses under `halo3\<scenario path>\items.scnr` (`items_key`) |
 | 3 | Put the stored shader or a copy of `shaders\invalid` under each material key the BSPs and render models name (`halo3\<render method path>.shad`; [materials.md](materials.md), "The stored material") |
 | 4 | Convert and put the scenario; record unmapped entries. A key the object step put goes under `halo3\<scenario path>\objects.scnr` (`losses_key`) since the level reaches it |
 | 5 | Enter the level (`Store::add_level`, sandbox `halo2`) with the base map's and the import's variants. A missing or errored closure key, or a base with no manifest, refuses the level, named |

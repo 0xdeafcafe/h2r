@@ -1,0 +1,70 @@
+# damage_effect: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+group jpt! 0xf0 damage_effect
+  0x0 rangef radius
+  0x8 f32 cutoff_scale
+  0xc flags32 effect_flags 0=don_t_scale_damage_by_distance 1=area_damage_players_only
+  0x10 enum16 side_effect 0=none 1=harmless 2=lethal_to_the_unsuspecting 3=emp
+  0x12 enum16 category 0=none 1=falling 2=bullet 3=grenade 4=high_explosive 5=sniper 6=melee 7=flame 8=mounted_weapon 9=vehicle 10=plasma 11=needle 12=shotgun
+  0x14 flags32 flags 0=does_not_hurt_owner 1=can_cause_headshots 2=pings_resistant_units 3=does_not_hurt_friends 4=does_not_ping_units 5=detonates_explosives 6=only_hurts_shields 7=causes_flaming_death 8=damage_indicators_always_point_down 9=skips_shields 10=only_hurts_one_infection_form 11=transfer_damage_always_uses_minimum 12=infection_form_pop 13=ignore_seat_scale_for_direct_damage 14=forces_hard_ping_if_body_damage 15=does_not_hurt_players 16=does_not_overcombine 17=enables_special_death 18=cannot_cause_betrayals 19=uses_old_emp_behavior 20=ignores_damage_resistance 21=force_special_kill_on_death 22=cause_magic_deceleration
+  0x18 f32 area_of_effect_core_radius
+  0x1c f32 damage_lower_bound
+  0x20 rangef damage_upper_bound
+  0x28 degree damage_inner_cone_angle
+  0x2c degree damage_outer_cone_angle
+  0x30 f32 active_camouflage_damage
+  0x34 f32 stun
+  0x38 f32 maximum_stun
+  0x3c f32 stun_time
+  0x40 f32 instantaneous_acceleration
+  0x44 f32 rider_direct_damage_scale
+  0x48 f32 rider_maximum_transfer_damage_scale
+  0x4c f32 rider_minimum_transfer_damage_scale
+  0x50 stringid general_damage
+  0x54 stringid specific_damage
+  0x58 stringid custom_response_label
+  0x5c f32 ai_stun_radius
+  0x60 rangef ai_stun_bounds
+  0x68 f32 shake_radius
+  0x6c f32 emp_radius
+  0x70 f32 area_of_effect_spike_radius
+  0x74 f32 area_of_effect_spike_damage_bump
+  0x78 block player_responses 0x70
+    0x0 enum16 response_type 0=shielded 1=unshielded 2=all
+    0x2 i16 unknown_2
+    0x4 enum16 type 0=none 1=lighten 2=darken 3=max 4=min 5=invert 6=tint
+    0x6 enum16 priority 0=low 1=medium 2=high
+    0x8 f32 duration
+    0xc enum16 fade_function 0=linear 1=late 2=very_late 3=early 4=very_early 5=cosine 6=zero 7=one
+    0xe i16 unknown_e
+    0x10 f32 maximum_intensity
+    0x14 vector4 color
+    0x24 f32 low_frequency_vibration_duration
+    0x28 dataref low_frequency_vibration_function
+    0x3c f32 high_frequency_vibration_duration
+    0x40 dataref high_frequency_vibration_function
+    0x54 stringid effect_name
+    0x58 f32 duration_58
+    0x5c dataref effect_scale_function
+  0x84 tagref damage_response
+  0x94 f32 impulse_duration
+  0x98 enum16 fade_function 0=linear 1=late 2=very_late 3=early 4=very_early 5=cosine 6=zero 7=one
+  0x9a i16 unknown_9a
+  0x9c degree rotation
+  0xa0 f32 pushback
+  0xa4 rangef jitter
+  0xac f32 shake_duration
+  0xb0 enum16 falloff_function 0=linear 1=late 2=very_late 3=early 4=very_early 5=cosine 6=zero 7=one
+  0xb2 i16 unknown_b2
+  0xb4 f32 random_translation
+  0xb8 degree random_rotation
+  0xbc enum16 wobble_function 0=one 1=zero 2=cosine 3=cosine_variable_period 4=diagonal_wave 5=diagonal_wave_variable_period 6=slide 7=slide_variable_period 8=noise 9=jitter 10=wander 11=spark
+  0xbe i16 unknown_be
+  0xc0 f32 wobble_function_period
+  0xc4 f32 wobble_weight
+  0xc8 tagref sound
+  0xd8 f32 forward_velocity
+  0xdc f32 forward_radius
+  0xe0 f32 forward_exponent
+  0xe4 f32 outward_velocity
+  0xe8 f32 outward_radius
+  0xec f32 outward_exponent
