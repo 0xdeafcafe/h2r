@@ -582,6 +582,8 @@ mod materials {
         let mut g = globals();
         assert_eq!(append_materials(&mut g, &T::new(0x284).0, true), Ok(0));
         assert_eq!(materials(&g).count, 2);
+    }
+}
 
 /// Resolve the model from the Elite biped, even when their paths differ and
 /// a caller reads the model before either the biped or globals. Only the MP

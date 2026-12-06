@@ -886,6 +886,9 @@ impl Resolved {
             health: gameplay.health,
             hud: hud.hud,
             scoreboard: hud.scoreboard.clone(),
+            // Halo 3's ported global materials: surface physics, as the
+            // health model, follow the gameplay axis.
+            materials: gameplay.materials.clone(),
             player_multiplayer: bipeds.player_multiplayer.clone(),
             player_campaign: bipeds.player_campaign.clone(),
             player_arms: weapons.player_arms.clone(),

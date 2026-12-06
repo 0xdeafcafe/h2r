@@ -182,6 +182,7 @@ fn script_node_data_carries_plain_bits_or_a_tag_datum() {
         key: key(b"node", "n"),
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![Node {
                 bytes,
                 count: 1,

@@ -169,7 +169,7 @@ A level builds under a mixed sandbox when the sandbox id is `mix:hud=A,weapons=B
 | `weapons` | roles `weapon.*` and `equipment.*`, `starting`, `player.arms`, the grenade part of `globals` |
 | `vehicles` | roles `vehicle.*` |
 | `bipeds` | `player` units, `characters`, the falling-damage and water-sound parts of `globals` |
-| `gameplay` | `health`, the model of the player's health: Halo 1's, or shields with recharging health |
+| `gameplay` | `health`, the model of the player's health: Halo 1's, or shields with recharging health; `materials`, Halo 3's ported global materials |
 | `campaign` | for a campaign level, the one sandbox of the first four axes |
 
 `workspace::level_sandbox::target_of` resolves each `native`; `Resolved::compose` builds the sandbox from the parts. An alias comes from the sandbox of the role it names, and `keep` is the union. The composed sandbox's id is the mix id with `native` resolved, so each mix is its own image id. A mix whose axes name one sandbox is that sandbox.

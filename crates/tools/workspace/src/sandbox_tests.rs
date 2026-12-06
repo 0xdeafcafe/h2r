@@ -333,6 +333,8 @@ player:
 fn sandbox_player_elite_is_halo3s_mp_elite() {
     let h3 = Sandbox::parse("halo3.sandbox.yaml", H3).unwrap();
     let elite = Elite {
+        camera: None,
+        vitality: None,
         unit: k("bipd", r"halo3\objects\characters\elite\mp_elite\mp_elite"),
         arms: k("mode", r"halo3\objects\characters\elite\mp_elite\fp\fp"),
     };
@@ -824,6 +826,7 @@ fn sandbox_the_materials_sheet_is_halo3s_and_dropped_when_missing() {
                 materials: { group: hudg, path: 'a\\materials' }\n";
     let e = Sandbox::parse("x.sandbox.yaml", text).unwrap_err();
     assert!(matches!(&e, Error::Row { row, .. } if row == "materials"), "{e}");
+}
 
 #[test]
 fn sandbox_mix_health_is_the_gameplay_axis() {
