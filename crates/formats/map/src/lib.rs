@@ -12,6 +12,10 @@
 /// Whole-cache builder: write a complete map from a set of tags.
 pub mod arena;
 pub mod build;
+/// A converted tag: a block tree and its raw resources, ready to install.
+pub mod converted;
+/// An invented one-image Halo 2 `bitm` for fixtures.
+pub mod flat_bitmap;
 /// Engine checksum and streaming checksum state.
 pub mod checksum;
 mod format;
@@ -21,6 +25,8 @@ mod reader;
 /// Converted campaign recording controls shared by the encoder and playback.
 pub mod recording;
 pub mod scenario_layout;
+/// The Halo 2 `sky ` tag decoded into values.
+pub mod sky;
 /// Pass-through cache writing (not a rebuild) and bounded edits.
 pub mod writer;
 

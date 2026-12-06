@@ -2761,9 +2761,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "content",
- "h1-assets",
- "h1-contract",
- "h1-map",
  "map",
  "serde",
  "serde_json",
@@ -4306,6 +4303,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "h1-view"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "content",
+ "editor-core",
+ "h1-assets",
+ "h1-contract",
+ "h1-map",
+ "xiso",
+]
+
+[[package]]
 name = "h2"
 version = "0.4.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4784,8 +4794,6 @@ dependencies = [
  "assets",
  "font",
  "frame-scene",
- "h1-assets",
- "h1-map",
  "hud-edit",
  "hud-kit-core",
  "map",
@@ -4801,8 +4809,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "assets",
- "h1-assets",
- "h1-map",
  "hud-edit",
  "hud-kit-core",
  "map",
@@ -8610,7 +8616,6 @@ dependencies = [
  "content",
  "game-markers",
  "gfx",
- "h1-assets",
  "map",
  "mopp",
  "native-render",
@@ -9840,6 +9845,7 @@ dependencies = [
  "h1-convert",
  "h1-map",
  "h1-objects",
+ "h1-view",
  "h2-web",
  "hopper-edit",
  "hs",
@@ -9853,6 +9859,7 @@ dependencies = [
  "live-proto",
  "map",
  "mem-watch",
+ "native-render",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "plan-gen",

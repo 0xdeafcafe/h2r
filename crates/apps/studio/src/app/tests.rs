@@ -847,7 +847,7 @@ fn a_halo1_source_lists_its_maps_and_shows_one_read_only() {
 
 #[test]
 fn halo1_placements_become_markers_in_their_blocks() {
-    use editor_core::halo1::{H1Kind, H1Placement, H1Tri, H1View};
+    use h1_view::view::{H1Kind, H1Placement, H1Tri, H1View};
     let v = H1View {
         name: "x".into(),
         tris: vec![H1Tri {

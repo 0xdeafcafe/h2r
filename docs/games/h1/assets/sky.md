@@ -52,7 +52,7 @@ Lens flare reference at `00`, flags `4c`, colour `50`, power `5c`, falloff `60`,
 
 ## The Halo 2 `sky ` tag
 
-Root `0xac` bytes; read by `h1_assets::sky::h2`. 91 identities on 28 maps, 71 lights, 13 with fog B. Field offsets, light records and census: [reference](notes/2026-12-05-sky-reference.md#the-halo-2-sky--tag).
+Root `0xac` bytes; read by `map::sky`. 91 identities on 28 maps, 71 lights, 13 with fog B. Field offsets, light records and census: [reference](notes/2026-12-05-sky-reference.md#the-halo-2-sky--tag).
 
 ## The conversion
 
@@ -161,7 +161,7 @@ H1_ISO=disc/halo1.iso H2_DISC=disc/halo2.iso cargo xtask test --disc -p h1-conve
 ```
 
 `real_h1_disc_a30_bloodgulch_round_trip` converts both skies with models,
-builds each into a v8 map and decodes it through `h1_assets::sky::h2`:
+builds each into a v8 map and decodes it through `map::sky`:
 every field Halo 2 has comes back equal.
 
 ## What's left

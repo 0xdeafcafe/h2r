@@ -247,7 +247,7 @@ pub fn read_h1(h1: &H1Map, id: h1_map::TagId) -> Option<H1SkyShader> {
     let f32_at = |b: &[u8], at: usize| -> Option<f32> {
         Some(f32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?))
     };
-    // `scex` (chicago extended) reads as `schi` (`editor_core::halo1_art`).
+    // `scex` (chicago extended) reads as `schi` (`h1_view::art`).
     let chicago = tag.group == Group::new(b"schi") || tag.group == Group::new(b"scex");
     let layout = if chicago {
         Some(SCHI_MAP)

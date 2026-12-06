@@ -27,7 +27,7 @@ no Halo 2 counterpart is shown as that and never mapped quietly.
 | Tag bundles: export, and import over tags the map has | Built; import does not add a tag | `editor_core::tag_bundle`, `app/tag_bundle.rs` |
 | Adding a tag to a map | Built in the map builder, not in the editor's save: `TagSet::from_map` then `add_tag`; the Halo 1 converter uses it | `crates/formats/map/src/build.rs`, [map-builder.md](../../formats/map/map-builder.md), "Adding tags to a pinned map" |
 | Converted Halo 1 maps opened and edited as Halo 2 maps | Built: a derived package with an `origin` table (`game`, `map`, `sandbox`, `source_sha256`) | `editor_core::packages::halo1_origins`, `Session::open_derived` |
-| Halo 1 disc maps opened read-only: structure, lightmaps, multiplayer placements | Built | `editor_core::halo1` (`H1View`), `editor_core::halo1_art` |
+| Halo 1 disc maps opened read-only: structure, lightmaps, multiplayer placements | Built | `h1_view::view` (`H1View`), `h1_view::art` |
 | Reading Halo 1 tags | Built for the header, index, scenario placements, BSPs, bitmaps and the object groups the converter carries; no writer | `crates/games/h1-map`, `h1_objects::h1` |
 | Which built fields came from a Halo 2 role | Built, for the role audit | `h1_objects::provenance` |
 

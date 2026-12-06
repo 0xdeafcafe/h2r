@@ -2,8 +2,8 @@
 //! bitmap widgets and a number, a weapon HUD, and the biped and weapon
 //! that name them. Built with `map::build`; nothing comes from a disc.
 
-use h1_map::bitmap::{BITM, Bitmap, IMAGE_LEN, Image, Sequence, Sprite};
 use map::build::{Block, TagPayload, TagSet};
+use map::flat_bitmap::{FlatBitmap, Sequence, Sprite};
 use map::{CacheType, FourCC, TagId};
 
 use crate::layout::{self, bitmap as bw, text as tw};
@@ -15,39 +15,18 @@ pub const PANEL: (u16, u16) = (64, 16);
 pub const BITMAP_WIDGETS: [&str; 3] = ["panel", "meter", "stray"];
 pub const TEXT_WIDGETS: [&str; 1] = ["count"];
 
-fn panel() -> (Bitmap, Vec<u8>) {
-    let mut e = [0u8; IMAGE_LEN];
-    e[0..4].copy_from_slice(&BITM.0.to_le_bytes());
-    // Width, height, depth, 2D, A8R8G8B8 (11), linear and power of two.
-    for (at, v) in [(4, PANEL.0), (6, PANEL.1), (8, 1), (0xa, 0), (0xc, 11), (0xe, 0x11)] {
-        e[at..at + 2].copy_from_slice(&v.to_le_bytes());
-    }
-    let mut img = Image::parse(&e).unwrap();
-    let len = h1_assets::bitmaps::decode::layout_len(&img).unwrap();
-    img.pixel_size = len.next_multiple_of(h1_assets::bitmaps::convert::LOD_ALIGN) as u32;
-    let mut px = vec![0u8; img.pixel_size as usize];
+fn panel() -> FlatBitmap {
+    let mut pixels = vec![0u8; usize::from(PANEL.0) * usize::from(PANEL.1) * 4];
     for y in 0..PANEL.1 as usize {
         for x in 0..PANEL.0 as usize {
             // B, G, R, A.
             let i = (y * PANEL.0 as usize + x) * 4;
-            px[i..i + 4].copy_from_slice(&[(x * 4) as u8, 160, 60, 255]);
+            pixels[i..i + 4].copy_from_slice(&[(x * 4) as u8, 160, 60, 255]);
         }
     }
-    let bm = Bitmap {
+    FlatBitmap {
         kind: 4,
-        encoding: 0,
-        usage: 0,
-        flags: 0,
-        detail_fade: 0.0,
-        sharpen: 0.0,
-        bump_height: 0.0,
-        sprite_budget: [0, 0],
-        color_plate: [PANEL.0, PANEL.1],
-        blur: 0.0,
-        alpha_bias: 0.0,
-        mipmap_count: 0,
-        sprite_usage: 0,
-        sprite_spacing: 0,
+        size: PANEL,
         sequences: vec![
             Sequence {
                 name: "whole".into(),
@@ -66,9 +45,8 @@ fn panel() -> (Bitmap, Vec<u8>) {
                 }],
             },
         ],
-        images: vec![img],
-    };
-    (bm, px)
+        pixels,
+    }
 }
 
 /// A bitmap widget: name, anchor, fullscreen offset (the split-screen
@@ -140,9 +118,11 @@ pub fn build() -> (Vec<u8>, TagId, TagId, TagId) {
     for g in [b"bitm", b"shad", b"nhdt", b"weap", b"bipd"] {
         set.add_group(FourCC(*g), None, None);
     }
-    let (bm, px) = panel();
-    let (out, _) = h1_assets::bitmaps::convert::convert_with(&bm, |_| Ok(px.clone())).unwrap();
-    let bitmap = out.install(&mut set, "invented\\hud\\panel").unwrap();
+    let bitmap = panel()
+        .convert()
+        .unwrap()
+        .install(&mut set, "invented\\hud\\panel")
+        .unwrap();
     let shader = |set: &mut TagSet, name: &str| {
         set.add_tag(FourCC(*b"shad"), name, TagPayload::Built(Block::zeroed(0x10)))
             .unwrap()

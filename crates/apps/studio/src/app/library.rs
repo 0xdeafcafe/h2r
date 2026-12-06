@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use editor_core::halo1::{self, H1Kind, H1Source, H1View};
+use h1_view::view::{self as halo1, H1Kind, H1Source, H1View};
 use editor_core::{MapPack, MapSource};
 use editor_core::packages::{self, Halo1Origin, PackageEntry};
 use scenario_edit::layers::LayerId;
@@ -33,7 +33,7 @@ pub fn kind_of(block: BlockKind) -> Option<H1Kind> {
 /// A Halo 1 map's art in the viewport's terms: its BSPs' base maps and
 /// lightmap pages drawn through the Halo 2 scene and renderer.
 pub fn scene(v: &H1View) -> Scene {
-    use editor_core::halo1_art::{H1Blend, H1Picture};
+    use h1_view::art::{H1Blend, H1Picture};
     let image = |p: &H1Picture| Image {
         width: p.width,
         height: p.height,
