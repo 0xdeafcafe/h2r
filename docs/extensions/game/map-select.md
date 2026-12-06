@@ -24,9 +24,9 @@ Select Map            Halo 2                 Lockout
 |---|---|---|
 | Halo 2 | Maps from the Halo 2 disc | The game's order |
 | Map Pack | Maps installed by `h2 import-mappack` | The game's order |
-| Custom Maps | Maps made in Studio on this machine ([the rule](#custom-maps)) | Name, then list ID |
+| Custom Maps | Maps made in Studio on this machine, and the tag store's community Halo 1 levels (imported from community Custom Edition maps) ([the rule](#custom-maps)) | Name, then list ID |
 | Mods | Community packages, downloads and imports, including mods based on disc and Map Pack maps | Name, then list ID |
-| Halo: CE | The tag store's Halo 1 multiplayer levels ([asset-store.md](../../tools/h1/asset-store.md); `map_select::category_of` asks `sandbox::level_paths`) | Name, then list ID |
+| Halo: CE | The tag store's official Halo 1 multiplayer levels: the Xbox disc's and Halo PC's six ([asset-store.md](../../tools/h1/asset-store.md), "Sources and dedup"; `map_select::category_of` asks `sandbox::level_paths`) | Name, then list ID |
 
 The pregame picker opens the catalogue even with a single category. A full
 Mods category can show an overflow notice even when no mod fits.
@@ -192,6 +192,18 @@ package (`new_maps::is_custom`, `map_select::Map::custom`). The path alone
 never says Custom Maps (`category_of`). A Live host advertises a custom
 map as a mod: the browser has no Custom Maps category.
 
+A tag store Halo 1 level is in Custom Maps when it was imported from a
+community Custom Edition map: its entry's `source` is `ce`
+(`h1store::SourceKind::official` is false). The install marks its offer
+(`new_maps::Marker::community`, from `sandbox::StoreLevel::community`), and
+`map_select::Map::community` moves it from Halo: CE to Custom Maps.
+
+| Store level `source` | What | Category |
+|---|---|---|
+| `disc` | the Xbox disc's levels | Halo: CE |
+| `pc` | Halo PC's six: dangercanyon, deathisland, gephyrophobia, icefields, infinity, timberland | Halo: CE |
+| `ce` | any other Custom Edition map (Yoyorast Island V2) | Custom Maps |
+
 **Live, without a restart.**
 
 ```text
@@ -228,7 +240,7 @@ Host methods registered by
 
 | Method | Access | Params and result |
 |---|---|---|
-| `maps.list` | read | `{}` → `{generation, categories: [{category, label, maps: [{id, name, map, path, map_id}]}]}`. Categories in the screen's order, empty ones left out: `halo2`, `mappack`, `custom` (Custom Maps: Studio's maps), `mods`, `halo1`. `map_id` is the package's full hash (`maps.load`'s) for a package, `null` for a disc or Map Pack map. `generation` goes up with each refresh. UNAVAILABLE before the boot read the list |
+| `maps.list` | read | `{}` → `{generation, categories: [{category, label, maps: [{id, name, map, path, map_id}]}]}`. Categories in the screen's order, empty ones left out: `halo2`, `mappack`, `custom` (Custom Maps: Studio's maps and community Halo 1 levels), `mods`, `halo1`. `map_id` is the package's full hash (`maps.load`'s) for a package, `null` for a disc or Map Pack map. `generation` goes up with each refresh. UNAVAILABLE before the boot read the list |
 | `maps.rescan` | act | `{}` → as `maps.list`, after `<data>/maps` is read again: the offers installed again, the list refreshed, the VFS's map packages reloaded (`map_select::publish_packages`). The watcher does the same within two seconds of a write; this is for a caller that just wrote (Studio). UNAVAILABLE before the boot prepared the list and the VFS |
 
 Check a map Studio made: `h2 studio maps.custom` names it with its

@@ -195,15 +195,20 @@ pub struct Map {
     pub path: String,
     /// A Studio map of this machine's ([`crate::new_maps::is_custom`]).
     pub custom: bool,
+    /// A store level imported from a community Custom Edition map
+    /// ([`crate::new_maps::is_community`]), not an official Halo 1 level.
+    pub community: bool,
 }
 
 impl Map {
     /// Its category, by its path ([`category_of`]); a content map that is
-    /// [`Map::custom`] is Custom Maps. A kit package (`Firefight – <map>`)
-    /// is in its path's category like any other map.
+    /// [`Map::custom`], or a Halo 1 level that is [`Map::community`], is
+    /// Custom Maps. A kit package (`Firefight – <map>`) is in its path's
+    /// category like any other map.
     pub fn category(&self) -> Category {
         match category_of(&self.path) {
             Category::Mods if self.custom => Category::Custom,
+            Category::Halo1 if self.community => Category::Custom,
             c => c,
         }
     }
@@ -465,6 +470,7 @@ pub fn map_of_slot(slot: &[u8]) -> Option<Map> {
         sort: l.sort,
         path: l.path,
         custom: false,
+        community: false,
     })
 }
 
@@ -487,6 +493,7 @@ pub fn map_of_package(dir: &Path) -> Option<Map> {
         name: e.names[0].clone(),
         sort: e.sort,
         custom: crate::new_maps::is_custom(dir),
+        community: crate::new_maps::is_community(dir),
         path: format!("t:\\$C\\{offer}\\{base}"),
     })
 }
@@ -2049,6 +2056,7 @@ pub fn sample() -> Catalogue {
         name: name.into(),
         sort,
         custom: false,
+        community: false,
         path: format!(
             "scenarios\\multi\\{}\\{}",
             name.to_lowercase(),
@@ -2060,6 +2068,7 @@ pub fn sample() -> Catalogue {
         name: name.into(),
         sort,
         custom: false,
+        community: false,
         path: format!("t:\\$C\\4d530064{offer:08x}\\{map}"),
     };
     let new_map = |id: u32, name: &str, map: &str| {

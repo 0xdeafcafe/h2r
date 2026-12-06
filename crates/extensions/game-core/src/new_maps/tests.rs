@@ -571,13 +571,18 @@ fn real_disc_base_entry_and_record() {
 /// Writes the store's entry of level `stem` (docs/tools/h1/asset-store.md,
 /// "The level entry").
 pub fn store_level(data: &Path, stem: &str, kind: &str, scenario: &str) {
+    store_level_from(data, stem, kind, "disc", scenario);
+}
+
+/// [`store_level`] imported from `source` (`disc`, `pc`, `ce`).
+pub fn store_level_from(data: &Path, stem: &str, kind: &str, source: &str, scenario: &str) {
     let d = content::store::tags_root(data).join("halo1").join("levels");
     std::fs::create_dir_all(&d).unwrap();
     let mut entry = toml::Table::new();
     for (k, v) in [
         ("stem", stem.to_owned()),
         ("kind", kind.to_owned()),
-        ("source", "disc".into()),
+        ("source", source.to_owned()),
         ("sandbox", "halo1".into()),
         ("scenario", format!("scnr:{scenario}")),
     ] {
@@ -606,6 +611,32 @@ fn a_store_multiplayer_level_is_one_map_in_the_list() {
     let again = install(data, &mut disc()).unwrap();
     assert_eq!(again.installed[0].1, *offer);
     assert!(again.removed.is_empty());
+}
+
+/// A store level from Halo PC is official (Halo: CE); one from a community
+/// Custom Edition map is marked community and listed under Custom Maps.
+#[test]
+fn a_community_store_level_is_a_custom_map_and_a_halo_pc_one_halo_ce() {
+    use crate::map_select::Category;
+    let t = Temp::new("community-level");
+    let data = &t.0;
+    store_level_from(data, "dangercanyon", "multiplayer", "pc", r"levels\test\dangercanyon\dangercanyon");
+    store_level_from(data, "yoyorast_island_v2", "multiplayer", "ce", r"levels\yoyo\yoyorast_v2");
+    let mut d = disc();
+    let r = install(data, &mut d).unwrap();
+    assert_eq!(r.installed.len(), 2, "{:?}", r.skipped);
+    for (path, stem) in &r.levels {
+        crate::sandbox::level_paths().register(path, stem);
+    }
+    let cfg = vfs::Config::new(data, HALO2_TITLE);
+    let offer = |map: &str| r.installed.iter().find(|(m, ..)| m == map).unwrap().1;
+    assert!(is_community(&cfg.content_dir(offer("yoyorast_v2"))));
+    assert!(!is_community(&cfg.content_dir(offer("dangercanyon"))));
+    let cat = crate::map_select::read(&d.slots, &content_root(data));
+    let names = |c: Category| cat.maps(c).iter().map(|m| m.short_name()).collect::<Vec<_>>();
+    assert_eq!(names(Category::Halo1), ["dangercanyon"]);
+    assert_eq!(names(Category::Custom), ["yoyorast_v2"]);
+    assert!(names(Category::Mods).is_empty());
 }
 
 #[test]

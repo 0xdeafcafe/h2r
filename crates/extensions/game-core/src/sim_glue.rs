@@ -2680,6 +2680,7 @@ mod tests {
             sort: 0,
             path: format!("t:\\$C\\0000000{id}\\m-{id:08x}"),
             custom: false,
+            community: false,
         };
         let maps = [
             map(1, "Beaver Creek"),

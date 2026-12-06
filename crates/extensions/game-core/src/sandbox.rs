@@ -115,6 +115,9 @@ pub struct StoreLevel {
     /// Its scenario's path: the game opens `<basename of it>.map`.
     pub scenario: String,
     pub kind: crate::level_boot::Kind,
+    /// Imported from a community map (`h1store::SourceKind::official` is
+    /// false): the map select lists it under Custom Maps.
+    pub community: bool,
 }
 
 impl StoreLevel {
@@ -141,6 +144,7 @@ pub fn store_levels(data_root: &Path) -> Vec<StoreLevel> {
                     h1store::LevelKind::Multiplayer => crate::level_boot::Kind::Multiplayer,
                 },
                 folder: game.dir(),
+                community: !e.source.official(),
                 scenario: e.scenario.path,
                 stem: e.stem,
             });
@@ -215,10 +219,10 @@ mod tests {
             "stem = \"guardian\"\nkind = \"multiplayer\"\nsource = \"disc\"\nsandbox = \"halo2\"\nscenario = \"scnr:halo3\\\\levels\\\\multi\\\\guardian\\\\guardian\"\n",
         )
         .unwrap();
-        let got = store_levels(&d);
+        let levels = store_levels(&d);
         let _ = std::fs::remove_dir_all(&d);
         let got: Vec<(&str, &str, &str, crate::level_boot::Kind)> =
-            got.iter().map(|l| (l.stem.as_str(), l.map(), l.folder, l.kind)).collect();
+            levels.iter().map(|l| (l.stem.as_str(), l.map(), l.folder, l.kind)).collect();
         assert_eq!(
             got,
             [
@@ -227,5 +231,9 @@ mod tests {
                 ("island_v2", "island", "halo1", crate::level_boot::Kind::Multiplayer),
             ]
         );
+        // Only the community map's level (source `ce`) is the community's.
+        let community: Vec<&str> =
+            levels.iter().filter(|l| l.community).map(|l| l.stem.as_str()).collect();
+        assert_eq!(community, ["island_v2"]);
     }
 }
