@@ -967,23 +967,13 @@ impl<'a> TagHeader<'a> {
 /// A reason's first clause, for the one-line status: up to its first
 /// colon or opening bracket.
 /// A `WARN` pill, `Read-only`, on the row just drawn; the reason is its
-/// tooltip. LANE-B2: `theme::badge` replaces the hand-drawn pill.
+/// tooltip.
 fn read_only_badge(ui: &Ui, why: &str) {
     let text = "Read-only";
-    let [w, h] = ui.calc_text_size(text);
-    let size = [w + 16.0, h + 4.0];
-    if ui.content_region_avail()[0] > size[0] + 12.0 {
+    if ui.content_region_avail()[0] > ui.calc_text_size(text)[0] + 26.0 {
         ui.same_line();
     }
-    let [x, y] = ui.cursor_screen_pos();
-    let colour = theme::WARN;
-    let dl = ui.get_window_draw_list();
-    dl.add_rect([x, y], [x + size[0], y + size[1]], [colour[0], colour[1], colour[2], 0.16])
-        .rounding(size[1] * 0.5)
-        .filled(true)
-        .build();
-    dl.add_text([x + 8.0, y + 2.0], colour, text);
-    ui.dummy(size);
+    theme::badge(ui, theme::WARN, text);
     ui.set_item_tooltip(why);
 }
 

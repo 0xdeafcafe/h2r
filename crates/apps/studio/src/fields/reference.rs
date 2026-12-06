@@ -17,7 +17,6 @@ use super::{Cx, Row, picker, reference_action, row};
 use crate::app::tag_bundle::ImportOptions;
 use crate::app::{Action, TagAction, TagDoc, TagWrite, tag_api};
 use crate::theme;
-use crate::ui::controls::fit_text;
 
 const MORE: &str = "More";
 
@@ -155,7 +154,7 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let doc = self.doc;
         let target = doc.tag(TagId(id));
-        let (name, colour) = match target {
+        let (name, _colour) = match target {
             Some(t) => {
                 let name = t.name.rsplit('\\').next().unwrap_or(&t.name);
                 (
@@ -185,14 +184,9 @@ impl Cx<'_, '_> {
         } else {
             format!("{glyph} {name}")
         };
-        let text = fit_text(ui, &text, field_w - 2.0 * style.frame_padding()[0] - 16.0);
         {
-            // LANE-B2: `theme::field_button(.., Trail::Ellipsis, ..)` replaces this button.
-            let _align = ui.push_style_var(dear_imgui_rs::StyleVar::ButtonTextAlign([0.0, 0.5]));
-            let _fill = ui.push_style_color(dear_imgui_rs::StyleColor::Button, theme::RAISED);
-            let _text = ui.push_style_color(dear_imgui_rs::StyleColor::Text, if empty { theme::DIM } else { colour });
             let _off = ui.begin_disabled_with_cond(b.pick.is_some());
-            if ui.button_with_size(format!("{text}##ref-pick"), [field_w, ui.frame_height()]) {
+            if theme::field_button(ui, "ref-pick", &text, theme::Trail::Ellipsis, field_w) {
                 self.open_picker(r, picker::What::Reference);
             }
         }
@@ -225,8 +219,8 @@ impl Cx<'_, '_> {
         ui.same_line();
         {
             let _off = ui.begin_disabled_with_cond(b.open.is_some());
-            // LANE-B2: `theme::icon_button` (24 x 24, ghost) replaces `controls::tool`.
-            if crate::ui::controls::tool(ui, theme::icon::FOLDER_OPEN, "ref-open", false, false)
+            let tip = b.open.unwrap_or("Open the referenced tag");
+            if theme::icon_button(ui, theme::icon::FOLDER_OPEN, "ref-open", tip, false)
                 && let Some(target) = target.map(|t| t.id)
             {
                 self.actions.push(reference_action(
@@ -237,8 +231,10 @@ impl Cx<'_, '_> {
                 ));
             }
         }
-        if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-            ui.set_item_tooltip(b.open.unwrap_or("Open the referenced tag"));
+        if let Some(why) = b.open
+            && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
+        {
+            ui.set_item_tooltip(why);
         }
         ui.same_line();
         let tip = if self.form {

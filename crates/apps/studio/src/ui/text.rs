@@ -117,16 +117,19 @@ impl TextUi {
         };
         ui.text_disabled(map);
         // The search row: the query, then the language at the right.
-        // LANE-B2: `theme::search` draws the query box with its glyph and clear button.
         let current = self.language.unwrap_or(Language::English);
         let combo_w = 72.0;
         let spacing = ui.clone_style().item_spacing()[0];
-        ui.set_next_item_width((ui.content_region_avail()[0] - combo_w - spacing).max(64.0));
-        let entered = ui
-            .input_text("##text-query", &mut self.input)
-            .hint("Find words or a string name")
-            .enter_returns_true(true)
-            .build();
+        let changed = crate::theme::search(
+            ui,
+            "##text-query",
+            "Find words or a string name",
+            &mut self.input,
+            (ui.content_region_avail()[0] - combo_w - spacing).max(64.0),
+        );
+        // A query runs on Enter or when the box loses focus after an edit, and
+        // when it is cleared.
+        let entered = ui.is_item_deactivated_after_edit() || (changed && self.input.is_empty());
         let mut refresh = entered;
         if refresh {
             self.query = self.input.trim().to_owned();
@@ -198,8 +201,9 @@ impl TextUi {
         ui.text_disabled(format!("{total} matches"));
         let lang = self.language.unwrap_or(Language::English).code();
         // A string table: Name, Text; a row is 24 pt and its text fits, whole
-        // on hover. LANE-B2: `theme::table_flags()` is the table's look.
-        let flags = TableFlags::ROW_BG | TableFlags::SCROLL_Y | TableFlags::BORDERS_INNER_V;
+        // on hover.
+        let flags = crate::theme::table_flags()
+            .flags(TableFlags::ROW_BG | TableFlags::BORDERS_INNER_H | TableFlags::PAD_OUTER_X | TableFlags::SCROLL_Y);
         let Some(_table) = ui.begin_table_with_flags("##text-table", 2, flags) else {
             return;
         };

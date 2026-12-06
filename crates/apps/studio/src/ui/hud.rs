@@ -239,8 +239,7 @@ pub fn preview(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, gpu: &mut 
         .unwrap_or_default();
     let Some(shot) = h.shot() else {
         if panel == State::Ready {
-            // LANE-B2: `theme::empty_state(icon::SLIDERS, "No HUD picked", "Pick a HUD in the list to see it.")`.
-            states::empty(ui, "No HUD picked: pick one in the list to see it");
+            crate::theme::empty_state(ui, icon::SLIDERS, "No HUD picked", "Pick a HUD in the list to see it.");
         } else {
             states::draw(ui, &panel, false);
         }

@@ -129,8 +129,7 @@ impl Visual {
                 ui.image(id.texture_id(), [width, width * 0.75]);
             }
             // A preview that failed is a well with a reason, not a bare line.
-            // LANE-B2: `theme::empty_state(icon::PACKAGE, "No preview", ..)`.
-            Some(Err(message)) => crate::ui::states::empty(ui, &format!("No preview: {message}")),
+            Some(Err(message)) => crate::theme::empty_state(ui, crate::theme::icon::PACKAGE, "No preview", &message),
             None => {}
         }
     }
@@ -217,21 +216,19 @@ impl Sound {
             }
         };
         // One toggle: play, then stop while it plays; the length is a caption.
-        // LANE-B2: `theme::icon_button` draws the play / stop glyph at 24 x 24.
         let playing = app.audition.state().playing;
-        let (caption, tip) = match (playing, looping) {
-            (true, _) => ("Stop", "Stop the sound"),
-            (false, true) => ("Play", "Play the loop sample"),
-            (false, false) => ("Play", "Play the preview"),
+        let (glyph, tip) = match (playing, looping) {
+            (true, _) => (crate::theme::icon::CLOSE, "Stop the sound"),
+            (false, true) => (crate::theme::icon::RUN, "Play the loop sample"),
+            (false, false) => (crate::theme::icon::RUN, "Play the preview"),
         };
-        if ui.button(format!("{caption}##sound-toggle")) {
+        if crate::theme::icon_button(ui, glyph, "sound-toggle", tip, playing) {
             if playing {
                 app.sound_stop();
             } else if let Err(error) = app.sound_play(audio.id, audio.range, 0, 0) {
                 app.error(error.to_string());
             }
         }
-        ui.set_item_tooltip(tip);
         ui.same_line();
         ui.align_text_to_frame_padding();
         ui.text_disabled(format!("{:.2} s", audio.duration as f64 / 1000.0));

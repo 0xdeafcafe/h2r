@@ -24,7 +24,7 @@ use crate::app::frame::{self, NodeType};
 use crate::app::graph::Address;
 use crate::app::{Action, App};
 use crate::theme;
-use crate::ui::{Studio, controls, hud, states, ui_screens};
+use crate::ui::{Studio, controls, hud, ui_screens};
 use crate::viewport::Gpu;
 
 const VIEWS: [StageView; 3] = [StageView::Draft, StageView::Game, StageView::Diff];
@@ -235,8 +235,7 @@ impl Studio {
                 if kit {
                     kit_draft(ui, app, gpu, image, &frame::short_name(address));
                 } else if is_hud && app.hud.shot().is_none() && hud_failed(app) {
-                    // LANE-B2: `theme::empty_state_action(icon::ALERT, "This HUD did not open", <reason>, "Show fields")`.
-                    if states::empty_action(ui, "This HUD did not open: the tool has no picture of it", "Show fields") {
+                    if crate::theme::empty_state_action(ui, crate::theme::icon::ALERT, "This HUD did not open", "The tool has no picture of it.", "Show fields") {
                         show_fields = true;
                     }
                 } else if is_hud {

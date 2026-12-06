@@ -40,7 +40,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     let pad = style.frame_padding()[0] * 2.0;
     let spacing = style.item_spacing()[0];
     let edge = ui.window_size()[0] - super::bar::EDGE;
-    let separator = ui.calc_text_size(">")[0] + 2.0 * spacing;
+    let separator = 13.0;
     // A link that follows keeps at least a short stub of room.
     let stub = ui.calc_text_size(controls::ELLIPSIS)[0] + pad + separator;
     let crumbs = crumbs::shown(&links, cursor, here.as_deref(), 3);
@@ -63,14 +63,13 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
                 let (i, link) = (*i, &links[*i]);
                 let full = frame::display_name(&link.address, here.as_deref());
                 let word = crumbs::kind_word(&link.address);
-                // LANE-B2: a crumb helper draws the glyph in the type's colour (a 0.8)
-                // and the kind word as a FAINT caption; here both ride in the label.
+                // The glyph rides in the label; the kind word is a FAINT caption after it.
                 let glyph = type_glyph(&link.address);
                 let behind = (last - n) as f32;
                 let room = edge - ui.cursor_pos()[0] - behind * stub - pad - ui.calc_text_size(glyph)[0] - spacing;
                 let suffix = if *kind_word { format!(" {word}") } else { String::new() };
                 let name = controls::fit_text(ui, &full, (room - ui.calc_text_size(&suffix)[0]).max(0.0));
-                let text = format!("{glyph} {name}{suffix}");
+                let text = format!("{glyph} {name}");
                 if controls::breadcrumb(ui, &text, &format!("chain-link-{i}"), cursor == Some(i)) {
                     app.frame.chain.restore(Some(i));
                 }
@@ -79,6 +78,11 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
                     let p = frame::peek(&link.address, ix, &link.scope, package.as_deref(), here.as_deref());
                     let peek = frame::peek_text(&p);
                     ui.set_item_tooltip(if name == full { peek } else { format!("{full} \u{b7} {peek}") });
+                }
+                if *kind_word {
+                    ui.same_line_with_spacing(0.0, 4.0);
+                    ui.align_text_to_frame_padding();
+                    ui.text_colored(theme::FAINT, word);
                 }
             }
         }

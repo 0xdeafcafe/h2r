@@ -310,10 +310,9 @@ impl Cx<'_, '_> {
         if lists.is_empty() {
             return;
         }
-        // Both at the row's right, full height. LANE-B2: `controls::ghost` in
-        // the caption font replaces `controls::action`.
+        // Both at the row's right, full height, as ghost buttons.
         let style = ui.clone_style();
-        let (pad, gap) = (style.frame_padding()[0] * 2.0, style.item_spacing()[0]);
+        let (pad, gap) = (16.0, style.item_spacing()[0]);
         let total = ui.calc_text_size("Expand all")[0] + ui.calc_text_size("Collapse all")[0] + 2.0 * pad + gap;
         let room = ui.content_region_avail()[0];
         if room > total {
@@ -321,7 +320,7 @@ impl Cx<'_, '_> {
         } else if !first {
             ui.same_line();
         }
-        if crate::ui::controls::action(ui, "Expand all", "form-expand") {
+        if crate::ui::controls::ghost(ui, "Expand all", "form-expand") {
             for path in &lists {
                 self.st.settings.form.set_open(self.tag, path, true);
             }
@@ -331,7 +330,7 @@ impl Cx<'_, '_> {
             ui.set_item_tooltip("Open every list of this element");
         }
         ui.same_line();
-        if crate::ui::controls::action(ui, "Collapse all", "form-collapse") {
+        if crate::ui::controls::ghost(ui, "Collapse all", "form-collapse") {
             let prefix = self.prefix.clone();
             self.st.settings.form.fold_under(self.tag, &prefix);
             self.st.settings_changed = true;

@@ -156,8 +156,7 @@ impl Cx<'_, '_> {
             ui.align_text_to_frame_padding();
             ui.text_disabled(form::position(0, 0));
             let b = form::buttons(self.doc, tag, pair, child, 0, r.read_only);
-            // Add and Paste sit at the row's right. LANE-B2: `controls::ghost`
-            // replaces the small buttons.
+            // Add and Paste sit at the row's right, as ghost buttons.
             let add = format!("{} Add##add", icon::PLUS);
             let paste = "Paste##paste-empty";
             let (pad, gap) = (ui.clone_style().frame_padding()[0] * 2.0, ui.clone_style().item_spacing()[0]);
@@ -197,18 +196,17 @@ impl Cx<'_, '_> {
                 let style = ui.clone_style();
                 let (pad, gap) = (style.frame_padding()[0] * 2.0, style.item_spacing()[0]);
                 let position = form::position(n, shown);
-                let total = 2.0 * ui.frame_height() + ui.calc_text_size(&position)[0] + pad + 2.0 * gap;
+                let total = 2.0 * (ui.calc_text_size("<")[0] + 16.0) + ui.calc_text_size(&position)[0] + pad + 2.0 * gap;
                 let room = ui.content_region_avail()[0] - self.tail_width(r);
                 if room > total {
                     ui.same_line_with_pos(ui.cursor_pos()[0] + room - total);
                 } else {
                     ui.same_line();
                 }
-                // LANE-B2: ghost `<` `>` buttons from `controls::ghost`.
                 let mut to = None;
                 {
                     let _off = ui.begin_disabled_with_cond(shown == 0);
-                    if ui.button("<##element-prev") {
+                    if crate::ui::controls::ghost(ui, "<", "element-prev") {
                         to = Some(shown - 1);
                     }
                 }
@@ -219,7 +217,7 @@ impl Cx<'_, '_> {
                 ui.same_line();
                 {
                     let _off = ui.begin_disabled_with_cond(shown + 1 >= n);
-                    if ui.button(">##element-next") {
+                    if crate::ui::controls::ghost(ui, ">", "element-next") {
                         to = Some(shown + 1);
                     }
                 }

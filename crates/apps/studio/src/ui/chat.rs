@@ -86,14 +86,13 @@ fn header(ui: &Ui, app: &mut App) {
     }
     if app.chat.busy() {
         ui.same_line();
-        // LANE-B2: `theme::button(.., ButtonKind::Danger)` and `ButtonKind::Ghost` replace the plain actions.
-        if crate::ui::controls::action(ui, &format!("{} Stop", icon::CLOSE), "chat-stop") {
+        if crate::theme::button(ui, &format!("{} Stop###chat-stop", icon::CLOSE), crate::theme::ButtonKind::Danger) {
             app.chat.stop_asked = true;
         }
         ui.set_item_tooltip("Stop the turn: the calls not run are denied");
     } else if !app.chat.entries.is_empty() {
         ui.same_line();
-        if crate::ui::controls::action(ui, "New chat", "chat-new") {
+        if crate::ui::controls::ghost(ui, "New chat", "chat-new") {
             app.chat.clear();
         }
         ui.set_item_tooltip("Forget this conversation");
