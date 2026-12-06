@@ -38,7 +38,7 @@ flowchart LR
 
 | Step | Does | Today |
 |---|---|---|
-| sources | lists every map file of the game: disc, Halo PC, Custom Edition, extra folders, each with its SHA-256 | `h1store::sources::plan`; Halo 3 reads a `--map` list (`h3_store_import::DEFAULT_MAPS`) |
+| sources | lists every map file of the game: disc, Halo PC, Custom Edition, extra folders, each with its SHA-256. For Halo 3, pixels and samples live in the `shared.map` and `campaign.map` resource pages (`h3map::disc::open_set`): those maps' SHA-256s are inputs to every unique whose resources they hold | `h1store::sources::plan`; Halo 3 reads a `--map` list (`h3_store_import::DEFAULT_MAPS`) |
 | resolve | for a tag whose bytes are outside its map, finds them: a resource map, a borrowed one, a text donor | `h1store::sources::resource_dir`, `h1_store_import::text_donors` |
 | census | per map, per tag: group, path, shallow hash, deep hash, the converter that claims the group | `h1objects::fingerprint::SourceIndex`, run only inside a conversion |
 
@@ -65,7 +65,7 @@ unique = SHA-256( converter id, converter version, deep hash,
 | Part | Rule |
 |---|---|
 | converter id | one per entry point: `bitmap`, `sound`, `shader`, `model`, `object`, `scenario`, `structure`, `lightmap`, each game's own list |
-| converter version | the converter's own number, hashed with the versions of the converters it calls. Bumping `bitmap` moves bitmaps and what inlines a bitmap, and no sound |
+| converter version | the converter's own number, hashed with the versions of the converters it calls, and with the def layout (size, `retail=`, `h1=` offsets, fields) of every group it writes. Bumping `bitmap` moves bitmaps and what inlines a bitmap, and no sound. A def change (`jpt!` h1 fields moving from `+0x34` to the `·h1` area) moves exactly the uniques that write that group, with no hand bump. Per-format extensions (`mach`, `ctrl`, `bipd`, `hlmt`, `jpt!`) need no converter id: the `object`, vehicle, biped and device converters write them |
 | outside inputs | a Halo 2 template read by key from the store, an authored file (`content/halo3/levels/<stem>.toml`). Each is declared and hashed; an undeclared read is a bug `--verify` finds |
 | not an input | the map the tag was found in, the order maps are read, a sandbox file, another level |
 
@@ -150,7 +150,7 @@ stays, with the reason, **gone** = deleted.
 |---|---|---|---|---|
 | 1 | Placed objects, palettes, netgame items, collections, weapon and vehicle lists, player units swapped by role | `sandbox_source::{swap_scenario,swap_collection,swap_lists,swap_globals}` | image build | kept: the generic swap, data only |
 | 2 | Global sounds, grenades, falling damage, announcer lines, HUD alarms copied from a sheet | `sandbox_globals::{copy_globals_from,copy_events,copy_cues}`; sheet put per source by `h1objects::globals_sheet::to_store` | image build | row: the copy is a declared field list. The sheet is one unique, not one per source. `halo1_lines` goes behind `SandboxPart` |
-| 3 | Halo 3's global materials appended; aliases when the sandbox has no sheet | `sandbox_globals::append_materials`, `SandboxSource::materials` | image build | row. "Is a Halo 3 level" becomes "the manifest names a materials sheet" |
+| 3 | Halo 3's global materials appended; aliases when the sandbox has no sheet | `sandbox_globals::append_materials`, `SandboxSource::materials` | image build | row. "Is a Halo 3 level" becomes "the manifest names a materials sheet". `halo3\globals\materials` is one unique across maps whose `matg` materials are equal; a map with different materials gets its own key variant, named by its manifest |
 | 4 | Scoreboard HUD at `mulg +0x540` | `sandbox_globals::set_scoreboard` | image build | row |
 | 5 | Halo 1 health widget added to or removed from a player HUD | `workspace::sandbox_health`, `SandboxSource::player_hud` | image build | tag: both HUDs stored; the `health` row picks the key |
 | 6 | Multiplayer Elite: unit, camera heights, body and shield points | `SandboxSource::{resolve_elite,apply_vitality}` | image build | tag: the converter stores the Elite with those values |
@@ -158,16 +158,16 @@ stays, with the reason, **gone** = deleted.
 | 8 | Sound gestalt, locale rows | `level_sandbox::settle` calling `h1_assets::{sounds,text}::store::place` | image build | seam: `Placer` in `tags::repo::build`. It is packing, not content |
 | 9 | Sky model scale from the level's bounds | `level_sandbox::level_reach`, `h1_assets::sky::store::place` | image build | tag: a sky unique of the level, bounds as input |
 | 10 | Halo 2 tags read as the `shared` or `single_player_shared` map has them | `level_sandbox::{halo2_base,level_ref}` | image build | kept: resolved at export into `[tags]` |
-| 11 | `health`, `hud`, `starting`, `formats` beside the image | `level_sandbox::ImageEntry`; read by `game_core::{health,hud,loaded_map}` | build, then each start | kept: build output from rows and stored markers. Readers go behind `LevelPolicy` |
+| 11 | `health`, `hud`, `starting`, `formats` beside the image | `level_sandbox::ImageEntry`; read by `game_core::{health,hud,loaded_map}` | build, then each start | kept: build output from rows and stored markers. The entry also carries `movement` (`ImageEntry.movement`, read at game start by `sim_bridge::tag_store::start_movement`) and a weapons-behaviour setting (h3-weapons.md decision 1); each is a row like `health` and `hud`. Readers go behind `LevelPolicy` |
 | 12 | Store-wide revision in the image id | `level_sandbox::revision_of` | image build | gone: the export id |
 | 13 | A Halo 2 base map per level for object templates, its SHA-256 in each fingerprint | `h1_store_import::Cx::{base_name,objects}`, `Bases` | import | gone: templates by key from the store, each hashed |
 | 14 | First map's file is the main file; disc wins; a Halo PC level's disc copy | `h1store::Store::{classify,put,disc_copy}` | import | gone: the manifest names every unique. The policy is the census rule |
 | 15 | Borrowed resource maps, text donors | `h1store::sources::resource_dir`, `h1_store_import::{open_pc_file,text_donors}` | import | kept in phase 0: the resolved bytes are what the shallow hash covers |
 | 16 | Halo 3 items placed as Halo 2's through three sandbox files | `h3_store_level::Rows` | import | gone: the scenario names `halo3\` keys; the build swaps by role |
 | 17 | Halo 3 level content (fog, sky, clouds), base level's first start and flag | `h3_store_level::{content_of,read_bases}` | import | kept as declared inputs of the scenario unique |
-| 18 | Halo 3 lightmap bundle `<data>/lightmaps/<map>-bsp<N>/` | `h3_store_import::lightmaps`; `native_world_glue::halo3_bundle` | import; BSP load | tag: attachment `lightmap.<N>`, payload in `<store>/raw` |
-| 19 | Halo 3 texture pack `<data>/materials/<map>-bsp<N>/textures.h2tp` | `h3_store_import::texture_packs`; `native_world_glue::halo3_textures` | import; BSP load | tag: attachment `textures.<N>` |
-| 20 | Halo 3 water pack `water.h2wp` | `h3_store_import::water_pack`; `native_world_glue::halo3_water` | import; BSP load | tag: attachment `water.<N>` |
+| 18 | Halo 3 lightmap bundle `<data>/lightmaps/<map>-bsp<N>/` | `h3_store_import::lightmaps`; `native_world_glue::halo3_bundle` | import; BSP load | tag: attachment `lightmap.<N>`, payload in `<store>/raw`. The tag carries the BSP structure checksum the reader checks today, so the reader stops comparing against the structure. Its unique is its BSP's unique plus the lightmap source |
+| 19 | Halo 3 texture pack `<data>/materials/<map>-bsp<N>/textures.h2tp` | `h3_store_import::texture_packs`; `native_world_glue::halo3_textures` | import; BSP load | tag: attachment `textures.<N>`; unique as row 18 |
+| 20 | Halo 3 water pack `water.h2wp` | `h3_store_import::water_pack`; `native_world_glue::halo3_water` | import; BSP load | tag: attachment `water.<N>`; unique as row 18 |
 | 21 | Clouds `levels/<stem>/clouds.yaml` | `Store::put_level_clouds`; `game_core::sandbox::level_clouds` | import; first BSP load | tag: attachment `clouds` |
 | 22 | Halo 1 weapon glyphs patched into every font file | `h1_store_import::WeaponGlyphs`; `workspace::kits::glyphs` | import; font serve | tag, one per weapon unique, and a glyph seam in `font` |
 | 23 | Menu pictures, `campaign.toml` | `h2 h1 cards`, `h1campaign::manifest` | after import | kept: menu content, not the level. A picture is keyed by export id |
@@ -231,6 +231,7 @@ folds into it when a slice rewrites it ([multi-game.md](multi-game.md)
 | `workspace` | `SandboxPart`: a game's named sheet fields | `sandbox_globals.rs` (`halo1_lines`), `sandbox_health.rs`, `sandbox_source.rs` (`resolve_elite`) |
 | `game-core` | `LevelPolicy`: health model, HUD style, converted-level marker | `health.rs` (`HALO1_LEVELS`), `hud.rs`, `campaign_cache.rs` |
 | `game-render` | `Attachment`: a reader per attachment group | `native_world_glue.rs` (`halo3_bundle`, `halo3_textures`, `halo3_water`), `sky_clouds_package.rs` |
+| `sim-objects` | `MovementStep`: a game's movement step (`crates/games/h3-sim` registers it; boot calls `register`) | `sim_bridge::tag_store::start_movement` |
 | `font` | glyph sets from stored tags | `formats/font/src/h1_weapons`, `workspace/src/kits.rs` (`glyphs`) |
 
 ### Commands
@@ -313,7 +314,6 @@ Slices 5 and 6 can run beside 3 and 4; 7 needs 4.
 - That the swap handles a palette key the store does not hold (row 16): `SandboxSource::swap_kind` on a `halo3\` key with no stored tag.
 - Census cost on the largest campaign map, and hashing sound samples that live in `sounds.map`.
 - First-import time today and build time on a miss: neither is recorded anywhere.
-- Whether live Halo 3 lanes' per-format extensions (`mach`, `ctrl`, `bipd`, `hlmt`, `jpt!`) need a converter id each or ride with `object`.
 
 ## Related
 
