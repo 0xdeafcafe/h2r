@@ -497,7 +497,10 @@ pub fn menu_pill_width(ui: &Ui, text: &str) -> f32 {
 /// `< x >` arrows).
 pub fn picker(ui: &Ui, text: &str, id: &str) -> bool {
     let label = format!("{text}{ELLIPSIS}###{id}");
-    let clicked = theme::button(ui, &label, theme::ButtonKind::Ghost);
+    // In the bar a picker rests in the menus' ink, not dim.
+    let name = crate::probe::current_window();
+    let rest = CHROME.iter().any(|c| name.contains(c)).then_some(theme::TEXT);
+    let clicked = theme::button_inked(ui, &label, theme::ButtonKind::Ghost, rest);
     record(Kind::Picker, &label);
     clicked
 }

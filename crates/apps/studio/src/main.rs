@@ -686,7 +686,8 @@ impl Win {
             &mut ctx,
         )
         .map_err(imgui_err)?;
-        renderer.set_gamma_mode(GammaMode::Auto);
+        // The exact sRGB curve on an sRGB target, as `theme::clear_colour` decodes.
+        renderer.set_gamma_mode(if format.is_srgb() { GammaMode::Srgb } else { GammaMode::Linear });
         Ok(Self {
             _census: census,
             window,

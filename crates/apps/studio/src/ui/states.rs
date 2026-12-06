@@ -181,12 +181,59 @@ fn dim_line(ui: &Ui, text: &str) {
     ui.text_wrapped(text);
 }
 
-/// Nothing to show: what goes here, as an empty state's title centred
-/// across where the cursor is (`theme::empty_state` centres one in a pane).
+/// A region taller than this centres its empty state down as well as
+/// across.
+const EMPTY_CENTRE_MIN_H: f32 = 160.0;
+
+/// `what` as the empty state's title and its dim hint: split at the first
+/// `. ` or `: `.
+fn split_what(what: &str) -> (&str, &str) {
+    let cut = [". ", ": "].iter().filter_map(|s| what.find(s).map(|i| (i, s.len()))).min();
+    match cut {
+        Some((i, n)) => (what[..i].trim_end(), what[i + n..].trim()),
+        None => (what, ""),
+    }
+}
+
+/// The glyph of the panel the cursor's window is.
+fn panel_glyph(window: &str) -> &'static str {
+    let id = window_id(window);
+    match Panel::ALL.iter().find(|p| p.id() == id) {
+        Some(Panel::Problems) => icon::ALERT,
+        Some(Panel::Log) => icon::LOG,
+        Some(Panel::Browser | Panel::Levels | Panel::TextureList | Panel::ScreenList | Panel::HudList) => icon::SEARCH,
+        Some(Panel::Scene) => icon::TREE,
+        Some(Panel::Scripts | Panel::GameScript) => icon::FILE,
+        Some(Panel::Viewport | Panel::ScreenPreview | Panel::HudPreview | Panel::TextureCanvas) => icon::EYE,
+        Some(Panel::Inspector | Panel::VariantInspector | Panel::PlaylistInspector | Panel::ScreenInspector | Panel::HudInspector | Panel::TextureInspector) => icon::SLIDERS,
+        Some(Panel::Game | Panel::Playtest | Panel::Cinematics) => icon::PLAY,
+        Some(Panel::Package) => icon::PACKAGE,
+        Some(_) => icon::INFO,
+        None => icon::INFO,
+    }
+}
+
+fn empty_drawn(ui: &Ui, what: &str, action: Option<&str>) -> bool {
+    let (title, hint) = split_what(what);
+    let glyph = panel_glyph(&crate::probe::current_window());
+    let tall = ui.content_region_avail()[1] > EMPTY_CENTRE_MIN_H;
+    match (tall, action) {
+        (true, Some(a)) => theme::empty_state_action(ui, glyph, title, hint, a),
+        (true, None) => {
+            theme::empty_state(ui, glyph, title, hint);
+            false
+        }
+        (false, a) => theme::empty_inline(ui, glyph, title, hint, a),
+    }
+}
+
+/// Nothing to show: what goes here, split at its first `. ` or `: ` into a
+/// bold title and a dim hint, under the panel's glyph, centred across
+/// where the cursor is (and down when the region is over 160 pt tall).
 pub fn empty(ui: &Ui, what: &str) {
     let what = line(what);
     record(Kind::Empty, &what);
-    theme::empty_inline(ui, "", &what, "", None);
+    empty_drawn(ui, &what, None);
 }
 
 /// Nothing to show, and the one button that fills it. Whether it was
@@ -194,7 +241,7 @@ pub fn empty(ui: &Ui, what: &str) {
 pub fn empty_action(ui: &Ui, what: &str, action: &str) -> bool {
     let shown = line(what);
     record(Kind::Empty, &shown);
-    theme::empty_inline(ui, "", &shown, "", Some(&format!("{action}##state-{what}")))
+    empty_drawn(ui, &shown, Some(&format!("{action}##state-{what}")))
 }
 
 /// The width of a banner's rule, and where its text starts after it.
