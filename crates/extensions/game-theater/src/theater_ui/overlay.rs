@@ -16,6 +16,7 @@ use super::adapter::{Clip, Playback, Player, Source};
 use super::{Entry, Theater, hud, playback_page::{self, Command, Divergence, Jump, Menu}};
 use crate::ui_kit::{input::Input, spec::ScreenSpec};
 use crate::theater::SeekTaps;
+use crate::spectator_view::{FLY_LOOK_RATE, FLY_SPEED, stick_axis};
 
 const REFRESH: Duration = Duration::from_millis(150);
 /// How long a film queued in this game may take to start before the viewer
@@ -1283,13 +1284,13 @@ impl Session {
         let (mut movement, mut look, mut zoom) = ([0.0; 3], [0.0; 2], 0.0);
         if matches!(track.camera, CameraMode::Free | CameraMode::Orbit) {
             look = [
-                self.mouse_look[0] - dt * 2.0 * self.pad_motion.look[0],
-                self.mouse_look[1] + dt * 2.0 * self.pad_motion.look[1],
+                self.mouse_look[0] - dt * FLY_LOOK_RATE * self.pad_motion.look[0],
+                self.mouse_look[1] + dt * FLY_LOOK_RATE * self.pad_motion.look[1],
             ];
             if track.camera == CameraMode::Free {
-                movement = [strafe, forward, rise].map(|axis| axis * dt * 6.0);
+                movement = [strafe, forward, rise].map(|axis| axis * dt * FLY_SPEED);
             } else {
-                zoom = self.mouse_zoom - forward * dt * 6.0;
+                zoom = self.mouse_zoom - forward * dt * FLY_SPEED;
             }
         }
         self.mouse_look = [0.0; 2];
@@ -1403,13 +1404,7 @@ impl Drive {
     }
 
     fn pad(state: &HostPadState) -> Self {
-        let axis = |v: f32| {
-            if v.is_finite() && v.abs() > 0.18 {
-                v.signum() * ((v.abs().min(1.0) - 0.18) / 0.82)
-            } else {
-                0.0
-            }
-        };
+        let axis = stick_axis;
         let down = |button| f32::from(u8::from(state.buttons.contains(button)));
         Self {
             strafe: axis(state.left_stick.0),
