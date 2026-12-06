@@ -129,6 +129,28 @@ impl H3Store {
         Some(start)
     }
 
+    /// A player's hit stun on `handle` ([`crate::stun::hit`]): the term and
+    /// its ticks gain, and the globals' `penalty` is kept for the speed
+    /// scale. `None` when `handle` is not a Halo 3 biped or the hit does not
+    /// stun (not a player, not a match of mode 2, a damage with no stun).
+    pub fn hit_stun(
+        &mut self,
+        handle: u32,
+        numbers: &crate::stun::HitNumbers,
+        penalty: f32,
+        scale: f32,
+        player: bool,
+        multiplayer: bool,
+    ) -> Option<crate::stun::Hit> {
+        let object = self.objects.get_mut(&handle)?;
+        let held = crate::stun::Hit { term: object.stun_term(), ticks: object.hit_stun_ticks };
+        let next = crate::stun::hit(held, numbers, scale, player, multiplayer)?;
+        object.set_stun_term(next.term);
+        object.hit_stun_ticks = next.ticks;
+        object.stun_penalty_bits = penalty.to_bits();
+        Some(next)
+    }
+
     /// One tick of `handle`'s step; `None` when `handle` is not a Halo 3
     /// biped.
     pub fn step(&mut self, handle: u32) -> Option<Step> {

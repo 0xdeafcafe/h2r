@@ -9,14 +9,14 @@
 //! | [`report`] | the biped's state as named values for `probe.move`, registered with the store |
 //! | [`report_weapon`] | a weapon's and a unit's grenade state as named values for `probe.weapon` |
 //! | [`store`] | [`H3Store`], the world's `H3` section |
-//! | [`biped`] | the step the biped update branches to (the ground and airborne modes run, with the stun count; the dash is not entered) |
+//! | [`biped`] | the step the biped update branches to (the ground and airborne modes run, with the stun count and a player's hit stun; the dash is not entered, the lunge is Halo 2's) |
 //! | [`ground`] | the ground mode's maths: root motion to velocity, slopes, adhesion, crouch |
 //! | [`contact`] | the ground rule over a move's contacts (`0x820e7498`) |
 //! | [`damage`] | the shield and body maths: the hit and the recharge, and the damage step registered |
 //! | [`air`] | the airborne mode's solve, the jump, the landing classes, gravity, leaving the ground, the dead counters |
-//! | [`stun`] | the `biped_stun` task's count and its damping of the ground change, a player's hit stun |
+//! | [`stun`] | the `biped_stun` task's count and its damping of the ground change, a player's hit stun, its countdown, and the aftermath that applies it |
 //! | [`impulse`] | the impulse a hit gives: the gates, the scale, the vector and flags the physics queue takes |
-//! | [`dash`] | the melee dash's start, speed, tick budget, end test and end limit (the tracker and steering are a named gap) |
+//! | [`dash`] | the melee dash's start, speed, tick budget, end test and end limit (formulas only; Halo 3's tracker and steering are not ported, the lunge is Halo 2's) |
 //! | [`grenade`] | the four grenade slots (docs/games/h3/weapon-sim.md, slice 6): the cycle, pickup, throw, release, drop and loadout, and the grenade step registered |
 //! | [`machine`] | Halo 3's machine rules (docs/engine/sim-objects/devices.md, slice 6): the door obstacle test, its crossing question and the pathfinding-mobile class, registered as the machine rules |
 //! | [`weapon`] | the weapon system (docs/games/h3/weapon-sim.md): the trigger loop, the charge, the type-7 heat latch, and the weapon step registered |
