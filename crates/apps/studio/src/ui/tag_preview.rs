@@ -168,7 +168,7 @@ fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>) -> Result<
         &[(&piece, Matrix::IDENTITY)],
         &camera,
         [384, 288],
-        [0.10, 0.11, 0.13],
+        preview::WELL_BACKGROUND,
     );
     let view = texture.create_view(&Default::default());
     let id = gpu

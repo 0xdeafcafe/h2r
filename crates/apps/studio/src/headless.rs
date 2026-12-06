@@ -821,7 +821,7 @@ mod tests {
         app.set_data_root(source.0.join("data"));
         app.dispatch(Action::OpenSource(path));
         let steps = crate::script::parse(
-            "click ###Rotate; click ###toolbar-more; click ##Snap; click ##Grid step; click Combo>1; click ##Angle step; click Combo>45°",
+            "click ###toolbar-transform-1; click ###toolbar-more; click ##Snap; click ##Grid step; click Combo>1; click ##Angle step; click Combo>45°",
         )
         .unwrap();
         crate::probe::want(crate::script::labels(crate::script::targets(&steps)));
