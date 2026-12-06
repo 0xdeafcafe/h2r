@@ -359,18 +359,18 @@ impl Host for Glue {
         settle(plan.refused, plan.draws.len(), committed)
     }
 
-    fn draw_frame(&self, mem: &mut dyn GuestMemory, scene: &frame_scene::FrameScene, view: &frame_scene::View) {
+    fn draw_frame(&self, mem: &mut dyn GuestMemory, scene: &frame_scene::FrameScene, view: &frame_scene::View) -> usize {
         use render_bridge::native_first_person::{Skipped, skipped};
         let Some(set) = self.native(mem, false) else {
             skipped(Skipped::StaleSet);
-            return;
+            return 0;
         };
         let (models, running) = {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let Some(state) = state.as_ref().filter(|s| s.generation == set.generation
                 && s.map_generation == render_bridge::native_map_work::generation()) else {
                 skipped(Skipped::StaleSet);
-                return;
+                return 0;
             };
             (Arc::clone(&state.models), state.worker.as_ref().is_some_and(|w| w.running()))
         };
@@ -462,7 +462,7 @@ impl Host for Glue {
                 // objects stage's is, rather than shown without the arms.
                 Admit::Hold => {
                     skipped(Skipped::PipelinesWarming);
-                    return;
+                    return 0;
                 }
                 Admit::Draw { keep, overdue } => (keep, overdue),
             };
@@ -490,6 +490,7 @@ impl Host for Glue {
         // passes test (the arms, part of the weapon) and the accumulation
         // target layer 3 samples; the rest after. All in the view's
         // transparents slot, where the first person draws over the world.
+        let submitted = draws.len() + layered.iter().map(|(_, planned)| planned.len()).sum::<usize>();
         let slot = frame_types::SlotAt { slot: frame_types::Slot::Transparents, view: view.key.view };
         let token = crate::native_world_glue::view_token(scene.id.frame, u32::from(view.key.view));
         let layer_models: Arc<dyn crate::native_layers_glue::LayerModels> = Arc::<Models>::clone(&models);
@@ -509,6 +510,7 @@ impl Host for Glue {
             let texaccum = crate::native_objects_glue::frame_accumulation(&planned);
             crate::native_layers_glue::push_object_layer_at(slot, token, layer, Arc::clone(&layer_models), planned, texaccum, native_render::passes::Pass::FirstPerson);
         }
+        submitted
     }
 
     /// The held cut's check (`render_bridge::native_first_person::check`):

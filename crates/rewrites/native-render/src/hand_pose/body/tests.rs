@@ -754,3 +754,17 @@ fn no_third_person_arms_hides_the_arm_parts_alone() {
         vec![Clip { section: 0, part: 1, count: 1, visible: vec![], clipped: 1 }]
     );
 }
+
+/// A closed shell with outward faces: from inside no face points at the
+/// eye (the draw sees every one from its back), from outside the ones
+/// turned to it do; a cell with a vertex not skinned does not count.
+#[test]
+fn facing_cells_tell_an_eye_inside_a_shell_from_one_outside() {
+    let points = [Some([0.0, 0.0, 0.0]), Some([1.0, 0.0, 0.0]), Some([0.0, 1.0, 0.0]), Some([0.0, 0.0, 1.0]), None];
+    // A tetrahedron, each face wound so (b - a) x (c - a) points out.
+    let shell = [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]];
+    assert_eq!(facing_cells(&shell, &points, [0.1, 0.1, 0.1]), 0, "inside: all back faces");
+    assert_eq!(facing_cells(&shell, &points, [-1.0, 0.2, 0.2]), 1, "outside the -x face: it alone");
+    assert_eq!(facing_cells(&shell, &points, [1.0, 1.0, 1.0]), 1, "outside the slanted face");
+    assert_eq!(facing_cells(&[[0, 2, 4]], &points, [0.0, 0.0, -1.0]), 0, "a vertex not skinned");
+}

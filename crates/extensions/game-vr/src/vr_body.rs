@@ -86,6 +86,8 @@ pub fn from_report(r: native_render::hand_pose::body::Report) -> VrBodyReply {
                 eye_max: p.eye_max,
                 vertices: p.vertices,
                 clipped: p.clipped,
+                kept: p.kept,
+                facing: p.facing,
                 why: p.why,
             })
             .collect(),
@@ -150,6 +152,8 @@ mod tests {
                 eye_max: Some([0.3, 0.2, -0.2]),
                 vertices: 672,
                 clipped: 4,
+                kept: 300,
+                facing: 140,
                 why: Some("folded".into()),
             }],
             load: Some(ModelLoad {
@@ -185,6 +189,8 @@ mod tests {
                 eye_max: Some([0.3, 0.2, -0.2]),
                 vertices: 672,
                 clipped: 4,
+                kept: 300,
+                facing: 140,
                 why: Some("folded".into()),
             }]
         );

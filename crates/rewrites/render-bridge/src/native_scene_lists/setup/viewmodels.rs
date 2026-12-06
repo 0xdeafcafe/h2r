@@ -379,6 +379,7 @@ fn extract(
     // The shaders each object's parts draw with: the names their animated
     // properties read are the object's function values
     // (`functions::give`).
+    let body_only = frame_types::vr_tuning::get().own_body.only;
     let mut shaders: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
     for part in &selected.made {
         if let Some((handle, _)) = private_owner(&written, part.record) {
@@ -414,6 +415,11 @@ fn extract(
         let kind = Kind::from_owner(flags & MOVED_WITH_GUN != 0, handle, owner, right);
         let own = own_body.as_ref().filter(|b| kind == Kind::Body && b.model == model);
         if !kind.drawn(gun.as_ref()) && own.is_none() {
+            continue;
+        }
+        // `own_body.only` (debug): the own body alone, without the
+        // first-person arms and gun, so a capture shows what it draws.
+        if body_only && own.is_none() {
             continue;
         }
         // The own body's parts folded away whole (its helmet, the

@@ -579,11 +579,14 @@ pub struct OwnBody {
     /// Draw the third-person arm parts when the IK leaves them to the
     /// body. Off: never.
     pub draw_arms_tp: bool,
+    /// Debug: draw the body alone, without the first-person arms and gun,
+    /// so a capture shows what the body draws. Read each frame.
+    pub only: bool,
 }
 
 impl Default for OwnBody {
     fn default() -> Self {
-        Self { enabled: false, eye_forward: 0.0295, eye_above: 0.0361, follow_height: 1.0, near_eye: 0.066, torso_back: 0.10, torso_down: 0.03, chest_cut: 0.0, draw_arms_tp: true }
+        Self { enabled: false, eye_forward: 0.0295, eye_above: 0.0361, follow_height: 1.0, near_eye: 0.066, torso_back: 0.10, torso_down: 0.03, chest_cut: 0.0, draw_arms_tp: true, only: false }
     }
 }
 
@@ -1150,6 +1153,7 @@ mod tests {
         assert_eq!((b.eye_forward, b.eye_above, b.follow_height, b.near_eye), (0.0295, 0.0361, 1.0, 0.066));
         assert_eq!((b.torso_back, b.torso_down), (0.10, 0.03));
         assert_eq!((b.chest_cut, b.draw_arms_tp, k.upper_arm), (0.0, true, true));
+        assert!(!b.only);
         let g = t.grunt_throw;
         assert_eq!((g.cap_mps, g.gain, g.spin_gain, g.spin_cap), (10.0, 1.0, 1.0, 14.0));
         assert_eq!((g.assist_cone_deg, g.assist_strength, g.assist_max_deg, g.assist_range_m), (12.0, 0.5, 6.0, 25.0));
@@ -1196,6 +1200,8 @@ mod tests {
         assert!(VrTuning::parse("own_body:\n  chest_cut: -1\n").unwrap_err().contains("own_body.chest_cut"));
         let b = VrTuning::parse("own_body:\n  chest_cut: 0.2\n  draw_arms_tp: false\narm_ik:\n  upper_arm: false\n").unwrap();
         assert_eq!((b.own_body.chest_cut, b.own_body.draw_arms_tp, b.arm_ik.upper_arm), (0.2, false, false));
+        assert!(VrTuning::parse("own_body:\n  only: true\n").unwrap().own_body.only);
+        assert!(VrTuning::parse("own_body:\n  only: 1.5\n").is_err());
         assert!(VrTuning::parse("own_body:\n  torso_back: .nan\n").unwrap_err().contains("own_body.torso_back"));
         let b = VrTuning::parse("own_body:\n  torso_back: 0.03\n  torso_down: -0.01\n").unwrap().own_body;
         assert_eq!((b.torso_back, b.torso_down), (0.03, -0.01));
