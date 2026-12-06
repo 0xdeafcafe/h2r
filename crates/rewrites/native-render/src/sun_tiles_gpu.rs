@@ -170,13 +170,11 @@ fn fs_receive(i: Recv) -> Term {
 }
 "#;
 
-/// The caster tiles' alpha-tested draw ([`SunShadows`]'s `vs_cut`,
-/// `fs_cut`): the tile's transform as `vs_tile`'s, the model's texture
-/// coordinate through the stage's transform, and the material's alpha
-/// test on the image's alpha, read from a storage buffer (four texels a
-/// word) with the stage's addressing and filter. A fragment that fails it
-/// writes no depth, so light passes the hole.
-pub(crate) const CUT_WGSL: &str = r#"
+/// The caster tiles' alpha-tested vertex stage ([`SunShadows`]'s
+/// `vs_cut`): the tile's transform as `vs_tile`'s, and the model's texture
+/// coordinate through the stage's transform. With [`CUT_FRAGMENT_WGSL`]
+/// ([`cut_wgsl`]).
+pub(crate) const CUT_TILE_WGSL: &str = r#"
 struct Draw {
     clip: array<vec4f, 4>,
     tile: array<vec4f, 4>,
@@ -187,6 +185,30 @@ struct Draw {
 };
 @group(0) @binding(0) var<uniform> d: Draw;
 
+fn apply(m: array<vec4f, 4>, p: vec3f) -> vec4f {
+    let q = vec4f(p, 1.0);
+    return vec4f(dot(m[0], q), dot(m[1], q), dot(m[2], q), dot(m[3], q));
+}
+
+@vertex
+fn vs_cut(@location(0) p: vec3f, @location(2) uv: vec2f) -> CutIn {
+    var o: CutIn;
+    var q = apply(d.clip, p);
+    q.z = clamp(q.z, 0.0, 1.0);
+    o.pos = q;
+    o.uv = uv * cut.transform.xy + cut.transform.zw;
+    return o;
+}
+"#;
+
+/// The alpha-tested caster draws' fragment stage (`fs_cut`), shared by the
+/// object-shadow tiles and the sun's cascades (`sun_world::SunDepth`): the
+/// material's alpha test on the image's alpha, read from a storage buffer
+/// (four texels a word) at group 1 ([`cut_layout`]) with the stage's
+/// addressing and filter. A fragment that fails it writes no depth, so
+/// light passes the hole. A vertex stage `vs_cut` writes [`CutIn`]'s
+/// coordinate already through `cut.transform`.
+pub(crate) const CUT_FRAGMENT_WGSL: &str = r#"
 struct Cut {
     // xy scale, zw offset of the texture coordinate.
     transform: vec4f,
@@ -200,25 +222,10 @@ struct Cut {
 @group(1) @binding(0) var<uniform> cut: Cut;
 @group(1) @binding(1) var<storage, read> texels: array<u32>;
 
-fn apply(m: array<vec4f, 4>, p: vec3f) -> vec4f {
-    let q = vec4f(p, 1.0);
-    return vec4f(dot(m[0], q), dot(m[1], q), dot(m[2], q), dot(m[3], q));
-}
-
 struct CutIn {
     @builtin(position) pos: vec4f,
     @location(0) uv: vec2f,
 };
-
-@vertex
-fn vs_cut(@location(0) p: vec3f, @location(2) uv: vec2f) -> CutIn {
-    var o: CutIn;
-    var q = apply(d.clip, p);
-    q.z = clamp(q.z, 0.0, 1.0);
-    o.pos = q;
-    o.uv = uv * cut.transform.xy + cut.transform.zw;
-    return o;
-}
 
 // Index `i` of `n` under addressing `mode`; -1 outside a bordered image.
 fn address(i: i32, n: i32, mode: u32) -> i32 {
@@ -304,7 +311,100 @@ fn fs_cut(i: CutIn) {
 }
 "#;
 
-/// One `Cut` uniform block of [`CUT_WGSL`]: transform, shape, test.
+/// `vertex` (a `vs_cut`) with the shared fragment stage
+/// [`CUT_FRAGMENT_WGSL`].
+pub(crate) fn cut_wgsl(vertex: &str) -> String {
+    format!("{vertex}{CUT_FRAGMENT_WGSL}")
+}
+
+/// Each device's cutout group layout and the cutouts' groups, by the
+/// address of the cutout, which the entry holds so the address is not
+/// reused.
+struct CutGroups {
+    device: wgpu::Device,
+    layout: wgpu::BindGroupLayout,
+    groups: HashMap<usize, (Arc<Cutout>, wgpu::BindGroup)>,
+}
+
+static CUT_GROUPS: std::sync::Mutex<Vec<CutGroups>> = std::sync::Mutex::new(Vec::new());
+
+fn with_cut_groups<T>(device: &wgpu::Device, f: impl FnOnce(&mut CutGroups) -> T) -> T {
+    let mut all = CUT_GROUPS.lock().unwrap_or_else(|e| e.into_inner());
+    let at = match all.iter().position(|c| c.device == *device) {
+        Some(at) => at,
+        None => {
+            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("sun caster cutout"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: NonZeroU64::new(CUT_BYTES as u64),
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Storage { read_only: true },
+                            has_dynamic_offset: false,
+                            min_binding_size: NonZeroU64::new(4),
+                        },
+                        count: None,
+                    },
+                ],
+            });
+            all.push(CutGroups { device: device.clone(), layout, groups: HashMap::new() });
+            all.len() - 1
+        }
+    };
+    f(&mut all[at])
+}
+
+/// `device`'s layout of a cutout's group (group 1 of a `vs_cut`/`fs_cut`
+/// pipeline): the `Cut` block, then the alpha texels.
+pub(crate) fn cut_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    with_cut_groups(device, |c| c.layout.clone())
+}
+
+/// `cutout`'s group on `device`, made at its first draw and shared by
+/// every mesh that draws it; the groups of cutouts nothing else holds any
+/// more are dropped.
+pub fn cut_group(device: &wgpu::Device, cutout: &Arc<Cutout>) -> wgpu::BindGroup {
+    with_cut_groups(device, |c| {
+        c.groups.retain(|_, (held, _)| Arc::strong_count(held) > 1);
+        let key = Arc::as_ptr(cutout) as usize;
+        if let Some((_, group)) = c.groups.get(&key) {
+            return group.clone();
+        }
+        let block = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("sun caster cutout"),
+            contents: &cut_block(cutout),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let texels = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("sun caster cutout alpha"),
+            contents: &cut_texels(cutout),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("sun caster cutout"),
+            layout: &c.layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: block.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: texels.as_entire_binding() },
+            ],
+        });
+        c.groups.insert(key, (Arc::clone(cutout), group.clone()));
+        group
+    })
+}
+
+/// One `Cut` uniform block of [`CUT_FRAGMENT_WGSL`]: transform, shape, test.
 const CUT_BYTES: usize = 48;
 
 /// A mesh in world space: positions and per-vertex normals; a caster's
@@ -318,8 +418,11 @@ pub struct SunMesh {
     /// The indices drawn solid: those before the first cutout run.
     pub(crate) solid: u32,
     vertex_count: u32,
-    uvs: Option<wgpu::Buffer>,
-    cutouts: Vec<CutoutRange>,
+    /// The texture coordinate at each vertex, with a cutout run.
+    pub(crate) uvs: Option<wgpu::Buffer>,
+    pub(crate) cutouts: Vec<CutoutRange>,
+    /// Each cutout run's group ([`cut_group`]).
+    pub(crate) cut_groups: Vec<wgpu::BindGroup>,
 }
 
 impl SunMesh {
@@ -362,6 +465,7 @@ impl SunMesh {
             vertex_count: positions.len() as u32,
             uvs: None,
             cutouts: Vec::new(),
+            cut_groups: Vec::new(),
         })
     }
 
@@ -398,11 +502,12 @@ impl SunMesh {
         }));
         self.solid = first.first;
         self.cutouts = cutouts.to_vec();
+        self.cut_groups = cutouts.iter().map(|run| cut_group(device, &run.cutout)).collect();
         Ok(self)
     }
 }
 
-/// A cutout's `Cut` block ([`CUT_WGSL`]).
+/// A cutout's `Cut` block ([`CUT_FRAGMENT_WGSL`]).
 fn cut_block(c: &Cutout) -> [u8; CUT_BYTES] {
     let mode = |a: CutoutAddress| match a {
         CutoutAddress::Repeat => 0u32,
@@ -524,14 +629,10 @@ pub struct SunShadows {
     tile: Option<wgpu::RenderPipeline>,
     depth: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     receive: HashMap<(wgpu::TextureFormat, wgpu::TextureFormat), wgpu::RenderPipeline>,
-    cut_layout: wgpu::BindGroupLayout,
     cut_pipeline_layout: wgpu::PipelineLayout,
     /// The alpha-tested tiles' pipeline (`vs_cut`, `fs_cut`), made at the
     /// first cutout.
     cut: Option<wgpu::RenderPipeline>,
-    /// Each cutout's bind group, by the address of the cutout, which the
-    /// entry holds so the address is not reused.
-    cut_groups: HashMap<usize, (Arc<Cutout>, wgpu::BindGroup)>,
 }
 
 const UV_ATTRIBUTES: [wgpu::VertexAttribute; 1] = [wgpu::VertexAttribute {
@@ -640,31 +741,7 @@ impl SunShadows {
             bind_group_layouts: &[Some(&uniforms_layout), Some(&atlas_layout)],
             immediate_size: 0,
         });
-        let cut_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("sun tile cutout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: NonZeroU64::new(CUT_BYTES as u64),
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: true },
-                        has_dynamic_offset: false,
-                        min_binding_size: NonZeroU64::new(4),
-                    },
-                    count: None,
-                },
-            ],
-        });
+        let cut_layout = cut_layout(device);
         let cut_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("sun tile cutout"),
             bind_group_layouts: &[Some(&uniforms_layout), Some(&cut_layout)],
@@ -712,10 +789,8 @@ impl SunShadows {
             tile: None,
             depth: HashMap::new(),
             receive: HashMap::new(),
-            cut_layout,
             cut_pipeline_layout,
             cut: None,
-            cut_groups: HashMap::new(),
         }
     }
 
@@ -803,7 +878,7 @@ impl SunShadows {
             .get_or_insert_with(|| {
                 let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some("sun tile cutout"),
-                    source: wgpu::ShaderSource::Wgsl(CUT_WGSL.into()),
+                    source: wgpu::ShaderSource::Wgsl(cut_wgsl(CUT_TILE_WGSL).into()),
                 });
                 device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("sun tile cutout"),
@@ -831,42 +906,6 @@ impl SunShadows {
                 })
             })
             .clone()
-    }
-
-    /// `cutout`'s bind group on `device`, made at its first draw; the
-    /// groups of cutouts no model holds any more are dropped.
-    fn cut_group(&mut self, device: &wgpu::Device, cutout: &Arc<Cutout>) -> wgpu::BindGroup {
-        self.cut_groups.retain(|_, (held, _)| Arc::strong_count(held) > 1);
-        let key = Arc::as_ptr(cutout) as usize;
-        if let Some((_, group)) = self.cut_groups.get(&key) {
-            return group.clone();
-        }
-        let block = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("sun tile cutout"),
-            contents: &cut_block(cutout),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let texels = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("sun tile cutout alpha"),
-            contents: &cut_texels(cutout),
-            usage: wgpu::BufferUsages::STORAGE,
-        });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("sun tile cutout"),
-            layout: &self.cut_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: block.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: texels.as_entire_binding(),
-                },
-            ],
-        });
-        self.cut_groups.insert(key, (Arc::clone(cutout), group.clone()));
-        group
     }
 
     fn receive_pipeline(
@@ -991,11 +1030,10 @@ impl SunShadows {
                 self.planner.invalidate();
                 return Err(SunRefused::NoCaster(tile.id));
             };
-            let groups: Vec<wgpu::BindGroup> = mesh.cutouts.iter().map(|run| self.cut_group(device, &run.cutout)).collect();
-            if !groups.is_empty() && cut.is_none() {
+            if !mesh.cut_groups.is_empty() && cut.is_none() {
                 cut = Some(self.cut_pipeline(device));
             }
-            work.push(TileWork { rect: tile.rect, mesh: mesh.clone(), cutouts: groups });
+            work.push(TileWork { rect: tile.rect, mesh: mesh.clone() });
         }
         if work.is_empty() && !self.fresh {
             return Ok(None);
@@ -1176,12 +1214,10 @@ pub struct SunFrame {
     pub viewport: Option<[f32; 4]>,
 }
 
-/// One tile the pass draws: its rectangle, its caster's mesh and a bind
-/// group for each of the mesh's cutout runs.
+/// One tile the pass draws: its rectangle and its caster's mesh.
 struct TileWork {
     rect: [u32; 4],
     mesh: SunMesh,
-    cutouts: Vec<wgpu::BindGroup>,
 }
 
 /// The tiles' pass, prepared ([`SunShadows::prepare_tiles`]).
@@ -1238,11 +1274,11 @@ impl TilePass {
                 pass.draw_indexed(0..mesh.solid, 0, 0..1);
             }
             if let (Some(cut), Some(uvs)) = (&self.cut, &mesh.uvs)
-                && !work.cutouts.is_empty()
+                && !mesh.cut_groups.is_empty()
             {
                 pass.set_pipeline(cut);
                 pass.set_vertex_buffer(1, uvs.slice(..));
-                for (run, group) in mesh.cutouts.iter().zip(&work.cutouts) {
+                for (run, group) in mesh.cutouts.iter().zip(&mesh.cut_groups) {
                     pass.set_bind_group(1, group, &[]);
                     pass.draw_indexed(run.first..run.first + run.count, 0, 0..1);
                 }
@@ -1317,7 +1353,7 @@ mod tests {
     #[test]
     fn the_sun_program_validates() {
         shaders::validate(super::WGSL).expect("sun shadow WGSL");
-        shaders::validate(super::CUT_WGSL).expect("sun tile cutout WGSL");
+        shaders::validate(&super::cut_wgsl(super::CUT_TILE_WGSL)).expect("sun tile cutout WGSL");
     }
 
     /// A cutout's block: the transform, the image's shape and addressing,

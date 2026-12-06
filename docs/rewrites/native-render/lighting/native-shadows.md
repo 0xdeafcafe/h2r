@@ -136,7 +136,7 @@ With `A` the sphere's radius, that is the tile's depth `z` (0 at the sphere's li
 
 The caster walk includes the local biped independently of its first-person colour draw. The sphere sweeps along the lighting sample’s forward vector. The tile and its receiver use the opposite direction, towards the light, as in retail’s `c[41]` at `0x00048f85`.
 
-The design of the tiles is [vibey-lighting-sun.md](vibey-lighting-sun.md). The mask chain above (layers 10 and 11 with the filter) is not drawn by the one frame. Limits: creatures' ground shadows are not drawn; the Dynamic cascades (`sun_world`) draw an alpha-tested caster solid. Tests: `a_view_with_casters_gets_the_shadow_stage_after_its_last_opaque_stage` (`frame_graph/shadows.rs`), `a_shadow_falls_on_the_views_placements_as_well_as_its_clusters` (`sun_casters.rs`), `the_shadow_stage_runs_for_a_view_with_casters` (`tests/world_layers_gpu/frame_graph.rs`).
+The design of the tiles is [vibey-lighting-sun.md](vibey-lighting-sun.md). The mask chain above (layers 10 and 11 with the filter) is not drawn by the one frame. Limits: creatures' ground shadows are not drawn. Tests: `a_view_with_casters_gets_the_shadow_stage_after_its_last_opaque_stage` (`frame_graph/shadows.rs`), `a_shadow_falls_on_the_views_placements_as_well_as_its_clusters` (`sun_casters.rs`), `the_shadow_stage_runs_for_a_view_with_casters` (`tests/world_layers_gpu/frame_graph.rs`).
 
 ### Caster eligibility and ranking
 
@@ -166,9 +166,26 @@ The view's object list holds roots only, so the eligibility's inheritance from a
 
 ### Cutout casters
 
-A caster whose material alpha-tests (grates, leaves, fences) casts its holes. The loader reads each model material's layer-10 pass at its first LOD that has one, the model implementation (1), as retail's mask draw selects it: its render states give the test (`ALPHATESTENABLE`, `ALPHAFUNC`, `ALPHAREF`), and the first stage that samples a bitmap gives the alpha, with the stage's transform `c[18 + stage]`, addressing and filter (`game_render::native_objects_glue::caster_cutout`, the same reading as the Live solver's `scene::mask`). A material with no test, or `ALWAYS`, casts solid; one whose test cannot be read is logged once as a gap and casts solid.
+A caster whose material alpha-tests (grates, leaves, fences) casts its holes, in the object shadows' tiles and in the Dynamic cascades alike. `game_render::native_objects_glue::pass_cutout` reads the test, as the Live solver's `scene::mask` does:
 
-`sun_casters::skin_cut` puts an alpha-tested material's triangles after the solid ones, one `CutoutRange` per cutout, with each vertex's texture coordinate. `SunMesh::with_cutouts` uploads the coordinates; the tile pass draws the solid run with the depth pipeline and each cutout run with `CUT_WGSL`'s `fs_cut`, which samples the alpha from a storage buffer (nearest or bilinear, the stage's addressing) and discards a fragment that fails the test (`sun_tiles_gpu`). Tests: `an_alpha_tested_materials_triangles_run_after_the_solid_ones` (`sun_casters.rs`), `a_cutouts_block_and_texels_are_laid_out_for_the_program` (`sun_tiles_gpu.rs`), `a_cutout_casters_hole_lets_the_light_through` (`tests/world_layers_gpu/sun_tiles.rs`).
+| Caster | Pass read | Code |
+|---|---|---|
+| Object | layer 10 at its first LOD that has one, the model implementation (1), as retail's mask draw selects it; none: solid | `native_objects_glue::caster_cutout` |
+| Structure part (cascades only) | layer 10, the structure's implementation (2); without a layer 10, the layer-1 base-depth pass (implementation 0) | `native_world_glue::sun_cutouts`, `GpuWorld::attach_sun` |
+
+The pass's render states give the test (`ALPHATESTENABLE`, `ALPHAFUNC`, `ALPHAREF`) on the first stage that samples a bitmap. Without a render-state test, a stage with `ALPHAKILL` kills a texel whose alpha is 0 (`shaders::psh::interp`), which is the test `GREATER` than 0 on that stage. The stage gives the alpha, its transform `c[18 + stage]`, addressing and filter.
+
+A material with no test, or `ALWAYS`, casts solid; one whose test cannot be read is logged once as a gap and casts solid. A pass with both a render-state test and `ALPHAKILL` takes the render-state test alone.
+
+`sun_casters::skin_cut` puts an alpha-tested material's triangles after the solid ones, one `CutoutRange` per cutout, with each vertex's texture coordinate. `SunMesh::with_cutouts` uploads the coordinates and takes each cutout's group (`sun_tiles_gpu::cut_group`, one per cutout and device, shared by every mesh). Each pass draws the solid indices with its depth pipeline and each cutout run with a pipeline whose fragment stage is `CUT_FRAGMENT_WGSL`'s `fs_cut`: it samples the alpha from a storage buffer (nearest or bilinear, the stage's addressing) and discards a fragment that fails the test.
+
+| Pass | Vertex stage | Solid | Cutout runs |
+|---|---|---|---|
+| Object-shadow tiles | `CUT_TILE_WGSL` | `0..solid` | `SunShadows::cut_pipeline` |
+| Cascades and local shadow faces, objects | `sun_world::CUT_DEPTH_WGSL` | `0..solid` | `SunDepth::mesh_cut`, the coordinates as a second buffer (`sun_world::caster_meshes`) |
+| Cascades and local shadow faces, structure | `sun_world::CUT_DEPTH_WGSL` | `SunGeometry::ranges` | `SunDepth::world_cut` over `SunGeometry::cutouts`, the coordinate read from `WorldVertex::uv` |
+
+Tests: `an_alpha_tested_materials_triangles_run_after_the_solid_ones` (`sun_casters.rs`), `a_cutouts_block_and_texels_are_laid_out_for_the_program`, `the_sun_program_validates` (`sun_tiles_gpu.rs`), `the_cascade_cutout_program_validates` (`sun_world.rs`), `a_cutout_casters_hole_lets_the_light_through` (`tests/world_layers_gpu/sun_tiles.rs`), `a_cutout_casters_hole_lets_the_light_through_in_the_cascades` (`tests/world_layers_gpu/sun_world.rs`).
 
 ### Shadow entries
 

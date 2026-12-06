@@ -1999,29 +1999,57 @@ fn caster_cutouts(o: &mut Opened, geo: &RenderModelGeometry) -> Vec<Option<Arc<C
         .collect()
 }
 
-/// The alpha test of `shader`'s caster pass: its layer-10 pass at the
-/// first LOD that has one, the model implementation (1), as retail's
-/// mask draw selects it (docs/rewrites/native-render/lighting/native-shadows.md,
-/// "Caster enumeration and projection"). The pass's render states give the
-/// test (`D3DRS_ALPHATESTENABLE`, `ALPHAFUNC`, `ALPHAREF`); the first stage
-/// that samples a bitmap gives the alpha it tests, with its coordinate
-/// transform (`c[18 + stage]`), addressing and filter. `None`: the pass
-/// does not test, or the material has no layer 10.
+/// The alpha test of `shader`'s object caster pass
+/// ([`pass_cutout`] with the model implementation).
 fn caster_cutout(o: &mut Opened, shader: TagId) -> Result<Option<Cutout>, String> {
+    pass_cutout(&mut o.map, &mut o.raw.0, &mut o.lib, &mut o.decoder, &mut o.images, shader, true)
+}
+
+/// The alpha test of `shader`'s shadow pass, as the sun's casters draw it
+/// (docs/rewrites/native-render/lighting/native-shadows.md, "Cutout
+/// casters"): its layer-10 pass at the first LOD that has one, the model
+/// implementation (1) for an object (`object`), as retail's mask draw
+/// selects it, the structure's (2) otherwise; a structure material with
+/// no layer 10 takes its layer-1 base-depth pass (implementation 0), which
+/// carries its cutout, as the Live solver's `scene::mask` does. The pass's
+/// render states give the test (`D3DRS_ALPHATESTENABLE`, `ALPHAFUNC`,
+/// `ALPHAREF`) on the first stage that samples a bitmap; without one, a
+/// stage with `ALPHAKILL` kills a texel whose alpha is 0, which is the
+/// test `Greater` than 0 on that stage. The stage gives the alpha, its
+/// coordinate transform (`c[18 + stage]`), addressing and filter. `None`:
+/// the pass does not test, or the material has no such pass.
+pub(crate) fn pass_cutout<R: std::io::Read + std::io::Seek>(
+    map: &mut map::Map<R>,
+    files: &mut assets::ResourceFiles,
+    lib: &mut tags::material::ShaderLibrary,
+    decoder: &mut StageDecoder,
+    images: &mut StageImages,
+    shader: TagId,
+    object: bool,
+) -> Result<Option<Cutout>, String> {
     use gfx::state::CompareFunc;
     use tags::material::{PassSelection, TextureSource};
     if shader == TagId::NULL {
         return Ok(None);
     }
-    let instance = o.lib.shader(shader).map_err(|e| e.to_string())?;
-    let lod = {
-        let template = o.lib.template(instance.template.id).map_err(|e| e.to_string())?.compiled().map_err(|e| e.to_string())?;
-        (0..template.lods.len()).find(|&lod| template.layer_passes(lod, 10).is_some_and(|passes| !passes.is_empty()))
+    let instance = lib.shader(shader).map_err(|e| e.to_string())?;
+    let (layer, lod, implementation) = {
+        let template = lib.template(instance.template.id).map_err(|e| e.to_string())?.compiled().map_err(|e| e.to_string())?;
+        let first_lod = |layer| {
+            (0..template.lods.len()).find(|&lod| template.layer_passes(lod, layer).is_some_and(|passes| !passes.is_empty()))
+        };
+        match (first_lod(10), object) {
+            (Some(lod), true) => (10, lod, 1),
+            (Some(lod), false) => (10, lod, 2),
+            (None, true) => return Ok(None),
+            (None, false) => match first_lod(1) {
+                Some(lod) => (1, lod, 0),
+                None => return Ok(None),
+            },
+        }
     };
-    let Some(lod) = lod else { return Ok(None) };
-    let selected = o
-        .lib
-        .selected_implementation(shader, PassSelection { lod, layer: 10, pass: 0, implementation: 1 }, None, None)
+    let selected = lib
+        .selected_implementation(shader, PassSelection { lod, layer, pass: 0, implementation }, None, None)
         .map_err(|e| e.to_string())?;
     let imp = &selected.implementation;
     let mut state = gfx::state::RenderState::default();
@@ -2029,34 +2057,33 @@ fn caster_cutout(o: &mut Opened, shader: TagId) -> Result<Option<Cutout>, String
     for s in &imp.render_states {
         state.set_guest(&table, u32::from(s.state), s.value).map_err(|e| format!("render state {e:?}"))?;
     }
-    if !state.alpha_test_enable || state.alpha_func == CompareFunc::Always {
-        return Ok(None);
-    }
-    let compare = match state.alpha_func {
-        CompareFunc::Never => AlphaCompare::Never,
-        CompareFunc::Less => AlphaCompare::Less,
-        CompareFunc::Equal => AlphaCompare::Equal,
-        CompareFunc::LessEqual => AlphaCompare::LessEqual,
-        CompareFunc::Greater => AlphaCompare::Greater,
-        CompareFunc::NotEqual => AlphaCompare::NotEqual,
-        CompareFunc::GreaterEqual => AlphaCompare::GreaterEqual,
-        CompareFunc::Always => AlphaCompare::Always,
+    let bitmap_at = |i: usize| match imp.textures.get(i).copied().flatten().map(|t| t.source) {
+        Some(TextureSource::Bitmap { bitmap, image, .. }) => Some((i, bitmap, image)),
+        _ => None,
     };
-    let (stage, bitmap, image) = imp
-        .textures
-        .iter()
-        .enumerate()
-        .find_map(|(i, t)| match t.map(|t| t.source) {
-            Some(TextureSource::Bitmap { bitmap, image, .. }) => Some((i, bitmap, image)),
-            _ => None,
-        })
-        .ok_or("no stage samples a bitmap")?;
-    o.decoder.decode(&mut o.map, &mut o.raw.0, &mut o.images, bitmap, image, stage, true)?;
-    let picture = o
-        .images
-        .get(&o.decoder.stage_key((bitmap, image), stage))
-        .cloned()
-        .ok_or("its image does not decode")?;
+    let (compare, reference, (stage, bitmap, image)) = if state.alpha_test_enable && state.alpha_func != CompareFunc::Always {
+        let compare = match state.alpha_func {
+            CompareFunc::Never => AlphaCompare::Never,
+            CompareFunc::Less => AlphaCompare::Less,
+            CompareFunc::Equal => AlphaCompare::Equal,
+            CompareFunc::LessEqual => AlphaCompare::LessEqual,
+            CompareFunc::Greater => AlphaCompare::Greater,
+            CompareFunc::NotEqual => AlphaCompare::NotEqual,
+            CompareFunc::GreaterEqual => AlphaCompare::GreaterEqual,
+            CompareFunc::Always => AlphaCompare::Always,
+        };
+        let at = (0..imp.textures.len()).find_map(bitmap_at).ok_or("no stage samples a bitmap")?;
+        (compare, state.alpha_ref, at)
+    } else if let Some(at) = (0..imp.textures.len())
+        .filter(|&i| imp.stage_states.get(i).is_some_and(|s| s.alpha_kill != 0))
+        .find_map(bitmap_at)
+    {
+        (AlphaCompare::Greater, 0, at)
+    } else {
+        return Ok(None);
+    };
+    decoder.decode(map, files, images, bitmap, image, stage, true)?;
+    let picture = images.get(&decoder.stage_key((bitmap, image), stage)).cloned().ok_or("its image does not decode")?;
     let mut transform = [1.0, 1.0, 0.0, 0.0];
     if let Some(r) = imp.vertex_constants.iter().find(|r| usize::from(r.index) == 18 + stage) {
         for (k, x) in transform.iter_mut().enumerate() {
@@ -2083,7 +2110,7 @@ fn caster_cutout(o: &mut Opened, shader: TagId) -> Result<Option<Cutout>, String
         address: [address(sampler.address_u)?, address(sampler.address_v)?],
         linear: sampler.mag_filter != 1,
         compare,
-        reference: state.alpha_ref,
+        reference,
     }))
 }
 
