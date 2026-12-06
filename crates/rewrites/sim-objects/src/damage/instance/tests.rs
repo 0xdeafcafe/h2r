@@ -4,6 +4,8 @@
 use std::collections::HashMap;
 
 use super::*;
+use crate::damage_steps::fake::{Fake as FakeStep, NoTags};
+use crate::damage_steps::{Applied, DamageSteps, Phase, Vitals};
 use crate::lights::block_on;
 
 const RECORD: u32 = 0x6000;
@@ -39,6 +41,11 @@ struct Fake {
     /// Bits a body-damage callee sets in the frame's flags.
     body_damage_flags: u32,
     calls: Vec<String>,
+    /// The match's model, the registered damage steps and the format of every
+    /// definition, for the branch.
+    model: MovementModel,
+    steps: DamageSteps,
+    format: TagFormat,
 }
 
 impl Fake {
@@ -52,6 +59,9 @@ impl Fake {
             weight: 1.0,
             body_damage_flags: 0,
             calls: Vec::new(),
+            model: MovementModel::Halo2,
+            steps: DamageSteps::default(),
+            format: TagFormat::Halo2,
         };
         // The record: tag 1, no pending marker, no source.
         f.write_u32(RECORD, 1);
@@ -125,6 +135,18 @@ impl InstanceHost for Fake {
     async fn contact_test(&mut self, object: Datum, _: u32) -> bool {
         self.calls.push(format!("contact_test {:#x}", object.raw()));
         false
+    }
+    fn strike_steps(&self) -> Arc<DamageSteps> {
+        Arc::new(self.steps.clone())
+    }
+    fn strike_model(&mut self) -> MovementModel {
+        self.model
+    }
+    fn strike_format(&self, _: u32) -> TagFormat {
+        self.format
+    }
+    fn strike_tags(&self) -> Option<&dyn TagBytes> {
+        Some(&NoTags)
     }
     async fn chain_weight(&mut self, object: Datum, next: Datum, _: u32) -> f32 {
         self.calls.push(format!("chain_weight {:#x} {:#x}", object.raw(), next.raw()));
@@ -302,4 +324,85 @@ fn a_parent_chain_past_the_limit_is_a_named_panic() {
     f.write_u32(body_of(A) + body::PARENT, B.raw());
     f.write_u32(body_of(B) + body::PARENT, A.raw());
     run(&mut f, A);
+}
+
+/// A Halo 3 match whose victim `A` is a biped in Halo 3's format, with a step
+/// registered that answers the hit below.
+fn routed(f: &mut Fake) -> Applied {
+    with_info(f, 1);
+    f.model = MovementModel::Halo3;
+    f.format = TagFormat::Halo3;
+    let hit = Applied {
+        vitals: Vitals { body: 0.5, shield: 0.25, body_stun: 4, shield_stun: 6 },
+        shield_removed: 0.75,
+        body_removed: 0.5,
+        shield_depleted: true,
+        killed: true,
+    };
+    f.steps.register(Arc::new(FakeStep { model: MovementModel::Halo3, applied: hit, shield: Phase::Idle, body: Phase::Idle }));
+    f.write_u8(body_of(A) + body::KIND, 0);
+    hit
+}
+
+#[test]
+fn a_claimed_biped_has_its_shield_and_body_split_by_the_registered_step() {
+    let mut f = Fake::new();
+    routed(&mut f);
+    run(&mut f, A);
+    // Halo 2's shield and body damage never run; the sections' apply and the
+    // notice still do, and the step's depletion is Halo 2's.
+    assert_eq!(
+        f.calls,
+        [
+            "scale",
+            "notice 0xe2000001",
+            "apply 0xe2000001 1",
+            "shield_depleted 0xe2000001",
+            "parent_notice 0xe2000001",
+            "build_report 0xe2000001",
+            "apply_report 0xe2000001"
+        ]
+    );
+    let b = body_of(A);
+    assert_eq!((f.read_u32(b + body::F_EC), f.read_u32(b + body::F_F0)), (0.5f32.to_bits(), 0.25f32.to_bits()));
+    assert_eq!((f.read_u16(b + body::BODY_STUN), f.read_u16(b + body::SHIELD_STUN)), (4, 6));
+    // The kill is pending for the update to deplete.
+    assert_eq!(f.read_u16(b + body::FLAGS) & body_flag::PENDING_KILL, body_flag::PENDING_KILL);
+    // The frame's three floats carry the shares.
+    assert_eq!((f.read_u32(FRAME + frame::OUT_A), f.read_u32(FRAME + frame::OUT_B)), (0.75f32.to_bits(), 0.5f32.to_bits()));
+}
+
+#[test]
+fn a_hit_that_skips_the_shield_still_reaches_the_step_for_the_body() {
+    // Halo 2's gates (the record's bit 5 here: the shield is skipped) are the
+    // instance's; the step is told which of the two take the hit, and the
+    // fixed answer still ends the shield.
+    let mut f = Fake::new();
+    routed(&mut f);
+    f.write_u32(RECORD + rec::FLAGS, 1 | 0x20);
+    run(&mut f, A);
+    assert!(!f.calls.iter().any(|c| c.starts_with("shield_damage") || c.starts_with("body_damage")), "{:?}", f.calls);
+    assert!(f.calls.contains(&"shield_depleted 0xe2000001".to_string()), "{:?}", f.calls);
+}
+
+#[test]
+fn the_step_is_only_asked_when_the_match_the_kind_and_the_format_say_so() {
+    // Each of these is Halo 2's maths, unchanged.
+    let cases: [(&str, fn(&mut Fake)); 4] = [
+        ("a Halo 2 match", |f| f.model = MovementModel::Halo2),
+        ("a Halo 1 match", |f| f.model = MovementModel::Halo1),
+        ("a vehicle", |f| f.write_u8(body_of(A) + body::KIND, 1)),
+        ("a Halo 2 definition", |f| f.format = TagFormat::Halo2),
+    ];
+    for (what, make) in cases {
+        let mut f = Fake::new();
+        routed(&mut f);
+        make(&mut f);
+        run(&mut f, A);
+        assert_eq!(
+            f.calls,
+            ["scale", "shield_damage 0xe2000001", "notice 0xe2000001", "apply 0xe2000001 1", "body_damage 0xe2000001", "build_report 0xe2000001", "apply_report 0xe2000001"],
+            "{what}"
+        );
+    }
 }

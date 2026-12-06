@@ -51,6 +51,13 @@
 //! still owns, each a callout (`sim_bridge::sim_damage_update`).
 
 use std::future::Future;
+use std::sync::Arc;
+
+use sim_tags::TagBytes;
+use sim_tags::formats::TagFormat;
+
+use crate::damage_steps::{self, Branch, DamageSteps, Phase, Scales, Tick, Vitals};
+use crate::movement::{Kind, MovementModel};
 
 /// Offsets from the body.
 pub mod at {
@@ -357,6 +364,35 @@ pub trait DamageHost {
     fn stun_holds(&mut self) -> impl Future<Output = bool> + Send;
     /// `d8b50(eax: al, edx: actor, esi, ebx, edi; word)`; its `eax`.
     fn recent_damage(&mut self, call: Recent) -> impl Future<Output = u32> + Send;
+
+    /// The damage steps games registered ([`crate::damage_steps`]); the
+    /// process's registry unless a host holds its own.
+    fn recharge_steps(&self) -> Arc<DamageSteps> {
+        damage_steps::registered()
+    }
+    /// The match's movement model ([`crate::movement`]).
+    fn recharge_model(&mut self) -> MovementModel {
+        crate::movement::resolve()
+    }
+    /// The object's definition datum, all ones for none: a host that does
+    /// not say runs Halo 2's recharge.
+    fn recharge_definition(&self) -> u32 {
+        u32::MAX
+    }
+    /// The format of the definition `datum` (the loaded map's format table).
+    fn recharge_format(&self, datum: u32) -> TagFormat {
+        sim_tags::formats::of(datum)
+    }
+    /// The tag bytes a registered step reads its numbers from; none when
+    /// the host has no source, and Halo 2's recharge runs after a named gap.
+    fn recharge_tags(&self) -> Option<&dyn TagBytes> {
+        None
+    }
+    /// The traits and the difficulty a registered step scales its recharge
+    /// by; neutral unless the host sets them.
+    fn recharge_scales(&mut self) -> Scales {
+        Scales::default()
+    }
 }
 
 fn sx16(v: u16) -> u32 {
@@ -435,8 +471,10 @@ pub async fn update<H: DamageHost>(h: &mut H) -> u32 {
         }
     }
 
-    shield(h, &c, &di, object, actor, unit, mode, ceiling, &mut changed, &mut slot24).await;
-    body_regeneration(h, &di, object, actor, unit, &mut changed).await;
+    if !stepped(h, &di, info, object, &mut changed).await {
+        shield(h, &c, &di, object, actor, unit, mode, ceiling, &mut changed, &mut slot24).await;
+        body_regeneration(h, &di, object, actor, unit, &mut changed).await;
+    }
     decay(h, &c, info, &mut changed, &mut slot24).await;
 
     // The recent-damage accumulators.
@@ -477,6 +515,101 @@ pub async fn update<H: DamageHost>(h: &mut H) -> u32 {
         h.set_shield_sum(sum);
     }
     (u32::from(word) & 0xff00) | 1
+}
+
+/// The registered step that recharges this object, when the match's model
+/// has one for a biped whose definition carries its data; a biped that lacks
+/// the data is a named gap, and Halo 2's recharge runs.
+fn step_route<H: DamageHost>(h: &mut H) -> Option<(Arc<DamageSteps>, MovementModel, u32)> {
+    if h.kind() != 0 {
+        return None;
+    }
+    let model = h.recharge_model();
+    if matches!(model, MovementModel::Halo1 | MovementModel::Halo2) {
+        return None;
+    }
+    let steps = h.recharge_steps();
+    let tag = h.recharge_definition();
+    match damage_steps::branch(model, steps.claim(model, Kind::Biped, h.recharge_format(tag))) {
+        Branch::Step(model) => Some((steps, model, tag)),
+        Branch::Gap(model) => {
+            crate::movement::note_gap(model, Kind::Biped, tag);
+            None
+        }
+        Branch::Halo2 => None,
+    }
+}
+
+/// Steps 7 to 9 of the update through a registered step, when the object
+/// has one: the stun countdowns and the recharge of the shield and the body
+/// are the step's, and what Halo 2's update keeps around them (the flags,
+/// the effects, the replication) is kept here. `false` when Halo 2's runs.
+async fn stepped<H: DamageHost>(h: &mut H, di: &DamageInfo, info: u32, object: u32, changed: &mut u8) -> bool {
+    let Some((steps, model, tag)) = step_route(h) else { return false };
+    let Some(step) = steps.for_model(model) else { return false };
+    if h.body().flags() & flags::DEPLETED != 0 {
+        return true;
+    }
+    let b = h.body();
+    let vitals = Vitals { body: b.vitality(), shield: b.shield(), body_stun: b.regen_stun(), shield_stun: b.stun() };
+    let holds = if vitals.shield_stun != 0 || vitals.body_stun != 0 { h.stun_holds().await } else { false };
+    let tick = Tick { info, dt: h.dt(), scales: h.recharge_scales(), stun_holds: holds };
+    let answer = match h.recharge_tags() {
+        Some(tags) => step.recharge(tags, &tick, vitals),
+        None => Err("the host has no tag source for the step"),
+    };
+    let Some(r) = damage_steps::ran(answer, model, tag) else { return false };
+    h.set_stun(r.vitals.shield_stun);
+    h.set_regen_stun(r.vitals.body_stun);
+    h.set_shield(r.vitals.shield);
+    h.set_vitality(r.vitals.body);
+
+    let now = h.body().flags();
+    match r.shield {
+        Phase::Idle => h.set_flags(now & !flags::RECHARGE_EFFECT),
+        Phase::Stunned => {
+            *changed = 1;
+            h.set_flags(now & !flags::RECHARGE_EFFECT);
+            h.replicate(object, SHIELD_BITS).await;
+        }
+        Phase::Charging => {
+            if now & flags::SHIELD_EFFECT != 0 {
+                h.set_flags(now & !flags::SHIELD_EFFECT);
+                h.shield_effect(object).await;
+            }
+            if h.body().flags() & flags::RECHARGE_EFFECT == 0 {
+                h.owner(object, Owner::Recharge).await;
+                h.recharge_effect(object, di.effect()).await;
+            }
+            let now = h.body().flags();
+            h.set_flags(now | flags::RECHARGE_EFFECT);
+            *changed = 1;
+            h.replicate(object, SHIELD_BITS).await;
+        }
+        Phase::Done => {
+            h.set_flags(now & !(flags::RECHARGE_EFFECT | flags::SHIELD_CHARGING));
+            h.replicate(object, SHIELD_BITS).await;
+        }
+    }
+    match r.body {
+        Phase::Idle => {}
+        Phase::Stunned => {
+            *changed = 1;
+            h.replicate(object, BODY_BITS).await;
+        }
+        Phase::Charging => {
+            let now = h.body().flags();
+            h.set_flags(now | flags::BODY_RECHARGING);
+            *changed = 1;
+            h.replicate(object, BODY_BITS).await;
+        }
+        Phase::Done => {
+            let now = h.body().flags();
+            h.set_flags(now & !flags::BODY_RECHARGING);
+            h.replicate(object, BODY_BITS).await;
+        }
+    }
+    true
 }
 
 /// `d5ea0`: each section's countdown, and the ones that reach zero.

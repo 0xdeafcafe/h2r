@@ -52,8 +52,15 @@
 //! greater-than that is false on a NaN, as written here.
 
 use std::future::Future;
+use std::sync::Arc;
 
 use guest_layout::Datum;
+use sim_tags::TagBytes;
+use sim_tags::formats::TagFormat;
+
+use crate::damage_steps::{self, Branch, DamageSteps, Strike, Vitals};
+use crate::damage_update::flags as body_flag;
+use crate::movement::{Kind, MovementModel};
 
 /// The retail constants the pass reads from the image's data, in one place.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -116,7 +123,12 @@ pub mod body {
     pub const SHIELD: u32 = 0xe8;
     pub const F_EC: u32 = 0xec;
     pub const F_F0: u32 = 0xf0;
+    /// The shield's stun (`+104`) and the body's (`+106`) in ticks.
+    pub const SHIELD_STUN: u32 = 0x104;
+    pub const BODY_STUN: u32 = 0x106;
     pub const FLAGS: u32 = 0x10a;
+    /// The flag a body that cannot be killed carries (`+10a` bit 14).
+    pub const CANNOT_DIE: u16 = 0x4000;
     pub const TEAM: u32 = 0x138;
     pub const MARKER_OWNER: u32 = 0x13c;
 }
@@ -235,12 +247,112 @@ pub trait InstanceHost {
     fn apply_report(&mut self, object: Datum) -> impl Future<Output = ()> + Send;
     /// `b8540(stack: object)`.
     fn delete(&mut self, object: Datum) -> impl Future<Output = ()> + Send;
+
+    /// The damage steps games registered ([`crate::damage_steps`]); the
+    /// process's registry unless a host holds its own.
+    fn strike_steps(&self) -> Arc<DamageSteps> {
+        damage_steps::registered()
+    }
+    /// The match's movement model, which picks a game's shield and body
+    /// maths as it picks its movement ([`crate::movement`]).
+    fn strike_model(&mut self) -> MovementModel {
+        crate::movement::resolve()
+    }
+    /// The format of the definition `datum` (the loaded map's format table).
+    fn strike_format(&self, datum: u32) -> TagFormat {
+        sim_tags::formats::of(datum)
+    }
+    /// The tag bytes a registered step reads its numbers from; none when
+    /// the host has no source, and Halo 2's maths runs after a named gap.
+    fn strike_tags(&self) -> Option<&dyn TagBytes> {
+        None
+    }
 }
 
 /// Whether the object type `kind` is one of the two the type mask `3`
 /// holds (`shl` takes the count mod 32).
 fn unit_kind(kind: u8) -> bool {
     (1u32 << (kind & 31)) & 3 != 0
+}
+
+/// The registered step that takes this victim's hits, when the match's
+/// model has one for a biped whose definition carries its data; a biped that
+/// lacks the data is a named gap, and Halo 2's maths runs.
+fn strike_route<H: InstanceHost>(host: &mut H, body_at: u32) -> Option<(Arc<DamageSteps>, MovementModel, u32)> {
+    if host.read_u8(body_at.wrapping_add(body::KIND)) != 0 {
+        return None;
+    }
+    let model = host.strike_model();
+    if matches!(model, MovementModel::Halo1 | MovementModel::Halo2) {
+        return None;
+    }
+    let steps = host.strike_steps();
+    let tag = host.read_u32(body_at.wrapping_add(body::TAG));
+    match damage_steps::branch(model, steps.claim(model, Kind::Biped, host.strike_format(tag))) {
+        Branch::Step(model) => Some((steps, model, tag)),
+        Branch::Gap(model) => {
+            crate::movement::note_gap(model, Kind::Biped, tag);
+            None
+        }
+        Branch::Halo2 => None,
+    }
+}
+
+/// One hit through the registered step: the victim's fractions and stuns
+/// in, the new ones written back, and the frame's three floats left as the
+/// shield's and the body's shares (docs/rewrites/h3-bipeds.md, "Shields and
+/// damage"). `None` when the step did not run.
+#[allow(clippy::too_many_arguments)]
+async fn strike<H: InstanceHost>(
+    host: &mut H,
+    route: &(Arc<DamageSteps>, MovementModel, u32),
+    fr: u32,
+    body_at: u32,
+    link_info: u32,
+    damage: u32,
+    current: Datum,
+    hits: (bool, bool),
+) -> Option<()> {
+    let (steps, model, tag) = route;
+    let bflags = host.read_u16(body_at.wrapping_add(body::FLAGS));
+    let vitals = Vitals {
+        body: f32_at(host, body_at.wrapping_add(body::F_EC)),
+        shield: f32_at(host, body_at.wrapping_add(body::F_F0)),
+        body_stun: host.read_u16(body_at.wrapping_add(body::BODY_STUN)),
+        shield_stun: host.read_u16(body_at.wrapping_add(body::SHIELD_STUN)),
+    };
+    let hit = Strike {
+        // The damage block starts 0x10 into the definition (the `jpt!`).
+        damage: damage.wrapping_sub(def::DAMAGE),
+        info: link_info,
+        amount: f32_at(host, fr + frame::SCALE),
+        hits_shield: hits.0,
+        hits_body: hits.1,
+        cannot_die: bflags & body::CANNOT_DIE != 0,
+        body_armour: u32::MAX,
+        ticks: 30.0,
+        scales: Default::default(),
+    };
+    let step = steps.for_model(*model)?;
+    let answer = match host.strike_tags() {
+        Some(tags) => step.apply(tags, &hit, vitals),
+        None => Err("the host has no tag source for the step"),
+    };
+    let applied = damage_steps::ran(answer, *model, *tag)?;
+    host.write_u32(body_at.wrapping_add(body::F_EC), applied.vitals.body.to_bits());
+    host.write_u32(body_at.wrapping_add(body::F_F0), applied.vitals.shield.to_bits());
+    host.write_u16(body_at.wrapping_add(body::BODY_STUN), applied.vitals.body_stun);
+    host.write_u16(body_at.wrapping_add(body::SHIELD_STUN), applied.vitals.shield_stun);
+    host.write_u32(fr + frame::OUT_A, applied.shield_removed.to_bits());
+    host.write_u32(fr + frame::OUT_B, applied.body_removed.to_bits());
+    host.write_u32(fr + frame::OUT_C, 0);
+    if applied.killed {
+        host.write_u16(body_at.wrapping_add(body::FLAGS), bflags | body_flag::PENDING_KILL);
+    }
+    if applied.shield_depleted {
+        host.shield_depleted(current).await;
+    }
+    Some(())
 }
 
 fn f32_at<H: InstanceHost>(h: &H, at: u32) -> f32 {
@@ -482,13 +594,19 @@ pub async fn instance<H: InstanceHost>(
                 }
             }
 
-            // The shield's own damage.
+            // The shield's own damage. A victim a registered step takes
+            // hits for has the shield and the body split in one call below.
+            let route = strike_route(host, body_at);
+            let mut hits = (false, false);
             if host.read_u8(record + rec::FLAGS) & 0x20 == 0 && (host.read_u32(damage + 4) >> 8) & 2 == 0 {
                 let go = !section_flag || host.read_u8(record + rec::BYTE_68) != 0;
                 if go && f32_at(host, body_at.wrapping_add(body::SHIELD)) > tuning.zero {
                     let shield = if i == 0 { true } else { step_c && host.read_u8(link_info) & 1 != 0 };
                     if shield {
-                        host.shield_damage(current, damage, record).await;
+                        hits.0 = true;
+                        if route.is_none() {
+                            host.shield_damage(current, damage, record).await;
+                        }
                     }
                 }
             }
@@ -520,7 +638,15 @@ pub async fn instance<H: InstanceHost>(
                         let s = f32_at(host, fr + frame::SCALE);
                         host.apply(record, s, current).await;
                     }
-                    host.body_damage(current, damage, record).await;
+                    hits.1 = true;
+                    if route.is_none() {
+                        host.body_damage(current, damage, record).await;
+                    }
+                }
+            }
+            if let Some(route) = &route {
+                if hits.0 || hits.1 {
+                    strike(host, route, fr, body_at, link_info, damage, current, hits).await;
                 }
             }
 

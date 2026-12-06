@@ -1,10 +1,13 @@
-//! The movement seam (docs/dev/multi-game.md, "Seams"): the step
-//! `sim-objects` dispatches to under the `halo3` movement key, claimed by
-//! the definition's format ([`crate::lookup`]). The composition root calls
-//! [`register`] once at startup.
+//! The movement and damage seams (docs/dev/multi-game.md, "Seams"): the
+//! steps `sim-objects` dispatches to under the `halo3` movement key, claimed
+//! by the definition's format ([`crate::lookup`]). The composition root
+//! calls [`register`] once at startup.
 
 use std::sync::Arc;
 
+use crate::damage::Halo3Damage;
+
+use sim_objects::damage_steps::{self, DamageSteps};
 use sim_objects::movement::{Kind, MovementModel};
 use sim_objects::steps::{self, MovementStep, MovementSteps, Step};
 use sim_tags::formats::TagFormat;
@@ -34,13 +37,19 @@ impl MovementStep for Halo3Movement {
     }
 }
 
-/// Registers Halo 3's movement in the process's registry
-/// ([`sim_objects::steps::register`]).
+/// Registers Halo 3's movement and damage in the process's registries
+/// ([`sim_objects::steps::register`], [`sim_objects::damage_steps::register`]).
 pub fn register() {
     steps::register(Arc::new(Halo3Movement));
+    damage_steps::register(Arc::new(Halo3Damage));
 }
 
 /// Registers Halo 3's movement in a registry the host holds.
 pub fn register_in(steps: &mut MovementSteps) {
     steps.register(Arc::new(Halo3Movement));
+}
+
+/// Registers Halo 3's damage in a registry the host holds.
+pub fn register_damage_in(steps: &mut DamageSteps) {
+    steps.register(Arc::new(Halo3Damage));
 }

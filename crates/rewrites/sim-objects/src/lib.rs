@@ -24,6 +24,7 @@ pub mod object_core;
 pub mod object_delete;
 pub mod object_walks;
 pub mod damage;
+pub mod damage_steps;
 pub mod damage_update;
 pub mod defs;
 pub mod device;
