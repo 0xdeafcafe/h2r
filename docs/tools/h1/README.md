@@ -93,7 +93,7 @@ converts Halo 1 maps too ([editor-guide.md](../../apps/studio/guide/editor-guide
 | Cards | every level card rendered and reviewed | not rendered on the real store | [level-cards.md](level-cards.md) |
 | Assets | a10 grey slab (sky over walls when the cryo bay forces sky 0), masked star layers | open | [sky.md](assets/sky.md) |
 | Assets | campaign loops in a running game; gestalt 16-bit index limit on a whole level | read back only | [sounds.md](assets/sounds.md) |
-| Assets | header flags, P8 bump palette, type 3 bitmaps | meaning unverified | [bitmaps.md](assets/bitmaps.md), [map-format.md](assets/map-format.md) |
+| Assets | header flags, type 3 bitmaps | meaning unverified | [bitmaps.md](assets/bitmaps.md), [map-format.md](assets/map-format.md) |
 | Objects | Scorpion and Ghost draw partly depending on view angle (Blood Gulch play test) | being fixed | [rebuild-vehicles.md](objects/rebuild-vehicles.md) |
 | Objects | weapons lie detached in the world while their unit is seated | open | [objects.md](objects/objects.md) |
 | Objects | rebuilt tags built and read back, not run in the game | needs a game run | [rebuild.md](objects/rebuild.md) |

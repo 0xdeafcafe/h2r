@@ -41,6 +41,7 @@ use runtime::{CpuAbi, GuestFault, TransferAbi};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
+pub mod bundle;
 pub mod object;
 pub mod sample;
 pub mod store;

@@ -159,6 +159,29 @@ pub struct PixelOptions {
     /// persisted keys.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub ssr_planar: u8,
+    /// The pass is a water surface whose plane the frame graph mirrors (a
+    /// lake, not the ocean): its marked cube reflections ([`Self::ssr`])
+    /// fall back, where the march misses, to the view's lake mirror at the
+    /// fragment's pixel moved by the bump's distortion
+    /// ([`super::ssr::WGSL_LAKE`]), and to the cube where the view has no
+    /// mirror. The module then also declares the mirrors
+    /// ([`super::ssr::LAKE_BINDINGS`]). A program with a planar stage
+    /// ([`Self::ssr_planar`]) keeps that one. `false` (the default) is the
+    /// program without it, byte for byte, and is left out of persisted
+    /// keys.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ssr_mirror: bool,
+    /// Stages (bit `i` for stage `i`) that may be a water surface's
+    /// reflection image read through the bump (a pool's `water_reflection`
+    /// image, the sea's planar target): the first that is a bump-mapped
+    /// 2D fetch (`BUMPENVMAP`, `BUMPENVMAP_LUM`) takes the march, then the
+    /// view's lake mirror at the fragment's pixel moved by the bump, then
+    /// its own image ([`super::ssr::WGSL_POOL`]). The module then reads
+    /// [`super::ssr::GROUP`] with the mirrors. Zero (the default) is the
+    /// program without it, byte for byte, and is left out of persisted
+    /// keys.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ssr_pool: u8,
     /// The stage that fetches the world's lightmap, when the pass draws
     /// the live sun (docs/rewrites/native-render/lighting/dynamic-lighting.md, "The frame"). Its
     /// plain 2D fetch is the indirect page `I`; the program also reads
@@ -245,6 +268,13 @@ pub struct LightmapArm {
     /// normal `z`, `light(z)`, which is what a retail lightmap colour is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bump: Option<u8>,
+    /// The combiner output that dots [`Self::bump`] with the vertex
+    /// lighting vector ([`super::arm::bump_dot`]): 1 where the bundle
+    /// draws, since `light(n)` already holds the bump's light; retail's
+    /// dot where the stage's own page is the colour. `None` leaves every
+    /// combiner as retail's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dot: Option<super::arm::ArmDot>,
 }
 
 /// The group 1 bindings a program with [`PixelOptions::lightmap_arm`] adds,
@@ -828,7 +858,8 @@ pub struct PixelShader {
     /// `discard` at all.
     pub discards: bool,
     /// Whether the module reads the screen-space reflection resources in
-    /// [`super::ssr::GROUP`] ([`PixelOptions::ssr`] marked a cube fetch).
+    /// [`super::ssr::GROUP`] ([`PixelOptions::ssr`] marked a cube fetch,
+    /// or [`PixelOptions::ssr_pool`] a bump-mapped reflection image).
     pub ssr: bool,
     /// Things that were approximated or dropped (unsupported modes, invalid
     /// registers). Empty for a faithful translation.
@@ -1146,6 +1177,15 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             TexMode::Project2d | TexMode::Project3d | TexMode::Cubemap => {
                 options.texture_dims[i].unwrap_or(default)
             }
+            // A water pool's reflection cube on its bump stage (Delta's
+            // `temple_pool_water`): the pool arm reads it along the
+            // water's reflection, so the cube is bound as it is.
+            TexMode::BumpEnvMap | TexMode::BumpEnvMapLum
+                if options.ssr_pool & (1 << i) != 0
+                    && options.texture_dims[i] == Some(TextureDim::Cube) =>
+            {
+                TextureDim::Cube
+            }
             _ => {
                 if let Some(d) = options.texture_dims[i].filter(|d| *d != default) {
                     g.warnings.push(format!(
@@ -1210,14 +1250,39 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             && textures[i] == Some(TextureDim::D2)
     });
     let ssr_planar = if ssr_used { ssr_planar } else { None };
-    if ssr_used {
-        s.push_str(super::ssr::WGSL);
+    // A water pass the frame graph mirrors falls back to the view's lake
+    // mirror; the ocean's planar stage, where there is one, keeps its own.
+    let ssr_lake = ssr_used && ssr_planar.is_none() && options.ssr_mirror;
+    // A water surface's reflection image read through the bump: the first
+    // marked stage that is a bump-mapped 2D fetch.
+    let pool = (0..4).find(|&i| {
+        options.ssr_pool & (1 << i) != 0
+            && matches!(c.texture_modes[i], TexMode::BumpEnvMap | TexMode::BumpEnvMapLum)
+            && matches!(textures[i], Some(TextureDim::D2 | TextureDim::Cube))
+    });
+    // A cube on the bump stage (Delta's temple pools) is read along the
+    // water's reflection ([`super::ssr::WGSL_POOL_CUBE`]).
+    let pool_cube = pool.is_some_and(|i| textures[i] == Some(TextureDim::Cube));
+    // The module reads the march's group: a marked cube or a pool stage.
+    let ssr_group = ssr_used || pool.is_some();
+    if ssr_group {
+        if ssr_lake || pool.is_some() {
+            s.push_str(&super::ssr::wgsl_lake());
+        } else {
+            s.push_str(super::ssr::WGSL);
+        }
         if ssr_planar.is_some() {
             s.push_str(super::ssr::WGSL_PLANAR);
         }
+        if pool.is_some() {
+            s.push_str(super::ssr::WGSL_POOL);
+        }
+        if pool_cube {
+            s.push_str(super::ssr::WGSL_POOL_CUBE);
+        }
     }
     // The fragment's position, which the sun lookup and the march both read.
-    if ssr_used || sun_frag {
+    if ssr_group || sun_frag {
         s.push_str("var<private> xps_frag: vec4f;\n");
     }
 
@@ -1299,6 +1364,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         // A reflection the screen is marched for first (`PixelOptions::ssr`).
         let reflect = |i: usize, cube: String, r: &str| match (ssr_stage(i), ssr_planar) {
             (false, _) => cube,
+            (true, None) if ssr_lake => format!("xps_ssr_fetch_lake({cube}, {r})"),
             (true, None) => format!("xps_ssr_fetch({cube}, {r})"),
             // The mirror's fetch as its own stage makes it: a miss shows
             // the planar reflection, not the cube.
@@ -1501,6 +1567,26 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                 }
                 l
             }
+            TexMode::BumpEnvMap | TexMode::BumpEnvMapLum if pool == Some(i) => {
+                // The water's reflection: the march, the lake mirror, then
+                // the image at the bumped coordinates.
+                let fetch = if textures[i] == Some(TextureDim::Cube) {
+                    format!("let r = xps_ssr_pool_r(uv, bump);\n        t{i} = xps_ssr_fetch_pool({}, bump);", sample("r"))
+                } else {
+                    format!("t{i} = xps_ssr_fetch_pool({}, bump);", sample2("uv"))
+                };
+                let mut l = format!(
+                    "{{\n        let m = xps.bump_mat[{i}];\n        let d = {src}.rg;\n        let bump = vec2f(m.x * d.x + m.z * d.y, m.y * d.x + m.w * d.y);\n        let uv = {tc}.xy + bump;\n        {fetch}"
+                );
+                if mode == TexMode::BumpEnvMapLum {
+                    let _ = write!(
+                        l,
+                        "\n        t{i} = t{i} * clamp(xps.bump_lum[{i}].x * {src}.b + xps.bump_lum[{i}].y, 0.0, 1.0);"
+                    );
+                }
+                l.push_str("\n    }");
+                l
+            }
             TexMode::BumpEnvMap | TexMode::BumpEnvMapLum => {
                 let mut l = format!(
                     "{{\n        let m = xps.bump_mat[{i}];\n        let d = {src}.rg;\n        let uv = {tc}.xy + vec2f(m.x * d.x + m.z * d.y, m.y * d.x + m.w * d.y);\n        t{i} = {};",
@@ -1597,6 +1683,11 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
     }
     s.push_str("    var r1 = vec4f(0.0);\n");
 
+    if let Some(d) = arm.and_then(|a| a.dot)
+        && usize::from(d.combiner) >= c.stages.len()
+    {
+        g.warnings.push(format!("lightmap arm: dot combiner {} is not a combiner stage", d.combiner));
+    }
     for (n, st) in c.stages.iter().enumerate() {
         let _ = writeln!(s, "    // combiner stage {n}\n    {{");
         if c.mux_msb {
@@ -1636,12 +1727,18 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             } else {
                 let _ = writeln!(s, "        let {p}_s: {t} = {p}_ab + {p}_cd;");
             }
+            // The arm's dot of the bump with the lighting vector: 1 where
+            // the bundle draws ([`LightmapArm::dot`]).
+            let arm_dot = arm.and_then(|a| a.dot).filter(|d| !alpha && usize::from(d.combiner) == n);
             for (which, reg) in [("ab", o.ab), ("cd", o.cd), ("s", o.sum)] {
                 let Some(dst) = g.dest(reg) else { continue };
-                let val = format!(
+                let mut val = format!(
                     "clamp({}, {t}(-1.0), {t}(1.0))",
                     out_map(&format!("{p}_{which}"), o.map)
                 );
+                if arm_dot.is_some_and(|d| which == if d.cd { "cd" } else { "ab" }) {
+                    val = format!("select({val}, vec3f(1.0), xps_lm.k.w > 0.5)");
+                }
                 if alpha {
                     let _ = writeln!(writes, "        {dst}.a = {val};");
                 } else {
@@ -1759,7 +1856,7 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> XpsOut {
     let depth = xps_w_depth(v.position);
 "#,
         );
-        if ssr_used {
+        if ssr_group {
             s.push_str("    xps_frag = v.position;\n");
         }
         s.push_str(
@@ -1774,7 +1871,7 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> XpsOut {
 fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> @location(0) vec4f {
 "#,
         );
-        if ssr_used {
+        if ssr_group {
             s.push_str("    xps_frag = v.position;\n");
         }
         s.push_str(
@@ -1813,14 +1910,14 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> @location(0) 
     // The fragment's position, for the sun lookup.
     let body = s.replace(
         "    SUN_FRAG\n",
-        if sun_frag && !ssr_used { "    xps_frag = v.position;\n" } else { "" },
+        if sun_frag && !ssr_group { "    xps_frag = v.position;\n" } else { "" },
     );
     PixelShader {
         body,
         textures,
         flat_shading: options.flat_shading,
         discards: kills || options.stipple,
-        ssr: ssr_used,
+        ssr: ssr_group,
         warnings,
     }
 }

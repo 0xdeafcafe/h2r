@@ -37,8 +37,8 @@ fn disc_map(name: &str) -> H1Map {
     let path = std::env::var("H1_ISO").expect("set H1_ISO");
     let mut iso = xiso::Xiso::open(BufReader::new(File::open(path).unwrap())).unwrap();
     let disc = h1map::disc::Disc::open(&mut iso).unwrap();
-    let e = disc.map(name).unwrap_or_else(|| panic!("{name} on the disc")).clone();
-    H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap()
+    // With the disc's bump palette, as the import opens it.
+    disc.read_map(&mut iso, name).unwrap_or_else(|e| panic!("{name} on the disc: {e}"))
 }
 
 fn source(kind: SourceKind, stem: &str) -> Source {

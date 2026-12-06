@@ -628,6 +628,14 @@ pub fn packed_tint(t: &[[f32; 4]; 2]) -> u32 {
     0xff00_0000 | c(1) << 16 | c(2) << 8 | c(3)
 }
 
+/// A particle system's near fade (near, ramp in, 1 / ramp in): from any
+/// distance, at full strength. V: the commonest Halo 2 value (335 retail
+/// systems).
+pub const EMIT_FADE: [f32; 3] = [0.0, 0.0, 1.0];
+/// A particle system's far fade (far, ramp out, 1 / ramp out): out to
+/// 99999 world units, so never in a level. V: 53 retail systems.
+pub const EMIT_LOD: [f32; 3] = [99999.0, 10.0, 0.1];
+
 /// The `effe` particle-system record (one emitter) of a Halo 1 effect
 /// particle `p` whose `part` converted to `prt3` (`particle`), in an event
 /// of `duration` seconds.
@@ -664,6 +672,11 @@ fn particle_system_at_rate(
     let mut s = defs::default_record(sd);
     set(&mut s, "particle", Val::tag(FourCC(*b"prt3"), particle))?;
     set(&mut s, "location", Val::Int(p.location.into()))?;
+    // E 0x00248970 emits nothing unless the observer's distance is past
+    // `fade`'s near end and short of `lod`'s far end; Halo 1 draws a
+    // particle at any distance.
+    set(&mut s, "fade", Val::floats(&EMIT_FADE))?;
+    set(&mut s, "lod", Val::floats(&EMIT_LOD))?;
     if scale_rate.is_some() {
         // 0x00247beb uses a zero word for world-space particles. The
         // object velocity is added in that branch (0x00247da9).
@@ -1180,6 +1193,8 @@ mod attachment_tests {
         ] {
             assert_eq!(ev.at("duration_bounds"), Some(&Val::floats(&bounds)));
             assert_eq!(ev.at("particle_systems[0].location"), Some(&Val::Int(0)));
+            assert_eq!(ev.at("particle_systems[0].fade"), Some(&Val::floats(&EMIT_FADE)));
+            assert_eq!(ev.at("particle_systems[0].lod"), Some(&Val::floats(&EMIT_LOD)));
             assert!(matches!(ev.at("particle_systems[0].particle"),
                 Some(Val::Ref { target: defs::Target::Id(id), .. }) if *id == tag
             ));

@@ -989,7 +989,7 @@ impl Glue {
         if !consume(mem) {
             return Err(refused(ReservationCause::Consumed));
         }
-        push_objects(view, ObjectsPass { slot, view: 0, models: Arc::clone(&models), draws, texaccum: texaccum.map(|t| t.size) });
+        push_objects(view, ObjectsPass { slot, view: 0, models: Arc::clone(&models), draws, texaccum: texaccum.map(|t| t.size), spheres: HashMap::new() });
         Ok(())
     }
 }
@@ -2888,6 +2888,11 @@ struct ObjectsPass {
     draws: Vec<(u32, PlannedDraw)>,
     /// Logical dimensions used by engine texture 3.
     texaccum: Option<(u32, u32)>,
+    /// Each drawn object's bounding sphere in the scene as drawn
+    /// ([`Stage::set_bounds`]): what a mirror culls the draws by.
+    ///
+    /// [`Stage::set_bounds`]: native_render::stage::Stage::set_bounds
+    spheres: HashMap<frame_scene::InstanceKey, ([f32; 3], f32)>,
 }
 
 impl native_render::stage::Stage for ObjectsPass {
@@ -2901,6 +2906,12 @@ impl native_render::stage::Stage for ObjectsPass {
         for (_, draw) in &mut self.draws {
             draw.set_aux_depth(swaps);
         }
+    }
+
+    /// The drawn objects' spheres, which a mirror's draw culls by.
+    fn set_bounds(&mut self, scene: &frame_scene::FrameScene) {
+        let drawn: HashSet<frame_scene::InstanceKey> = self.draws.iter().map(|(_, d)| d.instance).collect();
+        self.spheres = scene.instances.iter().filter(|i| drawn.contains(&i.key)).map(|i| (i.key, i.sphere)).collect();
     }
 
     fn name(&self) -> &'static str { "objects" }
@@ -3028,9 +3039,11 @@ impl ObjectsPass {
 }
 
 impl ObjectsPass {
-    /// [`Self::packets`] in the ocean's mirror: each draw's cull winding
-    /// turned (the mirrored camera reverses it), its pipeline made now if
-    /// it is not resident.
+    /// [`Self::packets`] in a mirror (the ocean's or a lake's): the draws
+    /// whose object's sphere meets the mirror's volume
+    /// (`mirror::frustum_of` of `request`; a draw of no scene object, the
+    /// sky's, is kept), each with its cull winding turned (the mirrored
+    /// camera reverses it), its pipeline made now if it is not resident.
     fn mirrored_packets(
         &self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
     ) -> Result<gfx::external::ExternalDraws, &'static str> {
@@ -3044,7 +3057,13 @@ impl ObjectsPass {
         if self.draws.iter().any(|(_, d)| d.indices.is_empty()) {
             return Err("planned object indices empty");
         }
-        let turned: Vec<(u32, PlannedDraw)> = self.draws.iter().map(|(model, draw)| {
+        let volume = native_render::frame_graph::mirror::frustum_of(request);
+        let seen = |draw: &PlannedDraw| {
+            self.spheres.get(&draw.instance).is_none_or(|&(c, r)| {
+                volume.may_see(&native_render::world::Aabb { min: [c[0] - r, c[1] - r, c[2] - r], max: [c[0] + r, c[1] + r, c[2] + r] })
+            })
+        };
+        let turned: Vec<(u32, PlannedDraw)> = self.draws.iter().filter(|(_, draw)| seen(draw)).map(|(model, draw)| {
             let mut draw = draw.clone();
             if draw.state.primitive.cull_mode.is_some() {
                 draw.state.primitive.front_face = native_render::frame_graph::mirror::flip_winding(draw.state.primitive.front_face);

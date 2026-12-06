@@ -23,6 +23,7 @@
 
 pub mod bitmap;
 pub mod bsp;
+pub mod bump;
 pub mod disc;
 pub mod phase;
 mod format;
@@ -33,6 +34,7 @@ mod space;
 #[doc(hidden)]
 pub mod testing;
 
+pub use bump::BumpPalette;
 pub use format::*;
 pub use reader::{H1Map, SND_HEADER_LEN, parse_header};
 pub use resource::{ResourceKind, ResourceMap, ResourceMaps};

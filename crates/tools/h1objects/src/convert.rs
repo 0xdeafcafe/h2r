@@ -1008,6 +1008,8 @@ pub struct Converter<'a> {
     flag_panels: HashMap<u32, [TagId; 2]>,
     /// Widgets per converted `unhi` ([`Self::unit_hud`]).
     unit_hud_widgets: HashMap<u32, usize>,
+    /// Converted `wphi`s of vehicle weapons ([`Self::weapon_hud`] seated).
+    seated_huds: HashMap<u32, TagId>,
     /// Direct-image sequences for crosshair overlays with source flag 1 set.
     direct_hud_bitmaps: HashMap<u32, TagId>,
     /// HUD bitmaps with an element colour's alpha ([`Self::hud_bitmap`]).
@@ -1078,6 +1080,7 @@ impl<'a> Converter<'a> {
             coll_materials: HashMap::new(),
             health_huds: HashMap::new(),
             unit_hud_widgets: HashMap::new(),
+            seated_huds: HashMap::new(),
             flag_panels: HashMap::new(),
             direct_hud_bitmaps: HashMap::new(),
             hud_bitmaps: HashMap::new(),
@@ -3865,7 +3868,9 @@ impl Converter<'_> {
 
     /// Build all entries before publishing the interface, including those
     /// inherited from child HUDs. Empty retail chains produce an empty nhdt.
-    pub fn weapon_hud(&mut self, wphi: h1map::TagId) -> Result<TagId> {
+    /// A `seated` HUD is a vehicle weapon's, drawn in Halo 2's vehicle pass
+    /// ([`crate::h1hud::seated_state`]).
+    pub fn weapon_hud(&mut self, wphi: h1map::TagId, seated: bool) -> Result<TagId> {
         let tag = self
             .h1
             .tag(wphi)
@@ -3885,17 +3890,19 @@ impl Converter<'_> {
             )
             .into());
         }
-        if let Some(&id) = self.done.get(&tag.id.0) {
+        let done = if seated { &self.seated_huds } else { &self.done };
+        if let Some(&id) = done.get(&tag.id.0) {
             return Ok(id);
         }
-        let result = self.rebuild_weapon_hud(&tag);
+        let result = self.rebuild_weapon_hud(&tag, seated);
         result.map_err(|err| {
             h1convert::Error::no_rebuild(&self.h1.header().name, &tag.name, err).into()
         })
     }
 
-    fn rebuild_weapon_hud(&mut self, tag: &h1map::Tag) -> Result<TagId> {
+    fn rebuild_weapon_hud(&mut self, tag: &h1map::Tag, seated: bool) -> Result<TagId> {
         use crate::h1hud::{self, WeaponEntryKind as Kind, weapon::Interface};
+        let seat = |state: [u8; 20]| if seated { h1hud::seated_state(state) } else { state };
         let entries = h1hud::weapon_entries(self.h1, tag.id)?;
         let shader = |name: &str| {
             self.base
@@ -3913,7 +3920,7 @@ impl Converter<'_> {
             let failure =
                 |why: String| Error::Invalid(format!("{source} entry {index} {:?}: {why}", e.kind));
             if matches!(e.kind, Kind::Number(..)) {
-                let widget = h1hud::weapon_number_with_spacing(
+                let mut widget = h1hud::weapon_number_with_spacing(
                     e,
                     h1hud::digit_width(self.h1)?,
                     h1hud::digit_height(self.h1)?,
@@ -3921,6 +3928,7 @@ impl Converter<'_> {
                     text,
                 )
                 .map_err(|err| failure(format!("{err:?}")))?;
+                widget.state = seat(widget.state);
                 hud.text(e, widget)?;
                 continue;
             }
@@ -3950,8 +3958,9 @@ impl Converter<'_> {
                 }
                 for level in 0..count.min(levels) {
                     let image = self.sprite_bitmap(id, e.sequence, level)?;
-                    let widget = h1hud::zoom_widget(e, level, image, plain)
+                    let mut widget = h1hud::zoom_widget(e, level, image, plain)
                         .map_err(|err| failure(format!("{err:?}")))?;
+                    widget.state = seat(widget.state);
                     hud.bitmap(e, widget)?;
                 }
                 continue;
@@ -3989,21 +3998,31 @@ impl Converter<'_> {
                 }
             };
             let image = image.ok_or_else(|| failure(format!("could not rebuild {}", bt.name)))?;
-            let widget = h1hud::weapon_widget(e, Some(image), meter, plain)
+            let mut widget = h1hud::weapon_widget(e, Some(image), meter, plain)
                 .map_err(|err| failure(format!("{err:?}")))?;
+            widget.state = seat(widget.state);
             hud.bitmap(e, widget)?;
         }
         let mut root = hud.build()?;
         self.weapon_scope(tag.id, &tag.name, &mut root)?;
+        let suffix = if seated {
+            h1hud::SEATED_WEAPON_NHDT_SUFFIX
+        } else {
+            h1hud::WEAPON_NHDT_SUFFIX
+        };
         let id = self.tree.push(
-            &format!("{}{}", tag.name, h1hud::WEAPON_NHDT_SUFFIX),
+            &format!("{}{suffix}", tag.name),
             Converted {
                 group: FourCC(*b"nhdt"),
                 root,
                 raw: Vec::new(),
             },
         );
-        self.done.insert(tag.id.0, id);
+        if seated {
+            self.seated_huds.insert(tag.id.0, id);
+        } else {
+            self.done.insert(tag.id.0, id);
+        }
         Ok(id)
     }
 

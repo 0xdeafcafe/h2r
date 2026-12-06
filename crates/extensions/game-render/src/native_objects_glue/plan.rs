@@ -156,6 +156,7 @@ impl Plan for ObjectsPlan {
                         models: Arc::clone(&models),
                         draws,
                         texaccum,
+                        spheres: Default::default(),
                     };
                     before.push(objects_op(u32::from(view), pass));
                 }

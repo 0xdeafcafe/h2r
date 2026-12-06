@@ -299,7 +299,9 @@ fn sources(source: &Path) -> Result<Vec<(String, H1Map)>> {
             let mut out = Vec::new();
             for l in h1map::disc::CAMPAIGN_LEVELS.iter().chain(h1convert::ui::MP_ORDER.iter()) {
                 let Some(e) = disc.map(l) else { continue };
-                let m = H1Map::from_reader(Cursor::new(iso.read(&e.clone())?)).with_context(|| l.to_string())?;
+                let m = H1Map::from_reader(Cursor::new(iso.read(&e.clone())?))
+                    .with_context(|| l.to_string())?
+                    .with_bump_palette(disc.bump_palette.clone().ok());
                 out.push(((*l).to_owned(), m));
             }
             Ok(out)

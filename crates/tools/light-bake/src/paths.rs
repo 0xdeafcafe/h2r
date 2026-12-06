@@ -137,7 +137,7 @@ pub fn frame_of(t: &Texel) -> (V3, V3, V3) {
 }
 
 /// An orthonormal frame about `n` (Duff et al. 2017).
-fn about(n: V3) -> (V3, V3, V3) {
+pub(crate) fn about(n: V3) -> (V3, V3, V3) {
     let s = 1.0f32.copysign(n[2]);
     let a = -1.0 / (s + n[2]);
     let b = n[0] * n[1] * a;
@@ -180,6 +180,15 @@ impl Stream {
     }
 }
 
+/// The hash of texel `(x, y)` that turns its sample set and seeds its
+/// stream; `gpu_paths.wgsl` takes it from here.
+pub(crate) fn texel_key(page: &Page, x: u32, y: u32) -> u32 {
+    page.index
+        .wrapping_mul(0x9e37_79b9)
+        .wrapping_add(y.wrapping_mul(page.size[0]).wrapping_add(x))
+        .wrapping_mul(0x2545_f491)
+}
+
 /// Texel `(x, y)`'s pass `pass`: `None` for an uncovered texel.
 pub fn sample(
     scene: &Scene,
@@ -193,11 +202,7 @@ pub fn sample(
     if !texel.covered() {
         return None;
     }
-    let key = page
-        .index
-        .wrapping_mul(0x9e37_79b9)
-        .wrapping_add(y.wrapping_mul(page.size[0]).wrapping_add(x))
-        .wrapping_mul(0x2545_f491);
+    let key = texel_key(page, x, y);
     let mut s = Stream { key, n: 0 };
     // The R2 sequence, shifted by the texel.
     let shift = [hash01(key ^ 0x1b87_3593), hash01(key ^ 0x7f4a_7c15)];
@@ -323,7 +328,8 @@ pub struct Plan {
     pub relative: bool,
 }
 
-fn done(acc: &Accumulator, i: usize, plan: Plan) -> bool {
+/// Texel `i` takes no more samples under `plan`.
+pub(crate) fn done(acc: &Accumulator, i: usize, plan: Plan) -> bool {
     let bar = if plan.relative {
         plan.bar * luminance(acc.ambient(i))
     } else {

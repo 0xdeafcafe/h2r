@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::io::Cursor;
 
 use h1_assets::bitmaps::convert::{LOD_ALIGN, convert_bitmap};
-use h1_assets::bitmaps::decode::{decode_image, layout_len};
+use h1_assets::bitmaps::decode::layout_len;
 use h1_assets::bitmaps::{BitmapExt, lightmap_pages};
 use h1map::H1Map;
 use h1map::bitmap::{BITM, Bitmap};
@@ -31,7 +31,8 @@ fn maps() -> Vec<(String, H1Map)> {
         .map(|e| {
             let bytes = iso.read(&e).unwrap();
             let name = h1map::disc::map_stem(&e).to_string();
-            (name, H1Map::from_reader(Cursor::new(bytes)).unwrap())
+            let m = H1Map::from_reader(Cursor::new(bytes)).unwrap();
+            (name, m.with_bump_palette(Some(d.bump_palette.clone().unwrap())))
         })
         .collect()
 }
@@ -39,8 +40,10 @@ fn maps() -> Vec<(String, H1Map)> {
 fn one_map(name: &str) -> H1Map {
     let mut iso = disc();
     let d = h1map::disc::Disc::open(&mut iso).unwrap();
-    let e = d.map(name).expect("map on the disc").clone();
-    H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap()
+    // The disc's bump palette reads (the XBE loads it where `h1map::bump`
+    // says), so its P8 bump maps convert.
+    assert!(d.bump_palette.is_ok(), "{:?}", d.bump_palette);
+    d.read_map(&mut iso, name).unwrap()
 }
 
 /// Every image of every bitmap on the disc decodes; its pixel size is
@@ -186,12 +189,14 @@ fn round_trip(m: &H1Map, tags: &[&h1map::Tag]) -> usize {
     let mut set = TagSet::new(CacheType::Multiplayer, "h1bitmaps", "invented\\h1bitmaps");
     let mut ids: Vec<(TagId, Bitmap)> = Vec::new();
     for t in tags {
-        let (bm, out, report) = convert_bitmap(m, t).unwrap_or_else(|e| panic!("{}: {e}", t.name));
+        let (_, out, report) = convert_bitmap(m, t).unwrap_or_else(|e| panic!("{}: {e}", t.name));
         for r in &report {
             // Halo 1 pads every chain exactly as Halo 2 does: nothing cut.
             assert_eq!(r.trimmed, 0, "{}", t.name);
         }
-        ids.push((out.install(&mut set, &t.name).unwrap(), bm));
+        // The Halo 1 side decodes the tag as stored, a P8 bump image
+        // through the map's palette (`BitmapExt`).
+        ids.push((out.install(&mut set, &t.name).unwrap(), Bitmap::read(m, t).unwrap()));
     }
     let (bytes, _) = set.build().expect("map builds");
     let mut h2 = Map::from_reader(Cursor::new(bytes.clone())).unwrap();
@@ -220,8 +225,7 @@ fn round_trip(m: &H1Map, tags: &[&h1map::Tag]) -> usize {
             assert_eq!(len.next_multiple_of(LOD_ALIGN), lod.size as usize);
             let at = lod.pointer.offset as usize;
             let h2_levels = assets::bitmap::decode_bytes(&desc, &bytes[at..at + len]).unwrap();
-            let h1_img = &h1.images[i];
-            let h1_levels = decode_image(h1_img, h1.pixels(m, i).unwrap()).unwrap();
+            let h1_levels = h1.decode_levels(m, i).unwrap();
             assert_eq!(h2_levels.len(), h1_levels.len());
             for (a, c) in h2_levels.iter().zip(&h1_levels) {
                 assert_eq!(

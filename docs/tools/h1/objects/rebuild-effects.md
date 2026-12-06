@@ -173,6 +173,21 @@ Named fields checked against Coagulation's counterparts, and the proof counts: [
 
 `prt3` fields are named from the engine's particle draw callback; a particle's compiled `postprocess` follows one rule from its `stem` (`h1objects::particles::particle_postprocess`); Halo 1's `cont` spans map onto Halo 2's compacted layout. Layouts, the compile rule and the span table: [reference](notes/2026-12-05-rebuild-effects-reference.md#particles-and-contrails-prt3-cont).
 
+Every `effe` particle system the converter writes draws at any distance,
+as Halo 1's do:
+
+| Field | Written | Evidence |
+|---|---|---|
+| `fade` `+0x18` (near, ramp in, 1 / ramp in) | 0, 0, 1 (`particles::EMIT_FADE`) | V: the commonest retail value, 335 systems |
+| `lod` `+0x24` (far, ramp out, 1 / ramp out) | 99999, 10, 0.1 (`particles::EMIT_LOD`) | V: 53 retail systems |
+
+E: the emission `0x00248970` (`sim_effects::particle::clock`, `Range::at`)
+is zero unless the observer's distance is past `fade`'s near end and short
+of `lod`'s far end. An effect location is never flagged for these
+systems, so a system with both left at 0 never emits: its muzzle flash,
+explosion or impact particles draw nothing. Proof:
+`attached_particle_effect_uses_burst_and_emitter_states`.
+
 ## What's left
 
 | Item | State | Where |
@@ -190,3 +205,4 @@ Named fields checked against Coagulation's counterparts, and the proof counts: [
 | Weapons lie detached in the world while their unit is seated | open (live play test 2026-12-05) | weapon attach to the seated unit |
 | `cont` field meanings | named by position only | `cont.txt` |
 | Particle shader lod `+0x6` and pass `+0x2` | vary on retail; nothing reads them | `particle_postprocess` |
+| Particle explosions, muzzle flashes and impacts in a game run | built (`EMIT_FADE`, `EMIT_LOD`); not yet seen in a game run. Fire the scorpion at the ground and watch the shell explode | `particles::particle_system_at_rate` |

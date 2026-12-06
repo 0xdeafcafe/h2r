@@ -16,6 +16,7 @@ pub mod finish;
 pub mod fit;
 pub mod flat;
 pub mod gpu;
+pub mod gpu_paths;
 pub mod mask;
 pub mod paths;
 pub mod rays;
