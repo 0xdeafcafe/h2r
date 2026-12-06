@@ -542,7 +542,8 @@ fn the_bake_is_deterministic_and_the_cache_round_trips() {
 
 /// Retail's pages are fitted in stored units (0 to 255), and the arm draws
 /// the bundle's light where the page's 0 to 1 sample was: the bake lights
-/// with the fitted sun and sky over 255, or a level lights 255 times over.
+/// with the fitted sun over 255, or a level lights 255 times over, and the
+/// sky and surfels, exitance to the paths' radiance, over `255 pi`.
 #[test]
 fn the_bake_lights_with_the_fitted_sources_in_page_units() {
     let (world, sources, t) = courtyard();
@@ -570,15 +571,16 @@ fn the_bake_lights_with_the_fitted_sources_in_page_units() {
         ..cache::Baseline::default()
     };
     let light = base.page_light(0.5);
+    let pi = std::f32::consts::PI;
     let close = |a: V3, b: V3| (0..3).all(|c| (a[c] - b[c]).abs() <= 0.02 * b[c] + 0.5 / 255.0);
     assert!(close(light.suns[0], ks.map(|c| c / 255.0)), "the sun's k in page units: {:?}", light.suns);
     assert!(
-        light.sky.iter().all(|&s| close(s, kk.map(|c| c * 0.5 / 255.0))),
-        "the sky in page units, times the gain: {:?}",
+        light.sky.iter().all(|&s| close(s, kk.map(|c| c * 0.5 / (255.0 * pi)))),
+        "the sky in page units as radiance, times the gain: {:?}",
         &light.sky[..1]
     );
     for (p, s) in light.surfels.iter().zip(&base.surfels) {
-        assert!(close(*p, s.map(|c| c / 255.0)));
+        assert!(close(*p, s.map(|c| c / (255.0 * pi))));
     }
     assert_eq!(light.transfer, content::lightmap_bundle::Transfer::Linear);
     assert_eq!(

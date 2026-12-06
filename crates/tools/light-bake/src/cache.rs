@@ -56,15 +56,23 @@ impl Baseline {
     }
 
     /// The light the bake's paths take, in page units (gpu-lightmaps.md,
-    /// "Units"): the fitted sky times `sky_gain`, the surfels, suns and
-    /// glows, each over 255, and the fit's transfer.
+    /// "Units"): the fitted sky times `sky_gain`, the surfels and the glows
+    /// over `255 pi`, the suns over 255, and the fit's transfer.
+    ///
+    /// The solve's sky, surfels and emission are exitance: a receiver's
+    /// light is its links' weighted sum, the weights summing to 1, so a
+    /// receiver open to a sky of value `S` gathers `S`. A path's are
+    /// radiance, a texel's irradiance `pi` times their mean
+    /// (`accumulate`), so they take the solve's over `pi`. A sun's scale
+    /// is irradiance on a surface facing it, in both.
     pub fn page_light(&self, sky_gain: f32) -> PageLight {
         let units = |v: &[V3], gain: f32| -> Vec<V3> { v.iter().map(|c| c.map(|x| x * gain * PAGE_UNIT)).collect() };
+        let radiance = 1.0 / std::f32::consts::PI;
         PageLight {
-            sky: units(&self.sky, sky_gain),
-            surfels: units(&self.surfels, 1.0),
+            sky: units(&self.sky, sky_gain * radiance),
+            surfels: units(&self.surfels, radiance),
             suns: units(&self.suns, 1.0),
-            glows: units(&self.glows, 1.0),
+            glows: units(&self.glows, radiance),
             transfer: if self.transfer_gamma { Transfer::Gamma22 } else { Transfer::Linear },
         }
     }
