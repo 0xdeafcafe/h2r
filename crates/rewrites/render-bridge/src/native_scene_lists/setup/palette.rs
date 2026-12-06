@@ -107,7 +107,10 @@ pub(super) fn matrix(m: &dyn GuestMemory, address: u32, node: u32, rest: bool) -
     Ok(matrix)
 }
 
-fn compose(pose: NodeMatrix, rest: NodeMatrix) -> Matrix {
+/// Node `pose` (the private pose's matrix) times its inverse rest frame
+/// `rest`: the palette row a vertex skinned on that node is drawn with
+/// (rows of `[forward, left, up, position]`, one an axis).
+pub(super) fn compose(pose: NodeMatrix, rest: NodeMatrix) -> [f32; 12] {
     let scale = pose.scale * rest.scale;
     let rotate = |[x, y, z]: [f32; 3], axis| {
         x * pose.forward[axis] + (y * pose.left[axis] + z * pose.up[axis])
