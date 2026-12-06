@@ -10,7 +10,7 @@
 # (docs/rewrites/h3-bipeds.md, "The extension bytes"). Halo 3's
 # player control (`seconds_to_start` to `full_speed_multiplier`), falling
 # distances and damage table are Halo 2's own fields (`player_control`,
-# `harmful_falling_distance`, `maximum_falling_distance`, `block_d0`); the
+# `harmful_falling_distance`, `maximum_falling_distance`, `damage_table`); the
 # fall speeds are the floats at block_140 +0x5c. A Halo 2 matg ends at 0x284.
 group matg 0x2f4 align 16 retail=0x284
   0x0 unknown 0xb0
@@ -77,11 +77,11 @@ group matg 0x2f4 align 16 retail=0x284
     0x15c f32 scary_weapon_threhold
     0x160 f32 player_scariness
     0x164 f32 berserking_actor_scariness
-  0xd0 block block_d0 0x8 align 4
-    0x0 block block_0 0xc align 4
-      0x0 string string_0
-      0x4 block block_4 0x8 align 16
-        0x0 string string_0
+  0xd0 block damage_table 0x8 align 4
+    0x0 block damage_groups 0xc align 4
+      0x0 string name -- the damage name (a group of damage effects; Halo 3 reads `general_damage` and `specific_damage` against it)
+      0x4 block armor_modifiers 0x8 align 16
+        0x0 string name -- the armour name (a material's `general_armor` or `specific_armor`)
         0x4 f32 damage_multiplier
   0xd8 unknown 0x8
   0xe0 block block_e0 0x8 align 16

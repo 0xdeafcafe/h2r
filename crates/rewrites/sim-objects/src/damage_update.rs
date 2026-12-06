@@ -393,6 +393,10 @@ pub trait DamageHost {
     fn recharge_scales(&mut self) -> Scales {
         Scales::default()
     }
+    /// Ticks per second, for a registered step's overshield decay.
+    fn tick_rate(&self) -> f32 {
+        30.0
+    }
 }
 
 fn sx16(v: u16) -> u32 {
@@ -547,13 +551,25 @@ fn step_route<H: DamageHost>(h: &mut H) -> Option<(Arc<DamageSteps>, MovementMod
 async fn stepped<H: DamageHost>(h: &mut H, di: &DamageInfo, info: u32, object: u32, changed: &mut u8) -> bool {
     let Some((steps, model, tag)) = step_route(h) else { return false };
     let Some(step) = steps.for_model(model) else { return false };
-    if h.body().flags() & flags::DEPLETED != 0 {
-        return true;
-    }
     let b = h.body();
     let vitals = Vitals { body: b.vitality(), shield: b.shield(), body_stun: b.regen_stun(), shield_stun: b.stun() };
+    let was = b.flags();
     let holds = if vitals.shield_stun != 0 || vitals.body_stun != 0 { h.stun_holds().await } else { false };
-    let tick = Tick { info, dt: h.dt(), scales: h.recharge_scales(), stun_holds: holds };
+    let tick = Tick {
+        info,
+        h3_flags: 0,
+        dt: h.dt(),
+        ticks: h.tick_rate(),
+        scales: h.recharge_scales(),
+        stun_holds: holds,
+        dead: was & flags::DEPLETED != 0,
+        locked: false,
+        overshield: was & flags::SHIELD_CHARGING != 0,
+        charging: was & flags::RECHARGE_EFFECT != 0,
+        body_charging: was & flags::BODY_RECHARGING != 0,
+        hold_charge: false,
+        mode2: h.game_mode() == 2,
+    };
     let answer = match h.recharge_tags() {
         Some(tags) => step.recharge(tags, &tick, vitals),
         None => Err("the host has no tag source for the step"),
@@ -564,48 +580,51 @@ async fn stepped<H: DamageHost>(h: &mut H, di: &DamageInfo, info: u32, object: u
     h.set_shield(r.vitals.shield);
     h.set_vitality(r.vitals.body);
 
+    // The three state bits the step owns, as it returns them.
+    let owned = flags::SHIELD_CHARGING | flags::RECHARGE_EFFECT | flags::BODY_RECHARGING;
+    let mut state = 0;
+    if r.overshield {
+        state |= flags::SHIELD_CHARGING;
+    }
+    if r.charging {
+        state |= flags::RECHARGE_EFFECT;
+    }
+    if r.body_charging {
+        state |= flags::BODY_RECHARGING;
+    }
     let now = h.body().flags();
+    h.set_flags((now & !owned) | state);
+
     match r.shield {
-        Phase::Idle => h.set_flags(now & !flags::RECHARGE_EFFECT),
-        Phase::Stunned => {
+        Phase::Idle | Phase::Overcharging => {}
+        Phase::Stunned | Phase::Draining => {
             *changed = 1;
-            h.set_flags(now & !flags::RECHARGE_EFFECT);
             h.replicate(object, SHIELD_BITS).await;
         }
         Phase::Charging => {
-            if now & flags::SHIELD_EFFECT != 0 {
+            if h.body().flags() & flags::SHIELD_EFFECT != 0 {
+                let now = h.body().flags();
                 h.set_flags(now & !flags::SHIELD_EFFECT);
                 h.shield_effect(object).await;
             }
-            if h.body().flags() & flags::RECHARGE_EFFECT == 0 {
+            if r.recharge_effect {
                 h.owner(object, Owner::Recharge).await;
                 h.recharge_effect(object, di.effect()).await;
             }
-            let now = h.body().flags();
-            h.set_flags(now | flags::RECHARGE_EFFECT);
             *changed = 1;
             h.replicate(object, SHIELD_BITS).await;
         }
         Phase::Done => {
-            h.set_flags(now & !(flags::RECHARGE_EFFECT | flags::SHIELD_CHARGING));
             h.replicate(object, SHIELD_BITS).await;
         }
     }
     match r.body {
-        Phase::Idle => {}
-        Phase::Stunned => {
-            *changed = 1;
-            h.replicate(object, BODY_BITS).await;
-        }
-        Phase::Charging => {
-            let now = h.body().flags();
-            h.set_flags(now | flags::BODY_RECHARGING);
+        Phase::Idle | Phase::Overcharging => {}
+        Phase::Stunned | Phase::Charging | Phase::Draining => {
             *changed = 1;
             h.replicate(object, BODY_BITS).await;
         }
         Phase::Done => {
-            let now = h.body().flags();
-            h.set_flags(now & !flags::BODY_RECHARGING);
             h.replicate(object, BODY_BITS).await;
         }
     }

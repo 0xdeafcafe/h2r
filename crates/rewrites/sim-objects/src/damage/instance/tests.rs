@@ -335,8 +335,11 @@ fn routed(f: &mut Fake) -> Applied {
     let hit = Applied {
         vitals: Vitals { body: 0.5, shield: 0.25, body_stun: 4, shield_stun: 6 },
         shield_removed: 0.75,
-        body_removed: 0.5,
+        body_hit: 0.5,
+        body_removed: 0.25,
+        remaining: 0.125,
         shield_depleted: true,
+        shield_lock: false,
         killed: true,
     };
     f.steps.register(Arc::new(FakeStep { model: MovementModel::Halo3, applied: hit, shield: Phase::Idle, body: Phase::Idle }));
@@ -370,6 +373,8 @@ fn a_claimed_biped_has_its_shield_and_body_split_by_the_registered_step() {
     assert_eq!(f.read_u16(b + body::FLAGS) & body_flag::PENDING_KILL, body_flag::PENDING_KILL);
     // The frame's three floats carry the shares.
     assert_eq!((f.read_u32(FRAME + frame::OUT_A), f.read_u32(FRAME + frame::OUT_B)), (0.75f32.to_bits(), 0.5f32.to_bits()));
+    // The body's loss and what is left of the amount.
+    assert_eq!((f.read_u32(FRAME + frame::OUT_C), f.read_u32(FRAME + frame::SCALE)), (0.25f32.to_bits(), 0.125f32.to_bits()));
 }
 
 #[test]

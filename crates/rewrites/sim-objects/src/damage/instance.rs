@@ -325,11 +325,21 @@ async fn strike<H: InstanceHost>(
         // The damage block starts 0x10 into the definition (the `jpt!`).
         damage: damage.wrapping_sub(def::DAMAGE),
         info: link_info,
+        h3_flags: 0,
         amount: f32_at(host, fr + frame::SCALE),
         hits_shield: hits.0,
         hits_body: hits.1,
         cannot_die: bflags & body::CANNOT_DIE != 0,
-        body_armour: u32::MAX,
+        // A Halo 2 body has none of Halo 3's object flags or section data.
+        pass_through: false,
+        shield_locked: false,
+        invulnerable: false,
+        shield_down: false,
+        no_kill: false,
+        material: -1,
+        no_table: false,
+        alt_table: false,
+        section: None,
         ticks: 30.0,
         scales: Default::default(),
     };
@@ -344,8 +354,9 @@ async fn strike<H: InstanceHost>(
     host.write_u16(body_at.wrapping_add(body::BODY_STUN), applied.vitals.body_stun);
     host.write_u16(body_at.wrapping_add(body::SHIELD_STUN), applied.vitals.shield_stun);
     host.write_u32(fr + frame::OUT_A, applied.shield_removed.to_bits());
-    host.write_u32(fr + frame::OUT_B, applied.body_removed.to_bits());
-    host.write_u32(fr + frame::OUT_C, 0);
+    host.write_u32(fr + frame::OUT_B, applied.body_hit.to_bits());
+    host.write_u32(fr + frame::OUT_C, applied.body_removed.to_bits());
+    host.write_u32(fr + frame::SCALE, applied.remaining.to_bits());
     if applied.killed {
         host.write_u16(body_at.wrapping_add(body::FLAGS), bflags | body_flag::PENDING_KILL);
     }

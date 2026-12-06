@@ -19,6 +19,8 @@ struct S {
     chain: u32,
     relation: f32,
     difficulty: f32,
+    /// What a registered step answers for the blend, if one does.
+    stepped: Option<f32>,
     calls: Vec<&'static str>,
 }
 
@@ -46,6 +48,12 @@ impl ScaleHost for S {
         self.calls.push("difficulty");
         self.difficulty
     }
+    async fn blend(&mut self, _record: u32, _block: u32, _victim: Datum) -> Option<f32> {
+        if self.stepped.is_some() {
+            self.calls.push("blend");
+        }
+        self.stepped
+    }
 }
 
 /// A record with no owner, a fixed block (`+10` equals `+14`: 2.0; `+0c`:
@@ -67,7 +75,7 @@ fn world() -> (S, Datum) {
     m.write_u32(WORLD, WORLD_AT);
     m.write_u32(DIFFICULTY_SET, SET - 0xc4);
     m.set_mode(0, 0);
-    (S { m, found: 0, modifier: 1.0, chain: 0, relation: 1.0, difficulty: 0.5, calls: vec![] }, victim)
+    (S { m, found: 0, modifier: 1.0, chain: 0, relation: 1.0, difficulty: 0.5, stepped: None, calls: vec![] }, victim)
 }
 
 fn run(s: &mut S, victim: Datum) -> Scale {
@@ -79,6 +87,21 @@ fn a_fixed_range_is_the_blend_of_the_share() {
     let (mut s, v) = world();
     assert_eq!(run(&mut s, v), Scale { value: 5.0, flag: false });
     assert!(s.calls.is_empty());
+}
+
+#[test]
+fn a_registered_steps_blend_replaces_the_range_and_leaves_the_stream_alone() {
+    let (mut s, v) = world();
+    s.m.put_f32(BLOCK + 0x14, 9.0);
+    s.stepped = Some(7.0);
+    assert_eq!(run(&mut s, v), Scale { value: 7.0, flag: false });
+    assert_eq!((s.calls.clone(), s.m.read_u32(SEED_AT)), (vec!["blend"], 1));
+    // `None` runs Halo 2's: the stream steps.
+    let (mut s, v) = world();
+    s.m.put_f32(BLOCK + 0x14, 9.0);
+    run(&mut s, v);
+    assert!(s.calls.is_empty());
+    assert_ne!(s.m.read_u32(SEED_AT), 1);
 }
 
 #[test]

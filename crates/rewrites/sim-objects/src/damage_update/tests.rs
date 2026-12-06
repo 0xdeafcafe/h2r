@@ -743,9 +743,12 @@ fn the_step_is_only_asked_when_the_match_the_kind_and_the_format_say_so() {
 }
 
 #[test]
-fn a_depleted_claimed_biped_does_not_recharge() {
+fn a_depleted_claimed_biped_is_the_steps_to_recharge_or_not() {
+    // The host does not stop a dead object: the step is told it is dead
+    // (`Tick::dead`) and answers; this one answers a recharge.
     let mut f = routed(Phase::Charging, Phase::Charging);
     f.body.set_flags(flags::DEPLETED);
     run(&mut f);
-    assert_eq!((f.body.shield(), f.body.vitality()), (0.25, 0.25));
+    assert_eq!((f.body.shield(), f.body.vitality()), (0.5, 0.75));
+    assert_ne!(f.flags() & flags::DEPLETED, 0);
 }
