@@ -112,6 +112,9 @@ struct TexelIn {
     pad3: u32,
 }
 
+/// The bytes one covered texel's input holds on the CPU and the device.
+pub(crate) const TEXEL_IN_BYTES: usize = std::mem::size_of::<TexelIn>();
+
 /// The shader's `Sample`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]

@@ -191,9 +191,33 @@ pub struct Baked {
     pub gpu_pages: usize,
 }
 
-/// Texels (covered or not) a group of pages holds before its paths run:
-/// with their sums, a few hundred megabytes.
-const GROUP_TEXELS: usize = 1 << 22;
+/// The most a group of pages may hold while its paths run
+/// ([`group_bytes`]). A group of half-covered pages still fills a chunk of
+/// paths under it, so the GPU's passes stay as few.
+pub const GROUP_BYTES: usize = 384 << 20;
+
+/// What a group of pages with `texels` texels, `covered` of them covered,
+/// holds at most while its paths run, with `suns` suns: per texel its
+/// receiver, its sums, its finished layers and each sun's visibility and
+/// layer; per covered texel the GPU's input, its place and its pick.
+pub fn group_bytes(texels: usize, covered: usize, suns: usize) -> usize {
+    let finished = std::mem::size_of::<[f32; 3]>() + 4 * std::mem::size_of::<[f32; 4]>() + 4;
+    let texel = std::mem::size_of::<crate::receivers::Texel>()
+        + crate::accumulate::SUMS_BYTES
+        + finished
+        + suns * (4 + std::mem::size_of::<[f32; 4]>());
+    let covered_bytes = gpu_paths::TEXEL_IN_BYTES + 2 * std::mem::size_of::<usize>() + 4;
+    texels * texel + covered * covered_bytes
+}
+
+/// Whether a page of `texels` texels, `covered` covered, joins a group
+/// that holds `held` of each: the group stays within one chunk of paths
+/// and [`GROUP_BYTES`]. An empty group takes any page.
+pub fn joins(held: (usize, usize), texels: usize, covered: usize, suns: usize) -> bool {
+    held == (0, 0)
+        || (held.1 + covered <= gpu_paths::CHUNK
+            && group_bytes(held.0 + texels, held.1 + covered, suns) <= GROUP_BYTES)
+}
 
 /// A page rasterised, its sun layers and paths not yet made.
 struct Pending {
@@ -386,8 +410,7 @@ fn bake(
         let covered = page.covered();
         texels += covered as u64;
         if !group.is_empty()
-            && (group_covered + covered > gpu_paths::CHUNK
-                || group_texels + page.texels.len() > GROUP_TEXELS)
+            && !joins((group_texels, group_covered), page.texels.len(), covered, input.suns.len())
         {
             flush(&mut group, &mut pages);
             (group_covered, group_texels) = (0, 0);

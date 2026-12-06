@@ -810,4 +810,30 @@ fn the_parallel_maps_keep_the_order() {
     }
 }
 
+/// `bake_bsp`'s page groups hold at most `GROUP_BYTES` while their paths
+/// run, and a group of half-covered pages still fills one chunk of paths,
+/// so the cap costs no GPU passes there.
+#[test]
+fn a_page_group_is_bounded_by_bytes() {
+    use crate::bsp::{GROUP_BYTES, group_bytes, joins};
+    use crate::gpu_paths::CHUNK;
+    assert!(GROUP_BYTES <= 512 << 20);
+    assert!(group_bytes(2 * CHUNK, CHUNK, 4) <= GROUP_BYTES);
+    for (texels, covered) in [(1 << 16, 1 << 14), (1 << 18, 1 << 12), (1 << 14, 1 << 14)] {
+        let (mut held, mut most) = ((0, 0), 0);
+        for _ in 0..1000 {
+            if !joins(held, texels, covered, 2) {
+                held = (0, 0);
+            }
+            held = (held.0 + texels, held.1 + covered);
+            assert!(held.1 <= CHUNK);
+            most = most.max(group_bytes(held.0, held.1, 2));
+        }
+        assert!(most <= GROUP_BYTES, "{texels} {covered}: {most}");
+    }
+    // A page over the cap is a group of its own.
+    assert!(joins((0, 0), 1 << 24, 1 << 18, 2));
+    assert!(!joins((1, 1), 1 << 24, 1 << 18, 2));
+}
+
 mod bundle;
