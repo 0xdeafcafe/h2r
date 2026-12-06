@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 use tags::registry::{Field, Kind, Layout};
 
 use super::assets::DropKind;
+use super::field_clip::{self, FieldsClip};
 use super::tag_doc::{BlockOp, TagAction, TagDoc, TagEntry, TagWrite};
 use super::{Action, App, Surface, ToolKind, tag_api, tag_browse, tag_tree};
 
@@ -64,6 +65,9 @@ pub enum Clip {
     Block(BlockClip),
     /// A field's value as `tag.set` takes it.
     Field { name: String, value: Value },
+    /// Several fields of one element, each with its relative path, label,
+    /// kind and value ([`field_clip`]).
+    Fields(FieldsClip),
     /// A tag's asset id, `tag:<group>:<path>`.
     TagPath(String),
     Text(String),
@@ -87,6 +91,7 @@ impl Clip {
             Clip::Element(_) => "element",
             Clip::Block(_) => "block",
             Clip::Field { .. } => "field",
+            Clip::Fields(_) => "fields",
             Clip::TagPath(_) => "tag",
             Clip::Text(_) => "text",
         }
@@ -102,6 +107,7 @@ impl Clip {
             Clip::Element(e) => format!("1 {} element", e.layout),
             Clip::Block(b) => format!("{} {} elements", b.elements.len(), b.layout),
             Clip::Field { name, value } => format!("{name}: {value}"),
+            Clip::Fields(f) => f.summary(),
             Clip::TagPath(asset) => asset.clone(),
             Clip::Text(text) => {
                 let line = text.lines().next().unwrap_or("");
@@ -131,6 +137,7 @@ impl Clip {
                 "elements": b.elements.iter().map(|e| json!(hex(e))).collect::<Vec<_>>(),
             }),
             Clip::Field { name, value } => json!({ "name": name, "value": value }),
+            Clip::Fields(f) => f.to_json(),
             Clip::TagPath(asset) => json!({ "asset": asset }),
             Clip::Text(text) => json!({ "text": text }),
         };
@@ -185,6 +192,7 @@ impl Clip {
                 }))
             }
             Some("field") => Ok(Clip::Field { name: text("name")?, value: v["value"].clone() }),
+            Some("fields") => Ok(Clip::Fields(FieldsClip::from_json(v)?)),
             Some("tag") => Ok(Clip::TagPath(text("asset")?)),
             Some("text") => Ok(Clip::Text(text("text")?)),
             other => Err(format!("no clip kind {other:?}")),
@@ -200,7 +208,9 @@ impl Clip {
             Clip::TagPath(asset) => asset.clone(),
             Clip::Field { value: Value::String(s), .. } => s.clone(),
             Clip::Field { value, .. } => value.to_string(),
-            Clip::Objects(_) | Clip::Element(_) | Clip::Block(_) => self.to_json().to_string(),
+            Clip::Objects(_) | Clip::Element(_) | Clip::Block(_) | Clip::Fields(_) => {
+                self.to_json().to_string()
+            }
         }
     }
 
@@ -251,6 +261,9 @@ pub enum Source {
     Field { tag: TagId, path: String },
     /// A list element, `parts[1]`.
     Element { tag: TagId, path: String },
+    /// These fields (their names) of the element at `element` (`parts[1]`,
+    /// empty for the root).
+    Fields { tag: TagId, element: String, names: Vec<String> },
     /// A tag, by its asset id.
     Tag(String),
     Text(String),
@@ -267,6 +280,9 @@ pub enum PasteTo {
     Field { tag: TagId, path: String },
     /// Before a list element, `parts[1]`.
     Element { tag: TagId, path: String },
+    /// The fields of the element at `element` (empty for the root), as
+    /// [`field_clip::plan`] matches them.
+    Fields { tag: TagId, element: String },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -630,6 +646,17 @@ impl App {
         self.interact.clip()
     }
 
+    /// What a paste would hold: the system clipboard's text, when another
+    /// program put it there, as a clip; else the clip.
+    pub fn clip_with(&self, system: Option<&str>) -> Option<Clip> {
+        match system {
+            Some(text) if !text.is_empty() && self.interact.text.as_deref() != Some(text) => {
+                Some(Clip::from_text(text))
+            }
+            _ => self.interact.clip().cloned(),
+        }
+    }
+
     /// The text the window puts on the system clipboard, once per copy.
     pub fn take_clipboard_text(&mut self) -> Option<String> {
         self.interact.take_outgoing()
@@ -752,6 +779,10 @@ impl App {
                 self.sync_tags();
                 self.copy_element(*tag, path)
             }
+            Source::Fields { tag, element, names } => {
+                self.sync_tags();
+                field_clip::copy(&self.tags, *tag, element, names).map(Clip::Fields)
+            }
             Source::Tag(asset) => {
                 super::assets::AssetId::parse(asset)?;
                 if !asset.starts_with("tag:") {
@@ -806,7 +837,7 @@ impl App {
                 self.interact.set(clip);
                 Ok(format!("cut {path}"))
             }
-            Source::Field { .. } | Source::Tag(_) | Source::Text(_) => {
+            Source::Field { .. } | Source::Fields { .. } | Source::Tag(_) | Source::Text(_) => {
                 Err("only placements and list elements are cut: copy this instead".into())
             }
         }
@@ -951,6 +982,50 @@ impl App {
         Ok(said)
     }
 
+    /// What pasting the copied fields onto `element` would do, with
+    /// nothing changed (`clipboard.paste` with `review`).
+    pub fn fields_review(
+        &mut self,
+        tag: TagId,
+        element: &str,
+        system: Option<&str>,
+    ) -> Result<field_clip::Plan, String> {
+        if let Some(system) = system {
+            self.interact.sync_system(system);
+        }
+        self.sync_tags();
+        match self.interact.clip() {
+            Some(Clip::Fields(f)) => field_clip::plan(&self.tags, tag, element, f),
+            Some(other) => Err(format!("the clipboard holds {}, not copied fields", describe(other))),
+            None => Err("the clipboard is empty".into()),
+        }
+    }
+
+    /// Paste copied fields onto the element at `element`: every field the
+    /// plan changes, as one undo step.
+    fn paste_fields(&mut self, tag: TagId, element: &str, clip: &FieldsClip) -> Result<String, String> {
+        self.sync_tags();
+        let plan = field_clip::plan(&self.tags, tag, element, clip)?;
+        if plan.changes.is_empty() {
+            return Err(plan.nothing());
+        }
+        let mut edits = Vec::new();
+        for c in &plan.changes {
+            edits.push(tag_api::set_field(&self.tags, tag, &c.to, &c.new)?);
+        }
+        let n = edits.len();
+        let at = if element.is_empty() { "the tag" } else { element };
+        self.tag_step(format!("paste {n} fields onto {at}"), |app| {
+            edits.into_iter().try_for_each(|e| app.tag_edit(e))
+        })?;
+        let skipped = plan.skipped.len();
+        Ok(format!(
+            "pasted {n} field{} onto {at}{}",
+            if n == 1 { "" } else { "s" },
+            if skipped > 0 { format!(", skipped {skipped}") } else { String::new() }
+        ))
+    }
+
     fn paste_value(&mut self, tag: TagId, path: &str, value: &Value) -> Result<String, String> {
         self.sync_tags();
         let set = tag_api::set_field(&self.tags, tag, path, value)?;
@@ -1017,6 +1092,16 @@ impl App {
                 let (list, index) = split_element(path)?;
                 self.paste_elements(*tag, list, Some(index), &b.layout, b.size, &b.elements)
             }
+            (PasteTo::Fields { tag, element }, Clip::Fields(f)) => {
+                self.paste_fields(*tag, element, f)
+            }
+            (PasteTo::Fields { .. }, other) => Err(format!(
+                "the clipboard holds {}: only copied fields paste onto an element's fields",
+                describe(other)
+            )),
+            (PasteTo::Field { .. } | PasteTo::Element { .. }, Clip::Fields(_)) => {
+                Err("the clipboard holds fields: they paste onto an element's fields".into())
+            }
             (PasteTo::Field { .. } | PasteTo::Element { .. }, Clip::Objects(_)) => {
                 Err("the clipboard holds placements: they paste into the level".into())
             }
@@ -1055,7 +1140,7 @@ impl App {
                 self.tag_step(format!("duplicate {path}"), |app| app.tag_edit(copy))?;
                 Ok(format!("duplicated {path}"))
             }
-            Source::Field { .. } | Source::Tag(_) | Source::Text(_) => {
+            Source::Field { .. } | Source::Fields { .. } | Source::Tag(_) | Source::Text(_) => {
                 Err("only placements and list elements are duplicated".into())
             }
         }
@@ -1457,6 +1542,7 @@ fn describe(clip: &Clip) -> String {
         Clip::Element(e) => format!("a {} element", e.layout),
         Clip::Block(b) => format!("a list of {}", b.layout),
         Clip::Field { name, .. } => format!("the value of {name}"),
+        Clip::Fields(f) => format!("{} copied", f.summary()),
         Clip::TagPath(_) => "a tag's path".into(),
         Clip::Text(_) => "text".into(),
     }
@@ -1490,6 +1576,16 @@ mod tests {
             Clip::Field { name: "speed".into(), value: json!(1.5) },
             Clip::Field { name: "flags".into(), value: json!(["loud", "quiet"]) },
             Clip::Field { name: "item".into(), value: json!("itmc:objects\\test\\kit") },
+            Clip::Fields(FieldsClip {
+                group: "weap".into(),
+                layout: "weapon".into(),
+                fields: vec![field_clip::FieldClip {
+                    path: "speed".into(),
+                    label: "Speed".into(),
+                    kind: "Decimal number/4".into(),
+                    value: json!(1.5),
+                }],
+            }),
             Clip::TagPath("tag:weap:objects\\weapons\\rifle".into()),
             Clip::Text("two\nlines".into()),
         ]
@@ -1515,7 +1611,7 @@ mod tests {
         for clip in clips() {
             let text = clip.to_text();
             match &clip {
-                Clip::Objects(_) | Clip::Element(_) | Clip::Block(_) | Clip::TagPath(_) | Clip::Text(_) => {
+                Clip::Objects(_) | Clip::Element(_) | Clip::Block(_) | Clip::Fields(_) | Clip::TagPath(_) | Clip::Text(_) => {
                     assert_eq!(Clip::from_text(&text), clip, "{text}");
                 }
                 // A field's value is plain text outside Studio; read back,

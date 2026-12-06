@@ -26,6 +26,7 @@ pub mod kinds;
 pub mod live;
 pub mod image_gen;
 pub mod slot_art;
+pub mod field_clip;
 pub mod interact;
 mod editing;
 mod library;
