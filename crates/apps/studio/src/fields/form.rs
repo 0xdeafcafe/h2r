@@ -286,7 +286,7 @@ pub(super) fn note_box(ui: &Ui, text: &str) {
 impl Cx<'_, '_> {
     /// The page's first line: the project chip. Notes the lists of the
     /// element shown for the search row's expand and collapse buttons
-    /// ([`PanelState::expand_buttons`]).
+    /// ([`PanelState::apply_expand`]).
     pub(super) fn form_head(&mut self, layout: &Layout) {
         let ui = self.ui;
         let lists: Vec<String> = layout

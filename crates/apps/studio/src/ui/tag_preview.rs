@@ -311,15 +311,16 @@ impl Sound {
         let dl = ui.get_window_draw_list();
         let mid = origin[1] + height * 0.5;
         let step = width / audio.waveform.len().max(1) as f32;
-        dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::BG)
+        dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::INPUT)
             .rounding(6.0)
             .filled(true)
             .build();
+        dl.add_line([origin[0], mid.round() + 0.5], [origin[0] + width, mid.round() + 0.5], theme::RULE).build();
         for (i, [lo, hi]) in audio.waveform.iter().enumerate() {
             let x = origin[0] + i as f32 * step;
             let top = mid - f32::from(*hi) / 32768.0 * height * 0.5;
             let bottom = mid - f32::from(*lo) / 32768.0 * height * 0.5;
-            dl.add_rect([x, top], [x + step, bottom.max(top + 1.0)], [theme::TEXT[0], theme::TEXT[1], theme::TEXT[2], 0.7])
+            dl.add_rect([x, top], [x + step, bottom.max(top + 1.0)], theme::DIM)
                 .filled(true)
                 .build();
         }
