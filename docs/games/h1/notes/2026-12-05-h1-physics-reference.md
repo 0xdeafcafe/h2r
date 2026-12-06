@@ -15,7 +15,7 @@ Reference for [h1-physics](../physics.md). Commit 6cfb99a77e.
 
 The converted `vehi` or `bipd` names its `h1mv` entry in the spare word pair
 at `obje +0xa4`, the four characters `H1MV` and the entry's datum (the route
-`H1PC` and `H1PP` take, `crates/formats/tags/src/effects/h1_attachment.rs`).
+`H1PC` and `H1PP` take, `crates/games/h1-tags/src/attachment.rs`).
 The entry's root (`h1_contract::physics::entry`) is a kind, a version and
 one data field per part. The entry is keyed
 `halo1\<path>.h1mv`; a conversion never reads its level or sandbox, so one

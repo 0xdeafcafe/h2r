@@ -842,7 +842,7 @@ fn cinematic_calls_keep_halo1_s_ticks() {
 fn encounter_controls_emit_live_evaluators_and_native_orders() {
     use h1_campaign::ai::control::Operation;
     use h1_campaign::scripts::compile::{Cutscenes, Missing, compile_with_ai};
-    use hs::h1_ai_slots::{CLAIMS, CONTROL, VEHICLE_COUNT, Operation as RuntimeOperation};
+    use h1_tags::ai_slots::{CLAIMS, CONTROL, VEHICLE_COUNT, Operation as RuntimeOperation};
 
     let (catalog, maps) = h1();
     let target = h2();
@@ -925,7 +925,7 @@ fn encounter_controls_emit_live_evaluators_and_native_orders() {
             match node.opcode() {
                 CONTROL | VEHICLE_COUNT => {
                     let head = scenario.node(hs::Datum(node.data())).unwrap();
-                    if scenario.string(head.string_offset()).unwrap() == hs::h1_ai_slots::CONTROL_TOKEN {
+                    if scenario.string(head.string_offset()).unwrap() == h1_tags::ai_slots::CONTROL_TOKEN {
                         let operation = RuntimeOperation::from_marker(head.data()).unwrap();
                         assert_eq!(operation.slot(), node.opcode());
                         runtime_operations.insert(operation as u16);

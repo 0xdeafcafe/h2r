@@ -2704,20 +2704,34 @@ fn load_model_tinted(
     Ok((cpu, cover, geo))
 }
 
-/// The look of `shader` when it is a stored Halo 3 shader
-/// (`tags::material::Drawn::Halo3`): an error when its root does not read;
-/// `None` for a shader of another kind.
+/// Whether `shader` is a stored Halo 3 shader, by its group alone
+/// (`h3_tags::shader::GROUP`).
+pub(crate) fn is_h3_shader(lib: &tags::material::ShaderLibrary, shader: TagId) -> bool {
+    lib.group_of(shader) == Some(h3_tags::shader::GROUP)
+}
+
+/// A stored Halo 3 shader's root; `None` for a tag of another group or one
+/// the metadata does not cover.
+pub(crate) fn h3_root(lib: &tags::material::ShaderLibrary, tag: TagId) -> Option<h3_tags::shader::Halo3Shader> {
+    h3_tags::shader::Halo3Shader::parse(lib.stored_bytes(tag, h3_tags::shader::GROUP, h3_tags::shader::ROOT)?)
+}
+
+/// The look of `shader` when it is a stored Halo 3 shader: an error when its
+/// root does not read; `None` for a shader of another kind.
 pub(crate) fn h3_look(lib: &tags::material::ShaderLibrary, shader: TagId) -> Option<Result<native_render::h3::world::H3Look, String>> {
-    let Ok(tags::material::Drawn::Halo3 { tag }) = lib.drawn(shader) else { return None };
-    Some(lib.h3_shader(tag).map(|shader| native_render::h3::world::H3Look { tag, shader }).ok_or_else(|| format!("halo 3 shader {:#x}: its root does not read", tag.0)))
+    if !is_h3_shader(lib, shader) {
+        return None;
+    }
+    let tag = shader;
+    Some(h3_root(lib, tag).map(|shader| native_render::h3::world::H3Look { tag, shader }).ok_or_else(|| format!("halo 3 shader {:#x}: its root does not read", tag.0)))
 }
 
 /// Whether `shader` is a native family's tag: a Halo 1 group's
 /// (`tags::material::Drawn::Halo1`) or a stored Halo 3 shader
-/// (`Drawn::Halo3`). Its parts are the family's, and the item walk never
+/// ([`is_h3_shader`]). Its parts are the family's, and the item walk never
 /// reads the shader.
 pub(crate) fn is_family(lib: &tags::material::ShaderLibrary, shader: TagId) -> bool {
-    matches!(lib.drawn(shader), Ok(tags::material::Drawn::Halo1 { .. } | tags::material::Drawn::Halo3 { .. }))
+    matches!(lib.drawn(shader), Ok(tags::material::Drawn::Halo1 { .. })) || is_h3_shader(lib, shader)
 }
 
 /// The parts of `geo` whose material has a Halo 1 look (`looks`, by

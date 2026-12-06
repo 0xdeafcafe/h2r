@@ -17,7 +17,7 @@ modules, and `cli` inspects scripts.
 - `src/catalog.rs`, `src/check.rs`, `src/cast.rs`: the function catalog,
   the checker and `castable`.
 - `src/vm/`: the interpreter (`engine`, `eval`, `thread`, `value`).
-- `src/h1_ai_slots.rs`, `src/h1_conversation.rs`: Halo 1 mappings.
+- `src/marked.rs`: the seam a game registers its marked builtin calls through (`h1-tags` for Halo 1).
 
 ## Tests
 

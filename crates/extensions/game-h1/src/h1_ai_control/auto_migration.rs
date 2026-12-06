@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use guest_layout::{DatumHandle, entry::Cx, memory::{GuestMemory, MemFault}, view::objects};
-use hs::h1_ai_slots::{FOLLOW_WORDS, MIGRATION_WORDS, Registry};
+use h1_tags::ai_slots::{FOLLOW_WORDS, MIGRATION_WORDS, Registry};
 
 use super::{
     actors::{self, Actor},
@@ -155,7 +155,7 @@ pub fn read_destinations(m: &dyn GuestMemory, at: u32) -> R<Vec<Destination>> {
     if at == super::NONE {
         return Ok(Vec::new());
     }
-    let parse = hs::h1_ai_slots::decode_words;
+    let parse = h1_tags::ai_slots::decode_words;
     let Some(length) = parse(&m.bytes(at, 4)?).and_then(|words| words.first().copied()) else {
         return Ok(Vec::new());
     };

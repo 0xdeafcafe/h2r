@@ -9,7 +9,8 @@
 //! `h3_convert::shader` writes it from a Halo 3 `rmsh`, `rmtr` or `rmhg` whose
 //! option set a native family covers; `native_render::h3` draws it. A
 //! material key of this group is Halo 3's by its group alone
-//! ([`crate::material::Drawn::Halo3`]).
+//! (`game_render::native_objects_glue::is_h3_shader`; the tag's root comes
+//! from `tags::material::ShaderLibrary::stored_bytes`).
 //!
 //! A material is up to [`LAYERS`] layers of base, detail and bump map: the
 //! standard family (`rmsh`) has one, the terrain family (`rmtr`) one a

@@ -35,7 +35,7 @@ const BODY_VELOCITY: u32 = 0x88;
 const GRENADE: u32 = 20;
 const BLOCKED: u32 = 32;
 const RECORD_SIZE: u32 = 40;
-const ACTORS: u32 = hs::h1_conversation::ACTOR_CAPACITY;
+const ACTORS: u32 = h1_tags::conversation::ACTOR_CAPACITY;
 const BYTES: u32 = ACTORS * RECORD_SIZE;
 
 pub fn awareness(m: &dyn GuestMemory, actor: u32) -> Result<u16, MemFault> {

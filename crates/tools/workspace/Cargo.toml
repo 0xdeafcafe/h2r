@@ -11,7 +11,7 @@ doc = ["apps/studio/studio-redesign.md", "tools/workspace/tag-workspace.md"]
 status = "in progress"
 
 [dependencies]
-# The Halo 1 weapon glyphs the `glyphs` kit adds to every font (`font::h1_weapons`), and the invented fonts its tests patch.
+# The Halo 1 weapon glyphs the `glyphs` kit adds to every font (`font::patch::Patcher`), and the invented fonts its tests patch.
 font = { path = "../../formats/font" }
 # Manifest, lock, PackageId and the set's order (PK1), Sha256 and canonical JSON.
 content.workspace = true
@@ -97,6 +97,8 @@ game = { package = "game-core", path = "../../extensions/game-core", default-fea
 game-facade = { package = "game", path = "../../extensions/game", default-features = false, features = ["ui-fixture", "rules"] }
 # An invented multiplayer map and the kit built on it (PK4's test).
 content-kit = { path = "../content-kit", features = ["fixture"] }
+# The Halo 1 weapon glyph set the glyphs kit test patches in.
+h1-tags.workspace = true
 
 [lints]
 workspace = true

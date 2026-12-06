@@ -17,6 +17,7 @@ coop = { path = "../../live/coop" }
 engine = { path = "../../engine/engine", features = ["runtime-glue"] }
 guest-layout = { path = "../../hooking/guest-layout" }
 h1-contract.workspace = true
+h1-tags.workspace = true
 hooks = { path = "../../hooking/hooks", default-features = false }
 hs.workspace = true
 hud-kit-core.workspace = true

@@ -281,6 +281,7 @@ fn run_configured(
 ) -> Result<RunReport> {
     // The games behind the engine's seams (docs/dev/multi-game.md).
     h3_sim::register();
+    h1_tags::register();
     register_image_entries();
     let boot_started = Instant::now();
     let (replay, child_started) = match replay {
@@ -801,10 +802,10 @@ fn run_configured(
         workspace::KitInputs {
             cards,
             icons: font_icons,
-            weapon_glyphs: font::h1_weapons::Set::read(&content::store::h1_weapon_glyphs(
+            weapon_glyphs: h1_tags::weapons::Set::read(&content::store::h1_weapon_glyphs(
                 &opts.data_root,
             ))
-            .map(Arc::new),
+            .map(|set| Arc::new(set) as Arc<dyn font::patch::Patcher>),
         },
         cfg.store_maps.as_deref(),
     );

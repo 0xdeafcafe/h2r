@@ -21,7 +21,7 @@
 //! datum. Halo 2 keeps an always-empty block there (V: every disc object,
 //! docs/formats/tags/objects.md, "The shared `obje` header"), the route
 //! `H1PC` and `H1PP` take for effects
-//! (`crates/formats/tags/src/effects/h1_attachment.rs`).
+//! (`crates/games/h1-tags/src/attachment.rs`).
 
 use map::build::Block;
 

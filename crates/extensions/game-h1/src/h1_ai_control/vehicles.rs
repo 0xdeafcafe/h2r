@@ -9,7 +9,7 @@ use guest_layout::{
     memory::{GuestMemory, MemFault},
     view::objects,
 };
-use hs::h1_ai_slots::{Operation, VEHICLE_ROWS, VEHICLE_WIDTH};
+use h1_tags::ai_slots::{Operation, VEHICLE_ROWS, VEHICLE_WIDTH};
 
 use super::{
     NONE,

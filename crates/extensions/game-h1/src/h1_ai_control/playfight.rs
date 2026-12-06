@@ -2,7 +2,7 @@
 
 use guest_layout::{DatumHandle, entry::Cx, memory::{GuestMemory, MemFault}};
 use hooks::{Builder, points};
-use hs::h1_ai_slots::Registry;
+use h1_tags::ai_slots::Registry;
 
 use super::{actors, squad_control, state};
 

@@ -15,8 +15,8 @@
 //! run byte carries ([`LEVELS`]).
 use std::path::Path;
 
-use crate::Font;
-use crate::patch::Replacement;
+use font::Font;
+use font::patch::Replacement;
 
 mod grenades;
 pub use grenades::grenade;
@@ -274,9 +274,15 @@ impl Set {
         if add.is_empty() {
             return None;
         }
-        let out = crate::patch::apply(data, &add).ok()?;
+        let out = font::patch::apply(data, &add).ok()?;
         Font::parse(&out).ok()?.validate().ok()?;
         Some(out)
+    }
+}
+
+impl font::patch::Patcher for Set {
+    fn patch(&self, data: &[u8]) -> Option<Vec<u8>> {
+        Set::patch(self, data)
     }
 }
 

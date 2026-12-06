@@ -26,7 +26,7 @@ use bytemuck::{Pod, Zeroable};
 use content::lightmap_bundle::Bundle;
 use content::texture_pack::{Curve, Pack};
 use gfx::external::{ExternalAttachments, ExternalEncoded};
-use tags::h3_shader::Family;
+use h3_tags::shader::Family;
 
 use super::probe::{Probe, Probes};
 use super::reference::ChangeColours;
@@ -206,7 +206,7 @@ pub struct Draw {
     pub change_colours: ChangeColours,
     /// The rounds in the object's magazine 0, when it is a weapon: a
     /// material whose self-illumination map's frame follows them (the
-    /// assault rifle's counter, [`tags::h3_shader::FrameInput`]) draws
+    /// assault rifle's counter, [`h3_tags::shader::FrameInput`]) draws
     /// that frame; `None` draws image 0.
     pub rounds: Option<i32>,
 }
@@ -214,7 +214,7 @@ pub struct Draw {
 /// The frame of `shader`'s self-illumination map for an object with
 /// `rounds` in its magazine 0, when the map has one: `None` for a map with
 /// no frame input or an object with no magazine.
-pub fn map_frame(shader: &tags::h3_shader::Halo3Shader, rounds: Option<i32>) -> Option<u32> {
+pub fn map_frame(shader: &h3_tags::shader::Halo3Shader, rounds: Option<i32>) -> Option<u32> {
     let input = shader.self_illum.as_ref()?.frame?;
     Some(input.frame(rounds?))
 }
@@ -290,7 +290,7 @@ const MAX_GROUPS: usize = 4096;
 /// A pipeline by its target formats and its kind: an object part's
 /// (`None`: opaque, depth written) or a sky part's by its blend mode
 /// ([`H3Objects::encode`]'s `sky`).
-type Built = (wgpu::TextureFormat, wgpu::TextureFormat, Option<tags::h3_shader::BlendMode>);
+type Built = (wgpu::TextureFormat, wgpu::TextureFormat, Option<h3_tags::shader::BlendMode>);
 
 /// A device's resident Halo 3 object parts and the family pipeline they
 /// draw with.
@@ -411,7 +411,7 @@ impl H3Objects {
     /// The family's object pipeline over these formats: an object part's
     /// (`sky` `None`), or a sky part's drawn with blend mode `sky`
     /// ([`sky_states`]).
-    fn pipeline(&mut self, color: wgpu::TextureFormat, depth: wgpu::TextureFormat, sky: Option<tags::h3_shader::BlendMode>) -> wgpu::RenderPipeline {
+    fn pipeline(&mut self, color: wgpu::TextureFormat, depth: wgpu::TextureFormat, sky: Option<h3_tags::shader::BlendMode>) -> wgpu::RenderPipeline {
         if let Some(p) = self.pipelines.get(&(color, depth, sky)) {
             return p.clone();
         }
@@ -475,7 +475,7 @@ impl H3Objects {
     /// stage's probe. A material that reads no change colour shares one
     /// group whatever the object's. A self-illumination map whose frame
     /// the draw picks (`frame`, [`map_frame`]) reads that image of its
-    /// bitmap ([`tags::h3_shader::frame_key`]), or image 0 when the pack
+    /// bitmap ([`h3_tags::shader::frame_key`]), or image 0 when the pack
     /// lacks it.
     fn material(&mut self, queue: &wgpu::Queue, look: &H3Look, level: Option<&Level>, colours: &ChangeColours, frame: Option<u32>) -> wgpu::BindGroup {
         let generation = level.map_or(0, |l| l.generation);
@@ -630,9 +630,9 @@ impl H3Objects {
 /// vertex hands its texel, and the pixel lights it as `static_sh` does;
 /// and the object's change colours ([`world::put_change_colours`]).
 pub fn object_uniform(
-    shader: &tags::h3_shader::Halo3Shader,
-    curves: [[Curve; 2]; tags::h3_shader::LAYERS],
-    bumps: [bool; tags::h3_shader::LAYERS],
+    shader: &h3_tags::shader::Halo3Shader,
+    curves: [[Curve; 2]; h3_tags::shader::LAYERS],
+    bumps: [bool; h3_tags::shader::LAYERS],
     colours: &ChangeColours,
 ) -> [f32; world::BATCH_FLOATS] {
     let mut u = world::batch_uniform(shader, true, curves, bumps);
@@ -642,12 +642,12 @@ pub fn object_uniform(
 }
 
 /// `shader` with its self-illumination map read at image `frame` of its
-/// bitmap ([`tags::h3_shader::frame_key`]) when `packed` has that image;
+/// bitmap ([`h3_tags::shader::frame_key`]) when `packed` has that image;
 /// as it is for no frame, frame 0 or an image the pack lacks.
-pub fn framed(shader: &tags::h3_shader::Halo3Shader, frame: Option<u32>, packed: impl Fn(u64) -> bool) -> std::borrow::Cow<'_, tags::h3_shader::Halo3Shader> {
+pub fn framed(shader: &h3_tags::shader::Halo3Shader, frame: Option<u32>, packed: impl Fn(u64) -> bool) -> std::borrow::Cow<'_, h3_tags::shader::Halo3Shader> {
     let Some(frame) = frame.filter(|&f| f > 0) else { return std::borrow::Cow::Borrowed(shader) };
     let Some(base) = shader.self_illum.as_ref().and_then(|s| s.maps[0]) else { return std::borrow::Cow::Borrowed(shader) };
-    let key = tags::h3_shader::frame_key(base, frame);
+    let key = h3_tags::shader::frame_key(base, frame);
     if !packed(key) {
         return std::borrow::Cow::Borrowed(shader);
     }
@@ -679,7 +679,7 @@ struct Recorded {
 /// A sky part's colour blend and depth write for blend mode `mode`: the
 /// world's blend ([`world::blend_state`]; a mode with no traced blend
 /// draws opaque), depth written when opaque only.
-pub fn sky_states(mode: tags::h3_shader::BlendMode) -> (Option<wgpu::BlendState>, bool) {
+pub fn sky_states(mode: h3_tags::shader::BlendMode) -> (Option<wgpu::BlendState>, bool) {
     (world::blend_state(mode).unwrap_or(None), !mode.blended())
 }
 
@@ -699,7 +699,7 @@ pub fn sky_view(view: &ViewInputs) -> ViewInputs {
 /// screen pass draws before the sky; an object part's as a level surface's
 /// ([`world::surface_atmosphere`]): its material's on a level that takes
 /// Halo 3's, none under Halo 2's authored fog, which fogs it instead.
-pub fn atmosphere_of(shader: &tags::h3_shader::Halo3Shader, sky: bool, fog: world::LevelFog) -> tags::h3_shader::Atmosphere {
+pub fn atmosphere_of(shader: &h3_tags::shader::Halo3Shader, sky: bool, fog: world::LevelFog) -> h3_tags::shader::Atmosphere {
     match shader.atmosphere {
         Some(a) if sky => a,
         _ => world::surface_atmosphere(shader, fog),
@@ -817,15 +817,15 @@ mod tests {
     #[test]
     fn a_sky_part_draws_its_atmosphere_and_an_object_part_only_under_halo_3_s() {
         use world::LevelFog::{Halo2, Halo3};
-        let a: tags::h3_shader::Atmosphere = std::array::from_fn(|k| [k as f32; 4]);
-        let s = tags::h3_shader::Halo3Shader { atmosphere: Some(a), ..Default::default() };
+        let a: h3_tags::shader::Atmosphere = std::array::from_fn(|k| [k as f32; 4]);
+        let s = h3_tags::shader::Halo3Shader { atmosphere: Some(a), ..Default::default() };
         assert_eq!(atmosphere_of(&s, true, Halo2), a);
         assert_eq!(atmosphere_of(&s, true, Halo3), a);
-        assert_eq!(atmosphere_of(&s, false, Halo2), tags::h3_shader::ATMOSPHERE_OFF);
+        assert_eq!(atmosphere_of(&s, false, Halo2), h3_tags::shader::ATMOSPHERE_OFF);
         assert_eq!(atmosphere_of(&s, false, Halo3), a);
-        let none = tags::h3_shader::Halo3Shader::default();
+        let none = h3_tags::shader::Halo3Shader::default();
         for (sky, fog) in [(true, Halo2), (false, Halo3)] {
-            assert_eq!(atmosphere_of(&none, sky, fog), tags::h3_shader::ATMOSPHERE_OFF);
+            assert_eq!(atmosphere_of(&none, sky, fog), h3_tags::shader::ATMOSPHERE_OFF);
         }
     }
 
@@ -836,8 +836,8 @@ mod tests {
         let view = ViewInputs { constants: [[0.0; 4]; crate::program::VIEW_CONSTANTS], guest_size: (640, 480), size: (640, 480), z_scale: 1024.0, eye_view: false, w_clip: Some(([0.0, 900.0], false)) };
         assert_eq!(sky_view(&view).w_clip, Some(([0.0, 900.0], true)));
         assert_eq!(sky_view(&ViewInputs { w_clip: None, ..view }).w_clip, Some(([0.0, 1024.0], true)));
-        assert_eq!(sky_states(tags::h3_shader::BlendMode::OPAQUE), (None, true));
-        let (blend, write) = sky_states(tags::h3_shader::BlendMode(3));
+        assert_eq!(sky_states(h3_tags::shader::BlendMode::OPAQUE), (None, true));
+        let (blend, write) = sky_states(h3_tags::shader::BlendMode(3));
         assert!(blend.is_some() && !write, "alpha_blend");
     }
 
@@ -885,8 +885,8 @@ mod tests {
 
     #[test]
     fn an_object_batch_lights_its_vertex_stage_probe() {
-        let s = tags::h3_shader::Halo3Shader::default();
-        let u = object_uniform(&s, [[Curve::Gamma2; 2]; tags::h3_shader::LAYERS], [false; tags::h3_shader::LAYERS], &super::super::reference::WHITE_CHANGE_COLOURS);
+        let s = h3_tags::shader::Halo3Shader::default();
+        let u = object_uniform(&s, [[Curve::Gamma2; 2]; h3_tags::shader::LAYERS], [false; h3_tags::shader::LAYERS], &super::super::reference::WHITE_CHANGE_COLOURS);
         assert_eq!(u[5], 3.0);
     }
 
@@ -895,10 +895,10 @@ mod tests {
     /// not shares one group.
     #[test]
     fn an_object_batch_carries_its_change_colours() {
-        use tags::h3_shader::{Albedo, Halo3Shader, SelfIllum};
+        use h3_tags::shader::{Albedo, Halo3Shader, SelfIllum};
         let colours = [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6], [0.7, 0.8, 0.9], [1.0, 0.5, 0.25]];
         let cc = Halo3Shader { albedo: Albedo::TwoChangeColor, ..Default::default() };
-        let u = object_uniform(&cc, [[Curve::Gamma2; 2]; tags::h3_shader::LAYERS], [false; tags::h3_shader::LAYERS], &colours);
+        let u = object_uniform(&cc, [[Curve::Gamma2; 2]; h3_tags::shader::LAYERS], [false; h3_tags::shader::LAYERS], &colours);
         assert_eq!(&u[world::CHANGE_COLOURS..world::CHANGE_COLOURS + 8], &[0.1, 0.2, 0.3, 1.0, 0.4, 0.5, 0.6, 1.0]);
         assert_eq!(&u[world::CHANGE_COLOURS + 12..world::CHANGE_COLOURS + 16], &[1.0, 0.5, 0.25, 1.0]);
         assert!(world::reads_change_colours(&cc));
@@ -915,7 +915,7 @@ mod tests {
     /// a frame the pack lacks reads image 0.
     #[test]
     fn a_framed_map_reads_the_digit_of_the_rounds() {
-        use tags::h3_shader::{FrameInput, Halo3Shader, SelfIllum, frame_key};
+        use h3_tags::shader::{FrameInput, Halo3Shader, SelfIllum, frame_key};
         let ones = Halo3Shader { self_illum: Some(SelfIllum { maps: [Some(77), None], frame: Some(FrameInput::AmmunitionOnes), ..Default::default() }), ..Default::default() };
         let tens = Halo3Shader { self_illum: Some(SelfIllum { maps: [Some(77), None], frame: Some(FrameInput::AmmunitionTens), ..Default::default() }), ..Default::default() };
         assert_eq!((map_frame(&ones, Some(32)), map_frame(&tens, Some(32))), (Some(2), Some(3)));

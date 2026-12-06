@@ -27,6 +27,7 @@ xbe.workspace = true
 scenario-edit = { path = "../../tools/scenario-edit", default-features = false }
 thiserror.workspace = true
 h1-contract.workspace = true
+h1-tags.workspace = true
 xiso.workspace = true
 
 [dev-dependencies]

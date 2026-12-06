@@ -1,7 +1,7 @@
 //! The spawn table precedes the ordinary script strings. Its object-tag
 //! entries are rooted script atoms, so the normal converter resolves them.
 
-use hs::h1_conversation::spawn::*;
+use h1_tags::conversation::spawn::*;
 
 use super::*;
 

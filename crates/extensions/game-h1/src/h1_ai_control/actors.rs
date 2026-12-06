@@ -10,7 +10,7 @@ use guest_layout::{
     view::objects,
 };
 use hooks::points;
-use hs::h1_ai_slots::ManeuverEdge;
+use h1_tags::ai_slots::ManeuverEdge;
 
 use super::{AI_KIND, NONE, SQUAD_COUNT, SQUAD_SIZE, SQUADS, squads};
 

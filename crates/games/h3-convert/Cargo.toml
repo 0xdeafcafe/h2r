@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 h3-map = { path = "../h3-map" }
+h3-tags.workspace = true
 # The Halo 2 structure writer, collision walk checks and point queries the
 # Halo 1 conversion uses (docs/games/h3/geometry.md).
 h1-convert = { path = "../h1-convert" }

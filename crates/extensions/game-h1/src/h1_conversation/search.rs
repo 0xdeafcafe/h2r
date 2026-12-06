@@ -16,7 +16,7 @@ use super::{
 
 pub const GUEST_CALLS: &[u32] = &[UNIT_SPEAK];
 
-const ACTOR_COUNT: u32 = hs::h1_conversation::ACTOR_CAPACITY;
+const ACTOR_COUNT: u32 = h1_tags::conversation::ACTOR_CAPACITY;
 const RECORD_SIZE: u32 = 0x10;
 const BYTES: u32 = ACTOR_COUNT * RECORD_SIZE;
 const AI_GLOBALS: u32 = 0x004f_55d0;

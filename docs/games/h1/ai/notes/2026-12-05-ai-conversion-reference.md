@@ -70,7 +70,7 @@ engine by instance (`0x00126360`), so overlapping lines sharing a
 The converted-map hook claims **builtin slot 845** only. Its retail
 descriptor is four longs returning void and its original evaluator
 (`0x002ab130`) discards the call. The shared table is
-`hs::h1_conversation::BUILTINS`. Approach, facing and queue queries use
+`h1_tags::conversation::BUILTINS`. Approach, facing and queue queries use
 stock builtin slots. The converted-map operation validates scenario
 global types and uses salted object, actor and sound handles.
 

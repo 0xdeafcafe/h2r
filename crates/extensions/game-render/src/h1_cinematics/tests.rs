@@ -23,10 +23,10 @@ fn globals(m: &mut FakeGuest) -> u32 {
     m.write(defs, Field::Active.name().as_bytes()).unwrap();
     m.write(defs + n * 40, MARKER.as_bytes()).unwrap();
     for (i, marker) in [
-        hs::h1_ai_slots::HOOK_STATE,
-        hs::h1_ai_slots::timers::PHASED_GLOBAL,
-        hs::h1_ai_slots::TELEPORT_STATE,
-        hs::h1_ai_slots::PERCEPTION_STATE,
+        h1_tags::ai_slots::HOOK_STATE,
+        h1_tags::ai_slots::timers::PHASED_GLOBAL,
+        h1_tags::ai_slots::TELEPORT_STATE,
+        h1_tags::ai_slots::PERCEPTION_STATE,
     ].iter().enumerate() {
         m.write(defs + (n + 1 + i as u32) * 40, marker.as_bytes()).unwrap();
     }

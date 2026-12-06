@@ -172,7 +172,7 @@ pub enum Layout {
 /// One map of a look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MapRef {
-    /// Its key in the texture pack (`tags::h3_shader::map_key`).
+    /// Its key in the texture pack (`h3_tags::shader::map_key`).
     pub key: u64,
     pub layout: Layout,
     /// Slices: 1 flat, 6 a cube; 0 an array, whose slices are its
