@@ -494,9 +494,12 @@ pub struct ExternalAttachments {
     /// light's shadow map takes the Sharp edge instead of retail's 2x2
     /// filter (docs/rewrites/native-render/post/graphics-options.md, "Shadows").
     pub sharp_shadows: bool,
-    /// The Reflections row is Full and these attachments are the scene's:
-    /// the copies a cube fetch in layer 8 marches (docs/graphics/
-    /// graphics-options.md, "Reflections"). `None` otherwise.
+    /// These attachments are the scene's and the frame marches (the
+    /// Reflections row Full), boosts glass (Glamour On) or draws lake
+    /// mirrors (Planar or Full): the copies, the view uniform and the lake
+    /// mirrors a cube fetch in layer 8 reads
+    /// (docs/rewrites/native-render/post/graphics-options.md, "Reflections").
+    /// `None` otherwise.
     pub reflections: Option<ReflectionCopies>,
     /// The texel edges of a renderer-shadowed cone's tile in target 9:
     /// `[an ordinary cone's, the flashlight's]`; `[0, 0]` where the frame
@@ -521,6 +524,10 @@ pub struct ReflectionCopies {
     pub depth: wgpu::TextureView,
     /// `shaders::psh::ssr::View`'s bytes, filled by the copy stage.
     pub view: wgpu::Buffer,
+    /// The view's two lake mirrors (`shaders::psh::ssr::LAKE_BINDINGS`),
+    /// each the scene's size, sampled as `texture_2d<f32>`; where the frame
+    /// draws none, a colour the lake row's count of 0 never reads.
+    pub mirrors: [wgpu::TextureView; 2],
 }
 
 

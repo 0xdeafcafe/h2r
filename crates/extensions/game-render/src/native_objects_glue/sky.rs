@@ -279,7 +279,7 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
         render_bridge::native_sky::step(render_bridge::native_sky::draw_shape(
             s.depth_compare, s.depth_write, s.blend.is_some(), s.color_writes.bits(), s.w_clamp));
     }
-    let pass = ObjectsPass { slot: ViewSlot::Late, view: 0, models, draws, texaccum: None };
+    let pass = ObjectsPass { slot: ViewSlot::Late, view: 0, models, draws, texaccum: None, spheres: Default::default() };
     match mirror {
         None => push_objects(u32::from(view.key.view), pass),
         // Pushed in order with the reflection's bind and clear, so it

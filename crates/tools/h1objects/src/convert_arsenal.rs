@@ -326,7 +326,7 @@ impl Converter<'_> {
         // counterpart's becomes the Halo 2 side of the weapon's HUD pair.
         let mut swap = None;
         if let Some(wphi) = w.hud {
-            let nhdt = self.weapon_hud(wphi)?;
+            let nhdt = self.weapon_hud(wphi, parts.vehicle)?;
             parts
                 .halo1
                 .push(arsenal::halo1_ref("hud", b"nhdt", Some(nhdt)));

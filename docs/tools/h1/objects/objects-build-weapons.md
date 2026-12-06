@@ -158,6 +158,31 @@ shells. D: the cycle as reload plus chamber.
 
 Proof: `a_vehicle_weapon_spends_no_rounds_and_waits_its_magazine_cycle`.
 
+A vehicle weapon's HUD is its `wphi` converted as a seated HUD
+(`Converter::weapon_hud(wphi, true)`, `<wphi name>_seat_h1_weapon_hud`).
+Halo 2 draws a seat's weapon (seat flags bit 3, vehicle definition
+`+0x1cc`, stride `0xb0`) through `0x0013afa9` in slot 4, and `0x0013a050`
+sets word C's slot bits (`0x01`, `0x02`, `0x04`) for slots 1 to 3 only, so
+a hand crosshair's show on C `0x01` never matches there.
+
+Every widget of a seated HUD also shows on word A `0x01`, which every pass
+sets (`h1hud::seated_state`); its hide words stay. V: the retail banshee,
+c_turret_ap, gauss_turret, ghost, h_turret and scorpion crosshairs show on
+A `0x01`. Halo 1's scorpion `wphi` holds a crosshair and a warning, no
+ammunition count. Proof: `a_seat_draws_its_vehicle_weapons_crosshair`.
+
+| Trigger | Converted scorpion cannon | Retail scorpion cannon |
+|---|---|---|
+| right (`0`) | input 0, barrel 0: the shell | the same |
+| left (`1`) | input 1, behaviour 0, barrel 1: `bullet` at 15 a second | the same input, behaviour and barrel |
+
+E: the left trigger sets action bit 17 (`0x001867d3`); the vehicle copies
+the driver's low action word (`0x000c4b9c`..); `0x000c5c50` turns bit 17
+into weapon `+0x16e` bit 2, which the weapon update (`0x000fe655`) reads
+for input 1. The machine gun's muzzle flash and the bullet's contrail are
+particles, so they draw only with [particle
+distances](rebuild-effects.md#particles-and-contrails-prt3-cont).
+
 ### Blood Gulch hit registration (**Built**)
 
 Aim assist, headshots, projectile travel and damage, with addresses: [reference](notes/2026-12-05-objects-build-weapons-reference.md#blood-gulch-hit-registration-built).
@@ -171,7 +196,8 @@ The Halo 2 sandbox uses its native player models and weapons.
 | Item | State | Where |
 |---|---|---|
 | Weapons lie detached in the world while their unit is seated | open (2026-12-05 Blood Gulch play test) | seated-unit weapon attach |
-| Converted scorpion: shell explosion, vehicle reticle and ammo HUD, left-trigger machine gun | not seen in the 2026-12-05 run (one shell, then nothing); the cannon now never empties, the rest needs a game run with `sim.objects` and `render.scene` while firing | `rebuild::vehicle`, the weapon's `nhdt` |
+| Converted scorpion: shell explosion, crosshair, left-trigger machine gun in a game run | built (particle distances, seated HUD); not yet seen in a game run. Check the explosion and crosshair by eye, and count the machine gun's bullets with `sim.objects` while holding the left trigger | `particles::EMIT_LOD`, `h1hud::seated_state`, `arsenal::weapon_triggers` |
+| `sim.view` weapon while seated | none: the seated biped holds no weapon; the vehicle's weapon is the vehicle's | `sim.view` |
 | Halo 1's cannon cycle (reload plus chamber) | D, not read in Halo 1's code | `arsenal::vehicle_shot_cycle` |
 | Ghost gun's 50-round reload pause | dropped with the magazine | `arsenal::vehicle_barrel` |
 | Warthog gun bullet's range | Halo 1's maximum range is 0; Halo 2 ends a projectile with no range at its air damage range (100) | `arsenal::projectile` |

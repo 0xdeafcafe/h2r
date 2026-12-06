@@ -1320,3 +1320,221 @@ fn a_guests_flashlight_is_shadowed_in_ultra_and_not_drawn_unshadowed() {
     assert_eq!((counts.cones_shadowed, counts.flashlight_shadowed, counts.cones_drawn, counts.cones_kept), (1, 1, 1, 0));
     assert_eq!(retail.scene_hash, ultra.scene_hash, "the scene does not know the option");
 }
+
+mod lakes {
+    //! The lake mirrors (docs/rewrites/native-render/post/graphics-options.md,
+    //! "Reflections"): a view whose layer 8 draws a water plane gets, under
+    //! Planar and Full, its opaque stages and its sky drawn again under its
+    //! camera reflected about the plane, into a target of the scene's size
+    //! before its layer 8, which then reads the mirror; Retail draws none.
+
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+    use frame_scene::{RenderCamera, ViewKey, ViewKind};
+    use gfx::external::ReflectionCopies;
+    use native_render::options::{Reflections, RenderOptions};
+    use native_render::world::{Aabb, WaterPlane};
+
+    #[derive(Clone, Debug)]
+    struct Seen {
+        stage: &'static str,
+        mirrored: bool,
+        size: (u32, u32),
+        guest_size: (u32, u32),
+        c0: [f32; 4],
+        w_lo: Option<f32>,
+        copies: Option<ReflectionCopies>,
+    }
+
+    struct Logged {
+        name: &'static str,
+        mirrors: bool,
+        sky: bool,
+        layer: Option<u8>,
+        water: Vec<WaterPlane>,
+        seen: Arc<Mutex<Vec<Seen>>>,
+    }
+
+    impl Logged {
+        fn note(&self, mirrored: bool, t: &ExternalAttachments, v: &ViewInputs) -> StageWork {
+            self.seen.lock().unwrap().push(Seen {
+                stage: self.name,
+                mirrored,
+                size: t.size,
+                guest_size: v.guest_size,
+                c0: v.constants[0],
+                w_lo: v.w_clip.map(|(r, _)| r[0]),
+                copies: t.reflections.clone(),
+            });
+            StageWork::Encoded(ExternalEncoded { ranges: 1, draws: 0, passes: 0, commands: Box::new(|_| {}) })
+        }
+    }
+
+    impl Stage for Logged {
+        fn name(&self) -> &'static str {
+            self.name
+        }
+        fn layer(&self) -> Option<u8> {
+            self.layer
+        }
+        fn pass(&self) -> Option<native_render::passes::Pass> {
+            self.sky.then_some(native_render::passes::Pass::Sky)
+        }
+        fn mirrors(&self) -> bool {
+            self.mirrors
+        }
+        fn water_planes(&self) -> Vec<WaterPlane> {
+            self.water.clone()
+        }
+        fn record(&mut self, t: &ExternalAttachments, v: &ViewInputs) -> StageWork {
+            self.note(false, t, v)
+        }
+        fn record_mirrored(&mut self, t: &ExternalAttachments, v: &ViewInputs) -> StageWork {
+            self.note(true, t, v)
+        }
+    }
+
+    /// The camera 10 units above a lake at z 0, looking down at it.
+    fn lake_frame(seen: &Arc<Mutex<Vec<Seen>>>) -> Frame {
+        water_frame(seen, "layer 8", 8)
+    }
+
+    /// [`lake_frame`] with the water drawn by the stage `name` of `layer`
+    /// (a pool's layer 15) and no other stage of that layer.
+    fn water_frame(seen: &Arc<Mutex<Vec<Seen>>>, name: &'static str, water_layer: u8) -> Frame {
+        let camera = RenderCamera {
+            position: [0.0, 0.0, 10.0],
+            forward: [1.0, 0.0, -1.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 1.2,
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.1,
+            far: 1000.0,
+        };
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId::default());
+        b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera).unwrap();
+        let scene = b.seal(Stamp::default()).expect("a scene");
+        let water = WaterPlane { height: 0.0, bounds: Aabb { min: [0.0, -100.0, 0.0], max: [200.0, 100.0, 0.0] } };
+        let stage = |slot, name, mirrors, sky, layer, water: Vec<WaterPlane>| FrameOp::Stage {
+            slot: SlotAt { slot, view: 0 },
+            stage: Box::new(Logged { name, mirrors, sky, layer, water, seen: Arc::clone(seen) }),
+        };
+        Frame {
+            scene,
+            ops: vec![
+                FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
+                clear([0.0, 0.0, 0.0, 1.0]),
+                stage(Slot::Opaque, "world", true, false, Some(3), Vec::new()),
+                stage(Slot::Opaque, "layer 7", false, false, Some(7), Vec::new()),
+                stage(Slot::Opaque, name, false, false, Some(water_layer), vec![water]),
+                stage(Slot::AfterLights, "sky", true, true, None, Vec::new()),
+            ],
+            present: Present::Guest { image: None, reference: false },
+            readback: None,
+            observe: None,
+            projection_factor: None,
+            particles: None,
+        }
+    }
+
+    fn drawn(ctx: &GfxContext, reflections: Reflections) -> Vec<Seen> {
+        drawn_with(ctx, reflections, "layer 8", 8)
+    }
+
+    fn drawn_with(ctx: &GfxContext, reflections: Reflections, name: &'static str, water_layer: u8) -> Vec<Seen> {
+        let mut renderer = Renderer::new(ctx.clone(), (640, 480));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let mut frame = water_frame(&seen, name, water_layer);
+        renderer.capture_frame_with(&mut frame, (640, 480), RenderOptions { reflections, ..Default::default() });
+        seen.lock().unwrap().clone()
+    }
+
+    fn names(seen: &[Seen]) -> Vec<(&'static str, bool)> {
+        seen.iter().map(|s| (s.stage, s.mirrored)).collect()
+    }
+
+    fn uniform(ctx: &GfxContext, copies: &ReflectionCopies) -> Vec<f32> {
+        let len = shaders::psh::ssr::UNIFORM_SIZE as u64;
+        let out = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: len,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = ctx.device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(&copies.view, 0, &out, 0, len);
+        ctx.queue.submit([encoder.finish()]);
+        let slice = out.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
+        ctx.device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
+        let bytes = slice.get_mapped_range().expect("mapped").to_vec();
+        bytes.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect()
+    }
+
+    /// Retail: no mirror, and layer 8 has no march's group.
+    #[test]
+    fn retail_draws_no_lake_mirror() {
+        let Ok(ctx) = GfxContext::headless() else { return };
+        let seen = drawn(&ctx, Reflections::Retail);
+        assert_eq!(names(&seen), [("world", false), ("layer 7", false), ("layer 8", false), ("sky", false)]);
+        assert!(seen[2].copies.is_none());
+    }
+
+    /// Planar and Full: after layer 7, the world and then the sky draw
+    /// again under the view reflected about the water, on a target of the
+    /// scene's size at the view's guest size, with the oblique clip; layer
+    /// 8 then binds that mirror and its view's lake row (one mirror, at
+    /// the water's height, the camera's height).
+    #[test]
+    fn planar_and_full_mirror_the_lake_before_layer_8() {
+        let Ok(ctx) = GfxContext::headless() else { return };
+        for reflections in [Reflections::Planar, Reflections::Full] {
+            let seen = drawn(&ctx, reflections);
+            assert_eq!(
+                names(&seen),
+                [("world", false), ("layer 7", false), ("world", true), ("sky", true), ("layer 8", false), ("sky", false)],
+                "{reflections:?}"
+            );
+            let (view, mirror) = (&seen[0], &seen[2]);
+            assert_eq!(mirror.size, (640, 480), "the scene's size");
+            assert_eq!(mirror.guest_size, view.guest_size, "the view's guest size");
+            let c = view.c0;
+            assert_eq!(mirror.c0, [c[0], c[1], -c[2], c[3]], "the view's x row through the reflection about z = 0");
+            assert_eq!(mirror.w_lo, Some(native_render::frame_graph::mirror::OBLIQUE_LO));
+            assert!(mirror.copies.is_none(), "a mirror's stages march nothing");
+            let copies = seen[4].copies.clone().expect("layer 8 reads the march's group");
+            assert_eq!((copies.mirrors[0].texture().width(), copies.mirrors[0].texture().height()), (640, 480));
+            let u = uniform(&ctx, &copies);
+            assert_eq!((u[30], u[32], u[34]), (10.0, 0.0, 1.0), "{reflections:?}: the camera's height, the water's, one mirror");
+            if reflections == Reflections::Planar {
+                assert_eq!(u[20], 0.0, "Planar marches no steps");
+            }
+        }
+    }
+
+    /// A pool in layer 15 with no layer 8 in the view: under Planar and
+    /// Full its mirror (the world and the sky under the reflected view) is
+    /// drawn before the pool's stage, which binds it with the view's lake
+    /// row; Retail draws none and binds no group.
+    #[test]
+    fn a_pool_in_layer_15_is_mirrored_before_it() {
+        let Ok(ctx) = GfxContext::headless() else { return };
+        let retail = drawn_with(&ctx, Reflections::Retail, "pool", 15);
+        assert_eq!(names(&retail), [("world", false), ("layer 7", false), ("pool", false), ("sky", false)]);
+        assert!(retail[2].copies.is_none());
+        for reflections in [Reflections::Planar, Reflections::Full] {
+            let seen = drawn_with(&ctx, reflections, "pool", 15);
+            assert_eq!(
+                names(&seen),
+                [("world", false), ("layer 7", false), ("world", true), ("sky", true), ("pool", false), ("sky", false)],
+                "{reflections:?}"
+            );
+            let copies = seen[4].copies.clone().expect("the pool reads the march's group");
+            let u = uniform(&ctx, &copies);
+            assert_eq!((u[30], u[32], u[34]), (10.0, 0.0, 1.0), "{reflections:?}: the camera's height, the water's, one mirror");
+        }
+    }
+}

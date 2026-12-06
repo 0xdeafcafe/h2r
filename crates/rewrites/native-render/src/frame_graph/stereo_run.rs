@@ -300,7 +300,7 @@ impl Stepped<'_, '_> {
     fn after_op(&mut self, frame: &mut Frame, cameras: &Cameras, i: usize) {
         let _drawing = crate::stage::Drawing::enter(frame);
         let view = |slot: SlotAt, size: (u32, u32)| view_inputs(cameras, slot, size);
-        self.after(i, &frame.ops, cameras, &view);
+        self.after(i, &mut frame.ops, cameras, &view);
     }
 
     /// The run's ops `run` on the two-layer `layers`, each stage's
@@ -333,6 +333,7 @@ impl Stepped<'_, '_> {
                     stage.set_model_rows(&scene.rows);
                     stage.set_casters(&**scene, self.walk.options.shadows);
                     stage.set_aux_depth(cameras.aux_swaps());
+                    stage.set_bounds(&**scene);
                 }
                 self.walk.op(&mut ops[i], &view);
             }
