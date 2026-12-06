@@ -406,7 +406,7 @@ fn the_convert_builder_checks_the_recipe_and_changes_no_map() {
 #[test]
 fn our_conversion_packages_check_clean_and_name_their_converter() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content");
-    for (id, converter) in [("halo1", "halo1"), ("map-pack", "map-pack")] {
+    for (id, converter) in [("halo1", "halo1"), ("halo3", "halo3"), ("map-pack", "map-pack")] {
         let loaded = Loaded::from_dir(&root.join(id)).unwrap();
         assert_eq!(check_package(&loaded), vec![], "{id}");
         let names: Vec<String> = loaded
