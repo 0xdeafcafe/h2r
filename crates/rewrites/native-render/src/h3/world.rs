@@ -126,10 +126,11 @@ pub struct H3Look {
     pub shader: Halo3Shader,
 }
 
-/// The four SH layers of one page, made textures.
+/// The four SH layers of one page, made one texture of four array layers
+/// ([`sh_texture`]).
 #[derive(Clone)]
 struct Page {
-    layers: [wgpu::TextureView; 4],
+    layers: wgpu::TextureView,
 }
 
 /// One texel a layer: the mean of `level`'s texels whose coefficients are
@@ -157,10 +158,15 @@ pub fn mean_texel(levels: &[&ShLevel]) -> [[f32; 4]; 4] {
     sum.map(|k| k.map(|v| (v / n as f64) as f32))
 }
 
-fn sh_texture(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, texels: &[[u16; 4]], label: &str) -> wgpu::TextureView {
+/// The four SH layers `texels` (`L00`, `L1-1`, `L10`, `L11`, each `width`
+/// by `height` half floats) as one array texture, layer `k` the `k`th:
+/// one binding for the four (`standard.wgsl`'s `sh`), which leaves room
+/// for the terrain's fourth layer of maps under the 16 sampled textures a
+/// stage the device grants.
+pub(crate) fn sh_texture(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, texels: [&[[u16; 4]]; 4], label: &str) -> wgpu::TextureView {
     let t = device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
-        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d { width, height, depth_or_array_layers: 4 },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -168,13 +174,15 @@ fn sh_texture(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u3
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    queue.write_texture(
-        wgpu::TexelCopyTextureInfo { texture: &t, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-        bytemuck::cast_slice(texels),
-        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(8 * width), rows_per_image: Some(height) },
-        wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-    );
-    t.create_view(&Default::default())
+    for (k, layer) in texels.iter().enumerate() {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: &t, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: 0, z: k as u32 }, aspect: wgpu::TextureAspect::All },
+            bytemuck::cast_slice(layer),
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(8 * width), rows_per_image: Some(height) },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        );
+    }
+    t.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
 }
 
 /// The four SH layers of a bundle's vertex streams laid out as their atlas
@@ -204,7 +212,7 @@ pub fn atlas_texels(bundle: &Bundle) -> Option<(u32, u32, ShLevel)> {
     Some((width, height, level))
 }
 
-/// The per-batch uniform block (`standard.wgsl`'s `Batch`): 18 vectors.
+/// The per-batch uniform block (`standard.wgsl`'s `Batch`): 28 vectors.
 /// `curves[l]` are layer `l`'s base and detail maps' ([`Curve`] as 0, 1,
 /// 2); `bumps[l]` whether its bump map is bound. A standard material's
 /// self-illumination maps take layer 1's base and detail slots (the
@@ -228,7 +236,9 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
     for l in 0..LAYERS {
         let Some(layer) = shader.layers.get(l) else { continue };
         for (k, t) in layer.transforms.iter().enumerate() {
-            let at = 12 + 4 * (3 * l + k);
+            // Layer 3's transforms follow the block's other fields
+            // (`standard.wgsl`'s `xforms_3`).
+            let at = if l < 3 { 12 + 4 * (3 * l + k) } else { 100 + 4 * k };
             u[at..at + 4].copy_from_slice(t);
         }
         u[48 + l] = layer.diffuse_coefficient;
@@ -254,6 +264,14 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[62] = f32::from(curves[2][1] as u8);
         for (k, c) in shader.mask_colors.iter().enumerate() {
             u[72 + 4 * k..76 + 4 * k].copy_from_slice(c);
+        }
+        // two_change_color reads the object's primary and secondary
+        // change colours in albedo_color2's and albedo_color3's slots.
+        if shader.albedo == tags::h3_shader::Albedo::TwoChangeColor {
+            for (k, c) in crate::h3::reference::UNREAD_CHANGE_COLOURS.iter().enumerate() {
+                u[72 + 4 * k..75 + 4 * k].copy_from_slice(c);
+                u[75 + 4 * k] = 1.0;
+            }
         }
         u[84] = f32::from(shader.albedo as u8);
         u[85] = f32::from(u8::from(shader.alpha_test.is_some()));
@@ -319,7 +337,7 @@ pub(crate) fn batch_group(
     layouts: &Layouts,
     d: &Defaults,
     s: &Halo3Shader,
-    sh: &[wgpu::TextureView; 4],
+    sh: &wgpu::TextureView,
     maps: &mut MapCache,
     map_image: &mut dyn FnMut(u64) -> Option<(Image, Curve)>,
     uniform: impl FnOnce([[Curve; 2]; LAYERS], [bool; LAYERS]) -> [f32; BATCH_FLOATS],
@@ -335,13 +353,16 @@ pub(crate) fn batch_group(
         })
         .ok_or_else(|| (default.clone(), Curve::Gamma2))
     };
-    let mut views: Vec<wgpu::TextureView> = Vec::with_capacity(3 * LAYERS + 1);
+    let mut views: Vec<wgpu::TextureView> = Vec::with_capacity(3 * LAYERS + 2);
     let mut curves = [[Curve::Gamma2; 2]; LAYERS];
     let mut bumps = [false; LAYERS];
     // A one-layer material's (standard or halogram) self-illumination
     // reads layer 1's base and detail slots (`batch_uniform`): white where
     // it names no map, and no detail for `simple`.
     let one_layer = s.family != Family::Terrain;
+    if s.albedo == tags::h3_shader::Albedo::TwoChangeColor {
+        logging::warn_once!(target: "native_render", "halo 3 two_change_color materials draw with white change colours: the object's are not read yet");
+    }
     let illum = s.self_illum.as_ref().filter(|_| one_layer);
     for l in 0..LAYERS {
         let layer = s.layers.get(l);
@@ -367,6 +388,7 @@ pub(crate) fn batch_group(
         views.extend([base.0, detail.0, bump.0]);
     }
     views.push(view(s.blend, white).unwrap_or_else(|d| d).0);
+    views.push(sh.clone());
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("h3 batch"),
         size: (BATCH_FLOATS * 4) as u64,
@@ -376,13 +398,17 @@ pub(crate) fn batch_group(
     queue.write_buffer(&buffer, 0, bytemuck::cast_slice(&uniform(curves, bumps)));
     let tv = wgpu::BindingResource::TextureView;
     let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }];
-    entries.extend(views.iter().chain(sh).enumerate().map(|(i, v)| wgpu::BindGroupEntry { binding: 1 + i as u32, resource: tv(v) }));
+    entries.extend(views.iter().enumerate().map(|(i, v)| wgpu::BindGroupEntry { binding: 1 + i as u32, resource: tv(v) }));
     entries.push(wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::Sampler(&d.clamped) });
     device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("h3 batch"), layout: &layouts.batch, entries: &entries })
 }
 
 /// The floats of the per-batch uniform block.
-pub const BATCH_FLOATS: usize = 100;
+pub const BATCH_FLOATS: usize = 112;
+
+/// The batch group's binding of the SH layers' array texture
+/// ([`sh_texture`]), after the four layers' maps and the blend map.
+pub const SH_BINDING: u32 = 3 * LAYERS as u32 + 2;
 
 /// The view block's bytes in the family's frame buffer (Halo 1's,
 /// [`crate::h1::world::FRAME_FLOATS`]), and where the eye's block sits
@@ -415,14 +441,15 @@ impl Layouts {
             ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
             count: None,
         };
-        // The SH layers (11 to 14) are read in the vertex stage too, for a
-        // part lit per vertex.
+        // Bindings 1 to 12 the layers' maps (three a layer), 13 the blend
+        // map, 14 the SH layers ([`SH_BINDING`]), which the vertex stage
+        // reads too, for a part lit per vertex.
         let texture = |binding| wgpu::BindGroupLayoutEntry {
             binding,
-            visibility: if binding >= 11 { wgpu::ShaderStages::VERTEX_FRAGMENT } else { wgpu::ShaderStages::FRAGMENT },
+            visibility: if binding == SH_BINDING { wgpu::ShaderStages::VERTEX_FRAGMENT } else { wgpu::ShaderStages::FRAGMENT },
             ty: wgpu::BindingType::Texture {
                 sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                view_dimension: wgpu::TextureViewDimension::D2,
+                view_dimension: if binding == SH_BINDING { wgpu::TextureViewDimension::D2Array } else { wgpu::TextureViewDimension::D2 },
                 multisampled: false,
             },
             count: None,
@@ -440,7 +467,7 @@ impl Layouts {
             entries: &[uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT), sampler(1), uniform(2, wgpu::ShaderStages::FRAGMENT), uniform(3, wgpu::ShaderStages::FRAGMENT)],
         });
         let mut entries = vec![uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT)];
-        entries.extend((1..15).map(texture));
+        entries.extend((1..=SH_BINDING).map(texture));
         entries.push(sampler(16));
         let batch = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("h3 batch"), entries: &entries });
         Self { frame, batch }
@@ -700,14 +727,12 @@ impl H3World {
         let defaults = Defaults::new(device, queue);
         let mean = {
             let levels: Vec<&ShLevel> = bundle.iter().flat_map(|b| b.sh_pages.iter().filter_map(|p| p.mips.first())).collect();
-            let m = mean_texel(&levels);
-            let layer = |k: usize| sh_texture(device, queue, 1, 1, &[m[k].map(f16_pack)], "h3 mean light");
-            Page { layers: [layer(0), layer(1), layer(2), layer(3)] }
+            let m = mean_texel(&levels).map(|k| [k.map(f16_pack)]);
+            Page { layers: sh_texture(device, queue, 1, 1, [&m[0], &m[1], &m[2], &m[3]], "h3 mean light") }
         };
         let atlas = if looks.values().any(|l| l.shader.per_vertex) {
             let a = bundle.and_then(atlas_texels).map(|(w, h, l)| {
-                let layer = |k: usize| sh_texture(device, queue, w, h, &l.sh[k], "h3 stream atlas");
-                Page { layers: [layer(0), layer(1), layer(2), layer(3)] }
+                Page { layers: sh_texture(device, queue, w, h, [&l.sh[0], &l.sh[1], &l.sh[2], &l.sh[3]], "h3 stream atlas") }
             });
             if a.is_none() && bundle.is_some() {
                 logging::warn_once!(target: "native_render", "halo 3 parts lit per vertex have no vertex streams in the bundle: they draw with its mean light");
@@ -725,8 +750,8 @@ impl H3World {
                 if !pages.contains_key(&p) {
                     let sp = bundle?.sh_pages.iter().find(|q| q.index == p)?;
                     let l = sp.mips.first()?;
-                    let layer = |k: usize| sh_texture(device, queue, sp.width, sp.height, &l.sh[k], "h3 sh page");
-                    pages.insert(p, Page { layers: [layer(0), layer(1), layer(2), layer(3)] });
+                    let layers = sh_texture(device, queue, sp.width, sp.height, [&l.sh[0], &l.sh[1], &l.sh[2], &l.sh[3]], "h3 sh page");
+                    pages.insert(p, Page { layers });
                 }
                 pages.get(&p).cloned()
             }) };
