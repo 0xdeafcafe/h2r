@@ -434,10 +434,9 @@ impl Bitmap {
     /// hardware texture, or the interleaved texture it shares.
     pub fn resource_datum(&self, index: usize) -> Result<TagId> {
         let img = self.images.get(index).ok_or_else(|| invalid(format!("image {index} of {}", self.images.len())))?;
-        let datum = if img.more_flags & MORE_INTERLEAVED != 0 {
-            // The layout of an interleaved texture's pages is not settled
-            // (docs/tools/h3/bitmaps.md, "Not verified"): refuse by name.
-            return Err(Error::Unsupported("interleaved texture".into()));
+        let datum = if img.is_interleaved() {
+            let pair = usize::try_from(img.interleaved.0).map_err(|_| invalid(format!("image {index} is interleaved with no interleaved texture")))?;
+            *self.interleaved.get(pair).ok_or_else(|| invalid(format!("interleaved texture {pair} of {}", self.interleaved.len())))?
         } else if self.hardware.len() == self.images.len() {
             self.hardware[index]
         } else {
@@ -464,6 +463,9 @@ impl Bitmap {
         // one resource per image (docs/tools/h3/bitmaps.md, "Where the pixels
         // are"), so it is not added.
         let img = &self.images[index];
+        if img.is_interleaved() {
+            return self.locate_interleaved(index, segment);
+        }
         let low = segment
             .required()
             .map(|(page, offset)| Span { page, offset });
@@ -478,6 +480,77 @@ impl Bitmap {
         }
         Ok(Location { low, high })
     }
+
+    /// Where interleaved image `index`'s pixels are (docs/tools/h3/bitmaps.md,
+    /// "Interleaved textures"). Two images share one resource: texture 0 at
+    /// the start of each allocation, texture 1 at [`interleave_shift`] past
+    /// it. The segment's optional data, not the image's `high_res_pixels_size`,
+    /// says whether the pair has high resolution pixels.
+    fn locate_interleaved(&self, index: usize, segment: &crate::resource::Segment) -> Result<Location> {
+        let img = &self.images[index];
+        if img.kind != Kind::D2 {
+            return Err(Error::Unsupported(format!("interleaved {:?} texture", img.kind)));
+        }
+        if !img.is_tiled() {
+            return Err(Error::Unsupported("untiled interleaved texture".into()));
+        }
+        let high = segment.optional().map(|(page, offset)| Span { page, offset });
+        let low = segment.required().map(|(page, offset)| Span { page, offset });
+        let (low_shift, high_shift) = match img.interleaved.1 {
+            0 => (0, 0),
+            1 => {
+                let first = self
+                    .images
+                    .iter()
+                    .find(|o| o.is_interleaved() && o.interleaved == (img.interleaved.0, 0))
+                    .ok_or_else(|| invalid(format!("interleaved image {index} has no texture 0")))?;
+                if first.format.shape() != img.format.shape() || !first.is_tiled() || first.kind != Kind::D2 {
+                    return Err(Error::Unsupported("interleaved textures of two layouts".into()));
+                }
+                let lows = |i: &Image| xenos::plan_levels(i.format.shape(), i.width, i.height, i.mip_count, u32::from(high.is_some()));
+                let bases = |i: &Image| xenos::plan_levels(i.format.shape(), i.width, i.height, 0, 0);
+                let low_shift = interleave_shift(img.format.shape(), &lows(first), &lows(img))?;
+                let high_shift = if high.is_some() { interleave_shift(img.format.shape(), &bases(first), &bases(img))? } else { 0 };
+                (low_shift, high_shift)
+            }
+            n => return Err(invalid(format!("interleaved texture index {n}"))),
+        };
+        let shift = |s: Option<Span>, by: usize| s.map(|s| Span { page: s.page, offset: s.offset + by });
+        let (low, high) = (shift(low, low_shift), shift(high, high_shift));
+        if low.is_none() && high.is_none() {
+            return Err(invalid("segment has no pixel data"));
+        }
+        Ok(Location { low, high })
+    }
+}
+
+/// The byte offset of an interleaved texture 1 from the start of its
+/// allocation: the smallest whole number (at least 1) of half tiles
+/// (`32 * 32 * bytes per block / 2`) at which none of its blocks, in the
+/// levels `second`, falls on a block of texture 0's levels `first`. Checked
+/// against every interleaved texture of Guardian and Valhalla
+/// (docs/tools/h3/bitmaps.md, "Interleaved textures").
+pub fn interleave_shift(shape: Shape, first: &[xenos::LevelPlan], second: &[xenos::LevelPlan]) -> Result<usize> {
+    let log2 = shape.bytes.trailing_zeros();
+    let blocks = |plans: &[xenos::LevelPlan]| -> Vec<usize> {
+        let mut out = Vec::new();
+        for p in plans {
+            for y in 0..p.blocks_high(shape) {
+                for x in 0..p.blocks_wide(shape) {
+                    out.push(p.offset + xenos::tiled_offset(p.at.0 + x, p.at.1 + y, p.pitch, log2));
+                }
+            }
+        }
+        out
+    };
+    let taken: std::collections::HashSet<usize> = blocks(first).into_iter().collect();
+    let mine = blocks(second);
+    let half = (xenos::TILE * xenos::TILE) as usize * shape.bytes / 2;
+    let end = taken.iter().max().map_or(0, |m| m + shape.bytes);
+    (1..=end / half + 1)
+        .map(|k| k * half)
+        .find(|&by| mine.iter().all(|b| !taken.contains(&(b + by))))
+        .ok_or_else(|| invalid("no place for interleaved texture 1"))
 }
 
 /// A place in a page.
@@ -560,6 +633,12 @@ impl Image {
     /// plain images").
     pub fn is_tiled(&self) -> bool {
         self.more_flags & MORE_TILED != 0
+    }
+
+    /// Whether the pixels are one of an interleaved texture's two:
+    /// `more_flags` bit 6 (docs/tools/h3/bitmaps.md, "Interleaved textures").
+    pub fn is_interleaved(&self) -> bool {
+        self.more_flags & MORE_INTERLEAVED != 0
     }
 
     /// The levels of this image's pixels. `low` and `high` start at the image's

@@ -641,11 +641,13 @@ impl<'a, 'g> Walk<'a, 'g> {
     }
 
     /// Clouds ([`crate::clouds`]) over the scene's colour for game view
-    /// `view`'s `camera`, the layer `look`; the sun is the Dynamic
-    /// lighting's when it runs and noted one, else the layer's own
-    /// (`sun_azimuth_deg`, `sun_elevation_deg`; [`crate::clouds::Sun`],
-    /// never the sky cube's lobe), and is noted for `render.clouds` with
-    /// the frame's noted sun ([`crate::clouds::note_sun`]).
+    /// `view`'s `camera`, the layer `look`; the sun is the one a Halo 3
+    /// level's sky names under every Lighting value
+    /// ([`crate::glamour::sky_sun`]), else the Dynamic lighting's when it
+    /// runs and noted one, else the layer's own (`sun_azimuth_deg`,
+    /// `sun_elevation_deg`; [`crate::clouds::Sun`], never the sky cube's
+    /// lobe), and is noted for `render.clouds` with the frame's noted sun
+    /// ([`crate::clouds::note_sun`]).
     fn clouds(&mut self, view: u8, camera: &RenderCamera, look: &frame_types::sky_clouds::SkyClouds) {
         let Some(rect) = guest_rect(camera) else { return };
         let (Some(scene), Some(depth)) = (self.target(TargetRef::SceneColour), self.target(TargetRef::SceneDepth)) else {
@@ -654,8 +656,9 @@ impl<'a, 'g> Walk<'a, 'g> {
         let rect = texel_viewport(rect, scene.size);
         let noted = crate::glamour::sun();
         use crate::clouds::{Sun, SunSource};
-        let (to_sun, source) = match noted {
-            Some(d) if self.options.lighting == crate::lighting::Lighting::Dynamic => (Sun::Fixed(d), SunSource::Dynamic),
+        let (to_sun, source) = match (crate::glamour::sky_sun(), noted) {
+            (Some(d), _) => (Sun::Fixed(d), SunSource::Sky),
+            (None, Some(d)) if self.options.lighting == crate::lighting::Lighting::Dynamic => (Sun::Fixed(d), SunSource::Dynamic),
             _ => (Sun::Fallback(look.fallback_sun()), SunSource::Item),
         };
         let (Sun::Fixed(d) | Sun::Fallback(d)) = to_sun;
@@ -1536,6 +1539,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         crate::options::set_texture_filtering(options.texture_filtering);
         crate::options::set_lightmap_filtering(options.lightmap_filtering);
         crate::options::set_lightmaps(options.lightmaps);
+        crate::options::set_reflections(options.reflections);
         // The Dynamic lighting's world stage notes the sun again in this walk,
         // so a walk with none draws no glare.
         crate::glamour::note_sun(None);

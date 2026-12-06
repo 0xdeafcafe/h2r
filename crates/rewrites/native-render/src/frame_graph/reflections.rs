@@ -302,6 +302,17 @@ pub fn bind(t: &ExternalAttachments) -> Bound {
     Bound(CURRENT.with(|c| std::mem::replace(&mut *c.borrow_mut(), group)))
 }
 
+/// The group a pass that reads the frame's reflections itself binds
+/// (the water, `crate::water::gpu`): `t`'s copies, mirrors and probe,
+/// else a view that finds nothing.
+pub(crate) fn group_for(t: &ExternalAttachments) -> wgpu::BindGroup {
+    let s = shared(&t.device);
+    match &t.reflections {
+        Some(c) => group_of(&t.device, &s.layout, &c.colour, &c.depth, &c.view, [&c.mirrors[0], &c.mirrors[1]], (&c.probe, &s.sampler)),
+        None => s.nothing.clone(),
+    }
+}
+
 /// The one-texel cube a frame's copies bind where it draws no probe
 /// (`ReflectionCopies::probe`): the probe row's `drawn` of 0 never reads
 /// it.

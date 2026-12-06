@@ -289,6 +289,12 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
     // The change colours: white, a part with no object's
     // ([`put_change_colours`] gives an object's).
     put_change_colours(&mut u, &crate::h3::reference::WHITE_CHANGE_COLOURS);
+    // A scenario decal (`standard.wgsl`'s `decal`): x 1, y and z the fade
+    // range (docs/tools/h3/decals.md, "Drawing").
+    if shader.family == Family::Decal {
+        let [start, end] = shader.fade.unwrap_or([f32::MAX, f32::MAX]);
+        u[DECAL..DECAL + 4].copy_from_slice(&[1.0, start, end, 0.0]);
+    }
     u
 }
 
@@ -433,10 +439,13 @@ pub(crate) fn batch_group(
 }
 
 /// The floats of the per-batch uniform block.
-pub const BATCH_FLOATS: usize = 128;
+pub const BATCH_FLOATS: usize = 132;
 
 /// Where the block's `change_colors` start: four colours, alpha 1.
 pub const CHANGE_COLOURS: usize = 112;
+
+/// Where the block's `decal` starts: 1, the fade's start and end, 0.
+pub const DECAL: usize = 128;
 
 /// The batch group's binding of the SH layers' array texture
 /// ([`sh_texture`]), after the four layers' maps and the blend map.
@@ -518,7 +527,7 @@ impl Layouts {
 /// body.
 pub fn source(family: Family) -> String {
     let body = match family {
-        Family::Standard | Family::Terrain | Family::Halogram => super::STANDARD,
+        Family::Standard | Family::Terrain | Family::Halogram | Family::Decal => super::STANDARD,
     };
     format!("{}\n{}\n{}\n{}\n{body}", crate::h1::COMMON, crate::h1::VIEW, shaders::psh::LIGHTMAP_WGSL, crate::h3::lights::wgsl())
 }
@@ -709,9 +718,9 @@ impl WorldLights {
     fn new(device: &wgpu::Device, bundle: Option<&Bundle>) -> Self {
         let fallback = crate::h3::lights::Fallback::new(device);
         let bound = crate::h3::lights::Bound::now(device, &fallback);
-        let to_sun = bundle.and_then(crate::h3::lights::fit_sun);
+        let to_sun = bundle.and_then(crate::h3::lights::sky_sun);
         if bundle.is_some() && to_sun.is_none() {
-            logging::warn_once!(target: "native_render", "halo 3 level: its lightmap bundle names no sun, so the Dynamic lighting row casts none on it");
+            logging::warn_once!(target: "native_render", "halo 3 level: its lightmap bundle names no sky sun (import it again), so it has no live sun: no Dynamic sun, Sun Glare or sun on the clouds");
         }
         Self { list: crate::h3::lights::list_buffer(device, "h3 world lights"), fallback, bound, to_sun }
     }
@@ -838,9 +847,10 @@ impl H3World {
         Some(Self { looks, layouts, frame, frame_groups, material_groups, batch_materials, pipelines: HashMap::new(), camera: camera_buffer, start: camera, driver: None, wraps, lights })
     }
 
-    /// The unit vector towards the sun the level's bundle was baked with
-    /// ([`crate::h3::lights::fit_sun`]): the sun the Dynamic lighting row
-    /// casts on the level. `None` for a bundle with no such sun.
+    /// The unit vector towards the sun the level's sky names
+    /// ([`crate::h3::lights::sky_sun`]): the sun the Dynamic lighting row
+    /// casts on the level, and the Sun Glare's and the clouds'. `None` for
+    /// a bundle that names no sky sun.
     pub fn to_sun(&self) -> Option<[f32; 3]> {
         self.lights.to_sun
     }

@@ -51,7 +51,11 @@ use crate::{Error, Result, invalid, model};
 /// troop turret or Halo 3 machine-gun turret: the Mongoose is a jeep on
 /// the warthog, the troop bed and the Scorpion's machine gun turrets on
 /// the warthog's chaingun turret, the stand-alone machine gun on Halo 2's
-/// human turret.
+/// human turret. Nor has it a Prowler, plasma cannon or Elephant: the
+/// Prowler is a scout on the Ghost, the plasma cannon a turret on the
+/// Covenant turret (as the Shade), the Elephant a tank on the Scorpion.
+/// The Hornet and Chopper fill type blocks Halo 2 has no type for
+/// ([`UNSUPPORTED_TYPES`]) and have no row.
 pub const VEHICLES: &[(&str, &str)] = &[
     ("objects\\vehicles\\warthog\\warthog", "objects\\vehicles\\warthog\\warthog"),
     ("objects\\vehicles\\warthog\\turrets\\chaingun\\chaingun", "objects\\vehicles\\warthog\\turrets\\chaingun\\chaingun"),
@@ -79,6 +83,22 @@ pub const VEHICLES: &[(&str, &str)] = &[
     ),
     ("objects\\weapons\\turret\\machinegun_turret\\machinegun_turret", "objects\\vehicles\\h_turret_ap\\h_turret_ap"),
     ("objects\\vehicles\\shade\\shade", "objects\\vehicles\\c_turret_ap\\c_turret_ap"),
+    // The Prowler (`mauler`, a scout type block, scripts/h3-sandbox-inventory.py)
+    // on the Ghost; its gunner's turret on the Wraith's.
+    ("objects\\vehicles\\mauler\\mauler", "objects\\vehicles\\ghost\\ghost"),
+    (
+        "objects\\vehicles\\mauler\\anti_infantry\\anti_infantry",
+        "objects\\vehicles\\wraith\\turrets\\minigun\\minigun",
+    ),
+    // The plasma cannon turret on Halo 2's Covenant turret, as the Shade.
+    ("objects\\weapons\\turret\\plasma_cannon\\plasma_cannon", "objects\\vehicles\\c_turret_ap\\c_turret_ap"),
+    // Sandtrap's Elephant (`behemoth`, a tank type block) on the Scorpion;
+    // its turret on the warthog's chaingun.
+    ("objects\\levels\\multi\\shrine\\behemoth\\behemoth", "objects\\vehicles\\scorpion\\scorpion"),
+    (
+        "objects\\levels\\multi\\shrine\\behemoth\\behemoth_turret",
+        "objects\\vehicles\\warthog\\turrets\\chaingun\\chaingun",
+    ),
 ];
 
 /// The Halo 2 vehicle a Halo 3 vehicle at `path` is written over.
@@ -830,11 +850,12 @@ pub struct Converted {
 /// Reads a Halo 2 template by key, or says why not.
 pub type Templates<'a> = dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String> + 'a;
 
-struct Cx<'a, 'b, R> {
+struct Cx<'a, 'b, 's, R> {
     set: &'a mut MapSet<R>,
     prefix: &'a str,
     halo2: &'a [String],
     templates: &'a mut Templates<'b>,
+    sounds: Option<&'a mut arsenal::Sounds<'s, R>>,
     tags: Vec<Out>,
     vehicles: Vec<LooseTag>,
     materials: BTreeSet<TagKey>,
@@ -846,7 +867,9 @@ struct Cx<'a, 'b, R> {
 /// variants attach, every key under `prefix`; `halo2` are Halo 2's global
 /// material names; `templates` reads Halo 2's vehicles ([`VEHICLES`]). A
 /// variant's object that does not convert is left off the variant, named;
-/// a unit weapon that does not convert keeps the template's, named.
+/// a unit weapon that does not convert keeps the template's, named. Unit
+/// weapons' effects convert without their sounds ([`convert_vehicle_with`]
+/// stores them).
 pub fn convert_vehicle<R: Read + Seek>(
     set: &mut MapSet<R>,
     id: H3Id,
@@ -854,11 +877,25 @@ pub fn convert_vehicle<R: Read + Seek>(
     halo2: &[String],
     templates: &mut Templates<'_>,
 ) -> Result<Converted> {
+    convert_vehicle_with(set, id, prefix, halo2, templates, None)
+}
+
+/// [`convert_vehicle`], storing each sound its unit weapons and their
+/// effects name through `sounds` ([`arsenal::Sounds`]).
+pub fn convert_vehicle_with<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    id: H3Id,
+    prefix: &str,
+    halo2: &[String],
+    templates: &mut Templates<'_>,
+    sounds: Option<&mut arsenal::Sounds<'_, R>>,
+) -> Result<Converted> {
     let mut cx = Cx {
         set,
         prefix,
         halo2,
         templates,
+        sounds,
         tags: Vec::new(),
         vehicles: Vec::new(),
         materials: BTreeSet::new(),
@@ -880,7 +917,7 @@ pub fn convert_vehicle<R: Read + Seek>(
 /// How deep variants may attach vehicles to vehicles.
 const MAX_DEPTH: usize = 3;
 
-impl<R: Read + Seek> Cx<'_, '_, R> {
+impl<R: Read + Seek> Cx<'_, '_, '_, R> {
     fn vehicle(&mut self, id: H3Id, depth: usize) -> Result<TagKey> {
         if let Some(done) = self.done.get(&id.0) {
             return done.clone().map_err(invalid);
@@ -1050,10 +1087,15 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 weapons.push(None);
                 continue;
             };
-            match arsenal::convert_item(self.set, *w, prefix, self.halo2, ItemKind::Weapon) {
+            let sounds = self.sounds.as_mut().map(|s| &mut **s);
+            match arsenal::convert_item_with(self.set, *w, prefix, self.halo2, ItemKind::UnitWeapon, sounds) {
                 Ok(o) => {
                     weapons.push(Some(o.key.clone()));
-                    self.tags.extend(o.tags);
+                    for t in o.tags {
+                        if !self.tags.iter().any(|x| x.key == t.key) {
+                            self.tags.push(t);
+                        }
+                    }
                     self.materials.extend(o.materials);
                     self.losses.extend(o.losses);
                 }
