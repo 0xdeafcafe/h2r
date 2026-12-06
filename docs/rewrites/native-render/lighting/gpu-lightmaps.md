@@ -159,7 +159,7 @@ The arm draws a Halo 2 bundle's light where the page's sample, 0 to 1, was, so t
 | Input | Page units |
 |---|---|
 | Sky, surfels (the paths' tail), glow | the fitted sky times `sky_gain`, the fitted surfel radiance, each glow group's fitted scale on its emission, over `255 pi`. The solve's values are exitance: a receiver's light is its links' weighted sum, the weights summing to 1, so a receiver open to a sky of `S` gathers `S`. A path's are radiance, a texel's `ambient` `pi` times their mean, so a path takes the solve's over `pi` and the texel bakes the fit's value |
-| A sun's `k` | the fit's scale for that sun over 255 (irradiance on a surface facing it, in the solve, the paths and the arm alike), the sun found by its direction (`gi::lightmaps::fitted_suns`). Not the sky's colour times power, whose scale is the source game's: 03a's is about 47, 35, 30 and a converted Halo 1 sky's about 1 |
+| A sun's `k` | the fit's scale for that sun over 255 (irradiance on a surface facing it, in the solve, the paths and the arm alike), the sun found by its scenario sky and its index in that sky (`gi::lightmaps::fitted_suns`, `disc::Level::sun_ids`). The receivers and the fit take a cluster's sky from one selector (below), so every sun a receiver can pick is fitted; a sun the fit still lacks, from a cache whose suns do not match, is left out of the bake with a logged gap. Not the sky's colour times power, whose scale is the source game's: 03a's is about 47, 35, 30 and a converted Halo 1 sky's about 1 |
 | Transfer | the fit's (`fit::Transfer`), in the manifest as `transfer` (`linear` or `gamma22`); the arm and `ObjectLight` draw `light` or `light^(1/2.2)` (`Transfer::encode`, `xps_lm_encode`). A Halo 2 bundle with none was baked in stored units, and the game refuses it |
 
 ### The evaluator
@@ -344,7 +344,7 @@ its maps stale on every machine and each re-bakes on its own GPU.
 | Direction | `sky ` `lights[i].yaw` and `.pitch`, radians (**E** `0x0003eec0`, `0x000d1a30`; [lighting.md](../../../formats/tags/lighting.md), "Atmosphere groups") |
 | Colour, power | `lights[i].parameters[0].color`, `.power` (**V**, `crates/formats/tags/src/defs/sky_.txt`) |
 | Disc size | `parameters[0].cutoff_angle`, 2 to 20 degrees (**V**); that it is the disc is **S**, so the bake's radius is a recipe field |
-| Which sky lights a surface | its cluster's sky index into the scenario's `skies` (**E**, [structure-bsp.md](../../../formats/tags/structure-bsp.md), `6c` and `6e`) |
+| Which sky lights a surface | its cluster's lighting sky (**E**, 0x00130f60, `solver::scene::lighting_sky`): the cluster's first sky field (`6c`) when set, else its drawn sky (`6e`) when that sky's flag 16 is clear, else the BSP's own sky when its permission bit is set ([structure-bsp.md](../../../formats/tags/structure-bsp.md)). The receivers, the transport, the fit and the census all read it through `solver::bsp_sky_lights`; the camera's draw-sky fallback (0x0014b360) is a different selector. 00a_introduction BSP 0 lights by sky 6 where it draws sky 2 |
 | How many | 71 lights over 91 skies; 22 skies have none (**V**) |
 | Scenario lights | `scnr` `light_fixtures`, each naming a `ligh` through `light_fixture_palette`: 428 placements, all local lights (**V**, [effects.md](../../../formats/tags/effects.md)) |
 | A baked copy | `content::relight::Sun::direction` in a sun split's manifest (**Code**). Dynamic's sun arm reads it; here the arm reads the scene's sky light, so a patch moves it |

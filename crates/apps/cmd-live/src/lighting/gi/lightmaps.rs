@@ -473,6 +473,7 @@ fn bake_one(
         materials,
         geometry,
         sources,
+        sun_ids,
         receivers,
         targets,
         flagged,
@@ -525,7 +526,7 @@ fn bake_one(
     // The fit's light in page units (gpu-lightmaps.md, "Units"): the
     // arm draws the bundle where the retail page's 0 to 1 sample was.
     let light = baseline.page_light(rcp.sky_gain);
-    for gap in fitted_suns(&mut suns, &sources.suns, &light.suns) {
+    for gap in fitted_suns(&mut suns, &sun_ids, &light.suns) {
         eprintln!("{name} BSP {bsp_index}: {gap}");
     }
     for m in &mut world.materials {
@@ -674,37 +675,33 @@ fn page_spec(p: &PageInfo) -> PageSpec {
     }
 }
 
-/// Sets each sun's strength to the fit's scale for it (`fitted`, in
-/// `sources`' order, page units). The fit's suns are the transport's and
-/// the bake's are the scenario's skies, so each is found by its direction.
-/// The sky's own colour times power is not the strength: its scale is the
-/// source game's (03a's about 47, a converted Halo 1 sky's about 1).
+/// Sets each sun's strength to the fit's scale for it (`fitted`, in the
+/// transport's sun order, page units). `ids` holds each of the fit's suns'
+/// scenario sky index and index within that sky (`disc::Level::sun_ids`);
+/// a bake sun is the fit's with the same pair. The sky's own colour times
+/// power is not the strength: its scale is the source game's (03a's about
+/// 47, a converted Halo 1 sky's about 1).
 ///
-/// A sun the fit has none of is left out of the bake, and its gap is
-/// returned to be logged. The receivers pick a cluster's sky by the
-/// lighting selector (`solver::bsp_sky_lights`, 0x00130f60) and the fit
-/// by the drawn sky (`census::Skies::cluster`), so a sky only the first
-/// picks (00a_introduction BSP 0's sky 6) has no fitted scale; its own
-/// colour is in the source game's units, not the page's.
-fn fitted_suns(suns: &mut Vec<SunBake>, sources: &[light_bake::SunLight], fitted: &[light_bake::V3]) -> Vec<String> {
+/// The receivers and the fit both take a cluster's sky from the lighting
+/// selector (`solver::bsp_sky_lights`, 0x00130f60), so every sun a receiver
+/// can pick is fitted. A sun the fit still has none of (a cache whose
+/// suns do not match) is left out of the bake, and its gap is returned to
+/// be logged: its own colour is in the source game's units, not the page's.
+fn fitted_suns(suns: &mut Vec<SunBake>, ids: &[(usize, usize)], fitted: &[light_bake::V3]) -> Vec<String> {
     let mut gaps = Vec::new();
     suns.retain_mut(|s| {
-        let best = sources
-            .iter()
-            .zip(fitted)
-            .map(|(f, k)| (light_bake::dot(f.direction, s.direction), *k))
-            .max_by(|a, b| a.0.total_cmp(&b.0));
-        match best {
-            Some((cos, k)) if cos > 0.9999 => {
+        let id = (s.sky as usize, s.light as usize);
+        match ids.iter().position(|&i| i == id).and_then(|k| fitted.get(k)) {
+            Some(&k) => {
                 s.colour = k;
                 true
             }
-            _ => {
+            None => {
                 gaps.push(format!(
                     "sky {} light {} is not among the fit's {} suns; left out of the bake",
                     s.sky,
                     s.light,
-                    sources.len()
+                    fitted.len()
                 ));
                 false
             }
@@ -808,15 +805,59 @@ mod tests {
             colour: [47.0; 3],
         };
         let mut suns = vec![sun(0, 0, [0.0, 0.0, 1.0]), sun(6, 0, [1.0, 0.0, 0.0])];
-        let sources = [light_bake::SunLight {
-            direction: [0.0, 0.0, 1.0],
-            sky: 0,
-        }];
-        let gaps = fitted_suns(&mut suns, &sources, &[[0.5, 0.25, 0.125]]);
+        let gaps = fitted_suns(&mut suns, &[(0, 0)], &[[0.5, 0.25, 0.125]]);
         assert_eq!(suns.len(), 1);
         assert_eq!((suns[0].sky, suns[0].colour), (0, [0.5, 0.25, 0.125]));
         assert_eq!(gaps.len(), 1);
         assert!(gaps[0].starts_with("sky 6 light 0 is not among the fit's"), "{gaps:?}");
+    }
+
+    /// 00a_introduction BSP 0: a cluster's first sky field names sky 6 and
+    /// its drawn sky is sky 2. The lighting selector picks sky 6 for the
+    /// receivers and the fit alike, so both its lights are fitted and none
+    /// is dropped, the one below the horizon too (the receivers fold its
+    /// direction up; the fit keeps it signed).
+    #[test]
+    fn a_sky_only_the_lighting_selector_picks_is_fitted() {
+        use crate::lighting::solver::{BspSkies, SkyRecord, lighting_sky};
+        let mut flags = vec![None; 7];
+        flags[2] = Some(0);
+        flags[6] = Some(0);
+        let picked = lighting_sky(6, 2, None, &flags);
+        assert_eq!(picked, Some(6));
+        let record = |within, pitch| SkyRecord {
+            sky_index: 6,
+            within,
+            name: "sky".into(),
+            yaw: 0.3,
+            pitch,
+            params: None,
+        };
+        let skies = BspSkies {
+            lights: vec![record(0, 0.8), record(1, -0.2)],
+            cluster_skies: vec![picked, None],
+        };
+        let mut warnings = Vec::new();
+        let fit = disc::sky_sources(&skies, &mut warnings);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(fit.cluster_sky, [Some(0), None]);
+        assert_eq!(fit.skies, 1);
+        assert_eq!(fit.sun_ids, [(6, 0), (6, 1)]);
+        assert!(fit.suns.iter().all(|s| s.sky == 0));
+        // The receivers' suns, as `receivers_mesh::load` makes them.
+        let mut suns: Vec<SunBake> = skies
+            .lights
+            .iter()
+            .map(|l| SunBake {
+                sky: l.sky_index as u32,
+                light: l.within as u32,
+                direction: scenario_edit::scene::sun_direction(l.yaw, l.pitch),
+                colour: [47.0; 3],
+            })
+            .collect();
+        let gaps = fitted_suns(&mut suns, &fit.sun_ids, &[[0.5; 3], [0.25; 3]]);
+        assert!(gaps.is_empty(), "{gaps:?}");
+        assert_eq!(suns.iter().map(|s| s.colour).collect::<Vec<_>>(), [[0.5; 3], [0.25; 3]]);
     }
 
     fn parse(args: &str) -> Result<Option<LightmapArgs>> {
