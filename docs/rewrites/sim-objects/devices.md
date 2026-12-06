@@ -1,7 +1,7 @@
 # Devices: one native system for Halo 1, 2 and 3
 
-Status: Design; slice 1 (the tag side) is written and waits for its first compile and disc run. Nothing else is built: the device update and the machine update are native Rust over Halo 2's retail layout, and the rest of the Halo 2 device code still runs as lifted guest code.
-Code: `crates/rewrites/sim-objects/src/device.rs` and `machine.rs` (the system; new files beside them for the rest), `crates/formats/tags/src/defs/devi.txt` (`mach`, `ctrl` and their extension), `crates/rewrites/sim-tags/src/device.rs` (the reader), `crates/tools/h3map/src/defs/mach.txt`, `ctrl.txt`, `crates/tools/h3convert/src/devices.rs` and `objects.rs` (the converter). Tests: `crates/rewrites/sim-tags/src/device_tests.rs`, `crates/tools/h3convert/src/devices_tests.rs`, `objects_tests.rs`, `crates/formats/tags/src/defs/tests.rs`.
+Status: Design; slices 1 (the tag side) and 2 (the script leaves) are written and wait for their first compile and disc run. The device update, the machine update and the script leaves are native Rust over Halo 2's retail layout; the rest of the Halo 2 device code still runs as lifted guest code.
+Code: `crates/rewrites/sim-objects/src/device.rs` and `machine.rs` (the system; new files beside them for the rest), `crates/formats/tags/src/defs/devi.txt` (`mach`, `ctrl` and their extension), `crates/rewrites/sim-tags/src/device.rs` (the reader), `crates/tools/h3map/src/defs/mach.txt`, `ctrl.txt`, `crates/tools/h3convert/src/devices.rs` and `objects.rs` (the converter). Tests: `crates/rewrites/sim-tags/src/device_tests.rs`, `crates/tools/h3convert/src/devices_tests.rs`, `objects_tests.rs`, `crates/formats/tags/src/defs/tests.rs`. Slice 2: `crates/rewrites/engine/src/hs_runtime/host/leaves.rs` (the leaves), `hs_runtime/device_steps.rs` (the triggers' guest calls), tests `hs_runtime/host/leaves/device_leaf_tests.rs` and `crates/rewrites/sim-bridge/src/sim_native/hs_differential/builtins/device_cases.rs`.
 Switch: none. The tag's format marker (`mach·h3`, `mach·h1`) picks the behaviour that differs.
 Research: [notes/2026-12-06-device-system-research.md](notes/2026-12-06-device-system-research.md).
 
@@ -135,6 +135,8 @@ the stand-in machine until slice 5 places the `ctrl`.
 | `h3convert/src/devices_tests.rs` | every written byte of a machine and a control; the group check; renumbering; losses named | unit |
 | `h3map/src/tag_tests.rs`: `disc_deadlock_and_zanzibar_devices_read_and_write_back_to_their_bytes` | the typed layouts on Deadlock's and Zanzibar's devices | disc |
 | `h3convert/src/objects_tests.rs`: `disc_deadlock_and_zanzibar_devices_convert_to_halo_2_layout_with_the_extension` | conversion against the typed read, `to_store` | disc |
+| `engine` `hs_runtime/host/leaves/device_leaf_tests.rs` | slice 2: each script leaf on hand-worked values (notify walk, group clamps, immediate sets, the automatic bits, the move block `0x107ab0`), the walk's hand-off to the driver, the driver's effect and sound callouts | unit |
+| `sim-bridge` `hs_differential` builtins (`generated_cases.rs`, `device_cases.rs`) | slice 2: the eight builtins and `device_group_set`, `device_set_position` over a world with a machine and a control, against the lifted evaluators, value and world bytes | disc |
 | Slice tests (below) | each ported routine against its retail routine's behaviour | unit, run |
 
 Guardian holds no device tag, so the disc tests use Deadlock (two machines,
@@ -161,7 +163,7 @@ tests.
 | # | Slice | Ports and accept | Needs | Size |
 |---|---|---|---|---|
 | 1 | Tag side | this page's code: definitions, reader, converter, tests, `CONVERTER` bump | - | ~700 |
-| 2 | Script leaves | `0x107190`, `0x107370`, `0x107430`, `0x107590`, `0x1075e0`, `0x107630`, `0x108600`, `0x108670`, and the per-device trigger `0x107980` (the logged gap in `device_group_set`); formula tests, a campaign script run | - | ~500 |
+| 2 | Script leaves (**written**, untested: no compile, no disc run yet) | `0x107190`, `0x107370`, `0x107430`, `0x107590`, `0x1075e0`, `0x107630`, `0x108600`, `0x108670` and the trigger `0x107980` of the group walk; formula tests, a differential test each, a campaign script run (still to do) | - | ~500 |
 | 3 | Type slots | device new, delete, placement (`0x106510`, `0x106680`, `0x1076e0`, `0x1070d0`), machine placement and new (`0x115020`, `0x115190`, `0x115220`), wake and sleep (`0x115b10`, `0x115c70`); the marker read at creation | 1 | ~600 |
 | 4 | Use | round reset (`0x1073c0`), control use (`0x107840`, `0x11b9d0`, `0x11ba50`), the interaction test (`0x1516c0`, `0x107870`, `0x1078f0`), notify (`0x107520`) | 3 | ~450 |
 | 5 | Placements and sounds | the Halo 3 scenario's device groups and control placements converted, `ctrl` placed, open to repowered and control sounds converted; Halo 2's control block layout checked | 1, 3 | ~600 |
@@ -169,6 +171,42 @@ tests.
 | 7 | Network and damage | network apply (`0xa3fd0`, `0xa3eb0`, `0xa3f70`, `0xa4540`), the damage reset from a machine (`0xcfc90`); HUD prompt read (`0x11ba10`) | 4 | ~350 |
 | 8 | `·h1` values | the extension generalised per group and format; Halo 1's per-tick inverses, delay and door ticks (`+0x274..+0x28c`, `+0x320`) written by `h1objects::rebuild::device` and read by the shared update where Halo 1 rounds differently; a run against a Halo 1 door | 1, 3 | ~500 |
 | 9 | Terminals | object type 13, the `term` group and definition, the screen, the converter's layout; neutral placeholder text | 3, 5 | ~900 |
+
+## Slice 2: the script leaves
+
+The eight builtins' leaves are `leaf_<address>` in `hs_runtime/host/leaves.rs`,
+called by the generated builtin bodies (`sim_script::natives::generated`);
+their guest calls are gone. `0x107520` (notify) and `0x107ab0` (the move
+block of `device_animate_position` and `_overlay`) are Rust beside them.
+Each leaf stores what the retail code stores, in its order and with its
+float order (single-precision SSE, the two threshold tests of `0x107ab0` on
+the x87).
+
+| Leaf | Does |
+|---|---|
+| `0x107190` set power | notify, store the value (`+0x134`), mark, set the power group (`+0x130`) |
+| `0x107370` set position immediate | the position group (`+0x13c`) set at once, flag `0x80`, mark |
+| `0x107430` group set immediate | the group's value, each member told, given the value and no rate, marked |
+| `0x107590`, `0x1075e0` automatic flags | bit 0 or 1 of the machine word `+0x1cc`, a true flag clearing it |
+| `0x107630` change only once more | the group flag byte's bit 0 by the flag, bit 1 cleared, members marked |
+| `0x108600`, `0x108670` animate | flag bit 3 (position) or 4 (overlay) required, flag bit 5 or 6 cleared, the move block `0x14c` or `0x16c` set up |
+| `0x107980` trigger | `device_group_set`'s walk starts the definition's effect (`0x176780`) or sound (`0x189060`) |
+
+A body runs inside one memory segment and cannot make a guest call, so a
+group walk is a list of steps (`DeviceStep`: trigger, effect flag, mark) in
+retail's order. The leaf runs them until a trigger of an effect or a sound,
+then records the rest (`device_steps::request`) and stops; the driver runs
+the rest, the two callouts included, and resumes the script with the
+builtin's answer. A walk with no such trigger runs whole in the leaf.
+
+No format marker is read: the leaves write live body fields only. The
+Halo 1 per-tick values (decision 6a) are slice 8's.
+
+Two copies of the trigger exist: `sim_bridge::sim_device`'s (the device
+update's own) and `device_steps::trigger` (the script's). They make the same
+two calls with the same registers; `sim-bridge` depends on `engine`, so the
+update cannot call the script's, and moving both to one crate comes with
+slice 3.
 
 ## Related
 
