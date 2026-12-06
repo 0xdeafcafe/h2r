@@ -129,6 +129,46 @@ pub struct StreamShape {
     pub vertices: u32,
 }
 
+/// Texels a row of the stream atlas: the texture a renderer lays a
+/// bundle's vertex streams out in ([`stream_atlas`]).
+pub const STREAM_ATLAS_WIDTH: u32 = 1024;
+
+/// The stream atlas of `streams`: its width and height, and each stream's
+/// first texel. Streams are laid end to end in list order, one texel a
+/// vertex, row-major in rows of [`STREAM_ATLAS_WIDTH`]; a vertex's texel
+/// is [`atlas_texel`] of its stream's first texel plus its index.
+pub fn stream_atlas(streams: &[StreamShape]) -> (u32, u32, Vec<u32>) {
+    let mut firsts = Vec::with_capacity(streams.len());
+    let mut at = 0u32;
+    for s in streams {
+        firsts.push(at);
+        at += s.vertices;
+    }
+    (STREAM_ATLAS_WIDTH, at.div_ceil(STREAM_ATLAS_WIDTH).max(1), firsts)
+}
+
+/// The atlas column and row of atlas texel `t`.
+pub fn atlas_texel(t: u32) -> [u32; 2] {
+    [t % STREAM_ATLAS_WIDTH, t / STREAM_ATLAS_WIDTH]
+}
+
+/// A vertex lit per vertex carries its atlas texel in its lightmap
+/// coordinates, column and row in units of `1 / ATLAS_UNIT`: a structure
+/// section's lightmap stream (`0x1f`) is normalised `i16` (value times
+/// 32767), so it holds both exactly up to 32767.
+pub const ATLAS_UNIT: f32 = 32767.0;
+
+/// The lightmap coordinates that address atlas texel `t`.
+pub fn atlas_coordinates(t: u32) -> [f32; 2] {
+    atlas_texel(t).map(|v| v as f32 / ATLAS_UNIT)
+}
+
+/// The atlas texel lightmap coordinates `uv` address
+/// ([`atlas_coordinates`]), rounded to the nearest.
+pub fn atlas_texel_of(uv: [f32; 2]) -> [u32; 2] {
+    uv.map(|v| (v * ATLAS_UNIT).round().max(0.0) as u32)
+}
+
 /// What a chart's geometry is in the source BSP.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

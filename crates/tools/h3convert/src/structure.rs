@@ -478,6 +478,26 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         .map(|e| int(e, "lightprobe_texture_array_index").map(|v| v as i16))
         .collect::<Result<_>>()?;
     let checksum = int(lit, "checksum_from_structure_bsp")? as u32;
+    // Instances lit per vertex: their first texel of the bundle's stream
+    // atlas and their vertex count, streams in the order
+    // `lighting::convert` writes them.
+    let (lit_per_vertex, _) = crate::lighting::instances(lit)?;
+    let shapes = lit_per_vertex
+        .iter()
+        .enumerate()
+        .map(|(k, p)| {
+            Ok(content::lightmap_bundle::StreamShape {
+                index: k as u32,
+                vertices: crate::lighting::per_vertex_buffer(&buffers, p)?.count,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let (_, _, firsts) = content::lightmap_bundle::stream_atlas(&shapes);
+    let vertex_lit: BTreeMap<usize, (u32, u32)> = lit_per_vertex
+        .iter()
+        .zip(firsts.iter().zip(&shapes))
+        .map(|(p, (&first, s))| (p.index as usize, (first, s.vertices)))
+        .collect();
 
     // Collision and instance definitions: the structure BSP's resource.
     let res_index = resource_of(
@@ -664,11 +684,26 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
     let mut source = Counts::default();
     let mut add = |src: Source,
                    cluster: u16,
-                   m: geometry::Mesh,
+                   mut m: geometry::Mesh,
                    place: Option<&Placement>,
                    lightmap_texture: Option<i16>,
+                   per_vertex: Option<(u32, u32)>,
                    pieces: &mut Vec<Piece>|
      -> Result<()> {
+        // Lit per vertex: each vertex's lightmap coordinates address its
+        // texel of the bundle's stream atlas, the stream holding one texel
+        // a mesh vertex in order (docs/tools/h3/lighting.md, "Per-vertex SH").
+        if let Some((first, count)) = per_vertex {
+            if m.vertices.len() != count as usize {
+                return Err(invalid(format!(
+                    "{src:?}: {} vertices lit by {count} per-vertex elements",
+                    m.vertices.len()
+                )));
+            }
+            for (j, v) in m.vertices.iter_mut().enumerate() {
+                v.lightmap = Some(content::lightmap_bundle::atlas_coordinates(first + j as u32));
+            }
+        }
         source.vertices += m.vertices.len();
         source.triangles += m.triangle_count();
         pieces.push(Piece {
@@ -682,8 +717,9 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         // The piece's chart: the page its lightmap coordinates address
         // whole, when it has a page and coordinates (docs/tools/h3/lighting.md,
         // "Draw to chart").
-        let chart = match lightmap_texture {
-            Some(t) if m.vertices.iter().all(|v| v.lightmap.is_some()) => {
+        let chart = match (lightmap_texture, per_vertex) {
+            (_, Some(_)) => crate::shader::Chart::Vertex,
+            (Some(t), None) if m.vertices.iter().all(|v| v.lightmap.is_some()) => {
                 crate::shader::Chart::Page(t as u32)
             }
             _ => crate::shader::Chart::None,
@@ -721,7 +757,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         let m = geometry::decode_mesh(&buffers, mesh(mi)?, None, None)?;
         structure_streams(&m)?;
         let tex = lit_clusters.get(c).copied().filter(|&t| t >= 0);
-        add(Source::Cluster(c), c as u16, m, None, tex, &mut pieces)?;
+        add(Source::Cluster(c), c as u16, m, None, tex, None, &mut pieces)?;
     }
     for (i, p) in placements.iter().enumerate() {
         let d = definitions
@@ -753,7 +789,8 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         structure_streams(&m)?;
         let cluster = cluster_of(&cluster_boxes, p.sphere.0);
         let tex = lit_instances.get(i).copied().filter(|&t| t >= 0);
-        add(Source::Instance(i), cluster, m, Some(p), tex, &mut pieces)?;
+        let per_vertex = if tex.is_none() { vertex_lit.get(&i).copied() } else { None };
+        add(Source::Instance(i), cluster, m, Some(p), tex, per_vertex, &mut pieces)?;
     }
 
     let (material_of, mut meshes_out): (Vec<u16>, Vec<h1s::Mesh>) = h1_meshes.into_iter().unzip();

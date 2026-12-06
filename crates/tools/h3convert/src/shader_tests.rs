@@ -59,7 +59,9 @@ fn a_chart_key_names_its_page_and_splits_back() {
     assert_eq!(k.group, tags::h3_shader::GROUP);
     assert_eq!(k.path, "halo3\\levels\\multi\\guardian\\shaders\\wall@page0");
     assert_eq!(Chart::split(&k.path), Some(("halo3\\levels\\multi\\guardian\\shaders\\wall", Chart::Page(0))));
-    assert_eq!(Chart::split("a\\b@vertex"), Some(("a\\b", Chart::None)));
+    assert_eq!(Chart::split("a\\b@vertex"), Some(("a\\b", Chart::Vertex)));
+    assert_eq!(Chart::split("a\\b@none"), Some(("a\\b", Chart::None)));
+    assert_eq!(chart_key("", "a", Chart::Vertex).path, "a@vertex");
     assert_eq!(Chart::split("a\\b@page12"), Some(("a\\b", Chart::Page(12))));
     assert_eq!(Chart::split("a\\b"), None);
     assert_eq!(Chart::split("a\\b@pagex"), None);

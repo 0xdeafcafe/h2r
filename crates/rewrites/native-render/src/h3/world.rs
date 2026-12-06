@@ -7,14 +7,17 @@
 //! SH layers of its bundle page and two samplers.
 //!
 //! A material names its chart ([`tags::h3_shader::Halo3Shader::page`]): a
-//! page of the BSP's Halo 3 lightmap bundle, or none. A part with none (an
-//! instance Halo 3 lights per vertex, a loss until the per-vertex decode)
-//! reads one texel, the mean of the bundle's lit texels. With no bundle
-//! every part reads that texel as white light, logged once.
+//! page of the BSP's Halo 3 lightmap bundle, the bundle's stream atlas
+//! ([`Halo3Shader::per_vertex`]), or none. A part lit per vertex reads its
+//! vertices' texels of the atlas in the vertex stage and interpolates them,
+//! as `static_per_vertex` interpolates its decoded SH (docs/tools/h3/lighting.md,
+//! "Per-vertex SH"). A part with none (unlit) reads one texel, the mean of
+//! the bundle's lit texels. With no bundle every part reads that texel as
+//! white light, logged once.
 
 use std::collections::HashMap;
 
-use content::lightmap_bundle::{Bundle, Exposure, ShLevel, f16_pack, f16_unpack};
+use content::lightmap_bundle::{Bundle, Exposure, ShLevel, StreamData, StreamShape, f16_pack, f16_unpack, stream_atlas};
 use content::texture_pack::Curve;
 use tags::h3_shader::{Family, Halo3Shader, LAYERS, Map};
 
@@ -143,6 +146,33 @@ fn sh_texture(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u3
     t.create_view(&Default::default())
 }
 
+/// The four SH layers of a bundle's vertex streams laid out as their atlas
+/// ([`stream_atlas`]): stream `s`'s vertex `v` at atlas texel `first[s] + v`.
+/// `None` for a bundle with no Halo 3 stream.
+pub fn atlas_texels(bundle: &Bundle) -> Option<(u32, u32, ShLevel)> {
+    let streams: Vec<&ShLevel> = bundle
+        .streams
+        .iter()
+        .filter_map(|s| match &s.data {
+            StreamData::Halo3(l) => Some(l),
+            StreamData::Halo2(_) => None,
+        })
+        .collect();
+    if streams.is_empty() || streams.len() != bundle.streams.len() {
+        return None;
+    }
+    let shapes: Vec<StreamShape> = bundle.streams.iter().zip(&streams).map(|(s, l)| StreamShape { index: s.index, vertices: l.sh[0].len() as u32 }).collect();
+    let (width, height, firsts) = stream_atlas(&shapes);
+    let mut level = ShLevel { sh: std::array::from_fn(|_| vec![[0u16; 4]; (width * height) as usize]) };
+    for (l, first) in streams.iter().zip(firsts) {
+        for k in 0..4 {
+            let at = first as usize;
+            level.sh[k][at..at + l.sh[k].len()].copy_from_slice(&l.sh[k]);
+        }
+    }
+    Some((width, height, level))
+}
+
 /// The per-batch uniform block (`standard.wgsl`'s `Batch`): 18 vectors.
 /// `curves[l]` are layer `l`'s base and detail maps' ([`Curve`] as 0, 1,
 /// 2); `bumps[l]` whether its bump map is bound. A standard material's
@@ -150,11 +180,18 @@ fn sh_texture(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u3
 /// family draws one layer): their transforms at 3 and 4, their curves in
 /// `curves[1]`. Its second albedo map and alpha test map take layer 2's
 /// base and detail slots: transforms at 6 and 7, curves in `curves[2]`.
+/// `lit`: the batch's page, or for a material lit per vertex the stream
+/// atlas, is bound; `params.y` is then 1, or 2 per vertex, else 0 (the
+/// mean texel).
 pub fn batch_uniform(shader: &Halo3Shader, lit: bool, exposure: f32, curves: [[Curve; 2]; LAYERS], bumps: [bool; LAYERS]) -> [f32; BATCH_FLOATS] {
     let mut u = [0.0f32; BATCH_FLOATS];
     u[0..4].copy_from_slice(&shader.albedo_color);
     u[4] = exposure;
-    u[5] = f32::from(u8::from(lit));
+    u[5] = match (lit, shader.per_vertex) {
+        (false, _) => 0.0,
+        (true, false) => 1.0,
+        (true, true) => 2.0,
+    };
     u[6] = f32::from(u8::from(shader.family == Family::Terrain));
     u[7] = shader.layers.iter().take(LAYERS).enumerate().filter(|(_, l)| l.drawn).map(|(l, _)| (1u8 << l) as f32).sum();
     u[8..12].copy_from_slice(&shader.blend_transform);
@@ -212,9 +249,11 @@ impl Layouts {
             ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
             count: None,
         };
+        // The SH layers (11 to 14) are read in the vertex stage too, for a
+        // part lit per vertex.
         let texture = |binding| wgpu::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
+            visibility: if binding >= 11 { wgpu::ShaderStages::VERTEX_FRAGMENT } else { wgpu::ShaderStages::FRAGMENT },
             ty: wgpu::BindingType::Texture {
                 sample_type: wgpu::TextureSampleType::Float { filterable: true },
                 view_dimension: wgpu::TextureViewDimension::D2,
@@ -232,7 +271,7 @@ impl Layouts {
             label: Some("h3 frame"),
             entries: &[uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT), sampler(1)],
         });
-        let mut entries = vec![uniform(0, wgpu::ShaderStages::FRAGMENT)];
+        let mut entries = vec![uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT)];
         entries.extend((1..15).map(texture));
         entries.push(sampler(16));
         let batch = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("h3 batch"), entries: &entries });
@@ -435,6 +474,18 @@ impl H3World {
             let layer = |k: usize| sh_texture(device, queue, 1, 1, &[m[k].map(f16_pack)], "h3 mean light");
             Page { layers: [layer(0), layer(1), layer(2), layer(3)] }
         };
+        let atlas = if looks.values().any(|l| l.shader.per_vertex) {
+            let a = bundle.and_then(atlas_texels).map(|(w, h, l)| {
+                let layer = |k: usize| sh_texture(device, queue, w, h, &l.sh[k], "h3 stream atlas");
+                Page { layers: [layer(0), layer(1), layer(2), layer(3)] }
+            });
+            if a.is_none() && bundle.is_some() {
+                logging::warn_once!(target: "native_render", "halo 3 parts lit per vertex have no vertex streams in the bundle: they draw with its mean light");
+            }
+            a
+        } else {
+            None
+        };
         let mut pages: HashMap<u32, Page> = HashMap::new();
         let mut maps: HashMap<u64, Option<(wgpu::TextureView, Curve)>> = HashMap::new();
         let mut groups = Vec::with_capacity(world.batches.len());
@@ -444,7 +495,7 @@ impl H3World {
                 continue;
             };
             let s = &look.shader;
-            let page = s.page.and_then(|p| {
+            let page = if s.per_vertex { atlas.clone() } else { s.page.and_then(|p| {
                 if !pages.contains_key(&p) {
                     let sp = bundle?.sh_pages.iter().find(|q| q.index == p)?;
                     let l = sp.mips.first()?;
@@ -452,7 +503,7 @@ impl H3World {
                     pages.insert(p, Page { layers: [layer(0), layer(1), layer(2), layer(3)] });
                 }
                 pages.get(&p).cloned()
-            });
+            }) };
             let lit = page.is_some();
             let page = page.unwrap_or_else(|| mean.clone());
             // A map the pack lacks reads the default, which is stored
