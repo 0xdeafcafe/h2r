@@ -850,7 +850,7 @@ mod latency {
     }
 
     /// The window's stage times (see `VrStreamTiming`).
-    fn timing_of(samples: &[Columns], splits: &[(f32, f32)], encoder_slot_replaced: u64, ring_skipped: u64) -> VrStreamTiming {
+    fn timing_of(samples: &[Columns], splits: &[(f32, f32)], encoder_slot_replaced: u64, ring_skipped: u64, eye_frames_skipped: u64) -> VrStreamTiming {
         VrStreamTiming {
             window_age_ms: None,
             frames: samples.len(),
@@ -865,6 +865,7 @@ mod latency {
             total: stage_ms(samples, None, 5),
             encoder_slot_replaced,
             ring_skipped,
+            eye_frames_skipped,
             client_decode_ms: None,
             client_display_ms: None,
         }
@@ -973,6 +974,18 @@ mod latency {
         sorted[((sorted.len() as f32 * q).ceil() as usize).clamp(1, sorted.len()) - 1]
     }
 
+    /// Eye frames the renderer skipped at its in-flight cap since the
+    /// last window (`native_render::eye_flight`).
+    #[cfg(feature = "gpu")]
+    fn eye_frames_skipped() -> u64 {
+        native_render::eye_flight::take_skipped()
+    }
+
+    #[cfg(not(feature = "gpu"))]
+    fn eye_frames_skipped() -> u64 {
+        0
+    }
+
     fn elapsed_ms(start: Instant, end: Instant) -> f32 {
         end.saturating_duration_since(start).as_secs_f32() * 1e3
     }
@@ -1010,10 +1023,11 @@ mod latency {
             sent: stage(&samples, last, 5),
             encoder_slot_replaced: super::REPLACED.swap(0, Ordering::Relaxed),
             ring_skipped: super::SKIPPED.swap(0, Ordering::Relaxed),
+            eye_frames_skipped: eye_frames_skipped(),
         };
         let splits = std::mem::take(&mut *SPLITS.lock().unwrap_or_else(|e| e.into_inner()));
         *TIMING.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some((Instant::now(), timing_of(&samples, &splits, window.encoder_slot_replaced, window.ring_skipped)));
+            Some((Instant::now(), timing_of(&samples, &splits, window.encoder_slot_replaced, window.ring_skipped, window.eye_frames_skipped)));
         {
             let mut windows = WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
             push_history(&mut windows, window);
@@ -1039,7 +1053,7 @@ mod latency {
             ));
         }
         out.push_str(&format!(
-            "; frame {last_frame} (pose {last_pose}): {:.0}/{:.0}/{:.0}/{:.0}/{:.0}/{:.0}; encoder slot replaced {} frames, ring skipped {} units",
+            "; frame {last_frame} (pose {last_pose}): {:.0}/{:.0}/{:.0}/{:.0}/{:.0}/{:.0}; encoder slot replaced {} frames, ring skipped {} units, eye frames skipped {}",
             window.drawn.latest_ms.unwrap_or(0.0),
             window.gpu_done.latest_ms.unwrap_or(0.0),
             window.mapped.latest_ms.unwrap_or(0.0),
@@ -1048,6 +1062,7 @@ mod latency {
             window.sent.latest_ms.unwrap_or(0.0),
             window.encoder_slot_replaced,
             window.ring_skipped,
+            window.eye_frames_skipped,
         ));
         Some(out)
     }
@@ -1088,7 +1103,7 @@ mod latency {
             let a: Columns = [Some(2.0), Some(5.0), Some(6.0), Some(8.0), Some(20.0), Some(21.0)];
             // a frame with no GPU or map stamp: the stages either side of them are left out
             let b: Columns = [Some(4.0), None, None, Some(10.0), Some(14.0), Some(15.0)];
-            let t = timing_of(&[a, b], &[(1.0, 3.0), (3.0, 9.0)], 3, 1);
+            let t = timing_of(&[a, b], &[(1.0, 3.0), (3.0, 9.0)], 3, 1, 4);
             assert_eq!(t.frames, 2);
             assert_eq!(t.draw.p50, Some(2.0));
             assert_eq!((t.gpu.p50, t.gpu.p95), (Some(3.0), Some(3.0)));
@@ -1101,8 +1116,8 @@ mod latency {
             assert_eq!((t.encode_work.p50, t.encode_work.p95), (Some(3.0), Some(9.0)));
             assert_eq!(t.send.p50, Some(1.0));
             assert_eq!(t.total.p95, Some(21.0));
-            assert_eq!((t.encoder_slot_replaced, t.ring_skipped), (3, 1));
-            assert_eq!(timing_of(&[], &[], 0, 0).encode_work, VrStageMs::default());
+            assert_eq!((t.encoder_slot_replaced, t.ring_skipped, t.eye_frames_skipped), (3, 1, 4));
+            assert_eq!(timing_of(&[], &[], 0, 0, 0).encode_work, VrStageMs::default());
         }
 
         #[test]
