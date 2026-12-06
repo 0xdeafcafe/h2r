@@ -36,7 +36,7 @@ Sampler `s<n>` is texture fetch constant `tf<n>`; a pixel shader's bool `b<n>` a
 
 ## The stored material
 
-A level `rmsh`, `rmtr` or `rmhg` a native family covers is stored under its own key of group `rmsh` (`tags::h3_shader`), a fixed 0x200-byte root naming the converted maps: up to three layers of base, detail and bump map, the terrain's blend map, a standard material's self-illumination, albedo option and alpha test, the blend mode, glass's Fresnel values and the halogram's edge fade. Every other material stays a copy of Halo 2's `shaders\invalid` under a `shad` key, named in the import's errors with the category that refused it.
+A level `rmsh`, `rmtr` or `rmhg` a native family covers is stored under its own key of group `rmsh` (`tags::h3_shader`), a fixed 0x290-byte root naming the converted maps: up to three layers of base, detail and bump map, the terrain's blend map, a standard material's self-illumination, albedo option (with its second and third maps) and alpha test, the blend mode, glass's Fresnel values, the halogram's edge fade and a sky material's atmosphere ([objects.md](objects.md), "The sky's atmosphere"). Every other material stays a copy of Halo 2's `shaders\invalid` under a `shad` key, named in the import's errors with the category that refused it.
 
 | Offset | Field | From |
 |---|---|---|
@@ -100,7 +100,7 @@ A map the pack cannot read (cube, array, interleaved, no pixels) is named in the
 
 ## The standard family
 
-Picks drawn (`h3convert::shader::STANDARD`): `albedo=default`, `constant_color`, `two_detail` or `color_mask`, `bump_mapping=standard`, `off` or `detail`, `alpha_test=none` or `simple`, `self_illumination=off`, `simple` or `illum_detail`, `blend_mode=opaque`, `additive`, `multiply`, `alpha_blend`, `double_multiply` or `pre_multiplied_alpha` ("Blend modes"), `parallax=off`, `simple` or `interpolated`; any `specular_mask`, `material_model`, `environment_mapping`. `bump_mapping=detail` draws its `bump_map` alone and parallax draws flat (`APPROXIMATED`, named in the import's losses). It covers the commonest set (27 level materials) and the other level sets with these picks.
+Picks drawn (`h3convert::shader::STANDARD`): `albedo=default`, `constant_color`, `two_detail`, `color_mask`, `detail_blend`, `two_detail_overlay`, `two_detail_black_point` or `three_detail_blend`, `bump_mapping=standard`, `off` or `detail`, `alpha_test=none` or `simple`, `self_illumination=off`, `simple` or `illum_detail`, `blend_mode=opaque`, `additive`, `multiply`, `alpha_blend`, `double_multiply` or `pre_multiplied_alpha` ("Blend modes"), `parallax=off`, `simple` or `interpolated`; any `specular_mask`, `material_model`, `environment_mapping`. `bump_mapping=detail` draws its `bump_map` alone and parallax draws flat (`APPROXIMATED`, named in the import's losses). It covers the commonest set (27 level materials) and the other level sets with these picks.
 
 One forward pass a material (`native_render::h3::STANDARD`, CPU reference `h3::reference::shade`):
 
@@ -163,7 +163,16 @@ Each option's albedo entry point (sets 113 `constant_color`, 125 `two_detail`, 1
 | `two_detail` | `bd * detail_map2 * 21.112095` (4.59479 squared), no `albedo_color` | `mul r8, r0, c255.xxxy`, `mul oC0, r7, r6` |
 | `color_mask` | `bd * 4.59479 * product over k (mask_k * color_k / neutral_gray + 1 - mask_k)`; `color_k` `albedo_color`, `albedo_color2`, `albedo_color3`, `mask` the `color_mask_map` texel | `mul r8, r7.x, c98`, `rcp c102`, `mad r8, r8, 1/gray, 1 - mask.x` |
 
-`alpha_test=simple` writes the `alpha_test_map` texel's alpha to `oC0.w` in both entry points; the test itself is the render state's, whose reference is not read (**S**: 0.5, `h3::reference::ALPHA_REFERENCE`). A pixel under it is discarded. The second map and the alpha test map take layer 2's base and detail slots (grey and white where the material names none).
+The options that mix their detail maps by the base map's alpha (Valhalla's sky; templates `_1_`, `_6_`, `_9_`, `_5_` of `shaders\shader`), with `b` the base map, `d1` `detail_map`, `d2` `detail_map2`, `d3` the third map, colours linear; none reads `albedo_color` (`h3::reference::detail_albedo`):
+
+| Option | Albedo | Alpha | Ucode |
+|---|---|---|---|
+| `detail_blend` | `b * 4.59479 * lerp(d1, d2, b.a)` | `lerp(d1.a, d2.a, b.a)` | `mul r2, b.a, d2`, `mad r0, 1 - b.a, d1, r2`, `mul oC0, b * c255.x, r0` |
+| `two_detail_overlay` | `b * 21.112095 * lerp(d1, d2, b.a) * d3`, `d3` `detail_map_overlay` | `lerp(d1.a, d2.a, b.a) * d3.a` | as `detail_blend`, then `mul oC0, r0, overlay` |
+| `two_detail_black_point` | `b * d1 * d2 * 21.112095` | `a = d1.a * d2.a` past the black point `b.a`: `(1 + b.a) / 2 * saturate((a - b.a) / ((1 - b.a) / 2)) + saturate(a - (1 + b.a) / 2)` | `add r0.y, b.a, 1`, `rcp (r3.x - b.a)`, `mul_sat`, `mad r1.w` |
+| `three_detail_blend` | `b * 4.59479 * lerp(lerp(d1, d2, saturate(2 b.a)), d3, saturate(2 b.a - 1))`, `d3` `detail_map3` | 1 | `adds r0.y, b.a, b.a`, `maxs_sat`, `add_sat r9.y, 2a, -1` |
+
+`alpha_test=simple` writes the `alpha_test_map` texel's alpha to `oC0.w` in both entry points; the test itself is the render state's, whose reference is not read (**S**: 0.5, `h3::reference::ALPHA_REFERENCE`). A pixel under it is discarded. The second map and the alpha test map take layer 2's base and detail slots (grey and white where the material names none); the third map takes layer 1's bump slot (grey), its curve the batch's `base_curve.w`. The stored root keeps options 4 to 7 in its second flags (`tags::h3_shader`).
 
 ### Exposure
 

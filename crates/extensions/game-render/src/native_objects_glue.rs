@@ -1891,7 +1891,7 @@ fn load_objects(
     // left queued is not needed.
     drop(ahead);
     let skies = sky_models.into_iter().map(|mode| {
-        (mode, sky::load(&mut opened, mode, &device, &queue, &mut lit))
+        (mode, sky::load(&mut opened, mode, &device, &queue, &mut lit, &mut h3))
     }).collect();
     let loaded = index.len();
     if lit.is_some() {

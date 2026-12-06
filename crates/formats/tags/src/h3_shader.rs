@@ -25,10 +25,12 @@
 //! | `0x28` | `u64` key of the blend map, 0 for none |
 //! | `0x30 + 0x50 i` | layer `i`: the base, detail and bump transforms (3 x 16 bytes), the base, detail and bump keys (3 x `u64`, [`map_key`], 0 for none), `diffuse_coefficient` (`f32`), 4 zero bytes |
 //! | `0x120` | self-illumination (flag bit 8; bit 9 `illum_detail`): `self_illum_color` (4 `f32`), the map's and the detail map's transforms, their keys (2 x `u64`), `self_illum_intensity` (`f32`) |
-//! | `0x164` | `u32` the blend mode, `postprocess[0].blend_mode` ([`BlendMode`]), then 8 zero bytes |
+//! | `0x164` | `u32` the blend mode, `postprocess[0].blend_mode` ([`BlendMode`]); `u32` second flags: bit 0 the atmosphere at `0x200`, bits 1 to 3 an albedo option past [`Albedo::ColorMask`] (the option minus 3; flag bits 10 and 11 then 0); 4 zero bytes |
 //! | `0x170` | the standard family's albedo ([`Albedo`] in flag bits 10 and 11; bit 12 alpha tested): `albedo_color2`, `albedo_color3`, `neutral_gray` (3 x 4 `f32`), the second map's (`detail_map2` or `color_mask_map`) and the alpha test map's transforms, their keys (2 x `u64`) |
 //! | `0x1d0` | `material_model=glass`'s alpha arm (flag bit 14): `fresnel_coefficient`, `fresnel_curve_steepness`, `fresnel_curve_bias` (3 `f32`) |
 //! | `0x1dc` | the halogram's `edge_fade=simple` (flag bit 15): `edge_fade_edge_tint`, `edge_fade_center_tint` (2 x 3 `f32`), `edge_fade_power` (`f32`), then 8 zero bytes |
+//! | `0x200` | the atmosphere (second flags bit 0, [`Atmosphere`]): Halo 3's vertex constants `c233`..`c238` and `c15`, 7 x 4 `f32` |
+//! | `0x270` | the albedo's third map (`detail_map3` or `detail_map_overlay`): its transform (4 `f32`), its key (`u64`), 8 zero bytes |
 //!
 //! Everything little-endian.
 
@@ -37,7 +39,7 @@ use map::FourCC;
 /// The group of a stored Halo 3 shader.
 pub const GROUP: FourCC = FourCC(*b"rmsh");
 /// The root's size.
-pub const ROOT: usize = 0x200;
+pub const ROOT: usize = 0x290;
 /// The most layers a material has.
 pub const LAYERS: usize = 3;
 const LAYER: usize = 0x30;
@@ -47,6 +49,24 @@ const ALBEDO: usize = 0x170;
 const BLEND: usize = 0x164;
 const FRESNEL: usize = 0x1d0;
 const EDGE_FADE: usize = 0x1dc;
+const FLAGS2: usize = 0x168;
+const ATMOSPHERE: usize = 0x200;
+const THIRD: usize = 0x270;
+
+/// The atmosphere a material draws under, as Halo 3's vertex stage takes
+/// it: `v_atmosphere_constant_0..5` (`c233`..`c238`) then
+/// `v_atmosphere_constant_extra` (`c15`), each four `f32`
+/// (docs/tools/h3/objects.md, "The sky's atmosphere"). `c234.w < 0` draws
+/// none ([`ATMOSPHERE_OFF`]).
+pub type Atmosphere = [[f32; 4]; 7];
+
+/// No atmosphere: extinction 1, inscatter 0 (`c234.w` -1, the vertex
+/// shader's `setp_ge` skip).
+pub const ATMOSPHERE_OFF: Atmosphere = {
+    let mut a = [[0.0; 4]; 7];
+    a[1][3] = -1.0;
+    a
+};
 
 /// The key of the Halo 3 bitmap at `path` (its Halo 3 tag path, no
 /// `halo3\` prefix): FNV-1a, 64 bits, over the lower-cased path; never 0.
@@ -158,6 +178,37 @@ pub enum Albedo {
     /// `color_mask_map` by `albedo_color`, `albedo_color2`, `albedo_color3`
     /// over `neutral_gray`.
     ColorMask = 3,
+    /// Base times the multiplier times detail and `detail_map2` mixed by
+    /// the base's alpha; alpha the details' alphas mixed the same.
+    DetailBlend = 4,
+    /// [`Albedo::DetailBlend`] times the multiplier again and the overlay
+    /// map (`detail_map_overlay`, the third map); alpha times its alpha.
+    TwoDetailOverlay = 5,
+    /// Base times detail times `detail_map2` times the multiplier squared;
+    /// alpha the details' alphas' product past the base's alpha as a black
+    /// point.
+    TwoDetailBlackPoint = 6,
+    /// Base times the multiplier times detail, `detail_map2` and
+    /// `detail_map3` (the third map) mixed by the base's alpha in two
+    /// halves; alpha 1.
+    ThreeDetailBlend = 7,
+}
+
+impl Albedo {
+    /// The option of its number, `None` past [`Albedo::ThreeDetailBlend`].
+    pub fn from_raw(v: u8) -> Option<Self> {
+        Some(match v {
+            0 => Albedo::Default,
+            1 => Albedo::ConstantColor,
+            2 => Albedo::TwoDetail,
+            3 => Albedo::ColorMask,
+            4 => Albedo::DetailBlend,
+            5 => Albedo::TwoDetailOverlay,
+            6 => Albedo::TwoDetailBlackPoint,
+            7 => Albedo::ThreeDetailBlend,
+            _ => return None,
+        })
+    }
 }
 
 /// The halogram's `edge_fade=simple`: its glow times
@@ -235,6 +286,11 @@ pub struct Halo3Shader {
     /// [`Albedo::ColorMask`]'s `albedo_color2`, `albedo_color3` and
     /// `neutral_gray`.
     pub mask_colors: [[f32; 4]; 3],
+    /// [`Albedo::ThreeDetailBlend`]'s `detail_map3` or
+    /// [`Albedo::TwoDetailOverlay`]'s `detail_map_overlay`, and its
+    /// transform.
+    pub third: Option<u64>,
+    pub third_transform: [f32; 4],
     /// `alpha_test=simple`: the alpha test map's key (`None` for a test
     /// with no map) and transform.
     pub alpha_test: Option<Option<u64>>,
@@ -248,6 +304,10 @@ pub struct Halo3Shader {
     pub fresnel: Option<[f32; 3]>,
     /// The halogram's edge fade.
     pub edge_fade: Option<EdgeFade>,
+    /// The atmosphere its render method draws under (a sky material's,
+    /// `shader_flags` bit 1 and `custom_fog_setting_index`); `None` for
+    /// none.
+    pub atmosphere: Option<Atmosphere>,
 }
 
 impl Default for Halo3Shader {
@@ -265,11 +325,14 @@ impl Default for Halo3Shader {
             second: None,
             second_transform: [1.0, 1.0, 0.0, 0.0],
             mask_colors: [[1.0; 4]; 3],
+            third: None,
+            third_transform: [1.0, 1.0, 0.0, 0.0],
             alpha_test: None,
             alpha_test_transform: [1.0, 1.0, 0.0, 0.0],
             blend_mode: BlendMode::OPAQUE,
             fresnel: None,
             edge_fade: None,
+            atmosphere: None,
         }
     }
 }
@@ -297,6 +360,7 @@ impl Halo3Shader {
         let family = Family::from_raw(u16::from_le_bytes([b[0], b[1]]))?;
         let flags = u16::from_le_bytes([b[2], b[3]]);
         let page = i32::from_le_bytes(b[4..8].try_into().ok()?);
+        let flags2 = u32::from_le_bytes(b[FLAGS2..FLAGS2 + 4].try_into().ok()?);
         let count = (0..LAYERS).rev().find(|i| flags & (1 << (4 + i)) != 0).map_or(0, |i| i + 1);
         let layers: Vec<Layer> = (0..count)
             .map(|i| {
@@ -328,12 +392,12 @@ impl Halo3Shader {
                 maps: [key_at(b, SELF_ILLUM + 0x30), key_at(b, SELF_ILLUM + 0x38)],
                 intensity: f32_at(b, SELF_ILLUM + 0x40),
             }),
-            albedo: match (flags >> 10) & 3 {
-                1 => Albedo::ConstantColor,
-                2 => Albedo::TwoDetail,
-                3 => Albedo::ColorMask,
-                _ => Albedo::Default,
+            albedo: match (flags2 >> 1) & 7 {
+                0 => Albedo::from_raw(((flags >> 10) & 3) as u8)?,
+                e => Albedo::from_raw(u8::try_from(e + 3).ok()?)?,
             },
+            third: key_at(b, THIRD + 0x10),
+            third_transform: vec4_at(b, THIRD),
             mask_colors: [vec4_at(b, ALBEDO), vec4_at(b, ALBEDO + 0x10), vec4_at(b, ALBEDO + 0x20)],
             second_transform: vec4_at(b, ALBEDO + 0x30),
             alpha_test_transform: vec4_at(b, ALBEDO + 0x40),
@@ -346,6 +410,8 @@ impl Halo3Shader {
                 center_tint: std::array::from_fn(|k| f32_at(b, EDGE_FADE + 12 + 4 * k)),
                 power: f32_at(b, EDGE_FADE + 24),
             }),
+            atmosphere: (flags2 & 1 != 0)
+                .then(|| std::array::from_fn(|k| vec4_at(b, ATMOSPHERE + 16 * k))),
         })
     }
 
@@ -368,7 +434,13 @@ impl Halo3Shader {
                 flags |= 1 << 9;
             }
         }
-        flags |= (self.albedo as u16) << 10;
+        let albedo = self.albedo as u8;
+        let mut flags2 = 0u32;
+        if albedo <= Albedo::ColorMask as u8 {
+            flags |= u16::from(albedo) << 10;
+        } else {
+            flags2 |= u32::from(albedo - 3) << 1;
+        }
         if self.alpha_test.is_some() {
             flags |= 1 << 12;
         }
@@ -420,6 +492,17 @@ impl Halo3Shader {
         if let Some(f) = &self.fresnel {
             floats(&mut b, FRESNEL, f);
         }
+        if self.atmosphere.is_some() {
+            flags2 |= 1;
+        }
+        b[FLAGS2..FLAGS2 + 4].copy_from_slice(&flags2.to_le_bytes());
+        put(&mut b, THIRD, self.third_transform);
+        b[THIRD + 0x10..THIRD + 0x18].copy_from_slice(&self.third.unwrap_or(0).to_le_bytes());
+        if let Some(a) = &self.atmosphere {
+            for (k, c) in a.iter().enumerate() {
+                put(&mut b, ATMOSPHERE + 16 * k, *c);
+            }
+        }
         if let Some(e) = &self.edge_fade {
             floats(&mut b, EDGE_FADE, &e.edge_tint);
             floats(&mut b, EDGE_FADE + 12, &e.center_tint);
@@ -436,13 +519,15 @@ impl Halo3Shader {
     }
 
     /// Every map key the material names: the blend map, each layer's, the
-    /// self-illumination's, the second albedo map, the alpha test map.
+    /// self-illumination's, the second and third albedo maps, the alpha
+    /// test map.
     pub fn map_keys(&self) -> impl Iterator<Item = u64> + '_ {
         self.blend
             .into_iter()
             .chain(self.layers.iter().flat_map(|l| l.maps.into_iter().flatten()))
             .chain(self.self_illum.iter().flat_map(|s| s.maps.into_iter().flatten()))
             .chain(self.second)
+            .chain(self.third)
             .chain(self.alpha_test.flatten())
     }
 }
@@ -479,6 +564,37 @@ mod tests {
         let mut empty = b;
         empty[2..4].copy_from_slice(&0u16.to_le_bytes());
         assert_eq!(Halo3Shader::parse(&empty), None, "no layer");
+    }
+
+    /// A sky material's atmosphere (Halo 3's seven vertex constants) reads
+    /// back; a material with none reads back with none.
+    #[test]
+    fn a_stored_atmosphere_reads_back() {
+        let a: Atmosphere = std::array::from_fn(|k| [k as f32, 0.5, -0.25, 100.0 + k as f32]);
+        let s = Halo3Shader { atmosphere: Some(a), ..Default::default() };
+        assert_eq!(Halo3Shader::parse(&s.to_bytes()), Some(s));
+        assert_eq!(Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap().atmosphere, None);
+        assert!(ATMOSPHERE_OFF[1][3] < 0.0, "c234.w below 0 skips the atmosphere");
+    }
+
+    /// Every albedo option reads back, those past `ColorMask` through the
+    /// second flags, with the third map, beside an atmosphere.
+    #[test]
+    fn every_albedo_option_and_the_third_map_read_back() {
+        for v in 0..8 {
+            let albedo = Albedo::from_raw(v).unwrap();
+            let s = Halo3Shader {
+                albedo,
+                third: Some(77),
+                third_transform: [2.0, 3.0, 0.5, 0.25],
+                atmosphere: Some([[1.0; 4]; 7]),
+                ..Default::default()
+            };
+            let back = Halo3Shader::parse(&s.to_bytes()).unwrap();
+            assert_eq!(back, s, "{albedo:?}");
+            assert_eq!(back.map_keys().collect::<Vec<_>>(), [77]);
+        }
+        assert_eq!(Albedo::from_raw(8), None);
     }
 
     #[test]

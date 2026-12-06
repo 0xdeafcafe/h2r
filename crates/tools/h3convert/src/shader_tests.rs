@@ -180,6 +180,37 @@ fn a_stored_albedo_option_names_its_second_map_and_colours() {
     }
 }
 
+/// The sky's cloud and mountain options (Valhalla's): `detail_map2` the
+/// second map, `detail_map3` or `detail_map_overlay` the third.
+#[test]
+fn the_skys_albedo_options_name_their_detail_maps() {
+    use tags::h3_shader::Albedo;
+    let params = Params {
+        floats: vec![("detail_map3_xform".into(), [2.0, 2.0, 0.0, 0.0])],
+        textures: vec![
+            ("base_map".into(), Some("a\\base".into()), None),
+            ("detail_map".into(), Some("a\\d1".into()), None),
+            ("detail_map2".into(), Some("a\\d2".into()), None),
+            ("detail_map3".into(), Some("a\\d3".into()), Some(0)),
+            ("detail_map_overlay".into(), Some("a\\over".into()), None),
+        ],
+        ..Default::default()
+    };
+    let of = |option: &str| stored(Family::Standard, &picks(&[("albedo", option)]), &params, Chart::None).shader;
+    let key = |p: &str| Some(tags::h3_shader::map_key(p));
+    for (option, albedo, third) in [
+        ("detail_blend", Albedo::DetailBlend, None),
+        ("two_detail_black_point", Albedo::TwoDetailBlackPoint, None),
+        ("two_detail_overlay", Albedo::TwoDetailOverlay, key("a\\over")),
+        ("three_detail_blend", Albedo::ThreeDetailBlend, key("a\\d3")),
+    ] {
+        let s = of(option);
+        assert_eq!((s.albedo, s.second, s.third), (albedo, key("a\\d2"), third), "{option}");
+        assert_eq!(family_for(RMSH, &picks(&[("albedo", option)])), Ok(Family::Standard), "{option}");
+    }
+    assert_eq!(of("three_detail_blend").third_transform, [2.0, 2.0, 0.0, 0.0]);
+}
+
 fn terrain_picks(materials: [&str; 4]) -> Picks {
     let mut p: Picks = vec![("blending".into(), "morph".into()), ("environment_map".into(), "none".into())];
     p.extend(materials.iter().enumerate().map(|(i, o)| (format!("material_{i}"), (*o).to_owned())));

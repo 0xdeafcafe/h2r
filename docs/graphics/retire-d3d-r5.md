@@ -135,8 +135,9 @@ its sky.
 |---|---|---|
 | Halo 2's own | anything else | sky, then fog: the sky is hazed |
 | imported from Halo 1 | `halo1\...` (`h1store::key::PREFIX`) | fog, then sky: the sky is unfogged |
+| imported from Halo 3 | `halo3\...` | fog, then sky: the sky draws under its materials' own atmosphere ([objects.md](../tools/h3/objects.md#the-skys-atmosphere)) |
 
-The loader marks a map's Halo 1 sky models
+The loader marks a map's Halo 1 and Halo 3 sky models
 (`native_objects_glue::sky::unfogged_model_ids`); `late::draw` asks the
 host (`native_objects::sky_after_fog`, `Host::sky_draws_after_fog`) and
 draws such a sky after `native_fog_quad::draw_view`. The fog has already
@@ -150,7 +151,7 @@ units. Under it the dome's blue `(70, 92, 185)` drew as lavender
 
 `render.scene` counts where the sky's frame stops and what it issues
 (`native_sky::step`): `sky_no_sky`, `sky_rest_pose_held`,
-`sky_no_layer_15_part`, `sky_pipeline_held`, `sky_pushed`, and for each planned
+`sky_no_layer_15_part`, `sky_pipeline_held`, `sky_pushed`, `sky_h3_pushed` (the stored Halo 3 parts' stage), and for each planned
 draw `sky_draw_<depth compare>_zw<depth write>_blend<on>_rgba<channels>_clamp<on>`.
 
 ## The sky's cut

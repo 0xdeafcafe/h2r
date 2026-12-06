@@ -217,6 +217,8 @@ fn expected(shader: &Halo3Shader, light: Sample, maps: &Maps) -> [u8; 3] {
             let c = |v: [f32; 4]| [v[0], v[1], v[2]];
             PixelAlbedo::ColorMask { mask: unit(m), curve, colors: shader.mask_colors.map(c) }
         }
+        // The detail-mixing options are checked by `reference::detail_albedo`.
+        other => panic!("{other:?}: no pixel reference here"),
     };
     let p = Pixel {
         albedo,

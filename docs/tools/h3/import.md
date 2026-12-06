@@ -85,7 +85,8 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | 10 images with no pixels in the file | 3 | [bitmaps.md](bitmaps.md) | S | Engine built-in defaults likely the source |
 | Man cannons and lifts do not push (crate physics, phantoms) | 8 | [objects.md](objects.md) | M | Halo 3 `phmo` not read |
 | Device power and position groups, a device's animation graph, control operation | 8, 13 | [objects.md](objects.md) | M | Devices are static; `jmad` converts ([animation.md](animation.md)) but no device names one |
-| Instanced meshes, vertex colour and PRT streams not carried | 8, 10 | [objects.md](objects.md) | M | None |
+| Instanced meshes and PRT streams not carried; a structure's vertex colour | 8, 10 | [objects.md](objects.md) | M | None |
+| The sky's stored parts and atmosphere in game | 8 | [objects.md](objects.md), "The sky" | S | An in-game look against a Halo 3 capture |
 | Sound scenery, giants and bipeds, effect scenery | 8, 9, 13 | [scenario.md](scenario.md) | M | Named losses |
 | Ambient sound heard in game: loop seam, indoor change | 9 | [sound.md](sound.md) | S | A listening run |
 | XMA start position, 5.1, other sample rates, shared and campaign sounds, quad mix-down | 9 | [xma.md](../../formats/xma/xma.md), [sound.md](sound.md) | M | Sounds and a game run to settle them |
