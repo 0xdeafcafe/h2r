@@ -443,7 +443,7 @@ impl Glue {
                     }
                 }
                 for part in &section.native {
-                    if !h3.add(h3_resident.as_ref(), model, object.sphere.0, section, part, &mut made) {
+                    if !h3.add(h3_resident.as_ref(), model, object.sphere, section, part, &mut made) {
                         h1.add(h1_resident.as_ref(), model, section, part, &mut made);
                     }
                 }
@@ -634,19 +634,19 @@ impl Glue {
 #[derive(Default)]
 struct H3Draws {
     opaque: Vec<native_render::h3::objects::Draw>,
-    /// The probe of the object last added, by its sphere's centre.
-    probe: Option<([f32; 3], native_render::h3::probe::Probe)>,
+    /// The probe of the object last added, by its sphere.
+    probe: Option<(([f32; 3], f32), native_render::h3::probe::Probe)>,
 }
 
 impl H3Draws {
-    /// Part `native` of `section` of `model`, an object centred at
-    /// `centre`: drawn when it is a resident Halo 3 part (true), else left
-    /// to the Halo 1 family (false).
+    /// Part `native` of `section` of `model`, an object whose bounding
+    /// sphere is `sphere`: drawn when it is a resident Halo 3 part (true),
+    /// else left to the Halo 1 family (false).
     fn add(
         &mut self,
         resident: Option<&native_render::h3::objects::H3Objects>,
         model: u32,
-        centre: [f32; 3],
+        sphere: ([f32; 3], f32),
         section: &render_bridge::native_scene_lists::DisplaySection,
         native: &engine::render::light_gather::first_person_items::Native,
         made: &mut Instanced,
@@ -659,10 +659,10 @@ impl H3Draws {
         made.parts += 1;
         made.opaque += 1;
         let probe = match self.probe {
-            Some((at, probe)) if at == centre => probe,
+            Some((at, probe)) if at == sphere => probe,
             _ => {
-                let probe = native_render::h3::objects::probe_at(centre);
-                self.probe = Some((centre, probe));
+                let probe = native_render::h3::objects::probe_of(sphere.0, sphere.1);
+                self.probe = Some((sphere, probe));
                 probe
             }
         };

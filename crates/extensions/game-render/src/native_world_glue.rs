@@ -1137,6 +1137,8 @@ impl native_render::stage::Stage for WorldPass {
     fn record(
         &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
     ) -> native_render::stage::StageWork {
+        // The Halo 3 surfaces drawn after it in the view take its lights.
+        native_render::h3::lights::set_view(self.view);
         let mut guard = self.ready.gpu();
         let Some(gpu) = guard.as_mut() else { unimplemented!("world: geometry not uploaded at the stage") };
         if !gpu.has_programs() { unimplemented!("world: fixed stage with no material programs") }

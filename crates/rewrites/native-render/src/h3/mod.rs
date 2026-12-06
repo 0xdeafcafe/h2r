@@ -5,10 +5,13 @@
 //! to the world pass and draws each through its family's WGSL, lit by the
 //! BSP's Halo 3 lightmap bundle. [`objects::H3Objects`] draws an object
 //! model's parts through the same family, lit by the object's light probe
-//! ([`probe`]). Halo 3's maths is hand-written from the retail microcode;
+//! ([`probe`]). Both add the view's dynamic lights and, under Lighting
+//! Dynamic, their shadows and the live sun ([`lights`];
+//! docs/tools/h3/dynamic-lighting.md). Halo 3's maths is hand-written from the retail microcode;
 //! [`reference`] is the CPU copy the WGSL is checked against.
 
 pub mod exposure;
+pub mod lights;
 pub mod objects;
 pub mod probe;
 pub mod reference;
