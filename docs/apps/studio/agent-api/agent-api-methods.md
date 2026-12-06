@@ -414,14 +414,21 @@ Notes on some:
   saved with the map.` with no game), and the search budget's sentence
   last when the walk stopped. The datum and address are not in it.
 - **Field search.** `tag.find {tag, query?, path?, changed?, unnamed?,
-  limit?}` returns the fields the panel's filter row finds
+  ranked?, limit?}` returns the fields the panel's filter row finds
   (`fields::find`): `{hits: [{path, breadcrumbs, label, type, value,
-  matched}], truncated, why}`. `query`'s words (case-insensitive) match
-  the label, the name, the description, the type words, the choice and
-  switch names, and the referenced tag's row text; every word must
-  match somewhere, and `matched` names the first candidate that alone
-  holds them all (the label for an empty query and in **Changed
-  only**). The walk covers every element of every list from `path` (a
+  value_text, matched, on}], truncated, why}`. `query`'s words
+  (case-insensitive) match the label, the name, the path, the
+  description, the type words, the choice and switch names, and the
+  value text (`value_text`: a number, a choice, the switches on, the
+  referenced tag's row text, a list's size); a query that starts with
+  `=` matches the value text only. Every word must match somewhere;
+  `matched` is the best candidate that alone holds them all and `on`
+  its class: `label`, `name` (the name or path), `value`, `text` (the
+  description, type words, choice and switch names), or `spread` when
+  the words are split (the label for an empty query and in **Changed
+  only**). `ranked` orders the hits by `on` (an exact label first),
+  the walk's order within a class; the command bar's field rows use
+  it. The walk covers every element of every list from `path` (a
   list element to search within; the root by default), to 12 lists
   below it and 5,000 list items, in the panel's order; reaching the
   budget sets `truncated` with the sentence in `why`. `changed` keeps

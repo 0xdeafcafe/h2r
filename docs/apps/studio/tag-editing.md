@@ -280,10 +280,16 @@ The filter row sits above the rows:
 [ Search fields            ] [ ] Changed only  [ ] Show unnamed fields
 ```
 
-Search matches words against the label, the name, the description, the
-type words, choice and switch names, and the names of referenced tags. It
-walks every element of every list from the element shown, to depth 12 and
-5,000 elements. Hits replace the rows as a flat list of breadcrumb and
+Search matches words against the label, the name, the path, the
+description, the type words, choice and switch names, and the value
+text: the number, the choice, the switches on, the referenced tag's name,
+a list's size. A query that starts with `=` matches the value text only
+(`=auto`, `=0.5`). The command bar searches the open tag's fields the
+same way ([studio-redesign.md](studio-redesign.md#the-shell), "Command
+bar").
+
+The search walks every element of every list from the element shown, to
+depth 12 and 5,000 elements. Hits replace the rows as a flat list of breadcrumb and
 value; choosing one opens its lists and scrolls to it
 (`tag_api::field_focus`). Reaching the budget prints `Search stopped
 after 5,000 list items. Open a list and search there.` **Changed only**
@@ -457,7 +463,7 @@ by `session.methods` and documented in [agent-api.md](agent-api/agent-api.md).
 |---|---|---|
 | `tag.fields` (extended) | `{tag, path?, unnamed?}` (`unnamed` default true) | each row gains `label`, `named`, `type`, `unit`, `editable`, `read_only`, `edited`, `file_value`, `effect: {id, text, why}`, `live`, `path`, `choices` or `bits` or `groups`; a `List` row gains `count`, `capacity` |
 | `tag.elements` | `{tag, path, filter?, offset?, limit?}` | `{count, capacity, elements: [{index, title, path}], truncated}` |
-| `tag.find` | `{tag, query?, path?, changed?, unnamed?, limit?}` | `{hits: [{path, breadcrumbs, label, type, value, matched}], truncated, why}` |
+| `tag.find` | `{tag, query?, path?, changed?, unnamed?, ranked?, limit?}` | `{hits: [{path, breadcrumbs, label, type, value, value_text, matched, on}], truncated, why}` |
 | `tag.choices` | `{tag, path, query?, kind?, limit?}` | what the picker lists: `{values: [{value, name}]}`, `{bits: [...]}` or `{kinds, tags: [{id, group, name}], truncated}` |
 | `tag.bytes` | `{tag, path?}` (an element or a field) | `{address, size, hex, file_hex, spans: [{offset, size, name, named}]}` |
 | `tag.reset` | `{tag, path}` | `{value}`; one undo step that writes the file's bytes back |
