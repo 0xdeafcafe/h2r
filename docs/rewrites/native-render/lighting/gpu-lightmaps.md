@@ -158,8 +158,8 @@ The arm draws a Halo 2 bundle's light where the page's sample, 0 to 1, was, so t
 
 | Input | Page units |
 |---|---|
-| Sky, surfels (the paths' tail), glow | the fitted sky times `sky_gain`, the fitted surfel radiance, each glow group's fitted scale on its emission, over 255 |
-| A sun's `k` | the fit's scale for that sun over 255, the sun found by its direction (`gi::lightmaps::fitted_suns`). Not the sky's colour times power, whose scale is the source game's: 03a's is about 47, 35, 30 and a converted Halo 1 sky's about 1 |
+| Sky, surfels (the paths' tail), glow | the fitted sky times `sky_gain`, the fitted surfel radiance, each glow group's fitted scale on its emission, over `255 pi`. The solve's values are exitance: a receiver's light is its links' weighted sum, the weights summing to 1, so a receiver open to a sky of `S` gathers `S`. A path's are radiance, a texel's `ambient` `pi` times their mean, so a path takes the solve's over `pi` and the texel bakes the fit's value |
+| A sun's `k` | the fit's scale for that sun over 255 (irradiance on a surface facing it, in the solve, the paths and the arm alike), the sun found by its direction (`gi::lightmaps::fitted_suns`). Not the sky's colour times power, whose scale is the source game's: 03a's is about 47, 35, 30 and a converted Halo 1 sky's about 1 |
 | Transfer | the fit's (`fit::Transfer`), in the manifest as `transfer` (`linear` or `gamma22`); the arm and `ObjectLight` draw `light` or `light^(1/2.2)` (`Transfer::encode`, `xps_lm_encode`). A Halo 2 bundle with none was baked in stored units, and the game refuses it |
 
 ### The evaluator

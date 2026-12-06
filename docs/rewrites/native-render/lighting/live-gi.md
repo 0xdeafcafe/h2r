@@ -301,7 +301,8 @@ checkpoint's share is refused by name and draws the hybrid of
 dynamic-lighting.md or retail.
 
 The fit is in stored units, 0 to 255; the bundle takes its scales over
-255 ([gpu-lightmaps.md](gpu-lightmaps.md), "Units").
+255, and the solve's sky, surfels and emission, which are exitance, over
+`255 pi` as the paths' radiance ([gpu-lightmaps.md](gpu-lightmaps.md), "Units").
 
 ### Albedo and normals
 

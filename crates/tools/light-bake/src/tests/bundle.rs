@@ -406,6 +406,63 @@ fn a_box_open_at_the_top_under_a_constant_sky_gets_the_openings_solid_angle() {
     assert!((got - want).abs() < 0.02 * want, "{got} against the closed form {want}");
 }
 
+/// The fit's receiver value and the bundle's `ambient` are one light: a
+/// texel open to the fitted sky bakes the solve's value there over 255,
+/// not pi times it. The solve's sky is exitance (a receiver open to a sky
+/// of `S` gathers `S`), the paths' radiance; `page_light` takes the one to
+/// the other (gpu-lightmaps.md, "Units"). Converted Blood Gulch's sunlit
+/// ground drew near white when the paths took the solve's sky and surfels
+/// as radiance.
+#[test]
+fn a_texel_open_to_the_fitted_sky_bakes_the_fits_value() {
+    use crate::transport::{At, Receiver, SKY_BINS};
+    let tris = super::face(2, 0.0, [-50.0, -50.0], [50.0, 50.0], true, 0, 0).to_vec();
+    let world = World::new(tris, vec![super::GREY], &crate::Solid);
+    let sources = super::sky(1);
+    let up = [0.0, 0.0, 1.0];
+    let receiver = Receiver {
+        position: [0.0; 3],
+        normal: up,
+        geometric: up,
+        cluster: 0,
+        chart: 0,
+        at: At::Vertex { run: 0, index: 0 },
+    };
+    let t = super::bake(&world, &sources, vec![receiver]);
+    let unit = super::solved(&world, &t, &sources, crate::Group::Sky(0), 1.0);
+    // The fitted sky, in stored units, and the fit's value at the texel.
+    let s = [40.0f32, 50.0, 70.0];
+    let fitted: V3 = std::array::from_fn(|c| unit.receiver(0)[c] * s[c]);
+    assert!((0..3).all(|c| (fitted[c] - s[c]).abs() < 1e-3 * s[c]), "every ray escapes: {fitted:?}");
+    let base = crate::cache::Baseline { sky: vec![s; SKY_BINS], ..Default::default() };
+    let light = base.page_light(1.0);
+    let radiance = light.sky[0];
+    let sky = move |_: V3, _: V3| radiance;
+    let looks = vec![Look::default()];
+    let (sources, lights) = (Sources::default(), Lights::default());
+    let scene = Scene {
+        world: &world,
+        sources: &sources,
+        lights: &lights,
+        looks: &looks,
+        tail: &crate::paths::Dark,
+        sky: &sky,
+    };
+    let (mesh, page) = one_texel([0.0; 3], up, [1.0, 0.0, 0.0]);
+    let plan = Plan {
+        passes: 256,
+        bar: -1.0,
+        min: 0,
+        relative: false,
+    };
+    let baked = paths::bake_page(&scene, &mesh, &page, plan, None);
+    for c in 0..3 {
+        let want = fitted[c] / 255.0;
+        let got = baked.ambient[0][c];
+        assert!((got - want).abs() < 0.01 * want, "channel {c}: ambient {got}, the fit's {want}");
+    }
+}
+
 #[test]
 fn an_escaping_ray_takes_the_nearest_bin_of_its_sky() {
     use crate::cache::sky_radiance;
