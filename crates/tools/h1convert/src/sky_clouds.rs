@@ -14,7 +14,7 @@
 //!
 //! | Field | From | Rule |
 //! |---|---|---|
-//! | `coverage` | the mask's alpha | mean alpha inside the mask's inscribed circle: the mask is a top-down picture of the dome, horizon at the circle (V, Blood Gulch's `cloud mask`) |
+//! | `coverage` | the level's look | [`VIBE_COVERAGE`], judged once per level by its look (**Design**, the owner's call); a level not in it takes the mask's mean alpha inside its inscribed circle (the mask is a top-down picture of the dome, horizon at the circle) |
 //! | `ambient` | the tile's colour | alpha-weighted mean RGB times [`AMBIENT_SHARE`] |
 //! | `wind` | the tile's slide | [`wind`]: the dome's arc a second, at the layer's height above the ground |
 //! | `stretch` | the tile's u and v scale | the larger over the smaller |
@@ -270,9 +270,69 @@ pub fn read(h1: &H1Map) -> Result<Inputs> {
 
 /// The level's `sky-clouds` document, or `None` when its sky has no cloud
 /// layer.
-pub fn document(h1: &H1Map) -> Result<Option<String>> {
+/// Each Halo 1 level's cloud coverage, judged once by the level's look
+/// (**Design**: the owner's call, 2026-12-06; Blood Gulch is a clear
+/// desert day at 5%). `None`: an interior, space or underground level
+/// draws no volumetric clouds even when its sky paints some. A level not
+/// listed takes the mask's coverage ([`disc_coverage`]).
+pub const VIBE_COVERAGE: &[(&str, Option<f32>)] = &[
+    // Multiplayer, Xbox disc.
+    ("beavercreek", Some(0.10)),
+    ("bloodgulch", Some(0.05)),
+    ("boardingaction", None),
+    ("carousel", None),
+    ("chillout", None),
+    ("damnation", Some(0.35)),
+    ("hangemhigh", None),
+    ("longest", None),
+    ("prisoner", Some(0.55)),
+    ("putput", None),
+    ("ratrace", None),
+    ("sidewinder", Some(0.60)),
+    ("wizard", Some(0.15)),
+    // Multiplayer, Halo PC.
+    ("dangercanyon", Some(0.10)),
+    ("deathisland", Some(0.30)),
+    ("gephyrophobia", Some(0.25)),
+    ("icefields", Some(0.70)),
+    ("infinity", Some(0.20)),
+    ("timberland", Some(0.20)),
+    // Campaign.
+    ("a10", None),
+    ("a30", Some(0.20)),
+    ("a50", Some(0.30)),
+    ("b30", Some(0.15)),
+    ("b40", Some(0.55)),
+    ("c10", Some(0.85)),
+    ("c20", None),
+    ("c40", Some(0.60)),
+    ("d20", None),
+    ("d40", None),
+];
+
+/// [`VIBE_COVERAGE`]'s row for `stem`: `Some(None)` draws no clouds,
+/// `None` keeps the mask's coverage.
+pub fn vibe_coverage(stem: &str) -> Option<Option<f32>> {
+    VIBE_COVERAGE
+        .iter()
+        .find(|(s, _)| s.eq_ignore_ascii_case(stem))
+        .map(|(_, c)| *c)
+}
+
+/// The `sky-clouds` document for the level `stem` of `h1`, or `None` when
+/// its sky has no cloud layer or its look has none ([`VIBE_COVERAGE`]).
+pub fn document(h1: &H1Map, stem: &str) -> Result<Option<String>> {
     let inputs = read(h1)?;
-    Ok(clouds(&inputs).map(|c| to_yaml(&c, &inputs)))
+    Ok(judged(clouds(&inputs), stem).map(|c| to_yaml(&c, &inputs)))
+}
+
+/// `c` with the level's judged coverage ([`VIBE_COVERAGE`]).
+pub fn judged(c: Option<SkyClouds>, stem: &str) -> Option<SkyClouds> {
+    match vibe_coverage(stem) {
+        Some(None) => None,
+        Some(Some(coverage)) => c.map(|c| SkyClouds { coverage, ..c }),
+        None => c,
+    }
 }
 
 #[cfg(test)]
@@ -399,5 +459,18 @@ mod tests {
         let text = to_yaml(&c, &i);
         assert!(text.contains("clouds puffy light"));
         assert_eq!(SkyClouds::parse(&text).unwrap(), c);
+    }
+
+    /// Blood Gulch is judged a clear day at 5%; an interior draws none; a
+    /// level not judged keeps the mask's coverage.
+    #[test]
+    fn a_levels_coverage_is_judged_by_its_look() {
+        let c = SkyClouds { coverage: 0.27, ..SkyClouds::default() };
+        assert_eq!(judged(Some(c.clone()), "bloodgulch").unwrap().coverage, 0.05);
+        assert_eq!(judged(Some(c.clone()), "BloodGulch").unwrap().coverage, 0.05);
+        assert_eq!(judged(Some(c.clone()), "chillout"), None);
+        assert_eq!(judged(Some(c.clone()), "some_ce_map").unwrap().coverage, 0.27);
+        assert_eq!(judged(None, "bloodgulch"), None, "no sky layer, no clouds");
+        assert!(VIBE_COVERAGE.iter().all(|(_, c)| c.is_none_or(|c| (0.0..=1.0).contains(&c))));
     }
 }

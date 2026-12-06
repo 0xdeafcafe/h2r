@@ -126,7 +126,7 @@ volumetric clouds. The game loads the file at the map's first frame when no
 
 | Field | From | Rule (`h1convert::sky_clouds`) |
 |---|---|---|
-| `coverage` | the mask | mean alpha inside its inscribed circle: the mask is a top-down picture of the dome, the horizon at the circle (**V**, Blood Gulch's `cloud mask`: a ring of cloud around a clear zenith) |
+| `coverage` | the level's look | `sky_clouds::VIBE_COVERAGE`, judged once per level by its look (**Design**, the owner's call): Blood Gulch 5%, interiors and space none. A level not in the table (a community map) takes the mask's mean alpha inside its inscribed circle |
 | `ambient` | the tile | its alpha-weighted mean colour times 0.75 (`AMBIENT_SHARE`, **Design**) |
 | `wind` | the tile's slide | the mask spans the dome horizon to horizon (half a turn) and the tile `1/scale` of it: the slide's arc a second at the base's height over the ground. Map u is world x, v world y; a rising offset moves the picture to minus u (**Design**: the model's axes are not traced) |
 | `stretch` | the tile's u and v scale | the larger over the smaller |
@@ -143,8 +143,8 @@ light`): mask `cloud mask` (A8, 256², mean alpha 0.209 over the square),
 tile `clouds puffy light` (DXT1, 256², mean colour 0.774, 0.791, 0.823) at
 6x6, u sliding one tile every 30 s; light 0 at yaw 10°, pitch 40°, colour
 0.906, 0.894, 0.796; BSP bounds x 5.9 to 131.9, y -190.2 to -45.1, z -0.35
-to 26.2. That gives coverage 0.266 (the mask's mean alpha inside its
-circle), a base at 276.2, 187.5 deep, wind about 4.8 units a second along
+to 26.2. The mask's mean alpha inside its circle is 0.266; the level's judged
+coverage is 0.05. A base at 276.2, 187.5 deep, wind about 4.8 units a second along
 minus x. Read with `h2 h1 bitmap` and the cache file's bytes; the
 converter's own output on the disc is not yet read back.
 

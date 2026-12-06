@@ -838,7 +838,7 @@ impl Cx<'_> {
                 // The sky's cloud layer as the volumetric clouds'
                 // (docs/tools/h1/assets/sky.md, "Clouds"). One that does
                 // not read is named; the level stands without it.
-                let clouds = h1convert::sky_clouds::document(h1).map_err(|e| e.to_string());
+                let clouds = h1convert::sky_clouds::document(h1, &stem).map_err(|e| e.to_string());
                 let put = clouds
                     .and_then(|doc| self.store.put_level_clouds(&stem, doc.as_deref()).map_err(|e| e.to_string()));
                 if let Err(e) = put {
