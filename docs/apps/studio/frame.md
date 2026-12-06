@@ -141,6 +141,20 @@ Adding the link is one undo step. See
 [trigger volumes](editor-scenario.md) and
 [`volume.link_bsp`](agent-api/agent-api-pairing.md).
 
+## Surfaces and controls
+
+Studio uses ink and pine surfaces with warm text. Sea-glass underlines and
+small tints identify the current editor or tool. Solid teal marks the
+scenario's primary run action.
+
+Green, amber, and red denote status and sit beside a label. Shared actions,
+menus, and pickers have thin borders.
+
+The map is the main working surface, with directly accessible overlays and
+contextual tools. This takes its direction from [Prometheus's live map and
+placement workflow](https://connortumbleson.com/2025/02/03/halo-2-map-editor-prometheus/).
+The tag browser and inline inspection draw on [Baboon](https://github.com/Zoephie/Baboon).
+
 ## Content
 
 The Repository's tag tree (`ui/library.rs`, the tree in `ui/tag_tree.rs`): every

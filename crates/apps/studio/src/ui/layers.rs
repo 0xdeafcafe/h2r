@@ -1,6 +1,6 @@
 //! The viewport's Show popover: the one place that toggles what the viewport draws.
 
-use dear_imgui_rs::{StyleColor, Ui};
+use dear_imgui_rs::{Key, StyleColor, Ui};
 use scenario_edit::layers::{LayerId, Preset};
 
 use crate::app::{Action, App};
@@ -22,7 +22,11 @@ pub(super) fn show_button(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool
         ui.open_popup("viewport-layers");
     }
     if let Some(_popup) = ui.begin_popup("viewport-layers") {
-        controls(ui, app, actions);
+        if ui.is_key_pressed(Key::Escape) {
+            ui.close_current_popup();
+        } else {
+            controls(ui, app, actions);
+        }
     }
     hovered
 }
@@ -30,6 +34,11 @@ pub(super) fn show_button(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool
 fn controls(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     let mut layers = app.layers.clone();
     let mut changed = false;
+    if app.blockout.on {
+        changed |= super::controls::toggle(ui, "Construction grid", "construction-grid", &mut layers.construction_grid);
+        changed |= super::controls::toggle(ui, "Blockout edges", "blockout-edges", &mut layers.blockout_edges);
+        ui.separator();
+    }
     for (i, preset) in Preset::ALL.into_iter().enumerate() {
         if i % 2 == 1 {
             ui.same_line();
@@ -53,9 +62,6 @@ fn controls(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
                 actions.push(Action::BlockoutGrid(g));
             }
         }
-    }
-    if app.blockout.on {
-        changed |= ui.checkbox("Construction grid", &mut layers.construction_grid);
     }
     changed |= ui.checkbox("X-ray", &mut layers.xray);
     ui.set_item_tooltip("Draw occluded overlays at quarter strength");

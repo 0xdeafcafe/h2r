@@ -8,9 +8,9 @@
 //! |---|---|
 //! | Looks | `dev` and unresolved shaders use the viewport's neutral surface. [`scenario_edit::scene::shader_looks`] reads resolved shaders from the base map or the map named in `materials.yaml`. |
 //! | Surfaces | the build's faces and world-aligned texture coordinates share one 2.56-world-unit tile scale. |
-//! | Quick | `content_kit::stage::light::bake` over the faces with the template's `lights` block: the sun with its shadows and the sky fill, one page, each face's coordinates in it |
+//! | Quick | `content_kit::stage::light::bake_preview` lights the faces with a broad sun and sky fill, packed into one lightmap page. |
 //!
-//! Draft (the viewport's angle-shaded faces, `blockout::draft_vertices`) is
+//! Draft (the viewport's angle-shaded faces, `blockout::draft_faces`) is
 //! drawn the moment the document builds; this runs on a thread of its own
 //! and replaces it when it is ready. The viewport has no bump pass, so a
 //! shader's bump map is not drawn.
@@ -228,8 +228,10 @@ pub(crate) fn assemble(built: &Built, from: Resolution, baked: Option<&Baked>) -
 
 /// Quick light over `built`'s faces, with the template's `lights`.
 pub(crate) fn bake(built: &Built) -> Result<Baked, String> {
-    let layout = quick_layout()?;
-    light::bake(&layout, &built.brushed.mesh).map_err(|e| e.to_string())
+    let mut layout = quick_layout()?;
+    layout.lights.fill = layout.lights.fill.map(|channel| channel * 1.35);
+    layout.lights.sun.power *= 0.85;
+    light::bake_preview(&layout, &built.brushed.mesh).map_err(|e| e.to_string())
 }
 
 /// The whole preview: looks from `sources`, Quick light over the faces. A
@@ -403,6 +405,30 @@ pub(crate) mod tests {
         let baked = bake(&built).unwrap();
         let (lo, hi) = baked.page.pixels.chunks(4).fold((255u8, 0u8), |(l, h), p| (l.min(p[1]), h.max(p[1])));
         assert!(hi > lo, "the page has light and shade: {lo}..{hi}");
+    }
+
+    #[test]
+    fn preview_lighting_adds_a_penumbra_to_courtyard_shadows() {
+        let built = courtyard_with(&[]);
+        let mesh = &built.brushed.mesh;
+        let layout = quick_layout().unwrap();
+        let hard = light::bake(&layout, mesh).unwrap();
+        let soft = light::bake_preview(&layout, mesh).unwrap();
+        assert!(mesh.faces.iter().enumerate().any(|(i, face)| {
+            if face.normal[2] < 0.99 {
+                return false;
+            }
+            let (cell, constant) = hard.cell(i);
+            assert!(!constant);
+            assert_eq!(soft.cell(i).0, cell);
+            let pixels = || (cell.y..cell.y + cell.h).flat_map(|y| (cell.x..cell.x + cell.w).map(move |x| (x, y)));
+            let levels = pixels().map(|(x, y)| hard.page.get(x, y)[0]);
+            let (dark, lit) = levels.fold((255, 0), |(lo, hi), value| (lo.min(value), hi.max(value)));
+            pixels().any(|(x, y)| {
+                let value = soft.page.get(x, y)[0];
+                value.saturating_sub(dark) > 4 && lit.saturating_sub(value) > 4
+            })
+        }), "a floor texel sees some of the sun through a shadow edge");
     }
 
     #[test]

@@ -353,6 +353,8 @@ pub struct Layers {
     pub xray: bool,
     /// Show the construction plane while editing a blockout.
     pub construction_grid: bool,
+    /// Mark visible borders and creases of blockout geometry.
+    pub blockout_edges: bool,
     /// Captions for every marker and volume, not only the hovered, the
     /// selected and the edited game type's kinds.
     pub all_labels: bool,
@@ -368,6 +370,7 @@ impl Default for Layers {
                 .collect(),
             xray: false,
             construction_grid: true,
+            blockout_edges: true,
             all_labels: false,
         }
     }

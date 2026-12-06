@@ -1,7 +1,6 @@
-//! The look: a dark game-tool theme (neutral greys, one blue accent,
-//! small rounding, roomy spacing) and the bundled fonts, Inter for text
-//! and a Lucide subset for icons (`assets/fonts`, OFL and ISC licensed),
-//! and Dear ImGui's own ProggyVector for code.
+//! Studio uses ink and pine surfaces, warm paper text, and sea-glass accents.
+//! Studio bundles Inter for text, a Lucide subset for icons
+//! (`assets/fonts`, OFL and ISC licensed), and Dear ImGui's ProggyVector for code.
 //!
 //! The web build (feature `web` without `native`) takes this module with
 //! the pieces over native-only types left out, so much of it goes unused
@@ -164,7 +163,7 @@ thread_local! {
 }
 
 /// The tint under the pointer on a [`fold`] (a fold has no fill at rest).
-pub const FOLD_HOVER: [f32; 4] = rgba(255, 255, 255, 0.06);
+pub const FOLD_HOVER: [f32; 4] = rgba(132, 191, 174, 0.08);
 
 /// A collapsible section: a chevron and bold text, no background fill,
 /// and a hover tint only. `label` may carry a `##id`. Returns whether
@@ -193,12 +192,13 @@ const fn rgba(r: u8, g: u8, b: u8, a: f32) -> [f32; 4] {
     [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, a]
 }
 
-pub const BG: [f32; 4] = rgb(24, 25, 28);
-pub const PANEL: [f32; 4] = rgb(30, 31, 35);
-pub const RAISED: [f32; 4] = rgb(42, 44, 50);
-pub const TEXT: [f32; 4] = rgb(222, 224, 228);
-pub const STATUS_BG: [f32; 4] = rgb(19, 20, 23);
-pub const RULE: [f32; 4] = rgb(48, 50, 56);
+pub const BG: [f32; 4] = rgb(11, 19, 18);
+pub const PANEL: [f32; 4] = rgb(19, 30, 28);
+pub const RAISED: [f32; 4] = rgb(30, 48, 43);
+pub const TEXT: [f32; 4] = rgb(239, 231, 214);
+pub const STATUS_BG: [f32; 4] = rgb(10, 17, 16);
+pub const RULE: [f32; 4] = rgb(49, 67, 61);
+pub const CONTROL_BORDER: [f32; 4] = rgb(100, 124, 112);
 
 /// An image drawn as it is: no tint.
 pub const IMAGE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
@@ -376,9 +376,14 @@ pub fn volume_color(kind: scenario_edit::volumes::VolumeKind) -> [f32; 3] {
 pub const VOLUME_SELECTED: [f32; 3] = [1.0, 1.0, 1.0];
 
 /// The accent (selection, active tabs, gizmo-adjacent highlights).
-pub const ACCENT: [f32; 4] = rgb(56, 132, 230);
+pub const ACCENT: [f32; 4] = rgb(135, 195, 177);
+pub const ACTIVE_CONTROL: [f32; 4] = rgb(40, 77, 68);
+pub const PRIMARY_ACTION: [f32; 4] = rgb(75, 216, 181);
+pub const PRIMARY_ACTION_HOVER: [f32; 4] = rgb(118, 230, 200);
+pub const PRIMARY_ACTION_PRESS: [f32; 4] = rgb(54, 190, 154);
+pub const PRIMARY_ACTION_TEXT: [f32; 4] = rgb(13, 33, 29);
 /// Muted text.
-pub const DIM: [f32; 4] = rgb(140, 145, 155);
+pub const DIM: [f32; 4] = rgb(166, 177, 164);
 /// Errors in the log and status bar.
 pub const ERROR: [f32; 4] = rgb(235, 96, 88);
 /// Passing checks.
@@ -387,7 +392,7 @@ pub const OK: [f32; 4] = rgb(110, 200, 125);
 pub const WARN: [f32; 4] = rgb(230, 180, 80);
 /// The bar between the menu and the frame.
 pub const BAR: f32 = 36.0;
-pub const BAR_BG: [f32; 4] = rgb(30, 31, 35);
+pub const BAR_BG: [f32; 4] = rgb(22, 35, 31);
 pub const LIVE_FRAME: f32 = 2.0;
 /// The status bar height in points.
 pub const STATUS_BAR: f32 = 26.0;
@@ -412,7 +417,7 @@ pub fn link_colour(tone: LinkTone) -> [f32; 4] {
     match tone {
         LinkTone::Idle => DIM,
         LinkTone::Notice => rgb(224, 190, 116),
-        LinkTone::View => rgb(120, 175, 243),
+        LinkTone::View => ACCENT,
         LinkTone::Live => OK,
         LinkTone::Warn => WARN,
         LinkTone::Error => ERROR,
@@ -576,40 +581,38 @@ pub fn apply(style: &mut Style) {
     style.set_window_title_align([0.0, 0.5]);
     style.set_docking_separator_size(3.0);
 
-    // Colours: near-black panels, slightly lighter frames, one accent.
-    let frame_hover = rgb(52, 55, 62);
-    let frame_active = rgb(62, 66, 75);
-    let accent_dim = rgba(56, 132, 230, 0.55);
-    let accent_soft = rgba(56, 132, 230, 0.30);
+    let frame_hover = rgb(40, 62, 55);
+    let accent_dim = faded(ACCENT, 0.42);
+    let accent_soft = faded(ACCENT, 0.16);
     use StyleColor as C;
     for (c, v) in [
         (C::Text, TEXT),
-        (C::TextDisabled, rgb(105, 110, 120)),
+        (C::TextDisabled, DIM),
         (C::WindowBg, PANEL),
         (C::ChildBg, rgba(0, 0, 0, 0.0)),
-        (C::PopupBg, rgb(34, 35, 40)),
+        (C::PopupBg, rgb(25, 40, 35)),
         (C::Border, RULE),
         (C::BorderShadow, rgba(0, 0, 0, 0.0)),
         (C::FrameBg, RAISED),
         (C::FrameBgHovered, frame_hover),
-        (C::FrameBgActive, frame_active),
+        (C::FrameBgActive, ACTIVE_CONTROL),
         (C::TitleBg, BG),
         (C::TitleBgActive, BG),
         (C::TitleBgCollapsed, BG),
-        (C::MenuBarBg, rgb(20, 21, 24)),
+        (C::MenuBarBg, STATUS_BG),
         (C::ScrollbarBg, rgba(0, 0, 0, 0.0)),
-        (C::ScrollbarGrab, rgb(58, 61, 68)),
-        (C::ScrollbarGrabHovered, rgb(74, 78, 88)),
-        (C::ScrollbarGrabActive, rgb(90, 95, 106)),
+        (C::ScrollbarGrab, RULE),
+        (C::ScrollbarGrabHovered, CONTROL_BORDER),
+        (C::ScrollbarGrabActive, DIM),
         (C::CheckMark, ACCENT),
         (C::SliderGrab, ACCENT),
-        (C::SliderGrabActive, rgb(90, 156, 240)),
+        (C::SliderGrabActive, TEXT),
         (C::Button, RAISED),
         (C::ButtonHovered, frame_hover),
-        (C::ButtonActive, accent_dim),
+        (C::ButtonActive, ACTIVE_CONTROL),
         (C::Header, accent_soft),
-        (C::HeaderHovered, rgba(56, 132, 230, 0.40)),
-        (C::HeaderActive, accent_dim),
+        (C::HeaderHovered, faded(ACCENT, 0.22)),
+        (C::HeaderActive, faded(ACCENT, 0.28)),
         (C::Separator, RULE),
         (C::SeparatorHovered, accent_dim),
         (C::SeparatorActive, ACCENT),
@@ -627,9 +630,9 @@ pub fn apply(style: &mut Style) {
         (C::DockingEmptyBg, BG),
         (C::TableHeaderBg, RAISED),
         (C::TableBorderStrong, RULE),
-        (C::TableBorderLight, rgb(38, 40, 45)),
+        (C::TableBorderLight, rgb(35, 50, 44)),
         (C::TableRowBg, rgba(0, 0, 0, 0.0)),
-        (C::TableRowBgAlt, rgba(255, 255, 255, 0.02)),
+        (C::TableRowBgAlt, faded(TEXT, 0.025)),
         (C::TextSelectedBg, accent_soft),
         (C::NavCursor, ACCENT),
         (C::ModalWindowDimBg, rgba(0, 0, 0, 0.55)),
@@ -832,9 +835,9 @@ pub mod icon {
 // ---- Origin badges (V3) ----
 
 /// A tag's origin badge: none is the retail disc.
-pub const BADGE_DISC: [f32; 4] = rgb(140, 145, 155);
+pub const BADGE_DISC: [f32; 4] = DIM;
 /// Edited by the project.
-pub const BADGE_PROJECT: [f32; 4] = rgb(56, 132, 230);
+pub const BADGE_PROJECT: [f32; 4] = ACCENT;
 /// Added by a package.
 pub const BADGE_PACKAGE: [f32; 4] = rgb(176, 130, 230);
 

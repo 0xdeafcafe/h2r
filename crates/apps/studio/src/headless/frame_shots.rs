@@ -185,6 +185,7 @@ fn the_frame_screens_render_with_one_shape() {
         // The ramp picked: a hop to its node, whose bench holds its form,
         // material and size, and whose row the placement picker marks.
         app.blockout.selected = Some("ramp".into());
+        h.studio.viewport.blockout_textured.wait();
         shot(&mut h, &mut app, &dir, "0c-block-out-brush");
         assert_eq!(
             app.frame.chain.current().map(|l| l.address.clone()),
@@ -195,6 +196,13 @@ fn the_frame_screens_render_with_one_shape() {
         for id in ["brush-form", "brush-material", "brush-size-0", "brush-size-2"] {
             assert!(!labels(&h, id).is_empty(), "the brush bench draws {id}: {:?}", labels(&h, "brush"));
         }
+        h.step(&mut app, &Step::Click("###viewport-overlays".into(), Button::Left)).unwrap();
+        assert!(app.layers.blockout_edges);
+        for enabled in [false, true] {
+            h.step(&mut app, &Step::Click("###blockout-edges".into(), Button::Left)).unwrap();
+            assert_eq!(app.layers.blockout_edges, enabled);
+        }
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
         app.filter = "ramp".into();
         h.step(&mut app, &Step::Click("###find-placements".into(), Button::Left)).unwrap();
         assert!(!labels(&h, "brush-ramp").is_empty(), "the picker lists the ramp under Block-out");

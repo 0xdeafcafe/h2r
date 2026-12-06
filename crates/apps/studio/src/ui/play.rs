@@ -328,7 +328,7 @@ impl PlayUi {
                 }
             };
             let off = (!view.can_play && !held).then_some("Wait for the current launch or playtest to finish");
-            if super::controls::action_off(ui, label, "run-scenario", off) {
+            if super::controls::primary_action_off(ui, label, "run-scenario", off) {
                 self.start_scenario_test(app, walkthrough, held);
             }
         }

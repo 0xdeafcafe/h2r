@@ -75,7 +75,7 @@ impl Shading {
 }
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Background colour (linear).
-pub const CLEAR: [f64; 3] = [0.02, 0.025, 0.035];
+pub const CLEAR: [f64; 3] = [0.012, 0.023, 0.025];
 
 /// One placed copy of a mesh: model-space axes scaled, the translation,
 /// and a tint (rgb multiplies; alpha mixes in the selection highlight).
@@ -250,6 +250,13 @@ fn decoded(c: vec3<f32>) -> vec3<f32> {
 }
 @fragment fn fs_overlay(v: V) -> O {
     return O(vec4<f32>(decoded(v.c.rgb), v.c.a), depth_out(v.clip));
+}
+@fragment fn fs_blockout_edge(v: V) -> O {
+    // A one-pixel line and its adjoining faces can cover different points
+    // in the same pixel. Nudge the guide forward in view depth so it draws
+    // continuously along the join.
+    let bias = 0.06 * u.lens.z;
+    return O(vec4<f32>(decoded(v.c.rgb), v.c.a), max(0.0, depth_out(v.clip) - bias));
 }
 @fragment fn fs_overlay_hidden(v: V) -> O {
     return O(vec4<f32>(decoded(v.c.rgb), v.c.a * 0.25), depth_out(v.clip));
@@ -783,6 +790,7 @@ pub struct Viewport {
     pipeline: wgpu::RenderPipeline,
     overlay_faces: OverlayPipelines,
     overlay_lines: OverlayPipelines,
+    blockout_lines: wgpu::RenderPipeline,
     sky: wgpu::RenderPipeline,
     /// The sky model: solid, then see-through batches, alpha-blended or
     /// added ([`Blend::Additive`]).
@@ -1232,6 +1240,7 @@ impl Viewport {
             pipeline,
             overlay_faces: overlays(wgpu::PrimitiveTopology::TriangleList),
             overlay_lines: overlays(wgpu::PrimitiveTopology::LineList),
+            blockout_lines: overlay_pipeline(wgpu::PrimitiveTopology::LineList, wgpu::CompareFunction::LessEqual, "fs_blockout_edge"),
             sky,
             sky_opaque,
             sky_blend,
@@ -1276,8 +1285,9 @@ impl Viewport {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         image: crate::scene::Image,
+        mipmaps: bool,
     ) -> wgpu::TextureView {
-        let chain = image.mip_chain();
+        let chain = if mipmaps { image.mip_chain() } else { vec![image] };
         let size = wgpu::Extent3d {
             width: chain[0].width,
             height: chain[0].height,
@@ -1495,7 +1505,7 @@ impl Viewport {
     /// and any earlier scene). Placements are set with
     /// [`Self::set_placements`].
     pub fn set_scene(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) {
-        let (world, sky, models) = self.with_textures(device, queue, scene, |ctx| (
+        let (world, sky, models) = self.with_textures(device, queue, scene, false, |ctx| (
             ctx.mesh(&scene.world),
             scene.sky.as_ref().and_then(|s| ctx.mesh(&s.mesh)),
             scene.models.iter().map(|m| ctx.mesh(m)).collect(),
@@ -1524,7 +1534,7 @@ impl Viewport {
     /// textured, detailed or lightmapped look is the same pipeline.
     pub fn set_brushed(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: Option<&Scene>) {
         self.brushed = scene.and_then(|scene| {
-            self.with_textures(device, queue, scene, |ctx| ctx.mesh(&scene.world))
+            self.with_textures(device, queue, scene, true, |ctx| ctx.mesh(&scene.world))
         });
     }
 
@@ -1533,12 +1543,21 @@ impl Viewport {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         scene: &Scene,
+        preview_atlas: bool,
         upload: impl FnOnce(MeshContext<'_>) -> T,
     ) -> T {
+        // The preview atlas puts independent faces side by side. Averaging
+        // across charts in a mip pulls the empty gutter into the light.
+        let preview_pages: BTreeSet<_> = if preview_atlas {
+            scene.world.batches.iter().filter_map(|batch| batch.lightmap).collect()
+        } else {
+            BTreeSet::new()
+        };
         let views: Vec<wgpu::TextureView> = scene
             .textures
             .iter()
-            .map(|img| Self::texture(device, queue, img.clone()))
+            .enumerate()
+            .map(|(index, img)| Self::texture(device, queue, img.clone(), !preview_pages.contains(&index)))
             .collect();
         let pixel = |rgba: [u8; 4]| crate::scene::Image {
             width: 1,
@@ -1549,8 +1568,8 @@ impl Viewport {
             .grey
             .get_or_insert_with(|| {
                 (
-                    Self::texture(device, queue, pixel([150, 152, 158, 255])),
-                    Self::texture(device, queue, pixel([255; 4])),
+                    Self::texture(device, queue, pixel([150, 152, 158, 255]), false),
+                    Self::texture(device, queue, pixel([255; 4]), false),
                 )
             })
             .clone();
@@ -1593,7 +1612,7 @@ impl Viewport {
             && let Some(source) = source
             && let Ok(extra) = crate::scene::streamed_models(source, missing)
         {
-            let meshes: Vec<_> = self.with_textures(device, queue, &extra, |ctx| {
+            let meshes: Vec<_> = self.with_textures(device, queue, &extra, false, |ctx| {
                 extra.models.iter().map(|m| ctx.mesh(m)).collect()
             });
             let gpu = self.scene.as_mut().expect("scene is loaded");
@@ -2039,9 +2058,12 @@ impl Viewport {
                 if hidden && !self.layers.xray {
                     continue;
                 }
-                pass.set_pipeline(pipeline);
                 for (&id, geometry) in &self.overlays {
                     if !self.layers.visible(id) {
+                        continue;
+                    }
+                    let blockout_edge = id == LayerId::Blockout && lines;
+                    if blockout_edge && (hidden || !self.layers.blockout_edges) {
                         continue;
                     }
                     let vertices = if lines {
@@ -2050,6 +2072,7 @@ impl Viewport {
                         &geometry.triangles
                     };
                     if let Some((buffer, count)) = vertices {
+                        pass.set_pipeline(if blockout_edge { &self.blockout_lines } else { pipeline });
                         pass.set_vertex_buffer(0, buffer.slice(..));
                         pass.draw(0..*count, 0..1);
                     }

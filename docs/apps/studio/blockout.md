@@ -60,6 +60,8 @@ grid shows fewer subdivisions.
 
 Use **Overlays → Construction grid** to
 hide it. The grid size still sets the snap spacing for brushes.
+**Blockout edges** marks visible creases and open borders. Coplanar face
+splits stay quiet while you judge the silhouette.
 
 ```text
 ┌ Viewport ───────────────────────────┬ Brush ──────────────────┐
@@ -447,6 +449,10 @@ scene through the batch pipelines a retail level's structure uses. The
 texture coordinates are the build's: world position over a 2.56 unit tile
 along the face's dominant axis, so touching brushes read the same texel
 either side of their join. Bump maps are outside this preview pipeline.
+
+Quick light samples a broad sun and lifts the ambient fill for previewing
+brush shapes. The preview lightmap samples its original level so neighboring
+atlas cells do not bleed into the edges of a face.
 
 **Picking a material.** The brush's bench has a Material menu (the grid and
 the three sets by name, a tooltip for each role) sets every face role; a

@@ -275,16 +275,19 @@ pub fn tab_coloured(ui: &Ui, text: &str, id: &str, selected: bool, colour: [f32;
 fn tab_in(ui: &Ui, text: &str, id: &str, selected: bool, colour: [f32; 4]) -> bool {
     let label = format!("{text}###{id}");
     let fill = |a: f32| [colour[0], colour[1], colour[2], a];
-    let _bg = ui.push_style_color(StyleColor::Button, if selected { fill(0.22) } else { [0.0; 4] });
-    let _hover = ui.push_style_color(StyleColor::ButtonHovered, fill(if selected { 0.30 } else { 0.12 }));
-    let _active = ui.push_style_color(StyleColor::ButtonActive, fill(0.36));
+    let _bg = ui.push_style_color(StyleColor::Button, if selected { fill(0.12) } else { theme::FLAT_BUTTON });
+    let _hover = ui.push_style_color(StyleColor::ButtonHovered, fill(if selected { 0.20 } else { 0.09 }));
+    let _active = ui.push_style_color(StyleColor::ButtonActive, fill(0.25));
     let _text = ui.push_style_color(StyleColor::Text, if selected { theme::TEXT } else { theme::DIM });
-    let _rounding = ui.push_style_var(StyleVar::FrameRounding(0.0));
     let clicked = ui.button(&label);
     if selected {
         let [x0, _] = ui.item_rect_min();
         let [x1, y1] = ui.item_rect_max();
-        ui.get_window_draw_list().add_rect([x0, y1 - 2.0], [x1, y1], colour).filled(true).build();
+        ui.get_window_draw_list()
+            .add_rect([x0 + 4.0, y1 - 2.0], [x1 - 4.0, y1], colour)
+            .rounding(1.0)
+            .filled(true)
+            .build();
     }
     record(Kind::Tab, &label);
     clicked
@@ -347,13 +350,28 @@ pub fn action_off(ui: &Ui, text: &str, id: &str, off: Option<&str>) -> bool {
     {
         let _grey = ui.begin_disabled_with_cond(true);
         let _text = ui.push_style_color(StyleColor::Text, theme::DIM);
-        ui.button(&label);
+        framed(ui, || ui.button(&label));
     }
     record(Kind::Action, &label);
     if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         ui.set_item_tooltip(why);
     }
     false
+}
+
+/// A primary action with the same disabled state and tooltip as [`action_off`].
+pub(super) fn primary_action_off(ui: &Ui, text: &str, id: &str, off: Option<&str>) -> bool {
+    if off.is_some() {
+        return action_off(ui, text, id, off);
+    }
+    let _fill = ui.push_style_color(StyleColor::Button, theme::PRIMARY_ACTION);
+    let _hover = ui.push_style_color(StyleColor::ButtonHovered, theme::PRIMARY_ACTION_HOVER);
+    let _press = ui.push_style_color(StyleColor::ButtonActive, theme::PRIMARY_ACTION_PRESS);
+    let _text = ui.push_style_color(StyleColor::Text, theme::PRIMARY_ACTION_TEXT);
+    let label = format!("{text}###{id}");
+    let clicked = ui.button(&label);
+    record(Kind::Action, &label);
+    clicked
 }
 
 /// Why option `i` is off, if it is.
@@ -369,9 +387,15 @@ fn pickable(clicked: bool, why: Option<&str>) -> bool {
 /// An action: a verb on a framed button. Never a ▾ or a …
 pub fn action(ui: &Ui, text: &str, id: &str) -> bool {
     let label = format!("{text}###{id}");
-    let clicked = ui.button(&label);
+    let clicked = framed(ui, || ui.button(&label));
     record(Kind::Action, &label);
     clicked
+}
+
+fn framed(ui: &Ui, draw: impl FnOnce() -> bool) -> bool {
+    let _border = ui.push_style_color(StyleColor::Border, theme::CONTROL_BORDER);
+    let _frame = ui.push_style_var(StyleVar::FrameBorderSize(1.0));
+    draw()
 }
 
 /// A menu or dropdown: a framed button ending in ▾ that opens a list. The
@@ -384,7 +408,7 @@ pub fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupTo
     let width = ui.calc_text_size(text)[0] + 2.0 * pad + gap + CHEVRON_ROOM - 6.0;
     let clicked = {
         let _align = ui.push_style_var(StyleVar::ButtonTextAlign([0.0, 0.5]));
-        ui.button_with_size(&label, [width, ui.frame_height()])
+        framed(ui, || ui.button_with_size(&label, [width, ui.frame_height()]))
     };
     draw_chevron(ui, pad);
     if clicked {
@@ -460,7 +484,7 @@ pub fn menu_pill_width(ui: &Ui, text: &str) -> f32 {
 /// `< x >` arrows).
 pub fn picker(ui: &Ui, text: &str, id: &str) -> bool {
     let label = format!("{text}{ELLIPSIS}###{id}");
-    let clicked = ui.button(&label);
+    let clicked = framed(ui, || ui.button(&label));
     record(Kind::Picker, &label);
     clicked
 }
@@ -477,7 +501,7 @@ pub fn readout(ui: &Ui, text: &str, colour: Option<[f32; 4]>) {
 /// A toggle: a checkbox.
 pub fn toggle(ui: &Ui, text: &str, id: &str, on: &mut bool) -> bool {
     let label = format!("{text}###{id}");
-    let changed = ui.checkbox(&label, on);
+    let changed = framed(ui, || ui.checkbox(&label, on));
     record(Kind::Toggle, &label);
     changed
 }
@@ -496,11 +520,16 @@ pub fn switch(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
     let [x, y0] = ui.item_rect_min();
     let y = (y0 + ui.item_rect_max()[1]) * 0.5;
     let dl = ui.get_window_draw_list();
-    dl.add_rect([x + 8.0, y - 6.0], [x + 28.0, y + 6.0], if on { theme::OK } else { theme::DIM })
+    let min = [x + 8.0, y - 6.0];
+    let max = [x + 28.0, y + 6.0];
+    dl.add_rect(min, max, if on { theme::ACTIVE_CONTROL } else { theme::BG })
         .rounding(6.0)
         .filled(true)
         .build();
-    dl.add_circle([x + if on { 22.0 } else { 14.0 }, y], 4.0, theme::BAR_BG).filled(true).build();
+    dl.add_rect(min, max, theme::CONTROL_BORDER).rounding(6.0).build();
+    dl.add_circle([x + if on { 22.0 } else { 14.0 }, y], 4.0, if on { theme::ACCENT } else { theme::DIM })
+        .filled(true)
+        .build();
     record(Kind::Toggle, &label);
     clicked
 }
@@ -510,9 +539,9 @@ pub fn switch(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
 /// a list.
 pub fn tool(ui: &Ui, glyph: &str, id: &str, on: bool, opens: bool) -> bool {
     let label = format!("{glyph}##{id}");
-    let tone = on.then(|| ui.push_style_color(StyleColor::Button, theme::ACCENT));
+    let _fill = on.then(|| ui.push_style_color(StyleColor::Button, theme::ACTIVE_CONTROL));
+    let _text = on.then(|| ui.push_style_color(StyleColor::Text, theme::ACCENT));
     let clicked = ui.button_with_size(&label, [theme::TOOL_BUTTON, ui.frame_height()]);
-    drop(tone);
     if opens {
         let [x1, y1] = ui.item_rect_max();
         ui.get_window_draw_list()
