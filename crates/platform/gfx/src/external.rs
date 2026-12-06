@@ -501,6 +501,11 @@ pub struct ExternalAttachments {
     /// (docs/rewrites/native-render/post/graphics-options.md, "Reflections").
     /// `None` otherwise.
     pub reflections: Option<ReflectionCopies>,
+    /// The Reflections row is Full: the ocean's pass blends its mirror over
+    /// its colour by the angle it is seen at (`shaders::psh::water_fresnel`,
+    /// docs/rewrites/native-render/post/graphics-options.md, "The ocean's
+    /// Fresnel"). False at Retail and Planar, which draw the retail program.
+    pub full_reflections: bool,
     /// The texel edges of a renderer-shadowed cone's tile in target 9:
     /// `[an ordinary cone's, the flashlight's]`; `[0, 0]` where the frame
     /// shadows no cones (docs/rewrites/native-render/lighting/vibey-lighting-cones.md, "Drawing").

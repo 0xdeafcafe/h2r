@@ -442,3 +442,112 @@ fn two_crossing_solids_merge_into_a_level_that_passes_the_full_check() {
     let problems = verify::check(&c.merged, MATERIALS);
     assert!(problems.is_empty(), "{problems:#?}");
 }
+
+/// The box room with its floor cut into a 2 x 2 grid of tiles, so the
+/// floor's one reference reaches four surfaces from the leaf.
+fn tiled_room() -> Vec<Polygon> {
+    let mut room = box_room([0.0; 3], [8.0, 8.0, 4.0]);
+    let at = room
+        .iter()
+        .position(|p| p.points.iter().all(|q| q[2] == 0.0))
+        .expect("the floor");
+    let floor = room.remove(at);
+    let c = floor.points.clone();
+    assert_eq!(c.len(), 4);
+    let point = |u: f32, v: f32| -> [f32; 3] {
+        std::array::from_fn(|k| c[0][k] + u * (c[1][k] - c[0][k]) + v * (c[3][k] - c[0][k]))
+    };
+    for i in 0..2 {
+        for j in 0..2 {
+            let (u0, u1) = (i as f32 / 2.0, (i + 1) as f32 / 2.0);
+            let (v0, v1) = (j as f32 / 2.0, (j + 1) as f32 / 2.0);
+            let mut tile = floor.clone();
+            tile.points = vec![point(u0, v0), point(u1, v0), point(u1, v1), point(u0, v1)];
+            room.push(tile);
+        }
+    }
+    room
+}
+
+/// The references of the leaves from `first_leaf` on whose plane is
+/// `plane`, each with the surfaces it reaches.
+fn reached_on(bsp: &Bsp, first_leaf: usize, plane: usize) -> Vec<Vec<usize>> {
+    let mut out = Vec::new();
+    for l in &bsp.leaves[first_leaf..] {
+        let first = l.first_ref as usize;
+        for r in bsp.refs.iter().skip(first).take(usize::from(l.ref_count)) {
+            if usize::from(r.plane & 0x7fff) == plane {
+                out.push(verify::reached(bsp, r.target()));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn a_copied_leaf_carries_only_the_surfaces_its_cell_reaches() {
+    // A solid standing on the first floor tile only.
+    let c = case(tiled_room(), cube([1.0, 1.0, 0.0], [2.0, 2.0, 1.0]));
+    assert!(c.merged.validate(MATERIALS).is_empty());
+    let problems = verify::check(&c.merged, MATERIALS);
+    assert!(problems.is_empty(), "{problems:#?}");
+    let level = &c.level.bsp;
+    let floor = level
+        .surfaces
+        .iter()
+        .map(|s| usize::from(s.plane & 0x7fff))
+        .find(|&p| level.planes[p].0[2] == 1.0 && level.planes[p].0[3] == 0.0)
+        .expect("the floor plane");
+    // The level leaf's floor reference reaches all four tiles ...
+    let before = reached_on(level, 0, floor);
+    assert!(before.iter().any(|s| s.len() == 4), "{before:?}");
+    // ... and no copy leaf carries more than the tile under the solid.
+    let after = reached_on(&c.merged, c.added.first_leaf, floor);
+    assert!(!after.is_empty());
+    assert!(after.iter().all(|s| s.len() == 1), "{after:?}");
+    // A ray onto a tile beside the solid still finds its floor surface.
+    let h = vector(&c.merged, [1.5, 3.0, 0.5], [1.5, 3.0, -0.5]).hit.expect("hits the floor");
+    assert!(h.surface < c.added.first_surface);
+    assert!(ring(&c.merged, h.surface).iter().all(|p| p[2] == 0.0));
+}
+
+#[test]
+fn a_pocket_keeps_the_objects_centre_open_and_nothing_else() {
+    use crate::Limits;
+    use crate::merge::merge_pocket;
+    let room = compile(&box_room([0.0; 3], [6.0, 6.0, 4.0]));
+    let piece = compile(&cube([1.0, 1.0, 1.0], [2.0, 2.0, 2.0]));
+    let centre = [1.5, 1.5, 1.5];
+    let mut plain = room.bsp.clone();
+    let none = merge_pocket(&mut plain, &piece.bsp, &Limits::HALO2, None).unwrap();
+    let mut b = room.bsp.clone();
+    let m = merge_pocket(&mut b, &piece.bsp, &Limits::HALO2, Some(centre)).unwrap();
+    assert!(b.validate(MATERIALS).is_empty());
+    let problems = verify::check(&b, MATERIALS);
+    assert!(problems.is_empty(), "{problems:#?}");
+    // One leaf more, standing in the room's leaf, with no references.
+    assert_eq!(m.stand_ins.len(), none.stand_ins.len() + 1);
+    assert_eq!(b.leaves.len(), room.bsp.leaves.len() + m.stand_ins.len());
+    assert_eq!(m.hosts.len(), m.stand_ins.len());
+    let open = locate(&room.bsp, [3.0, 3.0, 2.0]).expect("the room is open");
+    let l = locate(&b, centre).expect("the centre is open");
+    assert!(l >= m.first_leaf);
+    assert_eq!(b.leaves[l].ref_count, 0);
+    assert_eq!(m.stand_ins[l - m.first_leaf], open);
+    assert_eq!(locate(&plain, centre), None);
+    // The solid round the cube is still solid, and a ray still stops on
+    // the solid's top face, through the centre too.
+    for d in [[0.1, 0.0, 0.0], [0.0, -0.1, 0.0], [0.0, 0.0, 0.4]] {
+        let p = std::array::from_fn(|k| centre[k] + d[k]);
+        assert_eq!(locate(&b, p), None, "{p:?}");
+    }
+    let h = vector(&b, [1.5, 1.5, 3.0], [1.5, 1.5, 0.5]).hit.expect("hits the top");
+    assert!(h.surface >= m.first_surface);
+    assert!((h.t - 0.4).abs() < 1e-4, "{h:?}");
+    // A centre the solid does not hold is no pocket: only planes are added.
+    let mut away = room.bsp.clone();
+    let m = merge_pocket(&mut away, &piece.bsp, &Limits::HALO2, Some([4.0, 4.0, 2.0])).unwrap();
+    assert_eq!(m.stand_ins.len(), none.stand_ins.len());
+    assert_eq!(away.leaves, plain.leaves);
+    assert_eq!(away.nodes, plain.nodes);
+}

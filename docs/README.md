@@ -131,6 +131,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [runner-trips.md](runtime/runner-trips.md): the runner's trips: every transfer it routes counted by why control came back to it, read on the host, in `retail_boot` and on the page's `pace:` line
 - [block-clock-imprecise-faults.md](runtime/block-clock-imprecise-faults.md): the fault census (`profile.faults`: which guest memory faults need a precise exit), the block clock (the default; the scheduler counts planned block costs, not accesses) and imprecise memory faults (the default)
 - [lab.md](apps/cli/lab.md): `h2 lab`: start levels on a second Mac over the LAN, build branches there, replay input recordings, fetch frame stats, profiles and logs
+- [lab-bakes.md](apps/cli/lab-bakes.md): the lab: lightmap bakes on the lab Mac into its own data root (`h2 lab bake`)
 - [lab-consent.md](apps/cli/lab-consent.md): the lab: player consent before a job, what happens when the player opens a game, memory limits
 - [play-session.md](apps/cli/play-session.md): what `h2 play` leaves in `<data>/logs/play`: the console log and a summary with per-map shown fps, dropped frames, memory peak and gap counts (`h2 lab player-data` fetches them)
 - [lab-runs.md](apps/cli/lab-runs.md): the lab: the agent API on a run, own-data play, the dedicated System Link host, sim benchmarks, Theater runs, recordings

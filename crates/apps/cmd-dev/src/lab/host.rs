@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::proto::{self, BuildSpec, BuildtimeReq, INPUT_FILE, Manifest, Request, RunReq, SimArm, SimReq};
+use super::proto::{self, BakeReq, BuildSpec, BuildtimeReq, INPUT_FILE, Manifest, Request, RunReq, SimArm, SimReq};
 use super::forensics::Summary;
 use super::transfer::{Artifacts, Transfers};
 use super::{build_cache, discovery, lan, service, simbench, takeover, transfer, watch};
@@ -792,6 +792,7 @@ fn handle(sh: &Arc<Shared>, r: Request, requester: &str) -> Result<Value> {
         Request::Run(run) => start(sh, Job::Run(run), requester),
         Request::Sim(sim) => start(sh, Job::Sim(sim), requester),
         Request::Buildtime(b) => start(sh, Job::Buildtime(b), requester),
+        Request::Bake(b) => start(sh, Job::Bake(b), requester),
         Request::Build(b) => start(sh, Job::Build(b), requester),
         Request::Wait { id, timeout } => wait(sh, &id, timeout.map(Duration::from_secs_f64)),
         Request::Stop { id } => stop(sh, &id),
@@ -883,6 +884,9 @@ enum Job {
     /// `h2 lab buildtime`: timed Cargo builds in the lab's checkout; no
     /// game image.
     Buildtime(BuildtimeReq),
+    /// `h2 lab bake`: lightmap bakes on the image into the host Mac's own
+    /// data root, no game window.
+    Bake(BakeReq),
     Build(BuildSpec),
 }
 
@@ -900,6 +904,7 @@ impl Job {
             Job::Run(r) => &r.build,
             Job::Sim(s) => &s.build,
             Job::Buildtime(_) => &NO_BUILD,
+            Job::Bake(b) => &b.build,
             Job::Build(b) => b,
         }
     }
@@ -993,6 +998,7 @@ fn start(sh: &Arc<Shared>, mut job: Job, requester: &str) -> Result<Value> {
             ("sim", Some(s.name.clone()), request)
         }
         Job::Buildtime(b) => ("buildtime", Some(b.name.clone()), serde_json::to_value(b)?),
+        Job::Bake(b) => ("bake", Some(b.name.clone()), serde_json::to_value(b)?),
         Job::Build(b) => ("build", None, serde_json::to_value(b)?),
     };
     let m = Meta {
@@ -1247,6 +1253,11 @@ fn execute(sh: &Arc<Shared>, pending: Pending) {
         fs::read_to_string(run_dir.join(simbench::SUMMARY_TEXT))
             .map(|t| t.lines().map(str::to_owned).collect())
             .unwrap_or_default()
+    } else if matches!(job, Job::Bake(_)) {
+        // The counts of the bake's statuses and the BSPs that failed.
+        fs::read_to_string(run_dir.join(super::bake::TSV))
+            .map(|t| super::bake::summary_lines(&t))
+            .unwrap_or_default()
     } else {
         File::open(run_dir.join("run.log"))
             .and_then(|log| summarize(BufReader::new(log)))
@@ -1345,6 +1356,8 @@ fn takeover_request(
         Job::Sim(_) => (Operation::Sim, 0),
         // Revisions times cases of builds: no estimate.
         Job::Buildtime(_) => (Operation::Build, 0),
+        // BSPs times their trace and tier: no estimate.
+        Job::Bake(_) => (Operation::Bake, 0),
         Job::Run(run) => {
             let frames = run
                 .env
@@ -1371,6 +1384,7 @@ fn takeover_request(
         Job::Run(run) => run.name.clone(),
         Job::Sim(sim) => sim.name.clone(),
         Job::Buildtime(b) => b.name.clone(),
+        Job::Bake(b) => b.name.clone(),
         Job::Build(_) => "Image build".into(),
     };
     let spec = job.spec();
@@ -1393,6 +1407,8 @@ fn takeover_request(
     };
     let (level, own_data) = match job {
         Job::Run(run) => (run.level.clone(), run.own_data),
+        // A bake writes into the player's own data root.
+        Job::Bake(_) => (None, true),
         _ => (None, false),
     };
     TakeoverRequest {
@@ -1416,6 +1432,8 @@ fn takeover_request(
 fn offers_alongside(job: &Job) -> bool {
     match job {
         Job::Sim(_) | Job::Buildtime(_) => false,
+        // A bake takes the GPU and gigabytes of memory for minutes a BSP.
+        Job::Bake(_) => false,
         Job::Run(run) => !(run.bench || run.perf),
         Job::Build(_) => true,
     }
@@ -1528,6 +1546,7 @@ fn run_job(
         Job::Run(run) => run,
         Job::Sim(sim) => return run_sim(sh, id, sim, &image, started),
         Job::Buildtime(b) => return buildtime::run(sh, id, b, started),
+        Job::Bake(b) => return run_bake(sh, id, b, &image, started),
         Job::Build(_) => unreachable!("builds returned above"),
     };
     if let Some(d) = &run.dedicated {
@@ -1740,6 +1759,56 @@ fn sim_command(
     cmd.env("H2_LAB_JOB_ID", id).env("H2_LAB_JOB_NAME", &sim.name);
     cmd.current_dir(dir);
     Ok(cmd)
+}
+
+/// A lightmap bake (`h2 lab bake`, docs/apps/cli/lab-bakes.md): one
+/// `h2 lighting lightmaps` on the job's image at nice +15, its progress in
+/// `run.log` and a row a BSP in `runs/<id>/bake.tsv`. The
+/// bake goes into the host Mac's own data root (no `--data`), where its
+/// `h2 play` reads `lightmaps/`; `h2 lab stop` ends it like a run, and the
+/// job run again keeps every bundle it wrote.
+fn run_bake(
+    sh: &Arc<Shared>,
+    id: &str,
+    bake: &BakeReq,
+    image: &Image,
+    started: Instant,
+) -> Result<JobOutcome> {
+    let cfg = &sh.cfg;
+    let run_dir = cfg.dir("runs").join(id);
+    let log = File::create(run_dir.join("run.log"))?;
+    writeln!(&log, "lab job {id} · {}", bake.name)?;
+    let cmd = bake_command(cfg, id, bake, image, &run_dir);
+    sh.update(id, |m| {
+        m.state = "running".into();
+        m.run_elapsed_s = Some(started.elapsed().as_secs_f64());
+        m.h2 = Some(image.h2.display().to_string());
+    });
+    let st = sh.step(id, cmd, &log)?;
+    Ok(JobOutcome::Finished(Some(st)))
+}
+
+/// `h2 lighting lightmaps` for `bake` ([`super::bake::verb_args`]) on the
+/// job's image, niced, with the disc and the image the build made, cleaned
+/// of the host's own `H2_*` variables but those an own-data run keeps
+/// ([`proto::OWN_DATA_ENV`]: `H2_DATA` names the data root the player's
+/// game reads).
+fn bake_command(cfg: &HostConfig, id: &str, bake: &BakeReq, image: &Image, run_dir: &Path) -> Command {
+    let mut cmd = crate::follow::niced(&image.h2);
+    cmd.args(super::bake::verb_args(bake, &run_dir.join(super::bake::TSV)));
+    cmd.arg("--disc").arg(&cfg.disc);
+    if let Some(out) = &image.out {
+        cmd.arg("--out").arg(out);
+    }
+    for (k, _) in std::env::vars_os() {
+        if k.to_str().is_some_and(|k| k.starts_with("H2_") && !proto::OWN_DATA_ENV.contains(&k)) {
+            cmd.env_remove(k);
+        }
+    }
+    cmd.envs(&image.env);
+    cmd.env("H2_LAB_JOB_ID", id).env("H2_LAB_JOB_NAME", &bake.name);
+    cmd.current_dir(run_dir);
+    cmd
 }
 
 /// How long a game may outlive its guest thread's exit before the lab stops
@@ -3212,6 +3281,59 @@ mod tests {
         let request = ask(&Job::Build(BuildSpec::default()), true);
         assert_eq!(request.operation, Operation::Build);
         assert_eq!(request.name, "Image build");
+    }
+
+    /// A bake asks the player as a bake into their own data, never offered
+    /// alongside their game.
+    #[test]
+    fn a_bake_asks_for_the_players_data_and_never_runs_alongside() {
+        let bake = BakeReq {
+            name: "Lightmaps".into(),
+            all: true,
+            ..BakeReq::default()
+        };
+        let request = takeover_request(&Job::Bake(bake), None, "Lab", true, 60);
+        assert_eq!(request.operation, Operation::Bake);
+        assert_eq!(request.name, "Lightmaps");
+        assert!(request.own_data && request.builds_image && !request.alongside);
+        assert_eq!(request.level, None);
+    }
+
+    /// The bake runs niced on the job's image and disc, with no `--data`
+    /// (the player's own root), resuming, its summary in the run.
+    #[test]
+    fn a_bake_runs_the_lightmaps_verb_on_the_players_data() {
+        let root = std::env::temp_dir().join(format!("h2lab-bake-{}", std::process::id()));
+        let cfg = config(&root);
+        let image = Image {
+            h2: "/lab/h2".into(),
+            out: Some("/lab/image".into()),
+            env: BTreeMap::from([("H2_OPT".to_owned(), "2".to_owned())]),
+        };
+        let bake = BakeReq {
+            name: "Lightmaps".into(),
+            maps: vec!["05a_deltaapproach".into()],
+            tier: Some("final".into()),
+            ..BakeReq::default()
+        };
+        let run_dir = cfg.dir("runs").join("0007");
+        let cmd = bake_command(&cfg, "0007", &bake, &image, &run_dir);
+        assert_eq!(cmd.get_program(), "nice");
+        let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        let summary = run_dir.join("bake.tsv").display().to_string();
+        let disc = root.join("halo2.iso").display().to_string();
+        let mut want = vec!["-n", "15", "/lab/h2", "lighting", "lightmaps", "05a_deltaapproach", "--all", "--resume", "--summary"];
+        want.push(summary.as_str());
+        want.extend(["--tier", "final", "--disc", disc.as_str(), "--out", "/lab/image"]);
+        assert_eq!(args, want);
+        assert!(!args.iter().any(|a| a == "--data"));
+        let env: BTreeMap<String, Option<String>> = cmd
+            .get_envs()
+            .map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_string_lossy().into_owned())))
+            .collect();
+        assert_eq!(env.get("H2_OPT"), Some(&Some("2".to_owned())));
+        assert_eq!(env.get("H2_LAB_JOB_ID"), Some(&Some("0007".to_owned())));
+        assert_eq!(cmd.get_current_dir(), Some(run_dir.as_path()));
     }
 
     #[test]

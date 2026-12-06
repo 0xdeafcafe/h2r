@@ -696,7 +696,7 @@ impl App {
         let plan = shared.plan.clone();
         drop(shared);
         match &outcome {
-            Ok(v) => self.log_only(format!(
+            Ok(v) => self.log_debug(format!(
                 "tags: {} maps in {:.1}s ({} tags new, {} same, {} variants; {:.1} MB raw)",
                 v["maps"],
                 v["took_ms"].as_f64().unwrap_or(0.0) / 1000.0,

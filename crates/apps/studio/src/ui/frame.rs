@@ -591,6 +591,10 @@ impl Studio {
         };
         let head_h = head_lines * line + if tight { 0.0 } else { 8.0 };
         let (head, body) = r.cut_top(head_h);
+        // The rows are laid out from the window's top edge: a top and
+        // bottom padding would push the lens tabs down into the clip, and
+        // their descenders (`y`, `p`) with them.
+        let _pad = ui.push_style_var(StyleVar::WindowPadding([ui.clone_style().window_padding()[0], 0.0]));
         let window = pinned(ui.window("##bench-head"), head, WindowFlags::NO_SCROLLBAR);
         window.build(|| {
             self.bench_head(ui, app, &bench);
@@ -771,7 +775,9 @@ impl Studio {
         let (x0, y0) = (ui.cursor_pos()[0], ui.cursor_pos()[1]);
         let width = ui.content_region_avail()[0];
         let gap = 12.0;
+        // The picker centres by its frame; the text on the row by its line.
         let centred = ((HEAD_ROW - ui.frame_height()) * 0.5).round();
+        let text_y = ((HEAD_ROW - ui.text_line_height()) * 0.5).round();
         let tabs = views_width(ui, labels);
         let menu = controls::menu_width(ui, labels.get(on).copied().unwrap_or(""));
         let name_w = {
@@ -780,7 +786,7 @@ impl Studio {
         };
         let fits = labels.len() < 2 || name_w + gap + tabs <= width;
         let views = if labels.len() < 2 { 0.0 } else if fits { tabs } else { menu };
-        ui.set_cursor_pos([x0, y0 + centred]);
+        ui.set_cursor_pos([x0, y0 + text_y]);
         {
             let _title = ui.push_font(self.fonts.bold);
             let shown = controls::fit_text(ui, name, (width - views - gap).max(0.0));
@@ -791,7 +797,9 @@ impl Studio {
         }
         let used = ui.item_rect_size()[0];
         let room = width - used - views - 2.0 * gap;
-        if room > 40.0 {
+        // A note that repeats the picker's current view is left out.
+        let repeats = labels.get(on).is_some_and(|label| *label == note);
+        if room > 40.0 && !repeats {
             ui.same_line_with_spacing(0.0, gap);
             let fitted = controls::fit_text(ui, note, room);
             controls::readout(ui, &fitted, Some(theme::FAINT));
@@ -856,7 +864,10 @@ impl Studio {
         let lenses = lenses(&l.address);
         let labels: Vec<&str> = lenses.iter().map(|(_, label)| *label).collect();
         let on = lenses.iter().position(|(id, _)| l.lens == *id).unwrap_or(0);
-        ui.set_cursor_pos([x0, y0 + HEAD_ROW * if open { 2.0 } else { 1.0 } + centred]);
+        // The tabs are CONTROL_H tall, centred in row B: the text clears the
+        // clip and the rule under the row.
+        let tab_top = ((HEAD_ROW - theme::CONTROL_H) * 0.5).round();
+        ui.set_cursor_pos([x0, y0 + HEAD_ROW * if open { 2.0 } else { 1.0 } + tab_top]);
         if let Some(i) = inspector_views(ui, &labels, "lens", on)
             && let Some(c) = app.frame.chain.cursor
             && let Some(link) = app.frame.chain.links.get_mut(c)
@@ -961,9 +972,9 @@ impl Studio {
                 next(r);
                 self.play.patches_window(ui, app, &self.keys.panels(self.scope).patches.clone());
             }
-            (Address::Tag { key, .. }, "primary" | "bytes")
+            (Address::Tag { key, .. }, "primary")
                 if key.group.0 != *b"scnr"
-                    && !(lens == "primary" && (t == NodeType::BITMAP || t == NodeType::ANIMATION))
+                    && !(t == NodeType::BITMAP || t == NodeType::ANIMATION)
                     && self.tags.needs_edit_scope(app, key) =>
             {
                 self.fields_window(ui, app, gpu, r, actions);

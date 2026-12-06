@@ -687,6 +687,9 @@ pub struct LogLine {
     pub at: f64,
     /// Kept in the Log only: the status bar never shows it.
     pub quiet: bool,
+    /// Detail for debugging (a command line, an index summary): hidden
+    /// from the Log unless its filter asks, never in the status bar.
+    pub debug: bool,
 }
 
 /// The whole studio state.
@@ -1254,6 +1257,13 @@ impl App {
     pub fn log_only(&mut self, msg: impl Into<String>) {
         self.push(Status::Info(msg.into()), true);
     }
+    /// A `Debug` line: in the Log only when its filter shows Debug.
+    pub fn log_debug(&mut self, msg: impl Into<String>) {
+        self.push(Status::Info(msg.into()), true);
+        if let Some(line) = self.log.last_mut() {
+            line.debug = true;
+        }
+    }
     pub fn error(&mut self, msg: impl Into<String>) {
         self.push(Status::Error(msg.into()), false);
     }
@@ -1263,6 +1273,7 @@ impl App {
             status,
             at: self.started.elapsed().as_secs_f64(),
             quiet,
+            debug: false,
         });
         if self.log.len() > LOG_LIMIT {
             let extra = self.log.len() - LOG_LIMIT;

@@ -184,6 +184,34 @@ fn place_of(m: &Marker) -> Place {
     }
 }
 
+/// The fill of a sphere's walls, as a fraction of a full wall's opacity
+/// kept: 0.10 of the colour over the picture, outlined by its rings.
+const SPHERE_FILL: f32 = 0.10;
+/// The same for a trigger volume's walls: 0.08.
+const VOLUME_FILL: f32 = 0.08;
+
+/// Draw `p` as an outline with a faint fill so the structure behind it
+/// shows: a volume's or sphere's walls keep their outline lines and a
+/// fraction of their fill, and a volume's floor grid only shows while it
+/// is `selected`.
+fn soften(p: &Placed, selected: bool, faces: &mut [Vertex], lines: &mut Vec<Vertex>) {
+    let fill = match &p.marker.kind {
+        Kind::Volume(_, Solid::Sphere { .. }) => SPHERE_FILL,
+        Kind::Volume(..) => VOLUME_FILL,
+        k if matches!(k.area(), Some(a) if matches!(a.shape, game_markers::Shape::Sphere(_))) => {
+            SPHERE_FILL
+        }
+        _ => return,
+    };
+    let full = game_markers::form::WALL_LOW;
+    for v in faces {
+        v.alpha = (v.alpha * fill / full).min(fill);
+    }
+    if p.volume.is_some() && !selected {
+        lines.retain(|v| v.alpha != game_markers::look::GRID_ALPHA);
+    }
+}
+
 /// Every marker of the placements and volumes, in block order, then the
 /// volumes'. `item` says what an item spawner makes and `modelled`
 /// whether its model draws over the pad.
@@ -442,8 +470,10 @@ pub fn overlays_toward(
 ) -> BTreeMap<LayerId, (Vec<Vertex>, Vec<Vertex>)> {
     let mut out = BTreeMap::<LayerId, (Vec<Vertex>, Vec<Vertex>)>::new();
     for p in placed {
-        let mesh = p.mesh_toward(palette, selected(p), Form::Edit, eye);
-        let (faces, lines) = vertices(&mesh);
+        let picked = selected(p);
+        let mesh = p.mesh_toward(palette, picked, Form::Edit, eye);
+        let (mut faces, mut lines) = vertices(&mesh);
+        soften(p, picked, &mut faces, &mut lines);
         let layer = out.entry(p.layer).or_default();
         layer.0.extend(faces);
         layer.1.extend(lines);

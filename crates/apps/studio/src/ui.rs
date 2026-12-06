@@ -171,6 +171,8 @@ pub struct Studio {
     hint: Option<String>,
     /// Log lines already seen (to scroll to new ones).
     log_seen: usize,
+    /// The Log shows its `Debug` lines.
+    log_debug: bool,
     /// The trigger volume the Scene tab last brought into view.
     volume_shown: Option<usize>,
     /// The block-out brush the Outline last opened its kind for.
@@ -350,6 +352,7 @@ impl Studio {
             show_drawer: None,
             hint: None,
             log_seen: 0,
+            log_debug: false,
             volume_shown: None,
             blockout_shown: None,
             dialogs: true,
@@ -1478,11 +1481,13 @@ impl Studio {
             if !states::panel(ui, app, Panel::Log) {
                 return;
             }
+            controls::toggle(ui, "Debug", "log-debug", &mut self.log_debug);
+            let show_debug = self.log_debug;
             theme::panel_body(ui, "##log-lines", || {
                 // Only the rows in view are built: the log only grows.
-                let log = app.log();
+                let log: Vec<_> = app.log().iter().filter(|l| show_debug || !l.debug).collect();
                 for i in ListClipper::new(log.len()).begin(ui).iter() {
-                    let line = &log[i];
+                    let line = log[i];
                     let (color, mark) = match &line.status {
                         Status::Info(_) => (theme::DIM, icon::INFO),
                         Status::Error(_) => (theme::ERROR, icon::ALERT),

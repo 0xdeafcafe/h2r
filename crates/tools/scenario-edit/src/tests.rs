@@ -1029,6 +1029,33 @@ fn frame_bounds_take_the_structure_else_the_trimmed_placements() {
     assert!(b.max[0] < 10.0, "no structure: the placements, {:?}", b.max);
 }
 
+/// Opening a level frames the play space when backdrop geometry is far wider.
+#[test]
+fn play_bounds_trim_a_far_backdrop() {
+    let tri = |x: f32, y: f32, z: f32| geometry::Tri {
+        p: [[x, y, z], [x + 5.0, y, z], [x, y + 5.0, z + 3.0]],
+        n: [0.0, 0.0, 1.0],
+    };
+    let world = [tri(0.0, 0.0, 0.0), tri(20.0, 20.0, 1.0), tri(-300.0, 250.0, 90.0)];
+    let markers: Vec<geometry::Marker> = (0..5)
+        .map(|i| geometry::Marker {
+            block: BlockKind::Weapons,
+            index: i,
+            position: [i as f32 * 5.0, i as f32 * 5.0, 0.0],
+            axes: geometry::rotation([0.0; 3]),
+            scale: 1.0,
+            object: None,
+        })
+        .collect();
+    let b = crate::session::play_bounds(&world, &markers);
+    assert!(b.min[0] >= -4.0 && b.max[0] <= 24.0, "{:?}", (b.min, b.max));
+    assert!(b.max[2] < 10.0, "the backdrop's height is left out");
+    // A backdrop within 2x: the whole structure.
+    let near = [tri(0.0, 0.0, 0.0), tri(30.0, 30.0, 1.0)];
+    let b = crate::session::play_bounds(&near, &markers);
+    assert_eq!((b.min, b.max), ([0.0; 3], [35.0, 35.0, 4.0]));
+}
+
 /// Lockout regression: a few of its placements sit far outside the level.
 /// Its structure is the level, so framing is the structure's bounds, not
 /// the placements' (outliers included or trimmed).

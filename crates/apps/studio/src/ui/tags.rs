@@ -199,7 +199,7 @@ pub fn fields(
             width - aside_w - spacing,
             |pane| {
                 if pane == 0 {
-                    let _scope = ui.begin_disabled_with_cond(editable && !scope_ready);
+                    let _scope = theme::read_only(ui, editable && !scope_ready);
                     tag_fields(ui, app, st, dialogs, gpu, pictures, actions);
                     return;
                 }
@@ -219,7 +219,7 @@ pub fn fields(
             st.sound.draw(ui, app, id, t.group.0 == *b"lsnd");
         }
         {
-            let _scope = ui.begin_disabled_with_cond(editable && !scope_ready);
+            let _scope = theme::read_only(ui, editable && !scope_ready);
             tag_fields(ui, app, st, dialogs, gpu, pictures, actions);
         }
         ui.spacing();
@@ -532,12 +532,13 @@ fn tag_links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, actions
                     let count = if single { whole.unwrap_or(list.len()) } else { list.len() };
                     let heading = match kind {
                         Some(group) => crate::app::kinds::plural_word(&fields::row::kind_name(doc, group)),
-                        None => edge.to_owned(),
+                        None if matches!(edge, "Maps" | "Placements") => edge.to_owned(),
+                        None => "Other".to_owned(),
                     };
                     theme::list_caption(ui, &format!("{heading} {count}"));
                     for target in list {
                         let name = crate::app::frame::short_name(target);
-                        let unnamed = matches!(target, Address::Tag { .. }) && is_tag_id(&name);
+                        let unnamed = is_tag_id(&name);
                         let row_id = format!("{edge}-{target}");
                         let _id = ui.push_id(row_id.as_str());
                         let glyph = match target {
@@ -948,7 +949,11 @@ impl<'a> TagHeader<'a> {
 /// tooltip.
 fn read_only_badge(ui: &Ui, why: &str) {
     let text = "Read-only";
-    if ui.content_region_avail()[0] > ui.calc_text_size(text)[0] + 26.0 {
+    // Beside the last item only when the whole pill fits before the
+    // content's right edge (the Tag menu sits at that edge).
+    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+    let pill = theme::caption_width(ui, text) + 2.0 * theme::BADGE_PAD;
+    if ui.item_rect_max()[0] + ui.clone_style().item_spacing()[0] + pill <= right {
         ui.same_line();
     }
     theme::badge(ui, theme::WARN, text);
