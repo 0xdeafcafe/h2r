@@ -1282,11 +1282,18 @@ impl Structure<'_> {
             let datum = u32::from_le_bytes(row[16..20].try_into().expect("shader datum"));
             collision_materials.tag_ref((k * COLLISION_MATERIAL + 12) as u32, map::TagId(datum));
         }
-        let mut leaves = Block::zeroed(8 * self.collision.leaves.len());
-        for (k, l) in leaves.bytes.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+        // Each leaf's cluster, and its run of the render triangles in it
+        // that object lighting resolves a ray's hit to
+        // ([`crate::leaf_triangles`]).
+        let leaf_cluster = |k: usize| {
             let c = self.sound.leaves.get(k).copied().unwrap_or(0);
-            put16(l, 0, if usize::from(c) < clusters { c } else { 0 });
-        }
+            if usize::from(c) < clusters { c } else { 0 }
+        };
+        let lists = crate::leaf_triangles::leaf_triangles(self.collision, self.sections, |k| {
+            usize::from(leaf_cluster(k))
+        });
+        let (leaves, leaf_triangles) = crate::leaf_triangles::runs(&lists, leaf_cluster)?;
+        let leaves = Block::new(leaves);
 
         let mut root = Block::zeroed(SBSP_ROOT);
         root.put_u32(0x08, self.checksum);
@@ -1300,6 +1307,13 @@ impl Structure<'_> {
             .put_f32(0x20, 0.0)
             .put_f32(0x1c0, 0.0);
         root.block(0x2c, self.collision.leaves.len() as u32, leaves);
+        if !leaf_triangles.is_empty() {
+            root.block(
+                0x4c,
+                (leaf_triangles.len() / crate::leaf_triangles::ENTRY) as u32,
+                Block::new(leaf_triangles),
+            );
+        }
         for (k, v) in self.bounds.iter().enumerate() {
             root.put_f32(0x34 + 4 * k, *v);
         }

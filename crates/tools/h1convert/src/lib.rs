@@ -34,6 +34,7 @@ pub mod flood;
 pub mod fresh;
 pub mod globals;
 pub mod h1_shaders;
+pub mod leaf_triangles;
 pub mod lens;
 pub mod level;
 pub mod materials;
