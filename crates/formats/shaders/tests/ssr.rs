@@ -857,12 +857,7 @@ fn a_pools_cube_on_the_bump_stage_falls_back_last() {
         return;
     };
     const BLUE: [u8; 4] = [0, 0, 255, 255];
-    const BOX: [u8; 4] = [255, 255, 0, 255];
-    const WATER: [u8; 4] = [40, 40, 40, 255];
     const FAR: (u32, u32) = (41, 6);
-    let texels: Vec<[u8; 4]> = (0..SIZE * SIZE).map(|n| if n / SIZE < 20 { BOX } else { WATER }).collect();
-    let mirror = gpu.texture(wgpu::TextureViewDimension::D2, [SIZE, SIZE, 1], &texels);
-    let other = gpu.texture(wgpu::TextureViewDimension::D2, [1, 1, 1], &[WATER]);
     let bump = gpu.texture(wgpu::TextureViewDimension::D2, [1, 1, 1], &[[0, 0, 0, 255]]);
     let cube = gpu.texture(wgpu::TextureViewDimension::Cube, [1, 1, 6], &[BLUE; 6]);
     let scene = draw_scene(&gpu, [1.2, 1.4, -0.2, 0.2]);
@@ -875,7 +870,11 @@ fn a_pools_cube_on_the_bump_stage_falls_back_last() {
     let no_mirror = view(March { steps: 0, ..March::default() }, 0);
     let retail = [0u8; ssr::UNIFORM_SIZE];
     let images = Some([&bump, &cube]);
-    let lakes = Some([&mirror, &other]);
+    // The cube pool's module reads no lake mirror, so the layout this
+    // harness derives from it has no mirror bindings (the renderer's group
+    // 2 layout is explicit and binds them all, `frame_graph::reflections`):
+    // the views that count a mirror still answer the cube.
+    let lakes: Option<[&wgpu::TextureView; 2]> = None;
     let z = [0.0; 3];
     assert_eq!(draw_mirror_with(&gpu, &scene, &ps, z, &planar, lakes, images, FAR), BLUE, "Planar: the cube, not the mirror's box");
     assert_eq!(draw_mirror_with(&gpu, &scene, &ps, z, &full, lakes, images, FAR), BLUE, "Full: the march misses, the cube");
