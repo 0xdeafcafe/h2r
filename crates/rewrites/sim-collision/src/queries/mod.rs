@@ -5,7 +5,9 @@
 #[cfg(feature = "runtime-glue")]
 pub mod abi;
 pub mod batch;
+pub mod features;
 pub mod instance;
+pub mod liquid;
 pub mod model;
 pub mod sphere;
 

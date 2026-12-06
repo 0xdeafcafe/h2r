@@ -11,10 +11,13 @@ doc = ["rewrites/h1-physics.md"]
 
 [dependencies]
 h1-contract.workspace = true
+# The structure's collision BSP and water (the game `World`, src/structure.rs).
+sim-collision.workspace = true
 sim-tags.workspace = true
 sim-world.workspace = true
 
 [dev-dependencies]
+sim-collision = { workspace = true, features = ["synth"] }
 # The oracle runs Halo 1's own routines on the IR interpreter (tests/oracle).
 lifted = { path = "../../runtime/lifted" }
 ir.workspace = true

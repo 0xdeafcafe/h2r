@@ -20,6 +20,12 @@
 //! A screen or a tag item's work is already in its document: the verdict
 //! is the record the agent reads.
 //!
+//! A `plan_read` item pins a Plan bench draft at its digest
+//! (`app::plan_draft`; docs/apps/studio/concepts.md, "Ownership and
+//! Accept"). Its Accept approves that read, refused when the draft has
+//! changed since; only the window gives its verdict (`review.resolve`
+//! refuses it, `api/review.rs`).
+//!
 //! The list is saved on every change as `review.json`: in the edit
 //! target's package (the project), else under `<data>/workspace/`
 //! ([`App::review_file`]). A job's id belongs to its session and is not
@@ -100,10 +106,12 @@ pub enum Kind {
     Tag,
     /// A reference card of the art bible (`app::reference`).
     Reference,
+    /// An agent's read of a sketch: a Plan bench draft's marks.
+    PlanRead,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Image, Kind::Screen, Kind::Tag, Kind::Reference];
+    pub const ALL: [Kind; 5] = [Kind::Image, Kind::Screen, Kind::Tag, Kind::Reference, Kind::PlanRead];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -111,6 +119,15 @@ impl Kind {
             Kind::Screen => "screen",
             Kind::Tag => "tag",
             Kind::Reference => "reference",
+            Kind::PlanRead => "plan_read",
+        }
+    }
+
+    /// Whether only the owner, in the window, gives this kind its verdict.
+    pub fn owner_only(self) -> bool {
+        match self {
+            Kind::PlanRead => true,
+            Kind::Image | Kind::Screen | Kind::Tag | Kind::Reference => false,
         }
     }
 
@@ -125,6 +142,7 @@ impl Kind {
             Kind::Screen => "{screen, state?} or {retail, sample?}",
             Kind::Tag => "{tag}",
             Kind::Reference => "{card}",
+            Kind::PlanRead => "{draft, digest?}",
         }
     }
 }
@@ -141,6 +159,8 @@ pub enum Target {
     Tag(String),
     /// A reference card of the art bible, by id.
     Card(String),
+    /// A Plan bench draft of package `map`, at `digest`.
+    PlanRead { map: String, draft: u64, digest: String },
 }
 
 impl Target {
@@ -150,6 +170,7 @@ impl Target {
             Target::Screen(_) => Kind::Screen,
             Target::Tag(_) => Kind::Tag,
             Target::Card(_) => Kind::Reference,
+            Target::PlanRead { .. } => Kind::PlanRead,
         }
     }
 
@@ -166,6 +187,7 @@ impl Target {
             }) => json!({"retail": tag, "sample": s}),
             Target::Tag(tag) => json!({"tag": tag}),
             Target::Card(card) => json!({"card": card}),
+            Target::PlanRead { map, draft, digest } => json!({"map": map, "draft": draft, "digest": digest}),
         }
     }
 
@@ -178,6 +200,15 @@ impl Target {
                 .and_then(Value::as_str)
                 .filter(|s| !s.trim().is_empty())
         };
+        // A plan read's target is pinned by Studio (`App::plan_read_target`);
+        // read back from the file as it was written.
+        if let Some(draft) = v.get("draft").and_then(Value::as_u64) {
+            return Ok(Target::PlanRead {
+                map: text("map").unwrap_or_default().to_owned(),
+                draft,
+                digest: text("digest").unwrap_or_default().to_owned(),
+            });
+        }
         if let Some(bitmap) = text("bitmap") {
             let image = match v.get("image") {
                 None | Some(Value::Null) => 0,
@@ -232,7 +263,7 @@ impl Target {
             }
             return Ok(Target::Tag(tag.to_owned()));
         }
-        Err("target is {bitmap, image?}, {screen, state?}, {retail, sample?}, {tag} or {card}".to_owned())
+        Err("target is {bitmap, image?}, {screen, state?}, {retail, sample?}, {tag}, {card} or {draft}".to_owned())
     }
 
     /// The target on one line, for the panel's rows.
@@ -247,6 +278,9 @@ impl Target {
             }) => format!("{tag} ({s})"),
             Target::Tag(tag) => tag.clone(),
             Target::Card(card) => card.clone(),
+            Target::PlanRead { map, draft, digest } => {
+                format!("{map} draft {draft} at {}", &digest[..digest.len().min(12)])
+            }
         }
     }
 }
@@ -764,29 +798,39 @@ impl App {
             }
         }
         let live = |app: &App, c: &Candidate| c.job.filter(|j| app.imagegen.job(*j).is_some());
-        let done = match (verdict, &item.image) {
-            (State::Accepted, Some(c)) => match live(&*self, c) {
-                Some(job) => {
-                    self.image_accept(job, None)?;
-                    format!("image {job} is in its slot and saves with the map")
+        let read = match (&item.target, verdict) {
+            (Some(Target::PlanRead { draft, digest, .. }), State::Accepted) => {
+                Some(self.plan_approve(*draft, digest, id)?)
+            }
+            _ => None,
+        };
+        let done = if let Some(line) = read {
+            line
+        } else {
+            match (verdict, &item.image) {
+                (State::Accepted, Some(c)) => match live(&*self, c) {
+                    Some(job) => {
+                        self.image_accept(job, None)?;
+                        format!("image {job} is in its slot and saves with the map")
+                    }
+                    None => self.review_import(id, &item, c)?,
+                },
+                (State::Discarded, Some(c)) => match live(&*self, c) {
+                    Some(job) => self.image_discard(job)?,
+                    None => "the candidate is dropped".to_owned(),
+                },
+                (State::Accepted | State::Discarded, None) if moved.is_some() => {
+                    moved.take().unwrap_or_default()
                 }
-                None => self.review_import(id, &item, c)?,
-            },
-            (State::Discarded, Some(c)) => match live(&*self, c) {
-                Some(job) => self.image_discard(job)?,
-                None => "the candidate is dropped".to_owned(),
-            },
-            (State::Accepted | State::Discarded, None) if moved.is_some() => {
-                moved.take().unwrap_or_default()
+                (State::ChangesAsked, None) if moved.is_some() => {
+                    format!("{}; the agent reads the comment", moved.take().unwrap_or_default())
+                }
+                (State::Accepted, None) => "the work stays as it is".to_owned(),
+                (State::Discarded, None) => {
+                    "the work is not wanted: the agent takes its edits out".to_owned()
+                }
+                _ => "the agent reads the comment".to_owned(),
             }
-            (State::ChangesAsked, None) if moved.is_some() => {
-                format!("{}; the agent reads the comment", moved.take().unwrap_or_default())
-            }
-            (State::Accepted, None) => "the work stays as it is".to_owned(),
-            (State::Discarded, None) => {
-                "the work is not wanted: the agent takes its edits out".to_owned()
-            }
-            _ => "the agent reads the comment".to_owned(),
         };
         self.reviews.seq += 1;
         let seq = self.reviews.seq;
@@ -915,6 +959,12 @@ impl App {
                     return Err(format!("no tag {text} in the open map"));
                 }
                 self.open_asset(&format!("tag:{text}"), None);
+            }
+            Some(Target::PlanRead { map, .. }) => {
+                // The sketch and the marks are in the World's Plan layer.
+                self.blockout_set_mode(true, Some(map.as_str())).map_err(|e| e.message)?;
+                self.plan_follow(Some(map.as_str())).map_err(|e| e.message)?;
+                self.plan.show = true;
             }
             None => {}
         }

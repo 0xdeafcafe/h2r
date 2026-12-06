@@ -9,7 +9,7 @@ use tags::repo::TagKey;
 
 use vfs::level_map::Mix;
 
-use crate::sandbox::{CharSwap, Elite, Error, GlobalSheets, Resolved, Sandbox, Swap, resolve};
+use crate::sandbox::{CharSwap, Elite, Error, GlobalSheets, Resolved, Sandbox, Swap, Vitality, resolve};
 
 const H2: &str = include_str!("../../../../content/core/sandboxes/halo2.sandbox.yaml");
 const H1: &str = include_str!("../../../../content/halo1/sandboxes/halo1.sandbox.yaml");
@@ -261,8 +261,18 @@ fn sandbox_elite_is_halo2s_elite_mp_with_halo1_arms_and_dropped_whole() {
     let set = shipped();
     let unit = k("bipd", r"objects\characters\elite\elite_mp");
     let arms = k("mode", r"halo1\characters\elite\fp\fp");
-    let elite = Elite { unit: unit.clone(), arms: arms.clone() };
-    assert_eq!(set[1].player_elite, Some(elite.clone()));
+    let elite = set[1].player_elite.clone().unwrap();
+    assert_eq!(elite.unit, unit);
+    assert_eq!(elite.arms, arms);
+    assert_eq!(elite.vitality, Some(Vitality { body: 90, shield: 60 }));
+    let mut unit_fields = vec![0; 0x220];
+    elite.camera.unwrap().write(&mut unit_fields).unwrap();
+    let eye = |at: usize| f32::from_le_bytes(unit_fields[at..at + 4].try_into().unwrap());
+    // Cyborg eye plus the measured difference between Elite and cyborg head Z.
+    assert!((eye(0x218) - (0.62 + 0.686704 - 0.609093)).abs() < 1e-6);
+    assert!((eye(0x21c) - (0.35 + 0.443671 - 0.374616)).abs() < 1e-6);
+    let halo3 = Sandbox::parse("halo3.sandbox.yaml", H3).unwrap();
+    assert!(halo3.player_elite.and_then(|e| e.camera).is_none());
     assert_eq!(set[0].player_elite, None, "Halo 2's globals keep their own elite_mp");
     let named = set[1].named();
     assert!(named.contains(&("player.elite.unit".to_owned(), unit.clone())), "{named:?}");
@@ -293,8 +303,12 @@ player:
         &format!("{head}    unit: {{ group: bipd, path: 'a\\elite' }}\n    arms: {{ group: mode, path: 'x\\efp' }}\n"),
     )
     .unwrap();
-    assert_eq!(ok.player_elite, Some(Elite { unit: k("bipd", r"a\elite"), arms: k("mode", r"x\efp") }));
+    assert_eq!(ok.player_elite, Some(Elite { camera: None, vitality: None, unit: k("bipd", r"a\elite"), arms: k("mode", r"x\efp") }));
     for (body, row) in [
+        (r"    unit: { group: bipd, path: 'a\elite' }
+    arms: { group: mode, path: 'x\efp' }
+    vitality: { body: 0, shield: 60 }
+", "player.elite.vitality"),
         (r"    unit: { group: vehi, path: 'a\elite' }
     arms: { group: mode, path: 'x\efp' }
 ", "player.elite.unit"),

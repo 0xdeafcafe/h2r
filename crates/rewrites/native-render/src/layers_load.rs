@@ -1126,6 +1126,62 @@ mod tests {
         );
     }
 
+    /// A converted Halo 1 `swat` is a lake
+    /// (docs/rewrites/native-render/h1-live-reflections.md, slice 1): a
+    /// transparent part of a material on the `water_pool` stem, flat
+    /// within `WATER_FLAT`, is a water plane; its pass takes the cube on
+    /// stage 1 as the pool's reflection; the frame plans it a mirror at
+    /// Planar and Full and none at Retail. A sloped part of the same
+    /// material, and a flat part of another template, are no plane.
+    #[test]
+    fn a_flat_water_pool_part_is_planned_a_mirror_at_planar_and_none_at_retail() {
+        use crate::frame_graph::lake::{self, tests as lk};
+        use crate::options::{Reflections, RenderOptions};
+        use crate::world::{Aabb, TransparentDraw};
+        assert!(crate::world::is_water_template("shaders\\shader_templates\\water\\water_pool"));
+        let (pool, glass) = (4u16, 5u16);
+        let water: HashSet<u16> = [pool].into();
+        let flat = Aabb { min: [0.0, -40.0, 0.0], max: [60.0, 40.0, 0.004] };
+        let part = |part: u8, material: u16, bounds: Aabb| TransparentDraw {
+            owner: Owner::Cluster(0),
+            part,
+            material,
+            lightmap: None,
+            first_index: 0,
+            index_count: 6,
+            bounds,
+            inputs: 0,
+        };
+        let world = World {
+            transparents: vec![
+                part(2, pool, flat),
+                part(3, pool, Aabb { min: [0.0, 0.0, 0.0], max: [5.0, 5.0, 2.0] }),
+                part(4, glass, flat),
+            ],
+            ..World::default()
+        };
+        let parts: HashMap<(Owner, u8), (u16, u32)> =
+            [2, 3, 4].map(|p| ((Owner::Cluster(0), p), (if p == 4 { glass } else { pool }, 0xe000_0000 | u32::from(p)))).into();
+        let planes = water_planes(&world, &parts, &water);
+        assert_eq!(planes.len(), 1, "only the flat water_pool part: {planes:?}");
+        let plane = planes[&(Owner::Cluster(0), 2)];
+        assert!((plane.height - 0.002).abs() < 1e-6);
+
+        // The pool's stages: the ripple as the bump (0), the cube (1), the
+        // scene behind (2), the fresnel ramp (3). The cube may be the
+        // reflection read through the bump; the bump may not.
+        let bitmap = |id: u32| Stage::Bitmap { bitmap: TagId(id), image: 0 };
+        let stages = program::pool_stages(&[bitmap(1), bitmap(2), Stage::Empty, bitmap(3)]);
+        assert!(stages & 0b10 != 0 && stages & 1 == 0, "{stages:#b}");
+
+        let ops = vec![lk::stage(0, Some(7), Vec::new()), lk::stage(0, Some(TRANSPARENT_LAYER), vec![plane])];
+        for reflections in [Reflections::Planar, Reflections::Full] {
+            let planned = lake::plan(&ops, &lk::cameras(), RenderOptions { reflections, ..Default::default() });
+            assert_eq!(planned, [lake::LakeMirror { at: 0, view: 0, slot: 0, height: plane.height }], "{reflections:?}");
+        }
+        assert!(lake::plan(&ops, &lk::cameras(), RenderOptions::default()).is_empty(), "Retail");
+    }
+
     /// The device's default cull culls one face: a pass inheriting it no
     /// longer draws both.
     #[test]

@@ -25,6 +25,7 @@
 pub mod ambience;
 pub mod apply;
 pub mod bsp_physics;
+pub mod camera;
 pub mod clusters;
 pub mod collision;
 pub mod compact;
@@ -54,6 +55,7 @@ pub mod structure;
 pub mod surface_query;
 pub mod textures;
 pub mod ui;
+pub mod vitality;
 
 /// Why a conversion was refused.
 #[derive(Debug, thiserror::Error)]
