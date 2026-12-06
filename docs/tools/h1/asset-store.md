@@ -48,7 +48,7 @@ stand-in for a Halo 1 tag that failed to convert.
 
 | Stored once per key (`halo1\`) | Stored once per level | Made at build, never stored as tags |
 |---|---|---|
-| bitmaps | scenario (`scnr`): placements, palettes, scripts, AI, cutscenes, recordings | the globals (`matg`) with the sandbox's player, item list and health fields |
+| bitmaps | scenario (`scnr`): placements, palettes, scripts, AI, cutscenes, recordings | the globals (`matg`) with the sandbox's player, item list, health fields and, for a `halo1` HUD, Halo 1's crosshair location ([hud.md](../../extensions/h1-runtime/hud.md), "The crosshair's place") |
 | shaders | structure BSP (`sbsp`): geometry, collision, MOPP, clusters, portals | the scenario with the sandbox's swaps applied |
 | models, collision, physics, animation graphs | lightmap (`ltmp`) and its bitmap pages | the sound gestalt (`ugh!`) over the closure's sounds |
 | effects, particles, decals, lens flares, lights | level text | the simulation table, string table, datums |
