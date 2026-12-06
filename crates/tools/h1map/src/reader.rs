@@ -476,7 +476,7 @@ impl H1Map {
             }
             if kind != ResourceKind::Loc {
                 return Err(Error::Invalid(format!(
-                    "{} {:?}: {} has no resource by that path",
+                    "{} \"{}\": {} has no resource by that path",
                     tag.group,
                     tag.name,
                     res.place(kind)
@@ -494,7 +494,7 @@ impl H1Map {
         }
         let looked: Vec<&str> = res.text_donors().iter().map(|d| d.label.as_str()).collect();
         Err(Error::Invalid(format!(
-            "{} {:?} is a loc.map text tag: {} and no inline copy has it (looked in {})",
+            "{} \"{}\" is a loc.map text tag: {} and no inline copy has it (looked in {})",
             tag.group,
             tag.name,
             if res.has(ResourceKind::Loc) {
@@ -580,7 +580,7 @@ impl H1Map {
         let sounds = self.resources.get(ResourceKind::Sounds)?;
         let index = sounds.find(&tag.name).ok_or_else(|| {
             Error::Invalid(format!(
-                "snd! {:?}: {} has no resource by that path",
+                "snd! \"{}\": {} has no resource by that path",
                 tag.name,
                 self.resources.place(ResourceKind::Sounds)
             ))
