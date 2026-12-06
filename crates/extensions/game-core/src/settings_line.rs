@@ -48,14 +48,20 @@ pub enum Bundle {
     Missing,
     /// Some BSPs have a matching bundle: `have` of `total`.
     Partial { have: usize, total: usize },
+    /// A loaded BSP's world refused the bundle it took (`installed`
+    /// false): it draws the map's lightmaps under every row.
+    Refused,
 }
 
 impl Bundle {
-    /// `lighting.state`'s answer (`{"bsps": [{"source": "bundle" | "stale" | "retail"}]}`).
+    /// `lighting.state`'s answer (`{"bsps": [{"source": "bundle" | "stale" | "retail", "installed": bool | null}]}`).
     pub fn from_state(v: &Value) -> Self {
         let Some(bsps) = v["bsps"].as_array().filter(|b| !b.is_empty()) else {
             return Self::Unknown;
         };
+        if bsps.iter().any(|b| b["installed"] == false) {
+            return Self::Refused;
+        }
         let count = |s: &str| bsps.iter().filter(|b| b["source"] == s).count();
         let (total, have, stale) = (bsps.len(), count("bundle"), count("stale"));
         match (have, stale) {
@@ -72,6 +78,7 @@ impl Bundle {
             Self::Stale => " (stale)".into(),
             Self::Missing => " (no bundle)".into(),
             Self::Partial { have, total } => format!(" ({have}/{total} bundled)"),
+            Self::Refused => " (bundle refused)".into(),
         }
     }
 }
@@ -136,6 +143,7 @@ mod tests {
         assert!(line(&s, Bundle::Stale).contains("LM Rebaked (stale) \u{b7}"));
         assert!(line(&s, Bundle::Missing).contains("LM Rebaked (no bundle) \u{b7}"));
         assert!(line(&s, Bundle::Partial { have: 2, total: 3 }).contains("LM Rebaked (2/3 bundled) \u{b7}"));
+        assert!(line(&s, Bundle::Refused).contains("LM Rebaked (bundle refused) \u{b7}"));
         s.set("graphics.lightmaps", settings::Value::Int(0)).unwrap();
         assert!(line(&s, Bundle::Stale).contains("LM Retail \u{b7}"));
     }
@@ -153,5 +161,12 @@ mod tests {
             Bundle::from_state(&state(&["bundle", "retail", "stale"])),
             Bundle::Partial { have: 1, total: 3 }
         );
+        let refused = json!({"bsps": [
+            {"source": "bundle", "installed": true},
+            {"source": "bundle", "installed": false, "refused": "2 lightmap pages did not decode"},
+        ]});
+        assert_eq!(Bundle::from_state(&refused), Bundle::Refused, "a bundle the world did not bind draws nothing");
+        let unsaid = json!({"bsps": [{"source": "bundle", "installed": null}]});
+        assert_eq!(Bundle::from_state(&unsaid), Bundle::Loaded);
     }
 }

@@ -9,8 +9,9 @@
 //! casters' pair (`0x00030ed0`) is groups of its own site, and each
 //! object shadow (`0x00032350`, outside any light) an [`ObjectShadow`]
 //! with its layers 10 and 11 as groups. With these the
-//! native light and shadow stages can plan a layer from the scene alone
-//! (`native_render::light_scene`), with no guest handler run for it.
+//! native light and shadow stages draw a layer from the scene alone
+//! (`native_render::light_models`, `native_render::sun_casters`), with no
+//! guest handler run for it.
 //! `scene_extract::light_groups` reads them at each layer build.
 
 use std::ops::Range;

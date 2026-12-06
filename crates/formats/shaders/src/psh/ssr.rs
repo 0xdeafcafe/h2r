@@ -561,29 +561,55 @@ fn xps_ssr_fetch_pool(image: vec4f, bump: vec2f) -> vec4f {
 }
 "#;
 
-/// The direction a pool's cube on a bump stage is read at
+/// The texture coordinate a pool whose bump stage holds a cube takes its
+/// view from: `water_pool`'s `oT3`, the fresnel stage's, which the vertex
+/// program writes as `0.5 + 0.5 * normalize(eye - p).xy` (`c[7]` the eye,
+/// `c[5].w` one half; both classifications, world and rigid). Its `oT1`,
+/// the stage the cube is bound to, is the screen position, not a direction
+/// (docs/rewrites/native-render/post/graphics-options.md, "The lake
+/// mirrors").
+pub const POOL_VIEW_COORD: usize = 3;
+
+/// The reflection a pool's cube on a bump stage is read along
 /// (`PixelOptions::ssr_pool` on a stage with a cube bound: Delta's
 /// `temple_pool_water` and `grotto_water`, `cubemap_temple` and
-/// `cubemap_grotto` on `water_pool`'s 2D bump stage), after
-/// [`WGSL_POOL`]: the flat water's reflection of the view ray in world
-/// space (as [`WGSL_POOL`] marches it), leaned by the bump's offset
-/// (`bump`, the stage's own du and dv, along world x and y). The cube is
-/// then the last fallback of `xps_ssr_fetch_pool`, after the march and
-/// the lake mirror.
+/// `cubemap_grotto` on `water_pool`'s 2D bump stage), in world space: the
+/// view's reflection off the flat water, leaned by the bump's offset
+/// (`bump`, the stage's du and dv, along world x and y), as
+/// [`pool_reflection`] computes it on the CPU. The view `v` (towards the
+/// eye) is rebuilt from its horizontal part in [`POOL_VIEW_COORD`]: z is
+/// what keeps it a unit vector, positive for an eye above the water.
 ///
-/// With no view (the group of all zeros a frame without copies binds:
-/// Retail) the direction is retail's: the stage's own s, t and r, s and t
-/// already moved by the bump (`stage`, `psh::wgsl::bump_cube_coordinate`).
+/// The fetch is then `xps_ssr_fetch_pool_cube`: the march along that
+/// reflection where it hits (Reflections Full), else the cube. The lake
+/// mirror is not read: the cube is the reflection the pool's author
+/// captured at it, the temple's canopy and walls included, which a mirror
+/// cannot show (its objects are the view's planned ones only), so a mirror
+/// there drew the sky over most of the pool. A frame with no copies binds
+/// the group of all zeros (Retail and Planar): no march, the cube alone.
 pub(crate) const WGSL_POOL_CUBE: &str = r#"
-fn xps_ssr_pool_r(stage: vec3f, bump: vec2f) -> vec3f {
-    let up = vec3f(xps_ssr.basis[0].z, xps_ssr.basis[1].z, xps_ssr.basis[2].z);
-    if (dot(up, up) < 0.25) { return stage; }
-    let rect = xps_ssr.rect;
-    let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
-    let k = ndc + xps_ssr.centre.xy;
-    let i = normalize(vec3f(k.x * xps_ssr.proj.x, k.y * xps_ssr.proj.y, 1.0));
-    let flat_v = i - 2.0 * dot(i, up) * up;
-    let r = flat_v.x * xps_ssr.basis[0].xyz + flat_v.y * xps_ssr.basis[1].xyz + flat_v.z * xps_ssr.basis[2].xyz;
-    return normalize(r + vec3f(bump, 0.0));
+fn xps_ssr_pool_r(view: vec4f, bump: vec2f) -> vec3f {
+    let v = view.xy * 2.0 - 1.0;
+    let vz = sqrt(max(1.0 - dot(v, v), 0.0));
+    return normalize(vec3f(bump - v, vz));
+}
+
+fn xps_ssr_fetch_pool_cube(cube: vec4f, r: vec3f) -> vec4f {
+    let h = xps_ssr_trace(r);
+    var c = mix(cube.rgb, h.rgb, h.a);
+    if (xps_ssr.reach.z > 0.0) { c = c * (1.0 + xps_ssr.reach.z * xps_ssr_fresnel(r)); }
+    return vec4f(c, cube.a);
 }
 "#;
+
+/// [`WGSL_POOL_CUBE`]'s `xps_ssr_pool_r` on the CPU: the world direction a
+/// pool's cube is read along for the view coordinate `view` (the
+/// interpolated [`POOL_VIEW_COORD`], `0.5 + 0.5 * v.xy`) and the bump
+/// offset `bump`.
+pub fn pool_reflection(view: [f32; 2], bump: [f32; 2]) -> [f32; 3] {
+    let v = [view[0] * 2.0 - 1.0, view[1] * 2.0 - 1.0];
+    let vz = (1.0 - v[0] * v[0] - v[1] * v[1]).max(0.0).sqrt();
+    let r = [bump[0] - v[0], bump[1] - v[1], vz];
+    let len = (r[0] * r[0] + r[1] * r[1] + r[2] * r[2]).sqrt().max(1e-6);
+    r.map(|c| c / len)
+}

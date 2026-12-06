@@ -26,7 +26,7 @@ use crate::gpu::Tracer;
 use crate::gpu_paths::{self, PathTracer, SkyTable};
 use crate::mask::Masks;
 use crate::paths::{self, Dark, Lights, Look, Plan, Scene, SolvedTail, Tail};
-use crate::receivers::{Mesh, Rasteriser};
+use crate::receivers::{self, Mesh, Rasteriser};
 use crate::solve::Solved;
 use crate::sun::{self, SunParams};
 use crate::transport::Transport;
@@ -193,6 +193,10 @@ pub struct Baked {
     /// triangle (`receivers::footprint_scale`): triangles with almost no
     /// UV area for their size in the world.
     pub held_footprints: u64,
+    /// Texels no triangle's UV covers at their centre that one overlaps,
+    /// given a receiver at its nearest point (`receivers::edge_receivers`);
+    /// counted in `texels`.
+    pub edge_texels: u64,
 }
 
 /// The most a group of pages may hold while its paths run
@@ -211,7 +215,7 @@ pub fn group_bytes(texels: usize, covered: usize, suns: usize) -> usize {
         + finished
         + suns * (4 + std::mem::size_of::<[f32; 4]>());
     let covered_bytes = gpu_paths::TEXEL_IN_BYTES + 2 * std::mem::size_of::<usize>() + 4;
-    texels * texel + covered * covered_bytes
+    texels * texel + covered * covered_bytes + crate::receivers::Footprints::bytes(texels, covered)
 }
 
 /// Whether a page of `texels` texels, `covered` covered, joins a group
@@ -334,7 +338,7 @@ fn bake(
     };
     let density = tier.density(input.recipe);
     let (mut texels, mut samples, mut gpu_pages) = (0u64, 0u64, 0usize);
-    let mut held_footprints = 0u64;
+    let (mut held_footprints, mut edge_texels) = (0u64, 0u64);
     let mut pages = Vec::new();
     // Pages wait in a group until their covered texels would pass one
     // chunk of paths (or their texels a bound on the memory they hold),
@@ -411,7 +415,8 @@ fn bake(
     };
     for spec in input.pages {
         let size = spec.size.map(|s| s * density);
-        let page = rasteriser.page(input.mesh, spec.index, size);
+        let mut page = rasteriser.page(input.mesh, spec.index, size);
+        edge_texels += receivers::resolve(input.mesh, &mut page, &|rays: &[flat::Ray]| tracer.trace(rays)) as u64;
         let covered = page.covered();
         texels += covered as u64;
         held_footprints += crate::receivers::held_footprints(input.mesh, &page) as u64;
@@ -466,5 +471,6 @@ fn bake(
         tail: tail_name,
         gpu_pages,
         held_footprints,
+        edge_texels,
     })
 }

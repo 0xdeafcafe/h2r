@@ -7,8 +7,8 @@
 //!   apex, axis and far extents make a projection ([`Cone::of`]).
 //! - **The no-shadow flag is ignored for cones.** Definition bit 3
 //!   ([`NO_SHADOW`]) is the content's "no stencil shadow"; Vibey casts from a
-//!   cone that has it. A light with a supplied tile keeps it
-//!   (`light_tiles_gpu`) and is [`Source::Guest`];
+//!   cone that has it. A light whose shadow the guest supplies
+//!   keeps it and is [`Source::Guest`];
 //!   the rest are the renderer's own ([`Source::Renderer`]).
 //! - **Four slots** ([`SHADOW_CAP`]) a frame, shared between the views of
 //!   split screen as `light_choice` shares its sixteen ([`slot_caps`]).

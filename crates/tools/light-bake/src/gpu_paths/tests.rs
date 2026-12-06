@@ -10,7 +10,7 @@ use crate::mask::Masks;
 use crate::paths::{Scene, SolvedTail};
 use crate::receivers::{MeshTri, Texel, Vertex};
 use crate::transport::{CELL, Links, SKY_BINS, Surfel, fibonacci, hash01};
-use crate::{Cone, Material, PointLight, SunLight, Tri, add, length, rooms, scale};
+use crate::{Cone, Material, PointLight, SunLight, Tri, add, length, rooms, scale, sub};
 use content::lightmap_bundle::rgb9e5_unpack;
 use std::collections::HashSet;
 
@@ -364,8 +364,10 @@ fn one_texel(position: V3, normal: V3, tangent: V3) -> (Mesh, Page) {
             chart: 0,
             position,
             normal,
+            flat: normal,
             tangent: t4,
         }],
+        footprints: None,
     };
     (mesh, page)
 }

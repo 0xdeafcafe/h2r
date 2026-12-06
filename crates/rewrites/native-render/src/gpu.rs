@@ -2558,7 +2558,11 @@ impl GpuWorld {
                 }
                 continue;
             }
-            let textures: &wgpu::BindGroup = match p.lit_batch_binding(i, lighting).ok_or("world batch textures unavailable")? {
+            let (binding, source) = p.lit_batch_pick(i, lighting).ok_or("world batch textures unavailable")?;
+            if batch.lightmap.is_some() {
+                crate::bundle_world::DRAWN.count(source, last - first);
+            }
+            let textures: &wgpu::BindGroup = match binding {
                 BatchTextures::Resident(group) => group,
                 BatchTextures::Accumulation { page, direct, layers } => {
                     let (device, target) = accumulation.ok_or("world accumulation target unavailable")?;
@@ -2771,10 +2775,14 @@ impl GpuWorld {
                     }
                     continue;
                 }
-                let Some(textures) = p.lit_batch_textures(i, lighting) else {
+                let Some((textures, source)) = p.lit_batch_pick(i, lighting).and_then(|(b, s)| Some((b.resident()?, s))) else {
                     unbound += 1;
                     continue;
                 };
+                // The late pass draws what the early one held back: one count.
+                if b.lightmap.is_some() && !matches!(slots, Slots::Late) {
+                    crate::bundle_world::DRAWN.count(source, last - first);
+                }
                 if own != Some(true) {
                     pass.set_viewport(0.0, 0.0, target_size.0 as f32, target_size.1 as f32, 0.0, 1.0);
                     pass.set_vertex_buffer(0, self.program_vertices.slice(..));

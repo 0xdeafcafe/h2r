@@ -18,8 +18,8 @@
 //! An entry finds its part by its model, section and part
 //! ([`LightModels::part`]); its raw range must match and it must use an
 //! available topology, with a sorted vertex classification a buffer was built
-//! for ([`LightSection::buffer`]). Anything else is not resident, and the
-//! layer keeps its handlers (`light_scene::Refusal::Stream`).
+//! for ([`LightSection::buffer`]). Anything else is not resident
+//! ([`LightModels::part`] answers `None`).
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -398,14 +398,6 @@ impl LightModels {
         let ranges = map.wound_ranges(entry.stream.first_index, indices.start, spans)?;
         Some((section, ranges))
     }
-
-    /// The stream an entry's part is in, for [`crate::light_scene`]: its
-    /// model and section.
-    pub fn stream(entry: &LightEntry) -> crate::light_scene::StreamId {
-        // Below the structure's stream 0: a model datum's index and the
-        // section, never 0 for a model with a datum.
-        (entry.model & 0xffff) << 9 | u32::from(entry.stream.section & 0x1ff) | 1 << 31
-    }
 }
 
 #[cfg(test)]
@@ -682,10 +674,5 @@ mod tests {
         assert!(models.part(&entry(1, 7, 4, Topology::List)).is_none());
         assert!(models.part(&entry(0, 0, 3, Topology::List)).is_none());
         assert!(models.part(&entry(5, 0, 6, Topology::List)).is_none());
-        assert_ne!(
-            LightModels::stream(&entry(0, 0, 6, Topology::List)),
-            0,
-            "never the structure's stream"
-        );
     }
 }

@@ -11,7 +11,9 @@
 //! pixel position; attributes 2 to 4 are the three layers' coordinates,
 //! which span `-size` to `size` over the sheet (`[0x0045dbcc]` is -1). The
 //! three layers' scroll goes to vertex constants `c[21..24]`
-//! (`0x003f71d0`). The layers' bitmaps bind to stages 0 to 2 (`0x000143c0`).
+//! (`0x003f71d0`). Target 3, the depth buffer read as colour, binds to
+//! stage 0 (`0x00014f60` with `edi` 3 at `0x00037f0f`) and the layers'
+//! bitmaps to stages 1 to 3 (`0x000143c0`, from `edi` 1 at `0x000380e1`).
 //! The vertex shader is engine slot `0x15` (`0x0001cbe0`).
 
 use frame_scene::effect::WeatherPlate;

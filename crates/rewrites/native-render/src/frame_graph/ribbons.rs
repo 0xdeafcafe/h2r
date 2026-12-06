@@ -17,7 +17,9 @@
 //! ([`weather_scene::placed`]) draws in the same stage, in its place among
 //! the items, as a four-vertex strip of its own format
 //! ([`PLATE_STRIDE`]): the three layers' bitmaps on one sheet, over the
-//! scene where the scene is further than the sheet
+//! scene where the scene is further than the sheet, faded in over the
+//! scene's depth, which the stage records as the guest's target 3
+//! ([`crate::fog_quad::DepthWords`]) before its pass
 //! (docs/rewrites/native-render/objects/native-particles.md, "Weather").
 //!
 //! An item whose material has no pipeline (`ribbon_draw::check`), or whose
@@ -55,6 +57,9 @@ struct Held {
     textures: Vec<(Arc<SpriteBitmap>, wgpu::TextureView)>,
     /// By (clamp U, clamp V, point filter).
     samplers: Vec<((bool, bool, bool), wgpu::Sampler)>,
+    /// The scene's depth as the guest's target 3, which a weather plate's
+    /// fade reads.
+    words: crate::fog_quad::DepthWords,
 }
 
 static DEVICES: Mutex<Vec<Arc<Mutex<Held>>>> = Mutex::new(Vec::new());
@@ -71,6 +76,7 @@ fn held_for(device: &wgpu::Device) -> Arc<Mutex<Held>> {
         pipelines: Vec::new(),
         textures: Vec::new(),
         samplers: Vec::new(),
+        words: Default::default(),
     }));
     all.push(Arc::clone(&made));
     made
@@ -321,10 +327,17 @@ struct Item {
     count: u32,
 }
 
+/// What an item binds once the stage records: a strip's group, or a
+/// plate's bindings, whose group takes the depth words recorded then.
+enum Bound {
+    Group(wgpu::BindGroup),
+    Plate { layers: [wgpu::TextureView; 3], sampler: wgpu::Sampler, uniform: Packed },
+}
+
 /// One item ready to draw.
 struct Ready {
     pipeline: Arc<RibbonDraw>,
-    group: wgpu::BindGroup,
+    bound: Bound,
     strip: Packed,
     count: u32,
 }
@@ -440,24 +453,49 @@ impl RibbonStage {
         let ready: Vec<Ready> = items
             .into_iter()
             .map(|item| {
-                let draw = binding(&uniforms, item.uniform);
-                let group = match &item.sampled {
-                    Sampled::Strip { texture, sampler } => item.pipeline.bind(device, &view, draw, texture, sampler),
-                    Sampled::Plate { layers, sampler } => {
-                        item.pipeline.bind_plate(device, &view, draw, [&layers[0], &layers[1], &layers[2]], sampler)
+                let bound = match item.sampled {
+                    Sampled::Strip { texture, sampler } => {
+                        Bound::Group(item.pipeline.bind(device, &view, binding(&uniforms, item.uniform), &texture, &sampler))
                     }
+                    Sampled::Plate { layers, sampler } => Bound::Plate { layers, sampler, uniform: item.uniform },
                 };
-                Ready { pipeline: item.pipeline, group, strip: item.strip, count: item.count }
+                Ready { pipeline: item.pipeline, bound, strip: item.strip, count: item.count }
             })
             .collect();
         let draws = ready.len();
+        let plates = ready.iter().any(|r| matches!(r.bound, Bound::Plate { .. }));
         let (colour, depth) = (target.color.clone(), target.depth.clone());
         let stencil = target.depth_format.has_stencil_aspect();
+        let device = device.clone();
         ExternalEncoded {
             ranges: draws,
-            draws,
-            passes: 1,
+            draws: draws + usize::from(plates),
+            passes: 1 + usize::from(plates),
             commands: Box::new(move |encoder| {
+                // A plate's fade reads the scene's depth as target 3: its
+                // words, recorded before the pass that tests against it.
+                let words = if plates {
+                    let mut held = slot.lock().unwrap_or_else(|e| e.into_inner());
+                    match held.words.record(&device, encoder, &depth) {
+                        Ok(words) => Some(words),
+                        Err(cause) => {
+                            logging::error_once!(target: "native_render", "weather plate: scene depth words: {cause}; the plate draws nothing");
+                            None
+                        }
+                    }
+                } else {
+                    None
+                };
+                let groups: Vec<Option<wgpu::BindGroup>> = ready
+                    .iter()
+                    .map(|r| match &r.bound {
+                        Bound::Group(_) => None,
+                        Bound::Plate { layers, sampler, uniform } => words.as_ref().map(|words| {
+                            let draw = binding(&uniforms, *uniform);
+                            r.pipeline.bind_plate(&device, &view, draw, [&layers[0], &layers[1], &layers[2]], sampler, words)
+                        }),
+                    })
+                    .collect();
                 fn kept<V>() -> wgpu::Operations<V> {
                     wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }
                 }
@@ -480,8 +518,13 @@ impl RibbonStage {
                 });
                 let [x, y, w, h] = viewport;
                 pass.set_viewport(x, y, w, h, 0.0, 1.0);
-                for r in &ready {
-                    r.pipeline.draw(&mut pass, &r.group, strips.slice(r.strip.at..r.strip.at + r.strip.len), r.count);
+                for (r, plate) in ready.iter().zip(&groups) {
+                    let group = match (&r.bound, plate) {
+                        (Bound::Group(g), _) => g,
+                        (Bound::Plate { .. }, Some(g)) => g,
+                        (Bound::Plate { .. }, None) => continue,
+                    };
+                    r.pipeline.draw(&mut pass, group, strips.slice(r.strip.at..r.strip.at + r.strip.len), r.count);
                 }
             }),
         }

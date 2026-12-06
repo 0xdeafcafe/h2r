@@ -1,7 +1,7 @@
 # Native shadows
 
-Status: Built. Replaces sorted BSP and model draws in layers 10, 11 and 14 at any render scale, draws whole groups of all three layers from the scene without guest geometry handlers, and replaces the object filter's quads; pixel parity and timing are not verified.
-Code: `crates/rewrites/render-bridge/src/native_shadows.rs`, `crates/extensions/game-render/src/native_shadows_glue.rs`, `native_shadows_scope.rs`, `native_shadows_draw.rs`, `native_lights_glue.rs`, `crates/rewrites/native-render/src/shadows.rs`, `shadow_gpu.rs`, `shadow_look.rs`, `shadow_scene.rs`, `shadow_filter_gpu.rs`, `shadow_chain.rs`, `crates/extensions/game-render/src/native_shadow_chain.rs`. Tests: `native_render::shadow_look`, `shadow_scene`, `shadow_filter_gpu`, `light_gpu`, `crates/rewrites/render-bridge/tests/native_shadows.rs`, `crates/rewrites/engine/tests/shadow_constants*.rs`.
+Status: Built. A shadowed dynamic light draws layers 10, 11 and 14 from native groups in the one frame; an object's shadow is drawn by the frame graph's object-shadow stage. Pixel parity and timing are not verified.
+Code: `crates/rewrites/render-bridge/src/native_shadows.rs`, `crates/extensions/game-render/src/native_shadows_glue.rs`, `native_lights_glue.rs`, `native_lights_glue/host/shadow.rs`, `crates/rewrites/native-render/src/shadows.rs`, `shadow_gpu.rs`, `shadow_look.rs`, `frame_graph/shadows.rs`. Tests: `native_render::shadow_look`, `light_gpu`, `crates/rewrites/render-bridge/tests/native_shadows.rs`, `crates/rewrites/engine/tests/shadow_constants*.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
 | Layer | Target | What it draws |
@@ -10,11 +10,9 @@ Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/swit
 | 11 | the view's target | receivers, from list 1 (`0x004c1a60`) |
 | 14 | target 1 and the shared depth surface | receivers when list bit 14 asks |
 
-The shadow draw stage consumes the gathered lists from [native-light-gather.md](native-light-gather.md). It keeps template selection, material setup, push-buffer decoding and vertex resolution, and replaces the resolved draws with independent GPU packets recorded into the D3D frame. A draw the stage cannot prove stays on D3D. Part of [native-renderer.md](../native-renderer.md); the light path it sits in is [native-lights.md](native-lights.md).
+The shadow layers take the gathered lists from [native-light-gather.md](native-light-gather.md). A selected light with its shadow byte draws its layers 10, 11 and 14 from groups the game host builds (`native_lights_glue/host/shadow.rs`; [native-shadow-layers.md](native-shadow-layers.md), "A dynamic light's layers in the one frame"). Part of [native-renderer.md](../native-renderer.md); the light path it sits in is [native-lights.md](native-lights.md).
 
-At each layer's build, a whole scene group instead goes through `shadow_look` and `shadow_scene`: structure and model parts compile from the map, the group's projection fills `c[40..48]`, and the stage seals the packet run before the layer's entries are walked. Receivers bind the boundary's frozen map. 
-
-An object mask drawn alone takes a private chain: its casters, filter quads and final copy go into a pair the stage owns, and its receivers bind that mask with no freeze ([native-shadow-layers.md](native-shadow-layers.md), "A private chain"). The object shadow list `0x000335e0` is a cut producer (`render_bridge::cut`, row `object_shadows`): the Rust list answers every call and its layers draw in slot 3 before layer 7. A list, row gather or caster it cannot take panics (`lights: object_shadows <entry> <cause>`), never a guest body or a D3D draw.
+The object shadow list `0x000335e0` is a cut producer (`render_bridge::cut`, row `object_shadows`): no guest list, caster or layer runs for it, and the frame graph's object-shadow stage draws each object's shadow ("The object shadows in the one frame").
 
 ## How it works
 
@@ -26,7 +24,7 @@ Each list has an independent active interval [first, count). Its layer mask sele
 
 The geometry chooser `0x00030cd0` excludes render-record bit 10. With a matching template, BSP uses implementation 2. Models use 0 for the small colour mask or 1 for depth.
 
-Alpha kill in a material can punch holes in either silhouette. A query-counting draw and unknown build/draw pairs stay on D3D.
+Alpha kill in a material can punch holes in either silhouette. A query-counting draw and an unknown build/draw pair do not draw.
 
 `0x00048ee0` produces 36 words at `0x004c9798`, uploaded to hardware vertex constants 40 through 48. Layers 10 and 11 admit a range only when all 36 floating-point words match bit for bit with the resolved draw's constants. The range recorder uses the same vertex program, constants, winding, streams, depth/stencil state and scissors as the resolved draw.
 
@@ -193,36 +191,35 @@ Layers 10, 11 and 14 take the same entries as diffuse and specular:
 
 | Entry | How the shadow layer draws it |
 |---|---|
-| visible subparts | the spans' native ranges, a draw of its own (`light_scene::plan_entries`); a range at an odd strip start with the front face reversed (`split_wound`, `Planned::cull`) |
+| visible subparts | the spans' native ranges, a draw of its own (`LightModels::part_wound`); a range at an odd strip start with the front face reversed |
 | state (`frame_scene::EntryState`) | `native_lights_glue::entry_state`: the toggle's rows on a model entry, an unmasked fade and the structure's upload while the device holds them, else `lights: host` |
 | a LOD and pass selector | the material's pass at that level and selector (`shadow_look::shadow_look`, `receiver_look`), keyed by it in the resolver (`materials::Variant::selection`); a level or pass the material lacks is a named refusal (`LightRefusal::NoLayer`, `NoPass`) |
 
 ## Interfaces
 
-`native_render::shadow_gpu::Producer` accepts the ordered caster batches on their encoder and returns a generation-owned `SampledMap`.
-
-The guest targets hold the result of all admitted and fallback casters. Boot publishes a handle at the matching layer-11 boundary through `boot::native_shadows_glue::observe_receivers(Some(observer))`. The observer receives a `ReceiverTerm` with the present, view, caster generation, site, identity (light and definition datums or both object arguments), projection, map kind and guest texture header. The consumer stores the handle in its ordered graph node during the callback, because the guest memory guard is held and calling back into the runtime would reacquire it.
-
-The consumer resolves `term.sampled()` in render order, after the caster/filter freeze, on the same device. `None` keeps that light's original chain. For `MapKind::Depth`, `SampledMap::shadow_stage(linear, address)` supplies the D24 comparison input for the NV2A pixel translator, for every stage occurrence the receiver requests, with its gel, colour mask, stencil and blend state.
-
-For `ColourMask`, the frozen colour view binds at the receiver's engine-8 stage. Retaining the handle keeps one generation alive across target reuse. An unshadowed light has no handle.
-
-The shared sorted point is `LIGHT_GEOMETRY_DRAW` at `0x0004d0b0`; its seven stack arguments and 28-byte return are declared in `engine::points`.
+- **In.** The light's caster and receiver groups and its shadow block
+  (`c[40..48]`, `native_lights_glue/host/shadow.rs`); `FrameScene::nearby_casters`
+  and the object shadows' layer-11 groups for the object-shadow stage.
+- **Out.** A light's frozen map (`shadow_gpu::SampledMap`, depth or colour
+  mask) bound at its receivers' engine texture 13 or 8; the object-shadow
+  stage's tiles.
+- **Guest points.** `LIGHT_GEOMETRY_DRAW` (`0x0004d0b0`, its seven stack
+  arguments and 28-byte return declared in `engine::points`) and the cut
+  `object_shadows` (`0x000335e0`).
 
 ## Rules and limits
 
-Range admission requires the original sorted entry, matching shader and part, a proven target and pipeline, and every texture and scissor range. A missing freeze or resource, a changed owner or projection, a pending guest callback or an incomplete external recording leaves the draw with D3D. A scaled view draws its shadow layers from the scene like an unscaled one, and the device side records on each target copy at its own size: a range's scissors scale with `RenderScale` from the guest surface to the copy, `Freeze` and a private chain's filter keep one map per copy size (`native_shadows_draw::Maps`), and a private chain owns one `Pair` per copy (`Pair::scaled`, whose filter quads stay in guest units).
-
-The mixed GPU fixture runs a shadowed receiver, guest draws and a typed diffuse/specular light on one target. It compares the pixels against seven original D3D draws. A missing shadow map keeps its receiver on D3D.
-
-Missing specular indices return both layers of the typed light to their guest slots.
+- No guest layer, caster or filter runs. A light pass the host cannot
+  draw is a named, logged gap, not a guest draw.
+- A scaled view draws its shadow layers like an unscaled one: the map's
+  viewport and the freeze are sized per target copy (`frozen_size`).
 
 ## Not verified
 
-- Pixel parity against D3D for the layer 10, 11 and 14 replacements, on the Old Mombasa level and on the Vibey lighting setting at render scale 2.
-- Object filter and application sites that those scenes do not exercise.
+- Pixel parity of the layer 10, 11 and 14 draws against retail, on the Old Mombasa level and on the Vibey lighting setting at render scale 2.
+- Application sites that those scenes do not exercise.
 - The frame cost of row gathering, mask setup, decoding and per-range preparation.
 
 ## Related
 
-[native-lights.md](native-lights.md), [native-shadow-layers.md](native-shadow-layers.md) (the design for recording these layers from the scene), [layer-draw.md](../../engine/layer-draw.md), [vibey-lighting.md](vibey-lighting.md), [native-ab.md](../../../graphics/notes/native-ab.md).
+[native-lights.md](native-lights.md), [native-shadow-layers.md](native-shadow-layers.md) (the layers drawn from the scene), [layer-draw.md](../../engine/layer-draw.md), [vibey-lighting.md](vibey-lighting.md), [native-ab.md](../../../graphics/notes/native-ab.md).

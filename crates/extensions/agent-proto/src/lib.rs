@@ -56,6 +56,7 @@ pub mod probe;
 pub mod route;
 pub mod rules;
 pub mod raw;
+pub mod rebake;
 mod render;
 mod vr;
 mod vr_body;
@@ -95,7 +96,7 @@ pub use render_effects::{RenderEffect, RenderEffectPlate, RenderEffects, RenderE
 pub use render_flares::{FlareEntry, FlarePass, FlarePassEntry, FlareReflection, FlareSlot, RenderFlares, RenderFlaresParams};
 pub use render::{
     CaptureCamera, CaptureLighting, CaptureOptions, CaptureReply, CaptureSource, CompareParams, CompareReply,
-    CurrentView, CurrentViewParams, DisplayRateStats, DrawRecord, EffectFlareStats, EffectParticleStats, EffectStats,
+    CurrentView, CurrentViewParams, DisplayRateStats, FlycamParams, FlycamReply, FlycamRequest, DrawRecord, EffectFlareStats, EffectParticleStats, EffectStats,
     FRAME_STAGE_PREFIX, FRAME_STAGES_COUNTED, FrameCaptureParams, FrameParams, FrameRecord,
     FrameReply, FrameTotals, HeadAppliedView, HeadCurrent, HeadParams, HeadRequest, HeadTestcardParams, HeadTestcardReply, MarkerRow, MarkersParams, OpRecord, ParityParams,
     ParityReply, PassRecord, RenderStats, SceneCarried, SceneCarriedCensus, SceneCensusActivation,
@@ -415,6 +416,9 @@ pub mod method {
     /// The pose of the view the game draws for a local player, in
     /// `render.view`'s conventions ([`crate::CurrentViewParams`]).
     pub const RENDER_VIEW_CURRENT: &str = "render.view.current";
+    /// Turn the local player's view into a free camera the player flies
+    /// with their own input, or give it back ([`crate::FlycamParams`]).
+    pub const RENDER_FLYCAM: &str = "render.flycam";
     /// Turn the drawn camera by a view-only head-look offset, or recenter
     /// it ([`crate::HeadParams`]).
     pub const RENDER_HEAD: &str = "render.head";

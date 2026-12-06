@@ -113,7 +113,7 @@ Both panels sit on the same bottom margin; the live panel grows upwards.
   D3D, then `kept <layer>_<kind>_<cause> N`, the `scene_kept_*` counter
   with the most draws). `-` is a value the game has not answered. Without
   `full` nothing is read and the panel is as above.
-- A settings line runs along the top edge of the image, centred, whether
+- A settings line runs along the top left of the image, whether
   or not `full` is on, so a screenshot says how it was taken:
   `Gfx Custom · Light Dynamic · LM Rebaked (stale) · LM Filter Bicubic ·
   Shadows High · Refl Retail · AO Off · AA Edge · Aniso 16x · Clouds Off ·
@@ -123,8 +123,15 @@ Both panels sit on the same bottom margin; the live panel grows upwards.
   every 100 ms from the readout thread, so a change shows at once. Under
   Lightmaps Rebaked the value gains `(stale)`, `(no bundle)` or
   `(N/M bundled)` when the loaded BSPs do not all draw a bundle of their
-  state (`lighting.state`); a line wider than the image wraps between
-  items (`watermark::wrap`). F3 hides it with the rest.
+  state (`lighting.state`), and `(bundle refused)` when a BSP's world did
+  not bind the bundle it took (`installed`); a line wider than two thirds of the image wraps between
+  items (`watermark::wrap`). It is the same font, shadow and left margin as
+  the cheats panel, and takes its own rows below the banner's plate (the
+  fps and frame-stats readout): `watermark::place_below` starts it at
+  `overlay::notice_bottom`, the plate's bottom edge plus a gap, so the two
+  never overlap at any window width (test
+  `the_settings_rows_sit_below_the_banner_at_any_width`). F3 hides it with
+  the rest.
 - The readout is the game's, not the window's:
   `game::debug_readout` asks the agent API in-process every 100 ms while
   the level is on (`sim.view` roots `at`, `player` and `count`,

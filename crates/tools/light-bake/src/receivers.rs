@@ -1,6 +1,6 @@
 //! The receivers (gpu-lightmaps.md, "The bake", step 2): a mesh's
 //! triangles drawn at their lightmap UVs into one page-sized target a
-//! page, so each covered texel knows its world position, flat normal,
+//! page, so each covered texel knows its world position, smooth and flat normals,
 //! tangent frame, triangle and chart.
 //!
 //! A texel is covered when its centre is inside a triangle in UV space
@@ -11,16 +11,34 @@
 //! pass A the position (`Rgba32Float`) and the triangle and chart
 //! (`Rg32Uint`), pass B the normal and the tangent (`Rgba32Float`).
 //!
-//! The 16 footprint positions of a texel ([`footprint`]) are not stored:
-//! they are the triangle's plane at the 4 by 4 sub-texel centres, found
-//! from the stored triangle. A texel on a chart's edge extrapolates the
-//! plane past the triangle, so its footprint stays a full texel, but no
-//! further than [`FOOTPRINT_REACH`] of the triangle: a triangle with
-//! almost no UV area draws its texels' footprints in.
+//! A texel's normal is the smooth one, its triangle's vertex normals
+//! interpolated at the texel ([`smooth_normal`]), so a curved surface cut
+//! into flat triangles (a rock) bakes and draws without facets;
+//! [`Texel::flat`] keeps the triangle's own normal, which rays lift along
+//! and which the surface's plane is square to.
+//!
+//! [`resolve`] then makes the bake's receivers leak-free
+//! (lighting-tiers.md, "No leaks, no seams"):
+//!
+//! - An uncovered texel that a triangle overlaps takes a receiver at the
+//!   triangle's nearest point to its centre ([`edge_receivers`]), so a
+//!   chart's edge texels are sampled, not filled from their neighbours.
+//! - The 16 footprint positions of each covered texel are stored
+//!   ([`Footprints`]). A cell centre inside the texel's triangle is that
+//!   point; one outside moves to the triangle of the same chart that
+//!   covers its UV, or else to the nearest point of the texel's own
+//!   triangle. A segment from the texel's centre to the point that meets
+//!   geometry ends at the hit, so no point sits behind a wall or inside
+//!   the solid a chart runs under.
+//!
+//! A page that has not been resolved finds its footprint from the stored
+//! triangle: its plane at the 4 by 4 sub-texel centres, extrapolated past
+//! a chart's edge by no more than [`FOOTPRINT_REACH`] of the triangle.
 //!
 //! The mesh is plain (positions, normals, tangents, lightmap UVs, page,
 //! chart) so a disc BSP adapter can fill it later.
-use crate::{V3, add, cross, dot, scale, sub, unit};
+use crate::flat::{Ray, Record};
+use crate::{V3, add, cross, dot, length, scale, sub, unit};
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
@@ -33,7 +51,9 @@ pub const NONE: u32 = u32::MAX;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Vertex {
     pub position: V3,
-    /// The smooth normal; it only orients the flat normal.
+    /// The smooth normal: a texel's normal is these interpolated
+    /// ([`smooth_normal`]). One that is zero or faces away from the flat
+    /// normal's side takes the flat normal.
     pub normal: V3,
     /// Tangent and the sign of the bitangent.
     pub tangent: [f32; 4],
@@ -77,7 +97,12 @@ pub struct Texel {
     pub tri: u32,
     pub chart: u32,
     pub position: V3,
+    /// The smooth normal ([`smooth_normal`]): the tangent frame's `z`,
+    /// which the layers are stored about and the arm draws about.
     pub normal: V3,
+    /// The triangle's own normal ([`MeshTri::flat_normal`]): rays lift
+    /// along it, and the surface's plane is square to it.
+    pub flat: V3,
     /// Unit tangent and the bitangent's sign: `bitangent = cross(normal,
     /// tangent) * w`.
     pub tangent: [f32; 4],
@@ -89,6 +114,7 @@ impl Texel {
         chart: 0,
         position: [0.0; 3],
         normal: [0.0; 3],
+        flat: [0.0; 3],
         tangent: [0.0; 4],
     };
     pub fn covered(&self) -> bool {
@@ -102,6 +128,31 @@ pub struct Page {
     pub index: u32,
     pub size: [u32; 2],
     pub texels: Vec<Texel>,
+    /// The covered texels' footprints once [`resolve`] has run; `None`
+    /// finds them from the triangle ([`footprint_at`]).
+    pub footprints: Option<Footprints>,
+}
+
+/// The stored footprint positions of a page's covered texels.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Footprints {
+    /// Per texel, row-major, its row of `points`, or [`NONE`].
+    index: Vec<u32>,
+    points: Vec<[V3; FOOTPRINT]>,
+}
+
+impl Footprints {
+    /// Texel `i`'s 16 positions, in row order.
+    pub fn of(&self, i: usize) -> Option<&[V3; FOOTPRINT]> {
+        let r = *self.index.get(i)?;
+        (r != NONE).then(|| &self.points[r as usize])
+    }
+
+    /// The bytes they hold for a page of `texels` texels, `covered` of
+    /// them covered.
+    pub fn bytes(texels: usize, covered: usize) -> usize {
+        texels * 4 + covered * std::mem::size_of::<[V3; FOOTPRINT]>()
+    }
 }
 
 impl Page {
@@ -135,14 +186,57 @@ fn unit_tangent(t: [f32; 4]) -> [f32; 4] {
     [u[0], u[1], u[2], t[3]]
 }
 
+/// Below this cosine to the flat normal a smooth normal is not trusted:
+/// the texel takes the flat one.
+pub const SMOOTH_FLOOR: f32 = 0.1;
+
+/// Vertex `v`'s normal as the receivers interpolate it: its own, made
+/// unit, unless that is zero or leans past [`SMOOTH_FLOOR`] of `flat`.
+fn vertex_normal(v: &Vertex, flat: V3) -> V3 {
+    settle_normal(v.normal, flat)
+}
+
+/// `n` made unit, or `flat` where that fails or leans past
+/// [`SMOOTH_FLOOR`] of it.
+fn settle_normal(n: V3, flat: V3) -> V3 {
+    match unit(n) {
+        Some(n) if dot(n, flat) > SMOOTH_FLOOR => n,
+        _ => flat,
+    }
+}
+
+/// The smooth normal at barycentrics `w` of `t`, whose flat normal is
+/// `flat`: the vertex normals ([`vertex_normal`]) interpolated and made
+/// unit, as the GPU's raster interpolates them.
+pub fn smooth_normal(t: &MeshTri, flat: V3, w: [f32; 3]) -> V3 {
+    let n = t.v.map(|v| vertex_normal(&v, flat));
+    settle_normal(blend(w, n[0], n[1], n[2]), flat)
+}
+
+/// Triangle `i`'s texel at barycentrics `w`; `None` for a triangle with
+/// no normal.
+fn texel_on(mesh: &Mesh, i: usize, w: [f32; 3]) -> Option<Texel> {
+    let t = &mesh.tris[i];
+    let flat = t.flat_normal()?;
+    let [a, b, c] = t.v;
+    Some(Texel {
+        tri: i as u32,
+        chart: t.chart,
+        position: blend(w, a.position, b.position, c.position),
+        normal: smooth_normal(t, flat, w),
+        flat,
+        tangent: unit_tangent(blend(w, a.tangent, b.tangent, c.tangent)),
+    })
+}
+
 /// The CPU rasteriser the GPU's is tested against: barycentrics at each
 /// texel centre.
 pub fn reference(mesh: &Mesh, page: u32, size: [u32; 2]) -> Page {
     let mut texels = vec![Texel::EMPTY; (size[0] * size[1]) as usize];
     for (i, t) in mesh.tris.iter().enumerate() {
-        let Some(normal) = t.flat_normal() else {
+        if t.flat_normal().is_none() {
             continue;
-        };
+        }
         if t.page != page || bary(t, [0.0; 2]).is_none() {
             continue;
         }
@@ -156,14 +250,7 @@ pub fn reference(mesh: &Mesh, page: u32, size: [u32; 2]) -> Page {
                 if w.iter().any(|&w| w < 0.0) {
                     continue;
                 }
-                let [a, b, c] = t.v;
-                texels[(y * size[0] + x) as usize] = Texel {
-                    tri: i as u32,
-                    chart: t.chart,
-                    position: blend(w, a.position, b.position, c.position),
-                    normal,
-                    tangent: unit_tangent(blend(w, a.tangent, b.tangent, c.tangent)),
-                };
+                texels[(y * size[0] + x) as usize] = texel_on(mesh, i, w).expect("a normal");
             }
         }
     }
@@ -171,6 +258,7 @@ pub fn reference(mesh: &Mesh, page: u32, size: [u32; 2]) -> Page {
         index: page,
         size,
         texels,
+        footprints: None,
     }
 }
 
@@ -232,10 +320,19 @@ pub fn footprint_scale(t: &MeshTri, size: [u32; 2], x: u32, y: u32) -> f32 {
 /// [`FOOTPRINT_REACH`]. The points stay affine in the cell (the GPU's
 /// paths step from the first along x and y). A triangle with no UV area,
 /// or a footprint drawn in to nothing, gives the texel's position.
+///
+/// A resolved page ([`resolve`]) gives its stored points instead.
 pub fn footprint_at(mesh: &Mesh, page: &Page, x: u32, y: u32, k: usize) -> V3 {
     let texel = page.at(x, y);
     if !texel.covered() {
         return texel.position;
+    }
+    if let Some(points) = page
+        .footprints
+        .as_ref()
+        .and_then(|f| f.of((y * page.size[0] + x) as usize))
+    {
+        return points[k];
     }
     let t = &mesh.tris[texel.tri as usize];
     let s = footprint_scale(t, page.size, x, y);
@@ -281,6 +378,275 @@ pub fn bitangent(t: &Texel) -> V3 {
         cross(t.normal, [t.tangent[0], t.tangent[1], t.tangent[2]]),
         t.tangent[3],
     )
+}
+
+/// The world size of a texel of a page of `size` on triangle `t`: the
+/// square root of the world area one texel's UV area covers. `None` for a
+/// triangle of no UV area.
+pub fn texel_world_size(t: &MeshTri, size: [u32; 2]) -> Option<f32> {
+    let [a, b, c] = t.v.map(|v| v.uv);
+    let uv = 0.5
+        * ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs()
+        * size[0] as f32
+        * size[1] as f32;
+    let p = t.v.map(|v| v.position);
+    let world = 0.5 * length(cross(sub(p[1], p[0]), sub(p[2], p[0])));
+    (uv > 0.0).then(|| (world / uv).sqrt())
+}
+
+/// How far above the surface the segment from a texel's centre to a
+/// footprint point runs, and how far short of a hit the point stops.
+pub const SEGMENT_LIFT: f32 = 2e-3;
+
+/// Covered texels whose segments [`resolve`] traces in one call.
+const SEGMENT_BLOCK: usize = 1 << 16;
+
+/// A page's triangles listed under every texel their UV boxes touch.
+struct UvIndex {
+    size: [u32; 2],
+    start: Vec<u32>,
+    tris: Vec<u32>,
+}
+
+impl UvIndex {
+    fn new(mesh: &Mesh, page: u32, size: [u32; 2]) -> Self {
+        let n = (size[0] * size[1]) as usize;
+        let boxes: Vec<(u32, [u32; 4])> = mesh
+            .tris
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.page == page && t.flat_normal().is_some() && bary(t, [0.0; 2]).is_some())
+            .map(|(i, t)| (i as u32, texel_box(t, size)))
+            .collect();
+        let cells = |b: [u32; 4]| (b[1]..=b[3]).flat_map(move |y| (b[0]..=b[2]).map(move |x| (y * size[0] + x) as usize));
+        let mut start = vec![0u32; n + 1];
+        for &(_, b) in &boxes {
+            for j in cells(b) {
+                start[j + 1] += 1;
+            }
+        }
+        for j in 0..n {
+            start[j + 1] += start[j];
+        }
+        let mut next = start.clone();
+        let mut tris = vec![0u32; start[n] as usize];
+        for &(i, b) in &boxes {
+            for j in cells(b) {
+                tris[next[j] as usize] = i;
+                next[j] += 1;
+            }
+        }
+        Self { size, start, tris }
+    }
+
+    /// The triangles whose UV boxes touch texel `(x, y)`.
+    fn at(&self, x: u32, y: u32) -> &[u32] {
+        let j = (y * self.size[0] + x) as usize;
+        &self.tris[self.start[j] as usize..self.start[j + 1] as usize]
+    }
+
+    /// The triangles whose UV boxes touch the texel `q` is in.
+    fn near(&self, q: [f32; 2]) -> &[u32] {
+        let cell = |v: f32, n: u32| ((v * n as f32).floor().max(0.0) as u32).min(n - 1);
+        self.at(cell(q[0], self.size[0]), cell(q[1], self.size[1]))
+    }
+}
+
+/// The texels `t`'s UV box touches, `[x0, y0, x1, y1]` inclusive, clamped
+/// to the page.
+fn texel_box(t: &MeshTri, size: [u32; 2]) -> [u32; 4] {
+    let uv = t.v.map(|v| v.uv);
+    let span = |k: usize| {
+        let lo = uv.iter().map(|q| q[k]).fold(f32::INFINITY, f32::min) * size[k] as f32;
+        let hi = uv.iter().map(|q| q[k]).fold(f32::NEG_INFINITY, f32::max) * size[k] as f32;
+        let clamp = |v: f32| (v.floor().max(0.0) as u32).min(size[k] - 1);
+        (clamp(lo), clamp(hi))
+    };
+    let ((x0, x1), (y0, y1)) = (span(0), span(1));
+    [x0, y0, x1, y1]
+}
+
+/// Whether triangle `t`'s UVs overlap texel `(x, y)`'s square by some
+/// area (a separating-axis test in texel units).
+fn overlaps(t: &MeshTri, size: [u32; 2], x: u32, y: u32) -> bool {
+    let p = t
+        .v
+        .map(|v| [v.uv[0] * size[0] as f32 - x as f32, v.uv[1] * size[1] as f32 - y as f32]);
+    let square = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+    let span = |pts: &[[f32; 2]], a: [f32; 2]| {
+        pts.iter()
+            .map(|q| q[0] * a[0] + q[1] * a[1])
+            .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)))
+    };
+    let mut axes = vec![[1.0, 0.0], [0.0, 1.0]];
+    for i in 0..3 {
+        let (a, b) = (p[i], p[(i + 1) % 3]);
+        axes.push([a[1] - b[1], b[0] - a[0]]);
+    }
+    axes.into_iter().all(|a| {
+        let len = (a[0] * a[0] + a[1] * a[1]).sqrt();
+        if !(len > 0.0) {
+            return true;
+        }
+        let eps = 1e-6 * len;
+        let (t0, t1) = span(&p, a);
+        let (s0, s1) = span(&square, a);
+        t0 < s1 - eps && s0 < t1 - eps
+    })
+}
+
+/// The barycentrics of `t`'s point nearest UV `q`, and its distance from
+/// `q` in texels of a page of `size`. `None` for a triangle of no UV
+/// area.
+fn nearest(t: &MeshTri, q: [f32; 2], size: [u32; 2]) -> Option<([f32; 3], f32)> {
+    let w = bary(t, q)?;
+    if w.iter().all(|&v| v >= 0.0) {
+        return Some((w, 0.0));
+    }
+    let s = [size[0] as f32, size[1] as f32];
+    let p = t.v.map(|v| [v.uv[0] * s[0], v.uv[1] * s[1]]);
+    let q = [q[0] * s[0], q[1] * s[1]];
+    let mut best: Option<([f32; 3], f32)> = None;
+    for i in 0..3 {
+        let j = (i + 1) % 3;
+        let d = [p[j][0] - p[i][0], p[j][1] - p[i][1]];
+        let dd = d[0] * d[0] + d[1] * d[1];
+        let f = if dd > 0.0 {
+            (((q[0] - p[i][0]) * d[0] + (q[1] - p[i][1]) * d[1]) / dd).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let at = [p[i][0] + f * d[0], p[i][1] + f * d[1]];
+        let dist = ((at[0] - q[0]).powi(2) + (at[1] - q[1]).powi(2)).sqrt();
+        if best.is_none_or(|(_, b)| dist < b) {
+            let mut w = [0.0; 3];
+            w[i] = 1.0 - f;
+            w[j] = f;
+            best = Some((w, dist));
+        }
+    }
+    best
+}
+
+/// Gives each uncovered texel of `page` that a triangle overlaps a
+/// receiver at that triangle's point nearest the texel's centre (of
+/// several, the nearest triangle), so a chart's edge texels are sampled
+/// rather than filled. Returns how many texels it gave one.
+pub fn edge_receivers(mesh: &Mesh, page: &mut Page) -> usize {
+    let index = UvIndex::new(mesh, page.index, page.size);
+    edge_receivers_in(mesh, page, &index)
+}
+
+fn edge_receivers_in(mesh: &Mesh, page: &mut Page, index: &UvIndex) -> usize {
+    let [w, h] = page.size;
+    let found: Vec<Option<Texel>> = crate::transport::par_map((w * h) as usize, |i| {
+        if page.texels[i].covered() {
+            return None;
+        }
+        let (x, y) = ((i % w as usize) as u32, (i / w as usize) as u32);
+        let q = [(x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32];
+        let mut best: Option<(usize, [f32; 3], f32)> = None;
+        for &j in index.at(x, y) {
+            let t = &mesh.tris[j as usize];
+            if !overlaps(t, page.size, x, y) {
+                continue;
+            }
+            let Some((b, d)) = nearest(t, q, page.size) else {
+                continue;
+            };
+            if best.is_none_or(|(_, _, bd)| d < bd) {
+                best = Some((j as usize, b, d));
+            }
+        }
+        best.and_then(|(j, b, _)| texel_on(mesh, j, b))
+    });
+    let mut count = 0;
+    for (i, t) in found.into_iter().enumerate() {
+        if let Some(t) = t {
+            page.texels[i] = t;
+            count += 1;
+        }
+    }
+    count
+}
+
+/// Footprint point `k` of covered texel `(x, y)` before its segment is
+/// traced: the cell centre on the texel's triangle, on the triangle of the
+/// same chart that covers its UV, or at the nearest point of the texel's
+/// own triangle.
+fn footprint_point(mesh: &Mesh, page: &Page, index: &UvIndex, x: u32, y: u32, k: usize) -> V3 {
+    let texel = page.at(x, y);
+    let own = texel.tri as usize;
+    let t = &mesh.tris[own];
+    let q = [
+        (x as f32 + ((k % 4) as f32 + 0.5) / 4.0) / page.size[0] as f32,
+        (y as f32 + ((k / 4) as f32 + 0.5) / 4.0) / page.size[1] as f32,
+    ];
+    let on = |t: &MeshTri, w: [f32; 3]| blend(w, t.v[0].position, t.v[1].position, t.v[2].position);
+    if let Some(w) = bary(t, q).filter(|w| w.iter().all(|&v| v >= 0.0)) {
+        return on(t, w);
+    }
+    for &j in index.near(q) {
+        let o = &mesh.tris[j as usize];
+        if j as usize == own || o.chart != t.chart {
+            continue;
+        }
+        if let Some(w) = bary(o, q).filter(|w| w.iter().all(|&v| v >= 0.0)) {
+            return on(o, w);
+        }
+    }
+    match nearest(t, q, page.size) {
+        Some((w, _)) => on(t, w),
+        None => texel.position,
+    }
+}
+
+/// Makes `page`'s receivers leak-free (lighting-tiers.md, "No leaks, no
+/// seams"): [`edge_receivers`], then every covered texel's 16 footprint
+/// positions stored ([`footprint_point`]), each pulled back to where the
+/// segment from the texel's centre to it, lifted by [`SEGMENT_LIFT`],
+/// first meets geometry. `trace` traces rays as [`crate::gpu::Tracer::trace`]
+/// does. Returns how many edge texels it gave a receiver.
+pub fn resolve(mesh: &Mesh, page: &mut Page, trace: &dyn Fn(&[Ray]) -> Vec<Record>) -> usize {
+    let index = UvIndex::new(mesh, page.index, page.size);
+    let edges = edge_receivers_in(mesh, page, &index);
+    let w = page.size[0] as usize;
+    let covered: Vec<usize> = (0..page.texels.len()).filter(|&i| page.texels[i].covered()).collect();
+    let mut points: Vec<[V3; FOOTPRINT]> = crate::transport::par_map(covered.len(), |c| {
+        let i = covered[c];
+        let (x, y) = ((i % w) as u32, (i / w) as u32);
+        std::array::from_fn(|k| footprint_point(mesh, page, &index, x, y, k))
+    });
+    for first in (0..covered.len()).step_by(SEGMENT_BLOCK) {
+        let mut rays = Vec::new();
+        let mut whom = Vec::new();
+        for c in first..(first + SEGMENT_BLOCK).min(covered.len()) {
+            let t = &page.texels[covered[c]];
+            let from = add(t.position, scale(t.flat, SEGMENT_LIFT));
+            for (k, p) in points[c].iter().enumerate() {
+                let d = sub(add(*p, scale(t.flat, SEGMENT_LIFT)), from);
+                let len = length(d);
+                if !(len > SEGMENT_LIFT) {
+                    continue;
+                }
+                rays.push(Ray::new(from, scale(d, 1.0 / len), len));
+                whom.push((c, k, len));
+            }
+        }
+        for (rec, &(c, k, len)) in trace(&rays).iter().zip(&whom) {
+            if let Some(hit) = rec.hit() {
+                let centre = page.texels[covered[c]].position;
+                let s = ((hit.t - SEGMENT_LIFT).max(0.0) / len).min(1.0);
+                points[c][k] = add(centre, scale(sub(points[c][k], centre), s));
+            }
+        }
+    }
+    let mut at = vec![NONE; page.texels.len()];
+    for (c, &i) in covered.iter().enumerate() {
+        at[i] = c as u32;
+    }
+    page.footprints = Some(Footprints { index: at, points });
+    edges
 }
 
 /// The vertex the shader reads: 64 bytes.
@@ -412,7 +778,7 @@ impl Rasteriser {
                 verts.push(GpuVertex {
                     position: v.position,
                     tri: i as u32,
-                    normal: n,
+                    normal: vertex_normal(&v, n),
                     chart: t.chart,
                     tangent: v.tangent,
                     uv: v.uv,
@@ -440,11 +806,16 @@ impl Rasteriser {
                 if ids[i][0] == 0 {
                     continue;
                 }
+                let tri = ids[i][0] - 1;
+                let flat = mesh.tris[tri as usize]
+                    .flat_normal()
+                    .expect("a drawn triangle has a normal");
                 *t = Texel {
-                    tri: ids[i][0] - 1,
+                    tri,
                     chart: ids[i][1],
                     position: [pos[i][0], pos[i][1], pos[i][2]],
-                    normal: [normal[i][0], normal[i][1], normal[i][2]],
+                    normal: settle_normal([normal[i][0], normal[i][1], normal[i][2]], flat),
+                    flat,
                     tangent: unit_tangent(tangent[i]),
                 };
             }
@@ -453,6 +824,7 @@ impl Rasteriser {
             index: page,
             size,
             texels,
+            footprints: None,
         }
     }
 
@@ -697,6 +1069,181 @@ mod tests {
         assert!(f.iter().all(|p| (p[2] - 1.0).abs() < 1e-6));
         let mean = f.iter().map(|p| p[0]).sum::<f32>() / 16.0;
         assert!((mean - t.position[0]).abs() < 1e-4);
+    }
+
+    /// "No leaks, no seams", row 2: a texel on a chart's edge whose centre
+    /// no triangle covers, but whose square the chart overlaps, is a
+    /// receiver at the triangle's nearest point, so it is sampled rather
+    /// than filled; a texel the chart does not reach stays uncovered.
+    #[test]
+    fn an_edge_texel_is_sampled_not_filled() {
+        let mesh = Mesh {
+            tris: quad_pair(0, 5, 1.0),
+        };
+        let mut page = reference(&mesh, 0, [16, 16]);
+        // The chart spans u 0.1234..0.8123 (texels 1.97 to 13.0) and v
+        // 0.1567..0.7891 (texels 2.51 to 12.6).
+        assert!(!page.at(1, 5).covered() && !page.at(8, 2).covered());
+        let before = page.covered();
+        let edges = edge_receivers(&mesh, &mut page);
+        assert_eq!(page.covered(), before + edges);
+        for (x, y) in [(1, 5), (8, 2), (1, 2)] {
+            let t = page.at(x, y);
+            assert!(t.covered(), "({x}, {y}) is sampled");
+            assert_eq!(t.chart, 5);
+            assert_eq!(t.normal, [0.0, 0.0, 1.0]);
+            assert_eq!(t.flat, [0.0, 0.0, 1.0]);
+        }
+        // The nearest point of the chart: on its left edge, at the
+        // texel's own v.
+        let left = page.at(1, 5).position;
+        assert!((left[0] - 1.234).abs() < 1e-4, "{left:?}");
+        assert!((left[1] - 5.5 / 16.0 * 10.0).abs() < 1e-4, "{left:?}");
+        let corner = page.at(1, 2).position;
+        assert!((corner[0] - 1.234).abs() < 1e-4 && (corner[1] - 1.567).abs() < 1e-4, "{corner:?}");
+        for (x, y) in [(0, 5), (8, 1), (13, 7), (8, 13)] {
+            assert!(!page.at(x, y).covered(), "({x}, {y}) is outside the chart");
+        }
+    }
+
+    /// A ridge cut into two flat triangles (a rock's facets) with vertex
+    /// normals shared along it: a texel's normal is the vertex normals
+    /// interpolated, so it turns smoothly across the ridge, while the
+    /// flat normal jumps by the facets' angle.
+    #[test]
+    fn a_texel_normal_is_smooth_across_a_facet_edge() {
+        // Two faces leaning 30 degrees either side of +z, meeting along
+        // the ridge x = 0.
+        let (s, c) = (30f32.to_radians().sin(), 30f32.to_radians().cos());
+        let left_n = [-s, 0.0, c];
+        let right_n = [s, 0.0, c];
+        let up = [0.0, 0.0, 1.0];
+        let h = 4.0 * s / c;
+        let v = |position: V3, normal: V3, uv: [f32; 2]| Vertex {
+            position,
+            normal,
+            tangent: [1.0, 0.0, 0.0, 1.0],
+            uv,
+        };
+        let (r0, r1) = ([0.0, 0.0, h], [0.0, 8.0, h]);
+        let (l0, l1) = ([-4.0, 0.0, 0.0], [-4.0, 8.0, 0.0]);
+        let (q0, q1) = ([4.0, 0.0, 0.0], [4.0, 8.0, 0.0]);
+        let uv = |p: V3| [(p[0] + 4.0) / 8.0 * 0.98 + 0.0101, p[1] / 8.0 * 0.98 + 0.0101];
+        let tri = |a: (V3, V3), b: (V3, V3), c: (V3, V3)| MeshTri {
+            v: [v(a.0, a.1, uv(a.0)), v(b.0, b.1, uv(b.0)), v(c.0, c.1, uv(c.0))],
+            page: 0,
+            chart: 0,
+        };
+        let mesh = Mesh {
+            tris: vec![
+                tri((l0, left_n), (r0, up), (r1, up)),
+                tri((l0, left_n), (r1, up), (l1, left_n)),
+                tri((r0, up), (q0, right_n), (q1, right_n)),
+                tri((r0, up), (q1, right_n), (r1, up)),
+            ],
+        };
+        let page = reference(&mesh, 0, [32, 32]);
+        let y = 16;
+        let row: Vec<&Texel> = (0..32).map(|x| page.at(x, y)).filter(|t| t.covered()).collect();
+        assert!(row.len() > 28);
+        let mut max_turn = 0.0f32;
+        for pair in row.windows(2) {
+            assert!((length(pair[0].normal) - 1.0).abs() < 1e-4);
+            max_turn = max_turn.max(1.0 - dot(pair[0].normal, pair[1].normal));
+        }
+        // Neighbours turn by a 16th of the facets' 60 degrees at most
+        // (one texel of 32 across a 30 degree ramp each side), never by
+        // the whole crease.
+        assert!(max_turn < 1.0 - (6f32).to_radians().cos(), "turn {max_turn}");
+        let crease = row
+            .windows(2)
+            .map(|p| 1.0 - dot(p[0].flat, p[1].flat))
+            .fold(0.0f32, f32::max);
+        assert!(crease > 1.0 - (55f32).to_radians().cos(), "flat normals jump {crease}");
+        // At the ridge the normal is near +z; at the outer edges, the
+        // faces' own.
+        let mid = row[row.len() / 2].normal;
+        assert!(mid[2] > 0.99, "{mid:?}");
+        assert!(dot(row[0].normal, left_n) > 0.99 && dot(row[row.len() - 1].normal, right_n) > 0.99);
+        // Flat stays the face's own.
+        assert!(dot(row[0].flat, left_n) > 0.9999);
+    }
+
+    /// "No leaks, no seams", row 1: a floor chart runs under a wall. A
+    /// texel beside the wall keeps every footprint point on its own side
+    /// of it: the segment from its centre ends at the wall's face.
+    #[test]
+    fn a_footprint_stops_at_the_wall_it_runs_under() {
+        use crate::rooms::walls;
+        let (mut tris, mesh) = walls::floor();
+        // The wall: x 3.9 to 5.1, its faces inside texels 15 and 20.
+        let (back, front) = (3.9, 5.1);
+        tris.extend(walls::open_box([back, -10.0, 0.0], [front, 10.0, 4.0]));
+        let scene = walls::scene(&tris);
+        let mut page = reference(&mesh, 0, walls::SIZE);
+        resolve(&mesh, &mut page, &|r: &[Ray]| walls::cpu_trace(&scene, r));
+        let mut checked = 0;
+        for y in 0..walls::SIZE[1] {
+            for x in 0..walls::SIZE[0] {
+                let t = page.at(x, y);
+                if !t.covered() {
+                    continue;
+                }
+                let centre = t.position[0];
+                for p in footprint(&mesh, &page, x, y) {
+                    assert!(p[2].abs() < 1e-5, "on the floor: {p:?}");
+                    if centre > front {
+                        assert!(p[0] >= front, "texel ({x}, {y}) in front reaches {p:?}");
+                        checked += 1;
+                    } else if centre < back {
+                        assert!(p[0] <= back, "texel ({x}, {y}) behind reaches {p:?}");
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        assert!(checked > 16 * 30 * 16, "{checked} points checked");
+        // The texels that straddle a face keep a full footprint on their
+        // own side, the points under the wall drawn to the face.
+        let f = footprint(&mesh, &page, 20, 8);
+        assert!(f.iter().any(|p| (p[0] - front).abs() < 0.01), "{f:?}");
+        // Unresolved, the same texel's footprint runs under the wall.
+        let bare = reference(&mesh, 0, walls::SIZE);
+        assert!(footprint(&mesh, &bare, 20, 8).iter().any(|p| p[0] < front));
+    }
+
+    /// "No leaks, no seams", row 1: a footprint point past its triangle
+    /// moves to the triangle of its chart that covers its UV, and only
+    /// where none does to its own triangle's nearest point; it never
+    /// leaves the chart's surface.
+    #[test]
+    fn a_footprint_point_past_its_triangle_lands_on_the_chart() {
+        let mesh = Mesh {
+            tris: quad_pair(0, 5, 0.0),
+        };
+        let mut page = reference(&mesh, 0, [16, 16]);
+        resolve(&mesh, &mut page, &|r: &[Ray]| vec![Record::MISS; r.len()]);
+        let (lo, hi) = ([1.234, 1.567], [8.123, 7.891]);
+        for y in 0..16 {
+            for x in 0..16 {
+                if !page.at(x, y).covered() {
+                    continue;
+                }
+                for p in footprint(&mesh, &page, x, y) {
+                    assert!(
+                        p[0] >= lo[0] - 1e-4 && p[0] <= hi[0] + 1e-4 && p[1] >= lo[1] - 1e-4 && p[1] <= hi[1] + 1e-4,
+                        "({x}, {y}): {p:?} leaves the chart"
+                    );
+                }
+            }
+        }
+        // Inside the chart a texel's points are its cell centres, as on
+        // the plane, whichever triangle each lies on.
+        let f = footprint(&mesh, &page, 7, 7);
+        let bare = reference(&mesh, 0, [16, 16]);
+        for (a, b) in f.iter().zip(footprint(&mesh, &bare, 7, 7)) {
+            assert!(length(sub(*a, b)) < 1e-4);
+        }
     }
 
     /// The slice's raster proof: the GPU's coverage and everything it

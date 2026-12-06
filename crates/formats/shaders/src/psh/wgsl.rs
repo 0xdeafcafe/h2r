@@ -1368,7 +1368,8 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             && matches!(textures[i], Some(TextureDim::D2 | TextureDim::Cube))
     });
     // A cube on the bump stage (Delta's temple pools) is read along the
-    // water's reflection ([`super::ssr::WGSL_POOL_CUBE`]).
+    // view's reflection off the water, rebuilt from the fresnel stage's
+    // coordinate ([`super::ssr::WGSL_POOL_CUBE`]).
     let pool_cube = pool.is_some_and(|i| textures[i] == Some(TextureDim::Cube));
     // An object's marked cube falls back to the live environment probe;
     // a water pass keeps its own mirror.
@@ -1702,8 +1703,8 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                 // the image at the bumped coordinates.
                 let fetch = if textures[i] == Some(TextureDim::Cube) {
                     format!(
-                        "let r = xps_ssr_pool_r({}, bump);\n        t{i} = xps_ssr_fetch_pool({}, bump);",
-                        bump_cube_coordinate(&tc),
+                        "let r = xps_ssr_pool_r(i.t{}, bump);\n        t{i} = xps_ssr_fetch_pool_cube({}, r);",
+                        super::ssr::POOL_VIEW_COORD,
                         sample("r")
                     )
                 } else {

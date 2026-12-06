@@ -7,13 +7,15 @@ use std::sync::{
 };
 
 use agent_proto::{
-    CaptureCamera, CurrentView, CurrentViewParams, RpcError, SpawnViewParams, ViewParams, ViewRequest, code, method,
+    CaptureCamera, CurrentView, CurrentViewParams, FlycamParams, FlycamReply, RpcError, SpawnViewParams,
+    ViewParams, ViewRequest, code, method,
 };
 use guest_layout::{GuestMemory, points};
 use engine::render_loop::views::VIEW_STRIDE;
 use hooks::Builder;
 use serde_json::{Value, json};
 
+use crate::agent_flycam::{Flycam, Placed};
 use crate::coop_players::layout::SCENARIO_STARTS;
 use crate::spectator_view::{Pose, draw_world_view, drawn_view};
 
@@ -57,6 +59,18 @@ impl View {
     fn resolve(&self, m: &dyn GuestMemory) -> Option<(Pose, Option<f32>)> {
         (GuestMemory::u32(m, points::SCENARIO.base).ok() == Some(self.scenario))
             .then_some((self.pose, self.fov))
+    }
+
+    /// The free camera as a private view.
+    fn flown(placed: Placed) -> Self {
+        Self {
+            origin: Origin::Eye,
+            scenario: placed.scenario,
+            pose: placed.pose,
+            fov: Some(placed.fov),
+            placed: AtomicBool::new(false),
+            drawn: AtomicBool::new(false),
+        }
     }
 
     fn reply(&self) -> Value {
@@ -150,6 +164,19 @@ fn current(
     })
 }
 
+/// Where a flight starts: the view being drawn for seat 0, the private one
+/// if there is one, with its lens.
+fn flight_start(m: &dyn GuestMemory, private: Option<&View>) -> Result<Placed, RpcError> {
+    let view = current(m, 0, private)?;
+    let scenario =
+        loaded_scenario(m).ok_or_else(|| RpcError::new(code::UNAVAILABLE, "no scenario loaded"))?;
+    Ok(Placed {
+        scenario,
+        pose: Pose { position: view.eye, yaw: view.yaw, pitch: view.pitch },
+        fov: view.fov,
+    })
+}
+
 /// The loaded scenario's player starting locations: the same block the
 /// scenario editor calls StartingLocations.
 pub struct Starts {
@@ -209,13 +236,33 @@ fn spawn(m: &dyn GuestMemory, index: u32, yaw_offset: f32) -> Result<View, RpcEr
     })
 }
 
-#[derive(Default)]
 pub struct SpawnViews {
     active: AtomicBool,
     selected: Mutex<Option<Arc<View>>>,
+    /// The free camera `render.flycam` flies. It and the selected view
+    /// are the one private camera: starting either ends the other.
+    fly: Arc<Flycam>,
+}
+
+impl Default for SpawnViews {
+    fn default() -> Self {
+        Self::with_flycam(crate::agent_flycam::shared())
+    }
 }
 
 impl SpawnViews {
+    /// The views with `fly` as their free camera (a test's own).
+    pub fn with_flycam(fly: Arc<Flycam>) -> Self {
+        Self { active: AtomicBool::new(false), selected: Mutex::new(None), fly }
+    }
+
+    /// The private view to draw and report now: the selected one, or the
+    /// free camera's pose.
+    fn private(&self) -> Option<Arc<View>> {
+        let selected = self.selected.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        selected.or_else(|| self.fly.placed().map(|placed| Arc::new(View::flown(placed))))
+    }
+
     /// A reset, a map change or a new game releases the camera; a pending
     /// request answers `INTERRUPTED`.
     fn release(&self) {
@@ -223,6 +270,7 @@ impl SpawnViews {
     }
 
     fn select(&self, view: Option<Arc<View>>) {
+        self.fly.stop();
         let mut selected = self.selected.lock().unwrap_or_else(|e| e.into_inner());
         self.active.store(view.is_some(), Ordering::Release);
         *selected = view;
@@ -239,13 +287,8 @@ impl SpawnViews {
             hooks::Kind::Before,
             "draw agent spawn camera",
             move |rt, records| {
-                if views.active.load(Ordering::Acquire) {
-                    let selected = views
-                        .selected
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .clone();
-                    if let Some(view) = selected {
+                if views.active.load(Ordering::Acquire) || views.fly.is_on() {
+                    if let Some(view) = views.private() {
                         let drawn = draw_world_view(&mut *rt.memory(), records, scratch, |m, _| {
                             view.resolve(m)
                         });
@@ -304,6 +347,7 @@ impl SpawnViews {
 
     pub fn install_method(self: &Arc<Self>, agent: &agent::Agent) {
         self.install_current(agent);
+        self.install_flycam(agent);
         let views = self.clone();
         agent.add_game_method(
             method::RENDER_SPAWN_VIEW,
@@ -347,6 +391,50 @@ impl SpawnViews {
         );
     }
 
+    /// `render.flycam`: on starts the free camera at the view the game
+    /// draws for seat 0 (or the private one); off gives the view back.
+    fn install_flycam(self: &Arc<Self>, agent: &agent::Agent) {
+        let views = self.clone();
+        agent.add_game_method(method::RENDER_FLYCAM, agent::Access::Act, move |params, ctx| {
+            let request = if params.is_null() {
+                FlycamParams::default()
+            } else {
+                serde_json::from_value::<FlycamParams>(params).map_err(|err| invalid(err.to_string()))?
+            }
+            .check()
+            .map_err(invalid)?;
+            if let Some(speed) = request.speed {
+                views.fly.set_speed(speed);
+            }
+            match request.on {
+                Some(true) if !views.fly.is_on() => {
+                    let private = views.private();
+                    let placed = ctx.read_guest(|m| flight_start(m, private.as_deref()))??;
+                    // The free camera replaces a selected private view.
+                    views.select(None);
+                    views.fly.start(placed);
+                }
+                Some(false) => views.fly.stop(),
+                _ => {}
+            }
+            serde_json::to_value(views.flycam_reply())
+                .map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
+        });
+    }
+
+    fn flycam_reply(&self) -> FlycamReply {
+        let placed = self.fly.placed();
+        let (yaw, pitch) = placed.map(|p| (p.pose.yaw, p.pose.pitch)).unzip();
+        FlycamReply {
+            on: placed.is_some(),
+            speed: self.fly.speed(),
+            eye: placed.map(|p| p.pose.position),
+            yaw,
+            pitch,
+            fov: placed.map(|p| p.fov),
+        }
+    }
+
     /// `render.view.current`: read-only, at the tick boundary.
     pub fn install_current(self: &Arc<Self>, agent: &agent::Agent) {
         let views = self.clone();
@@ -361,11 +449,7 @@ impl SpawnViews {
                         .map_err(|err| invalid(err.to_string()))?
                 };
                 let seat = request.check().map_err(invalid)?;
-                let private = views
-                    .selected
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .clone();
+                let private = views.private();
                 let view = ctx.read_guest(|m| current(m, seat, private.as_deref()))??;
                 serde_json::to_value(view).map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
             },
@@ -699,6 +783,48 @@ mod tests {
         let view = current(&other, 0, Some(&private)).unwrap();
         assert!(!view.private);
         assert_eq!(view.eye, [1.0, 2.0, 3.0]);
+    }
+
+    #[test]
+    fn a_flight_starts_at_the_drawn_view_and_is_the_private_camera() {
+        let m = drawn();
+        let fly = Arc::new(Flycam::default());
+        let views = SpawnViews::with_flycam(fly.clone());
+        let placed = flight_start(&m, views.private().as_deref()).unwrap();
+        assert_eq!(placed.pose.position, [1.0, 2.0, 3.0]);
+        assert_eq!(placed.scenario, 0x1000);
+        assert!((placed.fov - 90.0).abs() < 1e-3);
+        fly.start(placed);
+        // It is what is drawn, and what render.view.current reports.
+        let private = views.private().unwrap();
+        assert_eq!(private.resolve(&m).unwrap().0.position, [1.0, 2.0, 3.0]);
+        let view = current(&m, 0, Some(&private)).unwrap();
+        assert!(view.private);
+        assert_eq!(view.eye, [1.0, 2.0, 3.0]);
+        assert!((view.fov - 90.0).abs() < 1e-3);
+        let reply = views.flycam_reply();
+        assert!(reply.on && reply.eye == Some([1.0, 2.0, 3.0]) && reply.fov.is_some());
+        // Another scenario loaded: it is not drawn.
+        let mut other = drawn();
+        other.put_u32(points::SCENARIO.base, 0x1100);
+        assert!(views.private().unwrap().resolve(&other).is_none());
+    }
+
+    #[test]
+    fn a_selected_view_a_reset_and_a_map_change_end_the_flight() {
+        let m = drawn();
+        let start = |views: &SpawnViews| {
+            views.fly.start(flight_start(&m, None).unwrap());
+            assert!(views.flycam_reply().on);
+        };
+        let views = SpawnViews::with_flycam(Arc::new(Flycam::default()));
+        start(&views);
+        views.select(Some(Arc::new(eye_view(&m, pose_request(None)))));
+        assert!(!views.flycam_reply().on, "render.view takes the camera");
+        start(&views);
+        views.release();
+        assert!(!views.flycam_reply().on, "a reset or a new game gives the view back");
+        assert!(views.private().is_none());
     }
 
     fn eye_view(m: &FakeGuest, request: ViewRequest) -> View {

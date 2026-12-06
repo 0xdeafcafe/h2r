@@ -45,6 +45,7 @@ h2 agent render.parity '{"arm": true}'
 | `render.compare` | read | `{a, b, diff?}`: two PNG paths, and where to write a difference image | `{size: [w, h], differing, max_channel, mean, first: [x, y] \| null, within_bar, diff?}` |
 | `render.spawn_view` | act | `{index, yaw_offset?}` or `{reset: true}` | `{index, count, position: [x,y,z], yaw}` or `{reset: true}` |
 | `render.view` | act | `{eye: [x,y,z], yaw, pitch, fov?}` or `{reset: true}` | `{eye, yaw, pitch, fov}` or `{reset: true}` |
+| `render.flycam` | act | `{on?: bool, speed?}`: `{}` reads | `{on, speed, eye?, yaw?, pitch?, fov?}`: the pose while on |
 | `render.view.current` | read | `{seat?}` | `{eye: [x,y,z], yaw, pitch, fov, private?}` |
 | `render.head` | act | `{player?, yaw, pitch}` or `{reset: true}` | `null` |
 | `head.testcard` | act | `{on: bool}` | `{on, was}` |
@@ -137,6 +138,62 @@ h2 agent render.parity '{"arm": true}'
   `CurrentViewParams` and `CurrentView` in
   `crates/extensions/agent-proto/src/render.rs`, the method in
   `crates/extensions/game-core/src/agent_spawn_view.rs`. The private camera is a spectator view: a pose replayed from the player's eye also draws that player's own body, which can cover part of the picture.
+- **`render.flycam`.** Turns the local player's own view into a free
+  camera the player flies, to frame a shot that a following
+  `render.capture` or `render.view.current` then names. It works in any
+  live game, the campaign included, not only Theater. `{on: true}` starts
+  the camera at the view the game draws for seat 0 (the private
+  `render.view` camera's pose if one is selected, which it replaces), with
+  that view's lens; `{on: false}` gives the view back to the player;
+  `{}` reads the state. `speed` is a multiple of Theater's free camera
+  (0.05 to 50, default 1) and is kept while the game runs. The reply is
+  `{on, speed}` and, while on, the pose in `render.view`'s conventions
+  (`eye`, `yaw`, `pitch`, `fov`). Starting needs a drawn view and a loaded
+  scenario (`UNAVAILABLE` otherwise); a bad `speed` or unknown params give
+  `INVALID_PARAMS`.
+
+  The player's own input flies it:
+
+  | Control | Pad | Keyboard and mouse (default bindings) |
+  |---|---|---|
+  | Move, strafe | left stick | W A S D |
+  | Look | right stick | mouse |
+  | Up, down | right and left trigger, or A and the left stick's click | left mouse button and G (the triggers), Space and Ctrl |
+  | Boost (4x) | either bumper | F or R (Shift when bound to Black or White in the bindings file) |
+  | Speed x2, x0.5 | D-pad up, down | arrow up, down |
+  | Leave the camera | B | the key bound to B |
+
+  A D-pad press steps the speed within 0.05 to 50, as `speed` does. The B
+  that ends the flight is kept from the game until it is let go, so the
+  unit doesn't melee. Player one's pad reaches the gate through the
+  keyboard merge, whose face buttons and bumpers are bits too
+  (`HostPadState::from_gamepad`), so A and the bumpers act on an Xbox pad.
+
+  While it is on the game is handed neutral pads (`agent_flycam::gate`,
+  added to the input manager after the debug menu's, so an open menu keeps
+  the pad), so the unit stands still, and `render.view.current` reports the
+  camera with `private: true`. The movement is Theater's free camera:
+  `spectator_view::Pose::fly`, which `ReplayCamera::control` uses for its
+  free mode too, at Theater's 6 world units and 2 radians a second.
+  `render.view` or `render.spawn_view` (either replaces the camera),
+  `render.view {reset: true}`, a map change or a new game turn it off, and
+  the camera is drawn only while the scenario it started in is loaded.
+
+  Paused, the camera keeps moving: the step runs on each input sync over
+  the wall time since the last (at most 0.1 s), not on a game tick. A pause
+  that holds the game thread (`session.pause`, and `host.pause` as the
+  window applies it) draws no new frame, so the picture changes when the
+  game next draws one: `host.step` for one tick, or a resume. The setup is
+  pause, fly, `host.step`, `render.capture`.
+
+  Mouse look over a held game reads as unspent motion and keeps turning
+  the camera until the input layer drops it (a second at most).
+
+  Types: `FlycamParams` and `FlycamReply` in `crates/extensions/agent-proto/src/render.rs`; the
+  method in `crates/extensions/game-core/src/agent_spawn_view.rs`, the
+  camera and its gate in `crates/extensions/game-core/src/agent_flycam.rs`.
+  The debug menu's View page has **Free camera**, **Camera speed** and
+  **Teleport to camera** (`sim.state.set` to the camera's eye and facing).
 - **`render.head`.** Turns the drawn camera of local player `player`
   (0 to 3, default 0) by a view-only head-look offset: `yaw` and
   `pitch` in radians, in `render.view`'s conventions (yaw about +z from
@@ -575,8 +632,8 @@ h2 agent render.parity '{"arm": true}'
   `window`, the element's two depth words (`extent`) and the view depth
   in world units the sheet stands at (`depth`, from
   `native_render::weather_scene::placed`; absent when the placement
-  refuses the plate). The plate covers what lies further than `depth`,
-  so a brightness step across the frame at that view depth is the plate;
+  refuses the plate). The plate fades in over what lies further than
+  `depth`, full by `extent[1]` ([native-particles.md](../../rewrites/native-render/objects/native-particles.md#weather));
   `pass.weather` skips the plates alone ([agent-api-edit.md](agent-api-edit.md),
   "Pass toggles"). An item in the wrong view draws under
   that view's camera: a projectile's ribbon or glow belongs to the game
@@ -700,10 +757,6 @@ h2 agent render.parity '{"arm": true}'
   `scene_decorator_items_skipped`, `scene_decorator_draws_unready`,
   `scene_decorator_draws_state` and `scene_decorator_views_declined`
   (native-decorators.md),
-  `scene_shadow_chains_private` (object masks
-  drawn into a private chain) and `scene_shadow_chains_spilled` (of
-  those, chains copied back to target 10 for the guest's filter)
-  ([native-shadow-layers.md](../../rewrites/native-render/lighting/native-shadow-layers.md)),
   `scene_fog_views`, `scene_fog_gate_held`, `scene_fog_drawn`,
   `scene_fog_parts` and the same four for `scene_water_` (late layers
   written, of those whose gate held, those the native stage took, and
@@ -955,3 +1008,34 @@ h2 agent render.parity '{"arm": true}'
   ```sh
   diff <(jq -c '.rows[]' off-hashes.json) <(jq -c '.rows[]' on-hashes.json) | head
   ```
+
+### Lightmap source of the world draws
+
+`lighting.state` ([agent-api.md](agent-api.md#lighting-where-each-bsps-lightmaps-come-from))
+says what each BSP's world draws its lightmaps from, so a check of the
+Lightmaps and Lighting rows reads what the frame drew, not only what the
+loader took.
+
+| Field | Read it as |
+|---|---|
+| `bsps[].source` | what the loader took: `bundle`, `stale` or `retail` |
+| `bsps[].installed`, `refused` | whether the world bound that bundle (`ProgramSet::install_bundle`) and why not. A refused bundle draws nowhere, so the rows change no world pixel |
+| `drawn` | the last frame walk's world draws of lightmapped parts by the light their lightmap stage drew (`ProgramSet::lit_batch_pick`, counted in `GpuWorld::selection_packets` and `record_spans`, closed at the next walk's start: `bundle_world::DRAWN`) |
+
+| Rows | `drawn` holds |
+|---|---|
+| Lightmaps Retail, any Lighting but Dynamic | `retail` |
+| Lightmaps Retail, Lighting Dynamic | `sun_split` where the BSP has a sun bake, else `retail` |
+| Lightmaps Rebaked, Lighting Retail or Vibey | `bundle` where `installed`, else `retail` |
+| Lightmaps Rebaked, Lighting Dynamic | `bundle_live` where `installed`, else as Lightmaps Retail; a mirror's or probe face's world counts as `bundle` (a reflection keeps the baked shade) |
+
+```sh
+h2 agent lighting.state | jq '{bsps: [.bsps[] | {bsp, source, installed, refused}], drawn}'
+h2 agent settings.set '{"key":"graphics.lightmaps","value":1}'
+h2 agent lighting.state | jq .drawn   # a frame later: bundle > 0 and retail 0 on a bound BSP
+```
+
+A private capture (`render.capture` with `lighting`) is a walk of its
+own, so `drawn` read after one may be the capture's or the display's
+next walk. Set the rows with `settings.set` and read `drawn` from the
+display's frames.
