@@ -271,11 +271,12 @@ fn object_scene(g: &mut Guest) {
             g.set_u32(DATUM + at + 4 * k as u32, f(c)).unwrap();
         }
     }
-    g.set_u16(DATUM + 0x116, 0x100).unwrap();
+    // Node matrices past the header: `+0x116` and `+0x11a` are offsets in it.
+    g.set_u16(DATUM + 0x116, 0x300).unwrap();
     let axes = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
     let with = |p: [f32; 3]| -> [f32; 13] { std::array::from_fn(|k| if k == 0 { 3.0 } else if k < 10 { axes[k - 1] } else { p[k - 10] }) };
-    set_matrix(g, DATUM + 0x100, with([1.0, 2.0, 3.0]));
-    set_matrix(g, DATUM + 0x134, with([4.0, 5.0, 6.0]));
+    set_matrix(g, DATUM + 0x300, with([1.0, 2.0, 3.0]));
+    set_matrix(g, DATUM + 0x334, with([4.0, 5.0, 6.0]));
 
     g.set_u32(data::TAG_INSTANCES, TAGS).unwrap();
     for (index, at) in [(3, OBJECT_DEF), (4, MODEL), (5, COLL), (6, PHMO)] {
