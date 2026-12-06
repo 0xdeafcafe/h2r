@@ -319,7 +319,7 @@ fn a_levels_own_tag_from_an_earlier_import_is_put_again() {
         converter: 9,
         variant: None,
     };
-    let lightmap = k(b"bitm", "halo1\\scenarios\\multi\\h1_gephyrophobia\\h1_gephyrophobia_lightmap");
+    let lightmap = k(b"bitm", "scenarios\\multi\\h1_gephyrophobia\\h1_gephyrophobia_lightmap");
     let own = [entry("gephyrophobia")];
     assert!(!level_held(&own, "gephyrophobia", false));
     assert!(level_made(&lightmap, level_held(&own, "gephyrophobia", false)));

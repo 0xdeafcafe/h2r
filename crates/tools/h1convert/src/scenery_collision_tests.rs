@@ -430,7 +430,7 @@ fn a_run_already_in_the_block_is_shared_and_a_new_one_overlaps_its_tail() {
 
 #[test]
 fn a_run_past_65535_starts_wide_and_one_past_the_leafs_23_bits_is_refused() {
-    let mut refs = vec![r(0, 1); MAX_INDEX + 1];
+    let mut refs = vec![r(0, 1); 0x10000];
     let mut runs = Runs::new(&refs);
     // A leaf's flags byte carries the start's bits 16 to 22.
     assert_eq!(runs.place(&mut refs, &[vec![r(1, 1)]]).unwrap(), 0x10000);
