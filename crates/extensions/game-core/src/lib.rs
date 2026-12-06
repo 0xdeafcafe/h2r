@@ -28,6 +28,7 @@ pub mod appearance;
 pub mod agent_frames;
 pub mod coverage_ledger;
 pub mod profile_entries;
+pub mod agent_flycam;
 pub mod agent_spawn_view;
 pub mod spectator_view;
 pub mod tag_arena;

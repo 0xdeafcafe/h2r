@@ -7,6 +7,12 @@ use hooks::{BuildError, Builder, Feature, Flow, Manifest};
 use serde::{Deserialize, Serialize};
 
 pub const PITCH_LIMIT: f32 = 1.55;
+/// Theater's free camera flies this many world units a second at full
+/// deflection, and turns [`FLY_LOOK_RATE`] radians a second.
+pub const FLY_SPEED: f32 = 6.0;
+pub const FLY_LOOK_RATE: f32 = 2.0;
+/// A stick inside this is at rest (Theater's pad drive).
+pub const STICK_DEADZONE: f32 = 0.18;
 const RENDER_CAMERA_BYTES: usize = 0x74;
 #[cfg(any(test, feature = "testing"))]
 pub const WORLD_VIEW_RETURN: u32 = 0x0022_3719;
@@ -101,10 +107,41 @@ impl Pose {
         self.pitch = (self.pitch + look[1]).clamp(-PITCH_LIMIT, PITCH_LIMIT);
     }
 
+    /// Theater's free camera step: turn by `look` (yaw, pitch radians), then
+    /// move `movement` (right, forward, up world units) along the new view.
+    pub fn fly(&mut self, look: [f32; 2], movement: [f32; 3]) {
+        self.rotate(look);
+        let (forward, _) = self.axes();
+        let (sy, cy) = self.yaw.sin_cos();
+        let right = [sy, -cy, 0.0];
+        for (i, coordinate) in self.position.iter_mut().enumerate() {
+            *coordinate += right[i] * movement[0] + forward[i] * movement[1];
+        }
+        self.position[2] += movement[2];
+    }
+
+    /// One frame of a pad or keys driving the free camera: `axes` are
+    /// strafe, forward and rise in -1..=1, `look` the right stick (x turns
+    /// right, y looks up), over `seconds`, `boost` times as fast as Theater.
+    pub fn fly_step(&mut self, axes: [f32; 3], look: [f32; 2], seconds: f32, boost: f32) {
+        let travel = seconds * FLY_SPEED * boost;
+        let turn = seconds * FLY_LOOK_RATE;
+        self.fly([-look[0] * turn, look[1] * turn], axes.map(|axis| axis * travel));
+    }
+
     pub fn axes(self) -> ([f32; 3], [f32; 3]) {
         let (sy, cy) = self.yaw.sin_cos();
         let (sp, cp) = self.pitch.sin_cos();
         ([cy * cp, sy * cp, sp], [-cy * sp, -sy * sp, cp])
+    }
+}
+
+/// A stick's deflection with Theater's deadzone taken out, 0 at rest.
+pub fn stick_axis(v: f32) -> f32 {
+    if v.is_finite() && v.abs() > STICK_DEADZONE {
+        v.signum() * ((v.abs().min(1.0) - STICK_DEADZONE) / (1.0 - STICK_DEADZONE))
+    } else {
+        0.0
     }
 }
 

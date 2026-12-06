@@ -455,6 +455,7 @@ boundary while the game ticks. The wire types are `agent_proto::sim`.
 | `sim.give` | act | `{player, weapon, ammo?, keep?}`: the game makes a weapon from a `weap` tag (datum or name) and gives it to the player's unit; answered after the next tick |
 | `sim.spawn` | act | `{tag, pos, yaw?}`: the game makes an object from its tag at `pos`; answered after the next tick |
 | `sim.bsp.switch` | act | `{bsp}`: switches the structure BSP as HaloScript `switch_bsp` does; answered after the switch with `{from, to, bsp}` ([BSP switch](#the-games-own-functions-teleport-give-spawn)) |
+| `sim.bsps` | read | `{}`: `{loaded, active, count}`, the loaded and active structure BSP (-1 for none) and the scenario's count; the debug menu's World > Switch BSP lists them |
 | `sim.ai.squads` | read | the loaded scenario's AI squads: `index`, `name`, `team`, `character` (palette row, its `character_tag` and `character_name`), `starts`, live `actors` ([AI squads](#ai-squads-simaisquads-and-simaiplace)) |
 | `sim.ai.place` | act | `{squad, count, pos, spread?, team?}`: the game places `count` actors of a squad (index or name) over a disc around `pos`; answered after the next tick |
 | `sim.view` | read | `{roots?}`: the game as one JSON document |

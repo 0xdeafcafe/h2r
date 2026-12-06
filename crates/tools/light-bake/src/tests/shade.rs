@@ -1,0 +1,444 @@
+//! The shade layer (lighting-tiers.md, "Retail: the shade layer"): the
+//! "Proofs" rows on invented rooms, read back through the arm's CPU
+//! reference (`Bundle::drawn_shade`), and the density picker. The proofs
+//! trace on the GPU and skip with no device.
+use crate::flat::Ray;
+use crate::gpu::Tracer;
+use crate::receivers::{self, Mesh, MeshTri, Page, Texel, Vertex};
+use crate::rooms::walls;
+use crate::shade::{self, Frame, Want};
+use crate::sun::{self, DISC_DEGREES, FINAL, SunParams};
+use crate::{Tri, V3};
+use content::Sha256;
+use content::lightmap_bundle::irradiance::{shade_of, smoothstep, soft_texel, unorm_pack, unorm_pair};
+use content::lightmap_bundle::{Bundle, Manifest, Page as BundlePage, Shade, Sun};
+
+/// A floor at `z = 0` over `lo..hi` in x and y, one chart whose UVs fill
+/// the page: its tracer triangles and its receivers.
+fn floor(lo: [f32; 2], hi: [f32; 2]) -> (Vec<Tri>, Mesh) {
+    let p = [[lo[0], lo[1], 0.0], [hi[0], lo[1], 0.0], [hi[0], hi[1], 0.0], [lo[0], hi[1], 0.0]];
+    let v = |p: V3| Vertex {
+        position: p,
+        normal: [0.0, 0.0, 1.0],
+        tangent: [1.0, 0.0, 0.0, 1.0],
+        uv: [(p[0] - lo[0]) / (hi[0] - lo[0]), (p[1] - lo[1]) / (hi[1] - lo[1])],
+    };
+    let tri = |a: usize, b: usize, c: usize| MeshTri {
+        v: [v(p[a]), v(p[b]), v(p[c])],
+        page: 0,
+        chart: 0,
+    };
+    (walls::quad(p).to_vec(), Mesh { tris: vec![tri(0, 1, 2), tri(0, 2, 3)] })
+}
+
+/// `sun.rs`'s floor: 12 by 8 metres over x in -4..8, y in -4..4, at
+/// 192 by 128 texels of 1/16 m.
+const LO: [f32; 2] = [-4.0, -4.0];
+const HI: [f32; 2] = [8.0, 4.0];
+const SIZE: [u32; 2] = [192, 128];
+const TEXEL: f32 = 1.0 / 16.0;
+
+/// A wall in the plane x = 0, 3 m tall and 40 m long, facing +x
+/// (`sun.rs`'s).
+fn wall() -> Vec<Tri> {
+    walls::quad([[0.0, -20.0, 0.0], [0.0, 20.0, 0.0], [0.0, 20.0, 3.0], [0.0, -20.0, 3.0]]).to_vec()
+}
+
+/// 45 degrees up, towards -x: a caster's shadow falls on +x.
+const SUN: V3 = [-1.0, 0.0, 1.0];
+
+struct Run {
+    page: Page,
+    v: Vec<f32>,
+    baked: shade::Baked,
+    bundle: Bundle,
+}
+
+/// The floor of `lo..hi` at `size` under `extra`, its page resolved, `V`
+/// at the Final tier and its shade layer at `density` (or the one
+/// `bake_page` picks under a cap of 4), wrapped in a bundle.
+fn run(lo: [f32; 2], hi: [f32; 2], size: [u32; 2], extra: Vec<Tri>, sun: V3, density: Option<u32>) -> Option<Run> {
+    let ctx = gfx::GfxContext::headless().ok()?;
+    let (mut tris, mesh) = floor(lo, hi);
+    tris.extend(extra);
+    let tracer = Tracer::new(&ctx.device, &ctx.queue, &walls::scene(&tris));
+    let mut page = receivers::reference(&mesh, 0, size);
+    receivers::resolve(&mesh, &mut page, &|r: &[Ray]| tracer.trace(r));
+    let params = SunParams {
+        radius_degrees: DISC_DEGREES,
+        ..SunParams::new(sun, FINAL)
+    };
+    let v = sun::visibility(&tracer, &mesh, &page, &params);
+    let trace = |r: &[Ray]| tracer.trace(r);
+    let baked = match density {
+        Some(density) => {
+            let crop = shade::crop(&page)?;
+            shade::bake_at(&trace, &mesh, &page, &[v.as_slice()], &[params], Frame { crop, density })
+        }
+        None => shade::bake_page(&trace, &mesh, &page, &[v.as_slice()], &[params], 4)?,
+    };
+    let bundle = wrap(&baked.shade, size);
+    Some(Run { page, v, baked, bundle })
+}
+
+/// A bundle of one page of `size` holding `shade` and no base layers: what
+/// `Bundle::drawn_shade` reads.
+fn wrap(shade: &Shade, size: [u32; 2]) -> Bundle {
+    let sun = Sun {
+        sky: 0,
+        light: 0,
+        direction: [0.0, 0.0, 1.0],
+        colour: [1.0; 3],
+    };
+    let manifest = Manifest::new("invented", 0, 0, 0, Sha256::of(b"shade"), "final", 1, vec![sun]);
+    let page = BundlePage {
+        index: 0,
+        width: size[0],
+        height: size[1],
+        mips: Vec::new(),
+        shade: Some(shade.clone()),
+    };
+    Bundle::halo2(manifest, vec![page])
+}
+
+impl Run {
+    /// The drawn shade at world point `(x, y)` of the floor `lo..hi`, at the
+    /// Retail tier with no pixel floor.
+    fn at(&self, lo: [f32; 2], hi: [f32; 2], x: f32, y: f32) -> f32 {
+        let uv = [(x - lo[0]) / (hi[0] - lo[0]), (y - lo[1]) / (hi[1] - lo[1])];
+        self.bundle.drawn_shade(0, 0, uv, 1.0, 0.0).expect("the page's shade")
+    }
+
+    /// The world points of the shade texels' centres, with the page texel
+    /// each is in.
+    fn centres(&self, lo: [f32; 2], hi: [f32; 2]) -> Vec<([f32; 2], usize)> {
+        let s = &self.baked.shade;
+        let d = self.baked.density as f32;
+        let [w, h] = self.page.size;
+        let mut out = Vec::new();
+        for sy in 0..s.height {
+            for sx in 0..s.width {
+                let px = s.crop[0] as f32 + (sx as f32 + 0.5) / d;
+                let py = s.crop[1] as f32 + (sy as f32 + 0.5) / d;
+                let world = [
+                    lo[0] + px / w as f32 * (hi[0] - lo[0]),
+                    lo[1] + py / h as f32 * (hi[1] - lo[1]),
+                ];
+                out.push((world, (py as u32 * w + px as u32) as usize));
+            }
+        }
+        out
+    }
+}
+
+/// Where a rising run of samples crosses `level`, by linear interpolation.
+fn crossing(samples: &[(f32, f32)], level: f32) -> f32 {
+    for w in samples.windows(2) {
+        let ((a, sa), (b, sb)) = (w[0], w[1]);
+        if sa < level && sb >= level {
+            return a + (b - a) * (level - sa) / (sb - sa);
+        }
+    }
+    panic!("the samples never cross {level}");
+}
+
+/// "Proofs", Sharp at contact: a box stands on the floor; along its
+/// shadow's side, 0.1 units from its foot, the drawn edge at 4x is under
+/// 1/8 of a retail texel wide (10% to 90%), and sits on the box's side.
+#[test]
+fn the_edge_is_sharp_at_contact() {
+    let caster = walls::open_box([1.0, -0.5, 0.0], [2.0, 0.5, 2.0]);
+    let Some(r) = run(LO, HI, SIZE, caster, SUN, None) else {
+        eprintln!("skipped: no GPU device");
+        return;
+    };
+    assert_eq!(r.baked.density, 4, "a texel of 1/16 m takes 4x to come under 0.02");
+    // Across the shadow's side at y = 0.5: shaded below, lit above.
+    let samples: Vec<(f32, f32)> = (0..=2000)
+        .map(|k| {
+            let y = 0.45 + k as f32 * 5e-5;
+            (y, r.at(LO, HI, 2.1, y))
+        })
+        .collect();
+    assert!(samples[0].1 < 0.01 && samples[2000].1 > 0.99, "{:?} {:?}", samples[0], samples[2000]);
+    let (y10, y50, y90) = (crossing(&samples, 0.1), crossing(&samples, 0.5), crossing(&samples, 0.9));
+    let width = y90 - y10;
+    eprintln!("contact edge: 10-90% over {width:.5} m, centred at {y50:.5}");
+    assert!(width < TEXEL / 8.0, "the contact edge is {width} m wide");
+    assert!((y50 - 0.5).abs() < 0.1 * TEXEL / 4.0, "the edge is at {y50}, the box's side at 0.5");
+}
+
+/// "Proofs", Soft with distance: at the shadow of the wall's top, the
+/// drawn penumbra's width is the disc's, `2 t tan(radius) / cos` on the
+/// floor (the wall's height times the spread of the two tangents), within
+/// 20%.
+#[test]
+fn the_edge_is_soft_with_distance() {
+    let Some(r) = run(LO, HI, SIZE, wall(), SUN, None) else {
+        eprintln!("skipped: no GPU device");
+        return;
+    };
+    assert_eq!(r.baked.density, 4);
+    let samples: Vec<(f32, f32)> = (0..=6000)
+        .map(|k| {
+            let x = 2.85 + k as f32 * 5e-5;
+            (x, r.at(LO, HI, x, 0.0))
+        })
+        .collect();
+    assert!(samples[0].1 < 0.01 && samples[6000].1 > 0.99);
+    // smoothstep's 10% to 90% is 0.608 of its whole span.
+    let t10 = content::lightmap_bundle::irradiance::inverse_smoothstep(0.1);
+    let fraction = 1.0 - 2.0 * t10;
+    let width = (crossing(&samples, 0.9) - crossing(&samples, 0.1)) / fraction;
+    let rho = DISC_DEGREES.to_radians();
+    let zenith = std::f32::consts::FRAC_PI_4;
+    let expect = 3.0 * ((zenith + rho).tan() - (zenith - rho).tan());
+    eprintln!("penumbra {width:.4} m drawn, the disc gives {expect:.4} m");
+    assert!((width - expect).abs() <= 0.2 * expect, "penumbra {width} against {expect}");
+}
+
+/// "Proofs", No blobs: a pole a quarter of a shade texel wide, which the
+/// hard rays from the shade texels' centres all miss. Its shadow is in
+/// `V`, so the thin-caster rule makes its page texels soft: the drawn
+/// shade along the shadow, at the shade texels' centres, averages to the
+/// 64-ray `V` within 0.02, and the rows beside it stay lit (no blob, no
+/// lost shadow).
+#[test]
+fn a_thin_pole_keeps_its_mean_shade() {
+    // At 2x a shade texel is 1/32 m: the pole is 1/128 m wide, its shadow
+    // on the floor a stripe in y from 0.01875 to 0.02656, between the
+    // shade rows' centres at 0.015625 and 0.046875.
+    let w = 1.0 / 128.0;
+    let y0 = (128.0 + 0.6) / 32.0 - 4.0;
+    let pole = walls::open_box([1.0, y0, 0.0], [1.0 + w, y0 + w, 0.5]);
+    let Some(r) = run(LO, HI, SIZE, pole, SUN, Some(2)) else {
+        eprintln!("skipped: no GPU device");
+        return;
+    };
+    let (mut drawn, mut v, mut n) = (0.0f32, 0.0f32, 0);
+    let (mut beside, mut beside_n) = (0.0f32, 0);
+    for ([x, y], b) in r.centres(LO, HI) {
+        if !(1.05..1.45).contains(&x) {
+            continue;
+        }
+        let row = ((y - LO[1]) / TEXEL).floor() as i32;
+        if row == 64 {
+            assert!(r.v[b] < 0.9, "the pole's shadow is in V at ({x}, {y}): {}", r.v[b]);
+            drawn += r.at(LO, HI, x, y);
+            v += r.v[b];
+            n += 1;
+        } else if row == 63 || row == 65 {
+            beside += r.at(LO, HI, x, y);
+            beside_n += 1;
+        }
+    }
+    assert_eq!(n, 2 * 2 * 6, "six page texels of four shade texels");
+    let (drawn, v) = (drawn / n as f32, v / n as f32);
+    eprintln!("along the pole's shadow: drawn {drawn:.4}, V {v:.4}");
+    assert!((drawn - v).abs() <= 0.02, "drawn {drawn} against V {v}");
+    assert!(drawn < 0.95, "the shadow is lost: {drawn}");
+    assert!(beside / beside_n as f32 > 0.99, "a blob beside the shadow: {}", beside / beside_n as f32);
+}
+
+/// "Proofs", No leaks: a floor chart that runs under a thick wall, lit
+/// from the front low enough that the wall shades all the floor behind
+/// it (`sun.rs`'s no-leak room). No shade texel behind the wall is drawn
+/// lit over 2 of 255, and none in front is darkened.
+#[test]
+fn the_shade_layer_does_not_leak() {
+    let (back, front) = (3.9, 5.1);
+    let wall = walls::open_box([back, -10.0, 0.0], [front, 10.0, 4.0]);
+    let (lo, hi) = ([0.0, -2.0], [10.0, 2.0]);
+    let Some(r) = run(lo, hi, walls::SIZE, wall, [1.0, 0.0, 0.5], None) else {
+        eprintln!("skipped: no GPU device");
+        return;
+    };
+    assert_eq!(r.baked.density, 4, "a quarter-unit texel takes the cap");
+    let bar = 2.0 / 255.0;
+    let (mut behind, mut ahead) = (0, 0);
+    for ([x, y], _) in r.centres(lo, hi) {
+        let s = r.at(lo, hi, x, y);
+        if x < back {
+            assert!(s <= bar, "behind the wall at ({x}, {y}): {s}");
+            behind += 1;
+        } else if x > front {
+            assert!(s >= 1.0 - bar, "in front of the wall at ({x}, {y}): {s}");
+            ahead += 1;
+        }
+    }
+    // 3.9 m and 4.9 m of the 10 m floor at 16 shade texels a metre, 64 rows.
+    assert_eq!((behind, ahead), (62 * 64, 78 * 64));
+}
+
+/// "Proofs", Faithful: the shade step reads `V` and leaves it the page's
+/// light. Over the floor and wall the drawn shade, averaged over every
+/// covered texel's 16 footprint points, is the mean `V` within 1%, so the
+/// page's mean `k * V` moves by under 1% from the version 2 bundle's.
+#[test]
+fn the_shade_keeps_the_pages_mean_light() {
+    let Some(r) = run(LO, HI, SIZE, wall(), SUN, None) else {
+        eprintln!("skipped: no GPU device");
+        return;
+    };
+    let [w, _] = r.page.size;
+    let (mut drawn, mut v, mut n) = (0.0f64, 0.0f64, 0u32);
+    for (i, t) in r.page.texels.iter().enumerate() {
+        if !t.covered() {
+            continue;
+        }
+        let (x, y) = ((i as u32 % w) as f32, (i as u32 / w) as f32);
+        for k in 0..16 {
+            let px = x + ((k % 4) as f32 + 0.5) / 4.0;
+            let py = y + ((k / 4) as f32 + 0.5) / 4.0;
+            let uv = [px / SIZE[0] as f32, py / SIZE[1] as f32];
+            drawn += f64::from(r.bundle.drawn_shade(0, 0, uv, 1.0, 0.0).unwrap()) / 16.0;
+        }
+        v += f64::from(r.v[i]);
+        n += 1;
+    }
+    let (drawn, v) = (drawn / f64::from(n), v / f64::from(n));
+    eprintln!("page mean: drawn {drawn:.5}, V {v:.5}");
+    assert!((drawn - v).abs() <= 0.01 * v, "drawn {drawn} against V {v}");
+}
+
+/// A page whose `V` is one value takes one soft texel that draws it.
+#[test]
+fn a_page_of_one_visibility_takes_one_texel() {
+    let Some(r) = run(LO, HI, [24, 16], Vec::new(), SUN, None) else {
+        eprintln!("skipped: no GPU device");
+        return;
+    };
+    assert_eq!((r.baked.density, r.baked.shade.width, r.baked.shade.height), (0, 1, 1));
+    assert_eq!(r.baked.shade.mips[0], vec![vec![unorm_pack(soft_texel(1.0))]]);
+    assert_eq!(r.at(LO, HI, 3.0, 1.0), 1.0);
+}
+
+/// "Density per page", rule 2: the least density that brings a shade
+/// texel under 0.02 units, within the cap and the 4096 edge.
+#[test]
+fn each_page_takes_the_least_density_under_the_target() {
+    let crop = [0, 0, 128, 64];
+    assert_eq!(shade::wanted_density(1.0 / 16.0, 4, crop), 4);
+    assert_eq!(shade::wanted_density(1.0 / 16.0, 2, crop), 2);
+    assert_eq!(shade::wanted_density(1.0 / 32.0, 4, crop), 2);
+    assert_eq!(shade::wanted_density(0.01, 4, crop), 1);
+    assert_eq!(shade::wanted_density(0.25, 8, crop), 8);
+    assert_eq!(shade::wanted_density(0.25, 8, [0, 0, 1024, 16]), 4, "4096 texels an edge");
+    assert_eq!(shade::wanted_density(0.25, 8, [0, 0, 4096, 16]), 1);
+}
+
+/// "Density per page", rule 3: over the byte limit the page with the least
+/// edge a byte drops a step at a time, the total then holds the limit, a
+/// one-texel page never moves and no page drops under 1x.
+#[test]
+fn the_picker_holds_a_byte_limit() {
+    let wants = [
+        Want {
+            crop: [0, 0, 64, 64],
+            density: 4,
+            edge: 100.0,
+        },
+        Want {
+            crop: [0, 0, 64, 64],
+            density: 4,
+            edge: 10.0,
+        },
+        Want {
+            crop: [0, 0, 32, 32],
+            density: 0,
+            edge: 0.0,
+        },
+    ];
+    let bytes = |d: &[u32]| -> u64 { wants.iter().zip(d).map(|(w, &d)| shade::layer_bytes(w.crop, d, 1)).sum() };
+    // 256 by 256 down to 8 by 8 at two bytes a texel.
+    assert_eq!(shade::layer_bytes([0, 0, 64, 64], 4, 1), 2 * 87_360);
+    assert_eq!(shade::layer_bytes([0, 0, 64, 64], 4, 2), 4 * 87_360);
+    assert_eq!(shade::layer_bytes([0, 0, 32, 32], 0, 1), 2);
+    let full = bytes(&[4, 4, 0]);
+    assert_eq!(shade::pick(&wants, 1, full), [4, 4, 0]);
+    assert_eq!(shade::pick(&wants, 1, full - 1), [4, 2, 0], "the page with less edge a byte drops");
+    assert_eq!(shade::pick(&wants, 1, 100_000), [2, 1, 0]);
+    assert_eq!(shade::pick(&wants, 1, 0), [1, 1, 0], "nothing drops under 1x");
+    for limit in [0, 1_000, 20_000, 50_000, 100_000, 200_000, 300_000, full] {
+        let d = shade::pick(&wants, 1, limit);
+        assert!(bytes(&d) <= limit || d[..2] == [1, 1], "{limit}: {d:?} holds {}", bytes(&d));
+    }
+}
+
+/// A page's shade layer halved keeps its edge where it was, and a soft
+/// texel stays soft at the four's mean.
+#[test]
+fn a_halved_layer_keeps_its_edge() {
+    // An edge at page x = 1 over a crop of two texels at 4x: shade texel x
+    // has its centre `x + 0.5 - 4` shade texels from it.
+    let sd = |x: f32| x + 0.5 - 4.0;
+    let pack = |sd: f32| unorm_pack([0.5 + sd / (2.0 * shade::SPREAD), 0.0]);
+    let layer: Vec<[u8; 2]> = (0..4).flat_map(|_| (0..8).map(|x| pack(sd(x as f32)))).collect();
+    let mut s = Shade {
+        crop: [0, 0, 2, 1],
+        width: 8,
+        height: 4,
+        mips: vec![vec![layer]],
+    };
+    shade::halve(&mut s);
+    assert_eq!((s.width, s.height), (4, 2));
+    for x in 0..4 {
+        let [r, g] = unorm_pair(s.mips[0][0][x]);
+        let got = (r - 0.5) * 2.0 * shade::SPREAD;
+        let want = x as f32 + 0.5 - 2.0;
+        assert!((got - want).abs() <= 0.05, "{x}: {got} against {want}");
+        assert_eq!(g, 0.0);
+    }
+    // One soft texel among four makes a soft texel of their mean.
+    let mut s = Shade {
+        crop: [0, 0, 1, 1],
+        width: 2,
+        height: 2,
+        mips: vec![vec![vec![
+            unorm_pack(soft_texel(0.2)),
+            pack(4.0),
+            pack(4.0),
+            pack(4.0),
+        ]]],
+    };
+    shade::halve(&mut s);
+    let t = s.mips[0][0][0];
+    assert_eq!(t[1], 255);
+    assert!((shade_of(unorm_pair(t), 1.0, 0.0) - 0.8).abs() < 0.01, "{t:?}");
+    assert!((smoothstep(0.0, 1.0, unorm_pair(t)[0]) - 0.8).abs() < 0.01);
+}
+
+/// The crop is the covered texels' rectangle and the gutter, and a layer's
+/// mips stop at the base layers' floor.
+#[test]
+fn the_crop_and_the_mips() {
+    let mut texels = vec![Texel::EMPTY; 16 * 16];
+    for y in 3..=4 {
+        for x in 5..=8 {
+            texels[y * 16 + x].tri = 0;
+        }
+    }
+    let page = Page {
+        index: 0,
+        size: [16, 16],
+        texels,
+        footprints: None,
+    };
+    assert_eq!(shade::crop(&page), Some([1, 0, 12, 9]));
+    let empty = Page {
+        texels: vec![Texel::EMPTY; 256],
+        ..page
+    };
+    assert_eq!(shade::crop(&empty), None);
+    let mut s = Shade {
+        crop: [0, 0, 16, 16],
+        width: 64,
+        height: 64,
+        mips: vec![vec![vec![[128, 0]; 64 * 64]]],
+    };
+    shade::with_mips(&mut s);
+    let sizes: Vec<usize> = s.mips.iter().map(|m| m[0].len()).collect();
+    assert_eq!(sizes, [64 * 64, 32 * 32, 16 * 16, 8 * 8]);
+    assert!(s.mips.iter().flatten().flatten().all(|&t| t == [128, 0]));
+    assert_eq!(s.bytes(), 2 * (64 * 64 + 32 * 32 + 16 * 16 + 8 * 8));
+}

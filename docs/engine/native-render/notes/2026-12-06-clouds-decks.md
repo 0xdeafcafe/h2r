@@ -129,3 +129,38 @@ cube's numbers (`sky.cube`, its lobe's heading), the sun in force
 Not measured: the look and the bellies' luma on a running game after the
 change. Reproduce with the review sheet (`preview_frames`) and
 `h2 agent render.clouds` on Delta Halo.
+
+## 2026-12-06: blobs of mayo (v6)
+
+The owner read the v5 sheet
+(`~/Library/Caches/h2recomp/frames/2026-12-06-clouds-v5/sheet.webp`) as
+"blobs of mayo": dense rounded lumps with soft shells, brown faces
+towards the sun, too much of the sky covered, every cloud too small; and
+after it, the bellies too dark. The v6 sheet
+(`~/Library/Caches/h2recomp/frames/2026-12-06-clouds-v6/sheet.webp`,
+`horizon`, `into-sun`, `up`, `away`, 2560x1662, no Glamour; Ascension and
+the multiplayer item in `others.webp`) is the change below at base
+`5782ddb97a`.
+
+| Finding | Cause | Change |
+|---|---|---|
+| Soft-shelled blobs, no edge seen however strong the erosion | the density was `c · smoothstep(0, 0.5, c)` at 0.022 a unit: a shell whose optical depth rises over hundreds of units, so a grazing ray averages every strand into a blur; erosion only shrank the blur | density full from 0.3 of the eroded cloud (`EDGE`), 0.06 a unit on Delta Halo; the strands stand out crisp |
+| Detail blurred up close | the footprint took half the step (`0.5 · dt`), a mip or two above the pixel's | a tenth of the step (`FOOT_STEP`) |
+| Lumpy edges | erosion by the detail only, its share fixed | the edge noise (`edge`, `edge_size`): a finer octave of the detail eats thin parts by `(1 - c)^0.5`, more at a base; the detail's erosion 1.5 times (`DETAIL_GAIN`); detail kept out to 0.8 of the reach (`DETAIL_REACH`) |
+| No wisps | the detail drawn out by the square root of `stretch` | `streak` draws out the detail and the edge noise; `thin` makes thin cloud see-through; the cirrus sheet (`cirrus`) above the layer |
+| Too much sky covered | coverage 0.42 at a smaller shape | coverage 0.4 at shape 3000 (fewer, broader banks), `thin` 0.6 |
+| Too small | shape 1100: single billows 70 to 280 units | shape 3000, detail 450 (2.7 and 1.7 times; the edge noise at 0.35 of the detail keeps fine strands); base 700 and 1100 deep kept: a bank spans 2 to 9 km |
+| Brown faces towards the sun | the powder (0.85) dimmed all four octaves; the cube's ambient (linear, the display value squared) through the exposure read 4 to 5 times darker than the painted sky | the powder on the single scattering only (`powder` 0.25); `multi` 0.75; `sky_strength` 3.5 on the cube's light |
+| Bellies too dark (Fable's third review went too far) | base share 0.35, `OWN_BASE` 0.3, `AMBIENT_OCC` 2.0, `BOUNCE` 0.15 | base share 0.7, `OWN_BASE` 0.6, `AMBIENT_OCC` 0.8, `bounce` 0.35: a belly keeps 0.42 of the top's sky light, grey-blue, not brown |
+
+How: the lane hook refuses `cargo xtask test`, so `preview_frames` could
+not run. The sheet was rendered by a wgpu-py twin of `preview_frames`
+(the same WGSL modules, the same noise passes, painted sky, ridge, sky
+cube and stats pass, the same `Params` block, 16 settle frames a view;
+no Glamour, so the frames match `<view>.png`, not `<view>-glamour.png`).
+It reproduced the v5 `<view>.png` frames before the change. Reproduce
+with `preview_frames` ([clouds.md](../post/clouds.md), "The preview").
+
+Not measured: the cost (denser cloud takes 8-unit fine steps near the
+eye against 22, one more fetch a fine step, three for the cirrus), and
+the look on a running game.

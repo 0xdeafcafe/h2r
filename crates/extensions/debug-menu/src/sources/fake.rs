@@ -27,6 +27,10 @@ pub struct Game {
     /// `sandbox.apply`'s refusal: the store cannot build the level in the
     /// sandbox the settings name.
     pub sandbox_refusal: Option<String>,
+    /// `render.flycam`'s free camera.
+    pub flycam: bool,
+    /// `lighting.state`'s `rebake.ok`: an `h2 play` offered the loop.
+    pub rebake_offered: bool,
 }
 
 impl Default for Game {
@@ -45,6 +49,8 @@ impl Default for Game {
             paused: false,
             sandbox_reload: true,
             sandbox_refusal: None,
+            flycam: false,
+            rebake_offered: true,
         }
     }
 }
@@ -151,6 +157,10 @@ impl Game {
                  "kind": "bool", "value": true},
                 {"name": "hide_hud", "label": "Hide HUD", "about": "", "refused": null,
                  "kind": "bool", "value": false},
+                {"name": "ai_off", "label": "AI off", "about": "", "refused": null,
+                 "kind": "bool", "value": false},
+                {"name": "hidden", "label": "Hidden from AI", "about": "", "refused": null,
+                 "kind": "bool", "value": false},
             ]})),
             "cheat.set" => Ok(json!({})),
             "state.list" => Ok(json!({"dir": "/cache/snapshots", "snapshots": self.snapshots.iter().map(|n| json!({
@@ -187,6 +197,45 @@ impl Game {
                 }
                 Ok(json!({"paused": self.paused, "held": self.paused, "tick": 5412}))
             }
+            // agent_proto::FlycamReply.
+            "render.flycam" => {
+                if let Some(on) = p["on"].as_bool() {
+                    self.flycam = on;
+                }
+                if self.flycam {
+                    Ok(json!({"on": true, "speed": 1.0, "eye": [10.0, 20.0, 30.0],
+                              "yaw": std::f64::consts::FRAC_PI_2, "pitch": 0.0, "fov": 70.0}))
+                } else {
+                    Ok(json!({"on": false, "speed": 1.0}))
+                }
+            }
+            // native_render::debug_mode::mode_call.
+            "render.mode" => Ok(json!({"mode": "lit", "projection": "full", "modes": [
+                {"name": "lit", "projection": "full", "about": ""},
+                {"name": "wireframe", "projection": "preview", "about": ""},
+                {"name": "lights", "projection": "lighting_art", "about": "", "why": "not drawn here"},
+            ]})),
+            // agent::sim's sim.bsps and sim.bsp.switch.
+            "sim.bsps" => Ok(json!({"loaded": 1, "active": 1, "count": 3})),
+            "sim.bsp.switch" => {
+                if self.kind == "coop_host" {
+                    return Err(WRITE_REFUSED.into());
+                }
+                Ok(json!({"from": 1, "to": p["bsp"], "bsp": p["bsp"]}))
+            }
+            "cinematic.skip" => Ok(json!({"skipped": true})),
+            // game_render::lightmap_state::state.
+            "lighting.state" => Ok(json!({
+                "bsps": [
+                    {"map": "ascension", "bsp": 0, "source": "bundle", "why": "", "tier": "final"},
+                    {"map": "ascension", "bsp": 1, "source": "stale", "why": "the recipe changed",
+                     "tier": "standard", "bake_command": "h2 lighting lightmaps ascension --bsp 1"},
+                ],
+                "rebake": {"ok": self.rebake_offered,
+                           "why": (!self.rebake_offered).then_some("only h2 play can close the game, bake and start it again")},
+            })),
+            "lighting.rebake" => Ok(json!({"closing": true, "map": "ascension", "bsps": [1],
+                                           "commands": ["h2 lighting lightmaps ascension --bsp 1"]})),
             "host.step" => {
                 if !self.paused {
                     return Err("not paused: host.pause {\"on\": true} first".into());
@@ -247,6 +296,9 @@ impl Game {
             "render.toggle" => Ok(json!({"toggles": [
                 {"name": "overrides", "on": true, "default": true, "about": "all overrides"},
                 {"name": "fog", "on": false, "default": false, "about": ""},
+                {"name": "pass.first_person", "on": true, "default": true, "about": "first-person weapon"},
+                {"name": "pass.sky", "on": true, "default": true, "about": "the sky"},
+                {"name": "pass.fog", "on": true, "default": true, "about": "atmospheric fog"},
             ]})),
             "render.param" => Ok(json!({"params": [
                 {"name": "gain", "value": 1.0, "default": 1.0, "about": "x.wgsl"},

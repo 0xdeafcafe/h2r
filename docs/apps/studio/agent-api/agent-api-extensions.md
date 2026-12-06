@@ -606,8 +606,11 @@ hill), item spawners and trigger volumes, all from the shared
 
 - `markers.list {kind?, layer?}`: every marker of the open map, whatever
   the layers show, as `{id, kind, layer, team, icon, use, position, facing,
-  label, number, area, area_from, members, bounds, lines, triangles}`,
-  with `counts` by kind. `icon` names the drawing on the marker's plate
+  label, number, area, area_from, members, bounds, lines, triangles,
+  colour}`, with `counts` by kind. `colour` is the marker's in the open
+  map's palette: its multiplayer globals' team colours
+  (`viewport::gameplay::map_palette`), the shared stand-ins where the map
+  has none. `icon` names the drawing on the marker's plate
   (`respawn`, `crown`, ...; `null` for a volume) and `use` is a spawn's
   `respawn` or `start` (`null` for any other kind); `bounds`, `lines`
   and `triangles` are of the edit form with its plate facing the
@@ -622,12 +625,16 @@ hill), item spawners and trigger volumes, all from the shared
   `netgame_items`, `trigger_volumes`, `kill_volumes`, `bsp_switches`. A
   name that is neither is `INVALID_PARAMS`. A flag of a type the game
   does not read has no row. `NO_DOCUMENT` with no map open.
-- `markers.render {kind?, team?, form?, use?, area?, view?, size?, out?}`:
+- `markers.render {kind?, team?, teams?, form?, use?, area?, view?, background?, size?, out?}`:
   the shapes drawn offscreen through the viewport's renderer on a floor
   grid, to a PNG under the cache directory's `studio/markers/`, never into
   a Git checkout (`REFUSED`). It needs no map and no disc. With no `kind`
   it is the contact sheet of every kind in red, blue and neutral (a kind
-  of one fixed colour once); `team` (0 to 7) draws one. `form` is `edit`
+  of one fixed colour once); `team` (0 to 7) draws one, and `teams: "all"`
+  draws all eight and neutral (the two together are `INVALID_PARAMS`).
+  The edit form carries the team pips, team n drawing n + 1.
+  `background` is `dark` (default) or `bright`, the floor a marker must
+  read on. `form` is `edit`
   or `play` and draws that form alone; with none, the sheet has a block
   of rows a form, edit then play, and a kind with no play form (a spawn,
   an item spawner, a drop, a base, cover, a line) is an empty cell. The
@@ -643,11 +650,14 @@ hill), item spawners and trigger volumes, all from the shared
   `Area::validate`'s sentence. A spawn is on the sheet twice, a respawn
   point and a starting location (`SpawnUse`). `view` is `angled`
   (default), `top` or `front`, +x to the right; `size` defaults to
-  `[1280, 720]`. The answer is `{path, width, height, view, forms,
-  covered, kinds}`: `covered` counts the pixels that are not the corner's
+  `[1280, 720]`. The answer is `{path, width, height, view, background,
+  forms, covered, kinds}`: `covered` counts the pixels that are not the corner's
   background, and each of `kinds` has its `form`, `icon`, `cell`, its
   `center` in pixels and its mesh's `lines`, `triangles` and `bounds`
-  (`null` for an empty cell), so a picture is read against the list.
+  (`null` for an empty cell), and `pixels`, the pixels inside its
+  projected box that differ from the same view drawn with no markers, so
+  a picture is read against the list and a marker that does not show on a
+  background is a number.
   `NO_GPU` where there is no adapter.
 - `markers.area.set {id, area}`: sets the area of the netgame flag `id`
   (`netgame_flags[3]`) from `{radius, below?, above?}`, `{box: {half: [x,

@@ -48,7 +48,7 @@ const CORNERS = array<vec2<f32>, 6>(
 
 // The quad's two axes, along which a corner's turned offset (x, y) lays
 // it, and the factor on its alpha: program `class + 7` of the `particle`
-// vrtx (particle_system.rs `orientation`; docs/rewrites/native-render/
+// vrtx (particle_system.rs `orientation`; docs/engine/native-render/
 // objects/native-particles.md, "Orientations"). Each is the program's
 // arithmetic: normalising by inverseSqrt as its rsq does.
 struct Facing {
@@ -429,12 +429,15 @@ fn fs_strip_w(in: Out) -> Stored {
     return w_stored(in, strip_combined(in));
 }
 
-// The weather plate (ribbon_draw.rs `PLATE_STRIDE`; docs/rewrites/
+// The weather plate (ribbon_draw.rs `PLATE_STRIDE`; docs/engine/
 // native-render/objects/native-particles.md, "Weather"): a view-sized
-// sheet of four vertices in guest pixels. The layers' bitmaps are bound to
-// stages 0 to 2 (`sprite`, `plate_layer1`, `plate_layer2`), laid over one
-// another as the plate's own alpha and tinted; the sheet's depth is one
-// W-buffer value, so the scene's depth decides where it shows.
+// sheet of four vertices in guest pixels. The guest binds the scene's
+// depth (its target 3) to stage 0 and the layers' bitmaps to stages 1 to 3
+// (here `sprite`, `plate_layer1`, `plate_layer2`), and runs the combiner
+// `weather_place::kind3` defines (weather_fade.rs, which runs it on the
+// CPU): a fade from the sheet's near end over the scene's depth word,
+// times the layers' tinted alphas laid over one another, in the plate's
+// fill colour. The sheet's depth is one W-buffer value, at the near end.
 //
 // The guest's layer coordinates are affine over the sheet (corners `-size`
 // to `size`, scrolled), so a fragment computes them, and their gradient,
@@ -447,15 +450,24 @@ struct PlateDraw {
     // Each layer's scrolled coordinates at the sheet's centre in xy, in
     // [0, 1); half the sheet's span of them in zw.
     layers: array<vec4<f32>, 3>,
-    // The tint in rgb, the sheet's W-buffer value in w.
+    // Each layer's tint in rgb (a byte over 255), the sheet's W-buffer
+    // value in w.
     tint: vec4<f32>,
     // The viewport in target pixels: x, y, width, height.
     viewport: vec4<f32>,
+    // The final combiner's c0, the plate's colour, in rgb.
+    fill: vec4<f32>,
+    // The near end's low and high bytes, stage 6's `hi` and `lo`.
+    near: vec4<f32>,
+    // The multipliers of `r1.a` in stages 4, 5 and 6.
+    scale: vec4<f32>,
 }
 
 @group(0) @binding(5) var<uniform> plate: PlateDraw;
 @group(0) @binding(6) var plate_layer1: texture_2d<f32>;
 @group(0) @binding(7) var plate_layer2: texture_2d<f32>;
+// The scene's depth as target 3: `a` depth bits 23..16, `r` 15..8.
+@group(0) @binding(10) var plate_depth: texture_2d<f32>;
 
 @vertex
 fn vs_strip_plate(@location(0) pixel: vec2<f32>) -> @builtin(position) vec4<f32> {
@@ -471,17 +483,44 @@ fn plate_sample(bitmap: texture_2d<f32>, l: vec4<f32>, unit: vec2<f32>) -> vec4<
     return textureSampleGrad(bitmap, sprite_sampler, uv, vec2<f32>(px.x, 0.0), vec2<f32>(0.0, px.y));
 }
 
+// A combiner register's range.
+fn plate_held(x: f32) -> f32 {
+    return clamp(x, -1.0, 1.0);
+}
+
+// Stages 0 to 6's `r1.a` at the scene's depth word `d`, as the final
+// combiner reads it (weather_fade.rs `PlateCombiner::fade`): the top 16
+// bits less the near end's, with the borrow across the bytes, scaled by
+// the far end's slope.
+fn plate_fade(d: vec4<f32>) -> f32 {
+    let low_byte = plate.near.x;
+    // Stage 2's mux: no borrow while the middle byte is not below the
+    // near end's low byte.
+    let carry = round(d.r * 255.0) >= round(low_byte * 255.0);
+    let borrow = select(1.0, 0.0, carry);
+    let low = plate_held(plate_held(d.r - low_byte) + borrow);
+    var high = plate_held(plate_held(d.a - plate.near.y) - borrow / 255.0);
+    high = plate_held(high * plate.scale.x);
+    high = plate_held(high * plate.scale.y);
+    return clamp((high * plate.near.z + low * plate.near.w) * plate.scale.z, 0.0, 1.0);
+}
+
 @fragment
 fn fs_strip_plate(@builtin(position) frag: vec4<f32>) -> Stored {
     let unit = (frag.xy - plate.viewport.xy) / plate.viewport.zw;
-    let t0 = plate_sample(sprite, plate.layers[0], unit);
-    let t1 = plate_sample(plate_layer1, plate.layers[1], unit);
-    let t2 = plate_sample(plate_layer2, plate.layers[2], unit);
-    // Premultiplied, for the ONE / INVSRCALPHA blend.
-    let rgb = plate.tint.rgb * (t0.rgb * t0.a + t1.rgb * t1.a + t2.rgb * t2.a);
-    let alpha = 1.0 - (1.0 - t0.a) * (1.0 - t1.a) * (1.0 - t2.a);
+    let t1 = plate_sample(sprite, plate.layers[0], unit);
+    let t2 = plate_sample(plate_layer1, plate.layers[1], unit);
+    let t3 = plate_sample(plate_layer2, plate.layers[2], unit);
+    let lit = clamp(vec3<f32>(t1.a, t2.a, t3.a) * plate.tint.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+    let cover = 1.0 - (1.0 - lit.x) * (1.0 - lit.y) * (1.0 - lit.z);
+    let alpha = clamp(plate_fade(textureLoad(plate_depth, vec2<i32>(frag.xy), 0)) * cover, 0.0, 1.0);
+    // The alpha test, GREATER 0.
+    if alpha <= 0.0 {
+        discard;
+    }
     var out: Stored;
-    out.colour = clamp(vec4<f32>(rgb, alpha), vec4<f32>(0.0), vec4<f32>(1.0));
+    // Premultiplied, for the ONE / INVSRCALPHA blend.
+    out.colour = vec4<f32>(plate.fill.rgb * alpha, alpha);
     out.depth = clamp(plate.tint.w / view.depth.x, 0.0, 1.0);
     return out;
 }

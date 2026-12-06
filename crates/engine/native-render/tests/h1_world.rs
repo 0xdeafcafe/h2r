@@ -181,4 +181,5 @@ fn h1_world_the_view_block_is_the_translated_views_constants() {
     assert_eq!(&f[28..32], &[1.0, 99.0, 2.0, 0.0], "a clamped range");
     assert_eq!(&f[36..40], &[9.0, 10.0, 11.0, 12.0]);
     assert_eq!(&f[40..44], &[13.0, 14.0, 15.0, 16.0]);
+    assert_eq!(f[47], 0.0, "the default lightmap.scale of 1 is a multiplier of 1 + 0");
 }

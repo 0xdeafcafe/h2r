@@ -104,6 +104,21 @@ pub mod method {
     pub const GAME_CODE: &str = "game.code";
     /// `{}`: start the game again so it runs the full-speed module.
     pub const GAME_CODE_RESTART: &str = "game.code.restart";
+    /// `{}`: the loaded and active structure BSP and the scenario's count.
+    pub const SIM_BSPS: &str = "sim.bsps";
+    /// `{"bsp"}`: switch the structure BSP as HaloScript's `switch_bsp`.
+    pub const SIM_BSP_SWITCH: &str = "sim.bsp.switch";
+    /// `{}`: skip the playing cutscene as the player's A does.
+    pub const CINEMATIC_SKIP: &str = "cinematic.skip";
+    /// `{}`: each loaded BSP's lightmap source and whether a rebake can
+    /// come back (`rebake`).
+    pub const LIGHTING_STATE: &str = "lighting.state";
+    /// `{"all"?, "bsp"?}`: hand the bake to `h2 play` and close the game.
+    pub const LIGHTING_REBAKE: &str = "lighting.rebake";
+    /// `{}` lists the view's debug modes; `{"name"}` draws in one.
+    pub const RENDER_MODE: &str = "render.mode";
+    /// `{}` reads, `{"on"}`, `{"speed"}` set: the free camera.
+    pub const RENDER_FLYCAM: &str = "render.flycam";
 }
 
 /// The settings tables the Video page lists.

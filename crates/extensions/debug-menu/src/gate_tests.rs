@@ -13,7 +13,9 @@ const MS: Duration = Duration::from_millis(1);
 fn ds(buttons: &[HostButton], touch: Touchpad) -> GatedPad {
     let mut state = HostPadState {
         prefiltered: true,
-        left_stick: (0.0, 0.8),
+        // Pushed, but short of the menu's STICK_PUSH: the game's to read
+        // while closed, and no menu move while open.
+        left_stick: (0.0, 0.4),
         right_trigger: 1.0,
         touchpad: Some(touch),
         ..Default::default()
@@ -494,4 +496,142 @@ fn the_footer_follows_a_swipe_then_a_button() {
     assert_eq!(r.s.lock().menu.device(), Device::Touchpad);
     plain(&mut r, &[HostButton::DpadDown]);
     assert_eq!(r.s.lock().menu.device(), Device::Pad);
+}
+
+#[test]
+fn back_goes_back_and_start_closes_on_a_plain_pad() {
+    let mut r = Rig::new();
+    r.s.key(Key::Toggle);
+    plain(&mut r, &[HostButton::South]);
+    plain(&mut r, &[]);
+    assert_eq!(r.s.lock().menu.current().map(|x| x.id.clone()), Some("player".into()));
+    // Back (View, the Xbox 360's back arrow) goes back a level.
+    let st = plain(&mut r, &[HostButton::Back]);
+    assert_eq!(st.buttons, Default::default());
+    assert_eq!(r.s.lock().menu.current().map(|x| x.id.clone()), None);
+    assert!(r.s.is_open());
+    plain(&mut r, &[]);
+    // Start closes it, and stays hidden from the game until let go: no pause.
+    let st = plain(&mut r, &[HostButton::Start]);
+    assert!(!r.s.is_open());
+    assert!(!st.buttons.contains(HostButton::Start));
+    assert!(!plain(&mut r, &[HostButton::Start]).buttons.contains(HostButton::Start));
+    plain(&mut r, &[]);
+    assert!(
+        plain(&mut r, &[HostButton::Start]).buttons.contains(HostButton::Start),
+        "closed: the game's"
+    );
+}
+
+#[test]
+fn start_alone_never_closes_it_on_a_touchpad_pad() {
+    let mut r = Rig::new();
+    r.s.key(Key::Toggle);
+    r.sync(&[HostButton::Start], Touchpad::default());
+    r.idle();
+    assert!(r.s.is_open(), "Options is half of the touchpad pad's chord");
+}
+
+#[test]
+fn the_left_stick_moves_and_changes_as_the_d_pad_does() {
+    fn stick(r: &mut Rig, x: f32, y: f32) {
+        r.t += T;
+        let mut pads = [ds(&[], Touchpad::default())];
+        pads[0].pad.state.touchpad = None;
+        pads[0].pad.state.left_stick = (x, y);
+        r.gate.filter_at(&mut pads, r.t);
+    }
+    let mut r = Rig::new();
+    r.s.key(Key::Toggle);
+    r.s.lock().menu.take_log();
+    // Down (y negative), held a sync, let go, then down again: two rows.
+    stick(&mut r, 0.1, -0.9);
+    stick(&mut r, 0.1, -0.9);
+    stick(&mut r, 0.0, 0.0);
+    stick(&mut r, -0.2, -0.7);
+    assert_eq!(r.s.lock().menu.cursor(), 2);
+    assert_eq!(moves(&r), 2);
+    // Under STICK_PUSH it is at rest; up moves back.
+    stick(&mut r, 0.0, 0.0);
+    stick(&mut r, 0.3, 0.3);
+    assert_eq!(r.s.lock().menu.cursor(), 2);
+    stick(&mut r, 0.0, 0.8);
+    assert_eq!(r.s.lock().menu.cursor(), 1);
+    // Held, it repeats like the D-pad: about a second gives several moves.
+    stick(&mut r, 0.0, 0.0);
+    r.s.lock().menu.take_log();
+    for _ in 0..63 {
+        stick(&mut r, 0.0, -1.0);
+    }
+    let n = moves(&r);
+    assert!((8..=12).contains(&n), "{n} moves in a second");
+    assert_eq!(r.s.lock().menu.device(), Device::Pad);
+}
+
+/// On an Xbox pad (no touchpad) A did nothing in the menu. Player one is
+/// the pad merged with the keyboard through the guest's pad
+/// (`KeyboardFallback`), whose face buttons are pressures: the merge
+/// carries them as bits too (`HostPadState::from_gamepad`), so A selects,
+/// B and Back go back, and the bumpers page.
+#[test]
+fn a_and_b_on_player_ones_xbox_pad_drive_it_through_the_input_manager() {
+    use input::backend::fallback::KeyboardFallback;
+    use input::backend::keyboard::KeyboardMouse;
+    use input::bindings::Bindings;
+    use input::host::HostButtons;
+    use input::{HostBackend, InputManager};
+    use std::sync::{Arc, Mutex};
+
+    struct Xbox(Arc<Mutex<HostButtons>>);
+    impl HostBackend for Xbox {
+        fn name(&self) -> &str {
+            "game-controller"
+        }
+        fn poll(&mut self) -> Vec<HostPad> {
+            vec![HostPad {
+                id: HostPadId(1),
+                name: "Xbox Wireless Controller".into(),
+                state: HostPadState {
+                    prefiltered: true,
+                    buttons: *self.0.lock().unwrap(),
+                    ..Default::default()
+                },
+                physical: true,
+                supports_rumble: true,
+            }]
+        }
+    }
+    let held = Arc::new(Mutex::new(HostButtons::default()));
+    let press = |m: &mut InputManager, b: &[HostButton]| {
+        let mut set = HostButtons::default();
+        for x in b {
+            set.set(*x, true);
+        }
+        *held.lock().unwrap() = set;
+        m.sync();
+    };
+    let (s, _fake) = menu();
+    let mut m = InputManager::new(Default::default()).unwrap();
+    m.add_backend(Box::new(KeyboardFallback::new(
+        KeyboardMouse::new(Bindings::default()),
+        Some(Box::new(Xbox(Arc::clone(&held)))),
+        Default::default(),
+    )));
+    m.set_gate(Box::new(s.gate()));
+    s.key(Key::Toggle);
+    press(&mut m, &[HostButton::South]);
+    press(&mut m, &[]);
+    assert_eq!(
+        s.lock().menu.current().map(|x| x.id.clone()),
+        Some("player".into()),
+        "A on player one's pad selects"
+    );
+    press(&mut m, &[HostButton::East]);
+    press(&mut m, &[]);
+    assert_eq!(s.lock().menu.current().map(|x| x.id.clone()), None, "B goes back");
+    press(&mut m, &[HostButton::RightBumper]);
+    press(&mut m, &[]);
+    assert!(s.lock().menu.cursor() > 0, "RB pages");
+    press(&mut m, &[HostButton::Back]);
+    assert!(!s.is_open(), "Back at the first page closes it");
 }

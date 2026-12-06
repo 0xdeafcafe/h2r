@@ -916,6 +916,10 @@ pub fn add_host_methods(agent: &agent::Agent) {
     // loaded BSP's lightmap source. The game never bakes.
     #[cfg(feature = "gpu")]
     agent.add_method(method::LIGHTING_STATE, Access::Read, |_| Ok(crate::lightmap_state::state()));
+    // lighting.rebake: hands the bake to `h2 play` and closes the window;
+    // the game itself never bakes (agent_proto::rebake).
+    #[cfg(feature = "gpu")]
+    agent.add_method(agent_proto::rebake::REBAKE, Access::Act, crate::lightmap_state::rebake);
     // render.clouds (docs/extensions/agent/agent-api-render.md,
     // "render.clouds"): the map's cloud layer and where it came from.
     agent.add_method(method::RENDER_CLOUDS, Access::Read, |p| {

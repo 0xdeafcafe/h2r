@@ -415,3 +415,131 @@ pub fn ball(mesh: &mut Mesh, centre: Vec3, radius: f32, n: usize, colour: [f32; 
         ring(mesh, centre, radius, n, plane, colour);
     }
 }
+
+/// The faces of the flat polygon `points` as an opaque glyph
+/// ([`look::GLYPH_ALPHA`]): a shape that carries its meaning without hue.
+pub fn glyph(mesh: &mut Mesh, points: &[Vec3], [r, g, b]: [f32; 3]) {
+    for i in 1..points.len().saturating_sub(1) {
+        mesh.tris.push(Tri::flat(
+            [points[0], points[i], points[i + 1]],
+            [r, g, b, look::GLYPH_ALPHA],
+        ));
+    }
+}
+
+/// Diagonal hatching across the outline at height `z`, a danger's top:
+/// lines along (1, 1) half a [`look::grid_step`] of the longer side apart,
+/// clipped even-odd to the outline as [`ground_grid`] clips its lines.
+/// A two-unit square takes 11 lines.
+pub fn hatch(mesh: &mut Mesh, outline: &[[f32; 2]], z: f32, [r, g, b]: [f32; 3]) {
+    let Some(&first) = outline.first() else {
+        return;
+    };
+    let (mut min, mut max) = (first, first);
+    for p in outline {
+        for axis in 0..2 {
+            min[axis] = min[axis].min(p[axis]);
+            max[axis] = max[axis].max(p[axis]);
+        }
+    }
+    let step = look::grid_step((max[0] - min[0]).max(max[1] - min[1])) * 0.5;
+    if !step.is_finite() || step <= 0.0 {
+        return;
+    }
+    // A point's distance across the hatching, along (1, -1) / sqrt 2, and
+    // along it, along (1, 1) / sqrt 2.
+    let s = std::f32::consts::FRAC_1_SQRT_2;
+    let across = |p: [f32; 2]| (p[0] - p[1]) * s;
+    let along = |p: [f32; 2]| (p[0] + p[1]) * s;
+    let (low, high) = outline
+        .iter()
+        .map(|&p| across(p))
+        .fold((f32::INFINITY, f32::NEG_INFINITY), |(l, h), d| {
+            (l.min(d), h.max(d))
+        });
+    let mut hits = Vec::with_capacity(outline.len());
+    for i in (low / step).floor() as i32..=(high / step).ceil() as i32 {
+        let cut = i as f32 * step;
+        if cut <= low || cut >= high {
+            continue;
+        }
+        hits.clear();
+        for (&a, &b) in outline.iter().zip(outline.iter().cycle().skip(1)) {
+            let (da, db) = (across(a), across(b));
+            // Half-open intervals count a vertex once when the line crosses it.
+            if (da > cut) != (db > cut) {
+                let t = (cut - da) / (db - da);
+                hits.push(along(a) + t * (along(b) - along(a)));
+            }
+        }
+        hits.sort_by(f32::total_cmp);
+        // The point `cut` across and `v` along.
+        let point = |v: f32| [(v + cut) * s, (v - cut) * s, z];
+        for ends in hits.chunks_exact(2) {
+            if ends[0] < ends[1] {
+                mesh.lines.push(Line {
+                    a: point(ends[0]),
+                    b: point(ends[1]),
+                    colour: [r, g, b, look::HATCH_ALPHA],
+                });
+            }
+        }
+    }
+}
+
+/// The small stake a hill, territory or site stands at its centre (Halo 3
+/// Forge's ground marker under its plasma boundary): a square pyramid of
+/// [`look::STAKE`], 8 lines and 4 faces.
+pub fn stake(mesh: &mut Mesh, colour: [f32; 3]) {
+    let [half, height] = look::STAKE;
+    let foot = level(
+        &[[half, 0.0], [0.0, half], [-half, 0.0], [0.0, -half]],
+        crate::LIFT,
+    );
+    let apex = [0.0, 0.0, height];
+    path(mesh, &foot, true, colour);
+    for i in 0..4 {
+        line(mesh, foot[i], apex, colour);
+        mesh.tris.push(Tri::flat(
+            [foot[i], foot[(i + 1) % 4], apex],
+            fill_colour(colour),
+        ));
+    }
+}
+
+/// The small start-location cone at an item spawner's home (Halo 3
+/// Forge's "little blue cone", about a grenade): [`look::START_CONE`], a
+/// ring of 8 lines, 4 slant lines and 8 opaque faces.
+pub fn start_cone(mesh: &mut Mesh, colour: [f32; 3]) {
+    let [radius, height] = look::START_CONE;
+    let foot = level(&circle(radius, 8), crate::LIFT);
+    let apex = [0.0, 0.0, crate::LIFT + height];
+    path(mesh, &foot, true, colour);
+    for p in foot.iter().step_by(2) {
+        line(mesh, *p, apex, colour);
+    }
+    let [r, g, b] = colour;
+    for i in 0..8 {
+        mesh.tris.push(Tri::flat(
+            [foot[i], foot[(i + 1) % 8], apex],
+            [r, g, b, look::GLYPH_ALPHA],
+        ));
+    }
+}
+
+/// `count` pips in a row across y at `x`, on the floor: each an opaque
+/// diamond of [`look::PIP`], two faces.
+pub fn pips(mesh: &mut Mesh, x: f32, count: usize, colour: [f32; 3]) {
+    let h = look::PIP;
+    let span = count.saturating_sub(1) as f32 * look::PIP_STEP;
+    for i in 0..count {
+        let y = -span / 2.0 + i as f32 * look::PIP_STEP;
+        let diamond = [
+            [x + h, y, crate::LIFT],
+            [x, y + h, crate::LIFT],
+            [x - h, y, crate::LIFT],
+            [x, y - h, crate::LIFT],
+        ];
+        glyph(mesh, &diamond, colour);
+    }
+}

@@ -100,6 +100,7 @@ fn player_rows(a: &[Answer]) -> Vec<Row> {
         .iter()
         .chain(&AFTER)
         .chain(&["game_speed"])
+        .chain(&super::world::AI_CHEATS)
         .copied()
         .collect();
     out.extend(cheats::others(&v, &listed, menu.as_deref()));

@@ -1,7 +1,7 @@
 # Native renderer stage 4: lights and shadows
 
 Status: Partly built. The Rust game view gathers light references from its portal flood and runs the per-view retail ranking and fade. Native diffuse and specular stages draw the ranked lights and host lights over visible BSP sections, placements and posed scene objects. A selected projected light with a dynamic shadow draws its casters, receivers and layer 14 from native groups before its lit layers. First-person relighting, object-shadow masks and animated gels need scene producers in the Rust frame. Live coverage is unverified.
-Code: `crates/engine/engine/src/render/light_gather/typed.rs`, `crates/engine/render-bridge/src/native_lights.rs`, `native_lights/view.rs`, `native_lights/chosen.rs`, `native_lights/host.rs`, `crates/extensions/game-render/src/native_lights_glue.rs`, `native_lights_glue/models.rs`, `native_lights_glue/host.rs`, `native_lights_glue/host/shadow.rs`, `crates/engine/native-render/src/lights.rs`, `light_gpu.rs`, `light_scene.rs`, `light_models.rs`, `crates/engine/scene-extract/src/layout/light_passes.rs`, `crates/engine/scene-extract/src/light_groups.rs`, `crates/engine/scene-extract/src/lights/gather.rs`, `crates/engine/frame-scene/src/light_group.rs`. Constants, implementations and the native look are in [native-lights-constants.md](native-lights-constants.md). Tests: `scene_extract::lights::gather::tests`, `crates/engine/render-bridge/tests/native_lights.rs`, `native_lights_split.rs`, `crates/engine/engine/tests/light_passes.rs`, `light_constants.rs`.
+Code: `crates/engine/engine/src/render/light_gather/typed.rs`, `crates/engine/render-bridge/src/native_lights.rs`, `native_lights/view.rs`, `native_lights/chosen.rs`, `native_lights/host.rs`, `crates/extensions/game-render/src/native_lights_glue.rs`, `native_lights_glue/models.rs`, `native_lights_glue/host.rs`, `native_lights_glue/host/shadow.rs`, `crates/engine/native-render/src/lights.rs`, `light_gpu.rs`, `light_models.rs`, `crates/engine/scene-extract/src/layout/light_passes.rs`, `crates/engine/scene-extract/src/light_groups.rs`, `crates/engine/scene-extract/src/lights/gather.rs`, `crates/engine/frame-scene/src/light_group.rs`. Constants, implementations and the native look are in [native-lights-constants.md](native-lights-constants.md). Tests: `scene_extract::lights::gather::tests`, `crates/engine/render-bridge/tests/native_lights.rs`, `native_lights_split.rs`, `crates/engine/engine/tests/light_passes.rs`, `light_constants.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
 Part of [native-renderer.md](../native-renderer.md). The dynamic lights are not layers of the scene list: after layer 7, `render_scene_passes` calls `render_dynamic_lights` (`0x00031c80`, `points::RENDER_DYNAMIC_LIGHTS`), which gathers each visible light's geometry into a list of its own and draws layers 10 to 14 over it, one light at a time.
@@ -252,8 +252,6 @@ triangles before each source position, so each span is one native range:
 
 Tests: `visible_subparts_short_of_the_whole_part_are_the_entrys_spans_in_every_layer`
 (`scene_extract::light_groups`),
-`an_entry_with_visible_subparts_is_a_draw_of_its_own_in_a_shadow_layer`
-(`light_scene`),
 `a_strip_with_degenerates_maps_each_even_sub_strip_to_its_own_native_triangles`
 (`subpart_map`; its odd start is `wound`'s reversed range),
 `a_reversed_winding_flips_the_culled_face_s_front_and_leaves_an_unculled_pass`,
@@ -331,11 +329,9 @@ retail's frustum visibility.
 A sphere light draws the world's structure parts (clusters and
 placements) from the world's buffers, in the order of the world's indices
 (`native_lights_glue/host.rs`, `parts`), and the posed scene objects it
-meets from model parts. `native_render::light_scene::plan` gives a whole
-group's draws against the native geometry (`Resident`, each part and its
-index range there): the sorted order and duplicates kept, adjacent ranges
-of one stream, binding, class and pose joined, a part that is not held
-refused by name. A part whose pass the light programs cannot read (`Keep::Refused`: an unsupplied constant, a fog-register read) is named once and left out of its light or shadow; the other parts draw (`skip_refused`). The pass's scissor is the whole target cut to the view's
+meets from model parts (`LightModels::part_wound`): each entry a draw
+of its own, in the sorted order with duplicates kept, a part that is not
+held refused by name. A part whose pass the light programs cannot read (`Keep::Refused`: an unsupplied constant, a fog-register read) is named once and left out of its light or shadow; the other parts draw (`skip_refused`). The pass's scissor is the whole target cut to the view's
 rect (`LAYER_SCISSOR`). A pass whose pipeline or texture group is still
 being made draws nothing that frame (`gpu_pending`).
 
@@ -496,4 +492,4 @@ Tests: `light_stage_pool::tests`,
 
 ## Related
 
-[native-lights-constants.md](native-lights-constants.md), [native-light-tiles.md](native-light-tiles.md), [native-renderer.md](../native-renderer.md), [native-light-gather.md](native-light-gather.md), [native-shadows.md](native-shadows.md), [native-gels.md](../objects/native-gels.md), [vibey-lighting.md](vibey-lighting.md), [layer-draw.md](../../engine/layer-draw.md).
+[native-lights-constants.md](native-lights-constants.md), [native-renderer.md](../native-renderer.md), [native-light-gather.md](native-light-gather.md), [native-shadows.md](native-shadows.md), [native-gels.md](../objects/native-gels.md), [vibey-lighting.md](vibey-lighting.md), [layer-draw.md](../../engine/layer-draw.md).

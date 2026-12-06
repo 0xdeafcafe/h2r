@@ -244,19 +244,36 @@ A placed plate is one four-vertex strip of `PLATE_STRIDE`
 (pixel position and the three layers' coordinates) through the ribbon
 pipeline's plate entry points (`particle_draw.wgsl`, `vs_strip_plate`,
 `fs_strip_plate`; `ribbon_draw::RibbonDraw`): blend `ONE / INVSRCALPHA`,
-no depth write, drawn where the scene's depth is greater than the sheet's
-W-buffer value. The fragment lays the three scrolled layers over one
-another by their own alpha and tints the result.
+no depth write, alpha test `GREATER 0`, drawn where the scene's depth is
+greater than the sheet's W-buffer value. The sheet stands at the
+placement's near end (`render.effects` `depth`, in world units).
 
-The guest's plate does not draw that way: its definition (`weather_place::kind3`,
-60 words at `0x00484f68`, four `PROJECT2D` stages) takes the placement's
-near end as two constant bytes and a level from its far end, which reads
-as a fade over depth behind the sheet. The native fragment has no fade,
-so the sheet's edge is one view depth across the whole frame: everything
-beyond it changes at once while the water and the transparents, drawn
-after slot 9, do not. `render.effects` gives a plate's `depth` and
-`pass.weather` skips the plates alone, to tell such a step from the
-world's own shading.
+The fragment runs the guest's combiner: the definition
+`weather_place::kind3` builds (60 words at `0x00484f68`, zeroed first, eight
+stages, four `PROJECT2D` texture stages), read back by
+`weather_fade::PlateCombiner::of` into the plate uniform. Stage 0 is
+target 3, the depth buffer read as `A8R8G8B8`; the ribbon stage records
+it from the scene depth (`fog_quad::DepthWords`, `a` bits 23..16, `r`
+15..8, `g` 7..0) before its pass and binds it at binding 10. Stages 1 to
+3 are the layers.
+
+```
+near16 = floor(near * 65536)          near = extent[0] / scale
+d16    = scene depth word >> 8        (a, r bytes)
+fade   = clamp((d16 - near16) * far / 65025, 0, 1)   far = scale / (extent[1] - extent[0]), cap 128
+cover  = 1 - (1 - t1.a tint.r)(1 - t2.a tint.g)(1 - t3.a tint.b)
+out    = (fill * fade * cover, fade * cover)
+```
+
+The combiner does the subtraction a byte at a time (stage 2's mux is the
+borrow) and scales by the far end's level `n` (`2^n >= far`): stages 4
+and 5 double or quadruple `r1.a` to `2^(n-1)`, stage 6 adds the low
+byte's term (`hi = far * 256 / 2^n`, `lo = far / 2`, each a byte) and
+doubles. Every stage holds `[-1, 1]`. `PlateCombiner::fade` and `shade`
+run the same steps on the CPU, and `weather_fade`'s tests hold them to
+the ramp above. So the misty rain is 0 at the sheet and thickens to full
+over `extent[1] - extent[0]` world units beyond it, with no edge where
+the sheet stands. `pass.weather` skips the plates alone.
 
 The shader reads only the vertices' pixel positions. The guest's layer
 coordinates are affine over the sheet (`-size` to `size`), so the plate
@@ -271,9 +288,9 @@ samples the same mip. Interpolated coordinates with the 2x2 quad's
 derivative sampled another mip in 2-pixel stripes on Apple's 32-pixel
 tile grid in the strip's second triangle on Delta Halo (lab jobs 0024,
 0026); `ribbons_gpu::a_weather_plate_samples_one_mip_over_the_whole_sheet`
-holds the sheet to one value. The layer composite and
-the scroll-and-size mapping of the coordinates are read from the
-definition words, not compared with the guest's pixels.
+holds the sheet to one value. The combiner and the scroll-and-size
+mapping of the coordinates are read from the definition words, not
+compared with the guest's pixels.
 
 | Block | Stride | Update | Draw |
 |---|---|---|---|
