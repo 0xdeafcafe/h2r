@@ -92,7 +92,7 @@ Halo 1 holds the templates in `hudg +0xf0`, the item text in `hudg +0x94`, the
 icon atlas in `hudg +0xa4` (V). `PickupText` (`h1_assets::text::multiplayer`)
 builds a shared event `hmt ` from them, attaches it to `scnr +0x208` before
 pruning (pinned and fresh writers both carry it) and binds the route IDs to the
-rebuilt item slots. `game_h1::h1_hud_text` expands the selected template; the
+rebuilt item slots. `h1_runtime::h1_hud_text` expands the selected template; the
 stock renderer substitutes the player's button glyph.
 
 In the Halo 1 sandbox the weapon name comes from the source `item +0x180` row.
@@ -150,7 +150,7 @@ first pair follows the player's thumbstick layout at `0x51ea18 + 0x1c * port +
 
 **Draw path.**
 
-- `game_h1::h1_hud_text` restores the link between selection and drawing. Halo
+- `h1_runtime::h1_hud_text` restores the link between selection and drawing. Halo
   2's legacy display already tests an objective's hold time and the help
   visibility flag (`0x24d02c`, `0x24d045`) and copies an inline UTF-16 buffer
   at `0x24d2b7`. The hook opens that path for the selected message with a

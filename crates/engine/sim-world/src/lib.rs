@@ -91,12 +91,9 @@ pub mod kind {
     /// The particle, emitter and particle system pools
     /// (`sim_effects::particle::table`).
     pub const PARTICLES: u16 = 18;
-    /// The Halo 1 physics state of the objects whose definition names an
-    /// `h1mv` entry (`h1_sim::H1Store`, docs/games/h1/physics.md).
-    pub const H1: u16 = 19;
     /// The first kind a game's crate takes for its own section
     /// (docs/dev/multi-game.md); a game's kind is an offset from here, and
-    /// kinds `20` to `63` are reserved for them.
+    /// kinds `20` to `63` are reserved for them. Kind 19 is unused.
     pub const GAME_FIRST: u16 = 20;
     /// The test store; the one store wave 1 fills.
     pub const PROBE: u16 = 0x100;

@@ -280,6 +280,7 @@ fn run_configured(
     replay: Option<(theater::Replay, Instant)>,
 ) -> Result<RunReport> {
     // The games behind the engine's seams (docs/dev/multi-game.md).
+    h1_sim::register();
     h3_sim::register();
     register_image_entries();
     let boot_started = Instant::now();
@@ -778,7 +779,7 @@ fn run_configured(
             .flat_map(|b| b.levels.iter().map(|l| (b.key.clone(), l.map.clone())))
             .collect();
         let mut cards = campaign_cards::read_cards(&opts.data_root, &levels);
-        timeline::launch::timed("campaign cards", || campaign_cards::picker::prepare(&opts.data_root, &opts.disc, &mut cards));
+        timeline::launch::timed("campaign cards", || campaign_cards::picker::prepare(&opts.data_root, &opts.disc, &mut cards, &h1_contract::campaign::CAMPAIGN_ORDER));
         workspace::kits::Cards::new(cards, s.cards.clone())
     });
     // The game's content packages: their per-map items and kits through the

@@ -333,7 +333,7 @@ impl Host for Glue {
             out.drop(Dropped::Reservation, parts.len());
             out
         };
-        if crate::h1_cinematics::reflection_active(mem) || self.native(mem, true).is_none() {
+        if crate::cinematic_pass::reflection_active(mem) || self.native(mem, true).is_none() {
             return reserved();
         }
         let Some(entry) = self.entry.lock().unwrap_or_else(|e| e.into_inner()).take() else {

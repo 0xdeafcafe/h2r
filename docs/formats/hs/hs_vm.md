@@ -287,7 +287,7 @@ command threads, strings). Its `initialize`, `update` and `resume` commit
 the section when a pass completes; the hooks in `hs_runtime.rs` (guest
 mirror, string and global sync, console and command-thread entries) are the
 adapters around it. The game's
-`hs-runtime` feature (`extensions/game-h1/src/hs_runtime.rs`) replaces the
+`hs-runtime` feature (`games/h1-runtime/src/hs_runtime.rs`) replaces the
 new-map initialiser `0x002090a0`, so the guest never creates a thread:
 
 | Event | What happens |
@@ -440,7 +440,7 @@ after its call stores -3 in the calling thread's wait word, out of a body's reac
 body there would bypass the hook, because the VM reaches the body before the evaluator.
 
 The evaluators with a Rust body are marked `replaces_guest` by the
-`hs-runtime` feature (`extensions/game-h1/src/hs_runtime.rs`), so the lift may
+`hs-runtime` feature (`games/h1-runtime/src/hs_runtime.rs`), so the lift may
 leave them out (docs/recompiler/emit/lift-pruning.md).
 
 What is a named panic, by what it waits for. Each call has a lifted callee

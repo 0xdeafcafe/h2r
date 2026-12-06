@@ -14,7 +14,7 @@
         is one: the readiness check before that set moves to its own crate.
     scripts/crate-graph.py game-split [--check]
         The `game` crate's split (target crates by module name, scanning
-        crates/extensions/game*/src): every reference between target crates
+        crates/extensions/game*/src and crates/games/h1-runtime/src): every reference between target crates
         the layering refuses, minus the allowlist of open breaks B1-B18,
         printed per break. --check exits 1 on a refused reference no break
         explains, or on a break whose edges are gone (remove its entry).
@@ -282,13 +282,13 @@ def layers(args):
 
 # --- game-split -----------------------------------------------------------
 # Target crate of each top-level module of the `game` crate, by name, so the
-# table holds while modules move into crates/extensions/game*/src.
+# table holds while modules move into crates/extensions/game*/src and crates/games/h1-runtime/src.
 SPLIT_TOP = "registration plan agent_methods agent_route guest_calls snapshot_probe mixer_meter medal_announcer_tests core_whole_game_tests"
 SPLIT_VR = ("head_eyes head_pose_server head_pose_adb head_look_glue head_audio head_testcard "
             "hand_aim_glue hand_authority hand_interact shield_hand xr_projection vr_rig vr_grip "
             "vr_capture frame_writer aim_hit pickup_cue grunt_carry_glue render_record vr_tuning menu_panel vr_record vr_body")
 SPLIT_RENDER = ("scene_glue relight hud_native hud_overlay modal_blur_glue movie_display_glue "
-                "loading_host flare_store lights_agent h1_cinematics vr_grip_package vr_tuning_package sky_clouds_package lightmap_state instance_draw debug_views live_cubes")
+                "loading_host flare_store lights_agent cinematic_pass vr_grip_package vr_tuning_package sky_clouds_package lightmap_state instance_draw debug_views live_cubes")
 SPLIT_RULES = "rules firefight actor_net actor_net_link objective_hud"
 SPLIT_SB = "teabag player_bot player_goto"
 # Leaf-to-leaf edges that stay (the leaf DAG); anything into core is allowed.
@@ -357,10 +357,17 @@ def _group_heads(s, i):
     return out
 
 
+def game_srcs():
+    """The source dirs of the game crate's split: the extensions' game* crates
+    and Halo 1's in-game code, which stands in crates/games."""
+    return sorted(glob.glob(os.path.join(ROOT, "crates/extensions/game*/src"))
+                  + [os.path.join(ROOT, "crates/games/h1-runtime/src")])
+
+
 def game_edges():
-    """Module edges {(src, dst): references} over crates/extensions/game*/src."""
+    """Module edges {(src, dst): references} over crates/extensions/game*/src and crates/games/h1-runtime/src."""
     mods, files = [], {}
-    for src in sorted(glob.glob(os.path.join(ROOT, "crates/extensions/game*/src"))):
+    for src in game_srcs():
         lib = os.path.join(src, "lib.rs")
         if not os.path.exists(lib):
             continue
@@ -423,7 +430,7 @@ def game_edges():
 # declared in another crate's lib.rs than its table crate is misplaced.
 # Modules that wait in `game` for a crate that does not exist yet.
 SPLIT_WAITING = {}
-SPLIT_HOMES = {"game-core": "core", "game-vr": "vr", "game-h1": "h1",
+SPLIT_HOMES = {"game-core": "core", "game-vr": "vr", "h1-runtime": "h1",
               "game-superbounce": "superbounce", "game-rules": "rules",
               "game-forge": "forge", "game-theater": "theater",
               "game-render": "render"}
@@ -432,7 +439,7 @@ SPLIT_HOMES = {"game-core": "core", "game-vr": "vr", "game-h1": "h1",
 def split_misplaced():
     """[(module, crate dir)] declared in a crate that is not its table crate."""
     out = []
-    for src in sorted(glob.glob(os.path.join(ROOT, "crates/extensions/game*/src"))):
+    for src in game_srcs():
         lib = os.path.join(src, "lib.rs")
         if not os.path.exists(lib):
             continue

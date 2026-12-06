@@ -11,12 +11,16 @@ use std::collections::BTreeMap;
 
 use h1_contract::physics::entry::Read;
 use sim_tags::{TagBytes, TagLoc};
-use sim_world::{Reader, RestoreError, Store, Writer, kind};
+use sim_world::{Reader, RestoreError, Store, Writer};
 
 use crate::lookup::{self, LookupError};
 use crate::state::{Body, H1Object};
 use crate::world::World;
 use crate::{Step, biped, vehicle};
+
+/// The section's kind: the second of `sim-world`'s game kinds
+/// (`sim_world::kind::GAME_FIRST`; `h3-sim` takes the first).
+pub const KIND: u16 = sim_world::kind::GAME_FIRST + 1;
 
 /// The section's layout version.
 pub const VERSION: u16 = 1;
@@ -97,7 +101,7 @@ impl H1Store {
 
 impl Store for H1Store {
     fn kind(&self) -> u16 {
-        kind::H1
+        KIND
     }
     fn version(&self) -> u16 {
         VERSION
@@ -107,7 +111,7 @@ impl Store for H1Store {
     }
     fn decode(&self, version: u16, body: &[u8]) -> Result<Box<dyn Any + Send>, RestoreError> {
         if version != VERSION {
-            return Err(RestoreError::SectionVersion { kind: kind::H1, version });
+            return Err(RestoreError::SectionVersion { kind: KIND, version });
         }
         let mut r = Reader::new(body);
         let n = r.u32()?;
@@ -115,11 +119,11 @@ impl Store for H1Store {
         for _ in 0..n {
             let o = H1Object::read(&mut r)?;
             if objects.last_key_value().is_some_and(|(k, _)| *k >= o.handle) {
-                return Err(RestoreError::Corrupt { kind: kind::H1, what: "objects out of handle order" });
+                return Err(RestoreError::Corrupt { kind: KIND, what: "objects out of handle order" });
             }
             objects.insert(o.handle, o);
         }
-        r.end(kind::H1)?;
+        r.end(KIND)?;
         Ok(Box::new(objects))
     }
     fn install(&mut self, state: Box<dyn Any + Send>) {

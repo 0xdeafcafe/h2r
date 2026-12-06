@@ -201,7 +201,7 @@ Mechanism ids from the table above.
 | `snde` sound environment | sound | F when the listener's cluster environment changes | F | evidence | S | none |
 | `jmad` animation graph | animation | graph fields F; keyframe bytes cached by `sim_anim::STORE` until an epoch move; animation resources raw | F, TW, RAW | TW flushes the store for that tag; resource edits need a raw owner | S store; L resources | a pose change mid-blend; sim-affecting |
 | `trak` camera track | camera | F when a track plays | F | evidence | S | none |
-| `char` character | AI | read through `tag_get_checked` when an actor decides (`crates/extensions/game-h1/src/h1_ai_control.rs`); actor creation copies are not read | F, RESPAWN | evidence; respawn squads | M | actor state, campaign only |
+| `char` character | AI | read through `tag_get_checked` when an actor decides (`crates/games/h1-runtime/src/h1_ai_control.rs`); actor creation copies are not read | F, RESPAWN | evidence; respawn squads | M | actor state, campaign only |
 | `styl` AI style | AI | as `char` | F | evidence | S | none |
 | `adlg` AI dialogue globals | AI | read at use: not established | F | evidence | S | none |
 | `mdlg` mission dialogue | AI | read when a line plays: not established | F | evidence | S | none |

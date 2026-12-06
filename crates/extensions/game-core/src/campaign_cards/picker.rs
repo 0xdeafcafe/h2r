@@ -23,8 +23,8 @@ fn tile(key: &str, map: &str, (sw, sh, pixels): (u32, u32, &[u8])) -> Card {
     }
 }
 
-fn halo1_tile(cards: &[Card]) -> Option<Card> {
-    h1_contract::campaign::CAMPAIGN_ORDER
+fn halo1_tile(cards: &[Card], order: &[&str]) -> Option<Card> {
+    order
         .iter()
         .find_map(|level| {
             let name = tag_name("halo1", level);
@@ -91,9 +91,10 @@ fn save_png(data: &Path, key: &str, art: &Card) -> Result<()> {
 }
 
 /// Add each available game's tile independently, from the Halo 1 import's
-/// first readable level card and Cairo Station on the Halo 2 disc.
-pub fn prepare(data: &Path, disc: &Path, cards: &mut Vec<Card>) {
-    let halo1 = halo1_tile(cards);
+/// first readable level card of `halo1_order` (the caller names the levels,
+/// in order) and Cairo Station on the Halo 2 disc.
+pub fn prepare(data: &Path, disc: &Path, cards: &mut Vec<Card>, halo1_order: &[&str]) {
+    let halo1 = halo1_tile(cards, halo1_order);
     if halo1.is_none() {
         logging::info!(target: "campaigns", "no Halo 1 level pictures (run `h2 import halo1` again)");
     }
@@ -117,6 +118,8 @@ pub fn prepare(data: &Path, disc: &Path, cards: &mut Vec<Card>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const ORDER: &[&str] = &["a30", "a50"];
 
     fn level_card(level: &str, width: u32, height: u32, rgba: Vec<u8>) -> Card {
         Card {
@@ -148,7 +151,7 @@ mod tests {
             level_card("a50", 1, 1, vec![255; 4]),
             level_card("a30", w, h, wide),
         ];
-        let art = halo1_tile(&cards).unwrap();
+        let art = halo1_tile(&cards, ORDER).unwrap();
         assert_eq!(art.map, CE);
         assert_eq!([art.width, art.height], SIZE.map(u32::from));
         for y in 0..h {
@@ -185,7 +188,7 @@ mod tests {
         // A missing disc and a file in place of the data directory.
         let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
         let mut cards = vec![level_card("a30", 1, 1, vec![0, 80, 160, 255])];
-        prepare(&data, &data.join("no-disc"), &mut cards);
+        prepare(&data, &data.join("no-disc"), &mut cards, ORDER);
         assert_eq!(cards.len(), 2);
         assert_eq!(cards[1].map, CE);
         assert_eq!(pixel(&cards[1], 0, 0), [0, 80, 160, 255]);
@@ -206,7 +209,7 @@ mod tests {
         let data = std::env::temp_dir().join(format!("h2-picker-{}-{serial}", std::process::id()));
 
         let mut cards = Vec::new();
-        prepare(&data, &disc, &mut cards);
+        prepare(&data, &disc, &mut cards, ORDER);
         assert_eq!(cards.len(), 1);
         assert_eq!(cards[0].map, TWO);
 
@@ -216,7 +219,7 @@ mod tests {
             113,
             [80, 160, 0, 255].repeat(139 * 113),
         )];
-        prepare(&data, &disc, &mut cards);
+        prepare(&data, &disc, &mut cards, ORDER);
         assert_eq!(cards.len(), 3);
         let pair = &cards[1..];
         for (key, art) in ["halo1", "halo2"].into_iter().zip(pair) {

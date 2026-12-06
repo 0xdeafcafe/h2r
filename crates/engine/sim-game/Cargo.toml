@@ -7,7 +7,7 @@ description = "The game state's small tick phases as systems over typed World st
 
 [package.metadata.h2]
 status = "in progress"
-doc = ["rewrites/sim-world/sim-world.md", "rewrites/sim-rewrite.md"]
+doc = ["engine/sim-world/sim-world.md", "engine/sim-rewrite.md"]
 
 [dependencies]
 # The game limits (`rules::Limits`: players and teams) the game stores are sized by.

@@ -8,7 +8,7 @@
 //! bytes are **S** until the vehicle shell slice ports `0x39450`'s head.
 
 use h1_contract::physics::entry::Read;
-use sim_world::{Reader, RestoreError, Writer, kind};
+use sim_world::{Reader, RestoreError, Writer};
 
 /// One mass point's state: what `0x83970` leaves in its `0x130`-byte
 /// record that the next tick reads.
@@ -149,7 +149,7 @@ impl H1Object {
                 Body::Vehicle(VehicleState { speed, slide, turn, control, points })
             }
             1 => Body::Biped(BipedState { airborne_ticks: r.u8()?, landing_ticks: r.u8()?, landing: r.u8()? }),
-            _ => return Err(RestoreError::Corrupt { kind: kind::H1, what: "an object of no step" }),
+            _ => return Err(RestoreError::Corrupt { kind: crate::store::KIND, what: "an object of no step" }),
         };
         Ok(H1Object { handle, entry, force: [f[0], f[1], f[2]], torque: [f[3], f[4], f[5]], body })
     }
