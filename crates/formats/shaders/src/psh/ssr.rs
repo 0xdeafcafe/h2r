@@ -572,13 +572,12 @@ fn xps_ssr_fetch_pool(image: vec4f, bump: vec2f) -> vec4f {
 /// the lake mirror.
 ///
 /// With no view (the group of all zeros a frame without copies binds:
-/// Retail) the direction is the stage's coordinates `uv` (already moved by
-/// the bump) on the cube's +z face, centred: the 2D coordinates the pass
-/// addresses the stage with, taken onto one face.
+/// Retail) the direction is retail's: the stage's own s, t and r, s and t
+/// already moved by the bump (`stage`, `psh::wgsl::bump_cube_coordinate`).
 pub(crate) const WGSL_POOL_CUBE: &str = r#"
-fn xps_ssr_pool_r(uv: vec2f, bump: vec2f) -> vec3f {
+fn xps_ssr_pool_r(stage: vec3f, bump: vec2f) -> vec3f {
     let up = vec3f(xps_ssr.basis[0].z, xps_ssr.basis[1].z, xps_ssr.basis[2].z);
-    if (dot(up, up) < 0.25) { return vec3f(uv * 2.0 - 1.0, 1.0); }
+    if (dot(up, up) < 0.25) { return stage; }
     let rect = xps_ssr.rect;
     let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
     let k = ndc + xps_ssr.centre.xy;
