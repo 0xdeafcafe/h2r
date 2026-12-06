@@ -38,17 +38,18 @@ Each cause below is read from the code or the bake logs.
 ## Budget
 
 Scaling whole pages does not fit. The bundles the lab baked hold 111 to 313
-bytes a covered texel at 1x, since 76% to 92% of a page's texels are
-uncovered (**S**, from the file sizes;
-[note](../notes/2026-12-06-bundle-sizes.md)).
+bytes a covered texel at 1x, since 76% to 91% of a BSP's texels are
+under no triangle (**Run**: the census of 05a and 08a, [note](../notes/2026-12-06-lightmap-coverage.md);
+bytes: [note](../notes/2026-12-06-bundle-sizes.md)). No page of the four
+BSPs is over 51% covered.
 
 | 05a BSP 0 (149 pages, 1.06 M covered texels) | Bytes on disc and on the GPU |
 |---|---:|
 | Standard, 1x (**Run**) | 118 MB |
-| Every layer at 2x, the recipe's default for Final (**Estimate**: 4 times) | 472 MB |
+| Every layer at 2x, the recipe's default for Final (**Estimate**: 4 times the page texels, [note](../notes/2026-12-06-lightmap-coverage.md)) | 470 MB |
 | Every layer at 4x (**Estimate**: 16 times) | 1.9 GB |
-| Base layers at 1x, `shade` at 4x on every page, no crop (**Estimate**) | 307 MB |
-| Base cropped to twice the covered area, `shade` at 4x on half the pages (**S**) | about 100 MB |
+| Base layers at 1x, `shade` at 4x on every page, no crop (**Estimate**) | 305 MB |
+| Base cropped to twice the covered texels, `shade` at 4x on half the pages, cropped the same (**Estimate**, from the census's covered texels; the covered rectangles replace the 2x) | about 100 MB |
 
 | Limit | Value | Where it binds |
 |---|---|---|
@@ -273,7 +274,7 @@ stopped at once.
 
 | | Slice | Lane | Changes | Test | Lab measure |
 |---:|---|---|---|---|---|
-| 0 | Measure | Sonnet | the census prints each page's covered rectangle, coverage and texel size in world units; a note with the tiers' costs | `receivers_mesh` census tests on invented pages | `profile.gpu` over Retail, Vibey and Dynamic, flat at 4K and in a two-eye draw; `host.memory`; the manifest's `k` against mean `ambient` on 05a |
+| 0 | Measure | Sonnet | the census prints each page's covered rectangle, coverage and texel size in world units, and `h2 lighting measure` the baked bundles' populated texels, rectangles and sun share; a note with the tiers' costs ([note](../notes/2026-12-06-lightmap-coverage.md) holds what has run) | `receivers_mesh` census tests on invented pages | `profile.gpu` over Retail, Vibey and Dynamic, flat at 4K and in a two-eye draw; `host.memory`; the manifest's `k` against mean `ambient` on 05a |
 | 1 | Leak-free receivers | Opus | the first three rows and the mip row of "No leaks, no seams" | the no-leak room; an edge texel is sampled, not filled; a ray that starts inside a solid is void | bake; `render.compare` against the old bundle at wall feet |
 | 2 | The shade layer, baked | Opus | hard rays, bisect, distance, penumbra, the picker, the crop, bundle version 3 | "Proofs" on the baked layers through `lightmap_bundle::irradiance`; the picker holds a byte limit | bake: seconds and bytes a BSP against the note |
 | 3 | The arm draws it | Sonnet | `bundle_world`'s sixth view, the crop in the block, the smoothstep | `shaders/tests/lightmap_arm.rs`: the draw equals the CPU reference; version 2 draws retail, named once | `render.capture` pairs Retail against Rebaked; `profile.gpu`; `sim.hashes` equal |

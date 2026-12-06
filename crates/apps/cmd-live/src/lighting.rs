@@ -1,6 +1,7 @@
 //! Lighting inspection and bounded, no-clobber lightmap page export.
 mod census;
 mod gi;
+mod measure;
 mod solver;
 mod split;
 
@@ -205,6 +206,9 @@ pub fn lightmaps(a: &LightmapArgs, checkout: &Path, serve: Option<Serve<'_>>) ->
 }
 
 pub fn run(args: Vec<String>) -> Result<()> {
+    if args.first().is_some_and(|a| a == "measure") {
+        return measure::run(args.into_iter().skip(1));
+    }
     if args.first().is_some_and(|a| a == "split") {
         return split::run(args.into_iter().skip(1));
     }

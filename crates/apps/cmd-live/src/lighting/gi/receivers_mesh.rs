@@ -39,6 +39,26 @@ pub(in crate::lighting) struct PageInfo {
     pub charts: usize,
     /// Texels the triangles' UV area covers.
     pub texels: f64,
+    /// The smallest texel rectangle `[x0, y0, x1, y1]` (half open, whole
+    /// texels) that holds every triangle; `None` when none is left.
+    pub rect: Option<[u32; 4]>,
+    /// The triangles' area in world units squared. With `texels` it gives
+    /// the page's texel size ([`PageInfo::texel_world`]).
+    pub world_area: f64,
+}
+
+impl PageInfo {
+    /// The side of a texel in world units, from the triangles' world area
+    /// over their texel area; `None` for a page with no area.
+    pub fn texel_world(&self) -> Option<f64> {
+        (self.texels > 0.0 && self.world_area > 0.0).then(|| (self.world_area / self.texels).sqrt())
+    }
+
+    /// Texels in [`PageInfo::rect`].
+    pub fn rect_texels(&self) -> u64 {
+        self.rect
+            .map_or(0, |r| u64::from(r[2] - r[0]) * u64::from(r[3] - r[1]))
+    }
 }
 
 /// One sky light that lights the BSP, as `light_bake::sun` takes it.
@@ -153,6 +173,35 @@ fn mesh_tri(t: &gi_inputs::GiMeshTri, page: u32) -> Option<(MeshTri, bool)> {
     Some((tri, smooth.is_none()))
 }
 
+/// A triangle's area in world units squared.
+fn world_area(p: [[f32; 3]; 3]) -> f64 {
+    let c = cross(sub(p[1], p[0]), sub(p[2], p[0])).map(f64::from);
+    0.5 * (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt()
+}
+
+/// The texel rectangle of a page of `size` that holds the UVs of `uvs`
+/// (half open, clamped to the page), or `None` for no UVs.
+fn uv_rect(uvs: &[[f32; 2]], size: [u32; 2]) -> Option<[u32; 4]> {
+    let mut r: Option<[f32; 4]> = None;
+    for uv in uvs {
+        let (x, y) = (uv[0] * size[0] as f32, uv[1] * size[1] as f32);
+        if !(x.is_finite() && y.is_finite()) {
+            continue;
+        }
+        r = Some(match r {
+            None => [x, y, x, y],
+            Some(r) => [r[0].min(x), r[1].min(y), r[2].max(x), r[3].max(y)],
+        });
+    }
+    r.map(|r| {
+        let lo = |v: f32, n: u32| (v.floor().max(0.0) as u32).min(n.saturating_sub(1));
+        let hi = |v: f32, n: u32| (v.ceil().max(0.0) as u32).min(n);
+        let x0 = lo(r[0], size[0]);
+        let y0 = lo(r[1], size[1]);
+        [x0, y0, hi(r[2], size[0]).max(x0 + 1), hi(r[3], size[1]).max(y0 + 1)]
+    })
+}
+
 /// A triangle's UV area in texels of a page of `size`.
 fn texel_area(uv: [[f32; 2]; 3], size: [u32; 2]) -> f64 {
     let [p, q, r] = uv.map(|p| p.map(f64::from));
@@ -180,12 +229,16 @@ pub(in crate::lighting) fn load(
         let mut charts = BTreeSet::new();
         let mut texels = 0.0;
         let mut taken = 0;
+        let mut area = 0.0;
+        let mut uvs: Vec<[f32; 2]> = Vec::new();
         for t in &page.triangles {
             match mesh_tri(t, index as u32) {
                 Some((m, flat)) => {
                     winding += usize::from(flat);
                     charts.insert(t.chart);
                     texels += texel_area(t.uv, size);
+                    area += world_area(t.position);
+                    uvs.extend(t.uv);
                     taken += 1;
                     tris.push(m);
                 }
@@ -200,6 +253,8 @@ pub(in crate::lighting) fn load(
             triangles: taken,
             charts: charts.len(),
             texels,
+            rect: uv_rect(&uvs, size),
+            world_area: area,
         });
     }
 
@@ -269,7 +324,7 @@ pub(in crate::lighting) fn census(name: &str, bsp_index: usize, r: &ReceiversInp
         r.degenerate
     );
     for p in &r.pages {
-        let _ = writeln!(
+        let _ = write!(
             s,
             "  page {} (image {}, palette {}): {}x{}, {} triangles, {} charts, {:.0} texels ({:.1}% of the page)",
             p.index,
@@ -282,7 +337,33 @@ pub(in crate::lighting) fn census(name: &str, bsp_index: usize, r: &ReceiversInp
             p.texels,
             100.0 * p.texels / (f64::from(p.size[0]) * f64::from(p.size[1])).max(1.0)
         );
+        if let Some(r) = p.rect {
+            let _ = write!(
+                s,
+                "; rect [{}, {}]-[{}, {}) {} texels ({:.1}% of the page)",
+                r[0],
+                r[1],
+                r[2],
+                r[3],
+                p.rect_texels(),
+                100.0 * p.rect_texels() as f64 / (f64::from(p.size[0]) * f64::from(p.size[1])).max(1.0)
+            );
+        }
+        if let Some(w) = p.texel_world() {
+            let _ = write!(s, "; texel {w:.4} world units");
+        }
+        s.push('\n');
     }
+    let page_texels: f64 = r.pages.iter().map(|p| f64::from(p.size[0]) * f64::from(p.size[1])).sum();
+    let rect_texels: u64 = r.pages.iter().map(PageInfo::rect_texels).sum();
+    let world: f64 = r.pages.iter().map(|p| p.world_area).sum();
+    let _ = writeln!(
+        s,
+        "totals: {page_texels:.0} page texels, {texels:.0} covered ({:.1}%), {rect_texels} in the covered rectangles ({:.1}%); mean texel {:.4} world units",
+        100.0 * texels / page_texels.max(1.0),
+        100.0 * rect_texels as f64 / page_texels.max(1.0),
+        (world / texels.max(1.0)).sqrt()
+    );
     let _ = writeln!(
         s,
         "per vertex (kept per vertex, not baked): {} runs, {lit} vertices",
@@ -441,6 +522,8 @@ mod tests {
                 triangles: 10,
                 charts: 3,
                 texels: 1024.0,
+                rect: Some([8, 0, 40, 64]),
+                world_area: 4096.0,
             }],
             suns: vec![SunInput {
                 sky_index: 1,
@@ -464,9 +547,44 @@ mod tests {
             "1 runs, 12 vertices",
             "direction [0.000, 0.000, 1.000]",
             "4 clusters",
+            "rect [8, 0]-[40, 64) 2048 texels (50.0% of the page); texel 2.0000 world units",
+            "totals: 4096 page texels, 1024 covered (25.0%), 2048 in the covered rectangles (50.0%); mean texel 2.0000 world units",
             "warning: w",
         ] {
             assert!(text.contains(want), "{want:?} not in\n{text}");
         }
+    }
+
+    #[test]
+    fn a_pages_rectangle_holds_its_uvs_in_whole_texels() {
+        let uvs = [[0.125, 0.25], [0.375, 0.5], [0.25, 0.875]];
+        assert_eq!(uv_rect(&uvs, [80, 40]), Some([10, 10, 30, 35]));
+        // clamped to the page, never empty
+        assert_eq!(uv_rect(&[[1.0, 1.0]], [8, 8]), Some([7, 7, 8, 8]));
+        assert_eq!(uv_rect(&[[0.0, 0.0]], [8, 8]), Some([0, 0, 1, 1]));
+        assert_eq!(uv_rect(&[], [8, 8]), None);
+    }
+
+    #[test]
+    fn a_texel_is_the_side_of_the_world_area_it_covers() {
+        // a 4 x 4 world square's half, on the 8 x 8 texels of a 16-texel page
+        let a = world_area([[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [0.0, 4.0, 0.0]]);
+        assert_eq!(a, 8.0);
+        let uv = [[0.0, 0.0], [0.5, 0.0], [0.0, 0.5]];
+        let page = PageInfo {
+            index: 0,
+            image: 0,
+            palette: None,
+            size: [16, 16],
+            triangles: 1,
+            charts: 1,
+            texels: texel_area(uv, [16, 16]),
+            rect: uv_rect(&uv, [16, 16]),
+            world_area: a,
+        };
+        assert_eq!(page.texels, 32.0);
+        assert_eq!(page.texel_world(), Some(0.5));
+        assert_eq!(page.rect, Some([0, 0, 8, 8]));
+        assert_eq!(page.rect_texels(), 64);
     }
 }
