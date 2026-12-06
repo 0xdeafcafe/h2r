@@ -561,6 +561,10 @@ The call validates the candidate project build before it saves the
 fork-scoped tag and scenario items. It returns the palette index and the
 new placement indices. Use `project.build` to write the revised map.
 
+Scenario edit recipes can set the scenery placement's `unique_id`,
+`origin_bsp`, `object_type`, `source` and `editor_folder` fields.
+Use a distinct ID for each added row and object type 6 for scenery.
+
 ### Block-out
 
 Provider `api/blockout_doc.rs` (feature `blockout-build`). Tests: `api/tests/blockout_doc_tests.rs`.

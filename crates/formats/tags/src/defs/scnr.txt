@@ -30,7 +30,14 @@ group scnr 0x3e0 align 4
     0x22 i16 placement_index -- scenario-edit/src/layout.rs (OBJECT_NAME_PLACEMENT)
   0x50 block scenery 0x5c align 4 -- scenario-edit/src/layout.rs (BLOCKS); E object type table 0x00468630
     0x0 struct placement scnr_object_placement
-    0x24 unknown 0x38
+    0x24 unknown 0x4
+    0x28 u32 unique_id -- h1convert/src/convert/halo1.rs (scenery_placement)
+    0x2c i16 origin_bsp -- h1convert/src/convert/halo1.rs (scenery_placement)
+    0x2e u8 object_type -- h1convert/src/convert/halo1.rs (SCENERY_TYPE)
+    0x2f u8 source -- h1convert/src/convert/halo1.rs (scenery_placement)
+    0x30 unknown 0x2
+    0x32 i16 editor_folder -- h1convert/src/convert/halo1.rs (scenery_placement)
+    0x34 unknown 0x28
   0x58 block scenery_palette 0x28 align 4 -- scenario-edit/src/layout.rs (BLOCKS and palette)
     0x0 tagref object groups=scen -- scenario-edit/src/layout.rs; scenario-editor.md §2
     0x8 unknown 0x20
