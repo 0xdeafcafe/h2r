@@ -46,12 +46,14 @@ group's sun visibility in shared batches too (`sun::visibility_pages`).
 | GPU input (`TexelIn` and footprint) | 256, a covered texel, on the device only | paths |
 | input block being written, or a chunk's samples read back | 20 MiB, or 14 MiB | paths |
 | baked layers, then a page's sun layers | 80 + 16 a sun, a texel | finish |
+| baked layers and one shade strip (`shade::WORK_BYTES`) | 80 a texel, and 112 MiB | a page's shade step |
 
 The steps' peaks don't overlap: the CPU writes the GPU's input a block of
 16,384 texels at a time and drops it, and reads a chunk's samples in
 place; a page's sun layers and shade step run after the group's paths,
-a page at a time. At two chunks' texels, one covered, and 4 suns the
-group holds 374 MiB.
+a page at a time, the shade a strip of rows at a time. At two chunks'
+texels, one covered, and 4 suns the group holds 374 MiB, the paths'
+step the largest (the shade step's is 368 MiB).
 At Standard a disc BSP of 400 small pages is one group: 64 submissions,
 where a page at a time was 25,600 (01a_tutorial BSP 0, 47.4 s for its
 GPU step on the lab Mac, job 0030, most of it waiting on each round

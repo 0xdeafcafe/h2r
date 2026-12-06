@@ -216,7 +216,7 @@ pub const GROUP_BYTES: usize = 384 << 20;
 /// What a group of pages with `texels` texels, `covered` of them covered,
 /// holds at most from its paths to its last page's finish, with `suns`
 /// suns. Held throughout: per texel its receiver, its footprint and each
-/// sun's `V`. On top, the most of three steps, which never overlap:
+/// sun's `V`. On top, the most of four steps, which never overlap:
 ///
 /// - the GPU's paths: the covered texels' sums, their inputs on the
 ///   device, their places and picks, and the larger of an input block
@@ -224,10 +224,12 @@ pub const GROUP_BYTES: usize = 384 << 20;
 /// - the finish: the sums and every page's baked layers as `bake_pages`
 ///   hands them over, and a page's sun layers;
 /// - the CPU's paths (a page the GPU cannot take): its sums, its active
-///   texels and their samples, and the baked layers.
+///   texels and their samples, and the baked layers;
+/// - a page's shade step: the baked layers and one strip
+///   (`shade::WORK_BYTES`, whatever the page's size).
 ///
-/// A page's shade step runs after its paths, a page at a time, and is not
-/// in this bound.
+/// The layers a page's steps make (its bundle page and shade layers) are
+/// the BSP's, held to the end, and not in this bound.
 pub fn group_bytes(texels: usize, covered: usize, suns: usize) -> usize {
     let baked = std::mem::size_of::<[f32; 3]>() + 4 * std::mem::size_of::<[f32; 4]>() + 4;
     let held = texels * (std::mem::size_of::<crate::receivers::Texel>() + suns * 4)
@@ -240,7 +242,8 @@ pub fn group_bytes(texels: usize, covered: usize, suns: usize) -> usize {
     let cpu = sums
         + covered * (std::mem::size_of::<usize>() + std::mem::size_of::<Option<crate::paths::Sample>>())
         + texels * baked;
-    held + gpu.max(finish).max(cpu)
+    let shading = texels * baked + shade::WORK_BYTES;
+    held + gpu.max(finish).max(cpu).max(shading)
 }
 
 /// Whether a page of `texels` texels, `covered` covered, joins a group
