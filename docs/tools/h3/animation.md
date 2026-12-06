@@ -102,7 +102,7 @@ Test: `a_large_graph_is_split_into_resources_the_animation_cache_holds` (invente
 | `objects\characters\masterchief\masterchief.jmad` | `halo3\objects\characters\masterchief\masterchief.jmad` |
 | each `objects\characters\masterchief\fp\weapons\<kind>\fp_<weapon>\fp_<weapon>.jmad` | `characters::first_person_graph` |
 
-The `bipd` is Halo 2's player biped with the model swapped: Halo 3's `bipd` and `unit` have no checked layout here, so movement, character shapes, damage, shields, HUD and starting weapons are Halo 2's player's (a named loss). Each unit marker the template names (`unit.camera_marker_name`, `right_hand_node`, `left_hand_node`) that the Spartan's model lacks is a named loss; the model has `head`, `right_hand` and `left_hand`.
+The `bipd` is Halo 2's player biped with the model swapped: Halo 3's `bipd` and `unit` have no checked layout here, so movement, character shapes, damage, shields and starting weapons are Halo 2's player's (a named loss). Its HUD interface is Halo 3's player HUD as converted (`BipedSource::hud`, [hud.md](hud.md), "Who names the HUDs"). Each unit marker the template names (`unit.camera_marker_name`, `right_hand_node`, `left_hand_node`) that the Spartan's model lacks is a named loss; the model has `head`, `right_hand` and `left_hand`.
 
 The collision's materials (`head`, `body`) name no global material themselves: Halo 3's `hlmt` holds the pairs (`+0x7c`, `0x14` each: name at `+0`, global material at `+0xc`; V: both `hard_metal_thin_hum_masterchief`, a Halo 2 global material). `collision_globals` maps each through them.
 

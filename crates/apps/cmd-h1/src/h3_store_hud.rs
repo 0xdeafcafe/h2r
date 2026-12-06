@@ -5,11 +5,12 @@
 //! The player's HUD (a `chdt` with a shield collection) and each weapon's (a
 //! `weapon_stats` collection) are planned ([`h3convert::hud`]) and written
 //! as `<halo3 path>_h3_hud`. A meter's ramp is a bitmap of its sprite's size
-//! ([`h3_assets::ramp`]), stored once a size as `halo3\ui\chud\ramps\<w>x<h>`.
-//! Each HUD's owners are the map's `bipd` or `weap` tags that carry the
-//! HUD's name (`ui\chud\<name>` and `...\<name>`), recorded as
-//! [`HudStep::pairs`]; the level image's HUD pairs are made from them when
-//! the Halo 3 weapons and bipeds are in the store.
+//! under the art's shape ([`h3_assets::ramp`]), stored once a sprite as
+//! `<halo3 bitmap path>_ramp<sequence>`. The Halo 3 biped and weapons name
+//! these HUDs themselves (`characters::spartan_biped`, `arsenal`). Each
+//! HUD's owners are the map's `bipd` or `weap` tags that carry the HUD's
+//! name (`ui\chud\<name>` and `...\<name>`), recorded as
+//! [`HudStep::pairs`] for the report.
 
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
@@ -77,6 +78,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
     let Some(code) = h3map::FourCc::new("chdt") else { return };
     let mut step = HudStep::default();
     let mut ramps: BTreeMap<(u32, u8), TagKey> = BTreeMap::new();
+    let mut pages = h3map::bitmap::Pages::default();
     for id in set.main.tags_of_group(code) {
         let name = set.main.tag_name(id).unwrap_or("?").to_owned();
         let key = h3convert::structure::key(prefix, FourCC(*b"nhdt"), &format!("{name}{}", hud::NHDT_SUFFIX));
@@ -88,7 +90,8 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                 return Ok(None);
             }
             let plan = if unit { hud::plan_unit(&chud) } else { hud::plan_weapon(&chud) };
-            // One ramp a meter size; the bitmap's size is its sprite's.
+            let mut unshaped = Vec::new();
+            // One ramp a meter sprite, of its size and shape.
             for p in plan.pieces.iter().filter(|p| matches!(p.role, Role::Meter(_))) {
                 let Some(bitmap) = p.bitmap else { continue };
                 if ramps.contains_key(&(bitmap.0, p.sequence)) {
@@ -100,8 +103,18 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                 // `hud::nhdt` leaves it out by name, and the rest of the HUD
                 // is written (a weapon names its HUD whatever its meters).
                 let Some((w, h)) = hud::sprite_size(&bm, p.sequence) else { continue };
-                let rkey = h3convert::structure::key(prefix, FourCC(*b"bitm"), &format!("ui\\chud\\ramps\\{w}x{h}"));
-                let c = h3_assets::ramp::meter_ramp(w, h).map_err(|e| e.to_string())?;
+                let art = set.main.tag_name(bitmap).unwrap_or("?").to_owned();
+                let rkey = h3convert::structure::key(prefix, FourCC(*b"bitm"), &format!("{art}_ramp{}", p.sequence));
+                // The ramp takes the art's shape; art that does not decode
+                // gives the sprite's rectangle, named.
+                let c = match hud::sprite_texels(set, &mut pages, &bm, bitmap, p.sequence) {
+                    Ok((w, h, texels)) => h3_assets::ramp::meter_ramp_masked(w, h, &h3_assets::ramp::mask(&texels)),
+                    Err(e) => {
+                        unshaped.push(format!("{}: ramp {art}[{}]: the sprite's rectangle, the art did not decode: {e}", p.name, p.sequence));
+                        h3_assets::ramp::meter_ramp(w, h)
+                    }
+                }
+                .map_err(|e| e.to_string())?;
                 let b = Built::new_in(Game::Halo3, rkey.clone(), &c.root, &c.raw, Some(h3convert::objects::SELF_ID), &Refs::new(), None)
                     .map_err(|e| e.to_string())?;
                 let o = store.put_built(source, CONVERTER, &b).map_err(|e| e.to_string())?;
@@ -114,6 +127,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
             .map_err(|e| e.to_string())?;
             let mut plan = plan;
             plan.losses.extend(skipped);
+            plan.losses.extend(unshaped);
             Ok(Some((out.to_store().map_err(|e| e.to_string())?, plan, unit)))
         }));
         match built {

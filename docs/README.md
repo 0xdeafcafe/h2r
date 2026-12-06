@@ -471,7 +471,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [materials.md](tools/h3/materials.md): Guardian's four material families, compiled shaders, the stored material, the texture pack and the native standard `rmsh` pass (partly built)
 - [scenario.md](tools/h3/scenario.md): a scenario as a Halo 2 level: starts, flags, items through the sandbox rows, fog, level entry and discovery (built; Guardian plays)
 - [animation.md](tools/h3/animation.md): skinned render models and `jmad` graphs as Halo 2 tags; the Spartan stored as the `halo3` sandbox's player (partly built: not yet played)
-- [hud.md](tools/h3/hud.md): Halo 3's HUD (`chdt`, `chgd`) planned as Halo 2 `nhdt` widgets, and `hud: halo3` in the sandbox (first step)
+- [hud.md](tools/h3/hud.md): Halo 3's HUD (`chdt`, `chgd`) as Halo 2 `nhdt` widgets laid out as Halo 3's 4:3 view, named by the Spartan and the Halo 3 weapons, under `hud: halo3`
 - [objects.md](tools/h3/objects.md): scenery, machines, controls, crates and the sky as Halo 2 objects, static, every loss named (partly built)
 - [weapons.md](tools/h3/weapons.md): weapons, grenades and powerups with their projectiles and damage as Halo 2 items for the `halo3` sandbox, every loss named (partly built)
 - [vehicles.md](tools/h3/vehicles.md): warthog with its turrets, Mongoose, Ghost, Banshee, Scorpion, Wraith and turrets as Halo 2 `vehi` tags over Halo 2's of their kind, with the sandbox rows (partly built: not yet run)
