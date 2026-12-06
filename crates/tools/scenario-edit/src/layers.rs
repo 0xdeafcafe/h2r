@@ -449,4 +449,14 @@ mod tests {
         assert!(!layers.visible(LayerId::Objects) && !layers.visible(LayerId::BotSpots));
         assert_eq!(LayerId::PLAYTEST.len(), PlaytestLayer::ALL.len());
     }
+
+    /// The World opens on the richest picture: the map's sky and fog over
+    /// the lightmapped structure and its objects.
+    #[test]
+    fn the_default_view_draws_the_sky_fog_structure_and_objects() {
+        let default = Layers::default();
+        for id in [LayerId::Sky, LayerId::Fog, LayerId::Structure, LayerId::Objects] {
+            assert!(default.visible(id), "{id:?}");
+        }
+    }
 }

@@ -884,6 +884,45 @@ fn the_viewport_keeps_the_native_worlds_colours_as_stored() {
     );
 }
 
+/// The view a level opens on (`Camera::frame_play`) fills the picture
+/// with the level: on the fixture's flat floor (the worst case: no height
+/// to fill the picture with) under 65 % of the pixels are the background,
+/// and the floor covers well over what **Frame all**'s yaw 45, 35 degrees
+/// down at 0.92 covers. Skipped without a wgpu adapter.
+#[test]
+fn the_opening_view_fills_the_picture_with_the_level() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (mut map, mut files) = textured();
+    let (loads, errors) = read_all(&mut map, &mut files);
+    assert!(errors.is_empty(), "{errors:?}");
+    let mut floor = crate::geometry::Bounds::EMPTY;
+    floor.add([0.0; 3]);
+    floor.add([crate::fixture::TEX_FLOOR, crate::fixture::TEX_FLOOR, 0.0]);
+    let mut vp = crate::render::Viewport::new(&device);
+    let draw = |vp: &mut crate::render::Viewport, camera: &Camera| {
+        vp.render(&device, &queue, camera, [64, 64]);
+        read_pixels(&device, &queue, vp.color_texture().unwrap())
+    };
+    let opening = Camera::frame_play(&floor, 1.0);
+    let all = Camera::fit_view(&floor, 1.0, std::f32::consts::FRAC_PI_4, 35f32.to_radians(), [0.92; 2]);
+    let empty = draw(&mut vp, &opening);
+    vp.set_native(&device, &queue, &loads);
+    let covered = |px: &[[u8; 4]]| {
+        px.iter()
+            .zip(&empty)
+            .filter(|(a, b)| (0..3).any(|c| a[c].abs_diff(b[c]) > 2))
+            .count() as f32
+            / px.len() as f32
+    };
+    let new = covered(&draw(&mut vp, &opening));
+    let old = covered(&draw(&mut vp, &all));
+    eprintln!("floor covers {:.0} % opening, {:.0} % framed all", new * 100.0, old * 100.0);
+    assert!(1.0 - new < 0.65, "background {:.0} %", (1.0 - new) * 100.0);
+    assert!(new > old * 1.4, "opening {new}, Frame all {old}");
+}
+
 /// Step 2: the viewport's own passes write the native depth rule, so a
 /// placement glyph above the native floor is drawn over it and one under
 /// it is hidden by it. Skipped without a wgpu adapter.
