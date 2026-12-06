@@ -19,12 +19,12 @@
 //!  10  weapon effect              0xa3600  0xa3660
 //!  12  weapon fire                0xa28e0  0xa2a80
 //!  13, 19, 21  reload, vehicle flip, device touch    0x2dae30 (writes nothing)  0xa4870 (true)
-//!  14  grenade throw starts       0x9f1f0  0x9f240
+//!  14  grenade throw starts       0x9f1f0  0x9f240   (slot widened to 2 bits, below)
 //!  15  melee starts               0x9fa40  0x9fa90
 //!  16  weapon pickup              0xa32d0  0xa33b0
 //!  17, 18  weapon put away, drop  0xa2f80  0xa3010
 //!  20  vehicle trick              0x9fd40  0x9fd90
-//!  22  grenade release            0x9f3a0  0x9f410
+//!  22  grenade release            0x9f3a0  0x9f410   (slot widened to 2 bits, below)
 //!  23  melee damage               0x9f5c0  0x9f780
 //!  25  request to boot a player   0xa57a0  0xa5820
 //! ```
@@ -692,21 +692,26 @@ pub fn decode_empty(_r: &mut Stream) -> Decoded {
 // 14: grenade throw starts.
 
 /// Event 14 (payload 2).
+///
+/// The grenade slot: Halo 2's `0x9f1f0` sends one bit (two slots); the field
+/// is two bits for every match so Halo 3's four slots fit
+/// (docs/rewrites/h3-weapons.md, choice 6). Slots 0 and 1 keep their values.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GrenadeStart {
-    /// 1 bit.
+    /// 2 bits.
     pub w0: i16,
 }
 
-/// `0x9f1f0`.
+/// `0x9f1f0`, with the slot widened to two bits.
 pub fn encode_grenade_start(e: &GrenadeStart, w: &mut Stream) {
-    put(w, "grenade_start.w0", i64::from(e.w0), 2, 1);
+    put(w, "grenade_start.w0", i64::from(e.w0), 4, 2);
 }
 
-/// `0x9f240`: acceptable when the value is 0 or 1.
+/// `0x9f240`, widened: every two-bit value is acceptable (a slot with no
+/// grenades in the match is the unit's to refuse).
 pub fn decode_grenade_start(out: &mut GrenadeStart, r: &mut Stream) -> Decoded {
-    out.w0 = r.read_bits(1) as i16;
-    Decoded { good: (0..2).contains(&out.w0), bad_face: false }
+    out.w0 = r.read_bits(2) as i16;
+    Decoded { good: (0..4).contains(&out.w0), bad_face: false }
 }
 
 // 15: melee starts.
@@ -815,7 +820,7 @@ pub fn decode_vehicle_trick(out: &mut VehicleTrick, r: &mut Stream) -> Decoded {
 /// Event 22 (payload `0x1c`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GrenadeRelease {
-    /// +0, 1 bit.
+    /// +0, 2 bits (the slot; Halo 2's one bit widened, choice 6).
     pub w0: i16,
     /// +4, 16 bits an axis, not snapped.
     pub pos: [f32; 3],
@@ -823,20 +828,20 @@ pub struct GrenadeRelease {
     pub dir: [f32; 3],
 }
 
-/// `0x9f3a0`.
+/// `0x9f3a0`, with the slot widened to two bits.
 pub fn encode_grenade_release(e: &GrenadeRelease, c: &Ctx<'_>, w: &mut Stream) -> Result<(), Refusal> {
-    put(w, "release.w0", i64::from(e.w0), 2, 1);
+    put(w, "release.w0", i64::from(e.w0), 4, 2);
     c.space.write_position(w, e.pos, 16, false);
     put_dir(w, e.dir, "release.dir")
 }
 
-/// `0x9f410`: acceptable when `w0` is 0 or 1.
+/// `0x9f410`, widened: acceptable when `w0` is 0 to 3.
 pub fn decode_grenade_release(out: &mut GrenadeRelease, c: &Ctx<'_>, r: &mut Stream) -> Decoded {
     let mut d = Decoded::good();
-    out.w0 = r.read_bits(1) as i16;
+    out.w0 = r.read_bits(2) as i16;
     out.pos = c.space.read_position(r, 16);
     out.dir = get_dir(r, &mut d);
-    d.good = (0..2).contains(&out.w0);
+    d.good = (0..4).contains(&out.w0);
     d
 }
 
@@ -956,6 +961,33 @@ mod tests {
         assert_eq!((out.w0, d.good), (2, true));
         let d = decode_melee_start(&mut out, &mut Stream::reader(&[0]));
         assert!(!d.good);
+    }
+
+    #[test]
+    fn a_grenade_start_carries_four_slots_in_two_bits() {
+        for slot in 0..4 {
+            let mut w = Stream::writer(4);
+            encode_grenade_start(&GrenadeStart { w0: slot }, &mut w);
+            assert_eq!(w.pos, 2, "slot {slot}: two bits");
+            let mut out = GrenadeStart::default();
+            let d = decode_grenade_start(&mut out, &mut Stream::reader(w.bytes()));
+            assert_eq!((out.w0, d.good), (slot, true));
+        }
+    }
+
+    #[test]
+    fn a_grenade_release_carries_four_slots_and_keeps_its_position() {
+        let s = space();
+        let c = ctx(&s);
+        for slot in 0..4 {
+            let e = GrenadeRelease { w0: slot, pos: [1.0, 2.0, 3.0], dir: [0.0, 0.0, 1.0] };
+            let mut w = Stream::writer(16);
+            encode_grenade_release(&e, &c, &mut w).unwrap();
+            let mut out = GrenadeRelease::default();
+            let d = decode_grenade_release(&mut out, &c, &mut Stream::reader(w.bytes()));
+            assert_eq!((out.w0, d.good), (slot, true));
+            assert_eq!(out.dir, e.dir);
+        }
     }
 
     #[test]

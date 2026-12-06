@@ -12,6 +12,7 @@
 //! | [`contact`] | the ground rule over a move's contacts (`0x820e7498`) |
 //! | [`damage`] | the shield and body maths: the hit and the recharge, and the damage step registered |
 //! | [`air`] | the airborne mode's solve, the jump, the landing classes, gravity, leaving the ground, the dead counters |
+//! | [`grenade`] | the four grenade slots (docs/rewrites/h3-weapons.md, slice 6): the cycle, pickup, throw, release, drop and loadout, and the grenade step registered |
 //! | [`weapon`] | the weapon system (docs/rewrites/h3-weapons.md): the trigger loop, the charge, the type-7 heat latch, and the weapon step registered |
 //!
 //! Float rules are `sim-core`'s: `clippy.toml` bans `mul_add`, except in
@@ -23,6 +24,7 @@ pub mod biped;
 pub mod contact;
 pub mod ground;
 pub mod damage;
+pub mod grenade;
 pub mod lookup;
 pub mod seam;
 pub mod state;
