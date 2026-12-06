@@ -243,7 +243,7 @@ fn aside(
     }
     heading.draw_details(ui, t.size, app.shown_map_name().or_else(|| app.session.map_name()));
     st.browser.about(ui, app, t.id, actions);
-    if let Some(_history) = ui.tree_node("History") {
+    if let Some(_history) = crate::theme::tree_node(ui, "tag-history", "History", dear_imgui_rs::TreeNodeFlags::empty()) {
         let set = crate::app::assets::read_set(&app.data_root());
         let rows = if t.name.starts_with('#') {
             Vec::new()
@@ -257,16 +257,16 @@ fn aside(
             let edit_map = if app.browsing().is_none() { app.session.map_name() } else { None };
             inspector::changed_by_rows(ui, &t.name, t.group, &rows, edit_map, actions);
         }
-        if ui.small_button("Open project history") {
+        if crate::ui::controls::ghost(ui, "Open project history", "open-project-history") {
             actions.push(Action::HistoryWindow(true));
         }
     }
-    if let Some(_resources) = ui.tree_node("Resources") {
+    if let Some(_resources) = crate::theme::tree_node(ui, "tag-resources", "Resources", dear_imgui_rs::TreeNodeFlags::empty()) {
         resource_list(ui, app.shown_tags(), t.id);
     }
     // The datum, the address and the layout's coverage are developer
     // facts: folded, never on screen until asked for.
-    if let Some(_dev) = ui.tree_node_config("tag-dev").label("Developer").push() {
+    if let Some(_dev) = crate::theme::tree_node(ui, "tag-dev", "Developer", dear_imgui_rs::TreeNodeFlags::empty()) {
         ui.text_disabled(format!("Datum {:#010x}, at {:#010x}, {} bytes", t.id.0, t.address, t.size));
         if let Some(line) = coverage(app.shown_tags(), t.id) {
             ui.text_disabled(line);
@@ -325,8 +325,8 @@ fn tag_actions(
                 },
             });
         }
-        ui.checkbox("With referenced tags##tag-export-deps", &mut st.export_dependencies);
-        ui.checkbox("With resource bytes##tag-export-raw", &mut st.export_resources);
+        crate::theme::checkbox(ui, "With referenced tags##tag-export-deps", &mut st.export_dependencies);
+        crate::theme::checkbox(ui, "With resource bytes##tag-export-raw", &mut st.export_resources);
     }
     if app.browsing().is_none() && t.access == Access::Edit {
         ui.separator();
@@ -469,9 +469,8 @@ fn edit_scope(
     let room = available - reserve - spacing - to_width - spacing;
     let scope_width = wanted.min(room.max(MIN_SCOPE)).min(available).max(1.0);
     let preview = super::controls::fit_text(ui, &label, scope_width - ui.frame_height() - padding);
-    ui.set_next_item_width(scope_width);
     let mut choice = None;
-    if let Some(_menu) = ui.begin_combo("##tag-edit-scope", preview) {
+    if let Some(_menu) = crate::theme::combo(ui, "##tag-edit-scope", &preview, scope_width) {
         if total > 1 && ui.selectable_config(format!("All {total} maps that use this tag")).build() {
             choice = Some((home.clone(), Scope::Everywhere));
         }
@@ -690,12 +689,12 @@ fn tag_fields(
         .hint(format!("{} Search fields", icon::SEARCH))
         .build();
     ui.same_line();
-    ui.checkbox("Changed only", &mut settings.changed);
+    crate::theme::checkbox(ui, "Changed only", &mut settings.changed);
     if ui.is_item_hovered() {
         ui.set_item_tooltip("The fields that differ from the loaded file, lists included");
     }
     ui.same_line();
-    ui.checkbox("Show unnamed fields", &mut settings.unnamed);
+    crate::theme::checkbox(ui, "Show unnamed fields", &mut settings.unnamed);
     if ui.is_item_hovered() {
         ui.set_item_tooltip("Open every element's Unnamed fields group");
     }
@@ -800,13 +799,11 @@ fn crumbs(
     let last = all.len() - 1;
     for (k, (text, element)) in all.into_iter().enumerate() {
         if k > 0 {
-            ui.same_line();
-            ui.text_disabled(">");
-            ui.same_line();
+            crate::ui::controls::crumb_separator(ui);
         }
         if k == last {
             ui.text(text);
-        } else if ui.small_button(format!("{text}##crumb{k}")) {
+        } else if crate::ui::controls::ghost(ui, &text, &format!("crumb{k}")) {
             actions.push(Action::Navigate(NavAction::Go {
                 tag: id,
                 path: None,
@@ -1211,7 +1208,7 @@ fn field_details(
         ui.text(format!("In the file: {file}"));
         if r.read_only.is_none() {
             ui.same_line();
-            if ui.small_button("Reset to file value##reset")
+            if crate::ui::controls::ghost(ui, "Reset to file value", "reset")
                 && let Ok(Some(write)) = tag_api::reset(doc, id, &r.path)
             {
                 actions.push(Action::Tag(write));
@@ -1223,10 +1220,7 @@ fn field_details(
     if let Some(why) = r.read_only {
         ui.text_colored(theme::WARN, why);
     }
-    let Some(_dev) = ui
-        .tree_node_config("tag-field-dev")
-        .label("Developer details")
-        .push()
+    let Some(_dev) = crate::theme::tree_node(ui, "tag-field-dev", "Developer details", dear_imgui_rs::TreeNodeFlags::empty())
     else {
         return;
     };

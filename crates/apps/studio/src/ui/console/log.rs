@@ -90,7 +90,7 @@ impl Stream {
         ui.text(format!("{label}  ·  {state}{elapsed}"));
         if state == "running" {
             ui.same_line();
-            if ui.small_button("Stop")
+            if crate::ui::controls::ghost(ui, "Stop", "stop")
                 && let Err(why) = app.jobs.stop(id)
             {
                 self.error = Some(why);
@@ -99,7 +99,7 @@ impl Stream {
         let mut resume = false;
         if self.saved.is_some() {
             ui.same_line();
-            if ui.small_button("Show recent output") {
+            if crate::ui::controls::ghost(ui, "Show recent output", "show-recent-output") {
                 self.saved = None;
                 self.highlight = None;
                 resume = true;
@@ -107,7 +107,7 @@ impl Stream {
         }
         let displayed = self.saved.as_deref().unwrap_or(&self.lines);
         ui.same_line();
-        if ui.small_button("Copy") {
+        if crate::ui::controls::ghost(ui, "Copy", "copy") {
             let text = displayed
                 .iter()
                 .filter_map(|row| row["text"].as_str())

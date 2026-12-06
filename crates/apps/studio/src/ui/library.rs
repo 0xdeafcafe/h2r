@@ -242,8 +242,8 @@ pub fn draw(
     ui.input_text(format!("##library-text-{id}"), &mut st.text)
         .hint(format!("{} Search tags", theme::icon::SEARCH))
         .build();
-    ui.set_next_item_width(((ui.content_region_avail()[0] - 90.0) * 0.5).clamp(80.0, 150.0));
-    if let Some(_c) = ui.begin_combo(format!("Type##library-type-{id}"), TYPES[st.ty].1) {
+    let type_width = ((ui.content_region_avail()[0] - 90.0) * 0.5).clamp(80.0, 150.0);
+    if let Some(_c) = crate::theme::combo(ui, &format!("##library-type-{id}"), TYPES[st.ty].1, type_width) {
         for (i, (_, label)) in TYPES.iter().enumerate() {
             if ui.selectable_config(*label).selected(st.ty == i).build() {
                 st.ty = i;
@@ -252,8 +252,8 @@ pub fn draw(
     }
     if map.is_none() {
         ui.same_line();
-        ui.set_next_item_width(((ui.content_region_avail()[0] - 70.0).max(60.0)).min(110.0));
-        if let Some(_c) = ui.begin_combo(format!("Origin##library-origin-{id}"), ORIGINS[st.origin].1) {
+        let origin_width = ((ui.content_region_avail()[0] - 70.0).max(60.0)).min(110.0);
+        if let Some(_c) = crate::theme::combo(ui, &format!("##library-origin-{id}"), ORIGINS[st.origin].1, origin_width) {
             for (i, (_, label)) in ORIGINS.iter().enumerate() {
                 if ui.selectable_config(*label).selected(st.origin == i).build() {
                     st.origin = i;
@@ -287,7 +287,7 @@ pub fn draw(
         ui.text_disabled(format!("{} results", tags.len()));
         ui.same_line();
         if let Some(address) = selected
-            && ui.small_button("Reveal in tree")
+            && crate::ui::controls::ghost(ui, "Reveal in tree", "reveal-in-tree")
             && let Ok(address) = Address::parse(address)
         {
             st.text.clear();

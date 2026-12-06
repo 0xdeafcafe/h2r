@@ -133,9 +133,7 @@ impl TextUi {
             self.page = 0;
         }
         ui.same_line();
-        ui.set_next_item_width(combo_w);
-        // LANE-B2: `theme::combo` is the chevron combo; its label is never drawn.
-        if let Some(_list) = ui.begin_combo("##text-language", current.code()) {
+        if let Some(_list) = crate::theme::combo(ui, "##text-language", current.code(), combo_w) {
             for language in Language::ALL {
                 if ui
                     .selectable_config(language.code())

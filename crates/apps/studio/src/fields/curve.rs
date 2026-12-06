@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use tags::effects::function::{Function, FunctionType, Set, Tables};
 use tags::registry::{Field, Layout};
 
-use super::{Cx, PanelState, Row, fmt_f, write_action};
+use super::{Cx, PanelState, Row, write_action};
 use crate::app::{Action, TagAction, TagDoc};
 use crate::theme;
 
@@ -430,7 +430,7 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>) -> 
         ui.same_line();
         ui.set_next_item_width(PLOT[0] * 0.5);
         ui.slider_config("##blend", 0.0, 1.0)
-            .display_format(fmt_f("%.2f"))
+            .display_format(dear_imgui_rs::NumericFormat::<f32>::new("%.2f").expect("a valid float format"))
             .build(&mut open.blend);
     }
 

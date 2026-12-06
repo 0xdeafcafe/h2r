@@ -11,7 +11,7 @@
 //! which commands are on is [`form::buttons`].
 use std::sync::Arc;
 
-use dear_imgui_rs::{Condition, ListClipper, StyleColor, TreeNodeToken, Ui};
+use dear_imgui_rs::{ListClipper, StyleColor, TreeNodeToken, Ui};
 use tags::registry::Layout;
 
 use super::{Cx, DOT, Element, FILTER_AFTER, GAP, Row, command, form, row};
@@ -74,14 +74,12 @@ impl<'a> Cx<'a, '_> {
                 theme::FLAT_BUTTON
             },
         );
-        ui.tree_node_config(format!("blk{:x}", r.address))
-            .label(&r.label)
-            .opened(open, Condition::Always)
-            .framed(true)
-            .allow_item_overlap(true)
-            .span_avail_width(true)
-            .leaf(empty)
-            .push()
+        let mut flags = dear_imgui_rs::TreeNodeFlags::FRAMED | dear_imgui_rs::TreeNodeFlags::ALLOW_OVERLAP;
+        if empty {
+            flags |= dear_imgui_rs::TreeNodeFlags::LEAF;
+        }
+        ui.set_next_item_open(open);
+        crate::theme::tree_node(ui, &format!("blk{:x}", r.address), &r.label, flags)
     }
 }
 

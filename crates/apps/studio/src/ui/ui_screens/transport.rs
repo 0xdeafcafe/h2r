@@ -86,8 +86,7 @@ pub fn bar(ui: &Ui, s: &mut UiScreens, t: &mut Transport) {
         Transition::Open => "Open",
         Transition::Close => "Close",
     };
-    ui.set_next_item_width(90.0);
-    if let Some(_combo) = ui.begin_combo("##ui-transition", name(t.transition)) {
+    if let Some(_combo) = crate::theme::combo(ui, "##ui-transition", name(t.transition), 96.0) {
         for tr in Transition::ALL {
             if ui
                 .selectable_config(name(tr))
@@ -109,7 +108,7 @@ pub fn bar(ui: &Ui, s: &mut UiScreens, t: &mut Transport) {
         t.active = true;
     }
     ui.same_line();
-    ui.checkbox("Loop##ui-loop", &mut t.looping);
+    crate::theme::checkbox(ui, "Loop##ui-loop", &mut t.looping);
     ui.same_line();
     let end = t.transition.ticks() as f32;
     ui.set_next_item_width(160.0);
@@ -126,7 +125,7 @@ pub fn bar(ui: &Ui, s: &mut UiScreens, t: &mut Transport) {
     ui.set_next_item_width(90.0);
     ui.slider_f32("Speed##ui-speed", &mut t.speed, 0.25, 2.0);
     ui.same_line();
-    ui.checkbox("Onion##ui-onion", &mut t.onion);
+    crate::theme::checkbox(ui, "Onion##ui-onion", &mut t.onion);
     ui.same_line();
     if ui.button("Rest##ui-rest") {
         t.playing = false;

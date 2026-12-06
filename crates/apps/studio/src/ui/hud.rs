@@ -91,8 +91,7 @@ pub fn tree(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, actions: &mut
     }
     let opened = app.hud.opened.clone();
     let shown = opened.clone().unwrap_or_else(|| "pick a map".to_owned());
-    ui.set_next_item_width(-1.0);
-    if let Some(_combo) = ui.begin_combo("##hud-map-combo", format!("{}  {shown}", icon::MAP)) {
+    if let Some(_combo) = crate::theme::combo(ui, "##hud-map-combo", &format!("{}  {shown}", icon::MAP), ui.content_region_avail()[0]) {
         ui.set_next_item_width(-1.0);
         ui.input_text("##hud-filter", &mut st.filter)
             .hint(format!("{} filter maps", icon::SEARCH))
@@ -218,8 +217,7 @@ pub fn preview(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, gpu: &mut 
     let mut state = app.hud.state.clone();
     let panel = app.panel_state(Panel::HudPreview);
     let h = &mut app.hud;
-    ui.set_next_item_width(130.0);
-    if let Some(_c) = ui.begin_combo("##hud-mode", state.mode.label()) {
+    if let Some(_c) = crate::theme::combo(ui, "##hud-mode", state.mode.label(), 130.0) {
         for m in Mode::ALL {
             if ui.selectable_config(m.label()).selected(state.mode == m).build() {
                 state.mode = m;
@@ -230,9 +228,9 @@ pub fn preview(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, gpu: &mut 
     ui.set_next_item_width(120.0);
     ui.slider_f32("Zoom", &mut h.zoom, 0.5, 3.0);
     ui.same_line();
-    ui.checkbox("Rects", &mut h.show_rects);
+    crate::theme::checkbox(ui, "Rects", &mut h.show_rects);
     ui.same_line();
-    ui.checkbox("HUD frame", &mut h.show_frame);
+    crate::theme::checkbox(ui, "HUD frame", &mut h.show_frame);
     let (zoom, rects, frame) = (h.zoom, h.show_rects, h.show_frame);
     let selected = h.selected;
     let hot: Vec<(usize, WidgetKey)> = st
@@ -385,14 +383,14 @@ fn state_panel(ui: &Ui, s: &mut HudState, fonts: &Fonts, hud: Option<&hud_edit::
         s.grenade = Grenade::Plasma;
     }
     ui.same_line();
-    ui.checkbox("Zoomed", &mut s.zoomed);
+    crate::theme::checkbox(ui, "Zoomed", &mut s.zoomed);
     count(ui, "Rounds loaded", &mut s.rounds_loaded, 999);
     ui.same_line();
     count(ui, "Magazine", &mut s.magazine, 999);
     pct(ui, "Heat %", &mut s.heat);
     ui.same_line();
     pct(ui, "Battery %", &mut s.battery);
-    ui.checkbox("Gate widgets by their state flags", &mut s.gate);
+    crate::theme::checkbox(ui, "Gate widgets by their state flags", &mut s.gate);
     ui.set_item_tooltip(
         "Show a widget only when its show flags meet the state and no hide flag does",
     );
@@ -437,7 +435,7 @@ fn state_panel(ui: &Ui, s: &mut HudState, fonts: &Fonts, hud: Option<&hud_edit::
         }
         if state::input_name(n).is_none() && s.inputs.contains_key(&n) {
             ui.same_line();
-            if ui.small_button(format!("clear##hud-in-clear-{n}")) {
+            if crate::ui::controls::ghost(ui, "clear", &format!("hud-in-clear-{n}")) {
                 s.inputs.remove(&n);
             }
         }
@@ -559,7 +557,7 @@ pub fn inspector(
         for e in s.huds.iter().filter(|e| Some(e.id) != current) {
             let mut on = s.with.contains(&e.id);
             let short = e.name.rsplit('\\').next().unwrap_or(&e.name);
-            if ui.checkbox(format!("{short}##hud-with-{}", e.id.0), &mut on) {
+            if crate::theme::checkbox(ui, &format!("{short}##hud-with-{}", e.id.0), &mut on) {
                 actions.push(Action::HudWith(e.id, on));
             }
             ui.set_item_tooltip(&e.name);
@@ -707,7 +705,7 @@ fn field(ui: &Ui, s: &mut hud_edit::HudSession, w: &hud_edit::Widget, f: &Field)
         (Kind::TagRef, Value::Tag(id)) => {
             let group = if f.key == "bitmap" { hud_edit::model::BITM } else { map::FourCC(*b"shad") };
             let shown = if id == map::TagId::NULL { "none".to_owned() } else { s.tag_name(id) };
-            let _c = ui.begin_combo("##ref", &shown)?;
+            let _c = crate::theme::combo(ui, "##ref", &shown, ui.content_region_avail()[0])?;
             let mut out = None;
             for (t, name) in s.tags_of(group) {
                 if ui.selectable_config(&name).selected(t == id).build() {
@@ -731,7 +729,7 @@ fn field(ui: &Ui, s: &mut hud_edit::HudSession, w: &hud_edit::Widget, f: &Field)
         (Kind::U16, Value::Int(v)) if f.key == "anchor" => {
             let names = ["0 top right", "1 top left", "2 bottom left", "3 bottom right", "4 centre"];
             let shown = names.get(v as usize).map_or(format!("{v}"), |n| (*n).to_owned());
-            let _c = ui.begin_combo("##anchor", &shown)?;
+            let _c = crate::theme::combo(ui, "##anchor", &shown, ui.content_region_avail()[0])?;
             let mut out = None;
             for (i, n) in names.iter().enumerate() {
                 if ui.selectable_config(*n).selected(v == i as i64).build() && v != i as i64 {

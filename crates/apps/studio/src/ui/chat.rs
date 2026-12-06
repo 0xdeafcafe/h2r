@@ -12,7 +12,7 @@
 //! leaves requests on [`App::chat`]; the driver (`Api::step_chat`) runs
 //! them between frames, so a call is one the agent API runs.
 
-use dear_imgui_rs::{InputTextMultilineFlags, StyleColor, Ui};
+use dear_imgui_rs::{InputTextMultilineFlags, Ui};
 
 use crate::app::App;
 use crate::ai::session::{CallRow, CallState, Entry};
@@ -67,7 +67,7 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut ChatUi) {
 
 /// The strip: the Auto switch, the model, and Stop or New chat.
 fn header(ui: &Ui, app: &mut App) {
-    ui.checkbox("Auto##chat-auto", &mut app.chat.auto);
+    crate::theme::checkbox(ui, "Auto##chat-auto", &mut app.chat.auto);
     ui.set_item_tooltip("Run every call without asking, including ones that write files or start a game");
     let model = if app.chat.model.is_empty() {
         app.ai
@@ -151,10 +151,8 @@ fn lines(ui: &Ui, app: &mut App, st: &mut ChatUi) {
 /// arguments and result.
 fn call_row(ui: &Ui, i: usize, row: &CallRow) {
     let (colour, glyph) = tone(row.state);
-    let node = {
-        let _tint = ui.push_style_color(StyleColor::Text, colour);
-        ui.tree_node(format!("{glyph}  {}##chat-call-{i}", row.method))
-    };
+    let _ = colour;
+    let node = crate::theme::tree_node(ui, &format!("chat-call-{i}"), &format!("{glyph}  {}", row.method), dear_imgui_rs::TreeNodeFlags::empty());
     ui.same_line();
     ui.text_disabled(cut(&row.args, ARGS_PREVIEW));
     if let Some(_open) = node {

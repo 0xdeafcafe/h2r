@@ -46,9 +46,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     let crumbs = crumbs::shown(&links, cursor, here.as_deref(), 3);
     let last = crumbs.len().saturating_sub(1);
     for (n, crumb) in crumbs.iter().enumerate() {
-        ui.same_line();
-        ui.text_disabled(">");
-        ui.same_line();
+        crate::ui::controls::crumb_separator(ui);
         match crumb {
             Crumb::Hidden(hidden) => {
                 if let Some(_p) = controls::menu(ui, controls::ELLIPSIS, "chain-hidden", "Earlier links") {
