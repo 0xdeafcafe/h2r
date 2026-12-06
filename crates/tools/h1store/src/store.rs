@@ -1047,6 +1047,18 @@ impl Store {
         self.commit()
     }
 
+    /// Writes the picture the game's own data has for level `stem`: `jpeg`
+    /// as the level's `preview.jpg` ([`crate::level::PREVIEW_FILES`]), and
+    /// no other picture of it is left to hide it.
+    pub fn put_level_preview(&self, stem: &str, jpeg: &[u8]) -> Result<()> {
+        let dir = crate::level::level_dir(&self.dir(), stem);
+        write_atomic(&dir.join("preview.jpg"), jpeg)?;
+        match std::fs::remove_file(dir.join("preview.png")) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+
     /// Writes the cloud layer the import converted from level `stem`'s sky
     /// ([`crate::level::CLOUDS_FILE`] in the level's folder), or removes a
     /// stale one when `yaml` is `None` (the sky has no cloud layer).

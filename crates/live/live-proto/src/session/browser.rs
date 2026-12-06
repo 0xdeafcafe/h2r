@@ -44,7 +44,8 @@ impl CampaignTitle {
 
 impl MapCategory {
     /// Recognizes stock map stems, display titles and scenario paths. The
-    /// Halo: CE converter reserves the `h1_` prefix for multiplayer maps.
+    /// Halo: CE converter reserves the `h1_` prefix for multiplayer maps, and the store's
+    /// Halo 1 levels are `halo1_<stem>` (`h1store::key::Game::map_name`).
     pub fn from_map_name(map: &str) -> Option<Self> {
         if content::map_pack::is_map_name(map) {
             return Some(Self::MapPack);
@@ -56,7 +57,7 @@ impl MapCategory {
             Some(CampaignTitle::Halo2) => return Some(Self::Halo2),
             None => {}
         }
-        if stem.starts_with("h1_") && stem.len() > 3 {
+        if (stem.starts_with("h1_") && stem.len() > 3) || (stem.starts_with("halo1_") && stem.len() > 6) {
             return Some(Self::HaloCe);
         }
         let words = stem.replace('_', " ");

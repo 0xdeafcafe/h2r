@@ -543,6 +543,10 @@ pub struct LevelInputs<'a> {
     /// The sound keys the sounds step stored (`lsnd`, `snd!`, `snde`): a
     /// sound scenery attaches only a looping sound it holds.
     pub sounds: &'a BTreeSet<TagKey>,
+    /// What the disc says of the level for the map list (its names and
+    /// descriptions: [`crate::h3_store_info`]); the entry also takes the teams
+    /// per game type from the converted scenario.
+    pub info: &'a h1store::LevelInfo,
 }
 
 fn note_variant(variants: &mut BTreeMap<TagKey, String>, k: &TagKey, out: &Outcome) {
@@ -778,6 +782,10 @@ fn convert_and_enter<R: Read + Seek>(
         sandbox: NATIVE.into(),
         scenario: key.clone(),
         variants: entry_variants(inputs.root, &content.base, variants)?,
+        info: h1store::LevelInfo {
+            teams: step.report.as_ref().map(|r| r.game_type_teams().to_vec()).unwrap_or_default(),
+            ..inputs.info.clone()
+        },
     };
     match store.add_level(entry) {
         Ok(()) => {

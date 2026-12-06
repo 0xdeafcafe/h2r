@@ -447,6 +447,7 @@ fn fixture(name: &str) -> Fx {
                 sandbox: "bb".into(),
                 scenario: k("scnr", scenario),
                 variants: Default::default(),
+                info: Default::default(),
             })
             .unwrap();
     }
@@ -940,6 +941,7 @@ fn level_sandbox_the_vfs_builds_serve_store_levels_by_file_name() {
                 sandbox: "bb".into(),
                 scenario: key,
                 variants: Default::default(),
+                info: Default::default(),
             })
             .unwrap();
     }
@@ -1009,13 +1011,11 @@ fn level_sandbox_a_retail_level_in_its_own_game_is_not_built_by_the_vfs() {
     .unwrap();
     assert!(h1store::LevelEntry::read(&s.tags, "tiny").unwrap().is_some());
     assert_eq!(levels.built_stem("tiny", NATIVE).unwrap(), None);
-    // `--level halo1/tiny` pins the file name to the Halo 1 level: built
-    // under its qualified stem, in any sandbox; the pin dropped, retail again.
-    vfs::level_map::pin_level("Tiny", "halo1/tiny");
-    assert_eq!(levels.built_stem("tiny", NATIVE).unwrap().as_deref(), Some("halo1/tiny"));
-    assert_eq!(levels.built_stem("tiny", "own").unwrap().as_deref(), Some("halo1/tiny"));
-    vfs::level_map::clear_pins();
-    assert_eq!(levels.built_stem("tiny", NATIVE).unwrap(), None);
+    // Its map name has the game in it: that is the Halo 1 level, built
+    // under its qualified stem, in any sandbox.
+    assert_eq!(levels.built_stem("Halo1_Tiny", NATIVE).unwrap().as_deref(), Some("halo1/tiny"));
+    assert_eq!(levels.built_stem("halo1_tiny", "own").unwrap().as_deref(), Some("halo1/tiny"));
+    assert_eq!(levels.built_stem("tiny", NATIVE).unwrap(), None, "the bare name is still the retail map");
 }
 
 // ---- mixed sandboxes ----

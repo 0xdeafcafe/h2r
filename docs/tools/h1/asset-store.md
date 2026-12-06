@@ -49,6 +49,12 @@ stand-in for a Halo 1 tag that failed to convert.
 
 `h1store::key::Game` names a game's prefix and folder (`Store::open` is Halo 1's, `Store::open_game(game, root)` another's). Halo 1 and Halo 3 share one tag repository (`<store>/tags`), each with its own `<store>/<game>/` folder; `LevelEntry::find`, `read` and `list` look in every game's `levels/`, so the map list and the build on load find either game's levels. Halo 1 and Halo 3 side by side: [reference](notes/2026-12-05-asset-store-reference.md#one-store-several-games).
 
+### Map names
+
+A multiplayer level's map name is its game's folder and its stem: `halo3_zanzibar`, `halo1_beavercreek` (`h1store::key::Game::map_name`, `game_core::sandbox::StoreLevel::map`). Halo 2's maps have no prefix, so no level of another game takes a Halo 2 map's name or another game's, and the map list offers each beside them. The name is the file the game opens (`maps\halo3_zanzibar.map`, the map list's content offer) and the key the lobby, saves, films and the Live lists use for the map. `SandboxLevels::stem_of` resolves it to the qualified stem (`halo3/zanzibar`); `h1store::key::split_map_name` splits it. A campaign level keeps its scenario's basename (`a30`), as its campaign lists it.
+
+A level entry's `[info]` holds what the game's own data says of the level for the map list: names and descriptions by list language, and its teams per game type (`h1store::LevelInfo`); a picture is `preview.png` (Halo 1's cards) or `preview.jpg` (Halo 3's) in the level's folder (`h1store::preview_path`). Halo 3's: [level-info.md](../h3/level-info.md).
+
 ## Per asset, per level, per build
 
 | Stored once per key (`halo1\`) | Stored once per level | Made at build, never stored as tags |
@@ -317,8 +323,8 @@ boot goes on; the next prepare tries again. `--no-halo1` (`H2_HALO1=0`, in
 
 | Where | How | Code |
 |---|---|---|
-| `--level <stem or map>`, `--level <game>/<stem>` | `d:\maps\<map>.map`, `<map>` the scenario's basename; ids `u32::MAX`. A name a disc map also has needs its source: `halo1/beavercreek` or `halo2/beavercreek` ([level-boot.md](../../apps/app/level-boot.md#a-name-the-disc-and-the-store-both-have)) | `game_core::level_boot::resolve_in` |
-| the multiplayer map list | one content offer per multiplayer level, its path registered with the level backend (`sandbox::level_paths`); a map name the disc or the Map Pack has is skipped | `game_core::new_maps` (`Report::levels`) |
+| `--level <stem, map or scenario basename>`, `--level <game>/<stem>` | `d:\maps\<map>.map`, `<map>` the level's map name ([Map names](#map-names)); ids `u32::MAX`. A name a disc map also has needs its source: `halo1/beavercreek` or `halo2/beavercreek` ([level-boot.md](../../apps/app/level-boot.md#a-name-the-disc-and-the-store-both-have)) | `game_core::level_boot::resolve_in` |
+| the multiplayer map list | one content offer per multiplayer level, named `<game>_<stem>`, its path registered with the level backend as the qualified stem (`sandbox::level_paths`); the map select's category is the level's game | `game_core::new_maps` (`Report::levels`) |
 | the Halo 1 campaign | a level of `campaigns/halo1/campaign.toml` is listed when the store has a campaign level of that map | `game_core::campaigns::installed` |
 | the VFS | `LevelMapBackend` over the disc and the data partition | `boot::store_status::level_serve` (`cfg.levels`) |
 
@@ -388,7 +394,7 @@ Each Halo 1 group has one entry point (`bitm`, `snd!`, `lsnd`/`snde`, `mode`, `a
 | Package set laid over a built level | in the key, not applied | `level_sandbox.rs` |
 | `none` character-palette row | an error (squads cannot be dropped) | `sandbox.rs` |
 | Precision swaps and Halo 1 HUD swaps | read from package manifests under `<data>/maps`, not the sandbox rows | `precision::install`, `hud_swap::install` |
-| Store level sharing a map name with a disc map (`beavercreek`) | served by `--level halo1/beavercreek`, left out of the map list | `game_core::new_maps` |
+| Halo 1 levels' names and descriptions | the list shows the stem; Halo 1's data has none read into the entry's `info` | `game_core::new_maps` |
 | Live map gate | knows no store level's id | Live |
 | h2x levels | not listed | `game_core::new_maps` |
 | Halo 1 AI characters | stay retail Halo 2 `char` tags in every sandbox | `characters` rows |

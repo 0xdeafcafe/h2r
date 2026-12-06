@@ -485,6 +485,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [dynamic-lighting.md](tools/h3/dynamic-lighting.md): Halo 3 surfaces in the light gather: view lights shaded as retail's `dynamic_light`, Dynamic's live shadows and fitted sun, retail's object probe ray (partly built)
 - [materials.md](tools/h3/materials.md): Guardian's four material families, compiled shaders, the stored material, the texture pack and the native standard `rmsh` pass (partly built)
 - [scenario.md](tools/h3/scenario.md): a scenario as a Halo 2 level: starts, flags, items through the sandbox rows, fog, level entry and discovery (built; Guardian plays)
+- [level-info.md](tools/h3/level-info.md): a level's name, description and picture from Halo 3's own `.mapinfo` and `.blf` files, and its teams per game type from the converted scenario, for the map list (built; not yet seen in game)
 - [animation.md](tools/h3/animation.md): skinned render models and `jmad` graphs as Halo 2 tags; the Spartan stored as the `halo3` sandbox's player (partly built: not yet played)
 - [hud.md](tools/h3/hud.md): Halo 3's HUD (`chdt`, `chgd`) as Halo 2 `nhdt` widgets laid out as Halo 3's 4:3 view, named by the Spartan and the Halo 3 weapons, under `hud: halo3`
 - [decals.md](tools/h3/decals.md): scenario decals (`decs`, `rmd `) projected onto the structure at conversion and drawn by the decal family, faded and depth offset (built; not yet seen in game)

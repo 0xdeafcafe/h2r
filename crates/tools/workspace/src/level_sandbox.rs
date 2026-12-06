@@ -1025,9 +1025,16 @@ impl SandboxLevels {
     /// no such level.
     fn stem_of(&self, name: &str) -> Result<Option<String>, String> {
         let name = name.to_ascii_lowercase();
-        // A level the boot pinned over a retail map of the same name.
-        if let Some(q) = vfs::level_map::pinned_level(&name) {
-            return Ok(Some(q));
+        // A multiplayer level's map name has its game in it
+        // (`halo3_zanzibar`): the level of that game, whatever retail map
+        // or other game's level holds the bare stem.
+        if let Some((game, bare)) = h1store::key::split_map_name(&name) {
+            if h1store::LevelEntry::read_in(game, &self.store, bare)
+                .map_err(|e| err(&name, e))?
+                .is_some_and(|e| e.kind == h1store::LevelKind::Multiplayer)
+            {
+                return Ok(Some(format!("{}/{bare}", game.dir())));
+            }
         }
         if h1store::LevelEntry::read(&self.store, &name)
             .map_err(|e| err(&name, e))?
