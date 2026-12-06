@@ -11,18 +11,21 @@
 //! | `curve` 3, 4 (linear, offset log) | [`Curve::Linear`]; offset log is a named loss |
 //! | `curve` 5 | [`Curve::Srgb`] |
 //!
-//! A map that does not read (a cube or array, an interleaved texture, no
-//! pixels) is left out and named; its materials draw the family's default
-//! for it.
+//! A map whose image a material picks at the draw (the assault rifle's
+//! digits, [`crate::shader::Stored::framed`]) is packed whole: image `i`
+//! under [`frame_key`]`(map_key(path), i)`.
+//!
+//! A map that does not read (a cube or array, no pixels) is left out and
+//! named; its materials draw the family's default for it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
 
 use content::texture_pack::{Curve, Format as PackFormat, Pack, Texture};
 use h3map::FourCc;
 use h3map::bitmap::{Bitmap, Format, Kind, Pages, read_levels};
 use h3map::resource::MapSet;
-use tags::h3_shader::map_key;
+use tags::h3_shader::{frame_key, map_key};
 
 use crate::Result;
 use crate::shader::{self, Chart};
@@ -56,7 +59,15 @@ pub fn curve(raw: u8) -> (Curve, Option<&'static str>) {
 /// materials, [`shader::find`]; one not in the map is skipped), in path
 /// order: every bitmap [`shader::stored`] names.
 pub fn map_paths<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, objects: &[String]) -> Result<BTreeMap<String, Vec<String>>> {
+    Ok(paths(set, bsp, objects)?.0)
+}
+
+/// [`map_paths`], and the bitmaps of them whose image a material picks at
+/// the draw ([`shader::Stored::framed`]): the pack holds each of their
+/// images.
+pub fn paths<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, objects: &[String]) -> Result<(BTreeMap<String, Vec<String>>, BTreeSet<String>)> {
     let mut by_path: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut framed = BTreeSet::new();
     let mut methods = crate::structure::render_methods(set, bsp)?;
     for name in objects {
         if methods.iter().any(|(n, _)| n.eq_ignore_ascii_case(name)) {
@@ -70,6 +81,7 @@ pub fn map_paths<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, objects: &[Str
         let Ok(family) = shader::family_of(&mut set.main, id) else { continue };
         let rm = shader::read(&mut set.main, id)?;
         let s = shader::stored(family, &rm.picks, &rm.params, Chart::None);
+        framed.extend(s.framed);
         for p in s.bitmaps {
             let users = by_path.entry(p).or_default();
             if !users.contains(&name) {
@@ -77,20 +89,33 @@ pub fn map_paths<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, objects: &[Str
             }
         }
     }
-    Ok(by_path)
+    Ok((by_path, framed))
 }
 
 /// Image 0 of the bitmap at `path` as a pack texture.
 pub fn texture<R: Read + Seek>(set: &mut MapSet<R>, pages: &mut Pages, path: &str) -> std::result::Result<(Texture, Format, Option<&'static str>), String> {
+    image(set, pages, path, 0)
+}
+
+/// The images of the bitmap at `path`.
+pub fn image_count<R: Read + Seek>(set: &mut MapSet<R>, path: &str) -> std::result::Result<usize, String> {
+    let id = set.main.find_tag(path, FourCc::new("bitm").expect("fourcc")).ok_or("no such bitmap in the map")?;
+    let tag = set.main.read_typed(id).map_err(|e| e.to_string())?;
+    Ok(Bitmap::read(&tag).map_err(|e| e.to_string())?.images.len())
+}
+
+/// Image `index` of the bitmap at `path` as a pack texture, under its
+/// [`frame_key`] (image 0's is the path's [`map_key`]).
+pub fn image<R: Read + Seek>(set: &mut MapSet<R>, pages: &mut Pages, path: &str, index: usize) -> std::result::Result<(Texture, Format, Option<&'static str>), String> {
     let id = set.main.find_tag(path, FourCc::new("bitm").expect("fourcc")).ok_or("no such bitmap in the map")?;
     let tag = set.main.read_typed(id).map_err(|e| e.to_string())?;
     let bm = Bitmap::read(&tag).map_err(|e| e.to_string())?;
-    let img = bm.images.first().ok_or("a bitmap with no image")?.clone();
+    let img = bm.images.get(index).ok_or_else(|| format!("no image {index} of {}", bm.images.len()))?.clone();
     if img.kind != Kind::D2 {
-        return Err(format!("image 0 is {:?}, not a 2D texture", img.kind));
+        return Err(format!("image {index} is {:?}, not a 2D texture", img.kind));
     }
     let (zone, play) = (set.main.zone().map_err(|e| e.to_string())?, set.main.play().map_err(|e| e.to_string())?);
-    let mut levels = read_levels(set, &play, &zone, pages, &bm, id, 0).map_err(|e| e.to_string())?;
+    let mut levels = read_levels(set, &play, &zone, pages, &bm, id, index).map_err(|e| e.to_string())?;
     levels.retain(|l| l.face == 0);
     levels.sort_by_key(|l| l.level);
     let format = match img.format {
@@ -101,7 +126,7 @@ pub fn texture<R: Read + Seek>(set: &mut MapSet<R>, pages: &mut Pages, path: &st
         _ => PackFormat::Rgba8,
     };
     let (curve, loss) = curve(img.curve);
-    let mut t = Texture { key: map_key(path), width: img.width, height: img.height, format, curve, levels: Vec::new() };
+    let mut t = Texture { key: frame_key(map_key(path), index as u32), width: img.width, height: img.height, format, curve, levels: Vec::new() };
     for (m, l) in levels.into_iter().enumerate() {
         if l.level as usize != m || (l.width, l.height) != t.level_size(m) || m >= 16 {
             break;
@@ -125,16 +150,22 @@ pub fn texture<R: Read + Seek>(set: &mut MapSet<R>, pages: &mut Pages, path: &st
 pub fn pack<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, checksum: u32, objects: &[String]) -> Result<Packed> {
     let mut out = Packed { pack: Pack { structure_checksum: checksum, textures: Vec::new() }, ..Default::default() };
     let mut pages = Pages::default();
-    for (path, users) in map_paths(set, bsp, objects)? {
-        match texture(set, &mut pages, &path) {
-            Ok((t, source, loss)) => {
-                if let Some(why) = loss {
-                    out.losses.push(format!("{path}: {why}"));
+    let (by_path, framed) = paths(set, bsp, objects)?;
+    for (path, users) in by_path {
+        // A framed bitmap's every image; another's image 0.
+        let count = if framed.contains(&path) { image_count(set, &path).unwrap_or(1).max(1) } else { 1 };
+        for index in 0..count {
+            match image(set, &mut pages, &path, index) {
+                Ok((t, source, loss)) => {
+                    if let Some(why) = loss {
+                        out.losses.push(format!("{path}: {why}"));
+                    }
+                    let name = if index == 0 { path.clone() } else { format!("{path} image {index}") };
+                    out.maps.push((name, source, t.bytes()));
+                    out.pack.textures.push(t);
                 }
-                out.maps.push((path, source, t.bytes()));
-                out.pack.textures.push(t);
+                Err(why) => out.losses.push(format!("{path} image {index} (for {}): {why}; drawn as the family's default", users.join(", "))),
             }
-            Err(why) => out.losses.push(format!("{path} (for {}): {why}; drawn as the family's default", users.join(", "))),
         }
     }
     Ok(out)

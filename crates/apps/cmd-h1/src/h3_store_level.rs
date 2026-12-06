@@ -1146,7 +1146,7 @@ pub fn halo3_shader<R: Read + Seek>(m: &mut h3map::H3Map<R>, k: &TagKey) -> Resu
     let (atmosphere, atmosphere_lost) = h3convert::atmosphere::of(m, id).map_err(|e| format!("{k}: {e}"))?;
     stored.shader.atmosphere = atmosphere;
     let root = Block::new(stored.shader.to_bytes());
-    let lost = sh::approximations(&rm.picks).into_iter().map(str::to_owned).chain(atmosphere_lost).collect();
+    let lost = sh::approximations_of(rm.group, &rm.picks).into_iter().map(str::to_owned).chain(atmosphere_lost).collect();
     let built = Built::new_in(Game::Halo3, k.clone(), &root, &[], None, &h1store::Refs::new(), None).map_err(|e| format!("{k}: {e}"))?;
     Ok((built, lost))
 }

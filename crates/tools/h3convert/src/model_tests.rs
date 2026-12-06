@@ -118,11 +118,12 @@ fn a_part_naming_a_material_the_model_lacks_is_an_error() {
 }
 
 #[test]
-fn halogram_decal_foliage_and_water_methods_draw_transparent() {
-    for g in ["rmhg", "rmd ", "rmfl", "rmw "] {
+fn halogram_decal_and_water_methods_draw_transparent() {
+    for g in ["rmhg", "rmd ", "rmw "] {
         assert!(transparent(FourCc::new(g).unwrap()), "{g}");
     }
-    for g in ["rmsh", "rmtr"] {
+    // Foliage is alpha tested, not blended: Halo 3 draws it opaque.
+    for g in ["rmsh", "rmtr", "rmfl"] {
         assert!(!transparent(FourCc::new(g).unwrap()), "{g}");
     }
     let mut m = model(vec![mesh(1, false)]);

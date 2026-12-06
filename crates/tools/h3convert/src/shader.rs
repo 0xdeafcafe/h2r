@@ -30,6 +30,22 @@ use crate::{Result, invalid};
 pub const RMSH: &str = "rmsh";
 pub const RMTR: &str = "rmtr";
 pub const RMHG: &str = "rmhg";
+pub const RMFL: &str = "rmfl";
+
+/// The picks of `shaders\foliage` that [`Family::Standard`] draws: every
+/// retail foliage material's (Valhalla's pines and trees). Its albedo
+/// entry point is the standard `albedo=default` one, byte for byte, with
+/// the alpha test; its lighting entry points all multiply the albedo by
+/// the vertex shader's SH diffuse irradiance, with no specular, no
+/// self-illumination and no bump (docs/tools/h3/materials.md, "Foliage").
+pub const FOLIAGE: &[(&str, &[&str])] = &[("albedo", &["default"]), ("alpha_test", &["none", "simple"]), ("material_model", &["default"])];
+
+/// What [`Family::Standard`] draws of a foliage material as a simpler
+/// thing.
+pub const FOLIAGE_APPROXIMATED: &[&str] = &[
+    "foliage wind sway (g_tree_animation_coeff, animation_amplitude_horizontal): drawn still",
+    "foliage SH irradiance per vertex: lit per pixel",
+];
 
 /// The picks the [`Family::Terrain`] family draws: each `material_<i>`
 /// diffuse (its specular a loss) or off. `material_3`'s drawn options are
@@ -125,6 +141,16 @@ pub fn approximations(picks: &[(String, String)]) -> Vec<&'static str> {
     out
 }
 
+/// [`approximations`] of a render method of `group`: a foliage material
+/// also names [`FOLIAGE_APPROXIMATED`].
+pub fn approximations_of(group: FourCc, picks: &[(String, String)]) -> Vec<&'static str> {
+    let mut out = approximations(picks);
+    if FourCc::new(RMFL) == Some(group) {
+        out.extend_from_slice(FOLIAGE_APPROXIMATED);
+    }
+    out
+}
+
 /// What [`Family::Standard`] does not draw of the materials it covers.
 pub const STANDARD_LOSSES: &[&str] = &[
     "specular (two_lobe_phong analytical and area specular, specular_mask)",
@@ -160,6 +186,15 @@ pub fn family_for(group: &str, picks: &[(String, String)]) -> std::result::Resul
                 }
             }
             Ok(Family::Halogram)
+        }
+        RMFL => {
+            for (category, allowed) in FOLIAGE {
+                let picked = picks.iter().find(|(c, _)| c == category).map_or("", |(_, o)| o.as_str());
+                if !allowed.contains(&picked) {
+                    return Err(format!("{category}={picked}"));
+                }
+            }
+            Ok(Family::Standard)
         }
         g => Err(format!("'{g}': no native family")),
     }
@@ -231,6 +266,10 @@ pub struct Params {
     /// `blend_mode` (`+0x68`): the index default.xex's blend setter takes
     /// (docs/tools/h3/materials.md, "Blend modes").
     pub blend_mode: BlendMode,
+    /// Textures whose image a `frame_index` overlay picks: the texture's
+    /// name and the overlay's `input_name` (docs/tools/h3/materials.md,
+    /// "Map frames").
+    pub frames: Vec<(String, String)>,
 }
 
 impl Params {
@@ -246,6 +285,10 @@ impl Params {
 pub struct Stored {
     pub shader: Halo3Shader,
     pub bitmaps: Vec<String>,
+    /// The bitmaps (of `bitmaps`) whose image the draw picks
+    /// ([`tags::h3_shader::FrameInput`]): the pack holds every image of
+    /// them, each under its [`tags::h3_shader::frame_key`].
+    pub framed: Vec<String>,
 }
 
 /// The stored material of `family` for `picks` and `params`, lit through
@@ -263,6 +306,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
         ..Default::default()
     };
     let mut bitmaps = Vec::new();
+    let mut framed = Vec::new();
     // A texture's path and transform by its parameter name.
     let texture = |name: &str| -> Option<(Option<String>, Option<[f32; 4]>)> {
         let (_, path, transform) = params.textures.iter().find(|(n, ..)| n == name)?;
@@ -380,6 +424,16 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                 if pick == "self_illum_times_diffuse" {
                     s.times_diffuse = Some(params.float("primary_change_color_blend").map_or(0.0, |v| v[0]));
                 }
+                // A frame_index overlay on the map: the draw picks its
+                // image by the object's value (the assault rifle's
+                // ammunition digits; docs/tools/h3/materials.md, "Map
+                // frames").
+                s.frame = params.frames.iter().find(|(t, _)| t == "self_illum_map").and_then(|(_, input)| tags::h3_shader::FrameInput::of_name(input));
+                if s.frame.is_some()
+                    && let Some((Some(path), _)) = texture("self_illum_map")
+                {
+                    framed.push(path);
+                }
                 shader.self_illum = Some(s);
             }
             if let Some((path, t)) = second.and_then(texture) {
@@ -468,7 +522,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
             }
         }
     }
-    Stored { shader, bitmaps }
+    Stored { shader, bitmaps, framed }
 }
 
 /// A render method of the map: its group, picks and postprocess values.
@@ -561,7 +615,19 @@ pub fn read<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> Result<RenderMethod>
         let at = |k: usize| xyz.get(k).copied().unwrap_or(0.0);
         params.floats.push((name, [at(0), at(1), at(2), w]));
     }
+    let overlays = pp.block("overlays").unwrap_or(&[]);
     for (name, v) in texture_names.into_iter().zip(texture_values) {
+        // `block_index_data`: the texture's overlays, a count (bits 10
+        // up) from a first index (bits 0 to 9); the assault rifle's
+        // digits are `1 << 10`, overlay 0, a frame_index (type 7)
+        // (docs/tools/h3/materials.md, "Map frames").
+        let data = v.int("block_index_data").unwrap_or(0) as u32;
+        let (count, first) = ((data >> 10) as usize, (data & 0x3ff) as usize);
+        for o in overlays.iter().skip(first).take(count) {
+            if o.int("type") == Some(7) {
+                params.frames.push((name.clone(), sid(m, o.int("input_name").unwrap_or(0))));
+            }
+        }
         let path = v
             .tag_ref("bitmap_reference")
             .filter(|r| !r.datum.is_none())
@@ -585,7 +651,7 @@ pub fn family_of<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> std::result::Re
 /// transparent pass ([`crate::structure::part_kind`]).
 pub fn native_of<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> std::result::Result<(Family, BlendMode), String> {
     let group = m.tag_group(id).map_err(|e| e.to_string())?;
-    let name = [RMSH, RMTR, RMHG].into_iter().find(|g| FourCc::new(g) == Some(group));
+    let name = [RMSH, RMTR, RMHG, RMFL].into_iter().find(|g| FourCc::new(g) == Some(group));
     let Some(name) = name else {
         return Err(format!("{group:?}: no native family"));
     };
@@ -593,10 +659,10 @@ pub fn native_of<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> std::result::Re
     Ok((family_for(name, &rm.picks)?, rm.params.blend_mode))
 }
 
-/// The tag of render method `path` in `m`: an `rmsh`, `rmtr` or `rmhg`
-/// of that name, case folded.
+/// The tag of render method `path` in `m`: an `rmsh`, `rmtr`, `rmhg` or
+/// `rmfl` of that name, case folded.
 pub fn find<R: Read + Seek>(m: &H3Map<R>, path: &str) -> Option<TagId> {
-    [RMSH, RMTR, RMHG].into_iter().find_map(|g| {
+    [RMSH, RMTR, RMHG, RMFL].into_iter().find_map(|g| {
         let g = FourCc::new(g)?;
         m.tags_of_group(g).into_iter().find(|&id| m.tag_name(id).is_some_and(|n| n.eq_ignore_ascii_case(path)))
     })

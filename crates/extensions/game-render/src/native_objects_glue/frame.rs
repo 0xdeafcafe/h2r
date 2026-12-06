@@ -447,8 +447,11 @@ impl Glue {
                 // Without the inputs' defaults a slot past the count is white.
                 let defaults = object.defaults.unwrap_or(frame_scene::Defaults { vector: [0; 3], colour: [1.0f32.to_bits(); 3] });
                 let colours = scene_extract::layout::object_lighting::change_colours(object.lighting.as_ref(), &defaults);
+                // A weapon's rounds, for a material whose map frame follows
+                // them (the assault rifle's counter).
+                let rounds = if section.native.is_empty() { None } else { render_bridge::native_scene_lists::magazine_rounds(mem, object.handle) };
                 for part in &section.native {
-                    if !h3.add(h3_resident.as_ref(), model, object.sphere.0, colours, section, part, &mut made) {
+                    if !h3.add(h3_resident.as_ref(), model, object.sphere.0, (colours, rounds), section, part, &mut made) {
                         h1.add(h1_resident.as_ref(), model, section, part, &mut made);
                     }
                 }
@@ -646,15 +649,16 @@ struct H3Draws {
 
 impl H3Draws {
     /// Part `native` of `section` of `model`, an object centred at
-    /// `centre` with change colours `colours`: drawn when it is a resident
-    /// Halo 3 part (true), else left to the Halo 1 family (false).
+    /// `centre` with change colours `colours` and, a weapon, `rounds` in
+    /// its magazine 0: drawn when it is a resident Halo 3 part (true),
+    /// else left to the Halo 1 family (false).
     #[allow(clippy::too_many_arguments)]
     fn add(
         &mut self,
         resident: Option<&native_render::h3::objects::H3Objects>,
         model: u32,
         centre: [f32; 3],
-        colours: native_render::h3::reference::ChangeColours,
+        (colours, rounds): (native_render::h3::reference::ChangeColours, Option<i32>),
         section: &render_bridge::native_scene_lists::DisplaySection,
         native: &engine::render::light_gather::first_person_items::Native,
         made: &mut Instanced,
@@ -674,7 +678,7 @@ impl H3Draws {
                 probe
             }
         };
-        self.opaque.push(native_render::h3::objects::Draw { key, palette: section.rows.clone(), probe, change_colours: colours });
+        self.opaque.push(native_render::h3::objects::Draw { key, palette: section.rows.clone(), probe, change_colours: colours, rounds });
         true
     }
 }

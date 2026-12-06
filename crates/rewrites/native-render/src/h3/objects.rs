@@ -204,6 +204,19 @@ pub struct Draw {
     /// The object's change colours (Halo 2's for the object, as its own
     /// shaders read them; docs/tools/h3/materials.md, "Change colours").
     pub change_colours: ChangeColours,
+    /// The rounds in the object's magazine 0, when it is a weapon: a
+    /// material whose self-illumination map's frame follows them (the
+    /// assault rifle's counter, [`tags::h3_shader::FrameInput`]) draws
+    /// that frame; `None` draws image 0.
+    pub rounds: Option<i32>,
+}
+
+/// The frame of `shader`'s self-illumination map for an object with
+/// `rounds` in its magazine 0, when the map has one: `None` for a map with
+/// no frame input or an object with no magazine.
+pub fn map_frame(shader: &tags::h3_shader::Halo3Shader, rounds: Option<i32>) -> Option<u32> {
+    let input = shader.self_illum.as_ref()?.frame?;
+    Some(input.frame(rounds?))
 }
 
 /// The level the parts draw in: the BSP's texture pack, its Halo 3
@@ -255,9 +268,11 @@ struct Resident {
     part: Part,
 }
 
-/// A material group's key: its shader tag, and the change colours it was
-/// made with when its material reads them ([`world::reads_change_colours`]).
-type GroupKey = (map::TagId, Option<[u32; 12]>);
+/// A material group's key: its shader tag, the change colours it was
+/// made with when its material reads them ([`world::reads_change_colours`]),
+/// and its self-illumination map's frame when the draw picks it
+/// ([`map_frame`]).
+type GroupKey = (map::TagId, Option<[u32; 12]>, Option<u32>);
 
 /// The most material groups kept before they are made again: each
 /// object's change colours make their own group of a material that reads
@@ -447,22 +462,26 @@ impl H3Objects {
     /// `colours`: its maps from the level's pack (each its family default
     /// where the pack lacks it, or there is no pack), lit by the vertex
     /// stage's probe. A material that reads no change colour shares one
-    /// group whatever the object's.
-    fn material(&mut self, queue: &wgpu::Queue, look: &H3Look, level: Option<&Level>, colours: &ChangeColours) -> wgpu::BindGroup {
+    /// group whatever the object's. A self-illumination map whose frame
+    /// the draw picks (`frame`, [`map_frame`]) reads that image of its
+    /// bitmap ([`tags::h3_shader::frame_key`]), or image 0 when the pack
+    /// lacks it.
+    fn material(&mut self, queue: &wgpu::Queue, look: &H3Look, level: Option<&Level>, colours: &ChangeColours, frame: Option<u32>) -> wgpu::BindGroup {
         let generation = level.map_or(0, |l| l.generation);
         if generation != self.generation || self.groups.len() >= MAX_GROUPS {
             self.generation = generation;
             self.groups.clear();
             self.maps.clear();
         }
-        let key = (look.tag, world::reads_change_colours(&look.shader).then(|| colour_bits(colours)));
+        let key = (look.tag, world::reads_change_colours(&look.shader).then(|| colour_bits(colours)), frame);
         if let Some(g) = self.groups.get(&key) {
             return g.clone();
         }
         let pack = level.and_then(|l| l.pack.clone());
         let mut image = |key: u64| pack.as_deref().and_then(|p| world::pack_image(p, key));
-        let group = world::batch_group(&self.device, queue, &self.layouts, &self.defaults, &look.shader, &self.unread, &mut self.maps, &mut image, |curves, bumps| {
-            object_uniform(&look.shader, curves, bumps, colours)
+        let shader = framed(&look.shader, frame, |k| pack.as_deref().is_some_and(|p| p.get(k).is_some()));
+        let group = world::batch_group(&self.device, queue, &self.layouts, &self.defaults, &shader, &self.unread, &mut self.maps, &mut image, |curves, bumps| {
+            object_uniform(&shader, curves, bumps, colours)
         });
         self.groups.insert(key, group.clone());
         group
@@ -523,7 +542,7 @@ impl H3Objects {
                 continue;
             };
             let (look, part) = (resident.look.clone(), resident.part.clone());
-            let material = self.material(queue, &look, level, &d.change_colours);
+            let material = self.material(queue, &look, level, &d.change_colours, map_frame(&look.shader, d.rounds));
             let palette = buffer(&self.device, "h3 object palette", wgpu::BufferUsages::STORAGE, bytemuck::cast_slice(&d.palette));
             let probe = buffer(&self.device, "h3 object probe", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&d.probe));
             let atmosphere = atmosphere_of(&look.shader, sky);
@@ -596,6 +615,23 @@ pub fn object_uniform(
     u[5] = 3.0;
     world::put_change_colours(&mut u, colours);
     u
+}
+
+/// `shader` with its self-illumination map read at image `frame` of its
+/// bitmap ([`tags::h3_shader::frame_key`]) when `packed` has that image;
+/// as it is for no frame, frame 0 or an image the pack lacks.
+pub fn framed(shader: &tags::h3_shader::Halo3Shader, frame: Option<u32>, packed: impl Fn(u64) -> bool) -> std::borrow::Cow<'_, tags::h3_shader::Halo3Shader> {
+    let Some(frame) = frame.filter(|&f| f > 0) else { return std::borrow::Cow::Borrowed(shader) };
+    let Some(base) = shader.self_illum.as_ref().and_then(|s| s.maps[0]) else { return std::borrow::Cow::Borrowed(shader) };
+    let key = tags::h3_shader::frame_key(base, frame);
+    if !packed(key) {
+        return std::borrow::Cow::Borrowed(shader);
+    }
+    let mut s = shader.clone();
+    if let Some(illum) = s.self_illum.as_mut() {
+        illum.maps[0] = Some(key);
+    }
+    std::borrow::Cow::Owned(s)
 }
 
 /// The change colours' bits, a material group's key.
@@ -838,6 +874,27 @@ mod tests {
         assert!(world::reads_change_colours(&Halo3Shader { self_illum: Some(glow), ..Default::default() }));
         assert!(!world::reads_change_colours(&Halo3Shader { self_illum: Some(SelfIllum::default()), ..Default::default() }));
         assert_ne!(colour_bits(&colours), colour_bits(&super::super::reference::WHITE_CHANGE_COLOURS));
+    }
+
+    /// The assault rifle's counter: a self-illumination map with a frame
+    /// input reads the image of the digit its weapon's rounds give, when
+    /// the pack holds it; a map with none, an object with no magazine or
+    /// a frame the pack lacks reads image 0.
+    #[test]
+    fn a_framed_map_reads_the_digit_of_the_rounds() {
+        use tags::h3_shader::{FrameInput, Halo3Shader, SelfIllum, frame_key};
+        let ones = Halo3Shader { self_illum: Some(SelfIllum { maps: [Some(77), None], frame: Some(FrameInput::AmmunitionOnes), ..Default::default() }), ..Default::default() };
+        let tens = Halo3Shader { self_illum: Some(SelfIllum { maps: [Some(77), None], frame: Some(FrameInput::AmmunitionTens), ..Default::default() }), ..Default::default() };
+        assert_eq!((map_frame(&ones, Some(32)), map_frame(&tens, Some(32))), (Some(2), Some(3)));
+        assert_eq!(map_frame(&ones, None), None, "no magazine");
+        let plain = Halo3Shader { self_illum: Some(SelfIllum { maps: [Some(77), None], ..Default::default() }), ..Default::default() };
+        assert_eq!(map_frame(&plain, Some(32)), None, "no frame input");
+        let all = |_: u64| true;
+        let read = |s: &Halo3Shader, f: Option<u32>, packed: &dyn Fn(u64) -> bool| framed(s, f, packed).self_illum.as_ref().unwrap().maps[0];
+        assert_eq!(read(&ones, Some(2), &all), Some(frame_key(77, 2)));
+        assert_eq!(read(&ones, Some(0), &all), Some(77));
+        assert_eq!(read(&ones, None, &all), Some(77));
+        assert_eq!(read(&ones, Some(2), &|_: u64| false), Some(77), "an image the pack lacks reads image 0");
     }
 
     /// The family's fragment stage with the object vertex stage parses and

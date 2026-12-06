@@ -477,3 +477,27 @@ fn disc_a_pine_with_no_solid_cell_is_scenery_with_its_collision() {
     assert!(!o.tags.iter().any(|t| &t.key.group.0 == b"phmo"), "no physics model");
     assert!(o.losses.iter().any(|(_, why)| why == CRATE_NO_SOLID_CELL), "{:?}", o.losses);
 }
+
+/// Valhalla's pines draw their branches: the leaf materials are foliage
+/// (`rmfl`), which the standard family draws alpha tested, so no material
+/// of either pine is left as the placeholder.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_pines_leaves_have_a_native_family() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "riverworld").unwrap();
+    let mut halo2: Vec<String> = h1convert::materials::MATERIALS.iter().map(|(_, h2)| (*h2).to_owned()).collect();
+    halo2.push(crate::materials::DEFAULT.to_owned());
+    for name in ["plant_tree_pine", "plant_tree_pine_twist"] {
+        let tag = format!("objects\\levels\\solo\\100_citadel\\foliage\\{name}\\{name}");
+        let id = set.main.find_tag(&tag, h3map::FourCc::new("bloc").unwrap()).unwrap_or_else(|| panic!("no {tag}"));
+        let o = convert_object(&mut set, id, "halo3\\", &halo2).unwrap();
+        let placeholders: Vec<_> = o.losses.iter().filter(|(_, why)| why.contains("no native family")).collect();
+        assert!(placeholders.is_empty(), "{name}: {placeholders:?}");
+    }
+    let leaves: Vec<_> = set.main.tags_of_group(h3map::FourCc::new("rmfl").unwrap());
+    assert!(!leaves.is_empty());
+    for id in leaves {
+        assert_eq!(crate::shader::family_of(&mut set.main, id), Ok(tags::h3_shader::Family::Standard), "{:?}", set.main.tag_name(id));
+    }
+}

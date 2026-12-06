@@ -400,7 +400,7 @@ fn structure_streams(m: &geometry::Mesh, left_out: &mut BTreeMap<String, usize>)
 pub fn part_kind(group: FourCc, blend: tags::h3_shader::BlendMode) -> u16 {
     match &group.0.to_be_bytes() {
         b"rmd " => PART_KIND_DECAL,
-        b"rmhg" | b"rmfl" | b"rmw " => PART_KIND_TRANSPARENT,
+        b"rmhg" | b"rmw " => PART_KIND_TRANSPARENT,
         _ if blend.blended() => PART_KIND_TRANSPARENT,
         _ => PART_KIND,
     }

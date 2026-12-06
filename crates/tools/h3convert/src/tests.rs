@@ -620,6 +620,8 @@ fn render_method_groups_pick_the_part_kind() {
     assert_eq!(structure::part_kind(g("rmtr"), opaque), PART_KIND);
     assert_eq!(structure::part_kind(g("rmd "), opaque), PART_KIND_DECAL);
     assert_eq!(structure::part_kind(g("rmhg"), opaque), PART_KIND_TRANSPARENT);
+    // Foliage is alpha tested in the opaque pass (blend_mode 0).
+    assert_eq!(structure::part_kind(g("rmfl"), opaque), PART_KIND);
     // A blended material's parts sort with the transparents: glass
     // (alpha_blend, pre_multiplied_alpha) and any other blend.
     for mode in [BlendMode::ADDITIVE, BlendMode::ALPHA_BLEND, BlendMode::PRE_MULTIPLIED_ALPHA, BlendMode::DOUBLE_MULTIPLY] {
@@ -1809,5 +1811,40 @@ fn disc_the_character_materials_list_their_refusals_and_disassemble() {
     match std::env::var("H3_CHARACTER_UCODE_OUT") {
         Ok(p) => std::fs::write(p, &out).unwrap(),
         Err(_) => eprintln!("{out}"),
+    }
+}
+
+/// The assault rifle's counter: `ones` and `tens` store their digit's
+/// frame input, name `numbers_plate` as framed, and every one of its ten
+/// interleaved images packs under its frame key.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_assault_rifle_counter_stores_its_frame_and_packs_every_digit() {
+    use tags::h3_shader::{Family, FrameInput, frame_key, map_key};
+
+    use crate::shader::{self, Chart};
+    let Some(path) = iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "riverworld").unwrap();
+    let plate = "objects\\weapons\\rifle\\battle_rifle\\bitmaps\\numbers_plate";
+    for (name, input) in [("ones", FrameInput::AmmunitionOnes), ("tens", FrameInput::AmmunitionTens)] {
+        let rm_path = format!("objects\\weapons\\rifle\\assault_rifle\\shaders\\{name}");
+        let id = shader::find(&set.main, &rm_path).unwrap_or_else(|| panic!("no {rm_path}"));
+        assert_eq!(shader::family_of(&mut set.main, id), Ok(Family::Standard), "{name}");
+        let rm = shader::read(&mut set.main, id).unwrap();
+        let s = shader::stored(Family::Standard, &rm.picks, &rm.params, Chart::None);
+        let illum = s.shader.self_illum.as_ref().expect("self-illuminated");
+        assert_eq!(illum.frame, Some(input), "{name}");
+        assert_eq!(illum.maps[0], Some(map_key(plate)), "{name}");
+        assert_eq!(s.framed, [plate.to_owned()], "{name}");
+    }
+    assert_eq!(crate::textures::image_count(&mut set, plate), Ok(10));
+    let mut pages = h3map::bitmap::Pages::default();
+    for i in 0..10 {
+        let (t, ..) = crate::textures::image(&mut set, &mut pages, plate, i).unwrap_or_else(|e| panic!("digit {i} does not pack: {e}"));
+        assert_eq!(t.key, frame_key(map_key(plate), i as u32));
+        assert_eq!((t.width, t.height), (32, 32));
     }
 }

@@ -43,7 +43,7 @@ Each tag goes under `halo3\<Halo 3 path>`. Two objects sharing a tag put it once
 | A section holds at most 65,535 vertices and indices; the rest continues in extra regions `<region>_<permutation>_<k>` | `model::sections` |
 | A strip section counts `6n - 2` indices for `n` triangles, a list `3n` | `model::part_indices` |
 | Every vertex of a rigid mesh bound to its node (a world mesh's node 0); a skinned vertex to its own nodes and weights | `model::h1_vertex`, `model::to_halo1_skinned` |
-| `rmhg`, `rmd `, `rmfl`, `rmw ` methods are transparent slots, the rest opaque | `model::transparent` |
+| `rmhg`, `rmd `, `rmw ` methods are transparent slots, the rest (`rmfl` foliage too: alpha tested, [materials.md](materials.md), "Foliage") opaque | `model::transparent` |
 | Material `k` names `halo3\<render method path>@none.rmsh` where a native family draws the method, else `halo3\<render method path>.shad` | `model::convert` |
 | A mesh's vertex colour (declaration 14) goes to its sections' colour stream: type `0x2e`, one `D3DCOLOR` a vertex, alpha 255; a part of a coloured section whose mesh has none writes alpha 0 | `model::stream_colour`, `h1_assets::models::mode::convert_model_coloured` |
 
