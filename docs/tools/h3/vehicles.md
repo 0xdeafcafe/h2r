@@ -91,7 +91,7 @@ The Halo 2 template of each Halo 3 vehicle (`VEHICLES`):
 ## Rules and limits
 
 - A store without the template refuses the vehicle, named (`h2 tags extract` first).
-- A Halo 3 vehicle with no template (`template_of`), a type block Halo 2 has no type for (`UNSUPPORTED_TYPES`: plane (the Hornet), chopper, VTOL, mantis, guardian) or more than one filled block refuses the vehicle, named. A variant's object that does not convert is left off its variant, named.
+- A Halo 3 vehicle with no template (`template_of`), a type block Halo 2 has no type for (`UNSUPPORTED_TYPES`: plane, VTOL (the Hornet), chopper (the Chopper), mantis, guardian) or more than one filled block refuses the vehicle, named. How the Hornet and Chopper could run, with their Halo 3 code: [notes/2026-12-06-hornet-chopper-research.md](notes/2026-12-06-hornet-chopper-research.md). A variant's object that does not convert is left off its variant, named.
 - Seat flag bits past 18 are dropped, named per seat. The unit weapon fallback, camera markers the model lacks, dropped attachments and widgets are named.
 - Kept from the template, named once per vehicle: the HUD, camera tracks, phantom shapes, `vehicle_flags`, speeds Halo 3's type block lacks, damage and the vehicle's own sounds (engine and impact; its weapons' are Halo 3's).
 - The automated turrets (Last Resort's security camera, Sandtrap's `shrine_defender`, Snowbound's `cov_defender`) and the Hornet's and Chopper's types have no Halo 2 counterpart and no row: named, not converted ([sandbox-audit.md](sandbox-audit.md)).
@@ -114,4 +114,4 @@ The Halo 2 template of each Halo 3 vehicle (`VEHICLES`):
 ## Related
 
 - [import.md](import.md) (slice 13), [sandbox-audit.md](sandbox-audit.md), [weapons.md](weapons.md), [animation.md](animation.md), [objects.md](objects.md), [scenario.md](scenario.md), [tags.md](tags.md)
-- [notes/2026-12-06-vehicles-evidence.md](notes/2026-12-06-vehicles-evidence.md)
+- [notes/2026-12-06-vehicles-evidence.md](notes/2026-12-06-vehicles-evidence.md), [notes/2026-12-06-hornet-chopper-research.md](notes/2026-12-06-hornet-chopper-research.md)
