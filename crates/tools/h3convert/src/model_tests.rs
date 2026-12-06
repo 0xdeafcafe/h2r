@@ -197,3 +197,33 @@ fn disc_guardian_s_render_models_read_with_their_side_streams() {
         assert!(!failed.iter().any(|(n, _)| n.ends_with(want)), "{want}: {failed:?}");
     }
 }
+
+/// The assault rifle's models (third and first person) through [`read`]:
+/// each material the native family covers is its stored `@none` shader
+/// (docs/tools/h3/materials.md, "Object materials"), not a placeholder.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_assault_rifle_s_materials_are_its_stored_halo_3_shaders() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let mut set =
+        h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "guardian").unwrap();
+    let modes = set.main.tags_of_group(FourCc::new("mode").unwrap());
+    let mut native = 0;
+    for id in modes {
+        let name = set.main.tag_name(id).unwrap_or("?").to_owned();
+        if !name.contains("assault_rifle") {
+            continue;
+        }
+        let m = read(&mut set, id, "halo3\\").unwrap();
+        for x in &m.materials {
+            if x.key.group == tags::h3_shader::GROUP {
+                assert!(x.key.path.ends_with("@none"), "{name}: {}", x.key);
+                native += 1;
+            }
+        }
+    }
+    assert!(native > 0, "no assault rifle material is a stored halo 3 shader");
+}

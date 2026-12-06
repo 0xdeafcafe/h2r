@@ -45,7 +45,7 @@ geometry (lightmaps, materials, compressed vertices, triangles).
 
 ## Collision (**Built**)
 
-`h1convert::collision::convert` turns the Halo 1 structure collision BSP into Halo 2's (`tags::collision::Bsp`). Planes and vertices are copied bit for bit and every index re-encoded; an index that doesn't fit, a surface ring over 64 edges or a 3D tree deeper than 256 nodes is refused by name (`collision::check_bounds`). Each scenery placement there from the start whose object has a collision model is merged into the level's BSP (`h1convert::scenery_collision`), and the structure's MOPP is built over the result (`structure_mopp`).
+`h1convert::collision::convert` turns the Halo 1 structure collision BSP into Halo 2's (`tags::collision::Bsp`). Planes and vertices are copied bit for bit and every index re-encoded; an index that doesn't fit, a surface ring over 64 edges, a 3D tree deeper than 128 nodes or a 3D node with two parents is refused by name (`collision::check_bounds`). Each scenery placement there from the start whose object has a collision model is merged into the level's BSP (`h1convert::scenery_collision`): each level leaf the piece's solid reaches gets its own copy of the piece's tree cut to that leaf's cell, so the level stays a tree. The structure's MOPP is built over the result (`structure_mopp`).
 
 Halo 2's `sbsp+0x14` layout, the round-trip proof, the merge (moving a BSP, gate boxes, room, limits) and its tests: [reference](notes/2026-12-05-multiplayer-reference.md#collision-built).
 
@@ -117,11 +117,11 @@ with the plan's (each a copy of the base's first entry, so unset fields
 keep retail values), and reports item roles the base has no collection
 for. `scenario_edit::save::write_patched` then writes the map; blocks that
 grow go to the end of the metadata. Item and vehicle spawns share the
-netgame equipment block, which the engine holds to 100 entries
-([scenario-editor.md](../../scenario-edit/scenario-editor.md)): a level
+netgame equipment block, which the engine holds to 255 entries (retail
+100; [netgame-equipment.md](../../../rewrites/engine/netgame-equipment.md)): a level
 with more is refused before its objects convert, naming the block, both
-counts and the limit (`convert::halo1::spawn_room`; Ice Fields has 106
-items and 24 vehicles). Proof, the netgame flag kinds, trigger volumes, light fixtures, the emptied lights and decals: [reference](notes/2026-12-05-multiplayer-reference.md#applying-the-plan-proof-flags-triggers-lights-decals).
+counts and the limit (`convert::halo1::spawn_room`). Ice Fields' 106 items and 24 vehicles
+fit. Proof, the netgame flag kinds, trigger volumes, light fixtures, the emptied lights and decals: [reference](notes/2026-12-05-multiplayer-reference.md#applying-the-plan-proof-flags-triggers-lights-decals).
 
 ## The converted structure BSP (**Built** as `h1convert::structure`)
 

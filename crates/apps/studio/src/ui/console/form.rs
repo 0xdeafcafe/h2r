@@ -44,8 +44,7 @@ impl Form {
         }
 
         let width = 360.0_f32.min(ui.main_viewport().work_size()[0] * 0.65);
-        ui.set_next_item_width(width);
-        if let Some(_combo) = ui.begin_combo("Job", CATALOG[self.kind].label) {
+        if let Some(_combo) = crate::theme::combo(ui, "##job", CATALOG[self.kind].label, width) {
             for (i, spec) in CATALOG.iter().enumerate() {
                 if ui
                     .selectable_config(spec.label)

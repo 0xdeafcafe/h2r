@@ -48,6 +48,13 @@ roles:
   vehicle.banshee:         { group: vehi, path: 'objects\vehicles\banshee\banshee' }
   vehicle.wraith:          { group: vehi, path: 'objects\vehicles\wraith\wraith', variant: multiplayer }
   vehicle.turret.shade:    { group: vehi, path: 'objects\vehicles\c_turret_ap\c_turret_ap' }
+  # Halo 3 equipment with nothing like it here (halo3.sandbox.yaml): dropped.
+  equipment.bubble.shield:   none
+  equipment.trip.mine:       none
+  equipment.power.drain:     none
+  equipment.instant.cover:   none
+  equipment.grav.lift:       none
+  equipment.flare:           none
 characters:
   # Campaign casts: the biped and, where Halo 2 has one, the char it fights
   # as. The char's behaviour is Halo 2's in every sandbox.
@@ -66,6 +73,21 @@ characters:
   # Halo 2 casts Halo 1 has none of (its sandbox aliases or drops them).
   brute:               { biped: 'objects\characters\brute\brute',                         char: 'objects\characters\brute\ai\brute' }
   bugger:              { biped: 'objects\characters\bugger\bugger',                       char: 'objects\characters\bugger\ai\bugger' }
+aliases:
+  # Halo 3 vehicles Halo 2 has none of, sent to the nearest of its own
+  # (halo3.sandbox.yaml).
+  vehicle.mongoose:          vehicle.ghost
+  vehicle.warthog.troop:     vehicle.warthog
+  vehicle.turret.machinegun: vehicle.turret.shade
+  # Halo 3 weapons and grenades with no counterpart here, sent to the
+  # nearest by role (halo3.sandbox.yaml).
+  weapon.mauler:             weapon.shotgun
+  weapon.spiker:             weapon.plasma.rifle
+  weapon.gravity.hammer:     weapon.energy.sword
+  weapon.spartan.laser:      weapon.rocket.launcher
+  equipment.grenade.spike:   equipment.grenade.plasma
+  equipment.grenade.firebomb: equipment.grenade.plasma
+  equipment.custom.powerup:  equipment.over.shield
 starting: [weapon.rifle.automatic, weapon.pistol]
 keep:
   - scripted               # objects a script names stay the level's own

@@ -96,7 +96,34 @@ pub(crate) fn append(
     passes: LayerPassCount<'_>,
     builder: &mut SceneBuilder,
 ) -> std::result::Result<(), String> {
+    NATIVES.with(|n| n.borrow_mut().clear());
     extract(m, camera, mounted, parts, set, passes, builder).map_err(|why| format!("{why:?}"))
+}
+
+/// A first-person part whose material is a native family's
+/// (`first_person_items::Native`), as the extract leaves it for the
+/// family's pass: its model, section and part, its record's palette rows
+/// (moved with the gun as the items' are), and the owner's centre, where
+/// the family lights it from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FirstPersonNative {
+    pub model: u32,
+    pub section: u16,
+    pub part: u8,
+    pub rows: Vec<frame_scene::Row>,
+    pub centre: [f32; 3],
+}
+
+thread_local! {
+    /// The last [`append`]'s native parts, taken by the first person's
+    /// draw of the same view ([`take_first_person_natives`]).
+    static NATIVES: std::cell::RefCell<Vec<FirstPersonNative>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The native family parts of the first-person view this thread last
+/// appended (docs/tools/h3/materials.md, "Object materials"), once.
+pub fn take_first_person_natives() -> Vec<FirstPersonNative> {
+    NATIVES.with(|n| std::mem::take(&mut *n.borrow_mut()))
 }
 
 /// One part's item of a layer besides 3.
@@ -336,15 +363,41 @@ fn extract(
     }
     let selected = items::mounted_records(&scratch, 0, parts)
         .map_err(|_| Refusal::ObjectModel(ObjectModelRefusal::FirstPersonItems))?;
-    // A Halo 1 material's part left the walk unread
-    // (`first_person_items::Native`); the first person has no family pass.
-    for part in &selected.native {
-        crate::gap::once(format_args!(
-            "first-person: part {} of record {} has a halo 1 shader {:#x}: the family draws world objects, not the first person, yet",
-            part.part, part.record, part.shader
-        ));
-    }
     let mem = crate::native_world::Mem(&mut scratch);
+    // A native family's part left the walk unread
+    // (`first_person_items::Native`): its record's rows, moved with the
+    // gun, for the family's pass ([`take_first_person_natives`]).
+    let mut natives = Vec::new();
+    for part in &selected.native {
+        let address = skip::RENDER_RECORDS + u32::from(part.record) * skip::RENDER_RECORD_SIZE;
+        // `Some(None)`: the part reads and its kind is not drawn this view.
+        let read = || -> Option<Option<FirstPersonNative>> {
+            let model = mem.read_u32(address + object_nodes::RECORD_MODEL)?;
+            let section = ((mem.read_u32(address + object_nodes::RECORD_KEY)? >> 9) & 0x1ff) as u16;
+            let flags = mem.read_u32(address)?;
+            let (handle, _) = private_owner(&written, part.record)?;
+            let kind = Kind::from_owner(flags & MOVED_WITH_GUN != 0, handle, owner, right);
+            if !kind.drawn(gun.as_ref()) {
+                return Some(None);
+            }
+            let mut rows = object_nodes::node_rows(&mem, address).ok()?;
+            if let Some(placement) = placement_of(kind) {
+                hand_pose::apply_rows(&placement.x, &mut rows);
+            }
+            Some(Some(FirstPersonNative { model, section, part: u8::try_from(part.part).ok()?, rows, centre }))
+        };
+        match read() {
+            Some(Some(n)) => natives.push(n),
+            Some(None) => {}
+            None => {
+                crate::gap::once(format_args!(
+                    "first-person: native part {} of record {} (shader {:#x}) does not read: it draws nothing",
+                    part.part, part.record, part.shader
+                ));
+            }
+        }
+    }
+    NATIVES.with(|n| *n.borrow_mut() = natives);
     let mut last = None;
     // `vr.rig {bones: true}` asked for these instances (`native_render::rig_probe`).
     let probing = native_render::rig_probe::armed();

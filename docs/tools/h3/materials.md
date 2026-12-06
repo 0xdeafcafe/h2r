@@ -1,7 +1,11 @@
 # Halo 3 materials: Guardian's four families, and what a port needs
 
-Status: Partly built (slice 11 of [import.md](import.md)). Spec tooling is built: shader tags read, microcode disassembled ([xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md)), family census. One native family draws, `rmsh` standard (albedo and SH diffuse; no specular, environment maps or dynamic lights). It writes the frame through final_composite's tone curve ("To the screen"); bloom is not drawn. Every other option set and family, and most materials, draw the placeholder.
-Code: `crates/tools/h3map/src/material.rs` (`census`), `h3map/src/shader.rs` (`H3Map::compiled_shaders`, `Compiled::text`), `h3map/src/defs/{pixl,vtsh}.txt`, `H3Map::string_id`; `crates/tools/h3convert/src/shader.rs` (`family`, `stored`, `Chart`), `crates/formats/tags/src/h3_shader.rs` (`Halo3Shader`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`halo3_shader`), `crates/rewrites/native-render/src/h3/` (`standard.wgsl`, `world.rs`, `reference.rs`), `crates/extensions/game-render/src/native_world_glue.rs` (`Drawn::Halo3`, `halo3_bundle`). Tests: `h3map/src/shader_tests.rs`, `h3convert/src/{shader_tests,render_tests}.rs`, `formats/tags/src/shader_tests.rs` (`h3_shader_group_switch`), `native-render/tests/h3_world.rs`; disc tier `cargo xtask test --disc -p h3map -p h3convert`.
+Status: Partly built (slice 11 of [import.md](import.md)). Spec tooling is built: shader tags read, microcode disassembled ([xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md)), family census. Two native families draw, `rmsh` standard (albedo and SH diffuse; no specular, environment maps or dynamic lights) and the `rmhg` halogram; a material whose blend mode blends (glass, the halogram) draws in the sorted transparent pass with retail's blend state ("Blend modes"). It writes the frame through final_composite's tone curve ("To the screen"); bloom is not drawn. Every other option set and family, and most materials, draw the placeholder.
+Code: `crates/tools/h3map/src/material.rs` (`census`), `h3map/src/shader.rs` (`H3Map::compiled_shaders`, `Compiled::text`), `h3map/src/defs/{pixl,vtsh}.txt`, `H3Map::string_id`; `crates/tools/h3convert/src/shader.rs` (`family`, `stored`, `Chart`), `crates/formats/tags/src/h3_shader.rs` (`Halo3Shader`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`halo3_shader`), `crates/rewrites/native-render/src/h3/` (`standard.wgsl`, `world.rs`, `reference.rs`), `crates/extensions/game-render/src/native_world_glue.rs` (`Drawn::Halo3`, `halo3_bundle`), `native_layers_glue/h3.rs` (the transparent parts in the sorted list). Tests: `h3map/src/shader_tests.rs`, `h3convert/src/{shader_tests,render_tests}.rs`, `formats/tags/src/shader_tests.rs` (`h3_shader_group_switch`), `native-render/tests/h3_world.rs`, `game-render/src/native_layers_glue/h3.rs`; disc tier `cargo xtask test --disc -p h3map -p h3convert`.
+Switch: none. Census and the commonest shader's disassembly: [notes/2026-12-05-materials-evidence.md](notes/2026-12-05-materials-evidence.md); the composite: [notes/2026-12-06-composite-evidence.md](notes/2026-12-06-composite-evidence.md); the blend states and the blended pixel shaders: [notes/2026-12-06-blend-evidence.md](notes/2026-12-06-blend-evidence.md).
+
+Status: Partly built (slice 11 of [import.md](import.md)). Spec tooling is built: shader tags read, microcode disassembled ([xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md)), family census. One native family draws, `rmsh` standard (albedo and SH diffuse; no specular, environment maps or dynamic lights), on the world BSP and on object models (scenery, weapons, the Spartan and the first person), the objects lit by an SH probe ("Object lighting"). It writes the frame through final_composite's tone curve ("To the screen"); bloom is not drawn. Every other option set and family, and most materials, draw the placeholder.
+Code: `crates/tools/h3map/src/material.rs` (`census`), `h3map/src/shader.rs` (`H3Map::compiled_shaders`, `Compiled::text`), `h3map/src/defs/{pixl,vtsh}.txt`, `H3Map::string_id`; `crates/tools/h3convert/src/shader.rs` (`family`, `stored`, `Chart`), `crates/formats/tags/src/h3_shader.rs` (`Halo3Shader`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`halo3_shader`), `crates/rewrites/native-render/src/h3/` (`standard.wgsl`, `object.wgsl`, `world.rs`, `objects.rs`, `probe.rs`, `reference.rs`), `crates/extensions/game-render/src/native_world_glue.rs` (`Drawn::Halo3`, `halo3_bundle`), `native_objects_glue.rs` (`h3_look`, `h3_parts`), `native_first_person_{load,glue}.rs`, `crates/rewrites/render-bridge/src/native_scene_lists/setup/viewmodels.rs` (`take_first_person_natives`). Tests: `h3map/src/shader_tests.rs`, `h3convert/src/{shader_tests,render_tests,model_tests}.rs`, `cmd-h1/src/h3_store_level_tests.rs` (`object_methods`), `native-render/src/h3/{objects,probe,reference}.rs`, `formats/tags/src/shader_tests.rs` (`h3_shader_group_switch`), `native-render/tests/h3_world.rs`; disc tier `cargo xtask test --disc -p h3map -p h3convert`.
 Switch: none. Census and the commonest shader's disassembly: [notes/2026-12-05-materials-evidence.md](notes/2026-12-05-materials-evidence.md); the composite: [notes/2026-12-06-composite-evidence.md](notes/2026-12-06-composite-evidence.md).
 
 A material (`rmsh`, `rmtr`, `rmd `, `rmhg`) picks one option per category of its `render_method_definition` and names the `render_method_template` compiled for that pick, which names a pixel and a vertex shader tag of Xenos microcode per entry point. The ports read that microcode as spec, family by family. The native `shader` family fuses the albedo and lighting arms into one forward pass per option set: the albedo arm's colour and normal feed the lighting arm, Halo 3's exposure applies, the result goes to Halo 2's LDR frame.
@@ -32,21 +36,50 @@ Sampler `s<n>` is texture fetch constant `tf<n>`; a pixel shader's bool `b<n>` a
 
 ## The stored material
 
-A level `rmsh` or `rmtr` a native family covers is stored under its own key of group `rmsh` (`tags::h3_shader`), a fixed 0x1d0-byte root naming the converted maps: up to three layers of base, detail and bump map, the terrain's blend map, and a standard material's self-illumination, albedo option and alpha test. Every other material stays a copy of Halo 2's `shaders\invalid` under a `shad` key, named in the import's errors with the category that refused it.
+A level `rmsh`, `rmtr` or `rmhg` a native family covers is stored under its own key of group `rmsh` (`tags::h3_shader`), a fixed 0x200-byte root naming the converted maps: up to three layers of base, detail and bump map, the terrain's blend map, a standard material's self-illumination, albedo option and alpha test, the blend mode, glass's Fresnel values and the halogram's edge fade. Every other material stays a copy of Halo 2's `shaders\invalid` under a `shad` key, named in the import's errors with the category that refused it.
 
 | Offset | Field | From |
 |---|---|---|
-| `0x00` | `u16` family (1 standard, 2 terrain) | group and picks (`h3convert::shader::family_for`) |
-| `0x02` | `u16` flags: bit `i` layer `i` draws its bump map, bit `4 + i` layer `i` drawn (the layers run to the last drawn), bit 8 self-illuminated, bit 9 `illum_detail`, bits 10 and 11 the albedo option (`tags::h3_shader::Albedo`), bit 12 alpha tested | `bump_mapping`, `material_<i>`, `self_illumination`, `albedo`, `alpha_test` |
+| `0x00` | `u16` family (1 standard, 2 terrain, 3 halogram) | group and picks (`h3convert::shader::family_for`) |
+| `0x02` | `u16` flags: bit `i` layer `i` draws its bump map, bit `4 + i` layer `i` drawn (the layers run to the last drawn), bit 8 self-illuminated, bit 9 `illum_detail`, bits 10 and 11 the albedo option (`tags::h3_shader::Albedo`), bit 12 alpha tested, bit 13 lit per vertex, bit 14 glass's alpha, bit 15 the edge fade | `bump_mapping`, `material_<i>`, `self_illumination`, `albedo`, `alpha_test`, the chart, `material_model=glass`, `edge_fade=simple` |
 | `0x04` | `i32` lightmap page, -1 none | the key's chart |
 | `0x08` | `albedo_color` (terrain: `global_albedo_tint.x` in red, green, blue; 1 in alpha), 4 `f32` | `postprocess[0].float_constants` by the template's names |
 | `0x18` | blend map transform (scale x, y, offset x, y) | `blend_map`'s transform constant |
 | `0x28` | `u64` blend map key, 0 none | `blend_map` |
 | `0x30 + 0x50 i` | layer `i`: base, detail, bump transforms (3 x 16 bytes); base, detail, bump keys (3 x `u64`); `diffuse_coefficient` | standard: `base_map`, `detail_map`, `bump_map`; terrain: `base_map_m_<i>`, `detail_map_m_<i>`, `bump_map_m_<i>`, `diffuse_coefficient_m_<i>` |
 | `0x120` | self-illumination: colour (4 `f32`), map and detail map transforms, their keys (2 x `u64`), intensity | `self_illum_color`, `self_illum_map`, `self_illum_detail_map`, `self_illum_intensity` |
+| `0x164` | `u32` blend mode ("Blend modes") | `postprocess[0].blend_mode` (+0x68) |
 | `0x170` | albedo option: `albedo_color2`, `albedo_color3`, `neutral_gray`; second map and alpha test map transforms, their keys | `color_mask_map` or `detail_map2`, `alpha_test_map` |
+| `0x1d0` | glass: Fresnel coefficient, curve steepness, curve bias (3 `f32`) | `fresnel_coefficient`, `fresnel_curve_steepness`, `fresnel_curve_bias` |
+| `0x1dc` | the halogram's edge fade: edge tint, centre tint (2 x 3 `f32`), power | `edge_fade_edge_tint`, `edge_fade_center_tint`, `edge_fade_power` |
 
-A key is FNV-1a 64 of the lower-cased bitmap path (`tags::h3_shader::map_key`), from `postprocess[0].textures`. A material's key is its path plus `@page<p>` or `@vertex` (`h3convert::shader::Chart`): one slot per chart ([lighting.md](lighting.md), "Draw to chart"). The level step (`halo3_shader`) finds the `rmsh` or `rmtr` by name (`h3convert::shader::find`) and writes the root. A built map carries no Halo 3 bitmap.
+A key is FNV-1a 64 of the lower-cased bitmap path (`tags::h3_shader::map_key`), from `postprocess[0].textures`. A material's key is its path plus `@page<p>` or `@vertex` (`h3convert::shader::Chart`): one slot per chart ([lighting.md](lighting.md), "Draw to chart"). The level step (`halo3_shader`) finds the `rmsh`, `rmtr` or `rmhg` by name (`h3convert::shader::find`) and writes the root. A built map carries no Halo 3 bitmap.
+
+A key is FNV-1a 64 of the lower-cased bitmap path (`tags::h3_shader::map_key`), from `postprocess[0].textures`. A material's key is its path plus `@page<p>`, `@vertex` or `@none` (`h3convert::shader::Chart`): one slot per chart ([lighting.md](lighting.md), "Draw to chart"). The level step (`halo3_shader`) finds the `rmsh` or `rmtr` by name (`h3convert::shader::find`) and writes the root. A built map carries no Halo 3 bitmap.
+
+## Object materials
+
+An object model's material (`h3convert::model::read`: placed scenery, weapons and their first-person models, the Spartan, the first-person hands and body) whose render method a native family covers (`h3convert::shader::family_of`) is named by its `@none` key, `halo3\<rm path>@none.rmsh`; the rest keep a placeholder `shad`. The level step stores each as a world material (`halo3_shader`), and `h3_store_level::object_methods` lists their render-method paths for the texture packs: every BSP's pack holds the object materials' maps beside its own (`h3convert::textures::pack`'s `objects`).
+
+| Piece | Rule |
+|---|---|
+| Part | a part whose material is `Drawn::Halo3` leaves the item walk (`first_person_items::Native`, `ModelPart.native` by `native_objects_glue::is_family`) |
+| Vertices | the game's stream formats read to `h3::objects::ObjectVertex` (position, tangent frame, texture coordinate, up to four nodes and weights; `h3::objects::vertices`) |
+| Skinning | each vertex blends its nodes' palette rows by weight (`object.wgsl`, `vs_object`); a rigid part has one node at weight 1 |
+| Maps | the level's texture pack, installed with the bundle (`h3::objects::install_level`); a material's group is made at its first draw in a level |
+| Pass | `H3Objects` in the objects' opaque slot (`ObjectStage`, `Pass::Objects`); the first person's after its layer 3 in the transparents slot (`Pass::FirstPerson`) |
+| Fragment | `standard.wgsl`'s, the batch's `params.y` 3: albedo and the probe's irradiance, then the world's exposure and tone curve |
+| Not drawn | `rmtr` and other families on objects; alpha-blended options (the family draws opaque); a multiview pass (logged once) |
+
+## Object lighting
+
+Retail lights an object by `static_sh` (entry point 7): ten pixel constants `c1`..`c10`, also vertex `c240`..`c249`, packed by `0x82179f40`. They are a third-order SH, nine coefficients a channel: bands 0 and 1 as stored, from the lightmap texel a ray from the object hits (`0x8215d3a0`, called by `0x8215ca08`; a page read by `0x822b7ec0`, a per-vertex stream by `0x8215f128`), and band 2 made as `I · Y2(d)` (`0x82161ff0`) with `d = normalize(−lum L11, −lum L1-1, lum L10)` and `I` the dominant light's intensity. There is no clamped-cosine term of the dominant light; it feeds the specular only.
+
+Guardian's `scenario.probes` block is empty (its instances' policies: 426 per vertex, 51 per pixel, 2 single probe), so the converter has no probe to carry. The stand-in (**S**): `h3::probe::Probes` takes the highest Halo 3 lightmapped BSP surface under the object's sphere centre (a downward ray, 5 cm of slack above), its page's SH bilinear at the hit or its per-vertex chart's by barycentric weights, the BSP's mean texel when nothing is under it. One probe lights the whole object; the first person's is the owner's centre. The irradiance (`h3::reference::probe_irradiance`, `h3_probe_irradiance`):
+
+`E(n) = 0.886227 L00 + 1.023328 (−n.x L11 − n.y L1-1 + n.z L10) + 0.3125 P2(n · d) I`, with `P2(c) = (3c² − 1) / 2`.
+
+Left out: the render setup's scale `max(1, floor / Σ lum)` (the floor at object `+0x200` is not carried), the `static_prt_*` entry points' PRT, the specular, dynamic lights and the ray's direction and length in retail (taken as straight down).
 
 ## The texture pack
 
@@ -55,7 +88,7 @@ The maps sit outside the built map, one pack per BSP (`content::texture_pack`), 
 | Piece | Rule |
 |---|---|
 | Path | `<data>/materials/<map>-bsp<N>/textures.h2tp` (`texture_pack::path_for`) |
-| Written by | `h2 import halo3`, `lightmaps` step: `h3convert::textures::pack` over the maps of every material a family draws |
+| Written by | `h2 import halo3`, `texture packs` step after the level: `h3convert::textures::pack` over the maps of every BSP material a family draws and of the level's object materials ("Object materials") |
 | Found by | `halo3_textures` in the game glue: first pack under `materials/*-bsp<N>/` with the BSP's structure checksum |
 | Keys | `map_key` of the bitmap path |
 | Formats | `dxt1`, `dxt3`, `dxt5`, `dxn` keep blocks as BC1, BC2, BC3, BC5; others decode to RGBA8 |
@@ -67,7 +100,7 @@ A map the pack cannot read (cube, array, interleaved, no pixels) is named in the
 
 ## The standard family
 
-Picks drawn (`h3convert::shader::STANDARD`): `albedo=default`, `constant_color`, `two_detail` or `color_mask`, `bump_mapping=standard`, `off` or `detail`, `alpha_test=none` or `simple`, `self_illumination=off`, `simple` or `illum_detail`, `blend_mode=opaque`, `parallax=off`, `simple` or `interpolated`; any `specular_mask`, `material_model`, `environment_mapping`. `bump_mapping=detail` draws its `bump_map` alone and parallax draws flat (`APPROXIMATED`, named in the import's losses). It covers the commonest set (27 level materials) and the other level sets with these picks.
+Picks drawn (`h3convert::shader::STANDARD`): `albedo=default`, `constant_color`, `two_detail` or `color_mask`, `bump_mapping=standard`, `off` or `detail`, `alpha_test=none` or `simple`, `self_illumination=off`, `simple` or `illum_detail`, `blend_mode=opaque`, `additive`, `multiply`, `alpha_blend`, `double_multiply` or `pre_multiplied_alpha` ("Blend modes"), `parallax=off`, `simple` or `interpolated`; any `specular_mask`, `material_model`, `environment_mapping`. `bump_mapping=detail` draws its `bump_map` alone and parallax draws flat (`APPROXIMATED`, named in the import's losses). It covers the commonest set (27 level materials) and the other level sets with these picks.
 
 One forward pass a material (`native_render::h3::STANDARD`, CPU reference `h3::reference::shade`):
 
@@ -104,7 +137,7 @@ A surface can draw near black in this family and be right: `guardian_outside_pan
 | Simple (dynamic) lights | nothing |
 | The two fog interpolators | no fog on Halo 3 surfaces |
 
-Culling is off, depth writes `LessEqual`, as Halo 1's world families.
+Culling is off, depth tests `LessEqual`, as Halo 1's world families; an opaque material writes depth, a blended one does not ("Blend modes").
 
 ### Self-illumination
 
@@ -205,6 +238,65 @@ The curve's 1.5 at black (`1.4938016 / W`, `1.4938016` being `1 / 0.66943`) give
 
 The native family has one target, Halo 2's frame, so it applies the per-pixel part in the material's pass: the lit, exposed colour clamped to 0..1 (the LDR target's range), the curve, then `sqrt` (the frame holds gamma 2, as the LDR target does under `ldr_gamma2`): `h3::reference::to_screen`, `h3_to_screen` in `standard.wgsl`. Left out, each with nothing drawn in its place: the bloom (the composite adds nothing and scales by 1), the hue and saturation matrix and the contrast (identity and 1 with no screen effect acting), and `gamma_correct` (`c^(1/1.95)`, 0x822a40a8, on a path not traced).
 
+## Blend modes
+
+`postprocess[0].blend_mode` (+0x68) is the index default.xex's blend setter (0x82196118, a switch on 0 to 12) takes; its callers (0x8244e810, 0x82457b04) load it from the material. The setter writes Xenos `RB_BLENDCONTROL` through four helpers: enable (0x82168b98; off writes `0x00010001`, One and Zero), combine (0x82168c18, bits 5 to 7), source (0x82168c98, bits 0 to 4) and destination (0x82168d18, bits 8 to 12). The alpha fields copy the colour's unless separate alpha is on (state bit 1 at +0x2e44), which no traced path sets.
+
+| Mode | Option | Combine | Source | Destination |
+|---|---|---|---|---|
+| 0 | `opaque` | off | | |
+| 1 | `additive` | add | One | One |
+| 2 | `multiply` | add | DstColor | Zero |
+| 3 | `alpha_blend` | add | SrcAlpha | InvSrcAlpha |
+| 4 | `double_multiply` | add | DstColor | SrcColor |
+| 5, 7 | `pre_multiplied_alpha` (5) | add | One | InvSrcAlpha |
+| 6 | | max | One | One |
+| 8 | | add | DstAlpha | One |
+| 9 | | add | SrcAlpha | One |
+| 10 | | add | InvSrcAlpha | SrcAlpha |
+| 11, 12 | | no blend written (0x8216f008, 0x8216f0a8) | | |
+
+`h3::world::blend_state` is this table, alpha by the colour's factors. The rmt2 passes' own `alpha_blend_mode` is 0 on every Guardian template, so the material's mode is the one drawn.
+
+A native material whose mode is not 0 is a transparent part of the BSP (`h3convert::structure::part_kind`): it leaves the opaque pass and joins the sorted transparent list (layer 15) with the structure's own transparent parts and the objects', keyed by its bounds' centre along the view as they are (`h3::world::sort_key`, class 2, no radius), drawn farthest first (`layer_sort::transparent_order`). `native_layers_glue/h3.rs` keys them and draws each run of them at its place in the list (`H3TransparentStage`): depth tested `LessEqual`, no depth write, the mode's blend. The families cover the six named options (0 to 5); `blend_state` holds the whole table, and a mode with no blend written (11, 12) draws unblended, named in the load. A multiview pass does not draw them yet.
+
+What a blended pixel writes (`standard.wgsl`, CPU reference `h3::reference::blended`):
+
+| Material | Colour | Alpha |
+|---|---|---|
+| Any blended `rmsh` | the standard family's | `base.a * detail.a * albedo_color.a` |
+| Glass (`material_model=glass`) | diffuse times the albedo's alpha ("Glass") | `saturate(albedo.a + bias + F)` |
+| The halogram | its glow ("The halogram family") | 0 |
+| Mode 5 | the colour times the alpha, before the exposure | as above |
+
+Retail writes the alpha times `g_exposure.w` (`mulsc r1.w, c0.w, r0.x`); it is taken as 1 (**S**).
+
+### Glass
+
+Guardian's glass is `rmsh` with `material_model=glass`, `specular_mask=specular_mask_from_texture`, `environment_mapping=dynamic`: `guardian_glass_platform` and `guardian_glass_liftroom` pre-multiplied (5), `guardian_centerplatform_glass` alpha blended (3). Its static_per_pixel (slots 166 to 196) shapes the alpha by a Fresnel curve of the shading normal against the direction to the eye (`camera_position_ps`, c16):
+
+```text
+F      = fresnel_coefficient + (1 - fresnel_coefficient) * (1 - max(N.V, 0))^fresnel_curve_steepness    167, 182 to 187 (log, mulsc, exp)
+alpha  = saturate(albedo.a + F + fresnel_curve_bias)                                                     188, 193 (maxs ps), 196 (adds_prev_sat)
+colour = diffuse * albedo.a  (+ specular and the cube map, left out)                                    191
+colour = mode 5 ? colour * alpha : colour                                                                197
+```
+
+`h3::reference::glass_alpha`; the eye is the view's camera, `c[7].xyz` of a game view's constants (`h3::world::eye_of`, the frame group's binding 3). The specular lobes and the dynamic cube map are left out as in the standard family, so glass draws its tinted diffuse at the Fresnel alpha.
+
+## The halogram family
+
+Picks drawn (`h3convert::shader::HALOGRAM`): `albedo=default`, `self_illumination=simple`, any of the six blend modes, `warp=none`, `overlay=none`, `edge_fade=simple`; `misc` any. Guardian's one is `guardian_light_volume_a`, additive. The same WGSL draws it (the batch's halogram flag): no lighting, its self-illumination faded from edge to centre (static_per_pixel, slots 13 to 23):
+
+```text
+t     = |N.V|^edge_fade_power                                                        16, 17 to 19 (log, mulsc, exp)
+fade  = lerp(edge_fade_edge_tint, edge_fade_center_tint, t)                          18, 20
+glow  = self_illum_map * self_illum_color * self_illum_intensity * g_alt_exposure.x  14, 17, 19
+out   = sqrt(tone(clamp(glow * fade * exposure, 0, 1))), alpha 0                     21, 23, max oC0.xyz0
+```
+
+`h3::reference::edge_fade`. Retail also multiplies by an interpolator (`r6`, read as fog as in the standard family), left out.
+
 ## The terrain family
 
 Picks drawn (`h3convert::shader::TERRAIN`): `material_0` to `material_2` each `diffuse_only`, `diffuse_plus_specular` or `off`, not all off; `material_3=off`. `blending` and `environment_map` take any option. Each drawn layer reads `base_map_m_<i>`, `detail_map_m_<i>` and `bump_map_m_<i>`; a `diffuse_plus_specular` layer also reads `diffuse_coefficient_m_<i>`, a `diffuse_only` one lights at 1. An off layer between drawn ones keeps its place, undrawn (flag bit `4 + i` clear). The stored `albedo_color` is `global_albedo_tint.x` in red, green and blue.
@@ -233,9 +325,17 @@ Where every weight is 0 the family draws black and lights the interpolated norma
 
 ## In the world pass
 
-`Drawn::Halo3` (`tags::material`) picks a shader of group `rmsh` (both families) before any Halo 2 rule. The glue (`native_world_glue.rs`) takes each cluster part with positions and texture coordinates and installs it with `ProgramSet::install_h3`, maps from the pack by key (`halo3_map`). Placed instances of a Halo 3 material are refused, named. Lighting is the BSP's bundle by structure checksum (`halo3_bundle`); with none the family draws in white light and logs it.
+`Drawn::Halo3` (`tags::material`) picks a shader of group `rmsh` (both families) before any Halo 2 rule. The glue (`native_world_glue.rs`) takes each cluster part with positions and texture coordinates and installs it with `ProgramSet::install_h3`, maps from the pack by key (`halo3_map`). Placed instances of a Halo 3 material are refused, named.
 
-`H3World` (`native_render::h3::world`) shares Halo 1's view block, frame uniform and world-pass hooks (`ProgramSet::family_batch`, `family_described`, `family_pipelines`, [h1-shaders.md](../../rewrites/native-render/h1-shaders.md)). A batch binds a uniform block (the maps' curves, the drawn layers, each layer's transforms, coefficient and bump flag), nine maps (three per layer: white, grey 128, flat when absent), the blend map (white when absent) and the page's four SH layers, or a 1 x 1 mean lit texel for a part with no page. One WGSL (`standard.wgsl`) draws both families: the uniform's terrain flag turns the blend on. The maps' sampler (`h3::world::wrap_sampler`) is in the view group, one group per Texture Filtering row: its anisotropy is the row's clamp, 1 at Retail, as Halo 2's plain world fetches are raised.
+`Drawn::Halo3` (`tags::material`) picks a shader of group `rmsh` (both families) before any Halo 2 rule. The glue (`native_world_glue.rs`) takes each cluster part with positions and texture coordinates and installs it with `ProgramSet::install_h3`, maps from the pack by key (`h3::world::pack_image`). Placed instances of a Halo 3 material are refused, named. Lighting is the BSP's bundle by structure checksum (`halo3_bundle`); with none the family draws in white light and logs it.
+
+A cluster part of a blended material is not in the opaque batches: the glue lists it (`Ready::h3_transparents`) and the sorted list draws it ("Blend modes"). Lighting is the BSP's bundle by structure checksum (`halo3_bundle`); with none the family draws in white light and logs it.
+
+`H3World` (`native_render::h3::world`) shares Halo 1's view block, frame uniform and world-pass hooks (`ProgramSet::family_batch`, `family_described`, `family_pipelines`, [h1-shaders.md](../../rewrites/native-render/h1-shaders.md)). A batch binds a uniform block (the maps' curves, the drawn layers, each layer's transforms, coefficient and bump flag), nine maps (three per layer: white, grey 128, flat when absent), the blend map (white when absent) and the page's four SH layers, or a 1 x 1 mean lit texel for a part with no page.
+
+One WGSL (`standard.wgsl`) draws the three families: the uniform's terrain flag turns the layer blend on, its halogram flag the halogram's arm, and its blend mode, Fresnel and edge fade slots the blended outputs. The frame group's binding 2 is the camera block, binding 3 the eye (`h3::world::eye_of`); the sorted pass writes the view and eye blocks (`H3World::view_write`) and reads the camera block the world pass wrote. One pipeline per family, blend mode and target formats.
+
+The maps' sampler (`h3::world::wrap_sampler`) is in the view group, one group per Texture Filtering row: its anisotropy is the row's clamp, 1 at Retail, as Halo 2's plain world fetches are raised.
 
 ## What the ports need
 
@@ -243,13 +343,13 @@ Where every weight is 0 the family draws black and lights the interpolated norma
 |---|---|---|
 | Albedo pass (albedo, normal targets) | `rmsh`, `rmtr`, `rmhg` | each option set's albedo entry point |
 | SH lightmap lighting | `rmsh`, `rmtr` | static_per_pixel ([lighting.md](lighting.md)) |
-| Per-object SH (10 constants + dominant) | objects, instances | static_sh |
+| Per-object SH (10 constants + dominant) | objects, instances | static_sh (diffuse drawn from the stand-in probe, "Object lighting") |
 | Two-lobe Phong, Fresnel, area specular | `rmsh` (56 level), `rmtr` diffuse_plus_specular | static_per_pixel |
 | Dynamic cube maps, blend, roughness LOD | `rmsh` dynamic (53) | static_per_pixel |
 | Simple lights loop | every lit family | static_per_pixel, dynamic_light |
-| Parallax, alpha and pre-multiplied blend | `rmsh` | matching option sets |
+| Parallax | `rmsh` | matching option sets |
+| Glass's specular and dynamic cube map | `rmsh` glass (3) | static_per_pixel |
 | Morph blend of up to three materials | `rmtr` | albedo, static_per_pixel |
-| Additive halogram with edge fade | `rmhg` (1 on the level) | albedo, static entry points |
 | Decal with alpha blend | `rmd ` | `default` |
 
 ## Evidence
@@ -269,6 +369,7 @@ Rolled up in [import.md](import.md), "What's left".
 - Exposure (**S**): the luminance feedback's start and its measure of Halo 2's LDR frame ("Exposure"); the law, the clamp, the scale, the weight map and the settings are retail's. No scripted exposure (the TLS block at `r13 + 0xe0`, zero on a multiplayer map as far as read). The output's `sqrt` follows `ldr_gamma2` into Halo 2's frame.
 - `disc_guardian_renders_through_the_standard_family` writes `diagnostics.txt` beside its pictures: each native material's family, `albedo_color`, blend map and layers (coefficient, bump, transforms), each map's curve and mean texel before and after it, the bundle's mean light, the exposure, the pack's size and the coverage by triangle area per option set.
 - Culling: Halo 3's cull mode per material is not read.
+- Blend (**S**): the blended alpha is written as if `g_exposure.w` were 1; separate alpha blending (0x2e44 bit 1) is taken as off; the sort key is Halo 2's (class 2, the bounds' centre), not Halo 3's own transparent sort, which is not traced. Glass and the halogram drop the fog interpolators as the standard family does.
 - `g_alt_exposure`: the settings and the formula are retail's; a Guardian imported before the alt settings were read draws self-illumination at 1 until it is imported again.
 - To the screen (**S**): the LDR target's format and whether the hardware ungammas the composite's fetch are not traced; the composite is taken to read it linear (the depth-of-field variant squares it under `ldr_gamma2`, the plain one does not). The frame takes the curve's output as `sqrt`, as the LDR target under `ldr_gamma2`; retail's front buffer format and `gamma_correct`'s path (`c^(1/1.95)`) are not traced. The hue and saturation matrix is taken as the identity with no screen effect (its TLS block at `r13 + 0x21c` is not read). No bloom.
 - The alpha test's reference (**S**): in the render state, not the ucode; taken as 0.5.

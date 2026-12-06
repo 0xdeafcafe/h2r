@@ -5,11 +5,18 @@
 use super::V3;
 use super::transport::{At, Cell, Footprint, Links, Probe, Receiver, Surfel, Transport};
 use anyhow::{Context, Result, bail, ensure};
+use content::lightmap_bundle::Transfer;
 
 pub const MAGIC: &[u8; 4] = b"H2GI";
-/// Bumped whenever the trace or the layout changes; a cache of another
-/// version is refused by name and baked again.
-pub const VERSION: u32 = 7;
+/// Bumped whenever the trace or the layout changes; a cache older than
+/// [`TRACE_SINCE`] is refused by name and traced again.
+pub const VERSION: u32 = 8;
+/// The oldest version whose trace this build reads. Version 7 is 8's
+/// layout without the baseline's `suns` and `glows`: its transport is read
+/// and its baseline is not ([`read`] gives `None`), so only the fit runs
+/// again, never the trace (minutes of CPU and gigabytes of heap in the
+/// game's bake, `game::lightmap_queue`).
+pub const TRACE_SINCE: u32 = 7;
 pub const FILE: &str = "transport.h2gi";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -20,7 +27,8 @@ pub struct Key {
     pub structure_checksum: u32,
 }
 
-/// The converged solve with the fitted static sources and the fill.
+/// The converged solve with the fitted static sources and the fill, in
+/// the retail page's stored units (0 to 255 a channel), linear.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Baseline {
     pub transfer_gamma: bool,
@@ -30,6 +38,65 @@ pub struct Baseline {
     /// The fitted radiance of each sky sender: `skies * SKY_BINS` values,
     /// sky by sky, bin by bin (`Transport::sky_sender` less the surfels).
     pub sky: Vec<V3>,
+    /// The fitted scale of each sun (`Sources::suns`' order): its direct
+    /// light on a surface facing it, unshadowed.
+    pub suns: Vec<V3>,
+    /// The fitted scale of each glow group (`Group::Glow`), on the
+    /// materials' emission at unit strength.
+    pub glows: Vec<V3>,
+}
+
+impl Baseline {
+    /// The fitted scale of each sun and glow group, from the fit's
+    /// `scales`: `(suns, glows)`, zero for a group the fit has none of.
+    pub fn group_scales(scales: &[(crate::Group, V3)], suns: usize, glows: usize) -> (Vec<V3>, Vec<V3>) {
+        let (mut s, mut g) = (vec![[0.0; 3]; suns], vec![[0.0; 3]; glows]);
+        for &(group, v) in scales {
+            match group {
+                crate::Group::Sun(k) => s.get_mut(k as usize).into_iter().for_each(|o| *o = v),
+                crate::Group::Glow(k) => g.get_mut(k as usize).into_iter().for_each(|o| *o = v),
+                _ => {}
+            }
+        }
+        (s, g)
+    }
+
+    /// The light the bake's paths take, in page units (gpu-lightmaps.md,
+    /// "Units"): the fitted sky times `sky_gain`, the surfels and the glows
+    /// over `255 pi`, the suns over 255, and the fit's transfer.
+    ///
+    /// The solve's sky, surfels and emission are exitance: a receiver's
+    /// light is its links' weighted sum, the weights summing to 1, so a
+    /// receiver open to a sky of value `S` gathers `S`. A path's are
+    /// radiance, a texel's irradiance `pi` times their mean
+    /// (`accumulate`), so they take the solve's over `pi`. A sun's scale
+    /// is irradiance on a surface facing it, in both.
+    pub fn page_light(&self, sky_gain: f32) -> PageLight {
+        let units = |v: &[V3], gain: f32| -> Vec<V3> { v.iter().map(|c| c.map(|x| x * gain * PAGE_UNIT)).collect() };
+        let radiance = 1.0 / std::f32::consts::PI;
+        PageLight {
+            sky: units(&self.sky, sky_gain * radiance),
+            surfels: units(&self.surfels, radiance),
+            suns: units(&self.suns, 1.0),
+            glows: units(&self.glows, radiance),
+            transfer: if self.transfer_gamma { Transfer::Gamma22 } else { Transfer::Linear },
+        }
+    }
+}
+
+/// A retail page's stored value of 255 as 1: the unit of a Halo 2
+/// bundle's light, which the layer-3 arm draws where the page's sample,
+/// 0 to 1, was.
+pub const PAGE_UNIT: f32 = 1.0 / 255.0;
+
+/// A [`Baseline`]'s light in page units ([`Baseline::page_light`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PageLight {
+    pub sky: Vec<V3>,
+    pub surfels: Vec<V3>,
+    pub suns: Vec<V3>,
+    pub glows: Vec<V3>,
+    pub transfer: Transfer,
 }
 
 /// The fitted radiance of sky `sky` along `dir`: that of the sky sender
@@ -127,16 +194,23 @@ pub fn write(key: &Key, t: &Transport, b: &Baseline) -> Vec<u8> {
         .for_each(|p| p.iter().for_each(|v| w.v3(*v)));
     w.u32(b.sky.len() as u32);
     b.sky.iter().for_each(|v| w.v3(*v));
+    w.u32(b.suns.len() as u32);
+    b.suns.iter().for_each(|v| w.v3(*v));
+    w.u32(b.glows.len() as u32);
+    b.glows.iter().for_each(|v| w.v3(*v));
     w.0
 }
 
-pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Baseline)> {
+/// The cache's key, transport and fitted baseline; the baseline is `None`
+/// for a cache of an older layout whose trace still reads
+/// ([`TRACE_SINCE`]): the fit runs again on its transport.
+pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Option<Baseline>)> {
     let mut r = Reader { b: bytes, at: 0 };
     ensure!(r.take(4)? == MAGIC, "not a live GI transport cache");
     let version = r.u32()?;
     ensure!(
-        version == VERSION,
-        "transport cache version {version}, this build reads {VERSION}: bake it again"
+        (TRACE_SINCE..=VERSION).contains(&version),
+        "transport cache version {version}, this build reads {TRACE_SINCE} to {VERSION}: bake it again"
     );
     let key = Key {
         map: r.str()?,
@@ -245,6 +319,17 @@ pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Baseline)> {
             Ok(p)
         })?,
         sky: r.many(|r| r.v3())?,
+        ..Baseline::default()
+    };
+    // Version 7 ends here: its fit has no suns or glows.
+    let baseline = if version == VERSION {
+        Some(Baseline {
+            suns: r.many(|r| r.v3())?,
+            glows: r.many(|r| r.v3())?,
+            ..baseline
+        })
+    } else {
+        None
     };
     ensure!(
         r.at == bytes.len(),

@@ -298,7 +298,7 @@ fn the_room_after_a_block_is_its_run_of_spare_rows() {
     // Never more than eight, and never past the engine's count.
     let all = |_: u32| Some(kit::inert_row(BlockKind::NetgameEquipment));
     assert_eq!(kit::room(BlockKind::NetgameEquipment, 10, all), 8);
-    assert_eq!(kit::room(BlockKind::NetgameEquipment, 99, all), 1);
+    assert_eq!(kit::room(BlockKind::NetgameEquipment, 254, all), 1);
     // A map that has used its own entries' sentinels is not a spare row.
     assert_ne!(kit::inert_row(block), vec![0; spare.len()]);
 }

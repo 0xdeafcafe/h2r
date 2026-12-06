@@ -35,7 +35,7 @@ fn a_block_with_no_session_budget_has_the_engines_count() {
     let mut w = Fake::default();
     assert_eq!(
         s.budget_for(BlockKind::NetgameEquipment),
-        budget(99, 100, Binds::Block(BlockKind::NetgameEquipment))
+        budget(254, 255, Binds::Block(BlockKind::NetgameEquipment))
     );
     // Removing an own entry gives its row back; a block with no limit has
     // no budget.
@@ -43,7 +43,7 @@ fn a_block_with_no_session_budget_has_the_engines_count() {
         .unwrap();
     assert_eq!(
         s.budget_for(BlockKind::NetgameEquipment),
-        budget(100, 100, Binds::Block(BlockKind::NetgameEquipment))
+        budget(255, 255, Binds::Block(BlockKind::NetgameEquipment))
     );
     assert_eq!(s.budget_for(BlockKind::StartingLocations), None);
 }
@@ -82,7 +82,7 @@ fn a_full_limit_is_named_and_refuses_the_add() {
     let spawners = s.budget_for(BlockKind::NetgameEquipment).unwrap();
     assert_eq!(
         Budget { left: 0, ..spawners }.full(),
-        "Item spawners are full (100)."
+        "Item spawners are full (255)."
     );
 }
 

@@ -858,7 +858,11 @@ impl GpuWorld {
         }
         let mut writes = sun.depth.writes(&cascades);
         writes.push((sun.shared.block.clone(), 0, bytemuck::bytes_of(&block).to_vec()));
-        let local = self.local_frame(sun, camera, lights);
+        // A later walk of a two-eye draw keeps the frame the first walk
+        // published: the plan is the draw's (one offer, the eyes' cover),
+        // so planning it again would only make the buffers, and every
+        // local receiver's texture group, a second time.
+        let local = if cascades_drawn { None } else { self.local_frame(sun, camera, lights) };
         Some(SunFrame {
             writes,
             pass: SunPass {
@@ -1112,6 +1116,29 @@ impl GpuWorld {
 
     pub fn world(&self) -> &World {
         &self.world
+    }
+
+    /// The Halo 3 transparent parts of `parts` (in the sorted list's
+    /// order) as draws with the buffers they read: what the sorted pass's
+    /// Halo 3 stage records (docs/tools/h3/materials.md, "Blend modes").
+    /// `None` when the world has no Halo 3 looks or their pipelines cannot
+    /// be made (a multiview pass).
+    pub fn h3_transparents(
+        &mut self,
+        device: &wgpu::Device,
+        color: wgpu::TextureFormat,
+        depth: wgpu::TextureFormat,
+        view: &ViewInputs,
+        parts: &[(Owner, u8)],
+    ) -> Option<crate::h3::world::Transparents> {
+        let h3 = self.programs.as_mut()?.h3_mut()?;
+        let draws = h3.transparent_draws(device, &self.world, color, depth, parts)?;
+        Some(crate::h3::world::Transparents {
+            frame: h3.view_write(view),
+            vertices: self.program_vertices.clone(),
+            indices: self.indices.clone(),
+            draws,
+        })
     }
 
     /// Move `owner`'s section to `positions` (and `normals`), in its own
@@ -1972,6 +1999,16 @@ impl GpuWorld {
     /// vertex constants use it. A missing descriptor prevents their reservation.
     pub fn select_texaccum(&self, selection: &mut WorldSelection, target: Option<crate::world_layers::Texaccum>) -> bool {
         self.select_accumulation_size(selection, target.map(|target| target.size))
+    }
+
+    /// Whether any of this world's draws reads the texture accumulation
+    /// target: a reflection (a mirror, a probe face) chooses its own parts
+    /// from all of them, so the world stage asks for the target for it
+    /// before its first replay.
+    pub fn any_texaccum(&self) -> bool {
+        self.programs.as_ref().is_some_and(|p| {
+            self.world.draws.iter().any(|d| p.program(d.material).is_some_and(|p| p.needs_texaccum()))
+        })
     }
 
     /// Screen-space material inputs use the target's logical extent at every render scale.

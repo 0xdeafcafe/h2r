@@ -108,7 +108,7 @@ The collision's materials (`head`, `body`) name no global material themselves: H
 
 The physics model is the Halo 1 import's biped recipe on the converted collision: one rigid body per model node whose first-permutation BSPs have solid cells (`h1objects::physics::solid_cells`), in that node's space, retail's biped body words (`h1objects::rebuild::BIPED_BODY`), joined as a ragdoll (`h1objects::convert::biped_ragdoll`: Halo 3's `l_thigh`, `l_calf` and so on match its joint names); over 64 pieces each body keeps one enclosing piece.
 
-`h3_store_level::character_step` reads the template, then puts the chain and the `bipd` with the level, after the placed objects; their material keys join the placeholder shaders and their losses go under the scenario's `objects` key. A first-person graph that does not convert is a loss under its key; the other tags failing fails the step, named.
+`h3_store_level::character_step` reads the template, then puts the chain and the `bipd` with the level, after the placed objects; their material keys join the level's shaders (stored Halo 3 or placeholder, [materials.md](materials.md), "Object materials") and their losses go under the scenario's `objects` key. A first-person graph that does not convert is a loss under its key; the other tags failing fails the step, named.
 
 ## Rules and limits
 

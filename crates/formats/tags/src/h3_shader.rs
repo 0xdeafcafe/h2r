@@ -6,7 +6,7 @@
 //! from the level's texture pack (`content::texture_pack`), so a built map
 //! carries no Halo 3 bitmap.
 //!
-//! `h3convert::shader` writes it from a Halo 3 `rmsh` or `rmtr` whose
+//! `h3convert::shader` writes it from a Halo 3 `rmsh`, `rmtr` or `rmhg` whose
 //! option set a native family covers; `native_render::h3` draws it. A
 //! material key of this group is Halo 3's by its group alone
 //! ([`crate::material::Drawn::Halo3`]).
@@ -18,14 +18,17 @@
 //! | Offset | Field |
 //! |---|---|
 //! | `0x00` | `u16` family ([`Family`]) |
-//! | `0x02` | `u16` flags: bit `i` layer `i` draws its bump map, bit `4 + i` layer `i` is drawn (its `material_<i>` is not `off`); the layers run to the last drawn one; bit 13 the parts are lit per vertex |
+//! | `0x02` | `u16` flags: bit `i` layer `i` draws its bump map, bit `4 + i` layer `i` is drawn (its `material_<i>` is not `off`); the layers run to the last drawn one; bit 13 the parts are lit per vertex; bit 14 the glass alpha arm; bit 15 the edge fade |
 //! | `0x04` | `i32` lightmap page of the bundle, -1 for none (lit per vertex or unlit) |
 //! | `0x08` | `albedo_color` (`rmtr`: `global_albedo_tint.x` in red, green and blue, 1 in alpha), four `f32` |
 //! | `0x18` | the blend map's transform: scale x, y, offset x, y |
 //! | `0x28` | `u64` key of the blend map, 0 for none |
 //! | `0x30 + 0x50 i` | layer `i`: the base, detail and bump transforms (3 x 16 bytes), the base, detail and bump keys (3 x `u64`, [`map_key`], 0 for none), `diffuse_coefficient` (`f32`), 4 zero bytes |
-//! | `0x120` | self-illumination (flag bit 8; bit 9 `illum_detail`): `self_illum_color` (4 `f32`), the map's and the detail map's transforms, their keys (2 x `u64`), `self_illum_intensity` (`f32`), 12 zero bytes |
+//! | `0x120` | self-illumination (flag bit 8; bit 9 `illum_detail`): `self_illum_color` (4 `f32`), the map's and the detail map's transforms, their keys (2 x `u64`), `self_illum_intensity` (`f32`) |
+//! | `0x164` | `u32` the blend mode, `postprocess[0].blend_mode` ([`BlendMode`]), then 8 zero bytes |
 //! | `0x170` | the standard family's albedo ([`Albedo`] in flag bits 10 and 11; bit 12 alpha tested): `albedo_color2`, `albedo_color3`, `neutral_gray` (3 x 4 `f32`), the second map's (`detail_map2` or `color_mask_map`) and the alpha test map's transforms, their keys (2 x `u64`) |
+//! | `0x1d0` | `material_model=glass`'s alpha arm (flag bit 14): `fresnel_coefficient`, `fresnel_curve_steepness`, `fresnel_curve_bias` (3 `f32`) |
+//! | `0x1dc` | the halogram's `edge_fade=simple` (flag bit 15): `edge_fade_edge_tint`, `edge_fade_center_tint` (2 x 3 `f32`), `edge_fade_power` (`f32`), then 8 zero bytes |
 //!
 //! Everything little-endian.
 
@@ -34,13 +37,16 @@ use map::FourCC;
 /// The group of a stored Halo 3 shader.
 pub const GROUP: FourCC = FourCC(*b"rmsh");
 /// The root's size.
-pub const ROOT: usize = 0x1d0;
+pub const ROOT: usize = 0x200;
 /// The most layers a material has.
 pub const LAYERS: usize = 3;
 const LAYER: usize = 0x30;
 const LAYER_SIZE: usize = 0x50;
 const SELF_ILLUM: usize = 0x120;
 const ALBEDO: usize = 0x170;
+const BLEND: usize = 0x164;
+const FRESNEL: usize = 0x1d0;
+const EDGE_FADE: usize = 0x1dc;
 
 /// The key of the Halo 3 bitmap at `path` (its Halo 3 tag path, no
 /// `halo3\` prefix): FNV-1a, 64 bits, over the lower-cased path; never 0.
@@ -57,13 +63,16 @@ pub fn map_key(path: &str) -> u64 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u16)]
 pub enum Family {
-    /// `rmsh` with `albedo=default`, opaque, no alpha test or
-    /// self-illumination: base times detail times `albedo_color`, lit by
-    /// the SH lightmap's diffuse light. One layer.
+    /// `rmsh`: base times detail times `albedo_color` (or an albedo
+    /// option), lit by the SH lightmap's diffuse light, with its
+    /// self-illumination, alpha test and blend mode. One layer.
     Standard = 1,
     /// `rmtr`: up to three layers of base times detail, mixed by the blend
     /// map, times `global_albedo_tint`, lit the same way.
     Terrain = 2,
+    /// `rmhg`: the halogram, drawn in the sorted transparent pass by its
+    /// blend mode. One layer.
+    Halogram = 3,
 }
 
 impl Family {
@@ -71,6 +80,7 @@ impl Family {
         match v {
             1 => Some(Family::Standard),
             2 => Some(Family::Terrain),
+            3 => Some(Family::Halogram),
             _ => None,
         }
     }
@@ -79,6 +89,7 @@ impl Family {
         match self {
             Family::Standard => "standard",
             Family::Terrain => "terrain",
+            Family::Halogram => "halogram",
         }
     }
 }
@@ -149,6 +160,52 @@ pub enum Albedo {
     ColorMask = 3,
 }
 
+/// The halogram's `edge_fade=simple`: its glow times
+/// `lerp(edge_tint, center_tint, |N.V|^power)`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EdgeFade {
+    pub edge_tint: [f32; 3],
+    pub center_tint: [f32; 3],
+    pub power: f32,
+}
+
+impl Default for EdgeFade {
+    fn default() -> Self {
+        Self { edge_tint: [0.0; 3], center_tint: [1.0; 3], power: 1.0 }
+    }
+}
+
+/// A render method's blend mode: the index `postprocess.blend_mode`
+/// holds and default.xex's blend setter 0x82196118 switches on
+/// (docs/tools/h3/materials.md, "Blend modes"). The names are the
+/// `blend_mode` category's options, in their order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct BlendMode(pub u8);
+
+impl BlendMode {
+    pub const OPAQUE: Self = Self(0);
+    pub const ADDITIVE: Self = Self(1);
+    pub const MULTIPLY: Self = Self(2);
+    pub const ALPHA_BLEND: Self = Self(3);
+    pub const DOUBLE_MULTIPLY: Self = Self(4);
+    pub const PRE_MULTIPLIED_ALPHA: Self = Self(5);
+
+    /// Whether the mode blends: its parts draw in the sorted transparent
+    /// pass, after the opaques.
+    pub const fn blended(self) -> bool {
+        self.0 != 0
+    }
+
+    /// The mode of a `blend_mode` option name, `None` for a name outside
+    /// the six.
+    pub fn of_option(name: &str) -> Option<Self> {
+        ["opaque", "additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"]
+            .iter()
+            .position(|&n| n == name)
+            .map(|i| Self(i as u8))
+    }
+}
+
 /// A stored Halo 3 shader's fields.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Halo3Shader {
@@ -182,6 +239,15 @@ pub struct Halo3Shader {
     /// with no map) and transform.
     pub alpha_test: Option<Option<u64>>,
     pub alpha_test_transform: [f32; 4],
+    /// `postprocess[0].blend_mode`: opaque, or a blend drawn in the sorted
+    /// transparent pass.
+    pub blend_mode: BlendMode,
+    /// `material_model=glass`: `fresnel_coefficient`,
+    /// `fresnel_curve_steepness`, `fresnel_curve_bias`, which its alpha
+    /// reads.
+    pub fresnel: Option<[f32; 3]>,
+    /// The halogram's edge fade.
+    pub edge_fade: Option<EdgeFade>,
 }
 
 impl Default for Halo3Shader {
@@ -201,6 +267,9 @@ impl Default for Halo3Shader {
             mask_colors: [[1.0; 4]; 3],
             alpha_test: None,
             alpha_test_transform: [1.0, 1.0, 0.0, 0.0],
+            blend_mode: BlendMode::OPAQUE,
+            fresnel: None,
+            edge_fade: None,
         }
     }
 }
@@ -270,6 +339,13 @@ impl Halo3Shader {
             alpha_test_transform: vec4_at(b, ALBEDO + 0x40),
             second: key_at(b, ALBEDO + 0x50),
             alpha_test: (flags & 1 << 12 != 0).then(|| key_at(b, ALBEDO + 0x58)),
+            blend_mode: BlendMode(u8::try_from(u32::from_le_bytes(b[BLEND..BLEND + 4].try_into().ok()?)).ok()?),
+            fresnel: (flags & 1 << 14 != 0).then(|| std::array::from_fn(|k| f32_at(b, FRESNEL + 4 * k))),
+            edge_fade: (flags & 1 << 15 != 0).then(|| EdgeFade {
+                edge_tint: std::array::from_fn(|k| f32_at(b, EDGE_FADE + 4 * k)),
+                center_tint: std::array::from_fn(|k| f32_at(b, EDGE_FADE + 12 + 4 * k)),
+                power: f32_at(b, EDGE_FADE + 24),
+            }),
         })
     }
 
@@ -298,6 +374,12 @@ impl Halo3Shader {
         }
         if self.per_vertex {
             flags |= 1 << 13;
+        }
+        if self.fresnel.is_some() {
+            flags |= 1 << 14;
+        }
+        if self.edge_fade.is_some() {
+            flags |= 1 << 15;
         }
         b[2..4].copy_from_slice(&flags.to_le_bytes());
         let page = self.page.map_or(-1, |p| p as i32);
@@ -328,6 +410,20 @@ impl Halo3Shader {
                 b[SELF_ILLUM + 0x30 + 8 * k..SELF_ILLUM + 0x38 + 8 * k].copy_from_slice(&m.unwrap_or(0).to_le_bytes());
             }
             b[SELF_ILLUM + 0x40..SELF_ILLUM + 0x44].copy_from_slice(&s.intensity.to_le_bytes());
+        }
+        b[BLEND..BLEND + 4].copy_from_slice(&u32::from(self.blend_mode.0).to_le_bytes());
+        let floats = |b: &mut [u8], at: usize, v: &[f32]| {
+            for (k, x) in v.iter().enumerate() {
+                b[at + 4 * k..at + 4 * k + 4].copy_from_slice(&x.to_le_bytes());
+            }
+        };
+        if let Some(f) = &self.fresnel {
+            floats(&mut b, FRESNEL, f);
+        }
+        if let Some(e) = &self.edge_fade {
+            floats(&mut b, EDGE_FADE, &e.edge_tint);
+            floats(&mut b, EDGE_FADE + 12, &e.center_tint);
+            floats(&mut b, EDGE_FADE + 24, &[e.power]);
         }
         for (k, c) in self.mask_colors.iter().enumerate() {
             put(&mut b, ALBEDO + 0x10 * k, *c);
@@ -448,6 +544,28 @@ mod tests {
         let no_map = Halo3Shader { alpha_test: Some(None), ..Default::default() };
         assert_eq!(Halo3Shader::parse(&no_map.to_bytes()).unwrap().alpha_test, Some(None));
         assert_eq!(Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap().alpha_test, None);
+    }
+
+    #[test]
+    fn the_blend_mode_and_the_halogram_family_read_back() {
+        for mode in 0..=10u8 {
+            let s = Halo3Shader {
+                family: Family::Halogram,
+                blend_mode: BlendMode(mode),
+                fresnel: (mode == 5).then_some([0.1, 10.0, 0.15]),
+                edge_fade: (mode == 1).then(|| EdgeFade { edge_tint: [0.0, 0.0, 0.0], center_tint: [1.0, 0.5, 1.0], power: 2.0 }),
+                ..Default::default()
+            };
+            let back = Halo3Shader::parse(&s.to_bytes()).unwrap();
+            assert_eq!(back, s);
+            assert_eq!(back.blend_mode.blended(), mode != 0);
+        }
+        assert_eq!(BlendMode::of_option("alpha_blend"), Some(BlendMode::ALPHA_BLEND));
+        assert_eq!(BlendMode::of_option("pre_multiplied_alpha"), Some(BlendMode::PRE_MULTIPLIED_ALPHA));
+        assert_eq!(BlendMode::of_option("additive"), Some(BlendMode::ADDITIVE));
+        assert_eq!(BlendMode::of_option("maximum"), None);
+        // A root written before the field reads as opaque.
+        assert_eq!(Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap().blend_mode, BlendMode::OPAQUE);
     }
 
     #[test]

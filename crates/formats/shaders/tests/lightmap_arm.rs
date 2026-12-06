@@ -93,6 +93,8 @@ fn the_blocks_bytes_are_the_wgsl_layout() {
     let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
     assert_eq!([f(0), f(1), f(2), f(3), f(4), f(5)], [0.5, 0.25, 0.125, 1.0, 4.0, 1.0]);
     assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, false).p[1], 0.0);
+    assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, false).p[2], 0.0, "linear unless asked");
+    assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, false).with_gamma(true).p[2], 1.0);
     assert_eq!(LightmapArmBlock::retail().to_bytes(), vec![0; 32]);
 }
 
@@ -389,11 +391,15 @@ fn gpu_the_draw_is_the_layers_sum_and_dynamic_with_s_equal_v_is_retail() {
     // the baked shade.
     let stale = draw(&gpu, &w, LightmapArmBlock::bundle(w.k, HALO2_VECTOR_SCALE, false), true);
     assert_eq!(stale, retail);
+    // A bundle whose fit found a 2.2 transfer draws its light encoded.
+    let gamma = draw(&gpu, &w, LightmapArmBlock::bundle(w.k, HALO2_VECTOR_SCALE, false).with_gamma(true), false);
     for x in 0..TEXELS {
         let want = w.sum(x);
         let alpha = f32::from(w.page[x][3]) / 255.0;
         for c in 0..3 {
             assert!(common::close(retail[x][c], want[c], 1e-4), "texel {x} channel {c}: gpu {} sum {}", retail[x][c], want[c]);
+            let encoded = want[c].max(0.0).powf(1.0 / 2.2);
+            assert!(common::close(gamma[x][c], encoded, 1e-4), "texel {x} channel {c}: gamma {} want {encoded}", gamma[x][c]);
             assert!(
                 common::close(dynamic[x][c], retail[x][c], 1e-5),
                 "texel {x} channel {c}: Dynamic {} Retail {}",
@@ -443,12 +449,12 @@ fn dot_def() -> PixelShaderDef {
     d
 }
 
-const DOT_ARM: LightmapArm = LightmapArm { stage: 1, bump: Some(0), dot: Some(ArmDot { combiner: 0, cd: false }) };
+const DOT_ARM: LightmapArm = LightmapArm { stage: 1, bump: Some(0), dot: Some(ArmDot { combiner: 0, cd: false, offset: false }) };
 
 #[test]
 fn the_bump_dot_is_found_where_it_only_scales_the_lightmap() {
     let found = psh::bump_dot(&dot_def(), 1, &[Reg::V1], 0).unwrap();
-    assert_eq!((found.bump, found.dot), (0, ArmDot { combiner: 0, cd: false }));
+    assert_eq!((found.bump, found.dot), (0, ArmDot { combiner: 0, cd: false, offset: false }));
     assert_eq!(LightmapArm { bump: Some(found.bump), dot: Some(found.dot), ..ARM }, DOT_ARM);
     let refused = |d: &PixelShaderDef, vector: &[Reg], signed: u8, why: &str| {
         let e = psh::bump_dot(d, 1, vector, signed).unwrap_err();
@@ -502,7 +508,7 @@ fn the_arms_dot_is_one_under_the_bundle_and_default_options_are_retail() {
     let json = serde_json::to_string(&options(Some(ARM))).unwrap();
     assert!(!json.contains("\"dot\""), "{json}");
     assert!(serde_json::to_string(&options(Some(DOT_ARM))).unwrap().contains("\"dot\""));
-    let bad = LightmapArm { dot: Some(ArmDot { combiner: 5, cd: false }), ..DOT_ARM };
+    let bad = LightmapArm { dot: Some(ArmDot { combiner: 5, cd: false, offset: false }), ..DOT_ARM };
     let bad = psh::translate(&dot_def(), &options(Some(bad)));
     assert!(bad.warnings.iter().any(|w| w.contains("dot combiner 5")), "{:?}", bad.warnings);
 }
@@ -550,4 +556,214 @@ fn gpu_a_bump_tilted_normal_lights_as_the_irradiance_predicts() {
             assert!(common::close(retail[x][c], want, 1e-4), "texel {x} channel {c}: gpu {} retail {want}", retail[x][c]);
         }
     }
+}
+
+/// The retail lit passes' bump (`psh::bump_offset`), on the harness's
+/// stages: stage 0 the bump map, stage 1 the lightmap; combiner 0 dots the
+/// bump with the lighting vector in `v1` into `r0` and puts the flat
+/// normal's dot, `v1.b`, in `r0.a`; combiner 1 makes the offset
+/// `r1.a = v1.a * r0.b - v1.a * r0.a`; combiner 2 offsets the page,
+/// `r0 = t1 + t1 * r1.a`; the final combiner's `D` is `r0`.
+fn offset_def() -> PixelShaderDef {
+    let mut d = PixelShaderDef {
+        texture_modes: texture_modes([TEX_PROJECT2D, TEX_PROJECT2D, TEX_NONE, TEX_NONE]),
+        final_inputs_abcd: inputs(0, 0, 0, REG_R0),
+        final_inputs_efg: final_efg(0, 0, REG_T1 | CHAN_ALPHA, 0),
+        combiner_count: 3,
+        ..Default::default()
+    };
+    d.rgb_inputs[0] = inputs(REG_T0 | MAP_EXPAND_NORMAL, REG_V1 | MAP_EXPAND_NORMAL, 0, 0);
+    d.rgb_outputs[0] = outputs(REG_R0, 0, 0, OUT_AB_DOT_PRODUCT);
+    d.alpha_inputs[0] = inputs(REG_V1 | CHAN_BLUE | MAP_EXPAND_NORMAL, ONE, 0, 0);
+    d.alpha_outputs[0] = outputs(REG_R0, 0, 0, 0);
+    d.alpha_inputs[1] = inputs(
+        REG_V1 | CHAN_ALPHA,
+        REG_R0 | CHAN_BLUE | MAP_SIGNED_IDENTITY,
+        REG_V1 | CHAN_ALPHA | MAP_SIGNED_NEGATE,
+        REG_R0 | CHAN_ALPHA | MAP_SIGNED_IDENTITY,
+    );
+    d.alpha_outputs[1] = outputs(0, 0, REG_R1, 0);
+    d.rgb_inputs[2] = inputs(REG_T1, ONE, REG_T1, REG_R1 | CHAN_ALPHA | MAP_SIGNED_IDENTITY);
+    d.rgb_outputs[2] = outputs(0, 0, REG_R0, 0);
+    d
+}
+
+const OFFSET_ARM: LightmapArm =
+    LightmapArm { stage: 1, bump: Some(0), dot: Some(ArmDot { combiner: 1, cd: false, offset: true }) };
+
+/// 03a's `old_lightmap_tangentspace` implementation 0, the lit pass of
+/// `opaque\tex_bump_detail_blend_detail` (`h2 shader 03a_oldmombasa
+/// scenarios\shaders\solo\earthcity\beach_sandwet_shallow`), combiner for
+/// combiner: stage 0 the texture accumulation target, 1 the normalization
+/// cube at the lighting vector, 2 the bump map, 3 the lightmap. With
+/// `env`, `lightmap_env`'s (`opaque\tex_bump_env_combined`): the lighting
+/// vector in `v1` where the cube was.
+fn tangentspace_def(env: bool) -> PixelShaderDef {
+    let l = if env { REG_V1 } else { REG_T1 };
+    let mut d = PixelShaderDef {
+        texture_modes: texture_modes([TEX_PROJECT2D, TEX_CUBEMAP, TEX_PROJECT2D, TEX_PROJECT2D]),
+        final_inputs_abcd: inputs(REG_R0, ONE, 0, REG_V1),
+        final_inputs_efg: final_efg(0, 0, REG_V0 | CHAN_ALPHA, FINAL_CLAMP_SUM),
+        combiner_count: 8 | COUNT_MUX_MSB,
+        ..Default::default()
+    };
+    let x = MAP_EXPAND_NORMAL;
+    let s = MAP_SIGNED_IDENTITY;
+    let rgb = [
+        (inputs(REG_T2 | x, l | x, REG_T2 | x, REG_V0 | x), outputs(REG_R0, REG_T2, 0, OUT_AB_DOT_PRODUCT | OUT_CD_DOT_PRODUCT)),
+        (inputs(l | x, REG_V0 | x, 0, 0), outputs(REG_R1, 0, 0, OUT_AB_DOT_PRODUCT)),
+        (0, 0),
+        (inputs(REG_T3, ONE, REG_T3, REG_V1 | CHAN_ALPHA | s), outputs(0, 0, REG_R0, 0)),
+        (inputs(REG_R0, REG_C1 | CHAN_ALPHA, 0, 0), outputs(REG_R1, 0, 0, OUT_AB_DOT_PRODUCT)),
+        (inputs(REG_R0, REG_T0, REG_C0, REG_T3), outputs(REG_R0, REG_T3, 0, OUT_SHIFTLEFT_1)),
+        (inputs(0, ONE, 0, 0), outputs(REG_V1, 0, 0, 0)),
+        (inputs(REG_R1 | CHAN_ALPHA, REG_V1, 0, 0), outputs(REG_V1, 0, 0, OUT_SHIFTLEFT_1)),
+    ];
+    let alpha = [
+        (inputs(l | CHAN_BLUE | x, ONE, REG_V1 | CHAN_ALPHA | x, REG_T0 | CHAN_ALPHA), outputs(REG_R0, REG_T1, 0, 0)),
+        (
+            inputs(REG_V1 | CHAN_ALPHA, REG_R0 | CHAN_BLUE | s, REG_V1 | CHAN_ALPHA | MAP_SIGNED_NEGATE, REG_R0 | CHAN_ALPHA | s),
+            outputs(0, 0, REG_V1, 0),
+        ),
+        (
+            inputs(REG_R0 | CHAN_BLUE | s, REG_T2 | CHAN_BLUE | s, MAP_HALFBIAS_NORMAL, REG_R1 | CHAN_BLUE | s),
+            outputs(0, 0, REG_R1, OUT_SHIFTLEFT_1),
+        ),
+        (0, 0),
+        (inputs(REG_R1 | CHAN_ALPHA, REG_R1 | CHAN_ALPHA, REG_C0 | CHAN_ALPHA, REG_T1 | CHAN_ALPHA), outputs(REG_V1, REG_T1, 0, 0)),
+        (inputs(REG_V1 | CHAN_ALPHA, REG_V1 | CHAN_ALPHA, 0, 0), outputs(REG_R1, 0, 0, 0)),
+        (inputs(0, ONE, 0, 0), outputs(REG_R1, 0, 0, 0)),
+        (inputs(REG_R1 | CHAN_BLUE, REG_T0 | CHAN_ALPHA, 0, 0), outputs(REG_V0, 0, 0, OUT_SHIFTLEFT_1)),
+    ];
+    for n in 0..8 {
+        (d.rgb_inputs[n], d.rgb_outputs[n]) = rgb[n];
+        (d.alpha_inputs[n], d.alpha_outputs[n]) = alpha[n];
+    }
+    d
+}
+
+#[test]
+fn the_retail_bump_offset_is_found_where_the_page_is_offset_by_it() {
+    // The dot's blue makes the offset, so it is no factor of the page.
+    let e = psh::bump_dot(&offset_def(), 1, &[Reg::V1], 0).unwrap_err();
+    assert!(e.contains("read as blue"), "{e}");
+    let found = psh::bump_offset(&offset_def(), 1, &[Reg::V1], 0).unwrap();
+    assert_eq!(LightmapArm { bump: Some(found.bump), dot: Some(found.dot), ..ARM }, OFFSET_ARM);
+    // Both retail families: the normalization cube's stage carries the
+    // vector in the one, `v1` in the other.
+    let retail = |env: bool, vector: Reg| psh::bump_offset(&tangentspace_def(env), 3, &[vector], 0);
+    for (env, vector) in [(false, Reg::T(1)), (true, Reg::V1)] {
+        let found = retail(env, vector).unwrap_or_else(|e| panic!("env {env}: {e}"));
+        assert_eq!((found.bump, found.dot), (2, ArmDot { combiner: 1, cd: false, offset: true }), "env {env}");
+        assert!(psh::bump_dot(&tangentspace_def(env), 3, &[vector], 0).is_err(), "env {env}: no factor of the page");
+    }
+    // Without the lighting vector there is no bump term.
+    assert!(retail(false, Reg::V1).unwrap_err().contains("no dot"));
+    let refused = |d: &PixelShaderDef, why: &str| {
+        let e = psh::bump_offset(d, 1, &[Reg::V1], 0).unwrap_err();
+        assert!(e.contains(why), "{e}: want {why}");
+    };
+    // The flat normal's dot of another vector.
+    let mut d = offset_def();
+    d.alpha_inputs[0] = inputs(REG_V0 | CHAN_BLUE | MAP_EXPAND_NORMAL, ONE, 0, 0);
+    refused(&d, "no offset");
+    // The two products weighed by different registers.
+    let mut d = offset_def();
+    d.alpha_inputs[1] = inputs(
+        REG_V0 | CHAN_ALPHA,
+        REG_R0 | CHAN_BLUE | MAP_SIGNED_IDENTITY,
+        REG_V1 | CHAN_ALPHA | MAP_SIGNED_NEGATE,
+        REG_R0 | CHAN_ALPHA | MAP_SIGNED_IDENTITY,
+    );
+    refused(&d, "no offset");
+    // The offset scaled.
+    let mut d = offset_def();
+    d.alpha_outputs[1] = outputs(0, 0, REG_R1, OUT_SHIFTLEFT_1);
+    refused(&d, "no offset");
+    // The dot written again before the offset reads it.
+    let mut d = offset_def();
+    d.combiner_count = 4;
+    for n in (1..3).rev() {
+        (d.rgb_inputs[n + 1], d.rgb_outputs[n + 1]) = (d.rgb_inputs[n], d.rgb_outputs[n]);
+        (d.alpha_inputs[n + 1], d.alpha_outputs[n + 1]) = (d.alpha_inputs[n], d.alpha_outputs[n]);
+    }
+    d.rgb_inputs[1] = inputs(REG_T1, ONE, 0, 0);
+    d.rgb_outputs[1] = outputs(REG_R0, 0, 0, 0);
+    (d.alpha_inputs[1], d.alpha_outputs[1]) = (0, 0);
+    refused(&d, "written again");
+    // The page not offset.
+    let mut d = offset_def();
+    d.rgb_inputs[2] = inputs(REG_T1, ONE, 0, 0);
+    d.rgb_outputs[2] = outputs(REG_R0, 0, 0, 0);
+    refused(&d, "does not scale the lightmap");
+    // The page scaled by the offset alone: the offset is no `1 + x`.
+    let mut d = offset_def();
+    d.rgb_inputs[2] = inputs(REG_T1, REG_R1 | CHAN_ALPHA | MAP_SIGNED_IDENTITY, 0, 0);
+    d.rgb_outputs[2] = outputs(REG_R0, 0, 0, 0);
+    refused(&d, "read elsewhere");
+    // The offset read again, as the colour's alpha.
+    let mut d = offset_def();
+    d.final_inputs_efg = final_efg(0, 0, REG_R1 | CHAN_ALPHA, 0);
+    refused(&d, "read elsewhere");
+}
+
+#[test]
+fn the_arms_offset_is_zero_under_the_bundle() {
+    let ps = psh::translate(&offset_def(), &options(Some(OFFSET_ARM)));
+    assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
+    common::check(&ps.module());
+    assert!(ps.body.contains("select(clamp(al_s, f32(-1.0), f32(1.0)), 0.0, xps_lm.k.w > 0.5)"), "{}", ps.body);
+    assert!(ps.body.contains("xps_lm_normal(t0.xyz * 2.0 - 1.0)"));
+    assert!(!ps.body.contains("vec3f(1.0), xps_lm.k.w"), "no RGB dot is replaced");
+    let json = serde_json::to_string(&options(Some(OFFSET_ARM))).unwrap();
+    assert!(json.contains("\"offset\":true"), "{json}");
+    assert!(!serde_json::to_string(&options(Some(DOT_ARM))).unwrap().contains("offset"), "a factor's dot keeps its form");
+    // The retail family translates with the arm.
+    let mut o = options(Some(LightmapArm { stage: 3, bump: Some(2), dot: Some(ArmDot { combiner: 1, cd: false, offset: true }) }));
+    o.texture_dims = [Some(TextureDim::D2), Some(TextureDim::Cube), Some(TextureDim::D2), Some(TextureDim::D2)];
+    let retail = psh::translate(&tangentspace_def(false), &o);
+    assert!(retail.warnings.is_empty(), "{:?}", retail.warnings);
+    common::check(&retail.module());
+    assert!(retail.body.contains("xps_lm_normal(t2.xyz * 2.0 - 1.0)"));
+}
+
+#[test]
+fn gpu_the_offset_bump_lights_at_its_normal_and_the_retail_block_draws_the_offset_page() {
+    let Some(gpu) = common::gpu() else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    let w = wall();
+    let block = LightmapArmBlock::bundle(w.k, HALO2_VECTOR_SCALE, false);
+    // The offset is 0 and the lightmap stage is light(n) at the bump
+    // normal: the same light as the factor form's.
+    let bundle = draw_pass(&gpu, &w, &offset_def(), OFFSET_ARM, block, false);
+    let factor = draw_pass(&gpu, &w, &dot_def(), DOT_ARM, block, false);
+    for x in 0..TEXELS {
+        let want = w.sum(x);
+        for c in 0..3 {
+            assert!(common::close(bundle[x][c], want[c], 1e-4), "texel {x} channel {c}: gpu {} sum {}", bundle[x][c], want[c]);
+            assert!(common::close(bundle[x][c], factor[x][c], 1e-5), "texel {x} channel {c}: as the factor form");
+        }
+    }
+    // The block at 0: the page times 1 + k (n.L - z.L), `k` the harness's
+    // `v1.a` of 1.
+    let retail = draw_pass(&gpu, &w, &offset_def(), OFFSET_ARM, LightmapArmBlock::retail(), false);
+    let expand = |v: f32| 2.0 * v.max(0.0) - 1.0;
+    let z = expand(D1[2]);
+    let mut bumped = 0;
+    for x in 0..TEXELS {
+        let t0 = [0, 1, 2].map(|c| f32::from(w.bump[x][c]) / 255.0);
+        let dot = (0..3).map(|c| expand(t0[c]) * expand(D1[c])).sum::<f32>().clamp(-1.0, 1.0);
+        let offset = (dot - z).clamp(-1.0, 1.0);
+        if offset.abs() > 1e-3 {
+            bumped += 1;
+        }
+        for c in 0..3 {
+            let page = f32::from(w.page[x][c]) / 255.0;
+            let want = (page + page * offset).clamp(0.0, 1.0);
+            assert!(common::close(retail[x][c], want, 1e-4), "texel {x} channel {c}: gpu {} retail {want}", retail[x][c]);
+        }
+    }
+    assert!(bumped > 0, "the bump offsets the retail page");
 }

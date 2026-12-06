@@ -1,4 +1,5 @@
 //! Click a palette row, then a surface in the editor or the paired Forge game.
+use crate::ui::controls;
 use dear_imgui_rs::{Key, ListClipper, Ui};
 use forge_doc::{BlockKind, TagKey};
 use serde_json::Value;
@@ -128,7 +129,7 @@ impl Palette {
                 }
             }
             if let Some(_modal) = ui.begin_modal_popup_config(browse).begin() {
-                if ui.is_key_pressed(Key::Escape) || ui.small_button("Close") {
+                if ui.is_key_pressed(Key::Escape) || controls::ghost(ui, "Close", "Close") {
                     ui.close_current_popup();
                 }
                 for (key, label) in std::iter::once("").chain(CATEGORIES).zip([

@@ -91,7 +91,7 @@ pub use vr::{
 };
 pub use vr_body::{VrBodyLoad, VrBodyNode, VrBodyPart, VrBodyReply};
 pub use vr_grip::{VrGripDoc, VrGripReply, VrGripResetParams, VrGripSetParams, VrGripState};
-pub use render_effects::{RenderEffect, RenderEffects, RenderEffectsParams};
+pub use render_effects::{RenderEffect, RenderEffectPlate, RenderEffects, RenderEffectsParams};
 pub use render_flares::{FlareEntry, FlarePass, FlarePassEntry, FlareReflection, FlareSlot, RenderFlares, RenderFlaresParams};
 pub use render::{
     CaptureCamera, CaptureLighting, CaptureOptions, CaptureReply, CaptureSource, CompareParams, CompareReply,

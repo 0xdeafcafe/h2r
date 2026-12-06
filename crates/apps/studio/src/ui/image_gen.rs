@@ -7,6 +7,7 @@
 //! [`ImageAction`]s, the commands `image.*` runs.
 //!
 mod editor;
+use crate::ui::controls;
 use crate::app::image_gen::EditMask;
 use crate::viewport::Gpu;
 pub(super) use editor::Editor;
@@ -115,7 +116,7 @@ pub(super) fn body(
     );
     for i in (0..images).filter(|i| *i != image) {
         let mut on = app.image_panel.picked.contains(&i);
-        if ui.checkbox(format!("Image {i} of this bitmap##gen-ref-{i}"), &mut on) {
+        if theme::checkbox(ui, &format!("Image {i} of this bitmap##gen-ref-{i}"), &mut on) {
             if on {
                 app.image_panel.picked.push(i);
             } else {
@@ -125,7 +126,7 @@ pub(super) fn body(
     }
     let mut drop_file = None;
     for (i, f) in app.image_panel.files.iter().enumerate() {
-        if ui.small_button(format!("{}##gen-file-{i}", icon::CLOSE)) {
+        if controls::ghost(ui, icon::CLOSE, &format!("gen-file-{i}")) {
             drop_file = Some(i);
         }
         ui.same_line();
@@ -139,8 +140,7 @@ pub(super) fn body(
     {
         app.image_panel.files.push(path);
     }
-    ui.set_next_item_width(200.0);
-    if let Some(_c) = ui.begin_combo("Alpha##gen-alpha", alpha_label(app.image_panel.alpha)) {
+    if let Some(_c) = theme::combo(ui, &"Alpha##gen-alpha", &alpha_label(app.image_panel.alpha), 200.0) {
         for a in ALPHAS {
             if ui
                 .selectable_config(alpha_label(a))

@@ -36,12 +36,19 @@ struct CpuModel {
     section_parts: Vec<SectionParts>,
     lit: LitModelInput,
     normalization: Option<Arc<StaticLightTexture>>,
+    /// The parts whose material is a stored Halo 3 shader, for the
+    /// family's object pass (docs/tools/h3/materials.md, "Object materials").
+    h3: Vec<native_render::h3::objects::PartInput>,
 }
 
 #[derive(Default)]
 pub struct Models {
     retire: OnceLock<native_map::RetireQueue>,
     pub lit: Mutex<Option<LitObjects>>,
+    /// The Halo 3 family's object pass, its parts keyed by definition
+    /// (`native_render::h3::objects`): the first person's native parts
+    /// draw through it.
+    pub h3: native_render::h3::objects::Shared,
     /// Upload-side sharing tables, separate from the render-side lock.
     uploads: Mutex<Option<LitObjects>>,
     pub palettes: Mutex<StagePalettes>,
@@ -260,6 +267,18 @@ pub fn spawn_worker(
                     }
                     if !uploads.add_model(&device, &queue, definition, cpu.lit) {
                         return Err("GPU refused the model's programs or textures".into());
+                    }
+                    // Its Halo 3 parts, in the family's pass; a reload's
+                    // replace its last.
+                    let mut h3 = models.h3.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(objects) = h3.as_mut() {
+                        objects.remove_model(definition);
+                    }
+                    if !cpu.h3.is_empty() {
+                        let objects = h3.get_or_insert_with(|| native_render::h3::objects::H3Objects::new(&device, &queue));
+                        for why in objects.add_model(&queue, definition, cpu.h3) {
+                            logging::warn!(target: "native_first_person", "{name}: mode {definition:#010x}: halo 3 part not drawn: {why}");
+                        }
                     }
                     Ok((cpu.nodes, (cpu.arm_sides, cpu.body_rig), cpu.node_maps, cpu.section_parts, parts))
                 });
@@ -575,12 +594,29 @@ fn load_model(opened: &mut Opened, definition: u32) -> Result<CpuModel, load::Er
     if geometry.nodes.iter().any(|node| model_load::inverse_bind(&node.wire.unknown_028[..]).is_none()) {
         return Err("a node's inverse rest frame is not finite".into());
     }
+    // The materials whose shader is a stored Halo 3 one, drawn by the
+    // family's object pass; a model of them alone has no object programs.
+    let mut h3_looks = HashMap::new();
+    for (index, m) in geometry.materials.iter().enumerate() {
+        match crate::native_objects_glue::h3_look(&opened.lib, m.shader.id) {
+            Some(Ok(look)) => {
+                h3_looks.insert(index as u16, look);
+            }
+            Some(Err(why)) => logging::warn!(target: "native_first_person", "mode {definition:#010x}: material {index}: {why}"),
+            None => {}
+        }
+    }
+    let h3 = crate::native_objects_glue::h3_parts(opened.formats.as_ref(), &geometry, &h3_looks);
     let mut rig = body_rig(&geometry);
     let drops = rig.as_ref().map(|rig| BodyDrops::new(rig, &geometry));
     if let (Some(rig), Some(drops)) = (rig.as_mut(), drops.as_ref()) {
         drops.set_cells(rig, &geometry);
     }
-    let input = compiled_parts(lit_parts(opened, &geometry, drops.as_ref()))?;
+    let input = match compiled_parts(lit_parts(opened, &geometry, drops.as_ref())) {
+        Ok(input) => input,
+        Err(_) if !h3.is_empty() => LitModelInput::default(),
+        Err(why) => return Err(why),
+    };
     let normalization = opened.normalization.clone().flatten();
     Ok(CpuModel {
         nodes,
@@ -597,13 +633,15 @@ fn load_model(opened: &mut Opened, definition: u32) -> Result<CpuModel, load::Er
                 first_subpart: p.first_subpart as i16,
                 subpart_count: p.subpart_count as i16,
                 size: u32::from_le_bytes(p.raw[0x2c..0x30].try_into().expect("mode part is 0x48 bytes")),
-                // A Halo 1 shader is never read as a `shad` by the walk.
+                // A native family's shader (Halo 1's or Halo 3's) is never
+                // read as a `shad` by the walk.
                 native: geometry.materials.get(usize::from(p.material))
-                    .is_some_and(|m| crate::native_objects_glue::is_halo1(&opened.lib, m.shader.id)),
+                    .is_some_and(|m| crate::native_objects_glue::is_family(&opened.lib, m.shader.id)),
             }).collect(),
         }).collect(),
         lit: input,
         normalization,
+        h3,
     })
 }
 

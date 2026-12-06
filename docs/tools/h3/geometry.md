@@ -45,9 +45,24 @@ The structure BSP's own render geometry slot is empty; the level draws the light
 | 10 linear PRT | 4 | one element a vertex; slot 3 |
 | 11 quadratic PRT | 12 | one element a vertex; slot 3 |
 | 14 vertex colour | 12 | `f32` rgb in `[0, 1]`; slot 2 |
+| 26 water triangle (`DECL_WATER_TRIANGLE`) | 12 | one element a water triangle: three corners, each `u16` vertex index then `u16` water vertex index ([Water streams](#water-streams)); slot 6 |
+| 27 water vertex (`DECL_WATER_VERTEX`) | 36 | `f32` x9 a water vertex; slot 7 |
 | other | | not read; a mesh naming one is an error |
 
-Declarations 9, 10, 11, 14 are side streams (`geometry::side_stream`): `decode_mesh` checks stride and count and names them in `Mesh::left_out`; Halo 2 has neither PRT nor a colour stream. A render model records each as a loss ([objects.md](objects.md)); a structure mesh with one is unsupported. Slots: 0 vertices, 1 lightmap coordinates, 2 colour, 3 PRT ([notes/2026-12-05-model-vertex-streams.md](notes/2026-12-05-model-vertex-streams.md)).
+Declarations 9, 10, 11, 14 are side streams (`geometry::side_stream`): `decode_mesh` checks stride and count and names them in `Mesh::left_out`; Halo 2 has neither PRT nor a colour stream. 26 and 27 are checked against the mesh's water parts (`geometry::check_water_streams`) and named the same way. A render model records each as a loss ([objects.md](objects.md)); a structure counts them per piece in `Converted::left_out`, which the import prints under the `sbsp` key. Slots: 0 vertices, 1 lightmap coordinates, 2 colour, 3 PRT, 6 and 7 water ([notes/2026-12-05-model-vertex-streams.md](notes/2026-12-05-model-vertex-streams.md)).
+
+### Water streams
+
+A mesh with a water part (`part_flags` bit 3 `is_water_surface`, part type 3, an `rmw ` material) names two more streams. Riverworld's river is eleven cluster meshes so; Guardian has none. Evidence: [notes/2026-12-06-water-streams-evidence.md](notes/2026-12-06-water-streams-evidence.md).
+
+| Stream | `D3DVERTEXELEMENT9` (water vertex type) | Elements | Read by |
+|---|---|---|---|
+| 0, the mesh's world vertices | stream 0: `POSITION0`, `TEXCOORD0`, `NORMAL0`, `TANGENT0`, `BINORMAL0` | the vertices | every pass |
+| 1, lightmap coordinates | stream 4: `TEXCOORD1`, `USHORT2N` | the vertices | shading |
+| 6, declaration 26 | stream 2: `COLOR0..2` at 0, 4, 8, `USHORT2` | one a triangle of the water parts, in index order | `water_tessellation` (corner vertex indices, then their `POSITION0`), shading (both indices) |
+| 7, declaration 27 | stream 3: `POSITION1..3` at 0, 12, 24, `FLOAT3` | one a water vertex, `budget_vertex_count` of the water part | shading (`POSITION1`, `POSITION3` by the water vertex index) |
+
+The water parts' triangles are also in the mesh's index buffer, as a list over the world vertices; the index buffer `index_buffer_tessellation_index` names is runtime-filled (`0xcdcd` on disc, six indices a water triangle). The conversion draws the index buffer's triangles, water included, with the `rmw ` material, and leaves both streams out: Halo 2 has no water tessellation or water shader. `check_water_streams` refuses streams that disagree with the parts: a triangle count other than the water parts', a corner set other than its triangle's, a vertex naming two water vertices, a water vertex named by none or past the stream, a non-finite value.
 
 `DHEN3N`: x bits 0-9 over 511, y 10-20 and z 21-31 over 1023 (`geometry::dhen3n`); Halo 2 packs 11:11:10 the other way (`structure::pack_normal`). Index buffers are lists (primitive 3) or strips (5, `0xffff` restart, degenerates dropped); a part is an index range of one material.
 
@@ -168,6 +183,7 @@ Rolled up in [import.md](import.md), "What's left".
 - The lightmap coordinate format (unsigned or signed normalised) and what each addresses ([lighting.md](lighting.md)).
 - `render_geometry_zone_asset_datum_2` (the slot after an empty one, unused); the surface's last byte; the leaf's second byte.
 - Halo 3 part types and transparent sorting.
+- What declaration 27's nine floats are (the first is 3.178 on every Riverworld water vertex), and the tessellation the water family does with them.
 
 ## Related
 

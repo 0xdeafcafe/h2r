@@ -364,16 +364,15 @@ pub(crate) struct Gpu<'a> {
     pub timer: &'a gfx::timing::StageTimer,
 }
 
-/// One draw of a frame: its encoder, upload arena and the persistent
-/// ranges written ahead of it, submitted whole or split where two stages
-/// write one range with different bytes.
+/// One draw of a frame: its encoder and upload arena. A stage's
+/// persistent ranges are copied in draw order before its packets
+/// ([`Walk::draws`]).
 struct Walk<'a, 'g> {
     gpu: &'a Gpu<'g>,
     targets: &'a mut Targets,
     options: RenderOptions,
     encoder: wgpu::CommandEncoder,
     arena: gfx::ring::SubmissionUploads,
-    written: HashMap<(wgpu::Buffer, u64), Vec<u8>>,
     bound: (TargetRef, TargetRef),
     report: FrameReport,
     watch: Watch,
@@ -424,7 +423,6 @@ impl<'a, 'g> Walk<'a, 'g> {
             options,
             encoder: gpu.device.create_command_encoder(&Default::default()),
             arena: gpu.uploads.begin(),
-            written: HashMap::new(),
             bound: (TargetRef::SceneColour, TargetRef::SceneDepth),
             report: FrameReport { id, options, stages: 0, draws: 0, render_passes: 0, submits: 0, vibey: None },
             watch: Watch { observer, recording, run: None, passes: 0, stage: None },
@@ -539,7 +537,6 @@ impl<'a, 'g> Walk<'a, 'g> {
         let uploads = self.arena.upload_commands(self.gpu.queue);
         gfx::turn::submit(self.gpu.queue, uploads, encoder);
         self.arena = self.gpu.uploads.begin();
-        self.written.clear();
         self.report.submits += 1;
     }
 
@@ -645,14 +642,19 @@ impl<'a, 'g> Walk<'a, 'g> {
 
     /// Clouds ([`crate::clouds`]) over the scene's colour for game view
     /// `view`'s `camera`, the layer `look`; the sun is the Dynamic
-    /// lighting's when it noted one, else the layer's own.
+    /// lighting's when it runs and noted one, else the sky cube's brightest
+    /// lobe ([`crate::clouds::Sun`]), else the noted sun or the layer's own.
     fn clouds(&mut self, view: u8, camera: &RenderCamera, look: &frame_types::sky_clouds::SkyClouds) {
         let Some(rect) = guest_rect(camera) else { return };
         let (Some(scene), Some(depth)) = (self.target(TargetRef::SceneColour), self.target(TargetRef::SceneDepth)) else {
             return;
         };
         let rect = texel_viewport(rect, scene.size);
-        let to_sun = crate::glamour::sun().unwrap_or_else(|| look.fallback_sun());
+        let noted = crate::glamour::sun();
+        let to_sun = match noted {
+            Some(d) if self.options.lighting == crate::lighting::Lighting::Dynamic => crate::clouds::Sun::Fixed(d),
+            _ => crate::clouds::Sun::Fallback(noted.unwrap_or_else(|| look.fallback_sun())),
+        };
         let clock = crate::clouds::clock(crate::immersive::walk_eyes().map(|w| w.draw));
         let scope = self.open(gfx::timing::StageKey::frame("clouds"));
         let passes = self.targets.clouds(self.gpu.device).apply(
@@ -1055,18 +1057,20 @@ impl<'a, 'g> Walk<'a, 'g> {
                 self.note_draw(c, packet.summary());
             }
         }
-        // A range already written this submission with other bytes: the
-        // work before reads the old bytes, so it goes first.
-        let clash = draws
-            .writes
-            .iter()
-            .any(|(b, o, bytes)| self.written.get(&(b.clone(), *o)).is_some_and(|held| held != bytes));
-        if clash {
-            self.submit();
-        }
-        for (buffer, offset, bytes) in draws.writes {
-            self.arena.write_front(self.gpu.device, self.gpu.queue, &buffer, offset, &bytes);
-            self.written.insert((buffer, offset), bytes);
+        // The ranges the packets read, copied in draw order just before
+        // them. A copy at the submission's front would land under every
+        // in-order copy of the same range: a mirror's replay of the world
+        // writes its rows into the material blocks the view's own world
+        // stage copied its rows into earlier in the frame
+        // (`ProgramSet::selected_writes`), and drew with the view's.
+        let mut uploads = gfx::ring::EncoderUploads {
+            arena: &self.arena,
+            device: self.gpu.device,
+            queue: self.gpu.queue,
+            encoder: &mut self.encoder,
+        };
+        for (buffer, offset, bytes) in &draws.writes {
+            uploads.write(buffer, *offset, bytes);
         }
         // The stage's one pass writes its own first and last timestamp.
         let scope = self.open(key);
@@ -1494,6 +1498,9 @@ struct Stepped<'a, 'g> {
     /// The map's cloud layer, and the game views it draws over (by their last op).
     clouds: Option<frame_types::sky_clouds::SkyClouds>,
     cloud_views: Vec<(usize, u8)>,
+    /// The frame is a cut (a load, a revert, a BSP switch): the clouds'
+    /// sky cube is drawn again.
+    cut: bool,
     /// The lake mirrors, by the op they follow ([`lake::plan`]), and the
     /// colour their targets are cleared to (the frame's opening clear's).
     lakes: Vec<lake::LakeMirror>,
@@ -1539,6 +1546,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         let lakes = lake::plan(&frame.ops, cameras, options);
         let probe = probe::plan(&frame.ops, cameras, options, &frame.scene, targets, gpu.device);
         let extra = graph_stages(frame, cameras, &options, contact_pipes, &lakes, probe.as_ref());
+        let cut = frame.scene.cut.0 != 0;
         let Frame { scene, ops, .. } = frame;
         // A walk an observer watches keeps its counts whatever its report.
         let reported = reported || observer.is_some();
@@ -1574,7 +1582,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         let grade_after = (options.glamour == Glamour::On)
             .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
             .flatten();
-        Self { walk, extra, smooth_after, grade_after, clouds, cloud_views, lakes, lake_clear, probe }
+        Self { walk, extra, smooth_after, grade_after, clouds, cloud_views, cut, lakes, lake_clear, probe }
     }
 
     /// Ops `range` of `frame` with `cameras`: each op, then what the graph
@@ -1589,13 +1597,15 @@ impl<'a, 'g> Stepped<'a, 'g> {
             if let FrameOp::Mirror { view: mirrored, words, height } = &ops[i] {
                 let (mirrored, words, height) = (*mirrored, **words, *height);
                 if self.walk.options.reflections != Reflections::Retail {
-                    // The guest mirrored the view's camera as the scene was
-                    // sealed; the mirror follows the camera this walk draws
-                    // (a display frame's blend, a VR eye's).
-                    let sealed = scene.views.iter().find(|v| v.key.kind == ViewKind::Game && v.key.view == mirrored).map(|v| v.camera);
-                    let words = match (sealed, cameras.get(mirrored)) {
-                        (Some(sealed), Some(drawn)) => mirror::rebased(&words, &sealed, &drawn, height),
-                        _ => words,
+                    // The view as this walk draws it (a display frame's
+                    // blend, a VR eye's) reflected about the water, on the
+                    // guest's window of target 0x15 (`mirror::ocean_words`).
+                    let words = match cameras.get(mirrored) {
+                        Some(_) => {
+                            let drawn = view(SlotAt { slot: Slot::Opaque, view: mirrored }, mirror::GUEST);
+                            mirror::ocean_words(&drawn.constants, &words, height)
+                        }
+                        None => words,
                     };
                     self.walk.mirror(&mut ops[..i], mirrored, &words, height, &view);
                 }
@@ -1628,6 +1638,8 @@ impl<'a, 'g> Stepped<'a, 'g> {
         if let Some(look) = &self.clouds {
             for &(_, game_view) in self.cloud_views.iter().filter(|(at, _)| *at == i) {
                 if let Some(camera) = cameras.get(game_view) {
+                    // The map's painted sky, which the clouds sit in.
+                    self.walk.sky_cube(ops, game_view, &camera, self.lake_clear, self.cut, view);
                     self.walk.clouds(game_view, &camera, look);
                 }
             }

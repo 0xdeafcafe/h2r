@@ -71,6 +71,11 @@ pub struct Ready {
     /// Published with the GPU bindings. A live edit clears it under the
     /// GPU lock. Testing scene ownership must never depend on lock contention.
     relit: AtomicBool,
+    /// Some part reads the texture accumulation target
+    /// (`GpuWorld::any_texaccum`), so a reflection of this world may: the
+    /// world stage asks for the target from the first frame
+    /// ([`world_samples`]). A shader edit's refresh sets it again.
+    texaccum: AtomicBool,
     pub(crate) upload_device: Option<(wgpu::Device, wgpu::Queue)>,
     /// Resident layer-3 parts in each rigid placement or cluster, in section order.
     section_parts: HashMap<Owner, Vec<u8>>,
@@ -79,6 +84,10 @@ pub struct Ready {
     /// by; a live edit's refresh recomputes an edited section's
     /// ([`refresh_world`]).
     pub(super) part_bounds: RwLock<HashMap<(Owner, u8), native_render::world::Aabb>>,
+    /// The cluster transparent parts a Halo 3 look draws, which the sorted
+    /// list keys with the structure's (`native_layers_glue/frame.rs`;
+    /// docs/tools/h3/materials.md, "Blend modes").
+    pub(super) h3_transparents: Vec<(Owner, u8)>,
     /// The structure BSP tag this world was loaded from: what a live
     /// edit's `Section` names.
     bsp_tag: Option<TagId>,
@@ -898,6 +907,7 @@ fn refresh_shaders(key: &BspKey, ready: &Ready, tags: &[u32]) -> Result<(), Stri
         Stage::Bitmap { bitmap, image } => images.get(&(bitmap, image)).cloned(),
         _ => None,
     }, &layered)?;
+    ready.texaccum.store(gpu.any_texaccum(), Ordering::Relaxed);
     drop(guard);
     // Flush the writes before the next admitted draw.
     queue.submit([]);
@@ -955,6 +965,19 @@ fn display_section_parts(
 /// for it ([`WorldPass::samples`]), so the mirror finds it bound. The frame
 /// that finds it missing draws its reflection without the world.
 static MIRROR_TEXACCUM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What a game view's world stage samples: the accumulation target
+/// (`Game(1)`) when its own selection reads it (`view`), when some part of
+/// the world reads it (`world`, [`Ready::texaccum`]), or once a
+/// reflection's selection has found it missing (`missed`,
+/// [`MIRROR_TEXACCUM`]). A mirror or probe face draws parts of its own
+/// choosing (`WorldPass::mirror_parts`), which may read it where the
+/// view's do not; asked for only after a reflection missed it, the first
+/// reflection that needs it draws no world (the first frame from a
+/// `render.view` camera, whose mirror sees parts the player's did not).
+fn world_samples(view: bool, world: bool, missed: bool) -> Vec<frame_types::TargetRef> {
+    (view || world || missed).then_some(frame_types::TargetRef::Game(1)).into_iter().collect()
+}
 
 struct WorldPass {
     selection: Arc<WorldSelection>,
@@ -1098,11 +1121,13 @@ impl native_render::stage::Stage for WorldPass {
     }
 
     /// The accumulation target when the view's selection samples it, or a
-    /// mirror of this world has ([`MIRROR_TEXACCUM`]): a mirror draws the
-    /// unculled parts, which may sample it where the view's do not.
+    /// reflection of this world may ([`world_samples`]).
     fn samples(&self) -> Vec<frame_types::TargetRef> {
-        let mirror = MIRROR_TEXACCUM.load(Ordering::Relaxed);
-        (self.selection.texaccum.is_some() || mirror).then_some(frame_types::TargetRef::Game(1)).into_iter().collect()
+        world_samples(
+            self.selection.texaccum.is_some(),
+            self.ready.texaccum.load(Ordering::Relaxed),
+            MIRROR_TEXACCUM.load(Ordering::Relaxed),
+        )
     }
 
     /// The material programs' parts as commands for the frame's encoder:
@@ -1271,6 +1296,15 @@ impl WorldPass {
         };
         configure_world(gpu, t.depth_format, turned, &self.stencil);
         let Some(selection) = self.mirror_selection(gpu, &parts) else {
+            if parts.is_empty() && native_render::frame_graph::mirror::turned(request) {
+                logging::warn_once!(
+                    target: "native_world",
+                    key: "mirror: no part",
+                    "world mirror: no resident part meets the mirror's volume ({} sections resident; clip row {:?}); the reflection has no world",
+                    self.ready.section_parts.len(),
+                    request.constants[2]
+                );
+            }
             configure_world(gpu, t.depth_format, self.cull, &self.stencil);
             return native_render::stage::StageWork::Draws(gfx::external::ExternalDraws {
                 ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new(),
@@ -1662,8 +1696,8 @@ fn load_ready(
     let palettized = out.palettized;
     let h1_looks = out.h1_looks;
     let h3_looks = out.h3_looks;
-    let h3_bundle = if h3_looks.is_empty() { None } else { halo3_bundle(key, checksum) };
-    let h3_pack = if h3_looks.is_empty() { None } else { halo3_textures(key, checksum) };
+    let h3_bundle = if h3_looks.is_empty() { None } else { halo3_bundle(key, checksum).map(Arc::new) };
+    let h3_pack = if h3_looks.is_empty() { None } else { halo3_textures(key, checksum).map(Arc::new) };
     if !h1_looks.is_empty() && hooks::native_verbose() {
         let mut by_group = BTreeMap::<&str, usize>::new();
         for look in h1_looks.values() {
@@ -1719,11 +1753,29 @@ fn load_ready(
         _ => None,
     };
     let page_set: HashSet<LightmapKey> = lightmaps.keys().copied().collect();
+    let h3_transparents: Vec<(Owner, u8)> = world
+        .transparents
+        .iter()
+        .filter(|t| matches!(t.owner, Owner::Cluster(_)) && h3_looks.contains_key(&t.material))
+        .map(|t| (t.owner, t.part))
+        .collect();
     let gpu = {
         let mut set = ProgramSet::with_layered(&device, &queue, &world, programs, &mut |s| stage_bitmap(&stage_images, s),
             &mut |k| lightmaps.get(&k).cloned(), &layered_images);
         set.install_h1(&device, &queue, &world, h1_looks, &mut |s| stage_bitmap(&stage_images, s), &mut |k| lightmaps.get(&k).cloned());
-        set.install_h3(&device, &queue, &world, h3_looks, &mut |k| halo3_map(h3_pack.as_ref(), k), h3_bundle.as_ref());
+        // The level the Halo 3 object parts draw in: the pack's maps and
+        // the probes under them (docs/tools/h3/materials.md, "Object
+        // materials"); a BSP with no Halo 3 material removes it.
+        if key.current() {
+            if h3_looks.is_empty() {
+                native_render::h3::objects::remove_level();
+            } else {
+                let probes = native_render::h3::probe::Probes::new(&world, &h3_looks, h3_bundle.as_deref());
+                logging::info!(target: "native_world", "{} BSP {}: halo 3 object probes over {} triangles", key.map, key.index, probes.triangles());
+                native_render::h3::objects::install_level(h3_pack.clone(), h3_bundle.clone(), probes);
+            }
+        }
+        set.install_h3(&device, &queue, &world, h3_looks, &mut |k| h3_pack.as_deref().and_then(|p| native_render::h3::world::pack_image(p, k)), h3_bundle.as_deref());
         if relight_requested {
             let header = map.header();
             let loaded = crate::relight::load(&header.name, key.index, checksum, header.checksum, &lightmaps)
@@ -1806,8 +1858,10 @@ fn load_ready(
     if !send(StageReady::World(Arc::new(Ready {
         sun_world: Some(sun_world),
         relit: AtomicBool::new(gpu.has_relight()),
+        texaccum: AtomicBool::new(gpu.any_texaccum()),
         retire: Some(retire),
         part_bounds,
+        h3_transparents,
         bsp_tag: Some(bsp_tag),
         gpu: Mutex::new(Some(gpu)),
         section_parts,
@@ -2183,27 +2237,6 @@ fn halo3_textures(key: &BspKey, checksum: u32) -> Option<content::texture_pack::
     None
 }
 
-/// Map `key` of `pack` as an image with its mip chain (BC blocks kept for
-/// a device that takes them) and its curve; `None` when the pack lacks it.
-fn halo3_map(pack: Option<&content::texture_pack::Pack>, key: u64) -> Option<(native_render::gpu::Image, content::texture_pack::Curve)> {
-    use content::texture_pack::Format;
-    let t = pack?.get(key)?;
-    let mut levels = t.rgba_levels();
-    let rgba = levels.remove(0);
-    let image = native_render::gpu::Image::from_rgba(t.width, t.height, rgba, levels);
-    let bc = match t.format {
-        Format::Bc1 => Some(wgpu::TextureFormat::Bc1RgbaUnorm),
-        Format::Bc2 => Some(wgpu::TextureFormat::Bc2RgbaUnorm),
-        Format::Bc3 => Some(wgpu::TextureFormat::Bc3RgbaUnorm),
-        Format::Bc5 | Format::Rgba8 => None,
-    };
-    let image = match bc {
-        Some(f) => image.with_blocks(f, t.levels.clone()),
-        None => image,
-    };
-    Some((image, t.curve))
-}
-
 /// The world's layer-3 programs, the parts that supply their inputs
 /// (`program::part_fit`), the images their stages sample, and the
 /// others by the reason they stay on the guest. Stage images go
@@ -2240,6 +2273,11 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         .map(|d| d.material)
         .collect();
     let mut materials = world.materials();
+    // The materials only transparent parts draw: a Halo 3 look among them
+    // draws in the sorted pass (docs/tools/h3/materials.md, "Blend
+    // modes"); the rest are the layers' (`native_layers_glue`).
+    let transparent_only: HashSet<u16> = world.transparent_materials().into_iter().filter(|m| !materials.contains(m)).collect();
+    materials.extend(transparent_only.iter().copied());
     if let Some(only) = only {
         materials.retain(|m| only.contains(m));
     }
@@ -2306,14 +2344,23 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
             };
             let mut any = false;
             let mut reasons = BTreeMap::<String, usize>::new();
-            for d in world.draws.iter().filter(|d| d.material == m) {
-                let fit = match d.owner {
+            // Its opaque parts draw in the world pass, its transparent
+            // ones in the sorted pass.
+            let opaque = world.draws.iter().filter(|d| d.material == m).map(|d| (d.owner, d.part, d.inputs, false));
+            let transparent = world.transparents.iter().filter(|t| t.material == m).map(|t| (t.owner, t.part, t.inputs, true));
+            for (owner, part, inputs, sorted) in opaque.chain(transparent) {
+                let fit = match owner {
                     Owner::Instance(_) => Err("a placement of a halo 3 material stays undrawn".to_owned()),
-                    Owner::Cluster(_) if d.inputs & 0b11 != 0b11 => Err("a part has no positions or texture coordinates".to_owned()),
+                    Owner::Cluster(_) if inputs & 0b11 != 0b11 => Err("a part has no positions or texture coordinates".to_owned()),
                     Owner::Cluster(_) => Ok(()),
                 };
                 match fit {
-                    Ok(()) => { parts.insert((d.owner, d.part)); any = true; }
+                    Ok(()) => {
+                        if !sorted {
+                            parts.insert((owner, part));
+                        }
+                        any = true;
+                    }
                     Err(why) => *reasons.entry(why).or_default() += 1,
                 }
             }
@@ -2329,6 +2376,10 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                     refused.entry(format!("halo 3: {why}")).or_default().push(m);
                 }
             }
+            continue;
+        }
+        // Any other material only transparent parts draw is the layers'.
+        if transparent_only.contains(&m) {
             continue;
         }
         // An animated pass compiles at clock 0 and keeps its animation,
@@ -2551,6 +2602,20 @@ mod tests {
         ]);
         assert!(display_section_parts([Owner::Cluster(2)].into_iter(), &resident, &bounds, &frustum(1.)).is_empty());
         assert_eq!(display_section_parts([Owner::Cluster(2)].into_iter(), &resident, &bounds, &frustum(0.75)), [(Owner::Cluster(2), 0)]);
+    }
+
+    /// A world whose parts read the accumulation target asks for it
+    /// before any reflection has missed it: the first mirror from a
+    /// `render.view` camera, which sees parts the player's view did not,
+    /// draws its world.
+    #[test]
+    fn the_world_asks_for_the_accumulation_target_before_a_reflection_misses_it() {
+        let target = vec![frame_types::TargetRef::Game(1)];
+        assert_eq!(world_samples(false, true, false), target);
+        assert_eq!(world_samples(true, false, false), target);
+        assert_eq!(world_samples(false, false, true), target);
+        assert!(world_samples(false, false, false).is_empty());
+        assert!(!Ready::default().texaccum.load(Ordering::Relaxed));
     }
 
     #[test]

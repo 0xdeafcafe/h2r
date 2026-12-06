@@ -1,6 +1,6 @@
 # Halo 3 static lighting: the SH lightmap, and the bundle it becomes
 
-Status: Partly built (slice 5 of [import.md](import.md)). Per-pixel lighting (clusters and instances with a page) and per-vertex SH (instances lit per vertex) convert into a lightmap bundle the native `rmsh` family draws through its parts' charts. Probe constants are not decoded. Disc tests compile, not yet run.
+Status: Partly built (slice 5 of [import.md](import.md)). Per-pixel lighting (clusters and instances with a page) and per-vertex SH (instances lit per vertex) convert into a lightmap bundle the native `rmsh` family draws through its parts' charts. Probe constants are not converted (Guardian has none); objects are lit by a stand-in probe from the bundle ([materials.md](materials.md), "Object lighting"). Disc tests compile, not yet run.
 Code: `crates/tools/h3convert/src/lighting.rs` (`convert`, `decode_pair`, `decode_word`, `instances`), `crates/formats/content/src/lightmap_bundle.rs` (`Basis::Halo3`, `ShPage`, `Chart`, `Stream`, `stream_atlas`), `lightmap_bundle/irradiance.rs` (`Sample::irradiance`), `crates/rewrites/native-render/src/h3/world.rs` (`atlas_texels`, `batch_uniform`). Tests: `h3convert/src/lighting_tests.rs`, `lightmap_bundle/tests.rs`, `native-render/tests/h3_world.rs`; disc tier `cargo xtask test --disc -p h3convert`.
 Switch: none. Evidence: [notes/2026-12-05-lighting-evidence.md](notes/2026-12-05-lighting-evidence.md), [notes/2026-12-06-per-vertex-sh-evidence.md](notes/2026-12-06-per-vertex-sh-evidence.md).
 
@@ -49,7 +49,7 @@ diffuse = out * albedo * diffuse_coefficient
 |---|---|---|
 | Per pixel | `lightprobe_texture_array_index` names the image; mesh lightmap coordinates (an instance's through `per_instance_lightmap_texcoords`) | converted |
 | Per vertex | `pervertex_block_index` to a `bsp_per_vertex_data` element, `light_probe_vertex_buffer_index` to a buffer of the lighting geometry; the tag's `lightprobe_data` is empty on Guardian | converted ("Per-vertex SH") |
-| Probes (`static_sh`) | `probes`: dominant direction and intensity, 9 coefficients a channel; ten constants `p_lighting_constant_0..9` | not read; empty on Guardian |
+| Probes (`static_sh`) | `probes`: dominant direction and intensity, 9 coefficients a channel; ten constants `p_lighting_constant_0..9` (bands 0 and 1 stored, band 2 made from the dominant light: [materials.md](materials.md), "Object lighting") | not read; empty on Guardian; objects take the lightmap under them |
 
 ## Per-vertex SH
 
@@ -104,7 +104,7 @@ Rolled up in [import.md](import.md), "What's left".
 
 - Disc tests have not run; `disc_guardian_lighting_bundle_writes_and_reads_back` prints the decode's plausibility.
 - Which constant takes which tag scale, beyond the dominant's being the largest.
-- The signed byte fetch as `v / 127` (**S**, [notes/2026-12-06-per-vertex-sh-evidence.md](notes/2026-12-06-per-vertex-sh-evidence.md)); probe constant layout.
+- The signed byte fetch as `v / 127` (**S**, [notes/2026-12-06-per-vertex-sh-evidence.md](notes/2026-12-06-per-vertex-sh-evidence.md)).
 - The texture filter (the fetch constant is set at run time; the CPU reference reads one texel).
 - A Studio render against a Halo 3 capture; `disc_guardian_renders_through_the_standard_family` has none beside it.
 

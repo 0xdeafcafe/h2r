@@ -56,9 +56,9 @@ flowchart LR
 | 8 | Sky, scenery, devices, crates; decals | partial: static or visible-only, decals left out | [objects.md](objects.md) | Skyline under Halo 2 fog, a lift ride, a decal |
 | 9 | Ambient sound: palette loops through `snd!`, `ugh!`, pages; per cluster | partial: converted and named per cluster, not heard | [sound.md](sound.md) | Heard in game: loop seam, indoor change |
 | 10 | Correctness: bounded spans, interleaved bitmaps, mip tails, per-vertex SH, blended `rmsh` parts | partial: rigid vertices decode unsigned, spans bounded, per-vertex SH decoded | [bitmaps.md](bitmaps.md), [lighting.md](lighting.md), [geometry.md](geometry.md) | Out-of-span reads fail; faces and mips match retail |
-| 11 | Material families: `shader`, `terrain`, `decal`, `halogram` | partial: `rmsh` standard and `rmtr` terrain drawn, textured and lit; rest placeholder | [materials.md](materials.md) | Matched-exposure renders against retail |
+| 11 | Material families: `shader`, `terrain`, `decal`, `halogram` | partial: `rmsh` standard and `rmtr` terrain drawn, textured and lit; glass and the `rmhg` halogram blended in the sorted transparent pass; rest placeholder | [materials.md](materials.md) | Matched-exposure renders against retail |
 | 12 | Performance baseline (laptop, `h2 lab`): triangles, draws, CPU and GPU time | not started | this page | Numbers in `notes/` |
-| 13 | Halo 3 sandbox: weapons, equipment, vehicles, bipeds, `jmad` | partial: weapons, grenades and powerups convert with their tuning; skinned models and `jmad` graphs convert; the Spartan (`bipd` over Halo 2's player, `hlmt`, `coll`, ragdoll `phmo`, models, graphs) is stored and the `halo3` sandbox's player rows name it | [weapons.md](weapons.md), [animation.md](animation.md) | A round under the `halo3` sandbox: pick up, fire, throw |
+| 13 | Halo 3 sandbox: weapons, equipment, vehicles, bipeds, `jmad` | partial: weapons, grenades and powerups convert with their tuning; skinned models and `jmad` graphs convert; the Spartan (`bipd` over Halo 2's player, `hlmt`, `coll`, ragdoll `phmo`, models, graphs) is stored and the `halo3` sandbox's player rows name it; Riverworld's vehicles and turrets convert over Halo 2's of their kind | [weapons.md](weapons.md), [animation.md](animation.md), [vehicles.md](vehicles.md) | A round under the `halo3` sandbox: pick up, fire, throw, drive |
 | 13 (HUD) | Halo 3 HUD: `chdt`, `chgd`, the shield and weapon panels as Halo 2 `nhdt` | read, planned, stored by `h2 import halo3`, `hud: halo3` selectable; pairs and a render not done | [hud.md](hud.md) | `disc_guardian_hud_tags_say_what_the_hud_is_made_of`, `hud_tests` |
 
 Slice 11 has the standard and terrain families drawing Guardian textured and lit by its SH lightmaps, the maps from the texture pack outside the map ([materials.md](materials.md), "The texture pack", "The terrain family").
@@ -72,10 +72,10 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Surfaces against a retail capture | 11 | [materials.md](materials.md) | M | A matched-exposure capture to compare |
 | `rmsh` specular (two-lobe Phong, masks), environment maps, simple lights, fog interpolators | 11 | [materials.md](materials.md) | L | Standard family first matched to retail |
 | Parallax and `bump_mapping=detail`'s detail bump (drawn flat and with `bump_map` alone) | 11 | [materials.md](materials.md) | M | Same |
-| Transparent family looks: glass (`blend_mode=pre_multiplied_alpha`, `alpha_blend`; 0.4% of Guardian's area) and the `rmhg` halogram (additive, 0.3%) | 11 | [materials.md](materials.md) | L | The world pass draws Halo 1 and Halo 3 family looks opaque only: a blended family pipeline, sorting and routing of transparent parts are not built |
+| Glass and halogram against retail: glass's specular and cube map, the fog interpolators, `g_exposure.w`, Halo 3's own transparent sort, blended parts in a multiview pass | 11 | [materials.md](materials.md), "Blend modes" | M | A matched capture; the specular port (row above) |
 | `rmd ` decal family | 11 | [materials.md](materials.md) | L | Standard family |
 | Which decal materials the level places; `decs` untyped; decals themselves | 8, 11 | [objects.md](objects.md), [scenario.md](scenario.md) | M | `rmd ` family |
-| Probe constants (`static_sh`) for objects | 5 | [lighting.md](lighting.md) | M | Layout unread; empty on Guardian |
+| Probe constants (`static_sh`) for objects | 5 | [materials.md](materials.md), "Object lighting" | M | Layout read; empty on Guardian, so objects take the lightmap under them (stand-in) |
 | Studio render against a Halo 3 capture | 5, 11 | [lighting.md](lighting.md) | S | A capture to compare |
 | Per-material cull mode, texture filter, `curve` of an `unknown` image | 11 | [materials.md](materials.md) | S | Not read |
 | Interleaved bitmaps (52 Guardian images, the reflection cubes) | 3, 10 | [bitmaps.md](bitmaps.md) | M | Layout decodes as noise |
@@ -102,7 +102,8 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | The Spartan played: a game under the `halo3` sandbox; its graph's names, transitions and IK against Halo 2's player animation code; the four-node skinned row drawn | 13 | [animation.md](animation.md) | M | A game run; the weapons lane's weapons |
 | Animation losses: sound and effect events, object-space parent nodes, foot tracking, inherited graphs | 13 | [animation.md](animation.md) | M | Halo 2 layouts for each checked on retail data |
 | Halo 3 item effects and sounds (firing, detonation, impact, reload, pickup); skinned first-person weapon models | 13 | [weapons.md](weapons.md) | M | `effe` and item `snd!` conversion; skinned model conversion |
-| Halo 3's own grenades thrown, deployable equipment, spike and firebomb grenades, vehicles | 13 | [weapons.md](weapons.md) | L | Globals' grenades not swapped; no Halo 2 kind |
+| Halo 3's own grenades thrown, deployable equipment, spike and firebomb grenades | 13 | [weapons.md](weapons.md) | L | Globals' grenades not swapped; no Halo 2 kind |
+| Hornet, Chopper, plasma cannon; Halo 3's vehicle HUD, camera, phantom shapes, damage and sounds | 13 | [vehicles.md](vehicles.md) | L | No Halo 2 vehicle type or template; the template's kept |
 | Guardian's mauler, spiker, gravity hammer and Spartan laser placed under `halo3` | 13 | [weapons.md](weapons.md), [scenario.md](scenario.md) | M | The level's native sandbox is `halo2`, which has no row for their roles |
 | Halo 3 HUD: pairs in a level's HUD swaps, messages, flashes, a render against a capture | 13 | [hud.md](hud.md) | M | Halo 3 weapons and bipeds in the store |
 | Xenos microcode gaps: multi-entry literal tables, vertex loop operands, opcodes not in Guardian | 11 | [xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md) | S | Only if a port needs them |
@@ -164,7 +165,7 @@ Steps per map, each put under `halo3\` into the Halo 3 store (`Store::open_game(
 | 3 | every structure BSP: an `sbsp` and an `ltmp` | `h3convert::structure::convert`, `to_store` ([geometry.md](geometry.md)) |
 | 4 | each BSP's lightmap bundle to `<data>/lightmaps/<map>-bsp<N>/` | `h3convert::lighting::convert` ([lighting.md](lighting.md), "The bundle") |
 | 5 | the maps the native materials read to `<data>/materials/<map>-bsp<N>/textures.h2tp` | `h3convert::textures::pack` ([materials.md](materials.md), "The texture pack") |
-| 6 | the level: placed objects, the Halo 3 weapons and equipment of the `halo3` sandbox rows, stored Halo 3 shaders for materials a native family covers, placeholders for the rest, the scenario, the entry `halo3/levels/<map>.toml` | `h3convert::scenario::convert`, `h3convert::arsenal::convert_item` ([materials.md](materials.md), "The stored material"; [scenario.md](scenario.md), "The import's level step"; [weapons.md](weapons.md)) |
+| 6 | the level: placed objects, the Halo 3 weapons and equipment of the `halo3` sandbox rows, stored Halo 3 shaders for materials a native family covers (the BSP's and the object models'), placeholders for the rest, the scenario, the entry `halo3/levels/<map>.toml` | `h3convert::scenario::convert`, `h3convert::arsenal::convert_item` ([materials.md](materials.md), "The stored material"; [scenario.md](scenario.md), "The import's level step"; [weapons.md](weapons.md)) |
 
 The command lives in `crates/apps/cmd-h1/src/h3_store_import.rs`, in the crate of `h2 import halo1`: the two share the store, the disc helpers and the `import` dispatch (`h1_cmd::run_import`). The disc-tier tests (`h3_store_import_tests.rs`, `$H3_ISO`) import Guardian into a temporary store, empty (the level refused) and over an extracted Halo 2 (`$H2_TAGS`; entered and built on load under both sandboxes).
 

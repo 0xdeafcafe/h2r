@@ -235,7 +235,7 @@ fn animation_row(
                         .map(|p| ((time / f64::from(p)) % 1.0) as f32);
                     curve::animation_plot(ui, &f, marker);
                     ui.same_line();
-                    if ui.small_button("Edit curve...##shader-curve") {
+                    if crate::ui::controls::ghost(ui, "Edit curve...", "shader-curve") {
                         panel.curve = Some(curve::Open::new(
                             read.tag,
                             address,
@@ -289,10 +289,7 @@ fn code_section(
         .flat_map(|(&l, &n)| std::iter::repeat_n(l, n))
         .collect();
     for (pass, layer) in layers.into_iter().enumerate() {
-        let Some(_node) = ui
-            .tree_node_config(format!("shader-code-{pass}"))
-            .label(format!("Pass {pass} in layer {layer}"))
-            .push()
+        let Some(_node) = crate::theme::tree_node(ui, &format!("shader-code-{pass}"), &format!("Pass {pass} in layer {layer}"), dear_imgui_rs::TreeNodeFlags::empty())
         else {
             continue;
         };
@@ -340,7 +337,7 @@ fn override_box(
     actions: &mut Vec<Action>,
 ) {
     let id = format!("shader-override-{}", o.key.pass);
-    let Some(_node) = ui.tree_node_config(id.clone()).label("Override (WGSL)").push() else {
+    let Some(_node) = crate::theme::tree_node(ui, &id, "Override (WGSL)", dear_imgui_rs::TreeNodeFlags::empty()) else {
         return;
     };
     ui.text_disabled(
@@ -415,10 +412,7 @@ fn override_box(
 /// One program: its warnings, then its listing and its WGSL, each in
 /// a read-only box.
 fn program(ui: &Ui, id: &str, title: &str, p: &ProgramCode) {
-    let Some(_node) = ui
-        .tree_node_config(format!("shader-program-{id}"))
-        .label(title)
-        .push()
+    let Some(_node) = crate::theme::tree_node(ui, &format!("shader-program-{id}"), title, dear_imgui_rs::TreeNodeFlags::empty())
     else {
         return;
     };
@@ -452,7 +446,7 @@ fn header(ui: &Ui, app: &App, read: &ShaderRead, actions: &mut Vec<Action>) {
     ui.text(format!("Template  {}", doc.tag_label(read.template.0)));
     if read.template != TagId::NULL {
         ui.same_line();
-        if ui.small_button("Open##shader-template") {
+        if crate::ui::controls::ghost(ui, "Open", "shader-template") {
             actions.push(Action::Navigate(NavAction::Go {
                 tag: read.template,
                 path: None,
@@ -505,7 +499,7 @@ fn preview(
     }
     ui.text(format!("Preview on {}", shape_words(app, st.shape)));
     ui.same_line();
-    if ui.small_button("Change...##shader-shape") {
+    if crate::ui::controls::ghost(ui, "Change...", "shader-shape") {
         st.shape_pick = Some(ShapePick {
             query: String::new(),
             opening: true,
@@ -626,7 +620,7 @@ fn bitmap_row(
         };
         ui.text_disabled(name);
         if bitmap != TagId::NULL {
-            if ui.small_button("Open") {
+            if crate::ui::controls::ghost(ui, "Open", "open") {
                 actions.push(Action::Navigate(NavAction::Go {
                     tag: bitmap,
                     path: None,
@@ -636,7 +630,7 @@ fn bitmap_row(
             ui.same_line();
         }
         let _off = ui.begin_disabled_with_cond(read.read_only.is_some());
-        if ui.small_button("Change...") {
+        if crate::ui::controls::ghost(ui, "Change...", "change") {
             st.pick = Some(Pick {
                 slot: s.index,
                 query: String::new(),
@@ -697,7 +691,7 @@ fn vector_row(
     ui.text(s.label());
     ui.text(format!("    {} {} {} {}", v[0], v[1], v[2], v[3]));
     ui.same_line();
-    if ui.small_button("Edit in Fields") {
+    if crate::ui::controls::ghost(ui, "Edit in Fields", "edit-in-fields") {
         let mut settings = panel.settings.clone();
         settings.tab = FIELDS_TAB.to_owned();
         panel.set_settings(settings);

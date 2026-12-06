@@ -98,9 +98,14 @@ crate::layout! {
         /// likely: the type again, as a byte (the header's
         /// [`ObjectHeader::KIND`] is the one the walks read).
         BODY_KIND body_kind @ 0xaa: u8,
-        /// The netgame equipment entry that spawned the object (`i8`, -1
-        /// none). Confirmed: the spawner `0x0015aad0` writes it.
-        NETGAME_EQUIPMENT netgame_equipment @ 0xaf: i8,
+        /// The netgame equipment entry that spawned the object, a byte
+        /// index with [`NETGAME_EQUIPMENT_NONE`] for none ([`netgame_entry`]
+        /// reads it). Confirmed: the spawner `0x0015aad0` writes the index's
+        /// low byte (`0x0015ac15`), `object_new` sets `0xff` (`0x000b7db1`).
+        /// Retail read it as an `i8` (`0x0015ae00`, `0x000b85cd`); this
+        /// engine reads it unsigned, so entries 128 to 254 have objects
+        /// (docs/rewrites/engine/netgame-equipment.md).
+        NETGAME_EQUIPMENT netgame_equipment @ 0xaf: u8,
         /// Ticks the object stays awake with nothing to do: the pre-update
         /// `0x000bc470` decrements it and keeps the object awake while it
         /// is non-zero.
@@ -202,6 +207,16 @@ pub const DEPLETED: u16 = 1 << 2;
 pub const OVERSHIELD: u16 = 1 << 4;
 /// One node matrix: 13 floats (scale, three axes, position).
 pub const NODE_MATRIX_SIZE: u32 = 0x34;
+/// [`Object::NETGAME_EQUIPMENT`] of an object no netgame equipment entry
+/// spawned (`0x000b7db1`; `0x00159bb9` and `0x00159f06` compare with it).
+pub const NETGAME_EQUIPMENT_NONE: u8 = 0xff;
+
+/// The netgame equipment entry an [`Object::NETGAME_EQUIPMENT`] byte names,
+/// `None` for [`NETGAME_EQUIPMENT_NONE`]. Unsigned: entries 128 to 254 are
+/// entries, not none (docs/rewrites/engine/netgame-equipment.md).
+pub const fn netgame_entry(byte: u8) -> Option<u8> {
+    if byte == NETGAME_EQUIPMENT_NONE { None } else { Some(byte) }
+}
 
 impl Object {
     /// The same body as a unit's (bipeds and vehicles). Not checked: ask

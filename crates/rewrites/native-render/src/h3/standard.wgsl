@@ -5,13 +5,16 @@
 // and bump; the standard family has one, the terrain mixes its layers by
 // the blend map. Preceded by h1/common.wgsl, h1/view.wgsl (the view block
 // and epilogue) and the lightmap evaluator (`shaders::psh::LIGHTMAP_WGSL`).
-// The CPU reference is `h3::reference::shade`.
+// The CPU reference is `h3::reference::shade`; a blended material's
+// colour and alpha, `h3::reference::blended`. The same body draws the
+// halogram (`rmhg`): its glow faded at its edges.
 
 struct Batch {
     albedo_color: vec4<f32>,
     // x: unused (the exposure is the view group's `h3_camera`); y: 1 when
     // the batch reads its lightmap page, 2 when it is lit per vertex (the
-    // SH layers are the stream atlas), else 0 (the fallback texel at the
+    // SH layers are the stream atlas), 3 for an object part lit by its
+    // probe (`h3::objects`, `h3_probe_irradiance`), else 0 (the fallback texel at the
     // page's centre); z: 1 for the terrain's blend; w: the drawn layers,
     // bit l layer l.
     params: vec4<f32>,
@@ -40,8 +43,24 @@ struct Batch {
     mask_color2: vec4<f32>,
     mask_color3: vec4<f32>,
     neutral_gray: vec4<f32>,
+    // z: the blend mode (`postprocess.blend_mode`, 0 opaque); w: 1 for the
+    // halogram (`rmhg`).
     albedo_option: vec4<f32>,
+    // material_model=glass's alpha arm: fresnel_coefficient,
+    // fresnel_curve_steepness, fresnel_curve_bias; w 1 when drawn.
+    glass: vec4<f32>,
+    // The halogram's edge fade: edge_fade_edge_tint, w edge_fade_power;
+    // edge_fade_center_tint, w 1 when drawn.
+    edge_tint: vec4<f32>,
+    center_tint: vec4<f32>,
 };
+
+// The eye's block after the view block (`h3::world::eye_of`): the camera
+// position.
+struct H3Eye {
+    eye: vec4<f32>,
+};
+@group(0) @binding(3) var<uniform> h3_eye: H3Eye;
 
 // The alpha test's reference (`h3::reference::ALPHA_REFERENCE`).
 const H3_ALPHA_REFERENCE: f32 = 0.5;
@@ -90,6 +109,8 @@ struct V {
     @location(6) sh1: vec4<f32>,
     @location(7) sh2: vec4<f32>,
     @location(8) sh3: vec4<f32>,
+    // The world position, for the view direction.
+    @location(9) world: vec3<f32>,
 };
 
 struct Out {
@@ -109,6 +130,7 @@ fn vs_main(
     var out: V;
     out.position = h1_position(position);
     out.uv = uv;
+    out.world = position;
     out.lightmap_uv = lightmap_uv;
     out.normal = normal;
     out.binormal = binormal;
@@ -125,6 +147,11 @@ fn vs_main(
         out.sh3 = textureLoad(sh3, t, 0);
     }
     return out;
+}
+
+// `x^y` as the microcode takes it, `exp(y * log|x|)`: 0 at `x = 0`.
+fn h3_pow(x: f32, y: f32) -> f32 {
+    return exp2(y * log2(max(abs(x), 1e-30)));
 }
 
 fn h3_xform(uv: vec2<f32>, t: vec4<f32>) -> vec2<f32> {
@@ -157,6 +184,26 @@ fn h3_to_screen(exposed: vec3<f32>) -> vec3<f32> {
     let x = min(min(max(exposed, vec3<f32>(0.0)), vec3<f32>(1.0)), vec3<f32>(H3_TONE_CURVE.x));
     let t = x * (vec3<f32>(H3_TONE_CURVE.y) + x * (vec3<f32>(H3_TONE_CURVE.z) + x * H3_TONE_CURVE.w));
     return sqrt(t);
+}
+
+// The irradiance an object's light probe gives unit `n`, times pi as the
+// bundle's evaluator returns it (`h3::reference::probe_irradiance`):
+// bands 0 and 1 as stored, band 2 made from the dominant light
+// (`I Y2m(d)`, summed by the addition theorem), no dominant cosine.
+fn h3_probe_irradiance(sh0: vec4<f32>, sh1: vec4<f32>, sh2: vec4<f32>, sh3: vec4<f32>, n: vec3<f32>) -> vec3<f32> {
+    let lum = vec3<f32>(0.212656, 0.715158, 0.0721856);
+    let raw = vec3<f32>(-dot(sh3.rgb, lum), -dot(sh1.rgb, lum), dot(sh2.rgb, lum));
+    let len2 = dot(raw, raw);
+    var d = vec3<f32>(0.0);
+    var dom = vec3<f32>(0.0);
+    if (len2 > 0.0) {
+        d = raw * inverseSqrt(len2);
+        dom = vec3<f32>(sh0.w, sh1.w, sh2.w);
+    }
+    let c = dot(n, d);
+    let p2 = 0.5 * (3.0 * c * c - 1.0);
+    let band1 = -n.x * sh3.rgb - n.y * sh1.rgb + n.z * sh2.rgb;
+    return 0.886227 * sh0.rgb + 1.023328 * band1 + 0.3125 * p2 * dom;
 }
 
 struct H3Layer {
@@ -196,9 +243,9 @@ fn h3_weights(uv: vec2<f32>) -> vec3<f32> {
 fn fs_main(v: V) -> Out {
     let depth = h1_w_depth(v.position);
     let uv = v.uv;
-    let l0 = h3_layer(uv, 0u,
-        textureSample(base_0, wrap, h3_xform(uv, batch.xforms[0])),
-        textureSample(detail_0, wrap, h3_xform(uv, batch.xforms[1])),
+    let base0 = textureSample(base_0, wrap, h3_xform(uv, batch.xforms[0]));
+    let detail0 = textureSample(detail_0, wrap, h3_xform(uv, batch.xforms[1]));
+    let l0 = h3_layer(uv, 0u, base0, detail0,
         textureSample(bump_0, wrap, h3_xform(uv, batch.xforms[2])));
     let l1 = h3_layer(uv, 1u,
         textureSample(base_1, wrap, h3_xform(uv, batch.xforms[3])),
@@ -230,22 +277,52 @@ fn fs_main(v: V) -> Out {
     let n = normalize(t.x * v.tangent + t.y * v.binormal + t.z * normalize(v.normal));
     let at = select(vec2<f32>(0.5), v.lightmap_uv, batch.params.y > 0.5);
     let per_vertex = batch.params.y > 1.5;
-    let e = xps_lightmap_halo3(
+    let world_e = xps_lightmap_halo3(
         select(textureSample(sh0, clamped, at), v.sh0, per_vertex),
         select(textureSample(sh1, clamped, at), v.sh1, per_vertex),
         select(textureSample(sh2, clamped, at), v.sh2, per_vertex),
         select(textureSample(sh3, clamped, at), v.sh3, per_vertex),
         n,
     );
+    // An object part (params.y 3) lights its probe as static_sh does.
+    let e = select(world_e, h3_probe_irradiance(v.sh0, v.sh1, v.sh2, v.sh3, n), batch.params.y > 2.5);
     let diffuse = albedo * (e / 3.14159265) * coefficient;
     // static_per_pixel's self-illumination, added before the exposure
     // (`h3::reference::self_illumination`); layer 1's samples are its maps.
     let emit = l1.albedo * batch.illum.y * batch.illum_color.rgb * batch.illum.x * h3_camera.y * batch.illum.z;
-    let colour = h3_to_screen((diffuse + emit) * h3_camera.x);
+    // The blended arms (`h3::reference::blended`): the albedo entry
+    // point's alpha (base.a * detail.a * albedo_color.a), glass's alpha
+    // and the halogram's edge fade.
+    let mode = batch.albedo_option.z;
+    let albedo_alpha = base0.a * detail0.a * batch.albedo_color.a;
+    let to_eye = normalize(h3_eye.eye.xyz - v.world);
+    var lit = diffuse + emit;
+    var alpha = select(1.0, albedo_alpha, mode > 0.5);
+    if (batch.glass.w > 0.5) {
+        // static_per_pixel: the diffuse times the albedo's alpha; alpha
+        // saturate(albedo.a + bias + coef + (1 - coef) (1 - N.V)^steepness).
+        let f = batch.glass.x + (1.0 - batch.glass.x) * h3_pow(1.0 - max(dot(n, to_eye), 0.0), batch.glass.y);
+        alpha = clamp(albedo_alpha + batch.glass.z + f, 0.0, 1.0);
+        lit = diffuse * albedo_alpha;
+    }
+    if (batch.albedo_option.w > 0.5) {
+        // The halogram's static_per_pixel: the glow alone, times
+        // lerp(edge tint, centre tint, |N.V|^power); its alpha 0.
+        let nv = abs(dot(normalize(v.normal), to_eye));
+        let fade = mix(batch.edge_tint.rgb, batch.center_tint.rgb, h3_pow(nv, batch.edge_tint.w));
+        lit = emit * select(vec3<f32>(1.0), fade, batch.center_tint.w > 0.5);
+        alpha = 0.0;
+    }
+    // pre_multiplied_alpha scales the colour by its alpha before the
+    // exposure.
+    if (mode > 4.5 && mode < 5.5) {
+        lit = lit * alpha;
+    }
+    let colour = h3_to_screen(lit * h3_camera.x);
     // alpha_test=simple: the map's alpha against the state's reference,
     // after every sample (derivatives stay uniform).
     if (batch.albedo_option.y > 0.5 && alpha_test.a < H3_ALPHA_REFERENCE) {
         discard;
     }
-    return Out(vec4<f32>(colour, 1.0), depth);
+    return Out(vec4<f32>(colour, alpha), depth);
 }

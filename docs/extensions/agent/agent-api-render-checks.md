@@ -58,7 +58,7 @@ h2 agent render.parity '{"arm": true}'
 | `render.pick` | read | `{x, y, unit?, view?, limit?, lights?}`: a window point, pixels or `0..1` fractions; `lights: true` also names the dynamic lights that lit it | `{frame, view, window, origin, direction, hits: [{kind, distance, point, cluster?, instance?, bsp?, material?, part?, triangle?, bary?, vertices?, shader?, parts?, id?, handle?, definition?, tested}], lights?: [{n, position, layer, contribution, rgb}], notes?}` |
 | `render.lights.mask` | read | `{n}`: a light's number (`light.skip<N>`) | `{n, position, path, width, height, lit, skipped}`: a PNG, white where light `n` left colour in the next frame that walks |
 | `render.flares` | read | `{view?, lens?}`: a view `0..4`; a substring of the lens tag's name | `{on, frame, array_frame, current_view?, count, query_set, read_set, entries: [{index, view, class, owner, first_person, active, datum, lens?, lens_flags, position, byte, visibility, area, slots: [{set, ended, state, count?}], last_pass?: {frame, stopped?, visibility, own, brightness, reflections: [{index, brightness, radius, colour}], skipped, late_glow}}], passes: [{view, frame, lenses, reflections, late_glows}], dropped?}` |
-| `render.effects` | read | `{view?, kind?, limit?}`: a view's index in the sealed frame; `ribbon`, `quad`, `light_volume`, `reflection` or `weather_plate`; at most `limit` items (default 100) | `{frame?, total, items: [{view, index, kind, owner?, bitmap, bitmap_name?, image, blend, blend_name, flags, map_flags, depth_tested, vertices, position, colour?, bitmap_size?, bitmap_mean?, drawn, refused?}]}` |
+| `render.effects` | read | `{view?, kind?, limit?}`: a view's index in the sealed frame; `ribbon`, `quad`, `light_volume`, `reflection` or `weather_plate`; at most `limit` items (default 100) | `{frame?, total, items: [{view, index, kind, owner?, bitmap, bitmap_name?, image, blend, blend_name, flags, map_flags, depth_tested, vertices, position, colour?, bitmap_size?, bitmap_mean?, drawn, refused?, plate?: {scroll, drawn_scroll, size, tint, window}}]}` |
 | `render.target` | read | `{target?, engine_texture?, stage?, nth?}`: exactly one of `target` and `engine_texture` | `{path, width, height, format}` |
 | `render.parity` | act | `{arm: true}` | `render.compare`'s fields plus `tick` |
 | `sim.hashes` | read | `{from_tick?, max?}` | `{rows: [{tick, gameplay, arena?}], dropped, resets, truncated?}` |
@@ -103,6 +103,11 @@ h2 agent render.parity '{"arm": true}'
   waiting on its map's resources, and a following
   `render.capture {}` takes the next tick's frame from that eye. The
   camera is drawn only while the scenario it was placed in is loaded.
+  It replaces the game's view record for the frame
+  (`spectator_view::draw_world_view`), so all the game draws for the
+  view follows it: the guest's visibility, the ocean's reflection and
+  the planar mirrors' world, objects and sky, which `render.target
+  {target: "game:0x15", stage: "ocean_mirror"}` reads from that eye.
   `render.view` and `render.spawn_view` select one camera: either
   replaces the other, and a pending request answers `INTERRUPTED` when
   it is replaced, reset (by either method) or released by the next game
@@ -298,6 +303,7 @@ h2 agent render.parity '{"arm": true}'
   | `{engine_texture: 17}` | the scene snapshot (`snapshot_gpu`, the guest's `0x000352e0` copy, 320x240 at render scale 1) as the frame took it last, at the frame's end; an error if no sorted handler took one. Other engine textures are refused |
   | `{target}` | a frame-graph target at the frame's end: `scene_colour`, `previous_display`, `game:<n>` (entry `n` of the game's table, decimal or `0x`) or `game:<n>:<level>` |
   | `{target, stage, nth?}` | the same target right after the `nth` run (from 0) of the stage named `stage` (`Stage::name`, as `render.frame` lists the entries), so a layer's own output is read before later stages draw over it |
+  | `{target: "game:0x15", stage: "ocean_mirror"}` | the ocean's reflection target after the mirror drew the world and objects in it (Reflections Planar or Full; `frame_graph::mirror::MIRROR_STAGE`), before its sky; `stage: "sky_reflection"` reads it after the sky, the whole of what the water samples |
 
   Depth targets and non-RGBA8 formats are refused by name. The snapshot is
   one scratch texture per target copy, so an engine-texture read at the
@@ -539,7 +545,10 @@ h2 agent render.parity '{"arm": true}'
   it), the blend (`blend`, `blend_name`), the material's `flags` and
   `map_flags`, `depth_tested`, the vertex count, the first vertex's
   `position` and `colour`, and whether the stage draws it (`drawn`, with
-  the `refused` reason when not). An item in the wrong view draws under
+  the `refused` reason when not). A weather plate adds `plate`: each
+  layer's `scroll` as the game gives it and `drawn_scroll` as the stage
+  draws it (in `[0, 1)`), the layers' `size`, the `tint` and the sheet's
+  `window`. An item in the wrong view draws under
   that view's camera: a projectile's ribbon or glow belongs to the game
   view, not the first person's.
 

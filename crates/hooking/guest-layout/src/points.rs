@@ -1186,6 +1186,35 @@ points! { ALL;
     /// Its one caller is the per-tick update `0x15ae70` (`0x15b1aa`), on
     /// the authority only.
     NETGAME_ITEM_SPAWN @ 0x0015_aad0: [fn(state: stack 0, index: stack 1) ret 8], Optional; "docs/extensions/forge/notes/2026-11-27-forge-spawner-rows.md";
+    /// The game engine globals' allocation, the game engine row's
+    /// initialize slot (the lifecycle table at `0x0043cbd0`): `0xc9c` bytes
+    /// of the game-state arena (`[0x4e6080]`, cursor `[0x4e6084]`), its size
+    /// fed to the arena's CRC `[0x4e608c]`, zeroed, with `0x27` dwords at
+    /// `0x502258`; stored at `[0x4e9ae8]` with `+0xc14` -1.
+    GAME_ENGINE_INITIALIZE @ 0x0015_7450: [fn() ret 0]; "docs/rewrites/engine/netgame-equipment.md";
+    /// The netgame equipment state's set-up: outside a client (`[0x4e6948]
+    /// +0xc` not 4) zeroes 100 entries of 8 bytes at `esi` and sets the
+    /// handle of each scenario entry (`scnr+0x120`) to -1. From the game
+    /// engine's new map (`0x1575a8`, `esi = G+0x7dc`) and the rebind
+    /// `0x15adb0`.
+    NETGAME_STATE_CLEAR @ 0x0015_ace0: [fn(state: esi) ret 0]; "docs/rewrites/engine/netgame-equipment.md";
+    /// The netgame equipment state's round reset: outside a client, when
+    /// `[0x4e6948]+0x184` bit 3 is set or `G+0x6e` is 0, deletes each
+    /// entry's object (`0xb8540`) and leaves its handle -1, its countdown 1
+    /// and its abandon count 0. From `ENGINE_ROUND_RESET` (`0x157b44`,
+    /// `edi = G+0x7dc`).
+    NETGAME_STATE_RESET @ 0x0015_ad30: [fn(state: edi) ret 0]; "docs/rewrites/engine/netgame-equipment.md";
+    /// The netgame equipment state rebuilt from the objects: the set-up,
+    /// then each vehicle, weapon, equipment and garbage object (`0xbaeb0`,
+    /// mask `0x1e`) whose `+0xaf` names an entry takes it (`movsx`, `jl`:
+    /// retail reads the byte signed). From `0x162071` (`eax = G+0x7dc`),
+    /// which the network's `0x68028` and `0x6af4c` call.
+    NETGAME_STATE_REBIND @ 0x0015_adb0: [fn(state: eax) ret 0]; "docs/rewrites/engine/netgame-equipment.md";
+    /// An object's netgame equipment entry handed back: outside a client
+    /// the entry's handle at `[0x4e9ae8]+0x7dc+8*index` is -1; the object's
+    /// `+0xaf` is `0xff`. From the object delete (`0x000b85d3`, the index
+    /// `movsx` of the object's `+0xaf`).
+    NETGAME_ITEM_RELEASE @ 0x0015_b220: [fn(object: eax, index: stack 0) ret 4]; "docs/rewrites/engine/netgame-equipment.md";
     /// The game engine's round reset: clears the engine globals' round
     /// block (`E+0x74`, 27 dwords), resets each player's round bytes
     /// (`0x157a80`) and ends in a tail jump to the engine's slot `+0x0c`.

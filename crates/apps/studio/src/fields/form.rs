@@ -299,22 +299,38 @@ impl Cx<'_, '_> {
         if lists.is_empty() && chip.is_none() {
             return;
         }
-        let mut first = true;
         if let Some(chip) = chip {
             theme::link_badge(ui, LinkTone::View, chip);
             if ui.is_item_hovered() {
                 ui.set_item_tooltip(IN_PROJECT_WHY);
             }
-            first = false;
         }
         if lists.is_empty() {
             return;
         }
-        if !first {
-            ui.same_line();
+        self.expand = Some(lists);
+    }
+
+    /// Expand all and Collapse all at the right, as ghost buttons: on the
+    /// row of the section header `header` when there is one (its rule
+    /// stops short of them), else on a row of their own.
+    pub(super) fn expand_buttons(&mut self, lists: &[String], header: Option<&str>) {
+        let ui = self.ui;
+        let style = ui.clone_style();
+        let (pad, gap) = (16.0, style.item_spacing()[0]);
+        let total = ui.calc_text_size("Expand all")[0] + ui.calc_text_size("Collapse all")[0] + 2.0 * pad + gap;
+        if let Some(label) = header {
+            theme::group_header_reserving(ui, label, total + 8.0);
+            ui.same_line_with_pos(ui.cursor_pos()[0] + ui.content_region_avail()[0] - total);
+        } else {
+            let room = ui.content_region_avail()[0];
+            if room > total {
+                let pos = ui.cursor_pos();
+                ui.set_cursor_pos([pos[0] + room - total, pos[1]]);
+            }
         }
-        if ui.small_button("Expand all##form-expand") {
-            for path in &lists {
+        if crate::ui::controls::ghost(ui, "Expand all", "form-expand") {
+            for path in lists {
                 self.st.settings.form.set_open(self.tag, path, true);
             }
             self.st.settings_changed = true;
@@ -323,7 +339,7 @@ impl Cx<'_, '_> {
             ui.set_item_tooltip("Open every list of this element");
         }
         ui.same_line();
-        if ui.small_button("Collapse all##form-collapse") {
+        if crate::ui::controls::ghost(ui, "Collapse all", "form-collapse") {
             let prefix = self.prefix.clone();
             self.st.settings.form.fold_under(self.tag, &prefix);
             self.st.settings_changed = true;

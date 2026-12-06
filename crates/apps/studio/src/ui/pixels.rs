@@ -33,8 +33,8 @@ pub fn draw(ui: &Ui, app: &mut App, tag: &str) {
         if let Err(e) = app.pixels_open(&want, None) {
             app.pixels.status = e;
         }
+        app.pixels.zoom = 0.0;
     }
-    theme::section(ui, format!("PIXELS  {want}   edits go to {}", app.write_target_name()));
     if app.pixels.doc.is_none() {
         empty(ui, app, &want);
         return;
@@ -82,40 +82,57 @@ fn import_row(ui: &Ui, app: &mut App, tag: &str, as_layer: bool) {
 }
 
 fn tools(ui: &Ui, app: &mut App) {
-    for (i, pen) in Pen::ALL.into_iter().enumerate() {
-        if i > 0 {
-            ui.same_line();
-        }
-        if ui.radio_button_bool(format!("{}##px-pen", pen.label()), app.pixels.pen == pen) {
-            app.pixels.pen = pen;
-        }
+    // One 32 pt tool strip: pen, undo and redo, then the brush's numbers.
+    let labels: Vec<&str> = Pen::ALL.iter().map(|pen| pen.label()).collect();
+    let at = Pen::ALL.iter().position(|&pen| pen == app.pixels.pen).unwrap_or(0);
+    if let Some(i) = crate::ui::controls::segmented(ui, &labels, "px-pen", at) {
+        app.pixels.pen = Pen::ALL[i];
     }
     let can = |app: &App| app.pixels.doc.as_ref().map(|d| (d.undo_len() > 0, d.redo_len() > 0)).unwrap_or_default();
     let (undo, redo) = can(app);
     ui.same_line();
     {
         let _d = ui.begin_disabled_with_cond(!undo);
-        if ui.button("Undo##px-undo") {
+        if theme::icon_button(ui, theme::icon::UNDO, "px-undo", "Undo", false) {
             app.pixels.status = app.pixels_undo(false).err().unwrap_or_default();
         }
     }
     ui.same_line();
     {
         let _d = ui.begin_disabled_with_cond(!redo);
-        if ui.button("Redo##px-redo") {
+        if theme::icon_button(ui, theme::icon::REDO, "px-redo", "Redo", false) {
             app.pixels.status = app.pixels_undo(true).err().unwrap_or_default();
         }
     }
     let b = &mut app.pixels.brush;
-    ui.slider_f32("Size##px-size", &mut b.size, 1.0, 128.0);
-    ui.slider_f32("Hardness##px-hard", &mut b.hardness, 0.0, 1.0);
+    // Labelled numbers: the label before the field, the field 72 wide.
+    for (label, value, id, speed, decimals) in [("Size", &mut b.size, "px-size", 0.5, 0), ("Hardness", &mut b.hardness, "px-hard", 0.01, 2)] {
+        ui.same_line();
+        ui.align_text_to_frame_padding();
+        ui.text_disabled(label);
+        ui.same_line();
+        theme::number_f32(ui, id, value, 72.0, speed, decimals);
+    }
+    b.size = b.size.clamp(1.0, 128.0);
+    b.hardness = b.hardness.clamp(0.0, 1.0);
+    // The colour is one 24 pt swatch that opens the picker.
     let mut c = to_f32(b.color);
-    if ui.color_edit4("Colour##px-colour", &mut c) {
-        b.color = to_u8(c);
+    ui.same_line();
+    if ui.color_button_config("Colour##px-colour", c).size([24.0, 24.0]).build() {
+        ui.open_popup("##px-colour-popup");
+    }
+    if let Some(_popup) = ui.begin_popup("##px-colour-popup") {
+        if ui.color_picker4("##px-colour-picker", &mut c) {
+            b.color = to_u8(c);
+        }
     }
     if app.pixels.pen == Pen::Fill {
         let mut t = i32::from(app.pixels.tolerance);
-        if ui.slider_i32("Tolerance##px-tol", &mut t, 0, 255) {
+        ui.align_text_to_frame_padding();
+        ui.text_disabled("Tolerance");
+        ui.same_line();
+        ui.set_next_item_width(160.0);
+        if ui.slider_i32("##px-tol", &mut t, 0, 255) {
             app.pixels.tolerance = t.clamp(0, 255) as u8;
         }
     }
@@ -123,15 +140,35 @@ fn tools(ui: &Ui, app: &mut App) {
 
 /// The image at its zoom: the texels, the UV wires, the pen's pointer.
 fn canvas(ui: &Ui, app: &mut App) {
-    ui.slider_f32("Zoom##px-zoom", &mut app.pixels.zoom, 0.25, 32.0);
+    let Some(d) = app.pixels.doc.as_ref() else {
+        return;
+    };
+    // Zoom: Fit and 1:1 ghosts and the wheel over the picture; Fit is the
+    // default (a zoom of 0 asks for it).
+    let avail = ui.content_region_avail();
+    let fit = ((avail[0] - 4.0) / d.width().max(1) as f32)
+        .min((avail[1] - 150.0).max(96.0) / d.height().max(1) as f32)
+        .clamp(0.25, 32.0);
+    if app.pixels.zoom <= 0.0 {
+        app.pixels.zoom = fit;
+    }
+    if crate::ui::controls::ghost(ui, "Fit", "px-zoom-fit") {
+        app.pixels.zoom = fit;
+    }
+    ui.same_line();
+    if crate::ui::controls::ghost(ui, "1:1", "px-zoom-1") {
+        app.pixels.zoom = 1.0;
+    }
+    ui.same_line();
+    ui.align_text_to_frame_padding();
+    ui.text_disabled(format!("{:.0}%", app.pixels.zoom * 100.0));
     let Some(d) = app.pixels.doc.as_ref() else {
         return;
     };
     let levels = d.mips().len();
     app.pixels.mip = app.pixels.mip.min(levels.saturating_sub(1));
     ui.same_line();
-    ui.set_next_item_width(80.0);
-    if let Some(_c) = ui.begin_combo("Mip##px-mip", format!("{}", app.pixels.mip)) {
+    if let Some(_c) = crate::theme::combo(ui, "##px-mip", &format!("Mip {}", app.pixels.mip), 96.0) {
         for m in 0..levels {
             if ui.selectable_config(format!("{m}##px-mip-{m}")).selected(app.pixels.mip == m).build() {
                 app.pixels.mip = m;
@@ -139,7 +176,7 @@ fn canvas(ui: &Ui, app: &mut App) {
         }
     }
     ui.same_line();
-    ui.checkbox("UV wires##px-wires", &mut app.pixels.show_wires);
+    crate::theme::checkbox(ui, "UV wires##px-wires", &mut app.pixels.show_wires);
     if app.pixels.show_wires {
         app.pixels_wires();
     }
@@ -164,10 +201,25 @@ fn canvas(ui: &Ui, app: &mut App) {
     let (iw, ih) = (iw.max(1), ih.max(1));
     let zoom = app.pixels.zoom * (w as f32 / iw as f32);
     let size = [w as f32 * app.pixels.zoom, h as f32 * app.pixels.zoom];
-    let origin = ui.cursor_screen_pos();
-    ui.invisible_button("##px-canvas", size);
+    // The picture sits centred in a well (`INPUT`) that fills the room above
+    // Layers; a zoom past the well grows it.
+    let room = ui.content_region_avail();
+    let well = [room[0].max(size[0]), (room[1] - 150.0).max(96.0).max(size[1])];
+    let well_origin = ui.cursor_screen_pos();
+    let origin = [
+        well_origin[0] + ((well[0] - size[0]) * 0.5).floor(),
+        well_origin[1] + ((well[1] - size[1]) * 0.5).floor(),
+    ];
+    ui.invisible_button("##px-canvas", well);
     let (hovered, active) = (ui.is_item_hovered(), ui.is_item_active());
+    if hovered && ui.io().mouse_wheel() != 0.0 {
+        app.pixels.zoom = (app.pixels.zoom * 1.1f32.powf(ui.io().mouse_wheel())).clamp(0.25, 32.0);
+    }
     let dl = ui.get_window_draw_list();
+    dl.add_rect(well_origin, [well_origin[0] + well[0], well_origin[1] + well[1]], theme::INPUT)
+        .rounding(6.0)
+        .filled(true)
+        .build();
     let step = iw.max(ih).div_ceil(CELLS).max(1);
     let cell = step as f32 * zoom;
     let mut y = 0;
@@ -240,7 +292,7 @@ fn layers(ui: &Ui, app: &mut App) {
         .unwrap_or_default();
     for (i, (name, visible)) in rows.iter().enumerate().rev() {
         let mut on = *visible;
-        if ui.checkbox(format!("##px-vis-{i}"), &mut on) {
+        if crate::theme::checkbox(ui, &format!("##px-vis-{i}"), &mut on) {
             if let Some(d) = app.pixels.doc.as_mut() {
                 let _ = d.set_visible(i, on);
             }
@@ -295,7 +347,7 @@ fn image(ui: &Ui, app: &mut App) {
         let _ = app.pixels_send();
     }
     let now = app.pixels.doc.as_ref().map(|d| d.format().to_owned()).unwrap_or_default();
-    if let Some(_c) = ui.begin_combo("Format##px-format", now.to_uppercase()) {
+    if let Some(_c) = crate::theme::combo(ui, "##px-format", &now.to_uppercase(), ui.content_region_avail()[0]) {
         for f in FORMATS {
             if ui.selectable_config(format!("{}##px-format-{f}", f.to_uppercase())).selected(now == f).build() {
                 app.pixels.status = match app.pixels.doc.as_mut().map(|d| d.set_format(f)) {

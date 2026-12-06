@@ -29,7 +29,7 @@ fn the_chain_starts_at_here_and_grows_one_hop_at_a_time() {
     let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": RIFLE}));
     assert_eq!((v["hopped"].clone(), v["cursor"].clone()), (json!(true), json!(0)));
     assert_eq!(v["link"]["chip"]["mark"], "T");
-    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "lens": "bytes", "selection": "image/0"}));
+    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "lens": "bytes", "selection": "image/0", "follow": true}));
 
     let v = call(&mut api, &mut app, m::CHAIN_GET, json!({}));
     assert_eq!(v["links"].as_array().unwrap().len(), 2);
@@ -41,7 +41,7 @@ fn the_chain_starts_at_here_and_grows_one_hop_at_a_time() {
     assert_eq!((v["can_back"].clone(), v["can_forward"].clone()), (json!(true), json!(false)));
 
     // The same address again updates the bench and adds no link.
-    let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "lens": "fields"}));
+    let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "lens": "fields", "follow": true}));
     assert_eq!((v["hopped"].clone(), v["cursor"].clone()), (json!(false), json!(1)));
 
     // Refusals: not in the tree, no such lens, a lens a tag-less node lacks.
@@ -96,7 +96,7 @@ fn back_restores_the_link_as_it_was_left_and_forward_returns() {
     let t = GraphTemp::new("chain-back");
     let (mut app, mut api) = ready(&t);
     call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": RIFLE, "lens": "fields", "selection": "magazine"}));
-    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS}));
+    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "follow": true}));
 
     let v = call(&mut api, &mut app, m::CHAIN_BACK, json!({}));
     assert_eq!(v["cursor"], 0);
@@ -119,7 +119,7 @@ fn back_restores_the_link_as_it_was_left_and_forward_returns() {
 
     // A hop from a link behind the end drops what lay past it.
     call(&mut api, &mut app, m::CHAIN_BACK, json!({"to": 0}));
-    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": "map:gamma"}));
+    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": "map:gamma", "follow": true}));
     let g = call(&mut api, &mut app, m::CHAIN_GET, json!({}));
     let addresses: Vec<&str> = g["links"].as_array().unwrap().iter().map(|l| l["address"].as_str().unwrap()).collect();
     assert_eq!(addresses, [RIFLE, "map:gamma"]);
@@ -153,7 +153,7 @@ fn node_peek_reads_without_moving_the_chain() {
     );
     // A hop from Here keeps the level's scope down the chain.
     call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": RIFLE}));
-    let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS}));
+    let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "follow": true}));
     assert_eq!(v["link"]["scope"], json!({"kind": "level", "map": "alpha"}));
 }
 
@@ -169,4 +169,30 @@ fn chain_get_answers_while_there_is_no_tree() {
         code_of(api.call(&mut app, m::CHAIN_OPEN, json!({"address": RIFLE}))),
         code::NOT_YET
     );
+}
+
+#[test]
+fn an_open_is_fresh_and_a_follow_dedupes_and_the_layout_says_who_set_it() {
+    let t = GraphTemp::new("chain-fresh");
+    let (mut app, mut api) = ready(&t);
+    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": RIFLE}));
+    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "follow": true}));
+    // A pick in a list starts the chain over at that link.
+    let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": RIFLE}));
+    assert_eq!(v["cursor"], 0);
+    let g = call(&mut api, &mut app, m::CHAIN_GET, json!({}));
+    assert_eq!(g["links"].as_array().unwrap().len(), 1);
+    // A follow to an address behind the cursor goes back to it and adds nothing.
+    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "follow": true}));
+    let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": RIFLE, "follow": true}));
+    assert_eq!((v["hopped"].clone(), v["cursor"].clone()), (json!(false), json!(0)));
+
+    // The share follows the bench in front until the user sets one.
+    assert_eq!(g["layout"]["here_by"], "kind");
+    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS}));
+    let l = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"here": 50}));
+    assert_eq!((l["here"].clone(), l["here_by"].clone()), (json!(50), json!("user")));
+    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": RIFLE}));
+    let g = call(&mut api, &mut app, m::CHAIN_GET, json!({}));
+    assert_eq!((g["layout"]["here"].clone(), g["layout"]["here_by"].clone()), (json!(50), json!("kind")));
 }

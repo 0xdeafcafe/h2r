@@ -450,6 +450,7 @@ fn bake_bsp_runs_the_paths_on_the_gpu() {
         mesh: &mesh,
         pages: &pages,
         suns: &suns,
+        transfer: content::lightmap_bundle::Transfer::Linear,
         sky: &dark,
         sky_table: Some(SkyTable {
             dirs: &[],

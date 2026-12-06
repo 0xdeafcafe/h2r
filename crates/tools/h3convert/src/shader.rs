@@ -20,7 +20,7 @@ use std::io::{Read, Seek};
 
 use h3map::{FourCc, H3Map, TagId};
 use map::FourCC;
-use tags::h3_shader::{Family, Halo3Shader, Layer, Map};
+use tags::h3_shader::{BlendMode, Family, Halo3Shader, Layer, Map};
 use tags::repo::TagKey;
 
 use crate::structure::key;
@@ -29,6 +29,7 @@ use crate::{Result, invalid};
 /// The Halo 3 groups the native families read.
 pub const RMSH: &str = "rmsh";
 pub const RMTR: &str = "rmtr";
+pub const RMHG: &str = "rmhg";
 
 /// The picks the [`Family::Terrain`] family draws: each `material_<i>`
 /// diffuse (its specular a loss) or off, `material_3` off (the family has
@@ -58,8 +59,19 @@ pub const STANDARD: &[(&str, &[&str])] = &[
     ("bump_mapping", &["standard", "off", "detail"]),
     ("alpha_test", &["none", "simple"]),
     ("self_illumination", &["off", "simple", "illum_detail"]),
-    ("blend_mode", &["opaque"]),
+    ("blend_mode", &["opaque", "additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"]),
     ("parallax", &["off", "simple", "interpolated"]),
+];
+
+/// The picks the [`Family::Halogram`] family draws (Guardian's one level
+/// halogram's set; docs/tools/h3/materials.md, "The halogram family").
+pub const HALOGRAM: &[(&str, &[&str])] = &[
+    ("albedo", &["default"]),
+    ("self_illumination", &["simple"]),
+    ("blend_mode", &["opaque", "additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"]),
+    ("warp", &["none"]),
+    ("overlay", &["none"]),
+    ("edge_fade", &["simple"]),
 ];
 
 /// The covered options [`Family::Standard`] draws as a simpler one:
@@ -112,6 +124,15 @@ pub fn family_for(group: &str, picks: &[(String, String)]) -> std::result::Resul
                 return Err("material_0..2=off".into());
             }
             Ok(Family::Terrain)
+        }
+        RMHG => {
+            for (category, allowed) in HALOGRAM {
+                let picked = picks.iter().find(|(c, _)| c == category).map_or("", |(_, o)| o.as_str());
+                if !allowed.contains(&picked) {
+                    return Err(format!("{category}={picked}"));
+                }
+            }
+            Ok(Family::Halogram)
         }
         g => Err(format!("'{g}': no native family")),
     }
@@ -180,6 +201,9 @@ pub struct Params {
     /// Textures: name, the bitmap's path (`None`: none), the float
     /// constant holding its transform (`None`: none).
     pub textures: Vec<(String, Option<String>, Option<usize>)>,
+    /// `blend_mode` (`+0x68`): the index default.xex's blend setter takes
+    /// (docs/tools/h3/materials.md, "Blend modes").
+    pub blend_mode: BlendMode,
 }
 
 impl Params {
@@ -208,6 +232,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
         },
         per_vertex: chart == Chart::Vertex,
         layers: Vec::new(),
+        blend_mode: params.blend_mode,
         ..Default::default()
     };
     let mut bitmaps = Vec::new();
@@ -238,7 +263,9 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
         l
     };
     match family {
-        Family::Standard => {
+        // The halogram reads the standard family's albedo and
+        // self-illumination parameters by the same names.
+        Family::Standard | Family::Halogram => {
             let bump = picks.iter().any(|(c, o)| c == "bump_mapping" && (o == "standard" || o == "detail"));
             if let Some(c) = params.float("albedo_color") {
                 shader.albedo_color = c;
@@ -313,6 +340,26 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                     shader.alpha_test_transform = t;
                 }
                 shader.alpha_test = Some(path.as_deref().map(tags::h3_shader::map_key));
+            }
+            // material_model=glass: static_per_pixel's alpha is the
+            // albedo's alpha plus the Fresnel curve and its bias
+            // (docs/tools/h3/materials.md, "Glass").
+            if pick_of("material_model") == "glass" {
+                let at = |name: &str, default: f32| params.float(name).map_or(default, |v| v[0]);
+                shader.fresnel = Some([at("fresnel_coefficient", 0.0), at("fresnel_curve_steepness", 1.0), at("fresnel_curve_bias", 0.0)]);
+            }
+            if family == Family::Halogram && pick_of("edge_fade") == "simple" {
+                let mut e = tags::h3_shader::EdgeFade::default();
+                if let Some(v) = params.float("edge_fade_edge_tint") {
+                    e.edge_tint = [v[0], v[1], v[2]];
+                }
+                if let Some(v) = params.float("edge_fade_center_tint") {
+                    e.center_tint = [v[0], v[1], v[2]];
+                }
+                if let Some(v) = params.float("edge_fade_power") {
+                    e.power = v[0];
+                }
+                shader.edge_fade = Some(e);
             }
         }
         Family::Terrain => {
@@ -433,7 +480,11 @@ pub fn read<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> Result<RenderMethod>
             texture_names.len()
         )));
     }
-    let mut params = Params::default();
+    let blend = pp.int("blend_mode").unwrap_or(0);
+    let mut params = Params {
+        blend_mode: BlendMode(u8::try_from(blend).map_err(|_| invalid(format!("postprocess blend_mode {blend}")))?),
+        ..Params::default()
+    };
     for (name, v) in float_names.into_iter().zip(float_values) {
         let xyz = v.floats("constant").unwrap_or(&[]);
         let w = v.float("constant_w").unwrap_or(0.0);
@@ -456,18 +507,26 @@ pub fn read<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> Result<RenderMethod>
 
 /// The native family of render method `id`, or why it has none.
 pub fn family_of<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> std::result::Result<Family, String> {
+    native_of(m, id).map(|(f, _)| f)
+}
+
+/// The native family of render method `id` and its blend mode, or why it
+/// has no family. A blended material's parts draw in the sorted
+/// transparent pass ([`crate::structure::part_kind`]).
+pub fn native_of<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> std::result::Result<(Family, BlendMode), String> {
     let group = m.tag_group(id).map_err(|e| e.to_string())?;
-    let name = [RMSH, RMTR].into_iter().find(|g| FourCc::new(g) == Some(group));
+    let name = [RMSH, RMTR, RMHG].into_iter().find(|g| FourCc::new(g) == Some(group));
     let Some(name) = name else {
         return Err(format!("{group:?}: no native family"));
     };
-    family_for(name, &read(m, id).map_err(|e| e.to_string())?.picks)
+    let rm = read(m, id).map_err(|e| e.to_string())?;
+    Ok((family_for(name, &rm.picks)?, rm.params.blend_mode))
 }
 
-/// The tag of render method `path` in `m`: an `rmsh` or `rmtr` of that
-/// name, case folded.
+/// The tag of render method `path` in `m`: an `rmsh`, `rmtr` or `rmhg`
+/// of that name, case folded.
 pub fn find<R: Read + Seek>(m: &H3Map<R>, path: &str) -> Option<TagId> {
-    [RMSH, RMTR].into_iter().find_map(|g| {
+    [RMSH, RMTR, RMHG].into_iter().find_map(|g| {
         let g = FourCc::new(g)?;
         m.tags_of_group(g).into_iter().find(|&id| m.tag_name(id).is_some_and(|n| n.eq_ignore_ascii_case(path)))
     })

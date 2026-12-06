@@ -295,6 +295,10 @@ pub struct Converted {
     pub flipped: bool,
     /// What the collision could not carry.
     pub losses: Losses,
+    /// Each stream the render meshes name that the conversion does not
+    /// carry (PRT, water: [`geometry::Mesh::left_out`]), with the pieces
+    /// (cluster meshes and placements) whose mesh names it: named losses.
+    pub left_out: BTreeMap<String, usize>,
     /// Definitions added as scaled copies for the collidable placements
     /// whose scale is not 1 ([`Definition::scaled`]).
     pub scaled_definitions: usize,
@@ -345,20 +349,23 @@ pub(crate) fn resource_of(zone: &Zone, owner: H3Id, datum: u32, what: &str) -> R
     Ok(index)
 }
 
-/// A structure mesh carries no side stream: the structure step has no
-/// place to name one, so one is unsupported.
-fn structure_streams(m: &geometry::Mesh) -> Result<()> {
-    match m.left_out.first() {
-        Some(w) => Err(Error::Unsupported(format!("a structure mesh with {w}"))),
-        None => Ok(()),
+/// Counts each stream a structure mesh names that the conversion leaves
+/// out ([`geometry::Mesh::left_out`]) into [`Converted::left_out`].
+fn structure_streams(m: &geometry::Mesh, left_out: &mut BTreeMap<String, usize>) {
+    for w in &m.left_out {
+        *left_out.entry(w.clone()).or_default() += 1;
     }
 }
 
-/// The Halo 2 part kind of a Halo 3 render method group.
-pub fn part_kind(group: FourCc) -> u16 {
+/// The Halo 2 part kind of a Halo 3 render method of `group` drawn with
+/// `blend`: a native material whose blend mode blends is transparent, so
+/// its parts draw in the sorted transparent pass after the opaques
+/// (docs/tools/h3/materials.md, "Blend modes").
+pub fn part_kind(group: FourCc, blend: tags::h3_shader::BlendMode) -> u16 {
     match &group.0.to_be_bytes() {
         b"rmd " => PART_KIND_DECAL,
         b"rmhg" | b"rmfl" | b"rmw " => PART_KIND_TRANSPARENT,
+        _ if blend.blended() => PART_KIND_TRANSPARENT,
         _ => PART_KIND,
     }
 }
@@ -525,7 +532,9 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
             .ok_or_else(|| invalid("material has no render_method"))?;
         let (name, group) =
             names(set, r)?.ok_or_else(|| invalid("a structure material with no render method"))?;
-        let native = crate::shader::family_of(&mut set.main, r.datum);
+        let read = crate::shader::native_of(&mut set.main, r.datum);
+        let blend = read.as_ref().map_or(tags::h3_shader::BlendMode::OPAQUE, |&(_, b)| b);
+        let native = read.map(|(f, _)| f);
         let chart = crate::shader::Chart::None;
         materials.push(Material {
             key: match native {
@@ -533,7 +542,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
                 Err(_) => key(prefix, SHADER, &name),
             },
             group,
-            part_kind: part_kind(group),
+            part_kind: part_kind(group, blend),
             path: name,
             native,
             chart,
@@ -750,12 +759,13 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         }
         Ok(())
     };
+    let mut left_out = BTreeMap::new();
     for (c, &mi) in cluster_meshes.iter().enumerate() {
         if mi < 0 {
             continue;
         }
         let m = geometry::decode_mesh(&buffers, mesh(mi)?, None, None)?;
-        structure_streams(&m)?;
+        structure_streams(&m, &mut left_out);
         let tex = lit_clusters.get(c).copied().filter(|&t| t >= 0);
         add(Source::Cluster(c), c as u16, m, None, tex, None, &mut pieces)?;
     }
@@ -786,7 +796,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
             None
         };
         let m = geometry::decode_mesh(&buffers, mesh(d.mesh)?, Some(k), uv)?;
-        structure_streams(&m)?;
+        structure_streams(&m, &mut left_out);
         let cluster = cluster_of(&cluster_boxes, p.sphere.0);
         let tex = lit_instances.get(i).copied().filter(|&t| t >= 0);
         let per_vertex = if tex.is_none() { vertex_lit.get(&i).copied() } else { None };
@@ -896,6 +906,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         source,
         flipped,
         losses,
+        left_out,
         scaled_definitions,
         visibility: vis.visibility,
         spill_parents,

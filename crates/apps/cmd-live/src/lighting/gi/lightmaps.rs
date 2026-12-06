@@ -211,13 +211,13 @@ fn bake_one(
         lights: &lights,
         version: light_bake::BAKE_VERSION,
     });
-    let world = World::new(tris, materials, &geometry);
+    let mut world = World::new(tris, materials, &geometry);
     let coverage: Vec<Coverage> = (0..geometry.shaders.len())
         .map(|m| Coverage::sample(32, 32, |uv| geometry.covers(m, uv)))
         .collect();
     let masks = Masks::new(&coverage);
     let pages: Vec<PageSpec> = input.pages.iter().map(page_spec).collect();
-    let suns = suns(&input);
+    let mut suns = suns(&input);
     let bsp_u16 = u16::try_from(bsp_index).context("BSP index past u16")?;
     let path = content::lightmap_bundle::path_for(b.root, &map_name, bsp_u16, &state_hash);
     // The cache sits beside the bundle.
@@ -254,15 +254,20 @@ fn bake_one(
             },
         });
     }
-    // The transport and the fit of the first open, once, cached.
-    let (transport, baseline) = match load_cache(&dir, &key, name, bsp_index) {
-        Some(hit) => hit,
-        None => {
+    // The transport and the fit of the first open, once, cached. A cache
+    // whose trace reads but whose fit does not (`cache::TRACE_SINCE`) is
+    // fitted again on its transport: the trace is never redone for it.
+    let cached = load_cache(&dir, &key, name, bsp_index)
+        .filter(|(t, _)| same_receivers(t, receivers.len(), name, bsp_index));
+    let (transport, baseline) = match cached {
+        Some((t, Some(fit))) => (t, fit),
+        prior => {
             let config = fit::Config {
                 flagged,
                 ..fit::Config::default()
             };
-            let t = bake::trace_and_fit(&world, &sources, receivers, &lookup, &targets, &config, None)
+            let prior = prior.map(|(t, _)| t);
+            let t = bake::trace_and_fit(&world, &sources, receivers, &lookup, &targets, &config, prior)
                 .with_context(|| format!("{name} BSP {bsp_index}: transport and fit"))?;
             write_cache(&dir, &key, &t.transport, &t.baseline)?;
             println!(
@@ -274,16 +279,23 @@ fn bake_one(
             (t.transport, t.baseline)
         }
     };
+    // The fit's light in page units (gpu-lightmaps.md, "Units"): the
+    // arm draws the bundle where the retail page's 0 to 1 sample was.
+    let light = baseline.page_light(rcp.sky_gain);
+    fitted_suns(&mut suns, &sources.suns, &light.suns)
+        .with_context(|| format!("{name} BSP {bsp_index}: the suns' fitted strength"))?;
+    for m in &mut world.materials {
+        if let Some(g) = m.glow {
+            let k = light.glows.get(g as usize).copied().unwrap_or([0.0; 3]);
+            m.emission = std::array::from_fn(|c| m.emission[c] * k[c]);
+        }
+    }
     let solved = Solved {
-        surfel: baseline.surfels.clone(),
+        surfel: light.surfels,
         ..Solved::default()
     };
     // The recipe's sky gain on the fitted sky.
-    let sky_fit: Vec<light_bake::V3> = baseline
-        .sky
-        .iter()
-        .map(|v| v.map(|c| c * rcp.sky_gain))
-        .collect();
+    let sky_fit = light.sky;
     // A path's escaping ray takes the fitted radiance of the nearest bin
     // of the sky of the cluster it left from. A ray whose origin is in
     // no cluster, or in one with no sky, is counted and reported.
@@ -320,6 +332,7 @@ fn bake_one(
         mesh: &input.mesh,
         pages: &pages,
         suns: &suns,
+        transfer: light.transfer,
         sky: &sky,
         sky_table: Some(light_bake::gpu_paths::SkyTable {
             dirs: &transport.sky_dirs,
@@ -416,6 +429,26 @@ fn page_spec(p: &PageInfo) -> PageSpec {
     }
 }
 
+/// Sets each sun's strength to the fit's scale for it (`fitted`, in
+/// `sources`' order, page units). The fit's suns are the transport's and
+/// the bake's are the scenario's skies, so each is found by its direction.
+/// The sky's own colour times power is not the strength: its scale is the
+/// source game's (03a's about 47, a converted Halo 1 sky's about 1).
+fn fitted_suns(suns: &mut [SunBake], sources: &[light_bake::SunLight], fitted: &[light_bake::V3]) -> Result<()> {
+    for s in suns {
+        let best = sources
+            .iter()
+            .zip(fitted)
+            .map(|(f, k)| (light_bake::dot(f.direction, s.direction), *k))
+            .max_by(|a, b| a.0.total_cmp(&b.0));
+        match best {
+            Some((cos, k)) if cos > 0.9999 => s.colour = k,
+            _ => bail!("sky {} light {} is not among the fit's suns", s.sky, s.light),
+        }
+    }
+    Ok(())
+}
+
 fn suns(input: &ReceiversInput) -> Vec<SunBake> {
     input
         .suns
@@ -429,10 +462,24 @@ fn suns(input: &ReceiversInput) -> Vec<SunBake> {
         .collect()
 }
 
+/// Whether a cached transport was traced for the `receivers` this BSP
+/// loads; a fit on another set would misalign (the reason on stderr).
+fn same_receivers(t: &Transport, receivers: usize, name: &str, bsp: usize) -> bool {
+    let same = t.receivers.len() == receivers;
+    if !same {
+        eprintln!(
+            "{name} BSP {bsp}: the transport cache has {} receivers, this BSP loads {receivers}; traced again",
+            t.receivers.len()
+        );
+    }
+    same
+}
+
 /// The BSP's transport and the surfels' fitted radiance, from the
 /// `transport.h2gi` in `dir`: `None` when there is none, or when it is not
-/// this BSP's (with the reason on stderr).
-fn load_cache(dir: &Path, key: &cache::Key, name: &str, bsp: usize) -> Option<(Transport, cache::Baseline)> {
+/// this BSP's (with the reason on stderr). The fit is `None` for a cache
+/// whose trace reads but whose fit does not (`cache::TRACE_SINCE`).
+fn load_cache(dir: &Path, key: &cache::Key, name: &str, bsp: usize) -> Option<(Transport, Option<cache::Baseline>)> {
     let path = dir.join(cache::FILE);
     let bytes = match std::fs::read(&path) {
         Ok(b) => b,
@@ -459,16 +506,20 @@ fn load_cache(dir: &Path, key: &cache::Key, name: &str, bsp: usize) -> Option<(T
         );
         return None;
     }
+    let Some(baseline) = baseline else {
+        eprintln!("{name} BSP {bsp}: {}: an older fit; the trace is kept and fitted again", path.display());
+        return Some((transport, None));
+    };
     if baseline.surfels.len() != transport.surfels.len() {
         eprintln!(
-            "{name} BSP {bsp}: {} has {} fitted surfels for {}; ignored",
+            "{name} BSP {bsp}: {} has {} fitted surfels for {}; fitted again",
             path.display(),
             baseline.surfels.len(),
             transport.surfels.len()
         );
-        return None;
+        return Some((transport, None));
     }
-    Some((transport, baseline))
+    Some((transport, Some(baseline)))
 }
 
 /// Writes the cache beside the bundle, staged and renamed.

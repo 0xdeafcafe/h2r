@@ -1,4 +1,5 @@
 //! The native editor for a weapon's authored first-person VR pose.
+use crate::theme;
 use agent_proto::vr_grip::VrGripArm;
 use dear_imgui_rs::Ui;
 use dear_imgui_wgpu::ExternalTextureId;
@@ -32,7 +33,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, 
         active |= centimetres(ui, "Contact (cm)", &mut draft.grip.p);
 
         let mut supported = draft.grip.support.is_some();
-        if ui.checkbox("Support hand", &mut supported) {
+        if theme::checkbox(ui, &"Support hand", &mut supported) {
             draft.grip.support = supported.then_some(agent_proto::vr_grip::VrGripSupport {
                 retail_palm: draft.grip.p, offset: [0.0; 3], settle_s: 0.0, shoulder: None,
             });
@@ -43,7 +44,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, 
             ui.input_float("Aim settling time (s)", &mut support.settle_s);
             active |= ui.is_item_active();
             let mut shouldered = support.shoulder.is_some();
-            if ui.checkbox("Shoulder contact", &mut shouldered) {
+            if theme::checkbox(ui, &"Shoulder contact", &mut shouldered) {
                 support.shoulder = shouldered.then_some([0.0; 3]);
             }
             if let Some(contact) = &mut support.shoulder {
@@ -60,7 +61,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, 
         ui.input_float("Roll (°)", &mut draft.barrel.roll_deg);
         active |= ui.is_item_active();
         let mut muzzle = draft.barrel.tip.is_some();
-        if ui.checkbox("Muzzle position", &mut muzzle) {
+        if theme::checkbox(ui, &"Muzzle position", &mut muzzle) {
             draft.barrel.tip = muzzle.then_some([0.0; 3]);
         }
         if let Some(tip) = draft.barrel.tip.as_mut() {
@@ -303,8 +304,9 @@ fn arm(ui: &Ui, label: &str, current: &mut VrGripArm) {
         VrGripArm::Hide => "Hidden",
         VrGripArm::HideUntracked => "Hide when untracked",
     };
-    ui.set_next_item_width(175.0);
-    if let Some(_combo) = ui.begin_combo(label, name(*current)) {
+    ui.text(label);
+    ui.same_line();
+    if let Some(_combo) = theme::combo(ui, &format!("##{label}"), name(*current), 175.0) {
         for option in [VrGripArm::Rigid, VrGripArm::Hide, VrGripArm::HideUntracked] {
             if ui
                 .selectable_config(name(option))

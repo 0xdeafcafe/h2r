@@ -14,6 +14,7 @@
 //! and Redo take the bitmap's document (`Action::UndoDoc`), its paint and
 //! shape steps beside the bitmap's own writes.
 
+use crate::ui::controls;
 use std::path::PathBuf;
 
 use bitmap_edit::{Adjust, BitmapOp, Channel, LayerId, Rect, Turn};
@@ -251,8 +252,7 @@ pub fn canvas(
     ui.text_disabled(format!("{} {}", h.kind, h.format));
     if h.images > 1 {
         ui.same_line();
-        ui.set_next_item_width(90.0);
-        if let Some(_c) = ui.begin_combo("##tex-image", format!("Image {}", layer.image)) {
+        if let Some(_c) = theme::combo(ui, &"##tex-image", &format!("Image {}", layer.image), 90.0) {
             for i in 0..h.images {
                 if ui
                     .selectable_config(format!("Image {i}##tex-img-{i}"))
@@ -266,8 +266,7 @@ pub fn canvas(
     }
     if h.faces.len() > 1 {
         ui.same_line();
-        ui.set_next_item_width(90.0);
-        if let Some(_c) = ui.begin_combo("##tex-face", format!("Face {}", layer.face)) {
+        if let Some(_c) = theme::combo(ui, &"##tex-face", &format!("Face {}", layer.face), 90.0) {
             for &f in &h.faces {
                 if ui
                     .selectable_config(format!("Face {f}##tex-face-{f}"))
@@ -679,13 +678,13 @@ pub fn inspector(
         }
         ui.text("Channels");
         ui.same_line();
-        ui.checkbox("R##tex-r", &mut t.channels.r);
+        theme::checkbox(ui, &"R##tex-r", &mut t.channels.r);
         ui.same_line();
-        ui.checkbox("G##tex-g", &mut t.channels.g);
+        theme::checkbox(ui, &"G##tex-g", &mut t.channels.g);
         ui.same_line();
-        ui.checkbox("B##tex-b", &mut t.channels.b);
+        theme::checkbox(ui, &"B##tex-b", &mut t.channels.b);
         ui.same_line();
-        ui.checkbox("A##tex-a", &mut t.channels.a);
+        theme::checkbox(ui, &"A##tex-a", &mut t.channels.a);
         if !t.channels.any() {
             t.channels.a = true;
         }
@@ -760,8 +759,7 @@ pub fn inspector(
             });
         }
         ui.separator();
-        ui.set_next_item_width(110.0);
-        if let Some(_c) = ui.begin_combo("##tex-copy-from", channel_label(st.copy_from)) {
+        if let Some(_c) = theme::combo(ui, &"##tex-copy-from", &channel_label(st.copy_from), 110.0) {
             for ch in Channel::ALL {
                 if ui
                     .selectable_config(format!("{}##tex-copy-{}", channel_label(ch), ch.name()))
@@ -938,7 +936,9 @@ fn image_shape(
     ui.input_int("H##tex-resize-h", &mut size[1]);
     ui.set_next_item_width(140.0);
     let preview = format!("{format:?}");
-    if let Some(_c) = ui.begin_combo("Format##tex-resize-format", &preview) {
+    ui.text("Format");
+    ui.same_line();
+    if let Some(_c) = theme::combo(ui, "##tex-resize-format", &&preview, 160.0) {
         for f in FORMATS {
             let label = format!("{f:?}");
             if ui.selectable_config(&label).selected(f == *format).build() {
@@ -1004,10 +1004,7 @@ fn image_shape(
     if let Some(why) = &movable {
         ui.text_disabled(format!("No image can be added: {why}"));
     }
-    if let Some(_node) = ui
-        .tree_node_config("##tex-sequences")
-        .label(format!("Sequences ({})", sequences.len()))
-        .push()
+    if let Some(_node) = theme::tree_node(ui, "##tex-sequences", &format!("Sequences ({})", sequences.len()), dear_imgui_rs::TreeNodeFlags::empty())
     {
         if sequences.is_empty() {
             ui.text_disabled("None: the bitmap's images are picked by index.");
@@ -1108,7 +1105,7 @@ fn sequence_rows(
         if s.added { " (added)" } else { "" },
         s.index,
     );
-    let Some(_node) = ui.tree_node_config(&title).push() else {
+    let Some(_node) = theme::tree_node(ui, &title, &title, dear_imgui_rs::TreeNodeFlags::empty()) else {
         return;
     };
     let d = ui.begin_disabled_with_cond(locked);
@@ -1184,7 +1181,7 @@ fn sequence_rows(
             done |= ui.is_item_deactivated_after_edit();
             ui.same_line();
         }
-        if ui.small_button(format!("{} Remove##tex-sp-rm-{}-{k}", icon::TRASH, s.index)) {
+        if controls::ghost(ui, &format!("{} Remove", icon::TRASH), &format!("tex-sp-rm-{}-{k}", s.index)) {
             remove = Some(k);
         }
         if done {

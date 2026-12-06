@@ -13,8 +13,9 @@
 //! | bitmaps | `h3_assets::store::to_store`, each `bitm` of the map | `halo3\<path>.bitm` |
 //! | sounds | `h3_assets::sounds::looping_to_store` and `environment_to_store`, each background sound and sound environment the structure BSPs' acoustics palettes name | `halo3\<path>.lsnd`, the `.snd!` it names, `halo3\<path>.snde` |
 //! | structure | `h3convert::structure::convert` and `to_store`, each structure BSP | `halo3\<bsp path>.sbsp` and `.ltmp` |
-//! | lightmaps | [`lightmaps`]: each structure BSP's lighting through `h3convert::lighting::convert`, and its native materials' maps through `h3convert::textures::pack` | `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm`, `<data>/materials/<stem>-bsp<N>/textures.h2tp` |
-//! | level | [`crate::h3_store_level::level`]: the placed objects, the Spartan's models and graphs (`h3convert::characters::convert_spartan`), the Halo 3 weapons and equipment of the `halo3` sandbox rows (`h3convert::arsenal`), the native Halo 3 shaders and the placeholder shaders, `h3convert::scenario::convert`, the entry | `halo3\<path>.weap`, `.eqip`, `.proj`, `.jpt!` and their models, `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml` |
+//! | lightmaps | [`lightmaps`]: each structure BSP's lighting through `h3convert::lighting::convert` | `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm` |
+//! | level | [`crate::h3_store_level::level`]: the placed objects, the Spartan's models and graphs (`h3convert::characters::convert_spartan`), the Halo 3 weapons and equipment of the `halo3` sandbox rows (`h3convert::arsenal`), its vehicles (`h3convert::vehicles`, each written over Halo 2's of its kind), the native Halo 3 shaders (the structure's and the object models') and the placeholder shaders, `h3convert::scenario::convert`, the entry | `halo3\<path>.weap`, `.eqip`, `.proj`, `.jpt!`, `.vehi` and their models, `halo3\<rm path>@<chart>.rmsh`, `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml` |
+//! | texture packs | [`texture_packs`]: each structure BSP's native materials' maps and the level's object materials' through `h3convert::textures::pack` | `<data>/materials/<stem>-bsp<N>/textures.h2tp` |
 //!
 //! A tag that does not convert (an interleaved bitmap, an image with no pixels
 //! in the file, a BSP the writer refuses) is a named error recorded under its
@@ -48,7 +49,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 22;
+pub const CONVERTER: u32 = 26;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
@@ -63,8 +64,9 @@ bitmap and every structure BSP, then the scenario (its starts, netgame flags
 and items, with the level's authored fog from content/halo3/levels/<map>.toml
 and its items from the sandbox rows), and enters the level: the game lists
 it and builds it on load under the halo1 and halo2 sandboxes. It converts
-the Halo 3 weapons and equipment the halo3 sandbox rows name (with their
-projectiles, damage and world models) for a build under the halo3 sandbox. Halo 2 must be
+the Halo 3 weapons, equipment and vehicles the halo3 sandbox rows name
+(with their projectiles, damage, models and graphs) for a build under the
+halo3 sandbox; each vehicle is written over Halo 2's of its kind. Halo 2 must be
 extracted into the store first (h2 tags extract): the level is written over
 a retail level's elements and names Halo 2's items. A tag that does not
 convert, and each placement or field the scenario conversion leaves out, is
@@ -130,6 +132,9 @@ pub struct MapReport {
     pub sounds: SoundStep,
     /// The structure BSP tags put (each BSP is an `sbsp` and an `ltmp`).
     pub bsps: Counts,
+    /// The streams each structure's render meshes name that the conversion
+    /// leaves out (`structure::Converted::left_out`): named losses.
+    pub structure_losses: Vec<String>,
     /// Each structure BSP's lightmap bundle and texture pack written
     /// (`lightmaps`).
     pub lightmaps: Vec<String>,
@@ -357,12 +362,20 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         sounds(&mut store, &source, &mut set, &mut report);
         crate::h3_store_hud::hud(&mut store, &source, &mut set, &mut report);
         let (bsps, materials) = structures(&mut store, &source, &mut set, &globals, &mut report, &mut variants);
-        lightmaps(r.data, &source.stem, &mut set, bsps.len(), &mut report);
+        let checksums = lightmaps(r.data, &source.stem, &mut set, bsps.len(), &mut report);
         for (key, why) in &report.errors {
             store.record_error(&source.stem, key, why).map_err(|e| anyhow!("{e}"))?;
         }
         let inputs = LevelInputs { content: r.content, root: &root, bsps: &bsps, materials: &materials, halo2_globals: &globals };
         report.level = h3_store_level::level(&mut store, &source, &mut set, &inputs, &mut variants);
+        // The packs after the level: its object models name more native
+        // materials, whose maps join each BSP's pack.
+        let objects: Vec<String> = report.level.object_methods.iter().cloned().collect();
+        let before = report.errors.len();
+        texture_packs(r.data, &source.stem, &mut set, &checksums, &objects, &mut report);
+        for (key, why) in &report.errors[before..] {
+            store.record_error(&source.stem, key, why).map_err(|e| anyhow!("{e}"))?;
+        }
         say(report.line());
         for (key, why) in &report.errors {
             say(format!("  {key}: {why}"));
@@ -373,6 +386,9 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         say(format!("  {}", report.hud.line()));
         for l in &report.hud.losses {
             say(format!("  hud {l}"));
+        }
+        for line in &report.structure_losses {
+            say(format!("  {line}"));
         }
         for line in &report.lightmaps {
             say(format!("  {line}"));
@@ -628,6 +644,9 @@ fn structures<R: std::io::Read + std::io::Seek>(
         for why in &c.acoustics.lost {
             report.sounds.notes.push(format!("{key}: {why}"));
         }
+        for (why, pieces) in &c.left_out {
+            report.structure_losses.push(format!("{key}: {why} ({pieces} piece(s))"));
+        }
         materials.extend(h3_store_level::material_keys(&c));
         refs.push(put.then(|| h3_store_level::bsp_ref(&c)));
     }
@@ -637,20 +656,20 @@ fn structures<R: std::io::Read + std::io::Seek>(
 /// Every structure BSP's lighting as a Halo 3 lightmap bundle, written to
 /// `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm`, where the game's
 /// native world finds it by its structure checksum
-/// (docs/tools/h3/lighting.md, "The bundle"), and the maps its native
-/// materials read as its texture pack, `<data>/materials/<stem>-bsp<N>/`
-/// (docs/tools/h3/materials.md, "The texture pack"). A BSP whose lighting
-/// or pack does not convert, and each map the pack leaves out, is a named
-/// error under its `ltmp` key; the import goes on.
+/// (docs/tools/h3/lighting.md, "The bundle"). A BSP whose lighting does
+/// not convert is a named error under its `ltmp` key; the import goes on.
+/// Returns each BSP's structure checksum, `None` for one whose bundle did
+/// not write.
 fn lightmaps<R: std::io::Read + std::io::Seek>(
     data: &std::path::Path,
     stem: &str,
     set: &mut h3map::resource::MapSet<R>,
     bsps: usize,
     report: &mut MapReport,
-) {
+) -> Vec<Option<u32>> {
     let prefix = Game::Halo3.prefix();
     let names = structure::bsp_names(set).unwrap_or_default();
+    let mut checksums = Vec::with_capacity(bsps);
     for n in 0..bsps {
         let name = names.get(n).cloned().unwrap_or_else(|| format!("bsp{n}"));
         let key = structure::key(prefix, FourCC(*b"ltmp"), &name);
@@ -682,13 +701,37 @@ fn lightmaps<R: std::io::Read + std::io::Seek>(
             }
             Err(why) => {
                 report.errors.push((key.clone(), format!("lightmap bundle: {why}")));
+                checksums.push(None);
                 continue;
             }
         };
-        // The maps the BSP's native materials read: beside the map, not in
-        // it (docs/tools/h3/materials.md, "The texture pack").
+        checksums.push(Some(checksum));
+    }
+    checksums
+}
+
+/// The maps each structure BSP's native materials read, and those of the
+/// level's object materials (`objects`, render method paths), as the BSP's
+/// texture pack, `<data>/materials/<stem>-bsp<N>/`: beside the map, not in
+/// it (docs/tools/h3/materials.md, "The texture pack"). `checksums` are
+/// [`lightmaps`]'; a BSP with none has no pack. A pack that does not write,
+/// and each map it leaves out, is a named error under the BSP's `ltmp` key.
+fn texture_packs<R: std::io::Read + std::io::Seek>(
+    data: &std::path::Path,
+    stem: &str,
+    set: &mut h3map::resource::MapSet<R>,
+    checksums: &[Option<u32>],
+    objects: &[String],
+    report: &mut MapReport,
+) {
+    let prefix = Game::Halo3.prefix();
+    let names = structure::bsp_names(set).unwrap_or_default();
+    for (n, checksum) in checksums.iter().enumerate() {
+        let Some(checksum) = *checksum else { continue };
+        let name = names.get(n).cloned().unwrap_or_else(|| format!("bsp{n}"));
+        let key = structure::key(prefix, FourCC(*b"ltmp"), &name);
         let packed = catch_unwind(AssertUnwindSafe(|| {
-            let p = h3convert::textures::pack(set, n, checksum).map_err(|e| e.to_string())?;
+            let p = h3convert::textures::pack(set, n, checksum, objects).map_err(|e| e.to_string())?;
             let path = content::texture_pack::path_for(data, stem, n as u16);
             p.pack.write(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             Ok::<_, String>((path, p))

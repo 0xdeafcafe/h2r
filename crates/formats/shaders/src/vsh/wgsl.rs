@@ -356,6 +356,16 @@ fn xvs_lit(s: vec4f) -> vec4f {
 // 1x that sliver covers few pixel centres, at 4x it is a quarter of a host
 // pixel wide and shows as a see-through line along the seam
 // (docs/rewrites/native-render/post/high-resolution.md, "Subpixel snapping and cracks").
+//
+// A z inside the range is held at most `XVS_FAR_HOLD` (1 - 2^-20) of w. The
+// host clips each fragment's interpolated depth, not just the vertices: a
+// draw with every vertex on the far plane (a full-screen pass at z = w =
+// Zmax) interpolates to 1 + an ulp on some pixels and those drop out. On
+// Apple GPUs that is a 32x32-pixel tile pattern in one of the quad's two
+// triangles (docs/formats/shaders/shaders.md, "Position fixup").
+// A Z-buffered draw stores the held z (the last 16 D24 steps fold into
+// one); a W-buffered one stores w, and its z only clips.
+const XVS_FAR_HOLD: f32 = 0.9999990463256836;
 fn xvs_fixup(p: vec4f) -> vec4f {
     let shift = vec2f(xvs.viewport.w, xvs.clip.w);
     let window = p.xy * xvs.ui_transform.xy + xvs.ui_transform.zw;
@@ -366,7 +376,7 @@ fn xvs_fixup(p: vec4f) -> vec4f {
     let w = xvs_clamp_away(p.w);
     let zn = p.z / xvs.viewport.z;
     let over = bitcast<i32>(p.z) > bitcast<i32>(xvs.viewport.z);
-    let z = select(min(zn, 1.0), max(zn, bitcast<f32>(0x3f800001u)), over);
+    let z = select(min(zn, XVS_FAR_HOLD), max(zn, bitcast<f32>(0x3f800001u)), over);
     let n = vec3f(2.0 * xy.x / xvs.viewport.x - 1.0, 1.0 - 2.0 * xy.y / xvs.viewport.y, z);
     if (xvs.clip.z != 0.0) {
         // W-buffered: the depth is w (written by the fragment stage), and
@@ -392,7 +402,9 @@ fn xvs_fixup(p: vec4f) -> vec4f {
         if (lo < 0.0 && xvs.clip.z == 1.0) {
             return vec4f(n.xy * w, zn * w, w);
         }
-        let z = select(hi / (hi - lo) * (w - lo), 0.5 * w, xvs.clip.z == 2.0);
+        let zw = hi / (hi - lo) * (w - lo);
+        let held = select(zw, min(zw, XVS_FAR_HOLD * w), w <= hi);
+        let z = select(held, 0.5 * w, xvs.clip.z == 2.0);
         return vec4f(n.xy * w, z, w);
     }
     return vec4f(n * w, w);

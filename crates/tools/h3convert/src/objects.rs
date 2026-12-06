@@ -530,6 +530,104 @@ pub fn hlmt_root_animated(
     physics: Option<TagId>,
     animation: Option<TagId>,
 ) -> Result<Block> {
+    hlmt_root_variants(h1, render, coll, physics, animation, &[])
+}
+
+/// A model variant of a Halo 2 `hlmt` (`hlmt +0x50`, `0x38` each;
+/// docs/formats/tags/objects.md "Variant"): its name, per hlmt region
+/// (index into the render model's regions) the permutations it draws
+/// (render permutation index, probability), and the objects it attaches
+/// (parent marker, child marker, the child object).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HlmtVariant {
+    pub name: String,
+    pub regions: Vec<(usize, Vec<(usize, f32)>)>,
+    pub objects: Vec<(String, String, FourCC, TagId)>,
+}
+
+/// The most regions a variant's region map (`+4`, 16 signed bytes) sends.
+pub const VARIANT_REGIONS: usize = 16;
+
+/// The `variants` block of a Halo 2 `hlmt` from `variants`, the region
+/// names of `h1`'s render model. Each variant region names its hlmt
+/// region (`+0`, `+4` the index) and the region map (`+4 + region`) sends
+/// that region back to it, -1 for a region the variant does not list (the
+/// checks of docs/formats/tags/objects.md). A permutation's `+4` holds its
+/// render permutation index (V: `0` on every `base` of the retail
+/// warthog's variants; Halo 3's `runtime_model_permutation_index` at the
+/// same offset). The variant region's `+6` is -1 as on every retail
+/// region (Halo 3's `parent_variant_index`). An error when a variant
+/// lists a region past [`VARIANT_REGIONS`].
+pub fn hlmt_variants(h1: &h1_assets::models::h1::Model, variants: &[HlmtVariant]) -> Result<Vec<Record>> {
+    let d = def(b"hlmt");
+    let vd = d.child("variants").expect("hlmt variants");
+    let rd = d.child("variants.regions").expect("hlmt variant regions");
+    let pd = d.child("variants.regions.permutations").expect("hlmt variant permutations");
+    let od = d.child("variants.objects").expect("hlmt variant objects");
+    let mut out = Vec::new();
+    for v in variants {
+        let mut e = defs::default_record(vd);
+        set(&mut e, "name", Val::text(&v.name))?;
+        let mut map = [-1i64; VARIANT_REGIONS];
+        let mut regions = Vec::new();
+        for (k, (region, perms)) in v.regions.iter().enumerate() {
+            let g = h1
+                .regions
+                .get(*region)
+                .ok_or_else(|| invalid(format!("variant {}: region {region} is not in the model", v.name)))?;
+            if *region >= VARIANT_REGIONS {
+                return Err(invalid(format!(
+                    "variant {}: region {region} ({}) is past the region map's {VARIANT_REGIONS}",
+                    v.name, g.name
+                )));
+            }
+            map[*region] = k as i64;
+            let mut q = defs::default_record(rd);
+            set(&mut q, "region", Val::text(&g.name))?;
+            set(&mut q, "model_region", Val::Int(*region as i64))?;
+            set(&mut q, "@0x6", Val::Bytes(vec![0xff, 0xff]))?;
+            let mut ps = Vec::new();
+            for (p, probability) in perms {
+                let name = &g
+                    .permutations
+                    .get(*p)
+                    .ok_or_else(|| invalid(format!("variant {}: region {} has no permutation {p}", v.name, g.name)))?
+                    .name;
+                let mut x = defs::default_record(pd);
+                set(&mut x, "permutation", Val::text(name))?;
+                set(&mut x, "@0x4", Val::Bytes(vec![*p as u8, 0, 0, 0]))?;
+                set(&mut x, "probability", Val::Float(*probability))?;
+                ps.push(x);
+            }
+            set(&mut q, "permutations", Val::Block(ps))?;
+            regions.push(q);
+        }
+        set(&mut e, "region_map", Val::List(map.iter().map(|&i| Val::Int(i)).collect()))?;
+        set(&mut e, "regions", Val::Block(regions))?;
+        let mut objects = Vec::new();
+        for (parent, child, group, object) in &v.objects {
+            let mut o = defs::default_record(od);
+            set(&mut o, "string_0", Val::text(parent))?;
+            set(&mut o, "string_4", Val::text(child))?;
+            set(&mut o, "object", Val::tag(*group, *object))?;
+            objects.push(o);
+        }
+        set(&mut e, "objects", Val::Block(objects))?;
+        out.push(e);
+    }
+    Ok(out)
+}
+
+/// [`hlmt_root_animated`] with the model variants `variants`
+/// ([`hlmt_variants`]).
+pub fn hlmt_root_variants(
+    h1: &h1_assets::models::h1::Model,
+    render: TagId,
+    coll: Option<(TagId, &Collision, &[(String, i16)])>,
+    physics: Option<TagId>,
+    animation: Option<TagId>,
+    variants: &[HlmtVariant],
+) -> Result<Block> {
     let d = def(b"hlmt");
     let mut r = defs::default_record(d);
     set(&mut r, "render_model", Val::tag(FourCC(*b"mode"), render))?;
@@ -578,6 +676,9 @@ pub fn hlmt_root_animated(
         regions.push(e);
     }
     set(&mut r, "regions", Val::Block(regions))?;
+    if !variants.is_empty() {
+        set(&mut r, "variants", Val::Block(hlmt_variants(h1, variants)?))?;
+    }
     let mut root = built(d, &r)?;
     if let Some((_, c, globals)) = coll {
         let mut b = Block::zeroed(HLMT_MATERIAL * c.materials.len());

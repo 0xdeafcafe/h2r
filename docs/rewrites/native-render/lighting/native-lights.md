@@ -450,6 +450,32 @@ view does not hold`) and left out, and the light draws over the rest.
 - **Stencil.** Layers 11, 14, 12 and 13 each follow stencil mode 0, so their passes draw with the test off. A light pass whose implementation sets a stencil state of its own draws it (`PassState::stencil`, in the light pipeline and the packet's reference); its words must be set whole or the pass is refused `Unset` (`LightRefusal::State`). No pass on the disc sets one ([vibey-lighting.md](vibey-lighting.md), "Stencil: every use, named"). Elsewhere a depth with no stencil aspect draws with the test off, as on D3D (`fog_gpu::layer_stencil`), and object, first-person, decal and sky draws take the stencil they are given ([native-objects-first-person.md](../objects/native-objects-first-person.md), "Host").
 - **Shadows.** Layer 10's casters draw into a depth texture of our own from the light's projection (`0x00048ee0`, ported as a pure function), as [native-shadows.md](native-shadows.md) describes. Layer 11's receivers mark the shadow in the view target's alpha (`GREATER`), and layers 12 and 13 read it, as retail does ("Dynamic shadows from a light").
 
+### Stage textures
+
+A material's light passes are one GPU pass per program
+(`light_gpu::LightGpu`): layers 12 and 13, layer 11's receivers with
+their Sharp and local programs, layer 14 and layer 10's casters, for each
+light type that reaches the material. They sample the same bitmaps, so
+the material worker (`native_lights_glue/materials.rs`, `Worker::compiled`)
+takes each bitmap stage's texture from one pool
+(`light_stage_pool::StagePool`, through `light_gpu::pooled_stage`): one
+upload per image, keyed by model set, stage, bitmap, image and the signed
+channels its upload biases.
+
+| Pool entry | Kept |
+|---|---|
+| Leased: a live pass holds it (`light_stage_pool::Lease`) | while any pass holds it |
+| Idle | least recently used out first, past `IDLE_BUDGET` (256 MiB) |
+
+The pool's bytes are the live passes' distinct images plus at most the
+idle budget, whatever number of lights is in view. Its total is the
+`native.light_stage_texture_bytes` probe. A live edit of a world image
+drops its pool entries (`Resolver::refresh_images`), and a pass holding a
+pooled texture takes the edit in a texture of its own, as a retained pass
+does (`LightGpu::edit_image`), since other passes sample the pooled one.
+Tests: `light_stage_pool::tests`,
+`pooled_passes_of_one_image_share_its_texture` (`light_gpu.rs`).
+
 ## Rules and limits
 
 - A whole scene group of layer 12 or 13 can skip its handlers for both structure and model entries. Individual indexed emissions keep the handler's ordering and use its resolved draw as the fallback.

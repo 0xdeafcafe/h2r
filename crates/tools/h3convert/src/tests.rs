@@ -295,12 +295,14 @@ fn a_resource_s_buffers_and_mesh_decode() {
                 kind: 2,
                 index_start: 0,
                 index_count: 3,
+                water: false,
             },
             PartDef {
                 material: 1,
                 kind: 2,
                 index_start: 3,
                 index_count: 3,
+                water: false,
             },
         ],
     };
@@ -357,7 +359,7 @@ fn side_streams(side: Vec<VertexBuffer>) -> (Buffers, MeshDef) {
         vertex_buffers: slots,
         index_buffer: 0,
         primitive: TRIANGLE_LIST,
-        parts: vec![PartDef { material: 0, kind: 0, index_start: 0, index_count: 9 }],
+        parts: vec![PartDef { material: 0, kind: 0, index_start: 0, index_count: 9, water: false }],
     };
     (buffers, mesh)
 }
@@ -406,6 +408,64 @@ fn a_side_stream_of_the_wrong_shape_is_refused() {
     let e = decode_mesh(&b, &mesh, None, None).unwrap_err().to_string();
     assert!(e.contains("vertex declaration 3"), "{e}");
     assert_eq!(side_stream(DECL_PRT_AMBIENT, 867), Some((4, 217, "ambient PRT occlusion")));
+}
+
+/// The fan of [`side_streams`] with its last two triangles a water part,
+/// and water streams naming `corners` (vertex, water vertex) per triangle
+/// over `water_vertices`.
+fn water_mesh(corners: &[[(u16, u16); 3]], water_vertices: u32) -> (Buffers, MeshDef) {
+    let triangles = VertexBuffer {
+        count: corners.len() as u32,
+        declaration: DECL_WATER_TRIANGLE,
+        stride: 12,
+        data: corners.iter().flatten().flat_map(|&(v, w)| [v.to_be_bytes(), w.to_be_bytes()]).flatten().collect(),
+    };
+    let vertices = VertexBuffer {
+        count: water_vertices,
+        declaration: DECL_WATER_VERTEX,
+        stride: 36,
+        data: (0..water_vertices * 9).flat_map(|k| (k as f32).to_be_bytes()).collect(),
+    };
+    let (b, mut mesh) = side_streams(vec![triangles, vertices]);
+    mesh.parts = vec![
+        PartDef { material: 0, kind: 2, index_start: 0, index_count: 3, water: false },
+        PartDef { material: 1, kind: 3, index_start: 3, index_count: 6, water: true },
+    ];
+    (b, mesh)
+}
+
+#[test]
+fn a_mesh_s_water_streams_are_checked_against_its_water_parts_and_named() {
+    // Riverworld's river: declaration 26 in slot 6 failed the structure BSP.
+    let good = [[(0, 0), (2, 1), (3, 2)], [(0, 0), (3, 2), (4, 3)]];
+    let (b, mesh) = water_mesh(&good, 4);
+    let m = decode_mesh(&b, &mesh, None, None).unwrap();
+    assert_eq!((m.vertices.len(), m.triangle_count()), (5, 3), "every triangle draws, the water too");
+    assert_eq!(m.parts[1].triangles, vec![[0, 2, 3], [0, 3, 4]]);
+    assert_eq!(m.left_out.len(), 2, "{:?}", m.left_out);
+    assert!(m.left_out[0].contains("water triangles (declaration 26)"), "{:?}", m.left_out);
+    assert!(m.left_out[1].contains("water vertices (declaration 27)"), "{:?}", m.left_out);
+    // The same corners in another order are the same triangle.
+    let turned = [[(2, 1), (3, 2), (0, 0)], [(0, 0), (3, 2), (4, 3)]];
+    assert!(decode_mesh(&water_mesh(&turned, 4).0, &mesh, None, None).is_ok());
+    for (why, corners, n) in [
+        ("a triangle the water part does not draw", [[(0, 0), (1, 1), (2, 2)], good[1]], 4),
+        ("a water vertex past the stream", good, 3),
+        ("a water vertex no triangle names", good, 5),
+        ("a vertex with two water vertices", [good[0], [(0, 3), (3, 2), (4, 0)]], 4),
+    ] {
+        let (b, _) = water_mesh(&corners, n);
+        assert!(decode_mesh(&b, &mesh, None, None).is_err(), "{why}");
+    }
+    // One triangle short of the water part.
+    let (b, _) = water_mesh(&good[..1], 3);
+    assert!(decode_mesh(&b, &mesh, None, None).is_err());
+    // One water stream without the other.
+    let (mut b, _) = water_mesh(&good, 4);
+    b.vertex.pop();
+    let mut alone = mesh.clone();
+    alone.vertex_buffers[3] = -1;
+    assert!(decode_mesh(&b, &alone, None, None).is_err());
 }
 #[test]
 fn a_block_with_elements_and_no_fixup_is_an_error() {
@@ -552,11 +612,19 @@ fn an_instance_goes_to_the_cluster_holding_it_or_the_nearest() {
 #[test]
 fn render_method_groups_pick_the_part_kind() {
     use h1convert::structure::{PART_KIND, PART_KIND_DECAL, PART_KIND_TRANSPARENT};
+    use tags::h3_shader::BlendMode;
     let g = |s| h3map::FourCc::new(s).unwrap();
-    assert_eq!(structure::part_kind(g("rmsh")), PART_KIND);
-    assert_eq!(structure::part_kind(g("rmtr")), PART_KIND);
-    assert_eq!(structure::part_kind(g("rmd ")), PART_KIND_DECAL);
-    assert_eq!(structure::part_kind(g("rmhg")), PART_KIND_TRANSPARENT);
+    let opaque = BlendMode::OPAQUE;
+    assert_eq!(structure::part_kind(g("rmsh"), opaque), PART_KIND);
+    assert_eq!(structure::part_kind(g("rmtr"), opaque), PART_KIND);
+    assert_eq!(structure::part_kind(g("rmd "), opaque), PART_KIND_DECAL);
+    assert_eq!(structure::part_kind(g("rmhg"), opaque), PART_KIND_TRANSPARENT);
+    // A blended material's parts sort with the transparents: glass
+    // (alpha_blend, pre_multiplied_alpha) and any other blend.
+    for mode in [BlendMode::ADDITIVE, BlendMode::ALPHA_BLEND, BlendMode::PRE_MULTIPLIED_ALPHA, BlendMode::DOUBLE_MULTIPLY] {
+        assert_eq!(structure::part_kind(g("rmsh"), mode), PART_KIND_TRANSPARENT, "{mode:?}");
+    }
+    assert_eq!(structure::part_kind(g("rmd "), BlendMode::ALPHA_BLEND), PART_KIND_DECAL);
 }
 
 /// Halo 2's global materials as a base map lists them, for the tests: the
@@ -680,6 +748,7 @@ pub(crate) fn invented(place: Placement) -> structure::Converted {
         },
         flipped: false,
         losses: Losses::default(),
+        left_out: Default::default(),
         scaled_definitions: 0,
         visibility: Default::default(),
         spill_parents: Vec::new(),
@@ -1078,13 +1147,18 @@ pub(crate) fn guardian() -> Option<structure::Converted> {
 /// parts' index counts (Guardian's index buffers are lists), read from the
 /// tags apart from the conversion.
 fn guardian_with_tags() -> Option<(structure::Converted, usize)> {
+    converted_with_tags("guardian")
+}
+
+/// [`guardian_with_tags`] for any one-BSP multiplayer map.
+fn converted_with_tags(stem: &str) -> Option<(structure::Converted, usize)> {
     let Some(path) = iso_path() else {
         eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
         return None;
     };
     let mut set = h3map::disc::open_set(
         || std::fs::File::open(&path).map(std::io::BufReader::new),
-        "guardian",
+        stem,
     )
     .unwrap();
     let c = structure::convert(&mut set, 0, "halo3\\").unwrap();
@@ -1188,6 +1262,46 @@ fn disc_guardian_converts_with_the_source_s_triangles_and_vertices() {
     assert!(sbsp.templates.is_empty());
     // One raw block per cluster (identical empty ones are stored once).
     assert!(!sbsp.raws.is_empty() && sbsp.raws.len() <= c.sections.len());
+}
+
+/// Riverworld (Valhalla): its river's cluster meshes name the water
+/// streams (declarations 26 and 27), and its instanced equipment ambient
+/// PRT; the BSP converts with every triangle drawn and those streams named
+/// as losses (docs/tools/h3/geometry.md, "Water streams").
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO) and the Halo 2 disc ($H2_DISC)"]
+fn disc_riverworld_s_bsp_0_converts_with_its_water_streams_left_out() {
+    let Some((c, want)) = converted_with_tags("riverworld") else {
+        return;
+    };
+    eprintln!(
+        "{} pieces, {} vertices, {} triangles, {} clusters ({} spill), {} definitions, {} placements, left out {:?}",
+        c.pieces.len(),
+        c.source.vertices,
+        c.source.triangles,
+        c.sections.len(),
+        c.sections.len() - c.source_clusters,
+        c.definitions.len(),
+        c.placements.len(),
+        c.left_out
+    );
+    assert_eq!(c.source.triangles, want);
+    assert_eq!(c.triangles(), c.source.triangles);
+    // Eleven cluster meshes carry the river: each names both water streams.
+    let count = |what: &str| c.left_out.iter().find(|(k, _)| k.contains(what)).map(|(_, &n)| n);
+    assert_eq!(count("water triangles (declaration 26)"), Some(11));
+    assert_eq!(count("water vertices (declaration 27)"), Some(11));
+    assert!(count("ambient PRT occlusion (declaration 9)").is_some_and(|n| n > 0));
+    // The river's material draws its water parts as transparent.
+    let water = c
+        .materials
+        .iter()
+        .find(|m| m.path.ends_with("riverworld_water_rough"))
+        .expect("the river's material");
+    assert_eq!(water.part_kind, h1convert::structure::PART_KIND_TRANSPARENT);
+    let [sbsp, ltmp] = c.to_store(&disc_halo2_globals()).unwrap();
+    assert_eq!(sbsp.tag.key.path, "halo3\\levels\\multi\\riverworld\\riverworld");
+    assert_eq!(ltmp.tag.key.path, sbsp.tag.key.path);
 }
 
 #[test]
@@ -1411,4 +1525,43 @@ fn disc_guardian_resolves_instances_through_the_written_sbsp() {
     assert_eq!(unkeyed, 0, "the Havok MOPP lacks a surface at a hit");
     assert_eq!(unlisted, 0, "the level MOPP lacks a placement at a hit");
     assert_eq!(physics + off_polygon, hit);
+}
+
+/// Guardian's glass and its light volume blend: the glass platforms are
+/// standard pre-multiplied alpha, the centre platform's glass alpha
+/// blended, the light volume a halogram drawn additive, each a
+/// transparent part (docs/tools/h3/materials.md, "Blend modes").
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardian_glass_and_the_halogram_are_blended() {
+    use h1convert::structure::PART_KIND_TRANSPARENT;
+    use tags::h3_shader::{BlendMode, Family};
+    let Some(c) = guardian() else { return };
+    let Some(path) = iso_path() else { return };
+    let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "guardian").unwrap();
+    let want = [
+        ("levels\\multi\\guardian\\shaders\\guardian_glass_platform", Family::Standard, BlendMode::PRE_MULTIPLIED_ALPHA),
+        ("levels\\multi\\guardian\\shaders\\guardian_glass_liftroom", Family::Standard, BlendMode::PRE_MULTIPLIED_ALPHA),
+        ("levels\\multi\\guardian\\shaders\\guardian_centerplatform_glass", Family::Standard, BlendMode::ALPHA_BLEND),
+        ("levels\\multi\\guardian\\shaders\\guardian_light_volume_a", Family::Halogram, BlendMode::ADDITIVE),
+    ];
+    for (name, family, blend) in want {
+        let id = crate::shader::find(&set.main, name).unwrap_or_else(|| panic!("{name}: not on the disc"));
+        assert_eq!(crate::shader::native_of(&mut set.main, id), Ok((family, blend)), "{name}");
+        let m = c
+            .materials
+            .iter()
+            .find(|m| m.path.eq_ignore_ascii_case(name))
+            .unwrap_or_else(|| panic!("{name}: not a structure material"));
+        assert_eq!((m.native.clone(), m.part_kind), (Ok(family), PART_KIND_TRANSPARENT), "{name}");
+    }
+    // Every other native material stays opaque (a render method may be
+    // more than one structure material).
+    let blended: std::collections::BTreeSet<String> = c
+        .materials
+        .iter()
+        .filter(|m| m.native.is_ok() && m.part_kind == PART_KIND_TRANSPARENT)
+        .map(|m| m.path.to_ascii_lowercase())
+        .collect();
+    assert_eq!(blended.len(), 4, "Guardian's four blended render methods: {blended:?}");
 }

@@ -949,7 +949,9 @@ impl Play {
                 };
                 self.pending_spawn = spawn;
                 self.waiting = Waiting::Launch;
-                app.info(format!("Play: {line} (log: {})", log.display()));
+                // The command line goes to the Log alone; the status line says what started.
+                app.log_only(format!("Play: {line} (log: {})", log.display()));
+                app.info(format!("Game started \u{b7} {}", l.level));
                 Ok(())
             }
             Err(e) => Err(format!("starting {}: {e}", l.h2.display())),

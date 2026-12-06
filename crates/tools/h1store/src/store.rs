@@ -18,6 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use map::FourCC;
 use sha2::{Digest, Sha256};
 use tags::repo::format::decode;
 use tags::repo::store::Stored;
@@ -42,6 +43,19 @@ pub struct IndexEntry {
     pub converter: u32,
     /// The variant's name; `None` for the main file.
     pub variant: Option<String>,
+}
+
+/// Groups a level conversion builds for itself: the scenario, its BSPs and
+/// their lightmaps (`h1convert::scratch::BUILT_HERE`). A BSP's and a
+/// lightmap's key is the base map's path, so every level built on one base
+/// (Blood Gulch, Sidewinder and the Halo PC levels on coagulation) puts the
+/// same key. Each is that level's own: it is never the disc's by key, and
+/// no source order applies; other inputs make a variant the level names.
+pub const LEVEL_OWN: [FourCC; 3] = [FourCC(*b"scnr"), FourCC(*b"sbsp"), FourCC(*b"ltmp")];
+
+/// Whether `key` is of a [`LEVEL_OWN`] group.
+pub fn level_own(key: &TagKey) -> bool {
+    LEVEL_OWN.contains(&key.group)
 }
 
 /// What to do with a key before converting it.
@@ -635,7 +649,9 @@ impl Store {
     pub(crate) fn classify(&self, key: &TagKey, source: &Source, inputs: InputsHash) -> Result<Action> {
         let entries = self.entries(key);
         let main = entries.iter().find(|e| e.variant.is_none());
-        if let Some(m) = main {
+        if let Some(m) = main
+            && !level_own(key)
+        {
             match (m.source, source.kind) {
                 (SourceKind::Disc, k) if k.is_pc_file() => return Ok(Action::DiscWins),
                 // A community map's main file gives way to the disc's
@@ -703,6 +719,7 @@ impl Store {
     /// | same inputs hash | [`Outcome::Reused`] |
     /// | same kind of source, other inputs | [`Outcome::Variant`] |
     /// | the disc has the key, source is Custom Edition | [`Outcome::DiscWins`], nothing stored |
+    /// | a [`LEVEL_OWN`] key (scenario, BSP, lightmap), any sources | as the same kind of source: [`Outcome::Variant`] for other inputs |
     /// | a community map gave the main file, source is official, other inputs | [`Outcome::New`]: the official tag becomes the main file, the community's a variant its levels name |
     ///
     /// A caller that can tell from the inputs alone asks [`Store::decide`]

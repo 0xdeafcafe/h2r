@@ -437,9 +437,17 @@ pub fn is_name(name: &str) -> bool {
 /// named)`.
 pub fn choice_text(values: &[String], v: u32) -> String {
     match values.get(v as usize).filter(|n| is_name(n)) {
-        Some(name) => words(name),
+        Some(name) => group_kind(name).unwrap_or_else(|| words(name)),
         None => format!("Value {v} (not named)"),
     }
+}
+
+/// The kind name (`Weapon`) of a choice named by a tag group's code
+/// (`weap`) the registry knows.
+fn group_kind(name: &str) -> Option<String> {
+    let code = map::FourCC(<[u8; 4]>::try_from(name.as_bytes()).ok()?);
+    tags::registry::Registry::builtin().group(code)?;
+    Some(tag_api::path_name("", code))
 }
 
 /// A bit as the panel names it: its name in words, or `Bit 7`.
@@ -568,6 +576,21 @@ pub fn section_label(doc: &TagDoc, layout: &Layout, section: &str) -> String {
                 doc.registry().group(group).and_then(|l| l.title.as_ref())
             {
                 return t.clone();
+            }
+            // The abstract parents a group embeds have no tags of their own.
+            let parent = match &code {
+                b"obje" => Some("Object"),
+                b"item" => Some("Item"),
+                b"unit" => Some("Unit"),
+                b"devi" => Some("Device"),
+                _ => None,
+            };
+            if let Some(parent) = parent {
+                return parent.to_owned();
+            }
+            // No title: the group's kind name, not its four letters.
+            if doc.registry().group(group).is_some() {
+                return tag_api::path_name("", group);
             }
         }
     }

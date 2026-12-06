@@ -722,7 +722,16 @@ const ANIMATION_COLUMNS: [&str; ShaderAnimation::Layer3Refused as usize + 1] = [
     "layer3_drawn",
     "layer3_refused",
 ];
-pub(crate) const COLUMNS: usize = ANIMATION_OFFSET + ANIMATION_COLUMNS.len();
+const MIRROR_OFFSET: usize = ANIMATION_OFFSET + ANIMATION_COLUMNS.len();
+const MIRROR_COLUMNS: [&str; Mirror::LakeEmpty as usize + 1] = [
+    "ocean_replays",
+    "ocean_draws",
+    "ocean_empty",
+    "lake_replays",
+    "lake_draws",
+    "lake_empty",
+];
+pub(crate) const COLUMNS: usize = MIRROR_OFFSET + MIRROR_COLUMNS.len();
 
 /// Material passes with animated constants (`shad +0x3c`, sampled at the
 /// render clock, docs/formats/tags/shader-instances.md "Animated constants"),
@@ -744,6 +753,30 @@ pub enum ShaderAnimation {
 impl ShaderAnimation {
     pub fn count(self, n: u64) {
         phase::count_index(phase::Counter::ALL.len() + ANIMATION_OFFSET + self as usize, n);
+    }
+}
+
+/// The planar mirrors' replays of a view's world and objects
+/// (docs/rewrites/native-render/post/graphics-options.md, "Reflections"):
+/// the ocean's into target `0x15` and the lakes' into their own targets.
+/// A replay's draws are the world's and objects' packets it drew; an empty
+/// one drew none. The render thread counts them, which closes no frame, so
+/// they go to the next frame the game thread closes
+/// (`phase::count_shared_index`).
+#[derive(Clone, Copy, Debug)]
+#[repr(usize)]
+pub enum Mirror {
+    OceanReplays,
+    OceanDraws,
+    OceanEmpty,
+    LakeReplays,
+    LakeDraws,
+    LakeEmpty,
+}
+
+impl Mirror {
+    pub fn count(self, n: u64) {
+        phase::count_shared_index(phase::Counter::ALL.len() + MIRROR_OFFSET + self as usize, n);
     }
 }
 
@@ -990,6 +1023,7 @@ pub(crate) fn labels() -> &'static [String] {
         }
         out.extend(UI_COLUMNS.map(|name| format!("native_ui_{name}")));
         out.extend(ANIMATION_COLUMNS.map(|name| format!("native_shader_animation_{name}")));
+        out.extend(MIRROR_COLUMNS.map(|name| format!("native_mirror_{name}")));
         out
     })
 }
@@ -1170,8 +1204,13 @@ mod tests {
             "native_shader_animation_objects_refused"
         );
         assert_eq!(
-            columns[phase::Counter::ALL.len() + COLUMNS - 1].1,
+            columns[phase::Counter::ALL.len() + MIRROR_OFFSET - 1].1,
             "native_shader_animation_layer3_refused"
+        );
+        assert_eq!(columns[phase::Counter::ALL.len() + MIRROR_OFFSET].1, "native_mirror_ocean_replays");
+        assert_eq!(
+            columns[phase::Counter::ALL.len() + COLUMNS - 1].1,
+            "native_mirror_lake_empty"
         );
         assert_eq!(columns[ui + Ui::OverlayMenuClaimed as usize].1, "native_ui_overlay_menu_claimed");
         assert_eq!(
@@ -1219,6 +1258,33 @@ mod tests {
         ] {
             assert_eq!(columns[world + metric as usize].1, label);
         }
+    }
+
+    /// The mirrors count on the render thread, which closes no frame:
+    /// the frame the game thread closes next has their counts.
+    #[test]
+    fn mirror_counts_from_the_render_thread_reach_the_next_frame() {
+        let _serial = crate::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        phase::start(phase::Config::default()).unwrap();
+        let index = crate::frames() + 1;
+        phase::frame_end(index - 1);
+        std::thread::spawn(|| {
+            Mirror::OceanReplays.count(1);
+            Mirror::OceanDraws.count(6);
+        })
+        .join()
+        .unwrap();
+        phase::frame_end(index);
+        let rows = phase::totals().unwrap();
+        let count = |name| rows.counts[phase::counter_columns().find(|(_, label)| *label == name).unwrap().0];
+        assert_eq!(rows.frames, 1);
+        assert_eq!(count("native_mirror_ocean_replays"), 1);
+        assert_eq!(count("native_mirror_ocean_draws"), 6);
+        assert_eq!(count("native_mirror_ocean_empty"), 0);
+        // Taken once: the frame after has none.
+        phase::frame_end(index + 1);
+        assert_eq!(phase::totals().unwrap().counts[phase::counter_columns().find(|(_, l)| *l == "native_mirror_ocean_draws").unwrap().0], 6);
+        phase::stop();
     }
 
     #[test]

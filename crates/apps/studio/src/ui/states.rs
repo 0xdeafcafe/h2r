@@ -7,7 +7,7 @@
 //! | State | Widget | Drawn as |
 //! | --- | --- | --- |
 //! | loading | [`loading`] | a spinner, or a bar when the share done is known, the step, **Cancel** when the work can stop |
-//! | empty | [`empty`], [`empty_action`] | one dim line saying what goes here, and the one button that fills it |
+//! | empty | [`empty`], [`empty_action`] | the title saying what goes here, centred, and the one button that fills it (`theme::empty_state`) |
 //! | error | [`error`] | a banner: what failed, why in one plain line, and the button that fixes it |
 //! | stale or offline | [`stale`] | a banner: what is out of date or away, and the button that brings it back |
 //!
@@ -22,6 +22,8 @@
 use std::cell::RefCell;
 
 use dear_imgui_rs::{StyleColor, Ui};
+
+use crate::theme::ButtonKind;
 
 use crate::app::App;
 use crate::app::panel_state::{Failure, Fix, Kind, Loading, Panel, Stale, State, line};
@@ -38,7 +40,6 @@ pub struct Shown {
 
 #[derive(Default)]
 struct Frame {
-    fonts: Option<Fonts>,
     shown: Vec<Shown>,
     pressed: Vec<Fix>,
 }
@@ -48,9 +49,11 @@ thread_local! {
 }
 
 /// Start a frame: the states drawn from here on are kept for [`end`].
+/// The states draw in the theme's fonts, so `fonts` is not kept.
 pub fn begin(fonts: Fonts) {
+    let _ = fonts;
     FRAME.with(|f| {
-        *f.borrow_mut() = Frame { fonts: Some(fonts), ..Frame::default() };
+        *f.borrow_mut() = Frame::default();
     });
 }
 
@@ -84,10 +87,6 @@ fn press(fix: Fix) {
     FRAME.with(|f| f.borrow_mut().pressed.push(fix));
 }
 
-fn fonts() -> Option<Fonts> {
-    FRAME.with(|f| f.borrow().fonts)
-}
-
 /// A tooltip's text: one line, no full stop, with the shortcut after it
 /// in brackets (`Preview in game (Cmd+Enter)`).
 #[cfg(test)]
@@ -113,7 +112,7 @@ const HELP_WIDTH: f32 = 360.0;
 pub fn help(ui: &Ui, id: &str, text: &str) {
     ui.same_line();
     let popup = format!("##help-{id}");
-    if ui.small_button(format!("?##help-button-{id}")) {
+    if theme::button(ui, &format!("?##help-button-{id}"), ButtonKind::Ghost) {
         ui.open_popup(&popup);
     }
     ui.set_item_tooltip("More about this");
@@ -136,7 +135,7 @@ fn spinner(ui: &Ui) {
     let radius = size * 0.36;
     // Eight steps a second.
     let turn = (ui.time() * 8.0) as usize;
-    let draw = ui.get_window_draw_list();
+    let draw = theme::paint();
     for i in 0..SPOKES {
         let angle = i as f32 / SPOKES as f32 * std::f32::consts::TAU;
         let age = (turn + SPOKES - i) % SPOKES;
@@ -169,7 +168,7 @@ pub fn loading(ui: &Ui, state: &Loading) -> bool {
         return false;
     }
     ui.same_line();
-    ui.small_button(format!("Cancel##state-cancel-{}", state.step))
+    theme::button(ui, &format!("Cancel##state-cancel-{}", state.step), ButtonKind::Ghost)
 }
 
 /// [`loading`] for a step with no bar and no cancel.
@@ -182,18 +181,67 @@ fn dim_line(ui: &Ui, text: &str) {
     ui.text_wrapped(text);
 }
 
-/// Nothing to show: one line saying what goes here.
+/// A region taller than this centres its empty state down as well as
+/// across.
+const EMPTY_CENTRE_MIN_H: f32 = 160.0;
+
+/// `what` as the empty state's title and its dim hint: split at the first
+/// `. ` or `: `.
+fn split_what(what: &str) -> (&str, &str) {
+    let cut = [". ", ": "].iter().filter_map(|s| what.find(s).map(|i| (i, s.len()))).min();
+    match cut {
+        Some((i, n)) => (what[..i].trim_end(), what[i + n..].trim()),
+        None => (what, ""),
+    }
+}
+
+/// The glyph of the panel the cursor's window is.
+fn panel_glyph(window: &str) -> &'static str {
+    let id = window_id(window);
+    match Panel::ALL.iter().find(|p| p.id() == id) {
+        Some(Panel::Problems) => icon::ALERT,
+        Some(Panel::Log) => icon::LOG,
+        Some(Panel::Browser | Panel::Levels | Panel::TextureList | Panel::ScreenList | Panel::HudList) => icon::SEARCH,
+        Some(Panel::Scene) => icon::TREE,
+        Some(Panel::Scripts | Panel::GameScript) => icon::FILE,
+        Some(Panel::Viewport | Panel::ScreenPreview | Panel::HudPreview | Panel::TextureCanvas) => icon::EYE,
+        Some(Panel::Inspector | Panel::VariantInspector | Panel::PlaylistInspector | Panel::ScreenInspector | Panel::HudInspector | Panel::TextureInspector) => icon::SLIDERS,
+        Some(Panel::Game | Panel::Playtest | Panel::Cinematics) => icon::PLAY,
+        Some(Panel::Package) => icon::PACKAGE,
+        Some(_) => icon::INFO,
+        None => icon::INFO,
+    }
+}
+
+fn empty_drawn(ui: &Ui, what: &str, action: Option<&str>) -> bool {
+    let (title, hint) = split_what(what);
+    let glyph = panel_glyph(&crate::probe::current_window());
+    let tall = ui.content_region_avail()[1] > EMPTY_CENTRE_MIN_H;
+    match (tall, action) {
+        (true, Some(a)) => theme::empty_state_action(ui, glyph, title, hint, a),
+        (true, None) => {
+            theme::empty_state(ui, glyph, title, hint);
+            false
+        }
+        (false, a) => theme::empty_inline(ui, glyph, title, hint, a),
+    }
+}
+
+/// Nothing to show: what goes here, split at its first `. ` or `: ` into a
+/// bold title and a dim hint, under the panel's glyph, centred across
+/// where the cursor is (and down when the region is over 160 pt tall).
 pub fn empty(ui: &Ui, what: &str) {
     let what = line(what);
     record(Kind::Empty, &what);
-    dim_line(ui, &what);
+    empty_drawn(ui, &what, None);
 }
 
 /// Nothing to show, and the one button that fills it. Whether it was
 /// pressed.
 pub fn empty_action(ui: &Ui, what: &str, action: &str) -> bool {
-    empty(ui, what);
-    ui.button(format!("{action}##state-{what}"))
+    let shown = line(what);
+    record(Kind::Empty, &shown);
+    empty_drawn(ui, &shown, Some(&format!("{action}##state-{what}")))
 }
 
 /// The width of a banner's rule, and where its text starts after it.
@@ -221,12 +269,12 @@ fn banner(
             dim_line(ui, why);
         }
         if let Some(action) = action {
-            pressed = ui.small_button(format!("{action}##state-{what}"));
+            pressed = theme::button(ui, &format!("{action}##state-{what}"), ButtonKind::Secondary);
         }
     });
     ui.unindent_by(BANNER_INDENT);
     let bottom = ui.item_rect_max()[1];
-    ui.get_window_draw_list()
+    theme::paint()
         .add_rect([x, y], [x + BANNER_RULE, bottom], colour)
         .rounding(1.0)
         .filled(true)
@@ -276,8 +324,8 @@ pub fn stale_line(ui: &Ui, what: &str) {
     stale(ui, &Stale { what: line(what), fix: None });
 }
 
-/// Draw `state`, with a card for an empty state when `card` is set.
-/// Nothing for [`State::Ready`].
+/// Draw `state`; an empty state centred in the room left when `card` is
+/// set (`theme::empty_state`). Nothing for [`State::Ready`].
 pub fn draw(ui: &Ui, state: &State, card: bool) {
     match state {
         State::Ready => {}
@@ -286,18 +334,20 @@ pub fn draw(ui: &Ui, state: &State, card: bool) {
         }
         State::Empty(e) => {
             let label = e.fix.map(Fix::label);
-            let pressed = match fonts().filter(|_| card) {
-                Some(fonts) => {
+            let pressed = match card {
+                true => {
                     record(Kind::Empty, &e.what);
-                    let mut pressed = false;
-                    theme::empty_card(ui, &fonts, &e.what, || {
-                        if let Some(label) = label {
-                            pressed = ui.button(format!("{label}##state-{}", e.what));
+                    match label {
+                        Some(label) => {
+                            theme::empty_state_action(ui, "", &e.what, "", &format!("{label}##state-{}", e.what))
                         }
-                    });
-                    pressed
+                        None => {
+                            theme::empty_state(ui, "", &e.what, "");
+                            false
+                        }
+                    }
                 }
-                None => match label {
+                false => match label {
                     Some(label) => empty_action(ui, &e.what, label),
                     None => {
                         empty(ui, &e.what);

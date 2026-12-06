@@ -39,6 +39,7 @@ and maps come from each visitor's own disc.
 | Michroma, the dashboard's type | Vernon Adams | SIL Open Font License 1.1 |
 | Great Vibes, the plaque's script | the Great Vibes Pro Project Authors | SIL Open Font License 1.1; `web/scripts/halo2/fonts/GreatVibes-OFL.txt` |
 | The editor's fonts | each font's own authors | their own licences, alongside them in `crates/apps/studio/assets/fonts` |
+| JetBrains Mono, the editor's code and terminal type | the JetBrains Mono Project Authors | SIL Open Font License 1.1; `crates/apps/studio/assets/fonts/JetBrainsMono-LICENSE.txt` |
 | Lucide, the Games screen's badge glyphs where the game's pictures are absent (the editor's own subset) | Lucide Icons and Contributors | ISC; `web/src/dash/fonts/Lucide-LICENSE.txt` |
 | The GitHub mark, on the room's framed print | GitHub | GitHub's logo guidelines (https://github.com/logos): the mark may link to GitHub |
 

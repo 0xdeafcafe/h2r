@@ -43,7 +43,7 @@ fn the_standard_family_covers_the_commonest_level_set_and_names_what_it_refuses(
     for (c, o) in [
         ("albedo", "two_change_color"),
         ("self_illumination", "multilayer_additive"),
-        ("blend_mode", "alpha_blend"),
+        ("parallax", "simple_detail"),
     ] {
         assert_eq!(family(&picks(&[(c, o)])), Err(format!("{c}={o}")));
     }
@@ -83,6 +83,7 @@ fn a_stored_material_takes_the_postprocess_values_by_name() {
             // The transform by index, not by name.
             ("bump_map".into(), Some("a\\bump".into()), Some(4)),
         ],
+        ..Default::default()
     };
     let s = stored(Family::Standard, &picks(&[]), &params, Chart::Page(0));
     assert_eq!(s.shader.page, Some(0));
@@ -123,6 +124,7 @@ fn a_stored_self_illumination_names_its_maps_and_values() {
             ("self_illum_map".into(), Some("a\\glow".into()), Some(2)),
             ("self_illum_detail_map".into(), Some("a\\glow_detail".into()), None),
         ],
+        ..Default::default()
     };
     assert_eq!(family_for(RMSH, &picks(&[("self_illumination", "simple")])), Ok(Family::Standard));
     assert_eq!(family_for(RMSH, &picks(&[("self_illumination", "illum_detail")])), Ok(Family::Standard));
@@ -157,6 +159,7 @@ fn a_stored_albedo_option_names_its_second_map_and_colours() {
             ("detail_map2".into(), Some("a\\detail2".into()), None),
             ("alpha_test_map".into(), Some("a\\cut".into()), None),
         ],
+        ..Default::default()
     };
     let of = |over: &[(&str, &str)]| stored(Family::Standard, &picks(over), &params, Chart::None);
     let mask = of(&[("albedo", "color_mask")]);
@@ -202,6 +205,7 @@ fn a_stored_terrain_names_its_blend_map_and_each_layer() {
     let mut params = Params {
         floats: vec![("global_albedo_tint".into(), [0.9, 0.8, 0.7, 0.5]), ("blend_xform".into(), [1.0, 1.0, 0.0, 0.0])],
         textures: vec![("blend_map".into(), Some("t\\blend".into()), Some(1))],
+        ..Default::default()
     };
     for i in 0..3 {
         for (k, map) in ["base_map", "detail_map", "bump_map"].iter().enumerate() {
@@ -231,4 +235,65 @@ fn a_stored_terrain_names_its_blend_map_and_each_layer() {
     assert_eq!(gap.shader.layers.len(), 3);
     assert_eq!((gap.shader.layers[1].drawn, gap.shader.layers[1].maps), (false, [None; 3]));
     assert_eq!(tags::h3_shader::Halo3Shader::parse(&gap.shader.to_bytes()), Some(gap.shader.clone()));
+}
+
+fn halogram_picks(over: &[(&str, &str)]) -> Picks {
+    let base = [
+        ("albedo", "default"),
+        ("self_illumination", "simple"),
+        ("blend_mode", "additive"),
+        ("misc", "first_person_never"),
+        ("warp", "none"),
+        ("overlay", "none"),
+        ("edge_fade", "simple"),
+    ];
+    base.iter()
+        .map(|&(c, o)| (c.to_owned(), over.iter().find(|(k, _)| *k == c).map_or(o, |(_, v)| v).to_owned()))
+        .collect()
+}
+
+/// Glass and the halogram (Guardian's picks): the blended options are
+/// covered, the halogram is its own family, and each stores its blend
+/// mode and its own values.
+#[test]
+fn glass_and_the_halogram_store_their_blend_mode_and_values() {
+    use tags::h3_shader::BlendMode;
+    for o in ["additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"] {
+        assert_eq!(family(&picks(&[("blend_mode", o)])), Ok(Family::Standard), "{o}");
+    }
+    assert_eq!(family_for(RMHG, &halogram_picks(&[])), Ok(Family::Halogram));
+    assert_eq!(family_for(RMHG, &halogram_picks(&[("edge_fade", "none")])), Err("edge_fade=none".into()));
+    assert_eq!(family_for(RMHG, &halogram_picks(&[("albedo", "detail")])), Err("albedo=detail".into()));
+
+    let glass = Params {
+        floats: vec![
+            ("fresnel_coefficient".into(), [0.1, 0.0, 0.0, 0.0]),
+            ("fresnel_curve_steepness".into(), [5.0, 0.0, 0.0, 0.0]),
+            ("fresnel_curve_bias".into(), [0.05, 0.0, 0.0, 0.0]),
+        ],
+        textures: vec![("base_map".into(), Some("g\\base".into()), None)],
+        blend_mode: BlendMode::PRE_MULTIPLIED_ALPHA,
+    };
+    let picks_glass = picks(&[("material_model", "glass"), ("blend_mode", "pre_multiplied_alpha")]);
+    let s = stored(Family::Standard, &picks_glass, &glass, Chart::None).shader;
+    assert_eq!((s.blend_mode, s.fresnel, s.edge_fade), (BlendMode::PRE_MULTIPLIED_ALPHA, Some([0.1, 5.0, 0.05]), None));
+    assert_eq!(stored(Family::Standard, &picks(&[]), &glass, Chart::None).shader.fresnel, None, "two_lobe_phong has no Fresnel alpha");
+
+    let halogram = Params {
+        floats: vec![
+            ("albedo_color".into(), [0.51, 0.83, 1.0, 0.2]),
+            ("self_illum_intensity".into(), [0.3, 0.0, 0.0, 0.0]),
+            ("edge_fade_edge_tint".into(), [0.0, 0.0, 0.0, 1.0]),
+            ("edge_fade_center_tint".into(), [1.0, 1.0, 1.0, 1.0]),
+            ("edge_fade_power".into(), [2.0, 0.0, 0.0, 0.0]),
+        ],
+        textures: vec![("self_illum_map".into(), Some("g\\glow".into()), None)],
+        blend_mode: BlendMode::ADDITIVE,
+    };
+    let h = stored(Family::Halogram, &halogram_picks(&[]), &halogram, Chart::None).shader;
+    assert_eq!((h.family, h.blend_mode), (Family::Halogram, BlendMode::ADDITIVE));
+    let e = h.edge_fade.clone().expect("edge fade");
+    assert_eq!((e.edge_tint, e.center_tint, e.power), ([0.0; 3], [1.0; 3], 2.0));
+    assert!(h.self_illum.as_ref().is_some_and(|s| s.intensity == 0.3));
+    assert_eq!(tags::h3_shader::Halo3Shader::parse(&h.to_bytes()), Some(h.clone()));
 }

@@ -59,15 +59,65 @@ pub struct Placed {
     pub vertices: Vec<u8>,
     /// The sheet's window edges, half a pixel in: left, top, right, bottom.
     pub window: [f32; 4],
-    /// Each layer's scroll, added to its coordinates.
-    pub scroll: [[f32; 2]; 3],
+    /// Each layer as the fragment samples it ([`layer`]): the scrolled
+    /// coordinates at the sheet's centre in `xy`, half its span in `zw`.
+    pub layers: [[f32; 4]; 3],
     pub tint: [f32; 3],
     /// The sheet's W-buffer value: the scene draws behind it.
     pub w: f32,
+    /// False when a layer's coordinates or scroll were not finite (that
+    /// axis is drawn as 0).
+    pub finite: bool,
 }
 
 /// A vertex's bytes: eight floats.
 pub const STRIDE: u32 = 32;
+
+/// A layer's scroll taken into `[0, 1)`, which samples the same texels:
+/// the plate's sampler wraps (`ribbons::plate_item`, map flags 0). A value
+/// that is not finite is 0.
+pub fn wrapped(scroll: f32) -> f32 {
+    if !scroll.is_finite() {
+        return 0.0;
+    }
+    let f = scroll.rem_euclid(1.0);
+    // `rem_euclid` of a small negative can round up to 1.0.
+    if f >= 1.0 { 0.0 } else { f }
+}
+
+/// One layer as the plate's fragment samples it: the coordinates at the
+/// sheet's centre plus `scroll`, taken into `[0, 1)` (the sampler wraps),
+/// in `xy`; half the span from the top-left corner's coordinates
+/// `top_left` to the bottom-right corner's `bottom_right` in `zw`.
+///
+/// The guest's quad is affine (corners `-size` and `size`), so the
+/// fragment computes its coordinates and their gradient from its place on
+/// the sheet (`fs_strip_plate`) rather than interpolating them and taking
+/// the 2x2 quad's derivative. With interpolated coordinates Delta Halo's
+/// plate (lab job 0024) sampled another mip in 2-pixel stripes: the first
+/// quad column of every 32-pixel tile and a diagonal from the tile's
+/// corner in the strip's second triangle, and the sheet's first quad row
+/// and column in its first. That is the derivative of Apple's tile-relative
+/// interpolation, not the coordinates' value: the scroll taken into
+/// `[0, 1)` (lab job 0026) left the stripes as they were.
+///
+/// Worked in `f64`, so corners up to `f32::MAX` keep a finite half span. A
+/// value that is not finite is 0, and the second result is false.
+pub fn layer(top_left: [f32; 2], bottom_right: [f32; 2], scroll: [f32; 2]) -> ([f32; 4], bool) {
+    let mut finite = true;
+    let mut axis = |i: usize| -> (f32, f32) {
+        let (a, b, s) = (f64::from(top_left[i]), f64::from(bottom_right[i]), f64::from(scroll[i]));
+        let (centre, half) = ((a + b) / 2.0 + s, (b - a) / 2.0);
+        if !centre.is_finite() || !half.is_finite() {
+            finite = false;
+            return (0.0, 0.0);
+        }
+        let f = centre.rem_euclid(1.0) as f32;
+        (if f >= 1.0 { 0.0 } else { f }, half as f32)
+    };
+    let ((u, du), (v, dv)) = (axis(0), axis(1));
+    ([u, v, du, dv], finite)
+}
 
 /// The plate placed for a view whose clip range is `near` to `far`
 /// ([`weather_place::place`], kind 3, then the state function's result and
@@ -91,13 +141,15 @@ pub fn placed(plate: &WeatherPlate, near: f32, far: f32) -> Option<Placed> {
         }
     }
     let [left, top, right, bottom] = plate.window.map(|v| f32::from(v) - 0.5);
-    Some(Placed {
-        vertices,
-        window: [left, top, right, bottom],
-        scroll: std::array::from_fn(|i| quad.constants[i][..2].try_into().unwrap()),
-        tint: plate.tint,
-        w: quad.w,
-    })
+    // Strip order: top left first, bottom right last.
+    let (first, last) = (&quad.vertices[0], &quad.vertices[3]);
+    let mut finite = true;
+    let layers = std::array::from_fn(|i| {
+        let (l, f) = layer(first.layers[i], last.layers[i], [quad.constants[i][0], quad.constants[i][1]]);
+        finite &= f;
+        l
+    });
+    Some(Placed { vertices, window: [left, top, right, bottom], layers, tint: plate.tint, w: quad.w, finite })
 }
 
 #[cfg(test)]
@@ -139,6 +191,27 @@ mod tests {
         assert_ne!(a.layers, b.layers);
     }
 
+    /// A scroll that has grown past a float's fraction is drawn as the
+    /// same texels, near 0: the corners' coordinates stay apart.
+    #[test]
+    fn a_plates_scroll_is_taken_into_one_wrap() {
+        let mut p = plate(0, 8_388_609.0);
+        p.extent = [1.0, 4.0];
+        p.scroll[1] = [-3.75, 1.0e30];
+        p.scroll[2] = [f32::NAN, f32::INFINITY];
+        let placed = placed(&p, 0.0625, 1024.0).unwrap();
+        // Size 1: the centre is 0, so a layer's offset is its scroll.
+        assert_eq!(placed.layers[0], [0.0, 0.5, 1.0, 1.0], "past 2^23 a float holds no fraction");
+        assert_eq!(placed.layers[1], [0.25, 0.0, 1.0, 1.0]);
+        assert_eq!(placed.layers[2], [0.0; 4], "not finite: 0");
+        assert!(!placed.finite);
+        for s in placed.layers.iter().flat_map(|l| &l[..2]) {
+            assert!((0.0..1.0).contains(s), "{s}");
+        }
+        assert_eq!(wrapped(-1e-9), 0.0, "never 1.0");
+        assert_eq!(wrapped(2.5), 0.5);
+    }
+
     #[test]
     fn a_placed_plate_is_a_strip_of_four_vertices() {
         let mut p = plate(0, 0.25);
@@ -146,10 +219,22 @@ mod tests {
         let placed = placed(&p, 0.0625, 1024.0).unwrap();
         assert_eq!(placed.vertices.len(), 4 * STRIDE as usize);
         assert_eq!(placed.window, [9.5, 19.5, 649.5, 499.5]);
-        assert_eq!(placed.scroll[1], [0.25, 0.5]);
+        assert_eq!(placed.layers[1], [0.25, 0.5, 1.0, 1.0]);
+        assert!(placed.finite);
         assert!(placed.w > 0.0);
         // A far end nearer than the near end is refused.
         p.extent = [2.0, 1.0];
         assert_eq!(super::placed(&p, 0.0625, 1024.0), None);
+    }
+
+    /// Corners at the largest floats keep a finite centre and half span
+    /// (their span, `2 * f32::MAX`, is not a float); one not finite is 0.
+    #[test]
+    fn a_layers_half_span_is_finite_for_any_finite_corners() {
+        let (l, finite) = layer([-f32::MAX, -3.0], [f32::MAX, 5.0], [0.25, 1e-43]);
+        assert!(finite);
+        assert_eq!(l, [0.25, 0.0, f32::MAX, 4.0], "1e-43 past 1.0 is below its last bit");
+        assert_eq!(layer([-2.0, -2.0], [2.0, 2.0], [-0.75, 7.5]), ([0.25, 0.5, 2.0, 2.0], true));
+        assert_eq!(layer([f32::INFINITY, 0.0], [1.0, 1.0], [0.0; 2]), ([0.0, 0.5, 0.0, 0.5], false));
     }
 }

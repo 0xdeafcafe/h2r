@@ -6,29 +6,33 @@
 //!
 //! | Kind | Look | Meaning |
 //! |---|---|---|
-//! | [`tab`] | no frame; the selected one filled and underlined | navigate |
-//! | [`action`] | a framed button with a verb | do it now |
-//! | [`menu`] | a framed button ending in a ▾ | open a list |
-//! | [`picker`] | a framed button ending in … | open a dialog |
+//! | [`tab`] | dim text, no frame; the selected one in full with an accent bar under it | navigate |
+//! | [`action`], [`ghost`] | a raised, bordered button with a verb; a ghost button for a lesser one | do it now |
+//! | [`menu`] | a ghost button ending in a stroked chevron | open a list |
+//! | [`picker`] | a ghost button ending in … | open a dialog |
 //! | [`readout`] | text, no frame | say a state |
 //! | [`toggle`], [`switch`] | a checkbox or a switch | turn on or off |
-//! | [`tool`] | an icon; filled when on; a corner mark when it opens a list | a tool of the World's strip |
+//! | [`tool`] | an icon; the soft accent fill when on; a small chevron when it opens a list | a tool of the World's strip |
+//!
+//! They draw through the primitives of `theme` (`theme::button`,
+//! `theme::checkbox`, `theme::chevron` and the rest), which fix the look.
 use std::cell::RefCell;
 
-use dear_imgui_rs::{PopupToken, StyleColor, StyleVar, Ui};
+use dear_imgui_rs::{PopupToken, Ui};
 
 use crate::theme;
 
 /// The mark that ends a menu's label. It is recorded in [`Drawn::shown`] and
-/// drawn as a shape ([`draw_chevron`]), never as text, so the fonts need no
-/// glyph for it.
+/// drawn as a stroke (`theme::chevron`), never as text, so the fonts need
+/// no glyph for it.
 pub const CHEVRON: &str = "\u{25be}";
 /// The mark that ends a picker's label.
 pub const ELLIPSIS: &str = "\u{2026}";
-/// The mark that ends a label cut to fit ([`fit_text`]): two plain dots, so
-/// a cut name never reads as a picker's ellipsis and the font has every
-/// glyph (U+2025 is not in Inter and drew as "?").
-pub const CUT: &str = "..";
+/// The mark that ends a label cut to fit ([`fit_text`]): the ellipsis. A
+/// cut label is recorded as cut ([`Drawn::cut`]), so the gate does not
+/// read it as a picker.
+#[cfg_attr(not(test), allow(dead_code))]
+pub const CUT: &str = theme::ELLIPSIS;
 
 /// What a control is, which fixes how it looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +57,9 @@ pub struct Drawn {
     pub shown: String,
     /// The window it was drawn in, by name.
     pub window: String,
+    /// Whether what it shows is a label [`fit_text`] cut, so its … is the
+    /// cut mark and not a picker's.
+    pub cut: bool,
 }
 
 /// A chip a row of a list drew, with the type its group stands for.
@@ -68,6 +75,8 @@ thread_local! {
     static DRAWN: RefCell<Option<Vec<Drawn>>> = const { RefCell::new(None) };
     static CHIPS: RefCell<Option<Vec<Chip>>> = const { RefCell::new(None) };
     static OVERLAY: RefCell<Option<Vec<OverlayText>>> = const { RefCell::new(None) };
+    /// The labels [`fit_text`] cut this frame, while recording.
+    static CUTS: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
 }
 
 /// A line of text drawn over the World's picture, with the rectangle it
@@ -167,6 +176,7 @@ pub fn begin() {
     DRAWN.with(|d| *d.borrow_mut() = Some(Vec::new()));
     CHIPS.with(|d| *d.borrow_mut() = Some(Vec::new()));
     OVERLAY.with(|d| *d.borrow_mut() = Some(Vec::new()));
+    CUTS.with(|d| *d.borrow_mut() = Some(Vec::new()));
 }
 
 /// The controls drawn since [`begin`].
@@ -215,54 +225,36 @@ fn record(kind: Kind, label: &str) {
 fn record_shown(kind: Kind, label: &str, shown: &str) {
     DRAWN.with(|d| {
         if let Some(v) = d.borrow_mut().as_mut() {
+            let cut = CUTS.with(|c| c.borrow().as_ref().is_some_and(|c| c.iter().any(|t| t == shown)));
             v.push(Drawn {
                 kind,
                 label: label.to_owned(),
                 shown: shown.to_owned(),
                 window: crate::probe::current_window(),
+                cut,
             });
         }
     });
 }
 
-/// The room a drawn ▾ takes after a label's text.
-const CHEVRON_ROOM: f32 = 14.0;
-
-/// A ▾ at the right of the last item, `inset` points in from its edge.
-/// Inter has no U+25BE, so it is drawn.
-fn draw_chevron(ui: &Ui, inset: f32) {
-    let [_, y0] = ui.item_rect_min();
-    let [x1, y1] = ui.item_rect_max();
-    let (x, y) = (x1 - inset - 4.0, (y0 + y1) * 0.5);
-    let colour = ui.style_color(StyleColor::Text);
-    ui.get_window_draw_list()
-        .add_triangle([x - 4.0, y - 2.0], [x + 4.0, y - 2.0], [x, y + 3.0], colour)
-        .filled(true)
-        .build();
-}
-
-/// `text` cut to fit `max` points of button label (its text width), ending
-/// in [`CUT`] when it had to be cut. Whole when it already fits.
+/// `text` cut to fit `max` points, ending in [`CUT`] (…) when it had to be
+/// cut; whole when it already fits. Show the whole text as the tooltip of
+/// what draws it.
 pub fn fit_text(ui: &Ui, text: &str, max: f32) -> String {
-    if ui.calc_text_size(text)[0] <= max {
-        return text.to_owned();
+    let out = theme::fit(ui, text, max);
+    if out != text {
+        CUTS.with(|c| {
+            if let Some(v) = c.borrow_mut().as_mut() {
+                v.push(out.clone());
+            }
+        });
     }
-    let chars: Vec<char> = text.chars().collect();
-    let (mut lo, mut hi) = (0, chars.len());
-    while lo < hi {
-        let mid = (lo + hi).div_ceil(2);
-        let cut: String = chars[..mid].iter().collect::<String>() + CUT;
-        if ui.calc_text_size(&cut)[0] <= max {
-            lo = mid;
-        } else {
-            hi = mid - 1;
-        }
-    }
-    chars[..lo].iter().collect::<String>().trim_end().to_owned() + CUT
+    out
 }
 
-/// A navigation tab, or one part of a segmented control: no frame, the
-/// selected one filled and underlined. `id` is its stable id.
+/// A navigation tab, or one part of a segmented control: dim text, no
+/// frame; the selected one in full with a 2 pt accent bar under it. `id` is
+/// its stable id.
 pub fn tab(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
     navigation(ui, text, id, selected, Kind::Tab)
 }
@@ -273,25 +265,37 @@ pub(super) fn breadcrumb(ui: &Ui, text: &str, id: &str, selected: bool) -> bool 
 }
 
 fn navigation(ui: &Ui, text: &str, id: &str, selected: bool, kind: Kind) -> bool {
-    let colour = theme::ACCENT;
     let label = format!("{text}###{id}");
-    let fill = |a: f32| [colour[0], colour[1], colour[2], a];
-    let _bg = ui.push_style_color(StyleColor::Button, theme::FLAT_BUTTON);
-    let _hover = ui.push_style_color(StyleColor::ButtonHovered, fill(if selected { 0.20 } else { 0.09 }));
-    let _active = ui.push_style_color(StyleColor::ButtonActive, fill(0.25));
-    let _text = ui.push_style_color(StyleColor::Text, if selected { colour } else { theme::DIM });
-    let clicked = ui.button(&label);
-    if selected {
-        let [x0, _] = ui.item_rect_min();
-        let [x1, y1] = ui.item_rect_max();
-        ui.get_window_draw_list()
-            .add_rect([x0 + 4.0, y1 - 2.0], [x1 - 4.0, y1], colour)
-            .rounding(1.0)
-            .filled(true)
-            .build();
-    }
+    let clicked = theme::nav_tab(ui, &label, selected);
     record(kind, &label);
     clicked
+}
+
+/// The mark between two breadcrumbs: a stroked chevron pointing right,
+/// faint, 4 pt each side. Draw it between [`breadcrumb`]s on one line.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn crumb_separator(ui: &Ui) {
+    ui.same_line_with_spacing(0.0, 4.0);
+    let [x, y] = ui.cursor_screen_pos();
+    ui.dummy([5.0, theme::CONTROL_H]);
+    theme::chevron_on(&theme::paint(), [x + 2.5, y + theme::CONTROL_H * 0.5], theme::Chevron::Right, 5.0, theme::FAINT);
+    ui.same_line_with_spacing(0.0, 4.0);
+}
+
+/// A vertical rule between groups of a strip: 1 by 16 pt, 6 pt each side.
+/// Draw it between two controls on one line.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn strip_rule(ui: &Ui) {
+    ui.same_line_with_spacing(0.0, 6.0);
+    let [x, y] = ui.cursor_screen_pos();
+    let h = ui.frame_height();
+    ui.dummy([1.0, h]);
+    let top = y + ((h - 16.0) * 0.5).round();
+    theme::paint()
+        .add_rect([x, top], [x + 1.0, top + 16.0], theme::RULE)
+        .filled(true)
+        .build();
+    ui.same_line_with_spacing(0.0, 6.0);
 }
 
 /// Tabs side by side as one segmented control; the index clicked.
@@ -316,7 +320,7 @@ pub fn segmented_off(
     let mut picked = None;
     for (i, o) in options.iter().enumerate() {
         if i > 0 {
-            ui.same_line_with_spacing(0.0, 0.0);
+            ui.same_line_with_spacing(0.0, 2.0);
         }
         let why = reason(off, i);
         let clicked = {
@@ -350,8 +354,7 @@ pub fn action_off(ui: &Ui, text: &str, id: &str, off: Option<&str>) -> bool {
     let label = format!("{text}###{id}");
     {
         let _grey = ui.begin_disabled_with_cond(true);
-        let _text = ui.push_style_color(StyleColor::Text, theme::DIM);
-        ui.button(&label);
+        theme::button(ui, &label, theme::ButtonKind::Secondary);
     }
     record(Kind::Action, &label);
     if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
@@ -362,15 +365,20 @@ pub fn action_off(ui: &Ui, text: &str, id: &str, off: Option<&str>) -> bool {
 
 /// A primary action with the same disabled state and tooltip as [`action_off`].
 pub(super) fn primary_action_off(ui: &Ui, text: &str, id: &str, off: Option<&str>) -> bool {
-    if off.is_some() {
-        return action_off(ui, text, id, off);
-    }
-    let _fill = ui.push_style_color(StyleColor::Button, theme::PRIMARY_ACTION);
-    let _hover = ui.push_style_color(StyleColor::ButtonHovered, theme::PRIMARY_ACTION_HOVER);
-    let _press = ui.push_style_color(StyleColor::ButtonActive, theme::PRIMARY_ACTION_PRESS);
-    let _text = ui.push_style_color(StyleColor::Text, theme::PRIMARY_ACTION_TEXT);
     let label = format!("{text}###{id}");
-    let clicked = ui.button(&label);
+    if let Some(why) = off {
+        // Still the primary: its accent fill pre-mixed, dark text.
+        {
+            let _grey = ui.begin_disabled_with_cond(true);
+            theme::button(ui, &label, theme::ButtonKind::Primary);
+        }
+        record(Kind::Action, &label);
+        if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+            ui.set_item_tooltip(why);
+        }
+        return false;
+    }
+    let clicked = theme::button(ui, &label, theme::ButtonKind::Primary);
     record(Kind::Action, &label);
     clicked
 }
@@ -385,10 +393,19 @@ fn pickable(clicked: bool, why: Option<&str>) -> bool {
     clicked && why.is_none()
 }
 
-/// A verb on a raised button surface.
+/// A verb on a raised, bordered button (a secondary button).
 pub fn action(ui: &Ui, text: &str, id: &str) -> bool {
     let label = format!("{text}###{id}");
-    let clicked = ui.button(&label);
+    let clicked = theme::button(ui, &label, theme::ButtonKind::Secondary);
+    record(Kind::Action, &label);
+    clicked
+}
+
+/// A lesser verb as a ghost button: no fill until the pointer is on it.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn ghost(ui: &Ui, text: &str, id: &str) -> bool {
+    let label = format!("{text}###{id}");
+    let clicked = theme::button(ui, &label, theme::ButtonKind::Ghost);
     record(Kind::Action, &label);
     clicked
 }
@@ -407,37 +424,28 @@ pub(super) fn field_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> O
 
 fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>) -> Option<PopupToken<'ui>> {
     let label = format!("{text}###{id}");
-    let pad = ui.clone_style().frame_padding()[0];
-    let gap = if text.is_empty() { 0.0 } else { 4.0 };
-    let width = field_width.unwrap_or_else(|| ui.calc_text_size(text)[0] + 2.0 * pad + gap + CHEVRON_ROOM - 6.0);
-    let clicked = {
-        let _align = ui.push_style_var(StyleVar::ButtonTextAlign([0.0, 0.5]));
-        let _surface = ui.push_style_color(StyleColor::Button, if field_width.is_some() { theme::RAISED } else { theme::FLAT_BUTTON });
-        ui.button_with_size(&label, [width.max(1.0), ui.frame_height()])
+    let list = format!("##{id}-list");
+    let clicked = match field_width {
+        Some(width) => theme::field_button(ui, id, text, theme::Trail::Chevron, width),
+        None => {
+            let open = ui.is_popup_open(&list);
+            theme::menu_button(ui, &label, open)
+        }
     };
-    draw_chevron(ui, pad);
     if clicked {
-        ui.open_popup(format!("##{id}-list"));
+        ui.open_popup(&list);
     }
     if !tip.is_empty() {
         ui.set_item_tooltip(tip);
     }
     let shown = if text.is_empty() { CHEVRON.to_owned() } else { format!("{text} {CHEVRON}") };
     record_shown(Kind::Menu, &label, &shown);
-    // A bar draws with no vertical window padding; its menus keep the
-    // theme's, or the list's first and last rows are cut at its edges.
-    let [x, y] = crate::theme::WINDOW_PADDING;
-    // SAFETY: on the UI thread's context; pushed for the popup's Begin and
-    // popped right after it, inside the same frame.
-    unsafe {
-        dear_imgui_rs::sys::igPushStyleVar_Vec2(
-            dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding,
-            dear_imgui_rs::sys::ImVec2_c { x, y },
-        );
-    }
-    let popup = ui.begin_popup(format!("##{id}-list"));
-    // SAFETY: pops the one var pushed above.
-    unsafe { dear_imgui_rs::sys::igPopStyleVar(1) };
+    // The list's look and padding, pushed for its Begin only: a bar draws
+    // with no vertical padding of its own, and the list's rows keep the
+    // controls' border.
+    let style = theme::popup_style(ui);
+    let popup = ui.begin_popup(&list);
+    drop(style);
     popup
 }
 
@@ -457,8 +465,11 @@ pub fn next_popup_size(min: [f32; 2], max: [f32; 2]) {
 
 /// The width of a [`menu`] labelled `text`, with the spacing after it.
 pub fn menu_width(ui: &Ui, text: &str) -> f32 {
-    let style = ui.clone_style();
-    ui.calc_text_size(text)[0] + 2.0 * style.frame_padding()[0] + 4.0 + CHEVRON_ROOM - 6.0 + style.item_spacing()[0]
+    let spacing = ui.clone_style().item_spacing()[0];
+    if text.is_empty() {
+        return theme::CONTROL_H + spacing;
+    }
+    ui.calc_text_size(text)[0] + 16.0 + theme::MENU_MARK + spacing
 }
 
 pub(super) fn same_line_if_fits(ui: &Ui, label: &str) {
@@ -479,7 +490,9 @@ pub fn menu_pill(ui: &Ui, colour: [f32; 4], text: &str, id: &str) -> bool {
     // Room for the drawn ▾ after the text (two spaces and a third).
     let label = format!("{text}   ###{id}");
     let clicked = theme::pill_labelled(ui, colour, &label);
-    draw_chevron(ui, theme::PILL_PADDING[0] - 4.0);
+    let [x1, y1] = ui.item_rect_max();
+    let y0 = ui.item_rect_min()[1];
+    theme::chevron_on(&theme::paint(), [x1 - theme::PILL_PADDING[0] - 3.0, (y0 + y1) * 0.5], theme::Chevron::Down, 6.0, theme::DIM);
     record_shown(Kind::Menu, &label, &format!("{text} {CHEVRON}"));
     clicked
 }
@@ -489,12 +502,23 @@ pub fn menu_pill_width(ui: &Ui, text: &str) -> f32 {
     theme::pill_width(ui, " ", text)
 }
 
-/// A picker: a button ending in … that opens a dialog (never
+/// A picker: a ghost button ending in … that opens a dialog (never
 /// `< x >` arrows).
 pub fn picker(ui: &Ui, text: &str, id: &str) -> bool {
     let label = format!("{text}{ELLIPSIS}###{id}");
-    let _quiet = ui.push_style_color(StyleColor::Button, theme::FLAT_BUTTON);
-    let clicked = ui.button(&label);
+    // In the bar a picker rests in the menus' ink, not dim.
+    let name = crate::probe::current_window();
+    let rest = CHROME.iter().any(|c| name.contains(c)).then_some(theme::TEXT);
+    let clicked = theme::button_inked(ui, &label, theme::ButtonKind::Ghost, rest);
+    record(Kind::Picker, &label);
+    clicked
+}
+
+/// A [`picker`] always in the menus' ink (`TEXT`), for a verb beside a
+/// heading rather than a control in the bar.
+pub fn picker_text(ui: &Ui, text: &str, id: &str) -> bool {
+    let label = format!("{text}{ELLIPSIS}###{id}");
+    let clicked = theme::button_inked(ui, &label, theme::ButtonKind::Ghost, Some(theme::TEXT));
     record(Kind::Picker, &label);
     clicked
 }
@@ -508,68 +532,75 @@ pub fn readout(ui: &Ui, text: &str, colour: Option<[f32; 4]>) {
     record(Kind::Readout, text);
 }
 
-/// A toggle: a checkbox.
+/// A toggle: a checkbox (`theme::checkbox`).
 pub fn toggle(ui: &Ui, text: &str, id: &str, on: &mut bool) -> bool {
     let label = format!("{text}###{id}");
-    let changed = ui.checkbox(&label, on);
+    let changed = theme::checkbox(ui, &label, on);
     record(Kind::Toggle, &label);
     changed
 }
 
 /// The width of a [`switch`] labelled `text`.
 pub fn switch_width(ui: &Ui, text: &str) -> f32 {
-    40.0 + ui.calc_text_size(text)[0]
+    SWITCH_W + 8.0 + ui.calc_text_size(text)[0]
 }
 
-/// A toggle drawn as a switch: the track, the knob, the text after it.
-/// Returns the click; the caller flips the state.
+/// A switch's track.
+const SWITCH_W: f32 = 28.0;
+const SWITCH_H: f32 = 16.0;
+
+/// A toggle drawn as a switch: the track (the input well with a strong
+/// border; the accent at 35 % when on), the knob (dim at the left; the
+/// accent at the right when on), the text 8 pt after it. For a setting that
+/// applies at once. Returns the click; the caller flips the state.
 pub fn switch(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
     let label = format!("{text}###{id}");
-    let _align = ui.push_style_var(StyleVar::ButtonTextAlign([1.0, 0.5]));
-    let clicked = ui.button_with_size(&label, [switch_width(ui, text), ui.frame_height()]);
+    let h = theme::CONTROL_H;
+    let clicked = ui.invisible_button_flags(&label, [switch_width(ui, text), h], dear_imgui_rs::ButtonFlags::ENABLE_NAV);
+    let hovered = ui.is_item_hovered();
     let [x, y0] = ui.item_rect_min();
-    let y = (y0 + ui.item_rect_max()[1]) * 0.5;
-    let dl = ui.get_window_draw_list();
-    let min = [x + 8.0, y - 6.0];
-    let max = [x + 28.0, y + 6.0];
-    dl.add_rect(min, max, if on { theme::ACTIVE_CONTROL } else { theme::BG })
-        .rounding(6.0)
-        .filled(true)
-        .build();
-    dl.add_rect(min, max, theme::RULE).rounding(6.0).build();
-    dl.add_circle([x + if on { 22.0 } else { 14.0 }, y], 4.0, if on { theme::ACCENT } else { theme::DIM })
-        .filled(true)
-        .build();
+    let alpha = ui.clone_style().alpha();
+    let ink = |c: [f32; 4]| theme::faded(c, alpha);
+    let top = y0 + (h - SWITCH_H) * 0.5;
+    let dl = theme::paint();
+    let (min, max) = ([x, top], [x + SWITCH_W, top + SWITCH_H]);
+    if on {
+        dl.add_rect(min, max, ink(theme::faded(theme::ACCENT, 0.35))).rounding(8.0).filled(true).build();
+    } else {
+        let border = if hovered { theme::BOX_HOVER } else { theme::RULE_STRONG };
+        dl.add_rect(min, max, ink(theme::INPUT)).rounding(8.0).filled(true).build();
+        dl.add_rect([x + 0.5, top + 0.5], [x + SWITCH_W - 0.5, top + SWITCH_H - 0.5], ink(border))
+            .rounding(8.0)
+            .build();
+    }
+    let knob = [x + if on { 20.0 } else { 8.0 }, top + SWITCH_H * 0.5];
+    dl.add_circle(knob, 5.0, ink(if on { theme::ACCENT } else { theme::DIM })).filled(true).build();
+    let ty = y0 + ((h - ui.text_line_height()) * 0.5).round();
+    dl.add_text([x + SWITCH_W + 8.0, ty], ink(theme::TEXT), text);
     record(Kind::Toggle, &label);
     clicked
 }
 
 /// A tool of the World's strip: an icon `glyph` (its name is the tooltip
-/// the caller sets), filled when `on`, with a corner mark when it `opens`
-/// a list.
+/// the caller sets), the soft accent fill when `on`, with a small chevron
+/// at its foot when it `opens` a list.
 pub fn tool(ui: &Ui, glyph: &str, id: &str, on: bool, opens: bool) -> bool {
     let label = format!("{glyph}##{id}");
-    tool_button(ui, &label, [theme::TOOL_BUTTON, ui.frame_height()], on, opens)
-}
-
-/// A tool with a visible name, sized like the other controls on the rail.
-pub(super) fn named_tool(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
-    let label = format!("{text}###{id}");
-    tool_button(ui, &label, [0.0, ui.frame_height()], on, false)
-}
-
-fn tool_button(ui: &Ui, label: &str, size: [f32; 2], on: bool, opens: bool) -> bool {
-    let _fill = ui.push_style_color(StyleColor::Button, if on { theme::ACTIVE_CONTROL } else { theme::FLAT_BUTTON });
-    let _text = on.then(|| ui.push_style_color(StyleColor::Text, theme::ACCENT));
-    let clicked = ui.button_with_size(label, size);
+    let clicked = theme::icon_button(ui, glyph, id, "", on);
     if opens {
         let [x1, y1] = ui.item_rect_max();
-        ui.get_window_draw_list()
-            .add_triangle([x1 - 7.0, y1 - 3.0], [x1 - 3.0, y1 - 3.0], [x1 - 3.0, y1 - 7.0], theme::TEXT)
-            .filled(true)
-            .build();
+        theme::chevron_on(&theme::paint(), [x1 - 5.0, y1 - 4.0], theme::Chevron::Down, 4.0, theme::DIM);
     }
-    record(Kind::Tool, label);
+    record(Kind::Tool, &label);
+    clicked
+}
+
+/// A tool with a visible name: dim text, the soft accent fill and the
+/// accent text when on.
+pub(super) fn named_tool(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
+    let label = format!("{text}###{id}");
+    let clicked = theme::tool_label(ui, &label, on);
+    record(Kind::Tool, &label);
     clicked
 }
 
@@ -603,11 +634,13 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
         let v = d.shown.as_str();
         let menu = v.ends_with(CHEVRON);
         let picker = v.ends_with(ELLIPSIS);
+        // A label cut to fit ends in the ellipsis too; only there.
+        let stray_ellipsis = if d.cut { v.trim_end_matches(ELLIPSIS).contains(ELLIPSIS) } else { v.contains(ELLIPSIS) };
         let wrong = match d.kind {
             Kind::Menu => (!menu).then_some("a menu ends in its chevron mark"),
             Kind::Picker => (!picker).then_some("a picker ends in …"),
             Kind::Tool | Kind::Readout => None,
-            _ if menu || v.contains(ELLIPSIS) => Some("only a menu has the chevron mark and only a picker the ellipsis"),
+            _ if menu || stray_ellipsis => Some("only a menu has the chevron mark and only a picker the ellipsis"),
             _ => None,
         };
         let wrong = wrong.or((v.contains("...") || v.contains('<') && v.contains('>') && d.kind != Kind::Readout)
@@ -671,7 +704,7 @@ mod tests {
     }
 
     fn d(kind: Kind, label: &str, window: &str) -> Drawn {
-        Drawn { kind, label: label.into(), shown: visible(label).into(), window: window.into() }
+        Drawn { kind, label: label.into(), shown: visible(label).into(), window: window.into(), cut: false }
     }
 
     fn item(label: &str, window: &str) -> crate::probe::Item {

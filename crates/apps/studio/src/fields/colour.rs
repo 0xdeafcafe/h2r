@@ -19,12 +19,13 @@
 //! ([`from_json`]); `tag.fields` rows carry [`row_json`]; `tag.colours`
 //! lists them.
 
-use dear_imgui_rs::{ColorButtonFlags, ColorPickerFlags, Drag, Key, MouseButton, Ui, WindowFlags};
+use crate::ui::controls;
+use dear_imgui_rs::{ColorButtonFlags, ColorPickerFlags, Key, MouseButton, Ui, WindowFlags};
 use map::TagId;
 use serde_json::{Value, json};
 use tags::registry::{Field, FieldView, Hint, Kind};
 
-use super::{Cx, PanelState, Row, Settings, fmt_f, write_action};
+use super::{Cx, PanelState, Row, Settings, write_action};
 use crate::app::{Action, TagAction, TagDoc};
 use crate::theme;
 
@@ -442,9 +443,9 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
     if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         let tip = r
             .read_only
-            .unwrap_or("Click to edit colour. Right-click to copy or paste.");
+            .unwrap_or("click to edit, right-click to copy or paste");
         ui.set_item_tooltip(format!(
-            "{} ({})\n{tip}",
+            "{} ({}): {tip}",
             hex(c),
             super::rich::stored_form(form)
         ));
@@ -502,12 +503,10 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
                 if index > 0 {
                     ui.same_line();
                 }
-                ui.set_next_item_width(channel_width);
+                ui.text_disabled(&format[..1]);
+                ui.same_line_with_spacing(0.0, 4.0);
                 let mut value = f32_at(b, index);
-                if Drag::<f32, _>::new(*id)
-                    .speed(0.005)
-                    .display_format(fmt_f(format))
-                    .build(ui, &mut value)
+                if theme::number_f32(ui, id, &mut value, (channel_width - 14.0).max(24.0), 0.005, 3)
                 {
                     let mut out = b.to_vec();
                     out[index * 4..index * 4 + 4].copy_from_slice(&value.to_le_bytes());
@@ -520,12 +519,8 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
             }
         }
         _ => {
-            ui.set_next_item_width(width.clamp(80.0, 180.0));
             let mut v = u64::from(u32_at(b));
-            if Drag::<u64, _>::new("##v")
-                .range(0, 0xffff_ffff)
-                .display_format(super::fmt_hex("0x%08llx"))
-                .build(ui, &mut v)
+            if theme::number_hex(ui, "##v", &mut v, width.clamp(80.0, 180.0), 4)
             {
                 cx.write(r.address, (v as u32).to_le_bytes().to_vec(), &f.name);
             }
@@ -620,13 +615,9 @@ fn editor(
     if let Some(mut i) = open.colour.intensity {
         ui.text_disabled("Intensity");
         ui.same_line();
-        ui.set_next_item_width(120.0);
-        if Drag::<f32, _>::new("##intensity")
-            .speed(0.01)
-            .range(0.0, MAX_INTENSITY)
-            .display_format(fmt_f("%.3f"))
-            .build(ui, &mut i)
+        if theme::number_f32(ui, "##intensity", &mut i, 120.0, 0.01, 3)
         {
+            i = i.clamp(0.0, MAX_INTENSITY);
             let c = Colour::new(open.colour.rgba, Some(i));
             actions.extend(pick(doc, open, c));
         }
@@ -658,12 +649,12 @@ fn editor(
         actions.extend(finish(open, settings));
     }
     let now = hex(open.colour);
-    if ui.small_button("Save colour") {
+    if controls::ghost(ui, "Save colour", "Save colour") {
         save(&mut settings.saved_colours, &now);
     }
     if settings.saved_colours.contains(&now) {
         ui.same_line();
-        if ui.small_button("Remove from saved") {
+        if controls::ghost(ui, "Remove from saved", "Remove from saved") {
             settings.saved_colours.retain(|h| *h != now);
         }
     }

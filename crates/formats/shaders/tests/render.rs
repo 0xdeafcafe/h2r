@@ -306,6 +306,12 @@ fn linked_pipeline_renders() {
 /// `w` (the same at every corner), with the given depth full scale, and
 /// returns how many of the 16 pixels it covered.
 fn covered_pixels(gpu: &common::Gpu, z: f32, w: f32, z_max: f32) -> usize {
+    covered_pixels_in(gpu, z, w, z_max, (4, 4))
+}
+
+/// [`covered_pixels`] for a quad over a whole `width` by `height` target, its
+/// positions in the target's pixels.
+fn covered_pixels_in(gpu: &common::Gpu, z: f32, w: f32, z_max: f32, (width, height): (u32, u32)) -> usize {
     let d = &gpu.device;
     // mov oPos, v0 ; mov oD0, v3
     let bytes = program(&[
@@ -396,7 +402,7 @@ fn covered_pixels(gpu: &common::Gpu, z: f32, w: f32, z_max: f32) -> usize {
         cache: None,
     });
     // NV2A window coordinates: x, y in pixels, z in [0, z_max], w as given.
-    let corner = |x: f32, y: f32| [x * 4.0, y * 4.0, z, w, 1.0, 1.0, 1.0, 1.0];
+    let corner = |x: f32, y: f32| [x * width as f32, y * height as f32, z, w, 1.0, 1.0, 1.0, 1.0];
     let verts: Vec<f32> = [
         (0.0, 0.0),
         (1.0, 0.0),
@@ -417,7 +423,7 @@ fn covered_pixels(gpu: &common::Gpu, z: f32, w: f32, z_max: f32) -> usize {
         usage: wgpu::BufferUsages::VERTEX,
     });
     let mut vu = VertexUniforms::default();
-    vu.surface = [4.0, 4.0];
+    vu.surface = [width as f32, height as f32];
     vu.z_max = z_max;
     let vs_uniforms = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: None,
@@ -444,10 +450,11 @@ fn covered_pixels(gpu: &common::Gpu, z: f32, w: f32, z_max: f32) -> usize {
         ],
     });
     let size = wgpu::Extent3d {
-        width: 4,
-        height: 4,
+        width,
+        height,
         depth_or_array_layers: 1,
     };
+    let row = (width * 4).next_multiple_of(256);
     let target = d.create_texture(&wgpu::TextureDescriptor {
         label: None,
         size,
@@ -472,7 +479,7 @@ fn covered_pixels(gpu: &common::Gpu, z: f32, w: f32, z_max: f32) -> usize {
     let dview = depth.create_view(&Default::default());
     let readback = d.create_buffer(&wgpu::BufferDescriptor {
         label: None,
-        size: 256 * 4,
+        size: u64::from(row * height),
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
@@ -517,8 +524,8 @@ fn covered_pixels(gpu: &common::Gpu, z: f32, w: f32, z_max: f32) -> usize {
             buffer: &readback,
             layout: wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(256),
-                rows_per_image: Some(4),
+                bytes_per_row: Some(row),
+                rows_per_image: Some(height),
             },
         },
         size,
@@ -528,9 +535,32 @@ fn covered_pixels(gpu: &common::Gpu, z: f32, w: f32, z_max: f32) -> usize {
     slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
     d.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
     let data = slice.get_mapped_range().expect("mapped");
-    (0..16)
-        .filter(|i| data[(i / 4) * 256 + (i % 4) * 4] == 255)
+    let (row, width) = (row as usize, width as usize);
+    (0..width * height as usize)
+        .filter(|i| data[(i / width) * row + (i % width) * 4] == 255)
         .count()
+}
+
+/// A full-screen pass at z = w = Zmax over a 4x render of 640x416. The host
+/// clips each fragment's interpolated depth, not just the vertices: with z
+/// exactly w, Apple GPUs put some pixels of one triangle (a 32x32 tile
+/// pattern) an ulp past the far plane and dropped them (Delta Halo's sky,
+/// lab job 0022). The fixup holds such z inside.
+#[test]
+fn a_screen_quad_on_the_far_plane_keeps_every_pixel() {
+    let Some(gpu) = common::gpu() else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    const D24: f32 = 16_777_215.0;
+    let (width, height) = (2560u32, 1664u32);
+    for (z_max, w) in [(D24, D24), (D24, 1.0), (1.0, 1.0)] {
+        assert_eq!(
+            covered_pixels_in(&gpu, z_max, w, z_max, (width, height)),
+            (width * height) as usize,
+            "z = z_max = {z_max}, w = {w}"
+        );
+    }
 }
 
 /// Full-screen passes (the main menu's tint) put z = w = 0xFFFFFF, exactly

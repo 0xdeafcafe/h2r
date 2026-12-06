@@ -9,6 +9,11 @@ use serde_json::Value;
 use crate::app::App;
 use crate::theme::{self, Fonts};
 
+/// A log row's height, the time column's width and the glyph column's, points.
+const ROW: f32 = 22.0;
+const TIME: f32 = 44.0;
+const GLYPH: f32 = 16.0;
+
 #[derive(Default)]
 pub(super) struct Stream {
     id: Option<u64>,
@@ -82,10 +87,23 @@ impl Stream {
         } else {
             String::new()
         };
-        ui.text(format!("{label}  ·  {state}{elapsed}"));
+        // The head fits the pane with the buttons after it; the whole line
+        // is its tooltip.
+        let head = format!("{label}  ·  {state}{elapsed}");
+        let pad = 2.0 * ui.clone_style().frame_padding()[0] + ui.clone_style().item_spacing()[0];
+        let buttons: f32 = ["Stop", "Show recent output", "Copy", "Open log"]
+            .iter()
+            .map(|word| ui.calc_text_size(word)[0] + pad)
+            .sum();
+        let room = (ui.content_region_avail()[0] - buttons).max(60.0);
+        let shown = crate::ui::controls::fit_text(ui, &head, room);
+        ui.text(&shown);
+        if shown != head {
+            ui.set_item_tooltip(&head);
+        }
         if state == "running" {
             ui.same_line();
-            if ui.small_button("Stop")
+            if crate::ui::controls::ghost(ui, "Stop", "stop")
                 && let Err(why) = app.jobs.stop(id)
             {
                 self.error = Some(why);
@@ -94,7 +112,7 @@ impl Stream {
         let mut resume = false;
         if self.saved.is_some() {
             ui.same_line();
-            if ui.small_button("Show recent output") {
+            if crate::ui::controls::ghost(ui, "Show recent output", "show-recent-output") {
                 self.saved = None;
                 self.highlight = None;
                 resume = true;
@@ -102,7 +120,7 @@ impl Stream {
         }
         let displayed = self.saved.as_deref().unwrap_or(&self.lines);
         ui.same_line();
-        if ui.small_button("Copy") {
+        if crate::ui::controls::ghost(ui, "Copy", "copy") {
             let text = displayed
                 .iter()
                 .filter_map(|row| row["text"].as_str())
@@ -132,23 +150,44 @@ impl Stream {
                 } else {
                     index
                 };
-                let mut clipper = ListClipper::new(displayed.len()).begin(ui);
+                let mut clipper = ListClipper::new(displayed.len()).items_height(ROW + ui.clone_style().item_spacing()[1]).begin(ui);
                 if let Some(i) = scroll_to {
                     clipper.include_item_by_index(i);
                 }
+                let started = job["started_at"].as_u64().unwrap_or_default();
                 for i in clipper.iter() {
                     let line = &displayed[i];
-                    let colour =
-                        if self.highlight.is_some() && line["seq"].as_u64() == self.highlight {
-                            theme::ACCENT
-                        } else {
-                            match line["stream"].as_str() {
-                                Some("stderr") => theme::WARN,
-                                Some("system") => theme::DIM,
-                                _ => theme::TEXT,
-                            }
-                        };
-                    ui.text_colored(colour, line["text"].as_str().unwrap_or_default());
+                    let lit = self.highlight.is_some() && line["seq"].as_u64() == self.highlight;
+                    let (tone, glyph) = match line["stream"].as_str() {
+                        Some("stderr") => (theme::WARN, theme::icon::ALERT),
+                        Some("system") => (theme::DIM, theme::icon::INFO),
+                        _ => (theme::TEXT, " "),
+                    };
+                    let colour = if lit { theme::ACCENT } else { tone };
+                    // A row is 22 pt: the time since the job began (44 pt, right
+                    // aligned), a 16 pt glyph in the stream's tone, then the text,
+                    // fitted, whole on hover.
+                    let secs = line["at"].as_u64().unwrap_or(started).saturating_sub(started) / 1000;
+                    let time = format!("{}:{:02}", secs / 60, secs % 60);
+                    let text = line["text"].as_str().unwrap_or_default();
+                    let width = ui.content_region_avail()[0].max(1.0);
+                    let origin = ui.cursor_screen_pos();
+                    ui.dummy([width, ROW]);
+                    let hovered = ui.is_item_hovered();
+                    let y = origin[1] + (ROW - ui.text_line_height()) * 0.5;
+                    let shown = crate::ui::controls::fit_text(ui, text, (width - TIME - GLYPH - 8.0).max(0.0));
+                    let dl = ui.get_window_draw_list();
+                    if lit {
+                        dl.add_rect(origin, [origin[0] + width, origin[1] + ROW], [colour[0], colour[1], colour[2], 0.12])
+                            .filled(true)
+                            .build();
+                    }
+                    dl.add_text([origin[0] + TIME - ui.calc_text_size(&time)[0], y], theme::FAINT, &time);
+                    dl.add_text([origin[0] + TIME + 6.0, y], colour, glyph);
+                    dl.add_text([origin[0] + TIME + GLYPH + 8.0, y], colour, &shown);
+                    if hovered && shown != text {
+                        ui.set_item_tooltip(text);
+                    }
                     if Some(i) == scroll_to {
                         ui.set_scroll_here_y(if index.is_some() { 0.5 } else { 1.0 });
                     }
