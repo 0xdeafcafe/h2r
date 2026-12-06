@@ -202,7 +202,7 @@ pub(crate) fn build(p: &Prepared, limits: &Limits) -> Result<Tree> {
         leaves.push(Leaf {
             flags,
             ref_count: count as u8,
-            first_ref: if count == 0 { u16::MAX } else { first as u16 },
+            first_ref: if count == 0 { 0xffff } else { first as u32 },
         });
     }
     Ok(Tree {

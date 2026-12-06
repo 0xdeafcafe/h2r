@@ -32,7 +32,7 @@ pub(crate) fn square(side: i32, extra: &[(i32, i32)]) -> Bsp {
         leaves: vec![Leaf {
             flags: 0,
             ref_count: 0,
-            first_ref: u16::MAX,
+            first_ref: 0xffff,
         }],
         ..Default::default()
     };

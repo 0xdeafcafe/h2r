@@ -442,7 +442,7 @@ impl<G: GuestRead> Walk<'_, G> {
         } else {
             let i = child & 0x7f_ffff;
             let l = self.bsp.leaves.get(i as usize).ok_or(Bail::Data)?;
-            (i, 1 + (l.flags & 1))
+            (i, 1 + l.flag())
         };
         let bits = self.q.flags;
         let prev = self.out.prev_kind;
@@ -503,7 +503,7 @@ impl<G: GuestRead> Walk<'_, G> {
     /// the ring test, and otherwise goes on to the next reference.
     fn matcher(&mut self, leaf: u32, t0: u32, two_sided: bool) -> Result<u32, Bail> {
         let l = *self.bsp.leaves.get(leaf as usize).ok_or(Bail::Data)?;
-        let first = u32::from(l.first_ref);
+        let first = l.first();
         for r in first..first + u32::from(l.ref_count) {
             let rf = *self.bsp.refs.get(r as usize).ok_or(Bail::Data)?;
             if (u32::from(rf.plane) & 0x7fff) != self.out.plane {

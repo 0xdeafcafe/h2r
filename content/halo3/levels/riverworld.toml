@@ -1,0 +1,20 @@
+# Riverworld's (Valhalla's) level content for Halo 2's engine, read by
+# `h2 import halo3` (docs/tools/h3/scenario.md). Every value here is authored
+# for the level, not read from the Halo 3 map.
+
+# The retail Halo 2 multiplayer level whose first starting location, netgame
+# flag and netgame equipment entry each converted one is written on, as for
+# Guardian. It must be extracted into the store (`h2 tags extract`).
+base = "beavercreek"
+
+# Halo 2 fog, authored: Halo 3's atmosphere is not converted. An open glacial
+# valley: a thin, cold haze that starts well out and softens the far ridges.
+[fog]
+color = [0.66, 0.73, 0.80]
+density = 0.25
+start = 60.0
+opaque = 400.0
+
+# The sky's fallback colour (`sky +0x34`), authored: a clear daylight blue-grey.
+[sky]
+fallback_color = [0.62, 0.68, 0.76]
