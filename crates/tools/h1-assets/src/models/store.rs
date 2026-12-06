@@ -3,6 +3,7 @@
 
 use h1map::Tag;
 use h1store::Refs;
+use tags::repo::TagKey;
 
 use crate::models::{
     Converted, graph_from_map_with, h1, jmad, mode, short_name, sounds, tag_address,
@@ -19,12 +20,18 @@ use crate::store::{Ctx, Result, Stored, datum, shader_key};
 /// the objects showing the model add to it (a vehicle's powered mass
 /// points, `h1objects::convert::vehicle_model_markers`), each kept unless
 /// the model has a marker of its name ([`h1::Model::add_markers`]).
+///
+/// `digit` gives the key a shader entry names instead of its shader's own,
+/// having put that tag: a counter digit, which draws one digit of a
+/// number by the entry's permutation (`h1convert::shad::counter_to_store`);
+/// `None` keeps the shader's key.
 pub fn model_to_store(
     ctx: &mut Ctx<'_>,
     tag: &Tag,
     sky: bool,
     native: &[[u8; 4]],
     markers: &[h1::Marker],
+    digit: &mut dyn FnMut(&mut Ctx<'_>, &h1::ShaderRef) -> Result<Option<TagKey>>,
 ) -> Result<Stored> {
     let key = ctx.key(tag, b"mode")?;
     let at = tag_address(ctx.map, tag, b"mode").map_err(|e| ctx.fail(tag, e))?;
@@ -33,7 +40,10 @@ pub fn model_to_store(
     let mut refs = Refs::new();
     let mut shaders = Vec::new();
     for s in &model.shaders {
-        let k = shader_key(ctx, tag, s.tag, native)?;
+        let k = match digit(ctx, s)? {
+            Some(k) => Some(k),
+            None => shader_key(ctx, tag, s.tag, native)?,
+        };
         shaders.push(datum(&mut refs, k.as_ref()));
     }
     let opts = mode::ModelOptions {

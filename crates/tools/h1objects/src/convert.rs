@@ -948,6 +948,57 @@ pub fn vehicle_model_markers(
     (out, errors)
 }
 
+/// The loaded maximum of the weapon showing each model of `source` whose
+/// counters count its rounds ([`h1::Weapon::rounds_counter`]), by the
+/// model's Halo 1 tag: the weapon's render model (`obje +0x28`) and its
+/// first-person model (`weap +0x45c`).
+///
+/// The tag store converts a `mode` once, as an asset
+/// (`h1_assets::models::store::model_to_store`), apart from the weapon
+/// that shows it; with these the asset stage draws a numeric `schi` entry
+/// of the model as the weapon's rounds digit
+/// (`h1convert::shad::counter_to_store`), as [`Converter`] does. Without
+/// them a stored assault rifle's display read "00". A model two weapons
+/// show with different loaded maxima has no single count: it is left out
+/// and named in the errors, as is a weapon that does not read.
+pub fn weapon_model_rounds(source: &H1Map) -> (HashMap<h1map::TagId, i16>, Vec<Error>) {
+    let mut seen: HashMap<h1map::TagId, Option<i16>> = HashMap::new();
+    let mut errors = Vec::new();
+    for tag in source.tags().iter().filter(|t| t.group == h1map::Group::new(b"weap")) {
+        let w = match h1::Weapon::read(source, tag) {
+            Ok(w) => w,
+            Err(e) => {
+                errors.push(Error::Invalid(format!(
+                    "{}: weap {}: rounds counter: {e}",
+                    source.header().name,
+                    tag.name
+                )));
+                continue;
+            }
+        };
+        let rounds = w.rounds_counter();
+        for model in [w.object.model, w.first_person_model].into_iter().flatten() {
+            match seen.get(&model) {
+                None => {
+                    seen.insert(model, rounds);
+                }
+                Some(&had) if had == rounds => {}
+                Some(_) => {
+                    errors.push(Error::Invalid(format!(
+                        "{}: weap {}: its model {} is shown by a weapon of another magazine: its counter is left as the shader draws it",
+                        source.header().name,
+                        tag.name,
+                        source.tag(model).map_or_else(|_| model.to_string(), |t| t.name.clone()),
+                    )));
+                    seen.insert(model, None);
+                }
+            }
+        }
+    }
+    let out = seen.into_iter().filter_map(|(m, r)| Some((m, r?))).collect();
+    (out, errors)
+}
+
 /// The `hlmt` field a rebuilt biped's converted dialogue goes in: the
 /// model's dialogue (`+0x8c`, `udlg`; V: where retail models name theirs,
 /// `docs/formats/tags/objects.md`).
@@ -2224,8 +2275,7 @@ impl<'a> Converter<'a> {
         }
         let n = h1convert::shad::chicago_numeric(self.h1, tag)
             .ok_or_else(|| Error::Invalid("unreadable numeric Chicago stage".into()))?;
-        let Some(input) = n.countdown_digit(permutation)
-            .or_else(|| n.ammunition_digit(permutation, loaded?)) else {
+        let Some(input) = n.digit_input(permutation, loaded) else {
             return Ok(None);
         };
         let s = h1convert::shad::counter_shader(&tag.name, &n, input);
@@ -2240,9 +2290,8 @@ impl<'a> Converter<'a> {
             },
         )]);
         let root = library.build_with(s.layout, &maps, &s.extras)?;
-        let place = input.rsplit('_').next().unwrap_or(input);
         let id = self.tree.push(
-            &format!("{}_{place}", tag.name),
+            &h1convert::shad::counter_name(&tag.name, input),
             Converted { group: FourCC(*b"shad"), root, raw: Vec::new() },
         );
         self.counter_shaders.insert(key, id);
