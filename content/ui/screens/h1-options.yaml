@@ -24,7 +24,7 @@ rows:
     values: ["Native", "Halo 1", "Halo 2", "Halo 3", "Custom"]
     help: "All parts from one game, or Custom; from the next load."
     setting: game.sandbox
-    explain: "Which game's HUD, weapons, vehicles, bipeds and gameplay this level plays with. Native keeps the level's own game's. Halo 1, Halo 2 or Halo 3 swaps in that game's. Custom sets each part below. From the next load."
+    explain: "Which game's parts this level plays with. Native keeps its own game's; Halo 1, Halo 2 or Halo 3 swaps in that game's; Custom sets each part below. From the next load."
   row.1:
     kind: value
     text: "Gameplay"

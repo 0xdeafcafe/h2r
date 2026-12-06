@@ -82,6 +82,14 @@ fn print_one(map_name: &str, tag: &str, disc: Option<PathBuf>) -> Result<()> {
     let pp = s.compiled()?;
     println!("shad {tag} ({id})");
     println!("  template   {}", name(m.template));
+    // The template's shader levels: `0x0001bf50` draws the first level
+    // whose threshold (row `+6`) the part's scaled pixel size reaches, and
+    // the level's layer mask (row `+2`) says which layers it draws in.
+    if let Ok(c) = lib.template(m.template).and_then(|t| t.compiled().cloned()) {
+        for (i, l) in c.lods.iter().enumerate() {
+            println!("  level {i}: pixels >= {} layers {:#010x}", f32::from_bits(l.unknown_6), l.layer_mask);
+        }
+    }
     println!(
         "  inputs     int4={} int5={} scalar21={} vector24-source={}",
         s.int_inputs[0], s.int_inputs[1], s.scalar_input, s.vector_input
