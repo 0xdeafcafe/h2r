@@ -140,6 +140,7 @@ mod tests {
             halo1_health: hud,
             halo1_hud: hud,
             halo3_hud: false,
+            movement: String::new(),
             formats: Default::default(),
         }
     }
@@ -162,6 +163,7 @@ mod tests {
             halo1_health: false,
             halo1_hud: false,
             halo3_hud: true,
+            movement: String::new(),
             formats: Default::default(),
         };
         crate::sandbox::record("hud_h3", Some(b));

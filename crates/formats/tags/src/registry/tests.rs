@@ -503,15 +503,15 @@ fn the_vehi_layout_shows_its_extension_beside_the_retail_fields() {
     assert!(r.conflicts.iter().all(|c| !c.starts_with("vehi")), "{:?}", r.conflicts);
     let def = Defs::builtin().group(FourCC(*b"vehi")).unwrap();
     let names = |order: Vec<usize>| order.into_iter().map(|i| l.fields[i].name.clone()).collect::<Vec<_>>();
-    let with = names(display_order(l, Some(def), true));
+    let with = names(display_order(l, Some(def), Some(crate::repo::TagFormat::Halo3)));
     assert_eq!(with.len(), l.fields.len(), "every field once");
     let at = |n: &str| with.iter().position(|x| x == n).unwrap_or_else(|| panic!("{n}"));
     assert_eq!(at("vtol_drag_coefficient"), at("air_drag_deceleration") + 1);
     assert_eq!(at("vtol_rise_target_lag"), at("maximum_forward_speed") + 1);
     assert_eq!(at("chopper_bank_to_slide_ratio"), at("anti_gravity_points") + 1);
-    let without = names(display_order(l, Some(def), false));
+    let without = names(display_order(l, Some(def), None));
     assert!(without.iter().all(|n| !n.starts_with("vtol_") && !n.starts_with("chopper_")));
     assert!(l.fields.iter().filter(|f| f.offset < 0x300).all(|f| without.contains(&f.name)));
     // No definition: byte order.
-    assert_eq!(display_order(l, None, true), (0..l.fields.len()).collect::<Vec<_>>());
+    assert_eq!(display_order(l, None, Some(crate::repo::TagFormat::Halo3)), (0..l.fields.len()).collect::<Vec<_>>());
 }

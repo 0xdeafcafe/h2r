@@ -220,6 +220,59 @@ pub fn self_illumination(s: &PixelSelfIllum, albedo: [f32; 3], alt_exposure: f32
     std::array::from_fn(|c| map[c] * detail[c] * s.color[c] * s.intensity * alt_exposure)
 }
 
+/// `x^y` as the microcode takes it, `exp2(y log2 |x|)` (`log`, `mul`,
+/// `exp`): 0 at 0.
+fn pow_abs(x: f32, y: f32) -> f32 {
+    if x == 0.0 { 0.0 } else { (y * x.abs().log2()).exp2() }
+}
+
+/// `self_illumination=plasma`'s colour, linear, before the exposure
+/// (docs/tools/h3/materials.md, "Self-illumination options"; static_per_pixel
+/// of a plasma set): with `d = 1 - |noise_a - noise_b|` (the noise maps'
+/// red) and `P_t = d^thinness_t` for the medium, wide and sharp bands,
+/// `mask * intensity * g_alt_exposure.x * (wide.rgb wide.a (P_wide -
+/// P_medium) + sharp.rgb sharp.a P_sharp + medium.rgb medium.a (P_medium -
+/// P_sharp))`. `colors` and `thinness` are in the order medium, wide,
+/// sharp; `mask` is the alpha mask map's alpha.
+pub fn plasma(noise_a: f32, noise_b: f32, mask: f32, colors: [[f32; 4]; 3], thinness: [f32; 3], intensity: f32, alt_exposure: f32) -> [f32; 3] {
+    let d = 1.0 - (noise_a - noise_b).abs();
+    let [medium, wide, sharp] = thinness.map(|t| pow_abs(d, t));
+    std::array::from_fn(|c| {
+        let [cm, cw, cs] = colors.map(|k| k[c] * k[3]);
+        (cw * (wide - medium) + cs * sharp + cm * (medium - sharp)) * mask * intensity * alt_exposure
+    })
+}
+
+/// `self_illumination=3_channel_self_illum`'s colour, linear, before the
+/// exposure: the map's red, green and blue each weigh a colour (its rgb
+/// times its alpha), `channels` the three in order, times the intensity
+/// and `g_alt_exposure.x`.
+pub fn three_channel(map: [f32; 3], channels: [[f32; 4]; 3], intensity: f32, alt_exposure: f32) -> [f32; 3] {
+    std::array::from_fn(|c| (0..3).map(|k| map[k] * channels[k][3] * channels[k][c]).sum::<f32>() * intensity * alt_exposure)
+}
+
+/// The per-layer step of `self_illumination=multilayer_additive`, in the
+/// map's space: `(aspect xs (V.T), ys (V.B)) layer_depth / (4 groups)`,
+/// `scale` the map's transform `(xs, ys)`, `to_eye_tangent` and
+/// `to_eye_binormal` the unit view vector's tangent and binormal parts.
+pub fn multilayer_step(scale: [f32; 2], to_eye_tangent: f32, to_eye_binormal: f32, aspect: f32, depth: f32, groups: f32) -> [f32; 2] {
+    let total = (4.0 * groups).max(1.0);
+    [aspect * scale[0] * to_eye_tangent * depth / total, scale[1] * to_eye_binormal * depth / total]
+}
+
+/// `self_illumination=multilayer_additive`'s colour, linear, before the
+/// exposure: `layers` the map's texels (linear) at `uv - k step`, `k` from
+/// 0; summed with weight `depth_darken^k`, over the layer count, to the
+/// power `layer_contrast`, times `self_illum_color`, the intensity and
+/// `g_alt_exposure.x`.
+pub fn multilayer(layers: &[[f32; 3]], darken: f32, contrast: f32, color: [f32; 3], intensity: f32, alt_exposure: f32) -> [f32; 3] {
+    let total = (layers.len() as f32).max(1.0);
+    std::array::from_fn(|c| {
+        let sum: f32 = layers.iter().enumerate().map(|(k, t)| t[c] * darken.powi(k as i32)).sum();
+        pow_abs(sum / total, contrast) * color[c] * intensity * alt_exposure
+    })
+}
+
 /// The tone curve's white, `W`: the `f32` at default.xex 0x82737658
 /// (1.0), a rasterizer global that also scales the exposure (0x8216bce0)
 /// and the bloom threshold (0x82184298).
@@ -695,6 +748,38 @@ mod atmosphere_tests {
         assert_eq!(self_illumination(&s([1.0, 1.0, 1.0], 1.0), albedo, 0.5), [0.0, 0.5, 1.0], "blend 1: the primary, at the alt exposure");
         let plain = PixelSelfIllum { times_diffuse: None, ..s([0.5, 0.5, 0.5], 0.0) };
         assert_eq!(self_illumination(&plain, albedo, 1.0), [1.0, 1.0, 1.0], "simple ignores the albedo");
+    }
+
+    /// The three self-illumination options with maths of their own, at
+    /// hand-worked points (docs/tools/h3/notes/2026-12-06-self-illumination-
+    /// families-evidence.md).
+    #[test]
+    fn plasma_three_channel_and_multilayer_glows_follow_their_shaders() {
+        let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6);
+        // d = 0.5; thinness medium 2, wide 1, sharp 4: P = 0.25, 0.5, 0.0625.
+        let colors = [[1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 0.5], [0.0, 0.0, 1.0, 1.0]];
+        let g = plasma(0.75, 0.25, 0.5, colors, [2.0, 1.0, 4.0], 2.0, 1.0);
+        assert!(close(g, [0.1875, 0.125, 0.0625]), "{g:?}");
+        assert!(close(plasma(0.25, 0.75, 0.5, colors, [2.0, 1.0, 4.0], 2.0, 1.0), g), "the order of the maps does not matter");
+        assert_eq!(plasma(0.7, 0.7, 0.0, colors, [2.0, 1.0, 4.0], 2.0, 1.0), [0.0; 3], "no mask, no glow");
+        // Equal noise: d 1, every band 1: the wide minus the medium and the
+        // medium minus the sharp vanish, the sharp colour is left.
+        assert!(close(plasma(0.3, 0.3, 1.0, colors, [2.0, 1.0, 4.0], 1.0, 1.0), [0.0, 0.0, 1.0]));
+        // Opposite noise: d 0, every band 0.
+        assert_eq!(plasma(1.0, 0.0, 1.0, colors, [2.0, 1.0, 4.0], 1.0, 1.0), [0.0; 3]);
+
+        let channels = [[1.0, 0.0, 0.0, 0.5], [0.0, 1.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]];
+        assert!(close(three_channel([1.0, 0.5, 0.0], channels, 2.0, 0.5), [0.5, 0.5, 0.0]));
+        assert_eq!(three_channel([0.0; 3], channels, 2.0, 1.0), [0.0; 3]);
+
+        let step = multilayer_step([2.0, 3.0], 0.5, 0.25, 4.0, 0.1, 2.0);
+        assert!((step[0] - 0.05).abs() < 1e-7 && (step[1] - 0.009375).abs() < 1e-7, "{step:?}");
+        let sum: f32 = (0..8).map(|k| 0.5f32.powi(k)).sum();
+        let g = multilayer(&[[1.0; 3]; 8], 0.5, 1.0, [1.0, 0.5, 0.0], 2.0, 1.0);
+        assert!(close(g, [2.0 * sum / 8.0, sum / 8.0, 0.0]), "{g:?}");
+        // Contrast squares the mean; no darkening is the plain mean.
+        let g = multilayer(&[[0.5; 3]; 4], 1.0, 2.0, [1.0; 3], 1.0, 1.0);
+        assert!(close(g, [0.25; 3]), "{g:?}");
     }
 
     #[test]
