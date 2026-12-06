@@ -136,8 +136,8 @@ fn the_rows_give_each_halo3_item_its_halo2_and_halo1_tags() {
 /// counterpart for swaps to its nearest there (the Mongoose to the Ghost,
 /// the machine-gun turret to the Shade, the Prowler to the Ghost), never
 /// to none, but for the Elephant, which both drop. Every row has a Halo 2
-/// template but the Chopper's and the Hornet's, whose type blocks Halo 2
-/// has no type for; a placed `warthog_gauss` is the rocket warthog.
+/// template (the Chopper the warthog, the Hornet the Pelican); a placed
+/// `warthog_gauss` is the rocket warthog.
 #[test]
 fn the_rows_send_each_halo3_vehicle_to_a_vehicle_of_every_sandbox() {
     let rows = Rows::read(&content()).unwrap();
@@ -167,8 +167,7 @@ fn the_rows_send_each_halo3_vehicle_to_a_vehicle_of_every_sandbox() {
         let Row::Tag(p) = row else { panic!("{role}: a Halo 3 vehicle role is none") };
         assert_eq!(p.key.group, FourCC(*b"vehi"), "{role}");
         let path = p.key.path.strip_prefix("halo3\\").unwrap();
-        let unsupported = ["vehicle.chopper", "vehicle.hornet"].contains(&role.as_str());
-        assert_eq!(h3convert::vehicles::template_of(path).is_some(), !unsupported, "{role}: {path}");
+        assert!(h3convert::vehicles::template_of(path).is_some(), "{role}: {path}");
         for s in [&rows.halo2, &rows.halo1] {
             if role == "vehicle.elephant" {
                 assert!(matches!(s.role_row(role), Some(Row::None)), "{role}: {}", s.file);

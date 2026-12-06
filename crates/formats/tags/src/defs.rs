@@ -123,7 +123,21 @@ pub struct StructDef {
     /// `applies=` on the `group` or `struct` line: the timing of every
     /// field below that has none of its own.
     pub applies: Option<&'static str>,
+    /// `retail=` on a `group` line: the root's size in retail tags. The
+    /// fields from it to `size` are an engine extension
+    /// (docs/formats/tags/tag-definitions.md, "Engine extensions"): the
+    /// first is the `u32` `extension_signature`, which holds
+    /// [`EXTENSION_SIGNATURE`] when the area is present. A tag whose
+    /// root ends at `retail`, or whose signature word differs, has none.
+    pub retail: Option<u32>,
 }
+
+/// The first word of a present engine extension area: the bytes `h2ex`,
+/// read as the little-endian word the tags hold ([`StructDef::retail`]).
+pub const EXTENSION_SIGNATURE: u32 = u32::from_le_bytes(*b"h2ex");
+
+/// The name the first field of an engine extension area must have.
+pub const EXTENSION_SIGNATURE_FIELD: &str = "extension_signature";
 
 impl FieldDef {
     /// A field whose type is known but whose role is not: by convention
@@ -165,6 +179,11 @@ pub struct FieldDef {
     /// `runtime=1`: the game writes this field while it plays, so a decoded
     /// copy of the tag (docs/rewrites/sim-tags/tag-store.md) must not hold it.
     pub runtime: bool,
+    /// `beside=<field>`: the display group. Editors and dumps list this
+    /// field right after the named field of the same element (in byte
+    /// order among the fields beside it); the bytes stay where they are
+    /// ([`StructDef::display_order`]).
+    pub beside: Option<String>,
 }
 
 /// A field's type.
@@ -311,9 +330,14 @@ impl Defs {
             };
             let mut title = l.title.clone().map(Title::Text);
             let mut applies = None;
+            let mut retail = None;
             for (k, v) in &attrs {
                 match *k {
                     "applies" => applies = Some(parse_applies(v).map_err(&err)?),
+                    "retail" if is_group => {
+                        retail = Some(parse_num(v).ok_or_else(|| err(format!("bad retail={v}")))?)
+                    }
+                    "retail" => return Err(err("retail= is for a group line".into())),
                     "title" => {
                         return Err(err(
                             "title on a group or struct is text: title=\"...\"".into()
@@ -336,8 +360,10 @@ impl Defs {
                 fields,
                 title,
                 applies,
+                retail,
             };
             check(&s).map_err(err)?;
+            check_extension(&s).map_err(err)?;
             if is_group {
                 let g = parse_fourcc(name).ok_or_else(|| err(format!("bad group {name}")))?;
                 self.groups.insert(g, s);
@@ -448,6 +474,7 @@ impl Defs {
                         fields,
                         title,
                         applies: None,
+                        retail: None,
                     };
                     check(&s).map_err(err)?;
                     (name, Kind::Block(Box::new(s)))
@@ -676,6 +703,11 @@ impl Defs {
                     Some("1") => true,
                     Some(w) => return Err(err(format!("runtime={w}: write runtime=1"))),
                 },
+                beside: match params.get("beside") {
+                    None => None,
+                    Some(w) if attrs::check_word(w) => Some(w.clone()),
+                    Some(w) => return Err(err(format!("beside={w}: name a field"))),
+                },
             });
         }
         Ok(out)
@@ -719,7 +751,64 @@ fn check(s: &StructDef) -> Result<(), String> {
             s.name, s.size
         ));
     }
+    for f in &s.fields {
+        let Some(b) = &f.beside else { continue };
+        match s.field(b) {
+            None => {
+                return Err(format!(
+                    "{}: {} beside={b}: no field of that name in the element",
+                    s.name, f.name
+                ));
+            }
+            Some(t) if t.name == f.name => {
+                return Err(format!("{}: {} beside itself", s.name, f.name));
+            }
+            Some(t) if t.beside.is_some() => {
+                return Err(format!(
+                    "{}: {} beside={b}, which is itself beside another field: name that one",
+                    s.name, f.name
+                ));
+            }
+            Some(_) => {}
+        }
+    }
     Ok(())
+}
+
+/// A group's engine extension area ([`StructDef::retail`]): inside the
+/// root, on a field boundary, opened by the `u32` signature field.
+fn check_extension(s: &StructDef) -> Result<(), String> {
+    let Some(r) = s.retail else { return Ok(()) };
+    if r >= s.size {
+        return Err(format!(
+            "{}: retail={r:#x} is not below the size {:#x}",
+            s.name, s.size
+        ));
+    }
+    match s.fields.iter().find(|f| f.offset + f.kind.width() > r) {
+        Some(f)
+            if f.offset == r
+                && f.name == EXTENSION_SIGNATURE_FIELD
+                && matches!(
+                    f.kind,
+                    Kind::Int {
+                        bytes: 4,
+                        signed: false,
+                        count: 1
+                    }
+                ) =>
+        {
+            Ok(())
+        }
+        Some(f) if f.offset < r => Err(format!(
+            "{}: {} crosses retail={r:#x}",
+            s.name, f.name
+        )),
+        _ => Err(format!(
+            "{}: the extension area at {r:#x} opens with `{r:#x} u32 {EXTENSION_SIGNATURE_FIELD}`",
+            s.name
+        )),
+    }
 }
 
 struct Line<'a> {
@@ -974,6 +1063,9 @@ impl StructDef {
             if let Some(v) = f.view {
                 let _ = write!(out, " view={}", v.word());
             }
+            if let Some(b) = &f.beside {
+                let _ = write!(out, " beside={b}");
+            }
             if let Some(a) = f.applies {
                 let _ = write!(out, " applies={a}");
             }
@@ -1013,7 +1105,56 @@ impl StructDef {
         if let Some(a) = self.applies {
             out.push_str(&format!(" applies={a}"));
         }
+        if let Some(r) = self.retail {
+            out.push_str(&format!(" retail={r:#x}"));
+        }
         out
+    }
+
+    /// The field indices in display order: byte order, but each field
+    /// with a `beside=` comes right after the field it names (those
+    /// beside the same field keep their byte order). Every index once.
+    pub fn display_order(&self) -> Vec<usize> {
+        let mut out = Vec::with_capacity(self.fields.len());
+        for (i, f) in self.fields.iter().enumerate() {
+            if f.beside.is_some() {
+                continue;
+            }
+            out.push(i);
+            out.extend(
+                self.fields
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, g)| g.beside.as_deref() == Some(f.name.as_str()))
+                    .map(|(j, _)| j),
+            );
+        }
+        out
+    }
+
+    /// The root as retail tags hold it: the fields below
+    /// [`Self::retail`] (the whole definition when it has no extension).
+    pub fn retail_part(&self) -> StructDef {
+        let Some(r) = self.retail else { return self.clone() };
+        StructDef {
+            name: self.name.clone(),
+            size: r,
+            align: self.align,
+            fields: self.fields.iter().filter(|f| f.offset < r).cloned().collect(),
+            title: self.title.clone(),
+            applies: self.applies,
+            retail: None,
+        }
+    }
+
+    /// Whether `root` (the root element's bytes, as long as the tag holds)
+    /// carries this group's engine extension: it reaches the definition's
+    /// size and the signature word holds [`EXTENSION_SIGNATURE`].
+    pub fn extension_present(&self, root: &[u8]) -> bool {
+        let Some(r) = self.retail else { return false };
+        let r = r as usize;
+        root.len() >= self.size as usize
+            && root[r..r + 4] == EXTENSION_SIGNATURE.to_le_bytes()
     }
 
     /// The field named `name`.
@@ -1155,7 +1296,9 @@ pub struct Agreement {
 /// Compares `def` with the schema layout `s`.
 pub fn agree(def: &StructDef, s: &crate::schema::Struct) -> Result<Agreement, String> {
     let mut a = Agreement::default();
-    let d = def.schema_fields()?;
+    // An engine extension area is past every retail byte: the schema,
+    // inferred from retail tags, knows the retail part.
+    let d = def.retail_part().schema_fields()?;
     agree_into(&d, s, &def.name, &mut a);
     Ok(a)
 }

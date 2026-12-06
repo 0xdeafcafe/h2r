@@ -54,8 +54,10 @@ use crate::{Error, Result, invalid, model};
 /// human turret. Nor has it a Prowler, plasma cannon or Elephant: the
 /// Prowler is a scout on the Ghost, the plasma cannon a turret on the
 /// Covenant turret (as the Shade), the Elephant a tank on the Scorpion.
-/// The Hornet and Chopper fill type blocks Halo 2 has no type for
-/// ([`UNSUPPORTED_TYPES`]) and have no row.
+/// The Hornet (a `vtol_type`) is a dropship on the Pelican, the Chopper
+/// (a `chopper_type`) a jeep on the warthog; what Halo 2's type has no
+/// field for goes in the `vehi` engine extension ([`VTOL_EXTENSION`],
+/// [`CHOPPER_EXTENSION`]).
 pub const VEHICLES: &[(&str, &str)] = &[
     ("objects\\vehicles\\warthog\\warthog", "objects\\vehicles\\warthog\\warthog"),
     ("objects\\vehicles\\warthog\\turrets\\chaingun\\chaingun", "objects\\vehicles\\warthog\\turrets\\chaingun\\chaingun"),
@@ -92,6 +94,11 @@ pub const VEHICLES: &[(&str, &str)] = &[
     ),
     // The plasma cannon turret on Halo 2's Covenant turret, as the Shade.
     ("objects\\weapons\\turret\\plasma_cannon\\plasma_cannon", "objects\\vehicles\\c_turret_ap\\c_turret_ap"),
+    // The Hornet on Halo 2's Pelican (type 3), the Chopper on the warthog
+    // (type 1: Halo 2's jeep runs both its gears and anti-gravity points,
+    // docs/tools/h3/notes/2026-12-06-hornet-chopper-research.md).
+    ("objects\\vehicles\\hornet\\hornet", "objects\\vehicles\\pelican\\pelican"),
+    ("objects\\vehicles\\brute_chopper\\brute_chopper", "objects\\vehicles\\warthog\\warthog"),
     // Sandtrap's Elephant (`behemoth`, a tank type block) on the Scorpion;
     // its turret on the warthog's chaingun.
     ("objects\\levels\\multi\\shrine\\behemoth\\behemoth", "objects\\vehicles\\scorpion\\scorpion"),
@@ -111,19 +118,25 @@ pub fn template_of(path: &str) -> Option<&'static str> {
 /// retail templates hold 1 (warthog), 4 (ghost), 5 (banshee); Riverworld's
 /// warthog and mongoose fill the jeep block, the ghost and wraith the
 /// scout block, the banshee the fighter block, the scorpion the tank
-/// block, every turret the turret block.
+/// block, every turret the turret block, the Hornet the vtol block, the
+/// Chopper the chopper block. E: Halo 2's type 3 routine (`f2360`) flies
+/// on speeds and slide rates; type 1's (`f1f80`) runs the engine and
+/// gears, and the shared tail every type ends in (`206090`) reads the
+/// anti-gravity and friction points, so the jeep runs the Chopper's
+/// wheels and hover points both.
 pub const TYPE_BLOCKS: &[(&str, u32)] = &[
     ("human_tank_type", 0),
     ("human_jeep_type", 1),
     ("alien_scout_type", 4),
     ("alien_fighter_type", 5),
     ("turret_type", 6),
+    ("vtol_type", 3),
+    ("chopper_type", 1),
 ];
 
 /// Halo 3's type blocks Halo 2 has no vehicle type for: a vehicle that
-/// fills one is not converted (the Hornet's `vtol_type`, the Chopper's
-/// `chopper_type`).
-pub const UNSUPPORTED_TYPES: &[&str] = &["human_plane_type", "mantis_type", "vtol_type", "chopper_type", "guardian_type"];
+/// fills one is not converted.
+pub const UNSUPPORTED_TYPES: &[&str] = &["human_plane_type", "mantis_type", "guardian_type"];
 
 /// How a value carries from Halo 3's field to Halo 2's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -274,7 +287,152 @@ pub const DRIVE_FIELDS: &[(&str, &[Pair])] = &[
         ],
     ),
     ("turret_type", &[]),
+    // The owner's map: the turns as they are; Halo 3's thrust maxima as
+    // type 3's acceleration rates; the speeds are derived
+    // ([`vtol_speeds`]).
+    (
+        "vtol_type",
+        &[
+            ("maximum_left_turn", "maximum_left_turn", Degrees),
+            ("maximum_right_turn", "maximum_right_turn_negative", Degrees),
+            ("turn_rate", "turn_rate", Degrees),
+            ("speed_acceleration", "maximum_forward_acceleration", Same),
+            ("slide_acceleration", "maximum_left_acceleration", Same),
+            ("speed_deceleration", "constant_deceleration", Same),
+        ],
+    ),
+    (
+        "chopper_type",
+        &[
+            ("damping_cusp_angle", "overdampen_cusp_angle", Degrees),
+            ("damping_exponent", "overdampen_exponent", Same),
+            ("maximum_left_turn", "maximum_left_turn", Degrees),
+            ("maximum_right_turn", "maximum_right_turn_negative", Degrees),
+            ("turn_rate", "turn_rate", Degrees),
+            ("engine_moment", "engine_moment", Same),
+            ("engine_maximum_angular_velocity", "engine_maximum_angular_velocity", Same),
+            ("wheel_circumference", "wheel_circumferance", Same),
+        ],
+    ),
 ];
+
+/// The Hornet's `vtol_type` fields Halo 2's type 3 has none for, into the
+/// `vehi` engine extension (`docs/formats/tags/objects.md`, "Engine
+/// extension: vehi"). Angles stay radians, as the extension keeps them.
+/// `up_acceleration` is here because type 3's lift shares
+/// `slide_acceleration` (`+0x234`) with the slide, which holds
+/// `maximum_left_acceleration`.
+pub const VTOL_EXTENSION: &[Pair] = &[
+    ("vtol_left_lift_marker", "left_lift_marker", Same),
+    ("vtol_right_lift_marker", "right_lift_marker", Same),
+    ("vtol_thrust_marker", "thrust_marker", Same),
+    ("vtol_full_lift_angle_up", "full_lift_angle_up", Same),
+    ("vtol_lift_dead_angle_up", "lift_dead_angle_up", Same),
+    ("vtol_full_lift_angle_down", "full_lift_angle_down", Same),
+    ("vtol_lift_dead_angle_down", "lift_dead_angle_down", Same),
+    ("vtol_lift_arm_pivot_length", "lift_arm_pivot_length", Same),
+    ("vtol_lift_angles_acceleration", "lift_angles_acceleration", Same),
+    ("vtol_render_lift_angles_acceleration", "render_lift_angles_acceleration", Same),
+    ("vtol_propeller_rotation_speed", "propeller_rotation_speed", Same),
+    ("vtol_rise_target_lag", "rise_target_lag", Same),
+    ("vtol_up_acceleration", "up_acceleration", Same),
+    ("vtol_maximum_turn_acceleration", "maximum_turn_acceleration", Same),
+    ("vtol_turn_acceleration_gain", "turn_acceleration_gain", Same),
+    ("vtol_drag_coefficient", "drag_coeficient", Same),
+    ("vtol_constant_deceleration", "constant_deceleration", Same),
+    ("vtol_rotor_damping", "rotor_damping", Same),
+    ("vtol_magic_angular_acceleration_exponent", "magic_angular_acceleration_exponent", Same),
+    ("vtol_magic_angular_acceleration_scale", "magic_angular_acceleration_scale", Same),
+    ("vtol_magic_angular_acceleration_k", "magic_angular_acceleration_k", Same),
+];
+
+/// The Chopper's `chopper_type` fields Halo 2's jeep has none for, into
+/// the `vehi` engine extension.
+pub const CHOPPER_EXTENSION: &[Pair] = &[
+    ("chopper_rotation_marker", "rotation_marker", Same),
+    ("chopper_magic_turning_scale", "magic_turning_scale", Same),
+    ("chopper_magic_turning_acceleration", "magic_turning_acceleration", Same),
+    ("chopper_magic_turning_maximum_velocity", "magic_turning_maximum_velocity", Same),
+    ("chopper_magic_turning_exponent", "magic_turning_exponent", Same),
+    ("chopper_bank_to_slide_ratio", "bank_to_slide_ratio", Same),
+    ("chopper_bank_slide_exponent", "bank_slide_exponent", Same),
+    ("chopper_bank_to_turn_ratio", "bank_to_turn_ratio", Same),
+    ("chopper_bank_turn_exponent", "bank_turn_exponent", Same),
+    ("chopper_bank_fraction", "bank_fraction", Same),
+    ("chopper_bank_rate", "bank_rate", Same),
+    ("chopper_wheel_acceleration", "wheel_acceleration", Same),
+    ("chopper_gyroscopic_damping", "gyroscopic_damping", Same),
+];
+
+/// The boost (`vehi` root, both games): Halo 2's cycle words from
+/// Halo 3's, for the Chopper. The push along the heading has no Halo 2
+/// field: `chopper_boost_push` holds Halo 3's peak power again.
+pub const BOOST_FIELDS: &[Pair] = &[
+    ("boost_peak", "boost_peak_power", Same),
+    ("boost_rise_power", "boost_rise_power", Same),
+    ("boost_peak_duration", "boost_peak_time", Same),
+    ("boost_fall_power", "boost_fall_power", Same),
+    ("boost_recovery_time", "boost_dead_time", Same),
+    ("chopper_boost_push", "boost_peak_power", Same),
+];
+
+/// The extension's behaviour bits (`vehi +0x304`, `h3_behaviours`).
+pub const BEHAVIOUR_VTOL: u32 = 1 << 0;
+pub const BEHAVIOUR_CHOPPER: u32 = 1 << 1;
+
+/// Halo 3's tick rate, the drag's clamp scale (`*(short *)(clock + 4)`,
+/// 30 on Halo 3).
+pub const H3_TICK_RATE: f32 = 30.0;
+
+/// The Hornet's drag on a speed `v` (`0x82375b18` step 6): the
+/// deceleration `v ((drag v)^2 + clamp(constant - (drag v)^2, 0, ticks v))`.
+pub fn vtol_drag(v: f32, drag: f32, constant: f32) -> f32 {
+    let quad = (drag * v) * (drag * v);
+    v * (quad + (constant - quad).clamp(0.0, H3_TICK_RATE * v))
+}
+
+/// The speed at which thrust `accel` meets the Hornet's drag: its
+/// terminal speed, the Halo 2 speed limit it is written as. `None` when
+/// the drag never reaches `accel`.
+pub fn terminal_speed(accel: f32, drag: f32, constant: f32) -> Option<f32> {
+    if accel <= 0.0 {
+        return Some(0.0);
+    }
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    while vtol_drag(hi, drag, constant) < accel {
+        hi *= 2.0;
+        if hi > 1.0e6 {
+            return None;
+        }
+    }
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        if vtol_drag(mid, drag, constant) < accel {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    Some(0.5 * (lo + hi))
+}
+
+/// Type 3's speed limits from the Hornet's thrust and drag: forward and
+/// reverse at the forward thrust's terminal speed, left and right slide
+/// at the left thrust's. (forward, reverse, left, right).
+pub fn vtol_speeds(drive: &Fields) -> Result<[f32; 4]> {
+    let f = |name: &str| match drive.get(name) {
+        Some(H3Val::Num(Num::Float(x))) => Ok(*x),
+        _ => Err(invalid(format!("Halo 3 has no field {name} (for the Hornet's speeds)"))),
+    };
+    let (drag, constant) = (f("drag_coeficient")?, f("constant_deceleration")?);
+    let terminal = |accel: f32| {
+        terminal_speed(accel, drag, constant)
+            .ok_or_else(|| invalid(format!("thrust {accel} never meets drag {drag}, {constant}")))
+    };
+    let forward = terminal(f("maximum_forward_acceleration")?)?;
+    let left = terminal(f("maximum_left_acceleration")?)?;
+    Ok([forward, forward, left, left])
+}
 
 /// An engine gear (Halo 2 `vehi +0x268`, Halo 3 the jeep's and tank's
 /// `gears`, `0x44` each): the same seventeen floats in the same order.
@@ -629,6 +787,36 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
             gears.push(e);
         }
         set(&mut r, "gears", Val::Block(gears))?;
+    }
+    match src.type_block.as_str() {
+        "vtol_type" => {
+            let [forward, reverse, left, right] = vtol_speeds(&src.drive)?;
+            for (path, v) in [
+                ("maximum_forward_speed", forward),
+                ("maximum_reverse_speed", reverse),
+                ("maximum_left_slide", left),
+                ("maximum_right_slide", right),
+            ] {
+                set(&mut r, path, Val::Float(v))?;
+            }
+            copy_pairs(&mut r, "", &src.drive, VTOL_EXTENSION)?;
+            set(&mut r, "h3_behaviours", Val::Flags(BEHAVIOUR_VTOL))?;
+            losses.push(format!(
+                "speeds derived from Halo 3's thrust and drag: forward and reverse {forward:.2}, slides {left:.2}"
+            ));
+            losses.push(
+                "rise target, up acceleration, lift arms, propellers, turn gains and drag are kept in the engine extension; the native update runs the self-righting and rotor damping, type 3 the rest".into(),
+            );
+        }
+        "chopper_type" => {
+            copy_pairs(&mut r, "", &src.drive, CHOPPER_EXTENSION)?;
+            copy_pairs(&mut r, "", &src.root, BOOST_FIELDS)?;
+            set(&mut r, "h3_behaviours", Val::Flags(BEHAVIOUR_CHOPPER))?;
+            losses.push(
+                "magic turning and bank are kept in the engine extension; the native update runs the boost push and gyroscope, type 1 the rest".into(),
+            );
+        }
+        _ => {}
     }
     copy_pairs(&mut r, "", &src.root, GROUND_FIELDS)?;
     let fd = d.child("friction_points").expect("vehi friction points");

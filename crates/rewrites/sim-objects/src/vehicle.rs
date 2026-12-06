@@ -301,6 +301,18 @@ pub trait VehicleHost {
     ) -> impl Future<Output = ()> + Send;
     fn f6010(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     fn f6bd0(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
+    /// The `vehi` engine extension's Halo 3 behaviours after the type's
+    /// physics ([`crate::vehicle_physics::h3_extension::step`]), for a
+    /// definition with the extension's signature at `+300`. Not a retail
+    /// call: the default does nothing, as for every retail vehicle.
+    fn h3_extension(
+        &mut self,
+        _body: &mut ObjectRecord,
+        _object: u32,
+        _def: &Definition,
+    ) -> impl Future<Output = ()> + Send {
+        std::future::ready(())
+    }
     /// `cc380(object) -> al`: [`carrier_word_set`] over the body and the
     /// carrier's word `+12c`. The live host calls the kernel; no guest call.
     fn cc380(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = bool> + Send;
@@ -496,6 +508,7 @@ async fn ground_path<H: VehicleHost>(
     host.f6010(body, object).await;
     host.f6670(body, object, 1).await;
     host.f6bd0(body, object).await;
+    host.h3_extension(body, object, def).await;
 
     let mut sum = 0.0f32;
     if def.contacts > 0 {

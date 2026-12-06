@@ -141,6 +141,31 @@ There is no Halo 3 oracle in the runtime, so the kernels are written from the de
 | HUD | `ui\chud\v_hornet` | `ui\chud\v_chopper` | the weapon's HUD as [hud.md](../hud.md) converts others |
 | Sounds and effects | engine, boost, thruster loops on `thrust_l`, `thrust_r`; thruster and running effects | engine, boost loops; boost and antigrav effects and lights | left out, named, as for every vehicle |
 
+## Halo 2's types: which reads what
+
+Read from Halo 2's `default.xbe` with `h2 disasm`, for the conversion that
+followed this note ([vehicles.md](../vehicles.md), "The Hornet and the
+Chopper").
+
+| Code | Reads | Called by |
+|---|---|---|
+| Jump table `f069c` | type 0 `f1cd0`, 1 `f1f80`, 2 none, 3 `f2360`, 4 `f3010`, 5 `f4800`, 6 `2056e0` | the vehicle update (`efde0`) |
+| `2056e0`, its tail `206090` | anti-gravity points `+0x2e8`, `anti_gravity_bank_lift` `+0x2d8`, `steering_bank_reaction_scale` `+0x2dc`, friction points `+0x2f0` | every type routine, at its end |
+| `f14f0..f1c80` | `engine_moment` `+0x260`, gears `+0x268` | `f1cd0` (tank) and `f1f80` (jeep) only |
+
+So the jeep (type 1) runs a front wheel on a friction point, a rear on
+hover points, and an engine with gears: the Chopper's parts.
+
+Type 3's lift (`f2360`): body `+0x1b8`, the lift input, is -1 when body
+`+0x134` bit 23 is set and 1 when `+0x148` bit 1 is set. The vertical
+velocity cell (`+0x370`) is driven toward the input times
+`maximum_forward_speed` `+0x1f4` (up) or `maximum_reverse_speed` `+0x1f8`
+(down), at the slide rates `+0x22c` (cap), `+0x230` (floor), `+0x234`
+(acceleration) and `+0x238` (deceleration); `+0x1f4` times the boost
+scale clamps all three cells. The boost scale, when body `+0x348` bit 4
+is set, is `d1210() * (boost_peak - 1) + 1`. So the Hornet's
+`up_acceleration` and its left thrust would share `+0x234`.
+
 ## Ghidra project
 
 The decompilations cleared the no-return flag of the 35 functions at `0x8258dc00..0x8258e800` (register save and restore helpers, which return) and re-disassembled `0x82375b18`, `0x823761e0`, `0x82376a28`, `0x82376c58`, `0x82376da0`, `0x823772d0`, `0x82377540`, `0x82377818`, `0x823784d0`, `0x82378690`, `0x82378a28`, `0x82378af8`, `0x820da2e8`. The script meant to roll this back; the running bridge kept it, unsaved.

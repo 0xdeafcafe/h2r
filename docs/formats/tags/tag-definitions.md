@@ -109,6 +109,8 @@ review, as a name does: the evidence goes in the line's meaning text.
 | `title=<field>` | a `block` line | The element's field whose value titles each element. It names a field with a value: not a block, data reference, struct, `unknown` or `pad`. |
 | `view=<word>` | a field line | How a rich editor shows the field: `rgb`, `hdr_rgb` (`f32[3]`), `argb` (`f32[4]`), `rgb8`, `argb8`, `xrgb8` (a `u32`) or `function` (a `data` reference). A word on another type, or any other word, fails the parse ([rich-editors.md](../../apps/studio/rich-editors.md)). Needs evidence of the stored form in the meaning text. |
 | `applies=frame\|use\|creation` | a field, `block`, `struct`, `group` line | When a live write shows. Inherited, below. |
+| `beside=<field>` | a field line of a group root | A display group: the field is listed right after the named field of the same element, in Studio's field panel and `h2 object`. Byte order is unchanged. See [Engine extensions](#engine-extensions). |
+| `retail=<size>` | a `group` line | The retail root's size, below the group's: the bytes past it are an engine extension. See [Engine extensions](#engine-extensions). |
 | `runtime=1` | a field line | The game writes the field while it plays. The generated structs of the simulation's typed tag store leave it out ([tag-store.md](../../rewrites/sim-tags/tag-store.md)). Needs evidence of the write in the meaning text. |
 
 ```text
@@ -125,7 +127,7 @@ group test 0x1c title="Test thing" applies=frame
 A `label` and a `title` are single-line text in our own words: not empty,
 no space at either end, no double space, no control character. They use
 the same `\"` and `\\` escapes as `doc=`. A group or struct line takes
-only `title=` and `applies=`. `label` is refused on `unknown`, `pad` and
+only `title=` and `applies=`; a group line also takes `retail=`. `label` is refused on `unknown`, `pad` and
 embedded `struct` lines; `unit` and `axes` on any other type; `title` on
 a field line that is not a `block`.
 
@@ -163,6 +165,52 @@ at `0x1c8`, before the seat block: the schema infers its element as
 `0xb4` in `bipd` and `0xb0` in `vehi`. One of the two is an inference
 artefact (objects.md has `0xb0` from the layout). A shared struct can't
 hold both, so each group has its own copy from `0x1c8`.
+
+## Engine extensions
+
+A group can carry fields retail Halo 2 has no room for, in an area
+appended past every retail byte of its root. The `group` line names the
+retail size with `retail=`, and the first extension field is the
+signature:
+
+```text
+group vehi 0x3a0 retail=0x300
+  ...
+  0x2f8 block phantom_shapes 0x2a0 align 16
+  0x300 u32 extension_signature -- D engine extension: ...
+  0x304 flags32 h3_behaviours bits=vtol|chopper beside=vehicle_type
+  0x338 f32[2] vtol_rise_target_lag beside=maximum_forward_speed
+```
+
+| Rule | Where |
+|---|---|
+| `retail=` is below the group's size, no field crosses it, and the area opens with `<retail> u32 extension_signature` | `defs::check_extension` |
+| The signature is `h2ex` (`defs::EXTENSION_SIGNATURE`, little-endian) | `defs.rs` |
+| A root of the retail size decodes as the retail part, the extension's fields at their defaults | `defs::decode`, `defs::from_built` |
+| A record with every extension field past the signature at its default writes a retail root: a retail tag round-trips byte for byte | `defs::encode`, `defs::to_built` |
+| A record that uses the extension writes the whole root, the signature at `retail` | `defs::encode`, `defs::to_built` |
+| The schema check and the registry merge use the retail part (`StructDef::retail_part`) | `defs::agree`, `registry::merge` |
+| A reader tests the signature before it trusts a byte past `retail`: past a retail root lies whatever follows it | `StructDef::extension_present`; `sim_tags::read::extended` |
+
+The groups with an extension: `vehi` ([objects.md](objects.md),
+"Engine extension: vehi").
+
+### Display groups
+
+`beside=<field>` lists a field right after another field of the same
+element. An extension field sits at the end of the root in bytes but
+reads beside the retail fields it belongs with: `vtol_drag_coefficient`
+after `air_drag_deceleration`, the Chopper's lean after
+`anti_gravity_points`. Several fields beside one field keep their byte
+order. The parser refuses a name that is not a field of the element,
+the field itself, and a target that is itself `beside` another field.
+
+`StructDef::display_order` gives the order over a definition's fields,
+and `registry::display_order(layout, def, extension)` over a layout's
+top-level fields. With `extension` false it leaves the extension out,
+as for a retail tag. Studio's field panel (`fields::row::rows`) lists a
+tag root in that order, and `h2 object` prints a tag's extension with
+the field each one sits beside.
 
 ## The API
 

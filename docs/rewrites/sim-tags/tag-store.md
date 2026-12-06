@@ -34,6 +34,8 @@ defs/*.txt ──cargo xtask tags-gen──> sim-tags/src/generated.rs  (structs
 
 **Decode.** `Decode::decode` reads the element in one `TagBytes::read`, then each field little-endian from the buffer. A block reads its count (`i32`) and address, then each element. A count of zero or less, or a null address, is an empty block; a count over `1 << 20` is `Fault::Count`. A read that faults is an error, never a default.
 
+**Engine extensions.** A group with an engine extension (`vehi`, [tag-definitions.md](../../formats/tags/tag-definitions.md), "Engine extensions") decodes through `read::extended`: the retail root first, then the word at the retail size. Only when that word is the signature (`EXTENSION_SIGNATURE`, `h2ex`) is the rest read; otherwise, and when that read faults, the extension's fields are zero. A retail root is followed by whatever lies after it, so the signature is the only test.
+
 ## Interfaces
 
 | Call | Used by | Notes |

@@ -1,7 +1,7 @@
 //! The readers the generated decoders call: one bulk read of an element,
 //! then little-endian fields out of the buffer.
 
-use crate::{Decode, Fault, TagBytes};
+use crate::{Decode, EXTENSION_SIGNATURE, Fault, TagBytes};
 
 /// A block's element count above which the tag is taken as corrupt: no
 /// retail block is within an order of magnitude of it.
@@ -11,6 +11,27 @@ pub const MAX_ELEMENTS: i32 = 1 << 20;
 pub fn bytes(r: &dyn TagBytes, at: u32, len: u32) -> Result<Vec<u8>, Fault> {
     let mut buf = vec![0u8; len as usize];
     r.read(at, &mut buf)?;
+    Ok(buf)
+}
+
+/// The root of a group with an engine extension area
+/// (docs/formats/tags/tag-definitions.md, "Engine extensions"): `retail`
+/// bytes at `at`, then the area's bytes up to `len` when its first word
+/// holds [`EXTENSION_SIGNATURE`], else zeros. A retail tag's root ends at
+/// `retail` and the bytes after it are another block's or tag's, so they
+/// are read only behind the signature; a word past the source reads as no
+/// extension.
+pub fn extended(r: &dyn TagBytes, at: u32, retail: u32, len: u32) -> Result<Vec<u8>, Fault> {
+    let mut buf = bytes(r, at, retail)?;
+    buf.resize(len as usize, 0);
+    let mut word = [0u8; 4];
+    let tail = at.wrapping_add(retail);
+    if r.read(tail, &mut word).is_ok()
+        && u32::from_le_bytes(word) == EXTENSION_SIGNATURE
+        && r.read(tail, &mut buf[retail as usize..]).is_err()
+    {
+        buf[retail as usize..].fill(0);
+    }
     Ok(buf)
 }
 

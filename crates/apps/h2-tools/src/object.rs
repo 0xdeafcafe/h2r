@@ -179,6 +179,7 @@ fn show(map_name: &str, tag: &str, group: Option<&String>, disc: Option<&PathBuf
         for layer in &r.tag.layers {
             print_record(&ctx, layer, 0);
         }
+        print_extension(&ctx, id, group);
     } else {
         let t = ctx.decode(id)?;
         println!("{} {} {}", group, id, t.name.as_deref().unwrap_or("?"));
@@ -191,6 +192,76 @@ fn show(map_name: &str, tag: &str, group: Option<&String>, disc: Option<&PathBuf
         }
     }
     Ok(())
+}
+
+/// The tag root's engine extension past its retail bytes, each field on
+/// the line after the retail field it shows beside
+/// (`docs/formats/tags/tag-definitions.md`, "Engine extensions"). Nothing
+/// for a group without one or a root without the signature.
+fn print_extension(ctx: &Context, id: TagId, group: FourCC) {
+    let Some((root, retail)) = extension_root(ctx, id, group) else {
+        return;
+    };
+    let def = tags::defs::Defs::builtin().group(group).expect("extension_root");
+    let Some(layout) = tags::registry::Registry::builtin().group(group) else {
+        return;
+    };
+    let address = ctx.catalog.get(id).and_then(|t| t.location).map_or(0, |l| l.0);
+    println!("[{group} engine extension] @ {:#x}", address + retail);
+    for i in tags::registry::display_order(layout, Some(def), true) {
+        let f = &layout.fields[i];
+        if f.offset < retail {
+            continue;
+        }
+        let b = &root[f.offset as usize..(f.offset + f.kind.width()) as usize];
+        let beside = def
+            .field(&f.name)
+            .and_then(|d| d.beside.as_deref())
+            .unwrap_or("-");
+        println!(
+            "  {:<44} {:<32} beside {beside}",
+            f.name,
+            extension_value(ctx, &f.kind, b)
+        );
+    }
+}
+
+/// The root bytes of a tag whose root carries its group's engine
+/// extension, and the group's retail root size.
+fn extension_root(ctx: &Context, id: TagId, group: FourCC) -> Option<(&[u8], u32)> {
+    let def = tags::defs::Defs::builtin().group(group)?;
+    let retail = def.retail?;
+    let (address, size) = ctx.catalog.get(id)?.location?;
+    if size < def.size {
+        return None;
+    }
+    let root = ctx.meta.slice(address, u64::from(def.size)).ok()?;
+    def.extension_present(root).then_some((root, retail))
+}
+
+fn extension_value(ctx: &Context, kind: &tags::registry::Kind, b: &[u8]) -> String {
+    use tags::registry::Kind as K;
+    let word = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().expect("4 bytes"));
+    match kind {
+        K::Float { count, .. } => (0..*count as usize)
+            .map(|i| f32::from_bits(word(4 * i)).to_string())
+            .collect::<Vec<_>>()
+            .join(" "),
+        K::StringId => {
+            let id = tags::wire::StringId(word(0));
+            match id.resolve(&ctx.catalog.strings) {
+                Ok(Some(s)) => format!("{s:?}"),
+                _ if id.0 == 0 => "0".into(),
+                _ => "null".into(),
+            }
+        }
+        _ if b.len() == 4 => format!("{:#x}", word(0)),
+        _ => b
+            .iter()
+            .map(|x| format!("{x:02x}"))
+            .collect::<Vec<_>>()
+            .join(" "),
+    }
 }
 
 fn chain(def: &GroupDef) -> String {
@@ -438,7 +509,12 @@ fn validate_map(path: &str, mut map: DiscMap, s: &mut Stats) -> Result<()> {
                 first_child(l, &mut low);
             }
             if let Some(low) = low {
-                if low != t.layers[0].address + t.def.root_size {
+                // An engine extension lengthens the root past its retail
+                // bytes.
+                let root = extension_root(&ctx, id, group).map_or(t.def.root_size, |(r, _)| {
+                    r.len() as u32
+                });
+                if low != t.layers[0].address + root {
                     bail!(
                         "first child block at {low:#x}, not at the end of the {:#x}-byte root",
                         t.def.root_size

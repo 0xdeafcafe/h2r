@@ -236,3 +236,54 @@ fn generated_file_is_current() {
         "src/generated.rs is stale: run `cargo xtask tags-gen`"
     );
 }
+
+/// A vehicle whose root ends at the retail `0x300`: the bytes after it
+/// (here another block's, as a retail tag lays them out) are not read as
+/// the engine extension; zeros stand for it.
+#[test]
+fn a_retail_vehicle_reads_no_extension_from_the_bytes_after_its_root() {
+    let mut ram = Ram::new();
+    let tag = ram.tag(2, 1, VEHI, BASE + 0x400);
+    ram.put32(BASE + 0x400 + 0x304, 3);
+    ram.put_f32(BASE + 0x400 + 0x350, 9.0);
+    let epoch = Epoch::new();
+    let v = TagStore::new().get::<Vehi>(&ram, &epoch, tag).unwrap().unwrap();
+    assert_eq!(v.extension_signature, 0);
+    assert_eq!(v.h3_behaviours, 0);
+    assert_eq!(v.vtol_drag_coefficient, 0.0);
+}
+
+/// With the signature word at `+0x300`, the extension area reads.
+#[test]
+fn a_vehicle_with_the_signature_reads_its_extension() {
+    let mut ram = Ram::new();
+    let tag = ram.tag(2, 1, VEHI, BASE + 0x400);
+    ram.put32(BASE + 0x400 + 0x300, crate::EXTENSION_SIGNATURE);
+    ram.put32(BASE + 0x400 + 0x304, 1);
+    ram.put_f32(BASE + 0x400 + 0x350, 0.075);
+    ram.put_f32(BASE + 0x400 + 0x33c, 1.0);
+    ram.put_f32(BASE + 0x400 + 0x39c, 6.0);
+    let epoch = Epoch::new();
+    let v = TagStore::new().get::<Vehi>(&ram, &epoch, tag).unwrap().unwrap();
+    assert_eq!(v.h3_behaviours, 1);
+    assert_eq!(v.vtol_drag_coefficient, 0.075);
+    assert_eq!(v.vtol_rise_target_lag[1], 1.0);
+    assert_eq!(v.chopper_boost_push, 6.0);
+}
+
+/// A retail vehicle whose root is the last bytes of the source: the
+/// signature word past it does not read, which is no extension, not a
+/// fault.
+#[test]
+fn a_retail_vehicle_at_the_end_of_the_source_decodes() {
+    let mut ram = Ram::new();
+    let tag = ram.tag(3, 1, VEHI, BASE + 0x4000 - 0x300);
+    let epoch = Epoch::new();
+    let v = TagStore::new().get::<Vehi>(&ram, &epoch, tag).unwrap().unwrap();
+    assert_eq!(v.extension_signature, 0);
+}
+
+#[test]
+fn the_extension_signature_is_the_definitions() {
+    assert_eq!(crate::EXTENSION_SIGNATURE, tags::defs::EXTENSION_SIGNATURE);
+}
