@@ -55,7 +55,8 @@ pub struct Halo3Grenade;
 /// The table and the store of a call: the table is read first, so its borrow
 /// of the host ends before the store's begins.
 fn parts(host: &mut dyn GrenadeStepHost) -> Result<(Table, &mut H3Store), Unported> {
-    let table = Table::of(&host.grenades().ok_or(NO_TABLE)?);
+    let grenades = host.grenades().ok_or(NO_TABLE)?;
+    let table = Table::of(&grenades);
     let store = host
         .store(crate::store::KIND)
         .and_then(|s| s.as_any_mut())
