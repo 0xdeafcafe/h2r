@@ -51,6 +51,7 @@ pub mod arsenal;
 pub mod atmosphere;
 pub mod collision;
 pub mod decals;
+pub mod effects;
 pub mod geometry;
 pub mod hud;
 pub mod lighting;

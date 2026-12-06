@@ -24,7 +24,7 @@
 //! the biped and HUD steps store them under ([`FIRST_PERSON_GRAPHS`],
 //! [`hud_key`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
 
 use h1store::Refs;
@@ -37,7 +37,7 @@ use tags::defs::{self, Defs, Record, StructDef, Target, Val};
 use tags::repo::TagKey;
 
 use crate::objects::{self, ModelRefs, Object, Out, h3_key};
-use crate::{Error, Result, invalid};
+use crate::{Error, Result, effects, invalid};
 
 /// Halo 2 object types (`obje +0`; docs/formats/tags/objects.md).
 pub const WEAPON_TYPE: u32 = 2;
@@ -260,6 +260,59 @@ pub const PROJECTILE_DAMAGE: &[(&str, &str)] = &[
     ("boarding_detonation_damage", "boarding_detonation_damage"),
     ("boarding_attached_detonation_damage", "boarding_attached_detonation_damage"),
 ];
+
+/// A projectile's effect and sound slots: (Halo 2 path, Halo 3 name), by
+/// both plugins' names; Halo 3's object impact effect is Halo 2's impact
+/// effect (`proj +0x140`). Each converts by the group it names
+/// ([`effects`] for an `effe`, the import's sound store for a `snd!`).
+pub const PROJECTILE_EFFECTS: &[(&str, &str)] = &[
+    ("object.creation_effect", "creation_effect"),
+    ("detonation_started", "detonation_started"),
+    ("airborne_detonation_effect", "airborne_detonation_effect"),
+    ("ground_detonation_effect", "ground_detonation_effect"),
+    ("super_detonation", "super_detonation"),
+    ("detonation_sound", "detonation_sound"),
+    ("flyby_sound", "flyby_sound"),
+    ("impact_effect", "object_impact_effect"),
+];
+
+/// A weapon's effect and sound slots outside its magazines, triggers and
+/// barrels: (Halo 2 path, Halo 3 name). Halo 3's `overheated` and
+/// `detonation` are Halo 2's overheated and detonation effects (`weap
+/// +0x16c`, `+0x17c`), the item layer's the item's detonation pair
+/// (`item +0x11c`, `+0x124`).
+pub const WEAPON_EFFECTS: &[(&str, &str)] = &[
+    ("item.obje.creation_effect", "creation_effect"),
+    ("item.collision_sound", "collision_sound"),
+    ("item.detonating_effect", "detonating_effect"),
+    ("item.detonation_effect", "detonation_effect"),
+    ("ready_effect", "ready_effect"),
+    ("overheated_effect", "overheated"),
+    ("detonation_effect", "detonation"),
+    ("pickup_sound", "pickup_sound"),
+    ("zoom_in_sound", "zoom_in_sound"),
+    ("zoom_out_sound", "zoom_out_sound"),
+];
+
+/// The damage effects beside a weapon's effects: (Halo 2 path, Halo 3
+/// name).
+pub const WEAPON_EFFECT_DAMAGE: &[(&str, &str)] = &[
+    ("item.detonation_damage_effect", "detonation_damage_effect"),
+    ("ready_damage_effect", "ready_damage_effect"),
+    ("overheated_damage_effect", "overheated_damage_effect"),
+    ("detonation_damage_effect", "detonation_damage_effect_230"),
+];
+
+/// A magazine's effect slots (Halo 2, Halo 3).
+pub const MAGAZINE_EFFECTS: &[(&str, &str)] = &[("reloading_effect", "reloading_effect"), ("chambering_effect", "chambering_effect")];
+
+/// A trigger's effect slot (Halo 2, Halo 3).
+pub const TRIGGER_EFFECTS: &[(&str, &str)] = &[("charging_effect", "charging_effect")];
+
+/// A barrel firing effect's slots (Halo 2, Halo 3); Halo 3's optional
+/// secondary firing effect has no Halo 2 slot.
+pub const FIRING_EFFECTS: &[(&str, &str)] =
+    &[("firing_effect", "firing_effect"), ("misfire_effect", "misfire_effect"), ("empty_effect", "empty_effect")];
 
 /// A weapon's melee damage slots: (Halo 2 path, Halo 3 name). Halo 2's
 /// `+0x1bc..+0x1f4` are the first, second and third hit and the lunge, as
@@ -616,17 +669,29 @@ pub fn hud_key<R: Read + Seek>(m: &h3map::H3Map<R>, id: H3Id, prefix: &str) -> R
 /// The losses of a chain, by key.
 type Losses = Vec<(TagKey, String)>;
 
-struct Cx<'a, R> {
+/// Stores a Halo 3 sound (`snd!`) an item or one of its effects names, as
+/// the import stores its ambient sounds (`h3_assets::sounds::sound_to_store`),
+/// and gives its key; or says why it is not stored. A chain names a sound
+/// only once it is stored, so a build never reaches a missing one.
+pub type Sounds<'s, R> = dyn FnMut(&mut MapSet<R>, H3Id) -> std::result::Result<TagKey, String> + 's;
+
+struct Cx<'a, 's, R> {
     set: &'a mut MapSet<R>,
     prefix: &'a str,
     halo2: &'a [String],
+    sounds: Option<&'a mut Sounds<'s, R>>,
     tags: Vec<Out>,
     done: BTreeSet<TagKey>,
+    /// Each sound tried: its key, or why it is not stored.
+    sound_keys: BTreeMap<TagKey, std::result::Result<TagKey, String>>,
+    /// Each effect tried: its key when written, `None` when it has no part
+    /// Halo 2 plays.
+    effect_keys: BTreeMap<TagKey, Option<TagKey>>,
     materials: BTreeSet<TagKey>,
     losses: Losses,
 }
 
-impl<R: Read + Seek> Cx<'_, R> {
+impl<R: Read + Seek> Cx<'_, '_, R> {
     fn key(&self, id: H3Id) -> Result<TagKey> {
         h3_key(&self.set.main, id, self.prefix)
     }
@@ -648,6 +713,109 @@ impl<R: Read + Seek> Cx<'_, R> {
         if self.done.insert(out.key.clone()) {
             self.tags.push(out);
         }
+    }
+
+    /// The sound `id`, stored once through the import's sink
+    /// ([`Sounds`]): its key, or why it is not stored.
+    fn sound(&mut self, id: H3Id) -> std::result::Result<TagKey, String> {
+        let key = self.key(id).map_err(|e| e.to_string())?;
+        if let Some(r) = self.sound_keys.get(&key) {
+            return r.clone();
+        }
+        let r = match self.sounds.as_mut() {
+            Some(store) => store(self.set, id),
+            None => Err("no sound store given: Halo 3 item sounds convert in the import".to_owned()),
+        };
+        self.sound_keys.insert(key, r.clone());
+        r
+    }
+
+    /// The effect `id` as a Halo 2 `effe` ([`effects::convert`]), written
+    /// once: its key, or `None` when no part of it is one Halo 2 plays
+    /// (named under the effect's key).
+    fn effect(&mut self, id: H3Id) -> Result<Option<TagKey>> {
+        let key = self.key(id)?;
+        if let Some(k) = self.effect_keys.get(&key) {
+            return Ok(k.clone());
+        }
+        let tag = self.set.main.read_typed(id)?;
+        let s = &tag.root;
+        let markers: Vec<String> = s
+            .block("locations")
+            .unwrap_or_default()
+            .iter()
+            .map(|l| {
+                let sid = l.int("marker_name").unwrap_or(0) as u32;
+                if sid == 0 { String::new() } else { self.set.main.string_id(sid).unwrap_or("").to_owned() }
+            })
+            .collect();
+        let e = effects::convert(s, &markers, &mut |group, datum| match group.to_string().as_str() {
+            "snd!" => match self.sound(datum) {
+                Ok(k) => effects::Part::Kept(FourCC(*b"snd!"), k),
+                Err(why) => effects::Part::Lost(format!("its sound is not stored: {why}")),
+            },
+            "jpt!" => match self.damage(datum) {
+                Ok(k) => effects::Part::Kept(FourCC(*b"jpt!"), k),
+                Err(why) => effects::Part::Lost(format!("its damage effect did not convert: {why}")),
+            },
+            other => effects::Part::Lost(effects::lost_kind(other)),
+        })?;
+        for l in e.losses {
+            self.loss(&key, l);
+        }
+        let out = if e.parts == 0 {
+            self.loss(&key, "no part Halo 2 plays: not written; the slots that name it stay empty");
+            None
+        } else {
+            self.push(Out { key: key.clone(), root: e.root, raw: Vec::new(), refs: e.refs });
+            Some(key.clone())
+        };
+        self.effect_keys.insert(key, out.clone());
+        Ok(out)
+    }
+
+    /// The Halo 2 value of a slot that names an effect or a sound: Halo 3
+    /// slot `name` of `s`, an `effe` converted ([`Cx::effect`]) or a `snd!`
+    /// stored ([`Cx::sound`]); `None` (the slot keeps its empty default)
+    /// when it names nothing, or names something that does not convert,
+    /// named under `owner`.
+    fn effect_slot(&mut self, refs: &mut Refs, owner: &TagKey, s: &Struct, name: &str) -> Result<Option<Val>> {
+        let null = None;
+        let Some(r) = s.tag_ref(name).filter(|r| !r.datum.is_none()).copied() else {
+            return Ok(null);
+        };
+        match r.group.to_string().as_str() {
+            "effe" => match self.effect(r.datum) {
+                Ok(Some(k)) => Ok(Some(Val::tag(FourCC(*b"effe"), refs.id(&k)))),
+                Ok(None) => Ok(null),
+                Err(e) => {
+                    self.loss(owner, format!("{name}: its effect did not convert, left empty: {e}"));
+                    Ok(null)
+                }
+            },
+            "snd!" => match self.sound(r.datum) {
+                Ok(k) => Ok(Some(Val::tag(FourCC(*b"snd!"), refs.id(&k)))),
+                Err(why) => {
+                    self.loss(owner, format!("{name}: its sound is not stored, left empty: {why}"));
+                    Ok(null)
+                }
+            },
+            g => {
+                self.loss(owner, format!("{name}: names a {g}, which Halo 2's slot does not play; left empty"));
+                Ok(null)
+            }
+        }
+    }
+
+    /// Writes each (Halo 2 path, Halo 3 name) effect or sound slot of
+    /// `pairs` from `s` into `r` ([`Cx::effect_slot`]).
+    fn effect_slots(&mut self, r: &mut Record, refs: &mut Refs, owner: &TagKey, s: &Struct, pairs: &[(&str, &str)]) -> Result<()> {
+        for (h2, h3) in pairs {
+            if let Some(v) = self.effect_slot(refs, owner, s, h3)? {
+                set(r, h2, v)?;
+            }
+        }
+        Ok(())
     }
 
     /// The model chain of `hlmt` (`hlmt`, `mode`, `coll`): its keys, or
@@ -735,10 +903,17 @@ impl<R: Read + Seek> Cx<'_, R> {
             self.loss(&key, "player responses: vibration and effect-scale functions are not converted");
         }
         set(&mut r, "player_responses", Val::Block(responses))?;
-        self.left_out(&key, s, &["sound"], "sound not converted (Halo 3 sounds on items: next step)");
+        let mut refs = Refs::new();
+        if let Some(r3) = s.tag_ref("sound").filter(|t| !t.datum.is_none()).copied() {
+            match (r3.group.to_string().as_str(), self.sound(r3.datum)) {
+                ("snd!", Ok(k)) => set(&mut r, "sound", Val::tag(FourCC(*b"snd!"), refs.id(&k)))?,
+                ("snd!", Err(why)) => self.loss(&key, format!("sound: not stored, left empty: {why}")),
+                (g, _) => self.loss(&key, format!("sound: names a {g}, left empty")),
+            }
+        }
         self.left_out(&key, s, &["damage_response"], "Halo 3 damage response (drdf) has no Halo 2 home");
         let root = built(d, &r)?;
-        self.push(Out { key: key.clone(), root, raw: Vec::new(), refs: Refs::new() });
+        self.push(Out { key: key.clone(), root, raw: Vec::new(), refs });
         let _ = what;
         Ok(key)
     }
@@ -801,14 +976,9 @@ impl<R: Read + Seek> Cx<'_, R> {
             let v = self.damage_slot(&mut refs, &key, s, h3)?;
             set(&mut r, h2, v)?;
         }
-        self.left_out(
-            &key,
-            s,
-            &["detonation_started", "airborne_detonation_effect", "ground_detonation_effect", "super_detonation", "object_impact_effect", "creation_effect"],
-            "effects not converted (Halo 3 effects: next step): no detonation or impact effect",
-        );
-        self.left_out(&key, s, &["detonation_sound", "flyby_sound"], "sounds not converted (next step)");
+        self.effect_slots(&mut r, &mut refs, &key, s, PROJECTILE_EFFECTS)?;
         self.left_out(&key, s, &["flyby_damage_response"], "Halo 3 damage response (drdf) has no Halo 2 home");
+        self.left_out(&key, s, &["material_effects"], "material effects (foot) not converted: impacts on surfaces play no Halo 3 effect");
         let mut responses = Vec::new();
         let ed = child(d, "material_responses");
         let mut dropped = Vec::new();
@@ -850,12 +1020,14 @@ impl<R: Read + Seek> Cx<'_, R> {
     }
 
     /// Halo 2's `first_person` elements from Halo 3's: each element whose
-    /// graph is the Spartan's ([`FIRST_PERSON_GRAPHS`]), in order, naming
+    /// graph is a player character's, in order, naming
     /// the graph at the key the biped step stores it under (the Halo 3
     /// path, `characters::first_person_graph`), and the first-person weapon
-    /// model converted here when it reads as a rigid model. An element of
-    /// another character (the Elite's), a graph outside the Spartan's
-    /// folder and a model that does not convert are named losses.
+    /// model converted here when it reads as a rigid model. Halo 3's order
+    /// is Halo 2's: the Spartan's element, then the Elite's (its graphs in
+    /// the Arbiter's folder, `characters::ELITE_FIRST_PERSON_GRAPHS`). A
+    /// graph outside both folders and a model that does not convert are
+    /// named losses.
     fn first_person(&mut self, refs: &mut Refs, key: &TagKey, s: &Struct) -> Result<Vec<Record>> {
         let ed = child(def(b"weap"), "first_person");
         let mut out = Vec::new();
@@ -865,9 +1037,12 @@ impl<R: Read + Seek> Cx<'_, R> {
                 continue;
             };
             let gkey = self.key(graph)?;
-            let spartan = self.set.main.tag_name(graph).is_some_and(|n| n.to_ascii_lowercase().starts_with(FIRST_PERSON_GRAPHS));
-            if !spartan {
-                self.loss(key, format!("first person {i}: {gkey} is not a Spartan graph the biped step stores; left out"));
+            let stored = self.set.main.tag_name(graph).is_some_and(|n| {
+                let n = n.to_ascii_lowercase();
+                n.starts_with(FIRST_PERSON_GRAPHS) || n.starts_with(crate::characters::ELITE_FIRST_PERSON_GRAPHS)
+            });
+            if !stored {
+                self.loss(key, format!("first person {i}: {gkey} is not a Spartan or Elite graph the biped step stores; left out"));
                 continue;
             }
             let mut x = defs::default_record(ed);
@@ -902,8 +1077,10 @@ impl<R: Read + Seek> Cx<'_, R> {
         Ok(mode_key)
     }
 
-    /// The weapon `id`.
-    fn weapon(&mut self, id: H3Id) -> Result<TagKey> {
+    /// The weapon `id`; `unit` when a vehicle holds it, which may have no
+    /// model (Halo 2's own vehicle weapons have none: retail
+    /// `ghost_gun.weap` names no `hlmt`).
+    fn weapon(&mut self, id: H3Id, unit: bool) -> Result<TagKey> {
         let key = self.key(id)?;
         let tag = self.set.main.read_typed(id)?;
         let s = &tag.root;
@@ -912,7 +1089,7 @@ impl<R: Read + Seek> Cx<'_, R> {
         let mut r = defs::default_record(d);
         let mut refs = Refs::new();
         let model = self.model_ids(&mut refs, s, &what)?;
-        if model.is_none() {
+        if model.is_none() && !unit {
             return Err(invalid(format!("{what}: no model (hlmt): nothing to draw or pick up")));
         }
         header(&mut r, d, "item.obje", WEAPON_TYPE, s, model)?;
@@ -949,30 +1126,18 @@ impl<R: Read + Seek> Cx<'_, R> {
             &["empty_melee_damage", "empty_melee_response", "clang_melee_damage", "clang_melee_response"],
             "Halo 3 melee kinds with no Halo 2 slot",
         );
+        self.effect_slots(&mut r, &mut refs, &key, s, WEAPON_EFFECTS)?;
         self.left_out(
             &key,
             s,
-            &[
-                "ready_effect",
-                "overheated",
-                "detonation",
-                "clang_effect",
-                "weapon_power_on_effect",
-                "weapon_power_off_effect",
-                "age_effect",
-                "detonating_effect",
-                "detonation_effect",
-                "creation_effect",
-            ],
-            "effects not converted (Halo 3 effects: next step)",
+            &["clang_effect", "weapon_power_on_effect", "weapon_power_off_effect", "age_effect"],
+            "effects with no Halo 2 slot of the same meaning",
         );
-        self.left_out(&key, s, &["pickup_sound", "zoom_in_sound", "zoom_out_sound", "collision_sound", "melee_sound"], "sounds not converted (next step)");
-        self.left_out(
-            &key,
-            s,
-            &["ready_damage_effect", "overheated_damage_effect", "detonation_damage_effect_230", "detonation_damage_effect"],
-            "damage effects with no converted owner effect",
-        );
+        self.left_out(&key, s, &["melee_sound"], "sounds with no Halo 2 slot");
+        for (h2, h3) in WEAPON_EFFECT_DAMAGE {
+            let v = self.damage_slot(&mut refs, &key, s, h3)?;
+            set(&mut r, h2, v)?;
+        }
         self.left_out(&key, s, &["deployed_vehicle", "tossed_weapon", "aged_weapon", "aged_material_effects", "material_effects"], "not converted");
         let fp = self.first_person(&mut refs, &key, s)?;
         set(&mut r, "first_person", Val::Block(fp))?;
@@ -995,13 +1160,13 @@ impl<R: Read + Seek> Cx<'_, R> {
             let mut e = defs::default_record(md);
             put(&mut e, "flags", Num::Int(int(m, "flags")? & 0x3))?;
             copy(&mut e, m, MAGAZINE_FIELDS)?;
-            let fx: Vec<&str> = ["reloading_effect", "chambering_effect", "reloading_damage_effect", "chambering_damage_effect"]
-                .into_iter()
-                .filter(|n| names_tag(m, n))
-                .collect();
-            if !fx.is_empty() {
-                self.loss(&key, format!("magazine {i}: effects not converted: {}", fx.join(", ")));
-            }
+            self.effect_slots(&mut e, &mut refs, &key, m, MAGAZINE_EFFECTS)?;
+            self.left_out(
+                &key,
+                m,
+                &["reloading_damage_effect", "chambering_damage_effect"],
+                &format!("magazine {i}: damage effects Halo 2's magazine has no named slot for"),
+            );
             if !elements(m, "magazines")?.is_empty() {
                 self.loss(&key, format!("magazine {i}: its ammunition equipment is not converted"));
             }
@@ -1021,19 +1186,15 @@ impl<R: Read + Seek> Cx<'_, R> {
                 self.loss(&key, format!("trigger {i}: {why}"));
             }
             copy(&mut e, t, TRIGGER_FIELDS)?;
-            let fx: Vec<&str> = [
-                "charging_effect",
-                "charging_damage_effect",
-                "charging_continuous_damage_response",
-                "discharge_effect",
-                "discharge_damage_effect",
-            ]
-            .into_iter()
-            .filter(|n| names_tag(t, n))
-            .collect();
-            if !fx.is_empty() {
-                self.loss(&key, format!("trigger {i}: not converted: {}", fx.join(", ")));
-            }
+            self.effect_slots(&mut e, &mut refs, &key, t, TRIGGER_EFFECTS)?;
+            let v = self.damage_slot(&mut refs, &key, t, "charging_damage_effect")?;
+            set(&mut e, "charging_damage_effect", v)?;
+            self.left_out(
+                &key,
+                t,
+                &["charging_continuous_damage_response", "discharge_effect", "discharge_damage_effect"],
+                &format!("trigger {i}: no Halo 2 slot"),
+            );
             triggers.push(e);
         }
         set(&mut r, "triggers", Val::Block(triggers))?;
@@ -1076,23 +1237,18 @@ impl<R: Read + Seek> Cx<'_, R> {
                 &["optional_secondary_projectile", "crate_projectile"],
                 &format!("barrel {i}: projectiles Halo 2's barrel has no slot for"),
             );
-            let mut fx_lost = false;
             let mut list = Vec::new();
             for f in elements(b, "firing_effects")? {
                 let mut x = defs::default_record(fd);
                 put(&mut x, "shot_count_lower_bound", num(f, "shot_count_lower_bound")?)?;
                 put(&mut x, "shot_count_upper_bound", num(f, "shot_count_upper_bound")?)?;
+                self.effect_slots(&mut x, &mut refs, &key, f, FIRING_EFFECTS)?;
                 for n in ["firing_damage", "misfire_damage", "empty_damage"] {
                     let v = self.damage_slot(&mut refs, &key, f, n)?;
                     set(&mut x, n, v)?;
                 }
-                fx_lost |= ["firing_effect", "misfire_effect", "empty_effect", "optional_secondary_firing_effect"]
-                    .iter()
-                    .any(|n| names_tag(f, n));
+                self.left_out(&key, f, &["optional_secondary_firing_effect"], &format!("barrel {i}: no Halo 2 slot"));
                 list.push(x);
-            }
-            if fx_lost {
-                self.loss(&key, format!("barrel {i}: firing effects not converted (next step): it fires with no sound or muzzle flash"));
             }
             set(&mut e, "firing_effects", Val::Block(list))?;
             barrels.push(e);
@@ -1155,6 +1311,8 @@ impl<R: Read + Seek> Cx<'_, R> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ItemKind {
     Weapon,
+    /// A weapon a vehicle holds (a unit weapon): it may have no model.
+    UnitWeapon,
     Equipment(EquipmentKind),
 }
 
@@ -1163,7 +1321,8 @@ pub enum ItemKind {
 /// `halo2` are Halo 2's global material names. The first tag of the result
 /// is the item. An error names why the item cannot be placed: no model, a
 /// layout that does not read, a barrel's projectile that does not convert,
-/// a kind Halo 2 has no counterpart for.
+/// a kind Halo 2 has no counterpart for. Effects convert without their
+/// sounds ([`convert_item_with`] stores them).
 pub fn convert_item<R: Read + Seek>(
     set: &mut MapSet<R>,
     id: H3Id,
@@ -1171,9 +1330,22 @@ pub fn convert_item<R: Read + Seek>(
     halo2: &[String],
     kind: ItemKind,
 ) -> Result<Object> {
+    convert_item_with(set, id, prefix, halo2, kind, None)
+}
+
+/// [`convert_item`], storing each sound the item and its effects name
+/// through `sounds` ([`Sounds`]).
+pub fn convert_item_with<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    id: H3Id,
+    prefix: &str,
+    halo2: &[String],
+    kind: ItemKind,
+    sounds: Option<&mut Sounds<'_, R>>,
+) -> Result<Object> {
     let group = set.main.tag_group(id)?.to_string();
     let want = match kind {
-        ItemKind::Weapon => "weap",
+        ItemKind::Weapon | ItemKind::UnitWeapon => "weap",
         ItemKind::Equipment(_) => "eqip",
     };
     if group != want {
@@ -1183,13 +1355,17 @@ pub fn convert_item<R: Read + Seek>(
         set,
         prefix,
         halo2,
+        sounds,
         tags: Vec::new(),
         done: BTreeSet::new(),
+        sound_keys: BTreeMap::new(),
+        effect_keys: BTreeMap::new(),
         materials: BTreeSet::new(),
         losses: Vec::new(),
     };
     let key = match kind {
-        ItemKind::Weapon => cx.weapon(id)?,
+        ItemKind::Weapon => cx.weapon(id, false)?,
+        ItemKind::UnitWeapon => cx.weapon(id, true)?,
         ItemKind::Equipment(k) => cx.equipment(id, k)?,
     };
     let mut tags = cx.tags;
