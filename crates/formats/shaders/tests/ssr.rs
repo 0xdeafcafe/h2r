@@ -959,7 +959,10 @@ fn a_box_behind_the_camera_shows_in_the_probe_and_retail_keeps_the_cube() {
     // The probe's faces (+x, -x, +y, -y, +z, -z), as the frame graph draws
     // them z-turned: the box behind the camera (view -z, here world -z) is
     // on face +z.
-    let probe = gpu.texture(wgpu::TextureViewDimension::Cube, [1, 1, 6], &[GREY, LEFT, GREY, GREY, BOX, BELOW]);
+    // 16x16 solid faces: a ray off a face's centre still reads only that
+    // face (a 1x1 face blends in its neighbours under seamless filtering).
+    let faces: Vec<[u8; 4]> = [GREY, LEFT, GREY, GREY, BOX, BELOW].iter().flat_map(|&c| [c; 256]).collect();
+    let probe = gpu.texture(wgpu::TextureViewDimension::Cube, [16, 16, 6], &faces);
     let ps = psh::translate(&def(TEX_CUBEMAP), &probe_options(1, true));
     let scene = draw_scene(&gpu, [0.1, 0.25, -0.2, 0.2]);
     let view = |probe: ssr::Probe| flat_view_at(SCALE).to_bytes_all(&ssr::Lakes::default(), &probe);
