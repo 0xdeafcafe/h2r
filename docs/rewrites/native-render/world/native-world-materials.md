@@ -88,6 +88,8 @@ Combined shaders sample the layer-1 accumulation texture in layer 3 (engine text
 
 The shader uses the guest dimensions for coordinate normalisation and for the components its size bindings write. The sorted handler resolves the same target through `native_world_materials::Source::Texaccum`.
 
+Such a pass's texture group holds the target, so it is made per draw (`program::BatchTextures::Accumulation`, `ProgramSet::accumulation_group`). The batch keeps the rest resident: the lightmap page it draws (retail, relit or the sun split's indirect page), the split's direct page, and under Rebaked the bundle page's layers ([gpu-lightmaps.md](../lighting/gpu-lightmaps.md), "What layer 3 draws"). The combined lit passes (`lightmap_env`, `old_lightmap_tangentspace`) offset the page by their bump rather than scale it; the bundle's arm lights that bump at its normal as it does the uncombined passes' (`psh::bump_offset`, same section).
+
 ## Not verified
 
 - The inherited `ZFUNC` (S).

@@ -327,6 +327,49 @@ fn row_a_key_the_disc_holds_met_in_a_halo_pc_level_is_the_discs() {
     assert!(matches!(e, Error::SourceOrder { .. }), "{e}");
 }
 
+/// A level's BSP and lightmap are keyed by its base map's path, which every
+/// level on that base shares: Blood Gulch (disc) and Timberland (Halo PC)
+/// both put `halo1\scenarios\multi\halo\coagulation\coagulation.sbsp`.
+/// Timberland's is its own, a variant its entry names; were the disc's to
+/// win, Timberland would load Blood Gulch's structure and draw no world.
+#[test]
+fn row_a_levels_own_bsp_from_a_halo_pc_level_is_its_variant_not_the_discs() {
+    let (_d, mut s) = open();
+    let disc = src(SourceKind::Disc, "bloodgulch");
+    let pc = src(SourceKind::Pc, "timberland");
+    let ce = src(SourceKind::CustomEdition, "community");
+    for group in [b"sbsp", b"ltmp", b"scnr"] {
+        let key = key::key(g(group), "scenarios\\multi\\halo\\coagulation\\coagulation").unwrap();
+        assert!(h1store::level_own(&key));
+        assert_eq!(s.put(&disc, 1, &tag(&key, 1, &[]), h(1)).unwrap(), Outcome::New);
+        assert_eq!(s.decide(&key, &pc, h(2)).unwrap(), Action::Convert);
+        let Outcome::Variant(v) = s.put(&pc, 1, &tag(&key, 2, &[]), h(2)).unwrap() else {
+            panic!("{key}: want the Halo PC level's own variant");
+        };
+        let variant = std::fs::read(s.repo().path_of(&key, Some(&v))).unwrap();
+        assert_eq!(tags::repo::format::decode(&variant).unwrap(), tag(&key, 2, &[]), "{key}");
+        // The disc's main file stands for the disc's level.
+        let main = tags::repo::TagSource::read(s.repo(), &key).unwrap().unwrap();
+        assert_eq!(main, tag(&key, 1, &[]), "{key}");
+        // A community map's is its own too.
+        assert!(matches!(s.put(&ce, 1, &tag(&key, 3, &[]), h(3)).unwrap(), Outcome::Variant(_)));
+    }
+    assert_eq!(s.disc_wins("timberland"), 0);
+}
+
+/// A Halo PC level imported alone (`--only timberland`) puts the base's BSP
+/// key first; a disc level on that base later is no source-order error.
+#[test]
+fn a_levels_own_bsp_put_by_halo_pc_first_takes_the_discs_as_a_variant() {
+    let (_d, mut s) = open();
+    let disc = src(SourceKind::Disc, "bloodgulch");
+    let pc = src(SourceKind::Pc, "timberland");
+    let key = key::key(g(b"sbsp"), "scenarios\\multi\\halo\\coagulation\\coagulation").unwrap();
+    assert_eq!(s.put(&pc, 1, &tag(&key, 2, &[]), h(2)).unwrap(), Outcome::New);
+    assert_eq!(s.decide(&key, &disc, h(1)).unwrap(), Action::Convert);
+    assert!(matches!(s.put(&disc, 1, &tag(&key, 1, &[]), h(1)).unwrap(), Outcome::Variant(_)));
+}
+
 #[test]
 fn row_a_key_only_ce_holds_is_converted_and_stored_as_main() {
     let (_d, mut s) = open();

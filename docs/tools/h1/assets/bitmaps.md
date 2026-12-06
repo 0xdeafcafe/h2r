@@ -38,6 +38,25 @@ An image the converter derives from a packed one (reflection-mask, brightness,
 change-colour and cut-out-bump DXT5 copies of `mask`, the HUD's linear A8R8G8B8)
 is laid out the Halo 2 way and drops `FLAG_EXTERNAL`.
 
+**Converting a CE chain.** Halo 2's texture decoder (`assets::texture_desc`)
+refuses an uncompressed image that is neither swizzled nor linear, so a packed
+image can't keep its bytes. Every converted bitmap goes through
+`convert::halo2_layout` (in `convert_with`), which restates it:
+
+| CE image | Halo 2 image |
+|---|---|
+| uncompressed, power-of-two sides | each level and face swizzled, flag `0x8` |
+| uncompressed 2D, other sides | level 0 only, rows padded to 64 bytes, flag `0x10` |
+| DXT | its blocks at Halo 2's offsets: chain to the first one-block level, cube faces 128-byte aligned |
+| uncompressed cube or volume, other sides | refused by name |
+
+`FLAG_EXTERNAL` goes in every case. This covers world shader and object
+textures from `bitmaps.map` and the lightmap pages the atlas builds
+(`atlas::compose` keeps the CE pages' tight rows, then `convert_with` swizzles
+them): before it, Gephyrophobia's BSP drew none of its 17 materials, every one
+refused as "a part's lightmap page does not decode". Test:
+`a_halo_pc_image_converts_to_a_layout_halo_2_decodes`.
+
 ## `bitm` header (`0x6c`)
 
 | Offset | Type | Field | Evidence |

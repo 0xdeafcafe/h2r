@@ -1027,6 +1027,12 @@ pub fn register_late_for_profile(
     features
         .add(&render_bridge::decal_pool::DecalPool)
         .map_err(|e| anyhow::anyhow!("decal pool: {e}"))?;
+    // The netgame equipment state for the engine's entry limit, not
+    // retail's 100 (docs/rewrites/engine/netgame-equipment.md): every run,
+    // as the game engine globals are allocated at start-up.
+    features
+        .add(&sim_bridge::netgame_equipment::NetgameEquipment)
+        .map_err(|e| anyhow::anyhow!("netgame equipment: {e}"))?;
     // The resource caches' flushes and waits with no device
     // (render_bridge::cache_flush): every run.
     features

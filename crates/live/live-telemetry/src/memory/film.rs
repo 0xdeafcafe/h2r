@@ -145,7 +145,7 @@ fn read_object(
         definition,
         name: None,
         placement: u16::try_from(guest.u16(body + layout::BODY_PLACEMENT_INDEX)? as i16).ok(),
-        spawn: u8::try_from(guest.u8(body + layout::BODY_NETGAME_EQUIPMENT)? as i8).ok(),
+        spawn: guest_layout::object::netgame_entry(guest.u8(body + layout::BODY_NETGAME_EQUIPMENT)?),
         parent,
         pos,
         forward,

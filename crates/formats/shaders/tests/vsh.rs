@@ -249,12 +249,23 @@ fn transform_and_viewport_fixup() {
 
 #[test]
 fn fixup_keeps_z_max_inside_and_clips_past_it() {
-    // z = w = the D24 maximum (full-screen passes): clip z is exactly w.
+    // z = w = the D24 maximum (full-screen passes): inside, held 16 ulps
+    // short of w, so no fragment interpolates past the far plane.
     let m = 16_777_215.0f32;
     let clip = interp::fixup([0.0, 0.0, m, m], [640.0, 480.0], m);
-    assert_eq!(clip[2], clip[3]);
+    assert_eq!(clip[2], interp::FAR_HOLD * clip[3]);
+    assert!(clip[2] < clip[3] && clip[2] >= clip[3] * (1.0 - 1e-6));
     let clip = interp::fixup([0.0, 0.0, 65_535.0, 1.0], [640.0, 480.0], 65_535.0);
-    assert_eq!(clip[2], 1.0);
+    assert_eq!(clip[2], interp::FAR_HOLD);
+    // Below the hold, z is the guest's.
+    let clip = interp::fixup([0.0, 0.0, 0.5 * m, 1.0], [640.0, 480.0], m);
+    assert_eq!(clip[2], 0.5);
+    // W-buffered: w at the range's far end is held the same; w past it
+    // still clips.
+    let q = interp::fixup_w_buffer([0.0, 0.0, 0.0, m], [640.0, 480.0], m, [0.5, m], false);
+    assert!(q[2] < q[3] && q[2] >= q[3] * (1.0 - 1e-6));
+    let q = interp::fixup_w_buffer([0.0, 0.0, 0.0, 2.0 * m], [640.0, 480.0], m, [0.5, m], false);
+    assert!(q[2] > q[3]);
     // Past the maximum it stays beyond w, so the GPU clips it.
     let clip = interp::fixup([0.0, 0.0, m + 32.0, 1.0], [640.0, 480.0], m);
     assert!(clip[2] > clip[3]);

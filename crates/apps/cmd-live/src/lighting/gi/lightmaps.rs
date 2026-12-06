@@ -211,13 +211,13 @@ fn bake_one(
         lights: &lights,
         version: light_bake::BAKE_VERSION,
     });
-    let world = World::new(tris, materials, &geometry);
+    let mut world = World::new(tris, materials, &geometry);
     let coverage: Vec<Coverage> = (0..geometry.shaders.len())
         .map(|m| Coverage::sample(32, 32, |uv| geometry.covers(m, uv)))
         .collect();
     let masks = Masks::new(&coverage);
     let pages: Vec<PageSpec> = input.pages.iter().map(page_spec).collect();
-    let suns = suns(&input);
+    let mut suns = suns(&input);
     let bsp_u16 = u16::try_from(bsp_index).context("BSP index past u16")?;
     let path = content::lightmap_bundle::path_for(b.root, &map_name, bsp_u16, &state_hash);
     // The cache sits beside the bundle.
@@ -274,16 +274,23 @@ fn bake_one(
             (t.transport, t.baseline)
         }
     };
+    // The fit's light in page units (gpu-lightmaps.md, "Units"): the
+    // arm draws the bundle where the retail page's 0 to 1 sample was.
+    let light = baseline.page_light(rcp.sky_gain);
+    fitted_suns(&mut suns, &sources.suns, &light.suns)
+        .with_context(|| format!("{name} BSP {bsp_index}: the suns' fitted strength"))?;
+    for m in &mut world.materials {
+        if let Some(g) = m.glow {
+            let k = light.glows.get(g as usize).copied().unwrap_or([0.0; 3]);
+            m.emission = std::array::from_fn(|c| m.emission[c] * k[c]);
+        }
+    }
     let solved = Solved {
-        surfel: baseline.surfels.clone(),
+        surfel: light.surfels,
         ..Solved::default()
     };
     // The recipe's sky gain on the fitted sky.
-    let sky_fit: Vec<light_bake::V3> = baseline
-        .sky
-        .iter()
-        .map(|v| v.map(|c| c * rcp.sky_gain))
-        .collect();
+    let sky_fit = light.sky;
     // A path's escaping ray takes the fitted radiance of the nearest bin
     // of the sky of the cluster it left from. A ray whose origin is in
     // no cluster, or in one with no sky, is counted and reported.
@@ -320,6 +327,7 @@ fn bake_one(
         mesh: &input.mesh,
         pages: &pages,
         suns: &suns,
+        transfer: light.transfer,
         sky: &sky,
         sky_table: Some(light_bake::gpu_paths::SkyTable {
             dirs: &transport.sky_dirs,
@@ -414,6 +422,26 @@ fn page_spec(p: &PageInfo) -> PageSpec {
         index: p.index,
         size: p.size,
     }
+}
+
+/// Sets each sun's strength to the fit's scale for it (`fitted`, in
+/// `sources`' order, page units). The fit's suns are the transport's and
+/// the bake's are the scenario's skies, so each is found by its direction.
+/// The sky's own colour times power is not the strength: its scale is the
+/// source game's (03a's about 47, a converted Halo 1 sky's about 1).
+fn fitted_suns(suns: &mut [SunBake], sources: &[light_bake::SunLight], fitted: &[light_bake::V3]) -> Result<()> {
+    for s in suns {
+        let best = sources
+            .iter()
+            .zip(fitted)
+            .map(|(f, k)| (light_bake::dot(f.direction, s.direction), *k))
+            .max_by(|a, b| a.0.total_cmp(&b.0));
+        match best {
+            Some((cos, k)) if cos > 0.9999 => s.colour = k,
+            _ => bail!("sky {} light {} is not among the fit's suns", s.sky, s.light),
+        }
+    }
+    Ok(())
 }
 
 fn suns(input: &ReceiversInput) -> Vec<SunBake> {

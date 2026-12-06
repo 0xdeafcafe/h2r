@@ -1716,6 +1716,17 @@ impl Scenario {
         entry: Vec<u8>,
         replay: Option<LayoutChange>,
     ) -> Result<(usize, LayoutChange)> {
+        let def = layout::block(kind);
+        if def.add_refusal.is_none()
+            && let Some(max) = def.max_count.filter(|&m| self.block(kind).len() >= m)
+        {
+            // Name the block and its limit: a caller adding many entries
+            // (a converter, say) reports which block is full.
+            return Err(Error::Declined(format!(
+                "the {} block is at the engine's entry limit ({max} entries)",
+                def.label
+            )));
+        }
         if let Some(why) = self.add_refusal(kind) {
             return Err(Error::Refused(why));
         }

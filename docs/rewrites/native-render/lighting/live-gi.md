@@ -296,6 +296,9 @@ fit sets. A cluster's explained share says how live it is. A BSP below the
 checkpoint's share is refused by name and draws the hybrid of
 dynamic-lighting.md or retail.
 
+The fit is in stored units, 0 to 255; the bundle takes its scales over
+255 ([gpu-lightmaps.md](gpu-lightmaps.md), "Units").
+
 ### Albedo and normals
 
 - **The picture needs no albedo.** Layer 3 multiplies the game's own

@@ -25,24 +25,27 @@ curl: 0.4
 
 # The world units one tile of each noise spans: the shape sets a cloud's
 # billows, the detail its torn rims, the weather map where the clouds are.
-shape_size: 1800.0
-detail_size: 220.0
+shape_size: 1300.0
+detail_size: 170.0
 weather_size: 24000.0
 
 # The sun on the clouds and the sky's fill (and its share at a cloud's base).
-# The sun's direction is the Dynamic lighting's when it runs, else this
-# azimuth and elevation (degrees).
+# The map's sky cube gives the sky's fill, the sun's colour and (without the
+# Dynamic lighting's sun) its direction: the tint, the fill and this azimuth
+# and elevation (degrees) hold where it is not drawn. The strength always
+# scales the sun.
 sun_tint: [1.0, 0.95, 0.88]
-sun_strength: 1.5
+sun_strength: 1.0
 ambient: [0.4, 0.45, 0.55]
-ambient_bottom: 0.5
+ambient_bottom: 0.7
 sun_azimuth_deg: 40.0
 sun_elevation_deg: 45.0
 
-# How far the march goes, the elevation below which the layer fades into the
-# sky at the horizon (degrees), the stored depth that counts as sky, and the
-# strength of the sun's shafts through the gaps.
-max_distance: 12000.0
-horizon_fade_deg: 1.0
+# How far the march goes (the coverage ends from 35% to 80% of it), the
+# elevation below which the layer fades into the sky at the horizon
+# (degrees; the painted horizon stays), the stored depth that counts as
+# sky, and the strength of the sun's shafts through the gaps.
+max_distance: 20000.0
+horizon_fade_deg: 8.0
 sky_depth: 0.999
 shafts: 1.0

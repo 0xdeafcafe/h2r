@@ -5,11 +5,12 @@
 use super::V3;
 use super::transport::{At, Cell, Footprint, Links, Probe, Receiver, Surfel, Transport};
 use anyhow::{Context, Result, bail, ensure};
+use content::lightmap_bundle::Transfer;
 
 pub const MAGIC: &[u8; 4] = b"H2GI";
 /// Bumped whenever the trace or the layout changes; a cache of another
 /// version is refused by name and baked again.
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 pub const FILE: &str = "transport.h2gi";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -20,7 +21,8 @@ pub struct Key {
     pub structure_checksum: u32,
 }
 
-/// The converged solve with the fitted static sources and the fill.
+/// The converged solve with the fitted static sources and the fill, in
+/// the retail page's stored units (0 to 255 a channel), linear.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Baseline {
     pub transfer_gamma: bool,
@@ -30,6 +32,57 @@ pub struct Baseline {
     /// The fitted radiance of each sky sender: `skies * SKY_BINS` values,
     /// sky by sky, bin by bin (`Transport::sky_sender` less the surfels).
     pub sky: Vec<V3>,
+    /// The fitted scale of each sun (`Sources::suns`' order): its direct
+    /// light on a surface facing it, unshadowed.
+    pub suns: Vec<V3>,
+    /// The fitted scale of each glow group (`Group::Glow`), on the
+    /// materials' emission at unit strength.
+    pub glows: Vec<V3>,
+}
+
+impl Baseline {
+    /// The fitted scale of each sun and glow group, from the fit's
+    /// `scales`: `(suns, glows)`, zero for a group the fit has none of.
+    pub fn group_scales(scales: &[(crate::Group, V3)], suns: usize, glows: usize) -> (Vec<V3>, Vec<V3>) {
+        let (mut s, mut g) = (vec![[0.0; 3]; suns], vec![[0.0; 3]; glows]);
+        for &(group, v) in scales {
+            match group {
+                crate::Group::Sun(k) => s.get_mut(k as usize).into_iter().for_each(|o| *o = v),
+                crate::Group::Glow(k) => g.get_mut(k as usize).into_iter().for_each(|o| *o = v),
+                _ => {}
+            }
+        }
+        (s, g)
+    }
+
+    /// The light the bake's paths take, in page units (gpu-lightmaps.md,
+    /// "Units"): the fitted sky times `sky_gain`, the surfels, suns and
+    /// glows, each over 255, and the fit's transfer.
+    pub fn page_light(&self, sky_gain: f32) -> PageLight {
+        let units = |v: &[V3], gain: f32| -> Vec<V3> { v.iter().map(|c| c.map(|x| x * gain * PAGE_UNIT)).collect() };
+        PageLight {
+            sky: units(&self.sky, sky_gain),
+            surfels: units(&self.surfels, 1.0),
+            suns: units(&self.suns, 1.0),
+            glows: units(&self.glows, 1.0),
+            transfer: if self.transfer_gamma { Transfer::Gamma22 } else { Transfer::Linear },
+        }
+    }
+}
+
+/// A retail page's stored value of 255 as 1: the unit of a Halo 2
+/// bundle's light, which the layer-3 arm draws where the page's sample,
+/// 0 to 1, was.
+pub const PAGE_UNIT: f32 = 1.0 / 255.0;
+
+/// A [`Baseline`]'s light in page units ([`Baseline::page_light`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PageLight {
+    pub sky: Vec<V3>,
+    pub surfels: Vec<V3>,
+    pub suns: Vec<V3>,
+    pub glows: Vec<V3>,
+    pub transfer: Transfer,
 }
 
 /// The fitted radiance of sky `sky` along `dir`: that of the sky sender
@@ -127,6 +180,10 @@ pub fn write(key: &Key, t: &Transport, b: &Baseline) -> Vec<u8> {
         .for_each(|p| p.iter().for_each(|v| w.v3(*v)));
     w.u32(b.sky.len() as u32);
     b.sky.iter().for_each(|v| w.v3(*v));
+    w.u32(b.suns.len() as u32);
+    b.suns.iter().for_each(|v| w.v3(*v));
+    w.u32(b.glows.len() as u32);
+    b.glows.iter().for_each(|v| w.v3(*v));
     w.0
 }
 
@@ -245,6 +302,8 @@ pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Baseline)> {
             Ok(p)
         })?,
         sky: r.many(|r| r.v3())?,
+        suns: r.many(|r| r.v3())?,
+        glows: r.many(|r| r.v3())?,
     };
     ensure!(
         r.at == bytes.len(),

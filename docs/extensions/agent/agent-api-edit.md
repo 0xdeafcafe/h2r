@@ -151,7 +151,10 @@ fault. All draw at start; nothing is saved.
 
 A light is numbered in the order its origin (the frame's first three
 words) was first drawn; the game logs `light N at (x, y, z)` (target
-`native_lights`) on that first draw. `light.skip<N>` is made by the first
+`native_lights`) on that first draw. A moving light has a new origin
+each frame, so the numbers stop at `light_toggles::NUMBERED` (4096)
+origins: a light at a later new origin has no number, which a warning
+names once. `light.skip<N>` is made by the first
 `render.toggle` that names it (`Hub::declare_toggle_family`). The switches
 are `crates/rewrites/native-render/src/light_toggles.rs`, read in
 `RunPass::draws` (`native_lights_glue.rs`); the toggles are declared in

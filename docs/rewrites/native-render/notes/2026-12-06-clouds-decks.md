@@ -76,3 +76,24 @@ Reproduce: `cargo xtask test -p native-render -E
 time of the new pass are not measured; `profile.gpu` on the lab Mac with
 the passes `Clouds march`, `Clouds resolve`, `Clouds shafts`, `Clouds
 composite`.
+
+## 2026-12-06: in the painted sky
+
+Fable's review of Delta Halo's in-game frames (`05a_deltaapproach`, lab
+run 0022, master `f72d4346ba`; the frames
+`~/Library/Caches/h2recomp/frames/2026-12-06-j22/`, `sky-y*.png` with
+clouds, `sky-noclouds.png` the painted sky) found the clouds out of place
+because they replaced the painted sky rather than sat in it:
+
+| Finding | Cause in the old pass | Change |
+|---|---|---|
+| The deck painted over the painted mountains, haze and wisps | composite over every sky texel; coverage 0.65 and deck 0.5 near full | coverage 0.38, deck 0.25, horizon fade 10 degrees; the haze thins the cover |
+| Lighting ignored the painted sky | the darkest of 4 texels up the column for the hue; a lilac sun; the bounce the raw ambient | the sky cube: hemisphere light, horizon-ring bounce, haze colour along the ray, sun gate; sun tint `[1.0, 0.70, 0.55]`, ambient `[0.07, 0.07, 0.11]` |
+| Too bright and contrasty (painted sky 0.2 to 0.45, rims about 0.9) | full sun on rims, unoccluded ambient | tone capped at 1.2 times the cube's peak luma; sun gated by the cube; `AMBIENT_OCC` 0.8, `POWDER` 0.85; sun 0.4, base share 0.75 |
+| A lid about 7 degrees up | the slab ended at `max_distance` with a 10% fade, under 1 degree at grazing | the coverage ends from 0.35 to 0.8 of the reach; reach 24000 |
+| A low ceiling of blobs | shape 2000 under the 0.23 larger sample; detail off past 4000 | shape 1100, detail 160, base 800, 600 deep, type 0.5, stretch 1.8; `DETAIL_REACH` half the reach |
+| Airbrushed shading | the light march saw the detail's mean; `EDGE` 0.5 | the first two light samples take the detail; `EDGE` 0.25; `full_res` |
+
+Not measured: the look on a running game after the change, and its cost.
+Reproduce the review sheet with `preview_frames` ([clouds.md](../post/clouds.md),
+"The preview").

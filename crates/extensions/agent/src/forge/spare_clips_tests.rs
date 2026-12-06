@@ -2,6 +2,7 @@
 //! its definition. All values are invented.
 use super::*;
 use guest_layout::datum::layout;
+use guest_layout::global;
 use guest_layout::points;
 use guest_layout::tags;
 use guest_layout::testing::FakeGuest;

@@ -497,10 +497,16 @@ Entry limits, enforced on add: object placements use the per-type maximums
 at `0x0044074c` (scenery 2000, vehicles 256, equipment 256, weapons 128,
 machines 400, sound scenery 256, crates 1024). `0x000d5640` sums them into
 one bitmask without checking the index, so more entries would spill into
-the next type's bits. Netgame equipment allows 100: its runtime array is
-cleared for 100 entries (`0x0015acf4`) and its loops do not check. No
+the next type's bits. Netgame equipment allows `map::limits::Limits::ENGINE`
+(255): retail's runtime array is cleared for 100 entries (`0x0015acf4`)
+and its loops do not check, and this engine sizes the array by the limit
+([netgame-equipment.md](../../rewrites/engine/netgame-equipment.md)). No
 limit was found for starting locations, netgame flags or starting
 equipment.
+
+`Scenario::add` refuses an entry past the limit naming the
+block and the limit (`refused: the Netgame equipment block is at the
+engine's entry limit (255 entries)`).
 
 **Why growth is off by default.** The loader (`0x1228f0`) places the
 metadata at `base + (+0x1c) - (+0x18)`, so growing both by the same amount

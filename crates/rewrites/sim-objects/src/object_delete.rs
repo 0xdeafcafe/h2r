@@ -83,6 +83,9 @@ pub async fn delete<H: Callout>(h: &mut H, entry: u32, object: u32) {
     h.write_u32(body.wrapping_add(0xa4), NONE);
     let link = h.read_u8(body.wrapping_add(0xaf));
     if link != 0xff {
+        // Retail's `movsx` (`0x000b85cd`); the release reads the low byte
+        // back as the entry, so entries past 127 come back whole
+        // (`engine::game_shared::netgame::release`).
         h.call("delete link 15b220", GuestCall::new(LINK).eax(object).args([link as i8 as i32 as u32])).await;
     }
     h.call("delete unlink 109400", GuestCall::new(UNLINK).args([object])).await;

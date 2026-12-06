@@ -1531,19 +1531,29 @@ fn new_entries_and_add_limits() {
     );
     // Wrong length.
     assert!(s.add(BlockKind::Weapons, vec![0; 4]).is_err());
-    // The engine's entry limit: 100 netgame equipment entries.
+    // The engine's entry limit: `Limits::ENGINE`'s netgame equipment
+    // entries, past retail's 100 (Ice Fields needs 130).
+    let limit = map::limits::Limits::ENGINE.netgame_equipment;
     let e = s
         .new_entry(BlockKind::NetgameEquipment, Some(0), None)
         .unwrap();
-    for _ in 1..100 {
+    for _ in 1..130 {
         s.add(BlockKind::NetgameEquipment, e.clone()).unwrap();
     }
-    assert_eq!(s.block(BlockKind::NetgameEquipment).len(), 100);
+    assert!(s.add_refusal(BlockKind::NetgameEquipment).is_none(), "130 entries fit");
+    for _ in 130..limit {
+        s.add(BlockKind::NetgameEquipment, e.clone()).unwrap();
+    }
+    assert_eq!(s.block(BlockKind::NetgameEquipment).len(), limit);
     assert!(s.add_refusal(BlockKind::NetgameEquipment).is_some());
-    assert!(matches!(
-        s.add(BlockKind::NetgameEquipment, e),
-        Err(Error::Refused(_))
-    ));
+    // The refusal names the full block and its limit.
+    match s.add(BlockKind::NetgameEquipment, e) {
+        Err(e @ Error::Declined(_)) => assert_eq!(
+            e.to_string(),
+            "refused: the Netgame equipment block is at the engine's entry limit (255 entries)"
+        ),
+        x => panic!("{x:?}"),
+    }
     // unadd only takes back the entry that is last.
     assert!(s.unadd(BlockKind::Weapons, &[0; 0x54]).is_err());
 }

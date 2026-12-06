@@ -17,7 +17,10 @@
 //! `tags::rebuild::relocate_bitmap`, which expresses retail Halo 2 bitmaps
 //! the same way.
 
-use h1map::bitmap::{Bitmap, FLAG_PALETTIZED, Image, PixelFormat};
+use h1map::bitmap::{
+    Bitmap, FLAG_COMPRESSED, FLAG_EXTERNAL, FLAG_LINEAR, FLAG_PALETTIZED, FLAG_SWIZZLED, Image, ImageKind,
+    PixelFormat,
+};
 use h1map::bsp::StructureBsp;
 use h1map::{BumpPalette, H1Map, Tag, TagRef};
 use crate::models::{Converted, SELF_ID};
@@ -27,7 +30,7 @@ use tags::rebuild::BITMAP_RAW_ALIGN;
 use tags::records::{BitmapHeader, BitmapImage, BitmapSequence, BitmapSprite};
 use tags::wire::BinaryRecord;
 
-use crate::bitmaps::decode::{h2_image, layout_len};
+use crate::bitmaps::decode::{h2_image, layout_len, packed, packed_levels, texture_desc};
 use crate::bitmaps::{Error, Result};
 
 /// Halo 2 bitmap root offsets used here.
@@ -125,8 +128,9 @@ pub fn convert_with(
     let mut images = Block::zeroed(bm.images.len() * BitmapImage::SIZE);
     for (i, img) in bm.images.iter().enumerate() {
         let at = i * BitmapImage::SIZE;
-        let (bytes, r) = lod_bytes(img, pixels(i)?)?;
-        put_image(&mut images, at, img);
+        let (img, px) = halo2_layout(img, pixels(i)?)?;
+        let (bytes, r) = lod_bytes(&img, px)?;
+        put_image(&mut images, at, &img);
         for w in IMAGE_NONE_WORDS {
             images.put_u32(at + w, u32::MAX);
         }
@@ -302,6 +306,90 @@ pub fn force_opaque(format: PixelFormat, px: &mut [u8]) -> bool {
         }
     }
     true
+}
+
+/// An image laid out the way Halo 2 stores it, with the flags that say so.
+///
+/// A Halo PC (Custom Edition) image ([`packed`]) is a tight chain: every
+/// level row-major down to 1x1, each cube face after the one before. Halo
+/// 2's texture decoder (`assets::bitmap::texture_desc`) takes an
+/// uncompressed image only swizzled or linear, and a DXT chain only down to
+/// its first one-block level with cube faces 128-byte aligned. So a packed
+/// image is restated:
+///
+/// | Halo PC image                    | Halo 2 image                         |
+/// |----------------------------------|--------------------------------------|
+/// | uncompressed, power-of-two sides | swizzled, every level and face       |
+/// | uncompressed 2D, other sides     | linear, level 0, rows padded to 64 B |
+/// | DXT                              | its blocks at Halo 2's level offsets |
+///
+/// The external flag (`0x100`, "pixels in `bitmaps.map`") goes. An Xbox
+/// image (swizzled, linear or DXT, not external) is returned as it is. A
+/// non-power-of-two cube or volume has no Halo 2 form and is refused.
+pub fn halo2_layout(img: &Image, pixels: Vec<u8>) -> Result<(Image, Vec<u8>)> {
+    if !packed(img) {
+        return Ok((img.clone(), pixels));
+    }
+    let levels = packed_levels(img)?;
+    let faces = if img.kind == ImageKind::Cube { 6 } else { 1 };
+    let chain: usize = levels.iter().map(|l| l.4).sum();
+    if pixels.len() < chain * faces {
+        return Err(Error::Invalid(format!(
+            "{} pixel bytes, the tight chain needs {}",
+            pixels.len(),
+            chain * faces
+        )));
+    }
+    let mut out = img.clone();
+    out.flags &= !(FLAG_EXTERNAL | FLAG_SWIZZLED | FLAG_LINEAR);
+    let depth = if img.kind == ImageKind::D3 { img.depth.max(1) } else { 1 };
+    let pow2 = [img.width, img.height, depth].iter().all(|v| v.is_power_of_two());
+    let dxt = img.format.is_dxt();
+    if dxt {
+        out.flags |= FLAG_COMPRESSED;
+    } else if pow2 {
+        out.flags |= FLAG_SWIZZLED;
+    } else if img.kind == ImageKind::D2 {
+        // Halo 2's linear images have one level (`texture_desc`).
+        out.flags |= FLAG_LINEAR;
+        out.mip_count = 0;
+    } else {
+        return Err(Error::Unsupported(format!(
+            "{:?} image {}x{}x{depth}: not powers of two, so neither swizzled nor linear",
+            img.kind, img.width, img.height
+        )));
+    }
+    let desc = texture_desc(&out)?;
+    let layout = desc.layout()?;
+    let mut px = vec![0u8; layout.total_size];
+    for face in 0..faces {
+        let mut from = face * chain;
+        for (k, &(_, w, h, d, size)) in levels.iter().enumerate() {
+            let src = &pixels[from..from + size];
+            from += size;
+            // Halo 2's DXT chain stops sooner; a linear image keeps level 0.
+            let Some(l) = layout.levels.get(k) else { continue };
+            let to = face * layout.face_stride + l.offset;
+            if dxt {
+                let n = l.size.min(size);
+                px[to..to + n].copy_from_slice(&src[..n]);
+            } else if pow2 {
+                let bpt = size / (w as usize * h as usize * d as usize);
+                let s = gfx::swizzle::swizzle(src, w, h, d, bpt)
+                    .map_err(|e| Error::Invalid(format!("swizzle: {e}")))?;
+                px[to..to + s.len()].copy_from_slice(&s);
+            } else {
+                let row = size / h as usize;
+                let pitch = desc.pitch as usize;
+                for y in 0..h as usize {
+                    px[to + y * pitch..][..row].copy_from_slice(&src[y * row..][..row]);
+                }
+            }
+        }
+    }
+    out.pixel_size = u32::try_from(px.len().next_multiple_of(LOD_ALIGN))
+        .map_err(|_| Error::Invalid("image over 4 GiB".into()))?;
+    Ok((out, px))
 }
 
 /// The image record's fields, Halo 1's values in Halo 2's places.

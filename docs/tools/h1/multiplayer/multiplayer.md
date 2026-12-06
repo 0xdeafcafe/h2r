@@ -116,7 +116,12 @@ replaces every starting location, netgame flag and netgame equipment entry
 with the plan's (each a copy of the base's first entry, so unset fields
 keep retail values), and reports item roles the base has no collection
 for. `scenario_edit::save::write_patched` then writes the map; blocks that
-grow go to the end of the metadata. Proof, the netgame flag kinds, trigger volumes, light fixtures, the emptied lights and decals: [reference](notes/2026-12-05-multiplayer-reference.md#applying-the-plan-proof-flags-triggers-lights-decals).
+grow go to the end of the metadata. Item and vehicle spawns share the
+netgame equipment block, which the engine holds to 255 entries (retail
+100; [netgame-equipment.md](../../../rewrites/engine/netgame-equipment.md)): a level
+with more is refused before its objects convert, naming the block, both
+counts and the limit (`convert::halo1::spawn_room`). Ice Fields' 106 items and 24 vehicles
+fit. Proof, the netgame flag kinds, trigger volumes, light fixtures, the emptied lights and decals: [reference](notes/2026-12-05-multiplayer-reference.md#applying-the-plan-proof-flags-triggers-lights-decals).
 
 ## The converted structure BSP (**Built** as `h1convert::structure`)
 

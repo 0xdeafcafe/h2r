@@ -194,6 +194,12 @@ pub fn subject(scene: &FrameScene, view: u8, camera: &RenderCamera) -> Option<[f
 /// Texel `(u, v)` of the face is then the world along the cube's direction
 /// of that texel with z turned (`shaders::psh::ssr::probe_direction`).
 pub fn face_camera(centre: [f32; 3], face: u8, view: &RenderCamera) -> RenderCamera {
+    face_camera_of(centre, face, view, SIZE)
+}
+
+/// [`face_camera`] for a face `size` texels a side (the clouds' sky cube,
+/// `clouds::SkyCube`, is smaller than the probe).
+pub fn face_camera_of(centre: [f32; 3], face: u8, view: &RenderCamera, size: u32) -> RenderCamera {
     // The cube's axis and its texel rows' up (minus `tc`'s direction), z
     // turned.
     let (forward, up) = match face {
@@ -210,7 +216,7 @@ pub fn face_camera(centre: [f32; 3], face: u8, view: &RenderCamera) -> RenderCam
         up,
         fov: std::f32::consts::FRAC_PI_2,
         projection_xy: None,
-        viewport: [0, 0, SIZE as i16, SIZE as i16],
+        viewport: [0, 0, size as i16, size as i16],
         near: view.near,
         far: view.far,
     }
@@ -220,7 +226,12 @@ pub fn face_camera(centre: [f32; 3], face: u8, view: &RenderCamera) -> RenderCam
 /// rows at the face's guest size, the basis, the position and the
 /// viewport.
 pub fn face_words(camera: &RenderCamera) -> [u32; 48] {
-    let mut v = crate::model_view::view_inputs(camera, [SIZE, SIZE], [SIZE, SIZE]);
+    face_words_of(camera, SIZE)
+}
+
+/// [`face_words`] for a face `size` texels a side.
+pub fn face_words_of(camera: &RenderCamera, size: u32) -> [u32; 48] {
+    let mut v = crate::model_view::view_inputs(camera, [size, size], [size, size]);
     crate::program::set_game_view_block(&mut v.constants, camera);
     let mut words = [0u32; 48];
     for (w, x) in words.iter_mut().zip(v.constants.iter().flatten()) {
@@ -284,8 +295,9 @@ impl ProbeTargets {
 }
 
 /// The box filter that makes each drawn face's levels from the one above:
-/// one compute pass, a dispatch per face and level.
-struct Mips {
+/// one compute pass, a dispatch per face and level. The probe's cube and
+/// the clouds' sky cube (`clouds::SkyCube`) share it.
+pub(crate) struct Mips {
     pipeline: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
 }
@@ -306,7 +318,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 "#;
 
 impl Mips {
-    fn new(device: &wgpu::Device) -> Self {
+    pub(crate) fn new(device: &wgpu::Device) -> Self {
         const _: () = assert!(matches!(super::targets::COLOUR_FORMAT, wgpu::TextureFormat::Rgba8Unorm), "MIPS_WGSL stores rgba8unorm");
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("reflection probe mips"),
@@ -353,8 +365,9 @@ impl Mips {
         Self { pipeline, layout }
     }
 
-    /// Levels 1 and on of `faces` of `cube`, each from the level above.
-    fn encode(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, cube: &wgpu::Texture, faces: &[u8]) -> u32 {
+    /// Levels 1 and on of `faces` of `cube` (a square cube in the scene's
+    /// colour format), each from the level above.
+    pub(crate) fn encode(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, cube: &wgpu::Texture, faces: &[u8]) -> u32 {
         let level = |face: u8, level: u32| {
             cube.create_view(&wgpu::TextureViewDescriptor {
                 label: Some("reflection probe level"),
@@ -368,7 +381,7 @@ impl Mips {
         };
         let mut work = Vec::new();
         for &face in faces {
-            for m in 1..LEVELS {
+            for m in 1..cube.mip_level_count() {
                 let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("reflection probe mips"),
                     layout: &self.layout,
@@ -377,7 +390,7 @@ impl Mips {
                         wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&level(face, m)) },
                     ],
                 });
-                work.push((group, (SIZE >> m).max(1).div_ceil(8)));
+                work.push((group, (cube.width() >> m).max(1).div_ceil(8)));
             }
         }
         if work.is_empty() {
@@ -410,42 +423,12 @@ impl super::Walk<'_, '_> {
         clear: [f32; 4],
         inputs: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs,
     ) {
-        use crate::passes::Pass;
         let (cube, colour, depth) = {
             let p = self.targets.probe(self.gpu.device);
             (p.cube.clone(), p.colour.clone(), p.depth.clone())
         };
-        for &face in &plan.faces {
-            self.clear_lake(&colour, &depth, clear);
-            let words = face_words(&face_camera(plan.centre, face, &plan.camera));
-            self.into_target = Some((colour.clone(), depth.clone()));
-            for sky in [false, true] {
-                for op in ops.iter_mut() {
-                    let FrameOp::Stage { slot, stage } = op else { continue };
-                    if slot.view != plan.view || !slot.slot.in_game_view() || !stage.mirrors() {
-                        continue;
-                    }
-                    let pass = stage.pass();
-                    let is_sky = pass == Some(Pass::Sky);
-                    let take = if sky { is_sky } else { slot.slot == Slot::Opaque && !is_sky && pass != Some(Pass::Objects) };
-                    if take {
-                        let replay = super::mirror::Replay::Probe { words: &words, guest: (SIZE, SIZE) };
-                        self.stage_with(*slot, &mut **stage, inputs, Some(replay));
-                    }
-                }
-            }
-            self.into_target = None;
-            self.encoder.copy_texture_to_texture(
-                colour.texture.as_image_copy(),
-                wgpu::TexelCopyTextureInfo {
-                    texture: &cube,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d { x: 0, y: 0, z: u32::from(face) },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
-            );
-        }
+        let into = CubeFaces { cube: &cube, colour: &colour, depth: &depth, size: SIZE, world: true };
+        self.cube_faces(ops, plan.view, plan.centre, &plan.camera, &plan.faces, &into, clear, inputs);
         let scope = self.open(gfx::timing::StageKey { mirrored: true, ..gfx::timing::StageKey::frame("probe mips") });
         let device = self.gpu.device;
         let p = self.targets.probe(device);
@@ -457,6 +440,120 @@ impl super::Walk<'_, '_> {
             self.report.stages += 1;
         }
     }
+
+    /// Draws `faces` of the cube `into.cube` from `centre` ([`face_camera_of`]
+    /// at `into.size`, with `camera`'s near and far): for each, `into`'s
+    /// colour cleared to `clear` and its depth to the far plane, then, with
+    /// `into.world`, game view `view`'s opaque stages that mirror other than
+    /// the objects, and then its sky, under the face's view
+    /// ([`face_words_of`], `mirror::Replay::Probe`), the colour copied into
+    /// the cube's face. The live probe draws the world and the sky; the
+    /// clouds' sky cube (`crate::clouds::SkyCube`) the sky alone.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn cube_faces(
+        &mut self,
+        ops: &mut [FrameOp],
+        view: u8,
+        centre: [f32; 3],
+        camera: &RenderCamera,
+        faces: &[u8],
+        into: &CubeFaces<'_>,
+        clear: [f32; 4],
+        inputs: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs,
+    ) {
+        use crate::passes::Pass;
+        let size = into.size;
+        for &face in faces {
+            self.clear_lake(into.colour, into.depth, clear);
+            let words = face_words_of(&face_camera_of(centre, face, camera, size), size);
+            self.into_target = Some((into.colour.clone(), into.depth.clone()));
+            for sky in [false, true] {
+                if !sky && !into.world {
+                    continue;
+                }
+                for op in ops.iter_mut() {
+                    let FrameOp::Stage { slot, stage } = op else { continue };
+                    if slot.view != view || !slot.slot.in_game_view() || !stage.mirrors() {
+                        continue;
+                    }
+                    let pass = stage.pass();
+                    let is_sky = pass == Some(Pass::Sky);
+                    let take = if sky { is_sky } else { slot.slot == Slot::Opaque && !is_sky && pass != Some(Pass::Objects) };
+                    if take {
+                        let replay = super::mirror::Replay::Probe { words: &words, guest: (size, size) };
+                        self.stage_with(*slot, &mut **stage, inputs, Some(replay));
+                    }
+                }
+            }
+            self.into_target = None;
+            self.encoder.copy_texture_to_texture(
+                into.colour.texture.as_image_copy(),
+                wgpu::TexelCopyTextureInfo {
+                    texture: into.cube,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x: 0, y: 0, z: u32::from(face) },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
+            );
+        }
+    }
+
+    /// The clouds' sky cube ([`crate::clouds::SkyCube`]) for game view
+    /// `view`, when it is due ([`crate::clouds::SkyCube::due`]: never
+    /// drawn, a `cut`, or every `SKY_REFRESH` frames): its six faces drawn
+    /// from `camera`'s position with the view's sky stages alone
+    /// ([`Self::cube_faces`]), then its levels and its numbers. A frame
+    /// whose view draws no sky leaves the cube as it is.
+    pub(super) fn sky_cube(
+        &mut self,
+        ops: &mut [FrameOp],
+        view: u8,
+        camera: &RenderCamera,
+        clear: [f32; 4],
+        cut: bool,
+        inputs: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs,
+    ) {
+        use crate::clouds::SKY_SIZE;
+        use crate::passes::Pass;
+        let has_sky = ops.iter().any(|op| match op {
+            FrameOp::Stage { slot, stage } => {
+                slot.view == view && slot.slot.in_game_view() && stage.mirrors() && stage.pass() == Some(Pass::Sky)
+            }
+            _ => false,
+        });
+        if !has_sky {
+            return;
+        }
+        let device = self.gpu.device;
+        let (cube, colour, depth) = {
+            let sky = self.targets.clouds(device).sky_cube(device);
+            if !sky.due(cut) {
+                return;
+            }
+            (sky.cube().clone(), sky.colour.clone(), sky.depth.clone())
+        };
+        let into = CubeFaces { cube: &cube, colour: &colour, depth: &depth, size: SKY_SIZE, world: false };
+        self.cube_faces(ops, view, camera.position, camera, &[0, 1, 2, 3, 4, 5], &into, clear, inputs);
+        let scope = self.open(gfx::timing::StageKey { mirrored: true, ..gfx::timing::StageKey::frame("clouds sky") });
+        let passes = self.targets.clouds(device).sky_cube(device).finish(device, &mut self.encoder);
+        if let Some(scope) = scope {
+            scope.close(None);
+        }
+        self.report.stages += 1;
+        self.report.render_passes += passes;
+    }
+}
+
+/// Where [`super::Walk::cube_faces`] draws: the cube, a face's colour and
+/// depth of `size` texels a side, and whether the view's opaque world
+/// draws before its sky (`world`) or the sky alone.
+pub(super) struct CubeFaces<'c> {
+    pub cube: &'c wgpu::Texture,
+    pub colour: &'c super::Target,
+    pub depth: &'c super::Target,
+    pub size: u32,
+    pub world: bool,
 }
 
 #[cfg(test)]

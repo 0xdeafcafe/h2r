@@ -93,6 +93,30 @@ impl Basis {
     }
 }
 
+/// How a [`Basis::Halo2`] bake's light stands to the retail page it
+/// replaces (gpu-lightmaps.md, "Units"). The light is linear and in page
+/// units: a retail page value of 255 is 1. The arm draws `light(n)` where
+/// the page's sample was, encoded by this transfer: the one the bake's fit
+/// found between the retail page's stored value and linear light.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Transfer {
+    /// The page holds linear light.
+    Linear,
+    /// The page holds linear light to the power 1 / 2.2.
+    Gamma22,
+}
+
+impl Transfer {
+    /// Linear light in page units as the page's value.
+    pub fn encode(self, light: [f32; 3]) -> [f32; 3] {
+        match self {
+            Self::Linear => light,
+            Self::Gamma22 => light.map(|c| c.max(0.0).powf(1.0 / 2.2)),
+        }
+    }
+}
+
 /// A sky light the bake split out into its own layer.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -103,10 +127,11 @@ pub struct Sun {
     pub light: u32,
     /// World-space unit vector from a receiver towards the sun.
     pub direction: [f32; 3],
-    /// `k`: the sky light's colour times its power, in the units of the
-    /// bundle's `ambient`, which the layer-3 arm multiplies the sun's facing
-    /// and shade by (gpu-lightmaps.md, "What layer 3 draws"). The bake
-    /// writes what it lit with; absent reads as black, no sun term.
+    /// `k`: the sun's strength in the units of the bundle's `ambient`
+    /// (page units, [`Transfer`]), which the layer-3 arm multiplies the
+    /// sun's facing and shade by (gpu-lightmaps.md, "What layer 3 draws").
+    /// The bake writes the fit's scale for the sun, the one it lit with;
+    /// absent reads as black, no sun term.
     #[serde(default)]
     pub colour: [f32; 3],
 }
@@ -225,6 +250,11 @@ pub struct Manifest {
     pub tier: String,
     /// Page size against the retail bitmap: 1, 2 or 4.
     pub scale: u8,
+    /// A [`Basis::Halo2`] bake's transfer to the retail page's value.
+    /// `None` for Halo 3's, and for a Halo 2 bundle baked before its light
+    /// was in page units, which the game refuses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transfer: Option<Transfer>,
     pub suns: Vec<Sun>,
     pub pages: Vec<PageShape>,
     #[serde(default)]
@@ -339,6 +369,7 @@ impl Manifest {
             layers: Vec::new(),
             exposure: None,
             exposure_weights: None,
+            transfer: None,
         }
     }
 }

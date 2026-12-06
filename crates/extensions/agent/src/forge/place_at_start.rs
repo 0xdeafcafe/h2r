@@ -22,11 +22,11 @@ use guest_layout::{GuestMemory, MemFault};
 use super::spare_clips::STATE_STRIDE;
 
 /// The entry's countdown in its state (`+4`, an i16).
-pub const COUNTDOWN: u32 = 4;
+pub const COUNTDOWN: u32 = engine::game_shared::netgame::COUNTDOWN;
 /// The countdown the reset leaves an entry with (`0x15ad86`).
 pub const RESET_COUNTDOWN: u16 = 1;
-/// The entries the state array has room for (`0x15acf4`).
-pub const ENTRIES: u32 = 100;
+/// The entries the state array has room for (`engine::game_shared::netgame::LIMITS`).
+pub const ENTRIES: u32 = engine::game_shared::netgame::LIMITS.netgame_equipment as u32;
 
 /// The entries of the loaded map that are not placed at a round's start.
 pub static TABLE: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
@@ -78,7 +78,7 @@ mod tests {
 
     #[test]
     fn a_held_entry_left_to_spawn_has_its_countdown_zeroed_and_no_other() {
-        const STATE: u32 = 0x0080_07dc;
+        const STATE: u32 = 0x0080_0c9c;
         let mut g = FakeGuest::new();
         g.map(STATE, 4 * STATE_STRIDE);
         // As the reset leaves them: no object, a countdown of 1.
@@ -88,7 +88,7 @@ mod tests {
         }
         // Entry 3 has an object out: not the reset's state.
         g.put_u32(STATE + 3 * STATE_STRIDE, 0x0002_0000);
-        let written = hold(&mut g, STATE, [1, 3, 200]).unwrap();
+        let written = hold(&mut g, STATE, [1, 3, ENTRIES]).unwrap();
         assert_eq!(written, [1]);
         let countdown = |g: &FakeGuest, i: u32| g.u16(STATE + i * STATE_STRIDE + COUNTDOWN).unwrap();
         assert_eq!([0, 1, 2, 3].map(|i| countdown(&g, i)), [1, 0, 1, 1]);
