@@ -43,7 +43,7 @@ flowchart LR
 
 ### Effects and sounds
 
-Every slot that names an effect or a sound takes Halo 3's own: an `effe` is converted (`effects::convert`) and written once at its Halo 3 path under `halo3\`; a `snd!` is stored once through the import's sound sink (`ItemSounds`, the same XMA2 to Xbox ADPCM path as the level's sounds, [sound.md](sound.md)). A slot whose effect has no part Halo 2 plays stays empty, named.
+Every slot that names an effect or a sound takes Halo 3's own: an `effe` is converted (`effects::convert`) and written once at its Halo 3 path under `halo3\`; a `snd!` is stored once through the import's sound sink (`ItemSounds`, the same XMA2 to Xbox ADPCM path as the level's sounds, [sound.md](sound.md)). A slot whose effect has no part Halo 2 plays stays empty, named. Keeping Halo 3's particle systems, lights and decals is designed in [h3-particles.md](../../rewrites/native-render/h3-particles.md).
 
 | Slots (Halo 2, from Halo 3's of the same name) | Table |
 |---|---|
