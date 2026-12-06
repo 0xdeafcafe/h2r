@@ -382,3 +382,39 @@ fn the_vr_grip_draft_draws_the_weapon_model_and_an_edit_changes_it() {
     assert_ne!(std::fs::read(&out).unwrap(), before, "an edit changes the picture");
     assert_eq!(r["draft"]["model_pixels"], first["model_pixels"], "the model is the same");
 }
+
+#[test]
+fn standalone_mode_is_checkable_and_missing_pose_is_refused() {
+    let (d, mut app, mut api) = court("fp-graph", &with_first_person());
+    let weapon = call(
+        &mut api,
+        &mut app,
+        m::MODEL_READ,
+        json!({"tag":"pogo_unsc","map":"court"}),
+    );
+    let mode = format!(
+        "mode:{}",
+        weapon["first_person"][0]["model"].as_str().unwrap()
+    );
+    let r = call(&mut api, &mut app, m::MODEL_CHECK, json!({"tag":mode}));
+    assert_eq!(r["group"], "mode");
+    assert_eq!(r["counts"]["error"], 0);
+    let r = call(
+        &mut api,
+        &mut app,
+        m::CHECK_RUN,
+        json!({"what":"models","target":mode}),
+    );
+    assert!(r["skipped"].as_array().unwrap().is_empty(), "{r}");
+    assert_eq!(r["counts"]["error"], 0);
+    let (code, data) = refusal(api.call(
+        &mut app,
+        m::MODEL_RENDER,
+        json!({
+            "tag":"pogo_unsc","view":"first_person","hands_model":mode,"animation":"idle","frame":0,
+            "out": d.path("missing.png").display().to_string()
+        }),
+    ));
+    assert_eq!(code, code::REFUSED);
+    assert_eq!(data["reason"], "no_animation_graph");
+}

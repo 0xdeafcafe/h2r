@@ -71,6 +71,8 @@ pub struct Piece {
     /// The render model's skeleton, model node order: what
     /// [`super::posed_nodes`] poses a graph's animation on.
     pub skeleton: Vec<SkeletonNode>,
+    /// Model-node names used to bind first-person arms and weapon graphs.
+    pub node_names: Vec<Option<String>>,
 }
 
 impl Piece {
@@ -221,6 +223,31 @@ fn lift_dark(image: Image) -> Image {
 /// What a model with nothing to draw says.
 pub const NOTHING_TO_DRAW: &str = "This model has no parts the preview can draw.";
 
+/// A surface whose diffuse map is named for a mask packed into its alpha
+/// can have no diffuse candidate by name. Resolve the first LOD's stage
+/// zero, ignoring engine defaults and palettised normal maps, as Live's
+/// model exporter does in `live_basemap::base_map`.
+fn bound_base_map<R: Read + Seek>(
+    map: &mut Map<R>, library: &mut tags::material::ShaderLibrary, shader: TagId,
+) -> Option<(TagId, usize)> {
+    let material = library.material(shader, None).ok()?;
+    material.layers.iter().filter(|l| l.lod == 0)
+        .flat_map(|l| &l.passes)
+        .filter_map(|p| p.implementations.first()?.textures[0])
+        .find_map(|stage| {
+            let tags::material::TextureSource::Bitmap { bitmap, image, .. } = stage.source else {
+                return None;
+            };
+            let name = map.tag(bitmap).ok()?.name.as_deref()?;
+            if name.split('\\').any(|p| p == "default_bitmaps" || p == "rasterizer") {
+                return None;
+            }
+            let frame = image as usize;
+            let surface = tags::Image::read(map, bitmap, frame).ok()?;
+            (surface.format != tags::PixelFormat::P8Bump).then_some((bitmap, frame))
+        })
+}
+
 fn finish<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut ResourceFiles,
@@ -239,13 +266,16 @@ fn finish<R: Read + Seek>(
     }
     let mut base = HashMap::new();
     let mut untextured = Vec::new();
+    let mut library = None;
     for m in model.materials() {
-        let picture = geo
-            .materials
-            .get(usize::from(m))
-            .map(|x| x.shader.id)
-            .and_then(|shader| load::base_map(map, shader))
-            .and_then(|bitmap| load::decode_first(map, files, bitmap));
+        let picture = geo.materials.get(usize::from(m)).and_then(|material| {
+            let shader = material.shader.id;
+            let surface = load::base_map(map, shader).map(|id| (id, 0)).or_else(|| {
+                let lib = library.get_or_insert_with(|| tags::material::ShaderLibrary::read(map).ok());
+                bound_base_map(map, lib.as_mut()?, shader)
+            })?;
+            load::decode_image(map, files, surface.0, surface.1)
+        });
         let image = picture.map(lift_dark).unwrap_or_else(|| {
             untextured.push(m);
             Image::solid(UNTEXTURED)
@@ -261,6 +291,7 @@ fn finish<R: Read + Seek>(
         mode,
         untextured,
         picked: Vec::new(),
+        node_names: geo.nodes.iter().map(|n| n.name.clone()).collect(),
         skeleton: geo
             .nodes
             .iter()
