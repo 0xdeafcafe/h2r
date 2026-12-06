@@ -3,14 +3,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Result, anyhow, bail};
-use dear_imgui_rs::Context;
+use dear_imgui_rs::{Context, ScopedActivationError, SuspendedContext};
 use dear_imgui_wgpu::{FramebufferExtent, GammaMode, WgpuInitInfo, WgpuRenderer};
 use dear_imgui_winit::{HiDpiMode, WinitPlatform};
+use studio::app::game_window::{Placement, Rect as GameRect};
 use studio::app::{Action, App, ToolKind};
 use studio::ui::Studio;
 use studio::viewport::Gpu;
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
+use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
@@ -622,6 +623,8 @@ struct Runner {
 struct Win {
     _census: mem_watch::gpu::DeviceRegistration,
     window: Arc<Window>,
+    /// The surfaces' instance: the Game window's surface comes from it too.
+    instance: wgpu::Instance,
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     device: wgpu::Device,
@@ -630,8 +633,14 @@ struct Win {
     renderer: WgpuRenderer,
     studio: Studio,
     title: String,
-    // Declared last: dropped after the platform and renderer.
-    ctx: Context,
+    /// The Game panel popped out (`GameWin`), while it is.
+    game: Option<GameWin>,
+    /// When this window last drew a frame: the Game window draws alone
+    /// only while it does not (`Win::redraw_game_alone`).
+    drew: std::time::Instant,
+    // Declared last: dropped after the platform and renderer. `None` only
+    // while the Game window's context is current (`with_game_ctx`).
+    ctx: Option<Context>,
 }
 
 impl Win {
@@ -691,6 +700,7 @@ impl Win {
         Ok(Self {
             _census: census,
             window,
+            instance,
             surface,
             config,
             device,
@@ -699,7 +709,9 @@ impl Win {
             renderer,
             studio: Studio::new(fonts),
             title,
-            ctx,
+            game: None,
+            drew: std::time::Instant::now(),
+            ctx: Some(ctx),
         })
     }
 
@@ -715,21 +727,85 @@ impl Win {
         let _scope = mem_watch::scope("studio.render");
         studio::perf::begin_frame();
         let r = self.draw(app, api);
+        // The Game window's frame follows this one's: the game link ran
+        // in it, and the Game window feeds the input it sends next.
+        if matches!(r, Ok(true)) {
+            self.drew = std::time::Instant::now();
+            self.draw_game(app);
+        }
         studio::perf::end_frame();
-        r
+        r.map(|_| ())
     }
 
-    fn draw(&mut self, app: &mut App, api: &mut studio::api::Api) -> Result<()> {
+    /// The Game window's frame, when it is open.
+    fn draw_game(&mut self, app: &mut App) {
+        let Some(game) = self.game.as_mut() else {
+            return;
+        };
+        let _t = studio::perf::span("game_window.frame");
+        if let Err(e) = game.draw(&mut self.ctx, &self.device, &self.queue, app, &mut self.studio) {
+            eprintln!("h2-editor: the Game window: {e:#}");
+        }
+    }
+
+    /// The Game window's own redraw. Drawn alone, after the game link's
+    /// turn, only while this window does not draw (minimised, or covered
+    /// by the Game window); else this window's frame draws it.
+    fn redraw_game_alone(&mut self, app: &mut App) {
+        if self.drew.elapsed() < MAIN_STALE {
+            return;
+        }
+        self.studio.play.update(app);
+        self.draw_game(app);
+    }
+
+    /// Do what `app.game_window` asked: open or close the Game window,
+    /// bring it to the front. True when something changed.
+    fn place_game(&mut self, event_loop: &ActiveEventLoop, app: &mut App) -> bool {
+        let mut changed = false;
+        match app.game_window.take_request() {
+            Some(Placement::Window) if self.game.is_none() => {
+                changed = true;
+                match GameWin::open(event_loop, self, app.game_window.rect()) {
+                    Ok(game) => {
+                        self.game = Some(game);
+                        app.game_window.opened();
+                    }
+                    Err(e) => {
+                        app.game_window.open_failed();
+                        app.error(format!("The Game window did not open: {e:#}"));
+                    }
+                }
+            }
+            Some(Placement::Docked) => {
+                changed = true;
+                let rect = self.game.take().map(|game| game.close(&mut self.ctx));
+                app.game_window.closed(rect);
+            }
+            _ => {}
+        }
+        if app.game_window.take_raise()
+            && let Some(game) = &self.game
+        {
+            game.window.focus_window();
+            changed = true;
+        }
+        changed
+    }
+
+    /// Draws a frame; false when the surface gave none (lost, covered,
+    /// timed out).
+    fn draw(&mut self, app: &mut App, api: &mut studio::api::Api) -> Result<bool> {
         let acquire = studio::perf::span("gpu.acquire");
         let (frame, reconfigure) = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f) => (f, false),
             wgpu::CurrentSurfaceTexture::Suboptimal(f) => (f, true),
             wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
                 self.surface.configure(&self.device, &self.config);
-                return Ok(());
+                return Ok(false);
             }
             wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
-                return Ok(());
+                return Ok(false);
             }
             wgpu::CurrentSurfaceTexture::Validation => {
                 bail!("surface acquisition failed with a wgpu validation error")
@@ -737,9 +813,9 @@ impl Win {
         };
         drop(acquire);
         self.platform
-            .prepare_frame(&mut self.ctx, &self.window)
+            .prepare_frame(main_ctx(&mut self.ctx)?, &self.window)
             .map_err(imgui_err)?;
-        let ui = self.ctx.frame();
+        let ui = main_ctx(&mut self.ctx)?.frame();
         let mut gpu = Gpu {
             device: &self.device,
             queue: &self.queue,
@@ -777,7 +853,7 @@ impl Win {
                 multiview_mask: None,
             });
             let consumer = self.renderer.renderer_consumer().map_err(imgui_err)?;
-            let pending = self.ctx.try_render(consumer).map_err(imgui_err)?;
+            let pending = main_ctx(&mut self.ctx)?.try_render(consumer).map_err(imgui_err)?;
             self.renderer
                 .render(
                     pending,
@@ -799,14 +875,22 @@ impl Win {
             self.window.set_title(&title);
             self.title = title;
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Save the layout, with the field panel's settings after Dear
     /// ImGui's own sections (`fields::Settings`).
     fn shutdown(&mut self, app: &App) {
+        // Closed without snapping back: session.json keeps the pop-out.
+        if let Some(game) = self.game.take() {
+            game.close(&mut self.ctx);
+        }
+        let Some(ctx) = self.ctx.as_mut() else {
+            eprintln!("h2-editor: the layout was not saved: Studio's context is not current");
+            return;
+        };
         let mut ini = String::new();
-        self.ctx.save_ini_settings(&mut ini);
+        ctx.save_ini_settings(&mut ini);
         if !ini.is_empty() && !ini.ends_with('\n') {
             ini.push('\n');
         }
@@ -815,13 +899,294 @@ impl Win {
         if let Err(e) = std::fs::write(ini_path(), ini) {
             eprintln!("h2-editor: the layout was not saved: {e}");
         }
-        let _ = self.ctx.end_frame();
-        if let Err(e) = self.renderer.shutdown(&mut self.ctx) {
+        let _ = ctx.end_frame();
+        if let Err(e) = self.renderer.shutdown(ctx) {
             eprintln!("renderer shutdown: {e}");
         }
-        if let Err(e) = self.platform.shutdown(&mut self.ctx) {
+        if let Err(e) = self.platform.shutdown(ctx) {
             eprintln!("platform shutdown: {e}");
         }
+    }
+}
+
+/// How long this window may go without a frame before the Game window
+/// draws alone (`Win::redraw_game_alone`).
+const MAIN_STALE: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Studio's own context, current except inside [`with_game_ctx`].
+fn main_ctx(ctx: &mut Option<Context>) -> Result<&mut Context> {
+    ctx.as_mut()
+        .ok_or_else(|| anyhow!("Studio's Dear ImGui context is not current"))
+}
+
+/// Runs `f` with the Game window's context current. One context is current
+/// at a time: Studio's is suspended around `f` and made current again
+/// after, whatever `f` returned.
+fn with_game_ctx<T>(
+    main: &mut Option<Context>,
+    game: &mut SuspendedContext,
+    f: impl FnOnce(&mut Context) -> Result<T>,
+) -> Result<T> {
+    let ctx = main
+        .take()
+        .ok_or_else(|| anyhow!("Studio's Dear ImGui context is not current"))?;
+    let suspended = match ctx.suspend() {
+        Ok(suspended) => suspended,
+        Err(e) => {
+            let why = e.to_string();
+            *main = Some(e.into_owner());
+            bail!("{why}");
+        }
+    };
+    let result = game.try_with_active(f);
+    *main = Some(suspended.activate_or_panic());
+    match result {
+        Ok(v) => Ok(v),
+        Err(ScopedActivationError::Closure(e)) => Err(e),
+        Err(ScopedActivationError::Scope(e)) => Err(anyhow!("the Game window's context: {e}")),
+        Err(_) => Err(anyhow!("the Game window's context could not be made current")),
+    }
+}
+
+/// The Game window: the Game panel popped out into an OS window of
+/// Studio's own (docs/apps/studio/game-view.md, "Pop out"). A wgpu surface
+/// on the main window's instance and device, and its own Dear ImGui
+/// context, platform and renderer, so the main window's frame and docking
+/// are untouched. It draws `studio::ui::game_window` (the one picture and
+/// a slim bar) right after the main window's frame.
+struct GameWin {
+    window: Arc<Window>,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    platform: WinitPlatform,
+    renderer: WgpuRenderer,
+    ui: studio::ui::game_window::GameWindowUi,
+    // Declared last: dropped after the platform and renderer.
+    ctx: SuspendedContext,
+}
+
+impl GameWin {
+    fn open(event_loop: &ActiveEventLoop, win: &mut Win, rect: GameRect) -> Result<Self> {
+        let [min_w, min_h] = studio::app::game_window::MIN_SIZE;
+        let mut attributes = Window::default_attributes()
+            .with_title("Game")
+            .with_inner_size(LogicalSize::new(rect.size[0], rect.size[1]))
+            .with_min_inner_size(LogicalSize::new(min_w, min_h));
+        if let Some([x, y]) = rect.pos {
+            attributes = attributes.with_position(LogicalPosition::new(x, y));
+        }
+        let window = Arc::new(event_loop.create_window(attributes)?);
+        let surface = win.instance.create_surface(window.clone())?;
+        let size = window.inner_size();
+        let mut config = win.config.clone();
+        config.width = size.width.max(1);
+        config.height = size.height.max(1);
+        surface.configure(&win.device, &config);
+        let mut ctx = SuspendedContext::try_create().map_err(imgui_err)?;
+        let format = config.format;
+        let (device, queue) = (win.device.clone(), win.queue.clone());
+        let attach = window.clone();
+        let (platform, renderer) = with_game_ctx(&mut win.ctx, &mut ctx, move |ctx| {
+            studio::game_window_context(ctx);
+            let mut platform = WinitPlatform::new(ctx).map_err(imgui_err)?;
+            platform
+                .attach_window(attach, HiDpiMode::Default, ctx)
+                .map_err(imgui_err)?;
+            let mut renderer =
+                WgpuRenderer::new(WgpuInitInfo::new(device, queue, format), ctx).map_err(imgui_err)?;
+            renderer.set_gamma_mode(if format.is_srgb() { GammaMode::Srgb } else { GammaMode::Linear });
+            Ok((platform, renderer))
+        })?;
+        Ok(Self {
+            window,
+            surface,
+            config,
+            platform,
+            renderer,
+            ui: Default::default(),
+            ctx,
+        })
+    }
+
+    /// The window's event, to its own context's input.
+    fn handle(&mut self, main: &mut Option<Context>, event: &WindowEvent) -> Result<()> {
+        let id = self.window.id();
+        let Self { platform, ctx, .. } = self;
+        with_game_ctx(main, ctx, |ctx| {
+            platform.handle_window_event(ctx, id, event).map_err(imgui_err)?;
+            Ok(())
+        })
+    }
+
+    fn resize(&mut self, device: &wgpu::Device) {
+        let size = self.window.inner_size();
+        if size.width > 0 && size.height > 0 && (size.width, size.height) != (self.config.width, self.config.height) {
+            self.config.width = size.width;
+            self.config.height = size.height;
+            self.surface.configure(device, &self.config);
+        }
+    }
+
+    /// The window's frame in logical points, for the next pop-out.
+    fn rect(&self) -> GameRect {
+        let scale = self.window.scale_factor();
+        let size = self.window.inner_size().to_logical::<f64>(scale);
+        let pos = self.window.outer_position().ok().map(|p| {
+            let p = p.to_logical::<f64>(scale);
+            [p.x, p.y]
+        });
+        GameRect { pos, size: [size.width, size.height] }
+    }
+
+    /// One frame: the picture and the bar (`studio::ui::game_window`).
+    fn draw(
+        &mut self,
+        main: &mut Option<Context>,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        app: &mut App,
+        studio: &mut Studio,
+    ) -> Result<()> {
+        let (frame, reconfigure) = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(f) => (f, false),
+            wgpu::CurrentSurfaceTexture::Suboptimal(f) => (f, true),
+            wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
+                self.surface.configure(device, &self.config);
+                return Ok(());
+            }
+            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
+                return Ok(());
+            }
+            wgpu::CurrentSurfaceTexture::Validation => {
+                bail!("the Game window's surface failed with a wgpu validation error")
+            }
+        };
+        let Self { window, platform, renderer, ui: game_ui, ctx, .. } = self;
+        with_game_ctx(main, ctx, |ctx| {
+            platform.prepare_frame(ctx, &**window).map_err(imgui_err)?;
+            let ui = ctx.frame();
+            {
+                let mut gpu = Gpu {
+                    device,
+                    queue,
+                    renderer: &mut *renderer,
+                };
+                game_ui.frame(ui, app, studio, &mut gpu);
+            }
+            platform.prepare_render(ui, &**window).map_err(imgui_err)?;
+            let view = frame.texture.create_view(&Default::default());
+            let mut enc = device.create_command_encoder(&Default::default());
+            {
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("h2-editor game window"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                let consumer = renderer.renderer_consumer().map_err(imgui_err)?;
+                let pending = ctx.try_render(consumer).map_err(imgui_err)?;
+                renderer
+                    .render(pending, &mut pass, FramebufferExtent::from_texture(&frame.texture))
+                    .map_err(imgui_err)?;
+            }
+            queue.submit([enc.finish()]);
+            Ok(())
+        })?;
+        queue.present(frame);
+        if reconfigure {
+            self.surface.configure(device, &self.config);
+        }
+        Ok(())
+    }
+
+    /// Shut the window down in its own context and close it. Returns its
+    /// last frame, for the next pop-out.
+    fn close(self, main: &mut Option<Context>) -> GameRect {
+        let rect = self.rect();
+        let GameWin { window, surface, mut platform, mut renderer, ui, mut ctx, .. } = self;
+        let shut = with_game_ctx(main, &mut ctx, |ctx| {
+            renderer.shutdown(ctx).map_err(imgui_err)?;
+            platform.shutdown(ctx).map_err(imgui_err)?;
+            Ok(())
+        });
+        if let Err(e) = shut {
+            eprintln!("h2-editor: the Game window's shutdown: {e:#}");
+        }
+        drop(ui);
+        drop(renderer);
+        drop(platform);
+        drop(surface);
+        drop(window);
+        drop(ctx);
+        rect
+    }
+}
+
+impl Runner {
+    /// An event of the Game window: its context's input, its close button
+    /// (snap back), its frame (remembered) and its focus (whether it feeds
+    /// the input capture, `GameWindow::feeds`).
+    fn game_window_event(&mut self, event: WindowEvent) {
+        let Some(win) = self.win.as_mut() else {
+            return;
+        };
+        if let Some(game) = win.game.as_mut()
+            && let Err(e) = game.handle(&mut win.ctx, &event)
+        {
+            eprintln!("h2-editor: the Game window: {e:#}");
+        }
+        match &event {
+            WindowEvent::KeyboardInput { event: key, .. } => {
+                match key.state {
+                    ElementState::Pressed => self.keys.insert(key.physical_key),
+                    ElementState::Released => self.keys.remove(&key.physical_key),
+                };
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                match state {
+                    ElementState::Pressed => self.buttons.insert(*button),
+                    ElementState::Released => self.buttons.remove(button),
+                };
+            }
+            WindowEvent::Focused(focused) => {
+                if !focused {
+                    self.keys.clear();
+                    self.buttons.clear();
+                }
+                self.app.game_window.focus(*focused);
+            }
+            _ => {}
+        }
+        match event {
+            WindowEvent::CloseRequested => {
+                let rect = win.game.take().map(|game| game.close(&mut win.ctx));
+                self.app.game_window.closed(rect);
+            }
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Moved(_) => {
+                if let Some(game) = win.game.as_mut() {
+                    game.resize(&win.device);
+                    self.app.game_window.moved(game.rect());
+                }
+            }
+            // The main window's frame draws this one; alone only while it
+            // does not.
+            WindowEvent::RedrawRequested => {
+                win.redraw_game_alone(&mut self.app);
+                return;
+            }
+            _ => {}
+        }
+        self.redraw.wake(std::time::Instant::now(), "game window");
     }
 }
 
@@ -833,6 +1198,8 @@ impl ApplicationHandler for Runner {
                     // macOS draws its menus in the system menu bar.
                     w.studio.install_native_menu(&self.app);
                     self.win = Some(w);
+                    // The Game panel can pop out into a window of its own.
+                    self.app.game_window.set_hosted(true);
                 }
                 Err(e) => {
                     eprintln!("h2-editor: {e:#}");
@@ -846,7 +1213,14 @@ impl ApplicationHandler for Runner {
         let Some(win) = self.win.as_mut() else {
             return;
         };
-        if let Err(e) = win.platform.handle_window_event(&mut win.ctx, id, &event) {
+        if win.game.as_ref().is_some_and(|game| game.window.id() == id) {
+            self.game_window_event(event);
+            return;
+        }
+        let Some(ctx) = win.ctx.as_mut() else {
+            return;
+        };
+        if let Err(e) = win.platform.handle_window_event(ctx, id, &event) {
             eprintln!("h2-editor: {e}");
             event_loop.exit();
             return;
@@ -945,6 +1319,12 @@ impl ApplicationHandler for Runner {
         if served > 0 {
             self.redraw.wake(now, "agent");
         }
+        // Pop out, snap back or raise the Game window, as asked.
+        if let Some(w) = self.win.as_mut()
+            && w.place_game(event_loop, &mut self.app)
+        {
+            self.redraw.wake(now, "game window");
+        }
         let Some(w) = &self.win else {
             return;
         };
@@ -961,6 +1341,9 @@ impl ApplicationHandler for Runner {
                 studio::perf::with(|r| r.reason = why);
                 event_loop.set_control_flow(ControlFlow::Poll);
                 w.window.request_redraw();
+                if let Some(game) = &w.game {
+                    game.window.request_redraw();
+                }
             }
             studio::perf::Next::Idle(until) => {
                 studio::perf::with(|r| r.skipped += 1);

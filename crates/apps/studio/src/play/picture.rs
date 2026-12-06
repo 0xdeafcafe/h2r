@@ -307,6 +307,13 @@ impl Picture {
         }
     }
 
+    /// The game's id for this subscription (`render.picture.open`'s `id`),
+    /// once it answered. One per session: moving the panel between the
+    /// dock and the Game window keeps it.
+    pub fn stream(&self) -> Option<u64> {
+        lock(&self.shared).opened.as_ref().map(|o| o.id)
+    }
+
     pub fn stats(&self, now: Instant) -> Stats {
         let s = lock(&self.shared);
         let asked_fps = s.opened.as_ref().map(|o| o.fps);

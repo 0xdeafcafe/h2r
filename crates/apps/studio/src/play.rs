@@ -1206,6 +1206,9 @@ impl Play {
                         Request::PlayAnswer(prompt, choice) => Some((prompt, choice)),
                         _ => None,
                     };
+                    // F5 and Play go to the surface showing the picture:
+                    // popped out, the Game window comes to the front.
+                    app.game_window.raise();
                     if let Err(why) = self.playtest(app, answer) {
                         app.error(why);
                     }
@@ -1424,7 +1427,7 @@ impl Play {
                     "state": state,
                     "map": self.map(),
                     "tick": at.map(|a| a.tick.unwrap_or(a.ticks)),
-                    "placement": "docked",
+                    "placement": app.game_window.placement().name(),
                 })
             }),
             "games": self.finder.running().len(),

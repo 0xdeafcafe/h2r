@@ -504,6 +504,7 @@ pub mod method {
     pub const GAME_RESULT: &str = "game.result";
     pub const GAME_SNAPSHOT: &str = "game.snapshot";
     pub const GAME_CAMERA: &str = "game.camera";
+    pub const GAME_PLACEMENT: &str = "game.placement";
 
     pub const MIRROR_STATUS: &str = "mirror.status";
     pub const MIRROR_PENDING: &str = "mirror.pending";
