@@ -679,10 +679,7 @@ fn tag_fields(
             } else {
                 format!("{trail} > {}", hit.row["label"].as_str().unwrap_or_default())
             };
-            let value = hit.row["summary"]
-                .as_str()
-                .map(str::to_owned)
-                .unwrap_or_else(|| hit.row["value"].to_string());
+            let value = &hit.value;
             if ui.selectable_config(format!("{label}##hit")).build() {
                 let path = hit.row["path"].as_str().unwrap_or_default().to_owned();
                 if let Some(map) = app.browsing() {

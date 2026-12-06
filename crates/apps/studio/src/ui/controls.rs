@@ -189,7 +189,7 @@ pub fn row_chip(ui: &Ui, chip: &str, group: &str) {
     record_chip(chip, group);
 }
 
-/// Record a chip a row draws by hand (the command bar's results).
+/// Record a chip a row draws by hand.
 pub fn record_chip(chip: &str, group: &str) {
     CHIPS.with(|d| {
         if let Some(v) = d.borrow_mut().as_mut() {

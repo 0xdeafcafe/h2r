@@ -101,6 +101,7 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
             detail: menu.into(),
             shortcut: shortcut.into(),
             target,
+            field: None,
         });
     };
     for &item in WindowItem::ALL {
