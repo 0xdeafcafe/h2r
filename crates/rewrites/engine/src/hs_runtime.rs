@@ -44,6 +44,12 @@ mod host;
 mod light_link;
 pub mod render_calls;
 mod sound;
+mod walkthrough;
+
+/// Configure the local editor game before booting a campaign walkthrough.
+pub fn set_editor_walkthrough() {
+    sim_ai::lifecycle::set_walkthrough();
+}
 pub(crate) use builtins::volume_marker;
 
 pub use animation::Animation;
@@ -1006,6 +1012,9 @@ impl Engine for GuestEngine<'_> {
     /// segments ([`hs_guest`]); any other builtin is a named gap
     /// ([`builtins::gap`]): logged once, answered as none or zero.
     fn call(&mut self, call: EngineCall<'_>) -> Result<Cell, EngineError> {
+        if let Some(answer) = walkthrough::answer(&call) {
+            return Ok(answer);
+        }
         let Some(outcome) = builtins::run(&mut *self.m, &call) else {
             if !builtins::runs_in_guest(call.evaluate) {
                 return Ok(builtins::gap(&call));

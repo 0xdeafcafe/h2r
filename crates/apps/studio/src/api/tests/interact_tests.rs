@@ -511,3 +511,175 @@ fn shortcut_list_is_the_table_without_clashes() {
         code::INVALID_PARAMS
     );
 }
+
+/// The `fields` of a `clipboard.paste` review, as (label, new) of each
+/// change and (label, why) of each skip.
+fn review(api: &mut Api, app: &mut App, params: Value) -> (Vec<(String, Value)>, Vec<(String, String)>) {
+    let mut params = params;
+    params["review"] = json!(true);
+    let got = call(api, app, m::CLIPBOARD_PASTE, params);
+    let list = |key: &str| got["review"][key].as_array().cloned().unwrap_or_default();
+    (
+        list("changes")
+            .iter()
+            .map(|c| (c["label"].as_str().unwrap().to_owned(), c["new"].clone()))
+            .collect(),
+        list("skipped")
+            .iter()
+            .map(|c| (c["label"].as_str().unwrap().to_owned(), c["why"].as_str().unwrap().to_owned()))
+            .collect(),
+    )
+}
+
+/// Several fields copy together, with their relative path, label, kind and
+/// value; they paste onto another element of the list, matched by name,
+/// as one undo step, after a review that edits nothing.
+#[test]
+fn copied_fields_paste_onto_another_element_as_one_undo_step() {
+    let t = Temp::new("clip-fields-element");
+    let (mut app, mut api, weap) = weapon(&t);
+    let copied = call(
+        &mut api,
+        &mut app,
+        m::CLIPBOARD_COPY,
+        json!({"what": "fields", "tag": weap, "path": "parts[0]", "names": ["item", "value"]}),
+    );
+    assert_eq!(copied["clipboard"]["kind"], "fields");
+    assert!(!app.is_dirty(), "a copy edits nothing");
+    let fields = copied["clipboard"]["clip"]["fields"].as_array().unwrap();
+    assert_eq!(fields.len(), 2);
+    assert_eq!(fields[1]["path"], "value");
+    assert_eq!(fields[1]["label"], "Value");
+    assert_eq!(fields[1]["value"], json!(7));
+    assert_eq!(fields[0]["value"], json!(KIT));
+    // The system clipboard holds the same group as readable JSON.
+    let text: Value = serde_json::from_str(copied["clipboard"]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(text["fields"][1]["value"], json!(7));
+
+    let to = json!({"to": "fields", "tag": weap, "path": "parts[1]"});
+    let (changes, skipped) = review(&mut api, &mut app, to.clone());
+    assert_eq!(changes.len(), 2, "{changes:?}");
+    assert!(skipped.is_empty(), "{skipped:?}");
+    assert_eq!(parts(&app), [json!(7), json!(9)], "a review edits nothing");
+
+    call(&mut api, &mut app, m::CLIPBOARD_PASTE, to);
+    assert_eq!(parts(&app), [json!(7), json!(7)]);
+    assert_eq!(field(&app, "parts[1].item"), json!(KIT));
+    app.dispatch(Action::Undo);
+    assert_eq!(parts(&app), [json!(7), json!(9)], "one undo restores both fields");
+    assert_eq!(field(&app, "parts[1].item"), Value::Null);
+}
+
+/// The same tag's own fields copy and paste back, a paste that changes
+/// nothing is refused, and one undo restores every field.
+#[test]
+fn copied_fields_paste_back_onto_the_same_tag() {
+    let t = Temp::new("clip-fields-same");
+    let (mut app, mut api, weap) = weapon(&t);
+    call(
+        &mut api,
+        &mut app,
+        m::CLIPBOARD_COPY,
+        json!({"what": "fields", "tag": weap, "path": "", "names": ["speed", "flags", "mode"]}),
+    );
+    let to = json!({"to": "fields", "tag": weap, "path": ""});
+    // Everything already holds the value.
+    refusal(&mut api, &mut app, m::CLIPBOARD_PASTE, to.clone());
+    let (speed, flags, mode) = (field(&app, "speed"), field(&app, "flags"), field(&app, "mode"));
+    call(&mut api, &mut app, m::TAG_SET, json!({"tag": weap, "path": "speed", "value": 1.0}));
+    call(&mut api, &mut app, m::TAG_SET, json!({"tag": weap, "path": "mode", "value": "off"}));
+    call(&mut api, &mut app, m::TAG_SET, json!({"tag": weap, "path": "flags", "value": []}));
+    call(&mut api, &mut app, m::CLIPBOARD_PASTE, to);
+    assert_eq!((field(&app, "speed"), field(&app, "flags"), field(&app, "mode")), (speed, flags, mode));
+    app.dispatch(Action::Undo);
+    assert_eq!(field(&app, "speed"), json!(1.0));
+    assert_eq!(field(&app, "mode"), json!("off"), "one undo takes back all three");
+}
+
+/// A field that matches by name needs the kind too; one that does not
+/// match by name is found by label and kind; the rest are skipped with a
+/// reason.
+#[test]
+fn fields_match_by_name_then_label_and_skip_with_a_reason() {
+    let t = Temp::new("clip-fields-match");
+    let (mut app, mut api, weap) = weapon(&t);
+    let speed = call(
+        &mut api,
+        &mut app,
+        m::CLIPBOARD_COPY,
+        json!({"what": "fields", "tag": weap, "path": "", "names": ["speed"]}),
+    );
+    let kind = speed["clipboard"]["clip"]["fields"][0]["kind"].clone();
+    let group = |fields: Value| {
+        json!({"h2studio": 1, "kind": "fields", "group": "weap", "layout": "weapon", "fields": fields})
+            .to_string()
+    };
+    let text = group(json!([
+        // By label and kind: no field of this name.
+        {"path": "old_speed", "label": "Speed", "kind": kind, "value": 6.5},
+        // The name is here, the kind is not.
+        {"path": "mode", "label": "Mode", "kind": kind, "value": 1.0},
+        {"path": "gone", "label": "Gone", "kind": kind, "value": 1.0},
+    ]));
+    let to = json!({"to": "fields", "tag": weap, "path": "", "text": text});
+    let (changes, skipped) = review(&mut api, &mut app, to.clone());
+    assert_eq!(changes, [("Speed".to_owned(), json!(6.5))]);
+    assert_eq!(skipped.len(), 2, "{skipped:?}");
+    assert!(skipped[0].0 == "Mode" && skipped[0].1.starts_with("kind mismatch"), "{skipped:?}");
+    assert!(skipped[1].0 == "Gone" && skipped[1].1.contains("no matching"), "{skipped:?}");
+    call(&mut api, &mut app, m::CLIPBOARD_PASTE, to);
+    assert_eq!(field(&app, "speed"), json!(6.5));
+    assert_eq!(field(&app, "mode"), json!("auto"), "the mismatched kind was left alone");
+}
+
+/// Fields copied from one tag paste onto another tag of the same group;
+/// a field the other tag does not have is skipped.
+#[test]
+fn copied_fields_paste_onto_another_tag_of_the_group() {
+    let t = Temp::new("clip-fields-a");
+    let (mut app, mut api, weap) = weapon(&t);
+    let copied = call(
+        &mut api,
+        &mut app,
+        m::CLIPBOARD_COPY,
+        json!({"what": "fields", "tag": weap, "path": "", "names": ["speed", "flags", "mode"]}),
+    );
+    let text = copied["clipboard"]["text"].as_str().unwrap().to_owned();
+    // The other tag has `mode` unnamed.
+    let other = Temp::new("clip-fields-b");
+    let (mut b, ..) = tag_tests::app_partial(&other.0);
+    let mut api_b = Api::new();
+    call(&mut api_b, &mut b, m::TAG_SET, json!({"tag": weap, "path": "speed", "value": 1.0}));
+    let to = json!({"to": "fields", "tag": weap, "path": "", "text": text});
+    let (changes, skipped) = review(&mut api_b, &mut b, to.clone());
+    assert_eq!(changes, [("Speed".to_owned(), json!(2.5))]);
+    assert_eq!(skipped.len(), 1, "{skipped:?}");
+    assert_eq!(skipped[0].0, "Mode");
+    call(&mut api_b, &mut b, m::CLIPBOARD_PASTE, to);
+    let (at, _, f) = tag_api::resolve(&b.tags, tag_tests::weap_id(), "speed").unwrap();
+    assert_eq!(tag_api::value(&b.tags, tag_tests::weap_id(), at, &f), json!(2.5));
+}
+
+/// A tag that may not be written refuses the paste, with its reason, and
+/// nothing changes.
+#[test]
+fn copied_fields_do_not_paste_onto_a_read_only_tag() {
+    let t = Temp::new("clip-fields-readonly");
+    let (mut app, mut api, weap) = weapon(&t);
+    call(
+        &mut api,
+        &mut app,
+        m::CLIPBOARD_COPY,
+        json!({"what": "fields", "tag": weap, "path": "", "names": ["speed"]}),
+    );
+    // The scenario tag belongs to Scene.
+    let scenario = format!("{:#010x}", scenario_edit::fixture::id(1).0);
+    let why = refusal(
+        &mut api,
+        &mut app,
+        m::CLIPBOARD_PASTE,
+        json!({"to": "fields", "tag": scenario, "path": ""}),
+    );
+    assert!(!why.is_empty());
+    assert!(!app.is_dirty(), "a refused paste edits nothing");
+}

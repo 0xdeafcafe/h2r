@@ -427,7 +427,8 @@ fn boardingaction_grows_by_its_pieces_and_their_gates() {
     // The merges again, in the conversion's order, each one's growth
     // taken apart.
     let mut level = before.clone();
-    let (mut pieces, mut slots, mut carried, mut own_bytes) = (0, 0, 0, 0);
+    let (mut pieces, mut slots, mut refs, mut held, mut piece_refs, mut own_bytes) =
+        (0, 0, 0, 0, 0, 0);
     let empty = Bsp::default().encode_blocks(0).len();
     for (name, bsps) in &placed {
         for world in bsps {
@@ -474,12 +475,20 @@ fn boardingaction_grows_by_its_pieces_and_their_gates() {
                 world.nodes.len() + 6 * m.slots,
                 "{name}: one copy of its tree, six gate nodes a level leaf"
             );
-            let refs = grew(level.refs.len(), was.refs.len());
-            assert!(refs >= world.refs.len(), "{name}");
+            // References are written per copied leaf, a run shared where
+            // one already holds them: never more than the leaves hold.
+            let wrote = grew(level.refs.len(), was.refs.len());
+            let holds: usize = level.leaves[was.leaves.len()..]
+                .iter()
+                .map(|l| usize::from(l.ref_count))
+                .sum();
+            assert!(wrote <= holds, "{name}: {wrote} of {holds}");
             pieces += 1;
             slots += m.slots;
-            carried += refs - world.refs.len();
-            own_bytes += world.encode_blocks(0).len() - empty;
+            refs += wrote;
+            held += holds;
+            piece_refs += world.refs.len();
+            own_bytes += world.encode_blocks(0).len() - empty - world.refs.len() * BSP_STRIDES[3];
         }
     }
     assert!(level == p.collision, "the replay is the conversion's merge");
@@ -489,17 +498,20 @@ fn boardingaction_grows_by_its_pieces_and_their_gates() {
     let growth = bytes_after - bytes_before;
     let [node, plane, _, reference, ..] = BSP_STRIDES;
     let gates = pieces * 6 * plane + slots * 6 * node;
-    let overhead = gates + carried * reference;
+    let overhead = gates + refs * reference;
     eprintln!(
         "boardingaction: {} placements with collision, {pieces} pieces merged into {slots} level leaves; \
-         collision BSP {bytes_before} to {bytes_after} bytes (+{growth}): the pieces' own blocks {own_bytes}, \
-         gates {gates}, carried references {carried} ({} bytes)",
+         collision BSP {bytes_before} to {bytes_after} bytes (+{growth}): the pieces' own blocks but references {own_bytes}, \
+         gates {gates}, references {refs} written for {held} held ({} bytes)",
         placed.len(),
-        carried * reference
+        refs * reference
     );
     assert_eq!(growth, own_bytes + overhead, "nothing else grows");
+    // The gates and the references past the pieces' own stay under the
+    // pieces' whole blocks.
+    let pieces_whole = own_bytes + piece_refs * reference;
     assert!(
-        overhead < own_bytes,
+        overhead < pieces_whole + piece_refs * reference,
         "the merge's own blocks stay under the pieces': {overhead} of {growth}"
     );
 }

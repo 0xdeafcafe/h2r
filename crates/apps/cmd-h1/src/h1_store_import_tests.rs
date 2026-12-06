@@ -143,9 +143,10 @@ fn a_community_map_borrows_the_halo_pc_folders_resource_maps() {
     let bytes = std::fs::read(&file).unwrap();
     let dirs = [pc.path().to_owned(), community.path().to_owned()];
     let none = Arc::new(Vec::new());
-    let h1 = open_pc_file(&file, &bytes, &dirs, &none).unwrap();
+    let h1 = open_pc_file(&file, &bytes, &dirs, &none, Err(NO_BUMP_PALETTE_CE.into())).unwrap();
     assert!(h1.resources().is_borrowed());
-    let own = open_pc_file(&pc.path().join("alpha.map"), &bytes, &dirs, &none).unwrap();
+    let own =
+        open_pc_file(&pc.path().join("alpha.map"), &bytes, &dirs, &none, Err(NO_BUMP_PALETTE_CE.into())).unwrap();
     assert!(!own.resources().is_borrowed());
 
     let data = tempfile::tempdir().unwrap();
@@ -168,6 +169,27 @@ fn a_community_map_borrows_the_halo_pc_folders_resource_maps() {
     assert!(why[0].contains("none has them"), "{why:?}");
 }
 
+/// Halo PC's maps take Halo 1's Xbox bump palette from the disc; with no
+/// disc a PC map opens with the reason, which its P8 bump image's
+/// conversion fails with, and a palette given clears it.
+#[test]
+fn a_halo_pc_map_without_the_disc_names_the_missing_bump_palette() {
+    let why = pc_bump_palette(None).unwrap_err();
+    assert!(why.contains("halo1.iso") && why.contains("default.xbe"), "{why}");
+    let pc = ce_folder("infinity");
+    let file = pc.path().join("infinity.map");
+    let bytes = std::fs::read(&file).unwrap();
+    let dirs = [pc.path().to_owned()];
+    let none = Arc::new(Vec::new());
+    let h1 = open_pc_file(&file, &bytes, &dirs, &none, Err(why.clone())).unwrap();
+    assert!(h1.bump_palette().is_none());
+    assert_eq!(h1.no_bump_palette(), Some(why.as_str()));
+    let palette = h1map::BumpPalette::new(std::array::from_fn(|_| 0xff80_80ff)).unwrap();
+    let h1 = open_pc_file(&file, &bytes, &dirs, &none, Ok(palette.clone())).unwrap();
+    assert_eq!(h1.bump_palette(), Some(&palette));
+    assert_eq!(h1.no_bump_palette(), None);
+}
+
 /// A Halo PC level is official (`pc`); one whose header names another
 /// level is the community's.
 #[test]
@@ -187,6 +209,7 @@ fn the_halo_pc_levels_import_as_pc() {
         counts: Counts::default(),
         errors: 0,
         result: LevelResult::Entered,
+        stages: Stages::default(),
     }
     .line();
     assert!(line.contains("pc"), "{line}");
@@ -202,6 +225,7 @@ fn request<'a>(data: &'a Path, ce: &'a [PathBuf], h2: &'a Path) -> Request<'a> {
         only: &[],
         need_halo2: false,
         dry_run: false,
+        verify_memo: false,
     }
 }
 
@@ -410,4 +434,101 @@ fn halo_pc_levels_import_before_a_community_map_named_before_them() {
         order,
         [("dangercanyon", SourceKind::Pc), ("aaa_community", SourceKind::CustomEdition)]
     );
+}
+
+// ---- the conversion memo ---------------------------------------------------
+
+fn built(fill: u8) -> h1store::Built {
+    let root = map::build::Block::new(vec![fill; 16]);
+    h1store::Built::new(k(b"bitm", "x\\one"), &root, &[], None, &h1store::Refs::new(), None).unwrap()
+}
+
+type Put = std::result::Result<Vec<(TagKey, Outcome)>, String>;
+
+fn put_built(store: &mut Store, src: &Source, b: &h1store::Built) -> Put {
+    let out = store.put_built(src, 1, b).map_err(|e| e.to_string())?;
+    Ok(vec![(b.tag.key.clone(), out)])
+}
+
+/// "Conversion memo": a miss converts and records, a hit converts nothing
+/// and gives the outcome a conversion would, and `--verify-memo` converts
+/// a hit anyway and names a difference.
+#[test]
+fn a_memo_hit_converts_nothing_and_verify_names_a_difference() {
+    let d = tempfile::tempdir().unwrap();
+    let mut store = Store::open(d.path()).unwrap();
+    store.start_import("1.1.1", false);
+    let fp = || Some(Ok(h1store::Fingerprint([1; 32])));
+    let (a, b) = (source("a", SourceKind::Disc), source("b", SourceKind::Disc));
+    let mut memo = MemoCounts::default();
+    let mut mismatches = Vec::new();
+    let first = memoised(&mut store, &a, fp(), false, &mut memo, &mut mismatches, "senv x", |s| {
+        put_built(s, &a, &built(1))
+    })
+    .unwrap();
+    assert_eq!(first, [(k(b"bitm", "x\\one"), Outcome::New)]);
+    let hit = memoised(&mut store, &b, fp(), false, &mut memo, &mut mismatches, "senv x", |_| -> Put {
+        panic!("a hit converts nothing")
+    })
+    .unwrap();
+    assert_eq!(hit, [(k(b"bitm", "x\\one"), Outcome::Reused { variant: None })]);
+    assert_eq!((memo.hit, memo.miss), (1, 1));
+    // The same conversion again under --verify-memo: checked, no difference.
+    memoised(&mut store, &b, fp(), true, &mut memo, &mut mismatches, "senv x", |s| {
+        put_built(s, &b, &built(1))
+    })
+    .unwrap();
+    assert_eq!((memo.checked, memo.mismatched), (1, 0));
+    // A conversion that puts other bytes is named.
+    memoised(&mut store, &b, fp(), true, &mut memo, &mut mismatches, "senv x", |s| {
+        put_built(s, &b, &built(2))
+    })
+    .unwrap();
+    assert_eq!((memo.checked, memo.mismatched), (2, 1));
+    assert_eq!(mismatches.len(), 1);
+    assert!(mismatches[0].starts_with("b: senv x: "), "{mismatches:?}");
+    assert!(mismatches[0].contains("bytes differ"), "{mismatches:?}");
+}
+
+#[test]
+fn a_tag_with_no_fingerprint_or_a_failed_conversion_is_not_memoised() {
+    let d = tempfile::tempdir().unwrap();
+    let mut store = Store::open(d.path()).unwrap();
+    store.start_import("1.1.1", false);
+    let a = source("a", SourceKind::Disc);
+    let mut memo = MemoCounts::default();
+    let mut mismatches = Vec::new();
+    let mut ran = 0;
+    let no_data = Some(Err("bitm y: no data".to_string()));
+    memoised(&mut store, &a, no_data, false, &mut memo, &mut mismatches, "senv x", |s| {
+        ran += 1;
+        put_built(s, &a, &built(1))
+    })
+    .unwrap();
+    memoised(&mut store, &a, None, false, &mut memo, &mut mismatches, "bitm x", |s| {
+        ran += 1;
+        put_built(s, &a, &built(1))
+    })
+    .unwrap();
+    assert_eq!((ran, memo.off, memo.miss, memo.hit), (2, 1, 0, 0));
+    let fp = h1store::Fingerprint([2; 32]);
+    let failed = memoised(&mut store, &a, Some(Ok(fp)), false, &mut memo, &mut mismatches, "senv x", |_| -> Put {
+        Err("no template".into())
+    });
+    assert_eq!(failed, Err("no template".into()));
+    assert_eq!(store.memo(&fp), None);
+}
+
+#[test]
+fn memo_difference_names_the_first_key_that_differs() {
+    let out = |p: &str, n: u8| MemoOut {
+        key: k(b"bitm", p),
+        inputs: hash(n),
+        content: [n; 32],
+    };
+    assert_eq!(memo_difference(&[out("a", 1)], &[out("a", 1)]), None);
+    let why = memo_difference(&[out("a", 1)], &[out("b", 1)]).unwrap();
+    assert!(why.contains("halo1\\a.bitm") && why.contains("halo1\\b.bitm"), "{why}");
+    let why = memo_difference(&[out("a", 1)], &[out("a", 1), out("b", 1)]).unwrap();
+    assert!(why.contains("1 key(s)") && why.contains("put 2"), "{why}");
 }

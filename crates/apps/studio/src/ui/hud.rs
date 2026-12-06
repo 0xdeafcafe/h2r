@@ -81,6 +81,14 @@ fn heading(ui: &Ui, fonts: &Fonts, t: &str) {
 /// packages, so the lists below keep the height), the open map's HUDs by
 /// who uses them, and the HUD's widgets.
 pub fn tree(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, actions: &mut Vec<Action>) {
+    let target = app.hud.session.as_mut().map(|session| session.map_mut().header().name.clone());
+    let clicked = {
+        let _disabled = ui.begin_disabled_with_cond(target.as_ref().is_none_or(String::is_empty));
+        super::controls::picker(ui, "New HUD tag", "new-hud-tag")
+    };
+    if clicked && let Some(map) = target {
+        super::new_tag::open(app, crate::app::assets::NewTagScope::Hud(map));
+    }
     let opened = app.hud.opened.clone();
     let shown = opened.clone().unwrap_or_else(|| "pick a map".to_owned());
     ui.set_next_item_width(-1.0);

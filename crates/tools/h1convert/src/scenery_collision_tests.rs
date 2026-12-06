@@ -91,7 +91,7 @@ fn cube(lo: [f32; 3], hi: [f32; 3], split_top: bool) -> Bsp {
         b.leaves.push(Leaf {
             flags: 0,
             ref_count: 1,
-            first_ref: b.refs.len() as u16,
+            first_ref: b.refs.len() as u32,
         });
         b.refs.push(Bsp2dRef {
             plane: k as u16,
@@ -403,4 +403,118 @@ fn a_merge_that_does_not_fit_changes_nothing() {
         Err(Error::TooBig { what: "plane", .. })
     ));
     assert_eq!(b, before);
+}
+
+fn r(plane: u16, node: u16) -> Bsp2dRef {
+    Bsp2dRef { plane, node }
+}
+
+#[test]
+fn a_run_already_in_the_block_is_shared_and_a_new_one_overlaps_its_tail() {
+    let (a, b, c, d, e) = (r(0, 1), r(1, 2), r(2, 3), r(3, 4), r(4, 5));
+    let mut refs = vec![a, b, c];
+    let mut runs = Runs::new(&refs);
+    // Already there: nothing written.
+    assert_eq!(runs.place(&mut refs, &[vec![b, c]]).unwrap(), 1);
+    assert_eq!(refs.len(), 3);
+    // Starts with the block's tail: only the rest written.
+    assert_eq!(runs.place(&mut refs, &[vec![c, d]]).unwrap(), 2);
+    assert_eq!(refs, [a, b, c, d]);
+    // The order that overlaps more is taken.
+    assert_eq!(runs.place(&mut refs, &[vec![e, d], vec![d, e]]).unwrap(), 3);
+    assert_eq!(refs, [a, b, c, d, e]);
+    // Either order already in the block is found.
+    assert_eq!(runs.place(&mut refs, &[vec![b, a], vec![a, b]]).unwrap(), 0);
+    assert_eq!(refs.len(), 5);
+}
+
+#[test]
+fn a_run_past_what_a_u16_indexes_is_refused() {
+    let mut refs = vec![r(0, 1); MAX_INDEX];
+    let mut runs = Runs::new(&refs);
+    // Its one reference at 0xfffe, the last index a leaf can name: fits.
+    assert_eq!(runs.place(&mut refs, &[vec![r(1, 1)]]).unwrap(), 0xfffe);
+    assert!(matches!(
+        runs.place(&mut refs, &[vec![r(2, 1)]]),
+        Err(Error::TooBig {
+            what: "2D reference",
+            value: 0x10000,
+            ..
+        })
+    ));
+    assert_eq!(refs.len(), MAX_INDEX + 1);
+}
+
+/// `level()` with `pad` copies of its floor reference before its own: the
+/// block's tail, and so every run a merge writes, as without them.
+fn padded_level(pad: usize) -> Bsp {
+    let mut b = level();
+    let mut refs = vec![b.refs[0]; pad];
+    refs.extend_from_slice(&b.refs);
+    b.refs = refs;
+    b.leaves[0].first_ref = pad as u32;
+    b
+}
+
+#[test]
+fn a_merge_writes_each_leafs_run_once_not_the_pieces_block_and_copies() {
+    let before = level();
+    let mut b = before.clone();
+    let (rock, _) = rock();
+    merge(&mut b, &rock, 0).unwrap();
+    assert_eq!(b.validate(1), Vec::<String>::new());
+    let new = &b.leaves[before.leaves.len()..];
+    let held: usize = new.iter().map(|l| usize::from(l.ref_count)).sum();
+    // A leaf of the rock holds one reference of its own; more is carried.
+    let carrying: usize = new
+        .iter()
+        .filter(|l| l.ref_count > 1)
+        .map(|l| usize::from(l.ref_count))
+        .sum();
+    assert!(carrying > 0);
+    let grew = b.refs.len() - before.refs.len();
+    assert!(grew <= held, "{grew} of {held}");
+    // Appending the piece's block and then a copy for each carrying leaf
+    // would have grown it by more.
+    assert!(grew < rock.refs.len() + carrying, "{grew}");
+    // Each copied leaf still holds its own face's reference.
+    for (j, l) in new.iter().enumerate() {
+        let run = &b.refs[l.first_ref as usize..][..usize::from(l.ref_count)];
+        let own = rock.refs[rock.leaves[j].first_ref as usize];
+        assert!(
+            run.iter()
+                .any(|x| x.plane == own.plane + before.planes.len() as u16),
+            "leaf {j}: {run:?}"
+        );
+    }
+}
+
+#[test]
+fn a_merge_fits_when_its_runs_do() {
+    let (rock, pose) = rock();
+    let mut b = level();
+    let start = b.refs.len();
+    merge(&mut b, &rock, 0).unwrap();
+    let grew = b.refs.len() - start;
+
+    // The block ends at 0xfffe: fits, and the rock is there.
+    let mut full = padded_level(MAX_INDEX + 1 - start - grew);
+    merge(&mut full, &rock, 0).unwrap();
+    assert_eq!(full.refs.len(), MAX_INDEX + 1);
+    assert_eq!(full.validate(1), Vec::<String>::new());
+    let top = pose.point([0.3, 0.2, 1.0]).map(|v| v as f32);
+    let h = hit(&full, [top[0], top[1], 5.0], [top[0], top[1], -5.0]);
+    assert!((h.t - 0.35).abs() < 1e-4, "{h:?}");
+
+    // One more and it doesn't, and nothing changes.
+    let mut over = padded_level(MAX_INDEX + 2 - start - grew);
+    let before = over.clone();
+    assert!(matches!(
+        merge(&mut over, &rock, 0),
+        Err(Error::TooBig {
+            what: "2D reference",
+            ..
+        })
+    ));
+    assert_eq!(over, before);
 }

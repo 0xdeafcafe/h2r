@@ -6,12 +6,12 @@
 //! verdicts as read-outs. Each change is one step of the window's Undo.
 
 use blockout_build::Form;
-use dear_imgui_rs::{Ui, WindowFlags};
+use dear_imgui_rs::{PopupToken, StyleColor, Ui, WindowFlags};
 
 use super::{Rect, pinned};
 use crate::app::App;
 use crate::app::blockout_bench::{self, Settings};
-use crate::theme;
+use crate::theme::{self, Fonts};
 use crate::ui::controls;
 
 const AXES: [&str; 3] = ["Length", "Width", "Height"];
@@ -35,7 +35,7 @@ enum Edit {
 }
 
 /// The bench of brush `rest` (`<map>/<id>`) in `r`.
-pub(super) fn window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
+pub(super) fn window(ui: &Ui, app: &mut App, r: Rect, rest: &str, fonts: &Fonts) {
     let window = pinned(ui.window("Brush###bench-brush"), r, WindowFlags::empty());
     window.build(|| {
         let Some((package, id)) = blockout_bench::parse(rest) else {
@@ -43,13 +43,16 @@ pub(super) fn window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
             return;
         };
         let Some(s) = app.blockout.settings(id).filter(|_| app.blockout.map() == Some(package)) else {
-            theme::section(ui, format!("BRUSH  {id}"));
-            controls::readout(ui, &format!("{id} is not in {package}'s block-out"), Some(theme::WARN));
+            {
+                let _title = ui.push_font(fonts.title);
+                ui.text_wrapped(id);
+            }
+            ui.text_colored(theme::WARN, "Brush unavailable");
             return;
         };
         let play_off = blockout_bench::play_here_off(app);
         let live = app.blockout.live.line();
-        match body(ui, &s, play_off, live.as_deref()) {
+        match body(ui, &s, play_off, live.as_deref(), fonts) {
             Some(Edit::Form(f)) => app.blockout_set_form(id, f),
             Some(Edit::Material(m)) => app.blockout_set_material(id, &m),
             Some(Edit::FaceMaterial(role, m)) => app.blockout_set_face_material(id, &role, &m),
@@ -68,13 +71,33 @@ pub(super) fn window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
     });
 }
 
-/// The section's title: the brush's id once, with its kind after it only
-/// when the kind says something the id does not.
-fn section_title(id: &str, kind: &str) -> String {
-    if kind.is_empty() || kind.eq_ignore_ascii_case(id) {
-        format!("BRUSH  {id}")
+fn heading(ui: &Ui, title: &str, fonts: &Fonts) {
+    ui.spacing();
+    let _bold = ui.push_font(fonts.bold);
+    ui.text(title);
+}
+
+/// Keep values aligned at normal pane widths, and stack them when narrow.
+fn field_label(ui: &Ui, label: &str) {
+    let column = ui.calc_text_size("Material")[0] + 24.0;
+    let x = ui.cursor_pos()[0];
+    let inline = ui.content_region_avail()[0] >= column + 112.0;
+    if inline {
+        ui.align_text_to_frame_padding();
+    }
+    ui.text_colored(theme::DIM, label);
+    if inline {
+        ui.same_line_with_pos(x + column);
+    }
+}
+
+fn value_menu<'ui>(ui: &'ui Ui, value: &str, id: &str, tip: &str) -> Option<PopupToken<'ui>> {
+    let width = ui.content_region_avail()[0] - controls::menu_width(ui, "");
+    let text = controls::fit_text(ui, value, width.max(0.0));
+    if text != value {
+        controls::field_menu(ui, &text, id, &format!("{value}\n{tip}"))
     } else {
-        format!("BRUSH  {id}  {kind}")
+        controls::field_menu(ui, value, id, tip)
     }
 }
 
@@ -104,43 +127,66 @@ fn material_rows(ui: &Ui, current: &str) -> Option<String> {
 }
 
 /// The rows, and the edit asked for.
-fn body(ui: &Ui, s: &Settings, play_off: Option<&str>, live: Option<&str>) -> Option<Edit> {
+fn body(ui: &Ui, s: &Settings, play_off: Option<&str>, live: Option<&str>, fonts: &Fonts) -> Option<Edit> {
     let mut edit = None;
-    theme::section(ui, section_title(&s.id, &s.kind));
+    {
+        let _title = ui.push_font(fonts.title);
+        ui.text_wrapped(&s.id);
+    }
+    {
+        let _caption = ui.push_font(fonts.caption);
+        let _muted = ui.push_style_color(StyleColor::Text, theme::DIM);
+        let kind = if s.kind.is_empty() || s.kind.eq_ignore_ascii_case(&s.id) {
+            "Brush".to_owned()
+        } else {
+            format!("{} brush", capital(&s.kind))
+        };
+        ui.text_wrapped(format!("{kind} · {} u grid", s.grid));
+    }
+
+    field_label(ui, "Form");
     let on = usize::from(s.form == Form::Cut);
     if let Some(i) = controls::segmented(ui, &["Solid", "Cut"], "brush-form", on) {
         edit = Some(Edit::Form(if i == 1 { Form::Cut } else { Form::Structure }));
     }
-    if let Some(_list) = controls::menu(
+
+    heading(ui, "Material", fonts);
+    field_label(ui, "All faces");
+    if let Some(_list) = value_menu(
         ui,
-        &format!("Material {}", blockout_bench::material_name(&s.material)),
+        &blockout_bench::material_name(&s.material),
         "brush-material",
-        "Every face of this brush takes it",
+        "Set the material on every face",
     ) {
         if let Some(m) = material_rows(ui, &s.material) {
             edit = Some(Edit::Material(m));
         }
     }
-    // A face of its own: one role takes a material the others do not.
-    for (role, current) in &s.faces {
-        if let Some(_list) = controls::menu(
-            ui,
-            &format!("{} {}", capital(role), blockout_bench::material_name(current)),
-            &format!("brush-face-{role}"),
-            "Only this face of the brush takes it",
-        ) {
-            if let Some(m) = material_rows(ui, current) {
-                edit = Some(Edit::FaceMaterial(role.clone(), m));
+    if !s.faces.is_empty() && theme::fold(ui, "Face overrides##brush-face-overrides", false) {
+        for (role, current) in &s.faces {
+            if let Some(_list) = value_menu(
+                ui,
+                &format!("{} · {}", capital(role), blockout_bench::material_name(current)),
+                &format!("brush-face-{role}"),
+                "Set the material for this face role",
+            ) {
+                if let Some(m) = material_rows(ui, current) {
+                    edit = Some(Edit::FaceMaterial(role.clone(), m));
+                }
             }
         }
     }
-    theme::section(ui, format!("SIZE  grid {} u", s.grid));
+
+    heading(ui, "Dimensions", fonts);
     for (axis, name) in AXES.iter().enumerate() {
-        if axis > 0 {
-            ui.same_line();
-        }
+        field_label(ui, name);
         let now = s.size[axis];
-        if let Some(_list) = controls::menu(ui, &format!("{name} {now} u"), &format!("brush-size-{axis}"), "In steps of the grid") {
+        if let Some(_list) = value_menu(
+            ui,
+            &format!("{now} u"),
+            &format!("brush-size-{axis}"),
+            "In steps of the grid",
+        ) {
             for v in blockout_bench::size_options(s.grid, now) {
                 if ui.selectable_config(format!("{v} u")).selected(v == now).build() {
                     edit = Some(Edit::Size(axis, v));
@@ -148,15 +194,16 @@ fn body(ui: &Ui, s: &Settings, play_off: Option<&str>, live: Option<&str>) -> Op
             }
         }
     }
-    theme::section(ui, "GROUP");
-    let group_name = s.group.as_deref().unwrap_or("none");
-    if let Some(_list) = controls::menu(
+    heading(ui, "Placement", fonts);
+    field_label(ui, "Group");
+    let group_name = s.group.as_deref().unwrap_or("Ungrouped");
+    if let Some(_list) = value_menu(
         ui,
-        &format!("Group {group_name}"),
+        group_name,
         "brush-group",
         "Grouped brushes are picked and moved as one",
     ) {
-        if ui.selectable_config("none").selected(s.group.is_none()).build() {
+        if ui.selectable_config("Ungrouped").selected(s.group.is_none()).build() {
             edit = Some(Edit::Group(None));
         }
         for g in &s.groups {
@@ -164,11 +211,10 @@ fn body(ui: &Ui, s: &Settings, play_off: Option<&str>, live: Option<&str>) -> Op
                 edit = Some(Edit::Group(Some(g.clone())));
             }
         }
-        if ui.selectable_config("new group").build() {
+        if ui.selectable_config("New group").build() {
             edit = Some(Edit::NewGroup);
         }
     }
-    theme::section(ui, "SNAP");
     let (mut face, mut gauge) = (s.snaps.face, s.snaps.gauge);
     if controls::toggle(ui, "Face snap", "brush-snap-face", &mut face) {
         edit = Some(Edit::FaceSnap(face));
@@ -176,22 +222,27 @@ fn body(ui: &Ui, s: &Settings, play_off: Option<&str>, live: Option<&str>) -> Op
     if controls::toggle(ui, "Gauge snap", "brush-snap-gauge", &mut gauge) {
         edit = Some(Edit::GaugeSnap(gauge));
     }
-    theme::section(ui, "PLAY");
+    ui.spacing();
     if controls::action_off(ui, "Play here", "brush-play-here", play_off) {
         edit = Some(Edit::PlayHere);
     }
     if let Some(line) = live {
+        let _wrap = ui.push_text_wrap_pos(0.0);
         controls::readout(ui, line, Some(theme::WARN));
     }
     if !s.verdicts.is_empty() {
-        theme::section(ui, "THIS BRUSH");
-        for v in &s.verdicts {
-            let colour = match v.ok {
-                Some(true) => Some(theme::OK),
-                Some(false) => Some(theme::ERROR),
-                None => None,
-            };
-            controls::readout(ui, &v.row, colour);
+        let failed = s.verdicts.iter().filter(|v| v.ok == Some(false)).count();
+        let label = if failed > 0 { format!("Checks · {failed} failed") } else { "Checks".to_owned() };
+        if theme::fold(ui, format!("{label}###brush-checks"), false) {
+            let _wrap = ui.push_text_wrap_pos(0.0);
+            for v in &s.verdicts {
+                let colour = match v.ok {
+                    Some(true) => Some(theme::OK),
+                    Some(false) => Some(theme::ERROR),
+                    None => None,
+                };
+                controls::readout(ui, &v.row, colour);
+            }
         }
     }
     edit

@@ -543,12 +543,16 @@ impl Play {
         Ok(())
     }
 
-    fn stage_launch(&mut self, app: &App) -> Result<launch::Launch, String> {
+    pub(super) fn stage_launch(&mut self, app: &App) -> Result<launch::Launch, String> {
         let before = Preflight::here(app, &self.h2_path);
         before.check().map_err(|r| r.why())?;
-        let (Some(h2), Some(disc)) = (before.image, before.disc) else {
-            return Err(Refusal::NoImage.why());
-        };
+        self.unbound_launch(before, STAGE_MAP.into())
+    }
+
+    /// An editor game with no edits taken from the open document.
+    pub(super) fn unbound_launch(&mut self, before: Preflight, level: String) -> Result<launch::Launch, String> {
+        let h2 = before.image.ok_or_else(|| Refusal::NoImage.why())?;
+        let disc = before.disc.ok_or_else(|| Refusal::NoDisc.why())?;
         self.launches += 1;
         let socket = launch::socket_for_launch(self.launches);
         if let Some(d) = socket.parent() {
@@ -559,7 +563,7 @@ impl Play {
             h2,
             disc,
             data: before.data,
-            level: STAGE_MAP.to_owned(),
+            level,
             socket,
             map_dir: None,
             editor: true,
@@ -569,6 +573,7 @@ impl Play {
             map_variant_file: None,
             size: None,
             hold: false,
+            walkthrough: false,
         })
     }
 }

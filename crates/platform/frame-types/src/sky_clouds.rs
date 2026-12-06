@@ -7,7 +7,9 @@
 //! field shapes what one player sees, none is read by the simulation, so the
 //! item has client scope. The loader (`game::sky_clouds_package`) installs the
 //! map's item with [`set`] at a map load; the renderer reads [`get`] once a
-//! frame, so a changed value reaches it at its next frame.
+//! frame, so a changed value reaches it at its next frame. A tuning session
+//! sets single fields over it with [`set_override`] (`render.param`'s
+//! `clouds.<field>`, [`FIELDS`]); they hold across map loads until reset.
 //!
 //! Lengths are world units (z up; one unit is about 3 m).
 
@@ -45,6 +47,11 @@ pub struct SkyClouds {
     /// only) to 1 (wispy: the detail frays the whole cloud into strands),
     /// or a blend; chosen per map to match its retail sky.
     pub style: f32,
+    /// The layer's mix of decks and towers, 0 (towers: separate cumulus from
+    /// the weather map's cells, the `coverage` share of the sky) to 1
+    /// (decks: wide stratocumulus sheets from its broad field, torn by gaps,
+    /// with towers standing in the gaps), or a blend.
+    pub deck: f32,
     /// How many times longer the clouds are drawn out along the wind than
     /// across it, 1 or more (wisps: 3 to 4).
     pub stretch: f32,
@@ -80,6 +87,8 @@ pub struct SkyClouds {
     /// The stored depth at and above which a pixel is sky (no surface stops
     /// the march).
     pub sky_depth: f32,
+    /// The strength of the sun's shafts through the gaps, 0 (none) to 4.
+    pub shafts: f32,
 }
 
 impl Default for SkyClouds {
@@ -94,6 +103,7 @@ impl Default for SkyClouds {
             detail: 0.5,
             cloud_type: 0.6,
             style: 0.0,
+            deck: 0.0,
             stretch: 1.0,
             curl: 0.0,
             full_res: false,
@@ -109,6 +119,7 @@ impl Default for SkyClouds {
             max_distance: 8000.0,
             horizon_fade_deg: 5.0,
             sky_depth: 0.999,
+            shafts: 1.0,
         }
     }
 }
@@ -147,6 +158,7 @@ impl SkyClouds {
             ("cloud_type", self.cloud_type),
             ("style", self.style),
             ("curl", self.curl),
+            ("deck", self.deck),
             ("ambient_bottom", self.ambient_bottom),
             ("sky_depth", self.sky_depth),
         ];
@@ -168,11 +180,81 @@ impl SkyClouds {
         if !(-90.0..=90.0).contains(&self.sun_elevation_deg) {
             return Err(format!("sun_elevation_deg must be in -90..=90, not {}", self.sun_elevation_deg));
         }
+        if !(0.0..=4.0).contains(&self.shafts) {
+            return Err(format!("shafts must be in 0..=4, not {}", self.shafts));
+        }
         let light = self.sun_tint.iter().chain(&self.ambient).chain([&self.sun_strength]);
         if light.copied().any(|v| !(v.is_finite() && v >= 0.0)) {
             return Err("sun_tint, sun_strength and ambient must be finite and not below 0".into());
         }
         Ok(())
+    }
+
+    /// The value of the field `name` names ([`FIELDS`]): a scalar field by
+    /// its name, a vector's part as `wind.x`, `sun_tint.r` and the like,
+    /// `full_res` as 0 or 1. `None` for a name no field has.
+    pub fn field(&self, name: &str) -> Option<f32> {
+        if name == "full_res" {
+            return Some(if self.full_res { 1.0 } else { 0.0 });
+        }
+        let mut c = *self;
+        c.slot(name).map(|v| *v)
+    }
+
+    /// Sets the field `name` names to `value` (`full_res`: on at 0.5 and
+    /// over). False for a name no field has; the value is not checked.
+    pub fn set_field(&mut self, name: &str, value: f32) -> bool {
+        if name == "full_res" {
+            self.full_res = value >= 0.5;
+            return true;
+        }
+        match self.slot(name) {
+            Some(v) => {
+                *v = value;
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn slot(&mut self, name: &str) -> Option<&mut f32> {
+        Some(match name {
+            "coverage" => &mut self.coverage,
+            "altitude" => &mut self.altitude,
+            "thickness" => &mut self.thickness,
+            "density" => &mut self.density,
+            "wind.x" => &mut self.wind[0],
+            "wind.y" => &mut self.wind[1],
+            "detail" => &mut self.detail,
+            "cloud_type" => &mut self.cloud_type,
+            "style" => &mut self.style,
+            "deck" => &mut self.deck,
+            "stretch" => &mut self.stretch,
+            "curl" => &mut self.curl,
+            "shape_size" => &mut self.shape_size,
+            "detail_size" => &mut self.detail_size,
+            "weather_size" => &mut self.weather_size,
+            "sun_tint.r" => &mut self.sun_tint[0],
+            "sun_tint.g" => &mut self.sun_tint[1],
+            "sun_tint.b" => &mut self.sun_tint[2],
+            "sun_strength" => &mut self.sun_strength,
+            "ambient.r" => &mut self.ambient[0],
+            "ambient.g" => &mut self.ambient[1],
+            "ambient.b" => &mut self.ambient[2],
+            "ambient_bottom" => &mut self.ambient_bottom,
+            "sun_azimuth_deg" => &mut self.sun_azimuth_deg,
+            "sun_elevation_deg" => &mut self.sun_elevation_deg,
+            "max_distance" => &mut self.max_distance,
+            "horizon_fade_deg" => &mut self.horizon_fade_deg,
+            "sky_depth" => &mut self.sky_depth,
+            "shafts" => &mut self.shafts,
+            _ => return None,
+        })
+    }
+
+    /// The document's text: every field, as an item's YAML file holds it.
+    pub fn to_yaml(&self) -> String {
+        serde_yaml_ng::to_string(self).unwrap_or_default()
     }
 
     /// The unit vector towards the fallback sun ([`Self::sun_azimuth_deg`],
@@ -183,12 +265,98 @@ impl SkyClouds {
     }
 }
 
+/// Every field a tuning session can set alone, by the name
+/// [`SkyClouds::field`] reads (`render.param` lists each as
+/// `clouds.<name>`), and what it does: every field of the document but
+/// `format`, a vector field by its parts.
+pub const FIELDS: &[(&str, &str)] = &[
+    ("coverage", "the share of the sky that is cloud, 0 to 1"),
+    ("altitude", "the layer's base, world z"),
+    ("thickness", "the layer's depth, world units"),
+    ("density", "extinction per world unit in a full cloud"),
+    ("wind.x", "the drift along x, world units a second"),
+    ("wind.y", "the drift along y, world units a second"),
+    ("detail", "how much the detail erodes the edges, 0 to 1"),
+    ("cloud_type", "0 stratus, 0.5 cumulus, 1 cumulonimbus"),
+    ("style", "0 cumulus billows to 1 wisps"),
+    ("deck", "0 towers to 1 decks"),
+    ("stretch", "drawn out along the wind, 1 to 16"),
+    ("curl", "how far the detail and the shape curl, 0 to 1"),
+    ("full_res", "march every pixel: 1 on, 0 off"),
+    ("shape_size", "world units a tile of the shape noise"),
+    ("detail_size", "world units a tile of the detail noise"),
+    ("weather_size", "world units a tile of the weather map"),
+    ("sun_tint.r", "the sun's tint, red"),
+    ("sun_tint.g", "the sun's tint, green"),
+    ("sun_tint.b", "the sun's tint, blue"),
+    ("sun_strength", "the sun's strength on the clouds"),
+    ("ambient.r", "the sky's light on the clouds, red"),
+    ("ambient.g", "the sky's light on the clouds, green"),
+    ("ambient.b", "the sky's light on the clouds, blue"),
+    ("ambient_bottom", "the share of the sky's light at a cloud's base, 0 to 1"),
+    ("sun_azimuth_deg", "the fallback sun's azimuth, degrees"),
+    ("sun_elevation_deg", "the fallback sun's elevation, degrees"),
+    ("max_distance", "how far the march reaches, world units"),
+    ("horizon_fade_deg", "the elevation below which the layer fades, degrees"),
+    ("sky_depth", "the stored depth that counts as sky"),
+    ("shafts", "the sun's shafts through the gaps, 0 to 4"),
+];
+
 /// The layer of the map loaded now; `None`: the map has no clouds.
 static CURRENT: RwLock<Option<SkyClouds>> = RwLock::new(None);
 
-/// The layer in force.
+/// The fields a tuning session set over the loaded layer, in the order
+/// set.
+static OVERRIDES: RwLock<Vec<(&'static str, f32)>> = RwLock::new(Vec::new());
+
+/// The layer in force: the loaded one with the session's [`overrides`]
+/// over it, each kept only while the layer still passes
+/// [`SkyClouds::check`] with it.
 pub fn get() -> Option<SkyClouds> {
+    loaded().map(|c| with_overrides(c, &overrides()))
+}
+
+/// The layer the map load installed, without the session's overrides.
+pub fn loaded() -> Option<SkyClouds> {
     *CURRENT.read().unwrap_or_else(|e| e.into_inner())
+}
+
+/// `layer` with each of `overrides` over it that keeps it checking.
+pub fn with_overrides(layer: SkyClouds, overrides: &[(&str, f32)]) -> SkyClouds {
+    let mut out = layer;
+    for (name, value) in overrides {
+        let mut next = out;
+        if next.set_field(name, *value) && next.check().is_ok() {
+            out = next;
+        }
+    }
+    out
+}
+
+/// The session's overrides: each field set and its value.
+pub fn overrides() -> Vec<(&'static str, f32)> {
+    OVERRIDES.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Sets the field `name` ([`FIELDS`]) over the loaded layer, live, or
+/// (`None`) puts the loaded value back. Refused by name for a field the
+/// layer has not, and for a value the layer in force would not pass
+/// [`SkyClouds::check`] with.
+pub fn set_override(name: &str, value: Option<f32>) -> Result<(), String> {
+    let Some(&(key, _)) = FIELDS.iter().find(|(n, _)| *n == name) else {
+        return Err(format!("no cloud field {name:?} (sky_clouds::FIELDS)"));
+    };
+    if let Some(v) = value {
+        let mut probe = get().unwrap_or_default();
+        probe.set_field(key, v);
+        probe.check().map_err(|e| format!("{key} {v}: {e}"))?;
+    }
+    let mut o = OVERRIDES.write().unwrap_or_else(|e| e.into_inner());
+    o.retain(|(n, _)| *n != key);
+    if let Some(v) = value {
+        o.push((key, v));
+    }
+    Ok(())
 }
 
 /// Makes `clouds` the layer in force (`None`: no clouds); the renderer sees
@@ -220,6 +388,7 @@ mod tests {
         assert!(SkyClouds::parse("cloud_type: 1.2\n").unwrap_err().contains("cloud_type"));
         assert!(SkyClouds::parse("style: 2\n").unwrap_err().contains("style"));
         assert!(SkyClouds::parse("curl: -1\n").unwrap_err().contains("curl"));
+        assert!(SkyClouds::parse("deck: 1.5\n").unwrap_err().contains("deck"));
         assert!(SkyClouds::parse("stretch: 0.5\n").unwrap_err().contains("stretch"));
         assert!(SkyClouds::parse("ambient_bottom: -0.1\n").unwrap_err().contains("ambient_bottom"));
         assert!(SkyClouds::parse("horizon_fade_deg: 95\n").unwrap_err().contains("horizon_fade_deg"));
@@ -232,6 +401,37 @@ mod tests {
         let s = c.fallback_sun();
         assert!((s.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() < 1e-6);
         assert!(s[0].abs() < 1e-6 && (s[2] - 0.5).abs() < 1e-6 && s[1] > 0.0, "{s:?}");
+    }
+
+    /// Every field the tuning names reads and writes the document's own,
+    /// and no other name does.
+    #[test]
+    fn every_field_reads_and_writes_by_its_name() {
+        let base = SkyClouds::default();
+        for (name, _) in FIELDS {
+            let mut c = base;
+            let was = c.field(name).unwrap_or_else(|| panic!("{name} reads"));
+            let to = if *name == "full_res" { 1.0 } else { was + 0.25 };
+            assert!(c.set_field(name, to), "{name} writes");
+            assert_eq!(c.field(name), Some(to), "{name}");
+            assert_ne!(c, base, "{name} changes the document");
+        }
+        assert_eq!(base.field("format"), None);
+        assert!(!SkyClouds::default().set_field("nope", 1.0));
+        let yaml = base.to_yaml();
+        assert_eq!(SkyClouds::parse(&yaml), Ok(base), "the dump reads back: {yaml}");
+    }
+
+    /// An override is applied over the loaded layer, a bad one is refused
+    /// by name, and a reset puts the loaded value back.
+    #[test]
+    fn an_override_sets_one_field_over_the_layer_and_a_reset_clears_it() {
+        let layer = SkyClouds { coverage: 0.4, ..Default::default() };
+        let o = [("coverage", 0.8), ("thickness", -5.0), ("wind.x", 7.0)];
+        let c = with_overrides(layer, &o);
+        assert_eq!((c.coverage, c.thickness, c.wind[0]), (0.8, layer.thickness, 7.0), "a value that fails the check is skipped");
+        assert!(set_override("coverag", Some(0.5)).unwrap_err().contains("coverag"));
+        assert!(set_override("coverage", Some(1.5)).unwrap_err().contains("coverage"));
     }
 
     #[test]

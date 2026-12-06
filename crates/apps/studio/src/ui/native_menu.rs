@@ -55,6 +55,8 @@ pub(super) enum Entry {
     Home,
     Review,
     Chat,
+    /// The Rush chat in the Console (`ui/console/chat.rs`).
+    RushChat,
     CheatSheet,
     Std(Std),
 }
@@ -170,7 +172,7 @@ fn key_text(app: &App, entry: Entry) -> String {
         Entry::Clip(c) => shortcuts::text(c),
         Entry::Home => shortcuts::text(K::Home),
         Entry::CheatSheet => shortcuts::text(K::CheatSheet),
-        Entry::Review | Entry::Chat | Entry::Std(_) => String::new(),
+        Entry::Review | Entry::Chat | Entry::RushChat | Entry::Std(_) => String::new(),
     }
 }
 
@@ -184,6 +186,7 @@ fn title(app: &App, entry: Entry) -> String {
         Entry::Home => "Here".to_owned(),
         Entry::Review => "Review".to_owned(),
         Entry::Chat => "Chat".to_owned(),
+        Entry::RushChat => "Rush chat".to_owned(),
         Entry::CheatSheet => "Keyboard shortcuts".to_owned(),
         Entry::Std(Std::About) => "About Studio".to_owned(),
         Entry::Std(Std::Hide) => "Hide Studio".to_owned(),
@@ -281,6 +284,7 @@ pub(super) fn menus(app: &App) -> Vec<Menu> {
                 item(Entry::Home),
                 item(Entry::Review),
                 item(Entry::Chat),
+                item(Entry::RushChat),
             ],
         },
         Menu {
@@ -349,6 +353,7 @@ impl Studio {
             Entry::Home => (true, app.frame.chain.cursor.is_none()),
             Entry::Review => (true, self.show_review),
             Entry::Chat => (true, self.show_chat),
+            Entry::RushChat => (true, self.console.chat_open()),
             Entry::Clip(_) | Entry::CheatSheet | Entry::Std(_) => (true, false),
         };
         State { enabled, checked }
@@ -384,6 +389,7 @@ impl Studio {
             Entry::Home => app.frame.chain.restore(None),
             Entry::Review => self.show_review = !self.show_review,
             Entry::Chat => self.show_chat = !self.show_chat,
+            Entry::RushChat => self.toggle_rush_chat(),
             Entry::CheatSheet => interact::toggle_sheet(),
             // The system runs these itself.
             Entry::Std(_) => {}

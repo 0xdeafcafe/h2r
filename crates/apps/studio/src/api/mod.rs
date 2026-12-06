@@ -704,8 +704,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_CAPTURE,
-        "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. The same state the UI quality gate renders its fixtures in. REFUSED in the window (a second Dear ImGui context cannot run beside its own): use h2-editor --serve; NO_GPU with no renderer",
-        r#"{"size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)"}"#,
+        "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. `rush_chat` (milliseconds) opens the Rush chat in the Console first and draws for that long in real time, so its `rush open` view has painted. The same state the UI quality gate renders its fixtures in. REFUSED in the window (a second Dear ImGui context cannot run beside its own): use h2-editor --serve; NO_GPU with no renderer",
+        r#"{"size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)","rush_chat?":"integer (ms, 100..20000)"}"#,
         r#"{"path":"string","size":"[w, h]","scale":"number","scope":"string","tool":"string","windows":"[{name,rect,docked,transient}]","widgets":"integer","findings":"[{kind,window,item,other,rect}]"}"#,
         r#"{"size":[1024,700],"scale":2,"out":"$OUT/shell.png"}"#,
     ),
@@ -883,6 +883,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"kill?":"boolean","center?":"[x,y,z]","origin?":"[x,y,z]","forward?":"[x,y,z]","up?":"[x,y,z]","size?":"[x,y,z]"}"#,
         r#"{"index":"integer","kill_trigger":"integer|null","volume":"{index,...}"}"#,
         r#"{"kill":true,"center":[0,0,2]}"#,
+    ),
+    def(
+        m::VOLUME_LINK_BSP,
+        "Link a source BSP to a destination BSP through an existing world-space trigger volume, as one undo step",
+        r#"{"volume":"integer","from":"integer","to":"integer"}"#,
+        r#"{"index":"integer"}"#,
+        r#"{"volume":0,"from":0,"to":1}"#,
     ),
     def(
         m::VOLUME_REMOVE,

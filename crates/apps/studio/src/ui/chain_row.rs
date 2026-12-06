@@ -1,7 +1,6 @@
-//! The chain row of the bar (docs/apps/studio/frame.md, "Chain"): one chip,
-//! the open scenario's name (Content when none is open), which is the level
-//! picker, then one tab per hop after it, the one whose bench shows filled
-//! and underlined in its type's colour. A click on a link restores it
+//! The chain row of the bar (docs/apps/studio/frame.md, "Chain"): the level
+//! picker, then one breadcrumb per hop, with the current one underlined.
+//! A click on a link restores it
 //! (nothing closes); hovering a link is the peek. The row is navigation
 //! only ("Controls"): no actions and no read-outs; the edit strip is the
 //! Bench header's. The row only reads the chain: hops come from
@@ -11,7 +10,7 @@ use dear_imgui_rs::{Condition, StyleVar, Ui, WindowFlags};
 use editor_core::map_groups::MapGroup;
 
 use crate::app::App;
-use crate::app::frame::{self, NodeType};
+use crate::app::frame;
 use crate::app::map_cards::MapEntry;
 use super::controls;
 use crate::theme;
@@ -24,10 +23,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     // What Space peeks is the chip the mouse is over, as this frame draws it.
     app.frame.hovered = None;
 
-    // The one chip: the open scenario's name, or Content when none is open.
+    // The one chip: the open scenario's name, or Scenarios when none is open.
     // It is the level picker (docs/apps/studio/frame.md, "Chain"); the links
     // opened after it follow.
-    let label = here.clone().unwrap_or_else(|| "Content".to_owned());
+    let label = here.clone().unwrap_or_else(|| "Scenarios".to_owned());
     size_picker(ui);
     if let Some(_p) = controls::menu(ui, &label, "chain-here-menu", "Change level, or stand in Content") {
         here_menu(ui, app, here.as_deref());
@@ -42,7 +41,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     let edge = ui.window_size()[0] - super::bar::EDGE;
     let separator = ui.calc_text_size(">")[0] + 2.0 * spacing;
     // A link that follows keeps at least a short stub of room.
-    let stub = ui.calc_text_size(format!("[M] {}", controls::ELLIPSIS))[0] + pad + separator;
+    let stub = ui.calc_text_size(controls::ELLIPSIS)[0] + pad + separator;
     for (i, link) in links.iter().enumerate() {
         // The open level's scenario is the chip itself.
         if i == 0 && here.is_some() && is_level_scenario(link) {
@@ -51,14 +50,11 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
         ui.same_line();
         ui.text_disabled(">");
         ui.same_line();
-        let t = NodeType::of(&link.address);
-        let full = format!("[{}] {}", t.mark, frame::display_name(&link.address, here.as_deref()));
+        let full = frame::display_name(&link.address, here.as_deref());
         let behind = (links.len() - 1 - i) as f32;
         let room = edge - ui.cursor_pos()[0] - behind * stub - pad;
         let text = controls::fit_text(ui, &full, room.max(0.0));
-        // The link whose bench shows keeps its colour; those behind it
-        // (and those ahead, after a back) are drawn in grey.
-        if controls::tab_coloured(ui, &text, &format!("chain-link-{i}"), cursor == Some(i), t.colour()) {
+        if controls::breadcrumb(ui, &text, &format!("chain-link-{i}"), cursor == Some(i)) {
             app.frame.chain.restore(Some(i));
         }
         if ui.is_item_hovered() {

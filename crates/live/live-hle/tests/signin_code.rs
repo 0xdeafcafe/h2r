@@ -545,6 +545,32 @@ fn a_taken_gamertag_is_kept_waiting_and_its_code_signs_it_in() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The prompt closes on B straight away (cancel, then dismiss), before
+/// the logon polls again: the logon still fails rather than waiting on.
+#[test]
+fn closing_the_prompt_on_b_before_the_next_poll_fails_the_logon() {
+    let server = Server::new();
+    let (made, _) = account_setup::create(server.url(), "Quick", None).unwrap();
+    let dir = temp("cancel-close");
+    let path = session_with(&dir, made.xuid, "Quick");
+    let hle = hle_with(&path, server.url());
+    let mut w = World::new(&hle);
+    w.start();
+    let task = w.logon_first();
+    assert_eq!(w.call("XOnlineTaskContinue", &[task]), 0);
+    hle.signin_cancel();
+    hle.signin_dismiss();
+    assert_eq!(
+        hle.signin().map(|p| p.phase),
+        Some(Phase::Cancelled),
+        "kept until the logon takes the cancel"
+    );
+    assert_eq!(w.finish(task), INVALID_USER);
+    hle.signin_dismiss();
+    assert_eq!(hle.signin(), None, "forgotten once the logon ended");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn backing_out_of_a_taken_gamertag_lists_it_waiting() {
     let server = Server::new();

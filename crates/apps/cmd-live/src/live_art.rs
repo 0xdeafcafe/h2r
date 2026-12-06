@@ -1487,6 +1487,7 @@ pub fn run(
                     only: &[],
                     need_halo2: true,
                     dry_run: false,
+                    verify_memo: false,
                 },
                 &mut say,
             ) {

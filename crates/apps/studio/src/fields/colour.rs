@@ -1,5 +1,5 @@
 //! The colour picker of a colour field (docs/apps/studio/rich-editors.md,
-//! "Colours"): the row's swatch and numbers, and the dialog with the
+//! "Colours"): the row's swatch and labelled values, and the dialog with the
 //! saturation and value square, the hue bar, the alpha bar for a form
 //! with alpha, RGB, HSV and hex entry, the value in the file beside the
 //! new one, the recent colours and the saved palette.
@@ -422,8 +422,8 @@ fn button_flags(form: FieldView) -> ColorButtonFlags {
 }
 
 /// The row's own widget for a colour field: the swatch (a click opens the
-/// dialog; its context menu copies and pastes a hex colour), the stored
-/// numbers, and an `hdr_rgb` colour's intensity mark.
+/// dialog; its context menu copies and pastes a hex colour), the labelled
+/// stored values, and an `hdr_rgb` colour's intensity mark.
 pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
     let ui = cx.ui;
     let f = r.field;
@@ -439,9 +439,12 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
     {
         cx.st.colour = Open::new(cx.doc, cx.tag, r.address, f, &r.label);
     }
-    if ui.is_item_hovered() {
+    if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        let tip = r
+            .read_only
+            .unwrap_or("Click to edit colour. Right-click to copy or paste.");
         ui.set_item_tooltip(format!(
-            "{} ({}): click to pick, right-click to copy or paste",
+            "{} ({})\n{tip}",
             hex(c),
             super::rich::stored_form(form)
         ));
@@ -470,21 +473,54 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
         }
     }
     ui.same_line();
-    let width = (ui.content_region_avail()[0] - cx.trailing).max(80.0);
-    ui.set_next_item_width(width);
+    let style = ui.clone_style();
+    let gap = style.item_spacing()[0];
+    let intensity = c.intensity.filter(|i| *i != 1.0).map(|i| format!("×{i:.2}"));
+    let intensity_width = intensity
+        .as_ref()
+        .map_or(0.0, |text| ui.calc_text_size(text)[0] + gap);
+    let width = ui.content_region_avail()[0] - cx.trailing - intensity_width;
     match form {
         FieldView::Rgb | FieldView::HdrRgb | FieldView::Argb => {
-            let mut v: Vec<f32> = (0..width_floats(form)).map(|i| f32_at(b, i)).collect();
-            if Drag::<f32, _>::new("##v")
-                .speed(0.005)
-                .display_format(fmt_f("%.3f"))
-                .build_array(ui, &mut v)
-            {
-                let out = v.iter().flat_map(|x| x.to_le_bytes()).collect();
-                cx.write(r.address, out, &f.name);
+            let channels: &[(&str, &str, &str)] = if has_alpha(form) {
+                &[
+                    ("##alpha", "A %.3f", "Alpha"),
+                    ("##red", "R %.3f", "Red"),
+                    ("##green", "G %.3f", "Green"),
+                    ("##blue", "B %.3f", "Blue"),
+                ]
+            } else {
+                &[
+                    ("##red", "R %.3f", "Red"),
+                    ("##green", "G %.3f", "Green"),
+                    ("##blue", "B %.3f", "Blue"),
+                ]
+            };
+            let count = channels.len() as f32;
+            let channel_width = ((width - gap * (count - 1.0)) / count).clamp(34.0, 94.0);
+            for (index, (id, format, title)) in channels.iter().enumerate() {
+                if index > 0 {
+                    ui.same_line();
+                }
+                ui.set_next_item_width(channel_width);
+                let mut value = f32_at(b, index);
+                if Drag::<f32, _>::new(*id)
+                    .speed(0.005)
+                    .display_format(fmt_f(format))
+                    .build(ui, &mut value)
+                {
+                    let mut out = b.to_vec();
+                    out[index * 4..index * 4 + 4].copy_from_slice(&value.to_le_bytes());
+                    cx.write(r.address, out, &f.name);
+                }
+                cx.after();
+                if ui.is_item_hovered() {
+                    ui.set_item_tooltip(*title);
+                }
             }
         }
         _ => {
+            ui.set_next_item_width(width.clamp(80.0, 180.0));
             let mut v = u64::from(u32_at(b));
             if Drag::<u64, _>::new("##v")
                 .range(0, 0xffff_ffff)
@@ -493,17 +529,16 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
             {
                 cx.write(r.address, (v as u32).to_le_bytes().to_vec(), &f.name);
             }
+            cx.after();
+            if ui.is_item_hovered() {
+                ui.set_item_tooltip("Packed 32-bit value");
+            }
         }
     }
-    cx.after();
-    if let Some(i) = c.intensity.filter(|i| *i != 1.0) {
+    if let Some(intensity) = intensity {
         ui.same_line();
-        ui.text_disabled(format!("\u{d7}{i:.2}"));
+        ui.text_disabled(intensity);
     }
-}
-
-fn width_floats(form: FieldView) -> usize {
-    width(form) / 4
 }
 
 /// Draw the open dialog (call once per panel, after its rows, beside the
@@ -513,7 +548,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
         return;
     };
     let opening = std::mem::take(&mut open.opening);
-    let title = format!("{}###colour", open.title);
+    let title = format!("Edit {}###colour", open.title);
     if opening {
         ui.open_popup(&title);
     }
@@ -577,11 +612,9 @@ fn editor(
         let c = Colour::new(rgba, open.colour.intensity);
         actions.extend(pick(doc, open, c));
     }
-    ui.text_disabled(format!(
-        "In the file {}    now {}",
-        hex(open.file),
-        hex(open.colour)
-    ));
+    ui.text_disabled(format!("Original {}", hex(open.file)));
+    ui.same_line();
+    ui.text(format!("Current {}", hex(open.colour)));
 
     // An hdr colour's intensity.
     if let Some(mut i) = open.colour.intensity {

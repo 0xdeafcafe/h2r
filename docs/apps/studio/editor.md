@@ -97,12 +97,11 @@ no menu bar of its own: the menus are the system's
 - **The global bar and the chain row** (`ui/bar.rs`, `ui/chain_row.rs`):
   **Go to…**, **Writes to ▾** and the game, then Here and the chain of
   links. Their controls follow [frame.md](frame.md#controls).
-- **Command bar** (Cmd/Ctrl+K, `ui/palette.rs`) searches tags across mounted
-  maps and the extracted tree. Narrow tags with `group:weap in:lockout`
-  or type part of their name or path. It also finds packages, items, voices, maps,
-  placements and commands. Cmd/Ctrl+P opens the bar in navigation mode.
-  Use Up or Down to move, Tab to edit arguments, Enter to open or run
-  the selection, and Esc to return from the form or close the bar.
+- **Command bar** (Cmd/Ctrl+K, `ui/palette.rs`) searches the open tag's
+  fields by name and value, then tags (`group:weap in:lockout` narrows
+  them), packages, items, voices, maps, placements and commands.
+  Cmd/Ctrl+P opens it in navigation mode. Keys: [studio-redesign.md](studio-redesign.md#the-shell),
+  "Command bar".
 - **Home** is the bar's first destination (`ui/bar.rs`); open documents
   have no strip of tabs (`app/shell.rs` keeps them, `shell.tabs` lists
   them) and the chain row names the node in front.
@@ -116,7 +115,7 @@ no menu bar of its own: the menus are the system's
   tags by kind and path, with **Open on map** and **Where used** on each tag.
   Point at a result for its details and available thumbnail. Click once to keep
   that preview in view. **Open** names the editor and map it will use.
-- **Tag inspector** shows Overview, History, Tag data and Resources.
+- **Tag sheet** shows the tag's name, edit scope and fields first, with the preview, References, Where used and Details beside them ([tag-editing.md](tag-editing.md#the-tag-sheet)).
   The overview names the current map and save destination. Field edits saved
   to a package apply only to that map (`app/edit_target.rs`).
 - **Scene** (`ui/outliner.rs`): the placement blocks as

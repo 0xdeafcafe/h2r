@@ -977,6 +977,48 @@ h2 agent render.markers
 h2 agent render.markers '{"kind":"hill"}'
 ```
 
+### `render.clouds`
+
+`render.clouds` reads the map's volumetric cloud layer
+([clouds.md](../../rewrites/native-render/post/clouds.md), "The content
+item"): the layer in force, where the last map load took it from, and each
+link to a converted level's own layer. It takes no params.
+
+```json
+{"map": "bloodgulch", "generation": 4,
+ "in_force": {"format": 1, "coverage": 0.05, "altitude": 276.2, "...": "..."},
+ "yaml": "format: 1\ncoverage: 0.05\n...",
+ "overrides": {"coverage": 0.3},
+ "source": "level",
+ "path": "/data/tags/halo1/levels/bloodgulch/clouds.yaml",
+ "problems": [],
+ "level": {"data_root": "/data", "built_for": "halo1",
+           "file": "/data/tags/halo1/levels/bloodgulch/clouds.yaml",
+           "file_exists": true, "missing": null},
+ "package": "/src/h2recomp/content/sky"}
+```
+
+| Field | Is |
+|---|---|
+| `in_force` | `frame_types::sky_clouds::get`, what the frame graph draws when Graphics > Clouds is On: the loaded layer with the session's overrides over it; `null`: no clouds |
+| `yaml` | `in_force` as an item's YAML document, to paste into the package once tuned |
+| `overrides` | the `clouds.*` fields `render.param` set over the loaded layer, by field name ([clouds.md](../../rewrites/native-render/post/clouds.md), "Tuning live") |
+| `source` | `package` (a `content/sky` item names the map), `level` (the store level's `clouds.yaml`) or `none` |
+| `path` | the file the layer was read from |
+| `problems` | what did not read: the package, an item, the level's file |
+| `level.built_for` | the sandbox the map's image was built for; `null` for a disc map |
+| `level.missing` | the first missing link to the level's file: no data root, not a store level's image, no level of the name; `null` when there is a file |
+
+Before any map load, `map` and `level` are `null`. A layer is put in force
+once per map load, at its first BSP (`sky_clouds_package::ensure`, called
+from `native_world_glue`'s `load_bsp`). The method is the game's
+(`crates/extensions/game-render/src/sky_clouds_package.rs`, `state`; the
+name is `agent_proto::method::RENDER_CLOUDS`).
+
+```sh
+h2 agent render.clouds
+```
+
 ### `render.particles.refusals`
 
 `render.particles.refusals` says why the native particle path left draws to

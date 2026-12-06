@@ -345,6 +345,20 @@ fn main() -> Result<()> {
     {
         app.dispatch(Action::OpenSource(src));
     }
+    let normal_session = !args.no_disc && !args.serve && args.screenshot.is_none();
+    let explicit_document = args.source.is_some()
+        || args.halo1.is_some()
+        || args.pick.is_some()
+        || args.package.is_some()
+        || args.halo1_map.is_some()
+        || args.hud_map.is_some()
+        || args.hud_package.is_some()
+        || args.ui_screen.is_some()
+        || args.tag.is_some()
+        || args.tags_map.is_some()
+        || args.variant.is_some()
+        || args.hopper.is_some()
+        || args.tool.is_some();
     if let Some(file) = &args.restore {
         // The level and chain the Studio before this restart kept.
         match std::fs::read_to_string(file)
@@ -355,6 +369,8 @@ fn main() -> Result<()> {
             Err(e) => app.error(format!("restart: {} was not read: {e}", file.display())),
         }
         let _ = std::fs::remove_file(file);
+    } else if normal_session && !explicit_document {
+        app.load_session_snapshot();
     }
     if let Some(name) = &args.pick {
         app.dispatch(Action::SelectMap(name.clone()));
@@ -550,6 +566,7 @@ fn main() -> Result<()> {
         api,
         listening,
         redraw,
+        save_session: normal_session,
         keys: Default::default(),
         buttons: Default::default(),
     };
@@ -595,6 +612,7 @@ struct Runner {
     )>,
     /// When the window draws: on input, agent requests and motion.
     redraw: studio::perf::Redraw,
+    save_session: bool,
     /// Keys and mouse buttons held: the viewport's fly keys and drags
     /// draw at full rate until released.
     keys: std::collections::HashSet<winit::keyboard::PhysicalKey>,
@@ -890,6 +908,9 @@ impl ApplicationHandler for Runner {
             _ => {}
         }
         if self.app.should_quit() {
+            if self.save_session && let Err(why) = self.app.save_session_snapshot() {
+                eprintln!("h2-editor: the workspace was not saved: {why}");
+            }
             win.shutdown(&self.app);
             event_loop.exit();
         }

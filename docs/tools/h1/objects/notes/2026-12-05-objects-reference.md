@@ -194,8 +194,16 @@ intensity at `+0x3c` into the live fixture. Each fixture becomes a machine
 with its original marker attachments. An authored tuple selects a rebuilt
 light variant with that RGB at both colour endpoints and that intensity at
 both brightness endpoints (Halo 2's `0xc0dc9` reads those fields); a zero
-tuple uses the fixture's own attached light. The retail maps hold 886
-placements: b30 has all 42 authored tuples, Carousel, Damnation and Rat Race
+tuple uses the fixture's own attached light.
+
+The tuple shows only through the fixture's lights: no instruction in the
+XBE's text (`0x11000`..`0x180e3f`, E) addresses the stored words (object
+`+0x1c4`..`+0x1d8`) besides the constructor's stores. A fixture with no
+light attachment (Death Island's `light fixture wall2`) converts as its
+plain machine, as Halo 1 draws it, its model alone (`Converter::fixture`,
+`convert::fixture_light_slots`).
+
+The retail maps hold 886 placements: b30 has all 42 authored tuples, Carousel, Damnation and Rat Race
 add 46 multiplayer placements, and both multiplayer asset variants install
 their fixture machines and palette into the fresh scenario. Checked by
 `flares_disc::every_flare_debris_and_fixture_converts` and

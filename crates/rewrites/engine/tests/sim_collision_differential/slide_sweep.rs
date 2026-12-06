@@ -254,7 +254,7 @@ fn slide_sweep_matches_the_guest() {
                 &|abi, mem, pc| slide_sweep::run(abi, mem, pc),
                 &p_list,
             );
-            assert_eq!(got, gc, "{case}: CPU");
+            assert_eq!(unrecorded(got), unrecorded(gc), "{case}: CPU");
             for p in nm.touched(&gm, c.esp, SWEEP.dead) {
                 assert_eq!(nm.get(p), gm.get(p), "{case}: byte at {p:#x}");
             }

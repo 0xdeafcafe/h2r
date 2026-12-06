@@ -189,6 +189,11 @@ pub mod method {
     // The live sun of Studio's own game under Dynamic lighting (api/world.rs; game-view.md, "Sun").
     pub const WORLD_SUN: &str = "world.sun";
     pub const BENCH_ENGINE: &str = "bench.engine";
+    // The Light bench's volumetric clouds panel (api/world.rs;
+    // docs/apps/studio/benches.md, G5): the paired game's `clouds.*`
+    // `render.param` parameters, read and set live.
+    pub const CLOUDS_PARAMS: &str = "clouds.params";
+    pub const CLOUDS_SET: &str = "clouds.set";
     // The World's projection of the game's picture (api/world.rs;
     // docs/apps/studio/inspect.md, "Views"): `render.mode` on the paired game.
     pub const INSPECT_MODE: &str = "inspect.mode";
@@ -352,6 +357,7 @@ pub mod method {
     pub const VOLUME_SELECT: &str = "volume.select";
     pub const VOLUME_SET: &str = "volume.set";
     pub const VOLUME_ADD: &str = "volume.add";
+    pub const VOLUME_LINK_BSP: &str = "volume.link_bsp";
     pub const VOLUME_REMOVE: &str = "volume.remove";
     pub const COLLISION_SURFACES: &str = "collision.surfaces";
     pub const COLLISION_AT: &str = "collision.at";

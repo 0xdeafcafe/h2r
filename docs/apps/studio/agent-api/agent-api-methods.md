@@ -27,7 +27,7 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `tag` | `list {group, name, query, path, limit, homes}`, `browse {map}`, `resources {tag}`, `export {tag, out, dependencies, resources}`, `import {path, tag, skip_missing}`, `read {tag, depth, elements, hex}`, `fields {tag, path?}`, `tree {root?, depth?}`, `refs {tag, limit?}`, `kinds {group?}`, `follow {tag, ref}`, `set {tag, path, value}`, `block.add`, `block.remove`, `block.duplicate` |
 | `sound` | `read {tag, range?, permutation?, bins?}`, `play {tag, range?, permutation?, from_ms?}`, `stop`, `measure {tag \| clip \| path, range?, permutation?, class?, limit?}` ([Content checks](agent-api-media.md#content-checks)) |
 | `scenario` | `blocks`, `list {block}`, `get`, `set {block, index, field, value}`, `add {block, like, position}` (or `add {block: "label", label, position, facing?, team?, phase?}`: a ground label, [AI ground](agent-api-extensions.md#ai-ground)), `move {block, index, position, ypr}`, `delete`, `duplicate`, `select` |
-| `clipboard` | `get`, `copy {what, placements?, tag?, path?, text?}`, `cut {what, ...}`, `paste {to?, at?, tag?, path?, text?}`, `duplicate {what, ...}`, `clear`: the one clipboard of placements, list elements, lists, field values, tag paths and text ([Interaction](../studio-redesign.md#interaction)) |
+| `clipboard` | `get`, `copy {what, placements?, tag?, path?, names?, text?}` (`what: fields` copies `names` of the element at `path`), `cut {what, ...}`, `paste {to?, at?, tag?, path?, text?, review?}` (`to: fields` pastes copied fields onto the element at `path`; `review` edits nothing and returns the changes and skips), `duplicate {what, ...}`, `clear`: the one clipboard of placements, list elements, lists, field values, tag paths and text ([Interaction](../studio-redesign.md#interaction)) |
 | `drop` | `check {payload, target}`, `apply {payload, target, discard?}`: a drag let go, a tag on a reference field, a list or the viewport, files on the window, a list element or a Scene row on another, placements on a layer; `check` answers what it would do or why it is refused ([Interaction](../studio-redesign.md#interaction)) |
 | `shortcut` | `list {context?}`: the one shortcut table, its contexts and its clashes (none) ([Interaction](../studio-redesign.md#interaction)) |
 | `volume` | `list {kind?}` (short form `volumes [kind]`), `select {index?, focus?}`, `set {index, origin?, center?, forward?, up?, size?}`, `add {kill?, center?, origin?, forward?, up?, size?}`, `remove {kind?, index}` |
@@ -414,14 +414,21 @@ Notes on some:
   saved with the map.` with no game), and the search budget's sentence
   last when the walk stopped. The datum and address are not in it.
 - **Field search.** `tag.find {tag, query?, path?, changed?, unnamed?,
-  limit?}` returns the fields the panel's filter row finds
+  ranked?, limit?}` returns the fields the panel's filter row finds
   (`fields::find`): `{hits: [{path, breadcrumbs, label, type, value,
-  matched}], truncated, why}`. `query`'s words (case-insensitive) match
-  the label, the name, the description, the type words, the choice and
-  switch names, and the referenced tag's row text; every word must
-  match somewhere, and `matched` names the first candidate that alone
-  holds them all (the label for an empty query and in **Changed
-  only**). The walk covers every element of every list from `path` (a
+  value_text, matched, on}], truncated, why}`. `query`'s words
+  (case-insensitive) match the label, the name, the path, the
+  description, the type words, the choice and switch names, and the
+  value text (`value_text`: a number, a choice, the switches on, the
+  referenced tag's row text, a list's size); a query that starts with
+  `=` matches the value text only. Every word must match somewhere;
+  `matched` is the best candidate that alone holds them all and `on`
+  its class: `label`, `name` (the name or path), `value`, `text` (the
+  description, type words, choice and switch names), or `spread` when
+  the words are split (the label for an empty query and in **Changed
+  only**). `ranked` orders the hits by `on` (an exact label first),
+  the walk's order within a class; the command bar's field rows use
+  it. The walk covers every element of every list from `path` (a
   list element to search within; the root by default), to 12 lists
   below it and 5,000 list items, in the panel's order; reaching the
   budget sets `truncated` with the sentence in `why`. `changed` keeps

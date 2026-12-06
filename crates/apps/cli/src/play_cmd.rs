@@ -31,7 +31,8 @@ const USAGE: &str = "usage:
            [--live-tunnel-url https://HOST]] [--no-tunnel-setup]]
           [--icons auto|xbox|xbox360|playstation|keyboard|remote]
           [--level MAP [--difficulty easy|normal|heroic|legendary] [--game-variant FILE]] [--set KEY=VALUE]...
-          [--editor [--window] [--editor-size WxH] [--editor-hold] [--bots N [--bot-difficulty easy|normal|heroic|legendary|mixed]] [--forge [--map-variant FILE]]]
+          [--editor [--window] [--editor-size WxH] [--editor-hold] [--editor-walkthrough]
+           [--bots N [--bot-difficulty easy|normal|heroic|legendary|mixed]] [--forge [--map-variant FILE]]]
   h2 play --follow [--repo PATH] [--branch B] [--remote R] [--no-fetch] [--poll SECS]
           [--fresh-data] [--cache DIR] <the arguments above>
   h2 play --watch [--repo PATH] [--quiet MS] [--profile PROFILE] [--fresh-data] [--cache DIR] <the arguments above>
@@ -93,7 +94,9 @@ variable would: it wins over the variable and the file and locks its row
 --level, has no window unless --window is given (--editor-size WxH sets the
 hidden window's size, so the picture the tool reads is that size; --editor-hold pauses
 the game as soon as the level is loaded, for the tool to resume), and is a local game with no
-Live, film or --input-timeline (docs/apps/studio/game-view.md). --level MAP (or
+Live, film or --input-timeline. --editor-walkthrough keeps mission scripts running on a
+campaign level while suppressing AI placement, AI updates and cutscene presentation.
+--level MAP (or
 H2_LEVEL) starts that level instead of the main menu. A retail campaign level
 (03a_oldmombasa) uses the last saved local profile, the first saved profile,
 or a new Player profile, and starts at --difficulty (or H2_DIFFICULTY; normal
@@ -571,10 +574,12 @@ pub fn run(args: Vec<String>) -> Result<()> {
 static BAKE_DISC: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 /// One job of the game's lightmap bake queue, through `h2 lighting
-/// lightmaps`'s bake on the game's device, reading the game's own disc, or
-/// for a store level (a converted Halo 1 or Halo 3 level, which the disc
-/// has no file of) the image the game serves it from, written out whole
-/// for the bake and removed after it.
+/// lightmaps`'s bake on the game's device, reading the map as the game's
+/// native loaders read it (`game::native_map::write_served`: the disc's
+/// file, a store level's image, the package set's items laid over either),
+/// written out whole for the bake and removed after it, with the game's
+/// disc's shared maps for its resources. The bundle then records the
+/// loaded map's checksums and light state, which the loader matches.
 fn bake_lightmaps(
     job: &game::lightmap_queue::Job,
     device: &light_bake::wgpu::Device,
@@ -582,10 +587,10 @@ fn bake_lightmaps(
 ) -> std::result::Result<content::lightmap_recipe::BakeOutput, String> {
     let disc = BAKE_DISC.get().cloned();
     let checkout = game::native_map::checkout();
-    let level = served_level_file(&job.map, &job.root)?;
+    let level = served_map_file(&job.map, &job.root)?;
     cmd_live::lighting::bake_for_game(
         &job.map,
-        level.as_ref().map(|l| l.0.as_path()),
+        Some(level.0.as_path()),
         job.bsp,
         job.tier,
         &job.root,
@@ -597,8 +602,7 @@ fn bake_lightmaps(
     .map_err(|e| format!("{e:#}"))
 }
 
-/// A store level's map file written out for one bake; removed when
-/// dropped.
+/// A map file written out for one bake; removed when dropped.
 struct LevelFile(PathBuf);
 
 impl Drop for LevelFile {
@@ -607,15 +611,11 @@ impl Drop for LevelFile {
     }
 }
 
-/// The map `map` as the game serves it from a store level's image
-/// (`vfs::level_map::served_file`), written to
-/// `<root>/lightmaps/<map>.level.map`; `None` for a map the disc holds.
-fn served_level_file(map: &str, root: &std::path::Path) -> std::result::Result<Option<LevelFile>, String> {
+/// The map `map` as the game's native loaders read it
+/// (`game::native_map::write_served`), written to
+/// `<root>/lightmaps/<map>.level.map`.
+fn served_map_file(map: &str, root: &std::path::Path) -> std::result::Result<LevelFile, String> {
     use std::io::Write;
-    let Some(opened) = vfs::level_map::served_file(map) else {
-        return Ok(None);
-    };
-    let mut image = opened.map_err(|e| format!("{map}: its level image does not read: {e}"))?;
     let dir = root.join(content::lightmap_bundle::DIRECTORY);
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let name: String = map
@@ -623,24 +623,14 @@ fn served_level_file(map: &str, root: &std::path::Path) -> std::result::Result<O
         .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
         .collect();
     let file = LevelFile(dir.join(format!("{name}.level.map")));
-    let mut out = std::io::BufWriter::new(
+    let mut out = std::io::BufWriter::with_capacity(
+        1 << 20,
         std::fs::File::create(&file.0).map_err(|e| format!("{}: {e}", file.0.display()))?,
     );
-    let mut buf = vec![0u8; 1 << 20];
-    let mut at = 0u64;
-    while at < image.len() {
-        let want = (image.len() - at).min(buf.len() as u64) as usize;
-        let n = image
-            .read_at(at, &mut buf[..want])
-            .map_err(|e| format!("{map}: its level image at {at:#x}: {e}"))?;
-        if n == 0 {
-            return Err(format!("{map}: its level image ends at {at:#x} of {:#x}", image.len()));
-        }
-        out.write_all(&buf[..n]).map_err(|e| format!("{}: {e}", file.0.display()))?;
-        at += n as u64;
-    }
+    game::native_map::write_served(map, &mut out)
+        .map_err(|e| format!("{map}: the map the game serves does not read: {e}"))?;
     out.flush().map_err(|e| format!("{}: {e}", file.0.display()))?;
-    Ok(Some(file))
+    Ok(file)
 }
 
 pub(crate) fn run_with_theater(
@@ -693,6 +683,7 @@ pub(crate) fn run_with_theater(
     let mut window_flag = false;
     let mut editor_size: Option<(u32, u32)> = None;
     let mut editor_hold = false;
+    let mut editor_walkthrough = false;
     let mut config = app::AppConfig {
         // boot's DirectSound output owns the device; the shell's own
         // AudioOut would open it a second time (its discard renderer only
@@ -787,6 +778,7 @@ pub(crate) fn run_with_theater(
             "--map-variant" => map_variant = Some(PathBuf::from(val()?)),
             "--window" => window_flag = true,
             "--editor-hold" => editor_hold = true,
+            "--editor-walkthrough" => editor_walkthrough = true,
             "--editor-size" => editor_size = Some(editor::size(&val()?)?),
             "--level" => level_flag = Some(val()?),
             "--game-variant" => game_variant = Some(PathBuf::from(val()?)),
@@ -847,6 +839,7 @@ pub(crate) fn run_with_theater(
         forge: forge_flag,
         map_variant: map_variant.is_some(),
         hold: editor_hold,
+        walkthrough: editor_walkthrough,
     })?;
     let editor_bots = editor::bots(
         editor.is_some(),
@@ -941,6 +934,11 @@ pub(crate) fn run_with_theater(
         Some((name, difficulty)) => Some(boot::level_boot::resolve_in(&disc, Some(&data), &name, difficulty)?),
         None => None,
     };
+    if editor.is_some_and(|mode| mode.walkthrough) {
+        let req = level.as_ref().context("--editor-walkthrough needs --level")?;
+        editor::walkthrough_level(req.kind)?;
+        boot::level_boot::set_editor_walkthrough()?;
+    }
     if let Some(path) = game_variant {
         let req = level.as_mut().context("--game-variant needs --level")?;
         let text = std::fs::read_to_string(&path)

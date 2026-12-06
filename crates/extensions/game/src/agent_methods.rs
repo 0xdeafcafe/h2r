@@ -925,6 +925,14 @@ pub fn add_host_methods(agent: &agent::Agent) {
             })
         });
     }
+    // render.clouds (docs/extensions/agent/agent-api-render.md,
+    // "render.clouds"): the map's cloud layer and where it came from.
+    agent.add_method(method::RENDER_CLOUDS, Access::Read, |p| {
+        if p.as_object().is_some_and(|o| !o.is_empty()) {
+            return Err(RpcError::new(code::INVALID_PARAMS, "render.clouds takes no params"));
+        }
+        Ok(crate::sky_clouds_package::state())
+    });
     // profile.gpu: the native renderer's timestamp queries (gfx::timing).
     #[cfg(feature = "gpu")]
     agent.set_gpu_source(Box::new(crate::render_probe::gpu::RendererGpu));

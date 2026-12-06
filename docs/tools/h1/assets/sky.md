@@ -114,9 +114,10 @@ writes a `sky-clouds` document
 item") to `<data>/tags/halo1/levels/<stem>/clouds.yaml`
 (`h1convert::sky_clouds::document`, `h1store::Store::put_level_clouds`).
 A sky without such a shader gets no file, and the level draws no
-volumetric clouds. The game loads the file at the map's first frame when no
+volumetric clouds. The game loads the file at the map's first BSP when no
 `content/sky` item names the map (`game_core::sandbox::level_clouds`,
-`sky_clouds_package::load`).
+`sky_clouds_package::ensure`); `h2 agent render.clouds` shows which layer is
+in force and where it came from.
 
 ```text
  sky 0 ─ model shaders ─ schi: mask (1x1, A8) + tile (NxN, slide) ─┐

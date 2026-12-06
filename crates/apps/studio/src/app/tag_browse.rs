@@ -161,6 +161,18 @@ fn region(path: PathBuf, r: Option<(u64, u64)>) -> Option<assets::Region> {
     Some(assets::Region { path, base, length })
 }
 
+fn source_raw_files(source: &MapSource, map: &str) -> assets::ResourceFiles {
+    let mut files = assets::ResourceFiles::new();
+    for (file, name) in [(ResourceFile::Local, map)].into_iter().chain(SHARED_CACHES) {
+        if let Ok((path, bounds)) = source.location(name)
+            && let Some(reg) = region(path, bounds)
+        {
+            let _ = files.set(file, reg);
+        }
+    }
+    files
+}
+
 impl App {
     /// The document the Tags tool shows: the browsed map's, else the open
     /// map's.
@@ -330,25 +342,14 @@ impl App {
     /// the shared caches the source has (a Map Pack map's are the Halo 2
     /// source's).
     pub fn shown_raw_files(&self) -> Result<assets::ResourceFiles, String> {
-        let mut files = assets::ResourceFiles::new();
         if let Some(b) = &self.tag_browse {
             let src = self
                 .source
                 .as_ref()
                 .ok_or("open a disc, map or folder first")?;
-            let mut names: Vec<(ResourceFile, &str)> = vec![(ResourceFile::Local, b.map.as_str())];
-            for (file, name) in SHARED_CACHES {
-                names.push((file, name));
-            }
-            for (file, name) in names {
-                if let Ok((path, r)) = src.location(name)
-                    && let Some(reg) = region(path, r)
-                {
-                    let _ = files.set(file, reg);
-                }
-            }
-            return Ok(files);
+            return Ok(source_raw_files(src, &b.map));
         }
+        let mut files = assets::ResourceFiles::new();
         let s = self.session.source().ok_or("no map is open")?;
         match &s.bytes {
             Some(b) => files.set_bytes(ResourceFile::Local, b.clone()),
@@ -372,29 +373,72 @@ impl App {
     pub fn bitmap_picture(&self, id: TagId, image: usize) -> Result<Picture, String> {
         let mut map = self.open_shown_map()?;
         let mut files = self.shown_raw_files()?;
-        let decoded = tags::DecodedTag::read(&mut map, id).map_err(|e| e.to_string())?;
-        let tags::TagData::Bitmap(b) = decoded.data else {
-            return Err("not a bitmap".into());
-        };
-        let img = b
-            .images
-            .get(image)
-            .ok_or_else(|| format!("the bitmap has {} images", b.images.len()))?;
-        let d = assets::decode_image(img, &mut files).map_err(|e| e.to_string())?;
-        let l = d
-            .levels
-            .into_iter()
-            .find(|l| l.level == 0 && l.face == 0)
-            .ok_or("the image has no base level")?;
-        let n = (l.width * l.height * 4) as usize;
-        let rgba = l.rgba.get(..n).ok_or("the base level is short")?.to_vec();
-        Ok(Picture {
-            width: l.width,
-            height: l.height,
-            rgba,
-        })
+        bitmap_picture(&mut map, &mut files, id, image)
     }
 
+    /// Resolve a visual preview from the shown map, or from a source map
+    /// holding that tag. Hovering through Content never changes editor state.
+    pub(crate) fn tag_preview_source(
+        &mut self,
+        key: &tags::repo::TagKey,
+    ) -> Result<(AnyMap, assets::ResourceFiles, TagId), String> {
+        let tag = ::workspace::edits::key_text(key);
+        if let Some(id) = super::tag_api::find_tag(self.shown_tags(), &tag)
+            && self.shown_tags().tag(id).is_some_and(|entry| !matches!(entry.access, Access::None(_)))
+        {
+            return Ok((self.open_shown_map()?, self.shown_raw_files()?, id));
+        }
+        let maps = self
+            .index()
+            .ok()
+            .and_then(|ix| ix.reach(&super::graph::Address::tag(key)))
+            .unwrap_or_default();
+        let source = self.source.as_ref().ok_or("Open a map source to preview this tag")?;
+        for home in maps {
+            let Ok((path, bounds)) = source.location(&home) else { continue };
+            let Ok(map) = file_reader(&path).and_then(|reader| open_reader(reader, bounds, &home)) else { continue };
+            let found = map.tags().iter().find(|entry| {
+                entry.group == key.group
+                    && entry.name.as_ref().is_some_and(|name| name.eq_ignore_ascii_case(&key.path))
+            }).map(|entry| entry.id);
+            if let Some(id) = found {
+                return Ok((map, source_raw_files(source, &home), id));
+            }
+        }
+        Err("No available source map holds this tag".into())
+    }
+}
+
+pub(crate) fn bitmap_picture<R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut assets::ResourceFiles,
+    id: TagId,
+    image: usize,
+) -> Result<Picture, String> {
+    let decoded = tags::DecodedTag::read(map, id).map_err(|e| e.to_string())?;
+    let tags::TagData::Bitmap(b) = decoded.data else {
+        return Err("not a bitmap".into());
+    };
+    let img = b
+        .images
+        .get(image)
+        .ok_or_else(|| format!("the bitmap has {} images", b.images.len()))?;
+    let d = assets::decode_image(img, files).map_err(|e| e.to_string())?;
+    let l = d
+        .levels
+        .into_iter()
+        .find(|l| l.level == 0 && l.face == 0)
+        .ok_or("the image has no base level")?;
+    let n = (l.width * l.height * 4) as usize;
+    let rgba = l.rgba.get(..n).ok_or("the base level is short")?.to_vec();
+    Ok(Picture {
+        width: l.width,
+        height: l.height,
+        rgba,
+    })
+}
+
+impl App {
     /// [`super::Action::TagPreview`]: decode bitmap tag `id` of the shown
     /// map for the Tags tool (kept until another is asked for).
     pub(super) fn preview_tag(&mut self, id: TagId) {

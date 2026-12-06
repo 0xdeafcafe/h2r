@@ -5,7 +5,7 @@
 
 use super::bench_tests::ready;
 use super::*;
-use crate::play::engine::{Ask, tests_stub};
+use crate::play::engine::{self, Ask, tests_stub};
 
 const PLACE: &str = "place:example/weapons/0";
 
@@ -133,6 +133,41 @@ fn the_engine_bench_reads_the_games_rows_and_leaves_switches_for_the_game() {
     );
     let bad = api.call(&mut app, m::BENCH_ENGINE, json!({"pass": {"id": "pass.post", "mode": "dim"}}));
     assert_eq!(code_of(bad), code::INVALID_PARAMS);
+}
+
+/// G5's proof (docs/apps/studio/benches.md): on a fake game the clouds
+/// panel has the game's cloud parameters and no others, and a set is left
+/// for the game as one `render.param`.
+#[test]
+fn the_clouds_panel_has_the_games_parameters_and_no_others() {
+    let t = Temp::new("world-clouds");
+    let (mut app, mut api) = ready(&t);
+
+    let v = call(&mut api, &mut app, m::CLOUDS_PARAMS, json!({}));
+    assert_eq!((v["paired"].as_bool(), v["params"].as_array().map(Vec::len)), (Some(false), Some(0)));
+    assert_eq!(code_of(api.call(&mut app, m::CLOUDS_SET, json!({"name": "coverage", "value": 0.7}))), code::REFUSED);
+
+    game_on(&mut app, "example");
+    app.pairing.engine.clouds = Some(engine::clouds_of(&tests_stub::params()));
+    app.pairing.engine.cloud_layer = Some(tests_stub::clouds());
+    let v = call(&mut api, &mut app, m::CLOUDS_PARAMS, json!({}));
+    let names: Vec<&str> = v["params"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["clouds.coverage", "clouds.wind.x", "clouds.sun_tint.g"], "{v}");
+    assert_eq!(v["params"][1]["value"], 4.0);
+    assert!(app.pairing.engine.clouds_wanted, "a read asks the game again");
+
+    call(&mut api, &mut app, m::CLOUDS_SET, json!({"name": "coverage", "value": 0.7}));
+    call(&mut api, &mut app, m::CLOUDS_SET, json!({"name": "clouds.wind.x", "value": null}));
+    assert_eq!(
+        app.pairing.engine.asks,
+        [
+            Ask::Clouds { name: "clouds.coverage".into(), value: json!(0.7) },
+            Ask::Clouds { name: "clouds.wind.x".into(), value: Value::Null },
+        ]
+    );
+    for bad in [json!({"name": "sun.yaw", "value": 1.0}), json!({"name": "tint", "value": 1.0}), json!({"name": "coverage"})] {
+        assert_eq!(code_of(api.call(&mut app, m::CLOUDS_SET, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
 }
 
 #[test]

@@ -105,7 +105,7 @@ fn scenario_squad(cx: &mut AiCx, squad: u32) -> Option<u32> {
 /// whose block flags have bit 0), and, when that block's flags have bit 3, the command-script globals' count raised.
 /// The handle, none for a character of none or a full array.
 pub async fn f1dfb90(cx: &mut AiCx<'_>, character: u32) -> u32 {
-    if character == NONE {
+    if crate::lifecycle::walkthrough() || character == NONE {
         return NONE;
     }
     let Some(actor) = cx.ai.actors.alloc(Actor::default()) else { return NONE };
@@ -405,6 +405,9 @@ fn scenario_start(cx: &mut AiCx, placement: u16, squad: Option<u16>) -> u32 {
 /// undone and the answer is none. The actor then takes its direction and push from the placement (`1f34b0`), its unit
 /// a command by the placement's kind (`e6900`), its weapon flag (`+0x22a`) and its hold (`b9c60`).
 pub async fn f1e0850(cx: &mut AiCx<'_>, character: u32, squad: u32, placement: u32, update: u8) -> u32 {
+    if crate::lifecycle::walkthrough() {
+        return NONE;
+    }
     let mut character = character;
     let mut def = definition(cx, character);
     let mut flags = block_34_opt(cx, character, 0x1e0850).map(|b| b.0);

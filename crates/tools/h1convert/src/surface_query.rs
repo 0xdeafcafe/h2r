@@ -132,7 +132,7 @@ impl Surfaces for tags::collision::Bsp {
     }
     fn leaf(&self, i: usize) -> Option<(u32, usize, usize)> {
         let l = self.leaves.get(i)?;
-        Some((l.flags.into(), l.first_ref.into(), l.ref_count.into()))
+        Some((l.flags.into(), l.first_ref as usize, l.ref_count.into()))
     }
     fn reference(&self, i: usize) -> Option<(usize, bool, Kid2)> {
         let r = self.refs.get(i)?;

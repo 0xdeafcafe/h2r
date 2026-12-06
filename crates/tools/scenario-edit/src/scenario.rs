@@ -1461,6 +1461,42 @@ impl Scenario {
         self.set_volume(VolumeKind::Trigger, index, entry)
     }
 
+    /// Structure BSPs in scenario order, the indices the switch table uses.
+    pub fn structure_bsps(&self) -> Result<Vec<TagId>> {
+        tags::structure::scenario_bsp_ids(&tags::geometry::TagView::new(&self.payload, self.address))
+            .map_err(|why| Error::Declined(why.to_string()))
+    }
+
+    /// Validate a new switch. Existing switch records retain their indices.
+    pub(crate) fn check_bsp_link(&self, link: volumes::BspSwitch) -> Result<()> {
+        if let Some(why) = &self.volume_lock {
+            return Err(Error::Declined(why.clone()));
+        }
+        let count = self.structure_bsps()?.len();
+        let endpoints = [link.from, link.to];
+        if link.from == link.to || endpoints.iter().any(|&bsp| {
+            usize::try_from(bsp).map_or(true, |index| index >= count)
+        }) {
+            return Err(Error::Value("BSP", "choose two different BSPs from this scenario"));
+        }
+        let volume = usize::try_from(link.volume).ok().and_then(|i| self.volumes.triggers.get(i));
+        if !volume.is_some_and(volumes::TriggerVolume::in_world) {
+            return Err(Error::Value("trigger_volume", "choose a world-space trigger volume"));
+        }
+        if self.volumes.switches.iter().any(|switch| switch.volume == link.volume && switch.from == link.from) {
+            return Err(Error::Value("trigger_volume", "already switches from this BSP"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn add_bsp_link(&mut self, link: volumes::BspSwitch) -> Result<Vec<u8>> {
+        self.check_bsp_link(link)?;
+        let entry = link.entry();
+        self.volume_blocks[VolumeKind::BspSwitch.slot()].entries.push(entry.clone());
+        self.refresh_volumes();
+        Ok(entry)
+    }
+
     /// Append an entry to a volume block. Returns its index. A block that
     /// grows past its source size is written as a new copy on save.
     pub fn add_volume(&mut self, kind: VolumeKind, entry: Vec<u8>) -> Result<usize> {
@@ -1680,6 +1716,17 @@ impl Scenario {
         entry: Vec<u8>,
         replay: Option<LayoutChange>,
     ) -> Result<(usize, LayoutChange)> {
+        let def = layout::block(kind);
+        if def.add_refusal.is_none()
+            && let Some(max) = def.max_count.filter(|&m| self.block(kind).len() >= m)
+        {
+            // Name the block and its limit: a caller adding many entries
+            // (a converter, say) reports which block is full.
+            return Err(Error::Declined(format!(
+                "the {} block is at the engine's entry limit ({max} entries)",
+                def.label
+            )));
+        }
         if let Some(why) = self.add_refusal(kind) {
             return Err(Error::Refused(why));
         }

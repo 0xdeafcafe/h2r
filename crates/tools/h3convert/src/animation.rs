@@ -793,19 +793,65 @@ fn ik_blocks(list: &[(String, String)]) -> Vec<Block> {
         .collect()
 }
 
-/// The graph as a Halo 2 `jmad` root and its one raw resource ([`SELF_ID`]
-/// stands for the tag, [`RawRef::Local`] 0 for the resource).
+/// Most bytes [`convert`] packs into one of a graph's resources: retail's
+/// packing (V: the elite graph's 101 resources, the largest `0x7ff0`;
+/// masterchief's 64, the largest `0x9cd8`, one animation on its own). An
+/// animation larger than this has a resource of its own.
+pub const RESOURCE_TARGET: usize = 0x8000;
+
+/// The smallest animation cache: `0x123230` sizes it 4 MiB for a campaign
+/// or multiplayer map and 3 MiB for the others, and the load `0x1237e0`
+/// reads a whole resource into it. A resource the cache cannot hold is
+/// not allocated (`0x1234a0` gives none after three flushes), and the load
+/// reads it to an address made from that none: an unmapped write in the
+/// job worker. No one animation may be larger.
+pub const ANIMATION_CACHE_MIN: usize = 0x30_0000;
+
+/// The graph's animations packed into resources of at most
+/// [`RESOURCE_TARGET`] bytes, in order: each animation's resource index
+/// and offset, and the resources. Every blob starts [`STREAM_ALIGN`]ed.
+fn pack(blobs: &[Vec<u8>]) -> (Vec<(u32, u32)>, Vec<Vec<u8>>) {
+    let mut at = Vec::with_capacity(blobs.len());
+    let mut resources: Vec<Vec<u8>> = Vec::new();
+    for blob in blobs {
+        let start = resources.last().map_or(0, |r| r.len().next_multiple_of(STREAM_ALIGN));
+        if resources.is_empty() || (start > 0 && start + blob.len() > RESOURCE_TARGET) {
+            resources.push(Vec::new());
+        }
+        let index = resources.len() as u32 - 1;
+        let r = resources.last_mut().expect("pushed");
+        r.resize(r.len().next_multiple_of(STREAM_ALIGN), 0);
+        at.push((index, r.len() as u32));
+        r.extend_from_slice(blob);
+    }
+    (at, resources)
+}
+
+/// The graph as a Halo 2 `jmad` root and its raw resources ([`SELF_ID`]
+/// stands for the tag, [`RawRef::Local`] `k` for resource `k`), packed as
+/// retail packs them ([`RESOURCE_TARGET`]) so the guest's animation cache
+/// loads only the resources an animation needs.
 pub fn convert(g: &Graph) -> Result<(Block, Vec<(Vec<u8>, u32)>)> {
     let nodes = g.nodes.len();
     let a = flag_array_bytes(nodes);
-    let mut resource = Vec::new();
-    let mut records = Vec::new();
+    let mut blobs = Vec::with_capacity(g.animations.len());
+    let mut sizes = Vec::with_capacity(g.animations.len());
     for anim in &g.animations {
         let what = format!("{}: {}", g.path, anim.name);
-        resource.resize(resource.len().next_multiple_of(STREAM_ALIGN), 0);
-        let offset = resource.len();
         let (blob, static_size, animated_size) = encode(&anim.clip, anim.screen.is_some(), &what)?;
-        resource.extend(blob);
+        if blob.len() > ANIMATION_CACHE_MIN {
+            return Err(Error::Unsupported(format!(
+                "{what}: {} bytes of keys, more than the animation cache holds ({ANIMATION_CACHE_MIN:#x})",
+                blob.len()
+            )));
+        }
+        blobs.push(blob);
+        sizes.push((static_size, animated_size));
+    }
+    let (placed, resources) = pack(&blobs);
+    let mut records = Vec::new();
+    for ((anim, &(static_size, animated_size)), &(index, offset)) in g.animations.iter().zip(&sizes).zip(&placed) {
+        let what = format!("{}: {}", g.path, anim.name);
         let movement = i16::try_from(anim.clip.movement.len())
             .map_err(|_| Error::Unsupported(format!("{what}: root movement exceeds i16")))?;
         let mut r = Block::zeroed(ANIMATION_LEN);
@@ -819,8 +865,8 @@ pub fn convert(g: &Graph) -> Result<(Block, Vec<(Vec<u8>, u32)>)> {
             .put_u16(0x16, IN_RESOURCE)
             .put_u16(0x18, anim.playback)
             .put_f32(0x1c, anim.weight)
-            .put_u32(0x24, 0)
-            .put_u32(0x28, offset as u32)
+            .put_u32(0x24, index)
+            .put_u32(0x28, offset)
             .put_u16(0x2c, u16::MAX)
             .put_u16(0x2e, anim.loop_frame.clamp(0, anim.clip.frames as i16 - 1) as u16)
             .put_u16(0x30, anim.parent as u16)
@@ -912,12 +958,19 @@ pub fn convert(g: &Graph) -> Result<(Block, Vec<(Vec<u8>, u32)>)> {
         })
         .collect();
 
-    let mut res = Block::zeroed(RESOURCE_LEN);
-    res.tag_id(0, SELF_ID)
-        .put_u32(4, resource.len() as u32)
-        .raw(8, RawRef::Local(RawId(0)))
-        .put_u32(0xc, u32::MAX)
-        .put_u32(0x10, 0);
+    let entries = resources
+        .iter()
+        .enumerate()
+        .map(|(k, bytes)| {
+            let mut res = Block::zeroed(RESOURCE_LEN);
+            res.tag_id(0, SELF_ID)
+                .put_u32(4, bytes.len() as u32)
+                .raw(8, RawRef::Local(RawId(k)))
+                .put_u32(0xc, u32::MAX)
+                .put_u32(0x10, 0);
+            res
+        })
+        .collect();
 
     let mut h = Block::zeroed(HEADER_LEN);
     h.tag_ref(0, map::TagId::NULL);
@@ -932,8 +985,8 @@ pub fn convert(g: &Graph) -> Result<(Block, Vec<(Vec<u8>, u32)>)> {
         let at = if g.left_arm.contains(&n) { 0x5c } else { 0x7c };
         h.bytes[at + n / 8] |= 1 << (n % 8);
     }
-    h.block(0xac, 1, res);
-    Ok((h, vec![(resource, 0x200)]))
+    put_block(&mut h, 0xac, entries, RESOURCE_LEN, false);
+    Ok((h, resources.into_iter().map(|r| (r, 0x200)).collect()))
 }
 
 fn weapon_type(t: &WeaponType) -> Block {

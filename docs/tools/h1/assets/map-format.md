@@ -37,6 +37,18 @@ Field offsets and evidence: [Header and compression](notes/2026-12-05-map-format
 
 Entry offsets and evidence: [reference](notes/2026-12-05-map-format-reference.md#tag-array).
 
+## Tag names
+
+A tag's name is the path of the tag file the tools built the map from, relative to `tags\`. `Tag::name` makes each run of backslashes one (`h1map::tag_path`), and `H1Map::find` does the same to the name it is given, so a tag keeps one path in the store whatever spelling the map holds.
+
+| Fact | Evidence |
+|---|---|
+| Windows opens `a\\b` as `a\b`, so a doubled separator names the same tag file | the tools read tags as files |
+| The engine finds a loaded tag by ID; a name is only read by tools | tag references carry the ID |
+| Halo PC's `icefields` holds the only doubled names: its `mod2` and `coll` `levels\test\icefields\scenery\\mp_tree_pine_snow_tall\mp_tree_pine_snow_tall`, both local, with no single-separator twin. The other five PC levels, Yoyorast Island V2, `bitmaps.map` and `sounds.map` hold none | CE-V |
+
+`a_doubled_separator_in_a_tag_name_reads_as_one` checks it on an invented map.
+
 ## Structure BSPs
 
 Each BSP is a file region outside the tag data, loaded at the end of tag space when active. The scenario's `structure bsps` block (`5a4`) has `0x20`-byte elements (start, size, load address, `sbsp` reference); the first region starts at `0x800`. `H1Map::structure_bsps` checks references and bounds, `bsp_bytes` returns a region, `structure_bsp` a `Space` with its root struct.
@@ -89,7 +101,7 @@ Retail Halo PC (2004) maps, cache version 7 (`PC_RETAIL_VERSION`), are refused b
 
 | Resource | In the PC folder | Notes |
 |---|---|---|
-| `bitmaps.map` | 1,706 resources | one `P8Bump` image (`levels\test\infinity\bitmaps\infinity_sign_bump`); a PC map has no bump palette |
+| `bitmaps.map` | 1,706 resources | one `P8Bump` image (`levels\test\infinity\bitmaps\infinity_sign_bump`), expanded through the Xbox disc's bump palette ([bitmaps.md](bitmaps.md#p8-bump-on-halo-pc)) |
 | `sounds.map` | 752 resources | 41 sounds Ogg Vorbis (compression 3): 38 announcer and Chief lines with Xbox disc twins, and `plasma_cannon_overheat` |
 | `loc.map` | absent | text from `ui.map` by path |
 

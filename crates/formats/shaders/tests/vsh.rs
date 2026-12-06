@@ -672,27 +672,32 @@ fn w_buffer_fixup_clips_w_to_the_clip_range() {
     let clip = [10.0, 1000.0];
     for z in [-5.0, 0.0, 1e9] {
         for (w, inside) in [(9.9, false), (10.0, true), (500.0, true), (1000.0, true), (1000.5, false)] {
-            let p = vsh::interp::fixup_w_buffer([3.0, 4.0, z, w], [640.0, 480.0], clip, false);
+            let p = vsh::interp::fixup_w_buffer([3.0, 4.0, z, w], [640.0, 480.0], 16_777_215.0, clip, false);
             let kept = p[2] >= 0.0 && p[2] <= p[3];
             assert_eq!(kept, inside, "w = {w}, z = {z}: {p:?}");
         }
     }
 }
 
-/// A range that starts below 0 is the oblique clip (the ocean's mirror):
-/// z is the program's own, a clip-plane row, whatever w is; any other
-/// range keeps z a function of w.
+/// A range that starts below 0 is the oblique clip (the mirrors): z is the
+/// program's own clip-plane row, taken back from the window z its epilogue
+/// made (`row c[10].z / w`, `c[10].z` the depth full scale), whatever w
+/// is; any other range keeps z a function of w.
 #[test]
 fn an_oblique_range_keeps_the_programs_z() {
-    let pos = [100.0, 100.0, 7.0, 20.0];
-    let oblique = vsh::interp::fixup_w_buffer(pos, [640.0, 480.0], [-1.0, 90.0], false);
-    assert_eq!(oblique[2], 7.0);
+    const ZS: f32 = 16_777_215.0;
+    // The epilogue's window z of a row value `z` at `w`.
+    let window = |z: f32, w: f32| z * ZS / w;
+    let pos = [100.0, 100.0, window(7.0, 20.0), 20.0];
+    let oblique = vsh::interp::fixup_w_buffer(pos, [640.0, 480.0], ZS, [-1.0, 90.0], false);
+    assert!((oblique[2] - 7.0).abs() < 1e-4, "{oblique:?}");
     assert_eq!(oblique[3], 20.0);
-    let plain = vsh::interp::fixup_w_buffer(pos, [640.0, 480.0], [2.0, 90.0], false);
+    let plain = vsh::interp::fixup_w_buffer(pos, [640.0, 480.0], ZS, [2.0, 90.0], false);
     assert_eq!(plain[2], 90.0 / 88.0 * 18.0);
-    // On the plane (z 0) and below it (z < 0) the rasterizer's clip decides.
-    for (z, kept) in [(0.0, true), (-0.5, false), (20.0, true), (20.5, false)] {
-        let p = vsh::interp::fixup_w_buffer([100.0, 100.0, z, 20.0], [640.0, 480.0], [-1.0, 90.0], false);
+    // On the plane (z 0) and below it (z < 0) the rasterizer's clip decides,
+    // and the far side is w itself, not a function of the window's scale.
+    for (z, kept) in [(0.0, true), (-0.5, false), (19.9, true), (20.1, false)] {
+        let p = vsh::interp::fixup_w_buffer([100.0, 100.0, window(z, 20.0), 20.0], [640.0, 480.0], ZS, [-1.0, 90.0], false);
         assert_eq!(p[2] >= 0.0 && p[2] <= p[3], kept, "z = {z}");
     }
 }

@@ -4,9 +4,13 @@
 group cfxs 0xe4 camera_fx_settings
   0x0 flags16 exposure_flags 0=inherit 2=auto_exposure
   0x4 f32 exposure
+  0xc f32 exposure_rate
   0x10 f32 exposure_minimum
   0x14 f32 exposure_maximum
   0x18 f32 auto_exposure_target
+  0x1c f32 exposure_window
+  0x20 flags16 auto_exposure_blend_flags 0=inherit
+  0x24 f32 auto_exposure_blend
   0xc4 flags16 alt_exposure_flags 0=inherit
   0xc8 f32 alt_exposure
   0xd4 flags16 alt_exposure_blend_flags 0=inherit

@@ -314,6 +314,8 @@ pub struct Launch {
     /// is told it runs (docs/apps/studio/game-view.md, "Own mode"). Only
     /// with `editor`.
     pub hold: bool,
+    /// A campaign test with AI and cinematic presentation suppressed.
+    pub walkthrough: bool,
 }
 
 impl Launch {
@@ -340,6 +342,9 @@ impl Launch {
             }
             if self.hold {
                 args.push("--editor-hold".to_owned());
+            }
+            if self.walkthrough {
+                args.push("--editor-walkthrough".to_owned());
             }
         }
         if let Some(path) = &self.variant_file {
@@ -624,6 +629,7 @@ mod tests {
             map_variant_file: None,
             size: None,
             hold: false,
+            walkthrough: false,
         };
         let (prog, args, env) = l.command();
         assert_eq!(prog, PathBuf::from("/home/u/.cargo/bin/h2"));
@@ -668,12 +674,15 @@ mod tests {
             map_variant_file: None,
             size: None,
             hold: false,
+            walkthrough: false,
         };
         let (_, args, env) = l.command();
         assert_eq!(args.last().map(String::as_str), Some("--no-audio"));
         assert_eq!(args.iter().filter(|a| *a == "--level").count(), 1);
         assert!(env.contains(&("H2_AGENT".into(), "/c/editor-1-1.sock".into())));
         assert!(l.shell_line().ends_with(" --editor --no-audio"));
+        let walkthrough = Launch { level: "01b_spacestation".into(), walkthrough: true, ..l.clone() };
+        assert!(walkthrough.shell_line().ends_with(" --editor --no-audio --editor-walkthrough"));
         let l = Launch { variant_file: Some("/scratch/invented.h2variant".into()), ..l };
         assert!(l.command().1.ends_with(&[
             "--game-variant".into(),
@@ -697,6 +706,7 @@ mod tests {
             map_variant_file: None,
             size: Some([1280, 720]),
             hold: false,
+            walkthrough: false,
         };
         let args = l.command().1;
         // No audio device, the World view's size, straight to the level.
@@ -730,6 +740,7 @@ mod tests {
             map_variant_file: None,
             size: None,
             hold: false,
+            walkthrough: false,
         };
         let (_, args, _) = l.command();
         assert!(args.ends_with(&[
@@ -764,6 +775,7 @@ mod tests {
             map_variant_file: None,
             size: Some([1280, 720]),
             hold: true,
+            walkthrough: false,
         };
         assert!(l.command().1.ends_with(&["--editor-size".into(), "1280x720".into(), "--editor-hold".into()]));
         assert!(l.shell_line().ends_with(" --editor-hold"));
@@ -790,6 +802,7 @@ mod tests {
             map_variant_file: None,
             size: None,
             hold: false,
+            walkthrough: false,
         };
         let args = l.command().1;
         assert!(args.ends_with(&["--no-audio".into(), "--forge".into()]), "{args:?}");

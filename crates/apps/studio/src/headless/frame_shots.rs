@@ -64,9 +64,9 @@ fn tag(group: &[u8; 4], path: &str) -> Address {
 
 fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     h.screenshot(app, 6, &dir.join(format!("{name}.png"))).unwrap();
-    // Every screen has the two bar rows and the drawer's row.
-    for id in ["studio-bar", "studio-chain", "drawer-row"] {
-        assert!(rect(h, id).is_some(), "{name}: no {id}");
+    assert!(rect(h, "studio-bar").is_some(), "{name}: no global bar");
+    for id in ["studio-chain", "drawer-row"] {
+        assert_eq!(rect(h, id).is_some(), !app.frame.home, "{name}: {id}");
     }
     // Every control is one of the kinds and looks like it ("Controls").
     let mut found = crate::ui::controls::check(&h.scene.items, &h.controls);
@@ -92,6 +92,7 @@ fn the_frame_screens_render_with_one_shape() {
     // First start: no store, no source.
     let mut app = App::new();
     app.set_data_root(t.0.join("empty"));
+    app.load_session_snapshot();
     shot(&mut h, &mut app, &dir, "1-first-start");
     assert!(rect(&h, "first-start").is_some());
     assert!(rect(&h, "bench-head").is_none(), "the first start fills Here and the Bench");
@@ -151,10 +152,9 @@ fn the_frame_screens_render_with_one_shape() {
         );
     }
 
-    // Block-out mode (blockout.md, "The block-out tools"): the courtyard's
-    // brushes over the grid, with the gauges stood at the origin and the
-    // Draft built (drawn by the viewport's renderer). Nothing is picked: the
-    // Outline has its Block-out kind and the Bench stays on the level.
+    // Blockout mode (blockout.md, "The block-out tools"): the courtyard's
+    // brushes over the grid, drawn by the viewport's renderer. Nothing is picked, so
+    // the Bench stays on the level.
     // Example gauges: no disc here.
     {
         let doc = starter_map::Template::named("courtyard")
@@ -183,8 +183,9 @@ fn the_frame_screens_render_with_one_shape() {
         assert!(rect(&h, "viewport").is_some(), "the World is still drawn");
 
         // The ramp picked: a hop to its node, whose bench holds its form,
-        // material and size, and whose row the Outline marks.
+        // material and size, and whose row the placement picker marks.
         app.blockout.selected = Some("ramp".into());
+        h.studio.viewport.blockout_textured.wait();
         shot(&mut h, &mut app, &dir, "0c-block-out-brush");
         assert_eq!(
             app.frame.chain.current().map(|l| l.address.clone()),
@@ -192,10 +193,31 @@ fn the_frame_screens_render_with_one_shape() {
             "a picked brush is a hop to its node"
         );
         assert!(rect(&h, "bench-brush").is_some(), "the brush's bench");
+        assert!(rect(&h, "bench-head").is_none(), "the brush has one inspector heading");
+        let run = h.scene.find("###run-scenario").unwrap().0;
+        let overlays = h.scene.find("###viewport-overlays").unwrap().0;
+        assert!((run[1] - overlays[1]).abs() < 4.0, "the wide viewport uses one tool rail");
         for id in ["brush-form", "brush-material", "brush-size-0", "brush-size-2"] {
             assert!(!labels(&h, id).is_empty(), "the brush bench draws {id}: {:?}", labels(&h, "brush"));
         }
-        assert!(!labels(&h, "brush-ramp").is_empty(), "the Outline lists the ramp under Block-out");
+        h.step(&mut app, &Step::Click("###viewport-overlays".into(), Button::Left)).unwrap();
+        assert!(app.layers.blockout_edges);
+        for enabled in [false, true] {
+            h.step(&mut app, &Step::Click("###blockout-edges".into(), Button::Left)).unwrap();
+            assert_eq!(app.layers.blockout_edges, enabled);
+        }
+        assert!(!app.blockout.show_gauges);
+        for enabled in [true, false] {
+            h.step(&mut app, &Step::Click("###blockout-scale-guides".into(), Button::Left)).unwrap();
+            assert_eq!(app.blockout.show_gauges, enabled);
+        }
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+        app.filter = "ramp".into();
+        h.step(&mut app, &Step::Click("###find-placements".into(), Button::Left)).unwrap();
+        assert!(!labels(&h, "brush-ramp").is_empty(), "the picker lists the ramp under Block-out");
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+        assert_eq!(app.blockout.selected.as_deref(), Some("ramp"));
+        app.filter.clear();
         assert!(rect(&h, "viewport").is_some(), "the World is still drawn");
         for id in ["brush-group", "brush-snap-face", "brush-snap-gauge"] {
             assert!(!labels(&h, id).is_empty(), "the brush bench draws {id}: {:?}", labels(&h, "brush"));
@@ -226,8 +248,12 @@ fn the_frame_screens_render_with_one_shape() {
             assert!(rect(&h, "bench-brush").is_some(), "{tool}: the new brush's bench");
             assert!(app.blockout.preview.built.is_some(), "{tool}: still builds: {:?}", app.blockout.preview.error);
         }
-        // The bridge is a group of three: the Outline has its node and the bench its name.
-        assert!(!labels(&h, "bridge-1  (3)").is_empty(), "the bridge is a group node in the Outline");
+        // The placement picker lists all three pieces under their bridge group.
+        app.filter = "bridge".into();
+        h.step(&mut app, &Step::Click("###find-placements".into(), Button::Left)).unwrap();
+        assert!(!labels(&h, "bridge-1  (3)").is_empty(), "the bridge is a group node in the picker");
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+        app.filter.clear();
 
         // Real graphics (blockout.md, "Base textures", "Lighting"): the
         // starter materials on the level's roles, each shader a picture of the
@@ -273,15 +299,18 @@ fn the_frame_screens_render_with_one_shape() {
         crate::app::places::places("example", s).into_iter().next().expect("a placement")
     };
     app.dispatch(Action::Select(Some((first.kind, first.index))));
-    // The Outline searched for the weapon: one tag placed twice is one
-    // row, "blaster ×2", and no row repeats its block's type as a chip.
+    // The map stays full height until the placement picker opens.
     app.filter = "blaster".into();
+    h.frames(&mut app, 2).unwrap();
+    assert!(rect(&h, "outliner").is_none());
+    h.step(&mut app, &Step::Click("###find-placements".into(), Button::Left)).unwrap();
     shot(&mut h, &mut app, &dir, "2-placing-here-75");
     assert!(
         h.scene.items.iter().any(|i| i.label.contains("blaster \u{d7}2")),
         "the two blasters fold: {:?}",
-        h.scene.items.iter().filter(|i| i.window.contains("outliner")).map(|i| &i.label).collect::<Vec<_>>()
+        h.scene.items.iter().filter(|i| i.window.contains("viewport-placement-picker")).map(|i| &i.label).collect::<Vec<_>>()
     );
+    h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
     app.filter.clear();
     let link = app.frame.chain.current().expect("the placement's link");
     assert_eq!(link.address, first.address());
@@ -552,22 +581,18 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     }
     h.step(&mut app, &Step::Click(rifle.into(), Button::Left)).unwrap();
     h.frames(&mut app, 4).unwrap();
-    shot(&mut h, &mut app, &dir, "12-repository-three-columns");
+    shot(&mut h, &mut app, &dir, "12-repository-tag-form");
     assert_eq!(
         app.frame.chain.current().map(|l| l.address.to_string()).as_deref(),
         Some("tag:weap:objects\\test\\blaster")
     );
     assert!(app.shown_tags().selected.is_some(), "the middle column reads the tag's fields");
-    // The three columns, left to right: the tree, the fields, the links.
-    let links = rect(&h, "bench-links").expect("the links column");
-    let head = rect(&h, "bench-head").expect("the middle column's header");
+    // The fields and references share a form beside the tree.
+    let head = rect(&h, "bench-head").expect("the form's header");
     assert!(tree[2] <= head[0] + 1.0, "the tree is left of the fields: {tree:?} {head:?}");
-    assert!(head[2] <= links[0] + 1.0 + 300.0 && links[0] > head[0], "the links are right of the fields: {head:?} {links:?}");
-    assert!(links[2] - links[0] >= 250.0, "the links column has room: {links:?}");
-    assert!(
-        h.scene.items.iter().any(|i| i.window.contains("bench-links") || i.label.contains("link-")),
-        "the links are drawn"
-    );
+    assert!(rect(&h, "bench-links").is_none());
+    h.scene.find("###References").expect("the References fold is in the tag form");
+    h.scene.find("###Where used").expect("the Where used fold is in the tag form");
     drop(turn);
 }
 

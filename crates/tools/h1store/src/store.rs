@@ -8,6 +8,7 @@
 //! <store>/halo1/errors.txt           per level: its named conversion errors, each with the converters' version
 //! <store>/halo1/revision             SHA-256 over the index and the level entries
 //! <store>/halo1/converter            the converters' version the sources were imported under
+//! <store>/halo1/memo                 source fingerprint -> what its conversion put (crate::memo)
 //! ```
 //!
 //! Changes are kept in memory until [`Store::commit`] (or a call that
@@ -114,7 +115,7 @@ struct SourceLine {
 /// A game's tag store under a store root: Halo 1's by default
 /// ([`Store::open`]), Halo 3's by [`Store::open_game`].
 pub struct Store {
-    game: Game,
+    pub(crate) game: Game,
     root: PathBuf,
     repo: TagRepo,
     index: BTreeMap<TagKey, Vec<IndexEntry>>,
@@ -125,10 +126,12 @@ pub struct Store {
     revision: String,
     /// The converters' version of the import running ([`Store::start_import`]),
     /// written on each error recorded.
-    run_converter: Option<String>,
+    pub(crate) run_converter: Option<String>,
     /// The keys each level's closure reaches, worked out this session when
     /// a key's main file changes hands ([`Store::put`]).
     reached: BTreeMap<String, BTreeSet<TagKey>>,
+    /// The conversion memo ([`crate::memo`]).
+    pub(crate) memo: crate::memo::Memo,
 }
 
 fn corrupt(file: &str, why: impl Into<String>) -> Error {
@@ -138,7 +141,7 @@ fn corrupt(file: &str, why: impl Into<String>) -> Error {
     }
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -180,13 +183,14 @@ impl Store {
             revision: String::new(),
             run_converter: None,
             reached: BTreeMap::new(),
+            memo: Default::default(),
         };
         s.load()?;
         s.revision = s.compute_revision();
         Ok(s)
     }
 
-    fn dir(&self) -> PathBuf {
+    pub(crate) fn dir(&self) -> PathBuf {
         self.root.join(self.game.dir())
     }
 
@@ -258,6 +262,9 @@ impl Store {
                 }
             }
         }
+        if let Some(text) = read_opt(&self.dir().join(crate::memo::FILE))? {
+            self.memo = crate::memo::Memo::load(&text, &self.file_name(crate::memo::FILE));
+        }
         if let Some(text) = read_opt(&self.dir().join("sources.txt"))? {
             for (n, line) in text.lines().enumerate() {
                 let bad = |w: &str| corrupt(&f_sources, format!("line {}: {w}", n + 1));
@@ -311,7 +318,8 @@ impl Store {
         tags::repo::hex(&h.finalize())
     }
 
-    /// Writes the index, errors, sources and revision.
+    /// Writes the index, errors, sources and revision, and appends the
+    /// memo's new lines ([`crate::memo`]).
     pub fn commit(&mut self) -> Result<()> {
         let dir = self.dir();
         write_atomic(&dir.join("index"), self.index_text().as_bytes())?;
@@ -357,6 +365,7 @@ impl Store {
         write_atomic(&dir.join("sources.txt"), sources.as_bytes())?;
         self.revision = self.compute_revision();
         write_atomic(&dir.join("revision"), self.revision.as_bytes())?;
+        self.memo_commit()?;
         Ok(())
     }
 
@@ -524,9 +533,11 @@ impl Store {
     /// error recorded from here carries it. With `drop_older` (`--force`, or
     /// a version other than the store's) the errors recorded under another
     /// version, or none, are dropped, and with them each refusal whose key
-    /// is left with no error: what still fails is found again.
+    /// is left with no error: what still fails is found again. Memo entries
+    /// recorded under other converters are dropped.
     pub fn start_import(&mut self, converter: &str, drop_older: bool) {
         self.run_converter = Some(converter.to_owned());
+        self.memo_keep_only(converter);
         if !drop_older {
             return;
         }
@@ -621,7 +632,7 @@ impl Store {
         self.commit()
     }
 
-    fn classify(&self, key: &TagKey, source: &Source, inputs: InputsHash) -> Result<Action> {
+    pub(crate) fn classify(&self, key: &TagKey, source: &Source, inputs: InputsHash) -> Result<Action> {
         let entries = self.entries(key);
         let main = entries.iter().find(|e| e.variant.is_none());
         if let Some(m) = main {

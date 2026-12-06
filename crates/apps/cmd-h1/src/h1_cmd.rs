@@ -45,7 +45,7 @@ cards: each level's menu picture rendered from its card camera at 880x828
 
 const IMPORT_USAGE: &str = "usage: h2 import halo1 [halo1.iso] [--ce DIR]... [--data DIR] [--disc halo2.iso]
                         [--force] [--only LEVEL]... [--dry-run] [--no-halo2-check]
-                        [--no-cards]
+                        [--no-cards] [--verify-memo]
 
 Imports Halo: Combat Evolved into the tag store (<data>/tags): every asset
 once under halo1\\, and each level as a scenario with its BSPs. Per source,
@@ -77,6 +77,12 @@ under the current converters is skipped; --force converts every source
 again; --only converts the named levels. --data is the data root, as for
 `h2 play`. After the import, each listed level's menu picture is rendered
 from its card camera (`h2 h1 cards`, which needs a GPU); --no-cards skips it.
+
+Each map also prints the time, keys and memo use of its three steps. A
+shader or object whose source fingerprint the memo knows is put again
+without converting; --verify-memo converts those anyway, compares what they
+put with the memo, names each difference and exits non-zero when there is
+one.
 
 `h2 play`, `h2 run` and `h2 serve` run this import by themselves (the halo1
 package's convert item) when halo1.iso is next to the Halo 2 disc; a source
@@ -478,6 +484,8 @@ pub struct ImportArgs {
     pub no_halo2_check: bool,
     /// Skip rendering the levels' menu pictures (`--no-cards`).
     pub no_cards: bool,
+    /// Convert memo hits anyway and compare (`--verify-memo`).
+    pub verify_memo: bool,
 }
 
 pub fn parse_import(args: &[String], default_iso: PathBuf) -> Result<ImportArgs, String> {
@@ -491,6 +499,7 @@ pub fn parse_import(args: &[String], default_iso: PathBuf) -> Result<ImportArgs,
         only: Vec::new(),
         no_halo2_check: false,
         no_cards: false,
+        verify_memo: false,
     };
     let mut iso = None;
     let mut it = args.iter();
@@ -510,6 +519,7 @@ pub fn parse_import(args: &[String], default_iso: PathBuf) -> Result<ImportArgs,
             "--only" => a.only.push(it.next().ok_or("--only needs a level, such as a30")?.clone()),
             "--no-halo2-check" => a.no_halo2_check = true,
             "--no-cards" => a.no_cards = true,
+            "--verify-memo" => a.verify_memo = true,
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
             _ if iso.is_none() => iso = Some(PathBuf::from(arg)),
             _ => return Err(format!("unexpected argument {arg}")),
@@ -579,6 +589,7 @@ fn import_store(a: &ImportArgs, data: &Path) -> Result<()> {
             only: &a.only,
             need_halo2: !a.no_halo2_check,
             dry_run: a.dry_run,
+            verify_memo: a.verify_memo,
         },
         &mut |s| println!("{s}"),
     )?;
@@ -594,6 +605,23 @@ fn import_store(a: &ImportArgs, data: &Path) -> Result<()> {
         let only: Vec<String> = a.only.iter().map(|l| l.to_ascii_lowercase()).collect();
         let cards = crate::h1_cards::render(data, &only, None, &mut |s| println!("  card {s}"))?;
         println!("{} card(s) rendered", cards.rendered);
+    }
+    if a.verify_memo {
+        let checked: usize = sum
+            .sources
+            .iter()
+            .map(|s| s.stages.assets.memo.checked + s.stages.objects.memo.checked)
+            .sum();
+        for m in &sum.memo_mismatches {
+            println!("memo mismatch: {m}");
+        }
+        println!(
+            "memo verify: {checked} hit(s) converted and compared, {} mismatched",
+            sum.memo_mismatches.len()
+        );
+        if !sum.memo_mismatches.is_empty() {
+            bail!("{} memo hit(s) put something other than the memo holds", sum.memo_mismatches.len());
+        }
     }
     if sum.refused() > 0 {
         bail!(
@@ -756,6 +784,7 @@ mod tests {
                 only: Vec::new(),
                 no_halo2_check: false,
                 no_cards: false,
+                verify_memo: false,
             }
         );
         let a = parse_import(

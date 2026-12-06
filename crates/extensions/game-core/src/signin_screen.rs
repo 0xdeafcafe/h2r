@@ -22,8 +22,9 @@
 //! **Opening it.** The logon's own polling opens it: a wrapper around the
 //! HLE's `XOnlineTaskContinue` (`0x003a0620`) asks
 //! [`live_hle::Hle::take_signin_open`] after each call and, the first time
-//! a sign-in waits, opens this screen for that controller with
-//! `0x149f1e(1 << controller, loader)`.
+//! a sign-in waits, opens this screen for that controller on the top
+//! window ([`window`]), over the game's "Signing into Xbox Live" dialog,
+//! which stays open under it and finishes the logon once the code is in.
 //!
 //! **A new account** (the app builds' and the browser's "New Account" identity,
 //! [`live_hle::LiveConfig::offer_new_account`]): the page asks for a
@@ -50,6 +51,7 @@ use crate::list_class::{self, Action, Button, Buttons, ListClass, LiveText, Rows
 use crate::signin_keyboard::{self as keyboard, Field, Typing};
 use crate::ui::{Chosen, LABEL_SLOT};
 use crate::ui_kit::dialog::{Cells, DialogSpec};
+use crate::ui_kit::dialog_tag::{REQUEST_SIZE, TOP_WINDOW, request};
 use crate::ui_kit::input::{Glyph, Prompt as Legend};
 use crate::ui_kit::spec::{Describe, RowSpec, ScreenSpec};
 use crate::ui_kit::view::Opener;
@@ -1055,18 +1057,6 @@ impl hooks::Feature for Strings {
     }
 }
 
-/// The window the prompt opens in: the dialogs' (window kind 1, as the
-/// game's own dialogs open) with `H2_SIGNIN_DIALOG=1`, else the main
-/// menu's, as `0x149f1e` opens a screen. Off until a game run settles it
-/// (docs/extensions/game/ui-builder.md "The game run").
-pub fn window(env: Option<&str>) -> u32 {
-    use crate::ui_kit::dialog_tag::{DIALOG_WINDOW, MAIN_WINDOW};
-    match env.map(str::trim) {
-        Some("1" | "on" | "true" | "yes") => DIALOG_WINDOW,
-        _ => MAIN_WINDOW,
-    }
-}
-
 /// Registers the screen and its strings and wraps the logon's polling so a
 /// waiting sign-in opens it. Nothing without Live or a server.
 pub fn install(
@@ -1086,13 +1076,12 @@ pub fn install(
         Ok(false) => crate::say_once(format!("signin prompt: features.{FEATURE} is off")),
         Err(e) => logging::info!(target: "signin_prompt", "{e}"),
     }
-    let window = window(std::env::var("H2_SIGNIN_DIALOG").ok().as_deref());
-    wrap_continue(rt, rows, window)
+    wrap_continue(rt, rows)
 }
 
 /// Wraps the HLE's `XOnlineTaskContinue`: after each call, a sign-in that
 /// has just started waiting opens the prompt for its controller.
-fn wrap_continue(rt: &Runtime, rows: Arc<SigninRows>, window: u32) -> anyhow::Result<bool> {
+fn wrap_continue(rt: &Runtime, rows: Arc<SigninRows>) -> anyhow::Result<bool> {
     let hle = Arc::clone(&rows.hle);
     let Some(inner) = rt.edit_dispatch(|d| d.override_handler(TASK_CONTINUE)) else {
         crate::say_once(format!("signin prompt: no Live entry at {TASK_CONTINUE:#x}; not wrapped"));
@@ -1107,9 +1096,9 @@ fn wrap_continue(rt: &Runtime, rows: Arc<SigninRows>, window: u32) -> anyhow::Re
             match list_class::loader_of(SCREEN) {
                 Some(loader) if done.kind == abi::RETURN && controller < 4 => {
                     logging::info!(
-                        target: "signin_prompt", "opening for controller {controller} (window kind {window})"
+                        target: "signin_prompt", "opening for controller {controller} (window kind {TOP_WINDOW})"
                     );
-                    open_after(cpu, ctx, done, &rows, 1 << controller, loader, window)
+                    open_after(cpu, ctx, done, &rows, 1 << controller, loader)
                 }
                 _ => {
                     logging::info!(target: "signin_prompt", "its screen is off; the sign-in is cancelled");
@@ -1123,10 +1112,15 @@ fn wrap_continue(rt: &Runtime, rows: Arc<SigninRows>, window: u32) -> anyhow::Re
 }
 
 /// After the wrapped call returned (`done`, EAX its result): opens the
-/// screen in `window`, then returns as `done` with EAX restored. The main
-/// menu's window is `0x149f1e(mask, loader)` (stdcall, `ret 8`); another
-/// (the dialogs') is a request of that kind on the stack handed to the
-/// loader (stdcall, `ret 4`), as the game's dialogs (`0x19b527`) do.
+/// screen on the top window (kind 0), then returns as `done` with EAX
+/// restored. The logon's "Signing into Xbox Live" dialog is on the
+/// dialogs' window (1) then, and its close closes the logon task: on
+/// window 1 the prompt would replace it, and on the main menu's (5) it
+/// would sit under it, which takes the input. Window 0 is drawn above
+/// window 1 and asked for input first, and leaves its screen running
+/// (docs/extensions/game/ui-builder-dialogs.md "How the game opens its
+/// dialogs"). The request goes on the stack, handed to the loader
+/// (stdcall, `ret 4`), as the game's dialogs (`0x19b527`) do.
 fn open_after(
     cpu: &mut CpuAbi,
     ctx: &mut ExecCtx,
@@ -1134,9 +1128,10 @@ fn open_after(
     rows: &SigninRows,
     mask: u32,
     loader: u32,
-    window: u32,
 ) -> Result<TransferAbi, GuestFault> {
     let saved = *cpu;
+    // Each sign-in starts from an empty code, not the last one's.
+    rows.lock().entry = CodeEntry::default();
     // The title and the first page are in place before the screen's pane
     // is set up (row text keeps them current after).
     let first = rows.live_text();
@@ -1149,19 +1144,11 @@ fn open_after(
             break;
         }
     }
-    use crate::ui_kit::dialog_tag::{MAIN_WINDOW, REQUEST_SIZE, request};
-    let target = if window == MAIN_WINDOW {
-        cpu.esp -= 8;
-        m.set_u32(cpu.esp, mask)?;
-        m.set_u32(cpu.esp + 4, loader)?;
-        guest_layout::points::OPEN_SCREEN.base
-    } else {
-        cpu.esp -= REQUEST_SIZE + 4;
-        let at = cpu.esp + 4;
-        m.write_bytes(at, &request(window, mask as u16, loader), 1)?;
-        m.set_u32(cpu.esp, at)?;
-        loader
-    };
+    cpu.esp -= REQUEST_SIZE + 4;
+    let at = cpu.esp + 4;
+    m.write_bytes(at, &request(TOP_WINDOW, mask as u16, loader), 1)?;
+    m.set_u32(cpu.esp, at)?;
+    let target = loader;
     ctx.call_guest(cpu, &mut m, target, move |cpu, _| {
         *cpu = saved;
         Ok(done)
@@ -1501,18 +1488,6 @@ mod tests {
         assert_eq!(string_at(0x1000, ID_BASE), None);
         for id in [TITLE_ID, TEXT_IDS[0], TEXT_IDS[3]] {
             assert!(crate::layout_glue::is_ours(id));
-        }
-    }
-
-    #[test]
-    fn the_dialog_switch_picks_the_dialogs_window() {
-        use crate::ui_kit::dialog_tag::{DIALOG_WINDOW, MAIN_WINDOW};
-        assert_eq!(window(None), MAIN_WINDOW, "off until a game run settles it");
-        for off in ["0", "off", ""] {
-            assert_eq!(window(Some(off)), MAIN_WINDOW);
-        }
-        for on in ["1", " on ", "true"] {
-            assert_eq!(window(Some(on)), DIALOG_WINDOW);
         }
     }
 

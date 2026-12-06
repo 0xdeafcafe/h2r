@@ -500,7 +500,6 @@ struct Base {
     surfaces: usize,
     edges: usize,
     vertices: usize,
-    refs: usize,
 }
 
 fn shift_flagged(v: u16, by: usize) -> u16 {
@@ -520,6 +519,64 @@ fn shift(v: u16, by: usize) -> u16 {
         v
     } else {
         (usize::from(v) + by) as u16
+    }
+}
+
+/// Where each reference stands in the merged block, to find a leaf's run
+/// already written. A leaf reads only its run (`first`, `count`), so leaves
+/// with the same references share one copy, and a run may start inside the
+/// tail of the block.
+struct Runs {
+    at: HashMap<(u16, u16), Vec<usize>>,
+}
+
+impl Runs {
+    fn new(refs: &[Bsp2dRef]) -> Self {
+        let mut at: HashMap<(u16, u16), Vec<usize>> = HashMap::new();
+        for (i, r) in refs.iter().enumerate() {
+            at.entry((r.plane, r.node)).or_default().push(i);
+        }
+        Self { at }
+    }
+
+    /// The first index of a run holding one of `orders` (the same
+    /// references, each order as good to the engine): one already in
+    /// `refs` if there is, else appended after the longest tail of `refs`
+    /// that begins one.
+    fn place(&mut self, refs: &mut Vec<Bsp2dRef>, orders: &[Vec<Bsp2dRef>]) -> Result<u16> {
+        for list in orders {
+            let Some(head) = list.first() else {
+                continue;
+            };
+            if let Some(starts) = self.at.get(&(head.plane, head.node)) {
+                if let Some(&s) = starts
+                    .iter()
+                    .find(|&&s| refs.get(s..s + list.len()) == Some(&list[..]))
+                {
+                    return Ok(s as u16);
+                }
+            }
+        }
+        let overlap = |list: &[Bsp2dRef]| {
+            (1..list.len().min(refs.len()) + 1)
+                .rev()
+                .find(|&k| refs[refs.len() - k..] == list[..k])
+                .unwrap_or(0)
+        };
+        let (list, k) = orders
+            .iter()
+            .map(|l| (l, overlap(l)))
+            .max_by_key(|&(_, k)| k)
+            .ok_or(Error::Invalid("a leaf's run has no order"))?;
+        let start = refs.len() - k;
+        if start + list.len() > MAX_INDEX + 1 {
+            return Err(too_big("2D reference", start + list.len()));
+        }
+        for r in &list[k..] {
+            self.at.entry((r.plane, r.node)).or_default().push(refs.len());
+            refs.push(*r);
+        }
+        Ok(start as u16)
     }
 }
 
@@ -581,7 +638,7 @@ impl Gather<'_> {
         if h.ref_count == 0 {
             return Ok(());
         }
-        let first = usize::from(h.first_ref);
+        let first = h.first_ref as usize;
         let refs = self
             .level
             .refs
@@ -601,17 +658,20 @@ impl Gather<'_> {
 }
 
 /// Merges `piece` (in the level's space) into `level`: its planes, 2D
-/// nodes, surfaces (material `material`, no breakable surface), edges,
-/// vertices and references appended, one copy of its 3D tree, and in place
+/// nodes, surfaces (material `material`, no breakable surface), edges and
+/// vertices appended, one copy of its 3D tree, and in place
 /// of each open leaf of the level that the piece's solid reaches, six
 /// nodes testing the piece's box whose outside keeps that leaf and whose
 /// inside is the copy. The copy's open leaves carry the references of
 /// every such level leaf whose planes their cells touch (the matcher tries
 /// each reference on the crossed plane and keeps a surface only when the
 /// point is on its polygon, so one a leaf doesn't border costs a lookup,
-/// no false hit). Nothing changes when the piece's solid reaches no open
-/// leaf, or when it fails (an index past what Halo 2's packed fields
-/// hold).
+/// no false hit). Each copied leaf's references (carried and its own) are
+/// one run of the block, shared with any leaf whose run holds the same
+/// ones ([`Runs`]): Halo 2 indexes the block with a `u16`, so the piece's
+/// block is not appended whole. Nothing changes when the piece's solid
+/// reaches no open leaf, or when it fails (an index past what Halo 2's
+/// packed fields hold).
 pub fn merge(level: &mut Bsp, piece: &Bsp, material: u16) -> Result<Merged> {
     merge_materials(level, piece, |_| material)
 }
@@ -632,7 +692,6 @@ pub(crate) fn merge_materials(
         surfaces: level.surfaces.len(),
         edges: level.edges.len(),
         vertices: level.vertices.len(),
-        refs: level.refs.len(),
     };
     let gate = base.planes + piece.planes.len();
     for (what, n, max) in [
@@ -650,7 +709,6 @@ pub(crate) fn merge_materials(
             base.vertices + piece.vertices.len(),
             MAX_INDEX + 1,
         ),
-        ("2D reference", base.refs + piece.refs.len(), MAX_INDEX + 1),
     ] {
         if n > max {
             return Err(too_big(what, n));
@@ -687,15 +745,6 @@ pub(crate) fn merge_materials(
         v.edge = v.edge.wrapping_add(base.edges as u32);
         v
     }));
-    out.refs.extend(piece.refs.iter().map(|r| Bsp2dRef {
-        plane: shift_flagged(r.plane, base.planes),
-        node: if r.node == u16::MAX {
-            r.node
-        } else {
-            shift_2d(r.target(), base).raw()
-        },
-    }));
-
     // The gate box: inside is every plane's back.
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     for v in &piece.vertices {
@@ -769,54 +818,57 @@ pub(crate) fn merge_materials(
         });
     }
     let mut merged = Merged::default();
+    let mut runs = Runs::new(&out.refs);
     for (j, src) in piece.leaves.iter().enumerate() {
         let carried = &gather.carried[j];
-        let leaf = if carried.is_empty() {
-            Leaf {
-                flags: src.flags,
-                ref_count: src.ref_count,
-                first_ref: if src.ref_count == 0 {
-                    u16::MAX
-                } else {
-                    shift(src.first_ref, base.refs)
-                },
-            }
+        let first = src.first_ref as usize;
+        let own: Vec<Bsp2dRef> = if src.ref_count == 0 {
+            Vec::new()
         } else {
-            let first = usize::from(src.first_ref);
-            let own = if src.ref_count == 0 {
-                &[][..]
-            } else {
-                piece
-                    .refs
-                    .get(first..first + usize::from(src.ref_count))
-                    .ok_or(Error::Invalid(
-                        "a piece leaf's references run past the block",
-                    ))?
-            };
-            let count = carried.len() + own.len();
-            let count = u8::try_from(count).map_err(|_| Error::TooBig {
-                what: "leaf 2D reference count",
-                value: count as u32,
-                max: 0xff,
-            })?;
-            let at = out.refs.len();
-            if at + usize::from(count) > MAX_INDEX + 1 {
-                return Err(too_big("2D reference", at + usize::from(count)));
-            }
-            out.refs.extend_from_slice(carried);
-            out.refs.extend(own.iter().map(|r| Bsp2dRef {
-                plane: shift_flagged(r.plane, base.planes),
-                node: if r.node == u16::MAX {
-                    r.node
-                } else {
-                    shift_2d(r.target(), base).raw()
-                },
-            }));
-            Leaf {
-                flags: src.flags | gather.host_flags[j],
-                ref_count: count,
-                first_ref: at as u16,
-            }
+            piece
+                .refs
+                .get(first..first + usize::from(src.ref_count))
+                .ok_or(Error::Invalid(
+                    "a piece leaf's references run past the block",
+                ))?
+                .iter()
+                .map(|r| Bsp2dRef {
+                    plane: shift_flagged(r.plane, base.planes),
+                    node: if r.node == u16::MAX {
+                        r.node
+                    } else {
+                        shift_2d(r.target(), base).raw()
+                    },
+                })
+                .collect()
+        };
+        let count = carried.len() + own.len();
+        let count = u8::try_from(count).map_err(|_| Error::TooBig {
+            what: "leaf 2D reference count",
+            value: count as u32,
+            max: 0xff,
+        })?;
+        // The level's references and the piece's lie on different planes
+        // (the piece's are appended), and the matcher keeps only those on
+        // the crossed plane, so either order of the two groups finds the
+        // same surface.
+        let orders: Vec<Vec<Bsp2dRef>> = match (carried.is_empty(), own.is_empty()) {
+            (_, true) => vec![carried.clone()],
+            (true, false) => vec![own],
+            (false, false) => vec![
+                carried.iter().chain(&own).copied().collect(),
+                own.iter().chain(carried).copied().collect(),
+            ],
+        };
+        let first_ref = if count == 0 {
+            0xffff
+        } else {
+            u32::from(runs.place(&mut out.refs, &orders)?)
+        };
+        let leaf = Leaf {
+            flags: src.flags | gather.host_flags[j],
+            ref_count: count,
+            first_ref,
         };
         out.leaves.push(leaf);
         merged

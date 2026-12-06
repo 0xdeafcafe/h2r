@@ -539,8 +539,8 @@ Accept writes the recipe. Here's views are the game's own (`render.toggle` `ligh
 
 | API | Methods |
 |---|---|
-| Have | `view.lighting`, `view.layers`, `tag.set`, `scenario.add`, `scenario.set`, `world.move`; `h2 lighting` (`--all`, `split`, `bake`); the game's `sim.lights`, `render.lights.mask`, `render.toggle`, `render.param`, `render.stats`, `profile.gpu`, `render.capture` |
-| Add to Studio | `light.sources`, `light.sun.set`, `light.view`, `light.bake`, `light.bake.status`, `light.bake.accept`, `clouds.params`, `clouds.set` |
+| Have | `view.lighting`, `view.layers`, `tag.set`, `scenario.add`, `scenario.set`, `world.move`, `clouds.params`, `clouds.set`; `h2 lighting` (`--all`, `split`, `bake`); the game's `sim.lights`, `render.lights.mask`, `render.toggle`, `render.param` (with `clouds.*`), `render.clouds`, `render.stats`, `profile.gpu`, `render.capture` |
+| Add to Studio | `light.sources`, `light.sun.set`, `light.view`, `light.bake`, `light.bake.status`, `light.bake.accept` |
 | Add to the game | `lightmap.swap {bsp, pages}`: a bake's pages without a reload |
 
 | Slice | What | Proof |

@@ -24,7 +24,7 @@ macro_rules! menu_items {
 }
 
 menu_items! {
-    NewMap => ("new-map", "File", "New map...", ""),
+    NewMap => ("new-map", "File", "New scenario...", ""),
     OpenSource => ("open-source", "File", "Open disc or map...", "Cmd+O"),
     OpenFolder => ("open-folder", "File", "Open maps folder...", ""),
     ExportMap => ("export-map", "File", "Export map...", "Shift+Cmd+S"),
@@ -101,6 +101,7 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
             detail: menu.into(),
             shortcut: shortcut.into(),
             target,
+            field: None,
         });
     };
     for &item in WindowItem::ALL {
@@ -115,6 +116,16 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         };
         add(id, label, menu, item.shortcut(app), target);
     }
+    for (id, title, action) in [
+        ("engine-vr", "VR", Action::OpenEngineVr),
+        ("engine-ui", "UI screens", Action::SetTool(crate::app::ToolKind::UiScreens)),
+        ("engine-hud", "HUD", Action::SetTool(crate::app::ToolKind::Hud)),
+    ] {
+        add(id, title, "Engine", "", BarTarget::Action(action));
+    }
+    add("text", "Text", "Content", "", BarTarget::Action(Action::OpenText));
+    add("new-cinematic", "New cinematic", "Cinematics", "", BarTarget::Action(Action::OpenCinematicDrafts { create: true }));
+    add("cinematic-drafts", "Cinematic drafts", "Cinematics", "", BarTarget::Action(Action::OpenCinematicDrafts { create: false }));
     let front = app.front_doc();
     let action = front
         .filter(|doc| app.in_game_available(*doc).is_ok())

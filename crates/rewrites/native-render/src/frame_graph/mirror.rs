@@ -15,7 +15,9 @@
 //!   plane at `height` is z in `[0, w]`. The programs are W-buffered, so
 //!   their z only clips (`shaders::vsh`, `xvs_fixup`); this makes that clip
 //!   the oblique near plane, and the depth stays w. The range's start is
-//!   [`OBLIQUE_LO`], the flag the vertex stage reads.
+//!   [`OBLIQUE_LO`], the flag the vertex stage reads. The program's
+//!   epilogue leaves the row as window z (`z c[10].z / w`), which the
+//!   vertex stage takes back to the row before the clip.
 //! - Winding is reversed (the camera's basis is mirrored), which
 //!   [`flip_winding`] turns for the stage's cull.
 //!
@@ -546,6 +548,50 @@ mod tests {
         assert!(!turned(&v), "a probe face");
         assert!(turned(&inputs(&request(3.0), &words, 2.0, None)), "a mirror");
         assert!(!turned(&request(3.0)), "the view");
+    }
+
+    /// What the rasterizer keeps of a world point through a mirror as the
+    /// translated programs draw it: the clip rows, the epilogue to window
+    /// coordinates (`mul oPos.xyz, r12, c[10]`, then `* 1/w + c[11]`), and
+    /// the vertex stage's fixup (`shaders::vsh::interp::fixup_w_buffer`).
+    fn kept(view: &ViewInputs, p: [f32; 3]) -> bool {
+        let c = &view.constants;
+        let r = clip(&c[..4], p);
+        let window: [f32; 4] = [
+            r[0] * c[10][0] / r[3] + c[11][0],
+            r[1] * c[10][1] / r[3] + c[11][1],
+            r[2] * c[10][2] / r[3] + c[11][2],
+            r[3],
+        ];
+        let surface = [view.guest_size.0 as f32, view.guest_size.1 as f32];
+        let (range, clamp) = view.w_clip.expect("a mirror's range");
+        let q = shaders::vsh::interp::fixup_w_buffer(window, surface, view.z_scale, range, clamp);
+        q[3] > 0.0 && q[2] >= 0.0 && q[2] <= q[3] && q[0].abs() <= q[3] && q[1].abs() <= q[3]
+    }
+
+    /// Delta Halo's lake (05a): the eye 60 units above the water, looking
+    /// across it at the cliffs on the far shore and the bank nearer in. A
+    /// cliff's face a hundred units high, 300 ahead, and the bank 150 ahead
+    /// and 15 high are in the mirror as the programs draw it, all of the way
+    /// up; nothing under the water is. The clip row's z leaves the program
+    /// as window z (times `c[10].z`, over w): read as the row itself, it
+    /// kept only a sliver at the waterline, `4 d² / far` high (45 units at
+    /// 300 ahead, 11 at 150, for this far plane).
+    #[test]
+    fn the_far_shore_is_in_the_mirror_through_the_programs_epilogue() {
+        let h = 2.0;
+        let mut cam = camera([0.0, 0.0, 62.0], [0.0, -1.0, -0.12]);
+        cam.far = 8000.0;
+        let view = ViewInputs::from_camera(&cam, (640, 480));
+        let mut constants = view.constants;
+        crate::program::set_game_view_block(&mut constants, &cam);
+        let mirrored = inputs(&view, &reflected(&constants, h), h, None);
+        for p in [[0.0, -300.0, h + 1.0], [0.0, -300.0, h + 50.0], [0.0, -300.0, h + 100.0], [0.0, -150.0, h + 15.0]] {
+            assert!(kept(&mirrored, p), "{p:?} is in the mirror");
+        }
+        for p in [[0.0, -300.0, h - 1.0], [0.0, -150.0, h - 5.0]] {
+            assert!(!kept(&mirrored, p), "{p:?} is under the water");
+        }
     }
 
     #[test]

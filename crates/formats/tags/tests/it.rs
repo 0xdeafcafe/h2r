@@ -7,6 +7,8 @@
 //! `[[test]]` of its own in Cargo.toml (the last test here fails until it
 //! has one or the other).
 
+#[path = "collision_leaves.rs"]
+mod collision_leaves;
 #[path = "map_build.rs"]
 mod map_build;
 #[path = "map_write.rs"]

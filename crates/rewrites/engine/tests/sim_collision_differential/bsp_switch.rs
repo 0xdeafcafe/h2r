@@ -96,7 +96,7 @@ fn compare_switch(oracle: &mut Oracle<'_>, c: &CpuAbi, m: &Ram<'_>, case: &str) 
     let (mut gc, mut gm) = (ir_cpu(c), m.clone());
     oracle.run(&mut gc, &mut gm, SWITCH.point.base);
     let (got, nm) = run_switch(oracle, c, m, case);
-    assert_eq!(got, gc, "{case}: CPU");
+    assert_eq!(unrecorded(got), unrecorded(gc), "{case}: CPU");
     let dead = (0, 0);
     for p in nm.touched(&gm, c.esp, dead) {
         assert_eq!(nm.get(p), gm.get(p), "{case}: byte at {p:#x}");

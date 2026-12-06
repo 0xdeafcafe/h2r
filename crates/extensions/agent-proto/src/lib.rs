@@ -506,6 +506,11 @@ pub mod method {
     /// `retail`, with why), its state hash, tier and bytes, and the bake
     /// queue (docs/extensions/agent/agent-api.md, "lighting").
     pub const LIGHTING_STATE: &str = "lighting.state";
+    /// The map's cloud layer: the layer in force, where it came from
+    /// (`package`, `level` or `none`), each link to a converted level's
+    /// own layer, and what did not read (docs/extensions/agent/agent-api-render.md,
+    /// "render.clouds").
+    pub const RENDER_CLOUDS: &str = "render.clouds";
     /// Start the game's own bake of the loaded BSPs: `{tier?}` (`draft`,
     /// `standard`, the default, or `final`).
     pub const LIGHTING_BAKE: &str = "lighting.bake";

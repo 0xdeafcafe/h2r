@@ -432,6 +432,34 @@ pub fn local_index(t: TagId) -> Option<usize> {
     (t.0 & 0xffff_0000 == LOCAL).then_some((t.0 & 0xffff) as usize)
 }
 
+/// The light references among a rebuilt fixture machine's attachments,
+/// for [`Converter::fixture`] to repoint at its coloured variants. Empty
+/// when the fixture attaches no light.
+pub(crate) fn fixture_light_slots<'a>(
+    record: &'a mut tags::defs::Record,
+    name: &str,
+) -> Result<Vec<&'a mut TagId>> {
+    use tags::defs::{Target, Val};
+    let light_group = FourCC(*b"ligh").as_u32();
+    let Some(Val::Block(attachments)) = record.at_mut("devi.obje.attachments") else {
+        return Err(Error::Invalid(format!("{name}: fixture attachments missing")));
+    };
+    let mut lights = Vec::new();
+    for attachment in attachments {
+        let Some(Val::Ref { group, target }) = attachment.at_mut("type") else {
+            return Err(Error::Invalid(format!("{name}: invalid fixture attachment")));
+        };
+        if *group != light_group {
+            continue;
+        }
+        let Target::Id(light) = target else {
+            return Err(Error::Invalid(format!("{name}: fixture light is unresolved")));
+        };
+        lights.push(light);
+    }
+    Ok(lights)
+}
+
 fn visit_ids(b: &mut Block, resolve: &mut impl FnMut(&mut TagId) -> Result<()>) -> Result<()> {
     for f in &mut b.fixups {
         match &mut f.kind {
@@ -2625,7 +2653,7 @@ impl<'a> Converter<'a> {
         tag: &Tag,
         lighting: Option<h1convert::fixture::Lighting>,
     ) -> Result<TagId> {
-        use tags::defs::{self, Defs, Target, Val};
+        use tags::defs::{self, Defs};
 
         if tag.group != h1map::Group::new(b"lifi") {
             return Err(Error::WrongGroup(tag.group.to_string(), *b"lifi"));
@@ -2646,29 +2674,18 @@ impl<'a> Converter<'a> {
         let owner = local_index(machine).expect("rebuilt fixture is local");
         let mut record = defs::from_built(machine_def, &self.tree.tags[owner].1.root)
             .map_err(|e| Error::Invalid(e.to_string()))?;
-        let Some(Val::Block(attachments)) = record.at_mut("devi.obje.attachments") else {
-            return Err(Error::Invalid(format!(
-                "{}: fixture attachments missing",
-                tag.name
-            )));
-        };
-        let mut light_count = 0;
-        for attachment in attachments {
-            let Some(Val::Ref { group, target }) = attachment.at_mut("type") else {
-                return Err(Error::Invalid(format!(
-                    "{}: invalid fixture attachment",
-                    tag.name
-                )));
-            };
-            if *group != light_group.as_u32() {
-                continue;
-            }
-            let Target::Id(light) = target else {
-                return Err(Error::Invalid(format!(
-                    "{}: fixture light is unresolved",
-                    tag.name
-                )));
-            };
+        let lights = fixture_light_slots(&mut record, &tag.name)?;
+        // A fixture with no light attachment converts as its machine.
+        // Halo 1's constructor (0x118e00) stores the tuple on the object
+        // (+0x1c4..+0x1d8); it shows only through the fixture's lights (no
+        // other instruction in the XBE's text addresses those words), so
+        // with none attached Halo 1 draws the model alone (deathisland's
+        // `light fixture wall2`).
+        if lights.is_empty() {
+            self.fixture_variants.insert(key, machine);
+            return Ok(machine);
+        }
+        for light in lights {
             let light_key = (*light, lighting.key());
             let variant = if let Some(&id) = self.fixture_variants.get(&light_key) {
                 id
@@ -2691,13 +2708,6 @@ impl<'a> Converter<'a> {
                 id
             };
             *light = variant;
-            light_count += 1;
-        }
-        if light_count == 0 {
-            return Err(Error::Invalid(format!(
-                "{}: authored fixture lighting has no attached light",
-                tag.name
-            )));
         }
         let root = defs::to_built(machine_def, &record, &mut |_| None)
             .map_err(|e| Error::Invalid(e.to_string()))?;

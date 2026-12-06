@@ -35,6 +35,7 @@ fn methods_as_commands(methods: &[MethodDef]) -> impl Iterator<Item = BarEntry> 
             detail: d.summary.into(),
             shortcut: String::new(),
             target: BarTarget::Registered(d.clone()),
+            field: None,
         })
 }
 
@@ -90,11 +91,18 @@ impl Api {
                     BarTarget::Registered(def) => command_methods::fields(def),
                     _ => Vec::new(),
                 };
-                json!({
+                let mut out = json!({
                     "id": row.id, "label": row.label, "kind": row.kind, "detail": row.detail,
                     "shortcut": row.shortcut, "enabled": !matches!(row.target, BarTarget::Disabled),
                     "fields": fields,
-                })
+                });
+                if let Some(f) = &row.field {
+                    out["field"] = json!({
+                        "tag": f.tag, "crumbs": f.crumbs, "value": f.value, "type": f.type_words,
+                        "path": f.path, "on": f.on, "matched": f.matched,
+                    });
+                }
+                out
             }).collect();
             return Ok(json!({"entries": entries}));
         }

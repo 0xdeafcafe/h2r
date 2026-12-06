@@ -50,6 +50,8 @@ pub enum Op {
         kind: VolumeKind,
         entry: Vec<u8>,
     },
+    /// Append a validated trigger-based transition between two BSPs.
+    BspLink(crate::volumes::BspSwitch),
     /// Set or clear (`None`) the area of netgame flag `index`
     /// (docs/formats/game-markers/gametype-markers.md).
     Area {
@@ -373,6 +375,10 @@ fn apply_all(
                     pair: *pair,
                     bytes: old,
                 }),
+            Op::BspLink(link) => scenario.add_bsp_link(*link).map(|entry| Undo::VolumeAdded {
+                kind: VolumeKind::BspSwitch,
+                entry,
+            }),
             Op::VolumeAdd { kind, entry } => {
                 scenario
                     .add_volume(*kind, entry.clone())

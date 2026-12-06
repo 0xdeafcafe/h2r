@@ -78,7 +78,7 @@ fn compare(
     let (mut gc, mut gm) = (ir_cpu(c), m.clone());
     oracle.run(&mut gc, &mut gm, entry);
     let (got, nm) = run_port(oracle, c, m, case, entry, sites, body);
-    assert_eq!(got, gc, "{case}: CPU");
+    assert_eq!(unrecorded(got), unrecorded(gc), "{case}: CPU");
     for p in nm.touched(&gm, c.esp, (0, 0)) {
         assert_eq!(nm.get(p), gm.get(p), "{case}: byte at {p:#x}");
     }
@@ -171,6 +171,10 @@ fn world(m: &mut Ram<'_>, rng: &mut Rng) {
 fn setup_cpu(rng: &mut Rng, entry: u32) -> CpuAbi {
     let mut c = entry_cpu(rng, entry);
     c.esp = STACK;
+    // The game's MXCSR, PE clear or sticky: the location wrappers name any
+    // other environment a gap (`queries::abi::regs::begin`), as the live
+    // game never runs one.
+    c.mxcsr = if rng.chance(2) { 0x1f80 } else { 0x1fa0 };
     c.eflags = (c.eflags & !0x8d5) | (rng.next() & 0x8d5);
     c
 }

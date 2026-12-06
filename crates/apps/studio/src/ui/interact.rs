@@ -16,6 +16,7 @@ use dear_imgui_rs::{Condition, DragDropTargetFlags, FocusedFlags, Key, Ui, sys};
 use map::TagId;
 
 use crate::app::Action;
+use crate::app::field_clip::FieldsClip;
 use crate::app::interact::{Payload, Target};
 use crate::app::shortcuts::{self, Chord, Context, Run};
 use crate::theme;
@@ -44,8 +45,42 @@ pub(crate) struct FieldPick {
     pub list: bool,
 }
 
+/// The field rows picked with Cmd/Ctrl-click or Shift-click in one element
+/// of a field panel: what Cmd+C copies as a group.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct RowPick {
+    pub tag: Option<TagId>,
+    /// The element's path with its trailing dot (empty for the root).
+    pub prefix: String,
+    /// The picked fields' names.
+    pub names: Vec<String>,
+    /// Where a Shift-click's range starts.
+    pub anchor: Option<String>,
+}
+
+impl RowPick {
+    /// The element's path without its trailing dot.
+    pub fn element(&self) -> String {
+        self.prefix.trim_end_matches('.').to_owned()
+    }
+}
+
+/// Fields a pasted group was asked to review for.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ReviewAsk {
+    pub tag: TagId,
+    pub element: String,
+    pub clip: FieldsClip,
+}
+
 #[derive(Default)]
 struct State {
+    /// The rows picked in a field panel ([`RowPick`]).
+    rows: RowPick,
+    /// The field group the clipboard holds, for the row menu's Paste.
+    fields_clip: Option<FieldsClip>,
+    /// A paste of fields waiting for its review dialog.
+    review: Option<ReviewAsk>,
     /// What is being dragged.
     drag: Option<Payload>,
     /// A drag source was drawn this frame.
@@ -123,6 +158,10 @@ pub(crate) fn find(panel: Panel) {
     with(|s| s.find = Some((panel, 3)));
 }
 
+pub(crate) fn find_requested(panel: Panel) -> bool {
+    with(|s| s.find.is_some_and(|(target, _)| target == panel))
+}
+
 /// Before a panel's search box: give it the keyboard if Cmd+F asked.
 pub(crate) fn find_here(ui: &Ui, panel: Panel) {
     let asked = with(|s| match s.find {
@@ -140,6 +179,94 @@ pub(crate) fn find_here(ui: &Ui, panel: Panel) {
 /// A field panel's label was clicked.
 pub(crate) fn pick_field(tag: TagId, path: &str, list: bool) {
     with(|s| s.field = Some(FieldPick { tag, path: path.to_owned(), list }));
+}
+
+/// How a click on a row's label changes the picked rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pick {
+    /// Cmd/Ctrl-click: the row joins or leaves.
+    Toggle,
+    /// Shift-click: the rows from the anchor to this one.
+    Range,
+}
+
+/// A Cmd/Ctrl- or Shift-click on field `name` of the element with `prefix`.
+/// `order` is the element's pickable fields in row order; `seed` the row
+/// last picked alone, which starts a selection that has none.
+pub(crate) fn pick_row(tag: TagId, prefix: &str, name: &str, how: Pick, order: &[String], seed: Option<&str>) {
+    with(|s| {
+        let rows = &mut s.rows;
+        if rows.tag != Some(tag) || rows.prefix != prefix {
+            *rows = RowPick { tag: Some(tag), prefix: prefix.to_owned(), ..RowPick::default() };
+        }
+        if rows.names.is_empty()
+            && let Some(seed) = seed
+        {
+            rows.names.push(seed.to_owned());
+            rows.anchor = Some(seed.to_owned());
+        }
+        match how {
+            Pick::Toggle => {
+                match rows.names.iter().position(|n| n == name) {
+                    Some(i) => {
+                        rows.names.remove(i);
+                    }
+                    None => rows.names.push(name.to_owned()),
+                }
+                rows.anchor = Some(name.to_owned());
+            }
+            Pick::Range => {
+                let from = rows.anchor.clone().unwrap_or_else(|| name.to_owned());
+                let at = |n: &str| order.iter().position(|o| o == n);
+                if let (Some(a), Some(b)) = (at(&from), at(name)) {
+                    rows.names = order[a.min(b)..=a.max(b)].to_vec();
+                } else {
+                    rows.names = vec![name.to_owned()];
+                    rows.anchor = Some(name.to_owned());
+                }
+            }
+        }
+    });
+}
+
+/// Drop the picked rows (a plain click, Esc).
+pub(crate) fn clear_rows() {
+    with(|s| s.rows = RowPick::default());
+}
+
+pub(crate) fn row_picked(tag: TagId, prefix: &str, name: &str) -> bool {
+    with(|s| s.rows.tag == Some(tag) && s.rows.prefix == prefix && s.rows.names.iter().any(|n| n == name))
+}
+
+/// The rows picked, when any are.
+pub(crate) fn picked_rows() -> Option<RowPick> {
+    with(|s| (!s.rows.names.is_empty()).then(|| s.rows.clone()))
+}
+
+/// The field group the clipboard holds this frame.
+pub(crate) fn note_fields_clip(clip: Option<&FieldsClip>) {
+    with(|s| {
+        if s.fields_clip.as_ref() != clip {
+            s.fields_clip = clip.cloned();
+        }
+    });
+}
+
+pub(crate) fn fields_clip() -> Option<FieldsClip> {
+    with(|s| s.fields_clip.clone())
+}
+
+/// Ask for the paste review of `clip` onto the element at `element`.
+pub(crate) fn ask_review(tag: TagId, element: String, clip: FieldsClip) {
+    with(|s| s.review = Some(ReviewAsk { tag, element, clip }));
+}
+
+/// The review asked for, if it is for `tag`.
+pub(crate) fn take_review(tag: TagId) -> Option<ReviewAsk> {
+    with(|s| match &s.review {
+        Some(r) if r.tag == tag => s.review.take(),
+        _ => None,
+    })
 }
 
 pub(crate) fn picked_field() -> Option<FieldPick> {

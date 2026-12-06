@@ -2741,8 +2741,17 @@ struct RelitBatch {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum BatchTextures {
     Resident(wgpu::BindGroup),
-    /// The page (retail or relit) is resident. Target 1 is pinned per draw.
-    Accumulation { page: Option<wgpu::TextureView> },
+    /// A program that samples the texture accumulation target, whose group
+    /// is made per draw with the target the frame pins
+    /// ([`ProgramSet::accumulation_group`]). The rest is resident: the
+    /// page (retail or relit), and the sun split's direct page or the
+    /// bundle page's layers when the batch draws them (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+    /// "What layer 3 draws").
+    Accumulation {
+        page: Option<wgpu::TextureView>,
+        direct: Option<wgpu::TextureView>,
+        layers: Option<crate::bundle_world::BundleLayers>,
+    },
 }
 
 impl BatchTextures {
@@ -3002,7 +3011,7 @@ impl Gpu {
     fn batch_binding(&self, device: &wgpu::Device, page: Option<&wgpu::TextureView>) -> Option<BatchTextures> {
         if self.program.texaccum_stages().contains(&true) {
             if self.program.samples_lightmap() && page.is_none() { return None; }
-            Some(BatchTextures::Accumulation { page: page.cloned() })
+            Some(BatchTextures::Accumulation { page: page.cloned(), direct: None, layers: None })
         } else {
             self.textures(device, page).map(BatchTextures::Resident)
         }
@@ -3743,6 +3752,9 @@ impl ProgramSet {
         bundle: Option<&content::lightmap_bundle::Bundle>,
     ) {
         self.h3 = crate::h3::world::H3World::new(device, queue, world, looks, map_image, bundle, crate::h3::world::Camera::of(bundle));
+        if let Some(h) = &mut self.h3 {
+            h.drive(bundle);
+        }
     }
 
     /// Whether `material` draws as a family look (Halo 1's or Halo 3's),
@@ -3942,9 +3954,6 @@ impl ProgramSet {
             if gpu.program.pixel_options.sun_stage.is_none() {
                 return Err("a world material that samples the lightmap is not a sun program");
             }
-            if gpu.program.texaccum_stages().contains(&true) {
-                return Err("a world material that samples the lightmap also accumulates");
-            }
             if gpu.has_frames() {
                 return Err("a world material that samples the lightmap also binds animated frames");
             }
@@ -3958,8 +3967,11 @@ impl ProgramSet {
             let group = match groups.get(&(batch.material, key)) {
                 Some(group) => group.clone(),
                 None => {
-                    let group = gpu.textures_sun(device, Some(i), Some(d)).ok_or("sun binding unavailable")?;
-                    let group = BatchTextures::Resident(group);
+                    let group = if gpu.program.texaccum_stages().contains(&true) {
+                        BatchTextures::Accumulation { page: Some(i.clone()), direct: Some(d.clone()), layers: None }
+                    } else {
+                        BatchTextures::Resident(gpu.textures_sun(device, Some(i), Some(d)).ok_or("sun binding unavailable")?)
+                    };
                     groups.insert((batch.material, key), group.clone());
                     group
                 }
@@ -4021,9 +4033,6 @@ impl ProgramSet {
             if gpu.program.pixel_options.lightmap_arm.is_none() {
                 return Err("a world material that samples the lightmap is not a bundle program");
             }
-            if gpu.program.texaccum_stages().contains(&true) {
-                return Err("a world material that samples the lightmap also accumulates");
-            }
             if gpu.has_frames() {
                 return Err("a world material that samples the lightmap also binds animated frames");
             }
@@ -4039,8 +4048,14 @@ impl ProgramSet {
                     let mut made = Vec::with_capacity(2);
                     for n in 0..2 {
                         let layers = out.layers(key.page, n).ok_or("bundle page missing")?;
-                        let group = gpu.textures_bundle(device, Some(page), &layers).ok_or("bundle binding unavailable")?;
-                        made.push(BatchTextures::Resident(group));
+                        // An accumulating pass (a lighting pass over the
+                        // colour its layer-1 pass left in the target) binds
+                        // the target per draw, beside these layers.
+                        made.push(if gpu.program.texaccum_stages().contains(&true) {
+                            BatchTextures::Accumulation { page: Some(page.clone()), direct: None, layers: Some(layers) }
+                        } else {
+                            BatchTextures::Resident(gpu.textures_bundle(device, Some(page), &layers).ok_or("bundle binding unavailable")?)
+                        });
                     }
                     let pair: [BatchTextures; 2] = made.try_into().map_err(|_| "bundle binding unavailable")?;
                     groups.insert((batch.material, key), pair.clone());
@@ -4102,13 +4117,17 @@ impl ProgramSet {
         self.batch_groups.get(index)?.as_ref()
     }
 
+    /// The group of an [`BatchTextures::Accumulation`] batch of `material`
+    /// with `target` at its accumulation stages and the batch's `page`,
+    /// `direct` page and bundle `layers`.
     pub(crate) fn accumulation_group(
-        &self, device: &wgpu::Device, material: u16, page: Option<&wgpu::TextureView>, target: &wgpu::TextureView,
+        &self, device: &wgpu::Device, material: u16, page: Option<&wgpu::TextureView>,
+        direct: Option<&wgpu::TextureView>, layers: Option<&crate::bundle_world::BundleLayers>, target: &wgpu::TextureView,
     ) -> Option<wgpu::BindGroup> {
         let gpu = self.materials.get(&material)?;
         let supplied = gpu.program.texaccum_stages().into_iter().enumerate()
             .filter(|(_, on)| *on).map(|(n, _)| (n, target.clone())).collect();
-        gpu.textures_supplied(device, page, &supplied)
+        gpu.textures_with(device, page, &supplied, [None; 4], direct, layers)
     }
 
     /// The program material `material` draws with, if it has one.
@@ -4458,8 +4477,9 @@ impl ProgramSet {
             uploads.write(&buffer, offset, &bytes);
         }
         if let Some(h) = &self.h3 {
-            let (buffer, offset, bytes) = h.frame_write(view);
-            uploads.write(&buffer, offset, &bytes);
+            for (buffer, offset, bytes) in h.frame_write(view) {
+                uploads.write(&buffer, offset, &bytes);
+            }
         }
         let bytes = view_bytes(view);
         for (buffer, offset, block) in self.stipple_writes(view, selection, &bytes[VIEW_PREFIX + 32..]) {
@@ -4508,7 +4528,7 @@ impl ProgramSet {
         let (viewport, pixel) = rest.split_at(32);
         let mut writes = self.sampled_writes(view, selection);
         writes.extend(self.h1.as_ref().map(|h| h.frame_write(view)));
-        writes.extend(self.h3.as_ref().map(|h| h.frame_write(view)));
+        writes.extend(self.h3.iter().flat_map(|h| h.frame_write(view)));
         writes.extend(self.stipple_writes(view, selection, pixel));
         for material in selection.materials.keys() {
             if selection.constants.contains_key(material) || self.materials[material].program.needs_texaccum() {
@@ -5989,6 +6009,127 @@ mod tests {
     #[test]
     fn combined_world_packets_sample_each_copys_accumulation_level_in_guest_texels() {
         draw_world_samples(true);
+    }
+
+    /// A lighting pass over its layer-1 colour: stage 0 the texture
+    /// accumulation target, stage 1 the lightmap (`t0 * t1`), the shape
+    /// of `opaque\tex_bump_detail_blend_detail`'s lit pass, compiled with
+    /// the lightmap at stage 1 replaced (by the bundle's arm under
+    /// [`bundle_scope`], else by the sun split's `I + D * S`).
+    fn accumulating_lit_program(bundle: bool) -> MaterialProgram {
+        use psh::bits::{REG_T0, REG_T1, TEX_PROJECT2D, texture_modes};
+        let shader = PixelShaderDef {
+            final_inputs_abcd: u32::from(REG_T0) << 24 | u32::from(REG_T1) << 16,
+            texture_modes: texture_modes([TEX_PROJECT2D, TEX_PROJECT2D, 0, 0]),
+            ..Default::default()
+        };
+        let look = PassLook {
+            textures: [Stage::Engine(crate::object_program::TEXACCUM_TEXTURE), Stage::Lightmap, Stage::Empty, Stage::Empty],
+            pixel_shader: shader.to_bytes(),
+            ..plain_look()
+        };
+        let _bundle = bundle.then(bundle_scope);
+        compile_with_sun(&look, &plain_program(), None, stage_dims(&look), Some(1)).expect("compiles")
+    }
+
+    /// One wall of material 0 on lightmap page 0, and its key.
+    fn one_lit_wall() -> (World, LightmapKey) {
+        use crate::world::{PartInput, Placement, SectionInput, WorldBuilder};
+        let key = LightmapKey { page: 0, palette: Some(0) };
+        let wall = SectionInput {
+            positions: vec![[10.0, 2.0, -2.0], [10.0, -2.0, -2.0], [10.0, 2.0, 2.0], [10.0, -2.0, 2.0]],
+            uvs: vec![[0.5; 2]; 4],
+            lightmap_uvs: vec![[0.5; 2]; 4],
+            normals: vec![[-1.0, 0.0, 0.0]; 4],
+            parts: vec![PartInput { material: 0, transparent: false, triangles: vec![[0, 1, 2], [1, 3, 2]] }],
+            ..Default::default()
+        };
+        let mut b = WorldBuilder::new();
+        b.add_section(Owner::Cluster(0), &wall, &Placement::IDENTITY, Some(key));
+        (b.finish(), key)
+    }
+
+    /// A 4x2 view standing in for the texture accumulation target.
+    fn accumulation_target(device: &wgpu::Device) -> wgpu::TextureView {
+        device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("test texaccum"),
+                size: wgpu::Extent3d { width: 4, height: 2, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            })
+            .create_view(&Default::default())
+    }
+
+    #[test]
+    fn a_bundle_takes_a_lightmap_pass_that_reads_the_accumulation_target() {
+        use content::lightmap_bundle::{Bundle, Level, Manifest, Page};
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            return;
+        };
+        let program = accumulating_lit_program(true);
+        assert!(program.pixel_options.lightmap_arm.is_some(), "the bundle's arm is at the lightmap");
+        assert_eq!(program.texaccum_stages(), [true, false, false, false]);
+        let (world, _) = one_lit_wall();
+        let mut set = ProgramSet::new(
+            &ctx.device, &ctx.queue, &world, [(0, program)].into(),
+            &mut |_| None, &mut |_| Some(Image::solid([10, 50, 90, 255])),
+        );
+        let level = Level { ambient: vec![0], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };
+        let bundle = Bundle {
+            manifest: Manifest::new("test", 0, 0, 0, content::Sha256([0; 32]), "draft", 1, Vec::new()),
+            pages: vec![Page { index: 0, width: 1, height: 1, mips: vec![level] }],
+            sh_pages: Vec::new(),
+            streams: Vec::new(),
+        };
+        set.install_bundle(&ctx.device, &ctx.queue, &world, &bundle, [0.0; 3], None)
+            .expect("an accumulating lightmap pass takes the bundle");
+        let target = accumulation_target(&ctx.device);
+        let installed = set.bundle.as_ref().expect("installed");
+        for arm in &installed.batches {
+            let Some(BatchTextures::Accumulation { page, direct, layers }) = &arm[0] else {
+                panic!("the batch's group is made per draw, with the target");
+            };
+            assert!(page.is_some() && direct.is_none());
+            let layers = layers.as_ref().expect("the bundle page's layers");
+            assert_eq!(&layers.views, &installed.pages[&0], "the layers of the page the batch samples");
+            assert!(set.accumulation_group(&ctx.device, 0, page.as_ref(), None, Some(layers), &target).is_some());
+        }
+        assert_ne!(installed.batches[0][0], installed.batches[1][0], "Retail and Dynamic bind their own blocks");
+        // Without the bundle the same program draws the retail page through
+        // the black layers.
+        let Some(BatchTextures::Accumulation { page, layers: None, .. }) = &set.batch_groups[0] else {
+            panic!("the retail group is made per draw too");
+        };
+        assert!(set.accumulation_group(&ctx.device, 0, page.as_ref(), None, None, &target).is_some());
+    }
+
+    #[test]
+    fn a_sun_split_takes_a_lightmap_pass_that_reads_the_accumulation_target() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            return;
+        };
+        let program = accumulating_lit_program(false);
+        assert!(program.pixel_options.sun_stage.is_some());
+        let (world, key) = one_lit_wall();
+        let mut set = ProgramSet::new(
+            &ctx.device, &ctx.queue, &world, [(0, program)].into(),
+            &mut |_| None, &mut |_| Some(Image::solid([10, 50, 90, 255])),
+        );
+        let indirect = HashMap::from([(key, Image::solid([40, 40, 40, 255]))]);
+        let direct = HashMap::from([(key, Image::solid([200, 180, 160, 255]))]);
+        set.install_sun(&ctx.device, &ctx.queue, &world, &[indirect, direct], [0.0, 0.0, 1.0])
+            .expect("an accumulating lightmap pass takes the split");
+        let Some(BatchTextures::Accumulation { page, direct, layers: None }) = &set.sun.as_ref().expect("installed").batches[0] else {
+            panic!("the batch's group is made per draw, with the target");
+        };
+        assert!(page.is_some() && direct.is_some(), "the indirect and direct pages");
+        let target = accumulation_target(&ctx.device);
+        assert!(set.accumulation_group(&ctx.device, 0, page.as_ref(), direct.as_ref(), None, &target).is_some());
     }
 
     fn draw_world_samples(accumulation: bool) {

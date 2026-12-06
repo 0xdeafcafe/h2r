@@ -1,0 +1,243 @@
+//! Bitmap and model previews shared by the library hover and tag form.
+use std::sync::Arc;
+
+use dear_imgui_rs::Ui;
+use dear_imgui_wgpu::ExternalTextureId;
+use map::TagId;
+use scenario_edit::native_view::preview::{self, Matrix, Piece};
+use tags::localization::StringId;
+use tags::object::Context;
+use tags::repo::TagKey;
+
+use crate::App;
+use crate::app::map_pack::Picture;
+use crate::app::{tag_api, tag_browse};
+use crate::theme;
+use crate::viewport::Gpu;
+
+use super::super::map_list::MapListUi;
+
+type PreviewKey = (Option<std::path::PathBuf>, Option<String>, TagKey);
+
+enum Media {
+    Image(Arc<Picture>),
+    Model {
+        id: ExternalTextureId,
+        _texture: wgpu::Texture,
+    },
+}
+
+#[derive(Default)]
+pub(in crate::ui) struct Visual {
+    current: Option<(PreviewKey, Result<Media, String>)>,
+}
+
+impl Visual {
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::ui) fn draw(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        key: &TagKey,
+        gpu: &mut Gpu<'_>,
+        pictures: &mut MapListUi,
+        slot: &str,
+        edge: f32,
+    ) {
+        let kind = crate::app::kinds::kind(key.group);
+        let bitmap = key.group.0 == *b"bitm";
+        if !bitmap
+            && key.group.0 != *b"mode"
+            && kind.preview != crate::app::kinds::Preview::ModelRender
+        {
+            return;
+        }
+        let cache_key = (
+            app.source().map(|source| source.path().to_path_buf()),
+            app.shown_map_name().map(str::to_owned),
+            key.clone(),
+        );
+        if self
+            .current
+            .as_ref()
+            .is_none_or(|(old, _)| old != &cache_key)
+        {
+            if let Some((_, Ok(Media::Model { id, .. }))) = self.current.take() {
+                let _ = gpu.renderer.unregister_external_texture(id);
+            }
+            pictures.forget(gpu, slot);
+            self.current = Some((cache_key, read(app, key, bitmap, gpu)));
+        }
+        match self.current.as_ref().map(|(_, value)| value) {
+            Some(Ok(Media::Image(pic))) => {
+                if let Some(tex) = pictures.picture(gpu, slot, pic) {
+                    let scale = edge.min(ui.content_region_avail()[0])
+                        / pic.width.max(pic.height).max(1) as f32;
+                    let scale = scale.min(1.0);
+                    ui.image(tex, [pic.width as f32 * scale, pic.height as f32 * scale]);
+                }
+            }
+            Some(Ok(Media::Model { id, .. })) => {
+                let width = edge.min(ui.content_region_avail()[0]);
+                ui.image(id.texture_id(), [width, width * 0.75]);
+            }
+            Some(Err(message)) => ui.text_wrapped(message),
+            None => {}
+        }
+    }
+}
+
+fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>) -> Result<Media, String> {
+    let (mut map, mut files, id) = app.tag_preview_source(key)?;
+    if bitmap {
+        let picture = tag_browse::bitmap_picture(&mut map, &mut files, id, 0)?;
+        return Ok(Media::Image(Arc::new(crate::app::assets::shrink(
+            &picture, 480,
+        ))));
+    }
+    let piece: Piece = match &key.group.0 {
+        b"mode" => preview::render_model(&mut map, &mut files, id)?,
+        b"hlmt" => {
+            let ctx = Context::read(&mut map).map_err(|e| e.to_string())?;
+            let resolved = ctx
+                .resolve_model(id, StringId(0))
+                .map_err(|e| e.to_string())?;
+            let model = resolved
+                .render_model
+                .ok_or("This tag has no render model")?;
+            preview::render_model(&mut map, &mut files, model.id)?
+        }
+        _ => {
+            let ctx = Context::read(&mut map).map_err(|e| e.to_string())?;
+            preview::object(&mut map, &ctx, &mut files, id, None)?
+        }
+    };
+    let bounds = piece.bounds().ok_or("This model has no visible bounds")?;
+    let camera = preview::framing(bounds, 0.8, 0.45);
+    let texture = preview::render(
+        gpu.device,
+        gpu.queue,
+        &[(&piece, Matrix::IDENTITY)],
+        &camera,
+        [384, 288],
+        [0.10, 0.11, 0.13],
+    );
+    let view = texture.create_view(&Default::default());
+    let id = gpu
+        .renderer
+        .register_external_texture(&view)
+        .map_err(|e| e.to_string())?;
+    Ok(Media::Model {
+        id,
+        _texture: texture,
+    })
+}
+
+type SoundKey = (Option<String>, TagId, u64);
+
+struct Audio {
+    id: TagId,
+    range: usize,
+    duration: u64,
+    waveform: Vec<[i16; 2]>,
+}
+
+#[derive(Default)]
+pub(super) struct Sound {
+    current: Option<(SoundKey, Result<Audio, String>)>,
+}
+
+impl Sound {
+    pub(super) fn draw(&mut self, ui: &Ui, app: &mut App, id: TagId, looping: bool) {
+        let key = (
+            app.shown_map_name().map(str::to_owned),
+            id,
+            app.shown_tags().rev(),
+        );
+        if self.current.as_ref().is_none_or(|(old, _)| old != &key) {
+            self.current = Some((key, audio(app, id, looping)));
+        }
+        let Some((_, current)) = self.current.as_ref() else {
+            return;
+        };
+        let audio = match current {
+            Ok(audio) => audio,
+            Err(message) => {
+                ui.text_wrapped(message);
+                return;
+            }
+        };
+        let caption = if looping {
+            "Play loop sample"
+        } else {
+            "Play preview"
+        };
+        if ui.button(caption)
+            && let Err(error) = app.sound_play(audio.id, audio.range, 0, 0)
+        {
+            app.error(error.to_string());
+        }
+        ui.same_line();
+        if ui.button("Stop preview") {
+            app.sound_stop();
+        }
+        ui.same_line();
+        ui.text_disabled(format!("{:.2} s", audio.duration as f64 / 1000.0));
+        let width = ui.content_region_avail()[0].clamp(1.0, 480.0);
+        let origin = ui.cursor_screen_pos();
+        let height = 48.0;
+        ui.dummy([width, height]);
+        let dl = ui.get_window_draw_list();
+        let mid = origin[1] + height * 0.5;
+        let step = width / audio.waveform.len().max(1) as f32;
+        dl.add_rect(
+            origin,
+            [origin[0] + width, origin[1] + height],
+            theme::RAISED,
+        )
+        .filled(true)
+        .build();
+        for (i, [lo, hi]) in audio.waveform.iter().enumerate() {
+            let x = origin[0] + i as f32 * step;
+            let top = mid - f32::from(*hi) / 32768.0 * height * 0.5;
+            let bottom = mid - f32::from(*lo) / 32768.0 * height * 0.5;
+            dl.add_rect([x, top], [x + step, bottom.max(top + 1.0)], theme::ACCENT)
+                .filled(true)
+                .build();
+        }
+    }
+}
+
+fn audio(app: &mut App, id: TagId, looping: bool) -> Result<Audio, String> {
+    let id = if looping {
+        let fields = tag_api::read_tag(app.shown_tags(), id)?;
+        fields["fields"]["tracks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|track| {
+                ["sound_loop", "sound_in", "sound_out"]
+                    .into_iter()
+                    .filter_map(|field| track[field].as_str())
+            })
+            .find_map(|reference| tag_api::find_tag(app.shown_tags(), reference))
+            .ok_or("This looping sound has no sound on its tracks")?
+    } else {
+        id
+    };
+    let info = app.sound_info(id).map_err(|error| error.to_string())?;
+    let range = info
+        .ranges
+        .iter()
+        .position(|permutations| !permutations.is_empty())
+        .ok_or("No sound permutations")?;
+    let clip = app
+        .sound_clip(id, range, 0)
+        .map_err(|error| error.to_string())?;
+    Ok(Audio {
+        id,
+        range,
+        duration: clip.duration_ms(),
+        waveform: clip.peaks(192),
+    })
+}

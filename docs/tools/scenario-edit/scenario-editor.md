@@ -502,6 +502,10 @@ cleared for 100 entries (`0x0015acf4`) and its loops do not check. No
 limit was found for starting locations, netgame flags or starting
 equipment.
 
+`Scenario::add` refuses an entry past the limit naming the
+block and the limit (`refused: the Netgame equipment block is at the
+engine's entry limit (100 entries)`).
+
 **Why growth is off by default.** The loader (`0x1228f0`) places the
 metadata at `base + (+0x1c) - (+0x18)`, so growing both by the same amount
 keeps every tag where it was. It allocates `+0x1c` from the low end of the

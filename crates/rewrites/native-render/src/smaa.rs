@@ -205,12 +205,25 @@ impl Smaa {
     pub fn apply(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, scene: &Target) -> u64 {
         assert_eq!(scene.format, COLOUR_FORMAT, "smaa: the scene's colour is {:?}", scene.format);
         assert_eq!(scene.level, 0, "smaa: the scene's colour is mip level {}", scene.level);
-        self.sized(device, scene.size);
+        self.apply_to(device, encoder, &scene.texture, &scene.view)
+    }
+
+    /// Smooth mip zero of a single-sample RGBA8 colour texture through its
+    /// unorm view. The texture must allow copies out and render attachments.
+    pub fn apply_to(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        texture: &wgpu::Texture,
+        unorm: &wgpu::TextureView,
+    ) -> u64 {
+        let size = (texture.width(), texture.height());
+        self.sized(device, size);
         let sized = self.sized.as_ref().expect("sized above");
         encoder.copy_texture_to_texture(
-            scene.image_copy(),
+            texture.as_image_copy(),
             sized.copy.as_image_copy(),
-            wgpu::Extent3d { width: scene.size.0, height: scene.size.1, depth_or_array_layers: 1 },
+            wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
         );
         let group = |a: &wgpu::TextureView, b: &wgpu::TextureView, c: &wgpu::TextureView| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -251,7 +264,7 @@ impl Smaa {
         let weigh = group(&sized.edges, &self.area, &self.search);
         pass("SMAA blend weights", &self.weights, &weigh, &sized.weights, true);
         let blend = group(&sized.copy_view, &sized.weights, &self.search);
-        pass("SMAA blend", &self.blend, &blend, &scene.view, false);
+        pass("SMAA blend", &self.blend, &blend, unorm, false);
         PASSES
     }
 }
