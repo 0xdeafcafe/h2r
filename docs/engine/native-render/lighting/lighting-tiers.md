@@ -141,9 +141,17 @@ shade = smoothstep(-half, half, sd)                  Retail, Vibey
 light = ambient_c * (1 + s * dot(vec_c, n - z)) + k_c * max(0, dot(sun.xyz, n)) * shade
 ```
 
-`edge` is 1 at the Retail tier. The `fwidth` floor keeps the edge one
-screen pixel wide at any distance, so no mip shows a stair. A bundle
-without the layer binds a one-texel `shade` whose formula returns `sun.w`.
+`edge` is 1 at the Retail tier. The `fwidth` floor (the larger of the two
+axes' derivatives) keeps the edge one screen pixel wide at any distance, so
+no mip shows a stair. Built in `xps_lm_shade_of` (`shaders::psh::wgsl`),
+sampled at the page's coordinates through the block's scale and offset
+(`bundle_world::page_block`).
+
+A page without the layer binds a one-texel
+`shade` and a block whose `h.w` is 0, and the arm draws `sun.w`, as a
+bundle with no layer always did. The arm's result keeps the
+`lightmap.scale` multiplier. A one-value page (one shade texel) is a soft
+texel (`irradiance::soft_texel`), which returns that value.
 
 ### Density per page
 
@@ -176,12 +184,14 @@ of version 2 is refused the same way and is imported again.
 
 **Crop.** A page's layers cover the bounding rectangle of its covered
 texels plus the gutter (`shade::crop`); the manifest gives the rectangle,
-and the arm's block, which is per page (`bundle_world::BundleLayers::block`),
-carries the scale and offset from page coordinates. Page numbers, charts
-and the `1f` coordinates stay retail's. The `shade` layers are cropped;
-the base layers stay whole pages until the arm's block carries the crop
-(slice 3), so the arm that draws `sun.w` reads a version 3 bundle as it
-read version 2.
+and the arm's block, which is per page (`bundle_world::BundleLayers::block`,
+made by `bundle_world::page_block`), carries the scale and offset from page
+coordinates: `(pw / w, ph / h)` and `(-x / w, -y / h)` for the crop
+`[x, y, w, h]` of a `pw` by `ph` page (`LightmapArmBlock::with_shade`).
+Page numbers, charts and the `1f` coordinates stay retail's. The `shade`
+layers are cropped and drawn from their crop; the base layers are whole
+pages, so the block has the one crop, the shade layer's. Cropping the base
+layers is not built.
 
 ### No leaks, no seams
 
@@ -333,7 +343,7 @@ stopped at once.
 | 0 | Measure | Sonnet | the census prints each page's covered rectangle, coverage and texel size in world units, and `h2 lighting measure` the baked bundles' populated texels, rectangles and sun share; a note with the tiers' costs ([note](../notes/2026-12-06-lightmap-coverage.md) holds what has run) | `receivers_mesh` census tests on invented pages | `profile.gpu` over Retail, Vibey and Dynamic, flat at 4K and in a two-eye draw; `host.memory`; the manifest's `k` against mean `ambient` on 05a |
 | 1 | Leak-free receivers (built) | Opus | the first three rows and the mip row of "No leaks, no seams"; "Smooth normals" | the no-leak room; an edge texel is sampled, not filled; a ray that starts inside a solid is void; a texel normal is smooth across a facet edge | bake; `render.compare` against the old bundle at wall feet |
 | 2 | The shade layer, baked (built) | Opus | hard rays, bisect, distance, penumbra, the picker, the crop, bundle version 3 | "Proofs" on the baked layers through `lightmap_bundle::irradiance`; the picker holds a byte limit | bake: seconds and bytes a BSP against the note |
-| 3 | The arm draws it | Sonnet | `bundle_world`'s sixth view, the crop in the block, the smoothstep | `shaders/tests/lightmap_arm.rs`: the draw equals the CPU reference; version 2 draws retail, named once | `render.capture` pairs Retail against Rebaked; `profile.gpu`; `sim.hashes` equal |
+| 3 | The arm draws it (built) | Sonnet | `bundle_world`'s sixth view, the crop in the block, the smoothstep | `shaders/tests/lightmap_arm.rs`: the draw equals the CPU reference; version 2 draws retail, named once | `render.capture` pairs Retail against Rebaked; `profile.gpu`; `sim.hashes` equal |
 | 4 | Stitch and channels | Sonnet | the seam stitch; `sky`, `contact`, `bounce` | the seam room; a sealed room's `sky` is 0, an open floor's 1; a red wall's floor has `bounce` above 0 | bake; each channel's mean a BSP in the bake's line of `run.log` |
 | 5 | Vibey's look | Sonnet | the block's terms, the recipe's `look`, `lighting.look` | identity terms draw Retail's pixels; each term against its formula on the CPU | a sheet a term on 05a and 03a for the owner; `profile.gpu` |
 | 6 | Static shade and caster map | Opus | row 1 of "Dynamic", the baked shade past the last cascade | invented wall, floor and box: with the sun as baked the wall's edge equals Retail's and the box's shadow falls over it; turned, the cascades draw both | `profile.gpu` flat and two-eye against slice 0; `render.sun` sweep captures |

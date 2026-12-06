@@ -579,6 +579,21 @@ mod tests {
         assert!(why.contains("old.h2lm: baked before page units"), "{why}");
     }
 
+    /// A version 2 bundle (no `shade` layers) is refused by name, with the
+    /// words that say to bake it again: the BSP draws retail
+    /// (lighting-tiers.md, "Density per page").
+    #[test]
+    fn a_version_2_bundle_is_refused_by_name_and_the_bsp_draws_retail() {
+        let dir = Temp::new();
+        let path = write_bundle(&dir.0, "v2.h2lm", 89);
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes[4..8].copy_from_slice(&2u32.to_le_bytes());
+        std::fs::write(&path, bytes).unwrap();
+        let Err(why) = read_bundle(&dir.0, "invented", 1, 89, 71, None) else { panic!("a version 2 bundle was taken") };
+        let why = format!("{why:#}");
+        assert!(why.contains("v2.h2lm") && why.contains("version 2") && why.contains("bake it again"), "{why}");
+    }
+
     /// A bundle of the same structure for another state is taken, stale;
     /// with the matching one there too, the matching one is taken however
     /// old it is.

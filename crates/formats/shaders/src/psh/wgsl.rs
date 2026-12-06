@@ -306,10 +306,17 @@ pub struct LightmapArm {
 /// does not read) and the local lights' ([`LOCAL_RECEIVE_BINDINGS`]): the
 /// bundle page's `ambient` (`Rgb9e5Ufloat`), `red`, `green`, `blue` and
 /// `sun0` (`Rgba8Snorm`) layers, each a `texture_2d<f32>` sampled with the
-/// lightmap stage's sampler, then the arm's block ([`LightmapArmBlock`]).
-pub const LIGHTMAP_ARM_BINDINGS: [u32; 6] = [16, 17, 18, 19, 20, 21];
+/// lightmap stage's sampler, then the baked `shade` layer (`Rg8Unorm`, the
+/// first sun's, over the page's crop: a one-texel layer where the page has
+/// none), then the arm's block ([`LightmapArmBlock`]).
+pub const LIGHTMAP_ARM_BINDINGS: [u32; 7] = [16, 17, 18, 19, 20, 21, 22];
 
-/// The uniform block at the last of [`LIGHTMAP_ARM_BINDINGS`] (`XpsLmArm`).
+/// `SPREAD`: the shade texels on each side of a sun's edge the `shade`
+/// layer's distance spans (`content::lightmap_bundle::SHADE_SPREAD`).
+pub const SHADE_SPREAD: f32 = 4.0;
+
+/// The uniform block at the last of [`LIGHTMAP_ARM_BINDINGS`] (`XpsLmArm`),
+/// one per bundle page: the page's crop is in it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LightmapArmBlock {
     /// `rgb`: `k`, the sky light's colour times its power; `w`: 1 where the
@@ -327,17 +334,50 @@ pub struct LightmapArmBlock {
     /// it ([`LIGHTMAP_ARM_WGSL`]'s `xps_lm_live_sun`), so the sun's facing
     /// follows the live sun; with `w` 0 the layer's baked facing stays.
     pub d: [f32; 4],
+    /// `xy`: the scale and `zw` the offset from the lightmap stage's page
+    /// coordinates to the `shade` layer's (`uv * scale + offset`, the
+    /// crop's rectangle over the page, `[x, y, w, h]` of `pw` by `ph`:
+    /// `(pw / w, ph / h)` and `(-x / w, -y / h)`).
+    pub c: [f32; 4],
+    /// `xy`: the `shade` layer's size in texels at mip 0; `z`: `edge`, the
+    /// tier's penumbra multiplier (1 at Retail); `w`: 1 where the page has
+    /// a `shade` layer, 0 where the arm draws `sun.w` as the shade.
+    pub h: [f32; 4],
 }
 
 impl LightmapArmBlock {
     /// The block's size in bytes.
-    pub const SIZE: usize = 48;
+    pub const SIZE: usize = 80;
 
     /// The block of a bundle whose sun is `k` (colour times power) and
     /// whose vectors are stored over `s`, shaded by the cascades when
     /// `live` (Lighting Dynamic) and by the baked `V` otherwise.
     pub fn bundle(k: [f32; 3], s: f32, live: bool) -> Self {
-        Self { k: [k[0], k[1], k[2], 1.0], p: [s, if live { 1.0 } else { 0.0 }, 0.0, 0.0], d: [0.0; 4] }
+        Self {
+            k: [k[0], k[1], k[2], 1.0],
+            p: [s, if live { 1.0 } else { 0.0 }, 0.0, 0.0],
+            d: [0.0; 4],
+            c: [1.0, 1.0, 0.0, 0.0],
+            h: [1.0, 1.0, 1.0, 0.0],
+        }
+    }
+
+    /// This block with the page's `shade` layer: `size` its mip 0 in texels
+    /// and `crop` its rectangle `[x, y, w, h]` in page texels over a page
+    /// of `page` texels. Without this the block's page has no layer and
+    /// the arm draws `sun.w`.
+    pub fn with_shade(mut self, page: [u32; 2], crop: [u32; 4], size: [u32; 2]) -> Self {
+        let [x, y, w, h] = crop.map(|v| v as f32);
+        let (w, h) = (w.max(1.0), h.max(1.0));
+        self.c = [page[0] as f32 / w, page[1] as f32 / h, -x / w, -y / h];
+        self.h = [size[0] as f32, size[1] as f32, self.h[2], 1.0];
+        self
+    }
+
+    /// This block with the tier's penumbra multiplier (1 at Retail).
+    pub fn with_edge(mut self, edge: f32) -> Self {
+        self.h[2] = edge;
+        self
     }
 
     /// This block with the direction towards the sun the bundle's sun layer
@@ -364,7 +404,7 @@ impl LightmapArmBlock {
 
     /// The uniform buffer bytes in WGSL member order.
     pub fn to_bytes(&self) -> Vec<u8> {
-        self.k.iter().chain(&self.p).chain(&self.d).flat_map(|f| f.to_le_bytes()).collect()
+        self.k.iter().chain(&self.p).chain(&self.d).chain(&self.c).chain(&self.h).flat_map(|f| f.to_le_bytes()).collect()
     }
 }
 
@@ -379,13 +419,33 @@ struct XpsLmArm {
     // xyz: the world direction towards the sun the sun layer was baked
     // with; w: 1 when it is known.
     d: vec4f,
+    // xy: scale, zw: offset, from page coordinates to the shade layer's.
+    c: vec4f,
+    // xy: the shade layer's size; z: edge (1 at Retail); w: 1 where the
+    // page has a shade layer.
+    h: vec4f,
 }
+const XPS_LM_SPREAD: f32 = 4.0;
 @group(1) @binding(16) var xps_lm_ambient: texture_2d<f32>;
 @group(1) @binding(17) var xps_lm_red: texture_2d<f32>;
 @group(1) @binding(18) var xps_lm_green: texture_2d<f32>;
 @group(1) @binding(19) var xps_lm_blue: texture_2d<f32>;
 @group(1) @binding(20) var xps_lm_sun: texture_2d<f32>;
-@group(1) @binding(21) var<uniform> xps_lm: XpsLmArm;
+@group(1) @binding(21) var xps_lm_shade: texture_2d<f32>;
+@group(1) @binding(22) var<uniform> xps_lm: XpsLmArm;
+
+// The sun's shade from a shade texel's [d, p] (the CPU reference is
+// content::lightmap_bundle::irradiance::shade_of): sd is the signed
+// distance to the edge in shade texels, lit side positive, hw the edge's
+// half width, at least `fl`, the screen pixel's half footprint.
+fn xps_lm_shade_of(dp: vec2f, fl: f32) -> f32 {
+    let sd = (dp.x - 0.5) * 2.0 * XPS_LM_SPREAD;
+    let hw = max(dp.y * XPS_LM_SPREAD * xps_lm.h.z, fl);
+    if hw > 0.0 {
+        return smoothstep(-hw, hw, sd);
+    }
+    return select(select(0.5, 0.0, sd < 0.0), 1.0, sd > 0.0);
+}
 
 // A bump texel's direction, or the flat normal where it has none.
 fn xps_lm_normal(v: vec3f) -> vec3f {
@@ -1617,8 +1677,15 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                             None => "vec3f(0.0, 0.0, 1.0)".to_string(),
                         };
                         let layer = |t: &str| format!("{func}({t}, xps_samp{i}, suv{lod})");
+                        // The edge is never narrower than a screen pixel
+                        // (a compute entry has no derivatives: no floor).
+                        let floor = if options.explicit_lod {
+                            "        let lm_fl = 0.0;\n"
+                        } else {
+                            "        let lm_fw = fwidth(cuv * xps_lm.h.xy);\n        let lm_fl = 0.5 * max(lm_fw.x, lm_fw.y);\n"
+                        };
                         format!(
-                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let page = {};\n        let lm_a = {};\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_baked = {};\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lm_n = {normal};\n        let lit = xps_sun_lit(xps_frag, lm_n);\n        let live = xps_lm.p.y > 0.5;\n        let shade = select(lm_baked.w, lit, live);\n        let lm_s = select(lm_baked, xps_lm_live_sun(lm_baked, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), live);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e = xps_lightmap_irradiance(XPS_LM_HALO2, lm_a, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, xps_lm.k.rgb, shade);\n        t{i} = select(page, vec4f(xps_lm_encode(e), page.a), xps_lm.k.w > 0.5);\n    }}",
+                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let page = {};\n        let lm_a = {};\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_baked = {};\n        let cuv = suv * xps_lm.c.xy + xps_lm.c.zw;\n        let lm_dp = {func}(xps_lm_shade, xps_samp{i}, cuv{lod}).rg;\n{floor}        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lm_n = {normal};\n        let lit = xps_sun_lit(xps_frag, lm_n);\n        let live = xps_lm.p.y > 0.5;\n        let shade = select(select(lm_baked.w, xps_lm_shade_of(lm_dp, lm_fl), xps_lm.h.w > 0.5), lit, live);\n        let lm_s = select(lm_baked, xps_lm_live_sun(lm_baked, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), live);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e = xps_lightmap_irradiance(XPS_LM_HALO2, lm_a, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, xps_lm.k.rgb, shade);\n        t{i} = select(page, vec4f(xps_lm_encode(e), page.a), xps_lm.k.w > 0.5);\n    }}",
                             sample2(&format!("{tc}.xy / {tc}.w")),
                             layer("xps_lm_ambient"),
                             layer("xps_lm_red"),

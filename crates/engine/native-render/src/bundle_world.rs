@@ -1,8 +1,11 @@
 //! Our lightmap bundle on the GPU (docs/engine/native-render/lighting/gpu-lightmaps.md,
-//! "What layer 3 draws"): a Halo 2 bundle page's five layers (`ambient`
+//! "What layer 3 draws"): a Halo 2 bundle page's six layers (`ambient`
 //! `Rgb9e5Ufloat`, `red`, `green`, `blue` and the first sun `Rgba8Snorm`,
-//! every mip) uploaded as textures, and the arm's block
-//! (`shaders::psh::LightmapArmBlock`), bound beside the world's lightmap
+//! then the first sun's `shade` `Rg8Unorm`, a one-texel black layer where
+//! the page has none, every mip) uploaded as textures, and the page's
+//! arm block (`shaders::psh::LightmapArmBlock`, with the `shade` layer's
+//! crop, scale and offset from page coordinates: [`page_block`]), bound
+//! beside the world's lightmap
 //! page in a program with `shaders::psh::PixelOptions::lightmap_arm`
 //! ([`crate::program::ProgramSet::install_bundle`]). A batch drawn without
 //! the bundle binds [`retail`]'s black layers and a block whose `w` is 0,
@@ -14,15 +17,15 @@ use shaders::psh::{LIGHTMAP_ARM_BINDINGS, LightmapArmBlock};
 /// One page's layers and the arm's block, as a texture group binds them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BundleLayers {
-    /// `ambient`, `red`, `green`, `blue`, `sun0`.
-    pub views: [wgpu::TextureView; 5],
+    /// `ambient`, `red`, `green`, `blue`, `sun0`, `shade0`.
+    pub views: [wgpu::TextureView; 6],
     pub block: wgpu::Buffer,
 }
 
 impl BundleLayers {
     /// The group entries at [`LIGHTMAP_ARM_BINDINGS`].
-    pub fn entries(&self) -> [wgpu::BindGroupEntry<'_>; 6] {
-        let [a, r, g, b, s, block] = LIGHTMAP_ARM_BINDINGS;
+    pub fn entries(&self) -> [wgpu::BindGroupEntry<'_>; 7] {
+        let [a, r, g, b, s, shade, block] = LIGHTMAP_ARM_BINDINGS;
         let view = |binding, v| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) };
         [
             view(a, &self.views[0]),
@@ -30,14 +33,15 @@ impl BundleLayers {
             view(g, &self.views[2]),
             view(b, &self.views[3]),
             view(s, &self.views[4]),
+            view(shade, &self.views[5]),
             wgpu::BindGroupEntry { binding: block, resource: self.block.as_entire_binding() },
         ]
     }
 }
 
 /// The layout entries a program with the arm adds to its texture group.
-pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 6] {
-    let [a, r, g, b, s, block] = LIGHTMAP_ARM_BINDINGS;
+pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 7] {
+    let [a, r, g, b, s, shade, block] = LIGHTMAP_ARM_BINDINGS;
     let texture = |binding| wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -54,6 +58,7 @@ pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 6] {
         texture(g),
         texture(b),
         texture(s),
+        texture(shade),
         wgpu::BindGroupLayoutEntry {
             binding: block,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -79,6 +84,17 @@ pub fn block(device: &wgpu::Device, block: LightmapArmBlock) -> wgpu::Buffer {
     )
 }
 
+/// `block` with `page`'s `shade` layer: its crop's scale and offset from
+/// page coordinates and its size, so the arm shades from the layer. A page
+/// with none (or none for the first sun) keeps `block` as it is, and the
+/// arm draws `sun.w` ([`upload_page`] binds it a one-texel layer).
+pub fn page_block(page: &Page, block: LightmapArmBlock) -> LightmapArmBlock {
+    match page.shade.as_ref().filter(|s| s.mips.first().is_some_and(|m| !m.is_empty())) {
+        Some(s) => block.with_shade([page.width, page.height], s.crop, [s.width, s.height]),
+        None => block,
+    }
+}
+
 /// The texel bytes of `level`'s layer `n` (0 `ambient` ... 4 `sun0`): the
 /// first sun's, or zero (no sun term) for a bundle with none.
 fn layer_bytes(level: &Level, n: usize) -> Vec<u8> {
@@ -99,6 +115,7 @@ fn layer_texture(
     width: u32,
     height: u32,
     format: wgpu::TextureFormat,
+    texel_bytes: u32,
     levels: &[Vec<u8>],
     label: &str,
 ) -> wgpu::TextureView {
@@ -118,23 +135,35 @@ fn layer_texture(
         queue.write_texture(
             wgpu::TexelCopyTextureInfo { texture: &t, mip_level: m as u32, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
             bytes,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * w), rows_per_image: Some(h) },
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(texel_bytes * w), rows_per_image: Some(h) },
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
     }
     t.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
-/// `page`'s five layers with all their mips. The page's size and its mips'
+/// `page`'s six layers with all their mips. The page's size and its mips'
 /// sizes are the bundle's, checked when it was read
-/// (`content::lightmap_bundle::Bundle::read`).
-pub fn upload_page(device: &wgpu::Device, queue: &wgpu::Queue, page: &Page) -> [wgpu::TextureView; 5] {
+/// (`content::lightmap_bundle::Bundle::read`); the `shade` layer is the
+/// first sun's over the page's crop, or one black texel where the page has
+/// none ([`page_block`] then tells the arm to draw `sun.w`).
+pub fn upload_page(device: &wgpu::Device, queue: &wgpu::Queue, page: &Page) -> [wgpu::TextureView; 6] {
     const NAMES: [&str; 5] = ["bundle ambient", "bundle red", "bundle green", "bundle blue", "bundle sun"];
-    std::array::from_fn(|n| {
+    let base: [wgpu::TextureView; 5] = std::array::from_fn(|n| {
         let format = if n == 0 { wgpu::TextureFormat::Rgb9e5Ufloat } else { wgpu::TextureFormat::Rgba8Snorm };
         let levels: Vec<Vec<u8>> = page.mips.iter().map(|l| layer_bytes(l, n)).collect();
-        layer_texture(device, queue, page.width, page.height, format, &levels, NAMES[n])
-    })
+        layer_texture(device, queue, page.width, page.height, format, 4, &levels, NAMES[n])
+    });
+    let [a, r, g, b, s] = base;
+    let drawn = page.shade.as_ref().filter(|sh| sh.mips.first().is_some_and(|m| !m.is_empty()));
+    let shade = match drawn {
+        Some(sh) => {
+            let levels: Vec<Vec<u8>> = sh.mips.iter().map(|m| m[0].iter().flatten().copied().collect()).collect();
+            layer_texture(device, queue, sh.width, sh.height, wgpu::TextureFormat::Rg8Unorm, 2, &levels, "bundle shade")
+        }
+        None => layer_texture(device, queue, 1, 1, wgpu::TextureFormat::Rg8Unorm, 2, &[vec![0, 0]], "bundle shade (none)"),
+    };
+    [a, r, g, b, s, shade]
 }
 
 /// Each device's [`retail`] layers.
@@ -240,6 +269,26 @@ pub static DRAWN: DrawTally = DrawTally::new();
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A page's block carries its `shade` crop as the arm's scale and offset
+    /// from page coordinates; a page with no layer keeps the whole-page
+    /// block, whose `h.w` of 0 draws `sun.w`.
+    #[test]
+    fn a_pages_block_carries_its_crop_or_none() {
+        use content::lightmap_bundle::Shade;
+        let level = Level { ambient: vec![0], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };
+        let mut page = Page { index: 3, width: 64, height: 32, mips: vec![level], shade: None };
+        let base = LightmapArmBlock::bundle([1.0; 3], 4.0, false);
+        assert_eq!(page_block(&page, base), base);
+        assert_eq!(base.h[3], 0.0);
+        // A layer with no sun is no layer.
+        page.shade = Some(Shade { crop: [16, 8, 32, 16], width: 64, height: 32, mips: vec![vec![]] });
+        assert_eq!(page_block(&page, base), base);
+        page.shade = Some(Shade { crop: [16, 8, 32, 16], width: 64, height: 32, mips: vec![vec![vec![[0, 0]; 64 * 32]]] });
+        let b = page_block(&page, base);
+        assert_eq!(b.c, [2.0, 2.0, -0.5, -0.5]);
+        assert_eq!(b.h, [64.0, 32.0, 1.0, 1.0]);
+    }
 
     #[test]
     fn a_walk_publishes_its_draws_by_source() {

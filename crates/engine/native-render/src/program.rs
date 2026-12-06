@@ -2797,10 +2797,10 @@ struct BundleBatches {
     /// Per batch of the world, as `batch_groups`: shaded by the baked `V`
     /// (Retail, Vibey) and by the cascades (Dynamic).
     batches: [Vec<Option<BatchTextures>>; 2],
-    /// The layers of each retail page number the groups bind.
-    pages: HashMap<u16, [wgpu::TextureView; 5]>,
-    /// The arm's two blocks, in `batches`' order.
-    blocks: [wgpu::Buffer; 2],
+    /// The layers of each retail page number the groups bind, and the
+    /// page's two arm blocks in `batches`' order: each carries the page's
+    /// `shade` crop ([`crate::bundle_world::page_block`]).
+    pages: HashMap<u16, ([wgpu::TextureView; 6], [wgpu::Buffer; 2])>,
     /// The unit vector towards the bundle's sun, when it has one.
     to_sun: Option<[f32; 3]>,
 }
@@ -2808,7 +2808,8 @@ struct BundleBatches {
 impl BundleBatches {
     /// The layers of retail page `page` under arm `n` of `batches`.
     fn layers(&self, page: u16, n: usize) -> Option<crate::bundle_world::BundleLayers> {
-        Some(crate::bundle_world::BundleLayers { views: self.pages.get(&page)?.clone(), block: self.blocks[n].clone() })
+        let (views, blocks) = self.pages.get(&page)?;
+        Some(crate::bundle_world::BundleLayers { views: views.clone(), block: blocks[n].clone() })
     }
 }
 
@@ -4169,9 +4170,8 @@ impl ProgramSet {
             Some(Transfer::Gamma22) => true,
             None => return Err("the bundle names no transfer: it was baked before page units"),
         };
-        let blocks = [false, true]
-            .map(|live| crate::bundle_world::block(device, LightmapArmBlock::bundle(k, HALO2_VECTOR_SCALE, live).with_gamma(gamma).with_baked_sun(to_sun)));
-        let mut out = BundleBatches { batches: [Vec::new(), Vec::new()], pages: HashMap::new(), blocks, to_sun };
+        let base = |live| LightmapArmBlock::bundle(k, HALO2_VECTOR_SCALE, live).with_gamma(gamma).with_baked_sun(to_sun);
+        let mut out = BundleBatches { batches: [Vec::new(), Vec::new()], pages: HashMap::new(), to_sun };
         let mut groups: HashMap<(u16, LightmapKey), [BatchTextures; 2]> = HashMap::new();
         for batch in &world.batches {
             let gpu = self.materials.get(&batch.material).ok_or("world material unavailable")?;
@@ -4188,7 +4188,8 @@ impl ProgramSet {
             let key = batch.lightmap.ok_or("world batch has no lightmap key")?;
             if let std::collections::hash_map::Entry::Vacant(e) = out.pages.entry(key.page) {
                 let page = bundle.pages.iter().find(|p| p.index == u32::from(key.page)).ok_or("the bundle has no page the world samples")?;
-                e.insert(crate::bundle_world::upload_page(device, queue, page));
+                let blocks = [false, true].map(|live| crate::bundle_world::block(device, crate::bundle_world::page_block(page, base(live))));
+                e.insert((crate::bundle_world::upload_page(device, queue, page), blocks));
             }
             let pair = match groups.get(&(batch.material, key)) {
                 Some(pair) => pair.clone(),
@@ -6237,7 +6238,7 @@ mod tests {
         let level = Level { ambient: vec![0], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };
         let mut bundle = Bundle {
             manifest: Manifest::new("test", 0, 0, 0, content::Sha256([0; 32]), "draft", 1, Vec::new()),
-            pages: vec![Page { index: 0, width: 1, height: 1, mips: vec![level] }],
+            pages: vec![Page { index: 0, width: 1, height: 1, mips: vec![level], shade: None }],
             sh_pages: Vec::new(),
             streams: Vec::new(),
         };
@@ -6257,7 +6258,7 @@ mod tests {
             };
             assert!(page.is_some() && direct.is_none());
             let layers = layers.as_ref().expect("the bundle page's layers");
-            assert_eq!(&layers.views, &installed.pages[&0], "the layers of the page the batch samples");
+            assert_eq!(&layers.views, &installed.pages[&0].0, "the layers of the page the batch samples");
             assert!(set.accumulation_group(&ctx.device, 0, page.as_ref(), None, Some(layers), &target).is_some());
         }
         assert_ne!(installed.batches[0][0], installed.batches[1][0], "Retail and Dynamic bind their own blocks");
@@ -6382,7 +6383,7 @@ mod tests {
         let level = Level { ambient: vec![0], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };
         let mut bundle = Bundle {
             manifest: Manifest::new("test", 0, 0, 0, content::Sha256([0; 32]), "draft", 1, Vec::new()),
-            pages: vec![Page { index: 0, width: 1, height: 1, mips: vec![level] }],
+            pages: vec![Page { index: 0, width: 1, height: 1, mips: vec![level], shade: None }],
             sh_pages: Vec::new(),
             streams: Vec::new(),
         };
