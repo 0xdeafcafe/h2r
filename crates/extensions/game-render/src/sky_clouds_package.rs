@@ -14,7 +14,9 @@
 //! load calls it (`native_world_glue`'s `load_bsp`), so every map with a
 //! structure takes its layer at its first frame, whether or not a first
 //! person or anything else draws. `render.clouds` on the agent reads
-//! [`state`]: the layer in force, where it came from and what did not read.
+//! [`state`]: the layer in force, where it came from and what did not read,
+//! and the renderer's side ([`sky_json`]): the sky cube's numbers and the
+//! sun in force.
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -251,11 +253,62 @@ pub fn ensure(map: &str, generation: u64) {
     });
 }
 
-/// `render.clouds`: the layer in force now ([`sky_clouds::get`]) and the
-/// last map load's install.
+/// `render.clouds`: the layer in force now ([`sky_clouds::get`]), the
+/// last map load's install and the renderer's side (`sky`, [`sky_json`];
+/// null without the GPU renderer).
 pub fn state() -> Value {
     let installed = INSTALLED.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    report(installed.as_ref(), sky_clouds::get())
+    let mut r = report(installed.as_ref(), sky_clouds::get());
+    #[cfg(feature = "gpu")]
+    let sky = sky_json(&native_render::clouds::sky_report());
+    #[cfg(not(feature = "gpu"))]
+    let sky = Value::Null;
+    if let Some(o) = r.as_object_mut() {
+        o.insert("sky".into(), sky);
+    }
+    r
+}
+
+/// The renderer's side of `render.clouds`: `cube`, the sky cube's numbers
+/// (null until a cube is drawn and read back): `held` (it holds a sky),
+/// `peak` and `mean` lumas (display values), `ambient` (the upper
+/// hemisphere's light) and `bounce` (the horizon ring's), linear, and the
+/// brightest `lobe`: its direction, heading and elevation in degrees, luma
+/// and `hue` (its light at luma 1), which the clouds do not use but an
+/// item's `sun_azimuth_deg` can be tuned by; `sun`, the sun the last cloud
+/// frame was lit by (`source` `dynamic` or `item`, its direction, heading
+/// and elevation); `noted`, the frame's noted sun (the sky tag's), which
+/// lights the clouds under Dynamic only.
+#[cfg(feature = "gpu")]
+pub fn sky_json(r: &native_render::clouds::SkyReport) -> Value {
+    use native_render::clouds::degrees_of;
+    let dir = |d: [f32; 3]| {
+        let (az, el) = degrees_of(d);
+        json!({ "to_sun": d, "azimuth_deg": az, "elevation_deg": el })
+    };
+    let cube = r.stats.map(|s| {
+        let mut lobe = dir(s.sun);
+        if let Some(o) = lobe.as_object_mut() {
+            o.insert("luma".into(), json!(s.peak));
+            o.insert("hue".into(), json!(s.sun_hue));
+        }
+        json!({
+            "held": s.valid,
+            "peak": s.peak,
+            "mean": s.mean,
+            "ambient": s.ambient,
+            "bounce": s.bounce,
+            "lobe": lobe,
+        })
+    });
+    let sun = r.sun.map(|(source, d)| {
+        let mut v = dir(d);
+        if let Some(o) = v.as_object_mut() {
+            o.insert("source".into(), json!(source.name()));
+        }
+        v
+    });
+    json!({ "cube": cube, "sun": sun, "noted": r.noted.map(dir) })
 }
 
 /// [`state`]'s reply for `installed` with `in_force` the layer in force:
@@ -407,5 +460,32 @@ mod tests {
         // A map whose layer did not install reads none in force.
         let r = report(Some(&installed), None);
         assert_eq!(r["in_force"], Value::Null);
+    }
+
+    /// The renderer's side: nothing before a cloud frame; then the cube's
+    /// numbers with the lobe's heading, and the sun in force with its own.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn the_sky_report_names_the_cubes_numbers_and_the_sun_in_force() {
+        use native_render::clouds::{SkyReport, SunSource, light::SkyStats};
+        let empty = sky_json(&SkyReport::default());
+        assert_eq!((empty["cube"].clone(), empty["sun"].clone(), empty["noted"].clone()), (Value::Null, Value::Null, Value::Null));
+        let stats = SkyStats {
+            ambient: [0.04, 0.04, 0.09],
+            peak: 0.4,
+            bounce: [0.05, 0.05, 0.08],
+            valid: true,
+            sun: [0.0, -1.0, 0.0],
+            sun_hue: [1.1, 0.95, 1.2],
+            mean: 0.2,
+        };
+        let r = sky_json(&SkyReport { stats: Some(stats), sun: Some((SunSource::Item, [1.0, 0.0, 0.0])), noted: Some([0.0, 1.0, 0.0]) });
+        assert_eq!(r["cube"]["held"], true);
+        assert_eq!(r["cube"]["peak"].as_f64().map(|v| v as f32), Some(0.4));
+        assert_eq!(r["cube"]["lobe"]["azimuth_deg"].as_f64().map(|v| v.round()), Some(270.0));
+        assert_eq!(r["cube"]["lobe"]["hue"].as_array().map(Vec::len), Some(3));
+        assert_eq!(r["sun"]["source"], "item");
+        assert_eq!(r["sun"]["azimuth_deg"].as_f64(), Some(0.0));
+        assert_eq!(r["noted"]["azimuth_deg"].as_f64().map(|v| v.round()), Some(90.0));
     }
 }
