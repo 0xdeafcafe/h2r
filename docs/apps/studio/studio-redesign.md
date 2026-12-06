@@ -190,9 +190,9 @@ have no right column and no Game):
   it in Engine and Disc. A game that appears, the one Studio started or
   one paired to it, moves it to a centre tab beside the viewport, in
   front ([game-view.md](game-view.md), "Editing in the panel"), where it
-  can be dragged anywhere. Its right-click menu and the Game submenu have
-  **Pop out**, off: an OS window a panel is Dear ImGui's multi-viewport
-  mode, which `lib.rs` does not turn on (`ui/play.rs`, `pop_out_item`).
+  can be dragged anywhere. **Pop out** on its row and View > Game in its
+  own window move the picture into Studio's Game window, an OS window of
+  its own, and back ([game-view.md](game-view.md), "Pop out").
 - **Editors as centre tabs.** The sound and animation editors dock
   beside Disc's viewport, the voice document in Engine's centre, a Forge
   variant in its level's. The Generate image window floats.

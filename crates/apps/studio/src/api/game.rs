@@ -22,6 +22,7 @@ use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use agent_proto::ViewParams;
 
+use crate::app::game_window::Placement;
 use crate::play::camera::{self, Mode, Pose};
 use crate::play::mode::Mode as StartMode;
 use crate::play::pair::Request;
@@ -31,12 +32,12 @@ use crate::play::picture::State;
 #[derive(Default)]
 pub struct Game;
 
-const METHODS_DEFS: [(&str, &str, &str, &str, &str); 5] = [
+const METHODS_DEFS: [(&str, &str, &str, &str, &str); 6] = [
     (
         m::GAME_STATUS,
         "The one game session: instance, origin (launched by Studio, or connected), lifecycle rights, access (edit or view), endpoint, map, tick and placement, with the link's state, edit permissions and issues, and the picture's state, size, rate, age, dropped frames and tick lag. Reading it takes the newest frame. Needs the window or --serve for the link fields",
         "{}",
-        r#"{"session":"{instance,origin:launched|connected,endpoint,pid,rights:{stop,replace_map,edit_at_start},access:edit|view,state,map,tick,placement}|null","state":"off|connecting|reconnecting|connected|lost","why":"string|null","socket":"string|null","map":"string|null","phase":"string|null","paused":"boolean|null","tick":"integer|null","matches":"same|different|unknown","open_map":"string|null","live_edits":"boolean","edits_blocked":"string|null","games":"integer","ask":"send|load|null","prompt":"integer|null","playtest_busy":"boolean","link":"{state,text,why,issues,unavailable?,elapsed_ms?}|null","camera":"player|free|editor","launched":"{state,map?,socket?,editor?,forge?,walkthrough?}","picture":"{state,why?,transport,size,asked_fps,frames,dropped,fps,age_ms,tick,tick_lag,events}|null"}"#,
+        r#"{"session":"{instance,origin:launched|connected,endpoint,pid,rights:{stop,replace_map,edit_at_start},access:edit|view,state,map,tick,placement}|null","state":"off|connecting|reconnecting|connected|lost","why":"string|null","socket":"string|null","map":"string|null","phase":"string|null","paused":"boolean|null","tick":"integer|null","matches":"same|different|unknown","open_map":"string|null","live_edits":"boolean","edits_blocked":"string|null","games":"integer","ask":"send|load|null","prompt":"integer|null","playtest_busy":"boolean","link":"{state,text,why,issues,unavailable?,elapsed_ms?}|null","camera":"player|free|editor","placement":"docked|window","launched":"{state,map?,socket?,editor?,forge?,walkthrough?}","picture":"{state,why?,transport,size,asked_fps,frames,dropped,fps,age_ms,tick,tick_lag,events,stream}|null"}"#,
         "null",
     ),
     (
@@ -67,6 +68,13 @@ const METHODS_DEFS: [(&str, &str, &str, &str, &str); 5] = [
         r#"{"mode":"player|free|editor"}"#,
         r#"{"mode":"player"}"#,
     ),
+    (
+        m::GAME_PLACEMENT,
+        "Where the Game panel's picture shows: docked in the level's surface, or popped out into Studio's Game window (its own OS window: the picture, Snap back, camera, pause and Take control). The window does the move at its next frame and game.status's placement reports it; the session, camera, pause, picture subscription and input capture stay as they are. Closing the window snaps back. Refused in a window-less editor (h2-editor --serve), which has no window to pop out into",
+        r#"{"to":"docked|window"}"#,
+        r#"{"placement":"docked|window","requested":"docked|window"}"#,
+        r#"{"to":"window"}"#,
+    ),
 ];
 
 impl Provider for Game {
@@ -84,6 +92,7 @@ impl Provider for Game {
             m::GAME_START => Some(start(app, &P(params))),
             m::GAME_STOP => Some(stop(app)),
             m::GAME_CAMERA => Some(camera(app, &P(params))),
+            m::GAME_PLACEMENT => Some(placement(app, &P(params))),
             _ => None,
         }
     }
@@ -156,13 +165,25 @@ fn status(app: &mut App) -> Value {
             // Ticks the game had run past the newest frame at its last poll.
             "tick_lag": game_tick.zip(s.tick).map(|(game, frame)| game.saturating_sub(frame)),
             "events": s.events,
+            "stream": picture.stream(),
         })
     });
     let mut out = super::game_link::link_status(app).unwrap_or_else(|_| json!({"session": null}));
     out["camera"] = json!(app.pairing.view.mode().name());
+    out["placement"] = json!(app.game_window.placement().name());
     out["launched"] = launched(app);
     out["picture"] = json!(picture);
     out
+}
+
+/// `game.placement`: pop the picture out into the Game window or snap it
+/// back to the dock. The window does it at its next frame
+/// (`app::game_window`).
+fn placement(app: &mut App, p: &P) -> Reply {
+    let to = Placement::parse(p.str("to")?)
+        .ok_or_else(|| err(code::INVALID_PARAMS, "to is docked or window"))?;
+    app.game_window.request(to).map_err(|why| err(code::REFUSED, why))?;
+    Ok(json!({"placement": app.game_window.placement().name(), "requested": to.name()}))
 }
 
 /// `status`'s `launched`: the game this editor started.

@@ -37,7 +37,8 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   process at the same socket gets a new one), `origin` is `launched` (Studio
   started it) or `connected`, `rights` is `{stop, replace_map,
   edit_at_start}` (all true for `launched`, all false for `connected`),
-  `access` is `edit` or `view`, and `placement` is `docked`. Process origin
+  `access` is `edit` or `view`, and `placement` is `docked` or `window`
+  (the Game window, `game.placement`). Process origin
   decides what Studio may do to the game: `game.stop` is `REFUSED` for a
   connected game, and Stage and `game.start` are `REFUSED` while Studio is
   connected to a game it did not start.
@@ -180,7 +181,8 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   the published state (`state`, `why`, `socket`, `map`, `phase`, `paused`,
   `tick`, `matches`, `open_map`, `live_edits`, `edits_blocked`, `games`,
   `ask`, `prompt`, `playtest_busy`, `link`), `camera` (`player`, `free` or
-  `editor`, `game.camera`), `launched` and `picture`. `launched`
+  `editor`, `game.camera`), `placement` (`docked` or `window`, with or
+  without a session), `launched` and `picture`. `launched`
   is `{state: "none"}`, or `{state: "starting" | "running", map, socket,
   editor, forge}` for the game this editor started (`running` once its link
   is up; `editor` is whether it was started with `--editor`). `picture` is
@@ -192,8 +194,9 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `size` of the newest frame, `asked_fps`, the frames taken, `dropped`
   (frames the game published that no poll took), `fps` over the last
   second, `age_ms`, the frame's game `tick`, `tick_lag` (the game's tick at
-  the link's last poll minus the frame's) and `events` (the `picture`
-  events the game sent). Reading it takes the newest frame, so the numbers
+  the link's last poll minus the frame's), `events` (the `picture`
+  events the game sent) and `stream` (the game's id for the
+  subscription; it stays the same when the panel pops out or snaps back). Reading it takes the newest frame, so the numbers
   are those of a reader that polls once per call.
   `game.snapshot {out?}` takes the newest frame and writes it as a PNG at
   the size the game published (default under the output directory,
@@ -228,6 +231,15 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `pitch` are `INVALID_PARAMS` for any mode but `free`, and so is a pitch
   beyond `render.view`'s limit; it is `REFUSED` while the editor has no
   game of its own. `game.status` reports the choice as `camera`.
+  `game.placement {to: "docked" | "window"}` pops the Game panel's
+  picture out into Studio's Game window or snaps it back
+  ([game-view.md](../game-view.md), "Pop out"). It answers
+  `{placement, requested}` at once and the window moves it at its next
+  frame; `game.status.placement` reports the result. The session, camera,
+  pause, picture subscription and input capture stay as they are; closing
+  the window snaps back. A wrong `to` is `INVALID_PARAMS`; `window` is
+  `REFUSED` in `h2-editor --serve`, which has no window. Example:
+  `{"to": "window"}`.
 - **Live mirror.** The paired editor reads the game's `objects`,
   `players` and `camera` stream. `mirror.status.stream.refused.camera`
   says why a game has no camera layer. `mirror.status` reports the stream state, layers,
