@@ -246,7 +246,12 @@ pipeline's plate entry points (`particle_draw.wgsl`, `vs_strip_plate`,
 `fs_strip_plate`; `ribbon_draw::RibbonDraw`): blend `ONE / INVSRCALPHA`,
 no depth write, drawn where the scene's depth is greater than the sheet's
 W-buffer value. The fragment lays the three scrolled layers over one
-another by their own alpha and tints the result. The layer composite and
+another by their own alpha and tints the result. Each layer's scroll is
+taken into `[0, 1)` first (`weather_scene::wrapped`): the sampler wraps, so
+the texels are the same, and a scroll grown past a float's fraction would
+leave the three corners one value, the layer one texel, with 2-pixel
+smallest-mip stripes on Apple's 32-pixel tile grid in one of the sheet's
+triangles. The layer composite and
 the scroll-and-size mapping of the coordinates are read from the
 definition words, not compared with the guest's pixels.
 

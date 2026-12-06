@@ -59,7 +59,8 @@ pub struct Placed {
     pub vertices: Vec<u8>,
     /// The sheet's window edges, half a pixel in: left, top, right, bottom.
     pub window: [f32; 4],
-    /// Each layer's scroll, added to its coordinates.
+    /// Each layer's scroll, added to its coordinates, taken into `[0, 1)`
+    /// ([`wrapped`]).
     pub scroll: [[f32; 2]; 3],
     pub tint: [f32; 3],
     /// The sheet's W-buffer value: the scene draws behind it.
@@ -68,6 +69,26 @@ pub struct Placed {
 
 /// A vertex's bytes: eight floats.
 pub const STRIDE: u32 = 32;
+
+/// A layer's scroll taken into `[0, 1)`, which samples the same texels:
+/// the plate's sampler wraps (`ribbons::plate_item`, map flags 0). The
+/// player's scroll grows without bound as the weather runs, and the shader
+/// adds it to every vertex's coordinates: at 2^23 a float has no fraction
+/// left, so the three corners interpolate to one value and the layer is
+/// one texel. Apple GPUs interpolate in 32-pixel tiles; where that value
+/// rounds an ulp off inside a 2x2 quad, the quad's derivative is a whole
+/// texel or more and it samples a small mip. That matches Delta Halo's
+/// ribbons stage in lab job 0024: a flat 18% darkening, with 2-pixel
+/// stripes on a 32-pixel grid in one of the sheet's two triangles. A value
+/// that is not finite is 0.
+pub fn wrapped(scroll: f32) -> f32 {
+    if !scroll.is_finite() {
+        return 0.0;
+    }
+    let f = scroll.rem_euclid(1.0);
+    // `rem_euclid` of a small negative can round up to 1.0.
+    if f >= 1.0 { 0.0 } else { f }
+}
 
 /// The plate placed for a view whose clip range is `near` to `far`
 /// ([`weather_place::place`], kind 3, then the state function's result and
@@ -94,7 +115,7 @@ pub fn placed(plate: &WeatherPlate, near: f32, far: f32) -> Option<Placed> {
     Some(Placed {
         vertices,
         window: [left, top, right, bottom],
-        scroll: std::array::from_fn(|i| quad.constants[i][..2].try_into().unwrap()),
+        scroll: std::array::from_fn(|i| [wrapped(quad.constants[i][0]), wrapped(quad.constants[i][1])]),
         tint: plate.tint,
         w: quad.w,
     })
@@ -137,6 +158,25 @@ mod tests {
         assert_eq!(a.layers[2].scroll, [0.25, 0.5]);
         assert_eq!(b.layers[0].scroll, [8.0, 0.5]);
         assert_ne!(a.layers, b.layers);
+    }
+
+    /// A scroll that has grown past a float's fraction is drawn as the
+    /// same texels, near 0: the corners' coordinates stay apart.
+    #[test]
+    fn a_plates_scroll_is_taken_into_one_wrap() {
+        let mut p = plate(0, 8_388_609.0);
+        p.extent = [1.0, 4.0];
+        p.scroll[1] = [-3.75, 1.0e30];
+        p.scroll[2] = [f32::NAN, f32::INFINITY];
+        let placed = placed(&p, 0.0625, 1024.0).unwrap();
+        assert_eq!(placed.scroll[0], [0.0, 0.5], "past 2^23 a float holds no fraction");
+        assert_eq!(placed.scroll[1], [0.25, 0.0]);
+        assert_eq!(placed.scroll[2], [0.0, 0.0]);
+        for s in placed.scroll.iter().flatten() {
+            assert!((0.0..1.0).contains(s), "{s}");
+        }
+        assert_eq!(wrapped(-1e-9), 0.0, "never 1.0");
+        assert_eq!(wrapped(2.5), 0.5);
     }
 
     #[test]

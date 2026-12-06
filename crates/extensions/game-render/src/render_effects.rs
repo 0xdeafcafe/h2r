@@ -6,7 +6,7 @@
 //! first vertex, and the bitmap the game registered for it
 //! (`native_render::effect_bitmaps`). CPU only.
 
-use agent_proto::{RenderEffect, RenderEffects, RenderEffectsParams};
+use agent_proto::{RenderEffect, RenderEffectPlate, RenderEffects, RenderEffectsParams};
 use frame_scene::FrameScene;
 use frame_scene::effect::{BillboardPass, EffectItem, EffectMaterial};
 use native_render::ribbon_draw::{self, PLATE_BLEND, RIBBON_STRIDE};
@@ -106,6 +106,16 @@ fn row(view: u32, index: u32, item: &EffectItem) -> Option<RenderEffect> {
         bitmap_mean: stats.map(|s| s.1),
         drawn: refused.is_none(),
         refused: refused.map(str::to_owned),
+        plate: match item {
+            EffectItem::WeatherPlate(w) => Some(RenderEffectPlate {
+                scroll: w.scroll,
+                drawn_scroll: w.scroll.map(|s| s.map(native_render::weather_scene::wrapped)),
+                size: w.size,
+                tint: w.tint,
+                window: w.window,
+            }),
+            _ => None,
+        },
     })
 }
 

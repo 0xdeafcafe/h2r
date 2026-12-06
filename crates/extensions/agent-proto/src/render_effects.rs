@@ -60,6 +60,23 @@ pub struct RenderEffect {
     pub drawn: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refused: Option<String>,
+    /// A weather plate's own words: none for the other kinds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plate: Option<RenderEffectPlate>,
+}
+
+/// A weather plate's layers and sheet, as the game gives them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RenderEffectPlate {
+    /// Each layer's scroll as the game gives it, then as the stage draws
+    /// it (taken into `[0, 1)`; the sampler wraps).
+    pub scroll: [[f32; 2]; 3],
+    pub drawn_scroll: [[f32; 2]; 3],
+    /// Each layer's coordinates span `-size` to `size` over the sheet.
+    pub size: [f32; 3],
+    pub tint: [f32; 3],
+    /// The sheet's window in guest pixels: left, top, right, bottom.
+    pub window: [i16; 4],
 }
 
 /// `render.effects`' answer.
@@ -91,6 +108,11 @@ mod tests {
         let e = RenderEffect { kind: "light_volume".into(), blend: 3, drawn: true, ..Default::default() };
         let v = serde_json::to_value(&e).unwrap();
         assert!(v.get("owner").is_none() && v.get("refused").is_none() && v.get("bitmap_mean").is_none(), "{v}");
+        assert!(v.get("plate").is_none(), "{v}");
         assert_eq!(serde_json::from_value::<RenderEffect>(v).unwrap(), e);
+        let plated = RenderEffect { kind: "weather_plate".into(), plate: Some(RenderEffectPlate { size: [2.0; 3], ..Default::default() }), ..e };
+        let v = serde_json::to_value(&plated).unwrap();
+        assert_eq!(v["plate"]["size"], serde_json::json!([2.0, 2.0, 2.0]));
+        assert_eq!(serde_json::from_value::<RenderEffect>(v).unwrap(), plated);
     }
 }
