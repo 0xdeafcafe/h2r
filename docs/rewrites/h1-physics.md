@@ -2,7 +2,7 @@
 
 Status: Design, with slices 1 to 4 built: the oracle rig and its cases, the disc census, the `h1-contract` readers, the `h1mv` entry beside every converted unit Halo 1's step can run, and the `sim-h1` shell (lookup, state, store, `World` trait, the branches in `sim-objects`). The steps are empty and no live host holds the `H1` store, so a marked object logs a named gap and runs Halo 2's update; the converter still writes the donor drive (`crates/tools/h1objects/src/rebuild.rs`). The slices at the end are the build order.
 Code: `crates/rewrites/sim-h1/` (the system: `lookup.rs`, `state.rs`, `store.rs`, `world.rs`, the empty `vehicle.rs` and `biped.rs`; `tests/oracle/` and its cases), `crates/rewrites/sim-objects/src/h1.rs` and the tops of `vehicle::update` and `biped::update::update` (the branches), `crates/formats/h1-contract/src/physics/` (the parts and the `h1mv` entry), `crates/tools/h1objects/src/convert.rs` (`Converter::movement_entry`) and `to_store.rs` (the store entry). Tests: `crates/rewrites/sim-h1/tests/`, `crates/rewrites/sim-h1/src/tests.rs`, the `h1` cases in `crates/rewrites/sim-objects/src/vehicle/tests.rs` and `biped/update.rs`, `crates/formats/h1-contract/src/physics/tests.rs`, `crates/formats/h1-contract/tests/physics_disc.rs`, `crates/tools/h1objects/tests/to_store_disc.rs`.
-Switch: none. An object runs this physics when its definition carries Halo 1 movement data.
+Switch: the sandbox's `movement` field (`halo1`, `halo2`, `halo3`), which a game type script may override through a rules capability. Under `halo1` every biped and vehicle with Halo 1 movement data runs this physics.
 
 ```text
  halo1.iso                         tag store                              sim tick, 30 Hz
@@ -20,23 +20,37 @@ Switch: none. An object runs this physics when its definition carries Halo 1 mov
 Halo 1 vehicles and bipeds move by Halo 1's own physics, ported by hand to
 Rust from Halo 1's Xbox executable and run as a system of the native sim.
 No Halo 1 code is lifted or recompiled into the game. Havok keeps
-object-to-object contacts and nothing else for these objects. The one rule:
-a Halo 1 object's movement reads only Halo 1's numbers, on any map and in
-any sandbox ([asset-store.md](../tools/h1/asset-store.md), "The sandbox table").
+object-to-object contacts and nothing else for these objects. The rule:
+the match picks one movement model, and an object running Halo 1's model
+reads only Halo 1's numbers ([asset-store.md](../tools/h1/asset-store.md),
+"The sandbox table"). Halo 3's bipeds use the same setting and dispatch
+([h3-bipeds.md](h3-bipeds.md)).
 
 ## Which objects
 
-| Object | Runs | Decided by |
-|---|---|---|
-| A vehicle whose `vehi` names an `h1mv` entry | the Halo 1 vehicle step | the definition, at object creation |
-| A biped whose `bipd` names an `h1mv` entry | the Halo 1 biped step | the same |
-| Any other vehicle or biped | Halo 2's update (`sim_objects::vehicle`, `sim_objects::biped`) | unchanged |
-| A Halo 1 weapon, item, projectile, scenery | Halo 2's update, with Halo 1 gravity (see "Gravity") | the `halo1\` key of its definition |
+The match has one movement model. At game start the sandbox's `movement`
+field sets it (`halo1.sandbox.yaml` names `halo1`, Halo 2's `halo2`, Halo
+3's `halo3`); a game type script may replace it through a rules capability
+before the first tick. Movement, shields and damage taken follow it. At
+object creation each biped and vehicle looks for that model's data:
 
-The mark is data in the definition, not the map or a setting. A Halo 1
-vehicle placed on a Halo 2 map, or spawned by a Halo 2 sandbox role, runs
-the Halo 1 step. `game.sandbox` and `model_for_map`
-(`crates/extensions/game-core/src/health.rs`) are not read.
+| Model | Data an object needs | Has it | Lacks it |
+|---|---|---|---|
+| `halo1` | an `h1mv` entry, named by its `vehi` or `bipd` | the Halo 1 vehicle or biped step | a named gap, logged once per definition and listed by `check.run`; Halo 2's update |
+| `halo2` | none | Halo 2's update (`sim_objects::vehicle`, `sim_objects::biped`) | |
+| `halo3` | the `bipd·h3` extension ([h3-bipeds.md](h3-bipeds.md)) | `sim_h3::biped::step` | as `halo1` |
+
+A Halo 1 weapon, item, projectile or scenery object runs Halo 2's update
+with Halo 1 gravity under `halo1` (see "Gravity").
+
+The dispatch is one place in `sim-objects`: the vehicle and biped updates
+read the object's resolved model, not its definition, each tick. An object
+never borrows another game's numbers by role: on a Halo 1 map the sandbox's
+role swaps already place Halo 1's own vehicles, so a gap appears only under
+a script override or a mixed sandbox. A converted tag's identity is the
+source-format marker in its `H2TG` header (`vehi·h1`,
+[source-formats.md](../formats/tags/source-formats.md)); the `h1mv` tag
+reference stays as the data it names.
 
 ## Data kept from Halo 1
 
@@ -287,6 +301,7 @@ oracle level or test named, plus `cargo xtask test -p <crates>`.
 | 2 | Oracle cases and census | scripted control per type and biped entry; a census of every disc `vehi` (type, radius sign, point counts) and `bipd` flags; a dated note confirming each **S** role | 1 | built: census and one control case per vehicle type (`tests/h1_census.rs`, `tests/h1_oracle_control.rs`), type names confirmed ([census](notes/2026-12-06-h1-physics-census.md)); the biped cases and the stage roles are open |
 | 3 | Layouts and store entry | `h1-contract` readers; the `h1mv` entry beside the converted vehicle or biped (`to_store.rs`); round trip keeps every byte, a positive radius and an unknown type are named errors | - | built |
 | 4 | System shell and state | `h1mv` lookup at creation, per-object state, `Store`, `World` trait, two branches calling an empty step; save round trip byte-equal, Halo 2 objects unchanged | - | built: `H1Store` (section kind `H1`), the lookup and the branches; the live hosts attach the store in slice 8 |
+| 4b | Movement model | the sandbox `movement` field and the rules capability, the per-match `MovementModel`, the dispatch in `sim-objects` by the resolved model (shared with `sim_h3`), the gap and its `check.run` row, identity from the `H2TG` source-format marker (`obje +0xa4`/`+0xa8` mark removed) | 4 | open |
 | 5 | Collision adapter | `queries/{features,liquid}.rs`, the game `World`, the Halo 2 material table; agrees with `trace` on sampled disc points | 4 | open |
 | 6 | Mass point forces | `0x81900`, `0x83970`, `0x82380`; oracle level 1 on three disc vehicles | 1, 3, 4 | open |
 | 7 | Integrate, move and collide | `0x81b90`, `0x84c00`, `0x81160`, `0x846e0` (structure side), queued force cells; oracle level 2 | 5, 6 | open |

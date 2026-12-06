@@ -15,7 +15,7 @@ flowchart LR
   D["halo1.iso / CE maps"] -->|"h2 import halo1"| S["tag store: halo1\ keys + levels/"]
   H2["halo2.iso"] -->|"h2 tags extract"| S
   S --> B["build on load: closure + sandbox table"]
-  X["game.sandbox: native / halo1 / halo2"] --> B
+  X["game.sandbox: native / halo1 / halo2 / halo3 / custom"] --> B
   B --> M["level map image"] --> G["game (h2 play)"]
 ```
 

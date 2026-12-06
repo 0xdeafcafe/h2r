@@ -24,7 +24,7 @@ disables kernel tracing and paces to real time. Requires --system-link.
 const USAGE: &str = "usage:
   h2 build <disc.iso|default.xbe> [--out DIR] [--jobs N] [--check] [--tier fast|clang] [--arch TARGET]
            [--profile host --coverage FILE]
-  h2 run   <disc.iso> [--out DIR] [--tier auto|bridge|fast|clang] [--data DIR] [--fresh-data] [--slices N] [--transfers N] [--no-stopgaps] [--no-d3d] [--no-bink] [--no-dsound] [--no-xapi] [--no-mappack] [--no-halo1]
+  h2 run   <disc.iso> [--out DIR] [--tier auto|bridge|fast|clang] [--data DIR] [--fresh-data] [--slices N] [--transfers N] [--no-stopgaps] [--no-d3d] [--no-bink] [--no-dsound] [--no-xapi] [--no-mappack] [--no-halo1] [--no-halo3]
            [--movies DIR | --no-movies] [--settings DIR] [--film FILE]
   h2 serve <disc.iso> [--socket PATH] [--system-link [--host-light [--host-bots]]] [run's options]
 
@@ -53,7 +53,8 @@ never stops the run). --no-mappack or H2_MAPPACK=0 skips it (docs/formats/conten
 `run` and `serve` import a halo1.iso found next to the disc into --data's tag
 store (`h2 import halo1`) when it is new or the converter changed (a warning
 never stops the run); --no-halo1 or H2_HALO1=0 skips that import
-(docs/tools/h1/asset-store.md).
+(docs/tools/h1/asset-store.md). A halo3.iso there is imported likewise
+(`h2 import halo3`); --no-halo3 or H2_HALO3=0 skips it (docs/tools/h3/import.md).
 The intro, attract and credits movies are skipped: `run` and `serve` are
 headless, and a level boot (H2_LEVEL) has no intro. --movies DIR plays those
 `h2 movies` installed there for this disc. The run logs which
@@ -126,6 +127,8 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
     let mut no_mappack = false;
     #[cfg(feature = "desktop")]
     let mut no_halo1 = false;
+    #[cfg(feature = "desktop")]
+    let mut no_halo3 = false;
     let mut tier = None;
     #[cfg(feature = "desktop")]
     let mut background = false;
@@ -177,8 +180,10 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
             "--no-mappack" => no_mappack = true,
             #[cfg(feature = "desktop")]
             "--no-halo1" => no_halo1 = true,
+            #[cfg(feature = "desktop")]
+            "--no-halo3" => no_halo3 = true,
             #[cfg(not(feature = "desktop"))]
-            "--no-mappack" | "--no-halo1" => {}
+            "--no-mappack" | "--no-halo1" | "--no-halo3" => {}
             "--slices" => slices = val()?.parse()?,
             "--transfers" => transfers = val()?.parse()?,
             "-h" | "--help" => bail!("{USAGE}"),
@@ -312,7 +317,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
     // The packages' convert items: the Map Pack and Halo 1 discs beside
     // the game disc (docs/apps/studio/studio-redesign.md, "Conversions").
     #[cfg(feature = "desktop")]
-    crate::package_prepare::before_boot(&disc, &data, no_halo1, no_mappack);
+    crate::package_prepare::before_boot(&disc, &data, no_halo1, no_halo3, no_mappack);
     // The built-in Firefight kits build on a worker while the game boots.
     #[cfg(feature = "desktop")]
     crate::firefight_kits::start(&disc, &data);

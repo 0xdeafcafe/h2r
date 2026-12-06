@@ -1426,12 +1426,12 @@ mod tests {
     /// B BACK`, a locked skull `B BACK`; A on an option opens its picker.
     #[test]
     fn campaign_options_open_the_picker_and_footers_follow_focus() {
-        use crate::h1_options::{self, CAMPAIGN, SANDBOX};
+        use crate::h1_options::{self, CAMPAIGN, CAMPAIGN_SANDBOX, GAMEPLAY};
         use crate::ui_kit::{input::footer_legend, picker};
 
         let defs: Vec<&'static settings::Def> = SKULLS
             .iter()
-            .chain([SANDBOX.def])
+            .chain([CAMPAIGN_SANDBOX.def, GAMEPLAY.def])
             .collect();
         let store = Arc::new(Store::defaults(&defs));
         let screen = SkullsScreen::new(Arc::clone(&store));
@@ -1453,14 +1453,14 @@ mod tests {
         mp.open("Chief".into());
         assert_eq!(mp.focused_footer(Some(0)), Some(LOCKED_FOOTER_ID), "Famine: locked");
 
-        assert_eq!(h1_options::current(&store, &SANDBOX), 0);
+        assert_eq!(h1_options::current(&store, &CAMPAIGN_SANDBOX), 0);
         assert_eq!(screen.press(1), Chosen::Open(picker::NAME));
         let pick = screen.pick(1).expect("the sandbox picker");
         assert_eq!(pick.title, "SANDBOX");
         assert_eq!(pick.values, ["Native", "Halo 1", "Halo 2", "Halo 3"]);
         assert_eq!(pick.current, 0);
         (pick.set)(1);
-        assert_eq!(h1_options::current(&store, &SANDBOX), 1);
+        assert_eq!(h1_options::current(&store, &CAMPAIGN_SANDBOX), 1);
         assert_eq!(screen.focused_footer(Some(1)), Some(SETTING_FOOTER_ID));
     }
 

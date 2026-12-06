@@ -367,6 +367,34 @@ fn the_methods_are_listed() {
     }
 }
 
+/// A stored map can place a graph's blocks outside its own indexed
+/// payload. Move the root alone, leaving its node and clip blocks in
+/// ordinary metadata, as happens with blocks shared between tags.
+#[test]
+fn anim_list_reads_graph_blocks_outside_the_tag() {
+    use std::io::Cursor;
+    use tags::anim::HEADER_SIZE;
+
+    let t = Temp::new("shared-graph");
+    let mut map = map::Map::from_reader(Cursor::new(anim_map(false))).unwrap();
+    let graph = map
+        .tag(map::TagQuery::NameInGroup(r"invented\stickman", FourCC(*b"jmad")))
+        .unwrap()
+        .id;
+    let bytes = map.read_tag_bytes(graph).unwrap();
+    let mut edit = map.edit();
+    let address = edit.append_metadata(&bytes[..HEADER_SIZE], 4).unwrap();
+    edit.move_tag(graph, address, HEADER_SIZE as u32).unwrap();
+    let mut out = Cursor::new(Vec::new());
+    edit.write_to(&mut out).unwrap();
+
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, out.into_inner(), tag_tests::registry());
+    let list = call(&mut Api::new(), &mut app, m::ANIM_LIST, json!({"tag": GRAPH}));
+    assert_eq!(list["animations"][0]["name"], IDLE);
+    assert_eq!(list["animations"][0]["error"], Value::Null);
+    assert_eq!(list["nodes"], 2);
+}
+
 #[test]
 fn anim_list_names_the_animations_the_codecs_and_the_model() {
     let t = Temp::new("list");

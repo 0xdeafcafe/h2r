@@ -4,7 +4,7 @@
 //!
 //! | Piece | Who sets it | Who reads it |
 //! |---|---|---|
-//! | the sandbox in force ([`set`]; `game.sandbox`, [`install`]) | the "Sandbox" row (`crate::h1_options`), `--set game.sandbox=<id>` | the vfs level backend, at each open of a level |
+//! | the sandbox in force ([`set`]; the four `game.sandbox.<axis>` settings, [`install`]) | the "Sandbox" rows (`crate::h1_options`), `--set game.sandbox=<id>` (sets every axis) | the vfs level backend, at each open of a level |
 //! | the data partition's level paths ([`level_paths`]) | `crate::new_maps`, one content offer per store multiplayer level | the vfs level backend over the data partition |
 //! | what each loaded level was built for ([`record`], [`loaded`]) | the boot's level builds, as each image is served | `crate::health` (its `health`), `crate::hud` (its `hud`) |
 //! | the store's levels ([`store_levels`]) | `h2 import halo1` (`<data>/tags/halo1/levels/`), `h2 import halo3` (`<data>/tags/halo3/levels/`) | `crate::level_boot` (`--level`), `crate::new_maps`, `crate::campaigns` |
@@ -48,21 +48,98 @@ pub fn level_paths() -> LevelPaths {
     PATHS.clone()
 }
 
-/// Sets the sandbox from `store`'s `game.sandbox` now, and again each time
-/// it changes. Once, at boot.
-pub fn install(store: &settings::Store) {
-    set(crate::setting_defs::game_sandbox(store));
-    store.on_change(crate::setting_defs::GAME_SANDBOX.key, move |v| {
-        let settings::Value::Int(v) = v else {
-            return;
-        };
-        let settings::Kind::Choice(choices) = crate::setting_defs::GAME_SANDBOX.kind else {
-            return;
-        };
-        if let Some(c) = choices.iter().find(|c| c.value == *v) {
-            set(c.name);
+/// Set while [`install`]'s callbacks write the settings they keep in step,
+/// so those writes don't start the same work again.
+static SYNCING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Runs `f` with [`SYNCING`] set; false when it was already set (a write
+/// of ours is in flight) and `f` did not run.
+fn syncing(f: impl FnOnce()) -> bool {
+    use std::sync::atomic::Ordering::SeqCst;
+    if SYNCING.swap(true, SeqCst) {
+        return false;
+    }
+    f();
+    SYNCING.store(false, SeqCst);
+    true
+}
+
+/// The preset the four axes name: their common id, or `custom`.
+fn preset_of(store: &settings::Store) -> i64 {
+    use crate::setting_defs::{SANDBOX_AXES, SANDBOX_CUSTOM};
+    let at = |d: &settings::Def| match store.get(d.key) {
+        Some(settings::Value::Int(v)) => v,
+        _ => 0,
+    };
+    let first = at(SANDBOX_AXES[0]);
+    if SANDBOX_AXES.iter().all(|d| at(d) == first) { first } else { SANDBOX_CUSTOM }
+}
+
+/// Puts the sandbox in force from `store`'s six axes (`game.sandbox.hud`,
+/// `.weapons`, `.vehicles`, `.bipeds`, `.gameplay`, `.campaign`) now, and again each time one
+/// changes, and keeps the `game.sandbox` preset in step with them: choosing
+/// a preset other than `custom` sets every axis to it, changing an axis
+/// sets the preset to the axes' common value or `custom`. Once, at boot.
+///
+/// A preset or an axis the run decided (`--set game.sandbox=halo1`, locked)
+/// is carried to the others for the run, not written to the settings file.
+pub fn install(store: &std::sync::Arc<settings::Store>) {
+    use crate::setting_defs::{GAME_SANDBOX, SANDBOX_ALL, SANDBOX_AXES, SANDBOX_CUSTOM, sandbox_id};
+    use settings::Value;
+
+    // The run's own start: a locked preset sets the axes it names, a locked
+    // axis the preset.
+    let preset = store.state(GAME_SANDBOX.key);
+    let preset_locked = preset.as_ref().is_some_and(|s| s.locked);
+    let axes_locked = SANDBOX_AXES.iter().any(|d| store.state(d.key).is_some_and(|s| s.locked));
+    if preset_locked && !axes_locked {
+        if let Some(Value::Int(v)) = preset.map(|s| s.value).filter(|v| *v != Value::Int(SANDBOX_CUSTOM)) {
+            // Every axis, the campaign's too: the flag names the whole run.
+            for d in SANDBOX_ALL {
+                let _ = store.run_as(d.key, Value::Int(v));
+            }
+        }
+    } else {
+        let _ = store.run_as(GAME_SANDBOX.key, Value::Int(preset_of(store)));
+    }
+    set(&sandbox_id(store));
+
+    let weak = std::sync::Arc::downgrade(store);
+    store.on_change(GAME_SANDBOX.key, {
+        let weak = weak.clone();
+        move |v| {
+            let (Some(store), Value::Int(v)) = (weak.upgrade(), v) else {
+                return;
+            };
+            if *v == SANDBOX_CUSTOM {
+                return;
+            }
+            syncing(|| {
+                for d in SANDBOX_AXES {
+                    let _ = store.set(d.key, Value::Int(*v));
+                }
+            });
         }
     });
+    for d in SANDBOX_ALL {
+        let covered = SANDBOX_AXES.iter().any(|a| a.key == d.key);
+        store.on_change(d.key, {
+            let weak = weak.clone();
+            move |_| {
+                let Some(store) = weak.upgrade() else {
+                    return;
+                };
+                set(&sandbox_id(&store));
+                // The campaign's axis is not the preset's.
+                if !covered {
+                    return;
+                }
+                syncing(|| {
+                    let _ = store.set(GAME_SANDBOX.key, Value::Int(preset_of(&store)));
+                });
+            }
+        });
+    }
 }
 
 /// What a served level's image was built for: its entry's sandbox and the
@@ -202,24 +279,81 @@ mod tests {
         assert_eq!(loaded("bloodgulch"), None);
     }
 
-    #[test]
-    fn the_setting_moves_the_sandbox() {
-        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let s = settings::Store::defaults(crate::setting_defs::ALL);
+    fn installed() -> std::sync::Arc<settings::Store> {
+        let s = std::sync::Arc::new(settings::Store::defaults(crate::setting_defs::ALL));
         install(&s);
+        s
+    }
+
+    fn put(s: &settings::Store, def: &settings::Def, v: i64) {
+        s.set(def.key, settings::Value::Int(v)).unwrap();
+    }
+
+    fn int(s: &settings::Store, def: &settings::Def) -> i64 {
+        s.get(def.key).and_then(|v| v.as_int()).unwrap()
+    }
+
+    #[test]
+    fn the_preset_sets_every_axis_and_moves_the_sandbox() {
+        use crate::setting_defs::*;
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let s = installed();
         assert_eq!(get(), NATIVE);
-        s.set(
-            crate::setting_defs::GAME_SANDBOX.key,
-            settings::Value::Int(crate::setting_defs::SANDBOX_HALO1),
-        )
-        .unwrap();
+        put(&s, &GAME_SANDBOX, SANDBOX_HALO1);
+        assert_eq!(get(), "mix:hud=halo1,weapons=halo1,vehicles=halo1,bipeds=halo1,gameplay=halo1,campaign=native");
+        for d in SANDBOX_AXES {
+            assert_eq!(int(&s, d), SANDBOX_HALO1, "{}", d.key);
+        }
+        assert_eq!(int(&s, &GAME_SANDBOX_CAMPAIGN), SANDBOX_NATIVE, "the preset leaves the campaign's");
+        put(&s, &GAME_SANDBOX, SANDBOX_NATIVE);
+        assert_eq!(get(), NATIVE);
+        for d in SANDBOX_AXES {
+            assert_eq!(int(&s, d), SANDBOX_NATIVE, "{}", d.key);
+        }
+    }
+
+    #[test]
+    fn an_axis_sets_the_preset_and_a_mix_id_is_in_force() {
+        use crate::setting_defs::*;
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let s = installed();
+        put(&s, &GAME_SANDBOX_VEHICLES, SANDBOX_HALO2);
+        assert_eq!(int(&s, &GAME_SANDBOX), SANDBOX_CUSTOM);
+        assert_eq!(get(), "mix:hud=native,weapons=native,vehicles=halo2,bipeds=native,gameplay=native,campaign=native");
+        // Choosing Custom keeps the axes.
+        put(&s, &GAME_SANDBOX, SANDBOX_CUSTOM);
+        assert_eq!(get(), "mix:hud=native,weapons=native,vehicles=halo2,bipeds=native");
+        // The axes agreeing again is that preset, and the plain id.
+        for d in SANDBOX_ALL {
+            put(&s, d, SANDBOX_HALO3);
+        }
+        assert_eq!(int(&s, &GAME_SANDBOX), SANDBOX_HALO3);
+        assert_eq!(get(), "halo3");
+        // The campaign's axis alone leaves the preset where it was.
+        put(&s, &GAME_SANDBOX_CAMPAIGN, SANDBOX_HALO1);
+        assert_eq!(int(&s, &GAME_SANDBOX), SANDBOX_HALO3);
+        assert_eq!(get(), "mix:hud=halo3,weapons=halo3,vehicles=halo3,bipeds=halo3,gameplay=halo3,campaign=halo1");
+        put(&s, &GAME_SANDBOX_CAMPAIGN, SANDBOX_HALO3);
+        // From a preset, one axis away is custom, the others stay.
+        put(&s, &GAME_SANDBOX_HUD, SANDBOX_HALO1);
+        assert_eq!(get(), "mix:hud=halo1,weapons=halo3,vehicles=halo3,bipeds=halo3,gameplay=halo3,campaign=halo3");
+        assert_eq!(int(&s, &GAME_SANDBOX), SANDBOX_CUSTOM);
+        set(NATIVE);
+    }
+
+    #[test]
+    fn a_flag_on_the_preset_sets_every_axis_for_the_run() {
+        use crate::setting_defs::*;
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let flag = settings::Flag::parse_set("game.sandbox=halo1").unwrap();
+        let (s, p) = settings::Store::load(ALL, None, &|_| None, &[flag]);
+        assert!(p.is_empty(), "{p:?}");
+        let s = std::sync::Arc::new(s);
+        install(&s);
         assert_eq!(get(), "halo1");
-        s.set(
-            crate::setting_defs::GAME_SANDBOX.key,
-            settings::Value::Int(crate::setting_defs::SANDBOX_NATIVE),
-        )
-        .unwrap();
-        assert_eq!(get(), NATIVE);
+        assert_eq!(sandbox_id(&s), "halo1");
+        assert_eq!(game_sandbox(&s), "halo1");
+        set(NATIVE);
     }
 
     #[test]
