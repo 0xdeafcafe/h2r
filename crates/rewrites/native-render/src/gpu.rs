@@ -858,7 +858,11 @@ impl GpuWorld {
         }
         let mut writes = sun.depth.writes(&cascades);
         writes.push((sun.shared.block.clone(), 0, bytemuck::bytes_of(&block).to_vec()));
-        let local = self.local_frame(sun, camera, lights);
+        // A later walk of a two-eye draw keeps the frame the first walk
+        // published: the plan is the draw's (one offer, the eyes' cover),
+        // so planning it again would only make the buffers, and every
+        // local receiver's texture group, a second time.
+        let local = if cascades_drawn { None } else { self.local_frame(sun, camera, lights) };
         Some(SunFrame {
             writes,
             pass: SunPass {

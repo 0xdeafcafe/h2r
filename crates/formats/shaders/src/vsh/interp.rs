@@ -252,6 +252,12 @@ pub fn run(
     out
 }
 
+/// The most of w a z inside the depth range is held at, 1 - 2^-20: the
+/// host clips each fragment's interpolated depth, so a draw with every
+/// vertex exactly on the far plane would lose the pixels that interpolate
+/// an ulp past it (`xvs_fixup`'s `XVS_FAR_HOLD`).
+pub const FAR_HOLD: f32 = f32::from_bits(0x3f7f_fff0);
+
 /// The viewport fixup the generated vertex stage applies to `oPos`, giving
 /// wgpu clip coordinates. See `docs/formats/shaders/shaders.md`.
 pub fn fixup(pos: Vec4, surface: [f32; 2], z_max: f32) -> Vec4 {
@@ -260,19 +266,21 @@ pub fn fixup(pos: Vec4, surface: [f32; 2], z_max: f32) -> Vec4 {
     let w = clamp_away(pos[3]);
     let nx = 2.0 * x / surface[0] - 1.0;
     let ny = 1.0 - 2.0 * y / surface[1];
-    // The depth clip range is inclusive: z == z_max stays at 1, and anything
-    // past it stays above 1 (at least the float after 1) so it clips.
+    // The depth clip range is inclusive: z == z_max stays inside, held at
+    // FAR_HOLD, and anything past it stays above 1 (at least the float
+    // after 1) so it clips.
     let nz = if pos[2] > z_max {
         (pos[2] / z_max).max(f32::from_bits(0x3f80_0001))
     } else {
-        (pos[2] / z_max).min(1.0)
+        (pos[2] / z_max).min(FAR_HOLD)
     };
     [nx * w, ny * w, nz * w, w]
 }
 
 /// [`fixup`] for a W-buffered draw (`VertexUniforms::w_clip`): x, y and w as
 /// there, and z = a (w - lo) with a = hi / (hi - lo), so the rasterizer's
-/// `0 <= z <= w` clip keeps exactly `lo <= w <= hi`. The depth itself is w,
+/// `0 <= z <= w` clip keeps exactly `lo <= w <= hi` (an in-range z held at
+/// most [`FAR_HOLD`] of w). The depth itself is w,
 /// written by the fragment stage. A `lo` below 0 is the oblique clip: z is
 /// the program's own clip-plane row, not a function of w. The program's
 /// epilogue leaves the row as window z, `z c[10].z / w` (`c[10].z` the
@@ -292,6 +300,8 @@ pub fn fixup_w_buffer(pos: Vec4, surface: [f32; 2], z_max: f32, clip: [f32; 2], 
         // An oblique clip (`lo` below 0): the program's clip-plane row,
         // taken back from the window z its epilogue made.
         pos[2] / z_max * w
+    } else if w <= hi {
+        (hi / (hi - lo) * (w - lo)).min(FAR_HOLD * w)
     } else {
         hi / (hi - lo) * (w - lo)
     };

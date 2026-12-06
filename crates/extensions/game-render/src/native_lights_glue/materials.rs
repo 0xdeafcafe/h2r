@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex, OnceLock, Weak, mpsc};
 use frame_scene::LightEntry;
 use map::TagId;
 use native_render::gpu::Image;
-use native_render::light_gpu::{LightGpu, light_gpu_key, same_gpu_pass};
+use native_render::light_gpu::{LightGpu, light_gpu_key, pooled_stage, same_gpu_pass};
+use native_render::light_stage_pool::StagePool;
 use native_render::light_look::{
     InputKey, LightInputs, LightProgram, LightRefusal, LightStage, animated_light_look, compile_light,
     compile_light_model, engine_inputs,
@@ -24,15 +25,28 @@ const LOADING: Keep = Keep::MaterialPending;
 type Images = HashMap<(usize, TagId, u32), Image>;
 type Programs = HashMap<(TagId, u32), Vec<u8>>;
 
+/// A pooled stage texture's image: the model set whose images it came
+/// from (`None` the world's), the stage, bitmap and image, and the signed
+/// channels its upload biased.
+type StageKey = (Option<ModelSetId>, usize, TagId, u32, [bool; 4]);
+
 /// What a live edit of an image reaches: the light passes the worker has
-/// built (by whether they belong to a model part) and the images it
-/// builds the next ones from.
-#[derive(Default)]
+/// built (by whether they belong to a model part), the images it builds
+/// the next ones from, and the stage textures the passes share.
 struct Shared {
     built: Mutex<Vec<(bool, Weak<Mutex<LightGpu>>)>>,
     /// Edited stage images by (stage, bitmap, image), which a pass built
     /// later takes over the load's.
     edited: Mutex<Images>,
+    /// One texture per stage image for every pass that samples it
+    /// (`native_render::light_stage_pool`).
+    stages: Mutex<StagePool<StageKey, wgpu::TextureView>>,
+}
+
+impl Default for Shared {
+    fn default() -> Self {
+        Self { built: Mutex::default(), edited: Mutex::default(), stages: Mutex::new(StagePool::tracked()) }
+    }
 }
 
 fn remember_gpu<T>(built: &mut Vec<(bool, Weak<T>)>, model: bool, gpu: &Arc<T>) {
@@ -181,6 +195,12 @@ impl Resolver {
             .collect();
         images.sort_by_key(|&(bitmap, image)| (bitmap.0, image));
         images.dedup();
+        // A pass built later uploads the edited image, not the pooled one.
+        self.shared
+            .stages
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .forget(|&(model, _, bitmap, image, _)| model.is_none() && images.contains(&(bitmap, image)));
         for (model, gpu) in built.iter() {
             let (false, Some(gpu)) = (*model, gpu.upgrade()) else {
                 continue;
@@ -580,23 +600,32 @@ impl Worker {
             None => {
                 let images = model.map_or(self.images.as_ref(), |lights| &lights.images);
                 let edited = self.shared.edited.lock().unwrap_or_else(|e| e.into_inner());
-                let gpu = LightGpu::new(
-                    &self.device,
-                    &self.queue,
+                let mut pool = self.shared.stages.lock().unwrap_or_else(|e| e.into_inner());
+                let scope = model.map(|lights| lights.id);
+                let (device, queue) = (&self.device, &self.queue);
+                // Every pass sampling an image shares its one upload
+                // (`native_render::light_stage_pool`).
+                let gpu = LightGpu::with_stages(
+                    device,
                     Arc::clone(&program),
                     &self.layout,
-                    &mut |stage, source| {
+                    &mut |stage, source, signed| {
                         let LightStage::Bitmap { bitmap, image } = source else {
                             return None;
                         };
                         let key = (stage, bitmap, image);
-                        model
-                            .is_none()
-                            .then(|| edited.get(&key).cloned())
-                            .flatten()
-                            .or_else(|| images.get(&key).cloned())
+                        pooled_stage(device, queue, &mut *pool, (scope, stage, bitmap, image, signed), signed, || {
+                            model
+                                .is_none()
+                                .then(|| edited.get(&key).cloned())
+                                .flatten()
+                                .or_else(|| images.get(&key).cloned())
+                        })
                     },
                 );
+                // A retired pass's images stay within the pool's budget.
+                pool.trim();
+                drop(pool);
                 drop(edited);
                 // Texture writes can precede a shader validation failure.
                 self.queue.submit([]);

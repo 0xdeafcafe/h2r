@@ -67,22 +67,27 @@ pub struct SkyClouds {
     pub shape_size: f32,
     pub detail_size: f32,
     pub weather_size: f32,
-    /// The sun's light on the clouds: a tint and a strength.
+    /// The sun's light on the clouds: a tint and a strength. The strength
+    /// always scales it; the tint is the colour under the Dynamic
+    /// lighting's sun or where the map's sky cube is not drawn, and the
+    /// cube's brightest lobe's hue otherwise.
     pub sun_tint: [f32; 3],
     pub sun_strength: f32,
-    /// The sky's light on the clouds (at a cloud's top), and the share of it
-    /// left at a cloud's base, 0 to 1.
+    /// The sky's light on the clouds (at a cloud's top) where the map's sky
+    /// cube is not drawn (the cube's upper hemisphere otherwise), and the
+    /// share of it left at a cloud's base, 0 to 1.
     pub ambient: [f32; 3],
     pub ambient_bottom: f32,
-    /// Where the sun is when the frame has none of its own (the Dynamic
-    /// lighting's sun is used when it runs): azimuth from +x towards +y and
-    /// elevation above the horizon, degrees.
+    /// Where the sun is when neither the Dynamic lighting nor the map's sky
+    /// cube gives one: azimuth from +x towards +y and elevation above the
+    /// horizon, degrees.
     pub sun_azimuth_deg: f32,
     pub sun_elevation_deg: f32,
-    /// How far the march goes; the layer fades out over its far half.
+    /// How far the march goes; the coverage ends from 35% to 80% of it
+    /// across the ground, and the haze thins a cloud with distance.
     pub max_distance: f32,
     /// The elevation, degrees (0 to 90), below which the layer fades into
-    /// the sky towards the horizon.
+    /// the sky towards the horizon, so the painted horizon stays.
     pub horizon_fade_deg: f32,
     /// The stored depth at and above which a pixel is sky (no surface stops
     /// the march).
@@ -286,11 +291,11 @@ pub const FIELDS: &[(&str, &str)] = &[
     ("shape_size", "world units a tile of the shape noise"),
     ("detail_size", "world units a tile of the detail noise"),
     ("weather_size", "world units a tile of the weather map"),
-    ("sun_tint.r", "the sun's tint, red"),
+    ("sun_tint.r", "the sun's tint without a sky cube or under the Dynamic sun, red"),
     ("sun_tint.g", "the sun's tint, green"),
     ("sun_tint.b", "the sun's tint, blue"),
     ("sun_strength", "the sun's strength on the clouds"),
-    ("ambient.r", "the sky's light on the clouds, red"),
+    ("ambient.r", "the sky's light on the clouds without a sky cube, red"),
     ("ambient.g", "the sky's light on the clouds, green"),
     ("ambient.b", "the sky's light on the clouds, blue"),
     ("ambient_bottom", "the share of the sky's light at a cloud's base, 0 to 1"),

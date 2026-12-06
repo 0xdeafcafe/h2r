@@ -12,15 +12,15 @@ cloud_type: 0.3
 style: 0.8
 stretch: 3.0
 curl: 0.5
-shape_size: 2000.0
-detail_size: 240.0
+shape_size: 1400.0
+detail_size: 170.0
 weather_size: 24000.0
 sun_tint: [1.0, 0.86, 0.68]
-sun_strength: 1.0
+sun_strength: 0.7
 ambient: [0.5, 0.48, 0.46]
-ambient_bottom: 0.7
+ambient_bottom: 0.8
 sun_azimuth_deg: 300.0
 sun_elevation_deg: 25.0
-max_distance: 12000.0
-horizon_fade_deg: 1.0
+max_distance: 20000.0
+horizon_fade_deg: 8.0
 shafts: 0.5
