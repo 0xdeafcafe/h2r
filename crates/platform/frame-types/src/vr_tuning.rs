@@ -565,7 +565,7 @@ pub struct OwnBody {
     /// (0.0295 is 9 cm), for a unit whose first-person camera height does
     /// not give it (`BodyRig::eye_from_camera`).
     pub eye_forward: f32,
-    /// And how far above it (0.05 is 15 cm).
+    /// And how far above it (0.0361 is 11 cm).
     pub eye_above: f32,
     /// The share of the height between the unit's neck and the neck pivot
     /// the body follows (0: the body stays on the sim's feet, 1: the neck
@@ -595,7 +595,7 @@ pub struct OwnBody {
 
 impl Default for OwnBody {
     fn default() -> Self {
-        Self { enabled: true, eye_forward: 0.0295, eye_above: 0.05, follow_height: 1.0, near_eye: 0.066, torso_back: 0.06, torso_down: 0.05, chest_cut: 0.0, draw_arms_tp: true, only: false }
+        Self { enabled: true, eye_forward: 0.0295, eye_above: 0.0361, follow_height: 1.0, near_eye: 0.066, torso_back: 0.08, torso_down: 0.03, chest_cut: 0.0, draw_arms_tp: true, only: false }
     }
 }
 
@@ -1160,8 +1160,8 @@ mod tests {
         assert_eq!((k.free_hand_turn_deg, k.gun_layer_max_deg), ([90.0, 40.0, 0.0], 3.0));
         let b = t.own_body;
         assert!(b.enabled);
-        assert_eq!((b.eye_forward, b.eye_above, b.follow_height, b.near_eye), (0.0295, 0.05, 1.0, 0.066));
-        assert_eq!((b.torso_back, b.torso_down), (0.06, 0.05));
+        assert_eq!((b.eye_forward, b.eye_above, b.follow_height, b.near_eye), (0.0295, 0.0361, 1.0, 0.066));
+        assert_eq!((b.torso_back, b.torso_down), (0.08, 0.03));
         assert_eq!((b.chest_cut, b.draw_arms_tp, k.upper_arm), (0.0, true, true));
         assert!(!b.only);
         let g = t.grunt_throw;
