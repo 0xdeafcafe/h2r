@@ -36,6 +36,7 @@ pub(crate) mod blockout;
 mod blockout_doc;
 mod blockout_edit;
 mod plan;
+mod concepts;
 pub(crate) mod checks;
 mod problems;
 pub(crate) mod reference;
