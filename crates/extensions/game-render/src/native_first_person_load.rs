@@ -212,8 +212,8 @@ pub fn spawn_worker(
             };
             if !read_grips {
                 // The stock is the package's grips, else the measured ones.
-                crate::vr_grip_package::install(std::path::Path::new(crate::vr_grip_package::DIR));
-                crate::vr_tuning_package::install(std::path::Path::new(crate::vr_grip_package::DIR));
+                crate::vr_grip_package::install(&game_core::native_map::checkout_path(crate::vr_grip_package::DIR));
+                crate::vr_tuning_package::install(&game_core::native_map::checkout_path(crate::vr_grip_package::DIR));
                 Arc::make_mut(&mut set).weapon_grips = opened.map.tags().iter()
                     .filter(|t| t.group.0 == *b"weap")
                     .filter_map(|t| Some((t.id.0 as u16, native_render::hand_pose::stock_or_typical(t.name.as_deref()?))))

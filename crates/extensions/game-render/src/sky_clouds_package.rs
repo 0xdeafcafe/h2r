@@ -1,7 +1,8 @@
 //! The `content/sky` package's `sky-clouds` items as the cloud layer of a map
 //! load (docs/rewrites/native-render/post/clouds.md, "The content item").
 //!
-//! The map loader reads the package from the working directory ([`DIR`]) and
+//! The map loader reads the package ([`DIR`]) from the checkout `h2 play` was
+//! built from (`game_core::native_map::checkout_path`) and
 //! puts in force the last `sky-clouds` item whose `maps` take the map loaded
 //! ([`frame_types::sky_clouds::set`]); a map no item takes has no clouds. A
 //! package that does not read leaves the map without clouds and the load logs
