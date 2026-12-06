@@ -333,13 +333,13 @@ fn row_a_key_the_disc_holds_met_in_a_halo_pc_level_is_the_discs() {
     let key = k("shared\\sky");
     s.put(&disc, 1, &tag(&key, 1, &[]), h(1)).unwrap();
     assert_eq!(s.decide(&key, &pc, h(9)).unwrap(), Action::DiscWins);
-    // A key only the PC level has is added, and the disc after it is out of order.
+    // A key only the PC level has is added; the disc after it takes the
+    // main file (no order error, see the next test).
     let own = k("pc\\banshee");
     assert_eq!(s.decide(&own, &pc, h(2)).unwrap(), Action::Convert);
     s.put(&pc, 1, &tag(&own, 2, &[]), h(2)).unwrap();
     assert_eq!(s.entries(&own)[0].source, SourceKind::Pc);
-    let e = s.decide(&own, &disc, h(2)).unwrap_err();
-    assert!(matches!(e, Error::SourceOrder { .. }), "{e}");
+    assert_eq!(s.decide(&own, &disc, h(3)).unwrap(), Action::Convert);
 }
 
 /// The disc's main file is the first disc map's copy, here a campaign
@@ -440,15 +440,23 @@ fn row_a_key_only_ce_holds_is_converted_and_stored_as_main() {
     );
 }
 
+/// A disc map imported after Halo PC's (a retry of one level, say) takes
+/// the main file of a key Halo PC holds: the disc wins whatever the order.
 #[test]
-fn the_disc_after_halo_pc_is_a_named_order_error() {
+fn the_disc_after_halo_pc_takes_the_main_file() {
     let (_d, mut s) = open();
     let key = k("only\\pc");
-    s.put(&src(SourceKind::Pc, "x"), 1, &tag(&key, 1, &[]), h(1))
-        .unwrap();
-    let e = s.decide(&key, &src(SourceKind::Disc, "a10"), h(1)).unwrap_err();
-    assert!(matches!(e, Error::SourceOrder { .. }), "{e}");
-    assert!(e.to_string().contains("a10") && e.to_string().contains("only\\pc"), "{e}");
+    s.put(&src(SourceKind::Pc, "x"), 1, &tag(&key, 1, &[]), h(1)).unwrap();
+    let disc = src(SourceKind::Disc, "c10");
+    assert_eq!(s.decide(&key, &disc, h(2)).unwrap(), Action::Convert);
+    assert_eq!(s.put(&disc, 1, &tag(&key, 2, &[]), h(2)).unwrap(), Outcome::New);
+    assert_eq!(s.entries(&key)[0].source, SourceKind::Disc);
+    assert_eq!(s.entries(&key)[0].variant, None);
+    let pc = s.entries(&key)[1].clone();
+    assert_eq!(pc.source, SourceKind::Pc);
+    assert!(pc.variant.is_some(), "Halo PC's copy is kept as a variant");
+    let main = tags::repo::TagSource::read(s.repo(), &key).unwrap().unwrap();
+    assert_eq!(main, tag(&key, 2, &[]));
 }
 
 /// Rule 3 ("Sources and dedup"): a key a community map gave first, met in

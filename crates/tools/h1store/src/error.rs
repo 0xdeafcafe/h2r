@@ -64,15 +64,6 @@ pub enum Error {
         /// The key.
         key: TagKey,
     },
-    /// The key is held from a Custom Edition map and the source is the disc:
-    /// sources were not imported in the fixed order.
-    #[error("map {map}: {key} is already held from a Custom Edition map; the disc is imported first")]
-    SourceOrder {
-        /// The key.
-        key: TagKey,
-        /// The map being imported.
-        map: String,
-    },
     /// No converter handles the tag.
     #[error("map {map}: no converter handles {key}")]
     Unhandled {
