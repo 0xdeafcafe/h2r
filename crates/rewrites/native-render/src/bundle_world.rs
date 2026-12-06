@@ -12,7 +12,7 @@ use content::lightmap_bundle::{Level, Page};
 use shaders::psh::{LIGHTMAP_ARM_BINDINGS, LightmapArmBlock};
 
 /// One page's layers and the arm's block, as a texture group binds them.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BundleLayers {
     /// `ambient`, `red`, `green`, `blue`, `sun0`.
     pub views: [wgpu::TextureView; 5],

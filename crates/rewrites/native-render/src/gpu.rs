@@ -858,7 +858,11 @@ impl GpuWorld {
         }
         let mut writes = sun.depth.writes(&cascades);
         writes.push((sun.shared.block.clone(), 0, bytemuck::bytes_of(&block).to_vec()));
-        let local = self.local_frame(sun, camera, lights);
+        // A later walk of a two-eye draw keeps the frame the first walk
+        // published: the plan is the draw's (one offer, the eyes' cover),
+        // so planning it again would only make the buffers, and every
+        // local receiver's texture group, a second time.
+        let local = if cascades_drawn { None } else { self.local_frame(sun, camera, lights) };
         Some(SunFrame {
             writes,
             pass: SunPass {
@@ -2448,12 +2452,12 @@ impl GpuWorld {
             }
             let textures: &wgpu::BindGroup = match p.lit_batch_binding(i, lighting).ok_or("world batch textures unavailable")? {
                 BatchTextures::Resident(group) => group,
-                BatchTextures::Accumulation { page } => {
+                BatchTextures::Accumulation { page, direct, layers } => {
                     let (device, target) = accumulation.ok_or("world accumulation target unavailable")?;
                     match live_groups.entry((batch.material, batch.lightmap)) {
                         std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
                         std::collections::hash_map::Entry::Vacant(entry) => entry.insert(
-                            p.accumulation_group(device, batch.material, page.as_ref(), target)
+                            p.accumulation_group(device, batch.material, page.as_ref(), direct.as_ref(), layers.as_ref(), target)
                                 .ok_or("world accumulation binding unavailable")?),
                     }
                 }
