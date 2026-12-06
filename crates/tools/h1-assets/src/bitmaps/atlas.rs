@@ -159,10 +159,23 @@ fn texel_bytes(img: &Image) -> Result<usize> {
 /// Builds the Halo 2 lightmap bitmap of `pages` (one image each, in order)
 /// from the Halo 1 lightmap bitmap `tag`: every piece's texels copied from
 /// its Halo 1 page, its border repeating its edge, white pieces all ones,
-/// the rest of the page black. Each image keeps the format, type and
-/// swizzling of the Halo 1 pages.
+/// the rest of the page black. Each image keeps the format and type of the
+/// Halo 1 pages, in a layout Halo 2's decoder takes: an Xbox page swizzled
+/// as it was, a Halo PC page's tight rows restated by `convert_with`
+/// ([`crate::bitmaps::convert::halo2_layout`]: swizzled, since a cluster
+/// page's sides are powers of two).
 pub fn compose(map: &H1Map, tag: &Tag, pages: &[ClusterPage]) -> Result<(Bitmap, Converted)> {
     let source = Bitmap::read(map, tag)?;
+    compose_with(source, |img| Ok(map.image_pixels(img)?.to_vec()), pages)
+}
+
+/// [`compose`] over the Halo 1 lightmap bitmap `source`, each page's
+/// stored bytes from `pixels`.
+pub fn compose_with(
+    source: Bitmap,
+    pixels: impl Fn(&Image) -> Result<Vec<u8>>,
+    pages: &[ClusterPage],
+) -> Result<(Bitmap, Converted)> {
     let first = source
         .images
         .first()
@@ -174,7 +187,7 @@ pub fn compose(map: &H1Map, tag: &Tag, pages: &[ClusterPage]) -> Result<(Bitmap,
             return Err(Error::Unsupported("lightmap pages of mixed formats".into()));
         }
         let len = layout_len(img)?;
-        let bytes = source.pixels(map, i)?;
+        let bytes = pixels(img)?;
         let bytes = bytes
             .get(..len)
             .ok_or_else(|| Error::Invalid(format!("lightmap page {i} is short")))?;

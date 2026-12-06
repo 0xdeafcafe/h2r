@@ -179,16 +179,63 @@ pub fn render_model<R: Read + Seek>(
     finish(map, files, mode, mode, built.model, &geo)
 }
 
+/// The least mean brightness (0..1) a preview's base map is lifted to. The
+/// preview renderer is unlit (flat base maps), so a dark map (a black
+/// rifle) would vanish on the dark well; this stands for the 0.40 ambient
+/// the well's lighting asks for.
+const LIFT_FLOOR: f32 = 0.40;
+/// The most a base map is lifted by.
+const LIFT_MAX: f32 = 4.0;
+
+/// `image` with its colour scaled up when its mean brightness is under
+/// [`LIFT_FLOOR`]; alpha is kept. Unchanged otherwise.
+fn lift_dark(image: Image) -> Image {
+    let rgba = &image.rgba;
+    let (mut sum, mut n) = (0.0f64, 0u64);
+    for p in rgba.chunks_exact(4).step_by(7) {
+        if p[3] > 8 {
+            sum += (0.2126 * f64::from(p[0]) + 0.7152 * f64::from(p[1]) + 0.0722 * f64::from(p[2])) / 255.0;
+            n += 1;
+        }
+    }
+    if n == 0 {
+        return image;
+    }
+    let mean = (sum / n as f64) as f32;
+    if mean >= LIFT_FLOOR {
+        return image;
+    }
+    let gain = (LIFT_FLOOR / mean.max(1e-3)).min(LIFT_MAX);
+    let scale = |bytes: &[u8]| -> Vec<u8> {
+        bytes
+            .chunks_exact(4)
+            .flat_map(|p| {
+                let c = |v: u8| (f32::from(v) * gain).round().min(255.0) as u8;
+                [c(p[0]), c(p[1]), c(p[2]), p[3]]
+            })
+            .collect()
+    };
+    Image::from_rgba(image.width, image.height, scale(rgba), image.mips.iter().map(|m| scale(m)).collect())
+}
+
+/// What a model with nothing to draw says.
+pub const NOTHING_TO_DRAW: &str = "This model has no parts the preview can draw.";
+
 fn finish<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut ResourceFiles,
     key: TagId,
     mode: TagId,
-    model: Model,
+    mut model: Model,
     geo: &RenderModelGeometry,
 ) -> Result<Piece, String> {
+    if model.draws.is_empty() && model.transparents.is_empty() {
+        return Err(NOTHING_TO_DRAW.into());
+    }
+    // A model of transparent and alpha-tested sections only draws them as
+    // its picture: its first draws are the opaque ones, none here.
     if model.draws.is_empty() {
-        return Err("the render model has nothing opaque to draw".into());
+        model.draws = std::mem::take(&mut model.transparents);
     }
     let mut base = HashMap::new();
     let mut untextured = Vec::new();
@@ -199,7 +246,7 @@ fn finish<R: Read + Seek>(
             .map(|x| x.shader.id)
             .and_then(|shader| load::base_map(map, shader))
             .and_then(|bitmap| load::decode_first(map, files, bitmap));
-        let image = picture.unwrap_or_else(|| {
+        let image = picture.map(lift_dark).unwrap_or_else(|| {
             untextured.push(m);
             Image::solid(UNTEXTURED)
         });
@@ -377,6 +424,32 @@ pub fn framing(bounds: ([f32; 3], [f32; 3]), yaw: f32, pitch: f32) -> Camera {
     }
 }
 
+/// [`framing`], then drawn back or in until the bounds' corners reach
+/// `fill` (0..1) of the picture's half-width or half-height at `size`,
+/// whichever they reach first: a model fills 80 % of a wide well's height.
+pub fn framing_fill(bounds: ([f32; 3], [f32; 3]), yaw: f32, pitch: f32, size: [u32; 2], fill: f32) -> Camera {
+    let mut camera = framing(bounds, yaw, pitch);
+    let aspect = size[0].max(1) as f32 / size[1].max(1) as f32;
+    let (lo, hi) = bounds;
+    let corners: Vec<[f32; 3]> = (0..8)
+        .map(|k| std::array::from_fn(|a| if k >> a & 1 == 1 { hi[a] } else { lo[a] }))
+        .collect();
+    for _ in 0..8 {
+        let mut extent = 0.0f32;
+        for &p in &corners {
+            match camera.project(p, aspect) {
+                Some([u, v]) => extent = extent.max((2.0 * u - 1.0).abs()).max((2.0 * v - 1.0).abs()),
+                None => extent = extent.max(4.0),
+            }
+        }
+        if extent <= 1e-4 {
+            break;
+        }
+        camera.distance = (camera.distance * extent / fill).max(1e-3);
+    }
+    camera
+}
+
 /// The first-person camera: the eye at the first-person models' origin,
 /// looking along their +x with +z up, at the game's default horizontal
 /// field of view `fov_x` (radians) for a `size` picture.
@@ -398,6 +471,11 @@ pub fn first_person_camera(fov_x: f32, [width, height]: [u32; 2]) -> Camera {
         }),
     }
 }
+
+/// The clear of a preview shown in Studio's tag well, sRGB-encoded: the
+/// well's own colour (`theme::INPUT`, 21 22 25), so the picture has no
+/// band of another colour around it at any aspect.
+pub const WELL_BACKGROUND: [f64; 3] = [21.0 / 255.0, 22.0 / 255.0, 25.0 / 255.0];
 
 /// Draws `pieces`, each placed by its node matrix, seen by `camera`, over
 /// `background` (sRGB-encoded), into a new `size` texture in the format

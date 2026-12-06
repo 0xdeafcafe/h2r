@@ -78,6 +78,18 @@ pub trait Halo1Objects {
         name: &str,
     ) -> std::result::Result<Vec<tags::collision::Bsp>, String>;
 
+    /// The bounding sphere of the Halo 1 object tag `name` of `group`:
+    /// its centre in object space (the tag's bounding offset moved by the
+    /// render model's root node in its default pose, as the engine places
+    /// it, `0x000bdfa9`) and its radius (an object with no render model is
+    /// placed by its offset alone). [`merge_scenery_collision`] keeps the centre open and checks the
+    /// volume search there.
+    fn bounding_sphere(
+        &mut self,
+        group: [u8; 4],
+        name: &str,
+    ) -> std::result::Result<([f32; 3], f32), String>;
+
     /// Everything converted so far, ready to add to a map.
     fn take(&mut self) -> ObjectTags;
 }
@@ -1246,9 +1258,12 @@ pub fn plan_scenery(
 /// start has its object's collision ([`Halo1Objects::collision`]) moved
 /// to its place and merged into `p.collision`, its new leaves in the
 /// cluster of the level leaf each stands in (`p.sound_leaves`); its
-/// surfaces keep the substance of their source object collision material. The object still
-/// draws as scenery. A placement whose collision can't be read or doesn't
-/// fit Halo 2's packed fields fails the map conversion.
+/// surfaces keep the substance of their source object collision material.
+/// The object still draws as scenery, and its bounding centre is kept
+/// open ([`crate::scenery_collision::POCKET`]). A placement whose
+/// collision can't be read or doesn't fit Halo 2's packed fields fails the
+/// map conversion, and so does a level whose objects' location searches
+/// would spend the game thread's budget ([`check_placement_searches`]).
 pub fn merge_scenery_collision(
     objects: &mut dyn Halo1Objects,
     p: &mut Prepared,
@@ -1256,11 +1271,12 @@ pub fn merge_scenery_collision(
     _unresolved: &mut Vec<String>,
 ) -> Result<()> {
     use crate::scenery_collision::{Pose, merge_materials, transformed};
-    let mut collisions: std::collections::HashMap<String, Vec<tags::collision::Bsp>> =
-        std::collections::HashMap::new();
+    type Read = (Vec<tags::collision::Bsp>, ([f32; 3], f32));
+    let mut collisions: std::collections::HashMap<String, Read> = std::collections::HashMap::new();
+    let mut spheres = Vec::new();
     for placed in scenery.placed.iter().filter(|s| s.at_start) {
         let name = &placed.name;
-        let bsps = match collisions.entry(name.clone()) {
+        let (bsps, sphere) = match collisions.entry(name.clone()) {
             std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::hash_map::Entry::Vacant(entry) => {
                 let mut bsps = objects
@@ -1281,15 +1297,27 @@ pub fn merge_scenery_collision(
                     })?;
                 }
                 p.collision_materials = p.textures.collision.len();
-                entry.insert(bsps)
+                let sphere = if bsps.is_empty() {
+                    ([0.0; 3], 0.0)
+                } else {
+                    objects
+                        .bounding_sphere(*b"scen", name)
+                        .map_err(|e| Error::no_rebuild(&p.h1_name, name, e))?
+                };
+                entry.insert((bsps, sphere))
             }
         };
+        if bsps.is_empty() {
+            continue;
+        }
         let pose = Pose::placement(placed.position, placed.rotation);
+        let centre = pose.point(sphere.0).map(|v| v as f32);
+        spheres.push((name.clone(), placed.position, centre, sphere.1));
         let mut joined = false;
         for bsp in bsps.iter() {
-            match transformed(bsp, &pose)
-                .and_then(|world| merge_materials(&mut p.collision, &world, |index| index))
-            {
+            match transformed(bsp, &pose).and_then(|world| {
+                merge_materials(&mut p.collision, &world, |index| index, Some(centre))
+            }) {
                 Ok(m) => {
                     for l in m.stand_ins {
                         let c = p.sound_leaves.get(l).copied().unwrap_or(0);
@@ -1307,7 +1335,54 @@ pub fn merge_scenery_collision(
     // The merged level as a whole, once: each piece was checked as it joined.
     crate::collision::check_bounds(&p.collision)
         .map_err(|e| Error::no_rebuild(&p.h1_name, "scenery collision", e.to_string()))?;
-    Ok(())
+    check_placement_searches(&p.collision, &spheres, crate::collision::MAX_PLACEMENT_SURFACE_TESTS)
+        .map_err(|(what, e)| Error::no_rebuild(&p.h1_name, &what, e))
+}
+
+/// One placed object's bounding sphere, for [`check_placement_searches`]:
+/// its name, position, bounding centre and radius.
+pub type PlacedSphere = (String, [f32; 3], [f32; 3], f32);
+
+/// Refuses, naming the worst placement, a level whose placed objects'
+/// location searches would spend the game thread's budget: for each
+/// object whose bounding centre the merged structure calls solid, the
+/// volume search at its bounding radius (`0x000bf510`,
+/// [`crate::collision::sphere_walk`]), summed against `max` (the import
+/// passes [`crate::collision::MAX_PLACEMENT_SURFACE_TESTS`]).
+pub fn check_placement_searches(
+    bsp: &tags::collision::Bsp,
+    spheres: &[PlacedSphere],
+    max: usize,
+) -> std::result::Result<(), (String, String)> {
+    use crate::collision::{locate, sphere_walk};
+    let (mut total, mut solid) = (0usize, 0usize);
+    let mut worst: Option<(usize, usize)> = None;
+    for (i, &(_, _, centre, radius)) in spheres.iter().enumerate() {
+        if locate(bsp, centre).is_some() {
+            continue;
+        }
+        solid += 1;
+        let tests = sphere_walk(bsp, centre, radius).surface_tests;
+        total = total.saturating_add(tests);
+        if worst.is_none_or(|(_, w)| tests > w) {
+            worst = Some((i, tests));
+        }
+    }
+    match worst {
+        Some((i, tests)) if total > max => {
+            let (name, position, centre, radius) = &spheres[i];
+            Err((
+                name.clone(),
+                format!(
+                    "scenery location searches: {solid} placed objects' bounding centres are in \
+                     solid and their volume searches make {total} surface tests, over the \
+                     {max} the game thread's budget holds; the most, \
+                     {tests}, at {position:?} (centre {centre:?}, radius {radius})"
+                ),
+            ))
+        }
+        _ => Ok(()),
+    }
 }
 
 impl Prepared {
@@ -1662,6 +1737,13 @@ mod tests {
             _: &str,
         ) -> std::result::Result<Vec<tags::collision::Bsp>, String> {
             Ok(Vec::new())
+        }
+        fn bounding_sphere(
+            &mut self,
+            _: [u8; 4],
+            _: &str,
+        ) -> std::result::Result<([f32; 3], f32), String> {
+            Ok(([0.0; 3], 0.0))
         }
         fn take(&mut self) -> ObjectTags {
             unreachable!("nothing taken")

@@ -21,6 +21,7 @@
 //! under it, so the text widget's `FrameBg` is cleared here and
 //! [`frame`] paints `theme::SCRIPT_FRAME` itself.
 
+use crate::ui::controls;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -144,8 +145,7 @@ pub fn window(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
 }
 
 fn toolbar(ui: &Ui, app: &mut App, dialogs: bool) {
-    ui.set_next_item_width(170.0);
-    if let Some(_combo) = ui.begin_combo("##rules-new", format!("{} New", icon::PLUS)) {
+    if let Some(_combo) = theme::combo(ui, &"##rules-new", &format!("{} New", icon::PLUS), 170.0) {
         if ui.selectable("Blank script") {
             app.rules.new_blank();
         }
@@ -217,7 +217,7 @@ fn toolbar(ui: &Ui, app: &mut App, dialogs: bool) {
     }
     if app.rules.watch.is_some() {
         ui.same_line();
-        ui.checkbox("Write edits to the file", &mut app.rules.sync_to_file);
+        theme::checkbox(ui, &"Write edits to the file", &mut app.rules.sync_to_file);
         if ui.is_item_hovered() {
             ui.tooltip_text("Save edits made here to the file once typing pauses");
         }
@@ -248,8 +248,7 @@ fn toolbar(ui: &Ui, app: &mut App, dialogs: bool) {
         ui.tooltip_text("Compile the script and reload it into Studio's game, in the mode picked here");
     }
     ui.same_line();
-    ui.set_next_item_width(110.0);
-    if let Some(_combo) = ui.begin_combo("##rules-mode", mode_label(app.rules.mode)) {
+    if let Some(_combo) = theme::combo(ui, &"##rules-mode", &mode_label(app.rules.mode), 110.0) {
         for mode in [ReloadMode::Auto, ReloadMode::InPlace, ReloadMode::Restart] {
             if ui
                 .selectable_config(mode_label(mode))
@@ -266,7 +265,7 @@ fn toolbar(ui: &Ui, app: &mut App, dialogs: bool) {
         );
     }
     ui.same_line();
-    ui.checkbox("Reload on save", &mut app.rules.reload_on_save);
+    theme::checkbox(ui, &"Reload on save", &mut app.rules.reload_on_save);
 
     // The shortcuts, while the text has the keyboard (the menu's own
     // Cmd+S stands down then).
@@ -882,7 +881,7 @@ fn problems(ui: &Ui, r: &mut RulesEditor) {
     let mut fix = None;
     for (i, p) in rows.iter().enumerate() {
         for (k, f) in p.fixes.iter().take(2).enumerate() {
-            if ui.small_button(format!("{}##fix{i}_{k}", f.title)) {
+            if controls::ghost(ui, &f.title, &format!("fix{i}_{k}")) {
                 fix = Some(f.clone());
             }
             ui.same_line();

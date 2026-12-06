@@ -1,6 +1,7 @@
-//! A tag reference's row (docs/apps/studio/editor-tags.md, "The form"): the
-//! referenced tag's name and kind, followed by **Open tag** and
-//! **Choose tag...**. The pick dialog ([`super::picker`]) lists tags of
+//! A tag reference's row (docs/apps/studio/editor-tags.md, "The form"): one
+//! line, the referenced tag as a field button (its group glyph, name and
+//! kind; a click is **Choose tag…**), **Open** as an icon, and **More**.
+//! The pick dialog ([`super::picker`]) lists tags of
 //! the allowed kinds. **More** holds **Import...**, which replaces the
 //! referenced tag with a bundle's (the Tags tool only, where a file dialog
 //! can open); **Clear** sets the reference to no tag, keeping its kind.
@@ -12,15 +13,11 @@ use map::{FourCC, TagId};
 use serde_json::{Value, json};
 use tags::registry::Kind;
 
-use super::{Cx, Row, command, picker, reference_action, row};
+use super::{Cx, Row, picker, reference_action, row};
 use crate::app::tag_bundle::ImportOptions;
 use crate::app::{Action, TagAction, TagDoc, TagWrite, tag_api};
 use crate::theme;
-use crate::ui::controls::fit_text;
 
-const OPEN: &str = "Open tag";
-const CHOOSE: &str = "Choose tag...";
-const MORE: &str = "More";
 
 /// Why Open, Import and Clear are off on a reference to no tag.
 pub const NO_TAG: &str = "The reference names no tag.";
@@ -156,49 +153,46 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let doc = self.doc;
         let target = doc.tag(TagId(id));
-        let (name, colour) = match target {
+        let (name, kind) = match target {
             Some(t) => {
                 let name = t.name.rsplit('\\').next().unwrap_or(&t.name);
-                (
-                    format!("{name} · {}", row::kind_words(doc, t.group)),
-                    theme::TEXT,
-                )
+                (name.to_owned(), Some(row::kind_name(doc, t.group)))
             }
-            None if id == u32::MAX => ("No tag".to_owned(), theme::DIM),
-            None => (format!("Missing tag {id:#010x}"), theme::WARN),
+            None if id == u32::MAX => ("None".to_owned(), None),
+            None => (format!("Missing tag {id:#010x}"), None),
         };
-        let style = ui.clone_style();
-        let gap = style.item_spacing()[0];
-        let buttons_w: f32 = [OPEN, CHOOSE, MORE]
-            .into_iter()
-            .map(|label| ui.calc_text_size(label)[0] + 2.0 * style.frame_padding()[0] + gap)
-            .sum();
-        let available = ui.content_region_avail()[0] - self.trailing;
-        let inline = available >= buttons_w + ui.calc_text_size("Missing tag")[0];
-        let name_width = if inline {
-            available - buttons_w
-        } else {
-            available
-        };
-        let x = ui.cursor_pos()[0];
-        let right = ui.cursor_screen_pos()[0] + available;
-        let next_control = |label: &str| {
-            let width = ui.calc_text_size(label)[0] + 2.0 * style.frame_padding()[0] + gap;
-            if ui.item_rect_max()[0] + width <= right {
-                ui.same_line();
+        let empty = id == u32::MAX;
+        let mut b = buttons(doc, r.read_only, id);
+        if b.import.is_none() && !self.st.dialogs {
+            b.import = Some(NO_DIALOG);
+        }
+        // One row, the column's whole width: the reference as a field button
+        // (a click chooses), and over its right end Open (with a target) and
+        // More. An empty reference has only the field.
+        const ICON: f32 = 20.0;
+        let reserve = if empty { 0.0 } else if target.is_some() { 2.0 * ICON + 8.0 } else { ICON + 6.0 };
+        let field_w = (ui.content_region_avail()[0] - self.trailing).max(60.0);
+        let glyph = target.map_or(theme::icon::FILE, |t| theme::icon::for_group(t.group));
+        let [fx, fy] = ui.cursor_screen_pos();
+        {
+            let _off = ui.begin_disabled_with_cond(b.pick.is_some());
+            let clicked = if empty {
+                theme::field_button_faint(ui, "ref-pick", &name, theme::Trail::None, field_w)
             } else {
-                ui.set_cursor_pos_x(x);
+                let text = format!("{glyph} {name}");
+                theme::field_button_note(ui, "ref-pick", &text, kind.as_deref().unwrap_or(""), field_w, reserve)
+            };
+            if clicked {
+                self.open_picker(r, picker::What::Reference);
             }
-        };
-        ui.align_text_to_frame_padding();
-        ui.text_colored(colour, fit_text(ui, &name, name_width));
-        if ui.is_item_hovered() {
+        }
+        if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
             let mut tip = doc.tag_label(id);
             if !groups.is_empty() {
-                let kinds: Vec<String> = groups.iter().map(|g| row::kind_words(doc, *g)).collect();
-                tip.push_str(&format!("\nTakes: {}", kinds.join(", ")));
+                let kinds: Vec<String> = groups.iter().map(|g| row::kind_name(doc, *g)).collect();
+                tip.push_str(&format!(" · takes {}", kinds.join(", ")));
             }
-            ui.set_item_tooltip(tip);
+            ui.set_item_tooltip(b.pick.map_or(tip, |why| why.to_owned()));
         }
         // A tag dragged from the Browser sets the reference, when the
         // field takes its kind.
@@ -215,46 +209,46 @@ impl Cx<'_, '_> {
             },
             |p, t| crate::app::interact::doc_drop_check(doc, p, t),
         ));
-        if inline {
-            ui.same_line();
+        if empty {
+            return;
+        }
+        let top = fy + (theme::CONTROL_H - ICON) * 0.5;
+        let mut right = fx + field_w - 4.0;
+        right -= ICON;
+        ui.set_cursor_screen_pos([right, top]);
+        let more = theme::inset_dots(ui, "ref-more", if self.form {
+            "Import over the target or clear this reference"
         } else {
-            ui.set_cursor_pos_x(x);
+            "Clear this reference"
+        }, ICON);
+        if more {
+            ui.open_popup("ref-more-list");
         }
-        let mut b = buttons(doc, r.read_only, id);
-        if b.import.is_none() && !self.st.dialogs {
-            b.import = Some(NO_DIALOG);
+        if target.is_some() {
+            right -= ICON + 2.0;
+            ui.set_cursor_screen_pos([right, top]);
+            let _off = ui.begin_disabled_with_cond(b.open.is_some());
+            let tip = b.open.unwrap_or("Open the referenced tag");
+            if theme::inset_icon(ui, theme::icon::FOLDER_OPEN, "ref-open", tip, ICON)
+                && let Some(target) = target.map(|t| t.id)
+            {
+                self.actions.push(reference_action(
+                    self.trail,
+                    &self.prefix,
+                    &r.field.name,
+                    target,
+                ));
+            }
+            drop(_off);
+            if let Some(why) = b.open
+                && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
+            {
+                ui.set_item_tooltip(why);
+            }
         }
-        if command(ui, "Open tag##open", b.open, "Open the referenced tag")
-            && let Some(target) = target.map(|t| t.id)
-        {
-            self.actions.push(reference_action(
-                self.trail,
-                &self.prefix,
-                &r.field.name,
-                target,
-            ));
-        }
-        next_control(CHOOSE);
-        if command(
-            ui,
-            "Choose tag...##ref-pick",
-            b.pick,
-            "Search compatible tags",
-        ) {
-            self.open_picker(r, picker::What::Reference);
-        }
-        next_control(MORE);
-        if ui.small_button("More##more") {
-            ui.open_popup("##ref-more");
-        }
-        if ui.is_item_hovered() {
-            ui.set_item_tooltip(if self.form {
-                "Import over the target or clear this reference"
-            } else {
-                "Clear this reference"
-            });
-        }
-        let Some(_menu) = ui.begin_popup("##ref-more") else {
+        // The next item starts under the field, as if it were the last.
+        ui.set_cursor_screen_pos([fx + field_w, fy]);
+        let Some(_menu) = ui.begin_popup("ref-more-list") else {
             return;
         };
         if self.form

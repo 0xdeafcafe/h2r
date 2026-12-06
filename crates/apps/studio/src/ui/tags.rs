@@ -31,6 +31,9 @@ mod disc;
 #[path = "tag_preview.rs"]
 pub(super) mod preview;
 
+/// The least width of the edit scope combo, points.
+const MIN_SCOPE: f32 = 120.0;
+
 /// Resources the inspector lists at most.
 const RESOURCES_SHOWN: usize = 200;
 
@@ -65,6 +68,14 @@ struct EditScope {
 }
 
 impl TagsUi {
+    /// The user has chosen where this tag's edits go on the open map (a
+    /// level scope, or every map), not just been handed the default.
+    pub(super) fn scope_chosen(&self, key: &TagKey, package: &str, map: Option<&str>) -> bool {
+        self.scopes.get(&(key.clone(), package.to_owned())).is_some_and(|scope| {
+            matches!(scope, Scope::Everywhere) || matches!(scope, Scope::Level(m) if map == Some(m.as_str()))
+        })
+    }
+
     pub(super) fn needs_edit_scope(&self, app: &mut App, key: &TagKey) -> bool {
         let text = ::workspace::edits::key_text(key);
         let tags = app.shown_tags();
@@ -116,7 +127,7 @@ impl TagsUi {
 
     fn confirm_scope(&mut self, app: &mut App, edit: EditScope) {
         let address = Address::tag(&edit.key);
-        app.frame.chain.hop(Link {
+        app.frame.chain.open(Link {
             address,
             lens: "fields".into(),
             selection: None,
@@ -141,8 +152,6 @@ fn clipped_rows(ui: &Ui, len: usize, mut draw: impl FnMut(usize)) {
 const WIDE: f32 = 760.0;
 /// The aside's width on a wide sheet.
 const ASIDE: (f32, f32) = (260.0, 380.0);
-/// A preview's edge when it sits over the form on a narrow sheet.
-const NARROW_PREVIEW: f32 = 200.0;
 
 /// The selected tag's sheet (docs/apps/studio/tag-editing.md, "The tag
 /// sheet"): what is open and where edits go in two rows, then the form.
@@ -155,7 +164,7 @@ pub fn fields(
     ui: &Ui,
     app: &mut App,
     st: &mut TagsUi,
-    fonts: &Fonts,
+    _fonts: &Fonts,
     dialogs: bool,
     gpu: &mut Gpu<'_>,
     pictures: &mut MapListUi,
@@ -172,13 +181,12 @@ pub fn fields(
     let Some(t) = doc.tag(id).cloned() else { return };
     let heading = TagHeader::new(app, &t);
     st.header = heading.probe_lines();
-    heading.draw(ui, fonts);
     let key = TagKey::new(t.group, &t.name);
     let address = Address::tag(&key);
-    let scope_ready = edit_scope(ui, app, st, &key, &t.access, actions);
+    let reserve = actions_width(ui, app, &t);
+    let scope_ready = edit_scope(ui, app, st, &key, &t.access, reserve, actions);
     tag_actions(ui, app, st, &t, &address, scope_ready, dialogs, actions);
     heading.draw_status(ui);
-    ui.separator();
     let width = ui.content_region_avail()[0];
     let sound = matches!(&t.group.0, b"snd!" | b"lsnd");
     let editable = t.access == Access::Edit;
@@ -196,7 +204,8 @@ pub fn fields(
                     return;
                 }
                 let edge = ui.content_region_avail()[0];
-                st.visual.draw(ui, app, &key, gpu, pictures, "tag-form", edge);
+                let well = preview::Visual::well_height(edge);
+                st.visual.draw_in_well(ui, app, &key, gpu, pictures, "tag-form", well);
                 if sound {
                     st.sound.draw(ui, app, id, t.group.0 == *b"lsnd");
                 }
@@ -204,7 +213,8 @@ pub fn fields(
             },
         );
     } else {
-        st.visual.draw(ui, app, &key, gpu, pictures, "tag-form", NARROW_PREVIEW);
+        let well = preview::Visual::well_height(ui.content_region_avail()[0]);
+        st.visual.draw_in_well(ui, app, &key, gpu, pictures, "tag-form", well);
         if sound {
             st.sound.draw(ui, app, id, t.group.0 == *b"lsnd");
         }
@@ -235,7 +245,7 @@ fn aside(
     }
     heading.draw_details(ui, t.size, app.shown_map_name().or_else(|| app.session.map_name()));
     st.browser.about(ui, app, t.id, actions);
-    if let Some(_history) = ui.tree_node("History") {
+    if let Some(_history) = crate::theme::tree_node(ui, "tag-history", "History", dear_imgui_rs::TreeNodeFlags::empty()) {
         let set = crate::app::assets::read_set(&app.data_root());
         let rows = if t.name.starts_with('#') {
             Vec::new()
@@ -249,16 +259,16 @@ fn aside(
             let edit_map = if app.browsing().is_none() { app.session.map_name() } else { None };
             inspector::changed_by_rows(ui, &t.name, t.group, &rows, edit_map, actions);
         }
-        if ui.small_button("Open project history") {
+        if crate::ui::controls::ghost(ui, "Open project history", "open-project-history") {
             actions.push(Action::HistoryWindow(true));
         }
     }
-    if let Some(_resources) = ui.tree_node("Resources") {
+    if let Some(_resources) = crate::theme::tree_node(ui, "tag-resources", "Resources", dear_imgui_rs::TreeNodeFlags::empty()) {
         resource_list(ui, app.shown_tags(), t.id);
     }
     // The datum, the address and the layout's coverage are developer
     // facts: folded, never on screen until asked for.
-    if let Some(_dev) = ui.tree_node_config("tag-dev").label("Developer").push() {
+    if let Some(_dev) = crate::theme::tree_node(ui, "tag-dev", "Developer", dear_imgui_rs::TreeNodeFlags::empty()) {
         ui.text_disabled(format!("Datum {:#010x}, at {:#010x}, {} bytes", t.id.0, t.address, t.size));
         if let Some(line) = coverage(app.shown_tags(), t.id) {
             ui.text_disabled(line);
@@ -281,11 +291,8 @@ fn tag_actions(
 ) {
     let style = ui.clone_style();
     let more = "Tag";
-    let mut width = super::controls::menu_width(ui, more);
-    let label = dedicated_label(t.group);
-    if let Some(label) = label {
-        width += ui.calc_text_size(label)[0] + 2.0 * style.frame_padding()[0] + style.item_spacing()[0];
-    }
+    let width = actions_width(ui, app, t);
+    let label = dedicated_label(t.group).filter(|_| !editor_in_front(app));
     let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
     let last = ui.item_rect_max()[0];
     if last + style.item_spacing()[0] + width <= right {
@@ -316,13 +323,30 @@ fn tag_actions(
                 },
             });
         }
-        ui.checkbox("With referenced tags##tag-export-deps", &mut st.export_dependencies);
-        ui.checkbox("With resource bytes##tag-export-raw", &mut st.export_resources);
+        crate::theme::checkbox(ui, "With referenced tags##tag-export-deps", &mut st.export_dependencies);
+        crate::theme::checkbox(ui, "With resource bytes##tag-export-raw", &mut st.export_resources);
     }
     if app.browsing().is_none() && t.access == Access::Edit {
         ui.separator();
         import_button(ui, Some(t.id), dialogs, actions);
     }
+}
+
+/// The width of the scope row's right end: the group's editor and **Tag**.
+fn actions_width(ui: &Ui, app: &App, t: &TagEntry) -> f32 {
+    let style = ui.clone_style();
+    let (pad, gap) = (2.0 * style.frame_padding()[0], style.item_spacing()[0]);
+    let mut width = super::controls::menu_width(ui, "Tag");
+    if let Some(label) = dedicated_label(t.group).filter(|_| !editor_in_front(app)) {
+        width += ui.calc_text_size(label)[0] + pad + gap;
+    }
+    width
+}
+
+/// The bench's primary lens is the group's own editor: its button is not
+/// drawn on that bench.
+fn editor_in_front(app: &App) -> bool {
+    app.frame.chain.current().is_some_and(|l| l.lens == "primary")
 }
 
 fn dedicated_label(group: FourCC) -> Option<&'static str> {
@@ -366,6 +390,7 @@ fn edit_scope(
     st: &mut TagsUi,
     key: &TagKey,
     access: &Access,
+    reserve: f32,
     actions: &mut Vec<Action>,
 ) -> bool {
     if key.group.0 == *b"scnr" || (*access != Access::Edit && app.browsing().is_none()) {
@@ -409,21 +434,19 @@ fn edit_scope(
         link.scope = scope.clone();
     }
     let ready = writable && (total <= 1 || approved.is_some());
-    let label = match (&approved, writable, total) {
-        (Some(Scope::Everywhere), true, _) => format!("Edit scope · all {total} maps"),
-        (Some(Scope::Level(map)), true, _) => format!("Edit scope · {map}"),
-        (_, true, 1) => format!("Edit scope · {home}"),
-        (_, true, _) => "Choose edit scope".to_owned(),
-        _ => "Edit in package".to_owned(),
-    };
-    let package_label = format!("Package {package}");
+    let label = if ready { format!("Editing in {package}") } else { "Read only".to_owned() };
     let style = ui.clone_style();
     let available = ui.content_region_avail()[0];
-    let scope_width =
-        ui.calc_text_size(&label)[0] + ui.frame_height() + 2.0 * style.frame_padding()[0];
-    ui.set_next_item_width(scope_width.min(available).max(1.0));
+    let spacing = style.item_spacing()[0];
+    let padding = 2.0 * style.frame_padding()[0];
+    let wanted = ui.calc_text_size(&label)[0] + ui.frame_height() + padding;
+    // The combo gives way before the row wraps: down to 120 points, its
+    // preview cut to what is left.
+    let room = available - reserve - spacing;
+    let scope_width = wanted.min(room.max(MIN_SCOPE)).min(available).max(1.0);
+    let preview = super::controls::fit_text(ui, &label, scope_width - ui.frame_height() - padding);
     let mut choice = None;
-    if let Some(_menu) = ui.begin_combo("##tag-edit-scope", label) {
+    if let Some(_menu) = crate::theme::combo(ui, "##tag-edit-scope", &preview, scope_width) {
         if total > 1 && ui.selectable_config(format!("All {total} maps that use this tag")).build() {
             choice = Some((home.clone(), Scope::Everywhere));
         }
@@ -433,11 +456,6 @@ fn edit_scope(
             }
         }
     }
-    if scope_width + style.item_spacing()[0] + ui.calc_text_size(&package_label)[0] <= available {
-        ui.same_line();
-        ui.align_text_to_frame_padding();
-    }
-    ui.text_disabled(package_label);
     if let Some((map, scope)) = choice {
         let edit = EditScope { key: key.clone(), package, map: map.clone(), scope };
         if writable && loaded.as_deref() == Some(map.as_str()) {
@@ -453,6 +471,11 @@ fn edit_scope(
     ready
 }
 
+/// Whether a tag's leaf name is only its id (eight hex digits).
+fn is_tag_id(name: &str) -> bool {
+    name.len() == 8 && name.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 fn tag_links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, actions: &mut Vec<Action>) {
     if st.links.as_ref().is_none_or(|(at, column)| at != address || column.is_none()) {
         st.links = Some((address.clone(), crate::api::bench::links_up_to(app, address, 200)));
@@ -463,6 +486,7 @@ fn tag_links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, actions
         ui.text_disabled("References are available when the tag index is ready");
         return;
     };
+    let doc = app.shown_tags();
     let mut open = None;
     for (heading, edges) in [
         ("References", &["uses", "holds"][..]),
@@ -471,44 +495,68 @@ fn tag_links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, actions
         let groups: Vec<_> = groups.iter().filter(|g| g["edge"].as_str().is_some_and(|edge| edges.contains(&edge))).collect();
         let maps: u64 = groups.iter().filter(|g| g["edge"] == "in maps").filter_map(|g| g["count"].as_u64()).sum();
         let total: u64 = groups.iter().filter_map(|g| g["count"].as_u64()).sum();
-        let count = if maps > 0 { format!("{maps} maps") } else { total.to_string() };
+        let count = if maps > 0 { maps } else { total } as usize;
         // References are the first thing beside the form; Where used opens on a click.
-        let node = ui.tree_node_config(format!("{heading}  {count}###{heading}"))
-            .default_open(heading == "References")
-            .push();
-        if let Some(_section) = node {
+        if theme::fold_count(ui, &format!("{heading}###tag-links-{heading}"), count, heading == "References") {
             for group in groups {
                 let edge = match group["edge"].as_str().unwrap_or_default() {
                     "in maps" => "Maps",
                     "placed as" => "Placements",
-                    "uses" => "Tags",
-                    "used by" => "Tags using this",
-                    "holds" => "Resources",
+                    "uses" => "Uses",
+                    "used by" => "Used by",
+                    "holds" => "Holds",
                     _ => "Held by",
                 };
-                ui.text_disabled(format!("{edge}  {}", group["count"]));
-                for item in group["items"].as_array().into_iter().flatten() {
-                    let Some(target) = item["address"].as_str().and_then(|s| Address::parse(s).ok()) else { continue };
-                    let name = crate::app::frame::short_name(&target);
-                    let row_id = format!("{edge}-{target}");
-                    let _id = ui.push_id(row_id.as_str());
-                    // Inside the indent, short of the pane's edge.
-                    let width = (ui.content_region_avail()[0] - ui.clone_style().item_spacing()[0]).max(1.0);
-                    if ui.selectable_config(&name).size([width, 0.0]).build() {
-                        open = Some(target.clone());
+                let items: Vec<Address> = group["items"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|item| item["address"].as_str().and_then(|s| Address::parse(s).ok()))
+                    .collect();
+                // One list per kind of tag, named by the kind and counted;
+                // what is not a tag is named by the edge.
+                let mut kinds: Vec<(Option<map::FourCC>, Vec<&Address>)> = Vec::new();
+                for item in &items {
+                    let kind = match item {
+                        Address::Tag { key, .. } => Some(key.group),
+                        _ => None,
+                    };
+                    match kinds.iter_mut().find(|(k, _)| *k == kind) {
+                        Some((_, list)) => list.push(item),
+                        None => kinds.push((kind, vec![item])),
                     }
-                    ui.set_item_tooltip(target.to_string());
-                    // The group after the name: a weapon's model, its
-                    // collision and its physics often share one name.
-                    if let Address::Tag { key, .. } = &target {
-                        let [x, y] = ui.item_rect_min();
-                        let end = x + ui.calc_text_size(&name)[0] + 8.0;
-                        let y = y + (ui.item_rect_size()[1] - ui.text_line_height()) * 0.5;
-                        ui.get_window_draw_list().add_text(
-                            [end, y],
-                            theme::DIM,
-                            group_text(key.group),
-                        );
+                }
+                let whole = group["count"].as_u64().map(|n| n as usize);
+                let single = kinds.len() == 1;
+                for (kind, list) in kinds {
+                    let count = if single { whole.unwrap_or(list.len()) } else { list.len() };
+                    let heading = match kind {
+                        Some(group) => crate::app::kinds::plural_word(&fields::row::kind_name(doc, group)),
+                        None => edge.to_owned(),
+                    };
+                    theme::list_caption(ui, &format!("{heading} {count}"));
+                    for target in list {
+                        let name = crate::app::frame::short_name(target);
+                        let unnamed = matches!(target, Address::Tag { .. }) && is_tag_id(&name);
+                        let row_id = format!("{edge}-{target}");
+                        let _id = ui.push_id(row_id.as_str());
+                        let glyph = match target {
+                            Address::Tag { key, .. } => icon::for_group(key.group),
+                            _ => icon::FILE,
+                        };
+                        let row = theme::TreeRow {
+                            depth: 0,
+                            open: None,
+                            selected: false,
+                            icon: Some((glyph, theme::DIM)),
+                            label: if unnamed { "Unnamed" } else { &name },
+                            note: unnamed.then_some(name.as_str()),
+                            trailing: None,
+                        };
+                        if theme::tree_row(ui, &format!("##{row_id}"), row) {
+                            open = Some(target.clone());
+                        }
+                        ui.set_item_tooltip(target.to_string());
                     }
                 }
             }
@@ -636,20 +684,58 @@ fn tag_fields(
     // The filter row sits above the rows: Search fields, Changed only and
     // Show unnamed fields together.
     let mut settings = st.panel.settings.clone();
-    ui.set_next_item_width(fields::LABEL);
+    // The search takes the row; the two filters follow it on the same row
+    // when they fit, else on the next. The expand and collapse buttons
+    // end the search row.
+    const TOGGLE_GAP: f32 = 16.0;
+    let spacing = ui.clone_style().item_spacing()[0];
+    let box_width = |label: &str| ui.calc_text_size(label)[0] + 24.0;
+    let filters = box_width("Changed only") + box_width("Show unnamed fields") + 2.0 * TOGGLE_GAP;
+    let avail = ui.content_region_avail()[0];
+    let lists = st.panel.expandable(id);
+    let buttons = if lists { 2.0 * crate::theme::CONTROL_H + spacing } else { 0.0 };
+    let beside = avail - filters - buttons >= 160.0;
+    // The buttons first, at the right end of the row; the search then
+    // starts the row where it began.
+    let start = ui.cursor_screen_pos();
+    let mut expand = None;
+    if lists {
+        ui.set_cursor_screen_pos([start[0] + avail - buttons + spacing, start[1]]);
+        if crate::theme::chevrons_button(ui, "form-expand", "Open every list of this element", true) {
+            expand = Some(fields::form::Expand::All);
+        }
+        ui.same_line();
+        if crate::theme::chevrons_button(ui, "form-collapse", "Fold every list of this element, and the lists inside them", false) {
+            expand = Some(fields::form::Expand::None);
+        }
+        ui.set_cursor_screen_pos(start);
+    }
     super::interact::find_here(ui, super::interact::Panel::Fields);
-    ui.input_text("##field-search", &mut settings.search)
-        .hint(format!("{} Search fields", icon::SEARCH))
-        .build();
-    ui.same_line();
-    ui.checkbox("Changed only", &mut settings.changed);
+    crate::theme::search(
+        ui,
+        "##field-search",
+        "Search fields",
+        &mut settings.search,
+        if beside { avail - filters - buttons } else { avail - buttons },
+    );
+    if beside {
+        ui.same_line_with_spacing(0.0, TOGGLE_GAP);
+    }
+    crate::theme::checkbox(ui, "Changed only", &mut settings.changed);
     if ui.is_item_hovered() {
         ui.set_item_tooltip("The fields that differ from the loaded file, lists included");
     }
-    ui.same_line();
-    ui.checkbox("Show unnamed fields", &mut settings.unnamed);
+    if ui.item_rect_max()[0] + TOGGLE_GAP + box_width("Show unnamed fields")
+        <= ui.cursor_screen_pos()[0] + ui.content_region_avail()[0]
+    {
+        ui.same_line_with_spacing(0.0, TOGGLE_GAP);
+    }
+    crate::theme::checkbox(ui, "Show unnamed fields", &mut settings.unnamed);
     if ui.is_item_hovered() {
         ui.set_item_tooltip("Open every element's Unnamed fields group");
+    }
+    if let Some(what) = expand {
+        st.panel.apply_expand(id, &mut settings, what);
     }
     st.panel.set_settings(settings);
     if !st.panel.settings.search.is_empty() || st.panel.settings.changed {
@@ -752,13 +838,11 @@ fn crumbs(
     let last = all.len() - 1;
     for (k, (text, element)) in all.into_iter().enumerate() {
         if k > 0 {
-            ui.same_line();
-            ui.text_disabled(">");
-            ui.same_line();
+            crate::ui::controls::crumb_separator(ui);
         }
         if k == last {
             ui.text(text);
-        } else if ui.small_button(format!("{text}##crumb{k}")) {
+        } else if crate::ui::controls::ghost(ui, &text, &format!("crumb{k}")) {
             actions.push(Action::Navigate(NavAction::Go {
                 tag: id,
                 path: None,
@@ -771,7 +855,6 @@ fn crumbs(
 struct TagHeader<'a> {
     name: String,
     kind: String,
-    group: FourCC,
     path: Option<&'a str>,
     unsaved: Option<String>,
     browsed: Option<String>,
@@ -787,7 +870,6 @@ impl<'a> TagHeader<'a> {
         Self {
             name: tag_api::display_name(doc, tag.id),
             kind: fields::row::kind_words(doc, tag.group),
-            group: tag.group,
             path: tag_api::path_leaf(&tag.name).map(|_| tag.name.as_str()),
             unsaved: fields::row::unsaved_words(fields::row::unsaved(doc, tag.id)),
             browsed: app.browsing().map(str::to_owned),
@@ -799,64 +881,16 @@ impl<'a> TagHeader<'a> {
         }
     }
 
-    /// The first row: the name, then its type, folder and map on the same
-    /// line when they fit (the whole path is the caption's tooltip).
-    fn draw(&self, ui: &Ui, fonts: &Fonts) {
-        {
-            let _title = ui.push_font(fonts.title);
-            ui.text(&self.name);
-        }
-        let kind = if self.kind == group_text(self.group) {
-            tag_api::path_name("", self.group)
-        } else {
-            self.kind.clone()
-        };
-        let folder = self
-            .path
-            .and_then(|path| path.rsplit_once(['/', '\\']).map(|(folder, _)| folder));
-        let metadata = [
-            Some(kind.as_str()),
-            folder,
-            self.browsed.as_deref(),
-            self.bsp.as_deref(),
-            self.unsaved.as_deref(),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ");
-        let _caption = ui.push_font(fonts.caption);
-        let gap = ui.clone_style().item_spacing()[0] * 2.0;
-        let room = ui.content_region_avail()[0] - ui.item_rect_size()[0] - gap;
-        if ui.calc_text_size(&metadata)[0] <= room {
-            let title_bottom = ui.item_rect_max()[1];
-            ui.same_line_with_spacing(0.0, gap);
-            // Sit on the title's baseline, not its top.
-            let y = ui.cursor_screen_pos()[1];
-            let pad = (title_bottom - y - ui.text_line_height()).max(0.0) - 2.0;
-            ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], y + pad.max(0.0)]);
-        }
-        let _muted = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
-        ui.text_wrapped(metadata);
-        if let Some(path) = self.path {
-            ui.set_item_tooltip(path);
-        }
-    }
-
     /// One short line when the tag is not plainly editable here: why it
     /// is read-only (the first clause; the whole reason is its tooltip), or
     /// where a change goes while a game is linked.
     fn draw_status(&self, ui: &Ui) {
         match self.access {
-            Access::Read(why) | Access::None(why) => {
-                let short = short_reason(why);
-                let text = if matches!(self.access, Access::Read(_)) {
-                    format!("{} Read-only · {short}", icon::EYE)
-                } else {
-                    short.to_owned()
-                };
-                ui.text_colored(theme::WARN, text);
-                if short.len() < why.len() {
+            // Read-only is a badge, with the reason as its tooltip.
+            Access::Read(why) => read_only_badge(ui, why),
+            Access::None(why) => {
+                ui.text_colored(theme::WARN, short_reason(why));
+                if short_reason(why).len() < why.len() {
                     ui.set_item_tooltip(*why);
                 }
             }
@@ -910,6 +944,17 @@ impl<'a> TagHeader<'a> {
 
 /// A reason's first clause, for the one-line status: up to its first
 /// colon or opening bracket.
+/// A `WARN` pill, `Read-only`, on the row just drawn; the reason is its
+/// tooltip.
+fn read_only_badge(ui: &Ui, why: &str) {
+    let text = "Read-only";
+    if ui.content_region_avail()[0] > ui.calc_text_size(text)[0] + 26.0 {
+        ui.same_line();
+    }
+    theme::badge(ui, theme::WARN, text);
+    ui.set_item_tooltip(why);
+}
+
 fn short_reason(why: &str) -> &str {
     why.split([':', '(']).next().unwrap_or(why).trim_end()
 }
@@ -1131,7 +1176,7 @@ fn field_details(
         ui.text(format!("In the file: {file}"));
         if r.read_only.is_none() {
             ui.same_line();
-            if ui.small_button("Reset to file value##reset")
+            if crate::ui::controls::ghost(ui, "Reset to file value", "reset")
                 && let Ok(Some(write)) = tag_api::reset(doc, id, &r.path)
             {
                 actions.push(Action::Tag(write));
@@ -1143,10 +1188,7 @@ fn field_details(
     if let Some(why) = r.read_only {
         ui.text_colored(theme::WARN, why);
     }
-    let Some(_dev) = ui
-        .tree_node_config("tag-field-dev")
-        .label("Developer details")
-        .push()
+    let Some(_dev) = crate::theme::tree_node(ui, "tag-field-dev", "Developer details", dear_imgui_rs::TreeNodeFlags::empty())
     else {
         return;
     };

@@ -284,9 +284,9 @@ pub(super) fn note_box(ui: &Ui, text: &str) {
 }
 
 impl Cx<'_, '_> {
-    /// The page's first line: the project chip, then **Expand all** and
-    /// **Collapse all** over the lists of the element shown. Nothing for
-    /// an element with no list and no chip.
+    /// The page's first line: the project chip. Notes the lists of the
+    /// element shown for the search row's expand and collapse buttons
+    /// ([`PanelState::apply_expand`]).
     pub(super) fn form_head(&mut self, layout: &Layout) {
         let ui = self.ui;
         let lists: Vec<String> = layout
@@ -295,41 +295,46 @@ impl Cx<'_, '_> {
             .filter(|f| matches!(f.kind, Kind::Block(_)))
             .map(|f| format!("{}{}", self.prefix, f.name))
             .collect();
-        let chip = self.prefix.is_empty().then(|| project_chip(self.doc, self.tag)).flatten();
-        if lists.is_empty() && chip.is_none() {
-            return;
+        if !lists.is_empty() {
+            self.st.expandable = Some((self.tag, self.prefix.clone(), lists));
         }
-        let mut first = true;
+        let chip = self.prefix.is_empty().then(|| project_chip(self.doc, self.tag)).flatten();
         if let Some(chip) = chip {
             theme::link_badge(ui, LinkTone::View, chip);
             if ui.is_item_hovered() {
                 ui.set_item_tooltip(IN_PROJECT_WHY);
             }
-            first = false;
         }
-        if lists.is_empty() {
+    }
+}
+
+/// What the search row's two icon buttons asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Expand {
+    All,
+    None,
+}
+
+impl super::PanelState {
+    /// Whether the open element has lists to open or fold (seen on the
+    /// last frame).
+    pub fn expandable(&self, tag: TagId) -> bool {
+        self.expandable.as_ref().is_some_and(|(t, ..)| *t == tag)
+    }
+
+    /// Open every list of the element shown, or fold them and the lists
+    /// inside them, in `settings`.
+    pub fn apply_expand(&self, tag: TagId, settings: &mut super::Settings, what: Expand) {
+        let Some((t, prefix, lists)) = self.expandable.as_ref().filter(|(t, ..)| *t == tag) else {
             return;
-        }
-        if !first {
-            ui.same_line();
-        }
-        if ui.small_button("Expand all##form-expand") {
-            for path in &lists {
-                self.st.settings.form.set_open(self.tag, path, true);
+        };
+        match what {
+            Expand::All => {
+                for path in lists {
+                    settings.form.set_open(*t, path, true);
+                }
             }
-            self.st.settings_changed = true;
-        }
-        if ui.is_item_hovered() {
-            ui.set_item_tooltip("Open every list of this element");
-        }
-        ui.same_line();
-        if ui.small_button("Collapse all##form-collapse") {
-            let prefix = self.prefix.clone();
-            self.st.settings.form.fold_under(self.tag, &prefix);
-            self.st.settings_changed = true;
-        }
-        if ui.is_item_hovered() {
-            ui.set_item_tooltip("Fold every list of this element, and the lists inside them");
+            Expand::None => settings.form.fold_under(*t, prefix),
         }
     }
 }

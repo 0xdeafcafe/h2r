@@ -131,6 +131,11 @@ pub fn render(data: &Path, only: &[String], socket: Option<&Path>, say: &mut dyn
         if !only.is_empty() && !only.contains(&level) {
             continue;
         }
+        // In the store, but its entry does not read here (a Studio older
+        // than the import, say): named, never "not in the store".
+        if let Some(e) = c["store_error"].as_str() {
+            bail!("{level}: Studio cannot read the store's entry: {e} (an h2-editor built before this h2 may not know its format)");
+        }
         if c["in_store"] != json!(true) {
             if !only.is_empty() {
                 bail!("{level}: the tag store has no such Halo 1 level (`h2 import halo1` imports it)");

@@ -424,7 +424,7 @@ fn vr_capture_arm(params: VrCaptureParams, ctx: &mut agent::GameCtx<'_>) -> Resu
                 .join("frames")
                 .join(format!("vr-{}-{}.png", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed) + 1)),
         };
-        let slot = crate::vr_capture::arm(view, path).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
+        let slot = crate::vr_capture::arm_shrunk(view, path, params.max_px.unwrap_or(0)).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
         let started = std::time::Instant::now();
         // The answer comes from the slot (a frame's, or the ask's own
         // timeout once `WAIT` is up wherever the ask is), else from here at

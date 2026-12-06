@@ -103,6 +103,11 @@ h2 agent render.parity '{"arm": true}'
   waiting on its map's resources, and a following
   `render.capture {}` takes the next tick's frame from that eye. The
   camera is drawn only while the scenario it was placed in is loaded.
+  It replaces the game's view record for the frame
+  (`spectator_view::draw_world_view`), so all the game draws for the
+  view follows it: the guest's visibility, the ocean's reflection and
+  the planar mirrors' world, objects and sky, which `render.target
+  {target: "game:0x15", stage: "ocean_mirror"}` reads from that eye.
   `render.view` and `render.spawn_view` select one camera: either
   replaces the other, and a pending request answers `INTERRUPTED` when
   it is replaced, reset (by either method) or released by the next game

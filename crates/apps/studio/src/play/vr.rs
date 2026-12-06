@@ -292,7 +292,8 @@ impl Play {
                     method::VR_CAPTURE,
                     json!(VrCaptureParams {
                         view,
-                        out: Some(out.display().to_string())
+                        out: Some(out.display().to_string()),
+                        max_px: None,
                     }),
                     "capture",
                 )

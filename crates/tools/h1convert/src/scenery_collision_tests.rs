@@ -349,7 +349,7 @@ fn merged_surfaces_keep_their_source_material_assignment() {
     for (i, surface) in rock.surfaces.iter_mut().enumerate() {
         surface.material = (i % 2 + 2) as u16;
     }
-    super::merge_materials(&mut level, &rock, |i| i).unwrap();
+    super::merge_materials(&mut level, &rock, |i| i, None).unwrap();
     let expected: Vec<_> = rock.surfaces.iter().map(|s| s.material).collect();
     let actual: Vec<_> = level.surfaces[count..].iter().map(|s| s.material).collect();
     assert_eq!(actual, expected);
@@ -429,20 +429,21 @@ fn a_run_already_in_the_block_is_shared_and_a_new_one_overlaps_its_tail() {
 }
 
 #[test]
-fn a_run_past_what_a_u16_indexes_is_refused() {
-    let mut refs = vec![r(0, 1); MAX_INDEX];
+fn a_run_past_65535_starts_wide_and_one_past_the_leafs_23_bits_is_refused() {
+    let mut refs = vec![r(0, 1); 0x10000];
     let mut runs = Runs::new(&refs);
-    // Its one reference at 0xfffe, the last index a leaf can name: fits.
-    assert_eq!(runs.place(&mut refs, &[vec![r(1, 1)]]).unwrap(), 0xfffe);
+    // A leaf's flags byte carries the start's bits 16 to 22.
+    assert_eq!(runs.place(&mut refs, &[vec![r(1, 1)]]).unwrap(), 0x10000);
+    assert_eq!(runs.place(&mut refs, &[vec![r(2, 1), r(3, 1)]]).unwrap(), 0x10001);
+    assert_eq!(refs.len(), 0x10003);
+
+    let mut refs = vec![r(0, 1); LEAF_FIRST_LIMIT as usize];
+    let mut runs = Runs { at: HashMap::new() };
     assert!(matches!(
-        runs.place(&mut refs, &[vec![r(2, 1)]]),
-        Err(Error::TooBig {
-            what: "2D reference",
-            value: 0x10000,
-            ..
-        })
+        runs.place(&mut refs, &[vec![r(1, 1)]]),
+        Err(Error::TooBig { what: "2D reference", value: LEAF_FIRST_LIMIT, max }) if max == LEAF_FIRST_LIMIT - 1
     ));
-    assert_eq!(refs.len(), MAX_INDEX + 1);
+    assert_eq!(refs.len(), LEAF_FIRST_LIMIT as usize);
 }
 
 /// `level()` with `pad` copies of its floor reference before its own: the
@@ -477,44 +478,269 @@ fn a_merge_writes_each_leafs_run_once_not_the_pieces_block_and_copies() {
     // Appending the piece's block and then a copy for each carrying leaf
     // would have grown it by more.
     assert!(grew < rock.refs.len() + carrying, "{grew}");
-    // Each copied leaf still holds its own face's reference.
+    // Each copied leaf still holds a reference of the rock's own.
     for (j, l) in new.iter().enumerate() {
         let run = &b.refs[l.first_ref as usize..][..usize::from(l.ref_count)];
-        let own = rock.refs[rock.leaves[j].first_ref as usize];
         assert!(
             run.iter()
-                .any(|x| x.plane == own.plane + before.planes.len() as u16),
+                .any(|x| usize::from(x.plane & 0x7fff) >= before.planes.len()),
             "leaf {j}: {run:?}"
         );
     }
 }
 
 #[test]
-fn a_merge_fits_when_its_runs_do() {
+fn a_merge_past_65535_references_writes_wide_leaves_read_back_whole() {
     let (rock, pose) = rock();
-    let mut b = level();
+    let mut b = padded_level(MAX_INDEX + 2);
     let start = b.refs.len();
     merge(&mut b, &rock, 0).unwrap();
-    let grew = b.refs.len() - start;
-
-    // The block ends at 0xfffe: fits, and the rock is there.
-    let mut full = padded_level(MAX_INDEX + 1 - start - grew);
-    merge(&mut full, &rock, 0).unwrap();
-    assert_eq!(full.refs.len(), MAX_INDEX + 1);
-    assert_eq!(full.validate(1), Vec::<String>::new());
+    assert!(b.refs.len() > start);
+    assert_eq!(b.validate(1), Vec::<String>::new());
+    let new = &b.leaves[1..];
+    assert!(new.iter().any(|l| l.ref_count > 0 && l.first_ref > 0xffff));
+    // Halo 2's encoding: bits 16 to 22 in the flags byte, read back whole.
+    let back = Bsp::decode_blocks(&b.encode_blocks(0x8010_0000), 0x8010_0000, 0).unwrap();
+    assert_eq!(back.leaves, b.leaves);
     let top = pose.point([0.3, 0.2, 1.0]).map(|v| v as f32);
-    let h = hit(&full, [top[0], top[1], 5.0], [top[0], top[1], -5.0]);
+    let h = hit(&back, [top[0], top[1], 5.0], [top[0], top[1], -5.0]);
     assert!((h.t - 0.35).abs() < 1e-4, "{h:?}");
+}
 
-    // One more and it doesn't, and nothing changes.
-    let mut over = padded_level(MAX_INDEX + 2 - start - grew);
-    let before = over.clone();
-    assert!(matches!(
-        merge(&mut over, &rock, 0),
-        Err(Error::TooBig {
-            what: "2D reference",
-            ..
-        })
-    ));
-    assert_eq!(over, before);
+/// `level()` with its open leaf cut in four by `x = 2` and `y = 0`, each
+/// quarter holding the floor's and the wall's references.
+fn quartered_level() -> Bsp {
+    let mut b = level();
+    b.planes.push(Plane([1.0, 0.0, 0.0, 2.0]));
+    b.planes.push(Plane([0.0, 1.0, 0.0, 0.0]));
+    b.nodes[1].back = Child::Node(2);
+    b.nodes.push(Node3d { plane: 2, back: Child::Node(3), front: Child::Node(4) });
+    for k in 0..2u32 {
+        b.nodes.push(Node3d { plane: 3, back: Child::Leaf(2 * k), front: Child::Leaf(2 * k + 1) });
+    }
+    b.leaves = vec![b.leaves[0]; 4];
+    b
+}
+
+/// The leaves the engine's sphere walk (`0x001ddea0`) arrives at, in
+/// order, once per path: both children of every node the sphere straddles.
+fn sphere_leaves(b: &Bsp, c: [f32; 3], r: f32) -> Vec<u32> {
+    fn walk(b: &Bsp, ch: Child, c: [f32; 3], r: f32, out: &mut Vec<u32>) {
+        match ch {
+            Child::None => {}
+            Child::Leaf(l) => out.push(l),
+            Child::Node(n) => {
+                let node = b.nodes[n as usize];
+                let [x, y, z, d] = b.planes[usize::from(node.plane)].0;
+                let s = x * c[0] + y * c[1] + z * c[2] - d;
+                if s < r {
+                    walk(b, node.back, c, r, out);
+                }
+                if s > -r {
+                    walk(b, node.front, c, r, out);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(b, Child::Node(0), c, r, &mut out);
+    out
+}
+
+#[test]
+fn a_piece_across_many_level_leaves_gets_a_copy_cut_to_each_and_the_level_stays_a_tree() {
+    let before = quartered_level();
+    assert_eq!(before.validate(1), Vec::<String>::new());
+    let mut b = before.clone();
+    let (rock, pose) = rock();
+    let merged = merge(&mut b, &rock, 0).unwrap();
+    assert_eq!(b.validate(1), Vec::<String>::new());
+    // The rock's box (centre (2.5, 0)) reaches all four quarters.
+    assert_eq!(merged.slots, 4);
+    // A tree: no node has two parents.
+    assert_eq!(crate::collision::shape(&b).2, 1);
+    crate::collision::check_bounds(&b).unwrap();
+    // Each copy is cut to its quarter, behind only the box planes its
+    // quarter crosses: fewer nodes than four whole trees and their gates.
+    let added = b.nodes.len() - before.nodes.len();
+    assert!(added < 4 * (rock.nodes.len() + 6), "{added}");
+    // The quarters with x < 2 reach past the box on -x, +z and one y side
+    // (three gates each), those with x >= 2 on +z and one y side (two);
+    // the rock's bottom face (z = -0.5) cuts no quarter above the floor.
+    assert!(added <= 3 + 3 + 2 + 2 + 4 * (rock.nodes.len() - 1), "{added}");
+    // Each new leaf stands in its own quarter.
+    let quarter = |p: [f32; 3]| usize::from(p[0] >= 2.0) * 2 + usize::from(p[1] >= 0.0);
+    assert_eq!(merged.stand_ins.len(), b.leaves.len() - before.leaves.len());
+
+    // A sphere over the whole rock arrives at each copied leaf once, as
+    // in a BSP built whole: none is walked again through another quarter.
+    let visits = sphere_leaves(&b, [2.5, 0.0, 0.5], 3.0);
+    let copied: Vec<u32> = visits.iter().copied().filter(|&l| l as usize >= before.leaves.len()).collect();
+    let mut once = copied.clone();
+    once.sort_unstable();
+    once.dedup();
+    assert_eq!(copied.len(), once.len(), "{copied:?}");
+    assert!(!once.is_empty());
+
+    // Solid inside the rock in every quarter, open beside it, and the
+    // floor found off it.
+    for (x, y) in [(1.8, -0.3), (1.8, 0.3), (2.2, -0.3), (2.2, 0.3)] {
+        assert_eq!(locate(&b, [x, y, 0.5]), None, "({x}, {y})");
+    }
+    for (x, y) in [(1.3, -1.0), (1.3, 1.0), (2.9, -1.3), (2.9, 1.3)] {
+        let at = locate(&b, [x, y, 0.5]).expect("open beside the rock");
+        let leaf = at;
+        let host = if leaf < before.leaves.len() { leaf } else { merged.stand_ins[leaf - before.leaves.len()] };
+        assert_eq!(host, quarter([x, y, 0.5]), "({x}, {y})");
+        let h = hit(&b, [x, y, 5.0], [x, y, -5.0]);
+        assert_eq!((h.surface, h.t), (0, 0.5), "({x}, {y})");
+    }
+    let top = pose.point([0.3, 0.2, 1.0]).map(|v| v as f32);
+    let h = hit(&b, [top[0], top[1], 5.0], [top[0], top[1], -5.0]);
+    assert!((h.t - 0.35).abs() < 1e-4, "{h:?}");
+}
+
+#[test]
+fn a_rock_over_another_rock_keeps_the_level_a_tree() {
+    let mut b = quartered_level();
+    let (first, _) = rock();
+    let second = transformed(
+        &cube([-1.0; 3], [1.0; 3], false),
+        &Pose::placement([1.8, 0.4, 0.8], [0.3, 0.2, -0.4]),
+    )
+    .unwrap();
+    merge(&mut b, &first, 0).unwrap();
+    let first_leaves = b.leaves.len() as u32;
+    let again = merge(&mut b, &second, 0).unwrap();
+    assert!(again.slots > 4, "the second rock meets the first's leaves");
+    assert_eq!(b.validate(1), Vec::<String>::new());
+    assert_eq!(crate::collision::shape(&b).2, 1);
+    let visits = sphere_leaves(&b, [2.0, 0.2, 0.6], 3.0);
+    let mut seen = std::collections::HashSet::new();
+    // The first rock's leaves now host the second's gates and are reached
+    // through them too; the second's own leaves once each.
+    for l in visits.iter().filter(|&&l| l >= first_leaves) {
+        assert!(seen.insert(*l), "leaf {l} walked twice");
+    }
+    assert_eq!(locate(&b, [2.5, 0.0, 1.0]), None);
+    assert_eq!(locate(&b, [1.8, 0.4, 0.8]), None);
+}
+
+/// [`level`] with its floor three tiles (`x` from -50 to -25, -25 to 0,
+/// 0 to 3) behind a 2D tree, as a compiled floor is: the level and the
+/// tiles' surfaces.
+fn tiled_level() -> (Bsp, [u16; 3]) {
+    let mut b = level();
+    b.surfaces.clear();
+    b.edges.clear();
+    b.vertices.clear();
+    let tile = |b: &mut Bsp, x0: f32, x1: f32| {
+        add_surface(b, 0, &[[x0, -50.0, 0.0], [x1, -50.0, 0.0], [x1, 50.0, 0.0], [x0, 50.0, 0.0]])
+    };
+    let t = [tile(&mut b, -50.0, -25.0), tile(&mut b, -25.0, 0.0), tile(&mut b, 0.0, 3.0)];
+    let wall = add_surface(
+        &mut b,
+        0x8001,
+        &[[3.0, -50.0, 0.0], [3.0, -50.0, 20.0], [3.0, 50.0, 20.0], [3.0, 50.0, 0.0]],
+    );
+    // The floor's 2D space is (x, y); the front (`+0xe`) at `x - d >= 0`.
+    b.nodes_2d = vec![
+        Node2d { plane: [1.0, 0.0, 0.0], back: Child2d::Node(1), front: Child2d::Surface(t[2]) },
+        Node2d { plane: [1.0, 0.0, -25.0], back: Child2d::Surface(t[0]), front: Child2d::Surface(t[1]) },
+    ];
+    b.refs = vec![r(0, Child2d::Node(0).raw()), r(0x8001, Child2d::Surface(wall).raw())];
+    (b, t)
+}
+
+/// The references of `b`'s leaves from leaf `from` on.
+fn runs_from(b: &Bsp, from: usize) -> Vec<Bsp2dRef> {
+    b.leaves[from..]
+        .iter()
+        .filter(|l| l.ref_count > 0)
+        .flat_map(|l| b.refs[l.first_ref as usize..][..usize::from(l.ref_count)].iter().copied())
+        .collect()
+}
+
+#[test]
+fn a_carried_floor_names_only_the_tiles_its_cell_reaches() {
+    let (before, t) = tiled_level();
+    assert_eq!(before.validate(1), Vec::<String>::new());
+    let mut b = before.clone();
+    let (rock, _) = rock();
+    merge(&mut b, &rock, 0).unwrap();
+    assert_eq!(b.validate(1), Vec::<String>::new());
+    let carried: Vec<_> = runs_from(&b, before.leaves.len())
+        .into_iter()
+        .filter(|x| x.plane & 0x7fff == 0)
+        .collect();
+    // The rock's box spans x 1.0 to 4.0: only the tile from 0 to 3, each
+    // time straight to it, never the floor's whole 2D tree.
+    assert!(!carried.is_empty());
+    assert!(carried.iter().all(|x| x.node == Child2d::Surface(t[2]).raw()), "{carried:?}");
+    // Rays still find it beside the rock, and the far tiles as before.
+    let h = hit(&b, [1.3, 1.0, 5.0], [1.3, 1.0, -5.0]);
+    assert_eq!((h.surface, h.t), (usize::from(t[2]), 0.5));
+    for x in [-30.0, -5.0] {
+        let (from, to) = ([x, 3.0, 5.0], [x, 3.0, -5.0]);
+        assert_eq!(vector(&b, from, to), vector(&before, from, to), "{x}");
+    }
+    // A sphere over the rock tests the far tiles only from the level's
+    // own leaf, not from each of the rock's leaves on the floor.
+    let far: usize = runs_from(&b, before.leaves.len())
+        .iter()
+        .filter(|x| x.node == Child2d::Node(0).raw())
+        .count();
+    assert_eq!(far, 0);
+}
+
+#[test]
+fn a_pocket_keeps_the_objects_centre_open_and_nothing_else() {
+    let before = level();
+    let mut b = before.clone();
+    let (rock, pose) = rock();
+    let centre = pose.point([0.0, 0.0, 0.0]).map(|v| v as f32);
+    let merged = merge_materials(&mut b, &rock, |i| i, Some(centre)).unwrap();
+    assert_eq!(b.validate(1), Vec::<String>::new());
+    assert_eq!(crate::collision::shape(&b).2, 1);
+    // The centre is open, in the level leaf's cluster, with no
+    // references; the rock round it solid.
+    let l = locate(&b, centre).expect("the centre is open");
+    assert_eq!(merged.stand_ins[l - before.leaves.len()], 0);
+    assert_eq!(b.leaves[l].ref_count, 0);
+    for d in [[0.1, 0.0, 0.0], [0.0, -0.1, 0.0], [0.0, 0.0, 0.5]] {
+        let p = std::array::from_fn(|k| centre[k] + d[k]);
+        assert_eq!(locate(&b, p), None, "{p:?}");
+    }
+    // A ray from above still stops on the rock's top, through the centre
+    // too.
+    let top = pose.point([0.3, 0.2, 1.0]).map(|v| v as f32);
+    let h = hit(&b, [top[0], top[1], 5.0], [top[0], top[1], -5.0]);
+    assert!(h.surface >= before.surfaces.len() && (h.t - 0.35).abs() < 1e-4, "{h:?}");
+    let h = hit(&b, [centre[0], centre[1], 5.0], [centre[0], centre[1], -5.0]);
+    assert!(h.surface >= before.surfaces.len(), "{h:?}");
+}
+
+#[test]
+fn the_location_searches_of_solid_centres_are_refused_by_name_over_the_budget() {
+    use crate::convert::halo1::check_placement_searches;
+    let (rock, pose) = rock();
+    let centre = pose.point([0.0, 0.0, 0.0]).map(|v| v as f32);
+    let spheres = vec![
+        ("tree".to_string(), [9.0, 9.0, 1.0], [-5.0, 0.0, 1.0], 2.0),
+        ("rock".to_string(), [2.5, 0.0, 0.5], centre, 2.0),
+    ];
+    // Merged without a pocket, the rock's centre is solid: its search
+    // counts; the tree's centre is open and does not.
+    let mut solid = level();
+    merge(&mut solid, &rock, 0).unwrap();
+    let tests = crate::collision::sphere_walk(&solid, centre, 2.0).surface_tests;
+    assert!(tests > 0);
+    let (name, why) = check_placement_searches(&solid, &spheres, tests - 1).unwrap_err();
+    assert_eq!(name, "rock");
+    assert!(why.contains("1 placed objects") && why.contains(&format!("make {tests} ")), "{why}");
+    check_placement_searches(&solid, &spheres, tests).unwrap();
+    // With the pocket nothing is searched.
+    let mut open = level();
+    merge_materials(&mut open, &rock, |i| i, Some(centre)).unwrap();
+    check_placement_searches(&open, &spheres, 0).unwrap();
 }

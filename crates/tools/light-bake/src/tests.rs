@@ -527,7 +527,7 @@ fn the_bake_is_deterministic_and_the_cache_round_trips() {
     };
     let bytes = cache::write(&key, &a, &base);
     let (k, t, b2) = cache::read(&bytes).unwrap();
-    assert_eq!((k, b2), (key, base));
+    assert_eq!((k, b2), (key, Some(base)));
     assert_eq!(t, a);
     let mut stale = bytes.clone();
     stale[4] = 99;
@@ -540,9 +540,43 @@ fn the_bake_is_deterministic_and_the_cache_round_trips() {
     assert!(cache::read(&bytes[..bytes.len() - 1]).is_err());
 }
 
+/// A version 7 cache is version 8 without the baseline's suns and glows:
+/// its trace is read and its fit is not, so the game's bake refits the
+/// transport rather than tracing the BSP again (lab job 0025: the trace
+/// swung the game between 4 and 13 GB until the host stopped it).
+#[test]
+fn a_version_7_cache_keeps_its_trace_and_drops_its_fit() {
+    let (_, _, a) = courtyard();
+    let key = cache::Key {
+        map: "invented".into(),
+        map_checksum: 7,
+        bsp: 1,
+        structure_checksum: 9,
+    };
+    let base = cache::Baseline {
+        transfer_gamma: true,
+        surfels: vec![[1.0; 3]; 2],
+        sky: vec![[4.0; 3]; 3],
+        ..cache::Baseline::default()
+    };
+    // Version 8 with no suns or glows, less their two counts, is version 7.
+    let v8 = cache::write(&key, &a, &base);
+    let mut v7 = v8[..v8.len() - 8].to_vec();
+    v7[4..8].copy_from_slice(&7u32.to_le_bytes());
+    let (k, t, fit) = cache::read(&v7).expect("version 7's trace reads");
+    assert_eq!((k, fit), (key, None), "the fit runs again");
+    assert_eq!(t, a);
+    assert!(cache::read(&v8[..v8.len() - 4]).is_err(), "version 8 needs its glows");
+    assert!(cache::read(&[&v7[..], &[0; 4]].concat()).is_err(), "trailing bytes");
+    let mut v6 = v7.clone();
+    v6[4..8].copy_from_slice(&6u32.to_le_bytes());
+    assert!(cache::read(&v6).unwrap_err().to_string().contains("bake it again"));
+}
+
 /// Retail's pages are fitted in stored units (0 to 255), and the arm draws
 /// the bundle's light where the page's 0 to 1 sample was: the bake lights
-/// with the fitted sun and sky over 255, or a level lights 255 times over.
+/// with the fitted sun over 255, or a level lights 255 times over, and the
+/// sky and surfels, exitance to the paths' radiance, over `255 pi`.
 #[test]
 fn the_bake_lights_with_the_fitted_sources_in_page_units() {
     let (world, sources, t) = courtyard();
@@ -570,15 +604,16 @@ fn the_bake_lights_with_the_fitted_sources_in_page_units() {
         ..cache::Baseline::default()
     };
     let light = base.page_light(0.5);
+    let pi = std::f32::consts::PI;
     let close = |a: V3, b: V3| (0..3).all(|c| (a[c] - b[c]).abs() <= 0.02 * b[c] + 0.5 / 255.0);
     assert!(close(light.suns[0], ks.map(|c| c / 255.0)), "the sun's k in page units: {:?}", light.suns);
     assert!(
-        light.sky.iter().all(|&s| close(s, kk.map(|c| c * 0.5 / 255.0))),
-        "the sky in page units, times the gain: {:?}",
+        light.sky.iter().all(|&s| close(s, kk.map(|c| c * 0.5 / (255.0 * pi)))),
+        "the sky in page units as radiance, times the gain: {:?}",
         &light.sky[..1]
     );
     for (p, s) in light.surfels.iter().zip(&base.surfels) {
-        assert!(close(*p, s.map(|c| c / 255.0)));
+        assert!(close(*p, s.map(|c| c / (255.0 * pi))));
     }
     assert_eq!(light.transfer, content::lightmap_bundle::Transfer::Linear);
     assert_eq!(

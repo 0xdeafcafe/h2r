@@ -639,7 +639,7 @@ fn edit_row(
         }
         if ui.is_item_hovered() {
             ui.tooltip_text(
-                "Edit this definition's source here. Save checks it before updating the map.",
+                "Edit this definition's source here; Save checks it before updating the map",
             );
         }
     } else if let Some(x) = &mut st.edit {

@@ -387,6 +387,60 @@ pub fn group_id(group: FourCC) -> String {
     group.to_string().trim_end().to_owned()
 }
 
+/// A tag group in words, when the group's own title is not set: the
+/// kinds a form shows by name, the ones a reference list names.
+pub fn group_word(group: FourCC) -> Option<&'static str> {
+    Some(match &group.0 {
+        b"scnr" => "Scenario",
+        b"matg" => "Globals",
+        b"bitm" => "Bitmap",
+        b"weap" => "Weapon",
+        b"vehi" => "Vehicle",
+        b"bipd" => "Biped",
+        b"eqip" => "Equipment",
+        b"proj" => "Projectile",
+        b"scen" => "Scenery",
+        b"bloc" => "Crate",
+        b"itmc" => "Item collection",
+        b"vehc" => "Vehicle collection",
+        b"hlmt" => "Model",
+        b"mode" => "Render model",
+        b"coll" => "Collision model",
+        b"sbsp" => "Structure BSP",
+        b"ltmp" => "Lightmap",
+        b"sky " => "Sky",
+        b"shad" => "Shader",
+        b"snd!" => "Sound",
+        b"lsnd" => "Looping sound",
+        b"jmad" => "Animation graph",
+        b"effe" => "Effect",
+        b"ligh" => "Light",
+        b"lens" => "Lens flare",
+        b"prt3" => "Particle",
+        b"stem" => "Shader template",
+        b"foot" => "Material effects",
+        b"phmo" => "Physics model",
+        b"mulg" => "Multiplayer globals",
+        b"nhdt" => "HUD",
+        b"unic" => "Unicode strings",
+        _ => return None,
+    })
+}
+
+/// The plural of a [`group_word`] (`Bitmaps`, `Shader templates`,
+/// `Material effects`).
+pub fn plural_word(word: &str) -> String {
+    if word.ends_with('s') {
+        word.to_owned()
+    } else if let Some(stem) = word.strip_suffix('y')
+        && !stem.ends_with(['a', 'e', 'i', 'o', 'u'])
+    {
+        format!("{stem}ies")
+    } else {
+        format!("{word}s")
+    }
+}
+
 impl KindRow {
     /// Whether this is the default row.
     pub fn is_default(&self) -> bool {

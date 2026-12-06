@@ -7,6 +7,7 @@ mod chat;
 mod completion;
 mod form;
 mod log;
+pub(super) use log::{app_row, short_paths};
 mod terminal;
 
 use std::sync::LazyLock;
@@ -193,20 +194,30 @@ impl ConsoleUi {
         if let Some(i) = controls::segmented(ui, &["Shell", "Chat"], "console-chat-tabs", at) {
             self.chat_shown = i == 1;
         }
-        ui.same_line();
+        // The tabs stay at the left; the two actions are the row's right end.
+        let style = ui.clone_style();
+        let pad = 2.0 * style.frame_padding()[0];
+        let width = ui.calc_text_size("New chat")[0]
+            + ui.calc_text_size("Close chat")[0]
+            + 2.0 * pad
+            + style.item_spacing()[0];
+        let end = ui.cursor_pos()[0] + ui.content_region_avail()[0];
+        let tabs_end = ui.item_rect_max()[0] - ui.window_pos()[0];
+        // The ghosts measure wider than their text: keep 12 pt from the edge.
+        ui.same_line_with_pos((end - width - 12.0).max(tabs_end + style.item_spacing()[0]));
         if controls::action(ui, "New chat", "console-chat-new") {
             self.chat.new_chat(app);
             self.chat_shown = true;
         }
         if ui.is_item_hovered() {
-            ui.tooltip_text("Start a new Rush session. The current one keeps running in Rush.");
+            ui.tooltip_text("Start a new Rush session; the current one keeps running in Rush");
         }
         ui.same_line();
         if controls::action(ui, "Close chat", "console-chat-close") {
             self.close_chat();
         }
         if ui.is_item_hovered() {
-            ui.tooltip_text("Close the chat view. The Rush session keeps running.");
+            ui.tooltip_text("Close the chat view; the Rush session keeps running");
         }
     }
 }

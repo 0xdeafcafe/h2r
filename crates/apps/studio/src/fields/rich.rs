@@ -141,18 +141,17 @@ pub fn tab_bar(ui: &Ui, group: FourCC, shown: &str) -> Option<&'static str> {
     if tabs.len() < 2 {
         return None;
     }
-    let mut chosen = None;
-    for (i, t) in tabs.iter().enumerate() {
-        if i > 0 {
-            ui.same_line();
-        }
-        if t.id == shown {
-            ui.text(t.label);
-        } else if ui.small_button(format!("{}##tab-{}", t.label, t.id)) {
-            chosen = Some(t.id);
-        }
-    }
-    chosen
+    // One segmented control; the pair reads `Parameters` / `Program` so no
+    // word repeats a lens tab (`Material`, `Fields`).
+    let shown_word = |t: &Tab| match t.id {
+        FIELDS_TAB => "Parameters",
+        _ if t.label == "Shader" => "Program",
+        _ => t.label,
+    };
+    let labels: Vec<&str> = tabs.iter().map(shown_word).collect();
+    let on = tabs.iter().position(|t| t.id == shown).unwrap_or(0);
+    let mut picked = on;
+    crate::theme::segmented(ui, "tag-view", &labels, &mut picked).then(|| tabs[picked].id)
 }
 
 #[cfg(test)]

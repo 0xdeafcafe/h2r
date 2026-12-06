@@ -10,6 +10,7 @@
 //! agent API's functions by their Studio names (`tag.fields`, `tag.set`,
 //! `tag.elements`, `doc.undo`).
 
+use crate::ui::controls;
 use std::collections::HashMap;
 
 use dear_imgui_rs::{
@@ -634,7 +635,7 @@ impl WebStudio {
                 if ui.selectable_config(label).selected(open).build() {
                     pick = Some(m.path.clone());
                 }
-                ui.set_item_tooltip(format!("{}\n{}\n{} MB", m.path, m.scenario, m.bytes / 1_000_000));
+                ui.set_item_tooltip(format!("{} · {} · {} MB", m.path, m.scenario, m.bytes / 1_000_000));
             }
         });
         if let Some(path) = pick {
@@ -660,11 +661,7 @@ impl WebStudio {
         if self.filter.trim().is_empty() {
             ui.child_window("##tag-tree").build(ui, || {
                 for g in &o.tree.groups {
-                    let node = ui
-                        .tree_node_config(format!("group-{}", g.group))
-                        .label(format!("{}  ({})", g.group, g.count))
-                        .span_avail_width(true)
-                        .push();
+                    let node = theme::tree_node(ui, &format!("group-{}", g.group), &format!("{}  ({})", g.group, g.count), dear_imgui_rs::TreeNodeFlags::empty());
                     if let Some(_node) = node {
                         folder(ui, &o.doc, &g.root, selected, &mut pick);
                     }
@@ -717,7 +714,7 @@ impl WebStudio {
         }
         // The element shown: the root, then each list step back up to it.
         let mut open_path = None;
-        if ui.small_button("root") {
+        if controls::ghost(ui, "root", "root") {
             open_path = Some(String::new());
         }
         let mut walked = String::new();
@@ -726,10 +723,8 @@ impl WebStudio {
                 walked.push('.');
             }
             walked.push_str(part);
-            ui.same_line();
-            ui.text_disabled(">");
-            ui.same_line();
-            if ui.small_button(format!("{part}##crumb-{walked}")) {
+            controls::crumb_separator(ui);
+            if controls::ghost(ui, &part, &format!("crumb-{walked}")) {
                 open_path = Some(walked.clone());
             }
         }
@@ -801,11 +796,7 @@ fn gated_item(ui: &Ui, label: &str, name: &str) {
 /// A folder of the tag tree: its subfolders, then its tags.
 fn folder(ui: &Ui, doc: &WebDoc, f: &Folder, selected: Option<TagId>, pick: &mut Option<TagId>) {
     for sub in &f.folders {
-        let node = ui
-            .tree_node_config(format!("dir-{}", sub.name))
-            .label(format!("{} {}", icon::FOLDER, sub.name))
-            .span_avail_width(true)
-            .push();
+        let node = theme::tree_node(ui, &format!("dir-{}", sub.name), &format!("{} {}", icon::FOLDER, sub.name), dear_imgui_rs::TreeNodeFlags::empty());
         if let Some(_node) = node {
             folder(ui, doc, sub, selected, pick);
         }
@@ -917,8 +908,7 @@ fn value_cell(ui: &Ui, row: &Value, edits: &mut HashMap<String, String>, actions
             return;
         }
         let preview = format!("{count} elements");
-        ui.set_next_item_width(-1.0);
-        if let Some(_combo) = ui.begin_combo("##list", preview) {
+        if let Some(_combo) = theme::combo(ui, &"##list", &preview, ui.content_region_avail()[0]) {
             for i in ListClipper::new(count as usize).begin(ui).iter() {
                 if ui.selectable(format!("{path}[{i}]")) {
                     actions.push(FieldAction::Open(format!("{path}[{i}]")));
@@ -936,8 +926,7 @@ fn value_cell(ui: &Ui, row: &Value, edits: &mut HashMap<String, String>, actions
     }
     if let Some(choices) = row["choices"].as_array() {
         let current = show(value);
-        ui.set_next_item_width(-1.0);
-        if let Some(_combo) = ui.begin_combo("##enum", current.as_str()) {
+        if let Some(_combo) = theme::combo(ui, &"##enum", &current.as_str(), ui.content_region_avail()[0]) {
             for c in choices {
                 let name = c["name"].as_str().unwrap_or_default();
                 if ui.selectable_config(name).selected(name == current).build() && name != current {
@@ -952,15 +941,12 @@ fn value_cell(ui: &Ui, row: &Value, edits: &mut HashMap<String, String>, actions
             .as_array()
             .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
             .unwrap_or_default();
-        let node = ui
-            .tree_node_config(format!("bits-{path}"))
-            .label(format!("{} of {} set", set.len(), bits.len()))
-            .push();
+        let node = theme::tree_node(ui, &format!("bits-{path}"), &format!("{} of {} set", set.len(), bits.len()), dear_imgui_rs::TreeNodeFlags::empty());
         if let Some(_node) = node {
             for b in bits {
                 let name = b["name"].as_str().unwrap_or_default();
                 let mut on = set.iter().any(|s| s == name);
-                if ui.checkbox(name, &mut on) {
+                if theme::checkbox(ui, &name, &mut on) {
                     let mut next: Vec<Value> =
                         set.iter().filter(|s| s.as_str() != name).map(|s| Value::String(s.clone())).collect();
                     if on {

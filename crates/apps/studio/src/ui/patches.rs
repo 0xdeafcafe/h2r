@@ -5,9 +5,10 @@
 //! picker's counts (variants, skips, maps that lack the tag) are computed
 //! before a scope is chosen (`App::picker_rows`). Drawn at the top of the
 //! Patches window (`ui::play`).
+use crate::ui::controls;
 use ::workspace::patches;
 use content::package::Maps;
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, Ui};
 
 use crate::app::App;
 use crate::theme;
@@ -33,45 +34,64 @@ fn short(tag: &str) -> String {
 
 pub(super) fn section(ui: &Ui, app: &mut App) {
     let view = app.patch_view();
-    ui.separator_with_text("Patches");
-    ui.text(format!("Edits go to [{}]", view.package));
-    if !view.receipt.is_empty() {
-        ui.same_line();
-        ui.text_disabled(format!("  {}", view.receipt));
-    }
+    // The package and what its patches reach: `Scratch · 0 maps`.
+    let mut name = view.package.chars();
+    let name: String = name.next().map_or_else(String::new, |c| c.to_uppercase().chain(name).collect());
+    let reach = if view.receipt.is_empty() { "0 maps" } else { view.receipt.as_str() };
+    ui.text(&name);
+    ui.same_line();
+    ui.text_colored(theme::FAINT, format!("\u{b7} {reach}"));
     if let Some(e) = &view.error {
         ui.text_colored(theme::ERROR, e);
     }
-    if view.rows.is_empty() && view.error.is_none() {
-        ui.text_disabled("No patches yet: an edit made with a package chosen is written here.");
+    // The one empty line, drawn here: the Patches panel's own state (its
+    // sentence stays for the API) is not drawn beside it.
+    if view.rows.is_empty() {
+        theme::empty_state(
+            ui,
+            theme::icon::PACKAGE,
+            "No patches yet",
+            "Edits you make in a package are listed here.",
+        );
     }
     let mut ask: Option<Ask> = None;
     let mut open_picker: Option<String> = None;
-    for r in &view.rows {
-        let _id = ui.push_id(r.id.as_str());
-        let mut on = r.on;
-        if ui.checkbox("##on", &mut on) {
-            ask = Some(Ask::Toggle(r.id.clone(), on));
-        }
-        ui.same_line();
-        let name = r.label.clone().unwrap_or_else(|| short(&r.tag));
-        ui.text(format!("{}  {}  {}", r.id, r.op, name));
-        ui.same_line();
-        if r.level_only {
-            ui.text_colored(theme::WARN, "level only");
-            ui.same_line();
-        }
-        if ui.small_button(format!("maps: {}##maps", r.maps)) {
-            open_picker = Some(r.id.clone());
-        }
-        ui.same_line();
-        ui.text_disabled(r.effect);
-        ui.same_line();
-        if ui.small_button("Revert##revert") {
-            ask = Some(Ask::Revert(r.id.clone()));
-        }
-        if !r.summary.is_empty() {
-            ui.text_disabled(format!("    {}", r.summary));
+    if !view.rows.is_empty()
+        && let Some(_table) = ui.begin_table_with_flags("##patch-rows", 4, theme::table_flags())
+    {
+        ui.table_setup_column("On", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(32.0)));
+        ui.table_setup_column("Patch", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(3.0)));
+        ui.table_setup_column("Maps", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(2.0)));
+        ui.table_setup_column("", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(64.0)));
+        ui.table_headers_row();
+        for r in &view.rows {
+            let _id = ui.push_id(r.id.as_str());
+            ui.table_next_row();
+            ui.table_next_column();
+            let mut on = r.on;
+            if theme::checkbox(ui, "##on", &mut on) {
+                ask = Some(Ask::Toggle(r.id.clone(), on));
+            }
+            ui.table_next_column();
+            ui.align_text_to_frame_padding();
+            let name = r.label.clone().unwrap_or_else(|| short(&r.tag));
+            ui.text(format!("{}  {}  {}", r.id, r.op, name));
+            if !r.summary.is_empty() {
+                ui.text_disabled(&r.summary);
+            }
+            ui.table_next_column();
+            if controls::ghost(ui, &format!("maps: {}", r.maps), "maps") {
+                open_picker = Some(r.id.clone());
+            }
+            if r.level_only {
+                ui.same_line();
+                ui.text_colored(theme::WARN, "level only");
+            }
+            ui.text_disabled(r.effect);
+            ui.table_next_column();
+            if controls::ghost(ui, "Revert", "revert") {
+                ask = Some(Ask::Revert(r.id.clone()));
+            }
         }
     }
     if let Some(id) = open_picker {

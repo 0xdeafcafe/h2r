@@ -970,7 +970,7 @@ fn a_running_game_is_offered_with_its_map_and_pairs_on_request() {
     assert_eq!(n.matches, MapMatch::Same);
     assert!(n.text.contains("example"), "{}", n.text);
     assert_eq!(n.socket, Some(game.path.clone()));
-    assert_eq!(play.link_view(&app).text, "Halo 2 is running example");
+    assert_eq!(play.link_view(&app).text, "Game running");
     // Discovery never connects on its own: it waits for the button.
     assert_eq!(play.conn, Conn::Off);
     play.request(Request::Pair(Endpoint::Unix(game.path.clone())));
@@ -1173,14 +1173,14 @@ fn the_link_view_names_every_state() {
         p.notice(a).is_some()
     });
     assert_eq!(
-        check(&play, &app, "found", LinkTone::Notice).state,
+        check(&play, &app, "found", LinkTone::Live).state,
         LinkState::Found {
             map: Some("example".into()),
             matches: MapMatch::Same
         }
     );
     play.pair(&mut app, Endpoint::Unix(game.path.clone()));
-    check(&play, &app, "connecting", LinkTone::Notice);
+    check(&play, &app, "connecting", LinkTone::Idle);
     until(&mut play, &mut app, "the paired game", |p, _| {
         p.is_paired() && p.edits.journal_ready
     });
@@ -1215,7 +1215,7 @@ fn the_link_view_names_every_state() {
     play.finder = finder_for(&[&coop]);
     until(&mut play, &mut app, "listed game", |p, _| !p.finder.running().is_empty());
     play.on_event(&mut app, Event::Lost("socket closed".into()));
-    check(&play, &app, "reconnecting", LinkTone::Notice);
+    check(&play, &app, "reconnecting", LinkTone::Idle);
     play.publish(&mut app);
     let status = crate::api::Api::new().call(&mut app, "game.status", Value::Null).unwrap();
     assert_eq!(status["state"], "reconnecting");

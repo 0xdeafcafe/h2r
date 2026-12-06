@@ -835,6 +835,177 @@ mod planar {
     }
 }
 
+mod mirror_rows {
+    //! A mirror's replay draws with its own rows. The world stage copies
+    //! the view's rows into its material blocks in draw order
+    //! (`native_world_glue::encoded_world`); the replay of that stage in
+    //! the ocean's mirror hands the same blocks the mirrored rows as
+    //! `ExternalDraws::writes`. Written at the submission's front, they
+    //! landed under the view's copy, and the mirror drew the view's rows
+    //! with its turned winding and its clip plane: a placed `render.view`
+    //! camera's mirror issued hundreds of draws and covered no pixel
+    //! (lab job 0027 on 05a).
+
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+    use gfx::external::ExternalDraws;
+    use native_render::options::{Reflections, RenderOptions};
+
+    const VIEW: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
+    const MIRROR: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
+
+    fn bytes(rgba: [f32; 4]) -> Vec<u8> {
+        rgba.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    /// The world stage's shape: one block both its draws read. The
+    /// view's draw copies the view's rows into it in draw order and draws
+    /// nothing; the mirror's replay writes the mirror's rows and fills its
+    /// target with the colour the block holds when it draws.
+    struct World {
+        block: Arc<Mutex<Option<wgpu::Buffer>>>,
+    }
+
+    impl World {
+        fn block(&self, device: &wgpu::Device) -> wgpu::Buffer {
+            self.block
+                .lock()
+                .unwrap()
+                .get_or_insert_with(|| {
+                    device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("material block"),
+                        size: 16,
+                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    })
+                })
+                .clone()
+        }
+    }
+
+    impl Stage for World {
+        fn name(&self) -> &'static str {
+            "world"
+        }
+        fn mirrors(&self) -> bool {
+            true
+        }
+        fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+            let block = self.block(&t.device);
+            let (src, at) = t.uploads.stage(&t.device, &t.queue, &bytes(VIEW));
+            StageWork::Encoded(ExternalEncoded {
+                ranges: 1,
+                draws: 0,
+                passes: 0,
+                commands: Box::new(move |encoder| encoder.copy_buffer_to_buffer(&src, at, &block, 0, 16)),
+            })
+        }
+        fn record_mirrored(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+            use wgpu::util::DeviceExt;
+            let device = &t.device;
+            let block = self.block(device);
+            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("mirror rows"),
+                source: wgpu::ShaderSource::Wgsl(
+                    "@group(0) @binding(0) var<uniform> rows: vec4f;\n\
+                     @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {\n\
+                         let p = array(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));\n\
+                         return vec4f(p[i], 0.5, 1.0);\n\
+                     }\n\
+                     @fragment fn fs() -> @location(0) vec4f { return rows; }"
+                        .into(),
+                ),
+            });
+            let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: None,
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                }],
+            });
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: None,
+                bind_group_layouts: &[Some(&bgl)],
+                immediate_size: 0,
+            });
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &bgl,
+                entries: &[wgpu::BindGroupEntry { binding: 0, resource: block.as_entire_binding() }],
+            });
+            let shader = gfx::pipeline::ShaderProgram { module, layout, vs_entry: "vs".into(), fs_entry: "fs".into() };
+            let key = gfx::pipeline::PipelineKey {
+                shader: gfx::pipeline::ShaderId(0x6d69),
+                vertex_buffers: Vec::new(),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: t.depth_format,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Always),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                color_target: wgpu::ColorTargetState { format: t.color_format, blend: None, write_mask: wgpu::ColorWrites::ALL },
+                samples: 1,
+                multiview: false,
+            };
+            let pipeline = gfx::pipeline::create_render_pipeline(device, &key, &shader, "mirror rows");
+            let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents: bytemuck::cast_slice(&[0u32, 1, 2]),
+                usage: wgpu::BufferUsages::INDEX,
+            });
+            let draw = gfx::RecordedDraw::prepared_indexed(
+                &key,
+                gfx::compile::Pending::ready(Some(pipeline)),
+                Vec::new(),
+                (indices, 0, 12),
+                3,
+                [gfx::BoundGroup::new(0, group)],
+                &gfx::RenderState::default(),
+                t.size,
+                gfx::ScissorRect::full(t.size.0, t.size.1),
+            );
+            StageWork::Draws(ExternalDraws { ranges: 1, packets: vec![draw], discards: false, writes: vec![(block, 0, bytes(MIRROR))] })
+        }
+    }
+
+    /// The ocean's mirror on the scene's colour (a colour-only bind, as
+    /// the reflection's): the view's world, then the mirror's replay of
+    /// it, which fills the scene with the rows it drew under.
+    #[test]
+    fn a_mirrors_replay_draws_with_its_own_rows_not_the_views() {
+        let Ok(ctx) = GfxContext::headless() else { return };
+        let mut renderer = Renderer::new(ctx, (64, 32));
+        let block = Arc::new(Mutex::new(None));
+        let mut f = frame(vec![
+            FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
+            clear([0.0, 0.0, 1.0, 1.0]),
+            FrameOp::Stage { slot: SlotAt { slot: Slot::Opaque, view: 0 }, stage: Box::new(World { block: Arc::clone(&block) }) },
+            FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::None },
+            FrameOp::Mirror { view: 0, words: Box::new([0; 48]), height: 0.0 },
+        ]);
+        let options = RenderOptions { reflections: Reflections::Planar, ..Default::default() };
+        let captured = renderer.capture_frame_with(&mut f, (64, 32), options);
+        let px = |p: &[u8]| -> [u8; 4] { p.try_into().unwrap() };
+        let pixels: Vec<[u8; 4]> = captured.rgba.chunks_exact(4).map(px).collect();
+        let mirror = pixels.iter().filter(|p| **p == [0, 255, 0, 255]).count();
+        let view = pixels.iter().filter(|p| **p == [255, 0, 0, 255]).count();
+        assert_eq!(
+            (mirror, view),
+            (pixels.len(), 0),
+            "every pixel drawn under the mirror's rows (green), none under the view's (red)"
+        );
+    }
+}
+
 /// Records what a light receiver is told of the Shadows row: whether it
 /// takes the Sharp edge, and the shadow map's size in texels.
 struct ShadowProbe {

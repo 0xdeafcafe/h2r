@@ -27,7 +27,7 @@ pub const PADDING: &str = "Padding: shown, not edited.";
 pub const NO_NAMES: &str = "No field of this kind of tag has a name yet.";
 
 /// Words written in upper case in a derived label.
-const ACRONYMS: [&str; 7] = ["lod", "hud", "ai", "bsp", "id", "fov", "uv"];
+const ACRONYMS: [&str; 9] = ["lod", "hud", "ai", "bsp", "id", "fov", "uv", "adpcm", "wma"];
 
 /// The game link as the panel shows it: effects show only with a game
 /// connected on the same map.
@@ -351,11 +351,16 @@ pub fn label(f: &Field) -> String {
 /// and [`ACRONYMS`] upper case.
 pub fn words(name: &str) -> String {
     let mut out = String::new();
+    // A name that starts with a digit is written `f_22_khz`: the `f_` is
+    // only there to make an identifier.
+    let name = name.strip_prefix("f_").filter(|rest| rest.starts_with(|c: char| c.is_ascii_digit())).unwrap_or(name);
     for (i, w) in name.split('_').filter(|w| !w.is_empty()).enumerate() {
         if i > 0 {
             out.push(' ');
         }
-        if ACRONYMS.contains(&w.to_ascii_lowercase().as_str()) {
+        if w.eq_ignore_ascii_case("khz") {
+            out.push_str("kHz");
+        } else if ACRONYMS.contains(&w.to_ascii_lowercase().as_str()) {
             out.push_str(&w.to_ascii_uppercase());
         } else if i == 0 {
             let mut c = w.chars();
@@ -437,9 +442,17 @@ pub fn is_name(name: &str) -> bool {
 /// named)`.
 pub fn choice_text(values: &[String], v: u32) -> String {
     match values.get(v as usize).filter(|n| is_name(n)) {
-        Some(name) => words(name),
+        Some(name) => group_kind(name).unwrap_or_else(|| words(name)),
         None => format!("Value {v} (not named)"),
     }
+}
+
+/// The kind name (`Weapon`) of a choice named by a tag group's code
+/// (`weap`) the registry knows.
+fn group_kind(name: &str) -> Option<String> {
+    let code = map::FourCC(<[u8; 4]>::try_from(name.as_bytes()).ok()?);
+    tags::registry::Registry::builtin().group(code)?;
+    Some(tag_api::path_name("", code))
 }
 
 /// A bit as the panel names it: its name in words, or `Bit 7`.
@@ -479,6 +492,15 @@ pub fn kind_words(doc: &TagDoc, group: map::FourCC) -> String {
     match doc.registry().group(group).and_then(|l| l.title.as_ref()) {
         Some(tags::registry::Title::Text(t)) => t.clone(),
         _ => tags::defs::fourcc_text(group),
+    }
+}
+
+/// A tag kind for the eye: [`kind_words`], and where the group has no
+/// title the kinds table's word, never the raw code when one is known.
+pub fn kind_name(doc: &TagDoc, group: map::FourCC) -> String {
+    match doc.registry().group(group).and_then(|l| l.title.as_ref()) {
+        Some(tags::registry::Title::Text(t)) => t.clone(),
+        _ => crate::app::kinds::group_word(group).map_or_else(|| tags::defs::fourcc_text(group), str::to_owned),
     }
 }
 
@@ -568,6 +590,21 @@ pub fn section_label(doc: &TagDoc, layout: &Layout, section: &str) -> String {
                 doc.registry().group(group).and_then(|l| l.title.as_ref())
             {
                 return t.clone();
+            }
+            // The abstract parents a group embeds have no tags of their own.
+            let parent = match &code {
+                b"obje" => Some("Object"),
+                b"item" => Some("Item"),
+                b"unit" => Some("Unit"),
+                b"devi" => Some("Device"),
+                _ => None,
+            };
+            if let Some(parent) = parent {
+                return parent.to_owned();
+            }
+            // No title: the group's kind name, not its four letters.
+            if doc.registry().group(group).is_some() {
+                return tag_api::path_name("", group);
             }
         }
     }

@@ -93,6 +93,8 @@ pub mod voices;
 pub mod forge_palette;
 pub mod forge_variants;
 pub mod graph;
+pub mod bench_share;
+pub mod crumbs;
 pub mod frame;
 pub mod places;
 pub mod world;
@@ -890,6 +892,8 @@ pub struct App {
     pub graph: graph::GraphState,
     /// The frame: the chain of hops (`app::frame`).
     pub frame: frame::Frame,
+    /// Here's share per kind of bench (`app::bench_share`).
+    pub bench_share: bench_share::BenchShare,
     /// The patch layer's reads of the tree (`app::patch_store`).
     pub patch_state: patch_store::PatchState,
     /// The package set the window reads each frame, read once per change
@@ -1010,6 +1014,7 @@ impl App {
             workspace: Default::default(),
             graph: Default::default(),
             frame: Default::default(),
+            bench_share: Default::default(),
             patch_state: Default::default(),
             package_sets: Default::default(),
         }
@@ -1654,7 +1659,7 @@ impl App {
                     self.info(format!("added {kind:?} {n}"));
                 }
             }
-            Action::FrameAll => self.session.frame_all(),
+            Action::FrameAll => self.frame_level_camera(),
             Action::FocusSelected => self.frame_selection(),
             Action::SetFlySpeed(speed) => self.set_fly_speed(speed),
             Action::SetAllowGrowth(allow) => {
@@ -1671,7 +1676,7 @@ impl App {
             Action::OpenCinematicDrafts { create } => self.open_cinematic_drafts(create),
             Action::OpenText => {
                 self.frame.peek = None;
-                self.frame.chain.hop(frame::Link {
+                self.frame.chain.open(frame::Link {
                     address: graph::Address::Other { kind: "text".into(), rest: "Text".into() },
                     lens: "primary".into(),
                     selection: None,
@@ -1681,7 +1686,7 @@ impl App {
             Action::PlaceMapTextAt(at) => self.place_map_text(at),
             Action::OpenEngineVr => {
                 self.frame.peek = None;
-                self.frame.chain.hop(frame::Link {
+                self.frame.chain.open(frame::Link {
                     address: graph::Address::Other { kind: "game".into(), rest: "vr".into() },
                     lens: "primary".into(),
                     selection: None,

@@ -54,8 +54,11 @@ image can't keep its bytes. Every converted bitmap goes through
 textures from `bitmaps.map` and the lightmap pages the atlas builds
 (`atlas::compose` keeps the CE pages' tight rows, then `convert_with` swizzles
 them): before it, Gephyrophobia's BSP drew none of its 17 materials, every one
-refused as "a part's lightmap page does not decode". Test:
-`a_halo_pc_image_converts_to_a_layout_halo_2_decodes`.
+refused as "a part's lightmap page does not decode". The lightmap bitmap is
+the level's own tag, put by the import's level step, which puts it again on
+every import ([asset-store-levels.md](../asset-store-levels.md), "The closure
+test", `level_held`). Tests: `a_halo_pc_image_converts_to_a_layout_halo_2_decodes`,
+`a_halo_pc_lightmap_page_composes_to_a_swizzled_halo_2_page` (`atlas::compose_with`).
 
 ## `bitm` header (`0x6c`)
 

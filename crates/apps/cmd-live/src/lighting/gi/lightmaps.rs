@@ -254,15 +254,20 @@ fn bake_one(
             },
         });
     }
-    // The transport and the fit of the first open, once, cached.
-    let (transport, baseline) = match load_cache(&dir, &key, name, bsp_index) {
-        Some(hit) => hit,
-        None => {
+    // The transport and the fit of the first open, once, cached. A cache
+    // whose trace reads but whose fit does not (`cache::TRACE_SINCE`) is
+    // fitted again on its transport: the trace is never redone for it.
+    let cached = load_cache(&dir, &key, name, bsp_index)
+        .filter(|(t, _)| same_receivers(t, receivers.len(), name, bsp_index));
+    let (transport, baseline) = match cached {
+        Some((t, Some(fit))) => (t, fit),
+        prior => {
             let config = fit::Config {
                 flagged,
                 ..fit::Config::default()
             };
-            let t = bake::trace_and_fit(&world, &sources, receivers, &lookup, &targets, &config, None)
+            let prior = prior.map(|(t, _)| t);
+            let t = bake::trace_and_fit(&world, &sources, receivers, &lookup, &targets, &config, prior)
                 .with_context(|| format!("{name} BSP {bsp_index}: transport and fit"))?;
             write_cache(&dir, &key, &t.transport, &t.baseline)?;
             println!(
@@ -457,10 +462,24 @@ fn suns(input: &ReceiversInput) -> Vec<SunBake> {
         .collect()
 }
 
+/// Whether a cached transport was traced for the `receivers` this BSP
+/// loads; a fit on another set would misalign (the reason on stderr).
+fn same_receivers(t: &Transport, receivers: usize, name: &str, bsp: usize) -> bool {
+    let same = t.receivers.len() == receivers;
+    if !same {
+        eprintln!(
+            "{name} BSP {bsp}: the transport cache has {} receivers, this BSP loads {receivers}; traced again",
+            t.receivers.len()
+        );
+    }
+    same
+}
+
 /// The BSP's transport and the surfels' fitted radiance, from the
 /// `transport.h2gi` in `dir`: `None` when there is none, or when it is not
-/// this BSP's (with the reason on stderr).
-fn load_cache(dir: &Path, key: &cache::Key, name: &str, bsp: usize) -> Option<(Transport, cache::Baseline)> {
+/// this BSP's (with the reason on stderr). The fit is `None` for a cache
+/// whose trace reads but whose fit does not (`cache::TRACE_SINCE`).
+fn load_cache(dir: &Path, key: &cache::Key, name: &str, bsp: usize) -> Option<(Transport, Option<cache::Baseline>)> {
     let path = dir.join(cache::FILE);
     let bytes = match std::fs::read(&path) {
         Ok(b) => b,
@@ -487,16 +506,20 @@ fn load_cache(dir: &Path, key: &cache::Key, name: &str, bsp: usize) -> Option<(T
         );
         return None;
     }
+    let Some(baseline) = baseline else {
+        eprintln!("{name} BSP {bsp}: {}: an older fit; the trace is kept and fitted again", path.display());
+        return Some((transport, None));
+    };
     if baseline.surfels.len() != transport.surfels.len() {
         eprintln!(
-            "{name} BSP {bsp}: {} has {} fitted surfels for {}; ignored",
+            "{name} BSP {bsp}: {} has {} fitted surfels for {}; fitted again",
             path.display(),
             baseline.surfels.len(),
             transport.surfels.len()
         );
-        return None;
+        return Some((transport, None));
     }
-    Some((transport, baseline))
+    Some((transport, Some(baseline)))
 }
 
 /// Writes the cache beside the bundle, staged and renamed.

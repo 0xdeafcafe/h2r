@@ -80,7 +80,9 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::
         st.model = None;
     }
     let label = st.model.and_then(|id| app.tags.tag(id)).map_or("Level geometry", |tag| tag.name.as_str());
-    if let Some(_combo) = ui.begin_combo("Geometry source", label) {
+    ui.text("Geometry source");
+    ui.same_line();
+    if let Some(_combo) = theme::combo(ui, "##geometry-source", &label, 160.0) {
         if ui.selectable_config("Level geometry").selected(st.model.is_none()).build() {
             st.model = None;
             st.targets = None;
@@ -116,7 +118,9 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::
     };
     let picked = st.picked.min(targets.len() - 1);
     // A picker, not arrows: the list opens on top.
-    if let Some(_c) = ui.begin_combo("Target##modeling-target", label(&targets[picked])) {
+    ui.text("Target");
+    ui.same_line();
+    if let Some(_c) = theme::combo(ui, "##modeling-target", &label(&targets[picked]), 160.0) {
         for (i, t) in targets.iter().enumerate() {
             if ui.selectable_config(label(t)).selected(i == picked).build() {
                 st.picked = i;
@@ -145,7 +149,7 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::
     }
     if t.kind == TargetKind::ModeSection {
         let mut on = g.uses_for_lower_lods(t);
-        if ui.checkbox("Use for lower LODs##modeling-lower-lods", &mut on) {
+        if theme::checkbox(ui, &"Use for lower LODs##modeling-lower-lods", &mut on) {
             actions.push(Action::Model(ModelAction::UseForLowerLods { target: t, on }));
         }
     }
@@ -156,10 +160,9 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::
             |name| format!("{name} ({source})"),
         );
         let source = st.collision_source.filter(|s| sources.contains(s));
-        if let Some(_combo) = ui.begin_combo(
-            "Render section##collision-source",
-            source.map_or_else(|| "Choose an open section".to_owned(), label),
-        ) {
+        ui.text("Render section");
+        ui.same_line();
+        if let Some(_combo) = theme::combo(ui, "##collision-source", &source.map_or_else(|| "Choose an open section".to_owned(), label), 160.0) {
             for candidate in sources.into_iter().filter(|s| s.kind != TargetKind::Coll) {
                 if ui.selectable_config(label(candidate)).selected(source == Some(candidate)).build() {
                     st.collision_source = Some(candidate);
@@ -288,11 +291,13 @@ fn collision_box(ui: &Ui, app: &App, st: &mut ModelingPanel, structure: map::Tag
 /// (`viewport::sculpt`). Brush and falloff are pickers.
 fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
     ui.text("Sculpt");
-    ui.checkbox("Brush in the viewport##sculpt-on", &mut b.on);
+    theme::checkbox(ui, &"Brush in the viewport##sculpt-on", &mut b.on);
     if b.on && kind != TargetKind::Cluster {
         ui.text_disabled("The viewport brush draws on structure clusters only");
     }
-    if let Some(_c) = ui.begin_combo("Brush##sculpt-brush", b.brush.name()) {
+    ui.text("Brush");
+    ui.same_line();
+    if let Some(_c) = theme::combo(ui, "##sculpt-brush", &b.brush.name(), 160.0) {
         for brush in Brush::ALL {
             if ui.selectable_config(brush.name()).selected(brush == b.brush).build() {
                 b.brush = brush;
@@ -313,7 +318,9 @@ fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
             b.strength = if b.brush.fractional() { strength.min(1.0) } else { strength };
         }
     }
-    if let Some(_c) = ui.begin_combo("Falloff##sculpt-falloff", b.falloff.name()) {
+    ui.text("Falloff");
+    ui.same_line();
+    if let Some(_c) = theme::combo(ui, "##sculpt-falloff", &b.falloff.name(), 160.0) {
         for falloff in Falloff::ALL {
             if ui.selectable_config(falloff.name()).selected(falloff == b.falloff).build() {
                 b.falloff = falloff;
@@ -322,7 +329,7 @@ fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
     }
     if b.brush == Brush::Flatten {
         let mut set = b.height.is_some();
-        if ui.checkbox("Flatten to a set height##sculpt-height-on", &mut set) {
+        if theme::checkbox(ui, &"Flatten to a set height##sculpt-height-on", &mut set) {
             b.height = set.then_some(0.0);
         }
         if let Some(h) = &mut b.height {

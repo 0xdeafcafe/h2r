@@ -7,7 +7,7 @@
 //! including its registered providers.
 use std::collections::HashSet;
 
-use dear_imgui_rs::{Key, ListClipper, MouseButton, Ui, WindowFlags};
+use dear_imgui_rs::{DrawListMut, Key, ListClipper, MouseButton, Ui, WindowFlags};
 use serde_json::{Value, json};
 use studio_proto::method as m;
 
@@ -499,12 +499,11 @@ fn header(ui: &Ui, entries: &[Value], section: Section, count: usize) {
 
 /// `text` from `x`, cut to `max` wide, the words' matches in the accent
 /// colour; the x it ends at.
-fn marked(ui: &Ui, x: f32, y: f32, text: &str, words: &[String], color: [f32; 4], max: f32) -> f32 {
+fn marked(ui: &Ui, draw: &DrawListMut<'_>, x: f32, y: f32, text: &str, words: &[String], color: [f32; 4], max: f32) -> f32 {
     if max <= 0.0 {
         return x;
     }
     let text = fit_text(ui, text, max);
-    let draw = ui.get_window_draw_list();
     let mut at = 0;
     let mut cx = x;
     let mut put = |piece: &str, color| {
@@ -573,7 +572,7 @@ fn entry_row(ui: &Ui, entry: &Value, i: usize, selected: bool, words: &[String])
         let value_max = span * 0.32;
         let value_w = ui.calc_text_size(&fit_text(ui, value, value_max))[0];
         let value_x = kind_x - 12.0 - value_w;
-        marked(ui, value_x, ty, value, words, color, value_max);
+        marked(ui, &draw, value_x, ty, value, words, color, value_max);
         let crumbs: Vec<&str> = field["crumbs"]
             .as_array()
             .into_iter()
@@ -583,19 +582,19 @@ fn entry_row(ui: &Ui, entry: &Value, i: usize, selected: bool, words: &[String])
         let limit = value_x - 12.0;
         let mut cx = left;
         for crumb in crumbs {
-            cx = marked(ui, cx, ty, crumb, words, theme::DIM, limit - cx);
-            cx = marked(ui, cx, ty, " > ", &[], theme::DIM, limit - cx);
+            cx = marked(ui, &draw, cx, ty, crumb, words, theme::DIM, limit - cx);
+            cx = marked(ui, &draw, cx, ty, " › ", &[], theme::DIM, limit - cx);
         }
-        marked(ui, cx, ty, label, words, color, limit - cx);
+        marked(ui, &draw, cx, ty, label, words, color, limit - cx);
     } else {
         let shortcut = text(entry, "shortcut");
         let key_x = right - ui.calc_text_size(shortcut)[0] - 4.0;
         draw.add_text([key_x, ty], theme::DIM, shortcut);
         let limit = key_x - if shortcut.is_empty() { 0.0 } else { 12.0 };
-        let cx = marked(ui, left, ty, label, words, color, (limit - left).min(span * 0.6));
+        let cx = marked(ui, &draw, left, ty, label, words, color, (limit - left).min(span * 0.6));
         let detail = text(entry, "detail");
         let detail = detail.lines().next().unwrap_or("");
-        marked(ui, cx + 12.0, ty, detail, words, theme::DIM, limit - cx - 12.0);
+        marked(ui, &draw, cx + 12.0, ty, detail, words, theme::DIM, limit - cx - 12.0);
     }
     clicked
 }
