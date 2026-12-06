@@ -246,12 +246,22 @@ pipeline's plate entry points (`particle_draw.wgsl`, `vs_strip_plate`,
 `fs_strip_plate`; `ribbon_draw::RibbonDraw`): blend `ONE / INVSRCALPHA`,
 no depth write, drawn where the scene's depth is greater than the sheet's
 W-buffer value. The fragment lays the three scrolled layers over one
-another by their own alpha and tints the result. Each layer's scroll is
-taken into `[0, 1)` first (`weather_scene::wrapped`): the sampler wraps, so
-the texels are the same, and a scroll grown past a float's fraction would
-leave the three corners one value, the layer one texel, with 2-pixel
-smallest-mip stripes on Apple's 32-pixel tile grid in one of the sheet's
-triangles. The layer composite and
+another by their own alpha and tints the result.
+
+The shader reads only the vertices' pixel positions. The guest's layer
+coordinates are affine over the sheet (`-size` to `size`), so the plate
+uniform (`ribbon_draw::plate_uniform`) carries each layer's coordinates at
+the sheet's centre, scrolled and taken into `[0, 1)`, and half its span
+(`weather_scene::layer`, in `f64`), plus the viewport.
+
+A fragment
+computes its coordinates from its place in the viewport and samples with
+that one-pixel gradient (`textureSampleGrad`), so every pixel of the sheet
+samples the same mip. Interpolated coordinates with the 2x2 quad's
+derivative sampled another mip in 2-pixel stripes on Apple's 32-pixel
+tile grid in the strip's second triangle on Delta Halo (lab jobs 0024,
+0026); `ribbons_gpu::a_weather_plate_samples_one_mip_over_the_whole_sheet`
+holds the sheet to one value. The layer composite and
 the scroll-and-size mapping of the coordinates are read from the
 definition words, not compared with the guest's pixels.
 
