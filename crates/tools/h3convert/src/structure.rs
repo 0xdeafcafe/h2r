@@ -15,7 +15,7 @@
 //! | instanced geometry definitions' collision BSPs | definitions (`+0x138`, `0xc8` each, the BSP at `+0x70`, its BSP physics slot at `+0xb0`, no render geometry) and placements (`+0x140`, `0x58`); each cluster's instance MOPP (`+0xa8`) over the collidable placements whose spheres reach its box |
 //! | `materials` (render methods) | materials: a render method a native family draws is a stored Halo 3 shader (`rmsh`), one slot per chart its parts use ([`crate::shader::chart_key`]); any other is a reference to `<prefix><render method path>` (`shad`), Halo 2's placeholder |
 //! | `collision_materials` | collision materials, the same references; the global material is the Halo 2 index of the Halo 3 material's namesake ([`crate::materials`]) |
-//! | lightmap texture coordinates | stream `0x1f` of every section; no lightmap pages (the `ltmp` has every cluster unlit): a native material's slot names its parts' bundle page instead ([`crate::shader::Chart`]) |
+//! | lightmap texture coordinates | stream `0x1f` of every section; no lightmap pages (the `ltmp` has every cluster unlit): a native material's slot names its parts' bundle page, or the bundle's stream atlas for an instance lit per vertex, whose vertices' coordinates name their atlas texels instead ([`crate::shader::Chart`], [`content::lightmap_bundle::atlas_coordinates`]) |
 //! | `cluster_portals`, each cluster's `portals` | portals (`+0x5c`) and cluster portal lists (`+0x8c`), with six link portals from a full cluster to each extra cluster ([`crate::visibility`]) |
 //!
 //! The writer is Halo 1's ([`h1convert::structure::Structure`]); a tag's

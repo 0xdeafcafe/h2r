@@ -1,8 +1,8 @@
 # Halo 3 static lighting: the SH lightmap, and the bundle it becomes
 
-Status: Partly built (slice 5 of [import.md](import.md)). Per-pixel lighting (clusters and instances with a page) converts into a lightmap bundle the native `rmsh` family draws through its parts' charts. Per-vertex SH and probe constants are not decoded: those parts draw the bundle's mean light. Disc tests compile, not yet run.
-Code: `crates/tools/h3convert/src/lighting.rs` (`convert`, `decode_pair`), `crates/formats/content/src/lightmap_bundle.rs` (`Basis::Halo3`, `ShPage`, `Chart`), `lightmap_bundle/irradiance.rs` (`Sample::irradiance`). Tests: `h3convert/src/lighting_tests.rs`, `lightmap_bundle/tests.rs`; disc tier `cargo xtask test --disc -p h3convert`.
-Switch: none. Evidence: [notes/2026-12-05-lighting-evidence.md](notes/2026-12-05-lighting-evidence.md).
+Status: Partly built (slice 5 of [import.md](import.md)). Per-pixel lighting (clusters and instances with a page) and per-vertex SH (instances lit per vertex) convert into a lightmap bundle the native `rmsh` family draws through its parts' charts. Probe constants are not decoded. Disc tests compile, not yet run.
+Code: `crates/tools/h3convert/src/lighting.rs` (`convert`, `decode_pair`, `decode_word`, `instances`), `crates/formats/content/src/lightmap_bundle.rs` (`Basis::Halo3`, `ShPage`, `Chart`, `Stream`, `stream_atlas`), `lightmap_bundle/irradiance.rs` (`Sample::irradiance`), `crates/rewrites/native-render/src/h3/world.rs` (`atlas_texels`, `batch_uniform`). Tests: `h3convert/src/lighting_tests.rs`, `lightmap_bundle/tests.rs`, `native-render/tests/h3_world.rs`; disc tier `cargo xtask test --disc -p h3convert`.
+Switch: none. Evidence: [notes/2026-12-05-lighting-evidence.md](notes/2026-12-05-lighting-evidence.md), [notes/2026-12-06-per-vertex-sh-evidence.md](notes/2026-12-06-per-vertex-sh-evidence.md).
 
 ```mermaid
 flowchart LR
@@ -13,7 +13,10 @@ flowchart LR
   dom --> dec
   dec --> page[bundle page: sh0..sh3, dominant in w]
   sldt -- clusters, instances --> charts[bundle charts]
+  sldt -- bsp_per_vertex_data --> pv[lighting geometry buffers, decl 6]
+  pv --> stream[bundle streams: one texel a vertex]
   page --> eval[irradiance: CPU reference and LIGHTMAP_WGSL]
+  stream --> eval
 ```
 
 ## The SH lightmap
@@ -45,8 +48,27 @@ diffuse = out * albedo * diffuse_coefficient
 | Lighting | Where | State |
 |---|---|---|
 | Per pixel | `lightprobe_texture_array_index` names the image; mesh lightmap coordinates (an instance's through `per_instance_lightmap_texcoords`) | converted |
-| Per vertex | `pervertex_block_index` to a `bsp_per_vertex_data` element, `light_probe_vertex_buffer_index` to a buffer; the tag's `lightprobe_data` is empty on Guardian | buffers named, not decoded |
+| Per vertex | `pervertex_block_index` to a `bsp_per_vertex_data` element, `light_probe_vertex_buffer_index` to a buffer of the lighting geometry; the tag's `lightprobe_data` is empty on Guardian | converted ("Per-vertex SH") |
 | Probes (`static_sh`) | `probes`: dominant direction and intensity, 9 coefficients a channel; ten constants `p_lighting_constant_0..9` | not read; empty on Guardian |
+
+## Per-vertex SH
+
+An instance lit per vertex draws through `static_per_vertex`: its vertex shader decodes one 20-byte element a vertex and passes the SH to the pixel shader, which runs `static_per_pixel`'s maths above on it. `h3convert::lighting` decodes the same elements.
+
+| Piece | Rule |
+|---|---|
+| Buffer | `bsp_per_vertex_data[pervertex_block_index].light_probe_vertex_buffer_index` in the lighting geometry resource; declaration 6, stride 20 (`geometry::DECL_PER_VERTEX_SH`); one element a vertex of the instance's mesh, in vertex-buffer order. Another declaration or stride fails the conversion |
+| Element | five big-endian `BYTE4N` words (`TEXCOORD3..7`, stream 4): the dominant intensity, then `L00`, `L1-1`, `L10`, `L11` |
+| Word | bytes `exponent, blue, green, red`; `snorm(b) = max(b / 127, -1)` |
+| Decode | `rgb = snorm(red, green, blue) * 2^(31.75 * snorm(exponent))`, no compression scale |
+
+```text
+word  = [e, b, g, r]                       bytes, first to last
+value = (r, g, b) / 127 * exp2(31.75 * e / 127)
+o5..o7 = red, green, blue of L00, L1-1, L10, L11      o8.xyz = dominant
+```
+
+In the bundle each instance's elements are one stream (`Stream`, `StreamData::Halo3`), its texels laid out as a page texel is (coefficient `k` in `sh<k>`, the dominant in `w` of `sh0..sh2`), and a chart naming the stream. The streams lie end to end in one atlas, 1024 texels wide (`lightmap_bundle::stream_atlas`). A vertex's lightmap coordinates hold its atlas texel over 32767 (`atlas_coordinates`), exact in a structure section's normalised 16-bit lightmap stream (`0x1f`). The family's vertex stage loads the four SH layers at that texel and interpolates them across the triangle, as retail interpolates `o5..o8`; the pixel stage evaluates them as a page texel.
 
 ## The bundle
 
@@ -57,23 +79,24 @@ diffuse = out * albedo * diffuse_coefficient
 | dominant intensity | `w` of `sh0`, `sh1`, `sh2`; `sh3.w` is 0 |
 | compression scales | multiplied in, not stored |
 | cluster or instance with a page | a `Chart` naming the page |
-| instance lit per vertex | none written |
+| instance lit per vertex | a `Stream` of its decoded elements and a `Chart` naming it |
 | suns | none: folded into the SH |
 
-The state hash is the SHA-256 of the scales, the slices' decoded bytes, the camera exposure and the structure checksum; the tier is `import`. The manifest carries the scenario's camera exposure (`exposure`, [materials.md](materials.md) "Exposure"), which the lighting is drawn under. `h2 import halo3` writes `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` (`content::lightmap_bundle::path_for`). It then removes the bundles the new one supersedes, the same basis, map, BSP and structure checksum (`Bundle::superseded`).
+The state hash is the SHA-256 of the scales, the slices' decoded bytes, the per-vertex buffers' bytes, the camera exposure and the structure checksum; the tier is `import`. The manifest carries the scenario's camera exposure (`exposure`, [materials.md](materials.md) "Exposure"), which the lighting is drawn under. `h2 import halo3` writes `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` (`content::lightmap_bundle::path_for`). It then removes the bundles the new one supersedes, the same basis, map, BSP and structure checksum (`Bundle::superseded`).
 
 The game takes the newest bundle of basis `halo3` under `lightmaps/*-bsp<N>/` whose manifest names the BSP's structure checksum (`halo3_bundle` in `native_world_glue.rs`, `Bundle::read_manifest`).
 
 ## Draw to chart
 
-A stored Halo 3 material carries its chart in its key and root ([materials.md](materials.md), "The stored material"). `h3convert::structure` (the `add` step) gives each converted part's material one slot per chart, so a section mixing charts needs no split. Collision materials name the `@vertex` key.
+A stored Halo 3 material carries its chart in its key and root ([materials.md](materials.md), "The stored material"). `h3convert::structure` (the `add` step) gives each converted part's material one slot per chart, so a section mixing charts needs no split. Collision materials name the `@none` key.
 
 | Part | Chart | Drawn with |
 |---|---|---|
 | piece with `lightmap_texture` `t` and lightmap coordinates on every vertex | `Page(t)`, suffix `@page<t>` | the page's four SH layers at its lightmap coordinates |
-| anything else (per vertex, unlit) | `None`, suffix `@vertex` | a 1 x 1 mean lit texel (white `L00` when none); a named loss |
+| instance lit per vertex | `Vertex`, suffix `@vertex`; stored flag `per_vertex` | its vertices' texels of the stream atlas, interpolated |
+| anything else (unlit) | `None`, suffix `@none` | a 1 x 1 mean lit texel (white `L00` when none) |
 
-On Guardian the per-vertex instances (426 of 479) draw the mean light.
+A part lit per vertex in a bundle with no streams draws the mean texel, logged once. On Guardian all 426 instances lit per vertex (of 479) have their streams; the import log names how many lack one.
 
 ## Not verified
 
@@ -81,10 +104,9 @@ Rolled up in [import.md](import.md), "What's left".
 
 - Disc tests have not run; `disc_guardian_lighting_bundle_writes_and_reads_back` prints the decode's plausibility.
 - Which constant takes which tag scale, beyond the dominant's being the largest.
-- Per-vertex buffer declaration and the `static_per_vertex` decode; probe constant layout.
+- The signed byte fetch as `v / 127` (**S**, [notes/2026-12-06-per-vertex-sh-evidence.md](notes/2026-12-06-per-vertex-sh-evidence.md)); probe constant layout.
 - The texture filter (the fetch constant is set at run time; the CPU reference reads one texel).
 - A Studio render against a Halo 3 capture; `disc_guardian_renders_through_the_standard_family` has none beside it.
-- The mean lit texel as a stand-in for per-vertex light.
 
 ## Related
 
