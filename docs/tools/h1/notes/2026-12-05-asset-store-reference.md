@@ -42,6 +42,7 @@ Edition maps by name.
 | a key seen before with the same inputs hash | not converted again |
 | a key seen before in the same kind of source with other inputs | a variant file (`tags/<path>.<g>~<h>`), named in that level's entry, read only by that level |
 | a key the disc holds, met again in a CE map | the disc's tag; the report counts the keys |
+| a level's own scenario, BSP or lightmap (`LEVEL_OWN`), keyed by the base map's path, met in any source | that level's own: a variant for other inputs, never the disc's, in any source order |
 | a key only CE holds | converted and stored as the key's main file |
 | a key a CE map stored first, met in the disc or a PC level with other inputs | the official tag becomes the main file; the CE copy a variant, named in each listed level that read it |
 
