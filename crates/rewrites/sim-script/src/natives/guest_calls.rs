@@ -50,14 +50,6 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_4520, "unit_impervious", unit_impervious as Body),
     Spec::new(0x002a_45c0, "unit_add_equipment", unit_add_equipment as Body),
     Spec::new(0x002a_4610, "weapon_hold_trigger", weapon_hold_trigger as Body),
-    Spec::new(0x002a_4730, "device_set_power", device_set_power as Body),
-    Spec::new(0x002a_48c0, "device_set_position_immediate", device_set_position_immediate as Body),
-    Spec::new(0x002a_49d0, "device_group_set_immediate", device_group_set_immediate as Body),
-    Spec::new(0x002a_4aa0, "device_operates_automatically_set", device_operates_automatically_set as Body),
-    Spec::new(0x002a_4af0, "device_closes_automatically_set", device_closes_automatically_set as Body),
-    Spec::new(0x002a_4b40, "device_group_change_only_once_more_set", device_group_change_only_once_more_set as Body),
-    Spec::new(0x002a_4c50, "device_animate_position", device_animate_position as Body),
-    Spec::new(0x002a_4cb0, "device_animate_overlay", device_animate_overlay as Body),
     Spec::new(0x002a_4ed0, "ai_attach_units", ai_attach_units as Body),
     Spec::new(0x002a_50d0, "ai_cannot_die", ai_cannot_die as Body),
     Spec::new(0x002a_5170, "ai_kill", ai_kill as Body),
@@ -395,62 +387,6 @@ pub const EVALUATORS: &[Evaluator] = &[
         ret: "void",
         start: 0x002a_4635,
         code: &[0x85, 0xc0, 0x74, 0x19, 0x8b, 0x50, 0x04, 0x33, 0xc9, 0x8a, 0x48, 0x08, 0x8b, 0x00, 0x51, 0xe8, 0xb7, 0xe3, 0xe5, 0xff],
-    },
-    Evaluator {
-        evaluate: 0x002a_4730,
-        params: &["device", "real"],
-        ret: "void",
-        start: 0x002a_4755,
-        code: &[0x85, 0xc0, 0x74, 0x16, 0x8b, 0x48, 0x04, 0x56, 0x8b, 0x30, 0x51, 0xe8, 0x2b, 0x2a, 0xe6, 0xff],
-    },
-    Evaluator {
-        evaluate: 0x002a_48c0,
-        params: &["device", "real"],
-        ret: "void",
-        start: 0x002a_48e5,
-        code: &[0x85, 0xc0, 0x74, 0x17, 0xf3, 0x0f, 0x10, 0x40, 0x04, 0x57, 0x8b, 0x38, 0xe8, 0x7a, 0x2a, 0xe6, 0xff],
-    },
-    Evaluator {
-        evaluate: 0x002a_49d0,
-        params: &["device_group", "real"],
-        ret: "void",
-        start: 0x002a_49f5,
-        code: &[0x85, 0xc0, 0x74, 0x16, 0x8b, 0x08, 0xf3, 0x0f, 0x10, 0x40, 0x04, 0x51, 0xe8, 0x2a, 0x2a, 0xe6, 0xff],
-    },
-    Evaluator {
-        evaluate: 0x002a_4aa0,
-        params: &["device", "boolean"],
-        ret: "void",
-        start: 0x002a_4ac5,
-        code: &[0x85, 0xc0, 0x74, 0x18, 0x33, 0xc9, 0x8a, 0x48, 0x04, 0x56, 0x8b, 0x30, 0x51, 0xe8, 0xb9, 0x2a, 0xe6, 0xff],
-    },
-    Evaluator {
-        evaluate: 0x002a_4af0,
-        params: &["device", "boolean"],
-        ret: "void",
-        start: 0x002a_4b15,
-        code: &[0x85, 0xc0, 0x74, 0x18, 0x33, 0xc9, 0x8a, 0x48, 0x04, 0x56, 0x8b, 0x30, 0x51, 0xe8, 0xb9, 0x2a, 0xe6, 0xff],
-    },
-    Evaluator {
-        evaluate: 0x002a_4b40,
-        params: &["device_group", "boolean"],
-        ret: "void",
-        start: 0x002a_4b65,
-        code: &[0x85, 0xc0, 0x74, 0x18, 0x33, 0xc9, 0x8a, 0x48, 0x04, 0x57, 0x8b, 0x38, 0x51, 0xe8, 0xb9, 0x2a, 0xe6, 0xff],
-    },
-    Evaluator {
-        evaluate: 0x002a_4c50,
-        params: &["device", "real", "real", "real", "real", "boolean"],
-        ret: "void",
-        start: 0x002a_4c75,
-        code: &[0x85, 0xc0, 0x74, 0x28, 0x8b, 0x50, 0x10, 0x33, 0xc9, 0x8a, 0x48, 0x14, 0x56, 0x8b, 0x30, 0x51, 0x8b, 0x48, 0x0c, 0x52, 0x8b, 0x50, 0x08, 0x51, 0x8b, 0x48, 0x04, 0x52, 0x51, 0xe8, 0x69, 0x39, 0xe6, 0xff],
-    },
-    Evaluator {
-        evaluate: 0x002a_4cb0,
-        params: &["device", "real", "real", "real", "real"],
-        ret: "void",
-        start: 0x002a_4cd5,
-        code: &[0x85, 0xc0, 0x74, 0x22, 0x8b, 0x48, 0x10, 0x8b, 0x50, 0x0c, 0x56, 0x8b, 0x30, 0x51, 0x8b, 0x48, 0x08, 0x52, 0x8b, 0x50, 0x04, 0x51, 0x52, 0xe8, 0x7f, 0x39, 0xe6, 0xff],
     },
     Evaluator {
         evaluate: 0x002a_4ed0,
@@ -1144,78 +1080,6 @@ fn weapon_hold_trigger(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     c.stack = vec![byte(a[2])];
     c.edx = long(a[1]);
     c.eax = long(a[0]);
-    h.sound_call(c)?;
-    Ok(VOID)
-}
-
-/// `0x2a4730` `device_set_power`(device, real) -> void: `0x107190(long a1; esi long a0)`.
-fn device_set_power(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
-    let mut c = SoundCall::new(0x0010_7190, SoundThen::Void);
-    c.stack = vec![long(a[1])];
-    c.esi = long(a[0]);
-    h.sound_call(c)?;
-    Ok(VOID)
-}
-
-/// `0x2a48c0` `device_set_position_immediate`(device, real) -> void: `0x107370(; edi long a0, xmm0 long a1)`.
-fn device_set_position_immediate(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
-    let mut c = SoundCall::new(0x0010_7370, SoundThen::Void);
-    c.edi = long(a[0]);
-    c.xmm = vec![(0, long(a[1]))];
-    h.sound_call(c)?;
-    Ok(VOID)
-}
-
-/// `0x2a49d0` `device_group_set_immediate`(device_group, real) -> void: `0x107430(long a0; xmm0 long a1)`.
-fn device_group_set_immediate(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
-    let mut c = SoundCall::new(0x0010_7430, SoundThen::Void);
-    c.stack = vec![long(a[0])];
-    c.xmm = vec![(0, long(a[1]))];
-    h.sound_call(c)?;
-    Ok(VOID)
-}
-
-/// `0x2a4aa0` `device_operates_automatically_set`(device, boolean) -> void: `0x107590(byte a1; esi long a0)`.
-fn device_operates_automatically_set(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
-    let mut c = SoundCall::new(0x0010_7590, SoundThen::Void);
-    c.stack = vec![byte(a[1])];
-    c.esi = long(a[0]);
-    h.sound_call(c)?;
-    Ok(VOID)
-}
-
-/// `0x2a4af0` `device_closes_automatically_set`(device, boolean) -> void: `0x1075e0(byte a1; esi long a0)`.
-fn device_closes_automatically_set(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
-    let mut c = SoundCall::new(0x0010_75e0, SoundThen::Void);
-    c.stack = vec![byte(a[1])];
-    c.esi = long(a[0]);
-    h.sound_call(c)?;
-    Ok(VOID)
-}
-
-/// `0x2a4b40` `device_group_change_only_once_more_set`(device_group, boolean) -> void: `0x107630(byte a1; edi long a0)`.
-fn device_group_change_only_once_more_set(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
-    let mut c = SoundCall::new(0x0010_7630, SoundThen::Void);
-    c.stack = vec![byte(a[1])];
-    c.edi = long(a[0]);
-    h.sound_call(c)?;
-    Ok(VOID)
-}
-
-/// `0x2a4c50` `device_animate_position`(device, real, real, real, real, boolean) -> void: `0x108600(long a1, long a2, long a3, long a4, byte a5; esi long a0)`.
-fn device_animate_position(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
-    let mut c = SoundCall::new(0x0010_8600, SoundThen::Void);
-    c.stack = vec![long(a[1]), long(a[2]), long(a[3]), long(a[4]), byte(a[5])];
-    c.esi = long(a[0]);
-    h.sound_call(c)?;
-    Ok(VOID)
-}
-
-/// `0x2a4cb0` `device_animate_overlay`(device, real, real, real, real) -> void: `0x108670(long a1, long a2, long a3, long a4; esi long a0)`.
-fn device_animate_overlay(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
-    let mut c = SoundCall::new(0x0010_8670, SoundThen::Void);
-    c.stack = vec![long(a[1]), long(a[2]), long(a[3]), long(a[4])];
-    c.esi = long(a[0]);
     h.sound_call(c)?;
     Ok(VOID)
 }
