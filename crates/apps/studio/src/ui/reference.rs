@@ -123,7 +123,7 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
     let mut toggle = None;
     let mut picked: Option<String> = None;
     let mut open = None;
-    theme::panel_list_above(ui, &format!("##library-bible-{id}"), footer, theme::ROW_H, || {
+    theme::panel_list_above(ui, &format!("##library-bible-{id}"), footer, theme::row_h(), || {
         for line in &rows {
             match line {
                 Line::Group { key, label, count, open: is_open } => {

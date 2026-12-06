@@ -7,7 +7,7 @@
 //! | Kind | Look | Meaning |
 //! |---|---|---|
 //! | [`tab`] | dim text, no frame; the selected one in full with an accent bar under it | navigate |
-//! | [`action`], [`ghost`] | a raised, bordered button with a verb; a ghost button for a lesser one | do it now |
+//! | [`action`], [`ghost`] | a raised button with a verb; a ghost button for a lesser one | do it now |
 //! | [`menu`] | a ghost button ending in a stroked chevron | open a list |
 //! | [`picker`] | a ghost button ending in … | open a dialog |
 //! | [`readout`] | text, no frame | say a state |
@@ -277,8 +277,8 @@ fn navigation(ui: &Ui, text: &str, id: &str, selected: bool, kind: Kind) -> bool
 pub fn crumb_separator(ui: &Ui) {
     ui.same_line_with_spacing(0.0, 4.0);
     let [x, y] = ui.cursor_screen_pos();
-    ui.dummy([5.0, theme::CONTROL_H]);
-    theme::chevron_on(&theme::paint(), [x + 2.5, y + theme::CONTROL_H * 0.5], theme::Chevron::Right, 5.0, theme::FAINT);
+    ui.dummy([5.0, theme::control_h()]);
+    theme::chevron_on(&theme::paint(), [x + 2.5, y + theme::control_h() * 0.5], theme::Chevron::Right, 5.0, theme::FAINT);
     ui.same_line_with_spacing(0.0, 4.0);
 }
 
@@ -393,7 +393,7 @@ fn pickable(clicked: bool, why: Option<&str>) -> bool {
     clicked && why.is_none()
 }
 
-/// A verb on a raised, bordered button (a secondary button).
+/// A verb on a raised button (a secondary button).
 pub fn action(ui: &Ui, text: &str, id: &str) -> bool {
     let label = format!("{text}###{id}");
     let clicked = theme::button(ui, &label, theme::ButtonKind::Secondary);
@@ -463,8 +463,8 @@ fn in_strip() -> bool {
 /// hovered, pressed or open.
 fn strip_menu_button(ui: &Ui, label: &str, text: &str, open: bool) -> bool {
     let tw = ui.calc_text_size(text)[0];
-    let width = if text.is_empty() { theme::CONTROL_H } else { tw + 16.0 + theme::MENU_MARK };
-    let clicked = ui.invisible_button(label, [width, theme::CONTROL_H]);
+    let width = if text.is_empty() { theme::control_h() } else { tw + 16.0 + theme::MENU_MARK };
+    let clicked = ui.invisible_button(label, [width, theme::control_h()]);
     let (hovered, held) = (ui.is_item_hovered(), ui.is_item_active());
     let [x, y] = ui.item_rect_min();
     let fill = if open || held {
@@ -476,11 +476,11 @@ fn strip_menu_button(ui: &Ui, label: &str, text: &str, open: bool) -> bool {
     };
     let ink = if open || held || hovered { theme::TEXT } else { theme::DIM };
     let dl = theme::paint();
-    dl.add_rect([x, y], [x + width, y + theme::CONTROL_H], fill).rounding(5.0).filled(true).build();
-    let top = y + ((theme::CONTROL_H - ui.text_line_height()) * 0.5).round();
+    dl.add_rect([x, y], [x + width, y + theme::control_h()], fill).rounding(theme::CONTROL_R).filled(true).build();
+    let top = y + ((theme::control_h() - ui.text_line_height()) * 0.5).round();
     dl.add_text([x + 8.0, top], ink, text);
     let cx = if text.is_empty() { x + width * 0.5 } else { x + 8.0 + tw + 6.0 + 3.0 };
-    theme::chevron_on(&dl, [cx, y + theme::CONTROL_H * 0.5], theme::Chevron::Down, 6.0, theme::DIM);
+    theme::chevron_on(&dl, [cx, y + theme::control_h() * 0.5], theme::Chevron::Down, 6.0, theme::DIM);
     clicked
 }
 
@@ -502,7 +502,7 @@ pub fn next_popup_size(min: [f32; 2], max: [f32; 2]) {
 pub fn menu_width(ui: &Ui, text: &str) -> f32 {
     let spacing = ui.clone_style().item_spacing()[0];
     if text.is_empty() {
-        return theme::CONTROL_H + spacing;
+        return theme::control_h() + spacing;
     }
     ui.calc_text_size(text)[0] + 16.0 + theme::MENU_MARK + spacing
 }
@@ -590,7 +590,7 @@ const SWITCH_H: f32 = 16.0;
 /// applies at once. Returns the click; the caller flips the state.
 pub fn switch(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
     let label = format!("{text}###{id}");
-    let h = theme::CONTROL_H;
+    let h = theme::control_h();
     let clicked = ui.invisible_button_flags(&label, [switch_width(ui, text), h], dear_imgui_rs::ButtonFlags::ENABLE_NAV);
     let hovered = ui.is_item_hovered();
     let [x, y0] = ui.item_rect_min();

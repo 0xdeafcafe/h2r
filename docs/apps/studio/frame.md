@@ -222,9 +222,25 @@ colour literals in `theme.rs`.
 | Size | Value |
 |---|---|
 | Type | Inter 13 body and SemiBold 13, captions 11, titles 16; JetBrains Mono 12 for code and the terminal |
-| Controls and rows | 24 high (`CONTROL_H`, `ROW_H`); form rows 28 apart; bar and strips 32 (`BAR`, `STRIP_H`) |
-| Radius | controls 5, check box 4, tab 4, popup 8, pill 11, panes and children 0 |
-| Spacing | item [8, 4], window [12, 10], popup [6, 6], tooltip [8, 6], cells [6, 3] |
+| Controls and rows | 28 high comfortable, 24 compact (`theme::control_h`, `theme::row_h`); form rows 36 or 28 apart; bar and chain row 40 (`BAR`), viewport strip and bench head rows 36 (`STRIP_H`), drawer row 36 (`DRAWER_ROW`), their ends padded 16 |
+| Radius | controls, tab hover and the segmented thumb 7, check box 5, child wells 8, segmented track 9, popup 10, menu rows 6, scrollbar 5, slider grab 6, pill half its height, panes 0 |
+| Spacing, comfortable | item [8, 6], inner [8, 6], window [16, 14], indent 18, section gap 20; button pad x 14 / 12 / 10 (primary, secondary, ghost) |
+| Spacing, compact | item [8, 4], inner [6, 4], window [12, 10], indent 16, section gap 12; button pad x 12 / 10 / 8 |
+| Other spacing | popup [6, 6], cells [6, 3] (every table is compact) |
+
+Two densities, chosen by the surface and never by a setting.
+`theme::density(ui, Density::Compact)` returns a guard that pushes the
+compact spacing and makes `control_h`, `row_h` and the primitives follow
+it. The field sheet (the Fields, Bytes, Live and Patches lenses and the
+placement inspector), the Library's tag tree and results, tables and the
+Problems list are compact; bars, panels, popups, dialogs and settings are
+comfortable.
+
+Wells (inputs, combos, number fields, the checkbox box) have a 1 pt
+`CONTROL_BORDER`; buttons of every kind and field buttons have none. A
+focused well's border turns accent, with a 3 pt ring (`FOCUS_RING`, the
+accent at 18 %) outside it; keyboard focus on a button draws the ring
+only.
 
 The terminal font is JetBrains Mono, which draws box drawing, blocks,
 arrows and geometric shapes, with the Symbols Nerd Font cut merged in for
@@ -235,9 +251,9 @@ strokes (`theme::chevron`), never filled triangles or `>` and `v` text.
 
 | Primitive | Look |
 |---|---|
-| `button` | `Primary` accent fill, `Secondary` raised and bordered, `Ghost` no fill until hovered, `Danger` a ghost in red |
-| `icon_button` | 24 by 24, dim glyph; the soft accent fill when on |
-| `combo`, `field_button` | raised and bordered, text left at 8, a chevron at the right edge less 12; no arrow square. A combo's name is its preview (`All types`) |
+| `button` | `Primary` accent fill, `Secondary` raised, `Ghost` no fill until hovered, `Danger` a ghost in red; no border |
+| `icon_button` | `control_h` square, dim glyph; the soft accent fill when on |
+| `combo`, `field_button` | raised (a combo also bordered), text left at 8, a chevron at the right edge less 12; no arrow square. A combo's name is its preview (`All types`) |
 | `checkbox` | a 16 pt box, the accent with a stroked check when on, the label 8 after |
 | `search` | the well with the search glyph, a ghost × while it has text |
 | `number_f32`, `number_i64`, `number_hex`, `number_row_f32` | the well, the value left at 8; drag to change, Ctrl+click to type; a vector's fields carry X/Y/Z/W stripes |
