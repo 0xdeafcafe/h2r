@@ -213,6 +213,89 @@ fn a_screen_animation_takes_codec_8() {
     assert!(close(pose.nodes[0].rotation, [0.0, 0.0, H, H], 1e-6));
 }
 
+fn child(b: &map::build::Block, at: u32) -> (u32, &map::build::Block) {
+    b.fixups
+        .iter()
+        .find_map(|f| match &f.kind {
+            map::build::FixupKind::Block { count, child } if f.offset == at => Some((*count, child)),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no block at {at:#x}"))
+}
+
+fn u32_at(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+}
+
+/// A graph's keys go into retail-sized resources, never one the guest's
+/// animation cache cannot hold: the Spartan's 694 animations written as one
+/// 4.2 MB resource overran the 4 MiB cache, and the load wrote to an
+/// unmapped address (docs/tools/h3/animation.md, "Resources"). Each record
+/// names the resource and offset that hold its blob, and each resource
+/// entry its own raw resource and length.
+#[test]
+fn a_large_graph_is_split_into_resources_the_animation_cache_holds() {
+    let (header, member) = invented_member();
+    let clip = decode_member(&header, &member, 2, 3, "invented").unwrap();
+    let (blob, _, _) = encode(&clip, false, "invented").unwrap();
+    let count = 3 * RESOURCE_TARGET / blob.len().next_multiple_of(16) + 1;
+    let node = |name: &str, parent: i16| GraphNode {
+        name: name.into(),
+        next_sibling: -1,
+        first_child: if parent < 0 { 1 } else { -1 },
+        parent,
+        model_flags: 0,
+        joint_flags: 0,
+        base_vector: [0.0; 3],
+        vector_range: 0.0,
+    };
+    let animation = Animation {
+        name: "invented".into(),
+        weight: 1.0,
+        loop_frame: 0,
+        playback: 0,
+        screen: None,
+        kind: 0,
+        frame_info: 0,
+        node_list_checksum: 0,
+        parent: -1,
+        next: -1,
+        frame_events: Vec::new(),
+        clip,
+    };
+    let g = Graph {
+        path: "invented".into(),
+        nodes: vec![node("root", -1), node("child", 0)],
+        screens: Vec::new(),
+        animations: vec![animation; count],
+        modes: Vec::new(),
+        weapons: Vec::new(),
+        left_arm: Vec::new(),
+        losses: Vec::new(),
+    };
+    let (root, raw) = convert(&g).unwrap();
+    assert!(raw.len() >= 3, "{} resources for {count} animations", raw.len());
+    for (bytes, align) in &raw {
+        assert!(bytes.len() <= RESOURCE_TARGET, "{:#x}", bytes.len());
+        assert_eq!(*align, 0x200);
+    }
+    let (n, resources) = child(&root, 0xac);
+    assert_eq!(n as usize, raw.len());
+    for (k, (bytes, _)) in raw.iter().enumerate() {
+        assert_eq!(u32_at(&resources.bytes, k * 0x14 + 4) as usize, bytes.len());
+        let pointer = resources.fixups.iter().find(|f| f.offset as usize == k * 0x14 + 8).unwrap();
+        assert!(matches!(pointer.kind, map::build::FixupKind::Raw(map::build::RawRef::Local(map::build::RawId(i))) if i == k));
+    }
+    let (n, records) = child(&root, 0x2c);
+    assert_eq!(n as usize, count);
+    for i in 0..count {
+        let r = &records.bytes[i * 0x6c..(i + 1) * 0x6c];
+        let (index, offset) = (u32_at(r, 0x24) as usize, u32_at(r, 0x28) as usize);
+        assert_eq!(offset % 16, 0);
+        assert_eq!(raw[index].0[offset..offset + blob.len()], blob[..], "animation {i}");
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The disc.
 
@@ -266,7 +349,10 @@ fn disc_spartan_landing_dead_matches_the_retail_decode() {
         AnimationClip::new(&record, out).unwrap_or_else(|e| panic!("{}: {e}", a.name));
     }
     let (root, raw) = convert(&g).unwrap();
-    assert_eq!(raw.len(), 1);
+    // Retail-sized resources: one 4.2 MB resource overran the guest's
+    // 4 MiB animation cache.
+    assert!(raw.len() > 1, "{} resource(s)", raw.len());
+    assert!(raw.iter().all(|(r, _)| r.len() <= ANIMATION_CACHE_MIN));
     assert!(root.bytes.len() == 0xbc);
     eprintln!("losses: {:?}", g.losses);
 }
