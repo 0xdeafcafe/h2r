@@ -481,7 +481,8 @@ impl Store {
     /// set, which drew vehicles in scattered pieces and broke walking.
     pub fn disc_copy(&self, key: &TagKey, kind: LevelKind) -> Option<String> {
         let entries = self.entries(key);
-        if !entries.iter().any(|e| e.source == SourceKind::Disc && e.variant.is_none()) {
+        // A level's own scenario, BSPs and lightmaps are never the disc's.
+        if level_own(key) || !entries.iter().any(|e| e.source == SourceKind::Disc && e.variant.is_none()) {
             return None;
         }
         // The latest converter's: the index keeps a line per converter
