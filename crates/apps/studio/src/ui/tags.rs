@@ -58,10 +58,6 @@ pub struct TagsUi {
     links: Option<(Address, Option<Value>)>,
     scopes: HashMap<(TagKey, String), Scope>,
     opening_for_edit: Option<EditScope>,
-    /// Set by the bench head, which names the tag and draws the asks (New
-    /// from this, Bring into): the sheet has no name row of its own.
-    #[allow(dead_code)]
-    pub(super) head_shows_name: bool,
 }
 
 struct EditScope {

@@ -955,9 +955,6 @@ impl Studio {
     ) {
         let t = NodeType::of(&l.address);
         let lens = l.lens.as_str();
-        // A sheet under a head that does not name it (the other lenses)
-        // names itself no more than the head did.
-        self.tags.head_shows_name = true;
         match (&l.address, lens) {
             (_, "live") => self.live_window(ui, app, &l.address, r),
             (Address::Tag { .. }, "patches") | (Address::Other { .. }, "patches") => {
