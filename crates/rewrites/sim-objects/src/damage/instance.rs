@@ -55,10 +55,10 @@ use std::future::Future;
 use std::sync::Arc;
 
 use guest_layout::Datum;
-use sim_tags::TagBytes;
 use sim_tags::formats::TagFormat;
+use sim_tags::{Decode, TagBytes};
 
-use crate::damage_steps::{self, Branch, DamageSteps, Strike, Vitals};
+use crate::damage_steps::{self, Branch, DamageSteps, Section, Strike, Vitals};
 use crate::damage_update::flags as body_flag;
 use crate::movement::{Kind, MovementModel};
 
@@ -267,6 +267,23 @@ pub trait InstanceHost {
     fn strike_tags(&self) -> Option<&dyn TagBytes> {
         None
     }
+    /// The `h3_damage_flags` of the model of the victim whose definition is
+    /// `tag` (the `hlmt` extension, [`Strike::h3_flags`]); 0 for none.
+    fn strike_h3_flags(&self, tag: u32) -> u32 {
+        let _ = tag;
+        0
+    }
+}
+
+/// The section a hit landed in: the victim's damage information's section
+/// `index` (the frame's section word, `0xffff` for none).
+fn strike_section(tags: &dyn TagBytes, info: u32, index: u16) -> Option<Section> {
+    if index == 0xffff || info == 0 {
+        return None;
+    }
+    let info = sim_tags::generated::HlmtNewDamageInfo::decode(tags, info).ok()?;
+    let section = info.damage_sections.get(usize::from(index))?;
+    Some(Section { vitality: section.vitality_percentage, absorbs_body_damage: section.flags & 1 != 0 })
 }
 
 /// Whether the object type `kind` is one of the two the type mask `3`
@@ -321,11 +338,14 @@ async fn strike<H: InstanceHost>(
         body_stun: host.read_u16(body_at.wrapping_add(body::BODY_STUN)),
         shield_stun: host.read_u16(body_at.wrapping_add(body::SHIELD_STUN)),
     };
+    let section = host
+        .strike_tags()
+        .and_then(|tags| strike_section(tags, link_info, host.read_u16(fr.wrapping_add(frame::SECTION))));
     let hit = Strike {
         // The damage block starts 0x10 into the definition (the `jpt!`).
         damage: damage.wrapping_sub(def::DAMAGE),
         info: link_info,
-        h3_flags: 0,
+        h3_flags: host.strike_h3_flags(*tag),
         amount: f32_at(host, fr + frame::SCALE),
         hits_shield: hits.0,
         hits_body: hits.1,
@@ -339,7 +359,7 @@ async fn strike<H: InstanceHost>(
         material: -1,
         no_table: false,
         alt_table: false,
-        section: None,
+        section,
         ticks: 30.0,
         scales: Default::default(),
     };

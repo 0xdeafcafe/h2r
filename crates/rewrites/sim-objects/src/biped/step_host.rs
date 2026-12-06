@@ -1,0 +1,618 @@
+//! The host side of a registered movement step (docs/rewrites/h3-bipeds.md,
+//! "The engine host"): what a game's step reads of a biped and writes back,
+//! and the move that carries the biped through the collision world.
+//!
+//! A step never sees guest memory ([`crate::steps`]): the engine fills its
+//! [`Motion`] from the object, hands it the [`Contacts`] of the biped's pill
+//! against the world, and after the step ran applies the new velocity as a
+//! move. The tick is, for a biped that takes the registered step:
+//!
+//! | Order | Where | What |
+//! |---|---|---|
+//! | 1 | [`prepare`] | the biped's `bipd`, the pill built from it, the contacts at rest, the root motion and the world's gravity |
+//! | 2 | [`motion`] | the [`Motion`] read from the body: velocity, forward, up, crouch, the control flags, the kept ground normal, the landing the last move left |
+//! | 3 | the step | the game's maths on the motion and the contacts |
+//! | 4 | [`finish`] | the new velocity, crouch and ground normal written back; the pill slid by one tick of the velocity; the position and the landing it left written |
+//!
+//! The move is a slide of a pill ([`sim_collision::pill`]) over two worlds:
+//! the convex hulls the collision world holds ([`BipedHost::step_hulls`]),
+//! swept exactly along their faces, and the level's structure and objects,
+//! which a host answers by rays only ([`BipedHost::step_ray`]): a ray from
+//! each sphere's centre along the move, a ray down from the lower one for
+//! the ground. A ray is not a sweep, so an edge or a corner the rays miss is
+//! missed (a named loss, not a fall back to Halo 2's physics).
+//!
+//! Halo 2's character physics does not run for an object the step moved:
+//! the post update asks [`take_stepped`] and leaves after its own steps
+//! that do not move the object.
+
+use std::sync::Arc;
+
+use sim_collision::hulls::Hull;
+use sim_collision::pill::{self, Hit, Pill};
+use sim_tags::generated::Bipd;
+
+use super::{BipedHost, NONE, core, set_core, set_part, set_unit, unit};
+use crate::kinds::biped::tail;
+use crate::movement::{Kind, MovementModel};
+use crate::steps::{Contact, Contacts, Motion, MovementSteps, StepHost};
+use crate::{BipedPart, ObjectCore, UnitPart};
+
+/// The tick the step's numbers are per ([`Motion`]: 30 Hz).
+pub const TICK: f32 = 1.0 / 30.0;
+
+/// The most a fall lands on: a hit whose normal's part along the object's
+/// up is at least this (cos 30°, the retail ground cone) is a floor the
+/// move landed on; a steeper one is a wall.
+pub const FLOOR: f32 = 0.866_025_4;
+
+/// The two unit-part bits the control record carries that the step reads:
+/// the jump request (the control flags' bit 1, `e4680`) and the crouch
+/// request (the unit flags' bit 23, `dd7d0`).
+const JUMP_REQUEST: u32 = 1 << 1;
+const CROUCH_REQUEST: u32 = 1 << 23;
+
+/// A ray's nearest hit in the collision world.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RayHit {
+    /// Along the ray's delta, `0..=1`.
+    pub fraction: f32,
+    /// The surface's unit normal, facing the ray's start.
+    pub normal: [f32; 3],
+}
+
+/// Everything one tick of a step needs that is read asynchronously, read
+/// before the step runs.
+#[derive(Clone, Default)]
+pub struct Prepared {
+    /// The `bipd` of the object's definition.
+    pub bipd: Option<Arc<Bipd>>,
+    /// The pill the biped stands as, with its feet at the object's origin.
+    pub pill: Option<Pill>,
+    /// The contacts of the pill where it stands.
+    pub contacts: Option<Contacts>,
+    /// The playing animations' root motion (forward, left, up).
+    pub root_motion: Option<[f32; 3]>,
+    /// The world's gravity.
+    pub gravity: Option<f32>,
+}
+
+fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn scale(a: [f32; 3], k: f32) -> [f32; 3] {
+    [a[0] * k, a[1] * k, a[2] * k]
+}
+
+fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn length(a: [f32; 3]) -> f32 {
+    dot(a, a).sqrt()
+}
+
+/// The pill of a biped standing with its feet at `origin`: its height is
+/// the standing height less the crouch fraction of the difference to the
+/// crouching height.
+pub fn pill_of(bipd: &Bipd, origin: [f32; 3], crouch: f32) -> Pill {
+    let crouch = crouch.clamp(0.0, 1.0);
+    let height = bipd.height_standing + (bipd.height_crouching - bipd.height_standing) * crouch;
+    Pill::upright(origin, height, bipd.radius)
+}
+
+/// The hulls' and the world's contacts of `pill` within `margin`: each hull
+/// face the pill touches, and the surface a ray down from the lower
+/// sphere's centre finds within the sphere's radius.
+pub async fn contacts_of<H: BipedHost>(host: &mut H, pill: &Pill, margin: f32) -> Vec<pill::Contact> {
+    let mut out = match host.step_hulls() {
+        Some(hulls) => pill::contacts(&hulls, pill, margin),
+        None => Vec::new(),
+    };
+    let reach = pill.radius + margin;
+    if let Some(hit) = host.step_ray(pill.bottom, [0.0, 0.0, -reach]).await {
+        let gap = hit.fraction * reach - pill.radius;
+        if gap <= margin {
+            let point = [pill.bottom[0], pill.bottom[1], pill.bottom[2] - hit.fraction * reach];
+            out.push(pill::Contact { point, normal: hit.normal, gap });
+        }
+    }
+    out
+}
+
+/// The first thing `pill` meets moving by `left`: the nearest of the hulls'
+/// faces and the rays' surfaces.
+async fn nearest<H: BipedHost>(host: &mut H, hulls: Option<&[Hull]>, pill: &Pill, left: [f32; 3]) -> Option<Hit> {
+    let mut best = hulls.and_then(|h| pill::sweep(h, pill, left, 1.0));
+    let len = length(left);
+    if len == 0.0 {
+        return best;
+    }
+    let dir = scale(left, 1.0 / len);
+    let reach = len + pill.radius;
+    let from = if pill.bottom == pill.top { vec![pill.bottom] } else { vec![pill.bottom, pill.top] };
+    for start in from {
+        let Some(hit) = host.step_ray(start, scale(dir, reach)).await else { continue };
+        // A face the move runs into: the sphere's centre stops where its
+        // surface touches the plane, `radius / cos` short of the ray's hit.
+        let cos = -dot(hit.normal, dir);
+        if cos <= 1e-3 {
+            continue;
+        }
+        let travel = hit.fraction * reach - pill.radius / cos;
+        let fraction = (travel / len).max(0.0);
+        if fraction <= 1.0 && best.is_none_or(|b| fraction < b.fraction) {
+            best = Some(Hit { fraction, normal: hit.normal });
+        }
+    }
+    best
+}
+
+/// A move of `pill` by `delta` over the hulls and the rays: it stops
+/// [`pill::SKIN`] short of the first surface it meets, loses the part of the
+/// rest of the move into it, and goes on along it, up to [`pill::SLIDES`]
+/// surfaces.
+pub async fn slide<H: BipedHost>(host: &mut H, pill: &Pill, delta: [f32; 3]) -> pill::Moved {
+    let hulls = host.step_hulls();
+    let mut at = *pill;
+    let mut left = delta;
+    let mut hits = Vec::new();
+    for _ in 0..pill::SLIDES {
+        if left == [0.0; 3] {
+            break;
+        }
+        let Some(hit) = nearest(host, hulls.as_deref().map(Vec::as_slice), &at, left).await else {
+            at = at.moved(left);
+            break;
+        };
+        let len = length(left);
+        let go = (hit.fraction - pill::SKIN / len).max(0.0);
+        at = at.moved(scale(left, go));
+        let rest = 1.0 - hit.fraction;
+        let into = dot(left, hit.normal) * rest;
+        left = [0, 1, 2].map(|i| left[i] * rest - hit.normal[i] * into);
+        hits.push(hit);
+    }
+    pill::Moved { pill: at, hits }
+}
+
+/// The kept ground normal: the object's contact normal word of the biped
+/// part (Halo 2's post update writes the contact's second vector there,
+/// normalised), when it is a unit vector.
+fn kept_normal<H: BipedHost>(host: &H, object: u32) -> Option<[f32; 3]> {
+    let n = host.rec(object).part_field(BipedPart::CONTACT_NORMAL).map(f32::from_bits);
+    let l = dot(n, n);
+    (0.9..=1.1).contains(&l).then_some(n)
+}
+
+/// Reads what the step needs asynchronously, for the object whose body the
+/// host holds. `None` for a host that runs no move ([`BipedHost::step_collides`]).
+pub async fn prepare<H: BipedHost>(host: &mut H, object: u32) -> Option<Prepared> {
+    if !host.step_collides() {
+        return None;
+    }
+    let bipd = host.step_biped(object);
+    let position = core(host, object, ObjectCore::POSITION);
+    let crouch = unit(host, object, UnitPart::CROUCH);
+    let pill = bipd.as_deref().map(|b| pill_of(b, position, crouch));
+    let contacts = match &pill {
+        Some(p) => {
+            let found = contacts_of(host, p, pill::TOUCH).await;
+            Some(Contacts {
+                origin_z: position[2],
+                reference: core(host, object, ObjectCore::UP),
+                points: found.iter().map(|c| Contact { height: c.point[2], normal: c.normal, ignored: false }).collect(),
+            })
+        }
+        None => None,
+    };
+    let root_motion = host.step_root_motion(object).await;
+    let gravity = host.step_gravity();
+    Some(Prepared { bipd, pill, contacts, root_motion, gravity })
+}
+
+/// The object's [`Motion`]: what the step reads of the body.
+///
+/// Filled from the body: the velocity, the forward and up vectors, the crouch
+/// fraction and request, the jump request, whether a player drives it, the
+/// kept ground normal, the landing the last move left (the speed word of the
+/// body, which [`finish`] clears), the root motion and the gravity of
+/// [`prepare`]. Left at the neutral value the match's globals would set,
+/// each a stated gap ([`crate::steps`] names the fields): the player's
+/// stun, full-speed and jump penalty and the air acceleration (`matg
+/// player_information`), the ground object's velocity, a player's jump
+/// cooldown, the unit's airborne bit.
+pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motion {
+    let flags = unit(host, object, UnitPart::FLAGS);
+    let control = unit(host, object, UnitPart::CONTROL_FLAGS);
+    let crouch = unit(host, object, UnitPart::CROUCH);
+    let player = unit(host, object, UnitPart::PLAYER).raw() != NONE;
+    let landing = core(host, object, tail::SPEED);
+    Motion {
+        velocity: core(host, object, ObjectCore::VELOCITY),
+        forward: core(host, object, ObjectCore::FORWARD),
+        up: core(host, object, ObjectCore::UP),
+        ground_normal: kept_normal(host, object),
+        root_motion: prepared.root_motion.unwrap_or([0.0; 3]),
+        crouch,
+        crouch_held: flags & CROUCH_REQUEST != 0,
+        crouching: crouch > 0.0,
+        player,
+        jump_held: control & JUMP_REQUEST != 0,
+        jump_hook: player,
+        landing_speed: (landing > 0.0).then_some(landing),
+        world_gravity: prepared.gravity,
+        ..Motion::default()
+    }
+}
+
+/// The step ran: writes `after` back and moves the biped one tick.
+///
+/// The velocity, the crouch fraction and the ground normal go to the body.
+/// The pill then slides by `velocity / 30` ([`slide`]); the object's
+/// position moves by what the pill moved, and the velocity becomes what the
+/// move achieved when it met a surface (a floor stops a fall, a wall a walk).
+/// A move that met a floor while the velocity pointed down leaves the fall
+/// speed in the body's speed word, which the next tick's [`motion`] reads as
+/// the landing.
+pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared, before: &Motion, after: &Motion) {
+    set_unit(host, object, UnitPart::CROUCH, after.crouch);
+    set_part(host, object, BipedPart::CONTACT_NORMAL, after.ground_normal.unwrap_or([0.0; 3]).map(f32::to_bits));
+    if before.landing_speed.is_some() {
+        set_core(host, object, tail::SPEED, 0.0);
+    }
+    let mut velocity = after.velocity;
+    if let Some(pill) = prepared.pill {
+        let delta = scale(velocity, TICK);
+        let moved = slide(host, &pill, delta).await;
+        let position = core(host, object, ObjectCore::POSITION);
+        let travelled = sub(moved.pill.bottom, pill.bottom);
+        set_core(host, object, ObjectCore::POSITION, add(position, travelled));
+        if !moved.hits.is_empty() {
+            velocity = scale(travelled, 1.0 / TICK);
+        }
+        let up = after.up;
+        let lands = moved.hits.iter().any(|h| dot(h.normal, up) >= FLOOR);
+        let fall = -dot(after.velocity, up);
+        if lands && fall > 0.0 {
+            set_core(host, object, tail::SPEED, fall);
+        }
+    }
+    set_core(host, object, ObjectCore::VELOCITY, velocity);
+}
+
+/// The step's view of the host for one tick: the object's motion read from
+/// the body ([`motion`]), the contacts and the `bipd` of [`prepare`], the
+/// store the host holds. It remembers the motion the step read and the one
+/// it left, for [`finish`].
+pub(crate) struct StepView<'a, H: BipedHost> {
+    host: &'a mut H,
+    prepared: &'a Prepared,
+    before: Option<Motion>,
+    after: Option<Motion>,
+}
+
+impl<'a, H: BipedHost> StepView<'a, H> {
+    pub(crate) fn new(host: &'a mut H, prepared: &'a Prepared) -> Self {
+        StepView { host, prepared, before: None, after: None }
+    }
+
+    /// The motion the step read and the one it wrote back.
+    pub(crate) fn motions(&self) -> Option<(Motion, Motion)> {
+        Some((self.before?, self.after?))
+    }
+}
+
+impl<H: BipedHost> StepHost for StepView<'_, H> {
+    fn store(&mut self, kind: u16) -> Option<&mut dyn sim_world::Store> {
+        self.host.step_store(kind)
+    }
+    fn motion(&mut self, object: u32) -> Option<Motion> {
+        let m = motion(&*self.host, object, self.prepared);
+        self.before = Some(m);
+        Some(m)
+    }
+    fn set_motion(&mut self, _: u32, motion: &Motion) {
+        self.after = Some(*motion);
+    }
+    fn biped(&mut self, _: u32) -> Option<Arc<Bipd>> {
+        self.prepared.bipd.clone()
+    }
+    fn contacts(&mut self, _: u32) -> Option<Contacts> {
+        self.prepared.contacts.clone()
+    }
+}
+
+/// The objects whose registered step ran this tick, until the post update
+/// takes them ([`take_stepped`]). Under test each thread holds its own.
+#[cfg(not(test))]
+static STEPPED: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+
+fn with_stepped<R>(f: impl FnOnce(&mut Vec<u32>) -> R) -> R {
+    #[cfg(not(test))]
+    {
+        f(&mut STEPPED.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+    #[cfg(test)]
+    {
+        thread_local!(static LOCAL: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) });
+        LOCAL.with(|s| f(&mut s.borrow_mut()))
+    }
+}
+
+pub(crate) fn mark_stepped(object: u32, ran: bool) {
+    with_stepped(|s| {
+        s.retain(|o| *o != object);
+        if ran {
+            s.push(object);
+        }
+    });
+}
+
+/// Whether `object`'s registered step moved it this tick (and forgets it).
+pub fn take_stepped(object: u32) -> bool {
+    with_stepped(|s| {
+        let had = s.contains(&object);
+        s.retain(|o| *o != object);
+        had
+    })
+}
+
+/// One tick of `object` through the registered step of `model`; `true` when
+/// it ran (the object is moved and Halo 2's movement does not run), `false`
+/// when the step is unported (a named gap, logged) and Halo 2's runs.
+pub(crate) async fn run<H: BipedHost>(host: &mut H, steps: &MovementSteps, model: MovementModel, object: u32, datum: u32) -> bool {
+    let prepared = prepare(host, object).await;
+    let Some(prepared) = prepared else {
+        // A host that runs no move gives the step no motion; the step names the gap.
+        let ans = steps.step(model, Kind::Biped, object, &mut crate::steps::NoHost);
+        mark_stepped(object, false);
+        return crate::steps::ran(ans, model, "biped", datum);
+    };
+    let mut view = StepView::new(host, &prepared);
+    let ans = steps.step(model, Kind::Biped, object, &mut view);
+    let motions = view.motions();
+    let ran = crate::steps::ran(ans, model, "biped", datum);
+    if ran {
+        if let Some((before, after)) = motions {
+            finish(host, object, &prepared, &before, &after).await;
+        }
+    }
+    mark_stepped(object, ran);
+    ran
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use guest_layout::Datum;
+    use sim_tags::{Decode, Fault, TagBytes, TagLoc};
+
+    use super::super::fake::{Fake, block_on};
+    use super::*;
+    use crate::steps::Step;
+
+    /// Tag bytes of zeros: a `bipd` of zeros decodes from them.
+    struct Zeros;
+
+    impl TagBytes for Zeros {
+        fn tag_count(&self) -> u32 {
+            0
+        }
+        fn locate(&self, _: u16) -> Result<Option<TagLoc>, Fault> {
+            Ok(None)
+        }
+        fn read(&self, _: u32, buf: &mut [u8]) -> Result<(), Fault> {
+            buf.fill(0);
+            Ok(())
+        }
+    }
+
+    const RADIUS: f32 = 0.3;
+
+    /// A `bipd` 1.5 tall, 1.0 crouched, 0.3 wide.
+    fn bipd() -> Arc<Bipd> {
+        let mut b = Bipd::decode(&Zeros, 0).expect("a bipd of zeros decodes");
+        b.radius = RADIUS;
+        b.height_standing = 1.5;
+        b.height_crouching = 1.0;
+        Arc::new(b)
+    }
+
+    /// A biped (not a player's) with its feet at `z` over a floor at 0.
+    fn standing(z: f32) -> (Fake, u32) {
+        let mut f = Fake::default();
+        let o = f.biped();
+        f.floor = Some(0.0);
+        f.bipd = Some(bipd());
+        f.gravity = Some(4.0);
+        set_unit(&mut f, o, UnitPart::PLAYER, Datum::NONE);
+        set_core(&mut f, o, ObjectCore::POSITION, [0.0, 0.0, z]);
+        set_core(&mut f, o, ObjectCore::UP, [0.0, 0.0, 1.0]);
+        set_core(&mut f, o, ObjectCore::FORWARD, [0.0, 1.0, 0.0]);
+        (f, o)
+    }
+
+    fn near(a: f32, b: f32, eps: f32) {
+        assert!((a - b).abs() <= eps, "{a} is not within {eps} of {b}");
+    }
+
+    #[test]
+    fn the_motion_is_read_from_the_body() {
+        let (mut f, o) = standing(0.0);
+        set_core(&mut f, o, ObjectCore::VELOCITY, [1.0, 2.0, 3.0]);
+        set_unit(&mut f, o, UnitPart::FLAGS, 1 << 23);
+        set_unit(&mut f, o, UnitPart::CONTROL_FLAGS, 1 << 1);
+        set_unit(&mut f, o, UnitPart::CROUCH, 0.5);
+        set_core(&mut f, o, tail::SPEED, 2.5);
+        set_part(&mut f, o, BipedPart::CONTACT_NORMAL, [0.0, 0.0, 1.0].map(f32::to_bits));
+        let prepared = Prepared { root_motion: Some([0.1, 0.0, 0.0]), gravity: Some(4.0), ..Prepared::default() };
+        let m = motion(&f, o, &prepared);
+        assert_eq!(m.velocity, [1.0, 2.0, 3.0]);
+        assert_eq!((m.forward, m.up), ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]));
+        assert_eq!(m.ground_normal, Some([0.0, 0.0, 1.0]));
+        assert_eq!((m.crouch, m.crouch_held, m.crouching), (0.5, true, true));
+        assert!(m.jump_held && !m.player && !m.jump_hook);
+        assert_eq!(m.landing_speed, Some(2.5));
+        assert_eq!(m.root_motion, [0.1, 0.0, 0.0]);
+        assert_eq!(m.world_gravity, Some(4.0));
+
+        // A word that is not a unit vector is no kept normal; a zero speed no landing.
+        set_part(&mut f, o, BipedPart::CONTACT_NORMAL, [0.0, 0.0, 0.0].map(f32::to_bits));
+        set_core(&mut f, o, tail::SPEED, 0.0);
+        let m = motion(&f, o, &Prepared::default());
+        assert_eq!((m.ground_normal, m.landing_speed, m.root_motion, m.world_gravity), (None, None, [0.0; 3], None));
+    }
+
+    #[test]
+    fn a_host_with_no_world_prepares_nothing() {
+        let mut f = Fake::default();
+        let o = f.biped();
+        assert!(block_on(prepare(&mut f, o)).is_none());
+        assert!(f.rays.is_empty());
+    }
+
+    #[test]
+    fn a_standing_pill_has_one_floor_contact_and_a_crouched_one_is_shorter() {
+        let (mut f, o) = standing(0.0001);
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        let pill = p.pill.expect("a bipd gives a pill");
+        assert_eq!((pill.bottom[2], pill.top[2], pill.radius), (0.0001 + RADIUS, 0.0001 + 1.2, RADIUS));
+        let c = p.contacts.expect("contacts");
+        assert_eq!((c.points.len(), c.origin_z, c.reference), (1, 0.0001, [0.0, 0.0, 1.0]));
+        assert_eq!((c.points[0].normal, c.points[0].ignored), ([0.0, 0.0, 1.0], false));
+        near(c.points[0].height, 0.0, 1e-6);
+
+        let crouched = pill_of(&bipd(), [0.0; 3], 1.0);
+        near(crouched.top[2], 0.7, 1e-6);
+        let half = pill_of(&bipd(), [0.0; 3], 0.5);
+        near(half.top[2], 0.95, 1e-6);
+    }
+
+    #[test]
+    fn a_fall_lands_on_the_floor_and_leaves_its_speed_for_the_next_tick() {
+        let (mut f, o) = standing(0.1);
+        let prepared = block_on(prepare(&mut f, o)).unwrap();
+        let before = motion(&f, o, &prepared);
+        let after = Motion { velocity: [0.0, 0.0, -6.0], ..before };
+        block_on(finish(&mut f, o, &prepared, &before, &after));
+        let z = core(&f, o, ObjectCore::POSITION)[2];
+        near(z, 0.0, 2e-3);
+        assert!(z > 0.0, "it stops short of the floor, not in it");
+        assert_eq!(core(&f, o, tail::SPEED), 6.0, "the fall speed is the landing");
+        let v = core(&f, o, ObjectCore::VELOCITY);
+        assert!(v[2] > -6.0 && v[2] <= 0.0, "the move cut the fall: {v:?}");
+
+        // The next tick reads it as the landing and clears it.
+        let prepared = block_on(prepare(&mut f, o)).unwrap();
+        let before = motion(&f, o, &prepared);
+        assert_eq!(before.landing_speed, Some(6.0));
+        let after = Motion { velocity: [0.0; 3], ..before };
+        block_on(finish(&mut f, o, &prepared, &before, &after));
+        assert_eq!(core(&f, o, tail::SPEED), 0.0);
+    }
+
+    #[test]
+    fn a_free_fall_moves_by_a_tick_of_the_velocity() {
+        let (mut f, o) = standing(5.0);
+        let prepared = block_on(prepare(&mut f, o)).unwrap();
+        assert!(prepared.contacts.as_ref().unwrap().points.is_empty(), "nothing under the feet");
+        let before = motion(&f, o, &prepared);
+        let after = Motion { velocity: [3.0, 0.0, -3.0], ..before };
+        block_on(finish(&mut f, o, &prepared, &before, &after));
+        let p = core(&f, o, ObjectCore::POSITION);
+        near(p[0], 0.1, 1e-6);
+        near(p[2], 5.0 - 0.1, 1e-6);
+        assert_eq!(core(&f, o, ObjectCore::VELOCITY), [3.0, 0.0, -3.0], "nothing met: the velocity stands");
+        assert_eq!(core(&f, o, tail::SPEED), 0.0);
+    }
+
+    #[test]
+    fn the_steps_crouch_and_ground_normal_are_written_back() {
+        let (mut f, o) = standing(5.0);
+        let prepared = block_on(prepare(&mut f, o)).unwrap();
+        let before = motion(&f, o, &prepared);
+        let after = Motion { crouch: 0.25, ground_normal: Some([0.0, 0.6, 0.8]), ..before };
+        block_on(finish(&mut f, o, &prepared, &before, &after));
+        assert_eq!(unit(&f, o, UnitPart::CROUCH), 0.25);
+        assert_eq!(part(&f, o, BipedPart::CONTACT_NORMAL), [0.0, 0.6, 0.8].map(f32::to_bits));
+        let after = Motion { ground_normal: None, ..before };
+        block_on(finish(&mut f, o, &prepared, &before, &after));
+        assert_eq!(part(&f, o, BipedPart::CONTACT_NORMAL), [0; 3]);
+    }
+
+    #[test]
+    fn a_hull_stops_a_walk_exactly_and_slides_along_it() {
+        let mut f = Fake::default();
+        // A wall: the box from x = 1 to 2.
+        let planes = vec![
+            [1.0, 0.0, 0.0, 2.0],
+            [-1.0, 0.0, 0.0, -1.0],
+            [0.0, 1.0, 0.0, 5.0],
+            [0.0, -1.0, 0.0, 5.0],
+            [0.0, 0.0, 1.0, 5.0],
+            [0.0, 0.0, -1.0, 5.0],
+        ];
+        f.hulls = Some(Arc::new(vec![Hull { planes }]));
+        let pill = Pill::upright([0.0, 0.0, 0.0], 1.5, RADIUS);
+        let moved = block_on(slide(&mut f, &pill, [1.0, 0.5, 0.0]));
+        assert_eq!(moved.hits.len(), 1);
+        assert_eq!(moved.hits[0].normal, [-1.0, 0.0, 0.0]);
+        near(moved.pill.bottom[0], 1.0 - RADIUS, 2e-3);
+        assert!(moved.pill.bottom[1] > 0.4, "the move went on along the wall: y {}", moved.pill.bottom[1]);
+    }
+
+    #[test]
+    fn a_ray_surface_stops_a_move_where_the_spheres_surface_meets_it() {
+        // The floor at 0 as a ray world: a pill 0.1 above it, moving down 0.4.
+        let (mut f, _) = standing(0.1);
+        let pill = Pill::upright([0.0, 0.0, 0.1], 1.5, RADIUS);
+        let moved = block_on(slide(&mut f, &pill, [0.0, 0.0, -0.4]));
+        assert_eq!(moved.hits.len(), 1);
+        near(moved.pill.bottom[2], RADIUS, 1e-3);
+        assert!(f.rays.iter().all(|(_, d)| d[2] < 0.0), "every ray went down");
+    }
+
+    /// A step that reads the motion, walks forward at 1 a second and writes
+    /// it back.
+    struct Walker;
+
+    impl crate::steps::MovementStep for Walker {
+        fn model(&self) -> MovementModel {
+            MovementModel::Halo3
+        }
+        fn serves(&self, kind: Kind) -> bool {
+            kind == Kind::Biped
+        }
+        fn claims(&self, _: sim_tags::formats::TagFormat) -> bool {
+            true
+        }
+        fn step(&self, _: Kind, object: u32, host: &mut dyn StepHost) -> Step {
+            let Some(mut m) = host.motion(object) else { return Step::Unported("no motion") };
+            assert!(host.biped(object).is_some() && host.contacts(object).is_some());
+            m.velocity = [m.forward[0], m.forward[1], 0.0];
+            host.set_motion(object, &m);
+            Step::Ran
+        }
+    }
+
+    #[test]
+    fn a_ran_step_moves_the_object_and_marks_it_for_the_post_update_once() {
+        let (mut f, o) = standing(5.0);
+        let mut steps = MovementSteps::default();
+        steps.register(Arc::new(Walker));
+        assert!(block_on(run(&mut f, &steps, MovementModel::Halo3, o, 0x1234)));
+        let p = core(&f, o, ObjectCore::POSITION);
+        near(p[1], 1.0 / 30.0, 1e-6);
+        near(p[2], 5.0, 1e-6);
+        assert_eq!(core(&f, o, ObjectCore::VELOCITY), [0.0, 1.0, 0.0]);
+        assert!(take_stepped(o), "the post update is told");
+        assert!(!take_stepped(o), "and only once");
+    }
+}

@@ -121,6 +121,10 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
     let model = host.movement_model();
     let steps = host.movement_steps();
     let data = Data { h1: h1.is_some(), claim: steps.claim(model, Kind::Biped, host.format_of(datum)) };
+    // A registered step moves the biped in place of Halo 2's movement input,
+    // movement step and mode moves (below); its facing, look, animation and
+    // post update stay Halo 2's (docs/rewrites/h3-bipeds.md, "How it works").
+    let mut registered = None;
     match route(model, Kind::Biped, data) {
         Route::Halo1 => {
             let entry = h1.expect("the route has the mark");
@@ -128,12 +132,7 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
                 return true;
             }
         }
-        Route::Registered(model) => {
-            let step = steps.step(model, Kind::Biped, object, &mut super::StepView(&mut *host));
-            if crate::steps::ran(step, model, "biped", datum) {
-                return true;
-            }
-        }
+        Route::Registered(model) => registered = Some(model),
         Route::Gap(model) => crate::movement::note_gap(model, Kind::Biped, datum),
         Route::Halo2 => {}
     }
@@ -239,18 +238,27 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
         host.write16(local(0x7e), 0xffff);
         let did = host.facing_update(object, record).await;
         result |= did;
-        host.movement_input(object, out).await;
-        let body = host.body_addr(object);
-        host.move_vectors(
-            out,
-            at(body, ObjectCore::UP.offset),
-            at(body, ObjectCore::SIZE as u32 + BipedPart::STATE.offset),
-            at(body, ObjectCore::FORWARD.offset),
-        )
-        .await;
-        let did = host.movement_step(object, record, out).await;
-        result |= did;
-        match part(host, object, BipedPart::STATE) {
+        let stepped = match registered {
+            Some(model) => super::step_host::run(host, &steps, model, object, datum).await,
+            None => false,
+        };
+        if stepped {
+            result = true;
+        } else {
+            host.movement_input(object, out).await;
+            let body = host.body_addr(object);
+            host.move_vectors(
+                out,
+                at(body, ObjectCore::UP.offset),
+                at(body, ObjectCore::SIZE as u32 + BipedPart::STATE.offset),
+                at(body, ObjectCore::FORWARD.offset),
+            )
+            .await;
+            let did = host.movement_step(object, record, out).await;
+            result |= did;
+        }
+        // A biped the step moved takes none of Halo 2's mode moves.
+        match if stepped { 0 } else { part(host, object, BipedPart::STATE) } {
             1 => {
                 if post::landing_test(host, object) {
                     super::airborne::airborne_move(host, object, record).await;
@@ -408,8 +416,12 @@ mod tests {
         f.registered = Some(crate::steps::Step::Ran);
         assert!(block_on(update(&mut f, o)));
         assert_eq!(*f.step_log.lock().unwrap(), [format!("step({o:#x})")]);
-        assert!(f.log.is_empty(), "Halo 2's update does not run");
-        assert_eq!(f.frames, 0, "no frame is taken");
+        let calls: Vec<&str> = f.log.iter().map(|l| l.split('(').next().unwrap()).collect();
+        assert!(calls.contains(&"facing_update"), "Halo 2's facing still runs");
+        assert!(calls.contains(&"unit_animation"), "and its animation");
+        for moved in ["movement_input", "move_vectors", "movement_step"] {
+            assert!(!calls.contains(&moved), "Halo 2's {moved} does not run for a biped the step moves");
+        }
         for model in [MovementModel::Halo1, MovementModel::Halo2] {
             let (mut f, o) = biped();
             f.model = model;

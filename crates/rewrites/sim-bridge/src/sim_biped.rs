@@ -156,6 +156,12 @@ const POST_STATE: u32 = 0x0011_3e40;
 const ENTITY_EVENT: u32 = 0x000b_58c0;
 const NORMALIZE: u32 = 0x0003_0bf0;
 const NONE: u32 = u32::MAX;
+/// The first float of the record `[0x51e9c4]` points to: the world's gravity,
+/// in world units a second squared (4.1712594 standard).
+const GRAVITY: u32 = 0x0051_e9c4;
+/// The `imm32` of the `push` at `e323d`: the flags of the collision query
+/// the ground probe `e30c0` makes down from a biped.
+const RAY_FLAGS: u32 = 0x000e_323e;
 
 /// The live host: the arena's objects imported into a table, the guest's
 /// other memory and guest calls through the entry's `Cx`.
@@ -166,6 +172,10 @@ pub struct BipedCalls {
     table: ObjectTable,
     /// The object being updated: a callout's return reads its tree again.
     object: u32,
+    /// The game stores a registered step reads, taken from the process the
+    /// first time the step asks ([`BipedHost::step_store`]) and given back at
+    /// the entry's end.
+    stores: Option<sim_objects::steps::HeldStores>,
 }
 
 /// The table the last biped entry worked on, for the next one
@@ -184,20 +194,23 @@ impl BipedCalls {
             if cx.read(|m| table.resync_tree(m, object)).unwrap_or(false) {
                 // A read again is not a change to write back.
                 table.clear_dirty();
-                return Self { cx, held: 0, table, object };
+                return Self { cx, held: 0, table, object, stores: None };
             }
         }
         let table = cx
             .read(|m| ObjectTable::import(m))
             .unwrap_or_else(|e| panic!("biped: the objects array does not import: {e:?}"))
             .unwrap_or_else(|| panic!("biped: the update ran with no objects array"));
-        Self { cx, held: 0, table, object }
+        Self { cx, held: 0, table, object, stores: None }
     }
 
     /// The entry's end: the changed slots go back to the arena and the
     /// table is kept for the next entry.
     pub fn finish(mut self) {
         self.flush();
+        if let Some(stores) = self.stores.take() {
+            sim_objects::steps::put_stores(stores);
+        }
         *HELD.lock().unwrap_or_else(|e| e.into_inner()) = Some(self.table);
     }
 
@@ -629,6 +642,54 @@ impl BipedHost for BipedCalls {
     async fn unit_animation(&mut self, object: u32, request: u32) -> bool {
         let g = GuestCall::new(points::UNIT_ANIMATION_STATE.base).args([object, request]);
         self.go("biped unit animation 111650", g).await.eax as u8 != 0
+    }
+
+    fn step_store(&mut self, kind: u16) -> Option<&mut dyn sim_world::Store> {
+        self.stores.get_or_insert_with(sim_objects::steps::take_stores).get(kind)
+    }
+
+    fn step_biped(&mut self, object: u32) -> Option<std::sync::Arc<sim_tags::generated::Bipd>> {
+        let definition = self.table.at_slot_of(object)?.1.field(ObjectCore::DEFINITION);
+        crate::tag_store::record::<sim_tags::generated::Bipd>(&self.cx, definition)
+    }
+
+    fn step_collides(&self) -> bool {
+        logging::gap!(
+            (),
+            "a registered movement step runs on neutral numbers where the host reads none: the globals' player information (air acceleration, stun and jump penalties, full-speed ramp), the ground object's velocity, a player's jump cooldown and the unit's airborne bit (docs/rewrites/h3-bipeds.md, \"The engine host\")"
+        );
+        true
+    }
+
+    async fn step_ray(&mut self, start: [f32; 3], delta: [f32; 3]) -> Option<biped::step_host::RayHit> {
+        // The query `1697c0` over the structure, the objects and the hulls:
+        // start and delta at `+0` and `+10`, the hit record (`+4` the
+        // fraction, `+28` the plane) at `+20`. The biped is the object it
+        // ignores.
+        let s = self.scratch(0x80);
+        let words: Vec<u8> = start.iter().chain(&[0.0]).chain(&delta).chain(&[0.0]).flat_map(|f| f.to_le_bytes()).collect();
+        self.put(s.at(0), &words);
+        self.put(s.at(0x20), &[0; 0x60]);
+        let flags = self.read32(RAY_FLAGS);
+        let ignore = self.object;
+        let g = s.below(GuestCall::new(points::SIM_COLLISION_QUERY.base).args([flags, s.at(0), s.at(0x10), ignore, NONE, s.at(0x20)]));
+        if self.go("biped step ray 1697c0", g).await.eax as u8 == 0 {
+            return None;
+        }
+        let at = s.at(0x20);
+        let f = |off: u32| f32::from_bits(self.read32(at + off));
+        Some(biped::step_host::RayHit { fraction: f(4), normal: [f(0x28), f(0x2c), f(0x30)] })
+    }
+
+    async fn step_root_motion(&mut self, _object: u32) -> Option<[f32; 3]> {
+        logging::gap!(
+            None,
+            "the animation's root motion is not read for a registered movement step: the sample `1cbfd0` has no typed port, so the biped is driven by no animation (docs/rewrites/h3-bipeds.md, \"The engine host\")"
+        )
+    }
+
+    fn step_gravity(&self) -> Option<f32> {
+        Some(f32::from_bits(self.read32(self.read32(GRAVITY))))
     }
 }
 

@@ -105,6 +105,10 @@ pub struct Motion {
     pub fixed_velocity: bool,
     /// The physics mode byte `+0x4c2` is 1 (the ground mode's).
     pub physics_ground: bool,
+    /// The world's gravity, in the world's units a second squared, as the
+    /// host reads it; `None` when it has none. The game's step applies its
+    /// own gravity scale to it (a biped's `gravity_scale`).
+    pub world_gravity: Option<f32>,
 }
 
 impl Default for Motion {
@@ -138,6 +142,7 @@ impl Default for Motion {
             jump_assist: None,
             fixed_velocity: false,
             physics_ground: true,
+            world_gravity: None,
         }
     }
 }
@@ -273,6 +278,133 @@ pub fn register(step: Arc<dyn MovementStep>) {
     *g = Some(Arc::new(steps));
 }
 
+/// How a game makes the store its step holds in the world
+/// ([`register_store`]).
+pub type MakeStore = fn() -> Box<dyn Store>;
+
+struct Slot {
+    kind: u16,
+    version: u16,
+    make: MakeStore,
+    /// The store; `None` while a host has taken it for an entry.
+    store: Option<Box<dyn Store>>,
+}
+
+struct Slots {
+    /// Moves on a [`reset_stores`]: a host's stores of an earlier one are dropped.
+    generation: u64,
+    slots: Vec<Slot>,
+}
+
+static SLOTS: Mutex<Slots> = Mutex::new(Slots { generation: 0, slots: Vec::new() });
+
+fn slots() -> std::sync::MutexGuard<'static, Slots> {
+    SLOTS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Registers the store `make` builds for section `kind`, which the process
+/// holds for the steps ([`StepHost::store`]) and the world carries in its
+/// save through a [`SharedStore`]; a second registration of a kind replaces
+/// the first. The composition root calls it at startup, as it calls
+/// [`register`].
+pub fn register_store(kind: u16, make: MakeStore) {
+    let store = make();
+    let version = store.version();
+    let mut g = slots();
+    g.slots.retain(|s| s.kind != kind);
+    g.slots.push(Slot { kind, version, make, store: Some(store) });
+    g.slots.sort_by_key(|s| s.kind);
+}
+
+/// The stores a host has taken from the process for an entry, one per
+/// registered kind ([`take_stores`]).
+#[derive(Default)]
+pub struct HeldStores {
+    generation: u64,
+    stores: Vec<Box<dyn Store>>,
+}
+
+impl HeldStores {
+    /// The held store of section `kind`.
+    pub fn get(&mut self, kind: u16) -> Option<&mut dyn Store> {
+        self.stores.iter_mut().find(|s| s.kind() == kind).map(|s| &mut **s as &mut dyn Store)
+    }
+}
+
+/// Takes every registered store that is not already taken (an entry nested
+/// in another's finds the outer's gone, and its step is a named gap).
+pub fn take_stores() -> HeldStores {
+    let mut g = slots();
+    let generation = g.generation;
+    let stores = g.slots.iter_mut().filter_map(|s| s.store.take()).collect();
+    HeldStores { generation, stores }
+}
+
+/// Gives the stores back; stores of an earlier generation ([`reset_stores`])
+/// are dropped.
+pub fn put_stores(held: HeldStores) {
+    let mut g = slots();
+    if held.generation != g.generation {
+        return;
+    }
+    for store in held.stores {
+        if let Some(slot) = g.slots.iter_mut().find(|s| s.kind == store.kind()) {
+            if slot.store.is_none() {
+                slot.store = Some(store);
+            }
+        }
+    }
+}
+
+/// Drops every held store and makes each registered kind's again: a map
+/// starts and no object of the last one is left.
+pub fn reset_stores() {
+    let mut g = slots();
+    g.generation += 1;
+    for s in &mut g.slots {
+        s.store = Some((s.make)());
+    }
+}
+
+/// The registered store of `kind`, for the length of `f`; `None` when it
+/// is not registered or a host holds it.
+pub fn with_store<R>(kind: u16, f: impl FnOnce(&mut dyn Store) -> R) -> Option<R> {
+    let mut g = slots();
+    let store = g.slots.iter_mut().find(|s| s.kind == kind)?.store.as_mut()?;
+    Some(f(&mut **store))
+}
+
+/// A registered store as the world holds it: a proxy of the store the
+/// process holds, so the world's save, hash and restore reach it
+/// (`sim_world::World::attach`).
+pub struct SharedStore(u16);
+
+/// The proxies for every registered store, for a world to attach.
+pub fn shared_stores() -> Vec<Box<dyn Store>> {
+    slots().slots.iter().map(|s| Box::new(SharedStore(s.kind)) as Box<dyn Store>).collect()
+}
+
+impl Store for SharedStore {
+    fn kind(&self) -> u16 {
+        self.0
+    }
+    fn version(&self) -> u16 {
+        slots().slots.iter().find(|s| s.kind == self.0).map_or(0, |s| s.version)
+    }
+    fn encode(&self) -> Vec<u8> {
+        with_store(self.0, |s| s.encode()).unwrap_or_default()
+    }
+    fn decode(&self, version: u16, body: &[u8]) -> Result<Box<dyn std::any::Any + Send>, sim_world::RestoreError> {
+        with_store(self.0, |s| s.decode(version, body)).unwrap_or(Err(sim_world::RestoreError::Corrupt {
+            kind: self.0,
+            what: "the game store is held by an entry",
+        }))
+    }
+    fn install(&mut self, state: Box<dyn std::any::Any + Send>) {
+        let _ = with_store(self.0, |s| s.install(state));
+    }
+}
+
 /// The step's answer: whether it ran. An unported step logs its gap and
 /// answers `false`, and the caller runs Halo 2's update.
 pub(crate) fn ran(step: Step, model: MovementModel, kind: &str, definition: u32) -> bool {
@@ -315,6 +447,62 @@ mod tests {
         assert_eq!(steps.claim(m, Kind::Biped, TagFormat::Halo2), Claim::Lacks);
         assert_eq!(steps.claim(m, Kind::Vehicle, TagFormat::Halo3), Claim::NotServed);
         assert_eq!(steps.claim(MovementModel::Halo1, Kind::Biped, TagFormat::Halo3), Claim::NoStep);
+    }
+
+    /// A store of one counter, which the held-store tests share.
+    #[derive(Default)]
+    struct Counter(u32);
+
+    const COUNTER: u16 = 60;
+
+    impl Store for Counter {
+        fn kind(&self) -> u16 {
+            COUNTER
+        }
+        fn version(&self) -> u16 {
+            3
+        }
+        fn encode(&self) -> Vec<u8> {
+            self.0.to_le_bytes().to_vec()
+        }
+        fn decode(&self, _: u16, body: &[u8]) -> Result<Box<dyn std::any::Any + Send>, sim_world::RestoreError> {
+            Ok(Box::new(u32::from_le_bytes(body.try_into().unwrap())))
+        }
+        fn install(&mut self, state: Box<dyn std::any::Any + Send>) {
+            self.0 = *state.downcast::<u32>().unwrap();
+        }
+        fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+            Some(self)
+        }
+    }
+
+    #[test]
+    fn a_registered_store_is_held_by_the_process_taken_by_an_entry_and_saved_through_the_world() {
+        register_store(COUNTER, || Box::new(Counter::default()));
+        let proxy = shared_stores().into_iter().find(|s| s.kind() == COUNTER).expect("a proxy per registered kind");
+        assert_eq!(proxy.version(), 3);
+
+        let mut held = take_stores();
+        held.get(COUNTER).unwrap().as_any_mut().unwrap().downcast_mut::<Counter>().unwrap().0 = 7;
+        // An entry that holds it: the world has nothing to save, and a nested
+        // entry takes nothing.
+        assert!(with_store(COUNTER, |_| ()).is_none());
+        assert!(proxy.encode().is_empty());
+        assert!(take_stores().get(COUNTER).is_none());
+        put_stores(held);
+
+        assert_eq!(proxy.encode(), 7u32.to_le_bytes());
+        let mut proxy = proxy;
+        let state = proxy.decode(3, &9u32.to_le_bytes()).unwrap();
+        proxy.install(state);
+        assert_eq!(proxy.encode(), 9u32.to_le_bytes());
+
+        // A map starts: the store is made again, and an entry's stores of
+        // the last one are dropped when it gives them back.
+        let held = take_stores();
+        reset_stores();
+        put_stores(held);
+        assert_eq!(proxy.encode(), 0u32.to_le_bytes());
     }
 
     #[test]

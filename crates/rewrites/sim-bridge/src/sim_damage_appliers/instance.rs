@@ -67,6 +67,8 @@ struct InstanceCalls {
     /// differential's entry calls the guest bodies instead, so the kernel is
     /// compared against the lifted original with its callees stubbed.
     direct: bool,
+    /// The tag bytes a registered damage step reads.
+    tags: crate::tag_store::CxTags,
 }
 
 /// The top of a nested kernel's frame below the instance's: the argument
@@ -133,6 +135,15 @@ impl InstanceHost for InstanceCalls {
 
     fn tag_table(&self) -> u32 {
         word_of(&self.cx, points::TAG_ENTRIES.base)
+    }
+
+    fn strike_tags(&self) -> Option<&dyn sim_tags::TagBytes> {
+        crate::tag_store::damage_gap();
+        Some(&self.tags)
+    }
+
+    fn strike_h3_flags(&self, tag: u32) -> u32 {
+        crate::tag_store::h3_damage_flags(&self.cx, tag)
     }
 
     fn mode(&self) -> u8 {
@@ -280,7 +291,7 @@ async fn entry_with(cx: Cx, direct: bool) -> EntryResult {
     let esp = cx.entry().esp;
     let scratch = Scratch { base: esp.wrapping_sub(INSTANCE_FRAME), bytes: INSTANCE_FRAME };
     debug_assert!(FRAME + FRAME_BYTES as u32 <= REPORT);
-    let mut host = InstanceCalls { cx: cx.clone(), scratch, direct };
+    let mut host = InstanceCalls { cx: cx.clone(), scratch, direct, tags: crate::tag_store::CxTags(cx.clone()) };
     instance::instance(&mut host, &InstanceTuning::RETAIL, &InstanceLimits::RETAIL, record, Datum(object), args).await;
     Ok(Ret::new(0, 24))
 }

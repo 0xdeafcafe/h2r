@@ -9201,6 +9201,7 @@ version = "0.1.0"
 dependencies = [
  "guest-layout",
  "logging",
+ "sim-collision",
  "sim-core",
  "sim-h1",
  "sim-tags",

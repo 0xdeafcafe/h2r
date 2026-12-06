@@ -81,6 +81,9 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
         exit(host, object);
         return;
     }
+    // A registered step moved the object this tick (its move is the physics
+    // step's): Halo 2's character physics below does not run.
+    let stepped = crate::biped::step_host::take_stepped(object);
     let data = host.read32(host.read32(points::PHYSICS_COMPONENTS.base).wrapping_add(DATA));
     let component = at(data, (handle & 0xffff).wrapping_mul(0xa0));
     let out = host.frame(16);
@@ -150,7 +153,7 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
     let unparented = core(host, object, ObjectCore::PARENT).raw() == NONE;
     let input = (unparented && (core(host, object, ObjectCore::PHYSICS_FLAGS) >> 6) & 1 != 0)
         || (part(host, object, BipedPart::STATE) == 3 && core(host, object, tail::STATE3_WORD) != NONE);
-    if !input {
+    if !input || stepped {
         exit(host, object);
         return;
     }
@@ -350,6 +353,25 @@ mod tests {
         assert_eq!(part(&f, o, BipedPart::WORLD_POSITION), [0x10, 0x11, 0x12], "the position is the vector at +380");
         assert_eq!(part(&f, o, BipedPart::MARKS) & 0x10, 0x10);
         assert_eq!(part(&f, o, BipedPart::FLAGS) & 0x80, 0, "every exit clears bit 7");
+    }
+
+    #[test]
+    fn a_biped_a_registered_step_moved_runs_none_of_halo_2s_character_physics() {
+        let mut f = Fake::default();
+        let o = f.biped();
+        set_core(&mut f, o, ObjectCore::PHYSICS, 0xe300_0005);
+        set_part(&mut f, o, BipedPart::STATE, 3);
+        f.put(STATE_TABLE + 8, 0x000d_d25d);
+        f.put(points::PHYSICS_COMPONENTS.base, 0x1800);
+        f.put(0x1800 + DATA, 0x2000);
+        set_part(&mut f, o, BipedPart::FLAGS, 0x80);
+        crate::biped::step_host::mark_stepped(o, true);
+
+        block_on(post_update(&mut f, o));
+
+        assert!(f.log.iter().all(|l| !l.starts_with("physics_step") && !l.starts_with("physics_prepare")), "{:?}", f.log);
+        assert_eq!(part(&f, o, BipedPart::FLAGS) & 0x80, 0, "every exit clears bit 7");
+        assert!(!crate::biped::step_host::take_stepped(o), "the mark is spent");
     }
 
     #[test]

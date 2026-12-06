@@ -43,6 +43,11 @@ impl MovementStep for Halo3Movement {
         let Some(h3) = store.as_any_mut().and_then(|a| a.downcast_mut::<crate::H3Store>()) else {
             return Step::Unported(crate::biped::NO_MOTION);
         };
+        // The first tick of a biped the store does not hold yet: it starts
+        // standing, as at creation (the definition's format claimed it).
+        if h3.get(object).is_none() {
+            h3.create(object, TagFormat::Halo3);
+        }
         let answer = match &contacts {
             Some(c) => h3.step_contacts(object, &mut motion, &bipd, c),
             None => h3.step_with(object, &mut motion, &bipd),
@@ -57,6 +62,9 @@ impl MovementStep for Halo3Movement {
 /// Registers Halo 3's movement and damage in the process's registries
 /// ([`sim_objects::steps::register`], [`sim_objects::damage_steps::register`]).
 pub fn register() {
+    // The store the step holds in the world (`sim_objects::steps`: the
+    // process holds it, the world saves and hashes it through a proxy).
+    steps::register_store(crate::store::KIND, || Box::new(crate::H3Store::new()));
     steps::register(Arc::new(Halo3Movement));
     damage_steps::register(Arc::new(Halo3Damage));
 }

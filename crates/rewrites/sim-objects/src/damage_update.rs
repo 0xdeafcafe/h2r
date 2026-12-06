@@ -388,6 +388,11 @@ pub trait DamageHost {
     fn recharge_tags(&self) -> Option<&dyn TagBytes> {
         None
     }
+    /// The `h3_damage_flags` of the object's model ([`Tick::h3_flags`]); 0
+    /// for none.
+    fn recharge_h3_flags(&self) -> u32 {
+        0
+    }
     /// The traits and the difficulty a registered step scales its recharge
     /// by; neutral unless the host sets them.
     fn recharge_scales(&mut self) -> Scales {
@@ -557,7 +562,7 @@ async fn stepped<H: DamageHost>(h: &mut H, di: &DamageInfo, info: u32, object: u
     let holds = if vitals.shield_stun != 0 || vitals.body_stun != 0 { h.stun_holds().await } else { false };
     let tick = Tick {
         info,
-        h3_flags: 0,
+        h3_flags: h.recharge_h3_flags(),
         dt: h.dt(),
         ticks: h.tick_rate(),
         scales: h.recharge_scales(),
