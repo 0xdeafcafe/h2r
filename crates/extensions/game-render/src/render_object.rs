@@ -53,6 +53,15 @@ fn add_gpu_stage(out: &mut RenderObject, draws: &[native_render::object_tap::Dra
     out.views = views;
 }
 
+/// Whether draw `e` is one `planned` record `d`'s part made: the same
+/// section, part and implementation when both name them.
+fn made_by(d: &native_render::object_tap::DrawTap, e: &native_render::object_tap::DrawTap) -> bool {
+    match (d.key, e.key) {
+        (Some(a), Some(b)) => (a, d.implementation) == (b, e.implementation),
+        _ => (d.part, d.implementation) == (e.part, e.implementation),
+    }
+}
+
 /// The `gpu` stage for view `view`: the recorded draws whose pass is that
 /// view's.
 fn gpu_stage(draws: &[native_render::object_tap::DrawTap], view: u8, was_armed: bool) -> RenderObjectStage {
@@ -60,19 +69,18 @@ fn gpu_stage(draws: &[native_render::object_tap::DrawTap], view: u8, was_armed: 
     let mine: Vec<RenderObjectGpuDraw> = draws
         .iter()
         .filter(|d| d.pass.starts_with(&prefix))
-        // A part planned and never encoded stays listed; one with a draw does not.
-        .filter(|d| {
-            d.outcome != "planned"
-                || !draws.iter().any(|e| {
-                    e.outcome != "planned" && e.pass.starts_with(&prefix) && (e.part, e.implementation) == (d.part, d.implementation)
-                })
-        })
+        // A part planned and never encoded stays listed; one with a draw
+        // does not. A planned record names its part by section and index
+        // there (`key`), a draw by its index in the lit set too.
+        .filter(|d| d.outcome != "planned" || !draws.iter().any(|e| e.outcome != "planned" && e.pass.starts_with(&prefix) && made_by(d, e)))
         .map(|d| RenderObjectGpuDraw {
             pass: d.pass.clone(),
             outcome: d.outcome.clone(),
             reason: d.reason.clone(),
             target: [d.target.0, d.target.1],
             part: d.part,
+            section: d.key.map(|k| k.0),
+            section_part: d.key.map(|k| k.1),
             implementation: d.implementation,
             program: d.program,
             buffer: d.buffer,
@@ -105,7 +113,10 @@ fn gpu_stage(draws: &[native_render::object_tap::DrawTap], view: u8, was_armed: 
     }
     let mut detail = format!("{encoded} of {} draw(s) encoded ({planned_only} part(s) planned, none made)", mine.len());
     for d in &mine {
-        detail.push_str(&format!("; part {} {} in {}", d.part, d.outcome, d.pass));
+        match (d.section, d.section_part) {
+            (Some(s), Some(p)) => detail.push_str(&format!("; s{s}p{p} (lit part {}) {} in {}", d.part, d.outcome, d.pass)),
+            _ => detail.push_str(&format!("; part {} {} in {}", d.part, d.outcome, d.pass)),
+        }
         match &d.reason {
             Some(r) => detail.push_str(&format!(" ({r})")),
             None => detail.push_str(&format!(
@@ -968,5 +979,42 @@ mod tests {
         assert_eq!(by("dropped"), [3]);
         assert_eq!(by("planned"), [4]);
         assert_eq!(data.draws.len(), 6);
+    }
+
+    /// The Blood Gulch warthog: the scene names the hull's parts s1p0 and
+    /// s1p1, its draws are lit parts 36 and 37. A planned record is met by
+    /// the draw of its section and part, never by a lit index that only
+    /// happens to equal its index in the section.
+    #[test]
+    fn a_planned_part_is_met_by_its_sections_draw_not_by_lit_index() {
+        use native_render::object_tap::DrawTap;
+        let s = scene(&[0xe2b0_003f], &[(0xe2b0_003f, 3)]);
+        let draw = |part: usize, key: (u16, u8)| DrawTap {
+            pass: "objects:view0:opaque".into(),
+            part,
+            key: Some(key),
+            outcome: "encoded".into(),
+            packets: 1,
+            ranges: vec![(0, 36)],
+            ..Default::default()
+        };
+        let planned = |section: u16, part: u8| DrawTap {
+            pass: "objects:view0:planned".into(),
+            part: usize::from(part),
+            key: Some((section, part)),
+            outcome: "planned".into(),
+            ..Default::default()
+        };
+        // Lit part 0 is s0p0; s1p0 drew as lit part 36, s1p1 as 37; s1p5
+        // made no draw.
+        let recs = [draw(0, (0, 0)), draw(36, (1, 0)), draw(37, (1, 1)), planned(0, 0), planned(1, 0), planned(1, 1), planned(1, 5)];
+        let mut out = explain(&s, None, 0xe2b0_003f, None, Ok(facts(3))).unwrap();
+        add_gpu_stage(&mut out, &recs, true);
+        let g = out.stages.last().unwrap();
+        let data: RenderObjectGpu = serde_json::from_value(g.data.clone()).unwrap();
+        let planned: Vec<_> = data.draws.iter().filter(|d| d.outcome == "planned").map(|d| (d.section, d.section_part)).collect();
+        assert_eq!(planned, [(Some(1), Some(5))], "only s1p5 made no draw");
+        assert_eq!(data.draws.iter().filter(|d| d.outcome == "encoded").count(), 3);
+        assert!(g.detail.contains("s1p0 (lit part 36) encoded"), "{}", g.detail);
     }
 }
