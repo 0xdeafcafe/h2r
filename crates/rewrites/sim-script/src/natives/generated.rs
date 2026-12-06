@@ -307,7 +307,7 @@ fn cs_command_script_queued(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell>
 }
 
 /// `0x002a7cd0` (`cs_stop_custom_animation`): the unpacked cells to the leaf `0x00277380`.
-fn cs_stop_custom_animation(h: &mut dyn Host, _args: &[Cell]) -> HostResult<Cell> {
+fn cs_stop_custom_animation(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
     h.leaf_00277380()?;
     Ok(VOID)
 }
@@ -325,12 +325,12 @@ fn camera_set(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
 }
 
 /// `0x002ab740` (`controller_get_look_invert`): the unpacked cells to the leaf `0x00187ec0`.
-fn controller_get_look_invert(h: &mut dyn Host, _args: &[Cell]) -> HostResult<Cell> {
+fn controller_get_look_invert(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
     Ok(Cell(h.leaf_00187ec0()?))
 }
 
 /// `0x002ab910` (`bink_time`): the unpacked cells to the leaf `0x001564e0`.
-fn bink_time(h: &mut dyn Host, _args: &[Cell]) -> HostResult<Cell> {
+fn bink_time(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
     Ok(Cell(h.leaf_001564e0()?))
 }
 
