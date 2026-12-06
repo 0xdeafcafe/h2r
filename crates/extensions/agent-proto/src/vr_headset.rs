@@ -37,12 +37,19 @@ impl Choice {
     ];
 }
 
-/// One line of `adb devices`.
+/// One line of `adb devices`, or (no adb installed, macOS) one Meta device
+/// of the USB registry.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Device {
     pub serial: String,
-    /// adb's state: `device`, `unauthorized`, `offline`, ...
+    /// adb's state: `device`, `unauthorized`, `offline`, ...; `device` for a
+    /// headset found in the USB registry.
     pub state: String,
+    /// adb saw it. False for a headset found in the USB registry with no
+    /// adb installed: its switch opens the service on the LAN and the
+    /// player opens the Quest app.
+    #[serde(default)]
+    pub adb: bool,
 }
 
 /// Where the dialog is.

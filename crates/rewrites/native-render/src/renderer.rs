@@ -30,6 +30,11 @@ pub struct Renderer {
     /// This renderer's own last draw and HUD layer for their asynchronous reads.
     eye_draw: Option<crate::immersive::Drawn>,
     eye_hud: bool,
+    /// Eye frames submitted and not yet finished on the GPU, capped at
+    /// [`crate::eye_flight::CAP`]: the draw at the cap skips the eye walk.
+    eye_flight: crate::eye_flight::InFlight,
+    /// The last draw skipped its eye walk at the cap ([`Self::eye_frame_skipped`]).
+    eye_skipped: bool,
     menu_camera: crate::immersive::MenuCamera,
     /// The side-by-side texture the eye stream reads, made at the eye
     /// targets' size twice wide.
@@ -129,6 +134,8 @@ impl Renderer {
             eyes_immersive: false,
             eye_draw: None,
             eye_hud: false,
+            eye_flight: crate::eye_flight::InFlight::default(),
+            eye_skipped: false,
             menu_camera: crate::immersive::MenuCamera::default(),
             stream: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -244,6 +251,23 @@ impl Renderer {
         let pose = draw.map(|draw| draw.sample.draw_pose);
         let blended = from.map(|(a, alpha)| frame_scene::blend::blend(a, &f.scene, alpha));
         let mut cameras = Cameras::blended(&f.scene, blended.as_ref());
+        // The headset's eye frames are capped at `eye_flight::CAP` on the
+        // GPU: at the cap this draw skips its eye walk (the present shows
+        // the last eyes again) rather than queue more work behind it.
+        let eye_ticket = match pose {
+            Some(_) => match self.eye_flight.try_begin() {
+                Some(ticket) => Some(ticket),
+                None => {
+                    crate::eye_flight::note_skipped();
+                    self.eyes_immersive = false;
+                    self.eye_skipped = true;
+                    let report = FrameReport { id: f.scene.id, options: self.options, stages: 0, draws: 0, render_passes: 0, submits: 0, vibey: None };
+                    return (report, cameras);
+                }
+            },
+            None => None,
+        };
+        self.eye_skipped = false;
         let director = draw.filter(|draw| draw.main_menu).zip(main_menu_view)
             .map(|(draw, view)| (draw.at, view.camera));
         let cut = !f.scene.cut.is_empty() || main_menu_view.is_some_and(|view| view.cut);
@@ -289,6 +313,10 @@ impl Renderer {
             self.flat_draws = 0;
             let mut scope = frame_graph::ScopeGear { targets: &mut self.scope, blitter: &mut self.blitter };
             let walked = frame_graph::walk_eyes(&gpu, eyes, &mut scope, f, &cameras, self.options, pose.as_ref(), gfx::timing::Source::Display);
+            // The ticket goes back once the GPU has finished the walk.
+            if let Some(ticket) = eye_ticket {
+                gpu.queue.on_submitted_work_done(move || drop(ticket));
+            }
             for eye in eyes.iter_mut() {
                 eye.end_draw();
             }
@@ -384,6 +412,13 @@ impl Renderer {
         }
         presenter.present(&self.ctx, frame, made);
         true
+    }
+
+    /// Whether the last draw skipped its eye walk with
+    /// [`crate::eye_flight::CAP`] eye frames still on the GPU: the frame
+    /// has no new eyes to read.
+    pub fn eye_frame_skipped(&self) -> bool {
+        self.eye_skipped
     }
 
     /// Whether the last draw was the immersive one, so the eye targets can
