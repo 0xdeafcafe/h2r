@@ -139,24 +139,35 @@ node count and is never drawn.
 [body check](notes/2026-12-05-models-reference.md#first-person-graphs).
 
 The multiplayer level import builds `halo1\characters\elite\fp\fp.mode`
-from the Halo 2 disc's `objects\characters\elite\fp_arms\fp_arms` and
-the level's converted `halo1\characters\cyborg\fp\fp.mode`.
-`crates/tools/h1convert/src/elite_arms.rs` keeps the Elite's two arm
-sections, UVs and three shader slots. Leather, armor and glow reference
-the original Elite shaders and their bitmaps in the Halo 2 tag store.
+from the Halo 1 disc's `characters\elite\elite` biped model in `a10`.
+The Xbox disc stores it as `mode`.
 
-| Halo 2 Elite node | Halo 1 binding (both sides, `s` = `l` or `r`) |
+The `arms` region's default permutation
+`base00` selects geometry 0 at super-high detail. Its shoulder seam
+separates the arms from the torso. `crates/tools/h1convert/src/elite_arms.rs`
+splits this region into `l_arm` and `r_arm`, preserving triangle winding
+and the scaled UVs. Both arms use the third-person model's converted
+`halo1\characters\elite\shaders\elite arms.shad`, including its bitmaps.
+
+| Halo 1 Elite source | Cyborg first-person binding (both sides, `s` = `l` or `r`) |
 |---|---|
-| `base` | `frame bone24` |
-| `s_upperarm`, `s_forearm` | `frame s upperarm`, `frame s forearm` |
-| `s_hand` | `frame s wriste` |
-| `s_{thumb,index,ring,pinky}_{low,mid,tip}` | `frame s <finger> <link>` |
-| No Elite digit | `frame l middlelow`, `frame r middle low`, and `frame s middle mid/tip` stay in the palette with zero vertex weight |
+| `bip01 s upperarm`, including the shoulder rim shared with `bip01 spine1` | `frame s upperarm` |
+| `bip01 s forearm` | `frame s forearm` |
+| Palm of `bip01 s hand` | `frame s wriste` |
+| Short outer claws of `bip01 s hand` | `frame s thumb` and `frame s pinky`, each with `low`, `mid` and `tip` |
+| Long inner claws of `bip01 s hand` | `frame s index` and `frame s ring`, each with `low`, `mid` and `tip` |
+| No corresponding Elite digit | `frame l middlelow`, `frame r middle low`, and both sides' `middle mid` and `middle tip` carry zero vertex weight |
 
-The output carries all 37 cyborg nodes in order, with their original parents
-and bind pose. Each Elite phalanx fits the corresponding cyborg joint and
-points along its finger. The imported vertex weights are normalized before
-packing. The weapon graph supplies the pose for each grip.
+The biped's hand nodes carry every digit. The fit follows the mesh edges
+from each claw end back to its knuckle, matching rings across UV seams.
+On the left hand the thumb and index lie on the negative side of the
+wrist's Z axis, the ring and pinky on the positive side. The right hand
+mirrors this assignment.
+
+The target supplies the complete 37-node palette, including its unweighted
+root `frame bone24`, in the cyborg's original order, hierarchy and bind
+pose. Each vertex's packed skin weights sum to 255. The weapon's graph
+drives each finger chain.
 
 ## Animation sounds
 
