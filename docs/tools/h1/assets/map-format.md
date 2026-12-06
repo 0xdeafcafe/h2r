@@ -37,6 +37,18 @@ Field offsets and evidence: [Header and compression](notes/2026-12-05-map-format
 
 Entry offsets and evidence: [reference](notes/2026-12-05-map-format-reference.md#tag-array).
 
+## Tag names
+
+A tag's name is the path of the tag file the tools built the map from, relative to `tags\`. `Tag::name` makes each run of backslashes one (`h1map::tag_path`), and `H1Map::find` does the same to the name it is given, so a tag keeps one path in the store whatever spelling the map holds.
+
+| Fact | Evidence |
+|---|---|
+| Windows opens `a\\b` as `a\b`, so a doubled separator names the same tag file | the tools read tags as files |
+| The engine finds a loaded tag by ID; a name is only read by tools | tag references carry the ID |
+| Halo PC's `icefields` holds the only doubled names: its `mod2` and `coll` `levels\test\icefields\scenery\\mp_tree_pine_snow_tall\mp_tree_pine_snow_tall`, both local, with no single-separator twin. The other five PC levels, Yoyorast Island V2, `bitmaps.map` and `sounds.map` hold none | CE-V |
+
+`a_doubled_separator_in_a_tag_name_reads_as_one` checks it on an invented map.
+
 ## Structure BSPs
 
 Each BSP is a file region outside the tag data, loaded at the end of tag space when active. The scenario's `structure bsps` block (`5a4`) has `0x20`-byte elements (start, size, load address, `sbsp` reference); the first region starts at `0x800`. `H1Map::structure_bsps` checks references and bounds, `bsp_bytes` returns a region, `structure_bsp` a `Space` with its root struct.
@@ -44,7 +56,7 @@ Each BSP is a file region outside the tag data, loaded at the end of tag space w
 | Part | Where | Reader |
 |---|---|---|
 | `sbsp` root, `0x288` bytes | block offsets for collision, nodes, leaves, surfaces, lightmaps, clusters | `bsp.rs` |
-| Render geometry | materials (`0x100`) with packed 32-byte vertices and 8-byte lightmap vertices | `StructureBsp::lightmaps`, `render_surfaces` |
+| Render geometry | materials (`0x100`): Xbox, packed 32-byte vertices and 8-byte lightmap vertices (data reference `ec`); Halo PC and CE, 56-byte and 20-byte float vertices (data reference `d8`), packed to the Xbox form as read | `StructureBsp::lightmaps`, `render_surfaces` |
 | Collision BSP, `0x60` | eight blocks (3D nodes, planes, leaves, 2D references and nodes, surfaces, edges, vertices): Halo 2's layout with every index widened to i32 | `CollisionBsp::validate` |
 
 The converted collision answers as Halo 1's: all 81 collision BSPs of the 19 multiplayer maps and 10 campaign levels, converted (`h1convert::collision`), match Halo 1's own BSP on 1,620,000 point lookups and 3,710,774 rays (`crates/tools/h1convert/tests/collision_engine.rs`).
@@ -73,7 +85,25 @@ every level and adds `ui`, `bitmaps`, `sounds` when present.
 
 A tag array `18` is non-zero for indexed `bitm`, `snd!`, `font`, `ustr` and `hmt ` tags. Those tags are external: `bitm` reads from `bitmaps.map`, the rest from `loc.map` (`Tag::resource`, `H1Map::tag_view`); a `snd!` header stays in the tag data and its permutations come from `sounds.map` (`H1Map::sound_blocks`); a bitmap image with flag `0x100` has `+0x18` as an offset in `bitmaps.map` (`H1Map::image_pixels`). On `dangercanyon` and `timberland` every tag reads.
 
+A tag held by a resource map is found there by its path, never by the index the map stores (`H1Map::resolve`). A resource-held tag's pixels and samples are offsets into the same file its bytes came from, so another release's resource maps serve it too (`ResourceMaps::borrowed`). A local tag whose pixels or samples are an offset into its own release's resource map does not read from a borrowed one: named error. Without a `loc.map`, a text tag is the first `TextDonor`'s inline copy of the same group and path (Halo PC's `ui.map`, then the Xbox disc's); found nowhere, a named error. `H1Map::resource_report` counts where each reference resolves.
+
+An external `snd!`'s own header has the sample rate (`+0x06`), encoding (`+0x6c`) and compression (`+0x6e`) zeroed; the `0xa4`-byte copy that starts its `sounds.map` resource has them (`H1Map::sound_resource_header`, read by `Sound::read`). Its promotion reference and pitch range block address are stale in the copy; the map's are used. **CE-V** on all 340 `dangercanyon` sounds.
+
 Per-part layout, resource map format and counts: [reference](notes/2026-12-05-map-format-reference.md#custom-edition).
+
+### Halo PC maps
+
+The six Halo PC levels (`dangercanyon`, `deathisland`, `gephyrophobia`, `icefields`, `infinity`, `timberland`) read here are Custom Edition's `0x261` builds of them (build `01.00.00.0609`), like the owner's `disc/h1pc`. Their resource references are the Custom Edition ones above: 461 `bitm` (dangercanyon) in `bitmaps.map`, 340 `snd!` in `sounds.map`, 104 `font`/`ustr`/`hmt ` in `loc.map`. Their text is not inline; 101 of those 104 paths are inline in the same folder's `ui.map`, including `ui\hud\hud messages`, `hud_item_messages` and `hud_icon_messages`. A community map's indices fit this `bitmaps.map` too (all 434 of Yoyorast Island V2's).
+
+A PC structure BSP's lightmap materials keep their vertices uncompressed and inline in the BSP region: the data reference at material `d8` (size, flags, file offset, address at `e4`) holds `b4` 56-byte rendered vertices then `c8` (0 or the vertex count) 20-byte lightmap vertices; the compressed reference at `ec` is empty. All 1,348 materials of the six levels fit that size exactly. `StructureBsp::lightmaps` packs their vectors 11:11:10 so the converter sees the Xbox's vertices ([reference](notes/2026-12-05-map-format-reference.md#render-geometry)). A PC `mod2`'s vertices and strips are in the map's model data region instead (`H1Map::pc_model_data`, [models.md](../objects/models.md)).
+
+Retail Halo PC (2004) maps, cache version 7 (`PC_RETAIL_VERSION`), are refused by name: none is at hand to check a reader against.
+
+| Resource | In the PC folder | Notes |
+|---|---|---|
+| `bitmaps.map` | 1,706 resources | one `P8Bump` image (`levels\test\infinity\bitmaps\infinity_sign_bump`), expanded through the Xbox disc's bump palette ([bitmaps.md](bitmaps.md#p8-bump-on-halo-pc)) |
+| `sounds.map` | 752 resources | 41 sounds Ogg Vorbis (compression 3): 38 announcer and Chief lines with Xbox disc twins, and `plasma_cannon_overheat` |
+| `loc.map` | absent | text from `ui.map` by path |
 
 ## Commands
 

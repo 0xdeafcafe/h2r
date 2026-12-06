@@ -23,6 +23,7 @@ fn device(serial: &str, state: &str) -> Device {
     Device {
         serial: serial.into(),
         state: state.into(),
+        adb: true,
     }
 }
 
@@ -257,4 +258,81 @@ fn the_driver_uses_the_ui_update_point() {
             .any(|l| l.contains("UI_UPDATE") && l.contains("VR headset question")),
         "{plan}"
     );
+}
+
+/// A game started from Finder has no shell PATH: adb is still looked for in
+/// the SDK, Android Studio's and Homebrew's places, after the PATH's.
+#[test]
+fn adb_is_looked_for_past_the_path_where_android_tools_install() {
+    let got = adb_candidates(
+        Some(OsString::from("/usr/bin:/bin")),
+        Some(OsString::from("/sdk")),
+        None,
+        Some(OsString::from("/Users/me")),
+    );
+    let want: Vec<PathBuf> = [
+        "/usr/bin/adb",
+        "/bin/adb",
+        "/sdk/platform-tools/adb",
+        "/Users/me/Library/Android/sdk/platform-tools/adb",
+        "/opt/homebrew/bin/adb",
+        "/usr/local/bin/adb",
+    ]
+    .map(PathBuf::from)
+    .to_vec();
+    assert_eq!(got, want);
+    let bare = adb_candidates(None, None, None, None);
+    assert_eq!(bare, ["/opt/homebrew/bin/adb", "/usr/local/bin/adb"].map(PathBuf::from).to_vec());
+}
+
+/// A captured-style `ioreg -p IOUSB -l -w0`: a Quest and a keyboard.
+const IOREG: &str = r#"+-o Root  <class IORegistryEntry, id 0x100000100, retain 25>
+  +-o AppleT8103USBXHCI@00000000  <class AppleT8103USBXHCI, id 0x100000a1f, registered, matched, active, busy 0 (1 ms), retain 20>
+    +-o Quest 3@00100000  <class IOUSBHostDevice, id 0x100003c2e, registered, matched, active, busy 0 (3 ms), retain 30>
+      | {
+      |   "sessionID" = 1234
+      |   "idProduct" = 8199
+      |   "idVendor" = 10291
+      |   "USB Product Name" = "Quest 3"
+      |   "USB Serial Number" = "2G0YC1ZF8B0123"
+      |   "locationID" = 1048576
+      | }
+    +-o Apple Keyboard@00200000  <class IOUSBHostDevice, id 0x100003c30, registered, matched, active, busy 0 (3 ms), retain 30>
+      | {
+      |   "idProduct" = 641
+      |   "idVendor" = 1452
+      |   "USB Serial Number" = "KBD0001"
+      |   "locationID" = 2097152
+      | }
+    +-o Quest 2@00300000  <class IOUSBHostDevice, id 0x100003c31, registered, matched, active, busy 0 (3 ms), retain 30>
+      | {
+      |   "idVendor" = 10291
+      |   "locationID" = 3145728
+      | }
+"#;
+
+#[test]
+fn ioreg_lists_the_meta_devices_with_their_serials_and_no_adb() {
+    let found = parse_ioreg(IOREG);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!(found[0].serial, "2G0YC1ZF8B0123");
+    assert_eq!(found[1].serial, "usb-3145728", "no serial: the location");
+    assert!(found.iter().all(|d| d.state == "device" && !d.adb));
+    assert_eq!(attaches(&[], &found).len(), 2);
+    assert!(parse_ioreg("").is_empty());
+}
+
+#[test]
+fn the_no_adb_body_fits_the_dialog_width() {
+    use crate::ui_kit::{dialog, text_fit};
+    let room = i32::from(dialog::RIGHT - dialog::LEFT);
+    assert!(text_fit::width(body(false)) <= room, "{}", text_fit::width(body(false)));
+    assert!(body(false).starts_with(body(true)));
+}
+
+#[test]
+fn an_attach_without_adb_asks_with_its_own_body() {
+    let o = offer();
+    assert_eq!(o.attach_via("usb-1", false), Action::Ask);
+    assert!(!o.state().question.as_ref().unwrap().adb);
 }

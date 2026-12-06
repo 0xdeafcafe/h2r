@@ -492,7 +492,7 @@ pub fn sample_page(played: Played) -> (String, Vec<(String, bool, String)>) {
 }
 
 fn map(id: u32, name: &str, path: &str) -> Map {
-    Map { id, name: name.into(), sort: id as i32, path: path.into(), custom: false }
+    Map { id, name: name.into(), sort: id as i32, path: path.into(), custom: false, community: false }
 }
 
 /// The map last used with each game type (this session).

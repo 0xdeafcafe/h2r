@@ -77,6 +77,17 @@ pub(super) fn call(app: &mut App, window: bool, p: &P) -> Reply {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let mut h = Headless::new(size, scale)
         .map_err(|e| err(code::NO_GPU, format!("no renderer here: {e:#}")))?;
+    // The Rush chat runs `rush open` in a PTY: real time passes between
+    // frames so its view has painted before the last one.
+    let chat_wait = p.opt_u64("rush_chat")?.map(|ms| ms.clamp(100, 20_000));
+    if let Some(ms) = chat_wait {
+        h.studio.open_rush_chat();
+        let start = std::time::Instant::now();
+        while start.elapsed().as_millis() < u128::from(ms) {
+            h.capture(app, 1).map_err(|e| err(code::FAILED, format!("{e:#}")))?;
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
     h.screenshot(app, frames, &out)
         .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
     let findings = layout_check::check(&h.scene.items, &h.scene.windows, size);

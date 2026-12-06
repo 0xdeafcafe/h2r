@@ -129,30 +129,90 @@ fn the_default_ce_folders_are_h1pc_then_h1pcce_beside_the_halo_2_disc() {
     );
 }
 
-/// A community folder holds a map and no resource maps: it reads h1pc's, and
-/// the map's stem is plain. With no folder holding them it is a named error.
+/// A community folder holds a map and no resource maps: it borrows the
+/// Halo PC folder's, and its stem is plain. With no folder holding them the
+/// error names the file and each resource map it needs.
 #[test]
-fn a_community_map_reads_the_resource_maps_of_another_folder() {
+fn a_community_map_borrows_the_halo_pc_folders_resource_maps() {
     let pc = ce_folder("alpha");
     let community = ce_folder("Yoyorast Island V2");
     for r in h1store::sources::CE_RESOURCE_MAPS {
         std::fs::remove_file(community.path().join(format!("{r}.map"))).unwrap();
     }
-    let data = tempfile::tempdir().unwrap();
-    let none = data.path().join("no-halo2.iso");
+    let file = community.path().join("Yoyorast Island V2.map");
+    let bytes = std::fs::read(&file).unwrap();
     let dirs = [pc.path().to_owned(), community.path().to_owned()];
-    let sum = import(&request(data.path(), &dirs, &none), &mut |_| {}).unwrap();
+    let none = Arc::new(Vec::new());
+    let h1 = open_pc_file(&file, &bytes, &dirs, &none, Err(NO_BUMP_PALETTE_CE.into())).unwrap();
+    assert!(h1.resources().is_borrowed());
+    let own =
+        open_pc_file(&pc.path().join("alpha.map"), &bytes, &dirs, &none, Err(NO_BUMP_PALETTE_CE.into())).unwrap();
+    assert!(!own.resources().is_borrowed());
+
+    let data = tempfile::tempdir().unwrap();
+    let h2 = data.path().join("no-halo2.iso");
+    let sum = import(&request(data.path(), &dirs, &h2), &mut |_| {}).unwrap();
     let stems: Vec<&str> = sum.sources.iter().map(|s| s.stem.as_str()).collect();
     assert_eq!(stems, ["alpha", "yoyorast_island_v2"]);
     for s in &sum.sources {
         let LevelResult::Refused(why) = &s.result else { panic!("{:?}", s.result) };
-        assert!(!why[0].contains("no folder has"), "{}: {why:?}", s.stem);
+        assert!(!why[0].contains("none has them"), "{}: {why:?}", s.stem);
     }
 
     let alone = [community.path().to_owned()];
-    let sum = import(&request(data.path(), &alone, &none), &mut |_| {}).unwrap();
+    let sum = import(&request(data.path(), &alone, &h2), &mut |_| {}).unwrap();
     let LevelResult::Refused(why) = &sum.sources[0].result else { panic!() };
-    assert!(why[0].contains("Yoyorast Island V2.map") && why[0].contains("bitmaps.map"), "{why:?}");
+    assert!(
+        why[0].contains("Yoyorast Island V2.map: needs bitmaps.map (1 bitmap tags)"),
+        "{why:?}"
+    );
+    assert!(why[0].contains("none has them"), "{why:?}");
+}
+
+/// Halo PC's maps take Halo 1's Xbox bump palette from the disc; with no
+/// disc a PC map opens with the reason, which its P8 bump image's
+/// conversion fails with, and a palette given clears it.
+#[test]
+fn a_halo_pc_map_without_the_disc_names_the_missing_bump_palette() {
+    let why = pc_bump_palette(None).unwrap_err();
+    assert!(why.contains("halo1.iso") && why.contains("default.xbe"), "{why}");
+    let pc = ce_folder("infinity");
+    let file = pc.path().join("infinity.map");
+    let bytes = std::fs::read(&file).unwrap();
+    let dirs = [pc.path().to_owned()];
+    let none = Arc::new(Vec::new());
+    let h1 = open_pc_file(&file, &bytes, &dirs, &none, Err(why.clone())).unwrap();
+    assert!(h1.bump_palette().is_none());
+    assert_eq!(h1.no_bump_palette(), Some(why.as_str()));
+    let palette = h1map::BumpPalette::new(std::array::from_fn(|_| 0xff80_80ff)).unwrap();
+    let h1 = open_pc_file(&file, &bytes, &dirs, &none, Ok(palette.clone())).unwrap();
+    assert_eq!(h1.bump_palette(), Some(&palette));
+    assert_eq!(h1.no_bump_palette(), None);
+}
+
+/// A Halo PC level is official (`pc`); one whose header names another
+/// level is the community's.
+#[test]
+fn the_halo_pc_levels_import_as_pc() {
+    let pc = ce_folder("dangercanyon");
+    let file = pc.path().join("dangercanyon.map");
+    let mut bytes = std::fs::read(&file).unwrap();
+    bytes[0x20..0x40].fill(0);
+    bytes[0x20..0x2c].copy_from_slice(b"dangercanyon");
+    std::fs::write(&file, &bytes).unwrap();
+    let sources = h1store::sources::ce_sources(pc.path()).unwrap();
+    assert_eq!(sources[0].kind, SourceKind::Pc);
+    let line = SourceReport {
+        stem: "dangercanyon".into(),
+        kind: SourceKind::Pc,
+        level: LevelKind::Multiplayer,
+        counts: Counts::default(),
+        errors: 0,
+        result: LevelResult::Entered,
+        stages: Stages::default(),
+    }
+    .line();
+    assert!(line.contains("pc"), "{line}");
 }
 
 fn request<'a>(data: &'a Path, ce: &'a [PathBuf], h2: &'a Path) -> Request<'a> {
@@ -165,6 +225,7 @@ fn request<'a>(data: &'a Path, ce: &'a [PathBuf], h2: &'a Path) -> Request<'a> {
         only: &[],
         need_halo2: false,
         dry_run: false,
+        verify_memo: false,
     }
 }
 
@@ -265,4 +326,209 @@ fn a_ce_folder_may_hold_its_maps_in_a_maps_folder() {
     assert_eq!(ce_dir(d.path()), d.path());
     std::fs::create_dir(d.path().join("maps")).unwrap();
     assert_eq!(ce_dir(d.path()), d.path().join("maps"));
+}
+
+/// Rule 1: the closure check counts only this level's errors. Another
+/// level's error for a key (a community map's mangled copy) refuses
+/// nothing: this level converted the key itself first.
+#[test]
+fn the_closure_check_counts_only_the_levels_own_errors() {
+    let h1 = H1Map::from_decompressed(build(&Opts::default()).file).unwrap();
+    let scnr = h1.tags().iter().find(|t| t.group == Group::new(b"scnr")).unwrap();
+    let g = h2_group(scnr.group).unwrap_or(scnr.group.0.to_be_bytes());
+    let key = key::key(FourCC(g), &scnr.name.to_ascii_lowercase()).unwrap();
+    let d = tempfile::tempdir().unwrap();
+    let mut store = Store::open(d.path()).unwrap();
+    store.record_error("yoyorast_island", &key, "cannot convert Base bitmap").unwrap();
+    assert!(errored_in_closure(&h1, scnr, &store, "dangercanyon").is_empty());
+    store.record_error("dangercanyon", &key, "its own").unwrap();
+    let blocked = errored_in_closure(&h1, scnr, &store, "dangercanyon");
+    assert_eq!(blocked.len(), 1);
+    assert_eq!(blocked[0].1, key);
+}
+
+/// Rule 2: a forced import drops another level's errors recorded under an
+/// older converter (here a line from before errors carried one) and the
+/// refusals they caused; the errors it records carry its version.
+#[test]
+fn a_forced_import_drops_errors_of_an_older_converter_and_stamps_its_own() {
+    let ce = ce_folder("alpha");
+    let data = tempfile::tempdir().unwrap();
+    let none = data.path().join("no-halo2.iso");
+    let dirs = [ce.path().to_owned()];
+    let root = content::store::tags_root(data.path());
+    let fuel = k(b"weap", "weapons\\plasma_cannon\\plasma_cannon");
+    {
+        let mut s = Store::open(&root).unwrap();
+        s.record_error("yoyorast_island", &fuel, "cannot convert Base bitmap e5090395")
+            .unwrap();
+        s.refuse_level("yoyorast_island", std::slice::from_ref(&fuel)).unwrap();
+        // The store's converters are this build's: not stale.
+        s.set_converter(&converter_version()).unwrap();
+    }
+    // Not forced, the converters unchanged: the old line stands.
+    import(&request(data.path(), &dirs, &none), &mut |_| {}).unwrap();
+    assert!(Store::open(&root).unwrap().is_errored(&fuel));
+    let mut forced = request(data.path(), &dirs, &none);
+    forced.force = true;
+    import(&forced, &mut |_| {}).unwrap();
+    let store = Store::open(&root).unwrap();
+    assert!(!store.is_errored(&fuel), "{}", errors_text(&store));
+    assert!(!store.refused_levels().contains_key("yoyorast_island"));
+    // alpha fails (no Halo 2): its error is recorded under this version.
+    let (_, key, _) = store
+        .error_lines()
+        .into_iter()
+        .find(|(l, _, why)| *l == "alpha" && why.is_some())
+        .expect("alpha's error");
+    assert_eq!(store.error_converter("alpha", key), Some(converter_version().as_str()));
+}
+
+/// Rule 1: a done source whose level is not listed and is refused for no
+/// error of its own is imported again, not skipped.
+#[test]
+fn a_done_source_refused_for_no_error_of_its_own_is_imported_again() {
+    let ce = ce_folder("alpha");
+    let data = tempfile::tempdir().unwrap();
+    let none = data.path().join("no-halo2.iso");
+    let dirs = [ce.path().to_owned()];
+    import(&request(data.path(), &dirs, &none), &mut |_| {}).unwrap();
+    // alpha is refused for its own error: skipped.
+    let again = import(&request(data.path(), &dirs, &none), &mut |_| {}).unwrap();
+    assert_eq!(again.sources[0].result, LevelResult::Skipped("imported already".into()));
+    // Its error cleared (the key stored from another source): imported again.
+    let root = content::store::tags_root(data.path());
+    let mut store = Store::open(&root).unwrap();
+    let keys: Vec<TagKey> = store.refused_levels()["alpha"].clone();
+    for k in &keys {
+        store.clear_errors(k);
+    }
+    store.commit().unwrap();
+    drop(store);
+    let third = import(&request(data.path(), &dirs, &none), &mut |_| {}).unwrap();
+    assert!(
+        matches!(third.sources[0].result, LevelResult::Refused(_)),
+        "{:?}",
+        third.sources[0].result
+    );
+}
+
+/// Rule 3: Halo PC's levels import before the community's, whatever their
+/// names, so an official source converts a key both hold first.
+#[test]
+fn halo_pc_levels_import_before_a_community_map_named_before_them() {
+    let pc = ce_folder("dangercanyon");
+    let file = pc.path().join("dangercanyon.map");
+    let mut bytes = std::fs::read(&file).unwrap();
+    bytes[0x20..0x40].fill(0);
+    bytes[0x20..0x2c].copy_from_slice(b"dangercanyon");
+    std::fs::write(&file, &bytes).unwrap();
+    let community = ce_folder("aaa_community");
+    let data = tempfile::tempdir().unwrap();
+    let none = data.path().join("no-halo2.iso");
+    let dirs = [community.path().to_owned(), pc.path().to_owned()];
+    let sum = import(&request(data.path(), &dirs, &none), &mut |_| {}).unwrap();
+    let order: Vec<(&str, SourceKind)> =
+        sum.sources.iter().map(|s| (s.stem.as_str(), s.kind)).collect();
+    assert_eq!(
+        order,
+        [("dangercanyon", SourceKind::Pc), ("aaa_community", SourceKind::CustomEdition)]
+    );
+}
+
+// ---- the conversion memo ---------------------------------------------------
+
+fn built(fill: u8) -> h1store::Built {
+    let root = map::build::Block::new(vec![fill; 16]);
+    h1store::Built::new(k(b"bitm", "x\\one"), &root, &[], None, &h1store::Refs::new(), None).unwrap()
+}
+
+type Put = std::result::Result<Vec<(TagKey, Outcome)>, String>;
+
+fn put_built(store: &mut Store, src: &Source, b: &h1store::Built) -> Put {
+    let out = store.put_built(src, 1, b).map_err(|e| e.to_string())?;
+    Ok(vec![(b.tag.key.clone(), out)])
+}
+
+/// "Conversion memo": a miss converts and records, a hit converts nothing
+/// and gives the outcome a conversion would, and `--verify-memo` converts
+/// a hit anyway and names a difference.
+#[test]
+fn a_memo_hit_converts_nothing_and_verify_names_a_difference() {
+    let d = tempfile::tempdir().unwrap();
+    let mut store = Store::open(d.path()).unwrap();
+    store.start_import("1.1.1", false);
+    let fp = || Some(Ok(h1store::Fingerprint([1; 32])));
+    let (a, b) = (source("a", SourceKind::Disc), source("b", SourceKind::Disc));
+    let mut memo = MemoCounts::default();
+    let mut mismatches = Vec::new();
+    let first = memoised(&mut store, &a, fp(), false, &mut memo, &mut mismatches, "senv x", |s| {
+        put_built(s, &a, &built(1))
+    })
+    .unwrap();
+    assert_eq!(first, [(k(b"bitm", "x\\one"), Outcome::New)]);
+    let hit = memoised(&mut store, &b, fp(), false, &mut memo, &mut mismatches, "senv x", |_| -> Put {
+        panic!("a hit converts nothing")
+    })
+    .unwrap();
+    assert_eq!(hit, [(k(b"bitm", "x\\one"), Outcome::Reused { variant: None })]);
+    assert_eq!((memo.hit, memo.miss), (1, 1));
+    // The same conversion again under --verify-memo: checked, no difference.
+    memoised(&mut store, &b, fp(), true, &mut memo, &mut mismatches, "senv x", |s| {
+        put_built(s, &b, &built(1))
+    })
+    .unwrap();
+    assert_eq!((memo.checked, memo.mismatched), (1, 0));
+    // A conversion that puts other bytes is named.
+    memoised(&mut store, &b, fp(), true, &mut memo, &mut mismatches, "senv x", |s| {
+        put_built(s, &b, &built(2))
+    })
+    .unwrap();
+    assert_eq!((memo.checked, memo.mismatched), (2, 1));
+    assert_eq!(mismatches.len(), 1);
+    assert!(mismatches[0].starts_with("b: senv x: "), "{mismatches:?}");
+    assert!(mismatches[0].contains("bytes differ"), "{mismatches:?}");
+}
+
+#[test]
+fn a_tag_with_no_fingerprint_or_a_failed_conversion_is_not_memoised() {
+    let d = tempfile::tempdir().unwrap();
+    let mut store = Store::open(d.path()).unwrap();
+    store.start_import("1.1.1", false);
+    let a = source("a", SourceKind::Disc);
+    let mut memo = MemoCounts::default();
+    let mut mismatches = Vec::new();
+    let mut ran = 0;
+    let no_data = Some(Err("bitm y: no data".to_string()));
+    memoised(&mut store, &a, no_data, false, &mut memo, &mut mismatches, "senv x", |s| {
+        ran += 1;
+        put_built(s, &a, &built(1))
+    })
+    .unwrap();
+    memoised(&mut store, &a, None, false, &mut memo, &mut mismatches, "bitm x", |s| {
+        ran += 1;
+        put_built(s, &a, &built(1))
+    })
+    .unwrap();
+    assert_eq!((ran, memo.off, memo.miss, memo.hit), (2, 1, 0, 0));
+    let fp = h1store::Fingerprint([2; 32]);
+    let failed = memoised(&mut store, &a, Some(Ok(fp)), false, &mut memo, &mut mismatches, "senv x", |_| -> Put {
+        Err("no template".into())
+    });
+    assert_eq!(failed, Err("no template".into()));
+    assert_eq!(store.memo(&fp), None);
+}
+
+#[test]
+fn memo_difference_names_the_first_key_that_differs() {
+    let out = |p: &str, n: u8| MemoOut {
+        key: k(b"bitm", p),
+        inputs: hash(n),
+        content: [n; 32],
+    };
+    assert_eq!(memo_difference(&[out("a", 1)], &[out("a", 1)]), None);
+    let why = memo_difference(&[out("a", 1)], &[out("b", 1)]).unwrap();
+    assert!(why.contains("halo1\\a.bitm") && why.contains("halo1\\b.bitm"), "{why}");
+    let why = memo_difference(&[out("a", 1)], &[out("a", 1), out("b", 1)]).unwrap();
+    assert!(why.contains("1 key(s)") && why.contains("put 2"), "{why}");
 }

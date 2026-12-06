@@ -82,6 +82,35 @@ fn lists_tags_with_groups_names_ids_and_data() {
     assert_eq!(m.scenario().name, "levels\\test\\tiny\\tiny");
 }
 
+/// Halo PC's icefields names a model `scenery\\mp_tree_pine_snow_tall\...`:
+/// the tag reads with one separator, the path of the file it was built
+/// from, and is found by either spelling.
+#[test]
+fn a_doubled_separator_in_a_tag_name_reads_as_one() {
+    let b = build_with_extra_tags(
+        &Opts::default(),
+        vec![Spec {
+            group: b"mod2",
+            parent: None,
+            name: "levels\\test\\tiny\\scenery\\\\tree\\\\\\tree",
+            data: Some(vec![7; 0x10]),
+        }],
+    );
+    let m = open(&b);
+    let tree = m.tags().last().unwrap();
+    assert_eq!(tree.name, "levels\\test\\tiny\\scenery\\tree\\tree");
+    // The bytes in the map keep the stored spelling.
+    assert_eq!(
+        m.read_cstr(tree.name_address).unwrap(),
+        "levels\\test\\tiny\\scenery\\\\tree\\\\\\tree"
+    );
+    let g = Group::new(b"mod2");
+    assert_eq!(m.find(g, "levels\\test\\tiny\\scenery\\tree\\tree").unwrap().id, tree.id);
+    assert_eq!(m.find(g, "levels\\test\\tiny\\scenery\\\\tree\\tree").unwrap().id, tree.id);
+    assert_eq!(tag_path("a\\\\b\\c"), "a\\b\\c");
+    assert_eq!(tag_path("a\\b"), "a\\b");
+}
+
 #[test]
 fn finds_tags_by_id_and_name() {
     let m = open(&build(&Opts::default()));

@@ -338,11 +338,11 @@ pub const TABLE: &[Shortcut] = &[
     // Edit mode: the keymap's own rows follow in `all`.
     panel(key("Tab"), X::MeshEdit, "Leave edit mode"),
     // A field panel.
-    shell(cmd("C"), X::Fields, C::Copy, "Copy the selected field's value (a list: its elements)"),
+    shell(cmd("C"), X::Fields, C::Copy, "Copy the selected field's value (a list: its elements), or the fields picked with Cmd-click and Shift-click"),
     shell(cmd("X"), X::Fields, C::Cut, "Cut the shown element of the selected list"),
-    shell(cmd("V"), X::Fields, C::Paste, "Paste onto the selected field"),
+    shell(cmd("V"), X::Fields, C::Paste, "Paste onto the selected field, or review pasting copied fields onto its element"),
     shell(cmd("D"), X::Fields, C::Duplicate, "Duplicate the shown element of the selected list"),
-    shell(key("Escape"), X::Fields, C::StepOut, "Step out: back from the tag followed"),
+    shell(key("Escape"), X::Fields, C::StepOut, "Step out: drop the picked fields, else back from the tag followed"),
     // The Browser.
     shell(cmd("C"), X::Browser, C::Copy, "Copy the selected tag's path"),
     // A field being typed in (Dear ImGui's own).

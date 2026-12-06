@@ -1,7 +1,7 @@
 # Halo 1 in the tag store: assets once, levels built on load
 
-Status: Built. The Xbox disc import is written and not run on real data; the Custom Edition import is run.
-Code: `crates/tools/h1store` (layout, sources, dedup, inputs hash, level entries, revision), `crates/tools/workspace/src/{sandbox,level_sandbox,sandbox_source}.rs`, `crates/tools/h1-assets/src/**/store.rs`, `crates/tools/h1convert/src/{store,level}.rs`, `crates/tools/h1objects/src/to_store.rs`, `crates/apps/cmd-h1/src/h1_store_import.rs`, `crates/runtime/vfs/src/level_map.rs`, `crates/extensions/game-core/src/sandbox.rs`, `crates/apps/boot/src/store_status.rs` (`level_serve`). Stands on `crates/formats/tags/src/repo/` (`TagRepo`, `closure`, `build::to_tag_set`), `crates/tools/workspace/src/level.rs` (`assemble`, images by `LevelId`) and `crates/tools/h1map` (`H1Map`, Xbox and Custom Edition).
+Status: Built. The Xbox disc import is written and not run on real data; the Custom Edition import is run; the Halo PC (`pc`) kind, borrowed resource maps and text donors are written and not run on real data.
+Code: `crates/tools/h1store` (layout, sources, dedup, inputs hash, conversion memo, level entries, revision), `crates/tools/h1objects/src/fingerprint.rs` (source fingerprints), `crates/tools/workspace/src/{sandbox,level_sandbox,sandbox_source}.rs`, `crates/tools/h1-assets/src/**/store.rs`, `crates/tools/h1convert/src/{store,level}.rs`, `crates/tools/h1objects/src/to_store.rs`, `crates/apps/cmd-h1/src/h1_store_import.rs`, `crates/runtime/vfs/src/level_map.rs`, `crates/extensions/game-core/src/sandbox.rs`, `crates/apps/boot/src/store_status.rs` (`level_serve`). Stands on `crates/formats/tags/src/repo/` (`TagRepo`, `closure`, `build::to_tag_set`), `crates/tools/workspace/src/level.rs` (`assemble`, images by `LevelId`) and `crates/tools/h1map` (`H1Map`, Xbox and Custom Edition).
 Switch: none. One setting, `game.sandbox` ("Settings").
 
 ```text
@@ -63,7 +63,77 @@ it was found in or a sandbox, so one conversion serves every map.
 
 ## Sources and dedup
 
-Two sources: the Xbox disc (`h1map::disc::Disc`) and the user's Custom Edition maps (`H1Map::open_ce`), imported in a fixed order, disc first. A tag is converted in every map that holds it and stored once under its inputs hash (SHA-256 of the converter version and the converted tag); the disc wins a key it shares with a CE map, and a key with other inputs becomes a variant file read only by its level. A tag no converter handles is a named error and every level reaching it is left out of the store. The dedup table, the store file layout and the error rules: [reference](notes/2026-12-05-asset-store-reference.md#sources-and-dedup).
+Sources, by kind (`h1store::SourceKind`), imported in this fixed order:
+
+| Kind | Store name | What | Official |
+|---|---|---|---|
+| `Disc` | `disc` | the Xbox disc's maps (`h1map::disc::Disc`), campaign in level order, then multiplayer | yes |
+| `Pc` | `pc` | Halo PC's six levels (`sources::PC_LEVELS`), in Custom Edition's format: a file of that stem whose header names the same level | yes |
+| `CustomEdition` | `ce` | any other Custom Edition map: the community's | no |
+
+A tag is stored once under its inputs hash (SHA-256 of the converter version and the converted tag; for an object's keys, of the Halo 1 tags it reads); a shader or object another map of the run converted from the same sources is not converted again ("Conversion memo"), every other tag is converted in each map that holds it; the disc wins a key it shares with a PC or CE map, a PC-only key (the Banshee, the fuel rod, the new levels' scenery) is added, and a key with other inputs becomes a variant file read only by its level. An official source's tag is a key's main file: a key a community map stored first, met in a disc or PC map with other inputs, takes the official tag as its main file, and the community copy becomes a variant its levels name (`Store::put`), since sandbox lookups read main files only. A level's entry records its kind (`source`); the map select lists a `ce` level under Custom Maps and the official ones under Halo: CE ([map-select.md](../../extensions/game/map-select.md), "Custom Maps").
+
+A PC or CE map reads `bitmaps.map` and `sounds.map` from its own folder when it has those its tags use, else from another `--ce` folder's (Halo PC's), borrowed, its tags found there by path ([map-format.md](assets/map-format.md#custom-edition)). Its text tags come from the folder's `loc.map`, else from the inline copies in each folder's `ui.map`, then the Xbox disc's `ui.map`, by path. Per map the import prints one line counting where its references resolved, and names each that resolved nowhere once; reading one is a named error.
+
+A tag no converter handles is a named error and every level reaching it is left out of the store. An error belongs to the level that met it and carries the converters' version:
+
+| Case | Result |
+|---|---|
+| a source reaches a key another level errored on | converts it again; the other level's error refuses nothing in this one (`Store::is_errored_in`) |
+| that conversion succeeds, or the disc holds the key | the key's error and refusal lines go from every level (`Store::clear_errors`) |
+| it fails | the error is recorded for this level |
+| `--force`, or converters other than the store's | errors recorded under another version, or none, are dropped, with the refusals left with no error (`Store::start_import`) |
+| a done source whose level is refused for no error of its own | imported again (`Store::retry_level`) |
+
+The dedup table, the store file layout and the error rules: [reference](notes/2026-12-05-asset-store-reference.md#sources-and-dedup).
+
+## Conversion memo
+
+A shader or an object met in several maps is converted once. Before
+converting it the import hashes what the conversion reads, its source
+fingerprint (`h1objects::fingerprint::SourceIndex`); the memo
+(`h1store::memo`, `<store>/halo1/memo`) maps a fingerprint to each key the
+conversion put, with its inputs hash and the SHA-256 of its stored bytes.
+
+```text
+tag ─► fingerprint ─► memo knows it, its keys held from those inputs? ─ yes ─► decide each key again (Reused / DiscWins), nothing converted
+                                    │ no
+                                    ▼
+                    convert, trace every key put ─► record fingerprint → keys
+```
+
+| Part of a fingerprint | Hashed |
+|---|---|
+| the converters | `h2 import halo1`'s version (assets, objects, level) and the fingerprint scheme (`fingerprint::SCHEME`) |
+| the tag and its closure | every tag its references reach (`refs::scan`): group, path, bytes with addresses taken out (a reference by the target's path) |
+| a `bitm` in the closure | the bytes of every image's pixels, in the map or `bitmaps.map` |
+| the map | cache version (Xbox or Custom Edition), the bump palette, the closure of the globals (`matg`: grenade HUDs, HUD digits, the rasterizer's default bitmap) |
+| a shader | its route: stored as it is (`h1_shaders::NATIVE_GROUPS`) or a sky's |
+| an object | SHA-256 of the Halo 2 base map (its templates and tables), and every tag sharing a path with one in its closure, to a fixed point (its keys' inputs hashes read them) |
+
+A hit goes through `Store::decide` for each key, so its outcomes (reused,
+the variant a level names, skipped for the disc's) are the ones a
+conversion's `put` would give. An entry whose keys the store does not hold
+from those inputs is no hit, and the tag converts. A failed conversion
+records nothing. A tag a reached tag of which does not read (no data in the
+map, pixels out of range) has no fingerprint and converts, counted `off`.
+
+| Converted every time | Why |
+|---|---|
+| `bitm` | about 0.01 s a map: a fingerprint hashes its pixels, which costs what converting does |
+| `snd!`, `lsnd`, `snde` | samples are outside the tag (the map, `sounds.map`) and not hashed |
+| `mode`, `mod2` | a Custom Edition model's vertices are in the map's model region; the object stage's markers and rounds ride in `Env` |
+| `antr`, `sky `, `ustr`, `hmt `, `lens` | not measured worth it (under 0.1 s a map with bitmaps, sounds and models; [measurements](notes/2026-12-06-import-reconversion.md)) |
+| the globals sheets, the level | per level |
+
+`--force` empties the memo, so a forced run converts each fingerprint's
+first tag; memo lines of other converters are dropped when an import
+starts. `--verify-memo` converts every hit anyway and compares the keys,
+inputs hashes and stored bytes with the memo's; each difference is named
+and the import exits non-zero. Each map's second output line gives each
+step's time, keys and memo use (`hit`, `miss`, `off`, and `checked`,
+`mismatched` under `--verify-memo`). Where a map's import time goes:
+[measurements](notes/2026-12-06-import-reconversion.md).
 
 ## The sandbox table
 
@@ -148,7 +218,7 @@ sandbox changes beside its tags.
 ## Import CLI
 
 ```sh
-h2 import halo1 [iso] [--ce DIR]... [--data DIR] [--disc H2ISO] [--force] [--only <level>]... [--dry-run] [--no-halo2-check] [--no-cards]
+h2 import halo1 [iso] [--ce DIR]... [--data DIR] [--disc H2ISO] [--force] [--only <level>]... [--dry-run] [--no-halo2-check] [--no-cards] [--verify-memo]
 h2 h1 cards [--only <level>]... [--data DIR]    # each level's menu picture (level-cards.md)
 h2 h1 store status [--data DIR]      # sources, levels, keys per group, variant files, errors
 h2 h1 store errors [--data DIR]      # errors.txt, by level
@@ -158,11 +228,13 @@ h2 tags build <store> <scenario> --sandbox <id> [--sandboxes DIR] --out <map>   
 | Part | Behaviour |
 |---|---|
 | `[iso]` | default `disc/halo1.iso`; absent is allowed when `--ce` is given |
-| `--ce DIR` | a folder of CE maps, or its `maps/` folder; repeatable. A folder holding `bitmaps.map`, `sounds.map` and `loc.map` supplies them to a folder without, else a map without resource maps is a named error. Default: `h1pc/` then `h1pcce/`, beside the Halo 2 disc. A map's stem is its file name lower-cased with spaces and other marks as `_`; two files with one stem are a named error |
+| `--ce DIR` | a folder of maps in Custom Edition's format, or its `maps/` folder; repeatable. Halo PC's six levels import as `pc`, the rest as `ce` ("Sources and dedup"). A map whose folder lacks the `bitmaps.map` or `sounds.map` its tags use borrows another folder's; none has them: a named error listing each file it needs and the folders looked in. No `loc.map` is needed up front. A cache version 7 (retail Halo PC) file is a named error. Default: `h1pc/` then `h1pcce/`, beside the Halo 2 disc. A map's stem is its file name lower-cased with spaces and other marks as `_`; two files with one stem are a named error |
+| output, PC and CE maps | first a `resource references:` line: the count resolved from each resource map and text donor, and how many did not resolve, each then named once |
 | needs | Halo 2 extracted to the store first (`extract.toml`); otherwise the import says so and stops. `--no-halo2-check` imports anyway and lists no level |
 | `--disc` | the Halo 2 disc whose maps are the bases the conversions read: `$H2_DISC`, else `halo2.iso` beside the Halo 1 disc, else `disc/halo2.iso` |
-| rerun | a source whose SHA-256 is in `sources.txt` under the current converters' version (`halo1/converter`, recorded by a run without `--only`) is skipped; `--force` converts all |
-| output | per source: keys new, reused, variant, skipped for the disc's; the error count; whether the level is listed, then its errors |
+| rerun | a source whose SHA-256 is in `sources.txt` under the current converters' version (`halo1/converter`, recorded by a run without `--only`) is skipped, unless its level is unlisted and refused for no error of its own; `--force` converts all, drops errors of older converters ("Sources and dedup") and empties the memo ("Conversion memo") |
+| output | per source: keys new, reused, variant, skipped for the disc's; the error count; whether the level is listed, then its errors. A second line: each step's (assets, objects, level) wall time, keys, and memo hits, misses and tags with no fingerprint |
+| `--verify-memo` | each memo hit is converted too and compared; a difference is printed as `memo mismatch:` with the map, tag and first differing key, and the exit is non-zero ("Conversion memo") |
 | weapon glyphs | every source opened has its weapons drawn into `<data>/h1/weapon-glyphs.h1wg` when the set lacks them (`h1_assets::glyphs`; [button-icons.md](../../platform/input/button-icons.md), "Halo 1 weapon glyphs") |
 | cards | each listed level's menu picture is rendered after the import ([level-cards.md](level-cards.md)); no GPU adapter fails naming it. `--no-cards` skips it |
 | exit | non-zero when any level is not listed |
@@ -228,14 +300,17 @@ Each Halo 1 group has one entry point (`bitm`, `snd!`, `lsnd`/`snde`, `mode`, `a
 
 | What | Where | Data |
 |---|---|---|
-| key scheme, source order, dedup rows, inputs hash, entry refusal, revision | `crates/tools/h1store/tests/` | invented maps |
+| key scheme, source order, dedup rows, inputs hash, entry refusal, revision, error rules (cleared in every level, older converter dropped, official main file) | `crates/tools/h1store/tests/` | invented maps |
 | sandbox parse, resolve, each "Placed object" row, both shipped files | `crates/tools/workspace/src/sandbox_tests.rs` | invented store |
 | build for (level, sandbox), each input moves the key, shared-map globals, no player unit is a named error | `level_sandbox.rs`, `level_sandbox_tests.rs` | invented store |
 | equal-sequence bitmaps each decode from one built map | `bitmaps_with_equal_sequences_each_decode_from_the_built_map` (`h1-assets/src/bitmaps/store.rs`) | invented bitmaps |
 | the globals and unit HUD sheets, and their copy into a build's `matg`, `mulg` and `hudg` | `globals_sheet_tests.rs` (`h1objects`), `sandbox_globals_tests.rs` (`workspace`) | invented tags |
 | object keys, templates, unhandled group, dedup | `crates/tools/h1objects/src/to_store_tests.rs`; `#[ignore]` `tests/to_store_disc.rs` | invented; owner's disc, `H1_CE_DIR` |
+| fingerprints: the same tags elsewhere match; a referenced tag's bytes, a bitmap's pixels, the globals, the route, the converters, the base and a same-path tag (objects only) move one; an unreadable reached tag gives none | `crates/tools/h1objects/src/fingerprint_tests.rs` | invented maps |
+| memo: trace order and stored-bytes hash, a hit's outcomes equal a conversion's, a stale entry is no hit, disc wins through it, file kept, other converters' lines and cut-off lines dropped, clear | `crates/tools/h1store/tests/memo.rs` | invented tags |
+| `memoised`: a hit converts nothing, verify names a difference, no fingerprint and a failure are not recorded; every disc hit verified | `crates/apps/cmd-h1/src/h1_store_import_tests.rs`; `#[ignore]` `h1_import_tests.rs` (`verify_memo: true`) | invented; owner's disc |
 | a level's closure holds no key outside `halo1\` and listed templates | `crates/tools/h1convert/src/level_tests.rs` | invented set |
-| the import: unlisted level with error, rerun skips, `--force`, Halo 2 missing, `status`, `errors` | `crates/apps/cmd-h1/src/h1_store_import_tests.rs`; `#[ignore]` `h1_import_tests.rs` | invented; owner's disc and maps |
+| the import: unlisted level with error, rerun skips, `--force`, Halo 2 missing, `status`, `errors`, own-errors closure check, older errors dropped, retried refused level, Halo PC before community | `crates/apps/cmd-h1/src/h1_store_import_tests.rs`; `#[ignore]` `h1_import_tests.rs` | invented; owner's disc and maps |
 | behaviour parity (`bloodgulch-h1`, `a30`) | `h2 parity`, `scripts/h1-parity.sh` ([parity.md](../../extensions/h1-runtime/parity.md)) | owner's disc |
 
 ## What's left

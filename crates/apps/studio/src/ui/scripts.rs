@@ -1,13 +1,14 @@
 //! The Scripts tab of the Map workspace (docs/apps/studio/rich-editors.md,
 //! "Scripts"): the globals and scripts with a search, the builtins and
 //! where their names come from, and in the Inspector the selected
-//! definition's source with every name a link. Read only; each panel is
-//! one scrolling body. "Open in VS Code" and "Open in Zed" write the
+//! definition's source with every name a link. Each panel is one scrolling
+//! body. "Open in VS Code" and "Open in Zed" write the
 //! scripts as a working copy and open it there (`app::external`); what a
 //! save there changed shows under the buttons. **Edit** puts the shown
-//! definition's source in a text box and **Compile** writes it into the
-//! map's tables (`app::script_edit`); **Compile working copy** does the
-//! same for what a save in VS Code or Zed changed.
+//! definition's source in the embedded editor. **Save script** checks it
+//! and writes the local map's script tables (`app::script_edit`), while
+//! **Apply to test** updates the active test explicitly. **Ask AI** makes
+//! a draft edit with a diff and undo.
 
 use dear_imgui_rs::{
     InputTextMultilineFlags, ListClipper, MouseButton, MouseCursor, Ui,
@@ -16,11 +17,14 @@ use hs::{Item, NameFrom};
 use scenario_edit::layout;
 
 use crate::app::script_edit::{Outcome, Refusal};
-use crate::app::scripts::{LinkKind, Loaded, Target};
+use crate::app::scripts::{Entry, LinkKind, Loaded, Target};
 use crate::app::{Action, App, Doc, ScriptAction};
 use crate::app::panel_state::Panel;
 use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
+
+#[path = "script_ai.rs"]
+mod ai_edit;
 
 /// The tab's own state: the searches.
 #[derive(Default)]
@@ -31,6 +35,7 @@ pub struct ScriptsUi {
     pub recording: Option<usize>,
     /// The definition being edited and its text.
     pub edit: Option<Edit>,
+    ai: ai_edit::DraftAi,
     /// The expression box (**Evaluate in game**).
     pub expression: String,
 }
@@ -39,9 +44,21 @@ pub struct ScriptsUi {
 pub struct Edit {
     pub item: Item,
     pub text: String,
-    /// `ScriptsTool::compiles` when Compile was pressed: the edit closes
-    /// when a later compile applied.
-    pub sent: Option<u64>,
+    map_rev: u64,
+    revision: u64,
+    widget_rev: u64,
+}
+
+impl Edit {
+    fn new(item: Item, source: &str, map_rev: u64) -> Self {
+        Self { item, text: source.to_owned(), map_rev, revision: 0, widget_rev: 0 }
+    }
+
+    fn replace(&mut self, text: String) {
+        self.text = text;
+        self.revision += 1;
+        self.widget_rev += 1;
+    }
 }
 
 /// The left tab: counts, the search, the definitions, the builtins and
@@ -355,6 +372,11 @@ fn external_row(ui: &Ui, app: &App, l: &Loaded, actions: &mut Vec<Action>) {
             "Compile what the file changed or added into the map; removed definitions stay",
         );
     }
+    ui.same_line();
+    if super::controls::action_off(ui, "Apply to test", "apply-working-script", app.can_apply_script_to_test().err()) {
+        actions.push(Action::Script(ScriptAction::ApplyWorkingToTest));
+    }
+
 }
 
 fn builtins(ui: &Ui, l: &Loaded, st: &mut ScriptsUi) {
@@ -518,7 +540,7 @@ pub fn source(
     ui.text_disabled(
         "Decompiled from the map: comments, layout and the file it came from are not kept.",
     );
-    edit_row(ui, app, st, item, &e.source.source, actions);
+    edit_row(ui, app, st, e, actions);
     ui.separator();
     if st.edit.as_ref().is_some_and(|x| x.item == item) {
         return;
@@ -594,43 +616,41 @@ pub fn source(
     }
 }
 
-/// **Edit**, the text box with **Compile** and **Check**, the undo and
-/// redo of compiles, and how the last compile ended.
+/// The embedded editor, the explicit test update, and the compile result.
 fn edit_row(
     ui: &Ui,
     app: &App,
     st: &mut ScriptsUi,
-    item: Item,
-    source: &str,
+    entry: &Entry,
     actions: &mut Vec<Action>,
 ) {
-    let compiles = app.scripts.compiles;
-    if let Some(x) = &st.edit
-        && x.sent.is_some_and(|seen| compiles > seen)
-        && matches!(&app.scripts.compile, Some(Outcome::Done(r)) if r.applied)
-    {
+    let item = entry.source.item;
+    let source = &entry.source.source;
+    let map_rev = app.session.world_rev();
+    if st.edit.as_ref().is_some_and(|edit| edit.map_rev != map_rev) {
         st.edit = None;
+        st.ai.clear();
     }
     let editing = st.edit.as_ref().is_some_and(|x| x.item == item);
     if !editing {
         if ui.button("Edit##script-edit") {
-            st.edit = Some(Edit {
-                item,
-                text: source.to_owned(),
-                sent: None,
-            });
+            st.ai.clear();
+            st.edit = Some(Edit::new(item, source, map_rev));
         }
         if ui.is_item_hovered() {
             ui.tooltip_text(
-                "Edit this definition's source here; Compile writes it into the map's scripts",
+                "Edit this definition's source here. Save checks it before updating the map.",
             );
         }
     } else if let Some(x) = &mut st.edit {
-        ui.input_text_multiline("##script-edit-text", &mut x.text, [-1.0, 180.0])
+        if ui.input_text_multiline(format!("##script-edit-text-{}", x.widget_rev), &mut x.text, [-1.0, 180.0])
             .flags(InputTextMultilineFlags::ALLOW_TAB_INPUT)
-            .build();
-        if ui.button("Compile##script-compile") {
-            x.sent = Some(compiles);
+            .build()
+        {
+            x.revision += 1;
+        }
+        st.ai.draw(ui, app, entry, x);
+        if ui.button("Save script##script-compile") {
             actions.push(Action::Script(ScriptAction::Compile {
                 source: x.text.clone(),
                 apply: true,
@@ -638,7 +658,7 @@ fn edit_row(
         }
         if ui.is_item_hovered() {
             ui.tooltip_text(
-                "Write the compiled source into the map as one undo step",
+                "Check the source and save it into the local map as one undo step",
             );
         }
         ui.same_line();
@@ -649,12 +669,25 @@ fn edit_row(
             }));
         }
         ui.same_line();
+        let test = app.can_apply_script_to_test();
+        {
+            let _off = ui.begin_disabled_with_cond(test.is_err());
+            if ui.button("Apply to test##script-test-apply") {
+                actions.push(Action::Script(ScriptAction::ApplyToTest { source: x.text.clone() }));
+            }
+        }
+        if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+            ui.tooltip_text(test.err().unwrap_or("Check the draft and reload the active test with it"));
+        }
+        ui.same_line();
         if ui.button("Revert##script-revert") {
-            x.text = source.to_owned();
+            x.replace(source.to_owned());
+            st.ai.clear();
         }
         ui.same_line();
         if ui.button("Close##script-edit-close") {
             st.edit = None;
+            st.ai.clear();
         }
     }
     // The compiles are the map document's steps while the Scripts surface

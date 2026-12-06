@@ -16,6 +16,8 @@
 //! through `guest::scatter` and read back by `import`, so a callout (`28d9d0`, `292e00`) and the
 //! lifted readers see what the port wrote.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::cx::AiCx;
 use crate::entry::{Args, Entry, Port, Ret, RetKind, Sig};
 
@@ -25,6 +27,18 @@ pub const GUEST_CALLS: &[u32] = &[0x28d9d0, 0x292e00];
 
 /// The engine mode word's value for multiplayer.
 const MULTIPLAYER: u32 = 2;
+
+/// A process running Studio's campaign walkthrough never enables or places AI.
+static WALKTHROUGH: AtomicBool = AtomicBool::new(false);
+
+/// Called once, before the editor-mode game starts its simulation.
+pub fn set_walkthrough() {
+    WALKTHROUGH.store(true, Ordering::Relaxed);
+}
+
+pub fn walkthrough() -> bool {
+    WALKTHROUGH.load(Ordering::Relaxed)
+}
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
@@ -77,7 +91,7 @@ fn thunk_1fb350<'a>(cx: &'a mut AiCx<'_>, _: &'a Args) -> Thunk<'a> {
 /// enabled byte is cleared, so `ai_update` and the squad placement stay off; otherwise the level's
 /// reset (`1c79f6`).
 pub async fn f1c79e0(cx: &mut AiCx<'_>) {
-    if cx.engine_mode() == MULTIPLAYER {
+    if walkthrough() || cx.engine_mode() == MULTIPLAYER {
         cx.ai.globals.set_enabled(0);
         return;
     }

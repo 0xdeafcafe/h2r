@@ -88,6 +88,7 @@ mod tests {
                 content::map_list::offer_content(id)
             ),
             custom,
+            community: false,
         };
         let mut cat = Catalogue::new([
             Map {
@@ -96,6 +97,7 @@ mod tests {
                 sort: 10,
                 path: "scenarios\\multi\\lockout\\lockout".into(),
                 custom: false,
+                community: false,
             },
             package(0x2_0001, "Yard", "yard", true),
             package(0x2_0002, "Snow", "snow", false),

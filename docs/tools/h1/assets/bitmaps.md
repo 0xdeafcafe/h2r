@@ -123,6 +123,28 @@ the disc (`Disc::bump_palette`, after checking those instructions) and
 `H1Map::with_bump_palette` gives it to a map. With it, a decode shows the
 normals; without, the raw index as luminance.
 
+### P8 bump on Halo PC
+
+Halo PC's `bitmaps.map` holds one P8 bump image,
+`levels\test\infinity\bitmaps\infinity_sign_bump` (256x256, linear, flags
+`0x185`); its other bump maps are `X8R8G8B8` or `A8R8G8B8`. Its indices were
+quantised against Halo 1's Xbox table, so a Halo PC map (`pc`) is opened with
+the Halo 1 disc's palette (`h1_store_import::pc_bump_palette`). Without the
+disc, or when the palette does not read, the map opens with the reason
+(`H1Map::without_bump_palette`) and the image's conversion fails with it. A
+community map (`ce`) gets no palette. `haloce.exe` is not at hand, so its own
+table is not checked.
+
+| Check on the sign's level 0 | Value |
+|---|---|
+| Commonest index | 255 (46,606 of 65,536): the table's flat entry with alpha 0, the sign's cut-out |
+| Second | 124 (6,636): the table's flat normal `ff8080ff` |
+| Texels whose normal faces out through the table | all |
+| Mean squared difference of row neighbours' normals: Halo 1's table, rotated by one entry, reversed, Halo 2's | 0.019, 0.051, 0.132, 0.066 |
+
+`halo_pcs_p8_bump_image_indexes_halo1s_xbox_palette` (`tests/bitmaps/real_disc.rs`,
+`H1_ISO` and `H1_CE_DIR`) checks the first four rows.
+
 **Lightmaps** (`every_bsp_lightmap_page_resolves`): 82 structure BSPs, each with its
 own lightmap bitmap; 2,288 lightmaps, 89 with no page (`-1`). One BSP has two
 lightmaps on one page and one page no lightmap names, so nothing may assume one
@@ -217,6 +239,7 @@ read-back through Halo 2's decoders.
 |---|---|---|
 | Header fields `00`..`50` and registration points | meaning S, copied unchanged | `h1map::bitmap` |
 | Flag `0x80` (set on lightmaps and others) | meaning unknown; Halo 2 ignores it, the conversion keeps it | `decode.rs` |
-| P8 bump on a map without its disc | refused by name (a `.map` file opened alone has no palette); disc tests that open maps with `H1Map::from_reader` and convert bump maps need `Disc::read_map` | `convert.rs`, `h1map::bump` |
+| P8 bump on a map without its disc | refused by name (a `.map` file opened alone has no palette; a Halo PC map without the Halo 1 disc says so); disc tests that open maps with `H1Map::from_reader` and convert bump maps need `Disc::read_map` | `convert.rs`, `h1map::bump` |
+| P8 bump in a community map | refused by name: only Halo PC's own maps are shown to index the Xbox table | `h1_store_import::NO_BUMP_PALETTE_CE` |
 | Another Xbox build's palette | refused when the load at `0x7fbc9` differs; not seen | `h1map::bump` |
 | Type 3 "white" bitmaps | never seen on the disc; untested | `h1map::bitmap` |

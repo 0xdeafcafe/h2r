@@ -4,14 +4,15 @@
 //! - [`h1`] reads Halo 1 `snd!` tags through [`h1map`] and finds each
 //!   permutation's samples in the map file.
 //! - [`decode`] turns them into 16-bit PCM with the audio crate's Xbox ADPCM
-//!   decoder (the one Halo 2's mixer plays with) and writes WAVs.
+//!   decoder (the one Halo 2's mixer plays with), Halo PC's Ogg Vorbis
+//!   with `lewton`, and writes WAVs.
 //! - [`gestalt`] is the whole Halo 2 `ugh!` tag as an editable model: read
 //!   from a map or a [`map::build::TagSet`], extended with new sounds, and
 //!   written back as a built block tree.
 //! - [`convert`] makes a Halo 2 sound from a Halo 1 one: a 20-byte `snd!`
 //!   header (plus an optional Halo 1 promotion rule) and its pitch ranges, permutations and
 //!   chunks in the gestalt. Samples are copied as they are; Xbox ADPCM is
-//!   never re-encoded.
+//!   never re-encoded. Ogg Vorbis is decoded and encoded to Xbox ADPCM.
 //! - [`class`] maps Halo 1 sound classes to Halo 2's.
 //! - [`looping`] converts looping sounds (`lsnd`, with the sounds they
 //!   play) and sound environments (`snde`).

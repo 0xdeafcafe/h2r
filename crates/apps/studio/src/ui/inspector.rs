@@ -218,9 +218,12 @@ fn volume(ui: &Ui, fonts: &theme::Fonts, app: &mut App, index: usize) {
     if let Some(parent) = v.parent {
         ui.label_text("Parent object name", parent.to_string());
     }
-    theme::section(ui, "Named by");
+    theme::section(ui, "Uses");
+    if v.in_world() {
+        bsp_link_menu(ui, app, index, &mut actions);
+    }
     if holders.is_empty() {
-        ui.text_disabled("Nothing names it by index.");
+        ui.text_disabled("No switches or kill triggers use this volume.");
     }
     for h in holders {
         ui.bullet_text(match h {
@@ -252,6 +255,43 @@ fn volume(ui: &Ui, fonts: &theme::Fonts, app: &mut App, index: usize) {
     }
     for action in actions {
         app.dispatch(action);
+    }
+}
+
+fn bsp_link_menu(ui: &Ui, app: &App, volume: usize, actions: &mut Vec<Action>) {
+    let Some(scenario) = app.session.scenario() else { return };
+    let Ok(bsps) = scenario.structure_bsps() else { return };
+    let Ok(volume) = i16::try_from(volume) else { return };
+    if bsps.len() < 2 {
+        return;
+    }
+    let names = bsps.iter().enumerate().filter_map(|(index, id)| {
+        let index = i16::try_from(index).ok()?;
+        let name = scenario.tags.get(id).and_then(|tag| tag.name.as_deref())
+            .and_then(|path| path.rsplit(['/', '\\']).next());
+        Some((index, name.map_or_else(|| format!("BSP {index}"), |name| format!("{name} · {index}"))))
+    }).collect::<Vec<_>>();
+    if let Some(_menu) = super::controls::menu(ui, "Link BSPs", "link-bsp", "Choose which BSP the player leaves and enters") {
+        let block = scenario.volume_block(scenario_edit::volumes::VolumeKind::BspSwitch);
+        if !app.session.allow_growth() && block.len() >= block.capacity() {
+            if ui.menu_item("Allow growing full blocks") {
+                actions.push(Action::SetAllowGrowth(true));
+            }
+            return;
+        }
+        ui.text_disabled("From");
+        for (from, label) in &names {
+            if let Some(_from) = ui.begin_menu(label) {
+                ui.text_disabled("To");
+                for (to, name) in names.iter().filter(|(index, _)| index != from) {
+                    if ui.menu_item(name) {
+                        actions.push(Action::LinkBsp(scenario_edit::volumes::BspSwitch {
+                            volume, from: *from, to: *to,
+                        }));
+                    }
+                }
+            }
+        }
     }
 }
 

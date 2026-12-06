@@ -1,8 +1,5 @@
-//! The viewport's tools (docs/apps/studio/studio-redesign.md, "The shell"): icon
-//! buttons on one row, each with a one-line tooltip, in four groups:
-//! transform, snap, place and view. The row never wraps: the tools that do
-//! not fit are listed under its last button ([`fit`]). The ids behind the
-//! glyphs are stable script targets.
+//! The labelled tools shared by the scenario canvas and the test preview.
+//! Secondary tools sit in More. See docs/apps/studio/frame.md.
 
 use dear_imgui_rs::{SliderFlags, StyleVar, Ui};
 
@@ -52,6 +49,7 @@ enum Tool {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(test)]
 enum Group {
     Mode,
     Transform,
@@ -87,10 +85,7 @@ impl Tool {
         Tool::Inspect,
     ];
 
-    /// How many of [`Self::ALL`], from its start, edit the level: the ones
-    /// the Game panel's picture has too.
-    const EDITING: usize = 16;
-
+    #[cfg(test)]
     fn group(self) -> Group {
         match self {
             Tool::Objects | Tool::Geometry | Tool::Blockout | Tool::BlockoutCut | Tool::BlockoutBrush => Group::Mode,
@@ -138,33 +133,6 @@ impl Tool {
     }
 }
 
-/// How many of `tools`, from the first, a row `avail` points wide shows.
-/// When some do not fit, the count leaves room for the overflow button.
-fn fit(tools: &[Tool], avail: f32) -> usize {
-    let mut end = 0.0;
-    let mut ends = Vec::with_capacity(tools.len());
-    for (i, tool) in tools.iter().enumerate() {
-        if i > 0 {
-            end += gap_width(tools[i - 1].group() != tool.group());
-        }
-        end += theme::TOOL_BUTTON;
-        ends.push(end);
-    }
-    if ends.last().is_none_or(|&last| last <= avail) {
-        return tools.len();
-    }
-    let more = gap_width(true) + theme::TOOL_BUTTON;
-    ends.iter().take_while(|&&end| end + more <= avail).count()
-}
-
-fn gap_width(between_groups: bool) -> f32 {
-    if between_groups {
-        theme::TOOL_GROUP_GAP
-    } else {
-        theme::TOOL_GAP
-    }
-}
-
 /// The viewport's row: every tool, from the cursor to `right` (a screen x).
 pub(super) fn draw(
     ui: &Ui,
@@ -174,70 +142,85 @@ pub(super) fn draw(
     hint: &mut Option<String>,
     right: f32,
 ) {
-    row(ui, app, viewport, actions, hint, right, &Tool::ALL);
-}
-
-/// The editing tools the viewport and the Game panel's picture share
-/// (docs/apps/studio/game-view.md, "Editing in the panel"): the gizmo's
-/// operation and axes, snapping, placing and drawing, delete and
-/// duplicate, and what is shown. Both surfaces' presses go to the same
-/// [`ViewportView::tool_input`]. `right` is the row's right edge.
-pub(super) fn edit_tools(
-    ui: &Ui,
-    app: &mut App,
-    viewport: &mut ViewportView,
-    actions: &mut Vec<Action>,
-    hint: &mut Option<String>,
-    right: f32,
-) {
-    row(ui, app, viewport, actions, hint, right, &Tool::ALL[..Tool::EDITING]);
-}
-
-fn row(
-    ui: &Ui,
-    app: &mut App,
-    viewport: &mut ViewportView,
-    actions: &mut Vec<Action>,
-    hint: &mut Option<String>,
-    right: f32,
-    tools: &[Tool],
-) {
     let _padding = ui.push_style_var(StyleVar::FramePadding(theme::STRIP_PADDING));
-    let shown = fit(tools, right - ui.cursor_screen_pos()[0]);
-    for (i, &tool) in tools[..shown].iter().enumerate() {
-        if i > 0 {
-            gap(ui, tools[i - 1].group() != tool.group());
+    const COMMON: &[Tool] = &[Tool::Objects, Tool::Move, Tool::Rotate, Tool::Place, Tool::Show];
+    const BLOCKOUT: &[Tool] = &[Tool::Blockout, Tool::BlockoutBrush, Tool::BlockoutCut];
+    let more = super::controls::menu_width(ui, "More");
+    let available = (right - ui.cursor_screen_pos()[0] - more).max(0.0);
+    let style = ui.clone_style();
+    let button_width = |label: &str| ui.calc_text_size(label)[0] + 2.0 * style.frame_padding()[0] + style.item_spacing()[0];
+    let brush_label = brush_label(&app.blockout.tool);
+    let blockout_width = button_width("Blockout") + button_width("Cut brush") + super::controls::menu_width(ui, &brush_label);
+    let extra: &[Tool] = if app.blockout.on && available >= blockout_width + button_width("Select") { BLOCKOUT } else { &[] };
+    let mut consumed = if extra.is_empty() { 0.0 } else { blockout_width };
+    let shown = ["Select", "Move", "Rotate", "Add placement…", "Overlays…"].into_iter()
+        .take_while(|label| {
+            consumed += button_width(label);
+            consumed <= available
+        }).count();
+    let common = &COMMON[..shown];
+    for (index, &tool) in common.iter().enumerate() {
+        if index > 0 {
+            ui.same_line();
+        }
+        match tool {
+            Tool::Objects => {
+                if super::controls::named_tool(ui, "Select", "area-objects", app.areas.mode == AreaMode::Objects) {
+                    actions.push(Action::Area(AreaAction::Mode(AreaMode::Objects)));
+                }
+                describe(ui, hint, "Select objects, spawns and volumes");
+            }
+            Tool::Move | Tool::Rotate => {
+                let (label, operation) = if tool == Tool::Move {
+                    ("Move", GizmoOp::Translate)
+                } else {
+                    ("Rotate", GizmoOp::Rotate)
+                };
+                if super::controls::named_tool(ui, label, label, viewport.op == operation) {
+                    viewport.op = operation;
+                }
+                describe(ui, hint, if tool == Tool::Move { "Move (W)" } else { "Rotate (E)" });
+            }
+            _ => draw_tool(ui, app, viewport, actions, hint, tool),
+        }
+    }
+    for (index, &tool) in extra.iter().enumerate() {
+        if shown > 0 || index > 0 {
+            ui.same_line();
         }
         draw_tool(ui, app, viewport, actions, hint, tool);
     }
-    if shown == tools.len() {
-        return;
+    if shown > 0 || !extra.is_empty() {
+        ui.same_line();
     }
-    if shown > 0 {
-        gap(ui, true);
-    }
-    let more = super::controls::menu(ui, "", "toolbar-more", "");
-    describe(ui, hint, "More tools");
-    if let Some(_popup) = more {
-        for &tool in &tools[shown..] {
+    if let Some(_popup) = super::controls::menu(ui, "More", "toolbar-more", "Additional viewport tools") {
+        if app.session.is_open()
+            && app.loaded_halo1().is_none()
+            && ui.menu_item("Add map text…###add-map-text")
+        {
+            viewport.arm_map_text(app);
+        }
+        if app.loaded_halo1().is_none()
+            && let Some(map) = crate::app::places::here_map(app)
+            && ui.menu_item("New map tag…###new-map-tag")
+        {
+            super::new_tag::open(app, crate::app::assets::NewTagScope::Map(map));
+        }
+        for tool in Tool::ALL.into_iter().filter(|tool| !common.contains(tool) && !extra.contains(tool)) {
             draw_tool(ui, app, viewport, actions, hint, tool);
-            ui.same_line();
-            ui.text(tool.title());
+            if !matches!(tool, Tool::Place | Tool::Show | Tool::Blockout | Tool::BlockoutBrush | Tool::BlockoutCut) {
+                ui.same_line();
+                ui.text(tool.title());
+            }
         }
     }
 }
 
-/// Go on along the row; between two groups, with a rule in the gap.
-fn gap(ui: &Ui, between_groups: bool) {
-    let width = gap_width(between_groups);
-    ui.same_line_with_spacing(0.0, width);
-    if between_groups {
-        let [x, y] = ui.cursor_screen_pos();
-        let x = x - width * 0.5;
-        ui.get_window_draw_list()
-            .add_line([x, y + 4.0], [x, y + ui.frame_height() - 4.0], theme::RULE)
-            .build();
-    }
+fn brush_label(tool: &str) -> String {
+    let mut chars = tool.chars();
+    chars.next().map_or_else(|| "Brush".to_owned(), |first| {
+        format!("Brush · {}{}", first.to_uppercase(), chars.as_str())
+    })
 }
 
 fn draw_tool(
@@ -261,31 +244,28 @@ fn draw_tool(
         Tool::Blockout => {
             let on = app.blockout.on;
             let tip = "Block-out: drag on the grid to place a box, click a brush to pick it";
-            if button(ui, hint, icon::MAP, "##blockout-mode", tip, on) {
+            if super::controls::named_tool(ui, "Blockout", "blockout-mode", on) {
                 if let Err(e) = app.blockout_set_mode(!on, None) {
                     app.info(format!("block-out: {}", e.message));
                 }
             }
+            describe(ui, hint, tip);
         }
         Tool::BlockoutCut => {
             let off = ui.begin_disabled_with_cond(!app.blockout.on);
-            let tip = "Block-out: new brushes cut a hole in the others; off, they are solid";
-            if button(ui, hint, icon::KNIFE, "##blockout-cut", tip, app.blockout.new_cut) {
+            if super::controls::named_tool(ui, "Cut brush", "blockout-cut", app.blockout.new_cut) {
                 app.blockout.new_cut = !app.blockout.new_cut;
             }
+            describe(ui, hint, "New brushes cut a hole in the geometry");
             drop(off);
         }
         Tool::BlockoutBrush => {
-            let off = ui.begin_disabled_with_cond(!app.blockout.on);
-            let tip = format!("Block-out brush: {} (a list of the tools)", app.blockout.tool);
-            if list_button(ui, hint, icon::PLUS, "##blockout-brush", &tip, false) {
-                ui.open_popup("##toolbar-blockout-brush");
-            }
-            drop(off);
-            if let Some(_popup) = ui.begin_popup("##toolbar-blockout-brush") {
+            let _off = ui.begin_disabled_with_cond(!app.blockout.on);
+            if let Some(_popup) = super::controls::menu(ui, &brush_label(&app.blockout.tool), "blockout-brush", "Choose a brush shape") {
                 for name in blockout_tools::TOOLS {
                     if ui.selectable_config(name).selected(app.blockout.tool == name).build() {
                         app.blockout.tool = name.to_owned();
+                        ui.close_current_popup();
                     }
                 }
             }
@@ -429,7 +409,7 @@ fn snap(ui: &Ui, viewport: &mut ViewportView, hint: &mut Option<String>) {
     }
 }
 
-/// The Place button: its list arms placing a new entry of a block (a
+/// The Add placement button: its list arms placing a new entry of a block (a
 /// spawn point, a netgame flag, an object from its palette) at the next
 /// click on the level. Lit while one is armed.
 fn place(ui: &Ui, app: &App, viewport: &mut ViewportView, hint: &mut Option<String>) {
@@ -441,9 +421,10 @@ fn place(ui: &Ui, app: &App, viewport: &mut ViewportView, hint: &mut Option<Stri
             || "Place at the next click on the level".to_owned(),
             |(_, name)| format!("Placing {name}: click on the level"),
         );
-    if list_button(ui, hint, icon::PLUS, "Place", &tip, armed.is_some()) {
+    if super::controls::picker(ui, "Add placement", "viewport-place") {
         ui.open_popup("##toolbar-place");
     }
+    describe(ui, hint, &tip);
     if let Some(_popup) = ui.begin_popup("##toolbar-place") {
         for (kind, name) in PLACEABLE {
             let refusal = app.session.add_refusal(kind);
@@ -582,45 +563,8 @@ fn describe(ui: &Ui, hint: &mut Option<String>, text: &str) {
 mod tests {
     use super::*;
 
-    /// The width of a row of `tools`.
-    fn width(tools: &[Tool]) -> f32 {
-        let gaps: f32 = tools
-            .windows(2)
-            .map(|pair| gap_width(pair[0].group() != pair[1].group()))
-            .sum();
-        gaps + theme::TOOL_BUTTON * tools.len() as f32
-    }
-
     #[test]
-    fn a_wide_row_shows_every_tool_and_no_overflow() {
-        let all = width(&Tool::ALL);
-        assert_eq!(fit(&Tool::ALL, all), Tool::ALL.len());
-        assert_eq!(fit(&Tool::ALL, all + 400.0), Tool::ALL.len());
-        assert_eq!(fit(&[], 0.0), 0);
-    }
-
-    #[test]
-    fn a_narrow_row_never_passes_its_edge_with_the_overflow_button() {
-        let more = gap_width(true) + theme::TOOL_BUTTON;
-        let all = width(&Tool::ALL);
-        let mut last = Tool::ALL.len();
-        let mut avail = all - 1.0;
-        while avail > -1.0 {
-            let shown = fit(&Tool::ALL, avail);
-            assert!(shown < Tool::ALL.len(), "{avail}");
-            assert!(shown <= last, "a narrower row shows no more");
-            if shown > 0 {
-                assert!(width(&Tool::ALL[..shown]) + more <= avail, "{avail}: {shown}");
-            }
-            last = shown;
-            avail -= 7.0;
-        }
-        assert_eq!(fit(&Tool::ALL, 0.0), 0);
-    }
-
-    #[test]
-    fn the_editing_tools_end_at_show_and_the_groups_run_in_order() {
-        assert_eq!(Tool::ALL[Tool::EDITING - 1], Tool::Show);
+    fn the_tool_groups_run_in_order() {
         let mut groups: Vec<Group> = Tool::ALL.iter().map(|t| t.group()).collect();
         groups.dedup();
         assert_eq!(groups, [Group::Mode, Group::Transform, Group::Snap, Group::Place, Group::View]);

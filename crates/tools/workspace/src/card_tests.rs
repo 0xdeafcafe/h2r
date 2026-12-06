@@ -164,3 +164,12 @@ fn card_shipped_cards_cover_every_halo1_level() {
         (builder(Kind::Card).unwrap().check)(&job).unwrap_or_else(|e| panic!("{source}: {}", e.why));
     }
 }
+
+/// A card's level is the store's Halo 1 entry even when a retail map has
+/// the same stem; a qualified one is kept.
+#[test]
+fn a_cards_level_is_read_as_halo1s() {
+    assert_eq!(crate::card::halo1_level("beavercreek"), "halo1/beavercreek");
+    assert_eq!(crate::card::halo1_level("halo1/beavercreek"), "halo1/beavercreek");
+    assert_eq!(crate::card::halo1_level("halo3/guardian"), "halo3/guardian");
+}

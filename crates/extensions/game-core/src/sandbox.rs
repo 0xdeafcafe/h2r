@@ -104,6 +104,17 @@ pub fn loaded(name: &str) -> Option<Built> {
         .cloned()
 }
 
+/// The cloud layer file the import converted for the map `name` when it is
+/// served from a store level's built image ([`loaded`]):
+/// `<data>/tags/<game>/levels/<stem>/clouds.yaml` (`h1store::clouds_path`;
+/// docs/tools/h1/assets/sky.md, "Clouds"). `None` for a disc map, or a name
+/// the store has no level of. The file may be absent: the level's sky has
+/// no cloud layer.
+pub fn level_clouds(data_root: &Path, name: &str) -> Option<std::path::PathBuf> {
+    loaded(name)?;
+    h1store::clouds_path(&content::store::tags_root(data_root), name.trim())
+}
+
 /// A level of the store (`<data>/tags/<game>/levels/<stem>.toml`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoreLevel {
@@ -115,6 +126,9 @@ pub struct StoreLevel {
     /// Its scenario's path: the game opens `<basename of it>.map`.
     pub scenario: String,
     pub kind: crate::level_boot::Kind,
+    /// Imported from a community map (`h1store::SourceKind::official` is
+    /// false): the map select lists it under Custom Maps.
+    pub community: bool,
 }
 
 impl StoreLevel {
@@ -131,6 +145,7 @@ fn store_level(game: h1store::key::Game, e: h1store::LevelEntry) -> StoreLevel {
             h1store::LevelKind::Multiplayer => crate::level_boot::Kind::Multiplayer,
         },
         folder: game.dir(),
+        community: !e.source.official(),
         scenario: e.scenario.path,
         stem: e.stem,
     }
@@ -229,10 +244,10 @@ mod tests {
             "stem = \"guardian\"\nkind = \"multiplayer\"\nsource = \"disc\"\nsandbox = \"halo2\"\nscenario = \"scnr:halo3\\\\levels\\\\multi\\\\guardian\\\\guardian\"\n",
         )
         .unwrap();
-        let got = store_levels(&d);
+        let levels = store_levels(&d);
         let _ = std::fs::remove_dir_all(&d);
         let got: Vec<(&str, &str, &str, crate::level_boot::Kind)> =
-            got.iter().map(|l| (l.stem.as_str(), l.map(), l.folder, l.kind)).collect();
+            levels.iter().map(|l| (l.stem.as_str(), l.map(), l.folder, l.kind)).collect();
         assert_eq!(
             got,
             [
@@ -241,5 +256,9 @@ mod tests {
                 ("island_v2", "island", "halo1", crate::level_boot::Kind::Multiplayer),
             ]
         );
+        // Only the community map's level (source `ce`) is the community's.
+        let community: Vec<&str> =
+            levels.iter().filter(|l| l.community).map(|l| l.stem.as_str()).collect();
+        assert_eq!(community, ["island_v2"]);
     }
 }

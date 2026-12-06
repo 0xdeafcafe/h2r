@@ -41,7 +41,7 @@ fn thunk_1c83c0<'a>(
 /// machine is a client; the teardown once when AI goes off; otherwise the six
 /// systems in retail order and the "ran" byte.
 pub async fn ai_update(cx: &mut AiCx<'_>) {
-    if cx.ai.globals.enabled() == 0 {
+    if crate::lifecycle::walkthrough() || cx.ai.globals.enabled() == 0 {
         return;
     }
     if cx.is_client() {

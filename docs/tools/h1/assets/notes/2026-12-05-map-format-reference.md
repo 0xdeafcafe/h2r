@@ -146,9 +146,10 @@ Material (`0x100`):
 | `28`.. | ambient colour, distant lights, reflection tint, shadow vector and colour | S: not used |
 | `b0`, `b4` | u16 vertex type (1), u32 vertex count | V (count) |
 | `c0` | address of the vertex buffer resource (12 bytes) in the first array | V |
-| `c4`, `c8` | u16 lightmap vertex type (3), u32 count (= vertex count) | V |
+| `c4`, `c8` | u16 lightmap vertex type (3), u32 count (= vertex count; `0` on an unlit PC material) | V |
 | `d4` | address of the lightmap vertex buffer resource, second array | V |
-| `ec` | data reference to the compressed vertices: `32 x count`, plus `8 x count` when lit | V |
+| `d8` | data reference (size, flags, file offset, address `e4`) to the uncompressed vertices: `56 x b4` plus `20 x c8`. Empty on the Xbox; Halo PC's and CE's only vertices | V: PC |
+| `ec` | data reference to the compressed vertices: `32 x count`, plus `8 x count` when lit. Empty on Halo PC | V |
 
 The two header arrays hold one 12-byte resource per material (`0x41` on
 beavercreek, 65 materials; the resource layout is not read). Rendered
@@ -156,6 +157,19 @@ vertex (32 bytes): position 3 x f32; normal, binormal, tangent (u32 packed
 signed 11:11:10, x bits 0-10, y 11-21, z 22-31); texture coordinate 2 x f32.
 Lightmap vertex (8 bytes): packed incident direction, coordinate 2 x i16
 over 32767. All rendered vertices come first, then all lightmap vertices.
+
+Uncompressed (Halo PC, CE; `d8`): rendered vertex (56 bytes) position,
+normal, binormal, tangent (3 x f32 each), texture coordinate 2 x f32;
+lightmap vertex (20 bytes) incident direction 3 x f32, coordinate 2 x f32.
+Same order: all rendered, then all lightmap vertices. The data is inline in
+the BSP region (address inside it), not in the map's model data region;
+the region header's two vertex blocks are zero. `StructureBsp::lightmaps`
+packs each vector 11:11:10 (`bsp::pack_normal`, components clamped to
+[-1, 1] and rounded) and keeps the float coordinates. V on the six Halo PC
+levels (build 609): all 1,348 materials have `d8` size exactly
+`56 x b4 + 20 x c8` with `c8` 0 or `b4` and `ec` empty; on dangercanyon and icefields, normals unit to
+1e-7; some binormals and tangents are zero vectors; incident directions are
+not unit (up to 0.47 short); lightmap coordinates in [0.002, 0.997].
 
 ### Collision BSP (`0x60`)
 

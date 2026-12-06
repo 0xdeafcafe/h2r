@@ -29,6 +29,51 @@ pub struct H1Map {
     tags: Vec<Tag>,
     resources: ResourceMaps,
     bump_palette: Option<crate::BumpPalette>,
+    /// Why there is no bump palette, when the opener said
+    /// ([`H1Map::without_bump_palette`]).
+    no_bump_palette: Option<String>,
+}
+
+/// Where a tag a resource map holds was found ([`H1Map::resolve`]).
+#[derive(Debug)]
+pub enum Resolved<'a> {
+    /// In the resource map of `kind`, by the tag's path: its bytes.
+    Resource {
+        /// Which resource map.
+        kind: ResourceKind,
+        /// The resource's bytes.
+        bytes: &'a [u8],
+    },
+    /// A text tag, in a text donor's inline copy of the same group and path.
+    Donor {
+        /// The donor's label.
+        label: &'a str,
+        /// The donor map.
+        map: &'a H1Map,
+        /// Its tag.
+        tag: &'a Tag,
+    },
+}
+
+/// Where a map's references into resource maps resolve
+/// ([`H1Map::resource_report`]).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct ResourceReport {
+    /// Each source (a resource map's path, or `<donor> (inline)`) with how
+    /// many references it resolved, in first-met order.
+    pub resolved: Vec<(String, usize)>,
+    /// Each reference that resolves nowhere: its named error.
+    pub unresolved: Vec<String>,
+}
+
+impl ResourceReport {
+    /// One line: the counts by source, then how many did not resolve.
+    pub fn line(&self) -> String {
+        let mut parts: Vec<String> =
+            self.resolved.iter().map(|(s, n)| format!("{n} from {s}")).collect();
+        parts.push(format!("{} unresolved", self.unresolved.len()));
+        format!("resource references: {}", parts.join(", "))
+    }
 }
 
 /// Bytes of a `snd!` header: the part of a Custom Edition sound resource
@@ -50,6 +95,13 @@ pub fn parse_header(h: &[u8]) -> Result<Header> {
         ));
     }
     let version = u(4);
+    if version == PC_RETAIL_VERSION {
+        return Err(Error::Unsupported(format!(
+            "cache version {version} is a retail Halo PC (2004) map; this reader reads the \
+             Custom Edition build of the PC maps (version {CE_VERSION}) and Halo 1 Xbox maps \
+             (version {VERSION})"
+        )));
+    }
     if Version::from_raw(version).is_none() {
         return Err(Error::Unsupported(format!(
             "cache version {version}; this reader reads Halo 1 Xbox maps (version {VERSION}) \
@@ -109,6 +161,32 @@ impl H1Map {
         self
     }
 
+    /// The resource maps this map's tags live in, with how many tags each
+    /// holds: a Custom Edition tag held wholly by a resource map
+    /// ([`Tag::resource`]: `bitm`, `font`, `ustr`, `hmt `), and an external
+    /// `snd!`, whose pitch ranges and samples are in `sounds.map`. Kinds no
+    /// tag uses are left out; an Xbox map uses none.
+    pub fn resource_tags(&self) -> Vec<(ResourceKind, usize)> {
+        if self.version != Version::CustomEdition {
+            return Vec::new();
+        }
+        ResourceKind::ALL
+            .into_iter()
+            .map(|kind| {
+                let n = self
+                    .tags
+                    .iter()
+                    .filter(|t| {
+                        ResourceKind::of_group(t.group) == Some(kind)
+                            && (t.resource.is_some() || (t.group == Group::SOUND && t.external))
+                    })
+                    .count();
+                (kind, n)
+            })
+            .filter(|&(_, n)| n > 0)
+            .collect()
+    }
+
     /// Which build wrote this map.
     pub fn version(&self) -> Version {
         self.version
@@ -124,7 +202,21 @@ impl H1Map {
     /// `crate::disc::Disc::bump_palette`).
     pub fn with_bump_palette(mut self, palette: Option<crate::BumpPalette>) -> Self {
         self.bump_palette = palette;
+        self.no_bump_palette = None;
         self
+    }
+
+    /// This map with no bump palette, for the reason `why` (a P8 bump
+    /// image's conversion fails with it).
+    pub fn without_bump_palette(mut self, why: impl Into<String>) -> Self {
+        self.bump_palette = None;
+        self.no_bump_palette = Some(why.into());
+        self
+    }
+
+    /// Why the map has no bump palette, when its opener said.
+    pub fn no_bump_palette(&self) -> Option<&str> {
+        self.no_bump_palette.as_deref()
     }
 
     /// The P8 bump palette, when the map was opened with one.
@@ -217,6 +309,7 @@ impl H1Map {
             tags: Vec::new(),
             resources: ResourceMaps::none(),
             bump_palette: None,
+            no_bump_palette: None,
         };
         if map.index.tag_count > MAX_TAGS {
             return Err(Error::Invalid(format!("{} tags", map.index.tag_count)));
@@ -251,7 +344,7 @@ impl H1Map {
                 grandparent: Group(u(0x08)),
                 id,
                 name_address,
-                name: map.read_cstr(name_address)?,
+                name: tag_path(&map.read_cstr(name_address)?),
                 data_address: u(0x14),
                 external,
                 resource,
@@ -322,11 +415,13 @@ impl H1Map {
             .ok_or(Error::TagNotFound)
     }
 
-    /// The tag with this group and name (case-insensitive, as the engine).
+    /// The tag with this group and name (case-insensitive, as the engine;
+    /// a doubled separator is one, [`tag_path`]).
     pub fn find(&self, group: Group, name: &str) -> Option<&Tag> {
+        let name = tag_path(name);
         self.tags
             .iter()
-            .find(|t| t.group == group && t.name.eq_ignore_ascii_case(name))
+            .find(|t| t.group == group && t.name.eq_ignore_ascii_case(&name))
     }
 
     /// The scenario tag the index header names.
@@ -356,8 +451,11 @@ impl H1Map {
     /// resource map ([`Tag::resource`]) that resource's bytes, whose block
     /// addresses are offsets into them (see [`H1Map::tag_view`]).
     pub fn tag_data(&self, tag: &Tag) -> Result<&[u8]> {
-        if let Some(index) = tag.resource {
-            return self.resource_data(tag.group, index);
+        if tag.resource.is_some() {
+            return match self.resolve(tag)? {
+                Resolved::Resource { bytes, .. } => Ok(bytes),
+                Resolved::Donor { map, tag, .. } => map.tag_data(tag),
+            };
         }
         let r = tag.data.clone().ok_or(Error::NoTagData)?;
         Ok(&self.data[r])
@@ -366,21 +464,106 @@ impl H1Map {
     /// The bytes and addresses to read `tag`'s own structure with: the tag
     /// data space and the tag's address in it, or for a tag in a resource map
     /// the resource's bytes at address 0, where its blocks' addresses are
-    /// offsets from the start of the resource.
+    /// offsets from the start of the resource (or, for a text tag a
+    /// [`crate::resource::TextDonor`] holds, the donor's tag data space).
     pub fn tag_view(&self, tag: &Tag) -> Result<(Space<'_>, u32)> {
-        match tag.resource {
-            Some(index) => Ok((Space::new(self.resource_data(tag.group, index)?, 0), 0)),
-            None => {
-                self.tag_data(tag)?;
-                Ok((self.metadata(), tag.data_address))
-            }
+        if tag.resource.is_none() {
+            self.tag_data(tag)?;
+            return Ok((self.metadata(), tag.data_address));
+        }
+        match self.resolve(tag)? {
+            Resolved::Resource { bytes, .. } => Ok((Space::new(bytes, 0), 0)),
+            Resolved::Donor { map, tag, .. } => map.tag_view(tag),
         }
     }
 
-    fn resource_data(&self, group: Group, index: u32) -> Result<&[u8]> {
-        let kind = ResourceKind::of_group(group)
-            .ok_or_else(|| Error::Invalid(format!("a {group} tag is not in a resource map")))?;
-        self.resources.get(kind)?.data(index)
+    /// Where a tag a resource map holds ([`Tag::resource`]) is, found by
+    /// its path, never by the index the map stores: in its resource map;
+    /// for a text tag with no `loc.map`, in the first text donor holding
+    /// the tag's group and path. Not found is a named error.
+    pub fn resolve(&self, tag: &Tag) -> Result<Resolved<'_>> {
+        let kind = ResourceKind::of_group(tag.group).ok_or_else(|| {
+            Error::Invalid(format!("a {} tag is not in a resource map", tag.group))
+        })?;
+        let res = &self.resources;
+        if kind != ResourceKind::Loc || res.has(ResourceKind::Loc) {
+            let map = res.get(kind)?;
+            if let Some(index) = map.find(&tag.name) {
+                return Ok(Resolved::Resource {
+                    kind,
+                    bytes: map.data(index)?,
+                });
+            }
+            if kind != ResourceKind::Loc {
+                return Err(Error::Invalid(format!(
+                    "{} \"{}\": {} has no resource by that path",
+                    tag.group,
+                    tag.name,
+                    res.place(kind)
+                )));
+            }
+        }
+        for d in res.text_donors() {
+            if let Some(t) = d.map.find(tag.group, &tag.name).filter(|t| t.resource.is_none()) {
+                return Ok(Resolved::Donor {
+                    label: &d.label,
+                    map: &d.map,
+                    tag: t,
+                });
+            }
+        }
+        let looked: Vec<&str> = res.text_donors().iter().map(|d| d.label.as_str()).collect();
+        Err(Error::Invalid(format!(
+            "{} \"{}\" is a loc.map text tag: {} and no inline copy has it (looked in {})",
+            tag.group,
+            tag.name,
+            if res.has(ResourceKind::Loc) {
+                format!("{} has no resource by that path", res.place(ResourceKind::Loc))
+            } else {
+                format!("{} is not there", res.place(ResourceKind::Loc))
+            },
+            if looked.is_empty() { "none given".to_string() } else { looked.join(", ") }
+        )))
+    }
+
+    /// Where each of this map's references into resource maps resolves
+    /// ([`H1Map::resolve`] for the tags a resource map holds, `sounds.map`
+    /// by path for an external `snd!`), counted by source, and those that
+    /// resolve nowhere, each named once. On borrowed resource maps a local
+    /// `bitm` with pixels stored by offset into its own `bitmaps.map` does
+    /// not resolve. Empty for an Xbox map.
+    pub fn resource_report(&self) -> ResourceReport {
+        let mut out = ResourceReport::default();
+        if self.version != Version::CustomEdition {
+            return out;
+        }
+        let mut count = |source: String| {
+            match out.resolved.iter_mut().find(|(s, _)| *s == source) {
+                Some((_, n)) => *n += 1,
+                None => out.resolved.push((source, 1)),
+            }
+        };
+        let mut unresolved = Vec::new();
+        for t in &self.tags {
+            if t.resource.is_some() {
+                match self.resolve(t) {
+                    Ok(Resolved::Resource { kind, .. }) => count(self.resources.place(kind)),
+                    Ok(Resolved::Donor { label, .. }) => count(format!("{label} (inline)")),
+                    Err(e) => unresolved.push(e.to_string()),
+                }
+            } else if t.group == Group::SOUND && t.external {
+                match self.sound_blocks(t) {
+                    Ok(_) => count(self.resources.place(ResourceKind::Sounds)),
+                    Err(e) => unresolved.push(e.to_string()),
+                }
+            } else if t.group == crate::bitmap::BITM && self.resources.is_borrowed() {
+                if let Err(e) = crate::bitmap::Bitmap::read(self, t) {
+                    unresolved.push(e.to_string());
+                }
+            }
+        }
+        out.unresolved = unresolved;
+        out
     }
 
     /// `size` bytes at `offset` in a resource map: where a Custom Edition
@@ -396,21 +579,42 @@ impl H1Map {
     /// (the tag's own header holds address 0 for its first block). `None` on
     /// Xbox, where they are in the tag data.
     pub fn sound_blocks(&self, tag: &Tag) -> Result<Option<Space<'_>>> {
+        Ok(self
+            .sound_resource(tag)?
+            .map(|blob| Space::new(&blob[SND_HEADER_LEN..], 0)))
+    }
+
+    /// A Custom Edition external `snd!`'s copy of its `0xa4`-byte header in
+    /// `sounds.map` (found by the tag's path). The map's own header has
+    /// the sample rate (`+0x06`), encoding (`+0x6c`) and compression
+    /// (`+0x6e`) zeroed; the copy has them. `None` on Xbox and for a local
+    /// sound.
+    pub fn sound_resource_header(&self, tag: &Tag) -> Result<Option<&[u8]>> {
+        Ok(self.sound_resource(tag)?.map(|blob| &blob[..SND_HEADER_LEN]))
+    }
+
+    fn sound_resource(&self, tag: &Tag) -> Result<Option<&[u8]>> {
         if self.version != Version::CustomEdition || !tag.external {
             return Ok(None);
         }
         let sounds = self.resources.get(ResourceKind::Sounds)?;
         let index = sounds.find(&tag.name).ok_or_else(|| {
-            Error::Invalid(format!("sounds.map has no resource for {}", tag.name))
+            Error::Invalid(format!(
+                "snd! \"{}\": {} has no resource by that path",
+                tag.name,
+                self.resources.place(ResourceKind::Sounds)
+            ))
         })?;
         let blob = sounds.data(index)?;
-        let rest = blob.get(SND_HEADER_LEN..).ok_or(Error::Bounds {
-            what: "sound resource",
-            offset: SND_HEADER_LEN as u64,
-            size: 0,
-            limit: blob.len() as u64,
-        })?;
-        Ok(Some(Space::new(rest, 0)))
+        if blob.len() < SND_HEADER_LEN {
+            return Err(Error::Bounds {
+                what: "sound resource",
+                offset: SND_HEADER_LEN as u64,
+                size: 0,
+                limit: blob.len() as u64,
+            });
+        }
+        Ok(Some(blob))
     }
 
     /// `len` bytes at a tag data address.

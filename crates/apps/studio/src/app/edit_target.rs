@@ -63,6 +63,7 @@ pub struct EditState {
     /// The change the picker was opened for.
     held: Option<TagAction>,
     pub(super) held_asset: Option<super::assets::CreateAsset>,
+    pub(crate) new_tag: Option<super::assets::NewTagDraft>,
     held_save: Option<HeldSave>,
     /// The tags this session has changed, by `group:path`.
     touched: BTreeSet<String>,

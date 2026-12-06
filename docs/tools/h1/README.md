@@ -1,6 +1,7 @@
 # Halo 1
 
-Halo 1 (Halo: Combat Evolved, Xbox, plus six Custom Edition maps) runs in the
+Halo 1 (Halo: Combat Evolved, Xbox, plus Halo PC's six levels and community
+Custom Edition maps, all in Custom Edition's format) runs in the
 Halo 2 engine. No Halo 1 engine code is ported and the Halo 1 XBE is not
 recompiled: its data is read from your own disc image, converted once into the
 tag store, and each level is built for the chosen sandbox when it loads. Where
@@ -89,6 +90,11 @@ converts Halo 1 maps too ([editor-guide.md](../../apps/studio/guide/editor-guide
 | Area | Gap | State | Page |
 |---|---|---|---|
 | Import | Xbox disc import on real data | written, not run end to end; CE import is run | [asset-store.md](asset-store.md) |
+| Import, PC | Halo PC and Yoyorast Island V2 import on real data | written, not run end to end (`pc`, borrowed resource maps, text donors) | [asset-store.md](asset-store.md) |
+| Import, PC | Ogg Vorbis sounds (41 in Halo PC's `sounds.map`; `plasma_cannon_overheat` has no Xbox twin) | decoded and stored as Xbox ADPCM; the fuel rod gun's overheat not heard in a run | [sounds.md](assets/sounds.md) |
+| Import, PC | `infinity_sign_bump`, the one PC `P8Bump` image | expands through the Xbox disc's palette; without the disc, a named error; `haloce.exe`'s own table not checked | [bitmaps.md](assets/bitmaps.md#p8-bump-on-halo-pc) |
+| Import, PC | three text paths no `ui.map` holds (both `pause_game_options`, `var_kill_penalty`) | named error if read | [text.md](campaign/text.md) |
+| Import, PC | retail Halo PC (cache version 7) maps | refused by name; none at hand | [map-format.md](assets/map-format.md#halo-pc-maps) |
 | Import | build time on a miss, stored `snd!`/`unic`/`sky ` read-back, package set over a built level | unmeasured or not applied | [asset-store.md](asset-store.md) |
 | Cards | every level card rendered and reviewed | not rendered on the real store | [level-cards.md](level-cards.md) |
 | Assets | a10 grey slab (sky over walls when the cryo bay forces sky 0), masked star layers | open | [sky.md](assets/sky.md) |
@@ -106,4 +112,8 @@ converts Halo 1 maps too ([editor-guide.md](../../apps/studio/guide/editor-guide
 | Physics | the step is not built past the oracle rig (slice 1 of 19); the game-thread tick, per-vehicle `phys` path and ramming damage unverified | design | [h1-physics.md](../../rewrites/h1-physics.md) |
 | Physics | island solve "LIFO block does not fit" | open, in sim-havok | [h1-physics.md](../../rewrites/h1-physics.md) |
 | Shaders | slices 1, 2 and 7 (`spla`) built; `schi`, `scex`, `sotr`, `swat`, `soso`, `sgla`, `senv`, `smet` draw the placeholder; first-person parts not built | partly built | [h1-shaders.md](../../rewrites/native-render/h1-shaders.md) |
+| Graphics | Rebaked lightmaps: the game's bake reads a store level from its served image; the bundle then carries the sky's sun to Dynamic and Sun Glare | built, not run in a game ([notes/graphics.md](notes/graphics.md)) | [gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md) |
+| Graphics | Clouds: each level's sky cloud layer converted at import to `clouds.yaml` | built for two-map cloud shaders, not run on the disc or in a game | [sky.md](assets/sky.md) |
+| Graphics | object shadows (Retail, High, Ultra) and Vibey's sun shadows: no caster's lighting sample reaches retail's 0.09 (the Warthog's is grey, 0.12 primary) | open: the object lighting the converted lightmap gives | [notes/graphics.md](notes/graphics.md) |
+| Graphics | Reflections: Halo 1 water (`swat`) draws the placeholder, so no lake mirror | open | [h1-shaders.md](../../rewrites/native-render/h1-shaders.md) |
 | Shared map | one shared Halo 1 cache | design, nothing built | [shared-map.md](../../extensions/h1-runtime/shared-map.md) |

@@ -169,6 +169,7 @@ mod store_import {
             only: &[],
             need_halo2: halo2,
             dry_run: false,
+            verify_memo: false,
         };
         let sum = import(&req, &mut |s| println!("{s}")).unwrap();
         assert!(!sum.sources.is_empty());
@@ -210,8 +211,13 @@ mod store_import {
             only: &[],
             need_halo2: halo2,
             dry_run: false,
+            // Every tag the memo would put is converted too and compared
+            // ("Conversion memo"): a map sharing a shader or an object
+            // with an earlier one puts the same keys, inputs and bytes.
+            verify_memo: true,
         };
         let sum = import(&req, &mut |s| println!("{s}")).unwrap();
+        assert_eq!(sum.memo_mismatches, Vec::<String>::new());
         every_level_is_entered_or_named(&data, &sum);
         let disc = sum
             .sources
@@ -222,7 +228,7 @@ mod store_import {
         assert!(
             sum.sources
                 .iter()
-                .all(|s| s.kind != h1store::SourceKind::CustomEdition
+                .all(|s| !s.kind.is_pc_file()
                     || !sum.skipped.iter().any(|k| k.stem == s.stem)),
             "a CE map the disc has is skipped, not imported"
         );

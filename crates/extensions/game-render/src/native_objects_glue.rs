@@ -3087,9 +3087,19 @@ impl native_render::stage::Stage for ObjectsPass {
     fn record_mirrored(
         &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
     ) -> native_render::stage::StageWork {
+        // A reflection that cannot draw its objects shows the world without
+        // them; the frame goes on (a gap, logged once per reason).
         match self.mirrored_packets(t, request) {
             Ok(draws) => native_render::stage::StageWork::Draws(draws),
-            Err(why) => unimplemented!("objects mirror: {why}"),
+            Err(why) => logging::gap!(
+                native_render::stage::StageWork::Draws(gfx::external::ExternalDraws {
+                    ranges: 0,
+                    packets: Vec::new(),
+                    discards: false,
+                    writes: Vec::new(),
+                }),
+                "objects mirror: {why}; the reflection draws no objects"
+            ),
         }
     }
 
@@ -3231,6 +3241,11 @@ impl ObjectsPass {
             }
             (*model, draw)
         }).collect();
+        // Every object outside the mirror's (or a probe face's) frustum: it
+        // draws none, which is no error.
+        if turned.is_empty() {
+            return Ok(gfx::external::ExternalDraws { ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new() });
+        }
         let view = ViewInputs { size: t.size, ..*request };
         // The sun's block holds the view's rows, not the mirror's: the
         // reflection keeps retail's colour, as the world's does.

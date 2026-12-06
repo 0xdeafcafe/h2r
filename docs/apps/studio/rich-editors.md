@@ -122,21 +122,23 @@ rule:
 
 ### Colours
 
-**What the user does.** Every colour field shows a swatch and its
-stored numbers (three or four floats, or the packed word in hex), and a
-click on the swatch opens the picker dialog: a saturation and value
-square, a hue bar, an alpha bar over a checkerboard when the field has
-alpha, RGB, HSV and hex entry, the value in the file beside the new one
-(the picker's reference colour, and both as `#aarrggbb` under it), a row
-of recent colours and a saved palette (**Save colour**, **Remove from
-saved**; a click on either row applies that colour). The swatch's
-right-click menu has **Copy** and **Paste**, which carry a `#aarrggbb`
-string between any two colour fields, converting form: a form without
-alpha drops it, and an `hdr_rgb` field keeps its intensity. A drag is one
-undo step and puts the colour at the head of the recent row. The recent
-colours (12) and the saved palette (24) are `fields::Settings`, saved
-with the layout as `RecentColour=` and `SavedColour=` lines of the
-`[Studio][Tags]` ini section; the copied colour is not saved.
+Every colour field shows a swatch and its stored values. Float
+channels are labelled **R**, **G**, **B**, and **A** when present.
+Packed values are shown in hex. Click the swatch to open the picker,
+which has a saturation and value square, a hue bar, an alpha bar over
+a checkerboard when the field has alpha, RGB, HSV and hex entry, the
+original and current values as `#aarrggbb`.
+
+Click a recent or saved swatch to apply it. **Save colour** adds a
+swatch to the palette and **Remove from saved** removes it. In the
+swatch's right-click menu, **Copy** and **Paste** carry a `#aarrggbb`
+string between colour fields. A form without alpha drops that channel
+and an `hdr_rgb` field keeps its intensity.
+
+Each drag in the picker creates one undo step and adds the result to
+recent colours. The 12 recent colours and 24 saved colours in
+`fields::Settings` persist as `RecentColour=` and `SavedColour=` lines
+of the `[Studio][Tags]` layout section.
 
 The code is `fields::colour` (`crates/apps/studio/src/fields/colour.rs`):
 `form` (a field's form), `decode` and `encode` (stored bytes and the
@@ -412,6 +414,12 @@ and stays a viewer with a working preview.
 
 ### Scripts
 
+The embedded source editor has **Save script** to check and compile into
+the editor's map. **Apply to test** compiles the draft and reloads Studio's
+running test of that scenario. Zed and VS Code use a working copy checked
+on save. **Ask AI** edits the draft, with a summary, Review diff and Undo.
+The draft still goes through the compiler when saved or applied.
+
 **What the user does.** With a map open, the Map tool's **Scripts** tab
 lists the scenario's globals (name, type) and scripts (name, kind,
 return type), with a search over names and source, and counts the free
@@ -427,10 +435,10 @@ builtin of the executable as its call form, `(name <short> <object>)`,
 with where the name comes from (below); an unnamed one is
 `(#builtin:<index> ...)`. **Script documentation** picks the listing
 builtin names may come from, with a file dialog, and says what it
-named. **Edit** puts the shown definition's source in a text box; **Compile**
-writes it into the map's tables as one undo step, **Check** says what it
-would do without writing, and **Undo compile** and **Redo compile** step
-through the compiles. A definition the map has is replaced where it is; a
+named. **Edit** puts the shown definition's source in a text box. **Save
+script** writes it into the map's tables as one undo step. **Check** reports
+what would change. **Undo compile** and **Redo compile** step through the
+compiles. A definition the map has is replaced where it is; a
 new one is added at the end of its table; no other definition's nodes
 change. The result shows under the buttons: the definitions, nodes used,
 slots reused and added, new string bytes, free nodes left, and a line

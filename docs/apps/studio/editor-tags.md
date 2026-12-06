@@ -181,7 +181,7 @@ The naming rules live in `app/tag_api/names.rs`.
 | --- | --- |
 | Browse a collection | Choose **Folders**, **Kind**, **Level / map** or **Used by**. Folders follow the tag paths. |
 | Narrow the list | Type part of a name, path or group. `blstr group:weap in:example` matches the blaster in the example map. **AND** requires every word. **OR** accepts any word. Both apply the filters. |
-| Return to a tag | **Add favourite** in the tag header saves a bookmark. Open **Favourites** or **Recent** in the tree. Studio stores bookmarks for the source under the data root in `studio/tag-bookmarks.json`. |
+| Return to a tag | **Tag > Add favourite** on the tag sheet saves a bookmark. Open **Favourites** or **Recent** in the tree. Studio stores bookmarks for the source under the data root in `studio/tag-bookmarks.json`. |
 | Jump from another tool | Cmd+P (Ctrl+P on other platforms) opens the command bar in **Quick open** mode. Prefix a query with `#` to see only tags. Names, paths and filters use the same fuzzy search. |
 | Find a field value | Enter a value in the same box and choose **Find values**. Studio searches decoded fields and nested list elements in the background, including unsaved tag edits. A result opens its map, tag and field. A reference hit also opens its target. Narrow searches that reach the 200-hit limit. |
 | Follow a reference | **About this tag** lists **Uses** and **Used by**. Open a target or its referring tag. A typed incoming link also focuses the source field. |
@@ -353,14 +353,15 @@ sets any value the field's width holds.
 A switches row shows `1 of 2 on:
 Loud` and opens to the named bits as checkboxes in two columns, then the
 rest folded as **Unnamed bits**, each `Bit N` (shown directly when no
-bit is named). A tag reference or datum shows the kind and the tag's last
-path segment (`Model  blaster`; the whole path on hover), then its
-buttons (`fields/reference.rs`):
+bit is named). A tag reference or datum shows the tag's last path
+segment and kind (such as `blaster · Model`), with the whole path on
+hover. **Open tag** and **Choose tag...** are on the row. **More** holds
+the other actions (`fields/reference.rs`):
 
 | Button | What it does | Off when |
 |---|---|---|
-| **...** | opens the pick dialog: **No tag**, then every tag of the allowed groups (and their child groups), searched by words of `group:name` as the tag tree is, with a `Kind` row when several kinds are allowed | the row is read-only |
-| **Open** | shows the tag it names | it names no tag, or one the map lacks |
+| **Choose tag...** | opens the pick dialog with **No tag** and searchable tags of the allowed groups (including child groups). A **Kind** row appears when the field accepts several kinds | the row is read-only |
+| **Open tag** | shows the tag it names | it names no tag, or one the map lacks |
 | **Import...** | replaces the tag it names with a bundle's (`Action::TagImport` with that tag as the target), one undo step. The Tags tool only | it names no tag, the tag it names is read-only, or no file dialog can open |
 | **Clear** | sets the reference to no tag and keeps its kind, one undo step | the row is read-only, or it names no tag already |
 
@@ -374,14 +375,15 @@ lists.
 
 The Tags tool draws a tag as one page (`fields/form.rs`,
 `PanelRoot::Tags`): every list is a bar on the page, so a tag reads top
-to bottom on one scroll.
+to bottom on one scroll. Scalar inputs and short choices stay compact in
+the value column. Multi-part values have room to show their components.
 
 ```
  [In project]  [Expand all] [Collapse all]
  Speed            [ 2.5000 ]
  Mode             [ Auto ]
  v Parts          [0  kit]  1 of 2
-     [+ Add] [Insert] [Duplicate] [Delete] [Delete all] [Open alone] [Show bytes]
+     [+ Add] [Insert] [Duplicate] [Move up] [Move down] [Copy / Paste] [Open alone] [More]
      Item           Item collection  kit   [...] [Open] [Import...] [Clear]
      Value          [ 7 ]
  > Sounds         [0  fire]  1 of 3
@@ -392,16 +394,19 @@ to bottom on one scroll.
 
 | Piece | Behaviour | Code |
 |---|---|---|
-| Bar | a framed line with the list's name; a click folds or opens it. Folded at first | `fields/block_bar.rs` |
+| Bar | a section row with the list's name and a fill on selection or hover. Click to fold or open it | `fields/block_bar.rs` |
+| Reorder | **Move up** and **Move down** move the shown item and keep it selected. Drag between rows in the element picker to move farther | `fields/block_bar.rs` |
+| Copy and paste | **Copy / Paste** copies the shown element or the whole block and pastes before the shown item or at the end. Empty blocks offer **Paste**. Pasted elements use compatible layouts and start with empty nested lists | `fields/block_bar.rs`, `app/interact.rs` |
+| Copy several fields | Cmd/Ctrl-click a row's label adds or drops it, Shift-click picks the rows from the last one picked (the selected-row fill marks them; lists are not picked). Cmd+C or the row menu's **Copy N fields** copies them, with their relative path, label, kind and value, as readable JSON on the system clipboard. Cmd+V or **Paste N fields** (the same menu) opens a review: each change as old to new, then the fields skipped and why (no match, kind mismatch, read-only, value refused). **Paste** applies them as one undo step, in the edit scope and only where the tag may be written. A plain click or Esc drops the picked rows. Fields match by name and kind, else by label and kind, so they paste onto another element of the list, the same tag, or another tag of the group | `fields.rs` (`Cx::click`, `Cx::row_menu`), `fields/paste.rs`, `app/field_clip.rs` |
 | Element drop-down | the button names the element shown (`0  kit`, `fields::row::element_text`); it opens a popup of the list's element rows, with a filter past 12 elements; a pick shows that element and opens the bar | `Cx::element_picker` |
 | Position | `1 of 2`, or `Empty`; the list's size and room on hover | `form::position` |
 | **Add** | a blank element at the end, which becomes the one shown | `BlockOp::Add` |
 | **Insert** | a blank element before the one shown | `BlockOp::Insert` |
 | **Duplicate** | a copy of the one shown, after it | `BlockOp::Duplicate` |
 | **Delete** | removes the one shown; the element that moved down is shown, else the last | `BlockOp::Remove` |
-| **Delete all** | removes every element | `BlockOp::Clear` |
+| **More → Delete all** | removes every element | `BlockOp::Clear` |
 | **Open alone** | the drill-down: the element as the whole panel under breadcrumbs (below). On the open map only | `NavAction::Go` |
-| **Show bytes** | the element's bytes in the Bytes lens | `PanelState::bytes` |
+| **More → Show bytes** | the element's bytes in the Bytes lens | `PanelState::bytes` |
 | Section note | a section whose embedded struct has `doc="..."` shows that text in a box under the section's rule | `Layout::section_notes`, `form::note` |
 | **Expand all**, **Collapse all** | open every list of the element shown; fold them and the lists inside them | `Cx::form_head` |
 | **In project** chip | the tag differs from the disc's (below) | `form::project_chip` |
@@ -456,7 +461,7 @@ and `block(doc, tag, path, BlockOp)` build the `TagAction` to dispatch,
 | Delete all | `tag.block.clear {tag, path}` |
 | Fold or open a bar, pick its element, read the bars and notes | `tag.form {tag, path?, open?, close?, all?, element?}` |
 | A reference row's buttons, and Clear | `tag.reference {tag, path, clear?}` |
-| **...** on a reference | `tag.choices` lists the dialog, `tag.set` picks |
+| **Choose tag...** on a reference | `tag.choices` lists the dialog, `tag.set` picks |
 | **Import...** on a reference | `tag.import {path, tag}` |
 | Open alone | `tag.view {path}` |
 

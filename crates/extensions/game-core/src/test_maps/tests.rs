@@ -144,6 +144,7 @@ fn a_package_is_found_in_the_list_by_its_alias() {
             sort: 10,
             path: "scenarios\\multi\\ascension\\ascension".into(),
             custom: false,
+            community: false,
         },
         crate::map_select::Map {
             id: listed().id,
@@ -151,6 +152,7 @@ fn a_package_is_found_in_the_list_by_its_alias() {
             sort: 1000,
             path: listed().path,
             custom: false,
+            community: false,
         },
     ];
     let id = "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -170,6 +172,7 @@ fn an_installed_package_is_selected_by_full_id_even_with_identical_alias_suffixe
         sort: id as i32,
         path: format!(r"t:\$c\4d5300648000000{id}\identical"),
         custom: false,
+        community: false,
     }));
     let lookup = |path: &str| {
         if path.contains("80000001") { Some(one) } else { Some(other) }

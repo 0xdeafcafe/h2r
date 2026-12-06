@@ -43,6 +43,7 @@ mod forge;
 pub mod grip;
 pub mod vr;
 pub mod vr_bench;
+pub mod vr_scene;
 pub mod render_passes;
 pub mod engine;
 pub mod sun;
@@ -350,6 +351,7 @@ pub struct Play {
     pub vr: vr::State,
     /// The VR bench's state (`play::vr_bench`).
     pub bench: vr_bench::State,
+    pub(crate) vr_scene: vr_scene::State,
     /// The Render Passes panel's tree and switches (`play::render_passes`).
     pub render_passes: render_passes::State,
 }
@@ -420,6 +422,7 @@ impl Play {
             grip: Default::default(),
             vr: Default::default(),
             bench: Default::default(),
+            vr_scene: Default::default(),
             render_passes: Default::default(),
         }
     }
@@ -778,7 +781,27 @@ impl Play {
     /// F5, the Play button and a reload's relaunch: the same start as
     /// `game.start`.
     fn launch_copy(&mut self, app: &mut App) -> Result<(), String> {
-        self.start_own(app)
+        if app.pairing.walkthrough {
+            self.start_walkthrough(app)
+        } else {
+            self.start_own(app)
+        }
+    }
+
+    pub(crate) fn walkthrough_available(app: &App) -> bool {
+        app.session.source().and_then(|source| source.open().ok())
+            .is_some_and(|map| map.header().cache_type == map::CacheType::Campaign)
+    }
+
+    fn start_walkthrough(&mut self, app: &mut App) -> Result<(), String> {
+        if !Self::walkthrough_available(app) {
+            return Err("Open a Halo 2 campaign scenario to start a walkthrough".into());
+        }
+        let mut launch = self.prepare_launch(app, true, None, None)?;
+        launch.hold = false;
+        launch.bots = None;
+        launch.walkthrough = true;
+        self.run_launch(app, launch)
     }
 
     /// The launch for the open map: writes the edited map to the scratch
@@ -860,6 +883,7 @@ impl Play {
             map_variant_file: None,
             size: self.world_size.filter(|_| editor),
             hold: editor && std::mem::take(&mut app.pairing.hold_next),
+            walkthrough: false,
         })
     }
 
@@ -874,7 +898,7 @@ impl Play {
             .resolver
             .check(session::Origin::Launched, &Endpoint::Unix(l.socket.clone()), None)
             .map_err(|why| why.to_string())?;
-        let document = package.is_none();
+        let document = package.is_none() && !stage::is_stage(&l.level);
         let spawn = if document { self.destination(app) } else { None };
         std::fs::create_dir_all(launch::scratch()).map_err(|e| format!("creating the launch log directory: {e}"))?;
         self.stop_game(app);
@@ -896,6 +920,7 @@ impl Play {
                 self.launched_h2 = crate::update::Watch::new(l.h2.clone());
                 self.own_game = Some((l.level.clone(), l.editor));
                 app.pairing.held = l.hold;
+                app.pairing.walkthrough = l.walkthrough;
                 self.own_forge = l.forge;
                 self.package_preview = package;
                 app.forge_variants.live = Default::default();
@@ -945,6 +970,7 @@ impl Play {
 
     fn child_gone(&mut self, app: &mut App) {
         self.launched_h2 = None;
+        app.pairing.walkthrough = false;
         app.update.set_game_stale(false);
         self.own_game = None;
         self.own_forge = false;
@@ -1048,6 +1074,7 @@ impl Play {
         }
         // Revalidate queued controls against the newest map, session and local unit.
         self.take_requests(app, now);
+        self.poll_vr_scene(app);
         self.send_rules_reload(app);
         self.send_maps_rescan(app);
         self.send_script_preview(app, now);
@@ -1093,8 +1120,14 @@ impl Play {
         let mut reqs = std::mem::take(&mut self.queue);
         reqs.append(&mut app.pairing.requests);
         for r in reqs {
+            if matches!(r, Request::StartPreview)
+                && (!app.pairing.hold_next || self.vr_scene.preparing() || self.vr_scene.starting())
+            {
+                app.pairing.hold_next = false;
+                continue;
+            }
             if let Some(why) = r.refusal(&self.link_view(app)) {
-                if matches!(r, Request::StartOwn) {
+                if matches!(r, Request::StartOwn | Request::StartPreview | Request::StartWalkthrough) {
                     app.pairing.start_failure = Some(why.to_owned());
                 }
                 app.error(why);
@@ -1125,8 +1158,12 @@ impl Play {
                         app.error(format!("Package preview: {why}"));
                     }
                 }
-                Request::StartOwn | Request::StartOwnVariant(_) => {
+                Request::StartOwn | Request::StartPreview | Request::StartWalkthrough | Request::StartOwnVariant(_) => {
+                    if !matches!(r, Request::StartPreview) {
+                        app.pairing.hold_next = false;
+                    }
                     let started = match &r {
+                        Request::StartWalkthrough => self.start_walkthrough(app),
                         Request::StartOwnVariant(variant) => self.start_own_variant(app, Some(variant.as_str())),
                         _ => self.start_own(app),
                     };
@@ -1151,6 +1188,7 @@ impl Play {
                         app.error(format!("Stage: {why}"));
                     }
                 }
+                Request::StartVrScene(scene) => self.start_vr_scene(app, scene),
                 Request::PreviewRules { params, hash, carrier } => {
                     if let Err(why) = self.preview_rules(app, params, hash, carrier.as_deref(), now) {
                         app.rules.reload = crate::app::rules_edit::ReloadState::Refused(why.clone());

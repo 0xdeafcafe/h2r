@@ -1,198 +1,378 @@
-//! The tag workspace's window pieces (docs/tools/workspace/tag-workspace.md,
-//! "First start"): the start page of a first run — choose the disc, see
-//! the size and the time, extract every map — and the bar the drawer's
-//! row shows while an extraction runs in the background.
+//! Studio Home and the tag repository's first-run setup
+//! (docs/tools/workspace/tag-workspace.md, "First start").
 use std::path::PathBuf;
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{StyleVar, Ui};
 
-use crate::app::App;
-use crate::theme::{self, Fonts, icon};
+use super::controls;
+use crate::app::{Action, App};
+use crate::theme::{self, Fonts};
 
-/// The start page's state: the disc chosen and the last start's answer.
+/// The view in Home, until the user enters an editor.
+#[derive(Clone, Copy, Default)]
+enum Page {
+    #[default]
+    Home,
+    Extract,
+    Maps,
+}
+
+/// A destination for the shell to open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HomeExit {
+    Repository,
+    Packages,
+    Editor,
+    NewScenario,
+}
+
+/// Input kept across frames and visits to Home.
 #[derive(Default)]
 pub struct WorkspaceUi {
+    page: Page,
     /// The disc path typed or picked.
     disc: String,
-    /// "Not now" pressed: the page stays away for this session.
-    dismissed: bool,
     /// The disc's maps and bytes, as last read for the path shown.
     summary: Option<(String, Result<(Vec<String>, u64), String>)>,
     /// Why the last Extract would not start, if it would not.
     note: Option<String>,
-}
-
-/// The discs offered before anything is typed: `H2_DISC`, then
-/// `disc/halo2.iso` in the repository.
-fn offered() -> Vec<(&'static str, PathBuf)> {
-    let mut out: Vec<(&'static str, PathBuf)> = Vec::new();
-    if let Some(p) = std::env::var_os("H2_DISC") {
-        out.push(("H2_DISC", p.into()));
-    }
-    if let Some(p) = editor_core::default_disc(None) {
-        out.push(("disc/halo2.iso", p));
-    }
-    out
+    map_filter: String,
+    source_path: String,
+    /// A loose map opens as part of opening its source.
+    opening_map: Option<PathBuf>,
 }
 
 impl WorkspaceUi {
-    /// "Not now" was pressed: the first start stays away this session.
-    pub fn dismissed(&self) -> bool {
-        self.dismissed
+    pub(super) fn home(&mut self) {
+        self.page = Page::Home;
+        self.opening_map = None;
     }
 }
 
 /// A Map Pack image beside the disc, if one is there.
 fn map_pack_beside(disc: &std::path::Path) -> Option<PathBuf> {
     let dir = disc.parent()?;
-    std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| {
-        p != disc
-            && p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.to_lowercase().contains("mappack") && n.to_lowercase().ends_with(".iso"))
-    })
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| {
+            p != disc
+                && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                    n.to_lowercase().contains("mappack") && n.to_lowercase().ends_with(".iso")
+                })
+        })
 }
 
-/// The first start (docs/tools/workspace/tag-workspace.md, "First start"):
-/// the disc, the store, one Extract, and the passes that follow it. It
-/// fills Here and the Bench until the store has a tree or a source opens.
-pub fn first_start(
+/// Home fills the work area and leaves the existing editor state to the shell.
+pub(super) fn first_start(
     ui: &Ui,
     app: &mut App,
     st: &mut WorkspaceUi,
     fonts: &Fonts,
     dialogs: bool,
-    actions: &mut Vec<crate::app::Action>,
-) {
-    let offered = offered();
-    if st.disc.is_empty()
-        && let Some((_, p)) = offered.first()
-    {
-        st.disc = p.display().to_string();
-    }
-    let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([10.0, 10.0]));
-    {
-        let _title = ui.push_font(fonts.title);
-        ui.text("Studio: first start");
-    }
-    // What each part of the window is for, once it fills.
-    ui.text_disabled("Here: the map.   Bench: what you opened.   Library: every tag (Cmd+L).");
-    ui.spacing();
-    let path = PathBuf::from(st.disc.trim());
-    if !st.disc.trim().is_empty() && st.summary.as_ref().is_none_or(|(p, _)| *p != st.disc) {
-        let r = if path.exists() {
-            crate::app::workspace::disc_summary(&path)
-        } else {
-            Err(format!("{} does not exist", path.display()))
-        };
-        st.summary = Some((st.disc.clone(), r));
-    }
-    let summary = st.summary.as_ref().filter(|(p, _)| p == &st.disc).map(|(_, r)| r.clone());
-    let flags = dear_imgui_rs::TableFlags::NONE;
-    if let Some(_t) = ui.begin_table_with_flags("##first-start-rows", 4, flags) {
-        // 1 Disc
-        ui.table_next_row();
-        ui.table_next_column();
-        ui.text("1 Disc");
-        ui.table_next_column();
-        ui.set_next_item_width(360.0);
-        ui.input_text("##workspace-disc", &mut st.disc)
-            .hint("an .iso image, a .map file, or a folder of them")
-            .build();
-        ui.table_next_column();
-        if ui.button(format!("{} Choose...##workspace-browse", icon::FOLDER)) && dialogs {
-            if let Some(p) = rfd::FileDialog::new()
-                .set_title("Choose the disc")
-                .add_filter("Disc image or map", &["iso", "map"])
-                .pick_file()
+    actions: &mut Vec<Action>,
+    can_resume: bool,
+) -> Option<HomeExit> {
+    let width = ui.content_region_avail()[0];
+    let column = width.min(680.0);
+    let [x, y] = ui.cursor_pos();
+    ui.set_cursor_pos([x + (width - column) / 2.0, y + 20.0]);
+    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([10.0, 10.0]));
+    let mut exit = None;
+    ui.child_window("##home-content")
+        .size([column, 0.0])
+        .build(ui, || {
+            let title = match st.page {
+                Page::Home => "Home",
+                Page::Extract => "Set up Tag Repository",
+                Page::Maps => "Maps",
+            };
             {
-                st.disc = p.display().to_string();
+                let _font = ui.push_font(fonts.title);
+                ui.text(title);
             }
-        }
-        ui.table_next_column();
-        match &summary {
-            Some(Ok((maps, _))) => {
-                ui.text(format!("Halo 2, {} maps", maps.len()));
+            if !matches!(st.page, Page::Home) {
                 ui.same_line();
-                ui.text_colored(theme::ACCENT, "found");
+                if controls::breadcrumb(ui, "Home", "workspace-home-back", false) {
+                    st.home();
+                    return;
+                }
             }
-            Some(Err(e)) => ui.text_colored(theme::WARN, e),
-            None => ui.text_disabled("choose the disc"),
-        }
-        // Map Pack, beside the disc.
-        ui.table_next_row();
-        ui.table_next_column();
-        ui.text("  Map Pack");
-        ui.table_next_column();
-        let pack = map_pack_beside(&path);
-        ui.text_disabled(match &pack {
-            Some(p) => p.file_name().map_or(String::new(), |n| format!("{}, beside the disc", n.to_string_lossy())),
-            None => "a mappack .iso beside the disc".to_owned(),
+            ui.spacing();
+            exit = match st.page {
+                Page::Home => destinations(ui, app, st, fonts, can_resume),
+                Page::Extract => extract(ui, app, st, dialogs),
+                Page::Maps => maps(ui, app, st, dialogs, actions),
+            };
         });
-        ui.table_next_column();
-        ui.table_next_column();
-        if pack.is_some() {
-            ui.text_colored(theme::ACCENT, "found");
-        } else {
-            ui.text_disabled("none");
-        }
-        // 2 Store
-        ui.table_next_row();
-        ui.table_next_column();
-        ui.text("2 Store");
-        ui.table_next_column();
-        ui.text_disabled(app.tags_root().display().to_string());
-        ui.table_next_column();
-        ui.table_next_column();
-        if let Some(Ok((_, bytes))) = &summary {
-            ui.text_disabled(format!("reads {:.1} GB from the disc", *bytes as f64 / 1_073_741_824.0));
-        }
-    }
-    if let Some(e) = &st.note {
-        crate::ui::states::failed(ui, "The extraction did not start", e);
-    }
-    let can = !st.disc.trim().is_empty();
-    let off = ui.begin_disabled_with_cond(!can);
-    if ui.button(format!("{} Extract every map##workspace-extract", icon::DISC)) {
-        match app.workspace_extract(Some(path), None, false, None) {
-            Ok(_) => {
-                st.dismissed = true;
-                st.note = None;
-            }
-            Err(e) => st.note = Some(e.to_string()),
-        }
-    }
-    drop(off);
-    ui.same_line();
-    ui.text_disabled("One pass. Studio opens when Extract ends; the rest runs behind.");
-    // The passes, in order.
-    let bar = |label: &str, frac: f32, text: &str| {
-        ui.text(label);
-        ui.same_line_with_pos(90.0);
-        ui.progress_bar(frac).size([240.0, 0.0]).overlay_text("").build();
-        ui.same_line();
-        ui.text_disabled(text);
+    exit
+}
+
+fn destinations(
+    ui: &Ui,
+    app: &App,
+    st: &mut WorkspaceUi,
+    fonts: &Fonts,
+    can_resume: bool,
+) -> Option<HomeExit> {
+    let ready = app.tags_root().join("repo.txt").is_file() || app.workspace.progress().is_some();
+    let repo_detail = if ready {
+        "Browse tags and inspect their references."
+    } else {
+        "Extract tags from a Halo 2 source to browse and inspect them."
     };
-    match app.workspace.progress() {
-        Some((frac, text)) => bar("Extract", frac, &text),
-        None => bar("Extract", 0.0, "every map of the disc into the store"),
-    }
-    bar("Index", 0.0, "references, where used, placements, cinematics");
-    bar("Pictures", 0.0, "bitmap and model thumbnails: not built yet");
-    ui.spacing();
-    ui.text_disabled("The disc is read, never written. The store is rebuilt from the disc at any time.");
-    if ui.button("Not now##workspace-later") {
-        st.dismissed = true;
-    }
-    ui.same_line();
-    if ui.button(format!("{} Open a map or folder instead...##workspace-open", icon::FOLDER)) && dialogs {
-        if let Some(p) = rfd::FileDialog::new()
-            .set_title("Open a disc image, a map or a folder")
-            .add_filter("Disc image or map", &["iso", "map"])
-            .pick_file()
-        {
-            actions.push(crate::app::Action::OpenSource(p));
+    if destination(ui, fonts, "Tag Repository###home-repository", repo_detail) {
+        if ready {
+            return Some(HomeExit::Repository);
         }
+        st.page = Page::Extract;
+    }
+    if destination(
+        ui,
+        fonts,
+        "Content Packages###home-packages",
+        "Manage packages, patches, and their load order.",
+    ) {
+        return Some(HomeExit::Packages);
+    }
+    if destination(
+        ui,
+        fonts,
+        "Maps###home-maps",
+        "Browse maps or start a new scenario.",
+    ) {
+        st.page = Page::Maps;
+    }
+    if can_resume && controls::action(ui, "Return to editor", "workspace-resume") {
+        return Some(HomeExit::Editor);
+    }
+    None
+}
+
+fn destination(ui: &Ui, fonts: &Fonts, label: &str, description: &str) -> bool {
+    let clicked = {
+        let _font = ui.push_font(fonts.bold);
+        let _align = ui.push_style_var(StyleVar::SelectableTextAlign([0.0, 0.5]));
+        ui.selectable_config(label).size([0.0, 29.0]).build()
+    };
+    let _dim = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
+    ui.text_wrapped(description);
+    ui.separator();
+    clicked
+}
+
+/// Set up the tag store from an image, a loose map, or a folder of maps.
+fn extract(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, dialogs: bool) -> Option<HomeExit> {
+    if st.disc.is_empty() && st.summary.is_none() {
+        let open = app.source().map(|source| source.path().to_owned());
+        if let Some(path) = editor_core::default_disc(open) {
+            st.disc = path.display().to_string();
+        }
+    }
+    theme::section(ui, "Halo 2 source");
+    ui.set_next_item_width(ui.content_region_avail()[0]);
+    ui.input_text("##workspace-disc", &mut st.disc)
+        .hint("Path to a disc image, map file, or maps folder")
+        .build();
+    if dialogs {
+        let mut picked = None;
+        if controls::picker(ui, "Choose file", "workspace-browse") {
+            picked = rfd::FileDialog::new()
+                .set_title("Choose the Halo 2 source")
+                .add_filter("Disc image or map", &["iso", "xiso", "map"])
+                .pick_file();
+        }
+        ui.same_line();
+        if controls::picker(ui, "Choose folder", "workspace-disc-folder") {
+            picked = rfd::FileDialog::new()
+                .set_title("Choose a folder of maps")
+                .pick_folder();
+        }
+        if let Some(p) = picked {
+            st.disc = p.display().to_string();
+        }
+    }
+    let path = PathBuf::from(st.disc.trim());
+    if st.summary.as_ref().is_none_or(|(p, _)| p != &st.disc) {
+        st.note = None;
+        st.summary = Some((st.disc.clone(), crate::app::workspace::disc_summary(&path)));
+    }
+    let info = if st.disc.trim().is_empty() {
+        None
+    } else {
+        st.summary.as_ref().map(|(_, result)| result)
+    };
+    match info {
+        Some(Ok((maps, bytes))) => ui.text_disabled(format!(
+            "{} · {:.1} GB to read",
+            crate::app::frame::plural(maps.len(), "map", "maps"),
+            *bytes as f64 / 1_073_741_824.0,
+        )),
+        Some(Err(e)) => {
+            let _warn = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::WARN);
+            ui.text_wrapped(e);
+        }
+        None => (),
+    }
+    if info.is_some_and(Result::is_ok)
+        && let Some(pack) = map_pack_beside(&path)
+    {
+        ui.text_wrapped(format!(
+            "Map Pack · {}",
+            pack.file_name().unwrap_or_default().to_string_lossy()
+        ));
+    }
+    theme::section(ui, "Repository location");
+    ui.text_wrapped(app.tags_root().display().to_string());
+    if let Some(e) = &st.note {
+        super::states::failed(ui, "The extraction did not start", e);
+    }
+    if let Some((fraction, status)) = app.workspace.progress() {
+        ui.progress_bar(fraction)
+            .size([ui.content_region_avail()[0], 0.0])
+            .build();
+        ui.text_wrapped(status);
+        if controls::action(ui, "Open Tag Repository", "workspace-open-repository") {
+            return Some(HomeExit::Repository);
+        }
+    } else {
+        let off = (!info.is_some_and(Result::is_ok)).then_some("Choose a readable Halo 2 source");
+        if controls::primary_action_off(ui, "Extract every map", "workspace-extract", off) {
+            match app.workspace_extract(Some(path), None, false, None) {
+                Ok(_) => return Some(HomeExit::Repository),
+                Err(e) => st.note = Some(e.to_string()),
+            }
+        }
+    }
+    None
+}
+
+fn maps(
+    ui: &Ui,
+    app: &App,
+    st: &mut WorkspaceUi,
+    dialogs: bool,
+    actions: &mut Vec<Action>,
+) -> Option<HomeExit> {
+    let opened = st.opening_map.as_ref().is_some_and(|path| {
+        app.source().is_some_and(|source| source.path() == path)
+            && (app.loaded_map().is_some() || app.session.reference().is_some())
+            && app.pending().is_none()
+    });
+    if opened {
+        st.opening_map = None;
+        return Some(HomeExit::Editor);
+    }
+    if controls::picker(ui, "New scenario", "workspace-new-scenario") {
+        return Some(HomeExit::NewScenario);
+    }
+    if dialogs {
+        ui.same_line();
+        if controls::picker(ui, "Open file", "workspace-open") {
+            let count = actions.len();
+            super::open_source_dialog(actions);
+            if let Some(Action::OpenSource(p)) = actions.get(count) {
+                st.opening_map = loose_map(p);
+            }
+        }
+        ui.same_line();
+        if controls::picker(ui, "Open folder", "workspace-open-folder")
+            && let Some(p) = rfd::FileDialog::new()
+                .set_title("Open a folder of maps")
+                .pick_folder()
+        {
+            st.opening_map = None;
+            actions.push(Action::OpenSource(p));
+        }
+    }
+    ui.set_next_item_width((ui.content_region_avail()[0] - 100.0).max(64.0));
+    let enter = ui
+        .input_text("##workspace-source-path", &mut st.source_path)
+        .hint("Path to a map, disc image, or maps folder")
+        .enter_returns_true(true)
+        .build();
+    ui.same_line();
+    let path = st.source_path.trim();
+    let off = path.is_empty().then_some("Enter a path");
+    if (controls::action_off(ui, "Open path", "workspace-open-path", off) || enter)
+        && !path.is_empty()
+    {
+        let path = PathBuf::from(path);
+        st.opening_map = loose_map(&path);
+        actions.push(Action::OpenSource(path));
+    }
+    ui.spacing();
+    draw_map_rows(ui, app, st, actions)
+}
+
+fn loose_map(path: &std::path::Path) -> Option<PathBuf> {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .filter(|ext| ext.eq_ignore_ascii_case("map"))
+        .map(|_| path.to_owned())
+}
+
+fn draw_map_rows(
+    ui: &Ui,
+    app: &App,
+    st: &mut WorkspaceUi,
+    actions: &mut Vec<Action>,
+) -> Option<HomeExit> {
+    ui.set_next_item_width(ui.content_region_avail()[0]);
+    ui.input_text("##workspace-map-filter", &mut st.map_filter)
+        .hint("Search maps")
+        .build();
+    let filter = st.map_filter.to_lowercase();
+    let mut any = false;
+    let mut matched = false;
+    let mut picked = None;
+    crate::app::commands::levels(app, |id, label, detail, action| {
+        any = true;
+        let name = format!("{label} {detail}").to_lowercase();
+        if !filter.split_whitespace().all(|word| name.contains(word)) {
+            return;
+        }
+        matched = true;
+        let width = ui.content_region_avail()[0];
+        let name = controls::fit_text(
+            ui,
+            label,
+            (width - ui.calc_text_size(&detail)[0] - 24.0).max(width * 0.45),
+        );
+        let height = ui.text_line_height() + 8.0;
+        let _align = ui.push_style_var(StyleVar::SelectableTextAlign([0.0, 0.5]));
+        if ui
+            .selectable_config(format!("{name}###home-{id}"))
+            .size([0.0, height])
+            .build()
+        {
+            picked = Some(action);
+        }
+        let [left, top] = ui.item_rect_min();
+        let [right, _] = ui.item_rect_max();
+        let avail = (right - left - ui.calc_text_size(&name)[0] - 24.0).max(0.0);
+        if avail > 56.0 {
+            let caption = controls::fit_text(ui, &detail, avail);
+            let x = right - ui.calc_text_size(&caption)[0] - 8.0;
+            let y = top + (height - ui.text_line_height()) * 0.5;
+            ui.get_window_draw_list()
+                .add_text([x, y], theme::DIM, &caption);
+        }
+        if ui.is_item_hovered() {
+            ui.set_item_tooltip(format!("{label} · {detail}"));
+        }
+    });
+    if let Some(action) = picked {
+        actions.push(action);
+        Some(HomeExit::Editor)
+    } else {
+        if !any {
+            ui.text_disabled("Open a map or disc to see its maps here.");
+        } else if !matched {
+            ui.text_disabled("No maps match your search.");
+        }
+        None
     }
 }
 
@@ -200,9 +380,9 @@ pub fn first_start(
 mod tests {
     use crate::app::Action;
     use crate::headless::Headless;
+    use crate::script::{Button, Step};
 
-    /// The first start draws with no tree, and goes when a source is
-    /// opened (a loose map works without one).
+    /// Studio Home can open a map from a source without a tag repository.
     #[test]
     fn the_first_start_draws_with_no_tree_and_yields_to_a_source() {
         let _turn = crate::headless::ONE_CONTEXT
@@ -214,6 +394,7 @@ mod tests {
         let t = crate::app::map_cards_tests::Temp::new("ws-start");
         let mut app = crate::App::new();
         app.set_data_root(t.0.join("data"));
+        app.load_session_snapshot();
         h.capture(&mut app, 6).unwrap();
         assert!(app.workspace_start_page());
         // The first start fills Here and the Bench.
@@ -222,12 +403,45 @@ mod tests {
             "{:?}",
             h.scene.windows
         );
-        assert!(h.scene.find("Extract every map").is_ok());
-        // A source opened: the page goes.
-        std::fs::write(t.0.join("loose.map"), scenario_edit::fixture::fixture()).unwrap();
-        app.dispatch(Action::OpenSource(t.0.join("loose.map")));
+        let click = |label: &str| Step::Click(label.into(), Button::Left);
+        assert!(h.scene.find("Tag Repository").is_ok());
+        assert!(h.scene.find("Content Packages").is_ok());
+        assert!(h.scene.find("Maps###home-maps").is_ok());
+        h.step(&mut app, &click("Content Packages###home-packages"))
+            .unwrap();
+        assert!(h.scene.find("win:bench-packages").is_ok());
+        app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
+        h.step(&mut app, &click("Tag Repository###home-repository"))
+            .unwrap();
+        assert!(h.scene.find("Extract every map").is_ok());
+        h.step(&mut app, &click("Home###workspace-home-back"))
+            .unwrap();
+        h.step(&mut app, &click("Maps###home-maps")).unwrap();
+        assert!(
+            h.scene
+                .find("New scenario…###workspace-new-scenario")
+                .is_ok()
+        );
+        let source = t.0.join("source");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("loose.map"), scenario_edit::fixture::fixture()).unwrap();
+        h.step(&mut app, &click("##workspace-source-path")).unwrap();
+        h.step(&mut app, &Step::Type(source.display().to_string()))
+            .unwrap();
+        h.step(&mut app, &click("Open path###workspace-open-path"))
+            .unwrap();
         assert!(!app.workspace_start_page());
-        assert!(h.scene.find("Extract every map").is_err());
+        assert!(app.frame.home, "the Maps page stays while opening a folder");
+        h.step(&mut app, &click("###home-level:h2:loose")).unwrap();
+        assert_eq!(app.loaded_map(), Some("loose"));
+        assert!(!app.frame.home);
+        tags::repo::TagRepo::create(app.tags_root()).unwrap();
+        app.dispatch(Action::ShowHome);
+        h.capture(&mut app, 2).unwrap();
+        h.step(&mut app, &click("Tag Repository###home-repository"))
+            .unwrap();
+        assert_eq!(app.loaded_map(), Some("loose"));
+        assert!(app.frame.repository);
     }
 }

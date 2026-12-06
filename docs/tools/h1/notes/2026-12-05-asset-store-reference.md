@@ -43,6 +43,7 @@ Edition maps by name.
 | a key seen before in the same kind of source with other inputs | a variant file (`tags/<path>.<g>~<h>`), named in that level's entry, read only by that level |
 | a key the disc holds, met again in a CE map | the disc's tag; the report counts the keys |
 | a key only CE holds | converted and stored as the key's main file |
+| a key a CE map stored first, met in the disc or a PC level with other inputs | the official tag becomes the main file; the CE copy a variant, named in each listed level that read it |
 
 The **inputs hash** of a key is the SHA-256 of the converter version and the
 tag as converted: its tree (block addresses as offsets, references as keys)
@@ -57,7 +58,7 @@ weapon on a Halo 2 map is the disc's.
 <store>/halo1/sources.txt          each source file: kind, SHA-256, the levels it gave
 <store>/halo1/index                per key: inputs hash, source, converter version
 <store>/halo1/levels/<stem>.toml   scenario key, kind (campaign | multiplayer), native sandbox, variants by key
-<store>/halo1/errors.txt           per level: its named conversion errors
+<store>/halo1/errors.txt           per level: its named conversion errors (each with the converters' version) and refusals
 <store>/halo1/revision             SHA-256 over the index and the level entries
 <store>/halo1/converter            the converters' version the sources were imported under
 ```
@@ -66,7 +67,19 @@ weapon on a Halo 2 map is the disc's.
 group and path, recorded for the key. Every level whose closure reaches the
 key has no entry in `levels/` and is listed in `errors.txt`; other levels
 import. A source imported again drops its recorded errors
-(`Store::clear_level_errors`) and records what still fails.
+(`Store::clear_level_errors`) and records what still fails. A level is
+refused before its conversion only for its own errors: another level's
+error for a key it reaches is converted again, and a key stored (or held by
+the disc) loses its error and refusal lines in every level.
+
+```text
+error	<level>	<group>	<path>	<why>	<converters' version>
+refused	<level>	<group>	<path>
+```
+
+A line with no version (written before lines carried one) counts as an
+older converter's: `--force`, or converters other than `halo1/converter`,
+drops it.
 
 ## The sandbox table
 

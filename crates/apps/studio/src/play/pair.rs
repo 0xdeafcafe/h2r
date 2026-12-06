@@ -241,6 +241,8 @@ pub enum Request {
     Stop,
     /// `game.start`: the own game, in editor mode, on the open map.
     StartOwn,
+    StartPreview,
+    StartWalkthrough,
     StartOwnVariant(String),
     /// Preview the built package map in Studio's own game.
     StartPackage(super::launch::PackageMap),
@@ -257,6 +259,8 @@ pub enum Request {
     /// `stage.open`: the own game, in editor mode, on the content stage's
     /// package (`play::stage`). It needs no open map.
     StartStage,
+    /// A VR test on an explicitly selected scene. The editor document stays open.
+    StartVrScene(super::vr_scene::Scene),
     PreviewRules {
         params: Value,
         hash: String,
@@ -287,14 +291,15 @@ pub(super) enum Source {
 impl Request {
     pub fn refusal(&self, link: &LinkView) -> Option<&'static str> {
         match self {
-            Self::Play | Self::PlayAnswer(..) if matches!(link.state, LinkState::Connecting | LinkState::Reconnecting { .. }) => {
+            Self::Play | Self::PlayAnswer(..) | Self::StartVrScene(_)
+                if matches!(link.state, LinkState::Connecting | LinkState::Reconnecting { .. }) => {
                 Some("wait for the game link to connect or cancel it")
             }
-            Self::Play | Self::PlayAnswer(..) | Self::StartPackage(_) if link.playtest_busy => {
+            Self::Play | Self::PlayAnswer(..) | Self::StartPackage(_) | Self::StartVrScene(_) if link.playtest_busy => {
                 Some("a playtest is already in progress")
             }
             Self::Play | Self::PlayAnswer(..) if !link.can_play => Some("open a map first"),
-            Self::StartOwn | Self::StartOwnVariant(_) | Self::StartOwnForge if !link.can_play => {
+            Self::StartOwn | Self::StartPreview | Self::StartWalkthrough | Self::StartOwnVariant(_) | Self::StartOwnForge if !link.can_play => {
                 Some("open a map first, and wait for the game link and any playtest to finish")
             }
             Self::ForgePropose(_) | Self::ForgeProposeBatch(_) | Self::ForgeThings
@@ -357,6 +362,7 @@ pub struct Bridge {
     /// level frozen until the World's Full projection runs it
     /// (`App::world_release`).
     pub held: bool,
+    pub walkthrough: bool,
     /// Why the own game did not start, or stopped before it paired; the
     /// World shows it in place of the picture. Cleared by the next start.
     pub start_failure: Option<String>,
@@ -430,6 +436,7 @@ impl Default for Bridge {
             auto_live: None,
             hold_next: false,
             held: false,
+            walkthrough: false,
             start_failure: None,
             pending: Default::default(),
             journal: Vec::new(),

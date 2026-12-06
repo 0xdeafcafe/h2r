@@ -50,8 +50,7 @@ pub struct GameViewUi {
 impl GameViewUi {
     /// Draws the picture, or why there is none. `header` is the game's map,
     /// phase and the link plate's state.
-    /// `viewport` lends the picture its tools, its gizmo and its
-    /// settings; `hint` is the status bar's.
+    /// `viewport` lends the picture its tools, its gizmo and its settings.
     pub(super) fn draw(
         &mut self,
         ui: &Ui,
@@ -59,7 +58,6 @@ impl GameViewUi {
         header: &str,
         gpu: &mut Gpu<'_>,
         viewport: &mut ViewportView,
-        hint: &mut Option<String>,
         wipe: Option<&mut f32>,
     ) {
         let now = Instant::now();
@@ -99,8 +97,6 @@ impl GameViewUi {
             });
             if aligned.is_some() {
                 ui.text_disabled("Drag to wipe between Viewport (left) and Game (right)");
-            } else {
-                toolbar(ui, app, viewport, hint);
             }
             let avail = ui.content_region_avail();
             let aspect = w as f32 / h as f32;
@@ -422,27 +418,6 @@ fn play_input(ui: &Ui, app: &mut App, hovered: bool, origin: [f32; 2], size: [f3
 /// click on the picture places it, even with no pose to edit from.
 fn palette_on_game(app: &App) -> bool {
     app.forge_game() && super::forge_palette::armed(app)
-}
-
-/// The viewport's editing tools over the picture
-/// ([`super::toolbar::edit_tools`]): off while the game holds the input,
-/// and in Player, which has no pose to edit from.
-fn toolbar(ui: &Ui, app: &mut App, viewport: &mut ViewportView, hint: &mut Option<String>) {
-    let off = !editable(app.pairing.input.captured(), app.pairing.view.drawn().is_some());
-    let disabled = ui.begin_disabled_with_cond(off);
-    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
-    let mut actions = Vec::new();
-    super::toolbar::edit_tools(ui, app, viewport, &mut actions, hint, right);
-    drop(disabled);
-    if off {
-        return;
-    }
-    super::dispatch_actions(app, actions);
-    if let Some(armed) = viewport.tool_hint()
-        && ui.is_window_hovered()
-    {
-        *hint = Some(armed);
-    }
 }
 
 /// Whether the picture's tools act: captured play keeps the mouse and

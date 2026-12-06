@@ -141,7 +141,7 @@ A mirror draws the view's stages that mirror again, in this order:
 5. The camera's basis is mirrored, so winding reverses: the world's inherited cull and each object draw's cull take the other winding (`mirror::flip_winding`, where `mirror::turned` finds the mirror's range); an object pipeline not yet resident is made at once.
 6. The sky draws last, depth-tested against what the replay drew: the ocean's is the reflection's own sky stage; a lake's is the view's sky stage (`Stage::pass` the sky) drawn again.
 
-The oblique clip needs no clip plane in the translated programs. They are W-buffered, so their clip z only clips and the depth is w (`shaders::vsh`, `xvs_fixup`). The mirrored view sets `c[2]` to the row `g / 4 * (0, 0, 1, -height)`, where `g` is the length of the w row (depth units per world unit), and starts the W range at `mirror::OBLIQUE_LO` (below 0, which no real range does): `xvs_fixup` then keeps the program's own z, and the rasterizer's `0 <= z <= w` keeps the world above the plane.
+The oblique clip needs no clip plane in the translated programs. They are W-buffered, so their clip z only clips and the depth is w (`shaders::vsh`, `xvs_fixup`). The mirrored view sets `c[2]` to the row `g / 4 * (0, 0, 1, -height)`, where `g` is the length of the w row (depth units per world unit), and starts the W range at `mirror::OBLIQUE_LO` (below 0, which no real range does): `xvs_fixup` then keeps the program's own z, and the rasterizer's `0 <= z <= w` keeps the world above the plane. The program's epilogue leaves that row as window z, `z c[10].z / w` (`c[10].z` the depth full scale, `c[11].z` 0), so `xvs_fixup` takes it back as `z / zs * w` (`shaders::vsh::interp::fixup_w_buffer`; `frame_graph::mirror::tests::the_far_shore_is_in_the_mirror_through_the_programs_epilogue`).
 
 A point above the plane that the mirrored camera sees has z below w for any field of view under about 150 degrees, so the far side is the range's own. Stages that do not mirror (decorators, decals, lights, transparents, the first person) draw nothing in a mirror.
 
@@ -153,7 +153,7 @@ A lake or pool is a structure part, in any layer the layers' load draws (its tra
 
 | Level | Shader | Template | Layer | Reflection stage |
 |---|---|---|---|---|
-| Delta Halo's lake | a lake template | `water\...` | 8 | the cube (`xps_ssr_fetch_lake`) |
+| Delta Halo's lake (`05a_deltaapproach`) | `water_ocean` | `water\ocean_static` | 3 | stage 1, engine texture 19 (target `0x15`) through the bump: the BSP water definition's ocean grid (`water_end::ocean`) and its mirror (`FrameOp::Mirror`), not a world part |
 | Ivory Tower (`cyclotron`) | `cyclo_water_pool` | `water\water_pool` | 15 | stage 1, the `water_reflection` image through the bump (`xps_ssr_fetch_pool`) |
 | Delta temple (`05a_deltaapproach`, `05b_deltatowers`) | `temple_pool_water`, `grotto_water` | `water\water_pool` | 15 | stage 1, the cube `cubemap_temple` or `cubemap_grotto` on the 2D bump stage, read along the water's reflection (`xps_ssr_pool_r`) |
 | Gemini (`gemini`, map pack) | `scenarios\shaders\solo\highcharity\gemwater` | `water\water_pool_static` | 15 | stage 1, cyclotron's `water_reflection` through the bump |

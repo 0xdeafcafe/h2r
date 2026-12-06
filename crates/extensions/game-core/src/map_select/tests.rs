@@ -9,6 +9,7 @@ fn map(id: u32, name: &str, sort: i32, path: &str) -> Map {
         sort,
         path: path.into(),
         custom: false,
+        community: false,
     }
 }
 
@@ -109,6 +110,35 @@ fn the_map_pack_keeps_its_sort_and_mods_go_by_name_then_id() {
     let ids = |c| cat.maps(c).iter().map(|m| m.id).collect::<Vec<_>>();
     assert_eq!(ids(Category::MapPack), [0x3e8, 0x3f2]);
     assert_eq!(ids(Category::Mods), [0x2_0001, 0x2_0003, 0x2_0002]);
+}
+
+/// An official Halo 1 level (the Xbox disc's, Halo PC's six) is Halo: CE;
+/// a store level imported from a community Custom Edition map is Custom
+/// Maps, never Halo: CE or Mods. The flag moves only a Halo 1 level.
+#[test]
+fn community_halo_1_levels_are_custom_maps_and_official_ones_halo_ce() {
+    let community = |id, name: &str, file: &str| Map {
+        community: true,
+        ..map(id, name, 1000, &new_map_path(id, file))
+    };
+    let yoyorast = 0x2_0011;
+    let offer = vfs::offer_id(crate::new_maps::HALO2_TITLE, content::map_list::offer_content(yoyorast));
+    crate::sandbox::level_paths()
+        .register(&crate::new_maps::content_path(offer, "yoyorast_island_v2"), "yoyorast_island_v2");
+    let cat = Catalogue::new([
+        map(0x2_0010, "Danger Canyon", 1000, &new_map_path(0x2_0010, "h1_dangercanyon")),
+        map(0x2_0012, "Blood Gulch", 1000, &new_map_path(0x2_0012, "h1_bloodgulch")),
+        community(yoyorast, "Yoyorast Island V2", "yoyorast_island_v2"),
+        community(0x2_0013, "h1 island", "h1_island"),
+        // On a Halo 2 or Mods map the flag means nothing.
+        community(0x2_0014, "Coldsnap", "coldsnap"),
+        Map { community: true, ..map(0x0a, "Lockout", 10, "scenarios\\multi\\lockout\\lockout") },
+    ]);
+    let names = |c| cat.maps(c).iter().map(|m| m.name.as_str()).collect::<Vec<_>>();
+    assert_eq!(names(Category::Halo1), ["Blood Gulch", "Danger Canyon"]);
+    assert_eq!(names(Category::Custom), ["h1 island", "Yoyorast Island V2"]);
+    assert_eq!(names(Category::Mods), ["Coldsnap"]);
+    assert_eq!(names(Category::Halo2), ["Lockout"]);
 }
 
 #[test]

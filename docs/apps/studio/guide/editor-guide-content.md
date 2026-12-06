@@ -407,11 +407,11 @@ and **Export map...** write your tag edits and placement edits together. The Sce
 
 ### Export and import a tag
 
-**Export...** above the fields writes the selected tag to a file of its
+**Tag > Export...** at the right of the scope row writes the selected tag to a file of its
 own, a *tag bundle* (`.h2tag`): its fields, its lists, the tags it
-points at by name and its names as text. Tick **references** to put the
+points at by name and its names as text. Tick **With referenced tags** to put the
 tags it points at in the same file (and the ones they point at), and
-**resources** to copy its pictures and geometry in too (the file gets
+**With resource bytes** to copy its pictures and geometry in too (the file gets
 large). You can export from any map, the shared ones included. Bundles
 hold what is on your disc, so keep them out of Git repositories: the
 editor won't write one inside a checkout.

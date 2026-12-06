@@ -18,12 +18,14 @@ map and edit it from the first frame. Someone else started it, so Studio
 watches it, edits it only under the pairing's existing consent
 ([live-mirror.md](../live-mirror/live-mirror.md)) and never ends it.
 
-### The one session
+#On campaign maps, **Test mode** offers **Full mission** and **Campaign walkthrough**. The walkthrough runs mission scripts with AI and cinematic presentation suppressed. A script that waits for those systems may stop advancing.
+
+## The one session
 
 | Part | Contract |
 |---|---|
 | Resolver | `play::session::Resolver`, on the app's bridge. One `Session {origin, endpoint, pid, nonce}` or none. `game.start`, `game.connect` (agents only) and F5 begin it; a disconnect, a lost link that cannot reconnect or the game's exit end it. Everything that acts on "the game" reads it from here |
-| Launch or connect | `game.start` and F5 launch (`Origin::Launched`). `game.list` and `game.connect` connect (`Origin::Connected`); they are agent methods, and the UI has no game list, Connect or Disconnect. A launch replaces a game Studio launched before. Nothing replaces a live session otherwise: `game.connect` while any session is live, and `game.start` while connected to another's game, are `REFUSED` with the method that releases it (`game.disconnect`, `game.stop`). Discovery lists and offers; it never takes a target. The World on Live with no session also launches: `App::world_live_wanted` (`app/world.rs`), called each frame the Live World is drawn, queues `Request::StartOwn` once per open level (`pairing.auto_live`), not every frame. Until the first picture the World shows "Starting <level>…" (`panel_state`, from the own game's `running: false`); a refused or failed start, or a game that exits before its link came up, shows its reason there (`pairing.start_failure`) and is not retried until the level changes or Start is pressed. Switching the open level while on Live restarts the game it started into the new level; a game started any other way, or someone else's, is never replaced. Off Live (the World on Draft) that game is paused, and resumed on return (`PlayUi::live_pause`) |
+| Launch or connect | The scenario viewport starts a held preview once per open level. Run mission or Start round releases it, or starts a test if a preview is unavailable. An active test keeps running as Studio switches tabs. Launch failures appear alongside the run action. The agent API offers `game.start`, `game.list`, `game.connect`, `game.disconnect` and `game.stop`. |
 | Lifecycle rights | `Rights {stop, replace_map, edit_at_start}`: all true for a launched game, all false for a connected one. `game.stop` ends only a launched game. Stage and a map switch use the map authority of a launched game; a connected game keeps its map, and the user opens its map in Studio or ends the connection and starts a managed game. Closing Studio follows the same rule: it stops what it launched and releases what it connected to |
 | Instance | the `nonce` names one process lifetime in this Studio. A new link is a new nonce; a reconnect of the dropped link keeps it only when the process behind the socket is the same (`Resolver::same_process`: the pid from `<pid>.sock` or the child Studio holds). A socket answering from another process ends the session |
 | Stamps | work queued for a session (a preview job, pending writes) carries a `Stamp {nonce}`; `Resolver::admits` refuses it once the session ended or became another. A reconnect to a different process therefore cannot retarget what was queued for the old one |
@@ -55,6 +57,12 @@ hand in a running game, with no rebuild (`play::grip`, `game.grip`). It opens
 {contact_cm: [x, y, z]}`, `end`, `undo`, `save` and `status` ([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
 
 ### Enable VR
+
+**Engine → VR** opens the VR tools directly. Choose the content stage or
+a Halo 2 scenario in **Test scene**, then start the test. Studio remembers
+the selected scene in the active data root and leaves the editor's open
+scenario in place.
+
 
 The Game panel's **VR** section turns the one game's headset service on and
 off without a restart (`play::vr`, `game.vr`).
@@ -167,22 +175,19 @@ sealed scene at a tick, not whatever was last presented.
 | Socket | the private socket Studio names (`H2_AGENT=<cache>/editor-<pid>-<n>.sock`), which other clients do not discover as the shared game |
 | Light | an editor launch passes `--no-audio` (no output device; the meters still read) and `--editor-size WxH`, the World view's size in points, so the hidden window and the picture are that size and no larger (`Launch::command`, `Play::world_size`) |
 | Loading screen | none: `level_boot::set_editor` turns off the campaign loading widget (`loading_widget::eligible`), so the level request goes through the plain main-menu replacement (`MenuRequest`) and no screen is drawn over the load |
-| Hold | `--editor-hold` (editor only): the level's load pauses the game through the agent's pause (`Agent::hold`, set by `boot` as `level_boot::set_holder`), with no client and no time limit but a day's. The pause lands at the next game tick, so the level is drawn and its camera is Studio's, with the sim stopped after that one tick. `session.resume` runs it ([Held until Full](#held-until-full)) |
+| Hold | `--editor-hold` (editor only): the level's load pauses the game through the agent's pause (`Agent::hold`, set by `boot` as `level_boot::set_holder`), with no client and no time limit but a day's. The pause lands at the next game tick, so the level is drawn and its camera is Studio's, with the sim stopped after that one tick. `session.resume` runs it ([Run the preview](#held-until-full)) |
 | Pause | paused when Studio says so (or held, above); never by a focus change of its own |
 | Menus | the in-game pause menu is suppressed: `editor::NoStart`, a pad gate added after the debug menu's, clears Start on every pad (the window's Escape and `input.pad` too), so the guest never sees it; Start goes to Studio |
 | Code | the fast tier ([cranelift-tier.md](../../recompiler/clif/cranelift-tier.md)), or clang's module when it is current. It never builds one |
 
 #### Held until Full
 
-The World on Live starts the game held (`Launch::hold` adds `--editor-hold`;
-`App::world_live_wanted` sets `pairing.hold_next`, the launch takes it and
-records `pairing.held`). Until released, **Game** and the `Preview` and
-`Lighting & art` projections show the open level drawn by the engine's
-renderer with no scripts, AI or sim ticking, no menus and no loading screen.
-Choosing **Full** on the projection switch runs it: `App::world_release`
-queues one `Request::Resume` and clears `held`, so later clicks on Full do
-nothing. F5, `game.start` and the Forge start are not held: they run as
-they load. Held games are the ones `world_live_wanted` starts.
+The scenario viewport starts the game held with `--editor-hold`.
+`App::world_live_wanted` queues that launch and the host records whether it is
+held. The viewport draws the open map while a matching game frame is prepared.
+**Run mission** or **Start round** calls `App::world_release` to resume the
+held simulation. View and lighting changes leave it held. Active tests keep
+running while a script or another editor is in front.
 
 `play::launch::Launch::editor` adds `--editor`; `game.start` sets it, and so does F5 (`Play::launch_copy` is `start_own`). The header's **In game** on a variant uses the same launch with its current record. On a script it reloads the own game, starting it if needed. The map is the open project's last
 build ([tag-workspace.md](../../tools/workspace/tag-workspace.md), "Projects"): a package by its
@@ -325,7 +330,7 @@ first (`game.disconnect`, `game.stop`).
 
 Input goes to a launched game only, and only while the panel holds it.
 
-- The **Play** button in the panel's toolbar (or a click on the picture
+- **Take control** in the viewport (or a click on the picture
   while the camera is Player, which has no pose to edit from) captures the
   keyboard, the mouse and the gamepad; the button reads **Release**.
   Escape, the button, a lost focus, a hidden panel and a lost game
@@ -376,7 +381,7 @@ picture's presses through the viewport's own code.
 | Part | How |
 |---|---|
 | Camera | `Pose::camera` rebuilds the camera of the pose last sent (`Sync::drawn`) at the picture's aspect: its ray unprojects a pixel, its view and projection place the gizmo |
-| Toolbar | `toolbar::edit_tools` (`ui/toolbar.rs`), the viewport toolbar's own group: Move, Rotate and Scale with local or world axes, grid and angle snapping, **Place** (spawn point, netgame flag, netgame equipment, weapon, equipment, vehicle, scenery, machine, crate), **Draw trigger volume**, Delete, Duplicate and **Show** (the layers). The viewport's toolbar adds its camera, lighting and AI ground controls |
+| Toolbar | The scenario toolbar (`ui/toolbar.rs`) serves both pictures. **Select**, **Move**, **Rotate**, **Place** and **Overlays** are labelled. **More** holds Scale, snapping, draw volume, and camera and shading tools. Captured play disables the row. |
 | Tools | `viewport::tools`: each surface turns its mouse into a `Pointer` (its camera and the ray under the cursor) and a `Press`, and `ViewportView::tool_input` does the armed tool: place an entry where the ray meets the level (`PlaceAt`, on the grid when snapping), place a ground label facing the picture's yaw (`PlaceLabelAt`), draw a trigger volume, or select through `viewport::pick_click` (a live object first, else a placement, volume, nav piece or surface; Ctrl/Cmd adds to or takes from the selection). Escape disarms |
 | Volumes | **Draw trigger volume**: press on the level for one corner, release on the same surface for the other. `tools::drawn_volume` makes the upright box between them (a click without a drag makes a 2 by 2 square), 2 units tall over the lower corner, added and selected with `AddVolume`. The gizmo's Scale resizes it |
 | Gizmo | `ViewportView::picture_gizmo` draws the viewport's gizmo over the picture, with its operation, axes and snapping. Each surface has its own ImGuizmo id, and the gesture ends when neither holds a drag |
@@ -430,11 +435,10 @@ game the choice waits too. `world.lighting {mode?}` does the same for agents
 
 #### Sun
 
-With the Lighting choice at Dynamic, a **Sun** strip draws under the World's
-head (`ui::play::sun_strip`) and drives the game's live sun (`render.sun`,
-[the live sun](../../extensions/agent/agent-api-render-passes.md#the-live-sun)).
-The values are the session's (`Engine::sun`, `play::sun::Sun`). Under Retail or
-Vibey the strip is not drawn and nothing is sent.
+With Dynamic selected, the viewport's **Lighting** menu shows **Sun**
+(`ui::play::sun_strip`). The controls drive the game's live sun through
+[`render.sun`](../../extensions/agent/agent-api-render-passes.md#the-live-sun).
+The settings apply to the current editor session.
 
 | Control | Kind | Does |
 |---|---|---|
@@ -469,7 +473,7 @@ Studio ([agent-api.md](agent-api/agent-api.md)):
 |---|---|---|
 | `game.status` | read | the one session (`null`, or instance, origin, rights, access, endpoint, map, tick, placement), the link's state and edit permissions, the launched game (`none`, `starting`, `running`), the camera, the picture's state, rate, age, drops and tick lag (built) |
 | `game.list`, `game.connect {socket?}`, `game.disconnect {leave?}` | read, act | find games (never a batch worker), connect to one in View mode, release the link leaving the game running (built) |
-| `game.start {variant?, script?, mode?, forge?}`, `game.stop` | act | launch the game on the open document, or stop a launched game (`REFUSED` for a connected one). Both leave a request for the window and answer `{requested}` (built). `variant` (a `.h2variant` path), `script` (a built-in script or game type key, or a `.rules` path) or `mode` (`default`, `firefight`) start in that mode and the document keeps it; with none, the Game panel's mode picker decides ([editor-play.md](editor-play.md), "Game variants"); `forge: true` starts it in Forge ("Forge in the own game") |
+| `game.start {variant?, script?, mode?, forge?, walkthrough?}`, `game.stop` | act | launch the game on the open document, or stop a launched game (`REFUSED` for a connected one). Both leave a request for the window and answer `{requested}` (built). `variant` (a `.h2variant` path), `script` (a built-in script or game type key, or a `.rules` path) or `mode` (`default`, `firefight`) start in that mode and the document keeps it; with none, the Game panel's mode picker decides ([editor-play.md](editor-play.md), "Game variants"); `forge: true` starts it in Forge ("Forge in the own game") |
 | `game.play`, `game.edit`, `game.control`, `game.settings` | act | F5 and its prompt answers, the edit lease, pause, step and resume, spawn and pause-on-focus (built) |
 | `game.preview`, `game.audio`, `game.result` | act, read | content shown in the session's game, bound to its instance ([agent-api-pairing.md](agent-api/agent-api-pairing.md), "Previewing in the session") |
 | `forge.variant.place`, `forge.variant.move`, `forge.variant.delete` | act | a Forge document edit, sent to the launched game in Forge as `forge.propose` ([agent-api-workspace.md](agent-api/agent-api-workspace.md)) (built) |

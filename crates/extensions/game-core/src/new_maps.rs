@@ -184,8 +184,11 @@ const STORE_CARD: &str = "preview.png";
 /// The store's multiplayer levels as packages the map list can show: one
 /// a level, its map named by its scenario (docs/tools/h1/asset-store.md,
 /// "Build on load"). The VFS's level backend serves each from the image
-/// built for the sandbox in force.
-fn store_packages(data_root: &Path) -> Vec<(Package, String)> {
+/// built for the sandbox in force. Each with its stem and whether the
+/// level is the community's (imported from a community Custom Edition
+/// map: `h1store::SourceKind::official`), which the map select lists under
+/// Custom Maps.
+fn store_packages(data_root: &Path) -> Vec<(Package, String, bool)> {
     crate::sandbox::store_levels(data_root)
         .into_iter()
         .filter(|l| l.kind == crate::level_boot::Kind::Multiplayer)
@@ -204,7 +207,7 @@ fn store_packages(data_root: &Path) -> Vec<(Package, String)> {
                 manifest.package.image = Some(STORE_CARD.to_owned());
             }
             let id = manifest.map_id();
-            (Package { dir, manifest, id, list_key: id }, l.stem)
+            (Package { dir, manifest, id, list_key: id }, l.stem, l.community)
         })
         .collect()
 }
@@ -222,7 +225,9 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
         }
         let stored = store_packages(data_root);
         let mut packages: Vec<_> = library.packages().iter().map(|p| (p, None)).collect();
-        packages.extend(stored.iter().map(|(p, stem)| (p, Some(stem))));
+        packages.extend(stored.iter().map(|(p, stem, _)| (p, Some(stem))));
+        let community: BTreeSet<&str> =
+            stored.iter().filter(|s| s.2).map(|s| s.1.as_str()).collect();
         if !packages.is_empty() {
             let slots = disc.slots().context("reading mainmenu.map's map list")?;
             let bases: Vec<_> = slots
@@ -363,7 +368,8 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
                     .or_else(|| first_slot.map(|(b, _)| b));
                 let mut entry = Entry::for_manifest(&p.manifest, id, base_entry, preview);
                 entry.scenario = format!("scenarios\\multi\\{map}\\{map}");
-                match install_one(&cfg, p, map, &entry, template.as_deref()) {
+                let from_community = stored.is_some_and(|s| community.contains(s.as_str()));
+                match install_one(&cfg, p, map, &entry, template.as_deref(), from_community) {
                     Ok(offer) => {
                         keep.insert(offer);
                         let path = content_path(offer, map);
@@ -469,6 +475,11 @@ struct Marker {
     /// select lists it under Custom Maps (`map_select::Category::Custom`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     custom: bool,
+    /// A store level imported from a community Custom Edition map
+    /// (`crate::sandbox::StoreLevel::community`): the map select lists it
+    /// under Custom Maps, not Halo: CE.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    community: bool,
 }
 
 /// Whether the offer `dir` holds a Studio map: its marker says so
@@ -478,6 +489,15 @@ pub fn is_custom(dir: &Path) -> bool {
         .ok()
         .and_then(|text| toml::from_str::<Marker>(&text).ok())
         .is_some_and(|m| m.custom)
+}
+
+/// Whether the offer `dir` holds a store level of the community's
+/// ([`Marker::community`]).
+pub fn is_community(dir: &Path) -> bool {
+    std::fs::read_to_string(dir.join(MARKER))
+        .ok()
+        .and_then(|text| toml::from_str::<Marker>(&text).ok())
+        .is_some_and(|m| m.community)
 }
 
 /// The full package identity of the offer whose record names `file`.
@@ -495,6 +515,7 @@ fn install_one(
     map: &str,
     entry: &Entry,
     template: Option<&[u8]>,
+    community: bool,
 ) -> Result<u64> {
     let offer = vfs::offer_id(HALO2_TITLE, map_list::offer_content(entry.map_id));
     let lvl = entry.to_v2()?;
@@ -523,6 +544,7 @@ fn install_one(
         map: map.to_owned(),
         map_id: p.id,
         custom: p.manifest.package.studio_made(),
+        community,
     };
     write_file(&dir.join(MARKER), toml::to_string(&marker)?.as_bytes())?;
     write_file(&dir.join(LVL), &lvl)?;

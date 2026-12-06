@@ -285,7 +285,7 @@ pub fn set_baker(baker: Baker) {
 
 /// The BSP's state hash as the loaded map holds it, and the recipe it was
 /// taken over: the recipe of `map` over `content/lighting` (under the
-/// working directory, the checkout's top) and the packages under the data
+/// checkout, `native_map::checkout`) and the packages under the data
 /// root, the scenario's skies and light fixtures, the checksums and the
 /// bake's version. Recipe problems are logged once and skipped.
 pub(crate) fn expected_state<R: Read + Seek>(
@@ -294,9 +294,10 @@ pub(crate) fn expected_state<R: Read + Seek>(
     structure_checksum: u32,
     map_checksum: u32,
 ) -> (Result<Sha256, String>, Option<Recipe>) {
+    let checkout = game_core::native_map::checkout();
     let stack = match crate::native_map::data_root() {
-        Some(root) => recipe::stack(Path::new("."), &root),
-        None => vec![Path::new(".").join(recipe::BUILT_IN)],
+        Some(root) => recipe::stack(&checkout, &root),
+        None => vec![checkout.join(recipe::BUILT_IN)],
     };
     let resolved = recipe::resolve(&stack, name);
     for problem in &resolved.problems {

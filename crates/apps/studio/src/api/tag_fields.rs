@@ -313,9 +313,9 @@ pub(super) fn linked(app: &App) -> (panel::Link, &IssueIndex) {
 
 const FIND: MethodDef = def(
     m::TAG_FIND,
-    "The fields of a tag the filter row's search names, or that differ from the loaded file, as the panel's hit list holds them (fields::find): every element of every list from `path` (the root by default) to 12 lists below it and 5,000 list items, in the panel's order. `query`'s words match the label, the name, the description, the type words, the choice and switch names, and the referenced tag's row text; `changed` keeps only edited fields (both together intersect); `unnamed` leaves the unnamed rows out; `limit` cuts the hits and sets `truncated` with the budget's `why`",
-    r#"{"tag":"string|integer","query?":"string","path?":"string (a list element to search within, parts[1]; default the root)","changed?":"boolean","unnamed?":"boolean (default true)","limit?":"integer"}"#,
-    r#"{"hits":"[{path, breadcrumbs, label, type, value, matched}]","truncated":"boolean","why":"string|null (the budget's sentence when the walk stopped)"}"#,
+    "The fields of a tag the filter row's search names, or that differ from the loaded file, as the panel's hit list holds them (fields::find): every element of every list from `path` (the root by default) to 12 lists below it and 5,000 list items, in the panel's order (`ranked`: best match first, label, then name or path, then value, then other text). `query`'s words match the label, the name, the path, the description, the type words, the choice and switch names, and the value text (a number, a choice, switches, the referenced tag's row text); a query starting with `=` matches the value text only; `changed` keeps only edited fields (both together intersect); `unnamed` leaves the unnamed rows out; `limit` cuts the hits and sets `truncated` with the budget's `why`",
+    r#"{"tag":"string|integer","query?":"string","path?":"string (a list element to search within, parts[1]; default the root)","changed?":"boolean","unnamed?":"boolean (default true)","ranked?":"boolean (default false)","limit?":"integer"}"#,
+    r#"{"hits":"[{path, breadcrumbs, label, type, value, value_text, matched, on: label|name|value|text|spread}]","truncated":"boolean","why":"string|null (the budget's sentence when the walk stopped)"}"#,
     r#"{"tag":"itmc","query":"reload"}"#,
 );
 
@@ -331,10 +331,17 @@ fn find(app: &mut App, p: &P) -> Reply {
         None => true,
         Some(v) => v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "unnamed: a boolean"))?,
     };
+    let ranked = match p.get("ranked") {
+        None => false,
+        Some(v) => v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "ranked: a boolean"))?,
+    };
     let limit = p.opt_usize("limit")?;
     let (link, issues) = linked(app);
-    let found = panel::find::find(app.shown_tags(), tag, path, link, issues, query, changed, unnamed)
+    let mut found = panel::find::find(app.shown_tags(), tag, path, link, issues, query, changed, unnamed)
         .map_err(|e| err(code::INVALID_PARAMS, format!("path: {e}")))?;
+    if ranked {
+        panel::find::rank(&mut found.hits);
+    }
     let total = found.hits.len();
     let shown = limit.unwrap_or(total).min(total);
     let hits: Vec<Value> = found.hits[..shown]
@@ -346,7 +353,9 @@ fn find(app: &mut App, p: &P) -> Reply {
                 "label": h.row["label"],
                 "type": h.row["type"],
                 "value": h.row["value"],
+                "value_text": h.value,
                 "matched": h.matched,
+                "on": h.on.id(),
             })
         })
         .collect();

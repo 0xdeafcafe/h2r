@@ -26,6 +26,27 @@ pub(crate) struct BarEntry {
     pub detail: String,
     pub shortcut: String,
     pub target: BarTarget,
+    /// A `field` row's columns.
+    pub field: Option<FieldHit>,
+}
+
+/// A field of the open tag the bar's query names
+/// ([`crate::fields::find`]): its crumbs, value and kind, and what matched.
+#[derive(Clone, Debug)]
+pub(crate) struct FieldHit {
+    /// The tag's crumb (`weap: objects\test\blaster`).
+    pub tag: String,
+    /// The element crumbs below the tag (`Parts 0  kit`).
+    pub crumbs: Vec<String>,
+    /// The value as the field panel's hit list draws it.
+    pub value: String,
+    /// The type words (`Decimal number`).
+    pub type_words: String,
+    /// The `tag.set` path from the root.
+    pub path: String,
+    /// What the words matched ([`crate::fields::find::On::id`]).
+    pub on: &'static str,
+    pub matched: String,
 }
 
 impl BarEntry {
@@ -43,6 +64,7 @@ impl BarEntry {
             detail: detail.into(),
             shortcut: String::new(),
             target,
+            field: None,
         }
     }
 }
@@ -60,6 +82,8 @@ enum Mode {
     Objects,
     Shell,
     Chat,
+    /// `=`: the open tag's fields, by value only.
+    Values,
 }
 
 impl Mode {
@@ -72,6 +96,7 @@ impl Mode {
             ('@', Self::Objects),
             (':', Self::Shell),
             ('?', Self::Chat),
+            ('=', Self::Values),
         ] {
             if let Some(rest) = text.strip_prefix(prefix) {
                 return (mode, rest.trim());
@@ -92,6 +117,7 @@ impl Mode {
             Self::Objects => kind == "object",
             Self::Shell => matches!(kind, "tab" | "panel"),
             Self::Chat => kind == "chat",
+            Self::Values => kind == "field",
         }
     }
 }
@@ -236,6 +262,100 @@ fn rank(rows: &mut [(i32, BarEntry)]) {
     });
 }
 
+/// The tag whose fields the bar searches: the one the Tags tool shows,
+/// when it or a tag document is in front.
+pub(crate) fn open_tag(app: &App) -> Option<map::TagId> {
+    let front = matches!(app.front_doc(), Some(crate::app::Doc::Tag(_)));
+    if !front && app.tool != crate::ToolKind::Tags {
+        return None;
+    }
+    let doc = app.shown_tags();
+    doc.selected.filter(|&id| doc.tag(id).is_some())
+}
+
+/// The open tag's fields `text` names, best first ([`crate::fields::find::rank`]),
+/// at most `limit`; `values` matches the value text only. Each row runs
+/// `tag.view {tag, field}` (a browsed map's tag opens through the Disc
+/// browser), which shows the field and focuses it.
+pub(crate) fn field_rows(app: &App, text: &str, values: bool, limit: usize) -> Vec<BarEntry> {
+    use crate::fields::{self, find};
+    let Some(tag) = open_tag(app) else {
+        return Vec::new();
+    };
+    if text.trim().is_empty() {
+        return Vec::new();
+    }
+    let doc = app.shown_tags();
+    let query = if values { format!("={text}") } else { text.to_owned() };
+    let link = fields::Link::of(app);
+    let issues = match (link, &app.pairing.link) {
+        (fields::Link::Off, _) | (_, None) => crate::play::issues::IssueIndex::empty(),
+        (_, Some(l)) => l.issues.as_ref(),
+    };
+    let mut found = find::find_from(
+        doc,
+        tag,
+        &mut Vec::new(),
+        link,
+        issues,
+        &query,
+        false,
+        app.tag_fields.unnamed,
+    );
+    find::rank(&mut found.hits);
+    let tag_crumb = fields::row::breadcrumbs(doc, tag, &[])
+        .into_iter()
+        .next()
+        .map(|(text, _)| text)
+        .unwrap_or_default();
+    found
+        .hits
+        .into_iter()
+        .take(limit)
+        .map(|hit| {
+            let path = hit.row["path"].as_str().unwrap_or_default().to_owned();
+            let label = hit.row["label"].as_str().unwrap_or_default().to_owned();
+            let crumbs: Vec<String> = hit.breadcrumbs.into_iter().skip(1).collect();
+            let type_words = hit.row["type"].as_str().unwrap_or_default().to_owned();
+            // `tag.view {field}` focuses the field from the root and
+            // clears the panel's filters, as a hit of its own list does.
+            let target = match app.browsing() {
+                Some(map) => BarTarget::Action(Action::Disc(crate::app::disc::DiscAction::Open {
+                    map: map.to_owned(),
+                    tag,
+                    field: Some(path.clone()),
+                })),
+                None => method(
+                    studio_proto::method::TAG_VIEW,
+                    json!({"tag": format!("{:#010x}", tag.0), "field": path}),
+                ),
+            };
+            let mut trail = crumbs.clone();
+            trail.push(label.clone());
+            let mut row = BarEntry::new(
+                format!("field:{:#010x}:{path}", tag.0),
+                "field",
+                label,
+                format!("{} · {type_words} · {path}", trail.join(" > ")),
+                target,
+            );
+            row.field = Some(FieldHit {
+                tag: tag_crumb.clone(),
+                crumbs,
+                value: hit.value,
+                type_words,
+                path,
+                on: hit.on.id(),
+                matched: hit.matched,
+            });
+            row
+        })
+        .collect()
+}
+
+/// The bar's rows for `text`: with a tag open, its fields first
+/// ([`field_rows`], at most `limit`), then the other kinds ranked
+/// together, at most `limit`.
 pub(crate) fn command_rows(
     app: &App,
     text: &str,
@@ -262,6 +382,14 @@ pub(crate) fn command_rows(
             text,
             target,
         )];
+    }
+    let fields = if mode.includes("field") {
+        field_rows(app, text, mode == Mode::Values, limit)
+    } else {
+        Vec::new()
+    };
+    if mode == Mode::Values {
+        return fields;
     }
     let query = Query::parse(text, false);
     let mut ranked = Vec::new();
@@ -392,10 +520,9 @@ pub(crate) fn command_rows(
         }));
     }
     rank(&mut ranked);
-    ranked
+    fields
         .into_iter()
-        .take(limit)
-        .map(|(_, entry)| entry)
+        .chain(ranked.into_iter().take(limit).map(|(_, entry)| entry))
         .collect()
 }
 
@@ -411,6 +538,7 @@ mod tests {
             ('@', Mode::Objects, "object"),
             (':', Mode::Shell, "panel"),
             ('?', Mode::Chat, "chat"),
+            ('=', Mode::Values, "field"),
         ] {
             let text = format!("  {prefix}  find me ");
             for open in [false, true] {
@@ -427,6 +555,8 @@ mod tests {
         assert!(Mode::Open.includes("project"));
         assert!(!Mode::Open.includes("command"));
         assert!(Mode::All.includes("command"));
+        assert!(Mode::All.includes("field"));
+        assert!(!Mode::Open.includes("field"));
     }
 
     #[test]

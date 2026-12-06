@@ -197,6 +197,24 @@ impl Session {
         )
     }
 
+    /// Link two structure BSPs through an existing world-space trigger as one undo step.
+    pub fn link_bsp(&mut self, link: volumes::BspSwitch) -> Result<usize> {
+        let scenario = self.scenario_or_closed()?;
+        scenario.check_bsp_link(link)?;
+        let block = scenario.volume_block(VolumeKind::BspSwitch);
+        if !self.allow_growth && block.len() >= block.capacity() {
+            return Err(Error::Declined(GROWTH_REFUSAL.to_owned()));
+        }
+        let index = block.len();
+        self.apply(Command {
+            label: format!("link BSP {} to {}", link.from, link.to),
+            ops: vec![Op::BspLink(link)],
+            merge: None,
+        })?;
+        self.select_volume(usize::try_from(link.volume).ok());
+        Ok(index)
+    }
+
     /// Remove entry `index` of a volume block as one undo step (the last
     /// entry takes its slot). Removing a trigger volume selects the one
     /// now in its slot, if any.
@@ -239,6 +257,24 @@ mod tests {
 
     fn frame(ed: &Session, i: usize) -> Frame {
         ed.volumes().unwrap().triggers[i].frame
+    }
+
+    #[test]
+    fn bsp_link_is_an_undoable_append_on_an_existing_trigger() {
+        let mut bytes = fixture::fixture_with_volumes_at_end();
+        fixture::block(&mut bytes, 0x210, 2, 0x350);
+        let mut editor = open(bytes, "bsp-link");
+        let link = volumes::BspSwitch { volume: 0, from: 1, to: 0 };
+        assert!(editor.link_bsp(link).is_err(), "growth is required for a new entry");
+        editor.set_allow_growth(true);
+        assert!(editor.link_bsp(volumes::BspSwitch { to: 2, ..link }).is_err());
+        assert_eq!(editor.link_bsp(link).unwrap(), 1);
+        assert_eq!(editor.volumes().unwrap().switches[1], link);
+        assert!(editor.link_bsp(link).is_err(), "one destination per trigger and source");
+        assert!(editor.undo());
+        assert_eq!(editor.volumes().unwrap().switches.len(), 1);
+        assert!(editor.redo());
+        assert_eq!(editor.volumes().unwrap().switches[1], link);
     }
 
     /// Every frame of a gizmo move, turn or resize lands in one undo step,

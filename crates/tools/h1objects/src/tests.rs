@@ -2547,11 +2547,30 @@ fn weapon_sources_6_15_and_16_import_the_names_that_compute_the_same_number() {
     assert_eq!(import(15), Some("primary_firing"));
     assert_eq!(import(16), Some("secondary_firing"));
     assert_eq!(import(9), None);
-    assert_eq!(import(17), None);
+    assert_eq!(import(19), None);
     // A function scaled by source 6 converts, with the import `one`.
     let inputs = crate::h1::FunctionInputs { weapon: [6, 0, 0, 0], ..Default::default() };
     let got = crate::functions::convert(&[h1_function(1, 0, [0.0, 1.0])], &inputs, &mut Vec::new());
     assert_eq!(got[0].as_ref().unwrap().import, "one");
+}
+
+/// Halo PC's weapon sources 17 and 18 ("primary firing on", "secondary
+/// firing on": the flamethrower's stream and `fire_ft` loop) import Halo 2's
+/// rate of fire, which holds while the weapon fires; `primary_firing`
+/// would drop the loop on each tick without a shot. A function scaled by
+/// 17 converts, so an attachment scaled by its output does.
+#[test]
+fn halo_pc_weapon_sources_17_and_18_import_the_rate_of_fire() {
+    let import = |n: u16| {
+        let inputs = crate::h1::FunctionInputs { weapon: [n, 0, 0, 0], ..Default::default() };
+        crate::functions::input_import(&inputs, 0)
+    };
+    assert_eq!(import(17), Some("primary_rate_of_fire"));
+    assert_eq!(import(18), Some("secondary_rate_of_fire"));
+    let inputs = crate::h1::FunctionInputs { weapon: [0, 17, 0, 0], ..Default::default() };
+    let got = crate::functions::convert(&[h1_function(2, 0, [0.0, 1.0])], &inputs, &mut Vec::new());
+    assert_eq!(got[0].as_ref().unwrap().import, "primary_rate_of_fire");
+    assert!(crate::functions::primary_scale(1, &got).is_ok());
 }
 
 fn bounded_for_test(mode: u16, bounds: [f32; 2]) -> Vec<u8> {

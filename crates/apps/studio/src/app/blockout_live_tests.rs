@@ -347,4 +347,5 @@ fn play_here_is_off_with_no_game_and_asks_for_the_move_with_one() {
     assert_eq!(play_here_off(&app), None);
     assert_eq!(app.blockout_play_here(), Ok(()));
     assert_eq!(app.pairing.requests.as_slice(), [crate::play::pair::Request::PlayHere]);
+    assert!(app.preview.focus_game);
 }

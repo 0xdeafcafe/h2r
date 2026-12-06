@@ -363,6 +363,9 @@ impl Store {
     pub fn put_built(&mut self, source: &Source, converter: u32, built: &Built) -> Result<Outcome> {
         let bytes = tags::repo::format::encode(&built.tag);
         let inputs = Inputs::new(converter).source(&bytes).finish();
+        if self.tracing() {
+            self.trace_built(&built.tag.key, inputs, sha256(&bytes));
+        }
         match self.decide(&built.tag.key, source, inputs)? {
             Action::DiscWins => return Ok(Outcome::DiscWins),
             Action::Reuse { variant } => return Ok(Outcome::Reused { variant }),
