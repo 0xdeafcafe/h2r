@@ -218,6 +218,33 @@ pub fn convert_collision(c: &Collision, bsp_physics: bool) -> Result<(Converted,
     ))
 }
 
+/// The bounding sphere of the Halo 1 object `obj` in object space: its
+/// bounding offset moved by the render model's root node in its default
+/// pose (the engine moves the offset by the root node, `0x000bdfa9`), and
+/// its bounding radius. With no render model the offset as it is. For
+/// [`h1convert::convert::halo1::merge_scenery_collision`].
+pub fn bounding_sphere(h1: &h1map::H1Map, obj: &crate::h1::Object) -> Result<([f32; 3], f32)> {
+    use h1convert::scenery_collision::Pose;
+    let root = match obj.model {
+        Some(m) => {
+            let t = h1.tag(m)?;
+            h1.tag_data(t)?;
+            let model = h1_assets::models::h1::Model::read(h1, t.data_address)?;
+            let world = h1_assets::models::mode::world_transforms(
+                &model
+                    .nodes
+                    .iter()
+                    .map(|n| (n.parent, n.rotation, n.translation))
+                    .collect::<Vec<_>>(),
+            );
+            world.first().map(|&(r, t)| Pose { r, t }).unwrap_or(Pose::IDENTITY)
+        }
+        None => Pose::IDENTITY,
+    };
+    let c = root.point(obj.bounding_offset).map(|v| v as f32);
+    Ok((c, obj.bounding_radius))
+}
+
 /// The collision of the Halo 1 object `obj` in object space, as Halo 2
 /// BSPs: for each collision node with any BSP, its first (permutation 0
 /// of the node's region: what a converted placement, which names no
