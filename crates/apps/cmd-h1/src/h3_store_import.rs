@@ -11,7 +11,7 @@
 //! | Step | Entry | Puts |
 //! |---|---|---|
 //! | bitmaps | `h3_assets::store::to_store`, each `bitm` of the map | `halo3\<path>.bitm` |
-//! | sounds | `h3_assets::sounds::looping_to_store` and `environment_to_store`, each background sound and sound environment the structure BSPs' acoustics palettes name | `halo3\<path>.lsnd`, the `.snd!` it names, `halo3\<path>.snde` |
+//! | sounds | `h3_assets::sounds::looping_to_store` and `environment_to_store`, each background sound, inside cluster sound and sound environment the structure BSPs' acoustics palettes name, and each looping sound the scenario's sound scenery attach | `halo3\<path>.lsnd`, the `.snd!` it names, `halo3\<path>.snde` |
 //! | structure | `h3convert::structure::convert` and `to_store`, each structure BSP | `halo3\<bsp path>.sbsp` and `.ltmp` |
 //! | lightmaps | [`lightmaps`]: each structure BSP's lighting through `h3convert::lighting::convert` | `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm` |
 //! | level | [`crate::h3_store_level::level`]: the placed objects, the Spartan's models and graphs (`h3convert::characters::convert_spartan`), the Halo 3 weapons and equipment of the `halo3` sandbox rows (`h3convert::arsenal`), its vehicles (`h3convert::vehicles`, each written over Halo 2's of its kind), the native Halo 3 shaders (the structure's and the object models') and the placeholder shaders, `h3convert::scenario::convert`, the entry | `halo3\<path>.weap`, `.eqip`, `.proj`, `.jpt!`, `.vehi` and their models, `halo3\<rm path>@<chart>.rmsh`, `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml` |
@@ -49,7 +49,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 37;
+pub const CONVERTER: u32 = 40;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
@@ -371,7 +371,15 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         for (key, why) in &report.errors {
             store.record_error(&source.stem, key, why).map_err(|e| anyhow!("{e}"))?;
         }
-        let inputs = LevelInputs { content: r.content, root: &root, bsps: &bsps, materials: &materials, halo2_globals: &globals };
+        let sounds = report.sounds.stored.clone();
+        let inputs = LevelInputs {
+            content: r.content,
+            root: &root,
+            bsps: &bsps,
+            materials: &materials,
+            halo2_globals: &globals,
+            sounds: &sounds,
+        };
         report.level = h3_store_level::level(&mut store, &source, &mut set, &inputs, &mut variants);
         // The packs after the level: its object models name more native
         // materials, whose maps join each BSP's pack.
@@ -442,9 +450,10 @@ fn bitmaps<R: std::io::Read + std::io::Seek>(
     Ok(())
 }
 
-/// The background sounds and sound environments of every structure BSP's
-/// acoustics palette, each once: the `lsnd` with every `snd!` it names, and
-/// the `snde`.
+/// The background sounds, inside cluster sounds and sound environments of
+/// every structure BSP's acoustics palette, and the looping sound each of
+/// the scenario's sound scenery attaches, each once: the `lsnd` with every
+/// `snd!` it names, and the `snde`.
 fn sounds<R: std::io::Read + std::io::Seek>(
     store: &mut Store,
     source: &Source,
@@ -476,7 +485,8 @@ fn sounds<R: std::io::Read + std::io::Seek>(
         match read {
             Ok((entries, _)) => {
                 for e in entries {
-                    for (p, list) in [(e.background, &mut backgrounds), (e.environment, &mut environments)] {
+                    for (p, sound) in [(e.background, true), (e.inside, true), (e.environment, false)] {
+                        let list = if sound { &mut backgrounds } else { &mut environments };
                         if let Some(p) = p
                             && !list.contains(&p)
                         {
@@ -489,6 +499,19 @@ fn sounds<R: std::io::Read + std::io::Seek>(
                 let key = structure::key(Game::Halo3.prefix(), FourCC(*b"sbsp"), name);
                 report.errors.push((key, format!("its acoustics: {e}")));
             }
+        }
+    }
+    match h3convert::sound_scenery::looping_sounds(&mut set.main) {
+        Ok(paths) => {
+            for p in paths {
+                if !backgrounds.contains(&p) {
+                    backgrounds.push(p);
+                }
+            }
+        }
+        Err(e) => {
+            let key = structure::key(Game::Halo3.prefix(), FourCC(*b"scnr"), &source.stem);
+            report.errors.push((key, format!("its sound scenery: {e}")));
         }
     }
     if backgrounds.is_empty() && environments.is_empty() {

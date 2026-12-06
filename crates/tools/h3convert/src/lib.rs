@@ -57,6 +57,7 @@ pub mod objects;
 pub mod readback;
 pub mod scenario;
 pub mod shader;
+pub mod sound_scenery;
 pub mod structure;
 pub mod textures;
 pub mod vehicles;
