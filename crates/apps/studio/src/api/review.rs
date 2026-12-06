@@ -7,6 +7,10 @@
 //! `review.wait`. `review.resolve` gives a verdict as the panel's
 //! buttons do: both run [`App::review_resolve`] (`app::review`).
 //!
+//! A `plan_read` item is the owner's alone: `review.resolve` refuses it,
+//! and only the panel's buttons give its verdict (docs/apps/studio/concepts.md,
+//! "Ownership and Accept").
+//!
 //! `review.wait` is the one call the socket does not answer in turn: an
 //! unresolved wait is parked ([`Parked`]) and answered between frames,
 //! when the verdict is given or its time is up ([`super::Api::pump`]), so
@@ -32,13 +36,13 @@ pub struct ReviewApi;
 /// The longest `review.wait` parks for: a longer wait calls again.
 pub const MAX_WAIT_MS: u64 = 600_000;
 
-const ITEM_SHAPE: &str = r#"{"id":"integer","kind":"image|screen|tag","title":"string","note":"string","target":"{bitmap,image} | {screen,state} | {retail,sample?} | {tag} | null","state":"pending|accepted|changes_asked|discarded","comment":"string|null","image_job":"integer|null","candidate":"path|null","prompt":"string|null","created_unix":"integer","seq":"integer","image_state?":"running|done|failed|kept|gone","image_why?":"string","opened?":"boolean"}"#;
+const ITEM_SHAPE: &str = r#"{"id":"integer","kind":"image|screen|tag|plan_read","title":"string","note":"string","target":"{bitmap,image} | {screen,state} | {retail,sample?} | {tag} | {map,draft,digest} | null","state":"pending|accepted|changes_asked|discarded","comment":"string|null","image_job":"integer|null","candidate":"path|null","prompt":"string|null","created_unix":"integer","seq":"integer","image_state?":"running|done|failed|kept|gone","image_why?":"string","opened?":"boolean"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
         m::REVIEW_ADD,
-        "Leave a piece of work for the owner's verdict in the Review panel: a picture for a bitmap slot (kind image), a screen (kind screen) or a tag (kind tag), with a title and a note saying what was done and what to look at. `image_job` (an image.generate job) is the candidate the panel shows beside the slot's picture now; its slot is the target when `target` is null. The item is pending until review.resolve or the panel's buttons; the list saves with the project",
-        r#"{"kind":"image|screen|tag","title":"string","note":"string","target":"{bitmap,image?} | {screen,state?} | {retail,sample?} | {tag} | null","image_job?":"integer"}"#,
+        "Leave a piece of work for the owner's verdict in the Review panel: a picture for a bitmap slot (kind image), a screen (kind screen), a tag (kind tag) or a read of a sketch (kind plan_read: target {draft}, a plan.draft draft, pinned at its digest now; a `digest` given must be that one), with a title and a note saying what was done and what to look at. Only the owner, in the window, gives a plan_read its verdict; its Accept approves the read as pinned, and any later edit of the draft takes the approval away. `image_job` (an image.generate job) is the candidate the panel shows beside the slot's picture now; its slot is the target when `target` is null. The item is pending until review.resolve or the panel's buttons; the list saves with the project",
+        r#"{"kind":"image|screen|tag|plan_read","title":"string","note":"string","target":"{bitmap,image?} | {screen,state?} | {retail,sample?} | {tag} | {draft,digest?} | null","image_job?":"integer"}"#,
         r#"{"id":"integer","item":"review item (review.get)"}"#,
         r#"{"kind":"screen","title":"Lobby rows on the grid","note":"The rows sit on the 8 px grid now: check the spacing","target":{"screen":"$SCREEN"}}"#,
     ),
@@ -58,7 +62,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::REVIEW_RESOLVE,
-        "Give an item its verdict, as the panel's Accept, Comment and Discard do. accepted writes a picture's candidate into its slot and keeps it (image.accept: one Textures undo step, saved with the map); discarded drops the candidate (image.discard); changes_asked needs `comment` and leaves the item open for a new candidate. A screen's or a tag's verdict is the record the agent reads. An accepted or discarded item takes no other verdict",
+        "Give an item its verdict, as the panel's Accept, Comment and Discard do. REFUSED for a plan_read item: its verdict is the owner's, in the window. accepted writes a picture's candidate into its slot and keeps it (image.accept: one Textures undo step, saved with the map); discarded drops the candidate (image.discard); changes_asked needs `comment` and leaves the item open for a new candidate. A screen's or a tag's verdict is the record the agent reads. An accepted or discarded item takes no other verdict",
         r#"{"id":"integer","verdict":"accepted|changes_asked|discarded","comment?":"string"}"#,
         r#"{"id":"integer","state":"string","seq":"integer","line":"string","item":"review item (review.get)"}"#,
         r#"{"id":1,"verdict":"changes_asked","comment":"Tighter spacing between the rows"}"#,
@@ -141,14 +145,17 @@ fn item(app: &App, id: u64) -> Reply {
 fn add(app: &mut App, p: &P) -> Reply {
     let kind = p.str("kind")?;
     let kind = Kind::parse(kind)
-        .ok_or_else(|| bad(format!("kind: image, screen or tag (not {kind:?})")))?;
+        .ok_or_else(|| bad(format!("kind: image, screen, tag or plan_read (not {kind:?})")))?;
     let title = p.str("title")?;
     let note = p.str("note")?;
-    let target = p
-        .get("target")
-        .map(|t| Target::from_json(t, true))
-        .transpose()
-        .map_err(bad)?;
+    let target = match kind {
+        Kind::PlanRead => Some(app.plan_read_target(p.get("target")).map_err(bad)?),
+        Kind::Image | Kind::Screen | Kind::Tag => p
+            .get("target")
+            .map(|t| Target::from_json(t, true))
+            .transpose()
+            .map_err(bad)?,
+    };
     let id = app
         .review_add(kind, title, note, target, p.opt_u64("image_job")?)
         .map_err(refused)?;
@@ -187,6 +194,18 @@ fn get(app: &mut App, p: &P) -> Reply {
 fn resolve(app: &mut App, p: &P) -> Reply {
     let id = p.u64("id")?;
     let verdict = state_param(p, "verdict")?.ok_or_else(|| bad("verdict is required"))?;
+    app.sync_reviews();
+    if let Some(i) = app.reviews.get(id)
+        && i.kind.owner_only()
+    {
+        return Err(err(
+            code::REFUSED,
+            format!(
+                "review {id} is a {}: only the owner gives its verdict, in the Review panel; review.wait reads it",
+                i.kind.name()
+            ),
+        ));
+    }
     let line = app
         .review_resolve(id, verdict, p.opt_str("comment")?)
         .map_err(refused)?;

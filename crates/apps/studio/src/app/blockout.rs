@@ -95,6 +95,64 @@ pub struct Preview {
 struct Step {
     doc: Document,
     what: String,
+    /// The package files the step wrote beside the document (a plan's
+    /// Accept: `app::blockout_plan`), each with its bytes before and after.
+    files: Vec<FileChange>,
+}
+
+/// A package file one undo step writes: its bytes before the step and
+/// after it, `None` for no file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileChange {
+    pub path: PathBuf,
+    pub before: Option<Vec<u8>>,
+    pub after: Option<Vec<u8>>,
+}
+
+/// The bytes of `path`, `None` when there is no file.
+pub fn read_bytes(path: &std::path::Path) -> Result<Option<Vec<u8>>, String> {
+    match std::fs::read(path) {
+        Ok(b) => Ok(Some(b)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+/// Makes `path` hold `bytes`, or removes it for `None`. A file is written
+/// beside itself first and renamed over, so it is never half written.
+pub fn put_bytes(path: &std::path::Path, bytes: Option<&[u8]>) -> Result<(), String> {
+    let at = |e: std::io::Error| format!("{}: {e}", path.display());
+    match bytes {
+        Some(b) => {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).map_err(at)?;
+            }
+            let mut name = path.file_name().unwrap_or_default().to_os_string();
+            name.push(".partial");
+            let tmp = path.with_file_name(name);
+            std::fs::write(&tmp, b).map_err(at)?;
+            std::fs::rename(&tmp, path).map_err(at)
+        }
+        None => match std::fs::remove_file(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(at(e)),
+            _ => Ok(()),
+        },
+    }
+}
+
+/// Puts each of `files` to its `before` (`undo`) or `after` side. When one
+/// fails, those already put go back and the error names it.
+fn put_side(files: &[FileChange], undo: bool) -> Result<(), String> {
+    let side = |f: &FileChange, undo: bool| if undo { f.before.clone() } else { f.after.clone() };
+    for (i, f) in files.iter().enumerate() {
+        if let Err(e) = put_bytes(&f.path, side(f, undo).as_deref()) {
+            for g in &files[..i] {
+                let _ = put_bytes(&g.path, side(g, !undo).as_deref());
+            }
+            return Err(e);
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug)]
@@ -226,14 +284,30 @@ impl Blockout {
     /// Makes `doc` the document, as one undo step called `what`. It is
     /// written first: an edit that cannot be written is not made.
     pub fn commit(&mut self, doc: Document, what: String) -> Result<(), String> {
+        self.commit_with(doc, what, Vec::new())
+    }
+
+    /// [`Self::commit`] with package files written beside the document in
+    /// the same step: each `(path, bytes)`, its bytes before kept for Undo.
+    /// The files go first and the document last; when any write fails,
+    /// every file goes back to what it held and nothing is made.
+    pub fn commit_with(&mut self, doc: Document, what: String, files: Vec<(PathBuf, Vec<u8>)>) -> Result<(), String> {
         let Some(o) = self.open.as_mut() else {
             return Err("no block-out document is open".into());
         };
         let text = doc.to_yaml().map_err(|e| e.to_string())?;
-        std::fs::write(&o.path, &text).map_err(|e| format!("{}: {e}", o.path.display()))?;
+        let files = files
+            .into_iter()
+            .map(|(path, after)| Ok(FileChange { before: read_bytes(&path)?, after: Some(after), path }))
+            .collect::<Result<Vec<_>, String>>()?;
+        put_side(&files, false)?;
+        if let Err(e) = std::fs::write(&o.path, &text) {
+            let _ = put_side(&files, true);
+            return Err(format!("{}: {e}", o.path.display()));
+        }
         let before = std::mem::replace(&mut o.doc, doc);
         let (was, now) = (before.clone(), o.doc.clone());
-        o.undo.push(Step { doc: before, what });
+        o.undo.push(Step { doc: before, what, files });
         o.redo.clear();
         o.saved = text;
         self.rebuilt_for_game(was, now);
@@ -247,12 +321,27 @@ impl Blockout {
             return Ok(None);
         };
         let target = (if undo { o.undo.last() } else { o.redo.last() })
-            .map(|s| (s.doc.clone(), s.what.clone()));
-        let Some((doc, what)) = target else {
+            .map(|s| (s.doc.clone(), s.what.clone(), s.files.clone()));
+        let Some((doc, what, files)) = target else {
             return Ok(None);
         };
         let text = doc.to_yaml().map_err(|e| e.to_string())?;
-        std::fs::write(&o.path, &text).map_err(|e| format!("{}: {e}", o.path.display()))?;
+        // A file changed outside the step since it was written stops it.
+        for f in &files {
+            let now = read_bytes(&f.path)?;
+            if now != (if undo { f.after.clone() } else { f.before.clone() }) {
+                return Err(format!(
+                    "{} has changed since \"{what}\"; it is left as it is and the step is not {}",
+                    f.path.display(),
+                    if undo { "undone" } else { "redone" }
+                ));
+            }
+        }
+        put_side(&files, undo)?;
+        if let Err(e) = std::fs::write(&o.path, &text) {
+            let _ = put_side(&files, !undo);
+            return Err(format!("{}: {e}", o.path.display()));
+        }
         if undo {
             o.undo.pop();
         } else {
@@ -260,7 +349,7 @@ impl Blockout {
         }
         let now = std::mem::replace(&mut o.doc, doc);
         let (was, after) = (now.clone(), o.doc.clone());
-        let step = Step { doc: now, what: what.clone() };
+        let step = Step { doc: now, what: what.clone(), files };
         if undo {
             o.redo.push(step);
         } else {
@@ -757,7 +846,11 @@ impl App {
     /// Undo or redo one step of the document.
     pub(super) fn blockout_undo_redo(&mut self, undo: bool) {
         match self.blockout.step(undo) {
-            Ok(Some(what)) => self.info(format!("{} {what} in the block-out", if undo { "undid" } else { "redid" })),
+            Ok(Some(what)) => {
+                self.info(format!("{} {what} in the block-out", if undo { "undid" } else { "redid" }));
+                // A plan's Accept also wrote the plan and its receipt.
+                self.plan_reload();
+            }
             Ok(None) => self.info(if undo { "nothing to undo" } else { "nothing to redo" }),
             Err(e) => self.error(e),
         }

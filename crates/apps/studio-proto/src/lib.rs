@@ -542,6 +542,11 @@ pub mod method {
     pub const PLAN_RESULT: &str = "plan.result";
     pub const PLAN_ACCEPT: &str = "plan.accept";
     pub const PLAN_DISCARD: &str = "plan.discard";
+    // The Plan bench's draft: a calibrated sketch and staged marks
+    // (docs/apps/studio/concepts.md, "Flow 1: sketch to block-out").
+    pub const PLAN_UNDERLAY: &str = "plan.underlay";
+    pub const PLAN_SKETCH: &str = "plan.sketch";
+    pub const PLAN_DRAFT: &str = "plan.draft";
     // Picking a BSP area (docs/tools/mesh-edit/modeling.md, "Picking an area").
     pub const AREA_LIST: &str = "area.list";
     pub const AREA_SELECT: &str = "area.select";
