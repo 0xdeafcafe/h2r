@@ -8,7 +8,7 @@ use crate::theme;
 
 /// The toolbar's Show button and its popover. Returns whether the
 /// button is hovered, for the status bar's hint.
-pub(super) fn show_button(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool {
+pub(super) fn show_button(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) -> bool {
     if super::controls::picker(ui, "Overlays", "viewport-overlays") {
         ui.open_popup("viewport-layers");
     }
@@ -31,12 +31,13 @@ pub(super) fn show_button(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool
     hovered
 }
 
-fn controls(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let mut layers = app.layers.clone();
     let mut changed = false;
     if app.blockout.on {
         changed |= super::controls::toggle(ui, "Construction grid", "construction-grid", &mut layers.construction_grid);
         changed |= super::controls::toggle(ui, "Blockout edges", "blockout-edges", &mut layers.blockout_edges);
+        super::controls::toggle(ui, "Scale guides", "blockout-scale-guides", &mut app.blockout.show_gauges);
         ui.separator();
     }
     for (i, preset) in Preset::ALL.into_iter().enumerate() {

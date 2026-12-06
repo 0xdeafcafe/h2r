@@ -1357,6 +1357,9 @@ impl Studio {
                         !engine_picture || app.pairing.view.drawn().is_some(),
                     );
                     let _off = ui.begin_disabled_with_cond(!can_edit);
+                    if app.session.is_open() || app.loaded_halo1().is_some() {
+                        controls::same_line_with_room(ui, 410.0);
+                    }
                     toolbar::draw(ui, app, viewport, actions, &mut self.hint, r.pos[0] + r.size[0] - 8.0);
                     if !engine_picture && !app.blockout.on {
                         modeling::viewport_tools(ui, app, viewport, actions);

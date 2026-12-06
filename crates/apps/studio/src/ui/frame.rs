@@ -160,6 +160,28 @@ enum Bench {
     Empty,
 }
 
+fn tag_form(link: &frame::Link) -> bool {
+    matches!(&link.address, Address::Tag { key, .. } if key.group.0 != *b"scnr")
+        && (link.lens == "fields" || (link.lens == "primary" && NodeType::of(&link.address) == NodeType::TAG))
+}
+
+/// A wide sheet has room for tabs. A narrow one uses a single view picker.
+fn inspector_views(ui: &Ui, labels: &[&str], id: &str, on: usize) -> Option<usize> {
+    if labels.len() < 2 {
+        return None;
+    }
+    let padding = ui.clone_style().frame_padding()[0] * 2.0;
+    let width: f32 = labels.iter().map(|label| ui.calc_text_size(label)[0] + padding).sum();
+    if width <= ui.content_region_avail()[0] {
+        return controls::segmented(ui, labels, id, on);
+    }
+    let current = controls::fit_text(ui, labels[on], (ui.content_region_avail()[0] - 34.0).max(0.0));
+    let _picker = controls::menu(ui, &current, id, "Inspector view")?;
+    labels.iter().enumerate().find_map(|(i, label)| {
+        ui.selectable_config(label).selected(i == on).build().then_some(i)
+    })
+}
+
 fn bench_of(app: &App) -> Bench {
     if let Some(l) = app.frame.chain.current() {
         return Bench::Link(l.clone());
@@ -394,7 +416,15 @@ impl Studio {
             self.tool_bench(ui, app, gpu, r, actions);
             return;
         }
+        if let Bench::Link(link) = &bench
+            && let Address::Other { kind, rest } = &link.address
+            && kind == "brush" && link.lens == "primary"
+        {
+            brush_lens::window(ui, app, r, rest, &self.fonts);
+            return;
+        }
         let head_lines = match &bench {
+            Bench::Link(l) if tag_form(l) => 2.0,
             Bench::Link(l) if matches!(l.address, Address::Tag { .. }) => 3.0,
             Bench::Empty => 1.0,
             _ => 3.0,
@@ -418,7 +448,7 @@ impl Studio {
                 ui.same_line();
                 controls::readout(ui, "level-local: placements, cinematics, scripts", None);
                 controls::readout(ui, &format!("EDITS GO TO  {}", app.write_target_name()), None);
-                if let Some(i) = controls::segmented(ui, &LEVEL_LENSES, "level-lens", self.level_lens) {
+                if let Some(i) = inspector_views(ui, &LEVEL_LENSES, "level-lens", self.level_lens) {
                     self.level_lens = i;
                 }
             }
@@ -430,7 +460,6 @@ impl Studio {
                 }
                 let index = app.index().ok();
                 let ix = index.as_deref();
-                let t = NodeType::of(&l.address);
                 let package = app.patch_package(None);
                 let edited = match &l.address {
                     Address::Tag { key, .. } => app.edited_for(&::workspace::edits::key_text(key), &package),
@@ -439,26 +468,21 @@ impl Studio {
                 let c = frame::chip_with(&l.address, ix, edited.changed_by(&package));
                 let s = |k: &str| c[k].as_str().unwrap_or("").to_owned();
                 let here = app.loaded_map().map(str::to_owned);
-                let name = frame::display_name(&l.address, here.as_deref());
-                // The level's chip is its name, not "[L] LEVEL" twice.
-                let title = if t == NodeType::LEVEL || matches!(&l.address, Address::Tag { key, .. } if key.group.0 == *b"scnr") {
-                    format!("LEVEL  {name}")
-                } else {
-                    format!("[{}] {}  {name}", t.mark, t.name.to_uppercase())
-                };
-                controls::readout(ui, &title, Some(t.colour()));
-                // Where it reaches and comes from, when the Index knows;
-                // "not in the tree" and "unknown" say nothing to a user.
-                let place = place_facts(&s("reach_text"), &s("origin"));
-                let place: Vec<&str> = place.iter().map(String::as_str).collect();
-                if !place.is_empty() {
-                    ui.same_line();
-                    controls::readout(ui, &place.join("   "), None);
-                }
-                let tag_form = matches!(&l.address, Address::Tag { key, .. }
-                    if key.group.0 != *b"scnr")
-                    && (l.lens == "fields" || (l.lens == "primary" && t == NodeType::TAG));
-                if !tag_form {
+                if !tag_form(l) {
+                    let name = frame::display_name(&l.address, here.as_deref());
+                    let text = controls::fit_text(ui, &name, ui.content_region_avail()[0]);
+                    let _title = ui.push_font(self.fonts.bold);
+                    controls::readout(ui, &text, Some(theme::TEXT));
+                    drop(_title);
+                    let place = place_facts(&s("reach_text"), &s("origin"));
+                    if !place.is_empty() {
+                        let place = place.join(" · ");
+                        let room = ui.content_region_avail()[0] - ui.item_rect_size()[0] - 12.0;
+                        if ui.calc_text_size(&place)[0] <= room {
+                            ui.same_line();
+                            controls::readout(ui, &place, None);
+                        }
+                    }
                     match frame::edit_strip_with(&l.address, ix, &l.scope, Some(&package), &edited) {
                         Some(strip) => {
                             let text = strip["text"].as_str().unwrap_or("").replace('\n', "  ");
@@ -483,13 +507,10 @@ impl Studio {
                     super::bring::strip(ui, app, &::workspace::edits::key_text(key));
                 }
                 let cursor = app.frame.chain.cursor;
-                let mut lenses = lenses(&l.address);
-                if tag_form && l.lens == "fields" {
-                    lenses.retain(|(id, _)| *id != "primary");
-                }
+                let lenses = lenses(&l.address);
                 let labels: Vec<&str> = lenses.iter().map(|(_, label)| *label).collect();
                 let on = lenses.iter().position(|(id, _)| l.lens == *id).unwrap_or(0);
-                if let Some(i) = controls::segmented(ui, &labels, "lens", on)
+                if let Some(i) = inspector_views(ui, &labels, "lens", on)
                     && let Some(c) = cursor
                     && let Some(link) = app.frame.chain.links.get_mut(c)
                 {
@@ -625,7 +646,6 @@ impl Studio {
             }
             (Address::Tag { .. }, lens) if lens != "vr" => self.fields_window(ui, app, gpu, r, actions),
             (Address::Other { kind, .. }, _) if kind == "place" => self.place_window(ui, app, gpu, r, actions),
-            (Address::Other { kind, rest }, "primary") if kind == "brush" => brush_lens::window(ui, app, r, rest),
             (Address::Other { kind, rest }, "primary")
                 if kind == "game" && crate::app::inspect::place_of(rest) != crate::app::inspect::Place::Other =>
             {

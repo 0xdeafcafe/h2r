@@ -11,7 +11,7 @@
 //! which commands are on is [`form::buttons`].
 use std::sync::Arc;
 
-use dear_imgui_rs::{Condition, ListClipper, TreeNodeToken, Ui};
+use dear_imgui_rs::{Condition, ListClipper, StyleColor, TreeNodeToken, Ui};
 use tags::registry::Layout;
 
 use super::{Cx, DOT, Element, FILTER_AFTER, GAP, Row, command, form, row};
@@ -65,6 +65,10 @@ impl<'a> Cx<'a, '_> {
     /// items may be drawn over it.
     fn bar_node(&mut self, r: &Row, open: bool, empty: bool) -> Option<TreeNodeToken<'a>> {
         let ui = self.ui;
+        let _fill = ui.push_style_color(
+            StyleColor::Header,
+            if self.is_selected(r) { theme::ACTIVE_CONTROL } else { theme::FLAT_BUTTON },
+        );
         ui.tree_node_config(format!("blk{:x}", r.address))
             .label(&r.label)
             .opened(open, Condition::Always)

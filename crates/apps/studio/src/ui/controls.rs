@@ -34,6 +34,7 @@ pub const CUT: &str = "..";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Tab,
+    Breadcrumb,
     Action,
     Menu,
     Picker,
@@ -263,22 +264,22 @@ pub fn fit_text(ui: &Ui, text: &str, max: f32) -> String {
 /// A navigation tab, or one part of a segmented control: no frame, the
 /// selected one filled and underlined. `id` is its stable id.
 pub fn tab(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
-    tab_in(ui, text, id, selected, theme::ACCENT)
+    navigation(ui, text, id, selected, Kind::Tab)
 }
 
-/// A [`tab`] whose selected state is drawn in `colour` (a chain link in
-/// its type's colour).
-pub fn tab_coloured(ui: &Ui, text: &str, id: &str, selected: bool, colour: [f32; 4]) -> bool {
-    tab_in(ui, text, id, selected, colour)
+/// A named object in the navigation path, with the current one underlined.
+pub(super) fn breadcrumb(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
+    navigation(ui, text, id, selected, Kind::Breadcrumb)
 }
 
-fn tab_in(ui: &Ui, text: &str, id: &str, selected: bool, colour: [f32; 4]) -> bool {
+fn navigation(ui: &Ui, text: &str, id: &str, selected: bool, kind: Kind) -> bool {
+    let colour = theme::ACCENT;
     let label = format!("{text}###{id}");
     let fill = |a: f32| [colour[0], colour[1], colour[2], a];
-    let _bg = ui.push_style_color(StyleColor::Button, if selected { fill(0.12) } else { theme::FLAT_BUTTON });
+    let _bg = ui.push_style_color(StyleColor::Button, theme::FLAT_BUTTON);
     let _hover = ui.push_style_color(StyleColor::ButtonHovered, fill(if selected { 0.20 } else { 0.09 }));
     let _active = ui.push_style_color(StyleColor::ButtonActive, fill(0.25));
-    let _text = ui.push_style_color(StyleColor::Text, if selected { theme::TEXT } else { theme::DIM });
+    let _text = ui.push_style_color(StyleColor::Text, if selected { colour } else { theme::DIM });
     let clicked = ui.button(&label);
     if selected {
         let [x0, _] = ui.item_rect_min();
@@ -289,7 +290,7 @@ fn tab_in(ui: &Ui, text: &str, id: &str, selected: bool, colour: [f32; 4]) -> bo
             .filled(true)
             .build();
     }
-    record(Kind::Tab, &label);
+    record(kind, &label);
     clicked
 }
 
@@ -339,7 +340,7 @@ fn has_choice(n: usize) -> bool {
     n > 1
 }
 
-/// A verb that cannot be done now: a framed button greyed out, `why` its
+/// A verb that cannot be done now: a greyed-out button, `why` its
 /// one-line tooltip, a click on it does nothing. Draws as [`action`] when
 /// `off` is `None`.
 pub fn action_off(ui: &Ui, text: &str, id: &str, off: Option<&str>) -> bool {
@@ -350,7 +351,7 @@ pub fn action_off(ui: &Ui, text: &str, id: &str, off: Option<&str>) -> bool {
     {
         let _grey = ui.begin_disabled_with_cond(true);
         let _text = ui.push_style_color(StyleColor::Text, theme::DIM);
-        framed(ui, || ui.button(&label));
+        ui.button(&label);
     }
     record(Kind::Action, &label);
     if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
@@ -384,31 +385,35 @@ fn pickable(clicked: bool, why: Option<&str>) -> bool {
     clicked && why.is_none()
 }
 
-/// An action: a verb on a framed button. Never a ▾ or a …
+/// A verb on a raised button surface.
 pub fn action(ui: &Ui, text: &str, id: &str) -> bool {
     let label = format!("{text}###{id}");
-    let clicked = framed(ui, || ui.button(&label));
+    let clicked = ui.button(&label);
     record(Kind::Action, &label);
     clicked
 }
 
-fn framed(ui: &Ui, draw: impl FnOnce() -> bool) -> bool {
-    let _border = ui.push_style_color(StyleColor::Border, theme::CONTROL_BORDER);
-    let _frame = ui.push_style_var(StyleVar::FrameBorderSize(1.0));
-    draw()
-}
-
-/// A menu or dropdown: a framed button ending in ▾ that opens a list. The
+/// A menu or dropdown ending in ▾ that opens a list. The
 /// list's body is drawn while the returned token lives. `tip` is its
 /// tooltip ("" for none).
 pub fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupToken<'ui>> {
+    dropdown(ui, text, id, tip, None)
+}
+
+/// A labelled property's editable value fills its inspector column.
+pub(super) fn field_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupToken<'ui>> {
+    dropdown(ui, text, id, tip, Some(ui.content_region_avail()[0]))
+}
+
+fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>) -> Option<PopupToken<'ui>> {
     let label = format!("{text}###{id}");
     let pad = ui.clone_style().frame_padding()[0];
     let gap = if text.is_empty() { 0.0 } else { 4.0 };
-    let width = ui.calc_text_size(text)[0] + 2.0 * pad + gap + CHEVRON_ROOM - 6.0;
+    let width = field_width.unwrap_or_else(|| ui.calc_text_size(text)[0] + 2.0 * pad + gap + CHEVRON_ROOM - 6.0);
     let clicked = {
         let _align = ui.push_style_var(StyleVar::ButtonTextAlign([0.0, 0.5]));
-        framed(ui, || ui.button_with_size(&label, [width, ui.frame_height()]))
+        let _surface = ui.push_style_color(StyleColor::Button, if field_width.is_some() { theme::RAISED } else { theme::FLAT_BUTTON });
+        ui.button_with_size(&label, [width.max(1.0), ui.frame_height()])
     };
     draw_chevron(ui, pad);
     if clicked {
@@ -457,8 +462,12 @@ pub fn menu_width(ui: &Ui, text: &str) -> f32 {
 }
 
 pub(super) fn same_line_if_fits(ui: &Ui, label: &str) {
+    same_line_with_room(ui, menu_width(ui, label));
+}
+
+pub(super) fn same_line_with_room(ui: &Ui, width: f32) {
     let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
-    if ui.item_rect_max()[0] + menu_width(ui, label) <= right {
+    if ui.item_rect_max()[0] + width <= right {
         ui.same_line();
     }
 }
@@ -480,11 +489,12 @@ pub fn menu_pill_width(ui: &Ui, text: &str) -> f32 {
     theme::pill_width(ui, " ", text)
 }
 
-/// A picker: a framed button ending in … that opens a dialog (never
+/// A picker: a button ending in … that opens a dialog (never
 /// `< x >` arrows).
 pub fn picker(ui: &Ui, text: &str, id: &str) -> bool {
     let label = format!("{text}{ELLIPSIS}###{id}");
-    let clicked = framed(ui, || ui.button(&label));
+    let _quiet = ui.push_style_color(StyleColor::Button, theme::FLAT_BUTTON);
+    let clicked = ui.button(&label);
     record(Kind::Picker, &label);
     clicked
 }
@@ -501,7 +511,7 @@ pub fn readout(ui: &Ui, text: &str, colour: Option<[f32; 4]>) {
 /// A toggle: a checkbox.
 pub fn toggle(ui: &Ui, text: &str, id: &str, on: &mut bool) -> bool {
     let label = format!("{text}###{id}");
-    let changed = framed(ui, || ui.checkbox(&label, on));
+    let changed = ui.checkbox(&label, on);
     record(Kind::Toggle, &label);
     changed
 }
@@ -526,7 +536,7 @@ pub fn switch(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
         .rounding(6.0)
         .filled(true)
         .build();
-    dl.add_rect(min, max, theme::CONTROL_BORDER).rounding(6.0).build();
+    dl.add_rect(min, max, theme::RULE).rounding(6.0).build();
     dl.add_circle([x + if on { 22.0 } else { 14.0 }, y], 4.0, if on { theme::ACCENT } else { theme::DIM })
         .filled(true)
         .build();
@@ -539,9 +549,19 @@ pub fn switch(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
 /// a list.
 pub fn tool(ui: &Ui, glyph: &str, id: &str, on: bool, opens: bool) -> bool {
     let label = format!("{glyph}##{id}");
-    let _fill = on.then(|| ui.push_style_color(StyleColor::Button, theme::ACTIVE_CONTROL));
+    tool_button(ui, &label, [theme::TOOL_BUTTON, ui.frame_height()], on, opens)
+}
+
+/// A tool with a visible name, sized like the other controls on the rail.
+pub(super) fn named_tool(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
+    let label = format!("{text}###{id}");
+    tool_button(ui, &label, [0.0, ui.frame_height()], on, false)
+}
+
+fn tool_button(ui: &Ui, label: &str, size: [f32; 2], on: bool, opens: bool) -> bool {
+    let _fill = ui.push_style_color(StyleColor::Button, if on { theme::ACTIVE_CONTROL } else { theme::FLAT_BUTTON });
     let _text = on.then(|| ui.push_style_color(StyleColor::Text, theme::ACCENT));
-    let clicked = ui.button_with_size(&label, [theme::TOOL_BUTTON, ui.frame_height()]);
+    let clicked = ui.button_with_size(label, size);
     if opens {
         let [x1, y1] = ui.item_rect_max();
         ui.get_window_draw_list()
@@ -549,7 +569,7 @@ pub fn tool(ui: &Ui, glyph: &str, id: &str, on: bool, opens: bool) -> bool {
             .filled(true)
             .build();
     }
-    record(Kind::Tool, &label);
+    record(Kind::Tool, label);
     clicked
 }
 
@@ -605,7 +625,9 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
         }
     }
     let mut seen: Vec<(String, &Drawn)> = Vec::new();
-    for d in drawn.iter().filter(|d| !matches!(d.kind, Kind::Readout | Kind::Tool)) {
+    // Breadcrumbs name assets from the project. Their position distinguishes
+    // them from fixed controls, even when an asset is named after a view.
+    for d in drawn.iter().filter(|d| !matches!(d.kind, Kind::Readout | Kind::Tool | Kind::Breadcrumb)) {
         let n = name(&d.shown);
         if n.is_empty() {
             continue;

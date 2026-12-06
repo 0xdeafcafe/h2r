@@ -14,7 +14,7 @@ use crate::theme::{self, Fonts};
 use crate::update::Restart;
 
 /// The window's padding at its left and right edges.
-pub(super) const EDGE: f32 = 10.0;
+pub(super) const EDGE: f32 = 14.0;
 /// The picker that opens the command bar (Cmd+K).
 const GO_TO: &str = "Go to";
 
@@ -181,7 +181,7 @@ pub(super) fn chain(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let _rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
     let _border = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
     let _padding = ui.push_style_var(StyleVar::WindowPadding([EDGE, 0.0]));
-    let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
+    let _bg = ui.push_style_color(StyleColor::WindowBg, theme::PANEL);
     ui.window("##studio-chain")
         .flags(flags)
         .position([pos[0], pos[1] + ROWS], Condition::Always)

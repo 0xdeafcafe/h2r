@@ -450,7 +450,7 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
     let list = ui.get_window_draw_list();
     let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
 
-    if let Some(g) = &b.gauges {
+    if b.show_gauges && let Some(g) = &b.gauges {
         // The picked brush's handles are drawn after the gauges: the labels keep off them.
         let handles: Vec<[f32; 4]> = b
             .selected
@@ -544,19 +544,14 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
     if app.tool_options.readout {
         y -= 24.0;
     }
-    if let Some(e) = &b.gauges_error {
+    if b.show_gauges && let Some(e) = &b.gauges_error {
         let short: String = e.chars().take(110).collect();
         chip([origin[0] + 10.0, y], &format!("Gauges not drawn: {short}"));
         y -= 24.0;
     }
-    let text = match &b.preview.error {
-        Some(e) => format!("Draft: {}", e.chars().take(110).collect::<String>()),
-        None => format!(
-            "Block-out: the {} tool; click a brush to pick it (a group with it), drag it to move, drag a handle to push or pull a face. Grid {} u",
-            b.tool, doc.grid
-        ),
-    };
-    chip([origin[0] + 10.0, y], &text);
+    if let Some(error) = &b.preview.error {
+        chip([origin[0] + 10.0, y], &format!("Blockout: {error}"));
+    }
 }
 
 #[cfg(test)]

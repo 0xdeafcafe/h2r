@@ -1,4 +1,4 @@
-//! Studio uses ink and pine surfaces, warm paper text, and sea-glass accents.
+//! Studio uses layered graphite surfaces and a warm accent for focus.
 //! Studio bundles Inter for text, a Lucide subset for icons
 //! (`assets/fonts`, OFL and ISC licensed), and Dear ImGui's ProggyVector for code.
 //!
@@ -163,7 +163,7 @@ thread_local! {
 }
 
 /// The tint under the pointer on a [`fold`] (a fold has no fill at rest).
-pub const FOLD_HOVER: [f32; 4] = rgba(132, 191, 174, 0.08);
+pub const FOLD_HOVER: [f32; 4] = rgba(255, 255, 255, 0.06);
 
 /// A collapsible section: a chevron and bold text, no background fill,
 /// and a hover tint only. `label` may carry a `##id`. Returns whether
@@ -192,13 +192,12 @@ const fn rgba(r: u8, g: u8, b: u8, a: f32) -> [f32; 4] {
     [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, a]
 }
 
-pub const BG: [f32; 4] = rgb(11, 19, 18);
-pub const PANEL: [f32; 4] = rgb(19, 30, 28);
-pub const RAISED: [f32; 4] = rgb(30, 48, 43);
-pub const TEXT: [f32; 4] = rgb(239, 231, 214);
-pub const STATUS_BG: [f32; 4] = rgb(10, 17, 16);
-pub const RULE: [f32; 4] = rgb(49, 67, 61);
-pub const CONTROL_BORDER: [f32; 4] = rgb(100, 124, 112);
+pub const BG: [f32; 4] = rgb(20, 20, 23);
+pub const PANEL: [f32; 4] = rgb(31, 32, 36);
+pub const RAISED: [f32; 4] = rgb(44, 46, 51);
+pub const TEXT: [f32; 4] = rgb(242, 240, 235);
+pub const STATUS_BG: [f32; 4] = rgb(20, 20, 23);
+pub const RULE: [f32; 4] = rgb(61, 61, 67);
 
 /// An image drawn as it is: no tint.
 pub const IMAGE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
@@ -376,14 +375,14 @@ pub fn volume_color(kind: scenario_edit::volumes::VolumeKind) -> [f32; 3] {
 pub const VOLUME_SELECTED: [f32; 3] = [1.0, 1.0, 1.0];
 
 /// The accent (selection, active tabs, gizmo-adjacent highlights).
-pub const ACCENT: [f32; 4] = rgb(135, 195, 177);
-pub const ACTIVE_CONTROL: [f32; 4] = rgb(40, 77, 68);
-pub const PRIMARY_ACTION: [f32; 4] = rgb(75, 216, 181);
-pub const PRIMARY_ACTION_HOVER: [f32; 4] = rgb(118, 230, 200);
-pub const PRIMARY_ACTION_PRESS: [f32; 4] = rgb(54, 190, 154);
-pub const PRIMARY_ACTION_TEXT: [f32; 4] = rgb(13, 33, 29);
+pub const ACCENT: [f32; 4] = rgb(249, 183, 142);
+pub const ACTIVE_CONTROL: [f32; 4] = rgb(69, 52, 48);
+pub const PRIMARY_ACTION: [f32; 4] = rgb(249, 183, 142);
+pub const PRIMARY_ACTION_HOVER: [f32; 4] = rgb(255, 203, 169);
+pub const PRIMARY_ACTION_PRESS: [f32; 4] = rgb(219, 151, 110);
+pub const PRIMARY_ACTION_TEXT: [f32; 4] = rgb(40, 27, 24);
 /// Muted text.
-pub const DIM: [f32; 4] = rgb(166, 177, 164);
+pub const DIM: [f32; 4] = rgb(174, 173, 180);
 /// Errors in the log and status bar.
 pub const ERROR: [f32; 4] = rgb(235, 96, 88);
 /// Passing checks.
@@ -392,7 +391,7 @@ pub const OK: [f32; 4] = rgb(110, 200, 125);
 pub const WARN: [f32; 4] = rgb(230, 180, 80);
 /// The bar between the menu and the frame.
 pub const BAR: f32 = 36.0;
-pub const BAR_BG: [f32; 4] = rgb(22, 35, 31);
+pub const BAR_BG: [f32; 4] = rgb(25, 25, 29);
 pub const LIVE_FRAME: f32 = 2.0;
 /// The status bar height in points.
 pub const STATUS_BAR: f32 = 26.0;
@@ -581,7 +580,7 @@ pub fn apply(style: &mut Style) {
     style.set_window_title_align([0.0, 0.5]);
     style.set_docking_separator_size(3.0);
 
-    let frame_hover = rgb(40, 62, 55);
+    let frame_hover = rgb(53, 55, 62);
     let accent_dim = faded(ACCENT, 0.42);
     let accent_soft = faded(ACCENT, 0.16);
     use StyleColor as C;
@@ -590,7 +589,7 @@ pub fn apply(style: &mut Style) {
         (C::TextDisabled, DIM),
         (C::WindowBg, PANEL),
         (C::ChildBg, rgba(0, 0, 0, 0.0)),
-        (C::PopupBg, rgb(25, 40, 35)),
+        (C::PopupBg, rgb(37, 39, 44)),
         (C::Border, RULE),
         (C::BorderShadow, rgba(0, 0, 0, 0.0)),
         (C::FrameBg, RAISED),
@@ -602,7 +601,7 @@ pub fn apply(style: &mut Style) {
         (C::MenuBarBg, STATUS_BG),
         (C::ScrollbarBg, rgba(0, 0, 0, 0.0)),
         (C::ScrollbarGrab, RULE),
-        (C::ScrollbarGrabHovered, CONTROL_BORDER),
+        (C::ScrollbarGrabHovered, frame_hover),
         (C::ScrollbarGrabActive, DIM),
         (C::CheckMark, ACCENT),
         (C::SliderGrab, ACCENT),
@@ -630,7 +629,7 @@ pub fn apply(style: &mut Style) {
         (C::DockingEmptyBg, BG),
         (C::TableHeaderBg, RAISED),
         (C::TableBorderStrong, RULE),
-        (C::TableBorderLight, rgb(35, 50, 44)),
+        (C::TableBorderLight, rgb(46, 47, 53)),
         (C::TableRowBg, rgba(0, 0, 0, 0.0)),
         (C::TableRowBgAlt, faded(TEXT, 0.025)),
         (C::TextSelectedBg, accent_soft),
@@ -647,10 +646,10 @@ pub fn faded(colour: [f32; 4], alpha: f32) -> [f32; 4] {
     [r, g, b, a * alpha.clamp(0.0, 1.0)]
 }
 
-/// A labelled rule, shared by inspector and library sections.
+/// A compact heading shared by inspectors and library sections.
 pub fn section(ui: &Ui, label: impl AsRef<str>) {
     let _bold = BOLD_FONT.with(|font| font.get()).map(|font| ui.push_font(font));
-    ui.separator_with_text(label.as_ref());
+    ui.text(label.as_ref());
 }
 
 pub fn empty_card(ui: &Ui, fonts: &Fonts, title: &str, contents: impl FnOnce()) {

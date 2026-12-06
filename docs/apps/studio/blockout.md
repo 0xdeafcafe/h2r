@@ -63,10 +63,14 @@ hide it. The grid size still sets the snap spacing for brushes.
 **Blockout edges** marks visible creases and open borders. Coplanar face
 splits stay quiet while you judge the silhouette.
 
+**Overlays → Scale guides** shows the player and vehicle size guides.
+The brush inspector keeps Material, Dimensions, and Placement in aligned
+rows. Open **Face overrides** or **Checks** for per-face edits or measurements.
+
 ```text
 ┌ Viewport ───────────────────────────┬ Brush ──────────────────┐
-│ Start round   Find placements       │ Ramp                    │
-│ Block-out   Brush ▾   Cut   Overlays…│ Shape       Ramp        │
+│ Start round  Find placements  More ▾│ Ramp                    │
+│ Blockout   Brush · Box ▾   Cut brush│ Form        Solid       │
 │                                     │ Size        512 × 256   │
 │     Grid          Ramp and handles │ Material    Floor       │
 │                                     │ Group       Red base    │

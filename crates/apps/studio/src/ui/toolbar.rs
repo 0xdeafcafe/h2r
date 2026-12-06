@@ -148,11 +148,14 @@ pub(super) fn draw(
     let more = super::controls::menu_width(ui, "More");
     let available = (right - ui.cursor_screen_pos()[0] - more).max(0.0);
     let style = ui.clone_style();
-    let extra: &[Tool] = if app.blockout.on && available >= 360.0 { BLOCKOUT } else { &[] };
-    let mut consumed = extra.len() as f32 * (ui.frame_height() + style.item_spacing()[0]);
+    let button_width = |label: &str| ui.calc_text_size(label)[0] + 2.0 * style.frame_padding()[0] + style.item_spacing()[0];
+    let brush_label = brush_label(&app.blockout.tool);
+    let blockout_width = button_width("Blockout") + button_width("Cut brush") + super::controls::menu_width(ui, &brush_label);
+    let extra: &[Tool] = if app.blockout.on && available >= blockout_width + button_width("Select") { BLOCKOUT } else { &[] };
+    let mut consumed = if extra.is_empty() { 0.0 } else { blockout_width };
     let shown = ["Select", "Move", "Rotate", "Add placement…", "Overlays…"].into_iter()
         .take_while(|label| {
-            consumed += ui.calc_text_size(label)[0] + 2.0 * style.frame_padding()[0] + style.item_spacing()[0];
+            consumed += button_width(label);
             consumed <= available
         }).count();
     let common = &COMMON[..shown];
@@ -162,7 +165,7 @@ pub(super) fn draw(
         }
         match tool {
             Tool::Objects => {
-                if super::controls::tab(ui, "Select", "area-objects", app.areas.mode == AreaMode::Objects) {
+                if super::controls::named_tool(ui, "Select", "area-objects", app.areas.mode == AreaMode::Objects) {
                     actions.push(Action::Area(AreaAction::Mode(AreaMode::Objects)));
                 }
                 describe(ui, hint, "Select objects, spawns and volumes");
@@ -173,7 +176,7 @@ pub(super) fn draw(
                 } else {
                     ("Rotate", GizmoOp::Rotate)
                 };
-                if super::controls::tab(ui, label, label, viewport.op == operation) {
+                if super::controls::named_tool(ui, label, label, viewport.op == operation) {
                     viewport.op = operation;
                 }
                 describe(ui, hint, if tool == Tool::Move { "Move (W)" } else { "Rotate (E)" });
@@ -193,12 +196,19 @@ pub(super) fn draw(
     if let Some(_popup) = super::controls::menu(ui, "More", "toolbar-more", "Additional viewport tools") {
         for tool in Tool::ALL.into_iter().filter(|tool| !common.contains(tool) && !extra.contains(tool)) {
             draw_tool(ui, app, viewport, actions, hint, tool);
-            if !matches!(tool, Tool::Place | Tool::Show) {
+            if !matches!(tool, Tool::Place | Tool::Show | Tool::Blockout | Tool::BlockoutBrush | Tool::BlockoutCut) {
                 ui.same_line();
                 ui.text(tool.title());
             }
         }
     }
+}
+
+fn brush_label(tool: &str) -> String {
+    let mut chars = tool.chars();
+    chars.next().map_or_else(|| "Brush".to_owned(), |first| {
+        format!("Brush · {}{}", first.to_uppercase(), chars.as_str())
+    })
 }
 
 fn draw_tool(
@@ -222,31 +232,28 @@ fn draw_tool(
         Tool::Blockout => {
             let on = app.blockout.on;
             let tip = "Block-out: drag on the grid to place a box, click a brush to pick it";
-            if button(ui, hint, icon::MAP, "##blockout-mode", tip, on) {
+            if super::controls::named_tool(ui, "Blockout", "blockout-mode", on) {
                 if let Err(e) = app.blockout_set_mode(!on, None) {
                     app.info(format!("block-out: {}", e.message));
                 }
             }
+            describe(ui, hint, tip);
         }
         Tool::BlockoutCut => {
             let off = ui.begin_disabled_with_cond(!app.blockout.on);
-            let tip = "Block-out: new brushes cut a hole in the others; off, they are solid";
-            if button(ui, hint, icon::KNIFE, "##blockout-cut", tip, app.blockout.new_cut) {
+            if super::controls::named_tool(ui, "Cut brush", "blockout-cut", app.blockout.new_cut) {
                 app.blockout.new_cut = !app.blockout.new_cut;
             }
+            describe(ui, hint, "New brushes cut a hole in the geometry");
             drop(off);
         }
         Tool::BlockoutBrush => {
-            let off = ui.begin_disabled_with_cond(!app.blockout.on);
-            let tip = format!("Block-out brush: {} (a list of the tools)", app.blockout.tool);
-            if list_button(ui, hint, icon::PLUS, "##blockout-brush", &tip, false) {
-                ui.open_popup("##toolbar-blockout-brush");
-            }
-            drop(off);
-            if let Some(_popup) = ui.begin_popup("##toolbar-blockout-brush") {
+            let _off = ui.begin_disabled_with_cond(!app.blockout.on);
+            if let Some(_popup) = super::controls::menu(ui, &brush_label(&app.blockout.tool), "blockout-brush", "Choose a brush shape") {
                 for name in blockout_tools::TOOLS {
                     if ui.selectable_config(name).selected(app.blockout.tool == name).build() {
                         app.blockout.tool = name.to_owned();
+                        ui.close_current_popup();
                     }
                 }
             }

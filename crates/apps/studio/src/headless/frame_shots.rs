@@ -151,9 +151,8 @@ fn the_frame_screens_render_with_one_shape() {
         );
     }
 
-    // Block-out mode (blockout.md, "The block-out tools"): the courtyard's
-    // brushes over the grid, with the gauges stood at the origin and the
-    // Draft built (drawn by the viewport's renderer). Nothing is picked, so
+    // Blockout mode (blockout.md, "The block-out tools"): the courtyard's
+    // brushes over the grid, drawn by the viewport's renderer. Nothing is picked, so
     // the Bench stays on the level.
     // Example gauges: no disc here.
     {
@@ -193,6 +192,10 @@ fn the_frame_screens_render_with_one_shape() {
             "a picked brush is a hop to its node"
         );
         assert!(rect(&h, "bench-brush").is_some(), "the brush's bench");
+        assert!(rect(&h, "bench-head").is_none(), "the brush has one inspector heading");
+        let run = h.scene.find("###run-scenario").unwrap().0;
+        let overlays = h.scene.find("###viewport-overlays").unwrap().0;
+        assert!((run[1] - overlays[1]).abs() < 4.0, "the wide viewport uses one tool rail");
         for id in ["brush-form", "brush-material", "brush-size-0", "brush-size-2"] {
             assert!(!labels(&h, id).is_empty(), "the brush bench draws {id}: {:?}", labels(&h, "brush"));
         }
@@ -201,6 +204,11 @@ fn the_frame_screens_render_with_one_shape() {
         for enabled in [false, true] {
             h.step(&mut app, &Step::Click("###blockout-edges".into(), Button::Left)).unwrap();
             assert_eq!(app.layers.blockout_edges, enabled);
+        }
+        assert!(!app.blockout.show_gauges);
+        for enabled in [true, false] {
+            h.step(&mut app, &Step::Click("###blockout-scale-guides".into(), Button::Left)).unwrap();
+            assert_eq!(app.blockout.show_gauges, enabled);
         }
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
         app.filter = "ramp".into();

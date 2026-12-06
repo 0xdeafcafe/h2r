@@ -374,7 +374,8 @@ lists.
 
 The Tags tool draws a tag as one page (`fields/form.rs`,
 `PanelRoot::Tags`): every list is a bar on the page, so a tag reads top
-to bottom on one scroll.
+to bottom on one scroll. Scalar inputs and short choices stay compact in
+the value column. Multi-part values have room to show their components.
 
 ```
  [In project]  [Expand all] [Collapse all]
@@ -392,7 +393,7 @@ to bottom on one scroll.
 
 | Piece | Behaviour | Code |
 |---|---|---|
-| Bar | a framed line with the list's name; a click folds or opens it. Folded at first | `fields/block_bar.rs` |
+| Bar | a section row with the list's name and a fill on selection or hover. Click to fold or open it | `fields/block_bar.rs` |
 | Element drop-down | the button names the element shown (`0  kit`, `fields::row::element_text`); it opens a popup of the list's element rows, with a filter past 12 elements; a pick shows that element and opens the bar | `Cx::element_picker` |
 | Position | `1 of 2`, or `Empty`; the list's size and room on hover | `form::position` |
 | **Add** | a blank element at the end, which becomes the one shown | `BlockOp::Add` |

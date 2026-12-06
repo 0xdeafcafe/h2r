@@ -74,36 +74,34 @@ and one meaning; nothing else on those rows is clickable.
 
 | Kind | Looks like | Means | Helper |
 |---|---|---|---|
-| Navigation tab, segmented control | no frame; the selected one filled and underlined | go to a place, pick a view | `tab`, `segmented` (a chain link: `tab_coloured`, its type's colour) |
-| Action | a framed button with a verb, no mark | do it now | `action` |
-| Menu, dropdown | ends in **▾** | opens a list | `menu` (a status pill that opens a list: `menu_pill`) |
+| Breadcrumb, tab, segmented control | text with an underline on the selected item | follow the editor path or pick a view | `breadcrumb`, `tab`, `segmented` |
+| Action | a verb on a raised surface. The scenario run action uses the accent fill | do it now | `action`, `primary_action_off` |
+| Menu, dropdown | text and **▾**. Editor values fill their field column | opens a list | `menu`, `field_menu`, `menu_pill` |
 | Picker | ends in **…** | opens a dialog; never `< x >` arrow rows | `picker` |
 | Status read-out | text, no frame; not clickable. One that opens something is a menu | says a state | `readout` |
 | Toggle | a checkbox or a switch | on or off | `toggle`, `switch` |
-| Tool | an icon, its name in the tooltip; filled when on; a corner mark when it opens a list | the World's tool strip only | `tool` |
+| Tool | a label or icon with a tinted background while active. Icon tools also show a tooltip | select a viewport editing tool | `named_tool`, `tool` |
 
 | Rule | |
 |---|---|
 | One lens | a segmented control of one option is not drawn (`controls::segmented`): a lone lens is no tab bar |
 | Off actions | an action that cannot be done now is greyed with its reason in a one-line tooltip (`controls::action_off`), as **Duplicate** and **Delete** in the placement picker with nothing picked |
 | Say it once | a header names each fact once: the kind after an id only when it differs from it, and a level's own node says `this level` without its origin `level` (`place_facts`) |
-| World text | text the World's overlay draws (gauge labels, the block-out hint) overlaps no other and stays inside the picture: gauge labels stack with a leader line, the hint sits over the readout line, cut with `controls::fit_text` and whole in its tooltip |
-| Off options | a segmented option that cannot be picked is greyed and says why in a one-line tooltip (`segmented_off`, `Some(reason)` per option); a click on it picks nothing. The stage strips (Draft, Game, Diff) turn Game and Diff off while no game is paired |
-| Names | no two controls on screen share a name (the text without its mark or count, any case): the drawer's **All patches** is not the Bench's **Patches** lens |
+| World text | overlay text stays inside the picture and clears adjacent labels. Scale guides stack their labels with leader lines |
+| Off options | a segmented option that cannot be picked is greyed and says why in a one-line tooltip (`segmented_off`, `Some(reason)` per option) |
+| Names | fixed controls have distinct names. Breadcrumb labels come from the project and their position gives them context |
 | Actions | never in the middle of a navigation row: a row of tabs holds tabs only |
 | Global bar | **Go to…**, **Content**, **Engine**, and controls for where edits go. The session menu holds the Engine bench, game controls, aim selection and sending edits. |
-| Chain row | navigation only: the one chip (a menu: the open scenario's name, or **Content**), then the links opened after it (tabs). The edit strip is the Bench header's |
-| Bench header | line 1 and 2 read-outs (type, name, reach and origin when the Index knows them; where edits go; the level is `LEVEL <map>`, named as Here names it), then, for a tag (never a level's scenario), the actions (**New from this**, **Bring into**), then the lenses as one segmented control on a line of their own |
+| Chain row | the open scenario's name or **Scenarios**, followed by breadcrumbs. The current breadcrumb is underlined |
+| Bench header | view tabs, with a picker at narrow widths. Tag actions (**New from this**, **Bring into**) sit in a separate row. Tag identity and metadata appear in the form |
 | Drawer row | its tabs, then the status read-out at the right |
 | Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`controls::row_chip`, `check_chips`). The placement picker, the Library with a Type chosen and command-bar results of one kind leave it out |
 | Folded rows | one tag placed many times is one placement row, `frag_grenade ×8` (`outliner::folds`); it opens to the numbered placements, and a click on it selects them all |
 
-The UI gate (`headless::gate`, every fixture and workspace) and each frame
-shot run `controls::check` and `controls::check_chips`: a labelled widget
-of the global bar, the chain row, the Bench header or the drawer row drawn
-without a kind, a control whose look is not its kind's (a ▾ off a menu, a
-… off a picker, ASCII `...`, `< x >`), two controls with one name, or a
-chip equal to its group's type fails them.
+The UI gate and frame shots run `controls::check` and `controls::check_chips`.
+They check that labelled chrome uses a control kind, follows that kind's
+marks, and has a distinct name. Type chips must add information to their group.
+
 The gate also fails World overlay text that overlaps other text or runs off
 the picture (`controls::check_overlay`), and a kind listed with nothing in
 it (`  (0)`) while **Show empty kinds** is off (`controls::check_empty_kinds`).
@@ -112,7 +110,7 @@ item's ID (`Headless::id_conflicts`, `controls::check_id_conflicts`). Players
 run with `io.ConfigDebugHighlightIdConflicts` off, so the gate is the check.
 A map's ID is its game and name (`here-h1-beavercreek`), as two games share names.
 
-The chain's chip (`ui/chain_row.rs`) is the level picker. It names the open scenario, or **Content** when no level is open, and its menu lists **Content**, then every level.
+The scenario picker (`ui/chain_row.rs`) names the open scenario. It reads **Scenarios** when no level is open and lists **Content** followed by the available levels.
 
 It groups the levels under Halo 2
 campaign (in play order), Halo 2 multiplayer, Halo 1 campaign, Halo 1
@@ -143,15 +141,18 @@ Adding the link is one undo step. See
 
 ## Surfaces and controls
 
-Studio uses ink and pine surfaces with warm text. Sea-glass underlines and
-small tints identify the current editor or tool. Solid teal marks the
-scenario's primary run action.
+Studio uses layered graphite surfaces and reserves the warm accent for
+the current tool, current tab, and primary run action. Green, amber, and
+red accompany text status labels.
 
-Green, amber, and red denote status and sit beside a label. Shared actions,
-menus, and pickers have thin borders.
+Breadcrumbs and toolbar menus sit directly on their surface and gain a
+fill on hover. Property values have their own surface inside the inspector.
+The selected object's name leads the sheet, followed by labelled values
+and expandable details. Inspector tabs collapse to a view picker when
+space is tight.
 
-The map is the main working surface, with directly accessible overlays and
-contextual tools. This takes its direction from [Prometheus's live map and
+The viewport groups test, placement, and editing controls on a single rail
+at wide widths. This takes its direction from [Prometheus's live map and
 placement workflow](https://connortumbleson.com/2025/02/03/halo-2-map-editor-prometheus/).
 The tag browser and inline inspection draw on [Baboon](https://github.com/Zoephie/Baboon).
 
