@@ -32,8 +32,13 @@ use sim_script::natives::{
 const TIME: u32 = 0x0051_0c54;
 /// The cinematic block, the camera clock, the flashlight record.
 const CINEMATIC: u32 = 0x0051_0c50;
-/// The HUD fade block pointer (words `+0x1d8` from, `+0x1dc` to, `+0x1e0` step).
+/// The HUD fade block pointer (words `+0x1d8` from, `+0x1dc` to, `+0x1e0` step;
+/// the shown byte `+0x1d2`).
 const HUD_FADE: u32 = 0x0051_0c4c;
+const HUD_SHOWN: u32 = 0x1d2;
+/// The HUD flags block pointer (the help text's shown byte at `+1`).
+const HUD_FLAGS: u32 = 0x0051_0c98;
+const HELP_SHOWN: u32 = 1;
 /// The scenario pointer (`+0x210`: the structure BSP count), and the pending
 /// structure BSP switch: the request word and the pending byte.
 const SCENARIO: u32 = 0x004e_0350;
@@ -721,6 +726,21 @@ impl WorldHost for GuestHost<'_> {
     }
     fn set_training_text(&mut self, id: u32) -> HostResult<()> {
         self.at(|m| m.set_u32(record(m, HUD, 0x6c0)?, id))
+    }
+    fn set_hud_shown(&mut self, shown: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, HUD_FADE, HUD_SHOWN)?, shown))
+    }
+    fn set_help_text_shown(&mut self, shown: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, HUD_FLAGS, HELP_SHOWN)?, shown))
+    }
+    fn set_player_effect_translation(&mut self, translation: [u32; 3]) -> HostResult<()> {
+        self.at(|m| {
+            let block = m.u32(EFFECT_BLOCK)?;
+            for (i, word) in translation.into_iter().enumerate() {
+                m.set_u32(block.wrapping_add(8 + i as u32 * 4), word)?;
+            }
+            Ok(())
+        })
     }
     fn set_player_effect_rotation(&mut self, rotation: [u32; 3]) -> HostResult<()> {
         self.at(|m| {
