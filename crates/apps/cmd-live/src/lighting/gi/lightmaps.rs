@@ -525,8 +525,9 @@ fn bake_one(
     // The fit's light in page units (gpu-lightmaps.md, "Units"): the
     // arm draws the bundle where the retail page's 0 to 1 sample was.
     let light = baseline.page_light(rcp.sky_gain);
-    fitted_suns(&mut suns, &sources.suns, &light.suns)
-        .with_context(|| format!("{name} BSP {bsp_index}: the suns' fitted strength"))?;
+    for gap in fitted_suns(&mut suns, &sources.suns, &light.suns) {
+        eprintln!("{name} BSP {bsp_index}: {gap}");
+    }
     for m in &mut world.materials {
         if let Some(g) = m.glow {
             let k = light.glows.get(g as usize).copied().unwrap_or([0.0; 3]);
@@ -678,19 +679,38 @@ fn page_spec(p: &PageInfo) -> PageSpec {
 /// the bake's are the scenario's skies, so each is found by its direction.
 /// The sky's own colour times power is not the strength: its scale is the
 /// source game's (03a's about 47, a converted Halo 1 sky's about 1).
-fn fitted_suns(suns: &mut [SunBake], sources: &[light_bake::SunLight], fitted: &[light_bake::V3]) -> Result<()> {
-    for s in suns {
+///
+/// A sun the fit has none of is left out of the bake, and its gap is
+/// returned to be logged. The receivers pick a cluster's sky by the
+/// lighting selector (`solver::bsp_sky_lights`, 0x00130f60) and the fit
+/// by the drawn sky (`census::Skies::cluster`), so a sky only the first
+/// picks (00a_introduction BSP 0's sky 6) has no fitted scale; its own
+/// colour is in the source game's units, not the page's.
+fn fitted_suns(suns: &mut Vec<SunBake>, sources: &[light_bake::SunLight], fitted: &[light_bake::V3]) -> Vec<String> {
+    let mut gaps = Vec::new();
+    suns.retain_mut(|s| {
         let best = sources
             .iter()
             .zip(fitted)
             .map(|(f, k)| (light_bake::dot(f.direction, s.direction), *k))
             .max_by(|a, b| a.0.total_cmp(&b.0));
         match best {
-            Some((cos, k)) if cos > 0.9999 => s.colour = k,
-            _ => bail!("sky {} light {} is not among the fit's suns", s.sky, s.light),
+            Some((cos, k)) if cos > 0.9999 => {
+                s.colour = k;
+                true
+            }
+            _ => {
+                gaps.push(format!(
+                    "sky {} light {} is not among the fit's {} suns; left out of the bake",
+                    s.sky,
+                    s.light,
+                    sources.len()
+                ));
+                false
+            }
         }
-    }
-    Ok(())
+    });
+    gaps
 }
 
 fn suns(input: &ReceiversInput) -> Vec<SunBake> {
@@ -778,6 +798,26 @@ fn write_cache(dir: &Path, key: &cache::Key, t: &Transport, b: &cache::Baseline)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sun_the_fit_has_none_of_is_left_out_with_a_gap() {
+        let sun = |sky, light, direction| SunBake {
+            sky,
+            light,
+            direction,
+            colour: [47.0; 3],
+        };
+        let mut suns = vec![sun(0, 0, [0.0, 0.0, 1.0]), sun(6, 0, [1.0, 0.0, 0.0])];
+        let sources = [light_bake::SunLight {
+            direction: [0.0, 0.0, 1.0],
+            sky: 0,
+        }];
+        let gaps = fitted_suns(&mut suns, &sources, &[[0.5, 0.25, 0.125]]);
+        assert_eq!(suns.len(), 1);
+        assert_eq!((suns[0].sky, suns[0].colour), (0, [0.5, 0.25, 0.125]));
+        assert_eq!(gaps.len(), 1);
+        assert!(gaps[0].starts_with("sky 6 light 0 is not among the fit's"), "{gaps:?}");
+    }
 
     fn parse(args: &str) -> Result<Option<LightmapArgs>> {
         LightmapArgs::parse(args.split_whitespace().map(String::from))
