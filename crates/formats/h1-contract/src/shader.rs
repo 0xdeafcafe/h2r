@@ -28,3 +28,18 @@ pub fn model_reflection_start(original_colors: usize) -> Option<usize> {
         _ => None,
     }
 }
+
+/// Whether a shader template is a water one, which the renderer gives a
+/// lake mirror where a part of it is flat (`native_render::world::WaterPlane`,
+/// `frame_graph::lake`): a template in a `water` folder
+/// (`shaders\shader_templates\water\...`: the ocean's `water_static`, the
+/// pools' `water_pool` and `water_pool_static`, the lakes'). The shore's
+/// `transparent\waves` is not: its stages are foam images, with no
+/// reflection a mirror could stand in for. Both halves keep to it: a
+/// Halo 1 `swat` converts to the `water_pool` stem
+/// (`h1convert::shad::WATER_POOL`), so its flat parts mirror on a Halo 1
+/// level as a Halo 2 pool's do
+/// (docs/rewrites/native-render/h1-live-reflections.md, slice 1).
+pub fn is_water_template(name: &str) -> bool {
+    name.split(['\\', '/']).any(|part| part.eq_ignore_ascii_case("water"))
+}
