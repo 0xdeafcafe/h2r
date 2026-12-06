@@ -76,6 +76,7 @@ pub const STANDARD: &[(&str, &[&str])] = &[
             "two_detail",
             "color_mask",
             "two_change_color",
+            "four_change_color",
             "detail_blend",
             "two_detail_overlay",
             "two_detail_black_point",
@@ -84,7 +85,7 @@ pub const STANDARD: &[(&str, &[&str])] = &[
     ),
     ("bump_mapping", &["standard", "off", "detail"]),
     ("alpha_test", &["none", "simple"]),
-    ("self_illumination", &["off", "simple", "illum_detail"]),
+    ("self_illumination", &["off", "simple", "illum_detail", "self_illum_times_diffuse"]),
     ("blend_mode", &["opaque", "additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"]),
     ("parallax", &["off", "simple", "interpolated"]),
 ];
@@ -106,7 +107,6 @@ pub const APPROXIMATED: &[(&str, &str, &str)] = &[
     ("bump_mapping", "detail", "the detail bump map (bump_detail_map): drawn with bump_map alone"),
     ("parallax", "simple", "parallax (height_map offset): drawn flat"),
     ("parallax", "interpolated", "parallax (height_map offset): drawn flat"),
-    ("albedo", "two_change_color", "the object's primary and secondary change colours: not read, drawn white"),
 ];
 
 /// What a family draws of `picks` as a simpler option.
@@ -346,6 +346,10 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                     shader.albedo = tags::h3_shader::Albedo::TwoChangeColor;
                     Some("change_color_map")
                 }
+                "four_change_color" => {
+                    shader.albedo = tags::h3_shader::Albedo::FourChangeColor;
+                    Some("change_color_map")
+                }
                 _ => None,
             };
             let pick = pick_of("self_illumination");
@@ -368,6 +372,13 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                 }
                 if let Some(i) = params.float("self_illum_intensity") {
                     s.intensity = i[0];
+                }
+                // static_sh and static_per_pixel of self_illum_times_diffuse:
+                // the colour mixed toward the primary change colour by
+                // primary_change_color_blend (docs/tools/h3/materials.md,
+                // "Self-illumination").
+                if pick == "self_illum_times_diffuse" {
+                    s.times_diffuse = Some(params.float("primary_change_color_blend").map_or(0.0, |v| v[0]));
                 }
                 shader.self_illum = Some(s);
             }

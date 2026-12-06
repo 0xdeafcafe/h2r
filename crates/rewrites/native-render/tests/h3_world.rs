@@ -202,6 +202,8 @@ fn expected(shader: &Halo3Shader, light: Sample, maps: &Maps) -> [u8; 3] {
             curves: [mc, dc],
             color: [s.color[0], s.color[1], s.color[2]],
             intensity: s.intensity,
+            // A structure part has no object: its primary is white.
+            times_diffuse: s.times_diffuse.map(|blend| (blend, reference::WHITE_CHANGE_COLOURS[0])),
         }
     });
     let second = |default| get(shader.second, default);
@@ -219,7 +221,13 @@ fn expected(shader: &Halo3Shader, light: Sample, maps: &Maps) -> [u8; 3] {
         }
         Albedo::TwoChangeColor => {
             let (m, curve) = second([128, 128, 128, 255]);
-            PixelAlbedo::TwoChangeColor { mask: unit(m), curve, colors: reference::UNREAD_CHANGE_COLOURS }
+            let w = reference::WHITE_CHANGE_COLOURS;
+            PixelAlbedo::TwoChangeColor { mask: unit(m), curve, colors: [w[0], w[1]] }
+        }
+        Albedo::FourChangeColor => {
+            let (m, curve) = second([128, 128, 128, 255]);
+            let [r, g, b] = unit(m);
+            PixelAlbedo::FourChangeColor { mask: [r, g, b, f32::from(m[3]) / 255.0], curve, colors: reference::WHITE_CHANGE_COLOURS }
         }
         // The detail-mixing options are checked by `reference::detail_albedo`.
         other => panic!("{other:?}: no pixel reference here"),
@@ -377,19 +385,20 @@ fn h3_world_a_self_illuminated_part_adds_its_glow() {
     let dark = Halo3Shader { page: Some(0), albedo_color: [0.1, 0.1, 0.1, 1.0], layers: vec![standard(false, 1.0, KEYS.map(Some))], ..Default::default() };
     let Some(plain) = draw(dark.clone(), Some(&b), &m) else { return };
     let mut seen = vec![plain];
-    for detail in [false, true] {
+    for (detail, times_diffuse, what) in [(false, None, "simple"), (true, None, "illum_detail"), (false, Some(0.5), "self_illum_times_diffuse")] {
         let lit = Halo3Shader {
             self_illum: Some(SelfIllum {
                 detail,
                 maps: [Some(60), Some(61)],
                 color: [0.9, 0.6, 0.3, 1.0],
                 intensity: 0.4,
+                times_diffuse,
                 ..Default::default()
             }),
             ..dark.clone()
         };
         let Some(got) = draw(lit.clone(), Some(&b), &m) else { return };
-        close(got, expected(&lit, sample(&SH), &m), if detail { "illum_detail" } else { "simple" });
+        close(got, expected(&lit, sample(&SH), &m), what);
         seen.push(got);
     }
     assert!(seen[1] != seen[0] && seen[2] != seen[1], "the glow adds, the detail map changes it: {seen:?}");
@@ -403,7 +412,7 @@ fn h3_world_each_albedo_option_draws_the_reference() {
     let b = bundle(&[SH], 1);
     let base = Halo3Shader { page: Some(0), albedo_color: [0.9, 0.7, 0.5, 1.0], layers: vec![standard(false, 1.0, KEYS.map(Some))], ..Default::default() };
     let mut seen = Vec::new();
-    for (albedo, second) in [(Albedo::Default, None), (Albedo::ConstantColor, None), (Albedo::TwoDetail, Some(70)), (Albedo::ColorMask, Some(71)), (Albedo::TwoChangeColor, Some(71))] {
+    for (albedo, second) in [(Albedo::Default, None), (Albedo::ConstantColor, None), (Albedo::TwoDetail, Some(70)), (Albedo::ColorMask, Some(71)), (Albedo::TwoChangeColor, Some(71)), (Albedo::FourChangeColor, Some(71))] {
         let s = Halo3Shader { albedo, second, mask_colors: [[0.3, 0.6, 0.9, 1.0], [0.8, 0.2, 0.4, 1.0], [0.5, 0.5, 0.5, 1.0]], ..base.clone() };
         let Some(got) = draw(s.clone(), Some(&b), &m) else { return };
         close(got, expected(&s, sample(&SH), &m), &format!("{albedo:?}"));
@@ -435,8 +444,9 @@ fn two_change_color_tints_by_the_change_colour_map() {
     let half = reference::albedo(&option([0.5, 0.0, 0.0], colors), bd, [0.1; 3]);
     let want: [f32; 3] = std::array::from_fn(|c| bd[c] * m * (0.5 * colors[0][c] + 0.5));
     assert!(half.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-6), "{half:?}");
-    // The unread colours are white: no tint.
-    assert_eq!(reference::albedo(&option([1.0; 3], reference::UNREAD_CHANGE_COLOURS), bd, [0.1; 3]), want_plain(bd));
+    // White colours (a part with no object): no tint.
+    let w = reference::WHITE_CHANGE_COLOURS;
+    assert_eq!(reference::albedo(&option([1.0; 3], [w[0], w[1]]), bd, [0.1; 3]), want_plain(bd));
 }
 
 fn want_plain(bd: [f32; 3]) -> [f32; 3] {
@@ -504,6 +514,13 @@ fn h3_world_the_uniform_block_carries_the_material() {
     assert_eq!(&g[64..72], &[0.5, 0.25, 0.125, 1.0, 2.0, 4.59479, 1.0, 0.0], "g_alt_exposure.x is the camera block's");
     assert_eq!(Camera { exposure: 3.0, alt_exposure: 0.25 }.bytes(), [3.0, 0.25, 0.0, 0.0], "g_exposure.x and g_alt_exposure.x");
     assert_eq!(&u[64..72], &[0.0; 8], "no glow");
+    // self_illum_times_diffuse: z 2, its blend in w.
+    let times = Halo3Shader { self_illum: Some(SelfIllum { times_diffuse: Some(0.25), ..Default::default() }), ..s.clone() };
+    let t = batch_uniform(&times, true, curves, [false; 4]);
+    assert_eq!((t[70], t[71]), (2.0, 0.25));
+    // The change colours: white, alpha 1, past the block's other fields.
+    assert_eq!(native_render::h3::world::BATCH_FLOATS, 128);
+    assert_eq!(&u[native_render::h3::world::CHANGE_COLOURS..], &[1.0; 16][..]);
     // The albedo option: its colours, the option and the alpha test.
     let mask = Halo3Shader {
         albedo: Albedo::ColorMask,
