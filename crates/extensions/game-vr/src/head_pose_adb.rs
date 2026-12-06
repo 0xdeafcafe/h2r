@@ -18,7 +18,6 @@
 
 #[cfg(test)]
 use std::net::TcpListener;
-use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -138,7 +137,7 @@ fn keep_route(serial: Option<&str>, port: u16) {
                     continue;
                 }
                 last_check = Some(now);
-                let listed = Command::new("adb")
+                let listed = game_core::vr_headset::adb_command()
                     .args(adb_args(serial.as_deref(), &["reverse", "--list"]))
                     .stderr(std::process::Stdio::null())
                     .output()
@@ -148,7 +147,7 @@ fn keep_route(serial: Option<&str>, port: u16) {
                 // No adb or no device: nothing to restore, try again later.
                 let Some(list) = listed else { continue };
                 for args in restore_commands(serial.as_deref(), port, &list) {
-                    let restored = Command::new("adb")
+                    let restored = game_core::vr_headset::adb_command()
                         .args(&args)
                         .stdout(std::process::Stdio::null())
                         .stderr(std::process::Stdio::null())
@@ -185,7 +184,7 @@ pub fn adb_args(serial: Option<&str>, args: &[&str]) -> Vec<String> {
 
 /// `adb [-s serial] <args>`, quiet: whether it ran and succeeded.
 fn adb(serial: Option<&str>, args: &[&str]) -> bool {
-    Command::new("adb")
+    game_core::vr_headset::adb_command()
         .args(adb_args(serial, args))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -218,7 +217,7 @@ pub fn add_routes(serial: Option<&str>, port: u16) -> bool {
 /// `am start` prints its errors and may still exit 0, so its output is
 /// read too.
 pub fn launch_app(serial: &str) -> Result<(), String> {
-    let out = Command::new("adb")
+    let out = game_core::vr_headset::adb_command()
         .args(["-s", serial, "shell", "am", "start", "-n", APP_ACTIVITY])
         .stdin(std::process::Stdio::null())
         .output()
