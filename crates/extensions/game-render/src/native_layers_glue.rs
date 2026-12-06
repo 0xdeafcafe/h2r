@@ -54,6 +54,7 @@ struct Glue {
 }
 
 mod frame;
+mod h3;
 mod sorted_plan;
 
 impl Host for Glue {
@@ -97,6 +98,11 @@ pub(crate) struct ObjectTransparents {
     /// keyed as Halo 2's object entries are, and the parts they draw from.
     pub h1: Vec<SortedH1>,
     pub h1_objects: Option<native_render::h1::objects::Shared>,
+    /// The structure's Halo 3 transparent parts of the view, keyed as the
+    /// structure's own (docs/tools/h3/materials.md, "Blend modes"), and
+    /// the world they draw from.
+    pub h3: Vec<SortedH3>,
+    pub h3_ready: Option<Arc<Ready>>,
 }
 
 /// One Halo 1 object part's draw, with its entry's key in the sorted list
@@ -106,9 +112,26 @@ pub(crate) struct SortedH1 {
     pub draw: native_render::h1::objects::Draw,
 }
 
+/// One Halo 3 transparent part of the structure, with its entry's key in
+/// the sorted list ([`native_render::h3::world::sort_key`]).
+pub(crate) struct SortedH3 {
+    pub key: native_render::layer_sort::SortKey,
+    pub part: (Owner, u8),
+}
+
 impl ObjectTransparents {
     fn empty(token: u64) -> Self {
-        Self { token, models: None, texaccum: None, entries: Vec::new(), planned: None, h1: Vec::new(), h1_objects: None }
+        Self {
+            token,
+            models: None,
+            texaccum: None,
+            entries: Vec::new(),
+            planned: None,
+            h1: Vec::new(),
+            h1_objects: None,
+            h3: Vec::new(),
+            h3_ready: None,
+        }
     }
 
     /// Fills the entries' draws and the accumulation target from what the

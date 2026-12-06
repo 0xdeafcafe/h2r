@@ -573,6 +573,9 @@ impl Glue {
                     planned: sorted.clone(),
                     h1: std::mem::take(&mut h1.sorted),
                     h1_objects: Some(Arc::clone(&h1_parts)),
+                    // The structure's own, added by its layer 15.
+                    h3: Vec::new(),
+                    h3_ready: None,
                 },
             );
         }

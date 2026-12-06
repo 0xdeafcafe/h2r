@@ -1028,7 +1028,7 @@ pub fn halo3_shader<R: Read + Seek>(m: &mut h3map::H3Map<R>, k: &TagKey) -> Resu
     let prefix = Game::Halo3.prefix();
     let (base, chart) = Chart::split(&k.path).ok_or_else(|| format!("{k}: no chart in the key"))?;
     let path = base.strip_prefix(prefix).unwrap_or(base);
-    let id = sh::find(m, path).ok_or_else(|| format!("{k}: no rmsh or rmtr {path} in the map"))?;
+    let id = sh::find(m, path).ok_or_else(|| format!("{k}: no rmsh, rmtr or rmhg {path} in the map"))?;
     let family = sh::family_of(m, id).map_err(|why| format!("{k}: no native family ({why})"))?;
     let rm = sh::read(m, id).map_err(|e| format!("{k}: {e}"))?;
     let stored = sh::stored(family, &rm.picks, &rm.params, chart);

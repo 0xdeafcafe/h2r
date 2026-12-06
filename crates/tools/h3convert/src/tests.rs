@@ -545,11 +545,19 @@ fn an_instance_goes_to_the_cluster_holding_it_or_the_nearest() {
 #[test]
 fn render_method_groups_pick_the_part_kind() {
     use h1convert::structure::{PART_KIND, PART_KIND_DECAL, PART_KIND_TRANSPARENT};
+    use tags::h3_shader::BlendMode;
     let g = |s| h3map::FourCc::new(s).unwrap();
-    assert_eq!(structure::part_kind(g("rmsh")), PART_KIND);
-    assert_eq!(structure::part_kind(g("rmtr")), PART_KIND);
-    assert_eq!(structure::part_kind(g("rmd ")), PART_KIND_DECAL);
-    assert_eq!(structure::part_kind(g("rmhg")), PART_KIND_TRANSPARENT);
+    let opaque = BlendMode::OPAQUE;
+    assert_eq!(structure::part_kind(g("rmsh"), opaque), PART_KIND);
+    assert_eq!(structure::part_kind(g("rmtr"), opaque), PART_KIND);
+    assert_eq!(structure::part_kind(g("rmd "), opaque), PART_KIND_DECAL);
+    assert_eq!(structure::part_kind(g("rmhg"), opaque), PART_KIND_TRANSPARENT);
+    // A blended material's parts sort with the transparents: glass
+    // (alpha_blend, pre_multiplied_alpha) and any other blend.
+    for mode in [BlendMode::ADDITIVE, BlendMode::ALPHA_BLEND, BlendMode::PRE_MULTIPLIED_ALPHA, BlendMode::DOUBLE_MULTIPLY] {
+        assert_eq!(structure::part_kind(g("rmsh"), mode), PART_KIND_TRANSPARENT, "{mode:?}");
+    }
+    assert_eq!(structure::part_kind(g("rmd "), BlendMode::ALPHA_BLEND), PART_KIND_DECAL);
 }
 
 /// Halo 2's global materials as a base map lists them, for the tests: the
@@ -1404,4 +1412,43 @@ fn disc_guardian_resolves_instances_through_the_written_sbsp() {
     assert_eq!(unkeyed, 0, "the Havok MOPP lacks a surface at a hit");
     assert_eq!(unlisted, 0, "the level MOPP lacks a placement at a hit");
     assert_eq!(physics + off_polygon, hit);
+}
+
+/// Guardian's glass and its light volume blend: the glass platforms are
+/// standard pre-multiplied alpha, the centre platform's glass alpha
+/// blended, the light volume a halogram drawn additive, each a
+/// transparent part (docs/tools/h3/materials.md, "Blend modes").
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardian_glass_and_the_halogram_are_blended() {
+    use h1convert::structure::PART_KIND_TRANSPARENT;
+    use tags::h3_shader::{BlendMode, Family};
+    let Some(c) = guardian() else { return };
+    let Some(path) = iso_path() else { return };
+    let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "guardian").unwrap();
+    let want = [
+        ("levels\\multi\\guardian\\shaders\\guardian_glass_platform", Family::Standard, BlendMode::PRE_MULTIPLIED_ALPHA),
+        ("levels\\multi\\guardian\\shaders\\guardian_glass_liftroom", Family::Standard, BlendMode::PRE_MULTIPLIED_ALPHA),
+        ("levels\\multi\\guardian\\shaders\\guardian_centerplatform_glass", Family::Standard, BlendMode::ALPHA_BLEND),
+        ("levels\\multi\\guardian\\shaders\\guardian_light_volume_a", Family::Halogram, BlendMode::ADDITIVE),
+    ];
+    for (name, family, blend) in want {
+        let id = crate::shader::find(&set.main, name).unwrap_or_else(|| panic!("{name}: not on the disc"));
+        assert_eq!(crate::shader::native_of(&mut set.main, id), Ok((family, blend)), "{name}");
+        let m = c
+            .materials
+            .iter()
+            .find(|m| m.path.eq_ignore_ascii_case(name))
+            .unwrap_or_else(|| panic!("{name}: not a structure material"));
+        assert_eq!((m.native.clone(), m.part_kind), (Ok(family), PART_KIND_TRANSPARENT), "{name}");
+    }
+    // Every other native material stays opaque (a render method may be
+    // more than one structure material).
+    let blended: std::collections::BTreeSet<String> = c
+        .materials
+        .iter()
+        .filter(|m| m.native.is_ok() && m.part_kind == PART_KIND_TRANSPARENT)
+        .map(|m| m.path.to_ascii_lowercase())
+        .collect();
+    assert_eq!(blended.len(), 4, "Guardian's four blended render methods: {blended:?}");
 }

@@ -773,3 +773,122 @@ fn h3_world_the_maps_sampler_follows_the_texture_filtering_row() {
     set_texture_filtering(T::Retail);
     assert_eq!(WRAP_CLAMPS[wrap_index()], None);
 }
+
+/// The halogram's source (the standard program with its arm) validates.
+#[test]
+fn h3_world_halogram_wgsl_validates() {
+    let source = native_render::h3::world::source(Family::Halogram);
+    let module = naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+    naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+}
+
+/// Each blend mode takes the factors default.xex's blend setter
+/// (0x82196118) writes, alpha by the colour's; opaque blends nothing and
+/// the modes with no traced blend are refused by number
+/// (docs/tools/h3/materials.md, "Blend modes").
+#[test]
+fn h3_world_each_blend_mode_takes_retails_blend_state() {
+    use native_render::h3::world::blend_state;
+    use tags::h3_shader::BlendMode;
+    use wgpu::BlendFactor as F;
+    use wgpu::BlendOperation as Op;
+    let table = [
+        (1, Op::Add, F::One, F::One),
+        (2, Op::Add, F::Dst, F::Zero),
+        (3, Op::Add, F::SrcAlpha, F::OneMinusSrcAlpha),
+        (4, Op::Add, F::Dst, F::Src),
+        (5, Op::Add, F::One, F::OneMinusSrcAlpha),
+        (6, Op::Max, F::One, F::One),
+        (7, Op::Add, F::One, F::OneMinusSrcAlpha),
+        (8, Op::Add, F::DstAlpha, F::One),
+        (9, Op::Add, F::SrcAlpha, F::One),
+        (10, Op::Add, F::OneMinusSrcAlpha, F::SrcAlpha),
+    ];
+    assert_eq!(blend_state(BlendMode::OPAQUE), Ok(None));
+    for (mode, operation, src_factor, dst_factor) in table {
+        let c = wgpu::BlendComponent { src_factor, dst_factor, operation };
+        assert_eq!(blend_state(BlendMode(mode)), Ok(Some(wgpu::BlendState { color: c, alpha: c })), "mode {mode}");
+        assert!(BlendMode(mode).blended(), "mode {mode} sorts with the transparents");
+    }
+    for mode in [11, 12, 13, 255] {
+        assert_eq!(blend_state(BlendMode(mode)), Err(BlendMode(mode)));
+    }
+    assert!(!BlendMode::OPAQUE.blended());
+}
+
+/// The batch block carries the blend mode, the halogram flag, glass's
+/// Fresnel values and the edge fade where `standard.wgsl` reads them.
+#[test]
+fn h3_world_the_batch_block_carries_the_blend_values() {
+    use native_render::h3::world::batch_uniform;
+    use tags::h3_shader::{BlendMode, EdgeFade};
+    let camera = Camera { exposure: 1.0, alt_exposure: 1.0 };
+    let curves = [[Curve::Linear; 2]; tags::h3_shader::LAYERS];
+    let glass = Halo3Shader { blend_mode: BlendMode::PRE_MULTIPLIED_ALPHA, fresnel: Some([0.1, 5.0, 0.05]), layers: vec![standard(true, 1.0, [None; 3])], ..Default::default() };
+    let u = batch_uniform(&glass, false, camera, curves, [false; tags::h3_shader::LAYERS]);
+    assert_eq!((u[86], u[87]), (5.0, 0.0));
+    assert_eq!(&u[88..92], &[0.1, 5.0, 0.05, 1.0]);
+    assert_eq!(u[99], 0.0, "no edge fade");
+    let halogram = Halo3Shader {
+        family: Family::Halogram,
+        blend_mode: BlendMode::ADDITIVE,
+        edge_fade: Some(EdgeFade { edge_tint: [0.0, 0.1, 0.2], center_tint: [1.0, 0.9, 0.8], power: 2.0 }),
+        layers: vec![standard(false, 1.0, [None; 3])],
+        ..Default::default()
+    };
+    let u = batch_uniform(&halogram, false, camera, curves, [false; tags::h3_shader::LAYERS]);
+    assert_eq!((u[86], u[87], u[91]), (1.0, 1.0, 0.0));
+    assert_eq!(&u[92..96], &[0.0, 0.1, 0.2, 2.0]);
+    assert_eq!(&u[96..100], &[1.0, 0.9, 0.8, 1.0]);
+}
+
+/// The blended pixel by its ucode: glass's alpha is the albedo's plus the
+/// Fresnel curve and bias, saturated, and pre-multiplied alpha scales
+/// the colour by it; the halogram writes its glow faded from edge to
+/// centre and alpha 0; an alpha-blended material its albedo's alpha.
+#[test]
+fn h3_world_the_blended_pixel_follows_the_ucode() {
+    use reference::{PixelBlend, blended, edge_fade, glass_alpha, ucode_pow};
+    assert!((ucode_pow(0.5, 2.0) - 0.25).abs() < 1e-6);
+    assert!((ucode_pow(-0.5, 2.0) - 0.25).abs() < 1e-6, "|x|");
+    assert!(ucode_pow(0.0, 2.0).abs() < 1e-6);
+    // Facing the eye: the curve's term is 0, the coefficient alone.
+    assert!((glass_alpha(0.2, 1.0, [0.1, 5.0, 0.05]) - 0.35).abs() < 1e-6);
+    // Grazing: the curve's term is 1, saturated.
+    assert_eq!(glass_alpha(0.2, 0.0, [0.1, 5.0, 0.05]), 1.0);
+    assert_eq!(edge_fade([0.0; 3], [1.0; 3], 1.0, 0.5), [0.5; 3]);
+    assert_eq!(edge_fade([0.2; 3], [1.0; 3], 2.0, 0.0), [0.2; 3], "at the silhouette the edge tint");
+
+    let glass = PixelBlend { mode: 5, albedo_alpha: 0.2, n_dot_v: 1.0, glass: Some([0.1, 5.0, 0.05]), halogram: None };
+    let (colour, alpha) = blended(&glass, [0.5; 3], [0.0; 3], 1.0);
+    assert!((alpha - 0.35).abs() < 1e-6);
+    let want = reference::to_screen(0.5 * 0.2 * 0.35);
+    assert!(colour.iter().all(|c| (c - want).abs() < 1e-5), "{colour:?} {want}");
+
+    let halogram = PixelBlend { mode: 1, albedo_alpha: 0.2, n_dot_v: -0.5, glass: None, halogram: Some(([0.0; 3], [1.0; 3], 1.0)) };
+    let (colour, alpha) = blended(&halogram, [0.7; 3], [0.4; 3], 1.0);
+    assert_eq!(alpha, 0.0);
+    let want = reference::to_screen(0.4 * 0.5);
+    assert!(colour.iter().all(|c| (c - want).abs() < 1e-5), "the diffuse is not drawn, the fade takes |N.V|");
+
+    let alpha_blend = PixelBlend { mode: 3, albedo_alpha: 0.6, n_dot_v: 1.0, glass: None, halogram: None };
+    assert_eq!(blended(&alpha_blend, [0.2; 3], [0.1; 3], 1.0).1, 0.6);
+    let opaque = PixelBlend { mode: 0, ..alpha_blend };
+    assert_eq!(blended(&opaque, [0.2; 3], [0.1; 3], 1.0).1, 1.0);
+}
+
+/// A transparent part keys by its bounds' centre along the view, as the
+/// structure's own (class 2, no radius), so the farther sorts first.
+#[test]
+fn h3_world_a_transparent_part_keys_by_its_centre() {
+    use native_render::h3::world::sort_key;
+    use native_render::layer_sort::transparent_order;
+    use native_render::world::Aabb;
+    let near = sort_key(&Aabb { min: [4.0, -1.0, -1.0], max: [6.0, 1.0, 1.0] }, [0.0; 3], [1.0, 0.0, 0.0]);
+    let far = sort_key(&Aabb { min: [19.0, -1.0, -1.0], max: [21.0, 1.0, 1.0] }, [0.0; 3], [1.0, 0.0, 0.0]);
+    assert_eq!((near.depth, far.depth, near.class), (-5.0, -20.0, 2));
+    assert_eq!(near.position, [5.0, 0.0, 0.0]);
+    assert_eq!(transparent_order(&[near, far], [0.0; 3]), [1, 0]);
+}

@@ -354,11 +354,15 @@ fn structure_streams(m: &geometry::Mesh) -> Result<()> {
     }
 }
 
-/// The Halo 2 part kind of a Halo 3 render method group.
-pub fn part_kind(group: FourCc) -> u16 {
+/// The Halo 2 part kind of a Halo 3 render method of `group` drawn with
+/// `blend`: a native material whose blend mode blends is transparent, so
+/// its parts draw in the sorted transparent pass after the opaques
+/// (docs/tools/h3/materials.md, "Blend modes").
+pub fn part_kind(group: FourCc, blend: tags::h3_shader::BlendMode) -> u16 {
     match &group.0.to_be_bytes() {
         b"rmd " => PART_KIND_DECAL,
         b"rmhg" | b"rmfl" | b"rmw " => PART_KIND_TRANSPARENT,
+        _ if blend.blended() => PART_KIND_TRANSPARENT,
         _ => PART_KIND,
     }
 }
@@ -525,7 +529,9 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
             .ok_or_else(|| invalid("material has no render_method"))?;
         let (name, group) =
             names(set, r)?.ok_or_else(|| invalid("a structure material with no render method"))?;
-        let native = crate::shader::family_of(&mut set.main, r.datum);
+        let read = crate::shader::native_of(&mut set.main, r.datum);
+        let blend = read.as_ref().map_or(tags::h3_shader::BlendMode::OPAQUE, |&(_, b)| b);
+        let native = read.map(|(f, _)| f);
         let chart = crate::shader::Chart::None;
         materials.push(Material {
             key: match native {
@@ -533,7 +539,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
                 Err(_) => key(prefix, SHADER, &name),
             },
             group,
-            part_kind: part_kind(group),
+            part_kind: part_kind(group, blend),
             path: name,
             native,
             chart,

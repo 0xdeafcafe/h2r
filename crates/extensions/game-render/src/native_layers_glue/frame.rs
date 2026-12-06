@@ -1,7 +1,7 @@
 //! BSP material passes for the current portal-visible clusters and placements.
-//! Layer 15 is the sorted list: the structure's transparent parts and the
-//! objects' ([`queue_transparents`]) in one order, the game's
-//! (`native_render::layer_sort::transparent_order`).
+//! Layer 15 is the sorted list: the structure's transparent parts (its
+//! Halo 3 ones too, `super::h3`) and the objects' ([`queue_transparents`])
+//! in one order, the game's (`native_render::layer_sort::transparent_order`).
 use std::collections::HashSet;
 
 use super::*;
@@ -73,6 +73,13 @@ pub(super) fn draw(
             return only_objects(objects);
         };
         ready
+    };
+    // The structure's Halo 3 transparent parts join the sorted list
+    // whatever the layer's own (docs/tools/h3/materials.md, "Blend modes").
+    let objects = if layer == 15 {
+        super::h3::keyed(objects, &ready, &owners, camera.position, camera.forward, token)
+    } else {
+        objects
     };
     let Some((layers, _)) = ready.stage(&ready.layers, "layers") else {
         return only_objects(objects);

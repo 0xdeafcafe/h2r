@@ -79,6 +79,10 @@ pub struct Ready {
     /// by; a live edit's refresh recomputes an edited section's
     /// ([`refresh_world`]).
     pub(super) part_bounds: RwLock<HashMap<(Owner, u8), native_render::world::Aabb>>,
+    /// The cluster transparent parts a Halo 3 look draws, which the sorted
+    /// list keys with the structure's (`native_layers_glue/frame.rs`;
+    /// docs/tools/h3/materials.md, "Blend modes").
+    pub(super) h3_transparents: Vec<(Owner, u8)>,
     /// The structure BSP tag this world was loaded from: what a live
     /// edit's `Section` names.
     bsp_tag: Option<TagId>,
@@ -1719,6 +1723,12 @@ fn load_ready(
         _ => None,
     };
     let page_set: HashSet<LightmapKey> = lightmaps.keys().copied().collect();
+    let h3_transparents: Vec<(Owner, u8)> = world
+        .transparents
+        .iter()
+        .filter(|t| matches!(t.owner, Owner::Cluster(_)) && h3_looks.contains_key(&t.material))
+        .map(|t| (t.owner, t.part))
+        .collect();
     let gpu = {
         let mut set = ProgramSet::with_layered(&device, &queue, &world, programs, &mut |s| stage_bitmap(&stage_images, s),
             &mut |k| lightmaps.get(&k).cloned(), &layered_images);
@@ -1808,6 +1818,7 @@ fn load_ready(
         relit: AtomicBool::new(gpu.has_relight()),
         retire: Some(retire),
         part_bounds,
+        h3_transparents,
         bsp_tag: Some(bsp_tag),
         gpu: Mutex::new(Some(gpu)),
         section_parts,
@@ -2240,6 +2251,11 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         .map(|d| d.material)
         .collect();
     let mut materials = world.materials();
+    // The materials only transparent parts draw: a Halo 3 look among them
+    // draws in the sorted pass (docs/tools/h3/materials.md, "Blend
+    // modes"); the rest are the layers' (`native_layers_glue`).
+    let transparent_only: HashSet<u16> = world.transparent_materials().into_iter().filter(|m| !materials.contains(m)).collect();
+    materials.extend(transparent_only.iter().copied());
     if let Some(only) = only {
         materials.retain(|m| only.contains(m));
     }
@@ -2306,14 +2322,23 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
             };
             let mut any = false;
             let mut reasons = BTreeMap::<String, usize>::new();
-            for d in world.draws.iter().filter(|d| d.material == m) {
-                let fit = match d.owner {
+            // Its opaque parts draw in the world pass, its transparent
+            // ones in the sorted pass.
+            let opaque = world.draws.iter().filter(|d| d.material == m).map(|d| (d.owner, d.part, d.inputs, false));
+            let transparent = world.transparents.iter().filter(|t| t.material == m).map(|t| (t.owner, t.part, t.inputs, true));
+            for (owner, part, inputs, sorted) in opaque.chain(transparent) {
+                let fit = match owner {
                     Owner::Instance(_) => Err("a placement of a halo 3 material stays undrawn".to_owned()),
-                    Owner::Cluster(_) if d.inputs & 0b11 != 0b11 => Err("a part has no positions or texture coordinates".to_owned()),
+                    Owner::Cluster(_) if inputs & 0b11 != 0b11 => Err("a part has no positions or texture coordinates".to_owned()),
                     Owner::Cluster(_) => Ok(()),
                 };
                 match fit {
-                    Ok(()) => { parts.insert((d.owner, d.part)); any = true; }
+                    Ok(()) => {
+                        if !sorted {
+                            parts.insert((owner, part));
+                        }
+                        any = true;
+                    }
                     Err(why) => *reasons.entry(why).or_default() += 1,
                 }
             }
@@ -2329,6 +2354,10 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                     refused.entry(format!("halo 3: {why}")).or_default().push(m);
                 }
             }
+            continue;
+        }
+        // Any other material only transparent parts draw is the layers'.
+        if transparent_only.contains(&m) {
             continue;
         }
         // An animated pass compiles at clock 0 and keeps its animation,

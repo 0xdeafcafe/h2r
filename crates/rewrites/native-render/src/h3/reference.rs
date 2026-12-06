@@ -1,4 +1,4 @@
-//! The standard and terrain families' pixel maths as plain Rust, what
+//! The standard, terrain and halogram families' pixel maths as plain Rust, what
 //! `standard.wgsl` is checked against (docs/tools/h3/materials.md, "The
 //! standard family", "The terrain family").
 
@@ -228,4 +228,70 @@ pub fn shade(p: &Pixel) -> [f32; 3] {
         let diffuse = albedo[c] * e[c] / std::f32::consts::PI * coefficient;
         to_screen((diffuse + emit[c]) * p.exposure)
     })
+}
+
+/// What a blended material's pixel needs beyond [`shade`]'s inputs
+/// (docs/tools/h3/materials.md, "Blend modes").
+#[derive(Clone, Debug, PartialEq)]
+pub struct PixelBlend {
+    /// `postprocess.blend_mode`.
+    pub mode: u8,
+    /// The albedo entry point's alpha: `base.a * detail.a *
+    /// albedo_color.a`.
+    pub albedo_alpha: f32,
+    /// `N.V`: the shading normal against the direction to the eye (the
+    /// halogram's: the interpolated normal's).
+    pub n_dot_v: f32,
+    /// `material_model=glass`: `fresnel_coefficient`,
+    /// `fresnel_curve_steepness`, `fresnel_curve_bias`.
+    pub glass: Option<[f32; 3]>,
+    /// The halogram's edge fade: edge tint, centre tint, power.
+    pub halogram: Option<([f32; 3], [f32; 3], f32)>,
+}
+
+/// `x^y` as the microcode takes it (`log`, `mulsc`, `exp`): `exp(y *
+/// log|x|)`, 0 at `x = 0`.
+pub fn ucode_pow(x: f32, y: f32) -> f32 {
+    (y * x.abs().max(1e-30).log2()).exp2()
+}
+
+/// glass's alpha (its static_per_pixel, slots 182 to 196):
+/// `saturate(albedo.a + bias + coef + (1 - coef) * (1 - max(N.V, 0))^steepness)`.
+pub fn glass_alpha(albedo_alpha: f32, n_dot_v: f32, [coefficient, steepness, bias]: [f32; 3]) -> f32 {
+    let f = coefficient + (1.0 - coefficient) * ucode_pow(1.0 - n_dot_v.max(0.0), steepness);
+    (albedo_alpha + bias + f).clamp(0.0, 1.0)
+}
+
+/// The halogram's edge fade (its static_per_pixel, slots 16 to 20):
+/// `lerp(edge_tint, center_tint, |N.V|^power)`.
+pub fn edge_fade(edge: [f32; 3], center: [f32; 3], power: f32, n_dot_v: f32) -> [f32; 3] {
+    let t = ucode_pow(n_dot_v, power);
+    std::array::from_fn(|c| edge[c] + (center[c] - edge[c]) * t)
+}
+
+/// A blended material's colour and alpha as the frame takes them, from
+/// its lit `diffuse` and self-illumination `emit` (linear, before the
+/// exposure): glass scales its diffuse by the albedo's alpha and writes
+/// [`glass_alpha`]; the halogram writes its glow times [`edge_fade`] and
+/// alpha 0 (`max oC0.xyz0`); any other blended material its albedo's
+/// alpha. `pre_multiplied_alpha` (5) scales the colour by the alpha
+/// before the exposure (`mul r0.yzw, r0.yyzw, r0.xxxx`); the result goes
+/// to the screen ([`to_screen`]). `g_exposure.w`, which scales retail's
+/// written alpha, is taken as 1.
+pub fn blended(b: &PixelBlend, diffuse: [f32; 3], emit: [f32; 3], exposure: f32) -> ([f32; 3], f32) {
+    let mut lit: [f32; 3] = std::array::from_fn(|c| diffuse[c] + emit[c]);
+    let mut alpha = if b.mode == 0 { 1.0 } else { b.albedo_alpha };
+    if let Some(g) = b.glass {
+        alpha = glass_alpha(b.albedo_alpha, b.n_dot_v, g);
+        lit = diffuse.map(|d| d * b.albedo_alpha);
+    }
+    if let Some((edge, center, power)) = b.halogram {
+        let fade = self::edge_fade(edge, center, power, b.n_dot_v.abs());
+        lit = std::array::from_fn(|c| emit[c] * fade[c]);
+        alpha = 0.0;
+    }
+    if b.mode == 5 {
+        lit = lit.map(|x| x * alpha);
+    }
+    (lit.map(|x| to_screen(x * exposure)), alpha)
 }
