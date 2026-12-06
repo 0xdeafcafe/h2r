@@ -1386,6 +1386,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cmd-ark"
+version = "0.1.0"
+dependencies = [
+ "h1map",
+ "map",
+ "tempfile",
+ "xbe",
+ "xiso",
+]
+
+[[package]]
 name = "cmd-dev"
 version = "0.1.0"
 dependencies = [
