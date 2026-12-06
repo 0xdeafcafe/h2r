@@ -8,6 +8,7 @@
 use std::sync::{Arc, Mutex};
 
 use sim_tags::formats::TagFormat;
+use sim_world::Store;
 
 use crate::movement::{Claim, Kind, MovementModel};
 
@@ -21,6 +22,101 @@ pub enum Step {
     Unported(&'static str),
 }
 
+/// What a biped's movement reads from the object and writes back, in
+/// plain numbers: the engine fills it from the object (the control
+/// record, the animation's root motion, the move's contacts) and a step
+/// never sees guest memory. World axes, 30 Hz ticks, radians.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Motion {
+    /// The object's velocity (in and out).
+    pub velocity: [f32; 3],
+    /// The object's forward and up unit vectors.
+    pub forward: [f32; 3],
+    pub up: [f32; 3],
+    /// The unit normal of the ground under the feet, from the move's
+    /// contacts; `None` when nothing is under the feet.
+    pub ground_normal: Option<[f32; 3]>,
+    /// The velocity of the ground object under the feet, zero on static ground.
+    pub ground_velocity: [f32; 3],
+    /// The playing animations' root motion this frame in the object's
+    /// frame (forward, left, up), as the animation holds it.
+    pub root_motion: [f32; 3],
+    /// The facing (in and out) and the facing the control record asks for.
+    pub facing: f32,
+    pub wanted_facing: f32,
+    /// Whether the control record moves the biped (a throttle is held).
+    pub moving: bool,
+    /// The crouch fraction, 0 standing to 1 crouched (in and out), and
+    /// whether crouch is held.
+    pub crouch: f32,
+    pub crouch_held: bool,
+    /// The stun term (0 to 1) and whether the biped is a player's
+    /// (`use_player_physics`).
+    pub stun: f32,
+    pub player: bool,
+    /// The player's full-speed factor (1 at retail numbers) and the
+    /// globals' stun movement penalty (`player_information`).
+    pub full_speed: f32,
+    pub stun_penalty: f32,
+    /// The biped left the ground by a jump this tick.
+    pub jumped: bool,
+}
+
+impl Default for Motion {
+    fn default() -> Self {
+        Motion {
+            velocity: [0.0; 3],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            ground_normal: None,
+            ground_velocity: [0.0; 3],
+            root_motion: [0.0; 3],
+            facing: 0.0,
+            wanted_facing: 0.0,
+            moving: false,
+            crouch: 0.0,
+            crouch_held: false,
+            stun: 0.0,
+            player: false,
+            full_speed: 1.0,
+            stun_penalty: 0.0,
+            jumped: false,
+        }
+    }
+}
+
+/// What a step may reach beyond its object handle; the host owns all of
+/// it. A host that has none of it answers `None` and the step is
+/// unported (a named gap) until the host is wired.
+pub trait StepHost {
+    /// The game's store of section `kind` in the host's world
+    /// (`sim_world::World::store_mut`); a step downcasts it through
+    /// [`Store::as_any_mut`].
+    fn store(&mut self, kind: u16) -> Option<&mut dyn Store>;
+    /// `object`'s motion record.
+    fn motion(&mut self, object: u32) -> Option<Motion>;
+    /// The motion the step left, written back to `object`.
+    fn set_motion(&mut self, object: u32, motion: &Motion);
+    /// The `bipd` record of `object`'s definition.
+    fn biped(&mut self, object: u32) -> Option<Arc<sim_tags::generated::Bipd>>;
+}
+
+/// A host with nothing behind it: every step is unported there.
+pub struct NoHost;
+
+impl StepHost for NoHost {
+    fn store(&mut self, _: u16) -> Option<&mut dyn Store> {
+        None
+    }
+    fn motion(&mut self, _: u32) -> Option<Motion> {
+        None
+    }
+    fn set_motion(&mut self, _: u32, _: &Motion) {}
+    fn biped(&mut self, _: u32) -> Option<Arc<sim_tags::generated::Bipd>> {
+        None
+    }
+}
+
 /// A game's movement for the objects whose definitions it claims.
 pub trait MovementStep: Send + Sync {
     /// The sandbox key this step runs under ([`MovementModel::word`]).
@@ -30,8 +126,8 @@ pub trait MovementStep: Send + Sync {
     fn serves(&self, kind: Kind) -> bool;
     /// Whether a definition in `format` carries this game's data.
     fn claims(&self, format: TagFormat) -> bool;
-    /// One tick of `object`.
-    fn step(&self, kind: Kind, object: u32) -> Step;
+    /// One tick of `object`, with what the host lets it reach.
+    fn step(&self, kind: Kind, object: u32, host: &mut dyn StepHost) -> Step;
 }
 
 /// The registered steps, one per model key.
@@ -62,9 +158,9 @@ impl MovementSteps {
 
     /// One tick of `object` under `model`'s step; an unregistered model
     /// answers an unported step.
-    pub fn step(&self, model: MovementModel, kind: Kind, object: u32) -> Step {
+    pub fn step(&self, model: MovementModel, kind: Kind, object: u32, host: &mut dyn StepHost) -> Step {
         match self.for_model(model) {
-            Some(s) => s.step(kind, object),
+            Some(s) => s.step(kind, object, host),
             None => Step::Unported("no movement step is registered for the model"),
         }
     }
@@ -113,7 +209,7 @@ mod tests {
         fn claims(&self, format: TagFormat) -> bool {
             format == TagFormat::Halo3
         }
-        fn step(&self, _: Kind, _: u32) -> Step {
+        fn step(&self, _: Kind, _: u32, _: &mut dyn StepHost) -> Step {
             self.1
         }
     }
@@ -136,7 +232,7 @@ mod tests {
         let m = MovementModel::Halo3;
         steps.register(Arc::new(Fake(m, Step::Unported("first"))));
         steps.register(Arc::new(Fake(m, Step::Ran)));
-        assert_eq!(steps.step(m, Kind::Biped, 1), Step::Ran);
-        assert!(matches!(steps.step(MovementModel::Halo1, Kind::Biped, 1), Step::Unported(_)));
+        assert_eq!(steps.step(m, Kind::Biped, 1, &mut NoHost), Step::Ran);
+        assert!(matches!(steps.step(MovementModel::Halo1, Kind::Biped, 1, &mut NoHost), Step::Unported(_)));
     }
 }

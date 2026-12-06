@@ -129,7 +129,8 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
             }
         }
         Route::Registered(model) => {
-            if crate::steps::ran(steps.step(model, Kind::Biped, object), model, "biped", datum) {
+            let step = steps.step(model, Kind::Biped, object, &mut super::StepView(&mut *host));
+            if crate::steps::ran(step, model, "biped", datum) {
                 return true;
             }
         }

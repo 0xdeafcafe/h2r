@@ -280,6 +280,49 @@ pub trait BipedHost {
     fn format_of(&self, datum: u32) -> sim_tags::formats::TagFormat {
         sim_tags::formats::of(datum)
     }
+
+    /// The game store of section `kind` in the host's world, for a
+    /// registered step ([`crate::steps::StepHost::store`]).
+    fn step_store(&mut self, kind: u16) -> Option<&mut dyn sim_world::Store> {
+        let _ = kind;
+        None
+    }
+
+    /// `object`'s motion record for a registered step
+    /// ([`crate::steps::Motion`]); `None` until the host fills one.
+    fn step_motion(&mut self, object: u32) -> Option<crate::steps::Motion> {
+        let _ = object;
+        None
+    }
+
+    /// The motion a registered step left.
+    fn step_set_motion(&mut self, object: u32, motion: &crate::steps::Motion) {
+        let _ = (object, motion);
+    }
+
+    /// The `bipd` record of `object`'s definition.
+    fn step_biped(&mut self, object: u32) -> Option<std::sync::Arc<sim_tags::generated::Bipd>> {
+        let _ = object;
+        None
+    }
+}
+
+/// A biped host seen as the seam's [`crate::steps::StepHost`].
+pub(crate) struct StepView<'a, H: BipedHost>(pub(crate) &'a mut H);
+
+impl<H: BipedHost> crate::steps::StepHost for StepView<'_, H> {
+    fn store(&mut self, kind: u16) -> Option<&mut dyn sim_world::Store> {
+        self.0.step_store(kind)
+    }
+    fn motion(&mut self, object: u32) -> Option<crate::steps::Motion> {
+        self.0.step_motion(object)
+    }
+    fn set_motion(&mut self, object: u32, motion: &crate::steps::Motion) {
+        self.0.step_set_motion(object, motion);
+    }
+    fn biped(&mut self, object: u32) -> Option<std::sync::Arc<sim_tags::generated::Bipd>> {
+        self.0.step_biped(object)
+    }
 }
 
 #[cfg(test)]
@@ -351,7 +394,7 @@ pub(crate) mod fake {
         fn claims(&self, format: sim_tags::formats::TagFormat) -> bool {
             format == sim_tags::formats::TagFormat::Halo3
         }
-        fn step(&self, _: crate::movement::Kind, object: u32) -> crate::steps::Step {
+        fn step(&self, _: crate::movement::Kind, object: u32, _: &mut dyn crate::steps::StepHost) -> crate::steps::Step {
             self.log.lock().unwrap().push(format!("step({object:#x})"));
             self.answer
         }
