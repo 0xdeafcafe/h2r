@@ -19,8 +19,13 @@ prefix: 'halo3\'
 health: halo2                 # Halo 3's own health model: slice 13
 hud: halo2                    # Halo 3's own HUD: slice 13
 player:
+  # The Spartan, put by `h2 import halo3` with Guardian
+  # (`h3convert::characters`, docs/tools/h3/animation.md "The Spartan").
   multiplayer: { group: bipd, path: 'halo3\objects\characters\masterchief\mp_masterchief\mp_masterchief' }
   campaign:    { group: bipd, path: 'halo3\objects\characters\masterchief\mp_masterchief\mp_masterchief' }
+  # Halo 3's first-person hands (`characters::first_person_hands`): Halo 3's
+  # first-person weapon graphs bind its nodes by name.
+  arms:        { group: mode, path: 'halo3\objects\characters\masterchief\mp_masterchief\fp\fp' }
 roles:
   # Roles Halo 1 and Halo 2 share.
   weapon.rifle.automatic:  { group: weap, path: 'halo3\objects\weapons\rifle\assault_rifle\assault_rifle', also: ['halo3\objects\weapons\rifle\smg\smg'] }

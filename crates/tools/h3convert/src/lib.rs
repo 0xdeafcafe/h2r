@@ -27,8 +27,9 @@
 //!   meshes included.
 //! - [`animation`]: an animation graph (`jmad`), every animation decoded,
 //!   as a Halo 2 `jmad` (docs/tools/h3/animation.md).
-//! - [`characters`]: the Spartan's models (third person, first-person hands
-//!   and body) and graphs (its own, the first-person weapons').
+//! - [`characters`]: the Spartan: its biped over Halo 2's player, model
+//!   chain (`hlmt`, `coll`, a ragdoll `phmo`), first-person hands and body,
+//!   and graphs (its own, the first-person weapons').
 //! - [`objects`]: placed scenery and devices, with their `hlmt`, `mode` and
 //!   `coll`, and the level's sky, as Halo 2 tags (docs/tools/h3/objects.md).
 //! - [`scenario`]: a multiplayer scenario's BSPs, starts, netgame flags and
@@ -56,6 +57,8 @@ pub mod visibility;
 
 #[cfg(test)]
 mod animation_tests;
+#[cfg(test)]
+mod characters_tests;
 #[cfg(test)]
 mod render_geometry_tests;
 #[cfg(test)]

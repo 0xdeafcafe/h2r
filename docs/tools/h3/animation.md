@@ -1,7 +1,7 @@
 # Halo 3 skinned models and animation graphs as Halo 2 tags
 
-Status: Partly built (slice 13 of [import.md](import.md)). Skinned render models and `jmad` graphs convert; the Spartan's third-person, first-person hands and body models, its graph and the 23 first-person weapon graphs are stored. The `bipd`, its `hlmt`, `coll` and `phmo` are not converted, so nothing plays them yet. Disc tier written, not yet run.
-Code: `crates/tools/h3convert/src/animation.rs` (`read`, `decode_member`, `decode_stream`, `encode`, `convert`), `h3convert/src/characters.rs` (`convert_spartan`, `first_person_hands`, `first_person_body`, `first_person_graph`), `h3convert/src/geometry.rs` (`DECL_SKINNED`, `Skin`), `h3convert/src/model.rs` (`to_halo1_skinned`), `crates/tools/h1-assets/src/models/mode.rs` (`convert_model_skinned`, `four_influences`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`character_step`). Tests: `h3convert/src/animation_tests.rs`, `h1-assets/src/models/skin_tests.rs` (`four_influences_sum_to_255`).
+Status: Partly built (slice 13 of [import.md](import.md)). Skinned render models and `jmad` graphs convert. The Spartan is stored whole: its `bipd` (over Halo 2's player biped), `hlmt`, `coll`, a ragdoll `phmo`, its models, its graph and the 23 first-person weapon graphs; the `halo3` sandbox's player rows name it. Not yet played in a game; disc tier written, not yet run.
+Code: `crates/tools/h3convert/src/animation.rs` (`read`, `decode_member`, `decode_stream`, `encode`, `convert`), `h3convert/src/characters.rs` (`convert_spartan`, `spartan_biped`, `biped_physics`, `collision_globals`, `first_person_hands`, `first_person_body`, `first_person_graph`), `h3convert/src/geometry.rs` (`DECL_SKINNED`, `Skin`), `h3convert/src/model.rs` (`to_halo1_skinned`), `crates/tools/h1-assets/src/models/mode.rs` (`convert_model_skinned`, `four_influences`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`character_step`). Tests: `h3convert/src/animation_tests.rs`, `h3convert/src/characters_tests.rs`, `h1-assets/src/models/skin_tests.rs` (`four_influences_sum_to_255`).
 Switch: none.
 
 A Halo 3 skinned vertex names up to four nodes; Halo 2 sections take four too, so the weights carry over. A Halo 3 animation keeps its data in a resource group member, in Halo 2's codecs but big-endian; each stream is decoded to values per frame and written again in Halo 2's layout with the same channels. The rule that must hold: a converted animation samples, through Halo 2's sampler (`tags::anim_sample`), to the values the Halo 3 member decodes to.
@@ -84,13 +84,23 @@ Each level of the mode tree is sorted by string ID, as Halo 2 searches it. Every
 
 | Halo 3 tag | Stored key |
 |---|---|
+| `objects\characters\masterchief\mp_masterchief\mp_masterchief.bipd` | `halo3\...\mp_masterchief.bipd`: Halo 2's `objects\characters\masterchief\masterchief_mp` from the store (`spartan_biped`) with the Spartan's `hlmt`, bounding sphere, its `mode` the one predicted resource, and the node indices of `pelvis` and `head` |
+| its `hlmt` | `halo3\...\mp_masterchief.hlmt`: render, collision, physics model and graph (`objects::hlmt_root_animated`), regions mapped by name, materials from Halo 3's `hlmt +0x7c` table |
+| `objects\characters\masterchief\masterchief.coll` | `halo3\...\masterchief.coll` (`objects::coll_root`) |
+| none (Halo 3's `phmo` is not read) | `halo3\...\masterchief.phmo`: built from the collision (`biped_physics`) |
 | `objects\characters\masterchief\mp_masterchief\mp_masterchief.mode` | `halo3\objects\characters\masterchief\mp_masterchief\mp_masterchief.mode` |
 | `...\mp_masterchief\fp\fp.mode` (first-person hands) | `characters::first_person_hands` |
 | `...\mp_masterchief\fp_body\fp_body.mode` (first-person body) | `characters::first_person_body` |
 | `objects\characters\masterchief\masterchief.jmad` | `halo3\objects\characters\masterchief\masterchief.jmad` |
 | each `objects\characters\masterchief\fp\weapons\<kind>\fp_<weapon>\fp_<weapon>.jmad` | `characters::first_person_graph` |
 
-`h3_store_level::character_step` puts them with the level, after the placed objects; their material keys join the placeholder shaders and their losses go under the scenario's `objects` key. A first-person graph that does not convert is a loss under its key; the other tags failing fails the step, named.
+The `bipd` is Halo 2's player biped with the model swapped: Halo 3's `bipd` and `unit` have no checked layout here, so movement, character shapes, damage, shields, HUD and starting weapons are Halo 2's player's (a named loss). Each unit marker the template names (`unit.camera_marker_name`, `right_hand_node`, `left_hand_node`) that the Spartan's model lacks is a named loss; the model has `head`, `right_hand` and `left_hand`.
+
+The collision's materials (`head`, `body`) name no global material themselves: Halo 3's `hlmt` holds the pairs (`+0x7c`, `0x14` each: name at `+0`, global material at `+0xc`; V: both `hard_metal_thin_hum_masterchief`, a Halo 2 global material). `collision_globals` maps each through them.
+
+The physics model is the Halo 1 import's biped recipe on the converted collision: one rigid body per model node whose first-permutation BSPs have solid cells (`h1objects::physics::solid_cells`), in that node's space, retail's biped body words (`h1objects::rebuild::BIPED_BODY`), joined as a ragdoll (`h1objects::convert::biped_ragdoll`: Halo 3's `l_thigh`, `l_calf` and so on match its joint names); over 64 pieces each body keeps one enclosing piece.
+
+`h3_store_level::character_step` reads the template, then puts the chain and the `bipd` with the level, after the placed objects; their material keys join the placeholder shaders and their losses go under the scenario's `objects` key. A first-person graph that does not convert is a loss under its key; the other tags failing fails the step, named.
 
 ## Rules and limits
 
@@ -98,7 +108,7 @@ Named losses (`Graph::losses`, counted): sound and effect references and events,
 
 Refused: a codec past 8, uncompressed or pill data, a member whose frame or node count differs from its record, a blob shorter than its sizes, a read past a stream, a rotation of length 0, a static stream of `0x8000` bytes or more.
 
-Not converted: the `bipd`, its `hlmt`, `coll` and `phmo`, so no Halo 3 biped plays; Halo 2's biped needs its collision spheres, physics pills and unit fields mapped first. The Elite (`objects\characters\elite`) goes through the same code once named.
+Not carried: Halo 3's `bipd` and `unit` fields (Halo 2's player's stand in), Halo 3's `phmo` (built from the collision instead). A store without Halo 2's `masterchief_mp` (no `h2 tags extract`) puts none of the chain, named. The Elite (`objects\characters\elite`) goes through the same code once named.
 
 ## Evidence
 
@@ -114,7 +124,7 @@ Not converted: the `bipd`, its `hlmt`, `coll` and `phmo`, so no Halo 3 biped pla
 
 ## Not verified
 
-The Halo 2 graph has not been played: the mode tree's names, transitions and IK are carried as Halo 3 holds them, untested against Halo 2's player animation code. The four-node section row is not drawn in a game. The disc tests (`disc_spartan_landing_dead_matches_the_retail_decode`, `disc_spartan_model_skin_weights_sum_to_one`) are written, not yet run.
+The Halo 2 graph has not been played: the mode tree's names, transitions and IK are carried as Halo 3 holds them, untested against Halo 2's player animation code. The four-node section row is not drawn in a game. No game has spawned the Spartan: its camera, hands, held weapon and ragdoll are unseen. The disc tests (`disc_spartan_landing_dead_matches_the_retail_decode`, `disc_spartan_model_skin_weights_sum_to_one`, `disc_spartan_converts_with_its_collision_and_physics`) are written, not yet run.
 
 ## Related
 

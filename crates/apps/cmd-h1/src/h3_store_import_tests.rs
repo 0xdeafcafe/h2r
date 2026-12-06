@@ -267,7 +267,7 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     // The Spartan's models and graphs (docs/tools/h3/animation.md, "The
     // Spartan") are put with the level.
     assert!(
-        !l.unmapped.iter().any(|(_, w)| w.contains("the Spartan's models and graphs not converted")),
+        !l.unmapped.iter().any(|(_, w)| w.contains("the Spartan's biped, models and graphs not converted")),
         "{:?}",
         l.unmapped
     );

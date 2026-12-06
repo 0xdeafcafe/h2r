@@ -518,11 +518,29 @@ pub fn hlmt_root(
     coll: Option<(TagId, &Collision, &[(String, i16)])>,
     physics: Option<TagId>,
 ) -> Result<Block> {
+    hlmt_root_animated(h1, render, coll, physics, None)
+}
+
+/// [`hlmt_root`] naming the animation graph `animation` too (`hlmt +0x10`
+/// the group word, `+0x14` the datum, as `h1objects::rebuild` writes them).
+pub fn hlmt_root_animated(
+    h1: &h1_assets::models::h1::Model,
+    render: TagId,
+    coll: Option<(TagId, &Collision, &[(String, i16)])>,
+    physics: Option<TagId>,
+    animation: Option<TagId>,
+) -> Result<Block> {
     let d = def(b"hlmt");
     let mut r = defs::default_record(d);
     set(&mut r, "render_model", Val::tag(FourCC(*b"mode"), render))?;
     set(&mut r, "collision_model", Val::tag(FourCC(*b"coll"), coll.map_or(TagId::NULL, |c| c.0)))?;
-    set(&mut r, "animation_group", Val::Int(i64::from(u32::MAX)))?;
+    match animation {
+        Some(id) => {
+            set(&mut r, "animation_group", Val::Int(i64::from(FourCC(*b"jmad").as_u32())))?;
+            set(&mut r, "animation", Val::Datum(Target::Id(id)))?;
+        }
+        None => set(&mut r, "animation_group", Val::Int(i64::from(u32::MAX)))?,
+    }
     set(&mut r, "physics_model", Val::tag(FourCC(*b"phmo"), physics.unwrap_or(TagId::NULL)))?;
     let (count, nodes) = h1_assets::models::mode::hlmt_nodes(h1);
     let node_def = d.child("nodes").expect("hlmt nodes");

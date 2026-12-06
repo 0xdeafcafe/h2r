@@ -560,7 +560,7 @@ fn convert_and_enter<R: Read + Seek>(
     // The objects and skies, before the placeholders: their render models
     // name more material keys.
     let mut objects = object_step(store, source, set, inputs, &src, content.sky_fallback, variants, step);
-    character_step(store, source, set, &mut objects, variants, step);
+    character_step(store, source, set, inputs.halo2_globals, &mut objects, variants, step);
     let mut material_keys = inputs.materials.clone();
     material_keys.extend(objects.materials.iter().cloned());
 
@@ -797,28 +797,55 @@ fn object_step<R: Read + Seek>(
     out
 }
 
-/// The Spartan's models and graphs ([`h3convert::characters::convert_spartan`]:
-/// the third-person and first-person models, its graph and the first-person
-/// weapon graphs), put like an object's chain into `out`: their keys join
+/// The Spartan ([`h3convert::characters::convert_spartan`]: its `bipd`
+/// written over Halo 2's player biped from the store
+/// (`characters::spartan_biped`), its `hlmt`, `coll`, `phmo`, third-person
+/// and first-person models, its graph and the first-person weapon graphs),
+/// put like an object's chain into `out`: their keys join
 /// [`Objects::written`], so their losses go under the scenario's `objects`
-/// key, and their material keys join the placeholders.
+/// key, and their material keys join the placeholders. The `halo3`
+/// sandbox's player rows name the `bipd`.
 fn character_step<R: Read + Seek>(
     store: &mut Store,
     source: &Source,
     set: &mut MapSet<R>,
+    halo2: &[String],
     out: &mut Objects,
     variants: &mut BTreeMap<TagKey, String>,
     step: &mut LevelStep,
 ) {
+    use h3convert::characters::{HALO2_PLAYER, SPARTAN_BIPED, convert_spartan, spartan_biped};
     let prefix = Game::Halo3.prefix();
-    let graph = TagKey::new(FourCC(*b"jmad"), format!("{prefix}{}", h3convert::characters::SPARTAN_GRAPH));
-    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        h3convert::characters::convert_spartan(set, prefix)
-    }))
-    .unwrap_or_else(|_| Err(h3convert::Error::Invalid("the conversion panicked".into())))
-    .map_err(|e| e.to_string());
+    let bipd = TagKey::new(FourCC(*b"bipd"), format!("{prefix}{SPARTAN_BIPED}"));
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| convert_spartan(set, prefix, halo2)))
+        .unwrap_or_else(|_| Err(h3convert::Error::Invalid("the conversion panicked".into())))
+        .map_err(|e| e.to_string());
     let result = done.and_then(|c| {
-        for t in &c.tags {
+        // The bipd is written over Halo 2's player biped: read it first, so
+        // a store without it puts none of the chain.
+        let player = TagKey::new(FourCC(*b"bipd"), HALO2_PLAYER);
+        let template = TagSource::read(store.repo(), &player)
+            .map_err(|e| format!("{player}: {e}"))?
+            .ok_or_else(|| format!("the store has no {player}, the Spartan's biped template: run h2 tags extract"))?;
+        let template = LooseTag { key: player.clone(), body: template.body.clone() };
+        let (tag, lost) = spartan_biped(&template, &c.biped).map_err(|e| e.to_string())?;
+        let tree = tag.tree().ok_or_else(|| format!("{}: an alias, not a tree", tag.key))?;
+        if !tree.raws.is_empty() {
+            return Err(format!("{player}: {} raw resources; a biped template holds none", tree.raws.len()));
+        }
+        let mut templates: Vec<TagKey> = Vec::new();
+        for n in &tree.nodes {
+            for (_, v) in &n.fields {
+                if let Value::Ref(k) = v
+                    && !Game::Halo3.owns(k)
+                    && !templates.contains(k)
+                {
+                    templates.push(k.clone());
+                }
+            }
+        }
+        let biped = Built { tag, raws: Vec::new(), templates };
+        for t in &c.object.tags {
             let built = t.to_store().map_err(|e| format!("{}: {e}", t.key))?;
             let bytes = tags::repo::format::encode(&built.tag);
             let put = store.put_built(source, CONVERTER, &built).map_err(|e| format!("{}: {e}", t.key))?;
@@ -826,15 +853,27 @@ fn character_step<R: Read + Seek>(
             note_variant(variants, &t.key, &put);
             out.written.insert(t.key.clone(), bytes);
         }
-        out.materials.extend(c.materials.iter().cloned());
-        out.losses.extend(c.losses.iter().cloned());
+        let bytes = tags::repo::format::encode(&biped.tag);
+        let put = store.put_built(source, CONVERTER, &biped).map_err(|e| format!("{bipd}: {e}"))?;
+        step.objects.add(&put);
+        note_variant(variants, &bipd, &put);
+        out.written.insert(bipd.clone(), bytes);
+        out.materials.extend(c.object.materials.iter().cloned());
+        out.losses.extend(c.object.losses.iter().cloned());
+        out.losses.extend(lost.into_iter().map(|l| (bipd.clone(), l)));
+        out.losses.push((
+            bipd.clone(),
+            format!(
+                "written over Halo 2's {HALO2_PLAYER}: movement, character shapes, damage, shields, HUD and starting weapons are Halo 2's player's; Halo 3's bipd and unit fields are not read"
+            ),
+        ));
         Ok(())
     });
     match result {
         Ok(()) => step.objects_converted += 1,
         Err(why) => {
             step.objects_failed += 1;
-            out.losses.push((graph, format!("the Spartan's models and graphs not converted: {why}")));
+            out.losses.push((bipd, format!("the Spartan's biped, models and graphs not converted: {why}")));
         }
     }
 }
