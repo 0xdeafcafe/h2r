@@ -1,5 +1,7 @@
-//! The fixed bar under the main menu (docs/apps/studio/frame.md): the
-//! global bar (Go to, where edits go, the one game) above the chain row.
+//! The fixed bar under the main menu (docs/apps/studio/frame.md): one row
+//! holding the global bar (Go to, where edits go) and, on a workspace, the
+//! chain row (the level picker and its links), with the one game at the
+//! right edge.
 //! There are no destinations and no document tabs: a document is a link of
 //! the chain. Every control is one of `controls`' kinds
 //! (docs/apps/studio/frame.md, "Controls").
@@ -25,14 +27,14 @@ pub(super) enum Command {
     Find,
 }
 
-/// One row for the global bar, one for the chain.
-pub(super) const fn height(home: bool) -> f32 {
-    if home { theme::BAR } else { 2.0 * theme::BAR }
+/// One row: the global bar and the chain row share it.
+pub(super) const fn height() -> f32 {
+    theme::BAR
 }
 
-/// The rows of the bar's own window: the global bar. The chain row under
-/// it is a window of its own ([`chain`]).
-const ROWS: f32 = theme::BAR;
+/// The room the chain row keeps between the package controls and the game
+/// pill before the pill is dropped.
+const CHAIN_MIN: f32 = 220.0;
 
 /// Draw the bar. A click on a tab is an [`Action`], run with the frame's.
 pub(super) fn draw(
@@ -47,7 +49,7 @@ pub(super) fn draw(
     let vp = ui.main_viewport();
     let pos = vp.work_pos();
     let width = vp.work_size()[0];
-    let bar_height = ROWS;
+    let bar_height = theme::BAR;
     ui.set_next_window_viewport(vp.id());
     let flags = WindowFlags::NO_DECORATION
         | WindowFlags::NO_DOCKING
@@ -96,7 +98,8 @@ pub(super) fn draw(
                 .iter()
                 .map(|item| ui.calc_text_size(item.label)[0] + pad + spacing)
                 .sum();
-            let show_link = width - pill_width - update_width - nav_width > 2.0 * EDGE;
+            let chain_reserve = if app.frame.home { 0.0 } else { CHAIN_MIN };
+            let show_link = width - pill_width - update_width - nav_width - chain_reserve > 2.0 * EDGE;
             let link_start = width - EDGE - if show_link { pill_width } else { 0.0 };
             ui.set_cursor_pos([EDGE, row]);
             if controls::picker(ui, GO_TO, "bar-studio") {
@@ -132,6 +135,22 @@ pub(super) fn draw(
                 }
             }
             super::package_bar::draw(ui, app, play, &view, dialogs, actions);
+            if !app.frame.home {
+                // The chain row continues the bar's row, after a hairline,
+                // up to the update items and the link.
+                ui.same_line_with_spacing(0.0, 10.0);
+                let [x, y] = ui.cursor_screen_pos();
+                ui.get_window_draw_list()
+                    .add_line([x, y + 4.0], [x, y + ui.frame_height() - 4.0], theme::RULE)
+                    .build();
+                ui.same_line_with_spacing(0.0, 10.0);
+                let end = if show_link { link_start - update_width } else { width - EDGE };
+                super::chain_row::draw(ui, app, end - spacing);
+                let [wx, wy] = ui.window_pos();
+                ui.get_window_draw_list()
+                    .add_line([wx, wy + theme::BAR - 0.5], [wx + width, wy + theme::BAR - 0.5], theme::RULE)
+                    .build();
+            }
             if !show_link {
                 ui.set_item_tooltip(&view.text);
                 return;
@@ -207,41 +226,4 @@ fn workspace_menu(ui: &Ui, app: &mut App) {
     if ui.menu_item_enabled_selected_no_shortcut(format!("{placement} ({browser})"), false, !layout.locked) {
         layout.browser_on_right = !layout.browser_on_right;
     }
-}
-
-/// The chain row, under the bar's row (docs/apps/studio/frame.md).
-pub(super) fn chain(ui: &Ui, app: &mut App, fonts: &Fonts) {
-    let vp = ui.main_viewport();
-    let pos = vp.work_pos();
-    let width = vp.work_size()[0];
-    ui.set_next_window_viewport(vp.id());
-    let flags = WindowFlags::NO_DECORATION
-        | WindowFlags::NO_DOCKING
-        | WindowFlags::NO_MOVE
-        | WindowFlags::NO_SAVED_SETTINGS
-        | WindowFlags::NO_SCROLLBAR
-        | WindowFlags::NO_SCROLL_WITH_MOUSE
-        | WindowFlags::NO_FOCUS_ON_APPEARING
-        | WindowFlags::NO_NAV_FOCUS;
-    let _rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
-    let _border = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
-    let _padding = ui.push_style_var(StyleVar::WindowPadding([EDGE, 0.0]));
-    // The bar's own surface, with no rule above; the hairline at its
-    // bottom is the gap to the panes.
-    let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
-    ui.window("##studio-chain")
-        .flags(flags)
-        .position([pos[0], pos[1] + ROWS], Condition::Always)
-        .size([width, theme::BAR], Condition::Always)
-        .build(|| {
-            let _font = ui.push_font(fonts.regular);
-            let row = (theme::BAR - ui.frame_height()) * 0.5;
-            ui.set_cursor_pos([EDGE, row]);
-            super::chain_row::draw(ui, app);
-            let y = pos[1] + ROWS + theme::BAR - 0.5;
-            ui.get_window_draw_list()
-                .add_line([pos[0], y], [pos[0] + width, y], theme::RULE)
-                .build();
-        });
-    super::chain_row::peek_card(ui, app);
 }

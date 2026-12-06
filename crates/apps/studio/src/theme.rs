@@ -103,7 +103,7 @@ pub const TERMINAL_SYMBOLS: &[(u32, u32)] = &[
 
 /// Every window's padding in the comfortable density; popups take it back
 /// from a bar that pushed its own.
-pub const WINDOW_PADDING: [f32; 2] = [16.0, 14.0];
+pub const WINDOW_PADDING: [f32; 2] = [10.0, 8.0];
 /// A popup's and a menu list's padding.
 pub const POPUP_PADDING: [f32; 2] = [6.0, 6.0];
 /// A tooltip's padding.
@@ -562,34 +562,34 @@ pub const OK_SOFT: [f32; 4] = rgb(50, 59, 50);
 pub const WARN_SOFT: [f32; 4] = rgb(65, 57, 45);
 pub const ERROR_SOFT: [f32; 4] = rgb(66, 49, 45);
 pub const INFO_SOFT: [f32; 4] = rgb(52, 56, 61);
-/// The bar and the chain row under the menu.
-pub const BAR: f32 = 40.0;
+/// The bar row under the menu (the global bar and the chain row).
+pub const BAR: f32 = 32.0;
 pub const BAR_BG: [f32; 4] = CHROME;
 /// The drawer row at the foot of the frame.
-pub const DRAWER_ROW: f32 = 36.0;
+pub const DRAWER_ROW: f32 = 30.0;
 /// The bar's, the chain row's and the drawer row's padding at their left
 /// and right ends.
-pub const BAR_PAD_X: f32 = 16.0;
+pub const BAR_PAD_X: f32 = 10.0;
 /// A control's height in the comfortable density: a button, an input, a
 /// combo. [`control_h`] is the current density's.
-pub const CONTROL_H: f32 = 28.0;
+pub const CONTROL_H: f32 = 26.0;
 /// A control's height in the compact density (data surfaces).
-pub const CONTROL_H_COMPACT: f32 = 24.0;
+pub const CONTROL_H_COMPACT: f32 = 22.0;
 /// A list, tree or menu row in the comfortable density. Form rows are
-/// [`CONTROL_H`] plus 8 of spacing. [`row_h`] is the current density's.
-pub const ROW_H: f32 = 28.0;
-/// A row in the compact density: form rows are 24 plus 4 of spacing.
-pub const ROW_H_COMPACT: f32 = 24.0;
+/// [`CONTROL_H`] plus 4 of spacing. [`row_h`] is the current density's.
+pub const ROW_H: f32 = 26.0;
+/// A row in the compact density: form rows are 22 plus 2 of spacing.
+pub const ROW_H_COMPACT: f32 = 22.0;
 /// The viewport's tool strip and the bench's head rows.
-pub const STRIP_H: f32 = 36.0;
+pub const STRIP_H: f32 = 34.0;
 /// The gap between two panes: the hairline the frame's rule shows through.
 pub const PANE_GAP: f32 = 1.0;
 pub const LIVE_FRAME: f32 = 2.0;
 /// The status bar height in points.
-pub const STATUS_BAR: f32 = 26.0;
+pub const STATUS_BAR: f32 = 22.0;
 /// The strip over a document (`ui/doc_header.rs`) and the viewport's tools
-/// (`ui/toolbar.rs`): one row. The padding inside its buttons: 28 pt
-/// controls, 4 pt above and below them in the 36 pt strip.
+/// (`ui/toolbar.rs`): one row. The padding inside its buttons: 26 pt
+/// controls, 4 pt above and below them in the 34 pt strip.
 pub const STRIP_PADDING: [f32; 2] = [8.0, (CONTROL_H - FONT_SIZE) * 0.5];
 
 // ---- Shape (docs/apps/studio/frame.md, "Surfaces and controls") ----
@@ -654,26 +654,26 @@ impl Density {
             Density::Comfortable => Space {
                 control_h: CONTROL_H,
                 row_h: ROW_H,
-                frame_padding: [10.0, (CONTROL_H - FONT_SIZE) * 0.5],
-                item_spacing: [8.0, 6.0],
-                item_inner_spacing: [8.0, 6.0],
-                window_padding: [16.0, 14.0],
-                cell_padding: [8.0, 5.0],
-                indent_spacing: 18.0,
-                section_gap: 20.0,
-                button_pad: [14.0, 12.0, 10.0],
+                frame_padding: [8.0, (CONTROL_H - FONT_SIZE) * 0.5],
+                item_spacing: [6.0, 4.0],
+                item_inner_spacing: [6.0, 4.0],
+                window_padding: [10.0, 8.0],
+                cell_padding: [6.0, 3.0],
+                indent_spacing: 16.0,
+                section_gap: 14.0,
+                button_pad: [12.0, 10.0, 8.0],
             },
             Density::Compact => Space {
                 control_h: CONTROL_H_COMPACT,
                 row_h: ROW_H_COMPACT,
-                frame_padding: [8.0, (CONTROL_H_COMPACT - FONT_SIZE) * 0.5],
-                item_spacing: [8.0, 4.0],
-                item_inner_spacing: [6.0, 4.0],
-                window_padding: [12.0, 10.0],
-                cell_padding: [6.0, 3.0],
-                indent_spacing: 16.0,
-                section_gap: 12.0,
-                button_pad: [12.0, 10.0, 8.0],
+                frame_padding: [6.0, (CONTROL_H_COMPACT - FONT_SIZE) * 0.5],
+                item_spacing: [6.0, 2.0],
+                item_inner_spacing: [4.0, 2.0],
+                window_padding: [8.0, 6.0],
+                cell_padding: [5.0, 2.0],
+                indent_spacing: 14.0,
+                section_gap: 8.0,
+                button_pad: [10.0, 8.0, 6.0],
             },
         }
     }
@@ -694,12 +694,12 @@ pub fn space() -> Space {
     current_density().space()
 }
 
-/// A control's height in the current density (28, or 24 compact).
+/// A control's height in the current density (26, or 22 compact).
 pub fn control_h() -> f32 {
     space().control_h
 }
 
-/// A list or tree row's height in the current density (28, or 24 compact).
+/// A list or tree row's height in the current density (26, or 22 compact).
 pub fn row_h() -> f32 {
     space().row_h
 }
@@ -737,7 +737,7 @@ pub const STRIP_EDGE: f32 = 6.0;
 pub const STRIP_GAP: f32 = 10.0;
 /// An icon button of the viewport's tools, and the gaps between two of a
 /// group and between two groups.
-pub const TOOL_BUTTON: f32 = 28.0;
+pub const TOOL_BUTTON: f32 = 26.0;
 pub const TOOL_GAP: f32 = 2.0;
 pub const TOOL_GROUP_GAP: f32 = 12.0;
 /// A tool's popover: where its controls start after their labels, and how
@@ -948,7 +948,7 @@ pub fn apply(style: &mut Style) {
     style.set_popup_border_size(1.0);
     style.set_tab_border_size(0.0);
     // The comfortable density; data surfaces push the compact one
-    // (`density`). 13 pt text in a 28 pt control (CONTROL_H).
+    // (`density`). 13 pt text in a 26 pt control (CONTROL_H).
     let sp = Density::Comfortable.space();
     style.set_window_padding(WINDOW_PADDING);
     style.set_frame_padding(sp.frame_padding);
@@ -1493,7 +1493,7 @@ pub enum ButtonKind {
     Danger,
 }
 
-/// A button, `control_h` high (28, or 24 compact), its width the text's and its padding. `label` may
+/// A button, `control_h` high (26, or 22 compact), its width the text's and its padding. `label` may
 /// carry a `##` id.
 pub fn button(ui: &Ui, label: &str, kind: ButtonKind) -> bool {
     button_inked(ui, label, kind, None)
@@ -2515,8 +2515,8 @@ fn empty_block(
     pressed
 }
 
-/// A key-value row: the label dim in a column of 40 % of the width
-/// (96 to 160), the value wrapped in the rest.
+/// A key-value row: the label dim in a column of 34 % of the width
+/// (84 to 124), the value wrapped in the rest.
 pub fn kv(ui: &Ui, label: &str, value: &str) {
     kv_row(ui, None, label, value);
 }
@@ -2529,7 +2529,7 @@ pub fn kv_link(ui: &Ui, id: &str, label: &str, value: &str) -> bool {
 fn kv_row(ui: &Ui, id: Option<&str>, label: &str, value: &str) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0].max(1.0);
-    let col = (w * 0.4).clamp(96.0, 160.0).min(w * 0.5);
+    let col = (w * 0.34).clamp(84.0, 124.0).min(w * 0.5);
     let lines = wrap_lines(ui, value, (w - col).max(20.0));
     let line = ui.text_line_height();
     let h = (lines.len().max(1) as f32 * line + 5.0).max(18.0);
@@ -2947,17 +2947,17 @@ mod tests {
     }
 
     /// Each density's frame padding makes 13 pt text its control height;
-    /// form rows are 36 and 28 apart; the bars are 40 and 36.
+    /// form rows are 30 and 24 apart; the bars are 32 and 34.
     #[test]
     fn densities_size_their_controls() {
-        for (d, h, pitch) in [(Density::Comfortable, 28.0, 36.0), (Density::Compact, 24.0, 28.0)] {
+        for (d, h, pitch) in [(Density::Comfortable, 26.0, 30.0), (Density::Compact, 22.0, 24.0)] {
             let sp = d.space();
             assert_eq!(sp.control_h, h, "{d:?}");
             assert_eq!(FONT_SIZE + 2.0 * sp.frame_padding[1], h, "{d:?}");
-            assert_eq!(sp.row_h + if d == Density::Comfortable { 8.0 } else { 4.0 }, pitch, "{d:?}");
+            assert_eq!(sp.row_h + if d == Density::Comfortable { 4.0 } else { 2.0 }, pitch, "{d:?}");
         }
         assert_eq!(current_density(), Density::Comfortable);
-        assert_eq!((BAR, STRIP_H, DRAWER_ROW), (40.0, 36.0, 36.0));
+        assert_eq!((BAR, STRIP_H, DRAWER_ROW), (32.0, 34.0, 30.0));
         assert_eq!(FONT_SIZE + 2.0 * STRIP_PADDING[1] + 8.0, STRIP_H);
     }
 
@@ -3036,13 +3036,13 @@ mod tests {
                 empty_state_action(ui, icon::FILE, "No tag open", "Pick a tag in the Library to open it here.", "Open a tag");
                 {
                     let _dense = density(ui, Density::Compact);
-                    assert_eq!((control_h(), row_h()), (24.0, 24.0));
-                    assert_eq!(ui.frame_height(), 24.0);
+                    assert_eq!((control_h(), row_h()), (22.0, 22.0));
+                    assert_eq!(ui.frame_height(), 22.0);
                     button(ui, "Apply###t-compact", ButtonKind::Secondary);
-                    assert_eq!(ui.item_rect_size()[1], 24.0);
+                    assert_eq!(ui.item_rect_size()[1], 22.0);
                 }
-                assert_eq!(control_h(), 28.0);
-                assert_eq!(ui.frame_height(), 28.0);
+                assert_eq!(control_h(), 26.0);
+                assert_eq!(ui.frame_height(), 26.0);
             });
         })
         .unwrap();

@@ -1236,7 +1236,7 @@ fn collect_tags(node: &Node, out: &mut Vec<TagId>) {
 }
 
 /// The label column's width.
-const LABEL: f32 = 110.0;
+const LABEL: f32 = 96.0;
 
 fn label(ui: &Ui, f: &FieldDef, text: &str, mixed: bool) {
     ui.align_text_to_frame_padding();

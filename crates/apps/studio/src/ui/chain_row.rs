@@ -16,8 +16,8 @@ use crate::app::map_cards::MapEntry;
 use super::controls;
 use crate::theme;
 
-/// Draw the row from the cursor, `avail` points wide.
-pub(super) fn draw(ui: &Ui, app: &mut App) {
+/// Draw the row from the cursor, up to `edge` (the window's x).
+pub(super) fn draw(ui: &Ui, app: &mut App, edge: f32) {
     let index = app.index().ok();
     let ix = index.as_deref();
     let here = app.loaded_map().map(str::to_owned);
@@ -39,7 +39,6 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     let style = ui.clone_style();
     let pad = style.frame_padding()[0] * 2.0;
     let spacing = style.item_spacing()[0];
-    let edge = ui.window_size()[0] - super::bar::EDGE;
     let separator = 13.0;
     // A link that follows keeps at least a short stub of room.
     let stub = ui.calc_text_size(controls::ELLIPSIS)[0] + pad + separator;
@@ -264,7 +263,7 @@ pub(super) fn peek_card(ui: &Ui, app: &mut App) {
         | WindowFlags::NO_NAV_FOCUS;
     ui.window("##studio-peek")
         .flags(flags)
-        .position([pos[0] + 10.0, pos[1] + 3.0 * theme::BAR], Condition::Always)
+        .position([pos[0] + 10.0, pos[1] + theme::BAR + 6.0], Condition::Always)
         .build(|| {
             ui.text(frame::peek_text(&peek));
             ui.separator();

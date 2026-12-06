@@ -1,5 +1,5 @@
 //! The Dear ImGui shell (docs/apps/studio/frame.md): the menus, then one
-//! fixed frame for every asset (`frame`): the global bar and the chain row
+//! fixed frame for every asset (`frame`): the one bar row (global bar and chain)
 //! (`bar`), Here and the Bench with one divider between them, and the
 //! Drawer; then the modals. The frame places the panes for the current
 //! kind of asset. Document edits go back to [`App`] as [`Action`]s.
@@ -484,7 +484,7 @@ impl Studio {
         let bar_span = span("ui.bar");
         let bar_command = bar::draw(ui, app, &mut self.play, &self.fonts, self.dialogs, &mut actions);
         if !app.frame.home {
-            bar::chain(ui, app, &self.fonts);
+            chain_row::peek_card(ui, app);
         }
         drop(bar_span);
         self.hint = None;
@@ -497,7 +497,7 @@ impl Studio {
             app.info(format!("{asset}: open it from the Library"));
         }
         self.command_panel(app);
-        self.frame_body(ui, app, gpu, bar::height(app.frame.home), &mut actions);
+        self.frame_body(ui, app, gpu, bar::height(), &mut actions);
         self.previous_scope = Some(scope);
         {
             let _t = span("ui.review");

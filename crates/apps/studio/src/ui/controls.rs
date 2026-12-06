@@ -640,8 +640,8 @@ pub(super) fn named_tool(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
 }
 
 /// The windows whose every labelled widget must be one of the kinds: the
-/// global bar, the chain row, the Bench's header and the drawer's row.
-pub const CHROME: [&str; 4] = ["##studio-bar", "##studio-chain", "##bench-head", "##drawer-row"];
+/// global bar (with the chain row), the Bench's header and the drawer's row.
+pub const CHROME: [&str; 3] = ["##studio-bar", "##bench-head", "##drawer-row"];
 
 /// What a label shows: the part before its `##` id.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -847,8 +847,8 @@ mod tests {
         assert!(has("New...###new\" in ##studio-bar is drawn without a kind"), "{found:?}");
         assert!(has("share the name \"packages\""), "{found:?}");
         // A menu's ▾ is drawn, not in its Dear ImGui label: what shows counts.
-        let drawn_mark = Drawn { shown: "Levels \u{25be}".into(), ..d(Kind::Menu, "Levels###levels", "##studio-chain") };
-        assert_eq!(check(&[item("Levels###levels", "##studio-chain")], &[drawn_mark]), Vec::<String>::new());
+        let drawn_mark = Drawn { shown: "Levels \u{25be}".into(), ..d(Kind::Menu, "Levels###levels", "##studio-bar") };
+        assert_eq!(check(&[item("Levels###levels", "##studio-bar")], &[drawn_mark]), Vec::<String>::new());
         assert!(!has("##hidden"), "{found:?}");
     }
 }

@@ -65,7 +65,8 @@ fn tag(group: &[u8; 4], path: &str) -> Address {
 fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     h.screenshot(app, 6, &dir.join(format!("{name}.png"))).unwrap();
     assert!(rect(h, "studio-bar").is_some(), "{name}: no global bar");
-    for id in ["studio-chain", "drawer-row"] {
+    assert!(rect(h, "studio-chain").is_none(), "{name}: the chain row is part of the bar");
+    for id in ["drawer-row"] {
         assert_eq!(rect(h, id).is_some(), !app.frame.home, "{name}: {id}");
     }
     // Every control is one of the kinds and looks like it ("Controls").

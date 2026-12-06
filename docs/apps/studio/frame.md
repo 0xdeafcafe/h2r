@@ -120,7 +120,7 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | Names | fixed controls have distinct names. Breadcrumb labels come from the project and their position gives them context |
 | Actions | never in the middle of a navigation row: a row of tabs holds tabs only |
 | Global bar | **Go to…**, **Content**, **Engine**, and controls for where edits go. The session menu holds the Engine bench, game controls, aim selection and sending edits. |
-| Chain row | the open scenario's name or **Scenarios**, followed by breadcrumbs. The current breadcrumb is underlined |
+| Chain row | shares the global bar's row, after a hairline: the open scenario's name or **Scenarios**, followed by breadcrumbs. The current breadcrumb is underlined |
 | Bench header | view tabs, with a picker at narrow widths. Tag actions (**New from this**, **Bring into**) sit in a separate row. Tag identity and metadata appear in the form |
 | Drawer row | its tabs, then the status read-out at the right |
 | Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`controls::row_chip`, `check_chips`). The placement picker, the Library with a Type chosen and command-bar results of one kind leave it out |
@@ -233,7 +233,7 @@ colour literals in `theme.rs`.
 |---|---|
 | Type | Inter: caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, title SemiBold 16, hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. Wrapped text goes through `theme::paragraph` at a pitch of 1.45 times its size (19 for 13 pt, 17 for 12 pt) |
 | Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts), 20 (Home's cards), 22 (an empty state's tile); one glyph per meaning in `theme::icon` |
-| Controls and rows | 28 high comfortable, 24 compact (`theme::control_h`, `theme::row_h`); form rows 36 or 28 apart; bar and chain row 40 (`BAR`), viewport strip and bench head rows 36 (`STRIP_H`), drawer row 36 (`DRAWER_ROW`), their ends padded 16 |
+| Controls and rows | 26 high comfortable, 22 compact (`theme::control_h`, `theme::row_h`); form rows 30 or 24 apart; the one bar row (global bar and chain row) 32 (`BAR`), viewport strip and bench head rows 34 (`STRIP_H`), drawer row 30 (`DRAWER_ROW`), status bar 22, their ends padded 10 |
 | Radius | controls, tab hover and the segmented thumb 7, check box 5, child wells 8, segmented track 9, popup 10, menu rows 6, scrollbar 5, slider grab 6, pill half its height, panes 0 |
 | Spacing, comfortable | item [8, 6], inner [8, 6], window [16, 14], indent 18, section gap 20; button pad x 14 / 12 / 10 (primary, secondary, ghost) |
 | Spacing, compact | item [8, 4], inner [6, 4], window [12, 10], indent 16, section gap 12; button pad x 12 / 10 / 8 |

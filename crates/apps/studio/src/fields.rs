@@ -341,15 +341,15 @@ impl PanelState {
 }
 
 /// The widest the label column is, in points.
-pub(crate) const LABEL: f32 = 200.0;
+pub(crate) const LABEL: f32 = 160.0;
 /// The narrowest the label column is, in points.
-const LABEL_MIN: f32 = 112.0;
+const LABEL_MIN: f32 = 96.0;
 
-/// Where the value column starts: two fifths of the panel, from
+/// Where the value column starts: just over a third of the panel, from
 /// [`LABEL_MIN`] up to [`LABEL`], so a narrow panel keeps room for the
 /// value. Every value runs from here to one right edge.
 pub(crate) fn label_col(ui: &Ui) -> f32 {
-    (ui.window_size()[0] * 0.4).clamp(LABEL_MIN, LABEL)
+    (ui.window_size()[0] * 0.36).clamp(LABEL_MIN, LABEL)
 }
 /// The screen x where tree labels stop: the value column, less a gap.
 fn label_stop(ui: &Ui) -> f32 {
