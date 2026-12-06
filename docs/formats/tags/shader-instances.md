@@ -22,7 +22,9 @@ h2 shader <map> '<shad tag name>' [--disc disc.iso]   # print one material
 h2 shader --all <map|all> [--disc disc.iso]           # validate; exit 1 on failure
 ```
 
-The one-material print lists each animated target with its binding bytes
+The one-material print starts with the template's shader levels: each
+level's pixel-size threshold (row `+6`, what `0x0001bf50` compares) and
+layer mask (row `+2`). It lists each animated target with its binding bytes
 (`target`, `b1`, `b2`), its pixel destination, and per property reference
 the component, the property's input, period and curve (type, wave
 selectors, range, flags, the header's colour words and the sets), the

@@ -218,8 +218,10 @@ pub struct PixelOptions {
     /// and puts [`LIGHTMAP_WGSL`]'s irradiance in the fetch's place,
     /// `ambient_c * (1 + s * dot(vec_c, n - z)) + k_c * max(0, dot(sun, n)) * shade`,
     /// `shade` the sun layer's baked `V`, or the cascades' lit fraction
-    /// under Lighting Dynamic. The arm's block ([`LightmapArmBlock`])
-    /// carries `k`, `s`, which shade, and whether the bundle draws;
+    /// under Lighting Dynamic, where `sun` is also the live sun turned
+    /// into the texel's tangent frame (`xps_lm_live_sun`). The arm's block
+    /// ([`LightmapArmBlock`]) carries `k`, `s`, which shade, the bake's sun
+    /// and whether the bundle draws;
     /// where it does not the stage's own page is the colour, as retail's.
     /// Takes the place of [`Self::sun_stage`]. `None` (the default) is
     /// retail's program, byte for byte, and is left out of persisted keys.
@@ -318,17 +320,34 @@ pub struct LightmapArmBlock {
     /// where it is the baked `V`; `z`: 1 where the light is drawn to the
     /// power 1 / 2.2 (`content::lightmap_bundle::Transfer::Gamma22`).
     pub p: [f32; 4],
+    /// `xyz`: the world-space direction towards the sun the bundle's sun
+    /// layer was baked with (`content::lightmap_bundle::Sun::direction`);
+    /// `w`: 1 when it is known. Under Dynamic the arm turns the live sun
+    /// (the sun block's `light`) into each texel's tangent frame through
+    /// it ([`LIGHTMAP_ARM_WGSL`]'s `xps_lm_live_sun`), so the sun's facing
+    /// follows the live sun; with `w` 0 the layer's baked facing stays.
+    pub d: [f32; 4],
 }
 
 impl LightmapArmBlock {
     /// The block's size in bytes.
-    pub const SIZE: usize = 32;
+    pub const SIZE: usize = 48;
 
     /// The block of a bundle whose sun is `k` (colour times power) and
     /// whose vectors are stored over `s`, shaded by the cascades when
     /// `live` (Lighting Dynamic) and by the baked `V` otherwise.
     pub fn bundle(k: [f32; 3], s: f32, live: bool) -> Self {
-        Self { k: [k[0], k[1], k[2], 1.0], p: [s, if live { 1.0 } else { 0.0 }, 0.0, 0.0] }
+        Self { k: [k[0], k[1], k[2], 1.0], p: [s, if live { 1.0 } else { 0.0 }, 0.0, 0.0], d: [0.0; 4] }
+    }
+
+    /// This block with the direction towards the sun the bundle's sun layer
+    /// was baked with (`None`: unknown, the baked facing stays).
+    pub fn with_baked_sun(mut self, to_sun: Option<[f32; 3]>) -> Self {
+        self.d = match to_sun {
+            Some([x, y, z]) => [x, y, z, 1.0],
+            None => [0.0; 4],
+        };
+        self
     }
 
     /// This block with the light drawn to the power 1 / 2.2 when `gamma`:
@@ -345,7 +364,7 @@ impl LightmapArmBlock {
 
     /// The uniform buffer bytes in WGSL member order.
     pub fn to_bytes(&self) -> Vec<u8> {
-        self.k.iter().chain(&self.p).flat_map(|f| f.to_le_bytes()).collect()
+        self.k.iter().chain(&self.p).chain(&self.d).flat_map(|f| f.to_le_bytes()).collect()
     }
 }
 
@@ -357,6 +376,9 @@ struct XpsLmArm {
     // x: the vectors' scale s; y: 1 where the cascades shade the sun;
     // z: 1 where the light is drawn to the power 1 / 2.2.
     p: vec4f,
+    // xyz: the world direction towards the sun the sun layer was baked
+    // with; w: 1 when it is known.
+    d: vec4f,
 }
 @group(1) @binding(16) var xps_lm_ambient: texture_2d<f32>;
 @group(1) @binding(17) var xps_lm_red: texture_2d<f32>;
@@ -372,6 +394,42 @@ fn xps_lm_normal(v: vec3f) -> vec3f {
         return vec3f(0.0, 0.0, 1.0);
     }
     return v / l;
+}
+
+// The live sun in the texel's tangent frame, with the baked V
+// (docs/rewrites/native-render/lighting/live-sun-facing.md; the CPU reference is
+// content::lightmap_bundle::irradiance::live_sun). `baked` is the sun
+// layer's texel: the bake's sun (xps_lm.d) in the tangent frame, and V.
+// `n` is the fragment's geometric normal in world space (or zero) and
+// `to_eye` points from the fragment to the eye, which picks the normal's
+// side. The world frame (n, the bake's sun along the surface) maps onto
+// the tangent frame (z, baked.xy), right-handed, and carries the live
+// sun (xps_sun.light) across. With no normal, no known bake direction or
+// no live sun the layer's baked facing stays.
+fn xps_lm_live_sun(baked: vec4f, n: vec3f, to_eye: vec3f) -> vec4f {
+    let l = xps_sun.light.xyz;
+    let d = xps_lm.d.xyz;
+    let nl = length(n);
+    if xps_lm.d.w < 0.5 || nl < 1e-12 || dot(l, l) < 0.25 {
+        return baked;
+    }
+    var nn = n / nl;
+    if dot(nn, to_eye) < 0.0 { nn = -nn; }
+    let a = dot(l, nn);
+    let pl = l - a * nn;
+    let pd = d - dot(d, nn) * nn;
+    let st = baked.xy;
+    if dot(pd, pd) < 1e-8 || dot(st, st) < 1e-8 {
+        // The bake's sun stood on the normal: no azimuth to carry, so the
+        // live sun's tilt goes along the tangent's x.
+        return vec4f(length(pl), 0.0, a, baked.w);
+    }
+    let e2 = normalize(pd);
+    let e3 = cross(nn, e2);
+    let t2 = normalize(st);
+    let t3 = vec2f(-t2.y, t2.x);
+    let xy = dot(pl, e2) * t2 + dot(pl, e3) * t3;
+    return vec4f(xy, a, baked.w);
 }
 
 // The bundle's light, linear in page units, as the retail page's value.
@@ -741,6 +799,18 @@ fn xps_local_receive(p: vec4f, slot: f32) -> f32 {
 /// `fs_main` writes and a colour of 1 in red, so the count tests the depth
 /// the draws stored (the interpolated w), not the rasterized z.
 pub const COUNT_DEPTH_ENTRY: &str = "fs_count_depth";
+
+/// The cube direction a bump stage (`BUMPENVMAP`, `BUMPENVMAP_LUM`) with
+/// a cube bound reads along: the stage's s and t moved by the bump (`uv`,
+/// in scope where the fetch is made) and its coordinate `tc`'s own r. The
+/// texture unit addresses the bound texture's shape with the stage's s, t
+/// and r, as a cube on a `PROJECT2D` stage reads along `tc.xyz`. Delta's
+/// `water_pool` program writes `oT1.xy` only (the screen position, 0 to 1:
+/// docs/rewrites/native-render/post/graphics-options.md, "The lake
+/// mirrors"), so r is the output's default 0.
+pub(crate) fn bump_cube_coordinate(tc: &str) -> String {
+    format!("vec3f(uv, {tc}.z)")
+}
 
 fn is_zero(v: &u8) -> bool {
     *v == 0
@@ -1213,12 +1283,13 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             TexMode::Project2d | TexMode::Project3d | TexMode::Cubemap => {
                 options.texture_dims[i].unwrap_or(default)
             }
-            // A water pool's reflection cube on its bump stage (Delta's
-            // `temple_pool_water`): the pool arm reads it along the
-            // water's reflection, so the cube is bound as it is.
+            // A cube on a bump stage (Delta's `temple_pool_water` on
+            // `cubemap_temple`): the texture unit addresses the bound
+            // texture's own shape with the stage's s, t and r, the bumped
+            // s and t and the coordinate's r (`bump_cube_coordinate`), so
+            // the cube is bound as it is.
             TexMode::BumpEnvMap | TexMode::BumpEnvMapLum
-                if options.ssr_pool & (1 << i) != 0
-                    && options.texture_dims[i] == Some(TextureDim::Cube) =>
+                if options.texture_dims[i] == Some(TextureDim::Cube) =>
             {
                 TextureDim::Cube
             }
@@ -1546,7 +1617,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                         };
                         let layer = |t: &str| format!("{func}({t}, xps_samp{i}, suv{lod})");
                         format!(
-                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let page = {};\n        let lm_a = {};\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_s = {};\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lit = xps_sun_lit(xps_frag, {normal});\n        let shade = select(lm_s.w, lit, xps_lm.p.y > 0.5);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e = xps_lightmap_irradiance(XPS_LM_HALO2, lm_a, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, xps_lm.k.rgb, shade);\n        t{i} = select(page, vec4f(xps_lm_encode(e), page.a), xps_lm.k.w > 0.5);\n    }}",
+                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let page = {};\n        let lm_a = {};\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_baked = {};\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lm_n = {normal};\n        let lit = xps_sun_lit(xps_frag, lm_n);\n        let live = xps_lm.p.y > 0.5;\n        let shade = select(lm_baked.w, lit, live);\n        let lm_s = select(lm_baked, xps_lm_live_sun(lm_baked, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), live);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e = xps_lightmap_irradiance(XPS_LM_HALO2, lm_a, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, xps_lm.k.rgb, shade);\n        t{i} = select(page, vec4f(xps_lm_encode(e), page.a), xps_lm.k.w > 0.5);\n    }}",
                             sample2(&format!("{tc}.xy / {tc}.w")),
                             layer("xps_lm_ambient"),
                             layer("xps_lm_red"),
@@ -1630,7 +1701,11 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                 // The water's reflection: the march, the lake mirror, then
                 // the image at the bumped coordinates.
                 let fetch = if textures[i] == Some(TextureDim::Cube) {
-                    format!("let r = xps_ssr_pool_r(uv, bump);\n        t{i} = xps_ssr_fetch_pool({}, bump);", sample("r"))
+                    format!(
+                        "let r = xps_ssr_pool_r({}, bump);\n        t{i} = xps_ssr_fetch_pool({}, bump);",
+                        bump_cube_coordinate(&tc),
+                        sample("r")
+                    )
                 } else {
                     format!("t{i} = xps_ssr_fetch_pool({}, bump);", sample2("uv"))
                 };
@@ -1647,9 +1722,13 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                 l
             }
             TexMode::BumpEnvMap | TexMode::BumpEnvMapLum => {
-                let mut l = format!(
-                    "{{\n        let m = xps.bump_mat[{i}];\n        let d = {src}.rg;\n        let uv = {tc}.xy + vec2f(m.x * d.x + m.z * d.y, m.y * d.x + m.w * d.y);\n        t{i} = {};",
+                let fetch = if textures[i] == Some(TextureDim::Cube) {
+                    sample(&bump_cube_coordinate(&tc))
+                } else {
                     sample2("uv")
+                };
+                let mut l = format!(
+                    "{{\n        let m = xps.bump_mat[{i}];\n        let d = {src}.rg;\n        let uv = {tc}.xy + vec2f(m.x * d.x + m.z * d.y, m.y * d.x + m.w * d.y);\n        t{i} = {fetch};"
                 );
                 if mode == TexMode::BumpEnvMapLum {
                     let _ = write!(

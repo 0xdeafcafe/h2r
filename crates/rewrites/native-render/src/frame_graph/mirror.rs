@@ -688,6 +688,57 @@ mod tests {
         }
     }
 
+    /// Where the programs' epilogue puts world point `p` under the rows
+    /// `c` (`c[0..4]` clip, `c[10..12]` the viewport): window x and y in
+    /// guest pixels, the render target's texel space scaled.
+    fn window(c: &[[f32; 4]], p: [f32; 3]) -> [f32; 2] {
+        let r = clip(&c[..4], p);
+        [r[0] * c[10][0] / r[3] + c[11][0], r[1] * c[10][1] / r[3] + c[11][1]]
+    }
+
+    /// Delta's temple pool (05a, about (-114, -326, 25)): a point above the
+    /// water lands in the lake mirror's target at the very pixel where the
+    /// view sees the water on the ray to its reflection, which is the
+    /// pixel the pool's fetch (`xps_ssr_fetch_pool`, at the fragment's
+    /// pixel) reads. Up is down in the mirror: a pillar's top lands
+    /// farther from the waterline than its foot, on the other side of it
+    /// from where the view draws them. And the ground's top face, turned
+    /// to the camera in the view, winds the other way in the mirror: the
+    /// mirror culls it with the winding turned (`flip_winding`,
+    /// `InheritedCull::turned`).
+    #[test]
+    fn a_point_above_the_pool_lands_where_the_view_sees_its_reflection() {
+        let h = 25.0;
+        let eye = [-125.0, -340.0, 33.0];
+        let cam = camera(eye, [0.6, 0.8, -0.45]);
+        let mut constants = ViewInputs::from_camera(&cam, (640, 480)).constants;
+        crate::program::set_game_view_block(&mut constants, &cam);
+        let words = reflected(&constants, h);
+        let mirror = rows_of(&words);
+        let foot = [-108.0, -318.0, h + 0.5];
+        let top = [-108.0, -318.0, h + 6.0];
+        for p in [foot, top, [-100.0, -330.0, h + 2.0]] {
+            let image = [p[0], p[1], 2.0 * h - p[2]];
+            // The water point on the eye's ray to the image.
+            let t = (eye[2] - h) / (eye[2] - image[2]);
+            let water: [f32; 3] = std::array::from_fn(|i| eye[i] + (image[i] - eye[i]) * t);
+            let (m, v) = (window(&mirror, p), window(&constants, water));
+            assert!((m[0] - v[0]).abs() < 0.01 && (m[1] - v[1]).abs() < 0.01, "{p:?}: mirror {m:?}, view's water {v:?}");
+        }
+        // The view draws the top above the foot; the mirror below it.
+        let up_in_view = window(&constants, foot)[1] - window(&constants, top)[1];
+        let up_in_mirror = window(&mirror, foot)[1] - window(&mirror, top)[1];
+        assert!(up_in_view.abs() > 1.0 && up_in_view.signum() == -up_in_mirror.signum(), "view {up_in_view}, mirror {up_in_mirror}");
+        // A ground triangle above the water facing up: its screen winding
+        // in the mirror is the view's turned.
+        let tri = [[-110.0, -322.0, h + 0.2], [-106.0, -322.0, h + 0.2], [-108.0, -318.0, h + 0.2]];
+        let area = |c: &[[f32; 4]]| {
+            let [a, b, d] = tri.map(|p| window(c, p));
+            (b[0] - a[0]) * (d[1] - a[1]) - (d[0] - a[0]) * (b[1] - a[1])
+        };
+        assert!(area(&constants) * area(&mirror) < 0.0, "the winding turns");
+    }
+
     #[test]
     fn winding_turns_both_ways() {
         assert_eq!(flip_winding(wgpu::FrontFace::Cw), wgpu::FrontFace::Ccw);

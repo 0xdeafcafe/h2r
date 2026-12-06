@@ -110,10 +110,20 @@ pub enum Kind {
     PlanRead,
     /// A concept set (`app::concepts`): only the owner's Accept publishes it.
     ConceptSet,
+    /// A look proposal (`app::look`): only the owner's Accept writes it.
+    LookProposal,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 6] = [Kind::Image, Kind::Screen, Kind::Tag, Kind::Reference, Kind::PlanRead, Kind::ConceptSet];
+    pub const ALL: [Kind; 7] = [
+        Kind::Image,
+        Kind::Screen,
+        Kind::Tag,
+        Kind::Reference,
+        Kind::PlanRead,
+        Kind::ConceptSet,
+        Kind::LookProposal,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -123,13 +133,14 @@ impl Kind {
             Kind::Reference => "reference",
             Kind::PlanRead => "plan_read",
             Kind::ConceptSet => "concept_set",
+            Kind::LookProposal => "look_proposal",
         }
     }
 
     /// Whether only the owner, in the window, gives this kind its verdict.
     pub fn owner_only(self) -> bool {
         match self {
-            Kind::PlanRead | Kind::ConceptSet => true,
+            Kind::PlanRead | Kind::ConceptSet | Kind::LookProposal => true,
             Kind::Image | Kind::Screen | Kind::Tag | Kind::Reference => false,
         }
     }
@@ -147,6 +158,7 @@ impl Kind {
             Kind::Reference => "{card}",
             Kind::PlanRead => "{draft, digest?}",
             Kind::ConceptSet => "{concept_set}",
+            Kind::LookProposal => "{look_proposal}",
         }
     }
 }
@@ -167,6 +179,8 @@ pub enum Target {
     PlanRead { map: String, draft: u64, digest: String },
     /// A concept set, by id (`concept.generate`'s `set`).
     ConceptSet(String),
+    /// A look proposal, by id (`look.generate`'s `id`).
+    LookProposal(String),
 }
 
 impl Target {
@@ -178,6 +192,7 @@ impl Target {
             Target::Card(_) => Kind::Reference,
             Target::PlanRead { .. } => Kind::PlanRead,
             Target::ConceptSet(_) => Kind::ConceptSet,
+            Target::LookProposal(_) => Kind::LookProposal,
         }
     }
 
@@ -196,6 +211,7 @@ impl Target {
             Target::Card(card) => json!({"card": card}),
             Target::PlanRead { map, draft, digest } => json!({"map": map, "draft": draft, "digest": digest}),
             Target::ConceptSet(set) => json!({"concept_set": set}),
+            Target::LookProposal(id) => json!({"look_proposal": id}),
         }
     }
 
@@ -268,6 +284,9 @@ impl Target {
         if let Some(set) = text("concept_set") {
             return Ok(Target::ConceptSet(set.to_owned()));
         }
+        if let Some(id) = text("look_proposal") {
+            return Ok(Target::LookProposal(id.to_owned()));
+        }
         if let Some(tag) = text("tag") {
             if checked && !tag.contains(':') {
                 return Err(format!("target: tag is <group>:<path>, not {tag:?}"));
@@ -293,6 +312,7 @@ impl Target {
                 format!("{map} draft {draft} at {}", &digest[..digest.len().min(12)])
             }
             Target::ConceptSet(set) => format!("concept set {set}"),
+            Target::LookProposal(id) => format!("look {id}"),
         }
     }
 }
@@ -681,6 +701,11 @@ impl App {
         {
             return Err(format!("target: no concept set {set:?} in this session (concept.generate answers one)"));
         }
+        if let Some(Target::LookProposal(id)) = &target
+            && self.look.proposal(id).is_none()
+        {
+            return Err(format!("target: no look proposal {id:?} in this session (look.generate answers one)"));
+        }
         match &target {
             Some(t) if t.kind() != kind => {
                 return Err(format!(
@@ -827,6 +852,29 @@ impl App {
                 "concept set {set} is in the package ({} files)",
                 receipt["written"].as_array().map_or(0, Vec::len)
             ));
+        }
+        // A look is written by the owner's Accept alone; Discard drops the
+        // proposal and writes nothing.
+        if let Some(Target::LookProposal(look)) = &item.target {
+            match verdict {
+                State::Accepted if !owner => {
+                    return Err("only the owner accepts a look: Accept it in the Review panel".to_owned());
+                }
+                State::Accepted => {
+                    let receipt = self.look_accept(look)?;
+                    moved = Some(format!(
+                        "look {look} is in the package ({} files)",
+                        receipt["written"].as_array().map_or(0, Vec::len)
+                    ));
+                }
+                State::Discarded => {
+                    if self.look.proposal(look).is_some_and(|p| p.receipt.is_none()) {
+                        self.look_discard(look)?;
+                    }
+                    moved = Some(format!("look {look} is dropped; nothing was written"));
+                }
+                _ => {}
+            }
         }
         let live = |app: &App, c: &Candidate| c.job.filter(|j| app.imagegen.job(*j).is_some());
         let read = match (&item.target, verdict) {
@@ -986,6 +1034,8 @@ impl App {
             Some(Target::Card(card)) => self.reference_open(card),
             // The panel itself shows the set: clay beside each painting.
             Some(Target::ConceptSet(_)) => {}
+            // The panel shows the look: painting, previews and outlines.
+            Some(Target::LookProposal(_)) => {}
             Some(Target::Tag(text)) => {
                 self.sync_tags();
                 if tag_api::find_tag(&self.tags, text).is_none() {

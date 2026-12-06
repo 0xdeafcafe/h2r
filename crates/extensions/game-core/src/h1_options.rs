@@ -84,10 +84,9 @@ pub static SANDBOX: OptionRow = OptionRow {
     def: &GAME_SANDBOX,
     label: "Sandbox",
     means: &["its own game's.", "Halo 1's.", "Halo 2's.", "Halo 3's.", "set part by part."],
-    explain: "Which game's HUD, weapons, vehicles, bipeds and gameplay this \
-              level plays with. Native keeps the level's own game's. Halo 1, Halo 2 \
-              or Halo 3 swaps in that game's. Custom sets each part below. \
-              From the next load.",
+    explain: "Which game's parts this level plays with. Native keeps its own \
+              game's; Halo 1, Halo 2 or Halo 3 swaps in that game's; Custom sets \
+              each part below. From the next load.",
 };
 
 const AXIS_MEANS: &[&str] = &["its own game's.", "Halo 1's.", "Halo 2's.", "Halo 3's."];

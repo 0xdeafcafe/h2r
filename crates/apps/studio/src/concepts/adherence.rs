@@ -57,12 +57,12 @@ impl Score {
     }
 }
 
-fn luma(p: &[u8]) -> f32 {
+pub(crate) fn luma(p: &[u8]) -> f32 {
     0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])
 }
 
 /// `rgba` (`w` by `h`) box-sampled to `cw` by `ch` luminance.
-fn resample_luma(rgba: &[u8], w: u32, h: u32, cw: u32, ch: u32) -> Vec<f32> {
+pub(crate) fn resample_luma(rgba: &[u8], w: u32, h: u32, cw: u32, ch: u32) -> Vec<f32> {
     let mut out = vec![0.0; (cw * ch) as usize];
     for y in 0..ch {
         let (sy0, sy1) = (y * h / ch, ((y + 1) * h / ch).max(y * h / ch + 1).min(h));
@@ -83,7 +83,7 @@ fn resample_luma(rgba: &[u8], w: u32, h: u32, cw: u32, ch: u32) -> Vec<f32> {
 }
 
 /// Nearest samples of `v` (`w` by `h`) at `cw` by `ch`.
-fn nearest<T: Copy>(v: &[T], w: u32, h: u32, cw: u32, ch: u32) -> Vec<T> {
+pub(crate) fn nearest<T: Copy>(v: &[T], w: u32, h: u32, cw: u32, ch: u32) -> Vec<T> {
     let mut out = Vec::with_capacity((cw * ch) as usize);
     for y in 0..ch {
         let sy = ((y as f32 + 0.5) * h as f32 / ch as f32) as u32;
@@ -116,7 +116,7 @@ fn blur(l: &[f32], w: usize, h: usize) -> Vec<f32> {
 }
 
 /// Sobel gradient (gx, gy) at each pixel; zero on the border.
-fn sobel(l: &[f32], w: usize, h: usize) -> Vec<(f32, f32)> {
+pub(crate) fn sobel(l: &[f32], w: usize, h: usize) -> Vec<(f32, f32)> {
     let mut g = vec![(0.0, 0.0); w * h];
     for y in 1..h.saturating_sub(1) {
         for x in 1..w.saturating_sub(1) {
@@ -131,14 +131,14 @@ fn sobel(l: &[f32], w: usize, h: usize) -> Vec<(f32, f32)> {
 
 /// An edge pixel: where it is, and its gradient angle in degrees (0..180),
 /// `None` when it has none.
-type Edge = (i32, i32, Option<f32>);
+pub(crate) type Edge = (i32, i32, Option<f32>);
 
-fn angle(g: (f32, f32)) -> Option<f32> {
+pub(crate) fn angle(g: (f32, f32)) -> Option<f32> {
     let m = (g.0 * g.0 + g.1 * g.1).sqrt();
     (m > 1.0).then(|| g.1.atan2(g.0).to_degrees().rem_euclid(180.0))
 }
 
-fn painting_edges(l: &[f32], w: usize, h: usize) -> Vec<Edge> {
+pub(crate) fn painting_edges(l: &[f32], w: usize, h: usize) -> Vec<Edge> {
     let b = blur(l, w, h);
     let g = sobel(&b, w, h);
     let mag = |x: i32, y: i32| {
@@ -183,7 +183,7 @@ fn source_edges(ids: &[u32], shade: &[f32], w: usize, h: usize) -> Vec<Edge> {
     out
 }
 
-fn compatible(a: Option<f32>, b: Option<f32>) -> bool {
+pub(crate) fn compatible(a: Option<f32>, b: Option<f32>) -> bool {
     match (a, b) {
         (Some(a), Some(b)) => {
             let d = (a - b).abs() % 180.0;
@@ -194,7 +194,7 @@ fn compatible(a: Option<f32>, b: Option<f32>) -> bool {
 }
 
 /// How many of `from` have a compatible pixel of `to` within the tolerance.
-fn matched(from: &[Edge], to: &[Edge], w: usize, h: usize) -> usize {
+pub(crate) fn matched(from: &[Edge], to: &[Edge], w: usize, h: usize) -> usize {
     let mut grid: Vec<Vec<Option<f32>>> = vec![Vec::new(); w * h];
     for &(x, y, a) in to {
         grid[y as usize * w + x as usize].push(a);

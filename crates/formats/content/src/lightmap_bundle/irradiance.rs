@@ -120,6 +120,56 @@ impl Sample {
     }
 }
 
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn sub_scaled(a: [f32; 3], k: f32, b: [f32; 3]) -> [f32; 3] {
+    [a[0] - k * b[0], a[1] - k * b[1], a[2] - k * b[2]]
+}
+
+/// The live sun in a texel's tangent frame, with the baked `V`
+/// (docs/rewrites/native-render/lighting/live-sun-facing.md, "The
+/// facing"): the CPU reference of `shaders::psh`'s `xps_lm_live_sun`, which
+/// Lighting Dynamic's arm hands [`Sample::irradiance`] as the sun in place
+/// of the stored one.
+///
+/// `stored` is the sun layer's texel (`baked` in the tangent frame, and
+/// `V`), `baked` the world direction towards the sun the layer was baked
+/// with ([`super::Sun::direction`]), `live` the sun drawn now, `normal` the
+/// surface's geometric normal in world space and `to_eye` a vector from
+/// the surface towards the eye, which picks the normal's side. The world
+/// frame (the normal, `baked` along the surface) maps onto the tangent
+/// frame (`z`, `stored.xy`) right-handed and carries `live` across; its
+/// `z` is `dot(live, normal)`, so a face turned from the live sun takes
+/// none of it. A zero normal or live sun keeps `stored`.
+pub fn live_sun(stored: [f32; 4], baked: [f32; 3], live: [f32; 3], normal: [f32; 3], to_eye: [f32; 3]) -> [f32; 4] {
+    let nl = dot(normal, normal).sqrt();
+    if nl < 1e-12 || dot(live, live) < 0.25 {
+        return stored;
+    }
+    let mut n = normal.map(|c| c / nl);
+    if dot(n, to_eye) < 0.0 {
+        n = n.map(|c| -c);
+    }
+    let a = dot(live, n);
+    let pl = sub_scaled(live, a, n);
+    let pd = sub_scaled(baked, dot(baked, n), n);
+    let st = [stored[0], stored[1]];
+    let (pd2, st2) = (dot(pd, pd), st[0] * st[0] + st[1] * st[1]);
+    if pd2 < 1e-8 || st2 < 1e-8 {
+        // The bake's sun stood on the normal: no azimuth to carry, so the
+        // live sun's tilt goes along the tangent's x.
+        return [dot(pl, pl).sqrt(), 0.0, a, stored[3]];
+    }
+    let e2 = pd.map(|c| c / pd2.sqrt());
+    let e3 = cross(n, e2);
+    let t2 = [st[0] / st2.sqrt(), st[1] / st2.sqrt()];
+    let t3 = [-t2[1], t2[0]];
+    let (b, c) = (dot(pl, e2), dot(pl, e3));
+    [b * t2[0] + c * t3[0], b * t2[1] + c * t3[1], a, stored[3]]
+}
+
 impl Bundle {
     /// The stored lighting at `at`; `None` for a page, mip or texel the
     /// bundle does not have.
@@ -166,4 +216,99 @@ pub fn irradiance(
     sun_colours: &[[f32; 3]],
 ) -> Option<[f32; 3]> {
     bundle.sample(at).map(|s| s.irradiance(normal, sun_colours))
+}
+
+#[cfg(test)]
+mod live_sun_tests {
+    use super::*;
+
+    fn unit(v: [f32; 3]) -> [f32; 3] {
+        let l = dot(v, v).sqrt();
+        v.map(|c| c / l)
+    }
+
+    /// A floor texel (world normal +z) whose tangent frame is world x and y
+    /// turned 30 degrees about z, right-handed, baked with the sun at
+    /// `to_sun`, `V` 0.75.
+    fn floor(to_sun: [f32; 3]) -> [f32; 4] {
+        let (s, c) = 30f32.to_radians().sin_cos();
+        let (t, b) = ([c, s, 0.0], [-s, c, 0.0]);
+        [dot(to_sun, t), dot(to_sun, b), to_sun[2], 0.75]
+    }
+
+    fn texel(sun: [f32; 4]) -> Sample {
+        Sample::Halo2 { ambient: [0.1; 3], vectors: [[0.0; 3]; 3], suns: vec![sun] }
+    }
+
+    const UP: [f32; 3] = [0.0, 0.0, 1.0];
+    const EYE: [f32; 3] = [0.0, 0.0, 10.0];
+
+    #[test]
+    fn the_baked_sun_gives_the_stored_texel_back() {
+        let baked = unit([0.3, -0.5, 0.8]);
+        let stored = floor(baked);
+        let got = live_sun(stored, baked, baked, UP, EYE);
+        for i in 0..4 {
+            assert!((got[i] - stored[i]).abs() < 1e-5, "{got:?} {stored:?}");
+        }
+    }
+
+    #[test]
+    fn two_live_suns_shade_the_same_texel_and_normal_differently() {
+        let baked = unit([0.3, -0.5, 0.8]);
+        let stored = floor(baked);
+        // A bump normal in the tangent frame, leaning along the tangent.
+        let n = unit([0.4, 0.0, 0.9]);
+        let k = [[1.0, 0.9, 0.8]];
+        let shade = |live: [f32; 3]| texel(live_sun(stored, baked, live, UP, EYE)).irradiance(n, &k);
+        let high = shade([0.0, 0.0, 1.0]);
+        let low = shade(unit([1.0, 0.0, 0.2]));
+        let behind = shade(unit([-1.0, 0.0, 0.2]));
+        assert!((high[0] - low[0]).abs() > 0.05, "{high:?} {low:?}");
+        assert!((low[0] - behind[0]).abs() > 0.05, "{low:?} {behind:?}");
+    }
+
+    #[test]
+    fn the_live_sun_carries_into_the_tangent_frame() {
+        let baked = unit([0.3, -0.5, 0.8]);
+        let stored = floor(baked);
+        // The live sun's tangent coordinates are its dots with the bake's
+        // frame, which the arm never sees.
+        for live in [unit([1.0, 0.0, 0.2]), unit([-0.4, 0.7, 0.3]), unit([0.0, -1.0, 0.05])] {
+            let want = floor(live);
+            let got = live_sun(stored, baked, live, UP, EYE);
+            for i in 0..3 {
+                assert!((got[i] - want[i]).abs() < 1e-5, "{live:?}: {got:?} against {want:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_wall_the_sun_turns_onto_lights_up() {
+        // A wall facing +x, its tangent frame (y, z, x), baked with the sun
+        // behind it: in shade.
+        let wall = [1.0, 0.0, 0.0];
+        let frame = |d: [f32; 3]| [d[1], d[2], d[0], 1.0];
+        let baked = unit([-0.6, 0.2, 0.7]);
+        let stored = frame(baked);
+        let k = [[1.0; 3]];
+        let flat = [0.0, 0.0, 1.0];
+        let eye = [5.0, 0.0, 1.0];
+        let front = unit([0.6, 0.2, 0.7]);
+        let before = texel(live_sun(stored, baked, baked, wall, eye)).irradiance(flat, &k);
+        let after = texel(live_sun(stored, baked, front, wall, eye)).irradiance(flat, &k);
+        assert!(before[0] < 0.1 + 1e-5, "{before:?}");
+        assert!(after[0] > 0.1 + 0.5, "{after:?}");
+        // The normal's side is the eye's, not the triangle's winding.
+        let flipped = texel(live_sun(stored, baked, front, wall.map(|c: f32| -c), eye)).irradiance(flat, &k);
+        assert_eq!(after, flipped);
+    }
+
+    #[test]
+    fn no_normal_or_no_live_sun_keeps_the_baked_facing() {
+        let baked = unit([0.3, -0.5, 0.8]);
+        let stored = floor(baked);
+        assert_eq!(live_sun(stored, baked, [1.0, 0.0, 0.0], [0.0; 3], EYE), stored);
+        assert_eq!(live_sun(stored, baked, [0.0; 3], UP, EYE), stored);
+    }
 }

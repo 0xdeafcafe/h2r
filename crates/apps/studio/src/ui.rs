@@ -54,6 +54,7 @@ pub mod engine;
 pub mod problems;
 pub mod review;
 mod concepts;
+mod look;
 pub mod chat;
 mod preview_switch;
 mod sound;

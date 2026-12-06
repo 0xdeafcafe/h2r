@@ -123,8 +123,10 @@ place of `sun_stage`, for all three Lighting values:
 ```text
 shade      = sun.w                        Retail, Vibey
            = S, the cascade lookup        Dynamic
+to_sun     = sun.xyz                      Retail, Vibey
+           = the live sun, tangent frame  Dynamic
 light_c(n) = ambient_c * (1 + s * dot(vec_c, n - z))
-           + k_c * max(0, dot(sun.xyz, n)) * shade        c = r, g, b
+           + k_c * max(0, dot(to_sun, n)) * shade        c = r, g, b
 ```
 
 `n` is the pass's bump sample, `z` the flat normal, `k` the sun's strength and `s` the vectors' scale (`HALO2_VECTOR_SCALE`); both are in the arm's uniform block (`LightmapArmBlock`), `k` from the manifest's sun (`Sun::colour`, the fit's scale the bake lit with, "Units"). The arm puts `light(n)`, encoded by the bundle's transfer, where the pass sampled the lightmap: it samples the page's `ambient`, `red`, `green`, `blue` and first `sun` layers at the lightmap's coordinates with the lightmap stage's sampler and calls `xps_lightmap_irradiance`, then `xps_lm_encode`. The page's alpha stays the retail page's.
@@ -347,7 +349,7 @@ its maps stale on every machine and each re-bakes on its own GPU.
 | Which sky lights a surface | its cluster's lighting sky (**E**, 0x00130f60, `solver::scene::lighting_sky`): the cluster's first sky field (`6c`) when set, else its drawn sky (`6e`) when that sky's flag 16 is clear, else the BSP's own sky when its permission bit is set ([structure-bsp.md](../../../formats/tags/structure-bsp.md)). The receivers, the transport, the fit and the census all read it through `solver::bsp_sky_lights`; the camera's draw-sky fallback (0x0014b360) is a different selector. 00a_introduction BSP 0 lights by sky 6 where it draws sky 2 |
 | How many | 71 lights over 91 skies; 22 skies have none (**V**) |
 | Scenario lights | `scnr` `light_fixtures`, each naming a `ligh` through `light_fixture_palette`: 428 placements, all local lights (**V**, [effects.md](../../../formats/tags/effects.md)) |
-| A baked copy | `content::relight::Sun::direction` in a sun split's manifest (**Code**). Dynamic's sun arm reads it; here the arm reads the scene's sky light, so a patch moves it |
+| A baked copy | `content::relight::Sun::direction` in a sun split's manifest, `content::lightmap_bundle::Sun::direction` in a bundle's (**Code**). The arm's block carries the bundle's (`LightmapArmBlock::d`) as the frame the sun layer was stored in; the sun drawn is the live one (`sun_live`, `render.sun`), which the cascades and, under Dynamic, the facing follow ([live-sun-facing.md](live-sun-facing.md)) |
 
 The sun is the sky tag's light. No scenario light is the sun.
 

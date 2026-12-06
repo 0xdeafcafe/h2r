@@ -823,7 +823,9 @@ fn a_pools_far_side_shows_the_box_above_the_screen_and_retail_its_image() {
 /// A pool whose bump stage has a cube bound (Delta's `temple_pool_water`
 /// on `cubemap_temple`): with the bit the cube is read along the water's
 /// reflection and is the last fallback after the march and the lake
-/// mirror; without it the program is the one it always was.
+/// mirror; without it, and with no view in the group (Retail), the cube is
+/// read as retail's texture unit reads it, along the stage's bumped s and
+/// t and its r.
 #[test]
 fn a_pools_cube_on_the_bump_stage_falls_back_last() {
     let cube_options = |ssr_pool: u8| PixelOptions {
@@ -831,14 +833,21 @@ fn a_pools_cube_on_the_bump_stage_falls_back_last() {
         ssr_pool,
         ..Default::default()
     };
-    let plain = psh::translate(&pool_def(), &cube_options(0)).module();
+    let plain_ps = psh::translate(&pool_def(), &cube_options(0));
+    assert!(plain_ps.warnings.is_empty(), "the cube is bound as it is: {:?}", plain_ps.warnings);
+    let plain = plain_ps.module();
     assert!(!plain.contains("xps_ssr"), "{plain}");
+    common::check(&plain);
+    // Retail: the cube read along the stage's bumped s and t and its r
+    // (`water_pool`'s `oT1` is the screen position, r the default 0).
+    assert!(plain.contains("t1 = textureSampleBias(xps_tex1, xps_samp1, vec3f(uv, i.t1.z),"), "{plain}");
     assert_eq!(psh::translate(&pool_def(), &cube_options(0b01)).module(), plain, "stage 0 is not bump-mapped");
     let ps = psh::translate(&pool_def(), &cube_options(0b10));
     assert!(ps.ssr && ps.warnings.is_empty(), "{:?}", ps.warnings);
     let m = ps.module();
     common::check(&m);
-    assert!(m.contains("let r = xps_ssr_pool_r(uv, bump);"), "{m}");
+    assert!(m.contains("let r = xps_ssr_pool_r(vec3f(uv, i.t1.z), bump);"), "{m}");
+    assert!(m.contains("if (dot(up, up) < 0.25) { return stage; }"), "with no view, Retail's direction: {m}");
     assert!(m.contains("t1 = xps_ssr_fetch_pool(textureSampleBias(xps_tex1, xps_samp1, r,"), "{m}");
     // A 2D image keeps its own text: no cube helper.
     assert!(!psh::translate(&pool_def(), &pool_options(0b10)).module().contains("xps_ssr_pool_r"));

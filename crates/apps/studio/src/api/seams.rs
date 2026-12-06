@@ -250,6 +250,8 @@ pub fn register(api: &mut Api) {
     // back; Choose and Accept are the owner's, in the window
     // (docs/apps/studio/concepts.md).
     api.register(Box::new(super::concepts::ConceptApi));
+    // Chosen concept to look (docs/apps/studio/concepts.md, "Flow 3").
+    api.register(Box::new(super::look::LookApi));
     // anim.*: a jmad's animations listed and one posed on the model that
     // uses it (app::anim), the Animation window's own path.
     api.register(Box::new(super::anim::Anim::default()));

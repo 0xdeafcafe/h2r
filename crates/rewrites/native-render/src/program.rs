@@ -1932,6 +1932,10 @@ pub struct InheritedCull {
     /// The clusters' draws take it (03a's 02000: 81 cluster pixels on a
     /// curb went with it, nothing else changed).
     pub clusters: bool,
+    /// The draws are a planar mirror's (`frame_graph::mirror::turned`):
+    /// the camera's basis is mirrored, so every culled pass's winding
+    /// turns, the inherited cull's and a pass's own ([`InheritedCull::pass`]).
+    pub turned: bool,
 }
 
 impl InheritedCull {
@@ -1945,6 +1949,18 @@ impl InheritedCull {
             self.placements
         };
         if inherits && takes { self.device } else { None }
+    }
+
+    /// The cull a pass in `state` draws a cluster (`cluster`) or placement
+    /// with: [`InheritedCull::of`], with the winding turned
+    /// ([`reversed_winding`]) when the draws are a mirror's
+    /// ([`InheritedCull::turned`]). A pass that sets its own `CULLMODE`
+    /// turns too: left as it is, a mirror drew its back faces, the world
+    /// inside out (05a's temple pool showed the courtyard's grass from
+    /// below, its parallax running the wrong way).
+    pub fn pass(&self, state: Option<&PassState>, inherits: bool, cluster: bool) -> Option<Cull> {
+        let cull = self.of(inherits, cluster);
+        if self.turned { reversed_winding(state, cull) } else { cull }
     }
 }
 
@@ -3384,6 +3400,8 @@ pub(crate) struct RigidStipple {
 /// The placements `material`'s draws in `world` name, ascending, each with
 /// its rows; `None` when one has none.
 pub fn rigid_slots(world: &World, material: u16) -> Option<Vec<(u32, ModelRows)>> {
+    // A level slot's placements are its base material's.
+    let material = crate::world::material_level(material).map_or(material, |(base, _)| base);
     let mut slots: Vec<(u32, ModelRows)> = Vec::new();
     for d in world.draws.iter().filter(|d| d.material == material) {
         let Owner::Instance(i) = d.owner else {
@@ -4125,8 +4143,10 @@ impl ProgramSet {
     /// that samples the lightmap gets two groups, its retail page and the
     /// bundle page of the same number with the arm's block, the sun shaded
     /// by its baked `V` in one and by the cascades in the other. `k` is the
-    /// sun's colour times its power and `to_sun` its direction (`None`, and
-    /// `k` black, for a bundle with no sun). Published only when every
+    /// sun's colour times its power and `to_sun` the direction the sun layer
+    /// was baked with (`None`, and `k` black, for a bundle with no sun),
+    /// which the Dynamic block carries so the arm turns the live sun into
+    /// each texel's frame (`LightmapArmBlock::with_baked_sun`). Published only when every
     /// lightmap batch has both groups and every lightmap material's program
     /// is a bundle program ([`bundle_scope`]).
     pub fn install_bundle(
@@ -4143,7 +4163,7 @@ impl ProgramSet {
             None => return Err("the bundle names no transfer: it was baked before page units"),
         };
         let blocks = [false, true]
-            .map(|live| crate::bundle_world::block(device, LightmapArmBlock::bundle(k, HALO2_VECTOR_SCALE, live).with_gamma(gamma)));
+            .map(|live| crate::bundle_world::block(device, LightmapArmBlock::bundle(k, HALO2_VECTOR_SCALE, live).with_gamma(gamma).with_baked_sun(to_sun)));
         let mut out = BundleBatches { batches: [Vec::new(), Vec::new()], pages: HashMap::new(), blocks, to_sun };
         let mut groups: HashMap<(u16, LightmapKey), [BatchTextures; 2]> = HashMap::new();
         for batch in &world.batches {
@@ -4526,13 +4546,13 @@ impl ProgramSet {
         let state = g.program.state.as_ref();
         let mut ready = true;
         if cluster {
-            let c = cull.of(g.program.inherits_cull, true);
+            let c = cull.pass(state, g.program.inherits_cull, true);
             ready &= g
                 .pipelines
                 .prepare(device, color, depth, state, c, stencil, usage);
         }
         if let Some(r) = rigid {
-            let c = cull.of(g.program.inherits_cull, false);
+            let c = cull.pass(state, g.program.inherits_cull, false);
             ready &= r
                 .pipelines
                 .prepare(device, color, depth, state, c, stencil, usage);
@@ -4839,7 +4859,7 @@ impl ProgramSet {
         stencil: &wgpu::StencilState,
     ) -> Option<gfx::pipeline::PipelineKey> {
         let g = self.materials.get(&material)?;
-        let cull = self.cull.of(g.program.inherits_cull, !rigid);
+        let cull = self.cull.pass(g.program.state.as_ref(), g.program.inherits_cull, !rigid);
         let shader = if rigid {
             WORLD_RIGID_PROGRAM
         } else {
@@ -4882,7 +4902,7 @@ impl ProgramSet {
         stencil: &wgpu::StencilState,
     ) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup)> {
         let g = self.materials.get(&material)?;
-        let cull = self.cull.of(g.program.inherits_cull, true);
+        let cull = self.cull.pass(g.program.state.as_ref(), g.program.inherits_cull, true);
         Some((g.pipelines.get(color, depth, stencil, cull)?, &g.uniforms))
     }
 
@@ -4899,9 +4919,8 @@ impl ProgramSet {
         stencil: &wgpu::StencilState,
     ) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup, u32)> {
         let r = self.rigid.get(&material)?;
-        let cull = self
-            .cull
-            .of(self.materials.get(&material)?.program.inherits_cull, false);
+        let program = &self.materials.get(&material)?.program;
+        let cull = self.cull.pass(program.state.as_ref(), program.inherits_cull, false);
         Some((
             r.pipelines.get(color, depth, stencil, cull)?,
             &r.uniforms,
@@ -4924,7 +4943,8 @@ impl ProgramSet {
     ) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup, [u32; 2])> {
         let r = self.rigid.get(&material)?;
         let s = r.stipple.as_ref()?;
-        let cull = self.cull.of(self.materials.get(&material)?.program.inherits_cull, false);
+        let program = &self.materials.get(&material)?.program;
+        let cull = self.cull.pass(program.state.as_ref(), program.inherits_cull, false);
         let pixel = u32::try_from(u64::from(level.min(STIPPLE_LEVELS as u8 - 1)) * s.stride).ok()?;
         Some((s.pipelines.get(color, depth, stencil, cull)?, &s.uniforms, [r.offset(instance)?, pixel]))
     }
@@ -6261,6 +6281,108 @@ mod tests {
         assert!(set.accumulation_group(&ctx.device, 0, page.as_ref(), direct.as_ref(), None, &target).is_some());
     }
 
+    /// `lightmap_tex` in brief, the layer-3 pass of the later shader levels
+    /// of `opaque\tex_bump_three_detail_blend`: the lightmap at stage 0,
+    /// drawn as it is (no accumulation target), compiled with its lightmap
+    /// fetch replaced as a level-0 pass is (the bundle's arm under
+    /// [`bundle_scope`], else the sun split's `I + D * S`).
+    fn level_lit_program(bundle: bool) -> MaterialProgram {
+        use psh::bits::{REG_T0, TEX_PROJECT2D, inputs, texture_modes};
+        let shader = PixelShaderDef {
+            final_inputs_abcd: inputs(0, 0, 0, REG_T0),
+            texture_modes: texture_modes([TEX_PROJECT2D, 0, 0, 0]),
+            ..Default::default()
+        };
+        let look = PassLook {
+            textures: [Stage::Lightmap, Stage::Empty, Stage::Empty, Stage::Empty],
+            pixel_shader: shader.to_bytes(),
+            ..plain_look()
+        };
+        let _bundle = bundle.then(bundle_scope);
+        compile_with_sun(&look, &plain_program(), None, stage_dims(&look), Some(0)).expect("compiles")
+    }
+
+    /// The wall of [`one_lit_wall`] with a level-1 batch over its batch
+    /// (`World::add_level_batches`), and its level slot.
+    fn one_lit_wall_with_a_level() -> (World, LightmapKey, u16) {
+        let (mut world, key) = one_lit_wall();
+        world.add_level_batches(&[(0, vec![1])].into());
+        let slot = crate::world::level_material(0, 1).expect("a level slot");
+        assert_eq!(world.batches.len(), 2);
+        assert_eq!(world.batches[1].material, slot);
+        (world, key, slot)
+    }
+
+    /// A part the guest puts at level 1 draws `lightmap_tex`, which reads
+    /// no accumulation target: its batch's group is resident, while level
+    /// 0's, `old_lightmap_tangentspace` in brief, is made per draw with the
+    /// target the frame pins.
+    #[test]
+    fn a_level_one_part_samples_no_accumulation_target_and_level_zero_does() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            return;
+        };
+        let (world, _, slot) = one_lit_wall_with_a_level();
+        let (base, level) = (accumulating_lit_program(false), level_lit_program(false));
+        assert_eq!(base.texaccum_stages(), [true, false, false, false]);
+        assert_eq!(level.texaccum_stages(), [false; 4]);
+        let set = ProgramSet::new(
+            &ctx.device, &ctx.queue, &world, [(0, base), (slot, level)].into(),
+            &mut |_| None, &mut |_| Some(Image::solid([10, 50, 90, 255])),
+        );
+        assert!(set.program(0).is_some_and(|p| p.needs_texaccum()), "level 0 lights the layer-1 colour");
+        assert!(set.program(slot).is_some_and(|p| !p.needs_texaccum()), "level 1 does not read it");
+        assert!(matches!(set.batch_groups[0], Some(BatchTextures::Accumulation { .. })));
+        assert!(matches!(set.batch_groups[1], Some(BatchTextures::Resident(_))), "the level batch binds its page");
+    }
+
+    /// Every level's layer-3 program takes the lighting rows' arms as level
+    /// 0's does: the Dynamic row's sun split and the Rebaked row's bundle
+    /// bind the level batch too, so the rows switch on a part whatever
+    /// level the guest puts it at.
+    #[test]
+    fn a_level_one_part_takes_the_sun_split_and_the_bundle() {
+        use content::lightmap_bundle::{Bundle, Level, Manifest, Page, Transfer};
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            return;
+        };
+        let (world, key, slot) = one_lit_wall_with_a_level();
+        let sun = level_lit_program(false);
+        assert!(sun.pixel_options.sun_stage.is_some(), "the level's lightmap fetch takes the split");
+        let mut set = ProgramSet::new(
+            &ctx.device, &ctx.queue, &world, [(0, accumulating_lit_program(false)), (slot, sun)].into(),
+            &mut |_| None, &mut |_| Some(Image::solid([10, 50, 90, 255])),
+        );
+        let indirect = HashMap::from([(key, Image::solid([40, 40, 40, 255]))]);
+        let direct = HashMap::from([(key, Image::solid([200, 180, 160, 255]))]);
+        set.install_sun(&ctx.device, &ctx.queue, &world, &[indirect, direct], [0.0, 0.0, 1.0])
+            .expect("both levels take the split");
+        let batches = &set.sun.as_ref().expect("installed").batches;
+        assert!(matches!(batches[0], Some(BatchTextures::Accumulation { direct: Some(_), .. })));
+        assert!(matches!(batches[1], Some(BatchTextures::Resident(_))), "the level batch's split group");
+
+        let lit = level_lit_program(true);
+        assert!(lit.pixel_options.lightmap_arm.is_some(), "the level's lightmap fetch takes the bundle's arm");
+        let mut set = ProgramSet::new(
+            &ctx.device, &ctx.queue, &world, [(0, accumulating_lit_program(true)), (slot, lit)].into(),
+            &mut |_| None, &mut |_| Some(Image::solid([10, 50, 90, 255])),
+        );
+        let level = Level { ambient: vec![0], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };
+        let mut bundle = Bundle {
+            manifest: Manifest::new("test", 0, 0, 0, content::Sha256([0; 32]), "draft", 1, Vec::new()),
+            pages: vec![Page { index: 0, width: 1, height: 1, mips: vec![level] }],
+            sh_pages: Vec::new(),
+            streams: Vec::new(),
+        };
+        bundle.manifest.transfer = Some(Transfer::Linear);
+        set.install_bundle(&ctx.device, &ctx.queue, &world, &bundle, [0.0; 3], None)
+            .expect("both levels take the bundle");
+        for arm in &set.bundle.as_ref().expect("installed").batches {
+            assert!(matches!(arm[0], Some(BatchTextures::Accumulation { layers: Some(_), .. })));
+            assert!(matches!(arm[1], Some(BatchTextures::Resident(_))), "the level batch's bundle group");
+        }
+    }
+
     /// `old_lightmap_tangentspace` (the lit pass of
     /// `opaque\tex_bump_detail_blend_detail`) in brief: stage 0 the texture
     /// accumulation target, 1 the normalization cube at the lighting
@@ -7537,6 +7659,7 @@ mod tests {
             device: Some(cw),
             placements: true,
             clusters: false,
+            turned: false,
         };
         assert_eq!(cull.of(true, false), Some(cw), "a placement");
         assert_eq!(cull.of(true, true), None, "a cluster, unless asked");
@@ -7576,6 +7699,29 @@ mod tests {
         pass.inherits_cull = true;
         let p = compile_world(&pass, &plain_program()).expect("compiles");
         assert!(p.inherits_cull);
+    }
+
+    /// In a mirror every culled pass's winding turns: the inherited cull's
+    /// and a pass's own `CULLMODE`. A pass that culls nothing still culls
+    /// nothing.
+    #[test]
+    fn a_mirror_turns_the_winding_of_every_culled_pass() {
+        let cw: Cull = (Some(wgpu::Face::Front), wgpu::FrontFace::Cw);
+        let view = InheritedCull { device: Some(cw), placements: true, clusters: true, turned: false };
+        let mirror = InheritedCull { turned: true, ..view };
+        let mut own = world_pass(final_look(false)).state;
+        own.primitive.cull_mode = Some(wgpu::Face::Back);
+        own.primitive.front_face = wgpu::FrontFace::Ccw;
+        for cluster in [false, true] {
+            assert_eq!(view.pass(Some(&own), true, cluster), Some(cw), "the view: the device's");
+            assert_eq!(mirror.pass(Some(&own), true, cluster), Some((Some(wgpu::Face::Front), wgpu::FrontFace::Ccw)), "the mirror: the device's, turned");
+            assert_eq!(view.pass(Some(&own), false, cluster), None, "the view: its own");
+            let (primitive, _) = pipeline_state(Some(&own), mirror.pass(Some(&own), false, cluster));
+            assert_eq!((primitive.cull_mode, primitive.front_face), (Some(wgpu::Face::Back), wgpu::FrontFace::Cw), "the mirror: its own, turned");
+        }
+        own.primitive.cull_mode = None;
+        assert_eq!(mirror.pass(Some(&own), false, false), None, "no cull stays none");
+        assert_eq!(mirror.pass(None, false, false), None, "the opaque world's: no cull");
     }
 
     #[test]
