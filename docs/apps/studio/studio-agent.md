@@ -1,6 +1,6 @@
 # Studio agent
 
-Status: Design. The Agent panel, session grants and command policies are proposed. Studio has the Rush chat, the separate Chat panel and a local CLI.
+Status: Design; the shared skills slice is written (the three proposed skills exist and all seven are listed in `AGENTS.md`) but its sketch proof run is not done, and no code copies the bundle into the home yet. The Agent panel, session grants and command policies are proposed. Studio has the Rush chat, the separate Chat panel and a local CLI.
 Code: `crates/apps/studio/src/app/rush_chat.rs`, `ui/console/chat.rs`, `api/server.rs`, `api/mod.rs`, `api/seams.rs` and `crates/apps/studio-proto/src/cli.rs`. Proposed checks appear under [Slices and proofs](#slices-and-proofs).
 Switch: none.
 
