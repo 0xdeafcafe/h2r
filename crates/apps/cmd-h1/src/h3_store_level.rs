@@ -448,7 +448,7 @@ impl LevelStep {
         };
         let state = if self.entered { "entered" } else { "refused" };
         format!(
-            "level {state}: {} starts, {} netgame flags, {} items, {} starting equipment; {} scenery ({} objects), {} machines ({} objects), {} crates ({} objects), {} skies; {} objects or skies converted, {} not; {} object tags; {} Halo 3 items converted, {} not, {} not in the map; {} item tags; {} placements not placed, {} unmapped tag(s); {} placeholder shaders, {} native Halo 3 shaders",
+            "level {state}: {} starts, {} netgame flags, {} items, {} starting equipment; {} scenery ({} objects), {} machines ({} objects), {} crates ({} objects), {} sound scenery ({} ssce), {} skies; {} objects or skies converted, {} not; {} object tags; {} Halo 3 items converted, {} not, {} not in the map; {} item tags; {} placements not placed, {} unmapped tag(s); {} placeholder shaders, {} native Halo 3 shaders",
             r.starts,
             r.flag_count(),
             r.items,
@@ -459,6 +459,8 @@ impl LevelStep {
             r.machine_palette,
             r.crates,
             r.crate_palette,
+            r.sound_scenery,
+            r.sound_scenery_palette,
             r.skies,
             self.objects_converted,
             self.objects_failed,
@@ -489,6 +491,9 @@ pub struct LevelInputs<'a> {
     /// Halo 2's global material names, in order: what an object's
     /// collision materials map to.
     pub halo2_globals: &'a [String],
+    /// The sound keys the sounds step stored (`lsnd`, `snd!`, `snde`): a
+    /// sound scenery attaches only a looping sound it holds.
+    pub sounds: &'a BTreeSet<TagKey>,
 }
 
 fn note_variant(variants: &mut BTreeMap<TagKey, String>, k: &TagKey, out: &Outcome) {
@@ -580,6 +585,7 @@ fn convert_and_enter<R: Read + Seek>(
     // name more material keys.
     let mut objects = object_step(store, source, set, inputs, &src, content.sky_fallback, variants, step);
     character_step(store, source, set, inputs.halo2_globals, &mut objects, variants, step);
+    sound_scenery_step(store, source, set, inputs, &src, &mut objects, variants, step);
     // The Halo 3 items the halo3 sandbox swaps in, after the objects: they
     // share its written keys, and their render models name material keys.
     let item_losses = item_step(store, source, set, inputs, &rows, &mut objects, variants, step);
@@ -641,6 +647,9 @@ fn convert_and_enter<R: Read + Seek>(
     let skies = |o: &Object| {
         objects.skies.get(o).cloned().unwrap_or_else(|| Err("the object step did not reach it".into()))
     };
+    let sounds = |o: &Object| {
+        objects.sounds.get(o).cloned().unwrap_or_else(|| Err("the sound scenery step did not reach it".into()))
+    };
     let level = Level {
         key: key.clone(),
         bsps: &bsps,
@@ -649,6 +658,7 @@ fn convert_and_enter<R: Read + Seek>(
         items: &items,
         objects: &placed,
         skies: &skies,
+        sound_scenery: &sounds,
     };
     let c = scenario::convert(&src, &level).map_err(|e| e.to_string())?;
     let built = c.to_store().map_err(|e| e.to_string())?;
@@ -949,6 +959,9 @@ pub struct Objects {
     pub placed: BTreeMap<Object, Result<TagKey, String>>,
     /// Per sky object: the Halo 2 `sky `, or why there is none.
     pub skies: BTreeMap<Object, Result<TagKey, String>>,
+    /// Per Halo 3 sound scenery placed: the Halo 2 `ssce` and the Halo 3
+    /// tag's distance and cone angle bounds, or why there is none.
+    pub sounds: BTreeMap<Object, Result<(TagKey, [[f32; 2]; 2]), String>>,
     /// The material keys the converted render models name.
     pub materials: BTreeSet<TagKey>,
     /// Every key put, with the bytes it was put as.
@@ -1026,6 +1039,53 @@ fn object_step<R: Read + Seek>(
         }
     }
     out
+}
+
+/// Converts every sound scenery a placement names
+/// ([`h3convert::sound_scenery`]): the Halo 2 `ssce` attaching the looping
+/// sound the sounds step stored, put like an object (its key joins
+/// [`Objects::written`], so its losses go under the scenario's `objects`
+/// key).
+#[allow(clippy::too_many_arguments)]
+fn sound_scenery_step<R: Read + Seek>(
+    store: &mut Store,
+    source: &Source,
+    set: &mut MapSet<R>,
+    inputs: &LevelInputs<'_>,
+    src: &scenario::Source,
+    out: &mut Objects,
+    variants: &mut BTreeMap<TagKey, String>,
+    step: &mut LevelStep,
+) {
+    let prefix = Game::Halo3.prefix();
+    let wanted: BTreeSet<Object> =
+        src.placements.iter().filter(|p| p.block == "sound_scenery").filter_map(|p| p.object.clone()).collect();
+    for o in wanted {
+        let result = h3map::FourCc::new(&o.group)
+            .and_then(|g| set.main.find_tag(&o.path, g))
+            .ok_or_else(|| format!("{}: not in the map", o.key(prefix)))
+            .and_then(|id| h3convert::sound_scenery::read(&mut set.main, id, prefix).map_err(|e| e.to_string()))
+            .and_then(|s| {
+                let c = h3convert::sound_scenery::convert(&s, prefix, &|k| inputs.sounds.contains(k))
+                    .map_err(|e| e.to_string())?;
+                let built = c.out.to_store().map_err(|e| format!("{}: {e}", c.out.key))?;
+                let bytes = tags::repo::format::encode(&built.tag);
+                if !out.written.contains_key(&c.out.key) {
+                    let put = store.put_built(source, CONVERTER, &built).map_err(|e| format!("{}: {e}", c.out.key))?;
+                    step.objects.add(&put);
+                    note_variant(variants, &c.out.key, &put);
+                    out.written.insert(c.out.key.clone(), bytes);
+                }
+                out.losses.extend(c.losses.into_iter().map(|why| (s.key.clone(), why)));
+                Ok((c.out.key, [s.distance, s.cone]))
+            });
+        if result.is_ok() {
+            step.objects_converted += 1;
+        } else {
+            step.objects_failed += 1;
+        }
+        out.sounds.insert(o, result);
+    }
 }
 
 /// The Spartan ([`h3convert::characters::convert_spartan`]: its `bipd`

@@ -33,6 +33,7 @@ const FILES: &[(&str, &str)] = &[
     ("coll", include_str!("defs/coll.txt")),
     ("phmo", include_str!("defs/phmo.txt")),
     ("scen", include_str!("defs/scen.txt")),
+    ("ssce", include_str!("defs/ssce.txt")),
     ("lsnd", include_str!("defs/lsnd.txt")),
     ("snd!", include_str!("defs/snd!.txt")),
     ("ugh!", include_str!("defs/ugh!.txt")),
