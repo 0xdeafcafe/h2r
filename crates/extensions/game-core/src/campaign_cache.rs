@@ -1,21 +1,46 @@
+//! The cache slots of maps larger than retail's: converted campaign levels
+//! in slots 4 and 5, and every multiplayer map in slot 3.
 //! Local raw sound chunks are streamed from the campaign's normal cache file.
 //! Retail has two independent limits. The header validator calls 0x214ed0
 //! for the per-type limit. Slot initialization at 0x2139d4 and slot selection
-//! at 0x214bd0 both read {first slot, last slot, capacity} from 0x448f98.
+//! at 0x214bd0 (and 0x214c90, 0x214cc0) read {first slot, last slot,
+//! capacity} rows from 0x448f98: main menu, shared, single-player shared,
+//! multiplayer, campaign. See docs/runtime/cache-slots.md.
 
 use std::path::Path;
 
 use anyhow::{Result, ensure};
 use hooks::{BuildError, Builder, Flow, Manifest};
-use map::writer::NATIVE_CAMPAIGN_FILE_LIMIT;
+use map::writer::{
+    NATIVE_CAMPAIGN_FILE_LIMIT, NATIVE_MULTIPLAYER_FILE_LIMIT, RETAIL_MULTIPLAYER_FILE_LIMIT,
+};
 use runtime::guest::{Guest, PAGE_SIZE, Permissions};
 
 const CAMPAIGN_ROW: u32 = 0x0044_8fc8;
 const RETAIL: u32 = 0x1180_0000;
+const MULTIPLAYER_ROW: u32 = 0x0044_8fbc;
+
+/// A row of the slot table: its address, its slots and retail's capacity.
+#[derive(Clone, Copy)]
+struct Row {
+    at: u32,
+    first: u32,
+    last: u32,
+    retail: u32,
+}
+
+const CAMPAIGN: Row = Row { at: CAMPAIGN_ROW, first: 4, last: 5, retail: RETAIL };
+const MULTIPLAYER: Row = Row {
+    at: MULTIPLAYER_ROW,
+    first: 3,
+    last: 3,
+    retail: RETAIL_MULTIPLAYER_FILE_LIMIT,
+};
 
 /// The retail selector assigns multiplayer to slot 3 and campaigns to
 /// slots 4 and 5 (kernel/tests/cache_slots.rs). Only a converted campaign
-/// header can use the enlarged campaign table and its validator override.
+/// header can use the enlarged campaign table and its validator override;
+/// every multiplayer map has slot 3's capacity, which the boot sets.
 pub fn reload_limits(
     memory: &Guest,
     name: &str,
@@ -23,7 +48,10 @@ pub fn reload_limits(
 ) -> std::result::Result<(map::CacheType, u32), String> {
     let slot = memory.u32(crate::map_slots::CURRENT).map_err(|e| e.to_string())?;
     match slot {
-        3 => Ok((map::CacheType::Multiplayer, 0x0500_0000)),
+        3 => {
+            let capacity = memory.u32(MULTIPLAYER_ROW + 8).map_err(|e| e.to_string())?;
+            Ok((map::CacheType::Multiplayer, capacity.min(NATIVE_MULTIPLAYER_FILE_LIMIT)))
+        }
         4 | 5 => {
             let capacity = memory.u32(CAMPAIGN_ROW + 8).map_err(|e| e.to_string())?;
             let limit = if extended_campaign && is_h1_level(name.as_bytes()) {
@@ -83,6 +111,15 @@ fn is_h1_level(name: &[u8]) -> bool {
 
 struct CampaignLimit;
 
+/// Every multiplayer map: slot 3 at [`NATIVE_MULTIPLAYER_FILE_LIMIT`] and
+/// the validator's type 1 limit read from it. No switch: maps over retail's
+/// 80 MiB are built for it (`map::writer::cache_size_limit`).
+struct MultiplayerLimit;
+
+/// The validator's return address in `0x122870`: only that call's ESI is a
+/// header.
+const VALIDATOR_RETURN: u32 = 0x0012_28bd;
+
 /// The validator passes the type in ECX and the header in ESI. Take the
 /// capacity from the same word the native allocator and selector use.
 fn converted_limit(
@@ -117,7 +154,7 @@ impl hooks::Feature for CampaignLimit {
                 // ESI is the header at 0x1228b8. Only interpret it at that call.
                 let limit = {
                     let mem = c.ctx.runtime().memory();
-                    if mem.u32(c.cpu.esp)? != 0x0012_28bd {
+                    if mem.u32(c.cpu.esp)? != VALIDATOR_RETURN {
                         return Ok(Flow::Continue);
                     }
                     converted_limit(&mem, c.cpu.ecx, c.cpu.esi)?
@@ -134,22 +171,70 @@ impl hooks::Feature for CampaignLimit {
     }
 }
 
+/// The multiplayer type's limit: slot 3's capacity, the word the
+/// allocator and selector read.
+fn multiplayer_limit(memory: &Guest, kind: u32) -> Result<Option<u32>, runtime::GuestFault> {
+    if kind != 1 {
+        return Ok(None);
+    }
+    Ok(Some(memory.u32(MULTIPLAYER_ROW + 8)?))
+}
+
+impl hooks::Feature for MultiplayerLimit {
+    fn manifest(&self) -> Manifest {
+        Manifest::new(
+            "multiplayer-cache",
+            "Copy multiplayer maps up to 200 MiB into a larger cache slot",
+        )
+        .doc("docs/runtime/cache-slots.md")
+        .always_on()
+    }
+
+    fn build(&self, b: &mut Builder) -> std::result::Result<(), BuildError> {
+        b.raw().before(
+            &guest_layout::points::CACHE_TYPE_LIMIT,
+            "multiplayer size",
+            |c| {
+                let limit = {
+                    let mem = c.ctx.runtime().memory();
+                    if mem.u32(c.cpu.esp)? != VALIDATOR_RETURN {
+                        return Ok(Flow::Continue);
+                    }
+                    multiplayer_limit(&mem, c.cpu.ecx)?
+                };
+                if let Some(size) = limit {
+                    c.cpu.eax = size;
+                    return c.ret(0).map(Flow::Return);
+                }
+                Ok(Flow::Continue)
+            },
+        );
+        b.snapshot(hooks::SnapshotPolicy::Stateless);
+        Ok(())
+    }
+}
+
 /// The loader maps .rdata one page at a time. Change the capacity word at
 /// startup, restoring the page permissions before any guest code runs.
 fn resize_slots(memory: &mut Guest, limit: u32) -> Result<()> {
-    let at = CAMPAIGN_ROW + 8;
+    resize_row(memory, CAMPAIGN, limit)
+}
+
+fn resize_row(memory: &mut Guest, row: Row, limit: u32) -> Result<()> {
+    let at = row.at + 8;
     ensure!(
-        memory.u32(CAMPAIGN_ROW)? == 4
-            && memory.u32(CAMPAIGN_ROW + 4)? == 5
-            && memory.u32(at)? == RETAIL,
-        "unrecognized campaign cache slot table"
+        memory.u32(row.at)? == row.first
+            && memory.u32(row.at + 4)? == row.last
+            && memory.u32(at)? == row.retail,
+        "unrecognized cache slot table row at {:#x}",
+        row.at
     );
     let page = at & !(PAGE_SIZE - 1);
     let permissions = memory
         .mappings()
         .iter()
         .find(|m| m.virtual_start == page && m.len == PAGE_SIZE)
-        .ok_or_else(|| anyhow::anyhow!("campaign cache table page is missing"))?
+        .ok_or_else(|| anyhow::anyhow!("cache slot table page is missing"))?
         .permissions;
     memory.protect(page, Permissions::RW)?;
     let written = memory.set_u32(at, limit);
@@ -164,13 +249,26 @@ pub fn configure(
     store_campaign: bool,
     overrides: Option<&Path>,
 ) -> Result<()> {
+    let mut multiplayer = MULTIPLAYER.retail;
+    if features.add(&MultiplayerLimit).map_err(anyhow::Error::msg)? {
+        resize_row(&mut rt.memory(), MULTIPLAYER, NATIVE_MULTIPLAYER_FILE_LIMIT)?;
+        multiplayer = NATIVE_MULTIPLAYER_FILE_LIMIT;
+    }
+    let mut campaign = RETAIL;
     let size = slot_size(store_campaign, overrides);
     if size > RETAIL && features.add(&CampaignLimit).map_err(anyhow::Error::msg)? {
         resize_slots(&mut rt.memory(), size)?;
-        // N: holds both campaign slots. XAPI may choose any utility partition.
-        cfg.extra_cache_bytes = 2 * (size - RETAIL);
+        campaign = size;
     }
+    // XAPI may choose any utility partition for N:.
+    cfg.extra_cache_bytes = extra_cache_bytes(campaign, multiplayer);
     Ok(())
+}
+
+/// What each utility partition gains for N:'s slots past retail's: slot 3's
+/// growth and both campaign slots'.
+fn extra_cache_bytes(campaign: u32, multiplayer: u32) -> u32 {
+    2 * (campaign - CAMPAIGN.retail) + (multiplayer - MULTIPLAYER.retail)
 }
 
 #[cfg(test)]
@@ -226,11 +324,20 @@ mod tests {
             m.map_zeroed(at & !(PAGE_SIZE - 1), PAGE_SIZE, Permissions::RW).unwrap();
         }
         m.set_u32(CAMPAIGN_ROW + 8, RETAIL + (1 << 20)).unwrap();
+        m.set_u32(MULTIPLAYER_ROW + 8, RETAIL_MULTIPLAYER_FILE_LIMIT).unwrap();
         m.set_u32(crate::map_slots::CURRENT, 3).unwrap();
         assert_eq!(
             reload_limits(&m, "a30", true).unwrap(),
-            (map::CacheType::Multiplayer, 0x0500_0000)
+            (map::CacheType::Multiplayer, RETAIL_MULTIPLAYER_FILE_LIMIT)
         );
+        // Slot 3 at the boot's capacity: any multiplayer map, any name.
+        m.set_u32(MULTIPLAYER_ROW + 8, NATIVE_MULTIPLAYER_FILE_LIMIT).unwrap();
+        for (name, extended) in [("sidewinder", false), ("zanzibar", true)] {
+            assert_eq!(
+                reload_limits(&m, name, extended).unwrap(),
+                (map::CacheType::Multiplayer, NATIVE_MULTIPLAYER_FILE_LIMIT)
+            );
+        }
         m.set_u32(crate::map_slots::CURRENT, 4).unwrap();
         assert_eq!(
             reload_limits(&m, "a30", true).unwrap(),
@@ -267,6 +374,84 @@ mod tests {
         assert_eq!(converted_limit(&m, 0, header).unwrap(), None);
     }
 
+    /// The retail table's rows, at their addresses, in a read-only page.
+    fn retail_table() -> Guest {
+        let mut m = Guest::new();
+        let page = CAMPAIGN_ROW & !(PAGE_SIZE - 1);
+        m.map_zeroed(page, PAGE_SIZE, Permissions::RW).unwrap();
+        let rows: [[u32; 3]; 5] = [
+            [2, 2, 0x0500_0000],
+            [0, 0, 0x0b40_0000],
+            [1, 1, 0x2080_0000],
+            [3, 3, 0x0500_0000],
+            [4, 5, RETAIL],
+        ];
+        for (i, row) in rows.iter().enumerate() {
+            for (k, v) in row.iter().enumerate() {
+                m.set_u32(0x0044_8f98 + 12 * i as u32 + 4 * k as u32, *v).unwrap();
+            }
+        }
+        m.protect(page, Permissions::READ).unwrap();
+        m
+    }
+
+    #[test]
+    fn slot_three_gets_the_native_multiplayer_capacity_and_the_validator_reads_it() {
+        let mut m = retail_table();
+        assert_eq!(m.u32(MULTIPLAYER_ROW + 8).unwrap(), RETAIL_MULTIPLAYER_FILE_LIMIT);
+        resize_row(&mut m, MULTIPLAYER, NATIVE_MULTIPLAYER_FILE_LIMIT).unwrap();
+        assert_eq!(m.u32(MULTIPLAYER_ROW + 8).unwrap(), NATIVE_MULTIPLAYER_FILE_LIMIT);
+        assert!(m.set_u32(MULTIPLAYER_ROW + 8, 0).is_err(), "the table stays read-only");
+        // The other rows are retail's: main menu, shared, campaign.
+        assert_eq!(m.u32(0x0044_8f98 + 8).unwrap(), 0x0500_0000);
+        assert_eq!(m.u32(0x0044_8fa4 + 8).unwrap(), 0x0b40_0000);
+        assert_eq!(m.u32(CAMPAIGN_ROW + 8).unwrap(), RETAIL);
+        // Type 1 only; main menu (2) and campaign (0) are left to retail.
+        assert_eq!(multiplayer_limit(&m, 1).unwrap(), Some(NATIVE_MULTIPLAYER_FILE_LIMIT));
+        for kind in [0, 2, 3, 4] {
+            assert_eq!(multiplayer_limit(&m, kind).unwrap(), None);
+        }
+        // A row already resized, or another row's numbers, is refused.
+        assert!(resize_row(&mut m, MULTIPLAYER, NATIVE_MULTIPLAYER_FILE_LIMIT).is_err());
+        let wrong = Row { at: MULTIPLAYER_ROW - 12, ..MULTIPLAYER };
+        assert!(resize_row(&mut retail_table(), wrong, NATIVE_MULTIPLAYER_FILE_LIMIT).is_err());
+        // Both rows resized side by side.
+        let mut m = retail_table();
+        resize_row(&mut m, MULTIPLAYER, NATIVE_MULTIPLAYER_FILE_LIMIT).unwrap();
+        resize_slots(&mut m, NATIVE_CAMPAIGN_FILE_LIMIT).unwrap();
+        assert_eq!(m.u32(MULTIPLAYER_ROW + 8).unwrap(), NATIVE_MULTIPLAYER_FILE_LIMIT);
+        assert_eq!(m.u32(CAMPAIGN_ROW + 8).unwrap(), NATIVE_CAMPAIGN_FILE_LIMIT);
+    }
+
+    #[test]
+    fn the_utility_partitions_hold_every_slot_at_its_largest() {
+        // Retail's utility partition (vfs::Vfs::with_storage).
+        const PARTITION: u64 = 750 << 20;
+        // N: holds slots 2 to 5 (main menu, multiplayer, both campaigns).
+        let n = |campaign: u32, multiplayer: u32| {
+            u64::from(0x0500_0000u32) + u64::from(multiplayer) + 2 * u64::from(campaign)
+        };
+        // Z: holds slots 0 and 1, which keep retail's capacities.
+        let z = u64::from(0x0b40_0000u32) + u64::from(0x2080_0000u32);
+        assert!(z <= PARTITION, "Z: holds shared and single-player shared");
+        assert_eq!(extra_cache_bytes(RETAIL, RETAIL_MULTIPLAYER_FILE_LIMIT), 0);
+        for campaign in [RETAIL, RETAIL + (3 << 20), NATIVE_CAMPAIGN_FILE_LIMIT] {
+            for multiplayer in [RETAIL_MULTIPLAYER_FILE_LIMIT, NATIVE_MULTIPLAYER_FILE_LIMIT] {
+                let extra = extra_cache_bytes(campaign, multiplayer);
+                assert!(
+                    n(campaign, multiplayer) <= PARTITION + u64::from(extra),
+                    "N: at campaign {campaign:#x}, multiplayer {multiplayer:#x}"
+                );
+                // Retail's spare room on N: is kept.
+                assert_eq!(
+                    PARTITION + u64::from(extra) - n(campaign, multiplayer),
+                    PARTITION - n(RETAIL, RETAIL_MULTIPLAYER_FILE_LIMIT)
+                );
+            }
+        }
+        assert_eq!(extra_cache_bytes(RETAIL, NATIVE_MULTIPLAYER_FILE_LIMIT), 120 << 20);
+    }
+
     #[test]
     #[ignore = "reads the owner's Halo 2 disc ($H2_DISC)"]
     fn retail_slot_table_covers_both_campaign_slots() {
@@ -276,6 +461,12 @@ mod tests {
         assert_eq!(xbe.read_u32(CAMPAIGN_ROW).unwrap(), 4);
         assert_eq!(xbe.read_u32(CAMPAIGN_ROW + 4).unwrap(), 5);
         assert_eq!(xbe.read_u32(CAMPAIGN_ROW + 8).unwrap(), RETAIL);
+        assert_eq!(xbe.read_u32(MULTIPLAYER_ROW).unwrap(), 3);
+        assert_eq!(xbe.read_u32(MULTIPLAYER_ROW + 4).unwrap(), 3);
+        assert_eq!(
+            xbe.read_u32(MULTIPLAYER_ROW + 8).unwrap(),
+            RETAIL_MULTIPLAYER_FILE_LIMIT
+        );
 
         let loaded = runtime::load_xbe_with(&file, &runtime::loader::LoadOptions::halo2()).unwrap();
         let mut mem = loaded.runtime.memory();
@@ -285,5 +476,10 @@ mod tests {
             NATIVE_CAMPAIGN_FILE_LIMIT
         );
         assert!(mem.set_u32(CAMPAIGN_ROW + 8, RETAIL).is_err());
+        resize_row(&mut mem, MULTIPLAYER, NATIVE_MULTIPLAYER_FILE_LIMIT).unwrap();
+        assert_eq!(
+            mem.u32(MULTIPLAYER_ROW + 8).unwrap(),
+            NATIVE_MULTIPLAYER_FILE_LIMIT
+        );
     }
 }
