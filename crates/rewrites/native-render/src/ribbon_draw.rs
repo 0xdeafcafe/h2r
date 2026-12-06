@@ -30,8 +30,9 @@ const RIBBON_ATTRIBUTES: [wgpu::VertexAttribute; 3] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Unorm8x4Bgra];
 const QUAD_ATTRIBUTES: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2];
 
-const PLATE_ATTRIBUTES: [wgpu::VertexAttribute; 4] =
-    wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Float32x2];
+/// The plate's shader reads only the pixel position: a fragment computes
+/// its layers' coordinates from the plate uniform (`weather_scene::layer`).
+const PLATE_ATTRIBUTES: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![0 => Float32x2];
 
 fn factor(d3d: u32) -> Result<wgpu::BlendFactor, &'static str> {
     use wgpu::BlendFactor as F;
@@ -118,6 +119,21 @@ pub fn draw_uniform(material: &EffectMaterial, flare: Option<f32>) -> [u32; 8] {
         0,
         0,
     ]
+}
+
+/// The plate uniform (`PlateDraw`) of `placed` drawn into `viewport`
+/// (target pixels: x, y, width, height): the window, each layer's
+/// coordinates at the centre and half span, the tint and W-buffer value,
+/// then the viewport the fragment places itself in.
+pub fn plate_uniform(placed: &crate::weather_scene::Placed, viewport: [f32; 4]) -> [f32; 24] {
+    let mut u = [0.0; 24];
+    u[..4].copy_from_slice(&placed.window);
+    for (i, l) in placed.layers.iter().enumerate() {
+        u[4 + 4 * i..8 + 4 * i].copy_from_slice(l);
+    }
+    u[16..20].copy_from_slice(&[placed.tint[0], placed.tint[1], placed.tint[2], placed.w]);
+    u[20..].copy_from_slice(&viewport);
+    u
 }
 
 /// What blend mode `mode` draws as (`0x000142f0`'s tables).

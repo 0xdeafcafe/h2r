@@ -429,54 +429,54 @@ fn fs_strip_w(in: Out) -> Stored {
     return w_stored(in, strip_combined(in));
 }
 
-// The weather plate (ribbon_draw.rs `PLATE_STRIDE`; docs/graphics/
-// native-particles.md, "Weather"): a view-sized sheet of four vertices in
-// guest pixels, each with the three layers' coordinates. The layers'
-// bitmaps are bound to stages 0 to 2 (`sprite`, `plate_layer1`,
-// `plate_layer2`), scrolled by the layers' constants, laid over one another
-// as the plate's own alpha and tinted; the sheet's depth is one W-buffer
-// value, so the scene's depth decides where it shows.
+// The weather plate (ribbon_draw.rs `PLATE_STRIDE`; docs/rewrites/
+// native-render/objects/native-particles.md, "Weather"): a view-sized
+// sheet of four vertices in guest pixels. The layers' bitmaps are bound to
+// stages 0 to 2 (`sprite`, `plate_layer1`, `plate_layer2`), laid over one
+// another as the plate's own alpha and tinted; the sheet's depth is one
+// W-buffer value, so the scene's depth decides where it shows.
+//
+// The guest's layer coordinates are affine over the sheet (corners `-size`
+// to `size`, scrolled), so a fragment computes them, and their gradient,
+// from its place in the viewport (weather_scene.rs `layer`). Nothing is
+// interpolated or differentiated per 2x2 quad: interpolated coordinates
+// sampled another mip in 2-pixel stripes along Apple's 32-pixel tiles.
 struct PlateDraw {
     // The sheet's window edges in guest pixels: left, top, right, bottom.
     window: vec4<f32>,
-    // Each layer's scroll in xy.
-    scroll: array<vec4<f32>, 3>,
+    // Each layer's scrolled coordinates at the sheet's centre in xy, in
+    // [0, 1); half the sheet's span of them in zw.
+    layers: array<vec4<f32>, 3>,
     // The tint in rgb, the sheet's W-buffer value in w.
     tint: vec4<f32>,
+    // The viewport in target pixels: x, y, width, height.
+    viewport: vec4<f32>,
 }
 
 @group(0) @binding(5) var<uniform> plate: PlateDraw;
 @group(0) @binding(6) var plate_layer1: texture_2d<f32>;
 @group(0) @binding(7) var plate_layer2: texture_2d<f32>;
 
-struct PlateOut {
-    @builtin(position) clip: vec4<f32>,
-    @location(0) uv0: vec2<f32>,
-    @location(1) uv1: vec2<f32>,
-    @location(2) uv2: vec2<f32>,
+@vertex
+fn vs_strip_plate(@location(0) pixel: vec2<f32>) -> @builtin(position) vec4<f32> {
+    let unit = (pixel - plate.window.xy) / (plate.window.zw - plate.window.xy);
+    return vec4<f32>(unit.x * 2.0 - 1.0, 1.0 - unit.y * 2.0, 0.0, 1.0);
 }
 
-@vertex
-fn vs_strip_plate(
-    @location(0) pixel: vec2<f32>,
-    @location(1) a: vec2<f32>,
-    @location(2) b: vec2<f32>,
-    @location(3) c: vec2<f32>,
-) -> PlateOut {
-    let unit = (pixel - plate.window.xy) / (plate.window.zw - plate.window.xy);
-    var out: PlateOut;
-    out.clip = vec4<f32>(unit.x * 2.0 - 1.0, 1.0 - unit.y * 2.0, 0.0, 1.0);
-    out.uv0 = a + plate.scroll[0].xy;
-    out.uv1 = b + plate.scroll[1].xy;
-    out.uv2 = c + plate.scroll[2].xy;
-    return out;
+// Layer `l` of `bitmap` at `unit` (0 to 1 across the sheet), its gradient
+// one target pixel's step: the same mip at every pixel of the sheet.
+fn plate_sample(bitmap: texture_2d<f32>, l: vec4<f32>, unit: vec2<f32>) -> vec4<f32> {
+    let uv = l.xy + l.zw * (unit * 2.0 - 1.0);
+    let px = l.zw * (2.0 / plate.viewport.zw);
+    return textureSampleGrad(bitmap, sprite_sampler, uv, vec2<f32>(px.x, 0.0), vec2<f32>(0.0, px.y));
 }
 
 @fragment
-fn fs_strip_plate(in: PlateOut) -> Stored {
-    let t0 = textureSample(sprite, sprite_sampler, in.uv0);
-    let t1 = textureSample(plate_layer1, sprite_sampler, in.uv1);
-    let t2 = textureSample(plate_layer2, sprite_sampler, in.uv2);
+fn fs_strip_plate(@builtin(position) frag: vec4<f32>) -> Stored {
+    let unit = (frag.xy - plate.viewport.xy) / plate.viewport.zw;
+    let t0 = plate_sample(sprite, plate.layers[0], unit);
+    let t1 = plate_sample(plate_layer1, plate.layers[1], unit);
+    let t2 = plate_sample(plate_layer2, plate.layers[2], unit);
     // Premultiplied, for the ONE / INVSRCALPHA blend.
     let rgb = plate.tint.rgb * (t0.rgb * t0.a + t1.rgb * t1.a + t2.rgb * t2.a);
     let alpha = 1.0 - (1.0 - t0.a) * (1.0 - t1.a) * (1.0 - t2.a);

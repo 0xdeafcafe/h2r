@@ -760,7 +760,9 @@ impl ShaderAnimation {
 /// (docs/rewrites/native-render/post/graphics-options.md, "Reflections"):
 /// the ocean's into target `0x15` and the lakes' into their own targets.
 /// A replay's draws are the world's and objects' packets it drew; an empty
-/// one drew none.
+/// one drew none. The render thread counts them, which closes no frame, so
+/// they go to the next frame the game thread closes
+/// (`phase::count_shared_index`).
 #[derive(Clone, Copy, Debug)]
 #[repr(usize)]
 pub enum Mirror {
@@ -774,7 +776,7 @@ pub enum Mirror {
 
 impl Mirror {
     pub fn count(self, n: u64) {
-        phase::count_index(phase::Counter::ALL.len() + MIRROR_OFFSET + self as usize, n);
+        phase::count_shared_index(phase::Counter::ALL.len() + MIRROR_OFFSET + self as usize, n);
     }
 }
 
@@ -1256,6 +1258,33 @@ mod tests {
         ] {
             assert_eq!(columns[world + metric as usize].1, label);
         }
+    }
+
+    /// The mirrors count on the render thread, which closes no frame:
+    /// the frame the game thread closes next has their counts.
+    #[test]
+    fn mirror_counts_from_the_render_thread_reach_the_next_frame() {
+        let _serial = crate::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        phase::start(phase::Config::default()).unwrap();
+        let index = crate::frames() + 1;
+        phase::frame_end(index - 1);
+        std::thread::spawn(|| {
+            Mirror::OceanReplays.count(1);
+            Mirror::OceanDraws.count(6);
+        })
+        .join()
+        .unwrap();
+        phase::frame_end(index);
+        let rows = phase::totals().unwrap();
+        let count = |name| rows.counts[phase::counter_columns().find(|(_, label)| *label == name).unwrap().0];
+        assert_eq!(rows.frames, 1);
+        assert_eq!(count("native_mirror_ocean_replays"), 1);
+        assert_eq!(count("native_mirror_ocean_draws"), 6);
+        assert_eq!(count("native_mirror_ocean_empty"), 0);
+        // Taken once: the frame after has none.
+        phase::frame_end(index + 1);
+        assert_eq!(phase::totals().unwrap().counts[phase::counter_columns().find(|(_, l)| *l == "native_mirror_ocean_draws").unwrap().0], 6);
+        phase::stop();
     }
 
     #[test]

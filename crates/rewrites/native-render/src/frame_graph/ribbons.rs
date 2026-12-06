@@ -330,6 +330,7 @@ fn plate_item(
     used: &mut Vec<Arc<SpriteBitmap>>,
     bitmaps: [u32; 3],
     placed: &Placed,
+    viewport: [f32; 4],
 ) -> Option<Item> {
     let mut layers = Vec::with_capacity(3);
     for datum in bitmaps {
@@ -343,11 +344,10 @@ fn plate_item(
     // Stages 0 to 2 wrap and filter linearly (the sheet scrolls).
     let sampler = held.sampler(&EffectMaterial { bitmap: 0, image: 0, blend: PLATE_BLEND, flags: 0, map_flags: 0 });
     let pipeline = held.pipeline((target.color_format, target.depth_format, PLATE_BLEND, PLATE_STRIDE, true))?;
-    let mut uniform: Vec<f32> = placed.window.to_vec();
-    for s in placed.scroll {
-        uniform.extend([s[0], s[1], 0.0, 0.0]);
+    if !placed.finite {
+        logging::error_once!(target: "native_render", "weather plate: a layer's coordinates or scroll are not finite; that axis draws at 0");
     }
-    uniform.extend([placed.tint[0], placed.tint[1], placed.tint[2], placed.w]);
+    let uniform = ribbon_draw::plate_uniform(placed, viewport);
     let align = target.device.limits().min_uniform_buffer_offset_alignment;
     let layers: [wgpu::TextureView; 3] = layers.try_into().ok()?;
     Some(Item {
@@ -372,7 +372,7 @@ impl RibbonStage {
         for item in self.scene.views[self.index].effects.items().iter().filter(|i| late(i) == self.late) {
             if let EffectItem::WeatherPlate(p) = item {
                 let Some(placed) = weather_scene::placed(p, self.camera.near, self.camera.far) else { continue };
-                items.extend(plate_item(&mut held, target, &mut pack, &mut used, p.bitmaps, &placed));
+                items.extend(plate_item(&mut held, target, &mut pack, &mut used, p.bitmaps, &placed, viewport));
                 continue;
             }
             let Some(Drawn { bytes, stride, material, depth_tested, flare }) = drawn(item, &self.camera) else { continue };

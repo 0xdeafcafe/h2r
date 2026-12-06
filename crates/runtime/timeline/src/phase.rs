@@ -619,6 +619,30 @@ pub(crate) fn count_index(index: usize, n: u64) {
     }
 }
 
+/// Counts from threads that never close a frame (the render thread,
+/// `native_render::FrameOwner`): [`count_shared_index`] adds to them and
+/// the next [`frame_end`] takes them into its frame. A thread-local count
+/// on such a thread would never reach a frame.
+static SHARED: [AtomicU64; COUNTERS] = [const { AtomicU64::new(0) }; COUNTERS];
+
+/// Adds `n` to the next frame's counter `index`, from any thread
+/// ([`SHARED`]).
+#[inline]
+pub(crate) fn count_shared_index(index: usize, n: u64) {
+    if enabled() {
+        SHARED[index].fetch_add(n, Ordering::Relaxed);
+    }
+}
+
+/// Takes [`SHARED`] into `counts`, leaving it zero.
+fn take_shared(counts: &mut [u64; COUNTERS]) {
+    for (d, c) in counts.iter_mut().zip(&SHARED) {
+        if c.load(Ordering::Relaxed) != 0 {
+            *d += c.swap(0, Ordering::Relaxed);
+        }
+    }
+}
+
 pub(crate) fn world_material(record: impl FnOnce(&mut WorldMaterials)) {
     if MATERIAL_DETAILS.load(Ordering::Relaxed) {
         WORLD_MATERIALS.with_borrow_mut(record);
@@ -685,6 +709,7 @@ pub fn frame_end(index: u64) {
         for (d, c) in s.counts.iter_mut().zip(&l.counts) {
             *d = c.replace(0);
         }
+        take_shared(&mut s.counts);
         l.frame_start.set(now);
         Some((s, WORLD_MATERIALS.with(RefCell::take)))
     });
@@ -778,6 +803,8 @@ pub fn start(config: Config) -> std::io::Result<()> {
     let details = csv.is_some() || !config.quiet;
     let mut recorder = Recorder::new(config, csv);
     let mut g = global();
+    // A new collection starts from zero: counts left by the last are not its.
+    take_shared(&mut [0; COUNTERS]);
     recorder.generation = GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
     recorder.publish_buffer_bytes();
     *g = Some(recorder);
