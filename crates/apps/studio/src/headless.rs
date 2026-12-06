@@ -966,7 +966,7 @@ mod tests {
             ("viewport/", "the viewport overlay"),
             ("api/blockout.rs", "block-out material colours, content"),
             ("api/ui_rules.rs", "`rgb(` in a message"),
-            ("api/models/first_person.rs", "a quaternion"),
+            ("api/models/fp_pose.rs", "a quaternion"),
             ("play/vr.rs", "a quaternion"),
             ("play/stage_act.rs", "time scales"),
         ];
