@@ -671,7 +671,8 @@ pub fn prepare_halo1<R: Read + Seek>(
         placed,
         |group, name| objects.object(group, name),
     )?;
-    // The player: Halo 1's multiplayer biped, converted like the objects.
+    // The player who picks the Chief: Halo 1's multiplayer biped, converted
+    // like the objects. The Elite stays the base's `elite_mp`.
     let player = player_biped_name(h1);
     let player_name = player.as_ref().ok_or_else(|| {
         Error::no_rebuild(

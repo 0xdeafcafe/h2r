@@ -573,6 +573,80 @@ fn level_sandbox_a_halo1_level_takes_the_shared_maps_globals() {
     }
 }
 
+/// The names of each player representation's unit and first-person arms
+/// in a built map's globals (`h1convert::globals`).
+fn representations(bytes: Vec<u8>) -> Vec<(Option<String>, Option<String>)> {
+    use h1convert::globals::{
+        PLAYER_REPRESENTATION, PLAYER_REPRESENTATION_SIZE, REPRESENTATION_HANDS, REPRESENTATION_UNIT,
+    };
+    let mut m = Map::from_reader(Cursor::new(bytes)).unwrap();
+    let g = m.globals().unwrap().clone();
+    let base = g.location.unwrap().address;
+    let b = m.read_tag_bytes(g.id).unwrap();
+    let w = |at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+    let first = (w(PLAYER_REPRESENTATION + 4) - base) as usize;
+    let name = |id: u32| {
+        m.tags()
+            .iter()
+            .find(|t| t.id == map::TagId(id))
+            .and_then(|t| t.name.clone())
+    };
+    (0..w(PLAYER_REPRESENTATION) as usize)
+        .map(|e| {
+            let at = first + e * PLAYER_REPRESENTATION_SIZE;
+            (name(w(at + REPRESENTATION_UNIT + 4)), name(w(at + REPRESENTATION_HANDS + 4)))
+        })
+        .collect()
+}
+
+/// A sandbox with an Elite (`player.elite`) gives representation element 3
+/// (a profile that picks the Elite) its own unit and arms, element 2 the
+/// multiplayer unit and arms. Without the Elite's arms in the store the
+/// Elite is dropped by name and element 3 is the multiplayer unit again.
+#[test]
+fn level_sandbox_the_elite_takes_element_3_with_its_own_arms() {
+    let fx = fixture("elite");
+    let elite_arms = k("mode", "b\\efp");
+    tags::repo::TagRepo::open(&fx.root)
+        .unwrap()
+        .put(&plain(&elite_arms, &[]))
+        .unwrap();
+    // bb with an Elite: Halo 2's own unit (a\mpb, the shared globals'
+    // element 3) and arms of its own.
+    let cc = BB.replace("sandbox: bb", "sandbox: cc").replace(
+        "  arms:        { group: mode, path: 'b\\fp' }\n",
+        "  arms:        { group: mode, path: 'b\\fp' }\n  elite:\n    unit: { group: bipd, path: 'a\\mpb' }\n    arms: { group: mode, path: 'b\\efp' }\n",
+    );
+    let set_with = |store: &BTreeSet<TagKey>| {
+        resolve(
+            vec![
+                Sandbox::parse("aa.sandbox.yaml", AA).unwrap(),
+                Sandbox::parse("cc.sandbox.yaml", &cc).unwrap(),
+            ],
+            store,
+        )
+        .unwrap()
+    };
+    let l = level_ref(&fx.root, "a10").unwrap();
+    let set = set_with(&keys(&fx.root));
+    assert!(set.get("cc").unwrap().player_elite.is_some(), "{cc}");
+    let built = build_file(&fx.root, &set, &l, "cc").unwrap();
+    assert_eq!(built.applied.players, 2);
+    let reps = representations(built.bytes);
+    let pair = |u: &str, a: &str| (Some(u.to_owned()), Some(a.to_owned()));
+    assert_eq!(reps[2], pair("b\\mp", "b\\fp"), "the Chief: the multiplayer unit");
+    assert_eq!(reps[3], pair("a\\mpb", "b\\efp"), "the Elite: its own unit and arms");
+    // The store without the Elite's arms: dropped, named, element 3 the
+    // multiplayer unit.
+    let mut store = keys(&fx.root);
+    assert!(store.remove(&elite_arms));
+    let set = set_with(&store);
+    assert!(set.unavailable.iter().any(|(_, row, key)| row == "player.elite.arms" && *key == elite_arms));
+    let reps = representations(build_file(&fx.root, &set, &l, "cc").unwrap().bytes);
+    assert_eq!(reps[2], pair("b\\mp", "b\\fp"));
+    assert_eq!(reps[3], pair("b\\mp", "b\\fp"), "no Elite: element 3 is the cyborg");
+}
+
 /// No quiet fallback: without the shared map a Halo 1 level is not built,
 /// and globals with no player unit for the mode (the main menu's) are an
 /// error naming them.

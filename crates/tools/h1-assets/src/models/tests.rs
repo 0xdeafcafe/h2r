@@ -2004,6 +2004,25 @@ fn a_converted_model_carries_the_engine_s_marker_names() {
     assert!(crate::models::mode::marker_aliases(&["left_hand", "head"]).is_empty());
 }
 
+/// A Halo 1 weapon's one grip (`left hand cyborg`) is also its grip under
+/// the names Halo 2's biped graphs pin the left hand to (`left_hand`,
+/// `left_hand_elite`), so Halo 2's Elite holds it; a `left hand` of the
+/// model's own stays the engine's `left_hand`.
+#[test]
+fn a_converted_weapon_carries_its_grip_under_halo_2_s_grip_names() {
+    let rifle = ["flashlight", "left hand cyborg", "left hand marine", "primary trigger"];
+    assert_eq!(
+        crate::models::mode::marker_aliases(&rifle),
+        [("primary_trigger", 3), ("left_hand", 1), ("left_hand_elite", 1)]
+    );
+    let fp = ["left hand", "left hand cyborg"];
+    assert_eq!(
+        crate::models::mode::marker_aliases(&fp),
+        [("left_hand", 0), ("left_hand_elite", 1)]
+    );
+    assert!(crate::models::mode::marker_aliases(&["left_hand_elite", "left_hand"]).is_empty());
+}
+
 /// A strip built from a triangle list reads back as that list, in order
 /// and winding, whatever the triangles' parity in the strip they came from.
 #[test]

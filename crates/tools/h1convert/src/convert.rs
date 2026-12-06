@@ -164,12 +164,17 @@ pub struct Prepared {
     pub scenery: Option<halo1::Scenery>,
     pub(crate) fixtures: halo1::Fixtures,
     /// The Halo 1 sandbox's player biped (one of the added objects), made
-    /// the multiplayer player unit when the map is built
-    /// ([`crate::globals::set_player_unit`]); `None` keeps the base's.
+    /// the unit of a multiplayer profile that picks the Chief (element 2)
+    /// when the map is built ([`crate::globals::set_player_unit`]); `None`
+    /// keeps the base's. Element 3, the Elite, stays the base's `elite_mp`:
+    /// its graph holds every Halo 1 weapon and seat
+    /// (docs/tools/h1/multiplayer/multiplayer-sandbox.md, "The Elite").
     pub player_biped: Option<TagId>,
     /// The Halo 1 sandbox's first-person arms (one of the added tags),
-    /// made the multiplayer players' arms when the map is built
-    /// ([`crate::globals::set_player_hands`]); `None` keeps the base's.
+    /// made both multiplayer players' arms when the map is built
+    /// ([`crate::globals::set_player_hands`]); `None` keeps the base's. A
+    /// Halo 1 map carries no Elite arms, so the Elite draws these too; the
+    /// store's sandbox, which levels are played from, names Elite arms.
     pub player_hands: Option<TagId>,
     /// The Halo 1 sandbox's grenade types (their equipment and projectile
     /// among the added objects), written over the globals' when the map
@@ -566,7 +571,7 @@ impl Prepared {
             }
         }
         if let Some(biped) = self.player_biped {
-            crate::globals::set_player_unit(&mut set, biped, crate::globals::Players::Multiplayer)?;
+            crate::globals::set_player_unit(&mut set, biped, crate::globals::Players::MultiplayerChief)?;
         }
         if let Some(hands) = self.player_hands {
             crate::globals::set_player_hands(&mut set, hands, crate::globals::Players::Multiplayer)?;

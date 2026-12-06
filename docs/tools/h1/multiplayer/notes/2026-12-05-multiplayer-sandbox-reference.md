@@ -66,11 +66,13 @@ element's tag reference at `+0xb0` (datum `+0xb4`), with a word at `+0xb8`.
 On the disc every multiplayer map's elements are none, none,
 `masterchief_mp`, `elite_mp`; campaign maps fill element 0
 (`masterchief`) or 1 (`dervish`) (`tests/h2_globals.rs`, both checks).
-`globals::set_player_unit(set, biped, Players::Multiplayer)` points
-elements 2 and 3 at the converted cyborg and clears the word;
-`Players::Campaign` does elements 0 and 1, for `h1campaign`. The
-sandbox's disc test checks both elements name the added cyborg, which
-decodes with a render model.
+`globals::set_player_unit(set, biped, players)` points the elements
+`players` names at the biped and clears the word: `Players::Multiplayer`
+2 and 3, `MultiplayerChief` 2 (the converter build's cyborg),
+`MultiplayerElite` 3, `Campaign` 0 and 1 (for `h1campaign`). A store
+level takes element 2 from the sandbox's `player.multiplayer` and element
+3 from `player.elite` ([multiplayer-sandbox.md](../multiplayer-sandbox.md),
+"The Elite").
 
 ## First-person arms
 
