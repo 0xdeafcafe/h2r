@@ -254,8 +254,10 @@ A choice opens a picker dialog: a modal with a search box, the list, and
 Cancel. There are no arrow rows and no combos in the panel.
 
 - **Choice (enum).** The row shows the value's name. The picker lists
-  every named value. A value with no name shows as `Value 7 (not named)`
-  when it is the current one, and **Enter a number...** sets any value
+  every named value. A value named by a tag group's code (`weap`) shows
+  the group's kind name (`Weapon`). A value with no name is the current
+  one's number and `unnamed` in the row (the row model's text, and the
+  picker's, is `Value 7 (not named)`), and **Enter a number...** sets any value
   the field's width holds.
 - **Switches (flags).** The row is a summary, `2 of 9 on: Loud, Quiet`.
   Expanded, named bits are checkboxes in two columns, then `Unnamed bits`
@@ -332,9 +334,9 @@ The Bench's Fields lens for a tag (`ui/tags.rs` `fields`). The first
 screen says what is open, where edits go and what can be edited:
 
 ```text
-Fields  VR poses  Bytes  Live  Patches            [New from this] [Bring into]
+Fields  VR poses  Bytes  Live  Patches
 battle_rifle   Weapon · objects\weapons\rifle
-[Choose edit scope v] Package scratch       [Open ... editor] [Tag v]
+[Choose edit scope v] to scratch  [New from this] [Bring into] [Tag v]
 Read-only · a map browsed in the Tags tool          (only when it is)
 +---------------------------------------+------------------------+
 | [Search fields] [ ] Changed  [ ] Unnamed | preview (model, bitmap)|
@@ -349,7 +351,7 @@ Read-only · a map browsed in the Tags tool          (only when it is)
 | Part | What it holds |
 |---|---|
 | Name row | The name, then the type, folder, browsed map, BSP and unsaved count on the same line when they fit. The whole path is its tooltip. |
-| Scope row | The edit scope picker and the package edits go to. At its right, the group's own editor (Open Bitmap editor, ...) and **Tag**: favourite, **Export...** with its two options, **Import over this tag...**. |
+| Scope row | The edit scope picker and `to <package>`. The picker shrinks to 120 points, its preview cut with `…`, before the row wraps. At its right, **New from this** and **Bring into** (a tab row holds tabs only; when their row is open it is drawn in the head), the group's own editor (Open Bitmap editor, ...) and **Tag**: favourite, **Export...** with its two options, **Import over this tag...**. The name row and the asks are the Bench head's, not the sheet's, on every lens but Fields. |
 | Status line | Only when the tag is not plainly editable: the read-only reason's first clause (the whole reason is the tooltip), or where a change goes while a game is linked. |
 | Form | The field search and the rows. It scrolls on its own. |
 | Aside | The preview when the group has one, **References** (open; each row names its group), **Where used**, and **Details** folded: size and where it is read from, the game link's lines, History, Resources, and Developer (datum, address, layout coverage). |

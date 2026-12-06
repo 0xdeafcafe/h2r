@@ -214,7 +214,7 @@ fn an_edit_from_a_level_is_scoped_to_it_and_from_the_repository_to_every_map() {
     assert_eq!(s["package"], "br-tuning");
     assert_eq!(
         s["text"],
-        "EDITS GO TO  package [br-tuning]  maps [Every map that has it]  2 of 2"
+        "Edits go to br-tuning \u{b7} every map that uses it \u{b7} 2 of 2 maps"
     );
     // A map has no edit strip.
     assert!(edit_strip(&tag("map:alpha"), Some(&ix), &Scope::Everywhere, None).is_none());
