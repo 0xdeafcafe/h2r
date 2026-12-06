@@ -537,7 +537,7 @@ The block-out document is saved as `sources/<map>/blockout.yaml`.
 
 `map.fork {base, name, package?, items?}` (`api/new_map.rs`) creates a
 local project over a named retail map in the open source. `name` sets the
-title and the new map's directory name. `package` defaults to the edit
+title and the new map's directory and cache names. `package` defaults to the edit
 target. The optional `items` array names the existing package item indices
 whose map scopes are replaced with the fork's name.
 

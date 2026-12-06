@@ -387,7 +387,7 @@ fn base_map(top: &TagRepo, base: &str) -> Result<Vec<u8>, ProjectError> {
 }
 
 /// Raised when the same inputs would build another map.
-pub const TREE_BUILD_VERSION: u32 = 1;
+pub const TREE_BUILD_VERSION: u32 = 2;
 
 /// The build key ([`Receipt::key`]).
 fn build_key(
@@ -621,8 +621,12 @@ pub fn build(roots: &Roots, file: &ProjectFile, tools: &Tools<'_>) -> Result<Bui
                 src: &mut opened.stack,
                 keys: &keys,
             };
-            let (set, report) =
+            let (mut set, report) =
                 onto_retail_adding(tags::schema::Schema::builtin(), retail, &mut only, &add)?;
+            if project.studio {
+                // Native readers can find a Studio fork by its own cache name.
+                set.name.clone_from(&name);
+            }
             for k in &keys {
                 if let Some(t) = opened.stack.read(k)? {
                     cache.note(&t);
