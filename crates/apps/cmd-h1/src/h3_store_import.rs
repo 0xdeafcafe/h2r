@@ -18,11 +18,16 @@
 //! | water packs | [`water_pack`]: each structure BSP's cluster water surfaces and their looks through `h3convert::water::pack` | `<data>/materials/<stem>-bsp<N>/water.h2wp` |
 //! | texture packs | [`texture_packs`]: each structure BSP's native materials' maps and the level's object materials' through `h3convert::textures::pack` | `<data>/materials/<stem>-bsp<N>/textures.h2tp` |
 //!
-//! A tag that does not convert (an interleaved cube map, an image with no pixels
-//! in the file, a BSP the writer refuses) is a named error recorded under its
-//! key and the map's stem, as for Halo 1 (`h2 h1 store errors` reads them);
-//! the other tags import. A background sound or sound environment that does
-//! not store is left out of the palettes, its clusters naming none
+//! A tag that does not convert (a format Halo 2 has no form for, a BSP the
+//! writer refuses) is a named error recorded under its key and the map's
+//! stem, as for Halo 1 (`h2 h1 store errors` reads them); the other tags
+//! import. A bitmap that is no Halo 2 `bitm` by design is left out and named
+//! in the printed report, not recorded: one whose zone row is blank (the
+//! map stores no pixels for it; docs/tools/h3/bitmaps.md, "Empty resource
+//! rows") and an array, with the output that reads it or "no reader"
+//! (`h3convert::textures::array_readers`; bitmaps.md, "Arrays").
+//!
+//! A background sound or sound environment that does not store is left out of the palettes, its clusters naming none
 //! (`h3convert::acoustics::Acoustics::keeping`), so the level still enters;
 //! what a sound loses on the way (a detail flag, a mix-down) is printed, not
 //! recorded, since the level reaches those tags. So is each placement or field the scenario
@@ -50,7 +55,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 54;
+pub const CONVERTER: u32 = 55;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
@@ -129,6 +134,10 @@ pub struct MapReport {
     pub skipped: bool,
     /// The bitmaps put.
     pub bitmaps: Counts,
+    /// The bitmaps that are no Halo 2 `bitm` by design, each with why: no
+    /// pixels in the map, or an array (and what reads it). Printed, not
+    /// recorded as errors.
+    pub bitmaps_left: Vec<(TagKey, String)>,
     /// The sound step: the ambient sounds put.
     pub sounds: SoundStep,
     /// The structure BSP tags put (each BSP is an `sbsp` and an `ltmp`).
@@ -156,10 +165,11 @@ impl MapReport {
         }
         let (b, s) = (&self.bitmaps, &self.bsps);
         format!(
-            "{}: bitmaps new {} reused {}; {}; structure tags new {} reused {}; {} conversion error(s); {}",
+            "{}: bitmaps new {} reused {} left out {}; {}; structure tags new {} reused {}; {} conversion error(s); {}",
             self.stem,
             b.new,
             b.reused,
+            self.bitmaps_left.len(),
             self.sounds.line(),
             s.new,
             s.reused,
@@ -394,6 +404,9 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         for (key, why) in &report.errors {
             say(format!("  {key}: {why}"));
         }
+        for (key, why) in &report.bitmaps_left {
+            say(format!("  left out {key}: {why}"));
+        }
         for note in &report.sounds.notes {
             say(format!("  {note}"));
         }
@@ -436,6 +449,11 @@ fn bitmaps<R: std::io::Read + std::io::Seek>(
     let play = set.main.play().context("the map's play tag")?;
     let zone = set.main.zone().context("the map's zone tag")?;
     let ids = set.main.tags_of_group(h3map::FourCc::new("bitm").expect("fourcc"));
+    // What reads each array: a map with no such reader still imports.
+    let readers = h3convert::textures::array_readers(set).unwrap_or_else(|e| {
+        report.errors.push((bitmap_key("arrays"), format!("finding the arrays' readers: {e}")));
+        Default::default()
+    });
     let mut pages = Pages::default();
     let mut sink = StoreSink { store, source };
     for id in ids {
@@ -444,6 +462,11 @@ fn bitmaps<R: std::io::Read + std::io::Seek>(
         let done = catch_unwind(AssertUnwindSafe(|| h3_assets::store::to_store(&mut ctx, id)));
         match done {
             Ok(Ok(stored)) => report.bitmaps.add(&stored.outcome),
+            Ok(Err(h3_assets::Error::H3(h3map::Error::NoData(why)))) => report.bitmaps_left.push((bitmap_key(&name), format!("no pixels in the map ({why})"))),
+            Ok(Err(e @ h3_assets::Error::Array(_))) => {
+                let reader = readers.get(&name.to_ascii_lowercase()).copied().unwrap_or("no reader: no output of the import draws it");
+                report.bitmaps_left.push((bitmap_key(&name), format!("{e}; {reader}")));
+            }
             Ok(Err(e)) => report.errors.push((bitmap_key(&name), e.to_string())),
             Err(_) => report.errors.push((bitmap_key(&name), "the conversion panicked".into())),
         }

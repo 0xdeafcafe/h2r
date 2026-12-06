@@ -414,6 +414,32 @@ pub fn per_vertex_buffer<'a>(buffers: &'a geometry::Buffers, p: &PerVertex) -> R
     Ok(b)
 }
 
+/// The array bitmaps [`convert`] reads: each `lightmap_bsp_s`'s
+/// `lightprobe_texture_reference` and
+/// `dominant_light_intensity_texture_reference`, each once. Empty when the
+/// scenario names no lighting tag.
+pub fn array_bitmaps<R: Read + Seek>(set: &mut MapSet<R>) -> Result<Vec<TagId>> {
+    let scnr_id = set.main.singleton(FourCc::new("scnr").expect("fourcc"))?;
+    let scnr = set.main.read_typed(scnr_id)?;
+    let Some(light_ref) = scnr.root.tag_ref("lightmaps").copied() else { return Ok(Vec::new()) };
+    if light_ref.datum.is_none() {
+        return Ok(Vec::new());
+    }
+    let light = set.main.read_typed(light_ref.datum)?;
+    let mut out = Vec::new();
+    for lit in block(&light.root, "lightmap_bsp_s")?.iter() {
+        for name in ["lightprobe_texture_reference", "dominant_light_intensity_texture_reference"] {
+            if let Some(r) = lit.tag_ref(name)
+                && !r.datum.is_none()
+                && !out.contains(&r.datum)
+            {
+                out.push(r.datum);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Converts BSP `bsp`'s lighting from `set`'s scenario into a bundle for
 /// `map`.
 pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, map: &str) -> Result<Lighting> {

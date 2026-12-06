@@ -108,6 +108,7 @@ pub fn target(f: Format) -> Result<Target> {
         Format::Dxn => decoded(fmt::A8R8G8B8, "x and y kept, z rebuilt from them into blue, alpha opaque; 32 bits a texel instead of 8"),
         Format::Ctx1 => decoded(fmt::A8R8G8B8, "x and y kept, z rebuilt from them into blue, alpha opaque; 32 bits a texel instead of 4"),
         Format::AbgrFp16 | Format::AbgrFp32 => decoded(fmt::A8R8G8B8, "floats clamped to 0..1 and rounded to 8 bits"),
+        Format::V8U8 => decoded(fmt::A8R8G8B8, "signed u and v as x and y, z rebuilt from them into blue, alpha opaque; 32 bits a texel instead of 16"),
         f => Err(Error::Unsupported(format!("bitmap format {}: no Halo 2 format and no conversion", f.name()))),
     }
 }
@@ -141,10 +142,26 @@ pub(crate) fn normal_texel(x: u8, y: u8) -> [u8; 4] {
     [((z * 0.5 + 0.5) * 255.0 + 0.5) as u8, y, x, 255]
 }
 
+/// A signed bump texel (`v8u8`: `u`, `v` each `-127..=127` for `-1..=1`,
+/// -128 read as -1, as the GPU reads a signed byte) as Halo 2's A8R8G8B8
+/// normal of [`normal_texel`]: x and y at `0..=255` for `-1..=1`, the
+/// unit-length z in blue.
+pub(crate) fn signed_normal_texel(u: i8, v: i8) -> [u8; 4] {
+    let unit = |c: i8| (c as f32 / 127.0).max(-1.0);
+    let (fx, fy) = (unit(u), unit(v));
+    let z = (1.0 - fx * fx - fy * fy).max(0.0).sqrt();
+    let byte = |f: f32| ((f * 0.5 + 0.5) * 255.0 + 0.5) as u8;
+    [byte(z), byte(fy), byte(fx), 255]
+}
+
 /// One level's texels as `to` holds them, rows tight.
 fn texels(to: Target, level: &Level) -> Result<Vec<u8>> {
     if !matches!(to.how, Conversion::Decoded(_)) {
         return Ok(level.data.clone());
+    }
+    if (to.h2, level.format) == (fmt::A8R8G8B8, Format::V8U8) {
+        // The signed bytes, not the reader's biased RGBA: u then v.
+        return Ok(level.data.chunks_exact(2).flat_map(|t| signed_normal_texel(t[0] as i8, t[1] as i8)).collect());
     }
     let rgba = level.to_rgba8()?;
     let px = rgba.chunks_exact(4);
@@ -182,7 +199,7 @@ pub fn convert_image(img: &Image, levels: &[Level]) -> Result<(Vec<u8>, Converte
     let kind = match img.kind {
         Kind::D2 => tags::TextureKind::D2,
         Kind::Cube => tags::TextureKind::Cube,
-        Kind::Array => return Err(Error::Unsupported("array bitmap: Halo 2 has no texture array".into())),
+        Kind::Array => return Err(Error::Array("Halo 2 has no texture array".into())),
         Kind::D3 => return Err(Error::Unsupported("volume bitmap: Halo 3 volumes are not read".into())),
     };
     let faces: u32 = if kind == tags::TextureKind::Cube { 6 } else { 1 };
