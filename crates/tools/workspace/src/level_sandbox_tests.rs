@@ -142,9 +142,6 @@ fn keys(root: &std::path::Path) -> BTreeSet<TagKey> {
 
 const A10: &str = "halo1\\levels\\a10\\a10";
 
-/// Halo 2's `player_control` crosshair location on every retail map (V).
-const H2_CROSSHAIR: [f32; 2] = [0.0, 0.165];
-
 /// An invented store: the sandboxes' tags; Halo 2's globals (the units of
 /// both modes, the multiplayer globals' lists); a Halo 1 level `a10`
 /// (weapons, a vehicle, a biped, one scripted weapon, a sky), a level `mix`
@@ -321,14 +318,6 @@ fn fixture(name: &str) -> Fx {
                 r.set("unit", as_ref(u)).unwrap();
                 r.set("first_person_hands", as_ref(&k("mode", "a\\fpa"))).unwrap();
             }
-        }),
-    )
-    .unwrap();
-    // Halo 2's crosshair location (V: every retail map's).
-    rec.set(
-        "player_control",
-        block(def, "player_control", 1, |_, r| {
-            r.set("crosshair_location", Val::floats(&H2_CROSSHAIR)).unwrap();
         }),
     )
     .unwrap();
@@ -581,35 +570,6 @@ fn level_sandbox_a_halo1_level_takes_the_shared_maps_globals() {
         assert!(n.contains(unit) && !n.contains(gone), "{sandbox}: {n:?}");
         assert!(n.contains(rifle), "{sandbox}: {n:?}");
         assert!(n.contains(arms) && !n.contains(no_arms), "{sandbox}: the first-person arms: {n:?}");
-    }
-}
-
-/// The crosshair location in a built map's globals (`player_control`
-/// `+0xf0`, its first element's `+0x18`).
-fn crosshair(bytes: Vec<u8>) -> [f32; 2] {
-    let mut m = Map::from_reader(Cursor::new(bytes)).unwrap();
-    let g = m.read_tag_bytes("globals\\globals").unwrap();
-    let word = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
-    assert_eq!(word(&g, 0xf0), 1, "one player_control element");
-    let at = m.file_offset(word(&g, 0xf4), 0x80).unwrap();
-    let e = m.read_file_range(at, 0x80).unwrap();
-    [0x18, 0x1c].map(|o| f32::from_le_bytes(e[o..o + 4].try_into().unwrap()))
-}
-
-/// A build for a sandbox with Halo 1's HUD puts the crosshair at the
-/// view's centre, as Halo 1 draws it; Halo 2's HUD keeps Halo 2's lowered
-/// one (docs/extensions/h1-runtime/hud.md, "The crosshair's place").
-#[test]
-fn level_sandbox_halo1_hud_centres_the_crosshair_and_halo2_keeps_its_own() {
-    let fx = fixture("crosshair");
-    let l = level_ref(&fx.root, "a10").unwrap();
-    for (sandbox, want, centred) in [
-        ("bb", crate::sandbox_source::HALO1_CROSSHAIR, 1),
-        ("aa", H2_CROSSHAIR, 0),
-    ] {
-        let built = build_file(&fx.root, &fx.set, &l, sandbox).unwrap();
-        assert_eq!(built.applied.crosshairs, centred, "{sandbox}");
-        assert_eq!(crosshair(built.bytes), want, "{sandbox}");
     }
 }
 

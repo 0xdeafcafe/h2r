@@ -328,65 +328,261 @@ pub fn set_grenades_in(
     Ok(n)
 }
 
-/// `matg +0xf0`: the player control block (count, then address).
-pub const PLAYER_CONTROL: usize = 0xf0;
-/// Its element size.
-pub const PLAYER_CONTROL_SIZE: usize = 0x80;
-/// The element's crosshair location: two floats (`tags/src/defs/matg.txt`).
-pub const CROSSHAIR_LOCATION: usize = 0x18;
-/// Halo 1's crosshair location in Halo 2's terms: none. Halo 2's is
-/// (0, 0.165) on every retail map (V): the first-person camera copies it
-/// (E `0x0023c1d0`) and the centre anchor draws the reticle that far below
-/// the view's forward (E `0x00139814`..`0x001398bc`). Halo 1 draws its
-/// crosshairs at the window's centre with offset (0, 0) through a
-/// symmetric frustum (E `0x000e0873`, `0x0005d2a6`;
-/// docs/extensions/h1-runtime/hud.md, "The crosshair's place").
-pub const HALO1_CROSSHAIR: [f32; 2] = [0.0, 0.0];
+/// Halo 1's global sounds and the Halo 2 fields they go to
+/// (docs/tools/h1/assets/global-sounds.md). The store keeps them in two
+/// sheets (`h1objects::globals_sheet`): Halo 1's globals laid out as a Halo 2
+/// `matg` holding only these fields, and each Halo 1 unit HUD's warning
+/// sounds laid out as a Halo 2 `hudg`. A build for the Halo 1 sandbox copies
+/// them over Halo 2's (`workspace::sandbox_globals`).
+///
+/// V: every Halo 1 offset read on Blood Gulch's `globals\globals` and
+/// `ui\hud\cyborg_mp` (Xbox disc), every Halo 2 offset on `shared.map`'s
+/// `globals\globals`, `ui\hud\default` and `multiplayer\multiplayer_globals`.
+pub mod sounds {
+    // ---- Halo 1 ----
 
-/// Puts every player control element's crosshair location at Halo 1's
-/// ([`HALO1_CROSSHAIR`]) in the globals of `set` (pinned). Returns how many
-/// elements changed.
-pub fn centre_crosshair(set: &mut TagSet) -> Result<usize> {
-    let globals = set.globals;
-    let tag = set
-        .tag_mut(globals)
-        .ok_or(Error::Invalid("the set has no globals"))?;
-    let TagPayload::Pinned { address, bytes } = &mut tag.payload else {
-        return Err(Error::Invalid("the base globals should be pinned"));
-    };
-    centre_crosshair_in(bytes, *address)
-}
+    /// `matg +0xf8`: the global sounds, one 16-byte `snd!` reference per
+    /// element. V: two, `sound\sfx\impulse\coolant\enter_water` and
+    /// `exit_water`.
+    pub const H1_SOUNDS: usize = 0xf8;
+    pub const H1_SOUND_SIZE: usize = 0x10;
+    /// A grenade element's throwing effect (`effe`, 16-byte reference). V:
+    /// `weapons\frag grenade\effects\throw`, whose sound is `throwgren`.
+    pub const H1_GRENADE_THROWING_EFFECT: usize = 0x4;
+    /// `matg +0x164`: multiplayer information, one element of `0xa0`; its
+    /// sounds block at `+0x5c`, one 16-byte `snd!` reference per element
+    /// in the order of [`mp`].
+    pub const H1_MULTIPLAYER: usize = 0x164;
+    pub const H1_MULTIPLAYER_SIZE: usize = 0xa0;
+    pub const H1_MULTIPLAYER_SOUNDS: usize = 0x5c;
+    /// `matg +0x188`: falling damage, one element of `0x98`: the harmful
+    /// falling distance (two `f32`) at `+0x8`, the maximum at `+0x28`, and
+    /// six `jpt!` references: falling, distance, vehicle hit environment,
+    /// vehicle killed unit, vehicle collision, flaming death. V: (3, 6),
+    /// 16.5, `globals\falling` .. `globals\flaming_death`.
+    pub const H1_FALLING: usize = 0x188;
+    pub const H1_FALLING_SIZE: usize = 0x98;
+    pub const H1_HARMFUL_FALL: usize = 0x8;
+    pub const H1_MAXIMUM_FALL: usize = 0x28;
+    pub const H1_FALLING_DAMAGE: [usize; 6] = [0x10, 0x2c, 0x3c, 0x4c, 0x5c, 0x6c];
+    /// `unhi +0x3c0`: the unit HUD's warning sounds, elements of `0x38`: a
+    /// 16-byte `snd!` or `lsnd` reference, the conditions it is latched to
+    /// (`u32`, `+0x10`) and its scale (`f32`, `+0x14`). V on
+    /// `ui\hud\cyborg_mp`: `shield_hit` 2, `shield_charge` 1, `shield_low`
+    /// 4, `shield_depleted` 8, `health_low_heart` 0x10, scale 0.
+    pub const H1_WARNING_SOUNDS: usize = 0x3c0;
+    pub const H1_WARNING_SOUND_SIZE: usize = 0x38;
+    pub const H1_WARNING_LATCHED: usize = 0x10;
+    pub const H1_WARNING_SCALE: usize = 0x14;
 
-/// [`centre_crosshair`] on the globals' bytes, whose first byte is at
-/// virtual `address`. The block must lie in the bytes.
-pub fn centre_crosshair_in(bytes: &mut [u8], address: u32) -> Result<usize> {
-    let word = |b: &[u8], at: usize| -> Result<u32> {
-        b.get(at..at + 4)
-            .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
-            .ok_or(Error::Invalid("the globals are too short"))
-    };
-    let count = word(bytes, PLAYER_CONTROL)? as usize;
-    if count == 0 {
-        return Ok(0);
+    // ---- Halo 2 ----
+
+    /// The root sizes the sheets are laid out at (`tags/src/defs`).
+    pub const MATG_SIZE: usize = 0x284;
+    pub const HUDG_SIZE: usize = 0x488;
+    /// `matg +0xe0`: the global sounds, one 8-byte reference per element.
+    /// V: two elements, both null on every retail base. S: the block is
+    /// Halo 1's (same count, same place in the field order), so element 0
+    /// is entering water and element 1 leaving it.
+    pub const SOUNDS: usize = 0xe0;
+    pub const SOUND_SIZE: usize = 0x8;
+    /// A grenade element's throwing effect (`effe`). V:
+    /// `sound\weapons\frag_grenade\frag_throw`.
+    pub const GRENADE_THROWING_EFFECT: usize = 0x4;
+    /// `matg +0x128`: multiplayer information (`0x98`); its sounds block at
+    /// `+0x30`. V: empty on `shared.map`. The sheet keeps Halo 1's
+    /// multiplayer sounds here, in Halo 1's order; a build never copies
+    /// them to the globals (Halo 2 speaks through the events, [`EVENTS`]).
+    pub const MULTIPLAYER: usize = 0x128;
+    pub const MULTIPLAYER_SIZE: usize = 0x98;
+    pub const MULTIPLAYER_SOUNDS: usize = 0x30;
+    /// `matg +0x140`: falling damage (`0x68`), Halo 1's fields in Halo 1's
+    /// order: harmful distance `+0x8`, the six `jpt!` at [`FALLING_DAMAGE`],
+    /// the maximum `+0x20`, and at `+0x5c` the three speeds an object falls
+    /// those distances at (maximum, harmful low, harmful high). V on
+    /// `shared.map`: (6, 10), 14, speeds 9.478, 6.205, 8.010, which are
+    /// `sqrt(2 g d)` for one `g` (3.208); Halo 1's are the same in world
+    /// units per tick.
+    pub const FALLING: usize = 0x140;
+    pub const FALLING_SIZE: usize = 0x68;
+    pub const HARMFUL_FALL: usize = 0x8;
+    pub const MAXIMUM_FALL: usize = 0x20;
+    pub const FALLING_DAMAGE: [usize; 6] = [0x10, 0x24, 0x2c, 0x34, 0x3c, 0x44];
+    pub const FALL_SPEEDS: usize = 0x5c;
+    /// `hudg +0x418`: the HUD's sound cues (`0x18`): the Spartan's sound,
+    /// the conditions it is latched to (`u32` `+0x8`, the same bits as
+    /// Halo 1's), its scale (`+0xc`) and the Elite's sound (`+0x10`). V on
+    /// `ui\hud\default`: `shield_hit` 2, `shield_charge` 1, `shield_low` 4,
+    /// `shield_depleted` 8, rocket tracking 0x100 and locked 0x200.
+    pub const SOUND_CUES: usize = 0x418;
+    pub const SOUND_CUE_SIZE: usize = 0x18;
+    pub const CUE_SPARTAN: usize = 0x0;
+    pub const CUE_LATCHED: usize = 0x8;
+    pub const CUE_SCALE: usize = 0xc;
+    pub const CUE_ELITE: usize = 0x10;
+
+    /// `mulg +0x8`: the runtime element; its event blocks (each element a
+    /// response of [`EVENT_SIZE`]) from `+0x98` to `+0xe8`.
+    pub const MULG_RUNTIME: u32 = 0x8;
+    pub const GENERAL_EVENTS: u32 = 0x98;
+    pub const FLAVOR_EVENTS: u32 = 0xa0;
+    pub const SLAYER_EVENTS: u32 = 0xa8;
+    pub const CTF_EVENTS: u32 = 0xb0;
+    pub const ODDBALL_EVENTS: u32 = 0xb8;
+    pub const KING_EVENTS: u32 = 0xc8;
+    pub const ASSAULT_EVENTS: u32 = 0xe8;
+    /// Every event block of the runtime element (V: `+0xc0` and `+0xd0`
+    /// are empty on `shared.map`, `+0xd8` Juggernaut's, `+0xe0`
+    /// Territories').
+    pub const EVENT_BLOCKS: [u32; 11] = [0x98, 0xa0, 0xa8, 0xb0, 0xb8, 0xc0, 0xc8, 0xd0, 0xd8, 0xe0, 0xe8];
+    /// A response: the event (`u16` `+0x4`) and its sound in nine
+    /// languages (8-byte `snd!` references from `+0x44`; V: English,
+    /// Japanese, German, French, Spanish, Italian, Korean, Chinese, and a
+    /// ninth that is null everywhere).
+    pub const EVENT_SIZE: usize = 0xa8;
+    pub const EVENT_TYPE: usize = 0x4;
+    pub const EVENT_SOUNDS: usize = 0x44;
+    pub const EVENT_SOUND_COUNT: usize = 9;
+
+    /// Halo 1's multiplayer sounds, in the order of its sounds block
+    /// (V: Blood Gulch's 43 references, by name).
+    pub mod mp {
+        pub const PLAY_BALL: usize = 0;
+        pub const GAME_OVER: usize = 1;
+        pub const ONE_MINUTE_TO_WIN: usize = 2;
+        pub const THIRTY_SECONDS_TO_WIN: usize = 3;
+        pub const DOUBLE_KILL: usize = 14;
+        pub const TRIPLE_KILL: usize = 15;
+        pub const KILLTACULAR: usize = 16;
+        pub const RUNNING_RIOT: usize = 17;
+        pub const KILLING_SPREE: usize = 18;
+        pub const ODDBALL: usize = 19;
+        pub const SLAYER: usize = 21;
+        pub const CAPTURE_THE_FLAG: usize = 22;
+        pub const COUNTDOWN_TIMER: usize = 26;
+        pub const TELEPORTER_ACTIVATE: usize = 27;
+        pub const FLAG_FAILURE: usize = 28;
+        pub const COUNTDOWN_FOR_RESPAWN: usize = 29;
+        pub const HILL_MOVE: usize = 30;
+        pub const PLAYER_RESPAWN: usize = 31;
+        pub const KING_OF_THE_HILL: usize = 36;
+        pub const HILL_CONTESTED: usize = 39;
+        pub const HILL_CONTROLLED: usize = 40;
+        /// Each element's sound, by its file name on the disc.
+        pub const NAMES: [&str; 43] = [
+            "play_ball",
+            "game_over",
+            "one_minute_to_win",
+            "30_seconds_to_win",
+            "red_team_minute_to_win",
+            "red_team_30_to_win",
+            "blue_team_minute_to_win",
+            "blue_team_30_to_win",
+            "blue_team_has_the_flag",
+            "blue_team_flag_returned",
+            "blue_team_score",
+            "red_team_has_the_flag",
+            "red_team_flag_returned",
+            "red_team_score",
+            "double_kill",
+            "triple_kill",
+            "killtacular",
+            "running_riot",
+            "killing_spree",
+            "oddball",
+            "race",
+            "slayer",
+            "capture_the_flag",
+            "warthog",
+            "ghost",
+            "scorpion",
+            "countdown_timer",
+            "teleporter_activate",
+            "flag_failure",
+            "countdown_for_respawn",
+            "hill_move",
+            "player_respawn",
+            "team_king_of_the_hill",
+            "team_oddball",
+            "team_race",
+            "team_slayer",
+            "king_of_the_hill",
+            "blue_team_ctf",
+            "red_team_ctf",
+            "hill_contested",
+            "hill_controlled",
+            "hill_occupied",
+            "countdown_timer_end",
+        ];
+        pub const COUNT: usize = NAMES.len();
     }
-    let first = word(bytes, PLAYER_CONTROL + 4)?
-        .checked_sub(address)
-        .ok_or(Error::Invalid("the player control lies outside the globals"))? as usize;
-    if first + count * PLAYER_CONTROL_SIZE > bytes.len() {
-        return Err(Error::Invalid("the player control lies outside the globals"));
+
+    /// Halo 2's multiplayer event responses Halo 1 has a line for: (event
+    /// block of the runtime element, event, Halo 1's sound in [`mp`]). A
+    /// response of any other event gets no sound in a Halo 1 build: Halo 1
+    /// says nothing there. Each row is read off the response's English
+    /// sound on `shared.map` (V), named in the comment.
+    pub const EVENTS: &[(u32, u16, usize)] = &[
+        (GENERAL_EVENTS, 3, mp::GAME_OVER),              // general\misc\game_over
+        (GENERAL_EVENTS, 4, mp::GAME_OVER),              // general\misc\game_over
+        (GENERAL_EVENTS, 19, mp::GAME_OVER),             // general\misc\game_over
+        (GENERAL_EVENTS, 7, mp::ONE_MINUTE_TO_WIN),      // countdown\one_min_to_win
+        (GENERAL_EVENTS, 8, mp::ONE_MINUTE_TO_WIN),      // countdown\one_min_to_win (team)
+        (GENERAL_EVENTS, 9, mp::THIRTY_SECONDS_TO_WIN),  // countdown\thirty_sec_to_win
+        (GENERAL_EVENTS, 10, mp::THIRTY_SECONDS_TO_WIN), // countdown\thirty_sec_to_win (team)
+        (GENERAL_EVENTS, 20, mp::COUNTDOWN_FOR_RESPAWN), // game_sfx\multiplayer\countdown_for_respawn
+        (GENERAL_EVENTS, 21, mp::PLAYER_RESPAWN),        // game_sfx\multiplayer\player_respawn
+        (GENERAL_EVENTS, 22, mp::TELEPORTER_ACTIVATE),   // game_sfx\multiplayer\teleporter_activate
+        (FLAVOR_EVENTS, 0, mp::DOUBLE_KILL),             // flavor\double_kill
+        (FLAVOR_EVENTS, 1, mp::TRIPLE_KILL),             // flavor\triple_kill
+        (FLAVOR_EVENTS, 2, mp::KILLTACULAR),             // flavor\killtacular
+        (FLAVOR_EVENTS, 3, mp::KILLING_SPREE),           // flavor\killing_spree
+        (FLAVOR_EVENTS, 4, mp::RUNNING_RIOT),            // flavor\running_riot
+        (SLAYER_EVENTS, 0, mp::SLAYER),                  // games\names\slayer
+        (CTF_EVENTS, 0, mp::CAPTURE_THE_FLAG),           // games\names\capture_the_flag
+        (CTF_EVENTS, 7, mp::FLAG_FAILURE),               // game_sfx\multiplayer\flag_failure
+        (CTF_EVENTS, 8, mp::COUNTDOWN_TIMER),            // game_sfx\multiplayer\countdown_timer
+        (CTF_EVENTS, 9, mp::HILL_MOVE),                  // game_sfx\multiplayer\hill_move
+        (CTF_EVENTS, 13, mp::FLAG_FAILURE),              // game_sfx\multiplayer\flag_failure
+        (ODDBALL_EVENTS, 0, mp::ODDBALL),                // games\names\oddball
+        (ODDBALL_EVENTS, 4, mp::PLAY_BALL),              // games\oddball\play_ball
+        (KING_EVENTS, 0, mp::KING_OF_THE_HILL),          // games\names\king_of_the_hill
+        (KING_EVENTS, 1, mp::HILL_CONTROLLED),           // games\king\hill_controlled
+        (KING_EVENTS, 5, mp::HILL_CONTROLLED),           // games\king\hill_controlled
+        (KING_EVENTS, 2, mp::HILL_CONTESTED),            // games\king\hill_contested
+        (KING_EVENTS, 6, mp::HILL_CONTESTED),            // games\king\hill_contested
+        (KING_EVENTS, 4, mp::HILL_MOVE),                 // games\king\hill_moved
+        (ASSAULT_EVENTS, 7, mp::FLAG_FAILURE),           // game_sfx\multiplayer\flag_failure
+        (ASSAULT_EVENTS, 8, mp::COUNTDOWN_TIMER),        // game_sfx\multiplayer\countdown_timer
+        (ASSAULT_EVENTS, 9, mp::HILL_MOVE),              // game_sfx\multiplayer\hill_move
+    ];
+
+    /// Halo 1's line for a response of `event` in event block `block`.
+    pub fn line_for(block: u32, event: u16) -> Option<usize> {
+        EVENTS
+            .iter()
+            .find(|(b, e, _)| *b == block && *e == event)
+            .map(|(_, _, line)| *line)
     }
-    let mut want = [0u8; 8];
-    want[..4].copy_from_slice(&HALO1_CROSSHAIR[0].to_le_bytes());
-    want[4..].copy_from_slice(&HALO1_CROSSHAIR[1].to_le_bytes());
-    let mut changed = 0;
-    for e in 0..count {
-        let at = first + e * PLAYER_CONTROL_SIZE + CROSSHAIR_LOCATION;
-        if bytes[at..at + 8] != want {
-            bytes[at..at + 8].copy_from_slice(&want);
-            changed += 1;
+
+    /// The speeds an object falls `[maximum, harmful low, harmful high]`
+    /// at, under the gravity `speeds` were found with for the distances
+    /// `maximum` and `harmful` (Halo 2's own fields): `sqrt(2 g d)`, with
+    /// `g = speed(maximum)^2 / (2 maximum)`. `None` when the old fields
+    /// give no gravity (a zero or non-finite maximum or speed).
+    pub fn fall_speeds(
+        speeds: [f32; 3],
+        maximum: f32,
+        new_harmful: [f32; 2],
+        new_maximum: f32,
+    ) -> Option<[f32; 3]> {
+        let g = speeds[0] * speeds[0] / (2.0 * maximum);
+        if !(g.is_finite() && g > 0.0) {
+            return None;
         }
+        let at = |d: f32| (2.0 * g * d.max(0.0)).sqrt();
+        Some([at(new_maximum), at(new_harmful[0]), at(new_harmful[1])])
     }
-    Ok(changed)
 }
 
 #[cfg(test)]
@@ -394,23 +590,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_crosshair_is_centred_and_the_rest_of_player_control_kept() {
-        let address: u32 = 0x8000_1000;
-        let mut b = vec![0u8; 0x300 + PLAYER_CONTROL_SIZE];
-        b[PLAYER_CONTROL..PLAYER_CONTROL + 4].copy_from_slice(&1u32.to_le_bytes());
-        b[PLAYER_CONTROL + 4..PLAYER_CONTROL + 8].copy_from_slice(&(address + 0x300).to_le_bytes());
-        let at = 0x300 + CROSSHAIR_LOCATION;
-        // Halo 2's (V): 0.165 below; the slowdown at +0 is kept.
-        b[at + 4..at + 8].copy_from_slice(&0.165f32.to_le_bytes());
-        b[0x300..0x304].copy_from_slice(&0.5f32.to_le_bytes());
-        assert_eq!(centre_crosshair_in(&mut b, address).unwrap(), 1);
-        let f = |o: usize| f32::from_le_bytes(b[o..o + 4].try_into().unwrap());
-        assert_eq!([f(at), f(at + 4)], HALO1_CROSSHAIR);
-        assert_eq!(f(0x300), 0.5);
-        assert_eq!(centre_crosshair_in(&mut b, address).unwrap(), 0, "already centred");
-        assert!(centre_crosshair_in(&mut b, address + 0x1000).is_err());
-        b[PLAYER_CONTROL..PLAYER_CONTROL + 4].copy_from_slice(&0u32.to_le_bytes());
-        assert_eq!(centre_crosshair_in(&mut b, address).unwrap(), 0, "no block");
+    fn every_halo1_line_named_by_an_event_is_in_its_sounds_block() {
+        use sounds::{EVENTS, mp};
+        assert_eq!(mp::COUNT, 43);
+        for (block, event, line) in EVENTS {
+            assert!(*line < mp::COUNT, "{block:#x} {event}: line {line}");
+            assert!(sounds::EVENT_BLOCKS.contains(block));
+            // One row per (block, event): the first would hide the second.
+            let n = EVENTS.iter().filter(|(b, e, _)| b == block && e == event).count();
+            assert_eq!(n, 1, "{block:#x} {event} twice");
+        }
+        assert_eq!(mp::NAMES[mp::DOUBLE_KILL], "double_kill");
+        assert_eq!(mp::NAMES[mp::KING_OF_THE_HILL], "king_of_the_hill");
+        assert_eq!(mp::NAMES[mp::HILL_CONTROLLED], "hill_controlled");
+        assert_eq!(mp::NAMES[mp::PLAYER_RESPAWN], "player_respawn");
+        assert_eq!(sounds::line_for(sounds::FLAVOR_EVENTS, 4), Some(mp::RUNNING_RIOT));
+        // "Killing frenzy" is Halo 2's alone.
+        assert_eq!(sounds::line_for(sounds::FLAVOR_EVENTS, 7), None);
+    }
+
+    #[test]
+    fn fall_speeds_keep_halo2s_gravity_for_halo1s_distances() {
+        // Halo 2's retail fields (shared.map): 14, (6, 10) at 9.478, 6.205, 8.010.
+        let s = sounds::fall_speeds([9.478, 6.205, 8.010], 14.0, [3.0, 6.0], 16.5).unwrap();
+        let g = 9.478f32 * 9.478 / 28.0;
+        assert!((s[0] - (2.0 * g * 16.5).sqrt()).abs() < 1e-4);
+        assert!((s[1] - (2.0 * g * 3.0).sqrt()).abs() < 1e-4);
+        assert!((s[2] - (2.0 * g * 6.0).sqrt()).abs() < 1e-4);
+        // The old fields give back their own speeds.
+        let same = sounds::fall_speeds([9.478, 6.205, 8.010], 14.0, [6.0, 10.0], 14.0).unwrap();
+        assert!((same[1] - 6.205).abs() < 2e-3 && (same[2] - 8.010).abs() < 2e-3);
+        assert_eq!(sounds::fall_speeds([0.0, 0.0, 0.0], 14.0, [3.0, 6.0], 16.5), None);
+        assert_eq!(sounds::fall_speeds([9.0, 0.0, 0.0], 0.0, [3.0, 6.0], 16.5), None);
     }
 
     /// Invented globals: four representations right after a 0x284 root.

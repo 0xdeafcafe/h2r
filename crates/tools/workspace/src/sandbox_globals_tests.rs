@@ -1,0 +1,433 @@
+//! Halo 1's global sounds copied over a build's globals, on invented trees
+//! (docs/tools/h1/assets/global-sounds.md). No game data.
+
+use std::collections::BTreeSet;
+
+use h1convert::globals::sounds::mp;
+use map::FourCC;
+use tags::defs::{Val, default_record, encode};
+use tags::repo::{Body, LooseTag, RawRes, Region, TagSource};
+
+use super::*;
+use crate::edit::def_of;
+use crate::sandbox::{Sandbox, resolve};
+use crate::sandbox_source::SandboxSource;
+
+fn k(group: &[u8; 4], path: &str) -> TagKey {
+    TagKey::new(FourCC(*group), path)
+}
+
+/// Trees built node by node.
+struct T(Tree);
+
+impl T {
+    fn new(root: usize) -> Self {
+        T(Tree {
+            region: Region::Metadata,
+            nodes: vec![Node { bytes: vec![0; root], count: 1, size: root as u32, align: 4, fields: Vec::new() }],
+            raws: Vec::new(),
+            losses: Vec::new(),
+        })
+    }
+
+    /// A block of `count` elements of `size` at `at` of `parent`, filled
+    /// with `fill`.
+    fn block(&mut self, parent: usize, at: usize, count: usize, size: usize, fill: u8) -> usize {
+        let c = self.0.nodes.len();
+        self.0.nodes.push(Node {
+            bytes: vec![fill; count * size],
+            count: count as u32,
+            size: size as u32,
+            align: 4,
+            fields: Vec::new(),
+        });
+        let p = &mut self.0.nodes[parent];
+        p.bytes[at..at + 4].copy_from_slice(&(count as u32).to_le_bytes());
+        p.fields.push((at as u32, Value::Block(c as u32)));
+        p.fields.sort_by_key(|f| f.0);
+        c
+    }
+
+    fn reference(&mut self, n: usize, at: usize, key: &TagKey) {
+        set_ref(&mut self.0.nodes[n], at, Some(key));
+    }
+
+    fn put(&mut self, n: usize, at: usize, w: &[u8]) {
+        self.0.nodes[n].bytes[at..at + w.len()].copy_from_slice(w);
+    }
+
+    fn loose(self, key: TagKey) -> LooseTag {
+        LooseTag { key, body: Body::Tree(self.0) }
+    }
+}
+
+fn f32_at(node: &Node, at: usize) -> f32 {
+    f32::from_le_bytes(node.bytes[at..at + 4].try_into().unwrap())
+}
+
+/// Every key the tree's nodes name, the root's reach or not.
+fn named(tree: &Tree) -> BTreeSet<TagKey> {
+    LooseTag { key: k(b"test", "t"), body: Body::Tree(tree.clone()) }
+        .references()
+        .into_iter()
+        .collect()
+}
+
+/// A null sound slot as retail writes one: the group word kept, the
+/// datum `0xffffffff`.
+fn is_empty_slot(node: &Node, at: usize) -> bool {
+    ref_at(node, at).is_none() && node.bytes[at + 4..at + 8] == [0xff; 4]
+}
+
+// ---- the globals ----
+
+const H2_FRAG: &str = r"objects\weapons\grenade\frag_grenade\frag_grenade";
+
+/// Halo 2's globals as the build reads them: two empty water sounds, two
+/// grenade rows, falling damage at Halo 2's retail values.
+fn h2_globals() -> Tree {
+    let mut t = T::new(s::MATG_SIZE);
+    t.block(0, s::SOUNDS, 2, s::SOUND_SIZE, 0xff);
+    let g = t.block(0, GRENADES, 2, GRENADE_SIZE, 0);
+    for i in 0..2 {
+        let e = i * GRENADE_SIZE;
+        t.put(g, e, &2i16.to_le_bytes());
+        t.put(g, e + 0xc, &[0xab; 4]); // a field the copy leaves alone
+        t.reference(g, e + s::GRENADE_THROWING_EFFECT, &k(b"effe", r"sound\weapons\frag_grenade\frag_throw"));
+        t.reference(g, e + GRENADE_EQUIPMENT, &k(b"eqip", H2_FRAG));
+        t.reference(g, e + GRENADE_PROJECTILE, &k(b"proj", H2_FRAG));
+    }
+    let f = t.block(0, s::FALLING, 1, s::FALLING_SIZE, 0);
+    t.put(f, s::HARMFUL_FALL, &6.0f32.to_le_bytes());
+    t.put(f, s::HARMFUL_FALL + 4, &10.0f32.to_le_bytes());
+    t.put(f, s::MAXIMUM_FALL, &14.0f32.to_le_bytes());
+    for (d, v) in [9.478f32, 6.205, 8.010].into_iter().enumerate() {
+        t.put(f, s::FALL_SPEEDS + 4 * d, &v.to_le_bytes());
+    }
+    for at in s::FALLING_DAMAGE {
+        t.reference(f, at, &k(b"jpt!", r"globals\falling"));
+    }
+    t.0
+}
+
+fn h1(group: &[u8; 4], path: &str) -> TagKey {
+    k(group, &format!(r"halo1\{path}"))
+}
+
+/// The globals sheet as `h1objects::globals_sheet` lays it out.
+fn sheet() -> Tree {
+    let mut t = T::new(s::MATG_SIZE);
+    let n = t.block(0, s::SOUNDS, 2, s::SOUND_SIZE, 0xff);
+    t.reference(n, 0, &h1(b"snd!", r"sound\sfx\impulse\coolant\enter_water"));
+    t.reference(n, 8, &h1(b"snd!", r"sound\sfx\impulse\coolant\exit_water"));
+    let g = t.block(0, GRENADES, 2, GRENADE_SIZE, 0xff);
+    for (i, name) in ["frag grenade", "plasma grenade"].into_iter().enumerate() {
+        let e = i * GRENADE_SIZE;
+        t.put(g, e, &(4 - i as i16).to_le_bytes());
+        t.reference(g, e + s::GRENADE_THROWING_EFFECT, &h1(b"effe", &format!(r"weapons\{name}\effects\throw")));
+        t.reference(g, e + GRENADE_EQUIPMENT, &h1(b"eqip", &format!(r"weapons\{name}\{name}")));
+        t.reference(g, e + GRENADE_PROJECTILE, &h1(b"proj", &format!(r"weapons\{name}\{name}")));
+    }
+    let m = t.block(0, s::MULTIPLAYER, 1, s::MULTIPLAYER_SIZE, 0);
+    let sounds = t.block(m, s::MULTIPLAYER_SOUNDS, mp::COUNT, s::SOUND_SIZE, 0xff);
+    for (i, name) in mp::NAMES.iter().enumerate() {
+        t.reference(sounds, i * s::SOUND_SIZE, &h1(b"snd!", &format!(r"sound\dialog\multiplayer1\{name}")));
+    }
+    let f = t.block(0, s::FALLING, 1, s::FALLING_SIZE, 0);
+    t.put(f, s::HARMFUL_FALL, &3.0f32.to_le_bytes());
+    t.put(f, s::HARMFUL_FALL + 4, &6.0f32.to_le_bytes());
+    t.put(f, s::MAXIMUM_FALL, &16.5f32.to_le_bytes());
+    let names = ["falling", "distance", "vehicle_hit_environment", "vehicle_killed_unit", "vehicle_collision", "flaming_death"];
+    for (at, name) in s::FALLING_DAMAGE.into_iter().zip(names) {
+        t.reference(f, at, &h1(b"jpt!", &format!(r"globals\{name}")));
+    }
+    t.0
+}
+
+#[test]
+fn the_globals_take_halo1s_water_sounds_grenades_and_falling_damage() {
+    let mut build = h2_globals();
+    let sheet = sheet();
+    let gone = h1(b"proj", r"weapons\plasma grenade\plasma grenade");
+    let mut out = Copied::default();
+    copy_globals(&mut build, &sheet, &mut |k: &TagKey| *k != gone, &mut out);
+
+    let sounds = &build.nodes[child(&build, 0, s::SOUNDS as u32).unwrap()];
+    assert_eq!(ref_at(sounds, 0), Some(h1(b"snd!", r"sound\sfx\impulse\coolant\enter_water")));
+    assert_eq!(ref_at(sounds, 8), Some(h1(b"snd!", r"sound\sfx\impulse\coolant\exit_water")));
+
+    let g = &build.nodes[child(&build, 0, GRENADES as u32).unwrap()];
+    assert_eq!(g.count, 2);
+    assert_eq!(i16::from_le_bytes([g.bytes[0], g.bytes[1]]), 4);
+    assert_eq!(i16::from_le_bytes([g.bytes[GRENADE_SIZE], g.bytes[GRENADE_SIZE + 1]]), 3);
+    assert_eq!(ref_at(g, s::GRENADE_THROWING_EFFECT), Some(h1(b"effe", r"weapons\frag grenade\effects\throw")));
+    assert_eq!(ref_at(g, GRENADE_EQUIPMENT), Some(h1(b"eqip", r"weapons\frag grenade\frag grenade")));
+    assert_eq!(ref_at(g, GRENADE_PROJECTILE), Some(h1(b"proj", r"weapons\frag grenade\frag grenade")));
+    assert_eq!(g.bytes[0xc..0x10], [0xab; 4], "the rest of the row stays Halo 2's");
+    // The plasma grenade's projectile is not in the store: empty, named.
+    assert!(is_empty_slot(g, GRENADE_SIZE + GRENADE_PROJECTILE));
+    assert_eq!(out.missing, vec![gone]);
+
+    let f = &build.nodes[child(&build, 0, s::FALLING as u32).unwrap()];
+    assert_eq!((f32_at(f, s::HARMFUL_FALL), f32_at(f, s::HARMFUL_FALL + 4)), (3.0, 6.0));
+    assert_eq!(f32_at(f, s::MAXIMUM_FALL), 16.5);
+    let g2 = 9.478f32 * 9.478 / 28.0;
+    for (d, dist) in [16.5f32, 3.0, 6.0].into_iter().enumerate() {
+        assert!((f32_at(f, s::FALL_SPEEDS + 4 * d) - (2.0 * g2 * dist).sqrt()).abs() < 1e-4);
+    }
+    assert_eq!(ref_at(f, s::FALLING_DAMAGE[0]), Some(h1(b"jpt!", r"globals\falling")));
+    assert_eq!(ref_at(f, s::FALLING_DAMAGE[5]), Some(h1(b"jpt!", r"globals\flaming_death")));
+
+    // Nothing Halo 2's is left in the copied fields, nor in a node the
+    // root no longer reaches.
+    let left = named(&build);
+    assert!(!left.contains(&k(b"proj", H2_FRAG)), "{left:?}");
+    assert!(!left.iter().any(|k| k.group == FourCC(*b"jpt!") && !k.path.starts_with("halo1")));
+    assert!(out.notes.is_empty(), "{:?}", out.notes);
+}
+
+#[test]
+fn prune_drops_unreached_nodes_and_renumbers_the_rest() {
+    let mut t = T::new(0x10);
+    let a = t.block(0, 0, 1, 8, 0);
+    let b = t.block(a, 0, 1, 8, 0);
+    t.reference(b, 0, &k(b"snd!", "kept"));
+    let mut tree = t.0;
+    // An orphan between the root and its children.
+    tree.nodes.insert(1, Node { bytes: vec![0; 8], count: 1, size: 8, align: 4, fields: vec![(4, Value::Ref(k(b"snd!", "orphan")))] });
+    for n in &mut tree.nodes {
+        for (_, v) in &mut n.fields {
+            if let Value::Block(c) = v
+                && *c >= 1
+            {
+                *c += 1;
+            }
+        }
+    }
+    prune(&mut tree);
+    assert_eq!(tree.nodes.len(), 3);
+    assert_eq!(named(&tree), BTreeSet::from([k(b"snd!", "kept")]));
+    let a = child(&tree, 0, 0).unwrap();
+    let b = child(&tree, a, 0).unwrap();
+    assert_eq!(ref_at(&tree.nodes[b], 0), Some(k(b"snd!", "kept")));
+}
+
+// ---- the announcer ----
+
+/// A response of `event` whose nine slots name `sound` (or are empty).
+fn response(node: &mut Node, e: usize, event: u16, sound: Option<&TagKey>) {
+    let at = e * s::EVENT_SIZE;
+    node.bytes[at + s::EVENT_TYPE..at + s::EVENT_TYPE + 2].copy_from_slice(&event.to_le_bytes());
+    for j in 0..s::EVENT_SOUND_COUNT {
+        let slot = at + s::EVENT_SOUNDS + 8 * j;
+        node.bytes[slot..slot + 4].copy_from_slice(&FourCC(*b"snd!").as_u32().to_le_bytes());
+        set_ref(node, slot, sound);
+    }
+}
+
+/// Halo 2's multiplayer globals: general events (game over, gained the
+/// lead) and flavor events (double kill, killing frenzy).
+fn h2_mulg() -> Tree {
+    let mut t = T::new(0x10);
+    let rt = t.block(0, s::MULG_RUNTIME as usize, 1, 0x100, 0);
+    let general = t.block(rt, s::GENERAL_EVENTS as usize, 2, s::EVENT_SIZE, 0);
+    let flavor = t.block(rt, s::FLAVOR_EVENTS as usize, 2, s::EVENT_SIZE, 0);
+    let h2 = |name: &str| k(b"snd!", &format!(r"sound\dialog\multiplayer\{name}"));
+    response(&mut t.0.nodes[general], 0, 3, Some(&h2("game_over")));
+    response(&mut t.0.nodes[general], 1, 25, Some(&h2("gained_the_lead")));
+    response(&mut t.0.nodes[flavor], 0, 0, Some(&h2("double_kill")));
+    response(&mut t.0.nodes[flavor], 1, 7, Some(&h2("kill_frenzy")));
+    t.0
+}
+
+#[test]
+fn every_announcer_line_is_halo1s_or_none() {
+    let mut mulg = h2_mulg();
+    let lines = halo1_lines(&sheet());
+    assert_eq!(lines.len(), mp::COUNT);
+    let double = lines[mp::DOUBLE_KILL].clone().unwrap();
+    let game_over = lines[mp::GAME_OVER].clone().unwrap();
+    let mut out = Copied::default();
+    copy_events(&mut mulg, &lines, &mut |_: &TagKey| true, &mut out);
+    let rt = child(&mulg, 0, s::MULG_RUNTIME).unwrap();
+    let general = &mulg.nodes[child(&mulg, rt, s::GENERAL_EVENTS).unwrap()];
+    let flavor = &mulg.nodes[child(&mulg, rt, s::FLAVOR_EVENTS).unwrap()];
+    for j in 0..s::EVENT_SOUND_COUNT {
+        let slot = s::EVENT_SOUNDS + 8 * j;
+        assert_eq!(ref_at(general, slot), Some(game_over.clone()), "slot {j}");
+        assert_eq!(ref_at(flavor, slot), Some(double.clone()), "slot {j}");
+        // Halo 1 has no "gained the lead" and no "killing frenzy".
+        assert!(is_empty_slot(general, s::EVENT_SIZE + slot));
+        assert!(is_empty_slot(flavor, s::EVENT_SIZE + slot));
+        assert_eq!(general.bytes[s::EVENT_SIZE + slot..s::EVENT_SIZE + slot + 4], FourCC(*b"snd!").as_u32().to_le_bytes());
+    }
+    assert_eq!((out.fields, out.silenced), (2, 2));
+    assert!(named(&mulg).iter().all(|k| k.path.starts_with("halo1")), "{:?}", named(&mulg));
+}
+
+#[test]
+fn a_halo1_line_the_store_lacks_leaves_its_responses_empty_and_named() {
+    let mut mulg = h2_mulg();
+    let lines = halo1_lines(&sheet());
+    let double = lines[mp::DOUBLE_KILL].clone().unwrap();
+    let mut out = Copied::default();
+    copy_events(&mut mulg, &lines, &mut |k: &TagKey| *k != double, &mut out);
+    assert_eq!(out.missing, vec![double]);
+    let rt = child(&mulg, 0, s::MULG_RUNTIME).unwrap();
+    let flavor = &mulg.nodes[child(&mulg, rt, s::FLAVOR_EVENTS).unwrap()];
+    assert!(is_empty_slot(flavor, s::EVENT_SOUNDS));
+}
+
+// ---- the alarms ----
+
+/// Halo 2's HUD globals' cues: shield hit, charge, low, depleted, rocket
+/// tracking.
+fn h2_hudg() -> Tree {
+    let mut t = T::new(s::HUDG_SIZE);
+    let c = t.block(0, s::SOUND_CUES, 5, s::SOUND_CUE_SIZE, 0);
+    for (i, (name, bits)) in
+        [("shield_hit", 2u32), ("shield_charge", 1), ("shield_low", 4), ("shield_depleted", 8), ("tracking", 0x100)]
+            .into_iter()
+            .enumerate()
+    {
+        let e = i * s::SOUND_CUE_SIZE;
+        t.reference(c, e + s::CUE_SPARTAN, &k(b"lsnd", &format!(r"sound\ui\{name}")));
+        t.reference(c, e + s::CUE_ELITE, &k(b"lsnd", &format!(r"sound\ui\{name}_dervish")));
+        t.put(c, e + s::CUE_LATCHED, &bits.to_le_bytes());
+    }
+    t.0
+}
+
+/// A unit HUD sheet with Halo 1's shield low and low-health heartbeat.
+fn alarms() -> Tree {
+    let mut t = T::new(s::HUDG_SIZE);
+    let c = t.block(0, s::SOUND_CUES, 2, s::SOUND_CUE_SIZE, 0);
+    for (i, (name, bits)) in [("shield_low", 4u32), ("health_low_heart", 0x10)].into_iter().enumerate() {
+        let e = i * s::SOUND_CUE_SIZE;
+        let key = h1(b"lsnd", &format!(r"sound\sfx\ui\{name}"));
+        t.reference(c, e + s::CUE_SPARTAN, &key);
+        t.reference(c, e + s::CUE_ELITE, &key);
+        t.put(c, e + s::CUE_LATCHED, &bits.to_le_bytes());
+    }
+    t.0
+}
+
+#[test]
+fn the_hud_alarms_are_the_player_unit_huds_and_no_more() {
+    let mut hudg = h2_hudg();
+    let mut out = Copied::default();
+    copy_cues(&mut hudg, &alarms(), &mut |_: &TagKey| true, &mut out);
+    let c = &hudg.nodes[child(&hudg, 0, s::SOUND_CUES as u32).unwrap()];
+    assert_eq!(c.count, 2);
+    let heart = h1(b"lsnd", r"sound\sfx\ui\health_low_heart");
+    let e = s::SOUND_CUE_SIZE;
+    assert_eq!(ref_at(c, e + s::CUE_SPARTAN), Some(heart.clone()));
+    assert_eq!(ref_at(c, e + s::CUE_ELITE), Some(heart));
+    assert_eq!(c.bytes[e + s::CUE_LATCHED..e + s::CUE_LATCHED + 4], 0x10u32.to_le_bytes());
+    // Halo 2's shield cues and rocket tracking are gone with their node.
+    assert!(named(&hudg).iter().all(|k| k.path.starts_with("halo1")), "{:?}", named(&hudg));
+    assert_eq!(out.fields, 2);
+
+    // A unit HUD with no warning sounds leaves the list empty.
+    let mut hudg = h2_hudg();
+    copy_cues(&mut hudg, &T::new(s::HUDG_SIZE).0, &mut |_: &TagKey| true, &mut Copied::default());
+    assert_eq!(child(&hudg, 0, s::SOUND_CUES as u32), None);
+    assert_eq!(hudg.nodes[0].bytes[s::SOUND_CUES..s::SOUND_CUES + 4], [0; 4]);
+    assert_eq!(hudg.nodes.len(), 1);
+}
+
+// ---- through the sandbox source ----
+
+#[derive(Default)]
+struct Mem(Vec<LooseTag>);
+
+impl TagSource for Mem {
+    fn keys(&self) -> Vec<TagKey> {
+        self.0.iter().map(|t| t.key.clone()).collect()
+    }
+    fn read(&mut self, key: &TagKey) -> tags::repo::Result<Option<LooseTag>> {
+        Ok(self.0.iter().find(|t| &t.key == key).cloned())
+    }
+    fn raw(&mut self, _: &RawRes) -> tags::repo::Result<Vec<u8>> {
+        Err(tags::repo::Error::Invalid("no raw".into()))
+    }
+    fn groups(&self) -> Vec<map::TagGroup> {
+        Vec::new()
+    }
+}
+
+const SANDBOX: &str = r"
+sandbox: bb
+name: B
+prefix: 'halo1\'
+health: halo1
+hud: halo1
+player:
+  multiplayer: { group: bipd, path: 'halo1\mp' }
+  campaign:    { group: bipd, path: 'halo1\camp' }
+  alarms:
+    multiplayer: { group: hudg, path: 'halo1\ui\hud\cyborg_mp' }
+    campaign:    { group: hudg, path: 'halo1\ui\hud\cyborg' }
+globals: { group: matg, path: 'halo1\globals\globals' }
+";
+
+/// A multiplayer level whose globals name the HUD globals; the store holds
+/// the sheets and every Halo 1 sound but the multiplayer alarm's heartbeat.
+fn level() -> (Mem, crate::sandbox::Resolved, TagKey, TagKey) {
+    let scnr = k(b"scnr", r"halo1\levels\test\test");
+    let matg = k(b"matg", r"globals\globals");
+    let hudg = k(b"hudg", r"ui\hud\default");
+    let mulg = k(b"mulg", r"multiplayer\multiplayer_globals");
+    let def = def_of(FourCC(*b"scnr")).unwrap();
+    let mut rec = default_record(def);
+    rec.set("scenario_type", Val::Int(1)).unwrap();
+    let scenario = encode(def, scnr.clone(), &rec, Region::Metadata).unwrap();
+    let mut globals = T::new(s::MATG_SIZE);
+    let ui = globals.block(0, 0x110, 1, 0x98, 0);
+    globals.reference(ui, 0x30, &hudg);
+    let mut tags = vec![
+        scenario,
+        globals.loose(matg.clone()),
+        LooseTag { key: hudg.clone(), body: Body::Tree(h2_hudg()) },
+        LooseTag { key: mulg.clone(), body: Body::Tree(h2_mulg()) },
+        LooseTag { key: k(b"matg", r"halo1\globals\globals"), body: Body::Tree(sheet()) },
+        LooseTag { key: k(b"hudg", r"halo1\ui\hud\cyborg_mp"), body: Body::Tree(alarms()) },
+        LooseTag { key: k(b"hudg", r"halo1\ui\hud\cyborg"), body: Body::Tree(T::new(s::HUDG_SIZE).0) },
+    ];
+    let mut held: BTreeSet<TagKey> = tags.iter().map(|t| t.key.clone()).collect();
+    held.extend([k(b"bipd", r"halo1\mp"), k(b"bipd", r"halo1\camp")]);
+    for t in [sheet(), alarms()] {
+        held.extend(named(&t));
+    }
+    held.remove(&h1(b"lsnd", r"sound\sfx\ui\health_low_heart"));
+    for key in &held {
+        if !tags.iter().any(|t| &t.key == key) {
+            tags.push(T::new(4).loose(key.clone()));
+        }
+    }
+    let set = resolve(vec![Sandbox::parse("bb.sandbox.yaml", SANDBOX).unwrap()], &held).unwrap();
+    (Mem(tags), set, scnr, matg)
+}
+
+#[test]
+fn a_halo1_build_reads_halo1s_announcer_and_its_units_alarms() {
+    let (mem, set, scnr, matg) = level();
+    let mut src = SandboxSource::new(mem, set, "bb", scnr, matg).unwrap();
+    let hud = src.read(&k(b"hudg", r"ui\hud\default")).unwrap().unwrap();
+    let Body::Tree(hud) = &hud.body else { panic!("tree") };
+    let c = &hud.nodes[child(hud, 0, s::SOUND_CUES as u32).unwrap()];
+    assert_eq!(c.count, 2);
+    assert_eq!(ref_at(c, s::CUE_SPARTAN), Some(h1(b"lsnd", r"sound\sfx\ui\shield_low")));
+    // The heartbeat the store lacks: empty, named.
+    assert!(is_empty_slot(c, s::SOUND_CUE_SIZE + s::CUE_SPARTAN));
+    assert_eq!(src.applied().missing, vec![h1(b"lsnd", r"sound\sfx\ui\health_low_heart")]);
+
+    let mulg = src.read(&k(b"mulg", r"multiplayer\multiplayer_globals")).unwrap().unwrap();
+    let Body::Tree(mulg) = &mulg.body else { panic!("tree") };
+    let rt = child(mulg, 0, s::MULG_RUNTIME).unwrap();
+    let flavor = &mulg.nodes[child(mulg, rt, s::FLAVOR_EVENTS).unwrap()];
+    assert_eq!(ref_at(flavor, s::EVENT_SOUNDS), Some(h1(b"snd!", r"sound\dialog\multiplayer1\double_kill")));
+    assert_eq!(src.applied().silenced, 2);
+    // Two cues, two responses with a Halo 1 line.
+    assert_eq!(src.applied().sheet_fields, 2 + 2);
+}

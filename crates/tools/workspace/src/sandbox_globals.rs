@@ -1,0 +1,305 @@
+//! A sandbox's global sounds in a build (docs/tools/h1/assets/global-sounds.md).
+//!
+//! The globals, multiplayer globals and HUD globals of a Halo 1 level's
+//! build are Halo 2's (the `shared` map's). A sandbox that names a globals
+//! sheet and unit HUD sheets (`h1objects::globals_sheet`) has their fields
+//! copied over Halo 2's as the build reads those tags
+//! ([`crate::sandbox_source`]):
+//!
+//! | Build tag | Fields | From the sheet |
+//! |---|---|---|
+//! | globals (`matg`) | global sounds `+0xe0` | entering and leaving water |
+//! | | each grenade row of `+0x100`: maximum, throwing effect, equipment, projectile | Halo 1's grenade rows, element for element |
+//! | | falling damage `+0x140`: harmful and maximum distance, the six damage effects, the fall speeds | Halo 1's distances and effects; the speeds worked out again under the build's own gravity ([`fall_speeds`](h1convert::globals::sounds::fall_speeds)) |
+//! | multiplayer globals (`mulg`) | every event response's nine sounds (runtime `+0x98`..`+0xe8`) | Halo 1's line for the event ([`EVENTS`](h1convert::globals::sounds::EVENTS)) in every language; none where Halo 1 has no line |
+//! | HUD globals (`hudg`) | the sound cues `+0x418` | the player unit HUD's warning sounds, in place of Halo 2's whole list |
+//!
+//! Every function works on the loose trees and leaves no node that the
+//! root does not reach ([`prune`]). A Halo 1 key the sheet names that the
+//! store lacks leaves its slot null and is listed in [`Copied::missing`];
+//! the caller logs it once. No slot keeps a Halo 2 sound in its place.
+
+use h1convert::globals::sounds as s;
+use h1convert::globals::{GRENADE_EQUIPMENT, GRENADE_MAXIMUM, GRENADE_PROJECTILE, GRENADE_SIZE, GRENADES};
+use tags::repo::{Node, TagKey, Tree, Value};
+
+/// What a copy did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Copied {
+    /// Fields and event responses given Halo 1's value.
+    pub fields: usize,
+    /// Event responses left with no sound: Halo 1 has no line for them.
+    pub silenced: usize,
+    /// Halo 1 tags a sheet names that the store lacks (each slot left
+    /// null), in the order met.
+    pub missing: Vec<TagKey>,
+    /// Fields left as they were, and why.
+    pub notes: Vec<String>,
+}
+
+/// Whether the store has a key.
+pub type Has<'a> = dyn FnMut(&TagKey) -> bool + 'a;
+
+/// The node of the block field at `at` of node `node`.
+pub fn child(tree: &Tree, node: usize, at: u32) -> Option<usize> {
+    tree.nodes.get(node)?.fields.iter().find_map(|(o, v)| match v {
+        Value::Block(c) if *o == at => Some(*c as usize),
+        _ => None,
+    })
+}
+
+/// The key of the 8-byte reference at `at` of `node` (`None`: null).
+pub fn ref_at(node: &Node, at: usize) -> Option<TagKey> {
+    node.fields.iter().find_map(|(o, v)| match v {
+        Value::Ref(k) if *o as usize == at + 4 => Some(k.clone()),
+        _ => None,
+    })
+}
+
+/// Sets the 8-byte reference at `at` of `node`: the key's group and the
+/// key, or, for none, the group word kept and the datum `0xffffffff` (the
+/// retail form of an empty sound slot).
+pub fn set_ref(node: &mut Node, at: usize, key: Option<&TagKey>) {
+    let datum = at as u32 + 4;
+    node.fields.retain(|(o, _)| *o != datum);
+    match key {
+        Some(k) => {
+            node.bytes[at..at + 4].copy_from_slice(&k.group.as_u32().to_le_bytes());
+            node.bytes[at + 4..at + 8].fill(0);
+            let i = node.fields.partition_point(|(o, _)| *o < datum);
+            node.fields.insert(i, (datum, Value::Ref(k.clone())));
+        }
+        None => node.bytes[at + 4..at + 8].fill(0xff),
+    }
+}
+
+/// Makes `node` the block at `at` of node `parent` (its count written
+/// there); a block of no elements leaves the field empty.
+fn set_child(tree: &mut Tree, parent: usize, at: u32, node: Node) {
+    let a = at as usize;
+    tree.nodes[parent].bytes[a..a + 4].copy_from_slice(&node.count.to_le_bytes());
+    tree.nodes[parent].bytes[a + 4..a + 8].fill(0);
+    tree.nodes[parent].fields.retain(|(o, _)| *o != at);
+    if node.count == 0 {
+        return;
+    }
+    let c = tree.nodes.len() as u32;
+    tree.nodes.push(node);
+    let fields = &mut tree.nodes[parent].fields;
+    let i = fields.partition_point(|(o, _)| *o < at);
+    fields.insert(i, (at, Value::Block(c)));
+}
+
+/// Drops every node the root does not reach and numbers the rest again,
+/// so a replaced block's old node leaves no reference behind.
+pub fn prune(tree: &mut Tree) {
+    let n = tree.nodes.len();
+    if n == 0 {
+        return;
+    }
+    let mut keep = vec![false; n];
+    let mut stack = vec![0usize];
+    while let Some(i) = stack.pop() {
+        if keep[i] {
+            continue;
+        }
+        keep[i] = true;
+        for (_, v) in &tree.nodes[i].fields {
+            if let Value::Block(c) | Value::Data(c) = v {
+                stack.push(*c as usize);
+            }
+        }
+    }
+    if keep.iter().all(|k| *k) {
+        return;
+    }
+    let mut to = vec![u32::MAX; n];
+    let mut next = 0u32;
+    for (i, k) in keep.iter().enumerate() {
+        if *k {
+            to[i] = next;
+            next += 1;
+        }
+    }
+    let nodes = std::mem::take(&mut tree.nodes);
+    tree.nodes = nodes
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| keep[*i])
+        .map(|(_, mut node)| {
+            for (_, v) in &mut node.fields {
+                if let Value::Block(c) | Value::Data(c) = v {
+                    *c = to[*c as usize];
+                }
+            }
+            node
+        })
+        .collect();
+}
+
+/// `k` when the store has it; else recorded as missing and `None`.
+fn wanted(k: Option<TagKey>, has: &mut Has<'_>, out: &mut Copied) -> Option<TagKey> {
+    let k = k?;
+    if has(&k) {
+        return Some(k);
+    }
+    if !out.missing.contains(&k) {
+        out.missing.push(k);
+    }
+    None
+}
+
+fn f32_at(node: &Node, at: usize) -> f32 {
+    f32::from_le_bytes(node.bytes[at..at + 4].try_into().expect("4"))
+}
+
+fn put_f32(node: &mut Node, at: usize, v: f32) {
+    node.bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
+}
+
+/// Copies the globals sheet's sounds, grenades and falling damage over the
+/// build's globals `build` (module docs).
+pub fn copy_globals(build: &mut Tree, sheet: &Tree, has: &mut Has<'_>, out: &mut Copied) {
+    // Entering and leaving water.
+    if let Some(c) = child(sheet, 0, s::SOUNDS as u32) {
+        let mut node = sheet.nodes[c].clone();
+        for i in 0..node.count as usize {
+            let at = i * s::SOUND_SIZE;
+            let k = wanted(ref_at(&node, at), has, out);
+            set_ref(&mut node, at, k.as_ref());
+            out.fields += 1;
+        }
+        set_child(build, 0, s::SOUNDS as u32, node);
+    }
+    // The grenade rows, element for element.
+    if let (Some(b), Some(c)) = (child(build, 0, GRENADES as u32), child(sheet, 0, GRENADES as u32)) {
+        let mut node = build.nodes[b].clone();
+        let from = &sheet.nodes[c];
+        let n = node.count.min(from.count) as usize;
+        if node.count != from.count {
+            out.notes.push(format!(
+                "grenades: the globals have {} types and Halo 1's {}; {n} copied",
+                node.count, from.count
+            ));
+        }
+        for i in 0..n {
+            let e = i * GRENADE_SIZE;
+            node.bytes[e + GRENADE_MAXIMUM..e + GRENADE_MAXIMUM + 2]
+                .copy_from_slice(&from.bytes[e + GRENADE_MAXIMUM..e + GRENADE_MAXIMUM + 2]);
+            for at in [s::GRENADE_THROWING_EFFECT, GRENADE_EQUIPMENT, GRENADE_PROJECTILE] {
+                let k = wanted(ref_at(from, e + at), has, out);
+                set_ref(&mut node, e + at, k.as_ref());
+            }
+            out.fields += 1;
+        }
+        set_child(build, 0, GRENADES as u32, node);
+    }
+    // Falling damage.
+    if let (Some(b), Some(c)) = (child(build, 0, s::FALLING as u32), child(sheet, 0, s::FALLING as u32)) {
+        let mut node = build.nodes[b].clone();
+        let from = &sheet.nodes[c];
+        for at in s::FALLING_DAMAGE {
+            let k = wanted(ref_at(from, at), has, out);
+            set_ref(&mut node, at, k.as_ref());
+        }
+        let speeds = [0, 4, 8].map(|d| f32_at(&node, s::FALL_SPEEDS + d));
+        let harmful = [f32_at(from, s::HARMFUL_FALL), f32_at(from, s::HARMFUL_FALL + 4)];
+        let maximum = f32_at(from, s::MAXIMUM_FALL);
+        match s::fall_speeds(speeds, f32_at(&node, s::MAXIMUM_FALL), harmful, maximum) {
+            Some(new) => {
+                put_f32(&mut node, s::HARMFUL_FALL, harmful[0]);
+                put_f32(&mut node, s::HARMFUL_FALL + 4, harmful[1]);
+                put_f32(&mut node, s::MAXIMUM_FALL, maximum);
+                for (d, v) in new.into_iter().enumerate() {
+                    put_f32(&mut node, s::FALL_SPEEDS + 4 * d, v);
+                }
+            }
+            None => out.notes.push(
+                "falling damage: the globals' maximum distance and speed give no gravity; \
+                 their distances are kept"
+                    .into(),
+            ),
+        }
+        out.fields += 1;
+        set_child(build, 0, s::FALLING as u32, node);
+    }
+    prune(build);
+}
+
+/// Halo 1's multiplayer sounds the globals sheet holds, in Halo 1's order;
+/// empty when it holds none.
+pub fn halo1_lines(sheet: &Tree) -> Vec<Option<TagKey>> {
+    let Some(mp) = child(sheet, 0, s::MULTIPLAYER as u32) else {
+        return Vec::new();
+    };
+    let Some(c) = child(sheet, mp, s::MULTIPLAYER_SOUNDS as u32) else {
+        return Vec::new();
+    };
+    let node = &sheet.nodes[c];
+    (0..node.count as usize)
+        .map(|i| ref_at(node, i * s::SOUND_SIZE))
+        .collect()
+}
+
+/// Gives every event response of the multiplayer globals `mulg` Halo 1's
+/// line for its event (`lines`, from [`halo1_lines`]) in all nine sound
+/// slots, or no sound where Halo 1 has no line.
+pub fn copy_events(mulg: &mut Tree, lines: &[Option<TagKey>], has: &mut Has<'_>, out: &mut Copied) {
+    if lines.is_empty() {
+        return;
+    }
+    let Some(runtime) = child(mulg, 0, s::MULG_RUNTIME) else {
+        return;
+    };
+    for block in s::EVENT_BLOCKS {
+        let Some(c) = child(mulg, runtime, block) else {
+            continue;
+        };
+        let mut node = mulg.nodes[c].clone();
+        for e in 0..node.count as usize {
+            let at = e * s::EVENT_SIZE;
+            let event = u16::from_le_bytes([node.bytes[at + s::EVENT_TYPE], node.bytes[at + s::EVENT_TYPE + 1]]);
+            let line = s::line_for(block, event);
+            let key = line.and_then(|l| lines.get(l).cloned().flatten());
+            let key = wanted(key, has, out);
+            for j in 0..s::EVENT_SOUND_COUNT {
+                set_ref(&mut node, at + s::EVENT_SOUNDS + 8 * j, key.as_ref());
+            }
+            if line.is_some() {
+                out.fields += 1;
+            } else {
+                out.silenced += 1;
+            }
+        }
+        set_child(mulg, runtime, block, node);
+    }
+    prune(mulg);
+}
+
+/// Puts the unit HUD sheet's sound cues in place of the HUD globals'
+/// `hudg` whole list.
+pub fn copy_cues(hudg: &mut Tree, sheet: &Tree, has: &mut Has<'_>, out: &mut Copied) {
+    let mut node = match child(sheet, 0, s::SOUND_CUES as u32) {
+        Some(c) => sheet.nodes[c].clone(),
+        // A unit HUD with no warning sounds: Halo 1 plays none.
+        None => Node {
+            size: s::SOUND_CUE_SIZE as u32,
+            align: 4,
+            ..Node::default()
+        },
+    };
+    for i in 0..node.count as usize {
+        let e = i * s::SOUND_CUE_SIZE;
+        for at in [s::CUE_SPARTAN, s::CUE_ELITE] {
+            let k = wanted(ref_at(&node, e + at), has, out);
+            set_ref(&mut node, e + at, k.as_ref());
+        }
+        out.fields += 1;
+    }
+    set_child(hudg, 0, s::SOUND_CUES as u32, node);
+    prune(hudg);
+}
+
+#[cfg(test)]
+#[path = "sandbox_globals_tests.rs"]
+mod tests;
