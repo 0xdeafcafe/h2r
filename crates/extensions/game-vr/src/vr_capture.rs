@@ -85,10 +85,14 @@ pub const WAIT: Duration = Duration::from_secs(15);
 /// the draw read was not the immersive one (a frame drawn between
 /// poses, a stream reconnecting), or the frame was replaced by a newer one
 /// before it was presented (`native_render::stage::Readback`'s drop, as the
-/// render thread skips a sealed frame a newer one overtook). The ask waits
+/// render thread skips a sealed frame a newer one overtook), or the GPU's cap
+/// of eye frames in flight skipped it (`native_render::eye_flight`). The ask waits
 /// for a later frame until its [`WAIT`] is up, with no count.
 fn passing(why: &str) -> bool {
-    why.contains("ring is full") || why.contains("not the immersive one") || why.contains("replaced by a newer one")
+    why.contains("ring is full")
+        || why.contains("not the immersive one")
+        || why.contains("replaced by a newer one")
+        || why.contains("eye frame skipped")
 }
 
 /// Which part of the side-by-side eye targets is kept.
@@ -362,6 +366,35 @@ mod tests {
         assert!(!pending());
         let why = slot.lock().unwrap().take().unwrap().unwrap_err();
         assert!(why.contains("15 s") && why.contains("ring is full"), "{why}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A frame the GPU's cap of eye frames in flight skipped re-arms the
+    /// capture; the next drawn frame completes it, and past the wait the
+    /// timeout names the skip.
+    #[test]
+    fn a_capture_skipped_by_the_eye_cap_takes_the_next_drawn_frame() {
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        take();
+        let dir = std::env::temp_dir().join(format!("h2-vr-capture-cap-{}", std::process::id()));
+        let path = dir.join("eyes.png");
+        let skipped: ReadbackResult = Err("eye frame skipped: the GPU has its cap of eye frames in flight".into());
+        let slot = arm(View::Eyes, path.clone()).unwrap();
+        for _ in 0..MAX_TRIES + 4 {
+            take().expect("still armed").answer(3, &skipped);
+            assert!(slot.lock().unwrap().is_none(), "a skipped frame is not the capture's answer");
+        }
+        take().expect("still armed").answer(7, &Ok(((4, 2), frame())));
+        assert_eq!(slot.lock().unwrap().take().unwrap().unwrap().present, 7);
+        drop(slot);
+
+        let slot = arm(View::Eyes, path).unwrap();
+        let mut ask = take().unwrap();
+        ask.deadline = Instant::now();
+        ask.answer(8, &skipped);
+        assert!(!pending());
+        let why = slot.lock().unwrap().take().unwrap().unwrap_err();
+        assert!(why.contains("15 s") && why.contains("eye frame skipped"), "{why}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
