@@ -91,7 +91,8 @@ use sync::Baseline;
 /// How long a launched game may take to open its socket (`h2 play` may
 /// build the game image first).
 pub const LAUNCH_WAIT: Duration = Duration::from_secs(20 * 60);
-/// How often edits are looked for and sent while paired.
+/// How often edits are looked for and sent while paired with no document
+/// change; a change goes on its frame when no write is in flight.
 pub const PUSH_EVERY: Duration = Duration::from_millis(200);
 /// A pause holds this long at most before the game resumes by itself
 /// (the agent's limit; docs/extensions/agent/agent-api.md "Control").
@@ -1159,10 +1160,14 @@ impl Play {
             self.window_focus(app, true);
         }
         if !matches!(self.conn, Conn::Reconnecting { .. }) {
-            if self.next_push.is_none_or(|due| now >= due) {
+            // A document change goes on the frame it is made when no
+            // write is in flight: a drag sends at most one batch a frame,
+            // each the diff of everything changed since the last answer.
+            let changed = self.edits.document_changed(app);
+            if self.next_push.is_none_or(|due| now >= due) || (changed && self.live_edits && !self.edit_in_flight()) {
                 self.next_push = Some(now + PUSH_EVERY);
                 self.push_edits(app);
-            } else if self.edits.document_changed(app) {
+            } else if changed {
                 self.refresh_pending(app, false);
             }
         }
