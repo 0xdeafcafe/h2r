@@ -460,11 +460,13 @@ impl Volumes {
         // weight (dynamic-live-gi.md, "Day and night").
         let light = crate::sun_live::noted_light();
         let to_sun = crate::glamour::sun();
-        let tint = crate::atmosphere::noted_tint();
-        let sky_tint = tint.map(|_| self.sky_tint_pipeline(device, w.format));
-        let sun_disc = tint.map(|_| self.sun_disc_pipeline(device, w.format));
+        let noted = crate::atmosphere::noted_tint();
         // The 3D sky's bodies: none under the original sky.
         let bodies = crate::sky_bodies::drawn();
+        let tint = bodies_tint(noted, !bodies.is_empty(), light.map(|l| l.to_sun));
+        let sky_tint = tint.map(|_| self.sky_tint_pipeline(device, w.format));
+        // The moving disc only where the sun moved off the painted one.
+        let sun_disc = noted.map(|_| self.sun_disc_pipeline(device, w.format));
         let body_pipe = tint.filter(|_| !bodies.is_empty()).map(|_| self.sky_bodies_pipeline(device, w.format));
         // A two-eye draw's second walk reads the grid the first built.
         let built = w.draw.is_some() && self.grids[at].1.draw == w.draw && self.grids[at].1.builds > 0;
@@ -724,6 +726,18 @@ impl Volumes {
         });
         Some((commands, builds))
     }
+}
+
+/// The tint the sky passes draw with: the noted one (the live sun moved
+/// off the sun the map was lit for), else, while the 3D sky has bodies to
+/// draw, the tint at the live sun itself (1 over the painted sky, the
+/// sun's full light on the bodies), so the ring, planet and moon draw at
+/// the authored sun too and not only once it moves
+/// (docs/engine/native-render/notes/2026-12-07-3d-sky.md). `None` with
+/// neither, or with no live sun noted (a Lighting value that draws no live
+/// sky).
+fn bodies_tint(noted: Option<crate::atmosphere::SkyTint>, bodies: bool, to_sun: Option<[f32; 3]>) -> Option<crate::atmosphere::SkyTint> {
+    noted.or_else(|| to_sun.filter(|_| bodies).map(|s| crate::atmosphere::tint(s, s)))
 }
 
 /// The two sky passes over the scene's sky pixels.
@@ -1059,5 +1073,25 @@ mod tests {
         let f = sky_frame_with(80.0, false, &ahead).unwrap();
         let (toward, away) = (at_pixel(&f, EDGE / 2, row_of(14.0)), at_pixel(&f, EDGE / 2, row_of(6.0)));
         assert!(luma(toward) > luma(away) + 0.05, "lit towards the sun: {toward:?} away {away:?}");
+    }
+
+    /// The 3D sky draws at the sun the map was lit for, where no tint is
+    /// noted (the live sun has not moved): its bodies take the tint at the
+    /// live sun itself, the sun's full light and no change to the painted
+    /// sky. The original sky and a frame with no live sun keep none.
+    #[test]
+    fn the_3d_sky_draws_at_the_authored_sun_too() {
+        let up = [0.0, 0.6f32.cos(), 0.6f32.sin()];
+        let at_rest = bodies_tint(None, true, Some(up)).expect("bodies at the authored sun draw");
+        assert_eq!((at_rest.to_sun, at_rest.authored), (up, up));
+        for c in 0..3 {
+            assert!((at_rest.light[c] - 1.0).abs() < 1e-4, "the sun's full light: {:?}", at_rest.light);
+            assert!((at_rest.zenith[c] - 1.0).abs() < 1e-3, "the painted sky unchanged: {:?}", at_rest.zenith);
+        }
+        assert!(bodies_tint(None, false, Some(up)).is_none(), "the original sky: no pass");
+        assert!(bodies_tint(None, true, None).is_none(), "no live sun: no pass");
+        let low = [0.0, 0.05f32.cos(), 0.05f32.sin()];
+        let moved = crate::atmosphere::tint(low, up);
+        assert_eq!(bodies_tint(Some(moved), true, Some(low)).map(|t| t.to_sun), Some(low), "the noted tint wins");
     }
 }

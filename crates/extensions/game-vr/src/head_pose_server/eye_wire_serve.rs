@@ -194,14 +194,34 @@ fn recover(key: bool, totals: &mut VrPerfWire, last_key_ask: &mut Option<Instant
     crate::head_eyes::request_recovery(key);
 }
 
+/// How long a new connection waits for the app's HELLO before streaming.
+const APP_HELLO_WAIT: Duration = Duration::from_millis(500);
+
 fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> &'static str {
     use crate::head_eyes;
+    // The app's HELLO says whether it decodes Main10; it comes at once
+    // after the upgrade, so the first session is made at the right depth.
+    let asked = Instant::now();
+    while asked.elapsed() < APP_HELLO_WAIT {
+        let hello = {
+            let inbound = shared.inbound.lock().unwrap_or_else(|e| e.into_inner());
+            inbound.queue.iter().find_map(|(m, _)| match m {
+                FromApp::Hello { caps, .. } => Some(*caps),
+                _ => None,
+            })
+        };
+        if let Some(caps) = hello {
+            head_eyes::set_client_eight_bit(caps & eye_wire::APP_CAP_MAIN10 == 0);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
     let now = Instant::now();
     let mut pacer = Pacer::new(now);
     let mut encoder_epoch = head_eyes::restart_immersive(pacer.mbps);
     let hello = eye_wire::hello(&eye_wire::Hello {
         codec: eye_wire::CODEC_HEVC,
-        bit_depth: 8,
+        bit_depth: if head_eyes::wants_ten_bit() { 10 } else { 8 },
         caps: if head_eyes::ltr_on() { eye_wire::CAP_LTR } else { 0 },
         session: ticket,
         server_ns: wire_now_ns(),
@@ -242,6 +262,9 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
             match message {
                 FromApp::Hello { version, caps, display_hz, .. } => {
                     eprintln!("head pose: eye wire app v{version}, caps {caps:#x}, display {display_hz} Hz");
+                    // No Main10 bit: the headset cannot decode it, so the
+                    // stream is 8-bit Main (`head_eyes::wants_ten_bit`).
+                    head_eyes::set_client_eight_bit(caps & eye_wire::APP_CAP_MAIN10 == 0);
                 }
                 FromApp::Received { seq: got, t_done_ns, .. } => {
                     let Some((at, key)) = pacer.received(got) else { continue };

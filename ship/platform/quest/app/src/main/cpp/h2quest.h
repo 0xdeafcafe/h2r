@@ -47,6 +47,13 @@ extern struct app g;
 int codec_start(JNIEnv *env, GLuint tex);
 /// Logs the device's avc and hevc decoder limits (limits.c), once at start.
 void codec_log_limits(JNIEnv *env);
+/// 1 when a hevc decoder lists Main10, 0 when none does, -1 before the probe ran.
+int codec_hevc_main10(void);
+/// The decoder could not run the stream's HEVC Main10 profile: the next
+/// eye wire HELLO leaves out `WIRE_APP_CAP_MAIN10`, and the stream reader
+/// drops the connection once ([`codec_take_reconnect`]) to send it.
+bool codec_wants_eight_bit(void);
+bool codec_take_reconnect(void);
 void codec_stop(void);
 /// The eye wire's frames in, on the stream's reader thread: a FRAME header
 /// (`rec` its render record, NULL for none) takes a decoder input buffer;

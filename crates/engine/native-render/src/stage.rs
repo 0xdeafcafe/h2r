@@ -152,6 +152,21 @@ pub enum EyeFormat {
     #[default]
     Rgba,
     Nv12,
+    /// [`Self::Nv12`] at ten bits a sample: P010, the Main10 stream's input
+    /// (two bytes a sample, 3 bytes a pixel; `gfx::nv12::Depth::Ten`).
+    P010,
+}
+
+impl EyeFormat {
+    /// The depth of a planar answer (what [`gfx::nv12::Nv12Pass`] writes);
+    /// none for RGBA.
+    pub fn planar_depth(self) -> Option<gfx::nv12::Depth> {
+        match self {
+            EyeFormat::Rgba => None,
+            EyeFormat::Nv12 => Some(gfx::nv12::Depth::Eight),
+            EyeFormat::P010 => Some(gfx::nv12::Depth::Ten),
+        }
+    }
 }
 
 /// The eye stream's answer, taken off a [`Readback`] to be given to the

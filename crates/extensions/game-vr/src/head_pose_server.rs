@@ -432,7 +432,7 @@ pub fn fit_extent(extent: [u32; 2], percent: u32) -> [u32; 2] {
 }
 
 /// The stock overscan projection, the VR tuning's `stream.overscan_deg`
-/// (12 by default). The picture is
+/// (20 by default; inset foveation, the default, keeps the centre sharp at that margin). The picture is
 /// shown 100 to 150 ms after the pose it was drawn from; a head turning at
 /// 80 to 100 degrees a second (a look around, not a flick) moves 8 to 15
 /// degrees in that time, and the margin covers it, so the picture's edge
@@ -901,6 +901,10 @@ fn serve(mut stream: TcpStream) {
         }
         if request.method == "GET" && route == "/eyes" {
             let immersive = query.split('&').any(|q| q == "profile=immersive");
+            if immersive {
+                // `ten=0`: the client's decoder could not run Main10.
+                crate::head_eyes::set_client_eight_bit(query.split('&').any(|q| q == "ten=0"));
+            }
             serve_eyes(&mut stream, immersive);
             return;
         }

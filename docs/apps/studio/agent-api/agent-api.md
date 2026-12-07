@@ -149,14 +149,15 @@ What goes through actions, from both sides:
 | Add a trigger volume, make a kill volume, remove either | `AddVolume {frame, kill}` (with `kill`, the volume and a kill trigger naming it in one step), `RemoveVolume(kind, index)`; `Delete` on a selected volume | the Scene tab's Volumes menu, the inspector's Delete and a kill trigger's Remove, the Delete key | `volume.add`, `volume.remove` |
 | Set fly speed | `SetFlySpeed` | viewport toolbar, wheel while flying | `view.camera {fly_speed}` |
 | Show or hide viewport layers | `SetLayers`, `SetOverlay` | World’s View menu, View > Halo 1 overlay | `view.layers` |
-| Choose what the level is drawn with | `SetLighting` | the toolbar's Shading button | `view.lighting` |
+| Choose what the level is drawn with | `SetWorldView` (Render, the game's renderer only, or Edit), `SetLighting` (a debug look is refused in Render) | the View menu's View and Shading rows | `view.lighting {view?, mode?}` |
 | Navigate tag fields | `Navigate` | inspector links and breadcrumbs | `nav.go`, `nav.back`, `nav.forward` |
 | Undo, redo | `Undo`, `Redo` (the front document: the tool's, or the tag tab in front), `UndoDoc(doc)`, `RedoDoc(doc)`, `UndoIn(tool)`, `RedoIn(tool)` | Edit menu, keys, every editor's Undo and Redo button | `doc.undo`, `doc.redo` |
 | Save | `Save`, `SaveMapAs`, `SaveHopper(As)` | File menu, shortcuts, prompt | `doc.save`, `doc.save_as` |
 | Open as fields | `OpenFields {asset, map}` | a Browser tag row's menu, **Fields** in Edit's **Open with** | `shell.open {asset, fields: true}` |
 | Drop a source file on a package | `DropFile {file, package}` | a WAV, a PNG or a model YAML dropped on the window: the package is the one the Browser's Packages root shows or has selected, else the edit target | `asset.drop` |
 | Where used, Show edits | `WhereUsed {asset}`, `ShowEdits {asset}`, `ClearBrowse` | a Browser row's menu, the header's **Links** menu, the Browser view's **Clear** | `asset.where_used`, `asset.edits` |
-| A Forge map variant's field, its things, its save | `Forge(ForgeAction::{Set, Place, Move, Delete, Refresh, Play, Save, Select})`, `UndoDoc(Doc::Forge)`, `RedoDoc(Doc::Forge)` | the Forge variant window's field boxes, rows, Delete and Start in Forge, the header's Undo, Redo and Save | `forge.variant.set`, `forge.variant.place`, `forge.variant.move`, `forge.variant.delete`, `game.start {forge}`, `forge.variant.save`, `doc.undo`, `doc.redo` |
+| A Forge map variant's field, its things, its save | `Forge(ForgeAction::{Set, Place, PlaceMarker, Move, Rotate, SetProperty, Delete, Export, Refresh, Play, Save, Select})`, `UndoDoc(Doc::Forge)`, `RedoDoc(Doc::Forge)` | the Forge variant window's field boxes, rows, Delete and Start in Forge, the header's Undo, Redo and Save | `forge.variant.set`, `forge.variant.place`, `forge.variant.move`, `forge.variant.rotate`, `forge.variant.delete`, `forge.export`, `game.start {forge}`, `forge.variant.save`, `doc.undo`, `doc.redo` |
+| The Live account and a variant's upload | `Live(LiveAction::{SignIn, SignOut, Menu})`, `Forge(ForgeAction::{Preview, Upload})` | the bar's Live menu (sign-in boxes, **Sign out**), the Forge variant window's **Sign in to Live**, **Preview** and **Upload to Live** | `live.sign_in`, `live.sign_out`, `forge.upload`, `live.status` |
 | Command bar | Document, placement, scope and panel navigation, menu commands and registered API actions | Cmd/Ctrl+K, Cmd/Ctrl+P for destinations | `command.list`, `command.run` |
 | Playlist edits | `EditPlaylist(PlaylistEdit)`, `SetEntryVariant` | the title and description fields, the table's row buttons, weights, Add, the unused slot's "Make a … playlist" buttons and "Remove playlist" apply the same `PlaylistEdit`s | `playlist.set`, `playlist.entry`, `playlist.entry_variant` |
 | UI screens | `UiPick`, `UiPress`, `UiBrowse` | the UI Screens tool | `ui.pick`, `ui.press`, `ui.select_folder` |
@@ -405,8 +406,45 @@ Moved to [agent-api-workspace.md](agent-api-workspace.md#the-browser).
 
 ### Forge variants and items
 
-Browse the Studio picker with `forge.palette`. Save and place selections with
+Edit the open scenario as a map variant with `forge.mode`. Browse the Studio picker with `forge.palette`. Save and place selections with
 `forge.prefab.save` and `forge.prefab.place`. See [Forge variants and items](agent-api-workspace.md#forge-variants-and-items).
+
+### Live account
+
+Studio signs in to the h2 Live service with a gamertag and its sign-in code,
+the dashboard's flow ([accounts.md](../../../live/web/xdash/accounts.md),
+"Sign in with a code"), and uploads the open Forge map variant to the
+account's list. The code makes this Mac a device of the account: its key is
+kept in the macOS Keychain (service `h2-studio-live`) and is in no file, log,
+error or answer. Code: `app/live_account.rs`, `api/live_account.rs`,
+`ui/bar.rs` (the Live menu), `ui/forge_variant.rs`. Live's routes are
+[Map variants](../../../live/live-server/api/live-api-rules.md#map-variants).
+
+| Method | Params | Answers |
+|---|---|---|
+| `live.status` | none | `{signed_in, gamertag?, xuid?, server?, busy}` |
+| `live.sign_in` | `{gamertag, code, server?}` | the status; REFUSED with Live's reason (a wrong code, no such gamertag, Live unreachable) |
+| `live.sign_out` | none | `{signed_in: false, busy}`; removes the key from the Keychain, and is no error when signed out |
+| `forge.upload` | `{preview?}`: a PNG path, at most 512 KB | `{id, name, created, gamertag, document_url}` |
+
+`forge.upload` sends the open variant in its play form (without the
+session's kit) and the picture.
+
+- It is REFUSED with one line when no variant is open, signed out, the
+  document is not a map variant or is over 1 MiB, the picture is over 512 KB
+  or not a PNG, or Live refuses it (its checks and moderation speak in the
+  line).
+- The same document uploaded twice answers `created: false`.
+- The bar's **Live** menu shows the gamertag with **Sign out**, or the
+  sign-in boxes (`LiveAction::{SignIn, SignOut}`). The Forge
+  variant window holds **Preview**, which renders `view.snapshot` of the
+  World camera (smaller until it is at most 512 KB) as the picture, and
+  **Upload to Live**, which sends it; signed out, **Sign in to Live**
+  opens the menu (`LiveAction::Menu`, `ForgeAction::{Preview, Upload}`). A click runs
+  on a thread, except Preview, which draws on the UI thread; its line shows
+  under the header.
+- The owner signs in and out of Live; an agent signs in only with a code the
+  owner gives it.
 
 ### Packages
 

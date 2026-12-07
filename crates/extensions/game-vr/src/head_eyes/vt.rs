@@ -45,6 +45,8 @@ const INVALID_TIME: CMTime = CMTime { value: 0, timescale: 0, flags: 0, epoch: 0
 const CODEC_HEVC: u32 = 0x6876_6331;
 /// `kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange`, '420v': NV12, limited range.
 const NV12_VIDEO_RANGE: i32 = 0x3432_3076;
+/// `kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange`, 'x420': P010, limited range.
+const P010_VIDEO_RANGE: i32 = 0x7834_3230;
 /// `kCFNumberSInt64Type` and `kCFNumberSInt32Type`.
 const NUMBER_I64: i32 = 4;
 const NUMBER_I32: i32 = 3;
@@ -129,6 +131,7 @@ unsafe extern "C" {
     static kVTCompressionPropertyKey_TransferFunction: CFStringRef;
     static kVTCompressionPropertyKey_YCbCrMatrix: CFStringRef;
     static kVTProfileLevel_HEVC_Main_AutoLevel: CFStringRef;
+    static kVTProfileLevel_HEVC_Main10_AutoLevel: CFStringRef;
     static kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder: CFStringRef;
     static kVTVideoEncoderSpecification_EnableLowLatencyRateControl: CFStringRef;
     static kVTEncodeFrameOptionKey_ForceKeyFrame: CFStringRef;
@@ -353,6 +356,8 @@ pub struct Session {
     force_key: CFTypeRef,
     pub size: (u32, u32),
     pub mbps: u32,
+    /// Main10 over P010 pictures (else Main over NV12).
+    pub ten_bit: bool,
     /// The encoder epoch whose units this session's output is stamped
     /// with (set by the maker; a session of an older epoch is replaced).
     pub epoch: u64,
@@ -369,11 +374,13 @@ pub struct Session {
 }
 
 impl Session {
-    /// A session for even `size` NV12 pictures at `mbps`; each encoded
+    /// A session for even `size` pictures (NV12, or P010 and Main10 when
+    /// `ten_bit`) at `mbps`; each encoded
     /// access unit goes to `sink`.
     pub fn new(
         size: (u32, u32),
         mbps: u32,
+        ten_bit: bool,
         sink: Sink,
     ) -> Result<Session, String> {
         let ctx = Box::into_raw(Box::new(Ctx { sink, failed: Mutex::new(None) }));
@@ -385,7 +392,7 @@ impl Session {
                 (kVTVideoEncoderSpecification_EnableLowLatencyRateControl, kCFBooleanTrue),
             ]);
             let (width, height) = (number(i64::from(size.0), NUMBER_I32), number(i64::from(size.1), NUMBER_I32));
-            let format = number(i64::from(NV12_VIDEO_RANGE), NUMBER_I32);
+            let format = number(i64::from(if ten_bit { P010_VIDEO_RANGE } else { NV12_VIDEO_RANGE }), NUMBER_I32);
             let io_surface = dictionary(&[]);
             let attributes = dictionary(&[
                 (kCVPixelBufferPixelFormatTypeKey, format),
@@ -421,6 +428,7 @@ impl Session {
                 force_key,
                 size,
                 mbps,
+                ten_bit,
                 epoch: 0,
                 frame: 0,
                 lent: None,
@@ -429,7 +437,7 @@ impl Session {
                 acked: Vec::new(),
             };
             let mut delay_status = None;
-            for (key, value, essential) in hevc_units::properties(mbps) {
+            for (key, value, essential) in hevc_units::properties(mbps, ten_bit) {
                 let status = session.set(key, value);
                 if key == Key::MaxFrameDelayCount {
                     delay_status = Some(status);
@@ -478,6 +486,7 @@ impl Session {
                 Value::Int(n) => (number(n, NUMBER_I64), true),
                 Value::Colour(colour) => (colour_of(colour), false),
                 Value::MainAutoLevel => (kVTProfileLevel_HEVC_Main_AutoLevel, false),
+                Value::Main10AutoLevel => (kVTProfileLevel_HEVC_Main10_AutoLevel, false),
             };
             let status = VTSessionSetProperty(self.raw, key_of(key), value);
             if owned {
@@ -517,7 +526,7 @@ impl Session {
         unsafe { (*self.ctx).failed.lock().unwrap_or_else(|e| e.into_inner()).clone() }
     }
 
-    /// Encodes one NV12 picture (`size` tightly packed: luma, then
+    /// Encodes one NV12 (P010 for a ten-bit session) picture (`size` tightly packed: luma, then
     /// interleaved chroma) from a pool buffer the rows are written into.
     /// `force_key` makes it a key picture.
     pub fn encode(&mut self, nv12: &[u8], force_key: bool) -> Result<(), String> {
@@ -525,8 +534,9 @@ impl Session {
             return Err(why);
         }
         let (width, height) = (self.size.0 as usize, self.size.1 as usize);
-        if nv12.len() < width * height * 3 / 2 {
-            return Err(format!("{} NV12 bytes for {width}x{height}", nv12.len()));
+        let n = if self.ten_bit { 2 } else { 1 };
+        if nv12.len() < width * height * 3 / 2 * n {
+            return Err(format!("{} NV12/P010 bytes for {width}x{height}", nv12.len()));
         }
         // SAFETY: the buffer is locked while written and released after
         // the encode call, which retains it.
@@ -540,7 +550,7 @@ impl Session {
             if status != 0 || buffer.is_null() {
                 return Err(format!("CVPixelBufferPoolCreatePixelBuffer: CVReturn {status}"));
             }
-            let result = self.fill_and_encode(buffer, nv12, width, height, force_key);
+            let result = self.fill_and_encode(buffer, nv12, width * n, height, force_key);
             release(buffer);
             result
         }
@@ -550,6 +560,7 @@ impl Session {
         &mut self,
         buffer: CFTypeRef,
         nv12: &[u8],
+        // Bytes in a row of either plane (the width, twice it for P010).
         width: usize,
         height: usize,
         force_key: bool,
@@ -586,6 +597,9 @@ impl Session {
         if let Some(why) = self.failure() {
             return Err(why);
         }
+        if picture.ten_bit != self.ten_bit {
+            return Err("a picture of the other sample depth".to_owned());
+        }
         if picture.size != self.size {
             return Err(format!("a {}x{} picture for a {}x{} session", picture.size.0, picture.size.1, self.size.0, self.size.1));
         }
@@ -606,7 +620,7 @@ impl Session {
         if pool.is_null() {
             return Err("the session has no pixel buffer pool".to_owned());
         }
-        let lender = Arc::new(Lender { pool: unsafe { CFRetain(pool) }, size: self.size });
+        let lender = Arc::new(Lender { pool: unsafe { CFRetain(pool) }, size: self.size, ten_bit: self.ten_bit });
         self.lent = Some(lender.clone());
         Ok(lender)
     }
@@ -699,6 +713,7 @@ impl Drop for Session {
 pub struct Lender {
     pool: CFTypeRef,
     pub size: (u32, u32),
+    pub ten_bit: bool,
 }
 
 // SAFETY: a retained CVPixelBufferPool, whose calls are thread-safe.
@@ -714,7 +729,7 @@ impl Lender {
         if status != 0 || buffer.is_null() {
             return Err(format!("CVPixelBufferPoolCreatePixelBuffer: CVReturn {status}"));
         }
-        Ok(Picture { buffer, size: self.size })
+        Ok(Picture { buffer, size: self.size, ten_bit: self.ten_bit })
     }
 }
 
@@ -729,14 +744,15 @@ impl Drop for Lender {
 pub struct Picture {
     buffer: CFTypeRef,
     pub size: (u32, u32),
+    pub ten_bit: bool,
 }
 
 // SAFETY: a retained CVPixelBuffer, used by one thread at a time.
 unsafe impl Send for Picture {}
 
 impl Picture {
-    /// Writes a tightly packed NV12 picture of the buffer's size into its
-    /// two planes, at their own strides ([`gfx::readback::copy_nv12`]).
+    /// Writes a tightly packed NV12 (P010 when `ten_bit`) picture of the buffer's size into its
+    /// two planes, at their own strides ([`gfx::readback::copy_nv12`], [`gfx::readback::copy_p010`]).
     pub fn fill(&self, mapped: &[u8]) -> Result<(), String> {
         // SAFETY: the buffer is locked while its planes are written; each
         // plane is `stride * rows` bytes.
@@ -753,7 +769,8 @@ impl Picture {
             };
             let result = match (plane(0, height), plane(1, height / 2)) {
                 (Some((luma, luma_stride)), Some((chroma, chroma_stride))) => {
-                    gfx::readback::copy_nv12(mapped, self.size, luma, luma_stride, chroma, chroma_stride)
+                    let copy = if self.ten_bit { gfx::readback::copy_p010 } else { gfx::readback::copy_nv12 };
+                    copy(mapped, self.size, luma, luma_stride, chroma, chroma_stride)
                 }
                 _ => Err("a plane of the pool buffer has no base address".to_owned()),
             };
@@ -783,7 +800,7 @@ mod bench {
     fn run(size: (u32, u32), n: u32) -> f64 {
         let units = Arc::new(AtomicU64::new(0));
         let seen = units.clone();
-        let mut s = Session::new(size, 150, Box::new(move |_, _| { seen.fetch_add(1, Ordering::Relaxed); })).expect("session");
+        let mut s = Session::new(size, 150, false, Box::new(move |_, _| { seen.fetch_add(1, Ordering::Relaxed); })).expect("session");
         let (w, h) = (size.0 as usize, size.1 as usize);
         let mut nv12 = vec![0u8; w * h * 3 / 2];
         let mut total = 0.0;

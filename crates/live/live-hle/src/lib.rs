@@ -16,6 +16,7 @@ mod invites;
 pub mod join_resolver;
 pub mod join_link;
 pub mod maps;
+pub mod map_variants;
 pub mod mods;
 mod messages;
 mod mutes;
@@ -304,6 +305,9 @@ struct Asks {
     /// The blob's hash.
     rules_ir: client::Asked<String>,
     game_variants: client::Asked<()>,
+    map_variants: client::Asked<()>,
+    /// The document's id.
+    map_variant_doc: client::Asked<String>,
     presence: client::Asked<()>,
     /// When [`Hle::tick`] last read the joined session ([`JOINED_FRESH`]).
     joined_read: Mutex<Option<timeline::host_clock::Instant>>,
@@ -853,6 +857,46 @@ impl Hle {
         match answer {
             Some(Ok(client::Reply::GameVariants(v))) => Ok(v),
             Some(Ok(_)) => Err(FetchError::Server("not a variant list".into())),
+            Some(Err(code)) => Err(FetchError::Server(format!("{code:#010x}"))),
+            None => Err(FetchError::Timeout(wait.as_millis())),
+        }
+    }
+    /// The first signed-in account's Live map variants, from
+    /// `GET /v1/accounts/{xuid}/map-variants`. Waits at most `wait`; never
+    /// takes guest memory. In the browser it never waits, as
+    /// [`Hle::my_game_variants`].
+    pub fn my_map_variants(
+        &self,
+        wait: std::time::Duration,
+    ) -> Result<Vec<map_variants::LiveMapVariant>, game_variants::FetchError> {
+        use game_variants::FetchError;
+        let answer = self.asks.map_variants.answer((), wait, || self.lock().map_variants())?;
+        match answer {
+            Some(Ok(client::Reply::MapVariants(v))) => Ok(v),
+            Some(Ok(_)) => Err(FetchError::Server("not a map variant list".into())),
+            Some(Err(code)) => Err(FetchError::Server(format!("{code:#010x}"))),
+            None => Err(FetchError::Timeout(wait.as_millis())),
+        }
+    }
+    /// A map variant's document by its id (64 lowercase hex digits), as
+    /// the server sent it: the caller validates it. Waits as
+    /// [`Hle::my_map_variants`] does.
+    pub fn fetch_map_variant(
+        &self,
+        id: &str,
+        wait: std::time::Duration,
+    ) -> Result<Vec<u8>, game_variants::FetchError> {
+        use game_variants::FetchError;
+        if !game_variants::valid_hash(id) {
+            return Err(FetchError::BadHash(id.to_owned()));
+        }
+        let answer = self
+            .asks
+            .map_variant_doc
+            .answer(id.to_owned(), wait, || self.lock().map_variant_doc(id))?;
+        match answer {
+            Some(Ok(client::Reply::MapVariantDoc(r))) => r,
+            Some(Ok(_)) => Err(FetchError::Server("not a map variant".into())),
             Some(Err(code)) => Err(FetchError::Server(format!("{code:#010x}"))),
             None => Err(FetchError::Timeout(wait.as_millis())),
         }

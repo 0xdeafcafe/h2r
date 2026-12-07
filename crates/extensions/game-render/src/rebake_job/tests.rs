@@ -17,4 +17,12 @@ fn the_bake_runs_niced_with_this_starts_paths() {
     assert_eq!(pressure, [Some(std::ffi::OsStr::new("/t/p.pressure"))]);
     let c = command(&env, "ascension", 1, false, None);
     assert_eq!(c.get_program(), "/b/h2");
+    assert!(!c.get_args().any(|a| a == "--resume"), "lighting.rebake bakes again what it is asked");
+    // The rebuild at launch in the menus: the whole GPU, and a bundle of
+    // the state another bake wrote meanwhile is kept.
+    let c = command_with(&env, "ascension", 1, true, None, Opts { share: "full", resume: true });
+    let args: Vec<_> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+    assert!(args.windows(2).any(|w| w == ["--gpu-share", "full"]));
+    assert!(args.iter().any(|a| a == "--resume"));
+    assert!(args.windows(2).any(|w| w == ["--memory", "low"]));
 }

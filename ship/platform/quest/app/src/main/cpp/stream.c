@@ -385,8 +385,12 @@ static void *eyes_loop(void *unused) {
             sleep(2);
             continue;
         }
+        // Main10 unless this headset cannot decode it (no hevc decoder
+        // lists it, or the decoder failed on it: `codec_wants_eight_bit`);
+        // the game streams 8-bit Main to a HELLO without the bit.
         uint8_t hello[WIRE_APP_MAX];
-        fb_push(hello, wire_app_hello(hello, 0, 0.0f, wire_now()), false);
+        uint16_t caps = codec_hevc_main10() != 0 && !codec_wants_eight_bit() ? WIRE_APP_CAP_MAIN10 : 0;
+        fb_push(hello, wire_app_hello(hello, caps, 0.0f, wire_now()), false);
         g_connected = true;
         LOGI("wire: streaming");
         g_why = "the stream ended";
@@ -429,6 +433,10 @@ static void *eyes_loop(void *unused) {
                     fb_push(m, wire_received(m, cur_seq, t_first, t_done), false);
                     codec_frame_end(t_done);
                     frames++;
+                    if (codec_take_reconnect()) {
+                        g_why = "the decoder asked for an 8-bit stream";
+                        goto closed; // around again, its HELLO without Main10
+                    }
                 }
                 continue;
             }
@@ -487,6 +495,10 @@ static void *eyes_loop(void *unused) {
             }
             default:
                 break; // a kind this app does not know: skipped whole
+            }
+            if (codec_take_reconnect()) {
+                g_why = "the decoder asked for an 8-bit stream";
+                break; // around again, its HELLO without Main10
             }
         }
     closed:

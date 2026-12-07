@@ -292,6 +292,8 @@ pub fn state() -> Value {
     mark_baking(&mut v, crate::rebake_job::holds_retail);
     // Whether Dynamic draws its live bounce, and why not (`dynamic_prep`).
     v["dynamic"] = crate::dynamic_prep::status();
+    // The rebuild at launch (`auto_rebake`, gpu-lightmaps.md "Rebuild at launch").
+    v["rebuild"] = crate::auto_rebake::state();
     v
 }
 
@@ -342,13 +344,13 @@ pub(crate) fn active_live() -> Option<ActiveLive> {
 }
 
 /// The BSP the world draws: the one loaded last.
-fn active() -> Option<(String, u16)> {
+pub(crate) fn active() -> Option<(String, u16)> {
     with(|l| l.active.clone())
 }
 
 /// Reloads the active BSP's world as a BSP switch does: the map stays
 /// loaded and the load takes the BSP's bundle again.
-fn reload_active() {
+pub(crate) fn reload_active() {
     render_bridge::native_map_work::reload_bsp();
 }
 
@@ -406,6 +408,30 @@ pub fn rebake_cancel(params: Value) -> Result<Value, agent_proto::RpcError> {
         return Err(RpcError::new(code::INVALID_PARAMS, "lighting.rebake.cancel takes no params"));
     }
     crate::rebake_job::cancel().map_err(|e| RpcError::new(code::UNAVAILABLE, e))
+}
+
+/// `lighting.rebuild`'s params: `pause` stops the rebuild's bake under way
+/// (`true`) or carries on (`false`); none reads the state.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct RebuildParams {
+    pause: Option<bool>,
+}
+
+/// `lighting.rebuild` (gpu-lightmaps.md, "Rebuild at launch"): pauses or
+/// resumes the rebuild at launch; the answer is `lighting.state`'s
+/// `rebuild`. Refused when no rebuild runs.
+pub fn rebuild(params: Value) -> Result<Value, agent_proto::RpcError> {
+    use agent_proto::{RpcError, code};
+    let p: RebuildParams = if params.is_null() {
+        RebuildParams::default()
+    } else {
+        serde_json::from_value(params).map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?
+    };
+    if let Some(pause) = p.pause {
+        crate::auto_rebake::set_paused(pause).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
+    }
+    Ok(crate::auto_rebake::state())
 }
 
 /// `lighting.reload`'s params: none (the active BSP), or the BSPs a bake

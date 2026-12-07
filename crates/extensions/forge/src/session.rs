@@ -14,7 +14,7 @@ use crate::{
 };
 
 mod area;
-mod budget;
+pub(crate) mod budget;
 mod entries;
 mod ground;
 mod groups;
