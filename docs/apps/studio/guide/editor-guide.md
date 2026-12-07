@@ -148,7 +148,7 @@ full resolution so their text reads. Section 13 says how they are made.
 
 1. Open **Game types > Variants** from the global bar (or
    `Open editor: Game variants` in the **Command bar**). In its **Game type script** panel,
-   choose **New**, then **Blank script** or a starter. To work from an
+   choose **New…**, then **Blank script** or a starter. To work from an
    existing packaged script, open its item from **Game types** in the
    Browser. [Code](../../../../crates/apps/studio/src/ui/game_script.rs)
 2. Edit the script and use **Check** and **Problems** to find errors.
@@ -162,8 +162,8 @@ full resolution so their text reads. Section 13 says how they are made.
    [Code](../../../../crates/apps/studio/src/ui/variants.rs)
 4. With a multiplayer map open, click **In game** on the variant.
    Studio starts its own game with the current variant record,
-   including unsaved settings. Return to the script and use **In game**
-   to compile and reload the open buffer. **Reload on save** requests
+   including unsaved settings. Return to the script and use **Reload in
+   game** to compile and reload the open buffer. **Reload on save** requests
    a reload after a successful script save. Watch the **Game** panel
    for the result, then use [`package.check`](../agent-api/agent-api.md#packages)
    to check the saved package.

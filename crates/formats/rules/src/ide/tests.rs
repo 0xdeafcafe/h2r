@@ -1121,3 +1121,45 @@ fn the_settings_block_folds_and_the_header_words_are_keywords() {
 fn rules_types() -> Vec<&'static str> {
     crate::types::TABLE.iter().map(|r| r.name).collect()
 }
+
+#[test]
+fn tag_places_offer_tag_paths() {
+    let cat = TagCatalog {
+        weapons: vec!["objects/weapons/custom/gun/gun".into()],
+        objects: vec![("objects/vehicles/warthog/warthog".into(), "vehi".into())],
+        sounds: vec!["sound/custom/boom".into()],
+    };
+    let head = "rules \"T\" 1\ntype slayer\non kill(victim, killer) {\n";
+    // A weapon argument of `set_loadout`, caret in an unclosed string.
+    let src = format!("{head}    set_loadout(victim, \"obj");
+    let at = p(3, 4 + "set_loadout(victim, \"obj".len() as u32);
+    let l = complete(&src, at);
+    assert!(
+        labels(&l).contains(&"objects/weapons/rifle/battle_rifle/battle_rifle"),
+        "{:?}",
+        labels(&l)
+    );
+    let b = l.iter().find(|i| i.label.ends_with("battle_rifle")).unwrap();
+    assert_eq!((b.detail.as_str(), b.insert_text.as_str()), ("battle_rifle", b.label.as_str()));
+    // The second argument is a `tag`: weapons, then objects.
+    let src = format!("{head}    set_loadout(victim, \"objects/weapons/rifle/smg/smg\", \"\")\n}}\n");
+    let at = p(3, 4 + "set_loadout(victim, \"objects/weapons/rifle/smg/smg\", \"".len() as u32);
+    let l = complete_with(&src, at, &cat);
+    assert_eq!(l.first().map(|i| i.label.as_str()), Some("objects/weapons/custom/gun/gun"));
+    assert!(labels(&l).contains(&"objects/vehicles/warthog/warthog"));
+    // The first (player) argument offers no paths.
+    let src = format!("{head}    set_loadout(\"\")\n}}\n");
+    let l = complete_with(&src, p(3, 4 + "set_loadout(\"".len() as u32), &cat);
+    assert!(!labels(&l).contains(&"objects/vehicles/warthog/warthog"));
+    // A default of a `sound` option.
+    let src = "rules \"T\" 1\ntype slayer\nglobal var cue: sound = \"\"\n";
+    let l = complete_with(src, p(2, "global var cue: sound = \"".len() as u32), &cat);
+    assert_eq!(labels(&l), vec!["sound/custom/boom"]);
+}
+
+#[test]
+fn a_text_string_offers_nothing() {
+    let src = "rules \"T\" 1\ntype slayer\non kill(victim, killer) {\n    say(victim, \"hi\")\n}\n";
+    let l = complete(src, p(3, "    say(victim, \"h".len() as u32));
+    assert!(l.is_empty(), "{:?}", labels(&l));
+}

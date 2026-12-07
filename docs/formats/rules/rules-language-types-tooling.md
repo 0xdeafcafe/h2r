@@ -99,6 +99,16 @@ kind: the requirements. At the name of a new `label` line: the built-in
 flag labels as whole declarations (`label territory: zones`,
 `label hill_corner: zones numbered`), so a port never types their text.
 
+Inside a string literal, completion offers `palette` names after
+`palette`, and tag paths where the place wants a `tag`, `weapon` or `sound`
+(a call argument, or the default of a `name: T = "..."`): weapons for a
+`weapon`, weapons then objects for a `tag`, sounds for a `sound`, from the
+`ide::TagCatalog` passed to `ide::complete_with` (`complete` uses
+`TagCatalog::stock()`: `weapons::LIST` and the retail multiplayer
+vehicles and grenades). An item's text is the whole path and replaces the
+string's contents, from just after the opening quote to the caret. A
+`text` string offers nothing.
+
 **Semantic tokens.** A label's name is the `label` token type
 (`ide::LEGEND`, index 13) at its declaration and at every use; the
 legend does not change. `zone`, `time`, `weapon` and the set words are

@@ -762,6 +762,9 @@ pub const SCRIPT_FRAME: [f32; 4] = RAISED;
 /// The script editor's highlight on each use of the name at the cursor.
 pub const SCRIPT_MARK: [f32; 4] = rgba(255, 255, 255, 0.08);
 
+/// The band across the script's cursor line.
+pub const SCRIPT_LINE: [f32; 4] = rgba(255, 255, 255, 0.035);
+
 #[cfg(feature = "native")]
 /// A semantic token's colour in the script editor.
 pub fn token_colour(kind: rules::ide::TokenKind) -> [f32; 4] {

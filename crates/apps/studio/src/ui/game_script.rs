@@ -33,9 +33,8 @@ use dear_imgui_rs::{
 use agent_proto::rules::ReloadMode;
 
 use crate::app::App;
-use crate::app::rules_edit::{self, Edit, HoverBlock, Mark, MenuKind, RulesEditor, Span};
+use crate::app::rules_edit::{self, Edit, HoverBlock, Mark, MenuKind, Pane, RulesEditor, Span};
 use crate::theme::{self, Fonts, icon};
-use crate::ui::states;
 
 /// The most rows the list at the caret shows before it scrolls.
 const MENU_ROWS: usize = 10;
@@ -125,7 +124,8 @@ fn take(data: &mut TextCallbackData<'_>, edit: &Edit) {
     }
 }
 
-/// The window's body.
+/// The window's body: the toolbar, the text with its line numbers, the
+/// pane under it (Problems, Check, Settings) and the status row.
 pub fn window(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
     // Drawn: its tab is the one showing.
     app.rules.show = false;
@@ -135,20 +135,59 @@ pub fn window(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
         spike(ui, app, fonts);
         return;
     }
-    toolbar(ui, app, dialogs);
-    title(ui, fonts, &app.rules);
+    sync_tags(app);
+    toolbar(ui, app, fonts, dialogs);
     conflict_row(ui, app);
     rename_row(ui, app);
-    ui.separator();
+    let status = ui.frame_height_with_spacing();
+    let pane_h = (ui.content_region_avail()[1] * 0.3).clamp(ui.text_line_height_with_spacing() * 7.0, 320.0);
     let mut notes = Vec::new();
-    theme::panel_body(ui, "##rules-body", || {
+    theme::panel_body_above(ui, "##rules-body", pane_h + status, || {
         notes.extend(editor(ui, &mut app.rules, fonts));
-        below(ui, app);
     });
+    pane(ui, app, fonts, pane_h);
+    status_row(ui, app);
     for note in notes {
         app.info(note);
     }
 }
+
+/// The tag paths a string completes with: the open map's weapons, objects
+/// and sounds with the stock list, else the stock list alone. Rebuilt when
+/// the map's tag list changes.
+fn sync_tags(app: &mut App) {
+    let entries = if app.session.is_open() { app.tags.tags() } else { &[] };
+    let key = entries.len() as u64 ^ entries.first().map_or(0, |e| e.name.len() as u64) << 32;
+    if app.rules.tags.as_ref().is_some_and(|(k, _)| *k == key) {
+        return;
+    }
+    let mut catalog = ::rules::ide::TagCatalog::stock();
+    for e in entries {
+        let group = tags::defs::fourcc_text(e.group);
+        let path = e.name.replace('\\', "/");
+        match group.as_str() {
+            "weap" => catalog.weapons.push(path.clone()),
+            "snd!" => {
+                catalog.sounds.push(path);
+                continue;
+            }
+            _ => {}
+        }
+        if OBJECT_GROUPS.contains(&group.as_str()) {
+            catalog.objects.push((path, group));
+        }
+    }
+    catalog.weapons.sort();
+    catalog.weapons.dedup();
+    catalog.objects.sort();
+    catalog.objects.dedup_by(|a, b| a.0 == b.0);
+    catalog.sounds.sort();
+    catalog.sounds.dedup();
+    app.rules.tags = Some((key, std::sync::Arc::new(catalog)));
+}
+
+/// The tag groups of object definitions a `tag` place takes.
+const OBJECT_GROUPS: &[&str] = &["weap", "vehi", "eqip", "scen", "bloc", "mach", "ctrl", "bipd", "crea", "proj", "ssce", "garb"];
 
 /// The spike has a separate, disposable model. Only its last confirmed text is
 /// painted here. The native script's file watcher never sees these edits.
@@ -202,128 +241,77 @@ fn spike(ui: &Ui, app: &mut App, fonts: &Fonts) {
     }
 }
 
-fn toolbar(ui: &Ui, app: &mut App, dialogs: bool) {
-    if let Some(_combo) = theme::combo(ui, "##rules-new", &format!("{} New", icon::PLUS), 170.0) {
-        if ui.selectable("Blank script") {
-            app.rules.new_blank();
-        }
-        ui.separator();
-        for (label, _) in rules_edit::starters() {
-            if ui.selectable(&label)
-                && let Err(why) = app.rules.open_starter(&label)
-            {
-                app.error(why);
-            }
-        }
-    }
+/// One row of controls in groups: the file (New, Open, Save), the text
+/// (Format, Rename), where it goes (Export, Open in) and, at the right,
+/// the game (the reload mode, Reload in game, Reload on save).
+fn toolbar(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
+    new_picker(ui, app, fonts);
     ui.same_line();
-    if ui.button(format!("{} Open", icon::FOLDER_OPEN))
+    if controls::picker(ui, &format!("{} Open", icon::FOLDER_OPEN), "rules-open")
         && let Some(path) = open_dialog(dialogs)
     {
         open(app, &path);
     }
+    ui.set_item_tooltip("Open a .rules file");
     ui.same_line();
-    if ui.button("Export script...")
-        && let Some(path) = save_dialog(dialogs, &app.rules)
-    {
-        match std::fs::write(&path, &app.rules.text) {
-            Ok(()) => app.info(format!("Exported {}", path.display())),
-            Err(why) => app.error(format!("{}: {why}", path.display())),
-        }
+    if controls::ghost(ui, &format!("{} Save", icon::SAVE), "rules-save") {
+        app.dispatch(crate::app::Action::SaveRules);
     }
-    ui.same_line();
-    if ui.button("Export game variant...") {
-        save_game_variant(app, dialogs);
-    }
-    if ui.is_item_hovered() {
-        ui.tooltip_text(
-            "Write the script's own variant as a .h2variant file",
-        );
-    }
-    ui.same_line();
-    if ui.button("Open in VS Code") {
-        open_in_editor(app, Some("code"));
-    }
-    if ui.is_item_hovered() {
-        ui.tooltip_text(
-            "Save the script to a file and open it in VS Code at the cursor's line",
-        );
-    }
-    states::help(
-        ui,
-        "rules-external",
-        "Each save in VS Code or Zed comes back here, and into the paired game while Reload on \
-         save is ticked. Edits made here go to the file once you pause. The extension adds \
-         checks, completion and the Reload and Run scenario commands; install it with \
-         h2 rules editors install.",
-    );
-    ui.same_line();
-    if ui.button("Open in Zed") {
-        open_in_editor(app, Some("zed"));
-    }
-    if ui.is_item_hovered() {
-        ui.tooltip_text("Save the script to a file and open it in Zed at the cursor's line");
-    }
-    ui.same_line();
-    if ui.button("Open in editor") {
-        open_in_editor(app, None);
-    }
-    if ui.is_item_hovered() {
-        ui.tooltip_text(
-            "Save the script to a file and open it in your editor",
-        );
-    }
-    if app.rules.watch.is_some() {
-        ui.same_line();
-        theme::checkbox(ui, "Write edits to the file", &mut app.rules.sync_to_file);
-        if ui.is_item_hovered() {
-            ui.tooltip_text("Save edits made here to the file once typing pauses");
-        }
-    }
-    ui.same_line();
-    if ui.button("Format")
+    ui.set_item_tooltip(if app.rules.reload_on_save { "Save the script and reload it into the game (Cmd+S)" } else { "Save the script (Cmd+S)" });
+
+    controls::strip_rule(ui);
+    if controls::ghost(ui, "Format", "rules-format")
         && let Err(why) = app.rules.format()
     {
         app.error(why);
     }
-    if ui.is_item_hovered() {
-        ui.tooltip_text("Lay the script out the standard way (Shift+Alt+F)");
-    }
+    ui.set_item_tooltip("Lay the script out the standard way (Shift+Alt+F)");
     ui.same_line();
-    if ui.button("Rename")
+    if controls::ghost(ui, "Rename", "rules-rename")
         && let Err(why) = app.rules.start_rename()
     {
         app.info(why);
     }
-    if ui.is_item_hovered() {
-        ui.tooltip_text("Rename the name at the cursor and every use of it (F2)");
-    }
+    ui.set_item_tooltip("Rename the name at the cursor and every use of it (F2)");
+
+    controls::strip_rule(ui);
+    export_menu(ui, app, dialogs);
     ui.same_line();
-    if ui.button("In game") {
+    open_in_menu(ui, app);
+
+    // The game group, right-aligned when it fits: the reload mode as a
+    // segmented control, Reload in game, Reload on save.
+    const MODES: [ReloadMode; 3] = [ReloadMode::Auto, ReloadMode::InPlace, ReloadMode::Restart];
+    let labels = MODES.map(mode_label);
+    let go = format!("{} Reload in game", icon::PLAY);
+    let spacing = ui.clone_style().item_spacing()[0];
+    let modes_w: f32 = labels.iter().map(|l| controls::button_width(ui, l)).sum::<f32>();
+    let group = modes_w + controls::button_width(ui, &go) + controls::switch_width(ui, "Reload on save") + 2.0 * spacing;
+    ui.same_line();
+    let x = ui.cursor_pos()[0];
+    let right = x + ui.content_region_avail()[0];
+    if right - group > x + controls::strip_rule_width() {
+        ui.set_cursor_pos([right - group, ui.cursor_pos()[1]]);
+    }
+    let at = MODES.iter().position(|m| *m == app.rules.mode).unwrap_or(0);
+    if let Some(i) = controls::segmented(ui, &labels, "rules-mode", at) {
+        app.rules.mode = MODES[i];
+    }
+    ui.set_item_tooltip("Auto: in place when it can, else restart. In place: never restart. Restart: always");
+    ui.same_line();
+    let off = match &app.rules.analysis.check {
+        Some(c) if !c.ok => Some("The script does not build: see Problems and Check"),
+        _ => None,
+    };
+    if controls::primary_action_off(ui, &go, "rules-reload", off) {
         reload(app);
     }
-    if ui.is_item_hovered() {
-        ui.tooltip_text("Compile the script and reload it into Studio's game, in the mode picked here");
+    if off.is_none() {
+        ui.set_item_tooltip("Compile the script and reload it into Studio's game");
     }
     ui.same_line();
-    if let Some(_combo) = theme::combo(ui, "##rules-mode", &mode_label(app.rules.mode), 110.0) {
-        for mode in [ReloadMode::Auto, ReloadMode::InPlace, ReloadMode::Restart] {
-            if ui
-                .selectable_config(mode_label(mode))
-                .selected(mode == app.rules.mode)
-                .build()
-            {
-                app.rules.mode = mode;
-            }
-        }
-    }
-    if ui.is_item_hovered() {
-        ui.tooltip_text(
-            "Auto: in place when it can, else restart. In place: never restart. Restart: always",
-        );
-    }
-    ui.same_line();
-    theme::checkbox(ui, "Reload on save", &mut app.rules.reload_on_save);
+    controls::toggle(ui, "Reload on save", "rules-reload-on-save", &mut app.rules.reload_on_save);
+    ui.set_item_tooltip("Each save also reloads the script into the game");
 
     // The shortcuts, while the text has the keyboard (the menu's own
     // Cmd+S stands down then).
@@ -333,6 +321,192 @@ fn toolbar(ui: &Ui, app: &mut App, dialogs: bool) {
         if ui.is_key_pressed(Key::S) && !io.key_shift() {
             app.dispatch(crate::app::Action::SaveRules);
         }
+    }
+}
+
+/// The New picker's state: the search and the row picked.
+#[derive(Default)]
+struct NewPick {
+    query: String,
+    /// The picked row's label; `None` is the blank script.
+    pick: Option<String>,
+    focus: bool,
+}
+
+thread_local! {
+    static NEW_PICK: std::cell::RefCell<NewPick> = std::cell::RefCell::new(NewPick::default());
+}
+
+const NEW_TITLE: &str = "New game type script###rules-new-dialog";
+
+/// New…: a dialog, not a list: a search over the blank script, the
+/// built-in game types and the examples, grouped, with the picked one's
+/// source beside it.
+fn new_picker(ui: &Ui, app: &mut App, fonts: &Fonts) {
+    if controls::picker(ui, &format!("{} New", icon::PLUS), "rules-new") {
+        NEW_PICK.with_borrow_mut(|p| {
+            p.query.clear();
+            p.focus = true;
+        });
+        ui.open_popup(NEW_TITLE);
+    }
+    ui.set_item_tooltip("Start a script: blank, or from a built-in game type or an example");
+    let size = ui.main_viewport().work_size();
+    let dialog = [760.0f32.min(size[0] * 0.9), 520.0f32.min(size[1] * 0.85)];
+    controls::next_popup_size(dialog, dialog);
+    let Some(_modal) = ui.begin_modal_popup_config(NEW_TITLE).begin() else {
+        return;
+    };
+    let starters = rules_edit::starters();
+    let mut create: Option<Option<String>> = None;
+    NEW_PICK.with_borrow_mut(|st| {
+        ui.set_next_item_width(-1.0);
+        if std::mem::take(&mut st.focus) {
+            ui.set_keyboard_focus_here();
+        }
+        ui.input_text("##rules-new-search", &mut st.query).hint(format!("{} Search game types and examples", icon::SEARCH)).build();
+        let q = st.query.trim().to_lowercase();
+        let shown: Vec<&(String, &str)> = starters.iter().filter(|(l, _)| q.is_empty() || l.to_lowercase().contains(&q)).collect();
+        if !q.is_empty() && st.pick.as_ref().is_none_or(|p| !shown.iter().any(|(l, _)| l == p)) {
+            st.pick = shown.first().map(|(l, _)| l.clone());
+        }
+        let footer = ui.frame_height_with_spacing() + ui.clone_style().item_spacing()[1];
+        let height = (ui.content_region_avail()[1] - footer).max(120.0);
+        ui.child_window("##rules-new-list").size([260.0, height]).build(ui, || {
+            if q.is_empty() || "blank script".contains(&q) {
+                if ui.selectable_config("Blank script").selected(st.pick.is_none()).build() {
+                    st.pick = None;
+                }
+                if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
+                    create = Some(None);
+                }
+            }
+            let mut heading = "";
+            for (label, _) in &shown {
+                let (name, kind) = starter_parts(label);
+                let group = if kind == "example" { "Examples" } else { "Built-in game types" };
+                if group != heading {
+                    theme::section(ui, group);
+                    heading = group;
+                }
+                let on = st.pick.as_deref() == Some(label.as_str());
+                if ui.selectable_config(format!("{name}##new-{label}")).selected(on).build() {
+                    st.pick = Some(label.clone());
+                }
+                if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
+                    create = Some(Some(label.clone()));
+                }
+            }
+            if shown.is_empty() && !q.is_empty() {
+                ui.text_disabled("Nothing matches.");
+            }
+        });
+        ui.same_line();
+        ui.child_window("##rules-new-source").size([0.0, height]).build(ui, || {
+            let (name, kind, src) = match &st.pick {
+                None => ("Blank script", "A slayer type with one option", rules_edit::BLANK),
+                Some(l) => {
+                    let (name, kind) = starter_parts(l);
+                    let src = starters.iter().find(|(x, _)| x == l).map_or("", |(_, s)| *s);
+                    (name, if kind == "example" { "Example" } else { "Built-in game type" }, src)
+                }
+            };
+            {
+                let _bold = ui.push_font(fonts.bold);
+                ui.text(name);
+            }
+            ui.text_disabled(kind);
+            ui.separator();
+            let _code = ui.push_font(fonts.code);
+            let preview: String = src.lines().take(80).collect::<Vec<_>>().join("\n");
+            ui.text_colored(theme::DIM, preview);
+        });
+        if ui.is_key_pressed(Key::Enter) && !ui.is_any_item_active() {
+            create = Some(st.pick.clone());
+        }
+    });
+    if controls::ghost(ui, "Cancel", "rules-new-cancel") || ui.is_key_pressed(Key::Escape) {
+        ui.close_current_popup();
+    }
+    ui.same_line();
+    if controls::primary_action_off(ui, "Create", "rules-new-create", None) {
+        create = Some(NEW_PICK.with_borrow(|p| p.pick.clone()));
+    }
+    if let Some(pick) = create {
+        match pick {
+            None => app.rules.new_blank(),
+            Some(label) => {
+                if let Err(why) = app.rules.open_starter(&label) {
+                    app.error(why);
+                }
+            }
+        }
+        ui.close_current_popup();
+    }
+}
+
+/// A starter's label as its name and kind: `Slayer (built in)` is
+/// `("Slayer", "built in")`.
+fn starter_parts(label: &str) -> (&str, &str) {
+    match label.rsplit_once(" (") {
+        Some((name, kind)) => (name, kind.trim_end_matches(')')),
+        None => (label, ""),
+    }
+}
+
+/// Export: the script as a `.rules` file, or its own variant as a
+/// `.h2variant`.
+fn export_menu(ui: &Ui, app: &mut App, dialogs: bool) {
+    let Some(_list) = controls::menu(ui, "Export", "rules-export", "Write the script or its game variant to a file") else {
+        return;
+    };
+    if ui.selectable("Script file\u{2026}")
+        && let Some(path) = save_dialog(dialogs, &app.rules)
+    {
+        match std::fs::write(&path, &app.rules.text) {
+            Ok(()) => app.info(format!("Exported {}", path.display())),
+            Err(why) => app.error(format!("{}: {why}", path.display())),
+        }
+    }
+    let variant_off = app.rules.analysis.check.as_ref().is_some_and(|c| !c.ok);
+    if ui.selectable_config("Game variant\u{2026}").disabled(variant_off).build() {
+        save_game_variant(app, dialogs);
+    }
+    if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        ui.set_item_tooltip(if variant_off {
+            "The script does not build"
+        } else {
+            "The script's own variant as a .h2variant file, every option at its default"
+        });
+    }
+}
+
+/// Open in: VS Code, Zed or the system's editor, each at the cursor's
+/// line; their saves come back here.
+fn open_in_menu(ui: &Ui, app: &mut App) {
+    let Some(_list) = controls::menu(ui, "Open in", "rules-open-in", "Edit the script in an outside editor") else {
+        return;
+    };
+    if ui.selectable("VS Code") {
+        open_in_editor(app, Some("code"));
+    }
+    if ui.selectable("Zed") {
+        open_in_editor(app, Some("zed"));
+    }
+    if ui.selectable("Default editor") {
+        open_in_editor(app, None);
+    }
+    if app.rules.watch.is_some() {
+        ui.separator();
+        theme::checkbox(ui, "Write edits here to the file", &mut app.rules.sync_to_file);
+    }
+    ui.separator();
+    {
+        let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + 300.0);
+        ui.text_disabled(
+            "Each save there comes back here, and into the game while Reload on save is on. \
+             For checks and completion there, run h2 rules editors install.",
+        );
     }
 }
 
@@ -416,17 +590,6 @@ fn rename_row(ui: &Ui, app: &mut App) {
     }
 }
 
-fn title(ui: &Ui, fonts: &Fonts, r: &RulesEditor) {
-    {
-        let _font = ui.push_font(fonts.bold);
-        ui.text(format!("{}{}", r.title, if r.dirty() { " *" } else { "" }));
-    }
-    if let Some(p) = &r.path {
-        ui.same_line();
-        ui.text_disabled(p.display().to_string());
-    }
-}
-
 fn mode_label(m: ReloadMode) -> &'static str {
     match m {
         ReloadMode::Auto => "Auto",
@@ -500,6 +663,9 @@ fn save_dialog(dialogs: bool, r: &RulesEditor) -> Option<PathBuf> {
 /// fix here, no declaration found).
 fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> Vec<String> {
     let mut notes = Vec::new();
+    // The text, its measures and the hit tests are in the code font; the
+    // popups (the list, the hover) are drawn after it is popped.
+    let code_font = ui.push_font(fonts.code);
     let lh = ui.text_line_height();
     let pad = ui.clone_style().frame_padding();
     let lines = r.text.split('\n').count().max(1);
@@ -508,10 +674,12 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> Vec<String> {
         .split('\n')
         .map(|l| ui.calc_text_size(l)[0])
         .fold(0.0f32, f32::max);
-    let width = ui.content_region_avail()[0].max(widest + 2.0 * pad[0] + ui.calc_text_size("MMMM")[0]);
-    // One line more than the text, so the widget never scrolls itself:
-    // the panel scrolls, and the colouring stays where the glyphs are.
-    let height = (lines + 1) as f32 * lh + 2.0 * pad[1];
+    let gutter = gutter_width(ui, lines, pad[0]);
+    let width = (ui.content_region_avail()[0] - gutter).max(widest + 2.0 * pad[0] + ui.calc_text_size("MMMM")[0]);
+    // At least the panel's height, and one line more than the text, so the
+    // widget never scrolls itself: the panel scrolls, and the colouring
+    // stays where the glyphs are.
+    let height = ((lines + 1) as f32 * lh + 2.0 * pad[1]).max(ui.content_region_avail()[1] - 1.0);
 
     // Shortcuts that act before the widget sees the keys.
     let io = ui.io();
@@ -593,6 +761,8 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> Vec<String> {
             swallow,
             typed: &mut typed,
         };
+        let [x, y] = ui.cursor_pos();
+        ui.set_cursor_pos([x + gutter, y]);
         ui.input_text_multiline("##rules-text", &mut r.text, [width, height])
             .flags(InputTextMultilineFlags::ALLOW_TAB_INPUT | InputTextMultilineFlags::NO_HORIZONTAL_SCROLL)
             .callback(InputTextCallback::ALWAYS | InputTextCallback::CHAR_FILTER, caret)
@@ -623,7 +793,9 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> Vec<String> {
     }
 
     r.refresh();
-    frame(ui, min, max);
+    frame(ui, [min[0] - gutter, min[1]], max);
+    current_line(ui, r, [min[0] - gutter, origin[1]], max[0], lh);
+    line_numbers(ui, r, [min[0] - gutter, origin[1]], gutter, pad[0], lh, lines);
     let marks = if r.typing { r.marks().to_vec() } else { Vec::new() };
     highlight(ui, &r.text, &marks, origin, lh);
     let spans = rules_edit::spans(&r.text, &r.analysis.tokens);
@@ -652,16 +824,73 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> Vec<String> {
         }
     }
 
+    let caret = caret_point(ui, r, origin, lh);
+    let under = (hovered && !ui.is_mouse_down(MouseButton::Left))
+        .then(|| byte_under(ui, &r.text, origin, lh, ui.io().mouse_pos()));
+    drop(code_font);
     if r.menu.is_some() {
         // The list scrolls to its selection when it opens or the selection
         // moves; the wheel scrolls it otherwise.
         let follow = hold.is_some() || !menu_was_open;
-        menu(ui, r, fonts, origin, lh, follow);
-    } else if hovered && !ui.is_mouse_down(MouseButton::Left) {
-        let byte = byte_under(ui, &r.text, origin, lh, ui.io().mouse_pos());
+        menu(ui, r, fonts, caret, follow);
+    } else if let Some(byte) = under {
         hover(ui, r, fonts, byte);
     }
     notes
+}
+
+/// The width of the line numbers' column: the last line's digits (two at
+/// least), padded.
+fn gutter_width(ui: &Ui, lines: usize, pad: f32) -> f32 {
+    let digits = lines.to_string().len().max(2);
+    ui.calc_text_size("0")[0] * digits as f32 + 3.0 * pad + 4.0
+}
+
+/// A faint band across the cursor's line.
+fn current_line(ui: &Ui, r: &RulesEditor, left: [f32; 2], right: f32, lh: f32) {
+    let line = rules_edit::position_at(&r.text, r.cursor).line as f32;
+    let y = left[1] + line * lh;
+    ui.get_window_draw_list()
+        .add_rect([left[0], y], [right, y + lh], theme::SCRIPT_LINE)
+        .filled(true)
+        .build();
+}
+
+/// The line numbers, right-aligned in the column left of the text, the
+/// cursor's line brighter and a dot in its severity's colour beside a
+/// line with a problem. Only the lines in view are drawn.
+fn line_numbers(ui: &Ui, r: &RulesEditor, left: [f32; 2], gutter: f32, pad: f32, lh: f32, lines: usize) {
+    let list = ui.get_window_draw_list();
+    let edge = left[0] + gutter - pad;
+    list.add_line([left[0] + gutter - 1.0, left[1] - pad], [left[0] + gutter - 1.0, left[1] + lines as f32 * lh + pad], theme::RULE)
+        .build();
+    let top = ui.window_pos()[1];
+    let bottom = top + ui.window_size()[1];
+    let first = ((top - left[1]) / lh).floor().max(0.0) as usize;
+    let last = (((bottom - left[1]) / lh).ceil().max(0.0) as usize).min(lines);
+    let current = rules_edit::position_at(&r.text, r.cursor).line as usize;
+    let mut worst: Vec<Option<&'static str>> = vec![None; lines];
+    for d in &r.analysis.diagnostics {
+        let l = d.range.start.line as usize;
+        if let Some(w) = worst.get_mut(l) {
+            let s = rules_edit::severity_name(d.severity);
+            if w.is_none() || s == "error" {
+                *w = Some(s);
+            }
+        }
+    }
+    for n in first..last {
+        let text = (n + 1).to_string();
+        let y = left[1] + n as f32 * lh;
+        let x = edge - ui.calc_text_size(&text)[0];
+        let colour = if n == current { theme::TEXT } else { theme::FAINT };
+        list.add_text([x, y], colour, &text);
+        if let Some(s) = worst[n] {
+            list.add_circle([left[0] + pad, y + lh * 0.5], 2.5, theme::severity_colour(s))
+                .filled(true)
+                .build();
+        }
+    }
 }
 
 /// The text area's frame, under the widget.
@@ -797,11 +1026,10 @@ fn caret_point(ui: &Ui, r: &RulesEditor, origin: [f32; 2], lh: f32) -> [f32; 2] 
 /// The list at the caret: a window of its own that never takes the
 /// keyboard from the text, kept in front. Up and Down move it, Enter or
 /// Tab takes the row (`Caret`), a click takes one, Escape closes it.
-fn menu(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, origin: [f32; 2], lh: f32, follow: bool) {
+fn menu(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, at: [f32; 2], follow: bool) {
     let Some(m) = &r.menu else {
         return;
     };
-    let at = caret_point(ui, r, origin, lh);
     let row = ui.text_line_height_with_spacing();
     let gap = ui.calc_text_size("MM")[0];
     let width = m
@@ -924,43 +1152,127 @@ fn doc_blocks(ui: &Ui, fonts: &Fonts, blocks: &[HoverBlock], width: f32) {
     }
 }
 
-/// Under the text: the signature, the problems and the check report.
-fn below(ui: &Ui, app: &mut App) {
-    if let Some(sig) = app.rules.typing.then(|| app.rules.signature()).flatten() {
-        ui.text_colored(theme::DIM, sig);
+/// The pane under the text: Problems, the Check report, and the
+/// variant's Settings and Quick Options when the script names any.
+fn pane(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32) {
+    let r = &mut app.rules;
+    let count = r.analysis.diagnostics.len();
+    let section = r.analysis.check.as_ref().and_then(rules_edit::script_section);
+    let mut panes = vec![(Pane::Problems, if count == 0 { "Problems".to_string() } else { format!("Problems ({count})") }), (Pane::Check, "Check".to_string())];
+    if section.is_some() {
+        panes.push((Pane::Settings, "Settings".to_string()));
     }
-    problems(ui, &mut app.rules);
-    report(ui, &app.rules);
+    if !panes.iter().any(|(p, _)| *p == r.pane) {
+        r.pane = Pane::Problems;
+    }
+    let labels: Vec<&str> = panes.iter().map(|(_, l)| l.as_str()).collect();
+    let at = panes.iter().position(|(p, _)| *p == r.pane).unwrap_or(0);
+    ui.dummy([0.0, 2.0]);
+    if let Some(i) = controls::segmented(ui, &labels, "rules-pane", at) {
+        r.pane = panes[i].0;
+    }
+    let body = (height - ui.frame_height_with_spacing() - 2.0).max(ui.text_line_height_with_spacing() * 3.0);
+    ui.child_window("##rules-pane").size([0.0, body]).build(ui, || match r.pane {
+        Pane::Problems => problems(ui, r),
+        Pane::Check => report(ui, fonts, r),
+        Pane::Settings => settings(ui, section.as_ref()),
+    });
 }
 
-/// Every error and warning, errors first: a click puts the cursor on it,
-/// and each fix the language offers is a button on its row.
+/// One row under everything: where the cursor is, the signature of the
+/// call around it while typing, the reload's outcome, and the file.
+fn status_row(ui: &Ui, app: &App) {
+    let r = &app.rules;
+    let pos = r.cursor_position();
+    let rule = || {
+        ui.same_line();
+        ui.text_colored(theme::RULE, "|");
+        ui.same_line();
+    };
+    controls::readout(ui, &format!("Ln {}, Col {}", pos.line + 1, pos.character + 1), None);
+    let (errors, warnings) = r.analysis.diagnostics.iter().fold((0, 0), |(e, w), d| match rules_edit::severity_name(d.severity) {
+        "error" => (e + 1, w),
+        _ => (e, w + 1),
+    });
+    rule();
+    match (errors, warnings) {
+        (0, 0) => controls::readout(ui, &format!("{} No problems", icon::CHECK), Some(theme::OK)),
+        (0, w) => controls::readout(ui, &format!("{} {w} warning{}", icon::ALERT_TRIANGLE, plural(w)), Some(theme::WARN)),
+        (e, _) => controls::readout(ui, &format!("{} {e} error{}", icon::ALERT, plural(e)), Some(theme::ERROR)),
+    }
+    if let Some(sig) = r.typing.then(|| r.signature()).flatten() {
+        rule();
+        controls::readout(ui, &sig, Some(theme::ACCENT));
+    } else if let Some((tone, line)) = r.reload_line() {
+        rule();
+        controls::readout(ui, &line, Some(theme::reload_colour(tone)));
+    }
+    let file = match &r.path {
+        Some(p) => p.display().to_string(),
+        None => "Not saved to a file".to_string(),
+    };
+    let file = if r.dirty() { format!("{file}  \u{2022} Unsaved") } else { file };
+    let w = ui.calc_text_size(&file)[0];
+    ui.same_line();
+    let right = ui.cursor_pos()[0] + ui.content_region_avail()[0];
+    if right - w > ui.cursor_pos()[0] + 16.0 {
+        ui.set_cursor_pos([right - w, ui.cursor_pos()[1]]);
+        controls::readout(ui, &file, Some(if r.dirty() { theme::WARN } else { theme::FAINT }));
+    } else {
+        ui.new_line();
+    }
+}
+
+fn plural(n: usize) -> &'static str {
+    if n == 1 { "" } else { "s" }
+}
+
+/// Every error and warning, errors first, one table row each: where it
+/// is, what it says, and each fix the language offers as a button. A
+/// click on the row puts the cursor on it.
 fn problems(ui: &Ui, r: &mut RulesEditor) {
     let rows = rules_edit::problems(&r.text, &r.analysis.diagnostics);
-    theme::section(ui, format!("Problems ({})", rows.len()));
     if rows.is_empty() {
-        ui.text_colored(theme::OK, "No problems.");
+        ui.dummy([0.0, 4.0]);
+        ui.text_colored(theme::OK, format!("{} No problems.", icon::CHECK));
         return;
     }
     let mut fix = None;
-    for (i, p) in rows.iter().enumerate() {
-        for (k, f) in p.fixes.iter().take(2).enumerate() {
-            if controls::ghost(ui, &f.title, &format!("fix{i}_{k}")) {
-                fix = Some(f.clone());
+    let flags = dear_imgui_rs::TableFlags::ROW_BG | dear_imgui_rs::TableFlags::PAD_OUTER_X;
+    if let Some(_t) = ui.begin_table_with_flags("##rules-problems", 3, flags) {
+        use dear_imgui_rs::{TableColumnFlags, TableColumnWidth};
+        ui.table_setup_column("Where", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(84.0)));
+        ui.table_setup_column("Problem", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
+        ui.table_setup_column("Fix", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(220.0)));
+        for (i, p) in rows.iter().enumerate() {
+            ui.table_next_row();
+            ui.table_next_column();
+            let colour = theme::severity_colour(p.severity);
+            let glyph = if p.severity == "error" { icon::ALERT } else { icon::ALERT_TRIANGLE };
+            let clicked = {
+                let _c = ui.push_style_color(StyleColor::Text, colour);
+                ui.selectable_config(format!("{glyph} {}:{}##p{i}", p.line, p.col))
+                    .flags(dear_imgui_rs::SelectableFlags::SPAN_ALL_COLUMNS | dear_imgui_rs::SelectableFlags::ALLOW_OVERLAP)
+                    .build()
+            };
+            if ui.is_item_hovered() && !p.code.is_empty() {
+                ui.set_item_tooltip(p.code);
             }
-            ui.same_line();
-        }
-        let colour = theme::severity_colour(p.severity);
-        let clicked = {
-            let _c = ui.push_style_color(StyleColor::Text, colour);
-            ui.selectable(format!("{}:{}  {}  {}##p{i}", p.line, p.col, p.severity, p.message))
-        };
-        if ui.is_item_hovered() && !p.code.is_empty() {
-            ui.tooltip_text(p.code);
-        }
-        if clicked {
-            r.want_cursor = Some(p.at);
-            r.cursor = p.at;
+            if clicked {
+                r.want_cursor = Some(p.at);
+                r.cursor = p.at;
+            }
+            ui.table_next_column();
+            ui.text_wrapped(&p.message);
+            ui.table_next_column();
+            for (k, f) in p.fixes.iter().take(2).enumerate() {
+                if k > 0 {
+                    ui.same_line();
+                }
+                if controls::ghost(ui, &f.title, &format!("fix{i}_{k}")) {
+                    fix = Some(f.clone());
+                }
+            }
         }
     }
     if let Some(f) = fix {
@@ -968,20 +1280,62 @@ fn problems(ui: &Ui, r: &mut RulesEditor) {
     }
 }
 
-fn report(ui: &Ui, r: &RulesEditor) {
+/// The variant the script makes: the settings a new variant starts with
+/// and the Quick Options rows.
+fn settings(ui: &Ui, section: Option<&rules_edit::ScriptSection>) {
+    let Some(section) = section else {
+        return;
+    };
+    if !section.settings.is_empty() {
+        theme::section(ui, "Settings a new variant starts with");
+        for line in &section.settings {
+            match line.split_once(": ") {
+                Some((k, v)) => theme::kv(ui, k, v),
+                None => ui.bullet_text(line),
+            }
+        }
+    }
+    if !section.quick.is_empty() {
+        theme::section(ui, "Quick Options, in order");
+        for line in &section.quick {
+            ui.bullet_text(line);
+        }
+    }
+}
+
+/// A labelled bar: `used` of `limit`, red when over.
+fn meter(ui: &Ui, label: &str, used: u64, limit: u64, unit: &str) {
+    let fraction = if limit == 0 { 0.0 } else { used as f32 / limit as f32 };
+    ui.text_disabled(label);
+    ui.same_line_with_pos(120.0);
+    let colour = if used > limit { theme::ERROR } else if fraction > 0.8 { theme::WARN } else { theme::OK };
+    let _bar = ui.push_style_color(StyleColor::PlotHistogram, colour);
+    ui.progress_bar(fraction.clamp(0.0, 1.0))
+        .size([ui.content_region_avail()[0].min(360.0), 0.0])
+        .overlay_text(format!("{used} of {limit} {unit}"))
+        .build();
+}
+
+/// The check report: what the script is, whether it ships, its cost
+/// against the budget, its variables and size, and what it requires.
+fn report(ui: &Ui, fonts: &Fonts, r: &RulesEditor) {
     let Some(check) = &r.analysis.check else {
         return;
     };
-    if !theme::fold(ui, "Check", true) {
-        return;
+    ui.dummy([0.0, 2.0]);
+    {
+        let _bold = ui.push_font(fonts.bold);
+        match (&check.name, check.version) {
+            (Some(name), Some(v)) => ui.text(format!("{name}  v{v}")),
+            (Some(name), None) => ui.text(name),
+            _ => ui.text("Untitled game type"),
+        }
     }
-    match (&check.name, check.version) {
-        (Some(name), Some(v)) => ui.text(format!("{name}, version {v}")),
-        (Some(name), None) => ui.text(name),
-        _ => {}
-    }
+    ui.same_line();
     if check.ok {
-        ui.text_colored(theme::OK, "Builds, verifies and fits the budget.");
+        ui.text_colored(theme::OK, format!("{} Builds, verifies and fits the budget", icon::CHECK));
+    } else {
+        ui.text_colored(theme::ERROR, format!("{} Does not ship", icon::ALERT));
     }
     for e in check.errors.iter().filter(|e| e.line == 0) {
         ui.text_colored(theme::ERROR, &e.message);
@@ -989,61 +1343,51 @@ fn report(ui: &Ui, r: &RulesEditor) {
     let Some(rep) = &check.report else {
         return;
     };
-    let colour = if rep.fits { theme::TEXT } else { theme::ERROR };
-    ui.text_colored(
-        colour,
-        format!(
-            "Worst tick: {} of {} ops{}",
-            rep.worst_tick_ops,
-            rep.budget,
-            rep.costliest
-                .as_ref()
-                .map_or(String::new(), |h| format!(" (most in {h})"))
-        ),
-    );
-    for h in &rep.handlers {
-        ui.text_disabled(format!("  on {}: {} ops", h.event, h.worst_ops));
+    ui.dummy([0.0, 4.0]);
+    meter(ui, "Worst tick", rep.worst_tick_ops as u64, rep.budget as u64, "ops");
+    if let Some(h) = &rep.costliest {
+        ui.same_line();
+        ui.text_disabled(format!("most in {h}"));
     }
-    let slots: Vec<String> = rep
-        .slots
-        .iter()
-        .map(|s| format!("{} {}/{}", s.scope, s.used, s.limit))
-        .collect();
-    ui.text(format!("Variables: {}", slots.join(", ")));
-    ui.text(format!("Size: {} of {} bytes", rep.ir_bytes, rep.ir_limit));
+    meter(ui, "Size", rep.ir_bytes as u64, rep.ir_limit as u64, "bytes");
+    if !rep.handlers.is_empty() {
+        ui.text_disabled("Handlers");
+        ui.same_line_with_pos(120.0);
+        let list: Vec<String> = rep.handlers.iter().map(|h| format!("{} {}", h.event, h.worst_ops)).collect();
+        ui.text(list.join("  \u{b7}  "));
+    }
+    ui.text_disabled("Variables");
+    ui.same_line_with_pos(120.0);
+    let slots: Vec<String> = rep.slots.iter().map(|s| format!("{} {}/{}", s.scope, s.used, s.limit)).collect();
+    ui.text(slots.join("  \u{b7}  "));
+    ui.text_disabled("Requires");
+    ui.same_line_with_pos(120.0);
     if rep.capabilities.is_empty() {
-        ui.text_disabled("Requires no capabilities.");
+        ui.text("no capabilities");
     }
-    for c in &rep.capabilities {
+    for (i, c) in rep.capabilities.iter().enumerate() {
+        if i > 0 {
+            ui.set_cursor_pos([120.0 + ui.clone_style().window_padding()[0], ui.cursor_pos()[1]]);
+        }
         match (c.known, c.grantable) {
-            (false, _) => ui.text_colored(theme::ERROR, format!("requires {}: not in this API", c.name)),
-            (true, false) => ui.text_colored(theme::WARN, format!("requires {}: {} (not granted)", c.name, c.words)),
-            (true, true) => ui.text(format!("requires {}: {}", c.name, c.words)),
+            (false, _) => ui.text_colored(theme::ERROR, format!("{}: not in this API", c.name)),
+            (true, false) => ui.text_colored(theme::WARN, format!("{}: {} (not granted)", c.name, c.words)),
+            (true, true) => ui.text(format!("{}: {}", c.name, c.words)),
         }
     }
     if !rep.unhostable.is_empty() {
-        ui.text_colored(
-            theme::WARN,
-            format!("No host runs these yet: {}", rep.unhostable.join(", ")),
-        );
-    }
-    if let Some(section) = rules_edit::script_section(check)
-        && theme::fold(ui, "Settings and Quick Options", true)
-    {
-        if !section.settings.is_empty() {
-            ui.text_disabled("Settings (a new variant starts with these)");
-            for line in &section.settings {
-                ui.bullet_text(line);
-            }
-        }
-        if !section.quick.is_empty() {
-            ui.text_disabled("Quick Options rows, in order");
-            for line in &section.quick {
-                ui.bullet_text(line);
-            }
-        }
+        ui.text_colored(theme::WARN, format!("No host runs these yet: {}", rep.unhostable.join(", ")));
     }
     if let Some(hash) = &check.hash {
-        ui.text_disabled(format!("SHA-256 {hash}"));
+        ui.text_disabled("SHA-256");
+        ui.same_line_with_pos(120.0);
+        {
+            let _code = ui.push_font(fonts.code);
+            ui.text_disabled(hash);
+        }
+        ui.same_line();
+        if controls::ghost(ui, &format!("{} Copy", icon::COPY), "rules-copy-hash") {
+            super::interact::set_system_text(ui, hash);
+        }
     }
 }

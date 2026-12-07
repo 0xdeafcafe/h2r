@@ -6,7 +6,7 @@
 use super::info::{self, LANG};
 use super::model::{self, DefKind, FieldTarget, Model, T};
 use super::scan::{self, K};
-use super::{CompletionItem, Markup, PLAIN_TEXT, SNIPPET, kind};
+use super::{CompletionItem, TagCatalog, Markup, PLAIN_TEXT, SNIPPET, kind};
 use crate::caps::{self, CAPABILITIES, ENTRIES, VARIANT_FIELDS};
 use crate::ir::{Event, Scope};
 use crate::lang::lower::FIELDS;
@@ -55,28 +55,31 @@ fn plain(label: &str, kind: u8, detail: impl Into<String>, doc: impl Into<String
 
 /// The completions at `off`, each with its place in the list as its
 /// `sort_text`.
-pub(crate) fn complete(m: &Model, off: usize) -> Vec<CompletionItem> {
-    let mut out = candidates(m, off);
+pub(crate) fn complete(m: &Model, off: usize, cat: &TagCatalog) -> Vec<CompletionItem> {
+    let mut out = candidates(m, off, cat);
     for (n, c) in out.iter_mut().enumerate() {
         c.sort_text = format!("{n:04}");
     }
     out
 }
 
-fn candidates(m: &Model, off: usize) -> Vec<CompletionItem> {
+fn candidates(m: &Model, off: usize, cat: &TagCatalog) -> Vec<CompletionItem> {
     if m.all
         .iter()
         .any(|t| t.k == K::Comment && t.s < off && off <= t.e)
     {
         return Vec::new();
     }
-    // Inside a string: a label or a palette name, without quotes.
+    // Inside a string: a palette name, or a tag path where one is wanted.
     if let Some(si) = m.code.iter().position(|t| {
         t.k == K::Str && t.s < off && (off < t.e || (off == t.e && !scan::closed(m.src, t)))
     }) {
         return match si.checked_sub(1).map(|j| m.text(&m.code[j])) {
             Some("palette") => palettes(m, false),
-            _ => Vec::new(),
+            _ => match string_handle(m, si) {
+                Some(h) => tag_paths(h, cat),
+                None => Vec::new(),
+            },
         };
     }
     // `i` is the word being typed, or the first token after the place.
@@ -673,6 +676,50 @@ fn member_fits(t: Type, h: Handle) -> bool {
 
 /// The type the argument at code index `i` is wanted as: an API entry's
 /// front-end parameter, or a `fn`'s declared one.
+/// The tag-like handle the string at code index `si` is wanted as: a call
+/// argument's type, or the declared type of `name: T = "..."`.
+fn string_handle(m: &Model, si: usize) -> Option<Handle> {
+    let h = match wanted(m, si) {
+        Some(t) => t.handle(),
+        None => {
+            let eq = si.checked_sub(1).filter(|&j| m.is_punct(j, "="))?;
+            let ty = eq.checked_sub(1)?;
+            ty.checked_sub(1).filter(|&j| m.is_punct(j, ":"))?;
+            match m.text(&m.code[ty]) {
+                "tag" => Some(Handle::Tag),
+                "weapon" => Some(Handle::Weapon),
+                "sound" => Some(Handle::Sound),
+                _ => None,
+            }
+        }
+    }?;
+    matches!(h, Handle::Tag | Handle::Weapon | Handle::Sound).then_some(h)
+}
+
+fn tag_paths(h: Handle, cat: &TagCatalog) -> Vec<CompletionItem> {
+    let one = |path: &str, detail: &str| {
+        item(path, kind::VALUE, detail, "", path, PLAIN_TEXT)
+    };
+    let mut out = Vec::new();
+    match h {
+        Handle::Sound => out.extend(cat.sounds.iter().map(|p| one(p, "sound"))),
+        Handle::Weapon | Handle::Tag => {
+            out.extend(cat.weapons.iter().map(|p| {
+                one(p, crate::weapons::of_path(p).map_or("weapon", |w| w.name))
+            }));
+            let all = h == Handle::Tag;
+            out.extend(
+                cat.objects
+                    .iter()
+                    .filter(|(_, g)| all || g == "weap")
+                    .map(|(p, g)| one(p, g)),
+            );
+        }
+        _ => {}
+    }
+    out
+}
+
 fn wanted(m: &Model, i: usize) -> Option<Type> {
     let (ni, commas) = info::enclosing_call(m, i)?;
     let name = m.text(&m.code[ni]);
