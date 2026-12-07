@@ -53,7 +53,11 @@ pub fn at(scene: &Scene, mesh: &Mesh, page: &Page, x: u32, y: u32, near: &[usize
             continue;
         }
         for k in 0..FOOTPRINT {
-            let p = crate::offset(receivers::footprint_at(mesh, page, x, y, k), flat, LIFT);
+            // From the facet where the light is in front of it; from the
+            // smooth surface (the terminator fix) where it is behind.
+            let on = receivers::facet_point(mesh, page, x, y, k);
+            let from = if dot(sub(light.position, on), flat) > 0.0 { on } else { receivers::footprint_at(mesh, page, x, y, k) };
+            let p = crate::offset(from, flat, LIFT);
             let Some(share) = light_share(scene.world, light, p, n) else {
                 continue;
             };

@@ -10,13 +10,24 @@
 //! | normal | `max(0, n_i . n_j) ^` [`NORMAL_POWER`], the smooth normals |
 //! | plane | `exp(-abs(n_i . (p_j - p_i)) / (`[`PLANE_SIGMA`]` * spacing))`: a tap off the texel's plane (a crease) |
 //! | distance | `exp(-max(0, d / e - `[`STRETCH`]`))`, `d` the world distance, `e` the page's texel spacing times the taps' distance in texels: a chart torn in the world but joined in UV |
-//! | luminance | `exp(-abs(l_i - l_j) / (`[`LUMINANCE_SIGMA`]` * sqrt(var_i) + eps))`: a real step in the light outlasts the noise |
+//! | luminance | `exp(-abs(l_i - l_j) / (`[`LUMINANCE_SIGMA`]` * sqrt(max(var_i, var_j)) + eps))`: a real step in the light outlasts the noise |
 //!
 //! `var` is the variance of the texel's mean irradiance luminance, from
-//! the paths' own sums (`accumulate::Accumulator::variance`), carried
-//! through each pass as `sum(w^2 var_j) / sum(w)^2`. A texel with under
-//! two samples has an unknown variance (negative here) and no luminance
-//! stop.
+//! the paths' own sums (`accumulate::Accumulator::variance`), first
+//! averaged over the texel's 3 by 3 chart neighbours ([`prefilter`], as
+//! SVGF prefilters it), then carried through each pass as
+//! `sum(w^2 var_j) / sum(w)^2`. A texel with under two samples has an
+//! unknown variance (negative here), and a tap where either side's is
+//! unknown has no luminance stop.
+//!
+//! The luminance stop is symmetric: it takes the larger of the two
+//! variances. A path that finds a rare bright bounce (a lit doorway seen
+//! down a corridor) lights a few texels of an area whose other texels
+//! found none, and those have a variance near 0 that is wrong: their
+//! paths simply missed it. With the centre's variance alone, every dark
+//! texel refused its lucky neighbours, so the lucky ones kept their light
+//! as round blotches the size of the filter's reach instead of spreading
+//! it (lab audit 10, Coagulation's base A corridor, `BAKE_VERSION` 19).
 //!
 //! The filter takes `ambient` and, with the same weights, each channel's
 //! vector times its `ambient` (the gradient, which is what averages), so
@@ -90,6 +101,7 @@ pub fn stop(
     pj: V3,
     nj: V3,
     lj: f32,
+    var_j: f32,
     spacing: f32,
     taps: f32,
 ) -> f32 {
@@ -99,11 +111,11 @@ pub fn stop(
     let wp = (-dot(ni, d).abs() / (PLANE_SIGMA * spacing)).exp();
     let expected = spacing * taps;
     let wd = (-(length(d) / expected - STRETCH).max(0.0)).exp();
-    let wl = if var_i < 0.0 {
+    let wl = if var_i < 0.0 || var_j < 0.0 {
         1.0
     } else {
         let eps = 1e-4 * (li + lj) + 1e-8;
-        (-(li - lj).abs() / (LUMINANCE_SIGMA * var_i.sqrt() + eps)).exp()
+        (-(li - lj).abs() / (LUMINANCE_SIGMA * var_i.max(var_j).sqrt() + eps)).exp()
     };
     wn * wp * wd * wl
 }
@@ -166,6 +178,7 @@ pub fn pass(g: &Guide, src: &[[f32; RECORD]], step: i64) -> Vec<[f32; RECORD]> {
                             tj.position,
                             tj.normal,
                             lj,
+                            src[j][12],
                             g.spacing,
                             taps,
                         );
@@ -190,6 +203,47 @@ pub fn pass(g: &Guide, src: &[[f32; RECORD]], step: i64) -> Vec<[f32; RECORD]> {
                 out[k] = acc[k] / total;
             }
             out[12] = if unknown { -1.0 } else { var / (total * total) };
+            out
+        })
+        .collect()
+}
+
+/// The 3 by 3 binomial kernel's weights at offsets -1..=1.
+pub const PREFILTER: [f32; 3] = [0.25, 0.5, 0.25];
+
+/// `src` with each taking texel's variance averaged over its 3 by 3
+/// neighbours of its chart that take part ([`PREFILTER`]), unknown where
+/// any of them is: the passes' luminance stop reads a variance pooled
+/// over a few texels' paths rather than one texel's, which misses a rare
+/// bright path as often as not.
+pub fn prefilter(g: &Guide, src: &[[f32; RECORD]]) -> Vec<[f32; RECORD]> {
+    let page = g.page;
+    let [w, h] = page.size.map(i64::from);
+    (0..src.len())
+        .map(|i| {
+            let mut out = src[i];
+            if !g.have[i] {
+                return out;
+            }
+            let (x, y) = (i as i64 % w, i as i64 / w);
+            let chart = page.texels[i].chart;
+            let (mut sum, mut total, mut unknown) = (0.0f32, 0.0f32, false);
+            for (ky, hy) in PREFILTER.iter().enumerate() {
+                for (kx, hx) in PREFILTER.iter().enumerate() {
+                    let (xx, yy) = (x + kx as i64 - 1, y + ky as i64 - 1);
+                    if xx < 0 || yy < 0 || xx >= w || yy >= h {
+                        continue;
+                    }
+                    let j = (yy * w + xx) as usize;
+                    if !g.have[j] || page.texels[j].chart != chart {
+                        continue;
+                    }
+                    unknown |= src[j][12] < 0.0;
+                    sum += hx * hy * src[j][12];
+                    total += hx * hy;
+                }
+            }
+            out[12] = if unknown { -1.0 } else { sum / total };
             out
         })
         .collect()
@@ -240,7 +294,7 @@ pub fn filter(page: &Page, baked: &mut BakedPage) {
         have: have(page, baked),
         spacing: spacing(page),
     };
-    let mut r = records(baked);
+    let mut r = prefilter(&g, &records(baked));
     for p in 0..PASSES {
         r = pass(&g, &r, 1 << p);
     }
@@ -374,6 +428,72 @@ mod tests {
             assert!((b.ambient[y * 32 + 15][0] - 0.2).abs() < 1e-3);
             assert!((b.ambient[y * 32 + 16][0] - 1.0).abs() < 1e-3);
         }
+    }
+
+    /// A rare bright path (lab audit 10: Coagulation's base A corridor,
+    /// round blotches on the wall) spreads over the area rather than
+    /// staying in the texels that found it. Each of a texel's 64 samples
+    /// finds a bright patch with chance 1/64: about a third of the texels
+    /// found none and have a variance of 0, the rest found one or more.
+    /// Every texel comes out near the true mean, the found-none ones too.
+    #[test]
+    fn a_rare_bright_path_spreads_instead_of_blotching() {
+        let (w, h) = (48u32, 48u32);
+        let page = plane(w, h, |_, _| 0);
+        let (base, bright, n) = (0.05f32, 6.4f32, 64u32);
+        let hash = |x: u32, y: u32, s: u32| {
+            let mut v = x.wrapping_mul(0x9e37_79b9) ^ y.wrapping_mul(0x85eb_ca6b) ^ s.wrapping_mul(0xc2b2_ae35);
+            v ^= v >> 16;
+            v = v.wrapping_mul(0x7feb_352d);
+            v ^= v >> 15;
+            v = v.wrapping_mul(0x846c_a68b);
+            v ^= v >> 16;
+            v
+        };
+        let hits = |x: u32, y: u32| (0..n).filter(|&s| hash(x, y, s) < u32::MAX / n).count() as f32;
+        let mut b = baked(&page, |x, y| base + hits(x, y) * bright / n as f32, [0.0; 3], 0.0);
+        for (i, v) in b.variance.iter_mut().enumerate() {
+            let k = hits(i as u32 % w, i as u32 / w);
+            let nf = n as f32;
+            // The sample variance of k samples at `bright` and the rest
+            // at 0, over n: the variance of the mean.
+            let s2 = (k * bright * bright - (k * bright).powi(2) / nf) / (nf - 1.0);
+            *v = s2 / nf;
+        }
+        let truth = base + bright / n as f32;
+        filter(&page, &mut b);
+        for y in 8..h - 8 {
+            for x in 8..w - 8 {
+                let a = b.ambient[(y * w + x) as usize][0];
+                assert!(
+                    (a - truth).abs() < 0.5 * truth,
+                    "({x}, {y}) {a} after {} hits; the truth is {truth}",
+                    hits(x, y)
+                );
+            }
+        }
+    }
+
+    /// The prefilter pools a texel's variance with its chart neighbours'
+    /// and not another chart's.
+    #[test]
+    fn the_prefilter_pools_the_variance_within_a_chart() {
+        let page = plane(8, 4, |x, _| u32::from(x >= 4));
+        let mut b = baked(&page, |_, _| 1.0, [0.0; 3], 0.0);
+        b.variance[8 + 2] = 1.0;
+        b.variance[8 + 5] = 100.0;
+        let g = Guide {
+            page: &page,
+            have: have(&page, &b),
+            spacing: spacing(&page),
+        };
+        let r = prefilter(&g, &records(&b));
+        // (2, 1) itself, a quarter.
+        assert!((r[8 + 2][12] - 0.25).abs() < 1e-6, "{}", r[8 + 2][12]);
+        // (3, 1), beside it: an eighth over its 6 chart taps' weight (0.75).
+        assert!((r[8 + 3][12] - 0.125 / 0.75).abs() < 1e-6, "{}", r[8 + 3][12]);
+        // (4, 1) of the other chart sees (5, 1)'s, never (3, 1)'s.
+        assert!((r[8 + 4][12] - 12.5 / 0.75).abs() < 1e-4, "{}", r[8 + 4][12]);
     }
 
     /// A buried texel neither gives nor takes: finish fills it.

@@ -123,6 +123,8 @@ impl Stage for ContactStage {
         let mut ao = ao.lock().unwrap_or_else(|e| e.into_inner());
         let Some(commands) = ao.encode_with(
             &t.device,
+            &t.queue,
+            &t.uploads,
             &t.color,
             t.color_format,
             &t.depth,

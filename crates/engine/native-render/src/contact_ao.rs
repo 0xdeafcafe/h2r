@@ -15,8 +15,6 @@
 
 use std::sync::{Arc, OnceLock};
 
-use wgpu::util::DeviceExt;
-
 /// Spheres a view's mask holds: the nearest to the eye.
 pub const MAX_SPHERES: usize = 64;
 /// Spheres larger than this (world units) are not masked: a hill-sized
@@ -121,12 +119,71 @@ struct Half {
     view: wgpu::TextureView,
 }
 
+/// A depth target's kept inputs: the params block (written in draw order
+/// from the submission's arena), the depth-only view and both groups.
+/// Made again only when the depth, the half target or the pipelines'
+/// layouts change (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
+struct Inputs {
+    depth: wgpu::Texture,
+    half: wgpu::TextureView,
+    layouts: (wgpu::BindGroupLayout, wgpu::BindGroupLayout),
+    params: wgpu::Buffer,
+    occlusion: wgpu::BindGroup,
+    apply: wgpu::BindGroup,
+}
+
+/// Depth targets whose [`Inputs`] stay: a split screen's views or a
+/// stereo pair's eyes, each with its own depth.
+const KEPT_INPUTS: usize = 4;
+
+/// `depth`'s [`Inputs`] over the `half` target, for `pipes`' layouts.
+fn inputs(device: &wgpu::Device, depth: &wgpu::Texture, half: &wgpu::TextureView, pipes: &Pipes) -> Inputs {
+    let depth_only = depth.create_view(&wgpu::TextureViewDescriptor {
+        label: Some("contact occlusion depth"),
+        aspect: wgpu::TextureAspect::DepthOnly,
+        ..Default::default()
+    });
+    let params = gfx::churn::create_buffer(device, &wgpu::BufferDescriptor {
+        label: Some("contact occlusion params"),
+        size: (FLOATS * 4) as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let occlusion = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
+        label: Some("contact occlusion inputs"),
+        layout: &pipes.occlusion_layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: params.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&depth_only) },
+        ],
+    });
+    let apply = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
+        label: Some("contact apply inputs"),
+        layout: &pipes.apply_layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: params.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&depth_only) },
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(half) },
+        ],
+    });
+    Inputs {
+        depth: depth.clone(),
+        half: half.clone(),
+        layouts: (pipes.occlusion_layout.clone(), pipes.apply_layout.clone()),
+        params,
+        occlusion,
+        apply,
+    }
+}
+
 /// The pipelines (per colour format) and the half-resolution target (per
 /// size), made at first use.
 #[derive(Default)]
 pub struct ContactAo {
     pipes: Option<Pipes>,
     half: Option<Half>,
+    /// The newest last.
+    inputs: Vec<Inputs>,
     seen: u64,
     candidate: Option<(u64, background::Job<Result<Pipes, String>>)>,
     active: Option<Arc<Pipes>>,
@@ -316,10 +373,13 @@ impl ContactAo {
     /// under `view`'s mask, over the texels `rect` (`x, y, width,
     /// height`), reading the scene's `depth`. `None` when the rectangle
     /// holds no texel or the depth has no depth aspect.
+    /// The params go through `uploads`, copied in ahead of the passes.
     #[allow(clippy::too_many_arguments)]
     pub fn encode(
         &mut self,
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        uploads: &gfx::ring::SubmissionUploads,
         colour: &wgpu::TextureView,
         format: wgpu::TextureFormat,
         depth: &wgpu::TextureView,
@@ -327,12 +387,14 @@ impl ContactAo {
         rect: [f32; 4],
         view: &ContactView,
     ) -> Option<Commands> {
-        self.encode_with(device, colour, format, depth, size, rect, view, None)
+        self.encode_with(device, queue, uploads, colour, format, depth, size, rect, view, None)
     }
 
     pub(crate) fn encode_with(
         &mut self,
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        uploads: &gfx::ring::SubmissionUploads,
         colour: &wgpu::TextureView,
         format: wgpu::TextureFormat,
         depth: &wgpu::TextureView,
@@ -373,41 +435,34 @@ impl ContactAo {
                 view_formats: &[],
             });
             self.half = Some(Half { size: half_size, view: texture.create_view(&Default::default()) });
+            // Every kept set binds the old half target.
+            self.inputs.clear();
         }
         let pipes = frame_pipes.or(self.pipes.as_ref())?;
         let half = self.half.as_ref()?;
-
-        let depth_only = depth_texture.create_view(&wgpu::TextureViewDescriptor {
-            label: Some("contact occlusion depth"),
-            aspect: wgpu::TextureAspect::DepthOnly,
-            ..Default::default()
-        });
-        let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("contact occlusion params"),
-            contents: bytemuck::cast_slice(&view.words(rect, half_size)),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let occlusion_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("contact occlusion inputs"),
-            layout: &pipes.occlusion_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: params.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&depth_only) },
-            ],
-        });
-        let apply_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("contact apply inputs"),
-            layout: &pipes.apply_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: params.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&depth_only) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&half.view) },
-            ],
-        });
+        let layouts = (pipes.occlusion_layout.clone(), pipes.apply_layout.clone());
+        let at = self.inputs.iter().position(|k| k.depth == *depth_texture && k.half == half.view && k.layouts == layouts);
+        let kept = match at {
+            Some(at) => self.inputs.remove(at),
+            None => {
+                if self.inputs.len() >= KEPT_INPUTS {
+                    self.inputs.remove(0);
+                }
+                inputs(device, depth_texture, &half.view, pipes)
+            }
+        };
+        let (params, occlusion_group, apply_group) = (kept.params.clone(), kept.occlusion.clone(), kept.apply.clone());
+        self.inputs.push(kept);
+        let words = view.words(rect, half_size);
+        let bytes: &[u8] = bytemuck::cast_slice(&words);
+        let (src, src_at) = uploads.stage(device, queue, bytes);
+        let len = bytes.len() as u64;
         let (occlusion, apply) = (pipes.occlusion.clone(), pipes.apply.clone());
         let (half_view, colour) = (half.view.clone(), colour.clone());
         Some(Box::new(move |encoder: &mut wgpu::CommandEncoder| {
-            let _keep = &params;
+            // The kept block is this view's for its two passes: written
+            // in draw order, so another view of the submission reads its own.
+            encoder.copy_buffer_to_buffer(&src, src_at, &params, 0, len);
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("contact occlusion"),
@@ -453,6 +508,8 @@ impl ContactAo {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use wgpu::util::DeviceExt;
+
     use super::*;
     use frame_scene::{RenderCamera, transform};
 
@@ -734,9 +791,12 @@ pub(crate) mod tests {
         let view = ContactView::new(&c, [SPHERE]);
         assert_eq!(view.spheres.len(), 1);
         let mut ao = ContactAo::default();
+        let arena = gfx::ring::UploadPool::default().begin();
         let commands = ao
             .encode(
                 &ctx.device,
+                &ctx.queue,
+                &arena,
                 &colour.create_view(&Default::default()),
                 wgpu::TextureFormat::Rgba8Unorm,
                 &depth.create_view(&Default::default()),
@@ -747,7 +807,8 @@ pub(crate) mod tests {
             .expect("commands");
         let mut encoder = ctx.device.create_command_encoder(&Default::default());
         commands(&mut encoder);
-        ctx.queue.submit([encoder.finish()]);
+        let front = arena.upload_commands(&ctx.queue);
+        ctx.queue.submit(front.into_iter().chain([encoder.finish()]));
         let after = gfx::readback::read_texture(&ctx, &colour, wgpu::TextureAspect::All, 4, SIZE);
 
         let at = |v: &[u8], x: u32, y: u32| v[((y * SIZE.0 + x) * 4) as usize];
@@ -778,12 +839,26 @@ pub(crate) mod tests {
         assert!(darkened > 200, "only {darkened} pixels darken");
         assert!(bare > 10_000, "only {bare} pixels are far from the box");
 
+        // The same depth again keeps its inputs: no buffer or group.
+        let kept = ao.inputs[0].occlusion.clone();
+        let again = ao.encode(
+            &ctx.device, &ctx.queue, &gfx::ring::UploadPool::default().begin(), &colour.create_view(&Default::default()),
+            wgpu::TextureFormat::Rgba8Unorm, &depth.create_view(&Default::default()), SIZE,
+            [0.0, 0.0, SIZE.0 as f32, SIZE.1 as f32], &view,
+        );
+        assert!(again.is_some());
+        assert_eq!(ao.inputs.len(), 1, "one depth, one kept set");
+        assert_eq!(ao.inputs[0].occlusion, kept, "no group for a kept depth");
+
         // With nothing masked, nothing changes.
         let (depth, colour) = scene(&ctx, &c);
         let empty = ContactView::new(&c, []);
+        let arena = gfx::ring::UploadPool::default().begin();
         let commands = ao
             .encode(
                 &ctx.device,
+                &ctx.queue,
+                &arena,
                 &colour.create_view(&Default::default()),
                 wgpu::TextureFormat::Rgba8Unorm,
                 &depth.create_view(&Default::default()),
@@ -794,7 +869,8 @@ pub(crate) mod tests {
             .expect("commands");
         let mut encoder = ctx.device.create_command_encoder(&Default::default());
         commands(&mut encoder);
-        ctx.queue.submit([encoder.finish()]);
+        let front = arena.upload_commands(&ctx.queue);
+        ctx.queue.submit(front.into_iter().chain([encoder.finish()]));
         assert_eq!(gfx::readback::read_texture(&ctx, &colour, wgpu::TextureAspect::All, 4, SIZE), before);
     }
 }

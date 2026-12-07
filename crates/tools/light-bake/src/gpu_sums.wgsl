@@ -4,12 +4,15 @@
 // `accumulate` adds a chunk's samples to their texels' sums in pass order,
 // as `accumulate::add_to` does, keeping the luminance's running mean and
 // squared deviations (Welford) for the variance. `prepare` turns the sums
-// into records (`denoise::records`), `atrous` is one pass of
+// into records (`denoise::records`), `atrous` at spread 0 is
+// `denoise::prefilter` and at spread 1, 2, 4, 8 one pass of
 // `denoise::pass`, and `output` writes each texel's layers
 // (`Accumulator::finish`, `denoise::store`) for one read back.
 //
 // A row is a covered texel of the group, page after page, as
-// `gpu_paths::PathTracer::accumulate` lists them.
+// `gpu_paths::PathTracer::accumulate` lists them. `prepare`, `atrous` and
+// `output` take rows `first..first + count`: all of them at once, or a
+// piece at a time under a paced share (`pace.rs`).
 
 struct SumParams {
     first: u32,
@@ -96,10 +99,11 @@ fn accumulate(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_in
 
 @compute @workgroup_size(64)
 fn prepare(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
-    let i = row_of(wg, li);
-    if (i >= sp.count) {
+    let j = row_of(wg, li);
+    if (j >= sp.count) {
         return;
     }
+    let i = sp.first + j;
     let o = i * 16u;
     let n = sums[o];
     let back = sums[o + 1u];
@@ -157,10 +161,11 @@ fn kernel(k: i32) -> f32 {
 
 @compute @workgroup_size(64)
 fn atrous(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
-    let i = row_of(wg, li);
-    if (i >= sp.count) {
+    let j = row_of(wg, li);
+    if (j >= sp.count) {
         return;
     }
+    let i = sp.first + j;
     let o = i * 16u;
     for (var k = 0u; k < 16u; k = k + 1u) {
         dst[o + k] = src[o + k];
@@ -174,9 +179,39 @@ fn atrous(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index)
     let spacing = bitcast<f32>(page.w);
     let x = i32(coord[i] & 0xffffu);
     let y = i32(coord[i] >> 16u);
+    let ci = chart(i);
+    // Spread 0 is `denoise::prefilter`: the variance averaged over the 3
+    // by 3 taking neighbours of the chart, unknown where any is.
+    if (sp.spread == 0) {
+        var sum = 0.0;
+        var weights = 0.0;
+        var missing = false;
+        for (var ky = -1; ky <= 1; ky = ky + 1) {
+            for (var kx = -1; kx <= 1; kx = kx + 1) {
+                let xx = x + kx;
+                let yy = y + ky;
+                if (xx < 0 || yy < 0 || xx >= w || yy >= h) {
+                    continue;
+                }
+                let j = texel_rows[page.x + u32(yy * w + xx)];
+                if (j == NONE) {
+                    continue;
+                }
+                let q = j * 16u;
+                if (src[q + 13u] == 0.0 || chart(j) != ci) {
+                    continue;
+                }
+                let k = select(0.5, 0.25, kx != 0) * select(0.5, 0.25, ky != 0);
+                missing = missing || src[q + 12u] < 0.0;
+                sum = sum + k * src[q + 12u];
+                weights = weights + k;
+            }
+        }
+        dst[o + 12u] = select(sum / weights, -1.0, missing);
+        return;
+    }
     let pi = position(i);
     let ni = normal(i);
-    let ci = chart(i);
     let lum_i = luminance(vec3<f32>(src[o], src[o + 1u], src[o + 2u]));
     let var_i = src[o + 12u];
     var acc: array<f32, 12>;
@@ -215,10 +250,12 @@ fn atrous(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index)
             let d = position(j) - pi;
             let wp = exp(-abs(dot(ni, d)) / (PLANE_SIGMA * spacing));
             let wd = exp(-max(length(d) / (spacing * taps) - STRETCH, 0.0));
+            // Symmetric: the larger variance of the two.
+            let var_j = src[q + 12u];
             var wl = 1.0;
-            if (var_i >= 0.0) {
+            if (var_i >= 0.0 && var_j >= 0.0) {
                 let eps = 1e-4 * (lum_i + lj) + 1e-8;
-                wl = exp(-abs(lum_i - lj) / (LUMINANCE_SIGMA * sqrt(var_i) + eps));
+                wl = exp(-abs(lum_i - lj) / (LUMINANCE_SIGMA * sqrt(max(var_i, var_j)) + eps));
             }
             let weight = kernel(kx) * kernel(ky) * wn * wp * wd * wl;
             if (!(weight > 0.0)) {
@@ -247,10 +284,11 @@ fn atrous(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index)
 // `/ SH_SCALE`, clamped), the samples taken and the variance.
 @compute @workgroup_size(64)
 fn output(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
-    let i = row_of(wg, li);
-    if (i >= sp.count) {
+    let j = row_of(wg, li);
+    if (j >= sp.count) {
         return;
     }
+    let i = sp.first + j;
     let o = i * 16u;
     let n = sums[o];
     let back = sums[o + 1u];

@@ -28,8 +28,10 @@ use std::path::{Path, PathBuf};
 
 const MAGIC: &[u8; 4] = b"H2RC";
 /// Bumped whenever the receivers change for the same inputs (the
-/// rasteriser, `receivers::resolve`).
-pub const VERSION: u32 = 1;
+/// rasteriser, `receivers::resolve`). Version 2: the rasteriser
+/// interpolates the vertex normals, and a normal leaning past
+/// `receivers::SMOOTH_LEAN` is turned to it.
+pub const VERSION: u32 = 2;
 
 /// The cache's file for pages baked at `density` texels a retail texel,
 /// in `dir`.

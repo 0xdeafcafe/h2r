@@ -52,11 +52,29 @@ as the game serves them, one BSP at a time, then exits before the game runs
 | Stop | `h2 lab stop <id>` ends the process group; a BSP stopped part way writes nothing (`Bundle::write` stages and renames) |
 | Resume | `--resume`: a BSP whose bundle of this state at the tier asked (or higher) is there is kept without reading its geometry, so the job run again carries on; the trace cache `transport.h2gi` is reused across tiers, and the receivers' cache `receivers-<density>x.h2gi` across tiers of one density |
 | Memory | one BSP at a time; the host samples the process's footprint as it does a game's and stops it past `--mem-limit` |
+| GPU share | the verb's default, `--gpu-share full`: a lab bake takes the whole GPU and paces nothing. The paced share is the in-game rebake's ([gpu-lightmaps.md, "Rebake from the game"](../../engine/native-render/lighting/gpu-lightmaps.md#rebake-from-the-game)); [Measuring the rebake beside a game](#measuring-the-rebake-beside-a-game) says how to check it on the lab |
 | Progress | `run.log`: `lightmaps: <map> BSP <n>: baking at <tier>` as each starts, the trace and fit times with a `transport phases:` line where the transport was traced, the bake's line with a `phases, memory <profile>:` line of each step's seconds under it (receivers, paths and finish split into their parts, and the wall time of the groups' last steps: [gpu-paths.md](../../engine/native-render/lighting/gpu-paths.md#memory-profiles)), then `lightmaps: <map> BSP <n> <tier>: <status> in <s> s, <bytes> bytes`. A BSP's seconds include its transport where it was traced; a rebake of the same disc reads `transport.h2gi` and its receivers' cache |
 | Results | `runs/<id>/bake.tsv`, a row a BSP as it ends: `map`, `bsp`, `tier`, `seconds`, `bytes`, `status` (`baked`, `kept`, `none`: no lightmap, `failed`; `bsp` is `-` when the map failed before its BSPs were read). `h2 lab runs` and `wait` show the counts, seconds and gigabytes written, and each BSP that failed |
 
 A BSP that fails is a `failed` row and the next goes on; the job then
 exits 1.
+
+## Measuring the rebake beside a game
+
+`h2 lab bake` bakes with no game running. The rebake from the game
+(`lighting.rebake`, `--gpu-share low`) is checked with a game job on the
+lab host, at the player's resolution, and the agent API
+([agent-api.md](../../extensions/agent/agent-api.md)):
+
+| Step | What to read |
+|---|---|
+| Before | the frame stats over 10 s of play on the level: fps, p50, p99, max |
+| `lighting.rebake {all: true}` on a BSP with no `transport.h2gi` | `lighting.state`'s `rebake`: `percent` keeps moving, `bsp_seconds_left` |
+| During the transport and the paths | the frame stats over 10 s windows: within about 3 ms of before at p50 and no p99 spike over a frame; `profile.gpu` for the frame's GPU time |
+| After | `log_tail`'s `gpu share low:` line: pieces, device seconds, rested, held for the game; the BSP's seconds against the same BSP's `h2 lab bake` (about 8 times its GPU steps) |
+
+An unpaced bake on an M1 at 2560x1662 left the game at 1.4 fps (p50
+620 ms, p99 1437 ms) while it ticked at 30.
 
 The bundle's state hash includes the recipe resolved over the binary's
 checkout's `content/lighting`. A bake from one commit and a game from

@@ -54,6 +54,7 @@ fn bounce_file(t: &Transport, to_sun: V3) -> LiveBounce {
             rho: &rho,
             lit: &|_| true,
             grid: &|_| Some(GRID),
+            fine: None,
             dynamic: None,
         },
     )
@@ -225,6 +226,7 @@ fn alone(t: &Transport, to_sun: V3, texels: u32) -> Vec<f32> {
             rho: &rho,
             lit: &|_| true,
             grid: &|_| Some([texels, 1]),
+            fine: None,
             dynamic: None,
         },
     )
@@ -318,6 +320,7 @@ fn each_gather_carries_its_receivers_shading_normal_not_the_facets() {
             rho: &rho,
             lit: &|_| true,
             grid: &|_| Some([2, 1]),
+            fine: None,
             dynamic: None,
         },
     )
@@ -348,6 +351,7 @@ fn bright_file(world: &World, t: &Transport, sources: &crate::Sources, to_sun: V
             rho: &rho,
             lit: &|_| true,
             grid: &|_| Some(GRID),
+            fine: None,
             dynamic: Some(live::Dynamic { world, sources, sky: &sky, glows: &[], lamps: &[[2.0; 3]], fill: &fill, target: &target }),
         },
     )

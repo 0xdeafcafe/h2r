@@ -23,6 +23,7 @@ pub mod level;
 pub mod live;
 pub mod mask;
 pub mod memory;
+pub mod pace;
 pub mod page_fill;
 pub mod paths;
 pub mod placed;
@@ -37,6 +38,7 @@ pub mod transport;
 
 pub use bsp::{BAKE_VERSION, BspInput, LightBake, PageSpec, SunBake, Tier, bake_bsp, bake_bsp_progressive};
 pub use memory::Memory;
+pub use pace::GpuShare;
 /// The wgpu the bake runs on, for a caller that hands it the game's device.
 pub use wgpu;
 

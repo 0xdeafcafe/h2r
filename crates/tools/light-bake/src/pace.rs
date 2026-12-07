@@ -1,0 +1,664 @@
+//! The bake's GPU share (docs/engine/native-render/lighting/gpu-lightmaps.md,
+//! "Rebake from the game"): how much of the device a bake takes while the
+//! game draws on the same GPU.
+//!
+//! Metal gives a process no GPU priority through wgpu, so a bake beside the
+//! game is paced instead. [`GpuShare::Full`] (the default, a standalone
+//! `h2 lighting lightmaps`) submits as the bake always has. Under
+//! [`GpuShare::Low`] (`--gpu-share low`, which the game's rebake passes)
+//! every submission goes through [`submit`]:
+//!
+//! ```text
+//!  gate ──> the game's frame time over its budget? wait (20 ms steps), at
+//!           most Budget::max_hold, then run one piece anyway
+//!  submit one piece ──> wait for it ──> busy = submit to done
+//!  rest busy x (1 - duty) / duty ──> the device is the game's again
+//! ```
+//!
+//! A piece is a few rays, paths or sum rows ([`piece`]): each [`Kind`] has
+//! a [`Sizer`] that learns its cost a item and sizes the next piece to
+//! [`Budget::target`] of device time. One paced submission runs at a time
+//! in the process. Small traces run on the CPU ([`prefer_cpu`]).
+//!
+//! The game says when it is under pressure: it writes its recent frame
+//! interval and its interval before the bake to the file `H2_BAKE_PRESSURE`
+//! names ([`Pressure`]; `agent_proto::rebake::pressure_line` writes it),
+//! and [`Gate`] holds the bake while the game is over budget.
+//!
+//! Progress ([`span`], [`progress`]) is printed under `Low` as
+//! `lightmaps: progress P%, about S s left`, which the game's rebake reads.
+//! Every piece is the same work the whole submission did, so a paced bake
+//! writes the same bundle; only [`prefer_cpu`]'s traces take the CPU walk,
+//! which agrees with the device's to float ties (`flat::Scene::closest`).
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// The environment variable naming the game's pressure file.
+pub const PRESSURE_ENV: &str = "H2_BAKE_PRESSURE";
+
+/// How much of the GPU a bake takes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum GpuShare {
+    /// All of it: submissions as large as the memory profile holds.
+    #[default]
+    Full,
+    /// A small duty cycle in small pieces, held while the game is over
+    /// budget: a bake beside the running game.
+    Low,
+}
+
+impl GpuShare {
+    pub const ALL: [GpuShare; 2] = [GpuShare::Full, GpuShare::Low];
+
+    /// The word `--gpu-share` takes.
+    pub const fn name(self) -> &'static str {
+        match self {
+            GpuShare::Full => "full",
+            GpuShare::Low => "low",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<GpuShare> {
+        GpuShare::ALL.into_iter().find(|g| g.name().eq_ignore_ascii_case(s.trim()))
+    }
+}
+
+impl std::fmt::Display for GpuShare {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// [`GpuShare::Low`]'s numbers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Budget {
+    /// Device time a piece aims at.
+    pub target: Duration,
+    /// The share of wall time the device is the bake's: each piece is
+    /// followed by a rest of `busy x (1 - duty) / duty`.
+    pub duty: f32,
+    /// The longest the gate holds before one piece runs anyway, and after
+    /// which the game's frame time, still over with the bake idle, is
+    /// taken as the game's own ([`Gate`]).
+    pub max_hold: Duration,
+    /// A pressure file older than this says nothing (the game stopped
+    /// writing it).
+    pub stale: Duration,
+    /// How often the gate reads the file while it holds.
+    pub poll: Duration,
+    /// Traces of at most this many rays run on the CPU ([`prefer_cpu`]).
+    pub small: usize,
+    /// The longest rest after one piece.
+    pub rest_max: Duration,
+}
+
+impl Budget {
+    /// About 1.5 ms of device time a piece, 12% of the wall: at most one or
+    /// two pieces in a 60 Hz frame, 2 to 3 ms of it.
+    pub const LOW: Budget = Budget {
+        target: Duration::from_micros(1500),
+        duty: 0.12,
+        max_hold: Duration::from_secs(1),
+        stale: Duration::from_secs(2),
+        poll: Duration::from_millis(20),
+        small: 4096,
+        rest_max: Duration::from_secs(2),
+    };
+}
+
+/// What a submission's pieces are counted in: each has its own cost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Kind {
+    /// Rays through the compute tracer (`gpu::Tracer`).
+    Rays,
+    /// Paths of a pass (`gpu_paths`): three bounces and shadow rays each.
+    Paths,
+    /// Rows of the device's sums and filter (`gpu_sums`).
+    Rows,
+    /// A submission that is not split (a page's receivers drawn, an
+    /// upload): paced, not sized.
+    Whole,
+}
+
+impl Kind {
+    const ALL: [Kind; 4] = [Kind::Rays, Kind::Paths, Kind::Rows, Kind::Whole];
+
+    fn index(self) -> usize {
+        self as usize
+    }
+
+    /// The first piece, before any is timed: about a millisecond on an M1.
+    pub const fn start(self) -> usize {
+        match self {
+            Kind::Rays => 32 << 10,
+            Kind::Paths => 4 << 10,
+            Kind::Rows => 64 << 10,
+            Kind::Whole => usize::MAX,
+        }
+    }
+
+    /// The smallest piece: below it the submission's own cost dominates.
+    pub const fn min(self) -> usize {
+        match self {
+            Kind::Rays => 1 << 10,
+            Kind::Paths => 256,
+            Kind::Rows => 4 << 10,
+            Kind::Whole => 1,
+        }
+    }
+}
+
+/// A submission's own cost (encode, submit, the wait's wake), taken off a
+/// piece's time before its cost a item is learnt.
+pub const OVERHEAD: Duration = Duration::from_micros(300);
+
+/// One [`Kind`]'s cost a item, learnt from the pieces timed.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sizer {
+    ns_per_item: Option<f64>,
+}
+
+impl Sizer {
+    /// The next piece: `target` of device time at the cost learnt, within
+    /// the kind's least and `full`.
+    pub fn piece(&self, kind: Kind, target: Duration, full: usize) -> usize {
+        let want = match self.ns_per_item {
+            None => kind.start(),
+            Some(ns) => (target.as_nanos() as f64 / ns.max(1e-3)).min(usize::MAX as f64) as usize,
+        };
+        want.max(kind.min()).min(full.max(1))
+    }
+
+    /// A piece of `items` took `busy`, submit to done. A dearer piece is
+    /// believed at once (the game's frames may be on the device too); a
+    /// cheaper one moves the cost a third of the way, so pieces grow slowly.
+    pub fn observe(&mut self, items: usize, busy: Duration) {
+        if items == 0 {
+            return;
+        }
+        let b = busy.as_nanos() as f64;
+        let work = (b - OVERHEAD.as_nanos() as f64).max(b * 0.25);
+        let ns = work / items as f64;
+        self.ns_per_item = Some(match self.ns_per_item {
+            Some(old) if ns < old => old + (ns - old) * 0.3,
+            _ => ns,
+        });
+    }
+}
+
+/// The rest after a piece that kept the device `busy`, so the bake's share
+/// of the wall stays `duty`.
+pub fn rest_after(busy: Duration, duty: f32, max: Duration) -> Duration {
+    let duty = f64::from(duty.clamp(0.01, 1.0));
+    busy.mul_f64((1.0 - duty) / duty).min(max)
+}
+
+/// The game's frame times, as its rebake writes them: one line,
+/// `h2-bake-pressure <written unix ms> <recent ms|-> <baseline ms|->`.
+/// `recent` is the game's frame interval over the last half second (or the
+/// time since its last frame, if longer); `baseline` its interval before
+/// the bake began. `-` where the game drew no frames to say it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pressure {
+    pub written_ms: u64,
+    pub recent_ms: Option<f32>,
+    pub baseline_ms: Option<f32>,
+}
+
+impl Pressure {
+    pub const TAG: &'static str = "h2-bake-pressure";
+
+    pub fn parse(s: &str) -> Option<Pressure> {
+        let mut w = s.split_whitespace();
+        if w.next()? != Self::TAG {
+            return None;
+        }
+        let written_ms = w.next()?.parse().ok()?;
+        let ms = |v: &str| if v == "-" { Some(None) } else { v.parse::<f32>().ok().filter(|x| x.is_finite()).map(Some) };
+        let recent_ms = ms(w.next()?)?;
+        let baseline_ms = ms(w.next()?)?;
+        Some(Pressure { written_ms, recent_ms, baseline_ms })
+    }
+}
+
+/// Whether a frame interval of `recent_ms` is over the budget a game whose
+/// interval was `baseline_ms` before the bake has: a fifth longer and 2 ms.
+pub fn over_budget(recent_ms: f32, baseline_ms: f32) -> bool {
+    recent_ms > baseline_ms * 1.2 + 2.0
+}
+
+/// Whether the bake runs its next piece or waits for the game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Run,
+    Wait,
+}
+
+/// The gate before each piece. It holds while the game's recent frame
+/// interval is over budget, at most [`Budget::max_hold`]; a game still
+/// over after that with the bake idle is slow on its own, so its recent
+/// interval becomes the baseline (until it is back under the first one).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gate {
+    rebased: Option<f32>,
+}
+
+impl Gate {
+    /// `p` the file read now (`None`: none or unreadable), `held` how long
+    /// this piece has waited.
+    pub fn verdict(&mut self, p: Option<&Pressure>, now_ms: u64, held: Duration, b: &Budget) -> Verdict {
+        let Some(p) = p.filter(|p| now_ms.saturating_sub(p.written_ms) <= b.stale.as_millis() as u64) else {
+            return Verdict::Run;
+        };
+        let (Some(recent), Some(first)) = (p.recent_ms, p.baseline_ms) else {
+            return Verdict::Run;
+        };
+        if !over_budget(recent, first) {
+            self.rebased = None;
+            return Verdict::Run;
+        }
+        let baseline = self.rebased.unwrap_or(first).max(first);
+        if !over_budget(recent, baseline) {
+            return Verdict::Run;
+        }
+        if held >= b.max_hold {
+            self.rebased = Some(recent);
+            return Verdict::Run;
+        }
+        Verdict::Wait
+    }
+
+    /// The baseline the gate holds to now, when the game's own frame time
+    /// replaced the file's.
+    pub fn rebased(&self) -> Option<f32> {
+        self.rebased
+    }
+}
+
+/// The share of the whole bake a fraction `f` of the innermost of `spans`
+/// is: each span is a part of the one around it.
+pub fn within(spans: &[(f32, f32)], f: f32) -> f32 {
+    spans.iter().rev().fold(f.clamp(0.0, 1.0), |f, &(lo, hi)| lo + (hi - lo) * f)
+}
+
+/// The time left at a steady rate: `elapsed` for `frac` of the work.
+/// `None` before 2% (too little to say).
+pub fn left(elapsed: Duration, frac: f32) -> Option<Duration> {
+    (frac >= 0.02).then(|| elapsed.mul_f64(f64::from((1.0 - frac.min(1.0)) / frac)))
+}
+
+/// The progress line the game's rebake reads.
+pub fn progress_line(frac: f32, left: Option<Duration>) -> String {
+    let pct = (frac.clamp(0.0, 1.0) * 100.0).floor() as u32;
+    match left {
+        Some(l) => format!("lightmaps: progress {pct}%, about {} s left", l.as_secs()),
+        None => format!("lightmaps: progress {pct}%"),
+    }
+}
+
+/// How often the progress line is printed at most.
+const SAY_EVERY: Duration = Duration::from_secs(2);
+
+/// The process's pacing under [`GpuShare::Low`].
+struct Pacer {
+    budget: Budget,
+    pressure: Option<PathBuf>,
+    sizers: [Sizer; 4],
+    gate: Gate,
+    /// The progress spans, outermost first, the bake's fraction so far,
+    /// when this BSP began and when the line was last printed.
+    spans: Vec<(f32, f32)>,
+    frac: f32,
+    begun: Instant,
+    said: Option<Instant>,
+    /// Pieces, device time, rest and time held for the game, this BSP.
+    pieces: u64,
+    busy: Duration,
+    rested: Duration,
+    held: Duration,
+}
+
+static PACER: Mutex<Option<Pacer>> = Mutex::new(None);
+/// One paced submission at a time in the process, so the duty cycle is the
+/// whole bake's, whichever thread submits.
+static TURN: Mutex<()> = Mutex::new(());
+
+fn pacer<T>(f: impl FnOnce(&mut Option<Pacer>) -> T) -> T {
+    f(&mut PACER.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Sets the process's share: `Low` paces every submission after it, with
+/// the game's pressure read from `pressure`; `Full` stops the pacing.
+pub fn configure(share: GpuShare, pressure: Option<PathBuf>) {
+    pacer(|p| {
+        *p = match share {
+            GpuShare::Full => None,
+            GpuShare::Low => Some(Pacer {
+                budget: Budget::LOW,
+                pressure,
+                sizers: [Sizer::default(); 4],
+                gate: Gate::default(),
+                spans: Vec::new(),
+                frac: 0.0,
+                begun: Instant::now(),
+                said: None,
+                pieces: 0,
+                busy: Duration::ZERO,
+                rested: Duration::ZERO,
+                held: Duration::ZERO,
+            }),
+        }
+    });
+}
+
+/// [`configure`] from `--gpu-share` and [`PRESSURE_ENV`].
+pub fn configure_from_env(share: GpuShare) {
+    let pressure = std::env::var_os(PRESSURE_ENV).filter(|v| !v.is_empty()).map(PathBuf::from);
+    configure(share, pressure);
+}
+
+/// Whether submissions are paced.
+pub fn paced() -> bool {
+    pacer(|p| p.is_some())
+}
+
+/// The next piece of a `kind` submission of `full` items: `full` itself
+/// unpaced.
+pub fn piece(kind: Kind, full: usize) -> usize {
+    pacer(|p| match p {
+        Some(p) if kind != Kind::Whole => p.sizers[kind.index()].piece(kind, p.budget.target, full),
+        _ => full,
+    })
+}
+
+/// Whether a trace of `rays` rays runs on the CPU: paced, and small.
+pub fn prefer_cpu(rays: usize) -> bool {
+    pacer(|p| p.as_ref().is_some_and(|p| rays <= p.budget.small))
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+fn read_pressure(path: &std::path::Path) -> Option<Pressure> {
+    Pressure::parse(&std::fs::read_to_string(path).ok()?)
+}
+
+/// One submission of `items` of `kind`, `submit` making it. Unpaced it is
+/// submitted and returned. Paced, the gate waits for the game first, the
+/// submission is waited for, timed into the kind's [`Sizer`], and followed
+/// by its rest; one at a time in the process.
+pub fn submit(
+    device: &wgpu::Device,
+    kind: Kind,
+    items: usize,
+    submit: impl FnOnce() -> wgpu::SubmissionIndex,
+) -> wgpu::SubmissionIndex {
+    let Some((budget, pressure)) = pacer(|p| p.as_ref().map(|p| (p.budget, p.pressure.clone()))) else {
+        return submit();
+    };
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let waited = Instant::now();
+    if let Some(path) = &pressure {
+        loop {
+            let read = read_pressure(path);
+            let verdict = pacer(|p| p.as_mut().map(|p| p.gate.verdict(read.as_ref(), now_ms(), waited.elapsed(), &budget)));
+            if verdict != Some(Verdict::Wait) {
+                break;
+            }
+            std::thread::sleep(budget.poll);
+        }
+    }
+    let held = waited.elapsed();
+    let started = Instant::now();
+    let index = submit();
+    device
+        .poll(wgpu::PollType::Wait {
+            submission_index: Some(index.clone()),
+            timeout: None,
+        })
+        .expect("wait for the light bake's paced submission");
+    let busy = started.elapsed();
+    let rest = rest_after(busy, budget.duty, budget.rest_max);
+    pacer(|p| {
+        if let Some(p) = p.as_mut() {
+            if kind != Kind::Whole {
+                p.sizers[kind.index()].observe(items, busy);
+            }
+            p.pieces += 1;
+            p.busy += busy;
+            p.rested += rest;
+            p.held += held;
+        }
+    });
+    std::thread::sleep(rest);
+    index
+}
+
+/// Starts a BSP's progress at 0 and its clock.
+pub fn begin() {
+    pacer(|p| {
+        if let Some(p) = p.as_mut() {
+            p.spans.clear();
+            p.frac = 0.0;
+            p.begun = Instant::now();
+            p.said = None;
+            p.pieces = 0;
+            p.busy = Duration::ZERO;
+            p.rested = Duration::ZERO;
+            p.held = Duration::ZERO;
+            p.sizers = [Sizer::default(); 4];
+        }
+    });
+}
+
+/// A part of the progress, `lo..hi` of the part around it, until dropped.
+#[must_use = "the span ends when dropped"]
+pub struct Span(bool);
+
+/// [`progress`] inside the guard counts within `lo..hi` of the span
+/// around it (the whole BSP at the top).
+pub fn span(lo: f32, hi: f32) -> Span {
+    Span(pacer(|p| {
+        let lo = if lo.is_nan() { 0.0 } else { lo.clamp(0.0, 1.0) };
+        let hi = if hi.is_nan() { lo } else { hi.clamp(lo, 1.0) };
+        p.as_mut().map(|p| p.spans.push((lo, hi))).is_some()
+    }))
+}
+
+impl Drop for Span {
+    fn drop(&mut self) {
+        if self.0 {
+            // The span's end is reached however its counts went.
+            progress(1, 1);
+            pacer(|p| {
+                if let Some(p) = p.as_mut() {
+                    p.spans.pop();
+                }
+            });
+        }
+    }
+}
+
+/// `done` of `total` of the innermost span: the progress line is printed
+/// when it moved and the last is [`SAY_EVERY`] old.
+pub fn progress(done: usize, total: usize) {
+    let line = pacer(|p| {
+        let p = p.as_mut()?;
+        let f = if total == 0 { 1.0 } else { done as f32 / total as f32 };
+        p.frac = p.frac.max(within(&p.spans, f));
+        if p.said.is_some_and(|s| s.elapsed() < SAY_EVERY) {
+            return None;
+        }
+        p.said = Some(Instant::now());
+        Some(progress_line(p.frac, left(p.begun.elapsed(), p.frac)))
+    });
+    if let Some(line) = line {
+        println!("{line}");
+    }
+}
+
+/// The paced BSP's totals, for its phase line; `None` unpaced.
+pub fn summary() -> Option<String> {
+    pacer(|p| {
+        let p = p.as_ref()?;
+        Some(format!(
+            "gpu share low: {} pieces, device {:.1} s, rested {:.1} s, held for the game {:.1} s{}",
+            p.pieces,
+            p.busy.as_secs_f64(),
+            p.rested.as_secs_f64(),
+            p.held.as_secs_f64(),
+            p.gate.rebased().map_or(String::new(), |b| format!(", game baseline taken as {b:.1} ms"))
+        ))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MS: fn(u64) -> Duration = Duration::from_millis;
+
+    #[test]
+    fn the_share_parses_by_name_and_full_is_the_default() {
+        assert_eq!(GpuShare::default(), GpuShare::Full);
+        for g in GpuShare::ALL {
+            assert_eq!(GpuShare::parse(g.name()), Some(g));
+        }
+        assert_eq!(GpuShare::parse(" LOW "), Some(GpuShare::Low));
+        assert_eq!(GpuShare::parse("half"), None);
+    }
+
+    /// The rest keeps the device's share at the duty: 1.5 ms busy at 12%
+    /// rests 11 ms, so busy over busy and rest is the duty.
+    #[test]
+    fn the_rest_holds_the_duty_cycle() {
+        let b = Budget::LOW;
+        for busy in [Duration::from_micros(200), Duration::from_micros(1500), MS(5)] {
+            let rest = rest_after(busy, b.duty, b.rest_max);
+            let share = busy.as_secs_f64() / (busy + rest).as_secs_f64();
+            assert!((share - f64::from(b.duty)).abs() < 1e-3, "{busy:?}: {share}");
+        }
+        let rest = rest_after(Duration::from_micros(1500), 0.12, b.rest_max).as_micros() as i64;
+        assert!((rest - 11_000).abs() <= 1, "{rest}");
+        // A piece that could not be split still rests, up to the cap.
+        assert_eq!(rest_after(Duration::from_secs(1), b.duty, b.rest_max), b.rest_max);
+        // Full duty never rests.
+        assert_eq!(rest_after(MS(3), 1.0, b.rest_max), Duration::ZERO);
+        // Over a 60 Hz frame the bake takes at most two pieces: 2 to 3 ms.
+        let cycle = b.target + rest_after(b.target, b.duty, b.rest_max);
+        let per_frame = (Duration::from_micros(16_667).as_secs_f64() / cycle.as_secs_f64()).ceil();
+        assert!(per_frame <= 2.0 && b.target.mul_f64(per_frame) <= MS(3), "{cycle:?}");
+    }
+
+    /// The first piece is the kind's start; then the piece takes the target
+    /// at the cost learnt, within the least and the work left.
+    #[test]
+    fn pieces_are_sized_to_the_target() {
+        let t = Budget::LOW.target;
+        let mut s = Sizer::default();
+        assert_eq!(s.piece(Kind::Rays, t, 1 << 20), Kind::Rays.start());
+        assert_eq!(s.piece(Kind::Rays, t, 100), 100, "never more than is left");
+        // 32 Ki rays in 2.3 ms: 2 ms of work, about 61 ns a ray: 1.5 ms is ~24 Ki.
+        s.observe(32 << 10, Duration::from_micros(2300));
+        let n = s.piece(Kind::Rays, t, 1 << 20);
+        assert!((23_000..26_000).contains(&n), "{n}");
+        // A far dearer piece (the game on the device too) is believed at once.
+        s.observe(n, MS(20));
+        let small = s.piece(Kind::Rays, t, 1 << 20);
+        assert!(small < n / 10, "{small}");
+        // A cheaper one grows the piece slowly, not back in one step.
+        s.observe(small, Duration::from_micros(400));
+        let grown = s.piece(Kind::Rays, t, 1 << 20);
+        assert!(grown > small && grown < n, "{small} -> {grown}");
+        // Never under the kind's least, however dear.
+        s.observe(1, Duration::from_secs(1));
+        assert_eq!(s.piece(Kind::Paths, t, 1 << 20), Kind::Paths.min());
+        // An empty piece teaches nothing.
+        let before = s;
+        s.observe(0, MS(5));
+        assert_eq!(s, before);
+    }
+
+    #[test]
+    fn the_pressure_line_reads_and_refuses_what_is_not_one() {
+        let p = Pressure::parse("h2-bake-pressure 1700000000123 41.5 16.7\n").unwrap();
+        assert_eq!(p, Pressure { written_ms: 1_700_000_000_123, recent_ms: Some(41.5), baseline_ms: Some(16.7) });
+        let p = Pressure::parse("h2-bake-pressure 5 - -").unwrap();
+        assert_eq!((p.recent_ms, p.baseline_ms), (None, None));
+        for bad in ["", "h2-bake-pressure", "other 5 1 1", "h2-bake-pressure x 1 1", "h2-bake-pressure 5 1", "h2-bake-pressure 5 NaN 1"] {
+            assert_eq!(Pressure::parse(bad), None, "{bad}");
+        }
+    }
+
+    fn at(recent: f32, baseline: f32) -> Pressure {
+        Pressure { written_ms: 10_000, recent_ms: Some(recent), baseline_ms: Some(baseline) }
+    }
+
+    /// The gate holds while the game is over budget, runs when it is under,
+    /// and says nothing it cannot read holds it.
+    #[test]
+    fn the_gate_pauses_on_pressure() {
+        let b = Budget::LOW;
+        let mut g = Gate::default();
+        assert_eq!(g.verdict(Some(&at(17.0, 16.7)), 10_050, MS(0), &b), Verdict::Run);
+        assert_eq!(g.verdict(Some(&at(40.0, 16.7)), 10_050, MS(0), &b), Verdict::Wait);
+        assert_eq!(g.verdict(Some(&at(40.0, 16.7)), 10_050, MS(500), &b), Verdict::Wait);
+        // No file, a stale one, or one with no frames: the bake runs.
+        assert_eq!(g.verdict(None, 10_050, MS(0), &b), Verdict::Run);
+        assert_eq!(g.verdict(Some(&at(40.0, 16.7)), 10_000 + 2_500, MS(0), &b), Verdict::Run);
+        let blind = Pressure { recent_ms: None, ..at(0.0, 16.7) };
+        assert_eq!(g.verdict(Some(&blind), 10_050, MS(0), &b), Verdict::Run);
+        let unknown = Pressure { baseline_ms: None, ..at(40.0, 0.0) };
+        assert_eq!(g.verdict(Some(&unknown), 10_050, MS(0), &b), Verdict::Run);
+        assert_eq!(g.rebased(), None);
+    }
+
+    /// A game still over budget after the longest hold, with the bake idle
+    /// all of it, is slow on its own: one piece runs and its interval is the
+    /// new baseline, until it is back under the first.
+    #[test]
+    fn a_game_slow_on_its_own_is_rebased_so_the_bake_moves() {
+        let b = Budget::LOW;
+        let mut g = Gate::default();
+        assert_eq!(g.verdict(Some(&at(33.0, 16.7)), 10_050, b.max_hold, &b), Verdict::Run);
+        assert_eq!(g.rebased(), Some(33.0));
+        // At its own pace the game is not held for.
+        assert_eq!(g.verdict(Some(&at(34.0, 16.7)), 10_050, MS(0), &b), Verdict::Run);
+        // Over its new baseline it is.
+        assert_eq!(g.verdict(Some(&at(50.0, 16.7)), 10_050, MS(0), &b), Verdict::Wait);
+        // Back under the first: the first holds again.
+        assert_eq!(g.verdict(Some(&at(16.0, 16.7)), 10_050, MS(0), &b), Verdict::Run);
+        assert_eq!(g.rebased(), None);
+        assert_eq!(g.verdict(Some(&at(30.0, 16.7)), 10_050, MS(0), &b), Verdict::Wait);
+    }
+
+    #[test]
+    fn the_budget_is_a_fifth_and_two_ms_over_the_baseline() {
+        assert!(!over_budget(16.7 * 1.2 + 1.9, 16.7));
+        assert!(over_budget(16.7 * 1.2 + 2.1, 16.7));
+        assert!(over_budget(620.0, 33.3), "the 1.4 fps of an unpaced bake");
+    }
+
+    /// Spans nest: a fraction of the inner one is that share of the outer.
+    #[test]
+    fn progress_spans_nest_and_the_time_left_is_the_rate_so_far() {
+        assert_eq!(within(&[], 0.5), 0.5);
+        assert!((within(&[(0.4, 1.0)], 0.5) - 0.7).abs() < 1e-6);
+        assert!((within(&[(0.4, 1.0), (0.0, 0.2)], 0.5) - 0.46).abs() < 1e-6);
+        assert_eq!(within(&[(0.4, 1.0)], 2.0), 1.0);
+        assert_eq!(left(Duration::from_secs(10), 0.01), None);
+        assert_eq!(left(Duration::from_secs(10), 0.25), Some(Duration::from_secs(30)));
+        assert_eq!(left(Duration::from_secs(10), 1.0), Some(Duration::ZERO));
+        assert_eq!(progress_line(0.426, Some(Duration::from_secs(310))), "lightmaps: progress 42%, about 310 s left");
+        assert_eq!(progress_line(0.01, None), "lightmaps: progress 1%");
+    }
+
+    #[test]
+    fn every_kind_but_whole_has_a_start_within_its_least() {
+        for k in Kind::ALL {
+            assert!(k.min() <= k.start(), "{k:?}");
+        }
+    }
+}
