@@ -533,6 +533,7 @@ fn mark_occluded(labels: &mut [Label], eye: Vec3, wall: &[geometry::Tri]) {
         let distance = dot(delta, delta);
         label.occluded = true;
         if label.alpha > 0.0
+            && (label.base || label.hovered || label.target.is_none())
             && (label.target.is_some() || distance <= theme::LABEL_DISTANCE.powi(2))
         {
             candidates.push((i, !label.selected, !label.hovered, distance, label.target));
@@ -664,6 +665,7 @@ fn projected_labels(
         inside
             .iter()
             .enumerate()
+            .filter(|(_, (label, ..))| label.target.is_none())
             .map(|(i, (_, a, _))| (i, (a[0] - p[0]).hypot(a[1] - p[1])))
             .filter(|(_, d)| *d <= HOVER_RADIUS)
             .min_by(|a, b| a.1.total_cmp(&b.1))
