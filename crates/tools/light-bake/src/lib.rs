@@ -146,6 +146,15 @@ pub trait Cutout: Sync {
     fn uniform(&self, _material: u32) -> Option<bool> {
         None
     }
+
+    /// `material`'s coverage as the tracer's grid holds it
+    /// ([`mask::Coverage`]), which the compute tracer tests at each hit
+    /// itself (`transport::Device::new`). `None` (the default) leaves a
+    /// material whose cutout varies to the CPU's [`Cutout::covers`] at each
+    /// hit.
+    fn sampled(&self, _material: u32) -> Option<mask::Coverage> {
+        None
+    }
 }
 
 /// Every material covers everywhere.
