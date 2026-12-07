@@ -70,6 +70,7 @@ tag_defs_data::install_for_tests!();
 pub mod actors;
 pub mod ai;
 pub mod anim;
+pub mod campaign_route;
 mod capture;
 pub mod cinematic;
 pub mod collision;

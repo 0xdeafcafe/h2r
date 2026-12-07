@@ -362,6 +362,9 @@ pub fn with_endpoint<S: xapi::Storage>(
     crate::player_bot::install(&agent);
     // HaloScript state: the threads and globals of the running scenario.
     agent::hs_state::install(&agent);
+    // The campaign level's waypoints from its scripts (campaign_route.rs,
+    // docs/extensions/agent/agent-api-sim.md, "campaign.route").
+    agent::campaign_route::install(&agent);
     // On the game thread: the sampler's main target.
     crate::sampling::set_game_thread();
     let mut listeners = Vec::new();

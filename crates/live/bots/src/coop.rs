@@ -67,6 +67,42 @@ pub fn current() -> Option<Arc<Context>> {
     CONTEXT.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// The machine of a campaign seat a brain plays alone (`player.bot` on
+/// `player.0` in a campaign level, docs/extensions/agent/agent-api-sim.md,
+/// "`player.bot`"): no co-op session, no people to assist.
+static SOLO: RwLock<Option<[u8; 6]>> = RwLock::new(None);
+
+/// Sets the campaign seat a brain plays alone, or `None`.
+pub fn set_solo(machine: Option<[u8; 6]>) {
+    *SOLO.write().unwrap_or_else(|e| e.into_inner()) = machine;
+}
+
+/// [`set_solo`]'s seat.
+pub fn solo() -> Option<[u8; 6]> {
+    *SOLO.read().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Whether the brains read a campaign game as they read a multiplayer
+/// one: a co-op campaign runs ([`current`]) or a seat is played alone
+/// ([`solo`]).
+pub fn campaign_reads() -> bool {
+    current().is_some() || solo().is_some()
+}
+
+/// The campaign as the brain on `machine` holds it: the co-op one, else
+/// for the seat played alone an empty one (no people: it fights the
+/// campaign's AI and plays free, as in Slayer).
+pub fn context_for(machine: [u8; 6]) -> Option<Arc<Context>> {
+    current().or_else(|| {
+        (solo() == Some(machine)).then(|| {
+            Arc::new(Context {
+                humans: Vec::new(),
+                leash: 0.0,
+            })
+        })
+    })
+}
+
 /// The players' team in the engine's team relations, the one the AI and
 /// the Assassins skull ask of (`guest_layout::global::TEAM_RELATIONS`).
 pub const PLAYER_TEAM: i16 = 1;

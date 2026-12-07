@@ -10,18 +10,28 @@ use crate::superbounce_assist::AssistTap;
 /// The seat state is process-wide: one test at a time drives it.
 static SERIAL: Mutex<()> = Mutex::new(());
 
-/// What the stand-in view says: 0 a game at [`TICK`], 1 no game, 2 the
-/// seat can't be played.
+/// What the stand-in view says: 0 a multiplayer game at [`TICK`], 1 no
+/// game, 2 the seat can't be played, 3 a campaign game at [`TICK`].
 static MODE: AtomicU8 = AtomicU8::new(0);
 static TICK: AtomicU32 = AtomicU32::new(100);
+/// The seat's x, in hundredths (y and z are 0); negative: no unit.
+static X: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+const MACHINE: [u8; 6] = [1, 2, 3, 4, 5, 6];
 
 fn fake_view(_: &dyn GuestMemory) -> Result<Option<View>, String> {
-    match MODE.load(Ordering::Relaxed) {
-        0 => Ok(Some(View {
+    let mode = MODE.load(Ordering::Relaxed);
+    match mode {
+        0 | 3 => Ok(Some(View {
             tick: TICK.load(Ordering::Relaxed),
-            machine: [1, 2, 3, 4, 5, 6],
+            machine: MACHINE,
             name: "Chief".into(),
             map: None,
+            campaign: mode == 3,
+            position: match X.load(Ordering::Relaxed) {
+                x if x < 0 => None,
+                x => Some([x as f32 / 100.0, 0.0, 0.0]),
+            },
         })),
         1 => Ok(None),
         _ => Err("split screen".into()),
@@ -45,6 +55,37 @@ fn scripted(_: Ask, _: &str) -> Box<dyn PadSource> {
 
 const STAND_IN: Hooks = Hooks {
     make: scripted,
+    view: fake_view,
+};
+
+/// The orders and replans the stand-in brain was given, newest last.
+static ORDERS: Mutex<Vec<Option<Order>>> = Mutex::new(Vec::new());
+static REPLANS: AtomicU32 = AtomicU32::new(0);
+
+/// A stand-in brain that takes orders: it records them, and its pad is
+/// [`script_pad`]'s.
+struct Ordered;
+
+impl PadSource for Ordered {
+    fn pad(&mut self, f: &Frame<'_>) -> HostPadState {
+        script_pad(f.frame)
+    }
+    fn order(&mut self, order: Option<Order>) -> bool {
+        lock(&ORDERS).push(order);
+        true
+    }
+    fn replan(&mut self) -> bool {
+        REPLANS.fetch_add(1, Ordering::Relaxed);
+        true
+    }
+}
+
+fn ordered(_: Ask, _: &str) -> Box<dyn PadSource> {
+    Box::new(Ordered)
+}
+
+const ORDERED: Hooks = Hooks {
+    make: ordered,
     view: fake_view,
 };
 
@@ -92,6 +133,9 @@ fn fresh() -> MutexGuard<'static, ()> {
     turn_off("test");
     MODE.store(0, Ordering::Relaxed);
     TICK.store(100, Ordering::Relaxed);
+    X.store(0, Ordering::Relaxed);
+    lock(&ORDERS).clear();
+    REPLANS.store(0, Ordering::Relaxed);
     g
 }
 
@@ -101,19 +145,25 @@ fn params_turn_it_on_or_off_or_only_read() {
     assert_eq!(want(&p(serde_json::json!({}))), Ok(Want::Read));
     assert_eq!(
         want(&p(serde_json::json!({"on": true}))),
-        Ok(Want::On(Ask {
-            skill: Skill::Normal,
-            style: Style::Normal
-        }))
+        Ok(Want::On(
+            Ask {
+                skill: Skill::Normal,
+                style: Style::Normal
+            },
+            None
+        ))
     );
     assert_eq!(
         want(&p(
             serde_json::json!({"on": true, "difficulty": "Legendary", "style": "wild"})
         )),
-        Ok(Want::On(Ask {
-            skill: Skill::Legendary,
-            style: Style::Wild
-        }))
+        Ok(Want::On(
+            Ask {
+                skill: Skill::Legendary,
+                style: Style::Wild
+            },
+            None
+        ))
     );
     assert_eq!(want(&p(serde_json::json!({"on": false}))), Ok(Want::Off));
     assert!(want(&p(serde_json::json!({"on": true, "difficulty": "mixed"}))).is_err());
@@ -133,6 +183,7 @@ fn the_status_says_what_plays_and_why_it_stopped() {
             style: Style::Calm,
         },
         STAND_IN,
+        None,
     );
     let s = status();
     assert!(s.on && !s.driving, "on, but no pad read yet");
@@ -156,7 +207,7 @@ fn the_brains_pad_reaches_the_tap_once_a_tick() {
     let mut t = tap();
     // Off: the player's pad goes through.
     assert_eq!(read(&mut t, Gamepad::default()), Gamepad::default());
-    turn_on_with(Ask::default(), STAND_IN);
+    turn_on_with(Ask::default(), STAND_IN, None);
     assert_eq!(read(&mut t, Gamepad::default()), game_pad(1));
     // Another read in the same tick: the same pad, no second sample.
     assert_eq!(read(&mut t, Gamepad::default()), game_pad(1));
@@ -176,7 +227,7 @@ fn the_brains_pad_reaches_the_tap_once_a_tick() {
 fn a_real_press_hands_the_seat_back() {
     let _g = fresh();
     let mut t = tap();
-    turn_on_with(Ask::default(), STAND_IN);
+    turn_on_with(Ask::default(), STAND_IN, None);
     // A stick resting a little off centre is not a press.
     let drift = Gamepad {
         thumb_lx: 3000,
@@ -212,7 +263,7 @@ fn read_through_agent(t: &mut AssistTap, held: Gamepad, merged: Gamepad) -> Game
 fn an_agent_press_does_not_hand_the_seat_back_but_a_physical_one_does() {
     let _g = fresh();
     let mut t = tap();
-    turn_on_with(Ask::default(), STAND_IN);
+    turn_on_with(Ask::default(), STAND_IN, None);
     let mut press = Gamepad::default();
     press.analog[AnalogButton::A.index()] = 255;
     // The agent presses A over an idle pad: the merged packet has the press.
@@ -231,7 +282,7 @@ fn an_agent_press_does_not_hand_the_seat_back_but_a_physical_one_does() {
 fn outside_a_game_the_real_pad_goes_through_and_the_brain_waits() {
     let _g = fresh();
     let mut t = tap();
-    turn_on_with(Ask::default(), STAND_IN);
+    turn_on_with(Ask::default(), STAND_IN, None);
     MODE.store(1, Ordering::Relaxed);
     let mut press = Gamepad::default();
     press.buttons.0 = Buttons::START.0;
@@ -300,4 +351,115 @@ fn the_setting_is_a_diagnostic_one_that_starts_off() {
     assert_eq!(PLAYER_BOT.default, settings::Value::Bool(false));
     assert_eq!(PLAYER_BOT.tier, settings::Tier::Diagnostic);
     assert!(PLAYER_BOT.menu.is_none());
+}
+
+#[test]
+fn a_route_goes_with_on_and_has_sane_numbers() {
+    let p = |v: Value| serde_json::from_value::<BotParams>(v).unwrap();
+    let Ok(Want::On(_, Some(r))) = want(&p(serde_json::json!({
+        "on": true,
+        "route": [[1.0, 2.0, 3.0], {"trigger": "tv_a"}],
+        "loop": true,
+        "stuck_seconds": 5,
+    }))) else {
+        panic!("a route");
+    };
+    assert_eq!(r.ways.len(), 2);
+    assert_eq!((r.looped, r.within, r.window), (true, wire::WITHIN, 150));
+    for bad in [
+        serde_json::json!({"route": [[0.0, 0.0, 0.0]]}),
+        serde_json::json!({"on": false, "loop": true}),
+        serde_json::json!({"on": true, "loop": true}),
+        serde_json::json!({"on": true, "route": []}),
+        serde_json::json!({"on": true, "route": [[0.0, 0.0, 0.0]], "within": 0.0}),
+        serde_json::json!({"on": true, "route": [[0.0, 0.0, 0.0]], "stuck_seconds": 0}),
+    ] {
+        assert!(want(&p(bad.clone())).is_err(), "{bad}");
+    }
+}
+
+fn three_points() -> route::Route {
+    let leg = |x: f32| route::Leg {
+        label: format!("point {x}"),
+        goal: [x, 0.0, 0.0],
+        volume: None,
+    };
+    route::Route::new(vec![leg(10.0), leg(20.0), leg(30.0)], false, 1.5, 2)
+}
+
+#[test]
+fn in_a_campaign_the_brain_plays_and_walks_the_route() {
+    let _g = fresh();
+    let mut t = tap();
+    MODE.store(3, Ordering::Relaxed);
+    turn_on_with(Ask::default(), ORDERED, Some(three_points()));
+    assert_eq!(
+        read(&mut t, Gamepad::default()),
+        game_pad(1),
+        "the brain plays the campaign"
+    );
+    assert_eq!(
+        bots::coop::solo(),
+        Some(MACHINE),
+        "alone: it fights the level's AI"
+    );
+    assert_eq!(*lock(&ORDERS), [Some(Order::Go([10.0, 0.0, 0.0]))]);
+    let s = status();
+    assert_eq!(s.game.as_deref(), Some("campaign"));
+    let r = s.route.expect("a route");
+    assert_eq!((r.index, r.reached, r.total), (0, 0, 3));
+    // At the first waypoint: on to the second, ordered once.
+    X.store(1_000, Ordering::Relaxed);
+    TICK.store(101, Ordering::Relaxed);
+    read(&mut t, Gamepad::default());
+    read(&mut t, Gamepad::default());
+    assert_eq!(
+        lock(&ORDERS).last(),
+        Some(&Some(Order::Go([20.0, 0.0, 0.0])))
+    );
+    assert_eq!(lock(&ORDERS).len(), 2);
+    let r = status().route.unwrap();
+    assert_eq!((r.index, r.reached, r.last_reached_tick), (1, 1, Some(101)));
+    // Not getting nearer (it fires: script_pad holds the trigger, so
+    // only the hard limit counts): skipped, no replan.
+    for tick in 102..=(102 + route::HARD * 2) {
+        TICK.store(tick, Ordering::Relaxed);
+        read(&mut t, Gamepad::default());
+    }
+    let r = status().route.unwrap();
+    assert_eq!((r.index, r.skipped), (2, 1));
+    assert_eq!(REPLANS.load(Ordering::Relaxed), 0);
+    assert_eq!(
+        lock(&ORDERS).last(),
+        Some(&Some(Order::Go([30.0, 0.0, 0.0])))
+    );
+    // The last waypoint: done, the order dropped, the brain plays free.
+    X.store(3_000, Ordering::Relaxed);
+    TICK.store(200, Ordering::Relaxed);
+    read(&mut t, Gamepad::default());
+    assert_eq!(lock(&ORDERS).last(), Some(&None));
+    let r = status().route.unwrap();
+    assert!(r.done);
+    assert_eq!((r.reached, r.skipped, r.total), (2, 1, 3));
+    // Handed back: the route as it stood stays in the status.
+    turn_off("agent");
+    assert_eq!(bots::coop::solo(), None);
+    let s = status();
+    assert!(!s.on);
+    assert!(s.route.is_some_and(|r| r.done && r.reached == 2));
+}
+
+#[test]
+fn a_seat_without_a_unit_counts_a_death_and_multiplayer_is_not_alone() {
+    let _g = fresh();
+    let mut t = tap();
+    turn_on_with(Ask::default(), ORDERED, Some(three_points()));
+    read(&mut t, Gamepad::default());
+    assert_eq!(bots::coop::solo(), None, "multiplayer: no campaign seat");
+    assert_eq!(status().game.as_deref(), Some("multiplayer"));
+    X.store(-1, Ordering::Relaxed);
+    TICK.store(101, Ordering::Relaxed);
+    read(&mut t, Gamepad::default());
+    assert_eq!(status().route.unwrap().deaths, 1);
+    turn_off("test");
 }

@@ -81,6 +81,12 @@ pub trait PadSource: Send {
         false
     }
 
+    /// Drops the routes it planned, so the next think plans its goal
+    /// afresh (`player.bot`'s stuck route); `false` when it plans none.
+    fn replan(&mut self) -> bool {
+        false
+    }
+
     /// Where its bounce route stands; `None` when it takes no orders.
     fn order_view(&self) -> Option<crate::mind::OrderView> {
         None

@@ -200,6 +200,17 @@ fn a_co_op_campaign_reads_like_a_multiplayer_game() {
     assert_eq!(campaign, multiplayer);
     // Without a co-op campaign held, the campaign stays closed.
     assert_eq!(perceive(&g, machine(1)).unwrap(), Perception::default());
+    // A campaign seat a brain plays alone (`player.bot`) reads the same,
+    // and only that seat's brain holds the empty campaign.
+    crate::coop::set_solo(Some(machine(1)));
+    let alone = perceive(&g, machine(1)).unwrap();
+    let mine = crate::coop::context_for(machine(1));
+    let theirs = crate::coop::context_for(machine(2));
+    crate::coop::set_solo(None);
+    assert_eq!(alone, multiplayer);
+    assert!(mine.is_some_and(|c| c.humans.is_empty()));
+    assert!(theirs.is_none());
+    assert!(crate::coop::context_for(machine(1)).is_none());
 }
 
 // ---- the objective (section 3.7) ----

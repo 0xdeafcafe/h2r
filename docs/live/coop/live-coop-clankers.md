@@ -137,6 +137,10 @@ gather's gate still refuses a mode-3 slot.
   while the brains hold the context reads as one (the test
   `a_co_op_campaign_reads_like_a_multiplayer_game`: the same players,
   seen alike), and so does the same-tick reuse check `same_live_unit`.
+  So does a campaign seat a brain plays alone (`coop::set_solo`,
+  `player.bot` on `player.0`: [agent-api-sim.md](../../extensions/agent/agent-api-sim.md#playerbot-a-clanker-plays-the-players-seat)):
+  that brain alone holds an empty context (`coop::context_for`), no
+  people to assist, so it fights the actors and plays free.
   A Clanker in a campaign sees no vehicle
   (`vehicle::read::sight_in_game_into` reads multiplayer only), so it
   takes no seat until section 5's slice.
