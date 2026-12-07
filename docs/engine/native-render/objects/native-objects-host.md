@@ -1,7 +1,7 @@
 # Placed objects with no guest
 
-Status: Partial. Loading is built; placement, the draw and shadows are not.
-Code: `crates/extensions/game-render/src/native_objects_glue/host.rs` (`HostObjects`, `RestModel`), `crates/extensions/game-render/src/native_objects_glue.rs` (`load_definition`, `CasterSet`). Tests: none yet.
+Status: Partial. Loading and placement are built; the draw and shadows are not.
+Code: `crates/extensions/game-render/src/native_objects_glue/host.rs` (`HostObjects`, `RestModel`), `crates/extensions/game-render/src/native_objects_glue.rs` (`load_definition`, `CasterSet`). Tests: `native_objects_glue::host::tests`, `object_lighting::tests::the_defaults_read_from_the_executables_image`.
 Switch: none.
 
 A host with no game (Studio's Edit view) draws a scenario's placed objects
@@ -32,6 +32,27 @@ the game reads from the object's records instead.
 | render model, programs, textures | `preload_model` | the same |
 | caster model | `CasterSet::add` | the same |
 | sections drawn | the object's render records | the default variant's, highest detail (`RestModel`) |
+| nodes, rows | the object's node matrices, its records' node blocks | the placement after each rest matrix; `TagPose::rows` under the placement |
+| implementation | the record's light class (`records::light_class`) | 2: no lightmap placement under an active lightmap |
+| lighting | the record's copy after the sample (`0x0003dfe0`, `0x000d4080`) | a level light (`level_lighting`, `object_lighting::light::level_words`) or none |
+| input defaults | `[0x004686d4] + 4`, `[0x00468710]` in memory | the same reads over `default.xbe` (`object_lighting::defaults_from_image`) |
 
 A definition that does not load is a named gap (`HostObjects::gaps`); the
 others draw.
+
+## Placement
+
+`HostObjects::place` pushes each placement into the open view as the
+game's frame step pushes its objects (`frame.rs`): an instance with its
+nodes, sphere, lighting and the inputs' defaults, then each layer-3 part of
+its drawn sections (`ModelCoverage::view_sections`) with the section's
+rows. At rest every row is the placement's: a node's matrix is the
+placement after its rest matrix, and its rows are that under its inverse
+bind (`0x001376c0`). A part with no layer-3 program and the sorted layer's
+parts are left out and named (`Placed::left_out`).
+
+The game samples the lightmap under each object to light it; that sample
+runs on guest memory. A host gives a level's light (`HostPlacement::light`,
+the level-light seam's `ObjectLight`), which lands where the light build
+leaves its fields, or none: the object then draws with the game's default
+lighting, the inputs' defaults, as an object with no lighting record does.

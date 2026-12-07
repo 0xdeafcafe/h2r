@@ -75,6 +75,12 @@ pub fn stream_formats(xbe: &xbe::Xbe<'_>) -> Option<native_render::object_stream
     Some(native_render::object_streams::StreamFormats::from_bytes(bytes))
 }
 
+/// The source executable's object input defaults
+/// (`scene_extract::layout::object_lighting::defaults_from_image`).
+pub fn object_defaults(xbe: &xbe::Xbe<'_>) -> Option<scene_extract::layout::object_lighting::Defaults> {
+    scene_extract::layout::object_lighting::defaults_from_image(|va, len| xbe.bytes_at(va, len).ok().map(<[u8]>::to_vec))
+}
+
 /// The source executable's sky constants
 /// (`scene_extract::layout::sky_rows::SkyConstants::read`).
 pub fn sky_constants(xbe: &xbe::Xbe<'_>) -> Result<scene_extract::layout::sky_rows::SkyConstants, String> {

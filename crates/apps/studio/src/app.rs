@@ -2504,6 +2504,9 @@ impl App {
                         // (docs/engine/native-render/objects/native-objects-sky-host.md).
                         self.session.stream_formats = scenario_edit::native_view::stream_formats(&xbe);
                         self.session.sky_constants = scenario_edit::native_view::sky_constants(&xbe);
+                        // What the placed objects' lit programs fall back on
+                        // (docs/engine/native-render/objects/native-objects-host.md).
+                        self.session.object_defaults = scenario_edit::native_view::object_defaults(&xbe);
                         scenario_edit::native_view::ScenePalette::read(&xbe)
                     })
                     .map_err(|why| eprintln!("studio: no scene palette: {why}"))

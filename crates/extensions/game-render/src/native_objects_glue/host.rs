@@ -163,6 +163,9 @@ pub(super) struct RestModel {
     /// The nodes at rest (each the inverse of its inverse bind) and the
     /// drawn level's compound rows, under the identity.
     pose: TagPose,
+    /// The model's bounding sphere in model space: its box's centre and
+    /// half diagonal (none drawn: the origin, 0).
+    sphere: ([f32; 3], f32),
 }
 
 impl RestModel {
@@ -183,9 +186,162 @@ impl RestModel {
             .iter()
             .filter_map(|&s| Some((u16::try_from(s).ok()?, geo.sections.get(s)?.wire.rigid_node)))
             .collect();
-        Self { sections, pose }
+        let sphere = built.model.bounds.map_or(([0.0; 3], 0.0), |b| {
+            let centre = std::array::from_fn(|k| (b.min[k] + b.max[k]) * 0.5);
+            let radius = (0..3).map(|k| (b.max[k] - b.min[k]).powi(2)).sum::<f32>().sqrt() * 0.5;
+            (centre, radius)
+        });
+        Self { sections, pose, sphere }
+    }
+
+    /// The world node matrices of the model at rest under `placement`:
+    /// each node's the placement after its rest matrix.
+    fn nodes(&self, placement: &Matrix) -> Vec<frame_scene::NodeMatrix> {
+        self.pose.rest.iter().map(|rest| node_matrix(placement.times(rest))).collect()
+    }
+
+    /// The bounding sphere under `placement`.
+    fn placed_sphere(&self, placement: &Matrix) -> ([f32; 3], f32) {
+        let (centre, radius) = self.sphere;
+        let point = placement.times(&Matrix { position: centre, ..Matrix::IDENTITY }).position;
+        (point, radius * placement.scale.abs())
     }
 }
+
+fn node_matrix(m: Matrix) -> frame_scene::NodeMatrix {
+    frame_scene::NodeMatrix { scale: m.scale, forward: m.forward, left: m.left, up: m.up, position: m.position }
+}
+
+fn matrix(m: &frame_scene::NodeMatrix) -> Matrix {
+    Matrix { scale: m.scale, forward: m.forward, left: m.left, up: m.up, position: m.position }
+}
+
+/// The light record's offset in an object's lighting copy: the light
+/// build's fields start at lighting `+0x10`
+/// (`scene_extract::layout::object_lighting`).
+const LIGHT_IN_LIGHTING: u32 = 0x10;
+
+/// An object's lighting copy holding the level's light `light` as the
+/// game's record would after `object_lighting::light::write_level`, no
+/// change colour and no owner: the per-object lighting a host gives in
+/// place of the sample the game makes under the object.
+pub fn level_lighting(light: &engine::render::level_light::ObjectLight) -> frame_scene::Lighting {
+    let mut words = [0u32; frame_scene::LIGHTING_WORDS];
+    for (offset, value) in engine::render::object_lighting::light::level_words(light) {
+        words[((LIGHT_IN_LIGHTING + offset) / 4) as usize] = value.to_bits();
+    }
+    frame_scene::Lighting { words, root: None, functions: Default::default() }
+}
+
+/// One placed object for [`HostObjects::place`].
+#[derive(Clone, Debug)]
+pub struct HostPlacement {
+    /// Its key in the frame's scene (`InstanceKey`): unique in the frame.
+    pub key: u32,
+    /// Its object definition (a collection resolved to its entry).
+    pub definition: TagId,
+    /// Its placement: axes, scale and position.
+    pub placement: frame_scene::NodeMatrix,
+    /// Its light; `None` draws it with the game's default lighting (the
+    /// inputs' defaults), as an object with no lighting record.
+    pub light: Option<engine::render::level_light::ObjectLight>,
+}
+
+/// What [`HostObjects::place`] put in the scene.
+#[derive(Debug, Default)]
+pub struct Placed {
+    /// The scene's instances it pushed, by index.
+    pub instances: std::ops::Range<u32>,
+    /// The layer-3 parts it pushed.
+    pub parts: usize,
+    /// What it left out, each named (a definition that did not load, a
+    /// part with no layer-3 program, the sorted layer's parts).
+    pub left_out: Vec<String>,
+}
+
+impl HostObjects {
+    /// Pushes `placements` into the open view of `scene` as the game's
+    /// frame step pushes its objects (`frame.rs`): each an instance at
+    /// rest under its placement, with its lighting and `defaults` (the
+    /// inputs' defaults, from the executable), and each layer-3 part of
+    /// the sections its default variant draws, with the node rows its
+    /// rest pose makes and the implementation the game picks for an
+    /// object with no lightmap placement under an active lightmap (2,
+    /// `records::light_class`).
+    pub fn place(
+        &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], defaults: Option<frame_scene::Defaults>,
+    ) -> Placed {
+        let (_, first) = scene.open_at().unwrap_or((0, 0));
+        let mut placed = Placed { instances: first..first, ..Placed::default() };
+        let coverage = self.models.coverage.read().unwrap_or_else(|e| e.into_inner());
+        let mut slot = 0;
+        for p in placements {
+            let Some((mode, rest)) = self.rest.get(&p.definition.0) else {
+                placed.left_out.push(format!("definition {:#010x}: not loaded", p.definition.0));
+                continue;
+            };
+            let Some(cover) = coverage.get(mode) else {
+                placed.left_out.push(format!("render model {:#010x}: no coverage", mode.0));
+                continue;
+            };
+            let at = matrix(&p.placement);
+            let nodes = rest.nodes(&at);
+            let instance = match scene.push_instance(frame_scene::InstanceInput {
+                key: InstanceKey(p.key),
+                definition: p.definition.0,
+                model: mode.0,
+                nodes: &nodes,
+                sphere: rest.placed_sphere(&at),
+                lighting: p.light.as_ref().map(level_lighting),
+                defaults,
+            }) {
+                Ok(instance) => instance,
+                Err(why) => {
+                    placed.left_out.push(format!("object {:#x}: instance {why:?}", p.key));
+                    continue;
+                }
+            };
+            let pose = TagPose { matrix: at, ..rest.pose.clone() };
+            for &(section, node) in &rest.sections {
+                let Some(view) = cover.view_sections.get(&section) else { continue };
+                let map = cover.node_maps.get(usize::from(section)).map(Vec::as_slice).unwrap_or(&[]);
+                let rows = match pose.rows(node, map) {
+                    Ok(rows) => rows,
+                    Err(why) => {
+                        placed.left_out.push(format!("model {:#010x} section {section}: its rows ({why})", mode.0));
+                        continue;
+                    }
+                };
+                for &(part, shader) in &view.layer3 {
+                    if !cover.ranges.contains_key(&(section, part)) {
+                        placed.left_out.push(format!("model {:#010x} section {section} part {part}: no layer-3 program", mode.0));
+                        continue;
+                    }
+                    let flags = if cover.triangle_lists.get(&(section, part)).copied().unwrap_or(false) {
+                        PartFlags::NONE
+                    } else {
+                        PartFlags::STRIP
+                    };
+                    let key = frame_scene::ItemKey { record: 0, shader, section, part, implementation: IMPLEMENTATION };
+                    if scene.push_part_at_level(instance, slot, key, 3, flags, None, None, 0, &rows).is_ok() {
+                        slot += 1;
+                        placed.parts += 1;
+                    }
+                }
+                if !view.sorted.is_empty() {
+                    placed.left_out.push(format!("model {:#010x} section {section}: {} sorted-layer parts", mode.0, view.sorted.len()));
+                }
+            }
+            placed.instances.end = instance + 1;
+        }
+        placed
+    }
+}
+
+/// The layer-3 implementation a placed object draws: the light class of
+/// a record with no lightmap placement under an active lightmap group
+/// (`render_bridge::native_scene_lists::records::light_class`).
+const IMPLEMENTATION: usize = 2;
 
 /// Placed objects' definitions loaded by the game's loader for a host
 /// with no game (Studio's Edit view;
@@ -253,5 +409,71 @@ impl HostObjects {
     /// What of the objects does not draw here, each named.
     pub fn gaps(&self) -> &[String] {
         &self.gaps
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A model of a turned node and a palette: two nodes, the second
+    /// moved up one, and one compound node halfway between.
+    fn rest_model() -> RestModel {
+        let bind = |z: f32| Matrix { position: [0.0, 0.0, -z], ..Matrix::IDENTITY };
+        let inverse_binds = vec![bind(0.0), bind(1.0)];
+        RestModel {
+            sections: vec![(0, 1), (1, -1)],
+            pose: TagPose {
+                matrix: Matrix::IDENTITY,
+                offset: [0.0; 3],
+                rest: inverse_binds.iter().map(Matrix::inverse).collect(),
+                inverse_binds,
+                one_matrix: false,
+                blends: Some(vec![([0, 1, 0xff, 0xff], [0.5, 0.0, 0.0])]),
+            },
+            sphere: ([0.0, 0.0, 0.5], 1.0),
+        }
+    }
+
+    /// At rest every node's rows, and every palette entry's, compound
+    /// ones included, are the placement's own: the vertices land where
+    /// the placement puts their model-space positions.
+    #[test]
+    fn a_placed_objects_rows_at_rest_are_its_placements() {
+        let model = rest_model();
+        let at = Matrix { scale: 2.0, forward: [0.0, 1.0, 0.0], left: [-1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], position: [5.0, 6.0, 7.0] };
+        let pose = TagPose { matrix: at, ..model.pose.clone() };
+        let close = |a: &[[f32; 4]], b: &[[f32; 4]]| a.len() == b.len() && a.iter().flatten().zip(b.iter().flatten()).all(|(x, y)| (x - y).abs() < 1e-5);
+        let one = at.rows().to_vec();
+        assert!(close(&pose.rows(1, &[]).unwrap(), &one));
+        let palette: Vec<_> = [one.clone(), one.clone(), one].concat();
+        assert!(close(&pose.rows(-1, &[0, 1, 2]).unwrap(), &palette));
+        // Its nodes are the placement after each rest matrix; its sphere
+        // is placed and scaled.
+        let nodes = model.nodes(&at);
+        assert_eq!(nodes[1].position, [5.0, 6.0, 9.0]);
+        assert_eq!(model.placed_sphere(&at), ([5.0, 6.0, 8.0], 2.0));
+    }
+
+    /// A level's light lands in the lighting copy where the light build
+    /// leaves it: ambient at `+0x10`, primary at `+0x30`, its direction at
+    /// `+0x3c`, the sample length and strength 1.
+    #[test]
+    fn a_level_light_is_the_lighting_copys_light() {
+        let light = engine::render::level_light::ObjectLight {
+            ambient: [0.25, 0.5, 2.0],
+            primary: [0.5; 3],
+            primary_direction: [0.0, 0.0, -2.0],
+            secondary: [0.125; 3],
+            secondary_direction: [0.0, 0.0, 1.0],
+        };
+        let l = level_lighting(&light);
+        let v = |o: u32| l.vector(o).map(f32::from_bits);
+        assert_eq!(v(0x10), [0.25, 0.5, 1.0]);
+        assert_eq!(v(0x30), [0.5; 3]);
+        assert_eq!(v(0x3c), [0.0, 0.0, -1.0]);
+        assert_eq!(v(0x48), [0.125; 3]);
+        assert_eq!([0x28, 0x2c].map(|o| f32::from_bits(l.word(o))), [1.0, 1.0]);
+        assert_eq!(l.colour_count(), 0);
     }
 }
