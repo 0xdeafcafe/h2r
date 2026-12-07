@@ -133,7 +133,7 @@ impl Default for Recipe {
         Self {
             density: 2,
             shade_density: 4,
-            sun_radius_deg: 0.27,
+            sun_radius_deg: 2.0,
             sky_gain: 1.0,
             fill: 1.0,
             calibrate: Calibrate::Retail,
