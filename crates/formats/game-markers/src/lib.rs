@@ -5,9 +5,9 @@
 //! A marker is a [`Kind`] and a team. [`Marker::mesh`] gives its lines
 //! and translucent triangles in the marker's own space: x forward (the
 //! way it faces), y left, z up, in world units, the origin where the
-//! placement is. [`Mesh::placed`] puts it in the world. Both drawers draw
-//! the same mesh, so a marker is one shape in Forge, in Studio and in a
-//! render.
+//! placement is. [`Mesh::placed`] puts it in the world. Studio uses
+//! [`Kind::rest_mesh`] for the compact level overview and the detailed
+//! edit mesh on hover or selection.
 //!
 //! A marker has two forms (docs/formats/game-markers/gametype-marker-forms.md): the edit
 //! form an author sees ([`Form::Edit`]) and the play form a match draws

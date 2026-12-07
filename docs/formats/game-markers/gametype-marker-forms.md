@@ -164,7 +164,8 @@ The grid crosses a sphere at its equator.
 
 | Where | Draws |
 |---|---|
-| Studio's viewport, `view.snapshot`, `markers.render` | the edit form of every marker of a visible layer; `markers.render {form: "play"}` draws the play form alone |
+| Studio's viewport and `view.snapshot` | one compact glyph or ground outline per resting marker on a visible layer (`Kind::rest_mesh`). Hover or selection shows its detailed edit mesh, including team pips where applicable. |
+| Studio's `markers.render` | the detailed edit and play forms. The `form` parameter picks one form for the reference sheet. |
 | Forge, monitor on | the edit form of every thing of the game type the tool shows, the play form's parts inside it at full strength and the edit-only parts at `form::EDIT_ALPHA` (0.6) of it, so the part players will see stands out |
 | Forge, playing in the session (D-pad Up) | exactly what a match draws |
 | A match | the play form of each thing that is shown in play (below) |
@@ -229,7 +230,7 @@ no collision and no guest memory. The drawer changes in three ways
 | Method | API | Change |
 |---|---|---|
 | `markers.render` | Studio (built) | takes `form` (`edit` or `play`; with none, both, a block of rows a form) and `use` for a spawn; a plate turns to the camera |
-| `markers.list` | Studio (built) | each marker gains `icon` and `use` (a spawn's, else `null`); a `show` field waits for a Studio control |
+| `markers.list` | Studio (built) | includes the marker's resting bounds and primitive counts, its detailed icon and a spawn's use |
 | `markers.area.set`, `markers.render`'s `area` | Studio (built) | take `{box: {half: [x, y]}}` and `{sphere: radius}` beside `radius` and `path` |
 | `forge.things`, `forge.propose` | game (built) | a flag reports `show`; the op `"edit":{"entry":{"show":{target, on}}}` is taken |
 | `render.markers` | game (built) | each row has `form`, `icon` and `plate_scale` (`agent_proto::MarkerRow`), and `{form}` filters the rows; a play form in a match is a row of its kind, `form: "play"`, with the monitor off |

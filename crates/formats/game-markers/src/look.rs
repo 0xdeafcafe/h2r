@@ -131,8 +131,7 @@ pub const FRINGE_WIDTH: f32 = 1.0;
 
 /// The alpha of a glyph: a filled shape that carries meaning without hue
 /// (a spawn's chevron, a pip, an item's start cone). Full alpha marks a
-/// face as a glyph; Forge draws it as it is, and Studio softens it at
-/// rest (`scenario_edit::gameplay_view::GLYPH_REST`).
+/// face as a glyph. Studio draws resting glyphs in this solid colour.
 pub const GLYPH_ALPHA: f32 = 1.0;
 
 /// Team pips (docs/apps/studio/view-gameplay-objects.md, "Colour"): team
@@ -170,6 +169,11 @@ pub const START_CONE: [f32; 2] = [0.05, 0.12];
 /// The small stake at the centre of a hill, territory or site (Halo 3
 /// Forge's ground marker): half its square foot and its height.
 pub const STAKE: [f32; 2] = [0.08, 0.4];
+
+/// Half the span of a compact Studio point glyph, or the radius of its item pad.
+pub const REST_RADIUS: f32 = 0.12;
+/// The floor tick beyond a resting spawn arrow's nose.
+pub const REST_FACING_TICK: f32 = 0.08;
 
 pub const RING_SEGMENTS: usize = 32;
 /// A pad's radius: under a player's footprint (a player stands 0.7 tall),

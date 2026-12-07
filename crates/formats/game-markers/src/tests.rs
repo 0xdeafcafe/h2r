@@ -25,7 +25,8 @@ fn every_kind_has_its_lines_faces_and_bounds() {
     // Markers stay player-sized: a spawn disc of SPAWN_RADIUS (0.25), pads of
     // PAD (0.22) and the plate's post at POST (0.85, over a 0.7 player). The
     // spawn has one inner ring, an objective pad none, and a round wall a post
-    // every ROUND_POST_STEP (8th) point, so the line counts are the light ones.
+    // every ROUND_POST_STEP (8th) point. Keep these full-detail edit/play counts
+    // alongside the Studio rest counts so the compact view cannot change Forge.
     let hill = ([-1.0, -1.0, -0.5], [1.0, 1.0, 1.5]);
     let plate = ([-0.5, -0.5, -0.1], [0.5, 0.5, 1.0]);
     let cube = ([-1.0; 3], [1.0; 3]);
@@ -87,10 +88,50 @@ fn every_kind_has_its_lines_faces_and_bounds() {
             mesh.points().all(|p| p.iter().all(|c| c.is_finite())),
             "{name}"
         );
+        // A point is one opaque glyph (plus a spawn's facing tick); a pad or
+        // area is one closed wire footprint, irrespective of how tall it is.
+        let counts = match kind {
+            Kind::Spawn(_) | Kind::Drop | Kind::Cover => (1, 1),
+            Kind::FlagStand | Kind::BombSpawn | Kind::BallSpawn | Kind::Base | Kind::Line
+            | Kind::TeleporterSender | Kind::TeleporterReceiver => (0, 1),
+            Kind::Item(Item::Weapon | Item::Equipment) => (16, 0),
+            Kind::Item(Item::Vehicle) | Kind::Volume(_, Solid::Box { .. }) => (4, 0),
+            Kind::Volume(_, Solid::Sphere { .. } | Solid::Cylinder { .. }) => (32, 0),
+            Kind::FlagReturn(_) | Kind::BombGoal(_) | Kind::Hill(_) | Kind::Territory(_)
+            | Kind::Site(_) | Kind::Goal(_) => (32, 0),
+        };
+        let colour = Palette::default().teams[3];
+        let rest = kind.rest_mesh(colour);
+        assert_eq!((rest.lines.len(), rest.tris.len()), counts, "{name}: at rest");
+        assert!(rest.tris.iter().flat_map(|t| t.colours).all(|c| {
+            c == [colour[0], colour[1], colour[2], 1.0]
+        }), "{name}: solid glyph in the supplied colour");
         let play = kind.mesh_in(Form::Play, [1.0; 3]);
         assert_eq!(play.lines.len(), play_lines, "{name}: play lines");
         assert_eq!(play.tris.len(), play_tris, "{name}: play faces");
     }
+}
+
+#[test]
+fn resting_glyphs_keep_the_facing_and_authored_footprint() {
+    let c = [0.1, 0.5, 0.8];
+    let spawn = Kind::Spawn(SpawnUse::Start).rest_mesh(c);
+    let tick = &spawn.lines[0];
+    assert!(spawn.tris[0].points.contains(&tick.a));
+    assert!(near(tick.a, [0.12, 0.0, LIFT]));
+    assert!(near(tick.b, [0.20, 0.0, LIFT]));
+    assert!(spawn.points().all(|p| p[2] == LIFT));
+
+    let hill = Kind::Hill(Area::path(vec![[-2.0, -0.5], [1.5, -0.5], [0.0, 3.0]]));
+    let outline = hill.rest_mesh(c);
+    assert_eq!((outline.lines.len(), outline.tris.len()), (3, 0));
+    assert_eq!(outline.lines[0].a, [-2.0, -0.5, LIFT]);
+    assert_eq!(outline.lines[2].b, outline.lines[0].a);
+    assert!(outline.points().all(|p| p[2] == LIFT));
+    let volume = Kind::Volume(Volume::Kill, Solid::Box { half: [2.0, 1.0, 3.0] });
+    let (lo, hi) = volume.rest_mesh(c).bounds().unwrap();
+    assert!(near(lo, [-2.0, -1.0, -3.0 + LIFT]));
+    assert!(near(hi, [2.0, 1.0, -3.0 + LIFT]));
 }
 
 #[test]
