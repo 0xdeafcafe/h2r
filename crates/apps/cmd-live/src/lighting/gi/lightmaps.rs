@@ -518,10 +518,10 @@ fn bake_one(
     queue: &light_bake::wgpu::Queue,
 ) -> Result<Done> {
     let (name, bsp_index) = (b.name, b.bsp_index);
-    let bsp = StructureRender::read(map, b.bsp_tag)?;
+    let bsp = StructureRender::read(map, b.bsp_tag).with_context(|| format!("{name} BSP {bsp_index}: reading the structure BSP (clusters, instance definitions)"))?;
     // A level converted from another game bakes through the source that
     // claims its materials (gpu-lightmaps.md, "Other games").
-    let shaders = scenario_edit::geometry::bsp_shaders(map, bsp.tag)?;
+    let shaders = scenario_edit::geometry::bsp_shaders(map, bsp.tag).with_context(|| format!("{name} BSP {bsp_index}: reading the BSP's shader list"))?;
     let tags = super::level_bake::material_tags(map, &shaders);
     if let Some(source) = light_bake::level::claiming(&tags) {
         println!("{name} BSP {bsp_index}: baked as {}", source.name());
@@ -585,8 +585,8 @@ fn bake_one(
             },
         });
     }
-    let input = receivers_mesh::load(map, files, bsp_index, &bsp, b.ltmp)?;
-    let level = disc::load(map, files, bsp_index, &bsp, b.ltmp, b.palette)?;
+    let input = receivers_mesh::load(map, files, bsp_index, &bsp, b.ltmp).with_context(|| format!("{name} BSP {bsp_index}: reading the lightmap receivers"))?;
+    let level = disc::load(map, files, bsp_index, &bsp, b.ltmp, b.palette).with_context(|| format!("{name} BSP {bsp_index}: reading the level's geometry, lights and materials"))?;
     let disc::Level {
         tris,
         water,

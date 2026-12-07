@@ -1087,6 +1087,9 @@ pub struct Viewport {
     /// have no model for.
     native_models: std::sync::Arc<crate::native_view::NativeModels>,
     native_objects: SharedObjects,
+    /// The uploaded world's bounds (`Scene::world`), for the frame's cloud
+    /// shadow map ([`Self::world_bounds`]).
+    world_bounds: Option<[[f32; 3]; 2]>,
     /// The placements last uploaded and the selection among them, to place
     /// again when the models are uploaded again (another Lighting mode).
     native_placed: Vec<Marker>,
@@ -1528,6 +1531,7 @@ impl Viewport {
             lighting: crate::native_view::Lighting::default(),
             native_models: Default::default(),
             native_objects: Default::default(),
+            world_bounds: None,
             native_placed: Vec::new(),
             native_selected: Vec::new(),
             edge_antialiasing: None,
@@ -1792,6 +1796,8 @@ impl Viewport {
     /// and any earlier scene). Placements are set with
     /// [`Self::set_placements`].
     pub fn set_scene(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) {
+        let b = scene.world.bounds;
+        self.world_bounds = (b.min.iter().chain(b.max.iter()).all(|v| v.is_finite()) && (0..3).all(|i| b.min[i] <= b.max[i])).then_some([b.min, b.max]);
         let (world, sky, models) = self.with_textures(device, queue, scene, false, |ctx| (
             ctx.mesh(&scene.world),
             scene.sky.as_ref().and_then(|s| ctx.mesh(&s.mesh)),
@@ -2606,6 +2612,12 @@ impl Viewport {
     /// a host that draws them as stages of a frame it owns.
     pub fn native_shared(&self) -> (SharedWorlds, SharedObjects) {
         (Arc::clone(&self.native), Arc::clone(&self.native_objects))
+    }
+
+    /// The uploaded world's bounds, `[min, max]`; none before a scene or for
+    /// an empty world.
+    pub fn world_bounds(&self) -> Option<[[f32; 3]; 2]> {
+        self.world_bounds
     }
 
     /// The colour the sky model is drawn over (the viewport's clear, as the
