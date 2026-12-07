@@ -104,6 +104,8 @@ impl Interface {
         let half_size = crosshair && e.split_flags & 2 == 0;
         set(&mut r, "h1_half_size", Val::Int(i64::from(half_size)))?;
         set(&mut r, "h1_frame_period", Val::Int(e.frame_period.into()))?;
+        // A digit widget's place (`tags::hud_digit`); 0 for the rest.
+        set(&mut r, "special", Val::Int(w.special.into()))?;
         for mode in ["full", "half", "quarter"] {
             set(
                 &mut r,

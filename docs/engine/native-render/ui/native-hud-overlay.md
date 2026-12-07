@@ -295,6 +295,22 @@ Rank 0 is Halo 1's (`h1_hud_text`), rank 1 the kit's: their widgets never overla
 
 A seam's string is a feature's own, and the walk lays it out on one line: shaped from the rectangle's left edge in a room as wide as the measure's (1000). In the rectangle itself, which is the string's measured width, the line measure (`text_layout` in `crates/extensions/game-core/src/ui_kit/preview/`) ends the line at its last space when the pen's travel through the last glyph reaches the rectangle's right edge, and the last word goes to a row the rectangle's height does not draw: the HUD kit's `Time left 0:59` drew `Time left`. The walk's own strings (the table's, a number, a name) are shaped in the rectangle, as the guest's draw does. Test: `a_seams_string_keeps_its_last_word_on_one_line`.
 
+### Digit widgets
+
+A bitmap widget can draw one decimal digit of its first input as a sprite of its own sequence, so a number takes a sprite sheet's digits rather than a font. Halo 2 has no such widget; this one is ours (`tags::hud_digit`, `walk::digit_sprite`). Its special type (`+0x60`) names it:
+
+| Bits of `+0x60` | Meaning |
+|---|---|
+| `0x0100` | a digit widget |
+| `0x00ff` | its place: 0 the ones, up to 9 |
+| `0x0200` | pad: drawn as 0 when the value has nothing at this place or above |
+
+`walk::bitmap_widget` takes the digit's sprite in place of the sequence's first: the value is `hud_input1` truncated towards zero, without its sign, and digit `d` at the place is sprite `d`. A place the value does not reach draws nothing unless the pad bit is set, so 0 draws nothing unpadded. A seam's sprite still comes first.
+
+A sequence with no sprite for the digit is the refusal `digit`, a gap logged once. Everything else is any widget's: gate, inputs, anchor, offset, registration, shader. A number is one widget per place, each at its own offset. Halo 2's own special types are below 8, so none is read as a digit.
+
+Users: converted Halo 1 numbers, drawn in Halo 1's slanted digits ([hud.md](../../../games/h1-runtime/hud.md), "The count"). Tests: `a_digit_widget_draws_its_places_digit_as_that_sprite` (`walk_tests.rs`) and the `tags::hud_digit` tests.
+
 ### The definitions in Rust
 
 The HUD render (`0x0013954b`) fills the player's HUD record and calls `0x001394b9` (`points::HUD_DEFINITIONS`, ESI the record, EDI the user), which writes the record to `[0x00510c4c] + 0x1bc` and walks each definition the record names through `HUD_WALK` (Code, `h2 disasm 0x001394b9`). The HUD draw in Rust does that work itself (`native_hud::walk_definitions`): `hud_kit_core::walk::definitions` gives the same walks in the same order, and `native_hud::definitions` reads them.
