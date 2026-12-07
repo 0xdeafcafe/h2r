@@ -705,8 +705,11 @@ mod tests {
             (0..96)
                 .map(|q| q as f32 * 0.25)
                 .filter(|&h| {
+                    // Above 23 degrees: clear of the arch's legs (wholly
+                    // behind below 16.4, partly below 19.1), so only the
+                    // planet can cover it.
                     let sun = sun_on_spin(bodies, tag, h).unwrap();
-                    sun[2] > 0.2 && sun_share(&at_time(bodies, Some(h), day), sun, r) == 0.0
+                    sun[2] > 0.4 && sun_share(&at_time(bodies, Some(h), day), sun, r) == 0.0
                 })
                 .collect()
         };
@@ -895,11 +898,13 @@ mod tests {
         let moon = Placed::of(&Body { yaw: 0.0, pitch: 20.0, size: 1.0, ..Body::of(BodyKind::Moon) });
         let (i, t) = first_hit(&[planet, moon], [0.0; 3], dir(0.0, 20.0)).unwrap();
         assert_eq!(i, 1, "the nearer moon");
-        let d_moon = 2.634 / 1f32.to_radians().sin();
-        assert!((t - (d_moon - 2.634)).abs() < 1e-3 * d_moon, "{t}");
+        let rm = sky_light::sky3d::MOON_RADIUS_KM / 1000.0;
+        let d_moon = rm / 1f32.to_radians().sin();
+        assert!((t - (d_moon - rm)).abs() < 1e-3 * d_moon, "{t}");
         let t_planet = planet.hit([0.0; 3], dir(0.0, 20.0)).unwrap();
-        let d_planet = 69.911 / 10f32.to_radians().sin();
-        assert!((t_planet - (d_planet - 69.911)).abs() < 1e-4 * d_planet, "{t_planet}");
+        let rp = sky_light::sky3d::PLANET_RADIUS_KM / 1000.0;
+        let d_planet = rp / 10f32.to_radians().sin();
+        assert!((t_planet - (d_planet - rp)).abs() < 1e-4 * d_planet, "{t_planet}");
         // A grazing shadow ray from 400 Mm off against the 5 Mm ring.
         let r = ring();
         let o = [0.1f32, 3.0, 405.0];
