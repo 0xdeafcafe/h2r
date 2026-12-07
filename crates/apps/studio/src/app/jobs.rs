@@ -1,5 +1,6 @@
 //! Studio's job forms, runners and retained output (docs/apps/studio/studio-console.md).
 mod catalog;
+mod h2;
 mod install;
 mod log;
 mod task;
@@ -86,6 +87,10 @@ pub struct Jobs {
     refresh_findings: bool,
     #[cfg(test)]
     program: Option<PathBuf>,
+    /// Tests run fake programs that answer no `--help`; one that wants the
+    /// check turns it on.
+    #[cfg(test)]
+    verify_help: bool,
 }
 
 impl Jobs {
@@ -94,12 +99,32 @@ impl Jobs {
         self.program = Some(path);
     }
 
-    fn program(&self) -> Result<PathBuf, String> {
+    #[cfg(test)]
+    pub fn verify_help(&mut self) {
+        self.verify_help = true;
+    }
+
+    fn checks_help(&self) -> bool {
+        #[cfg(test)]
+        return self.verify_help;
+        #[cfg(not(test))]
+        true
+    }
+
+    /// The `h2` the child jobs run, with the dangling links passed over.
+    fn program(&self) -> Result<h2::Program, String> {
         #[cfg(test)]
         if let Some(path) = &self.program {
-            return Ok(path.clone());
+            return Ok(h2::Program { path: path.clone(), skipped: Vec::new() });
         }
-        crate::play::launch::find_h2(None).ok_or_else(|| "cannot find the h2 executable".into())
+        crate::play::launch::locate_h2_from(None, std::env::current_exe().ok().as_deref())
+            .map(|f| h2::Program { path: f.path, skipped: f.skipped })
+            .ok_or_else(|| "cannot find the h2 executable".into())
+    }
+
+    /// The path of job `id`'s log file.
+    pub fn log_path(&self, id: u64) -> Option<&Path> {
+        self.entries.iter().find(|e| e.id == id).map(|e| e.path.as_path())
     }
 
     pub fn list(&self) -> Value {
@@ -215,22 +240,32 @@ impl App {
                     words.push("--data".into());
                     words.push(data.to_string_lossy().into_owned());
                 }
-                log.line("system", format!("h2 {}", json!(words)));
+                // Only `h2 lighting`'s commands: its help lists them (`HELP` in
+                // `cmd-live/src/lighting.rs`), which not every command's does.
+                let verify = self.jobs.checks_help() && prefix.first() == Some(&"lighting");
                 // A background bake (`--gpu-share low`) runs niced, below the
                 // editor's own threads, as the game's rebake does.
                 let niced = key == BAKE_LIGHTMAPS && params["gpu_share"] == "low" && Path::new(NICE_BIN).is_file();
-                self.jobs
-                    .program()
-                    .and_then(|bin| {
-                        if niced {
-                            let mut nice = vec!["-n".to_owned(), NICE.to_owned(), bin.to_string_lossy().into_owned()];
-                            nice.extend(words.iter().cloned());
-                            ChildJob::spawn(Path::new(NICE_BIN), &nice, &data)
-                        } else {
-                            ChildJob::spawn(&bin, &words, &data)
-                        }
-                    })
-                    .map(|child| Box::new(child) as Box<dyn Job>)
+                self.jobs.program().and_then(|program| {
+                    // The first lines say which h2 runs and what was passed over.
+                    log.line("system", format!("using the h2 at {}", program.path.display()));
+                    for gap in &program.skipped {
+                        log.line("system", crate::play::launch::skipped_line(gap));
+                    }
+                    log.line("system", format!("h2 {}", json!(words)));
+                    if verify {
+                        h2::check_subcommand(&program.path, prefix)?;
+                    }
+                    let bin = program.path;
+                    if niced {
+                        let mut nice = vec!["-n".to_owned(), NICE.to_owned(), bin.to_string_lossy().into_owned()];
+                        nice.extend(words.iter().cloned());
+                        ChildJob::spawn(Path::new(NICE_BIN), &nice, &data)
+                    } else {
+                        ChildJob::spawn(&bin, &words, &data)
+                    }
+                })
+                .map(|child| Box::new(child) as Box<dyn Job>)
             }
             catalog::Action::Studio(method) => {
                 log.line("system", format!("{method} {params}"));
@@ -290,6 +325,19 @@ impl App {
         self.jobs = jobs;
     }
 
+    /// Show `path` in the Finder; a failure is the editor's error line.
+    pub(super) fn reveal_path(&mut self, path: &str) {
+        #[cfg(target_os = "macos")]
+        let spawned = std::process::Command::new("open").arg("-R").arg(path).spawn();
+        #[cfg(not(target_os = "macos"))]
+        let spawned = std::process::Command::new("xdg-open")
+            .arg(Path::new(path).parent().unwrap_or(Path::new(path)))
+            .spawn();
+        if let Err(e) = spawned {
+            self.error(format!("Reveal in Finder: {e}"));
+        }
+    }
+
     pub(super) fn job_problem_rows(&self) -> Vec<Problem> {
         self.jobs.problem_rows()
     }
@@ -298,6 +346,38 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stale_h2_fails_the_job_in_one_line_and_never_runs() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let ran = root.path().join("ran");
+        let old = root.path().join("old-h2");
+        // Prints its old usage for --help; any other run leaves `ran`.
+        fs::write(
+            &old,
+            format!(
+                "#!/bin/sh\ncase \"$*\" in *--help*) echo 'usage: h2 lighting <map>' >&2; exit 1;; esac\ntouch {}\n",
+                ran.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&old, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut app = App::new();
+        app.set_data_root(root.path().into());
+        app.jobs.set_program(old.clone());
+        app.jobs.verify_help();
+        let id = app
+            .start_job(BAKE_LIGHTMAPS, &json!({"map": "ascension", "all": "true"}))
+            .unwrap();
+        assert_eq!(app.jobs.list()[0]["state"], "failed");
+        let lines = app.jobs.log(id, 0).unwrap()["lines"].to_string();
+        assert!(lines.contains(&format!("using the h2 at {}", old.display())), "{lines}");
+        assert!(lines.contains("is older than this Studio: it has no `h2 lighting lightmaps`"), "{lines}");
+        assert!(!ran.exists());
+        assert!(app.jobs.log_path(id).is_some_and(Path::is_file));
+    }
 
     #[test]
     fn history_preserves_active_jobs_and_replaces_finished_jobs() {

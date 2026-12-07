@@ -552,6 +552,8 @@ pub enum Action {
     RefreshProblems(Option<String>),
     /// Open the document of row `.0` of the Problems list (`app::problems`).
     OpenProblem(usize),
+    /// Show a file in the Finder (`open -R`): a job's log (`app::jobs`).
+    RevealPath(String),
     /// Run `game.preview` for a document (the front one without `doc`),
     /// as the **Preview in game** button does (`app::preview_switch`).
     PreviewInGame(Option<Doc>),
@@ -1675,6 +1677,7 @@ impl App {
             Action::RevertAsset { asset } => self.revert_asset(&asset),
             Action::RefreshProblems(source) => self.refresh_problems(source.as_deref()),
             Action::OpenProblem(index) => self.open_problem(index),
+            Action::RevealPath(path) => self.reveal_path(&path),
             Action::PreviewInGame(doc) => self.preview_in_game(doc),
             Action::OpenDoc(doc) => self.open_doc(doc),
             Action::FocusDoc(doc) => self.focus_tab(doc),

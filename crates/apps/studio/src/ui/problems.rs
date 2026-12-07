@@ -95,6 +95,23 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
         }
     }
     ui.separator();
+    // A job's row: its log, in the Console, in the Finder, or as a path.
+    if let Some((i, path)) = st.selected.and_then(|i| job_log(list.rows.get(i)?).map(|p| (i, p))) {
+        if crate::ui::controls::action(ui, "Open log", "problems-open-log") {
+            actions.push(Action::OpenProblem(i));
+        }
+        ui.set_item_tooltip("Open the job's log in the Console, at this line");
+        ui.same_line();
+        if crate::ui::controls::action(ui, "Reveal in Finder", "problems-reveal-log") {
+            actions.push(Action::RevealPath(path.to_owned()));
+        }
+        ui.set_item_tooltip("Show the job's log file in the Finder");
+        ui.same_line();
+        if crate::ui::controls::action(ui, "Copy path", "problems-copy-log-path") {
+            crate::ui::console::copy_text(ui, path);
+        }
+        ui.set_item_tooltip("Copy the path of the job's log file");
+    }
     let rows: Vec<usize> = list
         .rows
         .iter()
@@ -166,6 +183,17 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
                 if ui.menu_item_enabled_selected_no_shortcut("Open", false, opens) {
                     actions.push(Action::OpenProblem(i));
                 }
+                if let Some(path) = job_log(p) {
+                    if ui.menu_item("Open log") {
+                        actions.push(Action::OpenProblem(i));
+                    }
+                    if ui.menu_item("Reveal in Finder") {
+                        actions.push(Action::RevealPath(path.to_owned()));
+                    }
+                    if ui.menu_item("Copy path") {
+                        crate::ui::console::copy_text(ui, path);
+                    }
+                }
             }
             ui.table_next_column();
             if !p.target.is_empty() {
@@ -173,4 +201,9 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
             }
         }
     });
+}
+
+/// The log file of the job a row came from (`app::jobs`).
+fn job_log(p: &crate::app::problems::Problem) -> Option<&str> {
+    p.path.as_deref().filter(|_| p.area == "jobs")
 }
