@@ -240,6 +240,49 @@ pub fn h1_first_person_hands(h1: &h1_map::H1Map) -> Result<Option<h1_map::TagId>
         .filter(|id| !id.is_none()))
 }
 
+/// The unit of Halo 1's multiplayer information element
+/// ([`sounds::H1_MULTIPLAYER`], `matg +0x164`): a 16-byte `bipd`
+/// reference at `+0x10`, its datum at `+0x1c`.
+///
+/// E, Halo 1's player spawn `0x000f6b20`: with the globals at
+/// `[0x39be4c]`, it reads the player information element 0's unit datum
+/// (`[[g +0x174] +0xc]`, `matg +0x170` element `+0x0`) and spawns no one
+/// when it is none (`0x000f6bca`). When the game-engine cell `[0x2f9110]`
+/// is set (a multiplayer game; S) it creates the multiplayer information
+/// element 0's unit instead (`[[g +0x168] +0x1c]`, `0x000f6c07`) with no
+/// check of its own and no fallback; otherwise the player information's
+/// (`0x000f6d1d`). V: `characters\cyborg_mp\cyborg_mp` on Halo PC's
+/// `dangercanyon` and `infinity`, the player information naming
+/// `characters\cyborg\cyborg`; on Yoyorast Island V2 a `bipd` reference to
+/// tag 802 whose name address is stale (read-only scan, 2026-12-07).
+pub const H1_MULTIPLAYER_UNIT: usize = 0x10;
+
+/// The unit Halo 1 spawns a multiplayer player as: element 0's
+/// [`H1_MULTIPLAYER_UNIT`]. `None` when the globals have no
+/// multiplayer information element or it names no unit. The reference's
+/// datum is the engine's only key, so a protected map's stale name
+/// address does not matter.
+pub fn h1_multiplayer_unit(h1: &h1_map::H1Map) -> Result<Option<h1_map::TagId>> {
+    let Some(t) = h1
+        .tags()
+        .iter()
+        .find(|t| t.group == h1_map::Group::new(b"matg"))
+    else {
+        return Ok(None);
+    };
+    let b = h1.tag_data(t)?;
+    let Some(blk) = h1_map::Block::read(b, sounds::H1_MULTIPLAYER) else {
+        return Ok(None);
+    };
+    if blk.count == 0 {
+        return Ok(None);
+    }
+    let e = h1.read(blk.address, H1_MULTIPLAYER_UNIT + 16)?;
+    Ok(h1_map::TagRef::read(e, H1_MULTIPLAYER_UNIT)
+        .map(|r| r.id)
+        .filter(|id| !id.is_none()))
+}
+
 /// `matg +0x100`: the grenades block (count, then address).
 pub const GRENADES: usize = 0x100;
 /// Its element size.
