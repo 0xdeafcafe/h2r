@@ -188,3 +188,70 @@ fn the_hosted_frame_is_the_graphs_scene_colour_at_any_size_and_follows_the_hour(
     // The same targets are drawn again: no new textures per frame.
     assert!(a.colour == b.colour && a.depth == b.depth, "the hosted targets were remade");
 }
+
+/// The viewport's own path: the document's `Viewport` shares its native
+/// worlds as stages, the game's renderer draws them at an hour, and
+/// `Viewport::render_over` copies the picture under its overlays, GPU to
+/// GPU. The viewport's colour is the level-frame's, and it changes with the hour.
+#[test]
+fn the_viewport_shows_the_level_frame_and_the_hour_changes_it() {
+    use scenario_edit::native_view::Phase;
+    use scenario_edit::render::{HostedBase, Viewport, lock};
+    let Ok(ctx) = GfxContext::headless() else { return };
+    let bytes = fixture_with_textured_bsp();
+    let mut files = assets::ResourceFiles::new();
+    files.set_bytes(map::ResourceFile::Local, bytes.clone().into());
+    let mut map = Map::from_reader(std::io::Cursor::new(bytes)).unwrap();
+    let load = NativeLoad::read(&mut map, &mut files, 0).unwrap();
+    let mut vp = Viewport::new(&ctx.device);
+    vp.set_native(&ctx.device, &ctx.queue, &[load]);
+    assert!(vp.has_native());
+    let (worlds, _) = vp.native_shared();
+
+    struct Stage(scenario_edit::render::SharedWorlds, Phase);
+    impl LevelLayer for Stage {
+        fn name(&self) -> &'static str {
+            "world"
+        }
+        fn note(&mut self, d: &wgpu::Device, q: &wgpu::Queue) {
+            if self.1 == Phase::Opaque {
+                if let Some(w) = lock(&self.0).first() {
+                    w.sky_frame(d, q);
+                }
+            }
+        }
+        fn draw(&mut self, on: &Attached, e: &mut wgpu::CommandEncoder, c: &frame_types::RenderCamera, v: &ViewInputs) -> usize {
+            NativeWorld::record_worlds(&mut lock(&self.0), self.1, &on.device, &on.queue, e, &on.color, on.color_format, &on.depth, on.depth_format, [on.size.0, on.size.1], c, v)
+        }
+    }
+
+    let read = ctx.clone();
+    let mut renderer = Renderer::new(ctx.clone(), (640, 480));
+    let half = TEX_FLOOR / 2.0;
+    let camera = scenario_edit::geometry::Camera { yaw: 1.2, pitch: 0.7, distance: 4.0, target: [half, half, 0.2], ..Default::default() };
+    let size = [320u32, 200];
+    let mut shown = Vec::new();
+    for hours in [12.0, 0.0] {
+        let look = Look { sun: Sun::Hour(hours), clouds: Some(sky_clouds::SkyClouds::default()), sky: Viewport::background(), ..Look::noon() };
+        let mut view = scenario_edit::native_view::render_camera(&camera, size);
+        view.viewport = [0, 0, 480, 640];
+        let frame = LevelFrame {
+            camera: view,
+            opaque: vec![share(Stage(Arc::clone(&worlds), Phase::Opaque))],
+            after_lights: vec![share(Stage(Arc::clone(&worlds), Phase::After))],
+            look,
+        };
+        let hosted = frame.draw(&mut renderer, (size[0], size[1]), 1);
+        let base = HostedBase { colour: &hosted.colour, depth: &hosted.depth, size };
+        vp.render_over(&ctx.device, &ctx.queue, &camera, size, Some(&base));
+        let target = vp.color_texture().unwrap();
+        let px = gfx::readback::read_texture(&read, target, wgpu::TextureAspect::All, 4, (size[0], size[1]));
+        let base_px = gfx::readback::read_texture(&read, &hosted.colour, wgpu::TextureAspect::All, 4, hosted.size);
+        // The viewport adds only glyphs and smoothing over the base: most pixels are the base's.
+        let same = px.chunks_exact(4).zip(base_px.chunks_exact(4)).filter(|(a, b)| a[..3].iter().zip(&b[..3]).all(|(x, y)| x.abs_diff(*y) <= 8)).count();
+        assert!(same * 10 > (size[0] * size[1]) as usize * 8, "the viewport's colour is not the level frame's: {same} pixels agree");
+        shown.push(px);
+    }
+    let by_hour = differing(&shown[0], &shown[1]);
+    assert!(by_hour > (size[0] * size[1]) as usize / 50, "noon and midnight look the same in the viewport: {by_hour}");
+}

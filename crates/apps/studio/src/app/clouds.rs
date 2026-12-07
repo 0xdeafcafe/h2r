@@ -345,7 +345,36 @@ fn put(app: &mut App, t: &CloudTag, layer: SkyClouds, label: &str, begin: bool) 
         changed(&saved, &layer).into_iter().filter_map(|f| Some((f.to_owned(), layer.field(f)?))).collect();
     let moved = before.map_or_else(|| sky_clouds::FIELDS.iter().map(|f| f.0).collect(), |b| changed(&b, &layer));
     mirror(app, &moved, &layer, &saved, wrote);
+    publish(Some(layer));
     Ok(wrote)
+}
+
+/// Whether Studio put the layer in force (so [`sync`] may take it away).
+static PUBLISHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Puts `layer` in the process-global cloud state the renderer reads
+/// (`sky_clouds::set`; the game's frame graph, the Clouds editor's picture
+/// and the World viewport's clouds all take it from `sky_clouds::get`), so
+/// an edit shows the same frame with no engine process
+/// (docs/apps/studio/clouds-editor.md, "In the viewport"). Every edit
+/// ([`put`]) does it.
+pub fn publish(layer: Option<SkyClouds>) {
+    PUBLISHED.store(layer.is_some(), std::sync::atomic::Ordering::Relaxed);
+    sky_clouds::set(layer);
+    crate::perf::keep_drawing("clouds edit");
+}
+
+/// Makes the state the renderer reads the open map's layer now: for a
+/// map just opened, or a tag changed by a route other than [`put`] (an
+/// import, a reload). Writes only when it differs. A map with no layer
+/// clears what Studio put in force.
+pub fn sync(app: &mut App) {
+    let layer = find(app).ok().filter(CloudTag::found).and_then(|t| now(app, &t));
+    match layer {
+        Some(l) if sky_clouds::loaded() != Some(l) => publish(Some(l)),
+        None if PUBLISHED.load(std::sync::atomic::Ordering::Relaxed) => publish(None),
+        _ => {}
+    }
 }
 
 /// Puts the fields an edit `moved` in force on a paired game

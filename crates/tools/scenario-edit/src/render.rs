@@ -836,8 +836,8 @@ struct Target {
     /// [`Viewport::ui_view`], and the native passes' target
     /// ([`Shading::Gamma`]).
     ui_view: wgpu::TextureView,
-    depth_view: wgpu::TextureView,
     depth: wgpu::Texture,
+    depth_view: wgpu::TextureView,
 }
 
 /// A mesh on the GPU: one vertex and index buffer, drawn batch by batch.
@@ -2618,6 +2618,12 @@ impl Viewport {
     /// The colour texture (for readback in tests).
     pub fn color_texture(&self) -> Option<&wgpu::Texture> {
         self.target.as_ref().map(|t| &t.color)
+    }
+
+    /// The depth target ([`DEPTH_FORMAT`], the native world's depth rule):
+    /// what a pass drawn over the picture (the clouds) tests against.
+    pub fn depth_texture(&self) -> Option<&wgpu::Texture> {
+        self.target.as_ref().map(|t| &t.depth)
     }
 
     /// The colour target's view (sRGB: sampling it decodes to linear).

@@ -107,7 +107,9 @@ tag's line it draws only for a map with a cloud layer. Its body is the
 [Clouds editor](clouds-editor.md) itself, stacked for the column
 (`ui::clouds_editor::inline`): no row of channels or vector parts, each
 value a tile, a bar, a dial or a swatch
-([design-standards.md](design-standards.md), "Visual tools").
+([design-standards.md](design-standards.md), "Visual tools"). Every edit
+shows in the World viewport's clouds the same frame
+([clouds-editor.md](clouds-editor.md), "In the viewport").
 
 | Control | Does | Calls |
 |---|---|---|
@@ -194,7 +196,14 @@ sun, when the map's scripts call `time_of_day_*`, `sun_*` or
 
 ### Studio's preview
 
-Studio's own viewport draws the time of day on the level, with no game:
+Under the game's Lighting with a native world the viewport draws the time of
+day through the game's frame graph (`viewport/level.rs`, [frame.md](frame.md),
+"One World"): the sun at the hour or angles, the moon, the atmosphere, the
+clouds and the volumes are the game's passes, with the Lighting the Environment
+chose. The one-pass preview below remains the picture of the editor's Flat,
+Lightmap only and Collision views and of a map with no native world.
+
+Studio's older preview draws the time of day on the level, with no game:
 the sun on the map's world (`day_cycle::World::sun_at`, the world from the
 map's `wrld` tag as Studio edits it, `environment::world`), the
 moon after sunset (`day_cycle::light_of`), the open sky's light and the

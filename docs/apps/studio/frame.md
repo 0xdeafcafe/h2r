@@ -660,6 +660,29 @@ or entering Block-out brings the local editor forward while the test keeps
 running. **Play here** in Block-out brings the test forward at the camera's
 ground point.
 
+The picture is the game's own renderer's. With the game's Lighting
+(`native_view::Lighting::Game`) and a native world, the sky model, the world
+(layers 1, 5, 7, 8, 15, 20) and the placed objects are stages of a
+`level_frame::LevelFrame`, which `native_render::Renderer` draws on the UI's
+own `wgpu` device (`viewport/level.rs`): the sky model and layer 1 and the
+base in the Opaque slot, the objects after them, the later layers in
+AfterLights, and the graph's sun, clouds, volumes, shadows and post around
+them. The sun is the Environment's time of day (`Sun::Hour`, or `Sun::Angles`
+off the day's path), the clouds the layer in force (`sky_clouds::get`), the
+Lighting the paired game's choice (Studio's default Dynamic), the fog the sky
+tag's.
+
+The picture stays in the renderer's targets
+(`Renderer::draw_hosted`) and `Viewport::render_over` copies its colour and
+depth, GPU to GPU, under the glyphs, markers, selection, overlays and gizmos,
+which stay Studio's. What stays on Studio's older path: the Flat, Lightmap
+only and Collision views (editor views, not the game's picture), a map with no
+native world, and a window with no `gfx::GfxContext` (the popped-out Game
+window). Objects are not yet scene instances (no shadows cast or received),
+and lights, decals, decorators, water and the HUD-side post are not drawn:
+the spike's table of what remains is in
+[the level frame spike](../../engine/native-render/notes/2026-12-07-level-frame-spike.md).
+
 The local viewport smooths 3D edges with SMAA before drawing controls, labels,
 and editing handles (`scenario_edit::render::Viewport::antialiased`). **Run mission** or
 **Start round** starts simulation. Projection and lighting options affect the

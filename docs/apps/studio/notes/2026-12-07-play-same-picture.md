@@ -93,3 +93,108 @@ window or menu, Stop returns to the map, no Game-window entry in the menus).
 - Owned child: `play/launch.rs` `OwnedChild`, `play_cmd/editor.rs` `watch_parent`, now with a forced end after `PARENT_GRACE` for a game wedged in a load.
 - Stop returns to the map: `Play::back_to_map`.
 - The View menu no longer opens the Game window; `game.placement` does.
+
+## 2026-12-07: phase 0 spike and phase 1 census
+
+Commit: this branch (`lane/sim-in-studio`), read statically and
+`cargo check -p studio --bin h2-editor`; the spike has not been run (a lane
+cannot run a game). Reproduce the counts with the `rg` pattern below.
+
+### Phase 0: the spike
+
+`h2-editor --sim-spike <match.toml>` (`crates/apps/studio/src/sim_spike.rs`,
+hidden, not in `--help`). It does what `h2 sim run` does (`cli/src/sim_cmd.rs`,
+`run_one`) inside Studio's process: the same environment, the same
+`tier::plan_light`/`plan`, then `boot::run_sim` on a worker thread named
+`sim-spike`, while the main thread draws a cleared wgpu frame every 50 ms and
+waits for it. Before the run it installs a sentinel `SIGSEGV`/`SIGBUS`
+handler (standing in for Studio's own); a store into a `PROT_NONE` page no
+guest owns is repaired by the sentinel, once before the run, every second
+during it and once after. That passes only if `hostfault` forwards to the
+handler installed before it. The run writes its report; the spike prints the
+rolling `state_digest_v1` and, with `--ref`, compares it with the report
+`h2 sim run` wrote for the same file (`docs/runtime/sim-examples/studio-spike.toml`:
+600 ticks, `detail = "training"`).
+
+What reading the code changed in the plan:
+
+| Plan said | Code says |
+|---|---|
+| reserve the fixed guest arena before wgpu | there is no fixed host address to reserve on macOS. `Ram::new` asks the OS for the block (`cow.rs`: the preferred low address is Linux x86_64 only, with `MAP_32BIT` and OS-placed fallbacks); the flat alias (`H2_FLAT_RAM=1`, off) reserves 4 GiB anywhere. The guest's "fixed arena" is a guest physical range inside that block (`LoadOptions::halo2`). Risk 1 is smaller than the table says; the spike leaves the reservation to the runtime's loader |
+| chain the fault handler | `hostfault::unix::install` saves the previous action per signal in `PREVIOUS` and forwards non-guest faults (a `SIG_DFL` previous is restored and the fault retaken). The runtime's older write-watch handler (`flat/protection.rs`) chains the same way. Both install once per process (`OnceLock`) and are never uninstalled |
+| run `boot::run_sim` | `run_sim` is the whole sim: XBE load, module `dlopen` (`libloading`, through `emit::host::open_library`), kernel, VFS, hooks, a System Link host with loopback ports, bots. It takes the calling thread as the run's thread and returns a `RunReport`; it does not call `process::exit` |
+
+### Phase 0 risks found
+
+| Risk | Where | Effect |
+|---|---|---|
+| The memory watchdog counts the whole process | `mem_watch::start` in Studio's `main`; `monitor` exits with code 86 at `H2_MEM_HARD` (lesser of 16 GiB and 75% of RAM) | the sim's RAM, caches and bot data add to Studio's footprint; the spike starts the watchdog too, so a limit shows as exit 86 with a report in the data dir's `logs/mem/` |
+| Registration is once per process | `recomp::prune` (`REPLACED`, `DECLARED`), `recomp::fallback` (`TABLES`, `XBE`, `STATE`, `PRUNED`, `UNREAD`), `render_entries::RETAIL_ENTRIES`, `hooks::leaves::POINTS`, `hostfault` `INSTALLED` | one run per process works; a second `run_sim`, or a rebuilt module (phase 0 row 11), hits a set `OnceLock` and keeps the first run's tables. Stop must restore, never boot again |
+| The loader uses the first image's bytes | `fallback::XBE` is a `&'static [u8]` set once | a second image or a different XBE in one process is unsupported |
+| Sim thread panics or a guest fault ends the thread, not the process | `run_sim` returns `Err`; a fault no handler owns goes to the sentinel and then the default action | the spike reports the join error; in Studio this is the "crash safety" row (10) |
+| The sim thread count | `h2 sim` runs bot think workers and the kernel's guest threads on host threads | Studio's UI thread is separate; a busy sim contends for cores with the UI (not measured) |
+| `run_sim` does not call `logging::init` | `boot::run` does | the spike's output is the run's `eprintln!`s; a Studio that wants the guest log must init it once |
+| Bot nav | `H2_BOTS_NAV_AUTO=0` as `h2 sim run` sets; the CLI builds nav first (`bots_nav::ensure`, the `desktop` feature of `cli`) | the spike does not; run `h2 sim run` on the file first (it builds the nav), and the spike then finds it |
+| Mid-run probe is a test of ours, not of Metal | the sentinel stands in for Studio's handlers; wgpu on Metal installs none | a driver or crash reporter loaded later (Studio's `mem_watch` hooks, a WebView) is not covered by the probe |
+
+What would make phase 0 fail:
+
+| Failure | Shows as |
+|---|---|
+| Image not built for this `H2_OPT`/tier | the spike says `h2 build --out ...` first |
+| Chaining broken (a handler installed after the runtime's, or `SA_RESETHAND`) | exit 197 at a probe, or `sigaction`/`Error::Install` from `hostfault` |
+| A second reservation clash (Linux preferred address taken by Studio's allocator) | `Ram::new` falls back; not a failure on macOS |
+| Footprint over the watchdog limit | exit 86 |
+| Digest differs from `h2 sim run` | process-global state that differs from a fresh `h2` process: environment (`H2_*` set by Studio's main or the shell), a Studio-installed hook, a different allocation order |
+| The sim's threads and wgpu's | a deadlock or a stall in `gpu.frame()`: the report names the longest frame |
+
+### Phase 1: process-global state the sim touches
+
+Counted by `rg -c '^\s*(pub(\([a-z]+\))? )?static (mut )?[A-Z_0-9]+\s*:|thread_local!' crates/<dir>/src --glob '!*test*'`
+(items with a declared type; about 1,700 under the sim's crates). The
+classes: **reset** is rebuilt by a Stop that restores (cleared when a run
+starts or ends); **keep** is a process cache or switch that is the same for
+every run; **snapshot** is state that lives in guest RAM or kernel/device
+state already, so `state.load` restores it; **gap** is state with neither a
+reset nor a snapshot, which a second Play would find dirty.
+
+| Group (crate, count) | Representative statics | What they hold | Class |
+|---|---|---|---|
+| runtime: `runtime` (37) | `WINDOWS`, `REGIONS`, `READERS`, `PREVIOUS`, `INSTALLED` | guest memory windows, signal-handler state | keep (handler, installed once); windows follow the guest's lifetime |
+| runtime: `runtime` (cont.) | `guest_watch::{ARMED,TICK,WATCH}`, `entry_stats`, `slow_pages::{TABLE,ARMED}`, `pruned::HITS`, `trap::{HLE_ON,HLE_CALLS}`, `NEXT_LAYOUT` | counters, watches, the HLE call table | reset (counters, watches); keep (tables) |
+| runtime: `kernel` (3) | `level::{LAST,LOADED}` | the loaded level's name | reset on Stop (they drive map reload decisions) |
+| runtime: `vfs` (17) | `LIVE` (written files), `write_behind::LIVE`, `MAP_BYTES`, `sim_store::STATE`, `map_override` `GLOBAL`/`NEXT` | open written files, the rewritten-map cache, the sim store's spans, the map override | reset (guards end with the run, `WriteGuard`); keep (rewritten-map cache is content-addressed) |
+| runtime: `recomp` (16) | `prune::{REPLACED,DECLARED}`, `fallback::{TABLES,XBE,PRUNED,STATE,UNREAD}`, `render_entries::RETAIL_ENTRIES`, `SHIM_EVENTS`, `shim::UNKNOWN_SWITCH` | the module's registration, fallback interpreter state, shim logs | keep (registration `OnceLock`s, cannot be redone: see risks); reset (`STATE`, `STATS`, logs) |
+| runtime: `timeline` (55), `logging` (4), `mem-watch` (27), `background` (13) | `STEPS`, `FRAMES`, `CAPTURE`, `ON`, counters | profiling, logs, memory accounting | keep (Studio already owns the same process-wide) |
+| hooking: `hooks` (8), `guest-layout` (9) | `tick::TABLES`, `lib::MADE`, `leaves::POINTS`, `entry::{RENDER_MEMORY,WRITEBACK}` (thread-locals) | the hook plan built once, per-thread scopes | keep (plan); thread-locals die with their thread |
+| engine: `engine` (161) | `sim_physics::parity` (19), `render_census` (12), `hs_runtime` (10), `sim_objects::functions::arm` (10), `sim_lightmap` (9), `store_stats` (7), `tick_poses`, `read_census`, `sim_native::plan` | parity and census counters, the script runtime's globals, object-function arms, lightmap bundle, the native plan | reset (counters, `hs_runtime` state, arms); keep (plan, lightmap bundle for the same map) |
+| engine: `sim-bridge` (55) | `WATCH`, `LENT`, `GENERATION`, `STRING_IDS`, `WORLD_READS`, `ENTRY_OBJECTS`, `HELD`, `STORE`, `LEDGER` | the bridge between guest memory and typed sim: object table held views, ledgers, the tag store | snapshot (the tables mirror guest RAM; `GENERATION` must advance on load so held views drop); reset (`HELD`, `LENT`, ledgers) |
+| engine: `sim-collision` (35), `sim-havok` (13), `sim-core` (8), `sim-world` (5) | `EPOCH`s, `HULLS`, `SOURCES`, `WORLD`, `ACTIVITY`, `SOLVED` | collision worlds and caches keyed by an epoch | reset (the epoch bump is the reset); keep (MOPP/hull sources of a loaded BSP) |
+| engine: `sim-objects` (34), `sim-ai` (23) | `REGISTERED` step tables, `MATCH`, `SLOTS`, `TRACE`, `REPORTS`, `UNPORTED`, `READER`, `TAGS`, the `BLOCKS_*` counters | registered per-run step tables and trace, the guest reader, AI tags | keep (registered tables, set once at boot); reset (`MATCH`, `SLOTS`, `TRACE`, counters, `READER`) |
+| engine: `sim-players`, `sim-net`, `sim-game`, `sim-effects`, `sim-sound`, `sim-tags` (1 each) | one table or log each | | reset |
+| extensions: `game-core` (404) | `setting_defs` (32), `bot_glue::retail_input` (16), `graphics_options`, `voice_settings`, `map_variant`, `hud_kit`, `clankers`, `list_class`, `h1_options`, `native_map` (9), `markers_world` (9), `ui_kit`, `firefight_options`, `pause_change_map`, `lobby_start` (7), `sandbox`, `rules_gate`, `level_boot` (4), `map_copy_direct` | setting definitions (59 `Def`), option rows, lobby and level-boot state, the open native map, bot pad inputs, UI kit data | keep (definitions, `Def`/`Setting`/`OptionRow` tables: 80 of them, immutable); reset (`lobby_start`, `level_boot`, `pause_change_map`, `map_select`, `markers_world`, `retail_input`); gap (`native_map`: the open map is a process cache, wanted to be the one Studio holds; see below) |
+| extensions: `game-render` (99), `game-vr` (110) | render hooks' state, VR rig | the guest-D3D side | keep and unused in a sim with no render; `game-vr` is off |
+| extensions: `game-rules` (42), `game-superbounce` (64), `game-forge` (40), `game-theater` (6), `agent` (17) | `STATE`, `MACHINE`, `OUTBOX`, `RECORDED`, `PLAYED`, `REPORT`, `HANDLE`, `LOADED`, `RESOLVER`; superbounce drill tables; the agent's `SET`, `CONSUMERS`, `TABLE`, `REQUESTS` | the rules machine and its outbox, recordings, the loaded script, forge sandbox, agent request counters | reset (rules machine, outbox, recordings, report); keep (resolver, handles); the agent's tables are keep (Studio has its own agent socket; `H2_AGENT` is removed in the spike) |
+| live: `bots` (38), `live-hle` (25), `live-telemetry` (6), `live-net` (1) | `CONTEXT`, `SEATS`, `SOLO`, `DRILL`, `TRAIN`, `BOARD`, `CURRENT` (map data), `SHOTS`, `TABLE`, `VERIFIED`, `GENERATION`; `live-hle` host sockets | per-match bot context, nav map data, the loopback network | reset (context, seats, drill, shots, generation); keep (`MapData` of the same map); the loopback port block is reserved per run (`hosted::Network::reserve`) and must be released on Stop |
+| platform: `gfx` (42), `input` (16), `audio` (7), `dsound` (2), `bink-hle` (4), `frame-types` (7) | gfx instance, device caches; input devices; the null audio sink | Studio's renderer and devices in the same crate | keep: shared with Studio (`gfx` instance is already a `OnceLock` shared in `GfxContext::headless`); the sim uses none of them |
+| engine: `native-render` (264), `render-bridge` (201) | pipeline and texture caches, scene state | the renderer | out of the sim; Studio's `level-frame` owns them (`render_glue` is not built for a sim run: `host_graphics` is false) |
+
+Reading of the table:
+
+- **The shape that matters.** The typed statics split by type, not by a
+  full audit: 87 plain atomics and 41 `AtomicBool` under `engine` and
+  `game-core` (counters and switches), about 85 immutable definitions
+  (`Def` 59, `Setting`, `OptionRow`, `Arm`), and the `Mutex`/`RwLock`
+  holders, which are the run state. The classes above are by group, from the
+  names and types; no group was read line by line. There is no single "end
+  of run": the clears are spread over the end of `run_configured` and each
+  feature's drop. Stop-as-restore needs one registry of resets (phase 2), or
+  the restore must be the whole of `state.load` plus a `GENERATION` bump.
+- **Process caches Studio shares.** `game-core::native_map` (the open map),
+  `vfs::map_override` (the document's map, `EditorMount`), `sim-bridge::STORE`
+  (the tag store) and the lightmap bundle are the same data Studio's document
+  holds. In one process they must be the one copy (phase 2 row 7), not a
+  reload on Play.
+- **Not a state, a count.** `run_configured` ends by dropping its guards in
+  order (`WriteGuard`, `EditorMount`); a run that stops with a fault skips
+  none of them, but a hard exit by the watchdog skips all of them.

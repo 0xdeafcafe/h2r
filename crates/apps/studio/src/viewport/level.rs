@@ -1,5 +1,5 @@
 //! The World viewport's picture through the game's renderer
-//! (docs/apps/studio/editor-scenario.md, "One World"): the open map's sky,
+//! (docs/apps/studio/frame.md, "One World"): the open map's sky,
 //! world, layers and objects are stages of a [`level_frame::LevelFrame`],
 //! which `native_render::Renderer` draws on the UI's own device with the
 //! graph's sun, clouds, volumes, shadows and post. The picture is left in
@@ -60,7 +60,8 @@ impl Inputs {
             SunAt::Angles(a) => Sun::Angles(a),
         };
         let tag_sun = env::tag_sun(app).map(|(dir, _)| dir);
-        let clouds = crate::app::clouds::find(app).ok().and_then(|t| crate::app::clouds::now(app, &t));
+        // The layer in force: every Clouds edit writes it (`clouds::sync`).
+        let clouds = sky_clouds::get();
         let lighting = match app.pairing.engine.lighting.unwrap_or(crate::play::engine::Lighting::Dynamic) {
             crate::play::engine::Lighting::Retail => native_render::Lighting::Retail,
             crate::play::engine::Lighting::Evolved => native_render::Lighting::Vibey,
@@ -73,9 +74,9 @@ impl Inputs {
 /// What the last frame drew, for `view.stats`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Drawn {
-    pub stages: usize,
-    pub draws: usize,
-    pub passes: usize,
+    pub stages: u32,
+    pub draws: u64,
+    pub passes: u64,
     pub size: [u32; 2],
     /// CPU milliseconds the frame took to record and submit.
     pub ms: f32,

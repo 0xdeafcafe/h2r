@@ -437,7 +437,10 @@ pub(super) fn clouds_render(gpu: &super::view::Gpu, app: &mut App, p: &P) -> Rep
     let base = clouds::now(app, &t)
         .filter(|_| t.found())
         .ok_or_else(|| err(code::REFUSED, format!("{} has no clds tag: clouds.save {{add: true}} makes one", t.map)))?;
-    let layer = styled.map_or(base, |s| clouds_style::styled(&base, s));
+    // Without a style, the layer the renderer has in force (the tag's, put
+    // there first), as the editor's picture draws it.
+    clouds::sync(app);
+    let layer = styled.map_or_else(|| sky_clouds::get().unwrap_or(base), |s| clouds_style::styled(&base, s));
     let mut orbit = clouds_view::Orbit::default();
     if let Some(y) = p.opt_f32("yaw")? {
         orbit.yaw = y.to_radians();
@@ -448,10 +451,10 @@ pub(super) fn clouds_render(gpu: &super::view::Gpu, app: &mut App, p: &P) -> Rep
     if let Some(z) = p.opt_f32("zoom")? {
         orbit.zoom = z.clamp(0.15, 4.0);
     }
-    let sun = crate::app::sky_pick::lights(app, std::time::Instant::now()).map_or_else(|| layer.fallback_sun(), |l| l.sun);
+    let sun = clouds_render::sun_for(crate::app::sky_pick::lights(app, std::time::Instant::now()).map(|l| l.sun), &layer);
     let camera = clouds_view::camera(&layer, &orbit, size);
     let rgba = clouds_render::render_png(&gpu.device, &gpu.queue, &layer, sun, &camera, size, &out).map_err(|why| err(code::FAILED, why))?;
-    let sky = clouds_render::sky_colour(sun[2]).map(|c| (c * 255.0).round());
+    let sky = clouds_render::sky_colour(clouds_render::dir_of(sun)[2]).map(|c| (c * 255.0).round());
     let changed = rgba
         .chunks(4)
         .filter(|px| (0..3).any(|i| (f64::from(px[i]) - sky[i]).abs() > 6.0))
@@ -461,7 +464,7 @@ pub(super) fn clouds_render(gpu: &super::view::Gpu, app: &mut App, p: &P) -> Rep
         "path": out,
         "width": size[0],
         "height": size[1],
-        "sun": sun,
+        "sun": clouds_render::dir_of(sun),
         "camera": {"position": camera.position, "forward": camera.forward, "fov_deg": clouds_view::FOV_DEG},
         "style": style,
         "cloud_share": share,
