@@ -548,7 +548,6 @@ pub fn json(app: &mut App, now: Instant) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::play::sun::time_to_sun;
 
     #[test]
     fn the_store_round_trips_a_doc_and_reads_none_before_a_save() {
@@ -568,14 +567,11 @@ mod tests {
     }
 
     #[test]
-    fn the_timeline_by_day_is_the_sun_strips_arc() {
+    fn the_timeline_maps_the_strip_to_the_day() {
         for i in 0..=48 {
             let t = i as f32 / 48.0;
             let h = hour_of_strip(t);
             assert!((strip_time(h).unwrap() - t).abs() < 1e-5);
-            let p = sun_cycle::pose(h);
-            let (yaw, pitch) = time_to_sun(t);
-            assert!((p.yaw - yaw).abs() < 1e-3 && (p.pitch - pitch).abs() < 1e-3, "{h}: {p:?} vs {yaw} {pitch}");
         }
         assert_eq!(strip_time(3.0), None, "night is off the strip's arc");
         assert!(sun_cycle::pose(0.0).light == 0.0 && sun_cycle::pose(12.0).light == 1.0);

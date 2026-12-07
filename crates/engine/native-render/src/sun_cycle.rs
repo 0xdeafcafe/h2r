@@ -2,8 +2,8 @@
 //! (docs/apps/studio/light-lens.md, "Environment"): sunrise at 06:00 due +x
 //! (yaw 0), noon at 12:00 overhead, sunset at 18:00 due -x (yaw 180), the
 //! yaw linear in the hour and the pitch a sine, below the horizon at night.
-//! Between 06:00 and 18:00 it is Studio's Sun strip's time slider
-//! (`studio::play::sun::time_to_sun`) at `(hour - 6) / 12`. The game's own
+//! Between 06:00 and 18:00 it is the Sun strip's slider at
+//! `(hour - 6) / 12`. The game's own
 //! clock is `sun.time` on the map's world ([`crate::day_cycle`]).
 
 

@@ -7,7 +7,7 @@
 
 use bitmap_edit::{LayerId, Rect};
 use map::TagId;
-use tags::PixelFormat;
+use ::tags::PixelFormat;
 
 use super::*;
 use crate::app::texture_editor::{RECENT, image_bytes};
@@ -296,7 +296,7 @@ fn the_save_cost_follows_the_size_and_format_asked() {
     let now = app.bitmap_save_cost(tag, 0, None).unwrap();
     assert_eq!(now.stored, now.asked);
     assert!(now.stored >= 64, "{now:?}");
-    let want = assets::write::Reshape {
+    let want = ::assets::write::Reshape {
         width: 8,
         height: 8,
         format: PixelFormat::Dxt1,
@@ -305,7 +305,7 @@ fn the_save_cost_follows_the_size_and_format_asked() {
     assert_eq!(then.stored, now.stored);
     assert_eq!(then.asked, image_bytes(8, 8, 1, 1, PixelFormat::Dxt1, then.mips));
     // A DXT size that is not a power of two is refused, as the reshape is.
-    let odd = assets::write::Reshape {
+    let odd = ::assets::write::Reshape {
         width: 6,
         height: 6,
         format: PixelFormat::Dxt1,

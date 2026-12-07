@@ -69,12 +69,12 @@ fn floor() -> geometry_edit::Target {
 }
 
 /// The level collision the edits rebuilt.
-fn rebuilt(app: &App) -> tags::collision::Bsp {
+fn rebuilt(app: &App) -> ::tags::collision::Bsp {
     app.modeling.session.level_change(fixture::id(4)).expect("the edit rebuilt the level").rebuilt.level.bsp.clone()
 }
 
 /// Where a ray down from `(x, y, 2)` meets `bsp`.
-fn floor_at(bsp: &tags::collision::Bsp, x: f32, y: f32) -> Option<f32> {
+fn floor_at(bsp: &::tags::collision::Bsp, x: f32, y: f32) -> Option<f32> {
     let (a, b) = ([x, y, 2.0], [x, y, -1.0]);
     query::vector(bsp, a, b).hit.map(|h| a[2] + h.t * (b[2] - a[2]))
 }
