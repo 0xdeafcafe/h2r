@@ -193,6 +193,7 @@ impl BipedScene {
             action: self.half(at::ACTION),
             bank: self.machine.mem.f32(OBJECT + at::BANK),
             normal,
+            ..BipedState::default()
         };
         Biped { frame, state }
     }

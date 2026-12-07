@@ -75,7 +75,7 @@ fn outcome(r: Result<Option<env::Sent>, String>) -> Option<String> {
 fn kind_row(ui: &Ui, app: &mut App, paired: bool) {
     let labels: Vec<&str> = CycleKind::ALL.iter().map(|k| k.label()).collect();
     let no_cycle = (paired && !env::cycle_declared(app))
-        .then_some("This game lists no sun.cycle_period: it has no day/night cycle");
+        .then_some("This game lists no sun.time.speed: it has no day/night cycle");
     let off = [None, no_cycle, None];
     let now = CycleKind::ALL.iter().position(|k| *k == app.pairing.environment.draft.kind).unwrap_or(0);
     if let Some(i) = controls::segmented_off(ui, &labels, &off, "env-kind", now) {

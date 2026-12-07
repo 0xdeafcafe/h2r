@@ -398,7 +398,7 @@ pub struct BakeReq {
 }
 
 /// The tiers a lab bake takes.
-pub const BAKE_TIERS: &[&str] = &["standard", "final"];
+pub const BAKE_TIERS: &[&str] = &["preview", "standard", "final"];
 /// The memory profiles a lab bake takes.
 pub const BAKE_MEMORY: &[&str] = &["low", "balanced", "high"];
 /// Most maps one bake names.

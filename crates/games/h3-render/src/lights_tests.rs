@@ -143,7 +143,7 @@ fn head(b: &[u8]) -> [u32; 4] {
 }
 
 fn record(b: &[u8], i: usize) -> GpuLight {
-    let at = 16 + i * std::mem::size_of::<GpuLight>();
+    let at = HEAD_BYTES as usize + i * std::mem::size_of::<GpuLight>();
     bytemuck::pod_read_unaligned(&b[at..at + std::mem::size_of::<GpuLight>()])
 }
 
@@ -154,17 +154,17 @@ fn the_list_is_nearest_first_and_names_shadows_only_when_live() {
     let at = |handle: u32, x: f32| Light { handle, position: [x, 0.0, 0.0], ..sphere_light([1.0; 3]) };
     let lights = vec![at(1, 5.0), at(2, 1.0), at(3, 3.0)];
     let slots: HashMap<u32, u32> = [(3, 4)].into_iter().collect();
-    let off = bytes(&lights, [0.0; 3], Some(&slots), false);
+    let off = bytes(&lights, [0.0; 3], Some(&slots), false, None);
     assert_eq!(head(&off), [3, 0, 0, 0]);
-    assert_eq!(off.len(), 16 + 3 * std::mem::size_of::<GpuLight>());
+    assert_eq!(off.len(), HEAD_BYTES as usize + 3 * std::mem::size_of::<GpuLight>());
     assert_eq!([0, 1, 2].map(|i| record(&off, i).position[0]), [1.0, 3.0, 5.0]);
     assert_eq!(record(&off, 1).shadow[0], 0.0);
-    let live = bytes(&lights, [0.0; 3], Some(&slots), true);
+    let live = bytes(&lights, [0.0; 3], Some(&slots), true, None);
     assert_eq!(head(&live), [3, 1, 0, 0]);
     assert_eq!(record(&live, 1).shadow[0], 5.0, "record 4, plus one");
     assert_eq!(record(&live, 0).shadow[0], 0.0, "light 2 has no record");
     let many: Vec<Light> = (0..MAX_LIGHTS as u32 + 5).map(|i| at(i, i as f32)).collect();
-    let b = bytes(&many, [0.0; 3], None, false);
+    let b = bytes(&many, [0.0; 3], None, false, None);
     assert_eq!(head(&b)[0] as usize, MAX_LIGHTS);
     assert!(b.len() as u64 <= H3_LIGHTS);
     // The record carries the constants dynamic_light reads.

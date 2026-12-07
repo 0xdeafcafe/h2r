@@ -368,6 +368,59 @@ pub struct LightmapArm {
 /// none), then the arm's block ([`LightmapArmBlock`]).
 pub const LIGHTMAP_ARM_BINDINGS: [u32; 7] = [16, 17, 18, 19, 20, 21, 22];
 
+/// The group 1 bindings a program with [`PixelOptions::lightmap_arm`] adds
+/// after [`LIGHTMAP_ARM_BINDINGS`]: the cloud shadow map (`R16Float`, the
+/// cloud layer's optical depth towards the sun over the BSP, read with
+/// `textureLoad`) and its block ([`CLOUD_SHADOW_WGSL`]'s `XpsCloud`,
+/// `native_render::cloud_shadow::CloudBlock`). Under Dynamic the arm's sun
+/// takes the clouds' shadow from it; a block whose strength is 0 (no map
+/// drawn, or any other Lighting value) leaves the sun as it is.
+pub const CLOUD_SHADOW_BINDINGS: [u32; 2] = [23, 24];
+
+/// The cloud shadow map's lookup
+/// (docs/engine/native-render/lighting/dynamic-live-gi.md, "Haze and
+/// shafts": the cloud shadow map), at [`CLOUD_SHADOW_BINDINGS`]. A world
+/// point is carried along the sun to the map's plane (the cloud layer's
+/// base) and the map's optical depth read there, bilinear, as
+/// `exp(-strength * depth)`. Outside the map, or with strength 0, lit.
+/// `native_render::cloud_shadow::wgsl` moves the bindings for the live
+/// bounce's passes and the froxels.
+pub const CLOUD_SHADOW_WGSL: &str = r#"
+struct XpsCloud {
+    // xy: world x, y to the map's u, v scale; zw: the offset.
+    map: vec4f,
+    // xyz: towards the sun; w: the map's plane, world z.
+    sun: vec4f,
+    // x: the shadow's strength (0: none); y: the map's edge in texels.
+    info: vec4f,
+}
+@group(1) @binding(23) var xps_cloud_map: texture_2d<f32>;
+@group(1) @binding(24) var<uniform> xps_cloud: XpsCloud;
+
+fn xps_cloud_lit(p: vec3f) -> f32 {
+    let k = xps_cloud.info.x;
+    if k <= 0.0 {
+        return 1.0;
+    }
+    let s = xps_cloud.sun.xyz;
+    let q = p.xy + s.xy * ((xps_cloud.sun.w - p.z) / max(s.z, 0.05));
+    let uv = q * xps_cloud.map.xy + xps_cloud.map.zw;
+    if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) {
+        return 1.0;
+    }
+    let e = max(xps_cloud.info.y, 1.0);
+    let f = uv * e - 0.5;
+    let i = vec2i(floor(f));
+    let w = fract(f);
+    let n = vec2i(i32(e) - 1);
+    let a = textureLoad(xps_cloud_map, clamp(i, vec2i(0), n), 0).r;
+    let b = textureLoad(xps_cloud_map, clamp(i + vec2i(1, 0), vec2i(0), n), 0).r;
+    let c = textureLoad(xps_cloud_map, clamp(i + vec2i(0, 1), vec2i(0), n), 0).r;
+    let d = textureLoad(xps_cloud_map, clamp(i + vec2i(1, 1), vec2i(0), n), 0).r;
+    return exp(-k * mix(mix(a, b, w.x), mix(c, d, w.x), w.y));
+}
+"#;
+
 /// `SPREAD`: the shade texels on each side of a sun's edge the `shade`
 /// layer's distance spans (`level_packs::lightmap_bundle::SHADE_SPREAD`).
 pub const SHADE_SPREAD: f32 = 4.0;
@@ -382,7 +435,11 @@ pub struct LightmapArmBlock {
     /// `x`: `s`, the vectors' scale (`level_packs::lightmap_bundle::HALO2_VECTOR_SCALE`);
     /// `y`: 1 where the shade is the cascades' lit fraction (Dynamic), 0
     /// where it is the baked `V`; `z`: 1 where the light is drawn to the
-    /// power 1 / 2.2 (`level_packs::lightmap_bundle::Transfer::Gamma22`).
+    /// power 1 / 2.2 (`level_packs::lightmap_bundle::Transfer::Gamma22`);
+    /// `w`: 1 where the `shade` binding holds the page's smooth shading
+    /// normals (`Rgba8Snorm`, `(n, 1)`, over the whole page) in place of the
+    /// shade layer, which Dynamic does not read: the arm lights the live
+    /// sun's facing on them ([`LIGHTMAP_ARM_WGSL`]'s `xps_lm_smooth`).
     pub p: [f32; 4],
     /// `xyz`: the world-space direction towards the sun the bundle's sun
     /// layer was baked with (`level_packs::lightmap_bundle::Sun::direction`);
@@ -454,6 +511,14 @@ impl LightmapArmBlock {
         self
     }
 
+    /// This block with the page's smooth normals bound in the `shade`
+    /// layer's place when `smooth` (Dynamic's arm with a live bounce file
+    /// that carries them).
+    pub fn with_live_normal(mut self, smooth: bool) -> Self {
+        self.p[3] = if smooth { 1.0 } else { 0.0 };
+        self
+    }
+
     /// The block under which the arm draws the stage's own page.
     pub fn retail() -> Self {
         Self::default()
@@ -471,7 +536,8 @@ struct XpsLmArm {
     // rgb: the sun's colour times its power; w: 1 where the bundle draws.
     k: vec4f,
     // x: the vectors' scale s; y: 1 where the cascades shade the sun;
-    // z: 1 where the light is drawn to the power 1 / 2.2.
+    // z: 1 where the light is drawn to the power 1 / 2.2; w: 1 where
+    // xps_lm_shade holds the page's smooth normals.
     p: vec4f,
     // xyz: the world direction towards the sun the sun layer was baked
     // with; w: 1 when it is known.
@@ -517,13 +583,16 @@ fn xps_lm_normal(v: vec3f) -> vec3f {
 // (docs/engine/native-render/lighting/live-sun-facing.md; the CPU reference is
 // level_packs::lightmap_bundle::irradiance::live_sun). `baked` is the sun
 // layer's texel: the bake's sun (xps_lm.d) in the tangent frame, and V.
-// `n` is the fragment's geometric normal in world space (or zero) and
-// `to_eye` points from the fragment to the eye, which picks the normal's
-// side. The world frame (n, the bake's sun along the surface) maps onto
-// the tangent frame (z, baked.xy), right-handed, and carries the live
-// sun (xps_sun.light) across. With no normal, no known bake direction or
-// no live sun the layer's baked facing stays.
-fn xps_lm_live_sun(baked: vec4f, n: vec3f, to_eye: vec3f) -> vec4f {
+// `n` is the texel's normal in world space (xps_lm_smooth: the smooth
+// shading normal where the page has it, else the fragment's geometric
+// normal; or zero), `side` the geometric normal, and `to_eye` points from
+// the fragment to the eye: `n` is taken on the side of `side` the eye
+// sees (level_packs::lightmap_bundle::irradiance::live_sun_on). The world
+// frame (n, the bake's sun along the surface) maps onto the tangent frame
+// (z, baked.xy), right-handed, and carries the live sun (xps_sun.light)
+// across. With no normal, no known bake direction or no live sun the
+// layer's baked facing stays.
+fn xps_lm_live_sun(baked: vec4f, n: vec3f, side: vec3f, to_eye: vec3f) -> vec4f {
     let l = xps_sun.light.xyz;
     let d = xps_lm.d.xyz;
     let nl = length(n);
@@ -531,7 +600,9 @@ fn xps_lm_live_sun(baked: vec4f, n: vec3f, to_eye: vec3f) -> vec4f {
         return baked;
     }
     var nn = n / nl;
-    if dot(nn, to_eye) < 0.0 { nn = -nn; }
+    var s = select(nn, side, dot(side, side) > 0.0);
+    if dot(s, to_eye) < 0.0 { s = -s; }
+    if dot(nn, s) < 0.0 { nn = -nn; }
     let a = dot(l, nn);
     let pl = l - a * nn;
     let pd = d - dot(d, nn) * nn;
@@ -547,6 +618,21 @@ fn xps_lm_live_sun(baked: vec4f, n: vec3f, to_eye: vec3f) -> vec4f {
     let t3 = vec2f(-t2.y, t2.x);
     let xy = dot(pl, e2) * t2 + dot(pl, e3) * t3;
     return vec4f(xy, a, baked.w);
+}
+
+// The normal Dynamic lights the live sun's facing on
+// (docs/engine/native-render/lighting/live-sun-facing.md, "The facing"):
+// the page's smooth shading normal, `t` its texel (the live bounce file's
+// gathers', (n, 1) where a gather covers it, bilinear over the grid), where
+// xps_lm.p.w says the shade binding holds them; else `geo`, the fragment's
+// geometric normal. Lit on it the facets of a cliff or a field take the sun
+// as one smooth surface, never one facing a triangle.
+fn xps_lm_smooth(geo: vec3f, t: vec4f) -> vec3f {
+    let l = length(t.xyz);
+    if xps_lm.p.w < 0.5 || t.w < 0.25 || l < 1e-3 || length(geo) < 1e-12 {
+        return geo;
+    }
+    return t.xyz / l;
 }
 
 // The `lightmap.view` param (`xps.alpha_ref.w`; 0 draws `full`, the arm's
@@ -582,6 +668,14 @@ fn xps_lm_expose(e: vec3f) -> vec3f {
     let room = XPS_LM_CEILING - knee;
     let over = max(x - vec3f(knee), vec3f(0.0));
     return select(x, vec3f(knee) + room * (vec3f(1.0) - exp(-over / room)), x > vec3f(knee));
+}
+
+// The live sun's colour through the atmosphere over the fitted one
+// (docs/engine/native-render/lighting/dynamic-live-gi.md, "Sky light":
+// k' / k): the sun block's info[1].z, info[1].w and info[2].z, each less 1,
+// all 0 (the fitted colour) unless the pages hold Dynamic's live light.
+fn xps_lm_sun_tint() -> vec3f {
+    return vec3f(1.0) + vec3f(xps_sun.info[1].z, xps_sun.info[1].w, xps_sun.info[2].z);
 }
 
 // The bundle's light, linear in page units, as the retail page's value.
@@ -731,6 +825,50 @@ fn xps_sun_lit(p: vec4f, n: vec3f) -> f32 {
         return 1.0;
     }
     return textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv, k, clamp(z - xps_sun.info[k].y, 0.0, 1.0));
+}
+
+// xps_sun_lit filtered wider, for the lightmap arm under Dynamic
+// (docs/engine/native-render/lighting/live-sun-facing.md, "The shadow"):
+// nine of the sampler's 2 by 2 compares, a texel apart, tent-weighted
+// (1 2 1 by 1 2 1), so the edge is a smooth ramp about two texels wide
+// per pixel and never a cascade texel's step. The lookup sits 2.5 texels
+// off the surface (the taps reach one texel across it) at the cascade's
+// bias. The same lit and unlit as xps_sun_lit away from an edge.
+fn xps_sun_lit_soft(p: vec4f, n: vec3f) -> f32 {
+    if xps_sun.off.w == 0.0 {
+        return 1.0;
+    }
+    let w = 1.0 / p.w;
+    var k = 0;
+    if w > xps_sun.split.x { k = 1; }
+    if w > xps_sun.split.y { k = 2; }
+    if w > xps_sun.split.z { return 1.0; }
+    let l = xps_sun.light.xyz;
+    let nl = length(n);
+    var unit = vec3f(0.0);
+    if nl > 1e-12 {
+        unit = n / nl;
+        if dot(unit, l) < 0.0 { unit = -unit; }
+    }
+    let world = xps_sun_world(p, w) + unit * (2.5 * xps_sun.info[k].x);
+    let q = vec4f(world, 1.0);
+    let x = dot(xps_sun.cascade[4 * k], q);
+    let y = dot(xps_sun.cascade[4 * k + 1], q);
+    let z = clamp(dot(xps_sun.cascade[4 * k + 2], q) - xps_sun.info[k].y, 0.0, 1.0);
+    let uv = vec2f(x * 0.5 + 0.5, 0.5 - y * 0.5);
+    if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) {
+        return 1.0;
+    }
+    let texel = 1.0 / vec2f(textureDimensions(xps_sun_map));
+    var sum = 0.0;
+    for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+            let weight = f32((2 - abs(dx)) * (2 - abs(dy)));
+            let at = uv + vec2f(f32(dx), f32(dy)) * texel;
+            sum += weight * textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, at, k, z);
+        }
+    }
+    return sum / 16.0;
 }
 "#;
 
@@ -1414,6 +1552,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         if arm.is_some() {
             s.push_str(LIGHTMAP_WGSL);
             s.push_str(LIGHTMAP_ARM_WGSL);
+            s.push_str(CLOUD_SHADOW_WGSL);
         }
     } else if options.sun_receive {
         s.push_str(&sun_receive_wgsl());
@@ -1777,7 +1916,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                             "        let lm_fw = fwidth(cuv * xps_lm.h.xy);\n        let lm_fl = 0.5 * max(lm_fw.x, lm_fw.y);\n"
                         };
                         format!(
-                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let page = {};\n        let lm_a = {};\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_baked = {};\n        let cuv = suv * xps_lm.c.xy + xps_lm.c.zw;\n        let lm_dp = {func}(xps_lm_shade, xps_samp{i}, cuv{lod}).rg;\n{floor}        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lm_n = {normal};\n        let lit = xps_sun_lit(xps_frag, lm_n);\n        let live = xps_lm.p.y > 0.5;\n        let shade = select(select(lm_baked.w, xps_lm_shade_of(lm_dp, lm_fl), xps_lm.h.w > 0.5), lit, live);\n        let lm_s = select(lm_baked, xps_lm_live_sun(lm_baked, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), live);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e_full = xps_lightmap_irradiance(XPS_LM_HALO2, lm_a, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, xps_lm.k.rgb, shade);\n        let e = xps_lm_view(xps.alpha_ref.w, e_full, lm_a.rgb, lm_r.xyz * lm_v, lm_g.xyz * lm_v, lm_b.xyz * lm_v, {n}, lm_s, xps_lm.k.rgb, shade, lm_baked.w);\n        t{i} = select(page, vec4f(xps_lm_encode(select(e, xps_lm_expose(e), live)), page.a), xps_lm.k.w > 0.5);\n    }}",
+                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let page = {};\n        let lm_a = {};\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_baked = {};\n        let cuv = suv * xps_lm.c.xy + xps_lm.c.zw;\n        let lm_dp = {func}(xps_lm_shade, xps_samp{i}, cuv{lod}).rg;\n{floor}        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lm_n = {normal};\n        let lm_sn = xps_lm_smooth(lm_n, {func}(xps_lm_shade, xps_samp{i}, suv{lod}));\n        let live = xps_lm.p.y > 0.5;\n        var lit = 1.0;\n        if live {{\n            lit = xps_sun_lit_soft(xps_frag, lm_n) * xps_cloud_lit(wpos);\n        }}\n        let shade = select(select(lm_baked.w, xps_lm_shade_of(lm_dp, lm_fl), xps_lm.h.w > 0.5), lit, live);\n        let lm_k = xps_lm.k.rgb * select(vec3f(1.0), xps_lm_sun_tint(), live);\n        let lm_s = select(lm_baked, xps_lm_live_sun(lm_baked, lm_sn, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), live);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e_full = xps_lightmap_irradiance(XPS_LM_HALO2, lm_a, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, lm_k, shade);\n        let e = xps_lm_view(xps.alpha_ref.w, e_full, lm_a.rgb, lm_r.xyz * lm_v, lm_g.xyz * lm_v, lm_b.xyz * lm_v, {n}, lm_s, lm_k, shade, lm_baked.w);\n        t{i} = select(page, vec4f(xps_lm_encode(select(e, xps_lm_expose(e), live)), page.a), xps_lm.k.w > 0.5);\n    }}",
                             sample2(&format!("{tc}.xy / {tc}.w")),
                             layer("xps_lm_ambient"),
                             layer("xps_lm_red"),

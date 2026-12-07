@@ -110,7 +110,7 @@ The sniper's `wphi` has two statics on `angle_ticks_black` at (92, 85) and (445,
 
 ### The ammunition and battery counts
 
-`h1hud::weapon_entries` reads the weapon numbers (`wphi +0x78`, `0xa0` each; E `0x000dbf1e`..`0x000dc0f0`, number draw `0x000e1a60`) and `h1hud::weapon_number` writes Halo 2 number texts placed as the grenade count is (`h1hud::number_point`; [hud.md](hud.md), "The count"): right-justified to end where Halo 1's last digit cell does, ink centred on Halo 1's digit rows. The number element: offset `+0x24` (anchor the `wphi`'s), colour `+0x48`, digits `+0x68`, flags `+0x69`, fraction digits `+0x6a`; entry `+0x78` bit 0 divides by the magazine size (`0x000dbf5f`, `0x000dc0de`).
+`h1hud::weapon_entries` reads the weapon numbers (`wphi +0x78`, `0xa0` each; E `0x000dbf1e`..`0x000dc0f0`, number draw `0x000e1a60`) and `Converter::rebuild_weapon_hud` draws each whole number (`h1hud::digits_drawable`) as the grenade count is ([hud.md](hud.md), "The count"): one digit widget per cell (`h1hud::digit_widgets`, named `h1_weapon_digit`) on Halo 1's `hud#` digits bitmap, so the counts keep Halo 1's slanted digits, each cell where Halo 1's number draw puts it, the scale the number's. A number with fraction digits or a glyph cell (the sniper range and elevation below) stays a Halo 2 number text (`h1hud::weapon_number`, [hud.md](hud.md), "Numbers left as Halo 2 text"). The number element: offset `+0x24` (anchor the `wphi`'s), colour `+0x48`, digits `+0x68`, flags `+0x69`, fraction digits `+0x6a`; entry `+0x78` bit 0 divides by the magazine size (`0x000dbf5f`, `0x000dc0de`).
 
 | Halo 1 state (E `0x000dbc4e`..`0x000dbc99`) | Value | Halo 2 input |
 |---|---|---|
@@ -122,7 +122,7 @@ The order matches by field order (inferred). A converted reserve count reads the
 
 On Blood Gulch (V) full-screen counts are one per weapon: reserve, three digits at (29, 3) on the ballistic weapons and needler; battery, three digits at (26, 3), on the plasma weapons. Rounds loaded and reserve in magazines are split-screen only. The scale field is 0: the number draw reads its scale from its eighth argument (E `0x000e1b3d`), and not above 0 is 1.0 (`0x000e1b58`), so they are not refused as scaled.
 
-Halo 2's formatter pads the counts (`0x22a8c3`, `0x22a8e5`): 60 rounds in a three-cell field reads `060`. 
+Leading zeros are Halo 1's: flag bit `0x01` draws every cell (E `0x000e1f5d`..`0x000e1f6f`), the digit widget's pad bit; 60 rounds in a three-cell padded field reads `060`.
 
 The two sniper values need a valid target with acquisition strength exactly 1. H1 measures observer-to-target distance and signed vertical separation, multiplies by 3.048, and sets both to an invalid float when acquisition fails (`0xdbd15`..`0xdbde6`). The converted readouts measure from the local user's sight point to the target's world origin: standing or crouching height on foot, the vehicle origin or active seat marker when seated (H1 `0x3e480`, Halo 2 `0xcafc0`, `0x1d8f50`); attached targets inherit their parent node transform (H1 `0x8ba10`, Halo 2 `0xba160`). Digit and fraction counts come from the source, spacing from `hud# +0x14` (6 pixels on all 23 maps).
 

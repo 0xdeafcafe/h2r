@@ -1,6 +1,6 @@
 # High resolution: 4K and arbitrary internal resolution
 
-Status: Built. The renderer supports independently sized horizontal and vertical raster grids. MSAA and forced anisotropy are not built.
+Status: Built. The renderer supports independently sized horizontal and vertical raster grids. Forced anisotropy is the Texture Filtering row ([graphics-options.md](graphics-options.md)); MSAA is not built.
 Code: `crates/platform/gfx/src/raster.rs`, The startup D3D log shows the configured raster and drawable; the window's performance overlay shows the latest presented raster and current drawable.
 Tests: `crates/platform/gfx/src/raster.rs`, `crates/extensions/game-core/src/render_aspect.rs`, `crates/extensions/game-core/src/lod_distance.rs`.
 Switch: Resolution, HUD, LOD distance and glyph smoothing are listed in [switches.md](../../../runtime/switches.md#settings).
@@ -38,7 +38,7 @@ The desktop shell redraws the latest frame to the resized drawable (`Shell::redr
 | Stays at guest size | the small square targets (bloom, blur, reflection and shadow buffers) |
 | One ratio per axis | 3840x2160 is 6 host pixels per guest pixel horizontally and 4.5 vertically; scissors, viewports and clears share rounded edges; fixed-size blur targets keep their texel spacing |
 | Shadow maps | scale only with Vibey lighting: the view keeps a scaled copy of each depth level and samples it with one tap ([vibey-lighting-setting.md](../../../graphics/vibey-lighting-setting.md)) |
-| MSAA, forced anisotropy | not built; both would be view-only |
+| MSAA | not built; it would be view-only. Forced anisotropy is the Texture Filtering row |
 
 In offline play the guest walk always selects retail geometry whatever the LOD setting; the display draws the chosen selection through the substituting render paths ([projected size and level of detail](../../engine/occlusion-culling.md#projected-size-and-level-of-detail)).
 
@@ -207,6 +207,7 @@ Three rules follow:
 1. Texture-size uniforms take the guest size: `tex_scale` for texel-addressed (`LIN_`) textures, and the stage dimensions the engine writes into vertex constants ([shader-instances.md](../../../formats/tags/shader-instances.md), "Engine inputs"; those come from guest slots and need nothing).
 2. Code that indexes texels uses the host texture's real dimensions for the index and the guest size for the coordinate. The shadow comparison (`floor(uv * size)`, [shaders.md](../../../formats/shaders/shaders.md), "Shadow maps") is the one known case and matters for Vibey lighting's scaled shadow maps.
 3. Passes whose source and target are both unscaled are untouched, which is the main reason to leave the blur chain at guest size.
+4. A screen-space read of a scaled target looks where the shift drew it. The game view's `c[8]` and `c[9]` map clip x and y to texels of a screen-sized linear target, 1/32 past the pixel centre (`program::viewport_constants`); the `_combined` lighting passes of layer 3 read layer 1's colour from the texture accumulation target through them, and the view and scene copies are read the same way. The target was drawn `shift` guest pixels up and left ("Half-pixel shift"), so the view moves `c[8].w` and `c[9].w` by the same `shift` (`program::shift_screen_texels`, in `frame_vertex` and the stereo eye block `EyeViews::of`). The read then lands `s / 32` host texels past its own pixel's centre, retail's 1/32 of a guest texel. Unmoved it landed `(2s - 1) / 4 + s / 32` host texels down and right (1.875 at 4x; 1.34 vertically at 2560x1440): the world's and objects' colour drawn one to three pixels off their lighting and bump, and blended across two texels. Test: `screen_texel_reads_land_on_their_own_pixel_at_every_scale`.
 
 ### Half-pixel shift
 
@@ -279,9 +280,9 @@ Two things remain:
 
 **Mip selection** needs nothing. The host computes derivatives per host pixel, so a scaled target picks sharper mips by `log2(s)` and bottoms out at the top level. The engine's own LOD inputs (`MIPMAPLODBIAS`, `MAXMIPLEVEL`, the per-draw LOD term) are guest state and stay.
 
-**Anisotropy.** The sampler is anisotropic only when the guest asks (`gfx::translate`: an `Anisotropic` filter with `MAXANISOTROPY` above 1). A view-only override (not built) may raise the clamp on a stage when all of these hold:
+**Anisotropy.** At Retail the sampler is anisotropic only when the guest asks (`gfx::translate`: an `Anisotropic` filter with `MAXANISOTROPY` above 1). The Texture Filtering row, a view-only override (`SamplerKey::from_stage_raised`, [graphics-options.md](graphics-options.md), "Texture Filtering"), raises the clamp on a stage when all of these hold:
 
-- the guest's min and mag filters are linear and it has a mip filter;
+- the guest's min and mag filters filter (linear or anisotropic) and its mip filter is linear;
 - the texture is an ordinary uploaded texture, not a surface, snapshot or depth alias;
 - the format is not a depth format, a palette index or a `HILO` pair, and the stage has no `COLORSIGN`;
 - the texture mode is a plain projective fetch, not a dependent read (bump-env, dot-product modes).

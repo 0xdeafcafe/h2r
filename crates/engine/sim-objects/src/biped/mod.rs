@@ -226,7 +226,10 @@ pub trait BipedHost {
 
     /// `e3380`, a vehicle's seat update: stack: the object.
     async fn seat_update(&mut self, object: u32);
-    /// `e3700`, the seat's exit test: `eax` the object.
+    /// `e3700`, the seat's exit test: `eax` the object. A biped in state 1
+    /// falling faster than the globals' falling element's `+5c` takes its
+    /// distance damage (`+28`) and may be deleted (`b8540`); it does not
+    /// take the unit out of its seat (that is action `1e`, `e68c0`).
     async fn seat_exit(&mut self, object: u32);
     /// `30bf0`: `eax` `vector` (three words, normalised in place); the
     /// length's bits (`xmm0`).
@@ -297,6 +300,35 @@ pub trait BipedHost {
     fn step_biped(&mut self, object: u32) -> Option<std::sync::Arc<sim_tags::generated::Bipd>> {
         let _ = object;
         None
+    }
+
+    /// Runs `f` over the loaded map's tags for a registered step
+    /// ([`crate::steps::StepHost::with_tags`]); `false` for a host with
+    /// none.
+    fn step_tags(&mut self, f: &mut dyn FnMut(&dyn sim_tags::TagBytes)) -> bool {
+        let _ = f;
+        false
+    }
+
+    /// Runs `f` over the level's structure for a registered step
+    /// ([`crate::steps::StepHost::with_structure`]); `false` for a host
+    /// with none.
+    fn step_structure(&mut self, f: &mut dyn FnMut(&crate::steps::StructureView<'_>)) -> bool {
+        let _ = f;
+        false
+    }
+
+    /// Carries out what a registered step asked for `object`
+    /// ([`crate::steps::StepHost::request`]), in the order asked, after the
+    /// step's move is placed ([`step_host::finish`]). A host that cannot
+    /// names the request's kind once.
+    async fn step_request(&mut self, object: u32, request: crate::steps::Request) {
+        let _ = object;
+        logging::gap!(
+            (),
+            "the biped host does not carry out a registered step's {} request (docs/games/h3/bipeds.md, \"The engine host\")",
+            request.name()
+        );
     }
 
     /// Whether the host runs a move for a registered step: it has a
@@ -450,6 +482,9 @@ pub(crate) mod fake {
         /// The tick the fake's clock reads.
         pub(crate) tick: Option<u32>,
         pub(crate) placed: Vec<(u32, [f32; 3])>,
+        /// The requests a step asked the fake to carry out, each with the
+        /// number of places made before it.
+        pub(crate) requested: Vec<(u32, crate::steps::Request, usize)>,
         /// What the fake's `1cbfd0` answers (the bits), and the calls it took
         /// as `[manager, clip, time, speed]`.
         pub(crate) sample: Option<[u32; 3]>,
@@ -773,6 +808,9 @@ pub(crate) mod fake {
         }
         async fn step_place(&mut self, object: u32, position: [f32; 3], _: [f32; 3], _: [f32; 3]) {
             self.placed.push((object, position));
+        }
+        async fn step_request(&mut self, object: u32, request: crate::steps::Request) {
+            self.requested.push((object, request, self.placed.len()));
         }
         async fn root_sample(&mut self, manager: u32, clip: u32, time: u32, speed: u32) -> Option<[u32; 3]> {
             self.sampled.push([manager, clip, time, speed]);

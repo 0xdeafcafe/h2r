@@ -31,7 +31,7 @@ pub struct Builder {
     pub check: fn(&Job<'_>) -> Result<(), Failure>,
 }
 
-static REGISTRY: [Builder; 29] = [
+static REGISTRY: [Builder; 31] = [
     Builder {
         kind: Kind::Tag,
         name: "tag",
@@ -189,6 +189,18 @@ static REGISTRY: [Builder; 29] = [
         check: crate::sky_clouds::check,
     },
     Builder {
+        kind: Kind::SkyLight,
+        name: "sky-light",
+        apply: crate::sky_light::apply,
+        check: crate::sky_light::check,
+    },
+    Builder {
+        kind: Kind::SkyWorld,
+        name: "sky-world",
+        apply: crate::sky_world::apply,
+        check: crate::sky_world::check,
+    },
+    Builder {
         kind: Kind::Sandbox,
         name: "sandbox",
         apply: crate::sandbox::apply,
@@ -255,6 +267,8 @@ pub fn changes_map(item: &Item) -> bool {
         | Kind::VrGrip
         | Kind::VrTuning
         | Kind::SkyClouds
+        | Kind::SkyLight
+        | Kind::SkyWorld
         | Kind::Sandbox
         | Kind::Card
         | Kind::Lightmap

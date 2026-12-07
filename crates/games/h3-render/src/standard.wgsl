@@ -252,7 +252,15 @@ fn h3_scatter(a: H3Atmosphere, world: vec3<f32>, eye: vec3<f32>) -> H3Fog {
     let h_obj = max(world.z - a.c236.w, 0.0);
     let h_cam = max(eye.z - a.c236.w, 0.0);
     let d = min(max(a.c233.w + dist, 0.0), a.c234.w);
-    let cosv = dot(dir, a.c233.xyz);
+    // Under the day (`h3::day`, lights.wgsl) the setting's sun turns with
+    // the true sun and its colour takes the sky's tint.
+    var sun_dir = a.c233.xyz;
+    var sun_colour = a.c234.rgb;
+    if (h3_day_on()) {
+        sun_dir = h3_turn(sun_dir, h3_lights.day_from.xyz, h3_lights.day_to.xyz);
+        sun_colour = sun_colour * h3_lights.day_tint.rgb;
+    }
+    let cosv = dot(dir, sun_dir);
     // x: the c237.w layer (with c236.rgb), y: the c238.w layer (c235.rgb).
     let scale = vec2<f32>(a.c237.w, a.c238.w);
     let e_cam = exp2(-h_cam * H3_LOG2_E / scale);
@@ -266,7 +274,7 @@ fn h3_scatter(a: H3Atmosphere, world: vec3<f32>, eye: vec3<f32>) -> H3Fog {
     f.extinction = exp2(-tau);
     let rayleigh = 1.0 + cosv * cosv;
     let mie = exp2(-1.5 * log2(max(abs(cosv * a.c15.x + a.c235.w), 1e-30)));
-    f.inscatter = a.c234.rgb * (rayleigh * a.c237.rgb + mie * a.c238.rgb) * (vec3<f32>(1.0) - f.extinction);
+    f.inscatter = sun_colour * (rayleigh * a.c237.rgb + mie * a.c238.rgb) * (vec3<f32>(1.0) - f.extinction);
     return f;
 }
 
@@ -542,7 +550,7 @@ fn fs_main(v: V) -> Out {
     // Lighting Dynamic: the sun's share of the dominant light, cast live
     // (`h3_sun_live`, lights.wgsl); zero under the other values.
     let geo = normalize(v.normal);
-    let e = max(e_retail + h3_sun_live(s0, s1, s2, s3, n, v.position, v.world, geo), vec3<f32>(0.0));
+    let e = max(e_retail + h3_sun_live(e_retail, s0, s1, s2, s3, n, v.position, v.world, geo), vec3<f32>(0.0));
     // The view's dynamic lights (`h3_dynamic_lights`, lights.wgsl): retail's
     // dynamic_light, albedo times the light times the diffuse coefficient.
     var light_add = albedo * coefficient * h3_dynamic_lights(v.world, n, geo);

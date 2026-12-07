@@ -6,7 +6,7 @@
 //!
 //! The day's shape is the game's own (`native_render::sun_cycle::pose`):
 //! a static hour goes out as the Sun strip's `render.sun` yaw, pitch and
-//! scale; a cycle as the `sun.cycle_start` and `sun.cycle_period` params,
+//! scale; a cycle as the `sun.time` and `sun.time.speed` params,
 //! which the game advances on its own ticks; a scripted map leaves the sun
 //! to its script's `sun_*` calls.
 use std::path::PathBuf;
@@ -20,8 +20,15 @@ use crate::app::light_sets;
 use crate::play::engine::Lighting;
 
 /// The game's cycle params (`game_core::hot_glue::declare_cycle_params`).
-pub const PERIOD_PARAM: &str = "sun.cycle_period";
-pub const START_PARAM: &str = "sun.cycle_start";
+/// The game's clock speed, in clock hours a game second (0: the time stands).
+pub const PERIOD_PARAM: &str = "sun.time.speed";
+/// The game's time of day in clock hours (NaN: the tag's sun).
+pub const START_PARAM: &str = "sun.time";
+
+/// `sun.time.speed` for a day of `minutes` game minutes.
+pub fn speed_of(minutes: f32) -> f64 {
+    if minutes > 0.0 { 24.0 / (f64::from(minutes) * 60.0) } else { 0.0 }
+}
 
 /// The timeline's presets: a name and its hour.
 pub const PRESETS: [(&str, f32); 4] = [("Sunrise", 6.5), ("Noon", 12.0), ("Sunset", 17.5), ("Night", 0.0)];
@@ -321,7 +328,7 @@ pub fn apply_off(app: &App) -> Option<&'static str> {
         return Some("no game is paired (game.status says why)");
     }
     if app.pairing.environment.draft.kind == CycleKind::Cycle && !cycle_declared(app) {
-        return Some("this game lists no sun.cycle_period: it has no day/night cycle");
+        return Some("this game lists no sun.time.speed: it has no day/night cycle");
     }
     None
 }
@@ -391,8 +398,18 @@ pub fn apply(app: &mut App) -> Result<Sent, String> {
                 sent.param(e, PERIOD_PARAM, None);
             }
             match doc.hour {
+                Some(h) if declared => {
+                    sent.param(e, START_PARAM, Some(f64::from(h)));
+                    if (e.sun.scale - doc.strength).abs() > 1e-6 {
+                        e.sun.set_scale(doc.strength);
+                        sent.sun = Some(json!({"scale": doc.strength}));
+                    }
+                }
                 Some(h) => sent.pose(e, h, doc.strength),
                 None => {
+                    if declared {
+                        sent.param(e, START_PARAM, None);
+                    }
                     e.sun.reset();
                     sent.sun = Some(json!({"reset": true}));
                 }
@@ -400,7 +417,7 @@ pub fn apply(app: &mut App) -> Result<Sent, String> {
         }
         CycleKind::Cycle => {
             sent.param(e, START_PARAM, Some(f64::from(doc.start_hour)));
-            sent.param(e, PERIOD_PARAM, Some(f64::from(doc.period_minutes)));
+            sent.param(e, PERIOD_PARAM, Some(speed_of(doc.period_minutes)));
             if (e.sun.scale - doc.strength).abs() > 1e-6 {
                 e.sun.set_scale(doc.strength);
                 sent.sun = Some(json!({"scale": doc.strength}));
@@ -444,10 +461,12 @@ pub fn set_hour(app: &mut App, hour: f32) -> Result<Option<Sent>, String> {
     let e = &mut app.pairing.engine;
     if kind == CycleKind::Cycle {
         if !declared {
-            return Err("this game lists no sun.cycle_period: it has no day/night cycle".into());
+            return Err("this game lists no sun.time.speed: it has no day/night cycle".into());
         }
         sent.param(e, START_PARAM, Some(f64::from(hour)));
         app.pairing.environment.cycle_from = Some((Instant::now(), hour));
+    } else if declared {
+        sent.param(e, START_PARAM, Some(f64::from(hour)));
     } else {
         sent.pose(e, hour, strength);
     }

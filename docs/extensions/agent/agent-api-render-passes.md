@@ -24,7 +24,7 @@ Overrides  <--- render.pass.set / reset          pass_tree::latest
 | `render.pass.set` | act | `{id, mode}` | `mode` is `off`, `solo` or `on` (`on` releases the id). `id` is an op's id or a pass group (`pass.post`). A mandatory op, or an id the last frame did not run, is refused with `INVALID_PARAMS` and its reason. |
 | `render.pass.reset` | act | none | releases every override |
 | `render.mode` | act | none lists; `{name}` sets; `{name: null}` or `{name: "lit"}` resets | `{mode, projection, modes: [{name, projection, about, why?}]}`: the view's debug mode (below) |
-| `render.sun` | act | all optional: `yaw`, `pitch` (degrees; null: the tag's), `scale` (at least 0), `sweep: {from, to, seconds}` (degrees), `reset` | `{tag: {yaw, pitch} or null, live: {yaw, pitch, scale, sweeping}, cycle: {running, period_minutes, hour}}`: the live sun and the day/night cycle (below) |
+| `render.sun` | act | all optional: `yaw`, `pitch` (degrees; null: the tag's), `scale` (at least 0), `sweep: {from, to, seconds}` (degrees), `reset` | `{tag: {yaw, pitch} or null, live: {yaw, pitch, scale, sweeping}}`: the live sun (below) |
 
 ## The tree
 
@@ -131,41 +131,24 @@ from its own sky.
 
 | Param | Does |
 |---|---|
-| `yaw`, `pitch` | degrees, z up, yaw about z from +x; a missing one keeps the tag's; null clears it. Setting `yaw` stops a sweep. The pitch is held to 0 (the horizon) to 90 (the zenith): a lower one sits on the horizon, it does not flip over it |
+| `yaw`, `pitch` | degrees, z up, yaw about z from +x; a missing one keeps the tag's; null clears it. Setting `yaw` stops a sweep; setting either stops the time of day. The pitch runs from -90 (the nadir) to 90 (the zenith): below the horizon the sun fades out over its disc and the moon takes over ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Day and night") |
+| `time` | the time of day, clock hours (noon 12; wraps at 24): the sun goes where the map's world (its `sky-world` item) has it at that hour, the moon opposite. Null clears it (the tag's sun or the angles). It drops `yaw`, `pitch` and a sweep. A fixed world ignores it and says so once |
+| `speed` | the clock's speed, clock hours a game second (default 0, the time stands); it counts game ticks, so a pause holds it |
+| `real` | true: the clock runs at the world's own day length (`day_length_hours`) |
+| `moon` | `{on, strength, colour: [r, g, b], offset}`: the moon's dials (`moon.*`); `strength` null is the world's |
+| `night` | `{floor}`: the night sky's least light (`night.floor`) |
 | `scale` | the sun's strength multiplier (default 1) |
 | `sweep` | the yaw runs linearly from `from` to `to` over `seconds` of game time from the call (30 ticks a second, counted from the scene's tick: `sun_live::note_tick`), then holds at `to`; a pause stops it and a replay sweeps the same; the pitch stays the override's or the tag's |
 | `reset` | the tag's direction at scale 1 first, then the other params apply |
 
 `tag` is the sky's own sun (null until a frame has drawn a world with one);
-`live` is the sun drawn now. The `sun.yaw`, `sun.pitch` (degrees; NaN, their
-default, is the tag's) and `sun.scale` params of `render.param` write the
-same state; `render.sun` does not update their listed values.
-
-### The day/night cycle
-
-Two more params run the sun round a 24-hour day on the game's ticks
-(`native_render::sun_cycle`, declared in `game_core::hot_glue`'s
-`declare_cycle_params`):
-
-| Param | Default | Does |
-|---|---|---|
-| `sun.cycle_period` | 0 | minutes of game time a day takes; 0 is off. A new period carries on from the hour the cycle is at |
-| `sun.cycle_start` | 12 | the hour (0 to 24) the cycle stands at from the tick it is set |
-
-While the period is above 0 the cycle wins over `yaw`, `pitch` and a sweep:
-`sun_live::direction` draws `sun_cycle::pose` of the hour and
-`sun_live::scale` multiplies by its daylight (0 at night). The day's shape:
-
-| Hour | Yaw | Pitch | Daylight |
-|---|---|---|---|
-| 06:00 sunrise | 0 | -10 (held on the horizon) | 0, full 12 degrees higher |
-| 12:00 noon | 90 | 90 | 1 |
-| 18:00 sunset | 180 | -10 | 0 |
-| 00:00 midnight | 270 | -90 | 0 |
-
-The yaw runs 15 degrees an hour; the pitch is `-10 + 100 sin(pi (h - 6) / 12)`,
-held to -90..90. Between 06:00 and 18:00 it is Studio's Sun strip time at
-`(h - 6) / 12`. `render.sun` answers `cycle` with the hour now. A pause
-stops the cycle; a map change keeps it running from the hour it was at.
-A map's script drives the sun with the `sun_*` builtins
-([haloscript.md](../../formats/hs/haloscript.md)) while the period is 0.
+`live` is the sun drawn now, with `time` (null with none set), `speed` and
+`light`: what casts, `{by: sun | moon, yaw, pitch, weight}` (weight its
+strength over the tag's sun before `scale`; null until a frame has drawn).
+`world` is the map's (`kind`, `latitude`, `tilt`, `day`,
+`day_length_hours`, `axis`, `ring_shadow`) and `night` the moon's and the
+floor's dials. The `sun.yaw`, `sun.pitch` (degrees; NaN, their default, is
+the tag's), `sun.scale`, `sun.time` (NaN), `sun.time.speed`,
+`sun.time.real`, `moon.on`, `moon.strength`, `moon.colour`, `moon.offset`
+and `night.floor` params of `render.param` write the same state;
+`render.sun` does not update their listed values.

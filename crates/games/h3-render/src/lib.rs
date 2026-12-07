@@ -16,6 +16,7 @@
 //! registers ([`register`]).
 
 pub mod bundles;
+pub mod day;
 pub mod exposure;
 pub mod exposure_stage;
 pub mod lights;

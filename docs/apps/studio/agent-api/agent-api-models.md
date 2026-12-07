@@ -117,14 +117,25 @@ several tags is `INVALID_PARAMS` with the candidates.
     default 70 degrees across (`camera.fov`). Omit `animation` for the
     rest pose. Set it to the exact base clip name and `frame` to a
     zero-based frame number (default 0) to sample the weapon entry's
-    graph. Studio composes the graph hierarchy, then selects the world
-    matrix for each weapon and hand node by name. A missing model node,
-    unavailable clip or out-of-range frame refuses the render.
-    `hands_model` accepts a `mode` tag to preview a replacement pair
-    of hands. Set `camera.yaw` or `camera.pitch` to orbit the assembled
-    pose and inspect areas hidden from the player's eye. `camera.node`
-    centres the orbit on a named joint at that frame. Use `camera.distance`
-    to bring the joint into close-up.
+    graph (`api/models/fp_pose.rs`). Studio composes the graph hierarchy,
+    hand-to-weapon parent links included, then gives each weapon and hand
+    node the world matrix of the first graph node with its name, as the
+    engine binds them (`0x001dd4c0`). A missing model node, unavailable
+    clip, out-of-range frame, or an ancestor of a drawn node that neither
+    model nor clip gives rotation and translation refuses the render with
+    `first_person_pose_fails`; an entry without a graph is
+    `no_animation_graph`. `hands_model` accepts a `mode` tag to preview a
+    replacement pair of hands (`hands_model_fails` when it does not load).
+    Set `camera.yaw` or `camera.pitch` to orbit the assembled pose and
+    inspect areas hidden from the player's eye. `camera.node` centres the
+    orbit on a named joint at that frame. Use `camera.distance` to bring
+    the joint into close-up.
+
+    Each posed piece reports `deformation`: `nonfinite_vertices`, `edges`,
+    and `edge_ratio_p99` and `edge_ratio_max`, the 99th percentile and
+    maximum of posed/rest triangle edge length. An edge shared by two
+    triangles counts twice; coincident rest endpoints have no ratio. A
+    ratio far from 1 marks a node bound to the wrong graph row.
 
   A view that cannot be drawn is `REFUSED` with `data.reason` and no
   picture: `no_first_person` (the `weap` has no `first_person` entry,
@@ -136,12 +147,16 @@ several tags is `INVALID_PARAMS` with the candidates.
   for the weapon's class and type, or the weapon names no class;
   `data.label` is the label asked for) and `pose_fails` (the clip does not
   pose the biped).
-  A material whose shader names no base map the renderer decodes is drawn
-  grey (`untextured` in the piece). The answer gives `covered`, how many
+  When no bitmap name identifies a material's base map, the preview takes
+  the diffuse texture bound at stage zero of the shader's first LOD, with
+  its image index, skipping engine default bitmaps and palettised bump
+  maps (`bound_base_map` in `native_view/preview.rs`). A material with no
+  base map the renderer decodes is drawn grey (`untextured` in the piece). The answer gives `covered`, how many
   pixels differ from the background, and `notes`; a first-person picture
   with nothing in view says so.
 - `model.check {tag, variant?}`: the content's findings. A standalone
-  `mode` checks geometry decoding and material base maps here and in
+  `mode` checks geometry decoding, skin node indices (`skin_nodes`) and
+  material base maps here and in
   `check.run {what: "models", target: "mode:<path>"}`. Each finding is
   `{code, severity, message, tag, path}`: `severity` is `error`,
   `warning` or `note`, `tag` the tag to edit as `group:name`, and `path`

@@ -442,7 +442,7 @@ fn compile_with_sun(
     if let Some(found) = &t.arm_bump {
         note_arm_bump(look, found);
     }
-    if sun_stage.is_some() && !t.wgsl.contains("xps_sun_lit(xps_frag") {
+    if sun_stage.is_some() && !t.wgsl.contains("xps_sun_lit(xps_frag") && !t.wgsl.contains("xps_sun_lit_soft(xps_frag") {
         return Err("the lightmap stage is not a plain projective fetch, which the live sun replaces".into());
     }
     Ok(MaterialProgram {
@@ -2424,7 +2424,35 @@ pub fn frame_vertex(base: &VertexUniforms, view: &ViewInputs) -> VertexUniforms 
     u.w_clip = Some(range);
     u.w_clamp = clamp;
     u.shift = target_shift(view.guest_size, view.size);
+    shift_screen_texels(&mut u.constants, u.shift);
     u
+}
+
+/// `c[8]` and `c[9]`: the view's mapping from clip x, y over w to texels
+/// of a screen-sized linear target ([`viewport_constants`], 1/32 past the
+/// pixel centre), which the `_combined` lighting passes read the texture
+/// accumulation target through, and the view and scene copies.
+const SCREEN_TEXELS: [usize; 2] = [8, 9];
+
+/// Moves the screen-texel mapping (`c[8].w`, `c[9].w`) by the view's
+/// half-pixel `shift` (guest pixels), as `xvs_fixup` moves positions: a
+/// scaled target is drawn `shift` up and left, so a screen-space read of
+/// one (layer 1's colour in the texture accumulation target, read by
+/// layer 3) must look there too. Unmoved, the read lands `(2s - 1) / 4 +
+/// s / 32` host texels down and right of its own pixel (1.875 at 4x,
+/// 1.34 vertically at 2560x1440): the world's and objects' colour drawn
+/// 1 to 3 pixels off their lighting and blended over two texels. Moved,
+/// it lands `s / 32` host texels off, retail's 1/32 of a guest texel. At
+/// 1x the shift is 0 and nothing moves (docs/engine/native-render/post/
+/// high-resolution.md, "Half-pixel and texel offsets").
+pub(crate) fn shift_screen_texels(constants: &mut [[f32; 4]], shift: [f32; 2]) {
+    for (register, by) in SCREEN_TEXELS.into_iter().zip(shift) {
+        if by != 0.0
+            && let Some(row) = constants.get_mut(register)
+        {
+            row[3] -= by;
+        }
+    }
 }
 
 /// Sample offset in guest pixels for each axis of this attachment copy.
@@ -2835,6 +2863,11 @@ struct BundleBatches {
     /// The live `ambient` each page with live bounce gathers draws under
     /// Evolved and Dynamic in place of its baked one ([`crate::live_bounce`]).
     live_ambient: HashMap<u16, wgpu::TextureView>,
+    /// The smooth shading normals of each page whose live bounce gathers
+    /// carry them ([`crate::live_bounce::live_normal`]): Dynamic's arm
+    /// binds them in the `shade` layer's place, which it does not read,
+    /// and lights the live sun's facing on them (live-sun-facing.md).
+    live_normal: HashMap<u16, wgpu::TextureView>,
     /// The live sun's bounce, when the bundle has its file.
     live: Option<std::sync::Arc<crate::live_bounce::LiveBounce>>,
     /// The unit vector towards the bundle's sun, when it has one.
@@ -2846,11 +2879,18 @@ impl BundleBatches {
     /// arms bind the page's live `ambient` where it has one, which holds
     /// Evolved's ambient (the baked one with the sun's bounce moved) or
     /// Dynamic's, whichever the walk draws (`crate::live_bounce::mode`).
+    /// Dynamic's arm (`n` 1) binds the page's smooth normals, where it has
+    /// them, in the `shade` layer's place; its block says so.
     fn layers(&self, page: u16, n: usize) -> Option<crate::bundle_world::BundleLayers> {
         let (views, blocks) = self.pages.get(&page)?;
         let mut views = views.clone();
         if let Some(live) = self.live_ambient.get(&page) {
             views[0] = live.clone();
+        }
+        if n == 1
+            && let Some(normal) = self.live_normal.get(&page)
+        {
+            views[5] = normal.clone();
         }
         Some(crate::bundle_world::BundleLayers { views, block: blocks[n].clone() })
     }
@@ -3052,6 +3092,8 @@ impl Gpu {
         // its layers ([`crate::bundle_world`]).
         if program.pixel_options.lightmap_arm.is_some() {
             entries.extend(crate::bundle_world::layout_entries());
+            // And the cloud shadow map under Dynamic ([`crate::cloud_shadow`]).
+            entries.extend(crate::cloud_shadow::arm_layout_entries());
         }
         let textures_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("native world program textures"),
@@ -3303,10 +3345,16 @@ impl Gpu {
             (Some(_), None) => Some(crate::bundle_world::registered(device)?),
             _ => None,
         };
+        // The arm binds the device's one cloud shadow map, whose block
+        // reads no shadow unless Dynamic's clouds drew it.
+        let cloud = options.lightmap_arm.is_some().then(|| crate::cloud_shadow::registered(device));
         if options.lightmap_arm.is_some()
             && let Some(layers) = layers.or(retail_layers.as_ref())
         {
             entries.extend(layers.entries());
+        }
+        if let Some(cloud) = &cloud {
+            entries.extend(cloud.entries(shaders::psh::CLOUD_SHADOW_BINDINGS[0]));
         }
         Some(gfx::churn::create_bind_group(
             device,
@@ -4202,6 +4250,7 @@ impl ProgramSet {
             batches: [Vec::new(), Vec::new()],
             pages: HashMap::new(),
             live_ambient: HashMap::new(),
+            live_normal: HashMap::new(),
             live: None,
             to_sun,
         };
@@ -4223,13 +4272,22 @@ impl ProgramSet {
             let key = batch.lightmap.ok_or("world batch has no lightmap key")?;
             if let std::collections::hash_map::Entry::Vacant(e) = out.pages.entry(key.page) {
                 let page = bundle.pages.iter().find(|p| p.index == u32::from(key.page)).ok_or("the bundle has no page the world samples")?;
-                let blocks = [false, true].map(|live| crate::bundle_world::block(device, crate::bundle_world::page_block(page, base(live))));
-                if live_pages.contains_key(&page.index)
+                if let Some(lp) = live_pages.get(&page.index)
                     && let Some((texture, view)) = crate::live_bounce::live_ambient(device, queue, page)
                 {
                     out.live_ambient.insert(key.page, view);
                     live_inputs.push((key.page, texture, [page.width, page.height]));
+                    if let Some(lb) = live
+                        && let Some(normal) = crate::live_bounce::live_normal(device, queue, lb, lp)
+                    {
+                        out.live_normal.insert(key.page, normal);
+                    }
                 }
+                let smooth = out.live_normal.contains_key(&key.page);
+                let blocks = [false, true].map(|live| {
+                    let block = crate::bundle_world::page_block(page, base(live)).with_live_normal(live && smooth);
+                    crate::bundle_world::block(device, block)
+                });
                 e.insert((crate::bundle_world::upload_page(device, queue, page), blocks));
             }
             let pair = match groups.get(&(batch.material, key)) {
@@ -5524,6 +5582,50 @@ mod tests {
         let u = frame_vertex(&VertexUniforms::default(), &v);
         assert_eq!(u.constants[..VIEW_CONSTANTS], v.constants[..]);
         assert_eq!(u.shift, [0.0; 2]);
+    }
+
+    /// A screen-space read of a scaled target (layer 3 over the texture
+    /// accumulation target) at a host pixel lands on that pixel's own
+    /// texel, `s / 32` past its centre as retail's 1/32 at 1x, at every
+    /// scale and on each axis.
+    #[test]
+    fn screen_texel_reads_land_on_their_own_pixel_at_every_scale() {
+        let guest = (640u32, 480u32);
+        let [c8, c9, c10, c11] = viewport_constants([0, 0, guest.1 as i16, guest.0 as i16]);
+        for size in [(640, 480), (1280, 960), (1920, 1440), (2560, 1920), (2560, 1440), (3840, 2160), (3024, 1964)] {
+            let mut constants = [[0.0; 4]; VIEW_CONSTANTS];
+            (constants[8], constants[9], constants[10], constants[11]) = (c8, c9, c10, c11);
+            let view = ViewInputs {
+                constants,
+                guest_size: guest,
+                size,
+                z_scale: 16_777_215.0,
+                eye_view: false,
+                w_clip: None,
+            };
+            let u = frame_vertex(&VertexUniforms::default(), &view);
+            for axis in 0..2 {
+                let (g, h) = if axis == 0 { (guest.0, size.0) } else { (guest.1, size.1) };
+                let s = h as f32 / g as f32;
+                // `xvs_fixup`: host pixel centre j + 0.5 is guest window
+                // position (j + 0.5) / s + shift, made by `c[10]`, `c[11]`.
+                let (scale, centre) = (u.constants[10][axis], u.constants[11][axis]);
+                let texel = u.constants[8 + axis];
+                for j in [0u32, 7, h / 2, h - 1] {
+                    let window = (j as f32 + 0.5) / s + u.shift[axis];
+                    let ndc = (window - centre) / scale;
+                    let read = (texel[axis] * ndc + texel[3]) * s;
+                    let want = j as f32 + 0.5 + s / 32.0;
+                    assert!((read - want).abs() < 5e-3, "{size:?} axis {axis} pixel {j}: {read} not {want}");
+                }
+            }
+        }
+        // Unscaled, the view's own constants are passed as they are.
+        let mut c = [[1.0; 4]; VIEW_CONSTANTS];
+        shift_screen_texels(&mut c, [0.0; 2]);
+        assert_eq!(c, [[1.0; 4]; VIEW_CONSTANTS]);
+        shift_screen_texels(&mut c, [0.375, 0.25]);
+        assert_eq!((c[8][3], c[9][3], c[10][3]), (0.625, 0.75, 1.0));
     }
 
     #[test]
@@ -7665,6 +7767,11 @@ mod tests {
         s.mip_filter = 2;
         s.min_filter = 1;
         assert_eq!(raised_sampler_descriptor(&s, 16).unwrap().anisotropy_clamp, 1, "a point min filter keeps its filter");
+        // A world bump stage: anisotropic (filter 3) at 4, trilinear.
+        (s.mag_filter, s.min_filter, s.mip_filter, s.max_anisotropy) = (3, 3, 2, 4);
+        assert_eq!(sampler_descriptor(Some(&s)).anisotropy_clamp, 4, "retail");
+        assert_eq!(raised_sampler_descriptor(&s, 16).unwrap().anisotropy_clamp, 16, "16x raises the guest's 4");
+        assert_eq!(raised_sampler_descriptor(&s, 4).unwrap().anisotropy_clamp, 4);
     }
 
     #[test]

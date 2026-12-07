@@ -16,44 +16,8 @@
 mod oracle;
 
 use h1_sim::biped::walk::{self, Move, flag};
+use oracle::moves::{BLOCK, COLLIDE, MOVE, block};
 use oracle::rig::{self, EXIT, Hook, Machine, Mem, say};
-
-/// `0x49600` (stack: the block; `ret 4`).
-const MOVE: u32 = 0x0004_9600;
-/// The collide part's sweep: where the target is done.
-const COLLIDE: u32 = 0x0017_2bf0;
-/// The move block, in free RAM above the rig's other buffers.
-const BLOCK: u32 = 0x0200_a000;
-const BLOCK_LEN: usize = 0xd0;
-
-/// `m` as `0x4b9d0` lays it out from its `+0x34`.
-fn block(m: &Move) -> Vec<u8> {
-    let mut b = vec![0u8; BLOCK_LEN];
-    let mut put = |at: usize, v: f32| b[at..at + 4].copy_from_slice(&v.to_le_bytes());
-    for (at, v) in [(0x08, m.position), (0x14, m.forward), (0x20, m.up), (0x2c, m.velocity), (0x3c, m.desired), (0x80, m.normal)] {
-        for (i, c) in v.iter().enumerate() {
-            put(at + 4 * i, *c);
-        }
-    }
-    for (at, v) in [
-        (0x38, m.rise),
-        (0x48, m.blend),
-        (0x4c, m.acceleration),
-        (0x50, m.air_acceleration),
-        (0x54, m.height),
-        (0x58, m.radius),
-        (0x5c, m.ledge[0]),
-        (0x60, m.ledge[1]),
-    ] {
-        put(at, v);
-    }
-    for (i, s) in m.slope.iter().enumerate() {
-        put(0x64 + 4 * i, *s);
-    }
-    b[0x04..0x06].copy_from_slice(&m.flags.to_le_bytes());
-    b[0x90..0x94].copy_from_slice(&m.ground.to_le_bytes());
-    b
-}
 
 /// Halo 1's target of `m`: the block's `+0xb8` velocity and `+0xa0`
 /// flags when `0x49600` reaches the collide part.
@@ -122,7 +86,7 @@ impl Lcg {
 
 fn check(machine: &mut Machine, name: &str, m: &Move) {
     let (velocity, flags) = oracle(machine, m).unwrap_or_else(|e| panic!("{name}: 0x49600 on the interpreter: {e}"));
-    let port = walk::target(m).unwrap_or_else(|e| panic!("{name}: the port: {e}"));
+    let port = walk::target(m);
     let bits = |v: [f32; 3]| v.map(f32::to_bits);
     assert_eq!(bits(port.velocity), bits(velocity), "{name}: +0xb8 differs: oracle {velocity:?}, port {:?}\n{m:?}", port.velocity);
     assert_eq!(port.flags, flags, "{name}: +0xa0 differs\n{m:?}");
@@ -136,7 +100,8 @@ fn machine() -> Option<Machine> {
 /// The named moves: the set target, a jump arc (air), the walk on flat
 /// ground at, under and over its acceleration, up and down slopes past
 /// the falloff and the cutoff, past the maximum slope, a climber on a
-/// wall, and the fall with `+0x424` bit 1.
+/// wall, the fall with `+0x424` bit 1, and a flying biped's (`0x47e60`'s
+/// frame, its world-forward fallback facing straight up).
 #[test]
 #[ignore = "needs the Halo 1 disc (H1_ISO)"]
 fn h1_oracle_walk_named_moves() {
@@ -167,6 +132,9 @@ fn h1_oracle_walk_named_moves() {
         ("across a slope", slope(35.0, [0.0, 1.0, 0.0])),
         ("climber on a wall", Move { flags: flag::CLIMBS, normal: [-1.0, 0.0, 0.0], up: [-1.0, 0.0, 0.0], desired: [0.1, 0.0, 0.0], ..s }),
         ("climber on a ceiling", Move { flags: flag::CLIMBS, normal: [0.0, 0.0, -1.0], up: [0.0, 0.0, -1.0], desired: [0.1, 0.05, 0.0], ..s }),
+        ("flying", Move { flags: flag::FLYING, forward: [0.6, 0.8, 0.0], velocity: [0.05, 0.0, 0.01], desired: [0.1, 0.05, 0.02], blend: 0.3, ..s }),
+        ("flying past the acceleration", Move { flags: flag::FLYING, forward: [0.6, 0.0, 0.8], desired: [0.3, -0.1, 0.1], blend: 0.0, ..s }),
+        ("flying straight up", Move { flags: flag::FLYING, forward: [0.0, 0.0, 1.0], desired: [0.01, 0.005, 0.0], blend: 0.0, ..s }),
     ];
     for (name, m) in &cases {
         check(&mut machine, name, m);
@@ -174,14 +142,14 @@ fn h1_oracle_walk_named_moves() {
     say(format!("{} named moves bit for bit; {} interpreter steps", cases.len(), machine.steps));
 }
 
-/// 2000 moves from a fixed generator: every block flag but flying, any
+/// 2000 moves from a fixed generator: every block flag, any
 /// ground normal, velocities about a walk's.
 #[test]
 #[ignore = "needs the Halo 1 disc (H1_ISO)"]
 fn h1_oracle_walk_swept() {
     let Some(mut machine) = machine() else { return };
     let mut g = Lcg(0x4960_0000);
-    let bits = [flag::AIRBORNE, flag::SECOND, flag::CROUCHING, flag::CROUCH_ONLY, flag::SET, flag::FOURTH, flag::LIMP, flag::PASSES, flag::CLIMBS];
+    let bits = [flag::AIRBORNE, flag::SECOND, flag::CROUCHING, flag::CROUCH_ONLY, flag::SET, flag::FOURTH, flag::LIMP, flag::PASSES, flag::CLIMBS, flag::FLYING];
     let n = 2000;
     for i in 0..n {
         let mut flags = 0;

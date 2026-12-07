@@ -8,7 +8,7 @@
 //! Each tick runs the routines in `0x4c980`'s order on a disc `bipd`: the
 //! host's words scripted, then `0x478d0`, the rest of the update's head
 //! (the port's, written to both sides), `0x48090` unless the biped is limp
-//! or flies, the move stubbed to a free plane (the port's stand-in,
+//! (a flier's head runs `0x3d320` and `0x478d0` again), the move stubbed to a free plane (the port's stand-in,
 //! written to both sides), and `0x4b170` on the ticks the script launches
 //! a jump. After each routine every word of the biped
 //! (`h1_sim::biped::Biped`) is compared, with the request bytes, the
@@ -95,7 +95,6 @@ struct Case<'a> {
 
 fn run(image: &'static rig::H1Image, c: Case<'_>) {
     let (tag, def): (_, Definition) = scene::definition(c.map, c.tag);
-    let flies = def.flags & biped::definition_flag::FLYING != 0;
     let mut s = BipedScene::new(image, c.map, tag, 0x027f);
     s.set_globals(c.globals.jump_penalty, c.globals.super_jump);
     let mut plane = FreePlane::new(0.0);
@@ -114,16 +113,12 @@ fn run(image: &'static rig::H1Image, c: Case<'_>) {
         biped::controls(&mut port, &def);
         let mut requests = [0, (port.frame.control_flags & 1) as u8];
         if !port.frame.limp {
-            if flies {
-                assert_eq!(facing::facing(&mut port, &def, &mut requests), Err(biped::FLYING));
-            } else {
-                s.put(&port);
-                let out = s.facing(requests).unwrap_or_else(|e| panic!("{}: tick {tick}: 0x48090: {e}", c.tag));
-                facing::facing(&mut port, &def, &mut requests).unwrap();
-                compare(c.tag, tick, "0x48090", &s.get(), &port);
-                assert_eq!(out, requests, "{}: tick {tick}: 0x48090's requests", c.tag);
-                requests_seen += usize::from(requests[0] != 0);
-            }
+            s.put(&port);
+            let out = s.facing(requests).unwrap_or_else(|e| panic!("{}: tick {tick}: 0x48090: {e}", c.tag));
+            facing::facing(&mut port, &def, &mut requests);
+            compare(c.tag, tick, "0x48090", &s.get(), &port);
+            assert_eq!(out, requests, "{}: tick {tick}: 0x48090's requests", c.tag);
+            requests_seen += usize::from(requests[0] != 0);
         }
 
         // The move, stubbed: the free plane.
@@ -305,7 +300,8 @@ fn h1_oracle_biped_flood_infection_climbs() {
 }
 
 /// A sentinel (it flies): up square to forward and the world's up, banked
-/// about forward; its facing is the port's named gap.
+/// about forward, then turned toward a still desired facing from a
+/// scripted forward and bank (straight up on two ticks).
 #[test]
 #[ignore = "needs the Halo 1 disc (H1_ISO)"]
 fn h1_oracle_biped_sentinel_banks() {
@@ -328,6 +324,66 @@ fn h1_oracle_biped_sentinel_banks() {
             tag: "characters\\sentinel\\sentinel",
             start: standing(),
             ticks: 60,
+            globals: Globals::default(),
+            script: &script,
+            jumps: &|_| false,
+        },
+    );
+}
+
+/// A sentinel flying its own facing (`0x480e0` to `0x483cf`, `0x3d320`):
+/// it turns and pitches toward a facing above, then one behind it (the
+/// yaw wraps past a half turn), then a wandering one, banking by the
+/// throttle's x and y and pitched by its z; a kick to the angular
+/// velocity every 17 ticks; control flag bit 5 (the precise threshold)
+/// on some ticks; and from tick 120 still, facing almost its forward (the
+/// held target).
+#[test]
+#[ignore = "needs the Halo 1 disc (H1_ISO)"]
+fn h1_oracle_biped_flying_sentinel_turns_and_banks() {
+    let Some(image) = rig::image() else { return };
+    let map = oracle::tags::open_map(image, "c10");
+    let script = |t: usize, b: &mut Biped| {
+        let f = &mut b.frame;
+        f.desired_facing = match t {
+            0..40 => [0.0, 1.0, 0.4],
+            40..80 => [-1.0, -0.1, -0.3],
+            80..120 => {
+                let a = 0.29 * t as f32;
+                [a.cos(), a.sin(), 0.3 * (0.4 * t as f32).sin()]
+            }
+            _ => {
+                let w = f.forward;
+                [w[0] + 0.01, w[1] - 0.02, w[2]]
+            }
+        };
+        f.control_flags = u32::from(t % 9 == 4) << 5;
+        if t < 120 {
+            f.velocity = [0.02, 0.01, 0.0];
+            f.throttle = match t % 4 {
+                0 => [0.4, -0.2, 0.3],
+                1 => [0.9, 0.3, -0.5],
+                2 => [0.0, 0.0, 0.0],
+                _ => [-0.6, 0.1, 0.0],
+            };
+            if t % 17 == 5 {
+                f.angular = [0.02, -0.01, 0.05];
+            }
+        } else {
+            f.velocity = [0.0; 3];
+            f.throttle = [0.0; 3];
+            if t == 120 {
+                f.angular = [0.0; 3];
+            }
+        }
+    };
+    run(
+        image,
+        Case {
+            map: &map,
+            tag: "characters\\sentinel\\sentinel",
+            start: standing(),
+            ticks: 150,
             globals: Globals::default(),
             script: &script,
             jumps: &|_| false,

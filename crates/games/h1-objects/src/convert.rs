@@ -3970,7 +3970,6 @@ impl Converter<'_> {
         };
         let meter = find(b"shad", crate::h1hud::METER_SHADER)?;
         let plain = find(b"shad", crate::h1hud::STATIC_SHADER)?;
-        let text_shader = find(b"shad", crate::h1hud::TEXT_SHADER)?;
         let mut widgets = Vec::new();
         for e in &elements {
             crate::h1hud::check_scale(e.scale)
@@ -4010,23 +4009,39 @@ impl Converter<'_> {
             return Err(Error::Invalid(format!("{}: no drawable element", tag.name)));
         }
         // Halo 1's grenade HUDs (docs/games/h1-runtime/hud.md "Grenades"): each type's
-        // grhi, shown while that type is selected, after the unit's.
+        // grhi, shown while that type is selected, after the unit's, in
+        // Halo 1's draw order: backgrounds, the count, the icon.
         let grenades = crate::h1hud::grenade_huds(self.h1)?;
-        let mut texts = Vec::new();
         for (k, g) in grenades.iter().enumerate().take(crate::h1hud::GRENADE_STATES.len()) {
             let Some(g) = g else { continue };
             let gt = self.h1.tag(*g)?.clone();
             let gb = crate::h1::tag_bytes(self.h1, &gt, b"grhi", crate::h1hud::grhi::SIZE)?.to_vec();
-            // Its count, a Halo 2 number text on the type's input.
+            let elements = crate::h1hud::grenade_elements(self.h1, &gb)?;
+            let icon = crate::h1hud::grenade_overlays(self.h1, &gb)
+                .map_err(|why| Error::Invalid(format!("{} icon: {why}", gt.name)))?;
+            // Its count, Halo 1's digits on the type's input.
+            let mut count = Vec::new();
             if let Some(n) = crate::h1hud::grenade_number(&gb)? {
                 if !crate::h1hud::unscaled(crate::h1hud::number_scale(n.scale)) {
                     return Err(Error::Invalid(format!("{} count: scaled {:?}", gt.name, n.scale)));
                 }
-                let w = crate::h1hud::digit_width(self.h1)?;
-                let h = crate::h1hud::digit_height(self.h1)?;
-                texts.push(crate::h1hud::grenade_count(&n, k, w, h, text_shader)?);
+                // Colour 0 draws nothing in Halo 1, as for a static.
+                if let Some(alpha) = crate::h1hud::static_alpha(crate::h1hud::grenade_number_colour(&gb)?) {
+                    let w = crate::h1hud::digit_width(self.h1)?;
+                    let digits = crate::h1hud::digits_bitmap(self.h1)?;
+                    let bitmap = self
+                        .hud_bitmap(digits, alpha)
+                        .ok_or_else(|| Error::Invalid(format!("{} count: digits bitmap unconverted", gt.name)))?;
+                    count = crate::h1hud::grenade_digits(&n, k, w, bitmap, plain)?;
+                }
             }
-            for e in crate::h1hud::grenade_elements(self.h1, &gb)? {
+            // The backgrounds, then the count (`None`), then the icon.
+            let parts = elements.into_iter().map(Some).chain([None]).chain(icon.into_iter().map(Some));
+            for part in parts {
+                let Some(e) = part else {
+                    widgets.append(&mut count);
+                    continue;
+                };
                 crate::h1hud::check_scale(e.scale)
                     .map_err(|why| Error::Invalid(format!("{}: {why}", gt.name)))?;
                 let bt = self.h1.tag(e.bitmap)?.clone();
@@ -4054,7 +4069,7 @@ impl Converter<'_> {
             &format!("{}{}", tag.name, crate::h1hud::NHDT_SUFFIX),
             Converted {
                 group: FourCC(*b"nhdt"),
-                root: crate::h1hud::nhdt(&widgets, &texts),
+                root: crate::h1hud::nhdt(&widgets, &[]),
                 raw: Vec::new(),
             },
         );
@@ -4116,7 +4131,7 @@ impl Converter<'_> {
             let source = self.h1.tag(e.wphi)?.name.clone();
             let failure =
                 |why: String| Error::Invalid(format!("{source} entry {index} {:?}: {why}", e.kind));
-            if matches!(e.kind, Kind::Number(..)) {
+            if let Kind::Number(_, n, _) = &e.kind {
                 let mut widget = h1hud::weapon_number_with_spacing(
                     e,
                     h1hud::digit_width(self.h1)?,
@@ -4126,7 +4141,36 @@ impl Converter<'_> {
                 )
                 .map_err(|err| failure(format!("{err:?}")))?;
                 widget.state = seat(widget.state);
-                hud.text(e, widget)?;
+                // A whole number is Halo 1's digits, on the text's inputs
+                // and state (docs/games/h1-runtime/hud-weapons.md, "The
+                // ammunition and battery counts"); one with fraction digits
+                // or a glyph cell stays the Halo 2 text.
+                if !h1hud::digits_drawable(n) {
+                    hud.text(e, widget)?;
+                    continue;
+                }
+                let digits = h1hud::digits_bitmap(self.h1)?;
+                // Colour 0 shows nothing: its state is empty already.
+                let alpha = h1hud::static_alpha(e.colour).unwrap_or(0xff);
+                let bitmap = self
+                    .hud_bitmap(digits, alpha)
+                    .ok_or_else(|| failure("digits bitmap unconverted".into()))?;
+                let cells = h1hud::digit_widgets(
+                    n,
+                    h1hud::digit_width(self.h1)?,
+                    "h1_weapon_digit",
+                    widget.inputs,
+                    widget.state,
+                    bitmap,
+                    plain,
+                )
+                .ok_or_else(|| failure("number not whole digits".into()))?;
+                // The number draw's scale, not the element's (`number_scale`).
+                let mut cell = e.clone();
+                cell.scale = h1hud::number_scale(e.scale);
+                for w in cells {
+                    hud.bitmap(&cell, w)?;
+                }
                 continue;
             }
             let id = e.bitmap.ok_or_else(|| failure("missing bitmap".into()))?;

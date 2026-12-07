@@ -1,7 +1,7 @@
 //! `env.get` and `env.set` (docs/apps/studio/light-lens.md, "Environment"):
 //! the Light lens's Environment section as socket calls, the same functions
 //! its rows call (`app::environment`). A change goes on the paired game at
-//! the next frame (the Sun strip's `render.sun`, the `sun.cycle_*` params)
+//! the next frame (the Sun strip's `render.sun`, the `sun.time` and `sun.time.speed` params)
 //! and `save` keeps it for the map through the section's one store.
 use std::time::Instant;
 
@@ -14,7 +14,7 @@ use crate::app::environment::{self as env, CycleKind};
 
 const GET: MethodDef = def(
     m::ENV_GET,
-    "The Light lens's Environment section (docs/apps/studio/light-lens.md, \"Environment\") for the map (the paired game's, else the level Here): `draft` (what the section shows and the game has: `cycle` static|cycle|scripted, `hour` (static; null: the sky's own sun), `period_minutes`, `start_hour`, `strength`), `saved` (null when nothing is saved) and `dirty`, `place` (where the store keeps it), the `hour` the sun stands at now with its `clock` and `sun` pose (`yaw`, `pitch` degrees, `light` 0 to 1), the `presets`, `cycle_declared` (the game lists `sun.cycle_period`), each sub-panel's game dials by name (`panels`) and the count of live `lights`. `map` is null with no level open and no game paired",
+    "The Light lens's Environment section (docs/apps/studio/light-lens.md, \"Environment\") for the map (the paired game's, else the level Here): `draft` (what the section shows and the game has: `cycle` static|cycle|scripted, `hour` (static; null: the sky's own sun), `period_minutes`, `start_hour`, `strength`), `saved` (null when nothing is saved) and `dirty`, `place` (where the store keeps it), the `hour` the sun stands at now with its `clock` and `sun` pose (`yaw`, `pitch` degrees, `light` 0 to 1), the `presets`, `cycle_declared` (the game lists `sun.time.speed`), each sub-panel's game dials by name (`panels`) and the count of live `lights`. `map` is null with no level open and no game paired",
     "{}",
     r#"{"map":"string|null","place":"string|null","paired":"boolean","cycle_declared":"boolean","lighting":"string|null","saved":"object|null","draft":"{cycle,hour,period_minutes,start_hour,strength}","dirty":"boolean","hour":"number","clock":"string","sun":"{yaw,pitch,light}","presets":"[{name,hour}]","panels":"[{panel,params}]","lights":"integer|null","said":"string|null"}"#,
     "{}",
@@ -22,7 +22,7 @@ const GET: MethodDef = def(
 
 const SET: MethodDef = def(
     m::ENV_SET,
-    "Changes the map's environment (docs/apps/studio/light-lens.md, \"Environment\"): `time` (hours 0 to 24: a static sun stands there, a cycle starts there), `cycle` (static|cycle|scripted), `period_minutes` (above 0, at most 1440), `start_hour`, `strength` (0 to 2), `own_sun` (true: a static map draws the sky's own sun), `revert` (back to what is saved, first) and `save` (keep it for the map through the store, last). The change goes on the paired game at the next frame and `sent` says what: the `sun.cycle_*` params, the Sun strip's `render.sun` and Lighting Dynamic when it was chosen. REFUSED with no level open and no game paired, with no game paired unless `save` (then it is only saved), for `time` on a scripted map, and for `cycle: cycle` when the game lists no `sun.cycle_period`; INVALID_PARAMS for a value out of range",
+    "Changes the map's environment (docs/apps/studio/light-lens.md, \"Environment\"): `time` (hours 0 to 24: a static sun stands there, a cycle starts there), `cycle` (static|cycle|scripted), `period_minutes` (above 0, at most 1440), `start_hour`, `strength` (0 to 2), `own_sun` (true: a static map draws the sky's own sun), `revert` (back to what is saved, first) and `save` (keep it for the map through the store, last). The change goes on the paired game at the next frame and `sent` says what: the `sun.time` and `sun.time.speed` params, the Sun strip's `render.sun` and Lighting Dynamic when it was chosen. REFUSED with no level open and no game paired, with no game paired unless `save` (then it is only saved), for `time` on a scripted map, and for `cycle: cycle` when the game lists no `sun.time.speed`; INVALID_PARAMS for a value out of range",
     r#"{"time?":"number","cycle?":"static|cycle|scripted","period_minutes?":"number","start_hour?":"number","strength?":"number","own_sun?":"boolean","revert?":"boolean","save?":"boolean"}"#,
     r#"{"...":"env.get's answer","sent":"{params:[{name,value}],sun,lighting}|null","saved_to":"string|null"}"#,
     r#"{"time":17.5,"cycle":"static"}"#,
@@ -86,7 +86,7 @@ fn set(app: &mut App, p: &P) -> Reply {
     }
     doc.check().map_err(|why| err(code::INVALID_PARAMS, why))?;
     if paired && doc.kind == CycleKind::Cycle && !env::cycle_declared(app) {
-        return Err(refused("this game lists no sun.cycle_period: it has no day/night cycle"));
+        return Err(refused("this game lists no sun.time.speed: it has no day/night cycle"));
     }
 
     let state = &mut app.pairing.environment;

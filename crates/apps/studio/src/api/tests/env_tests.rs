@@ -75,7 +75,7 @@ fn with_a_game_env_sets_the_sun_and_the_cycle() {
         app.pairing.engine.asks,
         [
             Ask::Param { name: START_PARAM.into(), value: json!(6.0) },
-            Ask::Param { name: PERIOD_PARAM.into(), value: json!(20.0) },
+            Ask::Param { name: PERIOD_PARAM.into(), value: json!(crate::app::environment::speed_of(20.0)) },
         ]
     );
 

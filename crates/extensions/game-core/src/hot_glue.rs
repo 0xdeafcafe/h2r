@@ -77,6 +77,7 @@ fn install_overrides(agent: &agent::Agent, watch: bool) {
     declare_sun_params(hub);
     declare_lightmap_params(hub);
     declare_cloud_params(hub);
+    declare_atmosphere_params(hub);
     #[cfg(not(target_arch = "wasm32"))]
     {
         use native_render::contact_ao::{OVERRIDE_FILE, install_reload};
@@ -165,28 +166,26 @@ fn declare_sun_params(hub: &hot_render::Hub) {
         sun_live::set_pitch(v.is_finite().then(|| v.to_radians()));
     });
     hub.declare_param_with("sun.scale", 1.0, "the sun's strength multiplier (1: the tag's)", sun_live::set_scale);
-    declare_cycle_params(hub);
-}
-
-/// The day/night cycle's params (docs/extensions/agent/agent-api-render-passes.md,
-/// "The day/night cycle"): the minutes of game time a day takes (0: no cycle)
-/// and the hour it starts at, written to `native_render::sun_cycle`, which
-/// the live sun reads every frame.
-#[cfg(feature = "gpu")]
-fn declare_cycle_params(hub: &hot_render::Hub) {
-    use native_render::sun_cycle;
-    hub.declare_param_with(
-        "sun.cycle_start",
-        12.0,
-        "the hour (0 to 24) the day/night cycle stands at from now (6 sunrise, 12 noon, 18 sunset)",
-        sun_cycle::set_start_hour,
-    );
-    hub.declare_param_with(
-        "sun.cycle_period",
-        0.0,
-        "the day/night cycle: minutes of game time a day takes (0: off, the sun stands)",
-        sun_cycle::set_period_minutes,
-    );
+    // The day cycle (docs/engine/native-render/lighting/dynamic-live-gi.md,
+    // "Day and night"): a time of day on the map's world, the moon and the
+    // night's floor.
+    hub.declare_param_with("sun.time", f32::NAN, "the time of day in clock hours, noon 12 (NaN: the tag's sun)", sun_live::set_time);
+    hub.declare_param_with("sun.time.speed", 0.0, "clock hours a game second (0: the time stands)", sun_live::set_speed);
+    hub.declare_param_with("sun.time.real", 0.0, "1: the clock runs at the world's own day length", |v| sun_live::set_real(v > 0.5));
+    use native_render::day_cycle;
+    hub.declare_param_with("moon.on", 1.0, "the moon lights the night (1 on, 0 off)", |v| day_cycle::set_night(|n| n.moon = v > 0.5));
+    hub.declare_param_with("moon.strength", f32::NAN, "the moon's strength over the sun's (NaN: the world's, 1/70 a planet's)", |v| {
+        day_cycle::set_night(|n| n.strength = (v.is_finite() && v >= 0.0).then_some(v));
+    });
+    hub.declare_param_with("moon.colour", 1.0, "the moonlight's colour, 0 white to 1 blue-white (2 twice as blue)", |v| {
+        day_cycle::set_night(|n| n.colour = day_cycle::Night::colour_of(v));
+    });
+    hub.declare_param_with("moon.offset", 0.0, "the moon's degrees past the sun's opposite", |v| {
+        day_cycle::set_night(|n| n.offset = if v.is_finite() { v } else { 0.0 });
+    });
+    hub.declare_param_with("night.floor", 0.03, "the night sky's least light over the authored sky's", |v| {
+        day_cycle::set_night(|n| n.floor = if v.is_finite() { v.max(0.0) } else { 0.03 });
+    });
 }
 
 /// The `lightmap.scale` param (docs/apps/studio/inspect.md, "Values"): a
@@ -247,6 +246,23 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
         "the glowing objects' lights under Evolved and Dynamic (1 on, 0 off)",
         native_render::glow_lights::set_enabled,
     );
+    // The plasma bolts' and shield flashes' lights under Evolved and Dynamic
+    // (docs/engine/native-render/lighting/emitted-lights.md), and the
+    // flashlight drawn as a spot there
+    // (docs/engine/native-render/lighting/flashlight-spot.md): on or off
+    // for an A/B.
+    hub.declare_param_with(
+        "emitted.lights",
+        1.0,
+        "plasma bolts' and shield flashes' lights under Evolved and Dynamic (1 on, 0 off)",
+        native_render::glow_lights::set_emitted_enabled,
+    );
+    hub.declare_param_with(
+        "flashlight.spot",
+        1.0,
+        "the flashlight as a gelled spot under Evolved and Dynamic (1 on, 0 off: retail's program)",
+        native_render::glow_lights::set_spot_enabled,
+    );
     hub.declare_param_with(
         "glow.lights.scale",
         2.0,
@@ -262,7 +278,7 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
     // Bright Dynamic, Lighting Dynamic's live light
     // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Dials"):
     // every one a dial of the Studio Light lens's Live bounce group.
-    let dials: [(&str, f32, &str, fn(f32)); 12] = [
+    let dials: [(&str, f32, &str, fn(f32)); 13] = [
         ("gi.live", 1.0, "Dynamic's light solved live (1), or Evolved's baked ambient with the sun's bounce moved (0), for an A/B", native_render::live_bounce::set_live),
         ("gi.sky", 1.5, "Dynamic: the sky light's strength", native_render::live_bounce::set_sky),
         ("gi.lamps", 2.0, "Dynamic: the placed lights' strength", native_render::live_bounce::set_lamps),
@@ -275,8 +291,26 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
         ("gi.exposure.auto", 1.0, "Dynamic: auto exposure against the bake's meter (1 on, 0 off)", native_render::live_bounce::set_auto),
         ("gi.shoulder", 0.8, "Dynamic: where the light starts to roll off towards 1.5 (0: none)", native_render::live_bounce::set_shoulder),
         ("gi.water", 1.0, "Evolved and Dynamic: the light water reflects onto its surroundings, the sun's glint and the sky's mirror image (0: none)", native_render::live_bounce::set_water),
+        ("gi.attached", 1.0, "Dynamic: the attached lights' (flashlights') strength in the solve", native_render::live_bounce::set_attached),
     ];
     for (name, default, about, set) in dials {
+        hub.declare_param_with(name, default, about, set);
+    }
+    // Dynamic's volumetrics, the froxel grid (dynamic-live-gi.md, "Haze
+    // and shafts"): the Studio Light lens's Volumetrics group.
+    let volumes: [(&str, f32, &str, fn(f32)); 10] = [
+        ("vol.on", 1.0, "Dynamic: the froxel grid's haze and shafts (1 on, 0 off)", native_render::volumes::set_on),
+        ("vol.density", 1.0, "Dynamic: the haze's density, a scale of the base extinction", native_render::volumes::set_density),
+        ("vol.g", 0.7, "Dynamic: the sun's scattering anisotropy g (0 even, towards 1 forward)", native_render::volumes::set_g),
+        ("vol.sun", 1.0, "Dynamic: the sun's in-scatter strength", native_render::volumes::set_sun),
+        ("vol.lamps", 150.0, "Dynamic: the lamps' and flashlights' in-scatter over the light they give a wall", native_render::volumes::set_lamps),
+        ("vol.sky", 1.0, "Dynamic: the sky light's in-scatter strength", native_render::volumes::set_sky),
+        ("vol.history", 0.1, "Dynamic: the sun and sky visibility history's time constant, seconds (0: one frame)", native_render::volumes::set_history),
+        ("vol.height", 40.0, "Dynamic: the haze's height scale over the level's floor, world units (0: even)", native_render::volumes::set_height),
+        ("vol.planar", 1.0, "Dynamic: the level's planar fog in the air (0: none)", native_render::volumes::set_planar),
+        ("vol.vr", 0.0, "Dynamic: the froxel grid in VR (1 on, 0 off)", native_render::volumes::set_vr),
+    ];
+    for (name, default, about, set) in volumes {
         hub.declare_param_with(name, default, about, set);
     }
     hub.declare_param_with(
@@ -285,6 +319,41 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
         "Dynamic: one term alone (0 all, 1 sky, 2 bounce, 3 lamps, 4 fill, 5 exposure as grey)",
         native_render::live_bounce::set_term,
     );
+    // The live sun on blended particles and their smoke's shadow
+    // (docs/engine/native-render/objects/native-particles.md, "Sun and
+    // smoke shadows").
+    hub.declare_param_with(
+        "particle.sun",
+        native_render::particle_light::SUN_DEFAULT,
+        "Dynamic: the sun's share of a blended particle's light, through the cascades (0: retail's colour)",
+        native_render::particle_light::set_sun,
+    );
+    hub.declare_param_with(
+        "particle.shadow",
+        native_render::particle_light::SHADOW_DEFAULT,
+        "Dynamic: the gain on blended particles' opacity in the soft shadow they cast on the ground (0: none)",
+        native_render::particle_light::set_shadow,
+    );
+}
+
+/// The atmosphere's params under Lighting Dynamic
+/// (docs/engine/native-render/lighting/dynamic-live-gi.md, "Dials"):
+/// `sky.authored`, `sky.cloud`, `sky.repaint`, `atmo.rayleigh`, `atmo.mie`,
+/// `atmo.albedo`, `atmo.scale` and `fog.aerial`, one per field of the map's
+/// `sky-light` item (`native_render::atmosphere::FIELDS`), NaN (the
+/// default) for the item's value. A set value holds across map loads
+/// until reset; Studio's Light lens lists them and its Save writes them
+/// into the map's item.
+#[cfg(feature = "gpu")]
+fn declare_atmosphere_params(hub: &hot_render::Hub) {
+    for &(param, _, about) in native_render::atmosphere::FIELDS {
+        let about = format!("{about} (NaN: the map's sky-light item)");
+        hub.declare_param_with(param, f32::NAN, &about, move |v| {
+            if let Err(why) = native_render::atmosphere::set_override(param, v.is_finite().then_some(v)) {
+                logging::warn!(target: "atmosphere", "{param} not set: {why}");
+            }
+        });
+    }
 }
 
 /// The `clouds.*` params (docs/engine/native-render/post/clouds.md,

@@ -366,9 +366,119 @@ pub fn ran<T>(answer: Result<T, Unported>, model: MovementModel) -> Option<T> {
     }
 }
 
+/// What a grenade's release reads of the unit that throws it, in world
+/// axes: the host fills it at the release event. A game whose release
+/// places and launches the grenade by its own rule answers a [`Launch`]
+/// ([`LaunchStep`]); the counts stay with [`GrenadeStep`] or Halo 2's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Throwing {
+    /// The unit's handle and its definition's datum.
+    pub unit: u32,
+    pub definition: u32,
+    /// The unit's origin, its aim (a unit vector) and its crouch (0 to 1).
+    pub origin: [f32; 3],
+    pub aim: [f32; 3],
+    pub crouch: f32,
+    /// The unit is a player's; it has an actor (an AI's).
+    pub player: bool,
+    pub actor: bool,
+    /// The unit stands on its own: no parent and not limp.
+    pub standing: bool,
+    /// The grenade's velocity as it rides the hand (world units a second).
+    pub held_velocity: [f32; 3],
+    /// The throw was cut short under a full share: how far it got.
+    pub dropped: Option<DropShare>,
+}
+
+/// A release cut short (the unit dropped the grenade mid-throw): the
+/// share of the throw done (under 1), and a draw from the game's random
+/// stream (0 to 1) the step may spend on the drop.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DropShare {
+    pub share: f32,
+    pub draw: f32,
+}
+
+/// Where a released grenade is placed and the velocity it leaves with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Launch {
+    /// The grenade's new position; `None` leaves it where the hand put it.
+    pub position: Option<[f32; 3]>,
+    /// World units a second.
+    pub velocity: [f32; 3],
+}
+
+/// A game's grenade release, claimed by the thrower's definition format
+/// (rule 5, by content).
+pub trait LaunchStep: Send + Sync {
+    /// The sandbox key this step runs under.
+    fn model(&self) -> MovementModel;
+    /// Whether a unit definition in `format` carries this game's data.
+    fn claims(&self, format: TagFormat) -> bool;
+    /// The release's placement and velocity; `Ok(None)` keeps the host's.
+    fn launch(&self, thrower: &Throwing, host: &mut dyn GrenadeStepHost) -> Result<Option<Launch>, Unported>;
+}
+
+static LAUNCHES: Mutex<Vec<Arc<dyn LaunchStep>>> = Mutex::new(Vec::new());
+
+/// Registers `step`, replacing an earlier one for the same model.
+pub fn register_launch(step: Arc<dyn LaunchStep>) {
+    let mut g = LAUNCHES.lock().unwrap_or_else(|e| e.into_inner());
+    g.retain(|s| s.model() != step.model());
+    g.push(step);
+}
+
+/// Whether any launch step is registered: a host asks before it reads the
+/// thrower's definition format.
+pub fn has_launches() -> bool {
+    !LAUNCHES.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+}
+
+/// The launch step of `model` that claims a thrower whose definition is in
+/// `format`, if one is registered.
+pub fn launch_for(model: MovementModel, format: TagFormat) -> Option<Arc<dyn LaunchStep>> {
+    let g = LAUNCHES.lock().unwrap_or_else(|e| e.into_inner());
+    g.iter().find(|s| s.model() == model && s.claims(format)).cloned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Launcher;
+
+    impl LaunchStep for Launcher {
+        fn model(&self) -> MovementModel {
+            MovementModel::Halo1
+        }
+        fn claims(&self, format: TagFormat) -> bool {
+            format == TagFormat::Halo1
+        }
+        fn launch(&self, t: &Throwing, _: &mut dyn GrenadeStepHost) -> Result<Option<Launch>, Unported> {
+            Ok(Some(Launch { position: None, velocity: t.aim }))
+        }
+    }
+
+    #[test]
+    fn a_launch_step_is_found_by_model_and_the_throwers_format() {
+        register_launch(Arc::new(Launcher));
+        assert!(launch_for(MovementModel::Halo1, TagFormat::Halo2).is_none());
+        assert!(launch_for(MovementModel::Halo2, TagFormat::Halo1).is_none());
+        let step = launch_for(MovementModel::Halo1, TagFormat::Halo1).expect("registered");
+        let t = Throwing {
+            unit: 1,
+            definition: 2,
+            origin: [0.0; 3],
+            aim: [1.0, 0.0, 0.0],
+            crouch: 0.0,
+            player: true,
+            actor: false,
+            standing: true,
+            held_velocity: [0.0; 3],
+            dropped: None,
+        };
+        assert_eq!(step.launch(&t, &mut NoHost), Ok(Some(Launch { position: None, velocity: [1.0, 0.0, 0.0] })));
+    }
 
     struct Fake(MovementModel);
 

@@ -47,6 +47,9 @@ pub const MELEE_DAMAGE: usize = 0x10c;
 pub const HUD_INTERFACES: usize = 0x12c;
 /// `+0x2b4`, the dialogue variants block.
 pub const DIALOGUE_VARIANTS: usize = 0x138;
+/// `+0x2c0`, `f32`: the grenade's launch speed, world units a second
+/// (`0x40513`: times a tick, along the aim).
+pub const GRENADE_VELOCITY: usize = 0x144;
 /// `+0x2cc`, the powered seats block.
 pub const POWERED_SEATS: usize = 0x150;
 /// `+0x2d8`, the weapons block.
