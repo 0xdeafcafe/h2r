@@ -229,4 +229,4 @@ by its XBE, never the game disc or `mappack.iso`) and `h1_store_import_tests`;
 | a30 AI behaviour and script flow in play | converted and read back offline, not played | [campaign-levels.md](campaign-levels.md) "Needs a game run" |
 | Model `soso` reflections (`+0x164`) | not converted | `h1_convert::shad` |
 | Cutscene casts on Halo 2 characters | need animation retargeting | §5 |
-| Race flags | not planned (no Halo 2 race type) | |
+| Race flags | multiplayer only: race checkpoints for Race | [race.md](../multiplayer/race.md) |

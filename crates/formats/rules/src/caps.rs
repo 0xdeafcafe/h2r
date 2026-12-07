@@ -378,6 +378,7 @@ pub mod id {
     pub const BOT_GOAL_DEFEND: u16 = 150;
     pub const BOT_GOAL_HOLD: u16 = 151;
     pub const BOT_GOAL_CLEAR: u16 = 152;
+    pub const UNIT_OF: u16 = 153;
 }
 
 /// Every entry of [`API_VERSION`], indexed by number.
@@ -766,6 +767,12 @@ pub const ENTRIES: &[Entry] = &[
     act(id::BOT_GOAL_DEFEND, "bot_goal_defend", &[Team, Object], Some("bots.orders"), Queued, Named),
     act(id::BOT_GOAL_HOLD, "bot_goal_hold", &[Team, Object], Some("bots.orders"), Queued, Named),
     act(id::BOT_GOAL_CLEAR, "bot_goal_clear", &[Team], Some("bots.orders"), Queued, Named),
+    // `p.unit`: the player's unit, the roster's (the player datum's unit,
+    // as `player_of` reads it the other way), or none. A dead player's
+    // body stays its unit until the next spawn, so a kill's handler names
+    // where the victim fell: the place Headhunter drops its skulls at
+    // (`spawn_objective(tag, victim_unit, team)`).
+    read(id::UNIT_OF, "unit_of", &[Player], Object, Named),
 ];
 
 /// The word `message(to, text)` takes for everyone.

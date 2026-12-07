@@ -27,6 +27,10 @@ pub enum H2Flag {
     TeleporterDestination,
     /// A King of the Hill hill marker.
     Hill,
+    /// A race checkpoint; its team field is its number on the track (Halo
+    /// 1's race track flag's index, `0x000fc4b5`), which Race reads as the
+    /// `race_checkpoint` label's number (`forge_doc::flag_label`).
+    RaceCheckpoint,
 }
 
 impl H2Flag {
@@ -35,12 +39,15 @@ impl H2Flag {
     /// maps): 0 and 1 come once per team on every map, 4 is always neutral (team
     /// 8) and two or three per map, 7 and 8 come in equal numbers on the
     /// five maps that have them, 11 and up are runs of hill boundary
-    /// points. Not yet confirmed from engine code.
+    /// points. Not yet confirmed from engine code. 6 is the race checkpoint
+    /// of Halo 2's public tag definitions (S): no retail map has one, and
+    /// no Halo 2 engine reads it (Halo 2's race engine, 5, is a stub).
     pub fn raw(self) -> u16 {
         match self {
             Self::CtfFlagSpawn => 0,
             Self::CtfFlagReturn => 1,
             Self::OddballSpawn => 4,
+            Self::RaceCheckpoint => 6,
             Self::TeleporterSource => 7,
             Self::TeleporterDestination => 8,
             // The first King of the Hill hill.
@@ -114,12 +121,18 @@ pub fn h2_flags(kind: FlagKind) -> &'static [H2Flag] {
         FlagKind::TeleportFrom => &[H2Flag::TeleporterSource],
         FlagKind::TeleportTo => &[H2Flag::TeleporterDestination],
         FlagKind::HillFlag => &[H2Flag::Hill],
+        FlagKind::RaceTrack => &[H2Flag::RaceCheckpoint],
         _ => &[],
     }
 }
 
+/// The race checkpoint numbers Halo 1 has: a race flag's index is a bit
+/// of a 32-bit mask (`0x000fc4b9`).
+pub const RACE_CHECKPOINTS: u16 = 32;
+
 /// The spawn points and netgame flags of `mp`; a flag Halo 2 has no kind
-/// for is in [`Plan::dropped`].
+/// for, and a race flag numbered past Halo 1's checkpoints, is in
+/// [`Plan::dropped`].
 pub fn spawn_points_and_flags(mp: &Multiplayer) -> Plan {
     let mut out = Plan {
         spawns: mp
@@ -135,6 +148,18 @@ pub fn spawn_points_and_flags(mp: &Multiplayer) -> Plan {
     };
     for f in &mp.flags {
         let kinds = h2_flags(f.kind);
+        // Halo 1's race reads a race flag whose index is 0 to 31 alone
+        // (`0x000fc4b9`): another is no checkpoint.
+        if f.kind == FlagKind::RaceTrack && f.team >= RACE_CHECKPOINTS {
+            out.dropped.push(format!(
+                "flag {:?} {} at {:?}: Halo 1 races checkpoints 0 to {}",
+                f.kind,
+                f.team,
+                f.position,
+                RACE_CHECKPOINTS - 1
+            ));
+            continue;
+        }
         if kinds.is_empty() {
             out.dropped
                 .push(format!("flag {:?} at {:?}", f.kind, f.position));

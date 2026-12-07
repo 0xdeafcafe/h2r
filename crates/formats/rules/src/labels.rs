@@ -129,10 +129,15 @@ pub struct Census {
 /// The text a ground label reads when the map places none of its own: a
 /// script's `siege_site` is the map's `territory` flags when no
 /// `siege_site` is placed (docs/formats/rules/game-types-without-carriers.md,
-/// "Maps for scripted games"). Every other label has none.
+/// "Maps for scripted games"), and a `race_checkpoint` the map's
+/// `hill_corner` flags when it has no race checkpoint (a converted Halo 1
+/// level's race track flags are its race checkpoints). Every other label
+/// has none.
 pub fn fallback(text: &str) -> Option<&'static str> {
     match text {
         "siege_site" => Some("territory"),
+        // Race runs a map's hills where it has no race checkpoints.
+        "race_checkpoint" => Some("hill_corner"),
         _ => None,
     }
 }
@@ -762,6 +767,17 @@ mod tests {
         // A placed site of the wrong class is still the label's problem.
         census.labels.insert("siege_site".into(), vec![member(Class::Object, None, None)]);
         assert_eq!(texts(&ir, &census).len(), 1);
+    }
+
+    #[test]
+    fn a_race_checkpoint_reads_the_hills_until_the_map_has_one() {
+        let has = |held: &'static [&'static str]| move |t: &str| held.contains(&t);
+        assert_eq!(reads("race_checkpoint", has(&["hill_corner"])), "hill_corner");
+        assert_eq!(
+            reads("race_checkpoint", has(&["hill_corner", "race_checkpoint"])),
+            "race_checkpoint"
+        );
+        assert_eq!(reads("hill_corner", has(&["race_checkpoint"])), "hill_corner");
     }
 
     #[test]

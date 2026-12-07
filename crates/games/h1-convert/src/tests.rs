@@ -128,6 +128,7 @@ fn mp() -> h1_map::scenario::Multiplayer {
             flag(FlagKind::CtfFlag, 1),
             flag(FlagKind::TeleportFrom, 3),
             flag(FlagKind::RaceTrack, 0),
+            flag(FlagKind::RaceVehicle, 0),
         ],
         equipment: vec![equipment(30), equipment(0)],
         vehicle_palette: vec![],
@@ -153,11 +154,39 @@ fn the_spawn_points_and_flags_map_and_say_what_they_drop() {
         vec![
             (H2Flag::CtfFlagSpawn, 1),
             (H2Flag::CtfFlagReturn, 1),
-            (H2Flag::TeleporterSource, 3)
+            (H2Flag::TeleporterSource, 3),
+            (H2Flag::RaceCheckpoint, 0),
         ]
     );
     assert_eq!(p.dropped.len(), 1, "{:?}", p.dropped);
-    assert!(p.dropped[0].contains("RaceTrack"));
+    assert!(p.dropped[0].contains("RaceVehicle"));
+}
+
+/// A race track flag is a race checkpoint (Halo 2's flag type 6) whose
+/// team field keeps Halo 1's index, its number on the track; an index
+/// past Halo 1's 32 is no checkpoint.
+#[test]
+fn race_track_flags_are_race_checkpoints_numbered_by_their_index() {
+    use crate::placements::*;
+    use h1_map::scenario::{FlagKind, NetgameFlag};
+    let mut m = mp();
+    let null = m.flags[0].weapon_group;
+    m.flags = [0u16, 7, 31, 32]
+        .iter()
+        .map(|&i| NetgameFlag {
+            position: [f32::from(i), 0.0, 0.0],
+            facing: 0.0,
+            kind: FlagKind::RaceTrack,
+            team: i,
+            weapon_group: null,
+        })
+        .collect();
+    let p = spawn_points_and_flags(&m);
+    let raced: Vec<_> = p.flags.iter().map(|f| (f.kind.raw(), f.team, f.position[0])).collect();
+    assert_eq!(raced, vec![(6, 0, 0.0), (6, 7, 7.0), (6, 31, 31.0)]);
+    assert_eq!(p.dropped.len(), 1, "{:?}", p.dropped);
+    assert!(p.dropped[0].contains("32"), "{:?}", p.dropped);
+    assert_eq!(H2Flag::RaceCheckpoint.raw(), 6);
 }
 
 #[test]

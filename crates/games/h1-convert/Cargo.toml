@@ -36,6 +36,9 @@ scenario-edit = { path = "../../tools/scenario-edit", default-features = false }
 
 # NV2A pixel programs for rebuilt scopes and terrain.
 shaders = { path = "../../formats/shaders" }
+# Halo 1's race variants as Race `.h2variant` files (race_variants.rs).
+rules.workspace = true
+variants = { path = "../../formats/variants" }
 
 [dev-dependencies]
 tag-repo-build.workspace = true

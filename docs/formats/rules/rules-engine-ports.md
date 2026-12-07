@@ -175,7 +175,8 @@ double; `monster` is whether the award holds Monster Bounce
 in 31 bits so it is never `none`. The scan is a function of the map's
 geometry, so a strip has one id in every game on its map, on every
 machine and in a film, and a script keeps per-strip state in object
-variables keyed by it (at most `vm::MAX_OBJECT_RECORDS`, 256, at once).
+variables keyed by it (at most `vm::MAX_OBJECT_RECORDS`, 256, at once;
+a `delete` made at the boundary frees its object's).
 The chain runs only while the superbounce mode is on, so a script hears
 bounces only in a game where the mode is on; and the mode is
 presentation-only (a film's hook digest leaves it out), so a script that
@@ -236,30 +237,36 @@ gets the defaults.
 The modes below that have a script are examples in
 `content/modes/rules/`, listed by `builtin::examples()`
 rather than by engine: `infection.rules`, `gun_game.rules`,
-`vip.rules`, `siege.rules`, `race.rules`, `bounce_hunt.rules` and
-`superbounce.rules`. Each compiles, verifies and fits a tick
+`vip.rules`, `siege.rules`, `race.rules`, `bounce_hunt.rules`,
+`superbounce.rules` and `headhunter.rules`. Each compiles, verifies and fits a tick
 (`tests/engines.rs`), and each header names the entries a host cannot
-make yet. VIP, Bounce Hunt, Superbounce, Siege, Gun Game and Race call
-none. Bounce Practice waits on the host runtime's `round_start` and
-`set_gravity`. Superbounce, Siege, Gun Game, Race and VIP run, and are
-listed (`builtin::LISTED`, [rules-variants.md](../variants/rules-variants.md#built-in-list-entries)).
+make yet. VIP, Bounce Hunt, Superbounce, Siege, Gun Game, Race and
+Headhunter call none. Bounce Practice waits on the host runtime's `round_start` and
+`set_gravity`. Superbounce, Siege, Gun Game, Race, VIP and Headhunter
+run, and are listed (`builtin::LISTED`, [rules-variants.md](../variants/rules-variants.md#built-in-list-entries)).
 The examples are compiled into the game, so a record names one by its
 hash prefix with no store or fetch; a record with no mode never runs
 one. `tests/modes.rs` plays the listed modes over scenarios on the fake
 game (the JSON files in `tests/scenarios/`). Prop Hunt has no script.
 
-- **Race** (listed in Party Games). The map's King of the Hill hills are
-  the checkpoints (`label checkpoint: zones numbered at least 3 at most
-  64 = "hill_corner"`), so every map with hills races with no kit: a
-  hill is the polygon of its corners, and `on enter` with `player_of`
-  follows each player round them in number order from the lowest, a lap
-  back at the lowest scoring a point, and `laps` of them winning. Each
-  corner's next hill is worked out at the round's start (an `object
-  var`), so an entry costs no loop. Halo 1's race
-  track points are dropped at conversion
-  ([multiplayer.md](../../games/h1/multiplayer/multiplayer.md)); labelled checkpoints
-  would give them a use. So do **Halo 1's per-spawn game
-  types**: starting locations carry labels and a script filters on them.
+- **Race** (listed in Party Games). The checkpoints are the map's race
+  checkpoints (`label checkpoint: zones numbered at least 3 at most 64 =
+  "race_checkpoint"`), a converted Halo 1 level's race track flags, and
+  the map's King of the Hill hills where it has none (the label's
+  default), so every map with hills races with no kit. A race checkpoint
+  is a ball round its flag, a hill the polygon of its corners, and `on
+  enter` with `player_of` follows each player round them. `order` is Halo
+  1's race type: `in_order` (by number from the lowest and back to it),
+  `any_order` (every checkpoint, then back to the first one touched) or
+  `rally` (one checkpoint in play for everyone, drawn again when reached).
+  A lap or a rally checkpoint is a point; `laps` win, and in a team game a
+  team's laps are its slowest player's, its fastest's or the sum
+  (`team_scoring`). Each checkpoint's next one and its bit are worked out
+  at the round's start (`object var`s), and team laps and rally draws in
+  `on tick`, so an entry costs no loop. Halo 1's race variants are Race
+  variants with these options ([race.md](../../games/h1/multiplayer/race.md)).
+  **Halo 1's per-spawn game types** would need labelled starting
+  locations a script filters on.
 - **Infection** with a real team switch, and other modes that were
   honour rules.
 - **Gun Game** (listed in Party Games). `on kill` gives the killer the
@@ -342,9 +349,12 @@ clear of an unlabelled entry and the removal of a labelled entry.
 `teleporter_receiver`, 10 `territory`, and 11 to 18 `hill_corner` with
 the hill number 0 to 7 as its number. Types 0, 1, 4, 7, 8, 10 and 11 to
 18 are traced (bots.md 3.7); the names for 2 and 3 are the less certain
-(bots.md calls them "bomb and plate"). Types 5, 6 and 9 have no label.
+(bots.md calls them "bomb and plate"). Type 6, a race checkpoint (a
+converted Halo 1 level's race track flag, [race.md](../../games/h1/multiplayer/race.md)),
+is `race_checkpoint` with its team field as its number and no team
+(`forge_doc::flag_label`, `flag_team`). Types 5 and 9 have no label.
 The `RulesExt` table applies a placement's own label first and the
-built-in label of its flag type otherwise.
+built-in label of its flag row otherwise.
 
 The Forge session sets, replaces and clears a label from the Properties
 page (`Session::set_label`; "Selection, groups and prefabs" in
@@ -357,11 +367,12 @@ and a saved prefab carries its pieces' labels.
 [game-types-without-carriers.md](game-types-without-carriers.md)) are
 ordinary labels on netgame flags, so a script declares the ones it reads
 as it declares any, and the start gate refuses a map short of a required
-one by name. One label has a default: a script's `siege_site` reads the
-map's `territory` flags while the map places no `siege_site`
-(`labels::fallback`, `labels::reads`; the census check, `Table::labelled`
-and `FakeGame::labelled` read through it), so a retail map plays Siege as
-before. Firefight's director takes its drops from the kit's `ff_drop_NN`
+one by name. Two labels have a default: a script's `siege_site` reads the
+map's `territory` flags while the map places no `siege_site`, and a
+`race_checkpoint` the map's `hill_corner` flags while the map has no race
+checkpoint (`labels::fallback`, `labels::reads`; the census check,
+`Table::labelled` and `FakeGame::labelled` read through it), so a retail
+map plays Siege and Race as before. Firefight's director takes its drops from the kit's `ff_drop_NN`
 zones, which `ground::build` makes one for each placed `ff_drop`; the
 director's own `ff_drop` label requires nothing, since the generator
 supplies the drops a map has none placed for.

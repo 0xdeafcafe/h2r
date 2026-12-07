@@ -62,6 +62,8 @@ pub const INFECTION: &str = include_str!("../../../../../content/modes/rules/inf
 pub const GUN_GAME: &str = include_str!("../../../../../content/modes/rules/gun_game.rules");
 /// VIP: a VIP per team, worth more to kill, the role passing on.
 pub const VIP: &str = include_str!("../../../../../content/modes/rules/vip.rules");
+/// Headhunter: a death drops skulls, banked in a moving drop zone.
+pub const HEADHUNTER: &str = include_str!("../../../../../content/modes/rules/headhunter.rules");
 /// Siege: the phased attack-and-defend mode.
 pub const SIEGE: &str = include_str!("../../../../../content/modes/rules/siege.rules");
 /// Race: numbered checkpoints, a point a lap.
@@ -198,7 +200,8 @@ pub const ALL: &[Builtin] = &[
 /// The scripts that are built-in variants, in list order: the entries the
 /// game's variant list gets at load (`docs/formats/variants/rules-variants.md`,
 /// "Built-in list entries"). `engine` is its record's engine index. The
-/// scripted modes after the settings scripts (Superbounce, Siege, Gun Game, Race, VIP) are
+/// scripted modes after the settings scripts (Superbounce, Siege, Gun Game, Race, VIP,
+/// Headhunter) are
 /// examples too, so `examples()` names them by key.
 pub const LISTED: &[Builtin] = &[
     Builtin { name: "Zombies", engine: 2, source: ZOMBIES },
@@ -219,6 +222,7 @@ pub const LISTED: &[Builtin] = &[
     Builtin { name: "Gun Game", engine: 2, source: GUN_GAME },
     Builtin { name: "Race", engine: 2, source: RACE },
     Builtin { name: "VIP", engine: 2, source: VIP },
+    Builtin { name: "Headhunter", engine: 2, source: HEADHUNTER },
 ];
 
 /// The built-in script source for a retail engine index, for the engines
@@ -252,6 +256,7 @@ pub fn examples() -> &'static [(&'static str, &'static str)] {
         ("race", RACE),
         ("bounce_hunt", BOUNCE_HUNT),
         ("superbounce", SUPERBOUNCE),
+        ("headhunter", HEADHUNTER),
     ]
 }
 

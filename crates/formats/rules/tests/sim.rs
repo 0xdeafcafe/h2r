@@ -13,7 +13,7 @@ use rules::vm::Input;
 use rules::scenario::ScenarioLabel;
 use rules::workbench::{self, Limit, Scenario, Seat, Step};
 
-const ALL: [(&str, &str); 12] = [
+const ALL: [(&str, &str); 13] = [
     ("slayer", builtin::SLAYER),
     ("oddball", builtin::ODDBALL),
     ("koth", builtin::KING),
@@ -26,6 +26,7 @@ const ALL: [(&str, &str); 12] = [
     ("siege", builtin::SIEGE),
     ("race", builtin::RACE),
     ("bounce_hunt", builtin::BOUNCE_HUNT),
+    ("headhunter", builtin::HEADHUNTER),
 ];
 
 fn setup(players: u8, teams: u8, seed: u64) -> Setup {

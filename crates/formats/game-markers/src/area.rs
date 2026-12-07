@@ -42,6 +42,12 @@ pub const HILL_BELOW: f32 = 0.1;
 /// How far a retail hill reaches over its highest flag: the float
 /// `0x0044ae88` added to the high height at `0x002be38a`.
 pub const HILL_ABOVE: f32 = 0.8;
+/// The reach of a race checkpoint, a ball round its flag, in world units:
+/// Halo 1's touch test for a player on foot (`0x000fca07`, the radius of
+/// the flag query `0x00103390`, Halo 1 XBE). Halo 1 also holds the
+/// player's middle within 0.6 of the flag's height on foot, and reaches
+/// 2.5 for a player in a vehicle (`0x000fc9ed`); neither is kept.
+pub const RACE_CHECKPOINT_RADIUS: f32 = 1.5;
 /// The points a radius's outline is drawn with.
 pub const SEGMENTS: usize = 32;
 /// How far past a turned box's edge a point still counts as on it, in
