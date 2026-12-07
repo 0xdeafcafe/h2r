@@ -78,6 +78,10 @@ pub mod method {
     pub const VR_STREAM_METRICS: &str = "vr.stream.metrics";
     /// Close the headset service, release the headset's input and end its streams.
     pub const VR_STREAM_STOP: &str = "vr.stream.stop";
+    /// The Quest app's own controls on the game: pause and resume the game,
+    /// the stream quality preset, back to the flat screen (`{op, quality?}`;
+    /// docs/extensions/agent/agent-api-input.md, "vr.app").
+    pub const VR_APP: &str = "vr.app";
     pub const VR_PROJECTION: &str = "vr.projection";
     pub const VR_PROJECTION_SET: &str = "vr.projection.set";
     pub const VR_PROJECTION_RELOAD: &str = "vr.projection.reload";

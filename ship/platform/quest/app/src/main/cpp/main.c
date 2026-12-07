@@ -2,6 +2,7 @@
 // Resume starts it, pause asks it to stop; everything interesting is in
 // xr.c's session loop.
 #include "h2quest.h"
+#include "ui.h"
 
 #include <android/input.h>
 #include <android/looper.h>
@@ -21,6 +22,7 @@ static void *render_thread(void *unused) {
     audio_start();
     int r = xr_run();
     LOGI("render thread done: %d", r);
+    ui_on_exit();
     codec_stop();
     stream_stop();
     audio_stop();
@@ -109,6 +111,7 @@ JNIEXPORT void ANativeActivity_onCreate(ANativeActivity *activity,
     (void)saved_len;
     memset(&g, 0, sizeof(g));
     g.vm = activity->vm;
+    g.activity = activity;
     JNIEnv *env = NULL;
     (*activity->vm)->AttachCurrentThread(activity->vm, &env, NULL);
     g.context = (*env)->NewGlobalRef(env, activity->clazz);

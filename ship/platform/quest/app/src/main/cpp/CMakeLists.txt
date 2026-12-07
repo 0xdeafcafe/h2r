@@ -29,6 +29,10 @@ add_library(h2quest SHARED
     stream.c
     audio.c
     audio_buf.c
+    app_link.c
+    ui.c
+    ui_draw.c
+    ui_text.c
 )
 
 target_include_directories(h2quest PRIVATE "${OPENXR_SDK}/include"

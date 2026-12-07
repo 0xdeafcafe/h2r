@@ -41,6 +41,14 @@ into a two-eye-wide swapchain, each eye sampling its half of the
 side-by-side frame onto a world-space quad; an `XR_FB_passthrough` layer
 under it puts the screen in the room rather than in a void.
 
+The app has its own UI (`ui.c`; docs/extensions/game/vr-head-look.md,
+"The app's own menu"): the left Menu button's tap opens a menu panel pointed at
+with the laser (Pause or Resume game, Recenter, Reconnect, Stats, Quality,
+Game menu, Back to flat screen, Quit); without a stream a card says the app
+waits for h2 and that any button asks the game to switch to VR; the game is
+paused when the headset comes off or focus is lost, and never resumed but by
+the menu. Its requests are `POST /app` on the pose server (`app_link.c`).
+Host check: `test/ui_test.c` (command in its first line).
 An immersive frame is drawn by its render record (`record.c`), not by
 halves: each eye's rect is un-warped (foveated encoding) and, when the
 record names insets (inset foveation, the game's default), the eye's

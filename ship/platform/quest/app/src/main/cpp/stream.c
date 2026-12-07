@@ -45,6 +45,12 @@ static pthread_t g_pose_thread;
 static bool g_thread_created, g_pose_created;
 static volatile bool g_running;
 static volatile bool g_connected;
+// what the app's own UI reads (ui.c): bytes in, a reconnect asked for, why the
+// last connection ended, when the game was last knocked
+static volatile uint64_t g_bytes_total;
+static volatile bool g_reconnect_req;
+static char g_last_close[96];
+static volatile uint64_t g_knock_ms;
 
 // the newest immersive sample, overwritten in place (never queued)
 static struct pose_slot g_slot;
@@ -363,6 +369,22 @@ static bool wire_open(struct reader *r) {
     return got == 0;
 }
 
+static void set_last_close(const char *why) {
+    pthread_mutex_lock(&g_queue_lock);
+    snprintf(g_last_close, sizeof g_last_close, "%s", why);
+    pthread_mutex_unlock(&g_queue_lock);
+}
+
+void stream_last_close(char *out, size_t cap) {
+    pthread_mutex_lock(&g_queue_lock);
+    snprintf(out, cap, "%s", g_last_close);
+    pthread_mutex_unlock(&g_queue_lock);
+}
+
+uint64_t stream_bytes_total(void) { return g_bytes_total; }
+void stream_request_reconnect(void) { g_reconnect_req = true; }
+uint64_t stream_last_knock_ms(void) { return g_knock_ms; }
+
 static void *eyes_loop(void *unused) {
     (void)unused;
     // On the heap: a HUD payload can run to megabytes.
@@ -375,6 +397,7 @@ static void *eyes_loop(void *unused) {
         int fd = connect_server(false);
         if (fd < 0) {
             g_connected = false;
+            set_last_close("cannot reach the game (h2 running, adb reverse up?)");
             sleep(2);
             continue;
         }
@@ -392,6 +415,7 @@ static void *eyes_loop(void *unused) {
         uint16_t caps = codec_hevc_main10() != 0 && !codec_wants_eight_bit() ? WIRE_APP_CAP_MAIN10 : 0;
         fb_push(hello, wire_app_hello(hello, caps, 0.0f, wire_now()), false);
         g_connected = true;
+        set_last_close("");
         LOGI("wire: streaming");
         g_why = "the stream ended";
         struct timespec began;
@@ -427,6 +451,7 @@ static void *eyes_loop(void *unused) {
                         : !discard(r, payload, PAYLOAD_MAX, n))
                     break;
                 bytes += n;
+                g_bytes_total += n;
                 if (sl.seq == cur_seq && slices_left && --slices_left == 0) {
                     uint64_t t_done = wire_now();
                     uint8_t m[WIRE_APP_MAX];
@@ -496,6 +521,11 @@ static void *eyes_loop(void *unused) {
             default:
                 break; // a kind this app does not know: skipped whole
             }
+            if (g_reconnect_req) {
+                g_reconnect_req = false;
+                g_why = "reconnect asked from the menu";
+                break;
+            }
             if (codec_take_reconnect()) {
                 g_why = "the decoder asked for an 8-bit stream";
                 break; // around again, its HELLO without Main10
@@ -505,6 +535,7 @@ static void *eyes_loop(void *unused) {
         codec_frame_abort();
         fb_stop();
         g_connected = false;
+        set_last_close(g_why);
         struct timespec ended;
         clock_gettime(CLOCK_MONOTONIC, &ended);
         LOGI("wire: connection closed: %s (after %.1f s, %llu frames, %llu bytes)", g_why,
@@ -810,6 +841,7 @@ void stream_knock(void) {
     if (g_connected || (last_ms != 0 && now - last_ms < KNOCK_GAP_MS))
         return;
     last_ms = now;
+    g_knock_ms = now;
     pthread_t t;
     if (pthread_create(&t, NULL, knock_thread, NULL) == 0)
         pthread_detach(t);
