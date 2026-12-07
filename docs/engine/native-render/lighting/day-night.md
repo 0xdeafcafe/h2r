@@ -26,8 +26,8 @@ A map no item takes is a planet whose noon sun is the tag's.
 
 | Kind | Path | Defaults | Maps |
 |---|---|---|---|
-| `planet` | the standard solar position: declination `-tilt cos(2 pi (day + 10) / 365.25)`, hour angle `2 pi (h / 24 - 1/2)`, elevation and azimuth by `latitude`; north at `axis` | tilt 23.44, day 79 (the equinox), 24 h a day; no latitude: the one whose noon sun stands at the tag's pitch; no axis: north turned so the noon sun keeps the tag's heading | Mombasa (-4), Zanzibar (-6.2), Headlong, Terminal, Turf |
-| `ring` | a Halo installation's spin about its axis `A` (level): `S = cos b (cos h U - sin h E) + sin b A`, `b` the star's angle off the spin plane, so the sun stays on one circle; it rises and sets at the floor. `ring_shadow` adds the far arch's eclipse, `atan(w / 4 sin e)` wide either side of the spin plane (`w` the width over the radius, 0.064) | `b` 90 less the tag's pitch and `A` the tag's yaw, so the noon sun is the tag's; 1.25 h a day (one turn for 1 g at 5,000 km); no eclipse | Delta Halo (Coagulation, 05a, 05b, 06a, 06b, 08a, 08b); Alpha Halo (Halo 1's outdoor levels) |
+| `planet` | the standard solar position: declination `-tilt cos(2 pi (day + 10) / 365.25)`, hour angle `2 pi (h / 24 - 1/2)`, elevation and azimuth by `latitude`; north at `axis` | tilt 23.44, day 79 (the equinox), 24 h a day; no latitude: the one whose noon sun stands at the tag's pitch; no axis: north turned so the noon sun keeps the tag's heading | Mombasa (-4), Zanzibar (-6.2), Headlong, Terminal, Turf; Halo 3's Valhalla (`riverworld`, 40) |
+| `ring` | a Halo installation's spin about its axis `A` (level): `S = cos b (cos h U - sin h E) + sin b A`, `b` the star's angle off the spin plane, so the sun stays on one circle; it rises and sets at the floor. `ring_shadow` adds the far arch's eclipse, `atan(w / 4 sin e)` wide either side of the spin plane (`w` the width over the radius, 0.064) | `b` 90 less the tag's pitch and `A` the tag's yaw, so the noon sun is the tag's; 1.25 h a day (one turn for 1 g at 5,000 km); no eclipse | Delta Halo (Coagulation, 05a, 05b, 06a, 06b, 08a, 08b); Alpha Halo (Halo 1's outdoor levels, Blood Gulch as `bloodgulch` and `h1_bloodgulch`) |
 | `fixed` | none: the tag's sun at every hour; a time set is said once in the log | | Cairo, the gas mine, High Charity, Halo 1's ships and the Library |
 
 **Below the horizon.** The pitch runs from -90 to 90 (`sun_live::sun_direction`).
@@ -62,6 +62,21 @@ A low sun warms the horizon on its side (the glow is the model's forward
 scattering, reddened by the long path); dusk falls with the model's
 twilight; night holds the floor, dark but readable.
 
+**Other games.** A converted level goes through the same seams; nothing
+in the engine names its game.
+
+| Level | Its tag sun | What follows the day |
+|---|---|---|
+| Halo 1 (Blood Gulch) | the bundle's sun (`ProgramSet::sun_direction`): the sky's light the game's bake takes, so Lightmaps Rebaked; with no bundle the level has no live sun and the day moves nothing | as a Halo 2 level: cascades, solve, sky tint, fog, clouds |
+| Halo 3 (Valhalla, Guardian) | the sky's sun (`ShaderFamily::to_sun`, `h3_render::lights::sky_sun`) | the cascades and the clouds (`GpuWorld::note_light`); the painted sky, the fog and the clouds' tint from the tag's sun when no bundle solve holds an authored one (`gpu.rs` `sun_frame`); the texels and the atmosphere through the family's day words (`h3_render::day`, [dynamic-lighting.md](../../../games/h3/dynamic-lighting.md), "Day and night") |
+
+The sky tint's pass (`fs_sky_tint`) runs after every sky of the view,
+Halo 1's unfogged one and Halo 3's `SkyStage` among them (all in the
+view's slots before its transparents, at the far plane). The moon's
+colour rides the sun block's tint words with or without the bundle's
+atmosphere. The live light and the tint are noted again each walk
+(`frame_graph` clears them), so a walk under Retail reads neither.
+
 **The clock.** `sun.time.speed` runs the clock in clock hours a game
 second (0 holds it; a pause holds it, a replay runs it the same);
 `sun.time.real` 1 runs it at the world's own day length. Setting `sun.yaw`
@@ -84,7 +99,7 @@ or `sun.pitch` stops the time; setting a time drops the angles.
 | Never both | the sun casts while any of its disc is up, the moon only once the sun is a disc below; both weigh 0 at the hand-over |
 | The sky is the sun's | the atmosphere, the painted sky's tint and the fog read the true sun; the moon lights no haze and gets no glare |
 | Retail and Evolved | the sun's direction and the moon follow the time (their shadows and bounce do), the sky keeps the map's own |
-| Not built | the moon's disc in the sky; the stars; the ring's arch drawn in the sky; Halo's own fog blend (`fog.aerial`); the tint where `vol.on` is 0 (the tint pass rides the volumes' stage) |
+| Not built | a Halo 1 placeholder-family batch's light (`h1_render`, retail's page by day and night); the moon's disc in the sky; the stars; the ring's arch drawn in the sky; Halo's own fog blend (`fog.aerial`); the tint where `vol.on` is 0 (the tint pass rides the volumes' stage) |
 
 ## Not verified
 
@@ -92,7 +107,10 @@ Everything on screen. The lab capture: Coagulation under Dynamic, one
 camera behind base A looking down the field, `sun.time` from 0 to 24 in
 steps of 2 (`render.sun {"time": h}` then a capture each), checked for: no
 pop at sunset or sunrise, the moon's soft shadows at 0 and 2, a warm
-horizon at 6 and 18, the sky dark but readable at night.
+horizon at 6 and 18, the sky dark but readable at night. The same sweep on
+Blood Gulch (rebaked) and on Valhalla: Valhalla's sun rising in the
+north-east-ish morning and setting at 40 degrees north's equinox hours,
+its texels losing the baked sun as the shadows turn, its haze dimming.
 
 ## Related
 

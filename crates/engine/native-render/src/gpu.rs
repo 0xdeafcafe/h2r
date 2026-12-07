@@ -936,13 +936,18 @@ impl GpuWorld {
         // dynamic-live-gi.md, "Sky light") on the arm's sun.
         let live_bounce = self.programs.as_ref().and_then(ProgramSet::live_bounce).filter(|_| exposure.is_some());
         let shape = live_bounce.map(|lb| crate::atmosphere::shape(to_sun, lb.authored_sun()));
-        // The moon's light is its own colour, not the atmosphere's sun.
-        let tint = shape.map(|s| light.moon.unwrap_or(s.sun));
+        // The moon's light is its own colour, not the atmosphere's sun,
+        // with or without the bundle's atmosphere (a family's level reads
+        // it too: day-night.md, "Other games").
+        let tint = shape.map(|s| light.moon.unwrap_or(s.sun)).or(light.moon);
         // The painted sky, the fog and the clouds follow the true sun
-        // (atmosphere::SkyTint), under the live light alone; at the
-        // authored sun the tint is 1 and no pass draws it.
-        let moved = live_bounce.filter(|lb| shape.is_some() && to_sun != lb.authored_sun());
-        crate::atmosphere::note_tint(moved.map(|lb| crate::atmosphere::tint(to_sun, lb.authored_sun())));
+        // (atmosphere::SkyTint), under the live light alone, from the sun
+        // the world was lit for: the bundle's, else the tag's (a converted
+        // Halo 1 level's sun bake, a Halo 3 level's sky). At that sun the
+        // tint is 1 and no pass draws it.
+        let authored = live_bounce.map(|lb| lb.authored_sun()).or_else(crate::sun_live::noted_tag);
+        let moved = authored.filter(|a| to_sun != *a);
+        crate::atmosphere::note_tint(moved.map(|a| crate::atmosphere::tint(to_sun, a)));
         let mut block = crate::sun_world::SunBlock::new(view, camera, &cascades, to_light)?.boosted(boost).scaled(strength).exposed(exposure).tinted(tint);
         // A multiview pass (docs/engine/native-render/stereo-single-pass.md):
         // the block holds both eyes' rows, the left's first. The stages

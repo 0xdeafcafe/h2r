@@ -1,0 +1,7 @@
+# Halo 3's Valhalla (`riverworld`; docs/engine/native-render/lighting/day-night.md,
+# "Other games"): a planet's day at about 40 degrees north, so the level
+# has a sunrise, a sunset and a night. North is set from the tag's sun's
+# side, so the noon sun keeps its heading.
+format: 1
+kind: planet
+latitude: 40.0

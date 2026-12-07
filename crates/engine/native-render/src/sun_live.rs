@@ -597,6 +597,13 @@ pub fn note_tag(to_sun: [f32; 3]) {
     live().tag = Some(to_sun);
 }
 
+/// The tag's sun [`note_tag`] last noted: what a game's family turns its
+/// own sun-facing terms from, to [`noted_light`]'s
+/// (docs/engine/native-render/lighting/day-night.md, "Other games").
+pub fn noted_tag() -> Option<[f32; 3]> {
+    live().tag
+}
+
 /// The direction toward the sun to draw for the tag's `tag_to_sun`, on
 /// the map's world.
 pub fn direction(tag_to_sun: [f32; 3]) -> [f32; 3] {

@@ -74,7 +74,7 @@ maps = ["coagulation", "05a_deltaapproach", "05b_deltatowers", "06a_sentinelwall
 [[item]]
 kind = "sky-world"
 source = "alpha.world.yaml"
-maps = ["a30", "a50", "b30", "b40", "c10", "c40", "bloodgulch", "sidewinder", "dangercanyon", "deathisland", "icefields", "gephyrophobia", "infinity", "timberland"]
+maps = ["a30", "a50", "b30", "b40", "c10", "c40", "bloodgulch", "sidewinder", "dangercanyon", "deathisland", "icefields", "gephyrophobia", "infinity", "timberland", "h1_bloodgulch"]
 
 [[item]]
 kind = "sky-world"
@@ -85,6 +85,11 @@ maps = ["03a_oldmombasa", "03b_newmombasa", "headlong", "terminal", "turf"]
 kind = "sky-world"
 source = "zanzibar.world.yaml"
 maps = ["zanzibar"]
+
+[[item]]
+kind = "sky-world"
+source = "valhalla.world.yaml"
+maps = ["riverworld"]
 
 [[item]]
 kind = "sky-world"

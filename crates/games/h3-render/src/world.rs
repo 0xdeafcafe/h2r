@@ -1072,7 +1072,7 @@ impl ShaderFamily for H3World {
     /// [`H3World::frame_write`]'s, which is not live.
     fn lights_write(&self, eye: [f32; 3], published: Option<&native_render::local_shadows::Published>) -> Option<Write> {
         let slots = published.map(|p| &*p.slots);
-        Some((self.lights.list.clone(), 0, crate::lights::bytes(&crate::lights::current(), eye, slots, true)))
+        Some((self.lights.list.clone(), 0, crate::lights::bytes(&crate::lights::current(), eye, slots, true, crate::day::Day::now(false))))
     }
 
     /// Whether `material` draws as a Halo 3 look.
@@ -1153,7 +1153,7 @@ impl ShaderFamily for H3World {
         let camera = self.camera();
         *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(camera);
         let eye = eye_of(view);
-        let lights = crate::lights::bytes(&crate::lights::current(), [eye[0], eye[1], eye[2]], None, false);
+        let lights = crate::lights::bytes(&crate::lights::current(), [eye[0], eye[1], eye[2]], None, false, None);
         vec![
             self.view_write(view),
             (self.camera.clone(), 0, bytemuck::cast_slice(&camera.bytes()).to_vec()),

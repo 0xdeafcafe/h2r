@@ -1656,6 +1656,10 @@ impl<'a, 'g> Stepped<'a, 'g> {
         // The Dynamic lighting's world stage notes the sun again in this walk,
         // so a walk with none draws no glare.
         crate::glamour::note_sun(None);
+        // So are the live light and the sky's tint: a walk under Retail
+        // leaves the fog, the clouds and a family's day words as authored.
+        crate::sun_live::note_light(None);
+        crate::atmosphere::note_tint(None);
         crate::glamour::note_enabled(options.glamour == Glamour::On);
         // The guest's shadow maps are tiles at `shadow_scale` of the guest's
         // size ("Shadows"): the map target is made at least that big.
