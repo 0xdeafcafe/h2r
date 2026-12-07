@@ -314,14 +314,14 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
 
 fn open(app: &mut App, p: &P) -> Reply {
     let discard = p.bool("discard")?;
-    let given: Vec<&str> = ["map", "path", "package", "playlists"]
+    let given: Vec<&str> = ["map", "path", "package", "playlists", "level"]
         .into_iter()
         .filter(|k| p.has(k))
         .collect();
     let [what] = given[..] else {
         return Err(err(
             code::INVALID_PARAMS,
-            "doc.open takes one of map, path, package, playlists",
+            "doc.open takes one of map, path, package, playlists, level",
         ));
     };
     let (doc, log) = match what {
@@ -336,6 +336,13 @@ fn open(app: &mut App, p: &P) -> Reply {
             (
                 ToolKind::Scenario,
                 run(app, Action::SelectMap(name.to_owned()), discard)?,
+            )
+        }
+        "level" => {
+            let (kind, path, stem) = store_level(app, p.str("level")?)?;
+            (
+                ToolKind::Scenario,
+                run(app, Action::OpenContent { kind, path, map: stem }, discard)?,
             )
         }
         "path" => {
@@ -370,6 +377,24 @@ fn open(app: &mut App, p: &P) -> Reply {
     }
     let out = json!({ "doc": doc_name(doc), "name": name_of(app, doc), "log": log });
     Ok(out)
+}
+
+/// A `level` param, `<game>:<stem>` (`halo3:guardian`), as the content
+/// source that holds it: the level the tag store builds, opened as the
+/// Open level picker's card opens it (`app::store_levels`).
+fn store_level(app: &mut App, level: &str) -> Result<(cmd_import::Kind, PathBuf, String), RpcError> {
+    let bad = || err(code::INVALID_PARAMS, format!("level {level:?} is <game>:<map>, such as halo3:guardian"));
+    let (game, stem) = level.split_once(':').ok_or_else(bad)?;
+    let kind = match game {
+        "halo3" => cmd_import::Kind::Halo3Xbox,
+        _ => return Err(bad()),
+    };
+    app.poll_content();
+    let source = app
+        .content()
+        .and_then(|f| f.scan.sources.iter().find(|s| s.kind == kind))
+        .ok_or_else(|| err(code::REFUSED, format!("no {game} source in the content folder (content.sources lists them)")))?;
+    Ok((kind, source.path.clone(), stem.to_owned()))
 }
 
 /// The Scripts tool writes nothing (docs/apps/studio/rich-editors.md, slice H3).
