@@ -65,7 +65,9 @@ open floor at the live sun over the sun the world was lit for
 the night's floor), noted each Dynamic frame (`GpuWorld::sun_frame`). A
 world with no sun of ours stands the sky's sun in at 50 degrees up
 (`sky_visibility::STAND_IN_SUN`): with no time set the sky term is
-`OPEN_SKY`; a time moves the live sun from it on the map's world, the sky
+`OPEN_SKY`.
+
+A time moves the live sun from it on the map's world, the sky
 term, the objects' sky and the painted sky's tint with it, and at night
 the world falls to the night's floor (`GpuWorld::sky_frame`). Nothing casts
 until the bake names the sun. The world reloads when the bake ends and the bounce

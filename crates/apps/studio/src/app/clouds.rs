@@ -575,12 +575,52 @@ pub fn plan_add(app: &mut App) -> Result<SavePlan, String> {
 }
 
 /// Writes [`plan_add`]'s plan; answers where. The map draws the layer from
-/// its next build.
+/// its next build; on a paired game the cover a Remove hid comes back now.
 pub fn add(app: &mut App) -> Result<String, String> {
     let plan = plan_add(app)?;
     sky_tags::write(&plan)?;
     forget(app);
+    unhide(app);
     Ok(format!("Added {}: {} draws it from its next build", plan.file.display(), plan.map))
+}
+
+/// The plan that takes the map's `clds` tag away (`sky_tags::plan_remove`):
+/// the item that gives it names the map no more. Refused when no item
+/// gives the map one.
+pub fn plan_remove(app: &mut App) -> Result<SavePlan, String> {
+    let t = find(app)?;
+    let item = t.item.ok_or_else(|| format!("no content/sky item gives {} a clds tag: there is nothing to remove", t.map))?;
+    sky_tags::plan_remove(&t.map, &item, CLDS)
+}
+
+/// Writes [`plan_remove`]'s plan. The map draws no clouds from its next
+/// build; on a paired game the layer is hidden now, by a `clouds.coverage`
+/// of 0 over the tag in force (noted in `EnvState::cloud_live`, so Add, a
+/// cover change or another map takes it back).
+pub fn remove(app: &mut App) -> Result<String, String> {
+    let plan = plan_remove(app)?;
+    sky_tags::write(&plan)?;
+    forget(app);
+    app.pairing.environment.draft.clouds.clear();
+    let live = app.pairing.published.is_some();
+    if live {
+        let name = param_of(COVERAGE);
+        app.pairing.engine.set_param(&name, Some(0.0));
+        if !app.pairing.environment.cloud_live.contains(&name) {
+            app.pairing.environment.cloud_live.push(name);
+        }
+    }
+    let now = if live { "; the game hides them now" } else { "" };
+    Ok(format!("Removed: {} draws no clouds from its next build{now}", plan.map))
+}
+
+/// Takes back the cover a [`remove`] put over the paired game's layer.
+fn unhide(app: &mut App) {
+    let name = param_of(COVERAGE);
+    if app.pairing.environment.cloud_live.contains(&name) {
+        app.pairing.engine.set_param(&name, None);
+        app.pairing.environment.cloud_live.retain(|n| *n != name);
+    }
 }
 
 /// The `clouds.*` render overrides set on the paired game (`clouds.set`),

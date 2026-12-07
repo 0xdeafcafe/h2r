@@ -241,6 +241,43 @@ fn clouds_save_plans_the_maps_clds_source() {
     assert_eq!(code_of(api.call(&mut app, m::CLOUDS_SAVE, json!({}))), code::REFUSED, "nothing changed");
 }
 
+/// `clouds.save {remove}` takes the map out of the item that gives it its
+/// `clds` tag (a plan first, written with `write`); `add` then takes the
+/// source the remove left back as it was. `env.set {world_tag}` does the
+/// same for the `wrld` tag.
+#[test]
+fn clouds_and_world_are_removed_and_added_back() {
+    let t = Temp::new("world-clouds-remove");
+    let (mut app, mut api) = ready(&t);
+    let sky = t.0.join("sky");
+    std::fs::create_dir_all(&sky).unwrap();
+    std::fs::write(sky.join("package.toml"), "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n").unwrap();
+    app.pairing.engine.sky_package = Some(sky.clone());
+    assert_eq!(code_of(api.call(&mut app, m::CLOUDS_SAVE, json!({"remove": true}))), code::REFUSED, "no item to remove");
+    call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"add": true, "write": true}));
+    let source = std::fs::read_to_string(sky.join("tags/example.clds.yaml")).unwrap();
+    assert_eq!(code_of(api.call(&mut app, m::CLOUDS_SAVE, json!({"add": true, "remove": true}))), code::REFUSED);
+    let plan = call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"remove": true}));
+    assert_eq!(plan["written"].as_bool(), Some(false));
+    assert!(std::fs::read_to_string(sky.join("package.toml")).unwrap().contains("example"), "a plan writes nothing");
+    call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"remove": true, "write": true}));
+    let manifest = std::fs::read_to_string(sky.join("package.toml")).unwrap();
+    assert!(!manifest.contains("example.clds"), "{manifest}");
+    assert!(sky.join("tags/example.clds.yaml").is_file(), "the source stays for Add");
+    call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"add": true, "write": true}));
+    assert!(std::fs::read_to_string(sky.join("package.toml")).unwrap().contains("source = \"tags/example.clds.yaml\""));
+    assert_eq!(std::fs::read_to_string(sky.join("tags/example.clds.yaml")).unwrap(), source, "taken back as it was");
+
+    let v = call(&mut api, &mut app, m::ENV_SET, json!({"world_tag": "add"}));
+    assert!(v["world_tag_said"].as_str().unwrap().contains("Added"), "{v}");
+    assert!(std::fs::read_to_string(sky.join("package.toml")).unwrap().contains("tags/example.wrld.yaml"));
+    let v = call(&mut api, &mut app, m::ENV_SET, json!({"world_tag": "remove"}));
+    assert!(v["world_tag_said"].as_str().unwrap().starts_with("Removed"), "{v}");
+    assert!(!std::fs::read_to_string(sky.join("package.toml")).unwrap().contains("wrld"));
+    assert_eq!(code_of(api.call(&mut app, m::ENV_SET, json!({"world_tag": "remove"}))), code::REFUSED, "nothing left to remove");
+    assert_eq!(code_of(api.call(&mut app, m::ENV_SET, json!({"world_tag": "drop"}))), code::INVALID_PARAMS);
+}
+
 /// Save to map for the sky light: the plan names the map's `sky-light`
 /// item; written, the set atmosphere dials are in its file; a dial sent
 /// and not yet answered holds the save back; a map with no item gets one.

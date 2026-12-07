@@ -27,8 +27,8 @@ const GET: MethodDef = def(
 
 const SET: MethodDef = def(
     m::ENV_SET,
-    "Changes the map's environment (docs/apps/studio/light-lens.md, \"Time of day\"): `time` (hours 0 to 24, a clock such as \"18:30\" or \"6pm\", or a word: dawn 6, sunrise 6.5, morning 9, noon 12, afternoon 15, sunset 17.5, evening 18.5, dusk 19.5, night 22, midnight 0; a static sun stands there, a cycle starts there), `cycle` (static|cycle|scripted), `period_minutes` (above 0, at most 1440), `start_hour`, `strength` (0 to 2), `cloud_cover` (0 clear to 1 overcast, written into the map's `clds` tag with the light its weather moves: a dimmer, greyer sun and a cooler sky light; null: back to its source's), `world` (the map's `wrld` tag: `kind` planet|ring|fixed, then `latitude`, `tilt`, `day`, `day_length_hours`, `axis`, `ring_width` in degrees, days and hours, each null to clear its `own_` bit, and `ring_shadow`), `own_sun` (true: a static map draws the sky's own sun; drops a custom sun), `revert` (the time of day back to what is saved, first) and `save` (last: the time of day through the store, and the `clds` and `wrld` tags' changes into their `content/sky` sources). Studio's viewport previews the change at once; on a paired game the time goes out at the next frame and `sent` says what: the `sun.time` and `sun.time.speed` params, the Sun strip's `render.sun` and Lighting Dynamic when it was chosen (null with no game); a tag change is a tag edit, in the open map's tag (live on the game at its next frame) or, while the open map holds none, kept over the source (`tags`: `clouds` and `world`, each `tag` or `draft`). REFUSED with no level open and no game paired, for `time` on a scripted map, for `cycle: cycle` when the game lists no `sun.time.speed`, and for `cloud_cover` or `world` on a map with no such tag (`clouds.save {add}` and the Environment tool's Add world make one); INVALID_PARAMS for a value out of range",
-    r#"{"time?":"hours (0 to 24), a clock (18:30, 6pm) or a word (dawn, noon, evening, night)","cycle?":"static|cycle|scripted","period_minutes?":"number","start_hour?":"number","strength?":"number","cloud_cover?":"number|null","world?":"{kind?,latitude?,tilt?,day?,day_length_hours?,axis?,ring_width?,ring_shadow?}","own_sun?":"boolean","revert?":"boolean","save?":"boolean"}"#,
+    "Changes the map's environment (docs/apps/studio/light-lens.md, \"Time of day\"): `time` (hours 0 to 24, a clock such as \"18:30\" or \"6pm\", or a word: dawn 6, sunrise 6.5, morning 9, noon 12, afternoon 15, sunset 17.5, evening 18.5, dusk 19.5, night 22, midnight 0; a static sun stands there, a cycle starts there), `cycle` (static|cycle|scripted), `period_minutes` (above 0, at most 1440), `start_hour`, `strength` (0 to 2), `cloud_cover` (0 clear to 1 overcast, written into the map's `clds` tag with the light its weather moves: a dimmer, greyer sun and a cooler sky light; null: back to its source's), `world` (the map's `wrld` tag: `kind` planet|ring|fixed, then `latitude`, `tilt`, `day`, `day_length_hours`, `axis`, `ring_width` in degrees, days and hours, each null to clear its `own_` bit, and `ring_shadow`), `world_tag` (`add`: the map gets its own `wrld` tag, `tags/<map>.wrld.yaml` and an item naming it alone, the one a remove left taken back as it is; `remove`: the item that gives it names the map no more, so from its next build the map is a planet whose noon sun is the sky's; `world_tag_said` says what was written; not with `world` in the same call), `own_sun` (true: a static map draws the sky's own sun; drops a custom sun), `revert` (the time of day back to what is saved, first) and `save` (last: the time of day through the store, and the `clds` and `wrld` tags' changes into their `content/sky` sources). Studio's viewport previews the change at once; on a paired game the time goes out at the next frame and `sent` says what: the `sun.time` and `sun.time.speed` params, the Sun strip's `render.sun` and Lighting Dynamic when it was chosen (null with no game); a tag change is a tag edit, in the open map's tag (live on the game at its next frame) or, while the open map holds none, kept over the source (`tags`: `clouds` and `world`, each `tag` or `draft`). REFUSED with no level open and no game paired, for `time` on a scripted map, for `cycle: cycle` when the game lists no `sun.time.speed`, and for `cloud_cover` or `world` on a map with no such tag (`clouds.save {add}` and the Environment tool's Add world make one); INVALID_PARAMS for a value out of range",
+    r#"{"time?":"hours (0 to 24), a clock (18:30, 6pm) or a word (dawn, noon, evening, night)","cycle?":"static|cycle|scripted","period_minutes?":"number","start_hour?":"number","strength?":"number","cloud_cover?":"number|null","world?":"{kind?,latitude?,tilt?,day?,day_length_hours?,axis?,ring_width?,ring_shadow?}","world_tag?":"add|remove","own_sun?":"boolean","revert?":"boolean","save?":"boolean"}"#,
     r#"{"...":"env.get's answer","sent":"{params:[{name,value}],sun,lighting}|null","tags":"{clouds:tag|draft|null,world:tag|draft|null}","saved_to":"string|null","tags_saved":"[string]"}"#,
     r#"{"time":17.5,"cycle":"static"}"#,
 );
@@ -121,6 +121,17 @@ fn set(app: &mut App, p: &P) -> Reply {
             Some(c)
         }
     };
+    // `world_tag`: give the map its own `wrld` tag, or take it away.
+    let world_tag_op = match p.opt_str("world_tag")? {
+        None => None,
+        Some(op @ ("add" | "remove")) => {
+            if p.get("world").is_some() {
+                return Err(err(code::INVALID_PARAMS, "world_tag and world are separate calls: add or remove the tag, then edit it"));
+            }
+            Some(op.to_owned())
+        }
+        Some(other) => return Err(err(code::INVALID_PARAMS, format!("world_tag is add or remove, not {other:?}"))),
+    };
     let world = match p.get("world") {
         None => None,
         Some(w) => {
@@ -144,6 +155,11 @@ fn set(app: &mut App, p: &P) -> Reply {
         return Err(refused("this game lists no sun.time.speed: it has no day/night cycle"));
     }
 
+    let world_tag_said = match world_tag_op.as_deref() {
+        Some("add") => Some(world_tag::add(app).map_err(refused)?),
+        Some(_) => Some(world_tag::remove(app).map_err(refused)?),
+        None => None,
+    };
     let state = &mut app.pairing.environment;
     state.hour = match doc.kind {
         CycleKind::Cycle => doc.start_hour,
@@ -182,6 +198,7 @@ fn set(app: &mut App, p: &P) -> Reply {
     v["tags"] = json!({"clouds": cloud_wrote, "world": world_wrote});
     v["saved_to"] = json!(saved_to);
     v["tags_saved"] = json!(tags_saved);
+    v["world_tag_said"] = json!(world_tag_said);
     Ok(v)
 }
 

@@ -1,7 +1,8 @@
 //! The Map home's Environment tool (docs/apps/studio/light-lens.md). The
 //! sky is the page's subject: the day as a bar of sky with the sun on its
 //! arc, the times of day as tiles, then one section at a time behind icon
-//! tabs (Sun, Sky, Clouds, World, Fog, Bounce, Bake, More). Every value
+//! tabs (Sun, Sky, Clouds, World, Fog, Bounce, Bake, More). Clouds is the
+//! Clouds editor inline (`ui::clouds_editor::inline`). Every value
 //! is set by dragging something that looks like it
 //! (docs/apps/studio/design-standards.md, "Visual tools"): a bar's fill, a
 //! dial, the ball, a swatch, a tile. Clouds and World edit the map's
@@ -19,7 +20,7 @@
 //! show, and a section of live dials offers the scenario's run action.
 use dear_imgui_rs::{Ui, WindowFlags};
 
-use super::controls::{self, Mark, Thumb, ToolItem};
+use super::controls::{self, Mark, ToolItem};
 use crate::app::App;
 use crate::app::{clouds, sky_tags, world_tag};
 use crate::play::engine::Lighting;
@@ -129,7 +130,10 @@ pub(super) fn valued(d: &Dial) -> bool {
 /// the day's sky and its presets, the section tabs and the section
 /// shown (Clouds and World are the map's `clds` and `wrld` tags). `run` is the scenario's run action's name (`Start round`,
 /// `Run mission`) for the no-game state.
-pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) -> Option<Request> {
+pub fn draw(
+    ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool, gpu: &mut crate::viewport::Gpu<'_>,
+    clouds_ui: &mut super::clouds_editor::CloudsEditorUi,
+) -> Option<Request> {
     app.pairing.engine.params_wanted = true;
     let paired = app.pairing.published.is_some();
     let live = paired && offered && app.pairing.engine.params.is_some();
@@ -153,12 +157,14 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) 
     match st.tab {
         Tab::Sun => super::light_env::sun(ui, app),
         Tab::Clouds => {
-            // The covers and the door to the 3D editor, then the tag.
-            super::light_env::cloud_presets(ui, app);
-            clouds_editor(ui, app);
+            // Where the tag lives (Add, Remove), the covers, then the
+            // Clouds editor itself: the layer in 3D, its styles, handles,
+            // wind and light (docs/apps/studio/design-standards.md,
+            // "Visual tools"), and Save.
             let mut said = None;
             if super::light_sky::clouds_head(ui, app, &mut said) {
-                said = super::light_sky::cloud_rows(ui, app, &mut st.sky).or(said);
+                super::light_env::cloud_presets(ui, app);
+                super::clouds_editor::inline(ui, app, clouds_ui, gpu);
                 tag_save_row(ui, app, st, Saving::Clouds);
             }
             if said.is_some() {
@@ -288,26 +294,6 @@ fn needs_game(ui: &Ui, run: &str, paired: bool, offered: bool) -> Option<Request
         Some(&format!("{run}###light-start")),
     );
     start.then_some(Request::Start)
-}
-
-/// The cloud layer as one picture of the sky now under its cover: the
-/// door to the Clouds editor (`ui::clouds_editor`, the layer in 3D with
-/// its styles and handles), as `light_sky::editor_button` opens it. Drawn
-/// only for a map with a cloud layer.
-fn clouds_editor(ui: &Ui, app: &mut App) {
-    let Some((cover, _)) = clouds::cover(app) else {
-        return;
-    };
-    let hour = app.pairing.environment.hour_now(std::time::Instant::now());
-    let width = ui.content_region_avail()[0].clamp(120.0, 320.0);
-    let tip = "Open the Clouds editor: the clouds drawn in 3D; pick a style, drag the layer and its handles";
-    let tile = [Thumb::new("light-clouds-editor", "Clouds editor", tip)];
-    let picked = controls::thumbnail_grid(ui, &tile, None, [width, 120.0], |dl, _, a, b| {
-        controls::sky_thumb(dl, a, b, hour / 24.0, cover);
-    });
-    if picked.is_some() {
-        clouds::open_editor(app);
-    }
 }
 
 fn file_name(path: &str) -> &str {

@@ -95,8 +95,8 @@ const CLOUDS_SET: MethodDef = def(
 
 const CLOUDS_SAVE: MethodDef = def(
     m::CLOUDS_SAVE,
-    "Save the map's cloud layer, its `clds` tag (docs/apps/studio/light-lens.md, \"Clouds and the world as tags\"; docs/engine/native-render/post/clouds.md, \"The cloud tag\"): the layer now (the open map's tag as edited, or the fields kept over the source while the open map holds none) into the source of the `content/sky` item that gives the map its tag (`tags/<name>.clds.yaml`, the package the game read, else the checkout's). Only the fields that differ from the source change, each `fields` line in place, comments kept; `shared_with` names the other maps the item takes, which change too. `add: true` on a map no item takes plans its own: `tags/<map>.clds.yaml` from the open map's layer (else the defaults) and an item naming the map alone added last to `package.toml`; the map draws it from its next build. Without `write` it answers the plan (`map`, `file`, `new_item`, `changes`, `files` with `before` and `after`); `write: true` writes it, refused when a file changed since. No game needed. REFUSED with no level open and no game paired, with no item for the map (without `add`), with an item already (with `add`), with nothing changed, or when the source would not read back as the layer",
-    r#"{"write?":"boolean","add?":"boolean"}"#,
+    "Save the map's cloud layer, its `clds` tag (docs/apps/studio/light-lens.md, \"Clouds and the world as tags\"; docs/engine/native-render/post/clouds.md, \"The cloud tag\"): the layer now (the open map's tag as edited, or the fields kept over the source while the open map holds none) into the source of the `content/sky` item that gives the map its tag (`tags/<name>.clds.yaml`, the package the game read, else the checkout's). Only the fields that differ from the source change, each `fields` line in place, comments kept; `shared_with` names the other maps the item takes, which change too. `add: true` on a map no item takes plans its own: `tags/<map>.clds.yaml` from the open map's layer (else the defaults) and an item naming the map alone added last to `package.toml`; the map draws it from its next build (a source a `remove` left, `tags/<map>.clds.yaml` with no item, is taken back as it is). `remove: true` plans the opposite: the item that gives the map its tag names it no more (an item of the map alone goes from `package.toml`; its source stays), so the map draws no clouds from its next build; written, a paired game hides the layer at once (`clouds.coverage` 0 over the tag, taken back by `add`). Without `write` it answers the plan (`map`, `file`, `new_item`, `changes`, `files` with `before` and `after`); `write: true` writes it, refused when a file changed since. No game needed. REFUSED with no level open and no game paired, with no item for the map (without `add`, or with `remove`), with an item already (with `add`), with an item whose `maps` is a scope (with `remove`), with both `add` and `remove`, with nothing changed, or when the source would not read back as the layer",
+    r#"{"write?":"boolean","add?":"boolean","remove?":"boolean"}"#,
     r#"{"written":"boolean","map":"string","file":"string","new_item":"boolean","changes":"[string]","files":"[{path,new,before,after}]","shared_with":"string|null"}"#,
     r#"{"write":true}"#,
 );
@@ -344,12 +344,35 @@ fn light_set(app: &mut App, p: &P) -> Reply {
 /// `write`.
 fn clouds_save(app: &mut App, p: &P) -> Reply {
     let add = p.bool("add")?;
-    let plan = if add { clouds::plan_add(app) } else { clouds::plan_save(app) }.map_err(|why| err(code::REFUSED, why))?;
+    let remove = p.bool("remove")?;
+    if add && remove {
+        return Err(err(code::REFUSED, "add and remove are each other's opposite: pass one"));
+    }
     let write = p.bool("write")?;
+    let shared = clouds::find(app).ok().and_then(|t| t.item.and_then(|i| i.shared(&t.map)));
+    if remove {
+        let plan = clouds::plan_remove(app).map_err(|why| err(code::REFUSED, why))?;
+        if write {
+            clouds::remove(app).map_err(|why| err(code::REFUSED, why))?;
+        }
+        let mut v = plan.json();
+        v["written"] = json!(write);
+        v["shared_with"] = json!(shared);
+        return Ok(v);
+    }
+    if add && write {
+        let plan = clouds::plan_add(app).map_err(|why| err(code::REFUSED, why))?;
+        clouds::add(app).map_err(|why| err(code::REFUSED, why))?;
+        let mut v = plan.json();
+        v["written"] = json!(true);
+        v["shared_with"] = json!(null);
+        return Ok(v);
+    }
+    let plan = if add { clouds::plan_add(app) } else { clouds::plan_save(app) }.map_err(|why| err(code::REFUSED, why))?;
     if write {
         sky_tags::write(&plan).map_err(|why| err(code::REFUSED, why))?;
     }
-    let shared = clouds::find(app).ok().and_then(|t| t.item.and_then(|i| i.shared(&t.map)));
+    let shared = if add { None } else { shared };
     if write {
         clouds::wrote(app);
     }
