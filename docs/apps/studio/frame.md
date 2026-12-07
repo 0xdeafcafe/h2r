@@ -93,19 +93,17 @@ share.
 
 ## Controls
 
-Every control of a bar, a header, a strip or the drawer row is one of
-these kinds, drawn by its helper in `ui/controls.rs`. One kind has one look
-and one meaning; nothing else on those rows is clickable.
+Bar controls use one helper per kind. The standard specifies their colours, states and dimensions. [Studio design standards](design-standards.md)
 
-| Kind | Looks like | Means | Helper |
-|---|---|---|---|
-| Breadcrumb, tab, segmented control | dim text; the selected item in full with a 2 pt accent bar under it. Breadcrumbs are split by a faint stroked chevron | follow the editor path or pick a view | `breadcrumb`, `crumb_separator`, `tab`, `segmented` |
-| Action | a verb on a raised, bordered button; a lesser verb is a ghost button. The scenario run action is the pane's one accent-filled button | do it now | `action`, `ghost`, `primary_action_off` |
-| Menu, dropdown | a ghost button, the text and a stroked chevron. Editor values fill their field column as a raised field button | opens a list | `menu`, `field_menu`, `menu_pill` |
-| Picker | a ghost button ending in **…** | opens a dialog; never `< x >` arrow rows | `picker` |
-| Status read-out | text, no frame; not clickable. One that opens something is a menu | says a state | `readout` |
-| Toggle | a checkbox or a switch | on or off | `toggle`, `switch` |
-| Tool | an icon or a label, dim at rest, the soft accent fill while active. Icon tools also show a tooltip; one that opens a list has a small chevron | select a viewport editing tool | `named_tool`, `tool` |
+| Kind | Meaning | Helper in `ui/controls.rs` |
+|---|---|---|
+| Breadcrumb, tab, segmented control | Follow the editor path or choose a view | `breadcrumb`, `crumb_separator`, `tab`, `segmented` |
+| Action | Perform the named verb immediately | `ghost` on bars, `primary_action_off` for the scenario run command, `action` in forms |
+| Menu | Open a list | `menu`, `status_menu`, `field_menu` for inspector values |
+| Picker | Open a dialog or placement chooser | `picker` |
+| Status | Read the current state | `readout` |
+| Toggle | Turn a setting on or off | `toggle`, `switch` |
+| Tool | Select a viewport editing tool | `named_tool`, `tool` |
 
 A label cut to fit ends in **…** (`controls::fit_text`), with the whole
 text as its tooltip; the gate reads it as cut, not as a picker.
@@ -201,43 +199,17 @@ Adding the link is one undo step. See
 
 ## Surfaces and controls
 
-Studio uses warm dark surfaces (R > G > B in every neutral) and one warm
-accent for the current tool, current tab, focus and the primary action.
-Green, amber, red and blue always have a word beside them.
-
-| Surface, dark to light | `theme::` | rgb | Used for |
-|---|---|---|---|
-| Canvas | `BG` (`CHROME`, `BAR_BG`, `STATUS_BG` alias it) | 27,25,24 | swapchain clear (`theme::clear_colour`), empty dock space, menu bar, bar, chain row, drawer row, the gutter between panes |
-| Well | `INPUT` | 29,27,26 | text input, number field, search, checkbox box, preview, terminal, code; only inside a pane |
-| Pane | `PANEL` | 37,35,33 | every pane, a card on the canvas |
-| Popup | `POPUP` | 46,43,41 | popup, menu list, tooltip, toast, palette |
-| Raised | `RAISED`, `RAISED_HOVER`, `RAISED_PRESS` | 52,49,46 / 61,58,54 / 70,66,62 | secondary button, combo, field button, card on a pane |
-
-Lines are `RULE` (section and table lines inside a pane) and
-`RULE_STRONG` (popup borders, scrollbar grab); wells have a 1 pt
-`CONTROL_BORDER`. Text is `TEXT`, `DIM` (labels, unselected tabs, icons
-at rest) or `FAINT` (placeholders, counts, units). Rows lift with opaque
-fills, pre-mixed because the renderer blends in linear light: `HOVER`,
-`PRESS`, `SELECT` (the accent at 10 %) and `SELECT_HOVER`, so hover and
-selection never stack; a selected list row adds a 2 pt accent bar.
-
-`ACCENT_SOFT` fills an active tool. States are `OK`, `WARN`, `ERROR` and
-`INFO`, each with a `*_SOFT` fill for banners and chips; red is only for
-something that failed or will destroy work. `MODAL_DIM` dims behind a
-modal, `SCRIM` sits under text on the viewport and `SHADOW` colours a
-floating thing's shadow. The test `palette_contrast` holds the contrast
-ratios on `PANEL` and `POPUP`, and `ui_colours_come_from_the_theme` keeps
-colour literals in `theme.rs`.
+The global bar shares the canvas colour. The viewport toolbar shares the pane colour. Their controls use the same neutral hover, press and selection surfaces. [Studio design standards](design-standards.md)
 
 | Size | Value |
 |---|---|
 | Type | Inter: caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, title SemiBold 16, hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. Wrapped text goes through `theme::paragraph` at a pitch of 1.45 times its size (19 for 13 pt, 17 for 12 pt) |
 | Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts), 20 (Home's cards), 22 (an empty state's tile); one glyph per meaning in `theme::icon` |
 | Controls and rows | 26 high comfortable, 22 compact (`theme::control_h`, `theme::row_h`); form rows 30 or 24 apart; the one bar row (global bar and chain row) 32 (`BAR`), viewport strip and bench head rows 34 (`STRIP_H`), drawer row 30 (`DRAWER_ROW`), status bar 22, their ends padded 10 |
-| Radius | controls, tab hover and the segmented thumb 7, check box 5, child wells 8, segmented track 9, popup 10, menu rows 6, scrollbar 5, slider grab 6, pill half its height, panes 0 |
-| Spacing, comfortable | item [8, 6], inner [8, 6], window [16, 14], indent 18, section gap 20; button pad x 14 / 12 / 10 (primary, secondary, ghost) |
-| Spacing, compact | item [8, 4], inner [6, 4], window [12, 10], indent 16, section gap 12; button pad x 12 / 10 / 8 |
-| Other spacing | popup [6, 6], cells [6, 3] (every table is compact) |
+| Radius | controls and tabs 4, check box 5, child wells 8, popup 10, menu rows 6, scrollbar 5, slider grab 6, pill half its height, panes 0 |
+| Spacing, comfortable | item [6, 4], inner [6, 4], window [10, 8], indent 16, section gap 14, toolbar pad x 8, raised command pad x 10 |
+| Spacing, compact | item [6, 2], inner [4, 2], window [8, 6], indent 14, section gap 8, toolbar pad x 6, raised command pad x 8 |
+| Other spacing | popup [6, 6], compact table cells [5, 2] |
 
 Two densities, chosen by the surface and never by a setting.
 `theme::density(ui, Density::Compact)` returns a guard that pushes the
@@ -247,11 +219,7 @@ placement inspector), the Library's tag tree and results, tables and the
 Problems list are compact; bars, panels, popups, dialogs and settings are
 comfortable.
 
-Wells (inputs, combos, number fields, the checkbox box) have a 1 pt
-`CONTROL_BORDER`; buttons of every kind and field buttons have none. A
-focused well's border turns accent, with a 3 pt ring (`FOCUS_RING`, the
-accent at 18 %) outside it; keyboard focus on a button draws the ring
-only.
+Wells have a 1 pt border. Keyboard focus draws a 1 pt accent outline inside the control.
 
 The terminal font is JetBrains Mono, which draws box drawing, blocks,
 arrows and geometric shapes, with the Symbols Nerd Font cut merged in for
@@ -262,8 +230,8 @@ strokes (`theme::chevron`), never filled triangles or `>` and `v` text.
 
 | Primitive | Look |
 |---|---|
-| `button` | `Primary` accent fill, `Secondary` raised, `Ghost` no fill until hovered, `Danger` a ghost in red; no border |
-| `icon_button` | `control_h` square, dim glyph; the soft accent fill when on |
+| `button` | `Primary` accent text, `Secondary` raised, `Ghost` a toolbar verb, `Danger` red text |
+| `icon_button` | `control_h` square, dim glyph at rest, blue glyph on a grey fill when selected |
 | `combo`, `field_button` | raised (a combo also bordered), text left at 8, a chevron at the right edge less 12; no arrow square. A combo's name is its preview (`All types`) |
 | `checkbox` | a 16 pt box, the accent with a stroked check when on, the label 8 after |
 | `search` | the well with the search glyph, a ghost × while it has text |

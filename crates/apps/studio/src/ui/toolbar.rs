@@ -1,9 +1,9 @@
 //! The labelled tools shared by the scenario canvas and the test preview.
 //! Secondary tools sit in More. See docs/apps/studio/frame.md.
 
-use dear_imgui_rs::{SliderFlags, StyleVar, Ui};
+use dear_imgui_rs::{SliderFlags, Ui};
 
-use super::layers;
+use super::{controls, layers};
 use crate::app::blockout_tools;
 use crate::app::bsp_areas::{AreaAction, AreaMode};
 use crate::app::{Action, App};
@@ -17,7 +17,7 @@ use crate::viewport::{ANGLE_STEPS, GRID_STEPS, GizmoOp, ViewportView};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tool {
     /// What a click does: move objects, or pick a BSP area and edit its
-    /// geometry (`app::bsp_areas`). The active one is the accent button.
+    /// geometry (`app::bsp_areas`). The active mode stays selected.
     Objects,
     Geometry,
     /// Block-out mode: the level's brushes on a grid (`app::blockout`).
@@ -157,25 +157,40 @@ pub(super) fn draw(
     narrow: bool,
 ) -> Asked {
     let mut asked = Asked::default();
-    let _padding = ui.push_style_var(StyleVar::FramePadding(theme::STRIP_PADDING));
     const COMMON: &[Tool] = &[Tool::Objects, Tool::Move, Tool::Rotate, Tool::Place, Tool::Show];
     const BLOCKOUT: &[Tool] = &[Tool::Blockout, Tool::BlockoutBrush, Tool::BlockoutCut, Tool::BlockoutPlan];
-    let more = super::controls::menu_width(ui, "More");
+    let spacing = ui.clone_style().item_spacing()[0];
+    let more = controls::menu_width(ui, "More") - spacing;
     let available = (right - ui.cursor_screen_pos()[0] - more).max(0.0);
-    let style = ui.clone_style();
-    let button_width = |label: &str| ui.calc_text_size(label)[0] + 2.0 * style.frame_padding()[0] + style.item_spacing()[0];
-    let brush_label = brush_label(&app.blockout.tool);
-    let blockout_width = button_width("Blockout") + button_width("Cut brush") + button_width("Plan") + super::controls::menu_width(ui, &brush_label);
-    let extra: &[Tool] = if app.blockout.on && available >= blockout_width + button_width("Select") { BLOCKOUT } else { &[] };
-    let mut consumed = if extra.is_empty() { 0.0 } else { blockout_width };
+    // Width helpers include the normal item gap. A group boundary replaces
+    // that gap with the rule and both of its margins.
+    let rule_extra = controls::strip_rule_width() - spacing;
+    let blockout_width = controls::button_width(ui, "Blockout")
+        + controls::menu_width(ui, &brush_label(&app.blockout.tool))
+        + controls::switch_width(ui, "Cut brush") + spacing
+        + controls::button_width(ui, "Plan")
+        + rule_extra;
+    let extra: &[Tool] = if app.blockout.on && !narrow
+        && available >= blockout_width + controls::button_width(ui, "Select")
+    {
+        BLOCKOUT
+    } else {
+        &[]
+    };
+    let mut room = available - if extra.is_empty() { 0.0 } else { blockout_width };
     let shown = if narrow {
-        3
+        ((room / (theme::control_h() + spacing)).floor() as usize).min(3)
     } else {
         ["Select", "Move", "Rotate", "Add placement…", "Overlays…"].into_iter()
-            .take_while(|label| {
-                consumed += button_width(label);
-                consumed <= available
-            }).count()
+            .enumerate()
+            .take_while(|(i, label)| {
+                room -= controls::button_width(ui, label);
+                if matches!(*i, 1 | 3) {
+                    room -= rule_extra;
+                }
+                room >= 0.0
+            })
+            .count()
     };
     let common = &COMMON[..shown];
     // The groups of the strip: Select | Move Rotate | Add placement…, then
@@ -192,7 +207,7 @@ pub(super) fn draw(
             if narrow || group_of(tool) == last_group {
                 ui.same_line();
             } else {
-                super::controls::strip_rule(ui);
+                controls::strip_rule(ui);
             }
         }
         drawn = true;
@@ -201,19 +216,18 @@ pub(super) fn draw(
             Tool::Objects if narrow => draw_tool(ui, app, viewport, actions, hint, Tool::Objects),
             Tool::Move | Tool::Rotate if narrow => draw_tool(ui, app, viewport, actions, hint, tool),
             Tool::Objects => {
-                if super::controls::named_tool(ui, "Select", "area-objects", app.areas.mode == AreaMode::Objects) {
+                if controls::named_tool(ui, "Select", "area-objects", app.areas.mode == AreaMode::Objects) {
                     actions.push(Action::Area(AreaAction::Mode(AreaMode::Objects)));
                 }
                 describe(ui, hint, "Select objects, spawns and volumes");
             }
             Tool::Move | Tool::Rotate => {
-                // Each is a named tool: on is the accent fill, never an underline.
                 let (label, id, op, tip) = if tool == Tool::Move {
                     ("Move", "toolbar-transform-0", GizmoOp::Translate, "Move (W)")
                 } else {
                     ("Rotate", "toolbar-transform-1", GizmoOp::Rotate, "Rotate (E)")
                 };
-                if super::controls::named_tool(ui, label, id, viewport.op == op) {
+                if controls::named_tool(ui, label, id, viewport.op == op) {
                     viewport.op = op;
                 }
                 describe(ui, hint, tip);
@@ -221,18 +235,20 @@ pub(super) fn draw(
             _ => draw_tool(ui, app, viewport, actions, hint, tool),
         }
     }
-    for &tool in extra {
-        if drawn {
-            super::controls::strip_rule(ui);
+    for (i, &tool) in extra.iter().enumerate() {
+        if drawn && i == 0 {
+            controls::strip_rule(ui);
+        } else if drawn {
+            ui.same_line();
         }
         drawn = true;
         draw_tool(ui, app, viewport, actions, hint, tool);
     }
     // Overlays… and More sit at the right edge when there is room for both.
     let overlays = common.contains(&Tool::Show);
-    let right_width = more + if overlays { button_width("Overlays…") } else { 0.0 };
+    let right_width = more + if overlays { controls::button_width(ui, "Overlays…") } else { 0.0 };
     let at = right - right_width;
-    if drawn && at > ui.cursor_screen_pos()[0] {
+    if drawn && at >= ui.item_rect_max()[0] + spacing {
         ui.same_line_with_pos(at - ui.window_pos()[0] + ui.scroll_x());
     } else if drawn {
         ui.same_line();
@@ -241,7 +257,7 @@ pub(super) fn draw(
         draw_tool(ui, app, viewport, actions, hint, Tool::Show);
         ui.same_line();
     }
-    if let Some(_popup) = super::controls::menu(ui, "More", "toolbar-more", "Additional viewport tools") {
+    if let Some(_popup) = controls::menu(ui, "More", "toolbar-more", "Additional viewport tools") {
         if narrow {
             if (app.session.is_open() || app.loaded_halo1().is_some()) && ui.menu_item("Find placements…###more-find") {
                 asked.find = true;
@@ -304,7 +320,7 @@ fn draw_tool(
         Tool::Blockout => {
             let on = app.blockout.on;
             let tip = "Block-out: drag on the grid to place a box, click a brush to pick it";
-            if super::controls::named_tool(ui, "Blockout", "blockout-mode", on) {
+            if controls::named_tool(ui, "Blockout", "blockout-mode", on) {
                 if let Err(e) = app.blockout_set_mode(!on, None) {
                     app.info(format!("block-out: {}", e.message));
                 }
@@ -313,16 +329,14 @@ fn draw_tool(
         }
         Tool::BlockoutCut => {
             let off = ui.begin_disabled_with_cond(!app.blockout.on);
-            if super::controls::named_tool(ui, "Cut brush", "blockout-cut", app.blockout.new_cut) {
-                app.blockout.new_cut = !app.blockout.new_cut;
-            }
+            controls::toggle(ui, "Cut brush", "blockout-cut", &mut app.blockout.new_cut);
             describe(ui, hint, "New brushes cut a hole in the geometry");
             drop(off);
         }
         Tool::BlockoutPlan => {
             let off = ui.begin_disabled_with_cond(!app.blockout.on);
             let on = app.plan.tool.kind.is_some();
-            if super::controls::named_tool(ui, "Plan", "blockout-plan-tool", on) {
+            if controls::named_tool(ui, "Plan", "blockout-plan-tool", on) {
                 let kind = if on { None } else { Some(plan_gen::Section::Regions) };
                 app.plan_tool(kind);
             }
@@ -331,7 +345,7 @@ fn draw_tool(
         }
         Tool::BlockoutBrush => {
             let _off = ui.begin_disabled_with_cond(!app.blockout.on);
-            if let Some(_popup) = super::controls::menu(ui, &brush_label(&app.blockout.tool), "blockout-brush", "Choose a brush shape") {
+            if let Some(_popup) = controls::menu(ui, &brush_label(&app.blockout.tool), "blockout-brush", "Choose a brush shape") {
                 for name in blockout_tools::TOOLS {
                     if ui.selectable_config(name).selected(app.blockout.tool == name).build() {
                         app.blockout.tool = name.to_owned();
@@ -466,12 +480,12 @@ fn snap(ui: &Ui, viewport: &mut ViewportView, hint: &mut Option<String>) {
         ui.open_popup("##toolbar-snap");
     }
     if let Some(_popup) = ui.begin_popup("##toolbar-snap") {
-        theme::checkbox(ui, &"Grid##Toggle grid snapping", &mut snap.grid);
+        controls::toggle(ui, "Grid", "Toggle grid snapping", &mut snap.grid);
         ui.same_line_with_pos(theme::TOOL_POPOVER_LABEL);
         if step(ui, hint, "Grid step", "", &mut snap.grid_step, &GRID_STEPS) {
             snap.grid = true;
         }
-        theme::checkbox(ui, &"Angle##Toggle angle snapping", &mut snap.angle);
+        controls::toggle(ui, "Angle", "Toggle angle snapping", &mut snap.angle);
         ui.same_line_with_pos(theme::TOOL_POPOVER_LABEL);
         if step(ui, hint, "Angle step", "°", &mut snap.angle_step, &ANGLE_STEPS) {
             snap.angle = true;
@@ -481,7 +495,7 @@ fn snap(ui: &Ui, viewport: &mut ViewportView, hint: &mut Option<String>) {
 
 /// The Add placement button: its list arms placing a new entry of a block (a
 /// spawn point, a netgame flag, an object from its palette) at the next
-/// click on the level. Lit while one is armed.
+/// click on the level. Its tooltip names the armed placement.
 fn place(ui: &Ui, app: &App, viewport: &mut ViewportView, hint: &mut Option<String>) {
     let armed = viewport.placing.map(|(kind, _)| kind);
     let tip = PLACEABLE
@@ -491,7 +505,7 @@ fn place(ui: &Ui, app: &App, viewport: &mut ViewportView, hint: &mut Option<Stri
             || "Place at the next click on the level".to_owned(),
             |(_, name)| format!("Placing {name}: click on the level"),
         );
-    if super::controls::picker(ui, "Add placement", "viewport-place") {
+    if controls::picker(ui, "Add placement", "viewport-place") {
         ui.open_popup("##toolbar-place");
     }
     describe(ui, hint, &tip);
@@ -590,7 +604,7 @@ fn tool_button(
     active: bool,
     opens: bool,
 ) -> bool {
-    let clicked = super::controls::tool(ui, glyph, id, active, opens);
+    let clicked = controls::tool(ui, glyph, id, active, opens);
     describe(ui, hint, tip);
     clicked
 }

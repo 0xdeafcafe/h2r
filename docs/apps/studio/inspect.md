@@ -62,7 +62,7 @@ placement 3 of the instanced geometry, explained in its definition's own space.
 
 | Address | Made by | Primary lens | Other lenses |
 |---|---|---|---|
-| `game:` (the session's game) | the game pill, **Go to…** | Layers | Values, Targets, Sim, Perf (the Engine bench's rows) |
+| `game:` (the session's game) | the game session menu, **Go to…** | Layers | Values, Targets, Sim, Perf (the Engine bench's rows) |
 | `game:pixel/<view>/<x>,<y>@<frame>` | a Shift-click, or a click that meets nothing | Why (I2); until then Face | Face (the face under it) |
 | `game:face/<bsp>/<c cluster or i placement>/<part>/<triangle>` | an Inspect click, a finding's row | Face | Why (the pixel at its centre) |
 | `game:object/<handle>` | an Inspect click, the Live rows | Live | Contacts when it has a body, Mind when an actor drives it |
@@ -362,7 +362,7 @@ The listing grows so a client can draw a row without a table of its own:
 | Rule | |
 |---|---|
 | Undo | a drag is one step of Studio's undo stack; undo sends the value before it. The game keeps no history |
-| Changed is visible | the Values lens lists changed params first, each with **Reset**; the game pill's menu says `3 values changed` while any is off its default |
+| Changed is visible | the Values lens lists changed params first, each with **Reset**; the game session menu says `3 values changed` while any is off its default |
 | Bake | **Bake into tags** on a row with a `source` writes `patches.add` (`set`) of the field at the tag's value times the scale (or the set value), then resets the param, so the picture does not change. It is one undo step. A row with no source has the action off, with the reason |
 | Never in the sim | a param is read by render stages only. A value the simulation reads (a light the AI sees by, fog that hides a target) is changed as a tag field, not as a param |
 | Retail look | every default draws the retail frame; a param off its default is named on the game's editor plate |

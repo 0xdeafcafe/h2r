@@ -9,7 +9,7 @@
 use dear_imgui_rs::{Condition, StyleColor, StyleVar, Ui, WindowFlags};
 
 use super::controls;
-use super::play::PlayUi;
+use super::play::{LINK_POPUP, PlayUi};
 use crate::app::{Action, App};
 use crate::play::pair::Request;
 use crate::theme::{self, Fonts};
@@ -17,8 +17,6 @@ use crate::update::Restart;
 
 /// The window's padding at its left and right edges.
 pub(super) const EDGE: f32 = theme::BAR_PAD_X;
-/// The game pill's height (`theme::pill_labelled`), centred in the row.
-const PILL_H: f32 = 24.0;
 /// The picker that opens the command bar (Cmd+K).
 const GO_TO: &str = "Go to";
 
@@ -33,7 +31,7 @@ pub(super) const fn height() -> f32 {
 }
 
 /// The room the chain row keeps between the package controls and the game
-/// pill before the pill is dropped.
+/// menu before the menu is hidden.
 const CHAIN_MIN: f32 = 220.0;
 
 /// Draw the bar. A click on a tab is an [`Action`], run with the frame's.
@@ -69,7 +67,7 @@ pub(super) fn draw(
         .size([width, bar_height], Condition::Always)
         .build(|| {
             let _font = ui.push_font(fonts.regular);
-            let row = (theme::BAR - ui.frame_height()) * 0.5;
+            let row = ((theme::BAR - theme::control_h()) * 0.5).round();
 
             // The link keeps the right edge.
             let view = play.play.displayed_link(app);
@@ -79,28 +77,27 @@ pub(super) fn draw(
                     .unwrap_or(&view.text);
                 format!("{headline}\n{summary}")
             });
-            let pill_width = {
+            let session_width = {
                 let _font = issue_label.as_ref().map(|_| ui.push_font(fonts.caption));
                 let label = issue_label.as_deref().unwrap_or(&view.text);
-                controls::menu_pill_width(ui, label)
+                controls::status_menu_width(ui, label)
             };
-            let style = ui.clone_style();
-            let spacing = style.item_spacing()[0];
-            let pad = style.frame_padding()[0] * 2.0;
-            let nav_width: f32 = controls::menu_width(ui, "Workspace") + controls::menu_width(ui, "Engine") + controls::menu_width(ui, "Content") + ui.calc_text_size(format!("{GO_TO}{}", controls::ELLIPSIS))[0]
-                + pad
-                + spacing
+            let spacing = ui.clone_style().item_spacing()[0];
+            let nav_width = controls::button_width(ui, &format!("{GO_TO}{}", controls::ELLIPSIS))
+                + controls::menu_width(ui, "Workspace")
+                + controls::menu_width(ui, "Content")
+                + controls::menu_width(ui, "Engine")
                 + super::package_bar::width(ui, app);
             // "Update ready", "Game out of date", "Restart needed": at the
             // link's left (`update::Update::bar_items`).
             let update_items = app.update.bar_items();
             let update_width: f32 = update_items
                 .iter()
-                .map(|item| ui.calc_text_size(item.label)[0] + pad + spacing)
+                .map(|item| controls::button_width(ui, item.label))
                 .sum();
             let chain_reserve = if app.frame.home { 0.0 } else { CHAIN_MIN };
-            let show_link = width - pill_width - update_width - nav_width - chain_reserve > 2.0 * EDGE;
-            let link_start = width - EDGE - if show_link { pill_width } else { 0.0 };
+            let show_link = width - session_width - update_width - nav_width - chain_reserve > 2.0 * EDGE;
+            let link_start = width - EDGE - if show_link { session_width } else { 0.0 };
             ui.set_cursor_pos([EDGE, row]);
             if controls::picker(ui, GO_TO, "bar-studio") {
                 command = Some(Command::Find);
@@ -138,18 +135,10 @@ pub(super) fn draw(
             if !app.frame.home {
                 // The chain row continues the bar's row, after a hairline,
                 // up to the update items and the link.
-                ui.same_line_with_spacing(0.0, 10.0);
-                let [x, y] = ui.cursor_screen_pos();
-                ui.get_window_draw_list()
-                    .add_line([x, y + 4.0], [x, y + ui.frame_height() - 4.0], theme::RULE)
-                    .build();
-                ui.same_line_with_spacing(0.0, 10.0);
+                controls::strip_rule(ui);
                 let end = if show_link { link_start - update_width } else { width - EDGE };
                 super::chain_row::draw(ui, app, end - spacing);
-                let [wx, wy] = ui.window_pos();
-                ui.get_window_draw_list()
-                    .add_line([wx, wy + theme::BAR - 0.5], [wx + width, wy + theme::BAR - 0.5], theme::RULE)
-                    .build();
+                controls::bar_bottom_rule(ui);
             }
             if !show_link {
                 ui.set_item_tooltip(&view.text);
@@ -160,8 +149,8 @@ pub(super) fn draw(
             let mut x = link_start - update_width;
             for item in &update_items {
                 ui.set_cursor_pos([x, row]);
-                x += ui.calc_text_size(item.label)[0] + pad + spacing;
-                if controls::action(ui, item.label, &format!("update-{:?}", item.kind)) {
+                x += controls::button_width(ui, item.label);
+                if controls::ghost(ui, item.label, &format!("update-{:?}", item.kind)) {
                     restart = Some(item.kind);
                 }
                 ui.set_item_tooltip(&item.tip);
@@ -178,15 +167,15 @@ pub(super) fn draw(
             let clicked = {
                 let _font = issue_label.as_ref().map(|_| ui.push_font(fonts.caption));
                 let label = issue_label.as_deref().unwrap_or(&view.text);
-                ui.set_cursor_pos([link_start, ((theme::BAR - PILL_H) * 0.5).round()]);
-                controls::menu_pill(ui, theme::link_colour(view.tone), label, "link-pill")
+                let height = controls::status_menu_height(ui, label);
+                ui.set_cursor_pos([link_start, ((theme::BAR - height) * 0.5).round()]);
+                controls::status_menu(ui, view.tone, label, "link-pill", ui.is_popup_open(LINK_POPUP))
             };
-            // The one game: its pill is a menu (pair, the Engine bench, the
-            // patches that wait), drawn by `PlayUi::link_popup`.
+            // The session menu holds pairing, the Engine bench and waiting patches.
             if let Some(why) = &view.why {
                 ui.set_item_tooltip(why);
             }
-            play.bar_pill(ui, app, &view, clicked);
+            play.session_menu(ui, app, &view, clicked);
         });
     command
 }

@@ -25,7 +25,7 @@ use crate::ui::controls;
 use crate::app::blockout::{self as bo, Drag};
 use crate::app::blockout_tools::{self as tools, Gesture};
 
-const ACCENT: [f32; 4] = crate::theme::PRIMARY_ACTION;
+const ACCENT: [f32; 4] = crate::theme::ACCENT;
 const GHOST: [f32; 4] = [1.0, 1.0, 1.0, 0.9];
 const CUT: [f32; 4] = [1.0, 0.45, 0.35, 0.95];
 const STAND: [f32; 4] = [0.55, 0.90, 0.60, 0.95];

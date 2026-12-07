@@ -27,7 +27,7 @@ tag editor, and Halo 1 tags are in [click-to-edit.md](../studio/click-to-edit.md
 
 | Part | State | Where |
 |---|---|---|
-| Pairing, game link pill | Built | `studio::play` (`play.rs`, `play/pair.rs`, `play/session.rs`), `game.*` ([agent-api.md](../studio/agent-api/agent-api.md)) |
+| Pairing, game session menu | Built | `studio::play` (`play.rs`, `play/pair.rs`, `play/session.rs`), `game.*` ([agent-api.md](../studio/agent-api/agent-api.md)) |
 | Live objects and players | Built: a binary stream on a second connection, interpolated bind-pose models and player overlays | `agent_proto::live`, `live_mirror::Store`, `studio::play` |
 | Pause, step, resume, go to player, teleport | Built: each step sends its frame | `play.rs`; `session.claim`, `pause`, `step`, `sim.state.set`; `mirror.control` |
 | The game's cameras in the editor | Built: the `camera` layer from the last sealed `FrameScene`, a frustum per game view, Follow, Through its eyes and Game camera | `scene_glue::install_cameras`, `play/presence/camera.rs`, `viewport/mirror.rs`, `geometry::Exact` |

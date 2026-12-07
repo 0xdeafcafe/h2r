@@ -70,7 +70,7 @@ fails until it is removed.
 the same `Headless` the gate uses, writes the PNG and answers the windows
 drawn and the findings ([agent-api.md](agent-api/agent-api.md)). It runs
 under `h2-editor --serve`; the window refuses it. The capture draws with the
-serve loop's game link (`Api::lend`), so the pill and status match the real
+serve loop's game link (`Api::lend`), so the menu and status match the real
 link, and it never starts a game of its own (`PlayUi::auto_start` is off).
 
 ## Not verified

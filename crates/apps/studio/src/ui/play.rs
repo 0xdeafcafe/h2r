@@ -23,7 +23,7 @@ use crate::viewport::{Gpu, ViewportView};
 
 use super::game_view::GameViewUi;
 
-const LINK_POPUP: &str = "##game-link-popup";
+pub(super) const LINK_POPUP: &str = "##game-link-popup";
 const MODE_POPUP: &str = "Start mode";
 const LEVEL_CONTROLS: &str = "level-game-controls";
 
@@ -98,7 +98,7 @@ impl PlayUi {
         });
     }
 
-    pub fn bar_pill(&mut self, ui: &Ui, app: &mut App, view: &LinkView, clicked: bool) {
+    pub fn session_menu(&mut self, ui: &Ui, app: &mut App, view: &LinkView, clicked: bool) {
         self.link_popup(ui, app, view, clicked);
         const ASK: &str = "Playtest";
         if app.pairing.prompt.is_some() && !ui.is_popup_open(ASK) {
@@ -135,8 +135,7 @@ impl PlayUi {
     }
 
     fn link_popup(&mut self, ui: &Ui, app: &mut App, view: &LinkView, clicked: bool) {
-        // The pill is a menu (docs/apps/studio/frame.md, "Controls"): a
-        // click opens this list, never acts by itself.
+        // The session menu opens here in the global bar’s ID scope.
         if clicked {
             ui.open_popup(LINK_POPUP);
         }
@@ -346,13 +345,13 @@ impl PlayUi {
         let campaign = self.preview_kind.is_some_and(|(_, kind)| kind == map::CacheType::Campaign);
         let walkthrough = campaign && self.campaign_walkthrough;
         if running {
-            if super::controls::action(ui, "End test", "end-scenario-test") {
+            if super::controls::ghost(ui, "End test", "end-scenario-test") {
                 app.pairing.input.request_release();
                 self.play.request(Request::Stop);
             }
             if app.pairing.walkthrough {
                 ui.same_line();
-                ui.text_disabled("Campaign walkthrough");
+                super::controls::readout(ui, "Campaign walkthrough", None);
             }
         } else {
             let label = if failure.is_some() {
@@ -384,7 +383,7 @@ impl PlayUi {
         }
         if app.game_window.popped() {
             super::controls::same_line_if_fits(ui, "Snap game back");
-            if super::controls::action(ui, "Snap game back", "game-snap-back") {
+            if super::controls::ghost(ui, "Snap game back", "game-snap-back") {
                 let _ = app.game_window.request(Placement::Docked);
             }
             ui.set_item_tooltip("The game is in its own window: bring it back into this view");

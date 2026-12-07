@@ -1,4 +1,4 @@
-//! Studio uses warm dark surfaces and one warm accent for focus.
+//! Studio uses neutral grey surfaces and one blue interaction accent.
 //! Studio bundles Inter for text, a Lucide subset for icons, JetBrains Mono
 //! for code and the terminal, and a Symbols Nerd Font cut for the
 //! terminal's private-use glyphs (`assets/fonts`, OFL, ISC and MIT
@@ -244,64 +244,65 @@ pub const FOLD_HOVER: [f32; 4] = HOVER;
 const fn rgb(r: u8, g: u8, b: u8) -> [f32; 4] {
     [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0]
 }
+const fn grey(value: u8) -> [f32; 4] {
+    rgb(value, value, value)
+}
 const fn rgba(r: u8, g: u8, b: u8, a: f32) -> [f32; 4] {
     [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, a]
 }
 
 // Surfaces, dark to light: BG (the canvas: the clear, the bars and the
 // gutter between panes) < INPUT (wells, only ever inside a pane) < PANEL
-// (work) < POPUP < RAISED (things to press). Neutrals are warm: R > G > B.
+// (work) < POPUP < RAISED (things to press). Surface tokens use equal sRGB channels.
 // docs/apps/studio/frame.md, "Surfaces and controls".
 
 /// The canvas: the swapchain clear, the empty dock space, the menu bar,
 /// the bar, the chain row, the drawer row and the gutter between panes.
-pub const BG: [f32; 4] = rgb(27, 25, 24);
+pub const BG: [f32; 4] = grey(25);
 /// The menu bar, the bar, the chain row and the drawer row: the canvas.
 pub const CHROME: [f32; 4] = BG;
 /// Every pane (a card on the canvas).
-pub const PANEL: [f32; 4] = rgb(37, 35, 33);
+pub const PANEL: [f32; 4] = grey(35);
 /// Wells: text inputs, number fields, search, a checkbox's box, a preview
 /// well, the terminal, the code editor.
-pub const INPUT: [f32; 4] = rgb(29, 27, 26);
-/// A secondary button, a combo, a field button, a card on a pane, a
-/// segmented thumb.
-pub const RAISED: [f32; 4] = rgb(52, 49, 46);
-pub const RAISED_HOVER: [f32; 4] = rgb(61, 58, 54);
-pub const RAISED_PRESS: [f32; 4] = rgb(70, 66, 62);
+pub const INPUT: [f32; 4] = grey(29);
+/// A secondary button, a combo, a field button or a card on a pane.
+pub const RAISED: [f32; 4] = grey(50);
+pub const RAISED_HOVER: [f32; 4] = grey(60);
+pub const RAISED_PRESS: [f32; 4] = grey(72);
 /// Popups, menu lists, tooltips, toasts and the palette.
-pub const POPUP: [f32; 4] = rgb(46, 43, 41);
+pub const POPUP: [f32; 4] = grey(44);
 /// Section lines inside a pane, table lines.
-pub const RULE: [f32; 4] = rgb(50, 47, 44);
+pub const RULE: [f32; 4] = grey(52);
 /// A popup's border, the scrollbar grab at rest.
-pub const RULE_STRONG: [f32; 4] = rgb(66, 62, 58);
+pub const RULE_STRONG: [f32; 4] = grey(69);
 /// A checkbox's or a switch's border under the pointer.
-pub const BOX_HOVER: [f32; 4] = rgb(104, 98, 92);
+pub const BOX_HOVER: [f32; 4] = grey(105);
 /// The 1 pt border of wells. Buttons have none.
-pub const CONTROL_BORDER: [f32; 4] = rgb(64, 60, 56);
+pub const CONTROL_BORDER: [f32; 4] = grey(65);
 /// The 1 pt border of a control over [`INPUT`] or [`RAISED`].
 pub const CONTROL_BORDER_RAISED: [f32; 4] = CONTROL_BORDER;
-pub const TEXT: [f32; 4] = rgb(240, 235, 227);
+pub const TEXT: [f32; 4] = grey(236);
 /// Placeholders, disabled text, counts, units. Never a sentence.
-pub const FAINT: [f32; 4] = rgb(132, 126, 119);
-/// A selected row: the accent at 10 % over the pane, pre-mixed (with a
-/// 2 pt accent bar on list rows).
-pub const SELECT: [f32; 4] = rgb(58, 50, 44);
+pub const FAINT: [f32; 4] = grey(144);
+/// Opaque grey lift beneath a selection. The label or underline carries the accent.
+pub const SELECT: [f32; 4] = grey(55);
 /// A selected row under the pointer. Opaque, so hover and selection never
 /// stack.
-pub const SELECT_HOVER: [f32; 4] = rgb(67, 56, 48);
+pub const SELECT_HOVER: [f32; 4] = grey(65);
 /// A hovered row, a ghost button under the pointer.
-pub const HOVER: [f32; 4] = rgb(45, 42, 40);
+pub const HOVER: [f32; 4] = grey(45);
 /// A pressed row.
-pub const PRESS: [f32; 4] = rgb(54, 51, 48);
+pub const PRESS: [f32; 4] = grey(59);
 /// The scenario and model viewports' clear (sRGB).
-pub const VIEWPORT_BG: [f32; 4] = rgb(31, 29, 28);
+pub const VIEWPORT_BG: [f32; 4] = grey(30);
 /// The plate under text on the viewport.
-pub const SCRIM: [f32; 4] = rgba(20, 16, 14, 0.60);
+pub const SCRIM: [f32; 4] = rgba(16, 16, 16, 0.60);
 /// The dim behind a modal (`ModalWindowDimBg`).
-pub const MODAL_DIM: [f32; 4] = rgba(20, 16, 14, 0.45);
+pub const MODAL_DIM: [f32; 4] = rgba(16, 16, 16, 0.45);
 /// The colour of a floating thing's shadow rings (each ring sets its own
 /// alpha).
-pub const SHADOW: [f32; 4] = rgb(12, 9, 7);
+pub const SHADOW: [f32; 4] = grey(11);
 /// The status bar's surface: the canvas.
 pub const STATUS_BG: [f32; 4] = CHROME;
 
@@ -530,22 +531,12 @@ pub fn volume_color(kind: scenario_edit::volumes::VolumeKind) -> [f32; 3] {
 /// The edges of the selected volume.
 pub const VOLUME_SELECTED: [f32; 3] = [1.0, 1.0, 1.0];
 
-/// The accent (selection, active tabs, gizmo-adjacent highlights).
-pub const ACCENT: [f32; 4] = rgb(249, 183, 142);
-/// The accent at 14 % over the pane, pre-mixed: an active tool's fill,
-/// the icon tile of a primary empty state, the first Needs-you card.
-pub const ACCENT_SOFT: [f32; 4] = rgb(67, 56, 48);
-/// A pressed raised control. Tools use [`ACCENT_SOFT`]; kept for callers
-/// not yet moved to either.
+/// Interaction accent for primary labels, selection marks and keyboard focus.
+pub const ACCENT: [f32; 4] = rgb(150, 188, 242);
+/// A pressed raised control.
 pub const ACTIVE_CONTROL: [f32; 4] = RAISED_PRESS;
-pub const PRIMARY_ACTION: [f32; 4] = rgb(249, 183, 142);
-pub const PRIMARY_ACTION_HOVER: [f32; 4] = rgb(255, 200, 165);
-pub const PRIMARY_ACTION_PRESS: [f32; 4] = rgb(232, 164, 122);
-/// A disabled primary button: [`PRIMARY_ACTION`] at 0.45 over [`PANEL`], pre-mixed.
-pub const PRIMARY_DISABLED: [f32; 4] = rgb(132, 102, 82);
-pub const PRIMARY_ACTION_TEXT: [f32; 4] = rgb(48, 30, 22);
 /// Labels, secondary text, unselected tabs, icons at rest.
-pub const DIM: [f32; 4] = rgb(178, 171, 163);
+pub const DIM: [f32; 4] = grey(184);
 /// Failed, refused, danger text. Only for something that failed or will
 /// destroy work.
 pub const ERROR: [f32; 4] = rgb(242, 132, 120);
@@ -587,16 +578,17 @@ pub const PANE_GAP: f32 = 1.0;
 pub const LIVE_FRAME: f32 = 2.0;
 /// The status bar height in points.
 pub const STATUS_BAR: f32 = 22.0;
-/// The strip over a document (`ui/doc_header.rs`) and the viewport's tools
-/// (`ui/toolbar.rs`): one row. The padding inside its buttons: 26 pt
-/// controls, 4 pt above and below them in the 34 pt strip.
-pub const STRIP_PADDING: [f32; 2] = [8.0, (CONTROL_H - FONT_SIZE) * 0.5];
+/// Insets on a one-row viewport strip, in logical points.
+pub const STRIP_INSET_X: f32 = 8.0;
+pub const STRIP_INSET_Y: f32 = (STRIP_H - CONTROL_H) * 0.5;
+/// Space between adjacent choices in a segmented control.
+pub const SEGMENT_GAP: f32 = 2.0;
 
 // ---- Shape (docs/apps/studio/frame.md, "Surfaces and controls") ----
 
 /// A control's radius: buttons of every kind, icon buttons, field
 /// buttons, inputs, combos, number fields, a tab's hover fill.
-pub const CONTROL_R: f32 = 7.0;
+pub const CONTROL_R: f32 = 4.0;
 /// A check box's radius.
 pub const CHECK_R: f32 = 5.0;
 /// A child well's radius (`panel_body`, a well inside a pane).
@@ -606,16 +598,11 @@ pub const POPUP_R: f32 = 10.0;
 pub const TOOLTIP_R: f32 = 7.0;
 /// A menu or list row's highlight radius.
 pub const ROW_R: f32 = 6.0;
-/// A segmented control's track and thumb.
-pub const SEGMENT_TRACK_R: f32 = 9.0;
-pub const SEGMENT_THUMB_R: f32 = 7.0;
 /// The scrollbar and its grab (a full pill at size 10); a slider's grab.
 pub const SCROLLBAR_R: f32 = 5.0;
 pub const GRAB_R: f32 = 6.0;
-/// The focus ring: the well's border turns [`ACCENT`] and a 3 pt ring of
-/// the accent at 18 % (pre-mixed over the pane) lies outside it.
-pub const FOCUS_RING: [f32; 4] = rgb(75, 62, 53);
-pub const FOCUS_RING_W: f32 = 3.0;
+/// Keyboard focus is a thin accent outline inside the hit area.
+pub const FOCUS_RING_W: f32 = 1.0;
 
 // ---- Space: two densities, chosen by the surface ----
 
@@ -644,8 +631,10 @@ pub struct Space {
     pub indent_spacing: f32,
     /// The gap above a [`section`] or [`group_header`].
     pub section_gap: f32,
-    /// A button's padding at each side: primary, secondary, ghost.
-    pub button_pad: [f32; 3],
+    /// Padding at each end of a control on a bar.
+    pub bar_control_pad: f32,
+    /// Padding at each end of a raised command in a form.
+    pub raised_button_pad: f32,
 }
 
 impl Density {
@@ -661,7 +650,8 @@ impl Density {
                 cell_padding: [6.0, 3.0],
                 indent_spacing: 16.0,
                 section_gap: 14.0,
-                button_pad: [12.0, 10.0, 8.0],
+                bar_control_pad: 8.0,
+                raised_button_pad: 10.0,
             },
             Density::Compact => Space {
                 control_h: CONTROL_H_COMPACT,
@@ -673,7 +663,8 @@ impl Density {
                 cell_padding: [5.0, 2.0],
                 indent_spacing: 14.0,
                 section_gap: 8.0,
-                button_pad: [10.0, 8.0, 6.0],
+                bar_control_pad: 6.0,
+                raised_button_pad: 8.0,
             },
         }
     }
@@ -735,11 +726,6 @@ pub fn density(ui: &Ui, d: Density) -> DensityGuard {
 /// The room kept clear at the strip's ends, and between its parts.
 pub const STRIP_EDGE: f32 = 6.0;
 pub const STRIP_GAP: f32 = 10.0;
-/// An icon button of the viewport's tools, and the gaps between two of a
-/// group and between two groups.
-pub const TOOL_BUTTON: f32 = 26.0;
-pub const TOOL_GAP: f32 = 2.0;
-pub const TOOL_GROUP_GAP: f32 = 12.0;
 /// A tool's popover: where its controls start after their labels, and how
 /// wide a slider is.
 pub const TOOL_POPOVER_LABEL: f32 = 90.0;
@@ -749,8 +735,8 @@ pub const TOOL_POPOVER_SLIDER: f32 = 180.0;
 pub fn link_colour(tone: LinkTone) -> [f32; 4] {
     match tone {
         LinkTone::Idle => DIM,
-        LinkTone::Notice => rgb(224, 190, 116),
-        LinkTone::View => ACCENT,
+        LinkTone::Notice => WARN,
+        LinkTone::View => INFO,
         LinkTone::Live => OK,
         LinkTone::Warn => WARN,
         LinkTone::Error => ERROR,
@@ -820,46 +806,8 @@ pub fn reload_colour(tone: crate::app::rules_edit::Tone) -> [f32; 4] {
     }
 }
 
-/// A status pill's padding: x is its right end and the dot's centre; the
-/// text starts at [`PILL_TEXT_X`].
-pub const PILL_PADDING: [f32; 2] = [10.0, 4.0];
-/// Where a pill's text starts, after its dot.
-const PILL_TEXT_X: f32 = 22.0;
-/// A status pill's height.
-const PILL_H: f32 = 22.0;
-
-pub fn pill_width(ui: &Ui, _icon: &str, text: &str) -> f32 {
-    ui.calc_text_size(text.trim_end())[0] + PILL_TEXT_X + PILL_CHEVRON_GAP + PILL_CHEVRON + PILL_PADDING[0]
-}
-
-/// The pill's text-to-chevron gap and the chevron's width.
-const PILL_CHEVRON_GAP: f32 = 6.0;
-const PILL_CHEVRON: f32 = 6.0;
-
 fn pill_fill(colour: [f32; 4], tint: f32) -> [f32; 4] {
     std::array::from_fn(|i| CHROME[i] + (colour[i] - CHROME[i]) * tint)
-}
-
-/// A rounded status button with a coloured dot before its whole Dear
-/// ImGui label (text, mark and id): h 22, the fill the tone at 12 % over
-/// the chrome. `ui::controls::menu_pill` draws it.
-pub fn pill_labelled(ui: &Ui, colour: [f32; 4], label: &str) -> bool {
-    let shown = label.split("##").next().unwrap_or(label);
-    let width = pill_width(ui, "", shown);
-    let (clicked, hovered, held) = press_box(ui, label, [width, PILL_H]);
-    let [x, y] = ui.item_rect_min();
-    let tint = if held { 0.26 } else if hovered { 0.20 } else { 0.12 };
-    let dl = paint();
-    dl.add_rect([x, y], [x + width, y + PILL_H], ink(pill_fill(colour, tint)))
-        .rounding(PILL_H * 0.5)
-        .filled(true)
-        .build();
-    dl.add_circle([x + PILL_PADDING[0], y + PILL_H * 0.5], 3.0, ink(colour))
-        .filled(true)
-        .build();
-    let text_y = y + ((PILL_H - ui.text_line_height()) * 0.5).round();
-    dl.add_text([x + PILL_TEXT_X, text_y], ink(TEXT), shown.trim_end());
-    clicked
 }
 
 /// A badge's height and its text's inset.
@@ -975,16 +923,9 @@ pub fn apply(style: &mut Style) {
 /// lands on) but the clear ones and the modal dim: the renderer blends in
 /// linear light.
 fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
-    // The accent at 42 % over the panel, pre-mixed: the renderer blends
-    // in linear light, where a translucent colour lands too heavy.
-    let accent_dim = rgb(126, 97, 79);
-    let input_hover = rgb(33, 31, 29);
-    // Warm white (255,244,230) at 12 / 20 / 28 % over the panel, and at 2 %
-    // for the alternate table row, pre-mixed for the same reason.
-    let (grab, grab_hover, grab_active) = (rgb(63, 60, 57), rgb(81, 77, 72), rgb(98, 94, 88));
-    let row_alt = rgb(41, 39, 37);
-    // The accent at 28 % over the well, pre-mixed.
-    let text_selected = rgb(91, 71, 58);
+    let input_hover = grey(33);
+    let (grab, grab_hover, grab_active) = (grey(63), grey(81), grey(98));
+    let row_alt = grey(40);
     let clear = rgba(0, 0, 0, 0.0);
     use StyleColor as C;
     vec![
@@ -1016,26 +957,26 @@ fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
         (C::HeaderHovered, HOVER),
         (C::HeaderActive, PRESS),
         (C::Separator, RULE),
-        (C::SeparatorHovered, accent_dim),
+        (C::SeparatorHovered, BOX_HOVER),
         (C::SeparatorActive, ACCENT),
         (C::ResizeGrip, rgba(0, 0, 0, 0.0)),
-        (C::ResizeGripHovered, accent_dim),
+        (C::ResizeGripHovered, BOX_HOVER),
         (C::ResizeGripActive, ACCENT),
         (C::Tab, clear),
         (C::TabHovered, RAISED_HOVER),
-        (C::TabSelected, PANEL),
+        (C::TabSelected, SELECT),
         (C::TabSelectedOverline, ACCENT),
         (C::TabDimmed, clear),
         (C::TabDimmedSelected, PANEL),
         (C::TabDimmedSelectedOverline, rgba(0, 0, 0, 0.0)),
-        (C::DockingPreview, accent_dim),
+        (C::DockingPreview, SELECT_HOVER),
         (C::DockingEmptyBg, BG),
         (C::TableHeaderBg, CHROME),
         (C::TableBorderStrong, RULE),
         (C::TableBorderLight, RULE),
         (C::TableRowBg, rgba(0, 0, 0, 0.0)),
         (C::TableRowBgAlt, row_alt),
-        (C::TextSelectedBg, text_selected),
+        (C::TextSelectedBg, SELECT_HOVER),
         (C::NavCursor, ACCENT),
         (C::ModalWindowDimBg, MODAL_DIM),
     ]
@@ -1408,7 +1349,7 @@ fn pop_vars(n: i32) {
 
 /// An invisible button of `size` under `label` (its `##` rules hold):
 /// whether it was clicked, is hovered and is held.
-fn press_box(ui: &Ui, label: &str, size: [f32; 2]) -> (bool, bool, bool) {
+pub(crate) fn press_box(ui: &Ui, label: &str, size: [f32; 2]) -> (bool, bool, bool) {
     let clicked = ui.invisible_button_flags(
         label,
         [size[0].max(1.0), size[1].max(1.0)],
@@ -1483,9 +1424,9 @@ fn wrap_lines(ui: &Ui, text: &str, width: f32) -> Vec<String> {
 /// What a button says it does, which fixes its look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ButtonKind {
-    /// The accent fill: one per pane.
+    /// The primary verb in accent text, one per pane.
     Primary,
-    /// Raised and bordered: every other verb.
+    /// A raised command in a form.
     Secondary,
     /// No fill until the pointer is on it.
     Ghost,
@@ -1496,19 +1437,8 @@ pub enum ButtonKind {
 /// A button, `control_h` high (26, or 22 compact), its width the text's and its padding. `label` may
 /// carry a `##` id.
 pub fn button(ui: &Ui, label: &str, kind: ButtonKind) -> bool {
-    button_inked(ui, label, kind, None)
-}
-
-/// [`button`] with the ghost's text colour at rest set (`None`: dim). A
-/// bar's pickers rest in the text colour like the menus beside them.
-pub fn button_inked(ui: &Ui, label: &str, kind: ButtonKind, rest: Option<[f32; 4]>) -> bool {
     let text = shown(label);
-    let [primary, secondary, ghost] = space().button_pad;
-    let pad = match kind {
-        ButtonKind::Primary => primary,
-        ButtonKind::Secondary => secondary,
-        ButtonKind::Ghost | ButtonKind::Danger => ghost,
-    };
+    let pad = if kind == ButtonKind::Secondary { space().raised_button_pad } else { space().bar_control_pad };
     // The primary label is Medium (body strong); the others keep the body
     // face, so widths callers measure in it still hold.
     let medium = (kind == ButtonKind::Primary).then(|| MEDIUM_FONT.with(Cell::get)).flatten();
@@ -1516,46 +1446,52 @@ pub fn button_inked(ui: &Ui, label: &str, kind: ButtonKind, rest: Option<[f32; 4
     let width = ui.calc_text_size(text)[0] + 2.0 * pad;
     let h = control_h();
     let (clicked, hovered, held) = press_box(ui, label, [width, h]);
-    let clear = rgba(0, 0, 0, 0.0);
-    let pick = |rest: [f32; 4], hover: [f32; 4], press: [f32; 4]| if held { press } else if hovered { hover } else { rest };
-    // No button has a border: the fill is the shape.
-    let (fill, colour) = match kind {
-        ButtonKind::Primary => (pick(PRIMARY_ACTION, PRIMARY_ACTION_HOVER, PRIMARY_ACTION_PRESS), PRIMARY_ACTION_TEXT),
-        ButtonKind::Secondary => (pick(RAISED, RAISED_HOVER, RAISED_PRESS), TEXT),
-        ButtonKind::Ghost => (pick(clear, HOVER, PRESS), if hovered || held { TEXT } else { rest.unwrap_or(DIM) }),
-        ButtonKind::Danger => (pick(clear, ERROR_SOFT, faded(ERROR, 0.22)), ERROR),
-    };
+    let (fill, colour) = button_colours(kind, hovered, held);
     let [x, y] = ui.item_rect_min();
     let dl = paint();
-    // A disabled primary keeps its accent fill, pre-mixed (a fade in
-    // linear light would glare).
-    let (fill, colour) = if kind == ButtonKind::Primary && style_alpha() < 0.99 {
-        (PRIMARY_DISABLED, PRIMARY_ACTION_TEXT)
-    } else {
-        (ink(fill), ink(colour))
-    };
-    dl.add_rect([x, y], [x + width, y + h], fill).rounding(CONTROL_R).filled(true).build();
-    dl.add_text([x + pad, text_top(ui, y, h)], colour, text);
+    dl.add_rect([x, y], [x + width, y + h], ink(fill)).rounding(CONTROL_R).filled(true).build();
+    let label_ink = if kind == ButtonKind::Primary && style_alpha() < 1.0 { FAINT } else { ink(colour) };
+    dl.add_text([x + pad, text_top(ui, y, h)], label_ink, text);
     drop(dl);
     nav_ring(ui);
     clicked
 }
 
+fn button_colours(kind: ButtonKind, hovered: bool, held: bool) -> ([f32; 4], [f32; 4]) {
+    let fill = match kind {
+        ButtonKind::Secondary if held => RAISED_PRESS,
+        ButtonKind::Secondary if hovered => RAISED_HOVER,
+        ButtonKind::Secondary => RAISED,
+        _ => control_fill(false, hovered, held),
+    };
+    let colour = match kind {
+        ButtonKind::Primary => ACCENT,
+        ButtonKind::Danger => ERROR,
+        ButtonKind::Ghost if !hovered && !held => DIM,
+        _ => TEXT,
+    };
+    (fill, colour)
+}
+
+/// Bar controls paint exactly one surface for the current interaction.
+fn control_fill(selected: bool, hovered: bool, held: bool) -> [f32; 4] {
+    match (selected, hovered, held) {
+        (true, _, true) => RAISED_PRESS,
+        (true, true, false) => SELECT_HOVER,
+        (true, false, false) => SELECT,
+        (false, _, true) => PRESS,
+        (false, true, false) => HOVER,
+        (false, false, false) => FLAT_BUTTON,
+    }
+}
+
 /// An icon button, `control_h` square: the glyph dim at rest, a hover fill, and
-/// when `on` the soft accent fill with the glyph in the accent. `tip` is
+/// when `on` a neutral selected fill with the glyph in the accent. `tip` is
 /// its tooltip ("" when the caller sets its own).
 pub fn icon_button(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool) -> bool {
     let label = format!("{glyph}##{id}");
     let (clicked, hovered, held) = press_box(ui, &label, [control_h(), control_h()]);
-    let fill = if on {
-        ACCENT_SOFT
-    } else if held {
-        PRESS
-    } else if hovered {
-        HOVER
-    } else {
-        rgba(0, 0, 0, 0.0)
-    };
+    let fill = control_fill(on, hovered, held);
     let colour = if on { ACCENT } else if hovered || held { TEXT } else { DIM };
     let [x, y] = ui.item_rect_min();
     let h = control_h();
@@ -1619,68 +1555,40 @@ pub fn chevrons_button(ui: &Ui, id: &str, tip: &str, expand: bool) -> bool {
     clicked
 }
 
-/// A segmented control for a second-level choice (not a lens tab): a track
-/// in [`INPUT`] (r 9, `control_h` high, 2 pt inside), segments 4 less (r 7, 10 pt
-/// each side of the text); the chosen one on [`RAISED`] in [`TEXT`], the
-/// others [`DIM`]. Whether `on` changed. A segment's id is `{id}-{index}`.
+/// A group of view tabs. Each segment keeps its stable `{id}-{index}` ID.
 pub fn segmented(ui: &Ui, id: &str, items: &[&str], on: &mut usize) -> bool {
     if items.len() < 2 {
         return false;
     }
-    let widths: Vec<f32> = items.iter().map(|t| ui.calc_text_size(t)[0] + 20.0).collect();
-    let total = widths.iter().sum::<f32>() + 4.0;
-    let [x, y] = ui.cursor_screen_pos();
-    paint().add_rect([x, y], [x + total, y + control_h()], ink(INPUT)).rounding(SEGMENT_TRACK_R).filled(true).build();
-    let mut at = x + 2.0;
-    let mut picked = None;
-    for (i, (text, w)) in items.iter().zip(&widths).enumerate() {
-        ui.set_cursor_screen_pos([at, y + 2.0]);
-        let (clicked, hovered, held) = press_box(ui, &format!("{text}###{id}-{i}"), [*w, control_h() - 4.0]);
-        let chosen = i == *on;
-        let dl = paint();
-        if chosen || held || hovered {
-            let fill = if chosen { RAISED } else if held { PRESS } else { HOVER };
-            dl.add_rect([at, y + 2.0], [at + w, y + control_h() - 2.0], ink(fill)).rounding(SEGMENT_THUMB_R).filled(true).build();
+    let mut changed = false;
+    ui.group(|| {
+        for (i, text) in items.iter().enumerate() {
+            if i > 0 {
+                ui.same_line_with_spacing(0.0, SEGMENT_GAP);
+            }
+            if nav_tab(ui, &format!("{text}###{id}-{i}"), i == *on) && i != *on {
+                *on = i;
+                changed = true;
+            }
         }
-        let colour = if chosen || hovered || held { TEXT } else { DIM };
-        dl.add_text([at + 10.0, text_top(ui, y + 2.0, control_h() - 4.0)], ink(colour), text);
-        drop(dl);
-        if clicked && !chosen {
-            picked = Some(i);
-        }
-        at += w;
-    }
-    ui.set_cursor_screen_pos([x, y]);
-    ui.dummy([total, control_h()]);
-    match picked {
-        Some(i) => {
-            *on = i;
-            true
-        }
-        None => false,
-    }
+    });
+    changed
 }
 
 /// A text button with no fill at rest (a named tool): the hover fill,
-/// and when `on` the soft accent fill with the text in the accent.
+/// and when `on` a neutral selected fill with the text in the accent.
 pub(crate) fn tool_label(ui: &Ui, label: &str, on: bool) -> bool {
     let text = shown(label);
-    let width = ui.calc_text_size(text)[0] + 16.0;
+    let pad = space().bar_control_pad;
+    let width = ui.calc_text_size(text)[0] + 2.0 * pad;
     let (clicked, hovered, held) = press_box(ui, label, [width, control_h()]);
-    let fill = if on {
-        ACCENT_SOFT
-    } else if held {
-        PRESS
-    } else if hovered {
-        HOVER
-    } else {
-        rgba(0, 0, 0, 0.0)
-    };
+    let fill = control_fill(on, hovered, held);
     let colour = if on { ACCENT } else if hovered || held { TEXT } else { DIM };
     let [x, y] = ui.item_rect_min();
     let dl = paint();
     dl.add_rect([x, y], [x + width, y + control_h()], ink(fill)).rounding(CONTROL_R).filled(true).build();
-    dl.add_text([x + 8.0, text_top(ui, y, control_h())], ink(colour), text);
+    dl.add_text([x + pad, text_top(ui, y, control_h())], ink(colour), text);
+    nav_ring(ui);
     clicked
 }
 
@@ -1690,17 +1598,17 @@ pub(crate) fn tool_label(ui: &Ui, label: &str, on: bool) -> bool {
 pub(crate) fn nav_tab(ui: &Ui, label: &str, selected: bool) -> bool {
     let text = shown(label);
     let tw = ui.calc_text_size(text)[0];
-    let width = tw + 16.0;
+    let width = tw + 2.0 * space().bar_control_pad;
     let (clicked, hovered, held) = press_box(ui, label, [width, control_h()]);
     let [x, y] = ui.item_rect_min();
     let dl = paint();
-    if hovered || held {
-        dl.add_rect([x, y], [x + width, y + control_h()], ink(if held { PRESS } else { HOVER }))
+    if selected || hovered || held {
+        dl.add_rect([x, y], [x + width, y + control_h()], ink(control_fill(selected, hovered, held)))
             .rounding(CONTROL_R)
             .filled(true)
             .build();
     }
-    let colour = if selected || hovered { TEXT } else { DIM };
+    let colour = if selected || hovered || held { TEXT } else { DIM };
     // The selected tab's text is Medium, centred in the width the body
     // face measured, so a tab keeps its place when it is picked.
     let _medium = selected.then(|| MEDIUM_FONT.with(Cell::get)).flatten().map(|f| ui.push_font(f));
@@ -1713,26 +1621,53 @@ pub(crate) fn nav_tab(ui: &Ui, label: &str, selected: bool) -> bool {
             .filled(true)
             .build();
     }
+    nav_ring(ui);
     clicked
 }
 
 /// The room a menu's chevron takes after its text: the gap and the mark.
 pub(crate) const MENU_MARK: f32 = 12.0;
 
-/// A menu: a ghost button, the text in full and a stroked chevron 6 pt
+/// A menu: a ghost button, a dim label and a stroked chevron 6 pt
 /// after it; pressed while `open`.
 pub(crate) fn menu_button(ui: &Ui, label: &str, open: bool) -> bool {
-    let text = shown(label);
-    let tw = ui.calc_text_size(text)[0];
-    let width = if text.is_empty() { control_h() } else { tw + 16.0 + MENU_MARK };
-    let (clicked, hovered, held) = press_box(ui, label, [width, control_h()]);
+    menu_button_with_dot(ui, label, open, None)
+}
+
+/// Menu geometry is shared by drawing, right alignment and overflow.
+pub(crate) fn menu_button_width(ui: &Ui, text: &str, has_dot: bool) -> f32 {
+    if text.is_empty() { return control_h(); }
+    let dot = if has_dot { MENU_MARK } else { 0.0 };
+    ui.calc_text_size(text)[0] + 2.0 * space().bar_control_pad + dot + MENU_MARK
+}
+
+pub(crate) fn menu_button_height(ui: &Ui, text: &str) -> f32 {
+    control_h().max(ui.calc_text_size(text)[1])
+}
+
+/// A session menu may prefix the label with a status dot. The popup,
+/// chevron and interaction states match every other toolbar menu.
+pub(crate) fn menu_button_with_dot(ui: &Ui, label: &str, open: bool, dot: Option<[f32; 4]>) -> bool {
+    let text = shown(label).trim_end();
+    let width = menu_button_width(ui, text, dot.is_some());
+    let h = menu_button_height(ui, text);
+    let (clicked, hovered, held) = press_box(ui, label, [width, h]);
     let [x, y] = ui.item_rect_min();
     let dl = paint();
-    let fill = if open || held { PRESS } else if hovered { HOVER } else { rgba(0, 0, 0, 0.0) };
-    dl.add_rect([x, y], [x + width, y + control_h()], ink(fill)).rounding(CONTROL_R).filled(true).build();
-    dl.add_text([x + 8.0, text_top(ui, y, control_h())], ink(TEXT), text);
-    let cx = if text.is_empty() { x + width * 0.5 } else { x + 8.0 + tw + 6.0 + 3.0 };
-    chevron_on(&dl, [cx, y + control_h() * 0.5], Chevron::Down, 6.0, DIM);
+    let fill = control_fill(false, hovered, held || open);
+    dl.add_rect([x, y], [x + width, y + h], ink(fill)).rounding(CONTROL_R).filled(true).build();
+    let pad = space().bar_control_pad;
+    let mut tx = x + pad;
+    if let Some(colour) = dot {
+        dl.add_circle([tx + 3.0, y + h * 0.5], 3.0, ink(colour)).filled(true).build();
+        tx += MENU_MARK;
+    }
+    let colour = if open || hovered || held { TEXT } else { DIM };
+    let ty = y + ((h - ui.calc_text_size(text)[1]) * 0.5).round();
+    dl.add_text([tx, ty], ink(colour), text);
+    let cx = if text.is_empty() { x + width * 0.5 } else { x + width - pad - 3.0 };
+    chevron_on(&dl, [cx, y + h * 0.5], Chevron::Down, 6.0, colour);
+    nav_ring(ui);
     clicked
 }
 
@@ -1916,7 +1851,7 @@ pub fn checkbox(ui: &Ui, label: &str, on: &mut bool) -> bool {
     if *on {
         dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(ACCENT)).rounding(CHECK_R).filled(true).build();
         let tick: Vec<[f32; 2]> = [(4.0, 8.5), (7.0, 11.5), (12.0, 5.0)].iter().map(|&(dx, dy)| [x + dx, top + dy]).collect();
-        dl.add_polyline(tick, ink(PRIMARY_ACTION_TEXT)).thickness(1.75).build();
+        dl.add_polyline(tick, ink(BG)).thickness(1.75).build();
     } else {
         let border = if hovered { BOX_HOVER } else { CONTROL_BORDER };
         dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(INPUT)).rounding(CHECK_R).filled(true).build();
@@ -1928,38 +1863,24 @@ pub fn checkbox(ui: &Ui, label: &str, on: &mut bool) -> bool {
     clicked
 }
 
-/// The 3 pt ring outside the last item ([`FOCUS_RING`]), radius + 3,
-/// drawn on top of what is outside it.
-fn outer_ring(ui: &Ui) {
+/// Draw the focus stroke inside the hit area so it fits tight rows.
+fn focus_ring(ui: &Ui) {
     let [x0, y0] = ui.item_rect_min();
     let [x1, y1] = ui.item_rect_max();
-    let half = FOCUS_RING_W * 0.5;
+    let inset = FOCUS_RING_W * 0.5;
     paint()
-        .add_rect([x0 - half, y0 - half], [x1 + half, y1 + half], ink(FOCUS_RING))
-        .rounding(CONTROL_R + half)
+        .add_rect([x0 + inset, y0 + inset], [x1 - inset, y1 - inset], ink(ACCENT))
+        .rounding(CONTROL_R)
         .thickness(FOCUS_RING_W)
         .build();
 }
 
-/// A well's focus over the last item: its border turns 1 pt accent, with
-/// the 3 pt ring outside it.
-fn focus_ring(ui: &Ui) {
-    let [x0, y0] = ui.item_rect_min();
-    let [x1, y1] = ui.item_rect_max();
-    paint()
-        .add_rect([x0 + 0.5, y0 + 0.5], [x1 - 0.5, y1 - 0.5], ink(ACCENT))
-        .rounding(CONTROL_R)
-        .build();
-    outer_ring(ui);
-}
-
-/// Keyboard focus on a pressable control (the nav cursor on it): the ring
-/// only.
-fn nav_ring(ui: &Ui) {
+/// Keyboard navigation shows the same stroke on the focused control.
+pub(crate) fn nav_ring(ui: &Ui) {
     // SAFETY: reads the current context's IO on the UI thread.
     let nav = unsafe { (*dear_imgui_rs::sys::igGetIO_Nil()).NavVisible };
     if nav && ui.is_item_focused() {
-        outer_ring(ui);
+        focus_ring(ui);
     }
 }
 
@@ -2867,9 +2788,9 @@ mod tests {
     #[test]
     fn fills_are_opaque_but_the_scrims() {
         let fills = [
-            ("SELECT", SELECT), ("HOVER", HOVER), ("PRESS", PRESS), ("ACCENT_SOFT", ACCENT_SOFT),
+            ("SELECT", SELECT), ("HOVER", HOVER), ("PRESS", PRESS),
             ("CONTROL_BORDER", CONTROL_BORDER), ("CONTROL_BORDER_RAISED", CONTROL_BORDER_RAISED),
-            ("BOX_HOVER", BOX_HOVER), ("PRIMARY_DISABLED", PRIMARY_DISABLED), ("RULE", RULE),
+            ("BOX_HOVER", BOX_HOVER), ("RULE", RULE),
             ("RULE_STRONG", RULE_STRONG), ("FOLD_HOVER", FOLD_HOVER), ("SELECT_HOVER", SELECT_HOVER),
             ("OK_SOFT", OK_SOFT), ("WARN_SOFT", WARN_SOFT), ("ERROR_SOFT", ERROR_SOFT),
             ("INFO_SOFT", INFO_SOFT),
@@ -2913,10 +2834,7 @@ mod tests {
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
     }
 
-    /// docs/apps/studio/frame.md, "Surfaces and controls": text, labels and
-    /// faint text read on the pane; each state colour reads on the pane and
-    /// on a popup; the primary label reads on its fill; every neutral is
-    /// warm (R >= G >= B).
+    /// Small labels and the interaction accent stay readable as the surface lifts.
     #[test]
     fn palette_contrast() {
         for (name, c, min) in [("TEXT", TEXT, 12.0), ("DIM", DIM, 6.0), ("FAINT", FAINT, 3.5)] {
@@ -2929,20 +2847,39 @@ mod tests {
                 assert!(r >= 5.0, "{name} is {r:.2} on {surface}, under 5");
             }
         }
-        let r = contrast(PRIMARY_ACTION_TEXT, PRIMARY_ACTION);
-        assert!(r >= 7.0, "PRIMARY_ACTION_TEXT is {r:.2} on PRIMARY_ACTION, under 7");
+        for colour in [DIM, TEXT, ACCENT] {
+            for fill in [BG, PANEL, HOVER, PRESS, SELECT, SELECT_HOVER, RAISED_PRESS] {
+                assert!(contrast(colour, fill) >= 4.5, "{colour:?} on {fill:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn chrome_and_interaction_fills_are_grey() {
         let neutrals = [
             ("BG", BG), ("PANEL", PANEL), ("INPUT", INPUT), ("RAISED", RAISED),
             ("RAISED_HOVER", RAISED_HOVER), ("RAISED_PRESS", RAISED_PRESS), ("POPUP", POPUP),
             ("RULE", RULE), ("RULE_STRONG", RULE_STRONG), ("CONTROL_BORDER", CONTROL_BORDER),
             ("BOX_HOVER", BOX_HOVER), ("TEXT", TEXT), ("DIM", DIM), ("FAINT", FAINT),
             ("HOVER", HOVER), ("PRESS", PRESS), ("SELECT", SELECT), ("SELECT_HOVER", SELECT_HOVER),
-            ("ACCENT_SOFT", ACCENT_SOFT), ("VIEWPORT_BG", VIEWPORT_BG), ("SHADOW", SHADOW),
+            ("VIEWPORT_BG", VIEWPORT_BG), ("SHADOW", SHADOW),
             ("SCRIM", SCRIM), ("MODAL_DIM", MODAL_DIM),
         ];
         for (name, c) in neutrals {
             let [r, g, b] = bytes(c);
-            assert!(r >= g && g >= b, "{name} ({r},{g},{b}) is not warm");
+            assert_eq!([r, g, b], [r; 3], "{name} must be neutral");
+        }
+    }
+
+    #[test]
+    fn toolbar_selection_and_primary_use_accent_only_as_ink() {
+        for (hovered, held, normal, selected) in [
+            (false, false, FLAT_BUTTON, SELECT),
+            (true, false, HOVER, SELECT_HOVER),
+            (true, true, PRESS, RAISED_PRESS),
+        ] {
+            assert_eq!(button_colours(ButtonKind::Primary, hovered, held), (normal, ACCENT));
+            assert_eq!(control_fill(true, hovered, held), selected);
         }
     }
 
@@ -2958,18 +2895,16 @@ mod tests {
         }
         assert_eq!(current_density(), Density::Comfortable);
         assert_eq!((BAR, STRIP_H, DRAWER_ROW), (32.0, 34.0, 30.0));
-        assert_eq!(FONT_SIZE + 2.0 * STRIP_PADDING[1] + 8.0, STRIP_H);
+        assert_eq!(STRIP_INSET_Y, 4.0);
     }
 
-    /// The pane is a card on the canvas: 9 to 11 lighter in every channel,
-    /// and warm.
+    /// Pane boundaries remain visible on the canvas.
     #[test]
-    fn pane_stands_off_the_canvas_warm() {
+    fn pane_stands_off_the_canvas() {
         let ([pr, pg, pb], [br, bg, bb]) = (bytes(PANEL), bytes(BG));
         for (channel, d) in [("r", pr - br), ("g", pg - bg), ("b", pb - bb)] {
             assert!((9..=11).contains(&d), "PANEL - BG in {channel} is {d}");
         }
-        assert!(pr > pb && br > bb, "PANEL and BG are warm");
     }
 
     /// Every primitive draws in a real frame without a draw-list or scope

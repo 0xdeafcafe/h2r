@@ -88,10 +88,10 @@ Nothing connects on its own, and nothing replaces a live session (Studio
 holds one, [game-view.md](game-view.md), "The one session"). A batch
 playtest worker is never listed. The game is taken to hold the map as the editor shows it at that moment.
 
-`Play::link_view` supplies the pill in the bar and the Game panel, and
+`Play::link_view` supplies the session state in the global bar’s menu and the Game panel, and
 the `link` in `game.status`.
 
-| Pill | Meaning |
+| Session state | Meaning |
 |---|---|
 | No game | Play is available when a map is open. |
 | Game running | A found game on the open map (green dot) or on an unknown one (grey). Click to pair. |

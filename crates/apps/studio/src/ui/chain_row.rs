@@ -29,7 +29,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, edge: f32) {
     // opened after it follow.
     let label = here.clone().unwrap_or_else(|| "Scenarios".to_owned());
     // A long name is cut to the row's room (the chip shares the bar's row
-    // with the game pill).
+    // with the session menu).
     let room = edge - ui.cursor_pos()[0] - ui.clone_style().frame_padding()[0] * 2.0 - ui.frame_height();
     let label = controls::fit_text(ui, &label, room.max(60.0));
     size_picker(ui);
@@ -87,7 +87,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, edge: f32) {
                 if *kind_word {
                     ui.same_line_with_spacing(0.0, 4.0);
                     ui.align_text_to_frame_padding();
-                    ui.text_colored(theme::FAINT, word);
+                    controls::readout(ui, word, Some(theme::FAINT));
                 }
             }
         }

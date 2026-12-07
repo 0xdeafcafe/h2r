@@ -101,10 +101,6 @@ const OPEN_PACKAGE: &str = "Open package###open-package";
 const NEW_MAP: &str = "New scenario###new-map";
 /// The viewport pane width under which its strip is one row.
 const NARROW_STRIP: f32 = 420.0;
-/// The viewport strip's inset from the pane's left edge and its padding above
-/// and below its row, points.
-const STRIP_INSET: f32 = 8.0;
-const STRIP_PAD: f32 = 4.0;
 
 fn open_panel(app: &mut App, id: &str) {
     if let Some(panel) = crate::app::commands::panels::PANELS.iter().find(|p| p.id == id) {
@@ -1391,12 +1387,12 @@ impl Studio {
         actions: &mut Vec<Action>,
     ) {
         // No window padding: the picture runs to the pane's edges, and the
-        // strip pads itself (8 pt in, 4 above and below its 24 pt row).
+        // strip pads itself (8 pt in, 4 above and below its 26 pt row).
         let padding = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let key = self.keys.panels(Scope::Level).viewport.clone();
         frame::pinned(ui.window(&key), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
             .build(|| {
-                ui.set_cursor_pos([STRIP_INSET, STRIP_PAD]);
+                ui.set_cursor_pos([theme::STRIP_INSET_X, theme::STRIP_INSET_Y]);
                 self.play.preview_header(ui, app);
                 // Under 420 pt the strip is one row: the run action, icon
                 // tools and More, which holds the pickers.
@@ -1447,16 +1443,16 @@ impl Studio {
                     if app.session.is_open() || app.loaded_halo1().is_some() {
                         // Item 14: only More must fit beside the run action; `draw` shows
                         // as many tools as the row holds.
-                        controls::same_line_with_room(ui, controls::menu_width(ui, "More") + 8.0);
+                        controls::same_line_with_room(ui, controls::menu_width(ui, "More") + theme::STRIP_INSET_X);
                     }
-                    self.more_asked = toolbar::draw(ui, app, viewport, actions, &mut self.hint, r.pos[0] + r.size[0] - 8.0, narrow);
+                    self.more_asked = toolbar::draw(ui, app, viewport, actions, &mut self.hint, r.pos[0] + r.size[0] - theme::STRIP_INSET_X, narrow);
                     if !engine_picture && !app.blockout.on {
                         modeling::viewport_tools(ui, app, viewport, actions);
                     }
                 }
                 // The strip ends 4 pt under its row; the picture starts flush.
-                let drawn = ui.cursor_pos()[1] > STRIP_PAD;
-                let below = if drawn { ui.cursor_pos()[1] - ui.clone_style().item_spacing()[1] + STRIP_PAD } else { 0.0 };
+                let drawn = ui.cursor_pos()[1] > theme::STRIP_INSET_Y;
+                let below = if drawn { ui.cursor_pos()[1] - ui.clone_style().item_spacing()[1] + theme::STRIP_INSET_Y } else { 0.0 };
                 ui.set_cursor_pos([0.0, below]);
                 if engine_picture {
                     play.level_game(ui, app, gpu, viewport, &mut self.hint);
