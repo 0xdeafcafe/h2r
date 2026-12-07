@@ -5,7 +5,7 @@ Code: `crates/formats/level-packs/src/live_bounce.rs` (file, schedule, CPU solve
 Switch: `render.param gi.bounce` (1) and `gi.bounce.view` (0), in [inspect.md](../../../apps/studio/inspect.md) "Values"; no environment variable.
 
 The first runtime piece of [live-gi.md](live-gi.md), ahead of its G2 to
-G5: under Lighting Dynamic with Lightmaps Rebaked, the first sun's bounce
+G5: under Lighting Dynamic (our lightmaps), the first sun's bounce
 follows the live sun, which Studio drags and scripts move through
 `sun_live` like `render.sun`. Nothing else is live: sky, glow, fill and
 every other sun stay baked, and Retail, Standard and Vibey draw as

@@ -176,18 +176,18 @@ const SETTINGS_SET: &str = "settings.set";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lighting {
     Retail,
-    Vibey,
+    Evolved,
     Dynamic,
 }
 
 impl Lighting {
-    pub const ALL: [Lighting; 3] = [Lighting::Retail, Lighting::Vibey, Lighting::Dynamic];
+    pub const ALL: [Lighting; 3] = [Lighting::Retail, Lighting::Evolved, Lighting::Dynamic];
 
     /// The name `graphics.lighting` and `H2_LIGHTING` take.
     pub fn name(self) -> &'static str {
         match self {
             Self::Retail => "retail",
-            Self::Vibey => "vibey",
+            Self::Evolved => "evolved",
             Self::Dynamic => "dynamic",
         }
     }
@@ -195,7 +195,7 @@ impl Lighting {
     pub fn label(self) -> &'static str {
         match self {
             Self::Retail => "Retail",
-            Self::Vibey => "Vibey",
+            Self::Evolved => "Evolved",
             Self::Dynamic => "Dynamic",
         }
     }
@@ -204,7 +204,7 @@ impl Lighting {
     pub fn blurb(self) -> &'static str {
         match self {
             Self::Retail => "the game's own lights; changes live",
-            Self::Vibey => "the 16 best lights per pixel; changes live",
+            Self::Evolved => "our lightmaps, 16 lights a pixel, High shadows, contact shade; changes live",
             Self::Dynamic => "the live sun over split lightmaps; changes live",
         }
     }
@@ -721,9 +721,9 @@ mod tests {
     }
 
     #[test]
-    fn the_lighting_menu_offers_retail_vibey_and_dynamic_each_with_a_line() {
+    fn the_lighting_menu_offers_retail_evolved_and_dynamic_each_with_a_line() {
         let names: Vec<_> = Lighting::ALL.iter().map(|l| (l.label(), l.name())).collect();
-        assert_eq!(names, [("Retail", "retail"), ("Vibey", "vibey"), ("Dynamic", "dynamic")]);
+        assert_eq!(names, [("Retail", "retail"), ("Evolved", "evolved"), ("Dynamic", "dynamic")]);
         for l in Lighting::ALL {
             assert!(!l.blurb().is_empty() && !l.blurb().contains('\n'));
             assert_eq!(Lighting::parse(l.name()), Some(l));
@@ -822,9 +822,9 @@ mod tests {
     #[test]
     fn a_choice_is_kept_and_left_for_the_game() {
         let mut e = Engine::default();
-        e.choose_lighting(Lighting::Vibey);
-        assert_eq!(e.lighting, Some(Lighting::Vibey));
-        assert_eq!(e.asks, [Ask::Lighting(Lighting::Vibey)]);
+        e.choose_lighting(Lighting::Evolved);
+        assert_eq!(e.lighting, Some(Lighting::Evolved));
+        assert_eq!(e.asks, [Ask::Lighting(Lighting::Evolved)]);
     }
 
     #[test]

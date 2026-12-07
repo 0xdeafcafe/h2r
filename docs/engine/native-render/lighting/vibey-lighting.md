@@ -18,7 +18,7 @@ It is not a recovery of Bungie's renderer. Retail has no shadow-volume path ("St
 | [vibey-lighting-setting.md](../../../graphics/vibey-lighting-setting.md) | the Lighting row on the D3D path |
 | [notes/vibey-lighting.md](../notes/vibey-lighting.md) | measurements and research records |
 
-The Graphics page's Lighting row (`graphics.lighting`, [graphics-options.md](../post/graphics-options.md)) or `H2_LIGHTING=vibey` selects the mode; the native frame graph reads it from `RenderOptions::lighting` each frame (`frame_graph::walk`, `ExternalAttachments::lighting`), and `render.capture {"lighting": "vibey"}` draws it privately. The D3D path is deleted. The history of the cut renderer is in [pstencil-history.md](../post/pstencil-history.md), the Digsite tag set's lights in [pstencil.md](../post/pstencil.md), and the review this design answers in [2026-11-20-vibey-lighting.md](../../../reviews/2026-11-20-vibey-lighting.md). No leaked build, source or archive is used for this work, and none may be.
+The Graphics page's Lighting row (`graphics.lighting`, [graphics-options.md](../post/graphics-options.md)) at Evolved, or `H2_LIGHTING=evolved`, selects the mode, with our lightmaps, Shadows High and Contact beside it; the native frame graph reads it from `RenderOptions::lighting` each frame (`frame_graph::walk`, `ExternalAttachments::lighting`), and `render.capture {"lighting": "vibey"}` draws it privately. The D3D path is deleted. The history of the cut renderer is in [pstencil-history.md](../post/pstencil-history.md), the Digsite tag set's lights in [pstencil.md](../post/pstencil.md), and the review this design answers in [2026-11-20-vibey-lighting.md](../../../reviews/2026-11-20-vibey-lighting.md). No leaked build, source or archive is used for this work, and none may be.
 
 Evidence labels (**P**, **C**, **R**, **S**, **Design**, **Estimate**) are defined in [vibey-lighting-target.md](../../../graphics/vibey-lighting-target.md).
 
@@ -237,7 +237,7 @@ The caps are constants, not a governor: a picture must not depend on how fast th
 | A failure is local | a light or tile the mode cannot draw is drawn as retail would, and counted |
 | No game data in the repo | passes are tested on invented scenes |
 
-The checks: `sim.hashes` identical between two launches with `H2_LIGHTING` `retail` and `vibey`; `render.scene`'s hash identical at every compared tick; a test in `scene-extract` that its inputs do not include the setting.
+The checks: `sim.hashes` identical between two launches with `H2_LIGHTING` `retail` and `evolved`; `render.scene`'s hash identical at every compared tick; a test in `scene-extract` that its inputs do not include the setting.
 
 ## Slices
 
@@ -263,7 +263,7 @@ L8 extends the set of caster instances. The light-gather sequence uses its own L
 **Measurements.** Numbers come from the lab laptop ([lab.md](../../../apps/cli/lab.md)). Both arms use the native game-frame owner; its completed game-view counters in `render.scene` identify the frames the native graph presented. Local runs supply the pictures.
 
 ```sh
-for mode in retail vibey; do
+for mode in retail evolved; do
   h2 lab run --name "Lighting $mode" --host laptop --branch "$B" --level 03a_oldmombasa --difficulty heroic \
     --frames 5000 --stats-from 3000 --build-env H2_OPT=2 --fresh-data \
     --env H2_FEATURES=frame-scene.sink --env H2_RENDER_SCALE=4 --env H2_LIGHTING=$mode \
@@ -322,7 +322,7 @@ Tests: `a_caster_seen_only_by_the_right_eye_gets_a_tile_sized_by_that_eye`, `the
 
 ### Live check
 
-On a VR game (a serve with a pose, `H2_BOOT_GFX`), on foot in daylight with objects near the player (03a, Old Mombasa streets), facing away from the sun with a Warthog parked behind the player, its shadow falling ahead. `settings.set` is `UNAVAILABLE` for a row the launch set (`H2_LIGHTING`, `H2_SHADOWS`): launch without them. Each pair is one paused tick drawn under both Lighting values, read per eye with `vr.capture` and compared with `render.compare`. A pose goes silent after a second, so `pose` posts before every step.
+On a VR game (a serve with a pose, `H2_BOOT_GFX`), on foot in daylight with objects near the player (03a, Old Mombasa streets), facing away from the sun with a Warthog parked behind the player, its shadow falling ahead. `settings.set` is `UNAVAILABLE` for a row the launch set (`H2_LIGHTING`): launch without it. Lighting Evolved brings Shadows High; the `shadows.source` param forces High or Ultra under both values ([graphics-options.md](../post/graphics-options.md), "Internal knobs"). Each pair is one paused tick drawn under Retail and Evolved, read per eye with `vr.capture` and compared with `render.compare`. A pose goes silent after a second, so `pose` posts before every step.
 
 ```sh
 OUT=$RUSH_KEEP/vibey-vr; mkdir -p "$OUT"
@@ -331,8 +331,8 @@ pose() { # $1 the head's quaternion, $2 both hands' aim
   h2 agent vr.pose.set "$(jq -nc --argjson h "$1" --argjson q "$2" \
     '{head:{q:$h,p:[0,0,0]},hands:[{grip:{q:$q,p:[-0.2,-0.25,-0.35]},aim:{q:$q,p:[-0.2,-0.25,-0.35]}},{grip:{q:$q,p:[0.2,-0.25,-0.35]},aim:{q:$q,p:[0.2,-0.25,-0.35]}}]}')"
 }
-pair() { # $1 tag, $2 head, $3 hand: each eye under retail and Vibey, the counters, the compares
-  for mode in retail vibey; do
+pair() { # $1 tag, $2 head, $3 hand: each eye under retail and Evolved, the counters, the compares
+  for mode in retail evolved; do
     h2 agent settings.set "{\"key\":\"graphics.lighting\",\"value\":\"$mode\"}"
     pose "$2" "$3"; h2 agent session.step '{"ticks":1}'
     for eye in left right; do
@@ -341,15 +341,15 @@ pair() { # $1 tag, $2 head, $3 hand: each eye under retail and Vibey, the counte
     h2 agent render.stats | jq '.display_frame.vibey' > "$OUT/$1-$mode-stats.json"
   done
   for eye in left right; do
-    h2 agent render.compare "{\"a\":\"$OUT/$1-retail-$eye.png\",\"b\":\"$OUT/$1-vibey-$eye.png\",\"diff\":\"$OUT/$1-diff-$eye.png\"}"
+    h2 agent render.compare "{\"a\":\"$OUT/$1-retail-$eye.png\",\"b\":\"$OUT/$1-evolved-$eye.png\",\"diff\":\"$OUT/$1-diff-$eye.png\"}"
   done
 }
 h2 agent session.pause
-h2 agent settings.set '{"key":"graphics.shadows","value":"high"}'
+h2 agent render.param '{"name":"shadows.source","value":2}'   # High under both
 pose "$straight" "$straight"; h2 agent session.step '{"ticks":1}'; h2 agent vr.rig | jq '{gates, eyes}'
 pair straight "$straight" "$straight"                 # L5, L6
 pair turned "$straight" "$left45"                     # the hand alone, 45 degrees left
-h2 agent settings.set '{"key":"graphics.shadows","value":"ultra"}'
+h2 agent render.param '{"name":"shadows.source","value":3}'   # Ultra
 h2 agent input.pad '{"steps":[{"buttons":["white"],"ticks":2}]}'   # the flashlight on
 pose "$straight" "$straight"; h2 agent session.step '{"ticks":4}'
 pair ultra "$straight" "$straight"                    # L7
@@ -358,10 +358,10 @@ pose "$straight" "$straight"; h2 agent session.step '{"ticks":1}'
 for eye in left right; do h2 agent vr.capture "{\"view\":\"$eye\",\"out\":\"$OUT/noshadow-$eye.png\"}"; done
 h2 agent render.toggle '{"name":"pass.shadows","on":null}'
 for eye in left right; do
-  h2 agent render.compare "{\"a\":\"$OUT/noshadow-$eye.png\",\"b\":\"$OUT/ultra-vibey-$eye.png\",\"diff\":\"$OUT/shadow-diff-$eye.png\"}"
+  h2 agent render.compare "{\"a\":\"$OUT/noshadow-$eye.png\",\"b\":\"$OUT/ultra-evolved-$eye.png\",\"diff\":\"$OUT/shadow-diff-$eye.png\"}"
 done
 pair behind "$behind" "$behind"                       # L8 control: turned round, the Warthog in view
-h2 agent settings.set '{"key":"graphics.shadows","value":"retail"}'
+h2 agent render.param '{"name":"shadows.source","value":0}'   # the row's again
 h2 agent session.resume
 ```
 

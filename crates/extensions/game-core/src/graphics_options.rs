@@ -1,7 +1,10 @@
 //! The Graphics page's settings (docs/engine/native-render/post/graphics-options.md, "The
 //! rows" and "The preset"): the Defs of the rows, the preset kept
 //! equal to what the rows below it make, and the names the renderer's
-//! options are read from (`render_glue::render_options`).
+//! options are read from (`render_glue::render_options`). The Lighting row
+//! also sets the renderer's shadows, lightmaps and ambient occlusion
+//! (`native_render::options::RenderOptions::set_lighting`); none of them
+//! is a setting of its own.
 //!
 //! Every row is render-only: `Scope::View`, `Tier::User`, `Apply::Live`,
 //! default Retail (or Off). Its variable is its lock, as LOD Distance's
@@ -61,33 +64,27 @@ pub static PRESET: Def = row!(
     [choice(0, "retail", "Retail"), choice(1, "enhanced", "Enhanced"), choice(2, "custom", "Custom")]
 );
 
+/// Lighting: one row for the level's light, its lamps, its shadows and
+/// contact shading (docs/engine/native-render/post/graphics-options.md,
+/// "Lighting"). Retail by default until our lightmaps match retail up close.
 pub static LIGHTING: Def = row!(
     "graphics.lighting",
     "Lighting",
-    "Retail is the game's own lights. Vibey lights each pixel with the renderer's 16 best lights, the first-person set and the flashlight \
-     included, in the spirit of the 2003 E3 demo: about 1 ms a frame more at 4x on a base M3 (an estimate). \
-     Dynamic takes the sun out of the level's baked light and lights it live, with the sun's moving shadow on the level and on objects. \
-     It is its own mode: it does not add Vibey's lights.",
+    "Retail is the game as it shipped: its own lightmaps, lights and shadows. Evolved draws our own \
+     lightmaps where a level has them, lights each pixel with the renderer's 16 best lights (the \
+     first-person set and the flashlight included), sharpens the shadows and shades the ground \
+     under objects: about 2.5 to 3 ms a frame more at 4x on a base M3. Dynamic lights the sun live \
+     over our lightmaps, with its moving shadow and its live bounce, and shades the ground \
+     under objects: about 4 to 6 ms (estimates).",
     "H2_LIGHTING",
     Some(lighting_env),
-    [choice(0, "retail", "Retail"), choice(1, "vibey", "Vibey"), choice(2, "dynamic", "Dynamic")],
+    [choice(0, "retail", "Retail"), choice(1, "evolved", "Evolved"), choice(2, "dynamic", "Dynamic")],
     LIGHTING_ALIASES
 );
 
-/// Vibey's name before it was Vibey: a file (or `H2_LIGHTING`) that says
-/// `e3` runs Vibey, and the row's next save writes `vibey`. Without it a
-/// file saved before the rename runs the row at Retail.
-const LIGHTING_ALIASES: &[(&str, Value)] = &[("e3", Value::Int(1))];
-
-pub static SHADOWS: Def = row!(
-    "graphics.shadows",
-    "Shadows",
-    "High draws the game's shadow maps larger with a sharp edge: about 0.4 ms a frame more at 4x. Ultra \
-     also lets every lamp cast, four a frame: about 0.8 ms (estimates). Off draws no object shadows.",
-    "H2_SHADOWS",
-    None,
-    [choice(0, "retail", "Retail"), choice(1, "high", "High"), choice(2, "ultra", "Ultra"), choice(3, "off", "Off")]
-);
+/// Evolved's earlier name: a file (or `H2_LIGHTING`) that says `vibey`
+/// runs Evolved, and the row's next save writes `evolved`.
+const LIGHTING_ALIASES: &[(&str, Value)] = &[("vibey", Value::Int(1))];
 
 pub static REFLECTIONS: Def = row!(
     "graphics.reflections",
@@ -191,24 +188,6 @@ pub static LIGHTMAP_FILTERING: Def = Def {
     )
 };
 
-/// Lightmaps: Rebaked draws our own lightmap bundle where a BSP has one that
-/// matches it (docs/engine/native-render/lighting/gpu-lightmaps.md); a BSP
-/// without one draws the map's lightmap under both values. Retail by
-/// default until Rebaked matches retail up close; both sets are resident,
-/// so the change is live.
-pub static LIGHTMAPS: Def = Def {
-    default: Value::Int(0),
-    ..row!(
-        "graphics.lightmaps",
-        "Lightmaps",
-        "Rebaked lights a level from our own bake where one is installed, its sun lit live under \
-         Dynamic: about 0.1 ms a frame at 4x (an estimate). Retail is the game's own lightmaps.",
-        "H2_LIGHTMAPS",
-        None,
-        [choice(0, "retail", "Retail"), choice(1, "rebaked", "Rebaked")]
-    )
-};
-
 /// Sharpen: a mild luma-only sharpen in Glamour's composite. On by default;
 /// it has no effect with Glamour Off.
 pub static SHARPEN: Def = Def {
@@ -242,15 +221,6 @@ pub static VR_RESOLUTION: Def = Def {
     )
 };
 
-pub static AMBIENT_OCCLUSION: Def = row!(
-    "graphics.ambient_occlusion",
-    "Ambient Occlusion",
-    "Contact darkens the ground under and around objects: 1 to 1.5 ms a frame at 4x (an estimate).",
-    "H2_AO",
-    None,
-    [choice(0, "off", "Off"), choice(1, "contact", "Contact")]
-);
-
 /// `H2_LIGHTING` also takes the relight review values
 /// (docs/engine/native-render/lighting/relighting-review.md): launch values with no row, read
 /// by `native_render::lighting`; here they leave the row at Retail. `dynamic` is a row value.
@@ -265,36 +235,31 @@ fn lighting_env(text: &str) -> Result<Value, String> {
 }
 
 /// The rows below the preset, in the page's order: each is the field of
-/// `native_render::options::RenderOptions` it feeds and its `Def`.
-pub static ROWS: [(&str, &Def); 12] = [
+/// `native_render::options::RenderOptions` it feeds
+/// (`native_render::options::ROW_FIELDS`) and its `Def`.
+pub static ROWS: [(&str, &Def); 9] = [
     ("lighting", &LIGHTING),
-    ("shadows", &SHADOWS),
     ("reflections", &REFLECTIONS),
     ("anti_aliasing", &ANTI_ALIASING),
     ("texture_filtering", &TEXTURE_FILTERING),
-    ("ambient_occlusion", &AMBIENT_OCCLUSION),
     ("glamour", &GLAMOUR),
     ("clouds", &CLOUDS),
     ("sun_glare", &SUN_GLARE),
     ("lightmap_filtering", &LIGHTMAP_FILTERING),
-    ("lightmaps", &LIGHTMAPS),
     ("sharpen", &SHARPEN),
 ];
 
 /// Every Graphics setting, the preset first (for `setting_defs::ALL`).
-pub static DEFS: [&Def; 14] = [
+pub static DEFS: [&Def; 11] = [
     &PRESET,
     &LIGHTING,
-    &SHADOWS,
     &REFLECTIONS,
     &ANTI_ALIASING,
     &TEXTURE_FILTERING,
-    &AMBIENT_OCCLUSION,
     &GLAMOUR,
     &CLOUDS,
     &SUN_GLARE,
     &LIGHTMAP_FILTERING,
-    &LIGHTMAPS,
     &SHARPEN,
     &VR_RESOLUTION,
 ];
@@ -343,12 +308,14 @@ fn page_of(text: &str) -> Result<Vec<PageRow>, String> {
 }
 
 /// The rows' values under each preset, in [`ROWS`] order
-/// (`native_render::options::RenderOptions::default` and `ENHANCED`).
-pub const RETAIL: [i64; 12] = [0; 12];
-pub const ENHANCED: [i64; 12] = [0, 1, 1, 1, 3, 0, 1, 0, 1, 1, 1, 1];
+/// (`native_render::options::RenderOptions::default` and `ENHANCED`):
+/// Enhanced is Lighting Evolved, Reflections Planar, Edge, 16x, Glamour,
+/// Sun Glare, Bicubic and Sharpen, with Clouds Off.
+pub const RETAIL: [i64; 9] = [0; 9];
+pub const ENHANCED: [i64; 9] = [1, 1, 1, 3, 1, 0, 1, 1, 1];
 
 /// The preset's value for rows holding `values`.
-pub fn preset_of(values: [i64; 12]) -> i64 {
+pub fn preset_of(values: [i64; 9]) -> i64 {
     if values == RETAIL {
         0
     } else if values == ENHANCED {
@@ -359,8 +326,8 @@ pub fn preset_of(values: [i64; 12]) -> i64 {
 }
 
 /// The values the rows show now.
-fn shown(store: &Store) -> Option<[i64; 12]> {
-    let mut out = [0; 12];
+fn shown(store: &Store) -> Option<[i64; 9]> {
+    let mut out = [0; 9];
     for (slot, (_, def)) in out.iter_mut().zip(ROWS) {
         *slot = store.state(def.key)?.shown.as_int()?;
     }
@@ -441,8 +408,8 @@ pub fn name_or_default(def: &Def, value: i64) -> &'static str {
 
 /// Each row's field and the name of the value `store` holds, for
 /// `RenderOptions::apply`.
-pub fn names(store: &Store) -> Result<[(&'static str, &'static str); 12], String> {
-    let mut out = [("", ""); 12];
+pub fn names(store: &Store) -> Result<[(&'static str, &'static str); 9], String> {
+    let mut out = [("", ""); 9];
     for (slot, (field, def)) in out.iter_mut().zip(ROWS) {
         let value = store
             .get(def.key)
@@ -481,11 +448,11 @@ mod tests {
         let s = store();
         for def in DEFS {
             // Glamour and the crisp set (Anti-Aliasing Edge, Texture Filtering 16x, Sun Glare,
-            // Lightmap Filtering Bicubic, Lightmaps Rebaked, Sharpen) default to On; VR Resolution is a size, 125
-            // percent, and a row of its own. The rest are Retail (or Off).
+            // Lightmap Filtering Bicubic, Sharpen) default to On; VR Resolution is a size, 125
+            // percent, and a row of its own. The rest, Lighting too, are Retail (or Off).
             let default = match def.key {
                 k if k == TEXTURE_FILTERING.key => 3,
-                k if [GLAMOUR.key, ANTI_ALIASING.key, SUN_GLARE.key, LIGHTMAP_FILTERING.key, LIGHTMAPS.key, SHARPEN.key].contains(&k) => 1,
+                k if [GLAMOUR.key, ANTI_ALIASING.key, SUN_GLARE.key, LIGHTMAP_FILTERING.key, SHARPEN.key].contains(&k) => 1,
                 k if k == VR_RESOLUTION.key => 125,
                 _ => 0,
             };
@@ -498,9 +465,13 @@ mod tests {
         }
         assert_eq!(
             DEFS.map(|d| d.env.unwrap()),
-            ["H2_GRAPHICS", "H2_LIGHTING", "H2_SHADOWS", "H2_REFLECTIONS", "H2_AA", "H2_ANISO", "H2_AO", "H2_GLAMOUR", "H2_CLOUDS", "H2_SUN_GLARE", "H2_LIGHTMAP", "H2_LIGHTMAPS", "H2_SHARPEN", "H2_VR_RESOLUTION"]
+            ["H2_GRAPHICS", "H2_LIGHTING", "H2_REFLECTIONS", "H2_AA", "H2_ANISO", "H2_GLAMOUR", "H2_CLOUDS", "H2_SUN_GLARE", "H2_LIGHTMAP", "H2_SHARPEN", "H2_VR_RESOLUTION"]
         );
-        assert_eq!(names(&s).unwrap()[1], ("shadows", "retail"));
+        assert_eq!(names(&s).unwrap()[0], ("lighting", "retail"));
+        // The knobs the Lighting row drives are no settings.
+        for key in ["graphics.shadows", "graphics.lightmaps", "graphics.ambient_occlusion"] {
+            assert!(crate::setting_defs::ALL.iter().all(|d| d.key != key), "{key}");
+        }
     }
 
     /// The page offers the Reflections values whose stage is built:
@@ -524,14 +495,12 @@ mod tests {
         assert_eq!(rows.iter().map(|r| r.def.key).collect::<Vec<_>>(), DEFS.map(|d| d.key));
         let offered = |def: &Def| rows.iter().find(|r| r.def.key == def.key).unwrap().offered;
         assert_eq!(offered(&PRESET), [0, 1, 2], "Retail, Enhanced and Custom");
-        assert_eq!(offered(&SHADOWS), [0, 1, 2, 3], "Retail, High, Ultra and Off");
+        assert_eq!(offered(&LIGHTING), [0, 1, 2], "Retail, Evolved and Dynamic");
         assert_eq!(offered(&REFLECTIONS), [0, 1, 2], "Retail, Planar and Full");
         assert_eq!(offered(&TEXTURE_FILTERING), [0, 1, 2, 3]);
-        assert_eq!(offered(&AMBIENT_OCCLUSION), [0, 1], "Off and Contact");
         assert_eq!(offered(&CLOUDS), [0, 1], "Off and On");
         assert_eq!(offered(&SUN_GLARE), [0, 1], "Off and On");
         assert_eq!(offered(&LIGHTMAP_FILTERING), [0, 1], "Retail and Bicubic");
-        assert_eq!(offered(&LIGHTMAPS), [0, 1], "Retail and Rebaked");
         assert_eq!(offered(&SHARPEN), [0, 1], "Off and On");
         assert_eq!(offered(&VR_RESOLUTION), [50, 75, 100, 125]);
         let doc = SettingsDoc::parse("graphics", page_file()).unwrap();
@@ -540,8 +509,8 @@ mod tests {
                 assert_eq!(row.def.label(Value::Int(o.value.into())), o.label, "{}", row.def.key);
             }
         }
-        assert!(page_of(&page_file().replace("store.graphics.shadows", "store.graphics.fog")).unwrap_err().contains("not a Graphics setting"));
-        assert!(page_of(&page_file().replace("{ value: 1, label: \"High\" }", "{ value: 9, label: \"High\" }")).unwrap_err().contains("9 is not a value"));
+        assert!(page_of(&page_file().replace("store.graphics.reflections", "store.graphics.fog")).unwrap_err().contains("not a Graphics setting"));
+        assert!(page_of(&page_file().replace("{ value: 1, label: \"Planar\" }", "{ value: 9, label: \"Planar\" }")).unwrap_err().contains("9 is not a value"));
     }
 
     #[test]
@@ -551,9 +520,9 @@ mod tests {
         assert_eq!(get(&s, &PRESET), 2, "custom: the crisp set is on by default");
         s.set(PRESET.key, Value::Int(0)).unwrap();
         assert_eq!(get(&s, &PRESET), 0, "retail with every row Retail");
-        s.set(SHADOWS.key, Value::Int(1)).unwrap();
+        s.set(LIGHTING.key, Value::Int(1)).unwrap();
         assert_eq!(get(&s, &PRESET), 2, "custom");
-        s.set(SHADOWS.key, Value::Int(0)).unwrap();
+        s.set(LIGHTING.key, Value::Int(0)).unwrap();
         assert_eq!(get(&s, &PRESET), 0, "retail again");
     }
 
@@ -574,9 +543,9 @@ mod tests {
 
     #[test]
     fn a_variable_locks_its_row_and_a_bad_one_is_refused_by_name() {
-        let (s, problems) = with_env(&[("H2_SHADOWS", "ultra"), ("H2_AA", "sideways")]);
-        assert_eq!(get(&s, &SHADOWS), 2);
-        assert!(s.state(SHADOWS.key).unwrap().locked);
+        let (s, problems) = with_env(&[("H2_REFLECTIONS", "full"), ("H2_AA", "sideways")]);
+        assert_eq!(get(&s, &REFLECTIONS), 2);
+        assert!(s.state(REFLECTIONS.key).unwrap().locked);
         assert_eq!(get(&s, &ANTI_ALIASING), 1, "the bad one is ignored: Edge, the row's default");
         assert!(problems.iter().any(|p| p.message.contains("H2_AA")), "{problems:?}");
         assert_eq!(get(&s, &PRESET), 2, "a locked row the presets do not hold");
@@ -587,8 +556,11 @@ mod tests {
         let (s, problems) = with_env(&[("H2_LIGHTING", "relight-on")]);
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(get(&s, &LIGHTING), 0);
-        let (s, _) = with_env(&[("H2_LIGHTING", "vibey")]);
+        let (s, _) = with_env(&[("H2_LIGHTING", "evolved")]);
         assert_eq!(get(&s, &LIGHTING), 1);
+        let (s, problems) = with_env(&[("H2_LIGHTING", "vibey")]);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(get(&s, &LIGHTING), 1, "Evolved's earlier name");
     }
 
     #[test]
@@ -607,10 +579,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("settings.toml");
-        std::fs::write(&path, "[graphics]\nreflections = \"mirror\"\nshadows = \"high\"\n").unwrap();
+        std::fs::write(&path, "[graphics]\nreflections = \"mirror\"\nlighting = \"evolved\"\n").unwrap();
         let (s, problems) = Store::load(&crate::setting_defs::defs(), Some(&path), &|_| None, &[]);
         assert_eq!(get(&s, &REFLECTIONS), 0);
-        assert_eq!(get(&s, &SHADOWS), 1, "a known value stays");
+        assert_eq!(get(&s, &LIGHTING), 1, "a known value stays");
         assert!(problems.iter().any(|p| p.message.contains("graphics.reflections") || p.message.contains("reset to the default")), "{problems:?}");
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("reflections = \"mirror\""), "kept for a build that offers it: {text}");
@@ -648,7 +620,8 @@ mod tests {
 
     /// The player's raised rows survive a load, a build that does not know
     /// one of them, and a save of another row; a file from before the
-    /// Vibey rename runs Vibey.
+    /// Evolved rename runs Evolved, and the rows the Lighting row took in
+    /// (Shadows, Lightmaps, Ambient Occlusion) are read as nothing.
     #[test]
     fn raised_rows_survive_a_build_that_does_not_know_them() {
         let dir = std::env::temp_dir().join(format!("h2-gfx-keep-{}", std::process::id()));
@@ -661,35 +634,35 @@ mod tests {
             install(&s);
             (s, problems)
         };
-        // Vibey's old name, and a value of a later build.
+        // Evolved's old name, the retired rows, and a value of a later build.
         std::fs::write(
             &path,
-            "[graphics]\nlighting = \"e3\"\nshadows = \"ultra\"\nreflections = \"mirror\"\ntexture_filtering = \"16x\"\n",
+            "[graphics]\nlighting = \"vibey\"\nshadows = \"ultra\"\nlightmaps = \"rebaked\"\nambient_occlusion = \"contact\"\n\
+             reflections = \"mirror\"\ntexture_filtering = \"16x\"\n",
         )
         .unwrap();
         let (s, problems) = load();
-        assert_eq!(get(&s, &LIGHTING), 1, "e3 is Vibey");
-        assert_eq!((get(&s, &SHADOWS), get(&s, &TEXTURE_FILTERING)), (2, 3));
+        assert_eq!(get(&s, &LIGHTING), 1, "vibey is Evolved");
+        assert_eq!(get(&s, &TEXTURE_FILTERING), 3);
         assert_eq!(get(&s, &REFLECTIONS), 0, "runs as Retail here");
-        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(problems.len(), 1, "only the unknown value, not the retired rows: {problems:?}");
         assert_eq!(get(&s, &PRESET), 2);
         // The player raises another row; nothing else in the file moves.
-        s.set(AMBIENT_OCCLUSION.key, Value::Int(1)).unwrap();
+        s.set(SHARPEN.key, Value::Int(0)).unwrap();
         let t: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
         let g = &t["graphics"];
-        assert_eq!(g["lighting"].as_str(), Some("e3"));
-        assert_eq!(g["shadows"].as_str(), Some("ultra"));
+        assert_eq!(g["lighting"].as_str(), Some("vibey"));
         assert_eq!(g["reflections"].as_str(), Some("mirror"));
         assert_eq!(g["texture_filtering"].as_str(), Some("16x"));
-        assert_eq!(g["ambient_occlusion"].as_str(), Some("contact"));
+        assert_eq!(g["sharpen"].as_str(), Some("off"));
         assert_eq!(g["preset"].as_str(), Some("custom"));
         // The next run reads every row back, and the renderer gets them.
         let (s, _) = load();
         let values: Vec<i64> = ROWS.iter().map(|(_, d)| get(&s, d)).collect();
-        assert_eq!(values, [1, 2, 0, 1, 3, 1, 1, 0, 1, 1, 1, 1]);
+        assert_eq!(values, [1, 0, 1, 3, 1, 0, 1, 1, 0]);
         let names = names(&s).unwrap();
-        assert_eq!(names[0], ("lighting", "vibey"));
-        assert_eq!(names[5], ("ambient_occlusion", "contact"));
+        assert_eq!(names[0], ("lighting", "evolved"));
+        assert_eq!(names[8], ("sharpen", "off"));
         // Choosing Retail on the row writes it over the kept value.
         s.set(REFLECTIONS.key, Value::Int(0)).unwrap();
         let t: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
@@ -725,9 +698,9 @@ mod tests {
     #[cfg(feature = "gpu")]
     #[test]
     fn the_rows_and_presets_are_the_renderers_options() {
-        use native_render::options::{FIELDS, Preset, RenderOptions};
-        assert_eq!(ROWS.map(|(f, _)| f), FIELDS);
-        let apply = |values: [i64; 12]| {
+        use native_render::options::{Preset, ROW_FIELDS, RenderOptions};
+        assert_eq!(ROWS.map(|(f, _)| f), ROW_FIELDS);
+        let apply = |values: [i64; 9]| {
             let mut o = RenderOptions::default();
             for ((field, def), v) in ROWS.iter().zip(values) {
                 o.apply(field, choice_name(def, v).unwrap()).unwrap();
@@ -746,13 +719,15 @@ mod tests {
                 assert_eq!(o.name_of(field), Some(c.name), "{}", def.key);
             }
         }
-        // The store's names read into options.
+        // The store's names read into options, the Lighting row's knobs too.
         let s = store();
-        s.set(SHADOWS.key, Value::Int(1)).unwrap();
+        s.set(LIGHTING.key, Value::Int(2)).unwrap();
         let mut o = RenderOptions::default();
         for (field, name) in names(&s).unwrap() {
             o.apply(field, name).unwrap();
         }
-        assert_eq!(o.shadows, native_render::options::Shadows::High);
+        assert_eq!(o.shadows, native_render::options::Shadows::Ultra);
+        assert_eq!(o.lightmaps, native_render::options::Lightmaps::Rebaked);
+        assert_eq!(o.ambient_occlusion, native_render::options::AmbientOcclusion::Contact);
     }
 }

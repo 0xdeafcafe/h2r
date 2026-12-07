@@ -960,7 +960,7 @@ fn views_switch(ui: &Ui, app: &mut App) {
 }
 
 /// The panel toolbar's camera: Player, Free or Editor (`play::camera`).
-/// The Lighting menu beside the views switch: Retail, Vibey and Dynamic,
+/// The Lighting menu beside the views switch: Retail, Evolved and Dynamic,
 /// each with its one line; each changes the game live. The choice
 /// is the session's (`Engine::choose_lighting`), applied to each game
 /// Studio starts.

@@ -601,7 +601,7 @@ mod tests {
         let e = c.arm(&with(bad, None), dir).unwrap_err();
         assert_eq!(e.code, code::INVALID_PARAMS);
         assert!(e.message.contains("options.shadows"), "{}", e.message);
-        let vibey = CaptureOptions { lighting: Some("vibey".into()), ..Default::default() };
+        let vibey = CaptureOptions { lighting: Some("evolved".into()), ..Default::default() };
         let e = c.arm(&with(vibey.clone(), Some(CaptureLighting::Retail)), dir).unwrap_err();
         assert_eq!(e.code, code::INVALID_PARAMS);
         let pass = FrameCaptureParams { pass: Some(0), options: Some(CaptureOptions::default()), ..Default::default() };
