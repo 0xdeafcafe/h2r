@@ -752,6 +752,7 @@ fn gizmo(
         && let Some(world) = node.world
     {
         let g = ui.guizmo();
+        let _id = g.push_id_str("animation-pose");
         g.set_drawlist_window();
         g.set_rect(origin[0], origin[1], size[0], size[1]);
         g.set_orthographic(false);

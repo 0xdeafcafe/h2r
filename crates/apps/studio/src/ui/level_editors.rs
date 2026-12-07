@@ -70,60 +70,53 @@ impl Studio {
             .filter(|(world, _)| *world == rev)
             .and_then(|(_, id)| app.tags.tag(id))
             .filter(|t| t.group == group);
-        let id = graph.map(|t| t.id);
-        let name = graph.map_or("Choose a graph", |t| t.name.as_str());
         let count = app.tags.tags().iter().filter(|t| t.group == group).count();
         theme::group_header(ui, &format!("Animation graphs ({count})"));
-        if count == 0 {
+        let Some(graph) = graph else {
             if let Some(why) = &app.tags.error {
                 ui.text_wrapped(why);
             }
-            controls::action_off(
-                ui,
-                "Open full editor",
-                "level-anim-none",
-                Some("This level has no animation graph to edit"),
-            );
-            return;
-        }
-        theme::type_glyph::lead(ui, theme::type_glyph::tag(group));
-        let width = ui.content_region_avail()[0];
-        let name = controls::fit_text(
-            ui,
-            name.rsplit(['/', '\\']).next().unwrap_or(name),
-            (width - 32.0).max(0.0),
-        );
-        if let Some(_combo) = theme::combo(ui, "##level-graphs", &name, width) {
-            for tag in app.tags.tags().iter().filter(|t| t.group == group) {
-                if ui
-                    .selectable_config(format!("{}##graph-{}", tag.name, tag.id.0))
-                    .selected(id == Some(tag.id))
-                    .build()
-                {
-                    self.anim.level_graph = Some((rev, tag.id));
-                }
-            }
-        }
-        let Some(id) = self
-            .anim
-            .level_graph
-            .filter(|(world, _)| *world == rev)
-            .map(|(_, id)| id)
-        else {
-            // Make the level's inventory visible before decoding any graph.
-            for tag in app.tags.tags().iter().filter(|t| t.group == group) {
-                if theme::chip(
+            if count == 0 {
+                controls::action_off(
                     ui,
-                    theme::type_glyph::tag(group),
-                    tag.name.rsplit(['/', '\\']).next().unwrap_or(&tag.name),
-                    &format!("level-graph-{}", tag.id.0),
-                ) {
+                    "Open full editor",
+                    "level-anim-none",
+                    Some("This level has no animation graph to edit"),
+                );
+            }
+            // Reading poses can be expensive. Show the real inventory first.
+            for tag in app.tags.tags().iter().filter(|t| t.group == group) {
+                let size = format!("{} KiB", tag.size.div_ceil(1024));
+                let row = theme::TreeRow {
+                    icon: Some(theme::type_glyph::tag(group)),
+                    label: tag.name.rsplit(['/', '\\']).next().unwrap_or(&tag.name),
+                    trailing: Some(tag.elsewhere.as_deref().unwrap_or(&size)),
+                    ..Default::default()
+                };
+                if theme::tree_row(ui, &format!("level-graph-{}", tag.id.0), row) {
                     self.anim.level_graph = Some((rev, tag.id));
                 }
                 ui.set_item_tooltip(&tag.name);
             }
             return;
         };
+        let mut id = graph.id;
+        theme::type_glyph::lead(ui, theme::type_glyph::tag(group));
+        let width = ui.content_region_avail()[0];
+        let name = graph.name.rsplit(['/', '\\']).next().unwrap_or(&graph.name);
+        let name = controls::fit_text(ui, name, (width - 32.0).max(0.0));
+        if let Some(_combo) = theme::combo(ui, "##level-graphs", &name, width) {
+            for tag in app.tags.tags().iter().filter(|t| t.group == group) {
+                if ui
+                    .selectable_config(format!("{}##graph-{}", tag.name, tag.id.0))
+                    .selected(id == tag.id)
+                    .build()
+                {
+                    id = tag.id;
+                    self.anim.level_graph = Some((rev, id));
+                }
+            }
+        }
         // Animation's shared decoder reads the shown map. The graph picker is
         // explicitly level-scoped even after a repository visit.
         if app.browsing().is_some() {
