@@ -1274,7 +1274,45 @@ pub(crate) mod fixtures {
         tris.extend(half(4.0, 0.6, 1));
         Mesh { tris }
     }
+
+    /// A faceted shallow curve: a cylinder of `radius` about the y axis
+    /// (its top at the origin), cut into `facets` flat strips from normal
+    /// angle `from` to `to` degrees (the normal `(sin a, 0, cos a)`, so a
+    /// positive angle leans to +x), each strip two triangles from y = 0 to
+    /// 8. Its vertex normals are the cylinder's, shared along each edge;
+    /// one chart, u along the arc and v along y.
+    pub fn arc(radius: f32, from: f32, to: f32, facets: usize) -> Mesh {
+        let at = |i: usize| from + (to - from) * i as f32 / facets as f32;
+        let normal = |a: f32| [a.to_radians().sin(), 0.0, a.to_radians().cos()];
+        let point = |a: f32, y: f32| {
+            let n = normal(a);
+            [radius * n[0], y, radius * (n[2] - 1.0)]
+        };
+        let uv = |i: usize, y: f32| [i as f32 / facets as f32 * 0.98 + 0.0101, y / 8.0 * 0.98 + 0.0101];
+        let v = |i: usize, y: f32| Vertex {
+            position: point(at(i), y),
+            normal: normal(at(i)),
+            tangent: [1.0, 0.0, 0.0, 1.0],
+            uv: uv(i, y),
+        };
+        let mut tris = Vec::new();
+        for i in 0..facets {
+            let (a0, a1, b0, b1) = (v(i, 0.0), v(i + 1, 0.0), v(i, 8.0), v(i + 1, 8.0));
+            tris.push(MeshTri {
+                v: [a0, a1, b1],
+                page: 0,
+                chart: 0,
+            });
+            tris.push(MeshTri {
+                v: [a0, b1, b0],
+                page: 0,
+                chart: 0,
+            });
+        }
+        Mesh { tris }
+    }
 }
+
 
 #[cfg(test)]
 mod tests {

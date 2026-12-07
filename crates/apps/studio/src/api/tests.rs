@@ -1715,6 +1715,7 @@ fn every_method_in_methods_has_a_test() {
                         // So does a Light lens dial, and a save reads the game's layer.
                         | m::LIGHT_SET
                         | m::CLOUDS_SAVE
+                        | m::SKY_LIGHT_SAVE
                         // No Studio window to pop the picture out into
                         // (api/tests/game_tests.rs hosts one).
                         | m::GAME_PLACEMENT

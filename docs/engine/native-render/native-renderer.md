@@ -215,8 +215,10 @@ reject before calling the device.
 Single-stage draw admissions can override `DrawAdmission::stage() ->
 Option<timeline::native::Stage>` to meter their selection time and ownership
 refusals automatically. New stage implementations use
-`gfx::churn::{create_buffer, create_buffer_init, create_bind_group, create_render_pipeline, upload_bytes}`
-for resource accounting. Legacy enqueues have no suppression promise.
+`gfx::churn::{create_buffer, create_buffer_init, create_texture, create_bind_group, create_render_pipeline, upload_bytes}`
+for resource accounting. The same calls add to the process totals the
+memory watchdog reads as `gfx.churn_*` (`host.memory.gpu`;
+[agent-api-host.md](../../extensions/agent/agent-api-host.md#explain-memory-growth)). Legacy enqueues have no suppression promise.
 
 ## Render front-end plan
 

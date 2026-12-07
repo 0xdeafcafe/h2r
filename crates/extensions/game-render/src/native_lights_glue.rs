@@ -1508,29 +1508,47 @@ struct RunPass {
     /// Whether the pass is a shadowed cone's or the unshadowed draw of a
     /// cone the renderer shadows (`Stage::cones`).
     cones: Option<Cones>,
-    /// A glow light's pass: drawn in frames whose Lighting emits glow
-    /// alone (`Stage::glow_light`, `native_render::glow_lights`).
-    glow: bool,
+    /// Which Lighting values draw the pass beyond [`Self::only`]
+    /// ([`Draws`]).
+    draws: Draws,
+}
+
+/// The Lighting values a light pass draws under, beyond `RunPass::only`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Draws {
+    /// Every value.
+    Every,
+    /// A glow light's (docs/engine/native-render/lighting/glow-lights.md)
+    /// or a renderer-made light's (plasma, shield flash): frames whose
+    /// Lighting emits glow alone (`Stage::glow_light`,
+    /// `native_render::glow_lights`, Evolved and Dynamic).
+    Glow,
+    /// A spot's gel program (docs/engine/native-render/lighting/flashlight-spot.md):
+    /// Evolved and Dynamic alone, as a glow light's.
+    Spot,
+    /// The retail program a spot replaces: every frame but Evolved and
+    /// Dynamic (`Stage::evolved_replaced`).
+    Replaced,
 }
 
 impl RunPass {
     fn new(light: PreparedLight) -> Self {
-        Self { light, only: None, cones: None, glow: false }
+        Self { light, only: None, cones: None, draws: Draws::Every }
     }
 
     fn only(light: PreparedLight, lighting: native_render::lighting::Lighting) -> Self {
-        Self { light, only: Some(lighting), cones: None, glow: false }
+        Self { light, only: Some(lighting), cones: None, draws: Draws::Every }
     }
 
     /// A pass of a cone's shadow sequence: drawn in Vibey frames that shadow
     /// cones alone.
     fn shadowed_cone(light: PreparedLight) -> Self {
-        Self { light, only: Some(native_render::lighting::Lighting::Vibey), cones: Some(Cones::Shadowed), glow: false }
+        Self { light, only: Some(native_render::lighting::Lighting::Vibey), cones: Some(Cones::Shadowed), draws: Draws::Every }
     }
 
     /// A glow light's pass (docs/engine/native-render/lighting/glow-lights.md).
     fn glow(light: PreparedLight) -> Self {
-        Self { light, only: None, cones: None, glow: true }
+        Self { light, only: None, cones: None, draws: Draws::Glow }
     }
 }
 
@@ -1558,7 +1576,11 @@ impl Stage for RunPass {
     }
 
     fn glow_light(&self) -> bool {
-        self.glow
+        matches!(self.draws, Draws::Glow | Draws::Spot)
+    }
+
+    fn evolved_replaced(&self) -> bool {
+        self.draws == Draws::Replaced
     }
 
     /// Render target 1, sampled in place, for a pass with a stage on
@@ -1732,7 +1754,7 @@ impl RunPass {
         let origin = [self.light.constants.frame[0], self.light.constants.frame[1], self.light.constants.frame[2]];
         let (number, new) = native_render::light_toggles::ordinal(origin);
         // A glow light's number: `render.pick` names it with source `glow`.
-        if self.glow {
+        if self.draws == Draws::Glow {
             native_render::glow_lights::mark(number);
         }
         if new {

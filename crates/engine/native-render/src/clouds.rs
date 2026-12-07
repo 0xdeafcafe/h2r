@@ -28,6 +28,14 @@
 //! with painted cloud layers the cover fades in over the item's blend band
 //! as the painted layer fades out (`sky_clouds::painted_share`).
 //!
+//! With the item's `paint_shape` the shape is the painted layer's own:
+//! the sky's painted cloud layers alone, drawn over black into a cube
+//! ([`PaintCube`], `Walk::paint_cube`, the sky stages replayed under
+//! [`paint_scope`]), are projected up onto the slab, each texel's value
+//! (with its fine texture) mapped to a column's opacity and extruded up a
+//! soft-based, soft-topped profile whose height follows the opacity
+//! ([`light::paint_opacity`], [`light::paint_profile`]).
+//!
 //! The clouds sit in the map's painted sky rather than replace it: the
 //! sky's model is drawn once per level into a small cube ([`SkyCube`],
 //! drawn by the frame graph's `Walk::sky_cube`), whose numbers
@@ -48,7 +56,6 @@
 use bytemuck::{Pod, Zeroable};
 use sky_clouds::SkyClouds;
 use frame_types::{Mat4, RenderCamera};
-use wgpu::util::DeviceExt;
 
 use crate::frame_graph::targets::COLOUR_FORMAT;
 
@@ -110,6 +117,56 @@ pub const SKY_REFRESH: u32 = 600;
 pub const SKY_PASSES: u64 = 2;
 /// Bytes of the sky cube's numbers (`SkyStats`: four vectors).
 pub const SKY_STATS_BYTES: u64 = 64;
+
+/// The paint cube's numbers' module ([`PaintCube::finish`]).
+pub fn paint_source() -> &'static str {
+    include_str!("clouds_paint.wgsl")
+}
+
+/// Texels a side of the paint cube's faces ([`PaintCube`]): a 256² mask
+/// over the dome tiled eight times by its cloud texture holds about this
+/// much detail a quarter turn; and its levels down to one texel.
+pub const PAINT_SIZE: u32 = 512;
+pub const PAINT_LEVELS: u32 = PAINT_SIZE.ilog2() + 1;
+/// Frames between draws of the paint cube: the painted tile scrolls, so
+/// the shape follows it a step at a time.
+pub const PAINT_REFRESH: u32 = 20;
+/// Compute passes a paint cube's draw records after its faces: the levels
+/// and the numbers.
+pub const PAINT_PASSES: u64 = 2;
+/// The paint cube's numbers' bytes (one vector, `PaintStats`).
+pub const PAINT_STATS_BYTES: u64 = 16;
+/// The band a painted cloud layer's draw takes in the paint cube
+/// ([`paint_scope`]): sines past the zenith, so its painted share is 1 at
+/// every elevation (`sky_clouds::painted_share`) and it draws whole.
+pub const PAINT_BAND: [f32; 2] = [2.0, 3.0];
+
+thread_local! {
+    static PAINTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the sky stages are being replayed into the paint cube
+/// ([`paint_scope`]): a sky stage then draws only its painted cloud
+/// layers' draws (those with a sky fade band, `PlannedDraw::sky_fade`),
+/// each whole ([`PAINT_BAND`]), and nothing else.
+pub fn painting() -> bool {
+    PAINTING.with(std::cell::Cell::get)
+}
+
+/// Holds [`painting`] on until dropped.
+pub struct PaintScope(bool);
+
+impl Drop for PaintScope {
+    fn drop(&mut self) {
+        let was = self.0;
+        PAINTING.with(|p| p.set(was));
+    }
+}
+
+/// [`painting`] on for the scope's life (`Walk::paint_cube`).
+pub fn paint_scope() -> PaintScope {
+    PaintScope(PAINTING.with(|p| p.replace(true)))
+}
 
 /// The CPU twin of `clouds_noise.wgsl`, function for function: the GPU test
 /// compares the volumes the compute passes make with these.
@@ -361,6 +418,137 @@ pub mod light {
     pub const AMBIENT_PROBE: f32 = 150.0;
     pub const AMBIENT_OCC: f32 = 0.8;
     pub const OWN_BASE: f32 = 0.6;
+    /// The painted shape (`clouds.wgsl`'s constants of the same names): a
+    /// painted value at or under `PAINT_CLEAR` is clear sky; a column's
+    /// profile rises over its lower `PAINT_BASE` and fades from
+    /// `PAINT_CORE` to its top, its integral `PAINT_PROFILE`; a thin
+    /// column's top at `paint_height` 1 is `PAINT_LOW_TOP` of the slab; the
+    /// densest column's opacity is `PAINT_MAX`; the painting's blurred twin
+    /// is `PAINT_BLUR` levels down; at `paint_spread` 0 a cloud reaches the
+    /// mean from `PAINT_EDGE` of the value; the sun's slant through a
+    /// column is at most `PAINT_SLANT`.
+    pub const PAINT_CLEAR: f32 = 0.01;
+    pub const PAINT_BASE: f32 = 0.2;
+    pub const PAINT_CORE: f32 = 0.45;
+    pub const PAINT_PROFILE: f32 = 0.625;
+    pub const PAINT_LOW_TOP: f32 = 0.3;
+    pub const PAINT_MAX: f32 = 0.985;
+    pub const PAINT_BLUR: f32 = 2.0;
+    pub const PAINT_EDGE: f32 = 0.2;
+    pub const PAINT_SLANT: f32 = 4.0;
+    /// The paint cube's numbers (`clouds_paint.wgsl`): the directions read
+    /// over the sky above `PAINT_LOW` of elevation sine, the level read, and
+    /// the value over which a direction holds painted cloud.
+    pub const PAINT_DIRS: u32 = 4096;
+    pub const PAINT_STATS_LEVEL: f32 = 2.0;
+    pub const PAINT_LOW: f32 = 0.2;
+    pub const PAINT_CLOUDY: f32 = 0.02;
+
+    /// The painted value at a point, 0 to 1 (`paint_value`): the painting's
+    /// light `m` (premultiplied luma) plus `detail` of its fine texture (`m`
+    /// over its `blurred` value), over the painting's `typical` cloud, so a
+    /// typical cloud is 0.5 at `gain` 1.
+    pub fn paint_value(m: f32, blurred: f32, typical: f32, gain: f32, detail: f32) -> f32 {
+        let v = m + detail * (m - blurred);
+        (0.5 * gain * v / typical.max(1e-3)).clamp(0.0, 1.0)
+    }
+
+    /// A painted column's opacity at value `u` (`paint_opacity`): `mean` at
+    /// a typical cloud (0.5); with `spread` 1 rising to `PAINT_MAX` at the
+    /// brightest and falling to nothing at the edges (`u^g`, `g` putting 0.5
+    /// at the mean); with `spread` 0 the mean wherever there is cloud. None
+    /// at or under `PAINT_CLEAR`.
+    pub fn paint_opacity(u: f32, mean: f32, spread: f32) -> f32 {
+        if u <= PAINT_CLEAR {
+            return 0.0;
+        }
+        let m = mean.clamp(0.02, 0.95);
+        let g = m.ln() / 0.5f32.ln();
+        let curve = u.clamp(0.0, 1.0).max(1e-6).powf(g);
+        let flat = m * smoothstep(0.0, PAINT_EDGE, u);
+        mix(flat, curve, spread.clamp(0.0, 1.0)).clamp(0.0, PAINT_MAX)
+    }
+
+    /// A painted column's top as a share of the slab by its opacity
+    /// `alpha` (`paint_top`): at `height` 1 a thin one rises to
+    /// `PAINT_LOW_TOP`, a dense one (0.6 and over) the whole slab; at 0
+    /// every column fills it.
+    pub fn paint_top(alpha: f32, height: f32) -> f32 {
+        mix(1.0, mix(PAINT_LOW_TOP, 1.0, smoothstep(0.0, 0.6, alpha)), height)
+    }
+
+    /// The profile up a painted column at `hn`, 0 its base to 1 its top
+    /// (`paint_profile`): a soft base, a full core, a soft top.
+    pub fn paint_profile(hn: f32) -> f32 {
+        smoothstep(0.0, PAINT_BASE, hn) * (1.0 - smoothstep(PAINT_CORE, 1.0, hn))
+    }
+
+    /// The smoothstep's integral from 0 to `t` (`smooth_below`).
+    fn smooth_below(t: f32) -> f32 {
+        let x = t.clamp(0.0, 1.0);
+        x * x * x - 0.5 * x * x * x * x
+    }
+
+    /// The profile's integral from the base to `hn`
+    /// (`paint_profile_below`): `PAINT_PROFILE` at the top.
+    pub fn paint_profile_below(hn: f32) -> f32 {
+        let h = hn.clamp(0.0, 1.0);
+        if h < PAINT_BASE {
+            return PAINT_BASE * smooth_below(h / PAINT_BASE);
+        }
+        if h < PAINT_CORE {
+            return 0.5 * PAINT_BASE + h - PAINT_BASE;
+        }
+        let t = (h - PAINT_CORE) / (1.0 - PAINT_CORE);
+        0.5 * PAINT_BASE + PAINT_CORE - PAINT_BASE + (1.0 - PAINT_CORE) * (t - smooth_below(t))
+    }
+
+    /// A whole painted column's optical depth at opacity `alpha`
+    /// (`paint_tau`).
+    pub fn paint_tau(alpha: f32) -> f32 {
+        -(1.0 - alpha.clamp(0.0, PAINT_MAX)).ln()
+    }
+
+    /// The extinction per world unit at a painted column's fullest
+    /// (`paint_sigma`): the column of opacity `alpha`, top `top` (share of
+    /// the slab) in a slab `thickness` deep holds [`paint_tau`] of it.
+    pub fn paint_sigma(alpha: f32, top: f32, thickness: f32) -> f32 {
+        paint_tau(alpha) / (thickness * top * PAINT_PROFILE).max(1e-3)
+    }
+
+    /// The optical depth from `hn` up a painted column of opacity `alpha`
+    /// to its top, slanted towards a sun at `sun_z`, at most `PAINT_SLANT`
+    /// times (`paint_light_depth`): its own shadow, a lit top and a shaded
+    /// underside.
+    pub fn paint_light_depth(alpha: f32, hn: f32, sun_z: f32) -> f32 {
+        let left = (1.0 - paint_profile_below(hn) / PAINT_PROFILE).max(0.0);
+        paint_tau(alpha) * left / sun_z.max(1.0 / PAINT_SLANT)
+    }
+
+    /// Direction `i` of `PAINT_DIRS` (`paint_dir`): even steps of z from 1
+    /// down to `PAINT_LOW`, each turned the golden angle on.
+    pub fn paint_dir(i: u32) -> [f32; 3] {
+        let z = 1.0 - (1.0 - PAINT_LOW) * (i as f32 + 0.5) / PAINT_DIRS as f32;
+        let r = (1.0 - z * z).max(0.0).sqrt();
+        let a = i as f32 * 2.399_963_2;
+        [r * a.cos(), r * a.sin(), z]
+    }
+
+    /// The paint cube's numbers from `paint`, the painted light along a
+    /// world direction (`cs_paint_stats`): the mean painted value over the
+    /// cloudy directions, their share, the peak, and 1 when any is cloudy.
+    pub fn paint_stats(paint: impl Fn([f32; 3]) -> [f32; 3]) -> [f32; 4] {
+        let (mut sum, mut n, mut peak) = (0.0, 0.0, 0.0f32);
+        for i in 0..PAINT_DIRS {
+            let m = luma(paint(paint_dir(i)));
+            if m > PAINT_CLOUDY {
+                sum += m;
+                n += 1.0;
+            }
+            peak = peak.max(m);
+        }
+        [sum / f32::max(n, 1.0), n / PAINT_DIRS as f32, peak, if n > 0.0 { 1.0 } else { 0.0 }]
+    }
 
     pub fn henyey_greenstein(c: f32, g: f32) -> f32 {
         let g2 = g * g;
@@ -968,7 +1156,7 @@ pub fn rays(camera: &RenderCamera) -> [[f32; 3]; 3] {
     [r0, std::array::from_fn(|i| rx[i] - r0[i]), std::array::from_fn(|i| ry[i] - r0[i])]
 }
 
-/// The block the shader reads (`clouds.wgsl`, `Params`): 23 vectors and a
+/// The block the shader reads (`clouds.wgsl`, `Params`): 25 vectors and a
 /// matrix.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
@@ -996,6 +1184,8 @@ pub struct Params {
     pub shadow_tone: [f32; 4],
     pub mid_tone: [f32; 4],
     pub lit_tone: [f32; 4],
+    pub paint_map: [f32; 4],
+    pub paint_form: [f32; 4],
     pub prev: [[f32; 4]; 4],
 }
 
@@ -1065,6 +1255,8 @@ impl Params {
             shadow_tone: v4(look.shadow_tone, 0.0),
             mid_tone: v4(look.mid_tone, 0.0),
             lit_tone: v4(look.lit_tone, 0.0),
+            paint_map: [look.paint_shape, look.paint_gain, look.paint_detail, look.paint_height],
+            paint_form: [look.paint_mean, look.paint_spread, std::f32::consts::FRAC_PI_2 / PAINT_SIZE as f32, 0.0],
             prev: history.unwrap_or(IDENTITY),
         }
     }
@@ -1366,6 +1558,169 @@ impl SkyCube {
     }
 }
 
+/// The sky's painted cloud layers for the painted shape: the sky stages
+/// replayed into a cube under [`paint_scope`] (`Walk::paint_cube`, through
+/// `frame_graph::probe`'s face cameras), so only the draws of the layers
+/// the map's item lists draw, whole, over black: each texel holds what the
+/// painting adds to the sky there (its colour times its alpha, the mask
+/// times the scrolled tile at full resolution), mipped, and the numbers
+/// the march takes its typical cloud from (`clouds_paint.wgsl`). Drawn on
+/// a cut and every [`PAINT_REFRESH`] frames, for the tile's scroll. A cube
+/// whose faces hold no painted cloud (no listed layer drew: the crossfade
+/// off, or a sky with none) leaves the procedural weather in force.
+pub struct PaintCube {
+    cube: wgpu::Texture,
+    view: wgpu::TextureView,
+    stats: wgpu::Buffer,
+    stats_pipe: wgpu::ComputePipeline,
+    sampler: wgpu::Sampler,
+    mips: crate::frame_graph::probe::Mips,
+    /// A face's colour and depth, drawn and then copied into the cube.
+    pub(crate) colour: crate::frame_graph::Target,
+    pub(crate) depth: crate::frame_graph::Target,
+    drawn: bool,
+    /// Frames since the faces were drawn.
+    age: u32,
+}
+
+impl PaintCube {
+    pub fn new(device: &wgpu::Device) -> Self {
+        use crate::frame_graph::targets::DEPTH_FORMAT;
+        let cube = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("clouds paint cube"),
+            size: wgpu::Extent3d { width: PAINT_SIZE, height: PAINT_SIZE, depth_or_array_layers: 6 },
+            mip_level_count: PAINT_LEVELS,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            // The scene's format: the sky's pipelines draw the faces.
+            format: COLOUR_FORMAT,
+            // COPY_SRC: a test reads the faces back.
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = cube.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("clouds paint cube"),
+            dimension: Some(wgpu::TextureViewDimension::Cube),
+            ..Default::default()
+        });
+        let stats = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("clouds paint stats"),
+            size: PAINT_STATS_BYTES,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Clouds paint stats"),
+            source: wgpu::ShaderSource::Wgsl(paint_source().into()),
+        });
+        let stats_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("cs_paint_stats"),
+            layout: None,
+            module: &module,
+            entry_point: Some("cs_paint_stats"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("clouds paint cube"),
+            min_filter: wgpu::FilterMode::Linear,
+            mag_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        Self {
+            cube,
+            view,
+            stats,
+            stats_pipe,
+            sampler,
+            mips: crate::frame_graph::probe::Mips::new(device),
+            colour: crate::frame_graph::Target::new(device, "clouds paint face", (PAINT_SIZE, PAINT_SIZE), COLOUR_FORMAT, 1),
+            depth: crate::frame_graph::Target::new(device, "clouds paint depth", (PAINT_SIZE, PAINT_SIZE), DEPTH_FORMAT, 1),
+            drawn: false,
+            age: 0,
+        }
+    }
+
+    /// The cube (six layers, [`PAINT_LEVELS`] levels).
+    pub fn cube(&self) -> &wgpu::Texture {
+        &self.cube
+    }
+
+    /// The numbers (`PaintStats`, [`PAINT_STATS_BYTES`]).
+    pub fn stats(&self) -> &wgpu::Buffer {
+        &self.stats
+    }
+
+    /// Whether the faces are drawn (and the numbers made).
+    pub fn drawn(&self) -> bool {
+        self.drawn
+    }
+
+    /// Whether this frame draws the faces again: never drawn, a cut, or
+    /// [`PAINT_REFRESH`] frames since the last. Counts the frame.
+    pub fn due(&mut self, cut: bool) -> bool {
+        self.age = self.age.saturating_add(1);
+        !self.drawn || cut || self.age >= PAINT_REFRESH
+    }
+
+    /// Writes level 0 of face `face` (0 to 5, world z turned) from `rgba`
+    /// ([`PAINT_SIZE`] rows of RGBA8): a test's painting in place of the
+    /// drawn one. [`Self::finish`] follows.
+    pub fn write_face(&self, queue: &wgpu::Queue, face: u32, rgba: &[u8]) {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.cube,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x: 0, y: 0, z: face },
+                aspect: wgpu::TextureAspect::All,
+            },
+            rgba,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(PAINT_SIZE * 4), rows_per_image: Some(PAINT_SIZE) },
+            wgpu::Extent3d { width: PAINT_SIZE, height: PAINT_SIZE, depth_or_array_layers: 1 },
+        );
+    }
+
+    /// After the faces' first levels are written: the levels below them
+    /// and the numbers. Returns the passes recorded ([`PAINT_PASSES`]).
+    pub fn finish(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) -> u64 {
+        self.mips.encode(device, encoder, &self.cube, &[0, 1, 2, 3, 4, 5]);
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Clouds paint stats"),
+            layout: &self.stats_pipe.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&self.view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry { binding: 2, resource: self.stats.as_entire_binding() },
+            ],
+        });
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("Clouds paint stats"),
+                timestamp_writes: gfx::timing::pass_stamps("Clouds paint stats").compute(),
+            });
+            pass.set_pipeline(&self.stats_pipe);
+            pass.set_bind_group(0, &group, &[]);
+            pass.dispatch_workgroups(1, 1, 1);
+        }
+        self.drawn = true;
+        self.age = 0;
+        PAINT_PASSES
+    }
+
+    pub(crate) fn bytes(&self) -> u64 {
+        use crate::target_stats::texture_bytes;
+        use crate::frame_graph::targets::DEPTH_FORMAT;
+        texture_bytes(COLOUR_FORMAT, (PAINT_SIZE, PAINT_SIZE), PAINT_LEVELS, 6)
+            + texture_bytes(COLOUR_FORMAT, (PAINT_SIZE, PAINT_SIZE), 1, 1)
+            + texture_bytes(DEPTH_FORMAT, (PAINT_SIZE, PAINT_SIZE), 1, 1)
+            + PAINT_STATS_BYTES
+    }
+}
+
 /// The pipelines and the noise, made once, and the textures of the size
 /// last drawn with this eye's history.
 pub struct Clouds {
@@ -1384,15 +1739,33 @@ pub struct Clouds {
     resolve: wgpu::RenderPipeline,
     shafts: wgpu::RenderPipeline,
     composite: wgpu::RenderPipeline,
+    /// One band of the cloud shadow map ([`crate::cloud_shadow`]) and its
+    /// block's layout.
+    shadow: wgpu::RenderPipeline,
+    shadow_layout: wgpu::BindGroupLayout,
     tile: wgpu::Sampler,
     edge: wgpu::Sampler,
     sized: Option<Sized>,
     /// The map's painted sky ([`SkyCube`]), made at its first use.
     sky: Option<SkyCube>,
-    /// What the march binds before the sky cube is drawn: a black cube and
-    /// zero numbers (no sky: the item's own `ambient` and sun).
+    /// The sky's painted cloud layers ([`PaintCube`]), made at their first
+    /// use.
+    paint: Option<PaintCube>,
+    /// What the march binds before the sky cube (or the paint cube) is
+    /// drawn: a black cube and zero numbers (no sky: the item's own
+    /// `ambient` and sun; no painting: the procedural weather).
     no_sky: (wgpu::TextureView, wgpu::Buffer),
+    /// The passes' [`Params`], written in place ahead of each view's
+    /// passes ([`Self::apply`]).
+    params: wgpu::Buffer,
+    /// The inputs groups made, by the depth texture and sky cube view
+    /// they bind with the depth view made for them; the last few kept.
+    inputs_groups: Vec<((wgpu::Texture, wgpu::TextureView, wgpu::TextureView), (wgpu::TextureView, wgpu::BindGroup))>,
 }
+
+/// Inputs groups [`Clouds`] keeps: a view's depth, with and without the
+/// sky cube, for a few targets.
+const INPUTS_GROUPS: usize = 4;
 
 /// What depends on the scene's size, and the history.
 struct Sized {
@@ -1410,6 +1783,10 @@ struct Sized {
     prev: Option<Mat4>,
     /// The game view last drawn: another view's history is not this one's.
     view: Option<u8>,
+    /// The pair groups of the four passes for each history slot `next`,
+    /// with the scene colour the march's binds; made at a slot's first
+    /// frame (or a new scene colour) and kept with the textures.
+    pairs: [Option<(wgpu::TextureView, [wgpu::BindGroup; 4])>; 2],
 }
 
 fn attach(view: &wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>) -> Option<wgpu::RenderPassColorAttachment<'_>> {
@@ -1453,7 +1830,7 @@ fn texture_levels(
     usage: wgpu::TextureUsages,
     levels: u32,
 ) -> wgpu::Texture {
-    device.create_texture(&wgpu::TextureDescriptor {
+    gfx::churn::create_texture(device, &wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: size.2.max(1) },
         mip_level_count: levels.max(1),
@@ -1534,6 +1911,11 @@ impl Clouds {
                     wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
                 ),
                 entry(8, sampled(wgpu::TextureViewDimension::Cube, true)),
+                entry(9, sampled(wgpu::TextureViewDimension::Cube, true)),
+                entry(
+                    10,
+                    wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                ),
             ],
         });
         let no_sky_cube = device.create_texture(&wgpu::TextureDescriptor {
@@ -1589,6 +1971,18 @@ impl Clouds {
                 cache: None,
             })
         };
+        let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Clouds shadow"),
+            entries: &[entry(
+                4,
+                wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: std::num::NonZeroU64::new(std::mem::size_of::<crate::cloud_shadow::DrawBlock>() as u64),
+                },
+            )],
+        });
+        let shadow_pipe_layout = layout("Clouds shadow", &[Some(&inputs), Some(&shadow_layout)]);
         let plain = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
         // Over the scene: scene * transmittance + scattered light; the
         // scene's alpha is kept.
@@ -1627,6 +2021,8 @@ impl Clouds {
                 "fs_composite",
                 &[Some(wgpu::ColorTargetState { format: COLOUR_FORMAT, blend: Some(over), write_mask: wgpu::ColorWrites::ALL })],
             ),
+            shadow: pipe("Clouds shadow", &shadow_pipe_layout, "fs_cloud_shadow", &[plain(crate::cloud_shadow::FORMAT)]),
+            shadow_layout,
             tile: sampler("Clouds tile", wgpu::AddressMode::Repeat),
             edge: sampler("Clouds edge", wgpu::AddressMode::ClampToEdge),
             noise,
@@ -1639,7 +2035,15 @@ impl Clouds {
             pair,
             sized: None,
             sky: None,
+            paint: None,
             no_sky,
+            params: gfx::churn::create_buffer(device, &wgpu::BufferDescriptor {
+                label: Some("Clouds params"),
+                size: std::mem::size_of::<Params>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            inputs_groups: Vec::new(),
         }
     }
 
@@ -1712,12 +2116,18 @@ impl Clouds {
                 + texture_bytes(FRONT_FORMAT, s.march, 1, 1)
                 + texture_bytes(SHAFT_FORMAT, s.march, 1, 1)
         });
-        sized + self.sky.as_ref().map_or(0, SkyCube::bytes)
+        sized + self.sky.as_ref().map_or(0, SkyCube::bytes) + self.paint.as_ref().map_or(0, PaintCube::bytes)
     }
 
     /// The map's painted sky ([`SkyCube`]), made at its first use.
     pub fn sky_cube(&mut self, device: &wgpu::Device) -> &mut SkyCube {
         self.sky.get_or_insert_with(|| SkyCube::new(device))
+    }
+
+    /// The sky's painted cloud layers ([`PaintCube`]), made at their first
+    /// use.
+    pub fn paint_cube(&mut self, device: &wgpu::Device) -> &mut PaintCube {
+        self.paint.get_or_insert_with(|| PaintCube::new(device))
     }
 
     fn sized(&mut self, device: &wgpu::Device, scene: (u32, u32), scale: u32) -> &mut Sized {
@@ -1741,6 +2151,7 @@ impl Clouds {
                 next: 0,
                 prev: None,
                 view: None,
+                pairs: [None, None],
             });
         }
         self.sized.as_mut().expect("sized above")
@@ -1761,11 +2172,17 @@ impl Clouds {
     /// drawn ([`Self::sky_cube`]). Makes the noise first if it is not made
     /// yet. The history holds while the same view is drawn at the same
     /// size. Returns the passes recorded.
+    ///
+    /// The frame's [`Params`] are copied into the one kept buffer ahead of
+    /// the passes, in record order (`uploads`), so views drawn one after
+    /// another each read their own; the groups are kept, the inputs by
+    /// depth texture and sky cube and the pairs by history slot, so a
+    /// settled frame makes no buffer and no group
+    /// (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
     #[allow(clippy::too_many_arguments)]
     pub fn apply(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
+        uploads: &mut gfx::ring::EncoderUploads<'_>,
         scene: &wgpu::TextureView,
         scene_size: (u32, u32),
         depth: &wgpu::Texture,
@@ -1787,7 +2204,8 @@ impl Clouds {
         if x1 <= x0 || y1 <= y0 {
             return 0;
         }
-        let mut passes = self.make_noise(encoder, device);
+        let device = uploads.device;
+        let mut passes = self.make_noise(&mut *uploads.encoder, device);
         self.sized(device, scene_size, march_scale(look));
         let sized = self.sized.as_mut().expect("sized above");
         if sized.view != Some(view) {
@@ -1797,40 +2215,61 @@ impl Clouds {
         // Where the sky faded a painted cloud layer this frame, the cover
         // fades in over the blend band as it fades out.
         let crossfade = sky_clouds::fading();
-        let params = Params::new(look, camera, rect, sized.march, scene_size, sun, clock, sized.prev, crossfade);
-        let block = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Clouds params"),
-            contents: bytemuck::bytes_of(&params),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let depth_only = depth.create_view(&wgpu::TextureViewDescriptor {
-            label: Some("clouds depth"),
-            aspect: wgpu::TextureAspect::DepthOnly,
-            ..Default::default()
-        });
+        let mut params = Params::new(look, camera, rect, sized.march, scene_size, sun, clock, sized.prev, crossfade);
+        // Where Dynamic's froxel grid drew this view's air, its beams are in
+        // true depth over the terrain: the shafts light the sky's pixels
+        // alone (docs/engine/native-render/lighting/dynamic-live-gi.md,
+        // "Haze and shafts").
+        params.blend[3] = if crate::volumes::drawn(view) { 1.0 } else { 0.0 };
+        uploads.write(&self.params, 0, bytemuck::bytes_of(&params));
+        let encoder = &mut *uploads.encoder;
         let [shape, detail, weather] = &self.noise_views;
         // The sky cube once drawn, else no sky.
         let (sky_view, sky_stats) = match self.sky.as_ref().filter(|s| s.drawn) {
             Some(s) => (&s.view, &s.stats),
             None => (&self.no_sky.0, &self.no_sky.1),
         };
-        let inputs = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Clouds inputs"),
-            layout: &self.inputs,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: block.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.tile) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.edge) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(shape) },
-                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(detail) },
-                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(weather) },
-                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&depth_only) },
-                wgpu::BindGroupEntry { binding: 7, resource: sky_stats.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(sky_view) },
-            ],
-        });
+        // The painted layers once drawn, else none (zero numbers: the
+        // procedural weather).
+        let (paint_view, paint_stats) = match self.paint.as_ref().filter(|p| p.drawn) {
+            Some(p) => (&p.view, &p.stats),
+            None => (&self.no_sky.0, &self.no_sky.1),
+        };
+        let key = (depth.clone(), sky_view.clone(), paint_view.clone());
+        let inputs = match self.inputs_groups.iter().find(|(k, _)| *k == key) {
+            Some((_, (_, group))) => group.clone(),
+            None => {
+                let depth_only = depth.create_view(&wgpu::TextureViewDescriptor {
+                    label: Some("clouds depth"),
+                    aspect: wgpu::TextureAspect::DepthOnly,
+                    ..Default::default()
+                });
+                let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
+                    label: Some("Clouds inputs"),
+                    layout: &self.inputs,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: self.params.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.tile) },
+                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.edge) },
+                        wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(shape) },
+                        wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(detail) },
+                        wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(weather) },
+                        wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&depth_only) },
+                        wgpu::BindGroupEntry { binding: 7, resource: sky_stats.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(sky_view) },
+                        wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(paint_view) },
+                        wgpu::BindGroupEntry { binding: 10, resource: paint_stats.as_entire_binding() },
+                    ],
+                });
+                if self.inputs_groups.len() == INPUTS_GROUPS {
+                    self.inputs_groups.remove(0);
+                }
+                self.inputs_groups.push((key, (depth_only, group.clone())));
+                group
+            }
+        };
         let pair = |a: &wgpu::TextureView, b: &wgpu::TextureView, front: &wgpu::TextureView, shafts: &wgpu::TextureView| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
+            gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
                 label: Some("Clouds pair"),
                 layout: &self.pair,
                 entries: &[
@@ -1843,11 +2282,24 @@ impl Clouds {
         };
         let clear = wgpu::LoadOp::Clear(wgpu::Color::BLACK);
         let (next, last) = (sized.next, 1 - sized.next);
+        // The four passes' pairs for this history slot: the march's holds
+        // the scene's colour and the histories and the shafts, which it does
+        // not write; the shafts' bindings 1 and 3 are not read and hold
+        // textures that pass does not write; the composite's binding 1 is
+        // not read and holds the other history, which no pass here writes.
+        if sized.pairs[next].as_ref().is_none_or(|(held, _)| held != scene) {
+            let groups = [
+                pair(scene, &sized.history[last], &sized.history[next], &sized.shafts),
+                pair(&sized.colour, &sized.history[last], &sized.front, &sized.shafts),
+                pair(&sized.history[next], &sized.history[last], &sized.front, &sized.colour),
+                pair(&sized.history[next], &sized.history[last], &sized.front, &sized.shafts),
+            ];
+            sized.pairs[next] = Some((scene.clone(), groups));
+        }
+        let [march_group, resolve_group, shafts_group, composite_group] = &sized.pairs[next].as_ref().expect("made above").1;
 
         {
-            // The march reads none of the pair: it holds the scene's colour
-            // and the histories and the shafts, which it does not write.
-            let group = pair(scene, &sized.history[last], &sized.history[next], &sized.shafts);
+            let group = march_group;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Clouds march"),
                 color_attachments: &[attach(&sized.colour, clear), attach(&sized.front, clear)],
@@ -1858,11 +2310,11 @@ impl Clouds {
             });
             pass.set_pipeline(&self.march);
             pass.set_bind_group(0, &inputs, &[]);
-            pass.set_bind_group(1, &group, &[]);
+            pass.set_bind_group(1, group, &[]);
             pass.draw(0..3, 0..1);
         }
         {
-            let group = pair(&sized.colour, &sized.history[last], &sized.front, &sized.shafts);
+            let group = resolve_group;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Clouds resolve"),
                 color_attachments: &[attach(&sized.history[next], clear)],
@@ -1873,13 +2325,11 @@ impl Clouds {
             });
             pass.set_pipeline(&self.resolve);
             pass.set_bind_group(0, &inputs, &[]);
-            pass.set_bind_group(1, &group, &[]);
+            pass.set_bind_group(1, group, &[]);
             pass.draw(0..3, 0..1);
         }
         {
-            // The shafts from the resolved history; bindings 1 and 3 are not
-            // read and hold textures this pass does not write.
-            let group = pair(&sized.history[next], &sized.history[last], &sized.front, &sized.colour);
+            let group = shafts_group;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Clouds shafts"),
                 color_attachments: &[attach(&sized.shafts, clear)],
@@ -1890,13 +2340,11 @@ impl Clouds {
             });
             pass.set_pipeline(&self.shafts);
             pass.set_bind_group(0, &inputs, &[]);
-            pass.set_bind_group(1, &group, &[]);
+            pass.set_bind_group(1, group, &[]);
             pass.draw(0..3, 0..1);
         }
         {
-            // Binding 1 is not read by the composite; it holds the other
-            // history, which no pass here writes.
-            let group = pair(&sized.history[next], &sized.history[last], &sized.front, &sized.shafts);
+            let group = composite_group;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Clouds composite"),
                 color_attachments: &[attach(scene, wgpu::LoadOp::Load)],
@@ -1907,13 +2355,47 @@ impl Clouds {
             });
             pass.set_pipeline(&self.composite);
             pass.set_bind_group(0, &inputs, &[]);
-            pass.set_bind_group(1, &group, &[]);
+            pass.set_bind_group(1, group, &[]);
             pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
             pass.draw(0..3, 0..1);
         }
         sized.prev = Some(camera.view_projection());
         sized.next = last;
         passes += PASSES;
+        // Under Dynamic, a band of the cloud shadow map with the same layer
+        // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Haze and
+        // shafts"): read next frame by the arm's sun, the surfels and the
+        // froxels.
+        crate::cloud_shadow::note_cover(look.coverage * if look.opacity > 0.0 { look.opacity } else { 1.0 });
+        let to_sun = [params.sun[0], params.sun[1], params.sun[2]];
+        if let Some((rows, draw)) = crate::cloud_shadow::due(to_sun, params.layer[0]) {
+            let map = crate::cloud_shadow::registered(device);
+            // One band a frame, under Dynamic: small, and counted by the churn probes.
+            let block = gfx::churn::create_buffer_init(device, &wgpu::util::BufferInitDescriptor {
+                label: Some("Clouds shadow block"),
+                contents: bytemuck::bytes_of(&draw),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+            let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
+                label: Some("Clouds shadow"),
+                layout: &self.shadow_layout,
+                entries: &[wgpu::BindGroupEntry { binding: 4, resource: block.as_entire_binding() }],
+            });
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Clouds shadow"),
+                color_attachments: &[attach(&map.view, wgpu::LoadOp::Load)],
+                depth_stencil_attachment: None,
+                timestamp_writes: gfx::timing::pass_stamps("Clouds shadow").render(),
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.shadow);
+            pass.set_bind_group(0, &inputs, &[]);
+            pass.set_bind_group(1, &group, &[]);
+            pass.set_scissor_rect(0, rows.start, crate::cloud_shadow::EDGE, rows.end - rows.start);
+            pass.draw(0..3, 0..1);
+            passes += 1;
+        }
         passes
     }
 }
@@ -1936,6 +2418,7 @@ mod tests {
         validate(&render_source());
         validate(&make_source());
         validate(sky_source());
+        validate(paint_source());
     }
 
     /// The shader's lighting constants are the twin's.
@@ -1973,6 +2456,15 @@ mod tests {
             ("AMBIENT_PROBE", AMBIENT_PROBE),
             ("AMBIENT_OCC", AMBIENT_OCC),
             ("OWN_BASE", OWN_BASE),
+            ("PAINT_CLEAR", PAINT_CLEAR),
+            ("PAINT_BASE", PAINT_BASE),
+            ("PAINT_CORE", PAINT_CORE),
+            ("PAINT_PROFILE", PAINT_PROFILE),
+            ("PAINT_LOW_TOP", PAINT_LOW_TOP),
+            ("PAINT_MAX", PAINT_MAX),
+            ("PAINT_BLUR", PAINT_BLUR),
+            ("PAINT_EDGE", PAINT_EDGE),
+            ("PAINT_SLANT", PAINT_SLANT),
         ] {
             has(format!("const {name}: f32 = {v:?};"));
         }
@@ -1989,11 +2481,20 @@ mod tests {
             has(format!("const {name}: f32 = {v:?};"));
         }
         assert_eq!(super::SKY_STATS_BYTES, 4 * 16, "four vectors");
+        // The paint cube's numbers.
+        let paint = paint_source();
+        let has = |line: String| assert!(paint.contains(&line), "clouds_paint.wgsl lacks `{line}`");
+        has(format!("const PAINT_DIRS: u32 = {PAINT_DIRS}u;"));
+        for (name, v) in [("PAINT_STATS_LEVEL", PAINT_STATS_LEVEL), ("PAINT_LOW", PAINT_LOW), ("PAINT_CLOUDY", PAINT_CLOUDY)] {
+            has(format!("const {name}: f32 = {v:?};"));
+        }
+        assert_eq!(super::PAINT_STATS_BYTES, 16, "one vector");
+        assert!(paint.contains("const GOLDEN_ANGLE: f32 = 2.39996323;"), "paint_dir's turn");
     }
 
     #[test]
-    fn the_block_is_the_shaders_twenty_seven_vectors() {
-        assert_eq!(std::mem::size_of::<Params>(), 27 * 16);
+    fn the_block_is_the_shaders_twenty_nine_vectors() {
+        assert_eq!(std::mem::size_of::<Params>(), 29 * 16);
     }
 
     /// A fine step through a full cloud takes at most `STEP_OD` of optical
@@ -2442,12 +2943,127 @@ mod tests {
             assert!(look.contrast <= 0.6 && look.paint >= 0.5, "{name}");
             assert!((0.2..=0.8).contains(&look.opacity), "{name}: {}", look.opacity);
             assert!(look.multi >= 0.85 && look.powder == 0.0, "{name}");
-            assert!(look.sun_strength <= 0.5 && look.sky_strength >= 3.5, "{name}");
-            assert!(look.ambient_bottom >= 0.85, "{name}");
+            assert!(look.sun_strength <= 0.6 && look.sky_strength >= 3.5, "{name}");
+            // Tall banks: shaded undersides under lit tops.
+            assert!((0.5..=0.8).contains(&look.ambient_bottom), "{name}");
             assert!(!look.full_res, "{name}: a soft veil marches at half size");
             assert!(luma3(look.shadow_tone) < luma3(look.mid_tone) && luma3(look.mid_tone) < luma3(look.lit_tone), "{name}");
             assert!(look.blend_low_deg >= 10.0 && look.blend_high_deg <= 40.0, "{name}");
+            // The painted shape: the painting's own clouds, tall, mostly
+            // 70% see-through with opaque cores and clear edges.
+            assert_eq!(look.paint_shape, 1.0, "{name}: shaped by the painted layer");
+            assert!(look.thickness >= 1000.0, "{name}: tall banks, {}", look.thickness);
+            assert!((0.2..=0.4).contains(&look.paint_mean) && look.paint_spread >= 0.8, "{name}");
         }
+    }
+
+    /// The painted shape's opacity: a typical painted cloud (value 0.5) is
+    /// the item's mean (70% see-through at 0.3); the brightest are opaque,
+    /// the thin edges run through 20% to nothing and clear sky stays
+    /// clear; with no spread every cloud is the mean. The painting's fine
+    /// texture carves the value.
+    #[test]
+    fn the_painted_value_maps_to_mostly_translucent_patches() {
+        let (mean, spread) = (0.3, 1.0);
+        assert!((paint_opacity(0.5, mean, spread) - 0.3).abs() < 1e-4);
+        assert_eq!(paint_opacity(1.0, mean, spread), PAINT_MAX);
+        assert_eq!(paint_opacity(0.0, mean, spread), 0.0);
+        assert_eq!(paint_opacity(PAINT_CLEAR, mean, spread), 0.0);
+        let edge = paint_opacity(0.4, mean, spread);
+        assert!((0.15..0.25).contains(&edge), "an edge about 20% opaque: {edge}");
+        let mut last = 0.0;
+        for i in 1..=100 {
+            let a = paint_opacity(i as f32 / 100.0, mean, spread);
+            assert!(a >= last, "rises with the value");
+            last = a;
+        }
+        for u in [0.3, 0.5, 0.9] {
+            assert!((paint_opacity(u, mean, 0.0) - mean).abs() < 1e-5, "no spread: the mean at {u}");
+        }
+        assert!((paint_value(0.2, 0.2, 0.2, 1.0, 0.5) - 0.5).abs() < 1e-6, "a typical cloud is 0.5");
+        assert!(paint_value(0.2, 0.3, 0.2, 1.0, 0.5) < 0.5, "a texel darker than round it is carved");
+        assert!(paint_value(0.2, 0.1, 0.2, 1.0, 0.5) > 0.5);
+        assert_eq!(paint_value(0.0, 0.1, 0.2, 1.0, 0.5), 0.0);
+        assert!((paint_value(0.2, 0.2, 0.2, 2.0, 0.5) - 1.0).abs() < 1e-6, "the gain");
+    }
+
+    /// A painted column: its profile integrates to `PAINT_PROFILE` (and
+    /// the running integral is the profile's), so a column's optical depth
+    /// is its opacity's whatever its top; a thin column is lower than a
+    /// dense one; its own shadow is the whole column at its base and none
+    /// at its top, longer for a low sun up to the slant's cap.
+    #[test]
+    fn a_painted_column_holds_its_opacity_and_shades_its_base() {
+        let n = 4000;
+        let mut run = 0.0;
+        for i in 0..n {
+            run += paint_profile((i as f32 + 0.5) / n as f32) / n as f32;
+            if i % 400 == 399 {
+                let at = (i + 1) as f32 / n as f32;
+                assert!((paint_profile_below(at) - run).abs() < 2e-3, "{at}: {} against {run}", paint_profile_below(at));
+            }
+        }
+        assert!((run - PAINT_PROFILE).abs() < 2e-3, "{run}");
+        assert!((paint_profile_below(1.0) - PAINT_PROFILE).abs() < 1e-6);
+        assert_eq!((paint_profile(0.0), paint_profile(0.3), paint_profile(1.0)), (0.0, 1.0, 0.0));
+        let thickness = 1600.0;
+        for alpha in [0.05, 0.3, 0.7, 0.95] {
+            let top = paint_top(alpha, 0.6);
+            let sigma = paint_sigma(alpha, top, thickness);
+            let tau: f32 = (0..n).map(|i| sigma * paint_profile((i as f32 + 0.5) / n as f32) * top * thickness / n as f32).sum();
+            assert!((1.0 - (-tau).exp() - alpha).abs() < 2e-3, "{alpha}: {tau}");
+            assert!((paint_light_depth(alpha, 0.0, 1.0) - paint_tau(alpha)).abs() < 1e-5);
+            assert!(paint_light_depth(alpha, 1.0, 1.0).abs() < 1e-5);
+            assert!(paint_light_depth(alpha, 0.3, 1.0) > paint_light_depth(alpha, 0.7, 1.0));
+            assert!(paint_light_depth(alpha, 0.3, 0.5) > paint_light_depth(alpha, 0.3, 1.0), "a low sun");
+            assert!((paint_light_depth(alpha, 0.0, 0.0) - PAINT_SLANT * paint_tau(alpha)).abs() < 1e-4, "the slant's cap");
+        }
+        assert!(paint_top(0.05, 1.0) < 0.5 && paint_top(0.8, 1.0) == 1.0);
+        assert_eq!(paint_top(0.05, 0.0), 1.0, "no follow: every column fills the slab");
+        assert!(paint_top(0.1, 0.6) < paint_top(0.3, 0.6));
+        assert!(paint_tau(1.0).is_finite(), "the densest column is capped");
+    }
+
+    /// The paint cube's numbers: a painting over half the sky at 0.2 and
+    /// clear sky elsewhere has its typical cloud at 0.2 over about half the
+    /// sky; a sky with no painting holds none (the procedural weather
+    /// stays).
+    #[test]
+    fn the_paint_cubes_numbers_find_the_typical_cloud() {
+        let half = paint_stats(|d| if d[0] > 0.0 { [0.2; 3] } else { [0.0; 3] });
+        assert!((half[0] - 0.2).abs() < 1e-4 && (half[1] - 0.5).abs() < 0.02 && half[3] == 1.0, "{half:?}");
+        assert!((half[2] - 0.2).abs() < 1e-4);
+        assert_eq!(paint_stats(|_| [0.0; 3]), [0.0, 0.0, 0.0, 0.0]);
+        for i in [0, PAINT_DIRS / 2, PAINT_DIRS - 1] {
+            let d = paint_dir(i);
+            assert!(d[2] >= PAINT_LOW && ((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) - 1.0).abs() < 1e-5, "{d:?}");
+        }
+    }
+
+    /// The paint scope nests and ends; a painted draw in the paint cube
+    /// takes a band whose painted share is whole at every elevation; the
+    /// block carries the painted shape's dials and the cube's texel angle.
+    #[test]
+    fn the_paint_scope_draws_the_painted_layers_whole() {
+        assert!(!painting());
+        {
+            let _a = paint_scope();
+            assert!(painting());
+            {
+                let _b = paint_scope();
+                assert!(painting());
+            }
+            assert!(painting(), "the inner scope leaves the outer's");
+        }
+        assert!(!painting());
+        for up in [-1.0, 0.0, 0.5, 1.0] {
+            assert_eq!(sky_clouds::painted_share(PAINT_BAND, up), 1.0, "{up}");
+        }
+        let look = SkyClouds { paint_shape: 1.0, paint_gain: 1.5, paint_detail: 0.7, paint_height: 0.4, paint_mean: 0.3, paint_spread: 0.9, ..Default::default() };
+        let p = Params::new(&look, &camera(), [0.0; 4], (1, 1), (2, 2), Sun::Fallback([0.0, 0.0, 1.0]), Clock::default(), None, false);
+        assert_eq!(p.paint_map, [1.0, 1.5, 0.7, 0.4]);
+        assert_eq!(p.paint_form[..2], [0.3, 0.9]);
+        assert!((p.paint_form[2] - std::f32::consts::FRAC_PI_2 / PAINT_SIZE as f32).abs() < 1e-9);
     }
 
     /// A dusk sky: a dark indigo dome, a warm glow round azimuth `glow`

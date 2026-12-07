@@ -96,6 +96,12 @@ pub(in crate::lighting) fn list<R: Read + Seek>(map: &mut Map<R>, bsp: usize) ->
 /// A placed sphere the bake may have counted, for live GI's sources.
 pub(in crate::lighting) struct BakedLamp {
     pub definition: TagId,
+    /// The definition's colour: its diffuse colour at the upper intensity
+    /// bound (`ligh +0x64`, [`Light::colour`]). A placement has no colour
+    /// of its own (`scnr +0xe8`, 0x6c bytes: shape, target and lightmap
+    /// fields, no colour), so a Coagulation base lamp is red or blue by
+    /// which definition its palette slot (`+0`, into `scnr +0xf0`) names.
+    pub colour: [f32; 3],
     pub name: String,
     pub position: [f32; 3],
     pub radius: f32,
@@ -120,6 +126,7 @@ pub(in crate::lighting) fn baked<R: Read + Seek>(
     };
     let (mut placed, mut lamps, mut refused, mut notes) = (0, Vec::new(), Vec::new(), Vec::new());
     let mut gels: HashMap<TagId, Option<Arc<Gel>>> = HashMap::new();
+    let mut colours: HashMap<TagId, [f32; 3]> = HashMap::new();
     for (index, row) in rows.iter().enumerate() {
         if !super::placement_in_bsp(row, bsp)? {
             continue;
@@ -127,6 +134,13 @@ pub(in crate::lighting) fn baked<R: Read + Seek>(
         placed += 1;
         match Placement::decode(row, &palette, index, bsp).and_then(|p| Ok((p.definition, p.resolve(map)?))) {
             Ok((definition, (lamp, gel))) => {
+                let colour = match colours.get(&definition) {
+                    Some(&c) => c,
+                    None => {
+                        let light: Light = effects::read(map, definition)?;
+                        *colours.entry(definition).or_insert(light.colour())
+                    }
+                };
                 let mut cone = lamp.cone;
                 if let (Some(cone), Some(id)) = (cone.as_mut(), gel) {
                     let loaded = match gels.entry(id) {
@@ -143,6 +157,7 @@ pub(in crate::lighting) fn baked<R: Read + Seek>(
                 }
                 lamps.push(BakedLamp {
                     definition,
+                    colour,
                     name: lamp.name,
                     position: lamp.position,
                     radius: lamp.radius,

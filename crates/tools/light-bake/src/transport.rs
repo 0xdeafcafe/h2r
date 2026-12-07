@@ -2,6 +2,15 @@
 //! surfels, receivers, probes, their links, the sky senders and the light
 //! footprints. Traced once per BSP with no random number: ray sets are
 //! low-discrepancy sequences turned by a hash of the point's index.
+//!
+//! A receiver's and a surfel's rays leave the smooth surface the shading
+//! shows, not the flat facet (Hanika, "Hacking the shadow terminator"):
+//! each origin is the Phong point ([`phong_point`]) over a point of the
+//! facet, lifted by the scale-relative bias (`crate::offset`). A texel
+//! receiver's [`RAYS`] spread over its 16 footprint points; a direction
+//! of the cosine lobe that goes below its origin's facet is dropped and
+//! another drawn in its place ([`Tracer::shoot`]), so the rays that count
+//! are the lobe above the facet, reweighted, never mirrored.
 use super::{PointLight, Sources, Tri, V3, World, add, dot, length, scale, sub, unit};
 use crate::flat::{Ray, Record};
 use anyhow::{Result, ensure};
@@ -42,7 +51,8 @@ const ORDER_BINS: usize = 64;
 pub(crate) fn run_bytes() -> usize {
     use std::mem::size_of;
     let rays = GATHER_RUN * RAYS as usize;
-    let prepared = GATHER_RUN * size_of::<Shot>() + rays * (size_of::<V3>() + size_of::<Ray>() + 2 * 4);
+    let shots = GATHER_RUN * (size_of::<Shot>() + FOOT_POINTS * size_of::<V3>());
+    let prepared = shots + rays * (size_of::<V3>() + 1 + size_of::<Ray>() + 2 * 4);
     let folded = GATHER_RUN * (size_of::<Folded>() + MAX_LINKS * (4 + 4));
     2 * prepared + rays * size_of::<Record>() + folded
 }
@@ -181,16 +191,25 @@ pub struct Cell {
 
 impl Cell {
     pub fn of(cluster: u32, normal: V3, p: V3, size: f32) -> Self {
-        let k = (0..3)
-            .max_by(|&i, &j| normal[i].abs().total_cmp(&normal[j].abs()))
-            .unwrap();
-        let facing = (k * 2 + usize::from(normal[k] < 0.0)) as u8;
+        Self::facing(cluster, facing_of(normal), p, size)
+    }
+
+    /// The cell of `p` with a facing already known ([`facing_of`]).
+    pub fn facing(cluster: u32, facing: u8, p: V3, size: f32) -> Self {
         Self {
             cluster,
             facing,
             at: p.map(|x| (x / size).floor() as i32),
         }
     }
+}
+
+/// A normal's facing: its major axis and sign, 0..6, ties to the later.
+pub fn facing_of(normal: V3) -> u8 {
+    let k = (0..3)
+        .max_by(|&i, &j| normal[i].abs().total_cmp(&normal[j].abs()))
+        .unwrap();
+    (k * 2 + usize::from(normal[k] < 0.0)) as u8
 }
 
 /// Where a receiver's result is read: a texel of a lightmap page, or a
@@ -209,7 +228,7 @@ pub struct Receiver {
     /// cosine lobe and the sun's and lights' facing.
     pub normal: V3,
     /// The triangle's winding normal: the side of the surface the receiver
-    /// is on, which offsets its rays and picks its surfel's facing.
+    /// is on. A ray of its lobe below this plane is dropped.
     pub geometric: V3,
     pub cluster: u32,
     pub chart: u32,
@@ -408,7 +427,9 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
         receivers.len()
     );
     let started = Instant::now();
-    let (surfels, cell) = surfels(world)?;
+    let smooth = smooth_normals(&world.tris);
+    let facings = smooth_facings(&smooth);
+    let (surfels, anchors, cell) = surfels(world, &smooth)?;
     phases.surfels = started.elapsed();
     let index: FxMap<Cell, u32> = surfels
         .iter()
@@ -423,21 +444,37 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
         index: &index,
         cell,
         sky_dirs: &sky_dirs,
+        smooth: &smooth,
+        facings: &facings,
     };
     let surfel_points: Vec<Point> = surfels
         .iter()
+        .zip(&anchors)
         .enumerate()
-        .map(|(i, s)| Point {
+        .map(|(i, (s, &(tri, w)))| Point {
             p: s.position,
             normal: Some(s.normal),
-            geometric: Some(s.normal),
+            geometric: world.tris[tri as usize].normal().or(Some(s.normal)),
             cluster: s.cluster,
             seed: i as u32 ^ 0x5u32 << 28,
+            anchor: Some((tri, w)),
+            foot: None,
         })
         .collect();
+    drop(anchors);
     let mut surfel_rows = Rows::new(surfel_points.len());
-    tracer.gather_all(&surfel_points, device, &mut phases, &mut |_, f| surfel_rows.push(&f, false));
+    let mut surfel_back: Vec<u32> = Vec::with_capacity(surfel_points.len());
+    tracer.gather_all(&surfel_points, device, &mut phases, &mut |_, f| {
+        surfel_back.push(f.back);
+        surfel_rows.push(&f, false);
+    });
     drop(surfel_points);
+    surfel_rows.links = mend_buried(&surfels, &index, &surfel_rows.links, &surfel_back);
+    drop(surfel_back);
+    let started = Instant::now();
+    let anchors = receiver_anchors(world, &receivers, device);
+    let feet = footprints_of(&receivers);
+    phases.shoot += started.elapsed();
     let receiver_points: Vec<Point> = receivers
         .iter()
         .enumerate()
@@ -447,8 +484,11 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
             geometric: Some(r.geometric),
             cluster: r.cluster,
             seed: i as u32 ^ 0xau32 << 28,
+            anchor: anchors[i],
+            foot: feet[i],
         })
         .collect();
+    drop((anchors, feet));
     let mut receiver_rows = Rows::new(receiver_points.len());
     tracer.gather_all(&receiver_points, device, &mut phases, &mut |_, f| receiver_rows.push(&f, false));
     drop(receiver_points);
@@ -495,15 +535,20 @@ struct Acc {
 /// Its normal is the mean of the smoothed shading normal ([`smooth_normals`])
 /// over its area, not the facets': a faceted cliff's surfels take the sun
 /// as one smooth surface, so its bounce paints no triangles on what it lights.
-/// A BSP over [`MAX_SURFELS`] at [`CELL`] takes a coarser grid, each step
+/// The facing that keys its cell is the smoothed normal's too, so a cell of
+/// a cliff near 45 degrees is not split into surfels of whole triangles.
+/// Its position is on the surface: the smooth surface ([`phong_point`])
+/// over the sub-centroid of the cell nearest the area-weighted mean (the
+/// mean itself lies under a bump or off a crease). A BSP over [`MAX_SURFELS`] at [`CELL`] takes a coarser grid, each step
 /// the root of the overshoot wider, so the surfels fit; the size is returned
 /// with them.
-fn surfels(world: &World) -> Result<(Vec<Surfel>, f32)> {
+fn surfels(world: &World, smooth: &[[V3; 3]]) -> Result<(Vec<Surfel>, Vec<(u32, [f32; 3])>, f32)> {
     let mut size = CELL;
     for _ in 0..8 {
-        let cells = surfel_cells(world, size);
+        let cells = surfel_cells(world, smooth, size);
         if cells.len() <= MAX_SURFELS {
-            return Ok((finish_surfels(cells), size));
+            let (surfels, anchors) = finish_surfels(world, smooth, cells, size);
+            return Ok((surfels, anchors, size));
         }
         size *= ((cells.len() as f32 / MAX_SURFELS as f32).sqrt() * 1.05).max(1.05);
     }
@@ -541,10 +586,9 @@ pub(crate) fn smooth_normals(tris: &[Tri]) -> Vec<[V3; 3]> {
         .collect()
 }
 
-fn surfel_cells(world: &World, size: f32) -> BTreeMap<Cell, Acc> {
+fn surfel_cells(world: &World, smooth: &[[V3; 3]], size: f32) -> BTreeMap<Cell, Acc> {
     let mut cells: BTreeMap<Cell, Acc> = BTreeMap::new();
-    let smooth = smooth_normals(&world.tris);
-    for (t, corners) in world.tris.iter().zip(&smooth) {
+    for (t, corners) in world.tris.iter().zip(smooth) {
         let Some(n) = t.normal() else { continue };
         let m = &world.materials[t.material as usize];
         let longest = (0..3)
@@ -558,7 +602,7 @@ fn surfel_cells(world: &World, size: f32) -> BTreeMap<Cell, Acc> {
                 corners[0][c] * (1.0 - b1 - b2) + corners[1][c] * b1 + corners[2][c] * b2
             });
             let shading = unit(shading).unwrap_or(n);
-            let a = cells.entry(Cell::of(t.cluster, n, p, size)).or_default();
+            let a = cells.entry(Cell::of(t.cluster, shading, p, size)).or_default();
             a.area += area;
             for c in 0..3 {
                 a.p[c] += area * f64::from(p[c]);
@@ -574,14 +618,70 @@ fn surfel_cells(world: &World, size: f32) -> BTreeMap<Cell, Acc> {
     cells
 }
 
-fn finish_surfels(cells: BTreeMap<Cell, Acc>) -> Vec<Surfel> {
-    cells
+/// The surfels of `cells`, and each one's anchor: the triangle and
+/// barycentrics of its sub-centroid nearest the cell's mean, which its
+/// position is the smooth surface over. A second walk of the triangles'
+/// sub-centroids, as [`surfel_cells`] cuts them, on every core, finds it.
+fn finish_surfels(
+    world: &World,
+    smooth: &[[V3; 3]],
+    cells: BTreeMap<Cell, Acc>,
+    size: f32,
+) -> (Vec<Surfel>, Vec<(u32, [f32; 3])>) {
+    let cells: Vec<(Cell, Acc)> = cells.into_iter().filter(|(_, a)| a.area > 0.0).collect();
+    let means: Vec<V3> = cells
+        .iter()
+        .map(|(_, a)| a.p.map(|x| (x / a.area) as f32))
+        .collect();
+    let at: FxMap<Cell, u32> = cells.iter().enumerate().map(|(i, (c, _))| (*c, i as u32)).collect();
+    // Per triangle, its sub-centroid nearest each cell's mean of the cells
+    // it falls in; the merge keeps the nearest, ties to the lower triangle.
+    let found: Vec<Vec<(u32, f32, [f32; 3])>> = par_map(world.tris.len(), |ti| {
+        let t = &world.tris[ti];
+        let corners = &smooth[ti];
+        let Some(n) = t.normal() else { return Vec::new() };
+        let longest = (0..3)
+            .map(|i| length(sub(t.p[(i + 1) % 3], t.p[i])))
+            .fold(0.0f32, f32::max);
+        let k = ((longest / (size * 0.5)).ceil() as usize).clamp(1, 96);
+        let mut best: Vec<(u32, f32, [f32; 3])> = Vec::new();
+        for (b1, b2) in sub_centroids(k) {
+            let p = point(t, b1, b2);
+            let shading = std::array::from_fn(|c| {
+                corners[0][c] * (1.0 - b1 - b2) + corners[1][c] * b1 + corners[2][c] * b2
+            });
+            let shading = unit(shading).unwrap_or(n);
+            let Some(&c) = at.get(&Cell::of(t.cluster, shading, p, size)) else { continue };
+            let d = length(sub(p, means[c as usize]));
+            let w = [1.0 - b1 - b2, b1, b2];
+            match best.iter_mut().find(|b| b.0 == c) {
+                Some(b) => {
+                    if d < b.1 {
+                        *b = (c, d, w);
+                    }
+                }
+                None => best.push((c, d, w)),
+            }
+        }
+        best
+    });
+    let mut nearest: Vec<(f32, u32, [f32; 3])> = vec![(f32::INFINITY, 0, [1.0 / 3.0; 3]); cells.len()];
+    for (ti, list) in found.into_iter().enumerate() {
+        for (c, d, w) in list {
+            let a = &mut nearest[c as usize];
+            if d < a.0 {
+                *a = (d, ti as u32, w);
+            }
+        }
+    }
+    let anchors: Vec<(u32, [f32; 3])> = nearest.into_iter().map(|(_, t, w)| (t, w)).collect();
+    let surfels = cells
         .into_iter()
-        .filter(|(_, a)| a.area > 0.0)
-        .map(|(cell, a)| {
+        .zip(&anchors)
+        .map(|((cell, a), &(tri, w))| {
             let mean = |v: [f64; 3]| v.map(|x| (x / a.area) as f32);
             Surfel {
-                position: mean(a.p),
+                position: phong_point(&world.tris[tri as usize], &smooth[tri as usize], w),
                 normal: unit(mean(a.n)).unwrap_or([0., 0., 1.]),
                 area: a.area as f32,
                 albedo: mean(a.albedo),
@@ -595,8 +695,181 @@ fn finish_surfels(cells: BTreeMap<Cell, Acc>) -> Vec<Surfel> {
                 cell,
             }
         })
+        .collect();
+    (surfels, anchors)
+}
+
+/// The point at barycentrics `w` of `t` on the Phong-tessellated surface
+/// its corner normals `corners` describe (Boubekeur and Alexa 2008), where
+/// that lies above the triangle; the triangle's own point where it lies
+/// on or below it (a concave corner). `receivers::smooth_point` for the
+/// transport's triangles, whose corners are [`smooth_normals`].
+pub fn phong_point(t: &Tri, corners: &[V3; 3], w: [f32; 3]) -> V3 {
+    let x = point(t, w[1], w[2]);
+    let Some(flat) = t.normal() else { return x };
+    let mut q = [0.0f32; 3];
+    for i in 0..3 {
+        let n = corners[i];
+        let along = dot(sub(x, t.p[i]), n);
+        q = add(q, scale(sub(x, scale(n, along)), w[i]));
+    }
+    if dot(sub(q, x), flat) > 0.0 { q } else { x }
+}
+
+/// Each triangle's facing ([`facing_of`]) where its smoothed corner
+/// normals all share one, else [`MIXED`]: most hits find their cell with
+/// no interpolation.
+fn smooth_facings(smooth: &[[V3; 3]]) -> Vec<u8> {
+    smooth
+        .iter()
+        .map(|c| {
+            let f = c.map(facing_of);
+            if f[0] == f[1] && f[1] == f[2] { f[0] } else { MIXED }
+        })
         .collect()
 }
+
+/// [`smooth_facings`]' mark for a triangle whose corners face apart.
+const MIXED: u8 = u8::MAX;
+
+/// How far above a receiver its anchor ray starts: the receiver lies on
+/// its triangle, so a few lifts.
+const ANCHOR_REACH: f32 = 4.0 * LIFT;
+
+/// Each receiver's triangle and barycentrics: one short ray down its
+/// winding normal from just above it, on the device when there is one,
+/// that meets the front of a facet facing as the receiver's does. `None`
+/// where none is met: its rays leave the receiver's point, lifted.
+fn receiver_anchors(world: &World, receivers: &[Receiver], device: Option<&Device>) -> Vec<Option<(u32, [f32; 3])>> {
+    let rays: Vec<Ray> = par_map(receivers.len(), |i| {
+        let r = &receivers[i];
+        Ray::new(
+            crate::offset(r.position, r.geometric, ANCHOR_REACH),
+            scale(r.geometric, -1.0),
+            2.0 * ANCHOR_REACH + LIFT,
+        )
+    });
+    let records: Vec<Record> = match device {
+        Some(d) => d.tracer.trace(&rays),
+        None => par_map(rays.len(), |i| {
+            let r = &rays[i];
+            Record::of(world.closest(r.origin, r.dir, r.limit))
+        }),
+    };
+    par_map(receivers.len(), |i| {
+        let h = records[i].hit()?;
+        let t = world.tris.get(h.tri as usize)?;
+        (h.front && dot(t.normal()?, receivers[i].geometric) > 0.999)
+            .then(|| (h.tri, [1.0 - h.uv[0] - h.uv[1], h.uv[0], h.uv[1]]))
+    })
+}
+
+/// The longest a footprint's axis may be: a texel of a triangle with
+/// almost no UV area is metres across.
+const MAX_FOOT: f32 = 2.0 * CELL;
+
+/// Each texel receiver's footprint: the world steps to the next texel in
+/// x and in y, from its neighbours of the same page and chart (the one
+/// before where the one after is missing), in the plane of its facet.
+/// `None` for a vertex receiver or a texel with no neighbour.
+fn footprints_of(receivers: &[Receiver]) -> Vec<Option<[V3; 2]>> {
+    let at: FxMap<(u32, u16, u16), u32> = receivers
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| match r.at {
+            At::Texel { page, x, y } => Some(((page, x, y), i as u32)),
+            At::Vertex { .. } => None,
+        })
+        .collect();
+    par_map(receivers.len(), |i| {
+        let r = &receivers[i];
+        let At::Texel { page, x, y } = r.at else { return None };
+        let g = r.geometric;
+        let step = |dx: i32, dy: i32| -> Option<V3> {
+            let side = |s: i32| -> Option<V3> {
+                let (nx, ny) = (i32::from(x) + s * dx, i32::from(y) + s * dy);
+                let j = *at.get(&(page, u16::try_from(nx).ok()?, u16::try_from(ny).ok()?))?;
+                let o = &receivers[j as usize];
+                (o.chart == r.chart).then(|| scale(sub(o.position, r.position), s as f32))
+            };
+            let d = side(1).or_else(|| side(-1))?;
+            let d = sub(d, scale(g, dot(d, g)));
+            let l = length(d);
+            (l > 0.0).then(|| scale(d, l.min(MAX_FOOT) / l))
+        };
+        match (step(1, 0), step(0, 1)) {
+            (Some(ex), Some(ey)) => Some([ex, ey]),
+            (Some(ex), None) => Some([ex, super::cross(g, ex)]),
+            (None, Some(ey)) => Some([super::cross(ey, g), ey]),
+            (None, None) => None,
+        }
+    })
+}
+
+/// The barycentrics of `q`'s projection onto `t`'s plane, clamped into the
+/// triangle: a footprint point past an edge stays on its own facet.
+fn clamped_bary(t: &Tri, q: V3) -> Option<[f32; 3]> {
+    let (e1, e2, d) = (sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0]), sub(q, t.p[0]));
+    let (a, b, c) = (dot(e1, e1), dot(e1, e2), dot(e2, e2));
+    let (p1, p2) = (dot(d, e1), dot(d, e2));
+    let det = a * c - b * b;
+    if !(det.abs() > 0.0) {
+        return None;
+    }
+    let w1 = ((c * p1 - b * p2) / det).max(0.0);
+    let w2 = ((a * p2 - b * p1) / det).max(0.0);
+    let s = w1 + w2;
+    let (w1, w2) = if s > 1.0 { (w1 / s, w2 / s) } else { (w1, w2) };
+    Some([1.0 - w1 - w2, w1, w2])
+}
+
+/// Surfels over half of whose rays met a back face start under a bump or
+/// in a crease and gather nothing (CoD:IW's "feeler" rays; Frostbite drops
+/// a texel over 50%): each takes the mean of the links of its cell's
+/// neighbours of the same cluster and facing that are not, folded to
+/// [`MAX_LINKS`]. One with no such neighbour keeps its own.
+fn mend_buried(surfels: &[Surfel], index: &FxMap<Cell, u32>, links: &Links, back: &[u32]) -> Links {
+    let buried = |i: usize| back.get(i).is_some_and(|&b| b * 2 > RAYS);
+    let mended: Vec<Option<Vec<u32>>> = par_map(surfels.len(), |i| {
+        if !buried(i) {
+            return None;
+        }
+        let cell = surfels[i].cell;
+        let mut g = Gathered::default();
+        let mut count = 0u32;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    let at = [cell.at[0] + dx, cell.at[1] + dy, cell.at[2] + dz];
+                    let Some(&j) = index.get(&Cell { at, ..cell }) else { continue };
+                    if j as usize == i || buried(j as usize) {
+                        continue;
+                    }
+                    count += 1;
+                    for &l in links.of(j as usize) {
+                        let units = (weight(l) * RAYS as f32).round() as u32;
+                        g.senders.entry(sender(l) as u32).or_insert((0, [0.0; 3])).0 += units;
+                    }
+                }
+            }
+        }
+        (count > 0).then(|| g.mean_links(count))
+    });
+    if mended.iter().all(Option::is_none) {
+        return links.clone();
+    }
+    let mut out = Links {
+        offsets: Vec::with_capacity(surfels.len() + 1),
+        packed: Vec::with_capacity(links.packed.len()),
+    };
+    out.offsets.push(0);
+    for (i, m) in mended.iter().enumerate() {
+        out.packed.extend_from_slice(m.as_deref().unwrap_or(links.of(i)));
+        out.offsets.push(u32::try_from(out.packed.len()).expect("under 4 G links"));
+    }
+    out
+}
+
 
 /// Barycentrics `(b1, b2)` of the centroids of a triangle cut into `k * k`.
 fn sub_centroids(k: usize) -> impl Iterator<Item = (f32, f32)> {
@@ -651,6 +924,21 @@ impl Gathered {
     /// by the rest in proportion) and each link's mean direction.
     fn links(&self) -> (Vec<u32>, Vec<[i16; 2]>) {
         let total: u32 = self.senders.values().map(|v| v.0).sum();
+        self.links_to(total)
+    }
+
+    /// The links of the mean of `count` points whose units `senders` sums
+    /// ([`mend_buried`]): as [`Gathered::links`], their units summing to the
+    /// mean's.
+    fn mean_links(&self, count: u32) -> Vec<u32> {
+        let total: u32 = self.senders.values().map(|v| v.0).sum();
+        let mean = (f64::from(total) / f64::from(count.max(1))).round() as u32;
+        self.links_to(mean.min(RAYS)).0
+    }
+
+    /// The links whose units sum to `total`, the senders' counts kept in
+    /// proportion.
+    fn links_to(&self, total: u32) -> (Vec<u32>, Vec<[i16; 2]>) {
         let mut kept: Vec<(u32, u32, V3)> =
             self.senders.iter().map(|(&s, &(n, d))| (s, n, d)).collect();
         kept.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -666,6 +954,7 @@ impl Gathered {
             .collect();
         let mut units: Vec<u32> = exact.iter().map(|e| e.floor() as u32).collect();
         let mut left = total - units.iter().sum::<u32>();
+
         let mut order: Vec<usize> = (0..kept.len()).collect();
         order.sort_by(|&a, &b| {
             (exact[b] - exact[b].floor())
@@ -706,14 +995,26 @@ struct Tracer<'a, 'w> {
     index: &'a FxMap<Cell, u32>,
     cell: f32,
     sky_dirs: &'a [V3],
+    /// Each world triangle's smoothed corner normals ([`smooth_normals`]).
+    smooth: &'a [[V3; 3]],
+    /// Each world triangle's facing by them ([`smooth_facings`]).
+    facings: &'a [u8],
 }
 
 /// One point's rays, as [`Tracer::gather`] traces them: the lifted
-/// origin, the point's sky and the [`RAYS`] directions in order.
+/// origins, the point's sky, the [`RAYS`] directions in order and the
+/// origin each leaves from.
 struct Shot {
-    origin: V3,
+    origins: Vec<V3>,
     sky: Option<u32>,
     dirs: Vec<V3>,
+    from: Vec<u8>,
+}
+
+impl Shot {
+    fn origin(&self, ray: usize) -> V3 {
+        self.origins[usize::from(self.from[ray])]
+    }
 }
 
 /// One run of points made ready for the device: their shots, and the
@@ -733,14 +1034,18 @@ fn order_bin(d: V3) -> u8 {
     (v * 8 + u) as u8
 }
 
-/// Ray `k` (point `k / RAYS`, ray `k % RAYS`) in `shots`.
-fn ray_of(shots: &[Shot], k: usize) -> (&Shot, V3) {
+/// Ray `k` (point `k / RAYS`, ray `k % RAYS`) in `shots`: its origin and
+/// direction.
+fn ray_of(shots: &[Shot], k: usize) -> (&Shot, V3, V3) {
     let shot = &shots[k / RAYS as usize];
-    (shot, shot.dirs[k % RAYS as usize])
+    let i = k % RAYS as usize;
+    (shot, shot.origin(i), shot.dirs[i])
 }
 
 /// A point the transport gathers at: its position, its shading and
-/// winding normals (none for a probe), its cluster and its ray seed.
+/// winding normals (none for a probe), its cluster, its ray seed, the
+/// world triangle and barycentrics it lies on (`None`: its rays leave
+/// `p`) and a texel receiver's footprint ([`footprints_of`]).
 #[derive(Clone, Copy)]
 struct Point {
     p: V3,
@@ -748,7 +1053,18 @@ struct Point {
     geometric: Option<V3>,
     cluster: u32,
     seed: u32,
+    anchor: Option<(u32, [f32; 3])>,
+    foot: Option<[V3; 2]>,
 }
+
+/// Directions a point may draw to find [`RAYS`] above its facets: four
+/// Hammersley sets of [`RAYS`], each shifted a quarter of a stratum, the
+/// first the set a point on a flat surface takes.
+const CANDIDATES: u32 = 4 * RAYS;
+
+/// Footprint points a texel receiver's rays spread over (4 by 4, as
+/// `receivers::FOOTPRINT`).
+const FOOT_POINTS: usize = 16;
 
 /// The transport's rays on the GPU (`gpu::Tracer`): every material whose
 /// cutout is the same everywhere is traced there, one that varies as solid.
@@ -790,72 +1106,129 @@ impl Device {
 }
 
 impl Tracer<'_, '_> {
-    /// [`RAYS`] rays from `p`: cosine-weighted about `normal`, or uniform
-    /// over the sphere with none (probes). `geometric` is the surface's
-    /// winding normal: the origin lifts along it, and a ray that would go
-    /// below its plane is mirrored above it.
-    fn shoot(&self, at: &Point) -> Shot {
-        let Point {
-            p,
-            normal,
-            geometric,
-            cluster,
-            seed,
-        } = *at;
-        let shift = [
-            hash01(seed),
-            hash01(seed.wrapping_mul(0x9e37_79b9) ^ 0x7f4a_7c15),
-        ];
-        let frame = normal.map(basis);
-        let origin = match geometric.or(normal) {
-            Some(n) => add(p, scale(n, LIFT)),
-            None => p,
+    /// Where `at`'s rays leave from, each with the facet under it: on its
+    /// anchor's smooth surface ([`phong_point`]) at its centre, or at each
+    /// of its footprint's 16 points (projected onto its own facet, clamped
+    /// into it), lifted by `crate::offset`; with no anchor, `p` lifted
+    /// along its winding normal.
+    fn origins(&self, at: &Point) -> Vec<(V3, V3)> {
+        let g = at.geometric.or(at.normal).unwrap_or([0.0, 0.0, 1.0]);
+        let Some((tri, w)) = at.anchor else {
+            return vec![(crate::offset(at.p, g, LIFT), g)];
         };
+        let t = &self.world.tris[tri as usize];
+        let facet = t.normal().unwrap_or(g);
+        let corners = &self.smooth[tri as usize];
+        let on = |w: [f32; 3]| (crate::offset(phong_point(t, corners, w), facet, LIFT), facet);
+        let Some([ex, ey]) = at.foot else { return vec![on(w)] };
+        (0..FOOT_POINTS)
+            .map(|k| {
+                let (fx, fy) = (((k % 4) as f32 + 0.5) / 4.0 - 0.5, ((k / 4) as f32 + 0.5) / 4.0 - 0.5);
+                let q = add(at.p, add(scale(ex, fx), scale(ey, fy)));
+                on(clamped_bary(t, q).unwrap_or(w))
+            })
+            .collect()
+    }
+
+    /// [`RAYS`] rays from `at`: cosine-weighted about its shading normal,
+    /// or uniform over the sphere with none (probes, from `p`).
+    ///
+    /// A surface point's rays leave from its [`Tracer::origins`], ray `i`
+    /// from origin `(7 i + h) mod 16` for a hash `h` of the point, which
+    /// visits all 16. A direction below the facet under its origin would
+    /// only meet that facet: it is dropped, and the next candidate of
+    /// [`CANDIDATES`] drawn, so the [`RAYS`] kept are the lobe above the
+    /// facets, each weighing `1 / RAYS` (the drop reweighted). On a flat
+    /// surface none is dropped and the set is the first Hammersley set.
+    /// Should the candidates run out (a facet near edge-on to the shading
+    /// normal), the kept rays repeat in order; with none kept, the lobe is
+    /// mirrored above the facet.
+    fn shoot(&self, at: &Point) -> Shot {
+        let shift = [
+            hash01(at.seed),
+            hash01(at.seed.wrapping_mul(0x9e37_79b9) ^ 0x7f4a_7c15),
+        ];
         let sky = self
             .sources
             .cluster_sky
-            .get(cluster as usize)
+            .get(at.cluster as usize)
             .copied()
             .flatten();
-        let dirs = (0..RAYS)
-            .map(|i| {
-                let u = [
-                    ((i as f32 + 0.5) / RAYS as f32 + shift[0]).fract(),
-                    (radical(i) + shift[1]).fract(),
-                ];
-                let dir = match frame {
-                    Some((t, b, n)) => {
-                        let r = u[0].sqrt();
-                        let (s, c) = (std::f32::consts::TAU * u[1]).sin_cos();
-                        let z = (1.0 - u[0]).max(0.0).sqrt();
-                        std::array::from_fn(|k| t[k] * r * c + b[k] * r * s + n[k] * z)
-                    }
-                    None => {
-                        let z = 1.0 - 2.0 * u[0];
-                        let r = (1.0 - z * z).max(0.0).sqrt();
-                        let (s, c) = (std::f32::consts::TAU * u[1]).sin_cos();
-                        [r * c, r * s, z]
-                    }
-                };
-                match geometric {
-                    Some(g) if dot(dir, g) < 0.0 => {
-                        let d = 2.0 * dot(dir, g);
-                        std::array::from_fn(|k| dir[k] - d * g[k])
-                    }
-                    _ => dir,
-                }
-            })
-            .collect();
-        Shot { origin, sky, dirs }
+        let hammersley = |c: u32| {
+            let (i, set) = (c % RAYS, c / RAYS);
+            [
+                ((i as f32 + 0.5 + 0.25 * set as f32) / RAYS as f32 + shift[0]).fract(),
+                (radical(i) + radical(set) + shift[1]).fract(),
+            ]
+        };
+        let Some(normal) = at.normal else {
+            let dirs = (0..RAYS)
+                .map(|i| {
+                    let u = hammersley(i);
+                    let z = 1.0 - 2.0 * u[0];
+                    let r = (1.0 - z * z).max(0.0).sqrt();
+                    let (s, c) = (std::f32::consts::TAU * u[1]).sin_cos();
+                    [r * c, r * s, z]
+                })
+                .collect();
+            return Shot {
+                origins: vec![at.p],
+                sky,
+                dirs,
+                from: vec![0; RAYS as usize],
+            };
+        };
+        let origins = self.origins(at);
+        let (t, b, n) = basis(normal);
+        let lobe = |u: [f32; 2]| -> V3 {
+            let r = u[0].sqrt();
+            let (s, c) = (std::f32::consts::TAU * u[1]).sin_cos();
+            let z = (1.0 - u[0]).max(0.0).sqrt();
+            std::array::from_fn(|k| t[k] * r * c + b[k] * r * s + n[k] * z)
+        };
+        let h = (hash01(at.seed ^ 0x1b87_3593) * FOOT_POINTS as f32) as usize;
+        let mut dirs = Vec::with_capacity(RAYS as usize);
+        let mut from = Vec::with_capacity(RAYS as usize);
+        for c in 0..CANDIDATES {
+            if dirs.len() == RAYS as usize {
+                break;
+            }
+            let k = if origins.len() > 1 { (c as usize * 7 + h) % origins.len() } else { 0 };
+            let dir = lobe(hammersley(c));
+            if dot(dir, origins[k].1) > 0.0 {
+                dirs.push(dir);
+                from.push(k as u8);
+            }
+        }
+        if dirs.is_empty() {
+            let g = origins[0].1;
+            for i in 0..RAYS {
+                let dir = lobe(hammersley(i));
+                let d = 2.0 * dot(dir, g).min(0.0);
+                dirs.push(std::array::from_fn(|k| dir[k] - d * g[k]));
+                from.push(0);
+            }
+        }
+        for i in 0..RAYS as usize - dirs.len() {
+            dirs.push(dirs[i]);
+            from.push(from[i]);
+        }
+        Shot {
+            origins: origins.into_iter().map(|o| o.0).collect(),
+            sky,
+            dirs,
+            from,
+        }
     }
 
     /// The rays of `at` traced on the CPU, their hits merged by sender.
     fn gather(&self, at: &Point) -> Gathered {
         let shot = self.shoot(at);
         let mut g = Gathered::default();
-        for &dir in &shot.dirs {
-            let hit = self.world.closest(shot.origin, dir, f32::INFINITY);
-            self.take(&mut g, &shot, dir, hit);
+        for (i, &dir) in shot.dirs.iter().enumerate() {
+            let origin = shot.origin(i);
+            let hit = self.world.closest(origin, dir, f32::INFINITY);
+            self.take(&mut g, &shot, origin, dir, hit);
         }
         g
     }
@@ -929,7 +1302,7 @@ impl Tracer<'_, '_> {
                     let mut g = Gathered::default();
                     for (j, &dir) in shot.dirs.iter().enumerate() {
                         let record = records[prepared.place[first + j] as usize];
-                        self.take(&mut g, shot, dir, record.hit());
+                        self.take(&mut g, shot, shot.origin(j), dir, record.hit());
                     }
                     g.fold()
                 });
@@ -968,8 +1341,8 @@ impl Tracer<'_, '_> {
             order[p as usize] = k as u32;
         }
         let rays = par_map(order.len(), |p| {
-            let (shot, dir) = ray_of(&shots, order[p] as usize);
-            Ray::new(shot.origin, dir, f32::INFINITY)
+            let (_, origin, dir) = ray_of(&shots, order[p] as usize);
+            Ray::new(origin, dir, f32::INFINITY)
         });
         Prepared {
             shots,
@@ -1045,8 +1418,8 @@ impl Tracer<'_, '_> {
         if !open.is_empty() {
             phases.cpu_rays += open.len() as u64;
             let hits = par_map(open.len(), |i| {
-                let (shot, dir) = ray_of(&prepared.shots, prepared.order[open[i] as usize] as usize);
-                Record::of(self.world.closest(shot.origin, dir, f32::INFINITY))
+                let (_, origin, dir) = ray_of(&prepared.shots, prepared.order[open[i] as usize] as usize);
+                Record::of(self.world.closest(origin, dir, f32::INFINITY))
             });
             for (&p, h) in open.iter().zip(hits) {
                 records[p as usize] = h;
@@ -1055,8 +1428,23 @@ impl Tracer<'_, '_> {
         phases.resolve += started.elapsed().saturating_sub(device);
     }
 
-    /// One ray of `shot` along `dir` and its nearest hit, merged into `g`.
-    fn take(&self, g: &mut Gathered, shot: &Shot, dir: V3, hit: Option<crate::bvh::Hit>) {
+    /// The facing of the smoothed normal of world triangle `tri` at the
+    /// hit's barycentrics `uv` (of `p[1]` and `p[2]`): its corners' when
+    /// they share one ([`smooth_facings`]), else interpolated.
+    fn hit_facing(&self, tri: usize, uv: [f32; 2]) -> u8 {
+        let f = self.facings.get(tri).copied().unwrap_or(MIXED);
+        if f != MIXED {
+            return f;
+        }
+        let c = &self.smooth[tri];
+        let w = [1.0 - uv[0] - uv[1], uv[0], uv[1]];
+        facing_of(std::array::from_fn(|k| c[0][k] * w[0] + c[1][k] * w[1] + c[2][k] * w[2]))
+    }
+
+    /// One ray of `shot` from `origin` along `dir` and its nearest hit,
+    /// merged into `g`. A hit's surfel is its cell's by the smoothed
+    /// normal at the hit, as the surfels are keyed.
+    fn take(&self, g: &mut Gathered, shot: &Shot, origin: V3, dir: V3, hit: Option<crate::bvh::Hit>) {
         let bin = oct_bin(dir);
         match hit {
             None => {
@@ -1094,9 +1482,9 @@ impl Tracer<'_, '_> {
                     g.back += 1;
                     return;
                 }
-                let at = add(shot.origin, scale(dir, hit.t));
-                let n = tri.normal().unwrap_or([0., 0., 1.]);
-                match nearest_surfel(self.surfels, self.index, Cell::of(tri.cluster, n, at, self.cell), at)
+                let at = add(origin, scale(dir, hit.t));
+                let facing = self.hit_facing(hit.tri as usize, hit.uv);
+                match nearest_surfel(self.surfels, self.index, Cell::facing(tri.cluster, facing, at, self.cell), at)
                 {
                     Some(s) => {
                         let e = g.senders.entry(s).or_insert((0, [0.; 3]));
@@ -1172,6 +1560,8 @@ fn probes(
             geometric: None,
             cluster,
             seed: i as u32 ^ 0xcu32 << 28,
+            anchor: None,
+            foot: None,
         })
         .collect();
     let mut probes = Vec::new();
@@ -1474,6 +1864,8 @@ mod tests {
             index: &index,
             cell: CELL,
             sky_dirs: &sky_dirs,
+            smooth: &[],
+            facings: &[],
         };
         let points: Vec<Point> = (0..37u32)
             .map(|i| Point {
@@ -1482,6 +1874,8 @@ mod tests {
                 geometric: (i % 3 != 0).then_some([0.0, 0.0, 1.0]),
                 cluster: 0,
                 seed: i,
+                anchor: None,
+                foot: None,
             })
             .collect();
         let prepared = tracer.prepare(&points);
@@ -1489,10 +1883,11 @@ mod tests {
         assert_eq!((prepared.rays.len(), prepared.place.len()), (n, n));
         for k in 0..n {
             assert_eq!(prepared.order[prepared.place[k] as usize] as usize, k);
-            let (shot, dir) = ray_of(&prepared.shots, k);
-            assert_eq!(prepared.rays[prepared.place[k] as usize], Ray::new(shot.origin, dir, f32::INFINITY));
+            let (_, origin, dir) = ray_of(&prepared.shots, k);
+            assert_eq!(prepared.rays[prepared.place[k] as usize], Ray::new(origin, dir, f32::INFINITY));
         }
-        let bins: Vec<u8> = prepared.order.iter().map(|&k| order_bin(ray_of(&prepared.shots, k as usize).1)).collect();
+        let bins: Vec<u8> = prepared.order.iter().map(|&k| order_bin(ray_of(&prepared.shots, k as usize).2)).collect();
+
         assert!(bins.windows(2).all(|w| w[0] <= w[1]), "bins in order");
         assert!(
             prepared.order.windows(2).zip(bins.windows(2)).all(|(o, b)| b[0] != b[1] || o[0] < o[1]),
@@ -1531,5 +1926,250 @@ mod tests {
             );
             assert!(dot(cross(t, b), n).abs() > 0.999);
         }
+    }
+
+    const GREY: crate::Material = crate::Material {
+        albedo: [0.5; 3],
+        emission: [0.0; 3],
+        glow: None,
+    };
+
+    /// A faceted shallow curve's tracer triangles: a cylinder of `radius`
+    /// about the y axis, its top at the origin, cut into `facets` strips
+    /// from normal angle `from` to `to` degrees, y from -2 to 10
+    /// (`receivers::fixtures::arc`'s shape, longer).
+    fn arc(radius: f32, from: f32, to: f32, facets: usize) -> Vec<Tri> {
+        let at = |i: usize| (from + (to - from) * i as f32 / facets as f32).to_radians();
+        let p = |i: usize, y: f32| [radius * at(i).sin(), y, radius * (at(i).cos() - 1.0)];
+        let tri = |p: [V3; 3]| Tri {
+            p,
+            uv: [[0.0; 2]; 3],
+            material: 0,
+            cluster: 0,
+        };
+        (0..facets)
+            .flat_map(|i| {
+                let (a0, a1, b0, b1) = (p(i, -2.0), p(i + 1, -2.0), p(i, 10.0), p(i + 1, 10.0));
+                [tri([a0, a1, b1]), tri([a0, b1, b0])]
+            })
+            .collect()
+    }
+
+    /// A cell of a cliff near 45 degrees is not split into surfels of
+    /// whole triangles: on a curve from 31 to 61 degrees in 5-degree
+    /// facets, the facet from 41 to 46 has a flat normal facing up (43.5
+    /// degrees) and smoothed corners on both sides of 45. Each surfel's
+    /// cell faces as its smoothed normal does, and each lies on the
+    /// surface, never inside it (a mean of points across a convex crease
+    /// lies under both facets).
+    #[test]
+    fn a_faceted_curve_keys_its_surfels_by_the_smooth_normal_and_on_its_surface() {
+        let radius = 6.0;
+        let world = World::new(arc(radius, 31.0, 61.0, 6), vec![GREY], &crate::Solid);
+        let smooth = smooth_normals(&world.tris);
+        let (surfels, anchors, _) = surfels(&world, &smooth).unwrap();
+        assert_eq!(surfels.len(), anchors.len());
+        let sag = radius * (1.0 - 2.5f32.to_radians().cos());
+        let (mut up, mut side) = (0, 0);
+        for s in &surfels {
+            assert_eq!(facing_of(s.normal), s.cell.facing, "{s:?}");
+            let r = length([s.position[0], 0.0, s.position[2] + radius]);
+            // Phong's surface rises up to twice the circle's sag over a facet.
+            assert!(r >= radius - sag - 1e-4 && r <= radius + sag + 1e-4, "off the surface at {r}: {s:?}");
+            match s.cell.facing {
+                4 => up += 1,
+                0 => side += 1,
+                f => panic!("facing {f}"),
+            }
+        }
+        assert!(up > 0 && side > 0, "{up} {side}");
+    }
+
+    /// The smooth surface over a facet has no step at an edge: the point
+    /// at the middle of a shared edge, found from either triangle, is one
+    /// point; inside a convex facet it rises above the facet.
+    #[test]
+    fn the_smooth_surface_has_no_step_at_a_facet_edge() {
+        let tris = arc(4.0, -30.0, 30.0, 6);
+        let smooth = smooth_normals(&tris);
+        // Triangle 0's vertices 1 and 2 and triangle 3's 0 and 2 are the
+        // edge between facets 0 and 1.
+        let a = phong_point(&tris[0], &smooth[0], [0.0, 0.5, 0.5]);
+        let b = phong_point(&tris[3], &smooth[3], [0.5, 0.0, 0.5]);
+        assert!(length(sub(a, b)) < 1e-5, "{a:?} {b:?}");
+        let mid = [1.0 / 3.0; 3];
+        let x = point(&tris[0], mid[1], mid[2]);
+        let q = phong_point(&tris[0], &smooth[0], mid);
+        assert!(dot(sub(q, x), tris[0].normal().unwrap()) > 1e-3);
+        assert_eq!(clamped_bary(&tris[0], add(tris[0].p[1], [5.0, 0.0, 0.0])).map(|w| w[1] > 0.99), Some(true));
+    }
+
+    /// A receiver on a facet turned 5 degrees from its shading normal keeps
+    /// [`RAYS`] rays, none below the facet under its origin and none
+    /// mirrored, each leaving one of its 16 footprint points on the smooth
+    /// surface above the facet.
+    #[test]
+    fn a_receivers_rays_leave_the_smooth_surface_and_stay_above_its_facet() {
+        let tris = arc(4.0, -30.0, 30.0, 6);
+        let world = World::new(tris, vec![GREY], &crate::Solid);
+        let smooth = smooth_normals(&world.tris);
+        let facings = smooth_facings(&smooth);
+        let (surfels, index, sky_dirs, sources) = (Vec::new(), FxMap::default(), fibonacci(SKY_BINS), Sources::default());
+        let tracer = Tracer {
+            world: &world,
+            sources: &sources,
+            surfels: &surfels,
+            index: &index,
+            cell: CELL,
+            sky_dirs: &sky_dirs,
+            smooth: &smooth,
+            facings: &facings,
+        };
+        // Near the edge of facet 2 (-10 to 0 degrees), at y = 4.
+        let t = &world.tris[4];
+        let facet = t.normal().unwrap();
+        let w = [0.1, 0.8, 0.1];
+        let p = point(t, w[1], w[2]);
+        let shading = unit([(-0.5f32).to_radians().sin(), 0.0, (-0.5f32).to_radians().cos()]).unwrap();
+        let at = Point {
+            p,
+            normal: Some(shading),
+            geometric: Some(facet),
+            cluster: 0,
+            seed: 7,
+            anchor: Some((4, w)),
+            foot: Some([[0.05, 0.0, 0.0], [0.0, 0.05, 0.0]]),
+        };
+        let origins = tracer.origins(&at);
+        assert_eq!(origins.len(), FOOT_POINTS);
+        for (o, f) in &origins {
+            assert_eq!(*f, facet);
+            assert!(dot(sub(*o, p), facet) >= LIFT * 0.9, "{o:?} under the lift");
+        }
+        let shot = tracer.shoot(&at);
+        assert_eq!((shot.dirs.len(), shot.from.len()), (RAYS as usize, RAYS as usize));
+        let mut used = [false; FOOT_POINTS];
+        for (i, d) in shot.dirs.iter().enumerate() {
+            assert!(dot(*d, facet) > 0.0 && dot(*d, shading) > 0.0, "ray {i}: {d:?}");
+            used[usize::from(shot.from[i])] = true;
+        }
+        assert!(used.iter().all(|&u| u), "every footprint point");
+    }
+
+    /// The live bounce and sky on a faceted shallow curve beside a wall:
+    /// a receiver's sky share and its share of the wall change across a
+    /// facet edge by no more than between neighbours inside a facet (a
+    /// per-facet bias steps at the edges; noise does not).
+    #[test]
+    fn a_faceted_curve_gathers_sky_and_bounce_with_no_step_at_its_edges() {
+        let (radius, from, to, facets, per) = (4.0f32, -30.0f32, 30.0f32, 6usize, 8usize);
+        let mut tris = arc(radius, from, to, facets);
+        // A wall at x = 4 facing -x, 6 high.
+        let wall = |p: [V3; 3]| Tri {
+            p,
+            uv: [[0.0; 2]; 3],
+            material: 0,
+            cluster: 0,
+        };
+        let (a, b, c, d) = ([4.0, -2.0, -4.0], [4.0, 10.0, -4.0], [4.0, 10.0, 2.0], [4.0, -2.0, 2.0]);
+        tris.extend([wall([a, c, b]), wall([a, d, c])]);
+        let world = World::new(tris, vec![GREY], &crate::Solid);
+        let angle = |i: usize| (from + (to - from) * i as f32 / facets as f32).to_radians();
+        let corner = |i: usize, y: f32| [radius * angle(i).sin(), y, radius * (angle(i).cos() - 1.0)];
+        let mut receivers = Vec::new();
+        for (row, y) in [(0u16, 4.0f32), (1, 4.2)] {
+            for f in 0..facets {
+                let flat = world.tris[2 * f].normal().unwrap();
+                for k in 0..per {
+                    let s = (k as f32 + 0.5) / per as f32;
+                    let (p0, p1) = (corner(f, y), corner(f + 1, y));
+                    let a = angle(f) + (angle(f + 1) - angle(f)) * s;
+                    receivers.push(Receiver {
+                        position: std::array::from_fn(|c| p0[c] + (p1[c] - p0[c]) * s),
+                        normal: [a.sin(), 0.0, a.cos()],
+                        geometric: flat,
+                        cluster: 0,
+                        chart: 0,
+                        at: At::Texel { page: 0, x: (f * per + k) as u16, y: row },
+                    });
+                }
+            }
+        }
+        let sources = Sources {
+            cluster_sky: vec![Some(0)],
+            skies: 1,
+            ..Default::default()
+        };
+        let t = build(Inputs {
+            world: &world,
+            sources: &sources,
+            receivers,
+            cluster_of: None,
+            gpu: None,
+        })
+        .unwrap();
+        let shares = |i: usize| {
+            let (mut sky, mut wall) = (0.0f32, 0.0f32);
+            for &l in t.receiver_links.of(i) {
+                let s = sender(l);
+                if s >= t.surfels.len() {
+                    sky += weight(l);
+                } else if t.surfels[s].normal[0] < -0.9 {
+                    wall += weight(l);
+                }
+            }
+            [sky, wall]
+        };
+        let n = facets * per;
+        let (mut inside, mut across) = ([0.0f32; 2], [0.0f32; 2]);
+        for i in 0..n - 1 {
+            let (a, b) = (shares(i), shares(i + 1));
+            let into = if (i + 1) % per == 0 { &mut across } else { &mut inside };
+            for c in 0..2 {
+                into[c] = into[c].max((a[c] - b[c]).abs());
+            }
+        }
+        eprintln!("largest step: inside a facet {inside:?}, across an edge {across:?}");
+        assert!(shares(n - 1)[1] > 0.05, "the wall is seen: {:?}", shares(n - 1));
+        for c in 0..2 {
+            assert!(across[c] <= (1.5 * inside[c]).max(0.04), "term {c}: {across:?} against {inside:?}");
+        }
+    }
+
+    /// A surfel most of whose rays met back faces takes the mean of its
+    /// cell neighbours' links; the others keep theirs.
+    #[test]
+    fn a_buried_surfel_takes_its_neighbours_links() {
+        let surfel = |x: i32| Surfel {
+            position: [x as f32 * CELL, 0.0, 0.0],
+            normal: [0.0, 0.0, 1.0],
+            area: 1.0,
+            albedo: [0.5; 3],
+            emission: [0.0; 3],
+            glow: None,
+            cluster: 0,
+            cell: Cell {
+                cluster: 0,
+                facing: 4,
+                at: [x, 0, 0],
+            },
+        };
+        let surfels = vec![surfel(0), surfel(1), surfel(2)];
+        let index: FxMap<Cell, u32> = surfels.iter().enumerate().map(|(i, s)| (s.cell, i as u32)).collect();
+        let links = Links {
+            offsets: vec![0, 1, 2, 3],
+            packed: vec![pack(10, 200, 0), pack(11, 8, 0), pack(12, 100, 0)],
+        };
+        let mended = mend_buried(&surfels, &index, &links, &[0, 200, 0]);
+        assert_eq!(mended.of(0), links.of(0));
+        assert_eq!(mended.of(2), links.of(2));
+        let mut got: Vec<(usize, u32)> = mended
+            .of(1)
+            .iter()
+            .map(|&l| (sender(l), (weight(l) * RAYS as f32).round() as u32))
+            .collect();
+        got.sort();
+        assert_eq!(got, vec![(10, 100), (12, 50)]);
+        assert_eq!(mend_buried(&surfels, &index, &links, &[0, 0, 0]), links);
     }
 }
