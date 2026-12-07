@@ -158,8 +158,18 @@ impl ConsoleUi {
                         self.selected = Some(id);
                         self.reveal = None;
                     }
+                    let reason = job["reason"].as_str().filter(|_| state == "failed");
                     if ui.is_item_hovered() {
-                        ui.tooltip_text(format!("#{id} {label}: {state}"));
+                        match reason {
+                            Some(why) => ui.tooltip_text(format!("#{id} {label}: failed: {why}\nClick to open its log")),
+                            None => ui.tooltip_text(format!("#{id} {label}: {state}")),
+                        }
+                    }
+                    if let Some(why) = reason {
+                        // The failure under its row, as far as the pane is
+                        // wide; the log it came from is the click.
+                        let room = ui.content_region_avail()[0];
+                        ui.text_disabled(fit_width(ui, why, room));
                     }
                 }
             });
@@ -219,4 +229,19 @@ impl ConsoleUi {
             ui.tooltip_text("Close the chat view; the Rush session keeps running");
         }
     }
+}
+
+/// `text` cut with an ellipsis to fit `room` points.
+fn fit_width(ui: &Ui, text: &str, room: f32) -> String {
+    if ui.calc_text_size(text)[0] <= room {
+        return text.to_owned();
+    }
+    let mut cut: String = text.to_owned();
+    while cut.pop().is_some() {
+        let probe = format!("{}\u{2026}", cut.trim_end());
+        if ui.calc_text_size(&probe)[0] <= room {
+            return probe;
+        }
+    }
+    "\u{2026}".to_owned()
 }

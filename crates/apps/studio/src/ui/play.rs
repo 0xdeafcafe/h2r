@@ -443,7 +443,10 @@ impl PlayUi {
         let header = self.picture_header(&view);
         let wipe = (self.compare && !app.pairing.input.captured() && !self.play.vr.on())
             .then_some(&mut self.wipe);
-        self.game_view.draw(ui, app, &header, gpu, viewport, wipe);
+        let still = view.paused
+            || self.play.status.as_ref().is_some_and(|s| s.at.paused)
+            || app.pairing.play_state == crate::play::warm::PlayState::Warm;
+        self.game_view.draw(ui, app, &header, gpu, viewport, wipe, still);
         if let Some(armed) = viewport.tool_hint() && ui.is_window_hovered() {
             *hint = Some(armed);
         }
@@ -832,9 +835,9 @@ pub(super) fn lighting_menu(ui: &Ui, app: &mut App) {
             ui.same_line();
             ui.text_disabled(l.blurb());
         }
-        if let Some((line, warn)) = app.pairing.engine.dynamic_line() {
+        if app.pairing.engine.dynamic_line().is_some() {
             ui.separator();
-            super::controls::readout(ui, &line, warn.then_some(theme::WARN));
+            super::light::dynamic_line(ui, app);
         }
         if chosen == Some(Lighting::Dynamic) {
             theme::section(ui, "Sun");

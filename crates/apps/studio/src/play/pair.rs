@@ -401,6 +401,8 @@ pub struct Bridge {
     pub modes: super::mode::Modes,
     /// The own game's overlays (`play::overlays`).
     pub overlays: super::overlays::Sync,
+    /// The picture pane's size, asked of the own game (`play::pane_size`).
+    pub pane: super::pane_size::Fit,
     /// The panel's hold on the keyboard, mouse and gamepad (`play::input`).
     pub input: super::input::Capture,
     /// The sample shown this editor frame, shared by the viewport and API.
@@ -474,6 +476,7 @@ impl Default for Bridge {
             view: Default::default(),
             modes: Default::default(),
             overlays: Default::default(),
+            pane: Default::default(),
             input: Default::default(),
             shown: None,
             path: Default::default(),
