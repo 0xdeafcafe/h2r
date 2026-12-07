@@ -82,6 +82,22 @@ fn list(dir: &Dir) -> Vec<variants::Listed> {
 }
 
 #[test]
+fn a_variant_from_live_is_kept_once_and_listed_as_fetched() {
+    let dir = Dir::new();
+    let d = doc("Two Towers");
+    let bytes = d.canonical_json().unwrap();
+    assert!(variants::put_live(&dir.0, bytes.as_bytes(), Some(&d.id().unwrap().to_string())).unwrap());
+    assert!(!variants::put_live(&dir.0, bytes.as_bytes(), Some(&d.id().unwrap().to_string())).unwrap(), "the second fetch finds it");
+    let listed = list(&dir);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].source, Source::Live);
+    assert_eq!(listed[0].id, Some(d.id().unwrap()));
+    assert!(variants::put_live(&dir.0, map_tier("Map").canonical_json().unwrap().as_bytes(), None).is_err());
+    assert!(variants::has_live(&dir.0, "fixture", &d.id().unwrap().to_string()));
+    assert!(variants::put_live(&dir.0, bytes.as_bytes(), Some(&"0".repeat(64))).is_err());
+}
+
+#[test]
 fn a_save_reads_back_to_the_same_id() {
     let dir = Dir::new();
     let d = doc("Two Towers");

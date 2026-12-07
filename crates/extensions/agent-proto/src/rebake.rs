@@ -48,6 +48,25 @@ pub const REBAKE: &str = "lighting.rebake";
 /// params.
 pub const REBAKE_CANCEL: &str = "lighting.rebake.cancel";
 
+/// The rebuild at launch: `{"pause": true}` stops its bake under way,
+/// `{"pause": false}` carries on; the answer is `lighting.state`'s
+/// `rebuild`. An act.
+pub const REBUILD: &str = "lighting.rebuild";
+
+static REBUILD_OFFERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `h2 play` offers the rebuild at launch: the player's own launch bakes
+/// the maps that need it. `h2 serve`, `h2 run` and lab jobs don't, unless
+/// `H2_LIGHTING_BACKGROUND_REBUILD=on` (`level_light::auto_rebake::opted_in`).
+pub fn offer_rebuild() {
+    REBUILD_OFFERED.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Whether `h2 play` [`offer_rebuild`]ed.
+pub fn rebuild_offered() -> bool {
+    REBUILD_OFFERED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// `lighting.rebake`'s params.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -143,11 +162,23 @@ impl BakeEnv {
     /// GPU memory stays at the bake's smallest budget beside the game's;
     /// `--gpu-share low` paces its GPU work so the game keeps its frames.
     pub fn bake_args(&self, map: &str, bsp: u16) -> Vec<std::ffi::OsString> {
+        self.bake_args_with(map, bsp, "low", false)
+    }
+
+    /// [`BakeEnv::bake_args`] at GPU share `share` (`full` or `low`), with
+    /// `--resume` when `resume`: the rebuild at launch bakes at `full` in
+    /// the menus, and keeps a bundle of the BSP's state that another bake
+    /// wrote meanwhile (docs/engine/native-render/lighting/gpu-lightmaps.md,
+    /// "Rebuild at launch").
+    pub fn bake_args_with(&self, map: &str, bsp: u16, share: &str, resume: bool) -> Vec<std::ffi::OsString> {
         let bsp = bsp.to_string();
         let mut a: Vec<std::ffi::OsString> =
-            ["lighting", "lightmaps", map, "--bsp", bsp.as_str(), "--memory", "low", "--gpu-share", "low"]
+            ["lighting", "lightmaps", map, "--bsp", bsp.as_str(), "--memory", "low", "--gpu-share", share]
                 .map(std::ffi::OsString::from)
                 .to_vec();
+        if resume {
+            a.push("--resume".into());
+        }
         for (flag, path) in [("--disc", &self.disc), ("--data", &self.data), ("--out", &self.out)] {
             a.push(flag.into());
             a.push(path.clone().into());
@@ -336,6 +367,12 @@ mod tests {
                 "/data", "--out", "/img"
             ]
         );
+        let auto: Vec<String> = env.bake_args_with("ascension", 0, "full", true).iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert_eq!(
+            auto[..10],
+            ["lighting", "lightmaps", "ascension", "--bsp", "0", "--memory", "low", "--gpu-share", "full", "--resume"]
+        );
+        assert_eq!(auto.len(), 16);
         // An old reply (no `started`) still reads.
         let r: RebakeReply = serde_json::from_value(json!({"closing": true, "map": "a", "bsps": [0], "commands": []})).unwrap();
         assert!(r.closing && !r.started);

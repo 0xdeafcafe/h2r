@@ -31,6 +31,7 @@ mod restore;
 pub mod hud;
 pub mod kinds;
 pub mod live;
+pub mod live_account;
 pub mod image_gen;
 pub mod asset_maker;
 pub mod slot_art;
@@ -133,6 +134,7 @@ pub mod rush_bin;
 pub mod jobs;
 pub mod light_bake;
 pub mod light_bake_auto;
+pub mod light_queue;
 pub mod light_recipe;
 pub mod sound_edit;
 pub mod sound_import;
@@ -541,6 +543,8 @@ pub enum Action {
     /// A field edit, a save or a selection of the open Forge map variant
     /// (`app::forge_variants`).
     Forge(forge_variants::ForgeAction),
+    /// The Live account: sign in, sign out, open the bar's menu.
+    Live(live_account::LiveAction),
     /// Run a package document control through the package API handlers.
     PackageCommand { method: &'static str, params: serde_json::Value },
     /// Run a History window control through the `history.*` handlers.
@@ -835,6 +839,8 @@ pub struct App {
     pub(crate) fields_only: std::collections::BTreeSet<map::TagId>,
     /// The Forge map variant open as a document (`app::forge_variants`).
     pub forge_variants: forge_variants::ForgeVariants,
+    /// The Live account Studio is signed in to ([`live_account`]).
+    pub live_account: live_account::LiveAccount,
     /// Forge mode: the open scenario edited as a map variant.
     pub forge_mode: forge_mode::ForgeMode,
     /// The open Map Pack, beside the Halo 2 source (its maps resolve their
@@ -1092,6 +1098,7 @@ impl App {
             browse: assets::Browse::default(),
             fields_only: Default::default(),
             forge_variants: Default::default(),
+            live_account: Default::default(),
             forge_mode: Default::default(),
             mappack: None,
             pack: Vec::new(),
@@ -1694,6 +1701,7 @@ impl App {
             Action::ShowEdits { asset } => self.show_edits(&asset),
             Action::ClearBrowse => self.clear_browse(),
             Action::Forge(action) => self.run_forge(action),
+            Action::Live(action) => self.run_live(action),
             Action::PackageCommand { method, params } => self.package_command(method, params),
             Action::HistoryWindow(shown) => self.history.shown = shown,
             Action::HistoryCommand { method, params } => crate::api::history_command(self, method, params),

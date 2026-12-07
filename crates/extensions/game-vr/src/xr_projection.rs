@@ -336,7 +336,7 @@ mod tests {
 
     #[test]
     fn the_margin_follows_the_vr_tuning_until_a_session_overrides_it() {
-        assert_eq!(status().overscan_degrees, 12.0);
+        assert_eq!(status().overscan_degrees, 20.0);
         assert_eq!(OVERSCAN_DEGREES, ::vr_tuning::Stream::default().overscan_deg);
         let mut tuning = ::vr_tuning::get();
         tuning.stream.overscan_deg = 14.0;

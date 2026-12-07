@@ -1,0 +1,283 @@
+use super::*;
+
+fn level(name: &str, kind: Kind) -> Level {
+    Level { name: name.into(), kind }
+}
+
+fn scanned(map: &str, bsp: u16, bundle: Bundle) -> Scanned {
+    Scanned { map: map.into(), bsp, bundle }
+}
+
+fn item(map: &str, bsp: u16) -> Item {
+    Item { map: map.into(), bsp }
+}
+
+fn disc() -> Vec<Level> {
+    // As a directory lists them: in no order.
+    vec![
+        level("zanzibar", Kind::Multiplayer),
+        level("03a_oldmombasa", Kind::Campaign),
+        level("shared", Kind::Multiplayer),
+        level("ascension", Kind::Multiplayer),
+        level("single_player_shared", Kind::Campaign),
+        level("01a_tutorial", Kind::Campaign),
+        level("my_map", Kind::Multiplayer),
+        level("cyclotron", Kind::Multiplayer),
+        level("08a_deltacliffs", Kind::Campaign),
+        level("07b_forerunnership", Kind::Campaign),
+    ]
+}
+
+fn listed(map: &str, name: &str, kind: Kind) -> Listed {
+    Listed { map: map.into(), name: name.into(), kind }
+}
+
+/// An invented levels list, in its own order (not by name): a map it names
+/// that the disc lacks is never planned.
+fn list() -> Vec<Listed> {
+    vec![
+        listed("cyclotron", "Ivory Tower", Kind::Multiplayer),
+        listed("ascension", "Ascension", Kind::Multiplayer),
+        listed("zanzibar", "Zanzibar", Kind::Multiplayer),
+        listed("lockout", "Lockout", Kind::Multiplayer),
+        listed("01a_tutorial", "The Armory", Kind::Campaign),
+        listed("03a_oldmombasa", "Outskirts", Kind::Campaign),
+        listed("08a_deltacliffs", "Uprising", Kind::Campaign),
+        listed("07b_forerunnership", "High Charity", Kind::Campaign),
+        listed("08b_deltacontrol", "The Great Journey", Kind::Campaign),
+    ]
+}
+
+/// The loaded map first, then multiplayer, then the campaign, each in the
+/// levels list's order; a map the list does not name after all of them by
+/// stem, and returned to be logged; the shared maps are never taken.
+#[test]
+fn the_order_is_the_loaded_map_then_multiplayer_then_campaign() {
+    let mut d = disc();
+    d.push(level("b_custom", Kind::Campaign));
+    let (maps, unlisted) = order(&d, &list(), None);
+    assert_eq!(
+        maps,
+        [
+            "cyclotron", "ascension", "zanzibar", "01a_tutorial", "03a_oldmombasa", "08a_deltacliffs", "07b_forerunnership", "b_custom",
+            "my_map"
+        ]
+    );
+    assert_eq!(unlisted, ["b_custom", "my_map"]);
+    let (playing, _) = order(&d, &list(), Some("03A_OldMombasa"));
+    assert_eq!(playing[..2], ["03a_oldmombasa", "cyclotron"]);
+    assert_eq!(playing.len(), maps.len());
+    assert_eq!(order(&d, &list(), Some("mainmenu")), order(&d, &list(), None), "the menu's map is not a level");
+    let mut twice = disc();
+    twice.push(level("ASCENSION", Kind::Multiplayer));
+    assert_eq!(order(&twice, &list(), None).0.iter().filter(|m| m.eq_ignore_ascii_case("ascension")).count(), 1);
+    // No list read: every map is unlisted, by stem.
+    let (bare, unlisted) = order(&disc(), &[], None);
+    assert_eq!(bare, unlisted);
+    assert_eq!(bare[0], "01a_tutorial");
+}
+
+/// Only the player's `h2 play` rebuilds on its own; the variable turns it
+/// on or off anywhere.
+#[test]
+fn only_the_players_launch_rebuilds_unless_asked() {
+    assert!(opted_in(true, false, None));
+    assert!(!opted_in(false, false, None), "h2 serve, h2 run");
+    assert!(!opted_in(true, true, None), "a lab job");
+    assert!(opted_in(false, false, Some("on")));
+    assert!(opted_in(true, true, Some(" ON ")));
+    assert!(!opted_in(true, false, Some("off")));
+    assert!(!opted_in(false, false, Some("")));
+}
+
+/// Only the missing BSPs are planned, in the maps' order and then by BSP;
+/// every bundle current plans nothing; a map the scan did not read (no
+/// lightmap BSP) plans nothing.
+#[test]
+fn the_plan_takes_the_missing_bsps_and_nothing_when_all_are_current() {
+    let maps: Vec<String> = ["03a_oldmombasa", "ascension", "zanzibar", "my_map"].map(String::from).into();
+    let scan = [
+        scanned("ascension", 0, Bundle::Current),
+        scanned("zanzibar", 0, Bundle::Missing),
+        scanned("03a_oldmombasa", 1, Bundle::Missing),
+        scanned("03a_oldmombasa", 0, Bundle::Missing),
+        scanned("03a_oldmombasa", 2, Bundle::Current),
+    ];
+    assert_eq!(plan(true, &maps, &scan), [item("03a_oldmombasa", 0), item("03a_oldmombasa", 1), item("zanzibar", 0)]);
+    let fresh = [scanned("ascension", 0, Bundle::Current), scanned("zanzibar", 0, Bundle::Current)];
+    assert!(plan(true, &maps, &fresh).is_empty(), "nothing stale: nothing runs");
+    assert!(plan(true, &maps, &[]).is_empty());
+}
+
+/// The setting off plans nothing, whatever is missing.
+#[test]
+fn the_setting_off_plans_nothing() {
+    let maps = vec!["zanzibar".to_owned()];
+    assert!(plan(false, &maps, &[scanned("zanzibar", 0, Bundle::Missing)]).is_empty());
+}
+
+/// A bundle stands for the recipe's bake when its tier is the bake's or
+/// higher and its live bounce is its own; a progressive bake's Preview (a
+/// run stopped part way) or no bundle at all bakes again.
+#[test]
+fn a_bundle_a_stopped_bake_left_is_baked_again() {
+    assert!(keeps(Some("standard"), true, Tier::Standard));
+    assert!(keeps(Some("final"), true, Tier::Standard), "a higher tier stands");
+    assert!(keeps(Some("standard"), true, Tier::Preview), "Preview keeps the Standard that replaces it");
+    assert!(!keeps(Some("preview"), true, Tier::Preview), "the progressive bake stopped after its preview");
+    assert!(!keeps(Some("standard"), false, Tier::Standard), "no live bounce of its own beside it");
+    assert!(!keeps(None, true, Tier::Standard), "none, or none that reads");
+    assert!(!keeps(Some("standard"), true, Tier::Final));
+    assert!(!keeps(Some("import"), true, Tier::Draft), "another game's import is not our bake");
+}
+
+/// Menus and loads take all of the GPU; a level, played or in a cutscene,
+/// the low share. A full bake running when a level starts is due to
+/// restart at low; a low one is not.
+#[test]
+fn the_share_follows_the_game_phase() {
+    assert_eq!(share_for(Phase::Menu), Share::Full);
+    assert_eq!(share_for(Phase::Loading), Share::Full);
+    assert_eq!(share_for(Phase::Playing), Share::Low);
+    assert_eq!(share_for(Phase::Cinematic), Share::Low);
+    let mut run = Run::new(vec![item("ascension", 0), item("ascension", 1)]);
+    assert_eq!(run.next(Phase::Menu, 0.0), Some((item("ascension", 0), Share::Full)));
+    assert!(!run.restart_due(Phase::Menu) && !run.restart_due(Phase::Loading));
+    assert!(run.restart_due(Phase::Playing));
+    assert!(!run.ended(Outcome::Stopped, 5.0), "stopped: no map finished");
+    assert_eq!(run.queue.front(), Some(&item("ascension", 0)), "the stopped BSP is next again");
+    assert_eq!(run.next(Phase::Playing, 5.0), Some((item("ascension", 0), Share::Low)));
+    assert!(!run.restart_due(Phase::Playing));
+    assert_eq!(run.next(Phase::Playing, 5.0), None, "one at a time");
+    run.ended(Outcome::Baked, 50.0);
+    assert_eq!(run.next(Phase::Menu, 50.0), Some((item("ascension", 1), Share::Full)), "the next BSP takes the menu's share");
+}
+
+/// Progress across the BSPs: the ended ones and the current one's part;
+/// the time left is the current one's and the rest at the baked ones'
+/// mean; a map finishes with its last BSP; failures count as ended.
+#[test]
+fn progress_adds_up_across_the_bsps() {
+    let mut run = Run::new(vec![item("lockout", 0), item("ascension", 0), item("ascension", 1), item("zanzibar", 0)]);
+    run.names = list();
+    assert_eq!((run.total, run.maps.len(), run.percent()), (4, 3, 0));
+    assert_eq!(run.seconds_left(), None, "nothing said yet");
+    run.next(Phase::Menu, 0.0);
+    assert_eq!(run.map_at(), Some((1, "lockout")));
+    run.progress(0.5, Some(60));
+    assert_eq!(run.percent(), 12, "half of one of four");
+    // Before any has ended, each BSP after is taken as long as this one: 120 s.
+    assert_eq!(run.seconds_left(), Some(60 + 3 * 120));
+    assert!(run.ended(Outcome::Baked, 100.0), "lockout's only BSP: the map finished");
+    run.next(Phase::Menu, 100.0);
+    assert_eq!(run.map_at(), Some((2, "ascension")));
+    run.progress(0.25, Some(30));
+    // The rest at the mean of the baked: 100 s each, two after this.
+    assert_eq!(run.seconds_left(), Some(30 + 2 * 100));
+    assert!(!run.ended(Outcome::Failed("no GPU".into()), 130.0), "ascension has a BSP left");
+    run.next(Phase::Menu, 130.0);
+    assert!(run.ended(Outcome::Baked, 230.0));
+    assert_eq!((run.done, run.maps_finished, run.failed.len()), (3, 2, 1));
+    assert_eq!(run.percent(), 75);
+    let v = run.json();
+    assert_eq!(v["bsps_done"], 3);
+    assert_eq!(v["bsps_total"], 4);
+    assert_eq!(v["state"], "running");
+    assert_eq!(v["failed"][0]["map"], "ascension");
+    run.next(Phase::Playing, 230.0);
+    assert_eq!(run.json()["map_name"], "Zanzibar");
+    run.ended(Outcome::Baked, 300.0);
+    assert!(run.finished());
+    assert_eq!((run.percent(), run.seconds_left()), (100, Some(0)));
+    assert_eq!(run.json()["state"], "done");
+}
+
+/// A run stopped part way resumes at the next launch from the scan, and
+/// within a run a stopped BSP is queued first; loading a map brings its
+/// BSPs to the front.
+#[test]
+fn a_killed_run_resumes_and_a_loaded_map_goes_first() {
+    // The first launch baked ascension 0, then was killed during ascension 1,
+    // which left only its progressive preview.
+    let maps: Vec<String> = ["ascension", "zanzibar"].map(String::from).into();
+    let held = |tier: Option<&str>| if keeps(tier, true, Tier::Preview) { Bundle::Current } else { Bundle::Missing };
+    let scan = [
+        scanned("ascension", 0, held(Some("standard"))),
+        scanned("ascension", 1, held(Some("preview"))),
+        scanned("zanzibar", 0, held(None)),
+    ];
+    let mut run = Run::new(plan(true, &maps, &scan));
+    assert_eq!(run.queue, [item("ascension", 1), item("zanzibar", 0)]);
+    run.prefer("ZANZIBAR");
+    assert_eq!(run.queue, [item("zanzibar", 0), item("ascension", 1)]);
+    run.paused = true;
+    assert_eq!(run.next(Phase::Menu, 0.0), None, "paused: nothing starts");
+    assert_eq!(run.json()["state"], "paused");
+    run.paused = false;
+    assert!(run.next(Phase::Menu, 0.0).is_some());
+}
+
+/// The card: the title, the reason in lines, the bar, "Map n of N", the
+/// time left and Pause or Resume; none once the run has finished.
+#[test]
+fn the_card_says_why_where_and_how_long() {
+    let mut run = Run::new(vec![item("03a_oldmombasa", 0), item("zanzibar", 0)]);
+    run.names = list();
+    run.next(Phase::Menu, 0.0);
+    run.progress(0.5, Some(200));
+    let c = card(&run).unwrap();
+    assert_eq!(c.title, "Updating lighting");
+    assert_eq!(c.why.join(" "), WHY.split_whitespace().collect::<Vec<_>>().join(" "));
+    assert!(c.why.iter().all(|l| l.chars().count() <= CARD_WRAP));
+    assert_eq!(c.map_line, "Map 1 of 2: Outskirts");
+    assert_eq!(c.time_line, "About 10 minutes left");
+    assert_eq!(c.prompt, "Pause");
+    assert!((c.bar - 0.25).abs() < 1e-6);
+    run.paused = true;
+    let c = card(&run).unwrap();
+    assert_eq!((c.time_line.as_str(), c.prompt.as_str()), ("Paused", "Resume"));
+    run.paused = false;
+    run.ended(Outcome::Baked, 400.0);
+    run.next(Phase::Menu, 400.0);
+    run.ended(Outcome::Baked, 800.0);
+    assert!(card(&run).is_none());
+    assert_eq!(time_left(Some(30)), "Less than a minute left");
+    assert_eq!(time_left(Some(61)), "About 2 minutes left");
+    assert_eq!(time_left(Some(3 * 3600)), "About 3 hours left");
+    assert_eq!(time_left(None), "Working out the time left");
+    assert_eq!(display_name("cyclotron", &list()), "Ivory Tower");
+    assert_eq!(display_name("my_map", &list()), "my_map", "unlisted: its stem");
+}
+
+/// The corner line: shown when a level starts and when a map finishes,
+/// fading out; never in a cutscene or the menus while running; "Lighting
+/// updated" once at the end.
+#[test]
+fn the_corner_line_comes_and_goes() {
+    let mut c = Corner::default();
+    assert_eq!(c.tick(0.0, Phase::Menu, 10, 0, false), None, "the menus have the card");
+    assert_eq!(c.tick(1.0, Phase::Loading, 10, 0, false), None);
+    let l = c.tick(2.0, Phase::Playing, 34, 0, false).unwrap();
+    assert_eq!((l.text.as_str(), l.alpha), ("Updating lighting 34%", 1.0));
+    let fading = c.tick(2.0 + SHOW_SECONDS - FADE_SECONDS / 2.0, Phase::Playing, 34, 0, false).unwrap();
+    assert!((fading.alpha - 0.5).abs() < 1e-3, "{}", fading.alpha);
+    assert_eq!(c.tick(2.0 + SHOW_SECONDS, Phase::Playing, 35, 0, false), None, "gone");
+    assert_eq!(c.tick(20.0, Phase::Playing, 40, 0, false), None, "and stays gone");
+    // A map finishes during a cutscene: nothing until it ends.
+    assert_eq!(c.tick(30.0, Phase::Cinematic, 50, 1, false), None);
+    assert_eq!(c.tick(31.0, Phase::Cinematic, 50, 1, false), None);
+    let l = c.tick(32.0, Phase::Playing, 50, 1, false).unwrap();
+    assert_eq!(l.text, "Updating lighting 50%");
+    assert_eq!(c.tick(33.0, Phase::Cinematic, 50, 1, false), None, "hidden in a cutscene");
+    // Back from a cutscene is not a level start.
+    assert_eq!(c.tick(40.0, Phase::Playing, 55, 1, false), None);
+    // The end: once, then nothing.
+    let l = c.tick(50.0, Phase::Playing, 100, 3, true).unwrap();
+    assert_eq!(l.text, "Lighting updated");
+    assert_eq!(c.tick(50.0 + SHOW_SECONDS + 0.1, Phase::Playing, 100, 3, true), None);
+    assert_eq!(c.tick(80.0, Phase::Menu, 100, 3, true), None);
+    assert_eq!(c.tick(90.0, Phase::Playing, 100, 3, true), None);
+    // Ending in the menus says it there.
+    let mut m = Corner::default();
+    assert_eq!(m.tick(0.0, Phase::Menu, 100, 2, true).map(|l| l.text), Some("Lighting updated".into()));
+}

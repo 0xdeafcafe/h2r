@@ -233,7 +233,17 @@ pub fn window_perf(sent: &[Sent], carry: Option<f64>, rtts: &[f32], acked: u64, 
             ..Default::default()
         },
         process: VrPerfProcess::default(),
+        wire: Default::default(),
     }
+}
+
+/// The eye wire's block ([`agent_proto_vr::VrPerfWire`]), set by the wire
+/// connection once a second and cleared when it ends.
+static WIRE: Mutex<Option<agent_proto_vr::VrPerfWire>> = Mutex::new(None);
+
+/// The wire connection's newest second (`None`: no wire client).
+pub fn wire(block: Option<agent_proto_vr::VrPerfWire>) {
+    *WIRE.lock().unwrap_or_else(|e| e.into_inner()) = block;
 }
 
 /// The estimate of pose to photon: the game's pose-to-socket median plus
@@ -313,6 +323,13 @@ pub fn current(timing: &VrStreamTiming, sizes: &VrStreamSizes) -> VrStreamPerf {
     perf.transport.client_decode_ms = timing.client_decode_ms;
     perf.transport.client_display_ms = timing.client_display_ms;
     perf.transport.pose_to_photon_ms = pose_to_photon(timing.total.p50, timing.client_decode_ms, timing.client_display_ms);
+    if let Some(wire) = WIRE.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        // Measured on the headset's clock: it replaces the estimate.
+        if wire.pose_to_photon_ms.p50.is_some() {
+            perf.transport.pose_to_photon_ms = wire.pose_to_photon_ms.p50;
+        }
+        perf.wire = wire;
+    }
     perf.transport.client_fps = client.fps;
     perf.transport.client_display_hz = client.display_hz;
     perf.transport.client_displayed = client.displayed;

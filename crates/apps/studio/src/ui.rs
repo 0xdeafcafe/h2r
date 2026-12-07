@@ -24,6 +24,7 @@ mod inspect;
 mod layout;
 mod light;
 mod light_bake;
+mod light_dialog;
 mod light_ab;
 mod light_inspect;
 mod light_env;
@@ -494,6 +495,7 @@ impl Studio {
         app.poll_loads();
         app.poll_new_map();
         app.poll_cards();
+        app.poll_live();
         app.poll_voice_batch();
         app.poll_new_lines();
         app.poll_bot_nav();
@@ -503,6 +505,7 @@ impl Studio {
         // reads its progress.
         app.poll_workspace();
         app.poll_jobs();
+        app.light_queue_tick();
         // Films & Screenshots: a finished scan, and a camera waiting for
         // the level a screenshot opened.
         app.films_tick();
@@ -1943,6 +1946,7 @@ impl Studio {
         }
 
         new_tag::modal(ui, app, actions);
+        light_dialog::modal(ui, app);
         self.new_map_modal(ui, app, actions);
 
         // Open package.

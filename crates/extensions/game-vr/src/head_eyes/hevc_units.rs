@@ -39,16 +39,23 @@ pub enum Key {
     ColorPrimaries,
     TransferFunction,
     YCbCrMatrix,
+    /// Long-term references (`kVTCompressionPropertyKey_EnableLTR`): a
+    /// lost frame is recovered by a refresh P frame from an acknowledged
+    /// LTR instead of a key picture (the eye wire's `RECOVER`).
+    EnableLtr,
 }
 
-/// The stream's frame rate, and the key interval in frames: one a second
-/// at the headset's rate (the sidecar's `-g 72`).
+/// The stream's frame rate, and the key interval in frames: 0, the
+/// encoder's choice, which under low-latency rate control is an infinite
+/// GOP. Keys come only when a client joins or a recovery needs one (the
+/// eye wire, docs/extensions/game/notes/2026-12-07-eye-wire-protocol.md):
+/// a key a second was a 1 to 2 MB burst on the link every 72 frames.
 pub const FRAME_RATE: i32 = 72;
-pub const KEY_INTERVAL: i64 = 72;
+pub const KEY_INTERVAL: i64 = 0;
 
 /// The session's settings for a stream of `mbps`: real-time, no frame
-/// reordering, one frame of encoder delay, the sidecar's bitrate and key
-/// interval, Main profile and the stream's colour. The third field is
+/// reordering, one frame of encoder delay, the bitrate, no periodic key,
+/// Main profile, the stream's colour and long-term references. The third field is
 /// whether the session cannot run without the property; a refused
 /// optional one (the encoder answers -12900 for a property it does not
 /// have, as for the frame delay) is logged once and the session carries on. The encoder
@@ -66,6 +73,7 @@ pub fn properties(mbps: u32, ten_bit: bool) -> Vec<(Key, Value, bool)> {
         (Key::ColorPrimaries, Value::Colour(Colour::Primaries709), false),
         (Key::TransferFunction, Value::Colour(Colour::TransferSrgb), false),
         (Key::YCbCrMatrix, Value::Colour(Colour::Matrix709), false),
+        (Key::EnableLtr, Value::Bool(true), false),
     ]
 }
 
@@ -224,7 +232,8 @@ mod tests {
         assert_eq!(get(Key::AllowFrameReordering), Value::Bool(false));
         assert_eq!(get(Key::MaxFrameDelayCount), Value::Int(0));
         assert_eq!(get(Key::AverageBitRate), Value::Int(60_000_000));
-        assert_eq!(get(Key::MaxKeyFrameInterval), Value::Int(72));
+        assert_eq!(get(Key::MaxKeyFrameInterval), Value::Int(0));
+        assert_eq!(get(Key::EnableLtr), Value::Bool(true));
         assert_eq!(get(Key::ProfileLevel), Value::MainAutoLevel);
         let ten = properties(60, true);
         assert_eq!(ten.iter().find(|p| p.0 == Key::ProfileLevel).unwrap().1, Value::Main10AutoLevel);
@@ -240,6 +249,7 @@ mod tests {
                     | Key::ColorPrimaries
                     | Key::TransferFunction
                     | Key::YCbCrMatrix
+                    | Key::EnableLtr
             );
             assert_eq!(*essential, !optional, "{key:?}");
         }

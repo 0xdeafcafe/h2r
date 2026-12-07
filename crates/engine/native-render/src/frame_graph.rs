@@ -1295,7 +1295,11 @@ pub(crate) fn walk(
 /// the derived one. A zoomed headset view draws each eye a second time
 /// through [`crate::immersive::Scope::camera`] on `scope`'s scratch
 /// targets, and composes that walk over the eye inside the scope's ring
-/// only (the ring's ellipse, `BlitOptions::ring`).
+/// only (the ring's ellipse, `BlitOptions::ring`). `insets` (inset
+/// foveation, [`crate::immersive::InsetViews`]) draws each eye a second
+/// time through its inset's window on the inset targets
+/// ([`walk_insets`]).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn walk_eyes(
     gpu: &Gpu<'_>,
     eyes: &mut [Targets; 2],
@@ -1304,6 +1308,7 @@ pub(crate) fn walk_eyes(
     cameras: &Cameras,
     options: RenderOptions,
     immersive: Option<&crate::immersive::ImmersivePose>,
+    insets: Option<(&mut [Targets; 2], [[f32; 4]; 2])>,
     source: gfx::timing::Source,
 ) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
     let contact_pipes = (options.ambient_occlusion == AmbientOcclusion::Contact)
@@ -1391,17 +1396,15 @@ pub(crate) fn walk_eyes(
         scope: scopes.iter().any(Option::is_some),
         ..facts
     });
+    let cue_facts = crate::immersive::CueFacts {
+        ui: facts.ui,
+        fade: facts.fade,
+        zoom: scopes.iter().any(Option::is_some) || crate::immersive::zoomed(),
+    };
     if immersive.is_some() && !main_menu {
         // The pickup's bracket stands in each eye unless a UI screen, a
         // fade or a zoom draws (`immersive::cue_hidden`).
-        crate::immersive::place_pickup(
-            &pair,
-            crate::immersive::CueFacts {
-                ui: facts.ui,
-                fade: facts.fade,
-                zoom: scopes.iter().any(Option::is_some) || crate::immersive::zoomed(),
-            },
-        );
+        crate::immersive::place_pickup(&pair, cue_facts);
         crate::immersive::set_layered(layered);
         if layered.hud {
             crate::hud_layer::clear(gpu.device, gpu.queue);
@@ -1412,17 +1415,7 @@ pub(crate) fn walk_eyes(
         None => crate::stereo::eyes(&sealed),
     });
     record_cull_snapshot(frame, view, &camera, cameras.sealed(view), &pair, immersive);
-    let table_of = |n: usize, camera: RenderCamera| Cameras {
-        eye_view: true,
-        views: vec![(view, camera)],
-        sealed: match &sealed_pair {
-            Some(pair) => cameras.sealed.iter().map(|&(v, c)| (v, if v == view { pair[n] } else { c })).collect(),
-            None => cameras.sealed.clone(),
-        },
-        fog: cameras.fog.clone(),
-        aux: cameras.aux.clone(),
-        counts: cameras.counts,
-    };
+    let table_of = |n: usize, camera: RenderCamera| eye_table(cameras, view, sealed_pair.as_ref(), n, camera);
     // Where the device draws multiview, the run of stages that read their
     // eye through the eye block is drawn once for both eyes
     // (docs/engine/native-render/stereo-single-pass.md); the rest of
@@ -1459,12 +1452,124 @@ pub(crate) fn walk_eyes(
             report = Some(drawn);
         }
     }
+    if let (Some((targets, fovs)), Some(pose)) = (insets, immersive) {
+        let walk = InsetWalk { view, camera, pose, fovs, main_menu, cue_facts };
+        walk_insets(gpu, eyes, targets, scope, frame, cameras, options, &walk, contact_pipes);
+    }
     crate::immersive::set_walk_camera(None);
     crate::immersive::set_eye(None);
     crate::pass_tree::set_eye(None);
     crate::immersive::end_eye_draw();
     crate::immersive::end_layered();
     report.unwrap()
+}
+
+/// The camera table eye `n`'s walk draws with: `camera` for the game view
+/// `view`, that eye's own of the `sealed` pair for the view's sealed
+/// camera, the rest of `cameras` as they are.
+fn eye_table(cameras: &Cameras, view: u8, sealed: Option<&[RenderCamera; 2]>, n: usize, camera: RenderCamera) -> Cameras {
+    Cameras {
+        eye_view: true,
+        views: vec![(view, camera)],
+        sealed: match sealed {
+            Some(pair) => cameras.sealed.iter().map(|&(v, c)| (v, if v == view { pair[n] } else { c })).collect(),
+            None => cameras.sealed.clone(),
+        },
+        fog: cameras.fog.clone(),
+        aux: cameras.aux.clone(),
+        counts: cameras.counts,
+    }
+}
+
+/// What the inset walks of a two-eye draw are made from ([`walk_insets`]).
+struct InsetWalk<'a> {
+    view: u8,
+    /// The scene's camera for `view`, as the eyes' walk had it.
+    camera: RenderCamera,
+    pose: &'a crate::immersive::ImmersivePose,
+    fovs: [[f32; 4]; 2],
+    main_menu: bool,
+    cue_facts: crate::immersive::CueFacts,
+}
+
+/// Inset foveation (docs/extensions/game/vr-head-look.md, "Inset
+/// foveation"): each eye drawn again from the same pose through its
+/// inset's window (`walk.fovs`) on `targets`, after the eyes' own walks
+/// and inside the same two-eye draw, so every plan made once per draw
+/// (the sun tiles, the cascades, the volume grids) is the eyes' and is
+/// not made again. Each inset reads its eye's probe cubes and draws none,
+/// the culls narrow to the insets ([`crate::immersive::narrow_eye_cull`]),
+/// and the HUD layer stays the eye's walk's. The reticle, markers, pickup
+/// and scope are placed through the inset's own lens, so they stand where
+/// the eye's walk put them. Where the device draws multiview the two
+/// insets are one walk ([`stereo_run`]), otherwise one each.
+#[allow(clippy::too_many_arguments)]
+fn walk_insets(
+    gpu: &Gpu<'_>,
+    eyes: &[Targets; 2],
+    targets: &mut [Targets; 2],
+    scope: &mut ScopeGear<'_>,
+    frame: &mut Frame,
+    cameras: &Cameras,
+    options: RenderOptions,
+    walk: &InsetWalk<'_>,
+    contact_pipes: Option<&std::sync::Arc<crate::contact_ao::Pipes>>,
+) {
+    let pose = walk.pose.with_eye_fovs(walk.fovs);
+    let pair = crate::immersive::drawn_eyes(&crate::immersive::drawn_base_camera(&walk.camera), &pose);
+    crate::immersive::narrow_eye_cull(&pair);
+    crate::immersive::set_inset_walk(true);
+    let mut scopes = [None; 2];
+    if !walk.main_menu {
+        let base = crate::immersive::sight_camera(&walk.camera);
+        crate::immersive::set_hud(crate::immersive::hud_placements_dual(
+            &pose,
+            &base,
+            &pair,
+            &crate::immersive::aim_point(&base),
+            crate::immersive::aim_point_left().as_ref(),
+        ));
+        scopes = crate::immersive::scopes(&walk.camera, &base, &pair);
+        crate::immersive::set_scopes(scopes);
+        crate::immersive::place_pickup_inset(&pair, walk.cue_facts);
+    }
+    for (inset, eye) in targets.iter_mut().zip(eyes.iter()) {
+        // Same position as its eye: the eye's cubes are the inset's.
+        inset.share_probes(eye, true);
+    }
+    let sealed = cameras.sealed(walk.view).map(|sealed| crate::immersive::drawn_eyes(&crate::immersive::drawn_base_camera(&sealed), &pose));
+    let table_of = |n: usize, camera: RenderCamera| eye_table(cameras, walk.view, sealed.as_ref(), n, camera);
+    let runs = if crate::stereo::single_pass::multiview(gpu.device) {
+        stereo_run::run(frame, walk.view, gpu.device, &options)
+    } else {
+        Vec::new()
+    };
+    let private = gfx::timing::Source::Private;
+    if !runs.is_empty() {
+        let drawn = stereo_run::Eyes {
+            cameras: [table_of(0, pair[0]), table_of(1, pair[1])],
+            pair,
+            scopes: std::array::from_fn(|n| scopes[n].map(|ring| (ring, table_of(n, ring.camera(&pair[n]))))),
+            immersive: true,
+        };
+        stereo_run::walk(gpu, targets, scope, frame, &drawn, options, private, contact_pipes, runs);
+    } else {
+        for (n, (eye, inset)) in pair.into_iter().zip(targets.iter_mut()).enumerate() {
+            crate::immersive::set_eye(Some(n));
+            crate::pass_tree::set_eye(Some(n));
+            crate::immersive::set_walk_camera(Some(eye));
+            walk_with(gpu, inset, frame, &table_of(n, eye), options, private, contact_pipes, false);
+            if let Some(ring) = scopes[n] {
+                let zoomed = ring.camera(&eye);
+                crate::immersive::set_walk_camera(Some(zoomed));
+                draw_scope(gpu, inset, scope, frame, &table_of(n, zoomed), options, &ring, contact_pipes);
+            }
+        }
+    }
+    for inset in targets.iter_mut() {
+        inset.end_draw();
+    }
+    crate::immersive::set_inset_walk(false);
 }
 
 /// Records this two-eye draw in the cull snapshot ring

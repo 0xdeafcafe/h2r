@@ -133,7 +133,7 @@ impl JobRunner<'_> {
             Piece::Bsp(b) => (Bsps::One(*b), Vec::new()),
             Piece::Pages { bsp, pages, .. } => (Bsps::One(*bsp), pages.iter().copied().collect()),
         };
-        Some(BakeAsk { map, bsps, tier: DEFAULT_TIER.to_owned(), pages, background: true })
+        Some(BakeAsk { map, bsps, tier: DEFAULT_TIER.to_owned(), pages, background: true, memory: None, resume: false })
     }
 }
 
@@ -238,7 +238,8 @@ impl App {
     /// Advances the background bake: scans when the session, the packages
     /// or the recipe changed, and ticks the scheduler. Called each frame.
     pub fn light_bake_auto_tick(&mut self, now_ms: u64) {
-        if !self.light_bake.auto.enabled {
+        // The queue owns the GPU while it runs; the background bake waits.
+        if !self.light_bake.auto.enabled || self.light_bake.queue.active() {
             return;
         }
         let Some(map) = self.light_bake_map(None) else { return };

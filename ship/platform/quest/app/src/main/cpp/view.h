@@ -74,10 +74,10 @@ struct answer_state {
 };
 
 /// Takes one answer in. The game puts the panel and the rumble on the answer
-/// to an immersive sample only; the answer to a bare eyes-ack POST carries
+/// to an immersive sample only; the answer to a POST with no sample carries
 /// neither, so it must not clear them: it would drop the panel for a frame
 /// (the screen falls back to the head-ahead position, the laser vanishes and
-/// the pointer's place changes) at every ack that lands between two samples.
+/// the pointer's place changes) at every such POST between two samples.
 /// A rejected answer clears all.
 static inline void answer_apply(struct answer_state *st, bool accepted,
                                 bool carried_sample, bool panel_valid,

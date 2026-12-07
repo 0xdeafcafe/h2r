@@ -47,6 +47,12 @@ pub struct BakeAsk {
     pub pages: Vec<u32>,
     /// Run low: niced, a share of the GPU (`--gpu-share low`, `--memory low`).
     pub background: bool,
+    /// `--memory` (`low`, `balanced`, `high`); `None`: the verb's default.
+    /// A background bake's `low` wins.
+    pub memory: Option<String>,
+    /// `--resume`: a bundle of the same tier of the same state is kept too
+    /// (the queue's "Skip maps already up to date").
+    pub resume: bool,
 }
 
 /// One bake Studio started: its console job and what it was asked.
@@ -131,6 +137,9 @@ pub struct LightBake {
     pub store: Box<dyn light_recipe::RecipeStore>,
     /// The level's lighting kept current in the background (`light_bake_auto`).
     pub auto: super::light_bake_auto::Auto,
+    /// The "Generate lightmaps" queue and its dialog (`light_queue`).
+    pub queue: super::light_queue::Queue,
+    pub dialog: super::light_queue::Dialog,
 }
 
 impl Default for LightBake {
@@ -148,6 +157,8 @@ impl Default for LightBake {
             rebake_needed: false,
             store: Box::new(light_recipe::PackageStore::default()),
             auto: Default::default(),
+            queue: Default::default(),
+            dialog: Default::default(),
         }
     }
 }
@@ -417,6 +428,12 @@ impl App {
                 return Err("pages are of one BSP".into());
             }
             params["pages"] = json!(ask.pages.iter().map(u32::to_string).collect::<Vec<_>>().join(","));
+        }
+        if let Some(memory) = &ask.memory {
+            params["memory"] = json!(memory);
+        }
+        if ask.resume {
+            params["resume"] = json!("true");
         }
         if ask.background {
             params["gpu_share"] = json!("low");
