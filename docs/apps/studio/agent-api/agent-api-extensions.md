@@ -366,6 +366,20 @@ the window and the API stay one path.
   `geometry` (`both` in step, else `render`), mode, counts, `collision` (`file`, `in_step`, `pending`, `stale`),
   `lightmap_stale`, `needs_rebake` and `save_refusal`.
   docs/apps/studio/bsp-editing.md.
+- **Whole BSP.** `api/bsp_whole.rs`: every cluster of a structure as one
+  mesh. `bsp.whole.open {bsp?, instances?}`, `bsp.whole.close`,
+  `bsp.whole.state`; `bsp.whole.pick {origin, dir, mode?, extend?}` clicks
+  across clusters; `bsp.whole.select` takes `all`, `none`, `invert`,
+  `linked`, `grow`, `shrink`, `normal {dir?, angle?, linked?}`,
+  `sphere {centre, radius, add?}` or `box {lo, hi, op?, mode?}`;
+  `bsp.whole.op {op | ops, merge?}` runs a `bsp.mesh.op` op (and
+  `subdivide {cuts?}`, `set_material {material}`) on every selected
+  cluster as one undo step; `bsp.whole.shape {kind}` is `soft`, `raise`,
+  `smooth`, `round_off` or `dab` with `radius?` and `falloff?`. Undo and
+  save are `bsp.mesh.undo` and `bsp.mesh.save`. Each answers the whole
+  BSP's state (`clusters`, `faces`, `selected`, `edited`, `collision`,
+  `lightmap_stale`, `needs_rebake`, `save_refusal`).
+  docs/apps/studio/bsp-editing.md, "The whole BSP".
 - **Textures (studio-modeling slices 5 and 6).** `api/bitmaps.rs`:
   `bitmap.list {name?}` gives the map's bitmap tags and their images;
   `bitmap.read` one bitmap's images (size, format, mips, write class)

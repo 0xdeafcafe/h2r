@@ -1,7 +1,7 @@
 # Editing the level's geometry in the Geometry tool
 
-Status: Partly built. Tested on the invented level map only; no game run has loaded a saved geometry patch.
-Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/bsp_edit.rs` (`rows`, `closed`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/app/geometry_kind.rs` (`GeometryKind`, `CollisionView`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`). Tests: `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `app::geometry_kind::tests`, `ui::bsp_edit::tests`, `api::tests::bsp_mesh_tests`, `api::tests::areas_tests`.
+Status: Partly built (the whole BSP: selection, soft shaping and the strip are built; the viewport gizmo, retexture picker and painting are not, see the [plan](notes/2026-12-07-whole-bsp-editing.md)). Tested on the invented level map only; no game run has loaded a saved geometry patch.
+Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/bsp_edit.rs` (`rows`, `closed`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/app/geometry_kind.rs` (`GeometryKind`, `CollisionView`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`), the whole BSP: `crates/apps/studio/src/app/bsp_whole.rs` (`WholeAction`), `crates/apps/studio/src/api/bsp_whole.rs` (`bsp.whole.*`), `crates/tools/geometry-edit/src/whole.rs` (`Whole`), `GeometrySession::{open_structure, apply_many}`. Tests: `geometry_edit::whole::tests`, `api::tests::bsp_whole_tests`, `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `app::geometry_kind::tests`, `ui::bsp_edit::tests`, `api::tests::bsp_mesh_tests`, `api::tests::areas_tests`.
 Switch: none (Edit > Allow unverified geometry writes gates the save).
 
 The Map home's Geometry tool edits the structure BSP's own render geometry in
@@ -202,6 +202,74 @@ is on for a cluster, else `render`, and null with no area open.
 
 `area.mode {collision_view: off | over | alone}` sets the collision
 view; without it the call reads it.
+
+## The whole BSP
+
+**Edit whole BSP** (beside **Edit geometry** on a picked area) opens every
+cluster of the structure together as one editable mesh
+(`GeometrySession::open_structure`, which reads the structure's data once).
+The cluster split stays internal: each cluster is still its own mesh,
+section and write, so the save, the write classes and the collision in
+step are the ones above. Instanced definitions open only with
+`instances`.
+
+```
+click / bsp.whole.* ─► WholeAction ─► geometry_edit::whole::Whole (reads all clusters)
+                                          │ MeshOps per cluster
+                                          ▼
+                       GeometrySession::apply_many ─► one undo step
+                                          ▼
+                     level rebuilt once over every changed cluster
+```
+
+| Command | Does |
+|---|---|
+| Click (`bsp.whole.pick`) | the element under the ray on whichever cluster it meets first; a click elsewhere takes the selection off the others |
+| Select | all, none, invert, grow and shrink one ring over seams, linked, by normal (faces within an angle of a direction, or of the selection's mean normal; `linked` keeps those joined to the selection), sphere (a paint dab), world box |
+| Op | any `MeshOp` on every cluster that has a selection, as one step; a transform without a pivot turns about the whole selection's centre |
+| Soft | the selection moved, turned or scaled, and every vertex within `radius` following by the falloff (`smooth`, `linear`, `sphere`, `constant`), as Blender's proportional edit |
+| Raise | soft along the selection's mean normal |
+| Smooth, Round off | Laplacian smoothing of the selection; with a radius the surround too, which bevels a plateau's edge into a dome |
+| Dab | a brush (raise, lower, smooth, flatten, pinch) on the existing vertices |
+
+Clusters do not share vertices, so a seam has a copy on each side. The
+shaping edits key vertices by position (1 mm) and decide a new place from
+position and selection alone, or once per welded group, so both copies
+move together and no crack opens. They reach each cluster as
+`MeshOp::MoveVerts`, which the op log replays.
+
+Speed: only clusters with a selection or a moved vertex are touched, and
+the rest keep their mesh. The class of a mesh (`classify`, the export a
+preview and a save need) is cached against the mesh it came from, so a
+redraw re-exports only changed clusters. A selection-only step does not
+rebuild the level; a rebuild reads only clusters whose log holds a surface
+op, and compiles the level once per step (once per sealed drag). The
+rebuild's time on a full map is not measured.
+
+| Limit | Why |
+|---|---|
+| A topology op cuts one side of a seam | the T-junction repair is not built; smoothing a cut leaves a hairline |
+| A face stays in its cluster | no re-clustering; the cluster's bounds grow |
+| No sculpt stroke across clusters | `MeshOp::Sculpt` refines one mesh; use Dab |
+| The viewport gizmo, keys and box, lasso and paint selection act on one open area | the whole BSP is driven by its strip, the click and `bsp.whole.*` |
+
+Retexture and painting are planned, not built: `set_material` assigns an
+index of the BSP's materials to the selected faces
+(`bsp.whole.op {op: "set_material"}`); the picker, new shaders and
+painting through the UVs are in the
+[plan](notes/2026-12-07-whole-bsp-editing.md).
+
+| Method | Params | Does |
+|---|---|---|
+| `bsp.whole.open` | `bsp?, instances?` | open every cluster |
+| `bsp.whole.close` | | leave; edits stay |
+| `bsp.whole.state` | | counts, selection, edited clusters, collision, rebake |
+| `bsp.whole.pick` | `origin, dir, mode?, extend?` | a click across clusters |
+| `bsp.whole.select` | `all, none, invert, linked, grow, shrink, normal, sphere` or `box` | selection, one step |
+| `bsp.whole.op` | `op` or `ops`, `merge?` | one step on every selected cluster |
+| `bsp.whole.shape` | `kind` (soft, raise, smooth, round_off, dab), `radius?, falloff?, ...` | the surface-reading edits |
+
+Undo and save are `bsp.mesh.undo` and `bsp.mesh.save`.
 
 ## Rules and limits
 
