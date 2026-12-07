@@ -115,7 +115,7 @@ impl HostSky {
     pub fn stage(
         &self, scene: &mut frame_scene::SceneBuilder, camera: [f32; 3], inputs: frame_scene::LayerInputs,
         target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
-    ) -> Result<SkyStage, String> {
+    ) -> Result<HostStage, String> {
         let p = self.placement;
         let c = self.constants;
         let pose = TagPose { matrix: sky_rows::sky_matrix(p.scale, p.translation, p.angle, c.elevation, c.up, camera), ..self.pose.clone() };
@@ -124,15 +124,15 @@ impl HostSky {
             pose.rows(node, &section.node_map).map_err(str::to_owned)
         };
         Ok(match sky::plan(&self.models, self.mode, &self.sections, inputs, scene, target, rows)? {
-            sky::Planned::Pass(pass) => SkyStage::Draw(Box::new(pass)),
-            sky::Planned::Nothing => SkyStage::Nothing,
-            sky::Planned::Held => SkyStage::Warming,
+            sky::Planned::Pass(pass) => HostStage::Draw(Box::new(pass)),
+            sky::Planned::Nothing => HostStage::Nothing,
+            sky::Planned::Held => HostStage::Warming,
         })
     }
 }
 
 /// What [`HostSky::stage`] gives a frame.
-pub enum SkyStage {
+pub enum HostStage {
     /// The game's stage that draws the sky.
     Draw(Box<dyn native_render::stage::Stage>),
     /// No part has a layer-15 pass: the game draws nothing either.
@@ -336,6 +336,60 @@ impl HostObjects {
         }
         placed
     }
+}
+
+impl HostObjects {
+    /// Places `placements` ([`Self::place`]) and plans their layer-3 draws
+    /// with the game's own planner (`plan::opaque`, the render thread's
+    /// for the game's objects), from the open view of `scene` and the plan
+    /// inputs a host has: the material clock `time` and nothing guest-read
+    /// (no `c[20]` row, no fade, no structure-lit streams). An object whose
+    /// pipeline is still compiling is held whole, as in the game; the
+    /// draws that are ready make the game's objects stage (`ObjectsPass`,
+    /// the opaque slot), which lights the parts with the live sun and its
+    /// cascades' shadow under Dynamic (`LitObjects::set_sun_live`).
+    /// `target` is the device and formats the pipelines are made for.
+    pub fn stage(
+        &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], defaults: Option<frame_scene::Defaults>,
+        time: Option<f64>, target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
+    ) -> Result<ObjectsDraw, String> {
+        let placed = self.place(scene, placements, defaults);
+        let mut out = ObjectsDraw { stage: None, warming: false, placed };
+        if out.placed.parts == 0 {
+            return Ok(out);
+        }
+        let index = scene
+            .push_object_plan(frame_scene::ObjectPlanInputs { instances: out.placed.instances.clone(), time, ..Default::default() })
+            .map_err(|why| format!("objects plan: {why:?}"))?;
+        let built = scene.scene().ok_or("objects: no scene is open")?;
+        let (view, instances, inputs) = built.object_plan(index).ok_or("objects: the plan is not in the scene")?;
+        let (draws, states) = match plan::opaque(&self.models, built, view, instances, inputs, || target) {
+            plan::Opaque::Draws(draws, states) => (draws, states),
+            plan::Opaque::Dropped => return Err("objects: the mounted geometry is unavailable".into()),
+        };
+        let held = plan::held_objects(draws.iter().zip(&states).map(|((_, d), s)| (3, d.instance, s)));
+        let (draws, _, waits) = plan::issue(draws, &states, &held, 0);
+        out.warming = waits;
+        if !draws.is_empty() {
+            let texaccum = frame_accumulation(&draws);
+            out.stage = Some(Box::new(ObjectsPass {
+                slot: ViewSlot::OpaqueBase, view: 0, models: Arc::clone(&self.models), draws, texaccum, spheres: Default::default(),
+            }));
+        }
+        Ok(out)
+    }
+}
+
+/// What [`HostObjects::stage`] gives a frame.
+pub struct ObjectsDraw {
+    /// The game's objects stage for the opaque slot; `None` when no draw
+    /// is ready.
+    pub stage: Option<Box<dyn native_render::stage::Stage>>,
+    /// An object's pipeline is still compiling (they publish at a frame's
+    /// end): a later frame draws it.
+    pub warming: bool,
+    /// What the placement pushed and left out.
+    pub placed: Placed,
 }
 
 /// The layer-3 implementation a placed object draws: the light class of

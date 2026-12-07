@@ -32,7 +32,7 @@ layers as in the game. A Halo 3 sky's family parts are a named gap there
 frame's scene before it is sealed and returns the stage, so the frame graph
 hands it the sealed rows (`Stage::set_model_rows`) as it does the game's.
 The sky's pipelines publish at a frame's end (`HostSky::stage` answers
-`SkyStage::Warming` until then): Studio keeps drawing until they have, and
+`HostStage::Warming` until then): Studio keeps drawing until they have, and
 `view.snapshot` draws up to `viewport::level::WARM_FRAMES` frames first.
 
 Tests: `sky_rows::tests::the_tag_sky_makes_the_guests_rows`, `level_frame::tests::a_scene_layers_stage_draws_after_its_slots_layers_with_its_rows_sealed`,

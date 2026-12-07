@@ -27,7 +27,7 @@ use std::time::Instant;
 
 use std::sync::Mutex;
 
-use game_render::native_objects_glue::host::{HostSky, MapReader, SkyStage};
+use game_render::native_objects_glue::host::{HostObjects, HostPlacement, HostSky, HostStage, MapReader};
 use level_frame::{LevelFrame, LevelLayer, Look, SceneLayer, Shared, SharedScene, Sun, share};
 use native_render::program::ViewInputs;
 use native_render::{HostedFrame, RenderOptions, Renderer};
@@ -105,13 +105,27 @@ pub(crate) struct Drawn {
 }
 
 impl Drawn {
-    /// The gaps line the viewport shows over the picture, `None` with none.
+    /// The gaps line the viewport shows over the picture: the plain name
+    /// of each part missing (each gap's text before its first `: `), once,
+    /// in order. `None` with no gap.
     pub(crate) fn gap_line(&self) -> Option<String> {
-        match self.gaps.as_slice() {
-            [] => None,
-            [one] => Some(format!("Not drawn by the game's renderer: {one}")),
-            [first, rest @ ..] => Some(format!("Not drawn by the game's renderer: {first} (and {} more, see view.stats)", rest.len())),
+        let mut names: Vec<&str> = Vec::new();
+        for gap in &self.gaps {
+            let name = gap.split_once(": ").map_or(gap.as_str(), |(name, _)| name);
+            if !names.contains(&name) {
+                names.push(name);
+            }
         }
+        (!names.is_empty()).then(|| format!("Edit view can't draw yet: {}", names.join(", ")))
+    }
+
+    /// The tooltip over the gaps line: the first gap's reason, one line
+    /// of at most 90 characters with no full stop (every reason is in
+    /// `view.stats`' `native.gaps`).
+    pub(crate) fn gap_tip(&self) -> Option<String> {
+        let first = self.gaps.first()?;
+        let tip = crate::ui::controls::tooltip(first);
+        Some(tip.trim_end_matches('.').to_owned())
     }
 }
 
@@ -133,9 +147,126 @@ pub(crate) struct LevelView {
     /// The scenario's sky model, loaded once per map ([`sky_key`]), or why
     /// it did not load.
     sky: Option<(String, Result<Arc<Mutex<SkyLayer>>, String>)>,
-    /// The last frame left the sky out while its pipelines compiled.
+    /// The placed objects' definitions, loaded once per map and set of
+    /// placed definitions ([`objects_key`]), or why they did not load.
+    objects: Option<(String, Result<Arc<Mutex<ObjectsLayer>>, String>)>,
+    /// The last frame left the sky or an object out while its pipelines
+    /// compiled.
     pub(crate) warming: bool,
 }
+
+/// The placed objects as the game's object stage draws them (game-render
+/// `native_objects_glue::host::HostObjects`): each placement at rest in
+/// the frame's scene, its layer-3 parts planned by the game's planner and
+/// drawn by its objects stage in the `Opaque` slot, after the world.
+pub(crate) struct ObjectsLayer {
+    objects: HostObjects,
+    /// Each placed object tag's definition (a collection's entry), or
+    /// none when it places nothing drawn.
+    definitions: std::collections::HashMap<map::TagId, Option<map::TagId>>,
+    /// This frame's placements ([`ObjectsLayer::place`]).
+    placements: Vec<HostPlacement>,
+    defaults: Option<frame_scene::Defaults>,
+    device: wgpu::Device,
+    /// The material clock's zero.
+    started: Instant,
+    /// Why the last frame drew no object, when the stage refused them.
+    error: Option<String>,
+    /// What the last frame's placement left out, each named.
+    left_out: Vec<String>,
+    /// The last frame's object pipelines were still compiling.
+    warming: bool,
+}
+
+impl ObjectsLayer {
+    /// This frame's placements: each marker whose object tag places a
+    /// loaded definition, keyed by its order (one past its index).
+    fn place(&mut self, markers: &[scenario_edit::geometry::Marker]) {
+        self.placements = markers
+            .iter()
+            .enumerate()
+            .filter_map(|(i, m)| {
+                let definition = (*self.definitions.get(&m.object?)?)?;
+                Some(HostPlacement {
+                    key: i as u32 + 1,
+                    definition,
+                    placement: scenario_edit::native_view::placement_matrix(m),
+                    light: None,
+                })
+            })
+            .collect();
+    }
+}
+
+impl SceneLayer for ObjectsLayer {
+    fn name(&self) -> &'static str {
+        "objects"
+    }
+
+    fn build(
+        &mut self,
+        scene: &mut frame_scene::SceneBuilder,
+        _: &frame_types::RenderCamera,
+    ) -> Vec<(frame_types::Slot, Box<dyn native_render::Stage>)> {
+        use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
+        let time = Some(self.started.elapsed().as_secs_f64());
+        let target = (self.device.clone(), COLOUR_FORMAT, DEPTH_FORMAT);
+        match self.objects.stage(scene, &self.placements, self.defaults, time, target) {
+            Ok(drawn) => {
+                self.error = None;
+                self.warming = drawn.warming;
+                self.left_out = drawn.placed.left_out;
+                drawn.stage.map(|s| vec![(frame_types::Slot::Opaque, s)]).unwrap_or_default()
+            }
+            Err(why) => {
+                self.error = Some(why);
+                self.warming = false;
+                Vec::new()
+            }
+        }
+    }
+}
+
+/// Which map and which placed object tags loaded objects are for.
+fn objects_key(session: &scenario_edit::Session) -> String {
+    let mut tags: Vec<u32> = session.markers().iter().filter_map(|m| m.object.map(|o| o.0)).collect();
+    tags.sort_unstable();
+    tags.dedup();
+    format!("{}|{tags:?}", session.source().map(sky_key).unwrap_or_default())
+}
+
+/// Loads the placed objects' definitions with the game's loader, on
+/// `ctx`'s device: each marker's object tag resolved as the editor
+/// resolves it (`object_collision::resolve`, a collection to its entry).
+fn load_objects(session: &scenario_edit::Session, ctx: &gfx::GfxContext) -> Result<ObjectsLayer, String> {
+    let source = session.source().ok_or("no map is open")?;
+    let mut map = source.open_with(|r| Box::new(r) as Box<dyn MapReader>).map_err(|e| e.to_string())?;
+    let tags = tags::object::Context::read(&mut map).map_err(|e| e.to_string())?;
+    let mut definitions = std::collections::HashMap::new();
+    for object in session.markers().iter().filter_map(|m| m.object) {
+        definitions.entry(object).or_insert_with(|| scenario_edit::object_collision::resolve(&tags, object).ok().map(|(d, _)| d));
+    }
+    let wanted: Vec<map::TagId> = definitions.values().flatten().copied().collect();
+    let files = scenario_edit::scene::resource_files(source);
+    let palettes = scenario_edit::native_view::ScenePalette::stage_palettes(session.scene_palette.as_ref());
+    let objects = HostObjects::load(map, files, palettes, session.stream_formats.clone(), &wanted, &ctx.device, &ctx.queue)?;
+    Ok(ObjectsLayer {
+        objects,
+        definitions,
+        placements: Vec::new(),
+        defaults: session.object_defaults,
+        device: ctx.device.clone(),
+        started: Instant::now(),
+        error: None,
+        left_out: Vec::new(),
+        warming: false,
+    })
+}
+
+/// The objects' lighting gap: the game lights each object by its
+/// lightmap sample under it, which runs on the game's memory.
+pub(crate) const OBJECT_LIGHT_GAP: &str =
+    "object lighting: the game's lightmap sample under each object (0x0003dfe0) runs on its memory; the objects take the game's default lighting";
 
 /// The scenario's sky model as the game's sky stage draws it
 /// (game-render `native_objects_glue::host::HostSky`): its layer-15 parts
@@ -167,13 +298,13 @@ impl SceneLayer for SkyLayer {
         let inputs = frame_scene::LayerInputs { time: Some(self.started.elapsed().as_secs_f64()), ..Default::default() };
         let target = (self.device.clone(), COLOUR_FORMAT, DEPTH_FORMAT);
         let stage = self.sky.stage(scene, camera.position, inputs, target);
-        self.warming = matches!(stage, Ok(SkyStage::Warming));
+        self.warming = matches!(stage, Ok(HostStage::Warming));
         match stage {
-            Ok(SkyStage::Draw(stage)) => {
+            Ok(HostStage::Draw(stage)) => {
                 self.error = None;
                 vec![(frame_types::Slot::AfterLights, stage)]
             }
-            Ok(SkyStage::Nothing | SkyStage::Warming) => {
+            Ok(HostStage::Nothing | HostStage::Warming) => {
                 self.error = None;
                 Vec::new()
             }
@@ -238,7 +369,9 @@ impl LevelLayer for WorldStage {
     }
 }
 
-/// The placed objects' native models as a stage.
+/// The placed objects' native models as a stage: the debug views' (Flat,
+/// Lightmap only, Collision), drawn by the game's model pass in the
+/// frame's debug mode.
 struct ObjectStage(SharedObjects);
 
 impl LevelLayer for ObjectStage {
@@ -255,22 +388,15 @@ impl LevelLayer for ObjectStage {
     }
 }
 
-/// The objects' gap: the game's object stage reads guest memory, so the
-/// placements draw through its model pass alone.
-pub(crate) const OBJECTS_GAP: &str = "objects: the game's object stage (game-render `native_objects_glue`, lit object programs, shadows cast and received) reads nodes and the scene walk from the running game; the placements draw through the game's model pass at rest (`model_gpu::GpuModels`), unshadowed";
 /// The collision look's gap: the level has no collision surfaces read.
 pub(crate) const NO_COLLISION_GAP: &str = "collision: the level's collision BSP did not read, so the collision stage draws nothing";
 
 /// What the game's renderer draws nothing of in `look`, nothing standing
 /// in: each BSP the game's world cannot draw (`bsp_gaps`, in the Game
-/// look) and the objects' stage when there are objects. The sky model's
-/// are its own ([`LevelView::draw`]).
-pub(crate) fn gaps(look: WorldLook, bsp_gaps: impl IntoIterator<Item = String>, objects: bool) -> Vec<String> {
-    let mut out: Vec<String> = if look == WorldLook::Game { bsp_gaps.into_iter().collect() } else { Vec::new() };
-    if objects {
-        out.push(OBJECTS_GAP.to_owned());
-    }
-    out
+/// look). The sky model's and the objects' are their own
+/// ([`LevelView::draw`]).
+pub(crate) fn gaps(look: WorldLook, bsp_gaps: impl IntoIterator<Item = String>) -> Vec<String> {
+    if look == WorldLook::Game { bsp_gaps.into_iter().collect() } else { Vec::new() }
 }
 
 /// The level's collision surfaces as the collision stage's triangles.
@@ -314,11 +440,10 @@ impl LevelView {
         for world in lock(&worlds).iter_mut() {
             world.set_transparent_geometry(layers.transparent_geometry);
             world.set_lighting(inputs.look);
-            world_gaps.extend(world.gap());
+            world_gaps.extend(world.gap().map(|g| format!("world: {g}")));
         }
-        let has_objects = lock(&objects).as_ref().is_some_and(|o| o.placed() > 0);
         // Each world named its own gap for the look (`NativeWorld::gap`).
-        let mut gaps = gaps(WorldLook::Game, world_gaps, has_objects);
+        let mut gaps = gaps(WorldLook::Game, world_gaps);
 
         let mut opaque: Vec<Shared> = Vec::new();
         let mut after_lights: Vec<Shared> = Vec::new();
@@ -342,12 +467,38 @@ impl LevelView {
                 after_lights.push(share(WorldStage { worlds: Arc::clone(&worlds), phase: Phase::After }));
             }
         }
+        // The sky model and the objects fill the frame's scene.
+        let mut scene: Vec<SharedScene> = Vec::new();
+        let mut placed = None;
         if layers.visible(LayerId::Objects) {
-            opaque.push(share(ObjectStage(objects)));
+            if inputs.look == WorldLook::Game {
+                // The game's object stage: lit object programs, the sun's
+                // cascades cast into and received.
+                let key = objects_key(session);
+                if self.objects.as_ref().is_none_or(|(k, _)| *k != key) {
+                    self.objects = Some((key, load_objects(session, ctx).map(|l| Arc::new(Mutex::new(l)))));
+                }
+                match self.objects.as_ref().map(|(_, o)| o) {
+                    Some(Ok(layer)) => {
+                        let mut l = lock(layer);
+                        l.place(session.markers());
+                        gaps.extend(l.objects.gaps().iter().map(|g| format!("objects: {g}")));
+                        if !l.placements.is_empty() {
+                            gaps.push(OBJECT_LIGHT_GAP.to_owned());
+                        }
+                        drop(l);
+                        scene.push(Arc::clone(layer) as SharedScene);
+                        placed = Some(Arc::clone(layer));
+                    }
+                    Some(Err(why)) => gaps.push(format!("objects: {why}")),
+                    None => {}
+                }
+            } else {
+                opaque.push(share(ObjectStage(objects)));
+            }
         }
 
         // The sky model, by the game's sky stage, behind the level.
-        let mut scene: Vec<SharedScene> = Vec::new();
         let mut sky = None;
         if layers.visible(LayerId::Sky) {
             let key = session.source().map(sky_key).unwrap_or_default();
@@ -387,10 +538,19 @@ impl LevelView {
         if let Some(why) = sky.as_ref().and_then(|l| lock(l).error.clone()) {
             gaps.push(format!("sky model: {why}"));
         }
-        self.warming = sky.as_ref().is_some_and(|l| lock(l).warming);
+        if let Some(l) = &placed {
+            let l = lock(l);
+            if let Some(why) = &l.error {
+                gaps.push(format!("objects: {why}"));
+            }
+            if let Some(first) = l.left_out.first() {
+                gaps.push(format!("objects: {first} ({} left out in all)", l.left_out.len()));
+            }
+        }
+        self.warming = sky.as_ref().is_some_and(|l| lock(l).warming) || placed.as_ref().is_some_and(|l| lock(l).warming);
         if self.warming {
-            // The next frame draws the sky its pipelines were compiling for.
-            crate::perf::keep_drawing("sky");
+            // The next frame draws what its pipelines were compiling for.
+            crate::perf::keep_drawing("level");
         }
         self.drawn = Some(Drawn {
             stages: hosted.report.stages,
@@ -427,23 +587,31 @@ pub(crate) fn gap_overlay(ui: &dear_imgui_rs::Ui, drawn: Option<&Drawn>, rect: [
         .build();
     dl.add_text(a, crate::theme::WARN, &text);
     crate::ui::controls::record_overlay(&text, a, [w, h]);
+    if ui.is_mouse_hovering_rect([a[0] - 5.0, a[1] - 3.0], [a[0] + w + 5.0, a[1] + h + 3.0])
+        && let Some(tip) = drawn.and_then(Drawn::gap_tip)
+    {
+        ui.tooltip_text(tip);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A gap is shown, named, in place of a stand-in look; with none the
-    /// picture has no line.
+    /// The line over the picture names each missing part plainly, once;
+    /// the tooltip gives the first reason on one short line; with no gap
+    /// there is no line.
     #[test]
-    fn the_gaps_are_named_over_the_picture() {
+    fn the_gaps_are_named_plainly_over_the_picture() {
         let mut drawn = Drawn::default();
-        assert_eq!(drawn.gap_line(), None);
-        drawn.gaps.push("BSP 0x7: the game's world compiles no material here".into());
-        let line = drawn.gap_line().unwrap();
-        assert!(line.starts_with("Not drawn by the game's renderer: BSP 0x7"), "{line}");
-        drawn.gaps.push("BSP 0x8: the same".into());
-        assert!(drawn.gap_line().unwrap().ends_with("(and 1 more, see view.stats)"));
+        assert_eq!((drawn.gap_line(), drawn.gap_tip()), (None, None));
+        drawn.gaps.push("objects: the definition 0x1234 did not load because its render model has no node.".into());
+        drawn.gaps.push("world: BSP 0x7: the game's world compiles no material here".into());
+        drawn.gaps.push("objects: another".into());
+        assert_eq!(drawn.gap_line().unwrap(), "Edit view can't draw yet: objects, world");
+        let tip = drawn.gap_tip().unwrap();
+        assert!(tip.starts_with("objects: the definition 0x1234"), "{tip}");
+        assert!(tip.chars().count() <= crate::ui::controls::TOOLTIP_MAX && !tip.ends_with('.') && !tip.contains('\n'), "{tip}");
     }
 
     /// The frame's inputs default to the game's picture.
@@ -452,15 +620,14 @@ mod tests {
         assert_eq!(Inputs::default().look, WorldLook::Game);
     }
 
-    /// The objects' stage is a gap with objects; a BSP the game's world
-    /// cannot draw is one in the Game look only (the debug views draw the
-    /// same world through the debug pass). The sky model is no gap: the
-    /// game's sky stage draws it.
+    /// A BSP the game's world cannot draw is a gap in the Game look only
+    /// (the debug views draw the same world through the debug pass). The
+    /// sky model and the objects are no gap: the game's stages draw them.
     #[test]
     fn the_gaps_name_what_the_game_renderer_cannot_draw() {
         let bsp = || ["BSP 0x7: no material".to_owned()];
-        assert_eq!(gaps(WorldLook::Game, bsp(), false), vec![bsp()[0].clone()]);
-        assert_eq!(gaps(WorldLook::Flat, bsp(), true), vec![OBJECTS_GAP.to_owned()]);
+        assert_eq!(gaps(WorldLook::Game, bsp()), vec![bsp()[0].clone()]);
+        assert!(gaps(WorldLook::Flat, bsp()).is_empty());
     }
 
     /// Coagulation's sky model, loaded and planned by the game's sky stage

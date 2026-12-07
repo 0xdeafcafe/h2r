@@ -883,6 +883,10 @@ pub struct App {
     /// What the viewport's level shows: the Lighting menu's look, drawn
     /// by the game's renderer in both views.
     pub lighting: scenario_edit::native_view::Lighting,
+    /// What the viewport's last level frame could not draw, each as `part:
+    /// reason` (`viewport::level::Drawn::gaps`): `view.stats`'
+    /// `native.gaps` lists them with the BSPs'.
+    pub level_gaps: Vec<String>,
     /// The World's view: Render (the game's frame alone, the default) or
     /// Edit (the same frame with the editor's overlays; `app::world_view`).
     pub world_view: world_view::WorldView,
@@ -1123,6 +1127,7 @@ impl App {
             tool_options: Default::default(),
             place_tools: Default::default(),
             lighting: Default::default(),
+            level_gaps: Vec::new(),
             world_view: Default::default(),
             highlighted: BTreeSet::new(),
             overlay_rev: 0,

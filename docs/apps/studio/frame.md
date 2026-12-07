@@ -815,15 +815,28 @@ bake of ours draws the no-bake path (the sky's own sun, live) at once, with
 no wait on a bake.
 
 Nothing else draws the level. What the game's renderer cannot draw is a
-gap, named over the picture (`viewport/level.rs`, `gap_overlay`) and in
-`view.stats` (`native.gaps`, each BSP's `gap`), never a stand-in:
+gap, never a stand-in, written `part: reason`.
 
-| Gap | Why | What is missing |
+Over the picture (`viewport/level.rs`, `gap_overlay`) one plain line names
+the parts, for example `Edit view can't draw yet: objects, sky model`, and
+its tooltip gives the first reason on one line. With no gap there is no
+line. `view.stats` lists every reason (`native.gaps`, each BSP's `gap`).
+
+| Part | Why | What is missing |
 |---|---|---|
-| a BSP in the Game look | the game's world compiles no material of it (`NativeWorld::gap`) | the material's templates |
-| the sky model | its load or its plan refused (`sky model: <why>`: no sky in the scenario, the executable's constants or stream formats did not read, a part's pipeline, a Halo 3 sky's family parts) | what the reason names |
-| objects | the game's object stage (game-render `native_objects_glue`: lit object programs, shadows cast and received) reads nodes and the scene walk from the running game | a host-fed object input (`FrameScene` instances at rest, lit programs from the tags); meanwhile they draw through the game's model pass (`model_gpu::GpuModels`, the bodies stage's) at rest, unshadowed |
+| world | a BSP in the Game look: the game's world compiles no material of it (`NativeWorld::gap`) | the material's templates |
+| sky model | its load or its plan refused (no sky in the scenario, the executable's constants or stream formats did not read, a part's pipeline, a Halo 3 sky's family parts) | what the reason names |
+| objects | a definition did not load, a part has no layer-3 program, or the sorted layer's parts (transparents) are left out | what the reason names |
+| object lighting | the game's lightmap sample under each object runs on its memory: the objects take the game's default lighting | a tag-fed sample ([native-objects-host.md](../../engine/native-render/objects/native-objects-host.md)) |
 | collision | the level's collision BSP did not read | |
+
+In the Game look the placed objects are the game's object stage
+(`HostObjects`, [native-objects-host.md](../../engine/native-render/objects/native-objects-host.md)):
+each at rest in the frame's scene, its layer-3 parts planned by the game's
+planner and drawn by its objects stage after the world, lit by the live sun
+and its cascades under Dynamic. In Flat, Lightmap only and Collision they
+draw through the game's model pass (`model_gpu::GpuModels`) in the frame's
+debug mode.
 
 The sun is the Environment's time of day (`Sun::Hour`, or `Sun::Angles` off
 the day's path), read each frame, so dragging the sun or the time of day

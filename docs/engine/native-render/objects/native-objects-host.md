@@ -1,7 +1,7 @@
 # Placed objects with no guest
 
-Status: Partial. Loading and placement are built; the draw and shadows are not.
-Code: `crates/extensions/game-render/src/native_objects_glue/host.rs` (`HostObjects`, `RestModel`), `crates/extensions/game-render/src/native_objects_glue.rs` (`load_definition`, `CasterSet`). Tests: `native_objects_glue::host::tests`, `object_lighting::tests::the_defaults_read_from_the_executables_image`.
+Status: Partial. Loading, placement and the draw are built; shadows are not.
+Code: `crates/extensions/game-render/src/native_objects_glue/host.rs` (`HostObjects`, `RestModel`), `crates/extensions/game-render/src/native_objects_glue.rs` (`load_definition`, `CasterSet`), `crates/extensions/game-render/src/native_objects_glue/plan.rs` (`opaque`, `held_objects`, `issue`). Tests: `native_objects_glue::host::tests`, `object_lighting::tests::the_defaults_read_from_the_executables_image`.
 Switch: none.
 
 A host with no game (Studio's Edit view) draws a scenario's placed objects
@@ -56,3 +56,23 @@ runs on guest memory. A host gives a level's light (`HostPlacement::light`,
 the level-light seam's `ObjectLight`), which lands where the light build
 leaves its fields, or none: the object then draws with the game's default
 lighting, the inputs' defaults, as an object with no lighting record does.
+
+## Draw
+
+`HostObjects::stage` places the objects, then plans and draws them with the
+game's own planner, the one `display.rs` and `model_view.rs` call:
+
+```text
+ place --> push_object_plan --> object_plan --> plan::opaque --> held_objects --> issue
+                                                                                   |
+                                               ObjectsPass (OpaqueBase) <---------+
+```
+
+The frame's scene hands back the instances' plan (`object_plan`), the
+planner builds the parts' pipelines against the host's target (`opaque`
+takes the target as a closure, so the game's `pipeline_target` and a host's
+device both feed it), and the result is an `ObjectsPass` stage, the one the
+game's frame draws after the world. `ObjectsDraw` carries the stage, whether
+pipelines are still compiling (`warming`: the host draws again next frame)
+and what placement left out.
+
