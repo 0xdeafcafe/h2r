@@ -155,6 +155,9 @@ pub fn picture_aspect(app: &App) -> f32 {
         .map_or(DEFAULT_ASPECT, |f| f.width as f32 / f.height as f32)
 }
 
+/// How long after a refused `render.view` the view is sent again.
+pub(super) const RETRY: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// What the panel's camera has sent to the game.
 #[derive(Debug, Default)]
 pub struct Sync {
@@ -252,10 +255,16 @@ impl Play {
         if self.bench.mirror {
             return;
         }
+        // A view needs the game's level: it is sent once the game names its
+        // map and no load runs (a game inside one refuses it with
+        // `code::LOADING`), and at most once a RETRY after a refusal.
         let up = self.is_paired()
             && self.child_endpoint.is_some()
             && self.endpoint() == self.child_endpoint.as_ref()
-            && self.has_method(method::RENDER_VIEW);
+            && self.has_method(method::RENDER_VIEW)
+            && self.map().is_some()
+            && self.game_load().is_none()
+            && self.camera_refused.is_none_or(|t| t.elapsed() >= RETRY);
         if !up {
             app.pairing.view.forget();
             return;

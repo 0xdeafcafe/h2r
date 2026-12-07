@@ -321,7 +321,9 @@ impl PlayUi {
         let view = self.play.displayed_link(app);
         let starting = view.own.as_ref().is_some_and(|own| own.level == map);
         let here = view.paired && matches!(app.game_at(), crate::app::world::GameAt::Here);
-        (starting || here).then(|| format!("Loading {map}\u{2026}"))
+        // The game's own progress through the load, once its status says.
+        let progress = self.play.game_load().map(|l| format!(" ({})", l.describe())).unwrap_or_default();
+        (starting || here).then(|| format!("Loading {map}\u{2026}{progress}"))
     }
 
     pub(super) fn preview_header(&mut self, ui: &Ui, app: &mut App, world_size: [f32; 2]) {

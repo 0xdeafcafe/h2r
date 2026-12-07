@@ -159,7 +159,7 @@ mod tests {
     fn own_forge(tag: &str) -> (crate::play::testing::Temp, Game, App, Play, Calls) {
         let (t, game, mut app, mut play) = paired(tag, "example", SessionKind::Local);
         let calls = forge_methods(&game);
-        play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap());
+        play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
         play.child_endpoint = play.endpoint().cloned();
         play.own_game = Some(("example".into(), true));
         play.own_forge = true;

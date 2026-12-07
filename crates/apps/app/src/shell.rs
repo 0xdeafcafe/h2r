@@ -224,8 +224,28 @@ impl EditorRedraw {
     }
 }
 
+/// The activation policy of a game a tool owns (`AppConfig::tool_owned`):
+/// no Dock icon, no app-switcher entry, no focus taken. A hidden game (its
+/// picture shown inside the tool) may never activate; one with its own
+/// window may, when the tool asks (`editor.focus`).
+#[cfg(target_os = "macos")]
+fn owned_policy(hidden: bool) -> winit::platform::macos::ActivationPolicy {
+    use winit::platform::macos::ActivationPolicy;
+    if hidden { ActivationPolicy::Prohibited } else { ActivationPolicy::Accessory }
+}
+
 pub(crate) fn run(config: AppConfig, guest: GuestFn) -> anyhow::Result<ExitReport> {
-    let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut builder = EventLoop::<UserEvent>::with_user_event();
+    #[cfg(target_os = "macos")]
+    if config.tool_owned {
+        use winit::platform::macos::EventLoopBuilderExtMacOS;
+        builder
+            .with_activation_policy(owned_policy(config.hidden))
+            .with_activate_ignoring_other_apps(false)
+            .with_default_menu(false);
+    }
+    let event_loop = builder.build()?;
     event_loop.set_control_flow(ControlFlow::Wait);
     let now = Instant::now();
     let config_fps = config.fps;
@@ -426,7 +446,9 @@ impl Shell {
         // No bundle carries an .icns, so the Dock shows a generic icon
         // unless the app sets one (content/app-icon).
         #[cfg(target_os = "macos")]
-        app_icon::set_dock_icon();
+        if !self.config.tool_owned {
+            app_icon::set_dock_icon();
+        }
         let size = window.inner_size();
         let instance = gfx::instance();
         let surface = instance.create_surface(Arc::clone(&window))?;

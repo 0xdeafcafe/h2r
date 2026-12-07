@@ -71,7 +71,6 @@ mod tests;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::process::Child;
 use std::time::{Duration, Instant};
 
 use agent_proto::sim::SessionKind;
@@ -306,11 +305,14 @@ pub struct Play {
     pub controller: bool,
     pub paused: bool,
     /// The launched game, its log, and the spawn it waits for.
-    child: Option<Child>,
+    child: Option<launch::OwnedChild>,
     child_endpoint: Option<Endpoint>,
     /// The `h2` the launched game runs, watched for a rebuild
     /// (`crate::update`: "Game out of date").
     launched_h2: Option<crate::update::Watch>,
+    /// When the game last refused a `render.view`: the view is sent again
+    /// after [`camera::RETRY`], not every frame.
+    camera_refused: Option<Instant>,
     /// The launched game's level and whether it runs in editor mode.
     own_game: Option<(String, bool)>,
     /// "Halo 2 running on {level}" has been printed for the launched game.
@@ -401,6 +403,7 @@ impl Play {
             child: None,
             child_endpoint: None,
             launched_h2: None,
+            camera_refused: None,
             own_game: None,
             own_announced: false,
             own_forge: false,
@@ -455,6 +458,13 @@ impl Play {
     /// The game's map, from the last poll.
     pub fn map(&self) -> Option<&str> {
         self.status.as_ref()?.at.map.as_deref()
+    }
+
+    /// The map load the paired game is inside, by its last status: its
+    /// thread answers nothing that needs the level until the load ends
+    /// (docs/extensions/agent/agent-api-session.md, "During a map load").
+    pub(crate) fn game_load(&self) -> Option<&agent_proto::LoadState> {
+        self.status.as_ref()?.load.as_ref()
     }
 
     /// Every panel in a frame reads the same issues and navigation targets.
@@ -1542,7 +1552,11 @@ impl Play {
                     self.paused = s.at.paused;
                     self.controller = s.controller;
                     self.status = Some(s);
-                    if self.has_method(agent_proto::hot::method::EDIT_MAP) && !self.edits.map_requested {
+                    // The tag index is asked for once the level has loaded.
+                    if self.has_method(agent_proto::hot::method::EDIT_MAP)
+                        && !self.edits.map_requested
+                        && self.game_load().is_none()
+                    {
                         self.edits.map_requested = true;
                         self.call(
                             agent_proto::hot::method::EDIT_MAP,
@@ -1619,7 +1633,11 @@ impl Play {
                     "claim" => self.controller = true,
                     "release" => self.controller = false,
                     // Once a frame while the viewport moves: not a line each.
-                    "camera" | "overlays" => return,
+                    "camera" => {
+                        self.camera_refused = None;
+                        return;
+                    }
+                    "overlays" => return,
                     _ => {}
                 }
                 app.info(format!("game: {what}"));
@@ -1651,9 +1669,27 @@ impl Play {
             (Purpose::Other, Ok(v)) if method == agent_proto::method::MAPS_RESCAN => {
                 app.info(custom_maps_line(&v));
             }
+            (Purpose::Control("camera"), Err(e)) => {
+                // Sent again once the game can place it (`drive_camera`).
+                app.pairing.view.forget();
+                // One line for a streak of refusals, not one a RETRY.
+                let first = self.camera_refused.replace(Instant::now()).is_none();
+                if first && !self.quiet_refusal(&e) {
+                    self.feedback.problem(app, format!("{method}: {e}"));
+                }
+            }
+            (_, Err(e)) if self.quiet_refusal(&e) => {}
             (_, Err(e)) => self.feedback.problem(app, format!("{method}: {e}")),
             (Purpose::Other, Ok(v)) => app.info(format!("{method}: {v}")),
         }
+    }
+
+    /// A refusal that only says the game is loading its level: the call
+    /// is made again once it has, so it is not a problem to show. A load
+    /// refusal (`code::LOADING`), or the link's timeout for a call that
+    /// was queued as the load began.
+    fn quiet_refusal(&self, e: &agent_proto::RpcError) -> bool {
+        e.code == agent_proto::code::LOADING || (self.game_load().is_some() && link::timed_out(e))
     }
 
     fn preview_rules(

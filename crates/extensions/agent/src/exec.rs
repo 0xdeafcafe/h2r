@@ -20,7 +20,7 @@ use timeline::host_clock::Instant;
 
 use agent_proto::{
     At, Boundary, Capture, CaptureParams, CountParams, Counters, Counts, Event, EventKind,
-    Features, GroupBy, Kind, LoadParams, Loads, Notification, OBJECT_FIELDS, Object, ObjectId,
+    Features, GroupBy, Kind, LoadParams, LoadState, Loads, Notification, OBJECT_FIELDS, Object, ObjectId,
     ObjectParams, ObjectResult, PROTOCOL, PauseParams, Phase, QueryParams, QueryResult, Request,
     Response, RpcError, Status, StepParams, SubscribeParams, Until, WaitParams, Waited, code,
     method,
@@ -41,6 +41,22 @@ pub use snap::{SnapshotMachine, Snapshots};
 
 /// One connection.
 pub type ConnId = u64;
+
+/// Says where a running map load is, `None` when none runs
+/// ([`Agent::set_load_probe`]).
+pub type LoadProbe = Arc<dyn Fn() -> Option<LoadState> + Send + Sync>;
+
+/// Where the process's map load is (`render_bridge::load_progress`), `None`
+/// when none runs.
+pub fn load_state() -> Option<LoadState> {
+    use render_bridge::load_progress::{Phase, snapshot};
+    let p = snapshot();
+    (p.phase != Phase::Idle).then(|| LoadState {
+        stage: p.phase.name().to_owned(),
+        fraction: p.fraction,
+        elapsed_ms: p.elapsed_ms,
+    })
+}
 
 /// Who may call a registered method ([`Agent::add_method`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -251,6 +267,10 @@ struct Deferred {
 /// With no tick for this long the game counts as loading, and world reads
 /// are answered between slices instead of waiting for a tick.
 pub const TICK_STALE: Duration = Duration::from_millis(500);
+/// A load whose game thread has reached no boundary for this long holds
+/// it: the methods that need the level are refused, not queued. A load
+/// that still reaches boundaries (a copy over many slices) answers them.
+const LOAD_STALL: Duration = Duration::from_millis(200);
 /// How long a paused game sleeps between looking at its queue.
 const PAUSE_POLL: Duration = Duration::from_millis(20);
 const PAUSE_DEFAULT: Duration = Duration::from_secs(60);
@@ -332,9 +352,16 @@ struct State {
     /// Methods the host answers, by name.
     host: BTreeMap<String, (Access, HostMethod)>,
     connection_reads: BTreeMap<String, ConnectionRead>,
-    /// Whether a map load is running, when a test says so in place of
-    /// `render_bridge::load_progress`.
-    load_probe: Option<fn() -> bool>,
+    /// Where a running map load is, when a test or a fake game says so in
+    /// place of `render_bridge::load_progress` ([`Agent::set_load_probe`]).
+    load_probe: Option<LoadProbe>,
+    /// Methods that need the loaded level: refused with `LOADING` at once
+    /// while a map load runs ([`Agent::refuse_while_loading`]).
+    refuse_loading: BTreeSet<String>,
+    /// When the game's thread last reached a boundary (a tick, the pause
+    /// loop or a slice): a load that holds it longer than [`LOAD_STALL`]
+    /// gets the `LOADING` refusals.
+    boundary_seen: Option<Instant>,
     /// Methods answered with the game at hand, by name.
     game_methods: BTreeMap<String, (Access, GameMethod)>,
     /// The tick observer isn't installed (switched off, or the plan left
@@ -546,6 +573,13 @@ impl Agent {
             }
             return;
         }
+        // A map load holds the game's thread until it ends: the status and
+        // the methods that need the level are answered here, at once.
+        let loading = match &parsed {
+            Ok(r) if r.method == method::STATUS => s.load_now(),
+            Ok(r) if s.refuse_loading.contains(&r.method) && s.held_by_load() => s.load_now(),
+            _ => None,
+        };
         match parsed {
             Ok(r) if s.shutdown => {
                 if let Some(id) = r.id {
@@ -555,10 +589,21 @@ impl Agent {
                     );
                 }
             }
-            Ok(r) if r.method == method::STATUS && s.status_now(conn) => {
+            Ok(r) if r.method == method::STATUS && loading.is_some() => {
                 if let Some(id) = r.id {
                     let value = s.status_value(conn);
                     s.send(conn, Response::ok(id, value));
+                }
+                return;
+            }
+            Ok(r) if loading.is_some() => {
+                if let (Some(id), Some(load)) = (r.id, &loading) {
+                    let mut e = RpcError::new(
+                        code::LOADING,
+                        format!("the game is loading its level ({}); ask again once it has loaded", load.describe()),
+                    );
+                    e.data = Some(to_value(&load));
+                    s.send(conn, Response::err(id, e));
                 }
                 return;
             }
@@ -600,11 +645,18 @@ impl Agent {
         self.shared.wake.notify_all();
     }
 
-    /// Says whether a map load is running in place of
-    /// `render_bridge::load_progress` (the status answer's test).
-    #[cfg(test)]
-    pub(crate) fn set_load_probe(&self, probe: fn() -> bool) {
-        self.lock().load_probe = Some(probe);
+    /// Says where a map load is in place of `render_bridge::load_progress`:
+    /// for tests and fake games, which have no map load of their own.
+    pub fn set_load_probe(&self, probe: impl Fn() -> Option<LoadState> + Send + Sync + 'static) {
+        self.lock().load_probe = Some(Arc::new(probe));
+    }
+
+    /// `name` needs the loaded level: while a map load runs (the game's
+    /// thread is inside it and answers nothing until it ends) it is refused
+    /// at once with `LOADING` and the load's state, rather than waiting for
+    /// the load (docs/extensions/agent/agent-api-session.md, "During a map load").
+    pub fn refuse_while_loading(&self, name: &str) {
+        self.lock().refuse_loading.insert(name.to_owned());
     }
 
     /// The tick observer isn't installed: control methods are refused and
@@ -970,6 +1022,7 @@ impl Agent {
         }
         s.ticks += 1;
         s.last_tick = Some(Instant::now());
+        s.boundary_seen = s.last_tick;
         s.refresh(reader, Where::Tick);
         s.pictures.stamp(s.game.tick, s.presents);
         s.track_load();
@@ -1017,6 +1070,7 @@ impl Agent {
                 .wait_timeout(s, PAUSE_POLL)
                 .unwrap_or_else(|e| e.into_inner())
                 .0;
+            s.boundary_seen = Some(Instant::now());
             s.serve(reader, Where::Tick);
             s.settle_deferred(reader);
             s.settle_waits();
@@ -1041,6 +1095,7 @@ impl Agent {
             return;
         }
         s.presents = presents;
+        s.boundary_seen = Some(Instant::now());
         runtime::guest_watch::set_clock(s.game.tick.unwrap_or(0), presents);
         s.pictures.stamp(s.game.tick, presents);
         // A pause asked for while the game isn't ticking (loading) takes
@@ -1138,27 +1193,42 @@ impl State {
     }
 
     /// `session.status`'s answer for `conn`, from the state last published
-    /// at a boundary.
+    /// at a boundary; during a map load, with the load's state and the
+    /// phase `loading`.
     fn status_value(&self, conn: ConnId) -> Value {
+        let load = self.load_now();
+        let mut at = self.at();
+        if load.is_some() {
+            at.phase = Phase::Loading;
+        }
         to_value(Status {
-            at: self.at(),
+            at,
             protocol: PROTOCOL,
             fps: timeline::phase::window_summary().map(|s| s.fps),
             controller: self.controller == Some(conn),
             claimed: self.controller.is_some(),
+            load,
         })
     }
 
-    /// Whether `session.status` from `conn` is answered on the connection's
-    /// own thread: a map load is running (the game thread reaches no
-    /// boundary until it ends, `render_bridge::load_progress`) and the
-    /// connection has no request ahead of it that the answer would pass.
-    fn status_now(&self, conn: ConnId) -> bool {
-        let loading = match self.load_probe {
+    /// Where a running map load is (`render_bridge::load_progress`, or the
+    /// probe a test set). While one runs the game's thread reaches no
+    /// boundary until it ends, so `session.status` is answered on the
+    /// connection's own thread, ahead of anything that connection has
+    /// queued: a request already waiting for the load must not hold the
+    /// status back too, or the client cannot tell a load from a hung game.
+    /// The game's thread has reached no boundary for [`LOAD_STALL`]: a
+    /// queued request would wait for it (with [`State::load_now`], for the
+    /// whole load).
+    fn held_by_load(&self) -> bool {
+        self.boundary_seen.is_none_or(|t| t.elapsed() >= LOAD_STALL)
+    }
+
+    fn load_now(&self) -> Option<LoadState> {
+        match &self.load_probe {
             Some(probe) => probe(),
-            None => render_bridge::load_progress::snapshot().phase != render_bridge::load_progress::Phase::Idle,
-        };
-        loading && !self.pending.iter().any(|q| q.conn == conn)
+            None => load_state(),
+        }
     }
 
     fn at(&self) -> At {
