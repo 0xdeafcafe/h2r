@@ -544,12 +544,11 @@ fn the_bake_is_deterministic_and_the_cache_round_trips() {
     assert!(cache::read(&bytes[..bytes.len() - 1]).is_err());
 }
 
-/// Version 13's trace lets rays through palettised cutouts and takes a
-/// card's back face as its surface, so a cache before it, traced with the
-/// leaves solid, is refused and traced again. Version 14 reads back whole;
-/// 13 keeps its trace and has its fit run again (the fit's tints).
+/// Version 15's trace leaves the smooth surface over the facets, so a
+/// cache before it (13 and 14 among them) is refused and traced again.
+/// Version 15 reads back whole.
 #[test]
-fn a_cache_before_the_cards_trace_is_traced_again() {
+fn a_cache_before_the_smooth_surface_trace_is_traced_again() {
     let (_, _, a) = courtyard();
     let key = cache::Key {
         map: "invented".into(),
@@ -565,24 +564,19 @@ fn a_cache_before_the_cards_trace_is_traced_again() {
         lights: vec![[3.0; 3]],
         ..cache::Baseline::default()
     };
-    assert_eq!(cache::VERSION, 14);
-    let v14 = cache::write(&key, &a, &base);
-    let (k, t, fit) = cache::read(&v14).expect("version 14 reads");
-    assert_eq!((k, t, fit), (key.clone(), a.clone(), Some(base)));
-    assert!(cache::read(&v14[..v14.len() - 4]).is_err(), "version 14 needs its lights");
-    assert!(cache::read(&[&v14[..], &[0; 4]].concat()).is_err(), "trailing bytes");
-    for old in [8u32, 9, 11, 12] {
-        let mut v = v14.clone();
+    assert_eq!((cache::VERSION, cache::TRACE_SINCE), (15, 15));
+    let v15 = cache::write(&key, &a, &base);
+    let (k, t, fit) = cache::read(&v15).expect("version 15 reads");
+    assert_eq!((k, t, fit), (key, a, Some(base)));
+    assert!(cache::read(&v15[..v15.len() - 4]).is_err(), "version 15 needs its lights");
+    assert!(cache::read(&[&v15[..], &[0; 4]].concat()).is_err(), "trailing bytes");
+    for old in [8u32, 9, 11, 12, 13, 14] {
+        let mut v = v15.clone();
         v[4..8].copy_from_slice(&old.to_le_bytes());
         assert!(cache::read(&v).unwrap_err().to_string().contains("bake it again"), "version {old}");
     }
-    // Version 13 has the same bytes from an untinted fit: its trace reads,
-    // its fit runs again.
-    let mut v13 = v14.clone();
-    v13[4..8].copy_from_slice(&13u32.to_le_bytes());
-    let (k, t, fit) = cache::read(&v13).expect("version 13's trace reads");
-    assert_eq!((k, t, fit), (key, a, None));
 }
+
 
 /// Retail's pages are fitted in stored units (0 to 255), and the arm draws
 /// the bundle's light where the page's 0 to 1 sample was: the bake lights
