@@ -63,7 +63,7 @@ object count, byte rate and capture timings.
 
 | Method | Params | Result |
 |---|---|---|
-| `session.status` | none | `at`, `protocol`, `fps` (frame-stats window, when collected), `controller` (this connection holds control), `claimed` (any does) |
+| `session.status` | none | `at`, `protocol`, `fps` (frame-stats window, when collected), `controller` (this connection holds control), `claimed` (any does), `load` (`{stage, fraction, elapsed_ms}`, only while a map load runs) |
 | `session.methods` | none | every method this process answers |
 | `session.claim`, `session.release` | none | take or give up control; closing the connection releases it |
 | `session.wait` | `{until, timeout_ticks?, timeout_ms?}` | `{at, ticks}` once every field of `until` holds |
@@ -74,7 +74,21 @@ object count, byte rate and capture timings.
 | `session.takeover_status` | `{id}` | `{decision}` for the request |
 | `features.list` | none | `{at, plan, features}`: the feature plan text the game printed at start, and each feature as `{id, on, reason?}` (`reason` when the plan turned it off), read from the plan's `feature <id>: on` and `feature <id>: off (<reason>)` lines (`agent_proto::FeatureState`) |
 
-`session.status` is answered at once while a map load runs and the connection has nothing queued, from the state last published at a boundary ([native-map-load.md](../../engine/native-render/world/native-map-load.md#the-agent-during-a-load)).
+### During a map load
+
+The game's thread is inside a map load until it ends and reaches no
+boundary, so nothing queued for it is answered
+([native-map-load.md](../../engine/native-render/world/native-map-load.md#the-agent-during-a-load)):
+
+| Request | During a load |
+|---|---|
+| `session.status` | answered at once on the connection's thread, ahead of anything that connection has queued: `at` is the last boundary's with `phase` `loading`, and `load` is `{stage: copy\|activate\|sets, fraction, elapsed_ms}` |
+| a method marked as needing the level (`Agent::refuse_while_loading`): `render.view`, `render.view.current`, `render.spawn_view`, `render.flycam`, `editor.link`, `editor.focus`, `editor.marks`, `edit.map` | refused at once with `LOADING` (9), `data` the same `load`, once the load has held the game's thread for 200 ms (`LOAD_STALL` in `exec.rs`); a load that still reaches boundaries (a copy over many slices) answers them there |
+| connection reads (`load.progress`, `host.*`) | answered at once, as always |
+| everything else | waits for the load to end |
+
+A client sees a load as a status with `load`, and asks again once a status
+has none. A call it queued before the load began is answered after it.
 
 `until` takes `tick`, `ticks` (more ticks than when the wait began),
 `activation` (exact match), `map_ticks`, `present`, `phase`, `map` and `paused`; all given must hold,

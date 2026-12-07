@@ -208,7 +208,10 @@ fn waiting_for_frame(reason: &str) -> bool {
 impl Play {
     pub(super) fn update_presence(&mut self, app: &App, now: Instant) {
         self.closing_links.retain(super::link::ClosingLink::pending);
+        // Inside a map load the game refuses both (`code::LOADING`): they
+        // are sent once it has loaded.
         if !self.is_paired()
+            || self.game_load().is_some()
             || self.closing_links.iter().any(|old| Some(&old.endpoint) == self.endpoint())
         {
             return;
@@ -322,6 +325,22 @@ impl Play {
         purpose: Purpose,
         result: Result<Value, RpcError>,
     ) {
+        if matches!(&result, Err(e) if e.code == agent_proto::code::LOADING) {
+            // Refused by a game inside a map load: sent again after it.
+            match purpose {
+                Purpose::Indicator => {
+                    self.presence.link_pending = false;
+                    self.presence.link_sent = None;
+                }
+                Purpose::Marks => {
+                    self.presence.marks_pending = false;
+                    self.presence.marks_sent = None;
+                    self.presence.sent.clear();
+                }
+                _ => {}
+            }
+            return;
+        }
         match purpose {
             Purpose::Indicator => {
                 self.presence.link_pending = false;

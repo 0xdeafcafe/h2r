@@ -82,6 +82,11 @@ pub struct AppConfig {
     /// Create the window invisible: a game a tool holds (`h2 play
     /// --editor`) presents to its frame handoff and `render.picture` only.
     pub hidden: bool,
+    /// A tool owns this game (`h2 play --editor`): on macOS it never shows
+    /// in the Dock or the app switcher and never takes focus from the tool
+    /// (activation policy Prohibited when `hidden`, else Accessory, with no
+    /// menu bar of its own). docs/apps/studio/game-view.md, "Own mode".
+    pub tool_owned: bool,
     /// Displayed shape of the guest frame.
     pub aspect: DisplayAspect,
     pub scaling: Scaling,
@@ -162,6 +167,7 @@ impl Default for AppConfig {
             tile: None,
             fullscreen: false,
             hidden: false,
+            tool_owned: false,
             aspect: DisplayAspect::Standard,
             scaling: Scaling::Fit,
             native_fit: None,

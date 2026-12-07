@@ -9,6 +9,11 @@ pub mod method {
     pub const MARKS: &str = "editor.marks";
 }
 
+/// The pid of the editor that started this game (`h2 play --editor`,
+/// docs/apps/studio/game-view.md, "Own mode"). The game ends when that
+/// process is gone, so a game an editor owns never outlives it.
+pub const PARENT_ENV: &str = "H2_EDITOR_PID";
+
 pub const MAX_MARKS: usize = 256;
 pub const LINK_TTL_MS: u64 = 3000;
 pub const TTL_MS_RANGE: std::ops::RangeInclusive<u64> = 500..=10000;

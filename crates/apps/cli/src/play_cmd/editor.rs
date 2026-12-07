@@ -191,6 +191,77 @@ pub fn bots_level(level: &boot::level_boot::Request) -> Result<()> {
     Ok(())
 }
 
+/// How often the game looks for its editor ([`watch_parent`]).
+#[cfg(unix)]
+const PARENT_POLL: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// The editor process a game started with `--editor` belongs to
+/// (`H2_EDITOR_PID`, [`agent_proto::editor::PARENT_ENV`]).
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Parent {
+    pid: libc::pid_t,
+    /// The editor is this process's parent: it is gone once the parent
+    /// changes (reparented to launchd or init), whatever reuses its pid.
+    /// Otherwise (the command run by hand) the pid itself is looked for.
+    direct: bool,
+}
+
+#[cfg(unix)]
+impl Parent {
+    /// The editor named by `H2_EDITOR_PID`, when set to a pid.
+    pub fn from_env() -> Option<Parent> {
+        let text = std::env::var(agent_proto::editor::PARENT_ENV).ok()?;
+        text.trim().parse().ok().filter(|&pid: &libc::pid_t| pid > 1).map(Parent::new)
+    }
+
+    pub fn new(pid: libc::pid_t) -> Parent {
+        // SAFETY: getppid has no preconditions.
+        let direct = unsafe { libc::getppid() } == pid;
+        Parent { pid, direct }
+    }
+
+    /// Whether the editor has gone (quit, crashed or was killed).
+    pub fn gone(&self) -> bool {
+        if self.direct {
+            // SAFETY: getppid has no preconditions.
+            return unsafe { libc::getppid() } != self.pid;
+        }
+        // SAFETY: signal 0 only checks that the process exists.
+        let alive = unsafe { libc::kill(self.pid, 0) } == 0
+            || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
+        !alive
+    }
+}
+
+/// Ends this game when its editor goes: polls [`Parent::gone`] every
+/// [`PARENT_POLL`] on a thread of its own, then sends this process SIGTERM,
+/// which closes the run as a window close does (`watch_signals`), or ends
+/// it at once before the signal watcher is installed. The thread blocks
+/// SIGINT and SIGTERM itself, so it never takes the watcher's signals.
+#[cfg(unix)]
+pub fn watch_parent(parent: Parent) {
+    let spawned = std::thread::Builder::new().name("editor-parent".into()).spawn(move || {
+        // SAFETY: plain libc signal-mask calls on a local, initialised set.
+        unsafe {
+            let mut set: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut set);
+            libc::sigaddset(&mut set, libc::SIGINT);
+            libc::sigaddset(&mut set, libc::SIGTERM);
+            libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+        }
+        while !parent.gone() {
+            std::thread::sleep(PARENT_POLL);
+        }
+        eprintln!("play: the editor (pid {}) has gone; ending the game it owned", parent.pid);
+        // SAFETY: signals this process; no memory is touched.
+        unsafe { libc::kill(libc::getpid(), libc::SIGTERM) };
+    });
+    if let Err(e) = spawned {
+        eprintln!("play: cannot watch the editor (pid {}): {e}", parent.pid);
+    }
+}
+
 /// Editor mode's pad gate: Start never reaches the game, so the in-game
 /// pause menu cannot open. Start goes to the tool that holds the game
 /// (Studio pauses it). Every pad passes through it, the window's keyboard
@@ -249,6 +320,20 @@ mod tests {
         assert!(check(Asked { walkthrough: true, forge: true, ..editor() }).is_err());
         assert!(walkthrough_level(boot::level_boot::Kind::Campaign).is_ok());
         assert!(walkthrough_level(boot::level_boot::Kind::Multiplayer).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_editor_is_gone_once_its_process_ends() {
+        // SAFETY: getppid has no preconditions.
+        let parent = Parent::new(unsafe { libc::getppid() });
+        assert!(parent.direct && !parent.gone(), "this test's own parent is alive");
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let editor = Parent::new(child.id() as libc::pid_t);
+        assert!(!editor.direct && !editor.gone());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(editor.gone());
     }
 
     #[test]

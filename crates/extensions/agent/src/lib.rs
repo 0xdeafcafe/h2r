@@ -113,8 +113,8 @@ pub mod variants;
 
 pub use capture::{FrameSource, Sampler, TickMark, TickPart, TickSim, TickSimSource, summarise, write_csv};
 pub use exec::{
-    Access, Agent, ConnId, DEFER_TICKS_MAX, GameCtx, GameMethod, Gate, HeldCtx, HeldMethod, HostMethod, Later,
-    Page, SnapshotMachine, Snapshots, TICK_STALE, TICKER_CONN, Ticker, query,
+    Access, Agent, ConnId, DEFER_TICKS_MAX, GameCtx, GameMethod, Gate, HeldCtx, HeldMethod, HostMethod, Later, LoadProbe,
+    Page, SnapshotMachine, Snapshots, TICK_STALE, TICKER_CONN, Ticker, load_state, query,
 };
 pub use live::CameraSource;
 pub use loads::{LoadTracker, TimelineTotals, TotalsSource};
