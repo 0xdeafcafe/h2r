@@ -17,13 +17,10 @@ use crate::theme;
 /// drawn as a stroke (`theme::chevron`), never as text, so the fonts need
 /// no glyph for it.
 pub const CHEVRON: &str = "\u{25be}";
-/// The mark that ends a picker's label.
-pub const ELLIPSIS: &str = "\u{2026}";
-/// The mark that ends a label cut to fit ([`fit_text`]): the ellipsis. A
-/// cut label is recorded as cut ([`Drawn::cut`]), so the gate does not
-/// read it as a picker.
-#[cfg_attr(not(test), allow(dead_code))]
-pub const CUT: &str = theme::ELLIPSIS;
+/// The mark that ends a picker's label, and a label cut to fit
+/// ([`fit_text`]). A cut label is recorded as cut ([`Drawn::cut`]), so the
+/// gate does not read it as a picker.
+pub use crate::theme::ELLIPSIS;
 
 /// What a control is, which fixes how it looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -228,7 +225,7 @@ fn record_shown(kind: Kind, label: &str, shown: &str) {
     });
 }
 
-/// `text` cut to fit `max` points, ending in [`CUT`] (…) when it had to be
+/// `text` cut to fit `max` points, ending in [`ELLIPSIS`] (…) when it had to be
 /// cut; whole when it already fits. Show the whole text as the tooltip of
 /// what draws it.
 pub fn fit_text(ui: &Ui, text: &str, max: f32) -> String {
@@ -831,7 +828,7 @@ mod tests {
     fn text_with_a_glyph_the_font_lacks_is_found() {
         let t = |text: &str| OverlayText { text: text.into(), rect: [0.0, 0.0, 10.0, 0.0 + 10.0] };
         assert!(check_overlay(&[t("Grid 1 u")], None).is_empty());
-        assert!(check_overlay(&[t(&format!("name{CUT}"))], None).is_empty(), "the cut mark is in the font");
+        assert!(check_overlay(&[t(&format!("name{ELLIPSIS}"))], None).is_empty(), "the cut mark is in the font");
         assert_eq!(check_overlay(&[t("cut\u{2025}")], None).len(), 1);
     }
 

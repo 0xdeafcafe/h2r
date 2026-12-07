@@ -1320,7 +1320,7 @@ impl Studio {
                 .enumerate()
             {
                 if i > 0 {
-                    ui.same_line_with_spacing(0.0, 2.0);
+                    ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
                 }
                 let label = match d {
                     // "All": the Bench's Patches lens is one node's.

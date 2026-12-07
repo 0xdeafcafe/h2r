@@ -908,7 +908,7 @@ fn value_cell(ui: &Ui, row: &Value, edits: &mut HashMap<String, String>, actions
             return;
         }
         let preview = format!("{count} elements");
-        if let Some(_combo) = theme::combo(ui, &"##list", &preview, ui.content_region_avail()[0]) {
+        if let Some(_combo) = theme::combo(ui, "##list", &preview, ui.content_region_avail()[0]) {
             for i in ListClipper::new(count as usize).begin(ui).iter() {
                 if ui.selectable(format!("{path}[{i}]")) {
                     actions.push(FieldAction::Open(format!("{path}[{i}]")));
@@ -926,7 +926,7 @@ fn value_cell(ui: &Ui, row: &Value, edits: &mut HashMap<String, String>, actions
     }
     if let Some(choices) = row["choices"].as_array() {
         let current = show(value);
-        if let Some(_combo) = theme::combo(ui, &"##enum", &current.as_str(), ui.content_region_avail()[0]) {
+        if let Some(_combo) = theme::combo(ui, "##enum", &current.as_str(), ui.content_region_avail()[0]) {
             for c in choices {
                 let name = c["name"].as_str().unwrap_or_default();
                 if ui.selectable_config(name).selected(name == current).build() && name != current {

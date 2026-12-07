@@ -18,8 +18,9 @@ pub(super) fn visible(app: &App) -> bool {
 }
 
 pub(super) const DEFAULT_WIDTH: f32 = 440.0;
-const TAB_GAP: f32 = 2.0;
-const PAD: f32 = 6.0;
+/// The tab rows' gap between tabs and the room at their ends.
+const TAB_GAP: f32 = theme::SEGMENT_GAP;
+const PAD: f32 = theme::STRIP_EDGE;
 
 /// Keep the first tabs in order and reserve room for the overflow button.
 fn inline_count(widths: &[f32], room: f32, overflow: f32) -> usize {

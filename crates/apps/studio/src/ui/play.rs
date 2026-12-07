@@ -587,12 +587,12 @@ impl PlayUi {
                 }
             }
             let mut live = app.layers.visible(scenario_edit::layers::LayerId::Live);
-            if theme::checkbox(ui, &"Show live objects in the viewport", &mut live) {
+            if theme::checkbox(ui, "Show live objects in the viewport", &mut live) {
                 let mut layers = app.layers.clone();
                 layers.set(scenario_edit::layers::LayerId::Live, live);
                 app.dispatch(crate::app::Action::SetLayers(layers));
             }
-            theme::checkbox(ui, &"Latest (no interpolation)", &mut app.pairing.latest);
+            theme::checkbox(ui, "Latest (no interpolation)", &mut app.pairing.latest);
             if !p.reload.is_empty() {
                 ui.text_colored(theme::WARN, format!("Needs Play again: {:?}", p.reload));
             }
@@ -706,7 +706,7 @@ impl PlayUi {
             ui.set_next_item_width(220.0);
             changed |= ui.slider_config(label, lo, hi).build(v);
         }
-        changed |= theme::checkbox(ui, &"Hands##vr-hands", &mut pose.hands);
+        changed |= theme::checkbox(ui, "Hands##vr-hands", &mut pose.hands);
         if changed {
             self.play.vr.pose = pose;
         }
@@ -800,7 +800,7 @@ impl PlayUi {
             }
             ui.set_item_tooltip("Move to the ground under the camera focus, or under the cursor (T)");
         }
-        if let Some(_combo) = theme::combo(ui, &"Spawn", &self.play.spawn_choice(app).label(), 180.0) {
+        if let Some(_combo) = theme::combo(ui, "Spawn", &self.play.spawn_choice(app).label(), 180.0) {
             for spawn in Spawn::ALL {
                 if ui
                     .selectable_config(spawn.label())
@@ -909,7 +909,7 @@ fn bots_picker(ui: &Ui, play: &mut Play) {
     let count = play.bots.map_or(0, |b| b.count);
     let difficulty = play.bots.map_or(Difficulty::default(), |b| b.difficulty);
     let shown = |n: u8| if n == 0 { "None".to_owned() } else { n.to_string() };
-    if let Some(_combo) = theme::combo(ui, &"Bots", &shown(count).as_str(), 124.0) {
+    if let Some(_combo) = theme::combo(ui, "Bots", &shown(count).as_str(), 124.0) {
         for n in 0..=15u8 {
             if ui.selectable_config(shown(n).as_str()).selected(n == count).build() {
                 play.bots = Request::new(n, difficulty).ok();
@@ -926,7 +926,7 @@ fn bots_picker(ui: &Ui, play: &mut Play) {
     if count == 0 {
         return;
     }
-    if let Some(_combo) = theme::combo(ui, &"Difficulty##bots", &difficulty.label(), 124.0) {
+    if let Some(_combo) = theme::combo(ui, "Difficulty##bots", &difficulty.label(), 124.0) {
         for d in Difficulty::ALL {
             if ui.selectable_config(d.label()).selected(d == difficulty).build() {
                 play.bots = Request::new(count, d).ok();
@@ -1039,7 +1039,7 @@ pub(super) fn sun_strip(ui: &Ui, app: &mut App) {
 
 fn camera_picker(ui: &Ui, app: &mut App) {
     let mode = app.pairing.view.mode();
-    if let Some(_combo) = theme::combo(ui, &"##Game camera", &mode.label(), 124.0) {
+    if let Some(_combo) = theme::combo(ui, "##Game camera", &mode.label(), 124.0) {
         for choice in camera::Mode::ALL {
             if ui.selectable_config(choice.label()).selected(choice == mode).build() {
                 app.pairing.view.choose(choice, None);
@@ -1054,9 +1054,9 @@ fn camera_picker(ui: &Ui, app: &mut App) {
 fn overlay_menu(ui: &Ui, app: &mut App) {
     let overlays = &mut app.pairing.overlays;
     let count = overlays.on().count() + usize::from(overlays.selection());
-    if let Some(_combo) = theme::combo(ui, &"##Game overlays", &format!("Overlays ({count})"), 124.0) {
+    if let Some(_combo) = theme::combo(ui, "##Game overlays", &format!("Overlays ({count})"), 124.0) {
         let mut selection = overlays.selection();
-        if theme::checkbox(ui, &"Selection##overlay-selection", &mut selection) {
+        if theme::checkbox(ui, "Selection##overlay-selection", &mut selection) {
             overlays.set_selection(selection);
         }
         ui.separator();

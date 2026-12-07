@@ -40,15 +40,12 @@ pub const CODE_SIZE: f32 = 12.0;
 /// The terminal (JetBrains Mono with the symbol cut): the Console's shell
 /// and the Agent's conversation.
 pub const TERMINAL_SIZE: f32 = 13.0;
-/// Icon sizes other than 13 (in text), drawn in [`Fonts::icons`]: an icon
-/// button and a toast, Home's cards, an empty state's tile.
+/// The icon size other than 13 (in text), drawn in [`Fonts::icons`]: an
+/// icon button and a toast.
 pub const ICON_BUTTON_SIZE: f32 = 16.0;
-pub const ICON_CARD_SIZE: f32 = 20.0;
-pub const ICON_TILE_SIZE: f32 = 22.0;
 
-/// The command palette's preferred width and visible result rows.
+/// The command palette's preferred width.
 pub const PALETTE_WIDTH: f32 = 744.0;
-pub const PALETTE_ROWS: usize = 9;
 
 /// Inter 4.001, the Latin cut (SIL OFL 1.1, `assets/fonts/Inter-LICENSE.txt`;
 /// `assets/fonts/README-symbols.txt` has where each file comes from).
@@ -584,8 +581,6 @@ pub const STRIP_H: f32 = 34.0;
 /// The gap between two panes: the hairline the frame's rule shows through.
 pub const PANE_GAP: f32 = 1.0;
 pub const LIVE_FRAME: f32 = 2.0;
-/// The status bar height in points.
-pub const STATUS_BAR: f32 = 22.0;
 /// Insets on a one-row viewport strip, in logical points.
 pub const STRIP_INSET_X: f32 = 8.0;
 pub const STRIP_INSET_Y: f32 = (STRIP_H - CONTROL_H) * 0.5;
@@ -729,9 +724,8 @@ pub fn density(ui: &Ui, d: Density) -> DensityGuard {
     unsafe { s::igPushStyleVar_Float(s::ImGuiStyleVar_IndentSpacing, sp.indent_spacing) };
     DensityGuard { prev: DENSITY.with(|c| c.replace(d)) }
 }
-/// The room kept clear at the strip's ends, and between its parts.
+/// The room kept clear at a tab strip's ends (the level's tab rows).
 pub const STRIP_EDGE: f32 = 6.0;
-pub const STRIP_GAP: f32 = 10.0;
 /// A tool's popover: where its controls start after their labels, and how
 /// wide a slider is.
 pub const TOOL_POPOVER_LABEL: f32 = 90.0;
@@ -1055,6 +1049,13 @@ pub(crate) fn section_gap(ui: &Ui) {
     }
 }
 
+/// Bold text on its own line, with no gap above: a sub-heading inside a
+/// list or form (the variant, playlist, HUD and texture tools).
+pub fn bold_text(ui: &Ui, fonts: &Fonts, text: &str) {
+    let _bold = ui.push_font(fonts.bold);
+    ui.text(text);
+}
+
 /// A heading shared by inspectors and library sections, the section gap
 /// above it.
 pub fn section(ui: &Ui, label: impl AsRef<str>) {
@@ -1152,19 +1153,6 @@ pub fn bounded_list(
     let ceiling = ui.main_viewport().work_size()[1] * 0.5;
     let height = (row_height * rows.min(cap_rows).max(1) as f32).min(ceiling.max(row_height));
     ui.child_window(id).size([width, height]).build(ui, body);
-}
-
-/// Keep long document names and log messages inside their assigned area.
-pub fn clipped_text(ui: &Ui, text: &str, color: [f32; 4], width: f32) {
-    if width <= 0.0 {
-        return;
-    }
-    let [x, y] = ui.cursor_screen_pos();
-    let draw = ui.get_window_draw_list();
-    {
-        let _clip = draw.push_clip_rect([x, y], [x + width, y + ui.text_line_height() + 8.0], true);
-        ui.text_colored(color, text);
-    }
 }
 
 /// The current window's draw list, drawn on through raw calls. The
@@ -1890,15 +1878,9 @@ pub fn field_button_faint(ui: &Ui, id: &str, text: &str, trail: Trail, width: f3
     field_button_inked(ui, id, None, text, None, trail, width, true, 0.0)
 }
 
-/// A field button whose text is followed by `note` in [`FAINT`] (a kind
-/// word), with `reserve` points at its right end left clear for controls
-/// drawn over it.
-pub fn field_button_note(ui: &Ui, id: &str, text: &str, note: &str, width: f32, reserve: f32) -> bool {
-    field_button_inked(ui, id, None, text, Some(note), Trail::None, width, false, reserve)
-}
-
-/// [`field_button_note`] with `glyph` drawn on its own at x + 8 (16 wide)
-/// and `text` at x + 30.
+/// A field button with `glyph` drawn on its own at x + 8 (16 wide), `text`
+/// at x + 30 followed by `note` in [`FAINT`] (a kind word), and `reserve`
+/// points at its right end left clear for controls drawn over it.
 pub fn field_button_glyph(ui: &Ui, id: &str, glyph: (&str, [f32; 4]), text: &str, note: &str, width: f32, reserve: f32) -> bool {
     field_button_inked(ui, id, Some(glyph), text, Some(note), Trail::None, width, false, reserve)
 }
@@ -1951,18 +1933,9 @@ fn field_button_inked(
     clicked
 }
 
-/// A small icon button over a field's right end: `size` square, the glyph
-/// dim, a hover fill. Whether it was clicked.
-pub fn inset_icon(ui: &Ui, glyph: &str, id: &str, tip: &str, size: f32) -> bool {
-    let gw = ui.calc_text_size(glyph)[0];
-    let line = ui.text_line_height();
-    bare_square(ui, &format!("{glyph}##{id}"), tip, size, |dl, [cx, cy], colour| {
-        dl.add_text([(cx - gw * 0.5).round(), (cy - line * 0.5).round()], ink(colour), glyph);
-    })
-}
-
-/// [`inset_icon`] with three dots as its glyph (the More menu; the icon
-/// font has no ellipsis).
+/// A small bare button over a field's right end, `size` square, with three
+/// dots as its glyph (the More menu; the icon font has no ellipsis): dim,
+/// the hover and press fills. Whether it was clicked.
 pub fn inset_dots(ui: &Ui, id: &str, tip: &str, size: f32) -> bool {
     bare_square(ui, id, tip, size, |dl, [cx, cy], colour| {
         for dx in [-4.0, 0.0, 4.0] {
@@ -2705,53 +2678,9 @@ pub fn hero(ui: &Ui, fonts: &Fonts, text: &str) {
 }
 
 /// Push the icons font ([`Fonts::icons`]) at `size` while the token
-/// lives: a glyph at 16 in an icon button or a toast, 20 on a card, 22 in
-/// a tile. Before [`load_fonts`] has run it scales the current font.
+/// lives: a glyph at 16 in an icon button or a toast. Before [`load_fonts`] has run it scales the current font.
 pub fn icon_size(ui: &Ui, size: f32) -> dear_imgui_rs::FontStackToken<'_> {
     ui.push_font_with_size(ICON_FONT.with(Cell::get), size)
-}
-
-/// The pitch of wrapped lines in a font of `size`: x 1.45, rounded (19 for
-/// 13 pt, 17 for 12 pt).
-pub fn line_pitch(size: f32) -> f32 {
-    (size * 1.45).round()
-}
-
-/// Wrapped text at a set line pitch (Dear ImGui has no line height): `text`
-/// broken at spaces into lines no wider than `width` in the current font,
-/// laid [`line_pitch`] apart in `colour`, from the cursor. It takes its
-/// room as one item. Space after a paragraph is the caller's (8).
-pub fn paragraph(ui: &Ui, text: &str, width: f32, colour: [f32; 4]) {
-    let [x, y] = ui.cursor_screen_pos();
-    let lines = wrap_lines(ui, text, width.max(1.0));
-    let line = ui.text_line_height();
-    // SAFETY: reads the current font size on the UI thread's context.
-    let pitch = line_pitch(unsafe { dear_imgui_rs::sys::igGetFontSize() });
-    let dl = paint();
-    for (i, l) in lines.iter().enumerate() {
-        // Each line centred in its pitch.
-        let top = y + i as f32 * pitch + ((pitch - line) * 0.5).round();
-        dl.add_text([x, top], ink(colour), l);
-    }
-    drop(dl);
-    let w = lines.iter().map(|l| ui.calc_text_size(l)[0]).fold(0.0, f32::max);
-    ui.dummy([w.min(width), lines.len().max(1) as f32 * pitch]);
-}
-
-/// A caption on the viewport: text on a scrim plate (r 4, padding 6 by 3)
-/// whose top-left is `at`.
-pub fn plate_text(dl: &DrawListMut<'_>, fonts: &Fonts, at: [f32; 2], text: &str) {
-    let cid = CString::new(text.replace('\0', "")).unwrap_or_default();
-    // SAFETY: measures in the current font on the UI thread's context; the
-    // caption is that face scaled, so the width scales with the size.
-    let (w, size) = unsafe {
-        let s = dear_imgui_rs::sys::igCalcTextSize(cid.as_ptr(), std::ptr::null(), false, -1.0);
-        (s.x, dear_imgui_rs::sys::igGetFontSize())
-    };
-    let w = if size > 0.0 { w * CAPTION_SIZE / size } else { w };
-    let [x, y] = at;
-    dl.add_rect([x, y], [x + w + 12.0, y + CAPTION_SIZE + 6.0], ink(SCRIM)).rounding(CONTROL_R).filled(true).build();
-    dl.add_text_with_font(fonts.caption, CAPTION_SIZE, [x + 6.0, y + 3.0], ink(TEXT), text, 0.0, None);
 }
 
 /// [`panel_body_above`] for a list of rows `row_h` apart: its height is
@@ -2930,33 +2859,6 @@ pub mod icon {
     pub const TERMINAL: &str = "\u{e181}";
 
 
-}
-
-// ---- Origin badges (V3) ----
-
-/// A tag's origin badge: none is the retail disc.
-pub const BADGE_DISC: [f32; 4] = DIM;
-/// Edited by the project.
-pub const BADGE_PROJECT: [f32; 4] = ACCENT;
-/// Added by a package.
-pub const BADGE_PACKAGE: [f32; 4] = rgb(176, 130, 230);
-
-/// A badge at the right edge of the row just drawn, centred on it: h 18,
-/// caption text on the neutral well. The row is
-/// the last item, a selectable spanning the width. Returns the badge's
-/// width so a caller can keep its own text clear of it.
-pub fn badge_right(ui: &Ui, text: &str, colour: [f32; 4]) -> f32 {
-    let [_, y0] = ui.item_rect_min();
-    let [x1, y1] = ui.item_rect_max();
-    let size = [caption_width(ui, text) + 2.0 * BADGE_PAD, BADGE_H];
-    let right = x1 - 6.0;
-    let top = y0 + ((y1 - y0) - size[1]) * 0.5;
-    let dl = paint();
-    dl.add_rect([right - size[0], top], [right, top + size[1]], ink(INPUT))
-        .filled(true)
-        .build();
-    caption_text(ui, &dl, [right - size[0] + BADGE_PAD, top + (BADGE_H - CAPTION_SIZE) * 0.5], ink(colour), text);
-    size[0]
 }
 
 /// The outliner icon of a placement block.

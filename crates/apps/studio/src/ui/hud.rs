@@ -72,12 +72,6 @@ pub struct HudUi {
     list_filter: String,
 }
 
-fn heading(ui: &Ui, fonts: &Fonts, t: &str) {
-    let f = ui.push_font(fonts.bold);
-    ui.text(t);
-    f.pop();
-}
-
 /// The outliner: the map open (a combo of the source's maps and the
 /// packages, so the lists below keep the height), the open map's HUDs by
 /// who uses them, and the HUD's widgets.
@@ -173,7 +167,7 @@ pub(super) fn contents(ui: &Ui, app: &App, st: &mut HudUi, fonts: &Fonts, action
                 last = e.category();
                 ui.text_disabled(last);
             }
-            let short = e.name.rsplit('\\').next().unwrap_or(&e.name);
+            let short = crate::app::tag_tree::leaf(&e.name);
             let mark = if edited.contains(&e.id) { "  *" } else { "" };
             if ui
                 .selectable_config(format!("{short}{mark}##hud-{}", e.id.0))
@@ -360,7 +354,7 @@ pub(super) fn preview_at(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, 
 /// The state the HUD is drawn at, and the inputs its widgets read.
 fn state_panel(ui: &Ui, s: &mut HudState, fonts: &Fonts, hud: Option<&hud_edit::Hud>) {
     ui.spacing();
-    heading(ui, fonts, "State");
+    theme::bold_text(ui, fonts, "State");
     let pct = |ui: &Ui, label: &str, v: &mut f32| {
         let mut p = *v * 100.0;
         ui.set_next_item_width(160.0);
@@ -524,14 +518,14 @@ pub fn inspector(
         rules(ui, fonts);
         return;
     };
-    heading(ui, fonts, "Widget");
+    theme::bold_text(ui, fonts, "Widget");
     match app.hud.selected {
         Some(key) => properties(ui, &mut app.hud, &mut st.panel, key, actions),
         None => states::empty(ui, "Click a widget in the picture or the list to edit it"),
     }
     ui.spacing();
     ui.separator();
-    heading(ui, fonts, "Checks");
+    theme::bold_text(ui, fonts, "Checks");
     st.hot = None;
     if let Some(shot) = app.hud.shot() {
         if shot.findings.is_empty() {
@@ -566,7 +560,7 @@ pub fn inspector(
         let current = s.current;
         for e in s.huds.iter().filter(|e| Some(e.id) != current) {
             let mut on = s.with.contains(&e.id);
-            let short = e.name.rsplit('\\').next().unwrap_or(&e.name);
+            let short = crate::app::tag_tree::leaf(&e.name);
             if crate::theme::checkbox(ui, &format!("{short}##hud-with-{}", e.id.0), &mut on) {
                 actions.push(Action::HudWith(e.id, on));
             }
@@ -576,7 +570,7 @@ pub fn inspector(
     rules(ui, fonts);
     ui.spacing();
     ui.separator();
-    heading(ui, fonts, "Save");
+    theme::bold_text(ui, fonts, "Save");
     let s = app.hud.session.as_ref().unwrap();
     ui.text_disabled(if s.is_dirty() {
         format!("{} unsaved edits in {} HUD(s)", icon::ALERT, s.edited().len())

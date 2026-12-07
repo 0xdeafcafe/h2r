@@ -9,8 +9,6 @@ use std::sync::Arc;
 
 use dear_imgui_rs::{TextureId, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
-use editor_core::MapSource;
-use h1_view::view::H1Source;
 use editor_core::map_groups::MapGroup;
 
 use crate::app::map_pack::Picture;
@@ -19,8 +17,6 @@ use crate::viewport::Gpu;
 
 /// The thumbnail's height in points.
 pub const THUMB: f32 = 18.0;
-/// The tooltip's width for the picture and the description, in points.
-pub const WRAP: f32 = 260.0;
 
 struct Texture {
     _texture: wgpu::Texture,
@@ -142,26 +138,6 @@ impl MapListUi {
             },
         );
         Some(tid)
-    }
-}
-
-/// Where the open Halo 2 source's maps come from, for the dim line.
-pub fn halo2_place(source: &MapSource) -> String {
-    match source {
-        MapSource::Disc(_) => "on the Halo 2 disc".to_owned(),
-        MapSource::Folder(dir) => format!("in {}", dir.display()),
-        MapSource::Loose(file) => match file.parent() {
-            Some(dir) => format!("in {}", dir.display()),
-            None => String::new(),
-        },
-    }
-}
-
-/// Where the open Halo 1 source's maps come from, for the dim line.
-pub fn halo1_place(source: &H1Source) -> String {
-    match source {
-        H1Source::Disc { .. } => "on the Halo 1 disc (read only)".to_owned(),
-        H1Source::Folder { dir, .. } => format!("in {} (read only)", dir.display()),
     }
 }
 

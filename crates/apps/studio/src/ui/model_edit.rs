@@ -192,7 +192,7 @@ fn body(
         .map_or("unchanged", |c| c.class.name())
         .replace('_', " ");
     ui.text_colored(
-        theme_dim(),
+        crate::theme::DIM,
         format!(
             "{} verts  {} edges  {} faces  {} tris   selected {} / {} / {}   {class}",
             s.verts, s.edges, s.faces, s.triangles, s.selected_verts, s.selected_edges, s.selected_faces
@@ -213,10 +213,6 @@ fn body(
     }
     input(ui, app, st, target, mesh, origin, size, hovered, actions);
     draw(ui, app, st, target, mesh, origin, size, gpu, pictures);
-}
-
-fn theme_dim() -> [f32; 4] {
-    crate::theme::DIM
 }
 
 /// Why Save would be refused now, said before the click.

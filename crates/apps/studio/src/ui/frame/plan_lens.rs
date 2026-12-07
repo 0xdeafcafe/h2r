@@ -94,12 +94,6 @@ pub(super) fn window(ui: &Ui, app: &mut App, r: Rect, rest: &str, fonts: &Fonts,
     });
 }
 
-fn heading(ui: &Ui, title: &str, fonts: &Fonts) {
-    ui.spacing();
-    let _bold = ui.push_font(fonts.bold);
-    ui.text(title);
-}
-
 fn wrapped(ui: &Ui, text: &str, colour: Option<[f32; 4]>) {
     let _wrap = ui.push_text_wrap_pos(0.0);
     controls::readout(ui, text, colour);
@@ -152,7 +146,7 @@ fn body(ui: &Ui, b: &Bench, fonts: &Fonts, dialogs: bool) -> Option<Edit> {
         ui.text_wrapped(format!("{} \u{b7} {who} \u{b7} {} marks", b.map, b.rows.len()));
     }
 
-    heading(ui, "Tool", fonts);
+    super::brush_lens::heading(ui, "Tool", fonts);
     let on = match b.tool.kind {
         None => 0,
         Some(Section::Regions) => 1,
@@ -181,7 +175,7 @@ fn body(ui: &Ui, b: &Bench, fonts: &Fonts, dialogs: bool) -> Option<Edit> {
         wrapped(ui, &hint, None);
     }
 
-    heading(ui, "Marks", fonts);
+    super::brush_lens::heading(ui, "Marks", fonts);
     if b.rows.is_empty() {
         wrapped(ui, "None yet: turn the tool on and draw on the World", None);
     }
@@ -213,7 +207,7 @@ fn body(ui: &Ui, b: &Bench, fonts: &Fonts, dialogs: bool) -> Option<Edit> {
         wrapped(ui, &format!("Undo {} \u{b7} Redo {}", b.undo.0, b.undo.1), None);
     }
 
-    heading(ui, "Sketch", fonts);
+    super::brush_lens::heading(ui, "Sketch", fonts);
     match b.sketch {
         Some((size, upp)) => wrapped(ui, &format!("{} x {} px \u{b7} {upp:.3} u a pixel", size[0], size[1]), None),
         None => wrapped(ui, "No sketch: import a PNG or JPEG to draw over", None),
@@ -263,7 +257,7 @@ fn body(ui: &Ui, b: &Bench, fonts: &Fonts, dialogs: bool) -> Option<Edit> {
         }
     }
 
-    heading(ui, "Generate", fonts);
+    super::brush_lens::heading(ui, "Generate", fonts);
     match b.lineage {
         Some(Lineage::Agent) if b.approved => wrapped(ui, "The owner approved this read", Some(theme::OK)),
         Some(Lineage::Agent) => wrapped(ui, "An agent's read: the owner approves it in Review first", Some(theme::WARN)),

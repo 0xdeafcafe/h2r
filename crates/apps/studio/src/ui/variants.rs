@@ -96,7 +96,7 @@ pub fn list(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions: &mu
     let Some(e) = app.variants.as_ref() else {
         return;
     };
-    if let Some(_c) = theme::combo(ui, &"##new-type", &st.new_type.label(), 140.0) {
+    if let Some(_c) = theme::combo(ui, "##new-type", &st.new_type.label(), 140.0) {
         for t in GameType::ALL {
             if ui
                 .selectable_config(t.label())
@@ -112,7 +112,7 @@ pub fn list(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions: &mu
         actions.push(Action::NewVariant(st.new_type));
     }
     ui.set_item_tooltip("A new variant of this game type with its defaults");
-    if let Some(_c) = theme::combo(ui, &"##new-script", &format!("{} New from script...", icon::PLUS), ui.content_region_avail()[0]) {
+    if let Some(_c) = theme::combo(ui, "##new-script", &format!("{} New from script...", icon::PLUS), ui.content_region_avail()[0]) {
         for (label, source) in rules_edit::starters() {
             if ui.selectable(&label) {
                 actions.push(Action::NewVariantFromScript(source.to_string()));
@@ -131,7 +131,7 @@ pub fn list(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions: &mu
     ui.separator();
     let open = e.origin().cloned();
     theme::panel_body(ui, "##variant-list", || {
-        heading(ui, fonts, "Saved");
+        theme::bold_text(ui, fonts, "Saved");
         if e.saved().is_empty() {
             states::empty(ui, "No saved variants: Save lists one here");
         }
@@ -149,7 +149,7 @@ pub fn list(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions: &mu
             ui.set_item_tooltip(&s.save_name);
         }
         ui.spacing();
-        heading(ui, fonts, "Built-in");
+        theme::bold_text(ui, fonts, "Built-in");
         if e.builtins().is_empty() {
             states::empty(ui, "No built-in variants: they are read from a disc");
         }
@@ -163,12 +163,6 @@ pub fn list(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions: &mu
             ui.set_item_tooltip("Built-in: read-only; copy it to edit");
         }
     });
-}
-
-fn heading(ui: &Ui, fonts: &Fonts, text: &str) {
-    let f = ui.push_font(fonts.bold);
-    ui.text(text);
-    f.pop();
 }
 
 /// The open variant: its name, then each settings page.
@@ -501,7 +495,7 @@ fn more_options(ui: &Ui, v: &GameVariant) -> Option<Action> {
     );
     ui.table_next_column();
     let mut on = now.unlimited_grenades;
-    if theme::checkbox(ui, &"##ext-grenades", &mut on) {
+    if theme::checkbox(ui, "##ext-grenades", &mut on) {
         out = Some(Action::SetVariantRow(
             "unlimited_grenades".into(),
             i32::from(on),
@@ -582,7 +576,7 @@ fn team_count_row(ui: &Ui, v: &GameVariant) -> Option<i32> {
         t => t.to_string(),
     };
     let mut out = None;
-    if let Some(_c) = theme::combo(ui, &"##team-count", &label(now), 160.0) {
+    if let Some(_c) = theme::combo(ui, "##team-count", &label(now), 160.0) {
         for t in record::TEAM_COUNTS {
             if ui.selectable_config(label(t)).selected(t == now).build() && t != now {
                 out = Some(t);
@@ -773,7 +767,7 @@ pub fn inspector(
         }
         ui.spacing();
         let diff = e.schema().diff_from_defaults(v);
-        heading(
+        theme::bold_text(
             ui,
             fonts,
             &format!(
