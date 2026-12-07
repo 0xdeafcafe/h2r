@@ -775,6 +775,7 @@ impl Cx<'_, '_> {
             Vec::new()
         };
         let key = (self.tag, at);
+        let no_names = named.is_empty();
         let focus = self
             .st
             .focus_target
@@ -827,7 +828,7 @@ impl Cx<'_, '_> {
             self.empty_toggle(key, &empties, hidden);
         }
         if !unnamed.is_empty() {
-            self.unnamed(at, layout, &unnamed, named.is_empty());
+            self.unnamed(at, layout, &unnamed, no_names);
         }
     }
 

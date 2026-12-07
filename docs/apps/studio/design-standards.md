@@ -89,7 +89,13 @@ Every tool and editor page is built from the controls below
 
 **Exception: the Fields page.** A tag's raw **Fields** view keeps its
 dense rows of name and typed value with number boxes, as Guerilla and
-Bonobo lay tags out. Rule 1 covers every other page.
+Bonobo lay tags out. Rule 1 covers every other page. Its rows are tight:
+a value's box is as wide as its type needs (a number 120 pt), the unit
+follows the box and the type is in the tooltip; two short rows share a
+line on a wide page; an empty list is one quiet line, and three or more
+fold behind **Show empty (n)**; an open list has a strip of element
+chips whose menu inserts, copies, pastes, moves and deletes
+([editor-tags.md](editor-tags.md), "The form").
 
 ### The controls
 
