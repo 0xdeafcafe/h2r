@@ -281,6 +281,39 @@ fn a_bitmap_derived_from_a_custom_edition_image_is_not_a_tight_chain() {
     }
 }
 
+/// A Custom Edition DXT cube kept in the map (no external flag) whose
+/// stored size is a tight chain reads as one (Yoyorast Island V2 tag 2174:
+/// 64x64 DXT1, 6 mips, 16464 bytes where the Xbox layout needs 16808), and
+/// converts into Halo 2's layout. Stored at the Xbox size it is Xbox data;
+/// a tight chain cut short is still refused by name.
+#[test]
+fn a_custom_edition_dxt_cube_in_the_map_is_a_tight_chain() {
+    use crate::bitmaps::convert::{halo2_layout, lod_bytes};
+    use crate::bitmaps::decode::{packed, stored_tight};
+    let mut cube = image(14, 2, [64, 64, 1], 6, DXT | 0x80);
+    let xbox = cube.pixel_size as usize;
+    assert!(!packed(&cube), "stored at the Xbox size it is Xbox data");
+    let face = 2048 + 512 + 128 + 32 + 8 + 8 + 8;
+    cube.pixel_size = (6 * face) as u32;
+    assert_eq!(cube.pixel_size, 16464);
+    assert!(stored_tight(&cube) && packed(&cube));
+    assert_eq!(layout_len(&cube).unwrap(), 16464);
+    assert!(xbox > 16464);
+    let px: Vec<u8> = (0..16464u32).map(|i| (i / face as u32) as u8).collect();
+    let l = decode_image(&cube, &px).unwrap();
+    assert_eq!(l.len(), 6 * 7);
+    let (out, bytes) = halo2_layout(&cube, px.clone()).unwrap();
+    assert!(!packed(&out));
+    assert_eq!(bytes.len(), layout_len(&out).unwrap());
+    lod_bytes(&out, bytes).unwrap();
+    // Short: named, not padded.
+    let err = decode_image(&cube, &px[..16000]).unwrap_err().to_string();
+    assert!(err.contains("16000 pixel bytes, the layout needs 16464"), "{err}");
+    // A size that is neither layout's is not read as tight.
+    cube.pixel_size = 16000;
+    assert!(!stored_tight(&cube));
+}
+
 #[test]
 fn a_conversion_reads_back_through_halo_2s_decoders() {
     let cube = image(14, 2, [8, 8, 1], 1, DXT);
