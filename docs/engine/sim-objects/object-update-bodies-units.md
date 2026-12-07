@@ -325,16 +325,15 @@ has the retail update.
 
 | Bit | Type it runs on | Applied each tick | Ported and tested, not applied |
 |---|---|---|---|
-| vtol (the Hornet) | 3, `f2360` | self-righting (`0x82375b18` step 7), rotor damping (`0x82376c58`), the hover: rise target (step 2, kept per object between ticks, `hover_from`) and up acceleration (`0x82377118`) as a vertical-speed change past gravity (`h3_sim::vehicle::hover`), yaw toward the aim (`h3_sim::vehicle::hornet_yaw`: the turn gain and acceleration limit, close to `0x82376a28`) | drag (step 6): the converter writes it as type 3's terminal speeds, so it is not run twice |
+| vtol (the Hornet) | 3, `f2360` | self-righting (`0x82375b18` step 7), rotor damping (`0x82376c58`), the hover: rise target (step 2, kept per object between ticks, `hover_from`) and up acceleration (`0x82377118`) as a vertical-speed change past gravity (`h3_sim::vehicle::hover`) | drag (step 6): the converter writes it as type 3's terminal speeds, so it is not run twice |
 | chopper (the Chopper) | 1, `f1f80` | boost push (`0x82378a28`) while body `+348` bit 4 is set, gyroscope (`0x82378af8`) on the roll, magic turning (`0x82377618`) about up and the bank (`h3_sim::vehicle::bank_target`: the larger of the slide's and the turn's lean, at the bank rate on the roll; a stand-in for `0x82577f38`), the leaning side's friction loss as a drift toward the lean (`bank_slip`: `bank_fraction * lean^2` of the forward speed a second, `lean` the sine of the tilt) | the loss per friction point |
 
 A jeep that boosts (bit 3, the Mongoose on type 1) gets Halo 2's boost as a forward speed limit (`h3_sim::vehicle::jeep_boost`) while body `+348` bit 4 is set.
 
-A fighter (bit 2, the Banshee on type 5) gets the trick
-(`h3_sim::vehicle::fighter_step`, [vehicles.md](../../games/h3/vehicles.md),
-"The Banshee's trick and every vehicle's boost"): `Tick::trick` carries the
-jump bit and the stick's forward and left, `Tick::object` keys the trick's
-state.
+The Banshee (type 5) has no Halo 3 behaviour: `f4800` already rolls and
+loops (mode `+350`, counter `+351`, `f4360` starts, `f44a0` runs,
+[vehicles.md](../../games/h3/vehicles.md), "The Banshee's trick and every
+vehicle's boost"). `Tick::object` keys the Hornet's rise target.
 
 The Halo 3 addresses are `default.xex`'s
 ([the research note](../../games/h3/notes/2026-12-06-hornet-chopper-research.md)).
@@ -342,12 +341,11 @@ Type 3 already flies at the speeds the converter derives from the
 Hornet's thrust and drag and lifts on its slide rates, so drag on top
 would count twice. The hover adds only the thrust the rise target wants
 beyond gravity: nothing at rest on the target, a push while the lift
-input (`body +1b8`) is held and a brake when it is released. Magic turning,
-the bank and the Hornet's yaw run from the driver's aim: the host flattens the
+input (`body +1b8`) is held and a brake when it is released. Magic turning
+and the bank run from the driver's aim (the Hornet's yaw is type 3's own, `ef070`, at the tag's turn rate): the host flattens the
 body's `desired_aim` (`UnitPart`) onto the plane across its up and gives the
 signed angle from its forward as `Tick::aim` (`vehicle_behaviour::aim_error`,
-positive turning left); no aim, or one with no direction there, runs none of
-them. The Hornet's pitch is not used: its rise already reads the aim's pitch.
+positive turning left); no aim, or one with no direction there, runs neither. The Hornet's pitch is not used: its rise already reads the aim's pitch.
 
 Approximations, until a kernel replaces them:
 

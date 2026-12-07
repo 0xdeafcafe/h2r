@@ -16,8 +16,7 @@
 //! | [`detach`] | tearing a placed turret off its mount: which turrets, the weapon each becomes, the hold, and the detach rule registered |
 //! | [`air`] | the airborne mode's solve, the jump, the landing classes, gravity, leaving the ground, the dead counters |
 //! | [`stun`] | the `biped_stun` task's count and its damping of the ground change, a player's hit stun, its countdown, and the aftermath that applies it |
-//! | [`impulse`] | the impulse a hit gives: the gates, the scale, the vector and flags the physics queue takes |
-//! | [`dash`] | the melee dash's start, speed, tick budget, end test and end limit (formulas; `dash::lunge` is wired on a landed melee strike through `WeaponStep::lunge`; Halo 3's tracker and steering are not ported) |
+//! | [`dash`] | the melee lunge: the dash speed on a landed strike, through `WeaponStep::lunge` (Halo 3's tracker and steering are not ported) |
 //! | [`grenade`] | the four grenade slots (docs/games/h3/weapon-sim.md, slice 6): the cycle, pickup, throw, release, drop and loadout, and the grenade step registered |
 //! | [`machine`] | Halo 3's machine rules (docs/engine/sim-objects/devices.md, slice 6): the door obstacle test, its crossing question and the pathfinding-mobile class, registered as the machine rules |
 //! | [`vehicle`] | the `vehi` extension's behaviours (the Hornet's self-righting, the Chopper's boost and gyroscope), and the vehicle behaviour registered |
@@ -33,7 +32,6 @@ pub mod biped;
 pub mod contact;
 pub mod dash;
 pub mod ground;
-pub mod impulse;
 pub mod damage;
 pub mod detach;
 pub mod grenade;
@@ -58,7 +56,6 @@ mod dash_tests;
 #[cfg(test)]
 mod ground_tests;
 #[cfg(test)]
-mod impulse_tests;
 #[cfg(test)]
 mod machine_tests;
 #[cfg(test)]

@@ -180,17 +180,16 @@ after the layers.
 | Bytes | Fields | Shown beside | From Halo 3 |
 |---|---|---|---|
 | `0x300` | `extension_signature` | (hidden) | written by `defs::encode_as`; not read |
-| `0x304` | `h3_behaviours`: bit 0 vtol, bit 1 chopper, bit 2 fighter (the Banshee's trick; the def names bits 0 and 1) | `vehicle_type` | the type block filled |
+| `0x304` | `h3_behaviours`: bit 0 vtol, bit 1 chopper, bit 3 jeep boost (the def names bits 0 and 1); the Banshee sets none: Halo 2's type 5 does its trick | `vehicle_type` | the type block filled |
 | `0x308..0x334` | lift and thrust markers, lift angles (radians), arm pivot, lift angle rates, propeller speeds | `thrust_multiplier` | `vtol_type +0xc..+0x24`, `+0x4c`, `+0x64..+0x6c` |
 | `0x338`, `0x340` | `vtol_rise_target_lag`, `vtol_up_acceleration` (`f32[2]`) | `maximum_forward_speed` | `vtol_type +0x28`, `+0x30` |
-| `0x348`, `0x34c` | turn acceleration, gain | `turn_rate` | `vtol_type +0x38`, `+0x3c` |
+| `0x348`, `0x34c` | unused: Halo 3's turn acceleration and gain are not written (the Hornet turns at Halo 2's `turn_rate`) | `turn_rate` | `vtol_type +0x38`, `+0x3c` |
 | `0x350`, `0x354` | `vtol_drag_coefficient`, `vtol_constant_deceleration` | `air_drag_deceleration` | `vtol_type +0x50`, `+0x54` |
 | `0x358..0x364` | rotor damping; self-righting exponent, scale, k | `flight_torque_scale` | `vtol_type +0x40`, `+0x58..+0x60` |
 | `0x368..0x378` | Chopper rotation marker, magic turning | `turn_rate` | `chopper_type +0x3c..+0x4c` |
 | `0x37c..0x390` | bank (lean) ratios, exponents, fraction, rate | `anti_gravity_points` | `chopper_type +0x50..+0x64` |
 | `0x394` | `chopper_wheel_acceleration` | `wheel_circumference` | `chopper_type +0x68` |
 | `0x398` | `chopper_gyroscopic_damping` | `engine_maximum_angular_velocity` | `chopper_type +0x6c` |
-| `0x348`, `0x34c`, `0x350` | on a Banshee (bit 2 of `h3_behaviours`) the vtol words hold `maximum_trick_frequency`, `loop_trick_duration`, `roll_trick_duration` | `turn_rate` | `alien_fighter_type +0x40`, `+0x44`, `+0x48` |
 | `0x39c` | `chopper_boost_push` | `boost_peak` | `vehi +0x2d0` (`boost_peak_power`) |
 
 The fields' lines and evidence are in `defs/unit.txt`. The native vehicle

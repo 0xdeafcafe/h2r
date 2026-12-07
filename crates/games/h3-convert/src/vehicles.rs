@@ -221,25 +221,25 @@ pub const SEAT_FIELDS: &[Pair] = &[
     ("invisible_seat_region", "invisible_seat_region", Same),
 ];
 
-/// The seat flag bits both games give the same meaning: 0 to 18. V: the
+/// The seat flag bits both games give the same meaning: 0 to 19. V: the
 /// retail and Halo 3 warthog seats hold the same words (`0x48014`,
 /// `0x1070`, `0x1810`, `0x5810`), and Halo 1's import reads bits 2, 3, 9,
 /// 11, 15 to 18 of Halo 2's seat as Halo 3's plugin names them (driver,
 /// gunner, not valid without driver, boarding, open and close, not for
-/// players, not for others, player gunner). A set bit above is carried
-/// ([`SEAT_FLAGS_CARRIED`]).
-pub const SEAT_FLAGS_KEPT: u32 = (1 << 19) - 1;
+/// players, not for others, player gunner); bit 19 (invisible under major
+/// damage) is Halo 2's own bit 19 of the same name. A set bit above is
+/// carried ([`SEAT_FLAGS_CARRIED`]).
+pub const SEAT_FLAGS_KEPT: u32 = (1 << 20) - 1;
 
 /// Halo 2's seat flag the engine's enter-seat search reads to enter a
 /// seat only to take the seat `boarding_seat_index` names (bit 11).
 pub const SEAT_BOARDING: u32 = 1 << 11;
 
-/// Halo 3's seat flags above Halo 2's range, by bit. Halo 2's seat flags
+/// Halo 3's seat flags above Halo 2's range (bit 20 up), by bit. Halo 2's seat flags
 /// word defines none of them and its code tests none (the engine extension:
-/// the bits ride in the same word, bits 19 to 30), so the sim reads them
+/// the bits ride in the same word, bits 20 to 30), so the sim reads them
 /// through `sim_objects::seat_ext`.
 const SEAT_FLAGS_CARRIED_NAMES: &[(u32, &str)] = &[
-    (19, "invisible under major damage"),
     (20, "melee instant killable"),
     (21, "leader preference"),
     (22, "allows exit and detach"),
@@ -253,7 +253,7 @@ const SEAT_FLAGS_CARRIED_NAMES: &[(u32, &str)] = &[
     (30, "prevents weapon stowing"),
 ];
 
-/// Halo 3's seat flag bits 19 to 30, carried in Halo 2's seat flags word.
+/// Halo 3's seat flag bits 20 to 30, carried in Halo 2's seat flags word.
 pub const SEAT_FLAGS_CARRIED: u32 = ((1 << 31) - 1) & !SEAT_FLAGS_KEPT;
 
 /// Halo 2's `allows weapons` seat flag (bit 5), the one Halo 3 flag with a
@@ -265,8 +265,8 @@ const SEAT_DRIVER: u32 = 1 << 2;
 const SEAT_GUNNER: u32 = 1 << 3;
 const SEAT_PREVENTS_STOWING: u32 = 1 << 30;
 
-/// A Halo 3 seat's flags as Halo 2's: bits 0 to 18 as they are (driver,
-/// gunner, boarding, allow AI noncombatants, the player gunner), bits 19 to
+/// A Halo 3 seat's flags as Halo 2's: bits 0 to 19 as they are (driver,
+/// gunner, boarding, allow AI noncombatants, the player gunner), bits 20 to
 /// 30 carried in the same word (`SEAT_FLAGS_CARRIED`), the boarding bit set
 /// on a seat that names a boarding target, so Halo 2's enter-seat search
 /// enters it as Halo 3's does, and `allows weapons` set on a passenger seat
@@ -424,8 +424,6 @@ pub const VTOL_EXTENSION: &[Pair] = &[
     ("vtol_propeller_rotation_speed", "propeller_rotation_speed", Same),
     ("vtol_rise_target_lag", "rise_target_lag", Same),
     ("vtol_up_acceleration", "up_acceleration", Same),
-    ("vtol_maximum_turn_acceleration", "maximum_turn_acceleration", Same),
-    ("vtol_turn_acceleration_gain", "turn_acceleration_gain", Same),
     ("vtol_drag_coefficient", "drag_coeficient", Same),
     ("vtol_constant_deceleration", "constant_deceleration", Same),
     ("vtol_rotor_damping", "rotor_damping", Same),
@@ -452,16 +450,6 @@ pub const CHOPPER_EXTENSION: &[Pair] = &[
     ("chopper_gyroscopic_damping", "gyroscopic_damping", Same),
 ];
 
-/// The Banshee's trick numbers (`alien_fighter_type`): Halo 2 has no
-/// field for them, so they go in the extension's vtol words, which a
-/// fighter does not use: the least seconds between tricks, a loop's and a
-/// roll's seconds (`+0x348`, `+0x34c`, `+0x350`).
-pub const FIGHTER_EXTENSION: &[Pair] = &[
-    ("vtol_maximum_turn_acceleration", "maximum_trick_frequency", Same),
-    ("vtol_turn_acceleration_gain", "loop_trick_duration", Same),
-    ("vtol_drag_coefficient", "roll_trick_duration", Same),
-];
-
 /// The boost (`vehi` root, every vehicle that has one): Halo 2's cycle
 /// words from Halo 3's. Halo 2's own boost (the Ghost's and the Banshee's)
 /// runs on them. The push along the heading has no Halo 2 field:
@@ -478,7 +466,6 @@ pub const BOOST_FIELDS: &[Pair] = &[
 /// The extension's behaviour bits (`vehi +0x304`, `h3_behaviours`).
 pub const BEHAVIOUR_VTOL: u32 = 1 << 0;
 pub const BEHAVIOUR_CHOPPER: u32 = 1 << 1;
-pub const BEHAVIOUR_FIGHTER: u32 = 1 << 2;
 /// A jeep-type vehicle that boosts (the Mongoose): the engine runs Halo 2's
 /// boost words as a speed limit on it.
 pub const BEHAVIOUR_BOOST: u32 = 1 << 3;
@@ -1120,7 +1107,7 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
                 "speeds derived from Halo 3's thrust and drag: forward and reverse {forward:.2}, slides {left:.2}"
             ));
             losses.push(
-                "rise target, up acceleration, lift arms, propellers, turn gains and drag are kept in the engine extension; the native update runs the self-righting and rotor damping, type 3 the rest".into(),
+                "rise target, up acceleration, lift arms, propellers and drag are kept in the engine extension; the native update runs the self-righting and rotor damping, type 3 the rest (its yaw follows the aim at the converted `turn_rate`)".into(),
             );
         }
         "chopper_type" => {
@@ -1131,13 +1118,9 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
                 "magic turning and bank are kept in the engine extension; the native update runs the boost push and gyroscope, type 1 the rest".into(),
             );
         }
-        "alien_fighter_type" => {
-            copy_present(&mut r, "", &src.drive, FIGHTER_EXTENSION)?;
-            set(&mut r, "h3_behaviours", Val::Flags(BEHAVIOUR_FIGHTER))?;
-            losses.push(
-                "the trick's frequency and durations are kept in the engine extension; the native update rolls or loops the body on the jump button".into(),
-            );
-        }
+        "alien_fighter_type" => losses.push(
+            "the trick's frequency and durations are not carried: Halo 2's type 5 rolls and loops on its own constants".into(),
+        ),
         _ => {}
     }
     if src.type_block != "chopper_type" {

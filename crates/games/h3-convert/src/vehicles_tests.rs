@@ -388,8 +388,6 @@ fn hornet_drive() -> Fields {
         ("lift_dead_angle_down", num(-0.5585)),
         ("rise_target_lag", floats(0.15, 1.0)),
         ("up_acceleration", floats(0.5, 19.0)),
-        ("maximum_turn_acceleration", num(6.0)),
-        ("turn_acceleration_gain", num(10.0)),
         ("rotor_damping", num(2.25)),
         ("lift_arm_pivot_length", num(0.2)),
         ("drag_coeficient", num(0.075)),
@@ -774,9 +772,9 @@ fn disc_riverworld_hornet_and_chopper_convert_with_the_extension() {
 }
 
 #[test]
-fn seat_flags_keep_bits_0_to_18_and_carry_the_rest() {
+fn seat_flags_keep_bits_0_to_19_and_carry_the_rest() {
     // Driver, gunner, allow-AI-noncombatants and boarding are kept as they are.
-    let kept = (1 << 2) | (1 << 3) | (1 << 10) | (1 << 11) | (1 << 18);
+    let kept = (1 << 2) | (1 << 3) | (1 << 10) | (1 << 11) | (1 << 18) | (1 << 19);
     assert_eq!(
         seat_flags(kept | 1 << 22 | 1 << 24, -1),
         (kept | 1 << 22 | 1 << 24, vec!["allows exit and detach", "exits to ground"])
@@ -1026,24 +1024,18 @@ fn bare_template(ty: u32) -> LooseTag {
     defs::encode(d, k(b"vehi", "objects\\vehicles\\banshee\\banshee"), &r, Region::Metadata).unwrap()
 }
 
-/// The Banshee over type 5: its trick numbers in the extension's words
-/// (`+0x348`, `+0x34c`, `+0x350`), the fighter bit, and Halo 3's boost in
-/// Halo 2's boost words (not the Chopper's push).
+/// The Banshee over type 5 (which runs its own roll and loop): Halo 3's
+/// boost in Halo 2's boost words (not the Chopper's push), and no
+/// engine-extension behaviour bit.
 #[test]
-fn the_banshee_carries_its_trick_and_its_boost() {
+fn the_banshee_carries_its_boost_and_runs_halo_2_s_tricks() {
     let mut src = source();
     src.type_block = "alien_fighter_type".into();
     src.vehicle_type = 5;
     src.gears = Vec::new();
     src.friction = Vec::new();
     let fighter = DRIVE_FIELDS.iter().find(|(b, _)| *b == "alien_fighter_type").unwrap().1;
-    let mut drive = fields(fighter, &[("maximum_forward_speed", num(24.0)), ("speed_acceleration", num(8.0))]);
-    drive.extend(fields(FIGHTER_EXTENSION, &[
-        ("maximum_trick_frequency", num(1.5)),
-        ("loop_trick_duration", num(1.2)),
-        ("roll_trick_duration", num(0.8)),
-    ]));
-    src.drive = drive;
+    src.drive = fields(fighter, &[("maximum_forward_speed", num(24.0)), ("speed_acceleration", num(8.0))]);
     src.root.extend(fields(BOOST_FIELDS, &[
         ("boost_peak_power", num(2.0)),
         ("boost_peak_time", num(1.5)),
@@ -1051,10 +1043,7 @@ fn the_banshee_carries_its_trick_and_its_boost() {
     ]));
     let (tag, _) = vehicle_tag(&bare_template(5), &src, &names(&["default_material"])).unwrap();
     let r = defs::decode(vehi_def(), &tag).unwrap();
-    assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(BEHAVIOUR_FIGHTER)));
-    assert_eq!(float(&r, "vtol_maximum_turn_acceleration"), 1.5, "+0x348: the frequency");
-    assert_eq!(float(&r, "vtol_turn_acceleration_gain"), 1.2, "+0x34c: a loop's seconds");
-    assert_eq!(float(&r, "vtol_drag_coefficient"), 0.8, "+0x350: a roll's seconds");
+    assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(0)), "Halo 2's type 5 does the trick");
     assert_eq!(float(&r, "boost_peak"), 2.0);
     assert_eq!(float(&r, "boost_peak_duration"), 1.5);
     assert_eq!(float(&r, "boost_recovery_time"), 4.0);
