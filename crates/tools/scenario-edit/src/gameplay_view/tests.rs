@@ -339,8 +339,10 @@ fn a_modelled_pad_and_its_box_share_one_placement() {
         assert_eq!(pack_in(&modelled, s).wires.len(), pack_in(&pad, s).wires.len() + 24);
     }
     layers.set(LayerId::Markers, false);
-    let no_bounds = index(pads, &[(m, local)], &layers);
-    assert_eq!(pack_in(&no_bounds, State::Hover), pack_in(&pad, State::Hover));
+    // Hide the placement marker and its box together. The spawner's scene
+    // model remains under its placement layer in Art.
+    assert!(index(pads, &[(m, local)], &layers).is_empty());
+    assert!(layers.scene_placement(m.block));
 }
 
 mod density {
