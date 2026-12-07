@@ -37,6 +37,7 @@
 //! order.
 
 mod attrs;
+pub mod coplanar;
 mod error;
 pub mod fixtures;
 mod ids;

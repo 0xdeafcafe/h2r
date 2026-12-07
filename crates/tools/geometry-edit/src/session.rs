@@ -352,6 +352,15 @@ pub struct GeometrySession {
     pub active: Option<Target>,
     /// Bumps on every change of a mesh (undo included), for redraws.
     rev: u64,
+    /// Structures whose level collision follows every surface edit of
+    /// their clusters, not only a sculpt stroke ([`bsp_step`]).
+    in_step: Vec<TagId>,
+    /// A merged run (a drag) on a cluster in step: its level is rebuilt
+    /// when the run is sealed ([`Self::seal`]).
+    pending_level: Option<Target>,
+    /// Why the last sealed run was taken back, until read
+    /// ([`Self::take_refusal`]).
+    refusal: Option<String>,
 }
 
 fn field_at<R: Read + Seek>(map: &Map<R>, space: AddressSpace, address: u32) -> FieldAt {
@@ -886,10 +895,18 @@ impl GeometrySession {
                 })?;
         }
         let sculpted = ops.iter().any(|op| matches!(op, MeshOp::Sculpt(_)));
-        let level = self.stroke_collision(t, &mesh, sculpted).map_err(|reason| Error::Refused {
-            target: t.id(),
-            reason,
-        })?;
+        // A structure in step rebuilds its level on every surface edit; a
+        // drag's merged steps rebuild it once, when the run is sealed.
+        let follow = self.follows(t, ops).map_err(|reason| Error::Refused { target: t.id(), reason })?;
+        let defer = follow && !sculpted && merge.is_some();
+        let level = if defer {
+            None
+        } else {
+            self.stroke_collision(t, &mesh, sculpted || follow).map_err(|reason| Error::Refused {
+                target: t.id(),
+                reason,
+            })?
+        };
         let before = self.state.clone();
         match merge {
             Some(key) => self.undo.record_coalesced(before, key),
@@ -903,14 +920,22 @@ impl GeometrySession {
             None => self.state.edits.push(entry),
         }
         if let Some(change) = level {
-            let change = Arc::new(change);
-            match self.state.levels.iter_mut().find(|l| l.0 == t.tag) {
-                Some(l) => l.1 = change,
-                None => self.state.levels.push((t.tag, change)),
-            }
+            self.put_level(t.tag, change);
+        }
+        if defer {
+            self.pending_level = Some(t);
         }
         self.rev += 1;
         Ok(last)
+    }
+
+    /// Keep `change` as structure `tag`'s rebuilt level in the undo state.
+    fn put_level(&mut self, tag: TagId, change: LevelChange) {
+        let change = Arc::new(change);
+        match self.state.levels.iter_mut().find(|l| l.0 == tag) {
+            Some(l) => l.1 = change,
+            None => self.state.levels.push((tag, change)),
+        }
     }
 
     /// The collision a stroke rewrites with it (docs/tools/mesh-edit/modeling.md,
@@ -977,9 +1002,12 @@ impl GeometrySession {
         self.state.levels.iter().find(|l| l.0 == structure).map(|l| &*l.1)
     }
 
-    /// End a run of merged steps.
+    /// End a run of merged steps. A drag on a cluster in step has its
+    /// level rebuilt now; one the rebuild refuses is taken back, and
+    /// [`Self::take_refusal`] says why.
     pub fn seal(&mut self) {
         self.undo.break_coalescing();
+        self.settle_level();
     }
 
     pub fn can_undo(&self) -> bool {
@@ -989,11 +1017,13 @@ impl GeometrySession {
         self.undo.can_redo()
     }
     pub fn undo(&mut self) -> bool {
+        self.pending_level = None;
         let done = self.undo.undo(&mut self.state);
         self.rev += u64::from(done);
         done
     }
     pub fn redo(&mut self) -> bool {
+        self.pending_level = None;
         let done = self.undo.redo(&mut self.state);
         self.rev += u64::from(done);
         done
@@ -1632,6 +1662,8 @@ fn model_source<R: Read + Seek>(
 
 #[path = "lod_auto.rs"]
 mod lod_auto;
+#[path = "bsp_step.rs"]
+pub mod bsp_step;
 pub use lod_auto::{AutoLod, DEFAULT_LOD_RATIOS, lod_ratio};
 
 #[cfg(test)]
