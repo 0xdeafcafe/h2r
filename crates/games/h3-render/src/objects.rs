@@ -204,46 +204,67 @@ pub struct Draw {
     /// The object's change colours (Halo 2's for the object, as its own
     /// shaders read them; docs/games/h3/materials.md, "Change colours").
     pub change_colours: ChangeColours,
-    /// The object's weapon values, when it is a weapon: a material whose
-    /// self-illumination map's frame follows them (the assault rifle's
-    /// counter, [`h3_tags::shader::FrameInput`]) draws that frame, a
-    /// meter its value; `None` draws image 0 and the meter's first value.
-    pub weapon: Option<frame_scene::object_state::WeaponValues>,
+    /// The object's weapon function values, when it is a weapon (Halo 2's
+    /// object functions, [`frame_scene::object::WEAPON_INPUTS`]): a
+    /// material whose self-illumination map's frame follows them (the
+    /// assault rifle's counter, [`h3_tags::shader::FrameInput`]) draws
+    /// that frame, a meter its value; empty draws image 0 and the meter's
+    /// first value.
+    pub functions: frame_scene::FunctionValues,
+}
+
+/// Steps a meter's value is kept in: a Halo 3 meter draws at one of these
+/// many values, so one material group each.
+pub const METER_STEPS: u8 = 32;
+
+/// The Halo 2 object function a Halo 3 input reads, the one the Halo 2
+/// shaders of the same name read; `None` for the compass, which Halo 2
+/// has no function for (the viewer's heading is the view's).
+fn function_of(input: h3_tags::shader::FrameInput) -> Option<u32> {
+    use frame_scene::object::{HEAT, PRIMARY_AMMUNITION, PRIMARY_AMMUNITION_ONES, PRIMARY_AMMUNITION_TENS};
+    use h3_tags::shader::FrameInput;
+    match input {
+        FrameInput::AmmunitionOnes => Some(PRIMARY_AMMUNITION_ONES),
+        FrameInput::AmmunitionTens => Some(PRIMARY_AMMUNITION_TENS),
+        FrameInput::Heat => Some(HEAT),
+        FrameInput::Ammo => Some(PRIMARY_AMMUNITION),
+        FrameInput::Compass => None,
+    }
 }
 
 /// What a draw changes of `shader`'s material: the frame of its
 /// self-illumination map and, for a meter, its value in
-/// [`frame_scene::object_state::WEAPON_STEPS`], from the object's
-/// `weapon` values and the view's `heading` (turns). A compass frame is
+/// [`METER_STEPS`], from the object's weapon `functions` and the view's
+/// `heading` (turns). A digit's frame is Halo 2's value (the digit times
+/// 0.1) times ten; a compass frame is
 /// the heading's share of the `frames_of` images the bitmap with key
 /// `maps[0]` has in the pack. `(None, None)` for a material with no frame
 /// input.
 pub fn map_frame(
     shader: &h3_tags::shader::Halo3Shader,
-    weapon: Option<&frame_scene::object_state::WeaponValues>,
+    functions: &frame_scene::FunctionValues,
     heading: Option<f32>,
     frames_of: impl Fn(u64) -> u32,
 ) -> (Option<u32>, Option<u8>) {
-    use h3_tags::shader::{DrawValues, FrameInput, Glow};
+    use h3_tags::shader::{FrameInput, Glow};
     let Some(s) = shader.self_illum.as_ref() else { return (None, None) };
     let Some(input) = s.frame else { return (None, None) };
-    let (rounds, heat, ammo) = weapon.map_or((None, None, None), |w| {
-        let (r, h, a) = w.draw_values();
-        (r, Some(h), a)
-    });
-    let values = DrawValues { rounds, heat, ammo, heading };
+    let value = match input {
+        FrameInput::Compass => heading,
+        _ => function_of(input).and_then(|name| functions.get(name)),
+    };
     if s.glow == Glow::Meter {
-        let step = input.value(&values).map(|v| (v.clamp(0.0, 1.0) * f32::from(frame_scene::object_state::WEAPON_STEPS)).round() as u8);
+        let step = value.map(|v| (v.clamp(0.0, 1.0) * f32::from(METER_STEPS)).round() as u8);
         return (None, step);
     }
     match input {
         FrameInput::Compass => {
-            let (Some(turns), Some(base)) = (input.value(&values), s.maps[0]) else { return (None, None) };
+            let (Some(turns), Some(base)) = (value, s.maps[0]) else { return (None, None) };
             let n = frames_of(base);
             ((n > 1).then(|| ((turns.rem_euclid(1.0) * n as f32) as u32).min(n - 1)), None)
         }
         FrameInput::Heat | FrameInput::Ammo => (None, None),
-        _ => (rounds.map(|r| input.frame(r)), None),
+        FrameInput::AmmunitionOnes | FrameInput::AmmunitionTens => (value.map(|v| (v.clamp(0.0, 1.0) * 10.0).round() as u32), None),
     }
 }
 
@@ -257,7 +278,7 @@ pub fn heading_of(view: &ViewInputs) -> Option<f32> {
 }
 
 /// `shader` with a meter's value set to `step` of
-/// [`frame_scene::object_state::WEAPON_STEPS`] (`meter_value`, the first
+/// [`METER_STEPS`] (`meter_value`, the first
 /// scalar of the glow).
 pub fn metered(shader: &h3_tags::shader::Halo3Shader, step: Option<u8>) -> std::borrow::Cow<'_, h3_tags::shader::Halo3Shader> {
     let Some(step) = step else { return std::borrow::Cow::Borrowed(shader) };
@@ -266,7 +287,7 @@ pub fn metered(shader: &h3_tags::shader::Halo3Shader, step: Option<u8>) -> std::
     }
     let mut s = shader.clone();
     if let Some(illum) = s.self_illum.as_mut() {
-        illum.scalars[0] = f32::from(step) / f32::from(frame_scene::object_state::WEAPON_STEPS);
+        illum.scalars[0] = f32::from(step) / f32::from(METER_STEPS);
     }
     std::borrow::Cow::Owned(s)
 }
@@ -653,7 +674,7 @@ impl H3Objects {
                 }
                 n
             };
-            let picked = map_frame(&look.shader, d.weapon.as_ref(), heading, frames_of);
+            let picked = map_frame(&look.shader, &d.functions, heading, frames_of);
             let material = self.material(queue, &look, level, &d.change_colours, picked);
             let palette = buffer(&self.device, "h3 object palette", wgpu::BufferUsages::STORAGE, bytemuck::cast_slice(&d.palette));
             let probe = buffer(&self.device, "h3 object probe", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&d.probe));
@@ -1041,26 +1062,34 @@ mod tests {
         use h3_tags::shader::{FrameInput, Halo3Shader, SelfIllum, frame_key};
         let ones = Halo3Shader { self_illum: Some(SelfIllum { maps: [Some(77), None], frame: Some(FrameInput::AmmunitionOnes), ..Default::default() }), ..Default::default() };
         let tens = Halo3Shader { self_illum: Some(SelfIllum { maps: [Some(77), None], frame: Some(FrameInput::AmmunitionTens), ..Default::default() }), ..Default::default() };
-        use frame_scene::object_state::WeaponValues;
-        let weapon = |rounds: Option<i32>| Some(WeaponValues { rounds, heat: 8, ammo: Some(16) });
-        let pick = |s: &Halo3Shader, w: Option<WeaponValues>, heading: Option<f32>, n: u32| map_frame(s, w.as_ref(), heading, |_| n);
-        assert_eq!((pick(&ones, weapon(Some(32)), None, 1).0, pick(&tens, weapon(Some(32)), None, 1).0), (Some(2), Some(3)));
-        assert_eq!(pick(&ones, weapon(None), None, 1), (None, None), "no magazine");
+        use frame_scene::{FunctionValues, object::{HEAT, PRIMARY_AMMUNITION, PRIMARY_AMMUNITION_ONES, PRIMARY_AMMUNITION_TENS}};
+        // Halo 2's values for a weapon with 32 rounds, heat 1/4 and a half magazine.
+        let weapon = |rounds: i32| {
+            let mut f = FunctionValues::default();
+            for (name, v) in [(PRIMARY_AMMUNITION_ONES, (rounds % 10) as f32 * 0.1), (PRIMARY_AMMUNITION_TENS, (rounds / 10 % 10) as f32 * 0.1), (HEAT, 0.25), (PRIMARY_AMMUNITION, 0.5)] {
+                f.insert(name, v);
+            }
+            f
+        };
+        let none = FunctionValues::default();
+        let pick = |s: &Halo3Shader, w: &FunctionValues, heading: Option<f32>, n: u32| map_frame(s, w, heading, |_| n);
+        assert_eq!((pick(&ones, &weapon(32), None, 1).0, pick(&tens, &weapon(32), None, 1).0), (Some(2), Some(3)));
+        assert_eq!(pick(&ones, &none, None, 1), (None, None), "no weapon values");
         let plain = Halo3Shader { self_illum: Some(SelfIllum { maps: [Some(77), None], ..Default::default() }), ..Default::default() };
-        assert_eq!(pick(&plain, weapon(Some(32)), None, 1), (None, None), "no frame input");
+        assert_eq!(pick(&plain, &weapon(32), None, 1), (None, None), "no frame input");
         // The compass: the heading's share of the bitmap's images.
         let compass = Halo3Shader { self_illum: Some(SelfIllum { maps: [Some(77), None], frame: Some(FrameInput::Compass), ..Default::default() }), ..Default::default() };
-        assert_eq!(pick(&compass, None, Some(0.0), 8), (Some(0), None));
-        assert_eq!(pick(&compass, None, Some(0.3), 8), (Some(2), None));
-        assert_eq!(pick(&compass, None, Some(0.999), 8), (Some(7), None));
-        assert_eq!(pick(&compass, None, Some(0.3), 1), (None, None), "one image");
-        assert_eq!(pick(&compass, None, None, 8), (None, None), "no heading");
+        assert_eq!(pick(&compass, &none, Some(0.0), 8), (Some(0), None));
+        assert_eq!(pick(&compass, &none, Some(0.3), 8), (Some(2), None));
+        assert_eq!(pick(&compass, &none, Some(0.999), 8), (Some(7), None));
+        assert_eq!(pick(&compass, &none, Some(0.3), 1), (None, None), "one image");
+        assert_eq!(pick(&compass, &none, None, 8), (None, None), "no heading");
         // A meter: heat or ammunition in steps, the shader's first value set.
         use h3_tags::shader::Glow;
         let gauge = |input| Halo3Shader { self_illum: Some(SelfIllum { maps: [Some(77), None], frame: Some(input), glow: Glow::Meter, ..Default::default() }), ..Default::default() };
-        assert_eq!(pick(&gauge(FrameInput::Heat), weapon(Some(1)), None, 1), (None, Some(8)));
-        assert_eq!(pick(&gauge(FrameInput::Ammo), weapon(Some(1)), None, 1), (None, Some(16)));
-        assert_eq!(pick(&gauge(FrameInput::Ammo), None, None, 1), (None, None), "no weapon");
+        assert_eq!(pick(&gauge(FrameInput::Heat), &weapon(1), None, 1), (None, Some(8)));
+        assert_eq!(pick(&gauge(FrameInput::Ammo), &weapon(1), None, 1), (None, Some(16)));
+        assert_eq!(pick(&gauge(FrameInput::Ammo), &none, None, 1), (None, None), "no weapon");
         let ammo_gauge = gauge(FrameInput::Ammo);
         let set = metered(&ammo_gauge, Some(8));
         assert_eq!(set.self_illum.as_ref().unwrap().scalars[0], 0.25);

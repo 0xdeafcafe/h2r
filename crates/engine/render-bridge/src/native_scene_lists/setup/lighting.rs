@@ -434,7 +434,7 @@ mod tests {
                 extra_resident: Some(false),
                 pass,
                 light,
-                weapon: None,
+                functions: Default::default(),
             }],
         )
     }

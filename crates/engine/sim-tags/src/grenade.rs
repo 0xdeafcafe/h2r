@@ -2,10 +2,11 @@
 //! (docs/games/h3/weapon-sim.md, "Grenade slots").
 //!
 //! Halo 2's `matg` holds two grenade types in its `grenades` block
-//! (`crates/formats/tag-defs-data/defs/matg.txt`, `+0x100`). A `matg` in Halo 3's
-//! format also has the engine extension past the retail root, whose
-//! `h3_grenades` block lists all four slots in order (human fragmentation,
-//! Covenant plasma, brute spike, firebomb); any other tag has none: the bytes
+//! (`crates/formats/tag-defs-data/defs/matg.txt`, `+0x100`): slots 0 and 1
+//! (human fragmentation, Covenant plasma), the ones Halo 2's own pickup and
+//! throw name. A `matg` in Halo 3's format also has the engine extension past
+//! the retail root, whose `h3_grenades` block lists only the slots past
+//! them, 2 and 3 (brute spike, firebomb); any other tag has none: the bytes
 //! past a retail root are another block's, so they are never read for it
 //! ([`crate::read::extended`]).
 //!
@@ -20,10 +21,18 @@ use crate::{AnyGroup, Fault, TagBytes, TagRef};
 /// Bytes of a `matg` root in Halo 3's format, and of a retail one.
 pub const GLOBALS_SIZE: u32 = 0x2fc;
 pub const GLOBALS_RETAIL: u32 = 0x284;
-/// `matg +0x2f4`: the `h3_grenades` block (count, then address).
+/// `matg +0x2f4`: the `h3_grenades` block (count, then address): slots 2
+/// and 3.
 pub const GRENADES_AT: usize = 0x2f4;
 /// Bytes of one `h3_grenades` element.
 pub const SLOT_SIZE: u32 = 0x1c;
+/// `matg +0x100`: Halo 2's `grenades` block (count, then address): slots 0
+/// and 1.
+pub const RETAIL_AT: usize = 0x100;
+/// Bytes of one element of Halo 2's `grenades` block.
+pub const RETAIL_SLOT_SIZE: u32 = 0x2c;
+/// The slots Halo 2's block holds.
+pub const RETAIL_SLOTS: usize = 2;
 /// The slots Halo 3 has.
 pub const SLOTS: usize = 4;
 
@@ -41,12 +50,23 @@ pub struct GrenadeSlot {
 }
 
 impl GrenadeSlot {
+    /// An `h3_grenades` element.
     fn read(b: &[u8]) -> GrenadeSlot {
         GrenadeSlot {
             maximum_count: i16_at(b, 0x0),
             throwing_effect: TagRef::new(u32_at(b, 0x8)),
             equipment: TagRef::new(u32_at(b, 0x10)),
             projectile: TagRef::new(u32_at(b, 0x18)),
+        }
+    }
+
+    /// An element of Halo 2's `grenades` block.
+    fn read_retail(b: &[u8]) -> GrenadeSlot {
+        GrenadeSlot {
+            maximum_count: i16_at(b, 0x0),
+            throwing_effect: TagRef::new(u32_at(b, 0x8)),
+            equipment: TagRef::new(u32_at(b, 0x20)),
+            projectile: TagRef::new(u32_at(b, 0x28)),
         }
     }
 }
@@ -66,21 +86,32 @@ impl Grenades {
             return Ok(None);
         }
         let b = extended(r, at, GLOBALS_RETAIL, GLOBALS_SIZE)?;
-        let count = i32_at(&b, GRENADES_AT);
-        let address = u32_at(&b, GRENADES_AT + 4);
-        if count <= 0 || address == 0 {
-            return Ok(Some(Grenades { slots: Vec::new() }));
+        // Slots 0 and 1 are Halo 2's block; the extension continues them.
+        let mut slots = Vec::new();
+        let blocks: [(usize, u32, usize, fn(&[u8]) -> GrenadeSlot); 2] = [
+            (RETAIL_AT, RETAIL_SLOT_SIZE, RETAIL_SLOTS, GrenadeSlot::read_retail),
+            (GRENADES_AT, SLOT_SIZE, SLOTS - RETAIL_SLOTS, GrenadeSlot::read),
+        ];
+        for (block, size, most, read) in blocks {
+            let count = i32_at(&b, block);
+            let address = u32_at(&b, block + 4);
+            if count <= 0 || address == 0 {
+                // A block short of its slots ends the table: a later slot
+                // would shift into an earlier one's place.
+                break;
+            }
+            if count as usize > most {
+                return Err(Fault::Count { at: address, count });
+            }
+            for n in 0..count as u32 {
+                let mut e = vec![0u8; size as usize];
+                r.read(address.wrapping_add(n * size), &mut e)?;
+                slots.push(read(&e));
+            }
+            if (count as usize) < most {
+                break;
+            }
         }
-        if count as usize > SLOTS {
-            return Err(Fault::Count { at: address, count });
-        }
-        let slots = (0..count as u32)
-            .map(|n| {
-                let mut e = vec![0u8; SLOT_SIZE as usize];
-                r.read(address.wrapping_add(n * SLOT_SIZE), &mut e)?;
-                Ok(GrenadeSlot::read(&e))
-            })
-            .collect::<Result<Vec<_>, Fault>>()?;
         Ok(Some(Grenades { slots }))
     }
 

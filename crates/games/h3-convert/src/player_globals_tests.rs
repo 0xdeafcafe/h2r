@@ -80,9 +80,9 @@ fn grenade_table() -> Vec<GrenadeSheet> {
     vec![slot("frag", 2, true), slot("plasma", 2, true), slot("spike", 2, true), slot("firebomb", 3, false)]
 }
 
-/// The first two grenade slots fill Halo 2's block (count, pickup,
-/// projectile), all four the `h3_grenades` extension in slot order, with
-/// every reference named; a slot with no throwing effect leaves it null.
+/// The first two grenade slots fill Halo 2's block (count, throwing effect,
+/// pickup, projectile) and only the last two the `h3_grenades` extension,
+/// with every reference named; a slot with no throwing effect leaves it null.
 #[test]
 fn the_grenade_table_fills_the_retail_block_and_the_extension() {
     let (r, refs) = sheet();
@@ -96,16 +96,18 @@ fn the_grenade_table_fills_the_retail_block_and_the_extension() {
     assert_eq!(retail[1].at("maximum_count"), Some(&Val::Int(2)));
     let eq = named(retail[0].at("equipment")).expect("the retail pickup");
     assert_eq!(eq.path, "halo3\\globals\\grenades\\frag");
-    let Some(Val::Block(all)) = r.at("h3_grenades") else { panic!("h3 grenades") };
-    assert_eq!(all.len(), 4, "four slots");
+    let Some(Val::Block(extra)) = r.at("h3_grenades") else { panic!("h3 grenades") };
+    assert_eq!(extra.len(), 2, "only the slots past Halo 2's");
+    // Slots 0 and 1 are Halo 2's block, 2 and 3 the extension's two elements.
+    let slots: Vec<&Record> = retail.iter().chain(extra.iter()).collect();
     for (i, name) in ["frag", "plasma", "spike", "firebomb"].iter().enumerate() {
-        let eq = named(all[i].at("equipment")).unwrap_or_else(|| panic!("{name}: pickup named"));
+        let eq = named(slots[i].at("equipment")).unwrap_or_else(|| panic!("{name}: pickup named"));
         assert_eq!(eq.path, format!("halo3\\globals\\grenades\\{name}"));
         assert_eq!(eq.group, FourCC(*b"eqip"));
-        let p = named(all[i].at("projectile")).unwrap_or_else(|| panic!("{name}: projectile named"));
+        let p = named(slots[i].at("projectile")).unwrap_or_else(|| panic!("{name}: projectile named"));
         assert_eq!(p.group, FourCC(*b"proj"));
     }
-    assert_eq!(all[3].at("maximum_count"), Some(&Val::Int(3)));
-    assert!(named(all[0].at("throwing_effect")).is_some(), "frag throw effect named");
-    assert!(named(all[3].at("throwing_effect")).is_none(), "an unconverted effect leaves the slot null");
+    assert_eq!(slots[3].at("maximum_count"), Some(&Val::Int(3)));
+    assert!(named(slots[0].at("throwing_effect")).is_some(), "frag throw effect named, in Halo 2's block");
+    assert!(named(slots[3].at("throwing_effect")).is_none(), "an unconverted effect leaves the slot null");
 }

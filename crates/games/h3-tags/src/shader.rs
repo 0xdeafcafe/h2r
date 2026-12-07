@@ -116,8 +116,9 @@ pub fn frame_key(key: u64, frame: u32) -> u64 {
 }
 
 /// The object value a map's frame follows: the input of a Halo 3
-/// `frame_index` overlay, as Halo 2's object function of the same name
-/// gives it (docs/games/h3/materials.md, "Map frames").
+/// `frame_index` overlay, read from Halo 2's object function of the same
+/// name (`h3_render::objects::map_frame`; docs/games/h3/materials.md,
+/// "Map frames"), or the viewer's heading for the compass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u16)]
 pub enum FrameInput {
@@ -133,21 +134,6 @@ pub enum FrameInput {
     /// `ammo`: magazine 0's rounds over its loaded maximum (a meter's
     /// value).
     Ammo = 5,
-}
-
-/// What a draw knows of its object and view: the values a
-/// [`FrameInput`] reads (docs/games/h3/materials.md, "Map frames" and
-/// "Meters").
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct DrawValues {
-    /// Magazine 0's rounds, when the object is a weapon with a magazine.
-    pub rounds: Option<i32>,
-    /// The weapon's heat, 0 to 1 (`None`: not a weapon).
-    pub heat: Option<f32>,
-    /// Magazine 0's rounds over its loaded maximum, 0 to 1.
-    pub ammo: Option<f32>,
-    /// The viewer's heading in turns, 0 to 1 (`None`: no view heading).
-    pub heading: Option<f32>,
 }
 
 impl FrameInput {
@@ -171,30 +157,6 @@ impl FrameInput {
             4 => Some(Self::Heat),
             5 => Some(Self::Ammo),
             _ => None,
-        }
-    }
-
-    /// The frame for an object whose magazine 0 holds `rounds`: the
-    /// digit Halo 2's `primary_ammunition_ones` or `_tens` gives times
-    /// ten (its value is the digit times 0.1, `0x000ffb4d`, `0x000ffbbd`;
-    /// the overlay's function maps 0 to 1 onto frames 0 to 10).
-    pub fn frame(self, rounds: i32) -> u32 {
-        let r = rounds.max(0);
-        match self {
-            Self::AmmunitionOnes => (r % 10) as u32,
-            Self::AmmunitionTens => (r / 10 % 10) as u32,
-            Self::Compass | Self::Heat | Self::Ammo => 0,
-        }
-    }
-
-    /// The input's value for a draw, 0 to 1, for the inputs that are a
-    /// fraction (not the digits).
-    pub fn value(self, v: &DrawValues) -> Option<f32> {
-        match self {
-            Self::Compass => v.heading,
-            Self::Heat => v.heat,
-            Self::Ammo => v.ammo,
-            Self::AmmunitionOnes | Self::AmmunitionTens => None,
         }
     }
 }
@@ -929,16 +891,9 @@ mod tests {
         assert_eq!(FrameInput::of_name("ammo"), Some(FrameInput::Ammo));
         assert_eq!(FrameInput::of_name("compass"), Some(FrameInput::Compass));
         assert_eq!(FrameInput::of_name("shield"), None);
-        let v = DrawValues { rounds: Some(5), heat: Some(0.25), ammo: Some(0.5), heading: Some(0.75) };
-        assert_eq!((FrameInput::Heat.value(&v), FrameInput::Ammo.value(&v), FrameInput::Compass.value(&v)), (Some(0.25), Some(0.5), Some(0.75)));
-        assert_eq!(FrameInput::AmmunitionOnes.value(&v), None);
         for raw in 1..=5u16 {
             assert_eq!(FrameInput::from_raw(raw).map(|i| i as u16), Some(raw));
         }
-        // 32 rounds: 2 and 3; 7: 7 and 0; an empty magazine: 0 and 0.
-        assert_eq!((FrameInput::AmmunitionOnes.frame(32), FrameInput::AmmunitionTens.frame(32)), (2, 3));
-        assert_eq!((FrameInput::AmmunitionOnes.frame(7), FrameInput::AmmunitionTens.frame(7)), (7, 0));
-        assert_eq!((FrameInput::AmmunitionOnes.frame(0), FrameInput::AmmunitionTens.frame(-1)), (0, 0));
         // Image 0 keeps the map's key; the others are their own.
         let k = map_key("objects\\weapons\\rifle\\battle_rifle\\bitmaps\\numbers_plate");
         assert_eq!(frame_key(k, 0), k);
