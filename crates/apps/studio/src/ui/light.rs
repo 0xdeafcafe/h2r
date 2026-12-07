@@ -40,6 +40,7 @@ pub enum Request {
 /// round`, `Run mission`) for the no-game state.
 pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) -> Option<Request> {
     app.pairing.engine.params_wanted = true;
+    super::light_env::draw(ui, app);
     super::light_bake::draw(ui, app);
     let paired = app.pairing.published.is_some();
     if !paired || !offered {
@@ -144,7 +145,7 @@ fn file_name(path: &str) -> &str {
 }
 
 /// One dial: its control, its line as the tooltip, and Reset once set.
-fn dial(ui: &Ui, app: &mut App, d: &Dial) {
+pub(super) fn dial(ui: &Ui, app: &mut App, d: &Dial) {
     let id = format!("dial-{}", d.name);
     let Some(value) = d.value.filter(|v| v.is_finite()) else {
         controls::readout(ui, &format!("{}: the game's own", d.label), None);

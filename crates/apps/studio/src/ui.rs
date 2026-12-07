@@ -25,6 +25,7 @@ mod light;
 mod light_bake;
 mod light_ab;
 mod light_inspect;
+mod light_env;
 pub mod library;
 pub mod tag_tree;
 mod source_view;

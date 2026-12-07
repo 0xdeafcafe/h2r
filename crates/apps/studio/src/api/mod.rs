@@ -75,6 +75,7 @@ mod bench_compare;
 mod bench_draft;
 mod world;
 mod light_tools;
+mod environment;
 mod inspect;
 pub(crate) use world::move_place as world_move;
 pub(crate) use blockout_doc::{default_gauges as blockout_default_gauges, load as blockout_load};
