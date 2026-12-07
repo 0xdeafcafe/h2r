@@ -309,6 +309,23 @@ pub struct Engine {
     /// (`local::layer`'s `package`) is not there; `None`: the checkout's
     /// above the working directory ([`Self::sky_dir`]).
     pub sky_package: Option<std::path::PathBuf>,
+    /// What goes to the game Studio started at the next pump, in order: each
+    /// renderer parameter set here (`render.param`) and each live-sun
+    /// change (`render.sun`), so the game's picture shows what the Edit
+    /// view shows at its next frame ([`Play::engine_pump`],
+    /// docs/apps/studio/game-view.md, "The game at rest").
+    pub game_out: Vec<(&'static str, Value)>,
+    /// The launch the parameters set here were last all sent to.
+    pub live_sent_for: u32,
+}
+
+/// What a new game takes of the renderer's state held here: each
+/// parameter set in this Studio (`render.param`), in the hub's order.
+pub fn live_params(rows: &[Value]) -> Vec<Value> {
+    rows.iter()
+        .filter(|r| r["set"].as_bool() == Some(true))
+        .filter_map(|r| Some(json!({"name": r["name"].as_str()?, "value": r["value"]})))
+        .collect()
 }
 
 impl Engine {
@@ -374,6 +391,8 @@ impl Engine {
         match super::local::set(name, value) {
             Ok(row) => {
                 self.note = None;
+                // The game's picture takes it at its next frame.
+                self.game_out.push((method::RENDER_PARAM, json!({"name": name, "value": value})));
                 let list = self.params.get_or_insert_with(super::local::rows);
                 match list.iter_mut().find(|p| p["name"].as_str() == Some(name)) {
                     Some(p) => *p = row,
@@ -420,6 +439,7 @@ impl Engine {
         }
         self.sun.advance(now);
         if let Some(params) = self.sun.take() {
+            self.game_out.push((method::RENDER_SUN, params.clone()));
             match native_render::sun_live::call(&params) {
                 Ok(v) => {
                     self.note = None;
@@ -525,6 +545,7 @@ impl Play {
         app.pairing.engine.refresh(now);
         app.pairing.engine.pump_sun(now);
         crate::app::environment::sync_world(app);
+        self.live_pump(app);
         if !self.engine_offered() {
             // A lighting choice is Studio's, kept for the next game.
             app.pairing.engine.asks.clear();
@@ -569,6 +590,40 @@ impl Play {
         }
         if std::mem::take(&mut app.pairing.engine.rebake_wanted) {
             self.call(agent_proto::rebake::REBAKE, json!({}), Purpose::Engine);
+        }
+    }
+
+    /// The renderer's state Studio holds, on the game Studio started: each
+    /// change as it is made, and everything set here once to each new
+    /// game (its parameters and the live sun), so light, sun, time of day,
+    /// sky light and cloud dials show in the game's picture at its next
+    /// frame as they do in the Edit view. A game Studio did not start
+    /// (connected, read-only) is sent nothing; with no game the changes
+    /// stay in this process and the next game takes them.
+    fn live_pump(&mut self, app: &mut App) {
+        let own = self.child.is_some() && self.is_paired() && self.endpoint() == self.child_endpoint.as_ref();
+        if !own || !self.has_method(method::RENDER_PARAM) || self.game_load().is_some() {
+            app.pairing.engine.game_out.clear();
+            return;
+        }
+        let e = &mut app.pairing.engine;
+        if e.live_sent_for != self.launches {
+            e.live_sent_for = self.launches;
+            e.game_out.clear();
+            for p in live_params(&super::local::rows()) {
+                e.game_out.push((method::RENDER_PARAM, p));
+            }
+            e.sun.resend();
+            if let Some(params) = e.sun.take() {
+                e.game_out.push((method::RENDER_SUN, params));
+            }
+        }
+        let sun = self.has_method(method::RENDER_SUN);
+        for (name, params) in std::mem::take(&mut app.pairing.engine.game_out) {
+            if name == method::RENDER_SUN && !sun {
+                continue;
+            }
+            self.call(name, params, Purpose::Control("live"));
         }
     }
 
@@ -665,6 +720,38 @@ pub mod tests_stub {
 mod tests {
     use super::tests_stub::{self, capture, passes};
     use super::*;
+
+    /// A new game takes every parameter set in Studio, and none left at
+    /// its default.
+    #[test]
+    fn a_new_game_takes_the_parameters_set_here() {
+        let rows = [
+            json!({"name": "sun.time", "value": 18.5, "set": true}),
+            json!({"name": "atmo.mie", "value": 0.2, "set": false}),
+            json!({"name": "clouds.cover", "value": null, "set": true}),
+        ];
+        assert_eq!(
+            live_params(&rows),
+            [json!({"name": "sun.time", "value": 18.5}), json!({"name": "clouds.cover", "value": null})]
+        );
+    }
+
+    /// A dial and a sun change are queued for the game in the order made,
+    /// beside the renderer's own state in this process.
+    #[test]
+    fn a_change_here_is_queued_for_the_game() {
+        let mut e = Engine::default();
+        e.set_param("sun.time", Some(9.0));
+        e.sun.set_scale(1.5);
+        e.pump_sun(Instant::now());
+        let names: Vec<&str> = e.game_out.iter().map(|(n, _)| *n).collect();
+        assert_eq!(names.first(), Some(&method::RENDER_PARAM));
+        assert_eq!(e.game_out[0].1, json!({"name": "sun.time", "value": 9.0}));
+        assert!(names.contains(&method::RENDER_SUN), "{names:?}");
+        e.set_param("sun.time", None);
+        e.sun.reset();
+        e.pump_sun(Instant::now());
+    }
 
     #[test]
     fn toggles_are_the_games_pass_groups() {
