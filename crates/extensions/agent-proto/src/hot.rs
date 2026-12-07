@@ -117,6 +117,12 @@ pub mod method {
     /// {yaw, pitch} | null, live: {yaw, pitch, scale, sweeping}}`. A private
     /// render override: the sim never sees it.
     pub const RENDER_SUN: &str = "render.sun";
+    /// The map's environment as Studio's Light/Sky panel holds it
+    /// (docs/extensions/agent/agent-api-render-passes.md, "render.environment"):
+    /// optional `{sky: "original" | "3d", bodies: [..], clouds: {field: value}
+    /// | null}`; answers what is in force. A private render override: the sim
+    /// never sees it.
+    pub const RENDER_ENVIRONMENT: &str = "render.environment";
 
     /// Every hot method.
     pub const ALL: &[&str] = &[
@@ -150,6 +156,7 @@ pub mod method {
         RENDER_PASS_RESET,
         RENDER_MODE,
         RENDER_SUN,
+        RENDER_ENVIRONMENT,
     ];
 }
 
