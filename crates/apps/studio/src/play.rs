@@ -18,6 +18,7 @@ mod blockout_live;
 pub mod camera;
 pub(crate) mod display;
 pub mod exit;
+pub mod fly_out;
 pub mod input;
 pub mod issues;
 pub mod launch;
@@ -350,6 +351,9 @@ pub struct Play {
     rest_tried: Option<String>,
     /// When the game at rest that exited is started again (`play::exit`).
     rest_due: Option<Instant>,
+    /// The Spartan's eye while the World shows it (`play::fly_out`): the
+    /// flight out of his head starts there.
+    spartan: Option<camera::Pose>,
     /// When the launched game was spawned: one that ran [`exit::STEADY`]
     /// has its restart owed again.
     spawned_at: Option<Instant>,
@@ -492,6 +496,7 @@ impl Play {
             launches: 0,
             rest_tried: None,
             rest_due: None,
+            spartan: None,
             spawned_at: None,
             h2_path: String::new(),
             bots: None,
@@ -1219,6 +1224,28 @@ impl Play {
         Self::back_to_map(app);
     }
 
+    /// Once a frame: while the World shows the Spartan's view (the game's
+    /// picture on Player) his eye is kept; the frame it stops (Stop, the
+    /// Edit view, Free or Editor picked) the editor camera is put in his
+    /// eye with his lens and flies out behind him (`play::fly_out`).
+    fn drive_fly_out(&mut self, app: &mut App) {
+        let shows = self.is_paired()
+            && app.frame.world.asked == crate::app::world::Source::Game
+            && app.pairing.view.mode() == camera::Mode::Player;
+        if shows {
+            if let Some(eye) = spartan_eye(app) {
+                self.spartan = Some(eye);
+            }
+            return;
+        }
+        let Some(from) = self.spartan.take() else { return };
+        let fov = app.camera_fov();
+        let to = fly_out::third_person(from.eye, from.yaw, fov, |ray| app.session.surface_hit(ray));
+        let flight = fly_out::Flight::new(from, to);
+        *app.session.camera_mut() = flight.camera();
+        app.pairing.flight = Some(flight);
+    }
+
     /// Whether the game at rest that exited is to be started again.
     pub fn restarting(&self) -> bool {
         self.rest_due.is_some()
@@ -1464,8 +1491,9 @@ impl Play {
         self.send_maps_rescan(app);
         self.send_script_preview(app, now);
         self.send_shader_overrides(app);
-        app.apply_camera_lens();
         app.world_mode_sync();
+        self.drive_fly_out(app);
+        app.apply_camera_lens();
         self.drive_rest(app, now);
         self.drive_camera(app);
         self.drive_blockout(app);
@@ -2378,6 +2406,27 @@ impl Play {
 /// The one quiet line while Studio's engine prepares the live view of
 /// `level`: the World's pill, the bar's link and the Game panel say the
 /// same (docs/apps/studio/design-standards.md, "Editor words").
+/// The Spartan's eye in the displayed sample: the game's first view of the
+/// first player (`render.view`'s conventions, the lens in the game's
+/// measure), else the player's unit at eye height along its aim.
+fn spartan_eye(app: &App) -> Option<camera::Pose> {
+    let shown = app.pairing.shown.as_ref()?;
+    let view = shown.cameras.iter().find(|v| v.key >> 16 == 0 && (v.key >> 8) & 0xff == 0);
+    let pose = match view {
+        Some(v) => {
+            let f = geometry::normalize(v.forward);
+            camera::Pose { eye: v.position, yaw: f[1].atan2(f[0]), pitch: f[2].clamp(-1.0, 1.0).asin(), fov: crate::camera::lens_of(v.fov) }
+        }
+        None => {
+            let (player, object) = app.pairing.player()?;
+            let a = player.aim;
+            let eye = [object.position[0], object.position[1], object.position[2] + 0.62];
+            camera::Pose { eye, yaw: a[1].atan2(a[0]), pitch: a[2].clamp(-1.0, 1.0).asin(), fov: app.camera_fov() }
+        }
+    };
+    (pose.eye.iter().all(|v| v.is_finite()) && pose.yaw.is_finite() && pose.pitch.is_finite() && pose.fov.is_finite()).then_some(pose)
+}
+
 pub fn preparing(level: &str) -> String {
     format!("Preparing the live view of {level}\u{2026}")
 }

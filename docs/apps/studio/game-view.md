@@ -324,6 +324,22 @@ stay pickable.
 
 - **Player**: the game's own first-person view, with the HUD and the
   game's own lens.
+
+**Out of his head.** The frame the World stops showing the Spartan's view
+(Stop, the Edit view, Free or Editor picked while playing), the editor
+camera is put in his eye with his lens, and flies back and up to a spot
+3 m behind and 1.5 m above, looking at him, brought in short of the
+first surface between (`play::fly_out`, `Play::drive_fly_out`):
+
+| t | Eye | Lens |
+|---|---|---|
+| 0 | the Spartan's (the game's first view of the first player, else the unit's eye along its aim) | his |
+| 0 to 1 over 0.6 s, eased | straight back and up, only away from him | blended |
+| 1 | behind and above, looking at him | the editor's (70 by default) |
+
+Any camera input ends the flight where it is. The camera ends there, so
+Edit and Render both start from it; the flight back into his eye is not
+drawn.
 - **Free**: a private world view (`render.view`,
   [content-stage.md](content-stage.md), S4), placed once at the viewport's
   eye, or at the `eye` `game.camera` gives, and left there; it takes the

@@ -403,6 +403,9 @@ pub struct Bridge {
     /// How many times in a row the game at rest was started again on its
     /// own after an exit.
     pub restarts: u32,
+    /// The editor camera's flight out of the Spartan's head
+    /// (`play::fly_out`), stepped by the World's camera input.
+    pub flight: Option<super::fly_out::Flight>,
     pub pending: super::issues::Pending,
     pub journal: Vec<Value>,
     pub leaving: bool,
@@ -486,6 +489,7 @@ impl Default for Bridge {
             start_failure: None,
             exited: None,
             restarts: 0,
+            flight: None,
             pending: Default::default(),
             journal: Vec::new(),
             leaving: false,

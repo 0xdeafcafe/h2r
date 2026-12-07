@@ -320,6 +320,44 @@ fn every_way_into_the_render_view_follows_the_camera() {
     moves_the_game(&mut play, &mut app, &views, [10.0, 11.0, 12.0]);
 }
 
+/// Leaving the Spartan's view for Edit puts the editor camera in his eye
+/// with his lens on that very frame, and the flight out of his head
+/// starts there (`play::fly_out`).
+#[test]
+fn leaving_the_spartan_starts_the_editor_camera_in_his_eye() {
+    use crate::app::world_view::WorldView;
+    let (_t, _game, mut app, mut play) = paired("fly-out", "example", SessionKind::Local);
+    app.frame.world.asked = crate::app::world::Source::Game;
+    app.pairing.view.choose(camera::Mode::Player, None);
+    let lens = 78.0;
+    let mut sample = app.pairing.shown.clone().expect("a sample");
+    sample.cameras = vec![agent_proto::live::View {
+        key: agent_proto::live::view_key(0, 0, 0),
+        position: [10.0, -4.0, 2.5],
+        forward: [0.0, 1.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+        fov: crate::camera::vertical_of(lens),
+        ..Default::default()
+    }];
+    app.pairing.shown = Some(sample);
+    play.drive_fly_out(&mut app);
+    assert!(app.pairing.flight.is_none(), "still in his head");
+    app.dispatch(Action::SetWorldView(WorldView::Edit));
+    play.drive_fly_out(&mut app);
+    let flight = app.pairing.flight.expect("the flight out");
+    assert_eq!(flight.t, 0.0);
+    let cam = app.session.camera();
+    let eye = cam.eye();
+    assert!(eye.iter().zip([10.0, -4.0, 2.5]).all(|(a, b)| (a - b).abs() < 1e-4), "{eye:?}");
+    assert!((crate::camera::lens_of(cam.fov_y) - lens).abs() < 1e-3, "his lens");
+    let f = cam.forward();
+    assert!(f[1] > 0.999, "his heading: {f:?}");
+    // The editor's lens is not put back over the flight's.
+    app.apply_camera_lens();
+    assert!((crate::camera::lens_of(app.session.camera().fov_y) - lens).abs() < 1e-3);
+    assert_eq!(flight.to.fov, app.camera_fov(), "it ends on the editor's lens");
+}
+
 /// One editor camera: the Render view's game is sent the pose Edit drew
 /// from, and a move in the Render view is where Edit stands after.
 #[test]

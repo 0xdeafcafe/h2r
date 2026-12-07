@@ -1392,6 +1392,10 @@ impl App {
     /// Puts the lens setting on the World camera (once a frame, so a pose
     /// an agent or a framing gave keeps the editor's lens).
     pub(crate) fn apply_camera_lens(&mut self) {
+        // The flight out of the Spartan's head blends its own lens.
+        if self.pairing.flight.is_some() {
+            return;
+        }
         let fov = self.camera_fov;
         crate::camera::apply_lens(self.session.camera_mut(), fov);
     }

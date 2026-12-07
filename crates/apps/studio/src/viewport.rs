@@ -1158,6 +1158,23 @@ impl ViewportView {
             height: at.height,
         };
         self.camera.speed = app.fly_speed();
+        // The flight out of the Spartan's head (`play::fly_out`): any input
+        // of the user's own ends it where it is.
+        if let Some(flight) = app.pairing.flight.as_mut() {
+            let user = input.fly || input.orbit || input.pan || input.wheel != 0.0 || input.keys.iter().any(|&k| k != 0.0);
+            if user {
+                app.pairing.flight = None;
+            } else {
+                let arrived = flight.step(input.dt);
+                *app.session.camera_mut() = flight.camera();
+                if arrived {
+                    app.pairing.flight = None;
+                }
+                // The flight is not a change from outside to glide to.
+                self.camera.reset();
+                crate::perf::keep_drawing("camera");
+            }
+        }
         self.camera
             .update_shared(app.session.camera_mut(), &input, app.pairing.camera.mode);
         app.set_fly_speed(self.camera.speed);
