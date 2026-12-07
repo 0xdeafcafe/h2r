@@ -315,6 +315,10 @@ fn main() -> Result<()> {
     if let Err(e) = boot::packages::install_ui_docs_for_tool() {
         eprintln!("h2-editor: the ui package's docs: {e}");
     }
+    // Phase 0 of the sim in Studio's process (studio::sim_spike): a hidden entry.
+    if studio::sim_spike::requested() {
+        return studio::sim_spike::run();
+    }
     let args = args()?;
     let data = args
         .data
