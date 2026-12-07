@@ -3538,6 +3538,7 @@ dependencies = [
  "indexmap",
  "input",
  "kernel",
+ "level-packs",
  "libc",
  "live-hle",
  "live-proto",

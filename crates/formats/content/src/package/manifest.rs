@@ -411,6 +411,7 @@ fn forbidden(path: &str) -> Option<&'static str> {
         "xbe" | "iso" | "xiso" => Some("disc files"),
         "h2lm" => Some("a lightmap bundle (each machine bakes its own from the recipe)"),
         "h2gi" => Some("a light transport cache (each machine bakes its own)"),
+        "h2lb" => Some("a live sun bounce file (each machine bakes its own)"),
         _ => None,
     }
 }

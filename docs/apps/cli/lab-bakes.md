@@ -21,6 +21,7 @@ h2 lab bake --host lab-mac --branch master --map 05a_deltaapproach --map 03a_old
 | `--name TEXT` | required job label |
 | `--map MAP`, repeated, or `--all` | every BSP of those maps, or of every map on the disc but `shared` and `single_player_shared` |
 | `--tier standard\|final` | the tier; none bakes at the recipe's (`content/lighting`: Final) |
+| `--memory low\|balanced\|high` | the bake's memory profile, passed to `h2 lighting lightmaps --memory`; none bakes under the host's `lighting.bake_memory` setting (`balanced`). Every profile writes the same bundle, so a BSP baked under one is kept under another with `--resume` ([gpu-paths.md](../../engine/native-render/lighting/gpu-paths.md#memory-profiles)) |
 | `--branch`, `--rev`, `--current`, `--no-sync`, `--feature`, `--build-env` | the image, as for a run |
 | `--mem-limit SIZE` | the footprint cap (the host default, 12 GiB, when absent) |
 | `--note TEXT`, `--wait [--to DIR]` | as for a run; `--wait` prints `bake.tsv` |
@@ -31,7 +32,7 @@ The host builds the image like a build job, then runs one process:
 
 ```text
 nice -n 15 <image h2> lighting lightmaps [<map>...] --all --resume
-    --summary runs/<id>/bake.tsv [--tier T] --disc <disc> [--out <image>]
+    --summary runs/<id>/bake.tsv [--tier T] [--memory M] --disc <disc> [--out <image>]
 ```
 
 The verb's `--all` takes every BSP of each map, or every map when none is
@@ -51,7 +52,7 @@ as the game serves them, one BSP at a time, then exits before the game runs
 | Stop | `h2 lab stop <id>` ends the process group; a BSP stopped part way writes nothing (`Bundle::write` stages and renames) |
 | Resume | `--resume`: a BSP whose bundle of this state at the tier asked (or higher) is there is kept without reading its geometry, so the job run again carries on; the trace cache `transport.h2gi` is reused across tiers |
 | Memory | one BSP at a time; the host samples the process's footprint as it does a game's and stops it past `--mem-limit` |
-| Progress | `run.log`: `lightmaps: <map> BSP <n>: baking at <tier>` as each starts, the trace and fit times, then `lightmaps: <map> BSP <n> <tier>: <status> in <s> s, <bytes> bytes` |
+| Progress | `run.log`: `lightmaps: <map> BSP <n>: baking at <tier>` as each starts, the trace and fit times, the bake's line with a `phases, memory <profile>:` line of each step's seconds under it, then `lightmaps: <map> BSP <n> <tier>: <status> in <s> s, <bytes> bytes` |
 | Results | `runs/<id>/bake.tsv`, a row a BSP as it ends: `map`, `bsp`, `tier`, `seconds`, `bytes`, `status` (`baked`, `kept`, `none`: no lightmap, `failed`; `bsp` is `-` when the map failed before its BSPs were read). `h2 lab runs` and `wait` show the counts, seconds and gigabytes written, and each BSP that failed |
 
 A BSP that fails is a `failed` row and the next goes on; the job then

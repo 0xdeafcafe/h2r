@@ -941,7 +941,7 @@ fn write_fields(
                 put_u32(&mut n.bytes, a, *group);
                 write_target(n, a + 4, target, &p)?;
             }
-            (Kind::Datum { .. }, Val::Datum(target)) => write_target(n, a, target, &p)?,
+            (Kind::Datum { .. }, Val::Datum(target)) => write_datum(n, a, target, &p)?,
             (Kind::NodeData, Val::Word(w)) => put_u32(&mut n.bytes, a, *w),
             (Kind::NodeData, Val::Datum(target)) => write_target(n, a, target, &p)?,
             (Kind::Raw, Val::Raw(r)) => match r {
@@ -1007,6 +1007,25 @@ fn write_fields(
         }
     }
     Ok(())
+}
+
+/// A bare datum's word of zero, which names no tag (every salt is nonzero
+/// and null is `0xffffffff`). Retail leaves it where a definition has a
+/// bare datum over an empty block's address: `obje +0xa8`, the address of
+/// the block at `+0xa4`, empty on every disc tag
+/// (docs/formats/tags/objects.md, the `0xa4` row). The readers give it as
+/// [`Target::Id`]; both writers put the zero back as a plain word, no
+/// reference and no fixup.
+pub const ZERO_DATUM: TagId = TagId(0);
+
+fn write_datum(n: &mut ONode, a: usize, t: &Target, path: &str) -> Result<(), DefError> {
+    match t {
+        Target::Id(id) if *id == ZERO_DATUM => {
+            put_u32(&mut n.bytes, a, 0);
+            Ok(())
+        }
+        t => write_target(n, a, t, path),
+    }
 }
 
 fn write_target(n: &mut ONode, a: usize, t: &Target, path: &str) -> Result<(), DefError> {
@@ -1378,6 +1397,7 @@ fn built_fields(
             (Kind::Datum { .. } | Kind::NodeData, Val::Datum(target)) => {
                 match id_of(target, &p)? {
                     None => put_u32(&mut b.bytes, a, u32::MAX),
+                    Some(ZERO_DATUM) => put_u32(&mut b.bytes, a, 0),
                     Some(id) => {
                         b.tag_id(o, id);
                     }

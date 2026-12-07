@@ -10,6 +10,17 @@
 // Each entry point uses only some of the bindings; the pipelines take
 // their layouts from the shader, so each binds at most six storage
 // buffers.
+//
+// Compaction (gpu_paths::PathTracer::trace_compacted): after the first
+// round most paths have left the level or ended, and a dead ray still
+// holds its SIMD lane while its neighbours walk. `compact` gathers the
+// live rays of a round (a limit above 0) to the front of `dense`, keeping
+// each workgroup's together, and writes a dead slot's miss (what the walk
+// gives a ray with a limit of 0) itself; `settle` pads the last workgroup
+// with dead rays and writes the dispatch's workgroups; the tracer walks
+// `dense`; `scatter` returns each hit to its slot. A ray's hit does not
+// depend on where it sits, so the samples are the ones the full dispatch
+// gives.
 
 struct Params {
     count: u32,
@@ -100,6 +111,26 @@ struct Sample {
 @group(0) @binding(9) var<storage, read> shadow_hits: array<Hit>;
 @group(0) @binding(10) var<storage, read_write> samples: array<Sample>;
 @group(0) @binding(11) var<storage, read> points: array<f32>;
+
+// The compaction's own: the slots a round's rays fill and their groups
+// along x; the round's rays are bound at 5 (paths or shadows).
+struct Compact {
+    count: u32,
+    groups_x: u32,
+    pad0: u32,
+    pad1: u32,
+}
+
+@group(0) @binding(12) var<uniform> cparams: Compact;
+@group(0) @binding(14) var<storage, read_write> slot_hits: array<Hit>;
+@group(0) @binding(15) var<storage, read_write> dense: array<Ray>;
+@group(0) @binding(16) var<storage, read_write> order: array<u32>;
+@group(0) @binding(17) var<storage, read_write> counter: array<atomic<u32>>;
+@group(0) @binding(18) var<storage, read_write> args: array<u32>;
+@group(0) @binding(19) var<storage, read> dense_hits: array<Hit>;
+
+var<workgroup> live_count: atomic<u32>;
+var<workgroup> live_base: u32;
 
 const MISS: u32 = 0xffffffffu;
 const FRONT: u32 = 0x80000000u;
@@ -512,4 +543,65 @@ fn emit(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) l
     out.radiance = p.sum;
     out.pad = 0u;
     samples[i] = out;
+}
+
+// The round's live rays to the front of `dense`, their slots in `order`;
+// a dead slot's hit is the miss. `counter[0]` is cleared before.
+@compute @workgroup_size(64)
+fn compact(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
+    let i = (wg.y * cparams.groups_x + wg.x) * 64u + li;
+    if (li == 0u) {
+        atomicStore(&live_count, 0u);
+    }
+    workgroupBarrier();
+    var live = false;
+    var at = 0u;
+    if (i < cparams.count) {
+        if (rays[i].limit > 0.0) {
+            live = true;
+            at = atomicAdd(&live_count, 1u);
+        } else {
+            var h: Hit;
+            h.tri = MISS;
+            h.t = 0.0;
+            h.uv = vec2<f32>(0.0);
+            slot_hits[i] = h;
+        }
+    }
+    workgroupBarrier();
+    if (li == 0u) {
+        live_base = atomicAdd(&counter[0], atomicLoad(&live_count));
+    }
+    let base = workgroupUniformLoad(&live_base);
+    if (live) {
+        dense[base + at] = rays[i];
+        order[base + at] = i;
+    }
+}
+
+// Dead rays to the end of the last workgroup of live ones, and that
+// many workgroups along x for the trace and the scatter.
+@compute @workgroup_size(64)
+fn settle(@builtin(local_invocation_index) li: u32) {
+    let n = atomicLoad(&counter[0]);
+    let groups = (n + 63u) / 64u;
+    let k = n + li;
+    if (k < groups * 64u) {
+        dense[k] = dead();
+    }
+    if (li == 0u) {
+        args[0] = groups;
+        args[1] = 1u;
+        args[2] = 1u;
+    }
+}
+
+// Each live ray's hit back to its slot.
+@compute @workgroup_size(64)
+fn scatter(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
+    let j = wg.x * 64u + li;
+    if (j >= atomicLoad(&counter[0])) {
+        return;
+    }
+    slot_hits[order[j]] = dense_hits[j];
 }

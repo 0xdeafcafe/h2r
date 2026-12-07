@@ -1738,8 +1738,29 @@ fn load_ready(
         let (expected, recipe) = crate::lightmap_state::expected_state(&mut map, &name, checksum, map_checksum);
         let chosen = crate::relight::load_bundle(&name, key.index, checksum, map_checksum, &expected);
         crate::lightmap_state::loaded(&name, key.index, &chosen, expected, recipe);
-        chosen.bundle.map(Arc::new)
+        // The live sun's bounce beside it (docs/engine/native-render/lighting/live-bounce.md,
+        // "The live sun's bounce"): Dynamic moves the sun's bounce with the
+        // live sun where it is there, and keeps it baked where it is not.
+        let live = chosen.bundle.as_ref().and(chosen.path.as_deref()).and_then(|path| {
+            let at = level_packs::live_bounce::LiveBounce::path_beside(path);
+            if !at.is_file() {
+                logging::info!(target: "native_world", "{} BSP {}: no live bounce beside the bundle; under Dynamic the sun's bounce stays baked (bake the BSP again for one)", key.map, key.index);
+                return None;
+            }
+            match level_packs::live_bounce::LiveBounce::read(&at) {
+                Ok(lb) => Some(Arc::new(lb)),
+                Err(e) => {
+                    logging::warn!(target: "native_world", "{} BSP {}: the live bounce is refused ({e}); the sun's bounce stays baked", key.map, key.index);
+                    None
+                }
+            }
+        });
+        (chosen.bundle.map(Arc::new), live)
     };
+    let (bundle, live_bounce) = bundle;
+    if key.current() {
+        native_render::live_bounce::retire();
+    }
     // The objects' lighting samples the last BSP's bundle no more; this
     // BSP's is installed once it draws.
     if key.current() {
@@ -1932,7 +1953,7 @@ fn load_ready(
             let installed = if let Some(why) = &unread_pages {
                 Err(why.clone())
             } else {
-                set.install_bundle(&device, &queue, &world, bundle, sun.map_or([0.0; 3], |s| s.colour), sun.map(|s| s.direction))
+                set.install_bundle(&device, &queue, &world, bundle, sun.map_or([0.0; 3], |s| s.colour), sun.map(|s| s.direction), live_bounce.as_deref())
                     .map_err(str::to_owned)
             };
             // `lighting.state` says whether the bundle it names is bound.

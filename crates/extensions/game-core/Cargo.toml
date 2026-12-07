@@ -152,6 +152,8 @@ test-maps = []
 rules = ["dep:rules"]
 
 [dev-dependencies]
+# hot_glue tests: the live bounce mode.
+level-packs.workspace = true
 # The fixture generated module, for hooks run through the real Runner.
 runtime-test-probe = { path = "../../runtime/runtime/test-probe" }
 

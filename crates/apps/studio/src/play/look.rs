@@ -1,0 +1,688 @@
+//! The Light lens's dials (docs/apps/studio/light-lens.md; benches.md, G5): the
+//! paired game's `render.param` parameters grouped as the lens draws them,
+//! each with its control and range, and **Save to map**, which writes the
+//! tuned cloud layer into the map's `sky-clouds` item of `content/sky`.
+//!
+//! The rows are the game's own: [`dials`] lists every parameter of the
+//! game's last `render.param` list and no others. The game gives a name, a
+//! value, a default and a line; the control and the range a dial drags over
+//! are Studio's ([`control_of`]), the clouds' from the checks the layer
+//! must pass (`frame_types::sky_clouds::SkyClouds::check`). A range widens
+//! to take a value outside it, so a map's item never pins a dial.
+//!
+//! A save is a [`SavePlan`]: the files it writes, each with its text before
+//! and after, and a line per field. It is shown before it is written
+//! ([`plan_save`], then [`write`]), and only the fields set this session
+//! change: every other line of the item, its comments too, stays.
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+use super::engine::{CLOUDS_PREFIX, Engine, cloud_field};
+
+/// A group of the lens, in the order drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    /// `sun.*`, drawn as the Sun strip (`world.sun`), not as dials.
+    Sun,
+    Lightmaps,
+    Bounce,
+    Clouds,
+    /// Any parameter no group above takes.
+    Other,
+}
+
+impl Group {
+    pub const ALL: [Group; 5] = [Group::Sun, Group::Lightmaps, Group::Bounce, Group::Clouds, Group::Other];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Sun => "sun",
+            Self::Lightmaps => "lightmaps",
+            Self::Bounce => "bounce",
+            Self::Clouds => "clouds",
+            Self::Other => "other",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Sun => "Sun",
+            Self::Lightmaps => "Lightmaps",
+            Self::Bounce => "Live bounce",
+            Self::Clouds => "Clouds",
+            Self::Other => "Other values",
+        }
+    }
+
+    /// The group a parameter's name falls in.
+    pub fn of(name: &str) -> Group {
+        match name.split('.').next().unwrap_or_default() {
+            "sun" => Self::Sun,
+            "lightmap" => Self::Lightmaps,
+            "gi" => Self::Bounce,
+            _ if name.starts_with(CLOUDS_PREFIX) => Self::Clouds,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// How a dial is drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Control {
+    /// A slider over `min..=max`.
+    Slider { min: f64, max: f64 },
+    /// A switch: 1 on, 0 off.
+    Switch,
+    /// A menu of named values.
+    Choice(&'static [(f64, &'static str)]),
+}
+
+impl Control {
+    pub fn json(&self) -> Value {
+        match self {
+            Self::Slider { min, max } => json!({"kind": "slider", "min": min, "max": max}),
+            Self::Switch => json!({"kind": "switch"}),
+            Self::Choice(c) => json!({
+                "kind": "choice",
+                "choices": c.iter().map(|(v, label)| json!({"value": v, "label": label})).collect::<Vec<_>>(),
+            }),
+        }
+    }
+}
+
+/// `lightmap.view`'s terms (`native_render::options::set_lightmap_view`).
+const LIGHTMAP_VIEWS: &[(f64, &str)] = &[
+    (0.0, "Light"),
+    (1.0, "Ambient and vectors"),
+    (2.0, "Sun term"),
+    (3.0, "Shade"),
+    (4.0, "Baked sun visibility"),
+    (5.0, "Ambient"),
+];
+
+/// The range a slider drags over, by parameter. The clouds' bounds are the
+/// layer's checks where it has them, else a span the levels' items sit in.
+fn range(name: &str) -> Option<(f64, f64)> {
+    let field = name.strip_prefix(CLOUDS_PREFIX);
+    Some(match (name, field) {
+        ("lightmap.scale", _) => (0.0, 4.0),
+        (_, Some(f)) => match f {
+            "coverage" | "detail" | "cloud_type" | "style" | "deck" | "ambient_bottom" | "edge" | "thin" | "powder"
+            | "silver" | "cirrus" => (0.0, 1.0),
+            "altitude" => (-1000.0, 6000.0),
+            "thickness" => (10.0, 3000.0),
+            "density" => (0.001, 0.5),
+            "wind.x" | "wind.y" => (-20.0, 20.0),
+            "stretch" | "streak" | "cirrus_stretch" => (1.0, 16.0),
+            "curl" | "bounce" => (0.0, 2.0),
+            "shape_size" => (100.0, 8000.0),
+            "detail_size" => (10.0, 1000.0),
+            "weather_size" | "cirrus_size" => (1000.0, 60000.0),
+            "sun_tint.r" | "sun_tint.g" | "sun_tint.b" | "ambient.r" | "ambient.g" | "ambient.b" => (0.0, 2.0),
+            "sun_strength" | "shafts" => (0.0, 4.0),
+            "sun_azimuth_deg" => (-180.0, 180.0),
+            "sun_elevation_deg" => (-90.0, 90.0),
+            "max_distance" => (1000.0, 40000.0),
+            "horizon_fade_deg" => (0.0, 90.0),
+            "sky_depth" => (0.99, 1.0),
+            "edge_size" => (0.05, 4.0),
+            "multi" => (0.0, 0.95),
+            "sky_strength" => (0.0, 8.0),
+            "cirrus_altitude" => (0.0, 10000.0),
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
+/// The control of the parameter `name`, given its row (a row's own `min`
+/// and `max` win) and its value now.
+pub fn control_of(name: &str, row: &Value, value: Option<f64>) -> Control {
+    match name {
+        "gi.bounce" | "gi.bounce.view" | "clouds.full_res" => return Control::Switch,
+        "lightmap.view" => return Control::Choice(LIGHTMAP_VIEWS),
+        _ => {}
+    }
+    let (mut min, mut max) = match (row["min"].as_f64(), row["max"].as_f64()) {
+        (Some(lo), Some(hi)) if lo < hi => (lo, hi),
+        _ => range(name).unwrap_or_else(|| match row["default"].as_f64() {
+            Some(d) if d > 0.0 => (0.0, d * 4.0),
+            Some(d) if d < 0.0 => (d * 4.0, -d * 4.0),
+            _ => (0.0, 1.0),
+        }),
+    };
+    if let Some(v) = value.filter(|v| v.is_finite()) {
+        min = min.min(v);
+        max = max.max(v);
+    }
+    Control::Slider { min, max }
+}
+
+/// One dial: a parameter of the game's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dial {
+    pub name: String,
+    pub group: Group,
+    pub label: String,
+    /// The value in force: set here, else the game's (a cloud field's from
+    /// the layer in force); `None` while the game has not said.
+    pub value: Option<f64>,
+    /// Set this session, so Reset has something to put back.
+    pub set: bool,
+    pub about: String,
+    pub control: Control,
+}
+
+impl Dial {
+    pub fn json(&self) -> Value {
+        json!({
+            "name": self.name, "label": self.label, "value": self.value, "set": self.set,
+            "about": self.about, "control": self.control.json(),
+        })
+    }
+}
+
+/// The name a dial shows: the parameter without its group's prefix, words
+/// spaced, the first capitalised (`clouds.wind.x` is `Wind x`).
+fn label_of(name: &str, group: Group) -> String {
+    let rest = match group {
+        Group::Clouds => name.strip_prefix(CLOUDS_PREFIX).unwrap_or(name),
+        Group::Lightmaps => name.strip_prefix("lightmap.").unwrap_or(name),
+        Group::Bounce => name.strip_prefix("gi.").unwrap_or(name),
+        Group::Sun => name.strip_prefix("sun.").unwrap_or(name),
+        Group::Other => name,
+    };
+    let text = rest.replace(['_', '.'], " ");
+    let mut chars = text.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
+/// Every parameter of the game's last list, in its order, as a dial.
+pub fn dials(e: &Engine) -> Vec<Dial> {
+    let in_force = e.cloud_layer.as_ref().map(|l| &l["in_force"]);
+    e.params
+        .iter()
+        .flatten()
+        .map(|row| {
+            let name = row["name"].as_str().unwrap_or_default().to_owned();
+            let group = Group::of(&name);
+            let set = row["set"].as_bool().unwrap_or(false);
+            let value = match name.strip_prefix(CLOUDS_PREFIX) {
+                Some(field) if !set => in_force.and_then(|l| cloud_field(l, field)),
+                _ => row["value"].as_f64(),
+            };
+            Dial {
+                control: control_of(&name, row, value),
+                label: label_of(&name, group),
+                about: row["about"].as_str().unwrap_or_default().to_owned(),
+                name,
+                group,
+                value,
+                set,
+            }
+        })
+        .collect()
+}
+
+/// The lens as `light.params` answers it: each group with its dials (the
+/// Sun's are the strip's, `world.sun`), and the cloud layer's map, source
+/// and whether **Save to map** can run.
+pub fn json(e: &Engine, paired: bool, offered: bool) -> Value {
+    let all = dials(e);
+    let groups: Vec<Value> = Group::ALL
+        .iter()
+        .map(|g| {
+            let params: Vec<Value> = all.iter().filter(|d| d.group == *g).map(Dial::json).collect();
+            json!({"id": g.id(), "label": g.label(), "params": params})
+        })
+        .collect();
+    let layer = e.cloud_layer.as_ref();
+    json!({
+        "paired": paired,
+        "offered": offered,
+        "groups": groups,
+        "sun": e.sun.json(),
+        "lighting": e.lighting.map(super::engine::Lighting::name),
+        "clouds": {
+            "map": layer.map(|l| l["map"].clone()),
+            "source": layer.map(|l| l["source"].clone()),
+            "path": layer.map(|l| l["path"].clone()),
+            "save": save_off(e),
+        },
+        "note": e.note,
+    })
+}
+
+/// Why **Save to map** cannot run now, or `None` when it can.
+pub fn save_off(e: &Engine) -> Option<String> {
+    let Some(layer) = e.cloud_layer.as_ref() else {
+        return Some("Waiting for the game's cloud layer".into());
+    };
+    if layer["map"].as_str().is_none() {
+        return Some("The game has no map loaded".into());
+    }
+    if layer["in_force"].is_null() {
+        return Some("This map has no cloud layer to save".into());
+    }
+    if !e.layer_fresh() {
+        return Some("Waiting for the game to apply the last change".into());
+    }
+    if layer["overrides"].as_object().is_none_or(|o| o.is_empty()) {
+        return Some("No cloud dial is set: nothing to save".into());
+    }
+    None
+}
+
+/// The `content/sky` package above the working directory, when Studio runs
+/// in a checkout.
+pub fn sky_dir_here() -> Option<PathBuf> {
+    let here = std::env::current_dir().ok()?;
+    here.ancestors().map(|d| d.join("content/sky")).find(|d| d.join(content::package::MANIFEST_FILE).is_file())
+}
+
+/// One file a save writes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileChange {
+    pub path: PathBuf,
+    /// Its text now; `None`: the save makes it.
+    pub before: Option<String>,
+    pub after: String,
+}
+
+/// A save of the tuned cloud layer, before it is written.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SavePlan {
+    /// The map's bare name, as items name it.
+    pub map: String,
+    /// The item file the map takes after the save.
+    pub file: PathBuf,
+    /// The fields changed: `coverage: 0.2 -> 0.35`.
+    pub changes: Vec<String>,
+    /// Whether the save adds an item to the package's manifest: the map
+    /// shared an item, or had none.
+    pub new_item: bool,
+    pub files: Vec<FileChange>,
+}
+
+impl SavePlan {
+    pub fn json(&self) -> Value {
+        json!({
+            "map": self.map,
+            "file": self.file,
+            "new_item": self.new_item,
+            "changes": self.changes,
+            "files": self.files.iter().map(|f| json!({
+                "path": f.path, "new": f.before.is_none(), "before": f.before, "after": f.after,
+            })).collect::<Vec<_>>(),
+        })
+    }
+}
+
+/// The map's bare name: `ascension` for `maps/Ascension.map` (as
+/// `game::sky_clouds_package` reads names).
+fn bare(map: &str) -> String {
+    let file = map.rsplit(['/', '\\']).next().unwrap_or(map);
+    file.strip_suffix(".map").unwrap_or(file).to_ascii_lowercase()
+}
+
+/// Whether an item's `maps` take `map` (a bare name), as the game's loader
+/// reads them (`sky_clouds_package::takes`).
+fn takes(maps: &content::package::Maps, map: &str) -> bool {
+    use content::package::{MapScope, Maps};
+    let scope = match map {
+        "mainmenu" => MapScope::Mainmenu,
+        "shared" | "single_player_shared" => MapScope::Shared,
+        m if m.starts_with(|c: char| c.is_ascii_digit()) => MapScope::Campaign,
+        _ => MapScope::Multiplayer,
+    };
+    match maps {
+        Maps::Scope(MapScope::All) => true,
+        Maps::Scope(s) => *s == scope,
+        Maps::Names(names) => names.iter().any(|n| bare(n) == map),
+    }
+}
+
+/// A number as an item writes it: at most four decimals, a whole number
+/// with its `.0`.
+fn num(v: f64) -> String {
+    let mut s = format!("{v:.4}");
+    while s.ends_with('0') {
+        s.pop();
+    }
+    if s.ends_with('.') {
+        s.push('0');
+    }
+    if s == "-0.0" { "0.0".into() } else { s }
+}
+
+/// The YAML value of the layer's field `key` (a whole vector for `wind`,
+/// `sun_tint` and `ambient`).
+fn yaml_value(in_force: &Value, key: &str) -> Option<String> {
+    let v = &in_force[key];
+    if let Some(parts) = v.as_array() {
+        let parts: Option<Vec<String>> = parts.iter().map(|p| p.as_f64().map(num)).collect();
+        return Some(format!("[{}]", parts?.join(", ")));
+    }
+    if let Some(b) = v.as_bool() {
+        return Some(b.to_string());
+    }
+    v.as_f64().map(num)
+}
+
+/// `text` with its top-level `key` set to `value`: the line rewritten in
+/// place (a comment after it kept, a block list under it folded into the
+/// value), else added at the end. Answers the value it had.
+fn set_key(text: &str, key: &str, value: &str) -> (String, Option<String>) {
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let prefix = format!("{key}:");
+    let before = match lines.iter().position(|l| l.starts_with(&prefix)) {
+        Some(i) => {
+            let rest = lines[i][prefix.len()..].to_owned();
+            let (old, comment) = match rest.find(" #") {
+                Some(at) => (rest[..at].trim().to_owned(), rest[at..].to_owned()),
+                None => (rest.trim().to_owned(), String::new()),
+            };
+            let mut old = old;
+            if old.is_empty() {
+                let mut items = Vec::new();
+                while i + 1 < lines.len()
+                    && lines[i + 1].starts_with([' ', '\t'])
+                    && lines[i + 1].trim_start().starts_with('-')
+                {
+                    items.push(lines.remove(i + 1).trim_start().trim_start_matches('-').trim().to_owned());
+                }
+                old = format!("[{}]", items.join(", "));
+            }
+            lines[i] = format!("{key}: {value}{comment}");
+            Some(old)
+        }
+        None => {
+            lines.push(format!("{key}: {value}"));
+            None
+        }
+    };
+    let mut out = lines.join("\n");
+    out.push('\n');
+    (out, before)
+}
+
+/// A file name in `dir` for the map's own item that no file has.
+fn free_name(dir: &Path, map: &str) -> String {
+    let first = format!("{map}.clouds.yaml");
+    if !dir.join(&first).exists() {
+        return first;
+    }
+    (2..).map(|n| format!("{map}-{n}.clouds.yaml")).find(|f| !dir.join(f).exists()).unwrap_or(first)
+}
+
+/// The save of the game's tuned cloud layer (`layer`, a `render.clouds`
+/// answer) into the package in `layer.package`, else `fallback`.
+///
+/// The map's item is the last `sky-clouds` item whose `maps` take it. When
+/// that item names this map alone, its file is edited; otherwise (it
+/// covers other maps too, or no item takes the map) a file of the map's
+/// own is made from the one in force and an item naming the map alone is
+/// added after the others, so it wins and the other maps keep theirs. Only
+/// the fields set this session (`layer.overrides`) change, each to its
+/// value in force.
+pub fn plan_save(layer: &Value, fallback: Option<&Path>) -> Result<SavePlan, String> {
+    use content::package::{Kind, MANIFEST_FILE, Manifest, Maps};
+    let map = bare(layer["map"].as_str().ok_or("the game has no map loaded")?);
+    let in_force = &layer["in_force"];
+    if !in_force.is_object() {
+        return Err(format!("{map} has no cloud layer in force to save"));
+    }
+    let mut keys: Vec<&str> = Vec::new();
+    for field in layer["overrides"].as_object().into_iter().flatten().map(|(k, _)| k.as_str()) {
+        let key = field.split('.').next().unwrap_or(field);
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    if keys.is_empty() {
+        return Err("no cloud dial is set: nothing to save".into());
+    }
+    let dir = layer["package"]
+        .as_str()
+        .map(PathBuf::from)
+        .filter(|d| d.join(MANIFEST_FILE).is_file())
+        .or_else(|| fallback.map(Path::to_path_buf))
+        .ok_or("no content/sky package: start Studio inside the checkout")?;
+    let manifest_path = dir.join(MANIFEST_FILE);
+    let manifest_text =
+        std::fs::read_to_string(&manifest_path).map_err(|e| format!("{}: {e}", manifest_path.display()))?;
+    let manifest = Manifest::from_toml(&manifest_text).map_err(|e| format!("{}: {e}", manifest_path.display()))?;
+    let item = manifest.items.iter().filter(|i| i.kind == Kind::SkyClouds && takes(&i.maps, &map)).last();
+    let own = item.filter(|i| matches!(&i.maps, Maps::Names(n) if !n.is_empty() && n.iter().all(|n| bare(n) == map)));
+    let read = |p: &Path| std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()));
+
+    let (file, before, base, new_item) = match own.and_then(|i| i.source.as_deref()) {
+        Some(source) => {
+            let path = dir.join(source);
+            let text = read(&path)?;
+            (path, Some(text.clone()), text, false)
+        }
+        None => {
+            let (from, text) = match item.and_then(|i| i.source.as_deref()) {
+                Some(source) => (source.to_owned(), read(&dir.join(source))?),
+                None => match layer["path"].as_str().filter(|p| Path::new(p).is_file()) {
+                    Some(p) => (p.to_owned(), read(Path::new(p))?),
+                    None => ("the layer in force".to_owned(), layer["yaml"].as_str().unwrap_or_default().to_owned()),
+                },
+            };
+            let header = format!("# {map}'s own layer, saved from Studio's Light lens over {from}.\n");
+            (dir.join(free_name(&dir, &map)), None, header + &text, true)
+        }
+    };
+    let mut after = base;
+    let mut changes = Vec::new();
+    for key in keys {
+        let value = yaml_value(in_force, key).ok_or_else(|| format!("the layer in force has no {key}"))?;
+        let (text, old) = set_key(&after, key, &value);
+        after = text;
+        changes.push(match old {
+            Some(old) if old == value => continue,
+            Some(old) => format!("{key}: {old} -> {value}"),
+            None => format!("{key}: {value} (added)"),
+        });
+    }
+    let mut files = vec![FileChange { path: file.clone(), before, after }];
+    if new_item {
+        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        let mut text = manifest_text.clone();
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&format!(
+            "\n# {map}: its own layer, tuned in Studio (Light lens, Save to map).\n[[item]]\nkind = \"sky-clouds\"\nsource = \"{name}\"\nmaps = [\"{map}\"]\n"
+        ));
+        Manifest::from_toml(&text).map_err(|e| format!("the manifest would not read: {e}"))?;
+        files.push(FileChange { path: manifest_path, before: Some(manifest_text), after: text });
+    }
+    Ok(SavePlan { map, file, changes, new_item, files })
+}
+
+/// Writes a plan's files. Refused, writing nothing, when a file changed
+/// since the plan was made (or a new one appeared).
+pub fn write(plan: &SavePlan) -> Result<(), String> {
+    for f in &plan.files {
+        let now = std::fs::read_to_string(&f.path).ok();
+        if now != f.before {
+            return Err(format!("{} changed since the save was planned: plan it again", f.path.display()));
+        }
+    }
+    for f in &plan.files {
+        std::fs::write(&f.path, &f.after).map_err(|e| format!("{}: {e}", f.path.display()))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::play::engine::{params_of, tests_stub};
+
+    /// The lens lists every parameter the game lists, each in its group,
+    /// and no other; a cloud field unset reads the layer in force.
+    #[test]
+    // Engine's private fields rule out a struct literal here.
+    #[allow(clippy::field_reassign_with_default)]
+    fn the_dials_are_exactly_the_games_parameters() {
+        let mut list = tests_stub::params();
+        list["params"].as_array_mut().unwrap().extend([
+            json!({"name": "lightmap.scale", "value": 1.0, "default": 1.0, "about": "the page's multiplier", "set": false}),
+            json!({"name": "lightmap.view", "value": 0.0, "default": 0.0, "about": "the term", "set": false}),
+            json!({"name": "gi.bounce", "value": 1.0, "default": 1.0, "about": "the live bounce", "set": false}),
+        ]);
+        let mut e = Engine::default();
+        e.params = Some(params_of(&list));
+        e.cloud_layer = Some(tests_stub::clouds());
+        let d = dials(&e);
+        let names: Vec<&str> = d.iter().map(|d| d.name.as_str()).collect();
+        let game: Vec<&str> = list["params"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+        assert_eq!(names, game);
+        let groups: Vec<(&str, Group)> = d.iter().map(|d| (d.name.as_str(), d.group)).collect();
+        assert_eq!(
+            groups,
+            [
+                ("sun.yaw", Group::Sun),
+                ("clouds.coverage", Group::Clouds),
+                ("tint", Group::Other),
+                ("clouds.wind.x", Group::Clouds),
+                ("clouds.sun_tint.g", Group::Clouds),
+                ("lightmap.scale", Group::Lightmaps),
+                ("lightmap.view", Group::Lightmaps),
+                ("gi.bounce", Group::Bounce),
+            ]
+        );
+        let wind = &d[3];
+        assert_eq!((wind.label.as_str(), wind.value, wind.set), ("Wind x", Some(4.0), false));
+        assert_eq!(wind.control, Control::Slider { min: -20.0, max: 20.0 });
+        assert_eq!(d[6].control, Control::Choice(LIGHTMAP_VIEWS));
+        assert_eq!(d[7].control, Control::Switch);
+        let v = json(&e, true, true);
+        let in_groups: usize =
+            v["groups"].as_array().unwrap().iter().map(|g| g["params"].as_array().unwrap().len()).sum();
+        assert_eq!(in_groups, game.len());
+        assert_eq!(v["clouds"]["map"], "05a_deltaapproach");
+    }
+
+    #[test]
+    fn a_range_widens_to_take_the_value_in_force() {
+        let row = json!({"name": "clouds.altitude"});
+        assert_eq!(control_of("clouds.altitude", &row, Some(9000.0)), Control::Slider { min: -1000.0, max: 9000.0 });
+        let own = json!({"min": 2.0, "max": 3.0});
+        assert_eq!(control_of("glow.scale", &own, None), Control::Slider { min: 2.0, max: 3.0 });
+        let free = json!({"default": 1.0});
+        assert_eq!(control_of("glow.scale", &free, None), Control::Slider { min: 0.0, max: 4.0 });
+    }
+
+    #[test]
+    fn a_key_is_set_in_place_keeping_comments_and_lists() {
+        let text = "# head\nformat: 1\ncoverage: 0.2 # thin\nwind:\n  - 3.0\n  - 1.5\ncirrus_altitude: 4000.0\n";
+        let (t, old) = set_key(text, "coverage", "0.35");
+        assert_eq!(old.as_deref(), Some("0.2"));
+        let (t, old) = set_key(&t, "wind", "[4.0, -2.0]");
+        assert_eq!(old.as_deref(), Some("[3.0, 1.5]"));
+        let (t, old) = set_key(&t, "altitude", "900.0");
+        assert_eq!(old, None, "cirrus_altitude is not altitude");
+        assert_eq!(
+            t,
+            "# head\nformat: 1\ncoverage: 0.35 # thin\nwind: [4.0, -2.0]\ncirrus_altitude: 4000.0\naltitude: 900.0\n"
+        );
+        assert_eq!((num(0.699999988079071), num(3000.0), num(-0.00001)), ("0.7".into(), "3000.0".into(), "0.0".into()));
+    }
+
+    struct Dir(PathBuf);
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A package like `content/sky`: a shared deck for two maps, then a
+    /// file of Headlong's own.
+    fn sky(tag: &str) -> Dir {
+        let d = std::env::temp_dir().join(format!("h2e-look-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(
+            d.join("package.toml"),
+            "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n\n# shared\n[[item]]\nkind = \"sky-clouds\"\nsource = \"multiplayer.clouds.yaml\"\nmaps = [\"ascension\", \"headlong\"]\n\n[[item]]\nkind = \"sky-clouds\"\nsource = \"headlong.clouds.yaml\"\nmaps = [\"headlong\"]\n",
+        )
+        .unwrap();
+        std::fs::write(d.join("multiplayer.clouds.yaml"), "# the deck\nformat: 1\ncoverage: 0.2\naltitude: 3000.0\n")
+            .unwrap();
+        std::fs::write(
+            d.join("headlong.clouds.yaml"),
+            "# Headlong\nformat: 1\npainted_clouds:\n  - a\\b\ncoverage: 0.3 # sparse\nwind: [3.0, 1.0]\n",
+        )
+        .unwrap();
+        Dir(d)
+    }
+
+    fn layer(dir: &Path, map: &str) -> Value {
+        json!({
+            "map": map,
+            "source": "package",
+            "package": dir,
+            "in_force": {"coverage": 0.45, "altitude": 3000.0, "wind": [5.0, 1.0], "full_res": false},
+            "overrides": {"coverage": 0.45, "wind.x": 5.0},
+            "yaml": "format: 1\n",
+        })
+    }
+
+    /// A map with its own item: that file, only the set fields, its
+    /// comments and painted clouds kept; the manifest untouched.
+    #[test]
+    fn save_edits_the_maps_own_item() {
+        let d = sky("own");
+        let plan = plan_save(&layer(&d.0, "headlong"), None).unwrap();
+        assert_eq!((plan.map.as_str(), plan.new_item, plan.files.len()), ("headlong", false, 1));
+        assert_eq!(plan.file, d.0.join("headlong.clouds.yaml"));
+        assert_eq!(plan.changes, ["coverage: 0.3 -> 0.45", "wind: [3.0, 1.0] -> [5.0, 1.0]"]);
+        write(&plan).unwrap();
+        let text = std::fs::read_to_string(d.0.join("headlong.clouds.yaml")).unwrap();
+        assert_eq!(
+            text,
+            "# Headlong\nformat: 1\npainted_clouds:\n  - a\\b\ncoverage: 0.45 # sparse\nwind: [5.0, 1.0]\n"
+        );
+        assert!(write(&plan).is_err(), "a second write of the same plan finds the file changed");
+    }
+
+    /// A map that shares its item gets one of its own, last in the
+    /// manifest, so the other maps keep the shared one.
+    #[test]
+    fn save_gives_a_map_sharing_an_item_its_own() {
+        let d = sky("shared");
+        let plan = plan_save(&layer(&d.0, "maps/Ascension.map"), None).unwrap();
+        assert_eq!((plan.map.as_str(), plan.new_item), ("ascension", true));
+        assert_eq!(plan.file, d.0.join("ascension.clouds.yaml"));
+        write(&plan).unwrap();
+        let own = std::fs::read_to_string(d.0.join("ascension.clouds.yaml")).unwrap();
+        assert!(own.contains("# the deck\nformat: 1\ncoverage: 0.45\naltitude: 3000.0\nwind: [5.0, 1.0]\n"), "{own}");
+        let shared = std::fs::read_to_string(d.0.join("multiplayer.clouds.yaml")).unwrap();
+        assert!(shared.contains("coverage: 0.2"), "the shared item is untouched");
+        let m =
+            content::package::Manifest::from_toml(&std::fs::read_to_string(d.0.join("package.toml")).unwrap()).unwrap();
+        let last = m.items.last().unwrap();
+        assert_eq!(last.source.as_deref(), Some("ascension.clouds.yaml"));
+        assert!(takes(&last.maps, "ascension") && !takes(&last.maps, "headlong"));
+        // Saved again, the map's own item is the one edited.
+        let again = plan_save(&layer(&d.0, "ascension"), None).unwrap();
+        assert!(!again.new_item && again.changes.is_empty(), "{:?}", again.changes);
+    }
+
+    #[test]
+    fn save_refuses_with_nothing_set_or_no_package() {
+        let d = sky("refuse");
+        let mut l = layer(&d.0, "headlong");
+        l["overrides"] = json!({});
+        assert!(plan_save(&l, None).unwrap_err().contains("nothing to save"));
+        let mut l = layer(&d.0, "headlong");
+        l["package"] = json!("/nowhere");
+        assert!(plan_save(&l, None).unwrap_err().contains("content/sky"));
+        assert!(plan_save(&l, Some(&d.0)).is_ok(), "the checkout's package stands in");
+    }
+}

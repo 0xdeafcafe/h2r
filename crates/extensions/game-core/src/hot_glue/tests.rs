@@ -288,6 +288,26 @@ fn lightmap_view_is_a_render_param_defaulting_to_zero() {
     assert_eq!(native_render::options::lightmap_view(), 0.0);
 }
 
+/// `gi.bounce` (on) and `gi.bounce.view` (drawn) are `render.param`s that
+/// pick what the live sun's bounce writes.
+#[cfg(feature = "gpu")]
+#[test]
+fn the_live_bounce_params_pick_its_mode() {
+    use level_packs::live_bounce::Mode;
+    use native_render::live_bounce::mode;
+    let hub = hot_render::Hub::new();
+    declare_lightmap_params(&hub);
+    let default = |name: &str| hub.params().into_iter().find(|p| p.name == name).expect("declared").default;
+    assert_eq!((default("gi.bounce"), default("gi.bounce.view")), (1.0, 0.0));
+    hub.set_param("gi.bounce.view", Some(1.0)).unwrap();
+    assert_eq!(mode(), Mode::Alone);
+    hub.set_param("gi.bounce", Some(0.0)).unwrap();
+    assert_eq!(mode(), Mode::Off);
+    hub.set_param("gi.bounce", None).unwrap();
+    hub.set_param("gi.bounce.view", None).unwrap();
+    assert_eq!(mode(), Mode::Drawn);
+}
+
 /// `lightmap.scale` is a `render.param` that starts at 1 and writes the
 /// multiplier the frame blocks carry.
 #[cfg(feature = "gpu")]

@@ -304,6 +304,7 @@ pub fn forbidden_files(dir: &Path) -> Vec<String> {
                     "safetensors" | "ckpt" | "pt" | "pth" => Some("model weights"),
                     "h2lm" => Some("a lightmap bundle (each machine bakes its own from the recipe)"),
                     "h2gi" => Some("a light transport cache (each machine bakes its own)"),
+                    "h2lb" => Some("a live sun bounce file (each machine bakes its own)"),
                     _ => None,
                 },
                 None => None,

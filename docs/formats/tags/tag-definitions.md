@@ -84,7 +84,7 @@ description. Use `\"` for a quotation mark and `\\` for a backslash.
 | `flags8/16/32 bits=a\|_\|b` | 1/2/4 | flag bits, bit 0 first |
 | `string` | 4 | string ID |
 | `tagref groups=a\|b` | 8 | group word, then datum |
-| `datum groups=...` | 4 | bare datum |
+| `datum groups=...` | 4 | bare datum: `0xffffffff` null; zero names no tag and is written back as zero (`ZERO_DATUM`, `defs/value.rs`; retail's empty-block address under `obje +0xa8`); any other word in a loose tag must be a reference |
 | `raw`, `rawsize of=<offset>` | 4 | raw-resource pointer, and its byte length |
 | `word` | 4 | packed data that can look like an address |
 | `nodedata` | 4 | a script syntax node's data word: plain bits, or the datum of the tag a tag-typed atom names (read as a datum when the loose tag holds a reference there; [haloscript.md](../hs/haloscript.md#syntax-node-wire-record)) |

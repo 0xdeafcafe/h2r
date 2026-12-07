@@ -25,12 +25,20 @@
 //! device cannot hold, or a scene it cannot carry, runs on the CPU
 //! ([`paths::bake_page`]) with one line saying why. [`bake_with_tail`]
 //! runs them on the CPU with any [`Tail`]: it is the oracle.
+//!
+//! The memory profile ([`Memory`]) bounds the page groups ([`Bounds`])
+//! and, above `low`, runs a group's shade, sun layers and finish on a
+//! thread of their own beside the next group's raster, visibility and
+//! paths. The pages come out in order and each is baked as it is alone,
+//! so every profile makes the same bundle.
 use crate::accumulate::{SunInput, sun_layer};
 use crate::finish::{self, Options};
 use crate::flat;
 use crate::gpu::Tracer;
 use crate::gpu_paths::{self, PathTracer, SkyTable};
 use crate::mask::Masks;
+use crate::memory::Memory;
+use crate::page_fill::PageFill;
 use crate::paths::{self, Dark, Lights, Look, Plan, Scene, SolvedTail, Tail};
 use crate::receivers::{self, Mesh, Rasteriser};
 use crate::shade;
@@ -42,7 +50,7 @@ use anyhow::{Result, ensure};
 use content_hash::Sha256;
 use level_packs::lightmap_bundle::{self, Basis, Bundle, Manifest, Sun, Transfer};
 use content::lightmap_recipe::{self as recipe, Recipe};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Bumped whenever the bake's output changes for the same inputs; part of
 /// the state hash.
@@ -181,6 +189,9 @@ pub struct BspInput<'a> {
     /// The same sky as the GPU's paths read it; `None` keeps the paths on
     /// the CPU, which read `sky`.
     pub sky_table: Option<SkyTable<'a>>,
+    /// The fit's fill in page units, times the recipe's `fill`, added to
+    /// each page's `ambient` (`page_fill`); `None` bakes the sources alone.
+    pub fill: Option<&'a PageFill>,
 }
 
 /// What a bake made and what it took.
@@ -210,21 +221,61 @@ pub struct Baked {
     pub skyless_texels: u64,
     /// The bytes the pages' `shade` layers hold ([`settle_shades`]).
     pub shade_bytes: u64,
+    /// The memory profile it ran under.
+    pub memory: Memory,
+    /// Where its time went.
+    pub phases: Phases,
 }
 
-/// The most a group of pages may hold while its paths run
-/// ([`group_bytes`]). A group of half-covered pages still fills a chunk of
-/// paths under it, so the GPU's passes stay as few.
-pub const GROUP_BYTES: usize = 384 << 20;
+/// The most a group of pages may hold while its paths run under
+/// [`Memory::Low`] ([`group_bytes`]). A group of half-covered pages still
+/// fills a chunk of paths under it, so the GPU's passes stay as few.
+pub const GROUP_BYTES: usize = Memory::Low.group_bytes();
+
+/// What bounds a page group ([`joins`]): the bytes it holds, its covered
+/// texels (one chunk of paths, within the device's bindings) and the
+/// read-back buffers its passes in flight map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bounds {
+    /// The most the group holds ([`group_bytes`]).
+    pub bytes: usize,
+    /// The most covered texels (`gpu_paths::PathTracer::group_covered`).
+    pub covered: usize,
+    /// The bytes of the passes' read-back buffers mapped at once.
+    pub read_back: usize,
+}
+
+impl Bounds {
+    /// [`Memory::Low`]'s bounds where the device takes a whole chunk of
+    /// paths: [`GROUP_BYTES`], [`gpu_paths::CHUNK`] covered texels and one
+    /// pass in flight.
+    pub const LOW: Bounds = Bounds {
+        bytes: GROUP_BYTES,
+        covered: gpu_paths::CHUNK,
+        read_back: gpu_paths::READ_BACK_BYTES,
+    };
+
+    /// `memory`'s bounds where a group holds at most `covered` covered
+    /// texels and the passes run `chunk` paths at once (the path tracer's
+    /// `group_covered` and `chunk`, which the device caps).
+    pub fn new(memory: Memory, covered: usize, chunk: usize) -> Self {
+        Bounds {
+            bytes: memory.group_bytes(),
+            covered,
+            read_back: memory.passes_in_flight() * chunk * gpu_paths::SAMPLE_BYTES,
+        }
+    }
+}
 
 /// What a group of pages with `texels` texels, `covered` of them covered,
 /// holds at most from its paths to its last page's finish, with `suns`
-/// suns. Held throughout: per texel its receiver, its footprint and each
-/// sun's `V`. On top, the most of four steps, which never overlap:
+/// suns, under `bounds`. Held throughout: per texel its receiver, its
+/// footprint and each sun's `V`. On top, the most of four steps, which
+/// never overlap within a group:
 ///
 /// - the GPU's paths: the covered texels' sums, their inputs on the
 ///   device, their places and picks, and the larger of an input block
-///   being written and a chunk's samples read back;
+///   being written and the samples mapped for the passes in flight;
 /// - the finish: the sums and every page's baked layers as `bake_pages`
 ///   hands them over, and a page's sun layers;
 /// - the CPU's paths (a page the GPU cannot take): its sums, its active
@@ -233,15 +284,17 @@ pub const GROUP_BYTES: usize = 384 << 20;
 ///   (`shade::WORK_BYTES`, whatever the page's size).
 ///
 /// The layers a page's steps make (its bundle page and shade layers) are
-/// the BSP's, held to the end, and not in this bound.
-pub fn group_bytes(texels: usize, covered: usize, suns: usize) -> usize {
+/// the BSP's, held to the end, and not in this bound. Where the memory
+/// profile overlaps groups ([`Memory::overlap`]), one group's finish and
+/// shade run beside the next group's paths: two groups' bounds at once.
+pub fn group_bytes(texels: usize, covered: usize, suns: usize, bounds: &Bounds) -> usize {
     let baked = std::mem::size_of::<[f32; 3]>() + 4 * std::mem::size_of::<[f32; 4]>() + 4;
     let held = texels * (std::mem::size_of::<crate::receivers::Texel>() + suns * 4)
         + crate::receivers::Footprints::bytes(texels, covered);
     let sums = crate::accumulate::Accumulator::covered_bytes(texels, covered);
     let gpu = sums
         + covered * (gpu_paths::TEXEL_IN_BYTES + 2 * std::mem::size_of::<usize>() + 4)
-        + gpu_paths::UPLOAD_BYTES.max(gpu_paths::READ_BACK_BYTES);
+        + gpu_paths::UPLOAD_BYTES.max(bounds.read_back);
     let finish = sums + texels * (baked + suns * std::mem::size_of::<[f32; 4]>());
     let cpu = sums
         + covered * (std::mem::size_of::<usize>() + std::mem::size_of::<Option<crate::paths::Sample>>())
@@ -251,12 +304,64 @@ pub fn group_bytes(texels: usize, covered: usize, suns: usize) -> usize {
 }
 
 /// Whether a page of `texels` texels, `covered` covered, joins a group
-/// that holds `held` of each: the group stays within one chunk of paths
-/// and [`GROUP_BYTES`]. An empty group takes any page.
-pub fn joins(held: (usize, usize), texels: usize, covered: usize, suns: usize) -> bool {
+/// that holds `held` of each: the group stays within `bounds`' covered
+/// texels and bytes. An empty group takes any page.
+pub fn joins(held: (usize, usize), texels: usize, covered: usize, suns: usize, bounds: &Bounds) -> bool {
     held == (0, 0)
-        || (held.1 + covered <= gpu_paths::CHUNK
-            && group_bytes(held.0 + texels, held.1 + covered, suns) <= GROUP_BYTES)
+        || (held.1 + covered <= bounds.covered
+            && group_bytes(held.0 + texels, held.1 + covered, suns, bounds) <= bounds.bytes)
+}
+
+/// Where a bake's time went (the `phases` line `h2 lighting lightmaps`
+/// prints). Shade, CPU paths and finish run beside the next group's
+/// steps where the profile overlaps groups, so the steps can sum past the
+/// bake's seconds; `waited` is the time the next group stood waiting for
+/// them.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Phases {
+    /// The scene flattened, the tracer's and the paths' pipelines.
+    pub setup: Duration,
+    /// Pages rasterised into their texels.
+    pub raster: Duration,
+    /// Receivers resolved (`receivers::resolve`).
+    pub receivers: Duration,
+    /// The suns' visibility traced (`sun::visibility_pages`).
+    pub sun: Duration,
+    /// The GPU's paths, inputs to sums.
+    pub paths: Duration,
+    /// The paths of pages the GPU could not take, on the CPU.
+    pub cpu_paths: Duration,
+    /// The shade layers (`shade::bake_page`).
+    pub shade: Duration,
+    /// The sun layers and the finish (`finish::finish`).
+    pub finish: Duration,
+    /// Waiting for the group before's shade and finish.
+    pub waited: Duration,
+    /// The shade layers' densities settled ([`settle_shades`]).
+    pub settle: Duration,
+    /// Groups of pages the paths ran in.
+    pub groups: usize,
+}
+
+impl std::fmt::Display for Phases {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = |d: Duration| d.as_secs_f64();
+        write!(
+            f,
+            "setup {:.2} s, raster {:.2} s, receivers {:.2} s, sun {:.2} s, paths {:.2} s, cpu paths {:.2} s, shade {:.2} s, finish {:.2} s, waited {:.2} s, settle {:.2} s; {} groups",
+            s(self.setup),
+            s(self.raster),
+            s(self.receivers),
+            s(self.sun),
+            s(self.paths),
+            s(self.cpu_paths),
+            s(self.shade),
+            s(self.finish),
+            s(self.waited),
+            s(self.settle),
+            self.groups
+        )
+    }
 }
 
 /// A page rasterised, its sun layers and paths not yet made.
@@ -265,13 +370,132 @@ struct Pending {
     page: crate::receivers::Page,
 }
 
-/// Bakes one BSP. `cache` is its transport and the fitted baseline's
-/// surfel radiance (`cache::Baseline::surfels` as `Solved::surfel`);
-/// without it the paths end dark, with one line on stderr saying so. The
-/// paths run on the GPU when `input.sky_table` is given, else on the CPU.
+/// What a group's last steps read: everything but the group itself, all
+/// shared with the thread that runs them beside the next group.
+struct Finishing<'s, 'a, 'w> {
+    scene: &'s Scene<'a, 'w>,
+    tracer: &'s Tracer,
+    mesh: &'s Mesh,
+    suns: &'s [SunBake],
+    sun_params: &'s [SunParams],
+    shade_cap: u32,
+    tier: Tier,
+    fill: Option<&'s PageFill>,
+}
+
+/// What a group's last steps made: its pages and their shade, in order.
+#[derive(Default)]
+struct Finished {
+    pages: Vec<(lightmap_bundle::Page, Option<shade::Want>)>,
+    gpu_pages: usize,
+    samples: u64,
+    cpu_paths: Duration,
+    shade: Duration,
+    finish: Duration,
+}
+
+impl Finishing<'_, '_, '_> {
+    /// Each page of `group` in turn: its paths on the CPU where the GPU's
+    /// are `None`, its shade, its sun layers and its finish. `visible` is
+    /// each sun's `V` over the group's pages, `baked` each page's paths.
+    fn run(
+        &self,
+        group: Vec<Pending>,
+        visible: Vec<Vec<Vec<f32>>>,
+        baked: Vec<Option<crate::accumulate::BakedPage>>,
+    ) -> Finished {
+        let trace = |rays: &[flat::Ray]| self.tracer.trace(rays);
+        let mut out = Finished::default();
+        for (k, (w, on_gpu)) in group.into_iter().zip(baked).enumerate() {
+            out.gpu_pages += usize::from(on_gpu.is_some());
+            let started = Instant::now();
+            let mut baked = on_gpu
+                .unwrap_or_else(|| paths::bake_page(self.scene, self.mesh, &w.page, self.tier.plan(), None));
+            out.cpu_paths += started.elapsed();
+            if let Some(fill) = self.fill {
+                fill.apply(&w.page, &mut baked);
+            }
+            out.samples += baked.samples;
+            let v: Vec<&[f32]> = visible.iter().map(|s| s[k].as_slice()).collect();
+            let started = Instant::now();
+            let shaded = shade::bake_page(&trace, self.mesh, &w.page, &v, self.sun_params, self.shade_cap);
+            out.shade += started.elapsed();
+            let started = Instant::now();
+            let layers: Vec<Vec<[f32; 4]>> = self
+                .suns
+                .iter()
+                .zip(&v)
+                .map(|(s, &visibility)| {
+                    sun_layer(
+                        &w.page,
+                        SunInput {
+                            direction: s.direction,
+                            visibility,
+                        },
+                    )
+                })
+                .collect();
+            let mut page = finish::finish(&w.page, &baked, &layers, Options::default());
+            out.finish += started.elapsed();
+            let want = shaded.as_ref().map(|s| shade::Want {
+                crop: s.shade.crop,
+                density: s.density,
+                edge: s.edge,
+            });
+            page.shade = shaded.map(|s| s.shade);
+            out.pages.push((page, want));
+        }
+        out
+    }
+}
+
+/// The pages finished so far, in order, and what their steps counted.
+#[derive(Default)]
+struct Done {
+    pages: Vec<lightmap_bundle::Page>,
+    wants: Vec<Option<shade::Want>>,
+    gpu_pages: usize,
+    samples: u64,
+}
+
+impl Done {
+    fn take(&mut self, f: Finished, phases: &mut Phases) {
+        for (page, want) in f.pages {
+            self.pages.push(page);
+            self.wants.push(want);
+        }
+        self.gpu_pages += f.gpu_pages;
+        self.samples += f.samples;
+        phases.cpu_paths += f.cpu_paths;
+        phases.shade += f.shade;
+        phases.finish += f.finish;
+    }
+}
+
+/// Bakes one BSP under the memory profile `memory`. `cache` is its
+/// transport and the fitted baseline's surfel radiance
+/// (`cache::Baseline::surfels` as `Solved::surfel`); without it the paths
+/// end dark, with one line on stderr saying so. The paths run on the GPU
+/// when `input.sky_table` is given, else on the CPU. Every profile bakes
+/// the same bundle.
 pub fn bake_bsp(
     input: &BspInput,
     tier: Tier,
+    memory: Memory,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    cache: Option<(&Transport, &Solved)>,
+) -> Result<Baked> {
+    bake_bsp_within(input, tier, memory, None, device, queue, cache)
+}
+
+/// [`bake_bsp`] with the page groups held within `bounds` in place of the
+/// profile's: the tests' way to bake one BSP in many groups and in one.
+pub fn bake_bsp_within(
+    input: &BspInput,
+    tier: Tier,
+    memory: Memory,
+    bounds: Option<Bounds>,
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     cache: Option<(&Transport, &Solved)>,
@@ -287,7 +511,15 @@ pub fn bake_bsp(
             (&Dark as &dyn Tail, "dark")
         }
     };
-    bake(input, tier, device, queue, tail, Some(cache), tail_name)
+    let how = How {
+        tier,
+        memory,
+        bounds,
+        tail,
+        gpu: Some(cache),
+        tail_name,
+    };
+    bake(input, &how, device, queue)
 }
 
 /// [`bake_bsp`] with the paths' tail given, the paths on the CPU.
@@ -299,23 +531,35 @@ pub fn bake_with_tail(
     tail: &dyn Tail,
     tail_name: &'static str,
 ) -> Result<Baked> {
-    bake(input, tier, device, queue, tail, None, tail_name)
+    let how = How {
+        tier,
+        memory: Memory::Low,
+        bounds: None,
+        tail,
+        gpu: None,
+        tail_name,
+    };
+    bake(input, &how, device, queue)
 }
 
-/// The bake. `gpu` is `Some(cache)` to run the paths on the GPU, ending in
-/// that cache's solve; `tail` is the CPU's, for the pages the GPU cannot
-/// take.
-fn bake(
-    input: &BspInput,
+/// How [`bake`] runs. `gpu` is `Some(cache)` to run the paths on the GPU,
+/// ending in that cache's solve; `tail` is the CPU's, for the pages the
+/// GPU cannot take.
+struct How<'a> {
     tier: Tier,
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    tail: &dyn Tail,
-    gpu: Option<Option<(&Transport, &Solved)>>,
+    memory: Memory,
+    bounds: Option<Bounds>,
+    tail: &'a dyn Tail,
+    gpu: Option<Option<(&'a Transport, &'a Solved)>>,
     tail_name: &'static str,
-) -> Result<Baked> {
+}
+
+/// The bake.
+fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue) -> Result<Baked> {
     let started = Instant::now();
+    let (tier, memory) = (how.tier, how.memory);
     ensure!(!input.pages.is_empty(), "the BSP has no lightmap pages");
+    let mut phases = Phases::default();
     let scene_gpu = flat::Scene::new(&input.world.tris, &input.world.bvh, input.masks);
     let tracer = Tracer::new(device, queue, &scene_gpu);
     let rasteriser = Rasteriser::new(device, queue);
@@ -340,11 +584,11 @@ fn bake(
         sources: &sources,
         lights: &lights,
         looks: &looks,
-        tail,
+        tail: how.tail,
         sky: input.sky,
     };
     let where_ = format!("light bake: {} BSP {}", input.map, input.bsp);
-    let path_tracer = match (gpu, &input.sky_table) {
+    let path_tracer = match (how.gpu, &input.sky_table) {
         (None, _) => None,
         (Some(_), None) => {
             eprintln!("{where_}: no sky table; the paths run on the CPU");
@@ -360,7 +604,7 @@ fn bake(
                 sky,
             };
             match PathTracer::new(&tracer, &inputs) {
-                Ok(p) => Some(p),
+                Ok(p) => Some(p.with_memory(memory)),
                 Err(e) => {
                     eprintln!("{where_}: {e:#}; the paths run on the CPU");
                     None
@@ -368,15 +612,13 @@ fn bake(
             }
         }
     };
+    phases.setup = started.elapsed();
+    let bounds = how.bounds.unwrap_or_else(|| match &path_tracer {
+        Some(p) => Bounds::new(memory, p.group_covered(), p.chunk()),
+        None => Bounds::new(memory, gpu_paths::CHUNK, gpu_paths::CHUNK),
+    });
     let density = tier.density(input.recipe);
-    let (mut texels, mut samples, mut gpu_pages) = (0u64, 0u64, 0usize);
-    let (mut held_footprints, mut edge_texels) = (0u64, 0u64);
-    let mut pages = Vec::new();
-    // Pages wait in a group until their covered texels would pass one
-    // chunk of paths (or their texels a bound on the memory they hold),
-    // so the GPU's passes take many small pages a submission.
-    let mut group: Vec<Pending> = Vec::new();
-    let (mut group_covered, mut group_texels) = (0usize, 0usize);
+    let (mut texels, mut held_footprints, mut edge_texels) = (0u64, 0u64, 0u64);
     let sun_params: Vec<SunParams> = input
         .suns
         .iter()
@@ -385,103 +627,130 @@ fn bake(
             ..SunParams::new(s.direction, tier.sun_rays())
         })
         .collect();
-    let shade_cap = u32::from(input.recipe.shade_density);
-    // Each page's shade as baked, beside `pages`: the picker weighs them
-    // once every page is in.
-    let mut wants: Vec<Option<shade::Want>> = Vec::new();
-    let mut flush = |group: &mut Vec<Pending>, pages: &mut Vec<lightmap_bundle::Page>| {
+    let finishing = Finishing {
+        scene: &scene,
+        tracer: &tracer,
+        mesh: input.mesh,
+        suns: input.suns,
+        sun_params: &sun_params,
+        shade_cap: u32::from(input.recipe.shade_density),
+        tier,
+        fill: input.fill,
+    };
+    // A group's suns' visibility in shared batches, then its paths; the
+    // sun layers and the shade wait for the paths, a page at a time after
+    // them ([`Finishing::run`]), so the paths' window holds only `V`
+    // ([`group_bytes`]).
+    let head = |group: &[Pending], phases: &mut Phases| {
         let refs: Vec<&crate::receivers::Page> = group.iter().map(|w| &w.page).collect();
-        // Each sun's visibility over the group's pages in shared batches.
+        let at = Instant::now();
         let visible: Vec<Vec<Vec<f32>>> = sun_params
             .iter()
             .map(|params| sun::visibility_pages(&tracer, input.mesh, &refs, params))
             .collect();
-        // The sun layers and the shade wait for the paths, a page at a
-        // time after them, so the paths' window holds only `V`
-        // ([`group_bytes`]).
+        phases.sun += at.elapsed();
+        let at = Instant::now();
         let baked: Vec<Option<crate::accumulate::BakedPage>> = match &path_tracer {
-            Some(p) if !group.is_empty() => {
-                match p.bake_pages(input.mesh, &refs, tier.plan()) {
-                    Ok(b) => b.into_iter().map(Some).collect(),
-                    // A group over the device's limits: each page alone, as
-                    // a page is baked by itself.
-                    Err(_) => group
-                        .iter()
-                        .map(|w| {
-                            p.bake_page(input.mesh, &w.page, tier.plan(), None)
-                                .inspect_err(|e| {
-                                    eprintln!(
-                                        "{where_}: page {}: {e:#}; its paths run on the CPU",
-                                        w.index
-                                    )
-                                })
-                                .ok()
-                        })
-                        .collect(),
-                }
-            }
-            _ => group.iter().map(|_| None).collect(),
+            Some(p) => match p.bake_pages(input.mesh, &refs, tier.plan()) {
+                Ok(b) => b.into_iter().map(Some).collect(),
+                // A group over the device's limits: each page alone, as
+                // a page is baked by itself.
+                Err(_) => group
+                    .iter()
+                    .map(|w| {
+                        p.bake_page(input.mesh, &w.page, tier.plan(), None)
+                            .inspect_err(|e| {
+                                eprintln!("{where_}: page {}: {e:#}; its paths run on the CPU", w.index)
+                            })
+                            .ok()
+                    })
+                    .collect(),
+            },
+            None => group.iter().map(|_| None).collect(),
         };
-        drop(refs);
-        let trace = |rays: &[flat::Ray]| tracer.trace(rays);
-        for (k, (w, on_gpu)) in group.drain(..).zip(baked).enumerate() {
-            gpu_pages += usize::from(on_gpu.is_some());
-            let baked = on_gpu
-                .unwrap_or_else(|| paths::bake_page(&scene, input.mesh, &w.page, tier.plan(), None));
-            samples += baked.samples;
-            let v: Vec<&[f32]> = visible.iter().map(|s| s[k].as_slice()).collect();
-            let shaded = shade::bake_page(&trace, input.mesh, &w.page, &v, &sun_params, shade_cap);
-            let layers: Vec<Vec<[f32; 4]>> = input
-                .suns
-                .iter()
-                .zip(&v)
-                .map(|(s, &visibility)| {
-                    sun_layer(
-                        &w.page,
-                        SunInput {
-                            direction: s.direction,
-                            visibility,
-                        },
-                    )
-                })
-                .collect();
-            let mut page = finish::finish(&w.page, &baked, &layers, Options::default());
-            wants.push(shaded.as_ref().map(|s| shade::Want {
-                crop: s.shade.crop,
-                density: s.density,
-                edge: s.edge,
-            }));
-            page.shade = shaded.map(|s| s.shade);
-            pages.push(page);
-        }
+        phases.paths += at.elapsed();
+        (visible, baked)
     };
-    for spec in input.pages {
-        let size = spec.size.map(|s| s * density);
-        let mut page = rasteriser.page(input.mesh, spec.index, size);
-        edge_texels += receivers::resolve(input.mesh, &mut page, &|rays: &[flat::Ray]| tracer.trace(rays)) as u64;
-        let covered = page.covered();
-        texels += covered as u64;
-        held_footprints += crate::receivers::held_footprints(input.mesh, &page) as u64;
-        if !group.is_empty()
-            && !joins((group_texels, group_covered), page.texels.len(), covered, input.suns.len())
-        {
-            flush(&mut group, &mut pages);
-            (group_covered, group_texels) = (0, 0);
+    let mut done = Done::default();
+    std::thread::scope(|s| {
+        // The group before's last steps, running beside this group's.
+        let mut behind: Option<std::thread::ScopedJoinHandle<'_, Finished>> = None;
+        let mut flush = |group: &mut Vec<Pending>, phases: &mut Phases, done: &mut Done| {
+            if group.is_empty() {
+                return;
+            }
+            let group = std::mem::take(group);
+            let (visible, baked) = head(&group, phases);
+            phases.groups += 1;
+            if let Some(h) = behind.take() {
+                let at = Instant::now();
+                let f = h.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+                phases.waited += at.elapsed();
+                done.take(f, phases);
+            }
+            let finishing = &finishing;
+            if memory.overlap() {
+                behind = Some(s.spawn(move || finishing.run(group, visible, baked)));
+            } else {
+                done.take(finishing.run(group, visible, baked), phases);
+            }
+        };
+        // Pages wait in a group until their covered texels would pass
+        // one chunk of paths (or their bytes the profile's bound), so the
+        // GPU's passes take many small pages a submission.
+        let mut group: Vec<Pending> = Vec::new();
+        let (mut group_covered, mut group_texels) = (0usize, 0usize);
+        for spec in input.pages {
+            let size = spec.size.map(|s| s * density);
+            let at = Instant::now();
+            let mut page = rasteriser.page(input.mesh, spec.index, size);
+            phases.raster += at.elapsed();
+            let at = Instant::now();
+            edge_texels += receivers::resolve(input.mesh, &mut page, &|rays: &[flat::Ray]| tracer.trace(rays)) as u64;
+            phases.receivers += at.elapsed();
+            let covered = page.covered();
+            texels += covered as u64;
+            held_footprints += crate::receivers::held_footprints(input.mesh, &page) as u64;
+            if !group.is_empty()
+                && !joins(
+                    (group_texels, group_covered),
+                    page.texels.len(),
+                    covered,
+                    input.suns.len(),
+                    &bounds,
+                )
+            {
+                flush(&mut group, &mut phases, &mut done);
+                (group_covered, group_texels) = (0, 0);
+            }
+            group_covered += covered;
+            group_texels += page.texels.len();
+            group.push(Pending {
+                index: spec.index,
+                page,
+            });
+            if path_tracer.is_none() {
+                flush(&mut group, &mut phases, &mut done);
+                (group_covered, group_texels) = (0, 0);
+            }
         }
-        group_covered += covered;
-        group_texels += page.texels.len();
-        group.push(Pending {
-            index: spec.index,
-            page,
-        });
-        if path_tracer.is_none() {
-            flush(&mut group, &mut pages);
-            (group_covered, group_texels) = (0, 0);
+        flush(&mut group, &mut phases, &mut done);
+        if let Some(h) = behind.take() {
+            let at = Instant::now();
+            let f = h.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+            phases.waited += at.elapsed();
+            done.take(f, &mut phases);
         }
-    }
-    flush(&mut group, &mut pages);
-    drop(flush);
+    });
+    let Done {
+        mut pages,
+        wants,
+        gpu_pages,
+        samples,
+    } = done;
+    let at = Instant::now();
     let shade_bytes = settle_shades(&mut pages, &wants, input.suns.len(), shade::BYTE_LIMIT);
+    phases.settle = at.elapsed();
     let scale = density as u8;
     let state_hash = input.state_hash;
     let mut manifest = Manifest::new(
@@ -511,12 +780,14 @@ fn bake(
         texels,
         samples,
         seconds: started.elapsed().as_secs_f64(),
-        tail: tail_name,
+        tail: how.tail_name,
         gpu_pages,
         held_footprints,
         edge_texels,
         skyless_texels: path_tracer.as_ref().map_or(0, PathTracer::skyless),
         shade_bytes,
+        memory,
+        phases,
     })
 }
 

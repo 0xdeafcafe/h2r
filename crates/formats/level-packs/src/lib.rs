@@ -10,6 +10,7 @@
 //!
 //! Nothing here holds game data: the tests use synthetic levels.
 pub mod lightmap_bundle;
+pub mod live_bounce;
 pub mod relight;
 pub mod texture_pack;
 pub mod water_pack;

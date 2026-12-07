@@ -1,6 +1,6 @@
 # Lighting tiers: what Retail, Vibey and Dynamic draw next
 
-Status: Design. Slice 1, leak-free receivers, is built and has tests written but not yet run, nor a lab bake: the first three rows and the mip row of "No leaks, no seams", and the receivers' smooth normals ("Smooth normals"), in `receivers.rs`, `sun.rs`, `paths.rs`, `gpu_paths.rs` and `finish.rs`. Slice 2, the shade layer baked, is built with its tests written but not yet run, nor a lab bake: "The bake's steps", "Density per page" and the shade layer's crop in `shade.rs` and `bsp.rs`, bundle version 3 in `lightmap_bundle.rs`, with `BAKE_VERSION` 8 (7: a texel's sky looked up off its surface; 8: a texel above the play space takes the main sky, [gpu-paths.md](gpu-paths.md)). The other slices are not built.
+Status: Design. Slice 1, leak-free receivers, is built and has tests written but not yet run, nor a lab bake: the first three rows and the mip row of "No leaks, no seams", and the receivers' smooth normals ("Smooth normals"), in `receivers.rs`, `sun.rs`, `paths.rs`, `gpu_paths.rs` and `finish.rs`. Slice 2, the shade layer baked, is built with its tests written but not yet run, nor a lab bake: "The bake's steps", "Density per page" and the shade layer's crop in `shade.rs` and `bsp.rs`, bundle version 3 in `lightmap_bundle.rs`. Row 10's first piece, the live sun's bounce ([live-bounce.md](live-bounce.md)), is built with tests written but not yet run. `BAKE_VERSION` is 11 (7: a texel's sky looked up off its surface; 8: a texel above the play space takes the main sky, [gpu-paths.md](gpu-paths.md); 9: the live bounce file beside each bundle; 10: the bake draws the fit's fill, [gpu-lightmaps.md](gpu-lightmaps.md), "Units"; 11: the live bounce's taps cross facing cells, [live-bounce.md](live-bounce.md), "Taps"). The other slices are not built.
 Code: `crates/tools/light-bake/src/` (`receivers.rs`, `sun.rs`, `shade.rs`, `finish.rs`, `bsp.rs`), `crates/formats/level-packs/src/lightmap_bundle.rs` (and `lightmap_bundle/irradiance.rs`, the arm's shade on the CPU), `crates/formats/content/src/lightmap_recipe.rs`, `crates/formats/shaders/src/psh/wgsl.rs` (`lightmap_arm`, `xps_sun_lit`, `LightmapArmBlock`), `crates/engine/native-render/src/` (`bundle_world.rs`, `sun_world.rs`, `contact_ao.rs`), `crates/extensions/game-render/src/lightmap_state.rs`.
 Switch: none of its own. The Lighting and Lightmaps rows ([graphics-options.md](../post/graphics-options.md)), listed in [switches.md](../../../runtime/switches.md).
 
@@ -58,7 +58,7 @@ BSPs is over 51% covered.
 | Bundle bytes a BSP, Quest | 48 MB (**Design**) | the same picker, with `shade` capped at 2x |
 | A layer's edge | 4096 texels | the picker clamps a page's density to it |
 | Bake footprint | 12 GiB, not raised ([lab-bakes.md](../../../apps/cli/lab-bakes.md)) | the transport sets the peak, 6.8 GB on 05a; this design adds under 200 MB |
-| Working memory a page group | `bsp::GROUP_BYTES`, 384 MiB | the shade step runs a page at a time after its group's paths, a strip of rows at a time, in `bsp::group_bytes` as `shade::WORK_BYTES` (112 MiB) whatever the page's size; its layers, 2 bytes a shade texel a sun, are the bundle's |
+| Working memory a page group | the memory profile's (`memory::Memory::group_bytes`): 384 MiB under `low` (`bsp::GROUP_BYTES`), 768 MiB under `balanced`, 2 GiB under `high`, two groups at once above `low` ([gpu-paths.md](gpu-paths.md#memory-profiles)) | the shade step runs a page at a time after its group's paths, a strip of rows at a time, in `bsp::group_bytes` as `shade::WORK_BYTES` (112 MiB) whatever the page's size; its layers, 2 bytes a shade texel a sun, are the bundle's |
 | Bake time a BSP | the transport's, about 110 s on 05a BSP 0 | the new steps add under 5 s (**Estimate**, "The shade layer") |
 
 In VR the Retail and Vibey tiers add one texture fetch a lit pixel and no
@@ -313,7 +313,7 @@ to 3 ms. Slice 0 measures them.
 | 7 | Sun shafts | a quarter-resolution march of 16 steps through both cascade arrays, weighted by the level's fog, upsampled by depth; the clouds' `fs_shafts` stays for the sky | mid | twice; off in VR until measured | mid: banding with no temporal pass |
 | 8 | Bounce follows the sun's strength | `ambient * (1 - bounce + bounce * r)`, `r` the live sun's scale times the cloud term's mean | none | none | low; right for strength, wrong for a turned sun |
 | 9 | Specular occlusion | layer 8's cube fetch scaled by `max(sky, shade)` | low | low | high: layer 8's passes carry no lightmap coordinates on every family |
-| 10 | Relit transport ([live-gi.md](live-gi.md), G2 to G5) | the bounce solved each tick from the live sun and lights | high, a tick not a frame | shared | high: behind live-gi.md's checkpoint, which the fit has not met |
+| 10 | Relit transport ([live-gi.md](live-gi.md), G2 to G5) | the bounce solved each tick from the live sun and lights; built for the first sun's bounce alone ([live-bounce.md](live-bounce.md): `ambient` plus the change of the live bounce, settled when the sun stops) | low for the sun's bounce (**Estimate** 0.1 to 0.3 ms while the sun moves, none when still); high for the rest | shared | high for the rest: behind live-gi.md's checkpoint, which the fit has not met |
 
 Sky-light occlusion is the `sky` channel. On a static level it is already
 inside `ambient`, so alone it draws nothing new; rows 4, 8 and 9 read it.
@@ -322,7 +322,9 @@ ground is small beside its cost.
 
 Rows 1 to 6 are the tier. Row 7 is the showpiece on 05a's forest and is
 built after the VR numbers are in. Row 10 is what a sun that turns through
-a day needs, and stays parked until the owner asks for that.
+a day needs: its first piece moves the first sun's bounce with the live
+sun (Studio's drag, scripts, `render.sun`), and the rest stays parked
+until the owner asks for it.
 
 | Rule | Why |
 |---|---|

@@ -5,6 +5,17 @@
 // the nearest covered hit in (after, limit], ties to the lower input index.
 // `after` is 0 for a ray from its origin; the transport sets it to a hit
 // the CPU's cutout let through, to go on past it (flat::Ray::after).
+//
+// Each node holds its two children's boxes (gpu::wide_nodes), so a visit
+// reads one node; the stack keeps each pushed child's entry distance, and
+// a child is passed over when it is popped beyond the nearest hit so far.
+// That is the test flat::Scene::closest makes on the child's own box at
+// the pop (its entry does not depend on the far end), so the walk visits
+// the same nodes in the same order and finds the same hit.
+//
+// `first_hit` (gpu::Tracer::record_any) stops at the first covered hit: for
+// shadow rays, which read only whether the ray met anything. It meets
+// one exactly when `main` does.
 
 struct Params {
     count: u32,
@@ -13,11 +24,18 @@ struct Params {
     materials: u32,
 }
 
-struct Node {
-    lo: vec3<f32>,
+// An inner node: its children `a` and `b` and their boxes. A leaf: `a`
+// its first triangle, `b` the count with LEAF set. The entry past the last
+// node holds the root's box in `alo`, `ahi`.
+struct Wide {
+    alo: vec3<f32>,
     a: u32,
-    hi: vec3<f32>,
+    ahi: vec3<f32>,
     b: u32,
+    blo: vec3<f32>,
+    pad0: u32,
+    bhi: vec3<f32>,
+    pad1: u32,
 }
 
 struct Triangle {
@@ -49,7 +67,7 @@ struct Hit {
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
-@group(0) @binding(1) var<storage, read> nodes: array<Node>;
+@group(0) @binding(1) var<storage, read> nodes: array<Wide>;
 @group(0) @binding(2) var<storage, read> tris: array<Triangle>;
 @group(0) @binding(3) var<storage, read> uvs: array<Uvs>;
 @group(0) @binding(4) var<storage, read> materials: array<vec4<u32>>;
@@ -83,9 +101,7 @@ fn axis(o: f32, d: f32, inv: f32, lo: f32, hi: f32, span: vec2<f32>) -> vec2<f32
 }
 
 // The box's entry distance, or -1 when it is missed or beyond `far`.
-fn slab(n: u32, o: vec3<f32>, d: vec3<f32>, inv: vec3<f32>, far: f32) -> f32 {
-    let lo = nodes[n].lo;
-    let hi = nodes[n].hi;
+fn slab(lo: vec3<f32>, hi: vec3<f32>, o: vec3<f32>, d: vec3<f32>, inv: vec3<f32>, far: f32) -> f32 {
     var span = vec2<f32>(0.0, far);
     span = axis(o.x, d.x, inv.x, lo.x, hi.x, span);
     span = axis(o.y, d.y, inv.y, lo.y, hi.y, span);
@@ -115,12 +131,7 @@ fn covers(material: u32, uv: vec2<f32>) -> bool {
     return (words[bit >> 5u] & (1u << (bit & 31u))) != 0u;
 }
 
-@compute @workgroup_size(64)
-fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
-    let i = (wg.y * params.groups_x + wg.x) * 64u + li;
-    if (i >= params.count) {
-        return;
-    }
+fn walk(i: u32, stop_at_first: bool) {
     let ray = rays[i];
     let o = ray.origin;
     let d = ray.dir;
@@ -133,17 +144,26 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) l
     var best_uv = vec2<f32>(0.0);
     var front = false;
     var stack: array<u32, STACK>;
+    var near: array<f32, STACK>;
     var sp = 0u;
     if (params.nodes > 0u) {
-        stack[0] = 0u;
-        sp = 1u;
+        let root = nodes[params.nodes];
+        let e = slab(root.alo, root.ahi, o, d, inv, far);
+        if (e >= 0.0) {
+            stack[0] = 0u;
+            near[0] = e;
+            sp = 1u;
+        }
     }
-    while (sp > 0u) {
+    var found = false;
+    while (sp > 0u && !found) {
         sp = sp - 1u;
-        let n = nodes[stack[sp]];
-        if (slab(stack[sp], o, d, inv, far) < 0.0) {
+        // Its box starts past the nearest hit: the miss the pop's slab
+        // test gives it.
+        if (near[sp] > far) {
             continue;
         }
+        let n = nodes[stack[sp]];
         if ((n.b & LEAF) != 0u) {
             let end = n.a + (n.b & ~LEAF);
             for (var k = n.a; k < end; k = k + 1u) {
@@ -182,25 +202,35 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) l
                 best = tri.index;
                 best_uv = vec2<f32>(u, v);
                 front = det > 0.0;
+                if (stop_at_first) {
+                    found = true;
+                    break;
+                }
             }
         } else {
-            let ta = slab(n.a, o, d, inv, far);
-            let tb = slab(n.b, o, d, inv, far);
+            let ta = slab(n.alo, n.ahi, o, d, inv, far);
+            let tb = slab(n.blo, n.bhi, o, d, inv, far);
             // The farther goes on first, so the nearer is walked first.
             if (ta >= 0.0 && tb >= 0.0) {
                 if (ta <= tb) {
                     stack[sp] = n.b;
+                    near[sp] = tb;
                     stack[sp + 1u] = n.a;
+                    near[sp + 1u] = ta;
                 } else {
                     stack[sp] = n.a;
+                    near[sp] = ta;
                     stack[sp + 1u] = n.b;
+                    near[sp + 1u] = tb;
                 }
                 sp = sp + 2u;
             } else if (ta >= 0.0) {
                 stack[sp] = n.a;
+                near[sp] = ta;
                 sp = sp + 1u;
             } else if (tb >= 0.0) {
                 stack[sp] = n.b;
+                near[sp] = tb;
                 sp = sp + 1u;
             }
         }
@@ -215,4 +245,28 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) l
         out.uv = best_uv;
     }
     hits[i] = out;
+}
+
+fn ray_index(wg: vec3<u32>, li: u32) -> u32 {
+    return (wg.y * params.groups_x + wg.x) * 64u + li;
+}
+
+// The nearest covered hit.
+@compute @workgroup_size(64)
+fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
+    let i = ray_index(wg, li);
+    if (i >= params.count) {
+        return;
+    }
+    walk(i, false);
+}
+
+// The first covered hit met: whether the ray meets anything.
+@compute @workgroup_size(64)
+fn first_hit(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
+    let i = ray_index(wg, li);
+    if (i >= params.count) {
+        return;
+    }
+    walk(i, true);
 }

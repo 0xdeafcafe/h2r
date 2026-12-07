@@ -100,7 +100,7 @@ fn corners(camera: &RenderCamera, d: f32) -> [[f32; 3]; 4] {
 }
 
 /// The light's axes: `u` and `v` across the map, `w` away from the sun.
-fn light_axes(to_sun: [f32; 3]) -> ([f32; 3], [f32; 3], [f32; 3]) {
+pub(crate) fn light_axes(to_sun: [f32; 3]) -> ([f32; 3], [f32; 3], [f32; 3]) {
     let w = unit([-to_sun[0], -to_sun[1], -to_sun[2]]).unwrap_or([0.0, 0.0, -1.0]);
     let reference = if w[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
     let u = unit(cross(reference, w)).unwrap_or([1.0, 0.0, 0.0]);

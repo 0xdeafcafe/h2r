@@ -25,8 +25,9 @@ pub const COSINE_FLOOR: f32 = 0.1;
 /// The scale of the stored vectors: the layout's `s`.
 pub const SH_SCALE: f32 = 4.0;
 
+/// A texel's samples summed.
 #[derive(Clone, Copy, Debug, Default)]
-struct Sums {
+pub(crate) struct Sums {
     n: u32,
     radiance: V3,
     /// `L_c * w / max(w.z, FLOOR)` per channel.
@@ -126,17 +127,13 @@ impl Accumulator {
 
     pub fn add(&mut self, i: usize, s: &Sample) {
         let r = self.row(i).expect("samples only for a texel with sums");
-        let a = &mut self.sums[r];
-        a.n += 1;
-        a.back += s.buried as u32;
-        a.radiance = add(a.radiance, s.radiance);
-        let w = scale(s.dir, 1.0 / s.dir[2].max(COSINE_FLOOR));
-        for c in 0..3 {
-            a.flux[c] = add(a.flux[c], scale(w, s.radiance[c]));
-        }
-        let e = (std::f32::consts::PI * luminance(s.radiance)) as f64;
-        a.lum += e;
-        a.lum2 += e * e;
+        add_to(&mut self.sums[r], s);
+    }
+
+    /// The rows of sums: with [`Accumulator::covered`], the covered
+    /// texels' in page order.
+    pub(crate) fn rows_mut(&mut self) -> &mut [Sums] {
+        &mut self.sums
     }
 
     pub fn count(&self, i: usize) -> u32 {
@@ -233,4 +230,18 @@ pub fn sun_layer(page: &Page, s: SunInput) -> Vec<[f32; 4]> {
             [dot(d, t), dot(d, b), dot(d, nrm), vis]
         })
         .collect()
+}
+
+/// Adds sample `s` to sums `a`: [`Accumulator::add`]'s step.
+pub(crate) fn add_to(a: &mut Sums, s: &Sample) {
+    a.n += 1;
+    a.back += s.buried as u32;
+    a.radiance = add(a.radiance, s.radiance);
+    let w = scale(s.dir, 1.0 / s.dir[2].max(COSINE_FLOOR));
+    for c in 0..3 {
+        a.flux[c] = add(a.flux[c], scale(w, s.radiance[c]));
+    }
+    let e = (std::f32::consts::PI * luminance(s.radiance)) as f64;
+    a.lum += e;
+    a.lum2 += e * e;
 }

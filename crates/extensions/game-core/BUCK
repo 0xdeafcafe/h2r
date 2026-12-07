@@ -226,6 +226,7 @@ workspace_test(
         "//crates/formats/forge-doc:forge-doc",
         "//crates/formats/game-markers:game-markers",
         "//crates/formats/hs:hs",
+        "//crates/formats/level-packs:level-packs",
         "//crates/formats/map:map",
         "//crates/formats/movies:movies",
         "//crates/formats/pogo:pogo",
