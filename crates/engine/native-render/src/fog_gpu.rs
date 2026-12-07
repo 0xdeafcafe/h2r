@@ -1756,6 +1756,12 @@ impl FogSet {
                     None => pass.set_bind_group(0, c.uniforms, &[]),
                 }
                 pass.set_bind_group(1, c.textures, &[]);
+                // A marching program's layout holds the march's group 2:
+                // a host's direct draw has no view copies, so it binds the
+                // group whose march finds nothing (retail's cube texel).
+                if let Some(march) = c.march {
+                    pass.set_bind_group(shaders::psh::ssr::GROUP, march, &[]);
+                }
                 pass.set_blend_constant(c.state.blend_constant);
                 pass.set_stencil_reference(c.state.own_stencil_reference().unwrap_or_else(|| stencil.reference_of(owner)));
                 pass.draw_indexed(range.clone(), 0, 0..1);
@@ -1846,7 +1852,7 @@ impl FogSet {
                     (pipeline, &g.uniforms, None)
                 }
             };
-            out.push(PassCommand { pipeline, uniforms, offset, textures, state });
+            out.push(PassCommand { pipeline, uniforms, offset, textures, march: g.march.as_ref(), state });
         }
         *cull = running;
         Ok((first_index..first_index + index_count, out))
@@ -1860,6 +1866,9 @@ struct PassCommand<'a> {
     /// A placement's slot in its rigid program's uniforms.
     offset: Option<u32>,
     textures: &'a wgpu::BindGroup,
+    /// The march's group for a program that marches
+    /// ([`crate::frame_graph::reflections::no_march`]), else `None`.
+    march: Option<&'a wgpu::BindGroup>,
     state: &'a PassState,
 }
 
@@ -2370,6 +2379,54 @@ pub(crate) mod tests {
                 assert_eq!(mark, if pixel == [0; 4] { 0x55 } else { reference });
             }
         }
+    }
+
+    /// A marching pass (the marched layer's cube reflections, a water
+    /// pool's image) has the march's group 2 in its pipeline layout; a
+    /// host's direct draw (Studio's level view) binds the group whose
+    /// march finds nothing, or wgpu refuses the draw ("expects a
+    /// BindGroup to be set at index 2").
+    #[test]
+    fn a_direct_draw_of_a_marching_pass_binds_the_march_group() {
+        use crate::gpu::{GpuWorld, PassStencil};
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let world = world();
+        let parts = parts(&world);
+        let mut gpu = GpuWorld::new(&ctx.device, &ctx.queue, world, &mut |_| None, &mut |_| None);
+        let (_, mut program) = pass(Stage::Bitmap { bitmap: map::TagId(7), image: 1 });
+        // The bit alone decides the layout (`reflections::marches`); the
+        // program's text need not read the group for the layout to hold it.
+        program.program.pixel_options.ssr_pool = 0b10;
+        assert!(crate::frame_graph::reflections::marches(&program.program));
+        let layer = crate::frame_graph::reflections::LAYER;
+        let set = FogSet::new(
+            &ctx.device, &ctx.queue, gpu.world(), parts, [(0, vec![program])].into(),
+            &mut |_| Some(Image::solid([200, 100, 50, 255])), &mut |_| None,
+        );
+        gpu.set_layer(layer, set);
+        let texture = |format| ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: None, size: wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
+            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
+            usage: U::RENDER_ATTACHMENT | U::COPY_SRC, view_formats: &[],
+        });
+        let (color, depth) = (texture(F::Rgba8Unorm), texture(F::Depth24PlusStencil8));
+        let (color_view, depth_view) = (color.create_view(&Default::default()), depth.create_view(&Default::default()));
+        let samples = LayerSamples::new();
+        let selected = [(Owner::Cluster(0), 0), (Owner::Instance(5), 0)];
+        let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let arena = gfx::ring::UploadPool::default().begin();
+        let mut enc = ctx.device.create_command_encoder(&Default::default());
+        let mut uploads = gfx::ring::EncoderUploads { device: &ctx.device, queue: &ctx.queue, arena: &arena, encoder: &mut enc };
+        gpu.prepare_layer(layer, &mut uploads, &view(), &fogs(), &samples);
+        assert_eq!(gpu.encode_layer_stencil(layer, &ctx.device, &mut enc, &color_view, F::Rgba8Unorm,
+            &depth_view, F::Depth24PlusStencil8, (SIZE, SIZE), &selected, &samples, &PassStencil::default()), 2);
+        let front = arena.upload_commands(&ctx.queue);
+        ctx.queue.submit(front.into_iter().chain([enc.finish()]));
+        ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let error = pollster::block_on(scope.pop());
+        assert!(error.is_none(), "the direct draw validates: {error:?}");
+        let rgba = gfx::readback::read_texture(&ctx, &color, wgpu::TextureAspect::All, 4, (SIZE, SIZE));
+        assert!(rgba.chunks_exact(4).any(|p| p != [0; 4]), "the pass drew");
     }
 
     #[test]
