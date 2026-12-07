@@ -119,9 +119,9 @@ are a conflict, so boot refuses the plan and the game stops at boot
 (`crates/extensions/game/src/registration.rs`). The ordering is per class, so
 two hooks conflict only inside one class: `sim-metrics` (`sim_glue::FEATURE`)
 puts its `before` hooks on `GAME_TICK` in `Last` (the match seed, the drills'
-words, System Link host), the same class as grunt-carry, Forge's controls and the
-editor bots' host. Grunt-carry and Forge's controls declare
-`after_feature("sim-metrics")`: sim-metrics sits outside them, so the seed and
+words, System Link host), the same class as grunt-carry, Forge's controls, the
+cheats and the editor bots' host. Grunt-carry, Forge's controls and the cheats
+declare `after_feature("sim-metrics")`: sim-metrics sits outside them, so the seed and
 the drill words are set before any gameplay hook moves something, and its tally
 reads the tick as the harness gave it. (The editor bots' host never runs in a
 sim.) A hook on a `hot` point makes the plan

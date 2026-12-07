@@ -83,7 +83,7 @@ the menu page is Player > Appearance ([debug-menu.md](../debug-menu/debug-menu.m
   profile signs in.
 - A co-op session greys the menu rows with the session's reason; the
   feature itself still writes the local slot when a setting changes.
-- Off in Theater playback and in a headless run (no settings store).
+- Inert in Theater playback (planned, so the film's hook digest matches; it never writes and `player.appearance` is not added). Off in a headless run (no settings store).
 
 ## Evidence
 
