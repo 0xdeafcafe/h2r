@@ -215,8 +215,9 @@ pub fn with_endpoint<S: xapi::Storage>(
                 .expect("superbounce.state serialises"))
         },
     );
-    // Forces the superbounce mode off over the game type (it can't
-    // force it on: only a script that requires `hud.superbounce` does).
+    // Forces the superbounce mode off over the game type, or on in a game
+    // an editor holds (elsewhere only a script that requires
+    // `hud.superbounce` turns it on).
     agent.add_game_method(
         agent_proto::superbounce::method::SET,
         Access::Act,

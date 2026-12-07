@@ -2162,6 +2162,23 @@ fn game_play_walks_here_or_launches() {
     assert!(koth.ends_with(":koth"), "{v}");
     let again = call(&mut api, &mut app, m::GAME_PLAY, json!({"mode": "launch"}));
     assert_eq!(again["variant"], koth.as_str(), "the last one chosen");
+    // The Superbounce game type: a record that turns the mode on.
+    let v = call(&mut api, &mut app, m::GAME_PLAY, json!({"mode": "launch", "variant": "superbounce"}));
+    assert_eq!(v["variant"], "script:superbounce", "{v}");
+    let Some(Request::Launch(Some(text))) = app.pairing.requests.last() else { panic!("a launch with a record") };
+    assert!(variants::portable::import(text).is_ok());
+    // The walk's flag is checked before the game's state, and left alone
+    // by a refused walk.
+    assert_eq!(
+        code_of(api.call(&mut app, m::GAME_PLAY, json!({"mode": "walk", "superbounce": "yes"}))),
+        code::INVALID_PARAMS
+    );
+    assert_eq!(
+        code_of(api.call(&mut app, m::GAME_PLAY, json!({"mode": "walk", "superbounce": true}))),
+        code::REFUSED,
+        "no game at rest"
+    );
+    assert!(!app.pairing.superbounce, "a refused walk changes nothing");
     assert_eq!(
         code_of(api.call(&mut app, m::GAME_PLAY, json!({"mode": "launch", "variant": "no-such-type"}))),
         code::INVALID_PARAMS

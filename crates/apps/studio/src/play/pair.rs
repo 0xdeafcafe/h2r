@@ -398,6 +398,10 @@ pub struct Bridge {
     /// Stop keeps the game loaded and paused for the next Play
     /// ("Keep the game loaded after Stop", on by default).
     pub keep_game_loaded: bool,
+    /// Walk here runs with Superbounce on: the Play bar's toggle, or
+    /// `game.play {mode: "walk", superbounce}`
+    /// (docs/apps/studio/editor-play.md, "Walk here and Launch").
+    pub superbounce: bool,
     /// The next editor-mode launch boots held (`--editor-hold`): set by a
     /// test, taken by the launch.
     pub hold_next: bool,
@@ -503,6 +507,7 @@ impl Default for Bridge {
             link: None,
             play_state: Default::default(),
             keep_game_loaded: true,
+            superbounce: false,
             hold_next: false,
             held: false,
             live_world: !cfg!(test),

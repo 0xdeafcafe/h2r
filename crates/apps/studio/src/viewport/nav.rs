@@ -147,6 +147,12 @@ fn bot_mesh(b: &BotNav, selected: Option<NavPick>) -> (Vec<render::Vertex>, Vec<
 /// state: a bounce's strip, a crouch spot's lip and way out, and a
 /// diamond round the stand when the ghosts file keeps a run of it.
 fn spots(b: &BotNav, selected: Option<usize>) -> Vec<render::Vertex> {
+    spot_lines(b, selected)
+}
+
+/// [`spots`]' segments, two vertices each, for the overlay over the
+/// game's picture too ([`super::spots_overlay`]).
+pub(super) fn spot_lines(b: &BotNav, selected: Option<usize>) -> Vec<render::Vertex> {
     let mut lines = Lines(Vec::new());
     let lift = [0.0, 0.0, BOT_LIFT * 2.0];
     for (i, s) in b.spots.iter().enumerate() {

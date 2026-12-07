@@ -185,6 +185,14 @@ result on show, the **Playtest** tab is the level check, in plain words:
 | Findings | a fold per kind with its count, a row each, up to 40; a click flies the camera there (a placement is selected and framed, a place on the floor framed 3 units round) |
 | Viewport | a dot per finding in its kind's colour (red: in sight, no floor; amber: off the floor, cut off, one way; blue: unreached floor); the picked one ringed with its line beside it |
 
+Superbounce has a card beside the game types (`Superbounce` in
+`app::playtest_static`; `Report::superbounce`, `playtest.static`'s
+`superbounce`). It is no built-in game type, so the summary does not count
+it. It reads the bots' spot files: the spots known (the scan and the
+files) and the spots proven (a verified run or a hand-measured one). It is
+**Ready** with a spot proven, and **Needs work** with none known or none
+proven; the bots' mesh must have loaded.
+
 A fix button (`Fix`: **Add flag**, **Add bomb**, **Add plate**,
 **Add spawn**, ...) adds the netgame flag of that type and team, or the
 starting location, as one undo step (`Session::add_entry_with`), on the

@@ -38,7 +38,7 @@ use ::rules::ir::Ir;
 use ::rules::labels::{self, Census, Class};
 use forge_doc::{CensusOf, FlagRow, MapRows};
 use scenario_edit::geometry::{Ray, Vec3, add, cross, dot, scale, sub};
-use scenario_edit::nav_view::{BotLinkKind, BotNav, BotPoly};
+use scenario_edit::nav_view::{BotLinkKind, BotNav, BotPoly, SpotState};
 use scenario_edit::{BlockKind, Session, Value};
 
 use super::App;
@@ -254,6 +254,71 @@ impl Ready {
 pub struct Report {
     pub problems: Vec<Problem>,
     pub ready: Vec<Ready>,
+    /// Superbounce's card: the spots known and proven. It is no game type
+    /// of the built-in list, so it is not in [`Report::ready`] or the
+    /// summary; `None` with no bots' mesh.
+    pub superbounce: Option<Superbounce>,
+}
+
+/// Superbounce's readiness on the map: what the bots' spot files say
+/// (docs/apps/studio/playtest.md, "Level readiness").
+#[derive(Clone, Debug, PartialEq)]
+pub struct Superbounce {
+    /// Every spot the scan or the files know.
+    pub known: usize,
+    /// The spots a verified run or a hand measurement proved.
+    pub proven: usize,
+    /// The card: Needs work with no spot known, or none proven.
+    pub ready: Ready,
+}
+
+impl Superbounce {
+    /// The card name.
+    pub const NAME: &'static str = "Superbounce";
+
+    /// The line under the card's name.
+    pub fn note(&self) -> String {
+        format!("{} spots known, {} proven", self.known, self.proven)
+    }
+
+    /// The readiness over `nav`'s spots.
+    pub fn of(nav: &BotNav) -> Self {
+        let known = nav.spots.len();
+        let proven = nav.spot_count(SpotState::Proven);
+        let mut needs = Vec::new();
+        let mut missing = Vec::new();
+        let mut need = |text: &str, detail: &str| {
+            missing.push(text.to_owned());
+            needs.push(Need {
+                text: text.into(),
+                detail: Some(detail.into()),
+                blocks: false,
+                fix: None,
+            });
+        };
+        if known == 0 {
+            need(
+                "No superbounce spot is known on this map",
+                "The scan found none and no spots file lists any",
+            );
+        } else if proven == 0 {
+            need(
+                "No spot is proven yet",
+                "Run the verifier (superbounce.verify) so a run of the game proves a spot",
+            );
+        }
+        Self {
+            known,
+            proven,
+            ready: Ready {
+                game_type: Self::NAME,
+                engine: 0,
+                ok: needs.is_empty(),
+                missing,
+                needs,
+            },
+        }
+    }
 }
 
 impl Report {
@@ -301,7 +366,11 @@ pub fn check(layout: &Layout) -> Report {
     };
     sight(layout, &mut problems);
     let ready = readiness(layout, on_mesh);
-    Report { problems, ready }
+    let superbounce = match layout.mesh {
+        Ok(nav) if on_mesh.is_some() => Some(Superbounce::of(nav)),
+        _ => None,
+    };
+    Report { problems, ready, superbounce }
 }
 
 // ---- the mesh ----
@@ -1270,6 +1339,36 @@ mod tests {
         assert!(slayer.ok, "{slayer:?}");
         assert_eq!(slayer.engine, 2);
         assert_eq!(r.ready.len(), ::rules::builtin::ALL.len());
+    }
+
+    /// The Playtest panel's Superbounce card reads the spots the bots
+    /// know: none known and none proven each need work, and one proven
+    /// spot is ready. The game types' list and summary stay as they were.
+    #[test]
+    fn superbounce_readiness_counts_the_spots_known_and_proven() {
+        use scenario_edit::nav_view::BotSpot;
+        let mut nav = hall();
+        let starts = vec![start(0, 5.0, 5.0, None), start(1, 25.0, 5.0, None)];
+        let r = check(&layout(&nav, starts.clone(), &[]));
+        let none = r.superbounce.as_ref().expect("a card with a mesh");
+        assert_eq!((none.known, none.proven), (0, 0));
+        assert_eq!(none.ready.verdict(), Verdict::NeedsWork);
+        assert!(none.ready.needs[0].text.contains("No superbounce spot"), "{:?}", none.ready.needs);
+        assert!(r.ready_for(Superbounce::NAME).is_none(), "not a built-in game type");
+        assert_eq!(r.ready.len(), ::rules::builtin::ALL.len());
+
+        let spot = |state| BotSpot { state: Some(state), ..BotSpot::default() };
+        nav.spots = vec![spot(SpotState::Likely), spot(SpotState::Learned)];
+        let unproven = check(&layout(&nav, starts.clone(), &[])).superbounce.unwrap();
+        assert_eq!((unproven.known, unproven.proven), (2, 0));
+        assert_eq!(unproven.ready.verdict(), Verdict::NeedsWork);
+        assert_eq!(unproven.note(), "2 spots known, 0 proven");
+
+        nav.spots.push(spot(SpotState::Proven));
+        let proven = check(&layout(&nav, starts, &[])).superbounce.unwrap();
+        assert_eq!((proven.known, proven.proven), (3, 1));
+        assert_eq!(proven.ready.verdict(), Verdict::Ready);
+        assert!(proven.ready.ok);
     }
 
     #[test]

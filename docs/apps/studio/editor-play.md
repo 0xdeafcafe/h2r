@@ -189,15 +189,34 @@ The World's bar has two actions on an open level (`ui/play.rs`,
 | Action | What it does | Code |
 |---|---|---|
 | **Walk here** | The Spartan stands at the camera's ground point, facing the camera's heading, in the game at rest; its simulation mounts and the World shows his view. **G** over the World (or F5 at rest) walks at the point under the cursor | `Request::WalkHere`, `Play::walk_here` |
-| **Launch** | A fresh start of the level as a normal game on the Spartan's camera. A campaign mission starts from its start. Any other level opens a searchable dialog of game types, scripts and Firefight in their groups, marked at the last one chosen, else Slayer | `Request::Launch`, `Play::start_own_variant`, `Modes::launch_mode` |
+| **Launch** | A fresh start of the level as a normal game on the Spartan's camera. A campaign mission starts from its start. Any other level opens a searchable dialog of game types, Superbounce, scripts and Firefight in their groups, marked at the last one chosen, else Slayer | `Request::Launch`, `Play::start_own_variant`, `Modes::launch_mode` |
+| **Superbounce** | A switch on the bar (`Pairing::superbounce`, off by default). With it on, Walk here forces the game's Superbounce mode on, so the assist, the readout and the guide run at the spot you walk to, on any map and game type | `Play::apply_superbounce`, `superbounce.set` |
 
 Stop on a walk unmounts the simulation and keeps the game at rest; the
 editor camera flies out of his head to behind him
 ([game-view.md](game-view.md), "Out of his head"). Walk here needs the game
 at rest on this level, and is off until it is ready.
 
-`game.play {mode: "walk", at?}` and `game.play {mode: "launch", variant?}`
-are the same two actions ([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
+`game.play {mode: "walk", at?, superbounce?}` and `game.play {mode:
+"launch", variant?}` are the same two actions
+([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
+
+**Superbounce playtesting.** Launch with `variant: "superbounce"` (the
+dialog's Superbounce group) starts the map on the Superbounce game type:
+its script requires `hud.superbounce`, so the game's mode runs with its
+HUD, readout, guide and assist. Studio's game is `h2 play --editor`, which
+registers the mode as any `h2 play` does (`boot::superbounce_mode::register`).
+Walk here with the switch on has no game type to turn the mode on, so
+Studio sends `superbounce.set {on: true}`, which the game accepts only
+for an editor's game; Stop unmounts the simulation and sends `{on: null}`,
+giving the mode back to the game type.
+
+The **Bot superbounce spots** layer
+stays drawn while playing: over the editor camera's picture and over the
+Spartan's own view (`viewport::spots_overlay`, within 70 units of the
+eye). The Playtest panel's level check has a Superbounce card beside the
+game types, with the spots the bots know and the spots proven
+([playtest.md](playtest.md), "Level readiness").
 
 ## Start mode
 
