@@ -125,6 +125,29 @@ pub enum FrameInput {
     AmmunitionOnes = 1,
     /// `primary_ammunition_tens`: the tens digit.
     AmmunitionTens = 2,
+    /// `compass`: the viewer's heading, a turn from the world's +x axis
+    /// (the assault rifle's compass strip).
+    Compass = 3,
+    /// `heat`: the weapon's heat, 0 to 1 (a meter's value).
+    Heat = 4,
+    /// `ammo`: magazine 0's rounds over its loaded maximum (a meter's
+    /// value).
+    Ammo = 5,
+}
+
+/// What a draw knows of its object and view: the values a
+/// [`FrameInput`] reads (docs/games/h3/materials.md, "Map frames" and
+/// "Meters").
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DrawValues {
+    /// Magazine 0's rounds, when the object is a weapon with a magazine.
+    pub rounds: Option<i32>,
+    /// The weapon's heat, 0 to 1 (`None`: not a weapon).
+    pub heat: Option<f32>,
+    /// Magazine 0's rounds over its loaded maximum, 0 to 1.
+    pub ammo: Option<f32>,
+    /// The viewer's heading in turns, 0 to 1 (`None`: no view heading).
+    pub heading: Option<f32>,
 }
 
 impl FrameInput {
@@ -133,6 +156,9 @@ impl FrameInput {
         match name {
             "primary_ammunition_ones" => Some(Self::AmmunitionOnes),
             "primary_ammunition_tens" => Some(Self::AmmunitionTens),
+            "compass" => Some(Self::Compass),
+            "heat" => Some(Self::Heat),
+            "ammo" => Some(Self::Ammo),
             _ => None,
         }
     }
@@ -141,6 +167,9 @@ impl FrameInput {
         match v {
             1 => Some(Self::AmmunitionOnes),
             2 => Some(Self::AmmunitionTens),
+            3 => Some(Self::Compass),
+            4 => Some(Self::Heat),
+            5 => Some(Self::Ammo),
             _ => None,
         }
     }
@@ -154,6 +183,18 @@ impl FrameInput {
         match self {
             Self::AmmunitionOnes => (r % 10) as u32,
             Self::AmmunitionTens => (r / 10 % 10) as u32,
+            Self::Compass | Self::Heat | Self::Ammo => 0,
+        }
+    }
+
+    /// The input's value for a draw, 0 to 1, for the inputs that are a
+    /// fraction (not the digits).
+    pub fn value(self, v: &DrawValues) -> Option<f32> {
+        match self {
+            Self::Compass => v.heading,
+            Self::Heat => v.heat,
+            Self::Ammo => v.ammo,
+            Self::AmmunitionOnes | Self::AmmunitionTens => None,
         }
     }
 }
@@ -298,6 +339,15 @@ pub enum Glow {
     /// `self_illumination=multilayer_additive`: the map sampled through
     /// layers of parallax depth, summed.
     Multilayer = 3,
+    /// `self_illumination=simple_with_alpha_mask`: the map's colour times
+    /// its alpha (and `self_illum_color`'s), the assault rifle's compass.
+    MapAlpha = 4,
+    /// `self_illumination=meter`: `maps[0]` is the meter map, its red the
+    /// shape (drawn where 0.5 or more) and its alpha the position along
+    /// the meter; `color` is `meter_color_on` where `scalars[0]`
+    /// (`meter_value`) reaches the alpha, `colors[0]` `meter_color_off`
+    /// elsewhere. The Covenant weapons' holographic panels.
+    Meter = 5,
 }
 
 impl Glow {
@@ -307,6 +357,8 @@ impl Glow {
             1 => Some(Glow::Plasma),
             2 => Some(Glow::ThreeChannel),
             3 => Some(Glow::Multilayer),
+            4 => Some(Glow::MapAlpha),
+            5 => Some(Glow::Meter),
             _ => None,
         }
     }
@@ -844,13 +896,13 @@ mod tests {
         let back = Halo3Shader::parse(&plasma.to_bytes()).unwrap();
         assert_eq!(back, plasma);
         assert_eq!(back.map_keys().collect::<Vec<_>>(), [40, 41, 42, 51, 52]);
-        for (glow, raw) in [(Glow::Map, 0), (Glow::Plasma, 1), (Glow::ThreeChannel, 2), (Glow::Multilayer, 3)] {
+        for (glow, raw) in [(Glow::Map, 0), (Glow::Plasma, 1), (Glow::ThreeChannel, 2), (Glow::Multilayer, 3), (Glow::MapAlpha, 4), (Glow::Meter, 5)] {
             assert_eq!(Glow::from_raw(raw), Some(glow));
             let s = Halo3Shader { self_illum: Some(SelfIllum { glow, ..Default::default() }), ..Default::default() };
             assert_eq!(Halo3Shader::parse(&s.to_bytes()).unwrap().self_illum.unwrap().glow, glow);
         }
-        assert_eq!(Glow::from_raw(4), None);
-        // A glow outside the four is refused.
+        assert_eq!(Glow::from_raw(6), None);
+        // A glow outside the six is refused.
         let mut bad = plasma.to_bytes();
         bad[GLOW] = 9;
         assert_eq!(Halo3Shader::parse(&bad), None);
@@ -873,7 +925,16 @@ mod tests {
         }
         assert_eq!(FrameInput::of_name("primary_ammunition_ones"), Some(FrameInput::AmmunitionOnes));
         assert_eq!(FrameInput::of_name("primary_ammunition_tens"), Some(FrameInput::AmmunitionTens));
-        assert_eq!(FrameInput::of_name("heat"), None);
+        assert_eq!(FrameInput::of_name("heat"), Some(FrameInput::Heat));
+        assert_eq!(FrameInput::of_name("ammo"), Some(FrameInput::Ammo));
+        assert_eq!(FrameInput::of_name("compass"), Some(FrameInput::Compass));
+        assert_eq!(FrameInput::of_name("shield"), None);
+        let v = DrawValues { rounds: Some(5), heat: Some(0.25), ammo: Some(0.5), heading: Some(0.75) };
+        assert_eq!((FrameInput::Heat.value(&v), FrameInput::Ammo.value(&v), FrameInput::Compass.value(&v)), (Some(0.25), Some(0.5), Some(0.75)));
+        assert_eq!(FrameInput::AmmunitionOnes.value(&v), None);
+        for raw in 1..=5u16 {
+            assert_eq!(FrameInput::from_raw(raw).map(|i| i as u16), Some(raw));
+        }
         // 32 rounds: 2 and 3; 7: 7 and 0; an empty magazine: 0 and 0.
         assert_eq!((FrameInput::AmmunitionOnes.frame(32), FrameInput::AmmunitionTens.frame(32)), (2, 3));
         assert_eq!((FrameInput::AmmunitionOnes.frame(7), FrameInput::AmmunitionTens.frame(7)), (7, 0));

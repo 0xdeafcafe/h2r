@@ -167,9 +167,9 @@ mod f4800_case {
         fill(&mut w, locals, 0xd8, &mut rng);
         let pick = |bit: u32| (seed >> bit) & 1;
         let stubs = [
-            Stub::new(a::ATTACH_TIMER, 0, 0, pick(0)),
+            Stub::new(a::TRICK_START, 0, 0, pick(0)),
             Stub::new(a::A9120, 2, 8, 0),
-            Stub::new(a::ATTACH, 2, 8, pick(1)),
+            Stub::new(a::TRICK_STEP, 2, 8, pick(1)),
             Stub { xmm0: 0.7f32.to_bits(), ..Stub::new(a::UNIT_SCALE, 0, 0, 0) },
             Stub::new(a::ROOT_VELOCITY, 1, 4, 0),
             Stub::new(a::DIFFERENCE, 3, 12, 0),

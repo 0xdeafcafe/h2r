@@ -201,12 +201,24 @@ fn a_timer_after_the_first_bounce_holds_until_one() {
 }
 
 #[test]
-fn minimum_velocity_runs_a_bounced_timer_out() {
+fn a_bounce_slower_than_the_minimum_velocity_detonates_once() {
     let t = Timers { minimum_velocity: 100.0, ..timers(3) };
     let mut st = flying();
+    // Flying: nothing yet.
+    assert_eq!(t.fuse(&mut st, 50.0, DT), Fuse::Hold);
+    // The hit leaves it at 50: it detonates, whatever the timer's rule.
     st.bounced = true;
+    st.fresh = true;
     assert_eq!(t.fuse(&mut st, 50.0, DT), Fuse::Now);
+    assert!(!st.fresh);
+    // A bounce that leaves it fast runs the timer, and slowing later does not detonate.
+    st.fresh = true;
     assert_eq!(t.fuse(&mut st, 150.0, DT), Fuse::Run);
+    assert_eq!(t.fuse(&mut st, 50.0, DT), Fuse::Run);
+    // The rule does not matter: an immediate timer detonates on the bounce too.
+    let mut st = flying();
+    st.fresh = true;
+    assert_eq!(Timers { starts: 0, ..t }.fuse(&mut st, 10.0, DT), Fuse::Now);
 }
 
 #[test]
@@ -242,7 +254,11 @@ fn the_projectile_state_round_trips_and_rolls_deterministically() {
 fn a_store_keeps_projectile_state_through_a_save_and_drops_it_on_delete() {
     use sim_world::Store;
     let mut h3 = crate::H3Store::new();
-    h3.projectile_mut(5, || 3.0).bounced = true;
+    {
+        let st = h3.projectile_mut(5, || 3.0);
+        st.bounced = true;
+        st.fresh = true;
+    }
     assert_eq!(h3.projectile(5).map(|p| p.spin), Some(3.0));
     let bytes = h3.encode();
     let back = h3.decode(crate::store::VERSION, &bytes).expect("decodes");

@@ -709,6 +709,9 @@ struct Cx<'a, 's, R> {
     sounds: Option<&'a mut Sounds<'s, R>>,
     tags: Vec<Out>,
     done: BTreeSet<TagKey>,
+    /// The projectiles being converted: a projectile whose effect spawns it
+    /// again names the tag the outer call writes.
+    projecting: BTreeSet<TagKey>,
     /// Each sound tried: its key, or why it is not stored.
     sound_keys: BTreeMap<TagKey, std::result::Result<TagKey, String>>,
     /// Each effect tried: its key when written, `None` when it has no part
@@ -789,6 +792,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         let emitter = sys.block("emitters").and_then(<[Struct]>::first).ok_or("it has no emitter")?;
         let location = sys.int("location_index").unwrap_or(0);
         let read = particles::read_emitter(emitter);
+        let key = self.particle_curves(&key, &read);
         let mut spec = particles::spec(&read, &key, blend, duration, location)?.tinted(tint);
         if let Some(p) = read.physics {
             let (mk, root) = particles::movement_tag(self.prefix, p)?;
@@ -796,6 +800,33 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             spec.movement = Some(mk);
         }
         Ok(spec)
+    }
+
+    /// The `prt3` `base` as the system `read` plays it: `base`, or when the
+    /// emitter's size or alpha is a curve of the particle's age, a copy of
+    /// it carrying the curves ([`particles::with_curves`]), written once
+    /// under its own key ([`particles::curve_key`]).
+    fn particle_curves(&mut self, base: &TagKey, read: &particles::Emitter) -> TagKey {
+        if read.size_curve.is_none() && read.alpha_curve.is_none() {
+            return base.clone();
+        }
+        let key = particles::curve_key(base, read.size_curve, read.alpha_curve);
+        if self.tags.iter().any(|o| o.key == key) {
+            return key;
+        }
+        let Some(from) = self.tags.iter().find(|o| o.key == *base).map(|o| (o.root.clone(), o.refs.clone())) else {
+            return base.clone();
+        };
+        match particles::with_curves(&from.0, read.size_curve, read.alpha_curve) {
+            Ok(root) => {
+                self.push(Out { key: key.clone(), root, raw: Vec::new(), refs: from.1 });
+                key
+            }
+            Err(why) => {
+                self.loss(base, format!("its size and alpha curves did not carry: {why}"));
+                base.clone()
+            }
+        }
     }
 
     /// The `prt3` `id` as a Halo 2 `prt3`, written once: its key, blend
@@ -857,6 +888,10 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             "decs" => match self.decal(datum) {
                 Ok(k) => effects::Part::Kept(FourCC(*b"deca"), k),
                 Err(why) => effects::Part::Lost(format!("its decal did not convert: {why}")),
+            },
+            "proj" => match self.projectile(datum) {
+                Ok(k) => effects::Part::Kept(FourCC(*b"proj"), k),
+                Err(e) => effects::Part::Lost(format!("its projectile did not convert: {e}")),
             },
             other => effects::Part::Lost(effects::lost_kind(other)),
         }, planned.as_ref())?;
@@ -954,6 +989,96 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             self.loss(owner, format!("material effects left out: {}", dropped.join(", ")));
         }
         Ok(out)
+    }
+
+    /// The Halo 3 `foot` `id` as a Halo 2 `foot`, written once at its Halo
+    /// 3 path: its key, or `None` when it names nothing Halo 2 plays
+    /// (named under `owner`). Each kind (element of `effects`: the
+    /// footstep, landing and so on, in Halo 3's order) is the Halo 2 kind of
+    /// the same index; its `sounds` and `effects` entries are by Halo 2
+    /// global material, a `snd!` a sound entry (stored through the import's
+    /// sink) and an `effe` an effect entry with its secondary. A material
+    /// with no Halo 2 name, a tag of another group and a sound or effect
+    /// that does not convert are named losses; `old_materials` (a
+    /// predecessor layout) is not read.
+    fn foot(&mut self, owner: &TagKey, id: H3Id) -> Result<Option<TagKey>> {
+        let h3 = self.key(id)?;
+        let key = TagKey::new(FourCC(*b"foot"), h3.path.clone());
+        if self.done.contains(&key) {
+            return Ok(Some(key));
+        }
+        let tag = self.set.main.read_typed(id)?;
+        let d = def(b"foot");
+        let kd = child(d, "effects");
+        let (sd, ed) = (child(kd, "sounds"), child(kd, "effects"));
+        let mut refs = Refs::new();
+        let mut kinds = Vec::new();
+        let mut kept = 0usize;
+        let mut dropped = Vec::new();
+        for (kind, k3) in tag.root.block("effects").unwrap_or_default().iter().enumerate() {
+            let mut sounds = Vec::new();
+            let mut effects = Vec::new();
+            for list in ["sounds", "effects"] {
+                for e in k3.block(list).unwrap_or_default() {
+                    let sid = int(e, "global_material_name")? as u32;
+                    let name = if sid == 0 { "" } else { self.set.main.string_id(sid).unwrap_or("") }.to_owned();
+                    let label = format!("kind {kind} {}", if name.is_empty() { "default" } else { &name });
+                    let Some(index) = crate::materials::index(&name, self.halo2) else {
+                        dropped.push(format!("{label} (no Halo 2 global material)"));
+                        continue;
+                    };
+                    let material = self.halo2[index as usize].clone();
+                    let Some(r) = e.tag_ref("tag").filter(|r| !r.datum.is_none()).copied() else { continue };
+                    match r.group.to_string().as_str() {
+                        "snd!" => match self.sound(r.datum) {
+                            Ok(sk) => {
+                                let mut x = defs::default_record(sd);
+                                set(&mut x, "sound", Val::tag(FourCC(*b"snd!"), refs.id(&sk)))?;
+                                set(&mut x, "material", Val::text(&material))?;
+                                put(&mut x, "material_index", Num::Int(i64::from(index)))?;
+                                sounds.push(x);
+                            }
+                            Err(why) => dropped.push(format!("{label} (its sound is not stored: {why})")),
+                        },
+                        "effe" => match self.effect(r.datum) {
+                            Ok(Some(ek)) => {
+                                let mut x = defs::default_record(ed);
+                                set(&mut x, "effect", Val::tag(FourCC(*b"effe"), refs.id(&ek)))?;
+                                let second = e.tag_ref("secondary_tag").filter(|r| !r.datum.is_none() && r.group.to_string() == "effe").copied();
+                                if let Some(r2) = second
+                                    && let Ok(Some(k2)) = self.effect(r2.datum)
+                                {
+                                    set(&mut x, "secondary_effect", Val::tag(FourCC(*b"effe"), refs.id(&k2)))?;
+                                }
+                                set(&mut x, "material", Val::text(&material))?;
+                                put(&mut x, "material_index", Num::Int(i64::from(index)))?;
+                                effects.push(x);
+                            }
+                            Ok(None) => dropped.push(format!("{label} (no part Halo 2 plays)")),
+                            Err(err) => dropped.push(format!("{label} (did not convert: {err})")),
+                        },
+                        g => dropped.push(format!("{label} (names a {g})")),
+                    }
+                }
+            }
+            kept += sounds.len() + effects.len();
+            let mut k = defs::default_record(kd);
+            set(&mut k, "sounds", Val::Block(sounds))?;
+            set(&mut k, "effects", Val::Block(effects))?;
+            kinds.push(k);
+        }
+        if !dropped.is_empty() {
+            self.loss(owner, format!("material effects left out of {}: {}", h3.path, dropped.join(", ")));
+        }
+        if kept == 0 {
+            self.loss(owner, format!("{}: no sound or effect Halo 2 plays: not written; Halo 2's stand", h3.path));
+            return Ok(None);
+        }
+        let mut r = defs::default_record(d);
+        set(&mut r, "effects", Val::Block(kinds))?;
+        let root = built(d, &r)?;
+        self.push(Out { key: key.clone(), root, raw: Vec::new(), refs });
+        Ok(Some(key))
     }
 
     /// The Halo 2 value of a slot that names an effect or a sound: Halo 3
@@ -1180,12 +1305,19 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         }
     }
 
-    /// The projectile `id`, converted once.
+    /// The projectile `id`, converted once. Its effects convert with it, and
+    /// the projectiles those effects spawn (a firebomb's siblings).
     fn projectile(&mut self, id: H3Id) -> Result<TagKey> {
         let key = self.key(id)?;
-        if self.done.contains(&key) {
+        if self.done.contains(&key) || !self.projecting.insert(key.clone()) {
             return Ok(key);
         }
+        let r = self.projectile_tag(id, key.clone());
+        self.projecting.remove(&key);
+        r
+    }
+
+    fn projectile_tag(&mut self, id: H3Id, key: TagKey) -> Result<TagKey> {
         let tag = self.set.main.read_typed(id)?;
         let s = &tag.root;
         let what = key.to_string();
@@ -1679,6 +1811,7 @@ pub fn convert_grenades<R: Read + Seek>(
         sounds,
         tags: Vec::new(),
         done: BTreeSet::new(),
+        projecting: BTreeSet::new(),
         sound_keys: BTreeMap::new(),
         effect_keys: BTreeMap::new(),
         particles: None,
@@ -1779,6 +1912,7 @@ pub fn convert_item_with_particles<R: Read + Seek>(
         sounds,
         tags: Vec::new(),
         done: BTreeSet::new(),
+        projecting: BTreeSet::new(),
         sound_keys: BTreeMap::new(),
         effect_keys: BTreeMap::new(),
         particles,
@@ -1833,6 +1967,7 @@ pub fn convert_refs<R: Read + Seek>(
         sounds,
         tags: Vec::new(),
         done: BTreeSet::new(),
+        projecting: BTreeSet::new(),
         sound_keys: BTreeMap::new(),
         effect_keys: BTreeMap::new(),
         particles: None,
@@ -1862,6 +1997,13 @@ pub fn convert_refs<R: Read + Seek>(
                 Ok(k) => Some(k),
                 Err(e) => {
                     cx.loss(owner, format!("{named}: the damage effect did not convert: {e}"));
+                    None
+                }
+            },
+            "foot" => match cx.foot(owner, id) {
+                Ok(k) => k,
+                Err(e) => {
+                    cx.loss(owner, format!("{named}: the material effects did not convert: {e}"));
                     None
                 }
             },

@@ -16,7 +16,7 @@
 
 use sim_objects::movement::MovementModel;
 use sim_objects::weapon_steps::{
-    BarrelNow, HeatRule, MeleeIn, MeleeOut, TriggerOut, TriggerTick, Unported, WeaponStep, WeaponStepHost,
+    BarrelNow, HeatRule, LungeIn, MeleeIn, MeleeOut, TriggerOut, TriggerTick, Unported, WeaponStep, WeaponStepHost,
 };
 use sim_tags::formats::TagFormat;
 
@@ -83,5 +83,12 @@ impl WeaponStep for Halo3Weapon {
     fn melee(&self, weapon: u32, strike: &MeleeIn, host: &mut dyn WeaponStepHost) -> Result<MeleeOut, Unported> {
         let weap = host.weapon(weapon).ok_or(NO_WEAPON)?;
         Ok(melee::MeleeDef::read(&weap)?.strike(strike))
+    }
+
+    fn lunge(&self, weapon: u32, strike: &LungeIn, host: &mut dyn WeaponStepHost) -> Result<Option<[f32; 3]>, Unported> {
+        let weap = host.weapon(weapon).ok_or(NO_WEAPON)?;
+        // The extension's flags are only there on a converted Halo 3 `weap`.
+        melee::MeleeDef::read(&weap)?;
+        Ok(crate::dash::lunge(strike.offset, strike.velocity, strike.lunging, weap.h3_secondary_flags))
     }
 }

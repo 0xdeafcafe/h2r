@@ -64,6 +64,7 @@ pub mod projectile_part;
 pub mod projectile_step;
 pub mod projectile_sync;
 pub mod scenery;
+pub mod seat_ext;
 pub mod pool;
 pub mod sse;
 pub mod store;

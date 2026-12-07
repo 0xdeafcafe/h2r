@@ -1046,7 +1046,7 @@ fn h3_draws(
                 p
             }
         };
-        out.push(h3_render::objects::Draw { key, palette: native.rows, probe: lit, change_colours: native.change_colours, rounds: native.rounds });
+        out.push(h3_render::objects::Draw { key, palette: native.rows, probe: lit, change_colours: native.change_colours, weapon: native.weapon });
     }
     out
 }

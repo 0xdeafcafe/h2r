@@ -10,7 +10,7 @@
 //!
 //! `f4800 (stack: object, buffer)`; `ret 8`, no answer. Every guest callee
 //! is one [`Callout`] with the registers and stack arguments retail sets:
-//! the attach timer `f4360` and its test `f42f0`, the attach `f44a0` with
+//! the trick start `f4360` and its test `f42f0` (type 5's roll and loop: mode byte `+350`, tick counter `+351`), the trick step `f44a0` with
 //! its fraction `f4250`, `a9120`, the unit scale `d1210`, the root
 //! velocity `ba1d0`, the difference `f1380` (three stack arguments, which
 //! retail writes into its frame rather than pushing), the vector
@@ -31,9 +31,9 @@ pub const FRAME_BYTES: u32 = 0xfc;
 
 /// The guest functions.
 pub mod addr {
-    pub const ATTACH_TIMER: u32 = 0x000f_4360;
+    pub const TRICK_START: u32 = 0x000f_4360;
     pub const A9120: u32 = 0x000a_9120;
-    pub const ATTACH: u32 = 0x000f_44a0;
+    pub const TRICK_STEP: u32 = 0x000f_44a0;
     pub const UNIT_SCALE: u32 = 0x000d_1210;
     pub const ROOT_VELOCITY: u32 = 0x000b_a1d0;
     pub const DIFFERENCE: u32 = 0x000f_1380;

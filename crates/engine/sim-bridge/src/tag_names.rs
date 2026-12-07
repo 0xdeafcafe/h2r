@@ -24,6 +24,7 @@ fn kept(path: &str) -> String {
 pub fn set(tags: impl IntoIterator<Item = (String, [u8; 4], u32)>) {
     let all = tags.into_iter().map(|(p, g, d)| (kept(&p), g, d)).collect();
     *NAMES.lock().unwrap_or_else(|e| e.into_inner()) = all;
+    sim_objects::detach_rules::set_paths(path_of);
 }
 
 /// The path of the tag `datum` (the full salted datum), if the map names it.

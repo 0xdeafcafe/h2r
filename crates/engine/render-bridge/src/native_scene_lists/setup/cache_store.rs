@@ -183,7 +183,7 @@ mod tests {
                 extra_resident: Some(false),
                 pass: Some(frame_scene::LightPass::Refreshed),
                 light: None,
-                rounds: None,
+                weapon: None,
             }],
         );
         let mut records = Records::new(&published);

@@ -203,6 +203,9 @@ impl WeaponHost for Fake {
     async fn step_effect_at(&mut self, _: &mut ObjectRecord, effect: u32, position: [f32; 3], forward: [f32; 3]) {
         self.calls.push(format!("effect at {effect:#x} {position:?} {forward:?}"));
     }
+    async fn step_area_damage(&mut self, _: &mut ObjectRecord, a: crate::melee_hook::PendingArea) {
+        self.calls.push(format!("area {:#x} {:?} {:#x}", a.damage, a.position, a.except));
+    }
 }
 
 fn weapon() -> ObjectRecord {
@@ -236,6 +239,24 @@ fn a_queued_clang_effect_plays_first_and_once() {
     let mut again = Fake { def: def(), ..Default::default() };
     run(&mut again, &mut body);
     assert!(!again.calls.iter().any(|c| c.starts_with("effect at")), "{:?}", again.calls);
+}
+
+#[test]
+fn a_queued_area_blow_lands_once_after_the_effects() {
+    crate::melee_hook::queue_area(crate::melee_hook::PendingArea {
+        damage: 0x44,
+        owner: [1, 2, 3],
+        except: 0x55,
+        position: [1.0, 2.0, 3.0],
+        direction: [0.0, 1.0, 0.0],
+    });
+    let mut host = Fake { def: def(), ..Default::default() };
+    let mut body = weapon();
+    run(&mut host, &mut body);
+    assert_eq!(host.calls[0], "area 0x44 [1.0, 2.0, 3.0] 0x55");
+    let mut again = Fake { def: def(), ..Default::default() };
+    run(&mut again, &mut body);
+    assert!(!again.calls.iter().any(|c| c.starts_with("area ")), "{:?}", again.calls);
 }
 
 #[test]

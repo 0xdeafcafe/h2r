@@ -44,6 +44,7 @@ fn source() -> BipedSource {
         numbers: None,
         materials: (None, None),
         melee: Vec::new(),
+        foot: None,
     }
 }
 
@@ -508,4 +509,26 @@ pub(crate) fn matg_globals() -> Globals {
     float(&mut b, am + 4, 0.75);
     let tag = read(&mut Mem(b), "matg");
     Globals::from_tag(&tag).unwrap()
+}
+
+/// The biped's converted `foot` is its material effects; with none the
+/// template's stand.
+#[test]
+fn spartan_biped_takes_its_converted_footsteps() {
+    let d = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
+    let r = defs::default_record(d);
+    let template = defs::encode(d, TagKey::new(FourCC(*b"bipd"), HALO2_PLAYER), &r, Region::Metadata).unwrap();
+    let mut src = source();
+    let foot = TagKey::new(FourCC(*b"foot"), "halo3\\globals\\mp_masterchief_foot");
+    src.foot = Some(foot.clone());
+    let (tag, _) = spartan_biped(&template, &src).unwrap();
+    let out = defs::decode(d, &tag).unwrap();
+    match out.at("unit.obje.material_effects") {
+        Some(Val::Ref { target: Target::Key(k), .. }) => assert_eq!(*k, foot),
+        v => panic!("material effects {v:?}"),
+    }
+    src.foot = None;
+    let (tag, _) = spartan_biped(&template, &src).unwrap();
+    let out = defs::decode(d, &tag).unwrap();
+    assert!(!matches!(out.at("unit.obje.material_effects"), Some(Val::Ref { target: Target::Key(k), .. }) if *k == foot));
 }
