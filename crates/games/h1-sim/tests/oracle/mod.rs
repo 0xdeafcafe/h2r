@@ -4,6 +4,7 @@
 //! ignored, disc-only test, to produce reference trajectories. Nothing here
 //! ships and no trajectory is committed.
 
+pub mod biped;
 pub mod rig;
 pub mod tags;
 pub mod world;

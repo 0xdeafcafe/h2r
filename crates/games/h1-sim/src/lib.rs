@@ -11,7 +11,8 @@
 //! | [`world`] | [`world::World`], the structure queries the step asks, and an analytic world |
 //! | [`features`], [`structure`] | Halo 1's collision features and their tests, and the game's `World` over `sim-collision` |
 //! | [`physics`] | the staged physics path of `0x84d40`: frame, mass point forces, ground probe |
-//! | [`vehicle`], [`biped`] | the two steps (empty: the port's slices fill them) |
+//! | [`vehicle`] | the vehicle step (empty: slices 8 to 12 fill it) |
+//! | [`biped`] | the biped step: orientation, facing and jump (`0x478d0`, `0x48090`, `0x4b170`); the move, ground fit and seat branch are named gaps (slices 14, 15) |
 //!
 //! The oracle rig (`tests/oracle`, ignored, disc-only) produces reference
 //! trajectories from Halo 1's own routines for the port to match.

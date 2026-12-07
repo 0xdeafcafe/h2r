@@ -45,13 +45,52 @@ pub struct VehicleState {
     pub points: Vec<PointState>,
 }
 
-/// A biped's airborne and landing state (`0x4b580`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// The words of a Halo 1 biped object the biped step keeps from tick to
+/// tick (docs/games/h1/physics.md, "Biped step"): the ones the biped
+/// update `0x4c980` and its callees own, not the unit control the host
+/// writes ([`crate::biped::Frame`]). Offsets are object offsets (**E**);
+/// roles marked **S** are read from use, not from a name.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BipedState {
+    /// `+0x424`: bit 0 airborne (the jump `0x4b170` sets it and refuses
+    /// while it is set), bit 1 a second state `0x4c980` counts (**S**).
+    pub flags: u32,
+    /// `+0x42a`: the turn mode `0x4c980` sets from the animation byte
+    /// `+0x253` and the facing `0x48090` reads (1 turns by the moving
+    /// turning speed).
+    pub turn_mode: u8,
+    /// `+0x430`: the surface the biped stands on, -1 for none (the jump
+    /// clears it; the climbing orientation of `0x478d0` reads it) (**S**).
+    pub ground: u32,
+    /// `+0x459`, `+0x45a`: ticks with `flags` bit 0 and bit 1 set, to 127.
     pub airborne_ticks: u8,
-    pub landing_ticks: u8,
-    /// 0 none, 1 soft, 2 hard.
+    pub state_ticks: u8,
+    /// `+0x45c`: cleared by the jump (**S**: a landing counter).
     pub landing: u8,
+    /// `+0x460`: a word whose value 1 refuses the jump (**S**).
+    pub action: u16,
+    /// `+0x468`: the bank angle a flying biped's up is turned by.
+    pub bank: f32,
+    /// `+0x46c`: the surface normal the limp and climbing orientations
+    /// turn up toward.
+    pub normal: [f32; 3],
+}
+
+impl Default for BipedState {
+    /// A biped on no surface, no flags set.
+    fn default() -> Self {
+        BipedState {
+            flags: 0,
+            turn_mode: 0,
+            ground: u32::MAX,
+            airborne_ticks: 0,
+            state_ticks: 0,
+            landing: 0,
+            action: u16::MAX,
+            bank: 0.0,
+            normal: [0.0, 0.0, 1.0],
+        }
+    }
 }
 
 /// Which step, with its own state.
@@ -115,9 +154,16 @@ impl H1Object {
             }
             Body::Biped(b) => {
                 w.u8(1);
+                w.u32(b.flags);
+                w.u8(b.turn_mode);
+                w.u32(b.ground);
                 w.u8(b.airborne_ticks);
-                w.u8(b.landing_ticks);
+                w.u8(b.state_ticks);
                 w.u8(b.landing);
+                w.u16(b.action);
+                for v in std::iter::once(b.bank).chain(b.normal) {
+                    w.u32(v.to_bits());
+                }
             }
         }
     }
@@ -148,7 +194,17 @@ impl H1Object {
                     .collect::<Result<_, RestoreError>>()?;
                 Body::Vehicle(VehicleState { speed, slide, turn, control, points })
             }
-            1 => Body::Biped(BipedState { airborne_ticks: r.u8()?, landing_ticks: r.u8()?, landing: r.u8()? }),
+            1 => Body::Biped(BipedState {
+                flags: r.u32()?,
+                turn_mode: r.u8()?,
+                ground: r.u32()?,
+                airborne_ticks: r.u8()?,
+                state_ticks: r.u8()?,
+                landing: r.u8()?,
+                action: r.u16()?,
+                bank: f32::from_bits(r.u32()?),
+                normal: [f32::from_bits(r.u32()?), f32::from_bits(r.u32()?), f32::from_bits(r.u32()?)],
+            }),
             _ => return Err(RestoreError::Corrupt { kind: crate::store::KIND, what: "an object of no step" }),
         };
         Ok(H1Object { handle, entry, force: [f[0], f[1], f[2]], torque: [f[3], f[4], f[5]], body })
