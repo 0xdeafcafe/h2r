@@ -481,6 +481,8 @@ impl Studio {
         // reads its progress.
         app.poll_workspace();
         app.poll_jobs();
+        // The disc folder's sources and an install's end, for Home.
+        app.poll_content();
         // An outside editor's saves of the game type script, before the
         // game link sends the reload they queue.
         game_script::poll(app);

@@ -57,9 +57,12 @@ pub struct JobSpec {
 pub(super) enum Action {
     Child(&'static [&'static str]),
     Studio(&'static str),
+    /// `h2 ark`'s installer over one disc folder source, in Studio
+    /// (`jobs::install`).
+    Install,
 }
 
-use Action::{Child, Studio};
+use Action::{Child, Install, Studio};
 
 const fn job(
     key: &'static str,
@@ -229,8 +232,17 @@ pub const CATALOG: &[JobSpec] = &[
             flag("--tier", optional("tier", "draft, standard or final")),
         ],
     ),
+    job(
+        INSTALL_CONTENT,
+        "Install content",
+        Install,
+        &[arg("source", "Source id or kind (content.sources)")],
+    ),
     job("h2-help", "h2 command help", Child(&["--help"]), &[]),
 ];
+
+/// The catalogue key of a disc folder source's install (Home's Install).
+pub const INSTALL_CONTENT: &str = "install-content";
 
 /// The catalogue key of `h2 lighting lightmaps`.
 pub const BAKE_LIGHTMAPS: &str = "bake-lightmaps";

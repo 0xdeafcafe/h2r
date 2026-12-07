@@ -1,0 +1,399 @@
+//! What the disc folder holds, for Home's content sections
+//! (docs/apps/studio/home.md): `h2 ark`'s scan ([`cmd_ark::scan`]) and each
+//! source's install state ([`ark_install::Ark`]), read on a worker thread at
+//! start and again whenever the folder's fingerprint ([`Scan::fingerprint`])
+//! changes. Installing a source is a console job (`install-content`,
+//! `app::jobs`) running the installer `h2 ark` runs.
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use cmd_ark::{Install, Installer, Kind, Scan, Source, Status};
+use serde_json::{Value, json};
+
+use super::{Action, App};
+
+/// How often the worker looks at the folder again.
+const RESCAN: Duration = Duration::from_secs(5);
+
+/// One look at the folder.
+pub struct Found {
+    pub folder: PathBuf,
+    pub scan: Scan,
+    /// Each kind's install state, as `h2 ark --list` reads it.
+    states: Vec<(Kind, Install)>,
+}
+
+impl Found {
+    pub fn install_state(&self, kind: Kind) -> Install {
+        self.states
+            .iter()
+            .find(|(k, _)| *k == kind)
+            .map_or(Install::New, |(_, s)| *s)
+    }
+}
+
+/// An install in flight, shared between its job (`jobs::install`) and the
+/// source's row.
+#[derive(Clone, Debug, Default)]
+pub struct Progress {
+    /// The source's id ([`source_id`]).
+    pub source: String,
+    pub job: u64,
+    /// The gauge, when the installer reports one.
+    pub done: u64,
+    pub total: u64,
+    /// The installer's last line.
+    pub line: String,
+    /// Set when the job ends: `Ok` with its closing lines, or why it failed.
+    pub finished: Option<Result<Vec<String>, String>>,
+}
+
+enum Ask {
+    Rescan,
+    Folder(PathBuf),
+}
+
+struct Watch {
+    found: Receiver<Found>,
+    ask: Sender<Ask>,
+}
+
+/// The disc folder's sources (`App::content`).
+#[derive(Default)]
+pub struct ContentSources {
+    folder: Option<PathBuf>,
+    found: Option<Arc<Found>>,
+    watch: Option<Watch>,
+    install: Option<Arc<Mutex<Progress>>>,
+    /// The last install's source and how it ended, for its row.
+    last: Option<(String, Result<(), String>)>,
+}
+
+/// The folder Studio looks in: the folder of `H2_DISC`, else the
+/// checkout's `disc/`. Tests look nowhere until they name one.
+fn default_folder() -> Option<PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
+    Some(ark_install::default_folder(|| {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../disc")
+    }))
+}
+
+/// A source's id in the agent API and the job's form: its kind's slug and
+/// its path.
+pub fn source_id(s: &Source) -> String {
+    format!("{}:{}", s.kind.slug(), s.path.display())
+}
+
+/// Whether Studio opens a kind's maps, else why not.
+pub fn opens(kind: Kind) -> Result<(), &'static str> {
+    match kind {
+        Kind::Halo2Xbox | Kind::Halo2XboxDlc | Kind::MapPack | Kind::Halo1Xbox | Kind::Halo1Ce => Ok(()),
+        Kind::Halo1Pc => Err(
+            "Studio reads Halo 1 Xbox and Custom Edition maps, not retail Halo PC ones; Install converts them for the game",
+        ),
+        Kind::Halo3Xbox => Err("Studio has no Halo 3 map reader; Install converts the disc's maps for the game"),
+        Kind::Halo2Pc => Err("Halo 2 Vista maps are not supported"),
+    }
+}
+
+/// The worker: look now, then every [`RESCAN`], and send a look whose
+/// fingerprint differs from the last one sent (or when asked).
+fn watch(mut folder: PathBuf, data: PathBuf, ask: Receiver<Ask>, found: Sender<Found>) {
+    let mut last = None;
+    let mut force = true;
+    loop {
+        let scan = cmd_ark::scan(&folder);
+        let fp = scan.fingerprint();
+        if force || last != Some(fp) {
+            // The install states are dry runs of the converters.
+            let states = catch_unwind(AssertUnwindSafe(|| {
+                let ark = ark_install::Ark::at(&folder, data.clone());
+                Kind::ALL.map(|k| (k, ark.state(k))).to_vec()
+            }))
+            .unwrap_or_default();
+            let look = Found { folder: folder.clone(), scan, states };
+            if found.send(look).is_err() {
+                return;
+            }
+            last = Some(fp);
+        }
+        force = false;
+        match ask.recv_timeout(RESCAN) {
+            Ok(Ask::Rescan) => force = true,
+            Ok(Ask::Folder(f)) => {
+                folder = f;
+                force = true;
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+    }
+}
+
+impl App {
+    /// The folder looked in, if any.
+    pub fn content_folder(&self) -> Option<PathBuf> {
+        self.content.folder.clone().or_else(default_folder)
+    }
+
+    /// Look in `folder` from now on (the agent API, tests).
+    pub fn set_content_folder(&mut self, folder: PathBuf) {
+        self.content.found = None;
+        self.content.folder = Some(folder.clone());
+        if let Some(w) = &self.content.watch
+            && w.ask.send(Ask::Folder(folder)).is_err()
+        {
+            self.content.watch = None;
+        }
+    }
+
+    /// The last look at the folder; `None` until the first lands.
+    pub fn content(&self) -> Option<&Found> {
+        self.content.found.as_deref()
+    }
+
+    /// The install in flight.
+    pub fn content_progress(&self) -> Option<Progress> {
+        let p = self.content.install.as_ref()?;
+        Some(p.lock().unwrap_or_else(|e| e.into_inner()).clone())
+    }
+
+    /// The last install's source and outcome.
+    pub fn content_last_install(&self) -> Option<&(String, Result<(), String>)> {
+        self.content.last.as_ref()
+    }
+
+    /// Between frames: start the worker the first time, take its looks, and
+    /// look again once an install has ended.
+    pub fn poll_content(&mut self) {
+        if self.content.watch.is_none()
+            && let Some(folder) = self.content_folder()
+        {
+            let (ask_tx, ask_rx) = mpsc::channel();
+            let (found_tx, found_rx) = mpsc::channel();
+            let data = self.data_root();
+            let started = std::thread::Builder::new()
+                .name("studio-content".into())
+                .spawn(move || watch(folder, data, ask_rx, found_tx));
+            match started {
+                Ok(_) => self.content.watch = Some(Watch { found: found_rx, ask: ask_tx }),
+                Err(e) => {
+                    self.error(format!("content: could not start the folder scan: {e}"));
+                    // Not again every frame.
+                    self.content.folder = Some(PathBuf::new());
+                }
+            }
+        }
+        if let Some(w) = &self.content.watch {
+            while let Ok(look) = w.found.try_recv() {
+                self.content.found = Some(Arc::new(look));
+            }
+        }
+        let ended = self.content.install.as_ref().and_then(|p| {
+            let p = p.lock().unwrap_or_else(|e| e.into_inner());
+            p.finished.clone().map(|r| (p.source.clone(), r))
+        });
+        if let Some((source, result)) = ended {
+            self.content.install = None;
+            self.content.last = Some((source, result.map(|_| ())));
+            if let Some(w) = &self.content.watch {
+                let _ = w.ask.send(Ask::Rescan);
+            }
+        }
+    }
+
+    /// Block until the first look lands, up to `timeout` (the agent API's
+    /// `wait`, tests). Whether one is in.
+    pub fn content_wait(&mut self, timeout: Duration) -> bool {
+        self.poll_content();
+        if self.content.found.is_some() {
+            return true;
+        }
+        let Some(w) = &self.content.watch else { return false };
+        match w.found.recv_timeout(timeout) {
+            Ok(look) => {
+                self.content.found = Some(Arc::new(look));
+                self.poll_content();
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// The source `id` names: a [`source_id`], or a kind's slug when the
+    /// folder holds one source of that kind.
+    pub fn content_source(&self, id: &str) -> Result<Source, String> {
+        let found = self.content().ok_or("the disc folder has not been read yet")?;
+        if let Some(s) = found.scan.sources.iter().find(|s| source_id(s) == id) {
+            return Ok(s.clone());
+        }
+        let kind = Kind::from_slug(id).ok_or_else(|| format!("no source {id} in {}", found.folder.display()))?;
+        let mut of = found.scan.sources.iter().filter(|s| s.kind == kind);
+        match (of.next(), of.next()) {
+            (Some(s), None) => Ok(s.clone()),
+            (None, _) => Err(format!("{} holds no {}", found.folder.display(), kind.label())),
+            (Some(_), Some(_)) => Err(format!("{} holds more than one {}: name it by id", found.folder.display(), kind.label())),
+        }
+    }
+
+    /// Where a source stands: `unsupported`, `installing`, `new`, `stale` or
+    /// `installed`.
+    pub fn content_state(&self, s: &Source) -> &'static str {
+        if s.kind.status() == Status::Unsupported {
+            return "unsupported";
+        }
+        if self.content_progress().is_some_and(|p| p.source == source_id(s)) {
+            return "installing";
+        }
+        match self.content().map(|f| f.install_state(s.kind)) {
+            Some(Install::Stale) => "stale",
+            Some(Install::UpToDate) => "installed",
+            _ => "new",
+        }
+    }
+
+    /// Install `id` as a console job; its id. Refused while another install
+    /// runs, for a source not supported or already up to date.
+    pub fn content_install(&mut self, id: &str) -> Result<u64, String> {
+        self.content_check(id)?;
+        self.start_job(super::jobs::INSTALL_CONTENT, &json!({"source": id}))
+    }
+
+    /// Why `id` cannot install now, if it cannot; else the source.
+    fn content_check(&self, id: &str) -> Result<Source, String> {
+        if let Some(p) = self.content_progress() {
+            return Err(format!("{} is installing (job {})", p.source, p.job));
+        }
+        let s = self.content_source(id)?;
+        if s.kind.status() == Status::Unsupported {
+            return Err(format!("{}: not supported yet", s.kind.label()));
+        }
+        if self.content_state(&s) == "installed" {
+            return Err(format!("{} is installed and up to date", s.kind.label()));
+        }
+        Ok(s)
+    }
+
+    /// Start the install job's work (`jobs::start_job`): the source, the
+    /// folder and data root it installs into, and the progress it shares.
+    pub(super) fn begin_content_install(
+        &mut self,
+        id: &str,
+        job: u64,
+    ) -> Result<(Kind, PathBuf, PathBuf, Arc<Mutex<Progress>>), String> {
+        let s = self.content_check(id)?;
+        let folder = self.content().map(|f| f.folder.clone()).ok_or("the disc folder has not been read yet")?;
+        let progress = Arc::new(Mutex::new(Progress {
+            source: source_id(&s),
+            job,
+            ..Progress::default()
+        }));
+        self.content.install = Some(Arc::clone(&progress));
+        self.content.last = None;
+        Ok((s.kind, folder, self.data_root(), progress))
+    }
+
+    /// `content.sources`: the folder, its sources with their state and
+    /// maps, and the files no kind matched.
+    pub fn content_json(&self) -> Value {
+        let Some(found) = self.content() else {
+            return json!({
+                "folder": self.content_folder(),
+                "scanning": self.content_folder().is_some(),
+                "sources": [],
+                "unknown": [],
+            });
+        };
+        let sources: Vec<Value> = found
+            .scan
+            .sources
+            .iter()
+            .map(|s| {
+                let progress = self.content_progress().filter(|p| p.source == source_id(s));
+                json!({
+                    "id": source_id(s),
+                    "kind": s.kind.slug(),
+                    "label": s.kind.label(),
+                    "game": s.kind.game().label(),
+                    "path": s.path,
+                    "bytes": s.bytes,
+                    "maps": s.maps,
+                    "state": self.content_state(s),
+                    "opens": opens(s.kind).is_ok(),
+                    "why_not": opens(s.kind).err(),
+                    "job": progress.as_ref().map(|p| p.job),
+                    "progress": progress.as_ref().map(|p| json!({"done": p.done, "total": p.total, "line": p.line})),
+                })
+            })
+            .collect();
+        let unknown: Vec<Value> = found
+            .scan
+            .unknown
+            .iter()
+            .map(|u| json!({"path": u.path, "reason": u.reason}))
+            .collect();
+        json!({
+            "folder": found.folder,
+            "scanning": false,
+            "fingerprint": format!("{:016x}", found.scan.fingerprint()),
+            "sources": sources,
+            "unknown": unknown,
+            "last_install": self.content.last.as_ref().map(|(s, r)| json!({"source": s, "ok": r.is_ok(), "error": r.as_ref().err()})),
+        })
+    }
+
+    /// Open `map` of the source at `path` (Home's content cards): the
+    /// source is opened first when it is not the open one; a Map Pack map
+    /// opens over the folder's Halo 2 disc.
+    pub(super) fn open_content(&mut self, kind: Kind, path: &Path, map: &str) {
+        if let Err(why) = opens(kind) {
+            self.error(format!("{map}: {why}"));
+            return;
+        }
+        match kind {
+            Kind::Halo1Xbox | Kind::Halo1Ce => {
+                if self.halo1_source().is_none_or(|s| s.path() != path) {
+                    self.open_source(path);
+                }
+                let name = self.halo1_maps().iter().find(|m| m.eq_ignore_ascii_case(map)).cloned();
+                match name {
+                    Some(name) => self.run_action(Action::SelectHalo1Map(name)),
+                    None => self.error(format!("{} has no map {map}", path.display())),
+                }
+            }
+            Kind::MapPack => {
+                if self.source().is_none() {
+                    let disc = self.content().and_then(|f| {
+                        f.scan.sources.iter().find(|s| s.kind == Kind::Halo2Xbox).map(|s| s.path.clone())
+                    });
+                    match disc {
+                        Some(disc) => self.open_source(&disc),
+                        None => {
+                            self.error("a Map Pack map reads the Halo 2 disc's shared maps: put the disc in the folder");
+                            return;
+                        }
+                    }
+                }
+                if self.mappack().is_none_or(|p| p.path() != path) {
+                    self.open_source(path);
+                }
+                self.run_action(Action::OpenMapPack(map.to_owned()));
+            }
+            _ => {
+                if self.source().is_none_or(|s| s.path() != path) {
+                    self.open_source(path);
+                }
+                let name = self.maps.iter().find(|m| m.eq_ignore_ascii_case(map)).cloned();
+                match name {
+                    Some(name) => self.run_action(Action::SelectMap(name)),
+                    None => self.error(format!("{} has no map {map}", path.display())),
+                }
+            }
+        }
+    }
+}
