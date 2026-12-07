@@ -1332,7 +1332,9 @@ impl Scene {
         if !layers.visible(LayerId::Objects) {
             return glyph.map(|(_, block, index)| (block, index));
         }
-        let models = placements.filter(|m| !linked.contains(&(m.block, m.index)));
+        let models = placements.filter(|m| {
+            layers.scene_placement(m.block) && !linked.contains(&(m.block, m.index))
+        });
         self.pick_models(models, ray, glyph)
     }
 
@@ -3141,6 +3143,9 @@ mod tests {
         assert_eq!(pick(&glyph_only, &layers, &[entry], &unpaired), None);
         layers.set(LayerId::Objects, true);
         assert_eq!(pick(&model_only, &layers, &[], &unpaired), None);
+        layers.set_solo(Some(LayerId::Placement(entry.0)));
+        assert_eq!(pick(&model_only, &layers, &[], &unpaired), None,
+            "solo reveals annotations but leaves the hidden scene model out");
     }
 
     fn near(a: [f32; 3], b: [f32; 3]) -> bool {
