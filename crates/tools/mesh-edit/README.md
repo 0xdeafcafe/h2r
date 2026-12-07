@@ -11,6 +11,8 @@ The modeling kernel of `h2-editor`: an editable radial-edge mesh in index arenas
 - `src/mesh.rs`: `Mesh`, its arenas, queries, and the primitives (`add_face`, `rebuild_face`, `kill_*`) that alone touch the disk and radial links.
 - `src/ids.rs`, `src/attrs.rs`: ids, `BitSet`, per-corner `Corner` attributes and per-vert `Skin`.
 - `src/select.rs`: selection modes and flushing, grow and shrink, edge loops and rings.
+- `src/modal.rs`: Blender's modal G, R and S as a value (`Modal`): axis and plane constraints, a typed amount, the pointer's amount, and the one `MeshOp::Transform` it confirms as. Shared by the model and level editors.
+- `src/inspect.rs`: `Mesh::stats` (the live counts) and `Mesh::ids_in_box` (a world-box selection).
 - `src/op.rs`: `MeshOp`, `OpResult` and `Mesh::apply` (run on a copy, validate, swap).
 - `src/ops/`: extrude and duplicate, delete and dissolve, merge and weld, loop cut and subdivide, fill, bridge, flip, normals, triangulate, transform.
 - `src/validate.rs`: the invariants, checked after every op.
