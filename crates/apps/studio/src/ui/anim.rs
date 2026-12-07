@@ -72,6 +72,8 @@ struct Gizmo {
 }
 
 pub struct AnimUi {
+    /// The graph chosen in the level dock. Tag IDs are local to a loaded map.
+    pub(super) level_graph: Option<(u64, TagId)>,
     info: Option<(GraphKey, Result<AnimInfo, AnimError>)>,
     clip: Clip,
     model: usize,
@@ -91,6 +93,7 @@ pub struct AnimUi {
 impl Default for AnimUi {
     fn default() -> Self {
         Self {
+            level_graph: None,
             info: None,
             clip: Clip::Retail(0),
             model: 0,
@@ -157,8 +160,13 @@ pub fn window(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi) {
     };
     super::frame::pane(ui.window("Animation###animation"), dear_imgui_rs::WindowFlags::empty())
         .build(|| {
-            body(ui, app, gpu, st, id);
+            draw_graph(ui, app, gpu, st, id);
         });
+}
+
+pub(super) fn draw_graph(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, id: TagId) {
+    app.anim.save_selection = None;
+    body(ui, app, gpu, st, id);
     if !ui.is_mouse_down(MouseButton::Left) {
         st.gizmo = None;
         st.edit.end_pointer_edit();
