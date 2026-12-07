@@ -214,7 +214,7 @@ fn view_state(c: &hooks::TickCtx) {
         return;
     }
     let m = c.memory();
-    native_render::immersive::set_cinematic(crate::aim_hit::cinematic(&*m).unwrap_or(false));
+    native_render::immersive::note_cinematic(crate::aim_hit::cinematic(&*m).unwrap_or(false));
     native_render::immersive::set_zoomed(crate::aim_hit::zoomed(&*m, 0).unwrap_or(false));
     // The zoom label's colour: the user's HUD text colour, named once when
     // the guest's cannot be read (the label is then white).
