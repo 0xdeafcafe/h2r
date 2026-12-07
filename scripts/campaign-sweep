@@ -98,7 +98,7 @@ for level in $levels; do
   prog=$out/$level.progress.tsv
   print -r -- $'secs\tmap_ticks\ton\tindex\treached\ttotal\tskipped\treplans\tdeaths\tstuck_ticks\ttarget\tdistance' > $prog
   rm -f $H2_AGENT
-  $h2 play $iso --tier $H2_TIER --out $image --level $level --unpaced >$log 2>&1 &
+  $h2 play $iso --tier $H2_TIER --out $image --level $level ${H2_DATA:+--data $H2_DATA} --unpaced >$log 2>&1 &
   pid=$!
   state=no-player
   for _ in $(seq 1 120); do
