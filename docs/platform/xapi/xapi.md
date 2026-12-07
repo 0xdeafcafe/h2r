@@ -210,7 +210,19 @@ path and optional 3072-byte launch payload. Null path requests the dashboard.
 The runner must validate the guest image through its loader/VFS, stop the
 current guest on success, and arrange reload outside the guest memory lock.
 The Rust adapter returns Outcome::Launch with CPU/stack unchanged. Invalid
-memory must not queue a request. This host lifecycle request is the reason
+memory must not queue a request.
+
+A dashboard request never ends a native run. The game's own dashboard
+wrappers (`0x002238f4`, reached from the network-configuration and
+online-menu dialog callbacks, launch reasons 6 and 9) call with a null image
+name and expect not to return. `Xapi::on_dashboard` installs a host hook
+(game-core's `xapi_glue::register_with` logs the request); with it set the
+adapter consumes the request, calls the hook and returns
+`Outcome::Return` with EAX `DASHBOARD_REFUSED` (ERROR_NOT_SUPPORTED), so
+the call fails and the game stays in the menu the player was in. No hook (the
+web runtime) keeps `Outcome::Launch`. A request that names an image always
+stops. There is no in-game notice yet and no redirect to our own network or
+sign-in screen: that needs a game-side hook on the two callbacks. This host lifecycle request is the reason
 for the override; it never executes a host path/program directly.
 
 XGetLaunchInfo at `002d0915` stays generated. Its payload lives at launch page

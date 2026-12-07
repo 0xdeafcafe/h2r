@@ -199,8 +199,12 @@ impl<StorageBackend: Storage> Xapi<StorageBackend> {
             Err(Error::Memory(fault)) => return Err(Error::Memory(fault)),
             Err(Error::Win32(code)) => function.failure(code, thread),
         };
+        let mut value = value;
         if function == Function::XLaunchNewImage && result.is_ok() {
-            return Ok(Outcome::Launch);
+            if !self.answer_dashboard() {
+                return Ok(Outcome::Launch);
+            }
+            value = crate::launch::DASHBOARD_REFUSED;
         }
         frame.esp = new_esp;
         if function == Function::XFindFirstSaveGame && result.is_ok() {
