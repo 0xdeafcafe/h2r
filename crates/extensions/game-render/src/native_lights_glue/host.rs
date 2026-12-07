@@ -200,7 +200,7 @@ impl Glue {
             // Evolved and Dynamic frames
             // (docs/engine/native-render/lighting/flashlight-spot.md).
             let sphere = Sphere::from(&draw);
-            if sphere.takes_spot() && native_render::glow_lights::spot_enabled() {
+            if sphere.takes_spot() && native_render::glow_lights::spot_active() {
                 let view = (clusters, placements);
                 let retail = scene_drawn(self.host_light(mem, &ready, sphere, view, None, cones, Draws::Replaced));
                 let spot = scene_drawn(self.host_light(mem, &ready, sphere.as_spot(), view, None, cones, Draws::Spot));
@@ -218,7 +218,7 @@ impl Glue {
                 unlit(light.handle, "host constants");
                 continue;
             };
-            if scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None, None, Draws::Every)) == Some(false) {
+            if scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None, None, Draws::Host)) == Some(false) {
                 unlit(light.handle, "meets no lit part in the view");
             }
         }
