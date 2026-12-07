@@ -184,7 +184,7 @@ names its `shade` layers' crop, width, height and mips
 holds, and the bundle's version is 3. The loader refuses an older version
 by name (`BundleError::Outdated`, whose text says to bake it again), the
 BSP draws retail, and its log line names the command that re-bakes it
-(`relight::load_bundle`, `lightmap_state::bake_command`). A Halo 3 import
+(`relight::level_bake`, `lightmap_state::bake_command`). A Halo 3 import
 of version 2 is refused the same way and is imported again.
 
 **Crop.** A page's layers cover the bounding rectangle of its covered

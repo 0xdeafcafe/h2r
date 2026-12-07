@@ -24,6 +24,9 @@ pub struct ReadOptions {
     pub build_scenes: bool,
     #[cfg(feature = "native-preview")]
     pub palette: Option<crate::native_view::ScenePalette>,
+    /// Where the native worlds take their bakes from ([`Session::bake_roots`]).
+    #[cfg(feature = "native-preview")]
+    pub bakes: Option<super::BakeRoots>,
     /// The scenes kept for maps opened before (shared, not copied), so a
     /// map opened again reuses its art.
     scenes: Vec<(String, Arc<Scene>)>,
@@ -171,11 +174,17 @@ pub fn read_map(
     let (native, native_errors, native_models) = if options.build_scenes {
         stage(ReadStage::NativeWorld)?;
         let mut files = crate::scene::resource_files(&source);
-        let (native, errors) = crate::native_view::read_all_with_palette(
+        let (mut native, errors) = crate::native_view::read_all_with_palette(
             &mut map,
             &mut files,
             options.palette.as_ref(),
         );
+        // Each BSP's bake as the game's loader takes it.
+        if let Some(roots) = &options.bakes {
+            for load in &mut native {
+                load.retake_bake(&mut map, roots);
+            }
+        }
         stage(ReadStage::NativeModels)?;
         let models = crate::native_view::NativeModels::read(
             &mut map,
@@ -262,6 +271,8 @@ impl Session {
             build_scenes: self.build_scenes,
             #[cfg(feature = "native-preview")]
             palette: self.scene_palette.clone(),
+            #[cfg(feature = "native-preview")]
+            bakes: self.bake_roots.clone(),
             scenes: self.scenes.clone(),
         }
     }

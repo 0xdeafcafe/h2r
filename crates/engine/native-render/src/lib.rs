@@ -129,6 +129,8 @@ pub mod layer_pass;
 #[cfg(feature = "gpu")]
 pub mod layers_load;
 #[cfg(feature = "gpu")]
+pub mod cutouts;
+#[cfg(feature = "gpu")]
 pub mod level_world;
 pub mod light_choice;
 #[cfg(feature = "gpu")]

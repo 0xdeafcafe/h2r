@@ -321,6 +321,8 @@ impl App {
             Open::Derived { key, .. } => key.clone(),
             _ => String::new(),
         };
+        // The native worlds take their bakes as the game's loader does.
+        self.session.bake_roots = self.bake_roots();
         let options = self.session.read_options();
         let stage = Arc::new(AtomicUsize::new(0));
         let cancel = Arc::new(AtomicBool::new(false));
