@@ -33,7 +33,8 @@ use crate::app::{Action, App, HudTool, TagAction};
 use crate::fields::{self, PanelState};
 use crate::app::panel_state::{Panel, State};
 use crate::ui::states;
-use crate::theme::{self, Fonts, icon};
+use crate::theme::{self, Fonts, ValueBar, icon};
+use crate::ui::controls::{self, Mark, ToolItem};
 use crate::viewport::Gpu;
 
 use super::map_list;
@@ -221,20 +222,22 @@ pub(super) fn preview_at(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, 
     let mut state = app.hud.state.clone();
     let panel = app.panel_state(Panel::HudPreview);
     let h = &mut app.hud;
-    if let Some(_c) = crate::theme::combo(ui, "##hud-mode", state.mode.label(), 130.0) {
-        for m in Mode::ALL {
-            if ui.selectable_config(m.label()).selected(state.mode == m).build() {
-                state.mode = m;
-            }
-        }
+    // Fullscreen, half and quarter screen (split screen), by their short names.
+    let labels = ["Full", "Half", "Quarter"];
+    let at = Mode::ALL.iter().position(|m| *m == state.mode).unwrap_or(0);
+    if let Some(i) = controls::segmented(ui, &labels, "hud-mode", at) {
+        state.mode = Mode::ALL[i];
     }
-    ui.same_line();
-    ui.set_next_item_width(120.0);
-    ui.slider_f32("Zoom", &mut h.zoom, 0.5, 3.0);
-    if !fit || ui.content_region_avail()[0] > 460.0 { ui.same_line(); }
-    crate::theme::checkbox(ui, "Rects", &mut h.show_rects);
-    ui.same_line();
-    crate::theme::checkbox(ui, "HUD frame", &mut h.show_frame);
+    controls::strip_rule(ui);
+    let mut zoom_now = h.zoom;
+    let bar = ValueBar { label: "Zoom", lo: 0.5, hi: 3.0, decimals: 2, unit: "x" };
+    if controls::value_bar(ui, "hud-zoom", &mut zoom_now, 140.0, bar) {
+        h.zoom = zoom_now;
+    }
+    controls::strip_rule(ui);
+    controls::icon_toggle(ui, Mark::Font(icon::BOX), "hud-rects", "Outline every widget", &mut h.show_rects);
+    ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
+    controls::icon_toggle(ui, Mark::Font(icon::FOCUS), "hud-frame", "Draw the HUD frame", &mut h.show_frame);
     let zoom = if fit { (ui.content_region_avail()[0] / 640.0).clamp(0.01, 1.0) * h.zoom } else { h.zoom };
     let (rects, frame) = (h.show_rects, h.show_frame);
     let selected = h.selected;
@@ -351,53 +354,110 @@ pub(super) fn preview_at(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, 
     }
 }
 
-/// The state the HUD is drawn at, and the inputs its widgets read.
+/// A state bar's width.
+const BAR_W: f32 = 132.0;
+/// The space between two bars on one line.
+const BAR_GAP: f32 = 8.0;
+
+/// Whether a bar `w` wide fits on the line whose last item ends at
+/// `prev_right`, before `right`.
+fn fits(prev_right: f32, w: f32, right: f32) -> bool {
+    prev_right + BAR_GAP + w <= right
+}
+
+/// Put the next item beside the last when it fits, else on its own line.
+fn flow(ui: &Ui, first: &mut bool, right: f32, w: f32) {
+    if *first {
+        *first = false;
+    } else if fits(ui.item_rect_max()[0], w, right) {
+        ui.same_line_with_spacing(0.0, BAR_GAP);
+    }
+}
+
+/// `v` with bit `bit` flipped.
+fn flip(v: u16, bit: u32) -> u16 {
+    v ^ (1u16 << (bit & 15))
+}
+
+/// A flag word as sixteen cells, bit 15 first, in nibbles; click one to
+/// flip it. Whether the word changed.
+fn bit_strip(ui: &Ui, id: &str, v: &mut u16) -> bool {
+    let mut changed = false;
+    for bit in (0..16u32).rev() {
+        if bit != 15 {
+            ui.same_line_with_spacing(0.0, if bit % 4 == 3 { 5.0 } else { 1.0 });
+        }
+        let (clicked, hovered, _) = theme::press_box(ui, &format!("##{id}-{bit}"), [11.0, 18.0]);
+        let [x, y] = ui.item_rect_min();
+        let on = (*v >> bit) & 1 == 1;
+        let fill = match (on, hovered) {
+            (true, true) => theme::ACCENT,
+            (true, false) => theme::faded(theme::ACCENT, 0.7),
+            (false, true) => theme::HOVER,
+            (false, false) => theme::INPUT,
+        };
+        let dl = theme::paint();
+        dl.add_rect([x, y], [x + 11.0, y + 18.0], fill).rounding(2.0).filled(true).build();
+        dl.add_rect([x + 0.5, y + 0.5], [x + 10.5, y + 17.5], theme::CONTROL_BORDER).rounding(2.0).build();
+        drop(dl);
+        ui.set_item_tooltip(format!("Bit {bit} ({:#06x})", 1u32 << bit));
+        if clicked {
+            *v = flip(*v, bit);
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// The state the HUD is drawn at, and the inputs its widgets read: meters
+/// as bars, counts as whole-number bars, the grenade and the scope as
+/// small switches, the gate's words as bit strips.
 fn state_panel(ui: &Ui, s: &mut HudState, fonts: &Fonts, hud: Option<&hud_edit::Hud>) {
     ui.spacing();
     theme::bold_text(ui, fonts, "State");
-    let pct = |ui: &Ui, label: &str, v: &mut f32| {
+    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+    let mut first = true;
+    let pct = |ui: &Ui, first: &mut bool, id: &str, label: &str, v: &mut f32| {
+        flow(ui, first, right, BAR_W);
         let mut p = *v * 100.0;
-        ui.set_next_item_width(160.0);
-        if ui.slider_f32(label, &mut p, 0.0, 100.0) {
-            *v = p / 100.0;
+        let bar = ValueBar { label, lo: 0.0, hi: 100.0, decimals: 0, unit: "%" };
+        if controls::value_bar(ui, id, &mut p, BAR_W, bar) {
+            *v = (p / 100.0).clamp(0.0, 1.0);
         }
     };
-    pct(ui, "Shield %", &mut s.shield);
-    ui.same_line();
-    pct(ui, "Health %", &mut s.body);
-    let count = |ui: &Ui, label: &str, v: &mut u16, hi: i32| {
-        let mut x = i32::from(*v);
-        ui.set_next_item_width(160.0);
-        if ui.slider_i32(label, &mut x, 0, hi) {
-            *v = x.clamp(0, hi) as u16;
-        }
+    pct(ui, &mut first, "hud-shield", "Shield", &mut s.shield);
+    pct(ui, &mut first, "hud-body", "Health", &mut s.body);
+    pct(ui, &mut first, "hud-heat", "Heat", &mut s.heat);
+    pct(ui, &mut first, "hud-battery", "Battery", &mut s.battery);
+    let count = |ui: &Ui, first: &mut bool, id: &str, label: &str, v: u32, hi: u32| -> Option<u32> {
+        flow(ui, first, right, BAR_W);
+        let mut x = v;
+        controls::count_bar(ui, id, label, &mut x, 0, hi, BAR_W).then_some(x)
     };
-    let mut f = u16::from(s.frags);
-    count(ui, "Frags", &mut f, 9);
-    s.frags = f as u8;
-    ui.same_line();
-    let mut p = u16::from(s.plasmas);
-    count(ui, "Plasmas", &mut p, 9);
-    s.plasmas = p as u8;
-    if ui.radio_button_bool("Frag selected", s.grenade == Grenade::Frag) {
-        s.grenade = Grenade::Frag;
+    if let Some(n) = count(ui, &mut first, "hud-frags", "Frags", u32::from(s.frags), 9) {
+        s.frags = n as u8;
+    }
+    if let Some(n) = count(ui, &mut first, "hud-plasmas", "Plasmas", u32::from(s.plasmas), 9) {
+        s.plasmas = n as u8;
+    }
+    if let Some(n) = count(ui, &mut first, "hud-rounds", "Loaded", u32::from(s.rounds_loaded), 999) {
+        s.rounds_loaded = n as u16;
+    }
+    if let Some(n) = count(ui, &mut first, "hud-magazine", "Magazine", u32::from(s.magazine), 999) {
+        s.magazine = n as u16;
+    }
+    // The grenade in hand, the scope and the gate.
+    let at = usize::from(s.grenade == Grenade::Plasma);
+    if let Some(i) = controls::segmented(ui, &["Frag", "Plasma"], "hud-grenade", at) {
+        s.grenade = if i == 0 { Grenade::Frag } else { Grenade::Plasma };
     }
     ui.same_line();
-    if ui.radio_button_bool("Plasma selected", s.grenade == Grenade::Plasma) {
-        s.grenade = Grenade::Plasma;
+    controls::icon_toggle(ui, Mark::Font(icon::CROSSHAIR), "hud-zoomed", "Zoomed", &mut s.zoomed);
+    ui.same_line();
+    if controls::switch(ui, "Gate by state flags", "hud-gate-switch", s.gate) {
+        s.gate = !s.gate;
     }
-    ui.same_line();
-    crate::theme::checkbox(ui, "Zoomed", &mut s.zoomed);
-    count(ui, "Rounds loaded", &mut s.rounds_loaded, 999);
-    ui.same_line();
-    count(ui, "Magazine", &mut s.magazine, 999);
-    pct(ui, "Heat %", &mut s.heat);
-    ui.same_line();
-    pct(ui, "Battery %", &mut s.battery);
-    crate::theme::checkbox(ui, "Gate widgets by their state flags", &mut s.gate);
-    ui.set_item_tooltip(
-        "Show a widget only when its show flags meet the state and no hide flag does",
-    );
+    ui.set_item_tooltip("Show a widget only when its show flags meet the state and no hide flag does");
     states::help(
         ui,
         "hud-gate",
@@ -407,14 +467,10 @@ fn state_panel(ui: &Ui, s: &mut HudState, fonts: &Fonts, hud: Option<&hud_edit::
     );
     if s.gate {
         for (i, w) in s.words.iter_mut().enumerate() {
-            let mut x = i32::from(*w);
-            ui.set_next_item_width(110.0);
-            if ui.input_int(format!("Word {}##hud-word-{i}", ["A", "B", "C", "D"][i]), &mut x) {
-                *w = x.clamp(0, 0xffff) as u16;
-            }
-            if i % 2 == 0 {
-                ui.same_line();
-            }
+            ui.align_text_to_frame_padding();
+            ui.text_disabled(["A", "B", "C", "D"][i]);
+            ui.same_line_with_pos(24.0);
+            bit_strip(ui, &format!("hud-word-{i}"), w);
         }
     }
     // The inputs the HUD's widgets read, with their values.
@@ -432,14 +488,18 @@ fn state_panel(ui: &Ui, s: &mut HudState, fonts: &Fonts, hud: Option<&hud_edit::
             Source::Manual => "set by hand".to_owned(),
             Source::Unknown => "not known: 1 used".to_owned(),
         };
+        // Inputs are fractions of a meter, or a grenade count up to 9.
         let mut x = v;
-        ui.set_next_item_width(120.0);
-        if ui.input_float(format!("input {n} ({what})##hud-in-{n}"), &mut x) && x.is_finite() {
+        let bar = ValueBar { label: &format!("input {n}"), lo: 0.0, hi: 10.0, decimals: 2, unit: "" };
+        if controls::value_bar(ui, &format!("hud-in-{n}"), &mut x, BAR_W, bar) && x.is_finite() {
             s.inputs.insert(n, x);
         }
+        ui.same_line();
+        ui.text_disabled(what);
         if state::input_name(n).is_none() && s.inputs.contains_key(&n) {
             ui.same_line();
-            if crate::ui::controls::ghost(ui, "clear", &format!("hud-in-clear-{n}")) {
+            let clear = ToolItem::new(Mark::Font(icon::CLOSE), format!("hud-in-clear-{n}"), "Clear the value set by hand");
+            if controls::icon_tool(ui, &clear) {
                 s.inputs.remove(&n);
             }
         }
@@ -559,10 +619,10 @@ pub fn inspector(
         let s = app.hud.session.as_ref().unwrap();
         let current = s.current;
         for e in s.huds.iter().filter(|e| Some(e.id) != current) {
-            let mut on = s.with.contains(&e.id);
+            let on = s.with.contains(&e.id);
             let short = crate::app::tag_tree::leaf(&e.name);
-            if crate::theme::checkbox(ui, &format!("{short}##hud-with-{}", e.id.0), &mut on) {
-                actions.push(Action::HudWith(e.id, on));
+            if controls::switch(ui, &short, &format!("hud-with-{}", e.id.0), on) {
+                actions.push(Action::HudWith(e.id, !on));
             }
             ui.set_item_tooltip(&e.name);
         }
@@ -577,13 +637,12 @@ pub fn inspector(
     } else {
         "no unsaved edits".to_owned()
     });
-    let d = ui.begin_disabled_with_cond(s.edited().is_empty());
-    if ui.button(format!("{} Save map as...", icon::SAVE))
+    let off = s.edited().is_empty().then_some("No unsaved edits to write");
+    if controls::action_off(ui, &format!("{} Save map as...", icon::SAVE), "hud-save-as", off)
         && let Some(p) = save_dialog(dialogs, app)
     {
         actions.push(Action::HudSaveAs(p));
     }
-    d.end();
     ui.text_wrapped("Writes a new .map: the source byte for byte but for the edited widget fields.");
 }
 
@@ -632,7 +691,13 @@ fn properties(ui: &Ui, h: &mut HudTool, panel: &mut PanelState, key: WidgetKey, 
         ui.text_disabled("The widget is gone.");
         return;
     };
-    ui.text(format!("{} ({:?} {})", w.name, key.kind, key.index));
+    let (mark, kind) = match key.kind {
+        WidgetKind::Bitmap => (icon::BOX, "bitmap"),
+        WidgetKind::Text => (icon::FILE, "text"),
+    };
+    controls::mark_badge(ui, Mark::Font(mark), kind, theme::ACCENT);
+    ui.same_line();
+    ui.text(format!("{} ({})", w.name, key.index));
     ui.text_disabled(format!("at {:#010x}{}", w.address, if w.is_dirty() { ", edited" } else { "" }));
     // The widget's element in the generic field panel (names from the
     // nhdt definition); its writes become HUD edits (undo, the dirty
@@ -664,8 +729,7 @@ fn properties(ui: &Ui, h: &mut HudTool, panel: &mut PanelState, key: WidgetKey, 
             ui.align_text_to_frame_padding();
             ui.text_disabled(f.label);
             ui.set_item_tooltip(format!("{:#x}  {}", f.offset, f.proof));
-            ui.same_line_with_pos(130.0);
-            ui.set_next_item_width(-1.0);
+            ui.same_line_with_pos(104.0);
             if let Some(v) = field(ui, s, &w, f) {
                 actions.push(Action::HudSet(key, f.key.to_owned(), v, true));
             }
@@ -679,7 +743,7 @@ fn properties(ui: &Ui, h: &mut HudTool, panel: &mut PanelState, key: WidgetKey, 
         && id != map::TagId::NULL
     {
         let name = s.tag_name(id);
-        if ui.button(format!("{} Generate image...##hud-generate", icon::ZAP)) {
+        if controls::action(ui, &format!("{} Generate image...", icon::ZAP), "hud-generate") {
             actions.push(Action::Image(ImageAction::Open { bitmap: name, image: 0 }));
         }
         ui.set_item_tooltip("Make a new picture for this widget's bitmap from a prompt and references you pick");
@@ -719,33 +783,103 @@ fn field(ui: &Ui, s: &mut hud_edit::HudSession, w: &hud_edit::Widget, f: &Field)
             out
         }
         (Kind::F32, Value::Float(v)) => {
+            // Registration: a fraction of the sprite, 0 to 1.
             let mut x = v;
-            (ui.input_float("##f", &mut x) && x.is_finite() && x != v).then_some(Value::Float(x))
+            let bar = ValueBar { label: "", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
+            (controls::value_bar(ui, "##f", &mut x, 140.0, bar) && x.is_finite() && x != v).then_some(Value::Float(x))
         }
         (Kind::Hex16, Value::Int(v)) => {
-            let mut t = format!("{v:04x}");
-            if ui.input_text("##hex", &mut t).build() {
-                let n = u16::from_str_radix(t.trim().trim_start_matches("0x"), 16).ok()?;
-                return (i64::from(n) != v).then_some(Value::Int(i64::from(n)));
-            }
-            None
+            let mut word = (v & 0xffff) as u16;
+            (bit_strip(ui, "hud-flags", &mut word) && i64::from(word) != v).then_some(Value::Int(i64::from(word)))
         }
-        (Kind::U16, Value::Int(v)) if f.key == "anchor" => {
-            let names = ["0 top right", "1 top left", "2 bottom left", "3 bottom right", "4 centre"];
-            let shown = names.get(v as usize).map_or(format!("{v}"), |n| (*n).to_owned());
-            let _c = crate::theme::combo(ui, "##anchor", &shown, ui.content_region_avail()[0])?;
-            let mut out = None;
-            for (i, n) in names.iter().enumerate() {
-                if ui.selectable_config(*n).selected(v == i as i64).build() && v != i as i64 {
-                    out = Some(Value::Int(i as i64));
-                }
-            }
-            out
-        }
+        (Kind::U16, Value::Int(v)) if f.key == "anchor" => anchor_pick(ui, "hud-anchor", v).filter(|n| *n != v).map(Value::Int),
         (_, Value::Int(v)) => {
-            let mut x = v as i32;
-            (ui.input_int("##i", &mut x) && i64::from(x) != v).then_some(Value::Int(i64::from(x)))
+            let (lo, hi) = int_range(f.kind, f.key);
+            let mut x = v as f32;
+            let bar = ValueBar { label: "", lo: lo as f32, hi: hi as f32, decimals: 0, unit: "" };
+            if !controls::value_bar(ui, "##i", &mut x, 140.0, bar) || !x.is_finite() {
+                return None;
+            }
+            let n = (x.round() as i64).clamp(lo, hi);
+            (n != v).then_some(Value::Int(n))
         }
         _ => None,
+    }
+}
+
+/// The whole numbers an integer field takes: its type's range, and for an
+/// offset (`x0`, `y2`) the 640 by 480 screen's reach.
+fn int_range(kind: Kind, key: &str) -> (i64, i64) {
+    let offset = key.starts_with(['x', 'y']) && key[1..].chars().all(|c| c.is_ascii_digit());
+    match kind {
+        Kind::I8 => (-128, 127),
+        Kind::U8 => (0, 255),
+        Kind::U16 | Kind::Hex16 => (0, 65535),
+        _ if offset => (-640, 640),
+        _ => (-32768, 32767),
+    }
+}
+
+/// The anchors, in the engine's order, and where each sits on the frame
+/// (fractions of its width and height).
+const ANCHORS: [(&str, [f32; 2]); 5] = [
+    ("Top right", [1.0, 0.0]),
+    ("Top left", [0.0, 0.0]),
+    ("Bottom left", [0.0, 1.0]),
+    ("Bottom right", [1.0, 1.0]),
+    ("Centre", [0.5, 0.5]),
+];
+
+/// The widget's anchor as a dot on a small frame: the corner or the
+/// centre its offset is measured from. The anchor clicked.
+fn anchor_pick(ui: &Ui, id: &str, current: i64) -> Option<i64> {
+    const W: f32 = 76.0;
+    const H: f32 = 52.0;
+    let [x0, y0] = ui.cursor_screen_pos();
+    ui.dummy([W, H]);
+    let dl = theme::paint();
+    dl.add_rect([x0, y0], [x0 + W, y0 + H], theme::INPUT).rounding(theme::CONTROL_R).filled(true).build();
+    dl.add_rect([x0 + 0.5, y0 + 0.5], [x0 + W - 0.5, y0 + H - 0.5], theme::CONTROL_BORDER).rounding(theme::CONTROL_R).build();
+    drop(dl);
+    let mut picked = None;
+    for (i, (name, f)) in ANCHORS.iter().enumerate() {
+        let c = [x0 + 9.0 + f[0] * (W - 18.0), y0 + 9.0 + f[1] * (H - 18.0)];
+        ui.set_cursor_screen_pos([c[0] - 8.0, c[1] - 8.0]);
+        let (clicked, hovered, _) = theme::press_box(ui, &format!("##{id}-{i}"), [16.0, 16.0]);
+        let on = current == i as i64;
+        let colour = if on { theme::ACCENT } else if hovered { theme::TEXT } else { theme::FAINT };
+        let r = if on { 5.0 } else { 3.0 };
+        theme::paint().add_rect([c[0] - r, c[1] - r], [c[0] + r, c[1] + r], colour).rounding(r).filled(true).build();
+        ui.set_item_tooltip(*name);
+        if clicked {
+            picked = Some(i as i64);
+        }
+    }
+    ui.set_cursor_screen_pos([x0, y0 + H]);
+    picked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bar_joins_the_line_only_when_it_fits() {
+        assert!(fits(100.0, 132.0, 300.0));
+        assert!(!fits(200.0, 132.0, 300.0));
+    }
+
+    #[test]
+    fn flipping_a_bit_twice_restores_the_word() {
+        assert_eq!(flip(0, 15), 0x8000);
+        assert_eq!(flip(flip(0x0044, 2), 2), 0x0044);
+    }
+
+    #[test]
+    fn integer_fields_keep_their_type_range() {
+        assert_eq!(int_range(Kind::I8, "seq0"), (-128, 127));
+        assert_eq!(int_range(Kind::U8, "in0"), (0, 255));
+        assert_eq!(int_range(Kind::I16, "x1"), (-640, 640));
+        assert_eq!(int_range(Kind::I16, "xtra"), (-32768, 32767));
     }
 }

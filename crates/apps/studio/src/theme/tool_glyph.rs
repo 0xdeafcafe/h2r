@@ -48,16 +48,30 @@ pub enum ToolGlyph {
     Sweep,
     /// Collision drawn over the picture.
     Overlay,
+    /// Faces in one plane (Select coplanar).
+    Coplanar,
+    /// A solid box added to the level's collision.
+    CollisionBox,
+    /// Collision rebuilt with every edit.
+    InStep,
+    /// A UV corner held in place.
+    Pin,
+    Unpin,
+    /// UVs projected flat, from a box's six sides, round a cylinder.
+    Planar,
+    BoxMap,
+    Cylinder,
 }
 
 impl ToolGlyph {
-    pub const ALL: [ToolGlyph; 37] = [
+    pub const ALL: [ToolGlyph; 45] = [
         Self::Vertex, Self::Edge, Self::Face, Self::SelectAll, Self::SelectNone, Self::Invert, Self::Linked,
         Self::Grow, Self::Shrink, Self::Extrude, Self::Inset, Self::Bevel, Self::LoopCut, Self::Subdivide,
         Self::Merge, Self::Weld, Self::Dissolve, Self::Fill, Self::ToQuads, Self::Triangulate, Self::Flip,
         Self::Normals, Self::Retopo, Self::Simplify, Self::Unwrap, Self::Lods, Self::Wire, Self::Solid,
         Self::Each, Self::Sun, Self::Moon, Self::Cloud, Self::Fog, Self::Bounce, Self::Sky, Self::Sweep,
-        Self::Overlay,
+        Self::Overlay, Self::Coplanar, Self::CollisionBox, Self::InStep, Self::Pin, Self::Unpin, Self::Planar,
+        Self::BoxMap, Self::Cylinder,
     ];
 }
 
@@ -271,6 +285,41 @@ pub(crate) fn strokes(g: ToolGlyph) -> Vec<Stroke> {
             head([4.0, -3.0], [0.0, 1.0]),
         ],
         Overlay => vec![soft(&frame(-6.0, -6.0, 3.0, 3.0)), line(&frame(-3.0, -3.0, 6.0, 6.0))],
+        // Three faces side by side on one plane, seen at a slant.
+        Coplanar => vec![
+            line(&[[-6.5, 3.0], [-2.5, -3.0], [6.5, -3.0], [2.5, 3.0], [-6.5, 3.0]]),
+            soft(&[[-2.0, 3.0], [2.0, -3.0]]),
+            Stroke::Area { points: vec![[-6.5, 3.0], [-2.5, -3.0], [2.0, -3.0], [-2.0, 3.0]], soft: true },
+        ],
+        // A box seen from above its corner.
+        CollisionBox => vec![
+            line(&frame(-6.0, -2.0, 2.0, 6.0)),
+            line(&[[-6.0, -2.0], [-2.0, -6.0], [6.0, -6.0], [2.0, -2.0]]),
+            line(&[[6.0, -6.0], [6.0, 2.0], [2.0, 6.0]]),
+        ],
+        // The surface and, under it, the collision that follows it.
+        InStep => vec![
+            bold(&[[-6.0, -3.0], [-1.0, -3.0], [1.0, -6.0], [6.0, -6.0]]),
+            soft(&[[-6.0, 2.0], [-1.0, 2.0], [1.0, -1.0], [6.0, -1.0]]),
+            head([0.0, 5.5], [0.0, -1.0]),
+        ],
+        Pin => vec![ring(0.0, -3.0, 2.8), line(&[[0.0, 0.0], [0.0, 6.5]])],
+        Unpin => vec![ring(0.0, -3.0, 2.8), line(&[[0.0, 0.0], [0.0, 6.5]]), soft(&[[-5.5, 5.5], [5.5, -5.5]])],
+        Planar => vec![line(&frame(-6.0, -4.0, 6.0, 4.0)), soft(&[[-6.0, 0.0], [6.0, 0.0]]), soft(&[[0.0, -4.0], [0.0, 4.0]])],
+        // A cube unfolded into a cross.
+        BoxMap => vec![
+            line(&frame(-2.0, -6.5, 2.0, -2.0)),
+            line(&frame(-6.5, -2.0, 6.5, 2.0)),
+            line(&frame(-2.0, 2.0, 2.0, 6.5)),
+            soft(&[[-2.0, -2.0], [-2.0, 2.0]]),
+            soft(&[[2.0, -2.0], [2.0, 2.0]]),
+        ],
+        Cylinder => vec![
+            line(&[[-4.5, -3.0], [-4.5, 3.0]]),
+            line(&[[4.5, -3.0], [4.5, 3.0]]),
+            Stroke::Arc { at: [0.0, -3.0], radius: 4.5, from: PI, to: PI * 2.0 },
+            Stroke::Arc { at: [0.0, 3.0], radius: 4.5, from: 0.0, to: PI },
+        ],
     }
 }
 

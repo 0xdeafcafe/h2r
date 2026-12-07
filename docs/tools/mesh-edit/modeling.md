@@ -22,8 +22,9 @@ key preset and the overlays past wire, selection and normals are
 designs. A structure's
 level collision is not a `geometry-edit` target, so the mesh session does
 not reach it; a `coll` BSP is (`coll_bsp:<tag>:<n>`). The one level collision edit is a box:
-**Collision box round selection** in the section (the box that wraps the
-selected vertices, each side at least 0.1 world units) and
+the section's collision box tool (an icon: the box that wraps the
+selected vertices, each side at least 0.1 world units, drawn in the
+World in collision's colour while the tool is pointed at) and
 `geometry.collision.add_box` (two corners) add a closed box solid to the
 picked target's structure (`ModelAction::AddCollisionBox`), onto the boxes added
 before; `geometry.collision.clear` drops them. `Modeling::level_collision`
@@ -825,15 +826,19 @@ pages open read-only.
   shaped like its first sequence, with one sprite per image copied from
   its first sprite when that one has sprites. Both are one undo step
   each, with the pixels' steps, on the `bitmaps` document.
-- **The sprite editor.** The inspector's **Sequences** tree opens each
-  sequence (the tag's own or an added one): its label, first image and
-  count, and a row per sprite with its image, its left, right, top and
-  bottom (fractions of the image, `left <= right`, `top <= bottom`) and
-  its registration point, with **Add a sprite** and **Remove**. A field
-  is committed, as one undo step, when it is left (`BitmapAction::SetSequence`,
+- **The sprite editor.** The inspector's **Sequences** tab folds each
+  sequence (the tag's own or an added one): its label, its first image
+  and count as bars, and its sprites as tiles. A picked sprite's box
+  (left, right, top and bottom, fractions of the image, `left <= right`,
+  `top <= bottom`) is dragged on the canvas, moved whole or by a corner,
+  on whole pixels; its image and registration point are bars in its
+  card, with **Remove**, and a plus adds a sprite. A change is
+  committed, as one undo step, when it is let go (`BitmapAction::SetSequence`,
   `SetSprite`, `RemoveSprite`; `bitmap.sequence.set`, `bitmap.sprites`,
   `bitmap.sprite.add`, `.set`, `.remove`). The canvas outlines every sprite
-  cut from the image on show. The fields are the sprite record's image
+  cut from the image on show
+  ([texture-editor.md](../../apps/studio/texture-editor.md#sequences-and-sprites)).
+  The fields are the sprite record's image
   index (`+0x0`), bounds (`+0x8` to `+0x14`) and registration (`+0x18`,
   `+0x1c`; `tags::bitmap_grow::SpriteView`). A stored sequence that is
   edited makes the bitmap grown: the save moves the tag as an added
@@ -920,7 +925,7 @@ the list, the hover pick and the outline are
 | Mode | **Select** picks placements and shows their gizmo. Double-click a BSP surface to open its geometry. **More > Edit area geometry** uses a single click to pick an area for editing. `geometry.open` does the same for a cluster or instanced definition. |
 | Hover | Geometry mode, nothing open: the one area under the cursor (the nearest cluster triangle, either side) gets one thin outline, the convex hull of its projected vertices, and a one-line chip at the cursor: `Cluster 12 · BSP foundation_a` |
 | Selected | A solid outline, and `Selected: Cluster 12 · BSP foundation_a` along the viewport's bottom. Nothing else is boxed |
-| Picker | The viewport's **BSPs** menu groups clusters and instances under each BSP with face counts. **Switch BSP** frames another section. A row frames the area and a double-click opens it for editing. The Inspector's Modeling section offers the same area list. |
+| Picker | The viewport's **BSPs** menu groups clusters and instances under each BSP as a grid of cells (`ui/areas.rs`, `controls::size_cell`): the area's number over a bar of its face count against the BSP's biggest. **Switch BSP** frames another section. A click on a cell flies the camera to the area, a double-click opens it for editing, and the cell under the pointer is outlined in the World (`BspAreas::list_hover`). The Inspector's Modeling section and the Geometry tool show the same grid. |
 | Leaving | **Objects** closes the open area (edits stay) and keeps the pick; Tab does the same in edit mode |
 
 The cluster triangles that hover picks are read once a map, the first time
@@ -1014,19 +1019,19 @@ outline in `geometry-edit/src/areas.rs`.
   out-of-cluster tints, texel density and the status bar's budget line
   are design.
 - **Textures** (`ToolKind::Textures`). The outliner lists the map's
-  bitmaps, filtered by a substring, an edited one marked `*` (listing
-  them by shader use of the selected object is design). The centre is
-  the 2D canvas at mip 0: the tool buttons, zoom (the slider or
-  Ctrl+wheel), the scrollbars and a drag with the middle button to pan,
-  and image, face and slice pickers. The inspector has the tool's
-  settings with the channels it writes and the clone tool's source, the
-  selection, **Adjust** (invert, levels, hue, saturation and value,
-  **Copy channel** and a button each for the flip and the quarter turns,
-  over the selection or the whole layer), the image's format and budget,
-  a **Resize** control for the image's size and format, **Add image**
-  and **New image, generated...** after it, and the bitmap's sequences
-  with **Add a sequence** for the selected image ("Adding images and
-  sequences" above).
+  bitmaps, filtered by a substring, an edited one marked with an accent
+  dot (listing them by shader use of the selected object is design). The
+  centre is the 2D canvas at mip 0 under one strip of icon groups: the
+  paint tools, the two colours, the channels written, the channel view,
+  tiling, the grid and the mip, zoom (or Ctrl+wheel), and undo; the
+  scrollbars and a drag with the middle button pan, and the image, face
+  and slice are picked above the strip. The inspector shows one tab at a
+  time: the tool's options, **Adjust** (the adjustments as tiles, invert,
+  the flips and quarter turns and **Copy channel**, over the selection or
+  the whole layer), the image's size and format with their save cost,
+  **Add image** and a generated one, the sequences with their sprites,
+  and PNG in and out ("Adding images and sequences" above;
+  [texture-editor.md](../../apps/studio/texture-editor.md#layout)).
 - **Keys.** The Blender preset, `mesh_tool::KEYMAP`, has the keyboard
   while a target is in edit mode and no text field has it (Ctrl is Cmd
   on a Mac); the scenario's W, E, R, X, F and Delete stand down.

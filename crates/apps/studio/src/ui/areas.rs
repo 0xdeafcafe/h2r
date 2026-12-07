@@ -1,16 +1,19 @@
-//! The BSP area picker (docs/tools/mesh-edit/modeling.md, "Picking an area"): the
-//! open map's structure BSPs, each with its clusters and instanced
-//! geometry by friendly name and face count. Picking a row selects the
-//! area and frames the camera on it, without clicking in 3D; in the
-//! geometry mode it also opens the area for editing. The viewport and the
-//! Inspector's Modeling section draw the same list (`id` keeps their
-//! widget ids apart); the commands are `Action::Area`, the same as the
-//! agent API's `area.select`.
+//! The BSP area picker (docs/tools/mesh-edit/modeling.md, "Picking an area";
+//! docs/apps/studio/bsp-editing.md, "The Geometry tool"): the open map's
+//! structure BSPs, each with its clusters and instanced geometry as a
+//! grid of cells: the area's number over a bar of its face count. A
+//! click selects the area and frames the camera on it, without clicking
+//! in 3D; a double-click, or a click in the geometry mode, opens it for
+//! editing; the cell under the pointer is outlined in the World. The
+//! viewport and the Inspector's Modeling section draw the same grid
+//! (`id` keeps their widget ids apart); the commands are `Action::Area`,
+//! the same as the agent API's `area.select`.
 
 use dear_imgui_rs::{MouseButton, Ui};
 use geometry_edit::areas::{AreaRow, faces_label};
 
 use crate::app::bsp_areas::AreaAction;
+use super::controls;
 use crate::app::{Action, App};
 use crate::theme;
 use crate::viewport::ViewportView;
@@ -67,6 +70,23 @@ pub(super) fn bsp_list(ui: &Ui, app: &mut App, viewport: &mut ViewportView, acti
     picker(ui, app, "viewport", actions);
 }
 
+/// The gap between two cells of the area grid.
+const CELL_GAP: f32 = 2.0;
+
+/// What a cell's tooltip says: the area, its size, and what a click does.
+fn cell_tip(r: &AreaRow) -> String {
+    if r.local {
+        format!("{} \u{b7} click flies there, double-click edits", r.label)
+    } else {
+        format!("{} \u{b7} in a shared cache: shown, not saved", r.label)
+    }
+}
+
+/// The area picker: each BSP's clusters and instanced geometry as a grid
+/// of cells, a cell's bar its face count against the biggest. A click
+/// selects the area and flies the camera to it, a double-click opens it
+/// for editing, and the cell under the pointer is outlined in the World
+/// (`BspAreas::list_hover`).
 pub(super) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<Action>) {
     if !app.session.is_open() {
         return;
@@ -80,23 +100,24 @@ pub(super) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<Action>
     }
     let selected = app.areas.selected;
     // The selected area's geometry kind leads its chip.
-    if let Some(t) = selected {
-        let kind = app.geometry_kind(t);
-        super::controls::mark_badge(ui, kind.mark(), kind.label(), kind.badge());
-        ui.set_item_tooltip(kind.about());
-        ui.same_line();
+    match selected.and_then(|t| Some((t, app.areas.chip(t)?))) {
+        Some((t, chip)) => {
+            let kind = app.geometry_kind(t);
+            super::controls::mark_badge(ui, kind.mark(), kind.label(), kind.badge());
+            ui.set_item_tooltip(kind.about());
+            ui.same_line();
+            ui.text_disabled(chip);
+        }
+        None => ui.text_disabled("Click an area here or in the World"),
     }
-    ui.text_disabled(match selected.and_then(|t| app.areas.chip(t)) {
-        Some(chip) => format!("{} · {chip}", app.areas.mode.label()),
-        None => format!("{} · pick an area below or click one in the viewport", app.areas.mode.label()),
-    });
     let many = groups.len() > 1;
+    let mut hovered = None;
     for g in groups.iter() {
         let holds = selected.is_some_and(|t| t.tag == g.tag);
         let node = theme::tree_node(
             ui,
             &format!("{id}-bsp-{:08x}", g.tag.0),
-            &format!("{} · {} clusters · {}", g.label, g.clusters.len(), faces_label(g.faces())),
+            &format!("{} \u{b7} {} clusters \u{b7} {}", g.label, g.clusters.len(), faces_label(g.faces())),
             dear_imgui_rs::TreeNodeFlags::OPEN_ON_ARROW | if !many || holds { dear_imgui_rs::TreeNodeFlags::DEFAULT_OPEN } else { dear_imgui_rs::TreeNodeFlags::empty() },
         );
         if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left)
@@ -108,21 +129,32 @@ pub(super) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<Action>
         let Some(_node) = node else {
             continue;
         };
-        let mut rows = |title: &str, rows: &[AreaRow]| {
+        let mut cells = |title: &str, rows: &[AreaRow]| {
             if rows.is_empty() {
                 return;
             }
             if many || !g.instances.is_empty() {
                 ui.text_disabled(title);
             }
-            for r in rows {
-                let on = selected == Some(r.target);
-                if ui
-                    .selectable_config(format!("{}##{id}-{}", r.label, r.target.id()))
-                    .selected(on)
-                    .allow_double_click(true)
-                    .build()
-                {
+            let most = rows.iter().map(|r| r.faces).max().unwrap_or(0);
+            let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+            for (i, r) in rows.iter().enumerate() {
+                if i > 0 && ui.item_rect_max()[0] + CELL_GAP + controls::SIZE_CELL[0] <= right {
+                    ui.same_line_with_spacing(0.0, CELL_GAP);
+                }
+                let press = controls::size_cell(
+                    ui,
+                    &format!("{id}-{}", r.target.id()),
+                    &r.target.index.to_string(),
+                    controls::size_share(r.faces, most),
+                    selected == Some(r.target),
+                    !r.local,
+                );
+                ui.set_item_tooltip(cell_tip(r));
+                if press.hovered {
+                    hovered = Some(r.target);
+                }
+                if press.clicked {
                     let action = if ui.is_mouse_double_clicked(MouseButton::Left) && r.local {
                         AreaAction::Edit(r.target)
                     } else {
@@ -133,18 +165,45 @@ pub(super) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<Action>
                     }
                     actions.push(Action::Area(action));
                 }
-                if !r.local && ui.is_item_hovered() {
-                    ui.set_item_tooltip("In a shared cache: shown, not saved");
-                }
             }
         };
-        rows("Clusters", &g.clusters);
-        rows("Instanced geometry", &g.instances);
+        cells("Clusters", &g.clusters);
+        cells("Instanced geometry", &g.instances);
+    }
+    if let Some(t) = hovered {
+        app.areas.list_hover = Some((t, ui.frame_count()));
     }
 }
 
 fn close_viewport_picker(ui: &Ui, id: &str) {
     if id == "viewport" {
         ui.close_current_popup();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use geometry_edit::{Target, TargetKind};
+
+    fn row(local: bool) -> AreaRow {
+        AreaRow {
+            target: Target::new(TargetKind::Cluster, map::TagId(4), 12),
+            name: "Cluster 12".into(),
+            label: "Cluster 12 \u{b7} 340 faces".into(),
+            faces: 340,
+            local,
+        }
+    }
+
+    #[test]
+    fn a_cells_tooltip_is_one_short_line_that_says_what_a_click_does() {
+        let tip = cell_tip(&row(true));
+        assert!(tip.starts_with("Cluster 12") && tip.contains("double-click edits"));
+        assert!(cell_tip(&row(false)).contains("not saved"));
+        for local in [true, false] {
+            let tip = cell_tip(&row(local));
+            assert!(tip.chars().count() <= controls::TOOLTIP_MAX && !tip.contains('\n'), "{tip:?}");
+        }
     }
 }

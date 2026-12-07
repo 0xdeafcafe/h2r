@@ -786,6 +786,57 @@ pub fn sky_bar(ui: &Ui, id: &str, time: &mut f32, size: [f32; 2]) -> bool {
     changed
 }
 
+/// A [`size_cell`]'s width and height.
+pub const SIZE_CELL: [f32; 2] = [40.0, 30.0];
+
+/// What the pointer did to a [`size_cell`] this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CellPress {
+    pub clicked: bool,
+    pub hovered: bool,
+}
+
+/// How much of a size bar `part` of `most` fills: never less than a
+/// sliver for something that is there, never more than all of it.
+pub fn size_share(part: usize, most: usize) -> f32 {
+    if part == 0 || most == 0 {
+        return 0.0;
+    }
+    (part as f32 / most as f32).clamp(0.06, 1.0)
+}
+
+/// One of many like things as a small cell (a cluster of a BSP): its
+/// short `text` over a bar whose fill is its size against the biggest
+/// (`share`, 0 to 1). The selected one wears the accent; `faint` draws
+/// one that is shown but not edited. Cells are laid out by the caller.
+pub fn size_cell(ui: &Ui, id: &str, text: &str, share: f32, selected: bool, faint: bool) -> CellPress {
+    let [w, h] = SIZE_CELL;
+    let label = format!("{text}###{id}");
+    let (clicked, hovered, held) = theme::press_box(ui, &label, [w, h]);
+    let [x, y] = ui.item_rect_min();
+    let dl = theme::paint();
+    theme::paint_face(&dl, [x, y], [x + w, y + h], Face::Bare, Press { selected, hovered, held });
+    let colour = match (selected || hovered || held, faint) {
+        (true, _) => theme::TEXT,
+        (_, true) => theme::FAINT,
+        _ => theme::DIM,
+    };
+    let tw = theme::caption_width(ui, text);
+    theme::caption_text(ui, &dl, [(x + (w - tw) * 0.5).round(), y + 4.0], ink(ui, colour), text);
+    let (bx, by) = (x + 5.0, y + h - 8.0);
+    let span = w - 10.0;
+    dl.add_rect([bx, by], [bx + span, by + 3.0], ink(ui, theme::RULE)).rounding(1.5).filled(true).build();
+    let fill = span * share.clamp(0.0, 1.0);
+    if fill > 0.0 {
+        let bar = if selected { theme::ACCENT } else if faint { theme::FAINT } else { theme::DIM };
+        dl.add_rect([bx, by], [bx + fill.max(2.0), by + 3.0], ink(ui, bar)).rounding(1.5).filled(true).build();
+    }
+    drop(dl);
+    theme::nav_ring(ui);
+    record(Kind::Tool, &label);
+    CellPress { clicked, hovered }
+}
+
 /// A filled badge: `mark` and `text` in dark ink on `colour` (a geometry
 /// kind, a state). Not a control.
 pub fn mark_badge(ui: &Ui, mark: Mark, text: &str, colour: [f32; 4]) {
@@ -862,6 +913,14 @@ pub fn last_op_head(ui: &Ui, mark: Mark, title: &str, note: Option<&str>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_size_bar_shows_a_sliver_for_anything_there() {
+        assert_eq!(size_share(0, 10), 0.0);
+        assert_eq!(size_share(10, 10), 1.0);
+        assert_eq!(size_share(1, 1000), 0.06);
+        assert_eq!(size_share(5, 0), 0.0);
+    }
 
     #[test]
     fn a_tools_tooltip_names_its_key() {

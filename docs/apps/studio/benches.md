@@ -324,6 +324,38 @@ bodies and the first-person grip, on the model the graph poses.
 | Physics | `phmo` shapes and bodies per node (`model.physics.set`) | `set` | next spawn |
 | Grip | `content/vr/grips`: the grip point, the barrel axis, the left hand ([the rig's facts](../../extensions/game/notes/2026-12-03-first-person-rig-facts.md)) | the YAML (`game.grip`) | Host, `vr.grip.set` |
 
+### The VR pose page
+
+`ui/vr_grip.rs` lays the pose out round the Draft picture. The picture
+(side view left, top view right, drawn by `model.grip_draft`) takes the
+middle; the strip, the weapon and one section at a time sit round it.
+
+```text
+ [↶][↷] │ [💾] │ [▶]                          undo redo │ save │ preview in game
+ [ weapon tag path ........................ ]
+ Draft Game Diff
+ +--------------------------------------------------------+
+ |  side view with marks      |   top view with marks     |
+ +--------------------------------------------------------+
+ (+ Hand)  (support)  (barrel)  (arms)                      icon tabs
+ Right hand contact
+ [X ░▓▓░░ ] [Y ▓░░░░ ] [Z ░░▓▓░ ]                           cm, number on hover
+```
+
+| Section | Controls |
+|---|---|
+| Hand | the contact as three bars (cm) |
+| Support | a **Support hand** switch; with it on, the idle palm and the foregrip adjustment as bars, an **Aim settling** bar (s), a **Shoulder contact** switch and the stock's bars |
+| Barrel | the axis on a direction ball (the rim level, the middle straight up), the roll on a compass dial, a **Muzzle position** switch and its bars |
+| Arms | **Rigid**, **Hidden** or **Untracked** (hidden while the controller is lost) for each arm |
+
+The bars of one point share a span centred on zero that widens fourfold
+when a value outgrows it; a double-click types an exact value. The icons
+are Undo, Redo, Save (**Save pose** on a local pose, **Save to package**
+otherwise) and **Preview the contact in the game**; each is greyed with its
+reason as the tooltip. The picture is not an editor: the Draft PNG's
+projections stay in the renderer, so a mark cannot be dragged on it.
+
 The loop: `game.preview {what: "animation", target, animation}` spawns the object and
 plays the clip; **Scrub in game** holds the object on the bench's frame
 (`world.object.animate` with `frame` and `hold`). Diff is the node poses, not pixels.

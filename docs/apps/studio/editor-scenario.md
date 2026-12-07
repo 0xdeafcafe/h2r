@@ -25,8 +25,8 @@ its words and titles `app/props.rs`.
  [glyph] Hill 2, corner 3 of 5          < >  [frame] [copy]
  Blue team · Netgame flags #14
  Transform
- ■ Position  wu   |X 12.40 |Y -3.10 |Z 1.25
-   Facing    deg  (dial) 90.0
+ ■ Position  wu   |[X ▓▓░░] |[Y ▓░░░] |[Z ▓▓▓░]   (number on hover)
+   Facing    deg  (dial) [▓▓▓░░░░░░]
    Snap to ground   Face camera
    Type           [hill] Hill 2 marker      v
    Team           [■] Blue                  v
@@ -38,9 +38,10 @@ its words and titles `app/props.rs`.
 |---|---|
 | Header | Kind glyph and a readable title: the hill and corner, the teleporter channel with its sender and receiver counts, the team's flag or bomb, the spawn's team, the item and its respawn, else the script name or palette name. The caption gives the team and `<Block> #index`. **<** and **>** step through the kind (one placement selected), wrapping. Frame puts it in view; Copy copies the whole selection |
 | Label column | The field's plain name for this kind (a flag's identifier reads Channel, Territory or Corner set by its type), its unit once (**wu**, **deg**, **s**), the schema help as the label's tooltip. Dim when the value is the map's own; bright with an accent square when edited. Click the square to put back the map's value (one undo step for the whole selection). Placements added in the session have no square |
-| Position | Three axis fields with the axis colour stripe and letter. Drag scrubs at half the nudge step (Shift ×10, Alt ×0.1); double-click types |
+| Position | Three short bars with the axis colour stripe and the letter inside. The bars share one span, centred on zero, that widens fourfold when a value outgrows it (at the finest, 60 steps of half the nudge step each side). The fill is the value; the number shows faint on hover or drag; double-click types one, held to the span |
 | Rotation | Roll, pitch, yaw as X, Y, Z in degrees, as the viewport's gizmo |
-| Facing | A dial and a number. Dragging the dial snaps to 15° (Shift: free); double-click sets 0 |
+| Facing | A dial and a bar. Dragging the dial snaps to 15° (Shift: free); double-click sets 0 |
+| Numbers | A scalar or whole number is one bar up to 220 wide (a whole number held to its field's range). A selection that differs reads **Mixed** inside the bar |
 | Value menus | Type, team, palette entry and item open a searchable list (every word must match; Enter takes the first). Flag types list the open game type's types first, then the rest by mode, each with its mode glyph. Team lists swatch and name, Neutral for flags only |
 | Identifier | The group's size beside the value (`k of n flags`), **Select all n** selects the flags sharing its type and identifier, **Next free: n** sets the first identifier no flag of that type uses |
 | Transform commands | **Snap to ground** rests every selected placement on the surface straight below it; **Face camera** turns each to face the camera across the level's plane. One undo step each |
@@ -425,18 +426,31 @@ checks the label keeps off the gizmo.
 many entries of one palette item over an area. `viewport/scatter.rs` makes
 the points; `App::scatter_commit` (`app/place_tools.rs`) adds them.
 
-| Input | What it does |
-|---|---|
-| Item | A block (scenery, crates, weapons, equipment, vehicles, machines, spawns, netgame equipment) and its palette item. A block with no palette (spawns) copies the selected entry (**Copy selected**) |
-| Area | **Box** or **Circle**, dragged on the level with **Show on the level** on; a trigger **Volume**; a netgame **Flag**'s area |
-| Count / Density | A count, or entries per 100 square world units of the area's floor. At most 500 |
-| Spacing | The least distance across the floor between two points: a Poisson disc by dart throwing, 30 darts a point |
-| Yaw | Random, or one angle |
-| Upright / Normal | Stand upright, or tilt to the surface under the point |
-| Scale jitter | Scale 1 ± it (to 0.9), on a block with a scale |
-| Snap to ground | Rest on the first level surface below the area's top; a point with none is left out. Off: the area's floor |
-| Avoid | Keep this far from every other placement |
-| Seed, **Re-roll** | The same seed makes the same points; Re-roll draws the next seed |
+```text
+ Scatter
+ [👁] │ [▭ ◎ ▣ ⚑] │ [⟳]       show │ area: box circle volume flag │ random yaw
+ Drag on the level to draw it
+ [⛰ ▢ ⚔ ◈ 🚗 ⚙ 👥 ⚡]  [palette entry  v] [⧉]      block glyphs, entry, copy selected
+ Count Density  [Count ▓▓▓▓░░ 20]
+ [Spacing ▓░░░░ 1.00]  [Scale jitter ░░░░]
+ Upright Normal   (o) Snap to ground   (o) Avoid placements
+ [Keep away ▓░░░]
+ [ Place 12 ]  Re-roll
+```
+
+| Input | Control | What it does |
+|---|---|---|
+| Show | Eye toggle | Draws the area and its points on the level; with Box or Circle, a drag on the level draws the area |
+| Area | Four icons in one well | **Box** or **Circle**, dragged on the level; a trigger **Volume**; a netgame **Flag**'s area. A volume or flag shows one bar over the map's own ones and **Use** |
+| Item | Eight block glyphs (scenery, crates, weapons, equipment, vehicles, machines, spawns, netgame equipment), a palette list, a Copy toggle | A block and its palette item. A block with no palette (spawns) copies the selected entry (the **Copy** toggle) |
+| Count / Density | Two segments and one bar | A count (1 to 500), or entries per 100 square world units of the area's floor (0 to 100) |
+| Spacing | Bar, 0 to 25 wu | The least distance across the floor between two points: a Poisson disc by dart throwing, 30 darts a point |
+| Yaw | Rotate toggle | Random, or one angle |
+| Upright / Normal | Two segments | Stand upright, or tilt to the surface under the point |
+| Scale jitter | Bar, 0 to 0.9 | Scale 1 ± it, drawn on a block with a scale |
+| Snap to ground | Switch | Rest on the first level surface below the area's top; a point with none is left out. Off: the area's floor |
+| Avoid | Switch and a bar, 0.01 to 25 wu | Keep this far from every other placement |
+| Seed | **Re-roll**; the seed is its tooltip | The same seed makes the same points; Re-roll draws the next seed. `place.scatter` takes a `seed` |
 
 The level shows the area's outline and each point while the section is
 open. **Place N** adds every point as one undo step and selects them. A
@@ -448,6 +462,20 @@ scatter that falls short (crowded, no ground) says how many and why.
 that turns at a point: select it, **Pick target**, click the level. The
 level draws the arc, the landing marker and the apex handle; dragging the
 landing marker or the apex handle solves again. **Aim launcher** writes it.
+
+```text
+ Launcher
+ [⚔ Lift 3]  [⚡ 12.0 wu/s]  [▤ Shared ×2]       the placement, its push, its shared model
+ [⌖] │ Up Forward   (o) Auto apex  [Apex ▓▓░░ 2.00]
+ [⚡ 9.8 wu/s] [↻ 52°] [▶ 1.4 s] [⛰ 3.1] [✓ Clear]   the solved launch, as badges
+ [ Aim launcher ]
+```
+
+**Pick target** is the crosshair tool (selected while it waits for a
+click). **Apex** is a bar (0.25 to 40 wu over the higher end) shown with
+**Auto apex** off. The speed, elevation, flight time, apex and the
+**Clear** or **Blocked** verdict are badges; the tooltips carry the
+acceleration, the physics model and where the arc hits.
 
 An H2 launcher pushes through its physics model's phantom types
 ([collision.md](../../formats/tags/collision.md), "Phantom types"): each

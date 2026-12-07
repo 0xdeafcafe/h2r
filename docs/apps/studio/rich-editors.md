@@ -865,7 +865,33 @@ to a PNG and answers the drive, framing and renderer.
 ### Music: looping sounds
 
 An `lsnd` tag opens the **Music** window (`ui/music.rs`, `app/music.rs`;
-`lsnd.read`, `lsnd.set`, `lsnd.play`, `lsnd.save`).
+`lsnd.read`, `lsnd.set`, `lsnd.play`, `lsnd.save`). The timeline is the
+page, and the plan is edited on it:
+
+```text
+ ♪ music/coagulation
+ [▶] │ [💾] │ [⏭]   (⏭ Alternate)  (♪ Not decoded)
+        0:00     0:05     0:10     0:15     0:20     0:25    0:30
+     ┌────────────────────────────────────────────────────────────●──
+ 0 ♪ 👁 │ ▓▓▓in▓▓▓ ▓▓▓▓▓▓▓▓▓▓ loop ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░░░░░  ┃ stop
+ 1 ♪ 👁 │          ▒▒▒▒▒▒▒  alt loop ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░  ┃
+     └────────────────────────────────────────────────────────────────
+ [Track 0 | Track 1]   [in | loop | out | alt_loop]
+ ┌ ♪ loop ────────────────────────────────────────────────────────────┐
+ │ sound/music/coag_loop  42.30 s  decoded                              │
+ │ (📂)(↶)  [◂━━━ part kept ━━━▸]  [Crossfade ▓▓▓░░ ]  (◎)              │
+ └──────────────────────────────────────────────────────────────────────┘
+```
+
+| Control | What it does |
+|---|---|
+| Strip: play or stop, save, alternate | Icons in one grouped strip. The alternate toggle asks for the alternate sequence; its **Alternate** badge and a **Not decoded** badge show only when they apply |
+| Ruler and bars | Round ticks in minutes and seconds. A bar is a sound the plan starts (blue normal, amber alternate, grey not decoded). Clicking a bar picks its piece |
+| Stop marker | A line with a handle on the ruler. Drag it to move when the loop stops (1 s to 180 s, in 50 ms steps); the time shows under the pointer |
+| Alternate marker | The same, amber, drawn while the alternate is on. It is held between 0 and the stop |
+| Lane icons | Each lane has its number (the track's gain and fades are its tooltip), **Mute** and **Solo** icons |
+| Track and piece | Segments name the picked track and its pieces that have a sound or a swap |
+| Piece card | The sound, its length and its source. **Swap** (a WAV or FLAC file) and, once swapped, **Unswap**; the part kept is one range bar, a loop piece's **Crossfade** (0 to 2000 ms) a value bar, and **Snap to beat** an icon toggle |
 
 **The data.** The offsets are `defs/lsnd.txt`'s: **D**, from Halo 1's
 converter and two retail loops, Coagulation's and Beaver Creek's. The
@@ -903,12 +929,12 @@ stop:       every sound fades over the track's fade out; then the out
   pitch spread, and the detail sounds.
 
 **What plays.** **Play** mixes the plan to stereo at the output's rate:
-each track at its gain, with **Mute** and **Solo**, and with linear fades.
+each track at its gain, with its **Mute** and **Solo** icons, and with linear fades.
 A piece that does not decode (a codec stream without the source's
 executable) is **schematic**: it keeps its header's `max_play_time`, draws
 grey, and is silent. The mix is at most 180 s.
 
-**Remix.** **Swap…** puts a WAV or FLAC file in a piece's place:
+**Remix.** **Swap** puts a WAV or FLAC file in a piece's place:
 
 - `sound_edit::tempo` (ours) finds the file's beat. **Snap to beat**
   moves the start and end to the nearest beat.

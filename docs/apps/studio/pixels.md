@@ -58,30 +58,32 @@ The first user is shown; with none, the sphere. The picture is drawn on the CPU 
 
 ```
 ┌ Pixels ─────────────────────────────────────────────────────────────────────┐
-│ [Brush][Erase][Fill][Picker] ↶ ↷  ▓▓▓░░ Size  ▓▓▓▓░ Hardness  ■            │
-│ ───────────────────────────────────────────────────────────────────────────  │
-│ Fit 1:1 [Colour|Alpha|Both] UV wires     ┌ On an object ──────────────────┐ │
-│ ┌──────────────────────────────────────┐ │ crate_a                        │ │
-│ │                                      │ │         ╱▔▔▔▔▔╲                │ │
-│ │         the image, every texel       │ │        │▒▒▒▒▒▒▒│  drag: turn   │ │
-│ │         UV wires over it             │ │         ╲▁▁▁▁▁╱   wheel: zoom  │ │
-│ │                                      │ │ Used by 3                      │ │
-│ └──────────────────────────────────────┘ │ (crate_a)(crate_b)(crate)      │ │
-│                                          │ (Sphere)(Cube)(Plane)          │ │
-│                                          └────────────────────────────────┘ │
-│ ▸ Layers      ▸ Image: [▣][▪][▫][·] mips   [256 x 256 ▾] [ARGB8888 ▾]       │
-│ ▸ Import and save                                                           │
+│ (✎)(▭)(▮)(⌖) │ (↶)(↷) │ [Size ▓▓▓░░ 24 px] [Hardness ▓▓▓▓░] ■               │
+│ (⤢)(🔍) │ (🎨|👁|▤) │ (▦ UV wires)       ┌ On an object ───────────────────┐ │
+│ ┌──────────────────────────────────────┐ │ crate_a                         │ │
+│ │                                      │ │         ╱▔▔▔▔▔╲                 │ │
+│ │         the image, every texel       │ │        │▒▒▒▒▒▒▒│  drag: turn    │ │
+│ │         UV wires over it             │ │         ╲▁▁▁▁▁╱   wheel: zoom   │ │
+│ │                                      │ │ Used by 3                       │ │
+│ └──────────────────────────────────────┘ │ (crate_a)(crate_b)(crate)       │ │
+│                                          │ [◯ Sphere] [▣ Cube] [▬ Plane]   │ │
+│                                          └─────────────────────────────────┘ │
+│ ▾ Layers   (👁) layer 1   (👁) image (disc image)        (+)(🗑)             │
+│ ▸ Image      ▸ Import and save                                              │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
 | Part | Does |
 |---|---|
-| tool strip | Brush, Erase, Fill, Picker; Undo, Redo; size and hardness (or Fill's tolerance) as bars, their number only while dragged, a double-click types one; the colour swatch |
-| canvas | the image as one texture at its zoom, every texel; **Colour** (opaque, the default), **Alpha** (as grey) or **Both** (over a checker); a drag is one stroke; the mip chosen shows read-only; the UV edges of the model open in the Modeling tool's edit mode (`pixels_wires`, from `session.mesh(active)`) are drawn over it |
-| On an object | the 3D preview; a chip per user (its tooltip names the shaders), then Sphere, Cube and Plane. Beside the canvas in a window 760 points wide or more, under it otherwise. Double-click resets the view |
-| Layers | visibility, the active layer, add, remove |
-| Image | the mip chain as thumbnails (a click shows that mip); the size as a menu of halves and doubles; the format |
-| Import and save | a PNG as the image or a layer; Save as raw patch |
+| tool strip | The four pens as drawn icons in one run (Brush, Erase, Fill, Picker; the name is the tooltip), a hairline, Undo and Redo as icon tools that grey with their reason, a hairline, then the brush as bars (`controls::value_bar` Size 1 to 128 px and Hardness 0 to 1; Fill shows `controls::count_bar` Tolerance 0 to 255 instead) and the colour as one `controls::swatch`. A bar's number shows only on hover or while dragged; a double-click types one |
+| view strip | Fit and 1:1 as icon tools, the channels as an icon segment (**Colour** is opaque and the default, **Alpha** shows the alpha as grey, **Both** draws the colour over a checker), and UV wires as an icon toggle |
+| canvas | the image as one texture at its zoom, every texel; wheel zooms; a drag is one stroke; the mip chosen shows read-only; the UV edges of the model open in the Modeling tool's edit mode (`pixels_wires`, from `session.mesh(active)`) are drawn over it |
+| On an object | the 3D preview; a chip per user (its tooltip names the shaders), then the three shapes as tiles that paint themselves (sphere, cube, plane; `controls::thumbnail_grid`). Beside the canvas in a window 760 points wide or more, under it otherwise. Double-click resets the view |
+| Layers | one row per layer: an eye toggle, the name (faint while hidden), the active one selected; Add and Remove as icon tools (layer 0 stays) |
+| Image | folded; the mip chain as thumbnails (a click shows that mip); the size as a menu of halves and doubles; the format |
+| Import and save | folded; a PNG as the image or a layer; Save as raw patch |
+
+The pen icons are drawn in `ui/pixels.rs` (`paint_pen`): the icon font has no brush, eraser, bucket or pipette.
 
 The bench is the primary lens of a `bitm` link (`ui::frame::link_body`).
 
