@@ -52,7 +52,7 @@ fn controls(ui: &Ui, o: &mut ToolOptions, viewport: &mut ViewportView) {
     let col = ui.cursor_pos()[0] + 108.0;
     ui.align_text_to_frame_padding();
     ui.text("Nudge");
-    ui.set_item_tooltip("Arrows move, PgUp and PgDn raise or lower. Hold Shift to turn.");
+    ui.set_item_tooltip("Arrows move, PgUp and PgDn raise or lower. Hold Shift to turn");
     ui.same_line_with_pos(col);
     step_combo(ui, "nudge", " wu", &mut o.nudge, &NUDGE_STEPS);
     ui.set_item_tooltip("Translation step");
