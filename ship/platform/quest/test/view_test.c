@@ -47,10 +47,31 @@ static void panel_goes_stale(void) {
     CHECK(view_now_ms() > 0);
 }
 
+// An eyes-ack POST between two samples gets an answer with no panel and no
+// rumble: it must not drop the panel the samples' answers placed.
+static void a_bare_ack_keeps_the_panel(void) {
+    struct answer_state st = {0};
+    float panel[12] = {0, 1.6f, -2, 0, 0, 0, 1, 1.6f, 0.9f, 0.004f, 0.025f, 1};
+    uint16_t rumble[2] = {7, 9}, none[2] = {0, 0};
+    answer_apply(&st, true, true, true, panel, rumble, 1000);
+    CHECK(st.answered && st.panel_valid && st.panel_at_ms == 1000 && st.rumble[1] == 9);
+    answer_apply(&st, true, false, false, panel, none, 1100); // the bare ack
+    CHECK(st.answered && st.panel_valid && st.panel_at_ms == 1000 && st.rumble[0] == 7);
+    CHECK(st.panel[2] == -2);
+    // The next sample's answer is the truth: a menu closed drops the panel.
+    answer_apply(&st, true, true, false, panel, none, 1200);
+    CHECK(!st.panel_valid && st.panel_at_ms == 1200 && st.rumble[0] == 0);
+    // A refused answer clears everything.
+    answer_apply(&st, true, true, true, panel, rumble, 1300);
+    answer_apply(&st, false, true, false, panel, none, 1400);
+    CHECK(!st.answered && !st.panel_valid && st.panel_at_ms == 0 && st.rumble[1] == 0);
+}
+
 int main(void) {
     return_goes_straight_to_immersive();
     flat_screen_shows_for_a_panel_or_an_answer();
     panel_goes_stale();
+    a_bare_ack_keeps_the_panel();
     puts("view_test: ok");
     return 0;
 }
