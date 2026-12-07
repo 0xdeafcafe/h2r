@@ -13,7 +13,8 @@
 //! | [`features`], [`structure`] | Halo 1's collision features and their tests, and the game's `World` over `sim-collision` |
 //! | [`physics`] | the staged physics path of `0x84d40`: frame, mass point forces, ground probe |
 //! | [`vehicle`] | the vehicle step `0x39450`: its head and tail, and the type controls (the turret ported, the others named gaps) |
-//! | [`biped`] | the biped step: orientation, facing and jump (`0x478d0`, `0x48090`, `0x4b170`); the move, ground fit and seat branch are named gaps (slices 14, 15) |
+//! | [`biped`] | the biped step: orientation, facing and jump (`0x478d0`, `0x48090`, `0x4b170`), the move block and target (`0x4b9d0`, `0x49600`'s head); the move's collide part, ground fit and seat branch are named gaps (slices 14, 15) |
+//! | [`host`] | the biped step on a live host: the frame from the host's motion and back |
 //!
 //! The oracle rig (`tests/oracle`, ignored, disc-only) produces reference
 //! trajectories from Halo 1's own routines for the port to match.
@@ -24,6 +25,7 @@
 pub mod biped;
 pub mod features;
 pub mod functions;
+pub mod host;
 pub mod lookup;
 pub mod physics;
 pub mod reconcile;

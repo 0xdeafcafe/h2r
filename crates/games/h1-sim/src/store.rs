@@ -192,6 +192,29 @@ impl H1Store {
         matches!(object.body, Body::Biped(_)).then(|| biped::step(object, read, frame, globals, stages, world))
     }
 
+    /// One tick of the biped `handle`'s step with the ported physics
+    /// ([`biped::Walk`]: `0x4b9d0`'s block and `0x49600`'s target) in
+    /// front of the host's `stages`; `None` as for [`H1Store::step_biped`].
+    pub fn step_walk(
+        &mut self,
+        handle: u32,
+        frame: &mut biped::Frame,
+        globals: &biped::Globals,
+        stages: &mut dyn biped::Stages,
+        world: &mut dyn World,
+    ) -> Option<Step> {
+        let object = self.objects.get_mut(&handle)?;
+        let read = self.entries.get(&object.entry)?;
+        if !matches!(object.body, Body::Biped(_)) {
+            return None;
+        }
+        let Some(tag) = biped::drive::Tag::of(read) else {
+            return Some(Step::Unported(biped::drive::NO_TAG));
+        };
+        let mut walk = biped::Walk { tag, globals: *globals, handle, host: stages };
+        Some(biped::step(object, read, frame, globals, &mut walk, world))
+    }
+
     fn encode_objects(objects: &BTreeMap<u32, H1Object>) -> Vec<u8> {
         let mut w = Writer::new();
         w.u32(objects.len() as u32);

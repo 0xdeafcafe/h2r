@@ -31,11 +31,19 @@ pub enum Step {
 /// (docs/games/h3/notes/2026-12-06-h3-bipeds-research.md, "Ground step").
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Motion {
+    /// The object's position (in).
+    pub position: [f32; 3],
     /// The object's velocity (in and out).
     pub velocity: [f32; 3],
     /// The object's forward unit vector (its xy turns the animation's
-    /// forward and left motion into the world).
+    /// forward and left motion into the world). In and out: the host
+    /// writes back a forward the step changed.
     pub forward: [f32; 3],
+    /// The unit's throttle (forward, left, up), desired facing and desired
+    /// aim, as the control record holds them.
+    pub throttle: [f32; 3],
+    pub desired_facing: [f32; 3],
+    pub desired_aim: [f32; 3],
     /// The unit normal of the ground under the feet (the input's `+0x90`);
     /// `None` when nothing is under the feet. With contacts from the host
     /// ([`StepHost::contacts`]) a contact the ground rule picks replaces
@@ -92,7 +100,8 @@ pub struct Motion {
     /// for an object without a player (`+0x17c`). The step sets it to the
     /// cooldown when a jump launches.
     pub jump_cooldown: Option<i8>,
-    /// The object's up vector (`+0x6c`), which the jump lifts along.
+    /// The object's up vector (`+0x6c`), which the jump lifts along. In
+    /// and out, as `forward`.
     pub up: [f32; 3],
     /// A player's jump penalty (the globals' `player_information +0x38`),
     /// scaled by `stun`; `None` for an object without a player.
@@ -148,8 +157,12 @@ pub struct GroundCarry {
 impl Default for Motion {
     fn default() -> Self {
         Motion {
+            position: [0.0; 3],
             velocity: [0.0; 3],
             forward: [1.0, 0.0, 0.0],
+            throttle: [0.0; 3],
+            desired_facing: [1.0, 0.0, 0.0],
+            desired_aim: [1.0, 0.0, 0.0],
             ground_normal: None,
             ground_velocity: [0.0; 3],
             root_motion: [0.0; 3],

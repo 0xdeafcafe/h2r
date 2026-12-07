@@ -33,11 +33,14 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 #[test]
-fn normalize_answers_a_tiny_length_and_leaves_the_vector() {
+fn normalize_answers_zero_for_a_tiny_length_and_leaves_the_vector() {
+    // `0x1114f`, `0x110f4`: under 1e-4 the length is dropped for 0.0.
     let mut v = [3e-5, 0.0, 4e-5];
-    let len = vector::normalize(&mut v);
-    assert!(len > 0.0 && len < vector::TINY, "{len}");
+    assert_eq!(vector::normalize(&mut v), 0.0);
     assert_eq!(v, [3e-5, 0.0, 4e-5]);
+    let mut v = [3e-5, 4e-5, 9.0];
+    assert_eq!(vector::normalize2(&mut v), 0.0);
+    assert_eq!(v, [3e-5, 4e-5, 9.0]);
     let mut v = [3.0, 0.0, 4.0];
     assert_eq!(vector::normalize(&mut v), 5.0);
     assert_eq!(v, [0.6, 0.0, 0.8]);
@@ -215,7 +218,7 @@ fn the_jump_lifts_the_velocity_along_up_to_the_jump_speed() {
 #[test]
 fn a_players_jump_loses_to_stun_and_the_cheat_multiplies_it() {
     let def = cyborg();
-    let globals = Globals { jump_penalty: 0.5, super_jump: true };
+    let globals = Globals { jump_penalty: 0.5, super_jump: true, ..Globals::default() };
     let mut b = standing();
     // No player: neither applies.
     assert_eq!(jump::speed(&b, &def, &globals), 0.08);
@@ -264,4 +267,211 @@ fn a_jump_on_the_free_plane_rises_and_lands_where_halo_1s_gravity_says() {
     assert!((top - height).abs() < 0.06, "{top} high, {height} expected");
     assert_eq!(b.frame.position[2], 0.0);
     assert_eq!(stages.effects, [0, 1]);
+}
+
+/// A move block on flat ground at rest, with no slope effect at z 0.
+fn flat_move() -> walk::Move {
+    walk::Move {
+        flags: 0,
+        position: [0.0; 3],
+        forward: [1.0, 0.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+        velocity: [0.0; 3],
+        rise: 0.0,
+        desired: [0.0; 3],
+        blend: 0.0,
+        acceleration: 1.0,
+        air_acceleration: 0.0,
+        height: 0.0,
+        radius: 0.2,
+        ledge: [f32::MAX, 0.0],
+        slope: [0.5, -0.5, -0.7, 0.5, 0.5, 0.7, 0.25],
+        normal: [0.0, 0.0, 1.0],
+        ground: 1,
+    }
+}
+
+#[test]
+fn the_set_target_is_the_desired_velocity_turned_by_forward() {
+    let m = walk::Move { flags: walk::flag::SET, forward: [0.0, 1.0, 0.0], desired: [1.0, 0.0, 0.5], ..flat_move() };
+    let t = walk::target(&m).unwrap();
+    assert_eq!(t.velocity, [0.0, 1.0, 0.5]);
+    assert_eq!(t.heading, [0.0, 1.0]);
+    assert_eq!(t.flags, 0);
+}
+
+#[test]
+fn in_the_air_the_change_is_held_to_the_air_acceleration_and_gravity_pulls() {
+    let m = walk::Move {
+        flags: walk::flag::AIRBORNE | walk::flag::SECOND,
+        desired: [1.0, 0.0, 0.0],
+        velocity: [0.0, 0.0, 0.05],
+        air_acceleration: 0.1,
+        ..flat_move()
+    };
+    let t = walk::target(&m).unwrap();
+    assert!(close(t.velocity, [0.1, 0.0, 0.05 - GRAVITY], 1e-7), "{:?}", t.velocity);
+    assert_eq!(t.flags, walk::out::FALLS);
+    assert_eq!(t.heading, [0.0; 2]);
+}
+
+#[test]
+fn on_flat_ground_the_walk_reaches_the_desired_speed_and_pushes_into_the_ground() {
+    let m = walk::Move { desired: [0.1, 0.0, 0.0], ..flat_move() };
+    let t = walk::target(&m).unwrap();
+    assert!(close(t.velocity, [0.1, 0.0, -walk::PUSH], 1e-7), "{:?}", t.velocity);
+    assert_eq!(t.flags, 0);
+    assert!(close([t.heading[0], t.heading[1], 0.0], [0.1, 0.0, 0.0], 1e-7));
+}
+
+#[test]
+fn the_walks_change_is_held_to_the_acceleration_and_may_fall() {
+    let m = walk::Move { desired: [0.1, 0.0, 0.0], acceleration: 0.01, ..flat_move() };
+    let t = walk::target(&m).unwrap();
+    assert!(close(t.velocity, [0.01, 0.0, -walk::PUSH], 1e-7), "{:?}", t.velocity);
+    let m = walk::Move { flags: walk::flag::SECOND, ..m };
+    let t = walk::target(&m).unwrap();
+    assert_eq!(t.flags, walk::out::FALLS);
+    assert!(close(t.velocity, [0.01, 0.0, -walk::PUSH - GRAVITY], 1e-7), "{:?}", t.velocity);
+}
+
+#[test]
+fn uphill_past_the_cutoff_the_speed_takes_the_uphill_scale() {
+    // A 45 degree ramp rising along x: the way on is (1, 0, 1) / sqrt 2,
+    // above the uphill cutoff's sine 0.7, so the speed is 0.1 x 0.25.
+    let s = std::f32::consts::FRAC_1_SQRT_2;
+    let m = walk::Move { desired: [0.1, 0.0, 0.0], normal: [-s, 0.0, s], ..flat_move() };
+    let t = walk::target(&m).unwrap();
+    let want = [0.025 * s + walk::PUSH * s, 0.0, 0.025 * s - walk::PUSH * s];
+    assert!(close(t.velocity, want, 1e-6), "{:?} against {want:?}", t.velocity);
+}
+
+#[test]
+fn a_flying_bipeds_move_is_a_named_gap() {
+    let m = walk::Move { flags: walk::flag::FLYING, ..flat_move() };
+    assert_eq!(walk::target(&m), Err(walk::FLYING_MOVE));
+}
+
+/// The cyborg's move words, invented.
+fn cyborg_tag() -> drive::Tag {
+    drive::Tag {
+        maximum_velocity: 0.1,
+        sidestep_velocity: 0.08,
+        acceleration: 0.5,
+        deceleration: 0.25,
+        crouch_velocity: 0.5,
+        slope: [0.5, -0.5, -0.7, 0.5, 0.5, 0.7, 0.25],
+        collision: [0.7, 0.4, 0.2],
+        crouch_transition: 0.25,
+        hurt: 0.0,
+    }
+}
+
+fn run_globals() -> Globals {
+    let mut g = Globals::default();
+    g.player.run = [2.0, 1.0, 1.5];
+    g.player.sneak = [1.0, 0.5, 0.75];
+    g.player.run_acceleration = 3.0;
+    g.player.sneak_acceleration = 1.5;
+    g.player.airborne_acceleration = 0.6;
+    g.player.walking_speed = 1.0;
+    g
+}
+
+fn block(b: &mut Biped, def: &Definition, requests: &mut Requests) -> Result<Option<walk::Move>, &'static str> {
+    drive::block(b, def, &cyborg_tag(), &run_globals(), 7, requests, &mut FreePlane::new(0.0))
+}
+
+#[test]
+fn player_physics_turns_the_throttle_into_the_run_speed_a_tick() {
+    let def = cyborg();
+    let mut b = standing();
+    b.frame.animation_state = 0;
+    b.frame.throttle = [1.0, 0.0, 0.0];
+    b.frame.desired_facing = [0.0, 1.0, 0.0];
+    b.frame.position = [1.0, 2.0, 3.0];
+    b.frame.player = 1;
+    let mut requests = [0, 0];
+    let m = block(&mut b, &def, &mut requests).unwrap().unwrap();
+    assert_eq!(requests[0], 4);
+    assert!(close(m.desired, [2.0 / 30.0, 0.0, 0.0], 1e-7), "{:?}", m.desired);
+    assert!((m.acceleration - 3.0 / 30.0).abs() < 1e-7);
+    assert!((m.air_acceleration - 0.6 / 30.0).abs() < 1e-7);
+    // Control flag bit 8 clear: the frame is the desired facing.
+    assert_eq!(m.forward, [0.0, 1.0, 0.0]);
+    // The pill: the centre raised by the radius; a player's height
+    // between the spheres.
+    assert!(close(m.position, [1.0, 2.0, 3.2], 1e-6), "{:?}", m.position);
+    assert!((m.height - (0.7 - 0.4)).abs() < 1e-6, "{}", m.height);
+    assert_eq!(m.flags, 0);
+    // In animation state 1 the forward speed is the walking speed.
+    b.frame.animation_state = 1;
+    let m = block(&mut b, &def, &mut requests).unwrap().unwrap();
+    assert!(close(m.desired, [1.0 / 30.0, 0.0, 0.0], 1e-7), "{:?}", m.desired);
+}
+
+#[test]
+fn the_move_request_follows_the_throttle_and_the_stun() {
+    let def = cyborg();
+    let mut b = standing();
+    b.frame.throttle = [0.1, -0.5, 0.0];
+    let mut requests = [0, 0];
+    block(&mut b, &def, &mut requests).unwrap();
+    assert_eq!(requests[0], 7);
+    b.frame.stun = 0.5;
+    block(&mut b, &def, &mut requests).unwrap();
+    assert_eq!(requests[0], 11);
+    b.frame.throttle = [-0.5, 0.1, 0.0];
+    b.frame.stun = 0.0;
+    block(&mut b, &def, &mut requests).unwrap();
+    assert_eq!(requests[0], 5);
+}
+
+#[test]
+fn the_crouch_moves_by_its_transition_and_sets_the_block_flags() {
+    let def = cyborg();
+    let mut b = standing();
+    b.frame.animation_state = 3;
+    let m = block(&mut b, &def, &mut [0, 0]).unwrap().unwrap();
+    assert_eq!(b.frame.crouch, 0.25);
+    assert_eq!(m.flags, walk::flag::CROUCHING | walk::flag::CROUCH_ONLY);
+    // In the air the crouch moves the centre.
+    b.state.flags |= flag::AIRBORNE;
+    let m = block(&mut b, &def, &mut [0, 1]).unwrap().unwrap();
+    assert_eq!(b.frame.crouch, 0.5);
+    assert!((m.rise - 0.3 * 0.25).abs() < 1e-7, "{}", m.rise);
+    assert_eq!(m.flags, walk::flag::CROUCHING | walk::flag::AIRBORNE);
+}
+
+#[test]
+fn the_word_at_one_wants_no_velocity() {
+    let def = cyborg();
+    let mut b = standing();
+    b.state.action = 1;
+    b.frame.throttle = [1.0, 0.0, 0.0];
+    let mut requests = [0, 0];
+    let m = block(&mut b, &def, &mut requests).unwrap().unwrap();
+    assert_eq!((m.desired, m.blend, requests[0]), ([0.0; 3], 1.0, 0));
+}
+
+#[test]
+fn the_speed_variance_is_the_hosts_random_and_a_held_limp_biped_does_nothing() {
+    let def = Definition { flags: cyborg().flags | drive::tag_flag::RANDOM_SPEED, ..cyborg() };
+    let mut b = standing();
+    assert_eq!(block(&mut b, &def, &mut [0, 0]), Err(drive::RANDOM));
+    b.frame.variance_off = true;
+    assert!(block(&mut b, &def, &mut [0, 0]).is_ok());
+    let mut b = standing();
+    (b.frame.limp, b.frame.at_rest, b.frame.held) = (true, true, true);
+    assert_eq!(block(&mut b, &cyborg(), &mut [0, 0]), Ok(None));
+}
+
+#[test]
+fn the_walk_stage_runs_the_block_and_the_target_then_names_the_move() {
+    let def = cyborg();
+    let mut b = standing();
+    b.frame.throttle = [1.0, 0.0, 0.0];
+    let mut host = FreePlane::new(0.0);
+    let mut stages = Walk { tag: cyborg_tag(), globals: run_globals(), handle: 7, host: &mut host };
+    assert_eq!(update(&mut b, &def, &Globals::default(), &mut stages, &mut Plane::ground(0.0)), Err(walk::MOVE));
 }
