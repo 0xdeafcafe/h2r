@@ -190,8 +190,9 @@ its id is a `doc`, and `doc.list` lists it after the tools' documents.
 ### Document tabs
 
 Every open document is a tab of the shell's state (`app/shell.rs`), listed
-by `shell.tabs`. The strip below the global bar switches documents. The
-chain row names the node in front, and **Workspace → Home** opens Home.
+by `shell.tabs`. The strip below the global bar switches documents and
+ends with **Open level**. The global bar shows followed links as breadcrumbs,
+and **Workspace → Home** opens Home.
 
 A tool's document (`map`, `variant`, `playlists`,
 `ui`, `hud`) gets its tab when its tool opens it and loses it when the

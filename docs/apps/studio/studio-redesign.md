@@ -140,8 +140,10 @@ have no right column and no Game):
   and Game submenus and **Reset layout**, which puts the shown layout's
   panels back. Help lists the shortcuts.
 - **The bar** (`ui/bar.rs`) is one row: **Go to…**
-  and **Writes to ▾**, then the chain row (the level picker and its links), and at the right end the game session menu and its Play,
-  Pause and Step controls ([frame.md](frame.md#controls)). A separate strip below the global bar switches among open documents.
+  and **Writes to ▾**, then the chain breadcrumbs. At the right end, the
+  game session menu holds Play, Pause and Step. The document strip below
+  the global bar switches among open documents and ends with **Open level**.
+  [Frame controls](frame.md#controls)
 - **The strip**, one row over a document and the only one
   (`ui/doc_header.rs`, sizes in `theme.rs`). Over the viewport it holds
   the tools as well (`ui/toolbar.rs`):

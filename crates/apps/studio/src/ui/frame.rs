@@ -226,7 +226,7 @@ fn tag_head(link: &frame::Link) -> bool {
     matches!(&link.address, Address::Tag { key, .. } if key.group.0 != *b"scnr")
 }
 
-/// A level's scenario heads with its name row alone.
+/// The scenario inspector fits on one header row.
 fn scenario_head(link: &frame::Link) -> bool {
     matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"scnr")
 }
@@ -289,7 +289,7 @@ fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
         // level"): the scenario's placements by kind, its scripts, its
         // cinematics, then the tag's own lenses.
         Address::Tag { key, .. } if key.group.0 == *b"scnr" => vec![
-            ("primary", "Scenario"),
+            ("primary", "Overview"),
             ("scripts", "Scripts"),
             ("cinematics", "Cinematics"),
             ("fields", "Fields"),
@@ -582,7 +582,7 @@ impl Studio {
         let head_lines = match &bench {
             Bench::Empty => 0.0,
             Bench::Link(l) if tag_head(l) => if bring_open(app, l) { 3.0 } else { 2.0 },
-            // The level's name row carries its view picker at the right.
+            // The scenario title and its view picker share one row.
             Bench::Level => 1.0,
             Bench::Link(l) if scenario_head(l) => 1.0,
             // Wide enough, the view picker shares the name row (item 9).
@@ -622,11 +622,9 @@ impl Studio {
         match bench {
             Bench::Empty => {}
             Bench::Level => {
-                let map = crate::app::places::here_map(app).unwrap_or_default();
                 if let Some(i) = self.name_row(
                     ui,
-                    &map,
-                    "Level \u{b7} placements, cinematics, scripts",
+                    "Scenario",
                     &LEVEL_LENSES,
                     "level-lens",
                     self.level_lens,
@@ -647,12 +645,12 @@ impl Studio {
                     return;
                 }
                 if scenario_head(l) {
-                    let here = app.loaded_map().map(str::to_owned);
-                    let name = frame::display_name(&l.address, here.as_deref());
+                    let name = crate::app::crumbs::own_name(l, app.loaded_map())
+                        .map_or_else(|| frame::short_name(&l.address), str::to_owned);
                     let lenses = lenses(&l.address);
                     let labels: Vec<&str> = lenses.iter().map(|(_, label)| *label).collect();
                     let on = lenses.iter().position(|(id, _)| l.lens == *id).unwrap_or(0);
-                    if let Some(i) = self.name_row(ui, &name, "Scenario", &labels, "lens", on)
+                    if let Some(i) = self.name_row(ui, &name, &labels, "lens", on)
                         && let Some(c) = app.frame.chain.cursor
                         && let Some(link) = app.frame.chain.links.get_mut(c)
                     {
@@ -779,10 +777,9 @@ impl Studio {
         }
     }
 
-    /// One head row: the name (semibold), a `FAINT` note, and the view
-    /// picker right-aligned on the same row (tabs when they fit, else a
-    /// menu named for the current view).
-    fn name_row(&self, ui: &Ui, name: &str, note: &str, labels: &[&str], id: &str, on: usize) -> Option<usize> {
+    /// The scenario title and right-aligned view controls, as tabs when
+    /// they fit or a menu named for the current view.
+    fn name_row(&self, ui: &Ui, name: &str, labels: &[&str], id: &str, on: usize) -> Option<usize> {
         let (x0, y0) = (ui.cursor_pos()[0], ui.cursor_pos()[1]);
         let width = ui.content_region_avail()[0];
         let gap = 12.0;
@@ -808,15 +805,6 @@ impl Studio {
             if shown != name {
                 ui.set_item_tooltip(name);
             }
-        }
-        let used = glyph_w + ui.item_rect_size()[0];
-        let room = width - used - views - 2.0 * gap;
-        // A note that repeats the picker's current view is left out.
-        let repeats = labels.get(on).is_some_and(|label| *label == note);
-        if room > 40.0 && !repeats {
-            ui.same_line_with_spacing(0.0, gap);
-            let fitted = controls::fit_text(ui, note, room);
-            controls::readout(ui, &fitted, Some(theme::FAINT));
         }
         if labels.len() < 2 {
             return None;

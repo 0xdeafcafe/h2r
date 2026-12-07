@@ -17,7 +17,7 @@
 | Text | Values `#ECECEC`, ordinary labels `#B8B8B8`, units and counts `#909090`. Give the primary verb Medium weight |
 | Interaction | Bare commands at rest. Hover `#2D2D2D`, press `#3B3B3B`. A persistent tool or view uses `#373737`, then `#414141` on hover and `#484848` while pressed |
 | Accent | `#96BCF2` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the 2 pt strip beneath the drawer/status row |
-| Documents | One tab per open document below the global bar. Use dark text on the active blue tab. Keep the active document accessible when the strip overflows |
+| Documents | The strip below the global bar names open levels, tags and tools, one tab per document. Use dark text on the active blue tab. Keep **Documents** overflow and **Open level** at the end of the strip, using the same chevron as other menus |
 | Navigation | Selected lens, drawer tab and breadcrumb use Medium text and a neutral underline. A menu ends in a stroked ▾, a picker in … |
 | Settings | A checkbox shows a tick. A switch moves its thumb. Disabled controls retain their place and expose the reason when available |
 | Viewport | Title on the left. Camera groups framing, fly speed and mode. View groups display choices and layer checkboxes. Overflow commands remain available from More |
@@ -56,6 +56,7 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 
 | Row | Layout |
 |---|---|
+| Heading | Name the selected item. Use **Scenario** for level details and keep the level name on its document tab |
 | Scalar | Align label, value, and type or unit across rows. Put schema help on a faint **?** and show it on hover. Append known units such as **wu** to the value |
 | Transform | Position and rotation each have three inline fields. Axis letters identify each component alongside its colour. Keep units outside editable numbers |
 | Reference | Show the type glyph and path. The path opens the picker. **Open** follows the target and **Clear** removes the reference. Keep read-only navigation available |

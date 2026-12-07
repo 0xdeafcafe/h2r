@@ -3,9 +3,11 @@ use std::ops::Range;
 
 use dear_imgui_rs::{MouseButton, StyleColor, StyleVar, Ui, WindowFlags};
 
-use super::{controls, frame};
-use crate::app::{Action, App};
+use super::{chain_row, controls, frame};
+use crate::app::{Action, App, Doc};
 use crate::theme;
+
+pub(super) const WINDOW: &str = "##document-tabs";
 
 /// Keep the front tab on the strip when there is room for it. The list
 /// menu covers all documents, including a tab too wide for the strip.
@@ -27,9 +29,9 @@ fn visible(widths: &[f32], front: usize, room: f32) -> Range<usize> {
     start..end
 }
 
-/// Height consumed below the global bar, zero in an empty workspace.
-pub(super) fn draw(ui: &Ui, app: &App, top: f32, actions: &mut Vec<Action>) -> f32 {
-    if app.tabs().is_empty() {
+/// Draw the tabs and level menu. An empty Home has no strip.
+pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) -> f32 {
+    if app.frame.home && app.tabs().is_empty() {
         return 0.0;
     }
     let viewport = ui.main_viewport();
@@ -44,13 +46,17 @@ pub(super) fn draw(ui: &Ui, app: &App, top: f32, actions: &mut Vec<Action>) -> f
     let _border = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
     let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
     frame::pinned(
-        ui.window("##document-tabs"),
+        ui.window(WINDOW),
         rect,
         WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
     )
     .build(|| {
-        let room = ui.content_region_avail()[0];
+        let room = ui.content_region_avail()[0] - controls::menu_width(ui, chain_row::OPEN_LEVEL);
         let docs = app.tabs();
+        let doc_label = |doc| match doc {
+            Doc::Map => app.doc_title(doc),
+            _ => app.doc_id(doc),
+        };
         let labels: Vec<_> = docs
             .iter()
             .map(|tab| {
@@ -72,7 +78,7 @@ pub(super) fn draw(ui: &Ui, app: &App, top: f32, actions: &mut Vec<Action>) -> f
                 && app.browsing().is_none()
                 && (!app.frame.repository || app.frame.chain.current().is_some())
         });
-        let overflow = widths.iter().sum::<f32>() > room;
+        let overflow = !docs.is_empty() && widths.iter().sum::<f32>() > room;
         let shown = if overflow {
             let active = docs
                 .iter()
@@ -101,7 +107,7 @@ pub(super) fn draw(ui: &Ui, app: &App, top: f32, actions: &mut Vec<Action>) -> f
             }
             ui.set_item_tooltip(format!(
                 "{} · Right-click for Close document or middle-click to close",
-                app.doc_id(doc)
+                doc_label(doc)
             ));
             if ui.is_item_clicked_with_button(MouseButton::Middle) {
                 actions.push(Action::CloseDoc(doc));
@@ -121,7 +127,7 @@ pub(super) fn draw(ui: &Ui, app: &App, top: f32, actions: &mut Vec<Action>) -> f
             {
                 for tab in docs {
                     let doc = tab.doc;
-                    let label = format!("{}###{doc:?}", app.doc_id(doc));
+                    let label = format!("{}###{doc:?}", doc_label(doc));
                     if ui
                         .selectable_config(label)
                         .selected(Some(doc) == front)
@@ -132,6 +138,10 @@ pub(super) fn draw(ui: &Ui, app: &App, top: f32, actions: &mut Vec<Action>) -> f
                 }
             }
         }
+        if overflow || !shown.is_empty() {
+            ui.same_line();
+        }
+        chain_row::level_picker(ui, app);
     });
     height
 }

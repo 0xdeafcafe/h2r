@@ -1,10 +1,6 @@
-//! The chain row of the bar (docs/apps/studio/frame.md, "Chain"): the level
-//! picker, then one breadcrumb per hop, with the current one underlined.
-//! A click on a link restores it
-//! (nothing closes); hovering a link is the peek. The row is navigation
-//! only ("Controls"): no actions and no read-outs; the edit strip is the
-//! Bench header's. The row only reads the chain: hops come from
-//! `chain.open` and the references' own clicks.
+//! Breadcrumbs in the global bar (docs/apps/studio/frame.md, "The chain").
+//! Following a link restores its bench, and hovering it offers a peek.
+//! The document strip's level menu also returns to the scenario or Content.
 
 use dear_imgui_rs::{Condition, StyleVar, Ui, WindowFlags};
 use editor_core::map_groups::MapGroup;
@@ -16,27 +12,21 @@ use crate::app::map_cards::MapEntry;
 use super::controls;
 use crate::theme;
 
-/// Draw the row from the cursor, up to `edge` (the window's x).
-pub(super) fn draw(ui: &Ui, app: &mut App, edge: f32) {
+/// The chain links shown beside the global controls.
+pub(super) fn links(app: &App) -> Vec<Crumb> {
+    crumbs::shown(&app.frame.chain.links, app.frame.chain.cursor, app.loaded_map(), 3)
+}
+
+/// Draw the links up to `edge` (the window's x).
+pub(super) fn draw(ui: &Ui, app: &mut App, crumbs: &[Crumb], edge: f32) {
+    app.frame.hovered = None;
+    if crumbs.is_empty() {
+        return;
+    }
+    controls::strip_rule(ui);
     let index = app.index().ok();
     let ix = index.as_deref();
     let here = app.loaded_map().map(str::to_owned);
-    // What Space peeks is the chip the mouse is over, as this frame draws it.
-    app.frame.hovered = None;
-
-    // The one chip: the open scenario's name, or Scenarios when none is open.
-    // It is the level picker (docs/apps/studio/frame.md, "Chain"); the links
-    // opened after it follow.
-    let label = here.clone().unwrap_or_else(|| "Scenarios".to_owned());
-    // A long name is cut to the row's room (the chip shares the bar's row
-    // with the session menu).
-    let room = edge - ui.cursor_pos()[0] - ui.clone_style().frame_padding()[0] * 2.0 - ui.frame_height();
-    let label = controls::fit_text(ui, &label, room.max(60.0));
-    size_picker(ui);
-    if let Some(_p) = controls::menu(ui, &label, "chain-here-menu", "Change level, or stand in Content") {
-        here_menu(ui, app, here.as_deref());
-    }
-
     let links: Vec<_> = app.frame.chain.links.clone();
     let cursor = app.frame.chain.cursor;
     let package = app.edit_target();
@@ -46,10 +36,11 @@ pub(super) fn draw(ui: &Ui, app: &mut App, edge: f32) {
     let separator = 13.0;
     // A link that follows keeps at least a short stub of room.
     let stub = ui.calc_text_size(controls::ELLIPSIS)[0] + pad + separator;
-    let crumbs = crumbs::shown(&links, cursor, here.as_deref(), 3);
     let last = crumbs.len().saturating_sub(1);
     for (n, crumb) in crumbs.iter().enumerate() {
-        crate::ui::controls::crumb_separator(ui);
+        if n > 0 {
+            controls::crumb_separator(ui);
+        }
         match crumb {
             Crumb::Hidden(hidden) => {
                 if let Some(_p) = controls::menu(ui, controls::ELLIPSIS, "chain-hidden", "Earlier links") {
@@ -156,15 +147,20 @@ fn level_id(m: &MapEntry<'_>) -> String {
     format!("here-{}-{}", if m.halo1 { "h1" } else { "h2" }, m.stem)
 }
 
-/// Size the picker's popup: a fixed width, and as tall as its rows need up
-/// to the window (it scrolls past that). Call just before the menu's popup.
-fn size_picker(ui: &Ui) {
+pub(super) const OPEN_LEVEL: &str = "Open level";
+
+/// The document strip's level menu. The list grows to its rows and then scrolls.
+pub(super) fn level_picker(ui: &Ui, app: &mut App) {
     let h = ui.main_viewport().work_size()[1] * 0.8;
     controls::next_popup_size([PICKER_WIDTH, 0.0], [PICKER_WIDTH, h.max(200.0)]);
+    if let Some(_menu) = controls::menu(ui, OPEN_LEVEL, "chain-here-menu", "Change level, or stand in Content") {
+        let here = app.loaded_map().map(str::to_owned);
+        here_menu(ui, app, here.as_deref());
+    }
 }
 
-/// The chip's menu: Content, then every level of the source under its
-/// section, the title as the text and the file name dimmed.
+/// Content, then every level of the source under its section, with the
+/// title as the text and the file name dimmed.
 fn here_menu(ui: &Ui, app: &mut App, here: Option<&str>) {
     if ui.menu_item_enabled_selected_no_shortcut("Content###here-repository", here.is_none(), true)
         && here.is_some()

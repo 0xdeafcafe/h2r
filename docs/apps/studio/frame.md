@@ -19,8 +19,8 @@ The words, one each across the window and the guide:
 | Part | Scope | State |
 |---|---|---|
 | Global bar | global | **Go to…** (Cmd+K), **Workspace**, **Content**, **Engine**, **Writes to**, reload status, and the game session. `chain.get` reports the write target, the waiting count and the game under `global`. |
-| Documents | open editors | level, tag and tool documents below the global bar. A filled blue tab marks the active document |
-| Chain | your path | one chip, the open scenario's name (**Scenarios** when none is open) with ▾, which is the level picker; then the links opened after it (`ui/chain_row.rs`); navigation only |
+| Documents | open editors | level, tag and tool tabs below the global bar, followed by **Open level**. A filled blue tab marks the active document |
+| Chain | your path | breadcrumbs for followed links in the global bar (`ui/chain_row.rs`). The level tab represents the root scenario |
 | Here | the level, or the Repository | the scenario viewport, or the Content tag tree |
 | Bench | one asset | the active editor. Tag forms include a preview, fields, References and Where used |
 | Drawer | global and open map | Library, Map tags, Patches, Problems, Generate, Console |
@@ -29,11 +29,10 @@ The words, one each across the window and the guide:
 
 ```text
 +---------------------------------------------------------------+
-| Go to…  Content ▾  Engine ▾  Writes to scratch ▾       Preview |
-| Courtyard ▾                                                   |
-| Courtyard        battle_rifle                                  |
+| Go to…  Content ▾  Engine ▾  Writes to scratch ▾     No game ▾|
+| Courtyard   Open level ▾                                      |
 +-----------------------------------------+---------------------+
-| World       More ▾  Camera ▾  View ▾    | Inspector           |
+| World       More ▾  Camera ▾  View ▾    | Scenario            |
 |                                         |                     |
 |              Scenario viewport          | Spawns and settings |
 |                                         |                     |
@@ -98,7 +97,7 @@ Bar controls use one helper per kind. The standard specifies their colours, stat
 
 | Kind | Meaning | Helper in `ui/controls.rs` |
 |---|---|---|
-| Breadcrumb, tab, segmented control | Follow the editor path or choose a view | `breadcrumb`, `crumb_separator`, `tab`, `segmented` |
+| Breadcrumb, tab, segmented control | Follow the editor path, switch documents or choose a view | `breadcrumb`, `crumb_separator`, `document_tab`, `tab`, `segmented` |
 | Action | Perform the named verb immediately | `ghost` on bars, `primary_action_off` for the scenario run command, `action` in forms |
 | Menu | Open a list | `menu`, `status_menu`, `field_menu` for inspector values |
 | Picker | Open a dialog or placement chooser | `picker` |
@@ -113,13 +112,14 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 |---|---|
 | One lens | a segmented control of one option is not drawn (`controls::segmented`): a lone lens is no tab bar |
 | Off actions | an action that cannot be done now is greyed with its reason in a one-line tooltip (`controls::action_off`), as **Duplicate** and **Delete** in the placement picker with nothing picked |
-| Say it once | a header names each fact once: the kind after an id only when it differs from it, and a level's own node says `this level` without its origin `level` (`place_facts`) |
+| Say it once | the map tab names the level. The inspector names the selected item or shows **Scenario** for level details. A level's own node says `this level` without its origin `level` (`place_facts`) |
 | World text | overlay text stays inside the picture and clears adjacent labels. Scale guides stack their labels with leader lines |
 | Off options | a segmented option that cannot be picked is greyed and says why in a one-line tooltip (`segmented_off`, `Some(reason)` per option) |
 | Names | fixed controls have distinct names. Breadcrumb labels come from the project and their position gives them context |
-| Actions | never in the middle of a navigation row: a row of tabs holds tabs only |
-| Global bar | **Go to…**, **Content**, **Engine**, and controls for where edits go. The session menu holds the Engine bench, game controls, aim selection and sending edits. |
-| Chain row | shares the global bar's row, after a hairline: the open scenario's name or **Scenarios**, followed by breadcrumbs. The current breadcrumb is underlined |
+| Actions | keep commands out of navigation groups. Menus for **Documents** overflow and **Open level** follow the document tabs |
+| Global bar | **Go to…**, **Workspace**, **Content**, **Engine**, and controls for where edits go. The session menu holds the Engine bench, game controls, aim selection and sending edits |
+| Chain row | shares the global bar's row. A hairline precedes the breadcrumbs when any are shown. The current breadcrumb is underlined |
+| Document strip | the level, tag and tool tabs, with **Documents** if they overflow. **Open level** stays accessible before any document is open |
 | Bench header | view tabs, with a picker at narrow widths. Tag actions (**New from this**, **Bring into**) sit in a separate row. Tag identity and metadata appear in the form |
 | Drawer row | its tabs, the status read-out at the right and a blue strip across the bottom |
 | Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`controls::row_chip`, `check_chips`). The placement picker, the Library with a Type chosen and command-bar results of one kind leave it out |
@@ -137,13 +137,17 @@ item's ID (`Headless::id_conflicts`, `controls::check_id_conflicts`). Players
 run with `io.ConfigDebugHighlightIdConflicts` off, so the gate is the check.
 A map's ID is its game and name (`here-h1-beavercreek`), as two games share names.
 
-The scenario picker (`ui/chain_row.rs`) names the open scenario. It reads **Scenarios** when no level is open and lists **Content** followed by the available levels.
+**Open level** (`ui/document_tabs.rs`) opens the grouped level picker
+(`ui/chain_row.rs`) from the end of the document strip. The menu lists
+**Content** followed by the available levels.
 
 It groups the levels under Halo 2
 campaign (in play order), Halo 2 multiplayer, Halo 1 campaign, Halo 1
 multiplayer and Shared / UI, the title as the text and the file name dimmed. It
 is 420 points wide and as tall as its rows need, up to 80 % of the window, then
-scrolls. The level's scenario is the chip itself, so the row does not repeat it as a link; a click on the open level in the menu goes back to its scenario. Picking a level opens it, and the scenario, the root of the level, is the tag the tree selects.
+scrolls. A click on the open level goes back to its scenario. Picking
+another level opens it and selects its scenario, the root of the level,
+in the tag tree.
 
 ## Opening a level
 
@@ -205,8 +209,9 @@ with schema defaults into the selected package and opens its source tab.
 Choose a package when no edit target is set. Add any required references and
 assets in the package before building it into a map.
 
-The Inspector shows what is under selection. With the selection clear, the
-Scenario view shows level properties, counts, scripts and cinematics.
+The Inspector shows what is selected. With the selection clear, **Scenario**
+heads the Inspector, and **Overview** shows level properties, counts, scripts
+and cinematics.
 
 Open **BSPs → Draw BSP switch volume…** and draw the trigger in the viewport.
 In the selected volume's Inspector, use **Link BSPs** to choose the source
@@ -224,7 +229,7 @@ The global bar shares the canvas colour. The viewport toolbar shares the pane co
 |---|---|
 | Type | Inter: caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, title SemiBold 16, hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. Wrapped text goes through `theme::paragraph` at a pitch of 1.45 times its size (19 for 13 pt, 17 for 12 pt) |
 | Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts), 20 (Home's cards), 22 (an empty state's tile); one glyph per meaning in `theme::icon` |
-| Controls and rows | 26 high comfortable, 22 compact (`theme::control_h`, `theme::row_h`); form rows 30 or 24 apart; the one bar row (global bar and chain row) 32 (`BAR`), viewport strip and bench head rows 34 (`STRIP_H`), drawer row 30 (`DRAWER_ROW`), status bar 22, their ends padded 10 |
+| Controls and rows | 26 high comfortable, 22 compact (`theme::control_h`, `theme::row_h`); form rows 30 or 24 apart; the global bar with its breadcrumbs 32 (`BAR`), document strip the height of one control, viewport strip and bench head rows 34 (`STRIP_H`), drawer row 30 (`DRAWER_ROW`), status bar 22, their ends padded 10 |
 | Radius | square controls, tabs, checkboxes, wells, popups, list highlights, scrollbars and panes |
 | Spacing, comfortable | item [6, 4], inner [6, 4], window [10, 8], indent 16, section gap 14, toolbar pad x 8, raised command pad x 10 |
 | Spacing, compact | item [6, 2], inner [4, 2], window [8, 6], indent 14, section gap 8, toolbar pad x 6, raised command pad x 8 |
@@ -401,19 +406,20 @@ path, destination, reach and variants, whether the open level holds the node
 and the edit strip. A hover on a chain link shows the same card
 (`peek_text`).
 
-The edit strip's scope is unmistakable (`Scope`): a tag reached from an open
-level edits that level only (`This level: lockout  1 of 23`), and the row
-marks it with a leading dot; a tag reached from the repository edits
-every map that has it. A hop from a level-scoped bench stays level-scoped;
-The row draws the chip, then at most three crumbs (`app::crumbs::shown`):
-past three, the oldest collapse into one `…` menu, then the parent and the
-current link. Each crumb leads with its type's glyph; a name equal to the
-one before it, or to the chip's, carries its kind word (`battle_rifle Bitmap`).
-Links past the cursor are not drawn (Back and Forward still walk them), and
-the current one is always drawn and underlined.
+The edit strip marks level-only edits with a leading dot
+(`This level: lockout  1 of 23`). A tag reached from the repository edits
+every map that has it. A hop from a level-scoped bench keeps that scope.
+Use `scope: repository` on `chain.open` to override it.
 
-`scope: repository` on `chain.open` overrides. With no package chosen the
-strip names `scratch`.
+The strip names `scratch` when no package is chosen.
+
+The bar draws up to three breadcrumbs (`app::crumbs::shown`). Older links
+collapse into one `…` menu before the parent and current links. Each crumb
+leads with its type's glyph and adds its kind word when the name matches
+the preceding breadcrumb or level (`battle_rifle Bitmap`).
+
+The drawn path ends at the underlined current link. Back and Forward walk
+the full chain.
 
 ## Keys
 

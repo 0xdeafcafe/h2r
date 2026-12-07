@@ -26,7 +26,7 @@ Panel (32) x Scenario (4)          Workspace (tool + scope)
 | Scenario | App state | Long label |
 |---|---|---|
 | empty | no source, no game | none: the copy of each empty state |
-| loaded | the invented map open | a map file named past every column |
+| loaded | the invented map open | a map name the document tab must shorten |
 | error | a source that does not read | the same long file name |
 | lost session | loaded, a game paired, then the link lost | the same long file name |
 
@@ -51,6 +51,7 @@ blank.
 | clipped | a widget is cut by its window's content edge where the window does not scroll that way, or by the screen |
 | unreachable | a widget lies wholly outside its window or the screen where nothing scrolls it into view, or a window with no scrollbar and no wheel has content past its edge (Dear ImGui draws none of it, so the window's overflow is the evidence) |
 | fix reachable | a panel's state offers a command and its button is not among the drawn widgets |
+| level menu | the document strip lacks **Open level**, or a duplicate trigger appears in the frame |
 
 The checks are `layout_check::check` over what `probe` recorded (Dear
 ImGui's test-engine hooks; each window's content rectangle and scroll
