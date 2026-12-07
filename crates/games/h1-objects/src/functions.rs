@@ -22,7 +22,13 @@
 //! ([`crate::h1::Attachment`]). Every Halo 1 vehicle's function is "one"
 //! of that shape (`tests/object_functions_disc.rs`); emitters, flares and
 //! ambient sounds use the waves ([`periodic`]).
+//!
+//! What Halo 2's shapes cannot express (a sawtooth of an input, a sum of
+//! two values, steps of a wave times an input, a wobble, an accumulator) is
+//! carried: the output's export holds Halo 1's records and `h1_sim::functions`
+//! evaluates them with Halo 1's formulas ([`carry`], `h1_contract::functions`).
 
+use h1_contract::functions::{EXPORT_FLAG, Program, Record, Source};
 use tags::effects::function::{Function, FunctionType};
 
 use crate::h1;
@@ -31,6 +37,11 @@ use crate::h1;
 /// index (A to D). Not an import name of any object type, so the lookup
 /// reaches the functions block (the handlers come first).
 pub const OUTPUT_NAMES: [&str; 4] = ["a_out", "b_out", "c_out", "d_out"];
+
+/// The export a carried function reads Halo 1's input A to D through
+/// ([`carry`]): its import (`+4`) is the input's Halo 2 name. Not an import
+/// name of any object type, as [`OUTPUT_NAMES`] are not.
+pub const INPUT_NAMES: [&str; 4] = ["a_in", "b_in", "c_in", "d_in"];
 
 /// Halo 2's import name for Halo 1's `obje` input source (`+0x108`), or
 /// `None` where Halo 2 has none. Halo 1's enum: 0 none, 1 body vitality,
@@ -253,8 +264,33 @@ pub struct FunctionSpec {
     /// (`0x000baa37`: `0xbab40` on the name, then `0x000baa4a`), or empty.
     pub scale_by: String,
     /// The exports this one's `scale_by` chain names, outermost first
-    /// ([`stepped_wave`]); written after it ([`records`]).
+    /// ([`stepped_wave`]), or the input exports a carried function reads
+    /// ([`carry`]); written after it ([`records`]).
     pub links: Vec<FunctionSpec>,
+    /// A function Halo 2's shapes cannot express, carried for Halo 1's
+    /// evaluator ([`carry`]); [`records`] writes it as `data`.
+    pub carried: Option<Carried>,
+}
+
+/// A carried function's data before [`records`] gives its names their
+/// `obje +0x64` indices (`h1_contract::functions::Program`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Carried {
+    /// The function the export answers (0 to 3).
+    pub index: u8,
+    /// Inputs A to D: the [`INPUT_NAMES`] export that reads it, or `None`
+    /// (an input Halo 1 never writes: 0).
+    pub inputs: [Option<String>; 4],
+    /// The object's functions: carried, the export that converts it, or none.
+    pub functions: Vec<CarriedSource>,
+}
+
+/// One of the object's functions as a carried function's data names it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CarriedSource {
+    Carried(Record),
+    Export(String),
+    None,
 }
 
 /// The name of link `i` (1 on) of output `export`'s step chain
@@ -265,21 +301,47 @@ pub fn step_link_name(export: &str, i: usize) -> String {
 }
 
 /// The `obje +0x64` elements of `converted`: each converted output, then
-/// the links of its step chain ([`FunctionSpec::links`]).
+/// the links of its step chain or the input exports of a carried function
+/// ([`FunctionSpec::links`], each name once); a carried function's data
+/// names the others by their index here ([`Program::encode`]).
 pub fn records(converted: impl IntoIterator<Item = Result<FunctionSpec, String>>) -> Vec<FunctionSpec> {
-    let mut out = Vec::new();
+    let mut out: Vec<FunctionSpec> = Vec::new();
     for mut s in converted.into_iter().flatten() {
         let links = std::mem::take(&mut s.links);
         out.push(s);
-        out.extend(links);
+        for l in links {
+            if !out.iter().any(|o| o.export == l.export) {
+                out.push(l);
+            }
+        }
+    }
+    let at = |out: &[FunctionSpec], name: &str| out.iter().position(|o| o.export == name).map(|i| i as u16);
+    for i in 0..out.len() {
+        let Some(c) = out[i].carried.clone() else { continue };
+        let program = Program {
+            index: c.index,
+            inputs: c.inputs.map(|n| n.and_then(|n| at(&out, &n))),
+            functions: c
+                .functions
+                .iter()
+                .map(|f| match f {
+                    CarriedSource::Carried(r) => Source::Carried(*r),
+                    CarriedSource::Export(n) => at(&out, n).map_or(Source::None, Source::Export),
+                    CarriedSource::None => Source::None,
+                })
+                .collect(),
+        };
+        out[i].data = program.encode();
     }
     out
 }
 
-/// Halo 1's functions as Halo 2's, by output index: `Err` with the reason
-/// for one this can't carry (also in `notes`). A consumer naming such an
-/// output (an attachment's scale, [`primary_scale`]; a device change
-/// colour) fails the conversion with that reason.
+/// Halo 1's functions as Halo 2's, by output index. One Halo 2's shapes
+/// cannot express is carried for Halo 1's own evaluator ([`carry`]); `Err`
+/// is the reason for one neither can run (an input with no Halo 2 import,
+/// also in `notes`). A consumer naming such an output (an attachment's
+/// scale, [`primary_scale`]; a device change colour) fails the conversion
+/// with that reason.
 pub fn convert(
     functions: &[h1::Function],
     inputs: &h1::FunctionInputs,
@@ -337,12 +399,148 @@ pub fn convert(
             None => *slot = Err(format!("turns off with function {i}, which has no converted output")),
         }
     }
+    carry(functions, inputs, &mut out, notes);
     for (k, s) in out.iter().enumerate() {
         if let Err(why) = s {
             notes.push(format!("function {}: not converted ({why})", OUTPUT_NAMES[k]));
         }
     }
     out
+}
+
+/// Why Halo 1's evaluator (`h1_sim::functions`, `0x0008bd50`) can't run
+/// `f` here: a function or map kind it has no table for, a slot past 8,
+/// or an input with no Halo 2 import.
+fn carriable(f: &h1::Function, inputs: &h1::FunctionInputs) -> Result<(), String> {
+    if f.function > 11 {
+        return Err(format!("function {} is no Halo 1 function kind", f.function));
+    }
+    if f.wobble && f.record.wobble_magnitude != 0.0 && f.record.wobble_function > 11 {
+        return Err(format!("wobble function {} is no Halo 1 function kind", f.record.wobble_function));
+    }
+    if f.map_to > 5 {
+        return Err(format!("map-to {} is no Halo 1 table", f.map_to));
+    }
+    for slot in [f.scale_period_by, f.scale_function_by, f.add, f.scale_result_by] {
+        match slot {
+            0 | 5..=8 => {}
+            1..=4 => {
+                let i = usize::from(slot - 1);
+                if input_import(inputs, i).is_none() {
+                    let (kind, source) = input_source(inputs, i);
+                    return Err(format!("input {slot} ({kind} source {source}) has no Halo 2 import"));
+                }
+            }
+            s => return Err(format!("reads slot {s}, past the outputs")),
+        }
+    }
+    Ok(())
+}
+
+/// The outputs Halo 2's shapes cannot express, carried for Halo 1's
+/// evaluator: each becomes the export of its [`OUTPUT_NAMES`] with flag
+/// [`EXPORT_FLAG`] and data Halo 1's records (`h1_contract::functions`).
+/// One that reads an output that is neither converted nor carried, or
+/// turns off with one, keeps its reason.
+fn carry(
+    functions: &[h1::Function],
+    inputs: &h1::FunctionInputs,
+    out: &mut [Result<FunctionSpec, String>],
+    notes: &mut Vec<String>,
+) {
+    let n = out.len();
+    let mut carried: Vec<bool> = (0..n)
+        .map(|k| out[k].is_err() && carriable(&functions[k], inputs).is_ok())
+        .collect();
+    loop {
+        let known = |j: usize, carried: &[bool]| j >= n || carried[j] || out[j].is_ok();
+        let mut changed = false;
+        for k in 0..n {
+            if !carried[k] {
+                continue;
+            }
+            let f = &functions[k];
+            let mut reads = [f.scale_period_by, f.scale_function_by, f.add, f.scale_result_by]
+                .into_iter()
+                .filter(|s| (5..=8).contains(s))
+                .map(|s| usize::from(s - 5))
+                .chain(usize::try_from(f.turn_off_with).ok().filter(|&i| i < 8));
+            if !reads.all(|j| known(j, &carried)) {
+                carried[k] = false;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    if !carried.contains(&true) {
+        return;
+    }
+    let read = |slot: u16| (1..=4).contains(&slot).then(|| usize::from(slot - 1));
+    let mut used = [false; 4];
+    for (k, f) in functions.iter().take(n).enumerate() {
+        if carried[k] {
+            for i in [f.scale_period_by, f.scale_function_by, f.add, f.scale_result_by]
+                .into_iter()
+                .filter_map(read)
+            {
+                used[i] = true;
+            }
+        }
+    }
+    // An input Halo 1 never writes reads 0 with no export (`input_import`'s
+    // `zero`).
+    let mut links = Vec::new();
+    let names: [Option<String>; 4] = std::array::from_fn(|i| {
+        let import = input_import(inputs, i).filter(|&name| used[i] && name != "zero")?;
+        links.push(FunctionSpec {
+            import: import.into(),
+            export: INPUT_NAMES[i].into(),
+            data: Function {
+                kind: FunctionType::Identity,
+                flags: 0,
+                sub_types: [0; 2],
+                range: [0.0, 1.0],
+                unknown_0c: [0; 8],
+                payload: Vec::new(),
+            }
+            .to_bytes(),
+            ..Default::default()
+        });
+        Some(INPUT_NAMES[i].to_string())
+    });
+    let sources: Vec<CarriedSource> = (0..n)
+        .map(|j| {
+            if carried[j] {
+                CarriedSource::Carried(functions[j].record)
+            } else if out[j].is_ok() {
+                CarriedSource::Export(OUTPUT_NAMES[j].into())
+            } else {
+                CarriedSource::None
+            }
+        })
+        .collect();
+    for k in 0..n {
+        if !carried[k] {
+            continue;
+        }
+        if let Err(why) = &out[k] {
+            notes.push(format!("function {}: carried for Halo 1's evaluator ({why})", OUTPUT_NAMES[k]));
+        }
+        out[k] = Ok(FunctionSpec {
+            flags: EXPORT_FLAG,
+            import: "zero".into(),
+            export: OUTPUT_NAMES[k].into(),
+            links: links.clone(),
+            carried: Some(Carried {
+                index: k as u8,
+                inputs: names.clone(),
+                functions: sources.clone(),
+            }),
+            ..Default::default()
+        });
+    }
 }
 
 /// What of Halo 1's function is past what a blob of one import holds, named

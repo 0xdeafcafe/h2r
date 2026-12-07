@@ -122,7 +122,11 @@ starts exactly at the end of the root. The validator checks this on every tag:
   is a u16 passed to the constructor. `+0x10` and `+0x14` are string IDs (V).
 - **Functions:** `+4`, `+8` and `+0xc` are string IDs. `+8` is the output the
   engine matches. `+0x14` is a nonempty block. Its count looks like a byte
-  length, but the element size is not reviewed.
+  length, but the element size is not reviewed. `+0` bit 31 (unused in
+  retail; `0x000ba8c0` reads bits 0 to 3) marks an export another game
+  evaluates: `+0x14` then holds a header of no Halo 2 type and the game's
+  programme (`sim_objects::functions::native::NATIVE`,
+  [object-functions-native.md](../../engine/sim-objects/object-functions-native.md)).
 - **Change colours:** two blocks whose element layouts are not reviewed.
 
 ## Subtype layers

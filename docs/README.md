@@ -302,6 +302,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [unit-pose.md](engine/engine/unit-pose.md): the unit pose entry, aim channels, angle projection, overlay callouts and return-site fallback
 - [first-person-filters.md](engine/engine/first-person-filters.md): the first-person seat and weapon-slot update `166d75`, including the inline axis filter `11eed0`
 - [sim-effects.md](engine/sim-effects/sim-effects.md): phase 6 effects, particles, contrails and decals ports, always installed, and their parity arm
+- [object-functions-native.md](engine/sim-objects/object-functions-native.md): object function exports another game evaluates with its own formulas (flag bit 31), and Halo 1's evaluator behind the seam
 - [object-update.md](engine/sim-objects/object-update.md): the object update's contracts read from the lifted code (callouts, flag setters, register liveness) and how the phase 3 bodies, native only, keep them
 - [object-update-bodies-core.md](engine/sim-objects/object-update-bodies-core.md): the object update bodies of slices 0, 1, 3 and 4 (walks, function values, post-update shell)
 - [object-update-bodies-types.md](engine/sim-objects/object-update-bodies-types.md): the bodies of slices 8, 11, 5 and 6b (damage, small types, lights, unit state)

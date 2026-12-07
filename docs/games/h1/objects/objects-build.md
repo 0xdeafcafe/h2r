@@ -91,6 +91,15 @@ turn-off by the named function's export, data an identity or linear function
 over Halo 1's bounds. Each attachment names its output's export. Tests:
 `object_functions_disc.rs`.
 
+A function Halo 2's shapes cannot express (a sawtooth, an add, steps of a
+wave times an input, an accumulator, a turn-off by such a function) is
+carried instead (`functions::carry`): its export has flag bit 31 and Halo
+1's own records as data, and `h1_sim::functions` evaluates it each tick
+with Halo 1's formulas and tables
+([native object functions](../../../engine/sim-objects/object-functions-native.md)).
+a50's and d20's small doors (outputs B and C) and a50's holo control sphere
+(output C) convert this way.
+
 The case table (weapon sources 6, 9, 15 to 18, object source 0, two-step waves), the periodic-function mapping and their tests: [reference](notes/2026-12-05-objects-build-reference.md#functions-and-what-they-scale).
 
 ### Model chain
@@ -180,7 +189,7 @@ and checks Coagulation's trigger and barrel layouts.
 |---|---|---|
 | Weapon source 9 (overheated) | no proven H2 import name, stays an error | `functions::input_import` |
 | Weapon sources 17, 18 (Halo PC's firing on) | import the rate of fire; `haloce.exe`'s gate (rounds, overheat, reload) not carried and its code not checked here | `functions::weapon_import` |
-| Wave functions beyond two steps, scaled periods, wobble, invert, map-to, threshold | named refusals | `functions::two_steps`, `functions::periodic` |
-| H1's wave table equal to H2's, per-object phase | unverified | `halo1_wave_table_is_halo2s` |
+| Carried functions (small doors, holo sphere) in a game run | needs a game run | `functions::carry`, `h1_sim::functions` |
+| H1's wave tables equal to H2's | not equal: waves 3, 5, 7, 9, 11 differ; converted periodic blobs read H2's, and run about 1.43 times as fast ([note](notes/2026-12-07-h1-function-evaluator.md)) | `functions::periodic`, `halo1_wave_table_is_halo2s` |
 | `coll` BSP leading word | node index, engine use unknown | `coll::convert_collision` |
 | Rebuilt shotgun and assault rifle firing in play | needs a game run | `weapon_rebuild_disc` |

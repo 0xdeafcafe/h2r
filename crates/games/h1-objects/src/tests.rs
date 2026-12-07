@@ -2230,7 +2230,22 @@ fn h1_function(k: u16, bounds_mode: u16, bounds: [f32; 2]) -> crate::h1::Functio
         bounds_mode,
         bounds,
         turn_off_with: -1,
+        record: Default::default(),
     }
+}
+
+/// `f` converts as a carried function (`functions::carry`), and its note
+/// names why Halo 2's shapes could not hold it.
+fn assert_carried(f: crate::h1::Function, inputs: &crate::h1::FunctionInputs, why: &str) {
+    let mut notes = Vec::new();
+    let got = crate::functions::convert(&[f], inputs, &mut notes);
+    let spec = got[0].as_ref().unwrap_or_else(|e| panic!("{why}: not carried: {e}"));
+    assert_eq!(spec.flags, h1_contract::functions::EXPORT_FLAG, "{why}");
+    assert!(spec.carried.is_some(), "{why}");
+    assert!(
+        notes.iter().any(|n| n.contains("carried for Halo 1's evaluator") && n.contains(why)),
+        "{why}: {notes:?}"
+    );
 }
 
 /// The warthog's functions: its inputs from the unit (A, driver's seat
@@ -2320,23 +2335,27 @@ fn device_power_gain_follows_threshold_and_precedes_bounds() {
 }
 
 /// Halo 1's additive accumulator has no Halo 2 blob, and a function that
-/// turns off with an unconverted one cannot carry the switch: both stay
-/// unconverted with their reason, so a consumer of either fails.
+/// turns off with it cannot name a Halo 2 export: both are carried for
+/// Halo 1's evaluator, and a consumer of either names their exports. One
+/// that turns off with a function neither form can run keeps its reason.
 #[test]
-fn additive_and_orphaned_switch_functions_do_not_convert() {
+fn additive_and_switched_functions_are_carried() {
     let inputs = crate::h1::FunctionInputs { unit: [1, 1, 0, 0], ..Default::default() };
     let mut additive = h1_function(1, 0, [0.0, 1.0]);
     additive.flags = 2;
     let mut switched = h1_function(2, 0, [0.0, 1.0]);
     switched.turn_off_with = 0;
     let mut notes = Vec::new();
-    let got = crate::functions::convert(&[additive, switched], &inputs, &mut notes);
-    assert!(got.iter().all(Result::is_err), "{got:?}");
+    let got = crate::functions::convert(&[additive, switched.clone()], &inputs, &mut notes);
+    assert!(got.iter().all(|s| s.as_ref().unwrap().carried.is_some()), "{got:?}");
     assert_eq!(notes.len(), 2, "{notes:?}");
-    assert_eq!(
-        crate::functions::primary_scale(1, &got).unwrap_err(),
-        "output 1's function did not convert: additive accumulation, H1 0x8c06d"
-    );
+    assert!(notes[0].contains("additive accumulation, H1 0x8c06d"), "{notes:?}");
+    assert_eq!(crate::functions::primary_scale(1, &got).unwrap(), "a_out");
+    assert_eq!(crate::functions::primary_scale(2, &got).unwrap(), "b_out");
+    // Function 0 reads unit source 7, which has no Halo 2 import: neither
+    // form runs it, so the one switched by it keeps its reason.
+    let orphan = crate::h1::FunctionInputs { unit: [7, 1, 0, 0], ..Default::default() };
+    let got = crate::functions::convert(&[h1_function(1, 0, [0.0, 1.0]), switched], &orphan, &mut Vec::new());
     assert_eq!(
         crate::functions::primary_scale(2, &got).unwrap_err(),
         "output 2's function did not convert: turns off with function 0, which has no converted output"
@@ -2584,24 +2603,20 @@ fn a_step_chain_is_exact_at_its_edges() {
     }
 }
 
-/// Two steps are converted only as the retail function has them: other
-/// counts, a step scale, a scaled wave and other bounds stay named
-/// refusals; a non-wave nothing moves folds to its constant.
+/// Two steps convert as Halo 2 blobs only as the retail function has them:
+/// other counts, a step scale, a scaled wave and other bounds are carried
+/// for Halo 1's evaluator; a non-wave nothing moves folds to its constant.
 #[test]
-fn other_steps_stay_named_refusals() {
+fn other_steps_are_carried() {
     let inputs = crate::h1::FunctionInputs { unit: [1, 0, 0, 0], ..Default::default() };
     let base = crate::h1::Function { step_count: 2, step_scale: 1.0, ..h1_periodic(2, 0, 0, [0.0, 1.0], 0.0) };
-    let refuse = |f: crate::h1::Function, why: &str| {
-        let got = crate::functions::convert(&[f], &inputs, &mut Vec::new());
-        let e = got[0].as_ref().unwrap_err();
-        assert!(e.contains(why), "{e}");
-    };
-    assert!(crate::functions::convert(std::slice::from_ref(&base), &inputs, &mut Vec::new())[0].is_ok());
+    let got = crate::functions::convert(std::slice::from_ref(&base), &inputs, &mut Vec::new());
+    assert!(got[0].as_ref().unwrap().carried.is_none());
     // Three steps of a wave scaled by an input: the edges move with it.
-    refuse(crate::h1::Function { step_count: 3, scale_function_by: 1, ..base.clone() }, "a shape past a wave");
-    refuse(crate::h1::Function { step_scale: 0.5, ..base.clone() }, "step scale 0.5");
-    refuse(crate::h1::Function { scale_function_by: 1, ..base.clone() }, "threshold moves");
-    refuse(crate::h1::Function { bounds_mode: 1, ..base.clone() }, "only clip to 0 to 1");
+    assert_carried(crate::h1::Function { step_count: 3, scale_function_by: 1, ..base.clone() }, &inputs, "a shape past a wave");
+    assert_carried(crate::h1::Function { step_scale: 0.5, ..base.clone() }, &inputs, "step scale 0.5");
+    assert_carried(crate::h1::Function { scale_function_by: 1, ..base.clone() }, &inputs, "threshold moves");
+    assert_carried(crate::h1::Function { bounds_mode: 1, ..base.clone() }, &inputs, "only clip to 0 to 1");
     // A non-wave whose inputs never move is no refusal: it holds one value
     // every tick and converts as that constant (`functions::folded`).
     let constant = crate::h1::Function { function: 0, ..base.clone() };
@@ -2615,7 +2630,8 @@ fn other_steps_stay_named_refusals() {
 /// scales to fit 0.35 to 1; with both inputs 0, B is 0 (a wrap of 0, and a
 /// table maps 0 to 0) and C is 0.35 every tick (H1 `0x8bf29`, `0x8bfcc`).
 /// The same functions on the small door, whose input C is the delay, vary:
-/// they stay named refusals with the evaluator's address.
+/// they are carried for Halo 1's evaluator, the note naming the
+/// evaluator's address.
 #[test]
 fn a_function_nothing_moves_converts_as_its_constant() {
     let wave = crate::h1::Function { period: 0.5, function: 2, ..h1_function(1, 0, [0.0, 1.0]) };
@@ -2635,21 +2651,89 @@ fn a_function_nothing_moves_converts_as_its_constant() {
     assert_eq!(crate::functions::primary_scale(3, &got).unwrap(), "c_out");
 
     let inputs = crate::h1::FunctionInputs { device: [3, 5, 6, 0], ..Default::default() };
-    let got = crate::functions::convert(&fs, &inputs, &mut Vec::new());
-    let why = got[1].as_ref().unwrap_err();
-    assert!(why.contains("a sawtooth of 4 wraps the value by 1 / 3 (H1 0x8bf03"), "{why}");
-    assert!(got[2].as_ref().unwrap_err().contains("adds input or output 6 (H1 0x8bf29)"));
+    let mut notes = Vec::new();
+    let got = crate::functions::convert(&fs, &inputs, &mut notes);
+    assert!(got[1].as_ref().unwrap().carried.is_some());
+    assert!(got[2].as_ref().unwrap().carried.is_some());
+    assert!(notes.iter().any(|n| n.contains("a sawtooth of 4 wraps the value by 1 / 3 (H1 0x8bf03")), "{notes:?}");
+    assert!(notes.iter().any(|n| n.contains("adds input or output 6 (H1 0x8bf29)")), "{notes:?}");
     // Six steps of an input, and the holo sphere's: six steps of 0.2 of a
     // wave scaled by input B (on the sphere, device source 1, power), whose
-    // edges move with the input. Its eleven steps of time alone, the command display
-    // converts (`a_wave_of_many_steps_is_a_chain_of_one_step_exports`).
+    // edges move with the input, are carried. Its eleven steps of time
+    // alone, the command display converts
+    // (`a_wave_of_many_steps_is_a_chain_of_one_step_exports`).
     let steps = crate::h1::Function { step_count: 6, step_scale: 0.2, ..h1_function(2, 0, [0.0, 1.0]) };
     let holo = crate::h1::Function { period: 0.4, ..h1_periodic(5, 2, 0, [0.0, 1.0], 0.0) };
     let holo = crate::h1::Function { step_count: 6, step_scale: 0.2, ..holo };
-    let got = crate::functions::convert(&[steps, holo], &inputs, &mut Vec::new());
-    for f in &got {
-        assert!(f.as_ref().unwrap_err().contains("6 steps floor the value to multiples of 0.2 (H1 0x8bed2)"));
+    let mut notes = Vec::new();
+    let got = crate::functions::convert(&[steps, holo], &inputs, &mut notes);
+    assert!(got.iter().all(|f| f.as_ref().unwrap().carried.is_some()));
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(notes.iter().all(|n| n.contains("6 steps floor the value to multiples of 0.2 (H1 0x8bed2)")), "{notes:?}");
+}
+
+/// The small door (a50, d20) and the holo control sphere (a50), with their
+/// records as the tags hold them (`obje +0x15c`): the outputs Halo 2's
+/// shapes cannot express are carried exports whose data is Halo 1's
+/// records, reading the inputs through `a_in`.. exports and the other
+/// outputs through their Halo 2 exports.
+#[test]
+fn small_door_and_holo_sphere_carry_halo_1s_records() {
+    use h1_contract::functions::{EXPORT_FLAG, Program, Record, Source};
+    let one = |input: u16| Record {
+        period: 1.0,
+        scale_function_by: input,
+        bounds: [0.0, 1.0],
+        turn_off_with: -1,
+        inverse_bounds: 1.0,
+        inverse_period: 1.0,
+        ..Record::default()
+    };
+    let door = [
+        Record { period: 0.5, function: 2, inverse_period: 2.0, ..one(1) },
+        Record { map_to: 1, sawtooth_count: 4, inverse_sawtooth: 1.0 / 3.0, ..one(3) },
+        Record { add: 6, bounds_mode: 2, bounds: [0.35, 1.0], inverse_bounds: 1.0 / 0.65, ..one(1) },
+        one(2),
+    ];
+    let fs: Vec<crate::h1::Function> = door.iter().copied().map(crate::h1::Function::from_record).collect();
+    let inputs = crate::h1::FunctionInputs { device: [3, 5, 6, 0], ..Default::default() };
+    let got = crate::functions::convert(&fs, &inputs, &mut Vec::new());
+    let carried: Vec<bool> = got.iter().map(|s| s.as_ref().unwrap().carried.is_some()).collect();
+    assert_eq!(carried, [false, true, true, false]);
+    let records = crate::functions::records(got);
+    let names: Vec<&str> = records.iter().map(|r| r.export.as_str()).collect();
+    assert_eq!(names, ["a_out", "b_out", "a_in", "c_in", "c_out", "d_out"]);
+    assert_eq!((records[2].import.as_str(), records[3].import.as_str()), ("position", "delay"));
+    for (at, index) in [(1, 1u8), (4, 2)] {
+        let r = &records[at];
+        assert_eq!(r.flags, EXPORT_FLAG);
+        assert_eq!(
+            Program::decode(&r.data),
+            Some(Program {
+                index,
+                inputs: [Some(2), None, Some(3), None],
+                functions: vec![Source::Export(0), Source::Carried(door[1]), Source::Carried(door[2]), Source::Export(5)],
+            })
+        );
+        // Halo 2's reading of the data: a header of no Halo 2 type.
+        let f = tags::effects::function::Function::parse(&r.data).unwrap();
+        assert_eq!(f.range, [0.0, 0.0]);
     }
+
+    let holo_c = Record { period: 0.4, function: 5, step_count: 6, inverse_step: 0.2, inverse_period: 2.5, ..one(2) };
+    let holo = [one(0), one(0), holo_c, one(2)];
+    let fs: Vec<crate::h1::Function> = holo.iter().copied().map(crate::h1::Function::from_record).collect();
+    let inputs = crate::h1::FunctionInputs { device: [0, 1, 0, 0], ..Default::default() };
+    let got = crate::functions::convert(&fs, &inputs, &mut Vec::new());
+    let carried: Vec<bool> = got.iter().map(|s| s.as_ref().unwrap().carried.is_some()).collect();
+    assert_eq!(carried, [false, false, true, false]);
+    let records = crate::functions::records(got);
+    let c = records.iter().find(|r| r.export == "c_out").unwrap();
+    let b_in = records.iter().position(|r| r.export == "b_in").unwrap();
+    assert_eq!(records[b_in].import, "power");
+    let p = Program::decode(&c.data).unwrap();
+    assert_eq!(p.inputs, [None, Some(b_in as u16), None, None]);
+    assert_eq!(p.functions[2], Source::Carried(holo_c));
 }
 
 /// Halo 1 never writes a source-0 input (`0x0008b680`) and an object's
@@ -2670,27 +2754,24 @@ fn a_source_0_input_imports_zero() {
     assert_eq!(h2_periodic_value(spec, 0.7, 0.0, &tables), 0.0);
 }
 
-/// What a periodic blob can't hold is refused by name, never stood in
-/// for: a scaled wave whose bounds don't start at 0 or that clips, a
-/// period scale, a wobble, an invert, a map-to; and no reason says "is
-/// not one" for a periodic kind.
+/// What a periodic blob can't hold is carried for Halo 1's evaluator,
+/// never stood in for: a scaled wave whose bounds don't start at 0 or that
+/// clips, a period scale, a wobble, an invert, a map-to, a period of 0. A
+/// function kind Halo 1 has no table for stays a named refusal.
 #[test]
-fn halo1_periodic_shapes_past_a_blob_are_named_refusals() {
+fn halo1_periodic_shapes_past_a_blob_are_carried() {
     let inputs = crate::h1::FunctionInputs { unit: [1, 0, 0, 0], ..Default::default() };
-    let refuse = |f: crate::h1::Function, why: &str| {
-        let got = crate::functions::convert(&[f], &inputs, &mut Vec::new());
-        let e = got[0].as_ref().unwrap_err();
-        assert!(e.contains(why) && !e.contains("is not one"), "{e}");
-    };
-    refuse(h1_periodic(9, 1, 0, [0.2, 1.0], 0.0), "0xbaa27");
-    refuse(h1_periodic(9, 1, 0, [0.0, 0.5], 0.0), "0xbaa27");
-    refuse(h1_periodic(9, 1, 1, [0.0, 0.5], 0.8), "0xbaa27");
-    refuse(crate::h1::Function { scale_period_by: 2, ..h1_periodic(3, 0, 0, [0.0, 1.0], 0.0) }, "period scaled");
-    refuse(crate::h1::Function { wobble: true, ..h1_periodic(8, 0, 0, [0.0, 1.0], 0.0) }, "wobble");
-    refuse(crate::h1::Function { flags: 1, ..h1_periodic(2, 0, 0, [0.0, 1.0], 0.0) }, "invert");
-    refuse(crate::h1::Function { map_to: 2, ..h1_periodic(2, 0, 0, [0.0, 1.0], 0.0) }, "map-to 2");
-    refuse(crate::h1::Function { period: 0.0, ..h1_periodic(2, 0, 0, [0.0, 1.0], 0.0) }, "period 0");
-    refuse(crate::h1::Function { function: 12, ..h1_function(0, 0, [0.0, 1.0]) }, "function 12");
+    assert_carried(h1_periodic(9, 1, 0, [0.2, 1.0], 0.0), &inputs, "0xbaa27");
+    assert_carried(h1_periodic(9, 1, 0, [0.0, 0.5], 0.0), &inputs, "0xbaa27");
+    assert_carried(h1_periodic(9, 1, 1, [0.0, 0.5], 0.8), &inputs, "0xbaa27");
+    assert_carried(crate::h1::Function { scale_period_by: 2, ..h1_periodic(3, 0, 0, [0.0, 1.0], 0.0) }, &inputs, "period scaled");
+    assert_carried(crate::h1::Function { wobble: true, ..h1_periodic(8, 0, 0, [0.0, 1.0], 0.0) }, &inputs, "wobble");
+    assert_carried(crate::h1::Function { flags: 1, ..h1_periodic(2, 0, 0, [0.0, 1.0], 0.0) }, &inputs, "invert");
+    assert_carried(crate::h1::Function { map_to: 2, ..h1_periodic(2, 0, 0, [0.0, 1.0], 0.0) }, &inputs, "map-to 2");
+    assert_carried(crate::h1::Function { period: 0.0, ..h1_periodic(2, 0, 0, [0.0, 1.0], 0.0) }, &inputs, "period 0");
+    let twelve = crate::h1::Function { function: 12, ..h1_function(0, 0, [0.0, 1.0]) };
+    let got = crate::functions::convert(&[twelve], &inputs, &mut Vec::new());
+    assert!(got[0].as_ref().unwrap_err().contains("function 12"), "{got:?}");
 }
 
 /// An input with no Halo 2 import names its object type and Halo 1

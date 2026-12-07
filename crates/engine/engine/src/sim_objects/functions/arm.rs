@@ -27,6 +27,11 @@
 //! register liveness in docs/engine/sim-objects/object-update.md, and the curve arm's
 //! x87 rule). The audit compares what an answer writes.
 //!
+//! **Native exports.** A call whose answer reads an export a registered
+//! game evaluates (`sim_objects::functions::native`, flag bit 31) is always
+//! the evaluator's and never audited: the body knows only the export's
+//! Halo 2 header, which answers 0.
+//!
 //! **Pending audits.** A compared call's prediction waits on a per-thread
 //! stack until a `bab40` body segment returns with `esp` at the
 //! prediction's end. An entry the stack passes over (its return was taken
@@ -150,6 +155,11 @@ pub struct Prediction {
     answer: Answer,
     ecx: u32,
     end_sp: u32,
+    /// The answer read a native export (`sim_objects::functions::native`):
+    /// the body would answer it from the Halo 2 header alone, so the
+    /// evaluator answers it whether or not the take-over is proven, and it
+    /// is never audited.
+    native: bool,
 }
 
 /// What [`enter`] did with a call.
@@ -190,7 +200,7 @@ pub fn enter(cpu: &mut CpuAbi, guest: &mut Guest) -> Step {
         }
     };
     let slot = ANSWERABLE.fetch_add(1, Ordering::Relaxed);
-    if !proven() || slot % AUDIT_EVERY == 0 {
+    if !prediction.native && (!proven() || slot % AUDIT_EVERY == 0) {
         PENDING.with(|p| {
             let mut p = p.borrow_mut();
             if p.len() == PENDING_MAX {
@@ -313,6 +323,7 @@ fn predict(cpu: &CpuAbi, guest: &Guest) -> Result<Prediction, Decline> {
         answer,
         ecx: (cpu.ecx & 0x00ff_ffff) | (u32::from(answer.active) << 24),
         end_sp: cpu.esp.wrapping_add(4 + ARGS),
+        native: library.native_answered(),
     })
 }
 
