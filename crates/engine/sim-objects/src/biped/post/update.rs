@@ -431,7 +431,7 @@ mod tests {
         // A registered step wrote its own crouch this tick (Halo 1's
         // `0x4c34c`): Halo 2's step is not added on top.
         let (mut f, o) = crouching(0.25);
-        crate::biped::step_host::mark_stepped(o, true);
+        crate::biped::step_host::mark_stepped(o, Some([0.0; 3]));
         block_on(post_update(&mut f, o));
         assert_eq!(unit(&f, o, UnitPart::CROUCH), 0.25);
     }

@@ -450,7 +450,7 @@ mod tests {
         biped::update(&mut b, &def, &globals, &mut walk, world).expect("the step runs");
         b.state.kept = crate::state::Kept::keep(&b.frame);
         *state = b.state;
-        *m = motion(&b.frame, state, m);
+        *m = motion(&b.frame, state, m, None);
     }
 
     #[test]
