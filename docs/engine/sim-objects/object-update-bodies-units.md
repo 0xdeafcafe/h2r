@@ -325,14 +325,16 @@ has the retail update.
 
 | Bit | Type it runs on | Applied each tick | Ported and tested, not applied |
 |---|---|---|---|
-| vtol (the Hornet) | 3, `f2360` | self-righting (`0x82375b18` step 7), rotor damping (`0x82376c58`) | drag (step 6), rise target (step 2), up acceleration (`0x82377118`) |
+| vtol (the Hornet) | 3, `f2360` | self-righting (`0x82375b18` step 7), rotor damping (`0x82376c58`), the hover: rise target (step 2) and up acceleration (`0x82377118`) as a vertical-speed change past gravity (`h3_sim::vehicle::hover`) | drag (step 6) |
 | chopper (the Chopper) | 1, `f1f80` | boost push (`0x82378a28`) while body `+348` bit 4 is set, gyroscope (`0x82378af8`) on the roll | magic turning (`0x82377618`) |
 
 The Halo 3 addresses are `default.xex`'s
 ([the research note](../../games/h3/notes/2026-12-06-hornet-chopper-research.md)).
 Type 3 already flies at the speeds the converter derives from the
-Hornet's thrust and drag and lifts on its slide rates, so drag and rise
-on top would count twice. Magic turning needs the aim, which the update
+Hornet's thrust and drag and lifts on its slide rates, so drag on top
+would count twice. The hover adds only the thrust the rise target wants
+beyond gravity: nothing at rest on the target, a push while the lift
+input (`body +1b8`) is held and a brake when it is released. Magic turning needs the aim, which the update
 does not have.
 
 Approximations, until a kernel replaces them:
@@ -340,6 +342,8 @@ Approximations, until a kernel replaces them:
 | Input | Halo 3 | Here |
 |---|---|---|
 | Power | `object +0x2ac` | 1 |
+| Rise target | vehicle state `+8` | none held: the target a tick ago is the body's height, so a released lift input brakes to a hover where it is (`Tick::rise`) |
+| Gravity | the world's | Halo 2's 4.1712 world units a second squared (`GRAVITY` in `sim_vehicle`) |
 | Boost fraction | `0x820da2e8` | 1 while boosting |
 | Engine speed (gyroscope) | the engine state | forward speed times 2π over the wheel circumference, at most the engine's maximum |
 
