@@ -392,7 +392,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // The textured map with a level, its floor picked (moved, for undo
         // and save).
         n if n.starts_with("bsp.mesh.") => bsp_mesh_tests::setup(api, app, t, n),
-        m::PIXELS_IMPORT | m::PIXELS_STROKE | m::PIXELS_MIPS | m::PIXELS_SAVE => {
+        m::PIXELS_IMPORT | m::PIXELS_STROKE | m::PIXELS_MIPS | m::PIXELS_SAVE | m::BITMAP_PREVIEW => {
             // A package `mine`, the invented ramp, and the document open on it.
             pixels_tests::setup(api, app, t, name);
         }

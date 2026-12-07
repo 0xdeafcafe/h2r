@@ -1753,6 +1753,20 @@ pub struct NativeModel {
     base: HashMap<u16, Image>,
 }
 
+impl NativeModel {
+    /// The base map material `material` is drawn with (a material with
+    /// none decoded has the preview's grey): Studio's CPU pictures read
+    /// it (the Pixels bench's 3D preview).
+    pub fn base_map(&self, material: u16) -> Option<&Image> {
+        self.base.get(&material)
+    }
+
+    /// The materials with a base map, in no order.
+    pub fn base_materials(&self) -> impl Iterator<Item = u16> + '_ {
+        self.base.keys().copied()
+    }
+}
+
 /// The models of the object tags the open map places, read once each
 /// when the map opens.
 #[derive(Clone, Debug, Default)]

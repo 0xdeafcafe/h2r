@@ -926,7 +926,7 @@ fn keys(
 
 /// A checker of [`CHECKER`] point squares over the visible part of the
 /// canvas, under a picture shown with its alpha.
-fn checker(dl: &dear_imgui_rs::DrawListMut<'_>, min: [f32; 2], max: [f32; 2]) {
+pub(crate) fn checker(dl: &dear_imgui_rs::DrawListMut<'_>, min: [f32; 2], max: [f32; 2]) {
     if max[0] <= min[0] || max[1] <= min[1] {
         return;
     }

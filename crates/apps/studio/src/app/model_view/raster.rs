@@ -59,6 +59,14 @@ impl Canvas {
 
     /// A filled triangle: corners in pixels with their depth, nearer wins.
     pub fn triangle(&mut self, p: [[f32; 3]; 3], c: [u8; 3]) {
+        self.triangle_with(p, |_| c);
+    }
+
+    /// A filled triangle whose colour `shade` gives per pixel from the
+    /// corners' weights there, perspective-correct (each corner's depth is
+    /// its distance along the view): a textured face reads its UVs from
+    /// them. Corners in pixels with their depth, nearer wins.
+    pub fn triangle_with(&mut self, p: [[f32; 3]; 3], mut shade: impl FnMut([f32; 3]) -> [u8; 3]) {
         let edge = |a: [f32; 3], b: [f32; 3], x: f32, y: f32| (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
         let area = edge(p[0], p[1], p[2][0], p[2][1]);
         if area.abs() < 1e-6 || !area.is_finite() {
@@ -67,6 +75,10 @@ impl Canvas {
         let lo = |k: usize| p.iter().map(|q| q[k]).fold(f32::INFINITY, f32::min).floor().max(0.0) as i32;
         let hi = |k: usize, max: u32| p.iter().map(|q| q[k]).fold(f32::NEG_INFINITY, f32::max).ceil().min(max as f32 - 1.0) as i32;
         let (x0, x1, y0, y1) = (lo(0), hi(0, self.width), lo(1), hi(1, self.height));
+        // 1 / depth per corner, for the perspective-correct weights; a
+        // corner at or behind the eye keeps the screen's weights.
+        let inv = p.map(|q| if q[2] > 1e-6 { 1.0 / q[2] } else { 0.0 });
+        let perspective = inv.iter().all(|i| *i > 0.0 && i.is_finite());
         for y in y0..=y1 {
             for x in x0..=x1 {
                 let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
@@ -82,6 +94,14 @@ impl Canvas {
                     continue;
                 }
                 self.depth[at] = z;
+                let weights = if perspective {
+                    let q = [w0 * inv[0], w1 * inv[1], w2 * inv[2]];
+                    let sum = q[0] + q[1] + q[2];
+                    q.map(|v| v / sum)
+                } else {
+                    [w0, w1, w2]
+                };
+                let c = shade(weights);
                 self.blend(x, y, [c[0], c[1], c[2], 255]);
             }
         }
