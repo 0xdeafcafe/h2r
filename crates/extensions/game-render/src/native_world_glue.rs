@@ -1767,7 +1767,7 @@ fn load_ready(
     // of ours (a level whose family names its sun); a bundle's sun map
     // (Evolved's bounce too) keeps the parts solid.
     let sun_cutouts = if bundle.is_none() {
-        sun_cutouts(&mut map, &mut files, &mut decoder, &layer3.shaders, &world)
+        native_render::cutouts::world_cutouts(&mut map, &mut files, &mut decoder, &layer3.shaders, &world)
     } else {
         HashMap::new()
     };
@@ -2205,43 +2205,6 @@ fn log_coverage<R: std::io::Read + std::io::Seek>(
             .unwrap_or_default();
         logging::debug!(target: "native_world", "the guest keeps {} materials ({n} parts): {why}; e.g. {example}", ms.len());
     }
-}
-
-/// The alpha test of each drawn BSP material that has one
-/// (`native_objects_glue::pass_cutout`, the structure's implementation),
-/// by material. A material whose test cannot be read is reported once and
-/// casts solid.
-fn sun_cutouts<R: std::io::Read + std::io::Seek>(
-    map: &mut Map<R>,
-    files: &mut assets::ResourceFiles,
-    decoder: &mut StageDecoder,
-    shaders: &[TagId],
-    world: &World,
-) -> HashMap<u16, Arc<native_render::sun_casters::Cutout>> {
-    let mut out = HashMap::new();
-    let mut lib = match tags_material::ShaderLibrary::read(map) {
-        Ok(lib) => lib,
-        Err(e) => {
-            logging::gap!((), "sun cascades: the shader tags do not read ({e}); the structure casts solid");
-            return out;
-        }
-    };
-    let mut images = StageImages::new();
-    for m in world.materials() {
-        let Some(&shader) = shaders.get(usize::from(m)).filter(|_| m != u16::MAX) else { continue };
-        match crate::native_objects_glue::pass_cutout(map, files, &mut lib, decoder, &mut images, shader, false) {
-            Ok(Some(cutout)) => {
-                out.insert(m, Arc::new(cutout));
-            }
-            Ok(None) => {}
-            Err(why) => logging::gap!(
-                (),
-                "sun cascades: BSP material {m}'s alpha test ({:#010x}): {why}; it casts solid",
-                shader.0
-            ),
-        }
-    }
-    out
 }
 
 /// What [`material_programs`] gives.

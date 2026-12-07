@@ -89,6 +89,7 @@ fn game_world(world: native_render::world::World, program: MaterialProgram, page
         sky_sun: None,
         refused: BTreeMap::new(),
         parts,
+        cutouts: HashMap::new(),
     }
 }
 

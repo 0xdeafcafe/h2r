@@ -344,6 +344,10 @@ pub struct GameWorld {
     pub refused: BTreeMap<String, usize>,
     /// The parts that draw, in world order.
     pub parts: Vec<(Owner, u8)>,
+    /// The alpha tests the cascades draw the structure's parts with when
+    /// no bake of ours binds (`crate::cutouts::world_cutouts`); a bundle's
+    /// sun map keeps the parts solid, as in the game.
+    pub cutouts: HashMap<u16, Arc<crate::sun_casters::Cutout>>,
 }
 
 impl std::fmt::Debug for GameWorld {
@@ -377,6 +381,10 @@ impl GameWorld {
         decoder: &mut StageDecoder,
     ) -> Self {
         let layer3 = Layer3Materials::group(&mut world, shaders, lit, per_vertex);
+        // The alpha tests the cascades draw the structure's parts with on
+        // the no-bake path (`crate::cutouts::world_cutouts`, the game's
+        // load's), read over the grouped world as the game reads them.
+        let cutouts = crate::cutouts::world_cutouts(map, files, decoder, &layer3.shaders, &world);
         let mut refused = BTreeMap::<String, usize>::new();
         let mut programs = HashMap::new();
         let mut images = StageImages::new();
@@ -452,7 +460,7 @@ impl GameWorld {
         let world = crate::world::keep_draws(world, &|d| parts.contains(&(d.owner, d.part)));
         let parts = world.draws.iter().map(|d| (d.owner, d.part)).collect();
         let sky_sun = sky_sun(map, index);
-        Self { world, programs, images, layered, pages, sky_sun, refused, parts }
+        Self { world, programs, images, layered, pages, sky_sun, refused, parts, cutouts }
     }
 
     /// Uploads the world as the game's load does: the programs as a
@@ -497,7 +505,10 @@ impl GameWorld {
         let sky_field = crate::sky_visibility::RoofField::of_world(&self.world).map(Arc::new);
         crate::sky_visibility::registered(device).publish(queue, sky_field);
         let mut gpu = GpuWorld::with_programs(device, queue, self.world.clone(), set);
-        gpu.attach_sun(device, queue, &HashMap::new());
+        // The cascades' casters as the game's load gives them: the
+        // structure's alpha tests with no bundle of ours, solid with one.
+        let none = HashMap::new();
+        gpu.attach_sun(device, queue, if bake.is_some() { &none } else { &self.cutouts });
         (gpu, refused)
     }
 }
