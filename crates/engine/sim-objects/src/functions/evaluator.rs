@@ -21,7 +21,8 @@
 //! export, the scale and gate functions, the parent's value, and the
 //! weapon (`ff5f0`), machine and crate (`11bd60`), unit (`c6b90`), biped
 //! (`de3b0`), vehicle (`f6d10`), projectile (`fbe70`) and device (`106d70`) levels' imports
-//! ([`levels`], [`types`]). Anything else is declined, named
+//! ([`levels`], [`types`]), and an export a registered game evaluates
+//! itself ([`super::native`], marked by flag bit 31). Anything else is declined, named
 //! ([`Decline`]), and the guest answers: a scripted override (body `+c0`
 //! bit 9), an import a base callout answers,
 //! the unit's animation ratio, curve kinds 9 and 10, an operand off the exact path, a read
@@ -33,6 +34,7 @@
 //! where retail leaves the value there.
 
 use super::curve::{self, Image};
+use super::native::{self, Native, Natives};
 
 pub mod levels;
 pub mod types;
@@ -325,20 +327,45 @@ pub struct Export {
     /// game time). `None` when the blob would not read: evaluating this
     /// export declines.
     pub function: Option<(Function, bool)>,
+    /// A marked export ([`native::NATIVE`]) a registered game claimed:
+    /// decoded once here, evaluated by the game ([`super::native`]).
+    pub native: Option<Native>,
 }
 
 impl Export {
-    fn read(m: &impl Memory, record: u32) -> Option<Export> {
+    fn read(m: &impl Memory, record: u32, natives: &Natives) -> Option<Export> {
         let w = |off: u32| m.u32(record.wrapping_add(off));
+        let flags = w(0)?;
         Some(Export {
-            flags: w(0)?,
+            flags,
             input: w(4)?,
             name: w(8)?,
             gate: w(0xc)?,
             threshold: w(0x10)?,
             scale: w(0x1c)?,
             function: Export::function(m, record),
+            native: if flags & native::NATIVE != 0 && !natives.is_empty() {
+                Export::native(m, record, natives)
+            } else {
+                None
+            },
         })
+    }
+
+    /// A marked export's data (`+0x14` count, `+0x18` address), whole, as
+    /// the first registered game that claims it decodes it. `None` when no
+    /// game does or the bytes do not read: the export is then Halo 2's,
+    /// whose header answers 0.
+    fn native(m: &impl Memory, record: u32, natives: &Natives) -> Option<Native> {
+        let count = m.u32(record.wrapping_add(0x14))?;
+        let data = m.u32(record.wrapping_add(0x18))?;
+        if data == 0 || count as i32 <= 0 || count > native::MAX_DATA {
+            return None;
+        }
+        let bytes = (0..count)
+            .map(|i| m.u8(data.wrapping_add(i)))
+            .collect::<Option<Vec<u8>>>()?;
+        natives.decode(&bytes)
     }
 
     /// The function at `+14` and whether its blob's first byte is 3.
@@ -384,6 +411,16 @@ pub struct Library {
     constants: Constants,
     tables: Tables,
     definitions: HashMap<u32, Decoded>,
+    /// The games that evaluate marked exports ([`super::native`]).
+    natives: Natives,
+    /// Each object's native function state, by handle, for this map.
+    states: HashMap<u32, native::State>,
+    /// Whether the last call's answer went through a native export.
+    native_answered: bool,
+    /// The objects whose native exports ask to step every tick
+    /// ([`native::NativeFunction::every_tick`]), by handle, with the name
+    /// of one such export ([`Self::tick`]).
+    ticking: HashMap<u32, u32>,
 }
 
 /// The synthetic addresses the curve kernel reads the Rust-owned blob and
@@ -399,12 +436,58 @@ const LOCAL_REFERENCE: [u8; 8] = {
 };
 
 impl Library {
+    /// The library over the process's registered native games
+    /// ([`native::registered`]).
     pub fn new(constants: Constants, tables: Tables) -> Library {
+        Library::with_natives(constants, tables, native::registered())
+    }
+
+    pub fn with_natives(constants: Constants, tables: Tables, natives: Natives) -> Library {
         Library {
             constants,
             tables,
             definitions: HashMap::new(),
+            natives,
+            states: HashMap::new(),
+            native_answered: false,
+            ticking: HashMap::new(),
         }
+    }
+
+    /// Once a tick, at the tick's close: evaluates each object whose native
+    /// exports ask to step every tick ([`native::NativeFunction::every_tick`],
+    /// Halo 1's accumulators), so its state steps on ticks no consumer
+    /// reads it. A game function that keeps one pass a tick in its state
+    /// does no more work for an object read this tick already. An object
+    /// that no longer answers (deleted, its handle stale) leaves the set.
+    /// Everything else costs nothing here. Returns the objects evaluated.
+    pub fn tick(&mut self, m: &impl Memory, env: Env) -> usize {
+        if self.ticking.is_empty() {
+            return 0;
+        }
+        let ticking: Vec<(u32, u32)> = self.ticking.drain().collect();
+        let mut n = 0;
+        for (handle, name) in ticking {
+            // An answer through the export puts the object back
+            // (`Eval::native_export`).
+            if self.value_in(m, env, handle, name, false).is_ok() {
+                n += 1;
+            }
+        }
+        n
+    }
+
+    /// The objects [`Self::tick`] evaluates.
+    pub fn ticking(&self) -> usize {
+        self.ticking.len()
+    }
+
+    /// Whether the last [`Self::value`] or [`Self::value_scripted`] answer
+    /// read a native export ([`super::native`]): the lifted body would
+    /// answer such a call from the Halo 2 header alone, so the shadow arm
+    /// answers it without an audit.
+    pub fn native_answered(&self) -> bool {
+        self.native_answered
     }
 
     pub fn constants(&self) -> &Constants {
@@ -436,6 +519,7 @@ impl Library {
         if !det::fast_env(env.mxcsr) || env.x87_control & 0xc00 != 0 || !det::host_fast_env() {
             return Err(Decline::Float);
         }
+        self.native_answered = false;
         let mut e = Eval {
             lib: self,
             m,
@@ -444,9 +528,14 @@ impl Library {
             depth: 0,
             scripts,
             import_in_xmm0: false,
+            native: false,
         };
-        let answer = e.value(handle, name)?;
-        if !e.fp.exact() {
+        let answer = e.value(handle, name);
+        let exact = e.fp.exact();
+        let native = e.native;
+        self.native_answered = native;
+        let answer = answer?;
+        if !exact {
             return Err(Decline::Float);
         }
         Ok(answer)
@@ -461,7 +550,7 @@ impl Library {
                 return d.exports.clone().ok_or(Decline::Fault);
             }
         }
-        let exports = decode(m, count, table);
+        let exports = decode(m, count, table, &self.natives);
         self.definitions.insert(
             def,
             Decoded {
@@ -474,7 +563,7 @@ impl Library {
     }
 }
 
-fn decode(m: &impl Memory, count: u32, table: u32) -> Option<Arc<[Export]>> {
+fn decode(m: &impl Memory, count: u32, table: u32, natives: &Natives) -> Option<Arc<[Export]>> {
     if count as i32 <= 0 {
         return Some(Arc::from(Vec::new()));
     }
@@ -482,7 +571,7 @@ fn decode(m: &impl Memory, count: u32, table: u32) -> Option<Arc<[Export]>> {
         return None;
     }
     (0..count)
-        .map(|i| Export::read(m, table.wrapping_add(i * 0x20)))
+        .map(|i| Export::read(m, table.wrapping_add(i * 0x20), natives))
         .collect::<Option<Vec<_>>>()
         .map(Arc::from)
 }
@@ -665,6 +754,8 @@ struct Eval<'a, M: Memory> {
     /// the value from another register and leave `xmm0` as their last
     /// arithmetic did).
     import_in_xmm0: bool,
+    /// A native export answered somewhere in this call.
+    native: bool,
 }
 
 impl<M: Memory> Eval<'_, M> {
@@ -801,7 +892,10 @@ impl<M: Memory> Eval<'_, M> {
         let exports = self.lib.exports(self.m, def)?;
         let mut found = None;
         for export in exports.iter().filter(|e| e.name == name) {
-            let (value, al) = self.export(handle, body, export)?;
+            let (value, al) = match &export.native {
+                Some(native) => self.native_export(handle, body, export.name, native, &exports)?,
+                None => self.export(handle, body, export)?,
+            };
             found = Some(Answer {
                 value,
                 al,
@@ -825,6 +919,26 @@ impl<M: Memory> Eval<'_, M> {
             active: 0,
             xmm0: Some(0),
         })
+    }
+
+    /// A native export ([`super::native`]): the game's function over a
+    /// [`Host`](native::Host) that reads this object. The answer is the
+    /// game's output and its active bit, as `(value, al)`.
+    /// One that asks to step every tick is remembered under `name` for
+    /// [`Library::tick`] once it has answered.
+    fn native_export(&mut self, handle: u32, body: u32, name: u32, native: &Native, exports: &Arc<[Export]>) -> R<(u32, u8)> {
+        self.native = true;
+        let mut host = NativeCall {
+            eval: self,
+            handle,
+            body,
+            exports: exports.clone(),
+        };
+        let out = native.0.value(&mut host)?;
+        if native.0.every_tick() {
+            self.lib.ticking.insert(handle, name);
+        }
+        Ok((out.value.to_bits(), u8::from(out.active)))
     }
 
     /// `108d90`: each ancestry level's slot `+4c` until one answers.
@@ -1152,6 +1266,59 @@ impl<M: Memory> Eval<'_, M> {
         let d = self.fp.sub(hi, lo);
         let d = self.fp.mul(d, v);
         Ok(self.fp.add(d, lo))
+    }
+}
+
+/// One native export's call: the evaluation it runs inside, the object,
+/// and its definition's exports.
+struct NativeCall<'e, 'a, M: Memory> {
+    eval: &'e mut Eval<'a, M>,
+    handle: u32,
+    body: u32,
+    exports: Arc<[Export]>,
+}
+
+impl<M: Memory> native::Host for NativeCall<'_, '_, M> {
+    fn handle(&self) -> u32 {
+        self.handle
+    }
+
+    fn tick(&mut self) -> R<i32> {
+        let clock = self.eval.w(self.eval.k().globals.game_time)?;
+        Ok(self.eval.w(clock.wrapping_add(8))? as i32)
+    }
+
+    fn import(&mut self, index: u16) -> R<f32> {
+        let name = self.exports.get(usize::from(index)).ok_or(Decline::Fault)?.input;
+        let (value, _) = self.eval.import_or_zero(self.handle, self.body, name)?;
+        Ok(f32::from_bits(value))
+    }
+
+    fn export(&mut self, index: u16) -> R<native::Output> {
+        let exports = self.exports.clone();
+        let e = exports.get(usize::from(index)).ok_or(Decline::Fault)?;
+        if self.eval.depth >= MAX_DEPTH {
+            return Err(Decline::Depth);
+        }
+        self.eval.depth += 1;
+        let answer = match &e.native {
+            Some(n) => self.eval.native_export(self.handle, self.body, e.name, n, &exports),
+            None => self.eval.export(self.handle, self.body, e),
+        };
+        self.eval.depth -= 1;
+        let (value, al) = answer?;
+        Ok(native::Output {
+            value: f32::from_bits(value),
+            active: al != 0,
+        })
+    }
+
+    fn state(&mut self) -> native::State {
+        self.eval.lib.states.get(&self.handle).copied().unwrap_or_default()
+    }
+
+    fn set_state(&mut self, state: native::State) {
+        self.eval.lib.states.insert(self.handle, state);
     }
 }
 

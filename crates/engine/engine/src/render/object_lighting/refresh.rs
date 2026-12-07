@@ -13,6 +13,11 @@
 //! 0x000d4080 builds the light +0x54 from +0x1c; +3 = 1
 //! ```
 //!
+//! Not retail: on a level whose source answers
+//! ([`crate::render::level_light`]), that source's light for the body's
+//! sphere is written over the built one (`light::write_level`); a record
+//! with no sample takes it too, and is lit (`+3 = 1`) where retail stops.
+//!
 //! The blend's functions are in `super::blend`, the light build's in
 //! `super::light`; the centre sample is
 //! [`crate::sim_lightmap::object::sample`].
@@ -203,9 +208,22 @@ pub fn refresh<M: Memory, J: Collide<M>>(
         }
     }
     let mut m = Guest(&mut *r.g);
+    // Not retail: a level that lights its objects itself
+    // (`crate::render::level_light`) gives the light for the body's
+    // bounding sphere (`+0x30`, `+0x3c`), sampled or not.
+    let level = {
+        let centre = vec3(&m, b.wrapping_add(0x30))?.map(f32::from_bits);
+        let radius = f32::from_bits(m.u32(b.wrapping_add(0x3c))?);
+        crate::render::level_light::answer(centre, radius)
+    };
     let s = &mut r.sse;
     if m.u8(rec.wrapping_add(2))? == 0 {
-        return Ok(Refresh::Unsampled);
+        let Some(level) = level else {
+            return Ok(Refresh::Unsampled);
+        };
+        light::write_level(&mut m, rec.wrapping_add(0x54), &level)?;
+        m.set_u8(rec.wrapping_add(3), 1)?;
+        return Ok(Refresh::Lit { sampled });
     }
     if m.u8(rec.wrapping_add(3))? != 0 && m.u8(BLEND)? != 0 && !force {
         // 0x0003e19e: the root's speed into the blend's share.
@@ -286,6 +304,9 @@ pub fn refresh<M: Memory, J: Collide<M>>(
         kind,
         flags,
     )?;
+    if let Some(level) = level {
+        light::write_level(&mut m, rec.wrapping_add(0x54), &level)?;
+    }
     m.set_u8(rec.wrapping_add(3), 1)?;
     Ok(Refresh::Lit { sampled })
 }

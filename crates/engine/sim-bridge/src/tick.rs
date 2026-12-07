@@ -272,6 +272,9 @@ impl sim_tick::Seam for WorldSeam {
             crate::envelope_watch::note_open(reads);
         } else if row.entry == sim_tick::RECORD_AFTER {
             crate::world::import_tick_close(world, &mut *m)?;
+            // The object functions that step every tick, read or not
+            // (docs/engine/sim-objects/object-functions-native.md).
+            engine::sim_objects::functions::arm::tick(&*m);
         }
         engine::ai_update::row::enter(row, world, &*m)?;
         engine::players_seam::enter(row, record, world, m)

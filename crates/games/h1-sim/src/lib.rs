@@ -3,7 +3,8 @@
 //!
 //! | Module | Holds |
 //! |---|---|
-//! | [`seam`] | [`register`]: the `MovementStep` this crate gives `sim-objects` |
+//! | [`seam`] | the `MovementStep` this crate gives `sim-objects` |
+//! | [`functions`] | Halo 1's object functions the converter carries, evaluated with Halo 1's formulas through `sim-objects`' native function seam |
 //! | [`lookup`] | the `h1mv` lookup a definition's mark leads to |
 //! | [`state`] | the per-object state and its saved layout |
 //! | [`store`] | [`H1Store`], the world's `H1` section |
@@ -20,6 +21,7 @@
 
 pub mod biped;
 pub mod features;
+pub mod functions;
 pub mod lookup;
 pub mod physics;
 pub mod seam;
@@ -32,7 +34,14 @@ pub mod world;
 #[cfg(test)]
 mod tests;
 
-pub use seam::register;
+/// Registers Halo 1's movement step ([`seam::register`]) and its object
+/// functions ([`functions::register`]) in the process's registries: the
+/// composition root, once at startup.
+pub fn register() {
+    seam::register();
+    functions::register();
+}
+
 pub use store::H1Store;
 
 /// What a step did this tick: `Ran` moved the object (Halo 2's update does

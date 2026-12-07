@@ -273,11 +273,15 @@ fn every_scenery_rebuilds_from_its_definition() {
                 let Some(Val::Block(functions)) = r.at("object.functions") else {
                     panic!("{name}: functions")
                 };
-                // A stepped wave's links (`functions::step_link_name`) are
-                // more exports of one output.
+                // A stepped wave's links (`functions::step_link_name`) and a
+                // carried function's inputs (`functions::INPUT_NAMES`) are
+                // more exports of the outputs.
                 let outputs = functions
                     .iter()
-                    .filter(|f| !format!("{:?}", f.get("output")).contains("_step_"))
+                    .filter(|f| {
+                        let name = format!("{:?}", f.get("output"));
+                        !name.contains("_step_") && !h1_objects::functions::INPUT_NAMES.iter().any(|n| name.contains(n))
+                    })
                     .count();
                 assert!(
                     outputs <= h1::functions(&h1, bytes).unwrap().len(),
