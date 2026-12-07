@@ -6695,13 +6695,18 @@ mod tests {
             .expect("an accumulating lightmap pass takes the bundle");
         let target = accumulation_target(&ctx.device);
         let installed = set.bundle.as_ref().expect("installed");
-        for arm in &installed.batches {
+        for (n, arm) in installed.batches.iter().enumerate() {
             let Some(BatchTextures::Accumulation { page, direct, layers }) = &arm[0] else {
                 panic!("the batch's group is made per draw, with the target");
             };
             assert!(page.is_some() && direct.is_none());
             let layers = layers.as_ref().expect("the bundle page's layers");
-            assert_eq!(&layers.views, &installed.pages[&0].0, "the layers of the page the batch samples");
+            if n == 0 {
+                assert_eq!(&layers.views, &installed.pages[&0].0, "the layers of the page the batch samples");
+            } else {
+                // Dynamic's arm binds no baked layer (`layer_sources`).
+                assert_ne!(&layers.views, &installed.pages[&0].0, "Dynamic draws no baked page");
+            }
             assert!(set.accumulation_group(&ctx.device, 0, page.as_ref(), None, Some(layers), &target).is_some());
         }
         assert_ne!(installed.batches[0][0], installed.batches[1][0], "Retail and Dynamic bind their own blocks");

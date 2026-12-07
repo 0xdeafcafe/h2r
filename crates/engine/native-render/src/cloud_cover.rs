@@ -67,7 +67,13 @@ pub fn fade(to: f32, seconds: f32) {
     if !(seconds.is_finite() && seconds > 0.0) {
         return set(to);
     }
-    let from = sky_clouds::get().unwrap_or_default().coverage;
+    // The value in force: a set or fade's own, which stands without a layer
+    // (`sky_clouds::get` is `None` for a map with no clouds), else the layer's.
+    let from = sky_clouds::overrides()
+        .iter()
+        .find(|(n, _)| *n == "coverage")
+        .map(|(_, v)| *v)
+        .unwrap_or_else(|| sky_clouds::get().unwrap_or_default().coverage);
     let ticks = (seconds * crate::sun_live::TICKS_PER_SECOND).round().max(1.0).min(u32::MAX as f32) as u32;
     *glide() = Some(Glide { from, to, ticks, start: crate::sun_live::noted_tick() });
 }
