@@ -356,6 +356,55 @@ are.
 Proof: `life_tests` in `particles.rs`; on the disc,
 `every_effect_particle_becomes_a_particle_system`.
 
+### Particle physics
+
+Halo 1 steps every free effect particle through its point physics
+(`0x00080720`, called at `0x0010e2da`) with the `part`'s `pphy` (`+0x14`).
+`pctl` states (attached, and one-shot in an effect) take the same step with
+the state's or type's `pphy`. The converter writes a `pmov` for each
+(`Converter::point_movement`, one per `pphy`, death flags and radius,
+named `<pphy path>\movement_<flags>_<radius bits>`), whose collision stage
+carries the values (`h1_tags::attachment::PointPhysics`) that
+`h1_particle_physics` applies each tick
+([objects.md](objects.md), attachments).
+
+```mermaid
+flowchart LR
+  M["mass m (pphy +4) + medium mass"] -->|"x r³, always"| ME["scaled mass"]
+  A["buoyancy (air +0xc, liquid +0x8)<br/>x 0.0035652 x 30²"] -->|"zero with pphy flag 0x20"| V["v.z += a dt"]
+  V --> D["v *= 1 - clamp(dt / scaled mass x r² x drag, 0, 1)"]
+  ME --> D
+```
+
+| Step | Halo 1 code |
+|---|---|
+| medium masses: air `0.0011 x 118613.34`, liquid `118613.34` | `0x000806f0` |
+| `(m + medium) x r³` whatever the flags | `0x00080821..0x00080829` |
+| `pphy` flag `0x20`: no buoyancy or gravity | `0x0008081f`, `0x0008083c` |
+| acceleration added, then drag toward rest (no wind), clamped to 0..1; a zero scaled mass with drag stops the point | `0x00080886..0x0008092a` |
+| deleted on contact (`part` flag `0x20`), in liquid (`0x80`), in air (`0x100`) | `0x0010e3c3..0x0010e418` |
+
+The radius `r` is the particle's radius times its radius animation
+(`part +0x74..+0x78` lerped by age, `0x0010dc20`); for a `pctl` state the
+collision radius scale times the type's radius. The converter writes one
+radius per emitter (D): the midpoint of the effect particle's radius
+bounds times the animation's midpoint, the animated radius's mean over a
+whole life (`H1PartPhysics::radius`).
+
+V (Gephyrophobia): `smoke c generic` in the plasma grenade's `detonation
+start` has `cold smoke puff` (flags `0x10`, mass 118.61, air buoyancy
+0.0476, air drag 350) at radius 0.325. Each tick takes 14.4% of its speed;
+starting at 2.5 a second it rises 0.44 units in its 0.43-second life
+(1.08 with no drag). `plasma electric bolts` have `vacuum particle` (flag
+`0x20`, no drag): they keep their speed. Halo 1 flags (`h1_flag`) take the
+same step at radius 0.02 (`0x0009a521`).
+
+Proof: `physics_tests` in `particles.rs`;
+`scales_mass_by_radius_cubed_whatever_the_flags`,
+`no_gravity_flag_drops_the_acceleration` and `zero_mass_with_drag_stops`
+in `h1_particle_physics.rs`; on the disc,
+`every_effect_particle_becomes_a_particle_system`.
+
 ## What's left
 
 | Item | State | Where |
@@ -373,5 +422,5 @@ Proof: `life_tests` in `particles.rs`; on the disc,
 | Weapons lie detached in the world while their unit is seated | open (live play test 2026-12-05) | weapon attach to the seated unit |
 | `cont` field meanings | named by position only | `cont.txt` |
 | Particle shader lod `+0x6` and pass `+0x2` | vary on retail; nothing reads them | `particle_postprocess` |
-| Effect particles' point physics (`part +0x14`): drag, gravity, collision | not carried (`pmov` null). `smoke c generic` in the plasma grenade's `detonation start` rises about 1.1 units at 2.5 a second; Halo 1's `cold smoke puff` drag (350, mass 118.6) stops it in about 0.2. The `pctl` path's `h1_particle_physics::point_velocity` scales mass by radius cubed only with pphy flag `0x20`; Halo 1 always does, and reads `0x20` as no gravity (`0x0008081c..0x00080846`) | `Converter::effect_particle_systems`, `h1_particle_physics` |
+| Particle point physics: radius animated per tick, the medium's velocity (wind, current; `pphy` flags 0x8 and 0x10 pick it, `0x00080760..0x000807cb`; `cold smoke puff` has 0x10), `part` flag 0x10 (dies at rest) | one radius per emitter; drag pulls toward rest; dies at rest not carried. Drag and death flags built, not yet seen in a game run | [Particle physics](#particle-physics), `h1_particle_physics` |
 | Particle explosions, muzzle flashes and impacts in a game run | built (`EMIT_FADE`, `EMIT_LOD`); not yet seen in a game run. Fire the scorpion at the ground and watch the shell explode | `particles::particle_system_at_rate` |

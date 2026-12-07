@@ -390,6 +390,56 @@ impl H1Particle {
     }
 }
 
+/// A `part`'s point physics (see "Particle physics" in
+/// docs/games/h1/objects/rebuild-effects.md). Halo 1 steps every free effect
+/// particle through 0x00080720 (`0x0010e2da`) with the `part`'s `pphy`,
+/// a radius of the particle's radius times its radius animation
+/// (`0x0010dc20`), and deletes it by the medium it is in or a contact
+/// (`0x0010e3c3..0x0010e418`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct H1PartPhysics {
+    /// `+0x14` point physics (`pphy`).
+    pub physics: Option<H1TagId>,
+    /// `+0x74`, `+0x78` radius animation: the radius scale at birth and at
+    /// the end of the lifespan, lerped by age (`0x0010dc51`).
+    pub radius_animation: [f32; 2],
+    /// `+0x0` flags; 0x20 dies on contact with structure, 0x80 in liquid,
+    /// 0x100 in air.
+    pub flags: u32,
+}
+
+impl H1PartPhysics {
+    pub fn read(map: &H1Map, tag: &Tag) -> Result<Self> {
+        let b = tag_bytes(map, tag, b"part", H1_PART_SIZE)?;
+        let f = |o: usize| f32::from_le_bytes(b[o..o + 4].try_into().expect("4"));
+        Ok(Self {
+            physics: reference(map, b, 0x14),
+            radius_animation: [f(0x74), f(0x78)],
+            flags: u32::from_le_bytes(b[0..4].try_into().expect("4")),
+        })
+    }
+
+    /// The flags as the runtime's death flags
+    /// (`h1_tags::attachment::KILL_*`): Halo 1 deletes on contact with
+    /// `+0x0` bit 0x20 (`0x0010e3c3`), in air with 0x100 (`0x0010e406`),
+    /// in liquid with 0x80 (`0x0010e413`).
+    pub fn type_flags(&self) -> u32 {
+        use h1_tags::attachment::{KILL_IN_AIR, KILL_IN_LIQUID, KILL_ON_CONTACT};
+        [(0x20, KILL_ON_CONTACT), (0x80, KILL_IN_LIQUID), (0x100, KILL_IN_AIR)]
+            .into_iter()
+            .filter(|(bit, _)| self.flags & bit != 0)
+            .fold(0, |a, (_, kill)| a | kill)
+    }
+
+    /// The radius the drag reads, one value per emitter (D): the midpoint
+    /// of effect particle radius bounds `radius` times the radius
+    /// animation's midpoint, its mean over a whole life. Halo 1 reads the
+    /// particle's own radius and animates it each tick (`0x0010dc20`).
+    pub fn radius(&self, radius: [f32; 2]) -> f32 {
+        mid(radius) * mid(self.radius_animation)
+    }
+}
+
 /// The Halo 2 stem for a Halo 1 blend function, and whether the pairing
 /// is proven. For 6 and 7 the secondary map selects a compiled program variant.
 pub fn particle_stem(blend: u16) -> (&'static str, bool) {
@@ -829,7 +879,9 @@ pub fn particle_system(
 }
 
 /// [`particle_system`] whose emitter names the `pmov` movement tag
-/// `movement` (a converted Halo 3 emitter's gravity and drag).
+/// `movement`: a Halo 1 particle's point physics
+/// (`Converter::point_movement`) or a converted Halo 3 emitter's gravity
+/// and drag.
 pub fn particle_system_with_movement(
     p: &H1EffectParticle,
     part: &H1Particle,
@@ -1749,5 +1801,34 @@ mod life_tests {
             let r = defs::from_built(d, &built).unwrap();
             assert_eq!(r.at("vertex_shader"), Some(&Val::Int(orientation.into())));
         }
+    }
+}
+
+#[cfg(test)]
+mod physics_tests {
+    use super::H1PartPhysics;
+    use h1_tags::attachment::{KILL_IN_AIR, KILL_IN_LIQUID, KILL_ON_CONTACT};
+
+    fn part(flags: u32, radius_animation: [f32; 2]) -> H1PartPhysics {
+        H1PartPhysics { physics: None, radius_animation, flags }
+    }
+
+    /// Gephyrophobia, the plasma grenade's `detonation start`: `smoke c
+    /// generic` (flags 0xe00, radius 0.3..0.35, animation 1..1), `plasma
+    /// electric bolts` (0xe05, 0.35..0.45, 1..1.5) and `bubbles` (0x310,
+    /// 0.012..0.01, 1..1: dies in air).
+    #[test]
+    fn retail_parts_give_drag_radius_and_death_flags() {
+        let smoke = part(0xe00, [1.0, 1.0]);
+        assert!((smoke.radius([0.3, 0.35]) - 0.325).abs() < 1e-6);
+        assert_eq!(smoke.type_flags(), 0);
+        let bolts = part(0xe05, [1.0, 1.5]);
+        assert!((bolts.radius([0.35, 0.45]) - 0.5).abs() < 1e-6);
+        assert_eq!(bolts.type_flags(), 0);
+        let bubbles = part(0x310, [1.0, 1.0]);
+        assert!((bubbles.radius([0.012, 0.01]) - 0.011).abs() < 1e-6);
+        assert_eq!(bubbles.type_flags(), KILL_IN_AIR);
+        assert_eq!(part(0x20, [1.0; 2]).type_flags(), KILL_ON_CONTACT);
+        assert_eq!(part(0x80, [1.0; 2]).type_flags(), KILL_IN_LIQUID);
     }
 }
