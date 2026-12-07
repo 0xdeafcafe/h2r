@@ -316,7 +316,7 @@ What it means:
 | b. A side record per tag in the store, joined by the build | no tag layout change | two records to keep in step; Studio needs a second editor; a package must carry both |
 | c. Keep per-source areas (`h3_`, `h1_`) and add a fill area | least work | engine definitions keep naming games; grows one area per game |
 
-The survey ([How uniform the games are](#how-uniform-the-games-are)) covers Halo 1 and Halo 3: it favours **c**, with a promoted per facet once a second game fills the same extension field. Option a stays the end state if a third game's data shows the extension fields meeting. Open for the owner.
+The survey ([How uniform the games are](#how-uniform-the-games-are)) covers Halo 1 and Halo 3: it favours **c**, with a promoted per facet once a second game fills the same extension field. Option a stays the end state if a third game's data shows the extension fields meeting. Chosen: **c**: per-game areas stay, a fill area is added, and a facet moves to an area of its own once two games fill the same field.
 
 ### 2. A bound facet under another game's Gameplay
 
