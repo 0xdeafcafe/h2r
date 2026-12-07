@@ -320,13 +320,13 @@ pub(crate) fn install(b: &mut Builder) {
             Edit::None => {}
             Edit::Blow { damage, response } => {
                 c.cpu.ebp = damage;
-                let _ = mem.write(esp.wrapping_add(FRAME_RESPONSE), &response.to_le_bytes());
+                let _ = mem.write(esp.wrapping_add(FRAME_RESPONSE), response.to_le_bytes());
             }
             Edit::Cancel { effect } => {
                 // No target: the test at `0xcf954` finds `ecx` and the word
                 // at `[esp+0x2c]` both `-1` and skips the damage.
                 c.cpu.ecx = u32::MAX;
-                let _ = mem.write(esp.wrapping_add(FRAME_TARGET_WORD), &0xffffu16.to_le_bytes());
+                let _ = mem.write(esp.wrapping_add(FRAME_TARGET_WORD), 0xffffu16.to_le_bytes());
                 if effect.is_some() {
                     let _ = logging::gap!(
                         false,
