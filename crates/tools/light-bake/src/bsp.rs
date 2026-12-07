@@ -544,7 +544,8 @@ impl Finishing<'_, '_, '_> {
                 std::sync::Mutex::new(Some(b))
             })
             .collect();
-        let trace = |rays: &[flat::Ray]| self.tracer.trace(rays);
+        // A card's back face shades: no void, no contact (`trace_two_sided`).
+        let trace = |rays: &[flat::Ray]| self.tracer.trace_two_sided(rays);
         let views = |k: usize| visible.iter().map(|s| s[k].as_slice()).collect::<Vec<_>>();
         let (shades, made) = std::thread::scope(|s| {
             let shading = s.spawn(|| {
@@ -948,7 +949,8 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
             let mut todo: Vec<&mut crate::receivers::Page> =
                 group.iter_mut().filter(|w| !w.resolved).map(|w| &mut w.page).collect();
             if !todo.is_empty() {
-                receivers::resolve_traced(input.mesh, &mut todo, &|rays: &[flat::Ray]| tracer.trace(rays));
+                // A card has no inside to push a centre out of.
+                receivers::resolve_traced(input.mesh, &mut todo, &|rays: &[flat::Ray]| tracer.trace_two_sided(rays));
             }
             let resolved = at.elapsed();
             phases.receivers_resolve += resolved;

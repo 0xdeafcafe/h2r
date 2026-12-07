@@ -209,7 +209,8 @@ pub fn visibility(tracer: &Tracer, mesh: &Mesh, page: &Page, params: &SunParams)
 ///
 /// A ray whose first hit is a back face nearer than one texel
 /// ([`receivers::texel_world_size`], at most [`MAX_VOID_DISTANCE`])
-/// started inside a solid: it is void, left out of `V`. A texel over
+/// started inside a solid: it is void, left out of `V`. A card's back face
+/// is no solid's: it shades (`gpu::Tracer::trace_two_sided`). A texel over
 /// [`crate::finish::BURIED`] of whose rays are void is invalid and takes
 /// its chart neighbours' `V` ([`fill_void`]).
 pub fn visibility_pages(tracer: &Tracer, mesh: &Mesh, pages: &[&Page], params: &SunParams) -> Vec<Vec<f32>> {
@@ -222,7 +223,7 @@ pub fn visibility_pages(tracer: &Tracer, mesh: &Mesh, pages: &[&Page], params: &
     // makes it void.
     let mut owner: Vec<(u32, u32, f32)> = Vec::new();
     let flush = |rays: &mut Vec<Ray>, owner: &mut Vec<(u32, u32, f32)>, counts: &mut [Vec<Count>]| {
-        for (rec, &(k, o, near)) in tracer.trace(rays).iter().zip(owner.iter()) {
+        for (rec, &(k, o, near)) in tracer.trace_two_sided(rays).iter().zip(owner.iter()) {
             let c = &mut counts[k as usize][o as usize];
             match rec.hit() {
                 None => c.open += 1,
@@ -432,6 +433,31 @@ mod tests {
             assert_eq!(v[texel_at(x, y)], want, "GPU at ({x}, {y})");
         }
         assert_eq!(v[texel_at(-2.0, 0.0)], 1.0, "open floor beside the card");
+    }
+
+    /// A card lying just over the floor, nearer than a texel, its back to
+    /// the floor: a ray up from under a covered square meets the card's
+    /// back face first. A card is a sheet with no inside, so that hit
+    /// shades (`Tracer::trace_two_sided`). Read as a solid's back face it
+    /// was void, and the square took its lit neighbours' sun: the lit rim
+    /// along cutouts that touch the ground.
+    #[test]
+    fn a_card_back_face_beside_a_texel_shades_it() {
+        let (mut tris, masks, mesh) = card_world(checker());
+        for t in &mut tris[2..] {
+            for q in &mut t.p {
+                q[2] = 0.03;
+            }
+        }
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            eprintln!("skipped: no GPU device");
+            return;
+        };
+        let v = card_visibility(&ctx, &tris, &masks, &mesh);
+        for (x, y, covered) in squares() {
+            let want = if covered { 0.0 } else { 1.0 };
+            assert_eq!(v[texel_at(x, y)], want, "under the card at ({x}, {y})");
+        }
     }
 
     /// A card whose mask is clear everywhere, and one of an empty

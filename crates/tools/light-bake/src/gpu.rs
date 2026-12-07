@@ -93,6 +93,9 @@ pub struct Tracer {
     words: wgpu::Buffer,
     node_count: u32,
     material_count: u32,
+    /// Per input triangle: its material is a card (a mask that varies,
+    /// `World::is_card`), a sheet with no inside ([`Tracer::trace_two_sided`]).
+    cards: Vec<bool>,
     /// [`Tracer::trace`]'s rays, hits and read-back buffers, made once at
     /// the size of the largest batch traced and reused by every batch after.
     scratch: std::sync::Mutex<Option<Scratch>>,
@@ -257,6 +260,16 @@ impl Tracer {
                 bytemuck::cast_slice(&scene.words),
                 wgpu::BufferUsages::STORAGE,
             ),
+            cards: {
+                let mut cards = vec![false; scene.tris.len()];
+                for t in &scene.tris {
+                    let kind = scene.materials.get(t.material as usize).map(|m| m[0]);
+                    if let Some(c) = cards.get_mut(t.index as usize) {
+                        *c = kind == Some(crate::mask::MASK);
+                    }
+                }
+                cards
+            },
             node_count: u32::try_from(scene.nodes.len()).expect("under 4 G nodes"),
             material_count: u32::try_from(scene.materials.len()).expect("under 4 G materials"),
             device: device.clone(),
@@ -392,6 +405,27 @@ impl Tracer {
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("wait for the light bake trace");
+    }
+
+    /// [`Tracer::trace`] with a card's back face given as a front face. A
+    /// card is a sheet with no inside: a ray that meets its back has not
+    /// started inside a solid. The sun's rays, the hard rays and the
+    /// receivers' push-out read their hits so. Read as a solid's, a back
+    /// face near a texel was void (the texel's neighbours answered for it)
+    /// or the texel was inside a solid, and a ground texel beside the back
+    /// of a leaf card, a grass card or a fence took its neighbours' sun
+    /// rather than the card's shade: a lit rim along every cutout that met
+    /// the ground or another card (the owner's "weird around transparent
+    /// objects' edges").
+    pub fn trace_two_sided(&self, rays: &[Ray]) -> Vec<Record> {
+        let mut out = self.trace(rays);
+        for r in &mut out {
+            let tri = r.tri & !crate::flat::FRONT;
+            if r.tri != crate::flat::MISS && self.cards.get(tri as usize).copied().unwrap_or(false) {
+                r.tri |= crate::flat::FRONT;
+            }
+        }
+        out
     }
 
     /// Each ray's nearest covered hit, in order. The batches share one set
