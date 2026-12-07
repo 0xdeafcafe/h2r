@@ -22,6 +22,7 @@ pub mod mask;
 pub mod memory;
 pub mod page_fill;
 pub mod paths;
+pub mod placed;
 pub mod rays;
 pub mod receivers;
 pub mod rooms;
@@ -30,7 +31,7 @@ pub mod solve;
 pub mod sun;
 pub mod transport;
 
-pub use bsp::{BAKE_VERSION, BspInput, PageSpec, SunBake, Tier, bake_bsp};
+pub use bsp::{BAKE_VERSION, BspInput, LightBake, PageSpec, SunBake, Tier, bake_bsp};
 pub use memory::Memory;
 /// The wgpu the bake runs on, for a caller that hands it the game's device.
 pub use wgpu;

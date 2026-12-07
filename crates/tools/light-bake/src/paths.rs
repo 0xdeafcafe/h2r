@@ -7,7 +7,9 @@
 //! bounces. The hit after that ends the path with the solved surfel
 //! radiance ([`Tail`]), and a ray that leaves the level ends it with the
 //! sky. The sun's direct light at the texel is never added: it stays in
-//! the sun layer. Sun light that arrives by a bounce is.
+//! the sun layer. Sun light that arrives by a bounce is. A placed light's
+//! direct light at the texel is not a path's either: the bake adds it to
+//! the page after the paths, exactly ([`crate::placed`]).
 //!
 //! The estimate is radiance along a cosine-distributed direction, so the
 //! irradiance on the texel's normal (the smooth one, `receivers::Texel::normal`)
