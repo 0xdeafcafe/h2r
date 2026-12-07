@@ -1,7 +1,7 @@
 # Halo 3 level info: names, descriptions, pictures and teams
 
 Status: Built. `h2 import halo3` writes each multiplayer level's name, description and picture from Halo 3's own menu files, and its teams per game type from the converted scenario; the map list shows them. Not yet seen in game.
-Code: `crates/games/h3-map/src/level_info.rs` (`LevelInfo`, `picture_jpeg`, `read_info`, `read_picture`), `crates/apps/cmd-h1/src/h3_store_info.rs` (`read`, `info_of`), `crates/games/h3-convert/src/scenario.rs` (`Report::game_type_teams`), `crates/games/h1-store/src/level.rs` (`LevelInfo`, `preview_path`), `crates/extensions/game-core/src/new_maps.rs` (`store_packages`). Tests: `h3-map/src/level_info_tests.rs` (invented files; the disc tier reads the 11 multiplayer levels), `cmd-h1/src/h3_store_info.rs`, `h3-convert/src/scenario_tests.rs`, `h1-store/tests/it.rs`, `game-core/src/new_maps/tests.rs`.
+Code: `crates/games/h3-map/src/level_info.rs` (`LevelInfo`, `picture_jpeg`, `read_info`, `read_picture`), `crates/apps/cmd-h1/src/h3_store_info.rs` (`read`, `info_of`), `crates/games/h3-convert/src/scenario.rs` (`Report::game_type_teams`), `crates/games/h1-store/src/level.rs` (`LevelInfo`, `preview_path`), `crates/extensions/game-core/src/new_maps.rs` (`store_packages`). Tests: `h1-store/tests/it.rs` (`a_levels_picture_is_stored_as_a_bitmap_and_reads_back`), `game-core/src/new_maps/tests.rs` (`a_store_levels_map_picture_is_its_list_picture_over_preview_files`), `h3-map/src/level_info_tests.rs` (invented files; the disc tier reads the 11 multiplayer levels), `cmd-h1/src/h3_store_info.rs`, `h3-convert/src/scenario_tests.rs`, `h1-store/tests/it.rs`, `game-core/src/new_maps/tests.rs`.
 Switch: none.
 
 ```mermaid
@@ -14,8 +14,11 @@ flowchart LR
   menu --> entry["halo3/levels/&lt;stem&gt;.toml [info]"]
   teams --> entry
   menu --> jpg["halo3/levels/&lt;stem&gt;/preview.jpg"]
+  menu --> bitm["halo3\\level_pictures\\&lt;stem&gt;.bitm"]
   entry --> list[game_core::new_maps: the map list's entry]
   jpg --> list
+  bitm --> list
+  bitm --> map["the built map's bitm tag"]
 ```
 
 ## Where the disc keeps it
@@ -37,10 +40,15 @@ The eleven multiplayer levels each have both files. Campaign levels have a `.map
 |---|---|---|
 | `[info.names]`, by list language code | `levl` names | `new_maps::store_packages`: `[package] name` is the English one, `[list] name` the rest |
 | `[info.descriptions]` | `levl` descriptions | likewise |
-| `preview.jpg` in the level's folder | `mapi` JPEG, as it is | `h1_store::preview_path`: `preview.png` first, then `preview.jpg`; the list scales it to the 220x207 preview |
+| `halo3\level_pictures\<stem>.bitm` | `mapi` JPEG covered to 220x207 (`content::map_list::picture_rgba`), as a Halo 2 `bitm` (`h1_store::picture`) | the built map carries it; `new_maps` reads it first (below) |
+| `preview.jpg` in the level's folder | `mapi` JPEG, as it is | `h1_store::preview_path`: `preview.png` first, then `preview.jpg`; the list scales it to the 220x207 preview when the level has no `bitm` |
 | `[info] teams` (16 bytes) | the converted scenario | the list entry's team counts, below |
 
 A language the disc has no text for takes the English text in the list (`Entry::for_manifest`). A file the disc lacks or does not read is a printed note (`menu data: ...`) and the level is listed by its stem with Halo 1's generated card, never by a name made up. A Halo 1 level carries no `[info]` (it keeps its cards, `h2 h1 cards`); the entry's `info` is the place every game's import writes this data.
+
+## The picture in the map
+
+A built map has no slot of its own for a picture, so the import stores it as a bitmap tag, `halo3\level_pictures\<stem>` (`h1_store::picture::key`): one linear A8R8G8B8 image of 256x256 (`map::flat_bitmap`) with the 220x207 picture in its top-left corner and one sprite naming that corner. No tag names it, so a build adds it as a root of its own (`workspace::level_sandbox::build_file`, `SANDBOX_BUILD_VERSION` 8) and the map carries it. The map list's install (`new_maps::install`) reads the same tag from the store (`h1_store::picture::read`) before it looks at `preview.png` or `preview.jpg`; a level with no such tag (every Halo 1 level, a Halo 3 one imported before converter 86) keeps the files. The list reads the store, not a built image, because an image exists only after its level has been loaded once under a sandbox.
 
 ## Teams
 
