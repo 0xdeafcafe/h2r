@@ -264,6 +264,7 @@ pub mod volumes_gpu;
 #[cfg(feature = "gpu")]
 pub mod atmosphere;
 #[cfg(feature = "gpu")]
+pub mod cloud_fog;
 pub mod cloud_shadow;
 #[cfg(feature = "gpu")]
 pub mod sky_visibility;

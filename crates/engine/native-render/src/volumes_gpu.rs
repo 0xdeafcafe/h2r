@@ -486,12 +486,19 @@ impl Volumes {
                 .take(volumes::MAX_LIGHTS)
                 .collect();
             let cloud = volumes::cloud_shadow(device);
+            let live = volumes::live_sun(device);
+            // A cloud layer lowered to the ground is fog in this air
+            // (`cloud_fog`), on the live solve's floor or the level's.
+            let ground_fog = crate::cloud_fog::drawn_layer()
+                .zip(live.as_ref().and_then(|l| l.floor).or_else(crate::cloud_shadow::ground))
+                .and_then(|(layer, ground)| crate::cloud_fog::ground_fog(&layer, ground));
             let inputs = Inputs {
                 dials,
                 to_sun,
                 cascades: sun.is_some() && crate::sun_world::cascades_live(),
-                live: volumes::live_sun(device),
-                strength: crate::sun_live::scale() * light.map_or(1.0, |l| l.weight),
+                live,
+                ground_fog,
+                strength: crate::sun_live::scale() * light.map_or(1.0, |l| l.weight) * crate::cloud_shadow::sun_share(),
                 cloud: cloud.clone(),
                 local: local.is_some(),
                 lights,

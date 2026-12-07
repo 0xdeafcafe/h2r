@@ -213,6 +213,10 @@ pub struct EnvState {
     /// edits kept in the draft (`app::clouds::mirror`), reset when the map
     /// changes.
     pub cloud_live: Vec<String>,
+    /// The map's cloud layer was removed (`app::clouds::remove`): the
+    /// viewport draws none until Add, whatever the open map's tag still
+    /// holds before its next build. Reset when the map changes.
+    pub cloud_removed: bool,
     /// The map's script that moves the sun or the clouds, by map and the
     /// count of definitions read ([`scripted_by`]).
     pub scripted: Option<(String, usize, Option<String>)>,
@@ -604,6 +608,7 @@ pub fn ensure(app: &mut App) -> Result<String, String> {
         let env = &mut app.pairing.environment;
         env.map = Some(map.clone());
         env.cloud_undo.clear();
+        env.cloud_removed = false;
         env.history.clear();
         env.clouds_tag = None;
         env.world_tag = None;
@@ -635,6 +640,10 @@ fn seed(app: &mut App, map: &str) {
     if let Some(dir) = crate::play::look::sky_dir_here() {
         let generation = LOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         level_light::sky_light_package::ensure_in(map, generation, dir);
+        // The saved file's cloud fields are not the layer (`ensure` drops
+        // them from the draft): none stays over the layer as a render
+        // override Studio's panels do not show.
+        level_light::sky_light_package::drop_start_clouds();
     }
     put(app);
     sync_world(app);

@@ -434,8 +434,6 @@ pub struct ViewportView {
     cloud_sun: Option<[f32; 3]>,
     cloud_key: Option<Vec<u8>>,
     cloud_settled: u32,
-    /// The tag and world revisions the cloud state was last made the map's.
-    cloud_synced: Option<(u64, u64)>,
 }
 
 impl Default for ViewportView {
@@ -455,7 +453,6 @@ impl ViewportView {
             cloud_sun: None,
             cloud_key: None,
             cloud_settled: 0,
-            cloud_synced: None,
             modeling_rev: None,
             painted: Default::default(),
             native_models: None,
@@ -754,11 +751,9 @@ impl ViewportView {
         self.day = crate::app::environment::preview_now(app, std::time::Instant::now());
         // The cloud state the renderer reads is the open map's layer
         // (edits put theirs there as they are made).
-        let revs = (app.tags.rev(), app.session.world_rev());
-        if self.cloud_synced != Some(revs) {
-            crate::app::clouds::sync(app);
-            self.cloud_synced = Some(revs);
-        }
+        // Every frame: what the renderer reads is what the Clouds panels
+        // say (`clouds::drawn`), whichever route changed either.
+        crate::app::clouds::sync(app);
         self.cloud_sun = crate::app::sky_pick::lights(app, std::time::Instant::now()).map(|l| l.sun);
         self.level_inputs = level::Inputs::of(app, std::time::Instant::now());
         let prepared = {

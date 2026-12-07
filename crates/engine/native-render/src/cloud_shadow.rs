@@ -12,6 +12,12 @@
 //! | The sky term's cloud dimming | [`cover`], the layer's cover |
 //! | Slice 3's froxels (shafts through cloud gaps) | [`offer_to_volumes`]: the map and [`uv_rows`] through `volumes::CloudShadowBinding` |
 //!
+//! Where no map is read (Retail's neighbours Evolved, and Dynamic before
+//! its bundle has noted the BSP), and as a floor under it, the layer's
+//! cover dims the sun's whole direct term by [`sun_share`]: the sun's
+//! strength the arm, the cascades and the froxels take. Retail's own sun is
+//! not touched.
+//!
 //! A world point `p` reads the map where the sun's ray through it meets
 //! the map's plane (the layer's base): `exp(-strength * depth)`. The block
 //! a reader binds has strength 0, fully lit, unless the map was drawn in
@@ -132,19 +138,64 @@ pub fn offer_to_volumes(device: &wgpu::Device) {
     crate::volumes::offer_cloud_shadow(device, binding);
 }
 
+/// The layer's optical weight (`density * thickness`) the default layer
+/// has: the weight [`sun_share_of`] counts as 1.
+pub const REFERENCE_OPTICAL: f32 = 45.0;
+/// The share of the sun's direct light a full-cover layer takes away where
+/// no shadow map is read: a tenth gets through.
+pub const SUN_BLOCKED: f32 = 0.9;
+/// The same where the map is read (it takes the rest by place).
+pub const SUN_BLOCKED_MAPPED: f32 = 0.5;
+
+/// The share of the sun's direct light that gets through a layer of cover
+/// `cover` (0 to 1, `coverage` times `opacity`) and optical weight `optical`
+/// (`density * thickness`), 1 for clear sky: `1 - blocked * x^1.5` with `x`
+/// the cover scaled by the weight (a thin layer a quarter, a heavy one at
+/// most half as much again), `blocked` [`SUN_BLOCKED`] or, with a shadow
+/// map read, [`SUN_BLOCKED_MAPPED`]. Not finite: 1.
+pub fn sun_share_of(cover: f32, optical: f32, mapped: bool) -> f32 {
+    if !cover.is_finite() || !optical.is_finite() {
+        return 1.0;
+    }
+    let weight = (optical / REFERENCE_OPTICAL).clamp(0.25, 1.5);
+    let x = (cover.clamp(0.0, 1.0) * weight).clamp(0.0, 1.0);
+    let blocked = if mapped { SUN_BLOCKED_MAPPED } else { SUN_BLOCKED };
+    1.0 - blocked * x.powf(1.5)
+}
+
+/// [`sun_share_of`] for the layer drawn last frame ([`note_layer`]): 1 with
+/// no layer drawn. Every lighting that casts the live sun multiplies its
+/// strength by it (`gpu::sun_frame`).
+pub fn sun_share() -> f32 {
+    let s = state();
+    sun_share_of(s.cover, s.optical, fresh(&s))
+}
+
+/// The layer drawn this frame: its cover and optical weight. Called with
+/// `(0, 0)` when no layer draws, so a layer taken away dims nothing.
+pub fn note_layer(cover: f32, optical: f32) {
+    let mut s = state();
+    s.cover = if cover.is_finite() { cover.clamp(0.0, 1.0) } else { 0.0 };
+    s.optical = if optical.is_finite() { optical.max(0.0) } else { 0.0 };
+}
+
 /// What the frame knows of the map.
 struct State {
     /// The BSP's square ([`note_bounds`]); none: nothing drawn.
     square: Option<Square>,
-    /// The cloud layer's cover, 0 to 1 ([`note_cover`]).
+    /// The cloud layer's cover, 0 to 1 ([`note_layer`]).
     cover: f32,
+    /// The layer's optical weight, `density * thickness` ([`note_layer`]).
+    optical: f32,
+    /// The level's lowest z, with the square ([`note_bounds`]).
+    ground: Option<f32>,
     /// The frame the last band was drawn in, its sun and plane.
     drawn: Option<(u64, [f32; 3], f32)>,
     /// The next band.
     band: u32,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { square: None, cover: 0.0, drawn: None, band: 0 });
+static STATE: Mutex<State> = Mutex::new(State { square: None, cover: 0.0, optical: 0.0, ground: None, drawn: None, band: 0 });
 
 fn state() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
@@ -155,13 +206,36 @@ fn state() -> std::sync::MutexGuard<'static, State> {
 pub fn note_bounds(bounds: Option<[[f32; 3]; 2]>) {
     let mut s = state();
     s.square = bounds.map(|[lo, hi]| Square::over(lo, hi));
+    s.ground = bounds.map(|[lo, _]| lo[2]).filter(|z| z.is_finite());
     s.drawn = None;
+}
+
+/// [`note_bounds`] for a host that has the level's bounds but no live
+/// bounce (Studio's level view, `level_frame::Look::bounds`): noted when
+/// they differ from the last, so the map's freshness is not reset each
+/// frame. The live bounce's own note wins when it has one.
+pub fn note_level(bounds: [[f32; 3]; 2]) {
+    let square = Square::over(bounds[0], bounds[1]);
+    let same = {
+        let s = state();
+        s.square.is_some_and(|q| q.corner == square.corner && q.side == square.side) && s.ground == Some(bounds[0][2])
+    };
+    if !same {
+        note_bounds(Some(bounds));
+    }
+}
+
+/// The level's lowest z, from the bounds noted: the ground the low-cloud
+/// fog stands on ([`crate::cloud_fog`]).
+pub fn ground() -> Option<f32> {
+    state().ground
 }
 
 /// The cloud layer's cover this frame (`coverage` times its opacity), 0
 /// with no layer drawn.
 pub fn note_cover(cover: f32) {
-    state().cover = if cover.is_finite() { cover.clamp(0.0, 1.0) } else { 0.0 };
+    let optical = state().optical;
+    note_layer(cover, optical);
 }
 
 /// The cloud layer's cover while the map is fresh, else 0: what dims the
@@ -315,6 +389,9 @@ pub fn registered(device: &wgpu::Device) -> Arc<CloudShadowMap> {
 mod tests {
     use super::*;
 
+    /// The tests that note into the process-global state.
+    static TURN: Mutex<()> = Mutex::new(());
+
     /// A point under the sun's ray through a texel reads that texel,
     /// whatever its height under the plane; outside the square, none.
     #[test]
@@ -342,6 +419,46 @@ mod tests {
         }
         let d = square.draw_block(sun, 200.0);
         assert_eq!([d.map[0], d.map[1]], square.corner, "the draw's texel (0, 0) is the reader's uv (0, 0)");
+    }
+
+    /// Cloud cover blocks the sun: none at clear sky, most of it gone at
+    /// heavy cover, more with a heavier layer, and less where the shadow map
+    /// takes the rest.
+    #[test]
+    fn cover_dims_the_suns_direct_light() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        note_bounds(None);
+        let share = |cover, optical, mapped| sun_share_of(cover, optical, mapped);
+        assert_eq!(share(0.0, REFERENCE_OPTICAL, false), 1.0, "clear sky");
+        assert!((share(1.0, REFERENCE_OPTICAL, false) - (1.0 - SUN_BLOCKED)).abs() < 1e-6, "overcast: a tenth gets through");
+        assert!(share(0.9, REFERENCE_OPTICAL, false) < 0.25, "heavy cover: the direct term is mostly gone");
+        let (light, medium, heavy) = (share(0.35, REFERENCE_OPTICAL, false), share(0.7, REFERENCE_OPTICAL, false), share(1.0, REFERENCE_OPTICAL, false));
+        assert!(light > medium && medium > heavy, "more cover, less sun: {light} {medium} {heavy}");
+        assert!(share(0.5, 200.0, false) < share(0.5, 4.0, false), "a denser, thicker layer blocks more");
+        assert!(share(1.0, REFERENCE_OPTICAL, true) > share(1.0, REFERENCE_OPTICAL, false), "the map takes the rest where it is read");
+        assert_eq!(share(f32::NAN, 1.0, false), 1.0);
+        // The frame's note drives it, and taking the layer away restores the sun.
+        note_layer(1.0, REFERENCE_OPTICAL);
+        assert!(sun_share() < 0.2);
+        note_layer(0.0, 0.0);
+        assert_eq!(sun_share(), 1.0, "no layer drawn dims nothing");
+    }
+
+    /// A level's bounds noted from the host give the map its square and the
+    /// ground the low-cloud fog stands on; the same bounds again keep the map.
+    #[test]
+    fn the_hosts_level_bounds_give_the_map_its_square_and_the_fog_its_ground() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        note_bounds(None);
+        assert_eq!(ground(), None);
+        note_level([[-100.0, -50.0, 2.0], [100.0, 50.0, 30.0]]);
+        assert_eq!(ground(), Some(2.0));
+        assert!(state().square.is_some());
+        state().drawn = Some((7, [0.0, 0.0, 1.0], 100.0));
+        note_level([[-100.0, -50.0, 2.0], [100.0, 50.0, 30.0]]);
+        assert!(state().drawn.is_some(), "the same bounds do not reset the map's freshness");
+        note_bounds(None);
+        assert_eq!(ground(), None);
     }
 
     #[test]

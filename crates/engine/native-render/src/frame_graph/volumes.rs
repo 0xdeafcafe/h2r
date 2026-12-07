@@ -46,8 +46,8 @@ fn lights_of(scene: &FrameScene, choice: &crate::light_choice::LightChoice, view
 }
 
 /// The volumetrics stage of each game view with a usable camera, by the
-/// index of the op it follows; none unless `lighting` is Dynamic and
-/// `vol.on` ([`crate::volumes::runs`]).
+/// index of the op it follows; none unless `lighting` is Evolved or
+/// Dynamic and `vol.on` ([`crate::volumes::runs`]).
 pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, lighting: Lighting) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
     if !crate::volumes::runs(lighting) {
         return Vec::new();
@@ -155,11 +155,11 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_planned_but_under_dynamic() {
+    fn nothing_is_planned_under_retail_or_without_a_camera() {
         let scene = Arc::new(FrameScene::default());
         let cameras = Cameras::of(&scene, None);
         let ops = vec![stage(Slot::Opaque, 0)];
-        for lighting in [Lighting::Retail, Lighting::Vibey] {
+        for lighting in [Lighting::Retail] {
             assert!(plan(&ops, &cameras, &scene, lighting).is_empty(), "{lighting:?}");
         }
         assert!(plan(&ops, &cameras, &scene, Lighting::Dynamic).is_empty(), "no camera for the view, no stage");
