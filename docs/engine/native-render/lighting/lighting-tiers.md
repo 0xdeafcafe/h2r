@@ -58,7 +58,7 @@ BSPs is over 51% covered.
 | Bundle bytes a BSP, Quest | 48 MB (**Design**) | the same picker, with `shade` capped at 2x |
 | A layer's edge | 4096 texels | the picker clamps a page's density to it |
 | Bake footprint | 12 GiB, not raised ([lab-bakes.md](../../../apps/cli/lab-bakes.md)) | the transport sets the peak, 6.8 GB on 05a; this design adds under 200 MB |
-| Working memory a page group | `bsp::GROUP_BYTES`, 384 MiB | the shade step runs a page at a time after its group's paths, outside `bsp::group_bytes`: about 40 bytes a shade texel while the page is worked, then 2 bytes a texel a sun held to the end |
+| Working memory a page group | `bsp::GROUP_BYTES`, 384 MiB | the shade step runs a page at a time after its group's paths, a strip of rows at a time, in `bsp::group_bytes` as `shade::WORK_BYTES` (112 MiB) whatever the page's size; its layers, 2 bytes a shade texel a sun, are the bundle's |
 | Bake time a BSP | the transport's, about 110 s on 05a BSP 0 | the new steps add under 5 s (**Estimate**, "The shade layer") |
 
 In VR the Retail and Vibey tiers add one texture fetch a lit pixel and no
@@ -123,11 +123,12 @@ Built in `shade::bake_page`, a page at a time, each sun alone:
 |---|---|
 | A shade texel's receiver is its centre on the page triangle whose UVs hold it, the last of several | `shade::rasterise` |
 | A hard ray lifts by `SunParams::lift` along the triangle's own normal; facing away by the smooth normal is blocked at `t` 0 | `shade::ray` |
-| A first hit that is a back face nearer than one page texel (at most `sun::MAX_VOID_DISTANCE`) is void; the texel takes most of its chart neighbours' answers, as `sun::fill_void` does | `shade::outcome`, `shade::fill_void` |
+| A first hit that is a back face nearer than one page texel (at most `sun::MAX_VOID_DISTANCE`) is void; the texel takes most of its chart neighbours' answers, spreading `shade::VOID_PASSES` (4) rings at most, then blocked at contact | `shade::outcome`, `shade::fill_void` |
 | A back face farther off: the ray started inside a solid, which is contact, `t` 0, so a wall's foot draws hard | `shade::outcome` |
-| A bisect ray that is void counts as blocked at contact | `shade::sun_layer` |
+| A bisect ray that is void counts as blocked at contact | `shade::bisect` |
+| A page is worked a strip of rows at a time, each strip with the apron its steps read (gutter passes, the thin rule's page rows, the distance search and its pairs, the void fill), so the layer is the whole page's bit for bit; a strip holds at most `shade::WORK_BYTES`, 4096-wide layers in strips of 61 rows or more | `shade::bake_at`, `shade::Spans`, `strips_give_the_whole_page`, `a_layer_at_the_edge_cap_is_worked_within_its_bytes` |
 | Distance and penumbra take the nearest edge point of the texel's own chart | `shade::Buckets` |
-| A soft texel past `SPREAD` takes `V` bilinear over its chart's page texels; a thin caster's soft texels take their page texel's own `V`, so the page texel's mean is kept | `shade::sun_layer`, `shade::v_at` |
+| A soft texel past `SPREAD` takes `V` bilinear over its chart's page texels; a thin caster's soft texels take their page texel's own `V`, so the page texel's mean is kept | `shade::sun_strip`, `shade::v_at` |
 | A thin-caster candidate (its mean parts from `V` by over 0.1) stands only if a stratified trace agrees: 16 rays over the disc on a Fibonacci spiral from each of its 16 footprint points. `V`'s 64 rays give each footprint point four in one quarter of the disc, so at an edge the layer resolves `V` errs by up to 0.2, and taken alone it makes about one edge texel in eight soft and widens the drawn penumbra by a third | `shade::recheck` |
 | A soft texel stores `p` as 255 and no other does, so a halved layer knows its soft texels | `shade::halve` |
 | Uncovered texels of the crop take their neighbours' over the gutter (`finish::GUTTER` page texels) | `shade::fill_gutter` |
