@@ -36,6 +36,7 @@ fn install(game: &Game, fake: &Shared) {
         method::VR_RECORDINGS,
         method::VR_REPLAY,
         method::VR_REPLAY_STOP,
+        method::VR_CAPTURE,
     ] {
         let fake = Arc::clone(fake);
         game.agent.add_method(name, Access::Act, move |params| {
@@ -67,6 +68,21 @@ fn install(game: &Game, fake: &Shared) {
                 }
                 method::VR_REPLAY => {
                     return Ok(json!({"file": params["file"], "samples": 3, "span_s": 1.5, "speed": 1.0}));
+                }
+                method::VR_CAPTURE => {
+                    // A two pixel picture where the capture was asked to put it.
+                    let out = params["out"].as_str().unwrap_or_default().to_owned();
+                    let mut png = Vec::new();
+                    {
+                        let mut enc = png::Encoder::new(&mut png, 2, 1);
+                        enc.set_color(png::ColorType::Rgba);
+                        enc.set_depth(png::BitDepth::Eight);
+                        let mut w = enc.write_header().unwrap();
+                        w.write_image_data(&[255, 0, 0, 255, 0, 0, 255, 255]).unwrap();
+                    }
+                    std::fs::write(&out, png).unwrap();
+                    return Ok(json!({"path": out, "size": [2, 1], "view": params["view"], "present": 1,
+                        "epoch": 1, "pose_id": 5, "fov_deg": params["fov_deg"], "projection": params["projection"]}));
                 }
                 method::VR_REPLAY_STOP => {
                     return Ok(json!({"playing": false, "file": "session-2", "posted": 3, "total": 3,
@@ -186,6 +202,37 @@ fn a_synthetic_pose_is_one_pose_set_with_the_head_and_both_hands() {
         (q[1] - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5 && (q[3] - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5,
         "{q:?}"
     );
+}
+
+#[test]
+fn a_wide_shot_is_one_wide_capture_and_the_panel_names_its_lens() {
+    let (_t, _game, mut app, mut play, fake) = setup("vr-wide");
+    let mut api = crate::api::Api::new();
+    let gv = studio_proto::method::GAME_VR;
+    // The API's own defaults: a 150 degree fisheye, level, no HUD.
+    api.call(&mut app, gv, json!({"op": "capture", "view": "wide"})).unwrap();
+    until(&mut play, &mut app, "the wide shot shown", |p, _| p.vr.shot.is_some());
+    let sent = fake.lock().unwrap().calls.iter().find(|c| c.0 == method::VR_CAPTURE).cloned().unwrap().1;
+    assert_eq!((sent["view"].as_str(), sent["projection"].as_str(), sent["size"].clone()), (Some("wide"), Some("fisheye"), json!([2560, 1440])));
+    assert_eq!((sent["fov_deg"].as_f64(), sent["level"].as_bool(), sent["hud"].as_bool()), (Some(150.0), Some(true), Some(false)));
+    assert!(sent["out"].as_str().unwrap().contains("studio-vr-wide"), "{sent}");
+    assert!(sent.get("max_px").is_none_or(Value::is_null), "{sent}");
+    let shot = play.vr.shot.as_ref().unwrap();
+    assert_eq!((shot.size, shot.view.as_str()), ([2, 1], "wide (fisheye 150 deg)"));
+    // Named settings go through; one the game would refuse is refused here.
+    api.call(&mut app, gv, json!({"op": "capture", "view": "wide", "projection": "panini", "fov_deg": 120, "size": [1920, 1080], "level": false, "hud": true})).unwrap();
+    until(&mut play, &mut app, "the second shot shown", |p, _| p.vr.shot.as_ref().is_some_and(|s| s.rev == 2));
+    let calls = fake.lock().unwrap().calls.clone();
+    let second = &calls.iter().filter(|c| c.0 == method::VR_CAPTURE).nth(1).unwrap().1;
+    assert_eq!((second["projection"].as_str(), second["fov_deg"].as_f64(), second["level"].as_bool(), second["hud"].as_bool()), (Some("panini"), Some(120.0), Some(false), Some(true)));
+    let err = api.call(&mut app, gv, json!({"op": "capture", "view": "wide", "projection": "panini", "fov_deg": 180})).unwrap_err();
+    assert!(err.message.contains("panini"), "{}", err.message);
+    // An eye view carries none of it.
+    api.call(&mut app, gv, json!({"op": "capture", "view": "left"})).unwrap();
+    until(&mut play, &mut app, "the eye shot shown", |p, _| p.vr.shot.as_ref().is_some_and(|s| s.rev == 3));
+    let calls = fake.lock().unwrap().calls.clone();
+    let eye = &calls.iter().filter(|c| c.0 == method::VR_CAPTURE).nth(2).unwrap().1;
+    assert!(eye["fov_deg"].is_null() && eye["size"].is_null(), "{eye}");
 }
 
 #[test]

@@ -13,6 +13,7 @@ pub mod frame_writer;
 #[cfg(feature = "gpu")]
 pub mod vr_cull_snapshot;
 pub mod vr_capture;
+pub mod vr_wide;
 pub mod vr_rig;
 pub mod vr_body;
 pub mod menu_panel;

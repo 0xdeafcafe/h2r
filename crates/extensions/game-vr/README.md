@@ -11,7 +11,7 @@ The headset's side of our additions to the game: the head pose server and the ey
 - Head: `src/head_pose_server.rs` (and `head_pose_page.html`), `head_pose_adb.rs`, `head_look_glue.rs`, `head_audio.rs`, `head_testcard.rs`, `xr_projection.rs`.
 - The eye stream: `src/head_eyes.rs` and `src/head_eyes/`, `render_record.rs`.
 - Hands: `src/hand_aim_glue.rs`, `hand_authority.rs`, `hand_interact.rs`, `shield_hand.rs`, `grunt_carry_glue.rs`, `pickup_cue.rs`, `aim_hit.rs`.
-- Rig and capture: `src/vr_rig.rs`, `vr_grip.rs`, `vr_capture.rs`, `frame_writer.rs`, `vr_cull_snapshot.rs` (`vr.cull_snapshot`).
+- Rig and capture: `src/vr_rig.rs`, `vr_grip.rs`, `vr_capture.rs`, `vr_wide.rs` (`vr.capture {view: "wide"}`), `frame_writer.rs`, `vr_cull_snapshot.rs` (`vr.cull_snapshot`).
 
 ## Features
 

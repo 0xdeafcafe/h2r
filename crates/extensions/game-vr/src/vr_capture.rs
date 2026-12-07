@@ -303,6 +303,7 @@ impl Ask {
                 present,
                 epoch,
                 pose_id,
+                ..Default::default()
             })
         })();
         self.fill(done);

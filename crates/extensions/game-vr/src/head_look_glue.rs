@@ -402,10 +402,11 @@ fn vr_pose_set(params: VrPoseSetParams) -> Result<VrPoseSetReply, String> {
 /// `vr.capture`: arms the eye read and defers the reply to its answer.
 fn vr_capture_arm(params: VrCaptureParams, ctx: &mut agent::GameCtx<'_>) -> Result<serde_json::Value, RpcError> {
     use crate::vr_capture::View;
-    let view = View::parse(&params.view).ok_or_else(|| invalid("`view` is eyes, left or right"))?;
+    let wide = params.wide().map_err(invalid)?;
+    let view = View::parse(&params.view).or(wide.map(|_| View::Eyes)).ok_or_else(|| invalid("`view` is eyes, left, right or wide"))?;
     #[cfg(not(feature = "gpu"))]
     {
-        let _ = (view, ctx);
+        let _ = (view, wide, ctx);
         Err(RpcError::new(code::UNAVAILABLE, "this build has no renderer"))
     }
     #[cfg(feature = "gpu")]
@@ -421,6 +422,9 @@ fn vr_capture_arm(params: VrCaptureParams, ctx: &mut agent::GameCtx<'_>) -> Resu
                 .join("frames")
                 .join(format!("vr-{}-{}.png", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed) + 1)),
         };
+        if let Some(shot) = wide {
+            return vr_wide_arm(shot, path, ctx);
+        }
         let slot = crate::vr_capture::arm_shrunk(view, path, params.max_px.unwrap_or(0)).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
         let started = std::time::Instant::now();
         // The answer comes from the slot (a frame's, or the ask's own
@@ -434,6 +438,29 @@ fn vr_capture_arm(params: VrCaptureParams, ctx: &mut agent::GameCtx<'_>) -> Resu
         });
         Ok(serde_json::Value::Null)
     }
+}
+
+/// `vr.capture {view: "wide"}`: asks the renderer for the cube faces from the
+/// head's centre eye and defers the reply to the PNG (`crate::vr_wide`).
+#[cfg(feature = "gpu")]
+fn vr_wide_arm(shot: agent_proto_vr::WideShot, path: std::path::PathBuf, ctx: &mut agent::GameCtx<'_>) -> Result<serde_json::Value, RpcError> {
+    let pose = native_render::immersive::latch()
+        .ok_or_else(|| RpcError::new(code::UNAVAILABLE, "no headset pose is held; post one with vr.pose.set"))?;
+    let at = crate::vr_wide::Pose {
+        centre: agent_proto_vr::wide::centre_eye([pose.eyes[0].1, pose.eyes[1].1]),
+        head_q: pose.head.0,
+        epoch: pose.epoch,
+        id: pose.id,
+    };
+    let slot = crate::vr_wide::arm(shot, path, at).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
+    let started = std::time::Instant::now();
+    ctx.defer_host_wall(crate::vr_wide::WAIT + std::time::Duration::from_secs(5), move || {
+        crate::vr_wide::poll(&slot, started.elapsed()).map(|done| match done {
+            Ok(reply) => serde_json::to_value(reply).map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string())),
+            Err(why) => Err(RpcError::new(code::UNAVAILABLE, why)),
+        })
+    });
+    Ok(serde_json::Value::Null)
 }
 
 /// `vr.scale` and `vr.scale.set`: the world scale in force, after the

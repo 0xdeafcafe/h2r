@@ -742,20 +742,85 @@ impl PlayUi {
                 hands: pose.hands,
             }));
         }
-        for view in ["eyes", "left", "right"] {
-            ui.same_line();
-            if ui.button(format!("Capture {view}##vr-{view}")) {
-                self.play.request(R::Vr(VrOp::Capture(view.into())));
-            }
-        }
+        ui.same_line();
+        self.vr_screenshot(ui);
         self.vr_replay(ui);
         if let Some(shot) = self.play.vr.shot.as_ref()
             && let Some(tex) = self.game_view.vr_shot(shot, gpu)
         {
-            let wide = ui.content_region_avail()[0].max(64.0);
+            let across = ui.content_region_avail()[0].max(64.0);
             let [w, h] = shot.size;
-            ui.image(tex, [wide, wide * h as f32 / w.max(1) as f32]);
+            ui.image(tex, [across, across * h as f32 / w.max(1) as f32]);
             ui.text_disabled(format!("{} {}x{}", shot.view, w, h));
+            if super::controls::action(ui, "Reveal in Finder", "vr-shot-reveal") {
+                self.play.vr.reveal_shot();
+            }
+            ui.same_line();
+            if super::controls::action(ui, "Copy", "vr-shot-copy") {
+                self.play.vr.copy_shot();
+            }
+        }
+    }
+
+    /// The Screenshot menu: a wide shot from the head's centre eye (a
+    /// fisheye by default, one picture, no lens split) or the eyes as the
+    /// headset draws them, and the wide shot's settings, which are kept.
+    /// F12 takes a wide shot while the VR section's window has focus
+    /// (docs/apps/studio/game-view.md, "Enable VR").
+    fn vr_screenshot(&mut self, ui: &Ui) {
+        use agent_proto_vr::Projection;
+        use dear_imgui_rs::{FocusedFlags, MouseButton};
+        use play::pair::Request as R;
+        use play::vr::VrOp;
+        let busy = self.play.vr.busy();
+        let mut wide = self.play.vr.wide();
+        let mut take_wide = !busy
+            && !ui.io().want_text_input()
+            && ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS)
+            && ui.is_key_pressed_with_repeat(Key::F12, false);
+        let mut eyes = None;
+        {
+            let _off = ui.begin_disabled_with_cond(busy);
+            let menu = super::controls::menu(ui, "Screenshot", "vr-shot", "Take a picture of what the game draws for the headset (F12: a wide shot)");
+            if let Some(_menu) = menu {
+                take_wide |= ui.selectable(format!("Wide shot ({})##vr-shot-wide", wide.projection.name()));
+                for (label, view) in [("Eyes", "eyes"), ("Left", "left"), ("Right", "right")] {
+                    if ui.selectable(format!("{label}##vr-shot-{view}")) {
+                        eyes = Some(view);
+                    }
+                }
+                ui.separator();
+                ui.text_disabled("Wide shot settings");
+                ui.set_next_item_width(220.0);
+                ui.slider_config("Field of view (deg)##vr-wide-fov", 90.0, wide.projection.max_fov_deg()).build(&mut wide.fov_deg);
+                if let Some(_combo) = theme::combo(ui, "Projection", wide.projection.name(), 160.0) {
+                    for p in Projection::ALL {
+                        if ui.selectable_config(p.name()).selected(p == wide.projection).build() {
+                            wide.projection = p;
+                        }
+                    }
+                }
+                let size = format!("{} x {}", wide.size[0], wide.size[1]);
+                if let Some(_combo) = theme::combo(ui, "Size", &size, 160.0) {
+                    for s in play::vr::WIDE_SIZES {
+                        if ui.selectable_config(format!("{} x {}", s[0], s[1])).selected(s == wide.size).build() {
+                            wide.size = s;
+                        }
+                    }
+                }
+                theme::checkbox(ui, "Level horizon##vr-wide-level", &mut wide.level);
+                theme::checkbox(ui, "HUD in the picture##vr-wide-hud", &mut wide.hud);
+            }
+        }
+        self.play.vr.set_wide(wide);
+        if !ui.is_mouse_down(MouseButton::Left) {
+            self.play.vr.flush_wide();
+        }
+        if take_wide {
+            let settings = self.play.vr.wide();
+            self.play.request(R::Vr(VrOp::CaptureWide(settings)));
+        } else if let Some(view) = eyes {
+            self.play.request(R::Vr(VrOp::Capture(view.into())));
         }
     }
 
