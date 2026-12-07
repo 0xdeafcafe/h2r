@@ -14,6 +14,11 @@
 //! `bitmap.sequence.set` and `bitmap.sprite.*` edit its sequences and
 //! sprites (the sprite editor, which also moves the tag),
 //! `bitmap.spans` shows the stored bytes an edit changes.
+//!
+//! The Bitmaps tab's editor (docs/apps/studio/texture-editor.md) adds
+//! `bitmap.move` (the selection moved or copied), `bitmap.adjust.preview`
+//! (an adjustment shown on the canvas before it is made) and `bitmap.save`
+//! (an image into a package as a `raw` patch).
 
 use std::path::PathBuf;
 
@@ -103,10 +108,31 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::BITMAP_ADJUST,
-        "One of `invert` (true), `levels` ({black, white, gamma}: 0 <= black < white <= 1, gamma in (0, 10]) or `hsv` ({hue in degrees, saturation and value as multipliers}) over `rect` (the whole layer by default) on `channels`. One undo step",
-        r#"{"bitmap":"string","image?":"integer","face?":"integer","slice?":"integer","invert?":"boolean","levels?":"{black?,white?,gamma?}","hsv?":"{hue?,saturation?,value?}","rect?":"{x,y,w,h}","channels?":"string"}"#,
+        "One adjustment over `rect` (the whole layer by default) on `channels`: `invert` (true), `levels` ({black, white, gamma}: 0 <= black < white <= 1, gamma in (0, 10]), `hsv` ({hue in degrees, saturation and value as multipliers}), `brightness_contrast` ({brightness -1 to 1, contrast -1 to under 1}), `tint` ({color [r,g,b] or #rrggbb, amount 0 to 1}: the grey times the colour, mixed in), `blur` ({radius 1 to 64, wrap?}: the box mean, colour weighted by alpha; `wrap` reads across the opposite edge) or `sharpen` ({amount 0 to 10, radius?, wrap?}: unsharp mask). One undo step",
+        r#"{"bitmap":"string","image?":"integer","face?":"integer","slice?":"integer","invert?":"boolean","levels?":"{black?,white?,gamma?}","hsv?":"{hue?,saturation?,value?}","brightness_contrast?":"{brightness?,contrast?}","tint?":"{color,amount?}","blur?":"{radius,wrap?}","sharpen?":"{amount?,radius?,wrap?}","rect?":"{x,y,w,h}","channels?":"string"}"#,
         r#"{"bitmap":"string","layer":"string","dirty":"{x,y,w,h}|null","tiles":"integer","edited":"boolean"}"#,
         r#"{"bitmap":"floor","invert":true,"channels":"rgb"}"#,
+    ),
+    def(
+        m::BITMAP_ADJUST_PREVIEW,
+        "Show an adjustment (bitmap.adjust's params) on the window's canvas as it would be, without editing: no undo step, the layer and the level view unchanged until bitmap.adjust (or the window's Apply) makes it. Answers the pixels it would change and each channel's mean there before and after. `clear` (true, no other params needed) stops showing one",
+        r#"{"bitmap?":"string","image?":"integer","face?":"integer","slice?":"integer","invert?":"boolean","levels?":"{black?,white?,gamma?}","hsv?":"{hue?,saturation?,value?}","brightness_contrast?":"{brightness?,contrast?}","tint?":"{color,amount?}","blur?":"{radius,wrap?}","sharpen?":"{amount?,radius?,wrap?}","rect?":"{x,y,w,h}","channels?":"string","clear?":"boolean"}"#,
+        r#"{"showing":"boolean","bitmap?":"string","layer?":"string","kind?":"string","rect?":"{x,y,w,h}|null","before?":"[r,g,b,a]","after?":"[r,g,b,a]"}"#,
+        r#"{"bitmap":"floor","blur":{"radius":1}}"#,
+    ),
+    def(
+        m::BITMAP_MOVE,
+        "Move the pixels of `rect` by `by` ([dx, dy]) or to `to` ([x, y], the new top left), whole pixels, leaving `fill` (default transparent black) where they were; with `copy` they stay too. What lands off the layer is dropped. The window's selection, when it is `rect`, follows the pixels. One undo step (none for a move by nothing)",
+        r#"{"bitmap":"string","image?":"integer","face?":"integer","slice?":"integer","rect":"{x,y,w,h}","by?":"[dx,dy]","to?":"[x,y]","copy?":"boolean","fill?":"[r,g,b,a?]|#rrggbb[aa]"}"#,
+        r#"{"bitmap":"string","layer":"string","dirty":"{x,y,w,h}|null","tiles":"integer","edited":"boolean","moved_to":"{x,y,w,h}|null"}"#,
+        r#"{"bitmap":"floor","rect":{"x":0,"y":0,"w":2,"h":2},"by":[1,1]}"#,
+    ),
+    def(
+        m::BITMAP_SAVE,
+        "Save image `image` (default 0; its first face and slice, a 2D image) as painted into `package` (default the edit target, else `scratch`): its pixels as `sources/<name>.png` (`sources/<name>.image<n>.png` for another image) and one `raw` patch for the tag in the edit strip's scope; a second save rewrites the PNG and keeps the patch. The package's `bitmap` builder writes the picture as one ARGB8888 image without mips. The map's own save (doc.save) is apart",
+        r#"{"bitmap":"string","image?":"integer","package?":"string"}"#,
+        r#"{"bitmap":"string","image":"integer","package":"string","patch":"string","source":"string","width":"integer","height":"integer"}"#,
+        r#"{"bitmap":"floor"}"#,
     ),
     def(
         m::BITMAP_CHANNEL_COPY,
@@ -624,6 +650,82 @@ pub fn diff(app: &App) -> Value {
     })
 }
 
+/// The one adjustment `bitmap.adjust` and `bitmap.adjust.preview` name.
+fn adjust_of(p: &P) -> Result<Adjust, RpcError> {
+    let invert = p.bool("invert")?;
+    let given: Vec<&str> = [
+        "levels",
+        "hsv",
+        "brightness_contrast",
+        "tint",
+        "blur",
+        "sharpen",
+    ]
+    .into_iter()
+    .filter(|k| p.has(k))
+    .collect();
+    let radius = |v: &Value, default: Option<u32>| -> Result<u32, RpcError> {
+        match v.get("radius").filter(|r| !r.is_null()) {
+            None => default.ok_or_else(|| bad("radius is required")),
+            Some(r) => r
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or_else(|| bad("radius: a whole number")),
+        }
+    };
+    let flag = |v: &Value, k: &str| -> Result<bool, RpcError> {
+        match v.get(k).filter(|r| !r.is_null()) {
+            None => Ok(false),
+            Some(b) => b.as_bool().ok_or_else(|| bad(format!("{k}: true or false"))),
+        }
+    };
+    let adjust = match (invert, given.as_slice()) {
+        (true, []) => Adjust::Invert,
+        (false, [k]) => {
+            let v = p.get(k).expect("given");
+            match *k {
+                "levels" => Adjust::Levels {
+                    black: opt_num(v, "black")?.unwrap_or(0.0),
+                    white: opt_num(v, "white")?.unwrap_or(1.0),
+                    gamma: opt_num(v, "gamma")?.unwrap_or(1.0),
+                },
+                "hsv" => Adjust::Hsv {
+                    hue: opt_num(v, "hue")?.unwrap_or(0.0),
+                    saturation: opt_num(v, "saturation")?.unwrap_or(1.0),
+                    value: opt_num(v, "value")?.unwrap_or(1.0),
+                },
+                "brightness_contrast" => Adjust::BrightnessContrast {
+                    brightness: opt_num(v, "brightness")?.unwrap_or(0.0),
+                    contrast: opt_num(v, "contrast")?.unwrap_or(0.0),
+                },
+                "tint" => {
+                    let c = color_of(v.get("color").ok_or_else(|| bad("tint: color is required"))?)?;
+                    Adjust::Tint {
+                        color: [c[0], c[1], c[2]],
+                        amount: opt_num(v, "amount")?.unwrap_or(1.0),
+                    }
+                }
+                "blur" => Adjust::Blur {
+                    radius: radius(v, None)?,
+                    wrap: flag(v, "wrap")?,
+                },
+                _ => Adjust::Sharpen {
+                    amount: opt_num(v, "amount")?.unwrap_or(1.0),
+                    radius: radius(v, Some(1))?,
+                    wrap: flag(v, "wrap")?,
+                },
+            }
+        }
+        _ => {
+            return Err(bad(
+                "give exactly one of invert, levels, hsv, brightness_contrast, tint, blur, sharpen",
+            ));
+        }
+    };
+    adjust.validate().map_err(|e| bad(e.to_string()))?;
+    Ok(adjust)
+}
+
 fn call(app: &mut App, method: &str, p: &P) -> Reply {
     app.sync_textures();
     match method {
@@ -993,24 +1095,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::BITMAP_ADJUST => {
             let tag = bitmap(app, p)?;
             let l = layer(p)?;
-            let invert = p.bool("invert")?;
-            let levels = p.get("levels");
-            let hsv = p.get("hsv");
-            let adjust = match (invert, levels, hsv) {
-                (true, None, None) => Adjust::Invert,
-                (false, Some(v), None) => Adjust::Levels {
-                    black: opt_num(v, "black")?.unwrap_or(0.0),
-                    white: opt_num(v, "white")?.unwrap_or(1.0),
-                    gamma: opt_num(v, "gamma")?.unwrap_or(1.0),
-                },
-                (false, None, Some(v)) => Adjust::Hsv {
-                    hue: opt_num(v, "hue")?.unwrap_or(0.0),
-                    saturation: opt_num(v, "saturation")?.unwrap_or(1.0),
-                    value: opt_num(v, "value")?.unwrap_or(1.0),
-                },
-                _ => return Err(bad("give exactly one of invert, levels, hsv")),
-            };
-            adjust.validate().map_err(|e| bad(e.to_string()))?;
+            let adjust = adjust_of(p)?;
             edit(
                 app,
                 tag,
@@ -1022,6 +1107,114 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     channels: channels(p)?,
                 },
             )
+        }
+        m::BITMAP_ADJUST_PREVIEW => {
+            if p.bool("clear")? {
+                run(app, BitmapAction::Preview(None))?;
+                return Ok(json!({ "showing": false }));
+            }
+            let tag = bitmap(app, p)?;
+            let l = layer(p)?;
+            let adjust = adjust_of(p)?;
+            let kind = adjust.name();
+            let op = BitmapOp::Adjust {
+                layer: l,
+                adjust,
+                rect: opt_rect(p)?,
+                channels: channels(p)?,
+            };
+            run(app, BitmapAction::Preview(Some((tag, op.clone()))))?;
+            let open = &app.textures.open[&tag];
+            let (after, dirty) = open.bitmap.preview(&op).map_err(|e| bad(e.to_string()))?;
+            let before = &open
+                .bitmap
+                .layer(l)
+                .ok_or_else(|| bad(format!("the bitmap has no layer {l}")))?
+                .canvas;
+            let means = crate::app::texture_editor::preview_means(before, &after, dirty);
+            Ok(json!({
+                "showing": true,
+                "bitmap": super::scenario::tag_id(tag),
+                "layer": layer_name(l),
+                "kind": kind,
+                "rect": (!dirty.is_empty()).then(|| rect_json(dirty)),
+                "before": means["before"],
+                "after": means["after"],
+            }))
+        }
+        m::BITMAP_MOVE => {
+            let tag = bitmap(app, p)?;
+            let l = layer(p)?;
+            let rect = rect_of(p.get("rect").ok_or_else(|| bad("rect is required"))?)?;
+            let pair = |k: &str| -> Result<Option<[i64; 2]>, RpcError> {
+                match p.get(k) {
+                    None => Ok(None),
+                    Some(v) => match v.as_array().map(Vec::as_slice) {
+                        Some([x, y]) => match (x.as_i64(), y.as_i64()) {
+                            (Some(x), Some(y)) => Ok(Some([x, y])),
+                            _ => Err(bad(format!("{k}: [x, y] whole numbers"))),
+                        },
+                        _ => Err(bad(format!("{k}: [x, y]"))),
+                    },
+                }
+            };
+            let by = match (pair("by")?, pair("to")?) {
+                (Some(by), None) => by,
+                (None, Some(to)) => [to[0] - i64::from(rect.x), to[1] - i64::from(rect.y)],
+                _ => return Err(bad("give by ([dx, dy]) or to ([x, y]), one of them")),
+            };
+            let by = [
+                i32::try_from(by[0]).map_err(|_| bad("by: too far"))?,
+                i32::try_from(by[1]).map_err(|_| bad("by: too far"))?,
+            ];
+            let fill = match p.get("fill") {
+                Some(v) => color_of(v)?,
+                None => [0; 4],
+            };
+            let mut out = edit(
+                app,
+                tag,
+                l,
+                BitmapOp::Move {
+                    layer: l,
+                    rect,
+                    by,
+                    copy: p.bool("copy")?,
+                    fill,
+                },
+            )?;
+            let bounds = app.textures.open[&tag]
+                .bitmap
+                .layer(l)
+                .map(|x| x.canvas.bounds());
+            let moved = bounds.and_then(|b| {
+                bitmap_edit::place(
+                    b,
+                    i64::from(rect.x) + i64::from(by[0]),
+                    i64::from(rect.y) + i64::from(by[1]),
+                    rect.w,
+                    rect.h,
+                )
+            });
+            out["moved_to"] = moved.map_or(Value::Null, |(d, _)| rect_json(d));
+            Ok(out)
+        }
+        m::BITMAP_SAVE => {
+            let tag = bitmap(app, p)?;
+            let image = p.opt_usize("image")?.unwrap_or(0);
+            let package = p.opt_str("package")?.map(str::to_owned);
+            let s = app
+                .save_bitmap_to_package(tag, image, package.as_deref())
+                .map_err(|e| err(code::REFUSED, e))?;
+            Ok(json!({
+                "bitmap": super::scenario::tag_id(tag),
+                "image": image,
+                "package": s.package,
+                "patch": s.patch,
+                "source": s.source,
+                "width": s.width,
+                "height": s.height,
+            }))
         }
         m::BITMAP_CHANNEL_COPY => {
             let tag = bitmap(app, p)?;

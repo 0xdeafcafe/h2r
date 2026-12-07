@@ -678,6 +678,10 @@ pub mod method {
     pub const BITMAP_SPRITE_REMOVE: &str = "bitmap.sprite.remove";
     pub const BITMAP_CHANNEL_COPY: &str = "bitmap.channel_copy";
     pub const BITMAP_TURN: &str = "bitmap.turn";
+    // The Bitmaps tab's editor (docs/apps/studio/texture-editor.md).
+    pub const BITMAP_MOVE: &str = "bitmap.move";
+    pub const BITMAP_ADJUST_PREVIEW: &str = "bitmap.adjust.preview";
+    pub const BITMAP_SAVE: &str = "bitmap.save";
 
     // Image generation (docs/apps/studio/agent-api/agent-api.md, "Generating images").
     pub const IMAGE_GENERATE: &str = "image.generate";

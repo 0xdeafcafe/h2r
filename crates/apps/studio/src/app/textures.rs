@@ -34,8 +34,8 @@ use std::path::{Path, PathBuf};
 use assets::encode::{Dirty, PixelRect, Planes, Span};
 use assets::write::{Class, Edit, Reshape, plan_image};
 use bitmap_edit::{
-    Applied, Bitmap, BitmapOp, Brush, Canvas, Channels, LayerId, Rect, decode_png, encode_png,
-    resample,
+    Applied, Bitmap, BitmapOp, Brush, Canvas, Channels, LayerId, Rect, View, decode_png,
+    encode_png, place, resample,
 };
 use map::TagId;
 use scenario_edit::{GeometryChanges, MovedRaw, RawAppend, RawPatch, TagMove};
@@ -43,6 +43,7 @@ use tags::bitmap_grow::{self, IMAGE_LEN, Parts, Sequence, SpriteView};
 use tags::{PixelFormat, TagData};
 
 use super::App;
+use super::texture_editor::Clip;
 
 /// Why an export is refused inside a Git checkout.
 const GIT_REFUSAL: &str =
@@ -313,6 +314,27 @@ pub struct Textures {
     pub clone_source: Option<(LayerId, [f32; 2])>,
     /// Canvas zoom in screen pixels per image pixel.
     pub zoom: f32,
+    /// The canvas's channel view.
+    pub view: View,
+    /// The mip the canvas shows: 0 is the layer, above it a box-filtered
+    /// half each, read only.
+    pub mip: u32,
+    /// The canvas shows the layer 3 x 3, to check its seams.
+    pub tiled: bool,
+    /// The pixel grid over the canvas at 8 screen pixels a pixel and more.
+    pub grid: bool,
+    /// An edit shown on the canvas before it is made (an adjustment with
+    /// its sliders moving): no edit, no undo step
+    /// ([`BitmapAction::Preview`]).
+    pub preview: Option<(TagId, BitmapOp)>,
+    /// The colours painted, filled with or picked, newest first
+    /// ([`Textures::remember`]).
+    pub recent: Vec<[u8; 4]>,
+    /// The selection's pixels as copied ([`BitmapAction::Copy`]).
+    pub clipboard: Option<Clip>,
+    /// When the canvas was last drawn and the layer on it: a PNG dropped
+    /// on the window soon after goes into it ([`Textures::png_drop`]).
+    pub canvas_seen: Option<(std::time::Instant, TagId, LayerId)>,
     /// Changes when a bitmap is decoded again or dropped, so a texture
     /// uploaded from the old pixels is not taken for the new.
     pub generation: u64,
@@ -357,6 +379,14 @@ impl Default for Textures {
             selection: None,
             clone_source: None,
             zoom: 4.0,
+            view: View::Rgb,
+            mip: 0,
+            tiled: false,
+            grid: true,
+            preview: None,
+            recent: Vec::new(),
+            clipboard: None,
+            canvas_seen: None,
             generation: 0,
             filter: String::new(),
             stroke: None,
@@ -469,6 +499,9 @@ impl Textures {
         self.slice = 0;
         self.selection = None;
         self.clone_source = None;
+        self.preview = None;
+        self.mip = 0;
+        self.canvas_seen = None;
         self.stroke = None;
         self.history.clear();
         self.redo.clear();
@@ -599,6 +632,36 @@ pub enum BitmapAction {
         tag: TagId,
         sequence: usize,
         sprite: usize,
+    },
+    /// Show an op (an adjustment) on the canvas as it would be, or stop
+    /// (`None`). No edit and no undo step: `Apply` makes it.
+    Preview(Option<(TagId, BitmapOp)>),
+    /// Copy the selection's pixels (the whole layer without one) to the
+    /// tool's clipboard.
+    Copy {
+        tag: TagId,
+        layer: LayerId,
+    },
+    /// Copy, then clear the copied pixels to transparent black. One undo
+    /// step.
+    Cut {
+        tag: TagId,
+        layer: LayerId,
+    },
+    /// The clipboard's pixels with their top left at `at` (default the
+    /// selection's, else the layer's), unresampled, cropped to the layer;
+    /// the selection becomes what landed. One undo step.
+    Paste {
+        tag: TagId,
+        layer: LayerId,
+        at: Option<[i64; 2]>,
+    },
+    /// Write an image as a PNG into a package (the edit target by default)
+    /// with a `raw` patch for it (`App::save_bitmap_to_package`).
+    SaveToPackage {
+        tag: TagId,
+        image: usize,
+        package: Option<String>,
     },
 }
 
@@ -1036,6 +1099,32 @@ impl App {
         self.textures.last = Some((tag, applied));
     }
 
+    /// What an applied op leaves beside its pixels: the colour it painted
+    /// with among the recent ones, a moved selection where its pixels went,
+    /// and no preview of the bitmap (it is made, or out of date).
+    fn after_apply(&mut self, tag: TagId, op: &BitmapOp, bounds: Option<Rect>) {
+        match op {
+            BitmapOp::Fill { color, .. } => self.textures.remember(*color),
+            BitmapOp::Paint { brush, .. } if !brush.erase => self.textures.remember(brush.color),
+            BitmapOp::Move { rect, by, .. } if self.textures.selection == Some(*rect) => {
+                self.textures.selection = bounds.and_then(|b| {
+                    place(
+                        b,
+                        i64::from(rect.x) + i64::from(by[0]),
+                        i64::from(rect.y) + i64::from(by[1]),
+                        rect.w,
+                        rect.h,
+                    )
+                    .map(|(dest, _)| dest)
+                });
+            }
+            _ => {}
+        }
+        if self.textures.preview.as_ref().is_some_and(|(t, _)| *t == tag) {
+            self.textures.preview = None;
+        }
+    }
+
     /// The clone tool's source is a point of the layer it was set on: once
     /// another image, face or slice is on the canvas, there is none.
     fn forget_clone_source_of_another_layer(&mut self) {
@@ -1395,19 +1484,24 @@ impl App {
                 self.textures.face = 0;
                 self.textures.slice = 0;
                 self.textures.selection = None;
+                self.textures.preview = None;
+                self.textures.mip = 0;
                 self.forget_clone_source_of_another_layer();
             }
             BitmapAction::Layer { face, slice } => {
                 self.textures.face = face;
                 self.textures.slice = slice;
+                self.textures.preview = None;
                 self.forget_clone_source_of_another_layer();
             }
             BitmapAction::Apply { tag, op } => {
                 self.ensure_bitmap(tag)?;
                 let open = self.open_mut(tag)?;
                 let applied = open.bitmap.apply(&op).map_err(|e| e.to_string())?;
+                let bounds = open.bitmap.layer(op.layer()).map(|l| l.canvas.bounds());
                 let (name, dirty) = (open.name.clone(), applied.dirty);
                 self.note_edit(tag, applied);
+                self.after_apply(tag, &op, bounds);
                 self.info(format!(
                     "{name}: changed {}x{} pixels at {},{}",
                     dirty.w, dirty.h, dirty.x, dirty.y
@@ -1416,6 +1510,9 @@ impl App {
             BitmapAction::StrokeBegin { tag, layer } => {
                 self.ensure_bitmap(tag)?;
                 let brush = self.textures.paint_brush();
+                if !brush.erase {
+                    self.textures.remember(brush.color);
+                }
                 self.open_mut(tag)?
                     .bitmap
                     .begin_stroke(layer, brush)
@@ -1619,7 +1716,28 @@ impl App {
             } => {
                 self.remove_sprite(tag, sequence, sprite)?;
             }
+            BitmapAction::Preview(p) => self.bitmap_preview(p)?,
+            BitmapAction::Copy { tag, layer } => {
+                let r = self.bitmap_copy(tag, layer)?;
+                self.info(format!("copied {}x{} pixels", r.w, r.h));
+            }
+            BitmapAction::Cut { tag, layer } => self.bitmap_cut(tag, layer)?,
+            BitmapAction::Paste { tag, layer, at } => self.bitmap_paste(tag, layer, at)?,
+            BitmapAction::SaveToPackage {
+                tag,
+                image,
+                package,
+            } => {
+                let s = self.save_bitmap_to_package(tag, image, package.as_deref())?;
+                self.info(format!(
+                    "saved {} into {} as patch {}",
+                    s.source, s.package, s.patch
+                ));
+            }
             BitmapAction::Revert(tag) => {
+                if self.textures.preview.as_ref().is_some_and(|(t, _)| *t == tag) {
+                    self.textures.preview = None;
+                }
                 if self.textures.stroke == Some(tag) {
                     self.textures.stroke = None;
                 }

@@ -101,6 +101,7 @@ pub mod sound_import;
 pub mod bitmap_import;
 pub mod tag_tree;
 pub mod textures;
+pub mod texture_editor;
 pub mod ui_screens;
 pub mod voice_batch;
 pub mod voices;

@@ -14,6 +14,7 @@ use crate::app::{Action, PlaylistEdit, Selection};
 
 mod anim_save_tests;
 mod bitmaps_tests;
+mod texture_editor_tests;
 mod tool_options_tests;
 mod blockout_doc_tests;
 mod blockout_edit_tests;
@@ -667,7 +668,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::BITMAP_SPRITE_SET
         | m::BITMAP_SPRITE_REMOVE
         | m::BITMAP_CHANNEL_COPY
-        | m::BITMAP_TURN => {
+        | m::BITMAP_TURN
+        | m::BITMAP_MOVE
+        | m::BITMAP_ADJUST_PREVIEW
+        | m::BITMAP_SAVE => {
             // The invented textured map: its floor bitmap is 4 by 4,
             // one `A8R8G8B8` colour.
             let map = t.path("textured.map");
