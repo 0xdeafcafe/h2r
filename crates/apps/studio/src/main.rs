@@ -340,25 +340,16 @@ fn main() -> Result<()> {
     // its maps resolve their shared caches from it.
     let mappack = editor_core::mappack::default_source(args.mappack.clone(), disc.as_deref())
         .filter(|_| !args.no_disc);
-    if let Some(src) = disc {
-        app.dispatch(Action::OpenSource(src));
-    }
-    if let Some(src) = mappack {
-        app.dispatch(Action::OpenSource(src));
-    }
     // Halo 1 maps: --halo1, else $H1_ISO, $H1_MAP_DIR or disc/halo1.iso.
-    if let Some(src) = args
+    let halo1 = args
         .halo1
         .clone()
         .or_else(h1_view::view::default_source)
-        .filter(|_| !args.no_disc)
-    {
-        app.dispatch(Action::OpenSource(src));
-    }
-    let normal_session = !args.no_disc && !args.serve && args.screenshot.is_none();
-    let explicit_document = args.source.is_some()
-        || args.halo1.is_some()
-        || args.pick.is_some()
+        .filter(|_| !args.no_disc);
+    let window_session = !args.serve && args.screenshot.is_none();
+    let normal_session = !args.no_disc && window_session;
+    // What to show, named past the source: read before anything after it.
+    let names_document = args.pick.is_some()
         || args.package.is_some()
         || args.halo1_map.is_some()
         || args.hud_map.is_some()
@@ -369,16 +360,36 @@ fn main() -> Result<()> {
         || args.variant.is_some()
         || args.hopper.is_some()
         || args.tool.is_some();
-    if let Some(file) = &args.restore {
-        // The level and chain the Studio before this restart kept.
-        match std::fs::read_to_string(file)
-            .map_err(|e| e.to_string())
-            .and_then(|text| serde_json::from_str(&text).map_err(|e| e.to_string()))
-        {
-            Ok(snapshot) => app.apply_restore(&snapshot),
-            Err(e) => app.error(format!("restart: {} was not read: {e}", file.display())),
+    let explicit_document = args.source.is_some() || args.halo1.is_some() || names_document;
+    let scripted = args.select.is_some()
+        || args.focus
+        || args.camera.is_some()
+        || args.nudge.is_some()
+        || args.copy_variant.is_some()
+        || args.dialog.is_some();
+    // A plain start shows the window first, then opens the sources and the
+    // last level from it, the level on its worker (docs/apps/studio/loading.md,
+    // "Starting"). A start that names what to show reads it all here.
+    let sources: Vec<PathBuf> = [disc, mappack, halo1].into_iter().flatten().collect();
+    let mut startup = None;
+    if window_session && !names_document && !scripted {
+        if let Some(first) = sources.first() {
+            app.info(format!("Opening {}", first.display()));
         }
-        let _ = std::fs::remove_file(file);
+        startup = Some(Startup {
+            sources,
+            restore: args.restore.clone(),
+            session: normal_session && !explicit_document && args.restore.is_none(),
+        });
+    } else {
+        for src in sources {
+            app.dispatch(Action::OpenSource(src));
+        }
+    }
+    if startup.is_some() {
+        // The window's first turn restores ([`Startup::run`]).
+    } else if let Some(file) = &args.restore {
+        restore_from(&mut app, file);
     } else if normal_session && !explicit_document {
         app.load_session_snapshot();
     }
@@ -570,7 +581,12 @@ fn main() -> Result<()> {
     });
     let redraw = studio::perf::Redraw::from_env();
     studio::perf::with(|r| r.mode = redraw.mode());
+    // The window reads levels on a worker and stays live while they load
+    // (docs/apps/studio/loading.md).
+    app.loads.background = true;
     let mut runner = Runner {
+        startup,
+        drawn: false,
         app,
         win: None,
         api,
@@ -611,7 +627,45 @@ fn serve(mut app: App, socket: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
+/// The level and chain the Studio before a restart kept (`--restore`).
+fn restore_from(app: &mut App, file: &std::path::Path) {
+    match std::fs::read_to_string(file)
+        .map_err(|e| e.to_string())
+        .and_then(|text| serde_json::from_str(&text).map_err(|e| e.to_string()))
+    {
+        Ok(snapshot) => app.apply_restore(&snapshot),
+        Err(e) => app.error(format!("restart: {} was not read: {e}", file.display())),
+    }
+    let _ = std::fs::remove_file(file);
+}
+
+/// What a plain start opens once the window is on screen: the sources,
+/// then the restart's level or the last session's (its level loads on its
+/// worker, `studio::app::loading`).
+struct Startup {
+    sources: Vec<PathBuf>,
+    restore: Option<PathBuf>,
+    session: bool,
+}
+
+impl Startup {
+    fn run(self, app: &mut App) {
+        for src in self.sources {
+            app.dispatch(Action::OpenSource(src));
+        }
+        if let Some(file) = &self.restore {
+            restore_from(app, file);
+        } else if self.session {
+            app.load_session_snapshot();
+        }
+    }
+}
+
 struct Runner {
+    /// Opened after the window's first frame ([`Startup`]).
+    startup: Option<Startup>,
+    /// The window has drawn a frame.
+    drawn: bool,
     app: App,
     win: Option<Win>,
     api: studio::api::Api,
@@ -1337,6 +1391,7 @@ impl ApplicationHandler for Runner {
                 if let Err(e) = win.redraw(&mut self.app, &mut self.api) {
                     eprintln!("h2-editor: {e:#}");
                 }
+                self.drawn = true;
             }
             _ => {}
         }
@@ -1352,6 +1407,17 @@ impl ApplicationHandler for Runner {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         #[cfg(all(target_os = "macos", feature = "rules-web"))]
         self.pump_rules_view();
+        // The sources and the last level, once the window is on screen.
+        if self.drawn
+            && let Some(startup) = self.startup.take()
+        {
+            startup.run(&mut self.app);
+            self.redraw.wake(std::time::Instant::now(), "startup");
+        }
+        // A level read on its worker, before the agent calls waiting on it.
+        if self.app.poll_loads() {
+            self.redraw.wake(std::time::Instant::now(), "level loaded");
+        }
         if self.app.update.poll() {
             self.app
                 .info("Studio update ready. Restart from the bar to use it.");
@@ -1392,6 +1458,7 @@ impl ApplicationHandler for Runner {
         let busy = held
             .or(w.studio.busy())
             .or(self.app.chat.busy().then_some("chat"))
+            .or(self.app.loads.busy().then_some("loading"))
             .or(self.api.sweeping().then_some("sweep"));
         match self.redraw.next(now, busy) {
             studio::perf::Next::Draw(why) => {

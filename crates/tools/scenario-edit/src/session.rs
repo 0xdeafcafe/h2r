@@ -9,7 +9,7 @@ use crate::layout::{BlockKind, Role};
 use crate::package::{self, PackageForm, SavedPackage};
 use crate::save::{self, MapSource};
 use crate::scenario::{Changes, Scenario, Value};
-use crate::scene::{Scene, SceneBuilder};
+use crate::scene::Scene;
 use crate::volumes::{VolumeKind, Volumes};
 use crate::{Error, Result};
 use map::TagId;
@@ -23,10 +23,12 @@ mod ground;
 mod multi;
 mod nav;
 mod props;
+mod read;
 mod volume_edit;
 pub use area::AreaFrom;
 pub use multi::FieldEdit;
 pub use props::{GROUND_LIFT, yaw_towards};
+pub use read::{ReadMap, ReadOptions, ReadStage, SUPERSEDED, package_source, read_map};
 pub use volume_edit::NEW_VOLUME_SIZE;
 
 /// An open map.
@@ -473,118 +475,8 @@ impl Session {
     }
 
     fn open_keyed(&mut self, source: MapSource, name: &str, cache_key: &str) -> Result<()> {
-        let mut map = source.open()?;
-        let mut scenario = Scenario::read(&mut map)?;
-        // The areas the map was saved with (`game_markers::record`): not
-        // edits. A record that does not read leaves the map without them,
-        // and the status says so.
-        let area_note = match source.areas() {
-            Ok(rows) => match scenario.load_areas(&rows) {
-                0 => String::new(),
-                lost => format!(", {lost} saved areas found no flag"),
-            },
-            Err(e) => format!(", the saved areas were not read: {e}"),
-        };
-        let mut raw = geometry::RawFiles::open(&source)?;
-        let started = timeline::host_clock::Instant::now();
-        let lit = geometry::world_parts_lit(&mut map, &mut raw).unwrap_or_default();
-        let world_failed = lit.failed;
-        let world = geometry::opaque_triangles(&lit.parts);
-        let collision = crate::collision_view::LevelCollision::read(
-            &mut map,
-            &crate::collision_view::render_triangles(&lit.parts),
-        )
-        .unwrap_or_default();
-        let pathfinding = crate::nav_view::LevelPathfinding::read(&mut map).unwrap_or_default();
-        let markers = geometry::markers(&scenario);
-        let objects = crate::object_collision::ObjectCollisions::read(
-            &mut map,
-            markers.iter().filter_map(|m| m.object),
-        );
-        let scene = self.build_scenes.then(|| {
-            self.scene_for(
-                &source, name, cache_key, &scenario, &markers, &lit, &mut map, &mut raw,
-            )
-        });
-        #[cfg(feature = "native-preview")]
-        let (native, native_errors, native_models) = if self.build_scenes {
-            let mut files = crate::scene::resource_files(&source);
-            let (native, errors) =
-                crate::native_view::read_all_with_palette(&mut map, &mut files, self.scene_palette.as_ref());
-            let models = crate::native_view::NativeModels::read(
-                &mut map,
-                &mut files,
-                placed_objects(&scenario, &markers),
-            );
-            (native, errors, models)
-        } else {
-            Default::default()
-        };
-        self.camera = Camera::frame_play_clear(
-            &opening_bounds(&world, &markers),
-            FRAME_ASPECT,
-            &world,
-            &opening_points(&markers),
-        );
-        let art = match &scene {
-            Some(s) => format!(
-                ", {} of {} shaders textured, {} lightmap pages{}{}, {} of {} objects modelled ({} ms)",
-                s.stats.textured,
-                s.stats.shaders,
-                s.stats.lightmap_pages,
-                s.unlit_note(),
-                s.sky_note(),
-                s.stats.modelled,
-                s.stats.objects,
-                started.elapsed().as_millis()
-            ),
-            None => String::new(),
-        };
-        self.status = format!(
-            "{} triangles{}, {} placements{art}{area_note}",
-            world.len(),
-            if world_failed > 0 {
-                format!(" ({world_failed} sections not loaded)")
-            } else {
-                String::new()
-            },
-            markers.len()
-        );
-        self.doc = Some(Doc {
-            source_checksum: map.header().checksum,
-            cache_name: map.header().name.clone(),
-            scenario_path: map.header().scenario_path.clone(),
-            source,
-            name: name.to_owned(),
-            package: None,
-            scenario,
-            history: History::default(),
-            saved: Changes::default(),
-            world,
-            world_failed,
-            collision,
-            objects,
-            pathfinding,
-            ground_pathfinding: None,
-            bot_nav: None,
-            scene,
-            #[cfg(feature = "native-preview")]
-            native: Arc::new(native),
-            #[cfg(feature = "native-preview")]
-            native_errors,
-            #[cfg(feature = "native-preview")]
-            native_models: Arc::new(native_models),
-            derived: false,
-        });
-        self.reference = None;
-        self.selected = None;
-        self.volume = None;
-        self.surface = None;
-        self.nav = None;
-        self.drag = None;
-        self.gesture = None;
-        self.world_rev += 1;
-        self.refresh_markers();
+        let read = read_map(source, name, cache_key, &self.read_options(), &mut |_| true)?;
+        self.install(read);
         Ok(())
     }
 
@@ -693,39 +585,6 @@ impl Session {
             || (self.native_world().is_some_and(|w| !w.is_empty())
                 && marker.object.is_some_and(|o| self.native_models().is_some_and(|n| n.of(o).is_some())));
         has_model
-    }
-
-    /// The cached scene of a map, else a new one (cached).
-    fn scene_for<R: std::io::Read + std::io::Seek>(
-        &mut self,
-        source: &MapSource,
-        name: &str,
-        cache_key: &str,
-        scenario: &Scenario,
-        markers: &[Marker],
-        lit: &geometry::LitWorld,
-        map: &mut map::Map<R>,
-        raw: &mut dyn tags::geometry::RawSource,
-    ) -> Arc<Scene> {
-        let key = scene_key(source, name, cache_key);
-        if let Some(i) = self.scenes.iter().position(|(k, _)| *k == key) {
-            let hit = self.scenes.remove(i);
-            let scene = hit.1.clone();
-            self.scenes.push(hit);
-            return scene;
-        }
-        let mut b = SceneBuilder::new(map, raw, crate::scene::resource_files(source));
-        b.world(&lit.parts, &lit.lightmaps);
-        b.lighting(&lit.bsps);
-        b.sky();
-        b.atmosphere();
-        b.objects(placed_objects(scenario, markers));
-        let scene = Arc::new(b.finish());
-        self.scenes.push((key, scene.clone()));
-        if self.scenes.len() > SCENE_CACHE {
-            self.scenes.remove(0);
-        }
-        scene
     }
 
     /// Changes when another map (or none) is opened.

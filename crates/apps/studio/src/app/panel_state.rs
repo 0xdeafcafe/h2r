@@ -556,6 +556,15 @@ impl App {
                 State::empty_with(format!("Open a map to {what}"), Fix::OpenSource)
             }
         };
+        // A level loading on its worker: the panels that show it wait on
+        // it, with its stage (`app::loading`).
+        if let Some(p) = self.loading()
+            && matches!(panel, P::Scene | P::Scripts | P::Viewport | P::Inspector)
+        {
+            return State::Loading(
+                Loading::step(p.step_text()).fraction(p.step as f32 / p.of.max(1) as f32),
+            );
+        }
         match panel {
             // The disc read's progress is the status bar's alone.
             P::Browser => State::Ready,
