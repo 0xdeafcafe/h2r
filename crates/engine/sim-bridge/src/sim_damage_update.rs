@@ -203,6 +203,16 @@ impl DamageHost for DamageCalls {
         crate::tag_store::h3_damage_flags(&self.cx, self.recharge_definition())
     }
 
+    fn recharge_scales(&mut self) -> sim_objects::damage_steps::Scales {
+        // A player's unit (the unit part's player handle, body `+0x13c`)
+        // takes the game variant's traits; multiplayer plays on normal, so
+        // the difficulty scales are 1.
+        if self.u32_at(self.body + 0x13c) == u32::MAX {
+            return sim_objects::damage_steps::Scales::default();
+        }
+        self.cx.read(|m| sim_objects::player_traits::variant(m)).scales()
+    }
+
     fn body_address(&self) -> u32 {
         self.body
     }
