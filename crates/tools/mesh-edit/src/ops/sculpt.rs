@@ -691,23 +691,49 @@ impl Mesh {
     /// window's brush cursor. `dir` need not be unit length; `t` is in its
     /// units. Faces are taken as fans from their first corner.
     pub fn raycast(&self, origin: Vec3, dir: Vec3) -> Option<(f32, FaceId)> {
-        let mut best: Option<(f32, FaceId)> = None;
+        self.raycast_hit(origin, dir).map(|h| (h.t, h.face))
+    }
+
+    /// [`Self::raycast`] with where on the face the ray met it: the fan
+    /// triangle (corners 0, `tri`, `tri + 1`) and the weights of those
+    /// three corners, which give the texture coordinate under a brush.
+    pub fn raycast_hit(&self, origin: Vec3, dir: Vec3) -> Option<RayHit> {
+        let mut best: Option<RayHit> = None;
         for f in self.face_ids() {
             let p = self.face_positions(f);
             for k in 1..p.len().saturating_sub(1) {
-                if let Some(t) = ray_triangle(origin, dir, p[0], p[k], p[k + 1]) {
-                    if best.is_none_or(|(b, _)| t < b) {
-                        best = Some((t, f));
+                if let Some((t, u, v)) = ray_triangle(origin, dir, p[0], p[k], p[k + 1]) {
+                    if best.as_ref().is_none_or(|b| t < b.t) {
+                        best = Some(RayHit { t, face: f, tri: k, weights: [1.0 - u - v, u, v] });
                     }
                 }
             }
         }
         best
     }
+
+    /// The texture coordinate at a [`RayHit`] on this mesh.
+    pub fn hit_uv(&self, hit: &RayHit) -> Vec2 {
+        let c = self.face_corners(hit.face);
+        let [a, b, d] = [&c[0], &c[hit.tri], &c[hit.tri + 1]].map(|c| c.uv);
+        let w = hit.weights;
+        [w[0] * a[0] + w[1] * b[0] + w[2] * d[0], w[0] * a[1] + w[1] * b[1] + w[2] * d[1]]
+    }
+}
+
+/// Where a ray met a mesh ([`Mesh::raycast_hit`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RayHit {
+    pub t: f32,
+    pub face: FaceId,
+    /// The fan triangle: corners 0, `tri` and `tri + 1` of the face.
+    pub tri: usize,
+    /// The weights of those three corners at the hit.
+    pub weights: [f32; 3],
 }
 
 /// Möller-Trumbore, both sides.
-fn ray_triangle(o: Vec3, d: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
+fn ray_triangle(o: Vec3, d: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<(f32, f32, f32)> {
     let (e1, e2) = (math::sub(b, a), math::sub(c, a));
     let p = math::cross(d, e2);
     let det = math::dot(e1, p);
@@ -726,5 +752,5 @@ fn ray_triangle(o: Vec3, d: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
         return None;
     }
     let t = math::dot(e2, q) * inv;
-    (t > 0.0).then_some(t)
+    (t > 0.0).then_some((t, u, v))
 }

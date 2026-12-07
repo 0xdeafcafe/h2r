@@ -5,7 +5,7 @@
 use tags::bytes::u32_at;
 use std::fmt;
 use std::io::{Read, Seek};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
 
 use collision_build::coll;
 use collision_build::from_render::{FromRender, from_render};
@@ -314,6 +314,14 @@ enum Source {
     Coll { source: Arc<CollSource>, index: usize },
 }
 
+/// What the sections of one structure BSP share when opened together.
+struct StructShared {
+    render: StructureRender,
+    bytes: Vec<u8>,
+    lit: LitSets,
+    level: Result<Arc<StructureLevel>, String>,
+}
+
 /// One open target: its source and the mesh as imported.
 struct Opened {
     target: Target,
@@ -363,10 +371,18 @@ pub struct GeometrySession {
     /// Why the last sealed run was taken back, until read
     /// ([`Self::take_refusal`]).
     refusal: Option<String>,
+    /// [`Self::classify`]'s answer per target, valid while the mesh it was
+    /// made from is the one the target still has: a whole BSP's hundred
+    /// clusters are exported once, and an edit exports only what it
+    /// touched.
+    classified: Mutex<Vec<(Target, Weak<Mesh>, Arc<Classified>)>>,
     /// The edges the last refused surgery would have opened
     /// ([`surgery`]), for the World to draw.
     surgery_refusal: Option<mesh_edit::seal::Seal>,
 }
+
+/// What [`GeometrySession::classify`] works out for one mesh.
+type Classified = (WriteClass, Option<String>, Export);
 
 fn field_at<R: Read + Seek>(map: &Map<R>, space: AddressSpace, address: u32) -> FieldAt {
     FieldAt {
@@ -447,11 +463,19 @@ fn record_at<R: Read + Seek>(
 /// cluster's reference is chosen by a render-key field this reader does
 /// not map, so any cluster reference with an offset reaches every cluster
 /// (**Design**).
-fn bucket_lit<R: Read + Seek>(
-    map: &mut Map<R>,
-    t: Target,
-    render: &StructureRender,
-) -> Option<String> {
+/// Which sections of one structure a patched lightmap bucket reaches
+/// (read once, for every cluster a whole BSP opens).
+#[derive(Clone, Debug, Default)]
+struct LitSets {
+    /// The lightmap does not read: nothing is known.
+    unreadable: bool,
+    /// A bucket reaches the clusters.
+    clusters: bool,
+    /// The definitions a bucket reaches through their placements.
+    definitions: Vec<u32>,
+}
+
+fn lit_sets<R: Read + Seek>(map: &mut Map<R>, tag: TagId, render: &StructureRender) -> LitSets {
     let lightmap = (|| -> Option<TagId> {
         let scenario = map.scenario()?.clone();
         let location = scenario.location?;
@@ -460,17 +484,19 @@ fn bucket_lit<R: Read + Seek>(
         let entries = view.block(view.at(0, 0x218).ok()?, 0x210, 0x44).ok()?;
         entries
             .into_iter()
-            .find(|e| TagId(u32_at(e, 0x14)) == t.tag)
+            .find(|e| TagId(u32_at(e, 0x14)) == tag)
             .map(|e| TagId(u32_at(e, 0x1c)))
             .filter(|&id| id != TagId::NULL)
-    })()?;
-    let Ok(lightmap) = Lightmap::read(map, lightmap) else {
-        return Some("its lightmap does not read, so its bucket lighting is unknown".into());
+    })();
+    let Some(lightmap) = lightmap else {
+        return LitSets::default();
     };
-    let group = lightmap
-        .groups
-        .iter()
-        .find(|g| g.structure_checksum == render.checksum)?;
+    let Ok(lightmap) = Lightmap::read(map, lightmap) else {
+        return LitSets { unreadable: true, ..LitSets::default() };
+    };
+    let Some(group) = lightmap.groups.iter().find(|g| g.structure_checksum == render.checksum) else {
+        return LitSets::default();
+    };
     let flagged = |bucket: u16| {
         group
             .buckets
@@ -480,15 +506,28 @@ fn bucket_lit<R: Read + Seek>(
     let reached = |r: &tags::structure::BucketReference| {
         flagged(r.bucket) && r.section_offsets.iter().any(Option::is_some)
     };
+    let mut definitions: Vec<u32> = render
+        .instances
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| group.instance_bucket_refs.get(*k).is_some_and(reached))
+        .map(|(_, p)| p.definition as u32)
+        .collect();
+    definitions.sort_unstable();
+    definitions.dedup();
+    LitSets { unreadable: false, clusters: group.cluster_bucket_refs.iter().any(reached), definitions }
+}
+
+fn lit_of(l: &LitSets, t: Target) -> Option<String> {
+    if l.unreadable {
+        return Some("its lightmap does not read, so its bucket lighting is unknown".into());
+    }
     let lit = match t.kind {
-        TargetKind::Cluster => group.cluster_bucket_refs.iter().any(reached),
-        _ => render.instances.iter().enumerate().any(|(k, p)| {
-            p.definition as u32 == t.index && group.instance_bucket_refs.get(k).is_some_and(reached)
-        }),
+        TargetKind::Cluster => l.clusters,
+        _ => l.definitions.contains(&t.index),
     };
     lit.then(|| {
-        "a lightmap bucket lights its vertices by their order, so its vertex count and order stay"
-            .into()
+        "a lightmap bucket lights its vertices by their order, so its vertex count and order stay".into()
     })
 }
 
@@ -579,6 +618,59 @@ impl GeometrySession {
         })
     }
 
+    /// Open every cluster of structure `tag` (and with `instances`, every
+    /// instanced definition that has a raw block) as ONE whole-BSP edit:
+    /// the structure's render data, level and lightmap sets are read once,
+    /// not once per cluster. Targets already open keep their edits. The
+    /// first one opened is not made active (a whole BSP has no one active
+    /// cluster). Returns the structure's open targets, in file order.
+    pub fn open_structure<R: Read + Seek>(
+        &mut self,
+        map: &mut Map<R>,
+        raw: &mut dyn RawSource,
+        tag: TagId,
+        instances: bool,
+    ) -> Result<Vec<Target>, Error> {
+        let render = StructureRender::read(map, tag)?;
+        let mut wanted: Vec<Target> = render
+            .clusters
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.geometry.block.block.is_some())
+            .map(|(i, _)| Target::new(TargetKind::Cluster, tag, i as u32))
+            .collect();
+        if instances {
+            wanted.extend(
+                render
+                    .instance_definitions
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, d)| d.geometry.block.block.is_some())
+                    .map(|(i, _)| Target::new(TargetKind::InstanceDef, tag, i as u32)),
+            );
+        }
+        drop(render);
+        let mut shared = None;
+        for t in &wanted {
+            if !self.is_open(*t) {
+                let opened = self.read_in(map, raw, *t, &mut shared)?;
+                self.opened.push(opened);
+            }
+        }
+        self.rev += 1;
+        Ok(wanted)
+    }
+
+    /// Close every unedited target of structure `tag`; edited ones stay
+    /// (their edits still save).
+    pub fn close_structure(&mut self, tag: TagId) {
+        let targets: Vec<Target> = self.opened.iter().map(|o| o.target).filter(|t| t.tag == tag).collect();
+        for t in targets {
+            self.close(t);
+        }
+        self.rev += 1;
+    }
+
     fn is_local(&self, t: Target) -> bool {
         match self.find(t).map(|o| &o.source) {
             Some(Source::Structure { section, .. }) => section.block.file == ResourceFile::Local,
@@ -646,6 +738,18 @@ impl GeometrySession {
         raw: &mut dyn RawSource,
         target: Target,
     ) -> Result<Opened, Error> {
+        self.read_in(map, raw, target, &mut None)
+    }
+
+    /// [`Self::read`] with what a structure's sections share (its render
+    /// data, tag bytes, level and bucket sets) read once, into `shared`.
+    fn read_in<R: Read + Seek>(
+        &self,
+        map: &mut Map<R>,
+        raw: &mut dyn RawSource,
+        target: Target,
+        shared: &mut Option<StructShared>,
+    ) -> Result<Opened, Error> {
         let missing = || Error::NoTarget(target.id());
         let tag = map.tag(target.tag).map_err(|_| missing())?.clone();
         let name = tag
@@ -656,7 +760,14 @@ impl GeometrySession {
         let i = target.index as usize;
         match target.kind {
             TargetKind::Cluster | TargetKind::InstanceDef => {
-                let render = StructureRender::read(map, target.tag)?;
+                if shared.is_none() {
+                    let render = StructureRender::read(map, target.tag)?;
+                    let bytes = map.read_tag_bytes(target.tag)?;
+                    let lit = lit_sets(map, target.tag, &render);
+                    let level = level_rebuild::read(map, target.tag).map(Arc::new).map_err(|e| e.to_string());
+                    *shared = Some(StructShared { render, bytes, lit, level });
+                }
+                let StructShared { render, bytes, lit, level: shared_level } = shared.as_ref().expect("read above");
                 let header = match target.kind {
                     TargetKind::Cluster => render.clusters.get(i).map(|c| &c.geometry),
                     _ => render.instance_definitions.get(i).map(|d| &d.geometry),
@@ -674,8 +785,7 @@ impl GeometrySession {
                     true,
                 )
                 .ok_or_else(missing)?;
-                let bytes = map.read_tag_bytes(target.tag)?;
-                let head = TagView::new(&bytes, location.address).at(0, 0x140)?.to_vec();
+                let head = TagView::new(bytes, location.address).at(0, 0x140)?.to_vec();
                 let (block_at, stride) = match target.kind {
                     TargetKind::Cluster => (0xa0, tags::structure::Cluster::SIZE),
                     _ => (
@@ -689,7 +799,7 @@ impl GeometrySession {
                     let at = field_at(map, location.space, address + 0x54);
                     (render.clusters[i].bounds, at)
                 });
-                let bucket_lit = bucket_lit(map, target, &render);
+                let bucket_lit = lit_of(lit, target);
                 let instances = if target.kind == TargetKind::InstanceDef {
                     render
                         .instances
@@ -702,11 +812,7 @@ impl GeometrySession {
                     Vec::new()
                 };
                 let (mesh, _) = Mesh::from_triangles(source).map_err(Error::Mesh)?;
-                let level = (target.kind == TargetKind::Cluster).then(|| {
-                    level_rebuild::read(map, target.tag)
-                        .map(Arc::new)
-                        .map_err(|e| e.to_string())
-                });
+                let level = (target.kind == TargetKind::Cluster).then(|| shared_level.clone());
                 Ok(Opened {
                     target,
                     name,
@@ -843,15 +949,9 @@ impl GeometrySession {
         self.apply(target, &[MeshOp::ReplacePolygons { faces }], None)
     }
 
-    /// Apply `ops` to an open target as one undo step: all of them or,
-    /// when one fails, none. With `merge`, a run of calls with the same
-    /// key is one step (a gizmo drag), until [`Self::seal`].
-    pub fn apply(
-        &mut self,
-        t: Target,
-        ops: &[MeshOp],
-        merge: Option<u64>,
-    ) -> Result<OpResult, Error> {
+    /// `ops` run on a copy of an open target's mesh: the result and what
+    /// the last op did, with the refusals that hold before any write.
+    fn stage(&self, t: Target, ops: &[MeshOp]) -> Result<(Mesh, OpResult), Error> {
         if ops.iter().any(|op| matches!(op, MeshOp::UvProject { .. } | MeshOp::UvTransform { .. } | MeshOp::UvPin { .. } | MeshOp::UvSelectIsland | MeshOp::UvUnwrap { .. })) {
             let opened = self.find(t).ok_or_else(|| Error::NotOpen(t.id()))?;
             let section = match &opened.source {
@@ -899,12 +999,26 @@ impl GeometrySession {
                     reason,
                 })?;
         }
+        Ok((mesh, last))
+    }
+
+    /// Apply `ops` to an open target as one undo step: all of them or,
+    /// when one fails, none. With `merge`, a run of calls with the same
+    /// key is one step (a gizmo drag), until [`Self::seal`].
+    pub fn apply(
+        &mut self,
+        t: Target,
+        ops: &[MeshOp],
+        merge: Option<u64>,
+    ) -> Result<OpResult, Error> {
+        let (mesh, last) = self.stage(t, ops)?;
         let sculpted = ops.iter().any(|op| matches!(op, MeshOp::Sculpt(_)));
+        let surface = ops.iter().any(bsp_step::changes_surface);
         // A structure in step rebuilds its level on every surface edit; a
         // drag's merged steps rebuild it once, when the run is sealed.
         let follow = self.follows(t, ops).map_err(|reason| Error::Refused { target: t.id(), reason })?;
         let defer = follow && !sculpted && merge.is_some();
-        let level = if defer {
+        let level = if defer || !(surface || sculpted || follow) {
             None
         } else {
             self.stroke_collision(t, &mesh, sculpted || follow).map_err(|reason| Error::Refused {
@@ -917,13 +1031,7 @@ impl GeometrySession {
             Some(key) => self.undo.record_coalesced(before, key),
             None => self.undo.record(before),
         }
-        let mut log = self.ops(t).to_vec();
-        log.extend_from_slice(ops);
-        let entry = (t, Arc::new(mesh), Arc::new(log));
-        match self.state.edits.iter_mut().find(|e| e.0 == t) {
-            Some(e) => *e = entry,
-            None => self.state.edits.push(entry),
-        }
+        self.put_mesh(t, ops, mesh);
         if let Some(change) = level {
             self.put_level(t.tag, change);
         }
@@ -932,6 +1040,86 @@ impl GeometrySession {
         }
         self.rev += 1;
         Ok(last)
+    }
+
+    /// Keep `mesh` as `t`'s current one, `ops` added to its log.
+    fn put_mesh(&mut self, t: Target, ops: &[MeshOp], mesh: Mesh) {
+        let mut log = self.ops(t).to_vec();
+        log.extend_from_slice(ops);
+        let entry = (t, Arc::new(mesh), Arc::new(log));
+        match self.state.edits.iter_mut().find(|e| e.0 == t) {
+            Some(e) => *e = entry,
+            None => self.state.edits.push(entry),
+        }
+    }
+
+    /// Apply each step's ops to its target as ONE undo step (a whole
+    /// BSP's edit reaches many clusters): every step or, when one is
+    /// refused, none. A structure in step has its level rebuilt once
+    /// over all of the changed clusters, not once per cluster; with
+    /// `merge`, a run of calls with one key is one step and the rebuild
+    /// waits for [`Self::seal`]. Sculpt strokes are one cluster's
+    /// ([`Self::apply`]) and refused here.
+    pub fn apply_many(
+        &mut self,
+        steps: &[(Target, Vec<MeshOp>)],
+        merge: Option<u64>,
+    ) -> Result<Vec<(Target, OpResult)>, Error> {
+        if steps.iter().any(|(_, ops)| ops.iter().any(|op| matches!(op, MeshOp::Sculpt(_) | MeshOp::ReplacePolygons { .. }))) {
+            let (t, _) = &steps[0];
+            return Err(Error::Refused { target: t.id(), reason: "a sculpt stroke or a polygon replacement is one target's: apply it alone".into() });
+        }
+        for (i, (t, _)) in steps.iter().enumerate() {
+            if steps[..i].iter().any(|(u, _)| u == t) {
+                return Err(Error::Refused { target: t.id(), reason: "a target is named twice in one step".into() });
+            }
+        }
+        let mut staged = Vec::with_capacity(steps.len());
+        for (t, ops) in steps {
+            let (mesh, last) = self.stage(*t, ops)?;
+            staged.push((*t, ops.as_slice(), mesh, last));
+        }
+        // The structures whose level these steps rebuild.
+        let mut tags: Vec<(TagId, Target)> = Vec::new();
+        for (t, ops, ..) in &staged {
+            let follow = self.follows(*t, ops).map_err(|reason| Error::Refused { target: t.id(), reason })?;
+            let surface = ops.iter().any(bsp_step::changes_surface);
+            let levelled = self.state.levels.iter().any(|l| l.0 == t.tag);
+            if (follow || (surface && levelled)) && t.kind == TargetKind::Cluster && !tags.iter().any(|x| x.0 == t.tag) {
+                tags.push((t.tag, *t));
+            }
+        }
+        let defer = merge.is_some();
+        let mut levels = Vec::new();
+        if !defer {
+            let over: Vec<(Target, &Mesh)> = staged.iter().map(|(t, _, m, _)| (*t, m)).collect();
+            for (tag, any) in &tags {
+                let change = self
+                    .level_over(*any, &over)
+                    .map_err(|reason| Error::Refused { target: any.id(), reason })?;
+                levels.push((*tag, change));
+            }
+        }
+        let before = self.state.clone();
+        match merge {
+            Some(key) => self.undo.record_coalesced(before, key),
+            None => self.undo.record(before),
+        }
+        let mut out = Vec::with_capacity(staged.len());
+        for (t, ops, mesh, last) in staged {
+            self.put_mesh(t, ops, mesh);
+            out.push((t, last));
+        }
+        for (tag, change) in levels {
+            self.put_level(tag, change);
+        }
+        // A merged step that rebuilds nothing (a selection in the middle
+        // of a drag) keeps the drag's pending rebuild.
+        if defer && let Some(&(_, any)) = tags.first() {
+            self.pending_level = Some(any);
+        }
+        self.rev += 1;
+        Ok(out)
     }
 
     /// Keep `change` as structure `tag`'s rebuilt level in the undo state.
@@ -979,6 +1167,15 @@ impl GeometrySession {
     /// Every edited cluster of `t`'s structure as a section edit, `t` with
     /// `mesh`.
     fn sections(&self, t: Target, mesh: &Mesh) -> Vec<SectionEdit> {
+        self.sections_over(t.tag, &[(t, mesh)])
+    }
+
+    /// The structure `tag`'s clusters whose surface an edit changed, as
+    /// section edits: the ones in `over` with those meshes, and any other
+    /// open cluster whose log holds an op that changed its surface. A
+    /// cluster only selected from (a whole BSP opens every cluster) costs
+    /// nothing here.
+    fn sections_over(&self, tag: TagId, over: &[(Target, &Mesh)]) -> Vec<SectionEdit> {
         let tris = |m: &Mesh| -> Vec<Tri> {
             let e = m.export();
             e.triangles
@@ -989,9 +1186,18 @@ impl GeometrySession {
         };
         self.opened
             .iter()
-            .filter(|o| o.target.tag == t.tag && o.target.kind == TargetKind::Cluster)
+            .filter(|o| o.target.tag == tag && o.target.kind == TargetKind::Cluster)
             .filter_map(|o| {
-                let now: &Mesh = if o.target == t { mesh } else { self.state.get(o.target).map(|e| &*e.1)? };
+                let now: &Mesh = match over.iter().find(|(t, _)| *t == o.target) {
+                    Some((_, m)) => m,
+                    None => {
+                        let e = self.state.get(o.target)?;
+                        if !e.2.iter().any(bsp_step::changes_surface) {
+                            return None;
+                        }
+                        &*e.1
+                    }
+                };
                 Some(SectionEdit {
                     cluster: o.target.index as i16,
                     before: tris(&o.original),
@@ -999,6 +1205,19 @@ impl GeometrySession {
                 })
             })
             .collect()
+    }
+
+    /// The level of the structure of cluster `any`, rebuilt over every
+    /// changed cluster with the meshes in `over` as they will be.
+    fn level_over(&self, any: Target, over: &[(Target, &Mesh)]) -> Result<LevelChange, String> {
+        let opened = self.find(any).ok_or_else(|| format!("{any} is not open"))?;
+        let Source::Structure { level: Some(level), .. } = &opened.source else {
+            return Err("an instanced definition's own collision is not rebuilt: sculpt the cluster it stands in".into());
+        };
+        let level = level
+            .as_ref()
+            .map_err(|e| format!("the structure's level collision cannot be read: {e}"))?;
+        level.rebuild(&self.sections_over(any.tag, over))
     }
 
     /// The rebuilt level of a sculpted structure, while the undo state has
@@ -1027,6 +1246,14 @@ impl GeometrySession {
         self.rev += u64::from(done);
         done
     }
+    /// Undo the last step and forget it (nothing to redo): a cancelled
+    /// drag, or a live drag's frame that the next one replaces.
+    pub fn take_back(&mut self) -> bool {
+        self.pending_level = None;
+        let done = self.undo.take_back(&mut self.state);
+        self.rev += u64::from(done);
+        done
+    }
     pub fn redo(&mut self) -> bool {
         self.pending_level = None;
         let done = self.undo.redo(&mut self.state);
@@ -1036,7 +1263,25 @@ impl GeometrySession {
 
     /// The write class of a target's edit, and why it cannot be written
     /// when it cannot.
-    fn classify(&self, o: &Opened) -> (WriteClass, Option<String>, Export) {
+    fn classify(&self, o: &Opened) -> Classified {
+        let mesh = self.mesh(o.target).expect("open");
+        let key = Arc::downgrade(mesh);
+        let hit = |c: &Vec<(Target, Weak<Mesh>, Arc<Classified>)>| {
+            c.iter()
+                .find(|e| e.0 == o.target && Weak::ptr_eq(&e.1, &key))
+                .map(|e| e.2.clone())
+        };
+        if let Some(done) = hit(&self.classified.lock().expect("classified")) {
+            return Classified::clone(&done);
+        }
+        let done = Arc::new(self.classify_now(o));
+        let mut cache = self.classified.lock().expect("classified");
+        cache.retain(|e| e.1.strong_count() > 0 && e.0 != o.target);
+        cache.push((o.target, key, done.clone()));
+        Classified::clone(&done)
+    }
+
+    fn classify_now(&self, o: &Opened) -> Classified {
         let mesh = self.mesh(o.target).expect("open");
         let export = mesh.export();
         if let Source::Coll { .. } = &o.source {

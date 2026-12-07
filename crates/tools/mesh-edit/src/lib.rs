@@ -63,6 +63,6 @@ pub use io::{Export, ImportReport, Source};
 pub use mesh::{Mesh, Poly, edge_flags, face_flags};
 pub use modal::{Constraint, Modal, ModalKind, ModalView};
 pub use op::{DeleteWhat, MergeAt, MeshOp, OpResult, PolygonFace};
-pub use ops::{Projection, Affine, Brush, Falloff, MAX_PASSES, MAX_REMESH_FACES, MAX_VERTS, SnipTo, Stroke};
+pub use ops::{Projection, Affine, Brush, Falloff, MAX_PASSES, MAX_REMESH_FACES, MAX_VERTS, RayHit, SnipTo, Stroke};
 pub use select::{SelectHow, SelectMode, Selection};
 pub use triangulate::triangulate;
