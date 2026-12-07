@@ -751,7 +751,9 @@ fn run_configured(
     // rows and `--set game.sandbox=` change it (`sandbox::install`, at
     // registration), and the VFS's level backend reads it at each open
     // (docs/games/h1/asset-store.md, "Settings").
-    sandbox::set(&setting_defs::sandbox_id(&setting_defs::load(&opts.data_root, &[]).0));
+    // A boot that asks for native levels (the lighting verbs) ignores the
+    // saved setting (`sandbox::boot_id`).
+    sandbox::set(&sandbox::boot_id(host.levels_native, || setting_defs::sandbox_id(&setting_defs::load(&opts.data_root, &[]).0)));
     // A second campaign (docs/games/h1-runtime/campaign-picker.md): read before the
     // VFS mounts, which builds its levels from the store.
     let campaigns = timeline::launch::timed("campaigns", || campaigns::boot_state(&opts.data_root, &opts.disc));
