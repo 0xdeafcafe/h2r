@@ -88,8 +88,7 @@ pub(crate) fn item_packets(
                 it.count,
                 [BoundGroup { index: 0, group: it.uniforms.clone(), offsets: it.offset.into_iter().collect() }, BoundGroup::new(1, it.textures.clone())]
                     .into_iter()
-                    .chain(crate::frame_graph::reflections::bound(it.march.as_ref()))
-                    .collect(),
+                    .chain(crate::frame_graph::reflections::bound(it.march.as_ref())),
                 &render,
                 target_size,
                 scissor,
