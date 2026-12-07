@@ -1888,9 +1888,9 @@ fn load_objects(
             Err(why) => {
                 palette.resolve(definition, palette::Definition::Failed);
                 refused += 1;
-                if refused == 1 || hooks::native_verbose() {
-                    logging::warn!(target: "native_objects", "{name}: definition {:#010x} failed to preload ({why})", definition.0);
-                }
+                // Each failure is named, once per load: the count below
+                // alone does not say which objects will not draw.
+                logging::warn!(target: "native_objects", "{name}: definition {:#010x} failed to preload ({why})", definition.0);
             }
         }
     }

@@ -116,7 +116,13 @@ pub struct Bindings {
     /// The header's name line, for a doc whose `settings.name` is a lone
     /// slot.
     name: Option<Get<String>>,
+    /// `setting:` rows whose choices are offered by a test made as the
+    /// row is drawn or pressed ([`Bindings::offer`]), by setting key.
+    offers: Vec<(&'static str, Offer)>,
 }
+
+/// Whether a setting's choice is offered now ([`Bindings::offer`]).
+type Offer = Arc<dyn Fn(&settings::Value) -> bool + Send + Sync>;
 
 impl Bindings {
     pub fn new() -> Self {
@@ -201,10 +207,46 @@ impl Bindings {
         self.name = Some(Arc::new(name));
         self
     }
+    /// The `setting: key` row lists only the choices `offered` passes,
+    /// tested as the row is drawn or pressed (the sandboxes the set
+    /// offers, `crate::h1_options::page`); the choice the store holds is
+    /// listed too, so the row never shows a value other than the held
+    /// one. Left and right, and the value picker, step through that list.
+    pub fn offer(
+        mut self,
+        key: &'static str,
+        offered: impl Fn(&settings::Value) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.offers.push((key, Arc::new(offered)));
+        self
+    }
     fn take(&mut self, name: &str) -> Option<Bound> {
         let i = self.binds.iter().position(|(n, _)| *n == name)?;
         Some(self.binds.remove(i).1)
     }
+    fn take_offer(&mut self, key: &str) -> Option<Offer> {
+        let i = self.offers.iter().position(|(k, _)| *k == key)?;
+        Some(self.offers.remove(i).1)
+    }
+}
+
+/// The choices of `def` a `setting:` row lists under `offer`: each
+/// choice's index among all of them, its value and its label (`labels`,
+/// one per choice), for those `offer` passes and the one `store` holds.
+fn offered_choices(
+    def: &settings::Def,
+    labels: &[String],
+    store: &Store,
+    offer: &Offer,
+) -> Vec<(usize, String)> {
+    let held = choice::index(def, store);
+    choice::choices(def)
+        .into_iter()
+        .zip(labels)
+        .enumerate()
+        .filter(|(i, ((v, _), _))| *i == held || offer(v))
+        .map(|(i, (_, label))| (i, label.clone()))
+        .collect()
 }
 
 /// Component `component` of `design.yaml` as a text block: its place,
@@ -323,6 +365,9 @@ pub fn from_doc(
     if let Some((left, _)) = binds.binds.first() {
         return Err(bad("rows".into(), format!("no row or action names the binding {left:?}")));
     }
+    if let Some((left, _)) = binds.offers.first() {
+        return Err(bad("rows".into(), format!("no setting row names the offered setting {left:?}")));
+    }
     Ok(s)
 }
 
@@ -366,14 +411,38 @@ fn row(
                 Some(v) => v.clone(),
                 None => choices.into_iter().map(|(_, n)| n).collect(),
             };
-            let values: Vec<&str> = values.iter().map(String::as_str).collect();
-            let (get, set) = (Arc::clone(store), Arc::clone(store));
-            Row::value(
-                label,
-                &values,
-                move || choice::index(def, &get),
-                move |i| choice::set(def, &set, i),
-            )
+            match binds.take_offer(key) {
+                // Only the choices offered now, each still set by its
+                // index among all of them.
+                Some(offer) => {
+                    let (list, get, set) = (Arc::clone(store), Arc::clone(store), Arc::clone(store));
+                    let labels = Arc::new(values);
+                    let (l1, l2, l3) = (Arc::clone(&labels), Arc::clone(&labels), labels);
+                    let (o1, o2, o3) = (Arc::clone(&offer), Arc::clone(&offer), offer);
+                    Row::menu(
+                        label,
+                        Arc::new(move || offered_choices(def, &l1, &list, &o1).into_iter().map(|(_, l)| l).collect()),
+                        move || {
+                            let held = choice::index(def, &get);
+                            offered_choices(def, &l2, &get, &o2).iter().position(|(i, _)| *i == held).unwrap_or(0)
+                        },
+                        move |i| match offered_choices(def, &l3, &set, &o3).get(i) {
+                            Some(&(at, _)) => choice::set(def, &set, at),
+                            None => format!("{}: no offered choice {i}", def.key),
+                        },
+                    )
+                }
+                None => {
+                    let values: Vec<&str> = values.iter().map(String::as_str).collect();
+                    let (get, set) = (Arc::clone(store), Arc::clone(store));
+                    Row::value(
+                        label,
+                        &values,
+                        move || choice::index(def, &get),
+                        move |i| choice::set(def, &set, i),
+                    )
+                }
+            }
         }
         ("value", None, Some(b)) => match binds.take(b) {
             Some(Bound::Value { values, get, set }) => {

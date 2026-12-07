@@ -260,6 +260,16 @@ The rows are on the pregame pages (`game_core::h1_options`,
 A on a row opens its select dialog. The lobby's "Sandbox: Other Game" line
 shows when any axis is not `native`.
 
+A Sandbox row (every row but Physics, on both pages) lists Native, Custom
+and the sandboxes the set offers (`game_core::sandbox::offers`), and the
+choice held:
+
+| Step | Where |
+|---|---|
+| the boot resolves the set against the store and puts its ids, none when no store level is served | `SandboxLevels::offered`, `boot::store_status::level_serve`, `game_core::sandbox::set_offered` |
+| each level's build checks every axis against the same ids | `Resolved::compose` |
+| a held choice outside them stays listed until changed away from | `h1_options::listed`, `Bindings::offer` |
+
 `game_core::sandbox` holds the id in force; the vfs level backend reads it
 at each open, and `Backend::map_changed` reports a level whose key moved so
 `boot::map_slots` drops the cached copy. A sandbox the set does not offer

@@ -207,10 +207,17 @@ pub static OBJE: Layout = Layout {
         ),
         f(
             0xa4,
-            "unknown_block_a4",
-            OpaqueBlock,
+            "h1_movement_mark",
+            U32,
             Disc,
-            "observed empty",
+            "a block's count in retail, zero on every disc object; a converted Halo 1 unit holds a nonzero mark (tag-defs obje.txt)",
+        ),
+        f(
+            0xa8,
+            "h1_movement",
+            U32,
+            Disc,
+            "a block's address in retail, zero; the marked unit's movement entry datum (checked in decode_with)",
         ),
         f(
             0xac,
