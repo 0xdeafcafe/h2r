@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use tags::{lighting::bsp_lightmaps, structure::StructureRender};
 
 const USAGE: &str = "usage: h2 lighting lightmaps <map>... [--bsp N | --all] [--tier draft|preview|standard|final]
-           [--memory low|balanced|high] [--gpu-share full|low] [--resume] [--summary FILE] [--data DIR] [--out DIR] [--disc ISO]
+           [--memory low|balanced|high] [--gpu-share full|low] [--pages N,N,...] [--resume] [--summary FILE] [--data DIR] [--out DIR] [--disc ISO]
        h2 lighting lightmaps --all [--tier T] [--memory M] [--resume] [--summary FILE] [--data DIR] [--out DIR] [--disc ISO]
        h2 lighting lightmaps <map> [--bsp N | --all] --census [--disc ISO]
 Bakes BSP 0 of each map named (--bsp N that BSP, --all every BSP) into its
@@ -51,7 +51,11 @@ game's frame time (the file $H2_BAKE_PRESSURE names) is over budget, traces
 small batches on the CPU and prints `lightmaps: progress P%, about S s left`.
 Each BSP's line is followed by one with the time of each step. A bundle of a
 higher tier of the same state is kept; with --resume one of the same tier is
-kept too, so a stopped run carries on where it was. --summary writes a TSV,
+kept too, so a stopped run carries on where it was. --pages (with --bsp, not
+preview) bakes only those lightmap pages of the BSP and carries the others
+from the BSP's newest bundle of another state, when that is a Halo 2 bundle
+of the same suns and density and the receivers' cache is already written;
+otherwise the whole BSP bakes and the line says why. --summary writes a TSV,
 a row a BSP as it ends: map, bsp, tier, seconds, bytes, status (baked, kept,
 none: no lightmap, failed). The paths end in the solve of the BSP's
 transport.h2gi beside the bundle, which the verb traces, fits and writes
@@ -92,6 +96,8 @@ pub struct LightmapArgs {
     pub census: bool,
     /// Keep a bundle of the same tier of the state too.
     pub resume: bool,
+    /// Bake only these pages of the BSP (`--pages`).
+    pub pages: Option<Vec<u32>>,
     /// The TSV written a row a BSP.
     pub summary: Option<PathBuf>,
     pub disc: Option<PathBuf>,
@@ -138,6 +144,16 @@ impl LightmapArgs {
                     let g = value("full or low")?;
                     o.gpu_share = Some(GpuShare::parse(&g).with_context(|| format!("--gpu-share {g}: full or low"))?);
                 }
+                "--pages" if o.pages.is_none() => {
+                    let list = value("N,N,...")?;
+                    let pages = list
+                        .split(',')
+                        .map(|n| n.trim().parse::<u32>())
+                        .collect::<Result<Vec<_>, _>>()
+                        .with_context(|| format!("--pages {list}: page indexes, comma separated"))?;
+                    ensure!(!pages.is_empty(), "--pages needs at least one page");
+                    o.pages = Some(pages);
+                }
                 "--summary" if o.summary.is_none() => o.summary = Some(value("FILE")?.into()),
                 "--disc" if o.disc.is_none() => o.disc = Some(value("ISO")?.into()),
                 "--data" if o.data.is_none() => o.data = Some(value("DIR")?.into()),
@@ -149,6 +165,8 @@ impl LightmapArgs {
         ensure!(o.all || !o.maps.is_empty(), "{USAGE}");
         ensure!(!(o.all && o.bsp.is_some()), "--all and --bsp together\n{USAGE}");
         ensure!(o.bsp.is_none() || o.maps.len() == 1, "--bsp takes one map\n{USAGE}");
+        ensure!(o.pages.is_none() || (o.bsp.is_some() && !o.census), "--pages takes --bsp N and bakes\n{USAGE}");
+        ensure!(o.pages.is_none() || o.tier != Some(Tier::Preview), "--pages is not progressive: no --tier preview\n{USAGE}");
         ensure!(
             !(o.census && (o.resume || o.summary.is_some())),
             "--census bakes nothing: no --resume or --summary\n{USAGE}"
@@ -399,6 +417,7 @@ impl MapBake<'_> {
                 root: self.root,
                 checkout: self.checkout,
                 resume: a.resume,
+                pages: a.pages.as_deref(),
                 palette: palette.as_ref(),
             };
             light_bake::pace::begin();
@@ -448,6 +467,8 @@ pub(super) struct Bake<'a> {
     pub(super) checkout: &'a Path,
     /// Keep a bundle of the same tier of this state too (`--resume`).
     pub(super) resume: bool,
+    /// Bake only these pages (`--pages`).
+    pub(super) pages: Option<&'a [u32]>,
     /// The disc executable's scene palette, for palettised cutouts.
     palette: Option<&'a [u32; 256]>,
 }
@@ -694,7 +715,17 @@ fn bake_one(
     };
     let cache = Some((&transport, &solved));
     let span = light_bake::pace::span(bake_from, 1.0);
-    let baked = if progressive {
+    // Some pages only: the bundle before this state's is read now (writing
+    // this one removes it) and its other pages carried over.
+    let partial = match b.pages.filter(|_| !progressive) {
+        Some(list) => partial_plan(&path, bsp_u16, suns.len(), tier.density(&rcp), list, &pages)
+            .inspect_err(|why| println!("{name} BSP {bsp_index}: {why}; baking the whole BSP"))
+            .ok(),
+        None => None,
+    };
+    let baked = if let Some((only, _)) = &partial {
+        light_bake::bake_bsp_pages(&bake_input, tier, b.memory, only, device, queue, cache)
+    } else if progressive {
         light_bake::bake_bsp_progressive(&bake_input, b.memory, device, queue, cache, |preview| {
             preview.bundle.write(&path).with_context(|| format!("write {}", path.display()))?;
             println!(
@@ -709,6 +740,19 @@ fn bake_one(
     }
     .with_context(|| format!("{name} BSP {bsp_index}"))?;
     drop(span);
+    let mut baked = baked;
+    let mut carried_line = String::new();
+    if let (Some((_, previous)), Some(only)) = (&partial, &baked.only) {
+        let all: Vec<(u32, [u32; 2])> = pages.iter().map(|p| (p.index, p.size.map(|v| v * tier.density(&rcp)))).collect();
+        let n = baked
+            .bundle
+            .carry_pages_from(previous, &all)
+            .map_err(|e| anyhow::anyhow!("{name} BSP {bsp_index}: {e}"))?;
+        carried_line = format!("\n  baked {} of {} pages ({:?}); {n} carried from the bundle before it", only.len(), all.len(), only);
+    } else if partial.is_some() {
+        // The receivers' cache was being written: the bake was whole.
+        println!("{name} BSP {bsp_index}: the receivers' cache was not there yet; the whole BSP baked");
+    }
     // `Bundle::write` stages the file beside its target and renames it.
     baked
         .bundle
@@ -747,6 +791,7 @@ fn bake_one(
         if sky_fitted { "fitted" } else { "dark (no fitted radiance)" },
         path.display()
     );
+    line.push_str(&carried_line);
     line.push_str(&format!("\n  phases, memory {}: {}", baked.memory, baked.phases));
     if baked.held_footprints > 0 {
         line.push_str(&format!(
@@ -784,6 +829,40 @@ fn bake_one(
             kept_higher: false,
         },
     })
+}
+
+/// What a bake of some pages needs: the pages to bake and the newest
+/// bundle of the BSP of another state to carry the rest from; or why it
+/// cannot (the whole BSP is baked then).
+fn partial_plan(
+    path: &Path,
+    bsp: u16,
+    suns: usize,
+    density: u32,
+    list: &[u32],
+    specs: &[PageSpec],
+) -> Result<(std::collections::BTreeSet<u32>, level_packs::lightmap_bundle::Bundle), String> {
+    use level_packs::lightmap_bundle::Bundle;
+    let only: std::collections::BTreeSet<u32> = list.iter().copied().filter(|i| specs.iter().any(|s| s.index == *i)).collect();
+    if only.is_empty() {
+        return Err("no page asked for is a page of this BSP".into());
+    }
+    let dir = path.parent().ok_or("the bundle has no directory")?;
+    let mut found: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p != path && p.extension().is_some_and(|e| e == "h2lm"))
+        .filter_map(|p| Some((std::fs::metadata(&p).ok()?.modified().ok()?, p)))
+        .collect();
+    found.sort();
+    let (_, newest) = found.pop().ok_or("there is no bundle of another state to carry pages from")?;
+    let manifest = Bundle::read_manifest(&newest).map_err(|e| format!("the bundle before it: {e}"))?;
+    if let Some(why) = Bundle::carry_refusal(&manifest, bsp, suns, density as u8) {
+        return Err(why);
+    }
+    let previous = Bundle::read(&newest).map_err(|e| format!("the bundle before it: {e}"))?;
+    Ok((only, previous))
 }
 
 fn page_spec(p: &PageInfo) -> PageSpec {
@@ -1101,6 +1180,17 @@ mod tests {
 
     fn parse(args: &str) -> Result<Option<LightmapArgs>> {
         LightmapArgs::parse(args.split_whitespace().map(String::from))
+    }
+
+    #[test]
+    fn pages_name_pages_of_one_bsp_and_are_not_progressive() {
+        assert_eq!(parse("a --bsp 2 --pages 4,9,11").unwrap().unwrap().pages, Some(vec![4, 9, 11]));
+        assert_eq!(parse("a --bsp 2").unwrap().unwrap().pages, None);
+        assert!(parse("a --pages 4").is_err(), "pages are of one BSP");
+        assert!(parse("a --all --pages 4").is_err());
+        assert!(parse("a --bsp 0 --pages 4,x").is_err());
+        assert!(parse("a --bsp 0 --pages 4 --tier preview").is_err());
+        assert!(parse("a --bsp 0 --pages 4 --tier standard").is_ok());
     }
 
     #[test]

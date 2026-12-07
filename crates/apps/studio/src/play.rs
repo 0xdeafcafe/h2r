@@ -1221,6 +1221,7 @@ impl Play {
         self.take_requests(app, now);
         self.poll_vr_scene(app);
         self.send_rules_reload(app);
+        app.light_bake_auto_tick(crate::app::light_bake_auto::now_ms());
         self.send_lighting_reload(app);
         self.send_maps_rescan(app);
         self.send_script_preview(app, now);

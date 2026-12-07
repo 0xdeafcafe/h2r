@@ -10449,6 +10449,7 @@ dependencies = [
  "input",
  "js-sys",
  "level-frame",
+ "level-light",
  "level-packs",
  "libc",
  "live-mirror",

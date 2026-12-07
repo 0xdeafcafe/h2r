@@ -282,6 +282,10 @@ pub(super) fn foot(ui: &Ui, app: &mut App) {
         }
     };
     controls::readout(ui, &line, None);
+    // The level's lighting, kept current in the background (`app::light_bake_auto`).
+    if let Some(words) = app.light_bake_words(crate::app::light_bake_auto::now_ms()) {
+        controls::readout(ui, &words, Some(theme::DIM));
+    }
 }
 
 #[cfg(test)]

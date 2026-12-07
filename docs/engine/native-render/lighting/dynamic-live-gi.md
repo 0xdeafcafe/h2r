@@ -300,6 +300,19 @@ keeps it as a static emitter, apart from `ambient`, at `F` a texel
 `mix(1, sky_now / sky_ref, o)`: indoors it stays (unseen lamps), in the
 open it follows the live sky and goes down with the sun.
 
+### Keeping the bake current
+
+In Studio the bounce is not made once: `level_light::bake_dirty` names what
+an edit invalidates and `level_light::bake_sched` bakes it in the background
+([light-bake-background.md](../../../apps/studio/light-bake-background.md)).
+The bake's inputs are the recipe, each BSP's structure checksum and the light
+state (`tags::bake_lights::read`); an edit is their difference. A sun, sky or
+recipe edit bakes every BSP from its caches, a geometry edit bakes and traces
+its BSP, and a moved light bakes the pages it reaches once the page seam
+(`h2 lighting lightmaps --bsp N --pages`, `light_bake::bake_bsp_pages`) has an
+area to page table. Until a piece lands the viewport draws the sky term and
+the local lights, as above.
+
 ### Bounces
 
 One pass of the links adds one bounce; the fixed point is every bounce.

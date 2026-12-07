@@ -234,6 +234,8 @@ pub mod method {
     pub const LIGHTING_BAKE_RESULT: &str = "lighting.bake.result";
     pub const LIGHTING_BAKE_CANCEL: &str = "lighting.bake.cancel";
     pub const LIGHTING_BAKE_RELOAD: &str = "lighting.bake.reload";
+    pub const LIGHTING_BAKE_STATUS: &str = "lighting.bake.status";
+    pub const LIGHTING_BAKE_AUTO: &str = "lighting.bake.auto";
     pub const LIGHTING_RECIPE: &str = "lighting.recipe";
     pub const LIGHTING_RECIPE_SET: &str = "lighting.recipe.set";
     // The Environment tool's power tools (api/light_tools.rs; docs/apps/studio/light-lens.md):
