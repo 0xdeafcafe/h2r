@@ -1,0 +1,942 @@
+//! Halo 3 object parts in the frame (docs/games/h3/materials.md, "Object
+//! materials"): the parts of a model whose material is a stored Halo 3
+//! shader, resident per model, and the stage that draws a view's parts
+//! through the standard family beside Halo 2's object passes, as Halo 1's
+//! object parts draw (`h1::objects`).
+//!
+//! A model's parts upload once at its load ([`H3Objects::add_model`]): the
+//! section's streams as [`ObjectVertex`]es (up to four nodes a vertex) and
+//! the part's triangle list. A part's material group is made at its first
+//! draw from the level's maps ([`Level`]): the maps live in the BSP's
+//! texture pack, which the world installs when its BSP loads, after the
+//! models may have. A view's draws ([`Draw`]) give a part's palette rows
+//! and the object's light probe ([`super::probe`]); [`ObjectStage`] records
+//! them on the bound colour and depth in one render pass.
+//!
+//! The family's fragment stage is the world's (`standard.wgsl`): the batch
+//! says object (`params.y` 3) and the vertex stage (`object.wgsl`)
+//! hands every vertex the probe, so the pixel lights the probe's SH at its
+//! normal (`reference::probe_irradiance`). Exposure and the tone curve are
+//! the world's camera block.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, RwLock};
+
+use bytemuck::{Pod, Zeroable};
+use content::lightmap_bundle::Bundle;
+use content::texture_pack::{Curve, Pack};
+use gfx::external::{ExternalAttachments, ExternalEncoded};
+use h3_tags::shader::Family;
+
+use super::probe::{Probe, Probes};
+use super::reference::ChangeColours;
+use super::world::{self, Camera, Defaults, H3Look, Layouts, MapCache};
+use native_render::object_streams::{self, Attribute, StreamData, StreamElement};
+use native_render::program::ViewInputs;
+use native_render::stage::{Stage, StageWork};
+
+/// A part by model tag, section and part index.
+pub type PartKey = (u32, u16, u8);
+
+/// One vertex of an object part as the family reads it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct ObjectVertex {
+    /// Model space, decompressed.
+    pub position: [f32; 3],
+    pub normal: [f32; 3],
+    pub binormal: [f32; 3],
+    pub tangent: [f32; 3],
+    pub uv: [f32; 2],
+    /// Palette indices of the nodes that move it.
+    pub nodes: [u32; 4],
+    /// Their weights, summing to 1.
+    pub weights: [f32; 4],
+    /// The vertex's colour (a section's colour stream, stream type `0x2e`):
+    /// a Halo 3 mesh's per-vertex colour, which lights the part in place
+    /// of the probe (`vertex_color_lighting`; docs/games/h3/objects.md,
+    /// "The sky"). Alpha 0 for a vertex with none.
+    pub colour: [f32; 4],
+}
+
+/// The semantics the family declares, one per [`ObjectVertex`] attribute
+/// in order: position, normal, binormal, tangent, texture coordinate,
+/// node indices, node weights, vertex colour
+/// ([`object_streams::semantic_name`]).
+pub const SEMANTICS: [u16; 8] = [0, 4, 5, 6, 3, 1, 2, object_streams::VERTEX_COLOUR];
+
+/// The vertex attributes of [`ObjectVertex`], at shader locations 0 to 7.
+pub fn vertex_attributes() -> [wgpu::VertexAttribute; 8] {
+    use std::mem::offset_of as at;
+    let attribute = |format, offset, shader_location| wgpu::VertexAttribute { format, offset: offset as u64, shader_location };
+    [
+        attribute(wgpu::VertexFormat::Float32x3, at!(ObjectVertex, position), 0),
+        attribute(wgpu::VertexFormat::Float32x3, at!(ObjectVertex, normal), 1),
+        attribute(wgpu::VertexFormat::Float32x3, at!(ObjectVertex, binormal), 2),
+        attribute(wgpu::VertexFormat::Float32x3, at!(ObjectVertex, tangent), 3),
+        attribute(wgpu::VertexFormat::Float32x2, at!(ObjectVertex, uv), 4),
+        attribute(wgpu::VertexFormat::Uint32x4, at!(ObjectVertex, nodes), 5),
+        attribute(wgpu::VertexFormat::Float32x4, at!(ObjectVertex, weights), 6),
+        attribute(wgpu::VertexFormat::Float32x4, at!(ObjectVertex, colour), 7),
+    ]
+}
+
+/// The components an attribute of `format` stores.
+fn components(format: Attribute) -> usize {
+    match format {
+        Attribute::Float(n) | Attribute::PByte(n) | Attribute::Short(n) | Attribute::NormShort(n) => usize::from(n),
+        Attribute::NormPacked3 => 3,
+        Attribute::Colour => 4,
+    }
+}
+
+/// The palette index an attribute value names: a byte attribute is stored
+/// over 255, the others as they are.
+fn index(format: Attribute, v: f32) -> u32 {
+    let raw = if matches!(format, Attribute::PByte(_)) { v * 255.0 } else { v };
+    raw.round().max(0.0) as u32
+}
+
+/// A vertex's node weights from the stored element of `format`: one or two
+/// stored weights are the first node's and its complement the second's
+/// (Halo 2's two-node skin); three or four are each node's, scaled to sum
+/// to 1 (bytes round to a sum near 255).
+fn weights(format: Attribute, w: [f32; 4]) -> [f32; 4] {
+    let n = components(format);
+    if n <= 2 {
+        return [w[0], 1.0 - w[0], 0.0, 0.0];
+    }
+    let mut out = [0.0; 4];
+    out[..n.min(4)].copy_from_slice(&w[..n.min(4)]);
+    let sum: f32 = out.iter().sum();
+    if sum > 0.0 { out.map(|v| v / sum) } else { [1.0, 0.0, 0.0, 0.0] }
+}
+
+/// The `count` vertices of a section, read through `formats` (each
+/// stream's elements, in the streams' order) and `decompression` (the
+/// section's rows: position `v * rows[0] + rows[1]`, texture coordinate
+/// `uv * rows[2].xy + rows[2].zw`), as `h1::object::vertices` reads them.
+/// A section with no node indices moves with palette index 0, weight 1;
+/// one with no tangent frame gets one about its normal; one with no colour
+/// stream has colour 0 (alpha 0: not lit by its colour).
+pub fn vertices(
+    streams: &[Option<StreamData<'_>>],
+    formats: &[Vec<StreamElement>],
+    count: usize,
+    decompression: &[[f32; 4]; 3],
+) -> Result<Vec<ObjectVertex>, String> {
+    let declaration = object_streams::declaration(&SEMANTICS, formats);
+    let per = declaration.len();
+    let expanded = object_streams::expand(&declaration, streams, count)?;
+    let slot = |register: u8| declaration.iter().position(|e| e.register == register);
+    let format = |register: u8| declaration.iter().find(|e| e.register == register).map(|e| e.format);
+    let [scale, shift, tex] = *decompression;
+    let mut out = Vec::with_capacity(count);
+    for v in 0..count {
+        let row = &expanded[v * per..(v + 1) * per];
+        let get = |register: u8| slot(register).map(|k| row[k]);
+        let mut vertex = ObjectVertex { weights: [1.0, 0.0, 0.0, 0.0], normal: [0.0, 0.0, 1.0], ..Default::default() };
+        if let Some(p) = get(0) {
+            vertex.position = [0, 1, 2].map(|i| p[i] * scale[i] + shift[i]);
+        }
+        if let Some(n) = get(1) {
+            vertex.normal = [n[0], n[1], n[2]];
+        }
+        match (get(2), get(3)) {
+            (Some(b), Some(t)) => {
+                vertex.binormal = [b[0], b[1], b[2]];
+                vertex.tangent = [t[0], t[1], t[2]];
+            }
+            _ => (vertex.tangent, vertex.binormal) = frame_about(vertex.normal),
+        }
+        if let Some(t) = get(4) {
+            vertex.uv = [t[0] * tex[0] + tex[2], t[1] * tex[1] + tex[3]];
+        }
+        if let (Some(n), Some(f)) = (get(5), format(5)) {
+            let k = components(f).min(4);
+            for i in 0..k {
+                vertex.nodes[i] = index(f, n[i]);
+            }
+            if let (Some(w), Some(wf)) = (get(6), format(6)) {
+                vertex.weights = weights(wf, w);
+            } else if k > 1 {
+                // Nodes with no weights: an even share each.
+                vertex.weights = std::array::from_fn(|i| if i < k { 1.0 / k as f32 } else { 0.0 });
+            }
+        }
+        if let Some(c) = get(7) {
+            vertex.colour = c;
+        }
+        out.push(vertex);
+    }
+    Ok(out)
+}
+
+/// A tangent and binormal about `n`: any frame, for a section with none
+/// (its bump map then turns about an arbitrary axis).
+fn frame_about(n: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+    let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let up = if n[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
+    let t = cross(up, n);
+    let l = (t[0] * t[0] + t[1] * t[1] + t[2] * t[2]).sqrt().max(1e-12);
+    let t = t.map(|v| v / l);
+    (t, cross(n, t))
+}
+
+/// One Halo 3 part of a model, as its load gives it.
+pub struct PartInput {
+    pub section: u16,
+    pub part: u8,
+    pub look: H3Look,
+    pub vertices: Vec<ObjectVertex>,
+    /// A triangle list over `vertices`.
+    pub indices: Vec<u32>,
+}
+
+/// One part's draw in a view.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Draw {
+    pub key: PartKey,
+    /// The record's palette rows, three per node.
+    pub palette: Vec<[f32; 4]>,
+    /// The object's light probe.
+    pub probe: Probe,
+    /// The object's change colours (Halo 2's for the object, as its own
+    /// shaders read them; docs/games/h3/materials.md, "Change colours").
+    pub change_colours: ChangeColours,
+    /// The rounds in the object's magazine 0, when it is a weapon: a
+    /// material whose self-illumination map's frame follows them (the
+    /// assault rifle's counter, [`h3_tags::shader::FrameInput`]) draws
+    /// that frame; `None` draws image 0.
+    pub rounds: Option<i32>,
+}
+
+/// The frame of `shader`'s self-illumination map for an object with
+/// `rounds` in its magazine 0, when the map has one: `None` for a map with
+/// no frame input or an object with no magazine.
+pub fn map_frame(shader: &h3_tags::shader::Halo3Shader, rounds: Option<i32>) -> Option<u32> {
+    let input = shader.self_illum.as_ref()?.frame?;
+    Some(input.frame(rounds?))
+}
+
+/// The level the parts draw in: the BSP's texture pack, its Halo 3
+/// lightmap bundle, the probes made from it and the level's fog. The world
+/// installs it when a BSP with Halo 3 materials loads ([`install_level`]).
+pub struct Level {
+    /// Raised by each install: the parts' material groups are made again.
+    pub generation: u64,
+    pub pack: Option<Arc<Pack>>,
+    pub bundle: Option<Arc<Bundle>>,
+    pub probes: Probes,
+    /// Whether an object part draws under its material's atmosphere
+    /// ([`atmosphere_of`]).
+    pub fog: world::LevelFog,
+}
+
+static LEVEL: RwLock<Option<Arc<Level>>> = RwLock::new(None);
+static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Installs the loaded BSP's level (its pack, bundle, probes and fog).
+pub fn install_level(pack: Option<Arc<Pack>>, bundle: Option<Arc<Bundle>>, probes: Probes, fog: world::LevelFog) {
+    let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    *LEVEL.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Level { generation, pack, bundle, probes, fog }));
+}
+
+/// Removes the installed level.
+pub fn remove_level() {
+    *LEVEL.write().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// The installed level, if any.
+pub fn level() -> Option<Arc<Level>> {
+    LEVEL.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The probe at `point` in the installed level; white light with none.
+pub fn probe_at(point: [f32; 3]) -> Probe {
+    level().map_or_else(super::probe::white, |l| l.probes.at(point))
+}
+
+/// The probe of an object whose bounding sphere is `centre`, `radius`, in
+/// the installed level ([`Probes::at_sphere`]); white light with none.
+pub fn probe_of(centre: [f32; 3], radius: f32) -> Probe {
+    level().map_or_else(super::probe::white, |l| l.probes.at_sphere(centre, radius))
+}
+
+/// A part's vertices and its triangle-list indices on the GPU.
+#[derive(Clone)]
+struct Part {
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    index_count: u32,
+}
+
+struct Resident {
+    look: H3Look,
+    part: Part,
+}
+
+/// A material group's key: its shader tag, the change colours it was
+/// made with when its material reads them ([`world::reads_change_colours`]),
+/// and its self-illumination map's frame when the draw picks it
+/// ([`map_frame`]).
+type GroupKey = (map::TagId, Option<[u32; 12]>, Option<u32>);
+
+/// The most material groups kept before they are made again: each
+/// object's change colours make their own group of a material that reads
+/// them.
+const MAX_GROUPS: usize = 4096;
+
+/// A pipeline by its target formats and its kind: an object part's
+/// (`None`: opaque, depth written) or a sky part's by its blend mode
+/// ([`H3Objects::encode`]'s `sky`).
+type Built = (wgpu::TextureFormat, wgpu::TextureFormat, Option<h3_tags::shader::BlendMode>);
+
+/// A device's resident Halo 3 object parts and the family pipeline they
+/// draw with.
+pub struct H3Objects {
+    device: wgpu::Device,
+    parts: HashMap<PartKey, Resident>,
+    layouts: Layouts,
+    /// The draw group (group 2): the palette and the probe.
+    draw: wgpu::BindGroupLayout,
+    pipelines: HashMap<Built, wgpu::RenderPipeline>,
+    module: Option<wgpu::ShaderModule>,
+    defaults: Defaults,
+    /// The SH layers a batch binds and never reads (the probe is the
+    /// vertex stage's).
+    unread: wgpu::TextureView,
+    /// Each wrap sampler of `world::WRAP_CLAMPS`.
+    wraps: Vec<wgpu::Sampler>,
+    /// The material groups by shader tag and, for a material that reads
+    /// them, the change colours' bits, for the level of `generation`.
+    generation: u64,
+    groups: HashMap<GroupKey, wgpu::BindGroup>,
+    maps: MapCache,
+    /// The lights' resources while the device has none of its own.
+    fallback: super::lights::Fallback,
+}
+
+impl H3Objects {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::VERTEX, ty, count: None };
+        let draw = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("h3 object draw"),
+            entries: &[
+                entry(0, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None }),
+                entry(1, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }),
+                entry(2, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }),
+            ],
+        });
+        let zero = [[0u16; 4]];
+        Self {
+            device: device.clone(),
+            parts: HashMap::new(),
+            layouts: Layouts::new(device),
+            draw,
+            pipelines: HashMap::new(),
+            module: None,
+            defaults: Defaults::new(device, queue),
+            unread: world::sh_texture(device, queue, 1, 1, [&zero; 4], "h3 object unread sh"),
+            wraps: world::WRAP_CLAMPS.iter().map(|&c| device.create_sampler(&world::wrap_sampler(c))).collect(),
+            generation: 0,
+            groups: HashMap::new(),
+            maps: MapCache::new(),
+            fallback: super::lights::Fallback::new(device),
+        }
+    }
+
+    /// Whether these parts live on `device`.
+    pub fn on(&self, device: &wgpu::Device) -> bool {
+        self.device == *device
+    }
+
+    /// Uploads model `model`'s Halo 3 parts. Answers each part that did not
+    /// upload, by name; those draw nothing.
+    pub fn add_model(&mut self, queue: &wgpu::Queue, model: u32, parts: Vec<PartInput>) -> Vec<String> {
+        let mut refused = Vec::new();
+        for p in parts {
+            let what = || format!("model {model:#x} section {} part {}: halo 3 {:?}", p.section, p.part, p.look.tag);
+            if p.indices.is_empty() || p.vertices.is_empty() {
+                refused.push(format!("{}: no triangles", what()));
+                continue;
+            }
+            if let Some(&bad) = p.indices.iter().find(|&&i| i as usize >= p.vertices.len()) {
+                refused.push(format!("{}: index {bad} past its {} vertices", what(), p.vertices.len()));
+                continue;
+            }
+            if p.look.shader.family != Family::Standard {
+                refused.push(format!("{}: the {} family draws the structure only", what(), p.look.shader.family.name()));
+                continue;
+            }
+            let make = |label: &str, usage, bytes: &[u8]| {
+                let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some(label),
+                    size: bytes.len().max(4) as u64,
+                    usage: usage | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                queue.write_buffer(&buffer, 0, bytes);
+                buffer
+            };
+            let part = Part {
+                vertices: make("h3 object vertices", wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&p.vertices)),
+                indices: make("h3 object indices", wgpu::BufferUsages::INDEX, bytemuck::cast_slice(&p.indices)),
+                index_count: p.indices.len() as u32,
+            };
+            self.parts.insert((model, p.section, p.part), Resident { look: p.look, part });
+        }
+        refused
+    }
+
+    /// Drops model `model`'s parts (a reload or an edit).
+    pub fn remove_model(&mut self, model: u32) {
+        self.parts.retain(|&(m, _, _), _| m != model);
+    }
+
+    /// The look part `key` draws with, when resident.
+    pub fn look(&self, key: PartKey) -> Option<&H3Look> {
+        self.parts.get(&key).map(|r| &r.look)
+    }
+
+    /// How many parts are resident.
+    pub fn len(&self) -> usize {
+        self.parts.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.parts.is_empty()
+    }
+
+    /// The family's object pipeline over these formats: an object part's
+    /// (`sky` `None`), or a sky part's drawn with blend mode `sky`
+    /// ([`sky_states`]).
+    fn pipeline(&mut self, color: wgpu::TextureFormat, depth: wgpu::TextureFormat, sky: Option<h3_tags::shader::BlendMode>) -> wgpu::RenderPipeline {
+        if let Some(p) = self.pipelines.get(&(color, depth, sky)) {
+            return p.clone();
+        }
+        let device = &self.device;
+        let module = self.module.get_or_insert_with(|| {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("h3 objects"),
+                source: wgpu::ShaderSource::Wgsl(source().into()),
+            })
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("h3 object layout"),
+            bind_group_layouts: &[Some(&self.layouts.frame), Some(&self.layouts.batch), Some(&self.draw)],
+            immediate_size: 0,
+        });
+        let attributes = vertex_attributes();
+        let (blend, depth_write) = match sky {
+            Some(mode) => sky_states(mode),
+            None => (None, true),
+        };
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(if sky.is_some() { "h3 sky" } else { "h3 object" }),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module,
+                entry_point: Some("vs_object"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<ObjectVertex>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &attributes,
+                })],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: color, blend, write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            // Two-sided and depth-written, as the family's world pipeline;
+            // a blended sky part tests depth and writes none.
+            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: depth,
+                depth_write_enabled: Some(depth_write),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        self.pipelines.insert((color, depth, sky), pipeline.clone());
+        pipeline
+    }
+
+    /// The material group of `look` in `level` drawn for an object with
+    /// `colours`: its maps from the level's pack (each its family default
+    /// where the pack lacks it, or there is no pack), lit by the vertex
+    /// stage's probe. A material that reads no change colour shares one
+    /// group whatever the object's. A self-illumination map whose frame
+    /// the draw picks (`frame`, [`map_frame`]) reads that image of its
+    /// bitmap ([`h3_tags::shader::frame_key`]), or image 0 when the pack
+    /// lacks it.
+    fn material(&mut self, queue: &wgpu::Queue, look: &H3Look, level: Option<&Level>, colours: &ChangeColours, frame: Option<u32>) -> wgpu::BindGroup {
+        let generation = level.map_or(0, |l| l.generation);
+        if generation != self.generation || self.groups.len() >= MAX_GROUPS {
+            self.generation = generation;
+            self.groups.clear();
+            self.maps.clear();
+        }
+        let key = (look.tag, world::reads_change_colours(&look.shader).then(|| colour_bits(colours)), frame);
+        if let Some(g) = self.groups.get(&key) {
+            return g.clone();
+        }
+        let pack = level.and_then(|l| l.pack.clone());
+        let mut image = |key: u64| pack.as_deref().and_then(|p| world::pack_image(p, key));
+        let shader = framed(&look.shader, frame, |k| pack.as_deref().is_some_and(|p| p.get(k).is_some()));
+        let group = world::batch_group(&self.device, queue, &self.layouts, &self.defaults, &shader, &self.unread, &mut self.maps, &mut image, |curves, bumps| {
+            object_uniform(&shader, curves, bumps, colours)
+        });
+        self.groups.insert(key, group.clone());
+        group
+    }
+
+    /// `draws` as commands on `color` and `depth` (of `formats`) under
+    /// `view` and `camera`, in `level`: one render pass, the draws in the
+    /// order given. A draw whose part is not resident is refused (logged
+    /// once) and the rest draw. `sky`: the parts are a sky's
+    /// ([`SkyStage`]): their depth clamped to the far plane, each drawn
+    /// with its material's blend mode under its material's atmosphere,
+    /// the opaque ones first. An object part draws under its material's
+    /// atmosphere on a level that takes Halo 3's ([`atmosphere_of`]).
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode(
+        &mut self,
+        queue: &wgpu::Queue,
+        color: &wgpu::TextureView,
+        depth: &wgpu::TextureView,
+        formats: (wgpu::TextureFormat, wgpu::TextureFormat),
+        view: &ViewInputs,
+        camera: Camera,
+        level: Option<&Level>,
+        draws: &[Draw],
+        sky: bool,
+    ) -> Encoded {
+        let buffer = |device: &wgpu::Device, label: &str, usage: wgpu::BufferUsages, bytes: &[u8]| {
+            let b = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: (bytes.len() as u64).max(16),
+                usage: usage | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            queue.write_buffer(&b, 0, bytes);
+            b
+        };
+        let view = if sky { sky_view(view) } else { *view };
+        let view = &view;
+        let frame_buffer = buffer(&self.device, "h3 object frame", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&native_render::family::frame_bytes(view)));
+        let camera_buffer = buffer(&self.device, "h3 object camera", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&camera.bytes()));
+        let eye = world::eye_of(view);
+        let eye_buffer = buffer(&self.device, "h3 object eye", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&eye));
+        // The view's lights, live when its world stage drew the cascades
+        // (docs/games/h3/dynamic-lighting.md); a sky takes none.
+        let published = native_render::local_shadows::published(&self.device);
+        let live = !sky && native_render::sun_world::cascades_live();
+        let listed = if sky { std::sync::Arc::default() } else { super::lights::current() };
+        let mut lights = super::lights::bytes(&listed, [eye[0], eye[1], eye[2]], published.as_ref().map(|p| &*p.slots), live);
+        lights.resize(super::lights::H3_LIGHTS as usize, 0);
+        let lights_buffer = buffer(&self.device, "h3 object lights", wgpu::BufferUsages::STORAGE, &lights);
+        let bound = super::lights::Bound::of(native_render::sun_world::registered(&self.device).as_ref(), published.as_ref(), &self.fallback);
+        let mut entries = vec![
+            wgpu::BindGroupEntry { binding: 0, resource: frame_buffer.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.wraps[world::wrap_index()]) },
+            wgpu::BindGroupEntry { binding: 2, resource: camera_buffer.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 3, resource: eye_buffer.as_entire_binding() },
+        ];
+        entries.extend(bound.entries(&lights_buffer));
+        let frame = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("h3 object frame"),
+            layout: &self.layouts.frame,
+            entries: &entries,
+        });
+        // The opaque parts first, then the blended in the order given.
+        let mut order: Vec<&Draw> = draws.iter().collect();
+        order.sort_by_key(|d| self.parts.get(&d.key).is_some_and(|r| r.look.shader.blend_mode.blended()));
+        let mut recorded = Vec::with_capacity(draws.len());
+        for d in order {
+            let Some(resident) = self.parts.get(&d.key) else {
+                logging::warn_once!(target: "native_render", "halo 3 object part {:?} is not resident: it draws nothing", d.key);
+                continue;
+            };
+            let (look, part) = (resident.look.clone(), resident.part.clone());
+            let material = self.material(queue, &look, level, &d.change_colours, map_frame(&look.shader, d.rounds));
+            let palette = buffer(&self.device, "h3 object palette", wgpu::BufferUsages::STORAGE, bytemuck::cast_slice(&d.palette));
+            let probe = buffer(&self.device, "h3 object probe", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&d.probe));
+            let atmosphere = atmosphere_of(&look.shader, sky, level.map_or(world::LevelFog::Halo2, |l| l.fog));
+            let atmosphere = buffer(&self.device, "h3 object atmosphere", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&atmosphere));
+            let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("h3 object draw"),
+                layout: &self.draw,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: palette.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: probe.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 2, resource: atmosphere.as_entire_binding() },
+                ],
+            });
+            // A sky part draws by its blend mode, opaque or not; an object
+            // part's blended material too (with no depth write, after the
+            // stage's opaque parts), an opaque one as the objects do.
+            let mode = look.shader.blend_mode;
+            let pipeline = self.pipeline(formats.0, formats.1, (sky || mode.blended()).then_some(mode));
+            recorded.push(Recorded { material, group, part, pipeline });
+        }
+        let count = recorded.len();
+        let (color, depth) = (color.clone(), depth.clone());
+        let stencil = formats.1.has_stencil_aspect();
+        Encoded {
+            draws: count,
+            commands: Box::new(move |encoder: &mut wgpu::CommandEncoder| {
+                if recorded.is_empty() {
+                    return;
+                }
+                fn keep<V>() -> wgpu::Operations<V> {
+                    wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }
+                }
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("h3 objects"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &color, depth_slice: None, resolve_target: None, ops: keep() })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &depth,
+                        depth_ops: Some(keep()),
+                        stencil_ops: stencil.then(keep),
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_bind_group(0, &frame, &[]);
+                for r in &recorded {
+                    pass.set_pipeline(&r.pipeline);
+                    pass.set_bind_group(1, &r.material, &[]);
+                    pass.set_bind_group(2, &r.group, &[]);
+                    pass.set_vertex_buffer(0, r.part.vertices.slice(..));
+                    pass.set_index_buffer(r.part.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..r.part.index_count, 0, 0..1);
+                }
+            }),
+        }
+    }
+}
+
+/// The batch uniform of an object part: the world's ([`world::batch_uniform`])
+/// with `params.y` 3: the vertex stage hands it the probe as a part lit per
+/// vertex hands its texel, and the pixel lights it as `static_sh` does;
+/// and the object's change colours ([`world::put_change_colours`]).
+pub fn object_uniform(
+    shader: &h3_tags::shader::Halo3Shader,
+    curves: [[Curve; 2]; h3_tags::shader::LAYERS],
+    bumps: [bool; h3_tags::shader::LAYERS],
+    colours: &ChangeColours,
+) -> [f32; world::BATCH_FLOATS] {
+    let mut u = world::batch_uniform(shader, true, curves, bumps);
+    u[5] = 3.0;
+    world::put_change_colours(&mut u, colours);
+    u
+}
+
+/// `shader` with its self-illumination map read at image `frame` of its
+/// bitmap ([`h3_tags::shader::frame_key`]) when `packed` has that image;
+/// as it is for no frame, frame 0 or an image the pack lacks.
+pub fn framed(shader: &h3_tags::shader::Halo3Shader, frame: Option<u32>, packed: impl Fn(u64) -> bool) -> std::borrow::Cow<'_, h3_tags::shader::Halo3Shader> {
+    let Some(frame) = frame.filter(|&f| f > 0) else { return std::borrow::Cow::Borrowed(shader) };
+    let Some(base) = shader.self_illum.as_ref().and_then(|s| s.maps[0]) else { return std::borrow::Cow::Borrowed(shader) };
+    let key = h3_tags::shader::frame_key(base, frame);
+    if !packed(key) {
+        return std::borrow::Cow::Borrowed(shader);
+    }
+    let mut s = shader.clone();
+    if let Some(illum) = s.self_illum.as_mut() {
+        illum.maps[0] = Some(key);
+    }
+    std::borrow::Cow::Owned(s)
+}
+
+/// The change colours' bits, a material group's key.
+fn colour_bits(colours: &ChangeColours) -> [u32; 12] {
+    std::array::from_fn(|i| colours[i / 3][i % 3].to_bits())
+}
+
+/// The family's object WGSL: the world's ([`world::source`]) and the object
+/// vertex stage.
+pub fn source() -> String {
+    format!("{}\n{}", world::source(Family::Standard), super::OBJECT)
+}
+
+struct Recorded {
+    material: wgpu::BindGroup,
+    group: wgpu::BindGroup,
+    part: Part,
+    pipeline: wgpu::RenderPipeline,
+}
+
+/// A sky part's colour blend and depth write for blend mode `mode`: the
+/// world's blend ([`world::blend_state`]; a mode with no traced blend
+/// draws opaque), depth written when opaque only.
+pub fn sky_states(mode: h3_tags::shader::BlendMode) -> (Option<wgpu::BlendState>, bool) {
+    (world::blend_state(mode).unwrap_or(None), !mode.blended())
+}
+
+/// The view a sky's parts draw under: `view` with its W range clamped
+/// (`ViewInputs::w_clip` clamp on), so a sky part past the far plane
+/// draws at the far plane instead of clipping away, as Halo 2's sky draw
+/// clamps its depth (`0x0004c690`, `D3DDCC_DEPTHCLAMP`).
+pub fn sky_view(view: &ViewInputs) -> ViewInputs {
+    let mut v = *view;
+    let range = view.w_clip.map_or([0.0, view.z_scale], |(range, _)| range);
+    v.w_clip = Some((range, true));
+    v
+}
+
+/// The atmosphere a part draws under: a sky part's, its material's
+/// (`Halo3Shader::atmosphere`) whatever the level's fog, as Halo 2's
+/// screen pass draws before the sky; an object part's as a level surface's
+/// ([`world::surface_atmosphere`]): its material's on a level that takes
+/// Halo 3's, none under Halo 2's authored fog, which fogs it instead.
+pub fn atmosphere_of(shader: &h3_tags::shader::Halo3Shader, sky: bool, fog: world::LevelFog) -> h3_tags::shader::Atmosphere {
+    match shader.atmosphere {
+        Some(a) if sky => a,
+        _ => world::surface_atmosphere(shader, fog),
+    }
+}
+
+/// [`H3Objects::encode`]'s answer: how many draws it records, and the
+/// commands that record them.
+pub struct Encoded {
+    pub draws: usize,
+    pub commands: Box<dyn Fn(&mut wgpu::CommandEncoder) + Send>,
+}
+
+/// A device's Halo 3 object parts, shared by the load that uploads them
+/// and the stages that draw them.
+pub type Shared = Arc<Mutex<Option<H3Objects>>>;
+
+/// A view's Halo 3 object draws, after the objects' opaque pass or the
+/// first person's layer 3.
+pub struct ObjectStage {
+    pub objects: Shared,
+    pub draws: Vec<Draw>,
+    /// The `render.toggle` pass the draws belong to.
+    pub pass: native_render::passes::Pass,
+}
+
+impl Stage for ObjectStage {
+    fn name(&self) -> &'static str {
+        "h3 objects"
+    }
+
+    fn pass(&self) -> Option<native_render::passes::Pass> {
+        Some(self.pass)
+    }
+
+    fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
+        let nothing = || StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) });
+        if !native_render::passes::drawn(self.pass) || self.draws.is_empty() {
+            return nothing();
+        }
+        if native_render::program::drawing_multiview() {
+            logging::warn_once!(target: "native_render", "halo 3 object parts are not drawn in a multiview pass yet");
+            return nothing();
+        }
+        let mut guard = self.objects.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(objects) = guard.as_mut().filter(|o| o.on(&t.device)) else {
+            logging::warn_once!(target: "native_render", "halo 3 object parts are not resident on this device: they draw nothing");
+            return nothing();
+        };
+        let level = level();
+        let camera = world::current_camera().unwrap_or_else(|| Camera::of(level.as_ref().and_then(|l| l.bundle.as_deref())));
+        let encoded = objects.encode(&t.queue, &t.color, &t.depth, (t.color_format, t.depth_format), view, camera, level.as_deref(), &self.draws, false);
+        StageWork::Encoded(ExternalEncoded {
+            ranges: 0,
+            draws: encoded.draws,
+            passes: usize::from(encoded.draws > 0),
+            commands: encoded.commands,
+        })
+    }
+}
+
+/// A view's Halo 3 sky parts (docs/games/h3/objects.md, "The sky"): the
+/// parts of the selected sky's model whose material is a stored Halo 3
+/// shader, drawn where Halo 2's sky draws (after the lights), each with
+/// its blend mode, its depth clamped to the far plane, lit by its vertex
+/// colour and under its material's atmosphere ([`H3Objects::encode`]).
+pub struct SkyStage {
+    pub objects: Shared,
+    pub draws: Vec<Draw>,
+}
+
+impl Stage for SkyStage {
+    fn name(&self) -> &'static str {
+        "h3 sky"
+    }
+
+    fn pass(&self) -> Option<native_render::passes::Pass> {
+        Some(native_render::passes::Pass::Sky)
+    }
+
+    fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
+        let nothing = || StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) });
+        if !native_render::passes::drawn(native_render::passes::Pass::Sky) || self.draws.is_empty() {
+            return nothing();
+        }
+        if native_render::program::drawing_multiview() {
+            logging::warn_once!(target: "native_render", "halo 3 sky parts are not drawn in a multiview pass yet");
+            return nothing();
+        }
+        let mut guard = self.objects.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(objects) = guard.as_mut().filter(|o| o.on(&t.device)) else {
+            logging::warn_once!(target: "native_render", "halo 3 sky parts are not resident on this device: they draw nothing");
+            return nothing();
+        };
+        let level = level();
+        let camera = world::current_camera().unwrap_or_else(|| Camera::of(level.as_ref().and_then(|l| l.bundle.as_deref())));
+        let encoded = objects.encode(&t.queue, &t.color, &t.depth, (t.color_format, t.depth_format), view, camera, level.as_deref(), &self.draws, true);
+        StageWork::Encoded(ExternalEncoded {
+            ranges: 0,
+            draws: encoded.draws,
+            passes: usize::from(encoded.draws > 0),
+            commands: encoded.commands,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A sky's parts draw under their material's atmosphere whatever the
+    /// level's fog; an object's only on a level that takes Halo 3's (Halo
+    /// 2's authored fog is theirs otherwise); a part whose material has
+    /// none draws none.
+    #[test]
+    fn a_sky_part_draws_its_atmosphere_and_an_object_part_only_under_halo_3_s() {
+        use world::LevelFog::{Halo2, Halo3};
+        let a: h3_tags::shader::Atmosphere = std::array::from_fn(|k| [k as f32; 4]);
+        let s = h3_tags::shader::Halo3Shader { atmosphere: Some(a), ..Default::default() };
+        assert_eq!(atmosphere_of(&s, true, Halo2), a);
+        assert_eq!(atmosphere_of(&s, true, Halo3), a);
+        assert_eq!(atmosphere_of(&s, false, Halo2), h3_tags::shader::ATMOSPHERE_OFF);
+        assert_eq!(atmosphere_of(&s, false, Halo3), a);
+        let none = h3_tags::shader::Halo3Shader::default();
+        for (sky, fog) in [(true, Halo2), (false, Halo3)] {
+            assert_eq!(atmosphere_of(&none, sky, fog), h3_tags::shader::ATMOSPHERE_OFF);
+        }
+    }
+
+    /// A sky part's depth is clamped to the far plane, its range kept; an
+    /// opaque sky part writes depth, a blended one does not.
+    #[test]
+    fn a_sky_part_is_depth_clamped_and_blends_by_its_mode() {
+        let view = ViewInputs { constants: [[0.0; 4]; native_render::program::VIEW_CONSTANTS], guest_size: (640, 480), size: (640, 480), z_scale: 1024.0, eye_view: false, w_clip: Some(([0.0, 900.0], false)) };
+        assert_eq!(sky_view(&view).w_clip, Some(([0.0, 900.0], true)));
+        assert_eq!(sky_view(&ViewInputs { w_clip: None, ..view }).w_clip, Some(([0.0, 1024.0], true)));
+        assert_eq!(sky_states(h3_tags::shader::BlendMode::OPAQUE), (None, true));
+        let (blend, write) = sky_states(h3_tags::shader::BlendMode(3));
+        assert!(blend.is_some() && !write, "alpha_blend");
+    }
+
+    /// A section's colour stream (stream type `0x2e`, one `D3DCOLOR`)
+    /// reaches the vertex as its colour; a section without one leaves it
+    /// 0, alpha 0.
+    #[test]
+    fn a_colour_stream_lights_the_vertex() {
+        use object_streams::{Attribute, StreamElement};
+        let position = vec![StreamElement::Attribute { semantic: 0, format: Attribute::Float(3) }];
+        let colour = vec![StreamElement::Attribute { semantic: object_streams::VERTEX_COLOUR as u8, format: Attribute::Colour }];
+        let p: Vec<u8> = [1.0f32, 2.0, 3.0].iter().flat_map(|x| x.to_le_bytes()).collect();
+        // D3DCOLOR bytes B, G, R, A.
+        let c = [0u8, 128, 255, 255];
+        let rows = [[1.0, 1.0, 1.0, 0.0], [0.0; 4], [1.0, 1.0, 0.0, 0.0]];
+        let with = vertices(&[Some(StreamData { bytes: &p, stride: 12 }), Some(StreamData { bytes: &c, stride: 4 })], &[position.clone(), colour], 1, &rows).unwrap();
+        assert_eq!(with[0].colour, [1.0, 128.0 / 255.0, 0.0, 1.0]);
+        let without = vertices(&[Some(StreamData { bytes: &p, stride: 12 })], &[position], 1, &rows).unwrap();
+        assert_eq!(without[0].colour, [0.0; 4]);
+    }
+
+    #[test]
+    fn one_stored_weight_is_the_first_node_s_and_four_sum_to_one() {
+        assert_eq!(weights(Attribute::Float(1), [0.25, 0.0, 0.0, 1.0]), [0.25, 0.75, 0.0, 0.0]);
+        let w = weights(Attribute::PByte(4), [100.0 / 255.0, 100.0 / 255.0, 50.0 / 255.0, 6.0 / 255.0]);
+        assert!((w.iter().sum::<f32>() - 1.0).abs() < 1e-6);
+        assert!((w[0] - 100.0 / 256.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn byte_node_indices_are_stored_over_255() {
+        assert_eq!(index(Attribute::PByte(4), 7.0 / 255.0), 7);
+        assert_eq!(index(Attribute::Short(2), 7.0), 7);
+    }
+
+    #[test]
+    fn a_frame_about_a_normal_is_orthonormal() {
+        for n in [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 0.6, 0.8]] {
+            let (t, b) = frame_about(n);
+            let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+            assert!(dot(t, n).abs() < 1e-6 && dot(b, n).abs() < 1e-6 && dot(t, b).abs() < 1e-6);
+            assert!((dot(t, t) - 1.0).abs() < 1e-5 && (dot(b, b) - 1.0).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn an_object_batch_lights_its_vertex_stage_probe() {
+        let s = h3_tags::shader::Halo3Shader::default();
+        let u = object_uniform(&s, [[Curve::Gamma2; 2]; h3_tags::shader::LAYERS], [false; h3_tags::shader::LAYERS], &super::super::reference::WHITE_CHANGE_COLOURS);
+        assert_eq!(u[5], 3.0);
+    }
+
+    /// The object's change colours fill the block's `change_colors`, alpha
+    /// 1; a material that reads them keys its group by them, one that does
+    /// not shares one group.
+    #[test]
+    fn an_object_batch_carries_its_change_colours() {
+        use h3_tags::shader::{Albedo, Halo3Shader, SelfIllum};
+        let colours = [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6], [0.7, 0.8, 0.9], [1.0, 0.5, 0.25]];
+        let cc = Halo3Shader { albedo: Albedo::TwoChangeColor, ..Default::default() };
+        let u = object_uniform(&cc, [[Curve::Gamma2; 2]; h3_tags::shader::LAYERS], [false; h3_tags::shader::LAYERS], &colours);
+        assert_eq!(&u[world::CHANGE_COLOURS..world::CHANGE_COLOURS + 8], &[0.1, 0.2, 0.3, 1.0, 0.4, 0.5, 0.6, 1.0]);
+        assert_eq!(&u[world::CHANGE_COLOURS + 12..world::CHANGE_COLOURS + 16], &[1.0, 0.5, 0.25, 1.0]);
+        assert!(world::reads_change_colours(&cc));
+        assert!(world::reads_change_colours(&Halo3Shader { albedo: Albedo::FourChangeColor, ..Default::default() }));
+        let glow = SelfIllum { times_diffuse: Some(0.0), ..Default::default() };
+        assert!(world::reads_change_colours(&Halo3Shader { self_illum: Some(glow), ..Default::default() }));
+        assert!(!world::reads_change_colours(&Halo3Shader { self_illum: Some(SelfIllum::default()), ..Default::default() }));
+        assert_ne!(colour_bits(&colours), colour_bits(&super::super::reference::WHITE_CHANGE_COLOURS));
+    }
+
+    /// The assault rifle's counter: a self-illumination map with a frame
+    /// input reads the image of the digit its weapon's rounds give, when
+    /// the pack holds it; a map with none, an object with no magazine or
+    /// a frame the pack lacks reads image 0.
+    #[test]
+    fn a_framed_map_reads_the_digit_of_the_rounds() {
+        use h3_tags::shader::{FrameInput, Halo3Shader, SelfIllum, frame_key};
+        let ones = Halo3Shader { self_illum: Some(SelfIllum { maps: [Some(77), None], frame: Some(FrameInput::AmmunitionOnes), ..Default::default() }), ..Default::default() };
+        let tens = Halo3Shader { self_illum: Some(SelfIllum { maps: [Some(77), None], frame: Some(FrameInput::AmmunitionTens), ..Default::default() }), ..Default::default() };
+        assert_eq!((map_frame(&ones, Some(32)), map_frame(&tens, Some(32))), (Some(2), Some(3)));
+        assert_eq!(map_frame(&ones, None), None, "no magazine");
+        let plain = Halo3Shader { self_illum: Some(SelfIllum { maps: [Some(77), None], ..Default::default() }), ..Default::default() };
+        assert_eq!(map_frame(&plain, Some(32)), None, "no frame input");
+        let all = |_: u64| true;
+        let read = |s: &Halo3Shader, f: Option<u32>, packed: &dyn Fn(u64) -> bool| framed(s, f, packed).self_illum.as_ref().unwrap().maps[0];
+        assert_eq!(read(&ones, Some(2), &all), Some(frame_key(77, 2)));
+        assert_eq!(read(&ones, Some(0), &all), Some(77));
+        assert_eq!(read(&ones, None, &all), Some(77));
+        assert_eq!(read(&ones, Some(2), &|_: u64| false), Some(77), "an image the pack lacks reads image 0");
+    }
+
+    /// The family's fragment stage with the object vertex stage parses and
+    /// validates as one module.
+    #[test]
+    fn the_object_source_validates() {
+        let module = wgpu::naga::front::wgsl::parse_str(&source()).unwrap();
+        wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+            .validate(&module)
+            .unwrap();
+    }
+}

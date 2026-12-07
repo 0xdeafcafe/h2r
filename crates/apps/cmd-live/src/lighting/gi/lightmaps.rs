@@ -13,6 +13,7 @@ use super::receivers_mesh::{self, PageInfo, ReceiversInput};
 use anyhow::{Context, Result, bail, ensure};
 use light_bake::cache;
 use light_bake::mask::{Coverage, Masks};
+use light_bake::page_fill::PageFill;
 use light_bake::solve::Solved;
 use light_bake::transport::Transport;
 use light_bake::{BspInput, PageSpec, SunBake, Tier, World};
@@ -43,7 +44,9 @@ a row a BSP as it ends: map, bsp, tier, seconds, bytes, status (baked, kept,
 none: no lightmap, failed). The paths end in the solve of the BSP's
 transport.h2gi beside the bundle, which the verb traces, fits and writes
 there when it has none; an escaping ray takes the fitted radiance of its
-sky's nearest bin, times the recipe's sky_gain. --data is the data root
+sky's nearest bin, times the recipe's sky_gain; each texel's ambient takes
+the fit's fill, the light retail holds that the fitted sources leave out,
+times the recipe's fill. --data is the data root
 (default the game's), --disc the disc (default $H2_DISC, then disc/).
 --census reads the BSP from the disc into the bake's inputs, prints a census
 and bakes nothing.";
@@ -478,6 +481,7 @@ fn bake_one(
         targets,
         flagged,
         lookup,
+        receiver_level,
         ..
     } = level;
     let mut world = World::new(tris, materials, &geometry);
@@ -530,6 +534,10 @@ fn bake_one(
     // The fit's light in page units (gpu-lightmaps.md, "Units"): the
     // arm draws the bundle where the retail page's 0 to 1 sample was.
     let light = baseline.page_light(rcp.sky_gain);
+    // The fill: the light retail holds that the fitted sources leave out,
+    // per receiver, on the pages' `ambient` (live-gi.md, "Calibration and
+    // the fill"), times the recipe's `fill`.
+    let fill = PageFill::new(&transport.receivers, &baseline.page_fill(rcp.fill), receiver_level, &pages);
     for gap in fitted_suns(&mut suns, &sun_ids, &light.suns) {
         eprintln!("{name} BSP {bsp_index}: {gap}");
     }
@@ -590,6 +598,7 @@ fn bake_one(
             cluster_sky: &sources.cluster_sky,
             texel_sky: &texel_sky,
         }),
+        fill: Some(&fill),
     };
     let baked = light_bake::bake_bsp(&bake_input, tier, device, queue, Some((&transport, &solved)))
         .with_context(|| format!("{name} BSP {bsp_index}"))?;
@@ -598,6 +607,26 @@ fn bake_one(
         .bundle
         .write(&path)
         .with_context(|| format!("write {}", path.display()))?;
+    // The live sun's bounce beside it (live-bounce.md, "The live sun's bounce").
+    let live = LiveInputs {
+        bundle: &path,
+        transport: &transport,
+        gain: baseline.gain,
+        sun: suns.first(),
+        sun_ids: &sun_ids,
+        sources: &sources,
+        pages: &input.pages,
+        level: receiver_level,
+        state_hash,
+    };
+    let live_line = match write_live_bounce(&live) {
+        Ok(Some(n)) => format!("\n  live bounce: {n} surfels"),
+        Ok(None) => "\n  live bounce: none (no sun)".to_string(),
+        Err(e) => {
+            eprintln!("{name} BSP {bsp_index}: live bounce not written: {e:#}");
+            String::new()
+        }
+    };
     let bytes = std::fs::metadata(&path)?.len();
     let mut line = format!(
         "{name} BSP {bsp_index}: {} {:.1} s ({:.1} s with the read), {} pages, {} texels, {} samples, {bytes} bytes, paths {} ({} of {} pages on the GPU), sky {}, state {state_hash}\n  {}",
@@ -627,10 +656,11 @@ fn bake_one(
     }
     if baked.skyless_texels > 0 {
         line.push_str(&format!(
-            "\n  {} texels lie in no cluster with a sky; their rays that leave the level took no sky light",
+            "\n  {} texels lie in no cluster with a sky; they took the BSP's main sky",
             baked.skyless_texels
         ));
     }
+    line.push_str(&live_line);
     let misses = sky_misses.load(std::sync::atomic::Ordering::Relaxed);
     if misses > 0 {
         line.push_str(&format!(
@@ -703,6 +733,58 @@ fn suns(input: &ReceiversInput) -> Vec<SunBake> {
             colour: s.colour,
         })
         .collect()
+}
+
+/// What the live sun's bounce file is made from ([`write_live_bounce`]).
+struct LiveInputs<'a> {
+    /// The bundle just written: the file goes beside it.
+    bundle: &'a Path,
+    transport: &'a Transport,
+    /// The fit's albedo gain (`cache::Baseline::gain`).
+    gain: f32,
+    /// The bundle's first sun, the one the live sun moves.
+    sun: Option<&'a SunBake>,
+    sun_ids: &'a [(usize, usize)],
+    sources: &'a light_bake::Sources,
+    pages: &'a [PageInfo],
+    /// The texel receivers' page level (`disc::Level::receiver_level`).
+    level: u32,
+    state_hash: content::Sha256,
+}
+
+/// Writes `<state hash>.h2lb` beside the bundle
+/// (docs/engine/native-render/lighting/live-bounce.md, "The live sun's
+/// bounce"): the transport's surfels lit by the bundle's first sun, which
+/// is the transport's sun of the same scenario sky and light. `None`, and
+/// a file of the same name removed, for a bundle with no sun. Gives the
+/// surfels written.
+fn write_live_bounce(l: &LiveInputs) -> Result<Option<usize>> {
+    let path = content::live_bounce::LiveBounce::path_beside(l.bundle);
+    let Some(sun) = l.sun else {
+        let _ = std::fs::remove_file(&path);
+        return Ok(None);
+    };
+    let k = l
+        .sun_ids
+        .iter()
+        .position(|&(sky, light)| sky == sun.sky as usize && light == sun.light as usize)
+        .context("the bundle's sun is not among the transport's")?;
+    let sky = l.sources.suns[k].sky;
+    let lit = |cluster: u32| l.sources.cluster_sky.get(cluster as usize).copied().flatten() == Some(sky);
+    let grids: std::collections::HashMap<u32, [u32; 2]> = l
+        .pages
+        .iter()
+        .map(|p| (p.index, [(p.size[0] >> l.level).max(1), (p.size[1] >> l.level).max(1)]))
+        .collect();
+    let grid = |page: u32| grids.get(&page).copied();
+    let rho = light_bake::solve::reflectance(l.transport, l.gain);
+    let made = light_bake::live::make(
+        l.transport,
+        &light_bake::live::Inputs { state_hash: l.state_hash, to_sun: sun.direction, k: sun.colour, rho: &rho, lit: &lit, grid: &grid },
+    )
+    .map_err(anyhow::Error::msg)?;
+    made.write(&path).with_context(|| format!("write {}", path.display()))?;
+    Ok(Some(made.surfels.len()))
 }
 
 /// Whether a cached transport was traced for the `receivers` this BSP

@@ -1,0 +1,47 @@
+# Zanzibar and Dune (docs/engine/native-render/post/clouds.md, "Levels")
+# share one sky model. Its dome picture (`sky_dome`, 512 by 512) has a
+# ring of cumulus painted round the horizon; that stays. Over it a
+# separate painted layer (`clouds_low`, a `sky_two_alpha_clouds` shader:
+# the `clouds` tile under `clouds_low_mask`) lays a soft disc of warm,
+# cream-white cloud over the upper sky: about a fifth of it (mean alpha
+# 0.19, 30% of the mask's texels over a quarter), flat and smooth-edged.
+# This layer replaces that one: a high, very thin, warm sheet with soft
+# wispy edges; `painted_clouds` hides the painted one while it draws.
+format: 1
+painted_clouds:
+  - scenarios\skies\multi\zanzibar\shaders\clouds_low
+coverage: 0.2
+deck: 1.0
+altitude: 3000.0
+thickness: 120.0
+density: 0.03
+wind: [3.0, 1.5]
+detail: 1.0
+cloud_type: 0.2
+style: 0.9
+stretch: 3.0
+curl: 0.9
+full_res: true
+shape_size: 3000.0
+detail_size: 400.0
+weather_size: 20000.0
+sun_tint: [1.0, 0.93, 0.82]
+sun_strength: 1.0
+ambient: [0.48, 0.47, 0.46]
+ambient_bottom: 0.85
+sun_azimuth_deg: 40.0
+sun_elevation_deg: 40.0
+max_distance: 24000.0
+horizon_fade_deg: 8.0
+sky_depth: 0.999
+shafts: 0.5
+edge: 1.0
+edge_size: 0.35
+streak: 4.0
+thin: 0.8
+powder: 0.15
+multi: 0.8
+bounce: 0.4
+silver: 0.5
+sky_strength: 3.0
+cirrus: 0.3

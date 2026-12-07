@@ -1,7 +1,7 @@
 # Halo 1's shaders, native
 
 Status: slices 1 (foundation), 2 (layouts and store) and 7 (`spla`) are built; every other group draws the placeholder. "Slices" is the build order; "What's left" lists the open gaps.
-Code: `crates/engine/native-render/src/h1/` (the family), `crates/games/h1-contract/src/shaders/` (tag layouts), `crates/games/h1-convert/src/h1_shaders.rs` (store entry). Tests: `crates/engine/native-render/tests/h1_*.rs`, `crates/games/h1-contract/src/shaders/tests.rs`.
+Code: `crates/games/h1-render/src/` (the family), `crates/games/h1-contract/src/shaders/` (tag layouts), `crates/games/h1-convert/src/h1_shaders.rs` (store entry). Tests: `crates/games/h1-render/tests/h1_*.rs`, `crates/games/h1-contract/src/shaders/tests.rs`.
 Switch: none.
 
 ```text
@@ -248,7 +248,7 @@ also need 3.
 
 | # | Slice | State | Files | Accept |
 |---|---|---|---|---|
-| 1 | Foundation | built | `tags::material` (`Drawn::Halo1`, `H1Group`), `h1/{mod,look,blend,pipeline,world}.rs`, `common.wgsl`, `placeholder.wgsl`, `material_programs`, `object_program::h1_look`, Studio `shader.preview`, `view.stats`, `check.run` `shaders` | `cargo xtask test -p tags -p native-render h1_foundation`: every part of an invented map's nine groups gets a look, a Halo 2 material is byte-equal. Also `tests/h1_world.rs`, Studio's `h1_look`, `studio` `the_shaders_area_and_view_stats_answer_for_the_nine_groups` |
+| 1 | Foundation | built | `tags::material` (`Drawn::Halo1`, `H1Group`), `h1-render/src/{lib,look,blend,pipeline,world}.rs`, `common.wgsl`, `placeholder.wgsl`, `material_programs`, `h1_render::look::object_look`, Studio `shader.preview`, `view.stats`, `check.run` `shaders` | `cargo xtask test -p tags -p h1-render h1_foundation`: every part of an invented map's nine groups gets a look, a Halo 2 material is byte-equal. Also `h1-render/tests/h1_world.rs`, `scenario-edit` `h1_look`, `studio` `the_shaders_area_and_view_stats_answer_for_the_nine_groups` |
 | 2 | Layouts and store | built | `h1-contract/src/shaders/*.rs`, `tests/disc.rs`, `h1-convert` `h1_shaders.rs`, `store.rs`, `textures.rs`, `h1-assets` `store.rs` | `cargo xtask test -p h1-contract -E 'test(shaders)'`, `-p h1-convert -E 'test(h1_shaders)'`: a round trip keeps every byte but the two changes; disc tests (`--disc`, `H1_CE_DIR`) read every tag |
 | 3 | Spec tool and oracle | not built | `h2 h1 xbe-shaders <xbe> [--vertex N] [--pixel <from> <to>]` | prints all 67 vertex programs and an address range's scratch stores; an ignored oracle passes for `0x6f340` |
 | 4 | `schi`, `scex` | not built | `h1/chicago.{wgsl,rs}`, `reference/chicago.rs`, `tests/h1_chicago.rs` | every function, blend, fade and first-map type tested; renders of a teleporter cone, light shaft, sky layer; a CE `scex` draws |

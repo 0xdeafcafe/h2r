@@ -32,6 +32,7 @@ mod hash;
 mod id;
 pub mod lightmap_bundle;
 pub mod lightmap_recipe;
+pub mod live_bounce;
 pub mod manifest;
 pub mod map_list;
 pub mod map_pack;

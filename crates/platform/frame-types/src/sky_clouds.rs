@@ -14,6 +14,7 @@
 //! Lengths are world units (z up; one unit is about 3 m).
 
 use std::sync::RwLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -185,9 +186,14 @@ impl Default for SkyClouds {
 
 impl SkyClouds {
     /// Reads one `sky-clouds` item's text: every field known by name, a field
-    /// left out keeps its default, and the values pass [`Self::check`].
+    /// left out keeps its default, and the values pass [`Self::check`]. The
+    /// item's [`PAINTED_KEY`] list is not the layer's; [`painted_clouds`]
+    /// reads it.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let c: Self = serde_yaml_ng::from_str(text).map_err(|e| e.to_string())?;
+        let c: Self = match without_painted(text) {
+            Some(rest) => serde_yaml_ng::from_value(rest).map_err(|e| e.to_string())?,
+            None => serde_yaml_ng::from_str(text).map_err(|e| e.to_string())?,
+        };
         c.check()?;
         Ok(c)
     }
@@ -471,6 +477,97 @@ pub fn set(clouds: Option<SkyClouds>) {
     *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = clouds;
 }
 
+/// The item's key for the sky model's painted cloud layers the volumetric
+/// layer replaces: a list of `shad` tag names (docs/engine/native-render/
+/// post/clouds.md, "The painted clouds").
+pub const PAINTED_KEY: &str = "painted_clouds";
+
+/// `text` as a YAML value without its [`PAINTED_KEY`], when it has one.
+fn without_painted(text: &str) -> Option<serde_yaml_ng::Value> {
+    let Ok(serde_yaml_ng::Value::Mapping(mut map)) = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(text) else {
+        return None;
+    };
+    map.remove(PAINTED_KEY)?;
+    Some(serde_yaml_ng::Value::Mapping(map))
+}
+
+/// The item's [`PAINTED_KEY`] list: the `shad` tag names of the sky
+/// model's painted cloud layers, as written (empty when the item has
+/// none). Refused when the key holds anything but a list of names.
+pub fn painted_clouds(text: &str) -> Result<Vec<String>, String> {
+    let Ok(serde_yaml_ng::Value::Mapping(map)) = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(text) else {
+        return Ok(Vec::new());
+    };
+    match map.get(PAINTED_KEY) {
+        None | Some(serde_yaml_ng::Value::Null) => Ok(Vec::new()),
+        Some(v) => serde_yaml_ng::from_value::<Vec<String>>(v.clone())
+            .map_err(|e| format!("{PAINTED_KEY} must be a list of shad tag names: {e}")),
+    }
+}
+
+/// Whether the shader tag `name` is one of `painted`: the same path, any
+/// case, either slash.
+pub fn names_painted(painted: &[String], name: &str) -> bool {
+    let norm = |s: &str| s.trim().replace('/', "\\").to_ascii_lowercase();
+    let name = norm(name);
+    painted.iter().any(|p| norm(p) == name)
+}
+
+/// The map's painted cloud layers ([`painted_clouds`]), installed with the
+/// layer.
+static PAINTED: RwLock<Vec<String>> = RwLock::new(Vec::new());
+
+/// Whether the last frame drew the volumetric layer (the Clouds row On and
+/// a layer in force); the frame graph notes it each frame.
+static DRAWN: AtomicBool = AtomicBool::new(false);
+
+/// The `clouds.hide_painted` toggle: on (the default), the painted cloud
+/// layers draw nothing while the volumetric layer draws; off, both draw.
+static HIDE_PAINTED: AtomicBool = AtomicBool::new(true);
+
+/// Makes `painted` the map's painted cloud layers.
+pub fn set_painted(painted: Vec<String>) {
+    *PAINTED.write().unwrap_or_else(|e| e.into_inner()) = painted;
+}
+
+/// The map's painted cloud layers.
+pub fn painted() -> Vec<String> {
+    PAINTED.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Notes whether this frame draws the volumetric layer.
+pub fn note_drawn(drawn: bool) {
+    DRAWN.store(drawn, Ordering::Relaxed);
+}
+
+/// Whether the last frame drew the volumetric layer.
+pub fn drawn() -> bool {
+    DRAWN.load(Ordering::Relaxed)
+}
+
+/// Sets the `clouds.hide_painted` toggle.
+pub fn set_hide_painted(on: bool) {
+    HIDE_PAINTED.store(on, Ordering::Relaxed);
+}
+
+/// The `clouds.hide_painted` toggle.
+pub fn hide_painted() -> bool {
+    HIDE_PAINTED.load(Ordering::Relaxed)
+}
+
+/// Whether a sky part drawn with the shader tag `name` is left out: the
+/// volumetric layer draws ([`drawn`]), the toggle is on and the map's item
+/// lists the shader as a painted cloud layer.
+pub fn hides(drawn: bool, toggle: bool, painted: &[String], name: &str) -> bool {
+    drawn && toggle && names_painted(painted, name)
+}
+
+/// [`hides`] for this frame: the last frame's [`drawn`], the toggle and
+/// the map's [`painted`] list.
+pub fn hides_now(name: &str) -> bool {
+    drawn() && hide_painted() && names_painted(&PAINTED.read().unwrap_or_else(|e| e.into_inner()), name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -540,6 +637,37 @@ mod tests {
         assert_eq!((c.coverage, c.thickness, c.wind[0]), (0.8, layer.thickness, 7.0), "a value that fails the check is skipped");
         assert!(set_override("coverag", Some(0.5)).unwrap_err().contains("coverag"));
         assert!(set_override("coverage", Some(1.5)).unwrap_err().contains("coverage"));
+    }
+
+    /// The painted list is the item's, not the layer's: the layer reads the
+    /// same with or without it, and a list that is not names is refused.
+    #[test]
+    fn the_painted_list_reads_apart_from_the_layer() {
+        let with = "format: 1\ncoverage: 0.2\npainted_clouds:\n  - scenarios\\skies\\a\\shaders\\a_cloudcover\n";
+        let c = SkyClouds::parse(with).unwrap();
+        assert_eq!(c.coverage, 0.2);
+        assert_eq!(painted_clouds(with).unwrap(), [r"scenarios\skies\a\shaders\a_cloudcover"]);
+        assert_eq!(painted_clouds("format: 1\n").unwrap(), Vec::<String>::new());
+        assert_eq!(painted_clouds("").unwrap(), Vec::<String>::new());
+        assert!(painted_clouds("painted_clouds: 3\n").unwrap_err().contains("painted_clouds"));
+        assert!(SkyClouds::parse("painted_clouds: []\ncoverag: 0.5\n").is_err(), "an unknown field is still refused");
+        assert!(SkyClouds::parse("painted_clouds: []\ncoverage: 1.5\n").unwrap_err().contains("coverage"));
+    }
+
+    /// A painted layer is left out only while the volumetric layer draws
+    /// and the toggle is on, matched by its whole tag name in any case and
+    /// with either slash.
+    #[test]
+    fn a_painted_layer_hides_only_under_the_volumetric_layer_with_the_toggle_on() {
+        let painted = vec![r"scenarios\skies\multi\halo\coagulation\shaders\coag_cloudcover".to_owned()];
+        let cover = r"Scenarios\Skies\multi\halo\coagulation\shaders\COAG_cloudcover";
+        assert!(hides(true, true, &painted, cover));
+        assert!(hides(true, true, &painted, "scenarios/skies/multi/halo/coagulation/shaders/coag_cloudcover"));
+        assert!(!hides(false, true, &painted, cover), "no volumetric layer: the painted one draws");
+        assert!(!hides(true, false, &painted, cover), "toggle off: both draw");
+        assert!(!hides(true, true, &painted, r"scenarios\skies\multi\halo\coagulation\shaders\coag_stars"));
+        assert!(!hides(true, true, &painted, r"scenarios\skies\multi\halo\coagulation\shaders\coag_cloudcover2"), "the whole name");
+        assert!(!hides(true, true, &[], cover));
     }
 
     #[test]

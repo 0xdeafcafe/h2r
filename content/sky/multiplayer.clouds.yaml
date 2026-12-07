@@ -2,75 +2,94 @@
 # "The content item"). Lengths are world units (z up, about 3 m each).
 # Leave a field out to keep its default; the renderer reads a change at the
 # next map load, and `render.param` (`clouds.<field>`) sets one live.
+#
+# Coagulation and Beaver Creek share one sky model; its painted cloud layer
+# (`coag_cloudcover`, a `two_alpha_clouds` shader) is a 256 by 256 mask
+# spread once over the dome, about a quarter of the sky (mean alpha 0.25,
+# 42% of its texels over a quarter): soft, flat clumps, white shaded
+# blue-grey (0.74, 0.76, 0.78), with a fine cloud tile eight times over
+# it, drifting. This layer replaces it: a high, very thin, mostly flat deck
+# with soft wispy edges, no towers. `painted_clouds` lists the shader, so
+# it draws nothing while this layer draws (clouds.md, "The painted clouds").
 format: 1
+painted_clouds:
+  - scenarios\skies\multi\halo\coagulation\shaders\coag_cloudcover
 
 # How much of the sky is cloud (0 clear, 1 overcast), where the layer's base
-# is, how deep it is, and how thick a full cloud is per world unit. The base
-# sits well above the terrain so the clouds read as sky, not fog; a deep
-# layer and a low density make clouds volumes with soft rims, not cards.
-coverage: 0.3
-altitude: 600.0
-thickness: 1000.0
-density: 0.06
+# is, how deep it is, and how thick a full cloud is per world unit: the
+# painted mask's share of the sky, a base far above the canyon rims, and a
+# sheet about a hundred units deep, a flat deck thin enough to see through.
+# The 2026-12-07 live test on Coagulation (`coagulation-clouds-very-thin`):
+# these values read as a high, flat, soft sheet in the painted style.
+coverage: 0.35
+deck: 1.0
+altitude: 3000.0
+thickness: 120.0
+density: 0.03
 
 # Drift across the weather map (world units a second, x and y), how much the
 # detail noise erodes the edges, the cloud type (0 stratus, 0.5 cumulus,
-# 1 cumulonimbus) and the style (0 cumulus billows, 1 wisps; a wispy map also
-# sets `stretch` along the wind and `curl`).
+# 1 cumulonimbus) and the style (0 cumulus billows, 1 wisps), drawn out
+# along the wind and curled into strands. A thin sheet's fine strands
+# need every pixel marched (`full_res`).
 wind: [3.5, 1.1]
-detail: 0.6
-cloud_type: 0.7
-style: 0.0
-curl: 0.4
+detail: 1.0
+cloud_type: 0.2
+style: 0.9
+stretch: 3.0
+curl: 0.9
+full_res: true
 
 # The world units one tile of each noise spans: the shape sets a cloud's
-# billows, the detail its torn rims, the weather map where the clouds are.
-shape_size: 3500.0
-detail_size: 450.0
-weather_size: 24000.0
+# billows, the detail its torn rims, the weather map where the clouds are
+# (the painted mask holds a handful of broad clumps across the dome).
+shape_size: 3000.0
+detail_size: 400.0
+weather_size: 20000.0
 
-# The sun on the clouds and the sky's fill (and its share at a cloud's base).
+# The sun on the clouds and the sky's fill (and its share at a cloud's base:
+# the painted clumps' shading is only a little darker than their tops).
 # The map's sky cube gives the sky's fill (`ambient` holds where it is not
 # drawn); the sun is this tint, strength, azimuth and elevation (degrees)
 # unless the Dynamic lighting's sun runs. `render.clouds` reports the sky
 # cube's brightest patch (`sky.cube.lobe`) to aim the azimuth by.
-sun_tint: [1.0, 0.95, 0.88]
+sun_tint: [1.0, 0.96, 0.9]
 sun_strength: 1.0
-ambient: [0.4, 0.45, 0.55]
-ambient_bottom: 0.7
+ambient: [0.45, 0.5, 0.6]
+ambient_bottom: 0.85
 sun_azimuth_deg: 40.0
 sun_elevation_deg: 45.0
 
 # How far the march goes (the coverage ends from 35% to 80% of it), the
 # elevation below which the layer fades into the sky at the horizon
-# (degrees; the painted horizon stays), the stored depth that counts as
+# (degrees; the painted fog band stays), the stored depth that counts as
 # sky, and the strength of the sun's shafts through the gaps.
-max_distance: 20000.0
+max_distance: 24000.0
 horizon_fade_deg: 8.0
 sky_depth: 0.999
-shafts: 1.0
+shafts: 0.5
 
-# The rims and bases: a finer octave of the detail frays thin cloud into
-# wisps (`edge`, at `edge_size` of the detail's tile) and the detail is
-# drawn out `streak` times along the wind; `thin` makes thin cloud
-# see-through so only the fuller clouds are solid.
-edge: 0.8
+# The rims: a finer octave of the detail frays thin cloud into wisps
+# (`edge`, at `edge_size` of the detail's tile) and the detail is drawn
+# out `streak` times along the wind; `thin` makes thin cloud see-through
+# so only the fuller parts of the sheet are solid.
+edge: 1.0
 edge_size: 0.35
-streak: 1.5
-thin: 0.5
+streak: 4.0
+thin: 0.8
 
-# The light: the powder's darkening of the cracks, each multiple-scattering
-# octave over the last (lifts the shadowed body), the bounce at the base,
+# The light: little powder darkening (a thin sheet has no deep cracks),
+# each multiple-scattering octave over the last, the bounce at the base,
 # the forward lobe's weight and the sky cube's light, times.
-powder: 0.3
-multi: 0.7
-bounce: 0.35
+powder: 0.15
+multi: 0.8
+bounce: 0.4
 silver: 0.5
 sky_strength: 3.0
 
-# A thin sheet of cirrus streaks high above the layer: its share of the
-# sky, world z, tile and stretch along the wind.
-cirrus: 0.3
+# A thin sheet of cirrus streaks above the deck: its share of the sky,
+# world z, tile and stretch along the wind.
+cirrus: 0.5
 cirrus_altitude: 4000.0
 cirrus_size: 12000.0
 cirrus_stretch: 6.0

@@ -4,7 +4,7 @@
 //! (`h3_convert::structure::part_kind`), keyed as the structure's own
 //! transparent parts are ([`keyed`]) and drawn at its place in the list by
 //! [`H3TransparentStage`], depth tested, writing no depth, blended by its
-//! mode (`native_render::h3::world::blend_state`).
+//! mode (`h3_render::world::blend_state`).
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -19,7 +19,7 @@ use crate::native_world_glue::Ready;
 
 /// `objects` with the view's Halo 3 transparent parts added: those of
 /// `ready`'s in the visible `owners`, each keyed by its bounds' centre
-/// along the view (`native_render::h3::world::sort_key`), and `ready` named
+/// along the view (`h3_render::world::sort_key`), and `ready` named
 /// for the list's Halo 3 stages ([`H3WaterStage`] too, so a BSP with water
 /// has the list even where it sorts nothing else). `objects` as given when
 /// the view sees no part and the BSP has no water.
@@ -42,7 +42,7 @@ pub(super) fn keyed(
             render_bridge::gap::once(format_args!("one_frame: halo 3 transparent part {part:?} has no bounds"));
             continue;
         };
-        objects.h3.push(SortedH3 { key: native_render::h3::world::sort_key(b, camera, forward), part });
+        objects.h3.push(SortedH3 { key: h3_render::world::sort_key(b, camera, forward), part });
     }
     objects.h3_ready = Some(Arc::clone(ready));
     Some(objects)
@@ -76,7 +76,7 @@ impl Stage for H3TransparentStage {
         }
         let mut guard = ready.gpu();
         let Some(gpu) = guard.as_mut() else { return nothing() };
-        let Some(transparents) = gpu.h3_transparents(&t.device, t.color_format, t.depth_format, view, &self.parts) else {
+        let Some(transparents) = h3_render::world::transparents(gpu, &t.device, t.color_format, t.depth_format, view, &self.parts) else {
             return nothing();
         };
         drop(guard);
@@ -124,7 +124,7 @@ impl Stage for H3WaterStage {
         let guard = self.ready.gpu();
         let Some(gpu) = guard.as_ref() else { return nothing() };
         let mode = native_render::water::Mode::of(native_render::options::reflections());
-        let Some((draws, commands)) = gpu.h3_water(t, view, water_time(), mode, &|_| true) else {
+        let Some((draws, commands)) = h3_render::water::draw(gpu, t, view, water_time(), mode, &|_| true) else {
             return nothing();
         };
         drop(guard);

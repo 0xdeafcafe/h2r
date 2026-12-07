@@ -23,7 +23,7 @@ use native_render::object_program_gpu::{
     EngineStages, LitBuild, LitMaterial, LitModelInput, LitObjects, LitSection, OVERRIDE_LAYERS, OVERRIDE_MATERIAL, PlannedDraw, Texaccum,
     lit_listed, lit_model, lit_subparts, override_sections, uniform,
 };
-use native_render::h1::objects::H1Objects;
+use h1_render::objects::H1Objects;
 use native_render::object_state::EntryStates;
 use native_render::object_streams::{self, StreamData, StreamFormats};
 use native_render::object_walk::{Entry, Part as WalkPart};
@@ -50,11 +50,11 @@ struct CpuModel {
     lit: LitModelInput,
     normalization: Option<Arc<StaticLightTexture>>,
     /// The parts whose material is a Halo 1 group, for the family's object
-    /// pass (`native_render::h1::objects`).
-    h1: Vec<native_render::h1::objects::PartInput>,
+    /// pass (`h1_render::objects`).
+    h1: Vec<h1_render::objects::PartInput>,
     /// The parts whose material is a stored Halo 3 shader, for its
-    /// family's object pass (`native_render::h3::objects`).
-    h3: Vec<native_render::h3::objects::PartInput>,
+    /// family's object pass (`h3_render::objects`).
+    h3: Vec<h3_render::objects::PartInput>,
 }
 
 #[derive(Clone, Copy)]
@@ -210,11 +210,11 @@ struct Models {
     sun_models: Option<native_render::sun_casters::SharedModels>,
     lit: Mutex<Option<LitObjects>>,
     /// The parts whose material is a Halo 1 group, drawn by the family's
-    /// object pass (`native_render::h1::objects`, `frame.rs`).
-    h1: native_render::h1::objects::Shared,
+    /// object pass (`h1_render::objects`, `frame.rs`).
+    h1: h1_render::objects::Shared,
     /// The parts whose material is a stored Halo 3 shader, drawn by its
-    /// family's object pass (`native_render::h3::objects`, `frame.rs`).
-    pub(crate) h3: native_render::h3::objects::Shared,
+    /// family's object pass (`h3_render::objects`, `frame.rs`).
+    pub(crate) h3: h3_render::objects::Shared,
     /// Definition index to render-model datum, shared across definitions.
     index: HashMap<u16, u32>,
     /// The Dev view model, selected by the live scene records.
@@ -802,7 +802,7 @@ fn refresh_models(
         if !current() {
             return;
         }
-        type Staged = (LitObjects, ModelCoverage, Vec<native_render::h1::objects::PartInput>, Vec<native_render::h3::objects::PartInput>);
+        type Staged = (LitObjects, ModelCoverage, Vec<h1_render::objects::PartInput>, Vec<h3_render::objects::PartInput>);
         let staged = (|| -> Result<Staged, String> {
             let (cpu, cover, _) = load_model(&mut opened, mode).map_err(|e| e.to_string())?;
             let mut staging = models
@@ -2434,7 +2434,7 @@ impl LoadAhead {
 /// else read here.
 fn preload_model(
     opened: &mut Opened,
-    (lit, h1, h3): (&mut Option<LitObjects>, &mut Option<H1Objects>, &mut Option<native_render::h3::objects::H3Objects>),
+    (lit, h1, h3): (&mut Option<LitObjects>, &mut Option<H1Objects>, &mut Option<h3_render::objects::H3Objects>),
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     mode: TagId,
@@ -2466,21 +2466,21 @@ fn preload_model(
 }
 
 /// Uploads model `mode`'s Halo 3 parts to the family's object pass
-/// (`native_render::h3::objects`); their maps are the level's texture
+/// (`h3_render::objects`); their maps are the level's texture
 /// pack's, bound at their first draw. A part that does not upload is named
 /// in the log and draws nothing; a model none of whose Halo 3 parts
 /// upload, and which has no other part, is refused.
 fn upload_h3(
-    h3: &mut Option<native_render::h3::objects::H3Objects>,
+    h3: &mut Option<h3_render::objects::H3Objects>,
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     mode: TagId,
-    parts: Vec<native_render::h3::objects::PartInput>,
+    parts: Vec<h3_render::objects::PartInput>,
 ) -> Result<(), String> {
     if parts.is_empty() {
         return Ok(());
     }
-    let objects = h3.get_or_insert_with(|| native_render::h3::objects::H3Objects::new(device, queue));
+    let objects = h3.get_or_insert_with(|| h3_render::objects::H3Objects::new(device, queue));
     objects.remove_model(mode.0);
     let count = parts.len();
     let refused = objects.add_model(queue, mode.0, parts);
@@ -2494,7 +2494,7 @@ fn upload_h3(
 }
 
 /// Uploads model `mode`'s Halo 1 parts to the family's object pass
-/// (`native_render::h1::objects`), their bitmaps through the map's stage
+/// (`h1_render::objects`), their bitmaps through the map's stage
 /// source. A part that does not upload is named in the log and draws
 /// nothing; a model none of whose Halo 1 parts upload, and which has no
 /// other part, is refused.
@@ -2504,7 +2504,7 @@ fn upload_h1(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     mode: TagId,
-    parts: Vec<native_render::h1::objects::PartInput>,
+    parts: Vec<h1_render::objects::PartInput>,
 ) -> Result<(), String> {
     if parts.is_empty() {
         return Ok(());
@@ -2562,9 +2562,9 @@ fn load_model_tinted(
                 .is_ok_and(crate::cinematic_pass::is_model_reflection)
         });
         // A Halo 1 shader tag by its group alone: the family's look, drawn
-        // by its object pass (`native_render::h1::objects`), never a
+        // by its object pass (`h1_render::objects`), never a
         // translated material and never read as a `shad`.
-        if let Some(look) = native_render::object_program::h1_look(&o.lib, m.shader.id, false) {
+        if let Some(look) = h1_render::look::object_look(&o.lib, m.shader.id, false) {
             h1_looks.insert(index as u16, look);
             continue;
         }
@@ -2718,12 +2718,12 @@ pub(crate) fn h3_root(lib: &tags::material::ShaderLibrary, tag: TagId) -> Option
 
 /// The look of `shader` when it is a stored Halo 3 shader: an error when its
 /// root does not read; `None` for a shader of another kind.
-pub(crate) fn h3_look(lib: &tags::material::ShaderLibrary, shader: TagId) -> Option<Result<native_render::h3::world::H3Look, String>> {
+pub(crate) fn h3_look(lib: &tags::material::ShaderLibrary, shader: TagId) -> Option<Result<h3_render::world::H3Look, String>> {
     if !is_h3_shader(lib, shader) {
         return None;
     }
     let tag = shader;
-    Some(h3_root(lib, tag).map(|shader| native_render::h3::world::H3Look { tag, shader }).ok_or_else(|| format!("halo 3 shader {:#x}: its root does not read", tag.0)))
+    Some(h3_root(lib, tag).map(|shader| h3_render::world::H3Look { tag, shader }).ok_or_else(|| format!("halo 3 shader {:#x}: its root does not read", tag.0)))
 }
 
 /// Whether `shader` is a native family's tag: a Halo 1 group's
@@ -2740,10 +2740,10 @@ pub(crate) fn is_family(lib: &tags::material::ShaderLibrary, shader: TagId) -> b
 fn h1_parts(
     o: &Opened,
     geo: &RenderModelGeometry,
-    looks: &HashMap<u16, native_render::h1::look::H1Look>,
-) -> Vec<native_render::h1::objects::PartInput> {
-    family_parts(o.formats.as_ref(), geo, looks, "halo 1", native_render::h1::object::vertices, |section, part, look, vertices, indices| {
-        native_render::h1::objects::PartInput { section, part, look, vertices, indices }
+    looks: &HashMap<u16, h1_render::look::H1Look>,
+) -> Vec<h1_render::objects::PartInput> {
+    family_parts(o.formats.as_ref(), geo, looks, "halo 1", h1_render::object::vertices, |section, part, look, vertices, indices| {
+        h1_render::objects::PartInput { section, part, look, vertices, indices }
     })
 }
 
@@ -2754,10 +2754,10 @@ fn h1_parts(
 pub(crate) fn h3_parts(
     formats: Option<&native_render::object_streams::StreamFormats>,
     geo: &RenderModelGeometry,
-    looks: &HashMap<u16, native_render::h3::world::H3Look>,
-) -> Vec<native_render::h3::objects::PartInput> {
-    family_parts(formats, geo, looks, "halo 3", native_render::h3::objects::vertices, |section, part, look, vertices, indices| {
-        native_render::h3::objects::PartInput { section, part, look, vertices, indices }
+    looks: &HashMap<u16, h3_render::world::H3Look>,
+) -> Vec<h3_render::objects::PartInput> {
+    family_parts(formats, geo, looks, "halo 3", h3_render::objects::vertices, |section, part, look, vertices, indices| {
+        h3_render::objects::PartInput { section, part, look, vertices, indices }
     })
 }
 

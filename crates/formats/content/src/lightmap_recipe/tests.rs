@@ -163,7 +163,7 @@ fn scope_words_take_their_maps() {
 
 #[test]
 fn a_manifest_refuses_a_bundle_or_a_transport_cache() {
-    for file in ["lightmaps/x.h2lm", "transport.h2gi"] {
+    for file in ["lightmaps/x.h2lm", "transport.h2gi", "lightmaps/x.h2lb"] {
         let text = format!(
             "[package]\nformat = 1\nid = \"p\"\nname = \"p\"\n\n[[item]]\nkind = \"data\"\nsource = \"{file}\"\n"
         );

@@ -2,7 +2,7 @@
 // water shader (`rmw `, static_per_pixel) ported from its vertex and
 // pixel microcode (docs/games/h3/notes/2026-12-06-water-shader-evidence.md),
 // with the frame's reflections under the Reflections row. Preceded by
-// h1/common.wgsl and h1/view.wgsl (the view block, `h1_position`,
+// family/view.wgsl (the view block, `h1_position`,
 // `h1_w_depth`), the adapter's `water_light`, and the reflections'
 // declarations (`shaders::psh::ssr::wgsl_water`), which read `xps_frag` and
 // `xps.depth`. The CPU copy of the maths is `water::reference`.
