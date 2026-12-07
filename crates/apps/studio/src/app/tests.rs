@@ -389,6 +389,26 @@ fn the_variant_tool_builds_from_the_fallback_and_undoes_through_actions() {
 }
 
 #[test]
+fn docked_variants_keep_the_map_in_front_through_a_replacement_prompt() {
+    let t = Temp::new("docked-variants");
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(t.map("example", &fixture::fixture())));
+    let new = |ty| Action::InLevelPanel(Box::new(Action::NewVariant(ty)));
+    app.dispatch(new(GameType::Slayer));
+    assert_eq!(app.front_doc(), Some(Doc::Map));
+    assert!(app.tabs().iter().any(|tab| tab.doc == Doc::Variant));
+    app.dispatch(Action::SetVariantName("Keep me".into()));
+    app.dispatch(new(GameType::Ctf));
+    assert_eq!(app.pending_tool(), Some(ToolKind::Variants));
+    app.resolve(Answer::Cancel);
+    assert_eq!(app.variants.as_ref().unwrap().current().unwrap().name(), "Keep me");
+    app.dispatch(new(GameType::Ctf));
+    app.resolve(Answer::Discard);
+    assert_eq!(app.variants.as_ref().unwrap().current().unwrap().game_type(), GameType::Ctf);
+    assert_eq!(app.front_doc(), Some(Doc::Map));
+}
+
+#[test]
 fn unsaved_variants_hold_a_switch_and_save_from_the_prompt() {
     let t = Temp::new("variants-guard");
     let mut app = app_with(&t);
@@ -857,6 +877,7 @@ fn halo1_placements_become_markers_in_their_blocks() {
     use h1_view::view::{H1Kind, H1Placement, H1Tri, H1View};
     let v = H1View {
         name: "x".into(),
+        editor_tags: Vec::new(),
         tris: vec![H1Tri {
             p: [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
             n: [0.0, 0.0, 1.0],

@@ -300,6 +300,8 @@ pub struct H1Placement {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct H1View {
     pub name: String,
+    /// Source tag paths for the read-only editor inventory, in tag table order.
+    pub editor_tags: Vec<([u8; 4], String)>,
     pub tris: Vec<H1Tri>,
     pub placements: Vec<H1Placement>,
     /// The BSPs' base maps, lightmap pages and the parts drawn with them.
@@ -323,6 +325,12 @@ impl H1View {
 pub fn view(name: &str, map: &H1Map) -> H1View {
     let mut v = H1View {
         name: name.to_owned(),
+        editor_tags: map.tags().iter().filter_map(|tag| {
+            let group = tag.group.0.to_be_bytes();
+            matches!(&group, b"bitm" | b"mod2" | b"mode" | b"sbsp" |
+                b"antr" | b"magy" | b"trak" | b"unhi" | b"wphi" | b"grhi" | b"hudg" | b"hud#")
+                .then(|| (group, tag.name.clone()))
+        }).collect(),
         ..H1View::default()
     };
     let mut art = crate::art::ArtBuilder::new(map);

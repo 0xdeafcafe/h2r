@@ -132,6 +132,14 @@ impl HudTool {
 }
 
 impl App {
+    pub(super) fn hud_open_level(&mut self) {
+        let Some(source) = self.session.source().cloned() else { return };
+        let name = self.session.map_name().unwrap_or_default().to_owned();
+        if let Err(why) = self.hud.open(source, &name) {
+            self.error(format!("{name}: {why:#}"));
+        }
+    }
+
     /// Opens a map of the source in the HUD tool.
     pub(super) fn hud_open_map(&mut self, name: &str) {
         let Some(source) = &self.source else {
