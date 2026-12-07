@@ -5,6 +5,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use agent_proto::Client;
+use cli_help::Help;
 use agent_proto::host_lobby::{OpenParams, OpenResult, Phase, Player, StateResult};
 use agent_proto::method::{
     HOST_LOBBY_CLOSE as CLOSE, HOST_LOBBY_OPEN as OPEN, HOST_LOBBY_START as START,
@@ -16,7 +17,6 @@ use anyhow::{Context, Result, bail, ensure};
 use live_proto::hosts::{EndReason, HostLease, Transport};
 use serde_json::{Value, json};
 
-use super::USAGE;
 use super::lifecycle::{Action, Lifecycle, Observation, exit_code};
 use super::live::Live;
 use super::process::{self, Game, stopping};
@@ -26,6 +26,40 @@ const BOOT_BUDGET: Duration = Duration::from_secs(60);
 const BOOT_POLL: Duration = Duration::from_millis(200);
 const POLL: Duration = Duration::from_secs(1);
 const AGENT_TIMEOUT: Duration = Duration::from_secs(3);
+
+static HELP_RUN: Help = Help {
+    name: "h2 host run",
+    usage: &["h2 host run --lease ID --live URL --data-sha SHA256 [OPTIONS]"],
+    summary: "Run the match of one host lease and report it to Live.",
+    commands: &[],
+    options: &[
+        ("--lease <ID>", "the host lease to run (or H2_LEASE)"),
+        ("--live <URL>", "the Live service to report to (or H2_LIVE)"),
+        ("--token <TOKEN>", "the host's Live token (or H2_TOKEN)"),
+        ("--data-url <URL>", "where to download the host data bundle (or H2_DATA_URL)"),
+        ("--data-sha <SHA256>", "the bundle's sha256 (or H2_DATA_SHA)"),
+        ("--region <REGION>", "the region to report (or H2_REGION; default: the lease's)"),
+        ("--base-port <N>", "first of the host's UDP ports (or H2_BASE_PORT; default 31000)"),
+        ("--tunnel-listen <ADDR>", "address of the tunnel listener (or H2_TUNNEL_LISTEN; default 127.0.0.1:31100)"),
+        ("--pack-control <ADDR>", "the pack's control address, when run by h2 host pack"),
+        ("--out <DIR>", "the game module to run (or H2_IMAGE; default: the bundle's)"),
+        ("--data <DIR>", "the host's writable data folder (or H2_DATA)"),
+        ("--film <FILE>", "where to write the match film (or H2_FILM_OUT)"),
+        ("--archive <dual|film>", "what to keep of the match (or H2_HOST_ARCHIVE; default dual)"),
+    ],
+    sections: &[(
+        "ENVIRONMENT",
+        &[
+            ("H2_HOST_LEASE_JSON", "the lease as JSON, from the provider (required)"),
+            ("H2_HOST_CACHE", "where the downloaded bundle is kept (default: the host-data cache)"),
+        ],
+    )],
+    examples: &[
+        "h2 host run --lease hl-1 --live https://live.example --data-sha SHA256",
+        "h2 host run --lease hl-1 --live https://live.example --data-sha SHA256 --archive film --film /tmp/m.h2film",
+    ],
+    see: &["docs/live/live-server/dedicated-host/dedicated-host.md"],
+};
 
 pub(super) struct Options {
     lease: String,
@@ -57,29 +91,31 @@ impl Options {
     ) -> Result<Self> {
         let mut values = BTreeMap::new();
         while let Some(flag) = args.next() {
-            ensure!(
-                matches!(
-                    flag.as_str(),
-                    "--lease"
-                        | "--live"
-                        | "--token"
-                        | "--data-url"
-                        | "--data-sha"
-                        | "--region"
-                        | "--base-port"
-                        | "--pack-control"
-                        | "--tunnel-listen"
-                        | "--out"
-                        | "--data"
-                        | "--film"
-                        | "--archive"
-                ),
-                "{USAGE}"
-            );
+            if matches!(flag.as_str(), "-h" | "--help") {
+                HELP_RUN.exit();
+            }
+            if !matches!(
+                flag.as_str(),
+                "--lease"
+                    | "--live"
+                    | "--token"
+                    | "--data-url"
+                    | "--data-sha"
+                    | "--region"
+                    | "--base-port"
+                    | "--pack-control"
+                    | "--tunnel-listen"
+                    | "--out"
+                    | "--data"
+                    | "--film"
+                    | "--archive"
+            ) {
+                return Err(HELP_RUN.unknown(&flag));
+            }
             let value = args
                 .next()
                 .filter(|v| !v.starts_with("--") && !v.trim().is_empty())
-                .with_context(|| format!("{flag} needs a value"))?;
+                .ok_or_else(|| HELP_RUN.error(format!("{flag} needs a value")))?;
             ensure!(!values.contains_key(&flag), "{flag} was given twice");
             values.insert(flag, value);
         }
@@ -90,7 +126,7 @@ impl Options {
                 .or_else(|| env(name).filter(|v| !v.trim().is_empty()))
         };
         let required = |flag, name| {
-            value(flag, name).with_context(|| format!("set {flag} or {name}\n\n{USAGE}"))
+            value(flag, name).ok_or_else(|| HELP_RUN.error(format!("set {flag} or {name}")))
         };
         let lease = required("--lease", "H2_LEASE")?;
         ensure!(
@@ -148,11 +184,6 @@ impl Options {
 }
 
 pub(super) fn run(args: impl Iterator<Item = String>) -> Result<()> {
-    let mut args = args.peekable();
-    if matches!(args.peek().map(String::as_str), Some("-h" | "--help")) {
-        println!("{USAGE}");
-        return Ok(());
-    }
     let opts = Options::parse(args)?;
     let lease_json = std::env::var("H2_HOST_LEASE_JSON")
         .context("h2 host run requires H2_HOST_LEASE_JSON from the provider")?;
@@ -540,6 +571,11 @@ fn add_phantoms(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP_RUN, &[]);
+    }
 
     #[test]
     fn accepts_provider_lease_json_only_for_the_requested_id() {

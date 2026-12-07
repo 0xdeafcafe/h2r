@@ -112,6 +112,10 @@ pub fn setting_json(store: &Store, def: &Def) -> Value {
             Scope::Sim => "sim",
         },
     });
+    if let Some(menu) = def.menu {
+        o["screen"] = json!(menu.screen);
+        o["order"] = json!(menu.order);
+    }
     match &def.kind {
         Kind::Bool => o["kind"] = json!("bool"),
         Kind::Int { valid, steps, .. } => {
@@ -170,12 +174,22 @@ pub fn add_settings_methods(agent: &Agent, store: Arc<Store>) {
             Some(Value::String(x)) => x.as_str(),
             Some(_) => return Err(invalid("prefix: a string (\"graphics.\")")),
         };
-        let list: Vec<Value> = s
+        let screen = match o.get("screen") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(x)) => Some(x.as_str()),
+            Some(_) => return Err(invalid("screen: a string (\"video\")")),
+        };
+        let mut defs: Vec<&Def> = s
             .defs()
             .into_iter()
             .filter(|d| d.key.starts_with(prefix))
-            .map(|d| setting_json(&s, d))
+            .filter(|d| screen.is_none_or(|n| d.menu.is_some_and(|m| m.screen == n)))
             .collect();
+        // A screen lists its rows as the menu does, in its order.
+        if screen.is_some() {
+            defs.sort_by_key(|d| d.menu.map_or(0, |m| m.order));
+        }
+        let list: Vec<Value> = defs.into_iter().map(|d| setting_json(&s, d)).collect();
         Ok(json!({ "settings": list }))
     });
     agent.add_method(method::SETTINGS_SET, Access::Act, move |p| {

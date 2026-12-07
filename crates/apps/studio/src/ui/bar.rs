@@ -161,10 +161,10 @@ pub(super) fn draw(
                 ui.set_cursor_pos([link_start, ((theme::BAR - height) * 0.5).round()]);
                 controls::status_menu(ui, view.tone, label, "link-pill", LINK_POPUP)
             };
-            // The session menu holds pairing, the Engine bench and waiting patches.
+            // The session menu holds the engine controls; the bench and patches are in the Engine menu.
             match &view.why {
                 Some(why) => ui.set_item_tooltip(controls::tooltip(why)),
-                None => ui.set_item_tooltip("Engine: pairing, the Engine bench and waiting patches"),
+                None => ui.set_item_tooltip("The engine link: controls, aim selection and sending edits"),
             }
             play.session_menu(ui, app, &view, clicked);
         });
@@ -235,7 +235,9 @@ fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             bar_row("engine-hud").row(),
             bar_row("engine-rendering").row(),
             bar_row("engine-simulations").off(no_level).row(),
-            bar_row("engine-benchmarking").row(),
+            bar_row("engine-benchmarking").off(no_level).row(),
+            MenuRow::Rule,
+            bar_row("engine-patches").off(no_level).row(),
         ]
     });
     let game = |rest: &str| crate::app::graph::Address::Other { kind: "game".into(), rest: rest.into() };
@@ -247,7 +249,11 @@ fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some("engine-simulations") => {
             app.choose_level_tab(crate::app::level_tab::LevelTab::Playtest);
         }
-        Some("engine-benchmarking") => super::frame::hop(app, game("session")),
+        Some("engine-benchmarking") => actions.push(Action::OpenEngineBench),
+        Some("engine-patches") => {
+            app.pairing.open_pending = true;
+            super::open_panel(app, "patches");
+        }
         _ => {}
     }
 }

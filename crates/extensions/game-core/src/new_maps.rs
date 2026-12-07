@@ -265,6 +265,7 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
                         .next()
                         .unwrap_or_default()
                         .to_owned(),
+                    name: e.names[0].clone(),
                     sort: e.sort,
                     flags: e.flags,
                     teams: e.teams,

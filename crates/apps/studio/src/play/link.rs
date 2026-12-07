@@ -68,6 +68,8 @@ pub enum Purpose {
     Vr(&'static str),
     /// One call of the VR bench (`play::vr_bench`).
     Bench(&'static str),
+    /// One call of the VR editor (`play::vr_editor`); the method names it.
+    VrEditor,
     /// The Render Passes panel's calls (`play::render_passes`).
     RenderPasses,
     /// The Engine bench's reads (`play::engine`).

@@ -1,0 +1,83 @@
+# The Environment tool's state and undo
+
+Status: Built. Tested with no game.
+Code: `crates/apps/studio/src/play/local.rs` (`hub`, `rows`, `set`, `layer`), `crates/apps/studio/src/play/engine.rs` (`Engine::set_param`, `refresh`, `pump_sun`, `Play::engine_pump`), `crates/engine/native-render/src/hot_params.rs` (`declare`), `crates/apps/studio/src/app/environment.rs` (`seed`, `put`, `apply`, `world`, `sync_world`), `crates/apps/studio/src/app/environment_undo.rs` (`History`, `Step`, `set_dial`, `note_draft`, `note_world`, `note_clouds`, `App::environment_undo_redo`). Tests: `play::engine::tests`, `app::environment_undo::tests`, `app::environment::tests`, `api::tests::env_tests`.
+Switch: none.
+
+The [Environment tool](light-lens.md) needs no game. This page says where
+its values live and how Cmd+Z takes them back.
+
+## Where the values live
+
+Studio holds the values itself, with no game paired
+(`play::local`, `play::engine::Engine`). The renderer's tunable values
+are process-global state its passes read each frame; they are declared
+once as parameters on the `hot_render` hub
+(`native_render::hot_params::declare`, the same declarations the game's
+`render.param` lists) and Studio writes them there, in its own process.
+`local::rows` lists them in the shape of a `render.param` answer, so the
+dials read them as they always did. A value the renderer leaves to the
+map (`sky.*`, `atmo.*`, `fog.aerial`, `moon.strength`) shows the value in
+force.
+
+| Value | Seeded from | Written to |
+|---|---|---|
+| The atmosphere (`sky.*`, `atmo.*`, `fog.aerial`) | the map's `sky-light` item (`level_light::sky_light_package::ensure_in`, once a map opens in the tool) | `native_render::atmosphere` |
+| The time of day, the cycle, the sun | the map's saved environment (the draft, `environment::seed`, `put`) | `sun_live` (`sun.time`, `sun.time.speed`, `Engine::pump_sun`) |
+| The world | the map's `wrld` tag (`environment::world`) | `day_cycle::set_world` (`environment::sync_world`) |
+| The live bounce, the volumes, the lightmap knobs, the moon | their defaults | `live_bounce`, `volumes`, `options`, `day_cycle::set_night` |
+| The cloud layer | the map's `clds` tag | `sky_clouds` (`clouds.*`, [Clouds and the world as tags](light-lens.md#clouds-and-the-world-as-tags)) |
+
+An edit of the world moves the sun, the moon and the stars in Studio's own
+picture at once: `world_tag::set` puts the world in force, and
+`Play::engine_pump` checks it once a frame, so an undo, a revert and a
+tag edit from the Tags tool reach the sky too.
+
+## Undo
+
+Cmd+Z in the Environment tool takes back its own last edit, whatever kind
+(`app::environment_undo`): a dial, the time of day or sun, the map's world
+(its tag document's step, or the draft over its source) or the clouds
+(`clouds::undo`, which has no redo). The edits are listed in the order they
+were made; a drag is one step (changes of one control within half a second
+join), and a typed value is one step of its own the moment it commits, so
+Cmd+Z right after typing takes it back. While a field is still being typed
+in, Cmd+Z is the text's own.
+
+## Time of day
+
+The map's time of day is a property of the map: saved with it, and the map
+loads at it, in game too. The first place to change it is the bar along the
+foot of the level viewport, shown whenever a level is open:
+
+```text
+ ┌ viewport ─────────────────────────────────────────────────────────────────────┐
+ │                         ☀  <- the sun's handle: drag it over the dome           │
+ │                                                                                 │
+ │ [▶] |▓▓▓▒▒░░░░░░░░☀░░░░░▒▒▓▓▓| 14:20  Dawn Noon Dusk Night  24 min a day ▾  Static ▾  ☁ ──●── 40% │
+ └─────────────────────────────────────────────────────────────────────────────────┘
+```
+
+| Part | Does |
+|---|---|
+| Track | the 24-hour day, night dark, dusk warm, day light, the sun (by day) or the moon (by night) riding it at the hour. Click or drag: the hour follows the pointer to the minute, and the viewport and a paired game follow each frame it changes (`environment::set_hour`, one send a frame) |
+| Clock | the hour shown; `Sky's sun` when the map keeps the sky tag's own sun; `Custom sun` with **Reset** when the sun was dragged off the day's path |
+| Dawn, Noon, Dusk, Night | 06:30, 12:00, 17:30, 00:00 (`environment::PRESETS`); dropped when the viewport is narrow |
+| ▶ / ❚❚ | Play runs the day from the hour shown (cycle); Pause holds it there (static at that hour) (`set_playing`) |
+| Speed ▾ | how long a day takes: 1 min, 6 min, 24 min, 2 h or Real time, the map's world's day (`wrld` `day_length_hours`, else its kind's: a planet's 24 h, a ring's 1.25 h), at most 24 h (`environment::speeds`, `set_speed`); a running day carries on from where it is |
+| Cycle type ▾ | Static, Cycle, Scripted (below); its tooltip says what each does |
+| ☁ and slider | the `clds` tag's cover, clear to overcast (`app::clouds::set_cover`, a tag edit, live while it drags); once changed the icon puts the saved tag's back; `None` on a map with no `clds` tag |
+
+**The sun's handle.** The sun is drawn in the sky where it stands, the moon
+instead at night. Grab either and drag: the sun follows the pointer over
+the dome (`environment::set_sun`; the moon drags the sun to its opposite).
+Where the map's world puts the sun at some hour within 3 degrees
+(`hour_on_path` over the world's day, `PATH_SNAP_DEGREES`), the bar takes
+that hour; elsewhere the sun stands where it was dropped as a custom sun
+(static, a running cycle paused; saved as `sun {yaw, pitch}`) until
+**Reset** or a new hour. A click on the handle also selects the sun.
+
+On a scripted map the track is dimmed and names the script that moves the
+sun, when the map's scripts call `time_of_day_*`, `sun_*` or
+`cloud_cover_*` (`environment::scripted_by`, [haloscript.md](../../formats/hs/haloscript.md),
+"Host builtins"), so a campaign mission can change the time mid-mission.

@@ -165,15 +165,10 @@ impl Studio {
                 window.build(|| self.map_tags_tool(ui, app));
             }
             LevelTab::Environment => {
-                let run = self.play.run_label();
-                let offered = self.play.play.engine_offered();
                 let window = pinned(ui.window(&self.keys.light), body, WindowFlags::empty());
                 let light = &mut self.light;
                 let clouds_ui = &mut self.tags.clouds;
-                let asked = window.build(|| super::super::light::draw(ui, app, light, run, offered, gpu, clouds_ui)).flatten();
-                if let Some(super::super::light::Request::Start) = asked {
-                    self.play.start_from_light(app);
-                }
+                window.build(|| super::super::light::draw(ui, app, light, gpu, clouds_ui));
             }
             LevelTab::Geometry => {
                 let window = pinned(ui.window("Geometry###level-geometry"), body, WindowFlags::empty());

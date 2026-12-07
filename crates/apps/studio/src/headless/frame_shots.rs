@@ -674,12 +674,12 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     h.step(&mut app, &Step::Click(opener.into(), Button::Left)).unwrap();
     h.step(&mut app, &Step::Click("###bar-maps".into(), Button::Left)).unwrap();
     shot(&mut h, &mut app, &dir, "10-levels-picker");
+    // The picker starts on the open level's game: Halo 2's tab, each group
+    // in turn (Halo 1's maps are on the Halo 1 tab).
     let want = [
-        "h2-01a_tutorial", "h2-03b_newmombasa", // Halo 2 campaign, in play order
-        "h2-beavercreek", "h2-zanzibar",        // Halo 2 multiplayer
-        "h1-a10", "h1-c10",                     // Halo 1 campaign
-        "h1-beavercreek", "h1-bloodgulch",      // Halo 1 multiplayer
-        "h2-mainmenu", "h2-shared", "h2-single_player_shared", "h1-ui", // Shared / UI
+        "h2-01a_tutorial", "h2-03b_newmombasa", // Opened · Campaign, in play order
+        "h2-beavercreek", "h2-zanzibar",        // Opened · Multiplayer
+        "h2-mainmenu", "h2-shared", "h2-single_player_shared", // Opened · Shared / UI
     ];
     assert_eq!(row_ids(&h), want);
     // Every row has room, the picker fits the window, none is clipped.
@@ -693,8 +693,8 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         // Rows past the picker's height scroll; none starts above it.
         assert!(i.rect[1] >= picker.rect[1], "{}: above {:?}", i.label, picker.rect);
     }
-    // Hovering each shared name raises no duplicate-ID count.
-    for id in ["h2-beavercreek", "h1-beavercreek"] {
+    // Hovering a shared name raises no duplicate-ID count.
+    for id in ["h2-beavercreek"] {
         h.step(&mut app, &Step::Move(format!("###here-{id}"))).unwrap();
     }
     let found = crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts));

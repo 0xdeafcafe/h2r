@@ -16,7 +16,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::lobby_start::{self, KIT_NAME_PREFIX};
+use crate::lobby_start;
 use crate::lobby_tabs::Reason;
 use crate::map_select::{Catalogue, Map};
 
@@ -82,17 +82,14 @@ pub struct PageRow {
 /// The most variants a map's page lists (the map itself is its first row).
 pub const PAGE_VARIANTS: usize = 15;
 
-/// The kit package of the original map `base` (`Firefight – <name>`), if
-/// one is installed. A kit package has no kit package of its own.
+/// The Firefight variant of the original map `base` (`Firefight · <name>`),
+/// if one is installed: the kit package whose base map's name is `base`'s.
+/// A kit package has no kit package of its own.
 pub fn kit_package_of<'a>(cat: &'a Catalogue, base: &Map) -> Option<&'a Map> {
     if lobby_start::is_kit_map(base) {
         return None;
     }
-    cat.all().find(|k| {
-        k.name
-            .strip_prefix(KIT_NAME_PREFIX)
-            .is_some_and(|n| n.eq_ignore_ascii_case(&base.name))
-    })
+    cat.all().find(|k| lobby_start::kit_base(&k.name).is_some_and(|n| lobby_start::same_map(n, &base.name)))
 }
 
 /// Whether `map` plays Firefight: it is a kit package, an installed kit
@@ -423,7 +420,7 @@ fn sample_view(played: Played) -> Catalogue {
         map(3, "Lockout", r"d:\maps\lockout"),
         map(4, "Midship", r"d:\maps\midship"),
         map(5, "Beaver Creek", r"d:\maps\beavercreek"),
-        map(6, "Firefight \u{2013} Lockout", r"t:\$C\4d53006400020010\lockout"),
+        map(6, "Firefight \u{b7} Lockout", r"t:\$C\4d53006400020010\lockout"),
     ]);
     let variant = |file: &str, name: &str, firefight, siege| Variant {
         file: file.into(),

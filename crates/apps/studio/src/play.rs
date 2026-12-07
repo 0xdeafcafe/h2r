@@ -45,9 +45,12 @@ pub mod grip;
 pub mod vr;
 pub mod vr_perf;
 pub mod vr_bench;
+pub mod vr_editor;
+pub mod vr_keys;
 pub mod vr_scene;
 pub mod render_passes;
 pub mod engine;
+pub mod local;
 pub mod look;
 pub mod sun;
 pub mod inspect;
@@ -67,6 +70,8 @@ mod grip_tests;
 mod vr_tests;
 #[cfg(all(test, unix))]
 mod vr_bench_tests;
+#[cfg(all(test, unix))]
+mod vr_editor_tests;
 #[cfg(test)]
 mod tests;
 
@@ -378,6 +383,8 @@ pub struct Play {
     pub vr: vr::State,
     /// The VR bench's state (`play::vr_bench`).
     pub bench: vr_bench::State,
+    /// The VR editor's state (`play::vr_editor`).
+    pub editor: vr_editor::State,
     pub(crate) vr_scene: vr_scene::State,
     /// The Render Passes panel's tree and switches (`play::render_passes`).
     pub render_passes: render_passes::State,
@@ -455,6 +462,7 @@ impl Play {
             grip: Default::default(),
             vr: Default::default(),
             bench: Default::default(),
+            editor: Default::default(),
             vr_scene: Default::default(),
             render_passes: Default::default(),
         }
@@ -1237,6 +1245,7 @@ impl Play {
         self.inspect_pump(app);
         self.vr_tick(now);
         self.bench_tick(app, now);
+        self.editor_tick(app, now);
         self.remember_place(app);
         self.maybe_spawn(app);
         self.continue_playtest(app);
@@ -1371,6 +1380,7 @@ impl Play {
                 Request::Grip(op) => self.grip_request(app, op),
                 Request::Vr(op) => self.vr_request(app, op),
                 Request::Bench(op) => self.bench_request(app, op),
+                Request::VrEditor(op) => self.editor_request(app, op),
                 Request::Pause => self.pause(),
                 Request::Resume => self.resume(),
                 Request::Step(ticks) => self.step(ticks),
@@ -1535,6 +1545,7 @@ impl Play {
             "grip": self.grip.view(),
             "vr": self.vr.view(),
             "vr_bench": self.bench.view(),
+            "vr_editor": self.editor.view(),
         });
         app.pairing.published = Some(published);
         app.pairing.link = Some(link.into());
@@ -1741,6 +1752,7 @@ impl Play {
             (Purpose::Grip(id), result) => self.grip_answer(app, id, result),
             (Purpose::Vr(what), result) => self.vr_answer(app, what, result),
             (Purpose::Bench(what), result) => self.bench_answer(app, what, result),
+            (Purpose::VrEditor, result) => self.editor_answer(app, method, result),
             (Purpose::RenderPasses, result) => self.render_passes_answer(app, method, result),
             (Purpose::Engine, result) => self.engine_answer(app, method, result),
             (Purpose::Inspect, result) => self.inspect_answer(app, method, result),

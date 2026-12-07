@@ -93,7 +93,14 @@ fn ensure_map_with(exe: &Path, disc: &Path, data: &Path, map: &str) -> Result<()
         }
         return named_refusals(&own);
     }
-    let made = || maps.join(map).join("manifest.toml").is_file();
+    // A kit of the old shape (a map named `Firefight – <map>`, no
+    // `[package] mode`) is made again, as a variant of its base map.
+    let made = || {
+        std::fs::read_to_string(maps.join(map).join("manifest.toml"))
+            .ok()
+            .and_then(|text| content::Manifest::from_toml(&text).ok())
+            .is_some_and(|m| m.package.mode.is_some())
+    };
     if made() {
         return Ok(());
     }
@@ -173,7 +180,10 @@ mod tests {
             p
         };
         // Args: firefight kit BASE --disc DISC --data DATA
-        let good = script("good", "mkdir -p \"$7/maps/firefight-$3\" && : > \"$7/maps/firefight-$3/manifest.toml\"");
+        let good = script(
+            "good",
+            "mkdir -p \"$7/maps/firefight-$3\" && printf '[package]\\nformat = 1\\nname = \"x\"\\nmode = \"firefight\"\\n[base]\\nmap = \"x\"\\nsha256 = \"1111111111111111111111111111111111111111111111111111111111111111\"\\n' > \"$7/maps/firefight-$3/manifest.toml\"",
+        );
         let bad = script("bad", "exit 3");
         let lazy = script("lazy", "exit 0");
         let disc = root.join("disc");
@@ -185,6 +195,12 @@ mod tests {
         assert!(data.join("maps/firefight-elongation/manifest.toml").is_file());
         // Present already: the child is not run.
         assert!(ensure_map_with(&bad, &disc, &data, "firefight-elongation").is_ok());
+        // A kit of the old shape (no mode) is made again.
+        let old = data.join("maps/firefight-elongation/manifest.toml");
+        let text = std::fs::read_to_string(&old).unwrap();
+        std::fs::write(&old, text.replace("mode = \"firefight\"\n", "")).unwrap();
+        assert!(ensure_map_with(&bad, &disc, &data, "firefight-elongation").is_err(), "the old shape is stale");
+        std::fs::write(&old, text).unwrap();
         let other = root.join("other");
         let e = ensure_map_with(&bad, &disc, &other, "firefight-turf").unwrap_err().to_string();
         assert!(e.contains("firefight-turf") && e.contains("did not build") && e.contains("3"), "{e}");

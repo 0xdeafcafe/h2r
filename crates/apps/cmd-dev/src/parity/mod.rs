@@ -3,6 +3,7 @@ mod biped;
 mod weapon;
 use agent_proto::Client;
 use anyhow::{Context, Result, bail, ensure};
+use cli_help::Help;
 use h1_map::{H1Map, Tag};
 use h1_objects::parity::Rules;
 use serde_json::{Value, json};
@@ -11,6 +12,31 @@ use std::{
     io::{BufReader, Cursor},
     path::Path,
     time::Duration,
+};
+
+static HELP: Help = Help {
+    name: "h2 parity",
+    usage: &["h2 parity <ISO> <DATA> <CASE> <SOCKET> [--round-only | --objects-only]"],
+    summary: "Check a running Halo 1 level against the original disc: round timing, weapons and bipeds.",
+    commands: &[],
+    options: &[
+        ("--round-only", "check only round timing (multiplayer case, last argument)"),
+        ("--objects-only", "check weapons and bipeds, skip round timing"),
+    ],
+    sections: &[
+        ("ARGUMENTS", &[
+            ("ISO", "the Halo 1 disc"),
+            ("DATA", "the data root holding tags/ (made by h2 import halo1)"),
+            ("CASE", "bloodgulch-h1 (multiplayer) or a30 (campaign)"),
+            ("SOCKET", "the agent socket of a serve running that level"),
+        ]),
+        ("EXIT STATUS", &[
+            ("0", "every check passed"),
+            ("1", "a check failed, or the game or data did not match"),
+        ]),
+    ],
+    examples: &["h2 parity halo1.iso ~/h2data bloodgulch-h1 /tmp/agent.sock", "h2 parity halo1.iso ~/h2data a30 /tmp/agent.sock --objects-only"],
+    see: &["docs/games/h1/asset-store.md"],
 };
 
 const RIFLE: &str = r"weapons\assault rifle\assault rifle";
@@ -190,6 +216,15 @@ fn open_level(data: &Path, stem: &str, sandbox: &str) -> Result<map::Map<Cursor<
 }
 
 pub fn run(args: Vec<String>) -> Result<()> {
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        HELP.exit();
+    }
+    if let Some(flag) = args
+        .iter()
+        .find(|a| a.starts_with('-') && !matches!(a.as_str(), "--round-only" | "--objects-only"))
+    {
+        return Err(HELP.unknown(flag));
+    }
     let (args, phase) = match args.split_last() {
         Some((s, rest)) if matches!(s.as_str(), "--round-only" | "--objects-only") => {
             (rest, s.as_str())
@@ -197,9 +232,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         _ => (args.as_slice(), "all"),
     };
     let [iso_path, data, case, socket] = args else {
-        bail!(
-            "usage: h2 parity <halo1.iso> <data root> <bloodgulch-h1|a30> <serve socket> [--round-only|--objects-only]"
-        )
+        return Err(HELP.error("expected <ISO> <DATA> <CASE> <SOCKET>"));
     };
     let (mp, name) = match case.as_str() {
         "bloodgulch-h1" => (true, "bloodgulch"),
@@ -333,6 +366,11 @@ pub fn run(args: Vec<String>) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use super::*;
 
     #[test]

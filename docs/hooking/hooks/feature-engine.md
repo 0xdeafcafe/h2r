@@ -116,7 +116,15 @@ hooks sort by `Order` (`First`, `Default`, `Last`), then by declared
 feature's), then by feature id. Two mutating hooks (`before` or `after`) of
 different features in one `Order` class with no `after_feature` between them
 are a conflict, so boot refuses the plan and the game stops at boot
-(`crates/extensions/game/src/registration.rs`). A hook on a `hot` point makes the plan
+(`crates/extensions/game/src/registration.rs`). The ordering is per class, so
+two hooks conflict only inside one class: `sim-metrics` (`sim_glue::FEATURE`)
+puts its `before` hooks on `GAME_TICK` in `Last` (the match seed, the drills'
+words, System Link host), the same class as grunt-carry, Forge's controls and the
+editor bots' host. Grunt-carry and Forge's controls declare
+`after_feature("sim-metrics")`: sim-metrics sits outside them, so the seed and
+the drill words are set before any gameplay hook moves something, and its tally
+reads the tick as the harness gave it. (The editor bots' host never runs in a
+sim.) A hook on a `hot` point makes the plan
 warn: an overridden entry leaves the direct-call fast path; its calls
 run in place through the host-call thunk, one runner step each
 (`crates/runtime/runtime/src/direct.rs`).
@@ -128,6 +136,9 @@ run in place through the host-call thunk, one runner step each
 (`the_plan_builds_with_every_combination_of_optional_features`) builds the
 plan boot builds over a covering array of the optional pieces (every three of
 them on and off together), so a clash fails the test;
+`every_sim_example_plans_with_every_feature_a_game_has` builds the plan of a sim
+run (the light host with `sim-metrics` and its drill, drop and bounce hooks) over
+the match files in `docs/runtime/sim-examples/`;
 `the_sweep_finds_a_clash_that_needs_two_or_three_pieces` injects the unordered and
 the two-names refusals to prove the sweep sees them;
 `the_light_host_with_the_dedicated_lobby_plans_with_no_refusal` builds the

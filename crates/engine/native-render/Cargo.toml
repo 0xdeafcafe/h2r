@@ -10,7 +10,7 @@ license.workspace = true
 default = ["gpu"]
 # The map loader and the wgpu pass. Without it only the pure parts
 # (world, camera, cull, skip) build: what the feature crate's hooks need.
-gpu = ["dep:mem-watch", "dep:assets", "dep:map", "dep:tags", "dep:tags-material", "dep:wgpu", "dep:shaders", "dep:gfx", "dep:pollster", "dep:background", "dep:content-hash", "dep:level-packs"]
+gpu = ["dep:mem-watch", "dep:assets", "dep:map", "dep:tags", "dep:tags-material", "dep:wgpu", "dep:shaders", "dep:gfx", "dep:pollster", "dep:background", "dep:content-hash", "dep:level-packs", "dep:hot-render"]
 # Seeded differential tests of the object lighting and model-row ports
 # against the lifted original (tests/*_differential.rs; need the user's
 # XBE). The lifter they run is a dev-dependency.
@@ -51,6 +51,8 @@ scene-extract = { path = "../../engine/scene-extract" }
 # The lightmap bundle (bundle_world.rs, program.rs) and the water pack (water/).
 content-hash = { workspace = true, optional = true }
 level-packs = { workspace = true, optional = true }
+# The tunable parameters it declares for the game and Studio (src/hot_params.rs).
+hot-render = { path = "../../platform/hot-render", optional = true }
 
 [dev-dependencies]
 lifted = { path = "../../runtime/lifted" }

@@ -1,0 +1,70 @@
+h2 plays, builds and edits Halo 2 from your own disc.
+
+USAGE
+  h2 <COMMAND> [OPTIONS]
+  h2 help <COMMAND>
+  h2 help --all
+
+PLAY
+  play [DISC]                  play in a window; builds the game first if needed
+  vr                           play with the VR headset
+  import                       pick and import discs and Custom Edition maps
+  settings list|get|set        read or change player settings (field of view,
+                               frame rate)
+  theater play FILM            watch a recorded film in its own window
+  serve DISC                   run the game headless with the agent API
+
+STUDIO AND AGENTS
+  agent CALL                   call a running game's agent API
+  studio CALL                  call Studio's agent API (the open window or
+                               `h2-editor --serve`)
+  rules                        write, check and run game type scripts
+  variants                     make .h2variant files from records, saves or
+                               scripts
+  forge build|check|looks      build, check or list Forge maps
+  package prepare|check|build  convert, check and apply content packages
+  testmap MAP SCRIPT           write a test map from a JSON edit script
+
+CONTENT
+  maps                         list the maps on the disc; `maps install` writes
+                               content offers
+  tags MAP                     list a map's tags; `tags extract|build` is the
+                               tag repository
+  tag MAP NAME                 decode one tag
+  ui MAP SCREEN                print a UI screen's widget tree
+  bitmap MAP TAG               decode a bitmap tag to PNG
+  sound MAP TAG                export a sound tag to WAV
+  font FONT TEXT               render text with a disc font to PNG
+  anim MAP TAG                 summarise an animation graph
+  lighting MAP                 lighting summary, lightmap pages and bakes
+  movies DISC                  convert the Bink movies to MP4
+  extract [DISC] [OUT]         copy every file off the disc
+  info [DISC]                  the disc's title, sections and libraries
+  ls [DISC]                    the files on the disc
+
+BUILD
+  build [DISC]                 lift, emit and compile the whole game image
+  run [DISC]                   build if needed, then boot it natively
+
+LIVE
+  live                         run and administer the Xbox Live service
+  coop test                    co-op over Live on this Mac: server, two
+                               accounts, two windows
+  bots nav|test|verdict        bot nav meshes and unattended bot matches
+  host run|pack                run dedicated matches for Live leases
+  server-map strip|verify      make and check a dedicated server's map
+
+LAB
+  lab                          run levels, replays and benchmarks on another Mac
+
+Run `h2 help <COMMAND>` for a command's options, `h2 help --all` for every
+command.
+
+EXAMPLES
+  h2 play
+  h2 play --level lockout
+  h2 agent status
+  h2 help import
+
+SEE
+  docs/apps/cli/help.md

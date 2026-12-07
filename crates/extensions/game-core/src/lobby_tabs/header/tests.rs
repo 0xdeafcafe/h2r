@@ -290,7 +290,7 @@ fn the_prompt_is_set_after_retails_panel_update_and_the_status_line_is_left() {
 #[test]
 fn a_game_with_its_own_mode_is_named_by_it_not_by_the_base_game_type() {
     use variants::ext::Mode as Script;
-    let kit = "Firefight \u{2013} Lockout";
+    let kit = "Firefight \u{b7} Lockout";
     let line = |lobby, script, siege, record: &str, waves| {
         own_mode(lobby, script, siege, record, waves).map(|(mode, variant)| title(mode, &variant, kit))
     };
@@ -332,13 +332,13 @@ fn a_game_with_its_own_mode_is_named_by_it_not_by_the_base_game_type() {
 /// Retail's game line ends with the map slot's name and says more.
 #[test]
 fn retails_game_line_is_told_by_the_map_slots_name() {
-    let kit = "Firefight \u{2013} Lockout";
-    assert!(is_game_line("Slayer on Firefight \u{2013} Lockout", kit));
+    let kit = "Firefight \u{b7} Lockout";
+    assert!(is_game_line("Slayer on Firefight \u{b7} Lockout", kit));
     assert!(!is_game_line(kit, kit), "the map's name alone is another widget");
     assert!(!is_game_line("Kill the other players.", kit));
     assert!(!is_game_line("Slayer on Lockout", ""));
     // A game with no mode of its own on a kit package names the map plainly.
-    assert_eq!(on_plain_map("Team Slayer on Firefight \u{2013} Lockout", kit).as_deref(), Some("Team Slayer on Lockout"));
+    assert_eq!(on_plain_map("Team Slayer on Firefight \u{b7} Lockout", kit).as_deref(), Some("Team Slayer on Lockout"));
     assert_eq!(on_plain_map("Team Slayer on Lockout", "Lockout"), None, "no kit package, retail's line");
 }
 

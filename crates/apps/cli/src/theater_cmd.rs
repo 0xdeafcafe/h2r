@@ -2,6 +2,7 @@
 //! and seeks in its own process (docs/live/theater-state/theater-design.md, "Playback").
 mod verify;
 use anyhow::{Context, Result, bail, ensure};
+use cli_help::Help;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -11,7 +12,43 @@ use std::{
 #[cfg(feature = "desktop")]
 mod export;
 
-const USAGE: &str = "h2 theater play FILM [--seek TICK] [--render-every N] [--speed 0.25..4] [--disc ISO] [--out IMAGE_DIR] [--data VIEWER_DATA] [--movies DIR] [--socket PATH]";
+static HELP: Help = Help {
+    name: "h2 theater",
+    usage: &["h2 theater play FILM [OPTIONS]", "h2 theater open URL"],
+    summary: "Watch a recorded film in its own window, or open a Theater link in the game.",
+    commands: &[
+        ("play FILM", "play the film from its game start in an isolated player"),
+        ("open URL", "open the linked film page in the running game, or start the game on it"),
+    ],
+    options: &[
+        ("--seek <TICK>", "play: start at this tick (default: the film's start)"),
+        ("--render-every <N>", "play: draw every Nth frame, 0 for none (default 1)"),
+        ("--speed <X>", "play: playback speed, 0.25 to 4 (default 1)"),
+        ("--disc <PATH>", "play: the Halo 2 disc (default: $H2_DISC)"),
+        ("--out <PATH>", "play: the folder for the playback image (default: $H2_IMAGE, else temp/h2boot)"),
+        ("--data <PATH>", "play: the viewer's data root (default: the data root)"),
+        ("--movies <PATH>", "play: the folder of movies to show (default: none)"),
+        ("--socket <PATH>", "play: the agent socket of the player (default: $H2_AGENT)"),
+    ],
+    sections: &[(
+        "ENVIRONMENT",
+        &[
+            ("H2_DISC", "the disc, when --disc is not given"),
+            ("H2_IMAGE", "the playback image folder, when --out is not given"),
+            ("H2_AGENT", "the agent socket, when --socket is not given"),
+            ("H2_THEATER_RANGE", "play only the ticks START:END of the film"),
+            ("H2_THEATER_VIEW", "the opening camera and tick, as JSON"),
+            ("H2_FILM_DIR", "the folder of films the player lists (default: DATA/films)"),
+        ],
+    )],
+    examples: &[
+        "h2 theater play game.h2film --disc disc/halo2.iso",
+        "h2 theater play game.h2film --seek 3000 --speed 2",
+        "h2 theater play game.h2film --render-every 0",
+        "h2 theater open URL",
+    ],
+    see: &["docs/live/theater-state/theater.md"],
+};
 #[derive(Clone)]
 struct Options {
     film: PathBuf,
@@ -27,8 +64,10 @@ struct Options {
 }
 impl Options {
     fn parse(mut args: impl Iterator<Item = String>) -> Result<Self> {
-        ensure!(args.next().as_deref() == Some("play"), "{USAGE}");
-        let film = PathBuf::from(args.next().context(USAGE)?);
+        if args.next().as_deref() != Some("play") {
+            return Err(HELP.error("expected `play FILM` or `open URL`"));
+        }
+        let film = PathBuf::from(args.next().ok_or_else(|| HELP.error("`play` needs a FILM"))?);
         let mut every = u32::from(cfg!(feature = "desktop"));
         let mut data = None;
         let mut movies = None;
@@ -42,19 +81,17 @@ impl Options {
             .map(PathBuf::from)
             .unwrap_or_else(|| agent_proto::cache_dir().join("theater.sock"));
         while let Some(flag) = args.next() {
-            let value = args
-                .next()
-                .with_context(|| format!("{flag} needs a value"))?;
+            let mut value = || args.next().ok_or_else(|| HELP.error(format!("{flag} needs a value")));
             match flag.as_str() {
-                "--render-every" => every = value.parse()?,
-                "--speed" => speed = value.parse()?,
-                "--seek" => seek = Some(value.parse().context("invalid seek tick")?),
-                "--data" => data = Some(PathBuf::from(value)),
-                "--movies" => movies = Some(PathBuf::from(value)),
-                "--disc" => disc = Some(value.into()),
-                "--out" => out = value.into(),
-                "--socket" => socket = value.into(),
-                _ => bail!("unexpected {flag}: {USAGE}"),
+                "--render-every" => every = value()?.parse()?,
+                "--speed" => speed = value()?.parse()?,
+                "--seek" => seek = Some(value()?.parse().context("invalid seek tick")?),
+                "--data" => data = Some(PathBuf::from(value()?)),
+                "--movies" => movies = Some(PathBuf::from(value()?)),
+                "--disc" => disc = Some(value()?.into()),
+                "--out" => out = value()?.into(),
+                "--socket" => socket = value()?.into(),
+                _ => return Err(HELP.unknown(&flag)),
             }
         }
         ensure!((0.25..=4.).contains(&speed), "speed must be 0.25 to 4");
@@ -106,9 +143,15 @@ impl Drop for Temp {
 }
 
 pub fn run(args: Vec<String>) -> Result<()> {
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        HELP.exit();
+    }
+    if args.is_empty() {
+        return Err(HELP.error("expected `play FILM` or `open URL`"));
+    }
     if args.first().is_some_and(|s| s == "open") {
         let [_, url] = args.as_slice() else {
-            bail!("usage: h2 theater open URL");
+            return Err(HELP.error("`open` needs one URL"));
         };
         let link: live_proto::theater_link::TheaterLink = url.parse()?;
         #[cfg(unix)]
@@ -396,6 +439,12 @@ fn child_with_start(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_documents_every_flag() {
+        // --live is the `h2 play` flag the Theater link opens the game with.
+        cli_help::assert_help_documented!(super::HELP, &["--live"]);
+    }
 
     #[test]
     fn theater_clip_range_requires_ordered_ticks() {

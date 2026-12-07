@@ -7,9 +7,38 @@
 //! carries on where it was.
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
+use cli_help::Help;
 
 use super::proto::{self, BakeReq};
+
+pub(crate) static HELP_BAKE: Help = Help {
+    name: "h2 lab bake",
+    usage: &["h2 lab bake --name <TEXT> (--map <MAP>... | --all) [OPTIONS]"],
+    summary: "Bake lightmaps on the host into its own data root, one BSP at a time.",
+    commands: &[],
+    options: &[
+        ("--name <TEXT>", "the job's label (required)"),
+        ("--map <MAP>", "a map to bake (repeatable)"),
+        ("--all", "bake every map on the disc"),
+        ("--tier <standard|final>", "the bake tier (default: the recipe's)"),
+        ("--memory <low|balanced|high>", "how much memory the bake may use"),
+        ("--mem-limit <SIZE>", "cap the bake's memory footprint (default: the host's)"),
+        ("--note <TEXT>", "a note kept in the run's metadata"),
+        ("--wait", "wait, fetch the run and print bake.tsv"),
+        ("--to <DIR>", "with --wait, where to fetch (default: $RUSH_KEEP/lab, else ./lab)"),
+    ],
+    sections: &[
+        ("BUILD SOURCE", crate::client::SOURCE),
+        ("BUILD", crate::client::BUILD),
+        ("CONNECTION", crate::client::CONNECT),
+    ],
+    examples: &[
+        "h2 lab bake --host mac --name lockout --map lockout --wait",
+        "h2 lab bake --host mac --name all --all --tier final",
+    ],
+    see: &["docs/apps/cli/lab-bakes.md"],
+};
 
 /// The summary `h2 lighting lightmaps --summary` writes in `runs/<id>/`: a
 /// row a BSP (map, bsp, tier, seconds, bytes, status).
@@ -51,7 +80,7 @@ pub fn parse_args(args: Vec<String>) -> Result<Parsed> {
             "--note" => req.note = Some(val()?),
             "--wait" => wait = true,
             "--to" => to = Some(PathBuf::from(val()?)),
-            _ => bail!("unexpected {a}\n\n{}", super::USAGE),
+            _ => return Err(HELP_BAKE.unknown(&a)),
         }
     }
     req.name = name.context("h2 lab bake needs --name TEXT")?;
@@ -105,6 +134,25 @@ pub fn summary_lines(tsv: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        // --resume and --summary are passed on to `h2 lighting lightmaps`.
+        // --branch, --rev, --current and --no-sync are read by client.rs (`Source`); --host and --socket by `remote`.
+        cli_help::assert_help_documented!(
+            super::HELP_BAKE,
+            &[
+            "--resume",
+            "--summary",
+            "--branch",
+            "--current",
+            "--no-sync",
+            "--rev",
+            "--host",
+            "--socket",
+            ],
+        );
+    }
+
     use super::*;
 
     fn args(s: &str) -> Vec<String> {

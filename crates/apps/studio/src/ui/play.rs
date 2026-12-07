@@ -3,6 +3,7 @@
 mod toasts;
 mod vr_bench;
 mod vr_perf;
+mod vr_editor;
 mod vr_scene;
 
 use std::path::PathBuf;
@@ -124,8 +125,6 @@ impl PlayUi {
         use super::controls::{MenuItem, MenuRow};
         #[derive(Clone, Copy)]
         enum Session {
-            Bench,
-            Patches,
             Stop,
             Pause,
             Resume,
@@ -151,18 +150,6 @@ impl PlayUi {
             });
         }
         let first_others = rows.len();
-        if view.paired {
-            rows.push(
-                MenuItem::new(Session::Bench, "session-bench", icon::COG, "Open the Engine bench", "The game's render passes and frame timing")
-                    .row(),
-            );
-        }
-        if let Some(summary) = view.issue_summary() {
-            rows.push(
-                MenuItem::new(Session::Patches, "session-patches", icon::ALERT, format!("Show patches: {summary}"), "The edits the game has not taken yet")
-                    .row(),
-            );
-        }
         if !held && view.paused && view.controls.step.is_none() {
             rows.push(
                 MenuItem::new(Session::Step, "session-step", icon::SKIP_FORWARD, "Step simulation", "Run a few ticks, then pause again").row(),
@@ -182,13 +169,6 @@ impl PlayUi {
             rows.insert(first_others, MenuRow::Rule);
         }
         match super::controls::rich_rows(ui, &rows, false) {
-            Some(Session::Bench) => {
-                super::frame::hop(app, crate::app::graph::Address::Other { kind: "game".into(), rest: "session".into() });
-            }
-            Some(Session::Patches) => {
-                app.pairing.open_pending = true;
-                super::open_panel(app, "patches");
-            }
             Some(Session::Stop) => {
                 app.pairing.input.request_release();
                 self.play.request(Request::Stop);
@@ -275,24 +255,6 @@ impl PlayUi {
         }
     }
 
-    /// The scenario's run action's name for the level open (`Run mission`,
-    /// `Start round`, `Run scenario`), as the World's bar says it.
-    pub(super) fn run_label(&self) -> &'static str {
-        match self.preview_kind.map(|(_, kind)| kind) {
-            Some(map::CacheType::Campaign) => "Run mission",
-            Some(map::CacheType::Multiplayer) => "Start round",
-            _ => "Run scenario",
-        }
-    }
-
-    /// The Environment tool's start (`ui::light`): the scenario's run action, a
-    /// held preview released.
-    pub(super) fn start_from_light(&mut self, app: &mut App) {
-        let view = self.play.displayed_link(app);
-        let held = app.pairing.held && view.paired && matches!(app.game_at(), crate::app::world::GameAt::Here);
-        self.start_scenario_test(app, false, held);
-    }
-
     pub(super) fn play_shortcut(&mut self, app: &mut App) {
         let view = self.play.displayed_link(app);
         let held = app.pairing.held && view.paired && matches!(app.game_at(), crate::app::world::GameAt::Here);
@@ -308,7 +270,8 @@ impl PlayUi {
     /// The VR editor owns its test scene and uses the same game link as the scenario.
     pub(super) fn vr_lens(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
         self.vr_scene(ui, app);
-        if self.play.displayed_link(app).paired {
+        self.vr_editor(ui, app, gpu);
+        if self.play.displayed_link(app).paired && theme::fold(ui, "Session and rig###vr-session", false) {
             self.vr(ui, app, gpu);
         }
     }

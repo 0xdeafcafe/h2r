@@ -1,5 +1,5 @@
 //! `h2 sound`: export Halo 2 sound tags to WAV and validate them in bulk.
-use crate::sound_usage::USAGE;
+use crate::sound_usage::HELP;
 use crate::safe_out::OutDir;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -147,10 +147,9 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
                 ))
             }
             "-h" | "--help" => {
-                println!("{USAGE}");
-                return Ok(());
+                HELP.exit()
             }
-            s if s.starts_with('-') => bail!("unknown option {s}\n{USAGE}"),
+            s if s.starts_with('-') => return Err(HELP.unknown(s)),
             _ => positional.push(a),
         }
     }
@@ -167,7 +166,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
             disc,
             OutDir::new(out.unwrap_or_else(|| "h2-sounds".into()), force)?,
         ),
-        _ => bail!("{USAGE}"),
+        _ => Err(HELP.error("expected MAP and TAG, or --all MAP")),
     }
 }
 
@@ -533,6 +532,11 @@ fn validate_all(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use super::*;
 
     #[test]

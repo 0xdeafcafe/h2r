@@ -7,6 +7,7 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
+use cli_help::Help;
 use map::{FourCC, Map, TagId, TagQuery};
 use tags::object::{
     Context, DecodedTag, GROUPS, GroupDef, Record, ResolvedModel, Value, VariantChoice,
@@ -15,18 +16,27 @@ use tags::object::{
 use tags::repo::{FormatTable, TagFormat};
 use tags::wire::TagReference;
 
-const USAGE: &str = "usage: h2 object <map-name-or-file> <tag name> [group] [--disc disc.iso] [--entry <id>.entry]
-       h2 object --all <map-name-or-file|all> [--disc disc.iso] [--entry <id>.entry]
-
-Prints an object-family tag (bipd vehi weap eqip garb proj scen mach ctrl ssce
-bloc crea, hlmt, itmc, vehc): the shared obje header, the hlmt it uses, the
-render/collision/physics/animation tags, the default variant's region and
-permutation choices, then every reviewed field with its evidence label
-(E engine, V disc, D design). --all decodes every object-family tag, prints
-counts, and exits non-zero if any tag fails. --entry reads a built image's
-format table (its `.entry`): a tag in Halo 1's or Halo 3's format shows as
-`bipd\u{b7}h3`, and a Halo 3 tag's engine extension prints. Without it every
-tag is Halo 2's.";
+pub(crate) static HELP: Help = Help {
+    name: "h2 object",
+    usage: &[
+        "h2 object MAP TAG [GROUP] [--disc <ISO>] [--entry <FILE>]",
+        "h2 object --all <MAP|all> [--disc <ISO>] [--entry <FILE>]",
+    ],
+    summary: "Print an object-family tag with its model and default variant, or check every one.",
+    commands: &[],
+    options: &[
+        ("--all", "decode every object-family tag in MAP, or in every disc map with all; exit 1 if any fails"),
+        ("--entry <FILE>", "a built image's .entry file, to show Halo 1 and Halo 3 tags (default: all Halo 2)"),
+        ("--disc <ISO>", "the disc to read (default: $H2_DISC, else disc/*.iso)"),
+    ],
+    sections: &[],
+    examples: &[
+        "h2 object lockout 'objects\\weapons\\rifle\\battle_rifle\\battle_rifle'",
+        "h2 object lockout 'objects\\weapons\\rifle\\battle_rifle\\battle_rifle' vehi",
+        "h2 object --all all",
+    ],
+    see: &[],
+};
 
 type DiscMap = Map<BufReader<File>>;
 
@@ -90,10 +100,9 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
                 ))
             }
             "-h" | "--help" => {
-                println!("{USAGE}");
-                return Ok(());
+                HELP.exit()
             }
-            s if s.starts_with('-') => bail!("unknown option {s}\n{USAGE}"),
+            s if s.starts_with('-') => return Err(HELP.unknown(s)),
             _ => positional.push(a),
         }
     }
@@ -101,7 +110,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         (true, [m]) => validate(m, disc.as_ref(), &formats),
         (false, [m, tag]) => show(m, tag, None, disc.as_ref(), &formats),
         (false, [m, tag, group]) => show(m, tag, Some(group), disc.as_ref(), &formats),
-        _ => bail!("{USAGE}"),
+        _ => Err(HELP.error("expected MAP and TAG [GROUP], or --all <MAP|all>")),
     }
 }
 
@@ -699,6 +708,11 @@ fn outcome(s: &Stats) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use super::*;
 
     #[test]

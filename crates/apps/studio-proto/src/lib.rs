@@ -569,6 +569,14 @@ pub mod method {
     pub const VR_BENCH_AB: &str = "vr.bench.ab";
     pub const VR_BENCH_VERDICT: &str = "vr.bench.verdict";
     pub const VR_BENCH_VERDICTS: &str = "vr.bench.verdicts";
+    // The VR editor (docs/apps/studio/vr-editor.md; api/vr_editor.rs).
+    pub const VR_EDITOR_STATUS: &str = "vr.editor.status";
+    pub const VR_EDITOR_GRAPHICS: &str = "vr.editor.graphics";
+    pub const VR_EDITOR_STREAM: &str = "vr.editor.stream";
+    pub const VR_EDITOR_ORBIT: &str = "vr.editor.orbit";
+    pub const VR_EDITOR_WEAPON: &str = "vr.editor.weapon";
+    pub const VR_EDITOR_KEYS: &str = "vr.editor.keys";
+    pub const VR_EDITOR_RECORD: &str = "vr.editor.record";
     pub const GAME_SETTINGS: &str = "game.settings";
     pub const GAME_PREVIEW: &str = "game.preview";
     pub const GAME_AUDIO: &str = "game.audio";

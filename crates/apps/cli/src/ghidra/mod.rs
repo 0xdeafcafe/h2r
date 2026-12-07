@@ -14,13 +14,40 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use cli_common::{load_xbe, repo_root};
+use cli_help::Help;
 
 mod build;
 pub mod export;
 pub mod scan;
 
-#[cfg(test)]
-mod tests;
+pub(crate) static HELP: Help = Help {
+    name: "h2 ghidra",
+    usage: &["h2 ghidra export [OPTIONS]", "h2 ghidra build [OPTIONS]"],
+    summary: "Make a Ghidra project of the retail XBE that carries what the repo knows about it.",
+    commands: &[
+        ("export", "write the repo's knowledge of the image as JSON"),
+        ("build", "import the XBE, analyse it, apply the JSON and write the archive"),
+    ],
+    options: &[
+        ("--xbe <FILE>", "the image to read (default: disc/default.xbe)"),
+        ("--db <DIR>", "the library symbol database (default: the repo's)"),
+        ("--no-symbols", "skip naming library functions"),
+    ],
+    sections: &[
+        ("EXPORT OPTIONS", &[("--out <FILE>", "where to write the JSON (default: disc/ghidra/h2-knowledge.json)")]),
+        (
+            "BUILD OPTIONS",
+            &[
+                ("--project <DIR>", "the Ghidra project folder (default: disc/ghidra)"),
+                ("--json <FILE>", "the knowledge JSON to apply (default: disc/ghidra/h2-knowledge.json)"),
+                ("--gzf <FILE>", "the archive to write (default: <project>/h2.gzf)"),
+                ("--verbose", "show Ghidra's own output"),
+            ],
+        ),
+    ],
+    examples: &["h2 ghidra export", "h2 ghidra build --verbose"],
+    see: &["docs/apps/cli/ghidra.md"],
+};
 
 /// The default place `export` writes, and `build` reads.
 pub const DEFAULT_JSON: &str = "disc/ghidra/h2-knowledge.json";
@@ -28,15 +55,14 @@ pub const DEFAULT_JSON: &str = "disc/ghidra/h2-knowledge.json";
 pub fn run(args: Vec<String>) -> Result<()> {
     let mut it = args.into_iter();
     match it.next().as_deref() {
+        Some("-h" | "--help") => HELP.exit(),
         Some("export") => {
             let opts = Options::parse(it.collect())?;
             let out = opts.out.clone().unwrap_or_else(|| repo_root().join(DEFAULT_JSON));
             write_export(&opts, &out)
         }
         Some("build") => build::run(it.collect()),
-        _ => bail!(
-            "usage: h2 ghidra export [--out <json>] [--xbe <default.xbe>] [--no-symbols] [--db <dir>]\n       h2 ghidra build [--project <dir>] [--json <json>] [--gzf <file>] [--no-symbols] [--db <dir>] [--verbose]"
-        ),
+        _ => Err(HELP.error("expected `export` or `build`")),
     }
 }
 
@@ -59,7 +85,8 @@ impl Options {
                 "--xbe" => o.xbe = Some(it.next().context("--xbe needs a path")?.into()),
                 "--db" => o.db = Some(it.next().context("--db needs a directory")?.into()),
                 "--no-symbols" => o.no_symbols = true,
-                other => bail!("unknown option {other}"),
+                "-h" | "--help" => HELP.exit(),
+                other => return Err(HELP.unknown(other)),
             }
         }
         Ok(o)
@@ -130,4 +157,16 @@ pub fn write_export(opts: &Options, out: &Path) -> Result<()> {
         println!("note: {n}");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+mod help_tests {
+    #[test]
+    fn help_documents_every_flag() {
+        // build.rs reads the build options (checked by its own test).
+        cli_help::assert_help_documented!(super::HELP, &["--project", "--json", "--gzf", "--verbose"]);
+    }
 }

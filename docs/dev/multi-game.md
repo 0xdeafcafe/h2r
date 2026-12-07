@@ -106,6 +106,38 @@ When a seam you need does not exist yet, add it to the engine crate in
 this shape, in the same branch as the first game code behind it, and add
 it to this table.
 
+## Level sources
+
+Studio's Open level picker lists the levels each game's own discs and map
+folders hold. The host reads the disc folder without knowing a game, and
+each game's crate names what it owns:
+
+```
+ level_sources::Facts::gather(folder)       what each disc image and .map header is
+        │
+ Registry::find ── Finder (one per game) ── Found { game, slug, edition, path, levels[mode] }
+        ▲ register()
+ level-sources::host   (Halo 2: Xbox disc, Map Pack, DLC, PC maps)
+ h1-store::finder      (Halo 1: Xbox disc, PC, Custom Edition)
+ h3-map::finder        (Halo 3: Xbox 360 disc)
+        │
+ studio  app/level_catalog.rs  ── joins the install state, builds the tabs
+```
+
+| Part | Where | What |
+|---|---|---|
+| `Facts` | `crates/tools/level-sources/src/facts.rs` | each disc's layout (Map Pack, Xbox title ID, Xbox 360) and each `.map`'s first `0x800` bytes, from the folder and its immediate subfolders |
+| `Finder` | `level-sources/src/lib.rs` | `game()` (key, label, tab order) and `find(&Facts)`; it claims by content (rule 5): a title ID, a cache version, a header word, never a file name |
+| `Registry` | same | `register`, `games`, `find` (sorted by game, edition, slug, path), `picture` |
+| picture | `Finder::picture` | the level's picture as encoded PNG or JPEG bytes, read at run time from the user's own files: Halo 1 the store's rendered card (`<data>/tags/halo1/levels/<stem>/preview.png`, `h2 h1 cards`), Halo 3 the import's `preview.jpg` else the disc's `maps/images/<picture>.blf` through `maps/info/<stem>.mapinfo`; none in the repository. Studio reads them on a thread after each folder look and draws a glyph for a level with none |
+| the call | `studio::app::level_catalog::registry` | one `register` per game, the composition root |
+
+To add a game: write `<game>-<role>::finder` with a `Finder`, add its
+`register` to that function, and add its disc or folder to the Open level
+picker's tabs by nothing else: the tab is the game's `GameInfo`. The
+slugs a finder uses (`halo1-xbox`, `ce`) are the installer's kinds
+(`cmd_import::Kind::slug`), which is how a card imports or opens its source.
+
 ## Tools
 
 A tools crate reads another game through plain data in a `formats` crate, never through a `games` crate. What the cut has put there:
@@ -116,6 +148,7 @@ A tools crate reads another game through plain data in a `formats` crate, never 
 | An invented `bitm` for fixtures | `map::flat_bitmap` |
 | The Halo 2 `sky ` reader | `map::sky` (`h1_assets::sky::h2` re-exports it) |
 | Halo 1 maps as Studio's read-only source | `h1-view`, used by `studio` only |
+| The levels a disc folder holds, by game, edition and kind | `level-sources`; each game's `finder` module registers with it |
 
 ## Known gaps
 
@@ -130,6 +163,7 @@ where it is unless your change rewrites it anyway; the cleanup moves it.
 | `sim-objects` `MovementModel::{Halo1, Halo3}` (`src/movement.rs`) | rule 2: the sandbox's model words are an enum of two games; the move is a registered key (a string word the steps claim) |
 | `h1-sim` `Halo1Movement` | every type control but the tread's is ported; the tread type answers its slice's gap after reading the store and the structure the vehicle host lends (`VehicleHost::step_structure`); the biped step is a named gap ([physics.md](../games/h1/physics.md), "What's left"); when it runs, the biped's registered route replaces only Halo 2's movement, where retail Halo 1's `0x4c980` replaced the whole update |
 | `studio` (`src/api/h1_look.rs` reaches `h1-render`'s looks), `editor-core`, `cmd-live` | rule 2 |
+| `cmd-import`'s `scan` and `Kind` (the installer's own detection of the same discs and folders the finders name; `level_catalog_tests` keeps the two equal) | rule 5: the installer should read `level_sources::Registry::find` and keep only the install states |
 | `content-kit`, `workspace` and `firefight-kit` in `tools`: one `[[exception]]` each per Halo 1 crate they call (`h1-assets`, `h1-convert`, `h1-map`, `h1-objects`, `h1-store`, `h1-campaign`) | rule 1: they stage, sandbox and rebuild Halo 1 content through the converters' own functions (`Converted` trees, shader and material tables, `ScenarioAi`, the store's level index); the cut is an importer seam in `content-kit` that `h1-*` implement and the apps register, which has not been built |
 | The modules in the seam table above | rule 2 |
 | `game-render` (`native_objects_glue`, `native_world_glue`, `first_person_*`, `lights_glue`, `native_layers_glue/h3.rs`): names `h1-render` and `h3-render` types, with `[[exception]]`s; the shape of a fix is a per-family object and layer seam, which moves the glue with it | rule 1 |

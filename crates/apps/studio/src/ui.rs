@@ -1977,7 +1977,7 @@ impl Studio {
                     ui.close_current_popup();
                 }
                 ui.same_line();
-                ui.text(&p.manifest.package.name);
+                ui.text(&p.manifest.display_name());
                 ui.same_line();
                 ui.text_disabled(p.dir_name());
             }

@@ -674,6 +674,45 @@ fn the_light_host_with_the_dedicated_lobby_plans_with_no_refusal() {
     }
 }
 
+/// The match files `h2 sim run` takes, each planned as a sim run plans it:
+/// the light host with the sim's features (`sim-metrics` with its tick hooks,
+/// the drills', drops' and bounces' calls queue) beside every other
+/// feature a game has. A pair that hooks one point in one class with no
+/// order between them (grunt-carry and sim-metrics at `GAME_TICK` was one)
+/// refuses here, not at `h2 sim run`.
+#[test]
+fn every_sim_example_plans_with_every_feature_a_game_has() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/runtime/sim-examples");
+    let files = [
+        "studio-spike.toml",
+        "lockout-2v2.toml",
+        "ascension-bounces.toml",
+        "superbounce-drops.toml",
+        "superbounce-ground-truth.toml",
+        "superbounce-train-match.toml",
+    ];
+    let mut failures = Vec::new();
+    for file in files {
+        for switches in ["", ALL_ON] {
+            for agent in [false, true] {
+                let mut case = Case::full(switches);
+                case.light = true;
+                case.takeover = false;
+                case.agent = agent;
+                case.sim = Some(dir.join(file));
+                match plan(&case) {
+                    Ok(planned) => assert!(
+                        planned.features.iter().any(|f| f.id == "sim-metrics"),
+                        "{file}: the plan has no sim-metrics"
+                    ),
+                    Err(e) => failures.push(format!("{file}: {e}")),
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", dedup(failures).join("\n"));
+}
+
 /// Where boot registers features outside `register_core` and
 /// `register_late` (`lib.rs`, `run_hosted_with_live`), with the plan test
 /// that covers each, or why none can. Boot's `&mut features` and
@@ -710,7 +749,10 @@ const BOOT_SITES: &[(&str, &str)] = &[
     ("register_viewer_skips", "Case::light"),
     ("host_metrics::install", "Case::agent"),
     ("host_lobby::install", "Case::host_lobby"),
-    ("Sim::install_with_film", "not covered: needs a sim session"),
+    (
+        "Sim::install_with_audio",
+        "Case::sim (the sim examples' match files; its sim-audio arm and film playback not covered)",
+    ),
     (
         "Attract::install",
         "not covered: its constructor is crate-private to game and needs the bink HLE",

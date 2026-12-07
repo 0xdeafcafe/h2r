@@ -46,7 +46,7 @@ flowchart LR
 | Distance | the fog word `c[35]` the frame block holds from the falloff and cutoff distances | the guest program |
 | Bump | the material's bump stage dotted with the normalisation cube's light vector | the guest program |
 | Shadow | under Evolved with Shadows Ultra the flashlight holds cone slot 0 ([vibey-lighting-cones.md](vibey-lighting-cones.md)); the shadowed sequence's layer 12 multiplies by layer 11's marks, which carry the gel. Its unshadowed stages, both of them, take `Cones::Unshadowed` as before | `Glue::cone_sequence` |
-| Switch | `flashlight.spot` 0 draws the one retail stage under every Lighting | `glow_lights::spot_enabled` |
+| Switch | `flashlight.spot` 0 draws the one retail stage under every Lighting | `glow_lights::spot_enabled`; the host makes the spot only while `glow_lights::spot_active` (the last walk drew Evolved or Dynamic) |
 
 ## Rules and limits
 

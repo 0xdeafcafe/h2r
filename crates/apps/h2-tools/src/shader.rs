@@ -8,20 +8,28 @@ use std::io::BufReader;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use map::{FourCC, Map, TagId, TagQuery};
 use tags_material::{Material, Origin, ShaderLibrary, TextureSource};
 use tags::shader::{self, SHAD, SPAS, STEM, VRTX, render_state_name};
 
-const USAGE: &str = "usage: h2 shader <map> <shad tag name> [--disc disc.iso]
-       h2 shader --all <map|all> [--disc disc.iso]
-
-Prints the material a shad resolves to: per (lod, layer) the ordered passes,
-and per pass implementation the texture stages, sampler and render states,
-vertex constants/defaults and the final pixel shader definition. --all
-decodes and validates every shad, stem and spas (and translates every
-resolved pixel shader to WGSL through crates/formats/shaders and naga), printing
-counts and each map's shadow-template coverage; it exits non-zero on any failure.
-Nothing is written to disk.";
+pub(crate) static HELP: Help = Help {
+    name: "h2 shader",
+    usage: &["h2 shader MAP TAG [--disc <ISO>]", "h2 shader --all <MAP|all> [--disc <ISO>]"],
+    summary: "Print the material a shad tag resolves to, or check every shader.",
+    commands: &[],
+    options: &[
+        ("--all", "decode every shad, stem and spas in MAP, or in every disc map with all, and translate their pixel shaders; exit 1 on a failure"),
+        ("--disc <ISO>", "the disc to read (default: $H2_DISC, else disc/*.iso)"),
+    ],
+    sections: &[],
+    examples: &[
+        "h2 shader zanzibar 'objects\\characters\\masterchief\\shaders\\masterchief_visor'",
+        "h2 shader --all zanzibar",
+        "h2 shader --all all",
+    ],
+    see: &[],
+};
 
 pub(super) fn run(args: Vec<String>) -> Result<()> {
     let mut args = args.into_iter();
@@ -35,10 +43,9 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
                 ))
             }
             "-h" | "--help" => {
-                println!("{USAGE}");
-                return Ok(());
+                HELP.exit()
             }
-            s if s.starts_with('-') => bail!("unknown option {s}\n{USAGE}"),
+            s if s.starts_with('-') => return Err(HELP.unknown(s)),
             _ => positional.push(a),
         }
     }
@@ -51,7 +58,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
             Ok(())
         }
         (false, [map, tag]) => print_one(map, tag, disc),
-        _ => bail!("{USAGE}"),
+        _ => Err(HELP.error("expected MAP and TAG, or --all <MAP|all>")),
     }
 }
 
@@ -620,5 +627,13 @@ fn count_material(c: &mut Counts, m: &Material) {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod help_tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
     }
 }

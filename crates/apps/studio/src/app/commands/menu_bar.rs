@@ -99,6 +99,7 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
         bar("engine-rendering", "Engine", i::LAYERS, "Rendering", "The game's render passes, with Off and Solo on each"),
         bar("engine-simulations", "Engine", i::RUN, "Simulations", "Playtest a level's game types and read its readiness"),
         bar("engine-benchmarking", "Engine", i::COG, "Benchmarking", "The game's frame timing and render pass groups"),
+        bar("engine-patches", "Engine", i::ALERT, "Patches", "The edits the running engine has not taken yet"),
     ]
 };
 
@@ -164,6 +165,7 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         ("engine-vr", Action::OpenEngineVr),
         ("engine-ui", Action::SetTool(crate::app::ToolKind::UiScreens)),
         ("engine-hud", Action::SetTool(crate::app::ToolKind::Hud)),
+        ("engine-bench", Action::OpenEngineBench),
         ("text", Action::OpenText),
         ("fonts", Action::OpenFonts),
     ] {

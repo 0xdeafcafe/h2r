@@ -36,6 +36,7 @@ use cmd::bitmap;
 #[cfg(feature = "desktop")]
 mod render_census;
 mod boot_cmd;
+mod help_index;
 use cmd_dev::mem_cmd;
 #[cfg(feature = "desktop")]
 use cmd_drive::bots_nav;
@@ -140,222 +141,6 @@ mod ui;
 #[cfg(feature = "desktop")]
 use cmd::web_build;
 
-#[cfg(not(feature = "desktop"))]
-const USAGE: &str = "usage: h2 <command>
-
-  serve <disc> --system-link --host-light
-                          run a light host with the agent API
-  host run --lease ID ... run a dedicated match for a Live lease
-  host pack ...           run several leased matches in one container
-  theater open URL                 Open the linked film page in the game
-  theater play FILM --render-every 0
-                          replay a host film headlessly
-  film stat FILE          report a stats container's keyframes
-  film stat --fields FILE...
-                          report each action field's change rate and stored bytes
-  mem postmortem [--pid N | FILE]  explain a recorded process memory increase
-  sim <run|batch|compare> run or compare bot matches
-  agent <call>            call a running game's agent API
-  rules, variants, ...    the offline tools, run in h2-tools beside h2
-                          (docs/apps/h2-tools/cli-tools.md)";
-
-#[cfg(feature = "desktop")]
-const USAGE: &str = "usage: h2 <command> [disc]
-
-  complete [--tag-index FILE] [--repo DIR] -- WORD...  print shell completion candidates
-  build <disc> [--arch TARGET]  lift, emit and compile the whole XBE (docs/runtime/boot.md)
-  run <disc>              build if needed, then boot it natively on the kernel HLE
-  play <disc>             build if needed, then play it in a window (docs/apps/app/app.md)
-  vr [--level MAP] [--range]  VR play: play with the VR defaults, the headset route and the
-                          motion recording saved on exit (docs/extensions/game/vr-head-look.md)
-  mem postmortem [--pid N | FILE]  explain a recorded process memory increase
-  server-map strip|verify ORIGINAL.map SERVER.map
-  serve <disc>            run headless with the agent API; --system-link [--host-light]
-                          (docs/extensions/agent/agent-api.md)
-  theater play FILM       watch a film in its own window (docs/live/theater-state/theater.md)
-  agent <call>            call a running game's agent API: status, count, query,
-                          object, counters, wait, pause/step in a `-` script
-  studio <call>           call h2-editor's agent API (the open window, or
-                          `h2-editor --serve`): maps, tags, placements,
-                          variants, playlists, UI screens (docs/apps/studio/agent-api/agent-api.md)
-  lab <command>           run levels on another Mac over the LAN: replays, frame
-                          stats, profiles (`h2 lab --help`, docs/apps/cli/lab.md)
-  play --follow <disc>    play, rebuilding each new commit of master in the
-                          background; F5 restarts into it (docs/apps/app/app.md)
-  settings list|get|set   our settings (field of view, frame rate, ...) in
-                          <data>/settings.toml (docs/formats/settings/settings-menu.md)
-  sim run <match.toml>    a bot match without rendering, faster than real time,
-                          ending in a JSON report (docs/live/sim-bench/sim.md)
-  sim batch <batch.toml>  many matches in parallel, A/B tuning compared;
-                          sim compare <dir> prints the comparison again
-  lockstep <a> <b>        compare two H2_LOCKSTEP traces; exit 1 if they differ
-                          (docs/extensions/game/high-framerate.md)
-  film stat FILE          report a stats container's keyframes
-  film stat --fields FILE...
-                          report each action field's change rate and stored bytes
-  coop-probe diff <a> <b> compare two H2_COOP_PROBE hash logs: first tick and pool
-                          that differ (docs/live/coop/live-coop.md section 9)
-  coop test [--auto]      co-op over Live on this Mac: a Live server, two
-                          accounts that are friends, two game windows, one
-                          log and a checklist (docs/live/coop/live-coop.md section 12)
-  play <disc> --live      play signed in to Xbox Live at live.forbes.red (or
-                          --live-server URL, or --live-local for a service in
-                          the process; offline without one; docs/live/live.md)
-  rules, variants, maps, tags, tag, firefight, map testbuild, testmap,
-  forge build|check, package check|build, collision, superbounce, siege, hud, object,
-  strings, effect, lights, shader, hs, extract-shaders
-                          the offline map, tag and script tools: h2 runs
-                          h2-tools beside it with the same words (`h2-tools
-                          --help` lists them; docs/apps/h2-tools/cli-tools.md)
-  maps install [--data DIR] [--disc disc.iso]
-                          write the content offers for installed map packages
-  info                    title, sections, libraries
-  ls                      files on the disc
-  pogo kit MAP [--out FILE]  add the pogo stick to a disc multiplayer map and
-                          say what it took; pogo models [--out DIR] writes
-                          the three looks as OBJ files (content/pogo/README.md)
-  flood-pod kit MAP [--out FILE]  add Firefight's Flood pod to a disc
-                          multiplayer map and say what it took; flood-pod
-                          model [--out DIR] writes its mesh as an OBJ file
-                          (content/flood-pod/README.md)
-  forge looks [--disc <iso>] [--json]  the models a Forge monitor can look like
-  bitmap <map> <tag>      decode a bitmap tag to PNG (--image N --out DIR --mips)
-  bitmap --all <map>      bulk decode check of every bitmap in a map
-  render-census <map|all> the content the native renderer refuses, per map and combined
-                          (docs/engine/native-render/world/render-census.md)
-  bots nav <map|all>      build the bots' nav mesh and walls into <data>/bots
-                          (docs/live/bots/bots.md)
-  bots test               Clankers in a Live custom game, unattended: a local
-                          server, the menus pressed, a verdict (--count N, --map,
-                          --keep, --timeout; docs/live/bots/bots.md, Testing)
-  bots verdict <bots.log> print a bots test's verdict again
-  lighting <map>          lighting/atmosphere summary; --bsp N; --page N --out DIR
-  lighting split <map>    compare retail and reconstructed lamp-on/off lightmap pages
-  lighting rays           time the light bake's GPU tracer; writes a dated note entry
-  lighting measure [PATH] count baked bundles: populated texels, rectangles, sun share (read-only)
-  lighting --all          validate disc lighting and print the per-BSP lighting census
-                          (optional <map> for one map)
-  sound <map> <tag>       export a snd! tag to WAV; --all <map> validates every sound
-                          (options --out DIR, --disc <iso>)
-  font <font> <text> --out <png>
-                          render text with a /maps/fonts file; --all validates every font
-                          (options --color RRGGBB[AA], --force, --disc <iso>)
-  import [--disc DIR] [--list] [--yes]
-                          show what disc/ holds and its state (new, stale, up to date)
-                          in a full-screen picker, and import what is picked; --yes
-                          imports everything stale, --list prints it (docs/apps/cli/import.md)
-  import halo2 [iso] [--data DIR] [--no-mappack]
-                          the Halo 2 tag extract (only what moved) and the Map Pack
-  import halo1 [iso] [--ce DIR]... [--data DIR] [--disc H2ISO] [--force]
-                          import the Halo 1 disc (default disc/halo1.iso) and Custom
-                          Edition maps into the tag store: every asset once and each
-                          level as a scenario; `h2 play` does it by itself when
-                          halo1.iso is next to the disc (docs/games/h1/asset-store.md)
-  import halo3 [iso] [--map NAME]... [--data DIR] [--force] [--dry-run]
-                          import Halo 3's bitmaps and structure BSPs (default disc/halo3.iso,
-                          map guardian) into the tag store under halo3 (docs/games/h3/import.md)
-  parity <h1.iso> <data root> <case> <socket>   compare a running level with its Halo 1 source
-  h1 info <iso|map> [map] Halo 1 map header, tag index and tag counts by group
-  h1 tags <iso|map> [map] [--group G]
-                          Halo 1 map's tags (docs/games/h1/assets/map-format.md)
-  h1 bitmap <iso|map> [map] <tag> --out DIR [--mips]
-                          Halo 1 bitmap's images as PNGs (docs/games/h1/assets/bitmaps.md)
-  import-mappack <iso> [--data DIR]
-                          install the Multiplayer Map Pack disc's maps into the
-                          emulated hard disk (docs/formats/content/map-pack.md)
-  package prepare [--disc ISO] [--data DIR] [--force] [--no-halo1] [--no-halo3] [--no-mappack]
-                          run the packages' convert items (the Halo 1, Halo 3 and Map
-                          Pack discs beside the game disc), as h2 play, run and serve do
-                          before they boot (docs/apps/studio/studio-redesign.md)
-  movies <iso> [--out DIR] [--ffmpeg PATH] [--force]
-                          convert the Bink movies to MP4 with your own ffmpeg
-                          (optional; exit 3 if ffmpeg is missing, 4 if unusable)
-  ui <map> <screen tag>   print a wgit screen's widget tree (no localized text);
-                          --all <map|all> validates every UI tag (option --disc <iso>)
-  anim <map> <jmad tag>   animation graph summary; --anim NAME for one animation,
-                          --json PATH to dump sampled transforms; --all validates the disc
-  extract [disc] [out-dir] [--force]
-                          copy every file off the disc (default disc/extracted)
-  extract-xbe [disc] [out] [--force]
-                          just default.xbe (default disc/default.xbe). With two
-                          arguments it is <disc> <out>: the output comes LAST
-  (Output is never written over an existing file without --force, and never
-  over the disc being read, a .iso/.xiso or anything holding a disc image.)
-  disasm <addr> [count]   decode instructions at a virtual address
-  analyze [--functions <out.txt>] [--against <ghidra-functions.tsv>] [--explain <addr>]...
-                          function discovery and coverage
-  analyze --prune-report [--replaced <entries.txt>] [--libraries [--declared <entries.txt>]] [--why <addr>]...
-                          TSV of what leaving the replaced entries out of the lift
-                          would drop (docs/recompiler/emit/lift-pruning.md); drops nothing.
-                          --libraries drops each library section whose entries
-                          from kept code are all replaced or declared, and
-                          lists the entries that keep the others
-                          --why prints only the chain from <addr> back to the
-                          root that keeps it, or what drops it
-  fpstats [--root <addr>]...
-                          floating-point and SIMD instruction mix, control-word
-                          writes, compare idioms and x87 stack-depth walk;
-                          --root adds starting points for its reachability split
-  symbols [--list] [--no-xcheck] [--db <dir>]
-                          identify statically linked XDK library functions
-                          (needs scripts/setup-xbsymboldb.sh)
-  ghidra export [--out <json>] [--xbe <default.xbe>] [--no-symbols] [--db <dir>]
-                          everything the repo knows about the image as JSON for
-                          Ghidra (default disc/ghidra/h2-knowledge.json;
-                          docs/apps/cli/ghidra.md)
-  ghidra build [--project <dir>] [--json <json>] [--gzf <file>] [--no-symbols] [--db <dir>] [--verbose]
-                          import default.xbe into the Ghidra project if it lacks it,
-                          analyse, apply the JSON and write disc/ghidra/h2.gzf
-  graph build <xbe|iso> | callers|callees <fn> | path <a> <b> | reach <fn> | touches <region|addr>
-        | regions | boundary <set> | vital | dead | clusters | core | cut <set>   [--json] [--direct] [--db <file>]
-                          the image's call and global-data graph in SQLite, and
-                          queries over it (docs/apps/cli/graph.md; `h2 graph` lists options)
-  port plumb <cluster id> [--check] [--json] [--db <file>] [--ports <dir>]
-                          rewrite a draft port's plumbing (calls across the cut, guest
-                          calls, raw field access) into its one form and write the
-                          cluster's registration rows (docs/apps/cli/port.md)
-  lift [--stats] [--histogram] [--run-entry] [--dump <addr>]...
-                          lower discovered functions to IR: coverage (--stats,
-                          the default), mnemonic counts, one function's IR, or
-                          interpret from the entry to the first kernel call
-  emit [--out <dir>] [--abi-header <h2abi.h>] [--no-build] [--run-entry]
-       [--arch host|all|arm64|x86_64|tvos|ios|windows|x86_64-linux] [--jobs N] [--no-emit-cache]
-       [--allow-repo-output] [--passes <spec>]
-                          generate C and compile the host's objects (default out:
-                          $TMPDIR/h2gen); --arch all builds both architectures;
-                          --run-entry runs the entry through the generated code
-                          repository output requires --allow-repo-output
-                          (objects: H2_OBJ_CACHE or <out>/obj; H2_OBJ_CACHE_MAX
-                          caps it, default 4G, off keeps all, dropping least
-                          recently used; H2_OPT, H2_DEBUG);
-                          --passes picks the IR passes (default H2_PASSES, else
-                          default): default, all (precise faults), none,
-                          names, -name, comma-separated
-
-  live serve [--db URL] [--listen ADDR] [--data DIR] [--id HOST] [--private]
-             [--invite-only] [--tls-cert PEM --tls-key PEM | --insecure-http]
-                          run the Xbox Live service (docs/live/live.md)
-  live account create <gamertag> [--server URL] [--invite CODE]
-  live account import <file> [--server URL]
-  live account list [--server URL]
-  live motd set <line>... [--header TEXT] | --file PATH
-  live invite create [--days N]
-  live assets extract [--disc PATH] [--out DIR]
-                          decode the stats site's art from your disc
-  live q <what> [--json|--jsonl]
-                          query it: accounts, account, presence, games, game,
-                          events [--follow], keys, verify, health
-                          `h2 live --help` for details
-
-  profile <scenario> [--out DIR] [--seconds S] [--timeline FILE] ...   (--features perf)
-                          sample a benchmark scenario: guest-aware folded stacks,
-                          top-N table, optional Chrome/Perfetto timeline (docs/tools/perf/profiling.md)
-  bench [run|list|compare] [--out DIR] [--only PATTERN] ...   (--features perf)
-                          repeatable benchmarks as JSON; compare flags regressions
-
-[disc] is an .iso or a default.xbe. Without it, h2 uses $H2_DISC, then the
-first .iso in the repo's disc/ folder.";
-
 #[cfg(all(feature = "desktop", feature = "perf"))]
 fn perf_cmd(cmd: &str, args: Vec<String>) -> Result<()> {
     let code = match cmd {
@@ -394,9 +179,15 @@ fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let command = args.next();
     if matches!(command.as_deref(), Some("-h" | "--help")) {
-        println!("{USAGE}");
-        return Ok(());
+        help_index::print_index();
     }
+    // `h2 help [--all | COMMAND...]`: the list, or `h2 COMMAND... --help`.
+    let (command, args) = if command.as_deref() == Some("help") {
+        let mut words = help_index::help_command(args.collect())?.into_iter();
+        (words.next(), words.collect::<Vec<_>>().into_iter())
+    } else {
+        (command, args.collect::<Vec<_>>().into_iter())
+    };
     #[cfg(feature = "desktop")]
     if command.as_deref() == Some("complete") {
         return completion::run(&args.collect::<Vec<_>>());
@@ -417,7 +208,7 @@ fn main() -> Result<()> {
         return mac_app::play(&resources);
     }
     let Some(cmd) = command else {
-        bail!("{USAGE}")
+        return help_index::no_command();
     };
     let rest: Vec<String> = args.collect();
     // The offline map, tag and script tools run in h2-tools (tools.rs).
@@ -436,7 +227,7 @@ fn main() -> Result<()> {
         #[cfg(feature = "desktop")]
         _ => desktop_command(cmd, args),
         #[cfg(not(feature = "desktop"))]
-        _ => bail!("{USAGE}"),
+        _ => Err(help_index::unknown_command(&cmd)),
     }
 }
 
@@ -634,7 +425,14 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
             "--dump" => lift_opts
                 .dump
                 .push(args.next().context("--dump needs an address")?),
-            "-h" | "--help" => bail!("{USAGE}"),
+            "-h" | "--help" => match help_index::disc_help(&cmd) {
+                Some(help) => help.exit(),
+                None => return Err(help_index::unknown_command(&cmd)),
+            },
+            _ if a.starts_with('-') && a.len() > 1 => {
+                return Err(help_index::disc_help(&cmd)
+                    .map_or_else(|| help_index::unknown_command(&cmd), |h| h.unknown(&a)));
+            }
             _ => positional.push(PathBuf::from(a)),
         }
     }
@@ -648,7 +446,7 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
     let disc = if positional.len() > own {
         let p = positional.remove(0);
         if !is_disc(&p) {
-            bail!("{} is not an .iso or .xbe file\n\n{USAGE}", p.display());
+            bail!("{} is not an .iso or .xbe file; run `h2 {cmd} --help`", p.display());
         }
         p
     } else {
@@ -671,7 +469,10 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
         ("emit", []) => run_emit(&disc, &lift_opts),
         ("disasm", [addr]) => disasm(&disc, addr, None),
         ("disasm", [addr, n]) => disasm(&disc, addr, Some(n)),
-        _ => bail!("{USAGE}"),
+        _ => Err(help_index::disc_help(&cmd).map_or_else(
+            || help_index::unknown_command(&cmd),
+            |h| h.error("wrong arguments"),
+        )),
     }
 }
 
@@ -1456,5 +1257,16 @@ fn refresh_store_levels(args: &[String]) {
     match boot::finish_stamp::refresh_levels(&data, boot::store_status::build_levels_index) {
         Ok(n) => eprintln!("import: store levels index rebuilt ({n} tags)"),
         Err(e) => eprintln!("import: store levels index not rebuilt: {e}; run `h2 import`"),
+    }
+}
+
+#[cfg(test)]
+mod help_tests {
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn help_documents_every_flag() {
+        use crate::help_index::*;
+        // The disc commands share one parser, so the flags are checked as a set.
+        cli_help::assert_help_documented!([INFO, LS, EXTRACT, DISASM, ANALYZE, FPSTATS, SYMBOLS, LIFT, EMIT], &["--data"]); // --data: read by `h2 import`'s store refresh, not a disc command's flag
     }
 }

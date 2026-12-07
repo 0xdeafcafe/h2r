@@ -17,6 +17,8 @@ path = "src/main.rs"
 # The lab is its own binary so the `h2` a player installs holds no remote-access
 # listener, and no `h2` crate depends on this one (docs/apps/cli/lab.md).
 [dependencies]
+# The one help format (docs/apps/cli/help.md).
+cli-help = { path = "../cli-help" }
 anyhow.workspace = true
 # The default disc and the checkout the binaries were built from.
 cli-common = { path = "../cli-common" }

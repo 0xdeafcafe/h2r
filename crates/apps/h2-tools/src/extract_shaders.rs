@@ -41,14 +41,23 @@ use std::fmt::Write as _;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
+use cli_help::Help;
 
-const USAGE: &str = "usage: h2 extract-shaders --out <dir> [--disc <halo2.iso>] [--force]
-
-Writes every distinct vertex program (*.xvu) and pixel shader definition
-(*.psdef) from the disc's maps, plus manifest.tsv and provenance.txt, into
-<dir>. Keep <dir> outside the repo: it is game data. Existing files are not
-replaced without --force; the disc is never written.";
+pub(crate) static HELP: Help = Help {
+    name: "h2 extract-shaders",
+    usage: &["h2 extract-shaders --out <DIR> [--disc <ISO>] [--force]"],
+    summary: "Write every distinct vertex program and pixel shader definition from the disc's maps.",
+    commands: &[],
+    options: &[
+        ("--out <DIR>", "where to write *.xvu, *.psdef, manifest.tsv and provenance.txt (required; keep it outside the repo)"),
+        ("--disc <ISO>", "the disc to read (default: $H2_DISC, else disc/*.iso)"),
+        ("--force", "replace existing files"),
+    ],
+    sections: &[],
+    examples: &["h2 extract-shaders --out /tmp/shaders", "h2 extract-shaders --out /tmp/shaders --force"],
+    see: &[],
+};
 
 const HEADER_SIZE: usize = 0x800;
 const VRTX_CLASSIFICATION: u32 = 0x1C;
@@ -382,13 +391,14 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
             "--disc" => disc = Some(PathBuf::from(args.next().context("--disc needs an ISO path")?)),
             "--force" => force = true,
             "-h" | "--help" => {
-                println!("{USAGE}");
-                return Ok(());
+                HELP.exit()
             }
-            _ => bail!("unexpected argument {a}\n{USAGE}"),
+            _ => return Err(HELP.unknown(&a)),
         }
     }
-    let Some(out) = out else { bail!("--out <dir> is required\n{USAGE}") };
+    let Some(out) = out else {
+        return Err(HELP.error("--out <DIR> is required"));
+    };
     let iso_path = match disc {
         Some(d) => d,
         None => super::default_disc()?,
@@ -621,5 +631,13 @@ mod guard_tests {
         assert!(write_outputs(&d, &corpus(), &mut prov, &disc, true).is_err());
         std::fs::set_permissions(&victim, std::fs::Permissions::from_mode(0o644)).unwrap();
         assert_eq!(std::fs::read(&victim).unwrap(), img);
+    }
+}
+
+#[cfg(test)]
+mod help_tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
     }
 }

@@ -514,7 +514,7 @@ the methods it added beside the agent's own are in
 
 | Method | Access | Params | Does |
 |---|---|---|---|
-| `settings.list` | read | `{prefix?}` | settings (`settings.toml`) and how each applies (`crates/extensions/agent/src/menu.rs`) |
+| `settings.list` | read | `{prefix?, screen?}` | settings (`settings.toml`) and how each applies; `screen` (`"video"`) lists the rows of one Settings screen in its menu order, each with its `screen` and `order` (`crates/extensions/agent/src/menu.rs`) |
 | `settings.set` | act | `{key, value}` | saves the value and applies it as the setting applies; `UNAVAILABLE` when something else set it for this run |
 | `perf.overlay` | act | `{}` reads, `{on}` sets | the perf overlay (the watermark) |
 | `cheat.list` | read | `{}` | `{refused, pending, cheats}`: each cheat's `name`, `label`, `about`, `kind` (`bool`, or `choice` with `choices`), `value`, `refused` (why the session refuses it) and `pending` (why it does nothing yet: on while no campaign or multiplayer game runs; it takes hold when one starts); the top-level `pending` says the same with no game running (`crates/extensions/game-core/src/cheats.rs`) |

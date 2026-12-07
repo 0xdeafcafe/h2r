@@ -7,18 +7,52 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use bots::autonav::{Region, Source, Worker};
+use cli_help::Help;
 
-const USAGE: &str = "usage: h2 bots nav <map-name-or-file|all> [--force] [--disc disc.iso] [--data DIR]\n       h2 bots test|verdict ... (`h2 bots test --help`)\n\nBuilds each structure BSP's nav mesh and line-of-sight walls from its\ncollision and writes <data>/bots/<map>.<bsp>.bots, which the bots load\nwhen the map does. `all` builds the disc's multiplayer maps whose file is\nmissing or stale (another generator version, or another map file), using\na shared cache of completed builds. --force and named maps rebuild their\nmeshes and bypass the shared cache. `h2 import` does this for the disc maps; the game builds the\nothers when it runs (H2_BOTS_NAV_AUTO=0 turns that off).\n--data defaults to the data root `h2 play` uses.";
+static HELP: Help = Help {
+    name: "h2 bots",
+    usage: &["h2 bots nav <MAP|all> [OPTIONS]", "h2 bots test [OPTIONS]", "h2 bots verdict <LOG>"],
+    summary: "Build the bots' nav meshes, or run and judge a Clankers test game.",
+    commands: &[
+        ("nav <MAP|all>", "build the nav mesh and walls of a map, or of every disc multiplayer map"),
+        ("test", "run Clankers in a Live custom game on this Mac (`h2 bots test --help`)"),
+        ("verdict <LOG>", "print the verdict of a bots.log again (`h2 bots verdict --help`)"),
+    ],
+    options: &[],
+    sections: &[],
+    examples: &["h2 bots nav lockout", "h2 bots nav all", "h2 bots test --count 5"],
+    see: &["docs/live/bots/bots.md"],
+};
 
+static HELP_NAV: Help = Help {
+    name: "h2 bots nav",
+    usage: &["h2 bots nav <MAP|all> [--force] [--disc <PATH>] [--data <PATH>]"],
+    summary: "Build each map's bot nav mesh and line-of-sight walls from its collision into the data root.",
+    commands: &[],
+    options: &[
+        ("--force", "rebuild and skip the shared cache (a named map always does)"),
+        ("--disc <PATH>", "the disc .iso to read maps from (default: the repo disc or H2_DISC)"),
+        ("--data <PATH>", "the data root to write <data>/bots/ into (default: the one `h2 play` uses)"),
+    ],
+    sections: &[(
+        "ARGUMENTS",
+        &[
+            ("<MAP>", "a disc map name such as lockout, or a .map file"),
+            ("all", "every disc multiplayer map whose file is missing or stale"),
+        ],
+    ), (
+        "ENVIRONMENT",
+        &[("H2_BOTS_NAV_AUTO=0", "stop the game building missing meshes when it runs")],
+    )],
+    examples: &["h2 bots nav lockout", "h2 bots nav all --data /tmp/h2data"],
+    see: &["docs/live/bots/bots.md"],
+};
 pub fn run(args: Vec<String>) -> Result<()> {
     let mut args = args.into_iter();
     match args.next().as_deref() {
         Some("nav") => {}
-        Some("-h" | "--help") | None => {
-            println!("{USAGE}");
-            return Ok(());
-        }
-        Some(other) => bail!("unknown bots command {other}\n{USAGE}"),
+        Some("-h" | "--help") | None => HELP.exit(),
+        Some(other) => return Err(HELP.error(format!("unknown bots command {other}"))),
     }
     let (mut positional, mut disc, mut data, mut force) = (Vec::new(), None, None, false);
     while let Some(a) = args.next() {
@@ -34,16 +68,13 @@ pub fn run(args: Vec<String>) -> Result<()> {
                 ))
             }
             "--force" => force = true,
-            "-h" | "--help" => {
-                println!("{USAGE}");
-                return Ok(());
-            }
-            s if s.starts_with('-') => bail!("unknown option {s}\n{USAGE}"),
+            "-h" | "--help" => HELP_NAV.exit(),
+            s if s.starts_with('-') => return Err(HELP_NAV.unknown(s)),
             _ => positional.push(a),
         }
     }
     let [map] = positional.as_slice() else {
-        bail!("{USAGE}")
+        return Err(HELP_NAV.error("nav takes one map name, a map file, or `all`"));
     };
     let out = bots::cache::dir(&data.unwrap_or_else(content::store::default_data_root));
     std::fs::create_dir_all(&out).with_context(|| format!("creating {}", out.display()))?;
@@ -162,6 +193,11 @@ fn one(name: &str, disc: Option<PathBuf>) -> Result<Box<dyn Source>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!([super::HELP, super::HELP_NAV], &[]);
+    }
 
     /// Against the user's disc (`H2_DISC` or `disc/`), read in place: every
     /// multiplayer map builds into a scratch directory, then a second pass

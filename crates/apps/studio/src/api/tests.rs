@@ -879,6 +879,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::VR_BENCH_STATUS | m::VR_BENCH_WEAPONS | m::VR_BENCH_VERDICTS
         | m::VR_BENCH_GIVE | m::VR_BENCH_MIRROR | m::VR_BENCH_SOURCE | m::VR_BENCH_REPLAY
         | m::VR_BENCH_HOLD | m::VR_BENCH_SAVE | m::VR_BENCH_AB | m::VR_BENCH_VERDICT
+        | m::VR_EDITOR_STATUS | m::VR_EDITOR_GRAPHICS | m::VR_EDITOR_STREAM | m::VR_EDITOR_ORBIT
+        | m::VR_EDITOR_WEAPON | m::VR_EDITOR_KEYS | m::VR_EDITOR_RECORD
         | m::GAME_PREVIEW | m::GAME_AUDIO | m::GAME_RESULT | m::GAME_STATUS | m::BENCH_STAGE => {
             crate::play::Play::new().update(app);
         }
@@ -1840,6 +1842,12 @@ fn every_method_in_methods_has_a_test() {
                         | m::VR_BENCH_SAVE
                         | m::VR_BENCH_AB
                         | m::VR_BENCH_VERDICT
+                        // The editor's controls too; the key map's bind is a file step and needs none.
+                        | m::VR_EDITOR_GRAPHICS
+                        | m::VR_EDITOR_STREAM
+                        | m::VR_EDITOR_ORBIT
+                        | m::VR_EDITOR_WEAPON
+                        | m::VR_EDITOR_RECORD
                         | m::MIRROR_APPLY
                         | m::MIRROR_PLAYER
                         | m::MIRROR_CONTROL

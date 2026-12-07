@@ -7,6 +7,7 @@ use map::build::{BspField, Block, FixupKind, TagPayload, TagSet};
 use map::{CacheType, FourCC, Map, TagId};
 
 use super::*;
+use native_render::hot_params::{declare_atmosphere_params, declare_lightmap_params, declare_sun_params};
 
 struct Tiny {
     bytes: Vec<u8>,

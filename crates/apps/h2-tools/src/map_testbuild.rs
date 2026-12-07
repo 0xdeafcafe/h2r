@@ -5,17 +5,28 @@ use std::io::{BufReader, Cursor};
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use map::Map;
 
 use crate::safe_out::{self, OutDir};
 
-const USAGE: &str = "usage: h2 map testbuild [disc.iso] --out DIR [--map NAME] [--keep-tail] [--keep-header] [--relocate-all] [--force]
-  writes DIR/moved/NAME.map (every bitmap and its pixels moved) and
-  DIR/<fresh variant>/NAME.map (index tail cleared, header from scratch);
-  with --keep-tail or --keep-header only the fresh variant is written;
-  with --relocate-all only DIR/relocated/NAME.map (every tag the inferred
-  schema can relocate rebuilt at a new address, docs/formats/tags/tag-schema.md);
-  load one with H2_MAP_DIR=DIR/<variant> h2 play <disc> --level NAME";
+pub(crate) static HELP: Help = Help {
+    name: "h2 map",
+    usage: &["h2 map testbuild [DISC] --out <DIR> [OPTIONS]"],
+    summary: "Write builder load-test maps to load with H2_MAP_DIR.",
+    commands: &[("testbuild [DISC]", "write DIR/moved/NAME.map and DIR/<fresh variant>/NAME.map from the disc's map")],
+    options: &[
+        ("--out <DIR>", "where to write (required)"),
+        ("--map <NAME>", "the disc map to rebuild (default lockout)"),
+        ("--keep-tail", "write only the fresh variant, keeping the retail index tail"),
+        ("--keep-header", "write only the fresh variant, keeping the retail header"),
+        ("--relocate-all", "write only DIR/relocated/NAME.map, every relocatable tag at a new address"),
+        ("--force", "overwrite existing output"),
+    ],
+    sections: &[("ENVIRONMENT", &[("H2_MAP_DIR", "set it to DIR/<variant> to load a written map: h2 play DISC --level NAME")])],
+    examples: &["h2 map testbuild --out /tmp/lt", "h2 map testbuild disc/halo2.iso --map 01a_tutorial --out /tmp/lt --relocate-all"],
+    see: &["docs/formats/map/map-builder.md", "docs/formats/tags/tag-schema.md"],
+};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Args {
@@ -49,7 +60,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Option<Args>> {
     match it.next().map(String::as_str) {
         Some("testbuild") => {}
         Some("-h" | "--help") => return Ok(None),
-        _ => bail!("{USAGE}"),
+        _ => return Err(HELP.error("expected `testbuild`")),
     }
     let mut disc = None;
     let mut out = None;
@@ -60,7 +71,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Option<Args>> {
         match arg.as_str() {
             "--out" => {
                 if out.is_some() {
-                    bail!("--out specified twice");
+                    return Err(HELP.error("--out specified twice"));
                 }
                 out = Some(PathBuf::from(
                     it.next().context("--out requires a directory")?,
@@ -68,7 +79,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Option<Args>> {
             }
             "--map" => {
                 if map.is_some() {
-                    bail!("--map specified twice");
+                    return Err(HELP.error("--map specified twice"));
                 }
                 map = Some(it.next().context("--map requires a map name")?.clone());
             }
@@ -77,10 +88,10 @@ pub(crate) fn parse(args: &[String]) -> Result<Option<Args>> {
             "--relocate-all" => relocate_all = true,
             "--force" => force = true,
             "-h" | "--help" => return Ok(None),
-            a if a.starts_with('-') => bail!("unknown option {a}\n{USAGE}"),
+            a if a.starts_with('-') => return Err(HELP.unknown(a)),
             a => {
                 if disc.is_some() {
-                    bail!("unexpected argument {a}\n{USAGE}");
+                    return Err(HELP.unknown(a));
                 }
                 disc = Some(PathBuf::from(a));
             }
@@ -96,7 +107,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Option<Args>> {
     }
     Ok(Some(Args {
         disc,
-        out: out.context(format!("--out is required\n{USAGE}"))?,
+        out: out.ok_or_else(|| HELP.error("--out is required"))?,
         map,
         keep_tail,
         keep_header,
@@ -107,7 +118,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Option<Args>> {
 
 pub(super) fn run(args: Vec<String>) -> Result<()> {
     let Some(args) = parse(&args)? else {
-        println!("{USAGE}");
+        print!("{}", HELP.render());
         return Ok(());
     };
     let disc = args
@@ -270,6 +281,11 @@ fn check<R: std::io::Read + std::io::Seek>(bytes: &[u8], source: &Map<R>) -> Res
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use super::*;
 
     fn args(s: &str) -> Result<Option<Args>> {

@@ -4,6 +4,7 @@
 //! index stay whole, so a Firefight kit map keeps its squads, zones, orders,
 //! sectors and moved group table (`strip_keeps_squads_and_sectors`).
 use anyhow::{Context, Result, bail, ensure};
+use cli_help::Help;
 use map::{FourCC, Map, ResourceFile};
 use sha2::{Digest, Sha256};
 use std::{
@@ -16,12 +17,32 @@ use tags::{DecodeMode, DecodedTag, TagData, sound::{Compression, Gestalt}};
 
 const HEADER: u64 = 0x800;
 const CHUNK: usize = 64 * 1024;
-const USAGE: &str = "usage: h2 server-map strip ORIGINAL.map OUTPUT.map
-       h2 server-map verify ORIGINAL.map SERVER.map";
+static HELP: Help = Help {
+    name: "h2 server-map",
+    usage: &["h2 server-map strip ORIGINAL.map OUTPUT.map", "h2 server-map verify ORIGINAL.map SERVER.map"],
+    summary: "Write a server copy of a map with its bitmap and sound payloads blanked, or check one against its original.",
+    commands: &[
+        ("strip ORIGINAL OUTPUT", "write the server copy; refuses to overwrite OUTPUT"),
+        ("verify ORIGINAL SERVER", "check a server copy keeps everything but the blanked payloads"),
+    ],
+    options: &[],
+    sections: &[],
+    examples: &[
+        "h2 server-map strip lockout.map /tmp/lockout.server.map",
+        "h2 server-map verify lockout.map /tmp/lockout.server.map",
+    ],
+    see: &[],
+};
 
 pub fn run(args: Vec<String>) -> Result<()> {
+    if args.iter().any(|a| matches!(a.as_str(), "-h" | "--help")) {
+        HELP.exit();
+    }
+    if let Some(flag) = args.iter().find(|a| a.starts_with('-')) {
+        return Err(HELP.unknown(flag));
+    }
     let [mode, original, output] = args.as_slice() else {
-        bail!("{USAGE}");
+        return Err(HELP.error("expected a mode and two map paths"));
     };
     let original = Path::new(original);
     let output = Path::new(output);
@@ -45,7 +66,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
             result?;
         }
         "verify" => verify(original, output, &plan)?,
-        _ => bail!("{USAGE}"),
+        other => return Err(HELP.error(format!("unknown mode `{other}`, expected `strip` or `verify`"))),
     }
     Ok(())
 }
@@ -293,6 +314,11 @@ fn verify(original: &Path, stripped: &Path, plan: &Plan) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
 
     #[test]
     fn retained_spans_win_over_overlapping_raw_references() {

@@ -3,49 +3,50 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use vfs::Backend;
 use firefight_kit::{ClassSpec, Classes, Config, Dropship, Faction, Mode, Team};
 use scenario_edit::{MapSource, recipe};
 
-const USAGE: &str =
-    "usage: h2 firefight kit MAP [--home red|blue] [--disc ISO_OR_EXTRACTED_DISC] [--data DIR] [--tags DIR] [--probe] [--replace]
-    [--retail-classes] [--class NAME=DONOR:CHAR_PATH]... [--classes FILE] [--cut]
-    [--layout] [--layout-report]
-    [--dropship auto|phantom|spirit|none]
-  builds <data>/maps/firefight-MAP from a multiplayer map on the disc, e.g. beavercreek.
-  --home picks the map team whose base is the home base (default red): the
-    players' base, or team 0's with two teams. Drops keep off both bases.
-  --layout takes the drops from the map's authored layout (coagulation,
-    zanzibar) instead of the generator's picks. A drop the map has no
-    usable sector for fails the build by name.
-  --layout-report prints, and builds nothing: every netgame flag, start
-    cluster and weapon pad of the map with its kind, team and index; then
-    each of the map's layout anchors with the point it resolves to, the
-    sector it snaps to, its distance to each base, each refusal by name
-    and the build's cost table.
-  --tags is the tag tree the disc's tags were extracted to (default
-    <data>/tags, `h2 tags extract`): the Elite's behaviour rows are the
-    campaign Elite's tag there, `objects\\characters\\elite\\ai\\elite`, and
-    the classes, the ships and the drop pod are tags there too, read as the
-    donor map had them. A tree without a tag, or a donor map it has not
-    extracted, refuses the build by name.
-  --probe builds the firefight-probe test map with one squad of two Elites.
-  --replace updates an existing package of the same name.
-  --class copies a character class from the tag tree: DONOR is the campaign
-    map (extracted in the tree) whose tags it is read as (e.g.
-    01b_spacestation), CHAR_PATH the `char` tag's path. The list is in keep order (the first is the last cut); the
-    palette follows it after the Elite. --classes reads one such class per
-    line from FILE (blank lines and # comments are skipped).
-  --retail-classes puts the retail class table first: the Grunt, Jackal,
-    Drone, Brute and Hunter, each copied from a campaign map in the tag tree.
-  --dropship picks the ship squads can arrive by (default auto): the Phantom
-    copied from Outskirts (03a_oldmombasa) in the tag tree, or on a map built
-    from Halo 1's campaign its Covenant dropship; none leaves it out. The
-    ship is cut before any class when the map is short of tag headroom.
-  A map short of tag headroom merges its sectors, then keeps at most six drops,
-    before anything else; the build says which it took.
-  --cut drops classes from the end of the list until the build fits, instead
-    of refusing it.";
+pub(crate) static HELP: Help = Help {
+    name: "h2 firefight",
+    usage: &["h2 firefight kit MAP [OPTIONS]"],
+    summary: "Build a Firefight package, <data>/maps/firefight-MAP, from a multiplayer map on the disc.",
+    commands: &[("kit MAP", "build the package from the disc map MAP (e.g. beavercreek)")],
+    options: &[
+        ("--disc <PATH>", "the disc, an .iso or extracted folder (default: the default disc)"),
+        ("--data <DIR>", "the data folder (default: the user's data directory)"),
+        ("--tags <DIR>", "the tag tree the Elite, classes and ships are read from (default: <data>/tags)"),
+        ("--home <red|blue>", "the team whose base is the home base (default red)"),
+        ("--replace", "update an existing package of the same name"),
+        ("--probe", "build the firefight-probe test map, one squad of two Elites"),
+    ],
+    sections: &[
+        (
+            "CLASS OPTIONS",
+            &[
+                ("--retail-classes", "put the retail class table first: Grunt, Jackal, Drone, Brute, Hunter"),
+                ("--class <SPEC>", "add a class, NAME=DONOR:CHAR_PATH (or NAME@FACTION=...); repeats"),
+                ("--classes <FILE>", "read one class per line from FILE (blank lines and # are skipped)"),
+                ("--cut", "drop classes from the end of the list until the build fits"),
+            ],
+        ),
+        (
+            "LAYOUT OPTIONS",
+            &[
+                ("--layout", "take the drops from the map's authored layout (coagulation, zanzibar)"),
+                ("--layout-report", "print the map's flags, anchors and costs; build nothing"),
+                ("--dropship <auto|phantom|spirit|none>", "the ship squads arrive by (default auto)"),
+            ],
+        ),
+    ],
+    examples: &[
+        "h2 firefight kit beavercreek",
+        "h2 firefight kit coagulation --layout --retail-classes --replace",
+        "h2 firefight kit zanzibar --layout-report",
+    ],
+    see: &[],
+};
 
 /// The campaign maps the ships are copied from: the Phantom from Outskirts,
 /// the same donor the class table prefers (`firefight_kit::retail`), the
@@ -219,7 +220,7 @@ fn parse(words: Vec<String>) -> Result<Option<Args>> {
     match it.next().as_deref() {
         Some("kit") => {}
         Some("-h" | "--help") => return Ok(None),
-        _ => bail!("{USAGE}"),
+        _ => return Err(HELP.error("expected `kit`")),
     }
     let mut base = None;
     let mut disc = None;
@@ -277,10 +278,10 @@ fn parse(words: Vec<String>) -> Result<Option<Args>> {
                 }
                 base = Some(name.to_owned());
             }
-            _ => bail!("unexpected argument {arg:?}\n{USAGE}"),
+            _ => return Err(HELP.unknown(&arg)),
         }
     }
-    let base = base.context(USAGE)?;
+    let base = base.ok_or_else(|| HELP.error("kit needs a MAP"))?;
     if layout {
         config.layout = Some(
             firefight_kit::builtin::for_map(&base)
@@ -304,7 +305,7 @@ fn parse(words: Vec<String>) -> Result<Option<Args>> {
 
 pub fn run(words: Vec<String>) -> Result<()> {
     let Some(mut args) = parse(words)? else {
-        println!("{USAGE}");
+        print!("{}", HELP.render());
         return Ok(());
     };
     if args.report {
@@ -406,6 +407,11 @@ pub fn run(words: Vec<String>) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use super::*;
 
     fn args(words: &str) -> Result<Option<Args>> {

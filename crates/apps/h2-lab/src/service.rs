@@ -272,7 +272,9 @@ pub(super) fn command(op: &str, args: &[String]) -> Result<()> {
 }
 
 fn no_args(op: &str, args: &[String]) -> Result<()> {
-    ensure!(args.is_empty(), "usage: h2 lab host {op}");
+    if !args.is_empty() {
+        return Err(super::HELP_HOST.error(format!("{op} takes no arguments")));
+    }
     Ok(())
 }
 
@@ -288,7 +290,7 @@ fn pairing_root(args: &[String]) -> Result<PathBuf> {
             Ok(super::cache_dir().join("lab"))
         }
         [flag, path] if flag == "--root" => Ok(PathBuf::from(path)),
-        _ => bail!("expected an optional --root DIR"),
+        _ => Err(super::HELP_HOST.error("expected only an optional --root <DIR>")),
     }
 }
 

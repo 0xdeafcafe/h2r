@@ -7,19 +7,34 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use forge_doc::siege_layout::{self, Barrier, Recipe};
 
-const USAGE: &str = "usage: h2 siege layout <map-name-or-file> [--attack red|blue] [--per-side N] [--barrier <block>:<index>=<phase>]... [-o layout.json] [--scenario scenario.json] [--disc disc.iso] [--force]\n\nPlans a Siege layout from the map's own rows: the attack line runs from the\nattackers' CTF flag stand (red's by default) to the defenders', the\nterritories between them are the sites (two a phase, in order along the\nline), the defenders' stand is the siege_goal, and each phase's starts are\nlabelled siege_attack and siege_defend, N a side (default 6). A barrier is\nnamed by its placement and the phase it opens in (crates:22=2). It prints\nthe plan, and writes the document with -o and the scenario with --scenario.";
+pub(crate) static HELP: Help = Help {
+    name: "h2 siege",
+    usage: &["h2 siege layout MAP [OPTIONS]"],
+    summary: "Plan a Siege layout from a map's own flags and starts, and print the plan.",
+    commands: &[("layout MAP", "MAP is a map name or file; the attack line runs from the attackers' flag stand to the defenders'")],
+    options: &[
+        ("--attack <red|blue>", "the attacking team (default red)"),
+        ("--per-side <N>", "starts per side in each phase (default 6)"),
+        ("--barrier <BLOCK:INDEX=PHASE>", "a barrier and the phase it opens in, e.g. crates:22=2; repeats"),
+        ("-o, --out <PATH>", "write the layout document"),
+        ("--scenario <PATH>", "write the fake-game walk through the phases a layout test runs"),
+        ("--disc <PATH>", "the disc to read the map from (default: the default disc)"),
+        ("--force", "overwrite files that exist"),
+    ],
+    sections: &[],
+    examples: &["h2 siege layout lockout", "h2 siege layout lockout --attack blue --per-side 4 -o lockout.json"],
+    see: &["docs/formats/rules/rules-engine.md"],
+};
 
 pub(super) fn run(args: Vec<String>) -> Result<()> {
     let mut args = args.into_iter();
     match args.next().as_deref() {
         Some("layout") => {}
-        Some("-h" | "--help") | None => {
-            println!("{USAGE}");
-            return Ok(());
-        }
-        Some(other) => bail!("unknown siege command {other}\n{USAGE}"),
+        Some("-h" | "--help") | None => HELP.exit(),
+        Some(other) => return Err(HELP.error(format!("unknown siege command {other}"))),
     }
     let mut recipe = Recipe::default();
     let (mut positional, mut disc, mut out, mut scenario, mut force) = (Vec::new(), None, None, None, false);
@@ -29,7 +44,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
                 recipe.attack_team = match args.next().as_deref() {
                     Some("red") => 0,
                     Some("blue") => 1,
-                    _ => bail!("--attack is red or blue"),
+                    _ => return Err(HELP.error("--attack is red or blue")),
                 }
             }
             "--per-side" => {
@@ -47,16 +62,13 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
             "--scenario" => scenario = Some(PathBuf::from(args.next().context("--scenario needs a path")?)),
             "--disc" => disc = Some(PathBuf::from(args.next().context("--disc needs an ISO path")?)),
             "--force" => force = true,
-            "-h" | "--help" => {
-                println!("{USAGE}");
-                return Ok(());
-            }
-            s if s.starts_with('-') => bail!("unknown option {s}\n{USAGE}"),
+            "-h" | "--help" => HELP.exit(),
+            s if s.starts_with('-') => return Err(HELP.unknown(s)),
             _ => positional.push(a),
         }
     }
     let [name] = positional.as_slice() else {
-        bail!("{USAGE}")
+        return Err(HELP.error("layout takes one map"));
     };
     let mut map = crate::maps::load_map(name, disc)?;
     let rows = siege_layout::read(&mut map).map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -121,4 +133,12 @@ fn summary(plan: &siege_layout::Plan, rows: &siege_layout::SiegeMap) -> String {
         s += &format!("barrier   phase {}  {}[{}]\n", b.phase, b.block.name(), b.index);
     }
     s
+}
+
+#[cfg(test)]
+mod help_tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
 }

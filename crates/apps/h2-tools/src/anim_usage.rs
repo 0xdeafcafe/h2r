@@ -1,2 +1,27 @@
-// Shared with the shell completion generator.
-pub(crate) const USAGE: &str = "usage: h2 anim <map-name-or-file> <jmad tag name> [--anim NAME] [--json PATH] [--force] [--actions] [--disc disc.iso]\n       h2 anim --all [map-name-or-file] [--disc disc.iso]\n\nPrints a summary of a jmad animation graph: skeleton nodes, modes/classes/types,\nand the animation list with frame counts, node counts and codecs. --anim NAME\nshows one animation in detail. --json PATH writes the sampled transforms\n(every frame, every node: rotation as an x,y,z,w quaternion, translation, scale)\nof the --anim animation, or of all animations of the graph without --anim, to PATH;\nan existing file is only replaced with --force. --actions lists every action.\n--all decodes and samples every frame of every animation (of all disc maps\nwithout a map argument) and prints codec counts; the exit status is non-zero if\nanything fails to decode.";
+// The help of `h2 anim`.
+use cli_help::Help;
+
+pub(crate) static HELP: Help = Help {
+    name: "h2 anim",
+    usage: &[
+        "h2 anim MAP TAG [--anim <NAME>] [--json <PATH>] [--force] [--actions] [--disc <ISO>]",
+        "h2 anim --all [MAP] [--disc <ISO>]",
+    ],
+    summary: "Print a jmad animation graph, or check that every animation decodes.",
+    commands: &[],
+    options: &[
+        ("--anim <NAME>", "show one animation in detail"),
+        ("--json <PATH>", "write every sampled frame of --anim (or of all) to PATH"),
+        ("--force", "replace an existing --json file"),
+        ("--actions", "list every action"),
+        ("--all", "decode every frame of every animation; exit 1 if any fails"),
+        ("--disc <ISO>", "the disc to read (default: $H2_DISC, else disc/*.iso)"),
+    ],
+    sections: &[],
+    examples: &[
+        "h2 anim lockout 'objects\\characters\\masterchief\\masterchief'",
+        "h2 anim lockout 'objects\\characters\\masterchief\\masterchief' --json /tmp/mc.json",
+        "h2 anim --all lockout",
+    ],
+    see: &[],
+};

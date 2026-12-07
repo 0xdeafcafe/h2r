@@ -96,6 +96,7 @@ mod siege;
 mod nav_mesh;
 mod game_link;
 mod vr_bench;
+mod vr_editor;
 mod params;
 mod perf;
 mod update;
@@ -299,9 +300,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SOURCE_MAPS,
-        "The source maps and library entries with their picker groups, and the map loaded",
+        "The source maps and library entries with their picker groups, the map loaded, and every level the Open level picker can offer by game, source, edition and state",
         "{}",
-        r#"{"source":"string|null","maps":"[string]","map_entries":"[{map,label,group}]","halo1_maps":"[{map,label,group}]","map_pack":"[{map,label,group}]","loaded":"string|null","packages":"[{key,map,label,group}]"}"#,
+        r#"{"level_sources":"[{id,game,game_label,source,edition,path,state,availability,opens,levels}]","levels":"[{game,source,edition,mode,map,label,path,state,availability,opens}]","levels_scanning":"bool","source":"string|null","maps":"[string]","map_entries":"[{map,label,group}]","halo1_maps":"[{map,label,group}]","map_pack":"[{map,label,group}]","loaded":"string|null","packages":"[{key,map,label,group}]"}"#,
         "null",
     ),
     def(

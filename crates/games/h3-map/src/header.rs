@@ -47,6 +47,13 @@ pub enum MapType {
 }
 
 impl MapType {
+    /// The map type a file's first bytes say (at least `0x140` of them), or
+    /// `None` when they are too short. It does not check the rest of the header.
+    pub fn of_head(head: &[u8]) -> Option<Self> {
+        let b = head.get(O_TYPE..O_TYPE + 2)?;
+        Some(Self::from_raw(i16::from_be_bytes([b[0], b[1]])))
+    }
+
     fn from_raw(v: i16) -> Self {
         match v {
             0 => Self::Campaign,

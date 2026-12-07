@@ -8,17 +8,27 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use boot::new_maps::{Disc, IsoDisc};
 use content_kit::flood_pod::{source, tag_path};
 use scenario_edit::MapSource;
 
-const USAGE: &str = "usage: h2 flood-pod kit MAP [--out FILE] [--disc ISO_OR_EXTRACTED_DISC]
-       h2 flood-pod model [--out DIR]
-  kit adds the Flood pod to a multiplayer map of the disc, e.g. coagulation,
-    and prints its tags and the tag memory taken. --out writes the map built
-    (a file of the user's own data: keep it out of any repository).
-  model writes the pod's mesh as DIR/flood_pod.obj (default: the current
-    directory), to look at in a model viewer.";
+static HELP: Help = Help {
+    name: "h2 flood-pod",
+    usage: &["h2 flood-pod kit MAP [--out FILE] [--disc DISC]", "h2 flood-pod model [--out DIR]"],
+    summary: "Add the Flood pod to a disc multiplayer map, or write its mesh as an OBJ file.",
+    commands: &[
+        ("kit MAP", "add the pod to the map (e.g. coagulation); print its tags and the tag memory taken"),
+        ("model", "write the pod's mesh as DIR/flood_pod.obj"),
+    ],
+    options: &[
+        ("--out <PATH>", "kit: write the map built, to FILE; model: the folder (default: .)"),
+        ("--disc <PATH>", "kit: the disc, an .iso or extracted folder (default: the repo disc)"),
+    ],
+    sections: &[],
+    examples: &["h2 flood-pod kit coagulation", "h2 flood-pod kit coagulation --out /tmp/coagulation.map", "h2 flood-pod model --out /tmp/pod"],
+    see: &[],
+};
 
 #[derive(Debug, PartialEq)]
 enum Args {
@@ -38,7 +48,7 @@ fn parse(words: Vec<String>) -> Result<Option<Args>> {
         Some("kit") => "kit",
         Some("model") => "model",
         Some("-h" | "--help") => return Ok(None),
-        _ => bail!("{USAGE}"),
+        _ => return Err(HELP.error("expected `kit` or `model`")),
     };
     let mut map = None;
     let mut out = None;
@@ -58,12 +68,12 @@ fn parse(words: Vec<String>) -> Result<Option<Args>> {
                 }
                 map = Some(name.to_owned());
             }
-            _ => bail!("unexpected argument {arg:?}\n{USAGE}"),
+            _ => return Err(HELP.unknown(&arg)),
         }
     }
     Ok(Some(match verb {
         "kit" => Args::Kit {
-            map: map.context(USAGE)?,
+            map: map.ok_or_else(|| HELP.error("`kit` needs a MAP"))?,
             out,
             disc,
         },
@@ -75,10 +85,7 @@ fn parse(words: Vec<String>) -> Result<Option<Args>> {
 
 pub fn run(words: Vec<String>) -> Result<()> {
     match parse(words)? {
-        None => {
-            println!("{USAGE}");
-            Ok(())
-        }
+        None => HELP.exit(),
         Some(Args::Kit { map, out, disc }) => kit(&map, out, disc),
         Some(Args::Model { out }) => model(&out),
     }
@@ -129,6 +136,11 @@ fn model(out: &std::path::Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use super::*;
 
     fn args(words: &str) -> Result<Option<Args>> {

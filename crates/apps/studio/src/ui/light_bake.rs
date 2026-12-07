@@ -63,7 +63,7 @@ fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
     }
     if off.is_none() {
         ui.set_item_tooltip(
-            "Bakes with h2 lighting lightmaps; a paired game reloads its lightmaps after",
+            "Bakes with h2 lighting lightmaps; a running game reloads its lightmaps after",
         );
     }
     if let Some(s) = status.filter(|s| !s.done) {
@@ -103,7 +103,7 @@ fn result(ui: &Ui, app: &App, s: &BakeStatus) {
 /// Reload game: the paired game rereads its lightmaps.
 fn reload_row(ui: &Ui, app: &mut App) {
     let paired = app.pairing.published.is_some();
-    let off = (!paired).then_some("Pair a game first; with none, the next load of the map reads the bundle");
+    let off = (!paired).then_some("No game is running: the next load of the map reads the bundle");
     if controls::action_off(ui, "Reload game", "light-bake-reload", off) {
         app.light_bake.reload_outbox = true;
         app.light_bake.reload = Reload::Sending;

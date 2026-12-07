@@ -233,7 +233,7 @@ pub struct Map {
 impl Map {
     /// Its category, by its path ([`category_of`]); a content map that is
     /// [`Map::custom`], or a Halo 1 level that is [`Map::community`], is
-    /// Custom Maps. A kit package (`Firefight – <map>`) is in its path's
+    /// Custom Maps. A kit package (`Firefight · <map>`) is in its path's
     /// category like any other map.
     pub fn category(&self) -> Category {
         match category_of(&self.path) {

@@ -81,11 +81,11 @@ fn bad_arguments_say_why() {
     assert!(err(&["test", "--timeout", "0"]).contains("--timeout 0"));
     assert!(err(&["test", "--server-port", "x"]).contains("--server-port x"));
     assert!(err(&["test", "--map", "two words"]).contains("--map"));
-    assert!(err(&["test", "--bogus"]).contains("unexpected \"--bogus\""));
+    assert!(err(&["test", "--bogus"]).contains("unknown option `--bogus`"));
     assert!(err(&["nav"]).contains("unknown `h2 bots nav`"));
-    assert!(err(&["test", "--help"]).contains("usage:"));
+    assert!(HELP_TEST.render().starts_with("USAGE"));
     assert!(err(&["verdict"]).contains("verdict takes a bots.log"));
-    assert!(err(&["verdict", "a.log", "b.log"]).contains("unexpected \"b.log\""));
+    assert!(err(&["verdict", "a.log", "b.log"]).contains("unexpected argument `b.log`"));
     let no_disc = parse(args(&["test"]), |_| None).unwrap_err();
     assert!(format!("{no_disc:#}").contains("no disc"));
 }
@@ -245,7 +245,7 @@ fn no_drive_defaults_to_a_long_timeout() {
 
 #[test]
 fn usage_names_no_drive_and_progress() {
-    let u = err(&["test", "--help"]);
+    let u = HELP_TEST.render();
     assert!(u.contains("--no-drive") && u.contains("progress.json") && u.contains("900"));
 }
 
@@ -274,7 +274,7 @@ fn clankermatch_is_asked_for_by_flag_or_playlist() {
     assert!(
         err(&["test", "--playlist", "slayer", "--map", "lockout"]).contains("--count and --map")
     );
-    assert!(err(&["test", "--help"]).contains("--clankermatch"));
+    assert!(HELP_TEST.render().contains("--clankermatch"));
 }
 
 #[test]

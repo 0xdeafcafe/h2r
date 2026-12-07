@@ -34,8 +34,10 @@ Where `h2-tools` comes from (`tools::command`):
    by how to install it.
 
 `h2-tools` itself (`crates/apps/h2-tools/src/main.rs`) is a plain table
-from the command name to its module, with its own usage text
-(`h2-tools --help`); `h2`'s usage names the tools and points there.
+from the command name to its module. Its command list is
+`crates/apps/h2-tools/src/help_index.rs` (`h2-tools --help`, `h2-tools help
+--all`), and each module declares its own `HELP`
+([help.md](../cli/help.md)); `h2`'s list names the tools and points there.
 
 ## Interfaces
 

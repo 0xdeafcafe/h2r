@@ -11,6 +11,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use agent_proto::{Client as Agent, method};
 use agent_proto_render::CaptureReply;
 use anyhow::{Context, Result, bail, ensure};
+use cli_help::Help;
 use content::{MapId};
 use content_hash::Sha256;
 use live_hle::maps::{Fetch, Got, HttpFetch};
@@ -23,7 +24,21 @@ use serde_json::{Value, json};
 use crate::live_cmd::{Args, Client, accounts_path, call, pick_account, status_of};
 use crate::live_maps::Signer;
 
-const USAGE: &str = "usage: h2 live mods capture PACK_ID|MAP_ID [--server URL] [--as GAMERTAG] [--disc ISO] [--out IMAGE_DIR]";
+pub(crate) static HELP: Help = Help {
+    name: "h2 live mods capture",
+    usage: &["h2 live mods capture PACK_ID|MAP_ID [--server URL] [--as GAMERTAG] [--disc ISO] [--out DIR]"],
+    summary: "Capture screenshots of a mod pack's maps in the game and upload them.",
+    commands: &[],
+    options: &[
+        ("--server <URL>", "the Live server (default: $H2_LIVE_SERVER, then http://127.0.0.1:8074)"),
+        ("--as <GAMERTAG>", "the local account to upload as"),
+        ("--disc <ISO>", "the disc to read (default: the repo disc)"),
+        ("--out <DIR>", "the game image directory"),
+    ],
+    sections: &[("ARGUMENTS", &[("PACK_ID|MAP_ID", "a mod pack, or one of its maps")])],
+    examples: &["h2 live mods capture 4c1d9e2a --as Alpha"],
+    see: &[],
+};
 const SHOTS: usize = 3;
 const DEADLINE: Duration = Duration::from_secs(180);
 
@@ -384,9 +399,9 @@ pub fn run(mut args: Args) -> Result<()> {
     let image = args.take("--out")?.map(PathBuf::from);
     let disc = args.take("--disc")?.map(PathBuf::from);
     let [target] = args
-        .positional_for(USAGE)?
+        .positional_for(&HELP)?
         .try_into()
-        .map_err(|_| anyhow::anyhow!("{USAGE}"))?;
+        .map_err(|_| HELP.error("capture takes one PACK_ID or MAP_ID"))?;
     let disc = match disc {
         Some(disc) => disc,
         None => crate::default_disc()?,
@@ -445,6 +460,12 @@ pub fn run(mut args: Args) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_documents_every_flag() {
+        // The flags of the `h2 play` the capture starts, not of this command.
+        cli_help::assert_help_documented!(super::HELP, &["--data", "--socket", "--no-halo1", "--no-mappack", "--no-movies"]);
+    }
 
     #[test]
     fn captures_verified_gameplay_through_the_agent_for_each_image_slot() {

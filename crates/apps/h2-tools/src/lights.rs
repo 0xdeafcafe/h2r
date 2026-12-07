@@ -7,6 +7,7 @@ use std::io::BufReader;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use map::{FourCC, Map, TagId};
 use tags::effects::{
     self, Ctx, Rec,
@@ -15,14 +16,19 @@ use tags::effects::{
 };
 use tags::object::{Context as ObjectContext, ObjectHeader, is_object_group};
 
-const USAGE: &str = "usage: h2 lights <map> [--disc ISO]
-       h2 lights --all [<map>|all] [--disc ISO]
-
-Lists every ligh tag the map defines: shape, shadow flag, colour,
-brightness, radius or cone, and where it comes from (scenario placements,
-object attachments such as headlights and flashlights, effect parts such as
-muzzle flashes and explosions). --all checks the field layout over every
-light (or one map's) and prints the value distributions.";
+pub(crate) static HELP: Help = Help {
+    name: "h2 lights",
+    usage: &["h2 lights MAP [--disc <ISO>]", "h2 lights --all [<MAP|all>] [--disc <ISO>]"],
+    summary: "List the ligh tags a map defines and where each is used, or check every light.",
+    commands: &[],
+    options: &[
+        ("--all", "check the field layout of every light in MAP (default: all maps); prints value distributions"),
+        ("--disc <ISO>", "the disc to read (default: $H2_DISC, else disc/*.iso)"),
+    ],
+    sections: &[],
+    examples: &["h2 lights zanzibar", "h2 lights coagulation --disc /path/to/halo2.iso", "h2 lights --all"],
+    see: &["docs/engine/native-render/lighting/emitted-lights.md"],
+};
 
 type M = Map<BufReader<File>>;
 
@@ -75,10 +81,9 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
             "--all" => all = true,
             "--disc" => disc = Some(args.next().context("--disc needs an ISO path")?.into()),
             "-h" | "--help" => {
-                println!("{USAGE}");
-                return Ok(());
+                HELP.exit()
             }
-            s if s.starts_with('-') => bail!("unknown option {s}\n{USAGE}"),
+            s if s.starts_with('-') => return Err(HELP.unknown(s)),
             _ => positional.push(a),
         }
     }
@@ -86,7 +91,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         (true, []) => check(&map_names("all", &disc)?, disc),
         (true, [m]) => check(&map_names(m, &disc)?, disc),
         (false, [m]) => list(m, disc),
-        _ => bail!("{USAGE}"),
+        _ => Err(HELP.error("expected MAP, or --all [MAP|all]")),
     }
 }
 
@@ -421,6 +426,11 @@ pub fn invariants(l: &Light) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use super::*;
     use tags::effects::{EffectTag, SliceMemory, light::LIGHT_SIZE};
 

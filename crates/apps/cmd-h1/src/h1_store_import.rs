@@ -25,6 +25,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow, bail};
+use cli_help::Help;
 use h1_convert::convert::{known, structure_mopp};
 use h1_convert::shad::StoreTemplates;
 use h1_convert::store::{Env, h2_group};
@@ -1467,31 +1468,38 @@ fn errored_in_closure<'m>(
 // ---------------------------------------------------------------------------
 // `h2 h1 store status|errors`
 
-/// The usage of `h2 h1 store`.
-pub const STORE_USAGE: &str = "usage: h2 h1 store status [--data DIR]
-       h2 h1 store errors [--data DIR]
-
-status: the sources imported (file, SHA-256, levels), the levels the store
-lists, the keys per group and how many are variants, and the errors.
-errors: errors.txt by level: each conversion error with its key, and each
-level not listed with the keys its closure reaches. See
-docs/games/h1/asset-store.md.";
+pub static STORE_HELP: Help = Help {
+    name: "h2 h1 store",
+    usage: &["h2 h1 store status|errors [--data DIR]"],
+    summary: "Show what the tag store holds of Halo 1, and the conversion errors it recorded.",
+    commands: &[
+        ("status", "the sources imported, the levels listed, the keys per group, the variants and the errors"),
+        ("errors", "each conversion error with its key, and each level not listed with the keys its closure reaches"),
+    ],
+    options: &[("--data <DIR>", "the data root holding the store (default: h2's)")],
+    sections: &[],
+    examples: &["h2 h1 store status", "h2 h1 store errors"],
+    see: &["docs/games/h1/asset-store.md"],
+};
 
 /// `h2 h1 store <sub>`.
 pub fn run_store(args: &[String]) -> Result<()> {
     let Some((sub, rest)) = args.split_first() else {
-        bail!("{STORE_USAGE}");
+        return Err(STORE_HELP.error("expected `status` or `errors`"));
     };
+    if sub == "-h" || sub == "--help" {
+        STORE_HELP.exit();
+    }
+    if !matches!(sub.as_str(), "status" | "errors") {
+        return Err(STORE_HELP.error(format!("unknown store command {sub}")));
+    }
     let mut data = None;
     let mut it = rest.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--data" => data = Some(PathBuf::from(it.next().context("--data needs a directory")?)),
-            "-h" | "--help" => {
-                println!("{STORE_USAGE}");
-                return Ok(());
-            }
-            other => bail!("unexpected argument {other}\n\n{STORE_USAGE}"),
+            "-h" | "--help" => STORE_HELP.exit(),
+            other => return Err(STORE_HELP.unknown(other)),
         }
     }
     let data = data.unwrap_or_else(content::store::default_data_root);
@@ -1499,9 +1507,7 @@ pub fn run_store(args: &[String]) -> Result<()> {
     let store = Store::open(&root).map_err(|e| anyhow!("{}: {e}", root.display()))?;
     match sub.as_str() {
         "status" => print!("{}", status_text(&store)),
-        "errors" => print!("{}", errors_text(&store)),
-        "-h" | "--help" => println!("{STORE_USAGE}"),
-        other => bail!("unknown store command {other}\n\n{STORE_USAGE}"),
+        _ => print!("{}", errors_text(&store)),
     }
     Ok(())
 }
@@ -1588,3 +1594,11 @@ pub fn errors_text(store: &Store) -> String {
 #[cfg(test)]
 #[path = "h1_store_import_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod help_tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::STORE_HELP, &[]);
+    }
+}

@@ -468,6 +468,10 @@ pub(crate) struct Case {
     /// agent's controller routes (XAPI pads) and its looping-sound monitor.
     /// Only the sim rig turns it on, so the lift's profiles stay as they are.
     pub host_parts: bool,
+    /// A sim session on this match file (`h2 sim run <file>`): boot's
+    /// `Sim::install_with_audio`, so `sim-metrics` and its hooks are in the
+    /// plan. Used with `light`, as a sim run is.
+    pub sim: Option<PathBuf>,
 }
 
 impl Case {
@@ -493,6 +497,7 @@ impl Case {
             replaying: false,
             audio: false,
             host_parts: false,
+            sim: None,
         }
     }
 
@@ -904,6 +909,14 @@ fn registry_over(
                 .unwrap(),
             "theater-film feature is disabled"
         );
+    }
+    // Boot's sim session, after the other registrations (`run_hosted_with_live`).
+    if let Some(file) = &case.sim {
+        let matched = sim_bench::config::load_match(file)
+            .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+        crate::sim_glue::Sim::new(file.clone(), matched, None)
+            .install_with_audio(&mut features, None, None)
+            .unwrap();
     }
     features
 }

@@ -39,6 +39,7 @@ mod editing;
 mod library;
 pub mod loading;
 mod navigation;
+pub mod level_catalog;
 pub mod map_cards;
 pub mod map_pack;
 pub mod map_text;
@@ -64,6 +65,7 @@ pub mod clouds_view;
 pub mod sky_tags;
 pub mod world_tag;
 pub mod environment;
+pub mod environment_undo;
 pub mod sky_pick;
 pub mod place_tools;
 pub mod mesh_tool;
@@ -474,6 +476,8 @@ pub enum Action {
     /// Show another tool.
     SetTool(ToolKind),
     OpenEngineVr,
+    /// The Engine bench (render passes and frame timing), from the Engine menu.
+    OpenEngineBench,
     OpenText,
     /// The Font editor's bench (docs/apps/studio/fonts.md).
     OpenFonts,
@@ -1293,6 +1297,9 @@ impl App {
         if let Some(doc) = self.undo_target() {
             return self.doc_can(doc).0;
         }
+        if self.environment_takes_undo() && self.environment_can_undo(true) {
+            return true;
+        }
         if self.tool == ToolKind::Scenario && self.blockout.takes_undo() {
             return self.blockout.can_undo();
         }
@@ -1569,7 +1576,7 @@ impl App {
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
-            | Action::OpenText | Action::OpenFonts | Action::OpenEngineVr | Action::OpenCinematicDrafts { .. }
+            | Action::OpenText | Action::OpenFonts | Action::OpenEngineVr | Action::OpenEngineBench | Action::OpenCinematicDrafts { .. }
         ) {
             self.frame.home = false;
             if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
@@ -1641,10 +1648,12 @@ impl App {
             }
             Action::Undo => match self.undo_target() {
                 Some(doc) => self.undo_redo_doc(doc, true),
+                None if self.environment_takes_undo() && self.environment_undo_redo(true) => {}
                 None => self.undo_redo(self.tool, true),
             },
             Action::Redo => match self.undo_target() {
                 Some(doc) => self.undo_redo_doc(doc, false),
+                None if self.environment_takes_undo() && self.environment_undo_redo(false) => {}
                 None => self.undo_redo(self.tool, false),
             },
             Action::OpenAsset { asset, map } => self.open_asset(&asset, map.as_deref()),
@@ -1910,6 +1919,15 @@ impl App {
                 self.frame.peek = None;
                 self.frame.chain.open(frame::Link {
                     address: graph::Address::Other { kind: "game".into(), rest: "vr".into() },
+                    lens: "primary".into(),
+                    selection: None,
+                    scope: frame::Scope::Everywhere,
+                });
+            }
+            Action::OpenEngineBench => {
+                self.frame.peek = None;
+                self.frame.chain.open(frame::Link {
+                    address: graph::Address::Other { kind: "game".into(), rest: "session".into() },
                     lens: "primary".into(),
                     selection: None,
                     scope: frame::Scope::Everywhere,
@@ -2770,6 +2788,8 @@ mod sound_mouth_tests;
 pub(crate) mod map_cards_tests;
 #[cfg(test)]
 mod map_pack_tests;
+#[cfg(test)]
+pub(crate) mod level_catalog_tests;
 #[cfg(test)]
 pub(crate) mod shell_tests;
 #[cfg(test)]

@@ -89,14 +89,12 @@ fn known(app: &mut App, s: &Snapshot) -> Result<(), agent_proto::RpcError> {
 }
 
 fn sets(app: &mut App, p: &P) -> Reply {
+    app.pairing.engine.refresh_now();
     let action = p.opt_str("action")?.unwrap_or("list");
     let mut extra = serde_json::Map::new();
     match action {
         "list" => {}
         "save" => {
-            if !paired(app) {
-                return Err(no_game());
-            }
             let name = p.str("name")?.to_owned();
             let saved = light_sets::save(app, &name).map_err(refused)?;
             extra.insert("saved".into(), saved.json());
@@ -104,9 +102,6 @@ fn sets(app: &mut App, p: &P) -> Reply {
         "apply" => {
             let s = snapshot(p)?.ok_or_else(|| err(code::INVALID_PARAMS, "apply takes a set's name or a lighting"))?;
             known(app, &s)?;
-            if matches!(s, Snapshot::Set(_)) && !paired(app) {
-                return Err(no_game());
-            }
             let a = light_sets::apply(app, &s).map_err(refused)?;
             extra.insert("applied".into(), a.json());
         }
@@ -126,10 +121,6 @@ fn sets(app: &mut App, p: &P) -> Reply {
             app.pairing.light_tools.set_slot(b, s);
         }
         "flip" => {
-            let next = !app.pairing.light_tools.on_b;
-            if matches!(app.pairing.light_tools.slot(next), Snapshot::Set(_)) && !paired(app) {
-                return Err(no_game());
-            }
             let a = light_sets::flip(app).map_err(refused)?;
             extra.insert("applied".into(), a.json());
         }
@@ -160,12 +151,10 @@ fn view(app: &mut App, p: &P) -> Reply {
     if let Some(text) = p.opt_str("term")? {
         let term = Term::parse(text)
             .ok_or_else(|| err(code::INVALID_PARAMS, format!("term is dynamic, ambient, sky or bounce, not {text:?}")))?;
-        if !paired(app) {
-            return Err(no_game());
-        }
         let done = light_sets::view(app, term).map_err(refused)?;
         sets = Some(done.iter().map(|(n, v)| json!({"name": n, "value": v})).collect::<Vec<_>>());
     }
+    app.pairing.engine.refresh_now();
     let params = app.pairing.engine.params.as_deref().unwrap_or_default();
     let terms: Vec<Value> = Term::ALL
         .iter()
@@ -173,7 +162,6 @@ fn view(app: &mut App, p: &P) -> Reply {
         .collect();
     let term = app.pairing.engine.params.as_deref().and_then(light_sets::term_now);
     let mut v = json!({
-        "paired": paired(app),
         "term": term.map(Term::name),
         "lighting": app.pairing.engine.lighting.map(Lighting::name),
         "terms": terms,

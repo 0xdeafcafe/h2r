@@ -1335,6 +1335,7 @@ dependencies = [
  "boot",
  "bots",
  "cli-common",
+ "cli-help",
  "cloud-saves",
  "cmd",
  "cmd-dev",
@@ -1438,6 +1439,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cli-help"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+]
+
+[[package]]
 name = "clif"
 version = "0.1.0"
 dependencies = [
@@ -1493,6 +1501,7 @@ dependencies = [
  "app",
  "assets",
  "cli-common",
+ "cli-help",
  "host-dirs",
  "libc",
  "live-proto",
@@ -1518,6 +1527,7 @@ dependencies = [
  "app",
  "bots",
  "cli-common",
+ "cli-help",
  "cmd",
  "cmd-drive",
  "cmd-h1",
@@ -1563,6 +1573,7 @@ dependencies = [
  "boot",
  "bots",
  "cli-common",
+ "cli-help",
  "cmd",
  "cmd-h1",
  "cmd-live",
@@ -1593,6 +1604,7 @@ dependencies = [
  "assets",
  "boot",
  "cli-common",
+ "cli-help",
  "cmd",
  "content",
  "content-hash",
@@ -1633,6 +1645,7 @@ dependencies = [
  "anyhow",
  "bots",
  "cli-common",
+ "cli-help",
  "cmd",
  "film",
  "firefight-kit",
@@ -1656,6 +1669,7 @@ dependencies = [
 name = "cmd-import"
 version = "0.1.0"
 dependencies = [
+ "cli-help",
  "h1-map",
  "map",
  "ratatui",
@@ -1674,6 +1688,7 @@ dependencies = [
  "assets",
  "boot",
  "cli-common",
+ "cli-help",
  "cmd",
  "cmd-h1",
  "content",
@@ -4524,6 +4539,7 @@ name = "h1-store"
 version = "0.1.0"
 dependencies = [
  "h1-map",
+ "level-sources",
  "map",
  "serde",
  "sha2 0.10.9",
@@ -4588,6 +4604,7 @@ dependencies = [
  "app",
  "bots",
  "cli-common",
+ "cli-help",
  "cmd",
  "cmd-dev",
  "cmd-drive",
@@ -4619,6 +4636,7 @@ dependencies = [
  "asf",
  "audio",
  "cli-common",
+ "cli-help",
  "content",
  "content-hash",
  "content-kit",
@@ -4741,6 +4759,7 @@ name = "h3-map"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "level-sources",
  "thiserror 2.0.21",
  "xenos-ucode",
  "xiso",
@@ -5874,6 +5893,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "level-sources"
+version = "0.1.0"
+dependencies = [
+ "map",
+ "tempfile",
+ "xbe",
+ "xiso",
+]
+
+[[package]]
 name = "lewton"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6647,6 +6676,7 @@ dependencies = [
  "frame-scene",
  "frame-types",
  "gfx",
+ "hot-render",
  "ir",
  "level-packs",
  "lift",
@@ -10441,9 +10471,12 @@ dependencies = [
  "h1-map",
  "h1-objects",
  "h1-render",
+ "h1-store",
  "h1-view",
  "h2-web",
+ "h3-map",
  "hopper-edit",
+ "hot-render",
  "hs",
  "hud-edit",
  "hud-kit",
@@ -10453,6 +10486,7 @@ dependencies = [
  "level-frame",
  "level-light",
  "level-packs",
+ "level-sources",
  "libc",
  "live-mirror",
  "live-proto",
@@ -10511,6 +10545,7 @@ version = "0.1.0"
 dependencies = [
  "agent-proto",
  "anyhow",
+ "cli-help",
  "serde_json",
 ]
 

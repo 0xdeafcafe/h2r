@@ -5,6 +5,8 @@
 use std::io::IsTerminal;
 use std::path::PathBuf;
 
+use cli_help::Help;
+
 use crate::{Kind, Scan, Status, scan, ui};
 
 /// Where an installed source stands.
@@ -55,14 +57,32 @@ pub struct Args {
     pub help: bool,
 }
 
-pub const USAGE: &str = "usage: h2 import [--disc DIR] [--list] [--yes]
-
-Shows what the disc folder holds (default: the folder of H2_DISC, else disc/)
-and imports what is picked. With a terminal: a full-screen picker (up/down
-move, space toggles, a all, enter imports, q quits). --list prints what was
-found and where each stands. --yes imports every supported source that is new
-or stale, with no screen. Without a terminal, --list is implied unless --yes
-is given. One source, with its own options: h2 import halo1|halo2|halo3.";
+pub static HELP: Help = Help {
+    name: "h2 import",
+    usage: &["h2 import [--disc DIR] [--list] [--yes]", "h2 import halo1|halo2|halo3 [OPTIONS]"],
+    summary: "Show what the disc folder holds and import what is picked.",
+    commands: &[("halo1|halo2|halo3", "import one source, with its own options (h2 import halo1 --help)")],
+    options: &[
+        ("--disc <DIR>", "the folder to look in (default: the folder of $H2_DISC, else disc/)"),
+        ("--list", "print what was found and where each stands; no screen"),
+        ("-y, --yes", "import every supported source that is new or stale; no screen"),
+    ],
+    sections: &[
+        (
+            "PICKER KEYS",
+            &[
+                ("up, down", "move"),
+                ("space", "toggle the source"),
+                ("a", "toggle all"),
+                ("enter", "import what is ticked"),
+                ("q", "quit"),
+            ],
+        ),
+        ("WITHOUT A TERMINAL", &[("--list", "is implied unless --yes is given")]),
+    ],
+    examples: &["h2 import", "h2 import --disc ~/discs --list", "h2 import --yes"],
+    see: &["docs/apps/cli/import.md"],
+};
 
 /// Reads the flags (the words after `import`).
 pub fn parse_args(args: &[String]) -> Result<Args, String> {
@@ -75,9 +95,9 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--list" => out.list = true,
             "--disc" => {
                 let v = it.next().filter(|v| !v.starts_with("--"));
-                out.disc = Some(v.ok_or("--disc needs a folder")?.into());
+                out.disc = Some(v.ok_or_else(|| HELP.error("--disc needs a folder").to_string())?.into());
             }
-            other => return Err(format!("unexpected argument {other}")),
+            other => return Err(HELP.unknown(other).to_string()),
         }
     }
     Ok(out)
@@ -135,10 +155,9 @@ pub fn run(
     default_disc: PathBuf,
     inst: &mut dyn Installer,
 ) -> Result<(), String> {
-    let a = parse_args(&args).map_err(|e| format!("{e}\n\n{USAGE}"))?;
+    let a = parse_args(&args)?;
     if a.help {
-        println!("{USAGE}");
-        return Ok(());
+        HELP.exit();
     }
     let dir = a.disc.clone().unwrap_or(default_disc);
     let found = scan(&dir);
@@ -174,4 +193,12 @@ pub fn run(
 /// the plain `h2 import`.
 pub fn pick(dir: &std::path::Path, found: Scan, inst: &mut dyn Installer) -> Result<(), String> {
     ui::run_tui(dir, found, inst).map_err(|e| format!("screen: {e}"))
+}
+
+#[cfg(test)]
+mod help_tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
 }

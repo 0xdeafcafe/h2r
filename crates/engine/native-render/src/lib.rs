@@ -50,6 +50,8 @@ pub mod cull;
 pub mod cull_snapshot;
 pub mod day_cycle;
 #[cfg(feature = "gpu")]
+pub mod hot_params;
+#[cfg(feature = "gpu")]
 pub mod cull_gpu;
 pub mod decal;
 pub mod decal_material;

@@ -88,12 +88,22 @@ pub fn missing_classes(def: &Def, have: &BTreeSet<String>) -> Vec<String> {
     required_classes(def).into_iter().filter(|c| !have.contains(c)).collect()
 }
 
+/// Whether `a` and `b` name the same map: the letters and digits alone,
+/// without case (`Beaver Creek`, `beavercreek` and `burial_mounds` as
+/// `Burial Mounds`). A map's list name and its file name differ in
+/// spacing, and a map variant of a map is found by either.
+pub fn same_map(a: &str, b: &str) -> bool {
+    let key = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    let a = key(a);
+    !a.is_empty() && a == key(b)
+}
+
 /// `map`'s own wave sets, in file order: the sets the `modes` package
 /// keeps under `firefight/maps/<map>/`. Empty when the map has none.
 pub fn map_sets(map: &str) -> Vec<Def> {
     MAP_SETS
         .iter()
-        .filter(|&&(own, _, _)| own == map)
+        .filter(|&&(own, _, _)| same_map(own, map))
         .map(|&(_, file, text)| {
             serde_json::from_str(text)
                 .unwrap_or_else(|e| panic!("{file} is not a Firefight set: {e}"))

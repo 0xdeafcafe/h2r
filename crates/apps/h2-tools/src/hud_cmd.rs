@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use hud_kit::check::{self, Check, Report};
 use hud_kit::preview::{self, mode_name, parse_mode};
 use hud_kit::{Describe, Source, views};
@@ -12,20 +13,40 @@ use hud_kit::{Describe, Source, views};
 /// the Master Chief's HUD).
 pub(crate) const DEFAULT_MAP: &str = "lockout";
 
-const USAGE: &str = "usage: h2 hud preview list
-       h2 hud preview <hud> [--state NAME|all] [--mode full|half|quarter|all] [--map NAME] [--disc ISO] [--synthetic] --out DIR
-       h2 hud sheet [--map NAME] [--disc ISO] [--synthetic] --out DIR
-
-Draws a HUD of the kit over the retail player HUD at 640x480 and runs the
-kit's checks. preview writes <hud>-<state>-<mode>.png and .json for each
-state and mode asked (default: every state, fullscreen), and fails on a
-glyphs or drawn finding (a character the font lacks, a text that puts no
-pixels down), or, from the disc, a glyph check it could not run; sheet writes every
-HUD x state x mode, sheet.png, sheet.json and checks.json, and fails on a
-finding. The map (default lockout), its fonts and the XBE's colours come
-from the disc (--disc, else $H2_DISC); --synthetic draws an invented map
-with flat boxes and a fixed-advance font instead. DIR must be outside the
-Git checkout.";
+pub(crate) static HELP: Help = Help {
+    name: "h2 hud",
+    usage: &[
+        "h2 hud preview list",
+        "h2 hud preview HUD --out <DIR> [--state <NAME|all>] [--mode <full|half|quarter|all>] [--map <NAME>] [--disc <ISO>] [--synthetic]",
+        "h2 hud sheet --out <DIR> [--map <NAME>] [--disc <ISO>] [--synthetic]",
+    ],
+    summary: "Draw the HUD kit's HUDs over the retail player HUD at 640x480 and run the kit's checks.",
+    commands: &[
+        ("preview list", "list the HUDs and their states"),
+        ("preview HUD", "write <hud>-<state>-<mode>.png and .json; exit 1 on a glyphs or drawn finding"),
+        ("sheet", "write every HUD, state and mode as sheet.png, sheet.json and checks.json; exit 1 on any finding"),
+    ],
+    options: &[
+        ("--out <DIR>", "where to write (required; outside the Git checkout)"),
+        ("--map <NAME>", "the map to draw over (default: lockout)"),
+        ("--disc <ISO>", "the disc to read (default: $H2_DISC, else disc/*.iso)"),
+        ("--synthetic", "draw an invented map with flat boxes and a fixed font instead of the disc"),
+    ],
+    sections: &[(
+        "PREVIEW OPTIONS",
+        &[
+            ("--state <NAME|all>", "the states to draw (default: all)"),
+            ("--mode <full|half|quarter|all>", "the screen modes to draw (default: full)"),
+        ],
+    )],
+    examples: &[
+        "h2 hud preview list",
+        "h2 hud preview superbounce --state all --mode all --out /tmp/hud",
+        "h2 hud preview forge --state holding --synthetic --out /tmp/hud",
+        "h2 hud sheet --synthetic --out /tmp/hud",
+    ],
+    see: &["docs/tools/hud-kit/hud-kit.md"],
+};
 
 struct Opts {
     positional: Vec<String>,
@@ -37,7 +58,7 @@ struct Opts {
     out: Option<PathBuf>,
 }
 
-fn parse(args: Vec<String>) -> Result<Option<Opts>> {
+fn parse(args: Vec<String>) -> Result<Opts> {
     let mut o = Opts {
         positional: Vec::new(),
         state: None,
@@ -70,14 +91,13 @@ fn parse(args: Vec<String>) -> Result<Option<Opts>> {
             }
             "--synthetic" => o.synthetic = true,
             "-h" | "--help" => {
-                println!("{USAGE}");
-                return Ok(None);
+                HELP.exit()
             }
-            s if s.starts_with('-') => bail!("unknown option {s}\n{USAGE}"),
+            s if s.starts_with('-') => return Err(HELP.unknown(s)),
             _ => o.positional.push(a),
         }
     }
-    Ok(Some(o))
+    Ok(o)
 }
 
 fn source(o: &Opts) -> Result<Source> {
@@ -124,17 +144,12 @@ fn print_report(r: &Report, states: Option<&str>) {
 pub(super) fn run(args: Vec<String>) -> Result<()> {
     let mut args = args.into_iter();
     let sub = args.next();
-    let Some(o) = parse(args.collect())? else {
-        return Ok(());
-    };
+    let o = parse(args.collect())?;
     match sub.as_deref() {
         Some("preview") => preview_cmd(o),
         Some("sheet") => sheet_cmd(o),
-        Some("-h" | "--help") | None => {
-            println!("{USAGE}");
-            Ok(())
-        }
-        Some(other) => bail!("unknown hud command {other}\n{USAGE}"),
+        Some("-h" | "--help") | None => HELP.exit(),
+        Some(other) => Err(HELP.error(format!("unknown hud command {other}"))),
     }
 }
 
@@ -147,7 +162,7 @@ fn list() {
 
 fn preview_cmd(o: Opts) -> Result<()> {
     let [name] = o.positional.as_slice() else {
-        bail!("{USAGE}")
+        return Err(HELP.error("preview needs `list` or one HUD name"));
     };
     if name == "list" {
         list();
@@ -203,7 +218,7 @@ fn preview_cmd(o: Opts) -> Result<()> {
 
 fn sheet_cmd(o: Opts) -> Result<()> {
     if !o.positional.is_empty() {
-        bail!("{USAGE}");
+        return Err(HELP.error("sheet takes no HUD name"));
     }
     let out = o
         .out
@@ -237,4 +252,12 @@ fn sheet_cmd(o: Opts) -> Result<()> {
         bail!("{} finding(s)", r.findings.len());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
 }
