@@ -20,6 +20,7 @@ Environment** (Shift+Cmd+L, also in the command bar). The tool reads top
 to bottom in the order a user reaches for it:
 
 ```text
+ Lighting · Dynamic ▾                                always: Retail, Evolved or Dynamic
  Time and weather                                    always
    14:20 · the sun stands still · saved              read-out of the viewport's time bar
    Sun strength ──●── 1.00     [Sky's own sun]       Static only
@@ -43,6 +44,7 @@ to bottom in the order a user reaches for it:
 
 | Part | Shows without a game | Holds |
 |---|---|---|
+| Lighting | yes | the game's lighting mode (`ui::play::lighting_menu`, the World's Lighting menu too); Studio's game starts under Dynamic |
 | Time and weather | yes (the clouds need one) | [Time of day](#time-of-day): the hour and cycle as the viewport's time bar has them, the sun's strength, **Sky's own sun**, **Save environment** and **Revert**; the cloud layer's fields and **Save to map…** |
 | Sky | the sun's path | the sky and atmosphere dials, the haze and shafts, the sun's path over the day |
 | Lighting and bake | Bake and Recipe | the lighting choice, the lightmap and live bounce dials, [Bake](#bake) and [Recipe](#recipe) |

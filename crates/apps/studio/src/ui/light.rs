@@ -53,6 +53,10 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) 
     let dynamic = app.pairing.engine.lighting == Some(Lighting::Dynamic);
     let of = |group: Group| dials.iter().filter(|d| d.group == group).collect::<Vec<&Dial>>();
 
+    // The game's lighting mode first: the live sun, day cycle and clouds
+    // need Dynamic; with or without a game, the choice waits for the next.
+    theme::section(ui, "Lighting");
+    super::play::lighting_menu(ui, app);
     theme::section(ui, "Time and weather");
     super::light_env::time(ui, app);
     let asked = if !paired || !offered {
