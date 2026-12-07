@@ -1370,6 +1370,13 @@ impl Api {
             return Err(e);
         }
         check_params(d, &params)?;
+        // In Forge mode a call that edits the scenario is refused as the
+        // window's action is (`app::forge_mode`).
+        if app.forge_mode_on()
+            && let Some(why) = crate::app::forge_mode::method_refusal(method)
+        {
+            return Err(err(code::REFUSED, format!("Forge mode: {why}")));
+        }
         // A tool's own Draft (`bench.stage {tool}`) is another provider's
         // picture: drawn here, then handed to the stage as `_made`. Diff
         // compares it unless the call names a `draft` of its own.

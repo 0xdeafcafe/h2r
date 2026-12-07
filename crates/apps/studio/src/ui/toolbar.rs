@@ -29,6 +29,8 @@ enum Tool {
     BlockoutBrush,
     /// The Plan tool: marks drawn on the draft (`app::plan_marks`).
     BlockoutPlan,
+    /// Forge mode: the scenario edited as a map variant (`app::forge_mode`).
+    Forge,
     Move,
     Rotate,
     Scale,
@@ -60,13 +62,14 @@ enum Group {
 }
 
 impl Tool {
-    const ALL: [Tool; 21] = [
+    const ALL: [Tool; 22] = [
         Tool::Objects,
         Tool::Geometry,
         Tool::Blockout,
         Tool::BlockoutCut,
         Tool::BlockoutBrush,
         Tool::BlockoutPlan,
+        Tool::Forge,
         Tool::Move,
         Tool::Rotate,
         Tool::Scale,
@@ -87,7 +90,7 @@ impl Tool {
     #[cfg(test)]
     fn group(self) -> Group {
         match self {
-            Tool::Objects | Tool::Geometry | Tool::Blockout | Tool::BlockoutCut | Tool::BlockoutBrush | Tool::BlockoutPlan => Group::Mode,
+            Tool::Objects | Tool::Geometry | Tool::Blockout | Tool::BlockoutCut | Tool::BlockoutBrush | Tool::BlockoutPlan | Tool::Forge => Group::Mode,
             Tool::Move | Tool::Rotate | Tool::Scale | Tool::Axes | Tool::Drop => Group::Transform,
             Tool::Snap | Tool::Options => Group::Snap,
             Tool::Place | Tool::Volume | Tool::Delete | Tool::Duplicate => Group::Place,
@@ -107,6 +110,7 @@ impl Tool {
             Tool::BlockoutCut => "Block-out: new brushes cut",
             Tool::BlockoutBrush => "Block-out: brush tool",
             Tool::BlockoutPlan => "Block-out: draw the plan",
+            Tool::Forge => "Forge: edit the map as a variant",
             Tool::Move => "Move",
             Tool::Rotate => "Rotate",
             Tool::Scale => "Scale",
@@ -177,14 +181,24 @@ pub(super) fn draw(
         + controls::switch_width(ui, "Cut brush") + spacing
         + controls::button_width(ui, "Plan")
         + rule_extra;
-    let extra: &[Tool] = if app.blockout.on && !narrow
+    const FORGE: &[Tool] = &[Tool::Forge];
+    let forge_width = controls::button_width(ui, "Forge") + rule_extra;
+    let extra: &[Tool] = if app.forge_mode_on() && !narrow
+        && available >= forge_width + controls::button_width(ui, "Select")
+    {
+        FORGE
+    } else if app.blockout.on && !narrow
         && available >= blockout_width + controls::button_width(ui, "Select")
     {
         BLOCKOUT
     } else {
         &[]
     };
-    let mut room = available - if extra.is_empty() { 0.0 } else { blockout_width };
+    let mut room = available - match extra {
+        [] => 0.0,
+        [Tool::Forge] => forge_width,
+        _ => blockout_width,
+    };
     let shown = if narrow {
         ((room / (theme::control_h() + spacing)).floor() as usize).min(3)
     } else {
@@ -218,6 +232,8 @@ pub(super) fn draw(
         }
         drawn = true;
         last_group = group_of(tool);
+        let forge_why = forge_off(app, tool);
+        let forge_guard = ui.begin_disabled_with_cond(forge_why.is_some());
         match tool {
             Tool::Objects if narrow => draw_tool(ui, app, viewport, actions, hint, Tool::Objects),
             Tool::Move | Tool::Rotate | Tool::Axes if narrow => draw_tool(ui, app, viewport, actions, hint, tool),
@@ -257,6 +273,8 @@ pub(super) fn draw(
             }
             _ => draw_tool(ui, app, viewport, actions, hint, tool),
         }
+        drop(forge_guard);
+        forge_hint(ui, hint, forge_why);
     }
     for (i, &tool) in extra.iter().enumerate() {
         if drawn && i == 0 {
@@ -358,7 +376,8 @@ fn begin_sub<'ui>(ui: &'ui Ui, id: &str) -> Option<dear_imgui_rs::PopupToken<'ui
 }
 
 /// The groups More lists, in order, and the tools under each.
-const MORE_GROUPS: [(&str, &[Tool]); 5] = [
+const MORE_GROUPS: [(&str, &[Tool]); 6] = [
+    ("Forge", &[Tool::Forge]),
     ("Block-out", &[Tool::Blockout, Tool::BlockoutBrush, Tool::BlockoutCut, Tool::BlockoutPlan]),
     ("Select and transform", &[Tool::Objects, Tool::Geometry, Tool::Move, Tool::Rotate, Tool::Scale, Tool::Axes, Tool::Drop]),
     ("Precision", &[Tool::Snap, Tool::Options]),
@@ -402,8 +421,41 @@ fn more_rows(app: &mut App, viewport: &ViewportView, narrow: bool, hidden: &[Too
     rows
 }
 
+/// Why Forge mode does not offer `tool`, when the mode is on.
+fn forge_off(app: &App, tool: Tool) -> Option<&'static str> {
+    use crate::app::forge_mode as fm;
+    if !app.forge_mode_on() {
+        return None;
+    }
+    match tool {
+        Tool::Geometry => Some(fm::GEOMETRY),
+        Tool::Blockout | Tool::BlockoutCut | Tool::BlockoutBrush | Tool::BlockoutPlan => Some(fm::NO_BLOCKOUT),
+        Tool::Move | Tool::Rotate | Tool::Scale | Tool::Axes | Tool::Drop | Tool::Place | Tool::Delete | Tool::Duplicate => {
+            Some(fm::USE_PANEL)
+        }
+        Tool::Volume => Some(fm::VOLUMES),
+        Tool::Ground => Some(fm::AI),
+        _ => None,
+    }
+}
+
+/// The reason a tool is off, as the status hint and a tooltip over it.
+fn forge_hint(ui: &Ui, hint: &mut Option<String>, why: Option<&str>) {
+    let Some(why) = why else { return };
+    if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        *hint = Some(why.to_owned());
+        ui.set_item_tooltip(why);
+    }
+}
+
 /// A tool as a rich row: its icon, name, what it does and its state.
 fn tool_row(app: &mut App, viewport: &ViewportView, tool: Tool) -> MenuItem<More> {
+    let why = forge_off(app, tool);
+    let row = tool_row_base(app, viewport, tool);
+    if why.is_some() { row.off(why) } else { row }
+}
+
+fn tool_row_base(app: &mut App, viewport: &ViewportView, tool: Tool) -> MenuItem<More> {
     let item = |id: &str, glyph: &'static str, title: &str, explain: &str| {
         MenuItem::new(More::Tool(tool), id, glyph, title, explain)
     };
@@ -422,6 +474,8 @@ fn tool_row(app: &mut App, viewport: &ViewportView, tool: Tool) -> MenuItem<More
         Tool::BlockoutCut => item("more-cut", icon::DIFF, "Cut brush", "New brushes cut a hole in the geometry")
             .switch(app.blockout.new_cut)
             .off(blockout_off),
+        Tool::Forge => item("more-forge", icon::PENCIL_RULER, "Forge", "Edit the map as a map variant, with what a variant can hold")
+            .switch(app.forge_mode_on()),
         Tool::BlockoutPlan => item("more-plan", icon::MAP_PLUS, "Plan", "Draw regions, paths and points on the top view")
             .switch(app.plan.tool.kind.is_some())
             .off(blockout_off),
@@ -487,6 +541,11 @@ fn run_tool(app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action
             }
         }
         Tool::BlockoutCut => app.blockout.new_cut = !app.blockout.new_cut,
+        Tool::Forge => {
+            if let Err(e) = app.forge_mode_set(!app.forge_mode_on()) {
+                app.error(format!("Forge mode: {e}"));
+            }
+        }
         Tool::BlockoutPlan => {
             let kind = if app.plan.tool.kind.is_some() { None } else { Some(plan_gen::Section::Regions) };
             app.plan_tool(kind);
@@ -540,7 +599,31 @@ fn draw_tool(
     hint: &mut Option<String>,
     tool: Tool,
 ) {
+    let why = forge_off(app, tool);
+    let guard = ui.begin_disabled_with_cond(why.is_some());
+    draw_tool_base(ui, app, viewport, actions, hint, tool);
+    drop(guard);
+    forge_hint(ui, hint, why);
+}
+
+fn draw_tool_base(
+    ui: &Ui,
+    app: &mut App,
+    viewport: &mut ViewportView,
+    actions: &mut Vec<Action>,
+    hint: &mut Option<String>,
+    tool: Tool,
+) {
     match tool {
+        Tool::Forge => {
+            let on = app.forge_mode_on();
+            if controls::named_tool(ui, "Forge", "forge-mode", on) {
+                if let Err(e) = app.forge_mode_set(!on) {
+                    app.error(format!("Forge mode: {e}"));
+                }
+            }
+            describe(ui, hint, "Edit the map as a map variant: what a variant can hold");
+        }
         Tool::Objects | Tool::Geometry => {
             let mode = if tool == Tool::Objects { AreaMode::Objects } else { AreaMode::Geometry };
             let glyph = if tool == Tool::Objects { icon::CROSSHAIR } else { icon::BOX };

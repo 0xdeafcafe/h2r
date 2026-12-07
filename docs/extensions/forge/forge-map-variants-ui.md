@@ -276,6 +276,12 @@ one gives its row back to the kind.
 variants tab ([forge-firefight-ui.md](forge-firefight-ui.md), "The
 screens"); they act on the variant store (`forge::files::variants`).
 
+Studio edits a map the same way: its Forge mode turns the open scenario into
+a map variant document and offers only what a variant holds (the items
+placed, moved, turned and deleted, the fields it writes, spawns, goals and the
+budget). **Save** writes a `map-variant` item and **Export** the variant file
+([studio-flow.md](../../apps/studio/studio-flow.md), "Forge mode").
+
 | Screen | Doc | Opened by | Is |
 |---|---|---|---|
 | Name | the game's keyboard (`Effect::Keyboard`) | Save as; Rename; Save on a variant with no name | 16 characters (the title NAME MAP VARIANT is not set: the keyboard's open call takes none yet) |

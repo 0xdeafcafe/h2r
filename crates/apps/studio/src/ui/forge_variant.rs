@@ -70,6 +70,60 @@ fn live(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     }
 }
 
+/// Forge mode's block: the budget readout, the variant file and what the
+/// mode does not offer, each with its reason
+/// (docs/apps/studio/studio-flow.md, "Forge mode").
+fn mode_block(ui: &Ui, open: &crate::app::forge_variants::Open, actions: &mut Vec<Action>) {
+    use crate::app::forge_mode::{HIDDEN, budget};
+    ui.text(format!("{} Forge mode", icon::MAP));
+    ui.same_line();
+    ui.text_disabled("edits go into this variant, never the map");
+    let b = budget(&open.doc);
+    ui.text_disabled(b.line());
+    if controls::ghost(ui, "Export\u{2026}", "forge-export") {
+        let name = format!("{}.{}", open.file, forge::files::variants::VARIANT_EXT);
+        let picked = rfd::FileDialog::new()
+            .set_title("Export the map variant")
+            .add_filter("Map variant", &[forge::files::variants::VARIANT_EXT])
+            .set_file_name(name)
+            .save_file();
+        if let Some(path) = picked {
+            actions.push(Action::Forge(ForgeAction::Export(path)));
+        }
+    }
+    ui.set_item_tooltip("Write the variant file to a path of your choice");
+    ui.text_disabled("Not offered in a map variant:");
+    for (area, why) in HIDDEN {
+        ui.text_disabled(format!("  {area}: {why}"));
+    }
+}
+
+/// Turn an entry a step either way: a rotation of its own.
+fn turn(ui: &Ui, thing: &Thing, target: &str, actions: &mut Vec<Action>) {
+    use crate::app::forge_variants::rotation_field;
+    const STEP: f32 = std::f32::consts::PI / 12.0;
+    let (field, _) = rotation_field(thing.block);
+    let now = thing
+        .fields
+        .iter()
+        .find(|(name, _)| name == field)
+        .map(|(_, v)| match v {
+            FieldValue::Float(f) => [f.get(), 0.0, 0.0],
+            FieldValue::Vec3(v) => v.map(|f| f.get()),
+            _ => [0.0; 3],
+        })
+        .unwrap_or([0.0; 3]);
+    for (label, sign) in [("Turn left", -1.0), ("Turn right", 1.0)] {
+        if controls::ghost(ui, label, &format!("forge-turn-{sign}-{target}")) {
+            let mut ypr = now;
+            ypr[0] += sign * STEP;
+            actions.push(Action::Forge(ForgeAction::Rotate { target: target.to_owned(), ypr }));
+        }
+        ui.set_item_tooltip("Turn the entry by 15 degrees");
+        ui.same_line();
+    }
+}
+
 /// The window, when the front document is a Forge map variant.
 pub fn window(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec<Action>) {
     if app.front_doc() != Some(Doc::Forge) || app.tool != app.doc_tool(Doc::Forge) {
@@ -108,6 +162,9 @@ pub fn window(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec<Act
                 crate::ui::states::failed(ui, "The variant was not changed", e);
             }
             live(ui, app, actions);
+            if app.forge_mode_on() {
+                mode_block(ui, open, actions);
+            }
             ui.separator();
             if rows.is_empty() {
                 ui.text_disabled("This variant places and edits nothing.");
@@ -177,6 +234,9 @@ pub fn window(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec<Act
                 }
                 for note in &thing.notes {
                     ui.text_disabled(note);
+                }
+                if !thing.removed {
+                    turn(ui, thing, &target, actions);
                 }
                 if !thing.removed && controls::ghost(ui, "Delete", &format!("forge-delete-{target}")) {
                     actions.push(Action::Forge(ForgeAction::Delete { target: target.clone() }));

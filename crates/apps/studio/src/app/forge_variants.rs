@@ -533,6 +533,45 @@ pub fn move_to(
     append(doc, op)
 }
 
+/// The field that turns an entry of `block`, and whether it is a single
+/// facing angle (the markers) rather than three angles.
+pub fn rotation_field(block: BlockKind) -> (&'static str, bool) {
+    match block {
+        BlockKind::StartingLocations | BlockKind::NetgameFlags => ("facing", true),
+        BlockKind::NetgameEquipment => ("orientation", false),
+        _ => ("rotation", false),
+    }
+}
+
+/// Turn the entry `target` to `ypr`: an entry op that sets its rotation
+/// (a facing, for a spawn or a goal, takes the first angle).
+pub fn rotate(
+    doc: &mut ForgeDoc,
+    live: Option<&[Value]>,
+    target: Endpoint,
+    ypr: [f32; 3],
+) -> Result<Op, String> {
+    let target = printed(doc, live, target)?;
+    let block = match target.identity() {
+        Endpoint::Base { block, .. } => block,
+        Endpoint::Added(id) => things(doc)
+            .iter()
+            .find(|t| t.target == Endpoint::Added(id))
+            .map(|t| t.block)
+            .ok_or_else(|| format!("the variant has no entry {}", target_text(target)))?,
+    };
+    let (field, facing) = rotation_field(block);
+    let value = if facing { FieldValue::Float(float(f64::from(ypr[0]))?) } else { position(ypr)? };
+    let op = Op {
+        id: next_op_id(doc),
+        edit: Edit::Entry(EntryOp::Set {
+            target,
+            write: forge_doc::FieldWrite { field: field.into(), value },
+        }),
+    };
+    append(doc, op)
+}
+
 /// Delete the entry `target`: an entry op that removes it.
 pub fn delete(doc: &mut ForgeDoc, live: Option<&[Value]>, target: Endpoint) -> Result<Op, String> {
     let target = printed(doc, live, target)?;
@@ -819,8 +858,12 @@ pub enum ForgeAction {
     },
     /// Move an entry: an entry op setting its position, sent as Place is.
     Move { target: String, at: [f32; 3] },
+    /// Turn an entry: an entry op setting its rotation, sent as Place is.
+    Rotate { target: String, ypr: [f32; 3] },
     /// Delete an entry: an entry op removing it, sent as Place is.
     Delete { target: String },
+    /// Write the variant file to a path (`App::forge_export`).
+    Export(PathBuf),
     /// Ask the own game in Forge for its things again (`forge.things`).
     Refresh,
     /// Start the own game in Forge on the open map, opening with this
@@ -1100,12 +1143,17 @@ impl App {
                     }
                 }
             }
-            edit @ (ForgeAction::Place { .. } | ForgeAction::Move { .. } | ForgeAction::Delete { .. }) => {
+            edit @ (ForgeAction::Place { .. }
+            | ForgeAction::Move { .. }
+            | ForgeAction::Rotate { .. }
+            | ForgeAction::Delete { .. }) => {
                 let before = open.doc.clone();
                 let made = match edit {
                     ForgeAction::Place { block, item, at } => place(&mut open.doc, block, item, at),
                     ForgeAction::Move { target, at } => parse_target(&target)
                         .and_then(|t| move_to(&mut open.doc, live.as_deref(), t, at)),
+                    ForgeAction::Rotate { target, ypr } => parse_target(&target)
+                        .and_then(|t| rotate(&mut open.doc, live.as_deref(), t, ypr)),
                     ForgeAction::Delete { target } => parse_target(&target)
                         .and_then(|t| delete(&mut open.doc, live.as_deref(), t)),
                     _ => Err("not a Forge edit".into()),
@@ -1121,6 +1169,11 @@ impl App {
                         }
                     }
                     Err(e) => self.error(e),
+                }
+            }
+            ForgeAction::Export(path) => {
+                if let Err(e) = self.forge_export(&path) {
+                    self.error(e);
                 }
             }
             ForgeAction::Refresh => self.pairing.requests.push(Request::ForgeThings),
