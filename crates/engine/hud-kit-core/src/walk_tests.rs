@@ -631,3 +631,33 @@ fn the_definitions_walk_in_the_records_order() {
     );
     assert!(definitions(&record[..20]).is_none());
 }
+
+/// A digit widget (`tags::hud_digit`) at place `place` drawn with the value
+/// `value` over a sheet of `sprites` sprites: the image it draws.
+fn digit_image(place: u8, pad: bool, value: f32, sprites: i32) -> Result<Option<i32>, Refusal> {
+    let mut w = bitmap(1, 1, 0);
+    put_u16(&mut w, 0x60, tags::hud_digit::special(place, pad));
+    let sheet = Tag { sprites, images: 0, bounds: [0.0, 0.25, 0.0, 1.0] };
+    let draw = bitmap_widget(&w, &[value, 0.0, 0.0, 0.0], &record(), &FULL, None, &sheet, &art(), &no_effects)?;
+    Ok(draw.map(|d| d.sprite.image))
+}
+
+#[test]
+fn a_digit_widget_draws_its_places_digit_as_that_sprite() {
+    // 107: the ones draw sprite 7, the tens sprite 0, the hundreds sprite 1.
+    assert_eq!(digit_image(0, false, 107.0, 10), Ok(Some(7)));
+    assert_eq!(digit_image(1, false, 107.0, 10), Ok(Some(0)));
+    assert_eq!(digit_image(2, false, 107.0, 10), Ok(Some(1)));
+    // Past the number: nothing, unless it pads with a leading zero.
+    assert_eq!(digit_image(3, false, 107.0, 10), Ok(None));
+    assert_eq!(digit_image(3, true, 107.0, 10), Ok(Some(0)));
+    assert_eq!(digit_image(0, false, 0.0, 10), Ok(None), "0 unpadded draws nothing");
+    // A sheet without the digit's sprite is refused by name.
+    assert_eq!(digit_image(0, false, 7.0, 5), Err(Refusal::Digit));
+    // Not a digit widget: the sequence's first sprite, whatever the input.
+    let mut w = bitmap(1, 1, 0);
+    put_u16(&mut w, 0x60, 0);
+    let sheet = Tag { sprites: 10, images: 0, bounds: [0.0, 0.25, 0.0, 1.0] };
+    let d = bitmap_widget(&w, &[7.0, 0.0, 0.0, 0.0], &record(), &FULL, None, &sheet, &art(), &no_effects).unwrap().unwrap();
+    assert_eq!(d.sprite.image, 0);
+}

@@ -68,13 +68,50 @@ The zoom-level readout is in [hud-weapons.md](hud-weapons.md#zoom-level).
 
 ## Grenades
 
-Halo 1 draws the selected grenade type's `grhi` (E `0x000db3c0`..`0x000db5c1`: the type `[unit +0x2cc]`, its `grhi` from the globals' grenades block `matg +0x128`, `0x44` each, reference `+0x14`). `h1hud::grenade_huds` and `grenade_elements` read each type's background `+0x24` and total background `+0x8c`. `Converter::unit_hud` appends them to the unit's `nhdt` per type with the state flags of Halo 2's own grenade background (`h1hud::GRENADE_STATES`; V: `ui\hud\masterchief` widgets 0 and 1, word 0 bit `0x04` frag, `0x08` plasma), so only the selected type shows. Type order is frag, plasma in both.
+Halo 1 draws the selected grenade type's `grhi` (E `0x000db3c0`..`0x000db5c1`: the type `[unit +0x2cc]`, its `grhi` from the globals' grenades block `matg +0x128`, `0x44` each, reference `+0x14`), in this order: background `+0x24`, total background `+0x8c`, the count `+0xf4`, the icon `+0x14c`. `Converter::unit_hud` appends all four to the unit's `nhdt` per type, in that order, with the state flags of Halo 2's own grenade background (`h1hud::GRENADE_STATES`; V: `ui\hud\masterchief` widgets 0 and 1, word 0 bit `0x04` frag, `0x08` plasma), so only the selected type shows. Type order is frag, plasma in both. `h1hud::grenade_huds` finds the `grhi`s, `grenade_elements` reads the backgrounds.
+
+```text
+ grhi ─┬─ +0x24  background        ─► static widget      (h1hud::grenade_elements)
+       ├─ +0x8c  total background  ─► static widget
+       ├─ +0xf4  count             ─► one digit widget per cell (h1hud::grenade_digits)
+       └─ +0x14c icon overlays     ─► static widget      (h1hud::grenade_overlays)
+```
 
 ### The count
 
-Halo 1 draws the count as the number element `grhi +0xf4` when byte `+0x138` is set (E `0x000db514`, number draw `0x000e1a60`): digits `+0x44`, flags `+0x45` (bit `0x04` one cell more), fraction digits `+0x46`, each digit `hud#` `+0x11` wide. It draws right to left from a start the anchor moves (E `0x000e1bd1`): left anchor `(cells - 2) * width`, right anchor none, centred half of `(cells - 1) * width`. On the disc every count is one digit at (107, 3).
+Halo 1 draws the count as the number element `grhi +0xf4` when its digits byte `+0x138` is not 0 (E `0x000db514`, number draw `0x000e1a60`): digits `+0x44`, flags `+0x45` (bit `0x01` leading zeros, bit `0x04` a glyph cell first), fraction digits `+0x46`, colour `+0x24` of the element. On the disc every count is one digit with leading zeros at (107, 3), colour alpha 255.
 
-Halo 2 draws counts as text widgets (E `0x22aa16`; string `0x22a871`, value `0x22ace7`, caller `0x13a63d`), `0x54` bytes in the `nhdt`'s `+0x10` block:
+Every digit is a sprite of the `hud#` tag's bitmap (`hud#` `+0x00`; the globals' first interface element `+0xb0` names the tag): the number draw hands the bitmap and sequence 0 to the sprite pick `0x000e06f0` with the digit as the sprite index (`0x000e1f8b`..`0x000e1f9f`) and draws it as an element (`0x000e14f0`). There is no shear in the draw: the italic is the art's (V: `ui\hud\bitmaps\combined\hud_counter_numbers`, A8Y8 128 x 128, one sequence of 15 sprites, 0 to 9 the digits, every one slanted). `hud#` holds only sizes: bitmap digit width 12 (`+0x10`), screen digit width 9 (`+0x11`, the cell), x and y offsets 1 and 0, decimal point and colon widths 6 and 6 (V, all maps alike).
+
+| Rule | Halo 1 (E) | Converted (`h1hud`) |
+|---|---|---|
+| sprite | digit `d` is sprite `d` of sequence 0 | a digit widget (`tags::hud_digit`, [native-hud-overlay.md](../../engine/native-render/ui/native-hud-overlay.md), "Digit widgets") on `digits_bitmap`, `DIGIT_SEQUENCE` |
+| cells | `digits` cells, right to left; the pen moves one cell (`hud#` `+0x11`) left after each (`0x000e1fd4`..`0x000e1fee`) | one widget per cell, ones first (`digit_widgets`) |
+| start | the ones digit's point: left anchor `+ (cells - 2) * w` (`2.0` at `0x001f0b04`), right anchor none, centre `+ (cells - 1) * w / 2` (switch `0x000e1bd1`) | `digit_offset`, registered at the anchor's corner as an element |
+| leading zeros | stops when what is left of the value is 0, unless flag `0x01` (`0x000e1f5d`..`0x000e1f6f`); 0 unpadded draws nothing | the digit widget's pad bit |
+| value | the type's count | input `20 + type` (Halo 2's frag and plasma counts) |
+| colour | the element's | its alpha in a copy of the bitmap (`Converter::hud_bitmap`), as a static's |
+
+`h1hud::grenade_digits` writes the widgets; a count with fraction digits or a glyph cell (`digits_drawable` false; none on the disc) is a named conversion error. The low-count flash colour (`+0x148`) is not carried, as no colour's RGB is ("Colours" below).
+
+### The icon
+
+The icon is an overlay part at `grhi +0x14c`, laid out as a weapon's overlay element ([hud-weapons.md](hud-weapons.md)): bitmap `+0x14c` (datum `+0x158`), overlays block `+0x15c`, `0x88` each, drawn by the overlay draw `0x000e16b0` after the count (`0x000db54e`..`0x000db5b8`). Each overlay: offset `+0`, scale `+4`, colour `+0x24`, frame rate `+0x44`, sequence `+0x48`, the mask it shows on `+0x4a`, flags `+0x4c` (bit 1 hidden). The draw hands the overlays a mask by the count and the low count `+0x148` (`h1hud::grenade_overlay_mask`):
+
+| Bit | When |
+|---|---|
+| `0x01` flashing | count at or under the low count |
+| `0x02` empty | count 0 |
+| `0x04` default | neither |
+| `0x08` always | always |
+
+V (Blood Gulch): each `grhi` has two overlays of one sprite of `ui\hud\bitmaps\combined\hud_ammo_type_icons` (frag sequence 2 at (90, 4), plasma sequence 3 at (88, 2)), one shown on flashing, one on default, alike but for the colour's RGB; low count 1. Together they show at every count.
+
+`h1hud::grenade_overlays` makes one static element per look (sequence, offset, scale, alpha) with its overlays' masks together, kept when those show at every count (`grenade_overlay_always`); the converted HUD shows it while the type is selected. A look shown at some counts only, or an animated overlay (frame rate not 0), is a named conversion error; a hidden overlay is skipped.
+
+### Numbers left as Halo 2 text
+
+A Halo 1 number with fraction digits or a glyph cell is a Halo 2 text widget in Halo 2's font (the sniper rifle's range and elevation readouts, [hud-weapons.md](hud-weapons.md)). Halo 2 draws texts in `conduit-13` (E `0x22aa16`; string `0x22a871`, value `0x22ace7`, caller `0x13a63d`), `0x54` bytes in the `nhdt`'s `+0x10` block:
 
 | offset | field |
 |---|---|
@@ -89,9 +126,7 @@ Halo 2 draws counts as text widgets (E `0x22aa16`; string `0x22a871`, value `0x2
 | `+0x30`..`+0x32` | font byte for full, half, quarter screen: 0 is the engine's font 6, 1 its font 8 (E `0x22a85b`) |
 | `+0x40`, `+0x44`, `+0x48` | offset (two `i16`) for full, half, quarter screen |
 
-`h1hud::grenade_count` emits one text widget per type: input `20 + type` (retail uses 20 frag, 21 plasma), that type's states, flags 1, `hud_input1`, `ui\hud\shaders\text_flash`, the grhi's anchor, font 0, justified to end where Halo 1's last digit ends (`h1hud::number_point`). The text is Halo 2's font (`conduit-13`, V), not Halo 1's digit bitmaps. The low-count flash (`+0x148`) and the messaging part (`+0x14c`) are not carried.
-
-The draw puts the text rectangle's top at the widget's point (E `0x22aa16`, `0x22ac83`). `conduit-13`'s digits have ink on rows 5 to 16 of 21 (V; `h1hud::TEXT_DIGIT_INK`). At Halo 1's y (3) the ink would stick out under the indicator (rows 1 to 17), so the point's y is set to -2, which puts the ink on Halo 1's digit rows 3..15 (`grenade_count_digits_sit_inside_the_indicator`).
+Such a text ends where Halo 1's last digit cell does (`h1hud::number_point`). The draw puts the text rectangle's top at the widget's point (E `0x22aa16`, `0x22ac83`); `conduit-13`'s digits have ink on rows 5 to 16 of 21 (V; `h1hud::TEXT_DIGIT_INK`), so the point's y is set to centre that ink on Halo 1's digit rows.
 
 ## Scale and anchors
 
@@ -158,18 +193,20 @@ Not converted because:
 
 | Command | Checks |
 |---|---|
-| `cargo xtask test -p h1-objects --lib h1hud` | weapon meter sources, padding, selectors, zoom and screen flags, dormant entries, placement, native scale and flash data; each anchor against its corner at 4:3 and 21:9; scaled element size; the scale effect |
+| `cargo xtask test -p tags hud_digit` | a digit widget's special type and the digit each place draws |
+| `cargo xtask test -p hud-kit-core walk` | a digit widget draws its place's digit as that sprite, nothing past the value unpadded, a refusal on too few sprites |
+| `cargo xtask test -p h1-objects --lib h1hud` | grenade count digits and their cell offsets per anchor; the grenade icon's overlay masks; weapon meter sources, padding, selectors, zoom and screen flags, dormant entries, placement, native scale and flash data; each anchor against its corner at 4:3 and 21:9; scaled element size; the scale effect |
 | `cargo xtask test -p game-core hud_swap hud::` | the swap both ways on bipeds and weapons, other HUDs left alone, refused targets, campaign tables, the sensor table both ways |
 | `cargo xtask test -p h1-runtime h1_hud_text::weapon` | warning predicates, clock transitions, input transfer, draw frame |
 | `H1_ISO=... cargo xtask test -p h1-objects --test it hud_disc:: -- --ignored` | every `unhi` reads with sprites; every `wphi` chain (`weapon_huds_read --nocapture` prints them); grenade HUDs |
-| `H1_ISO=... H2_DISC=... cargo xtask test -p h1-objects --test it hud_layout_disc:: -- --ignored` | every element's Halo 2 rectangle against Halo 1's; shield and health meters sharing no shown texel; grenade and weapon count digits inside their panels and centred on Halo 1's rows; scope masks; ammunition type icons; `every_retail_weapon_hud_element_is_placed` |
+| `H1_ISO=... H2_DISC=... cargo xtask test -p h1-objects --test it hud_layout_disc:: -- --ignored` | every element's Halo 2 rectangle against Halo 1's; shield and health meters sharing no shown texel; grenade and weapon count digits at Halo 1's digit points for every digit sprite (`grenade_count_digits_stand_where_halo1_draws_them`, `weapon_ammo_digits_stand_where_halo1_draws_them`); the grenade icons (`grenade_icons_stand_where_halo1_draws_them`); scope masks; ammunition type icons; `every_retail_weapon_hud_element_is_placed` |
 
 ## What a game run should show
 
 On a converted Halo 1 map in the Halo 1 sandbox, or a Halo 1 campaign level:
 
 - Shield and health bars top right; the shield drains from the right and the health bar likewise; with the shield full, only the shield bar's shape is lit.
-- Motion sensor frame bottom left; ammunition counter top left with Halo 2's font inside the panel, right-aligned with Halo 1's leading zeros; the grenade indicator right of it with its count inside.
+- Motion sensor frame bottom left; ammunition counter top left in Halo 1's slanted digits inside the panel, with Halo 1's leading zeros; the selected grenade type's indicator right of it with its icon and its count in the same slanted digits.
 - Crosshair centred; "Reload", "No ammo" and "Battery depleted" as in [hud-weapons.md](hud-weapons.md); the whole HUD hides in the pause menu, under Blind and in cinematics.
 - An element off Halo 1's place points at how Halo 2 scales HUD pixels to the screen.
 
@@ -180,6 +217,6 @@ On a converted Halo 1 map in the Halo 1 sandbox, or a Halo 1 campaign level:
 | Colour RGB of elements | not carried; alpha only | "Colours" above |
 | `hudg` values (sensor range and threshold, message time) | not converted | "The HUD globals" |
 | Motion sensor sweep and range | Halo 2's blips and radius | "The motion sensor's centre" |
-| Grenade low-count flash `+0x148` and messaging `+0x14c` | not carried | "The count" |
+| Grenade low-count flash colour (`+0x148`, the icon's flashing overlay) | not carried; alpha only | "The count", "The icon" |
 | HUD swap for store-built levels | pairs come from package manifests and campaign `.hud.toml` only, not the sandbox rows | [asset-store.md](../h1/asset-store.md), slice 7 |
 | Game run of the whole HUD set | not recorded | [notes/hud.md](notes/hud.md) |
