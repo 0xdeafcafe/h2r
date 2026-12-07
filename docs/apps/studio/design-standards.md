@@ -17,10 +17,10 @@
 | Text | Values `#ECECEC`, ordinary labels `#B8B8B8`, units and counts `#909090`. Give the primary verb Medium weight |
 | Interaction | Bare commands at rest. Hover `#2D2D2D`, press `#272727`. A persistent tool or view uses `#373737`, then `#414141` on hover and `#303030` while pressed. See [Control states](#control-states) |
 | Accent | `#96BCF2` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the 2 pt strip beneath the drawer/status row |
-| Documents | The strip below the global bar names open levels, tags and tools, one tab per document. Use dark text on the active blue tab. A tag's tab leads with its type glyph and ends in its scope chip (**This map**, **All maps**: caption text in a 1 pt outline). A preview tab's name is faint with a dotted rule under it until it is kept. Keep **Documents** overflow and **Open level** at the end of the strip, using the same chevron as other menus |
-| Map tools | Keep one row beside the preview: Outliner, Map tags, Environment, Geometry, Playtest, Scripts, Cinematics. A tool is the map's own; a tag type never gets a tool (its tags open in the one editor). Use a coloured glyph and the tool's name. Put tools that do not fit in the trailing **»** menu, in reading order. Give the active tool Medium text and a 2 pt blue underline. If the active tool is in overflow, underline **»** |
-| Homes | **Map** and **Tags** lead the document strip. The Map tab has the scenario glyph, the map's name and a **Map** chip; the Tags tab the library glyph. The home shown has a 2 pt rule under its tab: green for the map, neutral for Tags |
-| Navigation | Selected lens, drawer tab and breadcrumb use Medium text and a neutral underline. The Map home has one tab row, its tools; no second row stands under it. A menu ends in a stroked ▾, a picker in … |
+| Documents | The strip below the global bar names open levels, tags and tools, one tab per document. Use dark text on the active blue tab. A tag's tab leads with its type glyph and ends in its scope chip (**This map**, **All maps**: caption text in a 1 pt outline). A preview tab's name is faint with a dotted rule under it until it is kept. Keep the **Documents** overflow at the end of the strip, using the same chevron as other menus; the level menu is on the bar |
+| Map tools | Keep one rail of icons at the outer edge of the tool panel: Outliner, Map tags, Environment, Geometry, Playtest, Scripts, Cinematics. A tool is the map's own; a tag type never gets a tool (its tags open in the one editor). Use a coloured glyph 32 points square with the tool's name as its tooltip, and name the tool shown in the panel's head. Mark the tool shown with a 2 pt accent bar at the icon's left edge. The viewport is the editor: the panel is narrow, drags wider and folds to the rail |
+| Homes | The **Map** \| **Tags** switch leads the document strip, a divider after it. **Map** has the scenario glyph and shows while a map is open; **Tags** the library glyph. The home shown is raised with the 2 pt accent rule of a selected tab |
+| Navigation | Selected lens, drawer tab and breadcrumb use Medium text and a neutral underline. The Map home has one rail of tools; no tab row stands in its panel. A menu ends in a stroked ▾, a picker in … |
 | Settings | A checkbox shows a tick. A switch moves its thumb. Disabled controls retain their place and expose the reason when available |
 | Viewport | Title on the left. Camera groups framing, fly speed and mode. View groups display choices and layer checkboxes. Overflow commands remain available from More |
 
@@ -78,7 +78,7 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 | Controls | 26 high, 8 horizontal padding. Compact data controls 22 high, 6 horizontal padding |
 | Rows | Global bar 32 high, 10 at each end. Viewport rail 34 high, 8 at each end |
 | Spacing | 6 between ordinary controls, 2 between segments. Group divider 1 × 16 with 6 on each side |
-| Focus | 2 pt inset accent outline at the control's radius. The blue document uses dark focus ink against its fill |
+| Focus | 1 pt inset accent outline, never a fill, at the control's radius. The blue document uses dark focus ink against its fill |
 | Radius | Controls, tabs, chips, wells and the focus ring 4; checkboxes 3; popups, menus, combo lists and tooltips 6; scrollbars 5. Panes and full-width list rows square |
 | Floating surfaces | Popups, menus, context menus, combo lists and tooltips: padding 10 × 8 in every window, a 1 pt border and a 6 pt soft shadow below |
 
@@ -98,7 +98,7 @@ shows the hand.
 | Well (chip, filter chip) | `#1D1D1D` | `#2D2D2D` | `#272727` | `#373737`, hover `#414141` | `#414141`, `#585858` under the pointer |
 | Checkbox | well, `#414141` border | `#2D2D2D`, `#696969` border | `#272727` | tick on `#B8B8B8`, `#ECECEC` under the pointer, `#909090` held | as rest |
 
-Keyboard focus adds the 2 pt accent ring on any of them. Text inputs and
+Keyboard focus adds the 1 pt accent ring on any of them. Text inputs and
 number fields keep the well and take the ring while editing.
 
 Shared drawing lives in `crates/apps/studio/src/theme.rs`, `theme/type_glyph.rs` and `ui/controls.rs`. [Frame controls](frame.md#controls)

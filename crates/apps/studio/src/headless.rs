@@ -2078,9 +2078,9 @@ mod tests {
         app.dispatch(Action::OpenSource(maps));
         app.wait_cards();
         h.frames(&mut app, 3).unwrap();
-        // Open level works from the document strip before there is a map tab.
+        // Open level works from the bar before there is a map on the strip.
         assert!(h.scene.find("##document-tabs>###document-Map").is_err());
-        for target in ["##document-tabs>###chain-here-menu", "###here-h2-02_pier"] {
+        for target in ["##studio-bar>###chain-here-menu", "###here-h2-02_pier"] {
             h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         }
         h.frames(&mut app, 2).unwrap();
@@ -2204,17 +2204,17 @@ mod tests {
         h.frames(&mut app, 4).unwrap();
         check(&h);
         let map_tab = "##document-tabs>###document-Map";
-        let opener = "##document-tabs>###chain-here-menu";
+        // The level menu is on the bar; the strip under it has the homes.
+        let opener = "##studio-bar>###chain-here-menu";
         let (bar, _) = h.scene.find("win:studio-bar").unwrap();
-        let (button, _) = h.scene.find(opener).unwrap();
-        assert!(button[1] >= bar[3]);
+        assert!(h.scene.find(opener).is_ok());
         assert!(h.scene.find(map_tab).is_err());
         app.dispatch(Action::OpenSource(dir.map("example")));
         h.frames(&mut app, 4).unwrap();
         check(&h);
         let (tab, _) = h.scene.find(map_tab).unwrap();
-        let (button, _) = h.scene.find(opener).unwrap();
-        assert!(button[0] >= tab[2]);
+        assert!(h.scene.find(opener).is_ok());
+        assert!(tab[1] >= bar[3]);
         app.dispatch(Action::ShowHome);
         h.frames(&mut app, 2).unwrap();
         h.step(&mut app, &Step::Click(map_tab.into(), Button::Left)).unwrap();

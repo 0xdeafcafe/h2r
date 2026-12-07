@@ -617,7 +617,7 @@ fn the_selected_flag_shows_the_gizmo_and_a_clear_label() {
     drop(turn);
 }
 
-/// Open level on the document strip opens the grouped picker, keyed by game
+/// The level menu on the bar opens the grouped picker, keyed by game
 /// and map name (both games have `beavercreek`). The bar's Writes to menu
 /// can still be opened between picker visits. Screenshots go in [`out_dir`].
 #[test]
@@ -657,7 +657,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
             ("ui", "", None),
         ],
     );
-    // The scenario is in front, with the level's name on the map tab.
+    // The scenario is in front, with the level's name on the bar's level menu.
     shot(&mut h, &mut app, &dir, "9-levels-opened");
     assert_eq!(app.frame.chain.cursor, Some(0));
     let level = app.loaded_map().unwrap();
@@ -665,16 +665,15 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         .filter(|d| crate::ui::controls::visible(&d.label) == level)
         .collect();
     assert_eq!(names.len(), 1, "level name in {names:?}");
-    assert_eq!(names[0].window, "##document-tabs");
-    assert!(names[0].label.ends_with("###document-Map"));
+    assert_eq!(names[0].window, "##studio-bar");
+    assert!(names[0].label.ends_with("###chain-here-menu"));
     assert!(h.controls.iter().any(|d| d.window == "##level-tabs" && d.shown == "Outliner"));
 
-    let opener = "##document-tabs>Open level###chain-here-menu";
-    let (tab, _) = h.scene.find("##document-tabs>###document-Map").unwrap();
-    let (button, _) = h.scene.find(opener).unwrap();
-    assert!(button[0] >= tab[2], "the opener follows the map tab");
+    let opener = "##studio-bar>###chain-here-menu";
+    assert!(h.scene.find("##document-tabs>###document-Map").is_ok(), "the Map home is on the strip");
+    assert!(h.scene.find(opener).is_ok());
 
-    // The grouped list opens below the strip.
+    // The grouped list opens below the bar.
     let row_ids = |h: &Headless| -> Vec<String> {
         let mut rows: Vec<_> = h.scene.items.iter().filter(|i| i.label.contains("###here-h")).collect();
         rows.sort_by(|a, b| a.rect[1].total_cmp(&b.rect[1]));
@@ -744,8 +743,8 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         h.step(&mut app, &Step::Click(opener.into(), Button::Left)).unwrap();
         h.step(&mut app, &Step::Wait(2)).unwrap();
     }
-    assert_eq!(row_ids(&h), want, "the strip opens the same picker again");
-    assert!(h.scene.find("##studio-bar>###chain-here-menu").is_err());
+    assert_eq!(row_ids(&h), want, "the bar opens the same picker again");
+    assert!(h.scene.find("##document-tabs>###chain-here-menu").is_err());
     for gone in ["###chain-here", "###chain-link-0"] {
         assert!(!h.scene.items.iter().any(|i| i.label.ends_with(gone)), "{gone} is gone");
     }

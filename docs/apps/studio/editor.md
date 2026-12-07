@@ -103,8 +103,8 @@ no menu bar of its own: the menus are the system's
   Cmd/Ctrl+P opens it in navigation mode. Keys: [studio-redesign.md](studio-redesign.md#the-shell),
   "Command bar".
 - **Workspace → Home** opens the start page. The strip below the global bar
-  switches between the open level, tags and other documents. **Open level**
-  opens the level picker from the end of that strip.
+  switches between the open level, tags and other documents. The level menu on
+  the bar, named for the open level, opens the level picker.
 - **The game link** shows the paired session and whether it accepts edits.
   Use the adjacent controls for Play, Stop, Pause, Resume, Step and Edit.
 - **Level workspace** opens the **Scene** outliner and a shared
@@ -115,7 +115,7 @@ no menu bar of its own: the menus are the system's
   tags by kind and path, with **Open on map** and **Where used** on each tag.
   Point at a result for its details and available thumbnail. Click once to keep
   that preview in view. **Open** names the editor and map it will use.
-- **Tag sheet** shows the tag's name with its type and scope chips, its path row and its fields, editable at once, with the preview, Links and History beside them ([tag-editing.md](tag-editing.md#the-tag-sheet)). A tag of the open level has the Map tags column at its left ([frame.md](frame.md#map-tags-column)).
+- **Tag sheet** shows the tag's name with its type chip, its path row, the edit line (where edits go, with the scope chip) and its fields, editable at once, with the preview, Links and History beside them ([tag-editing.md](tag-editing.md#the-tag-sheet)). A tag of the open level has the Map tags column at its left ([frame.md](frame.md#map-tags-column)).
   The overview names the current map and save destination. Field edits saved
   to a package apply only to that map (`app/edit_target.rs`).
 - **Scene** (`ui/outliner.rs`): the placement blocks as
@@ -221,8 +221,8 @@ is the one strip over every editor: the type mark and name, reach and
 origin, the edit strip (which package and maps an edit goes to) and the
 lenses. An editor with no address yet (a variant, a playlist, a screen)
 keeps its own row at its head. Alt+Left and Alt+Right walk the document
-trail (`app/navigation.rs`, `app/shell.rs`); Cmd+[ and Cmd+] walk the
-chain.
+trail (`app/navigation.rs`, `app/shell.rs`); Cmd+[ and Cmd+] (and mouse
+buttons 4 and 5) go Back and Forward through what the Bench showed.
 
 `app/links.rs` reads forward and reverse tag references, the enabled
 package manifests, variant and script item relationships, and the

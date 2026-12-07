@@ -602,8 +602,8 @@ pub const POPUP_R: f32 = 6.0;
 /// The scrollbar (a pill, half its 10 pt width), its grab and a slider's grab.
 pub const SCROLLBAR_R: f32 = 5.0;
 pub const GRAB_R: f32 = 3.0;
-/// Keyboard focus is a 2 pt accent outline inside the hit area.
-pub const FOCUS_RING_W: f32 = 2.0;
+/// Keyboard focus is a 1 pt accent outline inside the hit area.
+pub const FOCUS_RING_W: f32 = 1.0;
 
 // ---- Space: two densities, chosen by the surface ----
 
@@ -1824,16 +1824,6 @@ pub(crate) fn document_tab_marked(
         nav_ring(ui);
     }
     clicked
-}
-
-/// After a home's tab on the document strip: the rule under it in the
-/// home's accent, drawn while that home is the one shown.
-pub(crate) fn home_rule(ui: &Ui, colour: [f32; 4]) {
-    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
-    paint()
-        .add_rect([min[0] + 2.0, max[1] - 2.0], [max[0] - 2.0, max[1]], ink(colour))
-        .filled(true)
-        .build();
 }
 
 /// The width [`document_tab_marked`] takes, without the spacing after it.

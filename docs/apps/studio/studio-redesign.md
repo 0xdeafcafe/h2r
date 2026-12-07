@@ -72,7 +72,7 @@ the calls before it):
 ## Two homes
 
 Built. Code: `crates/apps/studio/src/ui/document_tabs.rs` (the homes'
-tabs), `ui/frame/level_panel.rs` (the Map home's tool row),
+tabs), `ui/frame/level_panel.rs` (the Map home's tool panel and its rail),
 `app/level_tab.rs` (`LevelTab`), `ui/sidebar_tags.rs` (Map tags),
 `ui/library.rs` (the Tags home), `ui/frame.rs` (`show_map`,
 `show_repository`, `open_in_tags`, the footer), `app/interact.rs`
@@ -111,7 +111,7 @@ footer drawer or a second library.
 | The selected thing's editor | the **Bench**: a placement's Properties, or a tag's editor (model, animation, texture, sound, effect, sky, shader, or the field form) | a click on a tag anywhere: a list, a Links row, a reference field |
 | The environment | Map > **Environment** ([light-lens.md](light-lens.md)): time and weather, sky, lighting and bake, power tools folded. The hour and cycle are the viewport's time bar's | **View > Environment** (Shift+Cmd+L) |
 | The map's structure | Map > **Geometry**: areas by BSP, cluster and instance, the mesh tools | a double-click on a surface |
-| Running it | Map > **Playtest**, **Scripts**, **Cinematics** | the tool row |
+| Running it | Map > **Playtest**, **Scripts**, **Cinematics** | the tool rail |
 | Content across maps | the **Tags** home: the tree of every map and package, search, the new-tag picker | the Tags tab; **Content > Tags** |
 | Work waiting or running | the footer: **Jobs** (the edits not yet in the game, and generation), **Problems**, **Console** | the footer's row |
 
@@ -123,7 +123,8 @@ second editor inside it. The scenario's primary view is the Map home;
 its **Fields**, **Bytes**, **Live** and **Patches** lenses are the tag
 editor's, as for any tag, and going back to the Map tab leaves them.
 
-**Scope is shown on the tag.** The scope chip in the Bench head and on
+**Scope is shown on the tag.** The sheet's edit line reads **Editing
+inside <map>** or **Editing in n maps**; the scope chip after it and on
 the tag's tab reads **This map** for a tag opened from a Map and **All
 maps** for one opened from Tags; a click switches it
 ([tag-editing.md](tag-editing.md#the-tag-sheet)). A tag that one map
@@ -131,11 +132,11 @@ alone holds says so beside the chip (**This map only**, or **Only in
 ascension** from Tags): an edit reaches that map alone whatever the
 scope.
 
-**The homes look different.** The Map tab carries the scenario's glyph,
-the map's name and a **Map** chip, and a green rule under it while the
-Map home shows; the home is the viewport with the map's tools beside it.
-The Tags tab carries the library glyph and a neutral rule; the home is a
-tree with filters and previews and no viewport.
+**The homes look different.** The strip's switch reads **Map** (the
+scenario's glyph, while a map is open) and **Tags** (the library glyph);
+the one shown is raised with an accent rule, and the bar's level menu
+names the map. The Map home is the viewport with the map's tools beside
+it; the Tags home is a tree with filters and previews and no viewport.
 
 | From | To | How |
 |---|---|---|
@@ -149,7 +150,7 @@ tree with filters and previews and no viewport.
 |---|---|---|
 | What uses the tag, and what it uses | Map tags: with a row hovered or its tag in front, the rows that reach it read **uses it** and the rows it reaches read **used by it** | `tag_api::uses`, the tag's references (`ui::sidebar_tags::Related`) |
 | Where it is placed | the viewport: its placements are outlined while the row is hovered | `App::set_highlighted_uses` |
-| Only this map holds it | Map tags: **This map only** on the row; the Bench head beside the scope chip | `Index::reach` (`App::sharing_text`) |
+| Only this map holds it | Map tags: **This map only** on the row; the sheet's edit line beside the scope chip | `Index::reach` (`App::sharing_text`) |
 | Shared | the row's tooltip and every drop's line: **shared by 4 maps** | the same |
 | Every user across maps | the tag's **Links**: Uses, Used by, Placements, Maps | [tag-editing.md](tag-editing.md#the-tag-sheet) |
 
@@ -239,8 +240,9 @@ have no right column and no Game):
   panels back. Help lists the shortcuts.
 - **The bar** (`ui/bar.rs`) is one row: **Go to…**
   and **Writes to ▾**, then the chain breadcrumbs. At the right end, the
-  game session menu holds Play, Pause and Step. The document strip below
-  the global bar switches among open documents and ends with **Open level**.
+  game session menu holds Play, Pause and Step. The level menu follows
+  **Go to…**. The document strip below the global bar leads with the
+  **Map** | **Tags** switch and switches among open documents.
   [Frame controls](frame.md#controls)
 - **The strip**, one row over a document and the only one
   (`ui/doc_header.rs`, sizes in `theme.rs`). Over the viewport it holds

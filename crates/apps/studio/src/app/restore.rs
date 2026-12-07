@@ -37,6 +37,11 @@ impl App {
             "level_tabs": self.frame.level_tabs.iter().map(|(key, tab)| (key.clone(), json!(tab.id()))).collect::<serde_json::Map<_, _>>(),
             "panels": self.frame.panels.map(PanelLayout::snapshot),
             "widths": self.frame.widths.snapshot(),
+            "tags_home": {
+                "maps": self.frame.tags_home.maps,
+                "shared": self.frame.tags_home.shared,
+                "by_type": self.frame.tags_home.by_type,
+            },
             "home": self.frame.home,
             "repository": self.frame.repository,
             "drawer": self.frame.drawer.map(Drawer::id),
@@ -89,6 +94,12 @@ impl App {
         self.frame.drawer = snap["drawer"].as_str().and_then(Drawer::parse);
         self.frame.panels = std::array::from_fn(|i| PanelLayout::restore(&snap["panels"][i]));
         self.frame.widths = super::frame::Widths::restore(&snap["widths"]);
+        let home = &snap["tags_home"];
+        self.frame.tags_home = super::frame::TagsHome {
+            maps: home["maps"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(str::to_owned)).collect(),
+            shared: home["shared"].as_bool().unwrap_or_default(),
+            by_type: home["by_type"].as_bool().unwrap_or_default(),
+        };
         // A session from before the tool panel had a width of its own kept
         // the World's share from a divider click: the panel's default stands.
         if snap["widths"].is_null() {

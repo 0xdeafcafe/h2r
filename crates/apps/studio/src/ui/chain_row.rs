@@ -1,6 +1,6 @@
 //! Breadcrumbs in the global bar (docs/apps/studio/frame.md, "The chain").
 //! Following a link restores its bench, and hovering it offers a peek.
-//! The document strip's level menu also returns to the scenario or Content.
+//! The bar's level menu also returns to the scenario or Content.
 
 use dear_imgui_rs::{Condition, StyleVar, Ui, WindowFlags};
 use editor_core::map_groups::MapGroup;
@@ -149,11 +149,18 @@ fn level_id(m: &MapEntry<'_>) -> String {
 
 pub(super) const OPEN_LEVEL: &str = "Open level";
 
-/// The document strip's level menu. The list grows to its rows and then scrolls.
+/// The level menu's words: the open level's name, else **Open level**.
+pub(super) fn level_label(app: &App) -> String {
+    app.loaded_map().or_else(|| app.loaded_halo1()).map_or_else(|| OPEN_LEVEL.to_owned(), str::to_owned)
+}
+
+/// The global bar's level menu, named for the open level. The list grows
+/// to its rows and then scrolls.
 pub(super) fn level_picker(ui: &Ui, app: &mut App) {
     let h = ui.main_viewport().work_size()[1] * 0.8;
     controls::next_popup_size([PICKER_WIDTH, 0.0], [PICKER_WIDTH, h.max(200.0)]);
-    if let Some(_menu) = controls::menu(ui, OPEN_LEVEL, "chain-here-menu", "Change level, or stand in Content") {
+    let label = level_label(app);
+    if let Some(_menu) = controls::menu(ui, &label, "chain-here-menu", "Change level, or stand in Content") {
         let here = app.loaded_map().map(str::to_owned);
         here_menu(ui, app, here.as_deref());
     }
