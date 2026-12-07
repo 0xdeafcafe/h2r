@@ -582,6 +582,7 @@ fn edit(
     };
     let aspect = size[0] / size[1].max(1.0);
     let camera = pose.camera(aspect);
+    viewport.picture_overlays(ui, app, &camera, origin, size);
     let captions = viewport.picture_labels(ui, app, &camera, origin, size);
     let (over, using) = viewport.picture_gizmo(ui, app, &camera, origin, size);
     viewport.picture_selection(ui, app, &camera, origin, size, &captions);

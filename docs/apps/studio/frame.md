@@ -770,7 +770,7 @@ shows the game, and it stays Render after.
 
 | View | The level | Over it |
 |---|---|---|
-| **Render** (the default) | the running game's picture (`world.source` `game`), sim at rest until Play, from its shared GPU surfaces ([game-view.md](game-view.md#frames)) | the game's editor marks (selection, volumes, spawns: [game-view.md](game-view.md#follow-the-open-map)); Studio's captions, gizmo and selection label with the Free or Editor camera ([game-view.md](game-view.md#studios-marks-over-the-picture)) |
+| **Render** (the default) | the running game's picture (`world.source` `game`), sim at rest until Play, from its shared GPU surfaces ([game-view.md](game-view.md#frames)) | the game's editor marks (selection, volumes, spawns: [game-view.md](game-view.md#follow-the-open-map)); the Edit view's overlays, drawn by Studio with the camera the game drew the picture from: markers, volumes, captions, gizmo, selection label and the layer overlays ([game-view.md](game-view.md#studios-marks-over-the-picture)) |
 | **Edit** | the game's renderer in Studio's process (`world.source` `draft`) | gizmos, selection, markers, labels, layer overlays, block-out brushes (`Viewport::set_overlays`) |
 
 The Render view never draws Studio's frame in the game's place. While no
