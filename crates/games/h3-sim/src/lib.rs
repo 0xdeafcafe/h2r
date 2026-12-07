@@ -20,6 +20,7 @@
 //! | [`grenade`] | the four grenade slots (docs/games/h3/weapon-sim.md, slice 6): the cycle, pickup, throw, release, drop and loadout, and the grenade step registered |
 //! | [`machine`] | Halo 3's machine rules (docs/engine/sim-objects/devices.md, slice 6): the door obstacle test, its crossing question and the pathfinding-mobile class, registered as the machine rules |
 //! | [`vehicle`] | the `vehi` extension's behaviours (the Hornet's self-righting, the Chopper's boost and gyroscope), and the vehicle behaviour registered |
+//! | [`projectile`] | the grenade projectiles (docs/games/h3/weapon-sim.md, slice 7): the spike's drag and attach, the firebomb's detonation offset, and the projectile step registered |
 //! | [`weapon`] | the weapon system (docs/games/h3/weapon-sim.md): the trigger loop, the charge, the type-7 heat latch, and the weapon step registered |
 //!
 //! Float rules are `sim-core`'s: `clippy.toml` bans `mul_add`, except in
@@ -36,6 +37,7 @@ pub mod damage;
 pub mod grenade;
 pub mod lookup;
 pub mod machine;
+pub mod projectile;
 pub mod report;
 pub mod report_weapon;
 pub mod seam;

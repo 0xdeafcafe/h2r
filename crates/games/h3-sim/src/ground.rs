@@ -235,7 +235,9 @@ pub fn crouch_step(n: &Numbers, c: f32, held: bool) -> f32 {
     if held { step.min(1.0 - c) } else { -step.min(c) }
 }
 
-/// What the tick leaves unported.
+/// What moving ground leaves unported: its velocity cap (`0x820e83c0`).
+/// The tick carries the biped with the ground ([`tick`]); the cap is not
+/// applied.
 pub const MOVING_GROUND: &str = "the ground moves; the Halo 3 velocity cap on moving ground (0x820e83c0) is not ported";
 
 /// One tick of the ground mode on `m`: the crouch step, then the solve.
@@ -244,11 +246,16 @@ pub const MOVING_GROUND: &str = "the ground moves; the Halo 3 velocity cap on mo
 /// pivot animations and turns a biped that turns without animating, and
 /// the facing is Halo 2's (docs/games/h3/bipeds.md, "What stays Halo
 /// 2's").
+///
+/// On moving ground the solve runs on the velocity relative to the ground
+/// (the acceleration limit and the adhesion push act against what the biped
+/// does on it) and the ground's velocity is added back, so a biped stood
+/// still on a vehicle's roof is carried with it.
 pub fn tick(n: &Numbers, m: &mut Motion, normal: Vec3) -> Result<(), &'static str> {
-    if m.ground_velocity != [0.0; 3] {
-        return Err(MOVING_GROUND);
-    }
-    let v = solve(n, m, animation_velocity(m), speed_scale(m), normal)?;
+    let g = m.ground_velocity;
+    let on_ground = Motion { velocity: [0, 1, 2].map(|i| m.velocity[i] - g[i]), ..*m };
+    let v = solve(n, &on_ground, animation_velocity(m), speed_scale(m), normal)?;
+    let v = [0, 1, 2].map(|i| v[i] + g[i]);
     m.crouch += crouch_step(n, m.crouch, m.crouch_held);
     m.velocity = v;
     Ok(())

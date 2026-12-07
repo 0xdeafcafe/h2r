@@ -14,7 +14,7 @@
 //! tested on the tags' numbers. [`crate::seam::Halo3Vehicle`] gives them to
 //! `sim-objects`'s `VehicleBehaviour` seam.
 
-pub use sim_objects::vehicle_behaviour::{Motion, Tick};
+pub use sim_objects::vehicle_behaviour::{Aim, Motion, Rise, Tick};
 
 /// Where the extension starts: the retail root's size.
 pub const RETAIL: u32 = 0x300;
@@ -38,6 +38,9 @@ pub struct Extension {
     /// `+0x350`, `+0x354`.
     pub drag: f32,
     pub constant_deceleration: f32,
+    /// `+0x348`, `+0x34c`: the Hornet's turn acceleration limit and gain.
+    pub turn_acceleration_limit: f32,
+    pub turn_gain: f32,
     /// `+0x358`.
     pub rotor_damping: f32,
     /// `+0x35c`, `+0x360`, `+0x364`: the self-righting.
@@ -49,6 +52,14 @@ pub struct Extension {
     pub turning_acceleration: f32,
     pub turning_maximum_velocity: f32,
     pub turning_exponent: f32,
+    /// `+0x37c..+0x390`: bank to slide ratio and exponent, bank to turn
+    /// ratio and exponent, bank fraction, bank rate.
+    pub bank_slide_ratio: f32,
+    pub bank_slide_exponent: f32,
+    pub bank_turn_ratio: f32,
+    pub bank_turn_exponent: f32,
+    pub bank_fraction: f32,
+    pub bank_rate: f32,
     /// `+0x394`, `+0x398`, `+0x39c`.
     pub wheel_acceleration: f32,
     pub gyroscopic_damping: f32,
@@ -74,6 +85,8 @@ impl Extension {
             up_acceleration: [f(0x340), f(0x344)],
             drag: f(0x350),
             constant_deceleration: f(0x354),
+            turn_acceleration_limit: f(0x348),
+            turn_gain: f(0x34c),
             rotor_damping: f(0x358),
             righting_exponent: f(0x35c),
             righting_scale: f(0x360),
@@ -82,6 +95,12 @@ impl Extension {
             turning_acceleration: f(0x370),
             turning_maximum_velocity: f(0x374),
             turning_exponent: f(0x378),
+            bank_slide_ratio: f(0x37c),
+            bank_slide_exponent: f(0x380),
+            bank_turn_ratio: f(0x384),
+            bank_turn_exponent: f(0x388),
+            bank_fraction: f(0x38c),
+            bank_rate: f(0x390),
             wheel_acceleration: f(0x394),
             gyroscopic_damping: f(0x398),
             boost_push: f(0x39c),
@@ -192,18 +211,71 @@ pub fn gyroscopic_scale(engine: f32, maximum: f32, damping: f32, dt: f32) -> f32
     (1.0 - engine.abs() * (dt / maximum) * damping).clamp(0.0, 1.0)
 }
 
+/// The Hornet's yaw (`0x82376a28`, close enough): the driver's yaw error
+/// `err` (positive turning left) wants a turn rate of `gain * err`; the
+/// angular velocity about up, `rate`, moves toward it by at most `limit` a
+/// second squared over `dt`. Returns the change of that rate.
+pub fn hornet_yaw(err: f32, rate: f32, gain: f32, limit: f32, dt: f32) -> f32 {
+    let wanted = gain * err;
+    (wanted - rate).clamp(-limit * dt, limit * dt)
+}
+
+/// The Chopper's lean (`0x82577f38`'s target, close enough), a sine of the
+/// tilt toward its right, positive leaning right. The slide `slide` (speed
+/// along the body's right) over the forward speed `speed` and the yaw error
+/// `err` (positive turning left) each give a lean fraction, `ratio *
+/// |x|^exponent` within 0..1; the larger wins, and `fraction` is the most
+/// the body leans. A slide leans toward it, a turn into it.
+pub fn bank_target(slide: f32, speed: f32, err: f32, ext: &Extension) -> f32 {
+    let slip = slide / speed.abs().max(1.0);
+    let from_slide = (ext.bank_slide_ratio * slip.abs().powf(ext.bank_slide_exponent)).clamp(0.0, 1.0);
+    let from_turn = (ext.bank_turn_ratio * err.abs().powf(ext.bank_turn_exponent)).clamp(0.0, 1.0);
+    if from_slide >= from_turn {
+        slip.signum() * from_slide * ext.bank_fraction
+    } else {
+        -err.signum() * from_turn * ext.bank_fraction
+    }
+}
+
+/// The Hornet's vertical correction for a tick: the rise target is the
+/// body's height held within the lag, or reached by the input
+/// ([`rise_target`], stateless: the target a tick ago is the height, so a
+/// released stick brakes to a hover where it is), the wanted up
+/// acceleration toward it ([`up_acceleration`]) is a thrust, and what the
+/// type's own lift leaves of it past gravity is a change of the vertical
+/// speed. At rest on its target the thrust is gravity's and the change nil.
+pub fn hover(vz: f32, rise: Rise, ext: &Extension, dt: f32) -> f32 {
+    if dt <= EPSILON * 0.01 || ext.up_acceleration[1] <= 0.0 {
+        return 0.0;
+    }
+    let target = rise_target(rise.height, rise.height, rise.input, ext.rise_target_lag);
+    let thrust = up_acceleration(vz, rise.gravity, ext.up_acceleration[0], ext.up_acceleration[1], target - rise.height, dt);
+    (thrust + rise.gravity) * dt
+}
+
 /// The behaviours the native update applies after the type physics:
 /// for a vtol the self-righting and the rotor damping, for a chopper the
 /// boost push and the gyroscope (the engine's speed taken from the
-/// forward speed over the wheel). The drag, rise, lift arms and magic
-/// turning are left to the type routine (type 3 already flies at the
-/// derived speeds and lifts on its own rate).
+/// forward speed over the wheel). A vtol with a [`Rise`] also holds and
+/// reaches its rise target ([`hover`]). With an [`Aim`] a vtol turns its
+/// yaw toward it ([`hornet_yaw`]) and a chopper turns by magic turning
+/// ([`magic_turning`]) and banks ([`bank_target`]). The drag and lift arms
+/// are left to the type routine (type 3 already flies at the derived speeds
+/// and lifts on its own rate).
 pub fn step(ext: &Extension, m: Motion, t: Tick) -> Motion {
     let mut out = m;
     if ext.behaviours & VTOL != 0 {
         let a = righting(m.up, t.power, ext.righting_exponent, ext.righting_scale, ext.righting_k);
         out.angular = plus(out.angular, scaled(a, t.dt));
+        if let Some(rise) = t.rise {
+            out.linear[2] += hover(m.linear[2], rise, ext, t.dt);
+        }
         out.angular = rotor_damping(out.angular, ext.rotor_damping, t.power, t.dt);
+        if let Some(aim) = t.aim {
+            let rate = dot(out.angular, m.up);
+            let d = hornet_yaw(aim.yaw_error, rate, ext.turn_gain, ext.turn_acceleration_limit, t.dt);
+            out.angular = plus(out.angular, scaled(m.up, d * t.power));
+        }
     }
     if ext.behaviours & CHOPPER != 0 {
         if let Some(fraction) = t.boost {
@@ -218,6 +290,26 @@ pub fn step(ext: &Extension, m: Motion, t: Tick) -> Motion {
         let keep = gyroscopic_scale(engine, ext.engine_maximum_angular_velocity, ext.gyroscopic_damping, t.dt);
         let roll = dot(out.angular, m.forward);
         out.angular = plus(out.angular, scaled(m.forward, -roll * (1.0 - keep)));
+        if let Some(aim) = t.aim {
+            // Magic turning at the rotation marker: a torque about up, here
+            // an acceleration (the mass cancels), against the heading's error
+            // (the aim's negated).
+            let x = -aim.yaw_error;
+            let a = magic_turning(x, x, ext.turning_acceleration, ext.turning_exponent, t.dt);
+            out.angular = plus(out.angular, scaled(m.up, a * ext.turning_scale * t.power));
+            // Bank: the roll about forward moves the lean toward its target
+            // at the bank rate; the right is forward cross up.
+            let right = [
+                m.forward[1] * m.up[2] - m.forward[2] * m.up[1],
+                m.forward[2] * m.up[0] - m.forward[0] * m.up[2],
+                m.forward[0] * m.up[1] - m.forward[1] * m.up[0],
+            ];
+            let target = bank_target(dot(m.linear, right), dot(m.linear, m.forward), aim.yaw_error, ext);
+            let lean = dot(m.up, right);
+            let wanted = (target - lean) * ext.bank_rate;
+            let roll = dot(out.angular, m.forward);
+            out.angular = plus(out.angular, scaled(m.forward, wanted - roll));
+        }
     }
     out
 }
