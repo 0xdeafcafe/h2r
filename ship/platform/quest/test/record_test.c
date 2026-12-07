@@ -277,6 +277,21 @@ static int hud_tests(int dump) {
 /// (crates/platform/gfx/src/foveation.rs): the stock axis's knots, F(1) = 1,
 /// a value inside the ramp worked by hand, monotonic and continuous, and the
 /// identity for no warp or parameters that cannot close.
+/// The eye wire's FRAME carries the body alone (record_decode).
+static int decode_tests(void) {
+    uint8_t b[RECORD_BODY_LEN + 1] = {0};
+    struct render_record r;
+    b[0] = 5, b[1] = 1, b[2] = RECORD_FLAG_HUD;
+    u32le(b + 8, 41);
+    if (!record_decode(b, RECORD_BODY_LEN, &r) || r.frame_id != 41 || r.mode != 1 ||
+        r.flags != RECORD_FLAG_HUD)
+        return fail("a body decodes");
+    if (record_decode(b, RECORD_BODY_LEN + 1, &r)) return fail("a body of another length");
+    b[0] = 4;
+    if (record_decode(b, RECORD_BODY_LEN, &r)) return fail("a body of another version");
+    return 0;
+}
+
 static int fov_tests(void) {
     struct fov_axis a;
     record_fov_axis(1.4f, 0.4f, 4.0f, &a);
@@ -401,6 +416,7 @@ int main(int argc, char **argv) {
     // truncated
     if (record_parse(au, sizeof head + 40, &r)) return fail("truncated");
 
+    if (decode_tests()) return 1;
     if (hud_tests(0)) return 1;
     if (layer_tests()) return 1;
 

@@ -1031,12 +1031,16 @@ the stream's rate), `window_age_ms`, `encoder_slot_replaced` and
 `eye_frames_skipped` (eye draws skipped with two eye frames still on the
 GPU: the GPU falling behind), and
 `client_decode_ms`/`client_display_ms`, the headset's own decode and display
-times for its newest acknowledged unit when its app puts `decode_ms` and
-`display_ms` on its `eyes_ack` (null until it does). A stage no frame had a
+times for its newest frame from the eye wire's `DONE` messages (null
+until one arrives). A stage no frame had a
 stamp for is null. `perf` is the performance profile of the last window:
 `encoding` (codec, per-eye size, target and actual Mbit/s, bytes a frame
-p50/p95, keyframes, encoder queue depth), `transport` (bytes a second, `usb` or
-`lan` route, send backlog, stalls, ack round trip, pose-to-photon estimate, the
+p50/p95, keyframes, encoder queue depth), `wire` (the eye wire: protocol,
+clock offset and round trip, one-way, app queue, decode, display and
+measured pose-to-photon p50/p95, frames in flight and the window, the rate
+it set, whether long-term references are on, recoveries, keys asked and
+frames dropped on each side), `transport` (bytes a second, `usb` or
+`lan` route, send backlog, stalls, receipt round trip, pose-to-photon, the
 headset's own decode, display and frame figures), `frames` (game, stream and
 headset fps, dropped and skipped a second, the frame interval's stddev and
 p99 minus p50) and `process` (CPU total and by thread role, the hot threads,
@@ -1153,6 +1157,28 @@ The methods are in `crates/extensions/game-vr/src/vr_tuning.rs`.
 h2 agent vr.tuning
 h2 agent vr.tuning.set '{"tuning":{"hand_aim":{"turn_rate":3.0}}}'
 h2 agent vr.tuning.set '{"reset":true}'
+```
+
+#### `vr.app`: the Quest app's controls on the game
+
+| Method | Access | Params |
+|---|---|---|
+| `vr.app` | Act | `{op: "pause" \| "resume" \| "quality" \| "flat" \| "status", quality?: "auto" \| "sharp" \| "fast", why?}` |
+
+The Quest app's menu sends the same body as `POST /app` on the pose server
+([vr-head-look.md, "The app's own menu"](../game/vr-head-look.md#the-apps-own-menu)).
+Every answer is the state after the op: `{paused, held, available, quality, error?}`.
+`pause` holds the campaign's pause latch (the pause menu's) and `resume` releases
+only the latch this call held; a pause somebody else holds, or no running campaign,
+answers with `error` and `held: false`. `quality` puts the preset's `stream` block
+in force over the tuning (`vr.tuning.set`'s path, without its solo-game lease);
+`flat` closes the headset service. A bad `op`, a `quality` with the wrong op or an
+unknown field is `INVALID_PARAMS`. Code: `crates/extensions/game-vr/src/app_control.rs`.
+
+```sh
+h2 agent vr.app '{"op":"pause"}'
+h2 agent vr.app '{"op":"quality","quality":"fast"}'
+h2 agent vr.app '{"op":"resume"}'
 ```
 
 #### `vr.projection` live headset projection

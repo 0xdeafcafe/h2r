@@ -10,7 +10,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "eyes_feedback.h"
 
 /// Pad button bits, `pad.b` and `pad.edge`. Each names a physical Touch
 /// control, not a game action: what each one does in Halo 2 is the one
@@ -81,9 +80,6 @@ struct h2_immersive {
 /// The POST /pose body for a sample. Returns its length, or -1 when it
 /// does not fit `cap`.
 int pose_json(const struct h2_immersive *s, char *out, size_t cap);
-/// As above, with the current stream acknowledgement when valid.
-int pose_json_ack(const struct h2_immersive *s, const struct eyes_ack *ack,
-                  char *out, size_t cap);
 
 /// The newest-sample-only slot between the render thread and the poster.
 /// A sample replaced before it was sent, and a sample whose send failed,

@@ -78,7 +78,8 @@ over the disc.
 `--gpu-share low` (small submissions with a rest after each, about 12% of the
 device) and `--memory low`, run under `nice -n 10` as the game's rebake runs.
 It never starts while a bake from the lens runs (one GPU bake at a time) and
-starts the next piece when one ends. Not yet read: the editor's own frame
+starts the next piece when one ends. While the [Generate lightmaps](light-lens.md#generate-lightmaps)
+queue has work the background bake pauses (`Queue::active`). Not yet read: the editor's own frame
 time as the `H2_BAKE_PRESSURE` file the share backs off by.
 
 **Large levels.** A level whose whole bake is estimated over 240 s (the BSP

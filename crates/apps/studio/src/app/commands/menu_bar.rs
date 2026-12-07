@@ -94,6 +94,7 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
         bar("all", "Content", i::FOLDER_OPEN, "All", "Every tag of every kind, with no filter"),
         bar("tags", "Content", i::TREE, "Tags", "Browse every tag in the store, across all maps"),
         bar("map-tags", "Content", i::LAYERS, "Scenario tags", "The open level's tags and what uses each one"),
+        bar("lightmaps", "Content", i::SPARKLES, "Generate lightmaps...", "Bake lightmaps for maps, one after another"),
         bar("fonts", "Content", i::PENCIL_RULER, "Fonts", "Edit the game's fonts, glyph by glyph"),
         bar("engine-vr", "Engine", i::FOCUS, "VR", "Test scenes, hands and weapon grips in a headset"),
         bar("engine-ui", "Engine", i::MAXIMIZE, "UI", "The game's menus and screens, laid out and checked"),

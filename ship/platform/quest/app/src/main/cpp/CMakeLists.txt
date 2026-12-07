@@ -25,10 +25,14 @@ add_library(h2quest SHARED
     limits.c
     record.c
     pose.c
-    eyes_feedback.c
+    eye_wire.c
     stream.c
     audio.c
     audio_buf.c
+    app_link.c
+    ui.c
+    ui_draw.c
+    ui_text.c
 )
 
 target_include_directories(h2quest PRIVATE "${OPENXR_SDK}/include"

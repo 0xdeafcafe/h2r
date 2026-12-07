@@ -815,6 +815,7 @@ const PLAYER_ACT_METHODS: &[&str] = &[
     agent_proto_vr::method::VR_PROJECTION_SET, agent_proto_vr::method::VR_PROJECTION_RELOAD,
     agent_proto_vr::method::VR_PROJECTION_REVERT, agent_proto::method::VR_GRIP_SET,
     agent_proto::method::VR_GRIP_RESET, agent_proto_vr::method::VR_TUNING_SET,
+    agent_proto_vr::method::VR_APP,
     "profile.view",
 ];
 

@@ -90,6 +90,9 @@ void record_fov_axis(float scale, float centre, float edge_ratio, struct fov_axi
 /// the picture for a point of the eye as drawn.
 float record_fov_forward(const struct fov_axis *a, float x);
 
+/// The record from its body alone (the eye wire's FRAME carries it):
+/// false for another length or version.
+bool record_decode(const uint8_t *body, size_t len, struct render_record *out);
 /// Finds the record's SEI NAL in one Annex-B access unit and fills
 /// `out`. False when the unit carries none, or one of another version.
 bool record_parse(const uint8_t *au, size_t len, struct render_record *out);

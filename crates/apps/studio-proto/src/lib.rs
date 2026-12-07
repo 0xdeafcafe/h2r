@@ -245,6 +245,7 @@ pub mod method {
     pub const LIGHTING_BAKE: &str = "lighting.bake";
     pub const LIGHTING_BAKE_RESULT: &str = "lighting.bake.result";
     pub const LIGHTING_BAKE_CANCEL: &str = "lighting.bake.cancel";
+    pub const LIGHTING_BAKE_QUEUE: &str = "lighting.bake.queue";
     pub const LIGHTING_BAKE_RELOAD: &str = "lighting.bake.reload";
     pub const LIGHTING_BAKE_STATUS: &str = "lighting.bake.status";
     pub const LIGHTING_BAKE_AUTO: &str = "lighting.bake.auto";
