@@ -250,11 +250,32 @@ pub fn tab(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
 }
 
 /// A job in the level editor. Its blue underline follows the active job.
-pub(super) fn level_tab(ui: &Ui, text: &str, selected: bool) -> bool {
-    let label = format!("{text}###level-tab-{text}");
-    let clicked = theme::level_tab(ui, &label, selected);
+pub(super) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, selected: bool) -> bool {
+    let label = format!("{}###level-tab-{}", tab.short_label(), tab.label());
+    let clicked = theme::level_tab(ui, &label, selected, Some(theme::type_glyph::level_tab(tab)));
     record(Kind::Tab, &label);
+    ui.set_item_tooltip(tab.label());
     clicked
+}
+
+pub(super) const LEVEL_OVERFLOW: &str = "»";
+
+pub(super) fn level_overflow(ui: &Ui, active_inside: bool) -> Option<PopupToken<'_>> {
+    let label = format!("{LEVEL_OVERFLOW}###level-tabs-overflow");
+    let popup = "##level-tabs-overflow-list";
+    if theme::level_tab(ui, &label, active_inside, None) {
+        ui.open_popup(popup);
+    }
+    record(Kind::Menu, &label);
+    ui.set_item_tooltip("More level editors");
+    let _style = theme::popup_style(ui);
+    let menu = ui.begin_popup(popup)?;
+    // Dear ImGui's Escape dismissal requires keyboard navigation.
+    if ui.is_key_pressed_with_repeat(dear_imgui_rs::Key::Escape, false) {
+        ui.close_current_popup();
+        return None;
+    }
+    Some(menu)
 }
 
 /// A document in the open-documents strip. Its selected fill identifies the active editor.
@@ -678,7 +699,7 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
         // A label cut to fit ends in the ellipsis too; only there.
         let stray_ellipsis = if d.cut { v.trim_end_matches(ELLIPSIS).contains(ELLIPSIS) } else { v.contains(ELLIPSIS) };
         let wrong = match d.kind {
-            Kind::Menu => (!menu).then_some("a menu ends in its chevron mark"),
+            Kind::Menu => (!menu && v != LEVEL_OVERFLOW).then_some("a menu ends in its chevron mark"),
             Kind::Picker => (!picker).then_some("a picker ends in …"),
             Kind::Tool | Kind::Readout => None,
             _ if menu || stray_ellipsis => Some("only a menu has the chevron mark and only a picker the ellipsis"),

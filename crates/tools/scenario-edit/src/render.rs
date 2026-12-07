@@ -79,7 +79,7 @@ impl Shading {
         self.target_format()
     }
 }
-pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+pub const DEPTH_FORMAT: wgpu::TextureFormat = native_render::frame_graph::targets::DEPTH_FORMAT;
 /// Background colour (linear): Studio's `theme::VIEWPORT_BG`, sRGB
 /// 31, 29, 28.
 pub const CLEAR: [f64; 3] = [0.0137, 0.0123, 0.0116];
@@ -531,6 +531,11 @@ fn albedo(v: V) -> vec4<f32> {
 @fragment fn fs_sky(v: V) -> O {
     return O(vec4<f32>(albedo(v).rgb, 1.0), depth_out(v.clip));
 }
+@fragment fn fs_sky_mask(v: V) -> O {
+    let c = albedo(v);
+    if (c.a < 0.5) { discard; }
+    return O(vec4<f32>(c.rgb, 1.0), depth_out(v.clip));
+}
 @fragment fn fs_sky_blend(v: V) -> O {
     return O(albedo(v), depth_out(v.clip));
 }
@@ -895,6 +900,7 @@ pub struct Viewport {
     /// The sky model: solid, then see-through batches, alpha-blended or
     /// added ([`Blend::Additive`]).
     sky_opaque: wgpu::RenderPipeline,
+    sky_mask: wgpu::RenderPipeline,
     sky_blend: wgpu::RenderPipeline,
     sky_add: wgpu::RenderPipeline,
     /// The sky's camera ([`Camera::sky_view_proj`]) and its bind group.
@@ -1244,6 +1250,7 @@ impl Viewport {
             cache: None,
         });
         let sky_opaque = scene_pipeline("fs_sky", None, true);
+        let sky_mask = scene_pipeline("fs_sky_mask", None, true);
         let sky_blend = scene_pipeline(
             "fs_sky_blend",
             Some(wgpu::BlendState::ALPHA_BLENDING),
@@ -1354,6 +1361,7 @@ impl Viewport {
             blockout_lines: overlay_pipeline(wgpu::PrimitiveTopology::LineList, wgpu::CompareFunction::LessEqual, "fs_blockout_edge"),
             sky,
             sky_opaque,
+            sky_mask,
             sky_blend,
             sky_add,
             sky_uniforms,
@@ -2040,12 +2048,16 @@ impl Viewport {
             // Batches come solid first, see-through last in part order
             // (`Mesh::draw_sequence`).
             for (indices, bind, blend) in &sky.batches {
+                if blend.see_through() && !self.layers.transparent_geometry {
+                    continue;
+                }
                 pass.set_pipeline(match blend {
                     Blend::Translucent | Blend::Alpha => &self.sky_blend,
                     Blend::Additive => &self.sky_add,
                     Blend::Multiply => &self.multiply,
                     Blend::Double => &self.double,
-                    Blend::Opaque | Blend::Mask => &self.sky_opaque,
+                    Blend::Opaque => &self.sky_opaque,
+                    Blend::Mask => &self.sky_mask,
                 });
                 pass.set_bind_group(1, bind, &[]);
                 pass.draw_indexed(indices.clone(), 0, 0..1);
@@ -2104,9 +2116,13 @@ impl Viewport {
             };
             // The native passes shade in gamma space: they write the
             // target's plain view ([`Shading::Gamma`]).
-            for world in self.native.iter_mut().filter(|_| native_world) {
-                world.set_view_fog(view_fog);
-                world.render(
+            if native_world {
+                for world in &mut self.native {
+                    world.set_view_fog(view_fog);
+                    world.set_transparent_geometry(self.layers.transparent_geometry);
+                }
+                crate::native_view::NativeWorld::render_all(
+                    &mut self.native,
                     device,
                     queue,
                     &target.ui_view,
@@ -2222,7 +2238,9 @@ impl Viewport {
                 pass.set_vertex_buffer(0, buffer.slice(..));
                 pass.draw(0..*count, 0..1);
             }
-            self.draw_scene(&mut pass, true, native_world);
+            if self.layers.transparent_geometry {
+                self.draw_scene(&mut pass, true, native_world);
+            }
         }
         if has_overlays {
             let color = color_attachment(wgpu::LoadOp::Load);
@@ -2248,6 +2266,14 @@ impl Viewport {
         }
         if let Some(edge_antialiasing) = &mut self.edge_antialiasing {
             edge_antialiasing.apply_to(device, &mut enc, &target.color, &target.ui_view);
+        }
+        if native && self.lighting == crate::native_view::Lighting::Game {
+            // Retail materials use framebuffer alpha as data (lightmap_env
+            // writes zero). ImGui and PNG readers use it as opacity.
+            native_render::masked_clear::encode(
+                device, &mut enc, &target.ui_view, UI_FORMAT,
+                wgpu::ColorWrites::ALPHA, [0.0, 0.0, 0.0, 1.0],
+            );
         }
         queue.submit([enc.finish()]);
         resized

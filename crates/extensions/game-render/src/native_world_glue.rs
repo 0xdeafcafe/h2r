@@ -37,6 +37,7 @@ use map::{Map, TagId};
 use native_render::camera::RenderCamera;
 use native_render::gpu::{GpuWorld, Image, PassStencil, PassViewport, WorldSelection};
 use native_render::light_gpu::TextureDim;
+use native_render::layers_load::Layer3Materials;
 use native_render::load::{self, LoadedWorld};
 /// The decodes and the draw filter live in the renderer, where the editor
 /// and Theater's host view share them.
@@ -2239,53 +2240,6 @@ fn sun_cutouts<R: std::io::Read + std::io::Seek>(
     out
 }
 
-/// Layer 3 batches by the program the render record selects. BSP material
-/// indices stay valid for the other passes and for live shader edits. Only
-/// a material drawn with both lighting modes needs an extra program slot.
-#[derive(Default)]
-struct Layer3Materials {
-    shaders: Vec<TagId>,
-    implementations: Vec<usize>,
-}
-
-impl Layer3Materials {
-    fn group(world: &mut World, shaders: &[TagId], has_group: bool, per_vertex: &[bool]) -> Self {
-        let mut slots = Self {
-            shaders: shaders.to_vec(),
-            implementations: vec![if has_group { 0 } else { look::UNLIT_BSP_IMPLEMENTATION }; shaders.len()],
-        };
-        if !has_group { return slots; }
-        let vertex_lit = |d: &WorldDraw| matches!(d.owner, Owner::Instance(i) if per_vertex.get(i as usize) == Some(&true));
-        let per_pixel: HashSet<_> = world.draws.iter().filter(|d| !vertex_lit(d)).map(|d| d.material).collect();
-        let mut mixed = HashMap::new();
-        for draw in &mut world.draws {
-            let m = usize::from(draw.material);
-            // Keep a malformed section index from aliasing an appended slot.
-            if m >= shaders.len() || draw.material == u16::MAX {
-                draw.material = u16::MAX;
-                continue;
-            }
-            if !vertex_lit(draw) { continue; }
-            if per_pixel.contains(&draw.material) {
-                draw.material = *mixed.entry(draw.material).or_insert_with(|| {
-                    // Leave only this variant to the sorted handler if all
-                    // representable material slots are occupied.
-                    let Ok(next) = u16::try_from(slots.shaders.len()) else { return u16::MAX };
-                    if next != u16::MAX {
-                        slots.shaders.push(shaders[m]);
-                        slots.implementations.push(1);
-                    }
-                    next
-                });
-            } else {
-                slots.implementations[m] = 1;
-            }
-        }
-        world.regroup_draws();
-        slots
-    }
-}
-
 /// What [`material_programs`] gives.
 #[derive(Default)]
 struct Programs {
@@ -2609,22 +2563,9 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         // The program's slot: the material's own at level 0, else its
         // level slot.
         let slot = native_render::world::level_material(m, level).unwrap_or(m);
-        let properties = native_render::layer_pass::instance_properties(&lib, shader);
         let implementation = layer3.implementations[usize::from(m)];
         let selection = tags_material::PassSelection { lod: level.into(), layer: look::LIGHTMAP_LAYER, pass: 0, implementation };
-        let pass = lib.shader(shader).map_err(|e| format!("material: {e}"))
-            .and_then(|s| {
-                // The flagged draw skips the bucket bind and runs the sorted
-                // handler's additional per-record shader setup.
-                if implementation == 1 && s.raw[0x16] & 1 != 0 {
-                    return Err("vertex-lit shader requires sorted BSP parameter setup".to_owned());
-                }
-                let inputs = tags_material::EngineInputs::for_shader(&s);
-                let pass = lib.selected_implementation(shader, selection, Some(&inputs), None)
-                    .map_err(|e| format!("material: {e}"))?;
-                look::selected_bsp_pass_sampled(&pass, &inputs, normalization, default_texture, &properties, true)
-                    .map_err(|r| format!("layer 3: {r:?}"))
-            });
+        let pass = look::record_bsp_pass(&mut lib, shader, selection, normalization, default_texture, true);
         let compiled = pass
             .and_then(|(pass, animation)| {
                 let vrtx = map.tag(pass.look.vertex_shader).ok().and_then(|t| t.location)
@@ -2644,10 +2585,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                     };
                 }
                 let required_streams = |inputs, class| {
-                    if implementation != 1 { return Ok(inputs); }
-                    let semantics = look::vertex_semantics(lib.metadata(), vrtx, class)
-                        .ok_or_else(|| format!("unreadable vertex-lit input declaration for class {class}"))?;
-                    program::vertex_lit_inputs(inputs, &semantics)
+                    look::bsp_inputs(implementation, inputs, lib.metadata(), vrtx, class)
                 };
                 // With a sun bake the pass fetches `I + D * S`; one whose fetch
                 // cannot be replaced keeps retail's program, and the bake is

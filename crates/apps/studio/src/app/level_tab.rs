@@ -39,6 +39,15 @@ impl LevelTab {
         }
     }
 
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Self::Cinematics => "Cine",
+            Self::Animations => "Anim",
+            Self::GameTypes => "Types",
+            _ => self.label(),
+        }
+    }
+
     pub fn parse(label: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|tab| tab.label() == label)
     }

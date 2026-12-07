@@ -8,7 +8,7 @@ use dear_imgui_rs::{Key, Ui};
 
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
-use crate::viewport::placing::{self, Nudge, ToolOptions};
+use crate::viewport::placing::{self, Nudge};
 use crate::viewport::{GizmoOp, ViewportView};
 
 /// The translate steps the popover offers, in world units.
@@ -25,7 +25,7 @@ pub(super) fn button(ui: &Ui, app: &mut App, viewport: &mut ViewportView) -> boo
     let hovered = ui.is_item_hovered();
     ui.set_item_tooltip("Tool options: nudge steps, gravity, snaps and random turns");
     if let Some(_popup) = ui.begin_popup("tool-options") {
-        controls(ui, &mut app.tool_options, viewport);
+        controls(ui, app, viewport);
     }
     hovered
 }
@@ -43,11 +43,12 @@ fn step_combo(ui: &Ui, id: &str, suffix: &str, value: &mut f32, steps: &[f32]) {
 /// The same live settings as Options on the World toolbar.
 pub(super) fn placement_group(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
     if theme::fold(ui, "Placement tool", false) {
-        controls(ui, &mut app.tool_options, viewport);
+        controls(ui, app, viewport);
     }
 }
 
-fn controls(ui: &Ui, o: &mut ToolOptions, viewport: &mut ViewportView) {
+fn controls(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
+    let o = &mut app.tool_options;
     let _density = theme::density(ui, theme::Density::Compact);
     let col = ui.cursor_pos()[0] + 108.0;
     ui.align_text_to_frame_padding();
@@ -106,6 +107,12 @@ fn controls(ui: &Ui, o: &mut ToolOptions, viewport: &mut ViewportView) {
         theme::checkbox(ui, &format!("{name}##random-{axis}"), &mut o.random[axis]);
     }
     theme::checkbox(ui, "Viewport status line", &mut o.readout);
+    let mut transparent = app.layers.transparent_geometry;
+    if theme::checkbox(ui, "Transparent geometry", &mut transparent) {
+        let mut layers = app.layers.clone();
+        layers.transparent_geometry = transparent;
+        app.dispatch(Action::SetLayers(layers));
+    }
 }
 
 /// The nudge keys over the viewport: the arrows move the selection along

@@ -326,6 +326,8 @@ impl Chain {
 /// The frame's state in the App.
 #[derive(Default)]
 pub struct Frame {
+    /// Last evaluated gameplay overlay, shared by the Level view and snapshots.
+    gameplay: std::cell::RefCell<gameplay::LastFrame>,
     /// The Home page is in front of the open documents.
     pub home: bool,
     /// The global tag browser can be in front while a map stays open.
@@ -824,6 +826,7 @@ impl super::App {
     }
 }
 
+mod gameplay;
 pub mod sync;
 
 #[cfg(test)]

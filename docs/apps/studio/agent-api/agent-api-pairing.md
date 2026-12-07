@@ -310,17 +310,24 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `{requested, tick}`, `tick` being the store's latest game tick before
   the request. Each step sends one frame per tick, so after a step of `n`
   ticks `mirror.status.store.tick` is `tick + n`.
-- **Viewport layers.** `view.layers {}` returns `{layers, xray}`. Each layer
+- **Viewport layers.** `view.layers {}` returns `{layers, solo, function, transparent_geometry, xray, all_labels, diff}`. Each layer
   has a stable `name` for calls, a display `label`, a `group`, the visibility
   switch `on`, a `count` and its legend `color` (RGB, each channel 0 to 1).
   Counts include hidden entries. For example,
   `view.layers {"preset":"everything","set":{"fog":false},"xray":true}`
   shows every layer except fog and draws occluded overlays at quarter
-  strength. Presets are `art`, `gameplay`, `collision`, `navigation`,
+  strength. Presets are `art`, `gameplay`, `function`, `collision`, `navigation`,
   `playtest` and `everything`.
   Individual switches apply after the preset. An invalid name or value
   rejects the entire request. The window and `view.snapshot` share these
-  settings.
+  settings. The Function preset exposes available authored details on near
+  objects. The reply’s `function` flag identifies that mode. Pass
+  `{"solo":"flags"}` to isolate a placement or volume kind, or
+  `{"solo":null}` to restore the previous switches. Solo keeps the scene
+  models and the layer counts. Switching preset clears Solo.
+  The Placement tool’s `transparent_geometry` boolean defaults to true.
+  Turning it off hides blended scene geometry and preserves cut-out surfaces
+  and structure picking. `all_labels` enables near captions.
   The Gameplay rows are `spawn_points`, `flags` and `netgame_items`. Their
   counts cover starting locations, netgame flags and netgame equipment,
   respectively. Each uses its matching placement block switch as well.
@@ -330,7 +337,7 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `bsp_switches`. Every trigger volume is in the first; the other two
   count the distinct volumes a kill trigger or a BSP switch names. They
   start hidden (a map's kill box is often bigger than its level); the
-  Gameplay preset shows all three and the Collision preset shows
+  Gameplay and Function presets show all three and the Collision preset shows
   `kill_volumes`. The Navigation rows are `pathfinding`, `bot_nav` and
   `bot_spots`, counting sectors, bot polygons and spots; the bot rows
   count 0 until the bots' data has loaded (`nav.bots`).
@@ -530,6 +537,17 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   {length, pixels}`. The camera target is the view's centre; the orbit's
   yaw, pitch and distance are set by the axis. Ortho params with a
   perspective projection are `INVALID_PARAMS`.
+- **Gameplay overlay counts.** `view.stats.gameplay_overlay` describes the
+  last rendered viewport or snapshot. It is null until a frame is available
+  for the current map, placements, editor camera and layer settings.
+  `size` and `view_projection` identify the rendered picture, including an
+  override camera passed to `view.snapshot`. `tiers` counts near, middle
+  and far logical annotations after filtering and projection. `visible` is
+  their sum and includes every member of a far-dot cluster. `clusters`
+  counts the groups drawn with a number. `classes`, `draws`,
+  `fill_vertices`, `wires` (segments) and `glyph_vertices` come from the
+  renderer. `uploads`, `uploaded_bytes` and `allocations` are cumulative
+  for that viewport. Each snapshot uses its own viewport.
 - **Render stats.** `view.stats` (short form `render-stats`) says what the
   viewport draws for the open map, with no GPU: `lightmap_pages`, each
   BSP's `lighting` (`lightmapped`, `no lightmap`, `empty lightmap group`,
@@ -563,9 +581,8 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `compiled`, those `drawn` and their `parts`, every other material's
   cause with how many, `refused`, as `cause: detail`: `program` for the
   load's refusals, such as a palettized stage bitmap with no stage
-  palette, then the plan's causes,
-  `animation` for an unsupported target, `fog`, and for layer 1 `layer 1: the viewport lacks render
-  target 1 and per-section stencil writes`; and `parts_refused`, layer 3's parts of a drawn
+  palette, and `animation` or `fog` when the plan cannot supply the pass inputs.
+  The `parts_refused` field counts layer 3's parts of a drawn
   material that its pass does not take, by cause with how many, which
   draw the base look; they draw in the `game` mode only), the `errors` of BSPs that
   did not load, and the placed `objects`: how many object tags have a

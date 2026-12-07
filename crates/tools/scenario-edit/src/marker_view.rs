@@ -97,6 +97,17 @@ impl Placed {
         form: Form,
         eye: Option<Vec3>,
     ) -> Mesh {
+        let plate = if selected { Plate::Full } else { Plate::Distance };
+        self.placed_mesh(palette, selected, form, eye, plate)
+    }
+
+    /// The hover/selection form keeps its plate even beyond the dot tier.
+    pub(crate) fn focused_mesh(&self, palette: &Palette, selected: bool, eye: Option<Vec3>) -> Mesh {
+        let plate = if selected { Plate::Full } else { Plate::Capped };
+        self.placed_mesh(palette, selected, Form::Edit, eye, plate)
+    }
+
+    fn placed_mesh(&self, palette: &Palette, selected: bool, form: Form, eye: Option<Vec3>, plate: Plate) -> Mesh {
         let colour = if selected {
             SELECTED
         } else {
@@ -115,7 +126,7 @@ impl Placed {
             };
         }
         let number = self.number.and_then(|n| u32::try_from(n).ok());
-        let mut mesh = turned(&self.marker.kind, colour, number, form, &self.place, eye, selected);
+        let mut mesh = turned(&self.marker.kind, colour, number, form, &self.place, eye, plate);
         if form == Form::Edit {
             mesh.extend(pips());
         }
@@ -143,7 +154,7 @@ pub fn mesh_turned(
     place: &Place,
     eye: impl Into<Option<Vec3>>,
 ) -> Mesh {
-    turned(kind, colour, number, form, place, eye, false)
+    turned(kind, colour, number, form, place, eye, Plate::Distance)
 }
 
 /// [`mesh_turned`] with the plate always drawn at its full on-screen
@@ -156,7 +167,7 @@ pub fn mesh_turned_always(
     place: &Place,
     eye: impl Into<Option<Vec3>>,
 ) -> Mesh {
-    turned(kind, colour, number, form, place, eye, true)
+    turned(kind, colour, number, form, place, eye, Plate::Full)
 }
 
 /// The largest scale a plate takes (constant on screen out to 16 units,
@@ -167,6 +178,13 @@ pub const PLATE_MAX_SCALE: f32 = 2.0;
 /// a selected marker keeps its plate at any distance.
 pub const PLATE_HIDE: f32 = 48.0;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Plate {
+    Distance,
+    Capped,
+    Full,
+}
+
 fn turned(
     kind: &Kind,
     colour: [f32; 3],
@@ -174,7 +192,7 @@ fn turned(
     form: Form,
     place: &Place,
     eye: impl Into<Option<Vec3>>,
-    keep: bool,
+    policy: Plate,
 ) -> Mesh {
     let mut mesh = kind.mesh_in(form, colour).placed(place);
     if kind.parts(form).has(Part::Plate)
@@ -189,11 +207,11 @@ fn turned(
                 face = Place::facing(at, to[1].atan2(to[0]));
             }
             let d = to.iter().map(|c| c * c).sum::<f32>().sqrt();
-            if d > PLATE_HIDE && !keep {
+            if d > PLATE_HIDE && policy == Plate::Distance {
                 return mesh;
             }
             size = icon_scale(d);
-            if !keep {
+            if policy != Plate::Full {
                 size = size.min(PLATE_MAX_SCALE);
             }
         }
@@ -299,13 +317,13 @@ pub fn placed(
 /// area, and is no corner of a hull.
 pub fn placed_with(
     markers: &[Marker],
-    gameplay: impl Fn(&Marker) -> Gameplay,
+    gameplay: impl FnMut(&Marker) -> Gameplay,
     item: impl Fn(&Marker) -> Item,
     modelled: impl Fn(&Marker) -> bool,
     volumes: Option<&Volumes>,
     area_of: impl Fn(&Marker) -> Option<Area>,
 ) -> Vec<Placed> {
-    let data: Vec<Gameplay> = markers.iter().map(&gameplay).collect();
+    let data: Vec<Gameplay> = markers.iter().map(gameplay).collect();
     let id_of = |m: &Marker| format!("{}[{}]", block_name(m.block), m.index);
     let mut groups = BTreeMap::<(i64, i64), Vec<usize>>::new();
     for (i, m) in markers.iter().enumerate() {

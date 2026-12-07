@@ -47,6 +47,21 @@ pub fn tag(group: FourCC) -> Glyph {
     })
 }
 
+pub fn level_tab(tab: crate::app::level_tab::LevelTab) -> Glyph {
+    use crate::app::level_tab::LevelTab::*;
+    let group = match tab {
+        Scenario => *b"scnr",
+        Cinematics => return opaque((icon::PLAY, look::set::SKY_BLUE)),
+        Animations => *b"jmad",
+        Hud => *b"nhdt",
+        GameTypes => return opaque((icon::FLAG, look::set::ORANGE)),
+        Bitmaps => *b"bitm",
+        Models => *b"hlmt",
+        Bsp => *b"sbsp",
+    };
+    tag(FourCC(group))
+}
+
 pub fn placement(kind: BlockKind) -> Glyph {
     opaque((super::block_icon(kind), family_of_block(kind).colour()))
 }

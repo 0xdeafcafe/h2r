@@ -18,14 +18,14 @@
 | Interaction | Bare commands at rest. Hover `#2D2D2D`, press `#3B3B3B`. A persistent tool or view uses `#373737`, then `#414141` on hover and `#484848` while pressed |
 | Accent | `#96BCF2` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the 2 pt strip beneath the drawer/status row |
 | Documents | The strip below the global bar names open levels, tags and tools, one tab per document. Use dark text on the active blue tab. Keep **Documents** overflow and **Open level** at the end of the strip, using the same chevron as other menus |
-| Level editor tabs | Keep all eight jobs visible beside the preview. Wrap whole labels in reading order. Give the active job Medium text and a 2 pt blue underline |
+| Level editor tabs | Keep one row beside the preview. Use a coloured type glyph, a short label and the full name on hover. Put tabs that do not fit in the trailing **»** menu, in reading order. Give the active job Medium text and a 2 pt blue underline. If the active job is in overflow, underline **»** |
 | Navigation | Selected lens, drawer tab and breadcrumb use Medium text and a neutral underline. A menu ends in a stroked ▾, a picker in … |
 | Settings | A checkbox shows a tick. A switch moves its thumb. Disabled controls retain their place and expose the reason when available |
 | Viewport | Title on the left. Camera groups framing, fly speed and mode. View groups display choices and layer checkboxes. Overflow commands remain available from More |
 
 ## Type glyphs
 
-Use the same glyph in the tag tree, path and inspector header. Paint the glyph alone. Each common type has a distinct silhouette, and the type name or FourCC remains available when hues are hard to distinguish.
+Use the same glyph in the tag tree, path, inspector header and level tabs. Paint the glyph alone. Each common type has a distinct silhouette, and the type name or FourCC remains available when hues are hard to distinguish.
 
 Placement glyphs use their marker family’s colour from `crates/formats/game-markers/src/look.rs`.
 
@@ -46,6 +46,8 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 | Device, machine, control | Cog | `#009E73` |
 | Collision, physics | Focus brackets | `#CC79A7` |
 | Animation | Four arrows | `#E69F00` |
+| Cinematics | Play | `#56B4E9` |
+| Game types | Flag | `#E69F00` |
 | Light, lightmap | Eye | `#F0E442` |
 | Effect / decal | Bolt / palette | `#D55E00` / `#CC79A7` |
 | HUD, UI, globals | Sliders | `#56B4E9` |
@@ -57,8 +59,8 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 
 | Row | Layout |
 |---|---|
-| Level | The document tab names the level and the job tab names the editor. Put level facts in two caption lines. Follow with Hierarchy, selection Properties and the collapsible Placement tool |
-| Hierarchy | Give each kind a coloured glyph and count. Align Name, Type and Team in the expanded list. Bound its height so selected properties stay close |
+| Level | The document tab names the level and the job tab names the editor. Put the additional scenario and placement views in the Scenario editor's view picker. Put level facts in two caption lines. Follow with Hierarchy, selection Properties and the collapsible Placement tool |
+| Hierarchy | Give each kind a coloured glyph and count. Align Name, Type and Team in the expanded list. For an unnamed placement, dim the type or palette name in the Name column and append its index in caption text. Bound the list height so selected properties stay close |
 | Scalar | Align label, value, and type or unit across rows. Put schema help on a faint **?** and show it on hover. Append known units such as **wu** to the value |
 | Transform | Position and rotation each have three inline fields. Axis letters identify each component alongside its colour. Keep units outside editable numbers |
 | Reference | Show the type glyph and path. The path opens the picker. **Open** follows the target and **Clear** removes the reference. Keep read-only navigation available |

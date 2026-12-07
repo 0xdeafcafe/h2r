@@ -32,10 +32,10 @@ The words, one each across the window and the guide:
  | Go to…    Workspace ▾    Content ▾    Engine ▾                Game ▾       |
  | ascension    Open level ▾                                                 |
  +-------------------------------------+-------------------------------------+
- | World      More ▾  Camera ▾  View ▾ | Scenario   Cinematics   Animations  |
- |                                     | HUD  Game types  Bitmaps Models BSP |
+ | World      More ▾  Camera ▾  View ▾ | Scenario Cine Anim HUD Types  »    |
  |                                     +-------------------------------------+
- |          Scenario viewport          | Level size · BSPs · faces           |
+ |          Scenario viewport          | Overview ▾                          |
+ |                                     | Level size · BSPs · faces           |
  |                                     | Scripts · cinematics                |
  |                                     | Hierarchy                           |
  |                                     |   ▸ Weapons                      12 |
@@ -66,8 +66,12 @@ A divider drag or click, the backtick key and `chain.layout {here}` set the
 share for the class in front. Workspace resets it. The session keeps each
 choice in `"split": {"world": 75, "form": 50, "editor": 20}`.
 
-The Bench keeps 360 pt when both panes fit. The level editor keeps its
-preview beside it at narrow splits. Other editors hide Here below 260 pt.
+The Bench keeps 360 pt when both panes fit. The default level editor column
+takes at least 440 pt when there is room for a 260 pt preview. A divider
+choice uses the normal split and floors.
+
+The level editor keeps its preview beside it at narrow splits. Other
+editors hide Here below 260 pt.
 
 The standalone Textures, UI Screens, HUD and variant editors and the package
 stack use the full work area. The Drawer uses the space above its row when it is open.
@@ -180,20 +184,28 @@ Other levels open on the play space (`Session::opening_bounds`,
 | Code | `App::fit_level_camera` | `App::frame_level_camera`, `camera::fit_bounds` |
 
 Both fits use `Camera::fit_view`, which bisects the distance. The automatic
-opening view tries four sides at each of 25, 37, 49 and 61 degrees down. It
-lowers eyes above the play bounds' top plus 10 units.
+opening view first tries four sides at 25 and 37 degrees down, with eyes
+capped at 10 units above the play bounds. It keeps the first view that shows
+at least three quarters of the placements.
 
-A candidate needs a clear eye and an unobstructed view of an in-bounds
-placement in the picture.
-A level without in-bounds placements uses the centre of the bounds instead.
+When structure hides the play space, `Camera::frame_play_interior` samples
+eyes inside its bounds at several heights and beside clusters of placements.
+Each eye looks across the level toward the in-bounds placements' centroid
+with a 75-degree vertical field of view. The search ranks views by the
+fraction of placements visible in the picture, with rays across each
+marker's width to count partial visibility. For equal coverage it
+favours pitches from 15 to 40 degrees down, closest to 25 degrees.
 
-Both faces of structure triangles block rays. The view takes the first
-candidate that sees 3 in 4 of up to 24 sampled placements, or the candidate
-with the best coverage.
+A candidate needs clearance around the eye and an unbroken ray to an
+in-bounds placement in the picture. This connects the eye to playable air
+even if the centroid lies inside a tower. Both faces of opaque structure
+triangles block rays. A level without in-bounds placements uses the centre of
+the bounds as its sightline target.
 
-When the enclosing structure blocks every candidate, the search steps across
-surfaces towards the centre and checks again. If every orbit is blocked, the
-eye starts above the placement nearest the centre of the play bounds.
+An interior view takes precedence when it matches or improves the best low
+orbit's coverage. If neither search finds a usable view, the
+camera tries steeper fitted orbits, then steps across surfaces towards the
+centre. The last fallback starts above the placement nearest the centre.
 
 The automatic opening view fits again when the structure arrives after the
 placements and when the picture changes shape, until the camera is moved. Around the level the backdrop is the
@@ -215,18 +227,25 @@ with schema defaults into the selected package and opens its source tab.
 Choose a package when no edit target is set. Add any required references and
 assets in the package before building it into a map.
 
-The level editor keeps the preview beside all eight tabs. Narrow columns wrap
-the tab labels in the same order. Studio saves the last tab for each level in
-the session. **Inspect** opens additional views of the scenario or placement,
-including the scenario's Scripts and Playtest.
+The level editor keeps the preview beside a single row of editor tabs
+(`ui/frame/level_panel.rs`). Each tab has a coloured type glyph and shows
+the full editor name on hover. Studio saves the last tab for each level
+in the session.
+
+**»** opens the tabs that do not fit, in order. It carries the blue
+underline when the active editor is in the menu. Escape closes the menu.
+
+In **Scenario**, the view picker below the tabs starts at **Overview**.
+It opens the additional views available for the scenario, including
+**Playtest** and **Scripts**, or for the selected placement.
 
 | Tab | In the column |
 |---|---|
-| Scenario | Level dimensions, BSP and face totals, script and cinematic counts. Expand a placement kind for instance names, types and teams. Pick an instance to select and frame it. **Properties** edits the selection. **Placement tool** groups nudge, snap, gizmo and creation settings |
-| Cinematics | Cutscenes, timelines, camera points and playback. **Drafts** opens shot authoring |
-| Animations | Choose a level animation graph to inspect its clips and edit the pose |
+| Scenario | Level dimensions, BSP and face totals, script and cinematic counts. Expand a placement kind for instance names, types and teams. Unnamed instances show their type or palette name in dim text with a small index suffix. Pick an instance to select and frame it. **Properties** edits the selection. **Placement tool** groups nudge, snap, gizmo and creation settings |
+| Cine | Cinematics. Cutscenes, timelines, camera points and playback. **Drafts** opens shot authoring |
+| Anim | Animations. Choose a level animation graph to inspect its clips and edit the pose |
 | HUD | The level’s HUD definitions and widgets, preview and property editor |
-| Game types | The level’s start mode, variant library and settings, and the rules script editor |
+| Types | Game types. The level’s start mode, variant library and settings, and the rules script editor |
 | Bitmaps | Filter the level’s bitmap tags by path, read dimensions and format, and hover for a thumbnail. Select an image for its canvas and settings |
 | Models | Level models and render models, placement and reference counts for the selection, preview and editable mesh sections |
 | BSP | Structure areas by BSP, cluster and instance, face counts and the selected area's mesh tools |

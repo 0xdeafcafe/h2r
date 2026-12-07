@@ -276,7 +276,7 @@ impl MaterialProgram {
         self.texaccum_stages().contains(&true) || !self.texaccum_dimensions.is_empty()
     }
 
-    fn apply_texaccum_dimensions(&self, vertex: &mut VertexUniforms, size: (u32, u32)) {
+    pub(crate) fn apply_texaccum_dimensions(&self, vertex: &mut VertexUniforms, size: (u32, u32)) {
         for &(d, mask) in &self.texaccum_dimensions {
             let row = if d.bank == 1 { &mut vertex.constants[18 + usize::from(d.reg)] }
                 else { &mut vertex.defaults[usize::from(d.reg)] };

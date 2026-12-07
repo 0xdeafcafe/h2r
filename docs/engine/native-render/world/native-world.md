@@ -331,7 +331,10 @@ A world material's layer-3 pass is what `tags_material` resolves. On 03a the opa
 | A matching first lightmap group, other placements | 1 |
 | No matching group | 3, for both |
 
-The native loader follows the same rule as `world_walk::Plan::lighting`. Two parts that share a BSP material but select different implementations get separate layer-3 program slots.
+The game and Studio share `layers_load::Layer3Materials` for the
+`world_walk::Plan::lighting` rule. Parts that share a BSP material
+but select different implementations get separate layer-3 program slots.
+The other layers retain the original BSP material index.
 
 The pass's vertex program comes from its `vrtx` tag's geometry classification. Classification 0 is world space (S: its program reads `v0` as a world position and applies no model transform). For the per-pixel `tex_detail` program it reads:
 
@@ -363,7 +366,7 @@ and these constants (hardware numbering, D3D register + 96):
 **Without a game.** The editor has no device, so `program::ViewInputs::from_camera` builds the per-view block from a camera:
 
 - `c[0..3]` is the view-projection rows scaled by `zs / far` (so `w` is the W-buffer's, "The W scale" in [occlusion-culling.md](../../engine/occlusion-culling.md)) with the z row equal to the w row.
-- `c[5].w` is 0.5, and `c[10]` and `c[11]` are the game view's for the viewport `(0, 0, size)`, from the same builder (`program::viewport_constants`): the scale, the depth scale 16777215 and the half pixel.
+- `c[5].w` is 0.5, and `c[10]` and `c[11]` are the game view's for the 640×480 guest viewport, from the same builder (`program::viewport_constants`): the scale, the depth scale 16777215 and the half pixel.
 - The clip range is the game's `[near / far, 1] · zs`.
 - `c[12..17]` are the fog ramps `0x00025a10` makes, from the fog block one sky covering the whole view gives (`frame_scene::ViewFog::of_sky`: element 0 of the sky's `fog_a` and `fog_b` after `0x0012fb1b`'s blend and `0x001301c0`'s check, no planar fog) and the camera (`ViewInputs::with_view_fog`). With the editor's Fog layer off the block is `ViewFog::NONE`, a fogless view's.
 
@@ -385,19 +388,46 @@ The offline structure load takes two tables from the source's retail
   at `0x0017c9e9`. Studio installs the executable's validated function
   tables before planning passes.
 
-Engine texture 3 follows `0x000195b2` to the target binder at
-`0x00014f60` for render target 1. Layer 1 writes that target
-(`0x0002bde2`, draw at `0x0002be45`).
+The main scene binds target 1 at `0x0002bde2` and draws layer 1 at
+`0x0002be45`. Target 1 is a single 640×480 linear A8R8G8B8 level
+in the retail table at `0x004b4b58` (created through `0x0001db10`).
+Studio uses the frame graph's target descriptor and allocator. It clears
+target 1 to transparent black before the BSPs draw, including when a
+view has no layer-1 parts.
 
-Its initial stencil mode 1
+Layers 1 and 3 share scene depth and stencil. Stencil mode 1
 (`0x0002be36`) writes 0. The section prologue at `0x0004d6b5`
 can disable stencil for the view flags or switch to mode 2 for a marked
 record (bit 14), writing `0xff`. Both enabled modes use ALWAYS,
 KEEP/KEEP/REPLACE and masks of `0xff` (`0x0001539d..0x00015464`).
 
-Studio has a depth-only viewport attachment, no per-view section marks,
-and no accumulation target. The offline layer-3 compiler identifies
-passes that need target 1's pixels or dimensions.
+The cluster and placement gather at `0x00134390` leaves visibility-row
+bit 9 clear. The record builders at `0x00133390` and `0x00133520`
+copy that bit into record bit 14. Studio's main BSP view therefore uses
+the ordinary reference for those sections. Its direct layer draw uses
+the game's `PassStencil::reference_of` for each owner.
+
+After all BSPs draw layer 1, layer 3 draws into scene colour
+(`0x0002be83`, draw at `0x0002bed0`). Engine texture 3 selects
+target 1 through `0x000195b2` and `0x00014f60`. Both cluster and
+placement programs sample its array view and take texture-size constants
+from its guest dimensions.
+
+The first shader draw at `0x0001bbf0` calls
+`0x003f53d0` and `0x003f5450` with `0x900` for clockwise culling and
+clockwise front faces. Studio resolves an unset layer-3 cull with
+`fog_gpu::layer_cull_primitive`, as it does at the start of layer 1.
+On Ascension's cliff passes the same faces must write layer-1 depth
+and pass layer 3's equality test.
+
+Studio admits a part that samples target 1 when the same part has a
+bound layer-1 colour writer. A layer-3 EQUAL test also requires a
+layer-1 depth write. A missing producer leaves the part to the base
+look. A pass that only reads the target dimensions needs no producer.
+
+The physical colour and depth-stencil
+attachments follow the editor viewport size. Projection follows the
+editor lens, while window coordinates in `c[8..11]` use guest texels.
 
 **What each stage is given.** Every stage that translates a vertex program states the view mask it draws with (`program::PassParts::view`, a `program::ViewGiven`). A program reading a component outside it panics at load, naming the stage and the component (`ViewGiven::check`), never drawing from a zero:
 

@@ -531,8 +531,11 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   to switch the structure, sky, object models, fog, markers,
   individual placement blocks, collision, navigation, Halo 1 reference
   and live objects. Each row shows its colour and count. Art, Gameplay,
-  Collision, Navigation and Everything choose a set of layers in one
-  click. Collision shows the level structure for context, the kill
+  Function, Collision, Navigation, Playtest and Everything choose a set of
+  layers in one click. Function shows available authored details on nearby
+  objects. Solo on a placement or volume kind limits its annotations and
+  pick targets while keeping the scene. Exit Solo restores the preceding
+  layer switches. Collision shows the level structure for context, the kill
   volumes and the collision layers. Navigation shows the structure, the
   invisible walls (Collision only) and the three navigation layers. The
   default shows every layer but the collision, navigation and playtest
@@ -584,10 +587,22 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   passes that animate them. A part only layer 3 draws (no base map) counts in
   the BSP's `draws` and is picked in the Game mode only: what is
   picked and counted is what the mode shows
-  (`NativeLoad::triangles`, `NativeLoad::stats`). A pass that leaves `CULLMODE` unset
-  culls as the D3D device's default (CCW;
-  `layers_load::device_default_cull`). Flat, Lightmap only and Collision
-  draw the base look alone.
+  (`NativeLoad::triangles`, `NativeLoad::stats`). Flat, Lightmap only
+  and Collision draw the base look alone.
+
+  The Game view selects the lighting implementation per part. A
+  vertex-lit placement uses its baked vertex colours. A part missing a
+  required stream falls back to the base look.
+
+  A part that samples target 1 needs its own layer-1 colour writer. If layer 3
+  tests for equal depth, the same part must write depth in layer 1.
+  Layers 1 and 3 use
+  the retail layer-entry cull (`fog_gpu::layer_cull`) for passes that
+  inherit it.
+
+  The completed Game view has opaque alpha for the ImGui viewport and
+  PNG capture. Materials keep their framebuffer alpha through the final
+  scene pass and antialiasing.
 
   Studio reads the scene palette from the open source's retail
   `default.xbe`. The startup call at `0x00012608` supplies 256 ARGB
@@ -605,13 +620,13 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   Layer 7 can sample property waves 9 and 10 from the executable's
   tables at `0x0046b148` and `0x0046b548`. The offline level plans at
   time zero. The Shader tab samples its preview clock.
-  Layer 1 needs accumulation target 1 and per-section stencil writes.
-  The viewport renders into scene colour with a depth-only attachment,
-  so it refuses layer 1 and any layer-3 pass that needs the resulting
-  engine texture 3 or its dimensions.
-  The engine textures 16, 18 and 27 bind the rasterizer default texture
-  (`layers_load::GAME_FREE_ENGINE_TEXTURES`, `GpuWorld::supply_layer`);
-  a pass reading another engine texture is refused by name. A part a
+  Layer 1 draws all BSPs into the game's accumulation target, with
+  per-section stencil writes on the shared depth-stencil attachment.
+  Layer 3 samples the result as engine texture 3. Its coordinates and
+  texture-size constants use the 640×480 guest extent at every viewport size.
+  For the other planned layers, engine textures 16, 18 and 27 bind the
+  rasterizer default texture (`layers_load::GAME_FREE_ENGINE_TEXTURES`,
+  `GpuWorld::supply_layer`). The plan names each unsupported engine texture. A part a
   set cannot draw is skipped and the parts after it still draw
   (`FogSet::draw`); the first render names every skipped part in the
   BSP's `parts_refused` as `layer N: material M: cause`
@@ -717,25 +732,21 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   sector across each), a polygon's links and whether it is in the map, a link's kind, ends and
   whether it is one way, or a spot's kind, source, state, launch, fall,
   learned tries and verified trials, read only.
-- **Glyphs and labels.** Other placements without a model use a diamond
-  in their block colour. Past 40 world units glyphs and their pick
-  spheres grow with distance so the whole map stays readable.
-- **Captions.** A caption is the kind alone (`Respawn`, `Hill 3`,
-  `Bomb return`); the respawn time, ID and team show beside it while the
-  pointer is on it, and the Inspector holds the fields. A hill is one
-  caption at the centroid of its points (`dedupe`). By default only the
-  pointer's caption, the selected placements' and those of the kinds the
-  open variant's game type uses draw (flag and bomb places for CTF and
-  Assault, hills for King of the Hill and Juggernaut, territories, the
-  oddball spawn; every kind for a script). **All labels** in the View
-  popover (`view.layers {all_labels}`) draws every one. A caption draws
-  within 40 units of the eye (`theme::LABEL_DISTANCE`), in the frustum,
-  and not behind level geometry: a ray from the eye to the marker against
-  the BSP triangles, rebuilt with the placements when the eye has moved
-  half a unit (`mirror::gameplay_labels`). Captions that overlap on
-  screen keep the selected or pointed one, else the nearest, and at most
-  24 draw (`declutter`). Volumes are captioned only on the pointer, or
-  with All labels.
+- **Glyphs and labels.** Placements show compact facing glyphs, ground outlines
+  or muted bounds within 48 world units. Distant placements draw as
+  three-pixel dots. A count groups dots of the same kind and team in a
+  40-pixel cell. Click a count to frame the group. In a top view narrower
+  than 60 world units each dot draws separately. Hover or selection reveals
+  the detailed shape at any distance.
+- **Captions.** A caption identifies the placement or volume. Hover,
+  selection and the Function preset expose authored details such as respawn
+  time, identifier or volume role. A grouped hill has one caption at its
+  hull centre. **All labels** in View makes near captions eligible alongside
+  the kinds used by the edited game type. Gameplay captions fade between
+  18 and 24 units, with focused objects retaining their captions. The window
+  and perspective snapshots share the projection and level-occlusion check
+  (`mirror::update_labels`). Selection takes priority over hover, then
+  nearer captions win overlaps, up to 24 labels per view.
 - **Framing.** Frame (Home) frames the placements, padded, when there are
   a few, dropping the 4 % at each end of each axis (Lockout keeps a few
   far outside the level): distant scenery and sky geometry do not

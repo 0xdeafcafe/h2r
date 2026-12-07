@@ -350,6 +350,7 @@ picture places through the same code as the viewport.
 | Snap to markers | off | A new entry within 1 unit of a placement's marker goes onto it, over gravity |
 | Snap to normal | off | A new entry's pitch and roll tilt its up to the surface's normal; walls and ceilings leave it upright |
 | Random yaw, pitch, roll | off | A new entry is turned by chance: yaw a full circle, pitch and roll within 15 degrees; `seed` repeats a run |
+| Transparent geometry | on | Draw blended scene passes, including glass and water. Cut-out surfaces still draw. This view setting is also available through `view.layers`. |
 | Readout | on | The strip below the picture shows the unsnapped surface hit and camera in X/Y/Z order, fly speed, selection count and viewport width × height in physical pixels. A dash marks an unavailable hit or camera |
 
 | Keys | Move | With Shift |
