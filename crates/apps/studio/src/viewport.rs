@@ -1256,6 +1256,9 @@ thread_local! {
 /// collision shapes as wire under Object collision. A hidden layer uploads
 /// nothing, so a large map's collision costs nothing until it is shown.
 fn upload_collision(vp: &mut Viewport, device: &wgpu::Device, app: &App) {
+    use scenario_edit::marker_view::game_markers::{ZoneState, look};
+    const BARRIER_FACE: f32 = look::BARRIER_FACE;
+    const BARRIER_EDGE: f32 = ZoneState::Rest.look().edge;
     #[cfg(test)]
     COLLISION_UPLOADS.with(|n| n.set(n.get() + 1));
     use scenario_edit::collision_view::{CollisionSurface, SurfaceClass};
@@ -1269,6 +1272,10 @@ fn upload_collision(vp: &mut Viewport, device: &wgpu::Device, app: &App) {
     ];
     for (id, keep) in layers {
         let (mut faces, mut lines) = (Vec::new(), Vec::new());
+        // The invisible walls draw as a barrier zone does
+        // (`game_markers::volume_look`): faint faces under quiet edges, the
+        // selected surface's edges white and full.
+        let barrier = id == LayerId::CollisionOnly;
         if let Some(c) = app.session.collision().filter(|_| app.layers.visible(id)) {
             let color = crate::theme::layer_color(id);
             for (i, s) in c.surfaces.iter().enumerate() {
@@ -1281,15 +1288,23 @@ fn upload_collision(vp: &mut Viewport, device: &wgpu::Device, app: &App) {
                     .into_iter()
                     .map(|p| geometry::Tri { p, n })
                     .collect();
+                let start = faces.len();
                 faces.extend(render::overlay_vertices(&tris, color));
-                let edge = if selected == Some(i) {
+                if barrier {
+                    for v in &mut faces[start..] {
+                        v.alpha = BARRIER_FACE;
+                    }
+                }
+                let picked = selected == Some(i);
+                let edge = if picked {
                     crate::theme::VOLUME_SELECTED
                 } else {
                     color
                 };
+                let alpha = if barrier && !picked { BARRIER_EDGE } else { 1.0 };
                 for position in s.edges().into_iter().flatten() {
                     lines.push(render::Vertex {
-                        alpha: 1.0,
+                        alpha,
                         position,
                         center: position,
                         normal: n,

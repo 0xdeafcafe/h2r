@@ -684,14 +684,16 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   Netgame equipment shows its model when available and a respawn label.
   The Gameplay switches and their corresponding placement blocks both
   control visibility. The **Placement markers** switch controls glyphs and annotations.
-- **Volumes.** Trigger volumes are boxes with rest-width wire edges at half
-  alpha and no fill, so the structure behind shows; a selected volume keeps
-  a faint fill (alpha 0.03; 0.04 for a sphere's walls) and its floor grid
-  (`marker_view::soften`). A spawn's icon plate scales with its distance up
+- **Volumes.** Trigger volumes draw as zones: thin edges and a faint
+  glow round each face's rim, never a solid box, a kill zone with a faint
+  diagonal hatch, the edges behind the level dashed
+  ([view-gameplay-objects.md](view-gameplay-objects.md), "Zones").
+  Hover brightens a zone, selection whitens its edges. A spawn's icon plate scales with its distance up
   to 2x and is not drawn past 48 units unless the marker is selected
   (`marker_view::PLATE_MAX_SCALE`, `PLATE_HIDE`). Each has
-  a caption with the name and what names the volume (`· kill`, `· BSP 0
-  to 1`), in three layers: Trigger volumes (all of them), Kill volumes
+  a caption on hover or selection, at its top centre, with its kind, its
+  name and what names the volume (`· kill`, `· BSP 0 to 1`), and its size
+  when selected, in three layers: Trigger volumes (all of them), Kill volumes
   and BSP switches (the volumes a kill trigger or a BSP switch names), in
   the colour of the most specific one shown (`scenario_edit::volumes`,
   `theme::volume_color`). All three start hidden (`LayerId::VOLUMES`): a
@@ -713,7 +715,8 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   triggers and BSP switches").
 - **Collision.** Level collision draws every surface of each structure
   BSP's collision BSP as translucent faces with wire edges; Collision
-  only draws, in red, the surfaces no drawn triangle covers: the
+  only draws, in the barrier zone's cool grey, faint faces and quiet
+  edges, the surfaces no drawn triangle covers: the
   invisible walls (`scenario_edit::collision_view::classify`). Instance
   collision draws instanced geometry's collision, placed, the same way,
   and Collision only covers it too. Object collision draws each placed

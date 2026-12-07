@@ -404,6 +404,12 @@ impl Label {
     }
 }
 
+/// A selected zone's size readout: its full lengths along its forward,
+/// left and up, in world units.
+pub(crate) fn zone_size([x, y, z]: Vec3) -> String {
+    format!("{x:.1} × {y:.1} × {z:.1} wu")
+}
+
 /// The kinds a game type's markers are drawn for without hover.
 fn relevant(game: &Gameplay, ty: Option<variants::GameType>) -> bool {
     use variants::GameType as T;
@@ -456,18 +462,33 @@ pub(crate) fn label_sources(app: &App, index: &[Annotation]) -> Vec<Label> {
                 else {
                     continue;
                 };
+                // The zone's kind and name at its top centre, on hover or
+                // selection; selected, its size too.
+                let name = volumes.label(i);
+                let zone = scenario_edit::marker_view::zone_of(kind);
                 let mut label = Label::new(
-                    at,
-                    volumes.label(i),
+                    a.label_anchor(),
+                    format!("{} · {name}", zone.title()),
                     theme::volume_color(kind).map(|c| (255.0 * c).round() as u8),
                 );
-                label.detail = volumes
+                label.selected = app.session.selected_volume() == Some(i);
+                let roles = volumes
                     .caption(i)
-                    .strip_prefix(&label.text)
+                    .strip_prefix(&name)
                     .unwrap_or_default()
                     .trim_start_matches(" · ")
                     .to_owned();
-                label.selected = app.session.selected_volume() == Some(i);
+                let size = volumes
+                    .triggers
+                    .get(i)
+                    .filter(|_| label.selected)
+                    .map(|v| zone_size(v.frame.size));
+                label.detail = [Some(roles), size]
+                    .into_iter()
+                    .flatten()
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · ");
                 label.base = false;
                 label
             }

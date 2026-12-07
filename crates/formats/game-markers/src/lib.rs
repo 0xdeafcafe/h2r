@@ -28,6 +28,7 @@ pub mod mesh;
 pub mod palette;
 pub mod record;
 pub mod shapes;
+pub mod volume_look;
 
 #[cfg(test)]
 mod tests;
@@ -39,6 +40,7 @@ pub use icon::Icon;
 pub use kind::{Item, Kind, Solid, SpawnUse, Volume};
 pub use mesh::{Line, Mesh, Place, Tri, Vec3};
 pub use palette::{Palette, Tint};
+pub use volume_look::{Zone, ZoneState};
 
 /// How far a part that lies on the floor is lifted off it, in world
 /// units, so it does not fight the floor it lies on.
