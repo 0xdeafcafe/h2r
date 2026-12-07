@@ -455,7 +455,10 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
     // The list's look and padding, pushed for its Begin only: a bar draws
     // with no vertical padding of its own, and the list's rows keep the
     // controls' border.
-    if field_width.is_none() && crate::probe::current_window().contains("studio-bar") && ui.is_popup_open(&list) {
+    if field_width.is_none()
+        && ui.is_popup_open(&list)
+        && matches!(crate::probe::current_window().as_str(), "##studio-bar" | super::document_tabs::WINDOW)
+    {
         anchor_below(ui);
     }
     let style = theme::popup_style(ui);
@@ -465,11 +468,9 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
 }
 
 /// Put the next popup under the last item, left edges level. Dear ImGui
-/// opens a popup at the mouse, to its right and from its y: in the bar's
-/// one row that lays the list over the lower half of the menus beside the
-/// button, so a click on the neighbouring menu lands on the list and only
-/// closes it. The bar sits at the top, so there is room below; x is kept
-/// clear of the window's right edge.
+/// opens a popup at the mouse, where it can cover neighbouring menus in
+/// the bar or strip. Both rows have room below and x is kept clear of
+/// the window's right edge.
 fn anchor_below(ui: &Ui) {
     let [x, _] = ui.item_rect_min();
     let [_, y] = ui.item_rect_max();
@@ -630,8 +631,14 @@ pub(super) fn named_tool(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
 }
 
 /// The windows whose every labelled widget must be one of the kinds: the
-/// global bar (with the chain row), the Bench's header and the drawer's row.
-pub const CHROME: [&str; 4] = ["##studio-bar", "##document-tabs", "##bench-head", "##drawer-row"];
+/// global bar and its breadcrumbs, the document strip and its level menu,
+/// the Bench header and the drawer row.
+pub const CHROME: [&str; 4] = [
+    "##studio-bar",
+    super::document_tabs::WINDOW,
+    "##bench-head",
+    "##drawer-row",
+];
 
 /// What a label shows: the part before its `##` id.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -686,7 +693,7 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
     // Breadcrumbs and document tabs name assets. Two open tags can share a
     // leaf name, and a document may be named after a fixed control.
     for d in drawn.iter().filter(|d| !matches!(d.kind, Kind::Readout | Kind::Tool | Kind::Breadcrumb)
-        && !(d.window == "##document-tabs" && d.kind == Kind::Tab)) {
+        && !(d.window == super::document_tabs::WINDOW && d.kind == Kind::Tab)) {
         let n = name(&d.shown);
         if n.is_empty() {
             continue;
@@ -809,6 +816,11 @@ mod tests {
         let drawn = [
             d(Kind::Picker, "Go to\u{2026}###bar-studio", "##studio-bar"),
             d(Kind::Menu, "Writes to scratch \u{25be}###bar-writes", "##studio-bar"),
+            d(Kind::Tab, "example###document-Map", "##document-tabs"),
+            Drawn {
+                shown: "Open level \u{25be}".into(),
+                ..d(Kind::Menu, "Open level###chain-here-menu", "##document-tabs")
+            },
             d(Kind::Tab, "Fields###lens-primary", "##bench-head"),
             d(Kind::Tab, "All patches (0)###drawer-patches", "##drawer-row"),
             d(Kind::Tab, "Patches###lens-patches", "##bench-head"),
@@ -828,14 +840,14 @@ mod tests {
             d(Kind::Tab, "Packages###lens", "##bench-head"),
             d(Kind::Menu, "Packages (10 on) \u{25be}###bar-packages", "##studio-bar"),
         ];
-        let items = [item("New...###new", "##studio-bar"), item("##hidden", "##studio-bar")];
+        let items = [item("New...###new", "##document-tabs"), item("##hidden", "##studio-bar")];
         let found = check(&items, &drawn);
         let has = |s: &str| found.iter().any(|f| f.contains(s));
         assert!(has("Find...###find"), "{found:?}");
         assert!(has("\"Packages \u{25be}###tab\" in ##studio-bar: only a menu"), "{found:?}");
         assert!(has("a menu ends in"), "{found:?}");
         assert!(has("a picker ends in"), "{found:?}");
-        assert!(has("New...###new\" in ##studio-bar is drawn without a kind"), "{found:?}");
+        assert!(has("New...###new\" in ##document-tabs is drawn without a kind"), "{found:?}");
         assert!(has("share the name \"packages\""), "{found:?}");
         // A menu's ▾ is drawn, not in its Dear ImGui label: what shows counts.
         let drawn_mark = Drawn { shown: "Levels \u{25be}".into(), ..d(Kind::Menu, "Levels###levels", "##studio-bar") };

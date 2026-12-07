@@ -2078,9 +2078,9 @@ mod tests {
         app.dispatch(Action::OpenSource(maps));
         app.wait_cards();
         h.frames(&mut app, 3).unwrap();
-        // The maps are Here's menu (docs/apps/studio/frame.md): Levels ▾
-        // beside Here, then the map by its stem.
-        for target in ["###chain-here-menu", "###here-h2-02_pier"] {
+        // Open level works from the document strip before there is a map tab.
+        assert!(h.scene.find("##document-tabs>###document-Map").is_err());
+        for target in ["##document-tabs>###chain-here-menu", "###here-h2-02_pier"] {
             h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         }
         h.frames(&mut app, 2).unwrap();
@@ -2164,10 +2164,10 @@ mod tests {
         assert_eq!(app.session.selected_volume(), None);
     }
 
-    /// The global bar begins with the command picker. Opening a level
-    /// gives its document a tab in the strip immediately below the bar.
+    /// The global bar begins with the command picker. Opening a level adds
+    /// its tab beside the level menu in the strip immediately below the bar.
     #[test]
-    fn opening_a_level_adds_a_document_strip_below_the_global_bar() {
+    fn opening_a_level_adds_a_tab_to_the_document_strip() {
         let Some((_turn, mut h)) = headless() else { return };
         let dir = crate::play::testing::Temp::new("home-bar");
         let mut app = App::new();
@@ -2184,12 +2184,18 @@ mod tests {
         };
         h.frames(&mut app, 4).unwrap();
         check(&h);
-        assert!(h.scene.items.iter().all(|i| i.window != "##document-tabs"));
+        let map_tab = "##document-tabs>###document-Map";
+        let opener = "##document-tabs>###chain-here-menu";
+        let (bar, _) = h.scene.find("win:studio-bar").unwrap();
+        let (button, _) = h.scene.find(opener).unwrap();
+        assert!(button[1] >= bar[3]);
+        assert!(h.scene.find(map_tab).is_err());
         app.dispatch(Action::OpenSource(dir.map("example")));
         h.frames(&mut app, 4).unwrap();
         check(&h);
-        let map_tab = "##document-tabs>###document-Map";
-        assert!(h.scene.find(map_tab).is_ok());
+        let (tab, _) = h.scene.find(map_tab).unwrap();
+        let (button, _) = h.scene.find(opener).unwrap();
+        assert!(button[0] >= tab[2]);
         app.dispatch(Action::ShowHome);
         h.frames(&mut app, 2).unwrap();
         h.step(&mut app, &Step::Click(map_tab.into(), Button::Left)).unwrap();

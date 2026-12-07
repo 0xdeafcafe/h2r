@@ -1,7 +1,6 @@
 //! The fixed bar under the main menu (docs/apps/studio/frame.md): one row
-//! holding the global bar (Go to, where edits go) and, on a workspace, the
-//! chain row (the level picker and its links), with the one game at the
-//! right edge.
+//! holding the global controls (Go to, where edits go), the chain
+//! breadcrumbs and the game session at the right edge.
 //! Open document tabs sit in the strip below this bar.
 //! Every control is one of `controls`' kinds
 //! (docs/apps/studio/frame.md, "Controls").
@@ -30,11 +29,11 @@ pub(super) const fn height() -> f32 {
     theme::BAR
 }
 
-/// The room the chain row keeps between the package controls and the game
-/// menu before the menu is hidden.
+/// The room the breadcrumbs keep between the package controls and the
+/// game menu before the menu is hidden.
 const CHAIN_MIN: f32 = 220.0;
 
-/// Draw the bar. A click on a tab is an [`Action`], run with the frame's.
+/// Draw the global bar and its breadcrumbs.
 pub(super) fn draw(
     ui: &Ui,
     app: &mut App,
@@ -95,9 +94,6 @@ pub(super) fn draw(
                 .iter()
                 .map(|item| controls::button_width(ui, item.label))
                 .sum();
-            let chain_reserve = if app.frame.home { 0.0 } else { CHAIN_MIN };
-            let show_link = width - session_width - update_width - nav_width - chain_reserve > 2.0 * EDGE;
-            let link_start = width - EDGE - if show_link { session_width } else { 0.0 };
             ui.set_cursor_pos([EDGE, row]);
             if controls::picker(ui, GO_TO, "bar-studio") {
                 command = Some(Command::Find);
@@ -132,14 +128,17 @@ pub(super) fn draw(
                 }
             }
             super::package_bar::draw(ui, app, play, &view, dialogs, actions);
-            if !app.frame.home {
-                // The chain row continues the bar's row, after a hairline,
-                // up to the update items and the link.
-                controls::strip_rule(ui);
-                let end = if show_link { link_start - update_width } else { width - EDGE };
-                super::chain_row::draw(ui, app, end - spacing);
-                controls::bar_bottom_rule(ui);
-            }
+            let crumbs = if app.frame.home {
+                Vec::new()
+            } else {
+                super::chain_row::links(app)
+            };
+            let chain_reserve = if crumbs.is_empty() { 0.0 } else { CHAIN_MIN };
+            let show_link = width - session_width - update_width - nav_width - chain_reserve > 2.0 * EDGE;
+            let link_start = width - EDGE - if show_link { session_width } else { 0.0 };
+            let end = if show_link { link_start - update_width } else { width - EDGE };
+            super::chain_row::draw(ui, app, &crumbs, end - spacing);
+            controls::bar_bottom_rule(ui);
             if !show_link {
                 ui.set_item_tooltip(&view.text);
                 return;
