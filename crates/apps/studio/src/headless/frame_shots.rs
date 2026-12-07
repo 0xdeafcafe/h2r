@@ -595,6 +595,8 @@ fn the_selected_flag_shows_the_gizmo_and_a_clear_label() {
     let mut app = App::new();
     app.set_data_root(t.0.join("data"));
     app.dispatch(Action::OpenSource(t.map("example")));
+    // The gizmo is an Edit view overlay.
+    app.dispatch(Action::SetWorldView(crate::app::world_view::WorldView::Edit));
     app.dispatch(Action::Select(Some((NetgameFlags, 0))));
     app.dispatch(Action::FocusSelected);
     for (op, name) in [(GizmoOp::Translate, "12-gizmo-flag-move"), (GizmoOp::Rotate, "12-gizmo-flag-rotate")] {
